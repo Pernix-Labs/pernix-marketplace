@@ -85,6 +85,17 @@ pub fn de_set<T: DeserializeOwned>(s: &str) -> Result<T, String> {
     T::deserialize(SeqDeserializer::<_, DeError>::new(names.into_iter())).map_err(|e| e.to_string())
 }
 
+/// `a,b,c`, `none` or `default` (None = Use default).
+pub fn de_set_or_default(s: &str) -> Result<DocsOrDefault, String> {
+    match s {
+        "default" => Ok(None),
+        _ => de_set(s).map(Some),
+    }
+}
+
+/// Alias, so clap's derive does not read the positional as optional.
+pub type DocsOrDefault = Option<DocSet>;
+
 /// `<id>[:<until>]`; until defaults to `start`.
 pub fn new_dep(s: &str) -> Result<NewDependency, String> {
     let (id, until) = s.split_once(':').map_or((s, None), |(a, b)| (a, Some(b)));
@@ -490,6 +501,12 @@ pub enum Settings {
         #[arg(value_parser = on_off)]
         on: Option<bool>,
     },
+    /// Auto Approve default of Spec items set to Use default; on or off sets it (human only).
+    /// GET|PUT /api/settings/auto-approve
+    AutoApprove {
+        #[arg(value_parser = on_off)]
+        on: Option<bool>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -524,7 +541,7 @@ pub enum Item {
     Dep(Dep),
     /// Stage skips. POST /api/items/{id}/commands
     Skips(SkipsArgs),
-    /// Auto Approve set (`requirements,design,tasks` or `none`). POST /api/items/{id}/commands
+    /// Auto Approve set (`requirements,design,tasks`, `none` or `default`). POST /api/items/{id}/commands
     AutoApprove(AutoApprove),
     /// Auto merge: on, off or default. POST /api/items/{id}/commands
     AutoMerge(Toggle3),
@@ -580,7 +597,7 @@ pub struct Create {
     pub model: Option<ModelName>,
     #[arg(long, value_parser = de::<Effort>)]
     pub effort: Option<Effort>,
-    /// `requirements,design,tasks` or `none`; absent = type default.
+    /// `requirements,design,tasks` or `none`; absent = Use default (Spec).
     #[arg(long, value_parser = de_set::<DocSet>)]
     pub auto_approve: Option<DocSet>,
     /// Bare = on, `on` or `off`; absent = Use default.
@@ -764,8 +781,9 @@ pub struct SkipsArgs {
 pub struct AutoApprove {
     #[arg(value_parser = de::<ItemId>)]
     pub id: ItemId,
-    #[arg(value_parser = de_set::<DocSet>)]
-    pub docs: DocSet,
+    /// `requirements,design,tasks`, `none` or `default`.
+    #[arg(value_parser = de_set_or_default)]
+    pub docs: DocsOrDefault,
 }
 
 #[derive(Debug, Args)]
@@ -1304,6 +1322,13 @@ mod tests {
         );
         assert_eq!(de_set::<Skips>("qa"), Ok(Skips::NONE.with(Stage::Qa)));
         assert!(de_set::<Skips>("qa,bogus").is_err());
+        assert_eq!(de_set_or_default("default"), Ok(None));
+        assert_eq!(de_set_or_default("none"), Ok(Some(DocSet::NONE)));
+        assert_eq!(
+            de_set_or_default("design"),
+            Ok(Some(DocSet::NONE.with(DocKind::Design)))
+        );
+        assert!(de_set_or_default("bogus").is_err());
     }
 
     #[test]

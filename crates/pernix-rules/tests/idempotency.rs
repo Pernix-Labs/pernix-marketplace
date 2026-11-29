@@ -99,7 +99,17 @@ fn pinned_fingerprints() {
     };
     assert_eq!(create(Some(true)), PIN_CREATE_AM_ON);
     assert_eq!(create(Some(false)), PIN_CREATE_AM_OFF);
+    // auto-approve-default C2: `Some(set)` keeps the old set byte, `None` (Use default) is u8::MAX.
+    let aa = |set| fingerprint(&CommandKind::SetAutoApprove { set });
+    assert_eq!(aa(Some(DocSet::ALL)), PIN_AA_ALL);
+    assert_eq!(aa(Some(DocSet::NONE)), PIN_AA_NONE);
+    assert_eq!(aa(None), PIN_AA_UNSET);
 }
+
+/// Tag 11, then the old set byte 7 / 0; `None` tag 255.
+const PIN_AA_ALL: u64 = 0x0851_2107_b505_7177;
+const PIN_AA_NONE: u64 = 0x0851_1e07_b505_6c5e;
+const PIN_AA_UNSET: u64 = 0x0851_c907_b506_8eef;
 
 /// Tag 12, then the old bool byte 1 / 0; `None` tag 2.
 const PIN_AM_ON: u64 = 0x0840_1f07_b4f6_fade;

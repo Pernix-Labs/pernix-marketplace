@@ -58,12 +58,13 @@ pub fn flags<B: Board>(
     }
 
     // Doc approvals: Auto Approve routes to the foreman (R13.3, R13.4).
+    let approve = item.auto_approve_resolved(board.auto_approve_default());
     for (doc, state) in DocKind::ALL
         .iter()
         .zip(item.docs.iter().flat_map(|d| d.iter()))
     {
         if state.gate == DocGate::PendingReview {
-            let kind = if item.auto_approve.contains(*doc) {
+            let kind = if approve.contains(*doc) {
                 K::WaitingForeman
             } else {
                 K::WaitingHuman

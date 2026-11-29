@@ -40,7 +40,8 @@ export type FormValues = {
   deps: Dep[];
   skips: Stage[];
   reason: string;
-  autoApprove: DocKind[];
+  /** null = Use default (Spec). */
+  autoApprove: DocKind[] | null;
   autoMerge: boolean | null;
   relatesTo: string[];
 };
@@ -68,7 +69,9 @@ const sorted = (xs: string[]) => [...xs].sort();
 /** Comparable form of a field; sets (deps, skips, autoApprove) compare without order. */
 function norm(v: FormValues, k: FieldKey | "relatesTo"): string {
   if (k === "deps") return JSON.stringify(sorted(v.deps.map((d) => `${d.target} ${d.until}`)));
-  if (k === "skips" || k === "autoApprove") return JSON.stringify(sorted(v[k]));
+  if (k === "skips") return JSON.stringify(sorted(v.skips));
+  // null (Use default) stays distinct from [] (none).
+  if (k === "autoApprove") return JSON.stringify(v.autoApprove && sorted(v.autoApprove));
   return JSON.stringify(v[k]);
 }
 const same = (a: FormValues, b: FormValues, k: FieldKey | "relatesTo") => norm(a, k) === norm(b, k);
@@ -115,7 +118,7 @@ export function defaults(
     deps: [],
     skips: [],
     reason: "",
-    autoApprove: ["requirements", "design", "tasks"],
+    autoApprove: null,
     autoMerge: null,
     relatesTo: fromId === null ? [] : [fromId],
   };
@@ -162,8 +165,13 @@ export function fromView(v: ItemView): FormValues {
     deps: v.deps.map(({ target, until }) => ({ target, until })),
     skips: [...v.skips],
     reason: "",
-    autoApprove: [...v.autoApprove],
     // G1: a One-Off retyped to Spec is stored unset. A Spec from an older daemon has no setting: its resolved value is its own.
+    autoApprove:
+      v.type !== "spec"
+        ? null
+        : v.autoApproveSetting
+          ? v.autoApproveSetting.own && [...v.autoApproveSetting.own]
+          : [...v.autoApprove],
     autoMerge: v.type !== "spec" ? null : v.autoMergeSetting ? v.autoMergeSetting.own : v.autoMerge,
     relatesTo: [...v.relatesTo],
   };

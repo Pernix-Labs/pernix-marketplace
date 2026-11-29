@@ -144,7 +144,7 @@ fn doc_approval_routes_by_auto_approve() {
     let foreman = Some((FlagReason::DocApproval(DocKind::Design), Millis(400)));
     assert_eq!(get(&item, FlagKind::WaitingForeman), foreman);
     assert_eq!(get(&item, FlagKind::WaitingHuman), None);
-    item.auto_approve = DocSet::NONE;
+    item.auto_approve = Some(DocSet::NONE);
     assert_eq!(get(&item, FlagKind::WaitingHuman), foreman);
     assert_eq!(get(&item, FlagKind::WaitingForeman), None);
 }
@@ -408,7 +408,7 @@ fn oldest_reason_wins() {
     assert_eq!((f.reason, f.raised_at), (FlagReason::Capacity, Millis(100)));
 
     let mut spec = fixture(ItemType::Spec, Status::Specifying);
-    spec.auto_approve = DocSet::NONE;
+    spec.auto_approve = Some(DocSet::NONE);
     pending_doc(&mut spec, DocKind::Requirements, 900);
     spec.threads.push(thread(1, ActorRef::Agent(0), 400));
     assert_eq!(
@@ -421,7 +421,7 @@ fn oldest_reason_wins() {
 fn busy() -> (Item, VecBoard, Observations) {
     let mut item = fixture(ItemType::Spec, Status::Specifying);
     item.deps.push(edge(2, Until::Implement, 150));
-    item.auto_approve = DocSet::NONE.with(DocKind::Tasks);
+    item.auto_approve = Some(DocSet::NONE.with(DocKind::Tasks));
     pending_doc(&mut item, DocKind::Design, 400);
     pending_doc(&mut item, DocKind::Tasks, 450);
     item.assignments[0].pause = Some(Pause {
@@ -503,5 +503,36 @@ fn merge_permission_follows_resolved() {
                 "{ty:?} {own:?}"
             );
         }
+    }
+}
+
+/// auto-approve-default R3.4: a pending doc routes by the resolved set: own set, else the default.
+#[test]
+fn doc_flag_follows_resolved() {
+    let foreman = Some((FlagReason::DocApproval(DocKind::Design), Millis(400)));
+    let one = Some(DocSet::NONE.with(DocKind::Design));
+    // (own, default, routes to the foreman)
+    for (own, default, fm) in [
+        (None, true, true),
+        (None, false, false),
+        (Some(DocSet::ALL), false, true),
+        (Some(DocSet::NONE), true, false),
+        (one, false, true),
+        (Some(DocSet::NONE.with(DocKind::Tasks)), true, false),
+    ] {
+        let mut item = fixture(ItemType::Spec, Status::Specifying);
+        pending_doc(&mut item, DocKind::Design, 400);
+        item.auto_approve = own;
+        let mut board = VecBoard::of(&[&item]);
+        board.auto_approve_default = default;
+        let f = run(&item, &board, &quiet());
+        let at = |k| f.get(k).map(|f| (f.reason, f.raised_at));
+        let (yes, no) = if fm {
+            (FlagKind::WaitingForeman, FlagKind::WaitingHuman)
+        } else {
+            (FlagKind::WaitingHuman, FlagKind::WaitingForeman)
+        };
+        assert_eq!(at(yes), foreman, "{own:?} {default}");
+        assert_eq!(at(no), None, "{own:?} {default}");
     }
 }

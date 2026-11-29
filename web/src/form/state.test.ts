@@ -62,7 +62,7 @@ describe("defaults", () => {
       deps: [],
       skips: [],
       reason: "",
-      autoApprove: ["requirements", "design", "tasks"],
+      autoApprove: null,
       autoMerge: null,
       relatesTo: [],
     });
@@ -192,6 +192,60 @@ const view = (o: Partial<ItemView> = {}): ItemView => ({
   autoMerge: false,
   relatesTo: ["item-0"],
   ...o,
+});
+
+describe("Auto Approve tri-state create", () => {
+  test("Spec Auto Approve: Use default sends null", () => {
+    expect(createPlan(values({ type: "spec" })).autoApprove).toBeNull();
+    expect(createPlan(values({ type: "spec", autoApprove: [] })).autoApprove).toEqual([]);
+    expect(createPlan(values({ type: "spec", autoApprove: ["tasks"] })).autoApprove).toEqual([
+      "tasks",
+    ]);
+  });
+});
+
+describe("Auto Approve tri-state edit", () => {
+  const set = (own: ItemView["autoApprove"] | null) =>
+    view({
+      autoApprove: own ?? ["requirements", "design", "tasks"],
+      autoApproveSetting: { own, default: true },
+    });
+  test("fromView takes the item's own value, not the resolved one", () => {
+    expect(fromView(set(null)).autoApprove).toBeNull();
+    expect(fromView(set([])).autoApprove).toEqual([]);
+    expect(fromView(view()).autoApprove).toEqual(["requirements", "design"]);
+  });
+  test("unchanged sends nothing; null and [] differ; each change sends its value", () => {
+    expect(diff(fromView(set(null)), set(null))).toEqual([]);
+    expect(
+      diff({ ...fromView(set(["design"])), autoApprove: ["design"] }, set(["design"])),
+    ).toEqual([]);
+    for (const [from, to] of [
+      [null, []],
+      [[], null],
+      [["design"], null],
+      [null, ["requirements", "design", "tasks"]],
+    ] as const)
+      expect(
+        diff(
+          { ...fromView(set(from && [...from])), autoApprove: to && [...to] },
+          set(from && [...from]),
+        ),
+      ).toEqual([{ cmd: { kind: "set-auto-approve", set: to }, field: "autoApprove" }]);
+  });
+});
+
+describe("Auto Approve on a One-Off retyped to Spec", () => {
+  const oneOff = view({ type: "one-off", autoApprove: [], autoApproveSetting: undefined });
+  test("One-Off retyped to Spec starts Auto Approve at Use default", () => {
+    expect(fromView(oneOff).autoApprove).toBeNull();
+    const v = { ...fromView(oneOff), type: "spec" as const };
+    expect(diff(v, oneOff).map((d) => d.cmd)).toEqual([{ kind: "edit-type", type: "spec" }]);
+    expect(diff({ ...v, autoApprove: ["tasks"] }, oneOff).map((d) => d.cmd)).toEqual([
+      { kind: "edit-type", type: "spec" },
+      { kind: "set-auto-approve", set: ["tasks"] },
+    ]);
+  });
 });
 
 describe("fromView / equal", () => {

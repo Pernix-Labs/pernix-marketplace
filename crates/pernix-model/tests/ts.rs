@@ -11,13 +11,13 @@ use pernix_model::command::{CommandKind, CreateItem, MoveArgs};
 use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
 use pernix_model::wire::{
-    AgentMatrixView, Applied, AutoMergeDefault, Board, BoardEntry, BoardQuery, CmdTag, Error,
-    ErrorDetail, EventView, EventsQuery, Health, ItemPath, ItemView, LoginBound, LoginRequest,
-    LoginsRequest, MarkRead, Notes, OwnLogins, ProjectCommand, ProjectEventView, ProjectView,
-    ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered,
-    RepoRequest, Restored, Revoked, SealChanges, SearchHits, SessionExchange, SessionToken,
-    SetAutoMergeDefault, SetLimit, Staged, SystemStatus, TasksCheck, WatchAck, WatchHello,
-    WatchLine,
+    AgentMatrixView, Applied, AutoApproveDefault, AutoMergeDefault, Board, BoardEntry, BoardQuery,
+    CmdTag, Error, ErrorDetail, EventView, EventsQuery, Health, ItemPath, ItemView, LoginBound,
+    LoginRequest, LoginsRequest, MarkRead, Notes, OwnLogins, ProjectCommand, ProjectEventView,
+    ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest,
+    Rendered, RepoRequest, Restored, Revoked, SealChanges, SearchHits, SessionExchange,
+    SessionToken, SetAutoApproveDefault, SetAutoMergeDefault, SetLimit, Staged, SystemStatus,
+    TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -43,6 +43,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         LoginsRequest,
         SetLimit,
         SetAutoMergeDefault,
+        SetAutoApproveDefault,
         CreateItem,
         CommandKind,
         Health<'static>,
@@ -73,6 +74,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         AgentMatrixView<'static>,
         TasksCheck,
         AutoMergeDefault,
+        AutoApproveDefault,
         ProjectView<'static>,
         ProjectEventView<'static>,
         ProjectCommand,
@@ -315,6 +317,28 @@ const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
         "autoMerge: boolean",
         Some("autoMerge?: boolean | null"),
     ),
+    // auto-approve-default D2, C1: Auto Approve widens to tri-state (`null` = Use default).
+    (
+        "Op.ts",
+        "} } | { \"auto-approve\": { from: Array<DocKind>",
+        Some("} } | { \"auto-approve\": { from: Array<DocKind> | null"),
+    ),
+    (
+        "Op.ts",
+        "to: Array<DocKind>",
+        Some("to: Array<DocKind> | null"),
+    ),
+    (
+        "CommandKind.ts",
+        "set: Array<DocKind>",
+        Some("set: Array<DocKind> | null"),
+    ),
+    // Review F8: `CreateItem.autoApprove` may be absent (serde default), as `autoMerge`.
+    (
+        "CreateItem.ts",
+        "autoApprove: Array<DocKind> | null",
+        Some("autoApprove?: Array<DocKind> | null"),
+    ),
 ];
 
 /// R7.1: every main-era field keeps its name and type; every added field is `?:`; unions grow at
@@ -404,13 +428,31 @@ fn generated_types_additive() {
     // auto-merge-default C1: `ItemView.autoMergeSetting?` appended, and its three new types.
     assert!(
         item.iter()
-            .any(|l| l.ends_with(" dag?: DagView, autoMergeSetting?: AutoMergeSetting, };")),
+            .any(|l| l.contains(" dag?: DagView, autoMergeSetting?: AutoMergeSetting, ")),
         "{item:?}"
+    );
+    // auto-approve-default C1: `ItemView.autoApproveSetting?` appended, `autoApprove` unchanged.
+    assert!(
+        item.iter().any(|l| l.ends_with(
+            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, };"
+        ) && l.contains(" autoApprove: Array<DocKind>, ")),
+        "{item:?}"
+    );
+    // Review F8: `CreateItem.autoApprove` may be absent, as serde accepts and as `autoMerge`.
+    let create = new.get("CreateItem.ts").expect("CreateItem.ts");
+    assert!(
+        create
+            .iter()
+            .any(|l| l.starts_with("autoApprove?: Array<DocKind> | null, autoMerge?: ")),
+        "{create:?}"
     );
     for name in [
         "AutoMergeSetting.ts",
         "AutoMergeDefault.ts",
         "SetAutoMergeDefault.ts",
+        "AutoApproveSetting.ts",
+        "AutoApproveDefault.ts",
+        "SetAutoApproveDefault.ts",
     ] {
         assert!(new.contains_key(name), "{name} missing");
     }

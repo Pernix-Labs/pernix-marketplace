@@ -8,6 +8,7 @@ import type {
   Error as ApiError,
   AttachmentView,
   AuthReason,
+  AutoApproveDefault,
   AutoMergeDefault,
   Board,
   CommandKind,
@@ -64,6 +65,7 @@ export type Fake = {
   onAgents(fn: () => CommandReply): void;
   onLimit(fn: (method: string, body: unknown) => CommandReply): void;
   onAutoMergeDefault(fn: (method: string, body: unknown) => CommandReply): void;
+  onAutoApproveDefault(fn: (method: string, body: unknown) => CommandReply): void;
   /** The next `"METHOD /path"` request is recorded, then answered with two Content-Length headers: a fetch error Chromium does not resend, as it does a reused socket closed before any byte. */
   dropNext(route: string): void;
   replies(route: string): number;
@@ -173,13 +175,17 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     ].map((v) => [v.id, v]),
   );
   let amDefault: AutoMergeDefault = fx.autoMergeDefault;
+  let aaDefault: AutoApproveDefault = fx.autoApproveDefault;
   const resolved = (v: ItemView): ItemView => {
     if (v.type !== "spec") return v;
     const own = v.autoMergeSetting ? v.autoMergeSetting.own : v.autoMerge;
+    const docs = v.autoApproveSetting ? v.autoApproveSetting.own : v.autoApprove;
     return {
       ...v,
       autoMerge: own ?? amDefault.on,
       autoMergeSetting: { own, default: amDefault.on },
+      autoApprove: docs ?? (aaDefault.on ? [...fx.DOCS] : []),
+      autoApproveSetting: { own: docs, default: aaDefault.on },
     };
   };
   const view = (id: string) => resolved(items.get(id) ?? fx.item(id));
@@ -330,7 +336,11 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         });
       }
       case "set-auto-approve":
-        return save({ ...v, autoApprove: b.set });
+        return save(
+          v.type === "spec"
+            ? { ...v, autoApproveSetting: { own: b.set, default: aaDefault.on } }
+            : { ...v, autoApprove: b.set ?? [] },
+        );
       case "set-auto-merge":
         return save(
           v.type === "spec"
@@ -514,6 +524,21 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       };
     amDefault = { on, changedAt: Date.now(), changedBy: "ui" };
     return { status: 200, body: amDefault };
+  };
+  let onAutoApproveDefault = (method: string, body: unknown): CommandReply => {
+    if (method === "GET") return { status: 200, body: aaDefault };
+    const on = (body as { on?: unknown } | null)?.on;
+    if (typeof on !== "boolean")
+      return {
+        status: 400,
+        body: {
+          kind: "bad-request",
+          detail: { "bad-request": { field: "on" } },
+          message: "bad request",
+        } satisfies ApiError,
+      };
+    aaDefault = { on, changedAt: Date.now(), changedBy: "ui" };
+    return { status: 200, body: aaDefault };
   };
   const drops = new Set<string>();
   const replied = new Map<string, number>();
@@ -717,6 +742,8 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     if (r === "GET /api/limit" || r === "PUT /api/limit") return reply(onLimit(method, parsed));
     if (r === "GET /api/settings/auto-merge" || r === "PUT /api/settings/auto-merge")
       return reply(onAutoMergeDefault(method, parsed));
+    if (r === "GET /api/settings/auto-approve" || r === "PUT /api/settings/auto-approve")
+      return reply(onAutoApproveDefault(method, parsed));
     if (r === "GET /api/agents") return reply(onAgents());
     if (r === "POST /api/items") return reply(onCreate(parsed, k));
     if (r === "POST /api/render") return reply(onRender(parsed));
@@ -842,6 +869,9 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     },
     onAgents(fn) {
       onAgents = fn;
+    },
+    onAutoApproveDefault(fn) {
+      onAutoApproveDefault = fn;
     },
     onAutoMergeDefault(fn) {
       onAutoMergeDefault = fn;

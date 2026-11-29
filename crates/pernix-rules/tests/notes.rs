@@ -11,7 +11,7 @@ use DocKind::Requirements as R;
 fn spec() -> Item {
     let mut i = fixture(ItemType::Spec, Status::Specifying);
     i.docs = Some(Box::default());
-    i.auto_approve = DocSet::NONE;
+    i.auto_approve = Some(DocSet::NONE);
     i
 }
 
@@ -330,7 +330,7 @@ fn request_changes_on_doc_needs_approver() {
             ..
         })
     ));
-    i.auto_approve = DocSet::NONE.with(R);
+    i.auto_approve = Some(DocSet::NONE.with(R));
     request(&mut i, v1, &fm()).unwrap();
     assert_eq!(st(&i).gate, DocGate::ChangesRequested);
 }

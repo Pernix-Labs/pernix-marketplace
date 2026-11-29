@@ -167,6 +167,36 @@ pub struct AutoMergeSetting {
     pub default: bool,
 }
 
+/// `PUT /api/settings/auto-approve` (auto-approve-default C1).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetAutoApproveDefault {
+    pub on: bool,
+}
+
+/// The Auto Approve default (On = all three docs): `GET /api/settings/auto-approve` and `settings.json` (D7, D8).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoApproveDefault {
+    pub on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub changed_at: Option<Millis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub changed_by: Option<Channel>,
+}
+
+/// UI listener only, Spec only (D9): the item's own set (`None` = Use default) and the default.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutoApproveSetting {
+    pub own: Option<DocSet>,
+    pub default: bool,
+}
+
 /// In-progress item count and limit (R13.10): `GET`/`PUT /api/limit`, board, system status.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -633,6 +663,9 @@ pub struct ItemView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub auto_merge_setting: Option<AutoMergeSetting>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub auto_approve_setting: Option<AutoApproveSetting>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

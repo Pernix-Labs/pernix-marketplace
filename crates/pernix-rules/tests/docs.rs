@@ -12,7 +12,7 @@ use DocKind::{Design as D, Requirements as R, Tasks as T};
 fn spec() -> Item {
     let mut i = fixture(ItemType::Spec, Status::Specifying);
     i.docs = Some(Box::default());
-    i.auto_approve = DocSet::NONE;
+    i.auto_approve = Some(DocSet::NONE);
     i
 }
 
@@ -229,7 +229,7 @@ fn foreman_approves_auto_approve_docs_only() {
         approve_via(&mut i, R, 1, Via::Verbal, None, &fm()),
         Err(RuleError::QuoteRequired)
     );
-    i.auto_approve = DocSet::NONE.with(R);
+    i.auto_approve = Some(DocSet::NONE.with(R));
     approve_via(&mut i, R, 1, Via::AutoApprove, None, &fm()).unwrap();
     let a = st(&i, R).approval.clone().unwrap();
     assert_eq!(
@@ -289,7 +289,7 @@ fn human_vias_and_other_actors() {
         approve_via(&mut i, R, 1, Via::Verbal, None, &H),
         Err(RuleError::QuoteRequired)
     );
-    i.auto_approve = DocSet::NONE.with(R);
+    i.auto_approve = Some(DocSet::NONE.with(R));
     assert_eq!(
         approve_via(&mut i, R, 1, Via::AutoApprove, Some("ok"), &fm()),
         Err(RuleError::QuoteNotAllowed)
@@ -414,4 +414,88 @@ fn invalid_tasks_refused_at_submit() {
     let many: String = (0..30).map(|_| "- [ ] 1 dup\n").collect();
     let (errors, first) = invalid(plan_check(many.as_bytes()));
     assert_eq!((errors, first.len()), (29, 20));
+}
+
+fn run_default(
+    item: &mut Item,
+    kind: CommandKind,
+    actor: &Actor,
+    default: bool,
+) -> Result<(), RuleError> {
+    let mut b = VecBoard::of(&[&*item]);
+    b.auto_approve_default = default;
+    let before = item.clone();
+    let n = item.history.len() as u8;
+    let entropy = [0xA0, n, 0, 0, 0];
+    let c = Ctx {
+        now: NOW,
+        entropy: &entropy,
+        board: &b,
+        cap: CAP,
+        channel: Channel::Ui,
+    };
+    let r = apply(item, cmd(&format!("k{n}"), kind), actor, &c).map(|_| ());
+    if r.is_err() {
+        assert_eq!(*item, before);
+    }
+    r
+}
+
+/// auto-approve-default R3.4, R4.3: FM `ApproveDoc --via auto-approve` and `RequestChanges`
+/// follow the resolved set: own set, else the default.
+#[test]
+fn fm_approve_follows_resolved() {
+    let human_only = |action| Err(RuleError::HumanOnly { action });
+    // (own, default, FM may approve Requirements)
+    for (own, default, ok) in [
+        (None, true, true),
+        (None, false, false),
+        (Some(DocSet::ALL), false, true),
+        (Some(DocSet::NONE), true, false),
+        (Some(DocSet::NONE.with(R)), false, true),
+        (Some(DocSet::NONE.with(D)), true, false),
+    ] {
+        let label = format!("{own:?} {default}");
+        let mut i = spec();
+        i.auto_approve = own;
+        upload(&mut i, R, 1, &H).unwrap();
+        submit(&mut i, R, &H).unwrap();
+        let approve = CommandKind::ApproveDoc {
+            doc: R,
+            hash: ContentHash([1; 32]),
+            via: Via::AutoApprove,
+            quote: None,
+        };
+        let v1 = i.attachments.last().unwrap().id;
+        let note = CommandKind::AddNote {
+            target: v1,
+            lines: LineRange { start: 1, end: 1 },
+            body: "fix this".into(),
+        };
+        run_default(&mut i, note, &fm(), default).unwrap();
+        let request = CommandKind::RequestChanges { target: v1 };
+        if ok {
+            let mut j = i.clone();
+            run_default(&mut j, request, &fm(), default).unwrap();
+            assert_eq!(st(&j, R).gate, DocGate::ChangesRequested, "{label}");
+            run_default(&mut i, approve, &fm(), default).unwrap();
+            let a = st(&i, R).approval.clone().unwrap();
+            assert_eq!(
+                (a.by, a.via),
+                (Approver::Foreman, Via::AutoApprove),
+                "{label}"
+            );
+        } else {
+            assert_eq!(
+                run_default(&mut i, request, &fm(), default),
+                human_only(Action::RequestChanges),
+                "{label}"
+            );
+            assert_eq!(
+                run_default(&mut i, approve, &fm(), default),
+                human_only(Action::ApproveDoc),
+                "{label}"
+            );
+        }
+    }
 }

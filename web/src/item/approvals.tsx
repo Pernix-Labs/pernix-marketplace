@@ -18,12 +18,23 @@ import { toast } from "../ui/toasts";
 
 export const FAILED = "Couldn't save. Try again.";
 
-/** The chosen set in `DocKind` order, or null when it equals the daemon's. */
-export function changed(view: ItemView, on: ReadonlySet<DocKind>): DocKind[] | null {
-  const next = KINDS.filter((k) => on.has(k));
-  const was = KINDS.filter((k) => view.autoApprove.includes(k));
-  return next.join() === was.join() ? null : next;
+type Own = DocKind[] | null;
+const ownOf = (v: ItemView): Own =>
+  v.autoApproveSetting ? v.autoApproveSetting.own : v.autoApprove;
+const ordered = (on: Iterable<DocKind>) => {
+  const s = new Set(on);
+  return KINDS.filter((k) => s.has(k));
+};
+
+/** The chosen value (`null` = Use default, sets in `DocKind` order), or null when it equals the daemon's. */
+export function changed(view: ItemView, own: Iterable<DocKind> | null): { set: Own } | null {
+  const was = ownOf(view);
+  const next = own === null ? null : ordered(own);
+  if (next === null || was === null) return next === was ? null : { set: next };
+  return next.join() === ordered(was).join() ? null : { set: next };
 }
+
+export const useDefaultLabel = (d: boolean) => `Use default (currently ${d ? "On" : "Off"})`;
 
 type Pending = { body: string; send(): Promise<Result<Applied>> };
 const pending = new Map<string, Pending>();
@@ -64,21 +75,33 @@ export function AutoApprove({
   opener: RefObject<HTMLElement | null>;
   /** Set to the close path, so the trigger's toggle-close sends a changed set too. */
   closer: { current: (() => void) | null };
-  onClose(set: DocKind[] | null): void;
+  onClose(c: { set: Own } | null): void;
 }) {
   const { writable } = useLive();
-  const [on, setOn] = useState<ReadonlySet<DocKind>>(() => new Set(view.autoApprove));
-  const cur = useRef(on);
-  cur.current = on;
+  const setting = view.autoApproveSetting;
+  const [own, setOwn] = useState<Own>(() => ownOf(view));
+  const cur = useRef(own);
+  cur.current = own;
+  const put = (o: Own) => {
+    cur.current = o;
+    setOwn(o);
+  };
+  // Picking a doc while on Use default starts from what the default gives (D15).
+  const shown = new Set(own ?? view.autoApprove);
   const flip = (k: DocKind) => {
-    const s = new Set(cur.current);
+    const s = new Set(cur.current ?? view.autoApprove);
     if (!s.delete(k)) s.add(k);
-    cur.current = s;
-    setOn(s);
+    put(ordered(s));
   };
   // Menu re-runs its focus effect when onClose changes, so it gets one stable function.
   const close = useRef(() => onClose(changed(view, cur.current))).current;
   closer.current = mobile ? () => onClose(null) : close;
+  const docs = KINDS.map((k) => ({
+    label: docLabel(k),
+    checked: shown.has(k),
+    keepOpen: true,
+    onSelect: () => flip(k),
+  }));
   if (!mobile)
     return (
       <Menu
@@ -86,18 +109,24 @@ export function AutoApprove({
         opener={opener}
         onClose={close}
         groups={[
-          {
-            items: KINDS.map((k) => ({
-              label: docLabel(k),
-              checked: on.has(k),
-              keepOpen: true,
-              onSelect: () => flip(k),
-            })),
-          },
+          ...(setting
+            ? [
+                {
+                  items: [
+                    {
+                      label: useDefaultLabel(setting.default),
+                      checked: own === null,
+                      onSelect: () => put(null),
+                    },
+                  ],
+                },
+              ]
+            : []),
+          { items: docs },
         ]}
       />
     );
-  const set = changed(view, on);
+  const c = changed(view, own);
   return (
     <BottomSheet
       title="Auto Approve"
@@ -112,15 +141,26 @@ export function AutoApprove({
           size="touch"
           disabled={!writable}
           title={writable ? undefined : RECONNECT}
-          onClick={() => onClose(set)}
+          onClick={() => onClose(c)}
         >
           Save
         </Button>,
       ]}
     >
       <div class="px-approvals__checks">
+        {setting && (
+          <Radio
+            label="Auto Approve"
+            options={[
+              { value: "default", label: useDefaultLabel(setting.default) },
+              { value: "choose", label: "Choose documents" },
+            ]}
+            value={own === null ? "default" : "choose"}
+            onChange={(k) => put(k === "default" ? null : ordered(view.autoApprove))}
+          />
+        )}
         {KINDS.map((k) => (
-          <Checkbox key={k} label={docLabel(k)} checked={on.has(k)} onChange={() => flip(k)} />
+          <Checkbox key={k} label={docLabel(k)} checked={shown.has(k)} onChange={() => flip(k)} />
         ))}
       </div>
     </BottomSheet>

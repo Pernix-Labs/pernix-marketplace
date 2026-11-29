@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useState } from "preact/hooks";
 import type { Board, DocKind, ItemView, Stage, SystemStatus } from "../api";
 import { MatrixPickers } from "../assign/Pickers";
-import { autoMergeDefault } from "../client/settings";
+import { autoApproveDefault, autoMergeDefault } from "../client/settings";
 import { docLabel, projectLabel, repoLabel, stageLabel } from "../text/labels";
 import { Assignee } from "../ui/Assignee";
 import { Icon } from "../ui/Icon";
@@ -17,12 +17,14 @@ import {
   AGENT_HELPER,
   APPROVALS,
   APPROVALS_META,
-  APPROVE_HELPER,
   ASSIGNEE,
   ASSIGNEE_SET,
   ASSIGNEE_UNSET,
+  approveHelper,
+  approveOptions,
   CHOOSE_PROJECT,
   CHOOSE_REPO,
+  DOCUMENTS,
   EFFORT_HELPER,
   FIXED,
   fieldKeyLabel,
@@ -235,7 +237,7 @@ export function SidePanels(
   const skips = field("skips", STAGES_HELPER);
   const reason = field("reason");
   const changed = [...v.skips].sort().join() !== [...p.baseSkips].sort().join();
-  const approve = field("autoApprove", APPROVE_HELPER);
+  const approve = field("autoApprove", approveHelper(v.autoApprove));
   const merge = field("autoMerge", mergeHelper(v.autoMerge));
   const spec = v.type === "spec";
   const known = view?.autoMergeSetting?.default;
@@ -255,6 +257,20 @@ export function SidePanels(
   useEffect(() => {
     if (spec && d === undefined && v.autoMerge === null) set({ autoMerge: false });
   }, [spec, d, v.autoMerge]);
+  const knownA = view?.autoApproveSetting?.default;
+  const [readA, setReadA] = useState<boolean | null | undefined>(null);
+  useEffect(() => {
+    if (spec && knownA === undefined && readA === null)
+      void autoApproveDefault().then((r) =>
+        r.ok
+          ? setReadA(r.value.on)
+          : "status" in r.fail && r.fail.status === 404 && setReadA(undefined),
+      );
+  }, [spec, knownA, readA]);
+  const dA = view?.type === "spec" && !view.autoApproveSetting ? undefined : (knownA ?? readA);
+  useEffect(() => {
+    if (spec && dA === undefined && v.autoApprove === null) set({ autoApprove: DOCS });
+  }, [spec, dA, v.autoApprove]);
   return (
     <div class="px-form__side">
       <Panel title={WHERE}>
@@ -333,17 +349,32 @@ export function SidePanels(
       {v.type === "spec" && (
         <Panel title={APPROVALS} meta={APPROVALS_META}>
           <div data-field="autoApprove">
-            <Select
-              multiple
-              label={fieldKeyLabel("autoApprove")}
-              options={DOCS.map((d) => ({ value: d, label: docLabel(d) }))}
-              value={v.autoApprove}
-              size={mobile ? "touch" : "md"}
-              {...approve}
-              onChange={(a) =>
-                set({ autoApprove: DOCS.filter((d) => (a as DocKind[]).includes(d)) })
-              }
-            />
+            {dA !== undefined && (
+              <Radio
+                label={fieldKeyLabel("autoApprove")}
+                helper={approve.error ?? approve.helper}
+                options={approveOptions(dA)}
+                value={v.autoApprove === null ? "default" : "choose"}
+                invalid={!!approve.error}
+                readOnly={approve.readOnly}
+                onChange={(k) =>
+                  set({ autoApprove: k === "default" ? null : dA === false ? [] : DOCS })
+                }
+              />
+            )}
+            {(dA === undefined || v.autoApprove !== null) && (
+              <Select
+                multiple
+                label={dA === undefined ? fieldKeyLabel("autoApprove") : DOCUMENTS}
+                options={DOCS.map((d) => ({ value: d, label: docLabel(d) }))}
+                value={v.autoApprove ?? DOCS}
+                size={mobile ? "touch" : "md"}
+                {...(dA === undefined ? approve : { readOnly: approve.readOnly })}
+                onChange={(a) =>
+                  set({ autoApprove: DOCS.filter((d) => (a as DocKind[]).includes(d)) })
+                }
+              />
+            )}
           </div>
           <div data-field="autoMerge">
             <Radio

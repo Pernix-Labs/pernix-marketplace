@@ -34,6 +34,9 @@ pub trait Board {
     fn auto_merge_default(&self) -> bool {
         false
     }
+    /// Auto Approve default (On = all three docs) for Spec items set to Use default
+    /// (auto-approve-default D6). Required: the initial On is permissive, a missed override must not compile.
+    fn auto_approve_default(&self) -> bool;
 }
 
 /// Everything `apply` reads besides the item: time, entropy, board, running cap.

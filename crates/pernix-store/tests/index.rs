@@ -285,6 +285,9 @@ impl Board for IndexBoard<'_> {
     fn matrix(&self) -> &Matrix {
         &self.1
     }
+    fn auto_approve_default(&self) -> bool {
+        true
+    }
 }
 
 #[test]

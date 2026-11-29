@@ -150,6 +150,8 @@ pub struct VecBoard {
     pub matrix: Matrix,
     /// `Board::auto_merge_default`.
     pub auto_merge_default: bool,
+    /// `Board::auto_approve_default`.
+    pub auto_approve_default: bool,
 }
 
 impl Default for VecBoard {
@@ -159,6 +161,7 @@ impl Default for VecBoard {
             counted: Vec::new(),
             matrix: matrix(),
             auto_merge_default: false,
+            auto_approve_default: true,
         }
     }
 }
@@ -224,6 +227,9 @@ impl Board for VecBoard {
     }
     fn auto_merge_default(&self) -> bool {
         self.auto_merge_default
+    }
+    fn auto_approve_default(&self) -> bool {
+        self.auto_approve_default
     }
 }
 
@@ -319,11 +325,8 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
         assignee: Assignee::None,
         deps: Vec::new(),
         skips: Skips::NONE,
-        auto_approve: if ty == ItemType::Spec {
-            DocSet::ALL
-        } else {
-            DocSet::NONE
-        },
+        // Spec: unset, as created (resolves to all three under the initial default On).
+        auto_approve: (ty == ItemType::OneOff).then_some(DocSet::NONE),
         auto_merge: None,
         docs: (ty == ItemType::Spec).then(approved_docs),
         branch: None,

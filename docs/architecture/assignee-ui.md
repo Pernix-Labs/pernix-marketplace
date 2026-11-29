@@ -19,12 +19,12 @@ Spec: [2026-11-28-assignee-ui](../specs/2026-11-28-assignee-ui/requirements.md),
 | Tasks progress | `docs/DocHead.tsx` | " · <approved> of <total> done" from `view.dag`. Ticked boxes are ignored. |
 | Needs you | `needs/model.ts`, `needs/bulk.ts`, `needs/NeedsPage.tsx` | `needsGroups` over `waiting-human` flags, oldest first. Bulk `grant-merge` per id with page-local 5 s Undo (`revoke-merge`). Confirm chunk loads on the gesture through `loader`. |
 | Project | `project/ProjectPage.tsx` | Reads `live.system` and `live.board` only. Repos and Items by status cards. `?p=` picks the project. |
-| System status | `system/model.ts`, `system/SystemPage.tsx`, `system/Limit.tsx`, `system/AutoMergeDefault.tsx` | Polls `GET /api/system` every 5 s while visible and focused. Daemon, Orca, Sync, In-progress limit, Auto Merge default, Repos (with the CI line) cards, banners, Copy report. `Limit` sets `PUT /api/limit` after a gesture-loaded confirm. `AutoMergeDefault` reads and sets `GET`/`PUT /api/settings/auto-merge` (H only). |
+| System status | `system/model.ts`, `system/SystemPage.tsx`, `system/Limit.tsx`, `system/AutoMergeDefault.tsx` | Polls `GET /api/system` every 5 s while visible and focused. Daemon, Orca, Sync, In-progress limit, Auto Merge default, Auto Approve default, Repos (with the CI line) cards, banners, Copy report. `Limit` sets `PUT /api/limit` after a gesture-loaded confirm. `AutoMergeDefault` reads and sets `GET`/`PUT /api/settings/auto-merge` (H only). `AutoApproveDefault` (same file, same card) reads and sets `GET`/`PUT /api/settings/auto-approve` (H only). |
 | Text | `text/rules.ts` (entry), `text/pre.ts`, `text/flags.ts` | Refusal, precondition and flag texts for start, limit, matrix and DAG cap. |
 
 ## Chunks and entry budget
 
-`web/scripts/check-size.mjs` caps gzip size of the entry (`ENTRY_BUDGET` 40960), each lazy group (`CAPS`) and each route (`ROUTE_CAPS`, default `ROUTE_BUDGET` 53248). The entry measured 40923 after docs/specs/2026-11-28-project-store task 2 (four `actionText` arms), 37 B under budget.
+`web/scripts/check-size.mjs` caps gzip size of the entry (`ENTRY_BUDGET` 40960), each lazy group (`CAPS`) and each route (`ROUTE_CAPS`, default `ROUTE_BUDGET` 53248). The entry measured 40926 B of 40960 after docs/specs/2026-11-29-auto-approve-default, 34 B under budget (foreman msg_1ee970d7f15e).
 
 - **Entry graph.** `pages/lazy.tsx`, `routes.ts`, `text/rules.ts`, `move/flow.ts`, `ui/Assignee.tsx` and the nav are on the entry. A new static import from any entry-loaded module grows the entry.
 - **Dep lists.** Each lazy `import()` in an entry module compiles to a `__vite__mapDeps` list of chunk names in the entry. A new shared chunk split under a lazy page adds names to that list and costs entry bytes even though no code moves. This spec paid 329 B this way.

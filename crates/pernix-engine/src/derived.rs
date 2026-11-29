@@ -14,6 +14,10 @@ pub struct Derived {
     /// `flags` under the other Auto Merge default, on a Spec without its own value only: a
     /// default change swaps the two, no item read (review F3).
     pub other: Option<FlagSet>,
+    /// `flags` under the other Auto Approve default, on a Spec following it (D10).
+    pub other_approve: Option<FlagSet>,
+    /// `flags` under both defaults flipped, on a Spec following both (D10).
+    pub other_both: Option<FlagSet>,
     /// Sorted `identity` of every history event.
     pub seen: Box<[u64]>,
     /// Lowercased description, the search text (R2, DS3).
@@ -49,11 +53,13 @@ pub fn derive(
     cap: u16,
     now: pernix_model::Millis,
 ) -> Derived {
-    let (flags, other) = flag_sets(item, board, obs, cap, now);
+    let (flags, other, other_approve, other_both) = flag_sets(item, board, obs, cap, now);
     Derived {
         gates: item.docs.as_ref().map(|d| d.each_ref().map(|s| s.gate)),
         flags,
         other,
+        other_approve,
+        other_both,
         seen: seen(item),
         text: item
             .description
@@ -65,22 +71,32 @@ pub fn derive(
     }
 }
 
-/// `Derived::flags` and `Derived::other`.
+/// `Derived::flags`, `other`, `other_approve` and `other_both` (D10).
+pub type FlagSets = (FlagSet, Option<FlagSet>, Option<FlagSet>, Option<FlagSet>);
+
+/// `Derived::flags` and its variants under each flipped default (D10).
 pub fn flag_sets(
     item: &Item,
     board: &IndexBoard<'_>,
     obs: &Observations,
     cap: u16,
     now: pernix_model::Millis,
-) -> (FlagSet, Option<FlagSet>) {
-    let flipped = IndexBoard {
-        auto_merge_default: !board.auto_merge_default,
-        ..*board
+) -> FlagSets {
+    let under = |merge: bool, approve: bool| {
+        let b = IndexBoard {
+            auto_merge_default: board.auto_merge_default != merge,
+            auto_approve_default: board.auto_approve_default != approve,
+            ..*board
+        };
+        flags(item, &b, obs, cap, now)
     };
-    let other = item
-        .follows_default()
-        .then(|| flags(item, &flipped, obs, cap, now));
-    (flags(item, board, obs, cap, now), other)
+    let (m, a) = (item.follows_default(), item.approve_follows_default());
+    (
+        under(false, false),
+        m.then(|| under(true, false)),
+        a.then(|| under(false, true)),
+        (m && a).then(|| under(true, true)),
+    )
 }
 
 /// History positions of `item` whose identity is not in `seen` (sorted), in file order, with their group index.

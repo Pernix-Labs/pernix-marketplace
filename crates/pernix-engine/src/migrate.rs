@@ -349,7 +349,8 @@ pub fn build(
         assignee: rec.assignee,
         deps: Vec::new(),
         skips: Skips::NONE,
-        auto_approve: if spec { DocSet::ALL } else { DocSet::NONE },
+        // Spec: unset, follows the default (D14, R4.4).
+        auto_approve: (!spec).then_some(DocSet::NONE),
         // One-Off stays stored `false`, readable by an older daemon (review F5).
         auto_merge: (!spec).then_some(false),
         docs,

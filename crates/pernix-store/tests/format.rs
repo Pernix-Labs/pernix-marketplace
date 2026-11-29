@@ -145,9 +145,11 @@ fn first() -> Item {
             },
         ],
         skips: Skips::NONE.with(Stage::Qa),
-        auto_approve: DocSet::NONE
-            .with(DocKind::Requirements)
-            .with(DocKind::Tasks),
+        auto_approve: Some(
+            DocSet::NONE
+                .with(DocKind::Requirements)
+                .with(DocKind::Tasks),
+        ),
         auto_merge: Some(true),
         docs: Some(Box::new(docs)),
         branch: Some("alice/spec-x".into()),

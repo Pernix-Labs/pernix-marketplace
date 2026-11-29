@@ -198,22 +198,27 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
             reason: text(q),
         },
         // Even `p`: the current set with `doc(q)` toggled, so it can hit an unapproved doc.
-        11 if p.is_multiple_of(2) => C::SetAutoApprove {
-            set: if item.auto_approve.contains(doc(q)) {
+        11 if p.is_multiple_of(2) => {
+            let own = item.auto_approve_resolved(true);
+            C::SetAutoApprove {
+                set: Some(if own.contains(doc(q)) {
+                    DocKind::ALL
+                        .into_iter()
+                        .filter(|&d| d != doc(q) && own.contains(d))
+                        .fold(DocSet::NONE, DocSet::with)
+                } else {
+                    own.with(doc(q))
+                }),
+            }
+        }
+        11 => C::SetAutoApprove {
+            set: Some(
                 DocKind::ALL
                     .into_iter()
-                    .filter(|&d| d != doc(q) && item.auto_approve.contains(d))
-                    .fold(DocSet::NONE, DocSet::with)
-            } else {
-                item.auto_approve.with(doc(q))
-            },
-        },
-        11 => C::SetAutoApprove {
-            set: DocKind::ALL
-                .into_iter()
-                .enumerate()
-                .filter(|(i, _)| p >> i & 1 == 1)
-                .fold(DocSet::NONE, |s, (_, d)| s.with(d)),
+                    .enumerate()
+                    .filter(|(i, _)| p >> i & 1 == 1)
+                    .fold(DocSet::NONE, |s, (_, d)| s.with(d)),
+            ),
         },
         12 => C::SetAutoMerge {
             on: [None, Some(false), Some(true)][usize::from(p % 3)],

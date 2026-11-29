@@ -55,9 +55,11 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 
 ## Protocol
 
-`PROTOCOL` 4 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
+`PROTOCOL` 5 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
 
 3 -> 4 by docs/specs/2026-11-28-auto-merge-default (DV3): a mixed-version CLI and daemon would otherwise break on tri-state Auto Merge values (`null` in history and in `set-auto-merge`).
+
+4 -> 5 by docs/specs/2026-11-29-auto-approve-default (D19): same reason for tri-state Auto Approve (`null` in history and in `set-auto-approve`, unset on create).
 
 ## Limits
 

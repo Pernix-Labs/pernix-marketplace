@@ -1,0 +1,75 @@
+# Journal: 2026-11-29-auto-approve-default
+run: run_1d677c62d8df
+
+- 2026-11-29T01:05:28Z run-created — run_1d677c62d8df
+- 2026-11-29T01:05:28Z supervised — task task_e325be7bcd0d dispatch ctx_87ce44f86b19
+- 2026-11-29T01:06:10Z note — A requirements: task task_3670681d7964 dispatch ctx_ef9e7bd1ddf0 terminal term_db50453e-6afc-486c-93ee-657b64659988
+- 2026-11-29T01:14:04Z gate — ask gate_992dfb5e2fd0 on task_3670681d7964 (status completed): requirements gate R1-R12, DF1-DF16, Q1-Q8
+- 2026-11-29T01:15:00Z gate — requirements.md approve (foreman msg_090b8629391e, with rulings Q1-Q8: Q3 O1 initial ON, Q8 O2 narrowed fix Auto Merge create gap); rulings folded by A before flip
+- 2026-11-29T01:15:24Z note — A requirements revision (fold foreman rulings): task task_4f36514f5c23
+- 2026-11-29T01:17:17Z gate — requirements.md approved (rulings folded, task_4f36514f5c23)
+- 2026-11-29T01:17:26Z note — A design: task task_c9efb9b0c67c
+- 2026-11-29T01:23:47Z gate — ask gate_fb2b0a4aeefe on task_c9efb9b0c67c (status completed): design gate D1-D19
+- 2026-11-29T01:24:49Z gate — design.md approve (foreman msg_3217dafcb2ae) with 3 points: parity ROUTES 40->42, D10 proofs vs #39 flip tests + both-defaults flip in one lock hold, D12 foreman row + foreman create without values stores unset; A folds before flip
+- 2026-11-29T01:24:51Z note — A design revision (foreman points): task task_85c6e31c131f
+- 2026-11-29T01:25:59Z gate — design.md approved (foreman points folded, task_85c6e31c131f)
+- 2026-11-29T01:26:12Z note — A dag: task task_a44515a3734c
+- 2026-11-29T01:29:45Z gate — ask gate_de54860c8d4c on task_a44515a3734c (status completed): tasks gate, 5 tasks
+- 2026-11-29T01:30:18Z gate — tasks.md approved (foreman msg_25cbbe561895: task 4 uses no cargo; needs regenerated type -> stop and wait for task 3; probe result before task 2)
+- 2026-11-29T01:30:20Z dag-materialized — 5 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_1d677c62d8df/dag-map.json)
+- 2026-11-29T01:30:42Z note — dispatch coord 1 task_38cff7ad91d6 ctx_9ecedcce278a worktree spec-1
+- 2026-11-29T01:33:11Z worker_done — coord 1, sha 44e44f06, probe PASS, no SCHEMA bump
+- 2026-11-29T01:33:11Z verify-minted — coord 1 round 1, task task_690c374aa60a
+- 2026-11-29T01:33:22Z note — probe PASS reported to foreman (status): no SCHEMA bump
+- 2026-11-29T01:35:29Z verdict — coord 1 APPROVE
+- 2026-11-29T01:35:58Z note — dispatch coord 2 task_04ebdb537a32 ctx_ca14058866b1 worktree spec-2; notes: probe PASS no SCHEMA, pnpm cached 12.18.0 read-only sha 00a71c63
+- 2026-11-29T01:50:15Z note — coord 2: allowed compile-forced crates/pernix-engine/tests/board.rs (one IndexBoard field line)
+- 2026-11-29T01:50:30Z note — coord 2 idle waiting on answer: resent board.rs yes, rules fixture unset ok if bootstrap.rs unedited, store.md is task 3
+- 2026-11-29T02:05:53Z note — coord 2: allowed crates/pernix-cli/tests/project.rs protocol literal 4->5; further stub protocol-literal bumps pre-approved
+- 2026-11-29T02:11:07Z note — coord 2: allowed web/e2e/fake/server.ts one line; manuals GUARDS literal kept via shadow struct in docs.rs (O1), deviation for verdict ask
+- 2026-11-29T02:28:57Z worker_done — coord 2, sha 95149bc3, tri-state end to end, PROTOCOL 5, gates green
+- 2026-11-29T02:28:57Z verify-minted — coord 2 round 1, task task_1e580e4e07e0
+- 2026-11-29T02:29:06Z note — coord 2 merged ff 95149bc3; verify task_1e580e4e07e0 started
+- 2026-11-29T02:31:14Z note — dispatch coord 4 task_7654f2a04212 ctx_1008b7fbf6a8 worktree spec-4 (beside verify 2); task 3 waits: verify 2 holds the shared cargo target dir
+- 2026-11-29T02:40:56Z note — coord 4 size: caps raised to measured (C decision per human ruling a); entry 40923 -> 40926 (+3 B net) asked to foreman; history.ts biome format in own commit
+- 2026-11-29T02:41:06Z note — ask msg_1ee970d7f15e: entry +3 B (40923 -> 40926)
+- 2026-11-29T02:41:20Z note — foreman msg_1ee970d7f15e O1: entry +3 B accepted (40926 of 40960, 34 B left); record in closeout
+- 2026-11-29T02:46:45Z worker_done — coord 4, sha 48d407fd, web, entry 40926 (+3 accepted), caps raised to measured
+- 2026-11-29T02:46:45Z verify-minted — coord 4 round 1, task task_0274a4293805
+- 2026-11-29T02:46:56Z note — coord 4 merged ff 48d407fd; verify task_0274a4293805 held until verify 2 ends (same worktree, pnpm and cargo); task 4 edited web/src/client/http.test.ts outside Files (route pins), for verifier
+- 2026-11-29T02:47:38Z verdict — coord 2 APPROVE
+- 2026-11-29T02:47:58Z note — verify 2 APPROVE; dispatch coord 3 task_b846495fa444 ctx_d910ca4b596a worktree spec-3; verify 4 task_0274a4293805 ctx_2ea8d9239675 (pnpm only)
+- 2026-11-29T02:53:27Z verdict — coord 4 APPROVE
+- 2026-11-29T02:53:27Z note — verify 4 APPROVE; http.test.ts outside-Files edit judged mechanical and needed (accepted); nit approvals.tsx literal kept to avoid cross-chunk import
+- 2026-11-29T03:24:44Z worker_done — coord 3, sha 148471d4, stored default, four flag sets, routes 42
+- 2026-11-29T03:24:44Z verify-minted — coord 3 round 1, task task_44f42c2d8d9f
+- 2026-11-29T03:24:52Z note — coord 3 merged ff 148471d4; verify task_44f42c2d8d9f ctx_d10e336baae9
+- 2026-11-29T03:31:17Z note — dispatch coord 5 task_91dd67172f7a ctx_3c65b66fbc8e worktree spec-5 (beside verify 3)
+- 2026-11-29T03:34:54Z worker_done — coord 5, sha 9ab48926, req-test.md; gaps R2.5 log line, R6.4
+- 2026-11-29T03:34:54Z verify-minted — coord 5 round 1, task task_e8bc3399a6f0
+- 2026-11-29T03:35:02Z note — coord 5 merged ff 9ab48926; verify task_e8bc3399a6f0 ctx_380644b32d86; gaps R2.5 log line untested, R6.4 no new One-Off web test -> review
+- 2026-11-29T03:37:21Z verdict — coord 5 APPROVE
+- 2026-11-29T03:37:24Z note — verify 5 APPROVE; nits: R6.4 covered by approvals.test.tsx:123, header sha; R2.5 log-line gap real; no new #[ignore] vs 7a300eb (ts.rs 2 pre-existing)
+- 2026-11-29T03:49:04Z verdict — coord 3 APPROVE
+- 2026-11-29T03:49:04Z note — verify 3 APPROVE; flake attachments.rs:215 staging_expiry_23h_kept_25h_expired passed on clean rerun (untouched code)
+- 2026-11-29T03:49:36Z note — all coords approved; follow-up task_bbb61dd6280b ctx_5fcf10c0b902 (R2.5 log test, req-test nits); closeout worker task_95e119633f21 ctx_4720e62970f1
+- 2026-11-29T03:51:23Z note — closeout docs 49598500 merged (assignee-start.md, assignee-ui.md); store.md, watch-doorbell.md current; no ADR dir
+- 2026-11-29T03:52:20Z note — follow-up merged 71f61c33 (R2.5 test 564b30a2, req-test 41471d83)
+- 2026-11-29T03:52:20Z closeout — all 5 coords approved; docs swept; req-test.md complete
+- 2026-11-29T03:52:47Z note — review round 1: assisted-review worker task_2889c6a4d46e ctx_9307d885cf12 on b455bc67
+- 2026-11-29T03:59:54Z note — review 1: F1 F2 F6 F7 F8 fix; F4 F5 skip (nits); F3 asked foreman msg_d7b1c0f40261
+- 2026-11-29T04:00:27Z note — review 1 fixes F1 F2 F6 F7 F8: task_a8369196d065 ctx_95a3657d5363 worktree spec-fix2
+- 2026-11-29T04:00:40Z note — foreman msg_d7b1c0f40261 F3 O1: non-H EditType dropping own Auto Approve/Merge refused HumanOnly; added to fix worker ctx_95a3657d5363
+- 2026-11-29T04:33:08Z note — review 1 F7 dropped: rename grew entry +2 B and 10 caps; nit not worth bytes
+- 2026-11-29T04:34:11Z note — review 1 fixes merged ff 1bad6f76 (F1 2f1cc9cc, F2 e2037ff6, F3 9bd5183f, F6 190374b6, F8 1bad6f76); review round 2 next
+- 2026-11-29T04:34:16Z note — review round 2: task_fca015103372 ctx_54cc10bc91c1 on 25f2a874
+- 2026-11-29T04:54:39Z note — review 2: fix R2-1 R2-3 R2-5 (task_08c439ad5ae7 ctx_bd0487cf712d spec-fix3); R2-2 strict-subset legacy (R9.1-sanctioned) and R2-4 lww noise to verdict ask; reviewer saw catalog.rs/alloc.rs fails on fake orca (unrebuilt), evidence run checks
+- 2026-11-29T05:14:10Z note — review 2 fixes merged ff 5ed2b529 (R2-1 2e4f21b2, R2-3 7e26f191, R2-5 docs); req-test line refs refresh next
+- 2026-11-29T05:14:17Z note — req-test refresh task_69557d7b185e ctx_f5c63911b9d4
+- 2026-11-29T05:14:17Z note — ask msg_b9fd5b9e8430: evidence slot?
+- 2026-11-29T05:14:35Z note — foreman msg_b9fd5b9e8430: evidence slot held; Linux mandatory; include web job; precedent env, no TMPDIR override; pnpm read-only
+- 2026-11-29T05:15:53Z note — req-test refresh merged c1e3bd21; evidence run next
+- 2026-11-29T05:16:10Z note — evidence run task_3f4c0fbc853a ctx_5e140a348891 on 0eb04e139281fd8e6de66eb5709c8d845fec9bc1 (origin/main 7a300eb included)
+- 2026-11-29T06:28:40Z note — evidence ea965fe5 merged: all green except Linux web a11y.spec.ts:813 (scrollWidth 325>320 on docs?doc=design); baseline check base vs head task_f976646bb77e ctx_0fe95b618e3e
+- 2026-11-29T06:34:43Z note — evidence slot released; Linux a11y:813 pre-existing on base (3/3 both); spec target dir removed
+- 2026-11-29T06:35:15Z gate — ask gate_f5aa34f52754 on task_95e119633f21 (status completed): PR #41 verdict

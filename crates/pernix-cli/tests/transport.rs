@@ -111,8 +111,8 @@ enum Mode {
     Full,
     /// Health with `protocol: 999`.
     Mismatch,
-    /// Health with `protocol: 3`, the daemon before the Auto Merge tri-state.
-    Protocol3,
+    /// Health with `protocol: 4`, the daemon before the Auto Approve tri-state.
+    Protocol4,
     /// Accepts and never answers.
     Silent,
     /// Health ok, then the head of a `BODY_LEN` body and half of it, then nothing.
@@ -272,7 +272,7 @@ where
                 version: "0.0.0",
                 protocol: match mode {
                     Mode::Mismatch => 999,
-                    Mode::Protocol3 => 3,
+                    Mode::Protocol4 => 4,
                     _ => pernix_api::PROTOCOL,
                 },
                 pid: 1,
@@ -427,13 +427,13 @@ fn protocol_mismatch_exits_4_and_sends_nothing_after_healthz() {
     assert_eq!(*c.seen.lock().unwrap(), ["GET /healthz HTTP/1.1"]);
 }
 
-/// R10.1 amendment (review F2): a protocol 4 CLI refuses a protocol 3 daemon with the clear line.
+/// auto-approve-default R11.1: a protocol 5 CLI refuses a protocol 4 daemon with the clear line.
 #[test]
-fn protocol_3_daemon_refused() {
-    let c = case(Some(Mode::Protocol3));
+fn protocol_4_daemon_refused() {
+    let c = case(Some(Mode::Protocol4));
     let r = run(&c, Some("k-1"), None);
     assert_eq!(r.code, Some(4), "{}", r.stderr);
-    assert_eq!(r.stderr, "protocol mismatch: pernix 4, pernixd 3\n");
+    assert_eq!(r.stderr, "protocol mismatch: pernix 5, pernixd 4\n");
     assert_eq!(*c.seen.lock().unwrap(), ["GET /healthz HTTP/1.1"]);
 }
 

@@ -207,13 +207,15 @@ pub(crate) fn render_md(
             .filter(|s| item.skips.contains(*s))
             .map(stage_name),
     );
-    w.list(
-        "autoApprove",
-        DocKind::ALL
-            .into_iter()
-            .filter(|d| item.auto_approve.contains(*d))
-            .map(doc_kind_name),
-    );
+    if let Some(set) = item.auto_approve {
+        w.list(
+            "autoApprove",
+            DocKind::ALL
+                .into_iter()
+                .filter(|d| set.contains(*d))
+                .map(doc_kind_name),
+        );
+    }
     if let Some(b) = item.auto_merge {
         w.bool("autoMerge", b);
     }
@@ -404,7 +406,7 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machi
         assignee,
         deps: deps.ok_or(missing)?,
         skips: skips.ok_or(missing)?,
-        auto_approve: auto_approve.ok_or(missing)?,
+        auto_approve,
         auto_merge,
         docs: None,
         branch,
@@ -613,6 +615,7 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
     }
     p.history = item.history.len();
     legacy_auto_merge(&mut item);
+    legacy_auto_approve(&mut item);
 
     // Thread order: `thread-opened` order in history, others last by (at, id).
     let opened: Vec<ThreadId> = item
@@ -646,6 +649,37 @@ fn legacy_auto_merge(item: &mut Item) {
             .any(|e| matches!(e.op, Op::AutoMerge { .. }))
     {
         item.auto_merge = None;
+    }
+}
+
+/// auto-approve-default D3: a stored all-three set on a non-terminal Spec is own only when the
+/// latest `auto-approve` event is not part of a type change (a retype writes all three, DF5)
+/// and sets all three; otherwise it is a legacy never-set item and loads unset.
+fn legacy_auto_approve(item: &mut Item) {
+    if item.auto_approve != Some(DocSet::ALL)
+        || item.ty != ItemType::Spec
+        || item.status.is_terminal()
+    {
+        return;
+    }
+    let events = item.history.as_slice();
+    let backed = events
+        .iter()
+        .rev()
+        .find(|e| matches!(e.op, Op::AutoApprove { .. }))
+        .is_some_and(|a| {
+            matches!(
+                a.op,
+                Op::AutoApprove {
+                    to: Some(DocSet::ALL),
+                    ..
+                }
+            ) && !events
+                .iter()
+                .any(|e| e.key == a.key && matches!(e.op, Op::Type { .. }))
+        });
+    if !backed {
+        item.auto_approve = None;
     }
 }
 

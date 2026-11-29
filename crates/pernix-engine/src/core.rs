@@ -589,6 +589,7 @@ impl Core {
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
+                auto_approve_default: self.auto_approve_default(),
             };
             let Some(ix) = self.index.index(id) else {
                 continue;
@@ -812,6 +813,7 @@ impl Core {
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
+                auto_approve_default: self.auto_approve_default(),
             };
             let ctx = pernix_rules::Ctx {
                 now: self.cfg.clock.now(),
@@ -939,6 +941,7 @@ impl Core {
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
+                auto_approve_default: self.auto_approve_default(),
             };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
@@ -1022,6 +1025,7 @@ impl Core {
             matrix: &self.matrix,
             in_progress: self.in_progress_for(Some(item.id)),
             auto_merge_default: self.auto_merge_default(),
+            auto_approve_default: self.auto_approve_default(),
         };
         let e = self
             .index
@@ -1150,6 +1154,7 @@ impl Core {
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(None),
                 auto_merge_default: self.auto_merge_default(),
+                auto_approve_default: self.auto_approve_default(),
             };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
@@ -1455,6 +1460,7 @@ impl Core {
                     matrix: &self.matrix,
                     in_progress: self.in_progress_for(None),
                     auto_merge_default: self.auto_merge_default(),
+                    auto_approve_default: self.auto_approve_default(),
                 },
                 Arc::clone(&self.matrix),
                 self.lease_only().collect(),
@@ -1604,6 +1610,7 @@ impl Core {
             matrix: &self.matrix,
             in_progress: self.in_progress_for(Some(item.id)),
             auto_merge_default: self.auto_merge_default(),
+            auto_approve_default: self.auto_approve_default(),
         };
         Texts {
             description,
@@ -1672,6 +1679,79 @@ impl Core {
             if let Some(other) = d.other.as_mut() {
                 std::mem::swap(&mut d.flags, other);
             }
+            if let (Some(a), Some(b)) = (d.other_approve.as_mut(), d.other_both.as_mut()) {
+                std::mem::swap(a, b);
+            }
+        }
+        self.log.resync();
+        Ok(d)
+    }
+
+    /// Auto Approve default for unset Spec items (D8): stored value, else On (R2.1); an
+    /// unreadable stored value reads off (R2.5).
+    pub fn auto_approve_default(&self) -> bool {
+        self.settings
+            .auto_approve
+            .map_or(!self.settings.auto_approve_bad, |d| d.on)
+    }
+
+    /// The default as `GET /api/settings/auto-approve` serves it (D8).
+    pub fn auto_approve_default_view(&self) -> wire::AutoApproveDefault {
+        self.settings
+            .auto_approve
+            .unwrap_or(wire::AutoApproveDefault {
+                on: !self.settings.auto_approve_bad,
+                changed_at: None,
+                changed_by: None,
+            })
+    }
+
+    /// Sets the Auto Approve default (R2.2, R2.3, R2.6), as `set_auto_merge_default`: H only,
+    /// written before it applies, then unset Spec items swap to their flags under the new
+    /// default (D10, no item read) and UI streams get one `resync` frame. No lock check (R5.2).
+    pub fn set_auto_approve_default(
+        &mut self,
+        on: bool,
+        actor: &Actor,
+        channel: Channel,
+    ) -> Result<wire::AutoApproveDefault, CoreError> {
+        if *actor != Actor::Human {
+            return Err(CoreError::Rule(RuleError::HumanOnly {
+                action: pernix_model::Action::SetAutoApprove,
+            }));
+        }
+        if self.settings.auto_approve.is_some_and(|d| d.on == on) {
+            return Ok(self.auto_approve_default_view());
+        }
+        let d = wire::AutoApproveDefault {
+            on,
+            changed_at: Some(self.cfg.clock.now()),
+            changed_by: Some(channel),
+        };
+        let old = self.auto_approve_default();
+        self.save_settings(Settings {
+            auto_approve: Some(d),
+            auto_approve_bad: false,
+            ..self.settings.clone()
+        })?;
+        if old == on {
+            return Ok(d);
+        }
+        let word = |b: bool| if b { "on" } else { "off" };
+        let ch = serde_json::to_value(channel).unwrap_or_default();
+        eprintln!(
+            "pernixd: settings auto-approve-default {} -> {} by human ({})",
+            word(old),
+            word(on),
+            ch.as_str().unwrap_or("?")
+        );
+        for d in self.derived.values_mut() {
+            if let Some(a) = d.other_approve.as_mut() {
+                std::mem::swap(&mut d.flags, a);
+            }
+            if let (Some(a), Some(b)) = (d.other.as_mut(), d.other_both.as_mut()) {
+                std::mem::swap(a, b);
+            }
         }
         self.log.resync();
         Ok(d)
@@ -1697,6 +1777,7 @@ impl Core {
         channel: Channel,
     ) -> ItemView<'a> {
         let default = self.auto_merge_default();
+        let approve = self.auto_approve_default();
         let av = |r| actor_view(item, r);
         let entry = self.index.index(item.id).map(|ix| self.index.get(ix));
         let mut posts = t.posts.iter();
@@ -1745,7 +1826,7 @@ impl Core {
             },
             deps: Cow::Borrowed(&item.deps),
             skips: item.skips,
-            auto_approve: item.auto_approve,
+            auto_approve: item.auto_approve_resolved(approve),
             auto_merge: item.auto_merge_resolved(default),
             docs: item.docs.as_deref().map(Cow::Borrowed),
             branch: item.branch.as_deref(),
@@ -1953,6 +2034,12 @@ impl Core {
                 wire::AutoMergeSetting {
                     own: item.auto_merge,
                     default,
+                },
+            ),
+            auto_approve_setting: (channel == Channel::Ui && item.ty == ItemType::Spec).then_some(
+                wire::AutoApproveSetting {
+                    own: item.auto_approve,
+                    default: approve,
                 },
             ),
         }
@@ -2514,10 +2601,12 @@ impl Core {
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
+                auto_approve_default: self.auto_approve_default(),
             };
             let cap = self.limit();
             if let Some(d) = self.derived.get_mut(&id) {
-                (d.flags, d.other) = crate::derived::flag_sets(&item, &board, &o, cap, now);
+                let f = crate::derived::flag_sets(&item, &board, &o, cap, now);
+                (d.flags, d.other, d.other_approve, d.other_both) = f;
             }
         }
         // Dead worker: one watch line per (dispatch, reason), not history (Q7 a2).

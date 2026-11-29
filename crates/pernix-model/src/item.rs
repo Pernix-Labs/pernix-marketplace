@@ -35,8 +35,8 @@ pub struct Item {
     pub assignee: Assignee,
     pub deps: Vec<Dependency>,
     pub skips: Skips,
-    /// Spec only.
-    pub auto_approve: DocSet,
+    /// Spec only. None = Use default (auto-approve-default D1).
+    pub auto_approve: Option<DocSet>,
     /// Spec only. None = Use default (auto-merge-default D1).
     pub auto_merge: Option<bool>,
     /// Spec only, indexed by `DocKind`. Boxed so a One-Off pays 8 B.
@@ -76,6 +76,21 @@ impl Item {
     /// A Spec without its own value: its resolved value changes with the default.
     pub fn follows_default(&self) -> bool {
         self.ty == ItemType::Spec && self.auto_merge.is_none()
+    }
+
+    /// Own set, else all three (default On) or none; One-Off is always none (auto-approve-default D5).
+    pub fn auto_approve_resolved(&self, default: bool) -> DocSet {
+        match (self.ty, self.auto_approve) {
+            (ItemType::OneOff, _) => DocSet::NONE,
+            (_, Some(s)) => s,
+            (_, None) if default => DocSet::ALL,
+            (_, None) => DocSet::NONE,
+        }
+    }
+
+    /// A Spec without its own Auto Approve set: its resolved set changes with the default.
+    pub fn approve_follows_default(&self) -> bool {
+        self.ty == ItemType::Spec && self.auto_approve.is_none()
     }
 }
 

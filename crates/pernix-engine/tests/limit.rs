@@ -239,7 +239,11 @@ fn limit_default_set_and_restart() {
     std::fs::write(env.data().join("settings.json"), bad).unwrap();
     let core = env.core(3);
     assert_eq!(core.limit(), 3);
-    assert!(settings(&env).is_none(), "renamed away");
+    assert_eq!(
+        settings(&env).as_deref(),
+        Some(r#"{"autoApproveDefault":{"on":false}}"#),
+        "renamed away, Auto Approve off kept (auto-approve-default R2.5)"
+    );
     let bad_name = format!("settings.json.bad-{NOW}");
     assert_eq!(
         std::fs::read_to_string(env.data().join(&bad_name)).unwrap(),

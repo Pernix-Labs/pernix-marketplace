@@ -705,11 +705,15 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
             .enumerate()
             .filter(|(i, _)| h.sets.0 >> i & 1 == 1)
             .fold(Skips::NONE, |x, (_, st)| x.with(st)),
-        auto_approve: DocKind::ALL
-            .into_iter()
-            .enumerate()
-            .filter(|(i, _)| h.sets.1 >> i & 1 == 1)
-            .fold(DocSet::NONE, |x, (_, d)| x.with(d)),
+        // Stored all three needs a backing history event (D3); covered by the legacy tests.
+        auto_approve: Some(
+            DocKind::ALL
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| h.sets.1 >> i & 1 == 1)
+                .fold(DocSet::NONE, |x, (_, d)| x.with(d)),
+        )
+        .filter(|s| *s != DocSet::ALL),
         // Stored `false` needs its history event (D3); covered by the auto-merge tests.
         auto_merge: h.sets.2.then_some(true),
         docs: s.docs.map(|d| {
@@ -1203,11 +1207,13 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
             reason: rtext(q),
         },
         11 => C::SetAutoApprove {
-            set: DocKind::ALL
-                .into_iter()
-                .enumerate()
-                .filter(|(i, _)| p >> i & 1 == 1)
-                .fold(DocSet::NONE, |x, (_, d)| x.with(d)),
+            set: Some(
+                DocKind::ALL
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(i, _)| p >> i & 1 == 1)
+                    .fold(DocSet::NONE, |x, (_, d)| x.with(d)),
+            ),
         },
         12 => C::SetAutoMerge {
             on: [None, Some(false), Some(true)][usize::from(p % 3)],
@@ -1747,5 +1753,421 @@ fn resolved_identical_before_and_after_conversion() {
     for (name, stored) in [("item-golden", true), ("item-sealed", false)] {
         let (got, _) = load(&golden.join(name));
         assert_eq!(got.auto_merge_resolved(false), stored, "{name}");
+    }
+}
+
+// ---------------------------------------------------------------- Auto Approve tri-state
+
+/// Which `auto-approve` history backs a stored Auto Approve value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Backing {
+    /// No `auto-approve` line (never set, or created by an older daemon).
+    None,
+    /// A human `SetAutoApprove` line.
+    Human,
+    /// A retype: `type` and `auto-approve` lines in one command group.
+    Retype,
+    /// A human set, then a retype.
+    HumanThenRetype,
+    /// A retype, then a human set.
+    RetypeThenHuman,
+}
+
+fn push(i: &mut Item, at: i64, key: &str, op: Op) {
+    i.history.append(
+        Millis(at),
+        ActorRef::Human,
+        Channel::Ui,
+        parse_idem_key(key).unwrap(),
+        0,
+        op,
+    );
+}
+
+/// `rules::fixture` with Auto Approve `own` stored and the `backing` history (`from` `[]`).
+fn approve_fixture(ty: ItemType, status: Status, own: Option<DocSet>, backing: Backing) -> Item {
+    let mut i = rules::fixture(ty, status);
+    i.auto_approve = own;
+    let set = |i: &mut Item, at, key: &str| {
+        push(
+            i,
+            at,
+            key,
+            Op::AutoApprove {
+                from: Some(DocSet::NONE),
+                to: own,
+            },
+        );
+    };
+    let retype = |i: &mut Item, at, key: &str| {
+        push(
+            i,
+            at,
+            key,
+            Op::Type {
+                from: ItemType::OneOff,
+                to: ItemType::Spec,
+                docs: None,
+            },
+        );
+        push(
+            i,
+            at,
+            key,
+            Op::AutoApprove {
+                from: Some(DocSet::NONE),
+                to: own,
+            },
+        );
+    };
+    match backing {
+        Backing::None => {}
+        Backing::Human => set(&mut i, 7, "approve-1"),
+        Backing::Retype => retype(&mut i, 7, "retype-1"),
+        Backing::HumanThenRetype => {
+            set(&mut i, 7, "approve-1");
+            retype(&mut i, 8, "retype-1");
+        }
+        Backing::RetypeThenHuman => {
+            retype(&mut i, 7, "retype-1");
+            set(&mut i, 8, "approve-1");
+        }
+    }
+    i
+}
+
+const NON_TERMINAL: [Status; 7] = [
+    Status::Draft,
+    Status::Planned,
+    Status::Specifying,
+    Status::InProgress,
+    Status::CodeReview,
+    Status::Qa,
+    Status::Pr,
+];
+
+/// R1.7: unset, `[]`, one doc and all three (with its event) survive save, load, save byte for byte.
+#[test]
+fn auto_approve_states_byte_stable() {
+    let s = Scratch::new();
+    let one = Some(DocSet::NONE.with(DocKind::Design));
+    for (n, (own, backing, line)) in [
+        (None, Backing::None, None),
+        (Some(DocSet::NONE), Backing::None, Some("autoApprove: []\n")),
+        (one, Backing::None, Some("autoApprove: [design]\n")),
+        (
+            Some(DocSet::ALL),
+            Backing::Human,
+            Some("autoApprove: [requirements, design, tasks]\n"),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let item = approve_fixture(ItemType::Spec, Status::InProgress, own, backing);
+        let (dir, md) = saved(&s, &format!("a{n}"), &item);
+        assert_eq!(md.contains("autoApprove"), line.is_some(), "{md}");
+        if let Some(l) = line {
+            assert!(md.contains(l), "{md}");
+        }
+        let (got, mut lp) = load(&dir);
+        assert_eq!(got, item);
+        resave_is_noop(&dir, &got, &mut lp, &s.root.join("staging"), Millis(2));
+        let (_, again) = saved(&s, &format!("b{n}"), &got);
+        assert_eq!(again, md);
+    }
+}
+
+/// R9.1: a non-terminal Spec storing all three docs with no `auto-approve` line loads unset.
+#[test]
+fn legacy_all_three_without_event_loads_unset() {
+    let s = Scratch::new();
+    for (n, st) in NON_TERMINAL.into_iter().enumerate() {
+        let legacy = approve_fixture(ItemType::Spec, st, Some(DocSet::ALL), Backing::None);
+        let (dir, md) = saved(&s, &format!("l{n}"), &legacy);
+        assert!(md.contains("autoApprove: [requirements, design, tasks]\n"));
+        let (got, _) = load(&dir);
+        assert_eq!(got.auto_approve, None, "{st:?}");
+        assert_eq!(got.history, legacy.history, "no conversion event");
+    }
+}
+
+/// R9.1, DF5: the latest `auto-approve` line backs the value only when it is not part of a
+/// type change; a human set followed by a retype is a retype value.
+#[test]
+fn legacy_retype_event_does_not_back() {
+    let s = Scratch::new();
+    for (n, (backing, want)) in [
+        (Backing::Retype, None),
+        (Backing::HumanThenRetype, None),
+        (Backing::RetypeThenHuman, Some(DocSet::ALL)),
+        (Backing::Human, Some(DocSet::ALL)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let item = approve_fixture(
+            ItemType::Spec,
+            Status::Specifying,
+            Some(DocSet::ALL),
+            backing,
+        );
+        let (dir, _) = saved(&s, &format!("t{n}"), &item);
+        let (got, _) = load(&dir);
+        assert_eq!(got.auto_approve, want, "{backing:?}");
+        assert_eq!(got.history, item.history, "{backing:?}");
+    }
+}
+
+/// R9.1, D3: the latest non-retype `auto-approve` line backs a stored all three only when its
+/// `to` is all three; loading again changes nothing (R9.3).
+#[test]
+fn legacy_event_to_must_be_all_three() {
+    let s = Scratch::new();
+    for (n, (to, want)) in [
+        (Some(DocSet::NONE), None),
+        (Some(DocSet::ALL), Some(DocSet::ALL)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut item = approve_fixture(
+            ItemType::Spec,
+            Status::InProgress,
+            Some(DocSet::ALL),
+            Backing::Human,
+        );
+        push(
+            &mut item,
+            8,
+            "approve-2",
+            Op::AutoApprove {
+                from: Some(DocSet::ALL),
+                to,
+            },
+        );
+        let (dir, _) = saved(&s, &format!("e{n}"), &item);
+        let before = snapshot(&dir);
+        let (first, _) = load(&dir);
+        let (second, _) = load(&dir);
+        assert_eq!(first.auto_approve, want, "{to:?}");
+        assert_eq!(first.history, item.history, "{to:?}");
+        assert_eq!(first, second, "{to:?}");
+        assert_eq!(snapshot(&dir), before, "{to:?}");
+    }
+}
+
+/// R9.3: loading a converted item again changes nothing, and a load writes no file.
+#[test]
+fn legacy_approve_rule_idempotent() {
+    let s = Scratch::new();
+    let legacy = approve_fixture(
+        ItemType::Spec,
+        Status::InProgress,
+        Some(DocSet::ALL),
+        Backing::None,
+    );
+    let (dir, _) = saved(&s, "it", &legacy);
+    let before = snapshot(&dir);
+    let (first, _) = load(&dir);
+    let (second, _) = load(&dir);
+    assert_eq!(first.auto_approve, None);
+    assert_eq!(first, second);
+    assert_eq!(snapshot(&dir), before);
+}
+
+/// R9.1, R9.2: sealed or terminal items, One-Off items, other sets and a backed all three keep
+/// their stored set.
+#[test]
+fn sealed_and_terminal_not_converted() {
+    let s = Scratch::new();
+    let one = Some(DocSet::NONE.with(DocKind::Requirements));
+    for (n, (ty, st, own, backing)) in [
+        (
+            ItemType::Spec,
+            Status::Done,
+            Some(DocSet::ALL),
+            Backing::None,
+        ),
+        (
+            ItemType::Spec,
+            Status::Abandoned,
+            Some(DocSet::ALL),
+            Backing::None,
+        ),
+        (
+            ItemType::Spec,
+            Status::Done,
+            Some(DocSet::ALL),
+            Backing::Retype,
+        ),
+        (
+            ItemType::OneOff,
+            Status::InProgress,
+            Some(DocSet::NONE),
+            Backing::None,
+        ),
+        (
+            ItemType::OneOff,
+            Status::Done,
+            Some(DocSet::NONE),
+            Backing::None,
+        ),
+        (
+            ItemType::Spec,
+            Status::InProgress,
+            Some(DocSet::NONE),
+            Backing::None,
+        ),
+        (ItemType::Spec, Status::InProgress, one, Backing::None),
+        (
+            ItemType::Spec,
+            Status::InProgress,
+            Some(DocSet::ALL),
+            Backing::Human,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let item = approve_fixture(ty, st, own, backing);
+        let (dir, _) = saved(&s, &format!("k{n}"), &item);
+        let (got, _) = load(&dir);
+        assert_eq!(got.auto_approve, own, "{ty:?} {st:?} {own:?} {backing:?}");
+        assert_eq!(got, item);
+    }
+    let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/item-sealed");
+    let (sealed, _) = load(&golden);
+    assert_eq!(sealed.auto_approve, Some(DocSet::ALL));
+}
+
+/// R9.1: the first save after conversion writes the decided form; later loads agree.
+#[test]
+fn legacy_approve_decided_once() {
+    let s = Scratch::new();
+    let staging = s.root.join("staging");
+    for (n, (backing, want, line)) in [
+        (Backing::None, None, false),
+        (Backing::Human, Some(DocSet::ALL), true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let legacy = approve_fixture(
+            ItemType::Spec,
+            Status::InProgress,
+            Some(DocSet::ALL),
+            backing,
+        );
+        let (dir, _) = saved(&s, &format!("d{n}"), &legacy);
+        let (mut got, mut lp) = load(&dir);
+        assert_eq!(got.auto_approve, want);
+        got.title = "Edited".into();
+        let t = save_dir(
+            &dir,
+            &got,
+            &mut lp,
+            &staging,
+            Millis(3),
+            &mut Vec::new(),
+            None,
+        )
+        .unwrap();
+        assert!(!t.paths.is_empty());
+        let md = fs::read_to_string(dir.join("item.md")).unwrap();
+        assert_eq!(md.contains("autoApprove"), line, "{md}");
+        for _ in 0..2 {
+            let (later, _) = load(&dir);
+            assert_eq!(later.auto_approve, want);
+            assert_eq!(later, got);
+        }
+    }
+}
+
+/// R9.4: with the default at its initial On, every fixture resolves the same set before and
+/// after conversion. Before = the stored set today's rules read; after = `auto_approve_resolved(true)`.
+#[test]
+fn approve_resolved_identical_before_and_after_conversion() {
+    let s = Scratch::new();
+    let mut n = 0;
+    let one = DocSet::NONE.with(DocKind::Tasks);
+    for (ty, st) in [
+        (ItemType::Spec, Status::Draft),
+        (ItemType::Spec, Status::Specifying),
+        (ItemType::Spec, Status::Pr),
+        (ItemType::Spec, Status::Done),
+        (ItemType::Spec, Status::Abandoned),
+        (ItemType::OneOff, Status::InProgress),
+        (ItemType::OneOff, Status::Done),
+    ] {
+        for stored in [DocSet::ALL, DocSet::NONE, one] {
+            // Today's daemon stores `[]` on every One-Off (create, SpecOnly, EditType reset).
+            if ty == ItemType::OneOff && stored != DocSet::NONE {
+                continue;
+            }
+            for backing in [
+                Backing::None,
+                Backing::Human,
+                Backing::Retype,
+                Backing::HumanThenRetype,
+                Backing::RetypeThenHuman,
+            ] {
+                let legacy = approve_fixture(ty, st, Some(stored), backing);
+                n += 1;
+                let (dir, _) = saved(&s, &format!("r{n}"), &legacy);
+                let (got, _) = load(&dir);
+                assert_eq!(
+                    got.auto_approve_resolved(true),
+                    stored,
+                    "{ty:?} {st:?} {stored:?} {backing:?}"
+                );
+            }
+        }
+    }
+    let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for (name, stored) in [
+        (
+            "item-golden",
+            DocSet::NONE
+                .with(DocKind::Requirements)
+                .with(DocKind::Tasks),
+        ),
+        ("item-sealed", DocSet::ALL),
+    ] {
+        let (got, _) = load(&golden.join(name));
+        assert_eq!(got.auto_approve_resolved(true), stored, "{name}");
+    }
+}
+
+/// R4.1, D3: an older daemon's create (all three, no event) or FM retype (all three with a
+/// type-change event), synced in, loads unset and follows the default.
+#[test]
+fn older_daemon_all_three_loads_unset() {
+    let s = Scratch::new();
+    for (n, backing) in [Backing::None, Backing::Retype].into_iter().enumerate() {
+        let mut older = approve_fixture(ItemType::Spec, Status::Draft, Some(DocSet::ALL), backing);
+        let created = Op::Created {
+            status: Status::Draft,
+            quote: None,
+        };
+        let mut h = History::new();
+        h.append(
+            Millis(1),
+            ActorRef::Human,
+            Channel::Ui,
+            parse_idem_key("create-1").unwrap(),
+            0,
+            created,
+        );
+        for e in older.history.as_slice() {
+            h.append(e.at, e.actor, e.channel, e.key, 0, e.op.clone());
+        }
+        older.history = h;
+        let (dir, md) = saved(&s, &format!("o{n}"), &older);
+        assert!(md.contains("autoApprove: [requirements, design, tasks]\n"));
+        let (got, _) = load(&dir);
+        assert_eq!(got.auto_approve, None, "{backing:?}");
+        assert_eq!(got.auto_approve_resolved(true), DocSet::ALL);
+        assert_eq!(got.auto_approve_resolved(false), DocSet::NONE);
     }
 }

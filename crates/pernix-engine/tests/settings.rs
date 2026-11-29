@@ -1,6 +1,8 @@
 //! Auto Merge default (auto-merge-default R2, R3.1, R3.2, R3.5, R3.6; D7, D8, D10, D11):
 //! stored in `<data>/settings.json`, H only, resolved reads, rederive without item writes,
 //! and no stale derive when the default flips during a command.
+//! Auto Approve default (auto-approve-default R2, R3.1, R3.2, R3.5-R3.7, R5.2; D7, D8, D10):
+//! the same, plus both defaults flipping over the four precomputed flag sets.
 
 #[path = "../../pernix-store/src/testutil.rs"]
 mod testutil;
@@ -17,8 +19,9 @@ use pernix_model::text::{
     parse_repo_key,
 };
 use pernix_model::{
-    Action, Actor, AgentActor, Channel, Ci, Command, CommandKind, CreateItem, FlagReason, GitSha,
-    ItemId, ItemType, Millis, MoveArgs, PrState, PrVerdict, RuleError, Skips, Stage, Status,
+    Action, Actor, AgentActor, Channel, Ci, Command, CommandKind, CreateItem, DocGate, DocKind,
+    DocSet, FlagKind, FlagReason, GitSha, ItemId, ItemType, MediaType, Millis, MoveArgs,
+    NewAttachment, Observations, PrState, PrVerdict, RuleError, Skips, Stage, Status, Via,
 };
 use pernix_store::GitEnv;
 use testutil::Scratch;
@@ -336,7 +339,11 @@ fn auto_merge_default_unreadable_is_off_file_kept() {
     env.write_settings("not json");
     let core = env.core();
     assert!(!core.auto_merge_default());
-    assert_eq!(env.settings(), None, "renamed away");
+    assert_eq!(
+        env.settings().as_deref(),
+        Some(r#"{"autoApproveDefault":{"on":false}}"#),
+        "renamed away, Auto Approve off kept (R2.5)"
+    );
     assert_eq!(env.bad_files(), 1);
 }
 
@@ -479,6 +486,7 @@ fn assert_fresh(core: &mut Core, id: ItemId) {
         matrix: core.matrix(),
         in_progress: core.in_progress(),
         auto_merge_default: core.auto_merge_default(),
+        auto_approve_default: true,
     };
     pernix_rules::merge_ready(&item, &board).expect("merge ready");
     let md = std::fs::read_to_string(dir.join("item.md")).unwrap();
@@ -623,4 +631,730 @@ fn save_keeps_unowned_keys() {
             "later": [1]
         })
     );
+    // auto-approve-default R2.7: the Auto Approve save keeps the other keys, and the other
+    // saves keep it.
+    core.set_auto_approve_default(false, &Actor::Human, Channel::CliHuman)
+        .unwrap();
+    core.set_limit(6, &Actor::Human).unwrap();
+    core.set_auto_merge_default(false, &Actor::Human, Channel::Ui)
+        .unwrap();
+    let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
+    assert_eq!(
+        file,
+        serde_json::json!({
+            "inProgressLimit": 6,
+            "autoMergeDefault": {"on": false, "changedAt": NOW, "changedBy": "ui"},
+            "autoApproveDefault": {"on": false, "changedAt": NOW, "changedBy": "cli-human"},
+            "later": [1]
+        })
+    );
+}
+
+// ---- Auto Approve default (auto-approve-default) ----
+
+/// A H create with both own values (`None` = Use default).
+fn create_own(
+    core: &mut Core,
+    k: &str,
+    ty: ItemType,
+    approve: Option<DocSet>,
+    merge: Option<bool>,
+) -> ItemId {
+    let c = CreateItem {
+        ty,
+        status: Status::Planned,
+        title: k.into(),
+        description: "Body".into(),
+        project: parse_project_key("proj").unwrap(),
+        repo: parse_repo_key("r").unwrap(),
+        agent: parse_agent_name("claude").ok(),
+        model: parse_model_name("opus-5.5").ok(),
+        effort: None,
+        auto_approve: approve,
+        auto_merge: merge,
+        relates_to: Box::new([]),
+        quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
+    };
+    core.create(
+        c,
+        parse_idem_key(k).unwrap(),
+        &Actor::Human,
+        Channel::Ui,
+        &mut render(),
+        &mut Vec::new(),
+    )
+    .unwrap_or_else(|e| panic!("{k}: {e:?}"))
+}
+
+fn run_as(
+    core: &mut Core,
+    id: ItemId,
+    k: &str,
+    kind: CommandKind,
+    actor: &Actor,
+    ch: Channel,
+) -> Result<(), CoreError> {
+    let cmd = Command {
+        key: parse_idem_key(k).unwrap(),
+        kind,
+    };
+    core.command(id, cmd, actor, ch, &mut render(), &mut Vec::new())
+}
+
+/// Uploads and submits `doc` as H; returns the hash an approval names.
+fn submit_doc(core: &mut Core, id: ItemId, doc: DocKind) -> pernix_model::ContentHash {
+    let stem = serde_json::to_value(doc).unwrap();
+    let stem = stem.as_str().unwrap();
+    let name = format!("{stem}.md");
+    let st = core.stage(id, b"doc text\n", &MediaType::Markdown).unwrap();
+    let file = NewAttachment {
+        name: name.as_str().into(),
+        media: MediaType::Markdown,
+        size: st.size,
+        hash: st.hash,
+        lines: st.lines,
+    };
+    run(
+        core,
+        id,
+        &format!("u-{stem}"),
+        CommandKind::UploadDoc { doc, file },
+    );
+    run(
+        core,
+        id,
+        &format!("s-{stem}"),
+        CommandKind::SubmitDoc { doc },
+    );
+    st.hash
+}
+
+fn approve(doc: DocKind, hash: pernix_model::ContentHash, via: Via) -> CommandKind {
+    CommandKind::ApproveDoc {
+        doc,
+        hash,
+        via,
+        quote: None,
+    }
+}
+
+/// `Some(true)` = a WaitingForeman doc flag, `Some(false)` = WaitingHuman, `None` = no doc flag.
+fn doc_flag(core: &Core, id: ItemId) -> Option<bool> {
+    core.derived(id)
+        .unwrap()
+        .flags
+        .iter()
+        .find(|f| matches!(f.reason, FlagReason::DocApproval(_)))
+        .map(|f| f.kind == FlagKind::WaitingForeman)
+}
+
+/// The four flag sets of `id` equal a fresh `flag_sets` of the item as stored, under the
+/// current defaults (D10).
+fn assert_sets_fresh(env: &Env, core: &Core, id: ItemId, at: &str) {
+    let dir = core.item_path(id).unwrap();
+    let item = pernix_store::testing::load_dir(&dir, &mut Vec::new())
+        .unwrap()
+        .0;
+    let board = IndexBoard {
+        index: core.index(),
+        matrix: core.matrix(),
+        in_progress: core.in_progress(),
+        auto_merge_default: core.auto_merge_default(),
+        auto_approve_default: core.auto_approve_default(),
+    };
+    let obs = Observations::default();
+    let fresh =
+        pernix_engine::derived::flag_sets(&item, &board, &obs, core.limit(), env.clock.now());
+    let d = core.derived(id).unwrap();
+    let got = (d.flags, d.other, d.other_approve, d.other_both);
+    assert_eq!(got, fresh, "{at}: {:?}", item.title);
+    let direct = pernix_rules::flags(&item, &board, &obs, core.limit(), env.clock.now());
+    assert_eq!(d.flags, direct, "{at}: {:?} flags", item.title);
+}
+
+/// A Spec item with its requirements pending review and a green, approved PR without a grant:
+/// both defaults change its flags while it follows them.
+fn both_ready(env: &Env, k: &str, approve: Option<DocSet>, merge: Option<bool>) -> ItemId {
+    let mut core = env.core();
+    let id = create_own(&mut core, k, ItemType::Spec, approve, merge);
+    submit_doc(&mut core, id, DocKind::Requirements);
+    drop(core);
+    let mut repo = env.repo();
+    let mut item = repo.load(id).unwrap();
+    item.status = Status::Pr;
+    item.skips = Skips::NONE.with(Stage::Qa);
+    item.pr = Some(PrState {
+        number: 7,
+        head: GitSha::parse(&"ab".repeat(20)).unwrap(),
+        ci: Ci::Green,
+        ci_at: Millis(NOW),
+        conflict: false,
+        verdict: PrVerdict::Approved,
+        verdict_at: Some(Millis(NOW)),
+        permission: None,
+        merged: None,
+        cleanup_done: false,
+        checks: None,
+        run_url: None,
+    });
+    repo.save(&item, env.clock.now()).unwrap();
+    id
+}
+
+/// Spec following both defaults, only Auto Merge, only Auto Approve, neither; a One-Off.
+fn mixed(env: &Env) -> Vec<ItemId> {
+    let mut v = vec![
+        both_ready(env, "both", None, None),
+        both_ready(env, "merge", Some(DocSet::NONE.with(DocKind::Design)), None),
+        both_ready(env, "approve", None, Some(false)),
+        both_ready(env, "neither", Some(DocSet::NONE), Some(true)),
+    ];
+    let mut core = env.core();
+    v.push(create_own(&mut core, "one", ItemType::OneOff, None, None));
+    v
+}
+
+/// R2.1, R2.2: no stored default = On; H sets it, stored at once, survives restart, beside
+/// `inProgressLimit` and `autoMergeDefault` in their forms (D7).
+#[test]
+fn auto_approve_default_on_set_and_restart() {
+    let env = Env::new();
+    let mut core = env.core();
+    assert!(core.auto_approve_default());
+    let v = core.auto_approve_default_view();
+    assert!(v.on);
+    assert_eq!((v.changed_at, v.changed_by), (None, None));
+    assert_eq!(env.settings(), None);
+
+    let d = core
+        .set_auto_approve_default(false, &Actor::Human, Channel::Ui)
+        .unwrap();
+    assert!(!d.on && !core.auto_approve_default());
+    assert_eq!(core.auto_approve_default_view(), d);
+    let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
+    assert_eq!(
+        file,
+        serde_json::json!({"autoApproveDefault": {"on": false, "changedAt": NOW, "changedBy": "ui"}})
+    );
+    core.set_limit(5, &Actor::Human).unwrap();
+    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
+        .unwrap();
+    let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
+    assert_eq!(file["inProgressLimit"], 5);
+    assert_eq!(file["autoMergeDefault"]["on"], true);
+    assert_eq!(file["autoApproveDefault"]["on"], false);
+    drop(core);
+
+    let mut core = env.core();
+    assert!(!core.auto_approve_default(), "survives restart");
+    assert!(core.auto_merge_default());
+    assert_eq!(core.limit(), 5);
+    core.set_auto_approve_default(true, &Actor::Human, Channel::CliHuman)
+        .unwrap();
+    drop(core);
+    let core = env.core();
+    assert!(core.auto_approve_default());
+    assert_eq!(
+        core.auto_approve_default_view().changed_by,
+        Some(Channel::CliHuman)
+    );
+}
+
+/// R2.5, R2.7, DF9: a bad `autoApproveDefault` reads off, the file stays, and limit and Auto
+/// Merge saves keep its bytes; a set then replaces it.
+#[test]
+fn auto_approve_default_unreadable_is_off_file_kept() {
+    let env = Env::new();
+    for bad in [
+        r#"{"inProgressLimit":5,"autoApproveDefault":{"on":"yes"}}"#,
+        r#"{"inProgressLimit":5,"autoApproveDefault":7}"#,
+        r#"{"inProgressLimit":5,"autoApproveDefault":{}}"#,
+    ] {
+        env.write_settings(bad);
+        let mut core = env.core();
+        assert!(!core.auto_approve_default(), "{bad}");
+        assert!(!core.auto_approve_default_view().on, "{bad}");
+        assert_eq!(core.limit(), 5, "{bad}: limit still read");
+        assert_eq!(env.settings().as_deref(), Some(bad), "file unchanged");
+        assert_eq!(env.bad_files(), 0, "{bad}");
+        let raw: serde_json::Value = serde_json::from_str(bad).unwrap();
+        core.set_limit(4, &Actor::Human).unwrap();
+        core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
+            .unwrap();
+        let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
+        assert_eq!(
+            file["autoApproveDefault"], raw["autoApproveDefault"],
+            "{bad}"
+        );
+        assert!(!core.auto_approve_default(), "{bad}: still off");
+        drop(core);
+        let mut core = env.core();
+        assert!(!core.auto_approve_default(), "{bad}: off after restart");
+        let d = core
+            .set_auto_approve_default(true, &Actor::Human, Channel::Ui)
+            .unwrap();
+        assert!(d.on && core.auto_approve_default(), "{bad}");
+        let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
+        assert_eq!(file["autoApproveDefault"]["on"], true, "{bad}");
+        drop(core);
+        std::fs::remove_file(env.data().join("settings.json")).unwrap();
+    }
+}
+
+/// R2.5, DF9: a whole file that is not an object is copied to `.bad-<ms>` and the Auto Approve
+/// default reads off, through a later limit save and a restart; a file that cannot be read
+/// stays as it is and reads off across restarts.
+#[test]
+fn auto_approve_default_off_when_file_unreadable() {
+    let env = Env::new();
+    env.write_settings("[1,2]");
+    let mut core = env.core();
+    assert!(!core.auto_approve_default());
+    assert!(!core.auto_approve_default_view().on);
+    assert!(!core.auto_merge_default());
+    assert_eq!(env.bad_files(), 1, "bad bytes copied");
+    core.set_limit(4, &Actor::Human).unwrap();
+    drop(core);
+    let core = env.core();
+    assert!(!core.auto_approve_default(), "off after save and restart");
+    assert_eq!(core.limit(), 4);
+    drop(core);
+    std::fs::remove_file(env.data().join("settings.json")).unwrap();
+
+    let dir = env.data().join("settings.json");
+    std::fs::create_dir_all(&dir).unwrap();
+    for _ in 0..2 {
+        let core = env.core();
+        assert!(!core.auto_approve_default(), "unreadable");
+        assert!(!core.auto_approve_default_view().on, "unreadable");
+        assert!(dir.is_dir(), "unreadable file kept");
+        assert_eq!(env.bad_files(), 1, "unreadable: nothing copied");
+        drop(core);
+    }
+}
+
+/// R2.5, DF9: when the Off marker cannot be written the bad file stays, so restarts keep
+/// reading Off, and a human set then saves (Off included).
+#[test]
+fn auto_approve_default_off_when_marker_write_fails() {
+    let env = Env::new();
+    env.write_settings("[1,2]");
+    // A directory at the atomic write's temp path makes the marker write fail.
+    let tmp = env.data().join("settings.json.tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let core = env.core();
+    assert!(!core.auto_approve_default());
+    assert!(!core.auto_approve_default_view().on);
+    assert_eq!(env.settings().as_deref(), Some("[1,2]"), "bad file kept");
+    assert_eq!(env.bad_files(), 1, "bad bytes copied");
+    drop(core);
+    let core = env.core();
+    assert!(!core.auto_approve_default(), "off after restart");
+    drop(core);
+    let mut core = env.core();
+    std::fs::remove_dir(&tmp).unwrap();
+    let d = core
+        .set_auto_approve_default(false, &Actor::Human, Channel::Ui)
+        .unwrap();
+    assert!(!d.on && d.changed_by == Some(Channel::Ui));
+    let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
+    assert_eq!(
+        file["autoApproveDefault"]["changedBy"], "ui",
+        "Off set saved"
+    );
+    core.set_auto_approve_default(true, &Actor::Human, Channel::Ui)
+        .unwrap();
+    drop(core);
+    assert!(env.core().auto_approve_default(), "On set saved");
+}
+
+/// R2.3, R2.6, D11: only H sets; `changedAt`/`changedBy` per channel; no item history.
+#[test]
+fn approve_default_change_logged_and_stamped() {
+    let env = Env::new();
+    let mut core = env.core();
+    let id = create_own(&mut core, "s", ItemType::Spec, None, None);
+    let before = history_len(&mut core, id);
+    for actor in [agent(), Actor::System] {
+        assert!(
+            matches!(
+                core.set_auto_approve_default(false, &actor, Channel::CliTerminal),
+                Err(CoreError::Rule(RuleError::HumanOnly {
+                    action: Action::SetAutoApprove
+                }))
+            ),
+            "{actor:?}"
+        );
+    }
+    assert_eq!(env.settings(), None);
+    assert!(core.auto_approve_default());
+
+    env.clock.0.store(NOW + 5, Ordering::Relaxed);
+    let d = core
+        .set_auto_approve_default(false, &Actor::Human, Channel::CliHuman)
+        .unwrap();
+    assert_eq!(d.changed_at, Some(Millis(NOW + 5)));
+    assert_eq!(d.changed_by, Some(Channel::CliHuman));
+    let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
+    assert_eq!(file["autoApproveDefault"]["changedBy"], "cli-human");
+    assert_eq!(file["autoApproveDefault"]["changedAt"], NOW + 5);
+    assert_eq!(history_len(&mut core, id), before, "no item history");
+}
+
+/// R2.6: the stored value again changes nothing; an unstored default set to On is stored.
+#[test]
+fn same_approve_default_is_a_no_op() {
+    let env = Env::new();
+    let mut core = env.core();
+    let d = core
+        .set_auto_approve_default(true, &Actor::Human, Channel::Ui)
+        .unwrap();
+    assert_eq!(
+        (d.changed_at, d.changed_by),
+        (Some(Millis(NOW)), Some(Channel::Ui))
+    );
+    let file = env.settings();
+    assert!(file.is_some(), "stored");
+    env.clock.0.store(NOW + 5, Ordering::Relaxed);
+    let again = core
+        .set_auto_approve_default(true, &Actor::Human, Channel::CliHuman)
+        .unwrap();
+    assert_eq!(again, d);
+    assert_eq!(env.settings(), file, "file unchanged");
+    let off = core
+        .set_auto_approve_default(false, &Actor::Human, Channel::CliHuman)
+        .unwrap();
+    assert_eq!(off.changed_at, Some(Millis(NOW + 5)));
+}
+
+/// R3.1, R3.2, R3.3: `autoApprove` = own ?? default set on Spec items, `[]` on One-Off, on
+/// every listener; the UI listener alone carries own value and default.
+#[test]
+fn approve_resolved_every_combination() {
+    let env = Env::new();
+    let mut core = env.core();
+    let one = DocSet::NONE.with(DocKind::Design);
+    let mut items = Vec::new();
+    for (n, ty) in [ItemType::Spec, ItemType::OneOff].into_iter().enumerate() {
+        for (m, own) in [None, Some(DocSet::ALL), Some(DocSet::NONE), Some(one)]
+            .into_iter()
+            .enumerate()
+        {
+            let id = create_own(&mut core, &format!("i{n}{m}"), ty, own, None);
+            items.push((ty, own, id));
+        }
+    }
+    for default in [true, false, true] {
+        core.set_auto_approve_default(default, &Actor::Human, Channel::Ui)
+            .unwrap();
+        let set = if default { DocSet::ALL } else { DocSet::NONE };
+        for &(ty, own, id) in &items {
+            let want = if ty == ItemType::Spec {
+                own.unwrap_or(set)
+            } else {
+                DocSet::NONE
+            };
+            let want = serde_json::to_value(want).unwrap();
+            for ch in [Channel::Ui, Channel::CliHuman, Channel::CliTerminal] {
+                let v = view(&mut core, id, ch);
+                assert_eq!(v["autoApprove"], want, "{ty:?} {own:?} {default} {ch:?}");
+                let setting = &v["autoApproveSetting"];
+                if ch == Channel::Ui && ty == ItemType::Spec {
+                    assert_eq!(
+                        *setting,
+                        serde_json::json!({"own": own, "default": default})
+                    );
+                } else {
+                    assert!(setting.is_null(), "{ty:?} {ch:?}: {setting}");
+                }
+            }
+        }
+    }
+}
+
+/// R3.5 (NFR "no item file I/O"): unset Spec items' doc flags follow the default without an
+/// item read; own-valued items keep theirs. Item files are gone, so a load would fail.
+#[test]
+fn approve_default_change_reads_no_item_file() {
+    let env = Env::new();
+    let mut core = env.core();
+    let unset = create_own(&mut core, "s", ItemType::Spec, None, None);
+    let own = create_own(&mut core, "o", ItemType::Spec, Some(DocSet::ALL), None);
+    for id in [unset, own] {
+        submit_doc(&mut core, id, DocKind::Requirements);
+    }
+    assert_eq!(doc_flag(&core, unset), Some(true));
+    assert_eq!(doc_flag(&core, own), Some(true));
+    for id in [unset, own] {
+        std::fs::remove_file(core.item_path(id).unwrap().join("item.md")).unwrap();
+    }
+    core.set_auto_approve_default(false, &Actor::Human, Channel::Ui)
+        .unwrap();
+    assert_eq!(
+        doc_flag(&core, unset),
+        Some(false),
+        "unset follows the default"
+    );
+    assert_eq!(doc_flag(&core, own), Some(true), "own set untouched");
+    core.set_auto_approve_default(true, &Actor::Human, Channel::Ui)
+        .unwrap();
+    assert_eq!(doc_flag(&core, unset), Some(true));
+    assert_eq!(doc_flag(&core, own), Some(true));
+}
+
+/// R3.5, D10: every flip sequence over both defaults leaves all four precomputed sets equal to
+/// a fresh `flag_sets` (and `flags` equal to a fresh `flags()`), for Specs following both,
+/// one or neither default and a One-Off.
+#[test]
+fn flag_sets_two_defaults_match_fresh_derive() {
+    let env = Env::new();
+    let ids = mixed(&env);
+    let mut core = env.core();
+    for &id in &ids {
+        assert_sets_fresh(&env, &core, id, "start");
+    }
+    assert_eq!(doc_flag(&core, ids[0]), Some(true), "fixture: foreman doc");
+    assert!(merge_flag(&core, ids[0]), "fixture: waits on permission");
+    // Visits all four (merge, approve) states and returns to each through both paths.
+    let seq = ["m", "a", "m", "a", "a", "m", "m", "a", "m", "m"];
+    for (n, f) in seq.iter().enumerate() {
+        if *f == "m" {
+            let on = !core.auto_merge_default();
+            core.set_auto_merge_default(on, &Actor::Human, Channel::Ui)
+                .unwrap();
+        } else {
+            let on = !core.auto_approve_default();
+            core.set_auto_approve_default(on, &Actor::Human, Channel::Ui)
+                .unwrap();
+        }
+        let at = format!("step {n} {f}");
+        for &id in &ids {
+            assert_sets_fresh(&env, &core, id, &at);
+        }
+        let (m, a) = (core.auto_merge_default(), core.auto_approve_default());
+        assert_eq!(doc_flag(&core, ids[0]), Some(a), "{at}");
+        assert_eq!(
+            doc_flag(&core, ids[1]),
+            Some(false),
+            "{at}: own set without the doc"
+        );
+        assert_eq!(doc_flag(&core, ids[2]), Some(a), "{at}");
+        assert_eq!(doc_flag(&core, ids[3]), Some(false), "{at}: own none");
+        // One flag per kind, oldest wins: a WaitingHuman doc flag hides MergePermission.
+        if a {
+            assert_eq!(merge_flag(&core, ids[0]), !m, "{at}");
+            assert!(merge_flag(&core, ids[2]), "{at}: own Off");
+        }
+    }
+}
+
+/// D10 proof (b): on one `&mut Core` with no command between the calls (one `with_core` hold),
+/// flip Auto Merge then Auto Approve, and in a second run the reverse; after each flip every
+/// item's four sets equal a fresh `flag_sets` under the current defaults.
+#[test]
+fn both_defaults_flip_in_one_hold_match_fresh_derive() {
+    for merge_first in [true, false] {
+        let env = Env::new();
+        let ids = mixed(&env);
+        let mut core = env.core();
+        let c = &mut core;
+        let flips: [&dyn Fn(&mut Core); 2] = if merge_first {
+            [
+                &|c| {
+                    c.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
+                        .unwrap();
+                },
+                &|c| {
+                    c.set_auto_approve_default(false, &Actor::Human, Channel::Ui)
+                        .unwrap();
+                },
+            ]
+        } else {
+            [
+                &|c| {
+                    c.set_auto_approve_default(false, &Actor::Human, Channel::Ui)
+                        .unwrap();
+                },
+                &|c| {
+                    c.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
+                        .unwrap();
+                },
+            ]
+        };
+        for (n, flip) in flips.iter().enumerate() {
+            flip(c);
+            for &id in &ids {
+                assert_sets_fresh(&env, c, id, &format!("merge_first {merge_first} flip {n}"));
+            }
+        }
+        assert!(c.auto_merge_default() && !c.auto_approve_default());
+        assert!(!merge_flag(c, ids[0]), "{merge_first}");
+        assert_eq!(doc_flag(c, ids[0]), Some(false), "{merge_first}");
+    }
+}
+
+/// R3.6, K8: a sealed item's files stay byte-identical whatever the default; its read value
+/// follows R3.1.
+#[test]
+fn sealed_bytes_unchanged_on_approve_default_change() {
+    let env = Env::new();
+    let mut core = env.core();
+    let id = create_own(&mut core, "s", ItemType::Spec, None, None);
+    let abandon = CommandKind::Move(MoveArgs {
+        to: Status::Abandoned,
+        reason: Some("not needed".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    run(&mut core, id, "m1", abandon);
+    core.commit_due(env.clock.now(), true);
+    core.verify_seals();
+    assert_eq!(view(&mut core, id, Channel::Ui)["seal"], "match");
+    let before = item_files(&core, id);
+    for on in [false, true, false] {
+        core.set_auto_approve_default(on, &Actor::Human, Channel::Ui)
+            .unwrap();
+        assert_eq!(item_files(&core, id), before, "default {on}");
+        let want = serde_json::to_value(if on { DocSet::ALL } else { DocSet::NONE }).unwrap();
+        assert_eq!(view(&mut core, id, Channel::Ui)["autoApprove"], want);
+    }
+    core.verify_seals();
+    assert_eq!(view(&mut core, id, Channel::Ui)["seal"], "match");
+}
+
+/// R5.2: a default change is never refused for an item with an approved doc; the item's
+/// resolved set follows the new default and its files stay unchanged.
+#[test]
+fn approve_default_change_ignores_lock() {
+    let env = Env::new();
+    let mut core = env.core();
+    let id = create_own(&mut core, "s", ItemType::Spec, None, None);
+    let hash = submit_doc(&mut core, id, DocKind::Requirements);
+    run(
+        &mut core,
+        id,
+        "a1",
+        approve(DocKind::Requirements, hash, Via::Ui),
+    );
+    assert_eq!(
+        core.derived(id).unwrap().gates.unwrap()[0],
+        DocGate::Approved
+    );
+    let before = item_files(&core, id);
+    for on in [false, true, false] {
+        core.set_auto_approve_default(on, &Actor::Human, Channel::Ui)
+            .unwrap();
+        let want = serde_json::to_value(if on { DocSet::ALL } else { DocSet::NONE }).unwrap();
+        assert_eq!(
+            view(&mut core, id, Channel::Ui)["autoApprove"],
+            want,
+            "{on}"
+        );
+        assert_eq!(item_files(&core, id), before, "{on}");
+    }
+}
+
+/// R3.7 (D10): a flip to off arriving while FM's `ApproveDoc --via auto-approve` holds the core
+/// (after its save, before its derive) runs after it; the approval checked before the flip
+/// stands, one checked after it is refused `HumanOnly`. The reverse order refuses at once.
+/// Std channels only, no sleep.
+#[test]
+fn approve_default_flip_during_command_never_stale() {
+    let refused = |r: Result<(), CoreError>| {
+        matches!(
+            r,
+            Err(CoreError::Rule(RuleError::HumanOnly {
+                action: Action::ApproveDoc
+            }))
+        )
+    };
+    // Flip during the command.
+    let env = Env::new();
+    let mut core = env.core();
+    let id = create_own(&mut core, "s", ItemType::Spec, None, None);
+    let req = submit_doc(&mut core, id, DocKind::Requirements);
+    let des = submit_doc(&mut core, id, DocKind::Design);
+    assert_eq!(doc_flag(&core, id), Some(true));
+    let (saved_tx, saved) = mpsc::channel();
+    let (go, go_rx) = mpsc::channel::<()>();
+    core.seam_after_save(Some(Box::new(move || {
+        let _ = saved_tx.send(());
+        let _ = go_rx.recv();
+    })));
+    let core = Arc::new(Mutex::new(core));
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let a = {
+        let (core, order) = (Arc::clone(&core), Arc::clone(&order));
+        std::thread::spawn(move || {
+            let mut c = core.lock().unwrap();
+            let kind = approve(DocKind::Requirements, req, Via::AutoApprove);
+            run_as(&mut c, id, "fa1", kind, &agent(), Channel::CliTerminal).unwrap();
+            order.lock().unwrap().push("command");
+        })
+    };
+    saved.recv().unwrap();
+    assert!(
+        core.try_lock().is_err(),
+        "core held at the save-to-derive point"
+    );
+    let b = {
+        let (core, order) = (Arc::clone(&core), Arc::clone(&order));
+        std::thread::spawn(move || {
+            let mut c = core.lock().unwrap();
+            c.set_auto_approve_default(false, &Actor::Human, Channel::Ui)
+                .unwrap();
+            order.lock().unwrap().push("flip");
+        })
+    };
+    go.send(()).unwrap();
+    a.join().unwrap();
+    b.join().unwrap();
+    assert_eq!(*order.lock().unwrap(), ["command", "flip"]);
+    let mut c = core.lock().unwrap();
+    c.seam_after_save(None);
+    let gates = c.derived(id).unwrap().gates.unwrap();
+    assert_eq!(
+        (gates[0], gates[1]),
+        (DocGate::Approved, DocGate::PendingReview)
+    );
+    assert_eq!(doc_flag(&c, id), Some(false), "design waits on the human");
+    assert_sets_fresh(&env, &c, id, "flip during");
+    let kind = approve(DocKind::Design, des, Via::AutoApprove);
+    assert!(refused(run_as(
+        &mut c,
+        id,
+        "fa2",
+        kind,
+        &agent(),
+        Channel::CliTerminal
+    )));
+    assert_sets_fresh(&env, &c, id, "after refusal");
+    drop(c);
+
+    // Flip, then the command.
+    let env = Env::new();
+    let mut core = env.core();
+    let id = create_own(&mut core, "s", ItemType::Spec, None, None);
+    let req = submit_doc(&mut core, id, DocKind::Requirements);
+    core.set_auto_approve_default(false, &Actor::Human, Channel::Ui)
+        .unwrap();
+    let kind = approve(DocKind::Requirements, req, Via::AutoApprove);
+    assert!(refused(run_as(
+        &mut core,
+        id,
+        "fa1",
+        kind,
+        &agent(),
+        Channel::CliTerminal
+    )));
+    assert_eq!(
+        core.derived(id).unwrap().gates.unwrap()[0],
+        DocGate::PendingReview
+    );
+    assert_eq!(doc_flag(&core, id), Some(false));
+    assert_sets_fresh(&env, &core, id, "flip then command");
 }

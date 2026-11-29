@@ -22,11 +22,11 @@ const VIAS: [Via; 5] = [
 fn pending(auto: bool) -> Item {
     let mut i = fixture(ItemType::Spec, Status::Specifying);
     i.docs = Some(Box::default());
-    i.auto_approve = if auto {
+    i.auto_approve = Some(if auto {
         DocSet::NONE.with(DocKind::Requirements)
     } else {
         DocSet::NONE
-    };
+    });
     let b = VecBoard::of(&[]);
     let file = NewAttachment {
         name: "requirements.md".into(),
@@ -566,7 +566,9 @@ fn migrated_approval_record() {
     }
     assert_eq!(docs[DocKind::Tasks as usize].gate, DocGate::Draft);
     assert!(docs[DocKind::Tasks as usize].approval.is_none());
-    assert_eq!(item.auto_approve, DocSet::ALL, "R4.8");
+    // auto-approve-default R4.4: unset, resolving to all three under the initial default On.
+    assert_eq!(item.auto_approve, None, "R4.4");
+    assert_eq!(item.auto_approve_resolved(true), DocSet::ALL, "R4.8");
     assert_eq!(item.created_by, ActorRef::System);
 }
 
@@ -1480,4 +1482,47 @@ fn project_migrate_oversized_origin_refused() {
     }
     assert!(w.project_file().is_empty());
     assert_eq!(w.core.slots()[0].reports.iter().count(), 0);
+}
+
+/// R4.4, R13.4, D14: migrate stores a Spec with Auto Approve and Auto Merge unset, a One-Off
+/// with `[]` and `false`, never an own on value.
+#[test]
+fn migrate_stores_no_own_auto_values() {
+    let mut w = world();
+    let mut open_spec = done_spec("spec:2026-01-06-open-spec");
+    open_spec.origin = "docs/specs/2026-01-06-open-spec/requirements.md:1".into();
+    open_spec.status = Status::Planned;
+    open_spec.outcome = None;
+    open_spec.ended = None;
+    open_spec.docs = [None, None, None];
+    for (rec, spec) in [
+        (done_spec("spec:2026-01-05-done-spec"), true),
+        (open_spec, true),
+        (one_off("plan:candidate"), false),
+    ] {
+        let id = w.run(&rec, false).id;
+        let item = w.load(id);
+        let mut files = Vec::new();
+        walk(&w.s.root, &mut files);
+        let suffix = format!("{id}/item.md");
+        let md = files
+            .iter()
+            .find(|(p, _)| p.to_string_lossy().ends_with(&suffix))
+            .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
+            .expect("item.md");
+        if spec {
+            assert!(!md.contains("autoApprove"), "{md}");
+            assert!(!md.contains("autoMerge"), "{md}");
+            assert_eq!((item.auto_approve, item.auto_merge), (None, None));
+        } else {
+            assert!(md.contains("autoApprove: []\n"), "{md}");
+            assert!(md.contains("autoMerge: false\n"), "{md}");
+            assert_eq!(
+                (item.auto_approve, item.auto_merge),
+                (Some(DocSet::NONE), Some(false))
+            );
+        }
+        assert_eq!(item.auto_approve_resolved(false), DocSet::NONE);
+        assert!(!item.auto_merge_resolved(false));
+    }
 }

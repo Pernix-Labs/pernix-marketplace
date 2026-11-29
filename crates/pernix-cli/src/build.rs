@@ -14,7 +14,8 @@ use pernix_model::text::{
 };
 use pernix_model::wire::{
     LoginRequest, LoginsRequest, MarkRead, PushPolicyRequest, RenderRequest, RepoRequest,
-    SetAutoMergeDefault, SetLimit, StartFlowRequest, StartPhase, StartReceipt,
+    SetAutoApproveDefault, SetAutoMergeDefault, SetLimit, StartFlowRequest, StartPhase,
+    StartReceipt,
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CaseReview, CommandKind,
@@ -269,6 +270,18 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
                 ),
             });
             p.shape = Shape::AutoMergeDefault;
+        }
+        Cmd::Settings(cli::Settings::AutoApprove { on }) => {
+            p.steps.push(match on {
+                None => Step::Read(Route::new(forms::AUTO_APPROVE_DEFAULT, None)),
+                Some(on) => mutate(
+                    forms::AUTO_APPROVE_DEFAULT_SET,
+                    None,
+                    &SetAutoApproveDefault { on: *on },
+                    vec![],
+                ),
+            });
+            p.shape = Shape::AutoApproveDefault;
         }
         Cmd::Open(o) => {
             p.steps.push(empty(forms::TOKEN));

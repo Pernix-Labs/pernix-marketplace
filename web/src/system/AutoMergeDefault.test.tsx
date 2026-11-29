@@ -1,7 +1,7 @@
 import { toChildArray, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { autoMergeHumanOnly } from "../../e2e/fake/fixtures";
+import { autoApproveHumanOnly, autoMergeHumanOnly } from "../../e2e/fake/fixtures";
 import { Radio } from "../ui/Radio";
 import { toastStore } from "../ui/toasts";
 
@@ -47,15 +47,28 @@ vi.mock("../client/settings", () => ({
     H.put.push({ on });
     return H.reply;
   },
+  autoApproveDefault: async () => H.get,
+  setAutoApproveDefault: async (on: boolean) => {
+    H.put.push({ approve: on });
+    return H.reply;
+  },
 }));
 
-const { AutoMergeDefault, OLD_DAEMON, SET_FAILED } = await import("./AutoMergeDefault");
+const {
+  AutoApproveDefault,
+  AutoMergeDefault,
+  APPROVE_OLD_DAEMON,
+  APPROVE_SET_FAILED,
+  OLD_DAEMON,
+  SET_FAILED,
+} = await import("./AutoMergeDefault");
+let Card = AutoMergeDefault;
 
 const NOW = Date.UTC(2026, 10, 28, 12);
 const ok = (body: unknown) => ({ ok: true, status: 200, value: body });
 const render = () => {
   H.i = 0;
-  return AutoMergeDefault({ now: NOW }) as VNode;
+  return Card({ now: NOW }) as VNode;
 };
 const html = () => renderToString(render());
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -77,6 +90,7 @@ const choose = async (k: "on" | "off") => {
 };
 
 beforeEach(async () => {
+  Card = AutoMergeDefault;
   H.slots = [];
   H.mounted = false;
   H.put = [];
@@ -130,6 +144,58 @@ describe("Auto Merge default card", () => {
     await flush();
     const s = html();
     expect(s).toContain(OLD_DAEMON);
+    expect(s).not.toContain('type="radio"');
+  });
+});
+
+describe("Auto Approve default card", () => {
+  beforeEach(async () => {
+    Card = AutoApproveDefault;
+    H.slots = [];
+    H.mounted = false;
+    H.get = ok({ on: true });
+    render();
+    await flush();
+  });
+  test("shows the default and what it means", () => {
+    const s = html();
+    expect(s).toContain("Auto Approve default");
+    expect(s).toContain(
+      "Spec items set to Use default let the foreman approve their requirements, design and tasks.",
+    );
+    expect(s).toMatch(/value="on"[^>]*checked/);
+  });
+  test("set Off: PUT, new value and text, success toast", async () => {
+    H.reply = ok({ on: false, changedAt: NOW, changedBy: "ui" });
+    await choose("off");
+    expect(H.put).toEqual([{ approve: false }]);
+    const s = html();
+    expect(s).toContain("Spec items set to Use default wait for you to approve each document.");
+    expect(s).toMatch(/Changed .* in the web app/);
+    expect(toastStore.get()).toEqual({ tone: "success", text: "Auto Approve default set to Off." });
+  });
+  test("refused: rule text, old value kept", async () => {
+    H.reply = { ok: false, fail: { type: "api", status: 403, error: autoApproveHumanOnly.body } };
+    await choose("off");
+    const s = html();
+    expect(s).toContain("Only you may change Auto Approve.");
+    expect(s).toMatch(/value="on"[^>]*checked/);
+  });
+  test("network failure: retried once, failure toast, old value kept", async () => {
+    H.reply = { ok: false, fail: { type: "network" } };
+    await choose("off");
+    expect(H.put).toHaveLength(2);
+    expect(toastStore.get()).toEqual({ tone: "error", text: APPROVE_SET_FAILED });
+    expect(html()).toMatch(/value="on"[^>]*checked/);
+  });
+  test("older daemon: 404 read says to update pernixd, no control", async () => {
+    H.slots = [];
+    H.mounted = false;
+    H.get = { ok: false, fail: { type: "api", status: 404, error: {} } };
+    render();
+    await flush();
+    const s = html();
+    expect(s).toContain(APPROVE_OLD_DAEMON);
     expect(s).not.toContain('type="radio"');
   });
 });
