@@ -1,5 +1,6 @@
 //! Pernix HTTP API: server, auth, SSE, embedded SPA.
 
+pub mod alloc_count;
 pub mod auth;
 mod bell;
 pub mod dag;
@@ -71,6 +72,9 @@ pub struct Opts {
     /// Test seam: meter sample gap in ms; `None` is `meter::MIN_GAP_MS`.
     #[doc(hidden)]
     pub meter_gap_ms: Option<u64>,
+    /// `alloc_count::CountAlloc` is the global allocator: serve `idleTickAllocs` (R1.9).
+    /// `false` leaves the field absent, never a false 0.
+    pub counts_allocs: bool,
     pub starts_at_login: Option<StartsAtLogin>,
     /// `&web::EMBEDDED` in production; tests pass a fixture.
     pub web: &'static web::Site,
@@ -117,6 +121,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         ack_hook,
         meter_source,
         meter_gap_ms,
+        counts_allocs,
         starts_at_login,
         web,
         host,
@@ -151,6 +156,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         Arc::clone(&repos_changed),
         meter_source,
         meter_gap_ms.unwrap_or(meter::MIN_GAP_MS),
+        counts_allocs,
     )?;
     let minter = routes::Minter {
         tokens: Arc::new(Mutex::new(OpenTokens::default())),
@@ -294,6 +300,7 @@ fn orca_thread(
     repos_changed: Arc<Notify>,
     source: Option<MeterSource>,
     gap_ms: u64,
+    counts_allocs: bool,
 ) -> io::Result<Arc<Shared>> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
@@ -317,7 +324,14 @@ fn orca_thread(
             while !stop.load(Ordering::Acquire) {
                 let before = repos_rows(&shared);
                 let now = clock.mono_ms();
+                let a0 = alloc_count::thread_allocs();
+                let cur = published(&shared);
                 let mut due = step(&mut reader, &shared, now);
+                if counts_allocs && Arc::ptr_eq(&cur, &published(&shared)) {
+                    let n = alloc_count::thread_allocs() - a0;
+                    meter.set_idle_allocs(u32::try_from(n).unwrap_or(u32::MAX));
+                }
+                drop(cur);
                 if !Arc::ptr_eq(&before, &repos_rows(&shared)) {
                     repos_changed.notify_one();
                 }
