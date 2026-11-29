@@ -975,3 +975,153 @@ fn older_store_keeps_project_files_read_only() {
     let out = b.sync(Millis(1_000_000)).unwrap();
     unchanged_by_sync(&s, &bare, &mut b, &out, PROJECT_REL);
 }
+
+/// `item(1)` whose history also holds an `AutoApprove` line.
+fn auto_approve_item() -> Item {
+    use pernix_model::{ActorRef, Channel, DocKind, DocSet, Op};
+    let mut i = item(1);
+    i.history.append(
+        Millis(6),
+        ActorRef::Human,
+        Channel::Ui,
+        pernix_model::text::parse_idem_key("auto-approve-1").unwrap(),
+        0,
+        Op::AutoApprove {
+            from: DocSet::NONE.with(DocKind::Design),
+            to: DocSet::ALL,
+        },
+    );
+    i
+}
+
+/// Plain clone `name` of `bare` writes what a newer build writes for item 1 (`unset`: `item.md`
+/// without its `autoApprove:` line; else the `auto-approve` history line with `"from":null`),
+/// commits as a store commit and pushes. Returns the item dir relative to the data root and the
+/// pushed commit.
+fn push_newer_auto_approve(s: &Scratch, bare: &Path, name: &str, unset: bool) -> (String, String) {
+    let c = s.clone(bare, name);
+    s.ok(&c, &["checkout", "-q", "pernix"]);
+    let ls = s.ok(&c, &["ls-files", "*/item.md"]);
+    let md = ls.lines().next().expect("one item").to_owned();
+    let rel = md.strip_suffix("/item.md").unwrap().to_owned();
+    let (f, edit): (&str, fn(&str) -> String) = if unset {
+        ("item.md", |t| {
+            t.lines()
+                .filter(|l| !l.starts_with("autoApprove:"))
+                .flat_map(|l| [l, "\n"])
+                .collect()
+        })
+    } else {
+        ("history.jsonl", |t| {
+            t.replace(
+                r#""op":"auto-approve","from":["design"]"#,
+                r#""op":"auto-approve","from":null"#,
+            )
+        })
+    };
+    let p = c.join(&rel).join(f);
+    let text = fs::read_to_string(&p).unwrap();
+    let out = edit(&text);
+    assert_ne!(out, text, "{f} rewritten");
+    fs::write(&p, out).unwrap();
+    s.ok(
+        &c,
+        &["commit", "-q", "-am", "newer", "-m", "Pernix-Store: 1"],
+    );
+    s.ok(&c, &["push", "-q", "origin", "pernix"]);
+    let sha = s.ok(&c, &["rev-parse", "HEAD"]).trim().to_owned();
+    (rel, sha)
+}
+
+/// `b` after the sync that brought the newer Auto Approve: `load` fails as `Corrupt` at
+/// `item.md` or `history.jsonl`, and the item is read-side only (`unchanged_by_sync`).
+fn auto_approve_read_only(
+    s: &Scratch,
+    bare: &Path,
+    b: &mut Repo,
+    out: &pernix_store::Outcome,
+    rel: &str,
+) {
+    match b.load(item(1).id) {
+        Err(StoreError::Corrupt { path, .. }) => assert!(
+            path.ends_with("item.md") || path.ends_with("history.jsonl"),
+            "{path:?}"
+        ),
+        other => panic!("{other:?}"),
+    }
+    unchanged_by_sync(s, bare, b, out, rel);
+}
+
+/// R10.1, D18 probe: a daemon on this store code treats an item from a newer clone with unset
+/// Auto Approve (no `autoApprove:` key) or a tri-state `auto-approve` history line read-side
+/// only, whether the item is new to it or already synced, and a diverged merge keeps the
+/// remote's item dir byte for byte.
+#[test]
+fn newer_auto_approve_from_remote_is_read_only() {
+    for unset in [true, false] {
+        // Item new on B.
+        let s = Scratch::new();
+        let bare = s.bare("remote.git");
+        let a_main = with_origin(&s, "a", &bare);
+        let b_main = s.clone(&bare, "b");
+        let mut b = open(&s, &b_main, true, 0);
+        b.sync(Millis(1)).unwrap();
+        let mut a = open(&s, &a_main, true, 0);
+        a.create(&auto_approve_item(), Millis(2)).unwrap();
+        a.sync(Millis(3)).unwrap();
+        let (rel, _) = push_newer_auto_approve(&s, &bare, "c", unset);
+        let out = b.sync(Millis(400_000)).unwrap();
+        auto_approve_read_only(&s, &bare, &mut b, &out, &rel);
+
+        // Item already synced to B before the edit.
+        let s = Scratch::new();
+        let bare = s.bare("remote.git");
+        let a_main = with_origin(&s, "a", &bare);
+        let mut a = open(&s, &a_main, true, 0);
+        a.create(&auto_approve_item(), Millis(1)).unwrap();
+        a.sync(Millis(2)).unwrap();
+        let b_main = s.clone(&bare, "b");
+        let mut b = open(&s, &b_main, true, 3);
+        b.sync(Millis(4)).unwrap();
+        assert!(b.load(item(1).id).is_ok());
+        let (rel, _) = push_newer_auto_approve(&s, &bare, "c", unset);
+        let out = b.sync(Millis(400_000)).unwrap();
+        auto_approve_read_only(&s, &bare, &mut b, &out, &rel);
+
+        // B diverged: its own commit, then the merge keeps the remote's item dir.
+        let mut i2 = item(2);
+        i2.title = "b only".into();
+        let s = Scratch::new();
+        let bare = s.bare("remote.git");
+        let a_main = with_origin(&s, "a", &bare);
+        let mut a = open(&s, &a_main, true, 0);
+        a.create(&auto_approve_item(), Millis(1)).unwrap();
+        a.sync(Millis(2)).unwrap();
+        let b_main = s.clone(&bare, "b");
+        let mut b = open(&s, &b_main, true, 3);
+        b.sync(Millis(4)).unwrap();
+        b.create(&i2, Millis(5)).unwrap();
+        b.commit(Millis(5)).unwrap();
+        let (rel, theirs) = push_newer_auto_approve(&s, &bare, "c", unset);
+        let out = b.sync(Millis(400_000)).unwrap();
+        assert!(out.reports.is_empty(), "{out:?}");
+        let data = b.data_dir().to_path_buf();
+        let parents = s.ok(&data, &["rev-list", "--parents", "-n1", "HEAD"]);
+        assert_eq!(
+            parents.split_whitespace().count(),
+            3,
+            "merge commit: {parents}"
+        );
+        assert_eq!(
+            tree_of(&s, &data, "HEAD", &rel),
+            tree_of(&s, &data, &theirs, &rel)
+        );
+        assert_eq!(s.ok(&data, &["status", "--porcelain"]), "");
+        assert!(!s.ok(&data, &["ls-files"]).contains("quarantine.jsonl"));
+        assert!(b.load(i2.id).is_ok());
+        assert!(matches!(
+            b.load(item(1).id),
+            Err(StoreError::Corrupt { .. })
+        ));
+    }
+}
