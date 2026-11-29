@@ -56,7 +56,8 @@ const HISTORY_TEXT = { event: eventText, who: whoText, when: dayTime, Html: Mark
 type Open =
   | { kind: "charter" | "ruling" | "context" }
   | { kind: "retire"; r: RulingView }
-  | { kind: "remove"; c: ContextView };
+  | { kind: "remove"; c: ContextView }
+  | { kind: "switch"; k: string };
 type Ask = { key: string; busy: boolean; error: string | null };
 type Mods = {
   editor?: typeof import("./CharterEditor");
@@ -108,6 +109,8 @@ function DataState(p: {
 export function ProjectPage() {
   const { board, system, writable } = useLive();
   const [open, setOpen] = useState<Open | null>(null);
+  // F1: the editor is apart from `open`, so a dialog never unmounts it or its draft.
+  const [editing, setEditing] = useState(false);
   const [mods, setMods] = useState<Mods>({});
   const [lost, setLost] = useState<Open | null>(null);
   const [ask, setAsk] = useState<Ask>({ key: "", busy: false, error: null });
@@ -180,7 +183,8 @@ export function ProjectPage() {
         </EmptyState>
       </div>
     );
-  const view = pd.error ? null : pd.view;
+  // F2: a failed reread keeps the last view while the editor is open, so its draft stays.
+  const view = pd.error && !editing ? null : pd.view;
   const size = mobile ? "touch" : "md";
   const why = !writable ? RECONNECT : view?.repos === 0 ? NO_REPO : null;
 
@@ -196,13 +200,13 @@ export function ProjectPage() {
       (m) => {
         setMods((x) => ({ ...x, [slot]: m }));
         setAsk({ key: crypto.randomUUID(), busy: false, error: null });
-        setOpen(o);
+        o.kind === "charter" ? setEditing(true) : setOpen(o);
       },
       () => setLost(o),
     );
   };
   const close = () => {
-    setOpen(null);
+    setEditing(false);
     document.getElementById("px-proj-charter")?.focus();
   };
   const write = async (cmd: ProjectCommand, key: string): Promise<Refusal | null> => {
@@ -219,6 +223,7 @@ export function ProjectPage() {
     if (x.gone || x.stale) void pd.reread();
     return x;
   };
+  const pick = (k: string) => navigate(`/project?p=${encodeURIComponent(k)}`, { replace: true });
   const confirmWrite = async (cmd: ProjectCommand) => {
     setAsk((a) => ({ ...a, busy: true, error: null }));
     const x = await write(cmd, ask.key);
@@ -257,6 +262,23 @@ export function ProjectPage() {
       )}
       {open?.kind === "context" && m.dialogs && (
         <m.dialogs.AddContext write={write} onClose={() => setOpen(null)} />
+      )}
+      {open?.kind === "switch" && m.confirm && (
+        <m.confirm.Confirm
+          title="Discard your charter draft?"
+          body="Your draft isn't saved. Switching project discards it."
+          confirm="Discard"
+          busyLabel="Discard"
+          tone="danger"
+          busy={false}
+          error={null}
+          onConfirm={() => {
+            setOpen(null);
+            setEditing(false);
+            pick(open.k);
+          }}
+          onClose={() => setOpen(null)}
+        />
       )}
       {(open?.kind === "retire" || open?.kind === "remove") && m.confirm && (
         <m.confirm.Confirm
@@ -298,7 +320,7 @@ export function ProjectPage() {
         mobile={mobile}
         action={btn(view.charter ? "Edit charter" : "Write the charter", { kind: "charter" })}
         editor={
-          open?.kind === "charter" &&
+          editing &&
           m.editor && (
             <m.editor.CharterEditor
               view={view}
@@ -415,7 +437,7 @@ export function ProjectPage() {
           label: projectLabel(x.key, system),
           helper: plural(count(x.name), "item"),
         }))}
-        onChange={(k) => navigate(`/project?p=${encodeURIComponent(k)}`, { replace: true })}
+        onChange={(k) => (editing ? go({ kind: "switch", k }) : pick(k))}
       />
       {mobile ? (
         <>
@@ -434,9 +456,7 @@ export function ProjectPage() {
           {state}
           {gesture}
           {/* F1: an open editor stays mounted on other tabs so its draft survives. */}
-          {(tab === "charter" || open?.kind === "charter") && (
-            <div hidden={tab !== "charter"}>{cards?.charter}</div>
-          )}
+          {(tab === "charter" || editing) && <div hidden={tab !== "charter"}>{cards?.charter}</div>}
           {tab === "history" ? view && historyPart : tab !== "charter" && cards?.[tab]}
           {side}
         </>

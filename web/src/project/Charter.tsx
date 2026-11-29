@@ -29,9 +29,12 @@ export function Charter({
               size={mobile ? "mobile" : "desktop"}
               title="Another version of the charter was saved elsewhere"
             >
-              <ul class="px-proj__plain">
+              <ul class="px-proj__rows">
                 {view.conflicts.map((x) => (
-                  <li key={x.rev}>{versionText(x)}</li>
+                  <li key={x.rev} class="px-proj__conflict">
+                    <p class="px-proj__meta">{versionText(x)}</p>
+                    <MarkdownHtml class="px-proj__charter" html={x.html} />
+                  </li>
                 ))}
               </ul>
             </Banner>

@@ -129,6 +129,35 @@ test("Switch project: replaces the URL, keeps board filters", async ({ fake, pag
   expect(await page.evaluate((k) => localStorage.getItem(k), FILTERS)).toBe(saved);
 });
 
+test("Switch project with the charter editor open asks before discarding the draft (F4)", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, SAMPLE, withSample);
+  const ch = card(page, "Charter");
+  await ch.getByRole("button", { name: "Edit charter" }).click();
+  const draft = ch.getByRole("textbox", { name: "Charter" });
+  await draft.fill("Draft kept");
+  const depth = await page.evaluate(() => history.length);
+  const pick = async () => {
+    await picker(page).click();
+    await page.getByRole("menuitemradio", { name: /Alpha Project/ }).click();
+    return page.getByRole("dialog", { name: "Discard your charter draft?" });
+  };
+  let d = await pick();
+  await d.getByRole("button", { name: "Cancel" }).click();
+  await expect(d).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`\\?p=${PROJECT_KEY}$`));
+  await expect(draft).toHaveValue("Draft kept");
+  d = await pick();
+  await d.getByRole("button", { name: "Discard" }).click();
+  await expect(page).toHaveURL(/\/project\?p=alpha$/);
+  await expect(title(page)).toHaveText("Alpha Project");
+  await expect(d).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Charter" })).toHaveCount(0);
+  expect(await page.evaluate(() => history.length)).toBe(depth);
+});
+
 test("Open on the board filters the board to the project", async ({ fake, page, isMobile }) => {
   await open(page, fake, "/project?p=alpha");
   await page.getByRole("button", { name: "Open on the board" }).click();
@@ -355,17 +384,39 @@ test("charter empty state", async ({ fake, page }) => {
   await expect(card(page, "Charter").locator(".px-md")).toHaveCount(0);
 });
 
-test("conflict notice lists versions", async ({ fake, page }) => {
-  const a = charterView(2, { by: FOREMAN });
-  const b = charterView(3);
-  fake.setProject(projectRow.name, projectView({ charter: charterView(3), conflicts: [a, b] }));
+test("conflict notice lists version, who, when and text, also offline and with no member repo (F3)", async ({
+  fake,
+  page,
+}) => {
+  const a = charterView(2, {
+    by: FOREMAN,
+    text: "<b>raw two</b>",
+    html: "<p>Lost <em>two</em></p>",
+  });
+  const b = charterView(3, { html: "<p>Lost three</p>" });
+  fake.setProject(
+    projectRow.name,
+    projectView({ charter: charterView(3), conflicts: [a, b], repos: 0 }),
+  );
   await openSample(page, fake);
   const notice = card(page, "Charter").locator(".px-banner");
-  await expect(notice).toContainText("Another version of the charter was saved elsewhere");
-  await expect(notice.locator("li")).toHaveText([
-    `Version 2 · saved by foreman · fm-1 · ${day(a.at)}`,
-    `Version 3 · saved by you · ${day(b.at)}`,
-  ]);
+  const shown = async () => {
+    await expect(notice).toContainText("Another version of the charter was saved elsewhere");
+    await expect(notice.locator("li .px-proj__meta")).toHaveText([
+      `Version 2 · saved by foreman · fm-1 · ${day(a.at)}`,
+      `Version 3 · saved by you · ${day(b.at)}`,
+    ]);
+    await expect(notice.locator("li .px-md")).toHaveText(["Lost two", "Lost three"]);
+    await expect(notice.locator("li .px-md em")).toHaveText("two");
+    await expect(notice).not.toContainText("raw two");
+    await expect(notice.locator("b")).toHaveCount(0);
+  };
+  await shown();
+  fake.down(true);
+  await expect(page.locator(".px-conn--connected")).toHaveCount(0, { timeout: 15_000 });
+  await shown();
+  fake.down(false);
+  await expect(page.locator(".px-conn--connected")).toBeVisible({ timeout: 15_000 });
 });
 
 test("rulings: verbatim quote, who, given, source words, item link, served order", async ({

@@ -89,3 +89,22 @@ test("first charter: base null, no resolves", () => {
   const o = opened(projectView({ charter: undefined }));
   expect(saveCmd(o, "x")).toEqual({ kind: "save-charter", base: null, text: "x" });
 });
+
+test("a conflict leaving the view drops from seen; Save resolves only the remaining ones (F5)", async () => {
+  const a = lose(2);
+  const b = lose(3);
+  const o = opened(view({ conflicts: [a, b] }));
+  const now = view({ conflicts: [b] });
+  expect(guard(o, now)).toMatchObject({ seen: [b.rev], state: "editing", key: o.key });
+  const w = writer([]);
+  expect(await attempt(o, "draft", async () => now, w.write, SAVE_FAILED)).toBeNull();
+  expect(w.sent).toEqual([
+    {
+      cmd: { kind: "save-charter", base: c1.rev, text: "draft", resolves: [b.rev] },
+      key: o.key,
+    },
+  ]);
+  const gone = opened(view({ conflicts: [a] }));
+  await attempt(gone, "draft", async () => view(), w.write, SAVE_FAILED);
+  expect(w.sent[1].cmd).toEqual({ kind: "save-charter", base: c1.rev, text: "draft" });
+});

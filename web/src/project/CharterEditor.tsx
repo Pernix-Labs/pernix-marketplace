@@ -28,14 +28,14 @@ export const opened = (v: ProjectView): Open => ({
   error: null,
 });
 
-/** C2: a new current rev is stale (case A); a new conflict rev blocks Save and grows `seen` (case B). */
+/** C2: a new current rev is stale (case A); a new conflict rev blocks Save and grows `seen` (case B); a conflict gone from the view leaves `seen` (F5). */
 export function guard(o: Open, v: ProjectView): Open {
   if ((v.charter?.rev ?? null) !== o.base)
     return o.state === "stale" ? o : { ...o, state: "stale", error: null };
   const now = revs(v);
-  return now.some((r) => !o.seen.includes(r))
-    ? { ...o, seen: now, state: "new-conflict", error: null }
-    : o;
+  if (now.some((r) => !o.seen.includes(r)))
+    return { ...o, seen: now, state: "new-conflict", error: null };
+  return now.length < o.seen.length ? { ...o, seen: now } : o;
 }
 
 export const saveCmd = (o: Open, text: string): ProjectCommand => ({
@@ -55,10 +55,11 @@ export async function attempt(
   const v = await read();
   if (!v) return { ...o, error: failed };
   const g = guard(o, v);
-  if (g !== o) return g;
-  const x = await write(saveCmd(o, text), o.key);
+  // Only a moved base or a new conflict blocks; a conflict that left only shrinks `seen`.
+  if (g.state === "stale" || g.seen.some((r) => !o.seen.includes(r))) return g;
+  const x = await write(saveCmd(g, text), g.key);
   if (!x) return null;
-  return x.stale ? { ...o, state: "stale", error: null } : { ...o, error: x.text };
+  return x.stale ? { ...g, state: "stale", error: null } : { ...g, error: x.text };
 }
 
 // `text` comes from the page: importing ./text from the route chunk adds an entry preload (E1).

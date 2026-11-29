@@ -258,3 +258,87 @@ test("mobile: the charter draft survives a tab switch (F1)", async ({ fake, page
   await tabs.getByRole("link", { name: /^Charter/ }).click();
   await expect(box(page)).toHaveValue("Draft kept");
 });
+
+test("the charter draft survives opening and cancelling or finishing Add ruling, Add context, Retire and Remove (F1)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  await open(page, fake);
+  await card(page).getByRole("button", { name: "Edit charter" }).click();
+  await box(page).fill("Draft kept");
+  const tabs = page.getByRole("navigation", { name: "Project data" });
+  const to = async (t: string) => {
+    if (isMobile) await tabs.getByRole("link", { name: new RegExp(`^${t}`) }).click();
+  };
+  const kept = async () => {
+    await to("Charter");
+    await expect(box(page)).toHaveValue("Draft kept");
+  };
+  const gesture = async (
+    t: string,
+    region: string,
+    button: string,
+    title: string,
+    done: boolean,
+  ) => {
+    await to(t);
+    await page
+      .getByRole("region", { name: region, exact: true })
+      .getByRole("button", { name: button, exact: true })
+      .first()
+      .click();
+    const d = page.getByRole("dialog", { name: title });
+    if (!done) await d.getByRole("button", { name: "Cancel" }).click();
+    else if (title === "Add a standing ruling") {
+      await d.getByLabel("Ruling").fill("New ruling");
+      await d.getByRole("button", { name: "Save" }).click();
+    } else if (title === "Add context") {
+      await d.getByRole("textbox", { name: "Path" }).fill("docs/n.md");
+      await d.getByRole("textbox", { name: "Why" }).fill("Why n");
+      await d.getByRole("button", { name: "Save" }).click();
+    } else await d.getByRole("button", { name: button, exact: true }).click();
+    await expect(d).toHaveCount(0);
+    await kept();
+  };
+  for (const done of [false, true]) {
+    await gesture("Rulings", "Standing rulings", "Add ruling", "Add a standing ruling", done);
+    await gesture("Rulings", "Standing rulings", "Retire", "Retire this ruling?", done);
+    await gesture("Context", "Context", "Add context", "Add context", done);
+    await gesture("Context", "Context", "Remove", "Remove this context?", done);
+  }
+  expect(saves(fake).map((s) => (s.body as { kind: string }).kind)).toEqual([
+    "add-ruling",
+    "retire-ruling",
+    "add-context",
+    "remove-context",
+  ]);
+  await save(page).click();
+  await expect(body(page)).toHaveText("Draft kept");
+});
+
+test("a failed reread while editing keeps the editor and its draft; Save succeeds after recovery (F2)", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake);
+  await card(page).getByRole("button", { name: "Edit charter" }).click();
+  await box(page).fill("My draft");
+  // (b) a frame-driven reread fails while H edits.
+  fake.dropNext("GET /api/project");
+  fake.emitProject(NAME);
+  await expect(page.getByText("Can't load project data")).toBeVisible();
+  await expect(box(page)).toHaveValue("My draft");
+  // (a) the pre-save GET fails.
+  fake.dropNext("GET /api/project");
+  await save(page).click();
+  await expect(card(page).getByRole("alert")).toHaveText("Couldn't save. Try again.");
+  await expect(box(page)).toHaveValue("My draft");
+  expect(saves(fake)).toEqual([]);
+  await save(page).click();
+  await expect(body(page)).toHaveText("My draft");
+  await expect(page.getByText("Can't load project data")).toHaveCount(0);
+  expect(saves(fake).map((s) => s.body)).toEqual([
+    { kind: "save-charter", base: charterView(1).rev, text: "My draft" },
+  ]);
+});
