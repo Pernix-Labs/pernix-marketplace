@@ -37,3 +37,7 @@ run: run_57c85c92cb40
 - 2026-11-29T13:11:34Z note — R8.2 revision: architect task_a53b0c3ac359 ctx_746dd490adda; review rework: task_b00d41015e34 ctx_26d48aedba12
 - 2026-11-29T13:12:13Z gate — requirements.md R8.2/P3 amended per foreman msg_e1c5aa8369ef (pre-approved wording) -> approved
 - 2026-11-29T13:22:20Z note — review rework 16088651: D1/D2/N1 fixed; foreman cap 24 800 (agy 24 737) per msg_e1c5aa8369ef; integration install/bootstrap had one timing flake per run on differing cases before green rerun
+- 2026-11-29T13:24:04Z note — follow-up review clean (424 pass); nits N2 skill empty-view line, N3 C never checks repos/unreadable, N4 foreman item-facts-only vs auto-approve ambiguous; asked evidence slot msg_58cd3011ca57
+- 2026-11-29T13:24:51Z gate — evidence slot: foreman O2 (fix N2-N4 first, then C holds slot without asking again; N4 ruling: unknown project data -> no Auto Approve approval, no Auto Merge merge, say once on item thread, gate waits, reread next wake, human approval/grant unaffected; N3: C names unknown rulings in review note; real-binaries test stays skipped). nits rework task task_bf18cd6dc53e
+- 2026-11-29T13:30:30Z note — nits rework 16dc4844: N2-N4 fixed; foreman cap 25 000 (agy 24 991, max per ruling); back to review
+- 2026-11-29T13:31:47Z note — review of 16dc4844 clean (425 pass); gaps for follow-up: merge hold has no re-read wake (answer C 'merge left to the human'), request-changes while unknown unstated, 'once on thread' relies on thread read
