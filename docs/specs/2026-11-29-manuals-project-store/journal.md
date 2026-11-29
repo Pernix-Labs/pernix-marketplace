@@ -1,0 +1,46 @@
+# Journal: 2026-11-29-manuals-project-store
+run: run_57c85c92cb40
+
+- 2026-11-29T11:46:49Z run-created — run_57c85c92cb40
+- 2026-11-29T11:46:49Z supervised — task task_957d311ecca7 dispatch ctx_f280a2fc7e44
+- 2026-11-29T11:47:33Z note — architect requirements: task task_eb7da0f3a3e4 dispatch ctx_3b0c4357032c terminal term_f3560d70-b7c8-4206-bbb6-8b74777b8f4e
+- 2026-11-29T11:55:35Z gate — ask gate_3517a8d92617 on task_eb7da0f3a3e4 (status completed): approve requirements.md
+- 2026-11-29T11:56:56Z gate — requirements.md approve (Q1 O1, Q2 O2 with conditions a-d, Q3 O1, Q4 O2 on existing wake only, Q5 O1 limit stated in closeout; R5 fresh read approved; R6 write from rule, both directions)
+- 2026-11-29T11:57:46Z note — Q2(a) ruled O1 (copy date when legacy line has none; message says original date unknown). architect design: task task_0e6e0fe16298
+- 2026-11-29T12:09:00Z note — foreman ruled F cap stays 24 000 (O2, generic project facts in skill); over in impl -> ask with bytes and cuts
+- 2026-11-29T12:12:52Z gate — ask gate_14484b28ab19 on task_0e6e0fe16298 (status completed): approve design.md
+- 2026-11-29T12:13:15Z gate — design.md approve (DD4 trim outer whitespace before compare and add, test both; DD9 refused or unparseable read -> no merge + say so on item thread; over 24 000 -> ask with bytes)
+- 2026-11-29T12:13:38Z note — architect dag: task task_7a0d01719e99 dispatch ctx_bd896a1b077c (reused terminal)
+- 2026-11-29T12:16:28Z gate — ask gate_02d475ef878f on task_7a0d01719e99 (status completed): approve tasks.md
+- 2026-11-29T12:16:48Z gate — tasks.md approve
+- 2026-11-29T12:16:54Z dag-materialized — 4 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_57c85c92cb40/dag-map.json)
+- 2026-11-29T12:17:19Z note — dag materialized; coord 1 dispatched ctx_e24cbee86750
+- 2026-11-29T12:23:51Z worker_done — coord 1, sha fbe1f8f130ddce212a5d7a2a8109e93917038b68, formArgs/checkArgs; 197 manual lines pass; gate green
+- 2026-11-29T12:23:51Z verify-minted — coord 1 round 1, task task_f38bb86befe8
+- 2026-11-29T12:27:23Z verdict — coord 1 APPROVE
+- 2026-11-29T12:27:23Z note — coord 1 verifier latent notes (no current site): visit() drops flatten inside inline variant body; structFields does not inherit flattened global flags; doc submit test checks problem not count<min
+- 2026-11-29T12:33:36Z worker_done — coord 2, sha 60d34a796f0d4a53aa323eb6193eca99c12231a1, S Project section, 0.0.5; pernix-skill.test declaredFlags now imports helper (reads enum variant fields)
+- 2026-11-29T12:33:36Z verify-minted — coord 2 round 1, task task_b6e93897b463
+- 2026-11-29T12:37:00Z verdict — coord 2 APPROVE
+- 2026-11-29T12:42:45Z note — size ruling O4: generic retype/exit 4 rules to skill, F keeps trigger+pointer; if still over, F-only cap -> measured rounded up to 100 B, max 25 000; final bytes in closeout
+- 2026-11-29T12:49:37Z worker_done — coord 3, sha c37ada37ddffd3f3fe8aff53592f7e62a26b4e26, Foreman size ruling O4 (foreman msg_4c0567d81123) widened Files: src/pernix/skills/pernix/SKILL.src.md, its 3 emitted SKILL.md copies, tests/unit/pernix-skill.test.mjs are allowed. Retype rule moved to skill Items with foreman pointer lines; tests must assert rule text in skill and pointer in foreman. Foreman-only size cap 24 400 B = largest emit (agy 24 398) rounded up to next 100 B, per ruling. Diff check: use c37ada37~1..c37ada37.
+- 2026-11-29T12:49:37Z verify-minted — coord 3 round 1, task task_344bcce108ee
+- 2026-11-29T12:53:43Z verdict — coord 3 APPROVE
+- 2026-11-29T12:53:43Z note — coord 3 verifier notes: F exit 4 line tightened from DD12 (no 'protocol mismatch' parenthetical, points to skill Exit codes) - deviation for closeout; foreman 2 B under 24 400 cap
+- 2026-11-29T12:57:38Z worker_done — coord 4, sha 11265cb275df8e3d5733853fe4211a60719e5008, Diff check: use 11265cb2~1..11265cb2. Known deviation: 'history is not an event feed' needle lives inside S 'project section' test (task 2), not its own test.
+- 2026-11-29T12:57:38Z verify-minted — coord 4 round 1, task task_ebbd466cfa30
+- 2026-11-29T13:01:13Z verdict — coord 4 APPROVE
+- 2026-11-29T13:02:06Z note — closeout worker: task task_1ed09347df0b dispatch ctx_6a37c001a1f2
+- 2026-11-29T13:06:04Z closeout — closeout.md + docs/architecture/plugin-skill.md (720b7f5c); tasks.md completedAt
+- 2026-11-29T13:10:22Z note — independent review: D1 project reads never exit 18 (R8.2 wrong; use repos 0 / unreadable), D2 foreman exit 4 line misses worker dispose/rm-worktree live dispatch; nits logged; asked foreman msg_e1c5aa8369ef
+- 2026-11-29T13:10:46Z gate — review findings: foreman O2 (D1 + R8.2 amendment pre-approved, D2, N1; unknown project data -> no auto-approve/merge on 'no rulings', item-level facts only, gap named on item thread; F cap = largest emit rounded up to 100 B, max 25 000, worker may cite msg_e1c5aa8369ef). requirements.md -> draft for R8.2
+- 2026-11-29T13:11:34Z note — R8.2 revision: architect task_a53b0c3ac359 ctx_746dd490adda; review rework: task_b00d41015e34 ctx_26d48aedba12
+- 2026-11-29T13:12:13Z gate — requirements.md R8.2/P3 amended per foreman msg_e1c5aa8369ef (pre-approved wording) -> approved
+- 2026-11-29T13:22:20Z note — review rework 16088651: D1/D2/N1 fixed; foreman cap 24 800 (agy 24 737) per msg_e1c5aa8369ef; integration install/bootstrap had one timing flake per run on differing cases before green rerun
+- 2026-11-29T13:24:04Z note — follow-up review clean (424 pass); nits N2 skill empty-view line, N3 C never checks repos/unreadable, N4 foreman item-facts-only vs auto-approve ambiguous; asked evidence slot msg_58cd3011ca57
+- 2026-11-29T13:24:51Z gate — evidence slot: foreman O2 (fix N2-N4 first, then C holds slot without asking again; N4 ruling: unknown project data -> no Auto Approve approval, no Auto Merge merge, say once on item thread, gate waits, reread next wake, human approval/grant unaffected; N3: C names unknown rulings in review note; real-binaries test stays skipped). nits rework task task_bf18cd6dc53e
+- 2026-11-29T13:30:30Z note — nits rework 16dc4844: N2-N4 fixed; foreman cap 25 000 (agy 24 991, max per ruling); back to review
+- 2026-11-29T13:31:47Z note — review of 16dc4844 clean (425 pass); gaps for follow-up: merge hold has no re-read wake (answer C 'merge left to the human'), request-changes while unknown unstated, 'once on thread' relies on thread read
+- 2026-11-29T13:32:21Z note — evidence run started on 5f343365: task_844530dbfca2 ctx_0d67af6c003c
+- 2026-11-29T14:51:49Z note — evidence 904f5006: 47/47 steps green at 5f34336 (mac cargo 4534/0/12, linux cargo 4537/0/10, vitest 1400, e2e 1372/94 skip, daemon 12/1 skip, node 482/0/1 skip real binaries); first mac run discarded (TMPDIR too long, SUN_LEN). Shared cargo target dir removed.
+- 2026-11-29T14:52:35Z gate — ask gate_63fb5a425e00 on task_1ed09347df0b (status completed): PR #43 verdict

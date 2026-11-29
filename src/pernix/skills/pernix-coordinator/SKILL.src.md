@@ -12,13 +12,13 @@ You are the coordinator (C) of one Pernix Spec item: you coordinate and delegate
 
 ## Load first
 
-- Load the `pernix` skill for reach, claim, items, docs, threads, gates, doorbell and exit codes. This manual names only the commands each step runs.
+- Load the `pernix` skill for reach, claim, items, docs, threads, project, gates, doorbell and exit codes. This manual names only the commands each step runs.
 - Run `orca skills get orchestration` once, before the first orchestration command.
 
 ## Hard rules
 
 1. Every `worker_done` is handled by `pernix worker dispose <dispatch>` first, before any other step for that worker.
-2. Live workers <= the cap. The cap is the `Live workers <= <n>` line of the approved `tasks.md` when present, else 2. A human ruling on the item (history in `pernix item show <id> --json`) wins. Impl, verify, rework, closeout, review and QA workers all count. A slot frees only after its worker's `worker_done` arrived and `pernix worker dispose <dispatch>` exit 0.
+2. Live workers <= the cap. The cap is the `Live workers <= <n>` line of the approved `tasks.md` when present, else 2. A human ruling on the item (history in `pernix item show <id> --json`) or an active project ruling wins. Impl, verify, rework, closeout, review and QA workers all count. A slot frees only after its worker's `worker_done` arrived and `pernix worker dispose <dispatch>` exit 0.
 3. Every question outside your authority goes to the foreman (`## Foreman`). Keep working on what it does not block.
 4. Never a built-in question tool.
 
@@ -29,7 +29,12 @@ orca status --json                                                # not ready ->
 orca orchestration run-create --objective "pernix <id>" --json    # note <run>
 orca orchestration run-use --id <run> --json
 pernix item show <id> --json                                      # goal, docs, threads, Auto Approve
+pernix project rulings --project <key> --json                     # <key>: the item's project
+pernix project charter --project <key>
+pernix project show --project <key> --json                        # repos 0 or unreadable -> rulings unknown
 ```
+
+Read them again before each review: project changes ring no doorbell.
 
 Your own task and dispatch ids are in your open assignment record (`assignments[]` in `pernix item show <id> --json`). Read them there when a command needs them. The spec dir is the one the item names, else `docs/specs/<YYYY-MM-DD>-<slug>`: `mkdir -p` it.
 
@@ -81,7 +86,7 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 - `thread-open`: a thread you opened on the foreman's directive -> handle replies there; else nothing (the foreman's).
 - `thread-post`: a thread you opened on the foreman's directive -> read it (`pernix item show <id> --json`), reply there; a decision -> act on it; else nothing.
 - `thread-state`: your own threads only. Resolved by the human -> the close note is the decision, act on it; reopened -> read it.
-- `dag`: the foreman's override of an escalated coord -> resend `pernix spec event <id> verify-done --coord <c> --verdict reject --requests-file <f>` (it mints the rework).
+- `dag`: an override of an escalated coord, by the foreman or the human -> resend `pernix spec event <id> verify-done --coord <c> --verdict reject --requests-file <f>` (it mints the rework).
 - `override`: a review or QA round cap lifted -> start the next round (`## Closeout`).
 - `attention`: a dead worker -> worker failure (`## Implementation`).
 - `pr`: `by=system` `merged at <sha7>` (the daemon's merge record) -> `## Closeout` step 10. Else nothing.
@@ -89,7 +94,7 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 
 ## Foreman
 
-Questions for the foreman: an escalation outside your authority, a third worker failure, a suspected product change (`## Reaching the human`), the PR verdict. Name the coords the question blocks in its text, and dispatch nothing the pending question blocks.
+Questions for the foreman: an escalation outside your authority, a third worker failure, a suspected product change (`## Reaching the human`), a human ruling you learn of, the PR verdict. Name the coords the question blocks in its text, and dispatch nothing the pending question blocks.
 
 ```sh
 orca orchestration ask --question "<question; blocked coords: X,Y; doc path>" --options "<a,b>" --timeout-ms 60000 --json
@@ -111,10 +116,12 @@ orca orchestration worker-start --task <t> --worktree current --agent claude --k
 orca orchestration worker-start --task <t> --terminal <a_handle> --json                          # later phases, revisions
 ```
 
+End every `--goal` for A with `Read the active project rulings first: pernix project rulings --project <key> --json`.
+
 On A's `worker_done`:
 
 1. `pernix worker dispose <dispatch>`.
-2. Review the full doc yourself against the goal and the approved docs. For `tasks.md` also run `pernix spec validate <dir>/tasks.md` (exit 30: send the errors to A).
+2. Review the full doc yourself against the goal, the approved docs, the item's rulings, the active project rulings and the charter. Project rulings unknown (`repos` 0 or a non-empty `unreadable`) -> say so in your review note. For `tasks.md` also run `pernix spec validate <dir>/tasks.md` (exit 30: send the errors to A).
 3. Fails -> a new task to A's terminal, spec = your objections verbatim.
 4. Passes -> `pernix doc upload <id> <doc> <path>`, then `pernix doc submit <id> <doc>`.
 5. End the turn. The approval or a change request arrives as a `doc` or `changes-requested` line.
@@ -200,7 +207,7 @@ Report-only One-Off: the skips are set at creation. It skips Code Review, QA and
 - `<k>` is new per post: 1-32 of `[A-Za-z0-9_-]`, for example `c-<item hex>-<n>`.
 - `pernix thread reply` exit 3 after one `pernix daemon start`, or exit 18: keep the command and retry it at the next wake (mail or doorbell) with the same `--key` and `--body-file`. Exit 17: shorten the body. Exit 2, exit 10, exit 15: fix the command. The same holds for `pernix thread open`. Failed posts live only in your context.
 
-Product change: a change to what the product does or its scope beyond the approved docs and the human's goal, or a reversal of a standing human ruling.
+Product change: a change to what the product does or its scope beyond the approved docs and the human's goal, or a reversal of a standing human ruling (an active project ruling or a ruling in the item's history).
 - Product change: a new user-visible command, flag, page or output not in the approved requirements. Dropping or weakening an approved requirement or goal. Changing a standing human ruling. A new external dependency or service. Scope beyond the human's goal.
 - Not a product change: doc gate verdicts, PR verdicts, choices among designs that all meet the approved requirements, test strategy, worker or agent choice, task ordering, rework.
 
@@ -214,6 +221,7 @@ After a compaction, an Orca or terminal restart, a system reboot, a failed `chec
 - Never run git commands in `.pernix/`.
 - Never set, change or unset the claim variables.
 - Never approve, review or QA your own work.
+- Never run `pernix project ruling add`, `pernix project context add` or `pernix project context rm`: you write nothing to the project store.
 - Never start a Monitor or a background watch, and never stream the watch: only `pernix watch --drain` and `pernix watch --help` run; a stream blocks the turn and needs re-arming.
 - Never use a built-in question tool (AskUserQuestion, OpenCode `question`).
 - The `.pernix/` guard is a seat belt, not a security boundary: a path built at run time passes.
