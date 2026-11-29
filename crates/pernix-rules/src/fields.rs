@@ -56,9 +56,19 @@ pub fn check<B: Board>(
             allow(by, H_FM, Action::EditEffort)?;
             in_matrix(item, item.agent.as_ref(), item.model.as_ref(), *effort, ctx)?;
         }
-        C::EditType { .. } => {
+        C::EditType { ty } => {
             planning_only(item, Field::Type)?;
             allow(by, H_FM, Action::EditType)?;
+            // Only H may drop an own (human-set) Auto Approve or Auto Merge value (review F3).
+            if !human
+                && item.ty == ItemType::Spec
+                && *ty == ItemType::OneOff
+                && (item.auto_approve.is_some() || item.auto_merge.is_some())
+            {
+                return Err(RuleError::HumanOnly {
+                    action: Action::EditType,
+                });
+            }
         }
         C::SetSkips { skips, reason } => {
             if let Some(&s) = Stage::ALL

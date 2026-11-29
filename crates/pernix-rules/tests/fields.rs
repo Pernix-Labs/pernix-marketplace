@@ -727,12 +727,13 @@ fn edit_type_resets_auto_approve_to_unset() {
     }
 }
 
-/// R13.3, D14: a foreman retype never stores an own Auto Approve or Auto Merge value.
+/// R13.3, D14: a foreman retype never stores an own Auto Approve or Auto Merge value; the
+/// round trip Spec -> One-Off -> Spec from both unset ends unset.
 #[test]
 fn fm_edit_type_stores_no_own_value() {
     let mut i = fixture(ItemType::Spec, Status::Draft);
-    i.auto_approve = Some(DocSet::ALL);
-    i.auto_merge = Some(true);
+    i.auto_approve = None;
+    i.auto_merge = None;
     try_apply(
         &mut i,
         CommandKind::EditType {
@@ -749,6 +750,29 @@ fn fm_edit_type_stores_no_own_value() {
     assert_eq!((i.auto_approve, i.auto_merge), (None, None));
     assert_eq!(i.auto_approve_resolved(false), DocSet::NONE);
     assert!(!i.auto_merge_resolved(false));
+}
+
+/// Review F3 (foreman ruling msg_d7b1c0f40261): a non-H retype to One-Off that would drop an
+/// own Auto Approve or Auto Merge value is refused; H may.
+#[test]
+fn fm_edit_type_refused_over_own_value() {
+    let to_one_off = || CommandKind::EditType {
+        ty: ItemType::OneOff,
+    };
+    let refused = Err(RuleError::HumanOnly {
+        action: Action::EditType,
+    });
+    let own_approve = |i: &mut Item| i.auto_approve = Some(DocSet::ALL);
+    let own_merge = |i: &mut Item| i.auto_merge = Some(true);
+    for set in [own_approve as fn(&mut Item), own_merge] {
+        let mut i = fixture(ItemType::Spec, Status::Draft);
+        i.auto_approve = None;
+        i.auto_merge = None;
+        set(&mut i);
+        assert_eq!(try_apply(&mut i, to_one_off(), &fm()), refused);
+        try_apply(&mut i, to_one_off(), &H).unwrap();
+        assert_eq!(i.ty, ItemType::OneOff);
+    }
 }
 
 fn try_apply_default(item: &mut Item, kind: CommandKind, default: bool) -> Result<(), RuleError> {
