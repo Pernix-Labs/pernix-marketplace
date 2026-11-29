@@ -4,7 +4,17 @@ import { dayTimeText } from "../assign/model";
 import type { Fail } from "../client/http";
 import { actorText } from "../text/history";
 import { ruleText } from "../text/rules";
-import { dayTime, GONE, refusal, SAVE_FAILED, STALE, sourceText, webLink, whoText } from "./text";
+import {
+  dayTime,
+  eventText,
+  GONE,
+  refusal,
+  SAVE_FAILED,
+  STALE,
+  sourceText,
+  webLink,
+  whoText,
+} from "./text";
 
 test("source words", () => {
   expect(sourceText({ source: "ui" })).toBe("added in the web app");
@@ -72,4 +82,21 @@ test("refusal per code, in plain words", () => {
   ] as Fail[])
     expect(refusal(f)).toEqual({ text: SAVE_FAILED });
   expect(SAVE_FAILED).toBe("Couldn't save. Try again.");
+});
+
+test("eventText per kind", () => {
+  const charter = {
+    rev: "pe_c1",
+    version: 3,
+    text: "t",
+    html: "<p>t</p>",
+    by: "human",
+    at: 0,
+  } as const;
+  expect(eventText({ kind: "charter-saved", charter })).toBe("Charter saved · version 3");
+  expect(eventText({ kind: "ruling-added" })).toBe("Ruling added");
+  expect(eventText({ kind: "ruling-retired" })).toBe("Ruling retired");
+  expect(eventText({ kind: "context-added" })).toBe("Context added");
+  expect(eventText({ kind: "context-removed" })).toBe("Context removed");
+  expect(eventText({ kind: "migrated" })).toBe("Imported from plan.md");
 });

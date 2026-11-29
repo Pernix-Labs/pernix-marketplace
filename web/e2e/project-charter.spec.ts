@@ -245,3 +245,16 @@ test.describe("human-only", () => {
     await expect(card(page)).toContainText("Version 1 · saved by you");
   });
 });
+
+test("mobile: the charter draft survives a tab switch (F1)", async ({ fake, page }, info) => {
+  test.skip(info.project.name !== "mobile", "tabs are the mobile layout");
+  await open(page, fake);
+  await card(page).getByRole("button", { name: "Edit charter" }).click();
+  await box(page).fill("Draft kept");
+  const tabs = page.getByRole("navigation", { name: "Project data" });
+  await tabs.getByRole("link", { name: /^Rulings/ }).click();
+  await expect(page.getByRole("region", { name: "Standing rulings" })).toBeVisible();
+  await expect(card(page)).toBeHidden();
+  await tabs.getByRole("link", { name: /^Charter/ }).click();
+  await expect(box(page)).toHaveValue("Draft kept");
+});

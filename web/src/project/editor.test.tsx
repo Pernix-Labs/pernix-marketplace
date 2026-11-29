@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { charterView, projectView } from "../../e2e/fake/fixtures";
 import type { ProjectView } from "../api";
 import { attempt, guard, type Open, opened, saveCmd, type Write } from "./CharterEditor";
-import { type Refusal, STALE } from "./text";
+import { type Refusal, SAVE_FAILED, STALE } from "./text";
 
 const c1 = charterView(1);
 const lose = (n: number) => charterView(n, { rev: `pe_lose${n}`, version: 1 });
@@ -21,9 +21,9 @@ test("one key across retries of one opening", async () => {
   const v = view();
   const o = opened(v);
   const w = writer([{ text: "Couldn't save. Try again." }, null]);
-  const n = await attempt(o, "draft", async () => v, w.write);
+  const n = await attempt(o, "draft", async () => v, w.write, SAVE_FAILED);
   expect(n?.error).toBe("Couldn't save. Try again.");
-  expect(await attempt(n as Open, "draft", async () => v, w.write)).toBeNull();
+  expect(await attempt(n as Open, "draft", async () => v, w.write, SAVE_FAILED)).toBeNull();
   expect(w.sent.map((s) => s.key)).toEqual([o.key, o.key]);
   expect(w.sent[0].cmd).toEqual({ kind: "save-charter", base: c1.rev, text: "draft" });
 });
@@ -35,12 +35,12 @@ test("a new conflict blocks Save; the next Save resolves the full current set", 
   const b = lose(3);
   const now = view({ conflicts: [a, b] });
   const w = writer([]);
-  const n = (await attempt(o, "draft", async () => now, w.write)) as Open;
+  const n = (await attempt(o, "draft", async () => now, w.write, SAVE_FAILED)) as Open;
   expect(w.sent).toEqual([]);
   expect(n.state).toBe("new-conflict");
   expect(n.seen).toEqual([a.rev, b.rev]);
   expect(n.key).toBe(o.key);
-  expect(await attempt(n, "draft", async () => now, w.write)).toBeNull();
+  expect(await attempt(n, "draft", async () => now, w.write, SAVE_FAILED)).toBeNull();
   expect(w.sent[0].cmd).toEqual({
     kind: "save-charter",
     base: c1.rev,
@@ -55,10 +55,10 @@ test("stale keeps the draft: a new current rev or a stale-charter refusal", asyn
   const o = opened(view());
   const w = writer([{ text: STALE, stale: true }]);
   const moved = view({ charter: charterView(2), conflicts: [c1] });
-  const g = (await attempt(o, "draft", async () => moved, w.write)) as Open;
+  const g = (await attempt(o, "draft", async () => moved, w.write, SAVE_FAILED)) as Open;
   expect(g.state).toBe("stale");
   expect(w.sent).toEqual([]);
-  const r = (await attempt(o, "draft", async () => view(), w.write)) as Open;
+  const r = (await attempt(o, "draft", async () => view(), w.write, SAVE_FAILED)) as Open;
   expect(r.state).toBe("stale");
   expect(w.sent.map((s) => (s.cmd as { text: string }).text)).toEqual(["draft"]);
 });
@@ -75,6 +75,14 @@ test("a rebase takes the current rev and conflicts with a new key", () => {
     text: "x",
     resolves: [c1.rev],
   });
+});
+
+test("a failed pre-save read keeps the draft and sends nothing", async () => {
+  const o = opened(view());
+  const w = writer([]);
+  const n = await attempt(o, "draft", async () => null, w.write, SAVE_FAILED);
+  expect(w.sent).toEqual([]);
+  expect(n).toEqual({ ...o, error: "Couldn't save. Try again." });
 });
 
 test("first charter: base null, no resolves", () => {

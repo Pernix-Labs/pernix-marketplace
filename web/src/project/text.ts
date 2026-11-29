@@ -1,4 +1,4 @@
-import type { ActorView, CharterView, RulingView } from "../api";
+import type { ActorView, CharterView, ProjectEventView, RulingView } from "../api";
 import type { Fail } from "../client/http";
 import { ruleText } from "../text/rules";
 import { hhmm } from "../time";
@@ -48,6 +48,23 @@ export const dayTime = (ms: number) =>
 
 export const versionText = (c: CharterView) =>
   `Version ${c.version} · saved by ${whoText(c.by)} · ${dayTime(c.at)}`;
+
+export function eventText(e: Pick<ProjectEventView, "kind" | "charter">): string {
+  switch (e.kind) {
+    case "charter-saved":
+      return e.charter ? `Charter saved · version ${e.charter.version}` : "Charter saved";
+    case "ruling-added":
+      return "Ruling added";
+    case "ruling-retired":
+      return "Ruling retired";
+    case "context-added":
+      return "Context added";
+    case "context-removed":
+      return "Context removed";
+    case "migrated":
+      return "Imported from plan.md";
+  }
+}
 
 export const NO_REPO = "No repo of this project is open on this machine.";
 export const STALE = "The charter changed since you opened it.";

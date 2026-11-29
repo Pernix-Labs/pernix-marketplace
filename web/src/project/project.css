@@ -83,6 +83,25 @@
   gap: var(--space-6);
   min-width: 0;
 }
+.px-proj__history {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+.px-proj__history > .px-proj__card {
+  align-self: stretch;
+}
+.px-proj__event {
+  margin: 0;
+  font: var(--type-label-13);
+  font-weight: 600;
+}
+.px-proj__details > summary {
+  cursor: pointer;
+  font: var(--type-label-13);
+}
 .px-proj__charter {
   align-self: stretch;
   min-width: 0;

@@ -50,9 +50,11 @@ export async function attempt(
   text: string,
   read: () => Promise<ProjectView | null>,
   write: Write,
+  failed: string,
 ): Promise<Open | null> {
   const v = await read();
-  const g = v ? guard(o, v) : o;
+  if (!v) return { ...o, error: failed };
+  const g = guard(o, v);
   if (g !== o) return g;
   const x = await write(saveCmd(o, text), o.key);
   if (!x) return null;
@@ -63,14 +65,14 @@ export async function attempt(
 export function CharterEditor({
   view,
   mobile,
-  text: { stale: STALE, version: versionText },
+  text: { stale: STALE, version: versionText, failed },
   write,
   reread,
   onClose,
 }: {
   view: ProjectView;
   mobile: boolean;
-  text: { stale: string; version: (c: CharterView) => string };
+  text: { stale: string; version: (c: CharterView) => string; failed: string };
   write: Write;
   reread: () => Promise<ProjectView | null>;
   onClose(): void;
@@ -89,7 +91,7 @@ export function CharterEditor({
 
   const save = async () => {
     setBusy(true);
-    const n = await attempt(o, draft, reread, write);
+    const n = await attempt(o, draft, reread, write, failed);
     if (!n) return;
     setO(guard(n, latest.current));
     setBusy(false);

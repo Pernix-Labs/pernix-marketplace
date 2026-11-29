@@ -1,6 +1,6 @@
 import "./project.css";
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextView, ProjectCommand, ProjectView, RulingView } from "../api";
 import { EMPTY, save } from "../board/filters";
 import { STATUSES } from "../board/order";
@@ -14,29 +14,44 @@ import { useNow } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
+import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Select } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
 import { StatusChip } from "../ui/StatusChip";
 import { Tabs } from "../ui/Tabs";
 import { toast } from "../ui/toasts";
-import { send } from "./api";
+import { history, send } from "./api";
 import { Charter } from "./Charter";
 import { Context } from "./Context";
 import { Rulings } from "./Rulings";
-import { NO_REPO, RENAME_LIMIT, type Refusal, refusal, STALE, versionText } from "./text";
+import {
+  dayTime,
+  eventText,
+  NO_REPO,
+  RENAME_LIMIT,
+  type Refusal,
+  refusal,
+  SAVE_FAILED,
+  STALE,
+  versionText,
+  whoText,
+} from "./text";
 import { type ProjectReadError, useProject } from "./useProject";
 
 const TABS = [
   ["charter", "Charter"],
   ["rulings", "Rulings"],
   ["context", "Context"],
+  ["history", "History"],
 ] as const;
 type TabKey = (typeof TABS)[number][0];
 
 const editorChunk = loader(() => import("./CharterEditor"));
 const dialogChunk = loader(() => import("./dialogs"));
 const confirmChunk = loader(() => import("../item/ConfirmDialog"));
+const historyChunk = loader(() => import("./History"));
+const HISTORY_TEXT = { event: eventText, who: whoText, when: dayTime, Html: MarkdownHtml };
 
 type Open =
   | { kind: "charter" | "ruling" | "context" }
@@ -47,6 +62,7 @@ type Mods = {
   editor?: typeof import("./CharterEditor");
   dialogs?: typeof import("./dialogs");
   confirm?: typeof import("../item/ConfirmDialog");
+  history?: typeof import("./History");
 };
 
 const targetOf = (c: ContextView) => c.path ?? c.link ?? "";
@@ -96,6 +112,7 @@ export function ProjectPage() {
   const [lost, setLost] = useState<Open | null>(null);
   const [ask, setAsk] = useState<Ask>({ key: "", busy: false, error: null });
   const [notice, setNotice] = useState<string | null>(null);
+  const [hist, setHist] = useState<"off" | "on" | "lost">("off");
   const mobile = useMobile();
   const h1 = useRef<HTMLHeadingElement>(null);
   const { url } = useRoute();
@@ -117,6 +134,18 @@ export function ProjectPage() {
   const repos = p ? (system?.repos ?? []).filter((r) => r.project === name) : [];
   const byStatus = STATUSES.map((s) => [s, items.filter((e) => e.status === s).length] as const);
   const loading = !board || !system;
+  const showHistory = () =>
+    historyChunk.load().then(
+      (m) => {
+        setMods((x) => ({ ...x, history: m }));
+        setHist("on");
+      },
+      () => setHist("lost"),
+    );
+  const onHistoryTab = mobile && tab === "history";
+  useEffect(() => {
+    if (onHistoryTab) void showHistory();
+  }, [onHistoryTab]);
 
   const head = (
     <header class="px-proj__head">
@@ -274,7 +303,7 @@ export function ProjectPage() {
             <m.editor.CharterEditor
               view={view}
               mobile={mobile}
-              text={{ stale: STALE, version: versionText }}
+              text={{ stale: STALE, version: versionText, failed: SAVE_FAILED }}
               write={write}
               reread={pd.reread}
               onClose={close}
@@ -298,6 +327,32 @@ export function ProjectPage() {
       />
     ),
   };
+  const historyPart = (
+    <>
+      {hist === "lost" && (
+        <Banner
+          tone="error"
+          role="alert"
+          size={mobile ? "mobile" : "desktop"}
+          title="Can't load history"
+          action={
+            <Button size={size} onClick={() => void showHistory()}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+      {hist === "on" && m.history && (
+        <m.history.History
+          key={name}
+          frame={pd.frame}
+          read={(before) => history(name, before)}
+          text={HISTORY_TEXT}
+          mobile={mobile}
+        />
+      )}
+    </>
+  );
   const side = (
     <>
       <section class="px-proj__card" aria-labelledby="px-proj-repos">
@@ -371,14 +426,18 @@ export function ProjectPage() {
               tabs={TABS.map(([k, label]) => ({
                 href: `/project?p=${encodeURIComponent(p.key)}&t=${k}`,
                 label,
-                count: k === "charter" ? undefined : view[k].length,
+                count: k === "charter" || k === "history" ? undefined : view[k].length,
                 active: k === tab,
               }))}
             />
           )}
           {state}
           {gesture}
-          {cards?.[tab]}
+          {/* F1: an open editor stays mounted on other tabs so its draft survives. */}
+          {(tab === "charter" || open?.kind === "charter") && (
+            <div hidden={tab !== "charter"}>{cards?.charter}</div>
+          )}
+          {tab === "history" ? view && historyPart : tab !== "charter" && cards?.[tab]}
           {side}
         </>
       ) : (
@@ -393,6 +452,18 @@ export function ProjectPage() {
             {cards?.context}
             {side}
           </div>
+          {view && (
+            <div class="px-proj__history">
+              <Button
+                size={size}
+                aria-expanded={hist === "on"}
+                onClick={() => (hist === "on" ? setHist("off") : void showHistory())}
+              >
+                History
+              </Button>
+              {historyPart}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -21,30 +21,30 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): /items/:id/edit 64538 -> 64593.
  * docs/specs/2026-11-28-project-store task 2 (entry +34 B for 4 action texts): /board 41222 -> 41253, /items/new and /items/:id/edit 64593 -> 64632, /needs-you 47179 -> 47207, /project 48134 -> 48163, /system 50839 -> 50866.
  * Caps raised by docs/specs/2026-11-29-auto-approve-default task 4 are listed in its commit body.
- * Caps raised by docs/specs/2026-11-29-web-w5 tasks 1, 5 and 6 are listed in their commit bodies.
+ * Caps added or raised by docs/specs/2026-11-29-web-w5 tasks 1, 5, 6 and 7 are listed in their commit bodies.
  */
 export const ROUTE_CAPS = {
   "/board": 41342,
   "/items/:id": 60951,
-  "/items/new": 65112,
-  "/items/:id/edit": 65112,
-  "/items/:id/threads": 67609,
-  "/items/:id/threads+compose": 72416,
+  "/items/new": 65113,
+  "/items/:id/edit": 65113,
+  "/items/:id/threads": 67612,
+  "/items/:id/threads+compose": 72418,
   "/items/:id+stage": 65516,
-  "/items/:id/docs": 64531,
+  "/items/:id/docs": 64538,
   "/items/:id/reports": 63933,
-  "/items/:id/attachments/:at": 71158,
-  "/items/:id/attachments/:at+note": 76164,
+  "/items/:id/attachments/:at": 71161,
+  "/items/:id/attachments/:at+note": 76170,
   "/needs-you": 47293,
-  "/project": 52967,
-  "/system": 51179,
-  "/items/:id/assignments": 66243,
+  "/project": 53459,
+  "/system": 51182,
+  "/items/:id/assignments": 66245,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
 // docs/specs/2026-11-28-project-store task 2 (chunk-hash churn): FormPage.tsx 23704 -> 23709, AssignTab.tsx 9492 -> 9496.
 export const CAPS = {
-  "src/form/FormPage.tsx": 24101,
+  "src/form/FormPage.tsx": 24105,
   "src/item/ItemPage.tsx": 17333,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
@@ -57,15 +57,16 @@ export const CAPS = {
   "src/annotate/AnnotateView.tsx": 15157,
   "src/annotate/NoteEditor.tsx": 7469,
   "src/item/stages.tsx": 4677,
-  "src/item/approvals.tsx": 3282,
+  "src/item/approvals.tsx": 3283,
   "src/item/confirm.tsx": 3167,
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 1228,
   "src/needs/NeedsPage.tsx": 6287,
-  "src/project/ProjectPage.tsx": 11956,
-  "src/project/CharterEditor.tsx": 5171,
-  "src/project/dialogs.tsx": 3489,
+  "src/project/ProjectPage.tsx": 12451,
+  "src/project/CharterEditor.tsx": 5189,
+  "src/project/dialogs.tsx": 3511,
+  "src/project/History.tsx": 889,
   "src/system/SystemPage.tsx": 10175,
   "src/assign/AssignTab.tsx": 9555,
 };

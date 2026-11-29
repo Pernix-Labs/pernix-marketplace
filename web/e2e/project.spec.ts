@@ -311,7 +311,12 @@ test("project page reads by stored name; desktop columns; mobile tabs with count
     await expect(tabs(page)).toHaveCount(0);
     return;
   }
-  await expect(tabs(page).getByRole("link")).toHaveText(["Charter", "Rulings2", "Context1"]);
+  await expect(tabs(page).getByRole("link")).toHaveText([
+    "Charter",
+    "Rulings2",
+    "Context1",
+    "History",
+  ]);
   await expect(tabs(page).getByRole("link", { name: "Charter" })).toHaveAttribute(
     "aria-current",
     "page",
