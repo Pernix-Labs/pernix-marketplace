@@ -116,3 +116,9 @@ run: run_6e841e010992
 - 2026-11-29T09:50:23Z verdict — coord 14 APPROVE
 - 2026-11-29T09:50:37Z note — all 14 coords approved (2 reworks: coords 3, 14); closeout worker task_277f32052bc5 dispatched (architecture docs, ticks)
 - 2026-11-29T09:52:17Z closeout — closeout docs a1f0918b (architecture assignee-ui.md, 14 ticks); closeout.md 706b292e; tasks.md completedAt 2026-11-29T09:52:17Z
+- 2026-11-29T09:52:38Z note — closeout committed 393b1b39; independent assisted-review round 1 dispatched (task_279c90f1295b)
+- 2026-11-29T09:59:32Z note — review round 1: F1-F3 important (draft lost on modal open and on failed reread; Charter card conflict text missing vs R1.5), F4/F5 fixed too, F6/F7 follow-ups; review-fix worker task_d3cab5f1ca79 dispatched
+- 2026-11-29T10:10:54Z note — review fix 1 merged f5fbd811 (F1-F5 test-first, F6/F7 FU11/FU12, entry 41080); review round 2 (final) dispatched task_b0992038dce1
+- 2026-11-29T10:16:31Z note — review round 2 (final): F1-F5 confirmed; P1 important (draft lost or moved on ?p change via nav link), P2/P4 nits fixed, P3 follow-up; review-fix 2 task_e1605e8d8dd5 dispatched; no third review round
+- 2026-11-29T10:16:56Z decision — foreman msg_605b22473c85: evidence slot granted once round 2 fixes land, held until C reports the run ended; Linux web job mandatory with precedent apt set recorded; standard env, no TMPDIR override; verdict ask must give DocHead outcome + method, drag :581 x/50 after fix both platforms, final entry bytes and cap with per-cause table, unfixed review findings
+- 2026-11-29T10:30:13Z note — review fix 2 merged cfee5482 + edf1ce60 (P1, P2, P4; FU12-14); evidence slot in use from now
