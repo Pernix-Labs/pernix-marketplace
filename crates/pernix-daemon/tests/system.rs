@@ -210,27 +210,43 @@ fn own_sample_matches_outside() {
     use support::usage::usage;
 
     let pid = std::process::id();
-    let (own0, out0) = (sample(0, Millis(0)), usage(pid));
+    let ns = |u: support::usage::Usage| u64::try_from(u.cpu.as_nanos()).expect("ns");
+    // Other test threads in this binary burn CPU between reads: bracket each own sample
+    // between two outside reads so read order cannot open a gap.
+    let bracket = || {
+        let before = usage(pid);
+        let own = sample(0, Millis(0));
+        (before, own, usage(pid))
+    };
+    let (b0, own0, a0) = bracket();
+    // Spin to 5 s of process CPU, not 5 s wall: under parallel load a wall-clock loop gets
+    // less than the 4 s floor.
     let t = Instant::now();
     let mut x = 0u64;
-    while t.elapsed() < Duration::from_secs(5) {
-        x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(1));
+    while usage(pid).cpu - a0.cpu < Duration::from_secs(5) {
+        assert!(t.elapsed() < Duration::from_secs(60), "busy loop starved");
+        // A syscall per spin slows the binary's other tests: read CPU every 1M spins.
+        for _ in 0..1_000_000 {
+            x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(1));
+        }
     }
-    let (own1, out1) = (sample(0, Millis(0)), usage(pid));
+    let (b1, own1, a1) = bracket();
 
-    let (own_rss, out_rss) = (own1.rss.expect("own rss"), out1.rss);
-    let tol = (out_rss / 10).max(1 << 20);
-    eprintln!("rss own {own_rss} B, outside {out_rss} B (tolerance {tol} B)");
-    assert!(own_rss.abs_diff(out_rss) <= tol, "rss {own_rss} vs {out_rss}");
+    let own_rss = own1.rss.expect("own rss");
+    let (lo_rss, hi_rss) = (b1.rss.min(a1.rss), b1.rss.max(a1.rss));
+    let tol = (hi_rss / 10).max(1 << 20);
+    eprintln!("rss own {own_rss} B, outside {lo_rss}..={hi_rss} B (tolerance {tol} B)");
+    assert!(
+        own_rss + tol >= lo_rss && own_rss <= hi_rss + tol,
+        "rss {own_rss} vs {lo_rss}..={hi_rss}"
+    );
 
     let own_cpu = own1.cpu_ns.expect("own cpu") - own0.cpu_ns.expect("own cpu");
-    let out_cpu = u64::try_from((out1.cpu - out0.cpu).as_nanos()).expect("ns");
-    eprintln!("cpu over 5 s busy loop: own {own_cpu} ns, outside {out_cpu} ns");
+    let lo = ns(b1).saturating_sub(ns(a0)).saturating_sub(10_000_000);
+    let hi = ns(a1) - ns(b0) + 10_000_000;
+    eprintln!("cpu over 5 s busy loop: own {own_cpu} ns, outside bracket {lo}..={hi} ns");
     assert!(own_cpu >= 4_000_000_000, "busy loop cpu {own_cpu} ns");
-    assert!(
-        own_cpu.abs_diff(out_cpu) <= 10_000_000,
-        "cpu {own_cpu} vs {out_cpu} ns"
-    );
+    assert!((lo..=hi).contains(&own_cpu), "cpu {own_cpu} vs {lo}..={hi} ns");
 }
 
 /// R1.5, R1.6: `/api/system` carries `footprint` after the start sample; items and cold scan
