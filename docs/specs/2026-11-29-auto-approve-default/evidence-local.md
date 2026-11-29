@@ -795,3 +795,74 @@ Processing triggers for libc-bin (2.39-0ubuntu8.12) ...
 [ELIFECYCLE] Command failed with exit code 1.
 ```
 
+
+## Linux a11y.spec.ts:813 baseline
+
+Question: is the step 61 failure of `[desktop] e2e/a11y.spec.ts:813` pre-existing on base `7a300eb3d4fdd67ab222799ffa36d0fb5bc3f088`? Run 2026-11-29 08:29-08:34 local.
+
+**Conclusion: pre-existing on base: yes.** Base and head fail identically in 3 of 3 runs each, scrollWidth 325 at 320 on `/items/it_5bec000001/docs?doc=design`. The overflow is the doc header (DocHead) of the Docs page, not the annotation view.
+
+Correction to the failure description: the failing path is the Docs view (`DOCS`, waits for `.px-docs__body h1`). The annotation view (`DESIGN` = `/items/it_5bec000001/attachments/at_00000d0002`, `.px-note`) has scrollWidth 320 at 320 on both commits.
+
+### Method
+
+- Power and disk: AC attached, 55 %, not charging at start and end. Free disk 104 GiB at start, 101 GiB at end. `timeout 30 docker info`: 29.9.2, linux aarch64.
+- Source: `S=$(mktemp -d)`, `git clone --no-local` of the worktree into `<S>/base` and `<S>/head`, `checkout` of each sha, origin removed, `status --porcelain` empty for both. Copied in with `docker cp`, `chown -R ci:ci /home/ci`.
+- Container: one `docker run -d --pull never ubuntu:24.04 sleep infinity` (image `sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289`, arm64), no `-e`, `-v`, socket or credentials. Root setup as in the Linux method above: `apt-get install build-essential curl git pkg-config ca-certificates xz-utils`, `useradd -m -u 1001 ci`.
+- As `ci`: node 22.18.0 linux-arm64 tarball (`sha256sum -c` against SHASUMS256.txt: OK). pnpm: `corepack enable --install-directory /home/ci/bin pnpm && pnpm --version` exited 1 (`MODULE_NOT_FOUND`, as step 33), then the step 34 wrapper `/home/ci/bin/pnpm` = `exec node /home/ci/.cache/node/corepack/v1/pnpm/12.18.0/bin/pnpm.mjs "$@"`, `pnpm --version` 12.18.0, `pnpm.mjs` sha256 `00a71c63…23666` (same as the host and step 34).
+- Every web command: `docker exec -u ci -w /home/ci/<base|head>/web` with `env -i HOME=/home/ci PATH=/home/ci/bin:/home/ci/node/bin:/usr/local/bin:/usr/bin:/bin CI=true COREPACK_ENABLE_DOWNLOAD_PROMPT=0 timeout -k 30 240 bash --noprofile --norc -eo pipefail -c '<cmd>'`.
+- Playwright apt deps: `node node_modules/@playwright/test/cli.js install-deps chromium` as container root after `e2e:install`, exit 0.
+- Filter form: `pnpm run e2e e2e/a11y.spec.ts:813` (runs the test in the `desktop` and `mobile` projects).
+- Deviation: a first set of 3 runs per commit had no `pnpm run build`, so the fake served no `web/dist` and every test failed at `page.goto` with `net::ERR_EMPTY_RESPONSE` (both projects, exit 1). Those 6 runs are invalid and not counted. `pnpm run build` (exit 0 on both, as web job step 58) was added before the counted runs below.
+
+### Setup exit codes
+
+| Command | base | head |
+|---|---|---|
+| `pnpm install --frozen-lockfile` | 0 | 0 |
+| `pnpm run e2e:install` | 0 | 0 |
+| `install-deps chromium` (root, once) | 0 | (shared) |
+| `pnpm run build` | 0 | 0 |
+
+### Runs
+
+| Commit | Run | Exit | desktop | mobile | scrollWidth at 320, Docs view |
+|---|---|---|---|---|---|
+| base 7a300eb | 1 | 1 | fail | pass | 325 |
+| base 7a300eb | 2 | 1 | fail | pass | 325 |
+| base 7a300eb | 3 | 1 | fail | pass | 325 |
+| head 0eb04e1 | 1 | 1 | fail | pass | 325 |
+| head 0eb04e1 | 2 | 1 | fail | pass | 325 |
+| head 0eb04e1 | 3 | 1 | fail | pass | 325 |
+
+Same output on all 6 runs:
+
+```text
+  1) [desktop] › e2e/a11y.spec.ts:813:3 › docs, reports and annotation › no horizontal scroll at 1440, 393 and 320
+    Error: scrollWidth of /items/it_5bec000001/docs?doc=design at 320
+    Expected: <= 320
+    Received:    325
+    > 825 |         expect(scroll, `scrollWidth of ${path} at ${width}`).toBeLessThanOrEqual(inner);
+  1 failed
+  1 passed
+```
+
+### Overflowing elements at 320
+
+Throwaway `web/e2e/probe.spec.ts`, copied into the container clones only (not committed): same session and views as the test, viewport 320x900, `page.evaluate` lists every element with `getBoundingClientRect().right > innerWidth`. Run with `pnpm run e2e e2e/probe.spec.ts --project=desktop`, exit 0 on both. Base and head output is identical.
+
+| View | scrollWidth | Elements past 320 (tag.class, right px, text start) |
+|---|---|---|
+| Docs `/items/it_5bec000001/docs?doc=design` | 325 | `a.px-tabs__tab` 392.6 "Reports3" (+ its `span.px-tabs__label`, `span.px-tabs__count`); `a.px-docswitch__tab` 373.6 "TTasks"; `div.px-dochead__text` 324.6 "DesignPending reviewSubmitted · 10d ago · waits for you"; `h2.px-dochead__title` 324.6 "DesignPending review"; `p.px-dochead__record` 324.6 "Submitted · 10d ago · waits for you"; `div.px-dochead__actions` 324.6 "Request changesApprove"; `button.px-btn.px-btn--primary.px-btn--touch` 324.6 "Approve" |
+| Reports `/items/it_5bec000001/reports?report=at_00000f0001` | 320 | `a.px-tabs__tab` 392.6 "Reports3" (+ label, count) |
+| Annotation `/items/it_5bec000001/attachments/at_00000d0002` | 320 | `a.px-tabs__tab` 392.6 "Reports3" (+ label, count) |
+
+The item tabs and doc switcher pass 320 on every view without raising scrollWidth, so their own scrollers contain them. The 325 comes from the DocHead block (`.px-dochead__text` and `.px-dochead__actions`, width 291.6, right edge 324.6), present only on the Docs view.
+
+### Tool versions
+
+node v22.18.0, pnpm 12.18.0, Playwright 1.65.0 with `chromium_headless_shell-1254` (in `web/.cache/ms-playwright` of each clone), Docker 29.9.2, `ubuntu:24.04` arm64 as above.
+
+### Cleanup
+
+Container removed (`docker rm -f`). `docker volume ls -q | shasum -a 256` identical before and after (`5d9449dd…cb909`). `rm -rf <S>`.
