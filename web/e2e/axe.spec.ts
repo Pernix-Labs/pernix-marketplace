@@ -1,6 +1,22 @@
 import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
-import { SPEC, spec } from "./fake/fixtures";
+import type { Locator, Page } from "@playwright/test";
+import {
+  ASSIGN,
+  boardOf,
+  charterView,
+  contextView,
+  dagCapped,
+  PROJECT_KEY,
+  prGranted,
+  projectRow,
+  projectView,
+  rulingView,
+  SPEC,
+  SYS_NOW,
+  spec,
+  systemFields,
+  systemSample,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -122,3 +138,205 @@ for (const scheme of ["light", "dark"] as const) {
     await scan(page, "/system");
   });
 }
+
+const NAME = projectRow.name;
+const region = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+const charter = (page: Page) => region(page, "Charter");
+const mobileTab = (page: Page, name: RegExp) =>
+  page.getByRole("navigation", { name: "Project data" }).getByRole("link", { name });
+
+async function project(page: Page, fake: Fake, tab?: string) {
+  fake.setBoard(boardOf(4));
+  fake.setSystem(systemSample);
+  await page.clock.setFixedTime(SYS_NOW);
+  await signIn(page, fake, `/project?p=${PROJECT_KEY}${tab ? `&t=${tab}` : ""}`);
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await expect(page.locator(".px-proj__meta").first()).toBeVisible();
+}
+async function editCharter(page: Page, fake: Fake) {
+  await project(page, fake);
+  await charter(page).getByRole("button", { name: "Edit charter" }).click();
+  await expect(charter(page).getByRole("textbox", { name: "Charter" })).toBeFocused();
+}
+async function ask(page: Page, button: Locator, dialog: string) {
+  await button.click();
+  await expect(page.getByRole("dialog", { name: dialog })).toBeVisible();
+}
+const rowButton = (page: Page, card: string, text: string, name: string) =>
+  region(page, card).locator("li").filter({ hasText: text }).getByRole("button", { name });
+const loser = (n: number) =>
+  charterView(n, { rev: `pe_l${n.toString(16).padStart(9, "0")}`, html: `<p>Lost ${n}</p>` });
+
+type State = {
+  name: string;
+  mobileOnly?: boolean;
+  setup: (page: Page, fake: Fake, isMobile: boolean) => Promise<void>;
+};
+// R11.2: every W5 screen and state, scanned after its setup settles.
+const W5_STATES: State[] = [
+  {
+    name: "charter view",
+    setup: async (page, fake) => {
+      await project(page, fake);
+      await expect(charter(page)).toContainText("Version 1");
+    },
+  },
+  {
+    name: "charter empty",
+    setup: async (page, fake) => {
+      fake.setProject(NAME, projectView({ charter: undefined }));
+      await project(page, fake);
+      await expect(charter(page)).toContainText("No charter yet");
+    },
+  },
+  { name: "editor", setup: editCharter },
+  {
+    name: "editor with conflict",
+    setup: async (page, fake) => {
+      fake.setProject(NAME, projectView({ charter: charterView(3), conflicts: [loser(1)] }));
+      await editCharter(page, fake);
+      await expect(region(page, "Versions saved elsewhere").locator("article")).toHaveCount(1);
+    },
+  },
+  {
+    name: "new-conflict guard",
+    setup: async (page, fake) => {
+      fake.setProject(NAME, projectView({ charter: charterView(3), conflicts: [loser(1)] }));
+      await editCharter(page, fake);
+      await charter(page).getByRole("textbox", { name: "Charter" }).fill("My draft");
+      fake.addConflict(NAME, loser(2));
+      await expect(charter(page).getByRole("alert")).toContainText(
+        "Another version was saved while you were editing.",
+      );
+    },
+  },
+  {
+    name: "rulings",
+    setup: async (page, fake) => {
+      fake.setProject(NAME, projectView({ rulings: [rulingView(1), rulingView(2)] }));
+      await project(page, fake, "rulings");
+      await expect(region(page, "Standing rulings").locator("blockquote")).toHaveCount(2);
+    },
+  },
+  {
+    name: "add ruling",
+    setup: async (page, fake) => {
+      await project(page, fake, "rulings");
+      await ask(page, page.getByRole("button", { name: "Add ruling" }), "Add a standing ruling");
+    },
+  },
+  {
+    name: "retire confirm",
+    setup: async (page, fake) => {
+      await project(page, fake, "rulings");
+      await ask(
+        page,
+        rowButton(page, "Standing rulings", "Ruling 1", "Retire"),
+        "Retire this ruling?",
+      );
+    },
+  },
+  {
+    name: "context",
+    setup: async (page, fake) => {
+      const context = [
+        contextView(1),
+        contextView(2, { path: undefined, link: "https://example.com/spec" }),
+      ];
+      fake.setProject(NAME, projectView({ context }));
+      await project(page, fake, "context");
+      await expect(region(page, "Context").locator("li")).toHaveCount(2);
+    },
+  },
+  {
+    name: "add context",
+    setup: async (page, fake) => {
+      await project(page, fake, "context");
+      await ask(page, page.getByRole("button", { name: "Add context" }), "Add context");
+    },
+  },
+  {
+    name: "remove confirm",
+    setup: async (page, fake) => {
+      await project(page, fake, "context");
+      await ask(page, rowButton(page, "Context", "Context 1", "Remove"), "Remove this context?");
+    },
+  },
+  {
+    name: "history",
+    setup: async (page, fake, isMobile) => {
+      await project(page, fake);
+      await (isMobile
+        ? mobileTab(page, /^History/)
+        : page.getByRole("button", { name: "History", exact: true })
+      ).click();
+      await expect(region(page, "History").locator(".px-proj__event")).toHaveCount(3);
+    },
+  },
+  {
+    name: "mobile tabs: rulings",
+    mobileOnly: true,
+    setup: async (page, fake) => {
+      await project(page, fake);
+      await mobileTab(page, /^Rulings/).click();
+      await expect(region(page, "Standing rulings")).toBeVisible();
+    },
+  },
+  {
+    name: "mobile tabs: context",
+    mobileOnly: true,
+    setup: async (page, fake) => {
+      await project(page, fake);
+      await mobileTab(page, /^Context/).click();
+      await expect(region(page, "Context")).toBeVisible();
+    },
+  },
+  {
+    name: "DAG override dialog",
+    setup: async (page, fake) => {
+      await signIn(page, fake, `/items/${dagCapped.id}`);
+      const override = page.locator(".px-ihead__actions button", { hasText: /^Override$/ });
+      await override.click();
+      await expect(page.getByRole("dialog")).toContainText("Override the DAG cap?");
+    },
+  },
+  {
+    name: "revoke confirm",
+    setup: async (page, fake) => {
+      await signIn(page, fake, `/items/${prGranted.id}`);
+      await page
+        .locator(".px-ihead__actions button", { hasText: /^Take back merge approval$/ })
+        .click();
+      await expect(page.getByRole("dialog")).toContainText("Take back merge approval?");
+    },
+  },
+  {
+    name: "System with host, socket, terminals",
+    setup: async (page, fake) => {
+      fake.setSystem(systemFields);
+      await page.clock.setFixedTime(SYS_NOW);
+      await signIn(page, fake, "/system");
+      await expect(page.locator("main h1")).toHaveText("pernixd on build-mac");
+      await expect(region(page, "Orca")).toContainText("5 with Pernix items");
+    },
+  },
+  {
+    name: "Assignments with push time",
+    setup: async (page, fake, isMobile) => {
+      fake.setItem(ASSIGN.pushed);
+      await page.clock.setFixedTime(SYS_NOW);
+      const id = ASSIGN.pushed.id;
+      await signIn(page, fake, isMobile ? `/items/${id}` : `/items/${id}/assignments`);
+      await expect(region(page, "Assignments")).toContainText("4e1b9c0 · 5m ago");
+    },
+  },
+];
+
+for (const scheme of ["light", "dark"] as const)
+  for (const s of W5_STATES)
+    test(`axe W5: ${s.name} ${scheme}`, async ({ fake, page, isMobile }) => {
+      test.skip(!!s.mobileOnly && !isMobile, "mobile tabs are the mobile layout");
+      await page.emulateMedia({ colorScheme: scheme });
+      await s.setup(page, fake, isMobile);
+      await scan(page, s.name);
+    });

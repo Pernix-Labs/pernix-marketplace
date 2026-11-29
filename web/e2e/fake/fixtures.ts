@@ -1755,3 +1755,10 @@ export const projectEvents = (n: number): ProjectEventView[] =>
     if (k % 3 === 2) return { ...base, kind: "ruling-added", ruling: rulingView(k) };
     return { ...base, kind: "context-added", context: contextView(k) };
   });
+
+/** W5 system with only the key-shaped sample project and one member repo. */
+export const systemSample = {
+  ...systemHealthy,
+  repos: [repoRow("repo-s1", "local-commits-only", { project: projectRow.name, lastPush: null })],
+  projects: [projectRow],
+} satisfies SystemStatus;
