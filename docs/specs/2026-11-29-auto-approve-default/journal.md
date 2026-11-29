@@ -8,3 +8,8 @@ run: run_1d677c62d8df
 - 2026-11-29T01:15:00Z gate — requirements.md approve (foreman msg_090b8629391e, with rulings Q1-Q8: Q3 O1 initial ON, Q8 O2 narrowed fix Auto Merge create gap); rulings folded by A before flip
 - 2026-11-29T01:15:24Z note — A requirements revision (fold foreman rulings): task task_4f36514f5c23
 - 2026-11-29T01:17:17Z gate — requirements.md approved (rulings folded, task_4f36514f5c23)
+- 2026-11-29T01:17:26Z note — A design: task task_c9efb9b0c67c
+- 2026-11-29T01:23:47Z gate — ask gate_fb2b0a4aeefe on task_c9efb9b0c67c (status completed): design gate D1-D19
+- 2026-11-29T01:24:49Z gate — design.md approve (foreman msg_3217dafcb2ae) with 3 points: parity ROUTES 40->42, D10 proofs vs #39 flip tests + both-defaults flip in one lock hold, D12 foreman row + foreman create without values stores unset; A folds before flip
+- 2026-11-29T01:24:51Z note — A design revision (foreman points): task task_85c6e31c131f
+- 2026-11-29T01:25:59Z gate — design.md approved (foreman points folded, task_85c6e31c131f)
