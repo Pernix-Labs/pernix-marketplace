@@ -167,9 +167,7 @@ test("auto-approve: docs, none and Use default (R6.6)", () => {
   expect(opText({ "auto-approve": { from: null, to: ["design"] } }, view)).toBe(
     "Auto Approve: Design",
   );
-  expect(opText({ "auto-approve": { from: ["design"], to: [] } }, view)).toBe(
-    "Auto Approve: None",
-  );
+  expect(opText({ "auto-approve": { from: ["design"], to: [] } }, view)).toBe("Auto Approve: None");
   expect(opText({ "auto-approve": { from: [], to: null } }, view)).toBe(
     "Auto Approve set to Use default",
   );
