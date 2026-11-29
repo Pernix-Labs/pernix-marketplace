@@ -59,3 +59,43 @@ Findings: 2 important, 0 pre_existing, 7 nit.
 - No gate, test, build or size run (task Verify: none). Pass claims come from commit bodies and the journal.
 - Linux runtime paths (`/proc/self/statm`, `getrusage`, outside CPU via `clock_getcpuclockid`) and the Windows sources: task 9 evidence and the closeout's Windows-untested list.
 - The short-run 60 s wall bound (R4.5) is not asserted in code. The report prints the wall time.
+
+## Round 2
+
+**Scope:** rework commits `51761d8e..2e355f44`: `4b18cc91`, `2acc96f8` (F1), `2e355f44` (clock-back test), `76888a70` (F2), `3740e00a` (F6), `b52508b4` (F4).
+**Reviewer:** round 2 worker. Wrote none of the code on this branch.
+**Method:** every rework diff read against the round 1 findings, the F1 ruling (journal 2026-11-29T22:14:24Z), design C1 and EH7. Gates run on a `git archive 2e355f44` export in a mktemp scratch dir with its own `HOME` and `CARGO_TARGET_DIR`, every `ORCA_*` variable unset, PATH without the Orca bin dir (macOS aarch64, debug):
+- `cargo test -p pernix-engine --all-features --locked`: all binaries pass, 0 ignored.
+- `PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --test-threads=1 --nocapture` (the `build.yml` serial step), once: 2 passed in 56.1 s. `soak` PASS, wall 45.9 s, steady CPU mean 0.566 % (bound 3.7 % debug), RSS growth 0.09 MiB. `soak_reports_child_death` wall 9.8 s, report FAIL with `signal: 9 (SIGKILL)` and `no steady samples`, as the test expects.
+- `cargo test -p pernix-daemon --test alloc --locked meter_and_footprint`: pass. 5 allocs and 4 reallocs with and without `footprint` (body 1 425 B).
+
+Findings: 1 important, 0 pre_existing, 3 nit.
+
+### Round 1 status
+
+- **F1: closed.** `base_mono` is set to the sample that ends each hold (`crates/pernix-engine/src/meter.rs:244`), and `base15` stops at older slots (`:383`). The three ruling tests each fail without the rebase: `start_hold_burst_is_no_breach` (base would be sample 0), `rescan_burst_is_no_breach` (the burst would stay in the 15 min window until minute 25), `overload_after_hold_still_breaches` (breach at minute 13, `over_since` minute 12, span 2 min). The last test shows the rebase does not hide load that starts right after the hold. `rescan_burst_is_no_breach` asserts `cpu_span_ms == 15 min` at minute 40, so the normal 15 min base resumes once post-hold history exists (`:681`). A stale burst value cannot survive through `.or(self.cpu15)`: `cpu15` is `None` on the hold-end sample, so the next clock-back keeps `None`. `cpu1` is unchanged. Design C1 line matches the code. `2e355f44` restores clock-back coverage with both windows present after the hold.
+- **F2: not closed.** The measure loop and load threads are fixed (`try_wait` per poll, errors as `fails`, report written). Death before the load starts is still a panic with no report. See F10.
+- **F4: closed.** Reallocs asserted equal (`crates/pernix-daemon/tests/alloc.rs:734`), run passes at 4 = 4.
+- **F6: closed.** The summary line now reads `N reported, M unchecked (samples not seen)`. Still report-only, which the round 1 fix allowed.
+
+### Important
+
+- **F10 (important). Child death in the start phase still writes no report, and its stderr is now lost.** Before the measure loop, `read` and `system` still panic (`crates/pernix-daemon/tests/soak.rs:565,581,588,608`), and the two `PROC_WAIT` waits assert. That phase covers spawn, the cold scan and `ci_item` (about 4-5 s debug here). `76888a70` also moved the child's stderr from inherit to `<scratch>/pernixd.stderr` (`:545`). On a panic the `Daemon` drops during unwind and its `Scratch` removes the root, so the log goes with it. Before this commit the same crash printed pernixd's stderr straight to the job log. A daemon that crashes at open (the most likely regression) now fails with only `proc_pid_rusage: ...` or `pernixd not up in time` and nothing else. EH7 says the report is written and carries exit status and stderr tail.
+  **Fix:** call `exited(&mut p, &log)` in the two start loops and route `read`/`system` errors there into `fails`, then go to the report path (skip load and measure). At least, on the panic path print the stderr tail before unwinding, or keep the scratch.
+
+### Nit
+
+- **F11 (nit). The rebase shows in the footer after a mid-run rescan.** The first held sample still serves `cpuPpm15` on the old base, burst included, so `footprintRows` shows "Over target" for one minute with no breach (`web/src/system/footprint.ts:12-17`). The hold-end sample then serves no `cpuPpm15`, so the row says "Still measuring" for one minute mid-run. For the next 15 min the row says "since start" while the span starts at the rescan. No watchdog effect. Record it in the closeout or word the label "recent".
+- **F12 (nit). The death-test report header says `duration 40 s`.** It prints the configured `secs` (`crates/pernix-daemon/tests/soak.rs:887`) while the load ran about 5 s. `wall` is correct. A cut-short run could print the measured load time.
+- **F13 (nit). `soak_reports_child_death` does not prove stderr capture.** pernixd wrote nothing to stderr in this run, so the tail was empty and the test only matches the `stderr tail` label. A line the fake load forces onto stderr, asserted in the report, would cover it.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| 60 s wall per run (R4.5) | `soak` 45.9 s, `soak_reports_child_death` 9.8 s. Serial CI step 56.1 s for both |
+| Serial CPU step | `--test-threads=1` keeps the death test out of the CPU-asserted run. Death test runs `cpu_on: false` and its own report path, so `PERNIX_SOAK_REPORT` is not clobbered |
+| No `#[ignore]` | None in `51761d8e..2e355f44` |
+| No new dependency | No `Cargo.toml` or `Cargo.lock` change |
+| No writes outside scratch | stderr log and report under the test `Scratch`. `PERNIX_SOAK_REPORT` only when set |
+| No live-binary calls | Death test uses the same `Proc::spawn_err` path (`env_clear`, `fake-orca`, `fake-gh`) as the soak |
