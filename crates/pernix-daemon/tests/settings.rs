@@ -1,6 +1,7 @@
 //! `GET` / `PUT /api/settings/auto-merge` (auto-merge-default C5, R2.3, R2.4) and a default
 //! change on a running daemon (R3.5, D10): unset items rederive, nothing is written to items,
-//! UI streams get `resync`, CLI watch streams get nothing (NG5).
+//! UI streams get `resync`, CLI watch streams get nothing (NG5). The same for
+//! `/api/settings/auto-approve` (auto-approve-default C5, R2.3, R2.4, R3.5).
 
 mod support;
 
@@ -12,8 +13,8 @@ use pernix_engine::model::text::{
 };
 use pernix_engine::model::wire::{CoordResult, DagOp, DagRecord, MaterializePlan};
 use pernix_engine::model::{
-    Actor, AgentActor, Channel, Command, CreateItem, DocKind, GitSha, ItemId, ItemType, MediaType,
-    Status, Via, parse_coord,
+    Actor, AgentActor, Channel, Command, CreateItem, DocKind, DocSet, GitSha, ItemId, ItemType,
+    MediaType, Status, Via, parse_coord,
 };
 use pernix_engine::{Clock as _, Core};
 use serde_json::{Value, json};
@@ -384,4 +385,167 @@ async fn default_change_rederives_and_resyncs_ui_only() {
 
     ok(&put(&h, &json!({"on": false})).await);
     assert!(merge_flag(&item(&h, &unset.to_string()).await));
+}
+
+async fn put_approve(c: &Client, body: &Value) -> Reply {
+    c.put_json("/api/settings/auto-approve", body).await
+}
+
+async fn get_approve(c: &Client) -> Value {
+    ok(&c.get("/api/settings/auto-approve").await)
+}
+
+/// auto-approve-default R2.3, R2.4, D11: every actor reads (initial On); H sets from the UI
+/// and the CLI with the channel stamped; an agent is refused `HumanOnly { action:
+/// SetAutoApprove }`; a body other than `{"on": bool}` is `BadRequest("on")`.
+#[tokio::test(flavor = "current_thread")]
+async fn auto_approve_default_route_actors_and_body() {
+    let (d, session) = world("aad-route");
+    let (ui, cli, ag) = (human(&d, &session), d.cli(), agent(&d, A));
+    for c in [&ui, &cli, &ag] {
+        assert_eq!(get_approve(c).await, json!({"on": true}));
+    }
+    let now = d.clock.now().0;
+    let set = ok(&put_approve(&ui, &json!({"on": false})).await);
+    assert_eq!(
+        set,
+        json!({"on": false, "changedAt": now, "changedBy": "ui"})
+    );
+    let set = ok(&put_approve(&cli, &json!({"on": true})).await);
+    assert_eq!(set["changedBy"], "cli-human", "{set}");
+    assert_eq!(get_approve(&ag).await, set);
+
+    let e = err(&put_approve(&ag, &json!({"on": false})).await, 403);
+    assert_eq!(e["kind"], "rule", "{e}");
+    assert_eq!(
+        e["detail"]["rule"]["human-only"]["action"], "set-auto-approve",
+        "{e}"
+    );
+    for bad in [
+        json!({"on": "yes"}),
+        json!({}),
+        json!({"on": true, "x": 1}),
+        Value::Null,
+        json!({"on": null}),
+    ] {
+        let e = err(&put_approve(&ui, &bad).await, 400);
+        assert_eq!(e["kind"], "bad-request", "{bad}: {e}");
+        assert_eq!(e["detail"]["bad-request"]["field"], "on", "{bad}: {e}");
+    }
+    assert_eq!(get_approve(&ui).await, set, "refusals changed nothing");
+    assert_eq!(get(&ui).await, json!({"on": false}), "Auto Merge untouched");
+}
+
+/// A Spec item with own Auto Approve `own` and its requirements pending review.
+fn doc_pending(c: &mut Core, k: &str, own: Option<DocSet>) -> ItemId {
+    let new = CreateItem {
+        ty: ItemType::Spec,
+        status: Status::Draft,
+        title: k.into(),
+        description: "Body".into(),
+        project: parse_project_key("proj").unwrap(),
+        repo: parse_repo_key(REPO).unwrap(),
+        agent: None,
+        model: None,
+        effort: None,
+        auto_approve: own,
+        auto_merge: None,
+        relates_to: Box::new([]),
+        quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
+    };
+    let key = |s: &str| format!("{k}-{s}");
+    let id = c
+        .create(
+            new,
+            parse_idem_key(&key("c")).unwrap(),
+            &Actor::Human,
+            Channel::Ui,
+            &mut render(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+    let s = c.stage(id, b"# R\n", &MediaType::Markdown).unwrap();
+    let file = json!({"name": "doc.md", "media": MediaType::Markdown, "size": s.size,
+        "hash": s.hash, "lines": s.lines});
+    let h = Actor::Human;
+    let up = json!({"kind": "upload-doc", "doc": "requirements", "file": file});
+    run(c, id, &key("u"), up, &h);
+    let submit = json!({"kind": "submit-doc", "doc": "requirements"});
+    run(c, id, &key("b"), submit, &h);
+    id
+}
+
+/// Kind of the doc-approval flag (`waiting-foreman` | `waiting-human`).
+fn doc_flag(v: &Value) -> Value {
+    v["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["reason"].get("doc-approval").is_some())
+        .map(|f| f["kind"].clone())
+        .unwrap_or(Value::Null)
+}
+
+/// auto-approve-default R3.5, D10, NG5: a default change flips `autoApprove` and the doc
+/// flag of unset items only, writes no item file, sends `resync` on UI streams and no CLI
+/// watch line.
+#[tokio::test(flavor = "current_thread")]
+async fn approve_default_change_swaps_flags_and_resyncs_ui_only() {
+    let (d, session) = world("aad-live");
+    let h = human(&d, &session);
+    let core: Arc<Mutex<Core>> = d.running.as_ref().unwrap().core().unwrap();
+    let (unset, own) = {
+        let mut c = core.lock().unwrap();
+        (
+            doc_pending(&mut c, "u", None),
+            doc_pending(&mut c, "o", Some(DocSet::NONE.with(DocKind::Requirements))),
+        )
+    };
+    let all = json!(["requirements", "design", "tasks"]);
+    for (id, want) in [(unset, &all), (own, &json!(["requirements"]))] {
+        let v = item(&h, &id.to_string()).await;
+        assert_eq!(v["autoApprove"], *want);
+        assert_eq!(doc_flag(&v), "waiting-foreman", "{}", v["flags"]);
+    }
+    watch_drain(&d).await;
+    let before = (files(&d, unset), files(&d, own));
+    let mut ui = Sse::open(&d, &session, None).await;
+    assert_eq!(ui.event(SHORT).await.expect("resync").0, "resync");
+    assert!(ui.drain(SHORT).await.is_empty());
+
+    ok(&put_approve(&h, &json!({"on": false})).await);
+    let v = item(&h, &unset.to_string()).await;
+    assert_eq!(v["autoApprove"], json!([]));
+    assert_eq!(
+        v["autoApproveSetting"],
+        json!({"own": null, "default": false})
+    );
+    assert_eq!(doc_flag(&v), "waiting-human", "{}", v["flags"]);
+    let v = item(&h, &own.to_string()).await;
+    assert_eq!(v["autoApprove"], json!(["requirements"]));
+    assert_eq!(
+        doc_flag(&v),
+        "waiting-foreman",
+        "own set keeps it: {}",
+        v["flags"]
+    );
+    assert_eq!((files(&d, unset), files(&d, own)), before, "no item write");
+    let frames = ui.drain(SHORT).await;
+    assert_eq!(frames.len(), 1, "{frames:?}");
+    assert_eq!(frames[0].0, "resync");
+    assert_eq!(watch_drain(&d).await, Vec::<Value>::new(), "no watch line");
+
+    ok(&put_approve(&h, &json!({"on": true})).await);
+    let v = item(&h, &unset.to_string()).await;
+    assert_eq!(v["autoApprove"], all);
+    assert_eq!(doc_flag(&v), "waiting-foreman");
+    assert_eq!(ui.drain(SHORT).await.len(), 1, "one resync per change");
+    assert_eq!(
+        watch_drain(&d).await,
+        Vec::<Value>::new(),
+        "still no watch line"
+    );
 }

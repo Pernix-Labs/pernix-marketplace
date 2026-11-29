@@ -140,3 +140,25 @@ fn default_change_logged() {
     );
     assert!(timestamped(&line), "{line}");
 }
+
+/// auto-approve-default R2.6: a default change logs one line naming old, new, actor and channel.
+#[test]
+fn approve_default_change_logged() {
+    let s = Scratch::new("logs-aad");
+    let data = s.root.join("data");
+    let log = s.root.join("pernixd.log");
+    let mut p = Proc::spawn(&s, &data, &log_flag(&log));
+    p.wait_up();
+    let (status, body) = support::peer_body(
+        &data,
+        "PUT",
+        "/api/settings/auto-approve",
+        r#"{"on":false}"#,
+    );
+    assert_eq!(status, 200, "{body}");
+    let line = wait_line(
+        &log,
+        "pernixd: settings auto-approve-default on -> off by human (cli-human)",
+    );
+    assert!(timestamped(&line), "{line}");
+}

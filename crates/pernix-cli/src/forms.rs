@@ -29,6 +29,8 @@ pub const LIMIT: (&str, &str) = ("GET", "/api/limit");
 pub const LIMIT_SET: (&str, &str) = ("PUT", "/api/limit");
 pub const AUTO_MERGE_DEFAULT: (&str, &str) = ("GET", "/api/settings/auto-merge");
 pub const AUTO_MERGE_DEFAULT_SET: (&str, &str) = ("PUT", "/api/settings/auto-merge");
+pub const AUTO_APPROVE_DEFAULT: (&str, &str) = ("GET", "/api/settings/auto-approve");
+pub const AUTO_APPROVE_DEFAULT_SET: (&str, &str) = ("PUT", "/api/settings/auto-approve");
 pub const READ: (&str, &str) = ("POST", "/api/items/{id}/threads/{th}/read");
 pub const SEAL: (&str, &str) = ("GET", "/api/items/{id}/seal");
 pub const RESTORE: (&str, &str) = ("POST", "/api/items/{id}/seal/restore");
@@ -177,6 +179,14 @@ pub const FORMS: &[Form] = &[
     Form {
         words: &["settings", "auto-merge"],
         route: Some(AUTO_MERGE_DEFAULT_SET),
+        tag: None,
+        group: Some("set"),
+        svc: false,
+    },
+    f(&["settings", "auto-approve"], AUTO_APPROVE_DEFAULT),
+    Form {
+        words: &["settings", "auto-approve"],
+        route: Some(AUTO_APPROVE_DEFAULT_SET),
         tag: None,
         group: Some("set"),
         svc: false,

@@ -501,6 +501,12 @@ pub enum Settings {
         #[arg(value_parser = on_off)]
         on: Option<bool>,
     },
+    /// Auto Approve default of Spec items set to Use default; on or off sets it (human only).
+    /// GET|PUT /api/settings/auto-approve
+    AutoApprove {
+        #[arg(value_parser = on_off)]
+        on: Option<bool>,
+    },
 }
 
 #[derive(Debug, Subcommand)]

@@ -206,6 +206,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("PUT", "/api/limit", On::Both),
     r("GET", "/api/settings/auto-merge", On::Both),
     r("PUT", "/api/settings/auto-merge", On::Both),
+    r("GET", "/api/settings/auto-approve", On::Both),
+    r("PUT", "/api/settings/auto-approve", On::Both),
     r("GET", "/api/project", On::Both),
     r("GET", "/api/project/history", On::Both),
     r("POST", "/api/project/commands", On::Both),
@@ -261,6 +263,10 @@ pub fn router() -> Router<Conn> {
         .route(
             "/api/settings/auto-merge",
             get(auto_merge_default).put(set_auto_merge_default),
+        )
+        .route(
+            "/api/settings/auto-approve",
+            get(auto_approve_default).put(set_auto_approve_default),
         )
         .route("/api/project", get(crate::project::view))
         .route("/api/project/history", get(crate::project::history))
@@ -1219,6 +1225,38 @@ async fn set_auto_merge_default(
     r
 }
 
+/// The Auto Approve default (auto-approve-default C5): any actor reads it.
+async fn auto_approve_default(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+) -> Result<Response, ApiError> {
+    with_core(&c.app, |core, _| {
+        Ok(to_json(&core.auto_approve_default_view()))
+    })
+    .await
+}
+
+/// Sets the Auto Approve default: H only (D11), body `{"on":bool}` else `BadRequest("on")` (R2.4).
+async fn set_auto_approve_default(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    who.human_only(Action::SetAutoApprove)?;
+    let req: wire::SetAutoApproveDefault = serde_json::from_slice(&json_body(body, JSON_MAX)?)
+        .map_err(|_| ApiError::BadRequest("on"))?;
+    let r = with_core(&c.app, move |core, _| {
+        let d = core.set_auto_approve_default(req.on, &who.actor, who.channel)?;
+        Ok(to_json(&d))
+    })
+    .await;
+    // Doc flags follow the new default: wake the loop as `limit::put` does.
+    c.app.wake.notify_one();
+    r
+}
+
 /// Screen 12 Retry push: commit, fetch, merge and push now, single-flight (R6.4).
 async fn repo_sync(
     _g: Gate,
@@ -1344,7 +1382,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 40);
+        assert_eq!(ROUTES.len(), 42);
     }
 
     #[test]

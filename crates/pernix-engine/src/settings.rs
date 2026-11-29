@@ -1,5 +1,5 @@
 //! Daemon settings in `<data>/settings.json` (FD10, auto-merge-default D7):
-//! `{"inProgressLimit":n,"autoMergeDefault":{..}}`, machine-local, never committed.
+//! `{"inProgressLimit":n,"autoMergeDefault":{..},"autoApproveDefault":{..}}`, machine-local, never committed.
 //! Keys parse independently; save overwrites the keys this daemon owns and keeps every other
 //! key as read (an unreadable `autoMergeDefault`, a newer daemon's key).
 
@@ -7,7 +7,7 @@ use std::fs;
 use std::io;
 
 use pernix_model::Millis;
-use pernix_model::wire::AutoMergeDefault;
+use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault};
 use serde_json::{Map, Value};
 
 use crate::core::DataDir;
@@ -23,6 +23,9 @@ pub const LIMIT_RANGE: std::ops::RangeInclusive<u16> = 1..=99;
 pub struct Settings {
     pub in_progress: Option<u16>,
     pub auto_merge: Option<AutoMergeDefault>,
+    pub auto_approve: Option<AutoApproveDefault>,
+    /// `autoApproveDefault` present but unreadable: the effective default is off (D8, R2.5).
+    pub auto_approve_bad: bool,
     /// The file's object as read; `save` writes it back with the stored keys overwritten.
     pub file: Map<String, Value>,
 }
@@ -67,9 +70,17 @@ fn parse(b: &[u8]) -> Option<Settings> {
             })
             .ok()
     });
+    let approve = m
+        .get("autoApproveDefault")
+        .map(|d| serde_json::from_value(d.clone()).ok());
+    if approve == Some(None) {
+        eprintln!("pernixd: settings.json autoApproveDefault unreadable, using off");
+    }
     Some(Settings {
         in_progress,
         auto_merge,
+        auto_approve: approve.flatten(),
+        auto_approve_bad: approve == Some(None),
         file: m,
     })
 }
@@ -83,6 +94,12 @@ pub fn save(data: &DataDir, s: &Settings) -> io::Result<()> {
     if let Some(d) = &s.auto_merge {
         m.insert(
             "autoMergeDefault".into(),
+            serde_json::to_value(d).map_err(io::Error::other)?,
+        );
+    }
+    if let Some(d) = &s.auto_approve {
+        m.insert(
+            "autoApproveDefault".into(),
             serde_json::to_value(d).map_err(io::Error::other)?,
         );
     }

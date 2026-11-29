@@ -7,10 +7,10 @@ use std::io::{self, Write};
 
 use pernix_model::error::PreFailure;
 use pernix_model::wire::{
-    ActorView, AgentMatrixView, Applied, AssigneeView, AutoMergeDefault, Board, Error, ErrorDetail,
-    EventDetail, Health, InProgressView, ItemPath, ItemView, LoginBound, MatrixSource,
-    MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered, RepoState, Restored,
-    Revoked, SealChanges, SealPathView, SearchHits, SessionToken, Staged, SystemStatus,
+    ActorView, AgentMatrixView, Applied, AssigneeView, AutoApproveDefault, AutoMergeDefault, Board,
+    Error, ErrorDetail, EventDetail, Health, InProgressView, ItemPath, ItemView, LoginBound,
+    MatrixSource, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered, RepoState,
+    Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken, Staged, SystemStatus,
     ThreadStateView, VerifyReason,
 };
 use pernix_model::{Channel, Effort, FlagSet, ItemId, Millis, Op, RuleError};
@@ -45,6 +45,8 @@ pub enum Shape {
     Limit,
     /// `settings auto-merge`: `Auto Merge default: <on|off> (changed <time> ...)`.
     AutoMergeDefault,
+    /// `settings auto-approve`: `Auto Approve default: <on|off> (changed <time> ...)`.
+    AutoApproveDefault,
     /// `item move`: applied; a T7 `dag-incomplete` refusal names the open coords (RG2).
     Move(ItemId),
     Other,
@@ -145,19 +147,34 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
         }
         Shape::AutoMergeDefault => {
             let d: AutoMergeDefault = decode(&v)?;
-            let mut s = format!("Auto Merge default: {}", if d.on { "on" } else { "off" });
-            if let Some(at) = d.changed_at {
-                let via = match d.changed_by {
-                    Some(Channel::Ui) => " in the web app",
-                    Some(Channel::CliHuman) => " from the CLI",
-                    _ => "",
-                };
-                let _ = write!(s, " (changed {}{via})", utc(at));
-            }
-            w(writeln!(out, "{s}"))
+            default_line(out, "Auto Merge", d.on, d.changed_at, d.changed_by)
+        }
+        Shape::AutoApproveDefault => {
+            let d: AutoApproveDefault = decode(&v)?;
+            default_line(out, "Auto Approve", d.on, d.changed_at, d.changed_by)
         }
         Shape::Other => other(out, &v),
     }
+}
+
+/// `<name> default: <on|off> (changed <time> in the web app|from the CLI)`.
+fn default_line(
+    out: &mut dyn Write,
+    name: &str,
+    on: bool,
+    at: Option<Millis>,
+    by: Option<Channel>,
+) -> Result<(), Local> {
+    let mut s = format!("{name} default: {}", if on { "on" } else { "off" });
+    if let Some(at) = at {
+        let via = match by {
+            Some(Channel::Ui) => " in the web app",
+            Some(Channel::CliHuman) => " from the CLI",
+            _ => "",
+        };
+        let _ = write!(s, " (changed {}{via})", utc(at));
+    }
+    w(writeln!(out, "{s}"))
 }
 
 /// Source header when not `orca`, then one line per agent (C11, R12.6, D22).
