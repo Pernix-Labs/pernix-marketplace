@@ -27,3 +27,6 @@ run: run_57c85c92cb40
 - 2026-11-29T12:49:37Z verify-minted — coord 3 round 1, task task_344bcce108ee
 - 2026-11-29T12:53:43Z verdict — coord 3 APPROVE
 - 2026-11-29T12:53:43Z note — coord 3 verifier notes: F exit 4 line tightened from DD12 (no 'protocol mismatch' parenthetical, points to skill Exit codes) - deviation for closeout; foreman 2 B under 24 400 cap
+- 2026-11-29T12:57:38Z worker_done — coord 4, sha 11265cb275df8e3d5733853fe4211a60719e5008, Diff check: use 11265cb2~1..11265cb2. Known deviation: 'history is not an event feed' needle lives inside S 'project section' test (task 2), not its own test.
+- 2026-11-29T12:57:38Z verify-minted — coord 4 round 1, task task_ebbd466cfa30
+- 2026-11-29T13:01:13Z verdict — coord 4 APPROVE
