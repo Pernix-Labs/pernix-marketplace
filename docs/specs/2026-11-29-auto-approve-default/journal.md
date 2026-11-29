@@ -72,3 +72,4 @@ run: run_1d677c62d8df
 - 2026-11-29T05:16:10Z note — evidence run task_3f4c0fbc853a ctx_5e140a348891 on 0eb04e139281fd8e6de66eb5709c8d845fec9bc1 (origin/main 7a300eb included)
 - 2026-11-29T06:28:40Z note — evidence ea965fe5 merged: all green except Linux web a11y.spec.ts:813 (scrollWidth 325>320 on docs?doc=design); baseline check base vs head task_f976646bb77e ctx_0fe95b618e3e
 - 2026-11-29T06:34:43Z note — evidence slot released; Linux a11y:813 pre-existing on base (3/3 both); spec target dir removed
+- 2026-11-29T06:35:15Z gate — ask gate_f5aa34f52754 on task_95e119633f21 (status completed): PR #41 verdict
