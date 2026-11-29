@@ -16,3 +16,43 @@ run: run_1d677c62d8df
 - 2026-11-29T01:26:12Z note — A dag: task task_a44515a3734c
 - 2026-11-29T01:29:45Z gate — ask gate_de54860c8d4c on task_a44515a3734c (status completed): tasks gate, 5 tasks
 - 2026-11-29T01:30:18Z gate — tasks.md approved (foreman msg_25cbbe561895: task 4 uses no cargo; needs regenerated type -> stop and wait for task 3; probe result before task 2)
+- 2026-11-29T01:30:20Z dag-materialized — 5 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_1d677c62d8df/dag-map.json)
+- 2026-11-29T01:30:42Z note — dispatch coord 1 task_38cff7ad91d6 ctx_9ecedcce278a worktree spec-1
+- 2026-11-29T01:33:11Z worker_done — coord 1, sha 44e44f06, probe PASS, no SCHEMA bump
+- 2026-11-29T01:33:11Z verify-minted — coord 1 round 1, task task_690c374aa60a
+- 2026-11-29T01:33:22Z note — probe PASS reported to foreman (status): no SCHEMA bump
+- 2026-11-29T01:35:29Z verdict — coord 1 APPROVE
+- 2026-11-29T01:35:58Z note — dispatch coord 2 task_04ebdb537a32 ctx_ca14058866b1 worktree spec-2; notes: probe PASS no SCHEMA, pnpm cached 12.18.0 read-only sha 00a71c63
+- 2026-11-29T01:50:15Z note — coord 2: allowed compile-forced crates/pernix-engine/tests/board.rs (one IndexBoard field line)
+- 2026-11-29T01:50:30Z note — coord 2 idle waiting on answer: resent board.rs yes, rules fixture unset ok if bootstrap.rs unedited, store.md is task 3
+- 2026-11-29T02:05:53Z note — coord 2: allowed crates/pernix-cli/tests/project.rs protocol literal 4->5; further stub protocol-literal bumps pre-approved
+- 2026-11-29T02:11:07Z note — coord 2: allowed web/e2e/fake/server.ts one line; manuals GUARDS literal kept via shadow struct in docs.rs (O1), deviation for verdict ask
+- 2026-11-29T02:28:57Z worker_done — coord 2, sha 95149bc3, tri-state end to end, PROTOCOL 5, gates green
+- 2026-11-29T02:28:57Z verify-minted — coord 2 round 1, task task_1e580e4e07e0
+- 2026-11-29T02:29:06Z note — coord 2 merged ff 95149bc3; verify task_1e580e4e07e0 started
+- 2026-11-29T02:31:14Z note — dispatch coord 4 task_7654f2a04212 ctx_1008b7fbf6a8 worktree spec-4 (beside verify 2); task 3 waits: verify 2 holds the shared cargo target dir
+- 2026-11-29T02:40:56Z note — coord 4 size: caps raised to measured (C decision per human ruling a); entry 40923 -> 40926 (+3 B net) asked to foreman; history.ts biome format in own commit
+- 2026-11-29T02:41:06Z note — ask msg_1ee970d7f15e: entry +3 B (40923 -> 40926)
+- 2026-11-29T02:41:20Z note — foreman msg_1ee970d7f15e O1: entry +3 B accepted (40926 of 40960, 34 B left); record in closeout
+- 2026-11-29T02:46:45Z worker_done — coord 4, sha 48d407fd, web, entry 40926 (+3 accepted), caps raised to measured
+- 2026-11-29T02:46:45Z verify-minted — coord 4 round 1, task task_0274a4293805
+- 2026-11-29T02:46:56Z note — coord 4 merged ff 48d407fd; verify task_0274a4293805 held until verify 2 ends (same worktree, pnpm and cargo); task 4 edited web/src/client/http.test.ts outside Files (route pins), for verifier
+- 2026-11-29T02:47:38Z verdict — coord 2 APPROVE
+- 2026-11-29T02:47:58Z note — verify 2 APPROVE; dispatch coord 3 task_b846495fa444 ctx_d910ca4b596a worktree spec-3; verify 4 task_0274a4293805 ctx_2ea8d9239675 (pnpm only)
+- 2026-11-29T02:53:27Z verdict — coord 4 APPROVE
+- 2026-11-29T02:53:27Z note — verify 4 APPROVE; http.test.ts outside-Files edit judged mechanical and needed (accepted); nit approvals.tsx literal kept to avoid cross-chunk import
+- 2026-11-29T03:24:44Z worker_done — coord 3, sha 148471d4, stored default, four flag sets, routes 42
+- 2026-11-29T03:24:44Z verify-minted — coord 3 round 1, task task_44f42c2d8d9f
+- 2026-11-29T03:24:52Z note — coord 3 merged ff 148471d4; verify task_44f42c2d8d9f ctx_d10e336baae9
+- 2026-11-29T03:31:17Z note — dispatch coord 5 task_91dd67172f7a ctx_3c65b66fbc8e worktree spec-5 (beside verify 3)
+- 2026-11-29T03:34:54Z worker_done — coord 5, sha 9ab48926, req-test.md; gaps R2.5 log line, R6.4
+- 2026-11-29T03:34:54Z verify-minted — coord 5 round 1, task task_e8bc3399a6f0
+- 2026-11-29T03:35:02Z note — coord 5 merged ff 9ab48926; verify task_e8bc3399a6f0 ctx_380644b32d86; gaps R2.5 log line untested, R6.4 no new One-Off web test -> review
+- 2026-11-29T03:37:21Z verdict — coord 5 APPROVE
+- 2026-11-29T03:37:24Z note — verify 5 APPROVE; nits: R6.4 covered by approvals.test.tsx:123, header sha; R2.5 log-line gap real; no new #[ignore] vs 7a300eb (ts.rs 2 pre-existing)
+- 2026-11-29T03:49:04Z verdict — coord 3 APPROVE
+- 2026-11-29T03:49:04Z note — verify 3 APPROVE; flake attachments.rs:215 staging_expiry_23h_kept_25h_expired passed on clean rerun (untouched code)
+- 2026-11-29T03:49:36Z note — all coords approved; follow-up task_bbb61dd6280b ctx_5fcf10c0b902 (R2.5 log test, req-test nits); closeout worker task_95e119633f21 ctx_4720e62970f1
+- 2026-11-29T03:51:23Z note — closeout docs 49598500 merged (assignee-start.md, assignee-ui.md); store.md, watch-doorbell.md current; no ADR dir
+- 2026-11-29T03:52:20Z note — follow-up merged 71f61c33 (R2.5 test 564b30a2, req-test 41471d83)
+- 2026-11-29T03:52:20Z closeout — all 5 coords approved; docs swept; req-test.md complete
