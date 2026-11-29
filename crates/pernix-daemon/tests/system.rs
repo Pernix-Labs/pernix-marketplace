@@ -246,7 +246,10 @@ fn own_sample_matches_outside() {
     let hi = ns(a1) - ns(b0) + 10_000_000;
     eprintln!("cpu over 5 s busy loop: own {own_cpu} ns, outside bracket {lo}..={hi} ns");
     assert!(own_cpu >= 4_000_000_000, "busy loop cpu {own_cpu} ns");
-    assert!((lo..=hi).contains(&own_cpu), "cpu {own_cpu} vs {lo}..={hi} ns");
+    assert!(
+        (lo..=hi).contains(&own_cpu),
+        "cpu {own_cpu} vs {lo}..={hi} ns"
+    );
 }
 
 /// R1.5, R1.6: `/api/system` carries `footprint` after the start sample; items and cold scan
@@ -271,14 +274,24 @@ async fn system_serves_footprint() {
     }
     assert!(f["rssBytes"].as_u64().is_some_and(|b| b > 1 << 20), "{f}");
     assert!(f["sampleAgeMs"].is_u64(), "{f}");
-    assert_eq!(f["limits"], json!({"cpuPpm": 1500, "rssBytes": 41_943_040}), "{f}");
+    assert_eq!(
+        f["limits"],
+        json!({"cpuPpm": 1500, "rssBytes": 41_943_040}),
+        "{f}"
+    );
     assert!(f["items"].is_u64(), "{f}");
     assert!(f["coldScanMs"].is_u64(), "{f}");
     assert!(f.get("idleTickAllocs").is_none(), "{f}");
     // One sample: no CPU average yet (R1.7), no breach, not slowed.
-    assert!(f.get("cpuPpm15").is_none() && f.get("cpuPpm1").is_none(), "{f}");
+    assert!(
+        f.get("cpuPpm15").is_none() && f.get("cpuPpm1").is_none(),
+        "{f}"
+    );
     assert_eq!((&f["cpu"], &f["rss"]), (&json!({}), &json!({})), "{f}");
-    assert!(f.get("slowed").is_none() && f.get("restoredAt").is_none(), "{f}");
+    assert!(
+        f.get("slowed").is_none() && f.get("restoredAt").is_none(),
+        "{f}"
+    );
 }
 
 /// R3.7, R3.8 end to end: an injected over-limit source steps T0 one rung slower (10 s -> 20 s
@@ -301,7 +314,11 @@ async fn watchdog_steps_orca_down_and_back() {
     let (o, n) = (Arc::clone(&over), Arc::clone(&sampled));
     d.meter_source = Some(Arc::new(move |mono_ms, wall| {
         n.fetch_max(mono_ms, Ordering::SeqCst);
-        let rss = if o.load(Ordering::SeqCst) { LIMIT_RSS + 1 } else { 8 << 20 };
+        let rss = if o.load(Ordering::SeqCst) {
+            LIMIT_RSS + 1
+        } else {
+            8 << 20
+        };
         Sample {
             mono_ms,
             wall,
@@ -370,7 +387,10 @@ async fn watchdog_steps_orca_down_and_back() {
         tick(1_000);
     }
     let base = t0_gaps(35);
-    assert!(!base.is_empty() && base.iter().all(|&g| g == 10), "{base:?}");
+    assert!(
+        !base.is_empty() && base.iter().all(|&g| g == 10),
+        "{base:?}"
+    );
 
     over.store(true, Ordering::SeqCst);
     tick(1_000);
@@ -381,18 +401,27 @@ async fn watchdog_steps_orca_down_and_back() {
     assert!(f["rss"]["overSince"].is_i64(), "{f}");
     assert!(f.get("restoredAt").is_none(), "{f}");
     let slow = t0_gaps(65);
-    assert!(!slow.is_empty() && slow.iter().all(|&g| g == 20), "{slow:?}");
+    assert!(
+        !slow.is_empty() && slow.iter().all(|&g| g == 20),
+        "{slow:?}"
+    );
 
     over.store(false, Ordering::SeqCst);
     tick(1_000);
     tick(1_000);
     let f = footprint("rss.last.end", &|f| f["rss"]["last"]["end"].is_i64()).await;
     assert!(f["rss"]["last"]["end"].is_i64(), "{f}");
-    assert_eq!(f["slowed"]["rungs"], 1, "still slowed until 15 min clear: {f}");
+    assert_eq!(
+        f["slowed"]["rungs"], 1,
+        "still slowed until 15 min clear: {f}"
+    );
     tick(15 * 60_000);
     let f = footprint("restoredAt", &|f| f.get("restoredAt").is_some()).await;
     assert!(f.get("slowed").is_none(), "{f}");
     assert!(f["restoredAt"].is_i64(), "{f}");
     let back = t0_gaps(35);
-    assert!(!back.is_empty() && back.iter().all(|&g| g == 10), "{back:?}");
+    assert!(
+        !back.is_empty() && back.iter().all(|&g| g == 10),
+        "{back:?}"
+    );
 }

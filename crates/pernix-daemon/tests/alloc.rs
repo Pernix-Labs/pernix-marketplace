@@ -686,7 +686,10 @@ fn meter_and_footprint_allocate_nothing() {
     eprintln!("meter sample + push + view copy x100: {a} allocs, {r} reallocs (bound 0)");
     assert_eq!((a, r), (0, 0), "meter sample + push + view copy");
     let view = *shared.lock().expect("view");
-    assert!(view.rss_bytes.is_some() && view.cpu_ppm15.is_some(), "{view:?}");
+    assert!(
+        view.rss_bytes.is_some() && view.cpu_ppm15.is_some(),
+        "{view:?}"
+    );
 
     let s = Scratch::new("alloc-system");
     let (core, ..) = world(&s, false);

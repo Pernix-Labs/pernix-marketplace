@@ -377,7 +377,10 @@ impl std::fmt::Display for FootprintLine<'_> {
             Event::BreachStart(Limit::Cpu) => {
                 let (a, b) = pct(v.cpu.peak.unwrap_or(0));
                 let (la, lb) = pct(u64::from(v.limits.cpu_ppm));
-                write!(f, "CPU over target: {a}.{b:02} % of a core, target under {la}.{lb:02} %")
+                write!(
+                    f,
+                    "CPU over target: {a}.{b:02} % of a core, target under {la}.{lb:02} %"
+                )
             }
             Event::BreachStart(Limit::Rss) => write!(
                 f,

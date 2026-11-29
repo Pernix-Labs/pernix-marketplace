@@ -29,7 +29,11 @@ fn read() -> (Option<u64>, Option<u64>) {
         #[allow(unsafe_code, reason = "FFI out-parameter call")]
         // SAFETY: `tb` is a valid out-parameter for the call's duration.
         let rc = unsafe { libc::mach_timebase_info(&raw mut tb) };
-        if rc == 0 { (tb.numer, tb.denom) } else { (0, 0) }
+        if rc == 0 {
+            (tb.numer, tb.denom)
+        } else {
+            (0, 0)
+        }
     });
     #[allow(unsafe_code, reason = "zeroed plain-old-data struct")]
     // SAFETY: `rusage_info_v4` is integers only; all-zero is a valid value.
