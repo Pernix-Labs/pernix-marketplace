@@ -32,3 +32,8 @@ run: run_57c85c92cb40
 - 2026-11-29T13:01:13Z verdict — coord 4 APPROVE
 - 2026-11-29T13:02:06Z note — closeout worker: task task_1ed09347df0b dispatch ctx_6a37c001a1f2
 - 2026-11-29T13:06:04Z closeout — closeout.md + docs/architecture/plugin-skill.md (720b7f5c); tasks.md completedAt
+- 2026-11-29T13:10:22Z note — independent review: D1 project reads never exit 18 (R8.2 wrong; use repos 0 / unreadable), D2 foreman exit 4 line misses worker dispose/rm-worktree live dispatch; nits logged; asked foreman msg_e1c5aa8369ef
+- 2026-11-29T13:10:46Z gate — review findings: foreman O2 (D1 + R8.2 amendment pre-approved, D2, N1; unknown project data -> no auto-approve/merge on 'no rulings', item-level facts only, gap named on item thread; F cap = largest emit rounded up to 100 B, max 25 000, worker may cite msg_e1c5aa8369ef). requirements.md -> draft for R8.2
+- 2026-11-29T13:11:34Z note — R8.2 revision: architect task_a53b0c3ac359 ctx_746dd490adda; review rework: task_b00d41015e34 ctx_26d48aedba12
+- 2026-11-29T13:12:13Z gate — requirements.md R8.2/P3 amended per foreman msg_e1c5aa8369ef (pre-approved wording) -> approved
+- 2026-11-29T13:22:20Z note — review rework 16088651: D1/D2/N1 fixed; foreman cap 24 800 (agy 24 737) per msg_e1c5aa8369ef; integration install/bootstrap had one timing flake per run on differing cases before green rerun

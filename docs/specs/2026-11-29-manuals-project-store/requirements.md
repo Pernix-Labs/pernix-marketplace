@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-11-29T11:53:08Z
-updatedAt: 2026-11-29T11:56:56Z
-approvedAt: 2026-11-29T11:56:56Z
+updatedAt: 2026-11-29T13:12:13Z
+approvedAt: 2026-11-29T13:12:13Z
 ---
 
 # Requirements: manuals read the project store
@@ -20,7 +20,7 @@ Facts at `f54aab3` this spec builds on:
 
 - **P1 Project verbs** (CLI help). Reads: `pernix project show`, `pernix project charter`, `pernix project rulings [--all]`, `pernix project context`, `pernix project history`. Writes: `pernix project charter edit --file <f> --base <rev|none> [--resolves <rev>]...` (human only), `pernix project ruling add (--quote <t> | --quote-file <f>) [--item <id>] [--given <utc>]` (human or foreman), `pernix project ruling retire <id>` (human only), `pernix project context add (--path <p> | --link <url>) --why <line>` (human or foreman), `pernix project context rm <id>` (human or foreman). All take `--project <key>` (default: project of the repo at cwd) and `--json`.
 - **P2 Project roles** (`crates/pernix-rules/src/project.rs` `authorize`): `SaveCharter`, `RetireRuling` H only (`HumanOnly`); `AddRuling`, `AddContext`, `RemoveContext` need FM: a coordinator (AS) or other agent is refused `ActorNotAllowed`. Every CLI actor reads (`rulings_read_by_every_cli_actor`). `pernix migrate` H only (`crates/pernix-api/src/migrate.rs`, `crates/pernix-api/src/project.rs` `human_only(Action::Create)`).
-- **P3 Empty and missing.** Project known to Orca with no data -> empty view, exit 0 (`project_known`). Unknown key -> exit 16. Write with no open member repo -> exit 18. Bad key shape -> exit 2, nothing sent. Project changes ring no doorbell: no watch line (`project_frame_never_reaches_watch`).
+- **P3 Empty and missing.** Project known to Orca with no data -> empty view, exit 0 (`project_known`). Unknown key -> exit 16. Write with no open member repo -> exit 18. Bad key shape -> exit 2, nothing sent. Project changes ring no doorbell: no watch line (`project_frame_never_reaches_watch`). Reads of a known project never exit 18: the view carries `repos` (open member repos) and `unreadable` (repos whose project data failed to parse).
 - **P4 Migrate** reads `plan.md` sections `Pernix charter` and `Standing human rulings` only (`crates/pernix-cli/src/migrate/plan.rs:165`). It does not read `.pernix-foreman/foreman.md`, where M2's foreman writes run id, charter pointer and `## Standing rulings`.
 - **P5 Rulings not in prompts.** Dispatch prompts carry no rulings (project-store FU3, closeout section 4). Agents read them with `pernix project rulings --json`.
 - **P6 Create refusals.** Non-H create of a Spec with explicit `autoApprove` -> `HumanOnly { SetAutoApprove }`; with explicit `autoMerge` -> `HumanOnly { SetAutoMerge }`; exit 10, nothing minted (auto-approve-default R1.3, R13.1). CLI: `--auto-approve <set|none>`, `--auto-merge [on|off]`; absent = unset.
@@ -172,12 +172,14 @@ Checked, no change: merge rule wording (R5); create lines pass no Auto value (`s
 
 ### Requirement 8: Empty project store
 
+R8.2 amended after independent review (foreman msg_e1c5aa8369ef, 2026-11-29).
+
 **User Story:** As the human, I want the manuals to work before and after I run the cutover, so that nothing breaks while the store is empty.
 
 #### Acceptance Criteria
 
 1. IF the project has no charter, no active ruling or no context (empty view, exit 0) THEN F and C SHALL proceed with the item's description and item rulings, SHALL NOT read `plan.md`, `registry.md` or any other file for them, and SHALL NOT ask the human to migrate.
-2. IF a project read exits 16 THEN F SHALL check the key against `pernix item show <id> --json`; IF exit 18 THEN F SHALL treat project data as unknown for that wake and say so in any verdict it posts.
+2. IF a project read exits 16 THEN F SHALL check the key against `pernix item show <id> --json`; a read of a known project exits 0; IF its view has `repos` 0 or a non-empty `unreadable` THEN F SHALL treat project data as unknown for that wake, SHALL NOT treat rulings as empty, SHALL NOT auto-approve or merge on the strength of no rulings, SHALL proceed only on item-level facts, and SHALL name the gap on the item thread and in any verdict it posts; exit 18 occurs only on project writes (R2.7).
 3. WHEN the human migrates THEN no manual text SHALL need to change.
 
 ### Requirement 9: Other changed behaviour
