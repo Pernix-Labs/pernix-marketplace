@@ -1155,3 +1155,139 @@ test("auto-merge default: GET, PUT sets it and Spec views resolve against it, ba
   expect(refused.status).toBe(403);
   expect(await refused.json()).toEqual(fx.autoMergeHumanOnly.body);
 });
+
+const projectApi = (fake: Fake, cookie: string, name = fx.PROJECT_KEY) => {
+  const q = `project=${encodeURIComponent(name)}`;
+  return {
+    view: async () => (await fetch(`${fake.url}/api/project?${q}`, { headers: { cookie } })).json(),
+    history: (extra = "") =>
+      fetch(`${fake.url}/api/project/history?${q}${extra}`, { headers: { cookie } }),
+    command: (body: unknown, key: string = crypto.randomUUID()) =>
+      fetch(`${fake.url}/api/project/commands?${q}`, {
+        method: "POST",
+        headers: { cookie, "Idempotency-Key": key },
+        body: JSON.stringify(body),
+      }),
+  };
+};
+
+test("project read: key shape, unknown key, history paging", async ({ fake }) => {
+  const cookie = await session(fake);
+  const shape = await fetch(`${fake.url}/api/project?project=Beta%20Project`, {
+    headers: { cookie },
+  });
+  expect(shape.status).toBe(400);
+  expect(await shape.json()).toMatchObject({ detail: { "bad-request": { field: "project" } } });
+  expect((await projectApi(fake, cookie, fx.projectRow.name).history()).status).toBe(404);
+  expect(fx.projectRow.key).not.toBe(fx.projectRow.name);
+  fake.setProject("pk", fx.projectView({ project: "pk" }), fx.projectEvents(5));
+  const p = projectApi(fake, cookie, "pk");
+  expect(await p.view()).toEqual(fx.projectView({ project: "pk" }));
+  const ids = (r: unknown) => (r as { id: string }[]).map((e) => e.id);
+  const all = ids(fx.projectEvents(5));
+  expect(ids(await (await p.history()).json())).toEqual(all);
+  const first = ids(await (await p.history("&limit=2")).json());
+  expect(first).toEqual(all.slice(0, 2));
+  const second = ids(await (await p.history(`&limit=2&before=${first[1]}`)).json());
+  expect(second).toEqual(all.slice(2, 4));
+  expect(ids(await (await p.history(`&limit=2&before=${all[4]}`)).json())).toEqual([]);
+  expect((await p.history("&limit=201")).status).toBe(400);
+  expect((await p.history("&before=pe_0000000000")).status).toBe(400);
+});
+
+test("project commands: stale, resolves, idempotent retry, not-found, overrides", async ({
+  fake,
+}) => {
+  const cookie = await session(fake);
+  fake.setProject("pk", fx.projectView({ project: "pk" }));
+  const p = projectApi(fake, cookie, "pk");
+  const noKey = await fetch(`${fake.url}/api/project/commands?project=pk`, {
+    method: "POST",
+    headers: { cookie },
+    body: "{}",
+  });
+  expect(noKey.status).toBe(400);
+  const stale = await p.command({ kind: "save-charter", base: null, text: "x" });
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toMatchObject({
+    kind: "store",
+    detail: { store: { code: "stale-charter" } },
+  });
+  const base = fx.charterView().rev;
+  const res = await p.command({
+    kind: "save-charter",
+    base,
+    text: "x",
+    resolves: ["pe_c999999999"],
+  });
+  expect(res.status).toBe(400);
+  expect(await res.json()).toMatchObject({ detail: { "bad-request": { field: "resolves" } } });
+  const body = { kind: "save-charter", base, text: "Second" };
+  const once = await (await p.command(body, "k1")).json();
+  expect(once).toMatchObject({ held: 2, repos: 2, summary: "Saved in both repos of the project." });
+  expect(await (await p.command(body, "k1")).json()).toEqual(once);
+  expect((await p.command({ ...body, text: "Other" }, "k1")).status).toBe(409);
+  expect(await p.view()).toMatchObject({ charter: { rev: once.id, version: 2, text: "Second" } });
+  const ruling = fx.rulingView().id;
+  expect((await p.command({ kind: "retire-ruling", id: ruling })).status).toBe(200);
+  expect((await p.view()).rulings).toEqual([]);
+  const gone = await p.command({ kind: "retire-ruling", id: ruling });
+  expect(gone.status).toBe(404);
+  expect(await gone.json()).toMatchObject({ detail: { "not-found": { id: "ruling" } } });
+  const missingCtx = await p.command({ kind: "remove-context", id: "pe_b999999999" });
+  expect(await missingCtx.json()).toMatchObject({ detail: { "not-found": { id: "context" } } });
+  await p.command({ kind: "add-ruling", quote: "Keep it small" });
+  await p.command({ kind: "add-context", link: "https://example.com", why: "Ref" });
+  await p.command({ kind: "remove-context", id: fx.contextView().id });
+  const v = await p.view();
+  expect(v.rulings.map((r: { quote: string }) => r.quote)).toEqual(["Keep it small"]);
+  expect(v.context.map((c: { why: string }) => c.why)).toEqual(["Ref"]);
+  const kinds = (await (await p.history()).json()).map((e: { kind: string }) => e.kind);
+  expect(kinds).toEqual([
+    "context-removed",
+    "context-added",
+    "ruling-added",
+    "ruling-retired",
+    "charter-saved",
+  ]);
+  fake.onProjectCommand(() => ({
+    status: 403,
+    body: ruleError({ "human-only": { action: "edit-charter" } }),
+  }));
+  expect((await p.command(body, "k1")).status).toBe(403);
+  fake.onProjectCommand(() => undefined);
+});
+
+test("project conflicts: case A, case B, emitProject frame, history keeps losing texts", async ({
+  fake,
+}) => {
+  const cookie = await session(fake);
+  fake.setProject("pk", fx.projectView({ project: "pk" }));
+  const s = await stream(fake, cookie);
+  await s.frames(1);
+  const p = projectApi(fake, cookie, "pk");
+  const v1 = fx.charterView();
+  const a = fx.charterView(2, { text: "From sync A" });
+  fake.addConflict("pk", a);
+  expect(await s.frames(1)).toEqual(['event: project\ndata: {"project":"pk"}']);
+  expect(await p.view()).toMatchObject({ charter: a, conflicts: [v1] });
+  const b = fx.charterView(1, { rev: "pe_c000000000", text: "From sync B" });
+  fake.addConflict("pk", b);
+  expect(await s.frames(1)).toEqual(['event: project\ndata: {"project":"pk"}']);
+  expect(await p.view()).toMatchObject({ charter: a, conflicts: [v1, b] });
+  const res = await p.command({
+    kind: "save-charter",
+    base: a.rev,
+    text: "Merged",
+    resolves: [v1.rev, b.rev],
+  });
+  expect(res.status).toBe(200);
+  expect(await p.view()).toMatchObject({ charter: { version: 3, text: "Merged" }, conflicts: [] });
+  const texts = (await (await p.history()).json()).map(
+    (e: { charter?: { text: string } }) => e.charter?.text,
+  );
+  expect(texts).toEqual(["Merged", "From sync B", "From sync A"]);
+  fake.emitProject("pk");
+  expect(await s.frames(1)).toEqual(['event: project\ndata: {"project":"pk"}']);
+  s.close();
+});

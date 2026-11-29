@@ -12,8 +12,10 @@ import type {
   BlobInfo,
   Board,
   BoardEntry,
+  CharterView,
   CiRecState,
   CiStatusView,
+  ContextView,
   DagView,
   DocGate,
   DocKind,
@@ -42,6 +44,9 @@ import type {
   PostView,
   Pre,
   PreFailure,
+  ProjectEventView,
+  ProjectRow,
+  ProjectView,
   PrState,
   PushPolicy,
   Rendered,
@@ -50,6 +55,7 @@ import type {
   Restored,
   RowId,
   RuleError,
+  RulingView,
   SealChanges,
   SealPathView,
   SectionAge,
@@ -1641,3 +1647,62 @@ export const systemProjects = {
     { key: "delta", name: "Delta Project" },
   ],
 } satisfies SystemStatus;
+
+/** W5 project: the wire `?project=` value is the key; `name` is key-shaped but differs (R2.5). */
+export const PROJECT_KEY = "sample";
+export const projectRow = { key: PROJECT_KEY, name: "sample-web" } satisfies ProjectRow;
+
+const peId = (tag: string, n: number) => `pe_${tag}${n.toString(16).padStart(9, "0")}`;
+
+export const charterView = (version = 1, o: Partial<CharterView> = {}) =>
+  ({
+    rev: peId("c", version),
+    version,
+    text: `Charter version ${version}`,
+    html: `<p>Charter version ${version}</p>`,
+    by: "human",
+    at: T0 + version * 1000,
+    ...o,
+  }) satisfies CharterView;
+
+export const rulingView = (n = 1, o: Partial<RulingView> = {}) =>
+  ({
+    id: peId("a", n),
+    quote: `Ruling ${n}`,
+    given: T0,
+    source: "ui",
+    by: "human",
+    at: T0 + n * 1000,
+    ...o,
+  }) satisfies RulingView;
+
+export const contextView = (n = 1, o: Partial<ContextView> = {}) =>
+  ({
+    id: peId("b", n),
+    path: `docs/context-${n}.md`,
+    why: `Context ${n}`,
+    by: "human",
+    at: T0 + n * 1000,
+    ...o,
+  }) satisfies ContextView;
+
+export const projectView = (o: Partial<ProjectView> = {}) =>
+  ({
+    project: PROJECT_KEY,
+    charter: charterView(),
+    conflicts: [],
+    rulings: [rulingView()],
+    context: [contextView()],
+    repos: 2,
+    unreadable: [],
+    ...o,
+  }) satisfies ProjectView;
+
+export const projectEvents = (n: number): ProjectEventView[] =>
+  Array.from({ length: n }, (_, i): ProjectEventView => {
+    const k = n - i;
+    const base = { id: peId("e", k), by: "human" as const, at: T0 + k * 1000 };
+    if (k % 3 === 1) return { ...base, kind: "charter-saved", charter: charterView(k) };
+    if (k % 3 === 2) return { ...base, kind: "ruling-added", ruling: rulingView(k) };
+    return { ...base, kind: "context-added", context: contextView(k) };
+  });
