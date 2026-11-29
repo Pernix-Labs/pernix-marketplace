@@ -45,7 +45,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': 'b72c955b492b40303d4a4713c904e5ad9b0a78b2b1bee86e05f4b9e09af7d5dc',
+  'src/pernix/skills/pernix/SKILL.src.md': '79310358b7fc5da223866982dfed2c94abe77ccef3d9d568e9ea0f722c3037b6',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -143,9 +143,45 @@ test('reference files named from the skill body', () => {
   for (const t of TREES) for (const f of tree(t).filter((x) => x !== 'SKILL.md')) assert.ok(body(read(`${t}/SKILL.md`)).includes(f), `${t}/${f} not named`)
 })
 
+const VERSION = read('src/pernix/VERSION').trim()
+const MANIFESTS = ['pernix/.claude-plugin/plugin.json', 'pernix/agy/plugin.json'].map((rel) => [rel, JSON.parse(read(rel))])
+function versionIs(v) {
+  assert.ok(MANIFESTS.some(([, j]) => 'version' in j))
+  for (const [rel, j] of MANIFESTS) if ('version' in j) assert.equal(j.version, v, rel)
+}
+
 test('version bumped to 0.0.4', () => {
-  assert.equal(read('src/pernix/VERSION').trim(), '0.0.4')
-  assert.equal(JSON.parse(read('pernix/.claude-plugin/plugin.json')).version, '0.0.4')
+  assert.ok(VERSION.split('.').map(Number).reduce((c, n, i) => c || n - [0, 0, 4][i], 0) >= 0, `VERSION ${VERSION} below 0.0.4`)
+  versionIs(VERSION)
+})
+
+test('version bumped to 0.0.5', () => {
+  assert.equal(VERSION, '0.0.5')
+  versionIs('0.0.5')
+})
+
+// R10.5: F, C, R and S emitted files.
+const FCRS = () => [...MANUAL_FILES, 'pernix/skills/pernix/SKILL.md', 'pernix/opencode/skills/pernix/SKILL.md', 'pernix/agy/skills/pernix/SKILL.md']
+
+test('no default words', () => {
+  for (const rel of FCRS()) {
+    const text = read(rel)
+    for (const w of ['pernix settings', 'autoMergeDefault', 'autoApproveDefault', 'Use default']) assert.ok(!text.includes(w), `${rel}: ${w}`)
+    assert.doesNotMatch(text, /\bdefault\b/i, rel)
+  }
+})
+
+test('no auto flag on a create line', () => {
+  for (const rel of FCRS()) {
+    for (const cmd of pernixCommands(read(rel))) {
+      const form = formOf(cmd.split(/\s+/).filter(Boolean))
+      if (form?.join(' ') === 'item create') assert.doesNotMatch(cmd, /--auto-approve|--auto-merge/, `${rel}: pernix ${cmd}`)
+    }
+  }
+})
+
+test('no protocol number', () => {
+  for (const rel of FCRS()) assert.doesNotMatch(read(rel), /protocol\s*\d|PROTOCOL\s*=?\s*\d/i, rel)
 })
 
 // ---- R2

@@ -12,7 +12,7 @@ Pernix is the board. You read and change it only through the `pernix` CLI. Add `
 - Call `pernix`. When `pernix` is not on PATH, call `"$PERNIX_BIN"` with the same arguments.
 - `pernix daemon status` checks the daemon.
 - On exit 3 (daemon unreachable), run `pernix daemon start` once. If the command still exits 3, stop and report to the coordinator or human.
-- The session bootstrap installs or upgrades the binary and its service at session start. You do nothing for it.
+- The session bootstrap installs or upgrades `pernix` and `pernixd` together at session start. You do nothing for it.
 - Never run `pernix daemon install`, `pernix daemon uninstall` or `pernix daemon stop`.
 
 ## Claim
@@ -29,6 +29,7 @@ An item id is `it_` plus 10 hex characters.
 - List: `pernix item list --json`. Filter with `--project <key>`, `--repo <key>` or `--text <text>`.
 - Read: `pernix item show <id> --json`.
 - Create: `pernix item create --type <one-off|spec> --title <title> --project <key> --repo <key> --description-file <file>`.
+- Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on the new item's thread.
 - Edit: `pernix item edit <id> --title <title>` or `pernix item edit <id> --description-file <file>`.
 - Move: `pernix item move <id> --to <status>`, with `--reason <text>` when the move needs one.
 - Dependencies: `pernix item dep add <id> <target>` and `pernix item dep rm <id> <target>`. Add `--until <start|implement|merge>` to `dep add` when needed.
@@ -50,6 +51,16 @@ An item id is `it_` plus 10 hex characters.
 - A follow-up replies inside its thread: `pernix thread reply <id> <thread> --body <text>`.
 - Close a thread: `pernix thread resolve <id> <thread>`. Open it again: `pernix thread reopen <id> <thread>`.
 - Mark a thread read: `pernix thread read <id> <thread>`.
+
+## Project
+
+- A project's charter, standing rulings and context are on the board. Every agent may read them. `<key>` is the item's `project` in `pernix item show <id> --json`; without `--project` the CLI takes the project of the repo at the current directory.
+- Read: `pernix project show --project <key>` (charter head, counts, charter conflicts), `pernix project charter --project <key>`, `pernix project rulings --project <key> --json` (active; `--all` adds retired), `pernix project context --project <key>`, `pernix project history --project <key>` (who changed what; not an event feed).
+- Read on demand, never from memory: project changes ring no doorbell and print no watch line.
+- No charter, ruling or context yet: an empty view, exit 0. Go on with the item's description and its rulings, read no other file for them, never ask the human to migrate.
+- `pernix project rulings --project <key> --json` exit 16: no such project; check `<key>` against the item. Exit 18: no repo of the project is open, project data is unknown for now.
+- Write, foreman or human only, each with `--key <k>`: `pernix project ruling add --project <key> --quote "<verbatim>"` (`--quote-file <file>` for long text, `--item <id>` when given on that item's thread, `--given <utc>`), `pernix project context add --project <key> --path <path> --why "<line>"` (or `--link <url>`), `pernix project context rm --project <key> <id>`. Exit 18: retry at the next wake with the same `--key`. Exit 16: fix `<key>`.
+- `pernix project charter edit` and `pernix project ruling retire` are human only.
 
 ## Gates
 
@@ -89,7 +100,7 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 | 1 | internal | internal error or stdout closed |
 | 2 | usage | bad command or flag |
 | 3 | unreachable | daemon unreachable |
-| 4 | protocol | CLI and daemon versions do not match |
+| 4 | protocol | CLI and daemon protocols differ: upgrade `pernix` and `pernixd` together; stop and report |
 | 5 | local | local file or tool failure |
 | 6 | replaced | replaced by another watch |
 | 10 | rule | the board rules refused the change |
@@ -98,7 +109,7 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 | 13 | not-verified | claim not verified: stop and report |
 | 14 | channel-not-allowed | command not allowed on this channel |
 | 15 | bad-request | the daemon rejected the request |
-| 16 | not-found | no such item, thread or file |
+| 16 | not-found | no such item, thread, file, project, ruling or context entry |
 | 17 | too-large | body or file too large |
 | 18 | unavailable | the daemon cannot serve it now, for example the repo is not open |
 | 75 | locked | install lock held by another process |

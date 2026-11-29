@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { parseFrontmatter, unquote } from '../../scripts/lib/yaml.mjs'
-import { formOf } from '../helpers/cli-forms.mjs'
+import { declaredFlags, formOf } from '../helpers/cli-forms.mjs'
 import { isolatedEnv, scratchDir } from '../helpers/isolated-env.mjs'
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url))
@@ -16,7 +16,7 @@ const SKILLS = ['pernix/skills/pernix/SKILL.md', 'pernix/opencode/skills/pernix/
 const SKILL = read(SKILLS[0])
 const CLI = 'crates/pernix-cli/src'
 const HELP = read(`${CLI}/watch.rs`).match(/pub const HELP: &str = "\\\n([\s\S]*?)\n";/)[1]
-const SECTIONS = ['Reach', 'Claim', 'Items', 'Docs', 'Threads', 'Gates', 'Doorbell', 'Exit codes', 'Never']
+const SECTIONS = ['Reach', 'Claim', 'Items', 'Docs', 'Threads', 'Project', 'Gates', 'Doorbell', 'Exit codes', 'Never']
 const FORBIDDEN = /monitor|re-arm|rearm|arm a watch|arm the watch|run_in_background|persistent: true/i
 const fm = (key) => unquote(parseFrontmatter(SKILL).entries.find((e) => e.key === key).raw)
 
@@ -51,24 +51,6 @@ function commands(md) {
     for (const m of u.matchAll(/(?:^|[\s(])pernix ((?:(?!\bpernix )[^|])*)/g)) out.push(m[1].trim())
   }
   return out
-}
-
-function declaredFlags() {
-  const flags = new Set(['help', 'version'])
-  const lines = read(`${CLI}/cli.rs`).split('\n')
-  for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].includes('#[arg(')) continue
-    let attr = lines[i]
-    while (!attr.includes(')]')) attr += lines[++i]
-    if (!/[(,\s]long\b/.test(attr)) continue
-    const explicit = attr.match(/\blong\s*=\s*"([^"]+)"/)
-    if (explicit) { flags.add(explicit[1]); continue }
-    let j = i + 1
-    while (!/^\s*pub \w+:/.test(lines[j])) j++
-    flags.add(lines[j].match(/pub (\w+):/)[1].replaceAll('_', '-'))
-  }
-  for (const m of HELP.matchAll(/--([a-z][a-z-]*)/g)) flags.add(m[1])
-  return flags
 }
 
 test('skill emitted for claude, opencode and agy', () => {
@@ -118,7 +100,8 @@ test('claim section', () => {
 
 test('items section', () => {
   has(section('Items'), '`pernix item list --json`', '`pernix item show <id> --json`', '`pernix item create', '`pernix item edit <id>', '`pernix item move <id> --to <status>`',
-    '`pernix item dep add <id> <target>`', '`pernix item dep rm <id> <target>`', '`pernix item attach <id> <path>`', '`pernix item notes <id> <attachment>`')
+    '`pernix item dep add <id> <target>`', '`pernix item dep rm <id> <target>`', '`pernix item attach <id> <path>`', '`pernix item notes <id> <attachment>`',
+    'Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them', 'create without it and ask the human on the new item\'s thread')
 })
 
 test('docs section', () => {
@@ -129,6 +112,28 @@ test('docs section', () => {
 test('threads section', () => {
   has(section('Threads'), 'A new comment opens a new thread', '`pernix thread open <id>', 'A follow-up replies inside its thread', '`pernix thread reply <id> <thread>',
     '`pernix thread resolve <id> <thread>`', '`pernix thread reopen <id> <thread>`', '`pernix thread read <id> <thread>`', '`--needs-reply`', '`--cite <item id>`', '`--body-file <file>`')
+})
+
+test('project section', () => {
+  const p = section('Project')
+  has(p, '`pernix project show --project <key>`', '`pernix project charter --project <key>`', '`pernix project rulings --project <key> --json`', '`pernix project context --project <key>`',
+    '`pernix project history --project <key>`', '`--all` adds retired', 'Every agent may read', '`<key>` is the item\'s `project` in `pernix item show <id> --json`', 'never from memory', 'no doorbell',
+    'who changed what; not an event feed', 'empty view, exit 0', 'read no other file', 'never ask the human to migrate', 'exit 16: no such project', 'Exit 18: no repo of the project is open',
+    'Exit 18: retry at the next wake with the same `--key`', 'Exit 16: fix `<key>`', 'foreman or human only', '`pernix project ruling add --project <key> --quote "<verbatim>"`', '`--quote-file <file>`',
+    '`--item <id>`', '`--given <utc>`', '`pernix project context add --project <key> --path <path> --why "<line>"`', '`--link <url>`', '`pernix project context rm --project <key> <id>`',
+    '`pernix project charter edit` and `pernix project ruling retire` are human only')
+})
+
+test('exit 16 names project entries', () => {
+  assert.match(section('Exit codes'), /^\| 16 \| not-found \| no such item, thread, file, project, ruling or context entry \|$/m)
+})
+
+test('pernix and pernixd upgraded together', () => {
+  has(section('Reach'), 'The session bootstrap installs or upgrades `pernix` and `pernixd` together at session start. You do nothing for it.')
+  assert.match(section('Exit codes'), /^\| 4 \| protocol \| CLI and daemon protocols differ: upgrade `pernix` and `pernixd` together; stop and report \|$/m)
+  const lines = SKILL.split('\n').filter((l) => /upgrad/i.test(l))
+  assert.ok(lines.length >= 2)
+  for (const l of lines) has(l, '`pernix`', '`pernixd`')
 })
 
 test('gates section', () => {
