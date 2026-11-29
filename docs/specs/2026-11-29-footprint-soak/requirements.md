@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-29T15:02:06Z
-updatedAt: 2026-11-29T15:09:32Z
+updatedAt: 2026-11-29T15:31:03Z
 approvedAt: 2026-11-29T15:09:32Z
 ---
 
@@ -102,8 +102,8 @@ Source keys: **K** = charter, **PR** = `proposal.md`, **AR** = `research/archite
 4. The footer SHALL update with the existing 5 s System poll; it SHALL add no request, no timer and no request on idle when the page is closed.
 5. The footer code SHALL load only in lazy code (System route group or its own lazy chunk). Entry bytes SHALL be measured per commit and recorded in the commit body; RL2 applies to any growth.
 6. Copy report SHALL include the footer's shown lines.
-7. Tests: vitest for value text (absent, measuring, normal, over, since start, slowed one rung, slowed several rungs, restored), e2e against the web fake for footer present, absent, slowed and restored, axe scan of the System page with the footer normal and slowed, light and dark, desktop and mobile, no violations. UI text SHALL hold no internal state or field names.
-8. WHEN the watchdog has stepped tiers down (R3.7) THEN the footer SHALL show one plain line, for example "Reading Orca less often since 14:31 to stay under target", and SHALL drop it when all rungs are restored (R3.8). No tier names, cadences or rung numbers in UI text.
+7. Tests: vitest for value text (absent, measuring, normal, over, since start, slowed one rung, slowed several rungs, restored), e2e against the web fake for footer present, absent, slowed and restored, axe scan of the System page with the footer normal, slowed and restored (design gate DQ1 ruling), light and dark, desktop and mobile, no violations. UI text SHALL hold no internal state or field names.
+8. WHEN the watchdog has stepped tiers down (R3.7) THEN the footer SHALL show one plain line, for example "Reading Orca less often since 14:31 to stay under target". WHEN all rungs are restored (R3.8) THEN the footer SHALL replace it with one plain line, for example "Reading Orca at the normal rate again since 15:02", served from wire data, until the next step-down (design gate DQ1 ruling). No tier names, cadences or rung numbers in UI text.
 
 ### Requirement 3: Watchdog
 
@@ -142,7 +142,7 @@ Source keys: **K** = charter, **PR** = `proposal.md`, **AR** = `research/archite
    - (a) show 0 failures in 20 consecutive full `cargo test --workspace` runs on macOS and in the Linux container. These runs are evidence-class load and SHALL run only in an evidence slot the human grants (RL8).
    - (b) run the short soak's CPU assertion only in its own serial step, keeping its memory assertions in the workspace run.
 7. The longer run SHALL be one local command documented in the test's header (for example `PERNIX_SOAK_SECS=1800 cargo test --release -p pernix-daemon --test soak -- --nocapture`). Any run over 2 min needs the human's evidence slot (RL5, RL8).
-8. (Q7 ruling) `.github/workflows/nightly.yml` SHALL trigger on `workflow_dispatch` only, with no `schedule`, so nothing fails nightly while billing refuses jobs. It SHALL run the same command, upload the report, and never be the only way to run the soak. Its header comment and the closeout SHALL say how to turn the schedule on (add `schedule: - cron: '0 3 * * *'` under `on:`). No worker runs it (NG7).
+8. (Q7 ruling) `.github/workflows/nightly.yml` SHALL trigger on `workflow_dispatch` only, with no `schedule`, so nothing fails nightly while billing refuses jobs. It SHALL run the same command, print the report to the job log (no upload step, no new action; design gate DQ7 ruling), and never be the only way to run the soak. Its header comment and the closeout SHALL say how to turn the schedule on (add `schedule: - cron: '0 3 * * *'` under `on:`). No worker runs it (NG7).
 9. No soak or test SHALL touch real Orca, `gh`, service managers, `~/.pernix`, or write outside its scratch dir (RL3).
 
 ### Requirement 5: Protocol and compatibility

@@ -9,3 +9,11 @@ run: run_011d1b431f25
 - 2026-11-29T15:05:46Z gate — requirements.md approve with rulings: Q1,Q2,Q4,Q6,Q8 rec; Q3 O2 step-down plus record; Q5 O1, ask before fallback; Q7 workflow_dispatch only; R4 short-run CPU bound must not flake (20 clean workspace runs or serial CPU step)
 - 2026-11-29T15:06:12Z note — A (fresh) dispatched: requirements revision task_45026ed327a0 dispatch ctx_557cad7e2dd3 terminal term_31265f4a-cbde-412a-9f1b-8c2ced6646ef
 - 2026-11-29T15:09:32Z gate — requirements.md approved (rulings folded by task_45026ed327a0)
+- 2026-11-29T15:09:51Z note — A dispatched: design task_28d79024b3c3 dispatch ctx_15c4f6bfc6b3 on term_31265f4a
+- 2026-11-29T15:25:58Z gate — ask gate_a40d4535c674 on task_28d79024b3c3 (status completed): approve design.md?
+- 2026-11-29T15:26:36Z note — sweep closed A terminal term_31265f4a after design; next A phase starts fresh
+- 2026-11-29T15:26:56Z gate — design.md approve with rulings: DQ1 accept P1-P6 plus plain slowed/restored text; DQ2 rec, closeout states load CPU and bound; DQ3 (b); DQ4 O1 percent of ceiling, rerun table, cheaper TLS-switch form and both tables if daemon open or render 1 MiB still over spread; DQ5 DQ6 proposed; DQ7 no new action, report to job log; note 2 long soak reports step-down, no assert
+- 2026-11-29T15:27:28Z note — A (fresh) dispatched: design revision task_d4846f69264e dispatch ctx_3f5683d596ba terminal term_89d00846-fcc9-4ca9-bf14-de812fba5af4
+- 2026-11-29T15:30:49Z note — A dispatched: design revision 2 (R4.8 per DQ7, R4.3 tolerance) task_eb649cb5ad1a dispatch 
+- 2026-11-29T15:30:53Z note — A dispatched: design revision 2 (R4.8 per DQ7, R4.3 tolerance) task_eb649cb5ad1a dispatch ctx_766f756c51eb
+- 2026-11-29T15:31:28Z gate — design.md approved (rulings folded by task_d4846f69264e, task_eb649cb5ad1a; requirements R2.7, R2.8, R4.8 edited per design-gate rulings)
