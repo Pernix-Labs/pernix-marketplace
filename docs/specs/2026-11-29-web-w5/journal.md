@@ -124,3 +124,4 @@ run: run_6e841e010992
 - 2026-11-29T10:30:13Z note — review fix 2 merged cfee5482 + edf1ce60 (P1, P2, P4; FU12-14); evidence slot in use from now
 - 2026-11-29T10:30:38Z note — evidence run dispatched (task_11de64bceb5e) at head 1574c40f
 - 2026-11-29T11:41:35Z note — evidence 84c3a2f3 at 1574c40: all jobs pass, no reruns; slot released to foreman
+- 2026-11-29T11:43:26Z gate — ask gate_f1d5fc3ab262 on task_6c365f6b97c5 (status completed): PR #42 open, verdict pending
