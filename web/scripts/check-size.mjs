@@ -21,7 +21,7 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): /items/:id/edit 64538 -> 64593.
  * docs/specs/2026-11-28-project-store task 2 (entry +34 B for 4 action texts): /board 41222 -> 41253, /items/new and /items/:id/edit 64593 -> 64632, /needs-you 47179 -> 47207, /project 48134 -> 48163, /system 50839 -> 50866.
  * Caps raised by docs/specs/2026-11-29-auto-approve-default task 4 are listed in its commit body.
- * Caps added or raised by docs/specs/2026-11-29-web-w5 tasks 1, 5, 6, 7, 8, 10 and 12 are listed in their commit bodies.
+ * Caps added or raised by docs/specs/2026-11-29-web-w5 are logged in its closeout, section 2.2.
  */
 export const ROUTE_CAPS = {
   "/board": 41416,

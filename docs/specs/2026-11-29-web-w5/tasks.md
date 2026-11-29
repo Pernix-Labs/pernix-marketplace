@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-29T06:54:13Z
-updatedAt: 2026-11-29T06:58:48Z
+updatedAt: 2026-11-29T09:51:49Z
 approvedAt: 2026-11-29T06:58:48Z
 completedAt: null
 ---
@@ -32,7 +32,7 @@ the entry, so any entry byte change raises every route cap by the same delta (pr
 Bytes logging: commit messages carry entry before/after and every raised cap (git log is the closeout source).
 -->
 
-- [ ] 1 Live project frame in client/stream.ts (RK1 measure and STOP)
+- [x] 1 Live project frame in client/stream.ts (RK1 measure and STOP)
   - Isolation: worktree
   - Agent: any
   - Verify: standard
@@ -73,7 +73,7 @@ Bytes logging: commit messages carry entry before/after and every raised cap (gi
     - No real user name, home path, private repo name or token-shaped literal in committed files. Commits have no co-author line. If a hook refuses a commit, stop and ask C.
     - Disk: stop if < 8 GiB free. Battery: record `pmset -g batt` at start, stop and ask below 30 %.
 
-- [ ] 2 Baseline: drag flake count and Linux DocHead overflow element
+- [x] 2 Baseline: drag flake count and Linux DocHead overflow element
   - Isolation: worktree
   - Agent: any
   - Verify: baseline.md holds the 50x counts for macOS and Linux at `7a7174f`, the failing actual values, the overflowing element list at 320 px on Linux and macOS, tool versions and the container image digest; no file outside baseline.md changed
@@ -89,7 +89,7 @@ Bytes logging: commit messages carry entry before/after and every raised cap (gi
   - Cleanup before worker_done: remove the container and its volume, `rm -rf "$SCRATCH"` and the clone.
   - Standing rules: as task 1. Write only baseline.md.
 
-- [ ] 3 Fake: project routes, project frame, W5 fixtures
+- [x] 3 Fake: project routes, project frame, W5 fixtures
   - Deps: 1
   - Isolation: worktree
   - Agent: any
@@ -110,7 +110,7 @@ Bytes logging: commit messages carry entry before/after and every raised cap (gi
   - Gate: as task 1.
   - Standing rules: as task 1.
 
-- [ ] 4 Project page key fix (F2)
+- [x] 4 Project page key fix (F2)
   - Deps: 3
   - Isolation: worktree
   - Agent: any
@@ -124,7 +124,7 @@ Bytes logging: commit messages carry entry before/after and every raised cap (gi
   - Gate: as task 1.
   - Standing rules: as task 1.
 
-- [ ] 5 Project read: charter, rulings, context cards, live reread, layout
+- [x] 5 Project read: charter, rulings, context cards, live reread, layout
   - Deps: 4
   - Isolation: worktree
   - Agent: any
@@ -159,7 +159,7 @@ Bytes logging: commit messages carry entry before/after and every raised cap (gi
   - Gate: as task 1.
   - Standing rules: as task 1. Charter HTML is only the daemon's `html`. Never render `text` as HTML. No inline script or style (CSP).
 
-- [ ] 6 Project writes: charter editor with conflict guard, add/retire ruling, add/remove context
+- [x] 6 Project writes: charter editor with conflict guard, add/retire ruling, add/remove context
   - Deps: 5
   - Isolation: worktree
   - Agent: any
@@ -197,7 +197,7 @@ Bytes logging: commit messages carry entry before/after and every raised cap (gi
   - Gate: as task 1.
   - Standing rules: as task 1. UI text plain, no internal names (no `pe_` ids, no `rev`, no kind names). Version shows as "version <n>".
 
-- [ ] 7 Project history
+- [x] 7 Project history
   - Deps: 6
   - Isolation: worktree
   - Agent: any
@@ -221,7 +221,7 @@ Bytes logging: commit messages carry entry before/after and every raised cap (gi
   - Gate: as task 1.
   - Standing rules: as task 1.
 
-- [ ] 8 Item page: DAG cap override and take back merge approval
+- [x] 8 Item page: DAG cap override and take back merge approval
   - Deps: 7
   - Isolation: worktree
   - Agent: any
@@ -250,7 +250,7 @@ Bytes logging: commit messages carry entry before/after and every raised cap (gi
   - Gate: as task 1.
   - Standing rules: as task 1.
 
-- [ ] 9 Read fields: host, Orca socket, terminals with items, push time
+- [x] 9 Read fields: host, Orca socket, terminals with items, push time
   - Deps: 8
   - Isolation: worktree
   - Agent: any
@@ -270,7 +270,7 @@ Bytes logging: commit messages carry entry before/after and every raised cap (gi
   - Gate: as task 1.
   - Standing rules: as task 1.
 
-- [ ] 10 axe causes: board card name and select placeholder contrast; remove EXCLUDED
+- [x] 10 axe causes: board card name and select placeholder contrast; remove EXCLUDED
   - Deps: 9
   - Isolation: worktree
   - Agent: any
@@ -292,7 +292,7 @@ Bytes logging: commit messages carry entry before/after and every raised cap (gi
   - Gate: as task 1.
   - Standing rules: as task 1.
 
-- [ ] 11 DocHead 320 px fix (Linux and macOS)
+- [x] 11 DocHead 320 px fix (Linux and macOS)
   - Deps: 2, 10
   - Isolation: worktree
   - Agent: any
@@ -308,7 +308,7 @@ Bytes logging: commit messages carry entry before/after and every raised cap (gi
   - Gate: as task 1.
   - Standing rules: as task 1.
 
-- [ ] 12 drag.spec.ts:581 flake at its cause
+- [x] 12 drag.spec.ts:581 flake at its cause
   - Deps: 2, 11
   - Isolation: worktree
   - Agent: any
@@ -329,7 +329,7 @@ Bytes logging: commit messages carry entry before/after and every raised cap (gi
   - Gate: as task 1.
   - Standing rules: as task 1.
 
-- [ ] 13 axe W5 states and lazy-load spec
+- [x] 13 axe W5 states and lazy-load spec
   - Deps: 12
   - Isolation: worktree
   - Agent: any
@@ -342,7 +342,7 @@ Bytes logging: commit messages carry entry before/after and every raised cap (gi
   - Gate: as task 1.
   - Standing rules: as task 1.
 
-- [ ] 14 Closeout
+- [x] 14 Closeout
   - Deps: 13
   - Agent: any
   - Verify: every criterion R1.1-R11.6 plus C1, C2 (A and B) and C3 has a row; every test name in the table is found with `grep -n` in its file at the closeout head; every cap row matches web/scripts/check-size.mjs at head; follow-ups list holds the C2 Rust follow-up, NG7 footprint footer and charter image upload, and the rename limit
