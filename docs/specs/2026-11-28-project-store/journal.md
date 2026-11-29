@@ -76,3 +76,6 @@ run: run_2468c360b7c9
 - 2026-11-28T23:14:34Z note — review 1 rework done 122b3290..b7557852: workspace 2067 passed 0 failed; gen-ts no change; web green, entry 40923 B; CLI history pages 20 rows (route default 50, max 200)
 - 2026-11-28T23:30:07Z note — review 2 (final): 0 blocking, 1 should-fix (history byte bound), 8 nit; rework F1-F6 (F6 socket only), F9; F7, F8, RepoRow.path to follow-ups; no third review round
 - 2026-11-28T23:50:48Z note — review 2 rework done 8c6e7971..2898c14b: workspace 2072 passed 0 failed 5 ignored (pre-existing); gen-ts no change; web green, entry 40923/40960; review rounds closed
+- 2026-11-28T23:51:15Z note — evidence slot granted (foreman msg_cf2309373197): macOS jobs + Linux cargo + check + web job; flake web/e2e/drag.spec.ts:581 rerun and record both
+- 2026-11-28T23:51:49Z note — evidence worker task_3c33a36418c1 on 17eb2841fe971abfa64c6c0d327ac9c45d00dd79 (macOS cargo/web/embed + windows cross-clippy; linux check + cargo non-root)
+- 2026-11-29T01:00:46Z note — evidence on 17eb2841: all pass; macOS cargo test rerun (3 migrate tests failed under TMPDIR=<S>/tmp, socket path > SUN_LEN; env, passed without TMPDIR); drag.spec.ts:581 did not fail; shared target dir removed; slot released to foreman
