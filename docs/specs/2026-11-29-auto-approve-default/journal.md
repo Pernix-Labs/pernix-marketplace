@@ -56,3 +56,4 @@ run: run_1d677c62d8df
 - 2026-11-29T03:51:23Z note — closeout docs 49598500 merged (assignee-start.md, assignee-ui.md); store.md, watch-doorbell.md current; no ADR dir
 - 2026-11-29T03:52:20Z note — follow-up merged 71f61c33 (R2.5 test 564b30a2, req-test 41471d83)
 - 2026-11-29T03:52:20Z closeout — all 5 coords approved; docs swept; req-test.md complete
+- 2026-11-29T03:52:47Z note — review round 1: assisted-review worker task_2889c6a4d46e ctx_9307d885cf12 on b455bc67
