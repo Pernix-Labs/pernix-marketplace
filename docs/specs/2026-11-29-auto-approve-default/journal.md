@@ -57,3 +57,8 @@ run: run_1d677c62d8df
 - 2026-11-29T03:52:20Z note — follow-up merged 71f61c33 (R2.5 test 564b30a2, req-test 41471d83)
 - 2026-11-29T03:52:20Z closeout — all 5 coords approved; docs swept; req-test.md complete
 - 2026-11-29T03:52:47Z note — review round 1: assisted-review worker task_2889c6a4d46e ctx_9307d885cf12 on b455bc67
+- 2026-11-29T03:59:54Z note — review 1: F1 F2 F6 F7 F8 fix; F4 F5 skip (nits); F3 asked foreman msg_d7b1c0f40261
+- 2026-11-29T04:00:27Z note — review 1 fixes F1 F2 F6 F7 F8: task_a8369196d065 ctx_95a3657d5363 worktree spec-fix2
+- 2026-11-29T04:00:40Z note — foreman msg_d7b1c0f40261 F3 O1: non-H EditType dropping own Auto Approve/Merge refused HumanOnly; added to fix worker ctx_95a3657d5363
+- 2026-11-29T04:33:08Z note — review 1 F7 dropped: rename grew entry +2 B and 10 caps; nit not worth bytes
+- 2026-11-29T04:34:11Z note — review 1 fixes merged ff 1bad6f76 (F1 2f1cc9cc, F2 e2037ff6, F3 9bd5183f, F6 190374b6, F8 1bad6f76); review round 2 next
