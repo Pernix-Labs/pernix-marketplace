@@ -31,6 +31,7 @@ An item id is `it_` plus 10 hex characters.
 - Create: `pernix item create --type <one-off|spec> --title <title> --project <key> --repo <key> --description-file <file>`.
 - Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on the new item's thread.
 - Edit: `pernix item edit <id> --title <title>` or `pernix item edit <id> --description-file <file>`.
+- On a Spec with any own Auto Approve or Auto Merge value (on, off or none), `pernix item edit <id> --type one-off` exits 10 naming `SetAutoApprove` or `SetAutoMerge`: the human set it. Keep the type, tell the human on the item's thread, wait. One-Off to Spec is never refused that way.
 - Move: `pernix item move <id> --to <status>`, with `--reason <text>` when the move needs one.
 - Dependencies: `pernix item dep add <id> <target>` and `pernix item dep rm <id> <target>`. Add `--until <start|implement|merge>` to `dep add` when needed.
 - Attach a local file: `pernix item attach <id> <path>`.

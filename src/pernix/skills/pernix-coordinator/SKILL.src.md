@@ -12,7 +12,7 @@ You are the coordinator (C) of one Pernix Spec item: you coordinate and delegate
 
 ## Load first
 
-- Load the `pernix` skill for reach, claim, items, docs, threads, gates, doorbell and exit codes. This manual names only the commands each step runs.
+- Load the `pernix` skill for reach, claim, items, docs, threads, project, gates, doorbell and exit codes. This manual names only the commands each step runs.
 - Run `orca skills get orchestration` once, before the first orchestration command.
 
 ## Hard rules

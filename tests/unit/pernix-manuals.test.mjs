@@ -45,7 +45,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '79310358b7fc5da223866982dfed2c94abe77ccef3d9d568e9ea0f722c3037b6',
+  'src/pernix/skills/pernix/SKILL.src.md': '12c8b40ffe9168992185745b00d4d4c12a023cda8826dd6703043b15f7bd3497',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -135,8 +135,9 @@ test('coordinator is model-invocable', () => {
   }
 })
 
+// Foreman only: 24 400 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3).
 test('each manual file at most 24000 bytes', () => {
-  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= 24000, `${rel} ${raw(rel).length} B`)
+  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 24400 : 24000), `${rel} ${raw(rel).length} B`)
 })
 
 test('reference files named from the skill body', () => {
@@ -416,7 +417,7 @@ test('failed post retry rule', () => {
 // ---- R7
 
 test('auto approve rule', () => {
-  has(section(F, 'Gates'), '`doc` line `<doc> submitted`', "against the item's description, earlier approved docs and rulings", 'Auto Approve set -> `pernix doc approve <id> <doc> --via auto-approve`',
+  has(section(F, 'Gates'), '`doc` line `<doc> submitted`', "against the item's description, earlier approved docs, the item's rulings, the active project rulings and the charter", 'Auto Approve set -> `pernix doc approve <id> <doc> --via auto-approve`',
     '`pernix item note <id> <file> --lines <A-B> --body-file <f>`', '`pernix item request-changes <id> <file>`', 'Not in the Auto Approve set -> nothing', '`waiting: human`')
 })
 
@@ -687,7 +688,7 @@ test('run lookup by objective', () => {
 // ---- R14
 
 test('pernix skill loaded first', () => {
-  for (const md of [F, C]) has(section(md, 'Load first'), 'the `pernix` skill', 'reach, claim, items, docs, threads, gates, doorbell and exit codes', 'names only the commands each step runs')
+  for (const md of [F, C]) has(section(md, 'Load first'), 'the `pernix` skill', 'reach, claim, items, docs, threads, project, gates, doorbell and exit codes', 'names only the commands each step runs')
 })
 
 test('exit codes match exit.rs families', () => {
@@ -1023,9 +1024,20 @@ const GUARDS = {
   'thread reply': { file: 'threads.rs', who: /C::Reply \{ thread, post \} => \{[\s\S]*?Plan::Reply/, grants: ['FM', 'AS', 'RV', 'QA'], none: /Role::/ },
   // The opener or H: the manual resolves only threads it opened ('foreman resolves only threads it opened').
   'thread resolve': { file: 'threads.rs', who: /!by\.roles\.contains\(Role::H\) && \(by\.aref\.is_none\(\) \|\| by\.aref != author\)/, grants: ['FM'] },
+  // Project store (manuals-project-store DD10 role rows): `path` = source outside crates/pernix-rules, rolesIn skipped.
+  'project ruling add': { file: 'project.rs', who: /C::AddRuling \{ \.\. \} => \(false, Action::AddRuling\),[\s\S]*?if !roles\.contains\(Role::FM\)/ },
+  'project context add': { file: 'project.rs', who: /C::AddContext \{ \.\. \} \| C::RemoveContext \{ \.\. \} => \(false, Action::EditContext\),[\s\S]*?if !roles\.contains\(Role::FM\)/ },
+  'project context rm': { file: 'project.rs', who: /C::AddContext \{ \.\. \} \| C::RemoveContext \{ \.\. \} => \(false, Action::EditContext\),[\s\S]*?if !roles\.contains\(Role::FM\)/ },
+  'project charter edit': { file: 'project.rs', who: /C::SaveCharter \{ \.\. \} => \(true, Action::EditCharter\),[\s\S]*?if human_only && !roles\.contains\(Role::H\)/ },
+  'project ruling retire': { file: 'project.rs', who: /C::RetireRuling \{ \.\. \} => \(true, Action::RetireRuling\),[\s\S]*?if human_only && !roles\.contains\(Role::H\)/ },
+  'migrate': { path: 'crates/pernix-api/src/migrate.rs', who: /who\?\.human_only\(Action::Create\)/, grants: ['H'] },
+  'pr grant-merge': { file: 'pr.rs', who: /C::GrantMerge => \(Action::GrantMerge, Role::\w+, true\)/ },
+  'pr revoke-merge': { file: 'pr.rs', who: /C::RevokeMerge => \(Action::RevokeMerge, Role::\w+, true\)/ },
+  'item edit': { file: 'fields.rs', who: /C::EditType \{ ty \} => \{\s*planning_only\(item, Field::Type\)\?;\s*allow\(by, \w+/ },
 }
 // Forms that change no item: local Orca and git work, reads, the daemon and the watch.
-const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'worker dispose', 'worker sweep', 'worker rm-worktree']
+const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'worker dispose', 'worker sweep', 'worker rm-worktree',
+  'project show', 'project charter', 'project rulings', 'project context', 'project history']
 
 const ROLE_TABLE = [
   // Foreman
@@ -1058,6 +1070,16 @@ const ROLE_TABLE = [
   // Named under Never: the rules refuse the foreman.
   ['F', '!FM', 'item auto-approve', 'planned'],
   ['F', '!FM', 'item auto-merge', 'planned'],
+  // Project store and human-only list (manuals-project-store R10.4); `-`: no stage guard.
+  ['F', 'FM', 'project ruling add --project <x> --quote ""', '-'],
+  ['F', 'FM', 'project context add', '-'],
+  ['F', 'FM', 'project context rm', '-'],
+  ['F', '!FM', 'project charter edit', '-'],
+  ['F', '!FM', 'project ruling retire', '-'],
+  ['F', '!FM', 'migrate', '-'],
+  ['F', '!FM', 'pr grant-merge', '-'],
+  ['F', '!FM', 'pr revoke-merge', '-'],
+  ['F', 'FM', 'item edit <x> --type one-off', '-'],
   // Coordinator
   ['C', 'AS', 'doc upload <x> <x> <x>', 'specifying'],
   ['C', 'AS', 'doc submit <x> <x>', 'specifying'],
@@ -1122,11 +1144,11 @@ test('role table: each command allowed for its role and status', () => {
     }
     const g = GUARDS[key]
     assert.ok(g, `${label}: no guard for ${key}`)
-    const src = RULES_SRC(g.file)
+    const src = g.path ? read(g.path) : RULES_SRC(g.file)
     const hits = [...src.matchAll(new RegExp(g.who.source, 'g'))].map((x) => x[0])
-    assert.ok(hits.length > 0, `${label}: rule text ${g.who} not in ${g.file}`)
+    assert.ok(hits.length > 0, `${label}: rule text ${g.who} not in ${g.path ?? g.file}`)
     if (g.none) for (const h of hits) assert.ok(!g.none.test(h), `${label}: ${g.file} now checks a role: ${h}`)
-    const granted = new Set([...(g.grants ?? []), ...hits.flatMap((h) => [...rolesIn(g.file, h)])])
+    const granted = new Set([...(g.grants ?? []), ...(g.path ? [] : hits.flatMap((h) => [...rolesIn(g.file, h)]))])
     if (role.startsWith('!')) assert.ok(!granted.has(role.slice(1)), `${label}: ${g.file} allows ${role.slice(1)}`)
     else assert.ok(granted.has(role), `${label}: ${g.file} allows ${[...granted].join('|')}`)
     if (g.stage) {
@@ -1193,4 +1215,111 @@ test('until merge gates the merge, not the start', () => {
     assert.doesNotMatch(s, /start condition[^\n]*merge/)
   }
   has(section(F, 'Spec sizing and breakdown'), 'an open `--until merge` edge does not block the start')
+})
+
+// ---- manuals-project-store (F)
+
+const PROJECT_DATA = () => section(F, 'Project data')
+
+test('foreman reads project data per item', () => {
+  inOrder(F, '## Board state', '## Project data', '## Spec sizing and breakdown')
+  has(PROJECT_DATA(), "the `pernix` skill, Project", "`<key>` = the item's `project` in `pernix item show <id> --json`", 'never from memory', 'no doorbell',
+    'Doc gate, PR verdict, start, thread decision, answer to C: `pernix project rulings --project <key> --json`', '`pernix project charter --project <key>`', '`pernix project context --project <key>`',
+    'exit 18 -> say project data was unknown in any verdict')
+})
+
+test('gates read against project rulings and charter', () => {
+  has(section(F, 'Gates'), "read the doc against the item's description, earlier approved docs, the item's rulings, the active project rulings and the charter")
+})
+
+test('standing human ruling defined', () => {
+  has(section(F, 'Reaching the human'), "or a reversal of a standing human ruling (an active project ruling or a ruling in the item's history).\n" + PRODUCT_CHANGE)
+})
+
+test('charter conflict goes to the human', () => {
+  has(PROJECT_DATA(), '- Charter conflict shown -> a thread to the human. Never resolve it.')
+})
+
+test('rulings recorded by scope', () => {
+  has(section(F, 'Watch lines').match(/^- `thread-open`.*$/m)[0], 'a decision -> `pernix item ruling <id> --quote "<verbatim>"`, or [Project data](#project-data) when it outlasts the item; act on it')
+  has(PROJECT_DATA(), 'Ruling that outlasts items: `pernix project ruling add --project <key> --quote "<verbatim>" --key <k>`', "`--item <id>` when given on that item's thread, none in a human-started turn",
+    'Already active -> skip.', 'Contradicts an active one -> record it, quote the old one on the topic thread, ask the human whether to retire it, act on neither point until answered.')
+  // DD5: `--quote` follows `--project` on every ruling add (role table prefix match).
+  for (const cmd of pernixCommands(F).filter((c) => c.startsWith('project ruling add'))) assert.ok(cmd.startsWith('project ruling add --project <x> --quote ""'), cmd)
+})
+
+test('context add and rm', () => {
+  has(PROJECT_DATA(), '`pernix project context add`', '`pernix project context rm`')
+})
+
+test('foreman.md holds only the run id', () => {
+  const board = section(F, 'Board state')
+  const block = board.match(/^ *```markdown\n([\s\S]*?)^ *```$/m)[1]
+  assert.equal(block.replace(/^ +/gm, ''), '# Pernix foreman\nforeman run: <run id>\n')
+  has(board, 'Nothing else: no charter, ruling, item, spawn or plan state.')
+  assert.doesNotMatch(board, /charter: <|## Standing rulings/)
+  for (const step of ['3. ', '4. ']) has(section(F, 'First action').split('\n').find((l) => l.startsWith(step)), '`.pernix-foreman/foreman.md` (keep its other lines)')
+})
+
+test('legacy foreman.md lines copied once, never edited', () => {
+  const legacy = PROJECT_DATA().slice(PROJECT_DATA().indexOf('- Legacy'))
+  inOrder(legacy, '`charter: <path>`', '## Standing rulings', 'never edit or delete them', 'counts as active', '`pernix item list --json`', 'several -> ask the human on one `--needs-reply` thread', 'none -> nothing this wake',
+    'rulings --project <key> --all --json', 'active or retired -> copied, skip', '--given <date>T00:00:00Z', 'no date -> no `--given`', 'original date unknown', '`charter:` line', 'save that file as the charter')
+  // DD4 gate condition: compare after trimming outer whitespace; add the trimmed text.
+  has(legacy, 'Trim outer whitespace of the quote and of each `quote` in `pernix project rulings --project <key> --all --json`, then compare', 'add the trimmed text, inside unchanged')
+  for (const [name, re] of [['First action', /^2\. .*$/m], ['Resume', /^ {2}2\. .*$/m]]) has(section(F, name).match(re)[0], 'Legacy lines: [Project data](#project-data).')
+})
+
+const HUMAN_ONLY = ['pernix project charter edit', 'pernix project ruling retire', 'pernix migrate', 'pernix pr grant-merge', 'pernix pr revoke-merge', 'pernix item auto-approve', 'pernix item auto-merge', 'pernix item skips']
+
+test('human-only actions listed and never run', () => {
+  const bullet = section(F, 'Reaching the human').match(/^- Human only, never run them: .*$/m)[0]
+  has(bullet, '`orca repo add`', 'a restart', 'a Windows run', ...HUMAN_ONLY.slice(0, 5).map((c) => `\`${c}\``), 'the [Gates](#gates) Auto Approve, Auto Merge and skips commands', 'upgrading `pernix` and `pernixd`')
+  has(section(F, 'Reaching the human'), 'For a human-only action, also open')
+  const S = read('pernix/skills/pernix/SKILL.md')
+  for (const [k, md] of Object.entries({ F, C, S })) {
+    for (const l of md.split('\n').filter((x) => HUMAN_ONLY.some((c) => new RegExp(`${c}(?![\\w-])`).test(x)))) assert.match(l, /\bNever\b|human only/i, `${k}: ${l}`)
+  }
+})
+
+test('merge read right before gh pr merge', () => {
+  inOrder(section(F, 'PR verdict'), '`gh pr merge <n> --squash`', 'Right before it', '`pernix item show <id> --json` again', '`autoMerge` false and `pr.permission` null -> no merge',
+    "that read fails, is refused or does not parse -> no merge, say so on the item's thread")
+})
+
+test('auto values read only from item json', () => {
+  for (const [k, md] of Object.entries(MANUALS)) {
+    for (const name of md.split(/^(?=## )/m)) {
+      for (const l of name.split('\n').filter((x) => /autoApprove|autoMerge/.test(x))) {
+        assert.ok(l.includes('pernix item show <id> --json') || name.includes('pernix item show <id> --json'), `${k}: ${l}`)
+        assert.ok(!l.includes('pernix item list'), `${k}: ${l}`)
+      }
+    }
+  }
+})
+
+test('create and retype refusals stated', () => {
+  // Size ruling O4: the rule text is in the pernix skill, Items; F keeps one trigger + pointer line per rule.
+  const board = section(F, 'Board state')
+  has(board, "- Never pass `--auto-approve` or `--auto-merge` to `pernix item create`: exit 10, the `pernix` skill, Items; name the asked value on the new item's thread.",
+    '- `pernix item edit <id> --type one-off` exit 10 naming `SetAutoApprove` or `SetAutoMerge`: the `pernix` skill, Items.')
+  const items = read('pernix/skills/pernix/SKILL.md').match(/^## Items\n([\s\S]*?)^## /m)[1]
+  has(items, 'Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on the new item\'s thread.')
+  // DD6, from fields.rs EditType: any own value of either field, on, off or none; One-Off -> Spec never refused that way.
+  has(items, '- On a Spec with any own Auto Approve or Auto Merge value (on, off or none), `pernix item edit <id> --type one-off` exits 10 naming `SetAutoApprove` or `SetAutoMerge`: the human set it.',
+    "Keep the type, tell the human on the item's thread, wait. One-Off to Spec is never refused that way.")
+  has(read('crates/pernix-rules/src/fields.rs'), 'item.ty == ItemType::Spec\n                && *ty == ItemType::OneOff\n                && (item.auto_approve.is_some() || item.auto_merge.is_some())')
+})
+
+test('pending doc picked up by the start sweep', () => {
+  inOrder(section(F, 'Starting items'), 'The sweep also takes entries with a `waiting-foreman` flag and a `pending-review` gate: `pernix item show <id> --json`, each pending doc now in `autoApprove` -> [Gates](#gates).',
+    '`autoApprove` can change with no watch line.', 'Run the start sweep on `created` and `status` lines')
+})
+
+test('pernix and pernixd upgraded together', () => {
+  has(section(F, 'Reaching the human'), '- `pernix item list --json` or any `pernix` command exit 4: the `pernix` skill, Exit codes; a thread asking the human to upgrade `pernix` and `pernixd` together. No retry, no install.')
+  has(read('pernix/skills/pernix/SKILL.md'), '| 4 | protocol | CLI and daemon protocols differ: upgrade `pernix` and `pernixd` together; stop and report |')
+  const lines = F.split('\n').filter((l) => /upgrad/i.test(l))
+  assert.ok(lines.length >= 2)
+  for (const l of lines) has(l, '`pernix`', '`pernixd`')
 })
