@@ -86,6 +86,11 @@ function heartbeatText(a: AssignmentView, now: number) {
   return `${hhmm(hb)}, ${ago(hb, now)}`;
 }
 
+const pushText = (a: AssignmentView, now: number) => {
+  const sha = a.lastPushed?.slice(0, 7) ?? "—";
+  return a.lastPushed && a.pushedAt != null ? `${sha} · ${ago(a.pushedAt, now)}` : sha;
+};
+
 export function AssignTab(props: PartProps) {
   const v = props.view;
   const { system } = useLive();
@@ -133,7 +138,7 @@ export function AssignTab(props: PartProps) {
             <Kv k="Started">{dayTimeText(open.a.started)}</Kv>
             <Kv k="Heartbeat">{heartbeatText(open.a, now)}</Kv>
             <Kv k="Last push" mono>
-              {open.a.lastPushed?.slice(0, 7) ?? "—"}
+              {pushText(open.a, now)}
             </Kv>
           </dl>
         </Panel>
@@ -164,7 +169,7 @@ export function AssignTab(props: PartProps) {
                     <td>{dayTimeText(a.started)}</td>
                     <td>{a.end ? dayTimeText(a.end.at) : "—"}</td>
                     <td class="px-assign__end">{endText(a.end)}</td>
-                    <td class="px-assign__mono">{a.lastPushed?.slice(0, 7) ?? "—"}</td>
+                    <td class="px-assign__mono">{pushText(a, now)}</td>
                   </tr>
                 ))}
               </tbody>

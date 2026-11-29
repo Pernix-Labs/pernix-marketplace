@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 40960;
+export const ENTRY_BUDGET = 41085;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -21,30 +21,31 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): /items/:id/edit 64538 -> 64593.
  * docs/specs/2026-11-28-project-store task 2 (entry +34 B for 4 action texts): /board 41222 -> 41253, /items/new and /items/:id/edit 64593 -> 64632, /needs-you 47179 -> 47207, /project 48134 -> 48163, /system 50839 -> 50866.
  * Caps raised by docs/specs/2026-11-29-auto-approve-default task 4 are listed in its commit body.
+ * Caps added or raised by docs/specs/2026-11-29-web-w5 are logged in its closeout, section 2.2.
  */
 export const ROUTE_CAPS = {
-  "/board": 41257,
-  "/items/:id": 60801,
-  "/items/new": 64939,
-  "/items/:id/edit": 64939,
-  "/items/:id/threads": 67475,
-  "/items/:id/threads+compose": 72276,
-  "/items/:id+stage": 65361,
-  "/items/:id/docs": 64384,
-  "/items/:id/reports": 63782,
-  "/items/:id/attachments/:at": 71022,
-  "/items/:id/attachments/:at+note": 76024,
-  "/needs-you": 47210,
-  "/project": 48172,
-  "/system": 51101,
-  "/items/:id/assignments": 65920,
+  "/board": 41416,
+  "/items/:id": 61118,
+  "/items/new": 65203,
+  "/items/:id/edit": 65203,
+  "/items/:id/threads": 67780,
+  "/items/:id/threads+compose": 72588,
+  "/items/:id+stage": 65687,
+  "/items/:id/docs": 64716,
+  "/items/:id/reports": 64106,
+  "/items/:id/attachments/:at": 71340,
+  "/items/:id/attachments/:at+note": 76351,
+  "/needs-you": 47375,
+  "/project": 53823,
+  "/system": 51328,
+  "/items/:id/assignments": 66465,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
 // docs/specs/2026-11-28-project-store task 2 (chunk-hash churn): FormPage.tsx 23704 -> 23709, AssignTab.tsx 9492 -> 9496.
 export const CAPS = {
-  "src/form/FormPage.tsx": 24013,
-  "src/item/ItemPage.tsx": 17333,
+  "src/form/FormPage.tsx": 24118,
+  "src/item/ItemPage.tsx": 17400,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
   "src/threads/ThreadsTab.tsx": 11853,
@@ -56,15 +57,18 @@ export const CAPS = {
   "src/annotate/AnnotateView.tsx": 15157,
   "src/annotate/NoteEditor.tsx": 7469,
   "src/item/stages.tsx": 4677,
-  "src/item/approvals.tsx": 3282,
-  "src/item/confirm.tsx": 3167,
+  "src/item/approvals.tsx": 3284,
+  "src/item/confirm.tsx": 4998,
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 1228,
-  "src/needs/NeedsPage.tsx": 6287,
-  "src/project/ProjectPage.tsx": 7246,
-  "src/system/SystemPage.tsx": 10175,
-  "src/assign/AssignTab.tsx": 9555,
+  "src/needs/NeedsPage.tsx": 6290,
+  "src/project/ProjectPage.tsx": 12744,
+  "src/project/CharterEditor.tsx": 5209,
+  "src/project/dialogs.tsx": 3511,
+  "src/project/History.tsx": 891,
+  "src/system/SystemPage.tsx": 10243,
+  "src/assign/AssignTab.tsx": 9615,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {

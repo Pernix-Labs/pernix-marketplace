@@ -11,9 +11,7 @@ export function DocPips({
   return (
     <span class="px-pips" role="img" aria-label={label}>
       {gates.map((g, i) => (
-        <span key={"RDT"[i]} class={`px-pip px-pip--${g}`}>
-          {"RDT"[i]}
-        </span>
+        <span key={"RDT"[i]} class={`px-pip px-pip--${g}`} data-i={"RDT"[i]} aria-hidden="true" />
       ))}
     </span>
   );

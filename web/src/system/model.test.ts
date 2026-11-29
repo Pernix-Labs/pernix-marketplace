@@ -130,6 +130,29 @@ describe("orcaText", () => {
         .read.v,
     ).toBe("Never");
   });
+  test("R4.2, R4.3: socket path and terminals with items, present and absent, every state", () => {
+    const sock = "/scratch/orca.sock";
+    const want = {
+      connected: ["Answering", "14 · 5 with Pernix items"],
+      degraded: ["Answering", "14 · 5 with Pernix items"],
+      unsupported: ["Answering", "14 · 5 with Pernix items"],
+      unavailable: ["No answer since 14:31", "Unknown"],
+    } as const;
+    for (const [k, [socket, terminals]] of Object.entries(want)) {
+      const state = ORCA_STATES[k as keyof typeof want];
+      const t = orcaText(
+        { ...systemHealthy.orca, state, socket: sock, terminalsWithItems: 5 },
+        NOW,
+      );
+      expect(t.socket.v).toBe(`${sock} · ${socket}`);
+      expect(t.socket.mono).toBe(true);
+      expect(t.terminals).toBe(terminals);
+      const bare = o(state);
+      expect(bare.socket.v).toBe(socket);
+      expect(bare.socket.mono).toBe(false);
+      expect(bare.terminals).toBe(k === "unavailable" ? "Unknown" : "14");
+    }
+  });
 });
 
 describe("sections", () => {

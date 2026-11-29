@@ -1,0 +1,47 @@
+import type { ComponentChildren } from "preact";
+import type { ContextView } from "../api";
+import { webLink } from "./text";
+
+function Target({ c }: { c: ContextView }) {
+  if (c.path !== undefined) return <code class="px-proj__mono">{c.path}</code>;
+  const href = webLink(c.link);
+  return href ? (
+    <a class="px-proj__mono" href={href} target="_blank" rel="noopener noreferrer">
+      {c.link}
+    </a>
+  ) : (
+    <span class="px-proj__mono">{c.link}</span>
+  );
+}
+
+export function Context({
+  context,
+  add,
+  remove,
+}: {
+  context: ContextView[];
+  add?: ComponentChildren;
+  remove?: (c: ContextView) => ComponentChildren;
+}) {
+  return (
+    <section class="px-proj__card" aria-labelledby="px-proj-context">
+      <h2 id="px-proj-context" class="px-proj__title">
+        Context
+      </h2>
+      {context.length ? (
+        <ul class="px-proj__rows">
+          {context.map((c) => (
+            <li key={c.id} class="px-proj__row">
+              <Target c={c} />
+              <p class="px-proj__why">{c.why}</p>
+              {remove?.(c)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="px-proj__meta">No context yet.</p>
+      )}
+      {add}
+    </section>
+  );
+}

@@ -1,6 +1,15 @@
 import type { AssigneeView, LivenessState } from "../api";
 import { Avatar, LOGOS } from "./Avatar";
 
+/** The assignee's visible text; board cards speak it too. */
+export function assigneeName(a: AssigneeView) {
+  if (a === "human") return "You";
+  if (a === "none") return "Unassigned";
+  const { agent, model } = a.agent;
+  // A logo already names the agent, so it shows the model only.
+  return LOGOS.has(agent) ? model : `${agent} · ${model}`;
+}
+
 export function Assignee({
   assignee,
   full,
@@ -12,16 +21,13 @@ export function Assignee({
 }) {
   const size = full ? "md" : "sm";
   let avatar = <Avatar name="" size={size} empty />;
-  let name = "Unassigned";
+  const name = assigneeName(assignee);
   let detail: string | undefined;
   if (assignee === "human") {
     avatar = <Avatar name="You" size={size} />;
-    name = "You";
   } else if (assignee !== "none") {
-    const { agent, model, handle } = assignee.agent;
+    const { agent, handle } = assignee.agent;
     avatar = <Avatar name={agent} size={size} agent={agent} />;
-    // A logo already names the agent, so it shows the model only.
-    name = LOGOS.has(agent) ? model : `${agent} · ${model}`;
     detail = handle;
   }
   const none = assignee === "none" ? " px-assignee--none" : "";

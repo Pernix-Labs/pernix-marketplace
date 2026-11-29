@@ -50,6 +50,8 @@ export function openStream(
       h.onResync();
       return;
     }
+    if (f.event === "project")
+      return dispatchEvent(new MessageEvent("px-project", { data: f.data }));
     if (f.event !== "ev") return;
     let e: EventView;
     try {

@@ -2,7 +2,7 @@ import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { item, restoreRefusal, tamperedItem } from "../../e2e/fake/fixtures";
-import type { ItemView } from "../api";
+import type { DagCoordView, ItemView } from "../api";
 import type { Result } from "../client/http";
 import { sealView } from "./seal";
 
@@ -15,7 +15,8 @@ const H = vi.hoisted(() => ({
 
 vi.mock("preact/hooks", async (orig) => ({
   ...(await orig<typeof import("preact/hooks")>()),
-  useState: (init: unknown) => [typeof init === "string" ? H.reason : init, () => {}],
+  // Confirm's reason starts "", so only it reads H.reason; other state keeps its initial value.
+  useState: (init: unknown) => [init === "" ? H.reason : init, () => {}],
   useRef: (init: unknown) => ({ current: init }),
   useLayoutEffect: () => {},
   useId: () => "id",
@@ -44,7 +45,7 @@ vi.mock("../client/seal", () => ({
 }));
 
 const { Confirm, initialFocus } = await import("./ConfirmDialog");
-const { ConfirmAction, opening } = await import("./confirm");
+const { ConfirmAction, dagText, opening } = await import("./confirm");
 
 const ID = "it_0123456789";
 const v = (o: Partial<ItemView> = {}): ItemView => ({ ...item(ID), title: "Watch", ...o });
@@ -175,6 +176,13 @@ describe("confirm enabled", () => {
     expect(disabled("x")).toBe(true);
     expect(parts({ ...base }).html).toContain("Shared reconnect hint.");
   });
+  test("local-only confirm stays enabled offline, with no reconnect hint (P2)", () => {
+    H.writable = false;
+    const p = parts({ ...base, local: true });
+    expect(p.main.disabled).toBe(false);
+    expect(p.html).not.toContain("Shared reconnect hint.");
+    expect(parts({ ...base, local: true, busy: true }).main.disabled).toBe(true);
+  });
   test("passes the raw reason; no reason for Approve merge", () => {
     const onConfirm = vi.fn();
     H.reason = " why ";
@@ -296,5 +304,131 @@ describe("restore", () => {
     H.reply = refused("not-tampered");
     expect(await a()).toEqual({ ok: true });
     expect(H.sent[0].key).toBe(H.sent[1].key);
+  });
+});
+
+describe("DAG override (D9)", () => {
+  const coord = (c: string, o: Partial<DagCoordView> = {}): DagCoordView => ({
+    coord: c,
+    title: `Task ${c}`,
+    state: "escalated",
+    round: 3,
+    verdict: null,
+    rework: 2,
+    task: `task_${c}`,
+    reworkTask: null,
+    removed: false,
+    escalatedAt: 1,
+    ...o,
+  });
+  const dagged = (coords: DagCoordView[]) =>
+    v({
+      type: "spec",
+      status: "in-progress",
+      dag: { from: null, at: 1, approved: 0, total: coords.length, lost: [], coords },
+    });
+  const several = dagged([
+    coord("1"),
+    coord("2", { escalatedAt: null, state: "approved" }),
+    coord("3", { removed: true }),
+    coord("4"),
+  ]);
+  const inner = (view: ItemView, onConfirm = vi.fn()) => {
+    const n = ConfirmAction({ kind: "dag", view, stage: null, ...io, onConfirm }) as VNode;
+    const c = (n.type as (p: unknown) => VNode<Parameters<typeof Confirm>[0]>)(n.props);
+    return { c: c.props, ...parts(c.props) };
+  };
+  test("copy, reason field and one radio per escalated, live coord in document order", () => {
+    const s = text(<ConfirmAction kind="dag" view={several} stage={null} {...io} />);
+    expect(s).toContain("Override the DAG cap?");
+    expect(s).toContain("Reason");
+    expect(s.match(/\d · Task \d/g)).toEqual(["1 · Task 1", "4 · Task 4"]);
+  });
+  test("several coords: none chosen, Confirm disabled even with a reason", () => {
+    H.reason = "why";
+    const { c, main } = inner(several);
+    expect(c.blocked).toBe(true);
+    expect(main.disabled).toBe(true);
+    expect(
+      renderToString(<ConfirmAction kind="dag" view={several} stage={null} {...io} />),
+    ).not.toContain("checked");
+  });
+  test("one coord preselected; blank reason keeps Confirm disabled; sends reason and coord", () => {
+    const one = dagged([coord("1", { escalatedAt: null }), coord("2")]);
+    H.reason = "  ";
+    expect(inner(one).main.disabled).toBe(true);
+    H.reason = "why";
+    const onConfirm = vi.fn();
+    const { main } = inner(one, onConfirm);
+    expect(main.disabled).toBe(false);
+    main.onClick();
+    expect(onConfirm).toHaveBeenCalledWith("why", "2");
+  });
+  test("opening sends the dag override with the trimmed reason; one key per opening", async () => {
+    H.reply = { ok: false, fail: { type: "network" } };
+    const a = opening("dag", ID);
+    expect(await a(" why ", "5")).toEqual({ ok: false, error: "Couldn't override. Try again." });
+    await a(" why ", "5");
+    expect(H.sent.map((x) => x.body)).toEqual([
+      { kind: "dag", override: { coord: "5", reason: "why" } },
+      { kind: "dag", override: { coord: "5", reason: "why" } },
+    ]);
+    expect(H.sent[0].key).toBe(H.sent[1].key);
+  });
+  test("dagText per refusal; others use the daemon message", () => {
+    const at = new Date(2026, 10, 29, 9, 5).getTime();
+    expect(dagText({ "not-escalated": { coord: "1" } }, "m")).toBe(
+      "This task no longer needs an override.",
+    );
+    expect(dagText({ busy: { until: at } }, "m")).toBe(
+      "Another change is in progress until 09:05. Try again then.",
+    );
+    expect(dagText({ "coord-removed": { coord: "1" } }, "m")).toBe(
+      "This task was removed from the plan.",
+    );
+    expect(dagText("plan-changed", "daemon says")).toBe("daemon says");
+    expect(dagText({ "unknown-coord": { coord: "9" } }, "daemon says")).toBe("daemon says");
+  });
+  test("opening: dag refusal through dagText, other rules through ruleText", async () => {
+    const refuse = (rule: unknown) => ({
+      ok: false,
+      fail: { type: "api", status: 409, error: { kind: "rule", detail: { rule }, message: "m" } },
+    });
+    H.reply = refuse({ dag: { "coord-removed": { coord: "1" } } });
+    expect(await opening("dag", ID)("why", "1")).toEqual({
+      ok: false,
+      error: "This task was removed from the plan.",
+    });
+    H.reply = refuse("item-terminal");
+    expect(await opening("dag", ID)("why", "1")).toEqual({
+      ok: false,
+      error: "This item is read-only.",
+    });
+  });
+});
+
+describe("Take back merge approval (D10)", () => {
+  test("copy", () => {
+    const s = text(<ConfirmAction kind="revoke" view={v()} stage={null} {...io} />);
+    expect(s).toContain("Take back merge approval?");
+    expect(s).toContain(`${ID} “Watch”: the foreman won't merge until you approve again.`);
+  });
+  test("sends revoke-merge; refusal through ruleText", async () => {
+    H.reply = {
+      ok: false,
+      fail: {
+        type: "api",
+        status: 409,
+        error: {
+          kind: "rule",
+          detail: { rule: { "already-merged": { action: "revoke-merge" } } },
+          message: "m",
+        },
+      },
+    };
+    const r = await opening("revoke", ID)();
+    expect(H.sent.map((x) => x.body)).toEqual([{ kind: "revoke-merge" }]);
+    expect(r.ok).toBe(false);
+    expect(r).not.toEqual({ ok: false, error: "m" });
   });
 });

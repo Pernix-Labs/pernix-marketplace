@@ -15,11 +15,7 @@ export function Avatar({
   const cls = `px-avatar px-avatar--${size}`;
   if (empty) return <span class={`${cls} px-avatar--empty`} aria-hidden="true" />;
   if (agent === undefined)
-    return (
-      <span class={cls} role="img" aria-label={name}>
-        {name.charAt(0).toUpperCase()}
-      </span>
-    );
+    return <span class={cls} role="img" aria-label={name} data-i={name.charAt(0).toUpperCase()} />;
   // opencode is a monochrome mark masked in CSS so it follows ink in both themes.
   if (agent === "opencode")
     return (
@@ -32,8 +28,7 @@ export function Avatar({
       class={`${cls} px-avatar--agent px-avatar--${agent === "codex" ? "codex" : "other"}`}
       role="img"
       aria-label={name}
-    >
-      {agent.charAt(0).toUpperCase()}
-    </span>
+      data-i={agent.charAt(0).toUpperCase()}
+    />
   );
 }

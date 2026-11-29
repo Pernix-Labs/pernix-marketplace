@@ -144,7 +144,9 @@ export function beginMove(id: string, from: Status, seed?: Seed): Gesture {
 
   function readPath() {
     // shortcut: one read per event, the latest wins; coalesce if bursts of events show up in perf.
+    // Once the gesture sends, its own move's `ev` must not read again (D15).
     const read = () => {
+      if (g.failed || s.sends.size) return;
       const p: Promise<void> = loadTargets(id, from).then((t) => {
         if (p !== s.reading || g.failed || g.closed) return;
         g.targets = t?.targets ?? null;
@@ -157,12 +159,8 @@ export function beginMove(id: string, from: Status, seed?: Seed): Gesture {
       });
       s.reading = p;
     };
-    const offEv = subscribe((e) => {
-      if (e.id.item === id && !g.failed) read();
-    });
-    const offResync = onResync(() => {
-      if (!g.failed) read();
-    });
+    const offEv = subscribe((e) => e.id.item === id && read());
+    const offResync = onResync(read);
     off = () => {
       offEv();
       offResync();

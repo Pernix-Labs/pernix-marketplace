@@ -3,7 +3,7 @@ import type { BoardEntry, DocKind, FlagKind } from "../api";
 import { Link } from "../router";
 import { docLabel, flagLabel, gateLabel, statusLabel, typeLabel } from "../text/labels";
 import { age } from "../time";
-import { Assignee } from "../ui/Assignee";
+import { Assignee, assigneeName } from "../ui/Assignee";
 import { DocPips } from "../ui/DocPips";
 import { FlagChip } from "../ui/FlagChip";
 import { Icon } from "../ui/Icon";
@@ -34,16 +34,27 @@ export type CardProps = {
 export const sortedFlags = (e: BoardEntry) =>
   [...e.flags].sort((a, b) => SEVERITY.indexOf(a.kind) - SEVERITY.indexOf(b.kind));
 
-export function cardName(e: BoardEntry): string {
+const pips = (e: BoardEntry) =>
+  e.type === "spec" && e.gates
+    ? e.gates.map((g, i) => `${docLabel(KINDS[i])} ${gateLabel(g)}`).join(", ")
+    : "";
+
+/** Visible text in reading order (WCAG 2.5.3), then status and liveness (R14.1). */
+export function cardName(e: BoardEntry, now: number): string {
   if (e.error !== null) return `${e.id}, Can't read this item`;
   return [
     e.id,
+    typeLabel(e.type),
     e.title,
+    ...sortedFlags(e).map((f) => `${flagLabel(f.kind)} ${age(f.raisedAt, now)}`),
+    assigneeName(e.assignee),
+    pips(e),
     statusLabel(e.status),
-    ...sortedFlags(e).map((f) => flagLabel(f.kind)),
     // The Link's aria-label hides the Assignee's sr-only state word (R14.1, DV11).
-    ...(e.liveness && e.liveness !== "unknown" ? [e.liveness] : []),
-  ].join(", ");
+    e.liveness !== "unknown" && e.liveness,
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
 
 function CardView({ entry: e, now }: CardProps) {
@@ -54,7 +65,7 @@ function CardView({ entry: e, now }: CardProps) {
         href={href}
         class="px-card px-card--error"
         draggable={false}
-        aria-label={cardName(e)}
+        aria-label={cardName(e, now)}
         onPointerEnter={prefetch}
         onFocus={prefetch}
       >
@@ -75,7 +86,7 @@ function CardView({ entry: e, now }: CardProps) {
         terminal ? "px-card px-card--readonly" : movable ? "px-card px-card--movable" : "px-card"
       }
       draggable={false}
-      aria-label={cardName(e)}
+      aria-label={cardName(e, now)}
       aria-describedby={movable ? MOVE_HINT_ID : undefined}
       data-id={e.id}
       data-status={e.status}
@@ -83,32 +94,28 @@ function CardView({ entry: e, now }: CardProps) {
       onFocus={prefetch}
       onKeyDown={movable ? cardKeyDown : undefined}
     >
+      {/* The {" "} text nodes split words for name-vs-text checks; flex layout drops them. */}
       <span class="px-card__top">
-        <span class="px-card__id">{e.id}</span>
+        <span class="px-card__id">{e.id}</span>{" "}
         {terminal && e.seal === "match" && <Icon name="seal" />}
         <TypeChip type={e.type} label={typeLabel(e.type)} />
-      </span>
-      <span class="px-card__title">{e.title}</span>
+      </span>{" "}
+      <span class="px-card__title">{e.title}</span>{" "}
       {flags.length > 0 && (
         <span class="px-card__flags">
           {flags.map((f) => (
             <FlagChip
               key={f.kind}
               kind={f.kind}
-              label={flagLabel(f.kind)}
-              age={age(f.raisedAt, now)}
+              label={`${flagLabel(f.kind)} `}
+              age={`${age(f.raisedAt, now)} `}
             />
           ))}
         </span>
-      )}
+      )}{" "}
       <span class="px-card__foot">
         <Assignee assignee={e.assignee} live={e.liveness} />
-        {e.type === "spec" && e.gates && (
-          <DocPips
-            gates={e.gates}
-            label={e.gates.map((g, i) => `${docLabel(KINDS[i])} ${gateLabel(g)}`).join(", ")}
-          />
-        )}
+        {e.type === "spec" && e.gates && <DocPips gates={e.gates} label={pips(e)} />}
       </span>
     </Link>
   );

@@ -2,7 +2,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  max-width: 720px;
+  max-width: 1120px;
   padding: var(--space-6) var(--space-8) 40px;
   min-width: 0;
 }
@@ -71,7 +71,115 @@
 .px-proj__word--muted {
   color: var(--ink-2);
 }
+.px-proj__cols {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: var(--space-6);
+}
+.px-proj__col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+.px-proj__history {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+.px-proj__history > .px-proj__card {
+  align-self: stretch;
+}
+.px-proj__event {
+  margin: 0;
+  font: var(--type-label-13);
+  font-weight: 600;
+}
+.px-proj__details > summary {
+  cursor: pointer;
+  font: var(--type-label-13);
+}
+.px-proj__charter {
+  align-self: stretch;
+  min-width: 0;
+}
+.px-proj__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  align-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.px-proj__row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.px-proj__quote {
+  margin: 0;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--type-body-14);
+}
+.px-proj__why {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--type-label-13);
+}
+.px-proj__plain {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+.px-proj__row > .px-btn {
+  align-self: flex-start;
+}
+.px-proj__editor,
+.px-proj__form,
+.px-proj__conflicts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  align-self: stretch;
+  min-width: 0;
+}
+.px-proj__conflict,
+.px-proj__current {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.px-proj__beside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+.px-proj__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.px-proj__error {
+  margin: 0;
+  color: var(--negative-600);
+  font: var(--type-caption-12);
+}
 @media (max-width: 639.98px) {
+  .px-proj__beside {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .px-proj {
     padding: var(--space-4) 16px 32px;
   }

@@ -160,6 +160,19 @@ test("re-reads on an event for this item only; close unsubscribes", async () => 
   expect(f.reads).toHaveLength(0);
 });
 
+test("no re-read once the gesture sends: its own move's event and resync (D15)", async () => {
+  const g = await loaded();
+  const done = choose(g, "in-progress");
+  await flush();
+  expect(f.sent).toHaveLength(1);
+  emit("it_1"); // the event for this gesture's own move can land before the reply
+  for (const fn of f.resyncs) fn();
+  f.sent[0].res(ok({} as Applied));
+  await done;
+  expect(f.reads).toHaveLength(0);
+  g.close();
+});
+
 test("a drop waits for the first read", async () => {
   const g = beginMove("it_1", "planned");
   const done = choose(g, "in-progress");

@@ -59,7 +59,7 @@ test("Normal: every status column with its count and cards", async ({ fake, page
   }
   const first = b.entries[0];
   await expect(page.locator(`[data-id="${first.id}"]`)).toHaveAccessibleName(
-    new RegExp(`^${first.id}, ${first.title}, ${LABEL[first.status]}`),
+    new RegExp(`^${first.id}, One-Off, ${first.title}, .+, ${LABEL[first.status]}$`),
   );
   await expect(page.locator(".px-fb-count")).toHaveText("24 items");
 });
@@ -255,3 +255,76 @@ test("liveness dot per state on agent cards; none for unknown (R4.1, DV11)", asy
     }
   }
 });
+
+/** One card per assignee kind (claude logo, codex letter, human, none), two with pips, one column. */
+const kinds = () => {
+  const b = boardOf(4);
+  return { ...b, entries: b.entries.map((e) => ({ ...e, status: "planned" as const, flags: [] })) };
+};
+
+test("card name states each fact once; Assignee and DocPips add no text of their own", async ({
+  fake,
+  page,
+}) => {
+  const b = kinds();
+  fake.setBoard(b);
+  await ready(page, fake);
+  const [logo, letter, human, none] = b.entries;
+  const card = (id: string) => page.locator(`.px-card[data-id="${id}"]`);
+  const all = "Requirements Approved, Design Approved, Tasks Approved";
+  const mixed = "Requirements Approved, Design Pending review, Tasks Missing";
+  const want: [string, string, string, string | null][] = [
+    [logo.id, "One-Off", "opus", null],
+    [letter.id, "Spec", "codex · gpt-5", all],
+    [human.id, "One-Off", "You", null],
+    [none.id, "Spec", "Unassigned", mixed],
+  ];
+  for (const [id, type, who, pips] of want) {
+    const e = b.entries.find((x) => x.id === id);
+    const name = [id, type, e?.title, who, pips, "Planned"].filter(Boolean).join(", ");
+    // Exact: no avatar initial, pip letters or label appears twice or at all where it shouldn't.
+    await expect(card(id)).toHaveAccessibleName(name);
+    expect(await card(id).locator(".px-assignee").ariaSnapshot()).toBe(`- text: ${who}`);
+    const p = card(id).locator(".px-pips");
+    if (pips) expect(await p.ariaSnapshot()).toBe(`- img "${pips}"`);
+    else await expect(p).toHaveCount(0);
+  }
+});
+
+for (const scheme of ["light", "dark"] as const)
+  test(`CSS-drawn avatar and pip letters show in forced colors at 200 % (${scheme})`, async ({
+    fake,
+    page,
+  }) => {
+    fake.setBoard(kinds());
+    await page.emulateMedia({ colorScheme: scheme, forcedColors: "active" });
+    await ready(page, fake);
+    // Text-only 200 % (rem/em) and page zoom 200 % (the px type scale).
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+      document.documentElement.style.setProperty("zoom", "2");
+    });
+    const letters = page.locator(".px-card [data-i]");
+    // codex C, You Y, and R D T on each of the two spec cards.
+    await expect(letters).toHaveCount(8);
+    const shown = await letters.evaluateAll((els) =>
+      els.map((el) => {
+        const b = getComputedStyle(el, "::before");
+        const r = el.getBoundingClientRect();
+        return {
+          i: el.getAttribute("data-i"),
+          content: b.content,
+          display: b.display,
+          visibility: b.visibility,
+          ink: b.color !== getComputedStyle(el).backgroundColor,
+          sized: parseFloat(b.fontSize) > 0 && r.width > 0 && r.height > 0,
+          clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+        };
+      }),
+    );
+    for (const s of shown) {
+      expect(s).toMatchObject({ content: `"${s.i}"`, visibility: "visible", ink: true });
+      expect(s).toMatchObject({ sized: true, clipped: false });
+      expect(s.display).not.toBe("none");
+    }
+  });

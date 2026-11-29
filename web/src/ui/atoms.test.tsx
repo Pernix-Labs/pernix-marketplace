@@ -49,13 +49,19 @@ test.each<FlagKind>([
   expect(html).toContain('<span class="px-flag__age">3h</span>');
 });
 
-test("DocPips renders R D T with each gate", () => {
+test("DocPips draws R D T from data-i with each gate", () => {
   const gates: [DocGate, DocGate, DocGate] = ["approved", "pending-review", "missing"];
   const html = renderToString(<DocPips gates={gates} label="Design waits on you" />);
   expect(html).toContain('aria-label="Design waits on you"');
-  expect(html).toContain('<span class="px-pip px-pip--approved">R</span>');
-  expect(html).toContain('<span class="px-pip px-pip--pending-review">D</span>');
-  expect(html).toContain('<span class="px-pip px-pip--missing">T</span>');
+  expect(html).toContain(
+    '<span class="px-pip px-pip--approved" data-i="R" aria-hidden="true"></span>',
+  );
+  expect(html).toContain(
+    '<span class="px-pip px-pip--pending-review" data-i="D" aria-hidden="true"></span>',
+  );
+  expect(html).toContain(
+    '<span class="px-pip px-pip--missing" data-i="T" aria-hidden="true"></span>',
+  );
 });
 
 test.each(["one-off", "spec"] as const)("TypeChip %s", (t) => {
@@ -67,7 +73,7 @@ test.each(["one-off", "spec"] as const)("TypeChip %s", (t) => {
 describe("Avatar", () => {
   test("human keeps the letter circle", () => {
     expect(renderToString(<Avatar name="octo" />)).toBe(
-      '<span class="px-avatar px-avatar--md" role="img" aria-label="octo">O</span>',
+      '<span class="px-avatar px-avatar--md" role="img" aria-label="octo" data-i="O"></span>',
     );
   });
   test.each(["claude", "antigravity"])("%s shows its logo", (a) => {
@@ -82,10 +88,10 @@ describe("Avatar", () => {
   });
   test("codex gets its colour tile, others a neutral tile", () => {
     expect(renderToString(<Avatar name="codex" agent="codex" />)).toMatch(
-      /px-avatar--codex[^>]*>C</,
+      /px-avatar--codex[^>]*data-i="C"/,
     );
     expect(renderToString(<Avatar name="gemini" agent="gemini" />)).toMatch(
-      /px-avatar--other[^>]*>G</,
+      /px-avatar--other[^>]*data-i="G"/,
     );
     expect(renderToString(<Avatar name="x" agent="constructor" />)).toContain("px-avatar--other");
   });
@@ -105,7 +111,7 @@ describe("Assignee", () => {
   test("human is You", () => {
     const html = renderToString(<Assignee assignee="human" />);
     expect(html).toContain(
-      '<span class="px-avatar px-avatar--sm" role="img" aria-label="You">Y</span>',
+      '<span class="px-avatar px-avatar--sm" role="img" aria-label="You" data-i="Y"></span>',
     );
     expect(html).toContain(">You</span>");
   });

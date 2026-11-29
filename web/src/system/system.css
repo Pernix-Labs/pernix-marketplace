@@ -99,7 +99,7 @@
 }
 .px-sys__word--muted,
 .px-sys__v--muted {
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 .px-sys__limitact {
   display: flex;

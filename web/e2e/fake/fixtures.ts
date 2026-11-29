@@ -12,8 +12,10 @@ import type {
   BlobInfo,
   Board,
   BoardEntry,
+  CharterView,
   CiRecState,
   CiStatusView,
+  ContextView,
   DagView,
   DocGate,
   DocKind,
@@ -42,6 +44,9 @@ import type {
   PostView,
   Pre,
   PreFailure,
+  ProjectEventView,
+  ProjectRow,
+  ProjectView,
   PrState,
   PushPolicy,
   Rendered,
@@ -50,6 +55,7 @@ import type {
   Restored,
   RowId,
   RuleError,
+  RulingView,
   SealChanges,
   SealPathView,
   SectionAge,
@@ -748,6 +754,16 @@ export const merging: ItemView = itemFor("pr", {
   flags: [flag.mergePermission],
 });
 
+const prWith = (id: string, permission: number | null, merged: string | null): ItemView =>
+  itemFor("pr", {
+    id,
+    title: "Revoke fixture",
+    pr: { ...(merging.pr as NonNullable<ItemView["pr"]>), permission, merged },
+  });
+export const prGranted = prWith("it_ae00000011", T0, null);
+export const prUnset = prWith("it_ae00000012", null, null);
+export const prMerged = prWith("it_ae00000013", T0, "fedcba9876543210");
+
 export const capped = (status: Status = "code-review"): ItemView => {
   const v = itemFor(status, {
     id: "it_ae00000002",
@@ -1315,6 +1331,13 @@ export const ASSIGN = {
     skips: ["code-review", "qa", "pr"],
   }),
   done: { ...running("it_a55e000009", "working"), status: "done", writable: true },
+  pushed: {
+    ...running("it_a55e00000a", "working"),
+    assignments: [
+      { ...failed, pushedAt: T0 - 20 * HOUR },
+      { ...live("working"), pushedAt: T0 - 5 * 60_000 },
+    ],
+  },
 } satisfies Record<string, ItemView>;
 ASSIGN.done.assignments = [
   failed,
@@ -1345,6 +1368,30 @@ export const dagCapped: ItemView = itemFor("in-progress", {
     })),
   } satisfies DagView,
 });
+
+/** DAG override: coords 1 and 2 escalated, 3 escalated but removed, 4 approved. */
+export const dagTwo: ItemView = {
+  ...dagCapped,
+  id: "it_dac0000003",
+  title: "DAG override fixture",
+  dag: {
+    ...(dagCapped.dag as DagView),
+    approved: 1,
+    total: 3,
+    coords: (["1", "2", "3", "4"] as const).map((coord) => ({
+      coord,
+      title: `Task ${coord}`,
+      state: coord === "4" ? "approved" : "escalated",
+      round: 3,
+      verdict: null,
+      rework: 2,
+      task: `task_${coord}`,
+      reworkTask: null,
+      removed: coord === "3",
+      escalatedAt: coord === "4" ? null : T0,
+    })),
+  },
+};
 
 export const startRefusal = (r: "nothing-held" | "assignment-open" | "actor-not-allowed") => ({
   status: 409,
@@ -1616,6 +1663,14 @@ export const systemHealthy = {
   inProgress: { count: 3, limit: 5 },
 } satisfies SystemStatus;
 
+export const ORCA_SOCKET =
+  "/scratch/orca/runtime-directory-with-a-long-name-for-wrapping/orca.sock";
+export const systemFields = {
+  ...systemHealthy,
+  daemon: { ...systemHealthy.daemon, host: "build-mac" },
+  orca: { ...systemHealthy.orca, socket: ORCA_SOCKET, terminalsWithItems: 5 },
+} satisfies SystemStatus;
+
 export const systemAll = {
   ...systemHealthy,
   sync: { ...systemHealthy.sync, reposScanned: 8, commitsWaiting: 7 },
@@ -1640,4 +1695,70 @@ export const systemProjects = {
     { key: "alpha", name: "Alpha Project" },
     { key: "delta", name: "Delta Project" },
   ],
+} satisfies SystemStatus;
+
+/** W5 project: `?project=` and `ProjectView.project` carry the name (R1.1, D1); the name is key-shaped and differs from the key (R2.5). */
+export const PROJECT_KEY = "sample";
+export const projectRow = { key: PROJECT_KEY, name: "sample-web" } satisfies ProjectRow;
+
+const peId = (tag: string, n: number) => `pe_${tag}${n.toString(16).padStart(9, "0")}`;
+
+export const charterView = (version = 1, o: Partial<CharterView> = {}) =>
+  ({
+    rev: peId("c", version),
+    version,
+    text: `Charter version ${version}`,
+    html: `<p>Charter version ${version}</p>`,
+    by: "human",
+    at: T0 + version * 1000,
+    ...o,
+  }) satisfies CharterView;
+
+export const rulingView = (n = 1, o: Partial<RulingView> = {}) =>
+  ({
+    id: peId("a", n),
+    quote: `Ruling ${n}`,
+    given: T0,
+    source: "ui",
+    by: "human",
+    at: T0 + n * 1000,
+    ...o,
+  }) satisfies RulingView;
+
+export const contextView = (n = 1, o: Partial<ContextView> = {}) =>
+  ({
+    id: peId("b", n),
+    path: `docs/context-${n}.md`,
+    why: `Context ${n}`,
+    by: "human",
+    at: T0 + n * 1000,
+    ...o,
+  }) satisfies ContextView;
+
+export const projectView = (o: Partial<ProjectView> = {}) =>
+  ({
+    project: projectRow.name,
+    charter: charterView(),
+    conflicts: [],
+    rulings: [rulingView()],
+    context: [contextView()],
+    repos: 2,
+    unreadable: [],
+    ...o,
+  }) satisfies ProjectView;
+
+export const projectEvents = (n: number): ProjectEventView[] =>
+  Array.from({ length: n }, (_, i): ProjectEventView => {
+    const k = n - i;
+    const base = { id: peId("e", k), by: "human" as const, at: T0 + k * 1000 };
+    if (k % 3 === 1) return { ...base, kind: "charter-saved", charter: charterView(k) };
+    if (k % 3 === 2) return { ...base, kind: "ruling-added", ruling: rulingView(k) };
+    return { ...base, kind: "context-added", context: contextView(k) };
+  });
+
+/** W5 system with only the key-shaped sample project and one member repo. */
+export const systemSample = {
+  ...systemHealthy,
+  repos: [repoRow("repo-s1", "local-commits-only", { project: projectRow.name, lastPush: null })],
+  projects: [projectRow],
 } satisfies SystemStatus;

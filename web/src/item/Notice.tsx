@@ -92,7 +92,7 @@ export function noticeFor(v: ItemView): NoticeData | null {
     return {
       tone: "warning",
       title: flagReasonText("dag-cap", { dag: v.dag }),
-      body: "The foreman decides whether it gets another round.",
+      body: "You or the foreman decide whether it gets another round.",
     };
   const req = v.startRequest;
   if (req) {

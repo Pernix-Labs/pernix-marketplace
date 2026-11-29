@@ -124,6 +124,8 @@ describe("flags -> header actions", () => {
       review: ["design"],
       merge: true,
       cap: "code-review",
+      dag: false,
+      revoke: false,
       restore: false,
     });
     const s = html(all);
@@ -145,6 +147,38 @@ describe("flags -> header actions", () => {
       expect(s).not.toContain(">Approve merge<");
       expect(s).not.toContain(">Override<");
     }
+  });
+});
+
+describe("DAG Override and Take back merge approval (D9, D10)", () => {
+  const dagCap: Flag = { kind: "waiting-foreman", reason: "dag-cap", raisedAt: 0 };
+  const capped = v({ type: "spec", status: "in-progress", flags: [dagCap] });
+  const pr = (permission: number | null, merged: string | null) =>
+    v({ status: "pr", pr: { number: 7, permission, merged } as ItemView["pr"] });
+  test("dag truth table", () => {
+    expect(humanActions(capped).dag).toBe(true);
+    for (const off of [
+      { ...capped, status: "done" as const },
+      { ...capped, writable: false },
+      { ...capped, status: "code-review" as const },
+      { ...capped, type: "one-off" as const },
+      { ...capped, flags: [] },
+    ])
+      expect(humanActions(off).dag).toBe(false);
+  });
+  test("revoke truth table: permission set and not merged, on a writable live item", () => {
+    expect(humanActions(pr(5, null)).revoke).toBe(true);
+    expect(humanActions(pr(null, null)).revoke).toBe(false);
+    expect(humanActions(pr(5, "abc")).revoke).toBe(false);
+    expect(humanActions({ ...pr(5, null), status: "done" }).revoke).toBe(false);
+    expect(humanActions({ ...pr(5, null), status: "abandoned" }).revoke).toBe(false);
+    expect(humanActions({ ...pr(5, null), writable: false }).revoke).toBe(false);
+    expect(humanActions(v()).revoke).toBe(false);
+  });
+  test("buttons: Override danger, Take back merge approval secondary", () => {
+    expect(html(capped)).toMatch(/px-btn--danger[^>]*>Override</);
+    expect(html(pr(5, null))).toMatch(/px-btn--secondary[^>]*>Take back merge approval</);
+    expect(html(pr(5, "abc"))).not.toContain("Take back merge approval");
   });
 });
 
