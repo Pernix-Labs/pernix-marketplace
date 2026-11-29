@@ -6,31 +6,31 @@ Spec branch head at closeout: `7990d6ae` (tasks 1-13 merged, task 3 rework 1 mer
 
 ## 1. Requirement to test
 
-Every test name below was found with `grep -nF '<name>' <file>` at `7990d6ae`, and the review fix 1 (RF1, review round 1 F1-F5) names at the RF1 commit. Names built from a template literal are quoted by their fixed text. Web paths are relative to `web/`. Rust paths are relative to the repo root.
+Every test name below was found with `grep -nF '<name>' <file>` at `7990d6ae`, the review fix 1 (RF1, review round 1 F1-F5) names at the RF1 commit, and the review fix 2 (RF2, review round 2 P1, P2, P4, section 8) names at the RF2 commit. Names built from a template literal are quoted by their fixed text. Web paths are relative to `web/`. Rust paths are relative to the repo root.
 
 | Criterion | Tests (file: name) |
 |---|---|
 | R1.1 | `e2e/project.spec.ts`: "project page reads by stored name; desktop columns; mobile tabs with counts" |
 | R1.2 | `e2e/project.spec.ts`: "charter shown with version, who, when", "charter empty state"; `e2e/project-charter.spec.ts`: "charter empty: write the first charter (H, writable)"; `src/project/editor.test.tsx`: "first charter: base null, no resolves" |
 | R1.3 | `e2e/project-charter.spec.ts`: "edit charter: Write/Preview, Save sends base and one key per opening, view changes from reread"; `src/project/editor.test.tsx`: "one key across retries of one opening" |
-| R1.4 | `e2e/project-charter.spec.ts`: "stale save keeps draft, shows current beside it"; `src/project/editor.test.tsx`: "stale keeps the draft: a new current rev or a stale-charter refusal", "a rebase takes the current rev and conflicts with a new key", "a failed pre-save read keeps the draft and sends nothing"; `e2e/project-charter.spec.ts`: "mobile: the charter draft survives a tab switch (F1)"; RF1: `e2e/project-charter.spec.ts`: "the charter draft survives opening and cancelling or finishing Add ruling, Add context, Retire and Remove (F1)", "a failed reread while editing keeps the editor and its draft; Save succeeds after recovery (F2)"; `e2e/project.spec.ts`: "Switch project with the charter editor open asks before discarding the draft (F4)" |
+| R1.4 | `e2e/project-charter.spec.ts`: "stale save keeps draft, shows current beside it"; `src/project/editor.test.tsx`: "stale keeps the draft: a new current rev or a stale-charter refusal", "a rebase takes the current rev and conflicts with a new key", "a failed pre-save read keeps the draft and sends nothing"; `e2e/project-charter.spec.ts`: "mobile: the charter draft survives a tab switch (F1)"; RF1: `e2e/project-charter.spec.ts`: "the charter draft survives opening and cancelling or finishing Add ruling, Add context, Retire and Remove (F1)", "a failed reread while editing keeps the editor and its draft; Save succeeds after recovery (F2)"; `e2e/project.spec.ts`: "Switch project with the charter editor open asks before discarding the draft (F4)"; RF2: `e2e/project.spec.ts`: "the Project nav link with the charter editor open asks before discarding the draft (P1)" |
 | R1.5, C1 | `e2e/project.spec.ts`: "conflict notice lists version, who, when and text, also offline and with no member repo (F3)" (RF1, was "conflict notice lists versions"); `e2e/project-charter.spec.ts`: "conflicts shown in full before Save; Save resolves every shown conflict"; `src/project/editor.test.tsx`: "a conflict leaving the view drops from seen; Save resolves only the remaining ones (F5)" (RF1) |
-| NFR Reliability | RF1: `e2e/project-charter.spec.ts`: "the charter draft survives opening and cancelling or finishing Add ruling, Add context, Retire and Remove (F1)", "a failed reread while editing keeps the editor and its draft; Save succeeds after recovery (F2)"; `e2e/project.spec.ts`: "Switch project with the charter editor open asks before discarding the draft (F4)" |
+| NFR Reliability | RF1: `e2e/project-charter.spec.ts`: "the charter draft survives opening and cancelling or finishing Add ruling, Add context, Retire and Remove (F1)", "a failed reread while editing keeps the editor and its draft; Save succeeds after recovery (F2)"; `e2e/project.spec.ts`: "Switch project with the charter editor open asks before discarding the draft (F4)"; RF2: `e2e/project.spec.ts`: "the Project nav link with the charter editor open asks before discarding the draft (P1)" |
 | C2 case A | `e2e/project-charter.spec.ts`: "winning version arrives while editing: Save refused stale, draft kept" |
 | C2 case B | `e2e/project-charter.spec.ts`: "losing version arrives while editing: Save blocked, new text shown, next Save resolves full set"; `src/project/editor.test.tsx`: "a new conflict blocks Save; the next Save resolves the full current set" |
 | C3 | `e2e/project-history.spec.ts`: "losing texts stay in history after resolve"; `e2e/fake.spec.ts`: "project conflicts: case A, case B, emitProject frame, history keeps losing texts" |
 | R1.6 | `e2e/project.spec.ts`: "rulings: verbatim quote, who, given, source words, item link, served order"; `src/project/text.test.ts`: "source words" |
 | R1.7 | `e2e/project.spec.ts`: "add ruling sends add-ruling without source; quote and item errors under field" |
-| R1.8 | `e2e/project.spec.ts`: "retire ruling confirms, leaves list from answer"; `e2e/project-history.spec.ts`: "more reads before=<last id>, empty page hides more; retired ruling in history" |
+| R1.8 | `e2e/project.spec.ts`: "retire ruling confirms, leaves list from answer"; `e2e/project-history.spec.ts`: "more reads before=<last id>, empty page hides more; retired ruling in history"; RF2: `e2e/project.spec.ts`: "Retire and Remove buttons are named after their row (P4)" |
 | R1.9 | `e2e/project.spec.ts`: "context path is text, link opens new tab noopener noreferrer, non-http link is text"; `src/project/text.test.ts`: "webLink: http(s) with a host and no credentials only" |
-| R1.10 | `e2e/project.spec.ts`: "add context path or link with why; remove confirms" |
+| R1.10 | `e2e/project.spec.ts`: "add context path or link with why; remove confirms"; RF2: `e2e/project.spec.ts`: "Retire and Remove buttons are named after their row (P4)" |
 | R1.11 | `e2e/project.spec.ts`: "write shows summary and rereads; held < repos shows notice" |
 | R1.12 | `e2e/project.spec.ts`: "refusals in plain words: human-only, not-found, unavailable, bad-request"; `src/project/text.test.ts`: "refusal per code, in plain words" |
 | R1.13 | `e2e/project.spec.ts`: "no member repo disables writes", "unreadable repos named", "name outside key shape: note, repos and items shown"; `src/project/useProject.test.ts`: "bad-request project is the key error; others are failed" |
 | R1.14 | `e2e/project.spec.ts`: "project frame for shown key rereads; other key no read"; `e2e/project-history.spec.ts`: "frame rereads first page only; with more loaded shows reload"; `src/project/useProject.test.ts`: "rereads on a frame for its name only; malformed frames change nothing", "resync rereads; close unsubscribes", "latest read wins over an older reply that lands later"; `src/client/stream.test.ts`: "project frame dispatches px-project, no handler call, neighbours unchanged" |
-| R1.15 | `e2e/project.spec.ts`: "offline: readable, every write control disabled" |
+| R1.15 | `e2e/project.spec.ts`: "offline: readable, every write control disabled"; RF2: `e2e/project.spec.ts`: "offline, Discard in the switch confirm still works: the draft is local (P2)"; `src/item/confirm.test.tsx`: "local-only confirm stays enabled offline, with no reconnect hint (P2)" |
 | R1.16 | `e2e/project.spec.ts`: "11 Loading: skeleton cards, no spinner", "read fails: Can't load with Retry, repos and items shown" |
-| R1.17 | `e2e/project.spec.ts`: "Switch project: replaces the URL, keeps board filters" |
+| R1.17 | `e2e/project.spec.ts`: "Switch project: replaces the URL, keeps board filters"; RF2: `e2e/project.spec.ts`: "offline, Discard in the switch confirm still works: the draft is local (P2)"; `src/item/confirm.test.tsx`: "local-only confirm stays enabled offline, with no reconnect hint (P2)" |
 | R2.1 | `e2e/project-history.spec.ts`: "history lists kinds, who, when, texts, imported"; `src/project/text.test.ts`: "eventText per kind" |
 | R2.2 | `e2e/project-history.spec.ts`: "more reads before=<last id>, empty page hides more; retired ruling in history"; `e2e/fake.spec.ts`: "project read: key shape, unknown key, history paging" |
 | R2.3, R2.5 | `e2e/project.spec.ts`: "key != name: items, repos, counts and Open on the board use the name" |
@@ -88,7 +88,7 @@ Entry at head 41080 B of 41085 B. S1 hash-churn allowance used: 1 of 64 B. ENTRY
 
 ### 2.2 Caps raised
 
-Start is `7a7174f`, end is `7990d6ae` (`web/scripts/check-size.mjs`, unchanged since `eb54e51c`), plus the RF1 steps (review fix 1, measured overrun of its own code). Each step is `task: value`. Reasons: "entry" = the route includes the entry, raised by the entry delta; "churn" = chunk-hash churn with no source change in that chunk; "code" = measured overrun of the task's own code (RL1). C ruled caps to measured values in tasks 1 (msg_32ec97959397), 4 (coordinator ruling, journal 2026-11-29T07:20:35Z), 8 (coordinator ruling, journal 2026-11-29T08:25:48Z) and 12; tasks 5 and 10 follow the foreman entry rulings.
+Start is `7a7174f`, end is `7990d6ae` (`web/scripts/check-size.mjs`, unchanged since `eb54e51c`), plus the RF1 and RF2 steps (review fixes 1 and 2, measured overrun of their own code). Each step is `task: value`. Reasons: "entry" = the route includes the entry, raised by the entry delta; "churn" = chunk-hash churn with no source change in that chunk; "code" = measured overrun of the task's own code (RL1). C ruled caps to measured values in tasks 1 (msg_32ec97959397), 4 (coordinator ruling, journal 2026-11-29T07:20:35Z), 8 (coordinator ruling, journal 2026-11-29T08:25:48Z) and 12; tasks 5 and 10 follow the foreman entry rulings.
 
 | Cap | Start | Steps | End | Reason |
 |---|---|---|---|---|
@@ -105,7 +105,7 @@ Start is `7a7174f`, end is `7990d6ae` (`web/scripts/check-size.mjs`, unchanged s
 | route /items/:id/attachments/:at | 71022 | 5: 71158, 7: 71161, 8: 71265, 10: 71334, 12: 71340 | 71340 | entry, code (8), churn |
 | route /items/:id/attachments/:at+note | 76024 | 5: 76164, 7: 76170, 8: 76275, 10: 76342, 12: 76351 | 76351 | entry, code (8), churn |
 | route /needs-you | 47210 | 1: 47236, 4: 47242, 5: 47293, 8: 47295, 10: 47375 | 47375 | entry, churn |
-| route /project | 48172 | 1: 48194, 4: 48261, 5: 51017, 6: 52967, 7: 53459, 8: 53467, 9: 53487, 10: 53584, 12: 53589, RF1: 53668 | 53668 | entry, code (4-7 project page, 9 shared system/model chunk, RF1 F1-F5), churn |
+| route /project | 48172 | 1: 48194, 4: 48261, 5: 51017, 6: 52967, 7: 53459, 8: 53467, 9: 53487, 10: 53584, 12: 53589, RF1: 53668, RF2: 53823 | 53823 | entry, code (4-7 project page, 9 shared system/model chunk, RF1 F1-F5, RF2 P1 P4), churn |
 | route /system | 51101 | 1: 51123, 4: 51127, 5: 51179, 7: 51182, 8: 51190, 9: 51240, 10: 51328 | 51328 | entry, churn, code (9 read fields) |
 | route /items/:id/assignments | 65920 | 5: 66243, 7: 66245, 8: 66343, 9: 66348, 10: 66465 | 66465 | entry, code (8, 9), churn |
 | group src/form/FormPage.tsx | 24013 | 5: 24101, 7: 24105, 8: 24117, 10: 24118 | 24118 | churn, code (8 Radio split) |
@@ -113,8 +113,8 @@ Start is `7a7174f`, end is `7990d6ae` (`web/scripts/check-size.mjs`, unchanged s
 | group src/item/approvals.tsx | 3282 | 7: 3283, 10: 3284 | 3284 | churn |
 | group src/item/confirm.tsx | 3167 | 8: 4994, 10: 4998 | 4998 | code (8 dag and revoke), churn |
 | group src/needs/NeedsPage.tsx | 6287 | 10: 6290 | 6290 | churn |
-| group src/project/ProjectPage.tsx | 7246 | 4: 7301, 5: 10006, 6: 11956, 7: 12451, 8: 12456, 9: 12476, 10: 12500, 12: 12506, RF1: 12588 | 12588 | code (4-7, 9 shared system/model, RF1 F1-F4), churn |
-| group src/project/CharterEditor.tsx | new | 6: 5171, 7: 5189, 8: 5191, 10: 5193, 12: 5196, RF1: 5206 | 5206 | code (6, 7 F1/F2, RF1 F5), churn |
+| group src/project/ProjectPage.tsx | 7246 | 4: 7301, 5: 10006, 6: 11956, 7: 12451, 8: 12456, 9: 12476, 10: 12500, 12: 12506, RF1: 12588, RF2: 12744 | 12744 | code (4-7, 9 shared system/model, RF1 F1-F4, RF2 P1 P4), churn |
+| group src/project/CharterEditor.tsx | new | 6: 5171, 7: 5189, 8: 5191, 10: 5193, 12: 5196, RF1: 5206, RF2: 5209 | 5209 | code (6, 7 F1/F2, RF1 F5), churn |
 | group src/project/dialogs.tsx | new | 6: 3489, 7: 3511 | 3511 | code (6), churn |
 | group src/project/History.tsx | new | 7: 889, 8: 891 | 891 | code (7), churn |
 | group src/system/SystemPage.tsx | 10175 | 8: 10179, 9: 10229, 10: 10243 | 10243 | churn, code (9) |
@@ -153,6 +153,7 @@ Files widened beyond task lists (C rulings, named in commit messages):
 - Task 8 (coordinator ruling, journal 2026-11-29T08:21:14Z): `web/src/item/ConfirmDialog.tsx` optional `blocked` prop; `web/e2e/tasks-progress.spec.ts` expects the new dag-cap body.
 - Task 10 (C O2): `web/src/ui/Avatar.tsx`, `web/src/ui/DocPips.tsx`, `web/src/ui/Assignee.tsx` with their CSS and tests.
 - Task 13: `web/src/system/system.css` for the muted-word contrast fix.
+- RF2: `web/src/item/ConfirmDialog.tsx` optional `local` prop (P2); `web/e2e/project-charter.spec.ts` F1 test finds Retire and Remove by name prefix, since P4 names them per row.
 
 Pre-existing defects fixed:
 - W4 `.px-sys__word--muted` / `.px-sys__v--muted` used `--ink-3` (3.91:1 light, 4.33:1 dark), found by the W5 axe scan. Now `--ink-2` (task 13).
@@ -192,8 +193,23 @@ Pre-existing defects fixed:
 - FU9 closed by `7990d6ae` (`test(web): actor-not-allowed on remove-context e2e (FU9)`).
 - **FU10 Commit record.** `c0803142`, `cd286105`, `b9087dca`, `eb54e51c` and `7990d6ae` messages have no entry bytes (R10.2). Entry 41080 B at `eb54e51c` is the coordinator's figure.
 - **FU11 Key per opening (review round 1 F6).** `web/src/project/dialogs.tsx:18` and `web/src/item/confirm.tsx` (opening): the key per opening stays the same while fields stay editable; after a lost reply plus an edit, every retry gets idempotency-conflict; H must cancel and reopen.
-- **FU12 Fake shape checks (review round 1 F7).** `web/e2e/fake/server.ts` `projectWrite` skips the daemon's shape checks (context path/link/why, quote/body sizes) and accepts writes with repos 0 (daemon: unavailable "project repo"). No current e2e found that passes on the fake and would fail on the daemon.
+- **FU12 Fake shape checks (review round 1 F7).** `web/e2e/fake/server.ts` `projectWrite` skips the daemon's shape checks (context path/link/why, quote/body sizes) and accepts writes with repos 0 (daemon: unavailable "project repo"). No current e2e found that passes on the fake and would fail on the daemon. Review round 2 P3: `GET /api/project` in `web/e2e/fake/server.ts` `project()` returns not-found for every project not seeded with `setProject`, while the daemon (`crates/pernix-engine/src/project.rs:588` `project_known`) serves an empty view for any project in Orca rows. No current test asserts on the difference.
+- **FU13 Toast over the mobile sheet (found in RF2).** On mobile, the "Reconnecting to pernixd…" info toast (`.px-toasts`) covers the bottom sheet footer and intercepts a tap on the switch confirm's Discard. The P2 e2e presses Enter on Discard for that reason.
+- **FU14 Confirm chunk offline (found in RF2).** P2 skips the writable gate, but `item/ConfirmDialog` is a lazy chunk. If it was never loaded before the daemon went away, the switch confirm shows "Can't load this dialog" offline. The P2 e2e loads it online first.
 
 ## 7. CI evidence
 
 The coordinator's one-off run at the PR head, macOS plus Linux `ubuntu:24.04` non-root, per `docs/specs/2026-11-29-auto-approve-default/evidence-local.md`. It covers the web job (`pnpm test`, build and `check-size`, full Playwright), the R6.3 server tests, the tripwire and `cargo xtask gen-ts` drift. Not run in this task.
+
+## 8. Review round 2
+
+Independent review round 2 (final) at `f5fbd811`. Round 1 F1, F2, F3 and F5 are fixed at cause. F4 was fixed for the Select path only, and P1 covers the rest. Fix commit: `cfee5482`. Each test below failed at `f5fbd811` and passes at `cfee5482`.
+
+| Finding | Fix | Test |
+|---|---|---|
+| P1 important | `editing` holds the key of the project the editor was opened on, and the editor shows only on that project. While it is open, a router leave guard (`setLeaveGuard`) asks with the F4 confirm before any move off the project (nav Project link, back/forward, another page). Moves inside the project pass. Discard follows the move. Cancel keeps the page and the draft. | `e2e/project.spec.ts`: "the Project nav link with the charter editor open asks before discarding the draft (P1)", desktop and mobile |
+| P2 nit | `Confirm` takes `local`, which skips the writable gate and the reconnect hint. Only the switch confirm passes it. | `e2e/project.spec.ts`: "offline, Discard in the switch confirm still works: the draft is local (P2)"; `src/item/confirm.test.tsx`: "local-only confirm stays enabled offline, with no reconnect hint (P2)" |
+| P3 nit | No code. Extends FU12. | none |
+| P4 nit | Retire and Remove carry an `aria-label` with the quote or the target: `Retire ruling “<quote>”`, `Remove context <path or link>`. The visible text starts the name (WCAG 2.5.3). | `e2e/project.spec.ts`: "Retire and Remove buttons are named after their row (P4)"; axe unchanged |
+
+Entry: 41080 -> 41079 B (budget 41085, chunk-hash churn). Caps raised by measured overrun: section 2.2.
