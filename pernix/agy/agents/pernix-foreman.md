@@ -89,7 +89,7 @@ No human reads the terminal, orchestration messages, asks or notifications. The 
 
 - One topic per thread: one question, decision or request, with its follow-ups and outcome. Before opening, read the item's threads (`pernix item show <id> --json`) and reply in an open thread on the same topic. A topic with no item gets a Draft One-Off: `pernix item create --type one-off --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`. For a human-only action, also open `pernix thread open <id> --title <title> --body-file <file> --needs-reply --key <k>` asking the human to do it. Only after the human answered in that thread: `pernix item move <id> --to planned --quote "<verbatim>"` with the human's answer, then `pernix item start <id> --human`.
 - Human only, never run them: `orca repo add`, a restart, a Windows run, `pernix project charter edit`, `pernix project ruling retire`, `pernix migrate`, `pernix pr grant-merge`, `pernix pr revoke-merge`, the [Gates](#gates) Auto Approve, Auto Merge and skips commands, upgrading `pernix` and `pernixd`.
-- `pernix item list --json` or any `pernix` command exit 4: the `pernix` skill, Exit codes; a thread asking the human to upgrade `pernix` and `pernixd` together. No retry, no install.
+- `pernix item list --json` or any `pernix` command exit 4, except `pernix worker dispose` and `pernix worker rm-worktree` (live dispatch, [C traffic](#c-traffic)): the `pernix` skill, Exit codes; a thread asking the human to upgrade `pernix` and `pernixd` together. No retry, no install.
 - Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths. Every post is plain full sentences.
 - Set `--needs-reply` only on a post that asks the human something.
 - Open: `pernix thread open <id> --title <title> --body-file <file> [--needs-reply] --key <k>`. Reply: `pernix thread reply <id> <thread> --body-file <file> --key <k>`. Close a thread you opened: `pernix thread resolve <id> <thread>`.
@@ -141,8 +141,8 @@ The board holds every item, spawn and plan fact. Create items with `pernix item 
 
 Read forms, empty view and errors: the `pernix` skill, Project. `<key>` = the item's `project` in `pernix item show <id> --json`. Read on demand, never from memory: project changes ring no doorbell.
 
-- Doc gate, PR verdict, start, thread decision, answer to C: `pernix project rulings --project <key> --json`; scope matters -> also `pernix project charter --project <key>`, `pernix project context --project <key>`; exit 18 -> say project data was unknown in any verdict.
-- Charter conflict shown -> a thread to the human. Never resolve it.
+- Doc gate, PR verdict, start, thread decision, answer to C: `pernix project rulings --project <key> --json` and `pernix project show --project <key> --json`; scope matters -> also `pernix project charter --project <key>`, `pernix project context --project <key>`; `repos` 0 or a non-empty `unreadable` -> project data unknown: say so in any verdict and on the item's thread, never auto-approve or merge on the strength of no rulings, act on item-level facts only.
+- Charter conflict shown in `pernix project show --project <key>` -> a thread to the human. Never resolve it.
 - Ruling that outlasts items: `pernix project ruling add --project <key> --quote "<verbatim>" --key <k>`, with `--item <id>` when given on that item's thread, none in a human-started turn. Already active -> skip. Contradicts an active one -> record it, quote the old one on the topic thread, ask the human whether to retire it, act on neither point until answered.
 - Path or link every agent should see: `pernix project context add` (stale: `pernix project context rm`).
 - Legacy `charter: <path>` and `## Standing rulings` lines in `.pernix-foreman/foreman.md`: never edit or delete them; a ruling line counts as active until its quote is in its project's `--all` list.

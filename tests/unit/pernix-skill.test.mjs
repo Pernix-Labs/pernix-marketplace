@@ -119,10 +119,12 @@ test('project section', () => {
   const p = section('Project')
   has(p, '`pernix project show --project <key>`', '`pernix project charter --project <key>`', '`pernix project rulings --project <key> --json`', '`pernix project context --project <key>`',
     '`pernix project history --project <key>`', '`--all` adds retired', 'Every agent may read', '`<key>` is the item\'s `project` in `pernix item show <id> --json`', 'never from memory', 'no doorbell',
-    'who changed what; not an event feed', 'empty view, exit 0', 'read no other file', 'never ask the human to migrate', 'exit 16: no such project', 'Exit 18: no repo of the project is open',
+    'who changed what; not an event feed', 'empty view, exit 0', 'read no other file', 'never ask the human to migrate', 'exit 16: no such project', 'A read of a known project exits 0', '`repos` 0 or a non-empty `unreadable` in `pernix project show --project <key> --json`: project data is unknown; never treat the rulings as empty',
     'Exit 18: retry at the next wake with the same `--key`', 'Exit 16: fix `<key>`', 'foreman or human only', '`pernix project ruling add --project <key> --quote "<verbatim>"`', '`--quote-file <file>`',
     '`--item <id>`', '`--given <utc>`', '`pernix project context add --project <key> --path <path> --why "<line>"`', '`--link <url>`', '`pernix project context rm --project <key> <id>`',
     '`pernix project charter edit` and `pernix project ruling retire` are human only')
+  // Reads of a known project exit 0 (project.rs project_view); exit 18 only on writes.
+  for (const l of p.split('\n').filter((l) => /\b[Ee]xit 18\b/.test(l))) has(l, '`pernix project ruling add', '`pernix project context add')
 })
 
 test('exit 16 names project entries', () => {
@@ -131,7 +133,7 @@ test('exit 16 names project entries', () => {
 
 test('pernix and pernixd upgraded together', () => {
   has(section('Reach'), 'The session bootstrap installs or upgrades `pernix` and `pernixd` together at session start. You do nothing for it.')
-  assert.match(section('Exit codes'), /^\| 4 \| protocol \| CLI and daemon protocols differ: upgrade `pernix` and `pernixd` together; stop and report \|$/m)
+  assert.match(section('Exit codes'), /^\| 4 \| protocol \| CLI and daemon protocols differ: upgrade `pernix` and `pernixd` together; stop and report\. `pernix worker dispose` and `pernix worker rm-worktree`: a live dispatch \|$/m)
   const lines = SKILL.split('\n').filter((l) => /upgrad/i.test(l))
   assert.ok(lines.length >= 2)
   for (const l of lines) has(l, '`pernix`', '`pernixd`')

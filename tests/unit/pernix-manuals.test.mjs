@@ -45,7 +45,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '12c8b40ffe9168992185745b00d4d4c12a023cda8826dd6703043b15f7bd3497',
+  'src/pernix/skills/pernix/SKILL.src.md': 'ceeb6f8762538e12d209b35cddb9273f54007f65c3bf87ae99f41448f9ac645b',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -135,9 +135,9 @@ test('coordinator is model-invocable', () => {
   }
 })
 
-// Foreman only: 24 400 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3).
+// Foreman only: 24 800 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef).
 test('each manual file at most 24000 bytes', () => {
-  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 24400 : 24000), `${rel} ${raw(rel).length} B`)
+  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 24800 : 24000), `${rel} ${raw(rel).length} B`)
 })
 
 test('reference files named from the skill body', () => {
@@ -1229,7 +1229,15 @@ test('foreman reads project data per item', () => {
   inOrder(F, '## Board state', '## Project data', '## Spec sizing and breakdown')
   has(PROJECT_DATA(), "the `pernix` skill, Project", "`<key>` = the item's `project` in `pernix item show <id> --json`", 'never from memory', 'no doorbell',
     'Doc gate, PR verdict, start, thread decision, answer to C: `pernix project rulings --project <key> --json`', '`pernix project charter --project <key>`', '`pernix project context --project <key>`',
-    'exit 18 -> say project data was unknown in any verdict')
+    '`pernix project rulings --project <key> --json` and `pernix project show --project <key> --json`',
+    "`repos` 0 or a non-empty `unreadable` -> project data unknown: say so in any verdict and on the item's thread, never auto-approve or merge on the strength of no rulings, act on item-level facts only.")
+})
+
+test('no manual says a project read exits 18', () => {
+  // project_view (pernix-engine project.rs) answers a known project with exit 0; exit 18 comes only from writes.
+  for (const md of [...Object.values(MANUALS), read('pernix/skills/pernix/SKILL.md')]) {
+    for (const l of md.split('\n').filter((l) => /\b[Ee]xit 18\b/.test(l) && /pernix project/.test(l))) assert.match(l, /pernix project (?:ruling add|context add|context rm)/, l)
+  }
 })
 
 test('gates read against project rulings and charter', () => {
@@ -1241,7 +1249,7 @@ test('standing human ruling defined', () => {
 })
 
 test('charter conflict goes to the human', () => {
-  has(PROJECT_DATA(), '- Charter conflict shown -> a thread to the human. Never resolve it.')
+  has(PROJECT_DATA(), '- Charter conflict shown in `pernix project show --project <key>` -> a thread to the human. Never resolve it.')
 })
 
 test('rulings recorded by scope', () => {
@@ -1321,8 +1329,8 @@ test('pending doc picked up by the start sweep', () => {
 })
 
 test('pernix and pernixd upgraded together', () => {
-  has(section(F, 'Reaching the human'), '- `pernix item list --json` or any `pernix` command exit 4: the `pernix` skill, Exit codes; a thread asking the human to upgrade `pernix` and `pernixd` together. No retry, no install.')
-  has(read('pernix/skills/pernix/SKILL.md'), '| 4 | protocol | CLI and daemon protocols differ: upgrade `pernix` and `pernixd` together; stop and report |')
+  has(section(F, 'Reaching the human'), '- `pernix item list --json` or any `pernix` command exit 4, except `pernix worker dispose` and `pernix worker rm-worktree` (live dispatch, [C traffic](#c-traffic)): the `pernix` skill, Exit codes; a thread asking the human to upgrade `pernix` and `pernixd` together. No retry, no install.')
+  has(read('pernix/skills/pernix/SKILL.md'), '| 4 | protocol | CLI and daemon protocols differ: upgrade `pernix` and `pernixd` together; stop and report. `pernix worker dispose` and `pernix worker rm-worktree`: a live dispatch |')
   const lines = F.split('\n').filter((l) => /upgrad/i.test(l))
   assert.ok(lines.length >= 2)
   for (const l of lines) has(l, '`pernix`', '`pernixd`')

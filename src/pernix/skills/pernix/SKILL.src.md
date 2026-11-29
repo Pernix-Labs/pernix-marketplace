@@ -59,7 +59,7 @@ An item id is `it_` plus 10 hex characters.
 - Read: `pernix project show --project <key>` (charter head, counts, charter conflicts), `pernix project charter --project <key>`, `pernix project rulings --project <key> --json` (active; `--all` adds retired), `pernix project context --project <key>`, `pernix project history --project <key>` (who changed what; not an event feed).
 - Read on demand, never from memory: project changes ring no doorbell and print no watch line.
 - No charter, ruling or context yet: an empty view, exit 0. Go on with the item's description and its rulings, read no other file for them, never ask the human to migrate.
-- `pernix project rulings --project <key> --json` exit 16: no such project; check `<key>` against the item. Exit 18: no repo of the project is open, project data is unknown for now.
+- A read of a known project exits 0. `repos` 0 or a non-empty `unreadable` in `pernix project show --project <key> --json`: project data is unknown; never treat the rulings as empty. `pernix project rulings --project <key> --json` exit 16: no such project; check `<key>` against the item.
 - Write, foreman or human only, each with `--key <k>`: `pernix project ruling add --project <key> --quote "<verbatim>"` (`--quote-file <file>` for long text, `--item <id>` when given on that item's thread, `--given <utc>`), `pernix project context add --project <key> --path <path> --why "<line>"` (or `--link <url>`), `pernix project context rm --project <key> <id>`. Exit 18: retry at the next wake with the same `--key`. Exit 16: fix `<key>`.
 - `pernix project charter edit` and `pernix project ruling retire` are human only.
 
@@ -101,7 +101,7 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 | 1 | internal | internal error or stdout closed |
 | 2 | usage | bad command or flag |
 | 3 | unreachable | daemon unreachable |
-| 4 | protocol | CLI and daemon protocols differ: upgrade `pernix` and `pernixd` together; stop and report |
+| 4 | protocol | CLI and daemon protocols differ: upgrade `pernix` and `pernixd` together; stop and report. `pernix worker dispose` and `pernix worker rm-worktree`: a live dispatch |
 | 5 | local | local file or tool failure |
 | 6 | replaced | replaced by another watch |
 | 10 | rule | the board rules refused the change |
