@@ -122,3 +122,5 @@ run: run_6e841e010992
 - 2026-11-29T10:16:31Z note — review round 2 (final): F1-F5 confirmed; P1 important (draft lost or moved on ?p change via nav link), P2/P4 nits fixed, P3 follow-up; review-fix 2 task_e1605e8d8dd5 dispatched; no third review round
 - 2026-11-29T10:16:56Z decision — foreman msg_605b22473c85: evidence slot granted once round 2 fixes land, held until C reports the run ended; Linux web job mandatory with precedent apt set recorded; standard env, no TMPDIR override; verdict ask must give DocHead outcome + method, drag :581 x/50 after fix both platforms, final entry bytes and cap with per-cause table, unfixed review findings
 - 2026-11-29T10:30:13Z note — review fix 2 merged cfee5482 + edf1ce60 (P1, P2, P4; FU12-14); evidence slot in use from now
+- 2026-11-29T10:30:38Z note — evidence run dispatched (task_11de64bceb5e) at head 1574c40f
+- 2026-11-29T11:41:35Z note — evidence 84c3a2f3 at 1574c40: all jobs pass, no reruns; slot released to foreman
