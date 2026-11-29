@@ -76,6 +76,8 @@ struct Watch {
     run: u8,
     run_start: Millis,
     run_peak: u64,
+    /// Start of this limit's current 15 min continued-breach interval (P1, per limit).
+    step_from: Millis,
 }
 
 impl Watch {
@@ -108,6 +110,7 @@ impl Watch {
                 }
                 self.st.over_since = Some(self.run_start);
                 self.st.peak = Some(self.run_peak);
+                self.step_from = wall;
                 self.run = 0;
                 Some(true)
             }
@@ -155,8 +158,6 @@ pub struct Meter {
     cpu: Watch,
     mem: Watch,
     offset: u8,
-    /// Start of the current 15 min continued-breach interval (P1).
-    step_from: Millis,
     /// Start of the current 15 min clear interval (P2); `None` while in breach or never breached.
     clear_from: Option<Millis>,
     slowed_since: Option<Millis>,
@@ -188,6 +189,7 @@ impl Meter {
                 run: 0,
                 run_start: Millis(0),
                 run_peak: 0,
+                step_from: Millis(0),
             },
             mem: Watch {
                 st: LimitState {
@@ -198,9 +200,9 @@ impl Meter {
                 run: 0,
                 run_start: Millis(0),
                 run_peak: 0,
+                step_from: Millis(0),
             },
             offset: 0,
-            step_from: Millis(0),
             clear_from: None,
             slowed_since: None,
             restored_at: None,
@@ -281,17 +283,18 @@ impl Meter {
         }
 
         let before = self.offset;
-        if started > 0 {
-            // One rung per limit starting a breach (P1).
-            self.offset = (self.offset + started).min(MAX_SLOW);
-            self.step_from = s.wall;
-            self.clear_from = None;
-        } else if self.cpu.in_breach() || self.mem.in_breach() {
-            if elapsed(self.step_from, s.wall) >= CLEAR_MS {
-                self.offset = (self.offset + 1).min(MAX_SLOW);
-                self.step_from = s.wall;
+        // One rung per limit starting a breach, one more per 15 min each limit stays in it (P1).
+        let mut up = started;
+        for w in [&mut self.cpu, &mut self.mem] {
+            if w.in_breach() && elapsed(w.step_from, s.wall) >= CLEAR_MS {
+                up += 1;
+                w.step_from = s.wall;
             }
-        } else {
+        }
+        self.offset = (self.offset + up).min(MAX_SLOW);
+        if started > 0 {
+            self.clear_from = None;
+        } else if !self.cpu.in_breach() && !self.mem.in_breach() {
             if ended {
                 self.clear_from = Some(s.wall);
             }
@@ -777,6 +780,28 @@ mod tests {
         assert_eq!(st.offset, 2);
         let st = m.push(rss(32, UNDER), 0);
         assert_eq!(st.events, ev(&[Event::SlowUp(1)]));
+    }
+
+    #[test]
+    fn overlapping_breaches_each_step_on_own_clock() {
+        let mut m = Meter::new(MIN_GAP_MS);
+        // CPU over from minute 2 (start at 3, offset 1); RSS over from 9 (start at 10, offset 2).
+        let mut changed = [0u64; 4];
+        let mut n = 0;
+        for i in 0..=26 {
+            let rss = if i >= 9 { OVER } else { UNDER };
+            let st = m.push(cpu(i, i * HOT, Some(rss)), 0);
+            if st.changed {
+                changed[n] = i;
+                n += 1;
+            }
+        }
+        // RSS start at 10 does not reset CPU's clock: CPU continues at 18, RSS at 25.
+        assert_eq!(changed, [3, 10, 18, 25]);
+        let v = m.view();
+        assert_eq!(v.cpu.over_since, Some(at(2)));
+        assert_eq!(v.rss.over_since, Some(at(9)));
+        assert_eq!(v.slowed.map(|s| s.rungs), Some(4));
     }
 
     #[test]
