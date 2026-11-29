@@ -2,11 +2,11 @@ Record of shipped state against [requirements.md](./requirements.md) and [design
 
 # Closeout: 2026-11-29-web-w5
 
-Spec branch head at closeout: `eb54e51c` (tasks 1-13 merged, task 3 rework 1 merged). Base: main `7a7174f`. Sources: requirements.md, design.md ("Requirement-to-test table", D1-D15, DV1-DV7), [baseline.md](./baseline.md), [journal.md](./journal.md), `git log 7a7174f..eb54e51c`, `web/scripts/check-size.mjs` at `eb54e51c`, and the coordinator's closeout inputs (msg_d8b45b762114).
+Spec branch head at closeout: `7990d6ae` (tasks 1-13 merged, task 3 rework 1 merged, closeout `6d70a872`, FU9 one-off `7990d6ae`). Base: main `7a7174f`. Sources: requirements.md, design.md ("Requirement-to-test table", D1-D15, DV1-DV7), [baseline.md](./baseline.md), [journal.md](./journal.md), `git log 7a7174f..7990d6ae`, `web/scripts/check-size.mjs` at `7990d6ae` (unchanged since `eb54e51c`), and the coordinator's closeout inputs (coordinator ruling, journal 2026-11-29T09:37:54Z).
 
 ## 1. Requirement to test
 
-Every test name below was found with `grep -nF '<name>' <file>` at `eb54e51c`. Names built from a template literal are quoted by their fixed text. Web paths are relative to `web/`. Rust paths are relative to the repo root.
+Every test name below was found with `grep -nF '<name>' <file>` at `7990d6ae`. Names built from a template literal are quoted by their fixed text. Web paths are relative to `web/`. Rust paths are relative to the repo root.
 
 | Criterion | Tests (file: name) |
 |---|---|
@@ -52,7 +52,7 @@ Every test name below was found with `grep -nF '<name>' <file>` at `eb54e51c`. N
 | R8.1, R8.2 | `e2e/a11y.spec.ts`: "no horizontal scroll at 1440, 393 and 320" (Docs view, line 815, unchanged), macOS and both Linux containers in task 11 (section 4) |
 | R9.1-R9.3 | `e2e/drag.spec.ts`: "entries without moves read the item once per gesture" `--repeat-each=50`, baseline and after on macOS and Linux (section 4); `src/move/flow.test.ts`: "no re-read once the gesture sends: its own move's event and resync (D15)" |
 | R10.1 | `e2e/w5-lazy.spec.ts`: "/project fetches no editor, dialogs, confirm or history chunk until the gesture", "item page fetches no confirm chunk until ", ": a failed chunk shows "; `check-size` groups (section 2) |
-| R10.2-R10.4 | No test. Commit messages carry entry bytes and raised caps (section 2), RK1 measured in task 1. Gap: task 13 `eb54e51c` records no entry bytes in its message (section 2) |
+| R10.2-R10.4 | No test. Commit messages carry entry bytes and raised caps (section 2), RK1 measured in task 1. Gap: `c0803142` (task 2), `cd286105` and `b9087dca` (task 3), `eb54e51c` (task 13) and `7990d6ae` (FU9 one-off) record no entry bytes in their messages (section 2) |
 | R11.1 | All e2e above, desktop and mobile projects, `e2e/test.ts` console and CSP check |
 | R11.2 | `e2e/axe.spec.ts`: "axe W5: " over `W5_STATES` (charter view, charter empty, editor, editor with conflict, new-conflict guard, rulings, add ruling, retire confirm, context, add context, remove confirm, history, mobile tabs: rulings, mobile tabs: context, DAG override dialog, revoke confirm, System with host, socket, terminals, Assignments with push time), light and dark |
 | R11.3 | `e2e/fake.spec.ts`: "project read: key shape, unknown key, history paging", "project commands: stale, resolves, idempotent retry, not-found, overrides", "project conflicts: case A, case B, emitProject frame, history keeps losing texts" |
@@ -75,18 +75,19 @@ Entry is `check-size.mjs` gzip level 9.
 | `222d97a3` | 5 | 40960 -> 41011 | 41011 | E1 +50 (shared Tabs and MarkdownHtml chunks in the preload map, foreman msg_c954d5f4954d), +1 hash churn (S1, msg_4be56e0160d1) |
 | `4c42e180` | 6 | 41011 -> 41011 | 41011 | editor text as props keeps a shared runtime chunk off the entry (+37 avoided) |
 | `605d8474` | 7 | 41011 -> 41008 | 41011 | |
-| `5569f299` | 8 | 41008 -> 41011 | 41011 | shared Radio chunk in the preload map +3, within budget (C msg_a484df95ef66) |
+| `5569f299` | 8 | 41008 -> 41011 | 41011 | shared Radio chunk in the preload map +3, within budget (coordinator ruling, journal 2026-11-29T08:25:48Z) |
 | `75d44817` | 9 | 41011 -> 41011 | 41011 | |
-| `9c475fd0` | 10 | 41011 -> 41084 | 41085 | +74 card name (CSS letters +19, assigneeName +19, name order +23, separators +13), removal pass found no saving, foreman msg_a90966489a15 |
+| `9c475fd0` | 10 | 41011 -> 41084 | 41085 | entry +73, ENTRY_BUDGET +74, card name (CSS letters +19, assigneeName +19, name order +23, separators +13), removal pass found no saving, foreman msg_a90966489a15 |
 | `c72edde8` | 11 | 41084 -> 41083 | 41085 | |
 | `bcc0ae21` | 12 | 41083 -> 41083 | 41085 | |
-| `eb54e51c` | 13 | 41083 -> 41080 | 41085 | 41080 from the coordinator (msg_d8b45b762114). The commit message records no entry bytes, against R10.2 |
+| `eb54e51c` | 13 | 41083 -> 41080 | 41085 | 41080 from the coordinator (journal 2026-11-29T09:34:57Z). The commit message records no entry bytes, against R10.2 |
+| `7990d6ae` | 14 (FU9 one-off) | 41080 -> 41080 | 41085 | e2e only, no `web/src` change, no bytes in message |
 
-Entry at head 41080 B of 41085 B. S1 hash-churn allowance used: 1 of 64 B. ENTRY_BUDGET path: 40960 -> 41011 (task 5, E1 +50 and S1 +1) -> 41085 (task 10, +74).
+Entry at head 41080 B of 41085 B. S1 hash-churn allowance used: 1 of 64 B. ENTRY_BUDGET path: 40960 -> 41011 (task 5, E1 +50 and S1 +1) -> 41085 (task 10, ENTRY_BUDGET +74 for an entry delta of +73).
 
 ### 2.2 Caps raised
 
-Start is `7a7174f`, end is `eb54e51c` (`web/scripts/check-size.mjs`). Each step is `task: value`. Reasons: "entry" = the route includes the entry, raised by the entry delta; "churn" = chunk-hash churn with no source change in that chunk; "code" = measured overrun of the task's own code (RL1). C ruled caps to measured values in tasks 1 (msg_32ec97959397), 4 (msg_9b4476881e3f), 8 (msg_a484df95ef66) and 12; tasks 5 and 10 follow the foreman entry rulings.
+Start is `7a7174f`, end is `7990d6ae` (`web/scripts/check-size.mjs`, unchanged since `eb54e51c`). Each step is `task: value`. Reasons: "entry" = the route includes the entry, raised by the entry delta; "churn" = chunk-hash churn with no source change in that chunk; "code" = measured overrun of the task's own code (RL1). C ruled caps to measured values in tasks 1 (msg_32ec97959397), 4 (coordinator ruling, journal 2026-11-29T07:20:35Z), 8 (coordinator ruling, journal 2026-11-29T08:25:48Z) and 12; tasks 5 and 10 follow the foreman entry rulings.
 
 | Cap | Start | Steps | End | Reason |
 |---|---|---|---|---|
@@ -148,7 +149,7 @@ Files widened beyond task lists (C rulings, named in commit messages):
 - Tasks 1, 4, 5, 6, 7, 8, 9, 10, 12: `web/scripts/check-size.test.mjs` cap pins.
 - Task 5 (C O3): `web/e2e/a11y.spec.ts` and `web/e2e/budget.spec.ts` open a key-shaped project (no DL1 400); B8 waits for the project read.
 - Task 7: `web/src/project/CharterEditor.tsx`, `web/src/project/editor.test.tsx`, `web/e2e/project-charter.spec.ts` for task 6 fixes F1 and F2.
-- Task 8 (C msg_6882f46acecc): `web/src/item/ConfirmDialog.tsx` optional `blocked` prop; `web/e2e/tasks-progress.spec.ts` expects the new dag-cap body.
+- Task 8 (coordinator ruling, journal 2026-11-29T08:21:14Z): `web/src/item/ConfirmDialog.tsx` optional `blocked` prop; `web/e2e/tasks-progress.spec.ts` expects the new dag-cap body.
 - Task 10 (C O2): `web/src/ui/Avatar.tsx`, `web/src/ui/DocPips.tsx`, `web/src/ui/Assignee.tsx` with their CSS and tests.
 - Task 13: `web/src/system/system.css` for the muted-word contrast fix.
 
@@ -158,7 +159,7 @@ Pre-existing defects fixed:
 
 ## 4. Causes found
 
-**D14 (R8).** Element: `.px-dochead__actions`, a nowrap flex row. Cause: the precedent container method installs `build-essential`, which pulls `fonts-dejavu-core`, so fontconfig resolves DejaVu Sans. "Request changes" + "Approve" at touch size then measure 291.6 px, the actions' right edge sits at 324.6 px at 320, and the Docs view scrolls to 325. Reproduced 3/3 at both `7a300eb` and `7a7174f` in task 11. Task 2's apt set had no DejaVu (WenQuanYi Zen Hei resolved), hence not reproduced there (baseline.md section 2). Fix: `flex-wrap: wrap` on `.px-dochead__actions` (`web/src/docs/docs.css`). Task 11 verify: reverting gives 325, the fix gives 320 with DejaVu; passes on macOS and both Linux containers.
+**D14 (R8).** Element: `.px-dochead__actions`, a nowrap flex row. Cause: task 11 ran the precedent container method (foreman msg_6dfa0ad2c234), which installs `build-essential` and `pkg-config`. `build-essential` pulls `fonts-dejavu-core` into `ubuntu:24.04`, so fontconfig resolves DejaVu Sans. "Request changes" + "Approve" at touch size then measure 291.6 px, the actions' right edge sits at 324.6 px at 320, and the Docs view scrolls to 325. Reproduced 3/3 filtered and in one full run at both `7a300eb` and `7a7174f` in task 11 (baseline.md section 2). Task 2's recorded apt set was `curl git ca-certificates xz-utils` only, with no `build-essential` or `pkg-config`, so no DejaVu was installed and WenQuanYi Zen Hei resolved. That is why the two apt runs differ and task 2 did not reproduce it. Fix: `flex-wrap: wrap` on `.px-dochead__actions` (`web/src/docs/docs.css`). Task 11 verify: reverting gives 325, the fix gives 320 with DejaVu; passes on macOS and both Linux containers.
 
 **D15 (R9).** Cause (race): the fake emits the status `ev` for the gesture's own move right after the command reply, and `readPath()` in `web/src/move/flow.ts` read the item again on that event before the board closed the gesture, giving 3 reads instead of 2. Confirmed with temporary request timestamps (not committed). Fix: `readPath()` reads nothing once the gesture has a send, for `ev` and resync alike.
 
@@ -187,8 +188,8 @@ Pre-existing defects fixed:
 - **FU6 Debt.** Two helper copies in `web/src/project/text.ts` (`dayTime`, `whoText`) pinned by a drift test (foreman msg_c954d5f4954d).
 - **FU7 a11y.** DocHead and stages pips still expose the letters R/D/T as StaticText under `role=img` (pre-existing, outside task 10 files).
 - **FU8 Watch.** Perf B5 board drag long-task test failed once in one full run in task 8 verification (untouched code), passed on rerun.
-- FU9 closed by this commit (`test(web): actor-not-allowed on remove-context e2e (FU9)`).
-- **FU10 Commit record.** Task 13 `eb54e51c` message has no entry bytes (R10.2). Entry 41080 B is the coordinator's figure.
+- FU9 closed by `7990d6ae` (`test(web): actor-not-allowed on remove-context e2e (FU9)`).
+- **FU10 Commit record.** `c0803142`, `cd286105`, `b9087dca`, `eb54e51c` and `7990d6ae` messages have no entry bytes (R10.2). Entry 41080 B at `eb54e51c` is the coordinator's figure.
 
 ## 7. CI evidence
 
