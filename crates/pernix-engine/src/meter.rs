@@ -734,30 +734,34 @@ mod tests {
     #[test]
     fn clock_back_keeps_previous_cpu() {
         let mut m = Meter::new(MIN_GAP_MS);
-        m.push(cpu(0, 0, None), 0);
-        m.push(cpu(1, HOT, None), 0);
-        let before = m.view();
-        // Same wall ms: no division, previous 1 min value kept.
+        for i in 0..=3 {
+            m.push(cpu(i, i * HOT, None), 0);
+        }
+        let kept = |m: &Meter| {
+            let v = m.view();
+            (v.cpu_ppm1, v.cpu_ppm15, v.cpu_span_ms)
+        };
+        // Post-hold history: both values exist, cpu15 since the hold end at minute 1.
+        let before = kept(&m);
+        assert_eq!(before, (Some(3_333), Some(3_333), Some(2 * MIN)));
+        // Wall goes back before the cpu15 base: Δwall < 0 for both windows, both kept.
         m.push(
             Sample {
-                mono_ms: 2 * MIN,
-                ..cpu(1, 2 * HOT, None)
+                mono_ms: 4 * MIN,
+                ..cpu(0, 5 * HOT, None)
             },
             0,
         );
-        assert_eq!(m.view().cpu_ppm1, before.cpu_ppm1);
-        let kept15 = m.view().cpu_ppm15;
-        // Wall goes back: both values kept.
+        assert_eq!(kept(&m), before);
+        // Same wall ms again: Δwall = 0 for cpu1, still < 0 for cpu15, both kept.
         m.push(
             Sample {
-                mono_ms: 3 * MIN,
-                wall: Millis(T0 - 1),
-                ..cpu(3, 3 * HOT, None)
+                mono_ms: 5 * MIN,
+                ..cpu(0, 7 * HOT, None)
             },
             0,
         );
-        assert_eq!(m.view().cpu_ppm1, before.cpu_ppm1);
-        assert_eq!(m.view().cpu_ppm15, kept15);
+        assert_eq!(kept(&m), before);
     }
 
     #[test]
