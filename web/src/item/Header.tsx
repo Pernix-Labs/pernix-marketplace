@@ -52,7 +52,7 @@ type Ask = {
   kind: Kind;
   /** Round-cap stage when this opening started; kept if the flag clears while open (DS7). */
   stage: Stage | null;
-  send(reason?: string): Promise<Answer>;
+  send(reason?: string, coord?: string): Promise<Answer>;
   busy: boolean;
   error: string | null;
 };
@@ -63,6 +63,7 @@ export function humanActions(v: ItemView) {
   const review: DocKind[] = [];
   let merge = false;
   let cap: Stage | null = null;
+  let dag = false;
   for (const { reason: r } of v.flags) {
     if (typeof r === "object") {
       if ("doc-approval" in r) review.push(r["doc-approval"]);
@@ -85,14 +86,17 @@ export function humanActions(v: ItemView) {
       case "no-heartbeat":
       case "paused":
       case "seal-mismatch":
-      case "start-requested":
       case "dag-cap":
+        dag = !ro && v.type === "spec" && v.status === "in-progress";
+        break;
+      case "start-requested":
         break;
       default:
         assertNever(r, "");
     }
   }
-  return { review, merge, cap, restore: sealView(v)?.restore === true };
+  const revoke = !ro && v.pr?.permission != null && v.pr.merged === null;
+  return { review, merge, cap, dag, revoke, restore: sealView(v)?.restore === true };
 }
 export type StartAction = "start" | "restart" | null;
 
@@ -261,11 +265,11 @@ export function Header({
     );
   };
   // DS9: the send promise lives here, so a 200 or refusal after the dialog closed still lands.
-  const sendAsk = async (reason?: string) => {
+  const sendAsk = async (reason?: string, coord?: string) => {
     const a = askRef.current;
     if (!a || a.busy || !mod) return;
     setAsk({ ...a, busy: true, error: null });
-    const r = await a.send(reason);
+    const r = await a.send(reason, coord);
     const shown = askRef.current?.send === a.send;
     if (r.ok) {
       if (r.applied?.itemView) set(r.applied.itemView, r.applied.events);
@@ -372,7 +376,7 @@ export function Header({
     );
   const askButton = (
     kind: Kind,
-    variant: "primary" | "danger",
+    variant: "primary" | "secondary" | "danger",
     label: string,
     disabled?: boolean,
   ) => (
@@ -389,7 +393,9 @@ export function Header({
     </Button>
   );
   if (human.merge) actions.push(askButton("merge", "primary", "Approve merge"));
+  if (human.revoke) actions.push(askButton("revoke", "secondary", "Take back merge approval"));
   if (human.cap) actions.push(askButton("override", "danger", "Override"));
+  if (human.dag) actions.push(askButton("dag", "danger", "Override"));
   if (human.restore)
     actions.push(askButton("restore", "danger", "Restore sealed version", !writable));
 

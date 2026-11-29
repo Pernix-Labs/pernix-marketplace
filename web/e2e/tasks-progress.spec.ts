@@ -50,15 +50,16 @@ test("04: Tasks record shows the DAG count and updates live on a dag event", asy
   await expect(record(page)).not.toContainText(" done");
 });
 
-test("dag-cap banner names the escalated coord with the foreman body and no override", async ({
+test("dag-cap banner names the escalated coord with the you-or-foreman body", async ({
   fake,
   page,
 }) => {
   await open(page, fake, `/items/${dagSpec.id}`);
   await expect(banner(page)).toContainText("DAG task 5 hit its rework cap.");
-  await expect(banner(page)).toContainText("The foreman decides whether it gets another round.");
+  await expect(banner(page)).toContainText(
+    "You or the foreman decide whether it gets another round.",
+  );
   await expect(banner(page).getByRole("button")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /override/i })).toHaveCount(0);
 });
 
 test("move to Code Review refused with dag-incomplete names the open coords", async ({

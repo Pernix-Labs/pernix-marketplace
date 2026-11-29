@@ -14,6 +14,8 @@ export type ConfirmProps = {
   busyLabel: string;
   tone: "primary" | "danger";
   reason?: { label: string; helper: string };
+  /** Keeps Confirm disabled until the caller's own field is filled. */
+  blocked?: boolean;
   children?: ComponentChildren;
   busy: boolean;
   error: string | null;
@@ -36,7 +38,7 @@ export function Confirm(p: ConfirmProps) {
   const box = useRef<HTMLDivElement>(null);
   // Runs after the modal's own focus (child layout effects first), so this one wins.
   useLayoutEffect(() => initialFocus(box.current?.closest('[role="dialog"]') ?? null), []);
-  const ready = !p.busy && writable && (!p.reason || reason.trim() !== "");
+  const ready = !p.busy && !p.blocked && writable && (!p.reason || reason.trim() !== "");
   return (
     <Overlay
       size="sm"

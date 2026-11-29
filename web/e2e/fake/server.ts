@@ -205,6 +205,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       fx.lines,
       fx.dagCapped,
       fx.dagSpec,
+      fx.dagTwo,
+      fx.prGranted,
+      fx.prUnset,
+      fx.prMerged,
       ...Object.values(fx.ASSIGN),
     ].map((v) => [v.id, v]),
   );
@@ -387,6 +391,38 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
           pr: v.pr && { ...v.pr, permission: Date.now() },
           flags: unflag(v, "merge-permission"),
         });
+      // D10: the daemon refuses once the PR merged (design gate ruling).
+      case "revoke-merge":
+        if (v.pr?.merged) return rule({ "already-merged": { action: "revoke-merge" } });
+        return save({
+          ...v,
+          pr: v.pr && { ...v.pr, permission: null },
+          history: [
+            ...v.history,
+            {
+              id: { item: id, key: `revoke-${v.history.length}`, group: 0 },
+              at: Date.now(),
+              actor: "human",
+              channel: "ui",
+              op: "merge-revoked",
+            },
+          ],
+        });
+      case "dag": {
+        const { coord, reason } = b.override;
+        const c = v.dag?.coords.find((x) => x.coord === coord);
+        if (!v.dag || !c) return rule({ dag: { "unknown-coord": { coord } } });
+        if (c.removed) return rule({ dag: { "coord-removed": { coord } } });
+        if (c.escalatedAt === null) return rule({ dag: { "not-escalated": { coord } } });
+        if (!reason.trim()) return tooShort("reason");
+        const coords = v.dag.coords.map((x) => (x === c ? { ...x, escalatedAt: null } : x));
+        const left = coords.some((x) => x.escalatedAt !== null && !x.removed);
+        return save({
+          ...v,
+          dag: { ...v.dag, coords },
+          flags: left ? v.flags : unflag(v, "dag-cap"),
+        });
+      }
       case "override":
         return b.reason?.trim() ? override(id) : tooShort("reason");
       case "add-note": {

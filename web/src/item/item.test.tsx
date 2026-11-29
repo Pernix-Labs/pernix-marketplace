@@ -448,7 +448,7 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
     expect(noticeFor(dagCapped)).toEqual({
       tone: "warning",
       title: "DAG task 2 hit its rework cap.",
-      body: "The foreman decides whether it gets another round.",
+      body: "You or the foreman decide whether it gets another round.",
     }));
   test("order: seal > gone > attention > paused > round cap > dag cap > start request > lww", () => {
     const f = (kind: Flag["kind"], reason: Flag["reason"]) => flag(kind, reason);

@@ -754,6 +754,16 @@ export const merging: ItemView = itemFor("pr", {
   flags: [flag.mergePermission],
 });
 
+const prWith = (id: string, permission: number | null, merged: string | null): ItemView =>
+  itemFor("pr", {
+    id,
+    title: "Revoke fixture",
+    pr: { ...(merging.pr as NonNullable<ItemView["pr"]>), permission, merged },
+  });
+export const prGranted = prWith("it_ae00000011", T0, null);
+export const prUnset = prWith("it_ae00000012", null, null);
+export const prMerged = prWith("it_ae00000013", T0, "fedcba9876543210");
+
 export const capped = (status: Status = "code-review"): ItemView => {
   const v = itemFor(status, {
     id: "it_ae00000002",
@@ -1351,6 +1361,30 @@ export const dagCapped: ItemView = itemFor("in-progress", {
     })),
   } satisfies DagView,
 });
+
+/** DAG override: coords 1 and 2 escalated, 3 escalated but removed, 4 approved. */
+export const dagTwo: ItemView = {
+  ...dagCapped,
+  id: "it_dac0000003",
+  title: "DAG override fixture",
+  dag: {
+    ...(dagCapped.dag as DagView),
+    approved: 1,
+    total: 3,
+    coords: (["1", "2", "3", "4"] as const).map((coord) => ({
+      coord,
+      title: `Task ${coord}`,
+      state: coord === "4" ? "approved" : "escalated",
+      round: 3,
+      verdict: null,
+      rework: 2,
+      task: `task_${coord}`,
+      reworkTask: null,
+      removed: coord === "3",
+      escalatedAt: coord === "4" ? null : T0,
+    })),
+  },
+};
 
 export const startRefusal = (r: "nothing-held" | "assignment-open" | "actor-not-allowed") => ({
   status: 409,
