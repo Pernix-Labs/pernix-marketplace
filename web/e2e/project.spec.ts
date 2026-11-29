@@ -591,6 +591,26 @@ test.describe("project writes", () => {
     await expect(c.getByRole("textbox", { name: "Path" })).toHaveValue("docs/a.md");
   });
 
+  test.describe(() => {
+    test.use({ allowed: /status of 403 / });
+
+    test("actor-not-allowed on remove-context shown, state unchanged", async ({ fake, page }) => {
+      await openSample(page, fake, "context");
+      fake.onProjectCommand(() =>
+        ruleReply(403, { "actor-not-allowed": { role: "AG", action: "edit-context" } }),
+      );
+      await row(page, "Context", "Context 1").getByRole("button", { name: "Remove" }).click();
+      const d = dialog(page, "Remove this context?");
+      await d.getByRole("button", { name: "Remove" }).click();
+      await expect(d.getByRole("alert")).toContainText("may not change context.");
+      await expect(d).toBeVisible();
+      await expect(card(page, "Context").locator(".px-proj__why")).toHaveText(["Context 1"]);
+      expect(commands(fake).map((m) => m.body)).toEqual([
+        { kind: "remove-context", id: contextView(1).id },
+      ]);
+    });
+  });
+
   test("add context path or link with why; remove confirms", async ({ fake, page }) => {
     await openSample(page, fake, "context");
     const add = async (kind: "Path" | "Link", target: string, why: string) => {

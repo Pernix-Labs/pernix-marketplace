@@ -44,7 +44,7 @@ Every test name below was found with `grep -nF '<name>' <file>` at `eb54e51c`. N
 | R5.2 | `e2e/revoke.spec.ts`: "confirm sends revoke-merge with one key; control goes; history reads Merge permission revoked", "fake refuses revoke-merge after merge"; `src/item/confirm.test.tsx`: "sends revoke-merge; refusal through ruleText" |
 | R5.3 | `e2e/revoke.spec.ts`: "refusal shown through ruleText" |
 | R6.1, R6.2 | The web viewer is always H (F3, Q1 O1, DV4). Disabled-when-not-writable per action: `e2e/project.spec.ts`: "offline: readable, every write control disabled", "no member repo disables writes"; `src/item/header-actions.test.tsx`: "dag truth table", "revoke truth table: permission set and not merged, on a writable live item" |
-| R6.3 web | Human-only: `e2e/project-charter.spec.ts`: "human-only 403 on save-charter shown, state unchanged"; `e2e/project.spec.ts`: "human-only 403 on retire-ruling shown, state unchanged"; `e2e/revoke.spec.ts`: "human-only 403 on revoke-merge shown, state unchanged". H-or-FM: `e2e/project.spec.ts`: "actor-not-allowed on add-ruling and add-context shown"; `e2e/dag-override.spec.ts`: "actor-not-allowed on dag override shown". `remove-context` has no own web refusal test; it uses the same `refusal()` path as add-context (`src/project/text.test.ts`: "refusal per code, in plain words") |
+| R6.3 web | Human-only: `e2e/project-charter.spec.ts`: "human-only 403 on save-charter shown, state unchanged"; `e2e/project.spec.ts`: "human-only 403 on retire-ruling shown, state unchanged"; `e2e/revoke.spec.ts`: "human-only 403 on revoke-merge shown, state unchanged". H-or-FM: `e2e/project.spec.ts`: "actor-not-allowed on add-ruling and add-context shown"; `e2e/dag-override.spec.ts`: "actor-not-allowed on dag override shown"; `e2e/project.spec.ts`: "actor-not-allowed on remove-context shown, state unchanged" |
 | R6.3 server | Existing, no Rust change: `crates/pernix-rules/tests/project.rs`: `charter_human_only`, `ruling_actor_table`, `context_actor_table`; `crates/pernix-rules/tests/pr.rs`: `actor_table` (row `RevokeMerge` H only); `crates/pernix-rules/tests/dag.rs`: `override_needs_fm_or_h_and_reason`; `crates/pernix-daemon/tests/commands.rs`: `ui_override_grants_round`, `ui_override_refusals`. Run in the coordinator's evidence job (section 7) |
 | R7.1 | `e2e/axe.spec.ts`: "has no WCAG 2.1 A/AA violations" (no `EXCLUDED` list at head) |
 | R7.2 | `src/board/board.test.tsx`: "cardName order contains visible text"; `e2e/board.spec.ts`: "card name states each fact once; Assignee and DocPips add no text of their own", "CSS-drawn avatar and pip letters show in forced colors at 200 %"; `src/ui/atoms.test.tsx`: "DocPips draws R D T from data-i with each gate"; axe `/board` |
@@ -187,7 +187,7 @@ Pre-existing defects fixed:
 - **FU6 Debt.** Two helper copies in `web/src/project/text.ts` (`dayTime`, `whoText`) pinned by a drift test (foreman msg_c954d5f4954d).
 - **FU7 a11y.** DocHead and stages pips still expose the letters R/D/T as StaticText under `role=img` (pre-existing, outside task 10 files).
 - **FU8 Watch.** Perf B5 board drag long-task test failed once in one full run in task 8 verification (untouched code), passed on rerun.
-- **FU9 Web test gap.** No web e2e for an `actor-not-allowed` refusal on `remove-context` (section 1, R6.3 web).
+- FU9 closed by this commit (`test(web): actor-not-allowed on remove-context e2e (FU9)`).
 - **FU10 Commit record.** Task 13 `eb54e51c` message has no entry bytes (R10.2). Entry 41080 B is the coordinator's figure.
 
 ## 7. CI evidence
