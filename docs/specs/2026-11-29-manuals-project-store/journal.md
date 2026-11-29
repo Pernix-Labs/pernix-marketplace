@@ -19,3 +19,5 @@ run: run_57c85c92cb40
 - 2026-11-29T12:23:51Z verify-minted — coord 1 round 1, task task_f38bb86befe8
 - 2026-11-29T12:27:23Z verdict — coord 1 APPROVE
 - 2026-11-29T12:27:23Z note — coord 1 verifier latent notes (no current site): visit() drops flatten inside inline variant body; structFields does not inherit flattened global flags; doc submit test checks problem not count<min
+- 2026-11-29T12:33:36Z worker_done — coord 2, sha 60d34a796f0d4a53aa323eb6193eca99c12231a1, S Project section, 0.0.5; pernix-skill.test declaredFlags now imports helper (reads enum variant fields)
+- 2026-11-29T12:33:36Z verify-minted — coord 2 round 1, task task_b6e93897b463
