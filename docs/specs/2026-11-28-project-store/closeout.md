@@ -2,7 +2,7 @@ Record of shipped state against [requirements.md](./requirements.md) and [design
 
 # Closeout: 2026-11-28-project-store
 
-Spec branch head at closeout: `0c107c6` (tasks 1-7 merged, coord 4 and coord 6 rework 1 merged). Final head: the docs commit that adds this line, on top of `7a311381`. Review rework: round 1 `122b3290..b7557852`, round 2 `8c6e7971..7a311381`. Base: main `ef2bf47`. Sources: requirements.md, design.md (Testing Strategy "Requirement-to-test plan", D1-D17, DV1-DV6), [journal.md](./journal.md), `git log ef2bf47..0c107c6`, `web/scripts/check-size.mjs` at `0c107c6`, and the coordinator's closeout inputs.
+Spec branch head at closeout: `0c107c6` (tasks 1-7 merged, coord 4 and coord 6 rework 1 merged). Final head: the docs commit that adds this line, on top of `7a311381`. CI evidence ran at `17eb2841` (section 10); every later commit is doc-only. Review rework: round 1 `122b3290..b7557852`, round 2 `8c6e7971..7a311381`. Base: main `ef2bf47`. Sources: requirements.md, design.md (Testing Strategy "Requirement-to-test plan", D1-D17, DV1-DV6), [journal.md](./journal.md), `git log ef2bf47..0c107c6`, `web/scripts/check-size.mjs` at `0c107c6`, and the coordinator's closeout inputs.
 
 ## 1. Requirement to test
 
@@ -207,7 +207,20 @@ From journal.md worker notes, each approved by the coordinator:
 
 ## 10. CI evidence
 
-Pending coordinator local evidence run.
+GitHub refuses every job for billing, so local runs are the evidence. Full record: [evidence-local.md](./evidence-local.md). Commit `17eb2841`, run 2026-11-29, every job passes.
+
+| Job | Leg | Result | Totals |
+|---|---|---|---|
+| cargo | macos-15 | pass (steps 08, 09 after the TMPDIR rerun) | cargo test 4434 passed, 0 failed, 12 ignored |
+| web | macos-15 | pass | vitest 1341 passed. Playwright e2e 1140 passed, 86 skipped, 0 failed |
+| embed | macos-15 | pass | Playwright e2e:daemon 12 passed, 1 skipped, 0 failed |
+| windows cross-clippy | macOS host | pass | clippy `x86_64-pc-windows-msvc`, with and without `--all-features` |
+| check | ubuntu-24.04 | pass | node --test 453 tests, 452 pass, 0 fail, 1 skipped |
+| cargo | ubuntu-24.04 | pass | cargo test 4437 passed, 0 failed, 10 ignored |
+
+- **macOS TMPDIR rerun.** The first macOS run set `TMPDIR=<S>/tmp`, outside the precedent method. Steps 08 and 09 (`cargo test --workspace`, with and without `--all-features`) then failed twice each with the same 3 tests in `crates/pernix-cli/tests/migrate.rs`, `bind stub: ... path must be shorter than SUN_LEN`. Rerun without `TMPDIR` (steps 08m, 09m), both passed. The Linux leg passed the same tests on the first run. Classification: environment (run setup), not flake, not real.
+- **Known flake.** `web/e2e/drag.spec.ts:581` did not fail.
+- **Windows.** Cross-clippy only. No Windows tests ran.
 
 ## 11. Review dispositions
 
