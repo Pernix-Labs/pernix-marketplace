@@ -54,6 +54,8 @@ pub struct Schedule {
     backoff_step: Option<u8>,
     probe_at: u64,
     last_read_now: Option<u64>,
+    /// Watchdog rung offset (R3.7, R3.8); 0 = normal cadences.
+    slow: u8,
 }
 
 impl Schedule {
@@ -68,6 +70,7 @@ impl Schedule {
             backoff_step: None,
             probe_at: now_ms,
             last_read_now: None,
+            slow: 0,
         }
     }
 
@@ -77,6 +80,12 @@ impl Schedule {
 
     pub fn set_hot(&mut self, hot: bool) {
         self.hot = hot;
+    }
+
+    /// Watchdog rung offset `k` (R3.7, R3.8): laddered cadences move `k` rungs up `RUNGS_S`, capped at
+    /// 120 s. Off-ladder T2b, probe backoff and forced reads are untouched (P3-P5).
+    pub fn set_slow(&mut self, k: u8) {
+        self.slow = k;
     }
 
     /// T0 band in seconds (R6.4).
@@ -92,13 +101,20 @@ impl Schedule {
     }
 
     fn cadence_ms(&self, tier: Tier, now_ms: u64) -> u64 {
-        S * match tier {
+        S * self.slowed_s(match tier {
             Tier::T0 => self.band_s(now_ms),
             Tier::T1 if self.watched => 10,
             Tier::T1 => 60,
             Tier::T2 | Tier::T2r => 60,
             Tier::T2b => 300,
             Tier::Probe => return u64::MAX,
+        })
+    }
+
+    fn slowed_s(&self, s: u64) -> u64 {
+        match RUNGS_S.iter().position(|&r| r == s) {
+            Some(i) => RUNGS_S[(i + usize::from(self.slow)).min(RUNGS_S.len() - 1)],
+            None => s,
         }
     }
 
@@ -421,6 +437,89 @@ mod tests {
             assert!(d.contains(t), "{t:?}");
         }
         assert!(d.status_get());
+    }
+
+    fn slowed(watched: bool, hot: bool, k: u8) -> Schedule {
+        let mut s = Schedule::new(0);
+        s.set_watched(watched);
+        s.set_hot(hot);
+        s.set_slow(k);
+        s
+    }
+
+    // Design C5 effect table: cadence in s per tier (and band) for offsets 0-5.
+    #[test]
+    fn slow_offset_table_per_tier() {
+        let rows: [(Tier, bool, bool, [u64; 6]); 8] = [
+            (Tier::T0, true, true, [2, 5, 10, 20, 60, 120]),
+            (Tier::T0, true, false, [5, 10, 20, 60, 120, 120]),
+            (Tier::T0, false, false, [10, 20, 60, 120, 120, 120]),
+            (Tier::T1, true, false, [10, 20, 60, 120, 120, 120]),
+            (Tier::T1, false, false, [60, 120, 120, 120, 120, 120]),
+            (Tier::T2, false, false, [60, 120, 120, 120, 120, 120]),
+            (Tier::T2r, false, false, [60, 120, 120, 120, 120, 120]),
+            (Tier::T2b, false, false, [300; 6]),
+        ];
+        for (tier, watched, hot, want) in rows {
+            for k in 0..6u8 {
+                let got = slowed(watched, hot, k).cadence_ms(tier, 0) / S;
+                assert_eq!(
+                    got, want[k as usize],
+                    "{tier:?} watched={watched} hot={hot} k={k}"
+                );
+                assert!(got >= 2);
+            }
+        }
+        // Past the cap stays at the top rung.
+        assert_eq!(slowed(true, true, 9).cadence_ms(Tier::T0, 0), 120 * S);
+    }
+
+    #[test]
+    fn slow_offset_0_keeps_next_due_sequence() {
+        for watched in [false, true] {
+            for hot in [false, true] {
+                let mut a = slowed(watched, hot, 0);
+                let mut b = Schedule::new(0);
+                b.set_watched(watched);
+                b.set_hot(hot);
+                assert_eq!(run(&mut a, 0, 900 * S), run(&mut b, 0, 900 * S));
+            }
+        }
+    }
+
+    #[test]
+    fn slow_offset_ticks_and_t2b() {
+        let mut s = slowed(false, false, 1);
+        let ticks = run(&mut s, 0, 601 * S);
+        assert_eq!(times(&ticks, Tier::T0)[..4], [0, 20, 40, 60]);
+        assert_eq!(times(&ticks, Tier::T2), [0, 120, 240, 360, 480, 600]);
+        assert_eq!(times(&ticks, Tier::T2b), [0, 300, 600]);
+    }
+
+    #[test]
+    fn slow_offset_leaves_backoff_and_read_now() {
+        let mut s = slowed(true, true, 5);
+        s.due(0);
+        let mut now = 0;
+        s.probe_failed(now);
+        let mut waits = Vec::new();
+        for _ in 0..7 {
+            let next = s.next_due(now);
+            waits.push((next - now) / S);
+            s.due(next);
+            now = next;
+            s.probe_failed(now);
+        }
+        assert_eq!(waits, [2, 5, 10, 20, 60, 120, 120]);
+        s.probe_ok();
+
+        let mut s = slowed(true, true, 5);
+        s.due(0);
+        assert!(s.read_now(1_000));
+        assert_eq!(s.next_due(1_000), 1_000);
+        assert!(s.due(1_000).contains(Tier::T0));
+        assert!(!s.read_now(2_999));
+        assert!(s.read_now(3_000));
     }
 
     #[test]

@@ -410,6 +410,11 @@ impl Reader {
         self.sched.set_watched(watched);
     }
 
+    /// Watchdog rung offset (R3.7, R3.8): laddered tiers read `k` rungs slower.
+    pub fn set_slow(&mut self, k: u8) {
+        self.sched.set_slow(k);
+    }
+
     /// Marks every tier due at the next tick, at most once per 2 s (R6.8).
     pub fn read_now(&mut self, now_ms: u64) {
         self.sched.read_now(now_ms);
