@@ -485,7 +485,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     return review(id, b);
   };
   const projects = new Map<string, { view: ProjectView; events: ProjectEventView[] }>([
-    [fx.PROJECT_KEY, { view: fx.projectView(), events: fx.projectEvents(3) }],
+    [fx.projectRow.name, { view: fx.projectView(), events: fx.projectEvents(3) }],
   ]);
   const projectDone = new Map<string, { body: unknown; result: ProjectWriteResult }>();
   let onProjectCommand = (_name: string, _body: unknown): CommandReply | undefined => undefined;
@@ -896,6 +896,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       const w = projectWrite(s.name, parsed as ProjectCommand);
       if (isReply(w)) return reply(w);
       projectDone.set(dk, { body: parsed, result: w });
+      setTimeout(() => emitProject(s.name), 0); // the daemon emits on every fold change (project-store D13)
       return send(res, 200, w);
     }
     if (r === "POST /api/items") return reply(onCreate(parsed, k));
