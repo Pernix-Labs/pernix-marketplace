@@ -43,11 +43,26 @@ pub fn load(data: &DataDir, now: Millis) -> Settings {
         return s;
     }
     let bad = format!("{FILE}.bad-{}", now.0);
+    // R2.5, DF9: Auto Approve reads off, persisted so later saves and restarts keep it off.
+    let off = AutoApproveDefault {
+        on: false,
+        changed_at: None,
+        changed_by: None,
+    };
+    let s = Settings {
+        auto_approve: Some(off),
+        ..Settings::default()
+    };
     match fs::rename(&path, data.0.join(&bad)) {
-        Ok(()) => eprintln!("pernixd: {} malformed, renamed {bad}", path.display()),
+        Ok(()) => {
+            eprintln!("pernixd: {} malformed, renamed {bad}", path.display());
+            if let Err(e) = save(data, &s) {
+                eprintln!("pernixd: {}: {e}", path.display());
+            }
+        }
         Err(e) => eprintln!("pernixd: {}: {e}", path.display()),
     }
-    Settings::default()
+    s
 }
 
 /// `None` = not a JSON object (rename).

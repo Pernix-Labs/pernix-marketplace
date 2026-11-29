@@ -339,7 +339,11 @@ fn auto_merge_default_unreadable_is_off_file_kept() {
     env.write_settings("not json");
     let core = env.core();
     assert!(!core.auto_merge_default());
-    assert_eq!(env.settings(), None, "renamed away");
+    assert_eq!(
+        env.settings().as_deref(),
+        Some(r#"{"autoApproveDefault":{"on":false}}"#),
+        "renamed away, Auto Approve off kept (R2.5)"
+    );
     assert_eq!(env.bad_files(), 1);
 }
 
@@ -897,6 +901,45 @@ fn auto_approve_default_unreadable_is_off_file_kept() {
         assert_eq!(file["autoApproveDefault"]["on"], true, "{bad}");
         drop(core);
         std::fs::remove_file(env.data().join("settings.json")).unwrap();
+    }
+}
+
+/// R2.5, DF9: a whole file that is not an object, or that cannot be read, is renamed and the
+/// Auto Approve default reads off, through a later limit save and a restart.
+#[test]
+fn auto_approve_default_off_when_file_unreadable() {
+    let env = Env::new();
+    for case in ["not-an-object", "unreadable"] {
+        if case == "unreadable" {
+            std::fs::create_dir_all(env.data().join("settings.json")).unwrap();
+        } else {
+            env.write_settings("[1,2]");
+        }
+        let mut core = env.core();
+        assert!(!core.auto_approve_default(), "{case}");
+        assert!(!core.auto_approve_default_view().on, "{case}");
+        assert!(!core.auto_merge_default(), "{case}");
+        assert_eq!(env.bad_files(), 1, "{case}: renamed");
+        core.set_limit(4, &Actor::Human).unwrap();
+        drop(core);
+        let core = env.core();
+        assert!(
+            !core.auto_approve_default(),
+            "{case}: off after save and restart"
+        );
+        assert_eq!(core.limit(), 4, "{case}");
+        drop(core);
+        std::fs::remove_file(env.data().join("settings.json")).unwrap();
+        for e in std::fs::read_dir(env.data()).unwrap() {
+            let p = e.unwrap().path();
+            if p.to_string_lossy().contains(".bad-") {
+                if p.is_dir() {
+                    std::fs::remove_dir(&p).unwrap();
+                } else {
+                    std::fs::remove_file(&p).unwrap();
+                }
+            }
+        }
     }
 }
 
