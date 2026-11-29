@@ -15,6 +15,17 @@ Command: `timeout 3600 pnpm -C web run e2e e2e/drag.spec.ts:581 --repeat-each=50
 
 Cause hypothesis against D15. Every failure is one extra read (3 vs 2), never a missing one, and always at line 592, after `commands == 1` is seen. The code matches the D15 leading hypothesis. The fake's `move()` emits the status event on `setTimeout(0)` (`web/e2e/fake/server.ts:209`). The second gesture's `readPath()` subscription in `web/src/move/flow.ts` calls `read()` on every `ev` for its item until `close()`. When that event arrives before the gesture closes, it adds a GET, so the count is 3. The D15 alternative, a late first-gesture read after Escape, is unlikely. The test polls the first read to 1 before Escape, `close()` drops the subscription, and gesture 1 sends no command, so no event for the item follows. Not confirmed with request timestamps: that is D15 step 2, in task 12.
 
+### After task 12 (fix on `c72edde8`)
+
+Cause, confirmed (race): the gesture's own move event triggers a third read before `close()`. Temporary fake timestamps (not committed) on the macOS 50x showed the sequence `POST /api/items/<id>/commands`, fake `REPLY`, fake `EMIT` of the status `ev` within 1 ms, then the extra `GET /api/items/<id>` 11-20 ms after the `EMIT`. With a 300 ms hold before the assertion, 32 of 50 repeats reached 3, so the read is not a mid-flight count but a wasted GET for the gesture's own applied move. Fix in `web/src/move/flow.ts` `readPath()`: `read()` does nothing once the gesture has a send (`s.sends.size > 0`), for `ev` and resync alike. Unit test in `web/src/move/flow.test.ts` fails without the fix.
+
+| Platform | Passed | Failed |
+|---|---|---|
+| macOS | 50 | 0 |
+| Linux (`ubuntu:24.04`, user `ci`) | 50 | 0 |
+
+Same command as the baseline, after `pnpm -C web run build`. `retries: 0`, no wait lengthened, no skip, fixme or slow. Linux: a clone of `c72edde8` with the task 12 diff applied, `docker run -d --pull never` (same image digest), no `-e`, `-v`, socket or credentials, pnpm through the `/home/ci/bin/pnpm` wrapper (container `pnpm.mjs` sha256 equals the host's). Entry 41083 -> 41083 B on both platforms. macOS full `pnpm run e2e`: 1272 passed, 0 failed.
+
 ## 2. DocHead overflow at 320 px (`/items/<SPEC>/docs?doc=design`)
 
 Throwaway Playwright probe (not committed), desktop project settings. It sets the viewport to 1440, 393 and 320 in turn, as `a11y.spec.ts:813` does, waits for `.px-mhead` and `.px-docs__body h1`, then lists every element with `getBoundingClientRect().right > innerWidth`. Used fonts come from CDP `CSS.getPlatformFontsForNode`.
