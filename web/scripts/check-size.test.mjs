@@ -509,13 +509,13 @@ test("assignee-ui rows: three root page groups on their own routes, AssignTab wi
   const ASSIGN = "src/assign/AssignTab.tsx";
   expect(CAPS).toMatchObject({
     [PAGES["/needs-you"]]: 6290,
-    [PAGES["/project"]]: 12588,
+    [PAGES["/project"]]: 12744,
     [PAGES["/system"]]: 10243,
     [ASSIGN]: 9615,
   });
   expect(ROUTE_CAPS).toMatchObject({
     "/needs-you": 47375,
-    "/project": 53668,
+    "/project": 53823,
     "/system": 51328,
     "/items/:id/assignments": 66465,
   });
@@ -563,7 +563,7 @@ test("assignee-ui task 2 caps: FormPage with the matrix pickers, form routes, ch
   expect(CAPS).toMatchObject({
     [FORM]: 24118,
     "src/needs/NeedsPage.tsx": 6290,
-    "src/project/ProjectPage.tsx": 12588,
+    "src/project/ProjectPage.tsx": 12744,
     "src/system/SystemPage.tsx": 10243,
     "src/assign/AssignTab.tsx": 9615,
   });
@@ -596,7 +596,7 @@ test("assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the sh
     "/items/:id/edit": 65203,
     "/items/:id/assignments": 66465,
     "/needs-you": 47375,
-    "/project": 53668,
+    "/project": 53823,
     "/system": 51328,
     "/board": 41416,
   });
@@ -634,13 +634,13 @@ test("assignee-ui rework of task 5: Needs you loads the confirm on the gesture, 
 
 test("assignee-ui task 7 caps: Project page with the shared Select, system model and StatusChip chunks", () => {
   expect(CAPS).toMatchObject({
-    "src/project/ProjectPage.tsx": 12588,
+    "src/project/ProjectPage.tsx": 12744,
     "src/system/SystemPage.tsx": 10243,
     "src/form/FormPage.tsx": 24118,
     "src/item/ItemPage.tsx": 17400,
     "src/assign/AssignTab.tsx": 9615,
   });
-  expect(ROUTE_CAPS).toMatchObject({ "/project": 53668, "/system": 51328, "/board": 41416 });
+  expect(ROUTE_CAPS).toMatchObject({ "/project": 53823, "/system": 51328, "/board": 41416 });
   expect(ROUTES["/project"]).toEqual(["src/project/ProjectPage.tsx"]);
 });
 
@@ -673,7 +673,7 @@ test("assignee-ui review rounds 1-2 caps: shared assign/model chunk (sendCommand
     "/items/new": 65203,
     "/items/:id/edit": 65203,
     "/needs-you": 47375,
-    "/project": 53668,
+    "/project": 53823,
     "/system": 51328,
     "/items/:id/assignments": 66465,
   });

@@ -6,7 +6,7 @@ import { EMPTY, save } from "../board/filters";
 import { STATUSES } from "../board/order";
 import { useLive } from "../live";
 import { loader, takeSkeletonFocus } from "../pages/lazy";
-import { navigate, useRoute } from "../router";
+import { navigate, setLeaveGuard, useRoute } from "../router";
 import { plural, projectOf, syncWord } from "../system/model";
 import { projectLabel, statusLabel } from "../text/labels";
 import { RECONNECT } from "../threads/title";
@@ -57,7 +57,7 @@ type Open =
   | { kind: "charter" | "ruling" | "context" }
   | { kind: "retire"; r: RulingView }
   | { kind: "remove"; c: ContextView }
-  | { kind: "switch"; k: string };
+  | { kind: "switch"; to: string; replace?: boolean };
 type Ask = { key: string; busy: boolean; error: string | null };
 type Mods = {
   editor?: typeof import("./CharterEditor");
@@ -110,7 +110,8 @@ export function ProjectPage() {
   const { board, system, writable } = useLive();
   const [open, setOpen] = useState<Open | null>(null);
   // F1: the editor is apart from `open`, so a dialog never unmounts it or its draft.
-  const [editing, setEditing] = useState(false);
+  // P1: it holds the key of the project it was opened on.
+  const [editing, setEditing] = useState<string | null>(null);
   const [mods, setMods] = useState<Mods>({});
   const [lost, setLost] = useState<Open | null>(null);
   const [ask, setAsk] = useState<Ask>({ key: "", busy: false, error: null });
@@ -149,6 +150,38 @@ export function ProjectPage() {
   useEffect(() => {
     if (onHistoryTab) void showHistory();
   }, [onHistoryTab]);
+  const go = (o: Open) => {
+    setLost(null);
+    const [l, slot] =
+      o.kind === "charter"
+        ? ([editorChunk, "editor"] as const)
+        : o.kind === "ruling" || o.kind === "context"
+          ? ([dialogChunk, "dialogs"] as const)
+          : ([confirmChunk, "confirm"] as const);
+    (l.load() as Promise<unknown>).then(
+      (m) => {
+        setMods((x) => ({ ...x, [slot]: m }));
+        setAsk({ key: crypto.randomUUID(), busy: false, error: null });
+        o.kind === "charter" ? setEditing(p?.key ?? null) : setOpen(o);
+      },
+      () => setLost(o),
+    );
+  };
+  // P1: with the editor open, leaving its project by any path (nav link, back/forward, another page) asks first.
+  const rows = useRef(projects);
+  rows.current = projects;
+  useEffect(() => {
+    if (!editing) return;
+    setLeaveGuard((to) => {
+      const u = new URL(to, location.href);
+      const stay =
+        u.pathname === "/project" &&
+        projectOf(rows.current, u.searchParams.get("p"))?.key === editing;
+      if (!stay) go({ kind: "switch", to });
+      return stay;
+    });
+    return () => setLeaveGuard(null);
+  }, [editing]);
 
   const head = (
     <header class="px-proj__head">
@@ -188,25 +221,8 @@ export function ProjectPage() {
   const size = mobile ? "touch" : "md";
   const why = !writable ? RECONNECT : view?.repos === 0 ? NO_REPO : null;
 
-  const go = (o: Open) => {
-    setLost(null);
-    const [l, slot] =
-      o.kind === "charter"
-        ? ([editorChunk, "editor"] as const)
-        : o.kind === "ruling" || o.kind === "context"
-          ? ([dialogChunk, "dialogs"] as const)
-          : ([confirmChunk, "confirm"] as const);
-    (l.load() as Promise<unknown>).then(
-      (m) => {
-        setMods((x) => ({ ...x, [slot]: m }));
-        setAsk({ key: crypto.randomUUID(), busy: false, error: null });
-        o.kind === "charter" ? setEditing(true) : setOpen(o);
-      },
-      () => setLost(o),
-    );
-  };
   const close = () => {
-    setEditing(false);
+    setEditing(null);
     document.getElementById("px-proj-charter")?.focus();
   };
   const write = async (cmd: ProjectCommand, key: string): Promise<Refusal | null> => {
@@ -229,8 +245,14 @@ export function ProjectPage() {
     const x = await write(cmd, ask.key);
     if (x) setAsk((a) => ({ ...a, busy: false, error: x.text }));
   };
-  const btn = (label: string, o: Open, variant: "secondary" | "ghost" = "secondary") => (
+  const btn = (
+    label: string,
+    o: Open,
+    variant: "secondary" | "ghost" = "secondary",
+    named?: string,
+  ) => (
     <Button
+      aria-label={named}
       variant={variant}
       size={size}
       disabled={!!why}
@@ -266,16 +288,17 @@ export function ProjectPage() {
       {open?.kind === "switch" && m.confirm && (
         <m.confirm.Confirm
           title="Discard your charter draft?"
-          body="Your draft isn't saved. Switching project discards it."
+          body="Your draft isn't saved. Leaving this project discards it."
           confirm="Discard"
           busyLabel="Discard"
           tone="danger"
+          local
           busy={false}
           error={null}
           onConfirm={() => {
             setOpen(null);
-            setEditing(false);
-            pick(open.k);
+            setEditing(null);
+            navigate(open.to, { force: true, replace: open.replace });
           }}
           onClose={() => setOpen(null)}
         />
@@ -320,7 +343,7 @@ export function ProjectPage() {
         mobile={mobile}
         action={btn(view.charter ? "Edit charter" : "Write the charter", { kind: "charter" })}
         editor={
-          editing &&
+          editing === p.key &&
           m.editor && (
             <m.editor.CharterEditor
               view={view}
@@ -338,14 +361,16 @@ export function ProjectPage() {
       <Rulings
         rulings={view.rulings}
         add={btn("Add ruling", { kind: "ruling" })}
-        retire={(r) => btn("Retire", { kind: "retire", r }, "ghost")}
+        retire={(r) => btn("Retire", { kind: "retire", r }, "ghost", `Retire ruling “${r.quote}”`)}
       />
     ),
     context: (
       <Context
         context={view.context}
         add={btn("Add context", { kind: "context" })}
-        remove={(c) => btn("Remove", { kind: "remove", c }, "ghost")}
+        remove={(c) =>
+          btn("Remove", { kind: "remove", c }, "ghost", `Remove context ${targetOf(c)}`)
+        }
       />
     ),
   };
@@ -437,7 +462,11 @@ export function ProjectPage() {
           label: projectLabel(x.key, system),
           helper: plural(count(x.name), "item"),
         }))}
-        onChange={(k) => (editing ? go({ kind: "switch", k }) : pick(k))}
+        onChange={(k) =>
+          editing
+            ? go({ kind: "switch", to: `/project?p=${encodeURIComponent(k)}`, replace: true })
+            : pick(k)
+        }
       />
       {mobile ? (
         <>

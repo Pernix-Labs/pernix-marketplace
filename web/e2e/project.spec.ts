@@ -158,6 +158,58 @@ test("Switch project with the charter editor open asks before discarding the dra
   expect(await page.evaluate(() => history.length)).toBe(depth);
 });
 
+test("the Project nav link with the charter editor open asks before discarding the draft (P1)", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, SAMPLE, withSample);
+  const ch = card(page, "Charter");
+  await ch.getByRole("button", { name: "Edit charter" }).click();
+  const draft = ch.getByRole("textbox", { name: "Charter" });
+  await draft.fill("Draft kept");
+  const nav = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Project" });
+  const d = page.getByRole("dialog", { name: "Discard your charter draft?" });
+  await nav.click();
+  await d.getByRole("button", { name: "Cancel" }).click();
+  await expect(d).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`\\?p=${PROJECT_KEY}$`));
+  await expect(draft).toHaveValue("Draft kept");
+  await nav.click();
+  await d.getByRole("button", { name: "Discard" }).click();
+  await expect(d).toHaveCount(0);
+  await expect(page).toHaveURL(/\/project$/);
+  await expect(title(page)).toHaveText("Alpha Project");
+  await expect(page.getByRole("textbox", { name: "Charter" })).toHaveCount(0);
+});
+
+test("offline, Discard in the switch confirm still works: the draft is local (P2)", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, SAMPLE, withSample);
+  const ch = card(page, "Charter");
+  await ch.getByRole("button", { name: "Edit charter" }).click();
+  await ch.getByRole("textbox", { name: "Charter" }).fill("Draft");
+  const d = page.getByRole("dialog", { name: "Discard your charter draft?" });
+  const pick = async () => {
+    await picker(page).click();
+    await page.getByRole("menuitemradio", { name: /Alpha Project/ }).click();
+  };
+  // Loads the confirm chunk while online; offline the daemon serves no assets.
+  await pick();
+  await d.getByRole("button", { name: "Cancel" }).click();
+  fake.down(true);
+  await expect(page.locator(".px-conn--connected")).toHaveCount(0, { timeout: 15_000 });
+  await pick();
+  await expect(d).not.toContainText("Reconnect to send.");
+  // Keyboard: on mobile the "Reconnecting" toast covers the sheet footer (reported, out of scope here).
+  await d.getByRole("button", { name: "Discard" }).press("Enter");
+  await expect(page).toHaveURL(/\/project\?p=alpha$/);
+  await expect(title(page)).toHaveText("Alpha Project");
+  await expect(page.getByRole("textbox", { name: "Charter" })).toHaveCount(0);
+  fake.down(false);
+});
+
 test("Open on the board filters the board to the project", async ({ fake, page, isMobile }) => {
   await open(page, fake, "/project?p=alpha");
   await page.getByRole("button", { name: "Open on the board" }).click();
@@ -594,6 +646,34 @@ test.describe("project writes", () => {
     await expect(card(page, "Standing rulings").locator("blockquote")).toHaveText(["Ruling 2"]);
     expect(commands(fake).map((m) => m.body)).toEqual([
       { kind: "retire-ruling", id: rulingView(1).id },
+    ]);
+  });
+
+  test("Retire and Remove buttons are named after their row (P4)", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    fake.setProject(
+      projectRow.name,
+      projectView({
+        rulings: [rulingView(1), rulingView(2)],
+        context: [contextView(1), contextView(2)],
+      }),
+    );
+    const names = async (tab: string, label: string) => {
+      if (isMobile || tab === "rulings") await openSample(page, fake, tab);
+      const bs = page.locator("main button").filter({ hasText: new RegExp(`^${label}$`) });
+      await expect(bs).toHaveCount(2);
+      return Promise.all((await bs.all()).map((b) => b.getAttribute("aria-label")));
+    };
+    expect(await names("rulings", "Retire")).toEqual([
+      "Retire ruling “Ruling 1”",
+      "Retire ruling “Ruling 2”",
+    ]);
+    expect(await names("context", "Remove")).toEqual([
+      "Remove context docs/context-1.md",
+      "Remove context docs/context-2.md",
     ]);
   });
 

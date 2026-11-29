@@ -176,6 +176,13 @@ describe("confirm enabled", () => {
     expect(disabled("x")).toBe(true);
     expect(parts({ ...base }).html).toContain("Shared reconnect hint.");
   });
+  test("local-only confirm stays enabled offline, with no reconnect hint (P2)", () => {
+    H.writable = false;
+    const p = parts({ ...base, local: true });
+    expect(p.main.disabled).toBe(false);
+    expect(p.html).not.toContain("Shared reconnect hint.");
+    expect(parts({ ...base, local: true, busy: true }).main.disabled).toBe(true);
+  });
   test("passes the raw reason; no reason for Approve merge", () => {
     const onConfirm = vi.fn();
     H.reason = " why ";

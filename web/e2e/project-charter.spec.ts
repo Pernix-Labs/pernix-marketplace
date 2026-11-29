@@ -285,7 +285,7 @@ test("the charter draft survives opening and cancelling or finishing Add ruling,
     await to(t);
     await page
       .getByRole("region", { name: region, exact: true })
-      .getByRole("button", { name: button, exact: true })
+      .getByRole("button", { name: new RegExp(`^${button}`) })
       .first()
       .click();
     const d = page.getByRole("dialog", { name: title });
