@@ -1156,7 +1156,7 @@ test("auto-merge default: GET, PUT sets it and Spec views resolve against it, ba
   expect(await refused.json()).toEqual(fx.autoMergeHumanOnly.body);
 });
 
-const projectApi = (fake: Fake, cookie: string, name = fx.PROJECT_KEY) => {
+const projectApi = (fake: Fake, cookie: string, name = fx.projectRow.name) => {
   const q = `project=${encodeURIComponent(name)}`;
   return {
     view: async () => (await fetch(`${fake.url}/api/project?${q}`, { headers: { cookie } })).json(),
@@ -1178,7 +1178,9 @@ test("project read: key shape, unknown key, history paging", async ({ fake }) =>
   });
   expect(shape.status).toBe(400);
   expect(await shape.json()).toMatchObject({ detail: { "bad-request": { field: "project" } } });
-  expect((await projectApi(fake, cookie, fx.projectRow.name).history()).status).toBe(404);
+  expect(await projectApi(fake, cookie).view()).toEqual(fx.projectView());
+  expect(fx.projectView().project).toBe(fx.projectRow.name);
+  expect((await projectApi(fake, cookie, fx.projectRow.key).history()).status).toBe(404);
   expect(fx.projectRow.key).not.toBe(fx.projectRow.name);
   fake.setProject("pk", fx.projectView({ project: "pk" }), fx.projectEvents(5));
   const p = projectApi(fake, cookie, "pk");
@@ -1262,11 +1264,13 @@ test("project conflicts: case A, case B, emitProject frame, history keeps losing
   fake,
 }) => {
   const cookie = await session(fake);
-  fake.setProject("pk", fx.projectView({ project: "pk" }));
+  const v1 = fx.charterView();
+  fake.setProject("pk", fx.projectView({ project: "pk" }), [
+    { id: v1.rev, kind: "charter-saved", by: v1.by, at: v1.at, charter: v1 },
+  ]);
   const s = await stream(fake, cookie);
   await s.frames(1);
   const p = projectApi(fake, cookie, "pk");
-  const v1 = fx.charterView();
   const a = fx.charterView(2, { text: "From sync A" });
   fake.addConflict("pk", a);
   expect(await s.frames(1)).toEqual(['event: project\ndata: {"project":"pk"}']);
@@ -1275,19 +1279,27 @@ test("project conflicts: case A, case B, emitProject frame, history keeps losing
   fake.addConflict("pk", b);
   expect(await s.frames(1)).toEqual(['event: project\ndata: {"project":"pk"}']);
   expect(await p.view()).toMatchObject({ charter: a, conflicts: [v1, b] });
-  const res = await p.command({
-    kind: "save-charter",
-    base: a.rev,
-    text: "Merged",
-    resolves: [v1.rev, b.rev],
-  });
+  const merge = { kind: "save-charter", base: a.rev, text: "Merged", resolves: [v1.rev, b.rev] };
+  const res = await p.command(merge, "m1");
   expect(res.status).toBe(200);
   expect(await p.view()).toMatchObject({ charter: { version: 3, text: "Merged" }, conflicts: [] });
   const texts = (await (await p.history()).json()).map(
     (e: { charter?: { text: string } }) => e.charter?.text,
   );
-  expect(texts).toEqual(["Merged", "From sync B", "From sync A"]);
-  fake.emitProject("pk");
-  expect(await s.frames(1)).toEqual(['event: project\ndata: {"project":"pk"}']);
+  expect(texts).toEqual(["Merged", "From sync B", "From sync A", "Charter version 1"]);
+  // One frame per accepted write; replay, refusal and override emit none.
+  expect((await p.command(merge, "m1")).status).toBe(200);
+  expect((await p.command({ ...merge, resolves: [] })).status).toBe(409);
+  fake.onProjectCommand(() => ({
+    status: 403,
+    body: ruleError({ "human-only": { action: "edit-charter" } }),
+  }));
+  await p.command({ kind: "add-ruling", quote: "x" });
+  fake.onProjectCommand(() => undefined);
+  fake.emitProject("marker");
+  expect(await s.frames(2)).toEqual([
+    'event: project\ndata: {"project":"pk"}',
+    'event: project\ndata: {"project":"marker"}',
+  ]);
   s.close();
 });

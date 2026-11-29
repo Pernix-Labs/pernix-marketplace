@@ -1648,7 +1648,7 @@ export const systemProjects = {
   ],
 } satisfies SystemStatus;
 
-/** W5 project: the wire `?project=` value is the key; `name` is key-shaped but differs (R2.5). */
+/** W5 project: `?project=` and `ProjectView.project` carry the name (R1.1, D1); the name is key-shaped and differs from the key (R2.5). */
 export const PROJECT_KEY = "sample";
 export const projectRow = { key: PROJECT_KEY, name: "sample-web" } satisfies ProjectRow;
 
@@ -1688,7 +1688,7 @@ export const contextView = (n = 1, o: Partial<ContextView> = {}) =>
 
 export const projectView = (o: Partial<ProjectView> = {}) =>
   ({
-    project: PROJECT_KEY,
+    project: projectRow.name,
     charter: charterView(),
     conflicts: [],
     rulings: [rulingView()],
