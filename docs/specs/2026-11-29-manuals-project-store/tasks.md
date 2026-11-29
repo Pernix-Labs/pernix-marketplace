@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-11-29T12:15:57Z
-updatedAt: 2026-11-29T12:16:48Z
+updatedAt: 2026-11-29T13:06:04Z
 approvedAt: 2026-11-29T12:16:48Z
-completedAt: null
+completedAt: 2026-11-29T13:06:04Z
 ---
 
 # Tasks: manuals read the project store
@@ -18,7 +18,7 @@ Live workers <= 2
 
 Ids (R5.2, DD4, Q2, F7, ...) refer to requirements.md and design.md. Test names come from design "Testing Strategy". A test renamed, moved or split while building is a deviation: say so in worker_done (closeout input). Closeout (Q5 limit text DD10, requirement-to-test table, F1-F15 final sections, deviations, FU3 still open) and evidence runs are not DAG tasks.
 
-- [ ] 1 Test helper: required args per form (Q5 O1)
+- [x] 1 Test helper: required args per form (Q5 O1)
   - Files: tests/helpers/cli-forms.mjs, tests/unit/pernix-manuals.test.mjs
   - Verify: gate in the body passes; `git diff --name-only HEAD~1` shows only Files; tests `formArgs reads clap requirements` and `required args per form` exist, assert what design DD10 and Testing Strategy say, and pass; no manual source or `pernix/` file changed
   - Purpose: R10.1, R10.2; design DD10, C4. Read design DD10 in full first.
@@ -44,7 +44,7 @@ Ids (R5.2, DD4, Q2, F7, ...) refer to requirements.md and design.md. Test names 
     `node scripts/build.mjs` regenerates `pernix/` after any `src/pernix` change (none here; it must leave the tree unchanged).
   - SAFETY (binding): no change under `crates/`, `web/`, `Cargo.*`, `xtask/`, `scripts/`; tests read text only, never build or run `pernix`, `orca`, `gh`, `claude`, `agy`, `opencode`; no Monitor, watch script or poll loop in any manual; no `#[ignore]`, skipped or removed test; no writes outside the worktree and a `mktemp` scratch dir; no real user name, home path, private repo name or token-shaped literal in committed files. Commit Files only, message `manuals-project-store: required args per form (Q5)`, no co-author line.
 
-- [ ] 2 `pernix` skill: Project section, create refusal, both binaries, VERSION 0.0.5
+- [x] 2 `pernix` skill: Project section, create refusal, both binaries, VERSION 0.0.5
   - Deps: 1
   - Files: src/pernix/skills/pernix/SKILL.src.md, src/pernix/VERSION, pernix/skills/pernix/SKILL.md, pernix/opencode/skills/pernix/SKILL.md, pernix/agy/skills/pernix/SKILL.md, pernix/.claude-plugin/plugin.json, tests/unit/pernix-skill.test.mjs, tests/unit/pernix-manuals.test.mjs
   - Verify: gate in the body passes; `git diff --name-only HEAD~1` shows only Files; emitted `pernix` SKILL.md files at most 16 384 B; tests `project section`, `exit 16 names project entries`, `pernix and pernixd upgraded together`, `no default words`, `no auto flag on a create line`, `no protocol number`, `version bumped to 0.0.5` exist and pass; `M1 files unchanged` pin of `src/pernix/skills/pernix/SKILL.src.md` equals the new bytes' sha256
@@ -71,7 +71,7 @@ Ids (R5.2, DD4, Q2, F7, ...) refer to requirements.md and design.md. Test names 
     ```
   - SAFETY (binding): no change under `crates/`, `web/`, `Cargo.*`, `xtask/`, `scripts/`; `pernix/` written only by `node scripts/build.mjs`; tests read text only, never build or run `pernix`, `orca`, `gh`, `claude`, `agy`, `opencode`; no Monitor, watch script or poll loop in any manual; no `#[ignore]`, skipped or removed test, no needle dropped; no writes outside the worktree and a `mktemp` scratch dir; no real user name, home path, private repo name or token-shaped literal in committed files. Commit Files only, message `manuals-project-store: pernix skill Project section, 0.0.5`, no co-author line.
 
-- [ ] 3 Foreman manual: project data, legacy copy, human-only list, merge read, refusals, sweep
+- [x] 3 Foreman manual: project data, legacy copy, human-only list, merge read, refusals, sweep
   - Deps: 2
   - Files: src/pernix/agents/pernix-foreman.src.md, src/pernix/skills/pernix-coordinator/SKILL.src.md, pernix/agents/pernix-foreman.md, pernix/opencode/agents/pernix-foreman.md, pernix/agy/agents/pernix-foreman.md, pernix/skills/pernix-coordinator/SKILL.md, pernix/opencode/skills/pernix-coordinator/SKILL.md, pernix/agy/skills/pernix-coordinator/SKILL.md, tests/unit/pernix-manuals.test.mjs
   - Verify: gate in the body passes; `git diff --name-only HEAD~1` shows only Files; the only coordinator source change is the `## Load first` list; every emitted foreman file at most 24 000 B (report the agy bytes); the foreman tests named in the body exist, assert what design says (incl. both DD4 trim needles and the DD9 refused/unparseable read needle) and pass; `merge permission line` and `product change defined verbatim` unchanged and green
@@ -100,7 +100,7 @@ Ids (R5.2, DD4, Q2, F7, ...) refer to requirements.md and design.md. Test names 
     ```
   - SAFETY (binding): no change under `crates/`, `web/`, `Cargo.*`, `xtask/`, `scripts/`; `pernix/` written only by `node scripts/build.mjs`; tests read text only, never build or run `pernix`, `orca`, `gh`, `claude`, `agy`, `opencode`; no Monitor, watch script or poll loop in any manual; no `#[ignore]`, skipped or removed test, no needle dropped except the two named above; no writes outside the worktree and a `mktemp` scratch dir; no real user name, home path, private repo name or token-shaped literal in committed files. A `pernix` command, flag or exit code the design needs and the CLI lacks -> stop and ask C. Commit Files only, message `manuals-project-store: foreman reads and records the project store`, no co-author line.
 
-- [ ] 4 Coordinator manual: project reads, goal line, never writes, dag override
+- [x] 4 Coordinator manual: project reads, goal line, never writes, dag override
   - Deps: 3
   - Files: src/pernix/skills/pernix-coordinator/SKILL.src.md, pernix/skills/pernix-coordinator/SKILL.md, pernix/opencode/skills/pernix-coordinator/SKILL.md, pernix/agy/skills/pernix-coordinator/SKILL.md, tests/unit/pernix-manuals.test.mjs
   - Verify: gate in the body passes; `git diff --name-only HEAD~1` shows only Files; emitted coordinator SKILL.md files at most 24 000 B; the coordinator tests named in the body exist and pass; every test name in design "Testing Strategy" (new and changed) now exists in `tests/unit/pernix-manuals.test.mjs` or `tests/unit/pernix-skill.test.mjs`, a missing or renamed one is listed in worker_done

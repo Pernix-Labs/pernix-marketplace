@@ -30,3 +30,5 @@ run: run_57c85c92cb40
 - 2026-11-29T12:57:38Z worker_done — coord 4, sha 11265cb275df8e3d5733853fe4211a60719e5008, Diff check: use 11265cb2~1..11265cb2. Known deviation: 'history is not an event feed' needle lives inside S 'project section' test (task 2), not its own test.
 - 2026-11-29T12:57:38Z verify-minted — coord 4 round 1, task task_ebbd466cfa30
 - 2026-11-29T13:01:13Z verdict — coord 4 APPROVE
+- 2026-11-29T13:02:06Z note — closeout worker: task task_1ed09347df0b dispatch ctx_6a37c001a1f2
+- 2026-11-29T13:06:04Z closeout — closeout.md + docs/architecture/plugin-skill.md (720b7f5c); tasks.md completedAt
