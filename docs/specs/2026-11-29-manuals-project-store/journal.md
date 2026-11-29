@@ -14,3 +14,8 @@ run: run_57c85c92cb40
 - 2026-11-29T12:16:28Z gate — ask gate_02d475ef878f on task_7a0d01719e99 (status completed): approve tasks.md
 - 2026-11-29T12:16:48Z gate — tasks.md approve
 - 2026-11-29T12:16:54Z dag-materialized — 4 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_57c85c92cb40/dag-map.json)
+- 2026-11-29T12:17:19Z note — dag materialized; coord 1 dispatched ctx_e24cbee86750
+- 2026-11-29T12:23:51Z worker_done — coord 1, sha fbe1f8f130ddce212a5d7a2a8109e93917038b68, formArgs/checkArgs; 197 manual lines pass; gate green
+- 2026-11-29T12:23:51Z verify-minted — coord 1 round 1, task task_f38bb86befe8
+- 2026-11-29T12:27:23Z verdict — coord 1 APPROVE
+- 2026-11-29T12:27:23Z note — coord 1 verifier latent notes (no current site): visit() drops flatten inside inline variant body; structFields does not inherit flattened global flags; doc submit test checks problem not count<min
