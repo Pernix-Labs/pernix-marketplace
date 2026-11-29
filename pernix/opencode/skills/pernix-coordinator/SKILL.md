@@ -30,6 +30,7 @@ orca orchestration run-use --id <run> --json
 pernix item show <id> --json                                      # goal, docs, threads, Auto Approve
 pernix project rulings --project <key> --json                     # <key>: the item's project
 pernix project charter --project <key>
+pernix project show --project <key> --json                        # repos 0 or unreadable -> rulings unknown
 ```
 
 Read them again before each review: project changes ring no doorbell.
@@ -119,7 +120,7 @@ End every `--goal` for A with `Read the active project rulings first: pernix pro
 On A's `worker_done`:
 
 1. `pernix worker dispose <dispatch>`.
-2. Review the full doc yourself against the goal, the approved docs, the item's rulings, the active project rulings and the charter. For `tasks.md` also run `pernix spec validate <dir>/tasks.md` (exit 30: send the errors to A).
+2. Review the full doc yourself against the goal, the approved docs, the item's rulings, the active project rulings and the charter. Project rulings unknown (`repos` 0 or a non-empty `unreadable`) -> say so in your review note. For `tasks.md` also run `pernix spec validate <dir>/tasks.md` (exit 30: send the errors to A).
 3. Fails -> a new task to A's terminal, spec = your objections verbatim.
 4. Passes -> `pernix doc upload <id> <doc> <path>`, then `pernix doc submit <id> <doc>`.
 5. End the turn. The approval or a change request arrives as a `doc` or `changes-requested` line.

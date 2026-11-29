@@ -60,7 +60,7 @@ Every test name was confirmed with `grep "test('<name>'"` in its file. Files are
 | R7.4 | F, C, S | `no protocol number`, `pernix and pernixd upgraded together` | M, K |
 | R7.5 | `src/pernix/VERSION` | `version bumped to 0.0.5` | M |
 | R8.1 | S `## Project`, F `## Project data` | `project section`; `no plan, registry, log, held or old script names` | K; M |
-| R8.2 (amended, DV8) | S `## Project`, F `## Project data` | `project section`; `foreman reads project data per item`, `no manual says a project read exits 18` | K; M |
+| R8.2 (amended, DV8; clarified, DV12) | S `## Project`, F `## Project data`, `## Gates`, `## PR verdict`, C `## Start`, `## Spec phases` step 2 | `project section`; `foreman reads project data per item`, `unknown project data holds Auto gates`, `coordinator reads rulings and charter`, `no manual says a project read exits 18` | K; M |
 | R8.3 | S `## Project`, F `## Project data` | none, by construction: both read the store on demand and name no pre- or post-cutover state; `project section` asserts `never ask the human to migrate` | K |
 | R9.1 | C `## Watch lines` `dag` | `dag override by foreman or human` | M |
 | R9.2 | S `## Exit codes` row 16 | `exit 16 names project entries` | K |
@@ -119,18 +119,18 @@ Every test name was confirmed with `grep "test('<name>'"` in its file. Files are
 ## 5. Deviations from design
 
 - **DV1. Size O4 moved rule text to S.** The retype refusal rule and the create refusal text live in S `## Items`; the exit 4 meaning lives in S `## Exit codes` row 4. F `## Board state` keeps two pointer lines (`the \`pernix\` skill, Items`), F `## Reaching the human` points to `the \`pernix\` skill, Exit codes`. Task 3 Files widened to `src/pernix/skills/pernix/SKILL.src.md`, its three emitted copies and `tests/unit/pernix-skill.test.mjs` (journal 12:49:37Z). `create and retype refusals stated` asserts the rule in S and the pointer in F; `items section` (K) gained the rule needles.
-- **DV2. Foreman-only size cap 24 800 B.** R11.4's 24 000 B holds for C files; F's three emits are capped at 24 800 B (agy 24 737 rounded up per O4; was 24 400 before DV8-DV10, raised by foreman msg_e1c5aa8369ef). Test `each manual file at most 24000 bytes` keeps its name and asserts 24 800 for the foreman files. Final bytes measured with `wc -c` after DV8-DV10:
+- **DV2. Foreman-only size cap 25 000 B.** R11.4's 24 000 B holds for C files; F's three emits are capped at 25 000 B (agy 24 991 rounded up per O4, at the 25 000 maximum; was 24 400 before DV8-DV10, 24 800 after them by foreman msg_e1c5aa8369ef, 25 000 after DV11-DV13 by msg_e1c5aa8369ef and msg_58cd3011ca57). Test `each manual file at most 24000 bytes` keeps its name and asserts 25 000 for the foreman files. Final bytes measured with `wc -c` after DV11-DV13:
 
   | File | Bytes |
   |---|---|
-  | `src/pernix/agents/pernix-foreman.src.md` | 24 580 |
-  | `pernix/agents/pernix-foreman.md` (claude) | 24 573 |
-  | `pernix/opencode/agents/pernix-foreman.md` | 24 536 |
-  | `pernix/agy/agents/pernix-foreman.md` | 24 737 |
-  | `pernix` skill, source and each emit | 8 839 |
-  | `pernix/skills/pernix-coordinator/SKILL.md` (claude, = source) | 16 759 |
-  | `pernix/opencode/skills/pernix-coordinator/SKILL.md` | 16 738 |
-  | `pernix/agy/skills/pernix-coordinator/SKILL.md` | 16 738 |
+  | `src/pernix/agents/pernix-foreman.src.md` | 24 834 |
+  | `pernix/agents/pernix-foreman.md` (claude) | 24 827 |
+  | `pernix/opencode/agents/pernix-foreman.md` | 24 790 |
+  | `pernix/agy/agents/pernix-foreman.md` | 24 991 |
+  | `pernix` skill, source and each emit | 8 884 |
+  | `pernix/skills/pernix-coordinator/SKILL.md` (claude, = source) | 16 963 |
+  | `pernix/opencode/skills/pernix-coordinator/SKILL.md` | 16 942 |
+  | `pernix/agy/skills/pernix-coordinator/SKILL.md` | 16 942 |
 
 - **DV3. F exit 4 line tightened from DD12.** Shipped (with the DV9 exception): `` `pernix item list --json` or any `pernix` command exit 4, except `pernix worker dispose` and `pernix worker rm-worktree` (live dispatch, [C traffic](#c-traffic)): the `pernix` skill, Exit codes; a thread asking the human to upgrade `pernix` and `pernixd` together. No retry, no install. `` No `(protocol mismatch)` parenthetical; it points to S Exit codes.
 - **DV4. `history is not an event feed` not its own test.** Its needle `who changed what; not an event feed` sits inside S `project section` (K).
@@ -140,6 +140,9 @@ Every test name was confirmed with `grep "test('<name>'"` in its file. Files are
 - **DV8. Review fix D1: project reads exit 0, R8.2 amended by the revision route.** `project_view` (`crates/pernix-engine/src/project.rs`) answers a known project with exit 0 and a view carrying `repos` and `unreadable` (`ProjectView`, `crates/pernix-model/src/wire.rs`); exit 18 comes only from writes. Amended R8.2, approved by foreman msg_e1c5aa8369ef: reads exit 0 for a known project; `repos` 0 or non-empty `unreadable` = project data unknown, the foreman says so in any verdict and does not treat rulings as empty; exit 18 only on writes. S `## Project` says so and names `pernix project show --project <key> --json` (the rulings JSON is the bare rulings array, so it carries neither field). F `## Project data` reads that view too; on unknown data it says so in any verdict and on the item's thread, never auto-approves or merges on the strength of no rulings, and acts on item-level facts only. Tests: `project section` (K, needles and exit 18 only on the write line), `foreman reads project data per item`, `no manual says a project read exits 18` (M).
 - **DV9. Review fix D2: exit 4 exception.** F `## Reaching the human` exit 4 line and S `## Exit codes` row 4 name `pernix worker dispose` and `pernix worker rm-worktree`, where 4 is a live dispatch (`Worker::LiveDispatch`, `crates/pernix-cli/src/exit.rs`). Tests: `pernix and pernixd upgraded together` (K and M).
 - **DV10. Review note N1: charter conflict read.** F `## Project data` charter-conflict line names `pernix project show --project <key>`. Test: `charter conflict goes to the human`.
+- **DV11. Review nit N2: empty view qualified.** S `## Project`: the empty view (exit 0, go on with the item) applies only with `repos` at least 1 and no `unreadable`; else the unknown-data line applies. `M1_SHA` pin of `src/pernix/skills/pernix/SKILL.src.md` moved to the new bytes. Test: `project section` (K, needle `empty view, exit 0, with \`repos\` at least 1 and no \`unreadable\``).
+- **DV12. Review nit N4: unknown data holds Auto gates (R8.2 clarified, stricter).** Foreman msg_58cd3011ca57: while project data is unknown (`repos` 0 or non-empty `unreadable`) the foreman does not approve a document under Auto Approve and does not merge under Auto Merge, because a standing ruling it cannot read may forbid it. It says so once on the item's thread, leaves the gate waiting and reads again on its next wake; a human approval or merge grant is unaffected. This replaces DV8's "act on item-level facts only" in F `## Project data`; F `## Gates` and `## PR verdict` gain one pointer line each. Test: `unknown project data holds Auto gates`; `foreman reads project data per item` needle shortened.
+- **DV13. Review nit N3: coordinator names unknown rulings.** Foreman msg_58cd3011ca57: C `## Start` also reads `pernix project show --project <key> --json`; `repos` 0 or non-empty `unreadable` -> C says in its review note (`## Spec phases` step 2) that project rulings were unknown. Test: `coordinator reads rulings and charter`.
 
 ## 6. Q5 limit
 
@@ -156,7 +159,7 @@ Latent helper gaps from the task 1 verifier (none has a site in `cli.rs` today):
 - **FU3.** Rulings in dispatch prompts (NG2). Needs engine work. Workers still get no rulings.
 - **Code-test gap (crates out of scope).** `fm_edit_type_refused_over_own_value` (`crates/pernix-rules/tests/fields.rs`) covers own On values only. Own `none` (Auto Approve) and `off` (Auto Merge) are refused by the same `is_some()` but untested.
 - **Copied legacy rulings show `by` = foreman.** The CLI cannot set source `migrated`; the quote, `--given` date and the message to the human carry the provenance.
-- **Foreman size.** F agy emit is 63 B under its 24 800 B cap. Any later foreman text needs a new size ruling.
+- **Foreman size.** F agy emit is 9 B under its 25 000 B cap, the O4 maximum. Any later foreman text needs a new size ruling.
 - **Pre-existing skip.** `real binaries` in `tests/unit/adapters.test.mjs` is env-gated (needs `PERNIX_TEST_REAL_BIN_DIR`), present on main before this spec.
 - **Stale text in `crates/` and `web/`.** None found for this spec's changes.
 

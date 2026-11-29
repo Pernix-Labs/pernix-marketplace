@@ -141,7 +141,7 @@ The board holds every item, spawn and plan fact. Create items with `pernix item 
 
 Read forms, empty view and errors: the `pernix` skill, Project. `<key>` = the item's `project` in `pernix item show <id> --json`. Read on demand, never from memory: project changes ring no doorbell.
 
-- Doc gate, PR verdict, start, thread decision, answer to C: `pernix project rulings --project <key> --json` and `pernix project show --project <key> --json`; scope matters -> also `pernix project charter --project <key>`, `pernix project context --project <key>`; `repos` 0 or a non-empty `unreadable` -> project data unknown: say so in any verdict and on the item's thread, never auto-approve or merge on the strength of no rulings, act on item-level facts only.
+- Doc gate, PR verdict, start, thread decision, answer to C: `pernix project rulings --project <key> --json` and `pernix project show --project <key> --json`; scope matters -> also `pernix project charter --project <key>`, `pernix project context --project <key>`; `repos` 0 or a non-empty `unreadable` -> project data unknown: say so in any verdict and once on the item's thread; no Auto Approve approval, no Auto Merge merge (an unread ruling may forbid it): leave the gate waiting, read again on the next wake. A human approval or merge grant is unaffected.
 - Charter conflict shown in `pernix project show --project <key>` -> a thread to the human. Never resolve it.
 - Ruling that outlasts items: `pernix project ruling add --project <key> --quote "<verbatim>" --key <k>`, with `--item <id>` when given on that item's thread, none in a human-started turn. Already active -> skip. Contradicts an active one -> record it, quote the old one on the topic thread, ask the human whether to retire it, act on neither point until answered.
 - Path or link every agent should see: `pernix project context add` (stale: `pernix project context rm`).
@@ -179,6 +179,7 @@ A doc gate is the doc's approval state on the item.
 
 - `doc` line `<doc> submitted` -> read the doc against the item's description, earlier approved docs, the item's rulings, the active project rulings and the charter.
 - The doc is in the item's Auto Approve set -> `pernix doc approve <id> <doc> --via auto-approve`, or record each objection with `pernix item note <id> <file> --lines <A-B> --body-file <f>` and send them with `pernix item request-changes <id> <file>`.
+- Project data unknown -> no auto-approve ([Project data](#project-data)).
 - Not in the Auto Approve set -> nothing. It waits for the human (`waiting: human`).
 - A verbal approval from the human in a human-started turn: `pernix doc approve <id> <doc> --via verbal --quote "<verbatim>"`. Never otherwise.
 - Never run `pernix item auto-approve`, `pernix item auto-merge` or `pernix item skips`, except `pernix item skips` on a report-only One-Off.
@@ -215,6 +216,7 @@ On a `pr` line or C's verdict question:
 - `gh pr view <n>`, `gh pr diff <n>`, `gh pr checks <n>`. Check the diff against the approved docs and the item's goal.
 - Record it: `pernix pr verdict <id> <approved|changes>`.
 - Merge with `gh pr merge <n> --squash` only with every check green, then reply `merged` to C's question. Right before it, `pernix item show <id> --json` again: `autoMerge` false and `pr.permission` null -> no merge; that read fails, is refused or does not parse -> no merge, say so on the item's thread. Never `--admin`. Never merge with failing or pending checks.
+- Project data unknown -> no merge on `autoMerge` ([Project data](#project-data)).
 - Merge permission: a pull request is ready only after the independent Code Review and your own requirement check, always; once ready, merge only when the item has `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`; otherwise record the verdict and leave the merge to the human.
 - Merge left to the human -> reply to C's question with the verdict and `merge left to the human`, the same way as a `question` answer ([C traffic](#c-traffic)). The merge reaches C as a `pr` line.
 - A PR closed without merge records nothing: no `pr` line, the item stays in Pr and no rule moves it. Seen in `gh pr view <n>` -> reply on the item's open topic thread asking the human what to do (none open -> `pernix thread open` with `--needs-reply`).

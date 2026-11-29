@@ -119,7 +119,7 @@ test('project section', () => {
   const p = section('Project')
   has(p, '`pernix project show --project <key>`', '`pernix project charter --project <key>`', '`pernix project rulings --project <key> --json`', '`pernix project context --project <key>`',
     '`pernix project history --project <key>`', '`--all` adds retired', 'Every agent may read', '`<key>` is the item\'s `project` in `pernix item show <id> --json`', 'never from memory', 'no doorbell',
-    'who changed what; not an event feed', 'empty view, exit 0', 'read no other file', 'never ask the human to migrate', 'exit 16: no such project', 'A read of a known project exits 0', '`repos` 0 or a non-empty `unreadable` in `pernix project show --project <key> --json`: project data is unknown; never treat the rulings as empty',
+    'who changed what; not an event feed', 'empty view, exit 0, with `repos` at least 1 and no `unreadable`', 'read no other file', 'never ask the human to migrate', 'exit 16: no such project', 'A read of a known project exits 0', '`repos` 0 or a non-empty `unreadable` in `pernix project show --project <key> --json`: project data is unknown; never treat the rulings as empty',
     'Exit 18: retry at the next wake with the same `--key`', 'Exit 16: fix `<key>`', 'foreman or human only', '`pernix project ruling add --project <key> --quote "<verbatim>"`', '`--quote-file <file>`',
     '`--item <id>`', '`--given <utc>`', '`pernix project context add --project <key> --path <path> --why "<line>"`', '`--link <url>`', '`pernix project context rm --project <key> <id>`',
     '`pernix project charter edit` and `pernix project ruling retire` are human only')

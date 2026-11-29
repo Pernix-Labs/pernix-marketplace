@@ -45,7 +45,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': 'ceeb6f8762538e12d209b35cddb9273f54007f65c3bf87ae99f41448f9ac645b',
+  'src/pernix/skills/pernix/SKILL.src.md': '565567072f187d432ace1f0662ac74798760668071093fab8a0774675a9b5165',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -135,9 +135,9 @@ test('coordinator is model-invocable', () => {
   }
 })
 
-// Foreman only: 24 800 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef).
+// Foreman only: 25 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57).
 test('each manual file at most 24000 bytes', () => {
-  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 24800 : 24000), `${rel} ${raw(rel).length} B`)
+  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 25000 : 24000), `${rel} ${raw(rel).length} B`)
 })
 
 test('reference files named from the skill body', () => {
@@ -1230,7 +1230,15 @@ test('foreman reads project data per item', () => {
   has(PROJECT_DATA(), "the `pernix` skill, Project", "`<key>` = the item's `project` in `pernix item show <id> --json`", 'never from memory', 'no doorbell',
     'Doc gate, PR verdict, start, thread decision, answer to C: `pernix project rulings --project <key> --json`', '`pernix project charter --project <key>`', '`pernix project context --project <key>`',
     '`pernix project rulings --project <key> --json` and `pernix project show --project <key> --json`',
-    "`repos` 0 or a non-empty `unreadable` -> project data unknown: say so in any verdict and on the item's thread, never auto-approve or merge on the strength of no rulings, act on item-level facts only.")
+    "`repos` 0 or a non-empty `unreadable` -> project data unknown: say so in any verdict and once on the item's thread")
+})
+
+test('unknown project data holds Auto gates', () => {
+  // N4, foreman msg_58cd3011ca57: no Auto Approve approval or Auto Merge merge while unknown.
+  has(PROJECT_DATA(), 'no Auto Approve approval, no Auto Merge merge (an unread ruling may forbid it): leave the gate waiting, read again on the next wake.',
+    'A human approval or merge grant is unaffected.')
+  has(section(F, 'Gates'), '- Project data unknown -> no auto-approve ([Project data](#project-data)).')
+  has(section(F, 'PR verdict'), '- Project data unknown -> no merge on `autoMerge` ([Project data](#project-data)).')
 })
 
 test('no manual says a project read exits 18', () => {
@@ -1344,9 +1352,11 @@ const C_NEVER_STORE = '- Never run `pernix project ruling add`, `pernix project 
 
 test('coordinator reads rulings and charter', () => {
   const start = section(C, 'Start')
-  inOrder(start, 'pernix item show <id> --json', 'pernix project rulings --project <key> --json', 'pernix project charter --project <key>')
+  inOrder(start, 'pernix item show <id> --json', 'pernix project rulings --project <key> --json', 'pernix project charter --project <key>', 'pernix project show --project <key> --json')
   has(start, 'Read them again before each review: project changes ring no doorbell.')
   has(section(C, 'Spec phases'), "against the goal, the approved docs, the item's rulings, the active project rulings and the charter")
+  // N3, foreman msg_58cd3011ca57.
+  has(section(C, 'Spec phases'), 'Project rulings unknown (`repos` 0 or a non-empty `unreadable`) -> say so in your review note.')
 })
 
 test('architect goal names project rulings', () => {
