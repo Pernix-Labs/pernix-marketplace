@@ -97,9 +97,9 @@ mod run {
         rss: Option<u64>,
         cpu_ppm15: Option<u64>,
         cpu_span_ms: Option<u64>,
-        /// The OS read lies in `[from, seen]`: the daemon stamps `mono` before its Orca step and
-        /// reads after it (measured 50-70 ms at start), so the read is after the stamp; `from`
-        /// is the stamp less the request time, `seen` the reply that first served it.
+        /// The OS read lies in `[from, seen]`: the daemon stamps `mono` at the read, and `at`
+        /// is that stamp seen from the reply, so `from` is the stamp less the request time and
+        /// `seen` the reply that first served it.
         from: u64,
         seen: u64,
     }

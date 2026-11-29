@@ -335,11 +335,13 @@ fn orca_thread(
                 if !Arc::ptr_eq(&before, &repos_rows(&shared)) {
                     repos_changed.notify_one();
                 }
-                if meter.due(now) {
+                // Stamp at the OS read, not before the step (R1.5 `sampleAgeMs`).
+                let at = clock.mono_ms();
+                if meter.due(at) {
                     let wall = clock.now();
                     let s = source
                         .as_ref()
-                        .map_or_else(|| meter_os::sample(now, wall), |f| f(now, wall));
+                        .map_or_else(|| meter_os::sample(at, wall), |f| f(at, wall));
                     let scans = shared.scans.get().map_or(0, |n| n.load(Ordering::Acquire));
                     let st = meter.push(s, scans);
                     let view = meter.view();
