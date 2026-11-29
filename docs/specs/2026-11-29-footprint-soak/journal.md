@@ -21,3 +21,54 @@ run: run_011d1b431f25
 - 2026-11-29T15:35:57Z gate — ask gate_70caab60aba2 on task_b272fb4a709b (status completed): approve tasks.md?
 - 2026-11-29T15:36:29Z note — A dispatched: dag revision (task 5 real idle-alloc test) task_e451f60f4337 dispatch ctx_a9041067a2eb; ask for gate_70caab60aba2 waits for it
 - 2026-11-29T15:37:36Z gate — tasks.md approve; rulings: task 9 runs the two 30 min soaks one after the other, never together, never alongside another evidence step; second review round after rework if task 8 finds anything important
+- 2026-11-29T15:37:44Z dag-materialized — 9 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_011d1b431f25/dag-map.json)
+- 2026-11-29T15:38:07Z note — dispatched coord 1 ctx_4b0d573375d3, coord 2 ctx_3bb22d5f289b; phase tasks reset to completed after gate-resolve
+- 2026-11-29T15:40:07Z worker_done — coord 2, sha 0060a9200d527d472a665c87e688a9bc04aaaf33, Schedule::set_slow, 4 unit tests
+- 2026-11-29T15:40:07Z verify-minted — coord 2 round 1, task task_e5aa4cf609a9
+- 2026-11-29T15:42:20Z verdict — coord 2 APPROVE
+- 2026-11-29T15:55:04Z worker_done — coord 1, sha fb76c9242d012372cec443f7ff3d03514e803a46, Footprint wire types, 5 TS files, old-bodies decode; Footprint Clone not Copy
+- 2026-11-29T15:55:04Z verify-minted — coord 1 round 1, task task_54519cd29fd9
+- 2026-11-29T15:55:21Z note — dispatched verify 1 ctx_e76edb77625f, coord 3 ctx_6c64b104afe8
+- 2026-11-29T16:02:40Z worker_done — coord 3, sha c4c7a1b66f4dfb9de683e313ea5ff0915fa5d775, meter, 15 unit tests; same-sample double breach = +1 rung; pre-existing tests/watch.rs long_item_replay_linear timing flake under parallel load
+- 2026-11-29T16:02:40Z verify-minted — coord 3 round 1, task task_8c58ec83c31d
+- 2026-11-29T16:02:50Z note — dispatched verify 3 ctx_b910bb418716
+- 2026-11-29T16:07:03Z rework-minted — coord 3 round 1, task task_9479bfd865e4
+- 2026-11-29T16:07:13Z note — coord 3 rework dispatched ctx_6d0a36e7af5b; C ruled same-push CPU+RSS breach = +2 rungs (P1 per breach start)
+- 2026-11-29T16:10:38Z worker_done — coord 3, sha e58b821f8057786029ae540882337a4be2ede94a, rework 1: per-limit rung, base15 skips no-cpu slots
+- 2026-11-29T16:10:38Z verify-minted — coord 3 round 2, task task_c8004d7869a8
+- 2026-11-29T16:10:47Z note — dispatched verify 3 round 2 ctx_9b416d4f02f8
+- 2026-11-29T16:13:47Z verdict — coord 1 APPROVE
+- 2026-11-29T16:14:14Z verdict — coord 3 APPROVE
+- 2026-11-29T16:14:39Z note — dispatched coord 4 ctx_28b39bd7d093 (plus C ruling: per-limit breach continuation clock in meter.rs), coord 6 ctx_cec3389d4517; both told: no cargo clean in shared target dir while others run, gates on git-archive export in scratch, stage own paths only
+- 2026-11-29T16:22:59Z note — coord 6 Q answered: FootprintFooter.tsx (case collision); SystemPage +787 B, /system +784 B caps raised per DQ6; /project caps raised by hash churn only (+7,+3,+4), entry -3 B unchanged cap
+- 2026-11-29T16:32:22Z worker_done — coord 6, sha c5fe203dad50695cb6ff1c7d3237a3d66d3b0f96, footer in SystemPage chunk; entry -3 B; SystemPage +787, /system +784; churn-only caps 18 B total incl confirm.tsx
+- 2026-11-29T16:32:22Z verify-minted — coord 6 round 1, task task_e7d951ab97e0
+- 2026-11-29T16:32:34Z note — dispatched verify 6 ctx_c9aa80da6be9
+- 2026-11-29T16:38:36Z verdict — coord 6 APPROVE
+- 2026-11-29T16:39:01Z note — no-writes-outside breach: verify 6 pnpm run auto-install wrote ~/Library/pnpm/store/v11 (pnpm 12 ignored npm_config_store_dir); asked foreman msg_d3db1466707d; later workers: pnpm_config_store_dir/cache_dir in scratch, verify_deps_before_run=false, stat index.db before/after
+- 2026-11-29T16:39:41Z gate — pnpm store breach ruled O1: leave store, nobody deletes under home; fix binding (pnpm_config_* in scratch, verify_deps_before_run=false, index.db stat, pnpm store path dry check first); closeout records incident and fix
+- 2026-11-29T17:04:51Z note — coord 4 worker ended turn without commit or worker_done; told to commit (meter.rs separately) and report
+- 2026-11-29T17:35:09Z worker_done — coord 4, sha cc96a1a42c7c459a0ba46122fc9ecf27fb62f396, 260bd890 meter per-limit continuation + cc96a1a4 self-measurement; gates green on export; sample 0.475 us; idle RSS 4752 KiB
+- 2026-11-29T17:35:09Z verify-minted — coord 4 round 1, task task_18920e70ab5e
+- 2026-11-29T17:35:25Z note — dispatched verify 4 ctx_3ce244e0eccc (covers 260bd890 and cc96a1a4); task 5 held until verify 4 settles (shares pernix-api lib.rs)
+- 2026-11-29T18:09:09Z rework-minted — coord 4 round 1, task task_287e966b5adb
+- 2026-11-29T18:09:34Z note — coord 4 REJECT (Linux R1.8 CPU tick resolution); C ruled: keep 10 ms, outside Linux CPU via clock_getcpuclockid (ns), stop if unusable; rework ctx_36be0531a203 (usage.rs/system.rs only, nit skipped); coord 5 dispatched ctx_17245fa72f72 (perf series not overlapping builds)
+- 2026-11-29T18:40:51Z worker_done — coord 4, sha 1d693ddc53ddc93b13e41c5e030674e8e84638e0, rework 1: Linux outside CPU via clock_getcpuclockid, 10 ms kept; Linux runtime untested until evidence
+- 2026-11-29T18:40:51Z verify-minted — coord 4 round 2, task task_3a442ccb6b8c
+- 2026-11-29T18:41:05Z note — dispatched verify 4 round 2 ctx_fdb74d2ea390 (narrow gates to keep task 5 perf series clean)
+- 2026-11-29T18:44:26Z verdict — coord 4 APPROVE
+- 2026-11-29T19:30:37Z worker_done — coord 5, sha 319d639ce9b28a9b78811362b1a993bc5d2eb795, CountAlloc C3, DQ4 gate NOT TRIPPED (max +1.12 % of ceiling; daemon open +1.5 % vs 13.9 % spread; render 1 MiB -6.4 %); own_sample_matches_outside failed once under parallel load
+- 2026-11-29T19:30:37Z verify-minted — coord 5 round 1, task task_34e577a881f0
+- 2026-11-29T19:31:07Z note — coord 5 DQ4 gate not tripped; verify 5 ctx_71d8d7241674; one-off task_004d1bcc1d10 ctx_938f30459774 fixes R1.8 own_sample_matches_outside flake under parallel load (bracketing, tolerance unchanged)
+- 2026-11-29T19:43:16Z note — one-off 76b7efcd: R1.8 bracketing + CPU-time busy loop, 20/20 under load; found pre-existing race in watchdog_steps_orca_down_and_back (3/10 under load); one-off task_16662de55a98 ctx_ecd97c3d86be fixes it
+- 2026-11-29T20:20:33Z verdict — coord 5 APPROVE
+- 2026-11-29T20:20:39Z note — coord 5 approved; pre-existing flakes under load: watch.rs long_item_replay_linear, spec_materialize dry_run_writes_nothing, bell_perf.rs:261, login.rs:233 (closeout input); coord 7 dispatched ctx_3dadf5ec7578
+- 2026-11-29T20:47:37Z note — one-off 80ad8dc5: watchdog step-down test waits for published state; system binary 20/20 every test under load; clippy x3 clean
+- 2026-11-29T20:59:44Z note — coord 7 DQ2 stop: quiet load CPU mean 0.185 % -> x2 0.37 % > 0.3 %; asked foreman msg_4ba524c75668 (rec 0.37 %); found sample time stamped before step (50-70 ms early) in pernix-api lib.rs
+- 2026-11-29T21:00:15Z gate — DQ2 bound ruled O1: soak CPU 0.37 % release, 3.7 % debug; sample-clock fix agreed; human asks: long soak reports step-down duration and rung, top-3 CPU consumers under load (short runs); no limit or load change in this spec
+- 2026-11-29T21:47:48Z worker_done — coord 7, sha e9099aac9e8a08b958a4aedeabe9252ecc2c3a31, soak, serial CPU step, nightly.yml dispatch-only; load 0.185 % quiet, bound 0.37/3.7 %; top CPU: post, /api/system poll, edit; cargo fmt fails on spec files lib.rs meter_os.rs alloc.rs system.rs
+- 2026-11-29T21:47:49Z verify-minted — coord 7 round 1, task task_bcaadd3d71a2
+- 2026-11-29T21:48:16Z note — verify 7 ctx_84722729246c; one-off task_4af0559e7d75 ctx_6b756f5ff1b6: sample clock at OS read + cargo fmt on spec files (CI check job runs fmt --check)
+- 2026-11-29T21:56:29Z verdict — coord 7 APPROVE
+- 2026-11-29T21:56:29Z note — verify 7 notes for closeout: short-run RSS agreement weak (start sample only, N1); macOS usage.rs peak is lifetime phys footprint, below RSS (report-only); SSE client raw TcpStream
+- 2026-11-29T22:07:27Z note — one-off 19817a3f sample clock after step + 227365cd cargo fmt on 4 spec files; all gates green
