@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-29T15:22:43Z
-updatedAt: 2026-11-29T15:31:28Z
+updatedAt: 2026-11-29T22:16:41Z
 approvedAt: 2026-11-29T15:31:28Z
 ---
 
@@ -110,6 +110,7 @@ stateDiagram-v2
   - CPU % = Δ`cpu_ns` / Δwall ns, as ppm. `cpu1` = last two samples (spacing ≥ 60 s). `cpu15` = newest vs newest slot at least 15 min older; else vs first sample since start, `span_ms` served, web says "since start" when span < 15 min.
   - Fewer than 2 samples with CPU: CPU fields `None` (R1.7). Source `None`: value absent, never 0, counts as neither over nor under (R1.3).
   - Hold: `hold = 2` at start and whenever `scans` differs from last seen (R3.2).
+  - Rebase (review F1 ruling): when a hold ends (start hold and every cold-scan hold), `cpu15` skips ring slots taken before the sample that ended the latest hold, so the since-start span and served `cpuSpanMs` start after the hold; once 15 min of post-hold history exists the normal 15 min base applies. `cpu1` unchanged.
   - Breach: 2 consecutive over; end: 2 consecutive under; per limit keeps `since`, `peak`, last ended `(start, end, peak)` (R3.3).
   - Offset (DQ1 ruled P1-P6): `+1` on any breach start; `+1` per further 15 min a breach lasts (P1); cap `MAX_SLOW = 5` (2 s to 120 s). `-1` when no limit in breach for 15 min since last breach end, clock restarts per restore and on any new breach (P2).
   - Slowed state (DQ1 ruling): offset 0 -> 1 sets `slowed_since = wall`, clears `restored_at`. Further steps down and partial restores keep `slowed_since`. Offset k -> 0 clears `slowed_since`, sets `restored_at = wall`. `restored_at` stays until the next step-down or exit (same lifetime as ended breaches, R3.3).
