@@ -48,6 +48,14 @@ fn soak_reports_child_death() {
     run::child_death();
 }
 
+/// R4.4 / EH7: the child dies in the start phase (debug `PERNIXD_TEST_PANIC`); the report is
+/// still written, with exit status and stderr tail.
+#[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn soak_reports_start_death() {
+    run::start_death();
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod run {
     use std::collections::BTreeMap;
@@ -55,6 +63,7 @@ mod run {
     use std::fmt::Write as _;
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpListener, TcpStream};
+    use std::panic::AssertUnwindSafe;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -480,6 +489,8 @@ mod run {
         report: Option<PathBuf>,
         /// Test only: kill the child when this many polls are in.
         kill_after: Option<usize>,
+        /// Test only: `PERNIXD_TEST_PANIC` makes a debug pernixd panic at start.
+        panic_at_start: bool,
     }
 
     pub fn soak() {
@@ -488,6 +499,7 @@ mod run {
             cpu_on: std::env::var("PERNIX_SOAK_CPU").is_ok_and(|v| v == "1"),
             report: std::env::var_os("PERNIX_SOAK_REPORT").map(PathBuf::from),
             kill_after: None,
+            panic_at_start: false,
         });
         if !fails.is_empty() {
             // Keep the scratch dir (and report) on fail (R4.4).
@@ -503,6 +515,7 @@ mod run {
             cpu_on: false,
             report: None,
             kill_after: Some(1),
+            panic_at_start: false,
         });
         let rep = std::fs::read_to_string(&out).expect("report written");
         assert!(rep.starts_with("pernix soak report: FAIL"), "{rep}");
@@ -517,6 +530,29 @@ mod run {
         drop(d);
     }
 
+    #[cfg(debug_assertions)]
+    pub fn start_death() {
+        let t = Instant::now();
+        let (out, fails, d) = soak_run(Opts {
+            secs: 40,
+            cpu_on: false,
+            report: None,
+            kill_after: None,
+            panic_at_start: true,
+        });
+        let rep = std::fs::read_to_string(&out).expect("report written");
+        assert!(rep.starts_with("pernix soak report: FAIL"), "{rep}");
+        assert!(
+            rep.contains("fail: start phase: ")
+                && rep.contains("fail: pernixd exited mid-run: exit status: 101")
+                && rep.contains("stderr tail"),
+            "{rep}"
+        );
+        assert!(t.elapsed() < Duration::from_secs(60), "{:?}", t.elapsed());
+        assert!(!fails.is_empty());
+        drop(d);
+    }
+
     /// The soak: (report path, failures, daemon whose scratch holds the run).
     fn soak_run(o: Opts) -> (PathBuf, Vec<String>, Daemon) {
         let Opts {
@@ -524,6 +560,7 @@ mod run {
             cpu_on,
             report,
             kill_after,
+            panic_at_start,
         } = o;
         let debug = cfg!(debug_assertions);
         let factor = if debug { DEBUG_FACTOR } else { 1 };
@@ -543,11 +580,15 @@ mod run {
         let addr = free_port();
         let ui = format!("{addr}");
         let log = d.scratch.root.join("pernixd.stderr");
+        let mut env = vec![("FAKE_GH_CFG", gh_cfg.to_str().expect("utf-8 path"))];
+        if panic_at_start {
+            env.push(("PERNIXD_TEST_PANIC", "1"));
+        }
         let mut p = Proc::spawn_err(
             &d.scratch,
             &d.data,
             &[OsStr::new("--ui-addr"), OsStr::new(&ui)],
-            &[("FAKE_GH_CFG", gh_cfg.to_str().expect("utf-8 path"))],
+            &env,
             Some(d.fake.user_data_dir()),
             std::fs::File::create(&log).expect("stderr log").into(),
         );
@@ -562,7 +603,6 @@ mod run {
                 peak: u.peak,
             })
         };
-        let read = |t0: Instant| try_read(t0).unwrap_or_else(|e| panic!("{e}"));
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -576,107 +616,136 @@ mod run {
         };
         let mut own: Vec<Own> = Vec::new();
         let t0 = Instant::now();
-        // Outside readings and `/api/system` every 20 ms until the load starts: they bracket
-        // the daemon's start sample tightly (RSS climbs fast at start).
-        let mut early = vec![read(t0)];
-        let end = Instant::now() + support::PROC_WAIT;
-        while !pernix_svc::InstanceRec::read(&d.data).is_some_and(|r| r.pid == pid) {
-            assert!(Instant::now() < end, "pernixd not up in time");
-            std::thread::sleep(Duration::from_millis(20));
-            early.push(read(t0));
-            if TcpStream::connect(addr).is_ok() {
-                system(&rt, &h, &mut own).unwrap_or_else(|e| panic!("{e}"));
-                early.push(read(t0));
+        let mut early = Vec::new();
+        // Start phase: spawn to cold scan and PR item. A failure here, panics in the client
+        // helpers included, skips load and measure and goes to the report (EH7).
+        let start = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            // Outside readings and `/api/system` every 20 ms until the load starts: they
+            // bracket the daemon's start sample tightly (RSS climbs fast at start).
+            early.push(try_read(t0)?);
+            let end = Instant::now() + support::PROC_WAIT;
+            while !pernix_svc::InstanceRec::read(&d.data).is_some_and(|r| r.pid == pid) {
+                if exited(&mut p, &log).is_some() {
+                    return Err("pernixd exited before it was up".to_owned());
+                }
+                if Instant::now() >= end {
+                    return Err("pernixd not up in time".to_owned());
+                }
+                std::thread::sleep(Duration::from_millis(20));
+                early.push(try_read(t0)?);
+                if TcpStream::connect(addr).is_ok() {
+                    system(&rt, &h, &mut own)?;
+                    early.push(try_read(t0)?);
+                }
             }
-        }
-        let token = std::fs::read_to_string(d.data.join("cli.token")).expect("cli.token");
-        let a = Client {
-            target: Target::Unix(pernix_svc::paths::cli_socket(&d.data)),
-            headers: vec![
-                ("host".into(), "localhost".into()),
-                ("x-pernix-token".into(), token.trim().into()),
-                (
-                    "x-pernix-terminal".into(),
-                    format!("{} tab-a1:leaf-a1 wt-a1", world::handle("a1")),
-                ),
-                ("x-pernix-agent".into(), "claude opus-5".into()),
-            ],
-        };
-        // Wait for the cold scan: the board serves all seeded items.
-        let end = Instant::now() + support::PROC_WAIT;
-        let ids: Vec<String> = loop {
-            system(&rt, &h, &mut own).unwrap_or_else(|e| panic!("{e}"));
-            early.push(read(t0));
-            let r = rt.block_on(h.get("/api/board"));
-            let ids: Vec<String> = if r.status == 200 {
-                r.json()["entries"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|e| e["id"].as_str().map(str::to_owned))
-                    .collect()
-            } else {
-                Vec::new()
+            let token = std::fs::read_to_string(d.data.join("cli.token"))
+                .map_err(|e| format!("cli.token: {e}"))?;
+            let a = Client {
+                target: Target::Unix(pernix_svc::paths::cli_socket(&d.data)),
+                headers: vec![
+                    ("host".into(), "localhost".into()),
+                    ("x-pernix-token".into(), token.trim().into()),
+                    (
+                        "x-pernix-terminal".into(),
+                        format!("{} tab-a1:leaf-a1 wt-a1", world::handle("a1")),
+                    ),
+                    ("x-pernix-agent".into(), "claude opus-5".into()),
+                ],
             };
-            if ids.len() >= ITEMS {
-                break ids;
-            }
-            assert!(
-                Instant::now() < end,
-                "board never served {ITEMS} items: {}",
-                world::text(&r)
-            );
-            std::thread::sleep(Duration::from_millis(20));
-            early.push(read(t0));
-        };
-        let pr = rt.block_on(support::ci_item(&h, &a));
-        early.push(read(t0));
+            // Wait for the cold scan: the board serves all seeded items.
+            let end = Instant::now() + support::PROC_WAIT;
+            let ids: Vec<String> = loop {
+                if exited(&mut p, &log).is_some() {
+                    return Err("pernixd exited before the cold scan".to_owned());
+                }
+                system(&rt, &h, &mut own)?;
+                early.push(try_read(t0)?);
+                let r = rt.block_on(h.get("/api/board"));
+                let ids: Vec<String> = if r.status == 200 {
+                    r.json()["entries"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|e| e["id"].as_str().map(str::to_owned))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                if ids.len() >= ITEMS {
+                    break ids;
+                }
+                if Instant::now() >= end {
+                    return Err(format!(
+                        "board never served {ITEMS} items: {}",
+                        world::text(&r)
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+                early.push(try_read(t0)?);
+            };
+            let pr = rt.block_on(support::ci_item(&h, &a));
+            early.push(try_read(t0)?);
+            Ok((ids, pr))
+        }))
+        .unwrap_or_else(|e| Err(format!("panic: {}", panic_text(&*e))));
+        let mut fails: Vec<String> = Vec::new();
+        let (ids, pr) = start.unwrap_or_else(|e| {
+            fails.push(format!("start phase: {e}"));
+            // Kill a live child so the report always carries an exit status and stderr tail.
+            let _ = p.child.kill();
+            let _ = p.child.wait();
+            fails.extend(exited(&mut p, &log));
+            (Vec::new(), String::new())
+        });
 
         let stop = Arc::new(AtomicBool::new(false));
         let bad = Arc::new(Writes::default());
         let home = d.scratch.root.join("home");
         let mut threads = Vec::new();
-        {
-            let (fx, stop) = (d.fixtures.clone(), Arc::clone(&stop));
-            threads.push((
-                "terminals",
-                std::thread::spawn(move || terminals(&fx, &stop)),
-            ));
-        }
-        {
-            let stop = Arc::clone(&stop);
-            threads.push((
-                "sse",
-                std::thread::spawn(move || sse(addr, &session, &stop)),
-            ));
-        }
-        {
-            let (env, data) = (cli_env(&home, false), d.data.clone());
-            // Ends when the child is killed; never joined.
-            std::thread::spawn(move || pernix(&env, &data, &["watch", "--board"]));
-        }
-        {
-            let (env, data, stop, bad) = (
-                cli_env(&home, true),
-                d.data.clone(),
-                Arc::clone(&stop),
-                Arc::clone(&bad),
-            );
-            let (ids, pr) = (ids[..20].to_vec(), pr.clone());
-            threads.push((
-                "writes",
-                std::thread::spawn(move || writes(&env, &data, &pr, &ids, &stop, &bad)),
-            ));
+        if fails.is_empty() {
+            {
+                let (fx, stop) = (d.fixtures.clone(), Arc::clone(&stop));
+                threads.push((
+                    "terminals",
+                    std::thread::spawn(move || terminals(&fx, &stop)),
+                ));
+            }
+            {
+                let stop = Arc::clone(&stop);
+                threads.push((
+                    "sse",
+                    std::thread::spawn(move || sse(addr, &session, &stop)),
+                ));
+            }
+            {
+                let (env, data) = (cli_env(&home, false), d.data.clone());
+                // Ends when the child is killed; never joined.
+                std::thread::spawn(move || pernix(&env, &data, &["watch", "--board"]));
+            }
+            {
+                let (env, data, stop, bad) = (
+                    cli_env(&home, true),
+                    d.data.clone(),
+                    Arc::clone(&stop),
+                    Arc::clone(&bad),
+                );
+                let (ids, pr) = (ids[..20].to_vec(), pr.clone());
+                threads.push((
+                    "writes",
+                    std::thread::spawn(move || writes(&env, &data, &pr, &ids, &stop, &bad)),
+                ));
+            }
         }
 
         // Measure: outside every 5 s plus `/api/system` `footprint` alongside. A dead child or
         // failed read stops the loop as a failure entry; the report is still written (EH7).
         let load0 = Instant::now();
-        let mut fails: Vec<String> = Vec::new();
         let mut rs = Vec::new();
-        match try_read(t0) {
-            Ok(r) => rs.push(r),
-            Err(e) => fails.push(format!("outside read: {e}")),
+        if fails.is_empty() {
+            match try_read(t0) {
+                Ok(r) => rs.push(r),
+                Err(e) => fails.push(format!("outside read: {e}")),
+            }
         }
         let mut fps: Vec<(Duration, Value)> = Vec::new();
         let mut items_served = 0;
