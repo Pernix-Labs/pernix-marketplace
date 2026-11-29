@@ -45,6 +45,8 @@ pub struct CreateItem {
     pub model: Option<ModelName>,
     pub effort: Option<Effort>,
     /// None = Use default on a Spec (auto-approve-default R1.1); ignored on a One-Off.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub auto_approve: Option<DocSet>,
     // Absent or null = Use default (auto-merge-default R1.1).
     #[serde(default)]

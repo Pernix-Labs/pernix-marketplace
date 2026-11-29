@@ -333,6 +333,12 @@ const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
         "set: Array<DocKind>",
         Some("set: Array<DocKind> | null"),
     ),
+    // Review F8: `CreateItem.autoApprove` may be absent (serde default), as `autoMerge`.
+    (
+        "CreateItem.ts",
+        "autoApprove: Array<DocKind> | null",
+        Some("autoApprove?: Array<DocKind> | null"),
+    ),
 ];
 
 /// R7.1: every main-era field keeps its name and type; every added field is `?:`; unions grow at
@@ -431,6 +437,14 @@ fn generated_types_additive() {
             " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, };"
         ) && l.contains(" autoApprove: Array<DocKind>, ")),
         "{item:?}"
+    );
+    // Review F8: `CreateItem.autoApprove` may be absent, as serde accepts and as `autoMerge`.
+    let create = new.get("CreateItem.ts").expect("CreateItem.ts");
+    assert!(
+        create
+            .iter()
+            .any(|l| l.starts_with("autoApprove?: Array<DocKind> | null, autoMerge?: ")),
+        "{create:?}"
     );
     for name in [
         "AutoMergeSetting.ts",

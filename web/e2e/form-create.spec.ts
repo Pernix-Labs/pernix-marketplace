@@ -73,7 +73,7 @@ function createsFromBody(fake: Fake, views = new Map<string, View>()) {
       autoMerge: b.autoMerge ?? false,
       ...(b.type === "spec" && {
         autoMergeSetting: { own: b.autoMerge ?? null, default: false },
-        autoApproveSetting: { own: b.autoApprove, default: true },
+        autoApproveSetting: { own: b.autoApprove ?? null, default: true },
       }),
       relatesTo: b.relatesTo,
     });
