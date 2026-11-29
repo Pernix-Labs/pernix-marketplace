@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import type { ContextView } from "../api";
 import { webLink } from "./text";
 
@@ -13,7 +14,15 @@ function Target({ c }: { c: ContextView }) {
   );
 }
 
-export function Context({ context }: { context: ContextView[] }) {
+export function Context({
+  context,
+  add,
+  remove,
+}: {
+  context: ContextView[];
+  add?: ComponentChildren;
+  remove?: (c: ContextView) => ComponentChildren;
+}) {
   return (
     <section class="px-proj__card" aria-labelledby="px-proj-context">
       <h2 id="px-proj-context" class="px-proj__title">
@@ -25,12 +34,14 @@ export function Context({ context }: { context: ContextView[] }) {
             <li key={c.id} class="px-proj__row">
               <Target c={c} />
               <p class="px-proj__why">{c.why}</p>
+              {remove?.(c)}
             </li>
           ))}
         </ul>
       ) : (
         <p class="px-proj__meta">No context yet.</p>
       )}
+      {add}
     </section>
   );
 }

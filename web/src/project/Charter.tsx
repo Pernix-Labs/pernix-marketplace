@@ -1,38 +1,51 @@
-import type { CharterView, ProjectView } from "../api";
+import type { ComponentChildren } from "preact";
+import type { ProjectView } from "../api";
 import { Banner } from "../ui/Banner";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
-import { dayTime, whoText } from "./text";
+import { versionText } from "./text";
 
-const versionText = (c: CharterView) =>
-  `Version ${c.version} · saved by ${whoText(c.by)} · ${dayTime(c.at)}`;
-
-export function Charter({ view, mobile }: { view: ProjectView; mobile: boolean }) {
+export function Charter({
+  view,
+  mobile,
+  action,
+  editor,
+}: {
+  view: ProjectView;
+  mobile: boolean;
+  action?: ComponentChildren;
+  editor?: ComponentChildren;
+}) {
   const c = view.charter;
   return (
     <section class="px-proj__card" aria-labelledby="px-proj-charter">
-      <h2 id="px-proj-charter" class="px-proj__title">
+      <h2 id="px-proj-charter" class="px-proj__title" tabindex={-1}>
         Charter
       </h2>
-      {view.conflicts.length > 0 && (
-        <Banner
-          tone="warning"
-          size={mobile ? "mobile" : "desktop"}
-          title="Another version of the charter was saved elsewhere"
-        >
-          <ul class="px-proj__plain">
-            {view.conflicts.map((x) => (
-              <li key={x.rev}>{versionText(x)}</li>
-            ))}
-          </ul>
-        </Banner>
-      )}
-      {c ? (
+      {editor || (
         <>
-          <MarkdownHtml class="px-proj__charter" html={c.html} />
-          <p class="px-proj__meta">{versionText(c)}</p>
+          {view.conflicts.length > 0 && (
+            <Banner
+              tone="warning"
+              size={mobile ? "mobile" : "desktop"}
+              title="Another version of the charter was saved elsewhere"
+            >
+              <ul class="px-proj__plain">
+                {view.conflicts.map((x) => (
+                  <li key={x.rev}>{versionText(x)}</li>
+                ))}
+              </ul>
+            </Banner>
+          )}
+          {c ? (
+            <>
+              <MarkdownHtml class="px-proj__charter" html={c.html} />
+              <p class="px-proj__meta">{versionText(c)}</p>
+            </>
+          ) : (
+            <p class="px-proj__meta">No charter yet</p>
+          )}
+          {action}
         </>
-      ) : (
-        <p class="px-proj__meta">No charter yet</p>
       )}
     </section>
   );

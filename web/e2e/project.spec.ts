@@ -1,5 +1,5 @@
-import type { Page } from "@playwright/test";
-import type { SystemStatus } from "../src/api";
+import type { ConsoleMessage, Page } from "@playwright/test";
+import type { ProjectWriteResult, SystemStatus } from "../src/api";
 import { advance } from "./clock";
 import {
   boardOf,
@@ -16,19 +16,29 @@ import {
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
-// The fixture names with a space fail the key shape: their GET /api/project 400 (DL1) is expected.
-const test = shared.extend({
-  page: async ({ context }, use) => {
+// DL1: only the 400 of `GET /api/project` for a name outside the key shape is expected, once per read.
+const KEY_SHAPE = /^[A-Za-z0-9._:/-]{1,64}$/;
+const dl1 = (m: ConsoleMessage) => {
+  const u = new URL(m.location().url || "/", "http://x");
+  return (
+    u.pathname === "/api/project" &&
+    !KEY_SHAPE.test(u.searchParams.get("project") ?? "") &&
+    m.text().includes("status of 400")
+  );
+};
+const test = shared.extend<{ allowed: RegExp | null }>({
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
+  allowed: async ({}, use) => use(null),
+  page: async ({ context, allowed }, use) => {
     const page = await context.newPage();
     const errors = await collectErrors(page);
-    const read: string[] = [];
     page.on("console", (m) => {
-      if (new URL(m.location().url || "/", "http://x").pathname === "/api/project")
-        read.push(m.text());
+      const i = dl1(m) ? errors.indexOf(m.text()) : -1;
+      if (i >= 0) errors.splice(i, 1);
     });
     await use(page);
     expect(
-      errors.filter((e) => !read.includes(e)),
+      errors.filter((e) => !allowed?.test(e)),
       "console errors",
     ).toEqual([]);
   },
@@ -215,7 +225,7 @@ test("no projects: CL42", async ({ fake, page }) => {
   await expect(picker(page)).toHaveCount(0);
 });
 
-test("offline: the page stays readable and has no write control", async ({ fake, page }) => {
+test("offline: readable, every write control disabled", async ({ fake, page, isMobile }) => {
   await open(page, fake);
   // The project read settles first; a read cut by the outage would rightly offer Retry.
   await expect(page.getByText("This project's name can't hold project data.")).toBeVisible();
@@ -229,6 +239,18 @@ test("offline: the page stays readable and has no write control", async ({ fake,
     "Open on the board",
   ]);
   fake.down(false);
+  await expect(page.locator(".px-conn--connected")).toBeVisible({ timeout: 15_000 });
+  fake.setProject(projectRow.name, projectView({ rulings: [rulingView(1)] }));
+  fake.setSystem(withSample);
+  for (const t of isMobile ? ["charter", "rulings", "context"] : ["charter"]) {
+    await page.goto(`${SAMPLE}&t=${t}`);
+    await expect(page.locator(".px-proj__row, .px-proj__charter").first()).toBeVisible();
+    fake.down(true);
+    await expect(page.locator(".px-conn--connected")).toHaveCount(0, { timeout: 15_000 });
+    await expectDisabled(page, "Reconnect to send.", isMobile ? 1 : 5);
+    fake.down(false);
+    await expect(page.locator(".px-conn--connected")).toBeVisible({ timeout: 15_000 });
+  }
 });
 
 test("Synced <age> follows the clock with no poll (F5)", async ({ fake, page }) => {
@@ -445,4 +467,242 @@ test("read fails: Can't load with Retry, repos and items shown", async ({ fake, 
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(card(page, "Charter")).toContainText("Charter version 1");
   await expect(page.getByText("Can't load project data")).toHaveCount(0);
+});
+
+const WRITE_CONTROL = /^(Edit charter|Write the charter|Add ruling|Retire|Add context|Remove)$/;
+async function expectDisabled(page: Page, reason: string, atLeast: number) {
+  const controls = page.locator("main button").filter({ hasText: WRITE_CONTROL });
+  expect(await controls.count()).toBeGreaterThanOrEqual(atLeast);
+  for (const b of await controls.all()) {
+    await expect(b).toBeDisabled();
+    await expect(b).toHaveAttribute("title", reason);
+  }
+}
+
+const commands = (fake: Fake) => fake.mutations().filter((m) => m.path === "/api/project/commands");
+const ruleReply = (status: number, rule: unknown) => ({
+  status,
+  body: { kind: "rule", detail: { rule }, message: "rule" },
+});
+const errReply = (status: number, detail: Record<string, unknown>) => ({
+  status,
+  body: { kind: Object.keys(detail)[0], detail, message: "daemon words" },
+});
+const badField = (field: string) => errReply(400, { "bad-request": { field } });
+const dialog = (page: Page, name: string) => page.getByRole("dialog", { name });
+const row = (page: Page, cardName: string, text: string) =>
+  card(page, cardName).locator("li").filter({ hasText: text });
+
+test.describe("project writes", () => {
+  test.use({ allowed: /status of (40[034]|503) / });
+
+  test("add ruling sends add-ruling without source; quote and item errors under field", async ({
+    fake,
+    page,
+  }) => {
+    await openSample(page, fake, "rulings");
+    await page.getByRole("button", { name: "Add ruling" }).click();
+    const d = dialog(page, "Add a standing ruling");
+    const quote = "  Keep *this*\n  as typed ";
+    await d.getByLabel("Ruling").fill(quote);
+    await d.getByLabel("Item (optional)").fill("it_0123456789");
+    fake.onProjectCommand(() => badField("quote"));
+    await d.getByRole("button", { name: "Save" }).click();
+    await expect(d.getByLabel("Ruling")).toHaveAttribute("aria-invalid", "true");
+    await expect(d.getByLabel("Item (optional)")).not.toHaveAttribute("aria-invalid", "true");
+    fake.onProjectCommand(() => badField("item"));
+    await d.getByRole("button", { name: "Save" }).click();
+    await expect(d.getByLabel("Item (optional)")).toHaveAttribute("aria-invalid", "true");
+    await expect(d.getByLabel("Ruling")).not.toHaveAttribute("aria-invalid", "true");
+    await expect(d.getByLabel("Ruling")).toHaveValue(quote);
+    fake.onProjectCommand(() => undefined);
+    await d.getByRole("button", { name: "Save" }).click();
+    await expect(d).toHaveCount(0);
+    const sent = commands(fake);
+    expect(sent).toHaveLength(3);
+    expect(new Set(sent.map((m) => m.key)).size).toBe(1);
+    expect(sent[2].body).toEqual({ kind: "add-ruling", quote, item: "it_0123456789" });
+    await expect(card(page, "Standing rulings").locator("blockquote")).toHaveCount(2);
+  });
+
+  test("retire ruling confirms, leaves list from answer", async ({ fake, page }) => {
+    fake.setProject(projectRow.name, projectView({ rulings: [rulingView(1), rulingView(2)] }));
+    await openSample(page, fake, "rulings");
+    await row(page, "Standing rulings", "Ruling 1").getByRole("button", { name: "Retire" }).click();
+    const d = dialog(page, "Retire this ruling?");
+    await expect(d).toContainText("“Ruling 1”");
+    await expect(d).toContainText("It stays in history.");
+    expect(commands(fake)).toEqual([]);
+    await d.getByRole("button", { name: "Retire" }).click();
+    await expect(d).toHaveCount(0);
+    await expect(card(page, "Standing rulings").locator("blockquote")).toHaveText(["Ruling 2"]);
+    expect(commands(fake).map((m) => m.body)).toEqual([
+      { kind: "retire-ruling", id: rulingView(1).id },
+    ]);
+  });
+
+  test("human-only 403 on retire-ruling shown, state unchanged", async ({ fake, page }) => {
+    fake.setProject(projectRow.name, projectView({ rulings: [rulingView(1), rulingView(2)] }));
+    await openSample(page, fake, "rulings");
+    fake.onProjectCommand(() => ruleReply(403, { "human-only": { action: "retire-ruling" } }));
+    await row(page, "Standing rulings", "Ruling 1").getByRole("button", { name: "Retire" }).click();
+    const d = dialog(page, "Retire this ruling?");
+    await d.getByRole("button", { name: "Retire" }).click();
+    await expect(d.getByRole("alert")).toHaveText("Only you may retire a ruling.");
+    await expect(d).toBeVisible();
+    await expect(card(page, "Standing rulings").locator("blockquote")).toHaveText([
+      "Ruling 1",
+      "Ruling 2",
+    ]);
+  });
+
+  test("actor-not-allowed on add-ruling and add-context shown", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    await openSample(page, fake, "rulings");
+    fake.onProjectCommand((_n, b) =>
+      ruleReply(403, {
+        "actor-not-allowed": {
+          role: "AG",
+          action: (b as { kind: string }).kind === "add-ruling" ? "add-ruling" : "edit-context",
+        },
+      }),
+    );
+    await page.getByRole("button", { name: "Add ruling" }).click();
+    const r = dialog(page, "Add a standing ruling");
+    await r.getByLabel("Ruling").fill("Keep it");
+    await r.getByRole("button", { name: "Save" }).click();
+    await expect(r.getByRole("alert")).toContainText("may not add a ruling.");
+    await r.getByRole("button", { name: "Cancel" }).click();
+    if (isMobile) await page.goto(`${SAMPLE}&t=context`);
+    await page.getByRole("button", { name: "Add context" }).click();
+    const c = dialog(page, "Add context");
+    await c.getByRole("textbox", { name: "Path" }).fill("docs/a.md");
+    await c.getByRole("textbox", { name: "Why" }).fill("Because");
+    await c.getByRole("button", { name: "Save" }).click();
+    await expect(c.getByRole("alert")).toContainText("may not change context.");
+    await expect(c.getByRole("textbox", { name: "Path" })).toHaveValue("docs/a.md");
+  });
+
+  test("add context path or link with why; remove confirms", async ({ fake, page }) => {
+    await openSample(page, fake, "context");
+    const add = async (kind: "Path" | "Link", target: string, why: string) => {
+      await page.getByRole("button", { name: "Add context" }).click();
+      const d = dialog(page, "Add context");
+      if (kind === "Link") await d.getByRole("radio", { name: "Link" }).check();
+      await d.getByRole("textbox", { name: kind }).fill(target);
+      await expect(d.getByRole("button", { name: "Save" })).toBeDisabled();
+      await d.getByRole("textbox", { name: "Why" }).fill(why);
+      await d.getByRole("button", { name: "Save" }).click();
+      await expect(d).toHaveCount(0);
+    };
+    await add("Path", "docs/a.md", "Why a");
+    await add("Link", "https://example.com/b", "Why b");
+    expect(commands(fake).map((m) => m.body)).toEqual([
+      { kind: "add-context", path: "docs/a.md", why: "Why a" },
+      { kind: "add-context", link: "https://example.com/b", why: "Why b" },
+    ]);
+    await expect(card(page, "Context").locator(".px-proj__why")).toHaveText([
+      "Context 1",
+      "Why a",
+      "Why b",
+    ]);
+    await row(page, "Context", "Context 1").getByRole("button", { name: "Remove" }).click();
+    const d = dialog(page, "Remove this context?");
+    await expect(d).toContainText("docs/context-1.md");
+    await expect(d).toContainText("It stays in history.");
+    await d.getByRole("button", { name: "Remove" }).click();
+    await expect(d).toHaveCount(0);
+    await expect(card(page, "Context").locator(".px-proj__why")).toHaveText(["Why a", "Why b"]);
+    expect(commands(fake).at(-1)?.body).toEqual({ kind: "remove-context", id: contextView(1).id });
+  });
+
+  test("write shows summary and rereads; held < repos shows notice", async ({ fake, page }) => {
+    await openSample(page, fake, "rulings");
+    const addRuling = async (quote: string) => {
+      await page.getByRole("button", { name: "Add ruling" }).click();
+      const d = dialog(page, "Add a standing ruling");
+      await d.getByLabel("Ruling").fill(quote);
+      await d.getByRole("button", { name: "Save" }).click();
+      await expect(d).toHaveCount(0);
+    };
+    const before = reads(fake);
+    await addRuling("One");
+    await expect(
+      page.locator(".px-toast", { hasText: "Saved in both repos of the project." }),
+    ).toBeVisible();
+    await expect.poll(() => reads(fake)).toBeGreaterThan(before);
+    await expect(card(page, "Standing rulings").locator("blockquote")).toHaveText([
+      "Ruling 1",
+      "One",
+    ]);
+    await expect(page.locator(".px-banner--info")).toHaveCount(0);
+    const partial = "Saved in 1 of 2 repos; the rest get it at the next sync.";
+    fake.onProjectCommand(() => ({
+      status: 200,
+      body: {
+        id: "pe_0000000001",
+        held: 1,
+        repos: 2,
+        summary: partial,
+      } satisfies ProjectWriteResult,
+    }));
+    await addRuling("Two");
+    await expect(page.locator(".px-banner--info")).toHaveText(partial);
+    await expect(page.locator(".px-toast", { hasText: partial })).toBeVisible();
+    await expect(page.locator(".px-banner--error")).toHaveCount(0);
+  });
+
+  test("refusals in plain words: human-only, not-found, unavailable, bad-request", async ({
+    fake,
+    page,
+  }) => {
+    await openSample(page, fake, "context");
+    await page.getByRole("button", { name: "Add context" }).click();
+    const d = dialog(page, "Add context");
+    await d.getByRole("textbox", { name: "Path" }).fill("docs/a.md");
+    await d.getByRole("textbox", { name: "Why" }).fill("Because");
+    const save = () => d.getByRole("button", { name: "Save" }).click();
+    fake.onProjectCommand(() => ruleReply(403, { "human-only": { action: "edit-context" } }));
+    await save();
+    await expect(d.getByRole("alert")).toHaveText("Only you may change context.");
+    fake.onProjectCommand(() => errReply(503, { unavailable: { reason: "project repo" } }));
+    await save();
+    await expect(d.getByRole("alert")).toHaveText(
+      "No repo of this project can take changes right now.",
+    );
+    fake.onProjectCommand(() => badField("why"));
+    await save();
+    await expect(d.getByRole("textbox", { name: "Why" })).toHaveAttribute("aria-invalid", "true");
+    await expect(d.getByRole("alert")).toHaveCount(0);
+    await expect(d.getByRole("textbox", { name: "Path" })).toHaveValue("docs/a.md");
+    await expect(d.getByRole("textbox", { name: "Why" })).toHaveValue("Because");
+    await d.getByRole("button", { name: "Cancel" }).click();
+    fake.onProjectCommand(() => errReply(404, { "not-found": { id: "context" } }));
+    fake.setProject(projectRow.name, projectView({ context: [] }));
+    const before = reads(fake);
+    await row(page, "Context", "Context 1").getByRole("button", { name: "Remove" }).click();
+    const r = dialog(page, "Remove this context?");
+    await r.getByRole("button", { name: "Remove" }).click();
+    await expect(r.getByRole("alert")).toHaveText("Already gone.");
+    await expect.poll(() => reads(fake)).toBeGreaterThan(before);
+    await expect(card(page, "Context")).toContainText("No context yet.");
+    expect(await page.locator("main").textContent()).not.toMatch(/pe_|bad-request|not-found/);
+  });
+
+  test("no member repo disables writes", async ({ fake, page, isMobile }) => {
+    fake.setProject(projectRow.name, projectView({ repos: 0 }));
+    for (const t of isMobile ? ["charter", "rulings", "context"] : ["charter"]) {
+      await openSample(page, fake, t);
+      await expect(page.locator(".px-proj__row, .px-proj__charter").first()).toBeVisible();
+      await expectDisabled(
+        page,
+        "No repo of this project is open on this machine.",
+        isMobile ? 1 : 5,
+      );
+    }
+    expect(commands(fake)).toEqual([]);
+  });
 });

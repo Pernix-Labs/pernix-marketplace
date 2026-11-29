@@ -1,4 +1,6 @@
-import type { ActorView, RulingView } from "../api";
+import type { ActorView, CharterView, RulingView } from "../api";
+import type { Fail } from "../client/http";
+import { ruleText } from "../text/rules";
 import { hhmm } from "../time";
 
 export const RENAME_LIMIT =
@@ -43,3 +45,26 @@ export function whoText(a: ActorView): string {
 
 export const dayTime = (ms: number) =>
   `${new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${hhmm(ms)}`;
+
+export const versionText = (c: CharterView) =>
+  `Version ${c.version} · saved by ${whoText(c.by)} · ${dayTime(c.at)}`;
+
+export const NO_REPO = "No repo of this project is open on this machine.";
+export const STALE = "The charter changed since you opened it.";
+export const GONE = "Already gone.";
+export const SAVE_FAILED = "Couldn't save. Try again.";
+
+export type Refusal = { field?: string; text: string; stale?: true; gone?: true };
+
+export function refusal(f: Fail): Refusal {
+  if (f.type !== "api") return { text: SAVE_FAILED };
+  const d = f.error.detail;
+  if ("rule" in d) return { text: ruleText(d.rule, {}, f.error.message) };
+  if ("store" in d && d.store.code === "stale-charter") return { text: STALE, stale: true };
+  if ("not-found" in d && ["ruling", "context"].includes(d["not-found"].id))
+    return { text: GONE, gone: true };
+  if ("unavailable" in d) return { text: "No repo of this project can take changes right now." };
+  if ("bad-request" in d)
+    return { field: d["bad-request"].field, text: "This can't be saved as written. Check it." };
+  return { text: SAVE_FAILED };
+}

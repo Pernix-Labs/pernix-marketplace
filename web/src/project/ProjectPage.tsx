@@ -1,15 +1,17 @@
 import "./project.css";
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
-import type { ProjectView } from "../api";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { ContextView, ProjectCommand, ProjectView, RulingView } from "../api";
 import { EMPTY, save } from "../board/filters";
 import { STATUSES } from "../board/order";
 import { useLive } from "../live";
-import { takeSkeletonFocus } from "../pages/lazy";
+import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { navigate, useRoute } from "../router";
 import { plural, projectOf, syncWord } from "../system/model";
 import { projectLabel, statusLabel } from "../text/labels";
+import { RECONNECT } from "../threads/title";
 import { useNow } from "../time";
+import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
@@ -17,10 +19,12 @@ import { Select } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
 import { StatusChip } from "../ui/StatusChip";
 import { Tabs } from "../ui/Tabs";
+import { toast } from "../ui/toasts";
+import { send } from "./api";
 import { Charter } from "./Charter";
 import { Context } from "./Context";
 import { Rulings } from "./Rulings";
-import { RENAME_LIMIT } from "./text";
+import { NO_REPO, RENAME_LIMIT, type Refusal, refusal, STALE, versionText } from "./text";
 import { type ProjectReadError, useProject } from "./useProject";
 
 const TABS = [
@@ -29,6 +33,23 @@ const TABS = [
   ["context", "Context"],
 ] as const;
 type TabKey = (typeof TABS)[number][0];
+
+const editorChunk = loader(() => import("./CharterEditor"));
+const dialogChunk = loader(() => import("./dialogs"));
+const confirmChunk = loader(() => import("../item/ConfirmDialog"));
+
+type Open =
+  | { kind: "charter" | "ruling" | "context" }
+  | { kind: "retire"; r: RulingView }
+  | { kind: "remove"; c: ContextView };
+type Ask = { key: string; busy: boolean; error: string | null };
+type Mods = {
+  editor?: typeof import("./CharterEditor");
+  dialogs?: typeof import("./dialogs");
+  confirm?: typeof import("../item/ConfirmDialog");
+};
+
+const targetOf = (c: ContextView) => c.path ?? c.link ?? "";
 
 function Note({ text, children }: { text: string; children?: ComponentChildren }) {
   return (
@@ -69,7 +90,12 @@ function DataState(p: {
 
 /** DS11 + D8: live board and system for Repos and Items; `GET /api/project` for the project cards. */
 export function ProjectPage() {
-  const { board, system } = useLive();
+  const { board, system, writable } = useLive();
+  const [open, setOpen] = useState<Open | null>(null);
+  const [mods, setMods] = useState<Mods>({});
+  const [lost, setLost] = useState<Open | null>(null);
+  const [ask, setAsk] = useState<Ask>({ key: "", busy: false, error: null });
+  const [notice, setNotice] = useState<string | null>(null);
   const mobile = useMobile();
   const h1 = useRef<HTMLHeadingElement>(null);
   const { url } = useRoute();
@@ -126,13 +152,151 @@ export function ProjectPage() {
       </div>
     );
   const view = pd.error ? null : pd.view;
+  const size = mobile ? "touch" : "md";
+  const why = !writable ? RECONNECT : view?.repos === 0 ? NO_REPO : null;
+
+  const go = (o: Open) => {
+    setLost(null);
+    const [l, slot] =
+      o.kind === "charter"
+        ? ([editorChunk, "editor"] as const)
+        : o.kind === "ruling" || o.kind === "context"
+          ? ([dialogChunk, "dialogs"] as const)
+          : ([confirmChunk, "confirm"] as const);
+    (l.load() as Promise<unknown>).then(
+      (m) => {
+        setMods((x) => ({ ...x, [slot]: m }));
+        setAsk({ key: crypto.randomUUID(), busy: false, error: null });
+        setOpen(o);
+      },
+      () => setLost(o),
+    );
+  };
+  const close = () => {
+    setOpen(null);
+    document.getElementById("px-proj-charter")?.focus();
+  };
+  const write = async (cmd: ProjectCommand, key: string): Promise<Refusal | null> => {
+    const r = await send(name, cmd, key);
+    if (r.ok) {
+      toast("success", r.value.summary);
+      setNotice(r.value.held < r.value.repos ? r.value.summary : null);
+      if (cmd.kind === "save-charter") close();
+      else setOpen(null);
+      void pd.reread();
+      return null;
+    }
+    const x = refusal(r.fail);
+    if (x.gone || x.stale) void pd.reread();
+    return x;
+  };
+  const confirmWrite = async (cmd: ProjectCommand) => {
+    setAsk((a) => ({ ...a, busy: true, error: null }));
+    const x = await write(cmd, ask.key);
+    if (x) setAsk((a) => ({ ...a, busy: false, error: x.text }));
+  };
+  const btn = (label: string, o: Open, variant: "secondary" | "ghost" = "secondary") => (
+    <Button
+      variant={variant}
+      size={size}
+      disabled={!!why}
+      title={why ?? undefined}
+      onClick={() => go(o)}
+    >
+      {label}
+    </Button>
+  );
+  const m = mods;
+  const gesture = (
+    <>
+      {lost && (
+        <Banner
+          tone="error"
+          role="alert"
+          size={mobile ? "mobile" : "desktop"}
+          title="Can't load this dialog"
+          action={
+            <Button size={size} onClick={() => go(lost)}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+      {notice && <Banner tone="info" size={mobile ? "mobile" : "desktop"} title={notice} />}
+      {open?.kind === "ruling" && m.dialogs && (
+        <m.dialogs.AddRuling write={write} onClose={() => setOpen(null)} />
+      )}
+      {open?.kind === "context" && m.dialogs && (
+        <m.dialogs.AddContext write={write} onClose={() => setOpen(null)} />
+      )}
+      {(open?.kind === "retire" || open?.kind === "remove") && m.confirm && (
+        <m.confirm.Confirm
+          {...(open.kind === "retire"
+            ? {
+                title: "Retire this ruling?",
+                body: `“${open.r.quote}” leaves the standing rulings. It stays in history.`,
+                confirm: "Retire",
+                busyLabel: "Retiring…",
+              }
+            : {
+                title: "Remove this context?",
+                body: `${targetOf(open.c)} leaves the context list. It stays in history.`,
+                confirm: "Remove",
+                busyLabel: "Removing…",
+              })}
+          tone="danger"
+          busy={ask.busy}
+          error={ask.error}
+          onConfirm={() =>
+            confirmWrite(
+              open.kind === "retire"
+                ? { kind: "retire-ruling", id: open.r.id }
+                : { kind: "remove-context", id: open.c.id },
+            )
+          }
+          onClose={() => !ask.busy && setOpen(null)}
+        />
+      )}
+    </>
+  );
   const state = (
     <DataState view={pd.view} error={pd.error} reread={() => void pd.reread()} mobile={mobile} />
   );
   const cards = view && {
-    charter: <Charter view={view} mobile={mobile} />,
-    rulings: <Rulings rulings={view.rulings} />,
-    context: <Context context={view.context} />,
+    charter: (
+      <Charter
+        view={view}
+        mobile={mobile}
+        action={btn(view.charter ? "Edit charter" : "Write the charter", { kind: "charter" })}
+        editor={
+          open?.kind === "charter" &&
+          m.editor && (
+            <m.editor.CharterEditor
+              view={view}
+              mobile={mobile}
+              text={{ stale: STALE, version: versionText }}
+              write={write}
+              reread={pd.reread}
+              onClose={close}
+            />
+          )
+        }
+      />
+    ),
+    rulings: (
+      <Rulings
+        rulings={view.rulings}
+        add={btn("Add ruling", { kind: "ruling" })}
+        retire={(r) => btn("Retire", { kind: "retire", r }, "ghost")}
+      />
+    ),
+    context: (
+      <Context
+        context={view.context}
+        add={btn("Add context", { kind: "context" })}
+        remove={(c) => btn("Remove", { kind: "remove", c }, "ghost")}
+      />
+    ),
   };
   const side = (
     <>
@@ -213,6 +377,7 @@ export function ProjectPage() {
             />
           )}
           {state}
+          {gesture}
           {cards?.[tab]}
           {side}
         </>
@@ -220,6 +385,7 @@ export function ProjectPage() {
         <div class="px-proj__cols">
           <div class="px-proj__col">
             {state}
+            {gesture}
             {cards?.charter}
             {cards?.rulings}
           </div>

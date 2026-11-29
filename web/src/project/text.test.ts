@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
-import type { ActorView } from "../api";
+import type { ActorView, Error as ApiError } from "../api";
 import { dayTimeText } from "../assign/model";
+import type { Fail } from "../client/http";
 import { actorText } from "../text/history";
-import { dayTime, sourceText, webLink, whoText } from "./text";
+import { ruleText } from "../text/rules";
+import { dayTime, GONE, refusal, SAVE_FAILED, STALE, sourceText, webLink, whoText } from "./text";
 
 test("source words", () => {
   expect(sourceText({ source: "ui" })).toBe("added in the web app");
@@ -36,4 +38,38 @@ test("whoText and dayTime match actorText and dayTimeText", () => {
   for (const a of actors) expect(whoText(a)).toBe(actorText(a));
   for (const t of [0, 1_795_000_000_000, 1_795_043_999_000, Date.UTC(2026, 11, 31, 23, 59)])
     expect(dayTime(t)).toBe(dayTimeText(t));
+});
+
+const api = (status: number, detail: ApiError["detail"], message = "daemon words"): Fail => ({
+  type: "api",
+  status,
+  error: { kind: Object.keys(detail)[0] as ApiError["kind"], detail, message },
+});
+
+test("refusal per code, in plain words", () => {
+  expect(refusal(api(403, { rule: { "human-only": { action: "edit-charter" } } }))).toEqual({
+    text: "Only you may edit the charter.",
+  });
+  expect(
+    refusal(api(403, { rule: { "actor-not-allowed": { action: "add-ruling", role: "AG" } } })).text,
+  ).toBe(ruleText({ "actor-not-allowed": { action: "add-ruling", role: "AG" } }));
+  expect(refusal(api(409, { store: { code: "stale-charter", item: null, path: null } }))).toEqual({
+    text: STALE,
+    stale: true,
+  });
+  for (const id of ["ruling", "context"])
+    expect(refusal(api(404, { "not-found": { id } }))).toEqual({ text: GONE, gone: true });
+  expect(refusal(api(503, { unavailable: { reason: "project repo" } }))).toEqual({
+    text: "No repo of this project can take changes right now.",
+  });
+  const bad = refusal(api(400, { "bad-request": { field: "quote" } }));
+  expect(bad.field).toBe("quote");
+  expect(bad.text).not.toMatch(/quote|bad-request/);
+  for (const f of [
+    { type: "network" },
+    { type: "offline" },
+    { type: "http", status: 502 },
+  ] as Fail[])
+    expect(refusal(f)).toEqual({ text: SAVE_FAILED });
+  expect(SAVE_FAILED).toBe("Couldn't save. Try again.");
 });

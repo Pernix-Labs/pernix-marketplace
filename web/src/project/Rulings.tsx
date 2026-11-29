@@ -1,8 +1,17 @@
+import type { ComponentChildren } from "preact";
 import type { RulingView } from "../api";
 import { Link } from "../router";
 import { dayTime, sourceText, whoText } from "./text";
 
-export function Rulings({ rulings }: { rulings: RulingView[] }) {
+export function Rulings({
+  rulings,
+  add,
+  retire,
+}: {
+  rulings: RulingView[];
+  add?: ComponentChildren;
+  retire?: (r: RulingView) => ComponentChildren;
+}) {
   return (
     <section class="px-proj__card" aria-labelledby="px-proj-rulings">
       <h2 id="px-proj-rulings" class="px-proj__title">
@@ -22,12 +31,14 @@ export function Rulings({ rulings }: { rulings: RulingView[] }) {
                   </>
                 )}
               </p>
+              {retire?.(r)}
             </li>
           ))}
         </ul>
       ) : (
         <p class="px-proj__meta">No standing rulings yet.</p>
       )}
+      {add}
     </section>
   );
 }
