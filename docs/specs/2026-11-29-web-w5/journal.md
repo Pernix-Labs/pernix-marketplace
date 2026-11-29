@@ -108,3 +108,11 @@ run: run_6e841e010992
 - 2026-11-29T09:41:25Z worker_done — coord 14, sha 6d70a872, closeout.md; FU9 remove-context actor-not-allowed test missing; FU10 task 13 commit lacks entry bytes
 - 2026-11-29T09:41:25Z verify-minted — coord 14 round 1, task task_2782f02776cd
 - 2026-11-29T09:41:41Z note — coord 14 closeout 6d70a872; FU9 test gap to close before verify (one-off), FU10 recorded
+- 2026-11-29T09:44:13Z note — FU9 closed by one-off 7990d6ae; closeout verify dispatched
+- 2026-11-29T09:46:58Z rework-minted — coord 14 round 1, task task_66d2f412b6c5
+- 2026-11-29T09:47:07Z note — coord 14 verify REJECT (head sha, FU9 sha, missing entry-bytes commits, +73 vs +74, DejaVu explanation, 3/3 source); rework task_66d2f412b6c5 dispatched
+- 2026-11-29T09:48:32Z worker_done — coord 14, sha 706b292e, closeout rework 1
+- 2026-11-29T09:48:32Z verify-minted — coord 14 round 2, task task_24d64b473c2c
+- 2026-11-29T09:50:23Z verdict — coord 14 APPROVE
+- 2026-11-29T09:50:37Z note — all 14 coords approved (2 reworks: coords 3, 14); closeout worker task_277f32052bc5 dispatched (architecture docs, ticks)
+- 2026-11-29T09:52:17Z closeout — closeout docs a1f0918b (architecture assignee-ui.md, 14 ticks); closeout.md 706b292e; tasks.md completedAt 2026-11-29T09:52:17Z

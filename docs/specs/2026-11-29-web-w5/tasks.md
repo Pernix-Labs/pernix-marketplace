@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-11-29T06:54:13Z
-updatedAt: 2026-11-29T09:51:49Z
+updatedAt: 2026-11-29T09:52:17Z
 approvedAt: 2026-11-29T06:58:48Z
-completedAt: null
+completedAt: 2026-11-29T09:52:17Z
 ---
 
 # Tasks: Web W5 (project page, DAG cap override, read fields, revoke, a11y and flake fixes)
