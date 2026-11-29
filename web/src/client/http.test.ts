@@ -165,6 +165,17 @@ const PINS: Record<string, Pin> = {
     "/api/settings/auto-merge",
     k,
   ],
+  "settings.autoApproveDefault": [
+    () => settings.autoApproveDefault(),
+    "GET",
+    "/api/settings/auto-approve",
+  ],
+  "settings.setAutoApproveDefault": [
+    () => settings.setAutoApproveDefault(true, k),
+    "PUT",
+    "/api/settings/auto-approve",
+    k,
+  ],
   "routes.system": [() => routes.system(), "GET", "/api/system"],
   "routes.pushPolicy": [() => routes.pushPolicy(b, k), "POST", "/api/repos/push-policy", k],
   "routes.sync": [() => routes.sync(b, k), "POST", "/api/repos/sync", k],

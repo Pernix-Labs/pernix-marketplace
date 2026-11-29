@@ -37,6 +37,18 @@ export function mergeText(v: ItemView): string {
   return s.own === null ? `Use default (currently ${on(s.default)})` : on(s.own);
 }
 
+const docsText = (ds: readonly string[]) =>
+  KINDS.filter((k) => ds.includes(k))
+    .map(docLabel)
+    .join(", ") || "None";
+
+/** Own docs, or Use default with what it gives; an older daemon sends no setting, so the resolved list. */
+export function approveText(v: ItemView): string {
+  const s = v.autoApproveSetting;
+  if (!s) return docsText(v.autoApprove);
+  return s.own === null ? `Use default (currently ${s.default ? "On" : "Off"})` : docsText(s.own);
+}
+
 type Mod = typeof import("./approvals");
 
 /** DS6: rows are plain until writable and live; the first gesture loads `./approvals`. Not optimistic (DV8). */
@@ -60,10 +72,7 @@ function Approvals({
   const mergeOpener = useRef<HTMLButtonElement>(null);
   const closer = useRef<(() => void) | null>(null);
   const size = mobile ? "touch" : "sm";
-  const approve =
-    KINDS.filter((k) => v.autoApprove.includes(k))
-      .map(docLabel)
-      .join(", ") || "None";
+  const approve = approveText(v);
   const edit = v.writable && !terminal(v);
   const gesture = (run: (m: Mod) => void) => {
     const go = () =>
@@ -120,9 +129,9 @@ function Approvals({
                     mobile={mobile}
                     opener={opener}
                     closer={closer}
-                    onClose={(s) => {
+                    onClose={(c) => {
                       setOpen(null);
-                      if (s) void send(mod, "approve", { kind: "set-auto-approve", set: s });
+                      if (c) void send(mod, "approve", { kind: "set-auto-approve", set: c.set });
                     }}
                   />
                 )}

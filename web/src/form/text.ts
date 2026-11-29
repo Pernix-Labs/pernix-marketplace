@@ -83,7 +83,21 @@ export const EFFORT_HELPER = "Passed to the worker.";
 export const ASSIGNEE_UNSET = "Set when the foreman starts it.";
 export const ASSIGNEE_SET = "Set by the foreman's start.";
 export const STAGES_HELPER = "Report-only items skip all three and go from In Progress to Done.";
-export const APPROVE_HELPER = "Requirements, Design and Tasks: the foreman approves after reading.";
+export const approveHelper = (own: readonly string[] | null) =>
+  own === null
+    ? "Follows the Auto Approve default on the System page."
+    : own.length > 0
+      ? "The foreman approves the chosen documents."
+      : "Only you approve these documents.";
+export const CHOOSE_DOCS = "Choose documents";
+export const DOCUMENTS = "Documents";
+export const approveOptions = (d: boolean | null) => [
+  {
+    value: "default",
+    label: d === null ? "Use default" : `Use default (currently ${d ? "On" : "Off"})`,
+  },
+  { value: "choose", label: CHOOSE_DOCS },
+];
 export const mergeHelper = (on: boolean | null) =>
   on === null
     ? "Follows the Auto Merge default on the System page."

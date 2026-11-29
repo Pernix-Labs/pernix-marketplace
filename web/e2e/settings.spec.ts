@@ -1,5 +1,11 @@
 import type { Page } from "@playwright/test";
-import { autoMergeDefault, autoMergeHumanOnly, SPEC } from "./fake/fixtures";
+import {
+  autoApproveHumanOnly,
+  autoMergeDefault,
+  autoMergeHumanOnly,
+  SPEC,
+  spec,
+} from "./fake/fixtures";
 import type { CommandReply, Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -93,5 +99,64 @@ test.describe(() => {
     await open(page, fake);
     await expect(card(page)).toContainText("Update pernixd to set the Auto Merge default");
     await expect(card(page).getByRole("radio")).toHaveCount(0);
+  });
+});
+
+test.describe(() => {
+  test.use({ allowed: [/status of 403 /] });
+  test("approve card: set On/Off, refuse, fail, live item update", async ({
+    fake,
+    page,
+    context,
+  }) => {
+    fake.setItem({ ...spec, autoApproveSetting: { own: null, default: true } });
+    await open(page, fake, `/items/${SPEC}`);
+    const approve = page
+      .locator(".px-kv")
+      .filter({ has: page.locator("dt", { hasText: /^Auto Approve$/ }) })
+      .getByRole("button");
+    await expect(approve).toHaveText("Use default (currently On)");
+
+    const sys = await context.newPage();
+    await sys.goto("/system");
+    const box = sys.getByRole("region", { name: "Auto Approve default" });
+    const pick = (name: "On" | "Off") => box.getByRole("radio", { name, exact: true });
+    const sentPuts = () =>
+      fake
+        .mutations()
+        .filter((m) => m.path === "/api/settings/auto-approve")
+        .map((m) => m.body);
+    await expect(box).toContainText(
+      "Spec items set to Use default let the foreman approve their requirements, design and tasks.",
+    );
+    await expect(pick("On")).toBeChecked();
+    await pick("Off").check();
+    await expect(box).toContainText(
+      "Spec items set to Use default wait for you to approve each document.",
+    );
+    await expect(box).toContainText(/Changed .* in the web app/);
+    await expect(sys.locator(".px-toasts")).toContainText("Auto Approve default set to Off.");
+    expect(sentPuts()).toEqual([{ on: false }]);
+
+    fake.resync();
+    await expect(approve).toHaveText("Use default (currently Off)");
+
+    await pick("On").check();
+    await expect(sys.locator(".px-toasts")).toContainText("Auto Approve default set to On.");
+    expect(sentPuts()).toEqual([{ on: false }, { on: true }]);
+
+    const current = { status: 200, body: { on: true } };
+    fake.onAutoApproveDefault((m) => (m === "GET" ? current : autoApproveHumanOnly));
+    await pick("Off").click();
+    await expect(box.getByRole("alert")).toHaveText("Only you may change Auto Approve.");
+    await expect(pick("On")).toBeChecked();
+
+    fake.onAutoApproveDefault((m) => (m === "GET" ? current : "destroy"));
+    await pick("Off").click();
+    await expect(sys.locator(".px-toasts")).toContainText(
+      "Couldn't set the Auto Approve default. Try again.",
+    );
+    await expect(pick("On")).toBeChecked();
+    await sys.close();
   });
 });

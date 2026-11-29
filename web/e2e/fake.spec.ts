@@ -204,7 +204,13 @@ test("setItem is served by GET /api/items/:id; other ids stay the default", asyn
   const v = itemOf(e, { moves: movesFor(e.status, "override"), history: withEvents(50, e.id) });
   fake.setItem(v);
   const served =
-    v.type === "spec" ? { ...v, autoMergeSetting: { own: v.autoMerge, default: false } } : v;
+    v.type === "spec"
+      ? {
+          ...v,
+          autoMergeSetting: { own: v.autoMerge, default: false },
+          autoApproveSetting: { own: v.autoApprove, default: true },
+        }
+      : v;
   const res = await fetch(`${fake.url}/api/items/${e.id}`, { headers: { cookie } });
   expect(await res.json()).toEqual(served);
   const other = await (await fetch(`${fake.url}/api/items/item-2`, { headers: { cookie } })).json();
@@ -1086,6 +1092,40 @@ test("api-gaps-2 fixtures: findings, cap, caseReviews, skips, MIX and BREAKS doc
       `<span data-sl="${big.lines}-${big.lines}">code</span>\n</code></pre>\n</div>\n`,
     ),
   ).toBe(true);
+});
+
+test("auto-approve default: GET, PUT sets it and unset Spec views resolve against it, bad body 400", async ({
+  fake,
+}) => {
+  const cookie = await session(fake);
+  const path = `${fake.url}/api/settings/auto-approve`;
+  const put = (body: string) =>
+    fetch(path, {
+      method: "PUT",
+      headers: { ...keyed(cookie), "content-type": "application/json" },
+      body,
+    });
+  expect(await (await fetch(path, { headers: { cookie } })).json()).toEqual(fx.autoApproveDefault);
+  fake.setItem({ ...spec, autoApproveSetting: { own: null, default: true } });
+  const before = (await (await get(fake, cookie, spec.id)).json()) as ItemView;
+  expect(before).toMatchObject({
+    autoApprove: ["requirements", "design", "tasks"],
+    autoApproveSetting: { own: null, default: true },
+  });
+  const set = await put(JSON.stringify({ on: false }));
+  expect(set.status).toBe(200);
+  expect(await set.json()).toMatchObject({ on: false, changedBy: "ui" });
+  const v = (await (await get(fake, cookie, spec.id)).json()) as ItemView;
+  expect(v).toMatchObject({ autoApprove: [], autoApproveSetting: { own: null, default: false } });
+  const oneOff = (await (await get(fake, cookie, fx.ONE_OFF)).json()) as ItemView;
+  expect(oneOff.autoApproveSetting).toBeUndefined();
+  const bad = await put(JSON.stringify({ on: "yes" }));
+  expect(bad.status).toBe(400);
+  expect(await bad.json()).toMatchObject({ detail: { "bad-request": { field: "on" } } });
+  fake.onAutoApproveDefault(() => fx.autoApproveHumanOnly);
+  const refused = await put(JSON.stringify({ on: true }));
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toEqual(fx.autoApproveHumanOnly.body);
 });
 
 test("auto-merge default: GET, PUT sets it and Spec views resolve against it, bad body 400", async ({

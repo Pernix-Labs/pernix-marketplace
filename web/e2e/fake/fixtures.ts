@@ -7,6 +7,7 @@ import type {
   AssigneeView,
   AssignmentView,
   AttachmentView,
+  AutoApproveDefault,
   AutoMergeDefault,
   BlobInfo,
   Board,
@@ -910,6 +911,15 @@ lines.attachments.forEach((a, i) => {
 });
 
 export const autoMergeDefault: AutoMergeDefault = { on: false };
+export const autoApproveDefault: AutoApproveDefault = { on: true };
+export const autoApproveHumanOnly = {
+  status: 403,
+  body: {
+    kind: "rule",
+    detail: { rule: { "human-only": { action: "set-auto-approve" } } },
+    message: "only the human may perform SetAutoApprove",
+  } satisfies ApiError,
+};
 export const autoMergeHumanOnly = {
   status: 403,
   body: {

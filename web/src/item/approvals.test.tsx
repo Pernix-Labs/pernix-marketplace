@@ -43,9 +43,11 @@ vi.mock("../client/routes", async (orig) => ({
   },
 }));
 
-const { Details, mergeText } = await import("./Details");
-const { AutoApprove, AutoMerge, changed, mergeRows, save, FAILED } = await import("./approvals");
-const { mergeOptions } = await import("../form/text");
+const { Details, approveText, mergeText } = await import("./Details");
+const { AutoApprove, AutoMerge, changed, mergeRows, save, useDefaultLabel, FAILED } = await import(
+  "./approvals"
+);
+const { approveOptions, mergeOptions } = await import("../form/text");
 
 const ID = "it_0123456789";
 const v = (o: Partial<ItemView> = {}): ItemView => ({
@@ -245,9 +247,120 @@ describe("Auto Merge menu", () => {
   });
 });
 
+describe("approveText", () => {
+  const s = (own: ItemView["autoApprove"] | null, d: boolean) =>
+    v({ autoApproveSetting: { own, default: d } });
+  test("own docs in DocKind order, or None", () => {
+    expect(approveText(s(["tasks", "requirements"], false))).toBe("Requirements, Tasks");
+    expect(approveText(s([], true))).toBe("None");
+  });
+  test("Use default names what the default gives", () => {
+    expect(approveText(s(null, true))).toBe("Use default (currently On)");
+    expect(approveText(s(null, false))).toBe("Use default (currently Off)");
+  });
+  test("older daemon without autoApproveSetting: the resolved list", () => {
+    expect(approveText(v())).toBe("Requirements, Design");
+    expect(approveText(v({ autoApprove: [] }))).toBe("None");
+  });
+  test("read-only Use default: plain text, no button (R6.2)", () => {
+    const view = v({ writable: false, autoApproveSetting: { own: null, default: true } });
+    const h = html(<Details view={view} system={null} />);
+    expect(h).not.toContain("<button");
+    expect(h).toContain(">Use default (currently On)<");
+  });
+  test("item menu row and form option cannot drift", () => {
+    for (const d of [true, false]) expect(useDefaultLabel(d)).toBe(approveOptions(d)[0].label);
+  });
+});
+
+describe("Auto Approve tri-state menu (D15)", () => {
+  type Item = { label: string; checked: boolean; keepOpen?: boolean; onSelect(): void };
+  const unset = v({
+    autoApprove: ["requirements", "design", "tasks"],
+    autoApproveSetting: { own: null, default: true },
+  });
+  const menu = (view: ItemView, onClose: (c: unknown) => void = () => {}) =>
+    AutoApprove({
+      view,
+      mobile: false,
+      opener: { current: null },
+      closer: { current: null },
+      onClose,
+    }) as VNode<{ onClose(): void; groups: { items: Item[] }[] }>;
+  test("one radio row, then three checkbox rows", () => {
+    const s = html(
+      <AutoApprove
+        view={unset}
+        mobile={false}
+        opener={{ current: null }}
+        closer={{ current: null }}
+        onClose={() => {}}
+      />,
+    );
+    expect(s.match(/role="menuitemradio"/g)?.length).toBe(1);
+    expect(s.match(/role="menuitemcheckbox"/g)?.length).toBe(3);
+    expect(s.indexOf("menuitemradio")).toBeLessThan(s.indexOf("menuitemcheckbox"));
+    expect(s).toContain("Use default (currently On)");
+  });
+  test("unset: Use default checked, doc rows show what the default gives", () => {
+    const m = menu(unset);
+    expect(m.props.groups[0].items.map((i) => i.checked)).toEqual([true]);
+    expect(m.props.groups[1].items.map((i) => i.checked)).toEqual([true, true, true]);
+  });
+  test("picking a doc while unset starts from the resolved set", () => {
+    const got: unknown[] = [];
+    const m = menu(unset, (c) => got.push(c));
+    m.props.groups[1].items[1].onSelect();
+    m.props.onClose();
+    expect(got).toEqual([{ set: ["requirements", "tasks"] }]);
+  });
+  test("choosing Use default on an own set sends null", () => {
+    const got: unknown[] = [];
+    const m = menu(v({ autoApproveSetting: { own: ["design"], default: false } }), (c) =>
+      got.push(c),
+    );
+    m.props.groups[0].items[0].onSelect();
+    m.props.onClose();
+    expect(got).toEqual([{ set: null }]);
+  });
+  test("closing unchanged sends nothing", () => {
+    const got: unknown[] = [];
+    menu(unset, (c) => got.push(c)).props.onClose();
+    expect(got).toEqual([null]);
+  });
+  test("older daemon without autoApproveSetting: no Use default row (R6.5)", () => {
+    const m = menu(v());
+    expect(m.props.groups).toHaveLength(1);
+    expect(m.props.groups[0].items.every((i) => i.keepOpen)).toBe(true);
+  });
+  test("sheet offers Use default and Choose documents", () => {
+    const s = html(
+      <AutoApprove
+        view={unset}
+        mobile
+        opener={{ current: null }}
+        closer={{ current: null }}
+        onClose={() => {}}
+      />,
+    );
+    expect(s).toMatch(/value="default" checked\/>Use default \(currently On\)</);
+    expect(s).toContain(">Choose documents<");
+  });
+});
+
 describe("Auto Approve set", () => {
   test("sent in DocKind order", () => {
-    expect(changed(v(), new Set(["tasks", "requirements"]))).toEqual(["requirements", "tasks"]);
+    expect(changed(v(), new Set(["tasks", "requirements"]))).toEqual({
+      set: ["requirements", "tasks"],
+    });
+  });
+  test("null and [] are distinct values", () => {
+    const s = (own: ItemView["autoApprove"] | null) =>
+      v({ autoApproveSetting: { own, default: true } });
+    expect(changed(s(null), null)).toBeNull();
+    expect(changed(s(null), [])).toEqual({ set: [] });
+    expect(changed(s([]), null)).toEqual({ set: null });
+    expect(changed(s([]), [])).toBeNull();
   });
   test("unchanged set sends nothing", () => {
     expect(changed(v(), new Set(["requirements", "design"]))).toBeNull();
@@ -343,6 +456,15 @@ describe("sends", () => {
       kind: "set-auto-approve",
       set: ["requirements", "design", "tasks"],
     });
+  });
+  test("Use default sends set-auto-approve set: null", async () => {
+    H.reply = ok(v());
+    H.next = [await import("./approvals"), "approve"];
+    const view = v({ autoApproveSetting: { own: ["design"], default: true } });
+    const a = find(panel(view), AutoApprove) as unknown as VNode<Parameters<typeof AutoApprove>[0]>;
+    a.props.onClose({ set: null });
+    await vi.waitFor(() => expect(H.sent).toHaveLength(1));
+    expect(H.sent[0].body).toEqual({ kind: "set-auto-approve", set: null });
   });
   test("refusal: rule text toast, nothing applied", async () => {
     H.reply = {

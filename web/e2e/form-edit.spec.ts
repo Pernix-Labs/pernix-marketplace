@@ -220,6 +220,17 @@ test("G1: One-Off retyped to Spec starts at Use default; Off sends set-auto-merg
   ]);
 });
 
+test("One-Off retyped to Spec starts Auto Approve at Use default", async ({ fake, page }) => {
+  engine(fake, base());
+  await ready(page, fake);
+  await page.getByText("Spec", { exact: true }).click();
+  const approve = page.getByRole("radiogroup", { name: "Auto Approve" });
+  await expect(approve.getByRole("radio", { name: "Use default (currently On)" })).toBeChecked();
+  await save(page).click();
+  await expect(page).toHaveURL(`/items/${ID}`);
+  expect(commands(fake).map((c) => c.body)).toEqual([{ kind: "edit-type", type: "spec" }]);
+});
+
 test("Edit · In Progress: editable, then field-locked locks the field", async ({
   fake,
   page,

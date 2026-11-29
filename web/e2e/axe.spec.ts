@@ -102,4 +102,44 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(page.getByRole("radiogroup", { name: "Auto Merge default" })).toBeVisible();
     await scan(page, "/system");
   });
+
+  const approveRow = (page: Page) =>
+    page.locator(".px-kv").filter({ has: page.locator("dt", { hasText: /^Auto Approve$/ }) });
+  test(`axe: Spec item Auto Approve menu open ${scheme}`, async ({ fake, page, isMobile }) => {
+    fake.setItem({ ...spec, autoApproveSetting: { own: null, default: true } });
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, `/items/${SPEC}`);
+    await approveRow(page).getByRole("button", { name: "Use default (currently On)" }).click();
+    await expect(
+      isMobile
+        ? page.getByRole("dialog", { name: "Auto Approve" })
+        : page.getByRole("menu", { name: "Auto Approve" }),
+    ).toBeVisible();
+    await scan(page, `/items/${SPEC}`);
+  });
+  test(`axe: Spec item Auto Approve read-only ${scheme}`, async ({ fake, page }) => {
+    fake.setItem({ ...spec, writable: false, autoApproveSetting: { own: null, default: true } });
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, `/items/${SPEC}`);
+    await expect(approveRow(page)).toContainText("Use default (currently On)");
+    await expect(approveRow(page).getByRole("button")).toHaveCount(0);
+    await scan(page, `/items/${SPEC}`);
+  });
+  test(`axe: create form Auto Approve group ${scheme}`, async ({ fake, page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, "/items/new");
+    await page.getByRole("radio", { name: "Spec" }).check();
+    const group = page.getByRole("radiogroup", { name: "Auto Approve" });
+    await expect(group.getByRole("radio", { name: "Use default (currently On)" })).toBeChecked();
+    await scan(page, "/items/new");
+    await group.getByRole("radio", { name: "Choose documents" }).check();
+    await expect(page.locator('[data-field="autoApprove"] .px-token')).toHaveCount(3);
+    await scan(page, "/items/new");
+  });
+  test(`axe: System Auto Approve default card ${scheme}`, async ({ fake, page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, "/system");
+    await expect(page.getByRole("radiogroup", { name: "Auto Approve default" })).toBeVisible();
+    await scan(page, "/system");
+  });
 }

@@ -73,6 +73,7 @@ function createsFromBody(fake: Fake, views = new Map<string, View>()) {
       autoMerge: b.autoMerge ?? false,
       ...(b.type === "spec" && {
         autoMergeSetting: { own: b.autoMerge ?? null, default: false },
+        autoApproveSetting: { own: b.autoApprove, default: true },
       }),
       relatesTo: b.relatesTo,
     });
@@ -353,10 +354,12 @@ test.describe("07 states", () => {
       await expect(page.getByRole("radio", { name: "Spec" })).toBeChecked();
       await expect(page.getByRole("heading", { level: 2, name: "Approvals" })).toBeVisible();
       await expect(page.getByText("Only you change these")).toBeVisible();
-      const approve = page.locator('[data-field="autoApprove"]');
-      await expect(approve.locator(".px-token")).toHaveText(["Requirements", "Design", "Tasks"]);
+      const approve = page.getByRole("radiogroup", { name: "Auto Approve" });
       await expect(
-        approve.getByText("Requirements, Design and Tasks: the foreman approves after reading."),
+        approve.getByRole("radio", { name: "Use default (currently On)" }),
+      ).toBeChecked();
+      await expect(
+        approve.getByText("Follows the Auto Approve default on the System page."),
       ).toBeVisible();
       const merge = page.getByRole("radiogroup", { name: "Auto Merge" });
       await expect(merge.getByRole("radio", { name: "Use default (currently Off)" })).toBeChecked();
@@ -367,10 +370,74 @@ test.describe("07 states", () => {
       await createButton(page).click();
       await expect(page).toHaveURL(/\/items\/it_/);
       const [b] = createBodies(fake);
-      expect(b).toMatchObject({ type: "spec", autoApprove: ["requirements", "design", "tasks"] });
+      expect(b).toMatchObject({ type: "spec", autoApprove: null });
       expect(b).not.toHaveProperty("autoMerge");
     });
   }
+
+  test("Create Spec: Auto Approve Use default stores unset", async ({ fake, page }) => {
+    createsFromBody(fake);
+    await ready(page, fake);
+    await page.getByText("Spec", { exact: true }).click();
+    await fillRequired(page);
+    await createButton(page).click();
+    await expect(page).toHaveURL(/\/items\/it_/);
+    expect(createBodies(fake)[0]).toMatchObject({ type: "spec", autoApprove: null });
+    await expect(
+      page
+        .locator(".px-kv")
+        .filter({ has: page.locator("dt", { hasText: /^Auto Approve$/ }) })
+        .getByRole("button"),
+    ).toHaveText("Use default (currently On)");
+  });
+
+  test("Create Spec: Choose documents starts from the default and sends the chosen set", async ({
+    fake,
+    page,
+  }) => {
+    createsFromBody(fake);
+    await ready(page, fake);
+    await page.getByText("Spec", { exact: true }).click();
+    const group = page.getByRole("radiogroup", { name: "Auto Approve" });
+    await group.getByText("Choose documents", { exact: true }).click();
+    const docs = page.locator('[data-field="autoApprove"]');
+    await expect(docs.locator(".px-token")).toHaveText(["Requirements", "Design", "Tasks"]);
+    await expect(docs.getByText("The foreman approves the chosen documents.")).toBeVisible();
+    await docs.locator("button.px-select").click();
+    await page.getByRole("menuitemcheckbox", { name: "Design" }).click();
+    await page.keyboard.press("Escape");
+    await expect(docs.locator(".px-token")).toHaveText(["Requirements", "Tasks"]);
+    await fillRequired(page);
+    await createButton(page).click();
+    await expect(page).toHaveURL(/\/items\/it_/);
+    expect(createBodies(fake)[0]).toMatchObject({
+      type: "spec",
+      autoApprove: ["requirements", "tasks"],
+    });
+  });
+
+  test.describe(() => {
+    test.use({ allowed: [refusal(404)] });
+    test("older daemon (auto-approve settings 404): no Use default, all three sent", async ({
+      fake,
+      page,
+    }) => {
+      fake.onAutoApproveDefault(() => ({ status: 404 }));
+      createsFromBody(fake);
+      await ready(page, fake);
+      await page.getByText("Spec", { exact: true }).click();
+      await expect(page.getByRole("radiogroup", { name: "Auto Approve" })).toHaveCount(0);
+      const docs = page.locator('[data-field="autoApprove"]');
+      await expect(docs.locator(".px-token")).toHaveText(["Requirements", "Design", "Tasks"]);
+      await fillRequired(page);
+      await createButton(page).click();
+      await expect(page).toHaveURL(/\/items\/it_/);
+      expect(createBodies(fake)[0]).toMatchObject({
+        type: "spec",
+        autoApprove: ["requirements", "design", "tasks"],
+      });
+    });
+  });
 
   test.describe(() => {
     test.use({ allowed: [refusal(503)] });

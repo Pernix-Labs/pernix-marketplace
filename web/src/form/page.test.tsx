@@ -4,6 +4,7 @@ import { board, item, system } from "../../e2e/fake/fixtures";
 import type { ItemView, SystemStatus } from "../api";
 import { EMPTY, type Filters } from "../board/filters";
 import type { Fail } from "../client/http";
+import type { FormValues } from "./state";
 
 const ID = "it_0123456789";
 const repo = system.repos[0];
@@ -85,10 +86,14 @@ const edit = (v: Partial<ItemView> = {}) => {
   return renderToString(<FormPage params={{ id: ID }} />);
 };
 const count = (html: string, s: string) => html.split(s).length - 1;
-const side = (sys: SystemStatus | null, type: "one-off" | "spec" = "one-off") =>
+const side = (
+  sys: SystemStatus | null,
+  type: "one-off" | "spec" = "one-off",
+  o: Partial<FormValues> = {},
+) =>
   renderToString(
     <SidePanels
-      values={{ ...defaults(EMPTY, null, null, sys), type }}
+      values={{ ...defaults(EMPTY, null, null, sys), type, ...o }}
       set={() => {}}
       field={(_k, helper) => ({ readOnly: false, helper })}
       mobile={false}
@@ -153,9 +158,19 @@ describe("create", () => {
     const html = side(mixed, "spec");
     expect(html).toContain("Approvals");
     expect(html).toContain("Only you change these");
-    expect(html).toContain("Requirements, Design and Tasks: the foreman approves after reading.");
+    expect(html).toContain("Follows the Auto Approve default on the System page.");
     expect(html).toContain("Follows the Auto Merge default on the System page.");
     expect(html).toMatch(/value="default" checked\/>Use default</);
+    expect(html).toContain(">Choose documents<");
+    expect(html).not.toContain(">Documents<");
+  });
+
+  test("Spec Auto Approve on Choose documents: the document picker with its helper", () => {
+    const html = side(mixed, "spec", { autoApprove: ["design"] });
+    expect(html).toMatch(/value="choose" checked\/>Choose documents</);
+    expect(html).toContain(">Documents<");
+    expect(html).toContain("The foreman approves the chosen documents.");
+    expect(side(mixed, "spec", { autoApprove: [] })).toContain("Only you approve these documents.");
   });
 
   test("edit form on an older daemon (no autoMergeSetting) offers no Use default (F7)", () => {
@@ -175,6 +190,10 @@ describe("create", () => {
     );
     expect(html).toMatch(/value="on" checked\/>On</);
     expect(html).not.toContain('value="default"');
+    expect(html).not.toContain("Choose documents");
+    expect(
+      html.match(/<div data-field="autoApprove">.*?<\/div><div data-field="autoMerge">/)?.[0],
+    ).toMatch(/Requirements.*Design.*Tasks/);
   });
 
   test("prefill from the board filter", () => {

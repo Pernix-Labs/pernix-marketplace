@@ -159,6 +159,77 @@ test.describe("04 Editing Auto Approve · mobile sheet", () => {
   });
 });
 
+test.describe("Auto Approve Use default (D15)", () => {
+  const unset = { ...spec, autoApproveSetting: { own: null, default: true } };
+
+  test("desktop: picking a doc while on Use default starts from the resolved set", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "desktop Menu");
+    fake.setItem(unset);
+    await signIn(page, fake);
+    await expect(trigger(page)).toHaveText("Use default (currently On)");
+    await trigger(page).click();
+    const menu = page.getByRole("menu", { name: "Auto Approve" });
+    await expect(
+      menu.getByRole("menuitemradio", { name: "Use default (currently On)" }),
+    ).toHaveAttribute("aria-checked", "true");
+    await menu.getByRole("menuitemcheckbox", { name: "Design" }).click();
+    await page.keyboard.press("Escape");
+    await expect(trigger(page)).toHaveText("Requirements, Tasks");
+    expect(sent(fake, "set-auto-approve")).toEqual([
+      { kind: "set-auto-approve", set: ["requirements", "tasks"] },
+    ]);
+  });
+
+  test("desktop: Use default sends set null and shows what the default gives", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "desktop Menu");
+    await signIn(page, fake);
+    await expect(trigger(page)).toHaveText("None");
+    await trigger(page).click();
+    await page.getByRole("menuitemradio", { name: "Use default (currently On)" }).click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(trigger(page)).toHaveText("Use default (currently On)");
+    expect(sent(fake, "set-auto-approve")).toEqual([{ kind: "set-auto-approve", set: null }]);
+  });
+
+  test("mobile: Use default and Choose documents in the sheet", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, "mobile sheet");
+    await signIn(page, fake);
+    await trigger(page).click();
+    const sheet = page.getByRole("dialog", { name: "Auto Approve" });
+    await expect(sheet.getByRole("radio", { name: "Choose documents" })).toBeChecked();
+    await sheet.locator("label.px-radio", { hasText: "Use default (currently On)" }).click();
+    await sheet.getByRole("button", { name: "Save" }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(trigger(page)).toHaveText("Use default (currently On)");
+    expect(sent(fake, "set-auto-approve")).toEqual([{ kind: "set-auto-approve", set: null }]);
+  });
+
+  test("read-only Spec item: Auto Approve as text with the resolved default", async ({
+    fake,
+    page,
+  }) => {
+    fake.setItem({ ...unset, writable: false });
+    await signIn(page, fake);
+    const row = page
+      .locator(".px-kv")
+      .filter({ has: page.locator("dt", { hasText: /^Auto Approve$/ }) });
+    await expect(row).toContainText("Use default (currently On)");
+    await expect(row.getByRole("button")).toHaveCount(0);
+  });
+});
+
 test("Auto Merge menu sends On, Off and Use default and shows the daemon value", async ({
   fake,
   page,
