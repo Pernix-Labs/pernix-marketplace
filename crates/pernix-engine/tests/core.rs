@@ -960,7 +960,10 @@ fn status_counts_commits_waiting_and_reads_fresh_ages() {
             host: None,
         };
         let mut buf = String::new();
-        serde_json::to_value(pernix_engine::status::build(core, &orca, daemon, &mut buf)).unwrap()
+        serde_json::to_value(pernix_engine::status::build(
+            core, &orca, daemon, None, &mut buf,
+        ))
+        .unwrap()
     };
     let waiting = |v: &Value| v["sync"]["commitsWaiting"].as_u64().unwrap();
     let before = waiting(&status(&core));
@@ -1259,8 +1262,10 @@ fn status_orca_times_are_epoch_ms() {
         host: None,
     };
     let mut buf = String::new();
-    let v =
-        serde_json::to_value(pernix_engine::status::build(&core, &orca, daemon, &mut buf)).unwrap();
+    let v = serde_json::to_value(pernix_engine::status::build(
+        &core, &orca, daemon, None, &mut buf,
+    ))
+    .unwrap();
     let now = env.clock.now().0;
     assert_eq!(v["orca"]["lastGoodRead"], now, "{v}");
     assert_eq!(v["orca"]["state"]["unavailable"]["since"], now, "{v}");
@@ -1862,7 +1867,10 @@ fn status_json(core: &Core, orca: &pernix_engine::orca::Published) -> Value {
         host: None,
     };
     let mut buf = String::new();
-    serde_json::to_value(pernix_engine::status::build(core, orca, daemon, &mut buf)).unwrap()
+    serde_json::to_value(pernix_engine::status::build(
+        core, orca, daemon, None, &mut buf,
+    ))
+    .unwrap()
 }
 
 /// R8.3: distinct open-record handles Orca lists; absent when Orca is unavailable.

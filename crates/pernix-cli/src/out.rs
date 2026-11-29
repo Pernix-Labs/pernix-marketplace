@@ -1233,6 +1233,7 @@ mod tests {
             projects: None,
             agents: None,
             in_progress: None,
+            footprint: None,
         };
         let body = serde_json::to_vec(&s).unwrap();
         let mut o = Vec::new();
@@ -1311,6 +1312,7 @@ mod tests {
             projects: None,
             agents: None,
             in_progress: None,
+            footprint: None,
         };
         let run = |s: &SystemStatus<'_>| {
             let mut o = Vec::new();

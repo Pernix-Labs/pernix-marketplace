@@ -1167,7 +1167,7 @@ async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, 
         };
         let mut buf = String::new();
         Ok(to_json(&pernix_engine::status::build(
-            core, &p, daemon, &mut buf,
+            core, &p, daemon, None, &mut buf,
         )))
     })
     .await

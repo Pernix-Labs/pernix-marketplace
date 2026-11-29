@@ -3,9 +3,9 @@
 use std::borrow::Cow;
 
 use pernix_model::wire::{
-    CiRecState, CiStatusView, CliRouted, DaemonInfo, MatrixStatusView, MethodReason, OrcaStateView,
-    OrcaView, ProjectRow, ReadPath, RepoRow, RepoState as RepoStateView, SectionAge, SyncView,
-    SystemStatus,
+    CiRecState, CiStatusView, CliRouted, DaemonInfo, Footprint, MatrixStatusView, MethodReason,
+    OrcaStateView, OrcaView, ProjectRow, ReadPath, RepoRow, RepoState as RepoStateView, SectionAge,
+    SyncView, SystemStatus,
 };
 use pernix_orca::{Method, OrcaState, Path, Reason, Sections};
 
@@ -17,6 +17,7 @@ pub fn build<'a>(
     core: &'a Core,
     orca: &'a Published,
     daemon: DaemonInfo<'a>,
+    footprint: Option<Footprint>,
     buf: &'a mut String,
 ) -> SystemStatus<'a> {
     let slots = core.slots();
@@ -161,6 +162,7 @@ pub fn build<'a>(
             reason: core.matrix().reason.as_deref().map(Cow::Borrowed),
         }),
         in_progress: Some(core.in_progress_view()),
+        footprint,
     }
 }
 
