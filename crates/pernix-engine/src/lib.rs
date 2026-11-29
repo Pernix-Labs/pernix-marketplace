@@ -14,6 +14,7 @@ pub mod kind;
 pub mod lease;
 pub mod liveness;
 pub mod logins;
+pub mod meter;
 pub mod migrate;
 pub mod orca;
 pub mod project;
