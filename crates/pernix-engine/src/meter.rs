@@ -150,6 +150,8 @@ pub struct Meter {
     /// Next write slot.
     head: usize,
     hold: u8,
+    /// `mono_ms` of the sample that ended the latest hold: `cpu15` bases on it or later.
+    base_mono: u64,
     seen_scans: Option<u32>,
     cpu1: Option<u32>,
     cpu15: Option<(u32, u64)>,
@@ -175,6 +177,7 @@ impl Meter {
             ring: [None; RING],
             head: 0,
             hold: HOLD_SAMPLES,
+            base_mono: 0,
             seen_scans: None,
             cpu1: None,
             cpu15: None,
@@ -229,6 +232,19 @@ impl Meter {
         self.head = (self.head + 1) % RING;
         self.sampled_mono = Some(s.mono_ms);
 
+        if self.seen_scans.is_some_and(|n| n != scans) {
+            self.hold = HOLD_SAMPLES;
+        }
+        self.seen_scans = Some(scans);
+        let held = self.hold > 0;
+        if held {
+            self.hold -= 1;
+            if self.hold == 0 {
+                // Rebase so the start burst and cold scans stay out of `cpu15` (review F1 ruling).
+                self.base_mono = s.mono_ms;
+            }
+        }
+
         self.cpu1 = match (prev.and_then(|p| p.cpu_ns), s.cpu_ns) {
             (Some(a), Some(b)) => ppm(a, b, s.wall.0 - prev.map_or(0, |p| p.wall.0)).or(self.cpu1),
             _ => None,
@@ -245,11 +261,6 @@ impl Meter {
         self.rss = s.rss;
         self.rss_peak = self.rss_peak.max(s.rss);
 
-        if self.seen_scans.is_some_and(|n| n != scans) {
-            self.hold = HOLD_SAMPLES;
-        }
-        self.seen_scans = Some(scans);
-
         let mut events = [None; 4];
         let mut n = 0;
         let mut emit = |e: Event| {
@@ -258,8 +269,7 @@ impl Meter {
         };
         let mut started = 0;
         let mut ended = false;
-        if self.hold > 0 {
-            self.hold -= 1;
+        if held {
             self.cpu.reset();
             self.mem.reset();
         } else {
@@ -362,13 +372,17 @@ impl Meter {
     }
 
     /// Newest older slot with CPU at least 15 min before `wall`, else the oldest older slot with
-    /// CPU ("since start"). Called after `s` is written, so the newest slot is skipped.
+    /// CPU ("since start"). Slots before the latest hold end are skipped. Called after `s` is
+    /// written, so the newest slot is skipped.
     fn base15(&self, wall: Millis) -> Option<(Millis, u64)> {
         let mut oldest = None;
         for i in 2..=RING {
             let Some(x) = self.ring[(self.head + RING - i) % RING] else {
                 break;
             };
+            if x.mono_ms < self.base_mono {
+                break;
+            }
             let Some(ns) = x.cpu_ns else { continue };
             if elapsed(x.wall, wall) >= CLEAR_MS {
                 return Some((x.wall, ns));
@@ -614,7 +628,8 @@ mod tests {
             t += HOT;
         }
         let v = m.view();
-        assert_eq!(v.cpu_span_ms, Some(5 * MIN));
+        // Since the hold ended at minute 1 (review F1 ruling).
+        assert_eq!(v.cpu_span_ms, Some(4 * MIN));
         assert_eq!(v.cpu_ppm15, Some(3_333));
         assert_eq!(v.cpu_ppm1, Some(3_333));
         t -= HOT;
@@ -626,6 +641,70 @@ mod tests {
         assert_eq!(v.cpu_span_ms, Some(15 * MIN));
         assert_eq!(v.cpu_ppm15, Some(166));
         assert_eq!(v.cpu_ppm1, Some(166));
+    }
+
+    /// 10 s of CPU: far over the limit on any span the meter keeps.
+    const BURST: u64 = 10_000_000_000;
+
+    fn no_cpu_breach(m: &Meter, st: Step, i: u64) {
+        assert_eq!(st.events, [None; 4], "sample {i}");
+        assert_eq!(m.view().cpu, LimitState::default(), "sample {i}");
+    }
+
+    #[test]
+    fn start_hold_burst_is_no_breach() {
+        let mut m = Meter::new(MIN_GAP_MS);
+        m.push(cpu(0, 0, None), 0);
+        let mut t = BURST;
+        for i in 1..=30 {
+            let st = m.push(cpu(i, t, None), 0);
+            no_cpu_breach(&m, st, i);
+            t += COOL;
+        }
+        assert_eq!(m.view().cpu_ppm15, Some(166));
+    }
+
+    #[test]
+    fn rescan_burst_is_no_breach() {
+        let mut m = Meter::new(MIN_GAP_MS);
+        let mut t = 0;
+        for i in 0..=40 {
+            // Rescan before minute 10: counter bumps, the burst lands inside the hold.
+            if i == 10 {
+                t += BURST;
+            }
+            let st = m.push(cpu(i, t, None), u32::from(i >= 10));
+            no_cpu_breach(&m, st, i);
+            t += COOL;
+        }
+        assert_eq!(m.view().cpu_ppm15, Some(166));
+        assert_eq!(m.view().cpu_span_ms, Some(15 * MIN));
+    }
+
+    #[test]
+    fn overload_after_hold_still_breaches() {
+        let mut m = Meter::new(MIN_GAP_MS);
+        let mut t = 0;
+        for i in 0..=13 {
+            if i == 10 {
+                t += BURST;
+            }
+            // Hold ends at 11. Over at 12 and 13: breach at 13.
+            let st = m.push(cpu(i, t, None), u32::from(i >= 10));
+            if i == 13 {
+                assert_eq!(
+                    st.events,
+                    ev(&[Event::BreachStart(Limit::Cpu), Event::SlowDown(1)])
+                );
+            } else {
+                no_cpu_breach(&m, st, i);
+            }
+            t += if i >= 11 { HOT } else { COOL };
+        }
+        let v = m.view();
+        assert_eq!(v.cpu.over_since, Some(at(12)));
+        assert_eq!(v.cpu.peak, Some(3_333));
+        assert_eq!(v.cpu_span_ms, Some(2 * MIN));
     }
 
     #[test]
