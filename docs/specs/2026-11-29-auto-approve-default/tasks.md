@@ -36,7 +36,7 @@ pnpm: the pin is pnpm@12.18.0 and PATH pnpm may differ. Every pnpm-using task as
 Common prelude and safety text: every task carries its own `- Prelude:` and `- SAFETY:` lines (workers see only their block).
 -->
 
-- [ ] 1 R10 probe: older-daemon read-side-only test on base store code
+- [x] 1 R10 probe: older-daemon read-side-only test on base store code
   - Agent: any
   - Isolation: worktree
   - Verify: standard
@@ -51,7 +51,7 @@ Common prelude and safety text: every task carries its own `- Prelude:` and `- S
   - worker_done body: PASS (commit sha) or FAIL (failing assert and the last lines of its output), `pmset -g batt` reading. C reports the result to the foreman (R10.3) before task 2 is dispatched.
   - SAFETY (binding): tests run with scratch HOME and scratch data dirs, never the real ~/.pernix, never a real service manager (`crates/pernix-svc/tests/tripwire.rs` stays green), never the human repos, ~/.gitconfig, gh auth or SSH keys, never a push to a real remote. LIVE ORCA IS FORBIDDEN: no test, gate or check may call the real orca, gh, claude, agy or opencode binaries or touch real repositories, ~/.pernix or any real foreman state; fakes only. Listeners on loopback ephemeral ports only. No worker writes, moves or deletes anything outside its own worktree and its mktemp scratch dir (CARGO_TARGET_DIR above is the one sanctioned cargo dir); never touch ~/.cache/node/corepack (except read-only use C names) or ~/Library/Caches. Disk >= 8 GiB. pnpm only, never npm, npx or a package-lock.json. Hard timeout on every command. Commits without co-author lines. No new dependency, action or tool without asking C. No real user name, home path, private repo name or token-shaped literal in committed files. No sudo, osascript, security, sfltool; never drive the desktop or browser. `rm -rf "$SCRATCH"` before worker_done, also when failing. No subagents or helper workers; questions via `orca orchestration ask`.
 
-- [ ] 2 Tri-state item value end to end (model, rules incl. create refusals, store, engine read path, CLI item forms, wire + gen-ts, PROTOCOL 5), default fixed On
+- [x] 2 Tri-state item value end to end (model, rules incl. create refusals, store, engine read path, CLI item forms, wire + gen-ts, PROTOCOL 5), default fixed On
   - Deps: 1
   - Agent: any
   - Isolation: worktree
@@ -78,7 +78,7 @@ Common prelude and safety text: every task carries its own `- Prelude:` and `- S
   - Acceptance: all gates green; `ItemView.autoApprove` stays `Array<DocKind>`; CLI-listener item JSON has no new key; no item file written by a read; `git diff --stat 7a300eb -- web/` shows only Files; 3 new generated files (<= 8); `src/pernix`, `pernix/`, `tests/unit` unchanged.
   - SAFETY (binding): tests run with scratch HOME and scratch data dirs, never the real ~/.pernix, never a real service manager (`crates/pernix-svc/tests/tripwire.rs` stays green), never the human repos, ~/.gitconfig, gh auth or SSH keys, never a push to a real remote. LIVE ORCA IS FORBIDDEN: no test, gate or check may call the real orca, gh, claude, agy or opencode binaries or touch real repositories, ~/.pernix or any real foreman state; fakes only. Listeners on loopback ephemeral ports only. No worker writes, moves or deletes anything outside its own worktree and its mktemp scratch dir (CARGO_TARGET_DIR above is the one sanctioned cargo dir); never touch ~/.cache/node/corepack (except read-only use C names) or ~/Library/Caches. Disk >= 8 GiB. pnpm only, never npm, npx or a package-lock.json; check-pm test stays green. Hard timeout on every command. Commits without co-author lines. At most 8 new `web/src/api/*.ts` per commit, regenerated never hand-edited; `[comment-verbosity-ok]` only per the generated-header ruling, if the permission check refuses it stop and escalate. No new dependency, action or tool without asking C. No real user name, home path, private repo name or token-shaped literal in committed files. No sudo, osascript, security, sfltool; never drive the desktop or browser. `rm -rf "$SCRATCH"` before worker_done, also when failing. No subagents or helper workers; questions via `orca orchestration ask`.
 
-- [ ] 3 Stored default: settings.rs key, set/swap/resync, four flag sets, routes, CLI settings forms, race and flip tests
+- [x] 3 Stored default: settings.rs key, set/swap/resync, four flag sets, routes, CLI settings forms, race and flip tests
   - Deps: 2
   - Agent: any
   - Isolation: worktree
@@ -100,7 +100,7 @@ Common prelude and safety text: every task carries its own `- Prelude:` and `- S
   - Acceptance: all gates green; `settings.json` keeps `inProgressLimit` and `autoMergeDefault` forms; no item file read or written on a default change; no watch line on a default change; #39 Auto Merge flip tests unchanged.
   - SAFETY (binding): tests run with scratch HOME and scratch data dirs, never the real ~/.pernix, never a real service manager (`crates/pernix-svc/tests/tripwire.rs` stays green), never the human repos, ~/.gitconfig, gh auth or SSH keys, never a push to a real remote. LIVE ORCA IS FORBIDDEN: no test, gate or check may call the real orca, gh, claude, agy or opencode binaries or touch real repositories, ~/.pernix or any real foreman state; fakes only. Listeners on loopback ephemeral ports only. No worker writes, moves or deletes anything outside its own worktree and its mktemp scratch dir (CARGO_TARGET_DIR above is the one sanctioned cargo dir; task 4 runs no cargo); never touch ~/.cache/node/corepack or ~/Library/Caches. Disk >= 8 GiB. pnpm only, never npm, npx or a package-lock.json. Hard timeout on every command. Commits without co-author lines. No new dependency, action or tool without asking C. No real user name, home path, private repo name or token-shaped literal in committed files. No sudo, osascript, security, sfltool; never drive the desktop or browser. `rm -rf "$SCRATCH"` before worker_done, also when failing. No subagents or helper workers; questions via `orca orchestration ask`.
 
-- [ ] 4 Web: item control, create/edit form, System default card, fake server, axe light/dark
+- [x] 4 Web: item control, create/edit form, System default card, fake server, axe light/dark
   - Deps: 2
   - Agent: any
   - Isolation: worktree
@@ -126,7 +126,7 @@ Common prelude and safety text: every task carries its own `- Prelude:` and `- S
   - Acceptance: gates green; entry bytes unchanged or C's foreman ruling quoted; `git diff --stat <task start> -- web/` shows only Files.
   - SAFETY (binding): tests run with scratch HOME and scratch data dirs, never the real ~/.pernix, never the human repos, ~/.gitconfig, gh auth or SSH keys, never a push to a real remote. LIVE ORCA IS FORBIDDEN: no test, gate or check may call the real orca, gh, claude, agy or opencode binaries or touch real repositories, ~/.pernix or any real foreman state; fakes only (`web/e2e/fake`). Listeners on loopback ephemeral ports only. No worker writes, moves or deletes anything outside its own worktree and its mktemp scratch dir; never touch the shared CARGO_TARGET_DIR (task 3's), ~/.cache/node/corepack (except read-only use C names) or ~/Library/Caches. Disk >= 8 GiB. pnpm only, never npm, npx or a package-lock.json; check-pm test stays green; the web app stays on Preact. Hard timeout on every command. Headless Chromium only, never drive the desktop or the human's browser. Commits without co-author lines. No new dependency, action or tool without asking C. No real user name, home path, private repo name or token-shaped literal in committed files. No sudo, osascript, security, sfltool. `rm -rf "$SCRATCH"` before worker_done, also when failing. No subagents or helper workers; questions via `orca orchestration ask`.
 
-- [ ] 5 Closeout: req-test.md requirement-to-test table
+- [x] 5 Closeout: req-test.md requirement-to-test table
   - Deps: 3, 4
   - Agent: any
   - Isolation: worktree
