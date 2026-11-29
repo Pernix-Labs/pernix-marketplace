@@ -824,12 +824,15 @@ mod run {
             }
         }
         let limits = fps.last().map_or(&Value::Null, |f| &f.1["limits"]);
+        // Reported breaches the check could not match to a seen self-sample (R4.3 unchecked).
+        let mut unseen = 0;
         for ((lim, start), (end, peak)) in &starts {
             // The two breaching samples: the one at `start` and the next.
             let i = own.iter().position(|o| o.wall_ms.abs_diff(*start) <= 1000);
             let mut verdict = if i.is_some() {
                 "confirmed"
             } else {
+                unseen += 1;
                 "samples not seen"
             };
             for o in own.iter().skip(i.unwrap_or(own.len())).take(2) {
@@ -925,7 +928,14 @@ mod run {
         let _ = writeln!(
             rep,
             "breaches: {}\n{breaches}",
-            if starts.is_empty() { "none" } else { "" }
+            if starts.is_empty() {
+                "none".to_owned()
+            } else {
+                format!(
+                    "{} reported, {unseen} unchecked (samples not seen)",
+                    starts.len()
+                )
+            }
         );
         let _ = writeln!(
             rep,
