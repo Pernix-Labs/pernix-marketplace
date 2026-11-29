@@ -21,12 +21,13 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): /items/:id/edit 64538 -> 64593.
  * docs/specs/2026-11-28-project-store task 2 (entry +34 B for 4 action texts): /board 41222 -> 41253, /items/new and /items/:id/edit 64593 -> 64632, /needs-you 47179 -> 47207, /project 48134 -> 48163, /system 50839 -> 50866.
  * Caps raised by docs/specs/2026-11-29-auto-approve-default task 4 are listed in its commit body.
+ * Caps raised by docs/specs/2026-11-29-web-w5 task 1 are listed in its commit body.
  */
 export const ROUTE_CAPS = {
-  "/board": 41257,
+  "/board": 41288,
   "/items/:id": 60801,
-  "/items/new": 64939,
-  "/items/:id/edit": 64939,
+  "/items/new": 64952,
+  "/items/:id/edit": 64952,
   "/items/:id/threads": 67475,
   "/items/:id/threads+compose": 72276,
   "/items/:id+stage": 65361,
@@ -34,9 +35,9 @@ export const ROUTE_CAPS = {
   "/items/:id/reports": 63782,
   "/items/:id/attachments/:at": 71022,
   "/items/:id/attachments/:at+note": 76024,
-  "/needs-you": 47210,
-  "/project": 48172,
-  "/system": 51101,
+  "/needs-you": 47236,
+  "/project": 48194,
+  "/system": 51123,
   "/items/:id/assignments": 65920,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
