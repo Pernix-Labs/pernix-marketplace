@@ -797,17 +797,22 @@ pub const PROC_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl Proc {
     pub fn spawn(scratch: &Scratch, data: &Path, extra: &[&OsStr]) -> Proc {
-        Proc::spawn_env(scratch, data, extra, &[])
+        Proc::spawn_env(scratch, data, extra, &[], None)
     }
 
+    /// `orca_user_data`: a [`FakeRuntime`] user data dir, else an empty scratch one.
     pub fn spawn_env(
         scratch: &Scratch,
         data: &Path,
         extra: &[&OsStr],
         env: &[(&str, &str)],
+        orca_user_data: Option<&Path>,
     ) -> Proc {
         let orca_cli = fake_orca(&scratch.root);
-        let user_data = scratch.root.join("orca-user-data");
+        let user_data = match orca_user_data {
+            Some(u) => u.to_path_buf(),
+            None => scratch.root.join("orca-user-data"),
+        };
         std::fs::create_dir_all(&user_data).expect("orca user data");
         let gh_cfg = fake_gh_cfg(&scratch.root.join("gh"), GH_FAIL);
         let child = Command::new(pernixd_exe())

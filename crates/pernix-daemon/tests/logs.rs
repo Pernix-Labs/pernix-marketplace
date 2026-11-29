@@ -46,6 +46,7 @@ fn panic_lands_in_log_file() {
         &s.root.join("data"),
         &log_flag(&log),
         &[("PERNIXD_TEST_PANIC", "1")],
+        None,
     );
     assert!(!p.wait_exit().success());
     let lines = log_lines(&log);
