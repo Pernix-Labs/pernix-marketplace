@@ -41,3 +41,5 @@ run: run_57c85c92cb40
 - 2026-11-29T13:24:51Z gate — evidence slot: foreman O2 (fix N2-N4 first, then C holds slot without asking again; N4 ruling: unknown project data -> no Auto Approve approval, no Auto Merge merge, say once on item thread, gate waits, reread next wake, human approval/grant unaffected; N3: C names unknown rulings in review note; real-binaries test stays skipped). nits rework task task_bf18cd6dc53e
 - 2026-11-29T13:30:30Z note — nits rework 16dc4844: N2-N4 fixed; foreman cap 25 000 (agy 24 991, max per ruling); back to review
 - 2026-11-29T13:31:47Z note — review of 16dc4844 clean (425 pass); gaps for follow-up: merge hold has no re-read wake (answer C 'merge left to the human'), request-changes while unknown unstated, 'once on thread' relies on thread read
+- 2026-11-29T13:32:21Z note — evidence run started on 5f343365: task_844530dbfca2 ctx_0d67af6c003c
+- 2026-11-29T14:51:49Z note — evidence 904f5006: 47/47 steps green at 5f34336 (mac cargo 4534/0/12, linux cargo 4537/0/10, vitest 1400, e2e 1372/94 skip, daemon 12/1 skip, node 482/0/1 skip real binaries); first mac run discarded (TMPDIR too long, SUN_LEN). Shared cargo target dir removed.
