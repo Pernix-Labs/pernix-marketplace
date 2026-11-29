@@ -386,7 +386,7 @@ impl<R: Read> Read for Chunked<R> {
 
 #[cfg(test)]
 mod tests {
-    /// R10.1 amendment (review F2): a 3-vs-4 pair refuses in both directions with the clear line.
+    /// R10.1 amendment (review F2): a 4-vs-5 pair refuses in both directions with the clear line.
     #[test]
     fn protocol_4_and_5_refuse_each_other() {
         assert_eq!(

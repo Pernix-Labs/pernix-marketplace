@@ -1,6 +1,6 @@
 # Requirement-to-test table: 2026-11-29-auto-approve-default
 
-For the foreman PR verdict. Requirements: [requirements.md](./requirements.md). Design table: [design.md](./design.md) "Requirement-to-test table" and "Safety paths". Every test name below was checked with `git grep` at HEAD `564b30a2` (branch `avataraps/spec-auto-approve-default`, tasks 1-4 and the R2.5 log test). None is `#[ignore]`d or `.only`. Gates noted where a test runs only under a cfg, feature or project:
+For the foreman PR verdict. Requirements: [requirements.md](./requirements.md). Design table: [design.md](./design.md) "Requirement-to-test table" and "Safety paths". Every test name below was checked with `git grep` at HEAD `564b30a2` (branch `avataraps/spec-auto-approve-default`, tasks 1-4 and the R2.5 log test); the review round 1 and round 2 rows and notes at HEAD `7e26f191`. None is `#[ignore]`d or `.only`. Gates noted where a test runs only under a cfg, feature or project:
 
 - `crates/pernix-daemon/tests/logs.rs` is `#![cfg(unix)]` (macOS and Linux only).
 - `crates/pernix-model/tests/ts.rs` is `#![cfg(feature = "ts")]` (runs in the all-features cargo step).
@@ -23,9 +23,9 @@ For the foreman PR verdict. Requirements: [requirements.md](./requirements.md). 
 | R2.2 | `auto_approve_default_on_set_and_restart` (engine); `settings_auto_approve_read_and_set` (CLI); `approve card: set On/Off, refuse, fail, live item update` (UI) | `crates/pernix-engine/tests/settings.rs:819`; `crates/pernix-cli/tests/settings.rs:59`; `web/e2e/settings.spec.ts:107` | |
 | R2.3 | `approve_default_change_logged_and_stamped` (core); `auto_approve_default_route_actors_and_body` (route) | `crates/pernix-engine/tests/settings.rs:905`; `crates/pernix-daemon/tests/settings.rs:402` | |
 | R2.4 | `auto_approve_default_route_actors_and_body` | `crates/pernix-daemon/tests/settings.rs:402` | |
-| R2.5 | `auto_approve_default_unreadable_is_off_file_kept`; `approve_default_unreadable_logged` (log line, off, file bytes kept) | `crates/pernix-engine/tests/settings.rs:865`; `crates/pernix-daemon/tests/logs.rs:169` (unix only) | |
+| R2.5 | `auto_approve_default_unreadable_is_off_file_kept`; `approve_default_unreadable_logged` (log line, off, file bytes kept); `auto_approve_default_off_when_file_unreadable` (review F1, R2-1: not an object copied to `.bad-<ms>` and the Off marker written, off through a limit save and a restart; a file that cannot be read kept, off, nothing written); `auto_approve_default_off_when_marker_write_fails` (review R2-1: marker write fails, bad file kept, off after restart, a human set Off then On saves) | `crates/pernix-engine/tests/settings.rs:869`; `crates/pernix-daemon/tests/logs.rs:169` (unix only); `crates/pernix-engine/tests/settings.rs:911`, `:942` | |
 | R2.6 | `approve_default_change_logged_and_stamped` (stamps, no item history); `same_approve_default_is_a_no_op`; `approve_default_change_logged` (log line); `shows the default and what it means` (card) | `crates/pernix-engine/tests/settings.rs:905`, `:938`; `crates/pernix-daemon/tests/logs.rs:146` (unix only); `web/src/system/AutoMergeDefault.test.tsx:160` | |
-| R2.7 | `save_keeps_unowned_keys` (extended for Auto Approve); `auto_approve_default_unreadable_is_off_file_kept` (limit and Auto Merge saves keep the bad bytes) | `crates/pernix-engine/tests/settings.rs:609`, `:865` | |
+| R2.7 | `save_keeps_unowned_keys` (extended for Auto Approve); `auto_approve_default_unreadable_is_off_file_kept` (limit and Auto Merge saves keep the bad bytes) | `crates/pernix-engine/tests/settings.rs:609`, `:869` | |
 | R3.1 | `approve_resolved_every_combination` | `crates/pernix-engine/tests/settings.rs:965` | |
 | R3.2 | `approve_resolved_every_combination` | `crates/pernix-engine/tests/settings.rs:965` | |
 | R3.3 | `cli_listener_has_no_approve_setting_key`, `ui_listener_has_approve_setting` | `crates/pernix-daemon/tests/routes.rs:544`, `:580` | |
@@ -55,7 +55,7 @@ For the foreman PR verdict. Requirements: [requirements.md](./requirements.md). 
 | R8.2 | `item_auto_approve_set_none_default` | `crates/pernix-cli/tests/commands.rs:1449` | |
 | R8.3 | `create_auto_approve_value_none_absent` | `crates/pernix-cli/tests/commands.rs:1388` | |
 | R8.4 | `skill emitted for claude, opencode and agy` (existing); `auto approve rule`, `foreman never edits human settings` (existing) | `tests/unit/pernix-skill.test.mjs:74`; `tests/unit/pernix-manuals.test.mjs:382`, `:391` | No spec commit touches `src/pernix`, `pernix/` or `tests/unit` (`git log 7a300eb..HEAD` on those paths is empty); see DV-SHADOW |
-| R9.1 | `legacy_all_three_without_event_loads_unset`; `legacy_retype_event_does_not_back` | `crates/pernix-store/tests/roundtrip.rs:1883`, `:1898` | |
+| R9.1 | `legacy_all_three_without_event_loads_unset`; `legacy_retype_event_does_not_back`; `legacy_event_to_must_be_all_three` (review F2: the latest non-type-change `auto-approve` event must set all three) | `crates/pernix-store/tests/roundtrip.rs:1883`, `:1898`, `:1925` | |
 | R9.2 | `sealed_and_terminal_not_converted` | `crates/pernix-store/tests/roundtrip.rs:1944` | |
 | R9.3 | `legacy_approve_rule_idempotent`; `legacy_approve_decided_once` | `crates/pernix-store/tests/roundtrip.rs:1924`, `:2008` | |
 | R9.4 | `approve_resolved_identical_before_and_after_conversion` | `crates/pernix-store/tests/roundtrip.rs:2052` | |
@@ -67,7 +67,7 @@ For the foreman PR verdict. Requirements: [requirements.md](./requirements.md). 
 | R12.1 | `not_live`, `select_refuses_without_fake`, `executor_is_only_spawner`, `workflows_never_build_live_tests`; `no npm or npx invocation in web/ or the workflows` | `crates/pernix-svc/tests/tripwire.rs:12`, `:20`, `:41`, `:59`; `web/scripts/check-pm.test.mjs:24` | Scratch HOME, fakes, timeouts are harness setup, shown by the evidence run (section 4) |
 | R13.1 | `create_explicit_values_human_only` (agent, System, `autoMerge` true/false); `fm_create_explicit_values_refused`; `create_explicit_auto_values_refused_for_agent` (route, agent and System) | `crates/pernix-rules/tests/transitions.rs:762`, `:798`; `crates/pernix-daemon/tests/routes.rs:629` | DV1 |
 | R13.2 | `create_explicit_values_human_only` (H accepted, absent accepted for all); `fm_create_without_values_stores_unset` | `crates/pernix-rules/tests/transitions.rs:762`, `:821` | |
-| R13.3 | `fm_edit_type_stores_no_own_value` (FM, both directions) | `crates/pernix-rules/tests/fields.rs:732` | |
+| R13.3 | `fm_edit_type_stores_no_own_value` (FM, both directions); `fm_edit_type_refused_over_own_value` (review F3, R2-3: FM Spec to One-Off over an own value refused `HumanOnly { SetAutoApprove }` or `HumanOnly { SetAutoMerge }`, per field) | `crates/pernix-rules/tests/fields.rs:733`, `:758` | DV-F3 |
 | R13.4 | `migrate_stores_no_own_auto_values` | `crates/pernix-engine/tests/migrate.rs:1490` | |
 | NFR Arch 1 (one resolution function, rules pure) | none | | By design: `Item::auto_approve_resolved` beside `auto_merge_resolved`; default through required `Board::auto_approve_default` (D6), so a missed board does not compile. Exercised by `approve_resolved_every_combination` (`crates/pernix-engine/tests/settings.rs:965`) |
 | NFR Arch 2 (storage in `settings.rs`) | `auto_approve_default_on_set_and_restart`; `save_keeps_unowned_keys` | `crates/pernix-engine/tests/settings.rs:819`, `:609` | |
@@ -76,7 +76,7 @@ For the foreman PR verdict. Requirements: [requirements.md](./requirements.md). 
 | NFR Sec 1 (H only in the daemon; create explicit values H only) | `approve_default_change_logged_and_stamped`; `auto_approve_default_route_actors_and_body`; `create_explicit_values_human_only`; `create_explicit_auto_values_refused_for_agent` | `crates/pernix-engine/tests/settings.rs:905`; `crates/pernix-daemon/tests/settings.rs:402`; `crates/pernix-rules/tests/transitions.rs:762`; `crates/pernix-daemon/tests/routes.rs:629` | |
 | NFR Sec 2 (bodies validated at route) | `auto_approve_default_route_actors_and_body`; e2e fake `auto-approve default: GET, PUT sets it and unset Spec views resolve against it, bad body 400` | `crates/pernix-daemon/tests/settings.rs:402`; `web/e2e/fake.spec.ts:1097` | The e2e test checks the fake, not the daemon |
 | NFR Rel 1 (atomic write) | none | | By design: `settings::save` calls the existing `write_atomic`. No test interrupts a write |
-| NFR Rel 2 (unreadable never blocks item reads, reads off) | `auto_approve_default_unreadable_is_off_file_kept` | `crates/pernix-engine/tests/settings.rs:865` | Partial: off asserted; no item read asserted in that test |
+| NFR Rel 2 (unreadable never blocks item reads, reads off) | `auto_approve_default_unreadable_is_off_file_kept` | `crates/pernix-engine/tests/settings.rs:869` | Partial: off asserted; no item read asserted in that test |
 | NFR Usab 1 (Use default shows what it gives) | `Use default names what the default gives`; `unset: Use default checked, doc rows show what the default gives` | `web/src/item/approvals.test.tsx:257`, `:305` | |
 | NFR Usab 2 (text tone) | none | | Review step, not code |
 
@@ -98,7 +98,7 @@ For the foreman PR verdict. Requirements: [requirements.md](./requirements.md). 
 | Safety path: CLI create | `create_auto_approve_value_none_absent` | `crates/pernix-cli/tests/commands.rs:1388` |
 | Safety path: CLI `item edit --type spec` | `edit_type_to_spec_stores_unset` | `crates/pernix-cli/tests/commands.rs:1432` |
 | Safety path: API create H / agent / System | `create_explicit_values_human_only`; `create_explicit_auto_values_refused_for_agent` | `crates/pernix-rules/tests/transitions.rs:762`; `crates/pernix-daemon/tests/routes.rs:629` |
-| Safety path: API `edit-type` by FM | `fm_edit_type_stores_no_own_value` | `crates/pernix-rules/tests/fields.rs:732` |
+| Safety path: API `edit-type` by FM | `fm_edit_type_stores_no_own_value`; `fm_edit_type_refused_over_own_value` (R4.1, review F3) | `crates/pernix-rules/tests/fields.rs:733`, `:758` |
 | Safety path: migrate | `migrate_stores_no_own_auto_values` | `crates/pernix-engine/tests/migrate.rs:1490` |
 | Safety path: sync of older-daemon create / retype | `older_daemon_all_three_loads_unset` | `crates/pernix-store/tests/roundtrip.rs:2107` |
 | Web G1 class drift pin | `item menu row and form option cannot drift`; `null and [] are distinct values` | `web/src/item/approvals.test.tsx:271`, `:357` |
@@ -117,6 +117,9 @@ For the foreman PR verdict. Requirements: [requirements.md](./requirements.md). 
 | DV-CAPS | Route and chunk caps in `web/scripts/check-size.mjs` raised to measured values, including routes and chunks outside the design list (/board, /needs-you, /project, ProjectPage, AssignTab): /board 41253 -> 41257, /items/new 64632 -> 64939, /items/:id/edit 64632 -> 64939, /needs-you 47207 -> 47210, /project 48163 -> 48172, /system 50866 -> 51101, FormPage 23709 -> 24013, approvals 3095 -> 3282, ProjectPage 7242 -> 7246, SystemPage 9947 -> 10175, AssignTab 9496 -> 9555; entry cap untouched | C decision under the human size ruling, msg_1f7e72ef11f0 (48d407fd body) |
 | DV-FMT | Task 4 prep commit e7de588d: whitespace-only biome format of `web/src/text/history.ts` and its test, left unformatted by task 2 | task 4 (e7de588d body) |
 | DV-NAMES | Design table R6.1-R6.6 and R7.1-R7.3 rows give summaries, not test names; shipped names are listed in section 1. R7 unit tests live in `web/src/system/AutoMergeDefault.test.tsx` (shared `DefaultCard`, D17) | none needed; every design-named Rust test exists at HEAD under its design name |
+| DV-F3 | Review F3: a non-human Spec to One-Off retype over an own Auto Approve value is refused `HumanOnly { SetAutoApprove }`, over an own Auto Merge value alone `HumanOnly { SetAutoMerge }` (R2-3); One-Off to Spec by FM stays allowed and stores unset. Review-driven, not in requirement or design text. `fm_edit_type_stores_no_own_value` fixture starts from both unset | foreman msg_d7b1c0f40261 (9bd5183f body) |
+| DV-F1 | Review F1, R2-1: a `settings.json` that is not a JSON object is copied to `.bad-<ms>` and overwritten with the Off marker `{"autoApproveDefault":{"on":false}}` (design kept a rename with no write); a failed write leaves the bad file, so restarts stay Off; a file that cannot be read stays and reads Off with no write. `limit_default_set_and_restart` (`crates/pernix-engine/tests/limit.rs:223`) and `auto_merge_default_unreadable_is_off_file_kept` (`crates/pernix-engine/tests/settings.rs:324`) now expect the marker where they expected no file | review round 1 and 2 (2f1cc9cc, 2e4f21b2 bodies) |
+| DV-F8 | Review F8: generated `CreateItem.autoApprove` is optional (`ts(optional = nullable)`, `serde(default)`, as `autoMerge`); `generated_types_additive` allowlists the required-to-optional change | review round 1 (1bad6f76 body) |
 
 ## 4. Evidence
 
