@@ -6,7 +6,9 @@ import {
   boardOf,
   itemFor,
   needsBoard,
+  PROJECT_KEY,
   post,
+  projectRow,
   SPEC,
   systemProjects,
   thread,
@@ -166,11 +168,11 @@ for (const [name, path, shown, setup] of [
   ["/needs-you", "/needs-you", ".px-needs__group", (f: Fake) => f.setBoard(needsBoard)],
   [
     "/project",
-    "/project",
+    `/project?p=${PROJECT_KEY}`,
     ".px-proj__card",
     (f: Fake) => {
       f.setBoard(boardOf(24));
-      f.setSystem(systemProjects);
+      f.setSystem({ ...systemProjects, projects: [...systemProjects.projects, projectRow] });
     },
   ],
   [
@@ -195,6 +197,12 @@ for (const [name, path, shown, setup] of [
     await expect(page.locator(".px-conn--connected")).toBeVisible();
     await expect(page.locator(shown).first()).toBeVisible();
     await expect.poll(() => fake.requests).toContain("GET /api/system");
+    if (name === "/project") {
+      await expect(page.getByRole("region", { name: "Charter", exact: true })).toBeVisible();
+      expect(fake.requests.filter((r) => r.startsWith("GET /api/project?"))).toEqual([
+        `GET /api/project?project=${projectRow.name}`,
+      ]);
+    }
     const before = api(fake);
     await advance(page, fake, 120_000);
     expect(api(fake)).toEqual(before);

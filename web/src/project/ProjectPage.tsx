@@ -1,5 +1,7 @@
 import "./project.css";
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
+import type { ProjectView } from "../api";
 import { EMPTY, save } from "../board/filters";
 import { STATUSES } from "../board/order";
 import { useLive } from "../live";
@@ -14,8 +16,58 @@ import { useMobile } from "../ui/media";
 import { Select } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
 import { StatusChip } from "../ui/StatusChip";
+import { Tabs } from "../ui/Tabs";
+import { Charter } from "./Charter";
+import { Context } from "./Context";
+import { Rulings } from "./Rulings";
+import { RENAME_LIMIT } from "./text";
+import { type ProjectReadError, useProject } from "./useProject";
 
-/** DS11: reads the live board and the system read only; no route of its own, no poll, no write. */
+const TABS = [
+  ["charter", "Charter"],
+  ["rulings", "Rulings"],
+  ["context", "Context"],
+] as const;
+type TabKey = (typeof TABS)[number][0];
+
+function Note({ text, children }: { text: string; children?: ComponentChildren }) {
+  return (
+    <section class="px-proj__card" aria-label="Project data">
+      <p class="px-proj__meta">{text}</p>
+      {children}
+    </section>
+  );
+}
+
+function DataState(p: {
+  view: ProjectView | null;
+  error: ProjectReadError | null;
+  reread: () => void;
+  mobile: boolean;
+}) {
+  if (p.error?.kind === "key") return <Note text="This project's name can't hold project data." />;
+  if (p.error)
+    return (
+      <Note text="Can't load project data">
+        <Button size={p.mobile ? "touch" : "md"} onClick={p.reread}>
+          Retry
+        </Button>
+      </Note>
+    );
+  if (!p.view)
+    return (
+      <div class="px-proj__card" aria-hidden="true">
+        <Skeleton />
+        <Skeleton />
+        <Skeleton />
+      </div>
+    );
+  if (p.view.unreadable.length)
+    return <Note text={`Couldn't read project data from: ${p.view.unreadable.join(", ")}.`} />;
+  return null;
+}
+
+/** DS11 + D8: live board and system for Repos and Items; `GET /api/project` for the project cards. */
 export function ProjectPage() {
   const { board, system } = useLive();
   const mobile = useMobile();
@@ -25,12 +77,15 @@ export function ProjectPage() {
     if (takeSkeletonFocus()) h1.current?.focus();
   }, []);
   const projects = system?.projects ?? [];
-  const p = projectOf(projects, new URLSearchParams(url.split("?")[1]).get("p"));
+  const q = new URLSearchParams(url.split("?")[1]);
+  const p = projectOf(projects, q.get("p"));
+  const tab: TabKey = TABS.find(([k]) => k === q.get("t"))?.[0] ?? "charter";
   useNow(); // re-renders every minute: Project has no poll (F5)
   const now = Date.now();
   const entries = board?.entries ?? [];
-  // R2.3: items, repos and filters carry the stored name; `key` is the Orca id, for `?p=` only.
+  // R2.3: items, repos, filters and project data carry the stored name; `key` is the Orca id, for `?p=` only.
   const name = p?.name ?? "";
+  const pd = useProject(name);
   const count = (n: string) => entries.filter((e) => e.project === n).length;
   const items = p ? entries.filter((e) => e.project === name) : [];
   const repos = p ? (system?.repos ?? []).filter((r) => r.project === name) : [];
@@ -70,21 +125,17 @@ export function ProjectPage() {
         </EmptyState>
       </div>
     );
-  return (
-    <div class="px-proj">
-      {head}
-      <Select
-        label="Project"
-        size={mobile ? "touch" : "md"}
-        value={p.key}
-        helper="Project data follows the Orca project name. After a rename, items and project data stay under the old name."
-        options={projects.map((x) => ({
-          value: x.key,
-          label: projectLabel(x.key, system),
-          helper: plural(count(x.name), "item"),
-        }))}
-        onChange={(k) => navigate(`/project?p=${encodeURIComponent(k)}`, { replace: true })}
-      />
+  const view = pd.error ? null : pd.view;
+  const state = (
+    <DataState view={pd.view} error={pd.error} reread={() => void pd.reread()} mobile={mobile} />
+  );
+  const cards = view && {
+    charter: <Charter view={view} mobile={mobile} />,
+    rulings: <Rulings rulings={view.rulings} />,
+    context: <Context context={view.context} />,
+  };
+  const side = (
+    <>
       <section class="px-proj__card" aria-labelledby="px-proj-repos">
         <h2 id="px-proj-repos" class="px-proj__title">
           Repos
@@ -130,6 +181,54 @@ export function ProjectPage() {
           Open on the board
         </Button>
       </section>
+    </>
+  );
+  return (
+    <div class="px-proj">
+      {head}
+      <Select
+        label="Project"
+        size={mobile ? "touch" : "md"}
+        value={p.key}
+        helper={RENAME_LIMIT}
+        options={projects.map((x) => ({
+          value: x.key,
+          label: projectLabel(x.key, system),
+          helper: plural(count(x.name), "item"),
+        }))}
+        onChange={(k) => navigate(`/project?p=${encodeURIComponent(k)}`, { replace: true })}
+      />
+      {mobile ? (
+        <>
+          {view && (
+            <Tabs
+              label="Project data"
+              size="touch"
+              tabs={TABS.map(([k, label]) => ({
+                href: `/project?p=${encodeURIComponent(p.key)}&t=${k}`,
+                label,
+                count: k === "charter" ? undefined : view[k].length,
+                active: k === tab,
+              }))}
+            />
+          )}
+          {state}
+          {cards?.[tab]}
+          {side}
+        </>
+      ) : (
+        <div class="px-proj__cols">
+          <div class="px-proj__col">
+            {state}
+            {cards?.charter}
+            {cards?.rulings}
+          </div>
+          <div class="px-proj__col">
+            {cards?.context}
+            {side}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

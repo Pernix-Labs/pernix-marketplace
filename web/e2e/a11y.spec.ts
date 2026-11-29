@@ -14,7 +14,9 @@ import {
   NEEDS,
   NEEDS_NOW,
   needsBoard,
+  PROJECT_KEY,
   post,
+  projectRow,
   refusal,
   ruleError,
   SPEC,
@@ -903,11 +905,12 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
       card: ".px-proj__card",
       async go(page, fake) {
         fake.setBoard(boardOf(24));
-        fake.setSystem(systemProjects);
+        fake.setSystem({ ...systemProjects, projects: [...systemProjects.projects, projectRow] });
         await page.clock.setFixedTime(SYS_NOW);
         await session(page, fake);
-        await page.goto("/project");
+        await page.goto(`/project?p=${PROJECT_KEY}`);
         await expect(page.getByRole("button", { name: "Project" })).toBeVisible();
+        await expect(page.getByRole("region", { name: "Charter", exact: true })).toBeVisible();
       },
     },
     {
