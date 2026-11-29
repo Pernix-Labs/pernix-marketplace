@@ -759,17 +759,18 @@ fn fm_edit_type_refused_over_own_value() {
     let to_one_off = || CommandKind::EditType {
         ty: ItemType::OneOff,
     };
-    let refused = Err(RuleError::HumanOnly {
-        action: Action::EditType,
-    });
+    let refused = |action| Err(RuleError::HumanOnly { action });
     let own_approve = |i: &mut Item| i.auto_approve = Some(DocSet::ALL);
     let own_merge = |i: &mut Item| i.auto_merge = Some(true);
-    for set in [own_approve as fn(&mut Item), own_merge] {
+    for (set, action) in [
+        (own_approve as fn(&mut Item), Action::SetAutoApprove),
+        (own_merge, Action::SetAutoMerge),
+    ] {
         let mut i = fixture(ItemType::Spec, Status::Draft);
         i.auto_approve = None;
         i.auto_merge = None;
         set(&mut i);
-        assert_eq!(try_apply(&mut i, to_one_off(), &fm()), refused);
+        assert_eq!(try_apply(&mut i, to_one_off(), &fm()), refused(action));
         try_apply(&mut i, to_one_off(), &H).unwrap();
         assert_eq!(i.ty, ItemType::OneOff);
     }

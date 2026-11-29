@@ -65,9 +65,12 @@ pub fn check<B: Board>(
                 && *ty == ItemType::OneOff
                 && (item.auto_approve.is_some() || item.auto_merge.is_some())
             {
-                return Err(RuleError::HumanOnly {
-                    action: Action::EditType,
-                });
+                let action = if item.auto_approve.is_some() {
+                    Action::SetAutoApprove
+                } else {
+                    Action::SetAutoMerge
+                };
+                return Err(RuleError::HumanOnly { action });
             }
         }
         C::SetSkips { skips, reason } => {
