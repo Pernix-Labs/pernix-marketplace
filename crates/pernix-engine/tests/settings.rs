@@ -904,43 +904,71 @@ fn auto_approve_default_unreadable_is_off_file_kept() {
     }
 }
 
-/// R2.5, DF9: a whole file that is not an object, or that cannot be read, is renamed and the
-/// Auto Approve default reads off, through a later limit save and a restart.
+/// R2.5, DF9: a whole file that is not an object is copied to `.bad-<ms>` and the Auto Approve
+/// default reads off, through a later limit save and a restart; a file that cannot be read
+/// stays as it is and reads off across restarts.
 #[test]
 fn auto_approve_default_off_when_file_unreadable() {
     let env = Env::new();
-    for case in ["not-an-object", "unreadable"] {
-        if case == "unreadable" {
-            std::fs::create_dir_all(env.data().join("settings.json")).unwrap();
-        } else {
-            env.write_settings("[1,2]");
-        }
-        let mut core = env.core();
-        assert!(!core.auto_approve_default(), "{case}");
-        assert!(!core.auto_approve_default_view().on, "{case}");
-        assert!(!core.auto_merge_default(), "{case}");
-        assert_eq!(env.bad_files(), 1, "{case}: renamed");
-        core.set_limit(4, &Actor::Human).unwrap();
-        drop(core);
+    env.write_settings("[1,2]");
+    let mut core = env.core();
+    assert!(!core.auto_approve_default());
+    assert!(!core.auto_approve_default_view().on);
+    assert!(!core.auto_merge_default());
+    assert_eq!(env.bad_files(), 1, "bad bytes copied");
+    core.set_limit(4, &Actor::Human).unwrap();
+    drop(core);
+    let core = env.core();
+    assert!(!core.auto_approve_default(), "off after save and restart");
+    assert_eq!(core.limit(), 4);
+    drop(core);
+    std::fs::remove_file(env.data().join("settings.json")).unwrap();
+
+    let dir = env.data().join("settings.json");
+    std::fs::create_dir_all(&dir).unwrap();
+    for _ in 0..2 {
         let core = env.core();
-        assert!(
-            !core.auto_approve_default(),
-            "{case}: off after save and restart"
-        );
-        assert_eq!(core.limit(), 4, "{case}");
+        assert!(!core.auto_approve_default(), "unreadable");
+        assert!(!core.auto_approve_default_view().on, "unreadable");
+        assert!(dir.is_dir(), "unreadable file kept");
+        assert_eq!(env.bad_files(), 1, "unreadable: nothing copied");
         drop(core);
-        std::fs::remove_file(env.data().join("settings.json")).unwrap();
-        for e in std::fs::read_dir(env.data()).unwrap() {
-            let p = e.unwrap().path();
-            if p.to_string_lossy().contains(".bad-") {
-                if p.is_dir() {
-                    std::fs::remove_dir(&p).unwrap();
-                } else {
-                    std::fs::remove_file(&p).unwrap();
-                }
-            }
-        }
     }
+}
+
+/// R2.5, DF9: when the Off marker cannot be written the bad file stays, so restarts keep
+/// reading Off, and a human set then saves (Off included).
+#[test]
+fn auto_approve_default_off_when_marker_write_fails() {
+    let env = Env::new();
+    env.write_settings("[1,2]");
+    // A directory at the atomic write's temp path makes the marker write fail.
+    let tmp = env.data().join("settings.json.tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let core = env.core();
+    assert!(!core.auto_approve_default());
+    assert!(!core.auto_approve_default_view().on);
+    assert_eq!(env.settings().as_deref(), Some("[1,2]"), "bad file kept");
+    assert_eq!(env.bad_files(), 1, "bad bytes copied");
+    drop(core);
+    let core = env.core();
+    assert!(!core.auto_approve_default(), "off after restart");
+    drop(core);
+    let mut core = env.core();
+    std::fs::remove_dir(&tmp).unwrap();
+    let d = core
+        .set_auto_approve_default(false, &Actor::Human, Channel::Ui)
+        .unwrap();
+    assert!(!d.on && d.changed_by == Some(Channel::Ui));
+    let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
+    assert_eq!(
+        file["autoApproveDefault"]["changedBy"], "ui",
+        "Off set saved"
+    );
+    core.set_auto_approve_default(true, &Actor::Human, Channel::Ui)
+        .unwrap();
+    drop(core);
+    assert!(env.core().auto_approve_default(), "On set saved");
 }
 
 /// R2.3, R2.6, D11: only H sets; `changedAt`/`changedBy` per channel; no item history.

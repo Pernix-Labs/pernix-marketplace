@@ -30,42 +30,52 @@ pub struct Settings {
     pub file: Map<String, Value>,
 }
 
-/// The stored settings. A file that is not a JSON object is renamed `.bad-<ms>` (daemon log
-/// line). A bad `inProgressLimit` or `autoMergeDefault` reads as absent (daemon default), with a
-/// log line, and the file stays (R2.5, DQ1, G10).
+/// The stored settings. A file that is not a JSON object is copied to `.bad-<ms>` (daemon log
+/// line) and overwritten with the Auto Approve Off marker; a file that cannot be read stays as
+/// it is. Either way Auto Approve reads off. A bad `inProgressLimit` or `autoMergeDefault`
+/// reads as absent (daemon default), with a log line, and the file stays (R2.5, DQ1, G10).
 pub fn load(data: &DataDir, now: Millis) -> Settings {
     let path = data.0.join(FILE);
+    // R2.5, DF9: until the Off marker is on disk the bad file stays, so a restart reads off.
+    let bad_off = Settings {
+        auto_approve_bad: true,
+        ..Settings::default()
+    };
     let bytes = match fs::read(&path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Settings::default(),
-        r => r.ok(),
+        Err(e) => {
+            eprintln!("pernixd: {}: {e}", path.display());
+            return bad_off;
+        }
+        Ok(b) => b,
     };
-    if let Some(s) = bytes.as_deref().and_then(parse) {
+    if let Some(s) = parse(&bytes) {
         return s;
     }
     let bad = format!("{FILE}.bad-{}", now.0);
-    // R2.5, DF9: Auto Approve reads off, persisted so later saves and restarts keep it off.
-    let off = AutoApproveDefault {
-        on: false,
-        changed_at: None,
-        changed_by: None,
-    };
+    if let Err(e) = fs::write(data.0.join(&bad), &bytes) {
+        eprintln!("pernixd: {}: {e}", data.0.join(&bad).display());
+        return bad_off;
+    }
+    eprintln!("pernixd: {} malformed, copied {bad}", path.display());
     let s = Settings {
-        auto_approve: Some(off),
+        auto_approve: Some(AutoApproveDefault {
+            on: false,
+            changed_at: None,
+            changed_by: None,
+        }),
         ..Settings::default()
     };
-    match fs::rename(&path, data.0.join(&bad)) {
-        Ok(()) => {
-            eprintln!("pernixd: {} malformed, renamed {bad}", path.display());
-            if let Err(e) = save(data, &s) {
-                eprintln!("pernixd: {}: {e}", path.display());
-            }
+    match save(data, &s) {
+        Ok(()) => s,
+        Err(e) => {
+            eprintln!("pernixd: {}: {e}", path.display());
+            bad_off
         }
-        Err(e) => eprintln!("pernixd: {}: {e}", path.display()),
     }
-    s
 }
 
-/// `None` = not a JSON object (rename).
+/// `None` = not a JSON object.
 fn parse(b: &[u8]) -> Option<Settings> {
     let Value::Object(m) = serde_json::from_slice(b).ok()? else {
         return None;
