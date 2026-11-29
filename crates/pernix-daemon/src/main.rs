@@ -156,6 +156,8 @@ fn serve(f: Flags, data: DataDir, logger: Option<&Logger>) -> Result<(), String>
         signals: true,
         procs: None,
         ack_hook: None,
+        meter_source: None,
+        meter_gap_ms: None,
         starts_at_login: starts_at_login(record, f.service),
         web: &pernix_api::web::EMBEDDED,
         host: read_host(),

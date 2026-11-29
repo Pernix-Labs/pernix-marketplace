@@ -1,7 +1,7 @@
 //! Orca thread state: the reader's snapshot published on change only (R14).
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::thread::Thread;
 
 use pernix_orca::{OrcaState, Path, Reader, Sections, Snapshot};
@@ -99,6 +99,10 @@ pub struct Shared {
     pub thread: Thread,
     /// Notified when watched sections changed or Orca went up/down (doorbell mailbox refresh, matrix C14).
     pub orca_changed: Notify,
+    /// Latest meter view, written by the Orca thread per sample (D3).
+    pub meter: Mutex<crate::meter::View>,
+    /// `Core::scans`, set once after `Core::open`; unset means start hold only.
+    pub scans: OnceLock<Arc<AtomicU32>>,
 }
 
 /// One loop turn: apply `watched` / `read_now`, tick, publish on change; returns the next wake (ms).
@@ -164,6 +168,8 @@ mod tests {
             read_now: AtomicBool::new(false),
             thread: std::thread::current(),
             orca_changed: Notify::new(),
+            meter: Mutex::new(crate::meter::Meter::new(crate::meter::MIN_GAP_MS).view()),
+            scans: OnceLock::new(),
         };
         let cur = || Arc::clone(&*shared.cur.read().unwrap());
 
