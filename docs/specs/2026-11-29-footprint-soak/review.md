@@ -99,3 +99,37 @@ Findings: 1 important, 0 pre_existing, 3 nit.
 | No new dependency | No `Cargo.toml` or `Cargo.lock` change |
 | No writes outside scratch | stderr log and report under the test `Scratch`. `PERNIX_SOAK_REPORT` only when set |
 | No live-binary calls | Death test uses the same `Proc::spawn_err` path (`env_clear`, `fake-orca`, `fake-gh`) as the soak |
+
+## Round 3
+
+**Scope:** rework commits `c2868fba..917f9df1`: `3c8f0eb0` (F10), `b8ccf38c` (F12), `917f9df1` (F13). Only `crates/pernix-daemon/tests/soak.rs` changed.
+**Reviewer:** round 3 worker. Wrote none of the code on this branch.
+**Method:** each diff read against F2, F10, F12, F13 and EH7. Gates run on a `git archive 917f9df1` export in a mktemp scratch dir with its own `HOME` and `CARGO_TARGET_DIR`, every `ORCA_*` variable unset by explicit lines, PATH without the Orca bin dir (macOS aarch64, debug):
+- `cargo test -p pernix-engine --all-features --locked`: all binaries pass, 0 ignored.
+- `fake-orca` and `fake-gh` built debug first (a fresh target dir has neither, and the soak panics with `fake-orca not built` without them, as `support/mod.rs:222` says).
+- `PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --test-threads=1 --nocapture`, once: 3 passed in 60.9 s. `soak` PASS, wall 46.0 s, steady CPU mean 0.577 % (bound 3.7 % debug), RSS growth 0.09 MiB. `soak_reports_child_death` wall 10.0 s, header `duration 5.0 s, cut short of 40 s`. `soak_reports_start_death` wall 4.3 s, report FAIL with `start phase: pernixd exited before it was up`, `exit status: 101` and the tail `thread 'main' ... panicked at crates/pernix-daemon/src/main.rs:114:9: PERNIXD_TEST_PANIC set`.
+- After the run: no `pernixd` or fake process left, and all three `pnx-<pid>-N` scratch roots removed.
+
+Findings: 0 important, 0 pre_existing, 3 nit.
+
+### Round 1 and 2 status
+
+- **F2: closed.** With F10 below, every soak path from spawn to report turns a dead child or a failed read into a `fails` entry: start phase (`catch_unwind`, `crates/pernix-daemon/tests/soak.rs:629-697`), load threads (joined, panics as entries), measure loop (`try_wait` per poll). The only panics left before the report come before the child exists or from setup (`Daemon::new`, `seed`, `Proc::spawn_err`), see F16.
+- **F10: closed.** Both start loops call `exited` first. `read`/`system` errors return `Err`, and panics in `ci_item` and the `world` helpers are caught. On any start error the child is killed and waited (`:702-703`), so `exited` always finds a status and appends the stderr tail (`:704`). The stderr log lives in the scratch root, which is kept on a `soak` fail (`std::mem::forget(d)`) and read into the report before any drop, so the tail is never lost. `soak_reports_start_death` proves it with a real crash line.
+- **F12: closed.** Header prints the measured load time when `loaded < run` (`:968-972`). A full run still prints `40 s`. Asserted in `soak_reports_child_death`.
+- **F13: closed.** `soak_reports_start_death` asserts the line pernixd wrote (`PERNIXD_TEST_PANIC set`) in the tail. The SIGKILL test's tail is still empty, which is correct for that case.
+
+### `catch_unwind` soundness
+
+`AssertUnwindSafe` covers `&mut p`, `early`, `own`, `rt` and `h`. A panic can leave `early`/`own` one push short, which only shortens the bracket data. `rt` is not used after a caught panic: `fails` is non-empty, so load and measure are skipped. The child is killed and reaped on the error branch and again by `Proc::drop` (`support/mod.rs:901-905`, kill plus wait, both idempotent), so no zombie. On a pass the `Daemon` drops and `Scratch::drop` removes the root. Verified by the run above.
+
+### Judgments asked
+
+- **Serial CPU step 60.4-60.9 s for 3 tests.** R4.5 bounds "the short run", the `soak` test, at 60 s wall. That run is 46.0 s here. The step total is not the short run and no requirement bounds it. Inside `cargo test --workspace` the three tests run in parallel, so the workspace run is bounded by `soak` alone. No change needed. The job has `timeout-minutes: 45`.
+- **Start-death test is debug-only.** Correct. The `PERNIXD_TEST_PANIC` hook is `#[cfg(debug_assertions)]` in `crates/pernix-daemon/src/main.rs:112-115` and existing `logs.rs` uses it the same way. The start-phase report code is profile-independent and shares `exited` and the report path with `soak_reports_child_death`, which runs in release too. Adding a release hook to pernixd to cover test code is not worth it. The nightly release run therefore does not exercise this path, which costs nothing it would otherwise check.
+
+### Nit
+
+- **F14 (nit). Start-phase failures say `pernixd exited mid-run`.** `exited` has one wording (`crates/pernix-daemon/tests/soak.rs:163`). A crash at open reads "exited mid-run: exit status: 101", and a start timeout reads "exited mid-run: signal: 9" for the kill the test itself sent. The `start phase: ...` line above it gives the real cause, so nothing is lost. Dropping "mid-run" would fix it, but the two death tests match the current text.
+- **F15 (nit). The start-death report prints zeros as measurements.** `measured: rss 0.00 MiB at warm-up end, 0.00 MiB at end ..., peak 0.00 MiB` comes from `Reading::default()` when `rs` is empty. With `no steady samples` and `no footprint self-sample served` also listed, a reader sees 4 fail lines for one crash. Report-only. Printing "none" when `rs` is empty would be clearer.
+- **F16 (nit, info). Setup still panics before the report.** `Daemon::new`, `seed`, `orca`, `fake_gh_cfg`, the stderr `File::create` and `Proc::spawn_err` `expect` before or at spawn (`crates/pernix-daemon/tests/soak.rs:580-600`). No child exists yet, so there is no exit status or stderr to lose, and the panic text names the cause (for example `fake-orca not built`). Outside F2/EH7. No change needed.
