@@ -57,17 +57,29 @@ pub fn usage(pid: u32) -> Usage {
     }
 }
 
-/// `/proc/<pid>/stat` CPU ticks, `status` `VmRSS` and `VmHWM`.
+/// Whole-process CPU clock (ns, readable for self or a child), `status` `VmRSS`
+/// and `VmHWM`. Not `/proc/<pid>/stat`: its 10 ms ticks would eat R1.8's 10 ms tolerance.
 #[cfg(target_os = "linux")]
 pub fn usage(pid: u32) -> Usage {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("stat");
-    let rest = &stat[stat.rfind(')').expect("comm") + 2..];
-    let f: Vec<&str> = rest.split(' ').collect();
-    // Fields 14 and 15 of stat(5); `rest` starts at field 3.
-    let ticks: u64 = f[11].parse::<u64>().expect("utime") + f[12].parse::<u64>().expect("stime");
-    #[allow(unsafe_code, reason = "plain sysconf query")]
-    // SAFETY: plain sysconf query.
-    let hz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).expect("clk tck");
+    let pid = i32::try_from(pid).expect("pid");
+    let mut clk: libc::clockid_t = 0;
+    #[allow(unsafe_code, reason = "FFI out-parameter call")]
+    // SAFETY: plain out-parameter call into a stack `clockid_t`.
+    let rc = unsafe { libc::clock_getcpuclockid(pid, &raw mut clk) };
+    assert_eq!(
+        rc,
+        0,
+        "clock_getcpuclockid: {}",
+        std::io::Error::from_raw_os_error(rc)
+    );
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    #[allow(unsafe_code, reason = "FFI out-parameter call")]
+    // SAFETY: `clk` came from `clock_getcpuclockid`; `ts` is a stack `timespec`.
+    let rc = unsafe { libc::clock_gettime(clk, &raw mut ts) };
+    assert_eq!(rc, 0, "clock_gettime: {}", std::io::Error::last_os_error());
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).expect("status");
     let kb = |key: &str| -> u64 {
         status
@@ -78,7 +90,10 @@ pub fn usage(pid: u32) -> Usage {
             .unwrap_or_else(|| panic!("{key}"))
     };
     Usage {
-        cpu: Duration::from_millis(ticks * 1000 / hz),
+        cpu: Duration::new(
+            u64::try_from(ts.tv_sec).expect("sec"),
+            u32::try_from(ts.tv_nsec).expect("nsec"),
+        ),
         rss: kb("VmRSS:") * 1024,
         peak: kb("VmHWM:") * 1024,
     }
