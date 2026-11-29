@@ -11,6 +11,7 @@ import {
   SYS_NOW,
   systemAll,
   systemFields,
+  systemFootprint,
   systemHealthy,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
@@ -392,4 +393,51 @@ test("12 mobile repo rows: Never pushed, Push failed <age> (F9)", async ({
   );
   await expect(rows.first()).toContainText("Pushed 40 s ago · fetched");
   await expect(page.locator("main")).not.toContainText("Pushed Not pushed");
+});
+
+const footer = (page: Page) => page.getByRole("region", { name: "Footprint", exact: true });
+const SLOWED = "Reading Orca less often since 14:31 to stay under target";
+const RESTORED = "Reading Orca at the normal rate again since 15:02";
+
+test("footprint footer: DS12 rows below the repos, in the copy report", async ({ fake, page }) => {
+  await open(page, fake, systemFootprint("normal"));
+  const f = footer(page);
+  await expect(f.locator("dt")).toHaveText(["CPU", "Memory", "Idle tick", "In memory"]);
+  await expect(f.locator("dd")).toHaveText([
+    "0.04 % of a core · target under 0.15 %",
+    "21 MB · target under 40 MB",
+    "0 allocations",
+    "174 items · cold scan 38 ms",
+  ]);
+  await expect(f.locator(".px-sys__v--warn")).toHaveCount(0);
+  await expect(f.locator(".px-sys__fprate")).toHaveCount(0);
+  const repos = await page.getByRole("region", { name: /^Repos/ }).boundingBox();
+  const box = await f.boundingBox();
+  expect(box && repos && box.y >= repos.y + repos.height).toBe(true);
+  await page.getByRole("button", { name: "Copy report" }).click();
+  await expect(toast(page)).toContainText("Report copied.");
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain("\nFootprint\nCPU: 0.04 % of a core · target under 0.15 %\n");
+});
+
+test("footprint footer absent for a daemon that does not send it", async ({ fake, page }) => {
+  await open(page, fake, systemHealthy);
+  await expect(page.getByRole("region", { name: /^Repos/ })).toBeVisible();
+  await expect(footer(page)).toHaveCount(0);
+});
+
+test("footprint footer slowed: caution value with text, slowed line", async ({ fake, page }) => {
+  await open(page, fake, systemFootprint("slowed"));
+  const cpu = footer(page).locator("dd").first();
+  await expect(cpu).toHaveText("0.21 % of a core · target under 0.15 % · Over target since 14:31");
+  await expect(cpu).toHaveClass(/px-sys__v--warn/);
+  await expect(footer(page).locator(".px-sys__fprate")).toHaveText(SLOWED);
+  await expect(page.locator(".px-banner")).toHaveCount(0);
+});
+
+test("footprint footer restored: normal rate line, no slowed line", async ({ fake, page }) => {
+  await open(page, fake, systemFootprint("restored"));
+  await expect(footer(page).locator(".px-sys__fprate")).toHaveText(RESTORED);
+  await expect(footer(page).getByText(SLOWED)).toHaveCount(0);
+  await expect(footer(page).locator(".px-sys__v--warn")).toHaveCount(0);
 });

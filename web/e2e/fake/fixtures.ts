@@ -26,6 +26,7 @@ import type {
   Flag,
   FlagKind,
   FlagReason,
+  Footprint,
   Health,
   HistoryView,
   ImageReject,
@@ -1762,3 +1763,37 @@ export const systemSample = {
   repos: [repoRow("repo-s1", "local-commits-only", { project: projectRow.name, lastPush: null })],
   projects: [projectRow],
 } satisfies SystemStatus;
+
+/** Footprint states (footprint-soak task 6). Local 14:31 and 15:02 so the footer reads the same in any time zone. */
+export const FP_SLOWED_AT = new Date(2026, 10, 13, 14, 31).getTime();
+export const FP_RESTORED_AT = new Date(2026, 10, 13, 15, 2).getTime();
+const fpNormal = {
+  cpuPpm15: 400,
+  cpuSpanMs: 900_000,
+  cpuPpm1: 300,
+  rssBytes: 21 * 2 ** 20,
+  rssPeakBytes: 22 * 2 ** 20,
+  sampleAgeMs: 12_000,
+  limits: { cpuPpm: 1500, rssBytes: 40 * 2 ** 20 },
+  cpu: {},
+  rss: {},
+  idleTickAllocs: 0,
+  items: 174,
+  coldScanMs: 38,
+} satisfies Footprint;
+export const FOOTPRINTS = {
+  normal: fpNormal,
+  slowed: {
+    ...fpNormal,
+    cpuPpm15: 2100,
+    cpu: { overSince: FP_SLOWED_AT, peak: 2300 },
+    slowed: { rungs: 3, since: FP_SLOWED_AT },
+  },
+  restored: {
+    ...fpNormal,
+    cpu: { last: { start: FP_SLOWED_AT, end: FP_RESTORED_AT - 900_000, peak: 2300 } },
+    restoredAt: FP_RESTORED_AT,
+  },
+} satisfies Record<string, Footprint>;
+export const systemFootprint = (f: keyof typeof FOOTPRINTS) =>
+  ({ ...systemHealthy, footprint: FOOTPRINTS[f] }) satisfies SystemStatus;

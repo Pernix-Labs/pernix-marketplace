@@ -22,6 +22,7 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-11-28-project-store task 2 (entry +34 B for 4 action texts): /board 41222 -> 41253, /items/new and /items/:id/edit 64593 -> 64632, /needs-you 47179 -> 47207, /project 48134 -> 48163, /system 50839 -> 50866.
  * Caps raised by docs/specs/2026-11-29-auto-approve-default task 4 are listed in its commit body.
  * Caps added or raised by docs/specs/2026-11-29-web-w5 are logged in its closeout, section 2.2.
+ * docs/specs/2026-11-29-footprint-soak task 6 (footprint footer): /system 51328 -> 52112; hash churn only: /project 53823 -> 53827.
  */
 export const ROUTE_CAPS = {
   "/board": 41416,
@@ -36,13 +37,14 @@ export const ROUTE_CAPS = {
   "/items/:id/attachments/:at": 71340,
   "/items/:id/attachments/:at+note": 76351,
   "/needs-you": 47375,
-  "/project": 53823,
-  "/system": 51328,
+  "/project": 53827,
+  "/system": 52112,
   "/items/:id/assignments": 66465,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
 // docs/specs/2026-11-28-project-store task 2 (chunk-hash churn): FormPage.tsx 23704 -> 23709, AssignTab.tsx 9492 -> 9496.
+// docs/specs/2026-11-29-footprint-soak task 6 (footprint footer): SystemPage.tsx 10243 -> 11030; hash churn only: ProjectPage.tsx 12744 -> 12751, CharterEditor.tsx 5209 -> 5212, confirm.tsx 4998 -> 5002.
 export const CAPS = {
   "src/form/FormPage.tsx": 24118,
   "src/item/ItemPage.tsx": 17400,
@@ -58,16 +60,16 @@ export const CAPS = {
   "src/annotate/NoteEditor.tsx": 7469,
   "src/item/stages.tsx": 4677,
   "src/item/approvals.tsx": 3284,
-  "src/item/confirm.tsx": 4998,
+  "src/item/confirm.tsx": 5002,
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 1228,
   "src/needs/NeedsPage.tsx": 6290,
-  "src/project/ProjectPage.tsx": 12744,
-  "src/project/CharterEditor.tsx": 5209,
+  "src/project/ProjectPage.tsx": 12751,
+  "src/project/CharterEditor.tsx": 5212,
   "src/project/dialogs.tsx": 3511,
   "src/project/History.tsx": 891,
-  "src/system/SystemPage.tsx": 10243,
+  "src/system/SystemPage.tsx": 11030,
   "src/assign/AssignTab.tsx": 9615,
 };
 /** @type {Record<string, string[]>} */

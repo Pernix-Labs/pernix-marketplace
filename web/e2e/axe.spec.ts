@@ -15,6 +15,7 @@ import {
   SYS_NOW,
   spec,
   systemFields,
+  systemFootprint,
   systemSample,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
@@ -91,6 +92,15 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(page.getByRole("radio", { name: "Use default (currently Off)" })).toBeChecked();
     await scan(page, "/items/new");
   });
+  for (const fp of ["normal", "slowed", "restored"] as const)
+    test(`axe: System footprint footer ${fp} ${scheme}`, async ({ fake, page }) => {
+      fake.setSystem(systemFootprint(fp));
+      await page.clock.setFixedTime(SYS_NOW);
+      await page.emulateMedia({ colorScheme: scheme });
+      await signIn(page, fake, "/system");
+      await expect(page.getByRole("region", { name: "Footprint", exact: true })).toBeVisible();
+      await scan(page, "/system");
+    });
   test(`axe: System Auto Merge default card ${scheme}`, async ({ fake, page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, fake, "/system");
