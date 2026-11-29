@@ -19,7 +19,7 @@ Spec: [2026-11-28-assignee-ui](../specs/2026-11-28-assignee-ui/requirements.md),
 | Tasks progress | `docs/DocHead.tsx` | " · <approved> of <total> done" from `view.dag`. Ticked boxes are ignored. |
 | Needs you | `needs/model.ts`, `needs/bulk.ts`, `needs/NeedsPage.tsx` | `needsGroups` over `waiting-human` flags, oldest first. Bulk `grant-merge` per id with page-local 5 s Undo (`revoke-merge`). Confirm chunk loads on the gesture through `loader`. |
 | Project | `project/ProjectPage.tsx` | Reads `live.system` and `live.board` only. Repos and Items by status cards. `?p=` picks the project. |
-| System status | `system/model.ts`, `system/SystemPage.tsx`, `system/Limit.tsx`, `system/AutoMergeDefault.tsx` | Polls `GET /api/system` every 5 s while visible and focused. Daemon, Orca, Sync, In-progress limit, Auto Merge default, Repos (with the CI line) cards, banners, Copy report. `Limit` sets `PUT /api/limit` after a gesture-loaded confirm. `AutoMergeDefault` reads and sets `GET`/`PUT /api/settings/auto-merge` (H only). |
+| System status | `system/model.ts`, `system/SystemPage.tsx`, `system/Limit.tsx`, `system/AutoMergeDefault.tsx` | Polls `GET /api/system` every 5 s while visible and focused. Daemon, Orca, Sync, In-progress limit, Auto Merge default, Auto Approve default, Repos (with the CI line) cards, banners, Copy report. `Limit` sets `PUT /api/limit` after a gesture-loaded confirm. `AutoMergeDefault` reads and sets `GET`/`PUT /api/settings/auto-merge` (H only). `AutoApproveDefault` (same file, same card) reads and sets `GET`/`PUT /api/settings/auto-approve` (H only). |
 | Text | `text/rules.ts` (entry), `text/pre.ts`, `text/flags.ts` | Refusal, precondition and flag texts for start, limit, matrix and DAG cap. |
 
 ## Chunks and entry budget
