@@ -1331,6 +1331,13 @@ export const ASSIGN = {
     skips: ["code-review", "qa", "pr"],
   }),
   done: { ...running("it_a55e000009", "working"), status: "done", writable: true },
+  pushed: {
+    ...running("it_a55e00000a", "working"),
+    assignments: [
+      { ...failed, pushedAt: T0 - 20 * HOUR },
+      { ...live("working"), pushedAt: T0 - 5 * 60_000 },
+    ],
+  },
 } satisfies Record<string, ItemView>;
 ASSIGN.done.assignments = [
   failed,
@@ -1654,6 +1661,14 @@ export const systemHealthy = {
   projects: [{ key: "pernix", name: "Core Platform" }],
   agents: { source: "orca", readAt: T0, reason: null },
   inProgress: { count: 3, limit: 5 },
+} satisfies SystemStatus;
+
+export const ORCA_SOCKET =
+  "/scratch/orca/runtime-directory-with-a-long-name-for-wrapping/orca.sock";
+export const systemFields = {
+  ...systemHealthy,
+  daemon: { ...systemHealthy.daemon, host: "build-mac" },
+  orca: { ...systemHealthy.orca, socket: ORCA_SOCKET, terminalsWithItems: 5 },
 } satisfies SystemStatus;
 
 export const systemAll = {

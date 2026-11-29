@@ -184,7 +184,7 @@ export function SystemPage() {
         <div>
           <p class="px-sys__eyebrow">System</p>
           <h1 ref={h1} class="px-page__title" tabindex={-1}>
-            pernixd
+            {s?.daemon.host ? `pernixd on ${s.daemon.host}` : "pernixd"}
           </h1>
           <p class="px-sys__meta">
             {got

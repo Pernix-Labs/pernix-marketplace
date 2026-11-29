@@ -127,8 +127,12 @@ export type OrcaText = Word & { caption?: string; socket: Row; read: Row; termin
 export function orcaText(o: OrcaView, now: number): OrcaText {
   const s = o.state;
   const good: Row = { k: "Last good read", v: agoOr(o.lastGoodRead, now, "Never") };
-  const answering: Row = { k: "Runtime socket", v: "Answering" };
-  const terminals = String(o.terminals);
+  const at = o.socket ? `${o.socket} · ` : "";
+  const answering: Row = { k: "Runtime socket", v: `${at}Answering`, mono: !!o.socket };
+  const terminals =
+    o.terminalsWithItems != null
+      ? `${o.terminals} · ${o.terminalsWithItems} with Pernix items`
+      : String(o.terminals);
   if ("connected" in s || "degraded" in s) {
     const lastRead = "connected" in s ? s.connected.lastRead : s.degraded.lastRead;
     const read = { k: "Last read", v: ago(lastRead, now) };
@@ -151,7 +155,8 @@ export function orcaText(o: OrcaView, now: number): OrcaText {
       tone: "bad",
       socket: {
         k: "Runtime socket",
-        v: `No answer since ${hhmm(s.unavailable.since)}`,
+        v: `${at}No answer since ${hhmm(s.unavailable.since)}`,
+        mono: !!o.socket,
         tone: "bad",
       },
       read: good,

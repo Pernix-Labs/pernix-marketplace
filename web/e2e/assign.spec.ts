@@ -473,3 +473,19 @@ test("Heartbeat: gone reads <HH:MM>, <age> ago as in the 08 frame; working shows
   await open(page, fake, ASSIGN.working, isMobile);
   await expect(heartbeat()).toContainText(/Heartbeat\s*6m ago$/);
 });
+
+test("Last push with age present and absent, current and history", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  await page.clock.setFixedTime(SYS_NOW);
+  const last = () => card(page, "Current assignment").locator(".px-kv", { hasText: "Last push" });
+  const rows = () => card(page, "Assignment history").locator("tbody tr td:last-child");
+  await open(page, fake, ASSIGN.working, isMobile);
+  await expect(last()).toContainText(/Last push\s*4e1b9c0$/);
+  await expect(rows()).toHaveText(["4e1b9c0", "2f8e7aa"]);
+  await open(page, fake, ASSIGN.pushed, isMobile);
+  await expect(last()).toContainText(/Last push\s*4e1b9c0 · 5m ago$/);
+  await expect(rows()).toHaveText(["4e1b9c0 · 5m ago", "2f8e7aa · 20h ago"]);
+});

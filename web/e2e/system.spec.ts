@@ -3,12 +3,14 @@ import type { MatrixSource, SystemStatus } from "../src/api";
 import { advance } from "./clock";
 import {
   MATRIX_REASON,
+  ORCA_SOCKET,
   ORCA_STATES,
   PUSH_COMMAND,
   PUSH_REASON,
   SYS_COMMAND,
   SYS_NOW,
   systemAll,
+  systemFields,
   systemHealthy,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
@@ -91,6 +93,31 @@ test("12 Healthy: header, cards, limit card, repos, no banner and no Agent list 
   await expect(main(page)).not.toContainText(/embedded|orca-install|\/scratch\/clones/);
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+});
+
+test("host, socket, terminals with items present and absent", async ({ fake, page }) => {
+  const h1 = page.getByRole("heading", { level: 1 });
+  await open(page, fake, systemHealthy);
+  await expect(h1).toHaveText("pernixd");
+  await expect(kv(page, "Orca", "Runtime socket")).toHaveText("Answering");
+  await expect(kv(page, "Orca", "Terminals")).toHaveText("14");
+  await open(page, fake, systemFields);
+  await expect(h1).toHaveText("pernixd on build-mac");
+  const socket = kv(page, "Orca", "Runtime socket");
+  await expect(socket).toHaveText(`${ORCA_SOCKET} · Answering`);
+  await expect(socket).toHaveClass(/px-sys__mono/);
+  await expect(kv(page, "Orca", "Terminals")).toHaveText("14 · 5 with Pernix items");
+  await page.setViewportSize({ width: 320, height: 900 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(320);
+  const box = await socket.boundingBox();
+  expect((box?.x ?? 0) + (box?.width ?? Infinity)).toBeLessThanOrEqual(320);
+  await open(page, fake, {
+    ...systemFields,
+    orca: { ...systemFields.orca, state: ORCA_STATES.unavailable },
+  });
+  await expect(socket).toHaveText(`${ORCA_SOCKET} · No answer since 14:31`);
 });
 
 test("12 Degraded: push banner + Retry push, every repo state, CI rows and one CI banner per command", async ({

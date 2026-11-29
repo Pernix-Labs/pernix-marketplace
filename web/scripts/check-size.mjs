@@ -36,9 +36,9 @@ export const ROUTE_CAPS = {
   "/items/:id/attachments/:at": 71265,
   "/items/:id/attachments/:at+note": 76275,
   "/needs-you": 47295,
-  "/project": 53467,
-  "/system": 51190,
-  "/items/:id/assignments": 66343,
+  "/project": 53487,
+  "/system": 51240,
+  "/items/:id/assignments": 66348,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -63,12 +63,12 @@ export const CAPS = {
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 1228,
   "src/needs/NeedsPage.tsx": 6287,
-  "src/project/ProjectPage.tsx": 12456,
+  "src/project/ProjectPage.tsx": 12476,
   "src/project/CharterEditor.tsx": 5191,
   "src/project/dialogs.tsx": 3511,
   "src/project/History.tsx": 891,
-  "src/system/SystemPage.tsx": 10179,
-  "src/assign/AssignTab.tsx": 9560,
+  "src/system/SystemPage.tsx": 10229,
+  "src/assign/AssignTab.tsx": 9596,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
