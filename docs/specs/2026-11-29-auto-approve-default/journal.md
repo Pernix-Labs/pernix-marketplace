@@ -62,3 +62,6 @@ run: run_1d677c62d8df
 - 2026-11-29T04:00:40Z note — foreman msg_d7b1c0f40261 F3 O1: non-H EditType dropping own Auto Approve/Merge refused HumanOnly; added to fix worker ctx_95a3657d5363
 - 2026-11-29T04:33:08Z note — review 1 F7 dropped: rename grew entry +2 B and 10 caps; nit not worth bytes
 - 2026-11-29T04:34:11Z note — review 1 fixes merged ff 1bad6f76 (F1 2f1cc9cc, F2 e2037ff6, F3 9bd5183f, F6 190374b6, F8 1bad6f76); review round 2 next
+- 2026-11-29T04:34:16Z note — review round 2: task_fca015103372 ctx_54cc10bc91c1 on 25f2a874
+- 2026-11-29T04:54:39Z note — review 2: fix R2-1 R2-3 R2-5 (task_08c439ad5ae7 ctx_bd0487cf712d spec-fix3); R2-2 strict-subset legacy (R9.1-sanctioned) and R2-4 lww noise to verdict ask; reviewer saw catalog.rs/alloc.rs fails on fake orca (unrebuilt), evidence run checks
+- 2026-11-29T05:14:10Z note — review 2 fixes merged ff 5ed2b529 (R2-1 2e4f21b2, R2-3 7e26f191, R2-5 docs); req-test line refs refresh next
