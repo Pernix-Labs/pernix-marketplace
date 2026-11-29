@@ -65,3 +65,7 @@ run: run_1d677c62d8df
 - 2026-11-29T04:34:16Z note — review round 2: task_fca015103372 ctx_54cc10bc91c1 on 25f2a874
 - 2026-11-29T04:54:39Z note — review 2: fix R2-1 R2-3 R2-5 (task_08c439ad5ae7 ctx_bd0487cf712d spec-fix3); R2-2 strict-subset legacy (R9.1-sanctioned) and R2-4 lww noise to verdict ask; reviewer saw catalog.rs/alloc.rs fails on fake orca (unrebuilt), evidence run checks
 - 2026-11-29T05:14:10Z note — review 2 fixes merged ff 5ed2b529 (R2-1 2e4f21b2, R2-3 7e26f191, R2-5 docs); req-test line refs refresh next
+- 2026-11-29T05:14:17Z note — req-test refresh task_69557d7b185e ctx_f5c63911b9d4
+- 2026-11-29T05:14:17Z note — ask msg_b9fd5b9e8430: evidence slot?
+- 2026-11-29T05:14:35Z note — foreman msg_b9fd5b9e8430: evidence slot held; Linux mandatory; include web job; precedent env, no TMPDIR override; pnpm read-only
+- 2026-11-29T05:15:53Z note — req-test refresh merged c1e3bd21; evidence run next
