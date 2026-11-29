@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { parseFrontmatter, unquote } from '../../scripts/lib/yaml.mjs'
-import { FORM_WORDS, codeTexts, declaredFlags, exitFamily, formFlags, formOf, pernixCommands } from '../helpers/cli-forms.mjs'
+import { FORM_WORDS, checkArgs, codeTexts, declaredFlags, exitFamily, formArgs, formFlags, formOf, pernixCommands } from '../helpers/cli-forms.mjs'
 import { isolatedEnv, scratchDir } from '../helpers/isolated-env.mjs'
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url))
@@ -876,6 +876,41 @@ test('flags checked per form', () => {
     }
   }
   assert.ok(n > 30)
+})
+
+test('formArgs reads clap requirements', () => {
+  const args = formArgs()
+  const required = (form) => [...args.get(form).flags].filter(([, a]) => a.required).map(([n]) => n).sort()
+  assert.deepEqual(required('project context add'), ['why'])
+  assert.deepEqual(args.get('project context add').groups, [['path', 'link']])
+  assert.deepEqual(required('project charter edit'), ['base', 'file'])
+  assert.deepEqual(args.get('project ruling add').groups, [['quote', 'quote-file']])
+  assert.deepEqual(required('item create'), ['project', 'repo', 'title', 'type'])
+  assert.deepEqual(args.get('item show').positional, { min: 1, max: 1 })
+  assert.deepEqual(args.get('item notes').positional, { min: 2, max: 2 })
+  assert.deepEqual(args.get('spec event verify-done').positional, { min: 1, max: 1 })
+  assert.deepEqual(required('spec event verify-done'), ['coord', 'verdict'])
+  const project = [...args.keys()].filter((k) => k.startsWith('project '))
+  assert.ok(project.length > 8)
+  for (const k of project) assert.ok(args.get(k).flags.has('project'), `${k} without --project`)
+  assert.ok(checkArgs('project context add --project <x> --path <x>').some((p) => p.includes('--why')))
+  assert.ok(checkArgs('doc submit <x>').some((p) => p.includes('positionals')))
+  assert.deepEqual(checkArgs('item show'), [])
+})
+
+test('required args per form', () => {
+  const S = read('pernix/skills/pernix/SKILL.md')
+  let n = 0
+  for (const [k, md] of Object.entries({ ...MANUALS, S })) {
+    for (const cmd of pernixCommands(md)) { assert.deepEqual(checkArgs(cmd), [], `${k}: pernix ${cmd}`); n++ }
+  }
+  assert.ok(n > 150)
+  const flags = formFlags()
+  for (const cmd of pernixCommands(S)) {
+    const form = formOf(cmd.split(/\s+/).filter(Boolean))
+    if (!form) continue
+    for (const m of cmd.matchAll(/(?:^|\s)--([a-z][a-z-]*)/g)) assert.ok(flags.get(form.join(' ')).has(m[1]), `S: --${m[1]} not a flag of pernix ${form.join(' ')}: ${cmd}`)
+  }
 })
 
 // Role table: every state-changing pernix command the manuals assign, as (manual, role, command, status), checked

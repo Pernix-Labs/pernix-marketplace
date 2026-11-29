@@ -75,9 +75,10 @@ export function exitFamily(words) {
   return new Set(words[0] === 'item' && words[1] === 'start' ? [...base, ...codesOf('Start')] : base)
 }
 
-// Long flags per form, read from the clap derive tree in cli.rs as text: `form words joined by ' '` -> Set of flags.
-// Global flags are in every form; `watch` adds its HELP flags. Map keys cover every subcommand path from `Cmd`.
-export function formFlags() {
+// Args per form, read from the clap derive tree in cli.rs as text (DD10): `form words joined by ' '` ->
+// { flags: Map<name, { required, valued }>, groups: [[a, b]] (one needed), positional: { min, max } }.
+// Global flags are in every form. Map keys cover every subcommand path from `Cmd`.
+export function formArgs() {
   const lines = cliText('cli.rs').split('\n')
   const blocks = new Map()
   for (let i = 0; i < lines.length; i++) {
@@ -89,9 +90,13 @@ export function formFlags() {
     i = j
   }
   const base = (t) => t.replace(/^(?:Option|Box|Vec)<(.*)>$/, '$1').replace(/^(?:Option|Box|Vec)<(.*)>$/, '$1')
-  // A field list: struct body or inline variant body -> { flags, flatten, sub }.
+  const kebab = (n) => n.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
+  const empty = () => ({ flags: new Map(), groups: [], positional: { min: 0, max: 0 }, inherit: { flags: new Map(), min: 0, max: 0 }, flatten: [], sub: null })
+  // A field list: struct body or inline variant body. `inherit` holds what passes to subcommands: `global = true` flags, positionals.
   const fields = (body) => {
-    const out = { flags: new Set(), flatten: [], sub: null }
+    const out = empty()
+    const unless = []
+    const longOf = new Map()
     let attrs = ''
     for (let i = 0; i < body.length; i++) {
       const t = body[i].trim()
@@ -104,27 +109,54 @@ export function formFlags() {
       }
       const f = t.match(/^(?:pub )?(\w+): (.+),$/)
       if (!f) continue
-      if (attrs.includes('#[command(flatten)]')) out.flatten.push(base(f[2]))
-      else if (attrs.includes('#[command(subcommand)]')) out.sub = base(f[2])
-      else if (/#\[arg\((?:[^\]]*[,\s])?long\b/.test(attrs)) out.flags.add(attrs.match(/\blong\s*=\s*"([^"]+)"/)?.[1] ?? f[1].replaceAll('_', '-'))
+      const [, name, ty] = f
+      const a = attrs
       attrs = ''
+      if (a.includes('#[command(flatten)]')) { out.flatten.push(base(ty)); continue }
+      if (a.includes('#[command(subcommand)]')) { out.sub = base(ty); continue }
+      const optional = /^(?:Option|Vec)</.test(ty) || a.includes('required_unless_present')
+      const toggle = /ArgAction::(?:Count|SetTrue)/.test(a)
+      if (/#\[arg\((?:[^\]]*[,\s])?long\b/.test(a)) {
+        const flag = a.match(/\blong\s*=\s*"([^"]+)"/)?.[1] ?? name.replaceAll('_', '-')
+        longOf.set(name, flag)
+        const required = /\brequired\s*=\s*true\b/.test(a) || !(optional || ty === 'bool' || toggle || /\bdefault_value/.test(a))
+        const spec = { required, valued: !(ty === 'bool' || toggle || /num_args\s*=\s*0\.\.=1/.test(a)) }
+        out.flags.set(flag, spec)
+        if (/\bglobal\s*=\s*true\b/.test(a)) out.inherit.flags.set(flag, spec)
+        const u = a.match(/required_unless_present\s*=\s*"(\w+)"/)
+        if (u) unless.push([flag, u[1]])
+        continue
+      }
+      // A positional with `required_unless_present` (spec render <id>) is optional; its pair holds no flag, so no group.
+      out.positional.max += ty.startsWith('Vec<') ? Infinity : 1
+      if (!optional) out.positional.min++
     }
+    for (const [flag, other] of unless) if (longOf.has(other)) out.groups.push([flag, longOf.get(other)])
+    out.inherit.min = out.positional.min
+    out.inherit.max = out.positional.max
     return out
   }
-  const map = new Map()
-  const kebab = (n) => n.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
-  const visit = (words, f) => {
-    const flags = new Set(f.flags)
-    for (const t of f.flatten) for (const x of structFields(t).flags) flags.add(x)
-    map.set(words.join(' '), flags)
-    if (f.sub) variants(words, f.sub)
-  }
+  // Flattened structs merge once into the field list that names them.
   const structFields = (name) => {
     const f = fields(blocks.get(name).body)
-    for (const t of f.flatten) for (const x of structFields(t).flags) f.flags.add(x)
+    for (const t of f.flatten) {
+      const g = structFields(t)
+      for (const [k, v] of g.flags) f.flags.set(k, v)
+      f.groups.push(...g.groups)
+      f.positional.min += g.positional.min
+      f.positional.max += g.positional.max
+      if (!f.sub) f.sub = g.sub
+    }
+    f.flatten = []
     return f
   }
-  const variants = (words, name) => {
+  const map = new Map()
+  const visit = (words, f, up) => {
+    const flags = new Map([...up.flags, ...f.flags])
+    map.set(words.join(' '), { flags, groups: f.groups, positional: { min: up.min + f.positional.min, max: up.max + f.positional.max } })
+    if (f.sub) variants(words, f.sub, { flags: new Map([...up.flags, ...f.inherit.flags]), min: up.min + f.inherit.min, max: up.max + f.inherit.max })
+  }
+  const variants = (words, name, up) => {
     const body = blocks.get(name).body
     let sub = false
     for (let i = 0; i < body.length; i++) {
@@ -133,22 +165,58 @@ export function formFlags() {
       const v = l.match(/^ {4}([A-Z]\w*)(?:\((.+)\))?(,| \{| \{ .* \},)$/)
       if (!v) continue
       const w = [...words, kebab(v[1])]
-      if (v[3].endsWith('},')) visit(w, fields([v[3].slice(3, -3)]))
+      // Inline variant `V { f: T },`: one field, given back its trailing comma.
+      if (v[3].endsWith('},')) visit(w, fields([`${v[3].slice(3, -3)},`]), up)
       else if (v[3] === ' {') {
         let j = i + 1
         while (!/^ {4}\},?$/.test(body[j])) j++
-        visit(w, fields(body.slice(i + 1, j)))
+        visit(w, fields(body.slice(i + 1, j)), up)
         i = j
-      } else if (!v[2]) visit(w, { flags: new Set(), flatten: [], sub: null })
-      else if (sub) visit(w, { flags: new Set(), flatten: [], sub: base(v[2]) })
-      else visit(w, structFields(base(v[2])))
+      } else if (!v[2]) visit(w, empty(), up)
+      else if (sub) visit(w, { ...empty(), sub: base(v[2]) }, up)
+      else visit(w, structFields(base(v[2])), up)
       sub = false
     }
   }
-  variants([], 'Cmd')
-  const global = fields(blocks.get('Global').body).flags
+  variants([], 'Cmd', { flags: fields(blocks.get('Global').body).flags, min: 0, max: 0 })
+  return map
+}
+
+// Long flags per form: `formArgs` flag names plus `help`; `watch` adds its HELP flags.
+export function formFlags() {
+  const map = new Map([...formArgs()].map(([k, a]) => [k, new Set([...a.flags.keys(), 'help'])]))
   const help = cliText('watch.rs').match(/pub const HELP: &str = "\\\n([\s\S]*?)\n";/)[1]
   for (const m of help.matchAll(/--([a-z][a-z-]*)/g)) map.get('watch').add(m[1])
-  for (const s of map.values()) for (const g of [...global, 'help']) s.add(g)
   return map
+}
+
+let ARGS
+// Problems of one `pernixCommands` string against its form's args (DD10); `[]` = fine or a reference (form words only).
+export function checkArgs(cmd) {
+  ARGS ??= formArgs()
+  // A trailing ` # ...` is a shell comment; `[...]` / `[...]...` spans are optional parts, not arguments.
+  const tokens = cmd.replace(/\s#(?:\s.*)?$/, '').replace(/\[[^\]]*\](?:\.\.\.)?/g, ' ').split(/\s+/).filter(Boolean)
+  const form = formOf(tokens)
+  if (!form) return [`not a CLI form: ${cmd}`]
+  let k = 0
+  // Form words lead; a positional may sit between them (`spec event <id> verify-done`).
+  const rest = tokens.filter((t) => !(k < form.length && t === form[k] && ++k))
+  if (rest.length === 0) return []
+  const args = ARGS.get(form.join(' '))
+  const seen = new Set()
+  let positionals = 0
+  for (let i = 0; i < rest.length; i++) {
+    const m = rest[i].match(/^--([a-z][a-z-]*)(=.*)?$/)
+    if (!m) { positionals++; continue }
+    seen.add(m[1])
+    if (!m[2] && args.flags.get(m[1])?.valued) i++
+  }
+  const out = []
+  const { min, max } = args.positional
+  if (positionals < min || positionals > max) out.push(`${positionals} positionals, want ${min}..${max}: ${cmd}`)
+  // A line without flags is a reference for them (`pernix item create` named in prose with a positional only).
+  if (seen.size === 0) return out
+  for (const [name, a] of args.flags) if (a.required && !seen.has(name)) out.push(`missing --${name}: ${cmd}`)
+  for (const g of args.groups) if (!g.some((x) => seen.has(x))) out.push(`missing one of ${g.map((x) => `--${x}`).join(' | ')}: ${cmd}`)
+  return out
 }
