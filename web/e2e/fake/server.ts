@@ -11,6 +11,7 @@ import type {
   AutoApproveDefault,
   AutoMergeDefault,
   Board,
+  CharterView,
   CommandKind,
   DocKind,
   DocState,
@@ -22,6 +23,10 @@ import type {
   MediaType,
   NoteView,
   Pre,
+  ProjectCommand,
+  ProjectEventView,
+  ProjectView,
+  ProjectWriteResult,
   ReadMark,
   Rendered,
   RuleError,
@@ -89,6 +94,12 @@ export type Fake = {
   swapDoc(doc: DocKind, item?: string): AttachmentView;
   setRendered(item: string, at: string, r: Rendered): void;
   emit(e: EventView): void;
+  setProject(name: string, view: ProjectView, events?: ProjectEventView[]): void;
+  /** `POST /api/project/commands` reply; undefined falls through to the stateful default. */
+  onProjectCommand(fn: (name: string, body: unknown) => CommandReply | undefined): void;
+  emitProject(name: string): void;
+  /** Sync-arrived charter: higher `(version, rev)` becomes current (A), else a conflict (B); emits. */
+  addConflict(name: string, charter: CharterView): void;
   resync(): void;
   newBoot(): void;
   dropStreams(): void;
@@ -149,6 +160,29 @@ const hex = () => randomBytes(8).toString("hex");
 const id10 = (prefix: string) => `${prefix}_${randomBytes(5).toString("hex")}`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// Mirrors parse_project_key (crates/pernix-model/src/text.rs): 1-64 bytes of repo_char.
+const PROJECT_KEY = /^[A-Za-z0-9._:/-]{1,64}$/;
+const badRequest = (field: string): Refused => ({
+  status: 400,
+  body: { kind: "bad-request", detail: { "bad-request": { field } }, message: "bad request" },
+});
+// Engine project.rs `summary` (D5 step 6).
+const savedIn = (held: number, repos: number) =>
+  held === repos
+    ? repos === 1
+      ? "Saved."
+      : repos === 2
+        ? "Saved in both repos of the project."
+        : `Saved in all ${repos} repos of the project.`
+    : `Saved in ${held} of ${repos} repos; the rest get it at the next sync.`;
+const staleCharter = (c: CharterView | undefined): Refused => ({
+  status: 409,
+  body: {
+    kind: "store",
+    detail: { store: { code: "stale-charter", item: null, path: null } },
+    message: `the charter changed since you opened it; ${c ? `current version ${c.version} (${c.rev})` : "no charter is saved"}`,
+  },
+});
 
 export async function startFake(opts: { dist: string; keepaliveMs?: number }): Promise<Fake> {
   const dist = normalize(opts.dist);
@@ -450,6 +484,93 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     if (refusal && (b.kind === "grant-merge" || b.kind === "revoke-merge")) return refusal;
     return review(id, b);
   };
+  const projects = new Map<string, { view: ProjectView; events: ProjectEventView[] }>([
+    [fx.PROJECT_KEY, { view: fx.projectView(), events: fx.projectEvents(3) }],
+  ]);
+  const projectDone = new Map<string, { body: unknown; result: ProjectWriteResult }>();
+  let onProjectCommand = (_name: string, _body: unknown): CommandReply | undefined => undefined;
+  const project = (
+    url: URL,
+  ): Refused | { name: string; view: ProjectView; events: ProjectEventView[] } => {
+    const name = url.searchParams.get("project") ?? "";
+    if (!PROJECT_KEY.test(name)) return badRequest("project");
+    const s = projects.get(name);
+    return s ? { name, ...s } : missing("project");
+  };
+  const history = (url: URL, events: ProjectEventView[]): Refused | ProjectEventView[] => {
+    const before = url.searchParams.get("before");
+    const lim = url.searchParams.get("limit");
+    const limit = lim === null ? 50 : /^\d+$/.test(lim) ? Number(lim) : 0;
+    if (limit < 1 || limit > 200) return badRequest("limit");
+    const at = before === null ? -1 : events.findIndex((e) => e.id === before);
+    if (before !== null && at < 0) return badRequest("before");
+    return events.slice(at + 1, at + 1 + limit);
+  };
+  const projectWrite = (name: string, b: ProjectCommand): Refused | ProjectWriteResult => {
+    const s = projects.get(name) as { view: ProjectView; events: ProjectEventView[] };
+    const v = s.view;
+    const id = `pe_${randomBytes(5).toString("hex")}`;
+    const at = Date.now();
+    const by = "human" as const;
+    let next: ProjectView;
+    let ev: ProjectEventView;
+    switch (b.kind) {
+      case "save-charter": {
+        if (b.base !== (v.charter?.rev ?? null)) return staleCharter(v.charter);
+        const resolves = b.resolves ?? [];
+        if (!resolves.every((r) => v.conflicts.some((c) => c.rev === r)))
+          return badRequest("resolves");
+        const charter: CharterView = {
+          rev: id,
+          version: (v.charter?.version ?? 0) + 1,
+          text: b.text,
+          html: `<p>${esc(b.text)}</p>`,
+          by,
+          at,
+        };
+        next = { ...v, charter, conflicts: v.conflicts.filter((c) => !resolves.includes(c.rev)) };
+        ev = { id, kind: "charter-saved", by, at, charter, previous: v.charter };
+        break;
+      }
+      case "add-ruling": {
+        const ruling = {
+          id,
+          quote: b.quote,
+          given: b.given ?? at,
+          source: "ui",
+          item: b.item,
+          by,
+          at,
+        } as const;
+        next = { ...v, rulings: [...v.rulings, ruling] };
+        ev = { id, kind: "ruling-added", by, at, ruling };
+        break;
+      }
+      case "retire-ruling": {
+        const r = v.rulings.find((x) => x.id === b.id && !x.retiredAt);
+        if (!r) return missing("ruling");
+        next = { ...v, rulings: v.rulings.filter((x) => x !== r) };
+        ev = { id, kind: "ruling-retired", by, at, ruling: { ...r, retiredBy: by, retiredAt: at } };
+        break;
+      }
+      case "add-context": {
+        const context = { id, path: b.path, link: b.link, why: b.why, by, at };
+        next = { ...v, context: [...v.context, context] };
+        ev = { id, kind: "context-added", by, at, context };
+        break;
+      }
+      case "remove-context": {
+        const c = v.context.find((x) => x.id === b.id);
+        if (!c) return missing("context");
+        next = { ...v, context: v.context.filter((x) => x !== c) };
+        ev = { id, kind: "context-removed", by, at, context: c };
+        break;
+      }
+    }
+    s.view = next;
+    s.events.unshift(ev);
+    return { id, held: v.repos, repos: v.repos, summary: savedIn(v.repos, v.repos) };
+  };
   let onCreate = (_body: unknown, _key: string | null): CommandReply => {
     const id = `it_${randomBytes(5).toString("hex")}`;
     items.set(id, fx.item(id));
@@ -612,6 +733,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     void writeAll(frame);
   }
 
+  function emitProject(name: string) {
+    void writeAll(`event: project\ndata: ${JSON.stringify({ project: name })}\n\n`);
+  }
+
   const send = (res: ServerResponse, status: number, body?: unknown, headers = {}) => {
     res.writeHead(status, {
       ...SECURITY,
@@ -724,7 +849,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     }
     const reply = (x: CommandReply) =>
       x === "destroy" ? req.socket.destroy() : send(res, x.status, x.body);
-    const isMutation = r === "POST /api/items" || /^POST \/api\/items\/[^/]+\/commands$/.test(r);
+    const isMutation =
+      r === "POST /api/items" ||
+      r === "POST /api/project/commands" ||
+      /^POST \/api\/items\/[^/]+\/commands$/.test(r);
     if (isMutation && !k) {
       return send(res, 400, {
         kind: "bad-request",
@@ -745,6 +873,31 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     if (r === "GET /api/settings/auto-approve" || r === "PUT /api/settings/auto-approve")
       return reply(onAutoApproveDefault(method, parsed));
     if (r === "GET /api/agents") return reply(onAgents());
+    if (r === "GET /api/project" || r === "GET /api/project/history") {
+      const s = project(url);
+      if (isReply(s)) return reply(s);
+      if (r === "GET /api/project") return send(res, 200, s.view);
+      const h = history(url, s.events);
+      return isReply(h) ? reply(h) : send(res, 200, h);
+    }
+    if (r === "POST /api/project/commands") {
+      const s = project(url);
+      if (isReply(s)) return reply(s);
+      const o = onProjectCommand(s.name, parsed);
+      if (o) return reply(o);
+      const dk = `${s.name}\n${k}`;
+      const prior = projectDone.get(dk);
+      if (prior)
+        return same(prior.body, parsed)
+          ? send(res, 200, prior.result)
+          : reply(rule("idempotency-conflict"));
+      if (!parsed || typeof parsed !== "object" || !("kind" in parsed))
+        return reply(badRequest("body"));
+      const w = projectWrite(s.name, parsed as ProjectCommand);
+      if (isReply(w)) return reply(w);
+      projectDone.set(dk, { body: parsed, result: w });
+      return send(res, 200, w);
+    }
     if (r === "POST /api/items") return reply(onCreate(parsed, k));
     if (r === "POST /api/render") return reply(onRender(parsed));
     if (r === "POST /api/repos/push-policy")
@@ -946,6 +1099,33 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       };
     },
     emit,
+    setProject(name, view, events = []) {
+      projects.set(name, { view, events: [...events] });
+    },
+    onProjectCommand(fn) {
+      onProjectCommand = fn;
+    },
+    emitProject,
+    addConflict(name, charter) {
+      const s = projects.get(name);
+      if (!s) throw new Error(`addConflict: no project ${name}`);
+      const { charter: cur, conflicts } = s.view;
+      const wins =
+        !cur ||
+        charter.version > cur.version ||
+        (charter.version === cur.version && charter.rev > cur.rev);
+      s.view = wins
+        ? { ...s.view, charter, conflicts: cur ? [...conflicts, cur] : conflicts }
+        : { ...s.view, conflicts: [...conflicts, charter] };
+      s.events.unshift({
+        id: charter.rev,
+        kind: "charter-saved",
+        by: charter.by,
+        at: charter.at,
+        charter,
+      });
+      emitProject(name);
+    },
     // Lagged: resync frame, then a clean end (engine-api closes the stream).
     resync() {
       for (const res of open) res.end("event: resync\ndata: {}\n\n");
