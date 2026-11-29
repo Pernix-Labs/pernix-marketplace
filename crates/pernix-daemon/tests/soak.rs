@@ -549,6 +549,12 @@ mod run {
                 && rep.contains("stderr tail"),
             "{rep}"
         );
+        // F13: the tail holds what pernixd wrote to stderr.
+        assert!(
+            rep.contains("stderr tail (last 40 lines):\n")
+                && rep.contains("\n    PERNIXD_TEST_PANIC set\n"),
+            "{rep}"
+        );
         assert!(t.elapsed() < Duration::from_secs(60), "{:?}", t.elapsed());
         assert!(!fails.is_empty());
         drop(d);
