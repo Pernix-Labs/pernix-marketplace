@@ -52,7 +52,7 @@ describe("Card", () => {
     expect(h).toContain('class="px-card__id">it_0000000001<');
     expect(h).toContain("One-Off");
     expect(h).toContain(">Fix it<");
-    expect(h).toContain('aria-label="it_0000000001, Fix it, Draft"');
+    expect(h).toContain('aria-label="it_0000000001, One-Off, Fix it, Unassigned, Draft"');
   });
 
   test("flags most severe first with ages, in the accessible name", () => {
@@ -64,11 +64,11 @@ describe("Card", () => {
     const at = (s: string) => h.indexOf(s);
     expect(at("Needs attention")).toBeLessThan(at("Waiting on you"));
     expect(at("Waiting on you")).toBeLessThan(at("Blocked"));
-    expect(h).toContain('class="px-flag__age">1d<');
-    expect(h).toContain('class="px-flag__age">40m<');
-    expect(h).toContain('class="px-flag__age">now<');
-    expect(cardName(e)).toBe(
-      "it_0000000002, Title it_0000000002, Planned, Needs attention, Waiting on you, Blocked",
+    expect(h).toContain('class="px-flag__age">1d <');
+    expect(h).toContain('class="px-flag__age">40m <');
+    expect(h).toContain('class="px-flag__age">now <');
+    expect(cardName(e, NOW)).toBe(
+      "it_0000000002, One-Off, Title it_0000000002, Needs attention now, Waiting on you 40m, Blocked 1d, Unassigned, Planned",
     );
   });
 
@@ -77,16 +77,58 @@ describe("Card", () => {
     for (const live of ["working", "idle", "blocked", "gone"] as const) {
       const h = card(entry("it_0000000003", { assignee: agent, liveness: live }));
       expect(h).toContain(`px-assignee__dot--${live}`);
-      expect(cardName(entry("it_0000000003", { assignee: agent, liveness: live }))).toMatch(
+      expect(cardName(entry("it_0000000003", { assignee: agent, liveness: live }), NOW)).toMatch(
         new RegExp(`, ${live}$`),
       );
     }
     for (const live of ["unknown", undefined] as const) {
       const e = entry("it_0000000003", { assignee: agent, liveness: live });
       expect(card(e)).not.toContain("px-assignee__dot");
-      expect(cardName(e)).not.toMatch(/unknown$/);
-      expect(cardName(e)).toBe(cardName(entry("it_0000000003", { assignee: agent })));
+      expect(cardName(e, NOW)).not.toMatch(/unknown$/);
+      expect(cardName(e, NOW)).toBe(cardName(entry("it_0000000003", { assignee: agent }), NOW));
     }
+  });
+
+  test("cardName order contains visible text", () => {
+    const e = entry("it_0000000004", {
+      type: "spec",
+      gates: ["approved", "pending-review", "missing"],
+      status: "specifying",
+      flags: [flag("waiting-human", 40), flag("attention", 0)],
+      assignee: { agent: { agent: "codex", model: "opus-5.5", handle: "h" } },
+      liveness: "working",
+    });
+    const name = cardName(e, NOW);
+    const h = card(e);
+    // Visible text: DOM text outside aria-hidden parts, in order, with the pips' role=img label.
+    const visible = h
+      .replace(/<[^>]*aria-hidden="true"[^>]*>.*?<\/span>/g, "")
+      .replace(/<span class="px-sr-only">.*?<\/span>/g, "")
+      .replace(
+        /<span class="px-pips"[^>]*aria-label="([^"]*)">(<span[^>]*><\/span>)*<\/span>/,
+        "<b>$1</b>",
+      )
+      .split(/<[^>]*>/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    expect(visible).toEqual([
+      "it_0000000004",
+      "Spec",
+      "Title it_0000000004",
+      "Needs attention",
+      "now",
+      "Waiting on you",
+      "40m",
+      "codex · opus-5.5",
+      "Requirements Approved, Design Pending review, Tasks Missing",
+    ]);
+    let at = 0;
+    for (const t of visible) {
+      const i = name.indexOf(t, at);
+      expect(i, t).toBeGreaterThanOrEqual(at);
+      at = i + t.length;
+    }
+    expect(name.slice(at)).toBe(", Specifying, working");
   });
 
   test("assignee variants", () => {

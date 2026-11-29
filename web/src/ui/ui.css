@@ -103,6 +103,10 @@
   background: var(--sunken);
 }
 
+/* Letters drawn from data-i are not DOM text, so a card's name need not repeat them (WCAG 2.5.3). */
+[data-i]::before {
+  content: attr(data-i);
+}
 .px-avatar {
   display: inline-flex;
   flex: none;

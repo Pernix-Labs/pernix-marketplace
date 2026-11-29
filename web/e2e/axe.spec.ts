@@ -21,22 +21,6 @@ const PAGES: [string, string][] = [
   ["/system", "pernixd"],
 ];
 
-// Known violations left for a design ruling, each scoped to one rule, one page and one node class.
-const EXCLUDED: { rule: string; path: string; node: string; why: string }[] = [
-  {
-    rule: "label-content-name-mismatch",
-    path: "/board",
-    node: "px-card",
-    why: "card aria-label (cardName, R14.1) omits the type chip, flag age and assignee; changing it changes the spoken text",
-  },
-  {
-    rule: "color-contrast",
-    path: "/items/new",
-    node: "px-select__value--empty",
-    why: "placeholder uses ink-3 (3.9:1) by the design token rule; raising it is a design token change",
-  },
-];
-
 async function scan(page: Page, path: string) {
   // Lazy tabs and panels mark loading with aria-busy, so scan only the settled page.
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
@@ -44,16 +28,11 @@ async function scan(page: Page, path: string) {
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
-  const skip = EXCLUDED.filter((e) => e.path === path);
-  const found = violations
-    .map((v) => ({
-      id: v.id,
-      nodes: v.nodes
-        .filter((n) => !skip.some((e) => e.rule === v.id && n.html.includes(e.node)))
-        .map((n) => `${n.target.join(" ")} ${n.html} :: ${n.failureSummary ?? ""}`),
-    }))
-    .filter((v) => v.nodes.length > 0);
-  expect(found).toEqual([]);
+  const found = violations.map((v) => ({
+    id: v.id,
+    nodes: v.nodes.map((n) => `${n.target.join(" ")} ${n.html} :: ${n.failureSummary ?? ""}`),
+  }));
+  expect(found, path).toEqual([]);
 }
 
 const signIn = async (page: Page, fake: Fake, path: string) => {

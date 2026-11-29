@@ -48,7 +48,7 @@ input.px-select {
   white-space: nowrap;
 }
 .px-select__value--empty {
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 .px-select:disabled .px-select__value {
   color: var(--ink-disabled);
