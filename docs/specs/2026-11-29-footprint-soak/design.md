@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-29T15:22:43Z
-updatedAt: 2026-11-29T22:16:41Z
+updatedAt: 2026-11-30T05:06:05Z
 approvedAt: 2026-11-29T15:31:28Z
 ---
 
@@ -103,6 +103,7 @@ stateDiagram-v2
 - **Purpose:** R1.4, R1.7, R3.1-R3.3, R3.7-R3.9.
 - **Interfaces:**
   - `pub const LIMIT_CPU_PPM: u32 = 1_500` (0.15 % of a core in parts per million), `pub const LIMIT_RSS: u64 = 40 << 20`, `HOLD_SAMPLES: u8 = 2`, `MIN_GAP_MS: u64 = 60_000`, `CLEAR_MS: u64 = 900_000`, `RING: usize = 16` (R3.1: one place).
+    - Amendment 2026-11-30: the human raised the CPU limit to 0.2 % of one core (`LIMIT_CPU_PPM = 2_000`): "Raise the CPU limit to 0.2%. No other changes." Record: [amendment-cpu-limit.md](./amendment-cpu-limit.md).
   - `pub struct Sample { mono_ms: u64, wall: Millis, cpu_ns: Option<u64>, rss: Option<u64> }`.
   - `pub struct Meter` (fixed arrays, no `Vec`): `new(now)`, `due(&self, mono_ms) -> bool`, `push(&mut self, s: Sample, scans: u32) -> Step`, `view(&self) -> View`, `set_idle_allocs(&mut self, n: u32)`.
   - `pub struct Step { offset: u8, changed: bool, events: [Option<Event>; 4] }`; `Event` = `BreachStart(Limit)`, `BreachEnd(Limit)`, `SlowDown(u8)`, `SlowUp(u8)` (log lines R3.5, fixed array, no alloc). `SlowUp(0)` logs `pernixd: footprint normal rate restored`.

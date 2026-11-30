@@ -276,7 +276,7 @@ async fn system_serves_footprint() {
     assert!(f["sampleAgeMs"].is_u64(), "{f}");
     assert_eq!(
         f["limits"],
-        json!({"cpuPpm": 1500, "rssBytes": 41_943_040}),
+        json!({"cpuPpm": 2000, "rssBytes": 41_943_040}),
         "{f}"
     );
     assert!(f["items"].is_u64(), "{f}");

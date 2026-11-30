@@ -12,7 +12,7 @@ const all = (f: Footprint) => [...text(f), footprintReport(f)].join("\n");
 describe("footprintRows", () => {
   test("normal: the DS12 rows, no over text", () => {
     expect(footprintRows(normal)).toEqual([
-      { k: "CPU", v: "0.04 % of a core · target under 0.15 %", over: null },
+      { k: "CPU", v: "0.04 % of a core · target under 0.20 %", over: null },
       { k: "Memory", v: "21 MB · target under 40 MB", over: null },
       { k: "Idle tick", v: "0 allocations", over: null },
       { k: "In memory", v: "174 items · cold scan 38 ms", over: null },
@@ -39,14 +39,14 @@ describe("footprintRows", () => {
 
   test("since start when the CPU span is under 15 min", () => {
     expect(footprintRows({ ...normal, cpuSpanMs: 120_000 })[0].v).toBe(
-      "0.04 % of a core since start · target under 0.15 %",
+      "0.04 % of a core since start · target under 0.20 %",
     );
   });
 
   test("over: breach gives the time, a single over sample says over target", () => {
     expect(footprintRows(slowed)[0]).toEqual({
       k: "CPU",
-      v: "0.21 % of a core · target under 0.15 %",
+      v: "0.21 % of a core · target under 0.20 %",
       over: "Over target since 14:31",
     });
     const rss = footprintRows({ ...normal, rssBytes: 41 * 2 ** 20 })[1];
@@ -99,7 +99,7 @@ describe("footprintReport", () => {
       [
         "",
         "Footprint",
-        "CPU: 0.21 % of a core · target under 0.15 %. Over target since 14:31",
+        "CPU: 0.21 % of a core · target under 0.20 %. Over target since 14:31",
         "Memory: 21 MB · target under 40 MB",
         "Idle tick: 0 allocations",
         "In memory: 174 items · cold scan 38 ms",

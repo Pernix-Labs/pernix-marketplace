@@ -65,6 +65,8 @@ Hash-churn cap raises total 18 B of the 64 B RL2 allowance (coordinator ruling, 
 
 The scripted load holds the 15 min CPU average just above the 0.15 % D9 limit, so the reader stays slowed by design (DQ2, N2). Own vs outside agreement: 30 self-samples each, all ok.
 
+Amendment 2026-11-30: the human raised the CPU limit to 0.2 % of one core (`LIMIT_CPU_PPM = 2_000`): "Raise the CPU limit to 0.2%. No other changes." Record: [amendment-cpu-limit.md](./amendment-cpu-limit.md).
+
 ### 3.3 Top-3 CPU consumers (human request)
 
 One quiet 40 s release run per variant with one activity switched off (scratch patch, not committed). Steady CPU in % of a core.
