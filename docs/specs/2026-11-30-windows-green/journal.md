@@ -109,3 +109,8 @@ run: run_ea93133b11d3
 - 2026-11-30T11:56:10Z verdict — coord 24 APPROVE
 - 2026-11-30T12:34:16Z worker_done — coord 8, sha d62856a0, macOS gate set all green on a27d5ee1 via pnpm.mjs
 - 2026-11-30T12:34:17Z verify-minted — coord 8 round 1, task task_4915366950a7
+- 2026-11-30T12:35:19Z verdict — coord 8 APPROVE
+- 2026-11-30T12:35:19Z note — coord 8 embed row: worktree target/debug web_host and pernix were rebuilt during the run (mtime 14:32/14:33 local), so e2e:daemon used fresh binaries
+- 2026-11-30T13:13:40Z checkpoint — coords 1-8, 10-24 approved; coord 9 (final push, run 5 = 46420070342 on 1ef390d5) running; runs used 5 of 15; next: closeout worker, independent review, gh pr create, PR-head run 6, verdict ask
+- 2026-11-30T13:49:37Z worker_done — coord 9, sha 183f1d08, run 5 46420070342 on 1ef390d5: all 10 jobs green on 3 OS
+- 2026-11-30T13:49:37Z verify-minted — coord 9 round 1, task task_9a73a119d965
