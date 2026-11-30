@@ -18,6 +18,29 @@ No possible security defect in the diag dump (run 46366698824, job 141673963024)
 | 2 | 46388518571 | S `avataraps/spec-windows-green` | `251fc941` | push | tasks 1, 3, 4, 6, 14, 15, 18-22: Linux, macOS, Windows signal |
 | 3 | 46397413969 | S `avataraps/spec-windows-green` | `34cb2f33` | push | tasks 10-13, 16, 17 product-class fixes, `limit.spec.ts:62`, Windows e2e (also carries `bb13ff8c` fmt fix) |
 | 4 | 46406330752 | D `avataraps/spec-windows-green-diag` | `00179b9d` (merge of S `3855c467` into D `7647b2c9`) | push | discovery: every Windows step after fixes (task 24) |
+| 5 | 46420070342 | S `avataraps/spec-windows-green` | `1ef390d5` | push | final head before PR, all three OS (task 9) |
+| 6 | filled at closeout | S `avataraps/spec-windows-green` | PR head | pull_request | PR-head evidence run (closeout) |
+
+Total Build pipeline runs used: 5 of 15 (rows 1-5). Row 6 is the closeout PR run. No rerun was made.
+
+Run 5 jobs (conclusion `success`, 2026-11-30 12:35Z-13:47Z). No artifacts (no e2e failure, so the task 14 upload did not fire).
+
+| job | job_id | conclusion | result |
+|---|---|---|---|
+| check | 141852642286 | success | |
+| cargo (ubuntu-24.04) | 141852642356 | success | |
+| cargo (macos-15) | 141852642350 | success | |
+| cargo (windows-2025) | 141852642174 | success | `cargo test --workspace --locked`: 183 `test result` lines, 1955 passed, 0 failed, 3 ignored. Soak `test soak ... ok`. `--all-features`: 184 lines, 1981 passed, 0 failed, 5 ignored. `pernix-orca --all-features`: 17 lines, 268 passed, 0 failed. Deny `advisories ok, bans ok, licenses ok`, `bans ok`, `bans ok` |
+| web (ubuntu-24.04) | 141852641707 | success | vitest 90 files, 1415 passed; e2e 1392 passed, 94 skipped, 0 flaky |
+| web (macos-15) | 141852642201 | success | vitest 90 files, 1415 passed; e2e 1392 passed, 94 skipped, 0 flaky |
+| web (windows-2025) | 141852642199 | success | vitest 90 files, 1415 passed; e2e 1392 passed, 94 skipped, 0 flaky |
+| embed (ubuntu-24.04) | 141852642193 | success | |
+| embed (macos-15) | 141852642268 | success | |
+| embed (windows-2025) | 141852642470 | success | `e2e:daemon` 12 passed, 1 skipped |
+
+Run 5 failures: none. In run 5, `limit.spec.ts:62` and `:108`, `system.spec.ts:289` and `filters.spec.ts:218` passed on all three web jobs with no flaky retry.
+
+Final PR-head run (pull_request): <filled at closeout>
 
 Run 2 jobs (conclusion `failure`). No test-results artifact was uploaded (the run has no artifacts).
 
@@ -128,7 +151,7 @@ Run 1 jobs. The run conclusion is `success` only because D sets `continue-on-err
 
 Run 1 failures are the U1, U3, U4 and U6 rows below. Cause classes come from the log line and the test source. The ones marked "(confirm)" need W5 triage before a fix is chosen.
 
-## U1-U9
+## U1-U9 (run 1)
 
 | U | step | result |
 |---|---|---|
@@ -201,6 +224,8 @@ test listen::win::tests::ace_dump ... ok
 
 Type 0 is `ACCESS_ALLOWED`. Mask `0x1f01ff` is `FILE_ALL_ACCESS`, and `0x10000000` is `GENERIC_ALL`. File `t` is written by `CliToken::load_or_create`, which goes through `auth::write_private` (temp file and rename).
 
+Foreman ruling msg_bb943f2cc8db (gate gate_ac5132974717) accepted this dump as test fault: every ACE on the pipe, the data dir and both child files is the token user's SID, and the pipe and dir DACLs are protected. Task 6 rewrote the DACL tests after this ruling. Section R1 result has the passing runs.
+
 ## Dist
 
 | target | job_id | result | assets (`ls -l $RUNNER_TEMP/dist`) |
@@ -210,7 +235,7 @@ Type 0 is `ACCESS_ALLOWED`. Mask `0x1f01ff` is `FILE_ALL_ACCESS`, and `0x1000000
 
 No upload, no tag, no release.
 
-Run 4 (run 46406330752):
+Run 4 (run 46406330752, task 24 D re-push, approved by the foreman at the revision-2 gate, msg_ccc60b3f63d7):
 
 | target | job_id | result | assets (`ls -l $RUNNER_TEMP/dist`) |
 |---|---|---|---|
@@ -260,3 +285,108 @@ Task 8 (R6.1). S head `a27d5ee1`, Darwin 27.2.0 (arm64), run on 2026-11-30. Ever
 | embed e2e:daemon | `PERNIX_WEB_HOST=$PWD/target/debug/examples/web_host PERNIX_CLI=$PWD/target/debug/pernix pnpm --dir web run e2e:daemon` | 0 | 5s | 98%; AC attached | 12 passed, 1 skipped (`smoke.spec.ts:51` mobile, by design) |
 
 Failures: none. No rerun was needed.
+
+## F and U items: cause and fix
+
+Each item's Windows proof is in run 4 (D, every step) and run 5 (S, every job green).
+
+| item | cause class | cause | fix commit or result |
+|---|---|---|---|
+| F3 | test | DACL tests matched SDDL text and counted ACEs. The runner user is RID 500 (`LA`) | `9f00fb99` (task 6). Product DACL code unchanged |
+| F4 | test | `blocks.test.ts` compared host-separator paths to `/` literals | `dad42b8c` (task 3) |
+| F5 | test | test-support `Daemon` had no Orca install dir, so the Windows fail-closed rule classified the CLI peer `Unknown` | `4b4676c1` (task 4) |
+| F8 | test | `system.spec.ts:289` synced on the server reply count. `limit.spec.ts:108` was not reproduced | `3297ee89`, `08fe9962` (task 1), table Flakes |
+| U1 | product and test | 15 targets, 47 tests (table W5) | `0237dd05`, `629803ca`, `fda52a5d`, `997574a8`, `c0c15c4a`, `9b6428ff`, `b70300c2`, `6270dcb4`, `da622390`, `e97cf560`, `9f00fb99` |
+| U2 | none | | passed (runs 1, 4, 5) |
+| U3 | product and test | same set as U1 | same commits as U1 |
+| U4 | test | `bell` `cwd_is_root` assumed `/` | `6270dcb4` (task 21) |
+| U5 | none | | passed (runs 1, 4, 5) |
+| U6 | test | F4, and the Windows clipboard returns CRLF (`system.spec.ts:402`). The 16 that did not run are the perf project, which is skipped when desktop or mobile fails | `dad42b8c` (task 3), `7321af26` (task 17) |
+| U7 | test | F5 | `4b4676c1` (task 4). Passed in runs 1 (D5 probe), 2, 3, 4, 5 |
+| U8 | none | child files `f` and `cli.token` hold one inherited owner ACE | passed (ACE dump run 1, R1 test in runs 3, 4, 5) |
+| U9 | none | | passed for both targets (runs 1, 4, section Dist) |
+
+## W5 failures
+
+Verdicts for tasks 10-13 follow foreman ruling msg_bb943f2cc8db (2): name the cause first and state whether it affects a user's Windows machine or only the runner.
+
+| failure (run 1, job 141673963024) | cause | user-machine verdict | fix commit | task |
+|---|---|---|---|---|
+| `pernix-cli --test migrate` 25 tests, `internal: unexpected response from pernixd` | `migrate/mod.rs:326` decoded `/api/system` into the borrowed `SystemStatus`, whose `&str` fields cannot hold JSON-escaped Windows paths | real Windows defect: every `pernix migrate` exited 1 before any write. No half-migration was possible. An audit of every other client decode found no other borrowed site | `0237dd05` | 10 |
+| `pernix-cli --test alloc` 14 allocations over 10 | `conn.rs`: std `File::open` heap-encodes each Windows path (3), plus two `PathBuf` joins for the pipe name (2) | real on every Windows machine: a tiny cost, but over the K18 budget. Windows count 9 after the fix (`hot_path_allocations ... ok` in runs 3, 4, 5) | `629803ca` | 11 |
+| `pernix-engine --test journal` `failed_append_cut_back` | `set_len` on an `append(true)` handle lacks `FILE_WRITE_DATA` on Windows. The error was dropped | real Windows defect, only when a real write fails (disk full, I/O error). Not data loss: `fold_glued` drops the fragment, and load truncates a torn tail. Fix is Windows-only | `fda52a5d` | 12 |
+| `pernix-svc --lib` 4 `capture::tests` | `path_env` applied host `split_paths` and `Path::is_absolute` to a macOS or Linux target | runner-only: the CLI always passes `Os::HOST`. Unix hosts byte-identical | `997574a8` | 13 |
+| `pernix-cli` `commands`, `item_start`, `migrate` (`missing_source_exits_5`, `orca_on_path_never_run`), `system` | argv over the Windows limit, `TMP` not set, `/` in the message (foreman msg_647e3935b93e O1), missing `.exe` suffix on links, unix socket path expected | test | `c0c15c4a` | 18 |
+| `pernix-engine` `limit`, `liveness`, `migrate`, `project` | NTFS name scan order, `LockFileEx` bars reading the held lock, `/` substring matches | test | `b70300c2` | 19 |
+| `pernix-daemon --test actors` `All pipe instances are busy` | the support pipe client did not retry error 231. Product `conn.rs` already retries | test | `9b6428ff` | 20 |
+| `pernix-orca --test bell` `cwd_is_root` | POSIX root assumed | test | `6270dcb4` | 21 |
+| `xtask` `manifest_golden`, `committed_manifest_parses` | `tests/fixtures/release/` checked out CRLF | test | `da622390` | 22 |
+| `pernix-cli --test migrate` `project_dry_run_writes_nothing`, `project_migrate_target_project_and_skips_kept` (run 3, job 141774849659) | `tests/fixtures/migrate/plan.md` checked out CRLF | test | `e97cf560` | 23 |
+| web e2e `system.spec.ts:402` (job 141673963463) | Chromium on Windows writes clipboard text with CRLF | test | `7321af26` | 17 |
+
+## R1 result
+
+`cargo (windows-2025)`, run 5, job 141852642174, in both `cargo test --workspace --locked` and `--all-features`:
+
+```
+test listen::win::tests::pipe_dacl_is_owner_only ... ok
+test listen::win::tests::dir_dacl_is_owner_only_and_inherited ... ok
+test result: ok. 93 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+```
+
+They also passed in run 3 (job 141774849659) and run 4 (job 141805523482). Product DACL code unchanged: every `crates/pernix-api/src/listen.rs` hunk since main `5076f35` is in `mod win { mod tests }` (line 478 and later). `user_sid`, `owner_only_dir` and `create_pipe` are untouched (R1.6). No foreign SID and no unprotected DACL was seen (R1.5).
+
+## Flakes
+
+Failures/runs, local macOS, `--project=desktop --project=mobile`.
+
+Task 1 (`3297ee89`, `08fe9962`). Cause of `system.spec.ts:289`: H1, confirmed by trace. `limit.spec.ts:108` was not reproduced, and foreman msg_2db3d40265c8 ruled O2: no blind fix, `toBeEnabled` diagnostic only, plus the task 14 upload.
+
+| test | project | N=30 | N=30 workers=20 | N=100 | N=100 workers=20 |
+|---|---|---|---|---|---|
+| `system.spec.ts:289` before | desktop | 1/30 | 0/30 | 0/100 | 0/100 |
+| `system.spec.ts:289` before | mobile | 0/30 | 0/30 | 0/100 | 0/100 |
+| `system.spec.ts:289` after | desktop, mobile | 0/30 | 0/30 | 0/100 | 0/100 |
+| `limit.spec.ts:108` before and after | desktop, mobile | 0/30 | 0/30 | 0/100 | 0/100 |
+
+Task 1 verifier, after the fix: 0/30 for each test, project and variant (0/240 in total).
+
+Task 15 (`1e71fcab`), `filters.spec.ts:218` desktop. Cause: the loaded filter bar adds its `/` listener in a Preact effect one frame after commit, so a press in that frame is dropped on a slow runner.
+
+| variant | before | after |
+|---|---|---|
+| repeat-each=30 | 0/30 | 0/30 |
+| repeat-each=30 workers=20 | 0/30 | 0/30 |
+| CDP CPU throttle x6 | 1/10 | |
+| CDP CPU throttle x20 | 6/10 | 0/30 |
+
+After the fix, the whole `filters.spec.ts` ran on both projects: 29 passed, 3 skipped.
+
+Task 16, `limit.spec.ts` whole file (`:62` and `:108`). Not reproduced, so there is no commit. Foreman msg_a6e5f19fb785 ruled O1: `limit.spec.ts:62` stays a known open flake. A recurrence on a PR-head run blocks merge until the human re-runs it and it is traced.
+
+| variant | failures/runs |
+|---|---|
+| repeat-each=20 | 0/240 |
+| repeat-each=20 workers=20 | 0/240 |
+| repeat-each=10 CDP CPU throttle x6 | 0/120 |
+| repeat-each=10 CDP CPU throttle x20 | 0/120 |
+| total | 0/720 |
+
+On CI, all four tests passed with no flaky retry in runs 3, 4 (Windows) and 5 (all three OS).
+
+## Task 23 CRLF reader verdict
+
+Finding for the foreman (msg_ccc60b3f63d7): no defect. A Windows user with `core.autocrlf=true` sees correct headings, values, rulings and report rows, so the fix size is zero. Every migrate reader strips a trailing `\r` per line:
+- `crates/pernix-cli/src/migrate/plan.rs:82-83` (sections, queue, bullets, heading) and `:187-188` (charter `:234`, rulings `:165`, joined with `\n`).
+- `crates/pernix-cli/src/migrate/specs.rs:125` (frontmatter) and `:304-306` (title).
+- `crates/pernix-cli/src/migrate/registry.rs:46-48` (rows).
+- `crates/pernix-rules/src/tasks.rs:92-94` (tasks.md warnings).
+
+Spec doc bodies are copied verbatim, so they keep CRLF. That is content preservation, not a mis-read. No migrate unit test pins CRLF input (optional follow-up).
+
+## Closeout notes
+
+- The D branch `avataraps/spec-windows-green-diag` stays on origin. The human removes it. No agent deletes it.
+- Only a `v*` tag runs `release.yml` `dist`. This spec proved both Windows targets on D (runs 1 and 4). A permanent dist check is a follow-up candidate (DQ1 ruling).
+- `limit.spec.ts:62` is a known open flake (task 16, foreman msg_a6e5f19fb785).
+- Product follow-up candidates from foreman rulings: Windows user messages print the verbatim `\\?\` path prefix (msg_647e3935b93e), and a `/` typed in the frame before the filter bar's listener attaches is lost (task 15).
