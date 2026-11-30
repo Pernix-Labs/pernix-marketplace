@@ -477,7 +477,12 @@ mod win {
     #[cfg(test)]
     mod tests {
         use windows_sys::Win32::Security::Authorization::{
-            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertStringSidToSidW,
+            GetNamedSecurityInfoW,
+        };
+        use windows_sys::Win32::Security::{
+            ACCESS_ALLOWED_ACE, ACE_HEADER, EqualSid, GetAce, GetSecurityDescriptorControl,
+            LookupAccountSidW, PSID, SE_DACL_PRESENT, SE_DACL_PROTECTED,
         };
 
         use super::*;
@@ -520,6 +525,286 @@ mod win {
             // SAFETY: freed once.
             unsafe { LocalFree(s.cast()) };
             out
+        }
+
+        /// One ACE of a DACL (design D3).
+        struct Ace {
+            kind: u8,
+            flags: u8,
+            mask: u32,
+            sid: String,
+            is_user: bool,
+            account: String,
+        }
+
+        struct Dacl {
+            present: bool,
+            protected: bool,
+            aces: Vec<Ace>,
+            sddl: String,
+        }
+
+        /// `S-1-...` of a binary SID, "?" on failure.
+        fn sid_string(sid: PSID) -> String {
+            let mut s: *mut u16 = null_mut();
+            // SAFETY: `sid` valid for the call; `s` LocalAlloc'ed on success.
+            if unsafe { ConvertSidToStringSidW(sid, &raw mut s) } == 0 {
+                return "?".into();
+            }
+            // SAFETY: NUL-terminated wide string.
+            let n = (0..).take_while(|&i| unsafe { *s.add(i) } != 0).count();
+            // SAFETY: `n` u16s readable.
+            let out = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(s, n) });
+            // SAFETY: freed once.
+            unsafe { LocalFree(s.cast()) };
+            out
+        }
+
+        /// `DOMAIN\name` of a SID, "?" on failure.
+        fn account(sid: PSID) -> String {
+            let mut name = [0u16; 256];
+            let mut dom = [0u16; 256];
+            let mut nl = 256u32;
+            let mut dl = 256u32;
+            let mut use_ = 0;
+            // SAFETY: buffers writable for the lengths given.
+            let ok = unsafe {
+                LookupAccountSidW(
+                    std::ptr::null(),
+                    sid,
+                    name.as_mut_ptr(),
+                    &raw mut nl,
+                    dom.as_mut_ptr(),
+                    &raw mut dl,
+                    &raw mut use_,
+                )
+            };
+            if ok == 0 {
+                return format!("? ({})", io::Error::last_os_error());
+            }
+            let n = String::from_utf16_lossy(&name[..nl as usize]);
+            let d = String::from_utf16_lossy(&dom[..dl as usize]);
+            format!(r"{d}\{n}")
+        }
+
+        /// Binary token user SID (LocalAlloc'ed, never freed: test only).
+        fn user_psid() -> PSID {
+            let w = wide(OsStr::new(&user_sid().unwrap()));
+            let mut sid: PSID = null_mut();
+            // SAFETY: `w` NUL-terminated; `sid` LocalAlloc'ed on success.
+            assert_ne!(
+                unsafe { ConvertStringSidToSidW(w.as_ptr(), &raw mut sid) },
+                0,
+                "{}",
+                io::Error::last_os_error()
+            );
+            sid
+        }
+
+        /// SDDL (`D:...`) of a descriptor already read.
+        fn sddl_of(sd: &SecDesc) -> Result<String, String> {
+            let mut s: *mut u16 = null_mut();
+            // SAFETY: valid descriptor; `s` LocalAlloc'ed on success.
+            let ok = unsafe {
+                ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                    sd.0,
+                    SDDL_REVISION_1,
+                    DACL_SECURITY_INFORMATION,
+                    &raw mut s,
+                    null_mut(),
+                )
+            };
+            if ok == 0 {
+                return Err(format!("SDDL: {}", io::Error::last_os_error()));
+            }
+            // SAFETY: NUL-terminated wide string.
+            let n = (0..).take_while(|&i| unsafe { *s.add(i) } != 0).count();
+            // SAFETY: `n` u16s readable.
+            let out = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(s, n) });
+            // SAFETY: freed once.
+            unsafe { LocalFree(s.cast()) };
+            Ok(out)
+        }
+
+        /// Reads the DACL of `path` ACE by ACE (design D3); `Err` names the failed call and OS error.
+        fn dacl_of(path: &Path) -> Result<Dacl, String> {
+            let w = wide(path.as_os_str());
+            let mut sd: PSECURITY_DESCRIPTOR = null_mut();
+            let mut acl: *mut ACL = null_mut();
+            // SAFETY: out pointers valid; `sd` LocalAlloc'ed on success, `acl` points inside it.
+            let rc = unsafe {
+                GetNamedSecurityInfoW(
+                    w.as_ptr(),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION,
+                    null_mut(),
+                    null_mut(),
+                    &raw mut acl,
+                    null_mut(),
+                    &raw mut sd,
+                )
+            };
+            if rc != 0 {
+                return Err(format!(
+                    "GetNamedSecurityInfoW: {}",
+                    io::Error::from_raw_os_error(i32::try_from(rc).unwrap_or(-1))
+                ));
+            }
+            let sd = SecDesc(sd);
+            let (mut ctl, mut rev) = (0u16, 0u32);
+            // SAFETY: valid descriptor.
+            if unsafe { GetSecurityDescriptorControl(sd.0, &raw mut ctl, &raw mut rev) } == 0 {
+                return Err(format!(
+                    "GetSecurityDescriptorControl: {}",
+                    io::Error::last_os_error()
+                ));
+            }
+            let me = user_psid();
+            let mut aces = Vec::new();
+            // SAFETY: `acl` null or valid while `sd` lives.
+            let count = if acl.is_null() {
+                0
+            } else {
+                unsafe { (*acl).AceCount }
+            };
+            for i in 0..u32::from(count) {
+                let mut p: *mut std::ffi::c_void = null_mut();
+                // SAFETY: `i` < AceCount; `p` points inside `acl`.
+                if unsafe { GetAce(acl, i, &raw mut p) } == 0 {
+                    return Err(format!("GetAce {i}: {}", io::Error::last_os_error()));
+                }
+                // SAFETY: every ACE starts with an `ACE_HEADER`.
+                let h = unsafe { &*p.cast::<ACE_HEADER>() };
+                // Types 0-3 (allowed, denied, audit, alarm) share the `ACCESS_ALLOWED_ACE` layout.
+                let (mask, sid, is_user, acct) = if h.AceType <= 3 {
+                    // SAFETY: layout checked by type above.
+                    let a = unsafe { &*p.cast::<ACCESS_ALLOWED_ACE>() };
+                    let sid: PSID = (&raw const a.SidStart).cast_mut().cast();
+                    // SAFETY: both SIDs valid.
+                    let eq = unsafe { EqualSid(sid, me) } != 0;
+                    (a.Mask, sid_string(sid), eq, account(sid))
+                } else {
+                    (0, "?".into(), false, "?".into())
+                };
+                aces.push(Ace {
+                    kind: h.AceType,
+                    flags: h.AceFlags,
+                    mask,
+                    sid,
+                    is_user,
+                    account: acct,
+                });
+            }
+            Ok(Dacl {
+                present: ctl & SE_DACL_PRESENT != 0 && !acl.is_null(),
+                protected: ctl & SE_DACL_PROTECTED != 0,
+                aces,
+                sddl: sddl_of(&sd)?,
+            })
+        }
+
+        fn flag_names(f: u8) -> String {
+            let names = [
+                (0x01, "OI"),
+                (0x02, "CI"),
+                (0x04, "NP"),
+                (0x08, "IO"),
+                (0x10, "ID"),
+            ];
+            let v: Vec<&str> = names
+                .iter()
+                .filter(|(b, _)| f & b != 0)
+                .map(|(_, n)| *n)
+                .collect();
+            if v.is_empty() {
+                "-".into()
+            } else {
+                v.join("|")
+            }
+        }
+
+        fn print_dacl(object: &str, d: &Dacl) {
+            println!(
+                "{object} present={} protected={} sddl={}",
+                d.present, d.protected, d.sddl
+            );
+            for (i, a) in d.aces.iter().enumerate() {
+                println!(
+                    "{object} #{i} type={} flags={} mask=0x{:x} sid={} user={} account={}",
+                    a.kind,
+                    flag_names(a.flags),
+                    a.mask,
+                    a.sid,
+                    a.is_user,
+                    a.account
+                );
+            }
+        }
+
+        struct Fixed;
+
+        impl pernix_engine::Entropy for Fixed {
+            fn fill(&self, buf: &mut [u8]) {
+                buf.fill(7);
+            }
+        }
+
+        /// Prints `object`'s DACL, or its error; `false` on error.
+        fn dump(object: &str, read: Result<Dacl, String>) -> bool {
+            match read {
+                Ok(d) => {
+                    print_dacl(object, &d);
+                    true
+                }
+                Err(e) => {
+                    println!("{object} READ FAILED: {e}");
+                    false
+                }
+            }
+        }
+
+        /// Diag only (D): prints every ACE of pipe, data dir and child files; each object
+        /// independently, fails at the end if any read failed.
+        #[test]
+        fn ace_dump() {
+            let me = user_psid();
+            println!("token user sid={} account={}", sid_string(me), account(me));
+            let mut ok = true;
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async {
+                let name = std::path::PathBuf::from(format!(
+                    r"\\.\pipe\pernix-test-dump-{}",
+                    std::process::id()
+                ));
+                let read = create_pipe(&name, true)
+                    .map_err(|e| format!("create_pipe: {e}"))
+                    .and_then(|_p| dacl_of(&name));
+                ok &= dump("pipe", read);
+            });
+            let d = std::env::temp_dir().join(format!("pernix-dump-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            let made = super::super::owner_only_dir(&d).map_err(|e| format!("owner_only_dir: {e}"));
+            ok &= dump("dir", made.clone().and_then(|()| dacl_of(&d)));
+            let f = d.join("f");
+            let read = made
+                .clone()
+                .and_then(|()| std::fs::write(&f, b"x").map_err(|e| format!("write: {e}")))
+                .and_then(|()| dacl_of(&f));
+            ok &= dump("file f", read);
+            let t = d.join("cli.token");
+            let read = made
+                .and_then(|()| {
+                    crate::auth::CliToken::load_or_create(&super::super::DataDir(d.clone()), &Fixed)
+                        .map(drop)
+                        .map_err(|e| format!("load_or_create: {e}"))
+                })
+                .and_then(|()| dacl_of(&t));
+            ok &= dump("file t (cli.token via write_private)", read);
+            let _ = std::fs::remove_dir_all(&d);
+            assert!(ok, "a DACL read failed; see READ FAILED lines");
         }
 
         #[test]

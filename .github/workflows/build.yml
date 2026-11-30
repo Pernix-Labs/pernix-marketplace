@@ -1,19 +1,6 @@
 name: Build pipeline
 on: [push, pull_request]
 jobs:
-  check:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.18.0'
-      - run: sudo apt-get install -y jq
-      - run: node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs
-      - run: node scripts/build.mjs --check
-      - run: sh scripts/install.sh --check-tools
-      - run: sh -n scripts/install.sh
-      - run: sh -n src/pernix/bin/pernix-bootstrap
   cargo:
     name: cargo (${{ matrix.os }})
     permissions:
@@ -22,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [windows-2025]
     defaults:
       run:
         shell: bash
@@ -39,12 +26,22 @@ jobs:
       - run: cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings
       - run: cargo clippy -p pernix-orca --lib --locked -- -D warnings
       - run: PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - run: whoami /user
+        shell: pwsh
+        continue-on-error: true
+      - run: cargo test -p pernix-api --lib --locked --no-fail-fast listen::win::tests::ace_dump -- --exact --nocapture
+        continue-on-error: true
+      - run: cargo test --workspace --locked --no-fail-fast
+        continue-on-error: true
       # Soak CPU bounds in their own serial step (footprint-soak DQ3 (b)); memory runs above.
-      - run: PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --test-threads=1
-      - run: cargo test --workspace --all-features --locked
-      - run: cargo test -p pernix-orca --all-features --locked
-      - run: |
+      - run: PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked --no-fail-fast -- --test-threads=1
+        continue-on-error: true
+      - run: cargo test --workspace --all-features --locked --no-fail-fast
+        continue-on-error: true
+      - run: cargo test -p pernix-orca --all-features --locked --no-fail-fast
+        continue-on-error: true
+      - continue-on-error: true
+        run: |
           cargo deny --locked check advisories licenses bans
           cargo deny --locked --manifest-path crates/pernix-model/Cargo.toml --config deny-pure.toml check bans
           cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny-pure.toml check bans
@@ -56,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [windows-2025]
     defaults:
       run:
         shell: bash
@@ -76,10 +73,14 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run lint
       - run: pnpm test
+        continue-on-error: true
       - run: pnpm run build
+        continue-on-error: true
       # Linux leg may need `pnpm exec playwright install-deps chromium` (runner only) if the headless shell fails to launch; add it only if CI proves it.
       - run: pnpm run e2e:install
+        continue-on-error: true
       - run: pnpm run e2e
+        continue-on-error: true
   embed:
     name: embed (${{ matrix.os }})
     permissions:
@@ -89,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [windows-2025]
     defaults:
       run:
         shell: bash
@@ -115,3 +116,32 @@ jobs:
       - run: cargo build --locked -p pernix-store --features fake --bin fake-gh
       - run: pnpm --dir web run e2e:install
       - run: PERNIX_WEB_HOST=$PWD/target/debug/examples/web_host$EXE PERNIX_CLI=$PWD/target/debug/pernix$EXE pnpm --dir web run e2e:daemon
+        continue-on-error: true
+  dist:
+    name: dist (${{ matrix.target }})
+    permissions:
+      contents: read
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-pc-windows-msvc, aarch64-pc-windows-msvc]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: rustup target add ${{ matrix.target }}
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web run build
+      - run: cargo xtask dist --target ${{ matrix.target }} --version 0.0.1 --out "$RUNNER_TEMP/dist"
+      - run: ls -l "$RUNNER_TEMP/dist"

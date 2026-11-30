@@ -428,6 +428,8 @@ pub struct Daemon {
     gh_allowed: bool,
     /// `Opts::host`: `None` unless a test sets a machine name.
     pub host: Option<Box<str>>,
+    /// `Opts.engine.orca_install_dir`: an empty scratch dir, so Windows classifies the root-reached test peer `Outside`.
+    pub orca_install_dir: Option<PathBuf>,
     /// Last field: removed after the fake runtime and daemon are gone.
     pub scratch: Scratch,
 }
@@ -447,6 +449,8 @@ impl Daemon {
         seed_matrix(&data, &fixtures);
         let gh_dir = scratch.root.join("gh");
         let github = fake_gh(&gh_dir, GH_FAIL, &scratch.git_env());
+        let orca_install_dir = scratch.root.join("orca-install");
+        std::fs::create_dir_all(&orca_install_dir).expect("orca install dir");
         Daemon {
             clock: Arc::new(TestClock::new()),
             entropy: Arc::new(SeqEntropy::new(0x5eed)),
@@ -465,6 +469,7 @@ impl Daemon {
             gh_dir,
             gh_allowed: false,
             host: None,
+            orca_install_dir: Some(orca_install_dir),
             scratch,
         }
     }
@@ -532,7 +537,7 @@ impl Daemon {
                     cli_env: pernix_orca::CliEnv(cli_env.into_boxed_slice()),
                     timeouts: pernix_orca::Timeouts::default(),
                 },
-                orca_install_dir: None,
+                orca_install_dir: self.orca_install_dir.clone(),
                 clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
                 entropy: Arc::clone(&self.entropy) as Arc<dyn Entropy>,
                 github: Arc::clone(&self.github),
