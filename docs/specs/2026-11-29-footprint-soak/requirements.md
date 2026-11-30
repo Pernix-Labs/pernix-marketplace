@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-29T15:02:06Z
-updatedAt: 2026-11-29T15:31:03Z
+updatedAt: 2026-11-30T05:06:05Z
 approvedAt: 2026-11-29T15:09:32Z
 ---
 
@@ -112,6 +112,7 @@ Source keys: **K** = charter, **PR** = `proposal.md`, **AR** = `research/archite
 #### Acceptance Criteria
 
 1. Limits (Q4): CPU 15 min average over 0.15 % of one core; resident memory over 40 MB. Limits SHALL be constants in one place, served with the footprint.
+   Amendment 2026-11-30: the human raised the CPU limit to 0.2 % of one core (`LIMIT_CPU_PPM = 2_000`): "Raise the CPU limit to 0.2%. No other changes." Record: [amendment-cpu-limit.md](./amendment-cpu-limit.md).
 2. WHEN 2 consecutive samples are over a limit AND both samples were taken after the startup hold (first 2 samples after start and after each cold scan) THEN that limit SHALL enter breach with its start time and peak value.
 3. WHEN 2 consecutive samples are under a breached limit THEN that breach SHALL end; the most recent ended breach per limit (start, end, peak) SHALL stay served until the daemon exits.
 4. The watchdog SHALL NOT exit, restart or signal the daemon, and SHALL NOT raise item flags. Its only action beyond recording is the tier step (R3.7, R3.8).

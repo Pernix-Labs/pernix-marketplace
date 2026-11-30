@@ -336,6 +336,6 @@ fn system_json_footprint() {
     };
     let f = &v["footprint"];
     assert!(f["rssBytes"].is_u64(), "{v}");
-    assert_eq!(f["limits"]["cpuPpm"], 1500, "{f}");
+    assert_eq!(f["limits"]["cpuPpm"], 2000, "{f}");
     assert!(f["items"].is_u64() && f["coldScanMs"].is_u64(), "{f}");
 }

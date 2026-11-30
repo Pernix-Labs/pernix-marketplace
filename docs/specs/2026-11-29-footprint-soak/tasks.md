@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-29T15:35:29Z
-updatedAt: 2026-11-30T03:40:52Z
+updatedAt: 2026-11-30T05:06:05Z
 approvedAt: 2026-11-29T15:37:36Z
 completedAt: 2026-11-30T03:40:52Z
 ---
@@ -74,6 +74,7 @@ No subagents; questions via `orca orchestration ask`. Workers never push, tag or
   - Read first: design.md C1, Architecture state diagram, Data Models (`meter::View`), Error Handling 3, DQ1 ruling; requirements.md R1.4, R1.7, R3.1-R3.9.
   - Steps:
     - Constants in one place: `LIMIT_CPU_PPM = 1_500`, `LIMIT_RSS = 40 << 20`, `HOLD_SAMPLES = 2`, `MIN_GAP_MS = 60_000`, `CLEAR_MS = 900_000`, `RING = 16`, `MAX_SLOW = 5`.
+      - Amendment 2026-11-30: the human raised the CPU limit to 0.2 % of one core (`LIMIT_CPU_PPM = 2_000`): "Raise the CPU limit to 0.2%. No other changes." Record: [amendment-cpu-limit.md](./amendment-cpu-limit.md).
     - `Sample`, `Meter` (fixed arrays, no `Vec`; gap passed in so tests and task 4's seam can shorten it), `due`, `push(s, scans) -> Step`, `view() -> View` (`Copy`, reuses task 1 wire parts `LimitState`, `EndedBreach`, `Slowed`), `set_idle_allocs`. `Step { offset, changed, events: [Option<Event>; 4] }`, `Event` = `BreachStart`, `BreachEnd`, `SlowDown(u8)`, `SlowUp(u8)`.
     - Rules exactly per C1: ppm CPU, `cpu1`, `cpu15` with since-start span, `None` handling (absent never 0, neither over nor under), hold at start and on `scans` change, breach 2 over / end 2 under, last ended breach kept, offset +1 on breach start and per further 15 min (cap 5), -1 per 15 min clear with clock restart, Δwall ≤ 0 keeps previous CPU. Slowed state: 0 -> 1 sets `slowed_since`, clears `restored_at`; further steps and partial restores keep `slowed_since`; k -> 0 clears it and sets `restored_at`.
     - Unit tests (`#[cfg(test)]` in `meter.rs`, injected samples): every case in design Testing Strategy `meter.rs` bullet incl. the slowed-state cases and `SlowUp(0)`.

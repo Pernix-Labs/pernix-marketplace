@@ -904,7 +904,7 @@ mod tests {
         let line = |e| super::FootprintLine(e, &v).to_string();
         assert_eq!(
             line(Event::BreachStart(Limit::Cpu)),
-            "pernixd: footprint CPU over target: 0.33 % of a core, target under 0.15 %"
+            "pernixd: footprint CPU over target: 0.33 % of a core, target under 0.20 %"
         );
         assert_eq!(
             line(Event::BreachStart(Limit::Rss)),

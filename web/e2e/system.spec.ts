@@ -416,7 +416,7 @@ test("footprint footer: DS12 rows below the repos, in the copy report", async ({
   const f = footer(page);
   await expect(f.locator("dt")).toHaveText(["CPU", "Memory", "Idle tick", "In memory"]);
   await expect(f.locator("dd")).toHaveText([
-    "0.04 % of a core · target under 0.15 %",
+    "0.04 % of a core · target under 0.20 %",
     "21 MB · target under 40 MB",
     "0 allocations",
     "174 items · cold scan 38 ms",
@@ -430,7 +430,7 @@ test("footprint footer: DS12 rows below the repos, in the copy report", async ({
   await expect(toast(page)).toContainText("Report copied.");
   // Chromium on Windows turns LF into CRLF on clipboard write. The report itself uses LF.
   const text = (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n");
-  expect(text).toContain("\nFootprint\nCPU: 0.04 % of a core · target under 0.15 %\n");
+  expect(text).toContain("\nFootprint\nCPU: 0.04 % of a core · target under 0.20 %\n");
 });
 
 test("footprint footer absent for a daemon that does not send it", async ({ fake, page }) => {
@@ -442,7 +442,7 @@ test("footprint footer absent for a daemon that does not send it", async ({ fake
 test("footprint footer slowed: caution value with text, slowed line", async ({ fake, page }) => {
   await open(page, fake, systemFootprint("slowed"));
   const cpu = footer(page).locator("dd").first();
-  await expect(cpu).toHaveText("0.21 % of a core · target under 0.15 % · Over target since 14:31");
+  await expect(cpu).toHaveText("0.21 % of a core · target under 0.20 % · Over target since 14:31");
   await expect(cpu).toHaveClass(/px-sys__v--warn/);
   await expect(footer(page).locator(".px-sys__fprate")).toHaveText(SLOWED);
   await expect(page.locator(".px-banner")).toHaveCount(0);
