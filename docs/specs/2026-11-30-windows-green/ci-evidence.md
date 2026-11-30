@@ -16,6 +16,7 @@ No possible security defect in the diag dump (run 46366698824, job 141673963024)
 |---|---|---|---|---|---|
 | 1 | 46366698824 | D `avataraps/spec-windows-green-diag` | `7647b2c9` | push | diag: U1-U9, ACE dump, dist both Windows targets |
 | 2 | 46388518571 | S `avataraps/spec-windows-green` | `251fc941` | push | tasks 1, 3, 4, 6, 14, 15, 18-22: Linux, macOS, Windows signal |
+| 3 | 46397413969 | S `avataraps/spec-windows-green` | `34cb2f33` | push | tasks 10-13, 16, 17 product-class fixes, `limit.spec.ts:62`, Windows e2e (also carries `bb13ff8c` fmt fix) |
 
 Run 2 jobs (conclusion `failure`). No test-results artifact was uploaded (the run has no artifacts).
 
@@ -46,6 +47,40 @@ Run 2 flags:
 - `embed (windows-2025)` `e2e:daemon` passed with 12 passed and 1 skipped (R3.4, job 141744825697).
 - `web (windows-2025)` passed: the F4 `blocks.test.ts` and `system.spec.ts:402` failures from run 1 are gone (job 141744825410).
 - Open on Windows: every U1/U3/U4 cargo row from run 1 is still unverified.
+
+Run 3 jobs (conclusion `failure`). No test-results artifact was uploaded (the run has no artifacts).
+
+| job | job_id | conclusion | failed step | result |
+|---|---|---|---|---|
+| check | 141774849060 | success | none | |
+| cargo (ubuntu-24.04) | 141774849783 | success | none | |
+| cargo (macos-15) | 141774849502 | success | none | |
+| cargo (windows-2025) | 141774849659 | failure | `cargo test --workspace --locked` | fmt and all 5 clippy steps passed. `cargo test` stopped after `pernix-cli --test migrate` (no `--no-fail-fast`). Soak, `--all-features` test, `pernix-orca --all-features` test and deny skipped |
+| web (ubuntu-24.04) | 141774849561 | success | none | e2e 1392 passed, 94 skipped, 0 flaky |
+| web (macos-15) | 141774849391 | success | none | e2e 1392 passed, 94 skipped, 0 flaky |
+| web (windows-2025) | 141774849657 | success | none | e2e 1392 passed, 94 skipped, 0 flaky |
+| embed (ubuntu-24.04) | 141774849592 | success | none | |
+| embed (macos-15) | 141774849559 | success | none | |
+| embed (windows-2025) | 141774849588 | success | none | `e2e:daemon` 12 passed, 1 skipped |
+
+Run 3 product-class results, `cargo (windows-2025)` (job 141774849659):
+- Task 11, `pernix-cli --test alloc`: `test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 80.01s` (`hot_path_allocations ... ok`, `hot_path_uncaptured ... ignored, run by hot_path_allocations without output capture`).
+- Task 10, `pernix-cli --test migrate`: `test result: FAILED. 31 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 59.94s`. The 25 run 1 tests with `internal: unexpected response from pernixd` all passed, and so did `missing_source_exits_5` and `orca_on_path_never_run`. The 2 failures are new and test class (table below).
+- Task 12, `pernix-engine --test journal` `failed_append_cut_back`: did not run on Windows. Cargo stopped at the failing `pernix-cli --test migrate` target. It passed on ubuntu (job 141774849783) and macOS (job 141774849502).
+- Task 13, `pernix-svc` `capture::tests`: did not run on Windows, for the same reason. All 5 (`control_char_dirs_skipped`, `defaults_dropped_and_none`, `order_dedupe_defaults`, `relative_dirs_and_windows_ignored`, `same_output_with_agent_env`) passed on ubuntu and macOS.
+- R1: `listen::win::tests::pipe_dacl_is_owner_only ... ok` and `listen::win::tests::dir_dacl_is_owner_only_and_inherited ... ok` (`pernix-api --lib` `test result: ok. 93 passed`).
+
+Run 3 failures. These are the only failures on any OS.
+
+| job | job_id | step | test | error line | cause |
+|---|---|---|---|---|---|
+| cargo (windows-2025) | 141774849659 | `cargo test --workspace --locked` | `pernix-cli --test migrate` `project_dry_run_writes_nothing` | `migrate.rs:1292` left `["project charter created (plan.md:7-10)"]`, right also has `project ruling created (plan.md:14)` and `(plan.md:16)`; report ends `rulings 0 created` | test: `tests/fixtures/migrate/` is not under an `eol=lf` rule in `.gitattributes`, so `plan.md` checks out CRLF and `human_rulings` (`migrate.rs:1242`) `replace` on `"## Standing rulings\n\n..."` matches nothing |
+| cargo (windows-2025) | 141774849659 | `cargo test --workspace --locked` | `pernix-cli --test migrate` `project_migrate_target_project_and_skips_kept` | `migrate.rs:1381` left `[]`, right `["Remote branches stay.", "Tests use scratch directories only.\n  Continued."]` | test: same CRLF fixture and `human_rulings` replace |
+
+Run 3 flags:
+- Not run on Windows in run 3: every `cargo test` target after `pernix-cli --test migrate`, including the rest of `pernix-cli` (e.g. `system`), `pernix-daemon` (e.g. `actors`), `pernix-engine` (`journal`, `limit`, `liveness`, `migrate`, `project`), `pernix-orca` (`bell`), `pernix-svc` (`capture::tests`) and `xtask`. Their run 1 rows are still unverified on Windows, and so are U2, U3, U4 and U5.
+- Task 16: `limit.spec.ts:62` passed on all three web jobs, with no flaky retry.
+- Task 17: `web (windows-2025)` passed, with 0 failed and 0 did not run, so `system.spec.ts:402` passed and the run 1 "16 did not run" is gone (job 141774849657).
 
 Run 1 jobs. The run conclusion is `success` only because D sets `continue-on-error` on every step listed in design D1. The step outcomes are below.
 
