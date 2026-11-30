@@ -228,3 +228,35 @@ Foreman ruling msg_b53dbb53528d. Read only, not fixed. In both runs, only the `w
 | 46361105472 | web (macos-15) | 141656229598 | `pnpm run e2e` | `[desktop] e2e/filters.spec.ts:218` "focuses search on desktop" | `:224` `expect(locator).toBeFocused() failed`, timeout 5000ms, `getByRole('textbox', { name: 'Search items' })` |
 | 46361105472 | web (ubuntu-24.04) | 141656229778 | `pnpm run e2e` | `[mobile] e2e/limit.spec.ts:108` "refusal actor-not-allowed override reads as the limit seam text (CL18)" | `Test timeout of 30000ms exceeded.` (16 did not run) |
 | 46361099038 | web (macos-15) | 141656208703 | `pnpm run e2e` | `[desktop] e2e/filters.spec.ts:218` "focuses search on desktop" | `:224` `expect(locator).toBeFocused() failed`, timeout 5000ms |
+
+## macOS local run
+
+Task 8 (R6.1). S head `a27d5ee1`, Darwin 27.2.0 (arm64), run on 2026-11-30. Every step ran under `caffeinate -i -s` with a hard `timeout`, a scratch `HOME` and `CARGO_HOME`, `RUSTUP_HOME` pointing at the installed 1.100.0 toolchain, explicit `unset` lines for `CLAUDE_CONFIG_DIR`, every `ORCA_*` var, `SSH_AUTH_SOCK` and `GIT_ASKPASS`, and fakes only (no live Orca). The run started with `cargo fmt --all --check`, then `cargo clean -p` for all 10 workspace members (each exit 0), then `cargo build -p pernix-orca --features fake --bin fake-orca` (0, 3s) and `cargo build -p pernix-store --features fake --bin fake-gh` (0, 13s). pnpm ran as `node <corepack>/pnpm/12.18.0/bin/pnpm.mjs` with `pnpm_config_store_dir` and `pnpm_config_cache_dir` in scratch and `pnpm_config_verify_deps_before_run=false`. `store path` printed the scratch store (`<scratch>/pnpm-store/v11`). `~/Library/pnpm/store/v11/index.db` was `16187392 B, mtime 1795970041` before and after every step, so it stayed unchanged.
+
+| step | command | exit | duration | `pmset -g batt` | result |
+|---|---|---|---|---|---|
+| fmt | `cargo fmt --all --check` | 0 | 3s | 100%; finishing charge | |
+| clippy 1 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | 0 | 20s | 100%; finishing charge | |
+| clippy 2 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | 0 | 22s | 100%; finishing charge | |
+| clippy 3 | `cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings` | 0 | 3s | 100%; finishing charge | |
+| clippy 4 | `cargo clippy -p pernix-orca --lib --locked -- -D warnings` | 0 | 1s | 100%; finishing charge | |
+| clippy 5 | `PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings` | 0 | 2s | 100%; finishing charge | |
+| test | `cargo test --workspace --locked` | 0 | 917s | 100%; finishing charge | 183 `test result` lines, 2164 passed, 0 failed, 5 ignored |
+| soak | `PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --test-threads=1` | 0 | 75s | 100%; finishing charge | `test result: ok. 3 passed; 0 failed` |
+| test all-features | `cargo test --workspace --all-features --locked` | 0 | 915s | 100%; finishing charge | 184 lines, 2190 passed, 0 failed, 7 ignored |
+| test orca | `cargo test -p pernix-orca --all-features --locked` | 0 | 27s | 99%; AC attached | 17 lines, 268 passed, 0 failed |
+| deny 1 | `cargo deny --locked check advisories licenses bans` | 0 | 2s | 99%; AC attached | `advisories ok, bans ok, licenses ok`; `syn` duplicate warning only |
+| deny 2 | `cargo deny --locked --manifest-path crates/pernix-model/Cargo.toml --config deny-pure.toml check bans` | 0 | 0s | 99%; AC attached | `bans ok` |
+| deny 3 | `cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny-pure.toml check bans` | 0 | 0s | 99%; AC attached | `bans ok` |
+| web install | `pnpm --dir web install --frozen-lockfile` | 0 | 10s | 99%; AC attached | |
+| web typecheck | `pnpm --dir web run typecheck` | 0 | 2s | 99%; AC attached | |
+| web lint | `pnpm --dir web run lint` | 0 | 1s | 99%; AC attached | |
+| web test | `pnpm --dir web test` | 0 | 4s | 99%; AC attached | 90 files, 1415 passed |
+| web build | `pnpm --dir web run build` | 0 | 1s | 99%; AC attached | |
+| web e2e:install | `pnpm --dir web run e2e:install` | 0 | 1s | 99%; AC attached | chromium shell already in `web/.cache/ms-playwright` |
+| web e2e | `pnpm --dir web run e2e` | 0 | 167s | 99%; AC attached | 1392 passed, 94 skipped, 0 failed, 0 flaky |
+| embed web_host | `PERNIX_WEB=require cargo build --locked -p pernix-daemon --example web_host` | 0 | 3s | 98%; AC attached | |
+| embed pernix | `cargo build --locked -p pernix-cli --bin pernix` | 0 | 11s | 98%; AC attached | |
+| embed e2e:daemon | `PERNIX_WEB_HOST=$PWD/target/debug/examples/web_host PERNIX_CLI=$PWD/target/debug/pernix pnpm --dir web run e2e:daemon` | 0 | 5s | 98%; AC attached | 12 passed, 1 skipped (`smoke.spec.ts:51` mobile, by design) |
+
+Failures: none. No rerun was needed.
