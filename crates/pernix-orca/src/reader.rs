@@ -26,7 +26,7 @@ pub struct Tick {
     pub state_changed: bool,
 }
 
-/// Counters for the P14 footer. Indexed by `Method::index()`.
+/// Reader counters, read by tests and fixture recording. Indexed by `Method::index()`.
 #[derive(Clone, Debug, Default)]
 pub struct Stats {
     pub cli_spawns: u64,
@@ -472,7 +472,7 @@ impl Reader {
             }
         }
         changed.insert(self.side);
-        // Children actually started this tick (P14 footer); a `CliReply` borrow blocks counting in `fetch`.
+        // Children actually started this tick; a `CliReply` borrow blocks counting in `fetch`.
         self.io.stats.cli_spawns = self.io.cli.spawns;
 
         // `derive` allocates: only when an input moved (R9).
