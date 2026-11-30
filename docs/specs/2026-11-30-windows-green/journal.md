@@ -10,3 +10,30 @@ run: run_ea93133b11d3
 - 2026-11-30T05:59:11Z gate — design.md approve (foreman msg_b563a19302ed; DQ1 one D re-push, no permanent dist job, closeout notes only a tag exercises dist; D5 test proves empty install dir default is test-support only; D7 flake task first, parallel with diag push)
 - 2026-11-30T06:02:53Z gate — ask gate_742b54bb225b on task_46a8b9591b2e (status completed): approve tasks.md?
 - 2026-11-30T06:03:13Z gate — tasks.md approve (foreman msg_873ae2ff11b6; no early push, flake fix travels with this PR; evidence slot granted for task 1 repeat-each, report when done; ask again for task 8)
+- 2026-11-30T06:03:21Z dag-materialized — 9 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_ea93133b11d3/dag-map.json)
+- 2026-11-30T06:03:31Z gate — hold gate_ac5132974717 on task_982973e7c5af coord 6 (status pending): foreman checkpoint on ACE dump (R1 ruling)
+- 2026-11-30T06:04:05Z note — evidence slot granted to coord 1 (foreman msg_873ae2ff11b6); coord 2 told to wait before local cargo
+- 2026-11-30T06:17:00Z gate — ask null on task_1ea4fec061c8 (status dispatched): limit.spec.ts:108 not reproduced, O1 vs O2
+- 2026-11-30T06:17:07Z note — correction: no gate row for the coord 1 ask (gate-create refused while dispatch ctx_b9ad212672a5 active); ask msg_2db3d40265c8 pending
+- 2026-11-30T06:17:28Z decision — coord 1 limit.spec.ts:108: foreman msg_2db3d40265c8 O2 + build.yml upload of Playwright test-results on web/embed e2e failure (if: failure(), upload-artifact at release.yml's pinned sha, retention 7 days); recorded not reproduced 0/260 per project; no blind fix
+- 2026-11-30T06:18:11Z decision — foreman msg_b53dbb53528d: add macOS web e2e filters.spec.ts:218 (toBeFocused on hosted runner) as a cause-first task in the post-coord-2 tasks.md revision; coord 2 lists all non-Windows failures of runs 46361105472, 46361099038
+- 2026-11-30T06:19:20Z note — coord 1: build.yml upload edit refused by worker permission classifier, moved to revision; new flake limit.spec.ts:62 mobile 1/2 whole-file runs, trace lost
+- 2026-11-30T06:19:41Z worker_done — coord 1, sha 08fe9962, system.spec H1 fixed; limit:108 not reproduced 0/260, toBeEnabled added; build.yml upload and limit:62 flake left for revision
+- 2026-11-30T06:19:41Z verify-minted — coord 1 round 1, task task_4cce7ddd4c68
+- 2026-11-30T06:43:00Z note — diag D pushed 7647b2c9, run 46366698824 (ledger row 1); evidence slot moved to coord 1 verifier
+- 2026-11-30T06:45:04Z verdict — coord 1 APPROVE
+- 2026-11-30T06:45:52Z worker_done — coord 3, sha dad42b8c, web tools run from node_modules/.bin, not pnpm
+- 2026-11-30T06:45:53Z verify-minted — coord 3 round 1, task task_bfcd87ae65a6
+- 2026-11-30T06:46:39Z verdict — coord 3 APPROVE
+- 2026-11-30T07:15:26Z worker_done — coord 2, sha fb91d29d, diag run 46366698824: ACE all owner, dist green, 47 Windows test failures
+- 2026-11-30T07:15:26Z verify-minted — coord 2 round 1, task task_381568de5fb3
+- 2026-11-30T07:15:49Z gate — ask msg_bb943f2cc8db for gate_ac5132974717 on task_982973e7c5af (status blocked): ACE dump all owner SID, accept test fault?
+- 2026-11-30T07:16:14Z note — tasks.md -> draft for revision after diag run 1 (D8): W5 failure classes, build.yml upload, macOS filters.spec, limit.spec:62
+- 2026-11-30T07:16:31Z gate — gate_ac5132974717 accept (foreman msg_bb943f2cc8db): ACE dump all owner SID, DACL test fault; coord 6 released per D4 (status pending until coord 2 verify)
+- 2026-11-30T07:17:03Z verdict — coord 2 APPROVE
+- 2026-11-30T07:17:15Z note — coord 6 set ready by hand (dep 2 completed while it was gated) and dispatched
+- 2026-11-30T07:20:08Z worker_done — coord 6, sha 9f00fb99, compiled for Windows, not run; first windows-2025 run confirms
+- 2026-11-30T07:20:08Z verify-minted — coord 6 round 1, task task_2810c9db9697
+- 2026-11-30T07:21:54Z verdict — coord 6 APPROVE
+- 2026-11-30T07:22:21Z gate — ask gate_b9bdc1b5ce55 (msg_b29ae1bd236d) on task_07cc8acf74b1 (status completed): approve tasks.md revision 1?
+- 2026-11-30T07:22:48Z gate — tasks.md revision 1 approve (foreman msg_b29ae1bd236d; slot for 16 on ask; 10/12 real Windows defect -> finding to foreman before fix lands on S unless fix only aligns Windows with macOS/Linux; 20 fix product ERROR_PIPE_BUSY with bounded WaitNamedPipe if missing and tell; 22 check .gitattributes does not rewrite intentional CRLF files)
