@@ -1063,7 +1063,14 @@ impl Journal {
         let len = self.file.metadata()?.len();
         self.write_buf().inspect_err(|_| {
             // Best effort: a fragment left anyway is skipped at load (`fold_glued`).
+            #[cfg(not(windows))]
             let _ = self.file.set_len(len);
+            // A Windows append handle lacks FILE_WRITE_DATA, which `set_len` needs.
+            #[cfg(windows)]
+            let _ = OpenOptions::new()
+                .write(true)
+                .open(&self.path)
+                .and_then(|f| f.set_len(len));
         })
     }
 
