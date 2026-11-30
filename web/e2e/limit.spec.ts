@@ -119,6 +119,8 @@ test.describe("refusals", () => {
     );
     await open(page, fake);
     await field(page).fill("9");
+    // CI timed out here once without a call log; a disabled button now fails by name.
+    await expect(set(page)).toBeEnabled();
     await set(page).click();
     await dialog(page).getByRole("button", { name: "Set limit" }).click();
     await expect(dialog(page).getByRole("alert")).toHaveText(

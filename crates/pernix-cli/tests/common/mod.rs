@@ -436,6 +436,7 @@ pub fn fm_env(d: &Daemon, orca: Option<&Path>) -> Vec<(&'static str, String)> {
     let mut e = claim_env(FM);
     let tmp = d.scratch.root.join("tmp");
     e.push(("TMPDIR", tmp.to_str().expect("utf-8").to_owned()));
+    e.push(("TMP", tmp.to_str().expect("utf-8").to_owned())); // Windows `temp_dir()`
     if let Some(o) = orca {
         e.push(("PERNIX_TEST_ORCA", o.to_str().expect("utf-8").to_owned()));
     }
@@ -828,15 +829,9 @@ pub fn as_env(d: &Daemon, orca: &Path) -> Vec<(&'static str, String)> {
             *v = format!("r1::{WORKTREE}");
         }
     }
-    e.push((
-        "TMPDIR",
-        d.scratch
-            .root
-            .join("tmp")
-            .to_str()
-            .expect("utf-8")
-            .to_owned(),
-    ));
+    let tmp = d.scratch.root.join("tmp");
+    e.push(("TMPDIR", tmp.to_str().expect("utf-8").to_owned()));
+    e.push(("TMP", tmp.to_str().expect("utf-8").to_owned())); // Windows `temp_dir()`
     e.push(("PERNIX_TEST_ORCA", orca.to_str().expect("utf-8").to_owned()));
     e
 }

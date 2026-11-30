@@ -1,5 +1,7 @@
 /crates/** text=auto eol=lf
 /xtask/** text=auto eol=lf
+/tests/** text=auto eol=lf
+/tests/fixtures/release/** text eol=lf
 /web/** text=auto eol=lf
 /.cargo/** text=auto eol=lf
 /Cargo.toml text eol=lf
