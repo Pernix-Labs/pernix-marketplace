@@ -117,3 +117,4 @@ run: run_ea93133b11d3
 - 2026-11-30T13:50:01Z note — closeout worker dispatched (task task_acb3b47cc34d) in parallel with coord 9 verify
 - 2026-11-30T13:50:38Z verdict — coord 9 APPROVE
 - 2026-11-30T13:50:58Z closeout — all 24 coords approved; closeout docs 2cbb5507; runs used 5 of 15
+- 2026-11-30T13:52:14Z note — independent review (code-reviewer agent, wrote none of the changes): no important findings; nits: liveness lock length compare on unix too (rework task_b51f6ed4ab47), conn.rs fallback sets SQOS present on long paths (harmless, not acted), install_dir process tests unix-only (known); evidence :51 -> :52
