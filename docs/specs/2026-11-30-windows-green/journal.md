@@ -103,3 +103,6 @@ run: run_ea93133b11d3
 - 2026-11-30T11:04:26Z dag-materialized — 2 created, 2 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_ea93133b11d3/dag-map.json)
 - 2026-11-30T11:05:33Z worker_done — coord 23, sha e97cf560, CRLF finding: no defect, every migrate reader strips trailing \r
 - 2026-11-30T11:05:33Z verify-minted — coord 23 round 1, task task_bdf8f512cffa
+- 2026-11-30T11:06:17Z verdict — coord 23 APPROVE
+- 2026-11-30T11:54:46Z worker_done — coord 24, sha 5cd48710, run 4 46406330752 on D 00179b9d: all Windows steps green, 0 failures
+- 2026-11-30T11:54:47Z verify-minted — coord 24 round 1, task task_e3b0c599f5c3
