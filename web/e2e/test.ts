@@ -25,6 +25,22 @@ export async function collectErrors(page: Page): Promise<string[]> {
       console.error(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`),
     );
   });
+  // Counts stream chunks the page has read, so advance() never moves the clock past an unread keepalive.
+  await page.addInitScript(() => {
+    const w = window as unknown as { pxReads: number };
+    const read = ReadableStreamDefaultReader.prototype.read;
+    w.pxReads = 0;
+    ReadableStreamDefaultReader.prototype.read = function (this: ReadableStreamDefaultReader) {
+      const p = read.call(this);
+      p.then(
+        (r) => {
+          if (!r.done) w.pxReads++;
+        },
+        () => {},
+      );
+      return p;
+    } as typeof read;
+  });
   return errors;
 }
 
