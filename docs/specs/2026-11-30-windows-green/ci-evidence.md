@@ -386,7 +386,12 @@ Spec doc bodies are copied verbatim, so they keep CRLF. That is content preserva
 
 ## Closeout notes
 
-- The D branch `avataraps/spec-windows-green-diag` stays on origin. The human removes it. No agent deletes it.
-- Only a `v*` tag runs `release.yml` `dist`. This spec proved both Windows targets on D (runs 1 and 4). A permanent dist check is a follow-up candidate (DQ1 ruling).
-- `limit.spec.ts:62` is a known open flake (task 16, foreman msg_a6e5f19fb785).
-- Product follow-up candidates from foreman rulings: Windows user messages print the verbatim `\\?\` path prefix (msg_647e3935b93e), and a `/` typed in the frame before the filter bar's listener attaches is lost (task 15).
+- The D branch `avataraps/spec-windows-green-diag` (origin at `00179b9d`) stays on origin. The human removes it. No agent deletes it.
+- Only a `v*` tag runs `release.yml` `dist`. This spec proved both Windows targets only on D (runs 1 and 4). A permanent dist check is a follow-up candidate (DQ1 ruling msg_b563a19302ed).
+- `limit.spec.ts:62` [mobile] (and `:108`) is a known open flake (task 16, foreman msg_a6e5f19fb785). It did not reproduce locally (0/720). A recurrence on a PR-head run blocks merge until it is re-run and traced.
+- Product follow-up candidates from foreman rulings:
+  - Windows user messages print the verbatim `\\?\` path prefix, in all commands, not only migrate (msg_647e3935b93e).
+  - A `/` typed in the one frame after the board's `FilterBar` loads is lost, because its listener attaches in a `useEffect`. It showed as the macOS e2e race that task 15 fixed in the test.
+  - No migrate unit test pins CRLF input (task 23 finding: the readers already strip CR).
+  - `pernix-cli` `conn.rs` handles `ERROR_PIPE_BUSY` with a bounded sleep-retry. `WaitNamedPipe` would be a refinement (task 20).
+- Tooling: workers repeatedly believed the corepack pnpm 12.18.0 copy was missing. It ships `bin/pnpm.mjs`, not `pnpm.cjs`. Several worker gates ran web tools from `node_modules/.bin`. The task 8 evidence run used `pnpm.mjs`.
