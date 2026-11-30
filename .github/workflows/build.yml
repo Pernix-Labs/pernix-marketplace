@@ -80,6 +80,12 @@ jobs:
       # Linux leg may need `pnpm exec playwright install-deps chromium` (runner only) if the headless shell fails to launch; add it only if CI proves it.
       - run: pnpm run e2e:install
       - run: pnpm run e2e
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-test-results-${{ matrix.os }}
+          path: web/test-results
+          retention-days: 7
   embed:
     name: embed (${{ matrix.os }})
     permissions:
@@ -115,3 +121,9 @@ jobs:
       - run: cargo build --locked -p pernix-store --features fake --bin fake-gh
       - run: pnpm --dir web run e2e:install
       - run: PERNIX_WEB_HOST=$PWD/target/debug/examples/web_host$EXE PERNIX_CLI=$PWD/target/debug/pernix$EXE pnpm --dir web run e2e:daemon
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: embed-test-results-${{ matrix.os }}
+          path: web/test-results
+          retention-days: 7

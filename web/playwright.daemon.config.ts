@@ -10,7 +10,10 @@ export default defineConfig({
   retries: 0,
   use: { headless: true, browserName: "chromium" },
   projects: [
-    { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
+    {
+      name: "desktop",
+      use: { viewport: { width: 1440, height: 900 }, trace: "retain-on-failure" },
+    },
     {
       name: "mobile",
       testIgnore: "bytes.spec.ts",
@@ -19,6 +22,7 @@ export default defineConfig({
         isMobile: true,
         hasTouch: true,
         deviceScaleFactor: 3,
+        trace: "retain-on-failure",
       },
     },
   ],

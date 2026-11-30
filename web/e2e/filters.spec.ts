@@ -218,6 +218,9 @@ test("filters persist across reload", async ({ fake, page }) => {
 test("/ focuses search on desktop", async ({ fake, page }) => {
   test.skip(isMobile(page), "keyboard shortcut is desktop only");
   await ready(page, fake);
+  // The loaded bar's "/" listener is a Preact effect: it runs after rAF then setTimeout.
+  await expectShown(page, TOTAL);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r))));
   const search = page.getByRole("textbox", { name: "Search items" });
   await expect(search).not.toBeFocused();
   await page.keyboard.press("/");

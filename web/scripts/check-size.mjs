@@ -37,7 +37,7 @@ export const ROUTE_CAPS = {
   "/items/:id/attachments/:at": 71340,
   "/items/:id/attachments/:at+note": 76351,
   "/needs-you": 47375,
-  "/project": 53827,
+  "/project": 53833,
   "/system": 52112,
   "/items/:id/assignments": 66465,
 };
@@ -45,6 +45,7 @@ export const ROUTE_CAPS = {
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
 // docs/specs/2026-11-28-project-store task 2 (chunk-hash churn): FormPage.tsx 23704 -> 23709, AssignTab.tsx 9492 -> 9496.
 // docs/specs/2026-11-29-footprint-soak task 6 (footprint footer): SystemPage.tsx 10243 -> 11030; hash churn only: ProjectPage.tsx 12744 -> 12751, CharterEditor.tsx 5209 -> 5212, confirm.tsx 4998 -> 5002.
+// docs/specs/2026-11-30-windows-green (Limit.tsx mount fix, chunk-hash churn): confirm.tsx 5002 -> 5008, ProjectPage.tsx 12751 -> 12756, /project 53827 -> 53833.
 export const CAPS = {
   "src/form/FormPage.tsx": 24118,
   "src/item/ItemPage.tsx": 17400,
@@ -60,12 +61,12 @@ export const CAPS = {
   "src/annotate/NoteEditor.tsx": 7469,
   "src/item/stages.tsx": 4677,
   "src/item/approvals.tsx": 3284,
-  "src/item/confirm.tsx": 5002,
+  "src/item/confirm.tsx": 5008,
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 1228,
   "src/needs/NeedsPage.tsx": 6290,
-  "src/project/ProjectPage.tsx": 12751,
+  "src/project/ProjectPage.tsx": 12756,
   "src/project/CharterEditor.tsx": 5212,
   "src/project/dialogs.tsx": 3511,
   "src/project/History.tsx": 891,

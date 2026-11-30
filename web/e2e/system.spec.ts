@@ -292,12 +292,21 @@ test("poll (design gate ruling): every 5 s while visible and focused; none after
 }) => {
   await open(page, fake, systemHealthy, "installed");
   const reads = () => fake.replies(SYSTEM);
+  // fake.replies counts a reply when sent, but the page arms its next 5 s timer only after it
+  // renders that reply. So each poll serves a new build and the test waits until it is shown.
+  let build = 0;
+  const next = () =>
+    fake.setSystem({ ...systemHealthy, daemon: { ...systemHealthy.daemon, build: `p${++build}` } });
+  const shown = () => expect(kv(page, "Daemon", "Version")).toHaveText(`0.1.0 · p${build}`);
   await expect.poll(reads).toBeGreaterThanOrEqual(1);
   // live.ts reads /api/system once at ready; let that settle before counting.
   await advance(page, fake, 1);
   let n = reads();
+  next();
   await advance(page, fake, 5_000);
   await expect.poll(reads).toBe(n + 1);
+  await shown();
+  next();
   await advance(page, fake, 5_000);
   await expect.poll(reads).toBe(n + 2);
 
@@ -317,8 +326,11 @@ test("poll (design gate ruling): every 5 s while visible and focused; none after
   n = reads();
   await advance(page, fake, 20_000);
   expect(reads()).toBe(n);
+  next();
   await setVisibility("visible");
   await expect.poll(reads).toBe(n + 1);
+  await shown();
+  next();
   await advance(page, fake, 5_000);
   await expect.poll(reads).toBe(n + 2);
 
@@ -416,7 +428,8 @@ test("footprint footer: DS12 rows below the repos, in the copy report", async ({
   expect(box && repos && box.y >= repos.y + repos.height).toBe(true);
   await page.getByRole("button", { name: "Copy report" }).click();
   await expect(toast(page)).toContainText("Report copied.");
-  const text = await page.evaluate(() => navigator.clipboard.readText());
+  // Chromium on Windows turns LF into CRLF on clipboard write. The report itself uses LF.
+  const text = (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n");
   expect(text).toContain("\nFootprint\nCPU: 0.04 % of a core · target under 0.20 %\n");
 });
 

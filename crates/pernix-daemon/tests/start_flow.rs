@@ -206,7 +206,8 @@ async fn liveness_in_item_view() {
         assert!(r.status < 300, "{}", text(&r));
         tokio::time::sleep(Duration::from_millis(50)).await;
         live = item(&h, &id).await["assignments"][0]["liveness"].clone();
-        if live.is_object() {
+        // Before the join runs, the open record already shows `unknown` with no heartbeat.
+        if live["state"] == "working" {
             break;
         }
     }
