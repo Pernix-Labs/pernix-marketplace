@@ -87,3 +87,7 @@ run: run_ea93133b11d3
 - 2026-11-30T08:58:55Z verdict — coord 20 APPROVE
 - 2026-11-30T09:06:27Z worker_done — coord 18, sha c0c15c4a, check (a): 3-byte char body still exercises the over-limit path; (e) cfg(windows) expectation derives the fake's pipe name
 - 2026-11-30T09:06:28Z verify-minted — coord 18 round 1, task task_2cd5753f0e88
+- 2026-11-30T09:13:21Z verdict — coord 18 APPROVE
+- 2026-11-30T09:43:55Z note — run 2 (46388518571): cargo ubuntu+windows failed at cargo fmt --check (crates/pernix-cli/tests/system.rs:295 from c0c15c4a, crates/pernix-daemon/tests/install_dir.rs:39 from 4b4676c1); no cargo tests ran; standards.md gains a fmt rule; one-off fmt worker dispatched
+- 2026-11-30T10:09:25Z worker_done — coord 5, sha 3f695642, run 2 46388518571: cargo red at fmt on all OS (fixed bb13ff8c, unpushed); web+embed green on all OS
+- 2026-11-30T10:09:25Z verify-minted — coord 5 round 1, task task_4aa8a9ddeabb
