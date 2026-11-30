@@ -1411,3 +1411,43 @@ Largest 1 347 584 B. Bound max(2 x 1 347 584 B, 1 MiB) = 2 695 168 B (2.57 MiB),
 - Container `fso1-linux` and volume `fso1-scratch` removed. `docker ps -a` empty, and the sorted `docker volume ls -q` list after equals the list before (90 volumes, `diff` empty).
 - Scratch dir `<S>` (`/tmp/fso1.*`: source, target, cargo home, logs, step scripts) removed after this record was written.
 - The shared cargo target dir was not used and not removed. No `cargo clean` ran. No pnpm ran.
+
+## PR review rerun at fb75bd7
+
+Commit `fb75bd7c` ("test(daemon): soak Linux release short-run growth bound from every recorded run (footprint-soak PR review)"): `GROWTH_SHORT_LINUX_RELEASE = 2 * 2_908_160` B (5.55 MiB), the DQ2 rule over every recorded Linux release short run. The largest is the F1 "post off" run (step 52, 2.77 MiB). Its scratch patch only removed the thread-post load, and unpatched runs show the same one-time steps (1.25-1.54 MiB), so the patch does not cause the step. Under the 6 MiB stop line. Run start 2026-11-30T03:45:00Z, run end 2026-11-30T03:49:11Z (UTC). Evidence slot granted by the foreman via coordinator (task_84d6beb55755) for one Linux release short run. Nothing pushed during the run, no GitHub workflow run.
+
+### Method
+
+As section "Rerun after F1 (warm-up, O1) at 13eca50", with these differences. Scratch `S=$(mktemp -d /tmp/fsr1.XXXXXX)`, `git archive fb75bd7c | tar -x` into `<S>/src` for the macOS gates, and piped into the container for Linux. Container `fsr1-linux`, volume `fsr1-scratch`, same image, user `ci`, toolchain 1.100.0, scratch git repo, `TMPDIR=/scratch/t` on the volume. One script `<S>/run.sh`: one `unset CLAUDE_CONFIG_DIR` line and 30 `unset ORCA_*` lines, then every step under `env -i` as before. Probes: `command -v` empty for orca, gh, claude, agy, opencode, pernix in the container. Power: `pmset -g batt` "55%; AC attached; not charging" at start and end. No pnpm ran.
+
+### Steps
+
+| # | Where | Command | Exit | s |
+|---|---|---|---|---|
+| 10-13 lin-setup | Linux | apt, user `ci`, rustup, `git archive` in, toolchain, scratch git repo, probes | 0 | 48 |
+| 20-build | Linux | as 01-build of the 2398767 rerun, release part plus debug `pernix` | 0 | 119 |
+| 21-lin-release | Linux | `PERNIX_SOAK_CPU=1 cargo test --release --locked -p pernix-daemon --test soak -- --test-threads=1 --nocapture soak --exact` | 0 | 42 |
+| 30-mac-fmt | macOS | `cargo fmt --all --check` | 0 | 2 |
+| 31-mac-clippy-host | macOS | `cargo clippy -p pernix-daemon --all-targets --locked -- -D warnings` | 0 | 16 |
+| 32-mac-clippy-linux | macOS | same, `--target x86_64-unknown-linux-gnu` | 0 | 13 |
+| 33-mac-clippy-win | macOS | same, `--target x86_64-pc-windows-msvc` | 0 | 11 |
+
+### Linux release short run (step 21)
+
+```text
+test soak ... pernix soak report: PASS
+os linux aarch64, profile release, duration 40 s (warm-up end 20.0 s: later of 10 s and the first sample after the first item edit), wall 41.368884977s
+bounds: rss < 40.00 MiB every sample, rss growth <= 5.55 MiB, steady CPU mean <= 0.370 %, last window <= 1.5 x first + 0.010 % (CPU asserted)
+measured: judged window 20.0 s with 2 writes; rss 13.70 MiB at warm-up end, 13.71 MiB at end (growth 0.02 MiB), peak 13.71 MiB; steady CPU mean 0.138 %, first window 0.138 %, last window 0.138 %
+  own rss 7.71 MiB vs outside 0.31 MiB..10.38 MiB (tol 1.04 MiB): ok
+breaches: none
+step-down: none
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 41.43s
+```
+
+Samples (t s, RSS B): 0.1 11358208, 5.1 11415552, 10.1 14225408, 15.2 14254080, 20.1 14360576, 25.1 14360576, 30.1 14376960, 35.2 14381056, 40.1 14381056. A one-time step (+2.68 MiB) fell between 5.1 s and 10.1 s, before the warm-up end, so it is outside the judged growth.
+
+### Cleanup
+
+- Container `fsr1-linux` and volume `fsr1-scratch` removed. `docker ps -a` empty, and the sorted `docker volume ls -q` list after equals the list before (90 volumes, `diff` empty).
+- Scratch dir `<S>` removed. The shared cargo target dir was not used. No `cargo clean` ran.
