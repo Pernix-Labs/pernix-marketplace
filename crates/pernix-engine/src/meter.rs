@@ -3,8 +3,8 @@
 use pernix_model::Millis;
 use pernix_model::wire::{EndedBreach, FootprintLimits, LimitState, Slowed};
 
-/// 0.15 % of one core, in parts per million (R3.1).
-pub const LIMIT_CPU_PPM: u32 = 1_500;
+/// 0.2 % of one core, in parts per million (R3.1; human ruling 2026-11-30, was 0.15 %).
+pub const LIMIT_CPU_PPM: u32 = 2_000;
 /// Resident bytes limit (R3.1).
 pub const LIMIT_RSS: u64 = 40 << 20;
 /// Samples ignored by the watchdog at start and after each cold scan (R3.2).
@@ -515,7 +515,7 @@ mod tests {
         );
         assert_eq!(v.rss_peak_bytes, Some(OVER + 9));
         assert_eq!(v.limits.rss_bytes, 41_943_040);
-        assert_eq!(v.limits.cpu_ppm, 1_500);
+        assert_eq!(v.limits.cpu_ppm, 2_000);
     }
 
     fn cpu(m: u64, total: u64, rss: Option<u64>) -> Sample {
@@ -544,6 +544,34 @@ mod tests {
         assert_eq!(v.cpu.over_since, Some(at(2)));
         assert_eq!(v.cpu.peak, Some(3_333));
         assert_eq!(v.rss.over_since, None);
+    }
+
+    #[test]
+    fn cpu_limit_two_tenths_percent() {
+        // 0.19 % of a core (114 ms per minute) for 20 min: the 15 min average never breaches.
+        let mut m = Meter::new(MIN_GAP_MS);
+        for i in 0..20 {
+            let st = m.push(cpu(i, i * 114_000_000, Some(UNDER)), 0);
+            assert_eq!(st.events, [None; 4], "sample {i}");
+        }
+        let v = m.view();
+        assert_eq!((v.cpu_ppm15, v.cpu_span_ms), (Some(1_900), Some(15 * MIN)));
+        assert_eq!(v.cpu.over_since, None);
+
+        // 0.21 % (126 ms per minute): over at 2 and 3, the second sample over starts the breach.
+        let mut m = Meter::new(MIN_GAP_MS);
+        for i in 0..5 {
+            let st = m.push(cpu(i, i * 126_000_000, Some(UNDER)), 0);
+            let want: &[Event] = if i == 3 {
+                &[Event::BreachStart(Limit::Cpu), Event::SlowDown(1)]
+            } else {
+                &[]
+            };
+            assert_eq!(st.events, ev(want), "sample {i}");
+        }
+        let v = m.view();
+        assert_eq!(v.cpu.over_since, Some(at(2)));
+        assert_eq!(v.cpu.peak, Some(2_100));
     }
 
     #[test]
