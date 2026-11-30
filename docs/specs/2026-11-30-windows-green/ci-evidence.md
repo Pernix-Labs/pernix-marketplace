@@ -15,6 +15,37 @@ No possible security defect in the diag dump (run 46366698824, job 141673963024)
 | # | run_id | branch | sha | trigger | purpose |
 |---|---|---|---|---|---|
 | 1 | 46366698824 | D `avataraps/spec-windows-green-diag` | `7647b2c9` | push | diag: U1-U9, ACE dump, dist both Windows targets |
+| 2 | 46388518571 | S `avataraps/spec-windows-green` | `251fc941` | push | tasks 1, 3, 4, 6, 14, 15, 18-22: Linux, macOS, Windows signal |
+
+Run 2 jobs (conclusion `failure`). No test-results artifact was uploaded (the run has no artifacts).
+
+| job | job_id | conclusion | failed step | result |
+|---|---|---|---|---|
+| check | 141744825000 | success | none | |
+| cargo (ubuntu-24.04) | 141744825548 | failure | `cargo fmt --all --check` | clippy, test, soak and deny skipped |
+| cargo (macos-15) | 141744825492 | failure | `cargo fmt --all --check` | clippy, test, soak and deny skipped |
+| cargo (windows-2025) | 141744825476 | failure | `cargo fmt --all --check` | clippy, test, soak and deny skipped |
+| web (ubuntu-24.04) | 141744825605 | success | none | vitest 1415 passed; e2e 1392 passed, 94 skipped |
+| web (macos-15) | 141744825526 | success | none | vitest 1415 passed; e2e 1392 passed, 94 skipped |
+| web (windows-2025) | 141744825410 | success | none | vitest 1415 passed; e2e 1392 passed, 94 skipped |
+| embed (ubuntu-24.04) | 141744825547 | success | none | |
+| embed (macos-15) | 141744825509 | success | none | |
+| embed (windows-2025) | 141744825697 | success | none | `e2e:daemon` 12 passed, 1 skipped |
+
+Run 2 failures. All three come from one cause, the same in every OS.
+
+| job | job_id | step | file | error | cause |
+|---|---|---|---|---|---|
+| cargo (all three) | 141744825548, 141744825492, 141744825476 | `cargo fmt --all --check` | `crates/pernix-cli/tests/system.rs:295` (task 18), `crates/pernix-daemon/tests/install_dir.rs:39` (task 4) | `Diff in ...` with exit code 1 | test: rustfmt was not run on the task commits. Fixed after this run by `bb13ff8c`, which was not pushed |
+
+Run 2 flags:
+- R8.2: `pipe_dacl_is_owner_only` and `dir_dacl_is_owner_only_and_inherited` did not run, because `cargo test` was skipped in `cargo (windows-2025)` (job 141744825476). R1 is still open, and nothing showed a foreign SID or an unprotected DACL (R1.5).
+- R6.3: Linux and macOS cargo did not reach tests. No web or embed regression showed on Linux or macOS.
+- `web (macos-15)` `filters.spec.ts:218` passed: no failure and no flaky retry in e2e (job 141744825526).
+- `web (ubuntu-24.04)` e2e passed with 0 failed and 0 did not run, so `limit.spec.ts:108` passed (job 141744825605).
+- `embed (windows-2025)` `e2e:daemon` passed with 12 passed and 1 skipped (R3.4, job 141744825697).
+- `web (windows-2025)` passed: the F4 `blocks.test.ts` and `system.spec.ts:402` failures from run 1 are gone (job 141744825410).
+- Open on Windows: every U1/U3/U4 cargo row from run 1 is still unverified.
 
 Run 1 jobs. The run conclusion is `success` only because D sets `continue-on-error` on every step listed in design D1. The step outcomes are below.
 
