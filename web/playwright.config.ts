@@ -14,7 +14,7 @@ export default defineConfig({
     permissions: ["clipboard-read", "clipboard-write"],
   },
   projects: [
-    { name: "desktop", use: desktop, testIgnore: perf },
+    { name: "desktop", use: { ...desktop, trace: "retain-on-failure" }, testIgnore: perf },
     {
       name: "mobile",
       testIgnore: perf,
@@ -23,6 +23,7 @@ export default defineConfig({
         isMobile: true,
         hasTouch: true,
         deviceScaleFactor: 3,
+        trace: "retain-on-failure",
       },
     },
     {
