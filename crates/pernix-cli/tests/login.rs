@@ -69,6 +69,7 @@ fn unbound(tag: &str) -> (Daemon, PathBuf, PathBuf) {
     d.start();
     let fakes = d.scratch.root.join("fakes");
     common::fakes(&fakes, &["gh", "git"]);
+    common::wait_repo(&d, &fakes, REPO);
     (d, fakes, main)
 }
 
