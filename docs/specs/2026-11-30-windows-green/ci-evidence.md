@@ -17,6 +17,7 @@ No possible security defect in the diag dump (run 46366698824, job 141673963024)
 | 1 | 46366698824 | D `avataraps/spec-windows-green-diag` | `7647b2c9` | push | diag: U1-U9, ACE dump, dist both Windows targets |
 | 2 | 46388518571 | S `avataraps/spec-windows-green` | `251fc941` | push | tasks 1, 3, 4, 6, 14, 15, 18-22: Linux, macOS, Windows signal |
 | 3 | 46397413969 | S `avataraps/spec-windows-green` | `34cb2f33` | push | tasks 10-13, 16, 17 product-class fixes, `limit.spec.ts:62`, Windows e2e (also carries `bb13ff8c` fmt fix) |
+| 4 | 46406330752 | D `avataraps/spec-windows-green-diag` | `00179b9d` (merge of S `3855c467` into D `7647b2c9`) | push | discovery: every Windows step after fixes (task 24) |
 
 Run 2 jobs (conclusion `failure`). No test-results artifact was uploaded (the run has no artifacts).
 
@@ -81,6 +82,39 @@ Run 3 flags:
 - Not run on Windows in run 3: every `cargo test` target after `pernix-cli --test migrate`, including the rest of `pernix-cli` (e.g. `system`), `pernix-daemon` (e.g. `actors`), `pernix-engine` (`journal`, `limit`, `liveness`, `migrate`, `project`), `pernix-orca` (`bell`), `pernix-svc` (`capture::tests`) and `xtask`. Their run 1 rows are still unverified on Windows, and so are U2, U3, U4 and U5.
 - Task 16: `limit.spec.ts:62` passed on all three web jobs, with no flaky retry.
 - Task 17: `web (windows-2025)` passed, with 0 failed and 0 did not run, so `system.spec.ts:402` passed and the run 1 "16 did not run" is gone (job 141774849657).
+
+Run 4 (D, task 24). D's tree is S `3855c467` plus only D's `build.yml` diag edits (`git diff 3855c467 00179b9d --stat`: `build.yml` only). `ace_dump` and its step were dropped: D's test needs a `Result`-returning `dacl_of` and a `dump` helper, so it does not compile over S's walker with name changes alone (R1 passed in run 3). `support/mod.rs` and `listen.rs` are S's files. The run conclusion is `success` only because of `continue-on-error`. The step outcomes below come from the job logs (no `##[error]` line in any job).
+
+| job | job_id | conclusion | step outcomes |
+|---|---|---|---|
+| cargo (windows-2025) | 141805523482 | success | fmt, 5 clippy steps, `whoami /user`, U1, U2, U3, U4, U5 all passed |
+| web (windows-2025) | 141805523952 | success | `pnpm test` 90 files, 1415 passed; build and `e2e:install` passed; e2e 1392 passed, 94 skipped, 0 flaky |
+| embed (windows-2025) | 141805524001 | success | `e2e:daemon` 12 passed, 1 skipped |
+| dist (x86_64-pc-windows-msvc) | 141805523915 | success | passed (section Dist) |
+| dist (aarch64-pc-windows-msvc) | 141805524141 | success | passed (section Dist) |
+
+Run 4 failures: none. Every `test result` line in the cargo job is `ok` with `0 failed`.
+
+Run 4 U results, `cargo (windows-2025)` (job 141805523482):
+- U1 `cargo test --workspace --locked --no-fail-fast`: 183 targets, 1955 passed, 0 failed, 3 ignored.
+- U2 `PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak`: `test soak ... ok`, `test result: ok. 1 passed; 0 failed`.
+- U3 `cargo test --workspace --all-features --locked --no-fail-fast`: 184 targets, 1981 passed, 0 failed, 5 ignored.
+- U4 `cargo test -p pernix-orca --all-features --locked --no-fail-fast`: 17 targets, 268 passed, 0 failed.
+- U5 `cargo deny` (3 commands): `advisories ok, bans ok, licenses ok`, `bans ok`, `bans ok`; `syn` duplicate warning only.
+- `whoami /user`: `runnervmop6rv\runneradmin S-1-5-21-2315611937-1800655502-2561009274-500`, the same SID as run 1.
+
+Run 4 per-task results on Windows, U1 step (job 141805523482):
+- Task 23, `pernix-cli --test migrate`: `test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 50.79s` (`project_dry_run_writes_nothing ... ok`, `project_migrate_target_project_and_skips_kept ... ok`).
+- Task 10, the same target: `missing_source_exits_5 ... ok`, `orca_on_path_never_run ... ok`.
+- Task 11, `pernix-cli --test alloc`: `test result: ok. 5 passed; 0 failed; 1 ignored` (`hot_path_allocations ... ok`).
+- Task 18, `pernix-cli --test commands`: `test result: ok. 17 passed; 0 failed` (`inline_body_over_the_limit_is_too_large_before_sending ... ok`). `--test item_start`: `test result: ok. 28 passed; 0 failed` (`worker_start_argv_from_matrix ... ok`). `--test system`: `test result: ok. 7 passed; 0 failed` (`system_json_new_fields ... ok`).
+- Task 20, `pernix-daemon --test actors`: `test result: ok. 7 passed; 0 failed` (`claim_rules_reasons_read_now_and_foreman ... ok`).
+- Task 12, `pernix-engine --test journal`: `test result: ok. 15 passed; 0 failed` (`failed_append_cut_back ... ok`).
+- Task 19, `pernix-engine --test limit`: `test result: ok. 7 passed; 0 failed` (`boot_planned_before_open_is_capacity_blocked ... ok`). `--test liveness`: `test result: ok. 13 passed; 0 failed` (`observations_write_nothing ... ok`). `--test migrate`: `test result: ok. 40 passed; 0 failed` (`migrate_stores_no_own_auto_values ... ok`). `--test project`: `test result: ok. 29 passed; 0 failed` (`write_fans_out_own_login_only ... ok`).
+- Task 21, `pernix-orca --test bell`: `test result: ok. 12 passed; 0 failed` (`cwd_is_root ... ok`). Also passed in U4.
+- Task 13, `pernix-svc --lib`: `test result: ok. 33 passed; 0 failed` (all 5 `capture::tests` ok).
+- Task 22, `xtask --bin xtask`: `test result: ok. 24 passed; 0 failed` (`release::tests::manifest_golden ... ok`, `tests::committed_manifest_parses ... ok`).
+- R8.2, `pernix-api --lib`: `test result: ok. 93 passed; 0 failed` (`listen::win::tests::pipe_dacl_is_owner_only ... ok`, `listen::win::tests::dir_dacl_is_owner_only_and_inherited ... ok`, in U1 and U3). No foreign SID and no unprotected DACL (R1.5).
 
 Run 1 jobs. The run conclusion is `success` only because D sets `continue-on-error` on every step listed in design D1. The step outcomes are below.
 
@@ -173,6 +207,15 @@ Type 0 is `ACCESS_ALLOWED`. Mask `0x1f01ff` is `FILE_ALL_ACCESS`, and `0x1000000
 |---|---|---|---|
 | x86_64-pc-windows-msvc | 141673963411 | passed (release build 3m 30s) | `pernix-0.0.1-x86_64-pc-windows-msvc.exe` (3974656 B), `pernixd-0.0.1-x86_64-pc-windows-msvc.exe` (6609408 B) |
 | aarch64-pc-windows-msvc | 141673963549 | passed (release build 3m 42s) | `pernix-0.0.1-aarch64-pc-windows-msvc.exe` (3316736 B), `pernixd-0.0.1-aarch64-pc-windows-msvc.exe` (5928448 B) |
+
+No upload, no tag, no release.
+
+Run 4 (run 46406330752):
+
+| target | job_id | result | assets (`ls -l $RUNNER_TEMP/dist`) |
+|---|---|---|---|
+| x86_64-pc-windows-msvc | 141805523915 | passed (release build 3m 26s) | `pernix-0.0.1-x86_64-pc-windows-msvc.exe` (3873792 B), `pernixd-0.0.1-x86_64-pc-windows-msvc.exe` (6609408 B) |
+| aarch64-pc-windows-msvc | 141805524141 | passed (release build 2m 33s) | `pernix-0.0.1-aarch64-pc-windows-msvc.exe` (3233792 B), `pernixd-0.0.1-aarch64-pc-windows-msvc.exe` (5928448 B) |
 
 No upload, no tag, no release.
 
