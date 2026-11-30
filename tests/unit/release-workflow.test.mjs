@@ -14,6 +14,8 @@ const lines = text.split('\n')
 // Built from parts so this file never holds the literals it scans for.
 const OLD_HOST = ['pernix' + '-releases', 'PERNIX_RELEASES' + '_TOKEN']
 const URL_PATH = '/releases/' + 'download/'
+// A secret reference in dot or bracket form: secrets.X, secrets['X'], secrets["X"].
+const SECRET = /\bsecrets\s*[.[]/
 const ALLOWED = [
   'actions/checkout',
   'actions/upload-artifact',
@@ -131,7 +133,7 @@ test('every job has timeout-minutes', () => {
   }
 })
 
-test('permissions read only', () => {
+test('top level contents: read, publish exactly contents: write, one GITHUB_TOKEN', () => {
   // Top level stays read; only publish widens to contents: write (ruling 2026-11-30).
   const p = lines.filter((l) => /^\s*permissions:/.test(l))
   assert.deepEqual(p, ['permissions:', '    permissions:'])
@@ -139,10 +141,12 @@ test('permissions read only', () => {
   const pub = jobs().get('publish')
   const at = pub.indexOf('    permissions:')
   assert.ok(at >= 0, 'publish lacks permissions')
-  assert.equal(pub[at + 1], '      contents: write')
-  assert.ok(!/^ {6}\S/.test(pub[at + 2] ?? ''), 'publish permissions hold more than contents: write')
+  // The block runs until the next non-blank line at job-key indent; blank lines do not end it.
+  const end = pub.findIndex((l, i) => i > at && l.trim() && indent(l) <= 4)
+  const perms = pub.slice(at + 1, end < 0 ? undefined : end).filter((l) => l.trim())
+  assert.deepEqual(perms, ['      contents: write'], 'publish permissions must be exactly contents: write')
   // The built-in token appears once, as GH_TOKEN on the gh release step.
-  const tok = lines.filter((l) => l.includes('secrets.'))
+  const tok = lines.filter((l) => SECRET.test(l))
   assert.deepEqual(tok.map((l) => l.trim()), ['GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}'])
   const i = lines.indexOf(tok[0])
   assert.ok(lines[i - 1].trim() === 'env:' && lines[i - 2].includes('run: gh release create '))
@@ -221,7 +225,7 @@ test('bootstrap_scan ps1', () => {
 const needs = (body) => body.find((l) => /^ {4}needs: /.test(l))?.trim().slice('needs: '.length)
 
 test('token only in a job without checkout or cargo', () => {
-  const holders = [...jobs()].filter(([, body]) => body.some((l) => l.includes('secrets.')))
+  const holders = [...jobs()].filter(([, body]) => body.some((l) => SECRET.test(l)))
   assert.deepEqual(holders.map(([n]) => n), ['publish'])
   const body = holders[0][1].join('\n')
   for (const bad of ['actions/checkout', 'cargo', 'rustup']) assert.ok(!body.includes(bad), `publish names ${bad}`)
