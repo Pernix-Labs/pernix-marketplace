@@ -1,7 +1,5 @@
 Record of shipped state against [requirements.md](./requirements.md) and [design.md](./design.md) (approved, frozen). Where they differ, this file describes what shipped.
 
-Amendment 2026-11-30: the human raised the CPU limit to 0.2 % of one core (`LIMIT_CPU_PPM = 2_000`): "Raise the CPU limit to 0.2%. No other changes." Record: [amendment-cpu-limit.md](./amendment-cpu-limit.md).
-
 # Closeout: 2026-11-29-footprint-soak
 
 Spec branch head at closeout: `500592a3`. Base: main `22f31b7`. Sources: requirements.md, design.md, [review.md](./review.md) (rounds 1-3), [evidence-local.md](./evidence-local.md), [journal.md](./journal.md) (gate and note lines), `git log 22f31b7..500592a3` commit bodies.
@@ -66,6 +64,8 @@ Hash-churn cap raises total 18 B of the 64 B RL2 allowance (coordinator ruling, 
 | RSS breach | none | none |
 
 The scripted load holds the 15 min CPU average just above the 0.15 % D9 limit, so the reader stays slowed by design (DQ2, N2). Own vs outside agreement: 30 self-samples each, all ok.
+
+Amendment 2026-11-30: the human raised the CPU limit to 0.2 % of one core (`LIMIT_CPU_PPM = 2_000`): "Raise the CPU limit to 0.2%. No other changes." Record: [amendment-cpu-limit.md](./amendment-cpu-limit.md).
 
 ### 3.3 Top-3 CPU consumers (human request)
 

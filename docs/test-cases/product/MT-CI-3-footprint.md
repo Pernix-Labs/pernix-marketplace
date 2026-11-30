@@ -41,8 +41,8 @@ Activity Monitor (CPU tab, "CPU Time" and "Memory" columns for `pernixd`) may be
 
 ## Expected
 
-- `ps` `time` at step 5 minus step 3: under 1.35 s (daemon only).
-- `/usr/bin/time` `user` + `sys` minus the startup cost (the step 3 `time` value): under 1.35 s (daemon + `gh` children, includes the minutes before t0 only through that subtraction).
+- `ps` `time` at step 5 minus step 3: under 1.8 s (daemon only).
+- `/usr/bin/time` `user` + `sys` minus the startup cost (the step 3 `time` value): under 1.8 s (daemon + `gh` children, includes the minutes before t0 only through that subtraction).
 - `rss` at steps 3 and 5: under 40 960 KB.
 
 Any number over budget fails the case.
