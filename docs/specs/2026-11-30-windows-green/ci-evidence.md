@@ -282,7 +282,7 @@ Task 8 (R6.1). S head `a27d5ee1`, Darwin 27.2.0 (arm64), run on 2026-11-30. Ever
 | web e2e | `pnpm --dir web run e2e` | 0 | 167s | 99%; AC attached | 1392 passed, 94 skipped, 0 failed, 0 flaky |
 | embed web_host | `PERNIX_WEB=require cargo build --locked -p pernix-daemon --example web_host` | 0 | 3s | 98%; AC attached | |
 | embed pernix | `cargo build --locked -p pernix-cli --bin pernix` | 0 | 11s | 98%; AC attached | |
-| embed e2e:daemon | `PERNIX_WEB_HOST=$PWD/target/debug/examples/web_host PERNIX_CLI=$PWD/target/debug/pernix pnpm --dir web run e2e:daemon` | 0 | 5s | 98%; AC attached | 12 passed, 1 skipped (`smoke.spec.ts:51` mobile, by design) |
+| embed e2e:daemon | `PERNIX_WEB_HOST=$PWD/target/debug/examples/web_host PERNIX_CLI=$PWD/target/debug/pernix pnpm --dir web run e2e:daemon` | 0 | 5s | 98%; AC attached | 12 passed, 1 skipped (`smoke.spec.ts:52` mobile, by design) |
 
 Failures: none. No rerun was needed.
 
