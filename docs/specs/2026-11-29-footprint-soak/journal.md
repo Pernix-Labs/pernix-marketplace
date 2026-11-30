@@ -109,3 +109,7 @@ run: run_011d1b431f25
 - 2026-11-30T03:37:03Z note — closeout worker task_95fad08f0fa5 ctx_e2705491c704
 - 2026-11-30T03:40:52Z closeout — closeout.md 7222039a; completedAt 2026-11-30T03:40:52Z
 - 2026-11-30T03:41:12Z gate — ask gate_a56b66c9f02d on task_95fad08f0fa5 (status completed): PR verdict
+- 2026-11-30T03:43:16Z gate — PR #44 review-comments: Linux release short bound from largest recorded step 2.77 MiB -> 5.54 MiB (or keep 2.57 with reason if variant patch could cause the step); fix 'human ruling' -> foreman ruling in evidence-local.md
+- 2026-11-30T03:43:20Z note — PR rework task_84d6beb55755 ctx_e99c12f0f4c3
+- 2026-11-30T03:50:12Z note — PR rework fb75bd7c 9910bd50: Linux release short bound 5.55 MiB (2 x 2 908 160 B), foreman-ruling wording
+- 2026-11-30T03:50:12Z gate — ask gate_169c178f7c8d on task_95fad08f0fa5 (status completed): PR updated verdict
