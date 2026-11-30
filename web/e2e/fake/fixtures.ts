@@ -1774,7 +1774,7 @@ const fpNormal = {
   rssBytes: 21 * 2 ** 20,
   rssPeakBytes: 22 * 2 ** 20,
   sampleAgeMs: 12_000,
-  limits: { cpuPpm: 1500, rssBytes: 40 * 2 ** 20 },
+  limits: { cpuPpm: 2000, rssBytes: 40 * 2 ** 20 },
   cpu: {},
   rss: {},
   idleTickAllocs: 0,
