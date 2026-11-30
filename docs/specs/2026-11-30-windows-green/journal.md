@@ -106,3 +106,6 @@ run: run_ea93133b11d3
 - 2026-11-30T11:06:17Z verdict — coord 23 APPROVE
 - 2026-11-30T11:54:46Z worker_done — coord 24, sha 5cd48710, run 4 46406330752 on D 00179b9d: all Windows steps green, 0 failures
 - 2026-11-30T11:54:47Z verify-minted — coord 24 round 1, task task_e3b0c599f5c3
+- 2026-11-30T11:56:10Z verdict — coord 24 APPROVE
+- 2026-11-30T12:34:16Z worker_done — coord 8, sha d62856a0, macOS gate set all green on a27d5ee1 via pnpm.mjs
+- 2026-11-30T12:34:17Z verify-minted — coord 8 round 1, task task_4915366950a7
