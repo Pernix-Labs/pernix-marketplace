@@ -108,3 +108,4 @@ run: run_011d1b431f25
 - 2026-11-30T03:36:42Z note — all coords approved; closeout next; verify 9 r2 note: Linux release short bound 2.57 MiB excludes failing run1 (would give 3.02 MiB) and earlier 2.66 MiB step -> local-only flake risk, closeout + PR ask
 - 2026-11-30T03:37:03Z note — closeout worker task_95fad08f0fa5 ctx_e2705491c704
 - 2026-11-30T03:40:52Z closeout — closeout.md 7222039a; completedAt 2026-11-30T03:40:52Z
+- 2026-11-30T03:41:12Z gate — ask gate_a56b66c9f02d on task_95fad08f0fa5 (status completed): PR verdict
