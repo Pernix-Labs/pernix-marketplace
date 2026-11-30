@@ -39,7 +39,10 @@ fn scratch_default_is_test_support_only() {
     let d = Daemon::new("inst-default");
     let dir = d.orca_install_dir.as_deref().expect("support default");
     assert_eq!(dir, d.scratch.root.join("orca-install"));
-    assert!(std::fs::read_dir(dir).expect("dir").next().is_none(), "empty");
+    assert!(
+        std::fs::read_dir(dir).expect("dir").next().is_none(),
+        "empty"
+    );
     // The `pernixd` bin is `src/main.rs` alone; it never names test support.
     assert!(!include_str!("../src/main.rs").contains("support"));
 }

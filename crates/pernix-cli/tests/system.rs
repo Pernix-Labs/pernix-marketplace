@@ -295,7 +295,12 @@ fn system_json_new_fields() {
     #[cfg(windows)]
     let want = std::path::PathBuf::from(format!(
         r"\\.\pipe\{}",
-        d.fake.user_data_dir().file_name().unwrap().to_str().unwrap()
+        d.fake
+            .user_data_dir()
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
     ));
     let t0 = Instant::now();
     let v = loop {
