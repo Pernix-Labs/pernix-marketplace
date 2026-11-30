@@ -2020,7 +2020,7 @@ fn footprint(slowed: Option<Slowed>, restored_at: Option<Millis>) -> Footprint {
         rss_peak_bytes: Some(31_000_000),
         sample_age_ms: Some(7),
         limits: FootprintLimits {
-            cpu_ppm: 1500,
+            cpu_ppm: 2000,
             rss_bytes: 41_943_040,
         },
         cpu: LimitState {
@@ -2094,7 +2094,7 @@ fn footprint_old_bodies_decode() {
         })
         .unwrap();
         assert!(
-            json.contains(r#","footprint":{"cpuPpm15":1200,"cpuSpanMs":900000,"cpuPpm1":800,"rssBytes":30000000,"rssPeakBytes":31000000,"sampleAgeMs":7,"limits":{"cpuPpm":1500,"rssBytes":41943040},"cpu":{"overSince":3,"peak":2000},"rss":{"last":{"start":1,"end":2,"peak":42000000}},"idleTickAllocs":0,"items":9,"coldScanMs":12,"#),
+            json.contains(r#","footprint":{"cpuPpm15":1200,"cpuSpanMs":900000,"cpuPpm1":800,"rssBytes":30000000,"rssPeakBytes":31000000,"sampleAgeMs":7,"limits":{"cpuPpm":2000,"rssBytes":41943040},"cpu":{"overSince":3,"peak":2000},"rss":{"last":{"start":1,"end":2,"peak":42000000}},"idleTickAllocs":0,"items":9,"coldScanMs":12,"#),
             "{json}"
         );
         assert!(json.ends_with(tail), "{json}");

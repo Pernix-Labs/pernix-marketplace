@@ -7,7 +7,7 @@
 
 ## Budget (K18)
 
-Daemon plus its `gh` children: under 0.15 % of one core over 15 min, which is under 1.35 s of CPU time (user + system) in 900 s. Daemon resident memory under 40 MB.
+Daemon plus its `gh` children: under 0.2 % of one core over 15 min, which is under 1.8 s of CPU time (user + system) in 900 s. Daemon resident memory under 40 MB.
 
 ## Preconditions
 

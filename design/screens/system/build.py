@@ -652,7 +652,7 @@ def footprint(parent, mobile=False):
           pad=[12, 16, 12, 16], sh="fill", fill="surface-inset", stroke="border", r=8, wrap=not mobile,
           cgap=6 if not mobile else None)
     T(f, "Footprint", "eyebrow-10", "ink-2")
-    for k, v in (("CPU", "0.04 % of a core · target under 0.15 %"), ("Memory", "21 MB · target under 40 MB"),
+    for k, v in (("CPU", "0.04 % of a core · target under 0.20 %"), ("Memory", "21 MB · target under 40 MB"),
                  ("Idle tick", "0 allocations"), ("In memory", "174 items · cold scan 38 ms")):
         r = F(f, k, d="h", gap=6, cross="center")
         T(r, k, "caption-12", "ink-2")
@@ -828,7 +828,7 @@ def system_page():
                              "Copy report copies this page as text for a bug report. It holds no secrets: no "
                              "tokens and no cookie."]),
         ("Rules", ["Refreshes every 5 s while open, never in the background.",
-                   "Footprint targets: under 0.15 % of a core, under 40 MB, zero allocations per unchanged Orca "
+                   "Footprint targets: under 0.2 % of a core, under 40 MB, zero allocations per unchanged Orca "
                    "tick. A miss turns the number caution-coloured; it never raises a flag on items."]),
     ])
     return pg
