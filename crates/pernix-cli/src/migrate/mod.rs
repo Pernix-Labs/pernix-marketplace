@@ -18,6 +18,7 @@ use pernix_model::wire::{
     ProjectMigrateRequest, ProjectMigrateResult, RepoState, SystemStatus,
 };
 use pernix_model::{FILE_MAX, ItemId, ProjectKey};
+use serde::Deserialize;
 
 use self::group::{Ctx, origin_parts};
 use self::report::{Collision, ItemLine, Part, PartLine, Report, Skip, Warn};
@@ -304,6 +305,12 @@ fn project_routes(d: &Daemon, project: &ProjectKey, err: &mut dyn Write) -> Resu
     Ok(())
 }
 
+/// `GET /api/system` through a `Value`: rows borrow strings, and escaped text (a Windows path
+/// or pipe name) cannot borrow from the body bytes.
+fn system(v: &serde_json::Value) -> Option<SystemStatus<'_>> {
+    SystemStatus::deserialize(v).ok()
+}
+
 /// The target repo row of `GET /api/system` (D3): repo key, project key, project warning.
 fn target_repo(
     d: &Daemon,
@@ -324,7 +331,8 @@ fn target_repo(
     if head.status != 200 {
         return Err(refused(&head, &body, err));
     }
-    let sys: SystemStatus<'_> = serde_json::from_slice(&body).map_err(|_| {
+    let v = serde_json::from_slice::<serde_json::Value>(&body).ok();
+    let sys = v.as_ref().and_then(system).ok_or_else(|| {
         let _ = writeln!(err, "internal: unexpected response from pernixd");
         Local::Internal.code()
     })?;
@@ -604,4 +612,29 @@ fn print(rep: &Report, global: &Global, out: &mut dyn Write) {
     } else {
         out.write_all(rep.text().as_bytes())
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Windows `GET /api/system`: escaped `cliSocket` and repo `path` decode through `system`.
+    #[test]
+    fn system_status_with_escaped_windows_paths_decodes() {
+        let daemon = r#"{"version":"0.0.1","build":"b","uptimeMs":1,"uiAddr":"127.0.0.1:1","ui":"ok","cliSocket":"\\\\.\\pipe\\pernix","startsAtLogin":null,"orcaInstallDir":null,"web":"embedded"}"#;
+        let section = r#"{"section":"terminals","path":"cli","ageMs":null}"#;
+        let orca = format!(
+            r#"{{"state":{{"unavailable":{{"reason":"no-socket","since":1}}}},"lastGoodRead":null,"terminals":3,"projects":1,"sections":[{}]}}"#,
+            [section; 9].join(",")
+        );
+        let repo = r#"{"repo":"r1","name":"r","path":"C:\\repos\\r","project":"p","login":"u","lastPush":null,"lastFetch":null,"items":0,"state":"in-sync"}"#;
+        let body = format!(
+            r#"{{"daemon":{daemon},"orca":{orca},"sync":{{"reposScanned":0,"lastPush":null,"lastFetch":null,"commitsWaiting":0,"ownLogins":[]}},"repos":[{repo}]}}"#
+        );
+        assert!(serde_json::from_slice::<SystemStatus<'_>>(body.as_bytes()).is_err());
+        let v = serde_json::from_slice(body.as_bytes()).unwrap();
+        let s = system(&v).unwrap();
+        assert_eq!(s.daemon.cli_socket, r"\\.\pipe\pernix");
+        assert_eq!(s.repos[0].path, r"C:\repos\r");
+    }
 }

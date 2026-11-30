@@ -717,7 +717,8 @@ fn composite_rerun_replays_the_done_prefix() {
 #[test]
 fn inline_body_over_the_limit_is_too_large_before_sending() {
     let (d, fakes) = world("cli-big", &[]);
-    let big = "x".repeat(65_537);
+    // 3-byte chars: 65 538 bytes, over the body limit, in 21 846 UTF-16 units, under the Windows argv limit
+    let big = "€".repeat(21_846);
     let o = pernix(
         &d,
         &fakes,

@@ -902,7 +902,7 @@ fn write_fans_out_own_login_only() {
         let files: Vec<PathBuf> = tree(&data)
             .into_iter()
             .map(|(p, _)| p)
-            .filter(|p| p.to_string_lossy().contains("/project/"))
+            .filter(|p| p.components().any(|c| c.as_os_str() == "project"))
             .collect();
         assert_eq!(files, [file(&core, ix, "alice")], "{files:?}");
         let d = core.slots()[ix].repo.as_ref().unwrap().data_dir();

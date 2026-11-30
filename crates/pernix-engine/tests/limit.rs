@@ -449,17 +449,22 @@ fn lease_flip_rederives_planned() {
 fn boot_planned_before_open_is_capacity_blocked() {
     let env = Env::new(&["r"]);
     let mut core = env.core(1);
+    // Scan order is the filesystem's: by name on NTFS, where test ids grow with creation, so
+    // one Planned item comes first; on hashed orders add Planned items until one sits ahead.
+    let mut ps = vec![create(&mut core, "p", ItemType::OneOff, "r")];
     let a = started(&mut core, "a", ItemType::OneOff, "r", 1);
-    // Scan order is the filesystem's: add Planned items until one sits ahead of `a`.
     let mut ahead = None;
     for n in 0..64 {
-        let p = create(&mut core, &format!("p{n}"), ItemType::OneOff, "r");
         drop(core);
         core = env.core(1);
-        if core.index().index(p) < core.index().index(a) {
-            ahead = Some(p);
+        ahead = ps
+            .iter()
+            .copied()
+            .find(|&p| core.index().index(p) < core.index().index(a));
+        if ahead.is_some() {
             break;
         }
+        ps.push(create(&mut core, &format!("p{n}"), ItemType::OneOff, "r"));
     }
     let p = ahead.expect("a Planned item ahead of the open one");
     assert_eq!(core.in_progress(), 1);

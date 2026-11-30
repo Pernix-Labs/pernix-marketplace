@@ -168,7 +168,8 @@ fn missing_source_exits_5() {
     std::fs::create_dir_all(&bare).expect("dir");
     let o = m.run(&[s(&bare)], &[]);
     code(&o, 5);
-    assert!(errs(&o).contains("docs/specs"), "{}", errs(&o));
+    let specs = Path::new("docs").join("specs");
+    assert!(errs(&o).contains(s(&specs)), "{}", errs(&o));
 
     assert!(board(&m).is_empty());
     assert_eq!(data_tree(&m.alpha), before);
@@ -938,8 +939,9 @@ fn orca_on_path_never_run() {
     fakes(&m.fakes, &["gh", "git", "open", "agy"]);
     // `orca`, `claude`, `opencode`: the fake logs any run, then exits 2 (unknown persona).
     for p in ["orca", "claude", "opencode"] {
-        let exe = m.fakes.join("gh");
-        std::fs::hard_link(&exe, m.fakes.join(p)).expect("link persona");
+        let x = std::env::consts::EXE_SUFFIX;
+        let exe = m.fakes.join(format!("gh{x}"));
+        std::fs::hard_link(&exe, m.fakes.join(format!("{p}{x}"))).expect("link persona");
     }
     let fm = s(&m.foreman).to_owned();
     code(

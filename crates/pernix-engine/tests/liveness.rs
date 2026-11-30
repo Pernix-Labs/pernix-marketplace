@@ -768,6 +768,10 @@ fn tree(dir: &Path, out: &mut Vec<(std::path::PathBuf, Vec<u8>)>) {
     for p in es {
         if p.is_dir() {
             tree(&p, out);
+        } else if cfg!(windows) && p.ends_with("pernix/lock") {
+            // Windows LockFileEx bars reading the store lock the core holds: compare its length.
+            let len = std::fs::metadata(&p).unwrap().len();
+            out.push((p, len.to_le_bytes().to_vec()));
         } else {
             let b = std::fs::read(&p).unwrap();
             out.push((p, b));

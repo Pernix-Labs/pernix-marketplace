@@ -1,0 +1,130 @@
+# Journal: 2026-11-30-windows-green
+run: run_ea93133b11d3
+
+- 2026-11-30T05:47:37Z run-created — run_ea93133b11d3
+- 2026-11-30T05:47:37Z supervised — task task_4a19d387201d dispatch ctx_2a519f305b26
+- 2026-11-30T05:53:37Z note — architect a_handle term_35976b60-4547-4c41-8485-d2f68b6a3129 dispatch ctx_67d4cf6d5ae0 (kept for design and dag)
+- 2026-11-30T05:53:51Z gate — ask gate_08e19da3d863 on task_6e06d4d7e8f4 (status completed): approve requirements.md?
+- 2026-11-30T05:54:23Z gate — requirements.md approve (foreman msg_4897611c5b29; Q1 fix flakes early as separate task; Q2 both Windows release targets build green in diag step; Q3 one diag push, never merged, not deleted by agents; R1 ACE dump to foreman before DACL test rewrite)
+- 2026-11-30T05:58:53Z gate — ask gate_f3483a85d7a7 on task_b55b850d0b5d (status completed): approve design.md?
+- 2026-11-30T05:59:11Z gate — design.md approve (foreman msg_b563a19302ed; DQ1 one D re-push, no permanent dist job, closeout notes only a tag exercises dist; D5 test proves empty install dir default is test-support only; D7 flake task first, parallel with diag push)
+- 2026-11-30T06:02:53Z gate — ask gate_742b54bb225b on task_46a8b9591b2e (status completed): approve tasks.md?
+- 2026-11-30T06:03:13Z gate — tasks.md approve (foreman msg_873ae2ff11b6; no early push, flake fix travels with this PR; evidence slot granted for task 1 repeat-each, report when done; ask again for task 8)
+- 2026-11-30T06:03:21Z dag-materialized — 9 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_ea93133b11d3/dag-map.json)
+- 2026-11-30T06:03:31Z gate — hold gate_ac5132974717 on task_982973e7c5af coord 6 (status pending): foreman checkpoint on ACE dump (R1 ruling)
+- 2026-11-30T06:04:05Z note — evidence slot granted to coord 1 (foreman msg_873ae2ff11b6); coord 2 told to wait before local cargo
+- 2026-11-30T06:17:00Z gate — ask null on task_1ea4fec061c8 (status dispatched): limit.spec.ts:108 not reproduced, O1 vs O2
+- 2026-11-30T06:17:07Z note — correction: no gate row for the coord 1 ask (gate-create refused while dispatch ctx_b9ad212672a5 active); ask msg_2db3d40265c8 pending
+- 2026-11-30T06:17:28Z decision — coord 1 limit.spec.ts:108: foreman msg_2db3d40265c8 O2 + build.yml upload of Playwright test-results on web/embed e2e failure (if: failure(), upload-artifact at release.yml's pinned sha, retention 7 days); recorded not reproduced 0/260 per project; no blind fix
+- 2026-11-30T06:18:11Z decision — foreman msg_b53dbb53528d: add macOS web e2e filters.spec.ts:218 (toBeFocused on hosted runner) as a cause-first task in the post-coord-2 tasks.md revision; coord 2 lists all non-Windows failures of runs 46361105472, 46361099038
+- 2026-11-30T06:19:20Z note — coord 1: build.yml upload edit refused by worker permission classifier, moved to revision; new flake limit.spec.ts:62 mobile 1/2 whole-file runs, trace lost
+- 2026-11-30T06:19:41Z worker_done — coord 1, sha 08fe9962, system.spec H1 fixed; limit:108 not reproduced 0/260, toBeEnabled added; build.yml upload and limit:62 flake left for revision
+- 2026-11-30T06:19:41Z verify-minted — coord 1 round 1, task task_4cce7ddd4c68
+- 2026-11-30T06:43:00Z note — diag D pushed 7647b2c9, run 46366698824 (ledger row 1); evidence slot moved to coord 1 verifier
+- 2026-11-30T06:45:04Z verdict — coord 1 APPROVE
+- 2026-11-30T06:45:52Z worker_done — coord 3, sha dad42b8c, web tools run from node_modules/.bin, not pnpm
+- 2026-11-30T06:45:53Z verify-minted — coord 3 round 1, task task_bfcd87ae65a6
+- 2026-11-30T06:46:39Z verdict — coord 3 APPROVE
+- 2026-11-30T07:15:26Z worker_done — coord 2, sha fb91d29d, diag run 46366698824: ACE all owner, dist green, 47 Windows test failures
+- 2026-11-30T07:15:26Z verify-minted — coord 2 round 1, task task_381568de5fb3
+- 2026-11-30T07:15:49Z gate — ask msg_bb943f2cc8db for gate_ac5132974717 on task_982973e7c5af (status blocked): ACE dump all owner SID, accept test fault?
+- 2026-11-30T07:16:14Z note — tasks.md -> draft for revision after diag run 1 (D8): W5 failure classes, build.yml upload, macOS filters.spec, limit.spec:62
+- 2026-11-30T07:16:31Z gate — gate_ac5132974717 accept (foreman msg_bb943f2cc8db): ACE dump all owner SID, DACL test fault; coord 6 released per D4 (status pending until coord 2 verify)
+- 2026-11-30T07:17:03Z verdict — coord 2 APPROVE
+- 2026-11-30T07:17:15Z note — coord 6 set ready by hand (dep 2 completed while it was gated) and dispatched
+- 2026-11-30T07:20:08Z worker_done — coord 6, sha 9f00fb99, compiled for Windows, not run; first windows-2025 run confirms
+- 2026-11-30T07:20:08Z verify-minted — coord 6 round 1, task task_2810c9db9697
+- 2026-11-30T07:21:54Z verdict — coord 6 APPROVE
+- 2026-11-30T07:22:21Z gate — ask gate_b9bdc1b5ce55 (msg_b29ae1bd236d) on task_07cc8acf74b1 (status completed): approve tasks.md revision 1?
+- 2026-11-30T07:22:48Z gate — tasks.md revision 1 approve (foreman msg_b29ae1bd236d; slot for 16 on ask; 10/12 real Windows defect -> finding to foreman before fix lands on S unless fix only aligns Windows with macOS/Linux; 20 fix product ERROR_PIPE_BUSY with bounded WaitNamedPipe if missing and tell; 22 check .gitattributes does not rewrite intentional CRLF files)
+- 2026-11-30T07:22:56Z dag-materialized — 13 created, 5 replaced, 0 orphaned, 3 unchanged (map: .claude/orca-spec/runs/run_ea93133b11d3/dag-map.json)
+- 2026-11-30T07:25:20Z worker_done — coord 12, sha fda52a5d, real Windows defect: set_len on append handle fails silently; Windows-only fresh write handle truncate; not data loss (fold_glued)
+- 2026-11-30T07:25:20Z verify-minted — coord 12 round 1, task task_e9b6e2cf3757
+- 2026-11-30T07:26:55Z verdict — coord 12 APPROVE
+- 2026-11-30T07:28:58Z worker_done — coord 13, sha 997574a8, runner-only: path_env applied host PATH rules to a unix target; unix hosts byte-identical
+- 2026-11-30T07:28:59Z verify-minted — coord 13 round 1, task task_a1dd925c07b7
+- 2026-11-30T07:30:33Z verdict — coord 13 APPROVE
+- 2026-11-30T07:33:52Z decision — foreman msg_c11220847593: coordinator holds the evidence slot for the rest of the spec; serialize own full-suite and repeat-each runs; ask again only if another spec starts
+- 2026-11-30T07:42:01Z decision — foreman msg_647e3935b93e: O1 (task 18 fixes missing_source_exits_5 test to platform path form, product message unchanged); closeout follow-up candidate: verbatim \\?\ prefix in Windows user messages (all commands); task 10 also greps pernix-cli and other clients for decodes into borrowed &str wire types and fixes them
+- 2026-11-30T07:43:41Z worker_done — coord 10, sha 0237dd05, real Windows defect: borrowed SystemStatus decode; audit found no other borrowed-decode sites
+- 2026-11-30T07:43:41Z verify-minted — coord 10 round 1, task task_415a2d2212f6
+- 2026-11-30T07:57:09Z verdict — coord 10 APPROVE
+- 2026-11-30T07:57:09Z note — coord 10 verifier saw one migrate run fail 35/37 then pass 37/37, attributed to shared CARGO_TARGET_DIR churn while task 4 ran cargo concurrently; coordinator serializes full-suite cargo runs from here
+- 2026-11-30T07:57:44Z worker_done — coord 14, sha aaa88012
+- 2026-11-30T07:57:44Z verify-minted — coord 14 round 1, task task_f260e22b4cfa
+- 2026-11-30T07:58:20Z verdict — coord 14 APPROVE
+- 2026-11-30T08:06:20Z worker_done — coord 4, sha 4b4676c1, install_dir.rs process tests cfg(unix) (support peer helper unix-only); new tests, no existing Windows check removed
+- 2026-11-30T08:06:20Z verify-minted — coord 4 round 1, task task_24d231fe136f
+- 2026-11-30T08:06:29Z note — coord 4 verify task_24d231fe136f held until coord 15 repeat-each runs end (serialize full suites); coord 22 dispatched (task 22 ruling: .gitattributes must not rewrite intentional CRLF files)
+- 2026-11-30T08:06:59Z worker_done — coord 22, sha da622390
+- 2026-11-30T08:06:59Z verify-minted — coord 22 round 1, task task_844cdb5f4f7f
+- 2026-11-30T08:07:40Z verdict — coord 22 APPROVE
+- 2026-11-30T08:08:43Z worker_done — coord 21, sha 6270dcb4
+- 2026-11-30T08:08:43Z verify-minted — coord 21 round 1, task task_7bc0cf2fdef0
+- 2026-11-30T08:09:59Z verdict — coord 21 APPROVE
+- 2026-11-30T08:10:03Z worker_done — coord 15, sha 1e71fcab, useEffect keydown listener one frame after Loaded commit; reproduced only under CDP CPU throttle (x6 1/10, x20 6/10 -> 0/30); product note: users can lose / in that frame
+- 2026-11-30T08:10:03Z verify-minted — coord 15 round 1, task task_aa13d7d32b7f
+- 2026-11-30T08:11:32Z verdict — coord 15 APPROVE
+- 2026-11-30T08:11:32Z note — coord 15 verify: rAF->setTimeout wait matches Preact afterNextFrame effect order (state-ordered, not a timing guess); verifier ran tsc/biome via node_modules/.bin, no repeat-each rerun; product note on '/' one-frame gap sent to foreman as closeout follow-up candidate
+- 2026-11-30T08:17:39Z decision — foreman msg_a6e5f19fb785 O1: task 16 closed not reproduced (0/720 incl. CPU throttle x6/x20); closeout records limit.spec.ts:62 as a known open flake with counts; a recurrence on a PR-head run blocks merge until re-run (by the human) and traced
+- 2026-11-30T08:17:39Z worker_done — coord 16, sha 1e71fcab, no commit: not reproduced 0/720, foreman O1
+- 2026-11-30T08:17:40Z verify-minted — coord 16 round 1, task task_06cacd8d0886
+- 2026-11-30T08:17:40Z verdict — coord 16 APPROVE
+- 2026-11-30T08:17:40Z note — coord 16 verify task task_06cacd8d0886 closed without a verifier: no commit to verify
+- 2026-11-30T08:19:11Z worker_done — coord 17, sha 7321af26, Windows clipboard adds CR; test normalizes on read; 16 did-not-run = perf project deps
+- 2026-11-30T08:19:11Z verify-minted — coord 17 round 1, task task_063137761123
+- 2026-11-30T08:20:32Z verdict — coord 17 APPROVE
+- 2026-11-30T08:24:06Z verdict — coord 4 APPROVE
+- 2026-11-30T08:24:06Z note — coord 4 verify nits (not acted): install_dir.rs:29 uses temp_dir() for a flag path (nothing written); no-flag test would fail on a host with /opt/Orca/Orca (known_dirs not scrubbed)
+- 2026-11-30T08:28:40Z worker_done — coord 19, sha b70300c2, check (b) liveness lock compare by length vs content: verifier must judge whether it weakens the no-write check
+- 2026-11-30T08:28:40Z verify-minted — coord 19 round 1, task task_1fb3cbe9d184
+- 2026-11-30T08:29:50Z worker_done — coord 11, sha 629803ca, Windows-only CreateFileW with stack UTF-16 path in conn.rs (unsafe); check no new windows-sys feature/dependency, unix paths unchanged, budget unchanged; Windows count 9 derived, unconfirmed
+- 2026-11-30T08:29:50Z verify-minted — coord 11 round 1, task task_160e18b4cd10
+- 2026-11-30T08:31:27Z verdict — coord 19 APPROVE
+- 2026-11-30T08:35:08Z verdict — coord 11 APPROVE
+- 2026-11-30T08:45:53Z worker_done — coord 20, sha 9b6428ff, support client retries 231 like conn::connect; product conn.rs:198-210 already has bounded busy retry
+- 2026-11-30T08:45:53Z verify-minted — coord 20 round 1, task task_87516b47ab1a
+- 2026-11-30T08:58:55Z verdict — coord 20 APPROVE
+- 2026-11-30T09:06:27Z worker_done — coord 18, sha c0c15c4a, check (a): 3-byte char body still exercises the over-limit path; (e) cfg(windows) expectation derives the fake's pipe name
+- 2026-11-30T09:06:28Z verify-minted — coord 18 round 1, task task_2cd5753f0e88
+- 2026-11-30T09:13:21Z verdict — coord 18 APPROVE
+- 2026-11-30T09:43:55Z note — run 2 (46388518571): cargo ubuntu+windows failed at cargo fmt --check (crates/pernix-cli/tests/system.rs:295 from c0c15c4a, crates/pernix-daemon/tests/install_dir.rs:39 from 4b4676c1); no cargo tests ran; standards.md gains a fmt rule; one-off fmt worker dispatched
+- 2026-11-30T10:09:25Z worker_done — coord 5, sha 3f695642, run 2 46388518571: cargo red at fmt on all OS (fixed bb13ff8c, unpushed); web+embed green on all OS
+- 2026-11-30T10:09:25Z verify-minted — coord 5 round 1, task task_4aa8a9ddeabb
+- 2026-11-30T10:11:00Z verdict — coord 5 APPROVE
+- 2026-11-30T10:11:00Z note — push 34cb2f33 at 10:10Z is task 7's push (run row 3, run 46397413969), not a stray push
+- 2026-11-30T10:59:57Z worker_done — coord 7, sha 977d0278, run 3 46397413969: all green except cargo windows: 2 migrate project tests, CRLF fixture; DACL tests ok on windows; later Windows targets not run
+- 2026-11-30T10:59:58Z verify-minted — coord 7 round 1, task task_ed7caf6adf81
+- 2026-11-30T11:00:24Z note — tasks.md -> draft for revision 2 after run 3: CRLF fixtures under /tests (no eol rule), Windows cargo targets after pernix-cli migrate unobserved
+- 2026-11-30T11:01:50Z verdict — coord 7 APPROVE
+- 2026-11-30T11:03:07Z gate — ask gate_c73b375217e0 (msg_ccc60b3f63d7) on task_bfb8a5e26da4 (status completed): approve tasks.md revision 2 + D push yes/no + O1/O2
+- 2026-11-30T11:03:34Z decision — foreman msg_ccc60b3f63d7: approve revision 2; D push yes; O2 merge S into D and push normally (no force); task 23 CRLF verdict goes to foreman as a finding (file:line, what a Windows user sees, fix size)
+- 2026-11-30T11:04:21Z gate — tasks.md revision 2 approve (foreman msg_ccc60b3f63d7, conditions applied to tasks 23 and 24)
+- 2026-11-30T11:04:26Z dag-materialized — 2 created, 2 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_ea93133b11d3/dag-map.json)
+- 2026-11-30T11:05:33Z worker_done — coord 23, sha e97cf560, CRLF finding: no defect, every migrate reader strips trailing \r
+- 2026-11-30T11:05:33Z verify-minted — coord 23 round 1, task task_bdf8f512cffa
+- 2026-11-30T11:06:17Z verdict — coord 23 APPROVE
+- 2026-11-30T11:54:46Z worker_done — coord 24, sha 5cd48710, run 4 46406330752 on D 00179b9d: all Windows steps green, 0 failures
+- 2026-11-30T11:54:47Z verify-minted — coord 24 round 1, task task_e3b0c599f5c3
+- 2026-11-30T11:56:10Z verdict — coord 24 APPROVE
+- 2026-11-30T12:34:16Z worker_done — coord 8, sha d62856a0, macOS gate set all green on a27d5ee1 via pnpm.mjs
+- 2026-11-30T12:34:17Z verify-minted — coord 8 round 1, task task_4915366950a7
+- 2026-11-30T12:35:19Z verdict — coord 8 APPROVE
+- 2026-11-30T12:35:19Z note — coord 8 embed row: worktree target/debug web_host and pernix were rebuilt during the run (mtime 14:32/14:33 local), so e2e:daemon used fresh binaries
+- 2026-11-30T13:13:40Z checkpoint — coords 1-8, 10-24 approved; coord 9 (final push, run 5 = 46420070342 on 1ef390d5) running; runs used 5 of 15; next: closeout worker, independent review, gh pr create, PR-head run 6, verdict ask
+- 2026-11-30T13:49:37Z worker_done — coord 9, sha 183f1d08, run 5 46420070342 on 1ef390d5: all 10 jobs green on 3 OS
+- 2026-11-30T13:49:37Z verify-minted — coord 9 round 1, task task_9a73a119d965
+- 2026-11-30T13:50:01Z note — closeout worker dispatched (task task_acb3b47cc34d) in parallel with coord 9 verify
+- 2026-11-30T13:50:38Z verdict — coord 9 APPROVE
+- 2026-11-30T13:50:58Z closeout — all 24 coords approved; closeout docs 2cbb5507; runs used 5 of 15
+- 2026-11-30T13:52:14Z note — independent review (code-reviewer agent, wrote none of the changes): no important findings; nits: liveness lock length compare on unix too (rework task_b51f6ed4ab47), conn.rs fallback sets SQOS present on long paths (harmless, not acted), install_dir process tests unix-only (known); evidence :51 -> :52
+- 2026-11-30T13:54:09Z gate — ask gate_91acb0d218e2 on task_acb3b47cc34d (status completed): PR https://github.com/Pernix-Labs/pernix-marketplace/pull/47 verdict
+- 2026-11-30T14:39:23Z note — foreman msg_4f6738e03a07: PR #47 run 46433137741 web (macos-15) job 141897915501 failed perf.spec.ts:163 (0 long tasks), cargo (macos-15) cancelled; triage cause-first then ask with options; no rerun, no skip
+- 2026-11-30T14:44:42Z note — B5 triage: pre-existing hosted macOS flake [1,0,0,0,0] iteration 1, S 6/7 pass, PR #45 same; cargo macos-15 not acquired by runner (capacity); asked foreman msg_d6b3b8ec3416 O1 trace+attribution, O2 warm-up drag, O3 bound
+- 2026-11-30T14:45:18Z decision — foreman msg_d6b3b8ec3416: B5 O1+O2, one task, one push; warm-up drag observed and its long tasks logged with duration+attribution (not asserted); 5 measured runs keep bound 0; closeout follow-up: cold first drag no longer asserted; push supersedes unacquired cargo macos-15, no manual rerun
+- 2026-11-30T15:09:34Z note — foreman msg_f1ee0ea040b7: run 46443027043 red: web ubuntu limit.spec.ts:154 mobile toBeEnabled (open flake recurred with trace), web windows job 141932876339; triage worker task_71824bb78648 dispatched; runs used 9 of 15
+- 2026-11-30T15:14:09Z note — triage: A Limit.tsx:36 mount effect race (product), B B14 Windows runner variance, C start_flow.rs:214 liveness_in_item_view Windows flake; asked foreman msg_17212a59838a
+- 2026-11-30T15:14:44Z decision — foreman msg_17212a59838a: A yes (Limit.tsx render-time sync, unit test failing on old code, grep same pattern), B O1 (B14 1 MiB min, budget unchanged, median logged), C cause-first, trace-on-failure for non-perf e2e projects; one push, runs 10-11 of 15; tell before any run past 13
+- 2026-11-30T15:19:31Z note — A-D fix c0de4ec4 pushed (runs 10-11 of 15): Limit.tsx render-time sync + unit test, B14 min, start_flow waits for working (test sync, cause liveness.rs:286 placeholder), traces on desktop/mobile/daemon; reviewed by C
+- 2026-11-30T15:44:42Z note — runs 10-11 red: check-size caps over by 5-6 B (confirm.tsx, ProjectPage.tsx, /project) from Limit.tsx chunk-hash churn; fix worker gates lacked pnpm run build; asked foreman msg_7a2ffbb1b104 O1 raise caps logged
+- 2026-11-30T15:45:16Z decision — foreman msg_7a2ffbb1b104: O1 raise the three caps by measured overage with logged comment (standing ruling: no function sacrificed for bundle size); full local web gates (build incl check-size, vitest, typecheck, lint) + cargo fmt --check + clippy before push; push = runs 12-13; ask before any further push
