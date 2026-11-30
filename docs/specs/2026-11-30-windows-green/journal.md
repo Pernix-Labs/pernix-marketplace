@@ -100,3 +100,6 @@ run: run_ea93133b11d3
 - 2026-11-30T11:03:07Z gate — ask gate_c73b375217e0 (msg_ccc60b3f63d7) on task_bfb8a5e26da4 (status completed): approve tasks.md revision 2 + D push yes/no + O1/O2
 - 2026-11-30T11:03:34Z decision — foreman msg_ccc60b3f63d7: approve revision 2; D push yes; O2 merge S into D and push normally (no force); task 23 CRLF verdict goes to foreman as a finding (file:line, what a Windows user sees, fix size)
 - 2026-11-30T11:04:21Z gate — tasks.md revision 2 approve (foreman msg_ccc60b3f63d7, conditions applied to tasks 23 and 24)
+- 2026-11-30T11:04:26Z dag-materialized — 2 created, 2 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_ea93133b11d3/dag-map.json)
+- 2026-11-30T11:05:33Z worker_done — coord 23, sha e97cf560, CRLF finding: no defect, every migrate reader strips trailing \r
+- 2026-11-30T11:05:33Z verify-minted — coord 23 round 1, task task_bdf8f512cffa
