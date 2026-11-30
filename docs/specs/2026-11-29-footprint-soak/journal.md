@@ -1,0 +1,115 @@
+# Journal: 2026-11-29-footprint-soak
+run: run_011d1b431f25
+
+- 2026-11-29T14:55:58Z run-created — run_011d1b431f25
+- 2026-11-29T14:55:58Z supervised — task task_3cd358d50a93 dispatch ctx_17e7871a639c
+- 2026-11-29T14:56:44Z note — A dispatched: requirements task task_9a27403f7485 dispatch ctx_8bc2eccb28a9 terminal term_9af79002-28f2-49ee-a4f2-2193cbbbd633
+- 2026-11-29T15:04:51Z gate — ask gate_f75220da3be3 on task_9a27403f7485 (status completed): approve requirements.md?
+- 2026-11-29T15:05:25Z note — sweep closed A terminal term_9af79002 (ctx_8bc2eccb28a9 disposed); design phase starts a fresh A
+- 2026-11-29T15:05:46Z gate — requirements.md approve with rulings: Q1,Q2,Q4,Q6,Q8 rec; Q3 O2 step-down plus record; Q5 O1, ask before fallback; Q7 workflow_dispatch only; R4 short-run CPU bound must not flake (20 clean workspace runs or serial CPU step)
+- 2026-11-29T15:06:12Z note — A (fresh) dispatched: requirements revision task_45026ed327a0 dispatch ctx_557cad7e2dd3 terminal term_31265f4a-cbde-412a-9f1b-8c2ced6646ef
+- 2026-11-29T15:09:32Z gate — requirements.md approved (rulings folded by task_45026ed327a0)
+- 2026-11-29T15:09:51Z note — A dispatched: design task_28d79024b3c3 dispatch ctx_15c4f6bfc6b3 on term_31265f4a
+- 2026-11-29T15:25:58Z gate — ask gate_a40d4535c674 on task_28d79024b3c3 (status completed): approve design.md?
+- 2026-11-29T15:26:36Z note — sweep closed A terminal term_31265f4a after design; next A phase starts fresh
+- 2026-11-29T15:26:56Z gate — design.md approve with rulings: DQ1 accept P1-P6 plus plain slowed/restored text; DQ2 rec, closeout states load CPU and bound; DQ3 (b); DQ4 O1 percent of ceiling, rerun table, cheaper TLS-switch form and both tables if daemon open or render 1 MiB still over spread; DQ5 DQ6 proposed; DQ7 no new action, report to job log; note 2 long soak reports step-down, no assert
+- 2026-11-29T15:27:28Z note — A (fresh) dispatched: design revision task_d4846f69264e dispatch ctx_3f5683d596ba terminal term_89d00846-fcc9-4ca9-bf14-de812fba5af4
+- 2026-11-29T15:30:49Z note — A dispatched: design revision 2 (R4.8 per DQ7, R4.3 tolerance) task_eb649cb5ad1a dispatch 
+- 2026-11-29T15:30:53Z note — A dispatched: design revision 2 (R4.8 per DQ7, R4.3 tolerance) task_eb649cb5ad1a dispatch ctx_766f756c51eb
+- 2026-11-29T15:31:28Z gate — design.md approved (rulings folded by task_d4846f69264e, task_eb649cb5ad1a; requirements R2.7, R2.8, R4.8 edited per design-gate rulings)
+- 2026-11-29T15:31:36Z note — A dispatched: dag task_b272fb4a709b dispatch ctx_0f8b41eaa8bc
+- 2026-11-29T15:35:57Z gate — ask gate_70caab60aba2 on task_b272fb4a709b (status completed): approve tasks.md?
+- 2026-11-29T15:36:29Z note — A dispatched: dag revision (task 5 real idle-alloc test) task_e451f60f4337 dispatch ctx_a9041067a2eb; ask for gate_70caab60aba2 waits for it
+- 2026-11-29T15:37:36Z gate — tasks.md approve; rulings: task 9 runs the two 30 min soaks one after the other, never together, never alongside another evidence step; second review round after rework if task 8 finds anything important
+- 2026-11-29T15:37:44Z dag-materialized — 9 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_011d1b431f25/dag-map.json)
+- 2026-11-29T15:38:07Z note — dispatched coord 1 ctx_4b0d573375d3, coord 2 ctx_3bb22d5f289b; phase tasks reset to completed after gate-resolve
+- 2026-11-29T15:40:07Z worker_done — coord 2, sha 0060a9200d527d472a665c87e688a9bc04aaaf33, Schedule::set_slow, 4 unit tests
+- 2026-11-29T15:40:07Z verify-minted — coord 2 round 1, task task_e5aa4cf609a9
+- 2026-11-29T15:42:20Z verdict — coord 2 APPROVE
+- 2026-11-29T15:55:04Z worker_done — coord 1, sha fb76c9242d012372cec443f7ff3d03514e803a46, Footprint wire types, 5 TS files, old-bodies decode; Footprint Clone not Copy
+- 2026-11-29T15:55:04Z verify-minted — coord 1 round 1, task task_54519cd29fd9
+- 2026-11-29T15:55:21Z note — dispatched verify 1 ctx_e76edb77625f, coord 3 ctx_6c64b104afe8
+- 2026-11-29T16:02:40Z worker_done — coord 3, sha c4c7a1b66f4dfb9de683e313ea5ff0915fa5d775, meter, 15 unit tests; same-sample double breach = +1 rung; pre-existing tests/watch.rs long_item_replay_linear timing flake under parallel load
+- 2026-11-29T16:02:40Z verify-minted — coord 3 round 1, task task_8c58ec83c31d
+- 2026-11-29T16:02:50Z note — dispatched verify 3 ctx_b910bb418716
+- 2026-11-29T16:07:03Z rework-minted — coord 3 round 1, task task_9479bfd865e4
+- 2026-11-29T16:07:13Z note — coord 3 rework dispatched ctx_6d0a36e7af5b; C ruled same-push CPU+RSS breach = +2 rungs (P1 per breach start)
+- 2026-11-29T16:10:38Z worker_done — coord 3, sha e58b821f8057786029ae540882337a4be2ede94a, rework 1: per-limit rung, base15 skips no-cpu slots
+- 2026-11-29T16:10:38Z verify-minted — coord 3 round 2, task task_c8004d7869a8
+- 2026-11-29T16:10:47Z note — dispatched verify 3 round 2 ctx_9b416d4f02f8
+- 2026-11-29T16:13:47Z verdict — coord 1 APPROVE
+- 2026-11-29T16:14:14Z verdict — coord 3 APPROVE
+- 2026-11-29T16:14:39Z note — dispatched coord 4 ctx_28b39bd7d093 (plus C ruling: per-limit breach continuation clock in meter.rs), coord 6 ctx_cec3389d4517; both told: no cargo clean in shared target dir while others run, gates on git-archive export in scratch, stage own paths only
+- 2026-11-29T16:22:59Z note — coord 6 Q answered: FootprintFooter.tsx (case collision); SystemPage +787 B, /system +784 B caps raised per DQ6; /project caps raised by hash churn only (+7,+3,+4), entry -3 B unchanged cap
+- 2026-11-29T16:32:22Z worker_done — coord 6, sha c5fe203dad50695cb6ff1c7d3237a3d66d3b0f96, footer in SystemPage chunk; entry -3 B; SystemPage +787, /system +784; churn-only caps 18 B total incl confirm.tsx
+- 2026-11-29T16:32:22Z verify-minted — coord 6 round 1, task task_e7d951ab97e0
+- 2026-11-29T16:32:34Z note — dispatched verify 6 ctx_c9aa80da6be9
+- 2026-11-29T16:38:36Z verdict — coord 6 APPROVE
+- 2026-11-29T16:39:01Z note — no-writes-outside breach: verify 6 pnpm run auto-install wrote ~/Library/pnpm/store/v11 (pnpm 12 ignored npm_config_store_dir); asked foreman msg_d3db1466707d; later workers: pnpm_config_store_dir/cache_dir in scratch, verify_deps_before_run=false, stat index.db before/after
+- 2026-11-29T16:39:41Z gate — pnpm store breach ruled O1: leave store, nobody deletes under home; fix binding (pnpm_config_* in scratch, verify_deps_before_run=false, index.db stat, pnpm store path dry check first); closeout records incident and fix
+- 2026-11-29T17:04:51Z note — coord 4 worker ended turn without commit or worker_done; told to commit (meter.rs separately) and report
+- 2026-11-29T17:35:09Z worker_done — coord 4, sha cc96a1a42c7c459a0ba46122fc9ecf27fb62f396, 260bd890 meter per-limit continuation + cc96a1a4 self-measurement; gates green on export; sample 0.475 us; idle RSS 4752 KiB
+- 2026-11-29T17:35:09Z verify-minted — coord 4 round 1, task task_18920e70ab5e
+- 2026-11-29T17:35:25Z note — dispatched verify 4 ctx_3ce244e0eccc (covers 260bd890 and cc96a1a4); task 5 held until verify 4 settles (shares pernix-api lib.rs)
+- 2026-11-29T18:09:09Z rework-minted — coord 4 round 1, task task_287e966b5adb
+- 2026-11-29T18:09:34Z note — coord 4 REJECT (Linux R1.8 CPU tick resolution); C ruled: keep 10 ms, outside Linux CPU via clock_getcpuclockid (ns), stop if unusable; rework ctx_36be0531a203 (usage.rs/system.rs only, nit skipped); coord 5 dispatched ctx_17245fa72f72 (perf series not overlapping builds)
+- 2026-11-29T18:40:51Z worker_done — coord 4, sha 1d693ddc53ddc93b13e41c5e030674e8e84638e0, rework 1: Linux outside CPU via clock_getcpuclockid, 10 ms kept; Linux runtime untested until evidence
+- 2026-11-29T18:40:51Z verify-minted — coord 4 round 2, task task_3a442ccb6b8c
+- 2026-11-29T18:41:05Z note — dispatched verify 4 round 2 ctx_fdb74d2ea390 (narrow gates to keep task 5 perf series clean)
+- 2026-11-29T18:44:26Z verdict — coord 4 APPROVE
+- 2026-11-29T19:30:37Z worker_done — coord 5, sha 319d639ce9b28a9b78811362b1a993bc5d2eb795, CountAlloc C3, DQ4 gate NOT TRIPPED (max +1.12 % of ceiling; daemon open +1.5 % vs 13.9 % spread; render 1 MiB -6.4 %); own_sample_matches_outside failed once under parallel load
+- 2026-11-29T19:30:37Z verify-minted — coord 5 round 1, task task_34e577a881f0
+- 2026-11-29T19:31:07Z note — coord 5 DQ4 gate not tripped; verify 5 ctx_71d8d7241674; one-off task_004d1bcc1d10 ctx_938f30459774 fixes R1.8 own_sample_matches_outside flake under parallel load (bracketing, tolerance unchanged)
+- 2026-11-29T19:43:16Z note — one-off 76b7efcd: R1.8 bracketing + CPU-time busy loop, 20/20 under load; found pre-existing race in watchdog_steps_orca_down_and_back (3/10 under load); one-off task_16662de55a98 ctx_ecd97c3d86be fixes it
+- 2026-11-29T20:20:33Z verdict — coord 5 APPROVE
+- 2026-11-29T20:20:39Z note — coord 5 approved; pre-existing flakes under load: watch.rs long_item_replay_linear, spec_materialize dry_run_writes_nothing, bell_perf.rs:261, login.rs:233 (closeout input); coord 7 dispatched ctx_3dadf5ec7578
+- 2026-11-29T20:47:37Z note — one-off 80ad8dc5: watchdog step-down test waits for published state; system binary 20/20 every test under load; clippy x3 clean
+- 2026-11-29T20:59:44Z note — coord 7 DQ2 stop: quiet load CPU mean 0.185 % -> x2 0.37 % > 0.3 %; asked foreman msg_4ba524c75668 (rec 0.37 %); found sample time stamped before step (50-70 ms early) in pernix-api lib.rs
+- 2026-11-29T21:00:15Z gate — DQ2 bound ruled O1: soak CPU 0.37 % release, 3.7 % debug; sample-clock fix agreed; human asks: long soak reports step-down duration and rung, top-3 CPU consumers under load (short runs); no limit or load change in this spec
+- 2026-11-29T21:47:48Z worker_done — coord 7, sha e9099aac9e8a08b958a4aedeabe9252ecc2c3a31, soak, serial CPU step, nightly.yml dispatch-only; load 0.185 % quiet, bound 0.37/3.7 %; top CPU: post, /api/system poll, edit; cargo fmt fails on spec files lib.rs meter_os.rs alloc.rs system.rs
+- 2026-11-29T21:47:49Z verify-minted — coord 7 round 1, task task_bcaadd3d71a2
+- 2026-11-29T21:48:16Z note — verify 7 ctx_84722729246c; one-off task_4af0559e7d75 ctx_6b756f5ff1b6: sample clock at OS read + cargo fmt on spec files (CI check job runs fmt --check)
+- 2026-11-29T21:56:29Z verdict — coord 7 APPROVE
+- 2026-11-29T21:56:29Z note — verify 7 notes for closeout: short-run RSS agreement weak (start sample only, N1); macOS usage.rs peak is lifetime phys footprint, below RSS (report-only); SSE client raw TcpStream
+- 2026-11-29T22:07:27Z note — one-off 19817a3f sample clock after step + 227365cd cargo fmt on 4 spec files; all gates green
+- 2026-11-29T22:07:32Z note — coord 8 independent review dispatched ctx_3478fbc4c9e0 (fresh agent, wrote none of the changes)
+- 2026-11-29T22:14:02Z note — review 51761d8e: 2 important (F1 hold vs since-start CPU base, F2 soak no report on child death), 7 nit; F1 asked foreman msg_2e238237cf1e (rec rebase after hold); F2+F4+F6 rework task_4e7d80e91cb5 ctx_2d31386e7313; F3 F5 F7 to closeout
+- 2026-11-29T22:14:24Z gate — F1 ruled O1: rebase CPU average when a hold ends; tests: jump inside hold no breach, rescan mid-run no breach, sustained overload after hold still breaches. F5 checked: libc is workspace =0.2.191 default-features=false, only target cfg widened to linux, no version or feature change (closeout)
+- 2026-11-29T22:14:28Z note — F1 rework task_7890d146b751 ctx_b1777215314a
+- 2026-11-29T22:21:17Z note — F1 done 4b18cc91 + 2acc96f8 (design C1 line); clock_back test lost coverage -> one-off task_d5099a445a23 ctx_84525347d425; F2 worker warned about fmt in shared worktree
+- 2026-11-29T22:24:25Z note — clock-back test fix 2e355f44 (mutation-checked)
+- 2026-11-29T22:41:28Z note — F2/F6/F4 fixed 76888a70 3740e00a b52508b4; review round 2 dispatched task_13a6ef597ca3 ctx_ca108312ee7e (fresh agent)
+- 2026-11-29T22:48:49Z note — review round 2 c2868fba: F1 F4 F6 closed, F2 not closed (F10 start-phase death, important), nits F11-F13; F10+F12+F13 rework task_fb60654b989e ctx_cc2e89df8ca9; F11 to closeout; round 3 review after
+- 2026-11-29T23:13:17Z note — F10/F12/F13 fixed 3c8f0eb0 b8ccf38c 917f9df1; serial CPU step 60.4 s total for 3 tests (soak run 45.6 s); review round 3 task_af340e09b925 ctx_73949b936a6e
+- 2026-11-29T23:18:55Z note — review round 3 1b7d6e46: 0 important, nits F14-F16 to closeout; F2 F10 F12 F13 closed
+- 2026-11-29T23:18:55Z gate — ask gate_d7e80bb43370 on task_a63f611d5974 (status ready): evidence slot?
+- 2026-11-29T23:19:31Z gate — evidence slot granted; battery 55 % on AC not charging is fine, record at start and end; include top-3 CPU consumer measurement
+- 2026-11-29T23:19:49Z note — coord 9 evidence dispatched ctx_b1d97d0cac78
+- 2026-11-30T01:40:12Z worker_done — coord 9, sha 38a8a509b1d236c804653d62132aacdf03223c54, evidence: mac CI + Linux subset green, long soaks PASS (0.167 % mac, 0.154 % Linux), step-down 2 rungs ~26 min; Linux release short variants 2/8 over 1 MiB growth
+- 2026-11-30T01:40:12Z verify-minted — coord 9 round 1, task task_7ed23c16df9e
+- 2026-11-30T01:40:34Z note — evidence 38a8a509: run 23:21:45Z-01:37:31Z; verify 9 ctx_2def24039fad
+- 2026-11-30T01:40:52Z note — told foreman evidence run ended; asked F1 Linux release short growth ruling msg_7a992efe187d (rec O1)
+- 2026-11-30T01:41:38Z gate — evidence F1 ruled O3: warm-up ends after the first write cycle; 5 release + 5 debug short runs on macOS and Linux must pass unchanged 1 MiB bound, else stop and send numbers; rerun soak test steps on both platforms, append to evidence-local.md under new sha; slot kept for reruns; F2 F3 to closeout
+- 2026-11-30T01:41:43Z note — warm-up rework + reruns task_30c680a7dd31 ctx_1acbbbe9db7c
+- 2026-11-30T01:42:37Z rework-minted — coord 9 round 1, task task_84aa03e4c97d
+- 2026-11-30T01:42:37Z note — verify 9 REJECT (embed job missing, noise sentence, unquoted figures, date nit); rework held until the warm-up rerun worker finishes (same file, CPU runs)
+- 2026-11-30T02:36:23Z note — warm-up rerun 2398767 + e05e668: 20/20 short soaks pass both OS; but warm-up ends at 35 s of 40 s, window 5 s with no write (weak)
+- 2026-11-30T02:36:37Z note — asked foreman msg_692e09c55658 on weak 5 s short-run window (rec warm-up after first edit); evidence rework coord 9 dispatched ctx_57c186a39545
+- 2026-11-30T02:36:46Z note — STATE for resume: pending ask msg_692e09c55658 (short-run warm-up window O1/O2/O3); coord 9 rework ctx_57c186a39545 running; after it: verify 9 round 2, then closeout worker, completedAt, PR. Closeout inputs: pnpm store incident+fix; DQ2 load CPU 0.185 % quiet, bound 0.37/3.7 %; long soaks stepped down to rung 2 ~26 min both OS; top-3 CPU table (evidence); DQ4 table in 319d639c body; pre-existing flakes under load (watch.rs long_item_replay_linear, spec_materialize dry_run_writes_nothing, bell_perf.rs:261, login.rs:233); review nits F3 F5(libc =0.2.191 workspace, target cfg only) F7 F11 F14-F16; evidence F2 ETXTBSY TMPDIR/target fs, F3 check-pm needs git tree; nightly schedule how-to; Windows untested list; shared cargo target dir to remove after closeout; short-run RSS agreement weak (N1); serial soak step 60.4 s total
+- 2026-11-30T02:37:04Z gate — short-run warm-up ruled O1: warm-up ends after first item edit; assert judged window >= 15 s with >= 1 write; same reruns, unchanged bounds; spec ready at scratch oneoff-warm2.md, dispatch after coord 9 rework finishes
+- 2026-11-30T02:40:58Z worker_done — coord 9, sha b31a876696ba9596ca94e94eadc241090537a257, rework: embed job run (e2e:daemon 12/1/0), noise sentence, not-retained marks, UTC; finding: no e2e-daemon test covers the footer
+- 2026-11-30T02:40:58Z verify-minted — coord 9 round 2, task task_3b8d67c089cf
+- 2026-11-30T02:41:02Z note — coord 9 rework b31a8766 done; verify 9 round 2 held until O1 warm-up rework task_e0e696d31aef ctx_d652a4889cdb finishes; closeout input: footer not e2e-checked against a real daemon (no e2e-daemon /system test)
+- 2026-11-30T03:09:08Z note — O1 rerun stopped: Linux release short run 1 growth 1.51 MiB (one-time step 20-25 s, no write); asked foreman msg_66ea5f367fe9 (rec per-OS bound by DQ2 rule); worker question msg_498d61c6433d waits on it
+- 2026-11-30T03:09:46Z gate — Linux release short growth ruled O1: per-OS bound by DQ2 rule from 10 runs (stop if over 6 MiB); diagnostic pair MALLOC_ARENA_MAX=1 (closeout either way); then finish evidence record
+- 2026-11-30T03:34:28Z note — O1 done 13eca50 bfc40b6 83ab2c81: Linux release short bound 2.57 MiB (max 1.29 of 10); MALLOC_ARENA_MAX=1 pair growth 0 (glibc arena cause fits, closeout); verify 9 round 2 ctx_80a1cf6e70bb
+- 2026-11-30T03:36:22Z verdict — coord 9 APPROVE
+- 2026-11-30T03:36:29Z worker_done — coord 8, sha 51761d8efdd48da34a48180942773e7907eb81a6, review rounds 1-3 (51761d8e, c2868fba, 1b7d6e46)
+- 2026-11-30T03:36:42Z note — all coords approved; closeout next; verify 9 r2 note: Linux release short bound 2.57 MiB excludes failing run1 (would give 3.02 MiB) and earlier 2.66 MiB step -> local-only flake risk, closeout + PR ask
+- 2026-11-30T03:37:03Z note — closeout worker task_95fad08f0fa5 ctx_e2705491c704
+- 2026-11-30T03:40:52Z closeout — closeout.md 7222039a; completedAt 2026-11-30T03:40:52Z
+- 2026-11-30T03:41:12Z gate — ask gate_a56b66c9f02d on task_95fad08f0fa5 (status completed): PR verdict
+- 2026-11-30T03:43:16Z gate — PR #44 review-comments: Linux release short bound from largest recorded step 2.77 MiB -> 5.54 MiB (or keep 2.57 with reason if variant patch could cause the step); fix 'human ruling' -> foreman ruling in evidence-local.md
+- 2026-11-30T03:43:20Z note — PR rework task_84d6beb55755 ctx_e99c12f0f4c3
+- 2026-11-30T03:50:12Z note — PR rework fb75bd7c 9910bd50: Linux release short bound 5.55 MiB (2 x 2 908 160 B), foreman-ruling wording
+- 2026-11-30T03:50:12Z gate — ask gate_169c178f7c8d on task_95fad08f0fa5 (status completed): PR updated verdict

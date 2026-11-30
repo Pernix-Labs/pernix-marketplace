@@ -17,6 +17,10 @@ use pernix_engine::{Config, DataDir};
 use pernix_store::GitEnv;
 use pernix_svc::{Base, Instance, InstanceError, Kind, Logger};
 
+/// Thread-local allocation counter behind the Idle tick row (C3, R1.9; DQ4 gate passed).
+#[global_allocator]
+static ALLOC: pernix_api::alloc_count::CountAlloc = pernix_api::alloc_count::CountAlloc;
+
 const VERSION_LINE: &str = concat!("pernixd ", env!("CARGO_PKG_VERSION"), "\n");
 const USAGE: &str = "usage: pernixd --version | pernixd run [--data-dir P] [--ui-addr 127.0.0.1:4417] [--cap N] [--orca-user-data P] [--orca-cli P] [--orca-install-dir P] [--gh P] [--service launchd|task-scheduler|run-key|systemd] [--log-file P]\n";
 
@@ -156,6 +160,9 @@ fn serve(f: Flags, data: DataDir, logger: Option<&Logger>) -> Result<(), String>
         signals: true,
         procs: None,
         ack_hook: None,
+        meter_source: None,
+        meter_gap_ms: None,
+        counts_allocs: true,
         starts_at_login: starts_at_login(record, f.service),
         web: &pernix_api::web::EMBEDDED,
         host: read_host(),

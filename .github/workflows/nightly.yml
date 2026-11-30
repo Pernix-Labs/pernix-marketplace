@@ -1,0 +1,29 @@
+# Long soak (footprint-soak R4.7, R4.8): 30 min release run of crates/pernix-daemon/tests/soak.rs
+# under the scripted load; the report prints to the job log (no upload step).
+# Manual dispatch only while GitHub refuses jobs. To run it nightly, add under `on:`:
+#   schedule:
+#     - cron: '0 3 * * *'
+name: Nightly soak
+on:
+  workflow_dispatch:
+jobs:
+  soak:
+    name: soak (${{ matrix.os }})
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p pernix-orca --features fake --bin fake-orca
+      - run: cargo build --release --locked -p pernix-store --features fake --bin fake-gh
+      - run: PERNIX_SOAK_SECS=1800 PERNIX_SOAK_CPU=1 cargo test --release --locked -p pernix-daemon --test soak -- --nocapture

@@ -16,6 +16,8 @@ import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { toast } from "../ui/toasts";
 import { AutoApproveDefault, AutoMergeDefault } from "./AutoMergeDefault";
+import { Footprint } from "./FootprintFooter";
+import { footprintReport } from "./footprint";
 import { Limit } from "./Limit";
 import {
   ago,
@@ -166,7 +168,7 @@ export function SystemPage() {
   };
   const copy = () => {
     if (!s) return;
-    navigator.clipboard.writeText(reportText(s, now)).then(
+    navigator.clipboard.writeText(reportText(s, now) + footprintReport(s.footprint)).then(
       () => toast("success", "Report copied."),
       () => toast("error", "Couldn't copy the report."),
     );
@@ -338,6 +340,7 @@ export function SystemPage() {
               </div>
             )}
           </section>
+          <Footprint f={s.footprint} />
         </>
       )}
     </div>

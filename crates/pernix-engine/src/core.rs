@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use pernix_model::text::parse_machine_name;
@@ -212,6 +212,10 @@ pub struct Core {
     settings: Settings,
     agents_json: bytes::Bytes,
     matrix_in: Option<(Arc<pernix_orca::Catalog>, bool)>,
+    /// Last `Index::scan` duration, monotonic ms (R1.6).
+    scan_ms: Option<u64>,
+    /// Bumped per `Index::scan`; the meter holds after each change (R3.2).
+    scans: Arc<AtomicU32>,
     /// Test seam (auto-merge-default R3.5): runs in `command` after `repo.save`, before `after_write`.
     #[cfg(feature = "seams")]
     after_save_hook: Option<Box<dyn FnMut() + Send>>,
@@ -460,6 +464,8 @@ impl Core {
             matrix: Arc::new(matrix),
             matrix_in: None,
             settings,
+            scan_ms: None,
+            scans: Arc::new(AtomicU32::new(0)),
             #[cfg(feature = "seams")]
             after_save_hook: None,
             #[cfg(feature = "seams")]
@@ -526,7 +532,10 @@ impl Core {
             .filter_map(|(i, s)| s.repo.as_ref().map(|r| (i, r)))
             .collect();
         let refs: Vec<&Repo> = open.iter().map(|(_, r)| *r).collect();
+        let t0 = self.cfg.clock.mono_ms();
         let (index, errors) = Index::scan(&refs);
+        self.scan_ms = Some(self.cfg.clock.mono_ms().saturating_sub(t0));
+        self.scans.fetch_add(1, Ordering::Release);
         self.src = open.iter().map(|(i, _)| *i).collect();
         self.index = index;
         for e in errors {
@@ -648,6 +657,16 @@ impl Core {
 
     pub fn index(&self) -> &Index {
         &self.index
+    }
+
+    /// Cold scan counter, shared with the Orca thread's meter (R3.2 hold).
+    pub fn scans(&self) -> Arc<AtomicU32> {
+        Arc::clone(&self.scans)
+    }
+
+    /// Last cold scan duration in ms (R1.6).
+    pub fn scan_ms(&self) -> Option<u64> {
+        self.scan_ms
     }
 
     pub fn log(&self) -> &EventLog {

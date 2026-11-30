@@ -6,6 +6,7 @@
 #![allow(dead_code)] // each test binary uses a subset
 
 pub mod exe;
+pub mod usage;
 pub mod web;
 pub mod world;
 
@@ -413,6 +414,11 @@ pub struct Daemon {
     pub procs: Option<Arc<dyn ProcInfo + Send + Sync>>,
     /// `Opts::ack_hook` (gate C3 ack-loss seam).
     pub ack_hook: Option<pernix_api::watch::AckHook>,
+    /// `Opts::meter_source` and `Opts::meter_gap_ms` (footprint seams).
+    pub meter_source: Option<pernix_api::MeterSource>,
+    pub meter_gap_ms: Option<u64>,
+    /// `Opts::counts_allocs`: only a test binary with `CountAlloc` as global allocator sets it.
+    pub counts_allocs: bool,
     /// `Opts::web`: `web::FIXTURE` unless a test opts in, so no test depends on `web/dist` (R6.7).
     pub web: &'static pernix_api::web::Site,
     /// Recorder port: `fake-gh` in fail mode unless a test replaces it.
@@ -451,6 +457,9 @@ impl Daemon {
             running: None,
             procs: None,
             ack_hook: None,
+            meter_source: None,
+            meter_gap_ms: None,
+            counts_allocs: false,
             web: &web::FIXTURE,
             github,
             gh_dir,
@@ -532,6 +541,9 @@ impl Daemon {
             signals: false,
             procs: self.procs.clone(),
             ack_hook: self.ack_hook.clone(),
+            meter_source: self.meter_source.clone(),
+            meter_gap_ms: self.meter_gap_ms,
+            counts_allocs: self.counts_allocs,
             starts_at_login: None,
             web: self.web,
             host: self.host.clone(),
@@ -785,17 +797,41 @@ pub const PROC_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl Proc {
     pub fn spawn(scratch: &Scratch, data: &Path, extra: &[&OsStr]) -> Proc {
-        Proc::spawn_env(scratch, data, extra, &[])
+        Proc::spawn_env(scratch, data, extra, &[], None)
     }
 
+    /// `orca_user_data`: a [`FakeRuntime`] user data dir, else an empty scratch one.
     pub fn spawn_env(
         scratch: &Scratch,
         data: &Path,
         extra: &[&OsStr],
         env: &[(&str, &str)],
+        orca_user_data: Option<&Path>,
+    ) -> Proc {
+        Proc::spawn_err(
+            scratch,
+            data,
+            extra,
+            env,
+            orca_user_data,
+            std::process::Stdio::inherit(),
+        )
+    }
+
+    /// [`Proc::spawn_env`] with the child's stderr sent to `stderr`.
+    pub fn spawn_err(
+        scratch: &Scratch,
+        data: &Path,
+        extra: &[&OsStr],
+        env: &[(&str, &str)],
+        orca_user_data: Option<&Path>,
+        stderr: std::process::Stdio,
     ) -> Proc {
         let orca_cli = fake_orca(&scratch.root);
-        let user_data = scratch.root.join("orca-user-data");
+        let user_data = match orca_user_data {
+            Some(u) => u.to_path_buf(),
+            None => scratch.root.join("orca-user-data"),
+        };
         std::fs::create_dir_all(&user_data).expect("orca user data");
         let gh_cfg = fake_gh_cfg(&scratch.root.join("gh"), GH_FAIL);
         let child = Command::new(pernixd_exe())
@@ -815,6 +851,7 @@ impl Proc {
             .envs(env.iter().copied())
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
+            .stderr(stderr)
             .spawn()
             .expect("spawn pernixd");
         Proc {

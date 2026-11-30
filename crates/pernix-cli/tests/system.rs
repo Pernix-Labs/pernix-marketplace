@@ -306,3 +306,24 @@ fn system_json_new_fields() {
     assert_eq!(v["orca"]["socket"], want.to_str().unwrap(), "{v}");
     assert_eq!(v["orca"]["terminalsWithItems"], 0, "{v}");
 }
+
+/// footprint-soak R5.3: `--json system` passes `footprint` through unchanged (roundtrip).
+#[test]
+fn system_json_footprint() {
+    let (d, fakes) = world("cli-system-footprint", &["a1"]);
+    let t0 = Instant::now();
+    let v = loop {
+        let v = roundtrip!(
+            SystemStatus<'_>,
+            expect(&d, &fakes, &[], &["--json", "system"], 0)
+        );
+        if v["footprint"]["rssBytes"].is_u64() || t0.elapsed() > Duration::from_secs(10) {
+            break v;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let f = &v["footprint"];
+    assert!(f["rssBytes"].is_u64(), "{v}");
+    assert_eq!(f["limits"]["cpuPpm"], 1500, "{f}");
+    assert!(f["items"].is_u64() && f["coldScanMs"].is_u64(), "{f}");
+}

@@ -18,6 +18,7 @@ use http_body_util::BodyExt as _;
 use pernix_engine::core::RepoState;
 use pernix_engine::events::EventLog;
 use pernix_engine::liveness;
+use pernix_engine::meter::{MIN_GAP_MS, Meter};
 use pernix_engine::model::text::{parse_idem_key, parse_project_key, parse_repo_key};
 use pernix_engine::model::wire::{BoardQuery, UiState};
 use pernix_engine::model::{
@@ -607,6 +608,8 @@ fn unchanged_orca_steps_and_healthz_allocate_nothing() {
         read_now: AtomicBool::new(false),
         thread: std::thread::current(),
         orca_changed: tokio::sync::Notify::new(),
+        meter: Mutex::new(Meter::new(MIN_GAP_MS).view()),
+        scans: std::sync::OnceLock::new(),
     };
     // R6.8: an open agent assignment for the liveness join.
     let (mut core, _main, _clock, _, id) = world(&s, false);
@@ -659,6 +662,76 @@ fn unchanged_orca_steps_and_healthz_allocate_nothing() {
     });
     eprintln!("healthz body x100: {a} allocs, {r} reallocs (bound 0)");
     assert_eq!((a, r), (0, 0), "healthz body clone");
+}
+
+/// R1.2: OS sample + `Meter::push` + view copy allocate nothing; NFR: `footprint` adds no
+/// allocation to the `/api/system` build and encode.
+#[test]
+fn meter_and_footprint_allocate_nothing() {
+    let mut m = Meter::new(0);
+    // First sample initializes the source's `OnceLock`s (timebase, page size).
+    m.push(pernix_api::meter_os::sample(0, Millis(0)), 0);
+    let shared = Mutex::new(m.view());
+    // macOS `Mutex` boxes its pthread mutex on first lock.
+    drop(shared.lock().expect("view"));
+    let ((a, r), ()) = counted(|| {
+        for i in 1..=100u64 {
+            let at = i * 60_000;
+            let s = pernix_api::meter_os::sample(at, Millis(i64::try_from(at).expect("ms")));
+            std::hint::black_box(m.push(s, 0));
+            *shared.lock().expect("view") = m.view();
+            std::hint::black_box(*shared.lock().expect("view"));
+        }
+    });
+    eprintln!("meter sample + push + view copy x100: {a} allocs, {r} reallocs (bound 0)");
+    assert_eq!((a, r), (0, 0), "meter sample + push + view copy");
+    let view = *shared.lock().expect("view");
+    assert!(
+        view.rss_bytes.is_some() && view.cpu_ppm15.is_some(),
+        "{view:?}"
+    );
+
+    let s = Scratch::new("alloc-system");
+    let (core, ..) = world(&s, false);
+    let reader = Reader::new(pernix_orca::Config {
+        user_data_dir: Some(s.root.join("no-orca")),
+        orca_cli: None,
+        cli_env: CliEnv::default(),
+        timeouts: Timeouts::default(),
+    });
+    let p = Published::of(&reader, Sections::EMPTY, None, 0);
+    let mut buf = String::new();
+    let mut system = |fp: Option<pernix_engine::model::wire::Footprint>| {
+        let daemon = pernix_engine::model::wire::DaemonInfo {
+            version: "0",
+            build: "dev",
+            uptime_ms: 1,
+            ui_addr: "127.0.0.1:1",
+            ui: UiState::Ok,
+            cli_socket: "s",
+            starts_at_login: None,
+            orca_install_dir: None,
+            watch_journal: None,
+            read_marks: None,
+            web: None,
+            host: None,
+        };
+        let st = pernix_engine::status::build(&core, &p, daemon, fp, &mut buf);
+        serde_json::to_vec(&st).expect("encode").len()
+    };
+    let fp = || Some(pernix_api::routes::footprint(&view, &core, 1));
+    // Warm both shapes, then count each.
+    system(None);
+    system(fp());
+    let ((none_a, none_r), _) = counted(|| system(None));
+    let fp = fp();
+    let ((fp_a, fp_r), len) = counted(|| system(fp));
+    eprintln!(
+        "/api/system build + encode: {none_a} allocs, {none_r} reallocs without footprint; {fp_a} allocs, {fp_r} reallocs with ({len} B) (bound: without + 0 allocs, + 0 reallocs)"
+    );
+    assert_eq!(fp_a, none_a, "footprint allocations on /api/system");
+    // Both bodies end in the same encode-buffer doubling (to 2 KiB), so an extra realloc is footprint's.
+    assert_eq!(fp_r, none_r, "footprint reallocs on /api/system ({len} B)");
 }
 
 /// R9.3: serving the 64 KiB fixture asset hands out the static bytes, no heap copy.

@@ -1,5 +1,6 @@
 //! Pernix HTTP API: server, auth, SSE, embedded SPA.
 
+pub mod alloc_count;
 pub mod auth;
 mod bell;
 pub mod dag;
@@ -8,6 +9,7 @@ pub mod headers;
 pub mod limit;
 pub mod listen;
 pub mod markdown;
+pub mod meter_os;
 mod migrate;
 pub mod peer;
 mod project;
@@ -28,6 +30,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use pernix_engine::core::{CiDone, CiJob};
+use pernix_engine::meter::{self, Meter, Sample};
 use pernix_engine::model::wire::CiRecState;
 use pernix_engine::orca::{Published, Shared, step};
 use pernix_engine::pernix_orca::{OrcaState, Reader, Sections};
@@ -63,12 +66,24 @@ pub struct Opts {
     /// Test seam: runs after a watch ack is journaled, before its 204 (gate C3); `None` in production.
     #[doc(hidden)]
     pub ack_hook: Option<watch::AckHook>,
+    /// Test seam: replaces `meter_os::sample` on the Orca thread (C4); `None` in production.
+    #[doc(hidden)]
+    pub meter_source: Option<MeterSource>,
+    /// Test seam: meter sample gap in ms; `None` is `meter::MIN_GAP_MS`.
+    #[doc(hidden)]
+    pub meter_gap_ms: Option<u64>,
+    /// `alloc_count::CountAlloc` is the global allocator: serve `idleTickAllocs` (R1.9).
+    /// `false` leaves the field absent, never a false 0.
+    pub counts_allocs: bool,
     pub starts_at_login: Option<StartsAtLogin>,
     /// `&web::EMBEDDED` in production; tests pass a fixture.
     pub web: &'static web::Site,
     /// Machine host name, read once by the daemon at start (project-store D12).
     pub host: Option<Box<str>>,
 }
+
+/// Sample source: `(mono_ms, wall) -> Sample`.
+pub type MeterSource = Arc<dyn Fn(u64, Millis) -> Sample + Send + Sync>;
 
 /// A started daemon: own thread, `current_thread` runtime, blocking pool of 2.
 #[derive(Debug)]
@@ -80,6 +95,7 @@ pub struct Running {
     pub boot: u64,
     minter: routes::Minter,
     core: std::sync::Weak<Mutex<Core>>,
+    orca: Arc<Shared>,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<io::Result<()>>>,
 }
@@ -103,6 +119,9 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         signals,
         procs,
         ack_hook,
+        meter_source,
+        meter_gap_ms,
+        counts_allocs,
         starts_at_login,
         web,
         host,
@@ -135,6 +154,9 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         Arc::clone(&clock),
         Arc::clone(&orca_stop),
         Arc::clone(&repos_changed),
+        meter_source,
+        meter_gap_ms.unwrap_or(meter::MIN_GAP_MS),
+        counts_allocs,
     )?;
     let minter = routes::Minter {
         tokens: Arc::new(Mutex::new(OpenTokens::default())),
@@ -142,12 +164,14 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         entropy: Arc::clone(&entropy),
     };
     let roots = first_roots(&shared, &data);
-    let core = Arc::new(Mutex::new(Core::open(cfg, &roots, boot)));
+    let core = Core::open(cfg, &roots, boot);
+    let _ = shared.scans.set(core.scans());
+    let core = Arc::new(Mutex::new(core));
 
     let (wake_tx, sync_rx) = mpsc::unbounded_channel();
     let parts = Parts {
         core: Arc::clone(&core),
-        shared,
+        shared: Arc::clone(&shared),
         orca,
         cli_token,
         sessions,
@@ -190,6 +214,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
             boot,
             minter,
             core: Arc::downgrade(&core),
+            orca: shared,
             stop: Some(stop_tx),
             thread: Some(thread),
         }),
@@ -215,6 +240,12 @@ impl Running {
     #[doc(hidden)]
     pub fn core(&self) -> Option<Arc<Mutex<Core>>> {
         self.core.upgrade()
+    }
+
+    /// Test hook: wakes the Orca thread for one step at the clock's current time (no forced read).
+    #[doc(hidden)]
+    pub fn wake_orca(&self) {
+        self.orca.thread.unpark();
     }
 
     /// Blocks until the daemon exits (signal or `shutdown`).
@@ -267,12 +298,16 @@ fn orca_thread(
     clock: Arc<dyn Clock>,
     stop: Arc<AtomicBool>,
     repos_changed: Arc<Notify>,
+    source: Option<MeterSource>,
+    gap_ms: u64,
+    counts_allocs: bool,
 ) -> io::Result<Arc<Shared>> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("pernix-orca".into())
         .spawn(move || {
             let mut reader = Reader::new(cfg);
+            let mut meter = Meter::new(gap_ms);
             let now = clock.mono_ms();
             let shared = Arc::new(Shared {
                 cur: RwLock::new(Arc::new(Published::of(&reader, Sections::ALL, None, now))),
@@ -280,6 +315,8 @@ fn orca_thread(
                 read_now: AtomicBool::new(false),
                 thread: std::thread::current(),
                 orca_changed: Notify::new(),
+                meter: Mutex::new(meter.view()),
+                scans: std::sync::OnceLock::new(),
             });
             if tx.send(Arc::clone(&shared)).is_err() {
                 return;
@@ -287,15 +324,84 @@ fn orca_thread(
             while !stop.load(Ordering::Acquire) {
                 let before = repos_rows(&shared);
                 let now = clock.mono_ms();
-                let due = step(&mut reader, &shared, now);
+                let a0 = alloc_count::thread_allocs();
+                let cur = published(&shared);
+                let mut due = step(&mut reader, &shared, now);
+                if counts_allocs && Arc::ptr_eq(&cur, &published(&shared)) {
+                    let n = alloc_count::thread_allocs() - a0;
+                    meter.set_idle_allocs(u32::try_from(n).unwrap_or(u32::MAX));
+                }
+                drop(cur);
                 if !Arc::ptr_eq(&before, &repos_rows(&shared)) {
                     repos_changed.notify_one();
+                }
+                // Stamp at the OS read, not before the step (R1.5 `sampleAgeMs`).
+                let at = clock.mono_ms();
+                if meter.due(at) {
+                    let wall = clock.now();
+                    let s = source
+                        .as_ref()
+                        .map_or_else(|| meter_os::sample(at, wall), |f| f(at, wall));
+                    let scans = shared.scans.get().map_or(0, |n| n.load(Ordering::Acquire));
+                    let st = meter.push(s, scans);
+                    let view = meter.view();
+                    if st.changed {
+                        reader.set_slow(st.offset);
+                        // The new cadence applies to this park.
+                        due = reader.next_due(now);
+                    }
+                    for e in st.events.into_iter().flatten() {
+                        eprintln!("{}", FootprintLine(e, &view));
+                    }
+                    *shared.meter.lock().unwrap_or_else(PoisonError::into_inner) = view;
                 }
                 std::thread::park_timeout(Duration::from_millis(due.saturating_sub(now).max(1)));
             }
         })?;
     rx.recv()
         .map_err(|_| io::Error::other("orca thread ended at start"))
+}
+
+/// One stderr line per watchdog transition (R3.5); formats without allocating.
+#[doc(hidden)]
+pub struct FootprintLine<'a>(pub meter::Event, pub &'a meter::View);
+
+impl std::fmt::Display for FootprintLine<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use meter::{Event, Limit};
+        let v = self.1;
+        let pct = |ppm: u64| (ppm / 10_000, ppm / 100 % 100);
+        let mib = |b: u64| b >> 20;
+        f.write_str("pernixd: footprint ")?;
+        match self.0 {
+            Event::BreachStart(Limit::Cpu) => {
+                let (a, b) = pct(v.cpu.peak.unwrap_or(0));
+                let (la, lb) = pct(u64::from(v.limits.cpu_ppm));
+                write!(
+                    f,
+                    "CPU over target: {a}.{b:02} % of a core, target under {la}.{lb:02} %"
+                )
+            }
+            Event::BreachStart(Limit::Rss) => write!(
+                f,
+                "memory over target: {} MB, target under {} MB",
+                mib(v.rss.peak.unwrap_or(0)),
+                mib(v.limits.rss_bytes)
+            ),
+            Event::BreachEnd(Limit::Cpu) => {
+                let (a, b) = pct(v.cpu.last.map_or(0, |l| l.peak));
+                write!(f, "CPU back under target (peak {a}.{b:02} % of a core)")
+            }
+            Event::BreachEnd(Limit::Rss) => write!(
+                f,
+                "memory back under target (peak {} MB)",
+                mib(v.rss.last.map_or(0, |l| l.peak))
+            ),
+            Event::SlowDown(k) => write!(f, "reading Orca less often ({k} of 5 rungs slower)"),
+            Event::SlowUp(0) => f.write_str("normal rate restored"),
+            Event::SlowUp(k) => write!(f, "one rung restored ({k} of 5 rungs slower)"),
+        }
+    }
 }
 
 fn published(shared: &Shared) -> Arc<Published> {
@@ -775,5 +881,48 @@ mod tests {
     #[test]
     fn protocol_is_5() {
         assert_eq!(super::PROTOCOL, 5);
+    }
+
+    /// R3.5: one `pernixd: footprint ...` line per transition.
+    #[test]
+    fn footprint_lines() {
+        use pernix_engine::meter::{Event, LIMIT_RSS, Limit, Meter, Sample};
+        use pernix_model::Millis;
+        let mut m = Meter::new(0);
+        for i in 0..4u64 {
+            m.push(
+                Sample {
+                    mono_ms: i,
+                    wall: Millis(i64::try_from(i).unwrap() * 60_000),
+                    cpu_ns: Some(i * 200_000_000),
+                    rss: Some(LIMIT_RSS + (3 << 20)),
+                },
+                0,
+            );
+        }
+        let v = m.view();
+        let line = |e| super::FootprintLine(e, &v).to_string();
+        assert_eq!(
+            line(Event::BreachStart(Limit::Cpu)),
+            "pernixd: footprint CPU over target: 0.33 % of a core, target under 0.15 %"
+        );
+        assert_eq!(
+            line(Event::BreachStart(Limit::Rss)),
+            "pernixd: footprint memory over target: 43 MB, target under 40 MB"
+        );
+        assert_eq!(
+            line(Event::SlowDown(2)),
+            "pernixd: footprint reading Orca less often (2 of 5 rungs slower)"
+        );
+        assert_eq!(
+            line(Event::SlowUp(1)),
+            "pernixd: footprint one rung restored (1 of 5 rungs slower)"
+        );
+        assert_eq!(
+            line(Event::SlowUp(0)),
+            "pernixd: footprint normal rate restored"
+        );
+        assert!(line(Event::BreachEnd(Limit::Cpu)).starts_with("pernixd: footprint CPU back"));
+        assert!(line(Event::BreachEnd(Limit::Rss)).starts_with("pernixd: footprint memory back"));
     }
 }

@@ -1165,12 +1165,39 @@ async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, 
             web: Some(app.web.state()),
             host: app.host.as_deref(),
         };
+        let view = *lock(&app.orca.meter);
+        let footprint = footprint(&view, core, app.clock.mono_ms());
         let mut buf = String::new();
         Ok(to_json(&pernix_engine::status::build(
-            core, &p, daemon, &mut buf,
+            core,
+            &p,
+            daemon,
+            Some(footprint),
+            &mut buf,
         )))
     })
     .await
+}
+
+/// `SystemStatus.footprint` from the Orca thread's view and the core (C6): memory only, no syscall.
+#[doc(hidden)]
+pub fn footprint(v: &pernix_engine::meter::View, core: &Core, mono_ms: u64) -> wire::Footprint {
+    wire::Footprint {
+        cpu_ppm15: v.cpu_ppm15,
+        cpu_span_ms: v.cpu_span_ms,
+        cpu_ppm1: v.cpu_ppm1,
+        rss_bytes: v.rss_bytes,
+        rss_peak_bytes: v.rss_peak_bytes,
+        sample_age_ms: v.sampled_mono.map(|t| mono_ms.saturating_sub(t)),
+        limits: v.limits,
+        cpu: v.cpu,
+        rss: v.rss,
+        idle_tick_allocs: v.idle_tick_allocs,
+        items: core.index().len(),
+        cold_scan_ms: core.scan_ms(),
+        slowed: v.slowed,
+        restored_at: v.restored_at,
+    }
 }
 
 async fn push_policy(

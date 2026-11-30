@@ -40,6 +40,8 @@ jobs:
       - run: cargo clippy -p pernix-orca --lib --locked -- -D warnings
       - run: PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # Soak CPU bounds in their own serial step (footprint-soak DQ3 (b)); memory runs above.
+      - run: PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --test-threads=1
       - run: cargo test --workspace --all-features --locked
       - run: cargo test -p pernix-orca --all-features --locked
       - run: |

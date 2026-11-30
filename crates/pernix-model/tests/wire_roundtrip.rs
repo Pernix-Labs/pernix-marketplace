@@ -752,6 +752,13 @@ fn system_status() {
             reason: Some(Cow::Borrowed(TRICKY)),
         }),
         in_progress: Some(InProgressView { count: 1, limit: 3 }),
+        footprint: Some(footprint(
+            Some(Slowed {
+                rungs: 2,
+                since: Millis(5),
+            }),
+            None,
+        )),
     };
     roundtrip!(
         SystemStatus,
@@ -774,6 +781,7 @@ fn system_status() {
             projects: None,
             agents: None,
             in_progress: None,
+            footprint: None,
             ..status(OrcaStateView::Unsupported {
                 app_version: None,
                 reasons: vec![mr],
@@ -1999,6 +2007,102 @@ fn project_store_old_bodies_decode() {
         (Action::EditContext, "edit-context"),
     ] {
         assert_eq!(serde_json::to_value(a).unwrap(), s);
+    }
+}
+
+/// Every `Footprint` field set except the `slowed` / `restoredAt` pair the caller picks.
+fn footprint(slowed: Option<Slowed>, restored_at: Option<Millis>) -> Footprint {
+    Footprint {
+        cpu_ppm15: Some(1200),
+        cpu_span_ms: Some(900_000),
+        cpu_ppm1: Some(800),
+        rss_bytes: Some(30_000_000),
+        rss_peak_bytes: Some(31_000_000),
+        sample_age_ms: Some(7),
+        limits: FootprintLimits {
+            cpu_ppm: 1500,
+            rss_bytes: 41_943_040,
+        },
+        cpu: LimitState {
+            over_since: Some(Millis(3)),
+            peak: Some(2000),
+            last: None,
+        },
+        rss: LimitState {
+            over_since: None,
+            peak: None,
+            last: Some(EndedBreach {
+                start: Millis(1),
+                end: Millis(2),
+                peak: 42_000_000,
+            }),
+        },
+        idle_tick_allocs: Some(0),
+        items: 9,
+        cold_scan_ms: Some(12),
+        slowed,
+        restored_at,
+    }
+}
+
+/// footprint-soak R5.2: main-era `SystemStatus` bodies decode with the new types, and new
+/// bodies with `footprint` decode with a main `22f31b7` copy (serde ignores unknown keys).
+/// PROTOCOL stays 5.
+#[test]
+fn footprint_old_bodies_decode() {
+    // Main 22f31b7 `SystemStatus`; nested views are unchanged, so kept as JSON values.
+    #[derive(Debug, Deserialize, serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct MainSystemStatus {
+        daemon: Value,
+        orca: Value,
+        sync: Value,
+        repos: Vec<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        projects: Option<Vec<Value>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agents: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        in_progress: Option<Value>,
+    }
+    let section = r#"{"section":"terminals","path":"cli","ageMs":null}"#;
+    let main = format!(
+        r#"{{"daemon":{{"version":"0.0.1","build":"b","uptimeMs":1,"uiAddr":"127.0.0.1:1","ui":"ok","cliSocket":"/scratch/sock","startsAtLogin":null,"orcaInstallDir":null,"web":"embedded"}},"orca":{{"state":{{"unavailable":{{"reason":"no-socket","since":1}}}},"lastGoodRead":null,"terminals":3,"projects":1,"sections":[{}]}},"sync":{{"reposScanned":0,"lastPush":null,"lastFetch":null,"commitsWaiting":0,"ownLogins":[]}},"repos":[],"projects":[],"inProgress":{{"count":1,"limit":3}}}}"#,
+        [section; 9].join(",")
+    );
+    // Main-era JSON -> new types: no footprint, same bytes back.
+    let s: SystemStatus<'_> = serde_json::from_str(&main).unwrap();
+    assert_eq!(s.footprint, None);
+    assert_eq!(serde_json::to_string(&s).unwrap(), main);
+    let main_value: Value = serde_json::from_str(&main).unwrap();
+
+    // New JSON (one body slowed, one restored) -> new types unchanged, main copy drops only it.
+    let slowed = Slowed {
+        rungs: 1,
+        since: Millis(4),
+    };
+    for (fp, tail) in [
+        (
+            footprint(Some(slowed), None),
+            r#""slowed":{"rungs":1,"since":4}}}"#,
+        ),
+        (footprint(None, Some(Millis(6))), r#""restoredAt":6}}"#),
+    ] {
+        let json = serde_json::to_string(&SystemStatus {
+            footprint: Some(fp.clone()),
+            ..serde_json::from_str(&main).unwrap()
+        })
+        .unwrap();
+        assert!(
+            json.contains(r#","footprint":{"cpuPpm15":1200,"cpuSpanMs":900000,"cpuPpm1":800,"rssBytes":30000000,"rssPeakBytes":31000000,"sampleAgeMs":7,"limits":{"cpuPpm":1500,"rssBytes":41943040},"cpu":{"overSince":3,"peak":2000},"rss":{"last":{"start":1,"end":2,"peak":42000000}},"idleTickAllocs":0,"items":9,"coldScanMs":12,"#),
+            "{json}"
+        );
+        assert!(json.ends_with(tail), "{json}");
+        let new: SystemStatus<'_> = serde_json::from_str(&json).unwrap();
+        assert_eq!(new.footprint, Some(fp));
+        assert_eq!(serde_json::to_string(&new).unwrap(), json);
+        let old: MainSystemStatus = serde_json::from_str(&json).unwrap();
+        assert_eq!(serde_json::to_value(&old).unwrap(), main_value);
     }
 }
 
