@@ -50,7 +50,7 @@ Hash-churn cap raises total 18 B of the 64 B RL2 allowance (coordinator ruling, 
 - Measured (task 7, `e9099aac` body, 5 quiet short runs, macOS aarch64 release): steady load CPU mean **0.185 %** of a core, spread **0.167-0.198 %**. Debug 0.39-0.49 %.
 - Mean x 2 = 0.37 % exceeded the 0.3 % stop line. Human ruled O1 (journal 2026-11-29T21:00:15Z): bound **0.37 % release, 3.7 % debug**. Last steady window at most 1.5 x first + 0.01 % (0.1 % debug). No limit or load change in this spec.
 - Evidence runs (evidence-local "DQ2"): every run under the bound. Long soaks 0.167 % macOS, 0.154 % Linux.
-- RSS bound 40 MiB in both profiles (release about 12.1 MiB, debug about 19.7 MiB). Growth bound 1 MiB short, 4 MiB long, Linux release short 2.57 MiB (section 3.4).
+- RSS bound 40 MiB in both profiles (release about 12.1 MiB, debug about 19.7 MiB). Growth bound 1 MiB short, 4 MiB long, Linux release short 5.55 MiB (section 3.4).
 
 ### 3.2 Long soaks (N2)
 
@@ -87,9 +87,9 @@ Top three: task 7 macOS post, `/api/system` poll, edit. Evidence macOS terminals
 - Evidence F1: 2 of 8 Linux release variant runs failed the 1 MiB short bound (post off 2.77 MiB, a single 2.66 MiB step at 10-15 s; SSE off 1.60 MiB).
 - Warm-up rulings: O3 (`23987679`, end after the first write cycle) left a 5 s judged window with no write. O1 (`13eca50e`) ends warm-up after the first item edit and fails a short run unless the judged window is at least 15 s and holds a write.
 - At `13eca50e`, Linux release run 1 failed: growth 1.51 MiB, a one-time step between 20 and 25 s with no write.
-- Human ruled O1 (journal 2026-11-30T03:09:46Z): per-OS bound by the DQ2 rule from 10 runs. Largest growth 1 347 584 B, so `GROWTH_SHORT_LINUX_RELEASE` = 2 x that = **2.57 MiB** (`bfc40b65`). Linux release short run only; macOS, Linux debug and the long run keep 1 MiB and 4 MiB.
+- Foreman ruled O1 (journal 2026-11-30T03:09:46Z): per-OS bound by the DQ2 rule. First set from 10 runs (largest 1 347 584 B, 2.57 MiB, `bfc40b65`). PR review widened it to the largest growth in every recorded Linux release short run: 2 908 160 B (post off, evidence F1), so `GROWTH_SHORT_LINUX_RELEASE` = 2 x that = **5.55 MiB**, under the 6 MiB stop line. The post-off scratch patch only removed the thread-post load, and unpatched runs show the same one-time steps (1.25-1.54 MiB), so the patch does not cause the step. Linux release short run only; macOS, Linux debug and the long run keep 1 MiB and 4 MiB.
 - `MALLOC_ARENA_MAX=1` diagnostic (2 runs, scratch patch): growth 0 B, no step. Cause fits a second glibc malloc arena opening on a thread's first contended allocation. No product change.
-- Verifier note (verify 9 round 2): the 10 bound runs exclude the failing `13eca50e` run 1 (1.51 MiB, which would give 3.02 MiB) and the earlier 2.66 MiB single step. Local Linux release short runs can still flake. No CI path runs them: `build.yml` runs the short soak in debug, and `nightly.yml` runs the long soak only.
+- The 5.55 MiB bound covers every recorded Linux release short run, including the 1.51 MiB `13eca50e` run 1. A step larger than 2.77 MiB is unrecorded but not ruled out. No CI path runs the Linux release short soak: `build.yml` runs the short soak in debug, and `nightly.yml` runs the long soak only.
 
 ### 3.5 DQ4 allocator table (`319d639c` body)
 
@@ -129,7 +129,7 @@ From design.md:
 - **DV3 (C1, review F1).** When a hold ends, `cpu15` rebases to the sample that ended it, so the start burst and a cold scan stay out of the CPU breach check (human ruling, journal 2026-11-29T22:14:24Z; `4b18cc91`, design C1 line `2acc96f8`).
 - **DV4 (C4).** Samples are stamped at the OS read, after the Orca step, not before it (`19817a3f`).
 - **DV5 (C9, R1.8).** Linux outside CPU reads the process CPU clock (`clock_getcpuclockid`, ns), not `/proc/<pid>/stat` ticks; 10 ms tolerance kept (`1d693ddc`).
-- **DV6 (C9, evidence F1).** Warm-up ends at the later of 20 % of the run (at least 10 s) and the first sample after the first item edit. A short run needs a judged window of at least 15 s with a write (`13eca50e`). Linux release short-run growth bound 2.57 MiB (`bfc40b65`, section 3.4).
+- **DV6 (C9, evidence F1).** Warm-up ends at the later of 20 % of the run (at least 10 s) and the first sample after the first item edit. A short run needs a judged window of at least 15 s with a write (`13eca50e`). Linux release short-run growth bound 5.55 MiB (section 3.4).
 - **DV7 (C9).** The soak's SSE client is a raw `TcpStream`, not hyper (verify 7 note).
 
 Files widened beyond design's list:
@@ -168,7 +168,7 @@ Evidence runs after the fix: `index.db` unchanged (`1795970041 16187392`) before
   - F14: start-phase soak failures say `pernixd exited mid-run`.
   - F15: the start-death report prints zeros as measurements.
   - F16: soak setup still panics before the report when no child exists yet.
-- **FU2 Linux release short-run flake risk** (section 3.4). Local only.
+- **FU2 Linux release short-run growth above 2.77 MiB** is unrecorded but not ruled out (section 3.4). Local only.
 - **FU3 Footer e2e against a real daemon.** Add a `web/e2e-daemon` test that opens `/system`.
 - **FU4 Nightly schedule.** `nightly.yml` is `workflow_dispatch` only (Q7, NG9). To turn it on, add under `on:`:
   ```yaml

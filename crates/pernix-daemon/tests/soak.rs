@@ -21,8 +21,8 @@
 //!   Bound 0.37 % release (mean x 2), 3.7 % debug (x 10, Q8).
 //! - RSS: release about 12.1 MiB, debug about 19.7 MiB; bound 40 MiB both (D9; debug under it).
 //! - RSS growth after warm-up: at most 0.19 MiB measured; bound max(x 2, 1 MiB) = 1 MiB short,
-//!   4 MiB on a longer run (Q6). Linux release short run (evidence F1, human ruling O1): its
-//!   own bound by the same rule, from 10 runs, see `GROWTH_SHORT_LINUX_RELEASE`.
+//!   4 MiB on a longer run (Q6). Linux release short run (evidence F1, foreman ruling O1): its
+//!   own bound by the same rule, from every recorded run, see `GROWTH_SHORT_LINUX_RELEASE`.
 //! - CPU growth: last 30 s steady window at most 1.5 x the first + 0.01 % (Q6; 10x in debug).
 //!   A 40 s run has one steady window, so this check bites only on longer runs.
 //!
@@ -87,11 +87,13 @@ mod run {
     const RSS_MAX: u64 = 40 * MIB;
     /// Short-run RSS growth bound, warm-up end to end: max(measured growth x 2, 1 MiB) (DQ2 O1).
     const GROWTH_SHORT: u64 = MIB;
-    /// Linux release short-run growth bound: max(largest of 10 runs x 2, 1 MiB) (DQ2 rule, F1 O1).
-    /// Measured at 13eca50, ubuntu:24.04 aarch64 container, growth in bytes: 53 248, 81 920,
-    /// 53 248, 49 152, 57 344, 61 440, 1 347 584, 69 632, 49 152, 32 768. The 1.29 MiB run holds
-    /// one-time RSS steps; 2 diagnostic runs with MALLOC_ARENA_MAX=1 showed none (glibc arenas).
-    const GROWTH_SHORT_LINUX_RELEASE: u64 = 2 * 1_347_584;
+    /// Linux release short-run growth bound: max(largest recorded growth x 2, 1 MiB) (DQ2 rule,
+    /// F1 O1), ubuntu:24.04 aarch64 container. Largest: 2 908 160 B (2.77 MiB), evidence F1
+    /// "post off" run (step 52; scratch patch only removed the thread post). Also recorded:
+    /// 1.51 MiB (13eca50 release 1) and 10 runs at 13eca50 in bytes: 53 248, 81 920, 53 248,
+    /// 49 152, 57 344, 61 440, 1 347 584, 69 632, 49 152, 32 768. Growth is one-time RSS steps;
+    /// 2 diagnostic runs with MALLOC_ARENA_MAX=1 showed none (glibc arenas).
+    const GROWTH_SHORT_LINUX_RELEASE: u64 = 2 * 2_908_160;
     /// RSS growth bound of a run longer than the short one (Q6: 4 MiB in 30 min).
     const GROWTH_LONG: u64 = 4 * MIB;
     /// Steady-part CPU mean bound, ppm of one core, release: measured steady mean x 2 (DQ2 O1).
