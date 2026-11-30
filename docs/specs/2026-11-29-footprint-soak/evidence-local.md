@@ -1,6 +1,6 @@
 # Local CI evidence: footprint-soak at ae5dccf
 
-Run start 2026-11-29T23:21:45Z, run end 2026-11-30T01:37:31Z (UTC). Commit `ae5dccf787b1e907d2ed860a31b1fe1046f8270b` (branch head before this record). Evidence slot granted by the human via coordinator (2026-11-30, msg_001308786a0d). Nothing pushed, no GitHub workflow run, no repo file changed except this record. Only worker on the machine.
+Run start 2026-11-29T23:21:45Z, run end 2026-11-30T01:37:31Z (UTC). Commit `ae5dccf787b1e907d2ed860a31b1fe1046f8270b` (branch head before this record). Evidence slot granted by the human via coordinator (2026-11-29T23:19:31Z, msg_001308786a0d). Nothing pushed, no GitHub workflow run, no repo file changed except this record. Only worker on the machine.
 
 ## Result
 
@@ -10,6 +10,7 @@ Every job is green except the findings below. Each failed step is quoted with it
 |---|---|---|---|
 | cargo (all `build.yml` cargo steps, serial soak step included) | macOS aarch64 | pass, 15 steps exit 0 | workspace 2160 passed / 0 failed / 5 ignored (182 suites). All-features 2186 / 0 / 7 (183). pernix-orca all-features 268 / 0 / 0 (17). Serial soak step 3 / 0 |
 | web (all `build.yml` web steps) | macOS aarch64 | pass after harness fix (F3) | vitest 90 files, 1415 passed. Playwright 1392 passed, 94 skipped, 0 failed |
+| embed (all `build.yml` embed steps, rework at `e05e668`) | macOS aarch64 | pass after harness fix (step 78b) | 4 cargo builds exit 0. Playwright `e2e:daemon` 13 tests: 12 passed, 1 skipped, 0 failed |
 | Windows cross-clippy | macOS host | pass | `--target x86_64-pc-windows-msvc`, with and without `--all-features` |
 | Linux cargo subset | `ubuntu:24.04` container, non-root | pass after harness fix (F2) | workspace 2161 / 0 / 4 (182). R1.8 test ok. Short soak PASS. Serial soak step 3 / 0. M1 and M2 measured |
 | Long soak 1800 s release | macOS | PASS | steady CPU 0.167 %, RSS growth 0.00 MiB, 1 CPU breach confirmed, step-down to 2 rungs, not restored |
@@ -18,10 +19,10 @@ Every job is green except the findings below. Each failed step is quoted with it
 
 ## Findings
 
-- **F1. Linux release short-run RSS growth can exceed the 1 MiB short bound.** Two of the eight Linux release variant runs (post off 2.77 MiB, SSE off 1.60 MiB) failed `rss growth ... over 1.00 MiB`. Both show one RSS step at t=15 s (the first write after the 10 s warm-up end), then flat (post off: 11 476 992 B at 10.1 s, 14 262 272 B at 15.1 s, 14 385 152 B from 30.1 s to 40.1 s). The other six Linux runs grew at most 0.19 MiB, and all eight macOS runs at most 0.16 MiB. The bound came from macOS runs only (soak.rs header: at most 0.19 MiB measured). These runs used the scratch-patched soak.rs, but the patch only removes load. The committed short run in `cargo test --workspace` and the serial step run debug and passed on Linux (growth 0.22 MiB and 0.18 MiB). It is not asserted here that the committed release short run would trip. Closeout input: Linux release growth variance was not part of the DQ2 measurement.
+- **F1. Linux release short-run RSS growth can exceed the 1 MiB short bound.** Two of the eight Linux release variant runs (post off 2.77 MiB, SSE off 1.60 MiB) failed `rss growth ... over 1.00 MiB`. Both show one RSS step at t=15 s (the first write after the 10 s warm-up end), then flat (post off: 11 476 992 B at 10.1 s, 14 262 272 B at 15.1 s, 14 385 152 B from 30.1 s to 40.1 s). The other six Linux runs grew at most 0.19 MiB, and all eight macOS runs at most 0.16 MiB. Not retained: these sample rows and growth figures were read from the step logs, which were deleted with the scratch dir (section "Cleanup"). Only the step 52 and 58 reports below are quoted. The bound came from macOS runs only (soak.rs header: at most 0.19 MiB measured). These runs used the scratch-patched soak.rs, but the patch only removes load. The committed short run in `cargo test --workspace` and the serial step run debug and passed on Linux (growth 0.22 MiB and 0.18 MiB). It is not asserted here that the committed release short run would trip. Closeout input: Linux release growth variance was not part of the DQ2 measurement.
 - **F2. `pernix-cli` `orca_write` tests fail with ETXTBSY when `TMPDIR` and `CARGO_TARGET_DIR` are on different filesystems.** First Linux run (step 42): `TMPDIR` unset (`/tmp`, container overlay), target on the `/scratch` volume. `fake()` in `crates/pernix-cli/src/orca_write.rs:362` hard-links `fake-orca` into `TMPDIR` and falls back to a copy. Across filesystems the link fails, the copy is used, and a parallel fork holding the copy's write fd makes exec fail: `Spawn(Os { code: 26, kind: ExecutableFileBusy, message: "Text file busy" })` in `ready_receipt_parses` and `extra_fields_tolerated_and_other_state_kept`. The rerun with the same layout (42b) failed the same way in `task_list_status_map_and_block` (`could not run orca: Text file busy (os error 26)`). With `TMPDIR=/scratch/t` on the target volume (42c) the whole workspace passed. Code not touched by this spec. CI runners keep both on one filesystem.
 - **F3. `web/scripts/check-pm.test.mjs` needs a git work tree.** The source was exported with `git archive`, which has no `.git`: `git ls-files ... fatal: not a git repository` (step 19, the only failure: 1 suite, 1412 tests passed). After `git init` and one commit of the export in scratch (scratch HOME, no system or global git config; 1863 tracked files, same count as the worktree), step 19b passed. Harness fault, not a code finding.
-- **F4. M2 CPU source.** The first M2 run (47) read `/proc/<pid>/schedstat`, which covers the main thread only, so it showed 0 over 60 s. Step 47b sums `/proc/<pid>/task/*/schedstat` over all 7 threads. 47b is the M2 result.
+- **F4. M2 CPU source.** The first M2 run (47) read `/proc/<pid>/schedstat`, which covers the main thread only, so it showed 0 over 60 s (step 47 output not retained, deleted with the scratch dir). Step 47b sums `/proc/<pid>/task/*/schedstat` over all 7 threads. 47b is the M2 result.
 
 ## DQ2: measured load CPU and bound used
 
@@ -105,6 +106,8 @@ macOS design M2 for comparison: RSS 4 944 KiB, CPU under 0.017 % (`ps` resolutio
 
 Scratch-only patched copy of `crates/pernix-daemon/tests/soak.rs` (never committed, removed with the scratch dir). `SOAK_OFF=<activity>` switches off one activity: `post` (thread open), `system` (`/api/system` 5 s poll, footprint not read, so "0 items" is served), `edit` (item edit), `terminals` (terminal fixture rewrite thread), `watch` (`pernix watch --board`), `hot` (agent `mainAgent.state` not set `working`), `sse` (SSE client). Release, one quiet 40 s run per variant (wall about 45 s), `--test-threads=1 soak --exact`. The write counts confirm the switches (post off 2 writes, edit off 1, others 3).
 
+Not retained: the 14 passing reports (macOS steps 24-31, Linux steps 51 and 53-57) are not quoted. Their logs were deleted with the scratch dir (section "Cleanup"). The CPU values below and the write counts above were taken from each report's `measured:` and `load:` lines before that. Only the two failing Linux reports (steps 52 and 58) are quoted, in section "Soak reports".
+
 | Variant | macOS steady CPU | macOS Δ | Linux steady CPU | Linux Δ | Task 7 macOS |
 |---|---|---|---|---|---|
 | baseline | 0.219 % | | 0.174 % | | 0.187 % |
@@ -120,7 +123,26 @@ Top three by drop from this run's baseline:
 - macOS: terminals (-0.070), SSE (-0.045), post (-0.043). Edit (-0.040) and /api/system (-0.036) are close behind.
 - Linux: SSE (-0.038), post (-0.020), terminals (-0.019).
 
-Post is in the top three on both hosts and in task 7. Task 7's top three were post, /api/system and edit. This run ranks terminals and SSE higher. One run per variant, and task 7's baseline spread was 0.031 points, so differences under about 0.03 are inside run noise. Only terminals (macOS) and SSE (Linux) are clearly outside it. Linux runs post off and SSE off reported FAIL for RSS growth (F1). Their CPU values are still valid.
+Post is in the top three on both hosts and in task 7. Task 7's top three were post, /api/system and edit. This run ranks terminals and SSE higher. One run per variant, and task 7's baseline spread was 0.031 points, so differences under about 0.03 are inside run noise. Outside it: macOS terminals (-0.070), SSE (-0.045), post (-0.043), edit (-0.040) and /api/system (-0.036), and Linux SSE (-0.038). The other Linux drops are inside it. Linux runs post off and SSE off reported FAIL for RSS growth (F1). Their CPU values are still valid.
+
+## Embed job, macOS (rework)
+
+Run 2026-11-30T02:37:54Z to 02:39:38Z (UTC) on HEAD `e05e668c` (`git archive e05e668c`), after the task 9 run and the F1 rerun. Source and env as section "Method" with `S=$(mktemp -d /tmp/fsemb.XXXXXX)`: `env -i`, `HOME=<S>/home`, `CARGO_HOME=<S>/cargo-home`, `CARGO_TARGET_DIR=<S>/target`, `TMPDIR=<S>/t`, `XDG_*` under `<S>`, `CI=true`, `EXE=`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `unset CLAUDE_CONFIG_DIR` and one `unset` line per `ORCA_*` name, `caffeinate -i -s timeout -k 30 <n> bash -c '<cmd>'`. The export was made a scratch git repo (`git init`, one commit, 1864 tracked files, F3). Steps 70-78b ran from `<S>/src`. pnpm as section "Method": `<S>/bin/pnpm` wrapper, scratch store and cache, `pnpm_config_verify_deps_before_run=false`. `pnpm store path` printed `<S>/pnpm-store/v11` (step 70) before any other pnpm call. `stat -f '%m %z' ~/Library/pnpm/store/v11/index.db` read `1795970041 16187392` before and after every step: unchanged. Probe: `command -v` empty for orca, gh, claude, agy, opencode, pernix. `web_host` runs the production `pernix_api::start` over scratch state, fake Orca and the test peer seam, on a loopback ephemeral port.
+
+Step 78 (the `build.yml` command verbatim) failed because `$PWD/target` assumes the default target dir, and this run used `CARGO_TARGET_DIR=<S>/target`. Step 78b points both variables at `$CARGO_TARGET_DIR`. Report of step 78b:
+
+```text
+$ node scripts/e2e.mjs --config=playwright.daemon.config.ts
+
+Running 13 tests using 3 workers
+···········°·
+  1 skipped
+  12 passed (6.0s)
+```
+
+The skip is `menu Dark persists across reload` on the mobile project ("the theme menu is desktop only"). No test in `web/e2e-daemon` (`smoke.spec.ts`, `bytes.spec.ts`) opens `/system` or reads the footer, so this job does not check the task 6 footer against a real macOS daemon. That check is still not run on any OS.
+
+Power and disk: "55%; AC attached; not charging" at the start and end of every step. Free disk 105 GiB at the start, 104 GiB at the end.
 
 ## Windows: untested (RL6)
 
@@ -204,6 +226,16 @@ Exit and duration per step. Commands ran from `<S>/src` (web steps from `<S>/src
 | 58-top3-lin-sse | Linux | `cd /scratch/src-top3; export CARGO_TARGET_DIR=/scratch/target-top3; export SOAK_OFF=sse; cargo test --release --locked -p pernix-daemon --test soak -- --test-threads=1 --nocapture soak --exact` | 101 | 41 |
 | 60-long-lin-build | Linux | `cargo build --release --locked -p pernix-orca --features fake --bin fake-orca && cargo build --release --locked -p pernix-store --features fake --bin fake-gh && cargo test --release --locked -p pernix-daemon --test soak --no-run` | 0 | 100 |
 | 61-long-lin-soak | Linux | `PERNIX_SOAK_REPORT=/scratch/long-lin-report.txt PERNIX_SOAK_SECS=1800 PERNIX_SOAK_CPU=1 cargo test --release --locked -p pernix-daemon --test soak -- --nocapture` | 0 | 1801 |
+| 70-probe | macOS, `e05e668c` | env probe: unset lines, `env \| sort`, `command -v` for orca gh claude agy opencode pernix, `pnpm --version`, `pnpm store path`, `git init` and one commit | 0 | 5 |
+| 71-embed-install | macOS, `e05e668c` | `pnpm --dir web install --frozen-lockfile` | 0 | 7 |
+| 72-embed-build | macOS, `e05e668c` | `pnpm --dir web run build` | 0 | 2 |
+| 73-embed-web-host | macOS, `e05e668c` | `PERNIX_WEB=require cargo build --locked -p pernix-daemon --example web_host` | 0 | 20 |
+| 74-embed-pernix | macOS, `e05e668c` | `cargo build --locked -p pernix-cli --bin pernix` | 0 | 11 |
+| 75-embed-fake-orca | macOS, `e05e668c` | `cargo build --locked -p pernix-orca --features fake --bin fake-orca` | 0 | 0 |
+| 76-embed-fake-gh | macOS, `e05e668c` | `cargo build --locked -p pernix-store --features fake --bin fake-gh` | 0 | 11 |
+| 77-embed-e2e-install | macOS, `e05e668c` | `pnpm --dir web run e2e:install` | 0 | 14 |
+| 78-embed-e2e-daemon | macOS, `e05e668c` | `PERNIX_WEB_HOST=$PWD/target/debug/examples/web_host$EXE PERNIX_CLI=$PWD/target/debug/pernix$EXE pnpm --dir web run e2e:daemon` | 1 | 0 |
+| 78b-embed-e2e-daemon | macOS, `e05e668c` | `PERNIX_WEB_HOST=$CARGO_TARGET_DIR/debug/examples/web_host$EXE PERNIX_CLI=$CARGO_TARGET_DIR/debug/pernix$EXE pnpm --dir web run e2e:daemon` | 0 | 6 |
 
 ## Soak reports
 
@@ -1161,6 +1193,14 @@ fatal: not a git repository (or any of the parent directories): .git
       Tests  1412 passed (1412)
 ```
 
+Step 78, macOS `e2e:daemon` with the `build.yml` paths (harness, embed section):
+
+```text
+Error: web_host failed to start: spawn <S>/src/target/debug/examples/web_host ENOENT
+   at setup.ts:29
+[ELIFECYCLE] Command failed with exit code 1.
+```
+
 Step 42, Linux `cargo test --workspace --locked` (F2):
 
 ```text
@@ -1184,6 +1224,7 @@ test result: FAILED. 116 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out
 - Container `fs9-linux` and volume `fs9-scratch` removed. `docker ps -a` is empty. The sorted `docker volume ls -q` list after the run equals the list taken before it (90 volumes, `diff` empty).
 - `<S>` (sources, both scratch-patched copies, targets, pnpm store and cache, Playwright browsers, logs) removed after this record was written.
 - The shared target dir `$HOME/orca/workspaces/pernix-marketplace/.cargo-target/2026-11-29-footprint-soak` was not removed. The coordinator's binding note says another worker builds in it, and this run never used it.
+- Embed rework: `<S>` (`/tmp/fsemb.*`: source export, target, cargo home, pnpm store and cache, Playwright browsers, logs) removed after this record was written. No container or volume was created. The shared target dir was not used, and no `cargo clean` ran.
 - Nothing was written outside the worktree and `<S>` except this file. `~/Library/pnpm/store/v11/index.db` was unchanged (above), and `~/.cache/node/corepack` was only read.
 
 ## Rerun after F1 (warm-up) at 2398767
