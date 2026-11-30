@@ -25,11 +25,11 @@
 //! - CPU growth: last 30 s steady window at most 1.5 x the first + 0.01 % (Q6; 10x in debug).
 //!   A 40 s run has one steady window, so this check bites only on longer runs.
 //!
-//! Warm-up (evidence F1, human ruling O3): it ends at the later of 20 % of the run (at least
-//! 10 s) and the first sample taken after the first write cycle (the first item edit at 15 s
-//! and the item edit and thread post at 30 s, all three completed). The RSS step at the first
-//! write is one-time, not growth. RSS growth and every CPU steady window start there. A 40 s
-//! run starts them at the 30 s or 35 s sample.
+//! Warm-up (evidence F1, human rulings O3 and O1): it ends at the later of 20 % of the run (at
+//! least 10 s) and the first sample taken after the first item edit (15 s) completed. The RSS
+//! step at the first write is one-time, not growth. RSS growth and every CPU steady window
+//! start there. A 40 s run starts them at the 20 s sample, so the judged window holds the
+//! 30 s edit and post. A short run fails unless that window is at least 15 s and holds a write.
 //!
 //! Windows: compiles and skips with a printed reason (no outside measurement host, R4.5).
 
@@ -97,8 +97,10 @@ mod run {
     const WINDOW: Duration = Duration::from_secs(30);
     const POLL: Duration = Duration::from_secs(5);
     const ITEMS: usize = 300;
-    /// Writes in the first write cycle: item edit at 15 s, item edit and thread post at 30 s.
-    const FIRST_CYCLE: u32 = 3;
+    /// Writes before the warm-up may end: the first item edit, at 15 s (O1).
+    const FIRST_EDIT: u32 = 1;
+    /// Shortest judged window (warm-up end to last sample) of a short run (O1).
+    const JUDGED_MIN: Duration = Duration::from_secs(15);
 
     /// A reported breach's end and peak.
     type Ended = (Option<u64>, Option<u64>);
@@ -756,15 +758,20 @@ mod run {
         // failed read stops the loop as a failure entry; the report is still written (EH7).
         let load0 = Instant::now();
         let mut rs = Vec::new();
+        // Writes completed before each `rs` sample was read.
+        let mut done = Vec::new();
         if fails.is_empty() {
             match try_read(t0) {
-                Ok(r) => rs.push(r),
+                Ok(r) => {
+                    rs.push(r);
+                    done.push(0);
+                }
                 Err(e) => fails.push(format!("outside read: {e}")),
             }
         }
         let mut fps: Vec<(Duration, Value)> = Vec::new();
         let mut items_served = 0;
-        // `at` of the first sample read after the first write cycle completed.
+        // `at` of the first sample read after the first item edit completed.
         let mut cycled: Option<Duration> = None;
         while fails.is_empty() && load0.elapsed() < run {
             if kill_after == Some(rs.len()) {
@@ -776,14 +783,15 @@ mod run {
                 fails.push(e);
                 break;
             }
-            let cycle_done = bad.1.load(Ordering::Relaxed) >= FIRST_CYCLE;
+            let n = bad.1.load(Ordering::Relaxed);
             match try_read(t0).and_then(|r| Ok((r, system(&rt, &h, &mut own)?))) {
                 Ok((r, f)) => {
-                    if cycle_done && cycled.is_none() {
+                    if n >= FIRST_EDIT && cycled.is_none() {
                         cycled = Some(r.at);
                     }
                     items_served = f["items"].as_u64().unwrap_or(0);
                     rs.push(r);
+                    done.push(n);
                     fps.push((r.at, f));
                 }
                 Err(e) => fails.push(exited(&mut p, &log).unwrap_or(e)),
@@ -824,6 +832,19 @@ mod run {
                     mib(RSS_MAX)
                 ));
             }
+        }
+        let judged = wn.at.saturating_sub(w0.at);
+        let i0 = rs.len() - steady.len();
+        let judged_writes = done
+            .last()
+            .zip(done.get(i0))
+            .map_or(0, |(b, a)| b.saturating_sub(*a));
+        if secs <= 60 && (judged < JUDGED_MIN || judged_writes == 0) {
+            fails.push(format!(
+                "judged window {:.1} s with {judged_writes} writes: a short run needs at least {} s and 1 write after the warm-up end",
+                judged.as_secs_f64(),
+                JUDGED_MIN.as_secs()
+            ));
         }
         let growth = wn.rss.saturating_sub(w0.rss);
         if growth > growth_max {
@@ -979,7 +1000,7 @@ mod run {
         let _ = writeln!(rep, "pernix soak report: {verdict}");
         let _ = writeln!(
             rep,
-            "os {} {}, profile {}, duration {} (warm-up end {}: later of {} s and the first sample after the first write cycle), wall {:?}",
+            "os {} {}, profile {}, duration {} (warm-up end {}: later of {} s and the first sample after the first item edit), wall {:?}",
             std::env::consts::OS,
             std::env::consts::ARCH,
             if debug { "debug" } else { "release" },
@@ -1015,7 +1036,8 @@ mod run {
         );
         let _ = writeln!(
             rep,
-            "measured: rss {} at warm-up end, {} at end (growth {}), peak {}; steady CPU mean {}, first window {}, last window {}",
+            "measured: judged window {:.1} s with {judged_writes} writes; rss {} at warm-up end, {} at end (growth {}), peak {}; steady CPU mean {}, first window {}, last window {}",
+            judged.as_secs_f64(),
             mib(w0.rss),
             mib(wn.rss),
             mib(growth),
