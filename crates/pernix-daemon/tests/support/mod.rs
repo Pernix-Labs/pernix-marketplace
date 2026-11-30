@@ -752,9 +752,22 @@ impl Client {
             }
             #[cfg(windows)]
             Target::Pipe(name) => {
-                let s = tokio::net::windows::named_pipe::ClientOptions::new()
-                    .open(name)
-                    .expect("open cli pipe");
+                // The server replaces its one waiting instance after each accept; a client in
+                // that gap gets ERROR_PIPE_BUSY. Retry within PROC_WAIT, as pernix-cli conn::connect does.
+                const ERROR_PIPE_BUSY: i32 = 231;
+                let end = std::time::Instant::now() + PROC_WAIT;
+                let s = loop {
+                    match tokio::net::windows::named_pipe::ClientOptions::new().open(name) {
+                        Ok(s) => break s,
+                        Err(e)
+                            if e.raw_os_error() == Some(ERROR_PIPE_BUSY)
+                                && std::time::Instant::now() < end =>
+                        {
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await
+                        }
+                        Err(e) => panic!("open cli pipe: {e:?}"),
+                    }
+                };
                 exchange(s, req).await
             }
         };
