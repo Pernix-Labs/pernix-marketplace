@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-11-30T06:00:45Z
-updatedAt: 2026-11-30T07:22:48Z
-approvedAt: 2026-11-30T07:22:48Z
+updatedAt: 2026-11-30T11:04:15Z
+approvedAt: 2026-11-30T11:04:15Z
 completedAt: null
 ---
 
@@ -23,19 +23,21 @@ Then: 14 build.yml upload (deps 2), 15 macOS filters, 16 limit:62 (deps 1), 17 W
 18 pernix-cli tests, 19 pernix-engine tests, 20 support pipe busy (deps 4), 21 bell, 22 xtask CRLF.
 5 push S row 2 (deps 1, 3, 4, 6, 14, 15, 18-22) -> 7 push S row 3 (deps 5, 10-13, 16, 17) -> 8 macOS local
 gate set (deps every fix task) -> 9 final push S row 4 + ci-evidence.md.
-Run budget (cap 15, design D2): row 1 used (D diag). Row 2 task 5, row 3 task 7, row 4 task 9, row 5 the PR's
-pull_request run (coordinator, closeout). Rows 4-6 go to verify pushes first if a D8 revision adds them after a
-red row 2 or 3; task 9 then takes the next free row. Row 7 (D re-push) dropped: dist green for both targets in
-run 1 (DQ1). Coordinator told before run 13.
+Revision 2 (after run 3 46397413969; tasks 1-6, 10-22 done, 7 in verify, their text unchanged): 23 /tests eol rule
+-> 24 D re-push, discovery of every remaining Windows step (foreman yes at the revision-2 gate) -> 8 -> 9.
+Run budget (cap 15, design D2): rows 1-3 used (D diag, task 5, task 7). Row 4 task 24 (D re-push), row 5 task 9,
+row 6 the PR's pull_request run (coordinator, closeout). Reserve 9. If 24 finds new failures, the coordinator
+revises again (fix tasks and verify pushes take the next rows; 9 moves); otherwise 8 then 9.
+Coordinator told before run 13.
 PR creation and its pull_request run are the coordinator's at closeout; closeout fills that run id.
-Max 2 live workers. Same-file pairs ordered by Deps: ci-evidence.md (2, 5, 7, 8, 9), listen.rs (2 on D only, 6),
-support/mod.rs (2 on D only, 4, 20), build.yml (2 on D only, 14), web/e2e/system.spec.ts (1, 17),
-web/e2e/limit.spec.ts (1, 16), crates/pernix-cli/src/conn.rs and http.rs (10, 11). Pushes (2, 5, 7, 9) are
+Max 2 live workers. Same-file pairs ordered by Deps: ci-evidence.md (2, 5, 7, 24, 8, 9), listen.rs (2 and 24 on D only, 6),
+support/mod.rs (2 and 24 on D only, 4, 20), build.yml (2 and 24 on D only, 14), .gitattributes (22, 23), web/e2e/system.spec.ts (1, 17),
+web/e2e/limit.spec.ts (1, 16), crates/pernix-cli/src/conn.rs and http.rs (10, 11). Pushes (2, 5, 7, 24, 9) are
 serialized by Deps. Playwright runs share web/test-results in the S worktree: run them only inside a granted
 evidence slot.
 
-Branches: S = avataraps/spec-windows-green (shared spec worktree). D = avataraps/spec-windows-green-diag (task 2's
-own worktree only). D is never merged into S, never PR'd, never deleted by an agent (no remote deletes).
+Branches: S = avataraps/spec-windows-green (shared spec worktree). D = avataraps/spec-windows-green-diag (own worktree
+of tasks 2 and 24 only). D is never merged into S, never PR'd, never deleted by an agent (no remote deletes).
 
 Safety block S (binding; each task repeats it):
 LIVE ORCA FORBIDDEN: never call the real orca, claude, agy or opencode, never the live Orca socket, human repos,
@@ -376,12 +378,50 @@ fails for a C build-script toolchain reason (not our code), report it and contin
   - Safety: S (gh read-only plus this one push to S, never rerun, no co-author lines).
 
 <!--
-Revision point (design D8): if row 2 or 3 is red, the coordinator revises tasks.md again (status-only downgrade,
-edit, re-gate) with fix tasks and verify pushes (rows 4-6); task 8 then gains them as Deps and task 9's row moves.
+Revision point (design D8): if row 4 (task 24) shows new failures, the coordinator revises tasks.md again
+(status-only downgrade, edit, re-gate) with fix tasks and verify pushes; task 8 then gains them as Deps and task 9's
+row moves. Otherwise 8 then 9.
 -->
 
+- [ ] 23 Repo-root /tests tree checks out LF (W5, extends task 22)
+  - Deps: 22
+  - Files: .gitattributes
+  - Agent: any
+  - Verify: `git check-attr text eol -- tests/fixtures/migrate/plan.md tests/fixtures/release/manifest.txt` prints `eol: lf` for both; `git ls-files --eol tests` shows no `i/crlf` and `tests/fixtures/migrate/alpha/docs/specs/2026-01-12-blob/data.bin` still `i/-text`; `git status --short` after the edit lists only `.gitattributes`; report answers the CRLF parser question with file:line; `git diff --name-only` = Files
+  - Purpose: `pernix-cli --test migrate` `project_dry_run_writes_nothing` (`migrate.rs:1292`) and `project_migrate_target_project_and_skips_kept` (`migrate.rs:1381`) fail on `windows-2025` (run 46397413969, job 141774849659): `tests/fixtures/migrate/plan.md` checks out CRLF because only `/tests/fixtures/release/**` has an eol rule, so the test's `human_rulings` replace (`crates/pernix-cli/tests/migrate.rs:1242`) matches nothing.
+  - Read first: ci-evidence.md run 3 failures table; task 22 rule in `.gitattributes`; foreman ruling msg_b29ae1bd236d (task 22: `.gitattributes` must not rewrite a file committed with CRLF on purpose).
+  - Steps:
+    - Confirm the index: `git ls-files --eol tests` (expected at task write time: 156 `i/lf`, 1 binary `i/-text`, no `i/crlf`). IF any file is `i/crlf` in the index THEN stop and ask (no renormalise, no `git add --renormalize`).
+    - Add `/tests/** text=auto eol=lf` to `.gitattributes` above the existing `/tests/fixtures/release/** text eol=lf` line (later line wins, so task 22's rule keeps applying to release fixtures). `text=auto` leaves the binary `data.bin` untouched.
+    - No change to tests, fixtures or product code.
+    - Report-only finding for the foreman (no product edit in this task): does the product migrate reader handle a CRLF `plan.md` or spec file that a real Windows user has with `core.autocrlf=true` (git's default there)? Read `crates/pernix-cli/src/migrate/plan.rs` (`:82`, `:165`, `:187`, `:234`), `crates/pernix-cli/src/migrate/specs.rs` (`:125` strips `\r`, `:304`), `crates/pernix-cli/src/migrate/registry.rs:46` and any other reader they call. Per reader, with file:line: what that user would see (correct read, or what is mis-read: missed heading, trailing `\r` in values or ruling text, missing rulings or rows in the migrate report) and how large a fix would be (files, lines, behaviour on macOS/Linux unchanged or not). A throwaway check in the scratch dir is allowed; commit nothing for it. IF any reader mis-reads CRLF THEN state it is a real Windows defect and put it first in the worker_done body as a finding for the foreman; do not fix it in this task.
+    - Commit on S. Do not push (task 24's run proves it on Windows).
+  - Acceptance: one rule line added, nothing else changed; index LF confirmed; CRLF finding per reader (file:line, user-visible effect, fix size, macOS/Linux effect) in the report, any mis-read named a real Windows defect.
+  - Safety: S (no-writes-outside rule, no renormalise, no push, no co-author lines).
+
+- [ ] 24 D re-push, run row 4: every remaining Windows step at once (D8, DQ1 extension)
+  - Deps: 7, 23
+  - Files: docs/specs/2026-11-30-windows-green/ci-evidence.md, .github/workflows/build.yml, crates/pernix-api/src/listen.rs, crates/pernix-daemon/tests/support/mod.rs
+  - Agent: any
+  - Verify: `gh run view <run id> --json jobs` shows every D job completed; `git merge-base --is-ancestor <B> origin/avataraps/spec-windows-green-diag` (B = task-branch HEAD); `git diff <B> origin/avataraps/spec-windows-green-diag --stat` lists only D's diag files (build.yml, and listen.rs if `ace_dump` kept); `git log` of the task branch has no D commit; origin S unchanged by this task; ci-evidence.md has ledger row 4 and the run 4 tables
+  - Isolation: worktree
+  - Purpose: run 3 stopped `cargo test --workspace` at `pernix-cli --test migrate` (no `--no-fail-fast` in build.yml), so every later Windows test target, the soak, `--all-features`, `pernix-orca --all-features` and `cargo deny` steps have not run on Windows since the fixes (tasks 11-13, 18-23 unproven there). One D run shows them all. Run-budget row 4.
+  - Foreman yes msg_ccc60b3f63d7 (O2: merge, no force).
+  - Read first: design.md D1, D2, D8, DQ1 ruling; ci-evidence.md (ledger, run 1 and run 3 tables, Dist); task 2 block above (how D was built).
+  - Files note: build.yml, listen.rs, support/mod.rs are written only on D (never on this task's branch). Only ci-evidence.md is committed on the task branch and merges back to S.
+  - Steps:
+    - In this task's own worktree (never switch branches in the shared S worktree): note the task branch HEAD `B` (= S HEAD with task 23). `git switch avataraps/spec-windows-green-diag`; local D must equal `origin/avataraps/spec-windows-green-diag` (`7647b2c9`), IF not THEN stop and ask. `git merge --no-ff B`.
+    - Resolve merge conflicts so D's tree is S's content plus only D's diag edits: build.yml = S's file (incl. task 14 upload steps) plus D's diag edits (Windows-only `cargo`/`web`/`embed` matrix, no `check`, `whoami /user`, `--no-fail-fast` on every `cargo test`, `continue-on-error: true` on the steps design D1 names, `dist` job for both Windows targets). support/mod.rs = S's file (task 4 and 20 already carry the D5 default): drop D's hunk. listen.rs = S's file; keep D's `ace_dump` test only if it compiles over S's walker with name changes alone, else drop it and its build.yml step (R1 already passed in run 3). IF a conflict needs a judgement beyond this THEN stop and ask.
+    - Local before push: `cargo fmt --all --check` exits 0; IF listen.rs changed THEN Windows cross-clippy per header for pernix-api; `git diff B HEAD --stat` lists only build.yml (and listen.rs if `ace_dump` kept).
+    - Push D once, normal push: `git push origin avataraps/spec-windows-green-diag` (no force of any kind). Never push S. Find the run: `gh run list --branch avataraps/spec-windows-green-diag --json databaseId,headSha`; wait with `timeout 5400 gh run watch <id>`.
+    - Read every job log (`gh api repos/Pernix-Labs/pernix-marketplace/actions/jobs/<id>/logs`). Per failing step and test: step, test, error line, job id, cause class (product, test, runner). Quote result lines with job id for: `pernix-cli --test migrate` (task 23), `pernix-cli` `commands`, `item_start`, `system` (task 18), `pernix-daemon --test actors` (task 20), `pernix-engine` `journal` `failed_append_cut_back` (task 12), `limit`, `liveness`, `migrate`, `project` (task 19), `pernix-orca --test bell` (task 21), `pernix-svc` `capture::tests` (task 13), `xtask` (task 22), DACL tests (R8.2). State U2-U5 and dist (both targets) outcomes. Any foreign SID or unprotected DACL: escalate at once (R1.5).
+    - `git switch` back to the task branch. In ci-evidence.md: ledger row 4 (D, merge sha, push, purpose "discovery: every Windows step after fixes"), run 4 jobs table with step outcomes, run 4 failures table (or "none"), run 4 per-task result lines, dist both targets. Commit there.
+    - Never merge D, never open a PR for D, never delete D.
+  - Acceptance: one Build pipeline run used (row 4); B is an ancestor of origin D and D differs from B only in diag files; every Windows failure listed with cause class, or "none" stated; per-task Windows result lines with job id.
+  - Safety: S (LIVE ORCA FORBIDDEN, fakes only, no-writes-outside rule, shared CARGO_TARGET_DIR, one normal push to D only (no force), continue-on-error only on D, no new action or dependency, never rerun, no co-author lines).
+
 - [ ] 8 Local macOS gate set (R6.1)
-  - Deps: 1, 3, 4, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22
+  - Deps: 1, 3, 4, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24
   - Files: docs/specs/2026-11-30-windows-green/ci-evidence.md
   - Agent: any
   - Verify: every command below exits 0; ci-evidence.md "macOS local run" section lists command, result, duration, `pmset -g batt`
@@ -395,16 +435,16 @@ edit, re-gate) with fix tasks and verify pushes (rows 4-6); task 8 then gains th
   - Acceptance: all green; any failure reported with output (one rerun allowed only after `cargo clean -p` of the members, per standards).
   - Safety: S (LIVE ORCA FORBIDDEN, fakes only, scratch HOME, explicit unset lines, no-writes-outside rule, shared CARGO_TARGET_DIR, pnpm scratch store + index.db stat, "evidence slot?" first, battery check, no push, no co-author lines).
 
-- [ ] 9 Final push S (run row 4) and ci-evidence.md complete for closeout (R6.2, R8)
+- [ ] 9 Final push S (run row 5) and ci-evidence.md complete for closeout (R6.2, R8)
   - Deps: 8
   - Files: docs/specs/2026-11-30-windows-green/ci-evidence.md
   - Agent: any
   - Verify: the final push row shows every job green on ubuntu-24.04, macos-15, windows-2025 incl. `check`; ci-evidence.md has every section below with only the PR-head run id left for closeout
-  - Purpose: green push run on the final head and a complete evidence doc, so closeout only opens the PR and fills the pull_request run id. Run-budget row 4 (or the next free row if a D8 revision added verify pushes); the coordinator is told before run 13.
+  - Purpose: green push run on the final head and a complete evidence doc, so closeout only opens the PR and fills the pull_request run id. Run-budget row 5 (or the next free row if a revision after task 24 added verify pushes); the PR's pull_request run is row 6; the coordinator is told before run 13.
   - Read first: requirements.md R6.2, R8; design.md D2, DQ1 ruling; ci-evidence.md.
   - Steps:
     - Push S once; `timeout 5400 gh run watch <id>`. All jobs green. Any red job: report with job id and test, do not rerun, stop.
-    - Complete ci-evidence.md: all ledger rows with total runs used; F3-F5 and U1-U9 table (cause class, fix commit or "passed"); W5 table (each failure: cause, user-machine verdict for tasks 10-13, fix commit); ACE dump excerpt and foreman ruling msg_bb943f2cc8db; R1 test result lines with job id and "product DACL code unchanged" (or the fix); flake before/after tables from tasks 1, 15, 16; dist both targets green in run 1, no D re-push (row 7 dropped); macOS local run (task 8); placeholder line `Final PR-head run (pull_request): <filled at closeout>`; closeout notes: D branch `avataraps/spec-windows-green-diag` left on origin for the human to remove; only a tag exercises `release.yml` dist (follow-up candidate, DQ1 ruling).
+    - Complete ci-evidence.md: all ledger rows with total runs used; F3-F5 and U1-U9 table (cause class, fix commit or "passed"); W5 table (each failure: cause, user-machine verdict for tasks 10-13, fix commit); ACE dump excerpt and foreman ruling msg_bb943f2cc8db; R1 test result lines with job id and "product DACL code unchanged" (or the fix); flake before/after tables from tasks 1, 15, 16; dist both targets: run 1 and run 4 (task 24 D re-push, foreman yes at the revision-2 gate); task 23 CRLF reader verdict; macOS local run (task 8); placeholder line `Final PR-head run (pull_request): <filled at closeout>`; closeout notes: D branch `avataraps/spec-windows-green-diag` left on origin for the human to remove; only a tag exercises `release.yml` dist (follow-up candidate, DQ1 ruling).
     - Commit ci-evidence.md on S. Do not push again (docs-only commit rides with the PR at closeout).
   - Acceptance: final push row green on all three OS; evidence doc complete except the PR-head run id.
   - Safety: S (gh read-only plus this one push to S, never rerun, never `gh pr create`, no co-author lines).

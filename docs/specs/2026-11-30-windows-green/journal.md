@@ -91,3 +91,12 @@ run: run_ea93133b11d3
 - 2026-11-30T09:43:55Z note — run 2 (46388518571): cargo ubuntu+windows failed at cargo fmt --check (crates/pernix-cli/tests/system.rs:295 from c0c15c4a, crates/pernix-daemon/tests/install_dir.rs:39 from 4b4676c1); no cargo tests ran; standards.md gains a fmt rule; one-off fmt worker dispatched
 - 2026-11-30T10:09:25Z worker_done — coord 5, sha 3f695642, run 2 46388518571: cargo red at fmt on all OS (fixed bb13ff8c, unpushed); web+embed green on all OS
 - 2026-11-30T10:09:25Z verify-minted — coord 5 round 1, task task_4aa8a9ddeabb
+- 2026-11-30T10:11:00Z verdict — coord 5 APPROVE
+- 2026-11-30T10:11:00Z note — push 34cb2f33 at 10:10Z is task 7's push (run row 3, run 46397413969), not a stray push
+- 2026-11-30T10:59:57Z worker_done — coord 7, sha 977d0278, run 3 46397413969: all green except cargo windows: 2 migrate project tests, CRLF fixture; DACL tests ok on windows; later Windows targets not run
+- 2026-11-30T10:59:58Z verify-minted — coord 7 round 1, task task_ed7caf6adf81
+- 2026-11-30T11:00:24Z note — tasks.md -> draft for revision 2 after run 3: CRLF fixtures under /tests (no eol rule), Windows cargo targets after pernix-cli migrate unobserved
+- 2026-11-30T11:01:50Z verdict — coord 7 APPROVE
+- 2026-11-30T11:03:07Z gate — ask gate_c73b375217e0 (msg_ccc60b3f63d7) on task_bfb8a5e26da4 (status completed): approve tasks.md revision 2 + D push yes/no + O1/O2
+- 2026-11-30T11:03:34Z decision — foreman msg_ccc60b3f63d7: approve revision 2; D push yes; O2 merge S into D and push normally (no force); task 23 CRLF verdict goes to foreman as a finding (file:line, what a Windows user sees, fix size)
+- 2026-11-30T11:04:21Z gate — tasks.md revision 2 approve (foreman msg_ccc60b3f63d7, conditions applied to tasks 23 and 24)
