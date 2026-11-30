@@ -37,3 +37,53 @@ run: run_ea93133b11d3
 - 2026-11-30T07:21:54Z verdict — coord 6 APPROVE
 - 2026-11-30T07:22:21Z gate — ask gate_b9bdc1b5ce55 (msg_b29ae1bd236d) on task_07cc8acf74b1 (status completed): approve tasks.md revision 1?
 - 2026-11-30T07:22:48Z gate — tasks.md revision 1 approve (foreman msg_b29ae1bd236d; slot for 16 on ask; 10/12 real Windows defect -> finding to foreman before fix lands on S unless fix only aligns Windows with macOS/Linux; 20 fix product ERROR_PIPE_BUSY with bounded WaitNamedPipe if missing and tell; 22 check .gitattributes does not rewrite intentional CRLF files)
+- 2026-11-30T07:22:56Z dag-materialized — 13 created, 5 replaced, 0 orphaned, 3 unchanged (map: .claude/orca-spec/runs/run_ea93133b11d3/dag-map.json)
+- 2026-11-30T07:25:20Z worker_done — coord 12, sha fda52a5d, real Windows defect: set_len on append handle fails silently; Windows-only fresh write handle truncate; not data loss (fold_glued)
+- 2026-11-30T07:25:20Z verify-minted — coord 12 round 1, task task_e9b6e2cf3757
+- 2026-11-30T07:26:55Z verdict — coord 12 APPROVE
+- 2026-11-30T07:28:58Z worker_done — coord 13, sha 997574a8, runner-only: path_env applied host PATH rules to a unix target; unix hosts byte-identical
+- 2026-11-30T07:28:59Z verify-minted — coord 13 round 1, task task_a1dd925c07b7
+- 2026-11-30T07:30:33Z verdict — coord 13 APPROVE
+- 2026-11-30T07:33:52Z decision — foreman msg_c11220847593: coordinator holds the evidence slot for the rest of the spec; serialize own full-suite and repeat-each runs; ask again only if another spec starts
+- 2026-11-30T07:42:01Z decision — foreman msg_647e3935b93e: O1 (task 18 fixes missing_source_exits_5 test to platform path form, product message unchanged); closeout follow-up candidate: verbatim \\?\ prefix in Windows user messages (all commands); task 10 also greps pernix-cli and other clients for decodes into borrowed &str wire types and fixes them
+- 2026-11-30T07:43:41Z worker_done — coord 10, sha 0237dd05, real Windows defect: borrowed SystemStatus decode; audit found no other borrowed-decode sites
+- 2026-11-30T07:43:41Z verify-minted — coord 10 round 1, task task_415a2d2212f6
+- 2026-11-30T07:57:09Z verdict — coord 10 APPROVE
+- 2026-11-30T07:57:09Z note — coord 10 verifier saw one migrate run fail 35/37 then pass 37/37, attributed to shared CARGO_TARGET_DIR churn while task 4 ran cargo concurrently; coordinator serializes full-suite cargo runs from here
+- 2026-11-30T07:57:44Z worker_done — coord 14, sha aaa88012
+- 2026-11-30T07:57:44Z verify-minted — coord 14 round 1, task task_f260e22b4cfa
+- 2026-11-30T07:58:20Z verdict — coord 14 APPROVE
+- 2026-11-30T08:06:20Z worker_done — coord 4, sha 4b4676c1, install_dir.rs process tests cfg(unix) (support peer helper unix-only); new tests, no existing Windows check removed
+- 2026-11-30T08:06:20Z verify-minted — coord 4 round 1, task task_24d231fe136f
+- 2026-11-30T08:06:29Z note — coord 4 verify task_24d231fe136f held until coord 15 repeat-each runs end (serialize full suites); coord 22 dispatched (task 22 ruling: .gitattributes must not rewrite intentional CRLF files)
+- 2026-11-30T08:06:59Z worker_done — coord 22, sha da622390
+- 2026-11-30T08:06:59Z verify-minted — coord 22 round 1, task task_844cdb5f4f7f
+- 2026-11-30T08:07:40Z verdict — coord 22 APPROVE
+- 2026-11-30T08:08:43Z worker_done — coord 21, sha 6270dcb4
+- 2026-11-30T08:08:43Z verify-minted — coord 21 round 1, task task_7bc0cf2fdef0
+- 2026-11-30T08:09:59Z verdict — coord 21 APPROVE
+- 2026-11-30T08:10:03Z worker_done — coord 15, sha 1e71fcab, useEffect keydown listener one frame after Loaded commit; reproduced only under CDP CPU throttle (x6 1/10, x20 6/10 -> 0/30); product note: users can lose / in that frame
+- 2026-11-30T08:10:03Z verify-minted — coord 15 round 1, task task_aa13d7d32b7f
+- 2026-11-30T08:11:32Z verdict — coord 15 APPROVE
+- 2026-11-30T08:11:32Z note — coord 15 verify: rAF->setTimeout wait matches Preact afterNextFrame effect order (state-ordered, not a timing guess); verifier ran tsc/biome via node_modules/.bin, no repeat-each rerun; product note on '/' one-frame gap sent to foreman as closeout follow-up candidate
+- 2026-11-30T08:17:39Z decision — foreman msg_a6e5f19fb785 O1: task 16 closed not reproduced (0/720 incl. CPU throttle x6/x20); closeout records limit.spec.ts:62 as a known open flake with counts; a recurrence on a PR-head run blocks merge until re-run (by the human) and traced
+- 2026-11-30T08:17:39Z worker_done — coord 16, sha 1e71fcab, no commit: not reproduced 0/720, foreman O1
+- 2026-11-30T08:17:40Z verify-minted — coord 16 round 1, task task_06cacd8d0886
+- 2026-11-30T08:17:40Z verdict — coord 16 APPROVE
+- 2026-11-30T08:17:40Z note — coord 16 verify task task_06cacd8d0886 closed without a verifier: no commit to verify
+- 2026-11-30T08:19:11Z worker_done — coord 17, sha 7321af26, Windows clipboard adds CR; test normalizes on read; 16 did-not-run = perf project deps
+- 2026-11-30T08:19:11Z verify-minted — coord 17 round 1, task task_063137761123
+- 2026-11-30T08:20:32Z verdict — coord 17 APPROVE
+- 2026-11-30T08:24:06Z verdict — coord 4 APPROVE
+- 2026-11-30T08:24:06Z note — coord 4 verify nits (not acted): install_dir.rs:29 uses temp_dir() for a flag path (nothing written); no-flag test would fail on a host with /opt/Orca/Orca (known_dirs not scrubbed)
+- 2026-11-30T08:28:40Z worker_done — coord 19, sha b70300c2, check (b) liveness lock compare by length vs content: verifier must judge whether it weakens the no-write check
+- 2026-11-30T08:28:40Z verify-minted — coord 19 round 1, task task_1fb3cbe9d184
+- 2026-11-30T08:29:50Z worker_done — coord 11, sha 629803ca, Windows-only CreateFileW with stack UTF-16 path in conn.rs (unsafe); check no new windows-sys feature/dependency, unix paths unchanged, budget unchanged; Windows count 9 derived, unconfirmed
+- 2026-11-30T08:29:50Z verify-minted — coord 11 round 1, task task_160e18b4cd10
+- 2026-11-30T08:31:27Z verdict — coord 19 APPROVE
+- 2026-11-30T08:35:08Z verdict — coord 11 APPROVE
+- 2026-11-30T08:45:53Z worker_done — coord 20, sha 9b6428ff, support client retries 231 like conn::connect; product conn.rs:198-210 already has bounded busy retry
+- 2026-11-30T08:45:53Z verify-minted — coord 20 round 1, task task_87516b47ab1a
+- 2026-11-30T08:58:55Z verdict — coord 20 APPROVE
+- 2026-11-30T09:06:27Z worker_done — coord 18, sha c0c15c4a, check (a): 3-byte char body still exercises the over-limit path; (e) cfg(windows) expectation derives the fake's pipe name
+- 2026-11-30T09:06:28Z verify-minted — coord 18 round 1, task task_2cd5753f0e88
