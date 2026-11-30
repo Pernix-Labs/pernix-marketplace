@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BREAKS, MIX_LINES } from "../../e2e/fake/mix";
@@ -216,7 +216,7 @@ describe("parseDoc", () => {
     const users = walk(src)
       .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
       .filter((f) => /\bparseDoc\b/.test(readFileSync(f, "utf8")))
-      .map((f) => f.slice(src.length));
+      .map((f) => relative(src, f).split(sep).join("/"));
     expect(users.sort()).toEqual(["annotate/AnnotateView.tsx", "annotate/blocks.ts"]);
   });
 

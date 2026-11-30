@@ -24,19 +24,21 @@ pub fn data_dir(flag: Option<&Path>, env: &Env) -> Option<PathBuf> {
 
 /// CLI listener: `<data>/run/pernixd.sock`, Windows pipe name from `<data>/run/pipe`.
 pub fn listener(data: &Path) -> io::Result<PathBuf> {
+    let mut p = data.join("run"); // one allocation; `push` grows it in place
     #[cfg(windows)]
     {
+        p.push("pipe");
         let mut buf = [0u8; 256];
-        let name = read_small(&data.join("run").join("pipe"), &mut buf)?;
+        let name = read_small(&p, &mut buf)?;
         let name = std::str::from_utf8(name).map_err(|_| invalid("run/pipe not UTF-8"))?;
-        Ok(PathBuf::from(name))
+        // The pipe name reuses the path's buffer: no second allocation (K18).
+        let s = p.as_mut_os_string();
+        s.clear();
+        s.push(name);
     }
     #[cfg(not(windows))]
-    {
-        let mut p = data.join("run"); // one allocation; `push` grows it in place
-        p.push("pernixd.sock");
-        Ok(p)
-    }
+    p.push("pernixd.sock");
+    Ok(p)
 }
 
 /// `<data>/cli.token`: 64 hex chars, trimmed.
@@ -53,6 +55,9 @@ pub fn token(data: &Path) -> io::Result<[u8; 64]> {
 
 /// Whole file into `buf`, trimmed; longer than `buf` -> `InvalidData`.
 fn read_small<'b>(path: &Path, buf: &'b mut [u8]) -> io::Result<&'b [u8]> {
+    #[cfg(windows)]
+    let mut f = win::open(path, false, 0)?;
+    #[cfg(not(windows))]
     let mut f = std::fs::File::open(path)?;
     let mut n = 0;
     while n < buf.len() {
@@ -68,6 +73,73 @@ fn read_small<'b>(path: &Path, buf: &'b mut [u8]) -> io::Result<&'b [u8]> {
 
 fn invalid(msg: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
+}
+
+#[cfg(windows)]
+#[allow(
+    unsafe_code,
+    reason = "CreateFileW FFI: std's File::open heap-encodes every Windows path (K18), no new dependency"
+)]
+mod win {
+    use std::fs::{File, OpenOptions};
+    use std::io;
+    use std::os::windows::ffi::OsStrExt as _;
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use std::os::windows::io::FromRawHandle as _;
+    use std::path::Path;
+
+    use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        SECURITY_SQOS_PRESENT,
+    };
+
+    /// std rewrites a path this long or longer to `\\?\` form; such paths go through std.
+    const SHORT: usize = 248;
+
+    /// `OpenOptions::new().read(true).write(write).security_qos_flags(sqos).open(path)` with
+    /// the UTF-16 path on the stack. Long paths and paths with a NUL take std's path.
+    pub(super) fn open(path: &Path, write: bool, sqos: u32) -> io::Result<File> {
+        let mut w = [0u16; SHORT];
+        for (n, u) in path.as_os_str().encode_wide().enumerate() {
+            if u == 0 || n + 1 == SHORT {
+                return OpenOptions::new()
+                    .read(true)
+                    .write(write)
+                    .security_qos_flags(sqos)
+                    .open(path);
+            }
+            w[n] = u;
+        }
+        let access = if write {
+            GENERIC_READ | GENERIC_WRITE
+        } else {
+            GENERIC_READ
+        };
+        let flags = if sqos == 0 {
+            0
+        } else {
+            sqos | SECURITY_SQOS_PRESENT
+        };
+        // SAFETY: `w` is NUL-terminated (path under `SHORT` units, zero-filled); null security attributes
+        // and template handle are allowed.
+        let h = unsafe {
+            CreateFileW(
+                w.as_ptr(),
+                access,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                flags,
+                std::ptr::null_mut(),
+            )
+        };
+        if h == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `h` is a fresh, valid handle this `File` now owns.
+        Ok(unsafe { File::from_raw_handle(h) })
+    }
 }
 
 /// R1.3 line: `pernixd not reachable at <path>[: <reason>]; next: <command>`, the command from
@@ -121,18 +193,12 @@ pub fn connect(listener: &Path, timeout: Duration) -> io::Result<Conn> {
     };
     #[cfg(windows)]
     let io = {
-        use std::os::windows::fs::OpenOptionsExt as _;
-        /// `SecurityIdentification << 16`; std adds `SECURITY_SQOS_PRESENT`.
+        /// `SecurityIdentification << 16`; `win::open` adds `SECURITY_SQOS_PRESENT`.
         const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
         const ERROR_PIPE_BUSY: i32 = 231;
         let deadline = std::time::Instant::now() + timeout;
         loop {
-            match std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .security_qos_flags(SECURITY_IDENTIFICATION)
-                .open(listener)
-            {
+            match win::open(listener, true, SECURITY_IDENTIFICATION) {
                 Ok(f) => break f,
                 Err(e)
                     if e.raw_os_error() == Some(ERROR_PIPE_BUSY)

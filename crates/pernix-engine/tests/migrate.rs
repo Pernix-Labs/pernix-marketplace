@@ -265,8 +265,8 @@ impl World {
             walk(&root, &mut out);
         }
         out.retain(|(p, _)| {
-            let s = p.to_string_lossy();
-            s.contains("/items/") || s.contains("/staging/")
+            p.components()
+                .any(|c| c.as_os_str() == "items" || c.as_os_str() == "staging")
         });
         out.sort();
         out
@@ -1507,7 +1507,7 @@ fn migrate_stores_no_own_auto_values() {
         let suffix = format!("{id}/item.md");
         let md = files
             .iter()
-            .find(|(p, _)| p.to_string_lossy().ends_with(&suffix))
+            .find(|(p, _)| p.ends_with(&suffix))
             .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
             .expect("item.md");
         if spec {

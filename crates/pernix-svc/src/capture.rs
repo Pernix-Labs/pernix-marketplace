@@ -30,8 +30,13 @@ pub fn path_env(
     if defaults.is_empty() {
         return None;
     }
-    let dirs: Vec<PathBuf> = std::env::split_paths(installer_path)
-        .filter(|d| d.is_absolute() && !crate::render::has_control(d.as_os_str()))
+    // Target rules, not host ones: `os` is macOS or Linux here, so `:` splits and `/` roots.
+    let dirs: Vec<PathBuf> = split(installer_path)
+        .into_iter()
+        .filter(|d| {
+            d.as_os_str().as_encoded_bytes().first() == Some(&b'/')
+                && !crate::render::has_control(d.as_os_str())
+        })
         .collect();
     let mut found: Vec<&Path> = Vec::new();
     for tool in TOOLS {
@@ -59,12 +64,22 @@ pub fn path_env(
     Some(out)
 }
 
+/// `:`-separated entries. Unix hosts use `split_paths` (byte-exact).
+fn split(p: &OsStr) -> Vec<PathBuf> {
+    #[cfg(unix)]
+    return std::env::split_paths(p).collect();
+    // shortcut: lossy on unpaired surrogates; only tests reach this (the CLI passes `Os::HOST`).
+    #[cfg(not(unix))]
+    return p.to_string_lossy().split(':').map(PathBuf::from).collect();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// A macOS/Linux `PATH` on any host (`join_paths` would use `;` on Windows).
     fn path(dirs: &[&str]) -> OsString {
-        std::env::join_paths(dirs).unwrap()
+        dirs.join(":").into()
     }
 
     fn exes<'a>(list: &'a [&'a str]) -> impl Fn(&Path) -> bool + 'a {

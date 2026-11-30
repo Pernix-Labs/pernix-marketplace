@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { InProgressView } from "../api";
 import { setLimit } from "../client/assign";
 import { useLive } from "../live";
@@ -33,7 +33,12 @@ export function Limit({
   const [ask, setAsk] = useState<Ask | null>(null);
   const head = useRef<HTMLHeadingElement>(null);
   const focusHead = useRef(false);
-  useEffect(() => setText(String(view.limit)), [view.limit]);
+  // Reset the field at render time only when view.limit changes: a mount effect ran after paint and wiped early typing.
+  const [seen, setSeen] = useState(view.limit);
+  if (seen !== view.limit) {
+    setSeen(view.limit);
+    setText(String(view.limit));
+  }
   // R14.3: runs after the dialog's unmount restore; a success leaves Set limit disabled.
   useLayoutEffect(() => {
     if (ask || !focusHead.current) return;

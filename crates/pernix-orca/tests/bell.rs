@@ -87,7 +87,9 @@ fn cwd_is_root() {
     let lines = log(&exe);
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].0, key(&ring()));
-    assert_eq!(lines[0].2, "cwd=/");
+    // The child env has no `SystemRoot`, so Windows falls back to the drive root (DB4).
+    let root = if cfg!(windows) { r"C:\" } else { "/" };
+    assert_eq!(lines[0].2, format!("cwd={root}"));
 }
 
 #[test]
