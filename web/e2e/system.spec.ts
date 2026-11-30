@@ -428,7 +428,8 @@ test("footprint footer: DS12 rows below the repos, in the copy report", async ({
   expect(box && repos && box.y >= repos.y + repos.height).toBe(true);
   await page.getByRole("button", { name: "Copy report" }).click();
   await expect(toast(page)).toContainText("Report copied.");
-  const text = await page.evaluate(() => navigator.clipboard.readText());
+  // Chromium on Windows turns LF into CRLF on clipboard write. The report itself uses LF.
+  const text = (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n");
   expect(text).toContain("\nFootprint\nCPU: 0.04 % of a core · target under 0.15 %\n");
 });
 
