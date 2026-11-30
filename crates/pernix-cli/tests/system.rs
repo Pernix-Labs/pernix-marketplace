@@ -289,7 +289,14 @@ fn system_json_new_fields() {
     d.start();
     let fakes = d.scratch.root.join("fakes");
     std::fs::create_dir_all(&fakes).expect("fakes dir");
+    // The fake's endpoint: `o.sock` in its user-data dir (unix), a pipe named after that dir (Windows).
+    #[cfg(unix)]
     let want = d.fake.user_data_dir().join("o.sock");
+    #[cfg(windows)]
+    let want = std::path::PathBuf::from(format!(
+        r"\\.\pipe\{}",
+        d.fake.user_data_dir().file_name().unwrap().to_str().unwrap()
+    ));
     let t0 = Instant::now();
     let v = loop {
         let v = roundtrip!(
