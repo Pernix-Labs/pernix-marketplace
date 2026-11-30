@@ -19,9 +19,12 @@ No possible security defect in the diag dump (run 46366698824, job 141673963024)
 | 3 | 46397413969 | S `avataraps/spec-windows-green` | `34cb2f33` | push | tasks 10-13, 16, 17 product-class fixes, `limit.spec.ts:62`, Windows e2e (also carries `bb13ff8c` fmt fix) |
 | 4 | 46406330752 | D `avataraps/spec-windows-green-diag` | `00179b9d` (merge of S `3855c467` into D `7647b2c9`) | push | discovery: every Windows step after fixes (task 24) |
 | 5 | 46420070342 | S `avataraps/spec-windows-green` | `1ef390d5` | push | final head before PR, all three OS (task 9) |
-| 6 | filled at closeout | S `avataraps/spec-windows-green` | PR head | pull_request | PR-head evidence run (closeout) |
+| 6 | 46433137741 | S `avataraps/spec-windows-green` | `fc8c4775` | push | PR head, all three OS |
+| 7 | 46433153820 | S `avataraps/spec-windows-green` | `fc8c4775` | pull_request | PR-head evidence run (closeout) |
 
-Total Build pipeline runs used: 5 of 15 (rows 1-5). Row 6 is the closeout PR run. No rerun was made.
+Total Build pipeline runs used: 7 of 15 (rows 1-7). No rerun was made.
+
+Run 6 (push) failed B5 (`perf.spec.ts`, long tasks per drag `[1,0,0,0,0]`, the known hosted macOS cold-first-drag flake). Its `cargo (macos-15)` job was not acquired by a runner (capacity). Run 7 (pull_request) is superseded by the next push (the B5 warm-up drag commit, foreman msg_d6b3b8ec3416), which starts runs 8 and 9.
 
 Run 5 jobs (conclusion `success`, 2026-11-30 12:35Z-13:47Z). No artifacts (no e2e failure, so the task 14 upload did not fire).
 
@@ -395,3 +398,4 @@ Spec doc bodies are copied verbatim, so they keep CRLF. That is content preserva
   - No migrate unit test pins CRLF input (task 23 finding: the readers already strip CR).
   - `pernix-cli` `conn.rs` handles `ERROR_PIPE_BUSY` with a bounded sleep-retry. `WaitNamedPipe` would be a refinement (task 20).
 - Tooling: workers repeatedly believed the corepack pnpm 12.18.0 copy was missing. It ships `bin/pnpm.mjs`, not `pnpm.cjs`. Several worker gates ran web tools from `node_modules/.bin`. The task 8 evidence run used `pnpm.mjs`.
+- B5 cold first drag is no longer asserted (warm-up drag observed and logged, not asserted; foreman msg_d6b3b8ec3416); follow-up candidate: assert it once attribution shows what the hosted-runner long task is.

@@ -27,7 +27,7 @@ export default defineConfig({
     },
     {
       name: "perf",
-      use: desktop,
+      use: { ...desktop, trace: "retain-on-failure" },
       testMatch: perf,
       dependencies: ["desktop", "mobile"],
       workers: 1,
