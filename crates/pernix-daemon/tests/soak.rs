@@ -25,6 +25,12 @@
 //! - CPU growth: last 30 s steady window at most 1.5 x the first + 0.01 % (Q6; 10x in debug).
 //!   A 40 s run has one steady window, so this check bites only on longer runs.
 //!
+//! Warm-up (evidence F1, human ruling O3): it ends at the later of 20 % of the run (at least
+//! 10 s) and the first sample taken after the first write cycle (the first item edit at 15 s
+//! and the item edit and thread post at 30 s, all three completed). The RSS step at the first
+//! write is one-time, not growth. RSS growth and every CPU steady window start there. A 40 s
+//! run starts them at the 30 s or 35 s sample.
+//!
 //! Windows: compiles and skips with a printed reason (no outside measurement host, R4.5).
 
 mod support;
@@ -91,6 +97,8 @@ mod run {
     const WINDOW: Duration = Duration::from_secs(30);
     const POLL: Duration = Duration::from_secs(5);
     const ITEMS: usize = 300;
+    /// Writes in the first write cycle: item edit at 15 s, item edit and thread post at 30 s.
+    const FIRST_CYCLE: u32 = 3;
 
     /// A reported breach's end and peak.
     type Ended = (Option<u64>, Option<u64>);
@@ -756,6 +764,8 @@ mod run {
         }
         let mut fps: Vec<(Duration, Value)> = Vec::new();
         let mut items_served = 0;
+        // `at` of the first sample read after the first write cycle completed.
+        let mut cycled: Option<Duration> = None;
         while fails.is_empty() && load0.elapsed() < run {
             if kill_after == Some(rs.len()) {
                 let _ = p.child.kill();
@@ -766,8 +776,12 @@ mod run {
                 fails.push(e);
                 break;
             }
+            let cycle_done = bad.1.load(Ordering::Relaxed) >= FIRST_CYCLE;
             match try_read(t0).and_then(|r| Ok((r, system(&rt, &h, &mut own)?))) {
                 Ok((r, f)) => {
+                    if cycle_done && cycled.is_none() {
+                        cycled = Some(r.at);
+                    }
                     items_served = f["items"].as_u64().unwrap_or(0);
                     rs.push(r);
                     fps.push((r.at, f));
@@ -791,7 +805,11 @@ mod run {
         // Verdict.
         let mut rep = String::new();
         let base = rs.first().map_or(Duration::ZERO, |r| r.at);
-        let steady: Vec<&Reading> = rs.iter().filter(|r| r.at >= base + warm).collect();
+        let warm_end = cycled.map(|c| c.max(base + warm));
+        let steady: Vec<&Reading> = rs
+            .iter()
+            .filter(|r| warm_end.is_some_and(|w| r.at >= w))
+            .collect();
         let wn = rs.last().copied().unwrap_or_default();
         let w0 = steady.first().copied().copied().unwrap_or_else(|| {
             fails.push("no steady samples".into());
@@ -961,7 +979,7 @@ mod run {
         let _ = writeln!(rep, "pernix soak report: {verdict}");
         let _ = writeln!(
             rep,
-            "os {} {}, profile {}, duration {} (warm-up {} s), wall {:?}",
+            "os {} {}, profile {}, duration {} (warm-up end {}: later of {} s and the first sample after the first write cycle), wall {:?}",
             std::env::consts::OS,
             std::env::consts::ARCH,
             if debug { "debug" } else { "release" },
@@ -970,6 +988,10 @@ mod run {
             } else {
                 format!("{secs} s")
             },
+            warm_end.map_or_else(
+                || "none".to_owned(),
+                |w| format!("{:.1} s", w.saturating_sub(base).as_secs_f64())
+            ),
             warm.as_secs(),
             started.elapsed()
         );
