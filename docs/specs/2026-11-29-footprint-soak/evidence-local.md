@@ -1296,3 +1296,118 @@ Release steady CPU is now 0.035-0.083 %, against 0.167-0.198 % in the DQ2 runs, 
 - Container `fsf1-linux` and volume `fsf1-scratch` removed. `docker ps -a` is empty. The sorted `docker volume ls -q` list after the run equals the list before it (90 volumes, `diff` empty).
 - Both scratch dirs `<S>` (the superseded `37d7fdb` export and the `2398767` export, with targets, cargo homes and logs) removed after this record was written.
 - The shared cargo target dir was not used and not removed. No `cargo clean` ran. No pnpm ran.
+
+## Rerun after F1 (warm-up, O1) at 13eca50
+
+Commits `13eca50ebdb2a1b91281c64d63234402011a16ba` ("test(daemon): soak warm-up ends after the first item edit, window assertion (footprint-soak evidence F1)") and `bfc40b6510c8ee394eeff2db584d54463cbc2fa2` ("test(daemon): soak Linux release short-run growth bound from 10 runs (footprint-soak evidence F1)"). Run start 2026-11-30T02:41:43Z, run end 2026-11-30T03:32:36Z (UTC). Evidence slot granted by the human via coordinator (task_e0e696d31aef). Only heavy worker on the machine. Nothing pushed, no GitHub workflow run.
+
+### Change
+
+- `13eca50` (human ruling O1, warm-up): the warm-up ends at the later of 20 % of the run (at least 10 s) and the first 5 s sample read after the first item edit (15 s) returned. RSS growth and every CPU window start there. New check: a short run (at most 60 s) fails with "judged window <t> s with <n> writes: a short run needs at least 15 s and 1 write after the warm-up end" unless the judged window (warm-up end to last sample) is at least 15 s and at least one write completed inside it. Writes are counted per sample. The report's `measured` line prints the window and its write count. Default duration 40 s and the 60 s wall unchanged. No bound changed in this commit.
+- `bfc40b6` (human ruling O1, per-OS bound, after Linux release run 1 failed, section "Linux failure"): `GROWTH_SHORT_LINUX_RELEASE = 2 * 1_347_584` B (2.57 MiB), the DQ2 rule max(2 x largest growth, 1 MiB) over 10 Linux release short runs, with the 10 values in a `soak.rs` comment. Selected by `cfg!(all(target_os = "linux", not(debug_assertions)))` for the short run only. macOS, Linux debug and the long run keep 1 MiB and 4 MiB. On macOS the `cfg!` is false, so the macOS results at `13eca50` stand. The only other macOS-visible change is a header comment line.
+
+### Method
+
+As section "Rerun after F1 (warm-up) at 2398767", with these differences. macOS: `S=$(mktemp -d /tmp/fso1.XXXXXX)`, `git archive 13eca50 | tar -x` into `<S>/src` (verified identical to the edited tree used for a pre-commit fmt and clippy check), then a scratch git repo (`git init`, one commit, 1864 files, F3). Steps ran through `<S>/step.sh`: one `unset CLAUDE_CONFIG_DIR` line and 30 `unset ORCA_*` lines, then `env -i HOME=<S>/home PATH=<S>/bin:~/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin RUSTUP_HOME=~/.rustup CARGO_HOME=<S>/cargo-home CARGO_TARGET_DIR=<S>/target TMPDIR=<S>/t XDG_*=<S>/xdg/* CI=true EXE= GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null caffeinate -i -s timeout -k 30 <n> bash -c '<cmd>'`. For `bfc40b6`, the new `soak.rs` was copied in and `git archive bfc40b6` was verified identical to `<S>/src` (`diff -r -x .git`). Linux: Docker Engine 29.9.2 already running, `docker info` ok. Container `fso1-linux`, image `ubuntu:24.04` `sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289`, `--pull never`, aarch64, kernel 7.0.14-linuxkit, 10 CPUs. One named volume `fso1-scratch` at `/scratch`, no host mount. Root setup as task 9, user `ci` (uid 1001), rustup `--default-toolchain none`, then `rustup toolchain install` (1.100.0). Source by `git archive 13eca50` piped in, scratch git repo. Steps ran as `docker exec -u ci -w /scratch/src fso1-linux env -i HOME=/home/ci PATH=/home/ci/.cargo/bin:/usr/local/bin:/usr/bin:/bin CARGO_TARGET_DIR=/scratch/target TMPDIR=/scratch/t CI=true timeout -k 30 <n> bash -c '<cmd>'`. `bfc40b6` was brought in the same way and verified identical. Probes: `command -v` empty for orca, gh, claude, agy, opencode, pernix on both. No pnpm ran.
+
+Power: `pmset -g batt` "55%; AC attached; not charging" at the start (2026-11-30T02:41:43Z) and end (2026-11-30T03:32:36Z), and at the start and end of every step.
+
+Loop fix: the first Linux batch ran release and debug in two loops, and `break` on failure left only the release loop. So the 5 Linux debug runs (41-49, 410) ran after release run 1 failed, against "stop on any failure". Their results are below. The `bfc40b6` reruns used one loop that stops on the first failure (`|| { ok=0; break; }`).
+
+### Steps
+
+| # | Where | Code | Command | Exit | s |
+|---|---|---|---|---|---|
+| 00-probe | macOS | 13eca50 | env probe, `command -v`, `rustc -V`, `cargo -V` | 0 | 0 |
+| pre-clippy | macOS | edited tree | `cargo fmt --all --check && cargo clippy -p pernix-daemon --all-targets --locked -- -D warnings` | 0 | 17 |
+| 01-gitinit | macOS | 13eca50 | `git init`, `git add -A`, one commit | 0 | 3 |
+| 02-build | macOS | 13eca50 | build as 01-build of the 2398767 rerun | 0 | 141 |
+| 11-15 mac-release-1..5 | macOS | 13eca50 | `PERNIX_SOAK_CPU=1 cargo test --release --locked -p pernix-daemon --test soak -- --test-threads=1 --nocapture soak --exact` | 0 each | 45-46 |
+| 16-19, 110 mac-debug-1..5 | macOS | 13eca50 | `PERNIX_SOAK_CPU=1 cargo test --locked -p pernix-daemon --test soak -- --test-threads=1 --nocapture soak --exact` | 0 each | 45-47 |
+| 20-mac-test-daemon | macOS | 13eca50 | `cargo test -p pernix-daemon --locked` | 0 | 350 |
+| 21-mac-soak-serial | macOS | 13eca50 | `PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --test-threads=1 --nocapture` | 0 | 61 |
+| 22-mac-fmt | macOS | 13eca50 | `cargo fmt --all --check` | 0 | 2 |
+| 23-mac-clippy-host | macOS | 13eca50 | `cargo clippy -p pernix-daemon --all-targets --locked -- -D warnings` | 0 | 0 |
+| 24-mac-clippy-linux | macOS | 13eca50 | same, `--target x86_64-unknown-linux-gnu` | 0 | 14 |
+| 25-mac-clippy-win | macOS | 13eca50 | same, `--target x86_64-pc-windows-msvc` | 0 | 10 |
+| 30-lin-setup | Linux | 13eca50 | volume, container, apt, user `ci`, rustup, `git archive` in, toolchain, scratch git repo | 0 | - |
+| 31-lin-probe | Linux | 13eca50 | `id`, `uname -a`, os-release, `nproc`, `env \| sort`, `command -v`, `df -h /scratch` | 0 | 0 |
+| 32-lin-build | Linux | 13eca50 | same as 02-build | 0 | 138 |
+| 41-lin-release-1 | Linux | 13eca50 | same as mac-release | **101 (FAIL)** | 42 |
+| 46-49, 410 lin-debug-1..5 | Linux | 13eca50 | same as mac-debug (ran after the failure, loop fix above) | 0 each | 41-42 |
+| 60-lin-diag-arena1-1..2 | Linux | 13eca50 + scratch patch | same as mac-release, child env `MALLOC_ARENA_MAX=1` | 0 each | 65, 42 |
+| 61-lin-bound-01..10 | Linux | 13eca50 (patch reverted, `git status` clean) | same as mac-release | 0, except 07: 101 | 41-65 |
+| pre2-fmt-clippy | macOS | edited tree | fmt, clippy host, Linux debug, Linux `--release`, Windows | 0 | 17 |
+| 71-75 lin-release-1..5 | Linux | bfc40b6 | same as mac-release | 0 each | 41-64 |
+| 80-lin-test-daemon | Linux | bfc40b6 | `cargo test -p pernix-daemon --locked` | 0 | 365 |
+| 81-lin-soak-serial | Linux | bfc40b6 | `PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --test-threads=1 --nocapture` | 0 | 50 |
+| 82-lin-fmt | Linux | bfc40b6 | `cargo fmt --all --check` | 0 | 3 |
+| 83-lin-clippy-host | Linux | bfc40b6 | `cargo clippy -p pernix-daemon --all-targets --locked -- -D warnings` | 0 | 11 |
+| 84-lin-targets | Linux | - | `rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-msvc` (container rustup home) | 0 | 8 |
+| 85-lin-clippy-linux | Linux | bfc40b6 | same as 83, `--target x86_64-unknown-linux-gnu` | 0 | 14 |
+| 86-lin-clippy-win | Linux | bfc40b6 | same as 83, `--target x86_64-pc-windows-msvc` | 0 | 12 |
+| 26-29 mac-fmt, clippy host, linux, win | macOS | bfc40b6 | as 22-25 | 0 each | 0-3 |
+
+Step times of 64-65 s include an incremental rebuild after a source change. The soak wall in those reports was 41.3 s. Totals: `cargo test -p pernix-daemon` macOS 229 passed / 0 failed / 0 ignored (13eca50), Linux 230 / 0 / 0 (bfc40b6), 46 result lines each. Serial soak step 3 / 0 on both. Its `soak` run passed with window 20.0 s and 2 writes (macOS debug growth 0.03 MiB, CPU 0.488 %; Linux debug 0.05 MiB, 0.406 %). The two expected-FAIL tests now also report "judged window 0.0 s with 0 writes", which shows the new check firing.
+
+### Short soaks
+
+Every run: warm-up end 20.0 s, judged window 20.0 s with 2 writes (the 30 s edit and post). Growth is RSS at 40 s minus RSS at 20 s. CPU is the asserted steady mean (bound 0.37 % release, 3.7 % debug). Growth bound 1 MiB, except Linux release at bfc40b6: 2.57 MiB.
+
+| Run | macOS RSS at warm-up end | macOS growth | macOS CPU | Linux RSS at warm-up end | Linux growth | Linux CPU |
+|---|---|---|---|---|---|---|
+| release 1 (13eca50) | 11.94 MiB | 0.09 MiB | 0.159 % | 11.02 MiB | **1.51 MiB, FAIL** | 0.183 % |
+| release 2 (13eca50) | 12.12 MiB | 0.05 MiB | 0.163 % | not run | - | - |
+| release 3 (13eca50) | 11.88 MiB | 0.11 MiB | 0.162 % | not run | - | - |
+| release 4 (13eca50) | 12.16 MiB | 0.06 MiB | 0.148 % | not run | - | - |
+| release 5 (13eca50) | 12.05 MiB | 0.08 MiB | 0.148 % | not run | - | - |
+| debug 1 (13eca50) | 19.53 MiB | 0.06 MiB | 0.504 % | 19.77 MiB | 0.05 MiB | 0.372 % |
+| debug 2 (13eca50) | 19.58 MiB | 0.03 MiB | 0.484 % | 19.77 MiB | 0.04 MiB | 0.338 % |
+| debug 3 (13eca50) | 19.55 MiB | 0.05 MiB | 0.461 % | 19.67 MiB | 0.04 MiB | 0.358 % |
+| debug 4 (13eca50) | 19.62 MiB | 0.03 MiB | 0.467 % | 19.73 MiB | 0.05 MiB | 0.385 % |
+| debug 5 (13eca50) | 19.56 MiB | 0.05 MiB | 0.494 % | 19.56 MiB | 0.07 MiB | 0.424 % |
+| release 1 (bfc40b6) | macOS stands at 13eca50 | | | 12.54 MiB | 0.08 MiB | 0.136 % |
+| release 2 (bfc40b6) | | | | 11.02 MiB | 0.07 MiB | 0.135 % |
+| release 3 (bfc40b6) | | | | 11.02 MiB | 0.06 MiB | 0.160 % |
+| release 4 (bfc40b6) | | | | 11.02 MiB | 0.05 MiB | 0.143 % |
+| release 5 (bfc40b6) | | | | 11.03 MiB | 0.07 MiB | 0.154 % |
+
+All 10 macOS runs and the 5 Linux release runs at bfc40b6 passed. Linux debug 5 of 5 passed. Linux release at 13eca50: 1 run, failed.
+
+### Linux failure (41-lin-release-1)
+
+`fail: rss growth 1.51 MiB over 1.00 MiB`. Samples (t s, RSS B): 0.1 11378688, 5.1 11431936, 10.1 11472896, 15.1 11493376, 20.1 11550720, 25.1 13094912, 30.1 13115392, 35.1 13131776, 40.1 13131776. The one-time step (+1.47 MiB) fell between 20.1 s and 25.1 s, where no write ran. The first edit finished before the 20.1 s sample, and the next edit and post ran at 30 s. Stopped and sent to the coordinator, nothing changed. Under the `bfc40b6` bound (2.57 MiB) this run would pass.
+
+### Diagnostic pair, MALLOC_ARENA_MAX=1 (closeout input)
+
+Scratch-only patch in the container, not committed: `("MALLOC_ARENA_MAX", "1")` added to the soak child's env vector in `soak_run` (`Proc::spawn_err` passes it to `pernixd` after `env_clear`). Reverted with `git checkout` before step 61, `git status` empty.
+
+| Run | Growth | CPU | RSS samples 0.1-40.1 s (B) |
+|---|---|---|---|
+| diag 1 | 0.00 MiB (0 B) | 0.194 % | 10952704, 10956800, 10956800, 10956800, 11005952, 11005952, 11005952, 11005952, 11005952 |
+| diag 2 | 0.00 MiB (0 B) | 0.155 % | 10960896, 10981376, 10981376, 10981376, 10985472, 10985472, 10985472, 10985472, 10985472 |
+
+Result: no step in either run, and the whole run grew at most 53 248 B, against steps of 1.25-1.54 MiB in unpatched runs. This fits the ruling's hypothesis: a second glibc malloc arena opening on a thread's first contended allocation. The step's timing varies (15-20 s, 20-25 s, 25-30 s), which fits contention rather than a specific write. Two runs is a small sample, and 1 of 10 unpatched runs stepped inside the window. No product change was made.
+
+### Bound runs (61-lin-bound-01..10, 13eca50 unpatched)
+
+| Run | Growth (B) | Growth | CPU | Steps over 1 MiB between samples |
+|---|---|---|---|---|
+| 01 | 53 248 | 0.05 MiB | 0.120 % | 15.1-20.1 s (+1.54 MiB, before the warm-up end) |
+| 02 | 81 920 | 0.08 MiB | 0.141 % | none |
+| 03 | 53 248 | 0.05 MiB | 0.149 % | none |
+| 04 | 49 152 | 0.05 MiB | 0.157 % | none |
+| 05 | 57 344 | 0.05 MiB | 0.134 % | none |
+| 06 | 61 440 | 0.06 MiB | 0.132 % | none |
+| 07 | 1 347 584 | 1.29 MiB | 0.132 % | 15.1-20.1 s (+1.46 MiB), 25.1-30.1 s (+1.25 MiB); FAIL against 1 MiB |
+| 08 | 69 632 | 0.07 MiB | 0.138 % | none |
+| 09 | 49 152 | 0.05 MiB | 0.145 % | none |
+| 10 | 32 768 | 0.03 MiB | 0.153 % | none |
+
+Largest 1 347 584 B. Bound max(2 x 1 347 584 B, 1 MiB) = 2 695 168 B (2.57 MiB), under the 6 MiB stop line. Committed in `bfc40b6`.
+
+### Cleanup
+
+- Container `fso1-linux` and volume `fso1-scratch` removed. `docker ps -a` empty, and the sorted `docker volume ls -q` list after equals the list before (90 volumes, `diff` empty).
+- Scratch dir `<S>` (`/tmp/fso1.*`: source, target, cargo home, logs, step scripts) removed after this record was written.
+- The shared cargo target dir was not used and not removed. No `cargo clean` ran. No pnpm ran.
