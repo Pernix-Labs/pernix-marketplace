@@ -83,3 +83,16 @@ run: run_011d1b431f25
 - 2026-11-29T23:13:17Z note — F10/F12/F13 fixed 3c8f0eb0 b8ccf38c 917f9df1; serial CPU step 60.4 s total for 3 tests (soak run 45.6 s); review round 3 task_af340e09b925 ctx_73949b936a6e
 - 2026-11-29T23:18:55Z note — review round 3 1b7d6e46: 0 important, nits F14-F16 to closeout; F2 F10 F12 F13 closed
 - 2026-11-29T23:18:55Z gate — ask gate_d7e80bb43370 on task_a63f611d5974 (status ready): evidence slot?
+- 2026-11-29T23:19:31Z gate — evidence slot granted; battery 55 % on AC not charging is fine, record at start and end; include top-3 CPU consumer measurement
+- 2026-11-29T23:19:49Z note — coord 9 evidence dispatched ctx_b1d97d0cac78
+- 2026-11-30T01:40:12Z worker_done — coord 9, sha 38a8a509b1d236c804653d62132aacdf03223c54, evidence: mac CI + Linux subset green, long soaks PASS (0.167 % mac, 0.154 % Linux), step-down 2 rungs ~26 min; Linux release short variants 2/8 over 1 MiB growth
+- 2026-11-30T01:40:12Z verify-minted — coord 9 round 1, task task_7ed23c16df9e
+- 2026-11-30T01:40:34Z note — evidence 38a8a509: run 23:21:45Z-01:37:31Z; verify 9 ctx_2def24039fad
+- 2026-11-30T01:40:52Z note — told foreman evidence run ended; asked F1 Linux release short growth ruling msg_7a992efe187d (rec O1)
+- 2026-11-30T01:41:38Z gate — evidence F1 ruled O3: warm-up ends after the first write cycle; 5 release + 5 debug short runs on macOS and Linux must pass unchanged 1 MiB bound, else stop and send numbers; rerun soak test steps on both platforms, append to evidence-local.md under new sha; slot kept for reruns; F2 F3 to closeout
+- 2026-11-30T01:41:43Z note — warm-up rework + reruns task_30c680a7dd31 ctx_1acbbbe9db7c
+- 2026-11-30T01:42:37Z rework-minted — coord 9 round 1, task task_84aa03e4c97d
+- 2026-11-30T01:42:37Z note — verify 9 REJECT (embed job missing, noise sentence, unquoted figures, date nit); rework held until the warm-up rerun worker finishes (same file, CPU runs)
+- 2026-11-30T02:36:23Z note — warm-up rerun 2398767 + e05e668: 20/20 short soaks pass both OS; but warm-up ends at 35 s of 40 s, window 5 s with no write (weak)
+- 2026-11-30T02:36:37Z note — asked foreman msg_692e09c55658 on weak 5 s short-run window (rec warm-up after first edit); evidence rework coord 9 dispatched ctx_57c186a39545
+- 2026-11-30T02:36:46Z note — STATE for resume: pending ask msg_692e09c55658 (short-run warm-up window O1/O2/O3); coord 9 rework ctx_57c186a39545 running; after it: verify 9 round 2, then closeout worker, completedAt, PR. Closeout inputs: pnpm store incident+fix; DQ2 load CPU 0.185 % quiet, bound 0.37/3.7 %; long soaks stepped down to rung 2 ~26 min both OS; top-3 CPU table (evidence); DQ4 table in 319d639c body; pre-existing flakes under load (watch.rs long_item_replay_linear, spec_materialize dry_run_writes_nothing, bell_perf.rs:261, login.rs:233); review nits F3 F5(libc =0.2.191 workspace, target cfg only) F7 F11 F14-F16; evidence F2 ETXTBSY TMPDIR/target fs, F3 check-pm needs git tree; nightly schedule how-to; Windows untested list; shared cargo target dir to remove after closeout; short-run RSS agreement weak (N1); serial soak step 60.4 s total
