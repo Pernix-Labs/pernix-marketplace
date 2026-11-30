@@ -1185,3 +1185,73 @@ test result: FAILED. 116 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out
 - `<S>` (sources, both scratch-patched copies, targets, pnpm store and cache, Playwright browsers, logs) removed after this record was written.
 - The shared target dir `$HOME/orca/workspaces/pernix-marketplace/.cargo-target/2026-11-29-footprint-soak` was not removed. The coordinator's binding note says another worker builds in it, and this run never used it.
 - Nothing was written outside the worktree and `<S>` except this file. `~/Library/pnpm/store/v11/index.db` was unchanged (above), and `~/.cache/node/corepack` was only read.
+
+## Rerun after F1 (warm-up) at 2398767
+
+Commit `23987679656cdba66ecb0fffd0a02012a469e685` ("test(daemon): soak warm-up ends after the first write cycle (footprint-soak evidence F1)"). Run start 2026-11-30T01:59:42Z, run end 2026-11-30T02:35:01Z (UTC). Evidence slot granted by the human via coordinator (task_30c680a7dd31). Only heavy worker on the machine. Nothing pushed, no GitHub workflow run.
+
+### Change
+
+Human ruling O3: the one-time RSS step at the first write is warm-up, not growth. `crates/pernix-daemon/tests/soak.rs` only. The warm-up now ends at the later of the old rule (20 % of the run, at least 10 s) and the first 5 s sample read after the first write cycle completed. The first write cycle is three writes, each counted when its in-process `pernix` call returned: the item edit at 15 s, then the item edit and thread post at 30 s. The same warm-up end starts every window that used the old one: RSS growth, the steady CPU mean, and the first and last CPU windows. No cycle completed means no steady samples, which fails the run. The report header prints the warm-up end. Bounds unchanged: 1 MiB short, 4 MiB long, CPU 0.37 % release, 3.7 % debug. The default duration stays 40 s and the wall stays under 60 s (R4.5).
+
+Effect on the 40 s short run: in all 20 runs plus both serial steps the post finished after the 30 s sample, so the warm-up ended at the 35 s sample. The growth and steady windows are the 35 s and 40 s samples (one 5 s span, two samples, non-empty). That span holds no write, so the short run's growth and CPU checks now measure 5 s of reads only. The 1800 s run is unchanged in effect (20 % = 360 s, after the first cycle).
+
+### Method
+
+Same as task 9 (section "Method"), with these differences. macOS: `S=$(mktemp -d /tmp/fsf1.XXXXXX)`, `git archive 2398767 | tar -x` into `<S>/src`, `CARGO_TARGET_DIR=<S>/target`, same `env -i` env (`HOME=<S>/home`, `CARGO_HOME=<S>/cargo-home`, `TMPDIR=<S>/t`, `XDG_*` under `<S>`, `CI=true`, `EXE=`), `unset CLAUDE_CONFIG_DIR` and one `unset` line per `ORCA_*` name in the worker shell (30 names), `caffeinate -i -s timeout -k 30 <n> bash -c '<cmd>'`. Linux: Docker Engine 29.9.2 already running, `docker info` ok. Container `fsf1-linux`, image `ubuntu:24.04` `sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289`, `--pull never`, aarch64, kernel 7.0.14-linuxkit, 10 CPUs. One named volume `fsf1-scratch` at `/scratch`, no host mount. Root setup as task 9, user `ci` (uid 1001), rustup `--default-toolchain none` then `rustup toolchain install` (1.100.0). Source by `git archive` piped in. Steps ran as `docker exec -u ci -w /scratch/src` under `env -i HOME=/home/ci PATH=/home/ci/.cargo/bin:/usr/local/bin:/usr/bin:/bin CARGO_TARGET_DIR=/scratch/target TMPDIR=/scratch/t CI=true timeout -k 30 <n>` (TMPDIR on the target volume, F2). Probes: `command -v` empty for orca, gh, claude, agy, opencode, pernix on both.
+
+Power: `pmset -g batt` "55%; AC attached; not charging" at the start (2026-11-30T01:42:57Z, before commit 1) and end (2026-11-30T02:35:01Z), and at the start and end of every step.
+
+Superseded attempt: a first commit `37d7fdb` ran the same 10 macOS short soaks (all PASS, growth 0.00 MiB each) but failed host clippy (`clippy::or_fun_call` on the new report `map_or`) and `cargo test -p pernix-daemon` (`svc_cli` `mismatch_with_matching_record_restarts_once_then_continues`: "pernix not built", because a clean target built only for one crate has no `pernix` binary). The lint was fixed by amending to `2398767`, the build step below now builds `pernix`, and every step was rerun from a new export. Only the `2398767` results count.
+
+### Steps
+
+| # | Where | Command | Exit | s |
+|---|---|---|---|---|
+| 00-probe | macOS | env probe, `command -v`, `rustc -V`, `cargo -V` | 0 | 0 |
+| 01-build | macOS | `cargo build --locked -p pernix-orca --features fake --bin fake-orca && cargo build --locked -p pernix-store --features fake --bin fake-gh && cargo build --locked -p pernix-cli --bin pernix && cargo test --locked -p pernix-daemon --test soak --no-run && cargo build --release --locked -p pernix-orca --features fake --bin fake-orca && cargo build --release --locked -p pernix-store --features fake --bin fake-gh && cargo test --release --locked -p pernix-daemon --test soak --no-run` | 0 | 148 |
+| 1x-mac-release-1..5 | macOS | `PERNIX_SOAK_CPU=1 cargo test --release --locked -p pernix-daemon --test soak -- --test-threads=1 --nocapture soak --exact` | 0 each | 45-46 |
+| 1x-mac-debug-1..5 | macOS | `PERNIX_SOAK_CPU=1 cargo test --locked -p pernix-daemon --test soak -- --test-threads=1 --nocapture soak --exact` | 0 each | 45-47 |
+| 20-mac-test-daemon | macOS | `cargo test -p pernix-daemon --locked` | 0 | 345 |
+| 21-mac-soak-serial | macOS | `PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --test-threads=1 --nocapture` | 0 | 60 |
+| 22-mac-fmt | macOS | `cargo fmt --all --check` | 0 | 2 |
+| 23-mac-clippy-host | macOS | `cargo clippy -p pernix-daemon --all-targets --locked -- -D warnings` | 0 | 10 |
+| 24-mac-clippy-linux | macOS | `cargo clippy -p pernix-daemon --all-targets --locked --target x86_64-unknown-linux-gnu -- -D warnings` | 0 | 13 |
+| 25-mac-clippy-win | macOS | `cargo clippy -p pernix-daemon --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings` | 0 | 10 |
+| 30-lin-setup | Linux | volume, container, apt, user `ci`, rustup, `git archive` in, `rustup toolchain install` | 0 | - |
+| 31-lin-probe | Linux | `id`, `uname -a`, os-release, `nproc`, `env \| sort`, `command -v`, `df -h /scratch` | 0 | 0 |
+| 32-lin-build | Linux | same as 01-build | 0 | 138 |
+| 4x-lin-release-1..5 | Linux | same as 1x-mac-release | 0 each | 41-42 |
+| 4x-lin-debug-1..5 | Linux | same as 1x-mac-debug | 0 each | 41-42 |
+| 50-lin-test-daemon | Linux | `cargo test -p pernix-daemon --locked` | 0 | 337 |
+| 51-lin-soak-serial | Linux | `PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --test-threads=1 --nocapture` | 0 | 50 |
+| 52-lin-fmt | Linux | `cargo fmt --all --check` | 0 | 2 |
+| 53-lin-clippy-host | Linux | `cargo clippy -p pernix-daemon --all-targets --locked -- -D warnings` | 0 | 10 |
+
+Totals: `cargo test -p pernix-daemon` macOS 229 passed / 0 failed / 0 ignored, Linux 230 / 0 / 0 (46 result lines each). Serial soak step 3 / 0 on both (the two FAIL reports in it are the expected child-death and start-death tests).
+
+### Short soaks (20 runs, all PASS)
+
+Warm-up end 35.0 s in every run. Growth is RSS at 40 s minus RSS at 35 s. CPU is the asserted steady mean (CPU 0.37 % release, 3.7 % debug).
+
+| Run | macOS RSS at warm-up end | macOS growth | macOS CPU | Linux RSS at warm-up end | Linux growth | Linux CPU |
+|---|---|---|---|---|---|---|
+| release 1 | 12.16 MiB | 0.02 MiB | 0.065 % | 13.73 MiB | 0.00 MiB | 0.050 % |
+| release 2 | 12.09 MiB | 0.00 MiB | 0.063 % | 10.98 MiB | 0.00 MiB | 0.062 % |
+| release 3 | 12.20 MiB | 0.00 MiB | 0.059 % | 11.05 MiB | 0.00 MiB | 0.062 % |
+| release 4 | 12.11 MiB | 0.02 MiB | 0.066 % | 11.09 MiB | 0.00 MiB | 0.035 % |
+| release 5 | 12.20 MiB | 0.02 MiB | 0.064 % | 11.16 MiB | 0.00 MiB | 0.083 % |
+| debug 1 | 19.69 MiB | 0.00 MiB | 0.195 % | 19.70 MiB | 0.00 MiB | 0.229 % |
+| debug 2 | 19.72 MiB | 0.00 MiB | 0.267 % | 22.35 MiB | 0.00 MiB | 0.220 % |
+| debug 3 | 19.77 MiB | 0.00 MiB | 0.255 % | 19.71 MiB | 0.00 MiB | 0.204 % |
+| debug 4 | 19.66 MiB | 0.00 MiB | 0.175 % | 19.61 MiB | 0.00 MiB | 0.262 % |
+| debug 5 | 19.73 MiB | 0.00 MiB | 0.238 % | 19.67 MiB | 0.00 MiB | 0.328 % |
+| serial step (debug) | 19.72 MiB | 0.00 MiB | 0.203 % | 21.04 MiB | 0.00 MiB | 0.279 % |
+
+Release steady CPU is now 0.035-0.083 %, against 0.167-0.198 % in the DQ2 runs, because the 35-40 s span carries no write. The bound was not changed.
+
+### Cleanup
+
+- Container `fsf1-linux` and volume `fsf1-scratch` removed. `docker ps -a` is empty. The sorted `docker volume ls -q` list after the run equals the list before it (90 volumes, `diff` empty).
+- Both scratch dirs `<S>` (the superseded `37d7fdb` export and the `2398767` export, with targets, cargo homes and logs) removed after this record was written.
+- The shared cargo target dir was not used and not removed. No `cargo clean` ran. No pnpm ran.
