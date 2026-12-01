@@ -263,7 +263,8 @@ test('missing checksum', async (t) => {
 
 test('empty manifest', async (t) => {
   const c = await setup(t)
-  copyFileSync(join(root, 'src/pernix/bin/manifest.txt'), join(c.plugin, 'bin/manifest.txt'))
+  // R3.3 empty manifest; the committed one pins a real release since v0.0.1.
+  c.manifest('0.0.0', { assets: {} })
   for (const args of [[], ['--hook'], ['--run']]) {
     const r = await c.run(args)
     assert.equal(r.code, 0)

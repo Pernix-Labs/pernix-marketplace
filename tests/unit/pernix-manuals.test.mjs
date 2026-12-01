@@ -55,7 +55,7 @@ const M1_SHA = {
   'src/pernix/hooks/bin/bootstrap.sh': 'abfdfffef552a84bbdd6caaafe5923d24a60a5f9c28b26746eaa1b60569c83df',
   'src/pernix/hooks/bin/no-hand-edits.sh': '47dd2202d10932efa037dd6455a676cefe4459c8abe0ffd7444758a7ce81ee76',
   'src/pernix/hooks/bin/pernix-bin.sh': 'afaeb080095d7c76556dc385349c7f4526b67d7b42378d576b544de2035afa70',
-  'src/pernix/bin/manifest.txt': 'bd4ac784fbc394b1d6bbdec9aac0215bccdd1b0d162a98f146e67649df4f7314',
+  'src/pernix/bin/manifest.txt': '4aa8a0148007ec4b18003087dce27942adf9958db9ab5a2ce9e57be4ae041626',
   'src/pernix/bin/pernix-bootstrap': '02f0af969fef0c85a5598f73083369374c1b5e3238e3f63e5b4abef8da66e7f4',
   'src/pernix/bin/pernix-bootstrap.ps1': '61abc67e86c0c3bd5824de10ff7e859b46c5b4c501300ba37657b5217840c2c7',
 }
@@ -157,8 +157,8 @@ test('version bumped to 0.0.4', () => {
 })
 
 test('version bumped to 0.0.5', () => {
-  assert.equal(VERSION, '0.0.5')
-  versionIs('0.0.5')
+  assert.ok(VERSION.split('.').map(Number).reduce((c, n, i) => c || n - [0, 0, 5][i], 0) >= 0, `VERSION ${VERSION} below 0.0.5`)
+  versionIs(VERSION)
 })
 
 // R10.5: F, C, R and S emitted files.

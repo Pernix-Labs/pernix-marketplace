@@ -1,2 +1,14 @@
 format 1
-version 0.0.0
+version 0.0.1
+asset aarch64-apple-darwin pernix pernix-0.0.1-aarch64-apple-darwin f5dc032e192f3db913560e3e97637cdce7d121a062a20c8775dccff5cade0fd5 https://github.com/Pernix-Labs/pernix-marketplace/releases/download/v0.0.1/pernix-0.0.1-aarch64-apple-darwin
+asset aarch64-apple-darwin pernixd pernixd-0.0.1-aarch64-apple-darwin 474517c7ebfea68ba3545997644b91dd3d14fa56eacbf5ec11a5c7dda5c110cf https://github.com/Pernix-Labs/pernix-marketplace/releases/download/v0.0.1/pernixd-0.0.1-aarch64-apple-darwin
+asset aarch64-pc-windows-msvc pernix pernix-0.0.1-aarch64-pc-windows-msvc.exe f0d05bcd4fd15edb1e662e223e952c3d78696f41043c3c5716c11474f20e8a2d https://github.com/Pernix-Labs/pernix-marketplace/releases/download/v0.0.1/pernix-0.0.1-aarch64-pc-windows-msvc.exe
+asset aarch64-pc-windows-msvc pernixd pernixd-0.0.1-aarch64-pc-windows-msvc.exe 4a2323fe4f54c51ba5b0334da94d9e9b2c8ed4533b3fe6029545030ff92a13a0 https://github.com/Pernix-Labs/pernix-marketplace/releases/download/v0.0.1/pernixd-0.0.1-aarch64-pc-windows-msvc.exe
+asset aarch64-unknown-linux-musl pernix pernix-0.0.1-aarch64-unknown-linux-musl fef2d29bb2bb170b0bc82ce14843345dac466804c743a5b2ddeb0751455e8c7b https://github.com/Pernix-Labs/pernix-marketplace/releases/download/v0.0.1/pernix-0.0.1-aarch64-unknown-linux-musl
+asset aarch64-unknown-linux-musl pernixd pernixd-0.0.1-aarch64-unknown-linux-musl 459bcf7742a0c2d916bed5ffd16471c07c47af459311bac0f95c1288de4b78b8 https://github.com/Pernix-Labs/pernix-marketplace/releases/download/v0.0.1/pernixd-0.0.1-aarch64-unknown-linux-musl
+asset x86_64-apple-darwin pernix pernix-0.0.1-x86_64-apple-darwin 90e628352ea4fd42303b449a4690ac351e60f038d6c94333505a794fa870f0cf https://github.com/Pernix-Labs/pernix-marketplace/releases/download/v0.0.1/pernix-0.0.1-x86_64-apple-darwin
+asset x86_64-apple-darwin pernixd pernixd-0.0.1-x86_64-apple-darwin 7b9ce336b3b3b3223d928a43d6af3148f59454c220d79cdde3cbc2cac131b127 https://github.com/Pernix-Labs/pernix-marketplace/releases/download/v0.0.1/pernixd-0.0.1-x86_64-apple-darwin
+asset x86_64-pc-windows-msvc pernix pernix-0.0.1-x86_64-pc-windows-msvc.exe cf4c8f4ab70615e0735e3463f1220aa022e0ca94aff7da9c72414501658bbc62 https://github.com/Pernix-Labs/pernix-marketplace/releases/download/v0.0.1/pernix-0.0.1-x86_64-pc-windows-msvc.exe
+asset x86_64-pc-windows-msvc pernixd pernixd-0.0.1-x86_64-pc-windows-msvc.exe 7fef8d15e07a1b94b06f36d1147645f20e2c463b63b229eda7a49788fcd4f252 https://github.com/Pernix-Labs/pernix-marketplace/releases/download/v0.0.1/pernixd-0.0.1-x86_64-pc-windows-msvc.exe
+asset x86_64-unknown-linux-musl pernix pernix-0.0.1-x86_64-unknown-linux-musl e73e9015047bc20aa3429e12fcc7f03fac6a862d99456d9a1e5e183f3a1985ec https://github.com/Pernix-Labs/pernix-marketplace/releases/download/v0.0.1/pernix-0.0.1-x86_64-unknown-linux-musl
+asset x86_64-unknown-linux-musl pernixd pernixd-0.0.1-x86_64-unknown-linux-musl 1f851ee5754ba31369dc2abf4b4f89aa7e06a852f2f3c51affe63e020a142620 https://github.com/Pernix-Labs/pernix-marketplace/releases/download/v0.0.1/pernixd-0.0.1-x86_64-unknown-linux-musl
