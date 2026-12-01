@@ -374,7 +374,18 @@ fn replace(
 }
 
 #[test]
+fn watch_event_allocations() {
+    watch_allocations(false);
+}
+
+/// The idle half waits for one real 60 s daemon keepalive.
+#[test]
+#[ignore = "nightly: 62 s idle wait, run by .github/workflows/nightly.yml"]
 fn watch_event_and_idle_allocations() {
+    watch_allocations(true);
+}
+
+fn watch_allocations(idle: bool) {
     const N: usize = 64;
     let _g = SERIAL
         .lock()
@@ -428,15 +439,17 @@ fn watch_event_and_idle_allocations() {
         c.0 - b.0
     );
 
-    // Idle: blocked read, one daemon keepalive (60 s) parsed.
-    std::thread::sleep(Duration::from_secs(62));
-    let e = watched();
-    eprintln!(
-        "watch, 62 s idle incl. one keepalive: {} allocs, {} reallocs (bound 0)",
-        e.0 - c.0,
-        e.1 - c.1
-    );
-    assert_eq!((e.0 - c.0, e.1 - c.1), (0, 0), "idle watch allocates");
+    if idle {
+        // Idle: blocked read, one daemon keepalive (60 s) parsed.
+        std::thread::sleep(Duration::from_secs(62));
+        let e = watched();
+        eprintln!(
+            "watch, 62 s idle incl. one keepalive: {} allocs, {} reallocs (bound 0)",
+            e.0 - c.0,
+            e.1 - c.1
+        );
+        assert_eq!((e.0 - c.0, e.1 - c.1), (0, 0), "idle watch allocates");
+    }
     replace(&d, &fakes, &["--item", &plain], &[], t);
 }
 

@@ -201,7 +201,9 @@ async fn liveness_in_item_view() {
     }
     std::fs::write(&path, t.to_string()).unwrap();
     let mut live = Value::Null;
-    for _ in 0..100 {
+    // Event wait: a 5 s cap failed once on a slow Windows runner.
+    let end = std::time::Instant::now() + Duration::from_secs(30);
+    while std::time::Instant::now() < end {
         let r = fm.post_json("/api/orca/read-now", &json!({})).await;
         assert!(r.status < 300, "{}", text(&r));
         tokio::time::sleep(Duration::from_millis(50)).await;

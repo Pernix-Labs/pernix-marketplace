@@ -128,6 +128,7 @@ fn argv(data: &Path, args: &[&str]) -> Vec<OsString> {
 }
 
 #[test]
+#[ignore = "nightly: timing budget, run in release by .github/workflows/nightly.yml"]
 fn budgets() {
     let (d, fakes) = world("cli-perf", &[]);
     let home = d.scratch.root.join("home");
@@ -232,6 +233,7 @@ fn budgets() {
 }
 
 #[test]
+#[ignore = "nightly: timing budget, run in release by .github/workflows/nightly.yml"]
 fn clap_parse_time() {
     let mut args = vec![
         "pernix".to_owned(),
@@ -324,6 +326,7 @@ fn usage(pid: u32) -> (Duration, u64) {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
+#[ignore = "nightly: timing budget, run in release by .github/workflows/nightly.yml"]
 fn watch_idle_cpu_rss_latency_and_replay() {
     let (d, fakes) = world("cli-perf-watch", &["a1", "b2"]);
 
