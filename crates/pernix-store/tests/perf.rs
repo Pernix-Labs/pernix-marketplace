@@ -94,6 +94,7 @@ fn fill(repo: &mut Repo, n: usize) {
 }
 
 #[test]
+#[ignore = "nightly: timing budget, run in release by .github/workflows/nightly.yml"]
 fn cold_scan_and_seal_verify_within_budget() {
     const N: usize = 300;
     let release = cfg!(not(debug_assertions));

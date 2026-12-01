@@ -48,9 +48,9 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings
 cargo clippy -p pernix-orca --lib --locked -- -D warnings
-cargo test --workspace --locked
 cargo test --workspace --all-features --locked
-cargo test -p pernix-orca --all-features --locked
+cargo test -p pernix-model -p pernix-orca --locked
+PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --include-ignored --test-threads=1
 cargo deny --locked check advisories licenses bans
 cargo deny --locked --manifest-path crates/pernix-model/Cargo.toml --config deny-pure.toml check bans
 cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny-pure.toml check bans
