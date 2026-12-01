@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use common::support::Daemon;
 use common::{DEADLINE, expect, world};
 use pernix_cli::{Env, build, cli, run};
-use pernix_store::testing::{mib, ms, report, reporting};
+use pernix_store::testing::{ms, report, reporting};
 use serde_json::Value;
 
 const SPAWNS: usize = 50;
@@ -358,8 +358,8 @@ fn watch_idle_cpu_rss_latency_and_replay() {
     eprintln!("watch idle RSS: {rss} B (ceiling {max} B)");
     report(
         "watch idle RSS, peak (R11.4: VmHWM on Linux)",
-        mib(rss),
-        mib(max),
+        pernix_store::testing::mib(rss),
+        pernix_store::testing::mib(max),
         "MiB",
     );
     #[cfg(target_os = "linux")]
@@ -369,8 +369,8 @@ fn watch_idle_cpu_rss_latency_and_replay() {
         eprintln!("watch idle private dirty (smaps_rollup), current: {private} B");
         report(
             "watch idle private dirty (smaps_rollup), current",
-            mib(private),
-            mib(max),
+            pernix_store::testing::mib(private),
+            pernix_store::testing::mib(max),
             "MiB",
         );
     }
