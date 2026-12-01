@@ -195,6 +195,16 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   let boot = hex();
   let next = 1;
   let ring: { pos: number; frame: string }[] = [];
+  // shortcut: command events never reach the stream, so their log positions keep their own counter; share `next` once they do.
+  let logPos = 0;
+  const stamp = (x: CommandReply): CommandReply => {
+    const body = x !== "destroy" && x.status === 200 ? (x.body as { events?: EventView[] }) : null;
+    if (x === "destroy" || !Array.isArray(body?.events)) return x;
+    return {
+      ...x,
+      body: { ...body, events: body.events.map((e) => ({ ...e, pos: ++logPos, boot })) },
+    };
+  };
   let isDown = false;
   const items = new Map<string, ItemView>(
     [
@@ -948,7 +958,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       if (method === "GET" && sub === undefined) return reply(onItem(id));
       if (method === "POST" && sub === "commands" && !at) {
         if (k && done.has(k)) return send(res, 200, { ...(done.get(k) as object), replayed: true });
-        const x = onCommand(id, parsed);
+        const x = stamp(onCommand(id, parsed));
         if (k && x !== "destroy" && x.status === 200) done.set(k, x.body);
         return reply(x);
       }

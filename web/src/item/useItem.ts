@@ -116,11 +116,13 @@ export function useItem(id: string): State & {
   const s = raw.id === id ? raw : blank(id);
   const reader = useRef<ItemReader | null>(null);
   const latest = useRef<ItemView | null>(null);
+  const newest = useRef<{ pos: number; boot: string } | null>(null);
   const shown = useRef(id);
   shown.current = id;
   useEffect(() => {
     setS(blank(id));
     latest.current = null;
+    newest.current = null;
     const r = itemReader(id, (res) => {
       if (res.ok) latest.current = res.value;
       setS((p) =>
@@ -140,6 +142,12 @@ export function useItem(id: string): State & {
     },
     set(view, events = []) {
       if (view.id !== shown.current) return;
+      // Concurrent 200s land out of order: a lower pos of this boot is older (replays carry pos 0).
+      const top = events.reduce((a, e) => (e.pos > a.pos ? e : a), { pos: 0, boot: "" });
+      if (top.pos) {
+        if (newest.current?.boot === top.boot && top.pos < newest.current.pos) return;
+        newest.current = { pos: top.pos, boot: top.boot };
+      }
       reader.current?.applied(events.map((e) => e.id.key));
       latest.current = view;
       setS({ view, fail: null, loading: false, id: view.id });
