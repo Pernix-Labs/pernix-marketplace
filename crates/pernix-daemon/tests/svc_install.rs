@@ -120,22 +120,9 @@ fn rollback_start_restores_running_old() {
         .collect();
     std::fs::write(s.src.join("pernix"), b"pernix cli placeholder v2\n").unwrap();
     s.clear_calls();
+    // One-shot: the new start spawns nothing, the rollback start runs the old daemon again.
     s.faults("start-noop\n");
-    // The new start spawns nothing; the fault goes before rollback restarts the old daemon.
-    let fake = s.fake.clone();
-    let lifter = std::thread::spawn(move || {
-        let end = Instant::now() + Duration::from_secs(60);
-        while Instant::now() < end {
-            let calls = std::fs::read_to_string(fake.join("calls.jsonl")).unwrap_or_default();
-            if calls.contains("\"op\":\"start\"") {
-                let _ = std::fs::remove_file(fake.join("faults"));
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    });
     let o = s.cli(&["daemon", "install", "--from", &src_arg(&s)]);
-    lifter.join().unwrap();
     assert_eq!(o.code, 5, "{o:?}");
     assert!(
         o.err.starts_with("install failed at identity: ") && o.err.contains("rolled back to 0.0.1"),

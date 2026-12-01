@@ -4,7 +4,8 @@
 //! definition hash, enabled, child pid. `start` spawns the registered argv plus the lines of
 //! `<dir>/extra-args`, with `env_clear` and the `KEY=VALUE` lines of `<dir>/env`; `stop` kills
 //! only that child. `<dir>/faults` lines: `fail <op>` (op fails after being recorded) and
-//! `start-noop` (start succeeds, spawns nothing); other lines belong to other readers.
+//! `start-noop` (the next start succeeds, spawns nothing, and removes the line); other lines
+//! belong to other readers.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -180,10 +181,17 @@ impl Manager for Fake {
             return Ok(());
         }
         st.child = None;
-        if lines(&self.dir.join("faults"))
-            .iter()
-            .any(|l| l == "start-noop")
-        {
+        let faults = lines(&self.dir.join("faults"));
+        if faults.iter().any(|l| l == "start-noop") {
+            // One-shot: the start after it (a rollback) spawns again, with no test thread racing
+            // to lift the fault in between.
+            let rest: Vec<&str> = faults
+                .iter()
+                .map(String::as_str)
+                .filter(|l| *l != "start-noop")
+                .collect();
+            std::fs::write(self.dir.join("faults"), rest.join("\n"))
+                .map_err(|e| err(Op::Start, e))?;
             return self.save(Op::Start, &st);
         }
         let (exe, args) = reg
@@ -360,10 +368,15 @@ mod tests {
             Err(SvcError::Op { op: "enable", .. })
         ));
         assert!(!f.state().enabled);
-        std::fs::write(dir.join("faults"), "start-noop\n").unwrap();
+        std::fs::write(dir.join("faults"), "start-noop\nother line\n").unwrap();
         f.enable(&def).unwrap();
         f.start(&def).unwrap();
         assert_eq!(f.state().child, None);
+        assert_eq!(
+            lines(&dir.join("faults")),
+            ["other line"],
+            "start-noop is one-shot"
+        );
         assert_eq!(
             calls(&dir),
             ["register:true", "enable:false", "enable:true", "start:true"]

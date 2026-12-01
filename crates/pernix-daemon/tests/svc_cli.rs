@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use pernix_svc::Manager as _;
 use support::Svc;
 
-/// Stub daemon: `/healthz` answers `pernixd 0.0.0` protocol 999; the stop route answers 204,
-/// then the socket goes away. Bounded: the accept loop ends after 120 s.
+/// Stub daemon: `/healthz` answers `pernixd 0.0.0` protocol 999; the stop route answers 204 with
+/// the socket path already gone. Bounded: the accept loop ends after 120 s.
 struct Stub {
     stops: Arc<AtomicU32>,
     done: Arc<AtomicBool>,
@@ -48,7 +48,7 @@ fn stub(data: &Path) -> Stub {
                 Err(_) => std::thread::sleep(Duration::from_millis(10)),
             }
         }
-        let _ = std::fs::remove_file(&sock);
+        // No unlink here: by now the restarted pernixd may own that path. The stop route unlinks.
     });
     Stub { stops, done }
 }
@@ -73,9 +73,10 @@ fn serve(mut c: UnixStream, stops: &AtomicU32, done: &AtomicBool, sock: &Path) {
         let line = head.lines().next().unwrap_or("").to_owned();
         if line.starts_with("POST /api/daemon/stop ") {
             stops.fetch_add(1, Ordering::SeqCst);
-            let _ = c.write_all(b"HTTP/1.1 204 No Content\r\ncontent-length: 0\r\n\r\n");
+            // Gone before the 204: the CLI starts the real pernixd only once nothing answers.
             let _ = std::fs::remove_file(sock);
             done.store(true, Ordering::SeqCst);
+            let _ = c.write_all(b"HTTP/1.1 204 No Content\r\ncontent-length: 0\r\n\r\n");
             return;
         }
         let body = br#"{"app":"pernix","version":"0.0.0","protocol":999,"pid":1,"boot":"0000000000000007","ui":"ok"}"#;
