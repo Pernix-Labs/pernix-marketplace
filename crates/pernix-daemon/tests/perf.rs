@@ -169,6 +169,7 @@ fn to_done(core: &mut Core, id: ItemId) {
 }
 
 #[test]
+#[ignore = "nightly: timing budget, run in release by .github/workflows/nightly.yml"]
 fn budgets_over_300_items() {
     let s = Scratch::new("perf");
     let bare = s.bare("remote.git");

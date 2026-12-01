@@ -12,7 +12,10 @@ const text = readFileSync(join(REPO, WORKFLOW), 'utf8')
 const lines = text.split('\n')
 
 // Built from parts so this file never holds the literals it scans for.
-const NAME = 'pernix' + '-releases'
+const OLD_HOST = ['pernix' + '-releases', 'PERNIX_RELEASES' + '_TOKEN']
+const URL_PATH = '/releases/' + 'download/'
+// A secret reference in dot or bracket form: secrets.X, secrets['X'], secrets["X"].
+const SECRET = /\bsecrets\s*[.[]/
 const ALLOWED = [
   'actions/checkout',
   'actions/upload-artifact',
@@ -130,16 +133,27 @@ test('every job has timeout-minutes', () => {
   }
 })
 
-test('permissions read only', () => {
+test('top level contents: read, publish exactly contents: write, one GITHUB_TOKEN', () => {
+  // Top level stays read; only publish widens to contents: write (ruling 2026-11-30).
   const p = lines.filter((l) => /^\s*permissions:/.test(l))
-  assert.deepEqual(p, ['permissions:'], 'only the top-level permissions block')
+  assert.deepEqual(p, ['permissions:', '    permissions:'])
   assert.deepEqual(block('permissions').body.filter((l) => l.trim()), ['  contents: read'])
-  // The release token appears once, as GH_TOKEN on the gh release step.
-  const tok = lines.filter((l) => l.includes('secrets.'))
-  assert.deepEqual(tok.map((l) => l.trim()), ['GH_TOKEN: ${{ secrets.PERNIX_RELEASES_TOKEN }}'])
+  const pub = jobs().get('publish')
+  const at = pub.indexOf('    permissions:')
+  assert.ok(at >= 0, 'publish lacks permissions')
+  // The block runs until the next non-blank line at job-key indent; blank lines do not end it.
+  const end = pub.findIndex((l, i) => i > at && l.trim() && indent(l) <= 4)
+  const perms = pub.slice(at + 1, end < 0 ? undefined : end).filter((l) => l.trim())
+  assert.deepEqual(perms, ['      contents: write'], 'publish permissions must be exactly contents: write')
+  // The built-in token appears once, as GH_TOKEN on the gh release step.
+  const tok = lines.filter((l) => SECRET.test(l))
+  assert.deepEqual(tok.map((l) => l.trim()), ['GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}'])
   const i = lines.indexOf(tok[0])
   assert.ok(lines[i - 1].trim() === 'env:' && lines[i - 2].includes('run: gh release create '))
   assert.ok(lines[i - 2].includes('--repo "$RELEASE_REPO"'))
+  // The tag exists when the run starts: attach to it, never create or move one.
+  assert.ok(lines[i - 2].includes(' --verify-tag '))
+  assert.ok(!lines[i - 2].includes('--target'))
 })
 
 test('no PERNIX_LIVE_SVC', () => {
@@ -171,17 +185,22 @@ test('url_base_single_place', () => {
     .filter(Boolean)
   // Specs and other docs record the decision; the rule covers source, script and workflow files (R1.10).
   const hits = []
+  const old = []
   for (const f of files) {
     if (f.startsWith('docs/') || f.endsWith('/manifest.txt') || f === 'manifest.txt') continue
     const p = join(REPO, f)
     if (!existsSync(p)) continue
     const lns = readFileSync(p, 'utf8').split('\n')
     lns.forEach((l, n) => {
-      if (l.includes(NAME)) hits.push(`${f}:${n + 1}: ${l.trim()}`)
+      if (l.includes(URL_PATH)) hits.push(`${f}:${n + 1}`)
+      if (OLD_HOST.some((o) => l.includes(o))) old.push(`${f}:${n + 1}: ${l.trim()}`)
     })
   }
-  const env = `  RELEASE_REPO: Pernix-Labs/${NAME}`
-  assert.deepEqual(hits, [`${WORKFLOW}:${lines.indexOf(env) + 1}: ${env.trim()}`])
+  // Releases live on this repo (ruling 2026-11-30): the host is the one RELEASE_REPO env line.
+  assert.deepEqual(old, [])
+  assert.ok(lines.includes('  RELEASE_REPO: ${{ github.repository }}'))
+  const base = lines.findIndex((l) => l.includes(`--url-base "https://github.com/$RELEASE_REPO${URL_PATH}$GITHUB_REF_NAME"`))
+  assert.deepEqual(hits, [`${WORKFLOW}:${base + 1}`])
 })
 
 test('no_private_literals', () => {
@@ -206,7 +225,7 @@ test('bootstrap_scan ps1', () => {
 const needs = (body) => body.find((l) => /^ {4}needs: /.test(l))?.trim().slice('needs: '.length)
 
 test('token only in a job without checkout or cargo', () => {
-  const holders = [...jobs()].filter(([, body]) => body.some((l) => l.includes('secrets.')))
+  const holders = [...jobs()].filter(([, body]) => body.some((l) => SECRET.test(l)))
   assert.deepEqual(holders.map(([n]) => n), ['publish'])
   const body = holders[0][1].join('\n')
   for (const bad of ['actions/checkout', 'cargo', 'rustup']) assert.ok(!body.includes(bad), `publish names ${bad}`)

@@ -455,10 +455,11 @@ async fn command_returns_before_send() {
     });
     let h = human(&d, &s);
     register(&d, W).await;
+    // The bound is the 3 s send: a command that waited for it would take longer.
     let t = Instant::now();
     create(&h, "c1", "one-off", "Owes").await;
     assert!(
-        t.elapsed() < Duration::from_millis(500),
+        t.elapsed() < Duration::from_millis(2500),
         "{:?}",
         t.elapsed()
     );
@@ -468,7 +469,7 @@ async fn command_returns_before_send() {
     let t = Instant::now();
     create(&h, "c2", "one-off", "During the send").await;
     assert!(
-        t.elapsed() < Duration::from_millis(500),
+        t.elapsed() < Duration::from_millis(2500),
         "{:?}",
         t.elapsed()
     );

@@ -23,23 +23,24 @@ export const ROUTE_BUDGET = 53248;
  * Caps raised by docs/specs/2026-11-29-auto-approve-default task 4 are listed in its commit body.
  * Caps added or raised by docs/specs/2026-11-29-web-w5 are logged in its closeout, section 2.2.
  * docs/specs/2026-11-29-footprint-soak task 6 (footprint footer): /system 51328 -> 52112; hash churn only: /project 53823 -> 53827.
+ * upload-safety-flake (useItem.set drops an out-of-order older command view): /items/:id 61118 -> 61164, /items/:id/threads 67780 -> 67824, /items/:id/threads+compose 72588 -> 72625, /items/:id+stage 65687 -> 65728, /items/:id/docs 64716 -> 64751, /items/:id/reports 64106 -> 64150, /items/:id/attachments/:at 71340 -> 71375, /items/:id/attachments/:at+note 76351 -> 76384, /items/new 65203 -> 65245, /items/:id/edit 65203 -> 65245, /items/:id/assignments 66465 -> 66511.
  */
 export const ROUTE_CAPS = {
   "/board": 41416,
-  "/items/:id": 61118,
-  "/items/new": 65203,
-  "/items/:id/edit": 65203,
-  "/items/:id/threads": 67780,
-  "/items/:id/threads+compose": 72588,
-  "/items/:id+stage": 65687,
-  "/items/:id/docs": 64716,
-  "/items/:id/reports": 64106,
-  "/items/:id/attachments/:at": 71340,
-  "/items/:id/attachments/:at+note": 76351,
+  "/items/:id": 61164,
+  "/items/new": 65245,
+  "/items/:id/edit": 65245,
+  "/items/:id/threads": 67824,
+  "/items/:id/threads+compose": 72625,
+  "/items/:id+stage": 65728,
+  "/items/:id/docs": 64751,
+  "/items/:id/reports": 64150,
+  "/items/:id/attachments/:at": 71375,
+  "/items/:id/attachments/:at+note": 76384,
   "/needs-you": 47375,
   "/project": 53833,
   "/system": 52112,
-  "/items/:id/assignments": 66465,
+  "/items/:id/assignments": 66511,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -47,8 +48,9 @@ export const ROUTE_CAPS = {
 // docs/specs/2026-11-29-footprint-soak task 6 (footprint footer): SystemPage.tsx 10243 -> 11030; hash churn only: ProjectPage.tsx 12744 -> 12751, CharterEditor.tsx 5209 -> 5212, confirm.tsx 4998 -> 5002.
 // docs/specs/2026-11-30-windows-green (Limit.tsx mount fix, chunk-hash churn): confirm.tsx 5002 -> 5008, ProjectPage.tsx 12751 -> 12756, /project 53827 -> 53833.
 export const CAPS = {
-  "src/form/FormPage.tsx": 24118,
-  "src/item/ItemPage.tsx": 17400,
+  // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
+  "src/form/FormPage.tsx": 24168,
+  "src/item/ItemPage.tsx": 17461,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
   "src/threads/ThreadsTab.tsx": 11853,
