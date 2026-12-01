@@ -69,6 +69,7 @@ fn unbound(tag: &str) -> (Daemon, PathBuf, PathBuf) {
     d.start();
     let fakes = d.scratch.root.join("fakes");
     common::fakes(&fakes, &["gh", "git"]);
+    common::wait_repo(&d, &fakes, REPO);
     (d, fakes, main)
 }
 
@@ -231,22 +232,26 @@ fn s4_active_account_when_git_has_nothing() {
 /// `--timeout` covers daemon I/O only: gh calls slower than it still bind (DC6).
 #[test]
 fn slow_gh_outlasts_the_request_timeout() {
+    // The budget still holds real daemon work (first-bind git bootstrap, repo reopen), which took
+    // over 1 s on loaded CI. Only gh > budget matters, so gh's delay follows the budget.
+    const SECS: u64 = 5;
+    let t = SECS.to_string();
     let (d, fakes, _) = unbound("cli-login-slow");
     let accts = hosts(&[("alpha", true)]);
     script(
         &fakes,
         "gh",
-        &[(STATUS.into(), 0, format!("{accts}\t1500"))],
+        &[(STATUS.into(), 0, format!("{accts}\t{}", SECS * 1000 + 500))],
     );
     let out = expect(
         &d,
         &fakes,
         &[],
-        &["--timeout", "1", "repo", "login", REPO],
+        &["--timeout", &t, "repo", "login", REPO],
         0,
     );
     assert_eq!(out, bound(&d, &fakes, "alpha"));
-    let out = expect(&d, &fakes, &[], &["--timeout", "1", "logins", "set"], 0);
+    let out = expect(&d, &fakes, &[], &["--timeout", &t, "logins", "set"], 0);
     assert_eq!(out, "own logins: alpha\n");
 }
 

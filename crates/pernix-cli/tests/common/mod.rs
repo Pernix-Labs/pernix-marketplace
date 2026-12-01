@@ -187,7 +187,29 @@ pub fn world_with(tag: &str, terms: &[&str], prep: impl FnOnce(&Daemon)) -> (Dae
     d.start();
     let fakes = d.scratch.root.join("fakes");
     std::fs::create_dir_all(&fakes).expect("fakes dir");
+    wait_repo(&d, &fakes, support::world::REPO);
     (d, fakes)
+}
+
+/// Waits until `--json system` lists repo `id`. Start falls back to `<data>/repos` when Orca's
+/// first repos read misses `REPOS_WAIT`, so the repo can arrive after `start` returns.
+pub fn wait_repo(d: &Daemon, fakes: &Path, id: &str) {
+    let t0 = Instant::now();
+    loop {
+        let out = expect(d, fakes, &[], &["--json", "system"], 0);
+        let v: serde_json::Value = serde_json::from_str(&out).expect("system json");
+        if v["repos"]
+            .as_array()
+            .is_some_and(|rs| rs.iter().any(|r| r["repo"] == id))
+        {
+            return;
+        }
+        assert!(
+            t0.elapsed() < Duration::from_secs(20),
+            "repo {id} not listed: {v}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Runs `pernix`, asserts exit `code`, returns stdout as text.
@@ -427,6 +449,7 @@ pub fn start_world_with(
     let fakes = d.scratch.root.join("fakes");
     std::fs::create_dir_all(&fakes).expect("fakes dir");
     std::fs::create_dir_all(d.scratch.root.join("tmp")).expect("tmp dir");
+    wait_repo(&d, &fakes, support::world::REPO);
     let orca = support::fake_orca(&d.scratch.root.join("worker"));
     (d, fakes, orca, main)
 }
@@ -819,6 +842,7 @@ pub fn lww_lose(d: &mut Daemon, fakes: &Path, main: &Path, id: &str, task: &str,
         r.save(&it, now).expect("save");
     }
     d.start();
+    wait_repo(d, fakes, support::world::REPO);
 }
 
 /// Claim env of the assignee, worker terminal `01` in worktree `r1::/wt/one`, with the fake `orca`.
