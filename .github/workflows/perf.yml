@@ -68,7 +68,7 @@ jobs:
             echo "| Row | Measured | Ceiling | Ratio | Result |"
             echo "|---|---|---|---|---|"
             awk -F'\t' '{ r = $3 > 0 ? sprintf("%.2f", $2 / $3) : "-"; printf "| %s | %s %s | %s %s | %s | %s |\n", $1, $2, $4, $3, $4, r, ($2 + 0 <= $3 + 0 ? "ok" : "**MISS**") }' "$PERNIX_PERF_REPORT"
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
