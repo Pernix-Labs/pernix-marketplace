@@ -2,13 +2,14 @@
 //! loopback ephemeral ports, `FakeRuntime` + `fake-orca`, `fake-gh` with one open PR) under the
 //! Q6 scripted load, measured from outside every 5 s.
 //!
-//! Short run: part of `cargo test --workspace` (`PERNIX_SOAK_SECS` default 40, wall at most
-//! 60 s). CPU is asserted only with `PERNIX_SOAK_CPU=1`, in its own serial step (DQ3 (b)):
-//! `PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --test-threads=1`.
+//! Short run (`PERNIX_SOAK_SECS` default 40, wall at most 60 s): ignored by `cargo test
+//! --workspace`; it runs once per CI job in its own serial step, which asserts memory always and
+//! CPU with `PERNIX_SOAK_CPU=1` (DQ3 (b), amendment-soak-once.md):
+//! `PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --include-ignored --test-threads=1`.
 //!
 //! Long run (R4.7), 30 min, release (`fake-orca` and `fake-gh` built `--release` first, as
 //! `.github/workflows/nightly.yml` does):
-//! `PERNIX_SOAK_SECS=1800 PERNIX_SOAK_CPU=1 cargo test --release -p pernix-daemon --test soak -- --nocapture`
+//! `PERNIX_SOAK_SECS=1800 PERNIX_SOAK_CPU=1 cargo test --release -p pernix-daemon --test soak -- --include-ignored --nocapture`
 //! Any run over 2 min needs the human's evidence slot (RL5, RL8): ask "evidence slot?" first.
 //!
 //! The report (samples, bounds, verdict, OS, profile, duration, breaches, step-downs) goes to
@@ -44,6 +45,7 @@ fn soak() {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
+#[ignore = "runs in its own serial step: PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak -- --include-ignored --test-threads=1"]
 fn soak() {
     run::soak();
 }
@@ -51,6 +53,7 @@ fn soak() {
 /// R4.4 / EH7: the child dies mid-run; the report is still written, with its exit status.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
+#[ignore = "runs in its own serial step: PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak -- --include-ignored --test-threads=1"]
 fn soak_reports_child_death() {
     run::child_death();
 }
@@ -59,6 +62,7 @@ fn soak_reports_child_death() {
 /// still written, with exit status and stderr tail.
 #[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
 #[test]
+#[ignore = "runs in its own serial step: PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak -- --include-ignored --test-threads=1"]
 fn soak_reports_start_death() {
     run::start_death();
 }

@@ -135,6 +135,7 @@ fn api_arm(core: &Arc<Mutex<Core>>, tx: mpsc::Sender<Bytes>) -> (usize, usize) {
 }
 
 #[test]
+#[ignore = "nightly: timing budget, run in release by .github/workflows/nightly.yml"]
 fn board_arm_holds_and_item_show_latency() {
     let s = Scratch::new("watch-perf");
     // The agent's board subscription starts before the items, so the measured re-arm replays all.
