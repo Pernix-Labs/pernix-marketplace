@@ -189,10 +189,12 @@ async fn staging_expiry_23h_kept_25h_expired() {
     let young = md(&h, &id, "young.md", "23\n").await;
     let old = md(&h, &id, "old.md", "25\n").await;
 
-    // Two hours on: the next sweep is due. File mtimes are set relative to the injected clock.
-    d.clock.advance(2 * 3_600_000);
+    // Two hours on: the next sweep is due. File mtimes are set relative to the injected clock,
+    // before it moves: the scheduler wakes on its own (commit timer, fetch fold), and a sweep at
+    // the advanced clock over unset mtimes would keep the old file and push the next sweep an hour out.
     let now = UNIX_EPOCH
-        + Duration::from_millis(u64::try_from(pernix_engine::Clock::now(&*d.clock).0).expect("ms"));
+        + Duration::from_millis(u64::try_from(pernix_engine::Clock::now(&*d.clock).0).expect("ms"))
+        + Duration::from_secs(2 * 3_600);
     for (f, hours) in [(&young, 23), (&old, 25)] {
         for path in staged_files(&main, &f["hash"]) {
             let file = std::fs::File::options()
@@ -203,6 +205,7 @@ async fn staging_expiry_23h_kept_25h_expired() {
                 .expect("mtime");
         }
     }
+    d.clock.advance(2 * 3_600_000);
     // Any write wakes the scheduler, which runs the due sweep.
     ok(&cmd(
         &h,
