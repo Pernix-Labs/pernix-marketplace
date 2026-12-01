@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -33,7 +33,7 @@ function jobKeyLines(file) {
 }
 
 // GitHub rejects the whole workflow when job-level fields use the `runner` context.
-for (const file of ['.github/workflows/build.yml', '.github/workflows/release.yml', '.github/workflows/nightly.yml']) {
+for (const file of ['.github/workflows/build.yml', '.github/workflows/release.yml', '.github/workflows/perf.yml']) {
   test(`${file}: job-level ${KEYS.join(', ')} do not use the runner context`, () => {
     const js = jobKeyLines(file)
     assert.ok(js.size > 0)
@@ -49,13 +49,57 @@ test('build.yml runs on pull_request and on push to main only', () => {
   assert.match(src, /^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n/m)
 })
 
-// One budget miss must not hide the others: every nightly cargo test step runs after an earlier failure.
-test('nightly.yml cargo test steps run with --no-fail-fast even after a failed step', () => {
-  const lines = readFileSync(join(REPO, '.github/workflows/nightly.yml'), 'utf8').split('\n')
+const PERF = '.github/workflows/perf.yml'
+const perfSrc = () => readFileSync(join(REPO, PERF), 'utf8')
+
+// One budget miss must not hide the others: every perf cargo test step runs after an earlier failure.
+test('perf.yml cargo test steps run with --no-fail-fast even after a failed step', () => {
+  const lines = perfSrc().split('\n')
   const steps = lines.flatMap((l, i) => (/^\s+run: cargo test /.test(l) ? [i] : []))
   assert.ok(steps.length >= 5)
   for (const i of steps) {
     assert.match(lines[i], /--no-fail-fast/, lines[i].trim())
     assert.equal(lines[i - 1].trim(), '- if: ${{ !cancelled() }}', lines[i].trim())
+  }
+})
+
+// Human ruling 2026-12-01: run before a release or a merge, never on a schedule.
+test('perf.yml runs on manual dispatch only', () => {
+  const src = perfSrc()
+  assert.match(src, /^on:\n {2}workflow_dispatch:\njobs:\n/m)
+  assert.doesNotMatch(src, /schedule|cron/)
+})
+
+// The moved tests are #[ignore]d or behind PERNIX_PERF=1: these flags are what selects them.
+test('perf.yml selects the moved tests', () => {
+  const src = perfSrc()
+  for (const flags of [
+    '-p pernix-cli --test perf -- --include-ignored',
+    '-p pernix-cli --test alloc -- --ignored --exact watch_event_and_idle_allocations',
+    '-p pernix-daemon --test perf --test watch_perf --test bell_perf -- --include-ignored',
+    '-p pernix-store --test perf -- --include-ignored',
+    '-p pernix-engine --test watch -- --exact long_item_replay_linear',
+    '-p pernix-daemon --test soak -- --include-ignored',
+    'PERNIX_PERF=1 pnpm run e2e',
+  ]) assert.ok(src.includes(flags), flags)
+})
+
+// `cargo xtask perf` runs the same commands with the ceilings enforced.
+test('every cargo xtask perf command is in perf.yml', () => {
+  const src = perfSrc()
+  const xtask = readFileSync(join(REPO, 'xtask/src/perf.rs'), 'utf8')
+  const lines = [...xtask.matchAll(/^ {4}"([^"]+)",$/gm)].map((m) => m[1])
+  assert.equal(lines.length, 11)
+  for (const l of lines) assert.ok(src.includes(l), l)
+})
+
+// The report switch turns time and memory misses into report rows: hosted runners only.
+test('PERNIX_PERF_REPORT is set in perf.yml only', () => {
+  assert.match(perfSrc(), /^ {6}PERNIX_PERF_REPORT: /m)
+  const dir = '.github/workflows'
+  const others = readdirSync(join(REPO, dir)).map((f) => `${dir}/${f}`).filter((f) => f !== PERF)
+  for (const f of [...others, 'web/package.json', 'xtask/src/main.rs', 'xtask/src/perf.rs', 'xtask/src/release.rs']) {
+    const src = readFileSync(join(REPO, f), 'utf8')
+    assert.doesNotMatch(src, /PERNIX_PERF_REPORT\s*[:=]|\.env\("PERNIX_PERF_REPORT"/, f)
   }
 })

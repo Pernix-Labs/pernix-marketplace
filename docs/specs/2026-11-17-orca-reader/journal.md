@@ -115,3 +115,4 @@ run: run_ac2ace5e938d
 - 2026-11-21T14:12:34Z gate — PR #11 review-comments (foreman, human ruling): no paid GitHub minutes; run both macOS CI jobs (cargo, web) locally on 003fab5 per workflow, record each step, then force merge
 - 2026-11-21T14:13:15Z note — PR #11 local macOS checks: worker task task_0095ec3082b5 on 003fab5
 - 2026-11-21T14:17:40Z gate — ask gate_3dd80a5d3aff on task_4cabd950c752: PR #11 local macOS checks (003fab5 ALL GREEN: cargo 8/8, web 5/5) verdict
+- 2026-12-01T17:29:20Z note — amendment (record-only, human ruling 2026-12-01): NG5 "nightly soak" is now `.github/workflows/perf.yml` ("Perf and soak (manual)"), manual dispatch only; nothing runs nightly. Release gate: `cargo xtask perf` on the dev Mac. See docs/specs/2026-11-29-footprint-soak/amendment-perf-on-demand.md

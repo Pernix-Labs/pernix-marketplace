@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import type { Board, Status } from "../src/api";
 import {
@@ -49,6 +50,18 @@ const waitMark = (page: Page, name: string) =>
   expect
     .poll(() => page.evaluate((n) => performance.getEntriesByName(n).length, name))
     .toBeGreaterThan(0);
+
+/** Time ceiling. With `PERNIX_PERF_REPORT` (a rows file, set only by .github/workflows/perf.yml) a miss is recorded, not failed. */
+function ceiling(label: string, value: number, max: number, unit = "ms") {
+  const file = process.env.PERNIX_PERF_REPORT;
+  if (file) appendFileSync(file, `${label}\t${value.toFixed(4)}\t${max.toFixed(4)}\t${unit}\n`);
+  else expect(value, label).toBeLessThanOrEqual(max);
+}
+
+/** Median of `xs` against `max` ms. */
+function budget(label: string, xs: number[], max: number) {
+  ceiling(`${label}, median`, report(label, xs), max);
+}
 
 function report(label: string, xs: number[], unit = "ms") {
   const median = [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
@@ -142,7 +155,7 @@ test("B2 300 entries, default view: board-data -> board-paint <= 300 ms", async 
       ),
     );
   }
-  expect(report("B2 board-data -> board-paint", xs)).toBeLessThanOrEqual(300);
+  budget("B2 board-data -> board-paint", xs, 300);
 });
 
 test("B3 300 entries, every column expanded: render -> paint <= 900 ms", async ({ fake, page }) => {
@@ -156,7 +169,7 @@ test("B3 300 entries, every column expanded: render -> paint <= 900 ms", async (
     xs.push(await expandAll(page));
     await expect(page.locator(".px-col__more")).toHaveCount(0);
   }
-  expect(report("B3 expand all columns -> paint", xs)).toBeLessThanOrEqual(900);
+  budget("B3 expand all columns -> paint", xs, 900);
 });
 
 test("B4 expanded board: scroll sideways and every column, 0 long tasks", async ({
@@ -192,7 +205,7 @@ test("B4 expanded board: scroll sideways and every column, 0 long tasks", async 
     xs.push((await stopLongTasks(page)).length);
   }
   report("B4 long tasks while scrolling", xs, "tasks");
-  expect(xs).toEqual(Array(RUNS).fill(0));
+  ceiling("B4 long tasks while scrolling, most in a run", Math.max(...xs), 0, "tasks");
 });
 
 test("B5 expanded board: drag across all 9 columns in 30 moves, 0 long tasks", async ({
@@ -251,7 +264,7 @@ test("B5 expanded board: drag across all 9 columns in 30 moves, 0 long tasks", a
     xs.push(tasks.length);
   }
   report("B5 long tasks while dragging", xs, "tasks");
-  expect(xs).toEqual(Array(RUNS).fill(0));
+  ceiling("B5 long tasks while dragging, most in a run", Math.max(...xs), 0, "tasks");
 });
 
 test("B6 expanded board: one ev + snapshot changing one entry, board-update <= 50 ms", async ({
@@ -273,7 +286,7 @@ test("B6 expanded board: one ev + snapshot changing one entry, board-update <= 5
       await page.evaluate(() => performance.getEntriesByName("pernix:board-update")[0].duration),
     );
   }
-  expect(report("B6 board-update", xs)).toBeLessThanOrEqual(50);
+  budget("B6 board-update", xs, 50);
 });
 
 for (const served of [false, true]) {
@@ -321,9 +334,7 @@ for (const served of [false, true]) {
       await page.mouse.up(); // dropped on its own column: no move
       await expect(page.locator(".px-col--accept")).toHaveCount(0);
     }
-    expect(
-      report(`B7 gesture start -> targets shown${served ? " (moves served)" : ""}`, xs),
-    ).toBeLessThanOrEqual(180);
+    budget(`B7 gesture start -> targets shown${served ? " (moves served)" : ""}`, xs, 180);
     if (served) expect(fake.requests.filter((r) => r === `GET /api/items/${e.id}`)).toEqual([]);
   });
 }
@@ -376,7 +387,7 @@ test("B9 warm cache: card click -> item paint <= 600 ms, no item chunk, card nev
     await expect(page.locator(".px-card[data-id]").first()).toBeVisible();
   }
   release();
-  expect(report("B9 item-click -> item-paint", xs)).toBeLessThanOrEqual(600);
+  budget("B9 item-click -> item-paint", xs, 600);
 });
 
 const FORM_CHUNK = /\/assets\/FormPage-[^/]*\.js$/;
@@ -430,7 +441,7 @@ test("B10 warm form chunk: New item click -> form h1 <= 600 ms", async ({ fake, 
       await expect(newItem).toBeEnabled();
     },
   );
-  expect(report("B10 form-click -> form-paint", xs)).toBeLessThanOrEqual(600);
+  budget("B10 form-click -> form-paint", xs, 600);
 });
 
 test("B11 warm form chunk: Edit click -> filled form incl. item read <= 600 ms", async ({
@@ -462,7 +473,7 @@ test("B11 warm form chunk: Edit click -> filled form incl. item read <= 600 ms",
     },
   );
   expect(reads() - before, "each edit page reads the item").toBeGreaterThanOrEqual(RUNS);
-  expect(report("B11 form-click -> filled form-paint", xs)).toBeLessThanOrEqual(600);
+  budget("B11 form-click -> filled form-paint", xs, 600);
 });
 
 const THREADS_CHUNK = /\/assets\/ThreadsTab-[^/]*\.js$/;
@@ -543,7 +554,7 @@ test("B12 warm Threads chunk: tab click -> list painted <= 600 ms, no chunk requ
     await overview.click();
     await expect(list).toHaveCount(0);
   }
-  expect(report("B12 threads-click -> threads-paint", xs)).toBeLessThanOrEqual(600);
+  budget("B12 threads-click -> threads-paint", xs, 600);
 });
 
 test("B13 Reply click -> Sending post painted <= 300 ms", async ({ fake, page }) => {
@@ -568,7 +579,7 @@ test("B13 Reply click -> Sending post painted <= 300 ms", async ({ fake, page })
     await expect(t.getByRole("article", { name: "You, now" })).toHaveCount(0);
     await expect(t.getByRole("article")).toHaveCount(i + 2);
   }
-  expect(report("B13 reply-click -> post-sending", xs)).toBeLessThanOrEqual(300);
+  budget("B13 reply-click -> post-sending", xs, 300);
 });
 
 async function tabClicks(page: Page, fake: Fake, tab: string, chunk: RegExp, shown: string) {
@@ -609,7 +620,7 @@ test("B14 warm Docs chunk: tab click -> doc header painted <= 600 ms", async ({ 
     /\/assets\/DocsTab-[^/]*\.js$/,
     ".px-dochead__head",
   );
-  expect(report("B14 docs-click -> docs-paint", xs)).toBeLessThanOrEqual(600);
+  budget("B14 docs-click -> docs-paint", xs, 600);
 });
 
 test("B15 warm Reports chunk: tab click -> report list painted <= 600 ms", async ({
@@ -623,7 +634,7 @@ test("B15 warm Reports chunk: tab click -> report list painted <= 600 ms", async
     /\/assets\/ReportsTab-[^/]*\.js$/,
     ".px-reports__list",
   );
-  expect(report("B15 reports-click -> reports-paint", xs)).toBeLessThanOrEqual(600);
+  budget("B15 reports-click -> reports-paint", xs, 600);
 });
 
 test("B16 200-block doc: selection end -> Selection bar painted <= 300 ms", async ({
@@ -669,7 +680,7 @@ test("B16 200-block doc: selection end -> Selection bar painted <= 300 ms", asyn
     await page.keyboard.press("Escape");
     await expect(bar).toHaveCount(0);
   }
-  expect(report("B16 selection-end -> selection-bar", xs)).toBeLessThanOrEqual(300);
+  budget("B16 selection-end -> selection-bar", xs, 300);
 });
 
 const TODAY_PAINT = 313;
@@ -693,16 +704,20 @@ test("B14 annotate 1 MiB with marks: parseDoc + first gutter layout", async ({ f
       gutter.push(await between(page, "pernix:doc-paint", "pernix:gutter-layout"));
     }
     const kib = mib * 1024;
-    const p = report(`B14 ${kib} KiB parse -> doc text paint`, paint);
+    report(`B14 ${kib} KiB parse -> doc text paint`, paint);
     const g = report(`B14 ${kib} KiB doc paint -> visible gutter placed`, gutter);
     const n = await page.locator(".px-annotate__unit").count();
     console.log(`B14 ${kib} KiB unit buttons in the DOM: ${n}`);
     // The gutter mark follows the paint mark, so no sample is negative.
     expect(Math.min(...gutter)).toBeGreaterThanOrEqual(0);
     if (mib === 1) {
-      // Min, not median: shared runners vary widely (1907-3472 ms in windows run 46443027043 job 141932876339); median p is still logged.
-      expect(Math.min(...paint), `median ${p}`).toBeLessThanOrEqual(6 * (TODAY_PAINT + 50));
-      expect(g).toBeLessThanOrEqual(6 * 200);
+      // Min, not median: shared runners vary widely (1907-3472 ms in windows run 46443027043 job 141932876339); the median is still logged.
+      ceiling(
+        `B14 ${kib} KiB parse -> doc text paint, min`,
+        Math.min(...paint),
+        6 * (TODAY_PAINT + 50),
+      );
+      ceiling(`B14 ${kib} KiB doc paint -> visible gutter placed, median`, g, 6 * 200);
       expect(n).toBeLessThan(500);
     }
   }

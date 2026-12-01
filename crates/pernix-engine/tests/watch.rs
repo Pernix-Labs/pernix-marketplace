@@ -1693,6 +1693,8 @@ fn live_key_kept_at_compaction() {
 /// F18: replay of one 5000-event item gives the per-event identities in a linear pass.
 #[test]
 fn long_item_replay_linear() {
+    #[cfg(not(debug_assertions))]
+    use pernix_store::testing::{ms, report, reporting};
     let env = Env::new();
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
@@ -1765,18 +1767,33 @@ fn long_item_replay_linear() {
     assert_eq!(have, want, "identities unchanged");
     // Gate C2. Measured: linear 3.3 ms release; per-event rescan 18 ms.
     #[cfg(not(debug_assertions))]
-    assert!(hold <= Duration::from_millis(5), "{hold:?}");
+    {
+        let max = Duration::from_millis(5);
+        report(
+            "watch replay max hold, 5000 events (gate C2)",
+            ms(hold),
+            ms(max),
+            "ms",
+        );
+        assert!(hold <= max || reporting(), "{hold:?}");
+    }
     #[cfg(debug_assertions)]
     let _ = hold;
     // Shape check: 4x the events costs ~4x linear, ~10x with the per-event rescan. Best of 3
     // per size drops scheduler noise. Release only, like the hold check: debug timing on shared
-    // runners is noise (7.1x on Windows CI); nightly.yml runs it in release.
+    // runners is noise (7.1x on Windows CI); perf.yml and `cargo xtask perf` run it in release.
     #[cfg(not(debug_assertions))]
     {
         let mut best = |n| (0..3).map(|_| replay(n).0).min().unwrap();
         let (small, large) = (best(2500), best(10000));
+        report(
+            "watch replay 4x events, time ratio (best of 3)",
+            large.as_secs_f64() / small.as_secs_f64(),
+            7.0,
+            "x",
+        );
         assert!(
-            large < small * 7,
+            large < small * 7 || reporting(),
             "4x events took {:.1}x: {small:?} -> {large:?}",
             large.as_secs_f64() / small.as_secs_f64()
         );

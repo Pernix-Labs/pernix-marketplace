@@ -380,7 +380,7 @@ fn watch_event_allocations() {
 
 /// The idle half waits for one real 60 s daemon keepalive.
 #[test]
-#[ignore = "nightly: 62 s idle wait, run by .github/workflows/nightly.yml"]
+#[ignore = "perf: 62 s idle wait, run by .github/workflows/perf.yml and cargo xtask perf"]
 fn watch_event_and_idle_allocations() {
     watch_allocations(true);
 }

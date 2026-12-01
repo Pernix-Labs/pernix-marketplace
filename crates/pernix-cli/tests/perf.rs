@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use common::support::Daemon;
 use common::{DEADLINE, expect, world};
 use pernix_cli::{Env, build, cli, run};
+use pernix_store::testing::{ms, report, reporting};
 use serde_json::Value;
 
 const SPAWNS: usize = 50;
@@ -52,7 +53,8 @@ fn ceiling(release: Duration) -> Duration {
 fn check(row: &str, took: Duration, release: Duration) {
     let max = ceiling(release);
     eprintln!("{row}: {took:?} (ceiling {max:?})");
-    assert!(took <= max, "{row}: {took:?} over {max:?}");
+    report(row, ms(took), ms(max), "ms");
+    assert!(took <= max || reporting(), "{row}: {took:?} over {max:?}");
 }
 
 fn median(mut v: Vec<Duration>) -> Duration {
@@ -128,7 +130,7 @@ fn argv(data: &Path, args: &[&str]) -> Vec<OsString> {
 }
 
 #[test]
-#[ignore = "nightly: timing budget, run in release by .github/workflows/nightly.yml"]
+#[ignore = "perf: timing budget, run in release by .github/workflows/perf.yml and cargo xtask perf"]
 fn budgets() {
     let (d, fakes) = world("cli-perf", &[]);
     let home = d.scratch.root.join("home");
@@ -233,7 +235,7 @@ fn budgets() {
 }
 
 #[test]
-#[ignore = "nightly: timing budget, run in release by .github/workflows/nightly.yml"]
+#[ignore = "perf: timing budget, run in release by .github/workflows/perf.yml and cargo xtask perf"]
 fn clap_parse_time() {
     let mut args = vec![
         "pernix".to_owned(),
@@ -324,9 +326,23 @@ fn usage(pid: u32) -> (Duration, u64) {
     (Duration::from_millis(ticks * 1000 / hz), kb * 1024)
 }
 
+/// Current private dirty bytes (`smaps_rollup` `Private_Dirty`): our process's own memory,
+/// the quantity closest to the macOS phys footprint.
+#[cfg(target_os = "linux")]
+fn private_dirty(pid: u32) -> u64 {
+    let s = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).expect("smaps_rollup");
+    let kb: u64 = s
+        .lines()
+        .find_map(|l| l.strip_prefix("Private_Dirty:"))
+        .and_then(|v| v.split_whitespace().next())
+        .and_then(|v| v.parse().ok())
+        .expect("Private_Dirty");
+    kb * 1024
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
-#[ignore = "nightly: timing budget, run in release by .github/workflows/nightly.yml"]
+#[ignore = "perf: timing budget, run in release by .github/workflows/perf.yml and cargo xtask perf"]
 fn watch_idle_cpu_rss_latency_and_replay() {
     let (d, fakes) = world("cli-perf-watch", &["a1", "b2"]);
 
@@ -340,7 +356,25 @@ fn watch_idle_cpu_rss_latency_and_replay() {
     check("watch idle CPU over 60 s", cpu, Duration::from_millis(6));
     let max = if cfg!(debug_assertions) { 50 } else { 5 } << 20;
     eprintln!("watch idle RSS: {rss} B (ceiling {max} B)");
-    assert!(rss < max, "watch RSS {rss} B over {max} B");
+    report(
+        "watch idle RSS, peak (R11.4: VmHWM on Linux)",
+        pernix_store::testing::mib(rss),
+        pernix_store::testing::mib(max),
+        "MiB",
+    );
+    #[cfg(target_os = "linux")]
+    {
+        // Shown beside VmHWM, never asserted: R11.4 names VmHWM (design.md:413).
+        let private = private_dirty(w.child.id());
+        eprintln!("watch idle private dirty (smaps_rollup), current: {private} B");
+        report(
+            "watch idle private dirty (smaps_rollup), current",
+            pernix_store::testing::mib(private),
+            pernix_store::testing::mib(max),
+            "MiB",
+        );
+    }
+    assert!(rss < max || reporting(), "watch RSS {rss} B over {max} B");
 
     // Event to stdout: agent post -> line on the board watcher, median of 100.
     let rt = tokio::runtime::Builder::new_current_thread()

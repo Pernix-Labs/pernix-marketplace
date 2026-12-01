@@ -71,3 +71,4 @@ run: run_d4d7ae349d94
 - 2026-11-26T11:55:53Z note — fix 0cefeb4 verified APPROVE (workflow round 2 clean; nit: EXE tied to literal windows-2025)
 - 2026-11-26T11:56:10Z note — final evidence rerun on code head 226b221 dispatched task task_3c86f81d5fa9
 - 2026-11-26T12:46:51Z gate — ask gate_aa40a0ae65b8 on task_9f18c830aef2 (status completed): PR verdict
+- 2026-12-01T17:29:20Z note — amendment (record-only, human ruling 2026-12-01): NG7 "nightly soak" is now `.github/workflows/perf.yml` ("Perf and soak (manual)"), manual dispatch only; nothing runs nightly. Release gate: `cargo xtask perf` on the dev Mac. See docs/specs/2026-11-29-footprint-soak/amendment-perf-on-demand.md

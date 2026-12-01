@@ -56,3 +56,24 @@ cargo deny --locked --manifest-path crates/pernix-model/Cargo.toml --config deny
 cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny-pure.toml check bans
 cd web && pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run lint && pnpm test && pnpm run build && pnpm run e2e:install && pnpm run e2e
 ```
+
+## Release
+
+Timing, memory and soak budgets do not gate pull requests. Before tagging, run the release gate
+on the development Mac (the host the budgets are defined for) in a quiet run, with the
+approved ceilings enforced. It takes about 40 minutes, most of it the 30 min soak, and needs
+the Playwright browser from `pnpm run e2e:install`:
+
+```sh
+cargo xtask perf
+```
+
+To measure Linux and Windows before a release or a merge, start the manual workflow. On those
+hosted runners time and memory misses are reported, not failed (job summary table per OS);
+counts still fail:
+
+```sh
+gh workflow run perf.yml --ref <branch>
+```
+
+Then follow `docs/test-cases/product/MT-REL-1-first-tag.md`.

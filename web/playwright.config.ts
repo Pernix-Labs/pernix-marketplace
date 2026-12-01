@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 const desktop = { viewport: { width: 1440, height: 900 } };
-// Perf budgets (B2-B16) are measurements: they run only with PERNIX_PERF=1 (nightly workflow),
+// Perf budgets (B2-B16) are measurements: they run only with PERNIX_PERF=1 (perf workflow, cargo xtask perf),
 // alone and on one worker. `PERNIX_PERF=1 pnpm run e2e` runs them locally.
 const perf = "perf.spec.ts";
 const perfOnly = process.env.PERNIX_PERF === "1";

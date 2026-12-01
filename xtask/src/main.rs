@@ -1,10 +1,11 @@
+mod perf;
 mod release;
 
 use std::ffi::OsString;
 use std::io::Write;
 use std::process::{Command, ExitCode};
 
-const USAGE: &[u8] = b"usage: cargo xtask <command>\ncommands:\n  gen-ts  regenerate web/src/api from the pernix-model wire types\n  tag-check <tag>  fail unless <tag> is v<workspace version>\n  dist --target <triple> --version <X.Y.Z> --out <dir>  release-build pernix, pernixd into <dir>\n  sums --version <X.Y.Z> --dir <dir> [--target <triple>]...  write <dir>/SHA256SUMS\n  manifest --sums <file> --version <X.Y.Z> --url-base <url> --out <file> [--target <triple>]... | --empty --out <file>  write the plugin manifest\n";
+const USAGE: &[u8] = b"usage: cargo xtask <command>\ncommands:\n  gen-ts  regenerate web/src/api from the pernix-model wire types\n  tag-check <tag>  fail unless <tag> is v<workspace version>\n  dist --target <triple> --version <X.Y.Z> --out <dir>  release-build pernix, pernixd into <dir>\n  sums --version <X.Y.Z> --dir <dir> [--target <triple>]...  write <dir>/SHA256SUMS\n  manifest --sums <file> --version <X.Y.Z> --url-base <url> --out <file> [--target <triple>]... | --empty --out <file>  write the plugin manifest\n  perf  release gate on the dev Mac: perf.yml's perf, web perf and long soak commands, ceilings enforced\n";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -14,6 +15,13 @@ fn main() -> ExitCode {
             Err(_) => ExitCode::FAILURE,
         },
         [a] if a == "gen-ts" => gen_ts(),
+        [a] if a == "perf" => match perf::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(m) => {
+                let _ = writeln!(std::io::stderr(), "xtask: {m}");
+                ExitCode::FAILURE
+            }
+        },
         [a, rest @ ..] if release::COMMANDS.iter().any(|c| a == c) => {
             match release::run(&a.to_string_lossy(), rest) {
                 Ok(()) => ExitCode::SUCCESS,
