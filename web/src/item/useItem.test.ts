@@ -214,3 +214,43 @@ test("fresh() only waits; fresh(true) sends exactly one GET and returns its view
   expect(getItem).toHaveBeenCalledTimes(1);
   expect(getItem).toHaveBeenCalledWith(ID);
 });
+
+const at = (pos: number, boot: string): EventView => ({
+  ...event(ID),
+  id: { item: ID, key: `k-${boot}-${pos}`, group: 0 },
+  pos,
+  boot,
+});
+const v = (title: string) => ({ ...item(ID), title });
+
+test("set(): out-of-order 200s keep the newest view; a new boot, a replay or no events apply", async () => {
+  const h = useItem(ID);
+  await vi.advanceTimersByTimeAsync(0);
+  h.set(v("b2"), [at(2, "b")]);
+  h.set(v("b1"), [at(1, "b")]); // same boot, older: dropped
+  expect((await h.fresh())?.title).toBe("b2");
+  h.set(v("b3"), [at(3, "b")]); // same boot, newer
+  expect((await h.fresh())?.title).toBe("b3");
+  h.set(v("c1"), [at(1, "c")]); // daemon restarted: lower pos, other boot
+  expect((await h.fresh())?.title).toBe("c1");
+  h.set(v("none"), []);
+  expect((await h.fresh())?.title).toBe("none");
+  h.set(v("replay"), [at(0, "c")]);
+  expect((await h.fresh())?.title).toBe("replay");
+  h.set(v("c0.5"), [at(1, "c"), at(0, "c")]); // equal to the newest: not older
+  expect((await h.fresh())?.title).toBe("c0.5");
+});
+
+test("set(): a dropped stale view marks no key own, so its event still re-reads", async () => {
+  const h = useItem(ID);
+  await vi.advanceTimersByTimeAsync(0);
+  getItem.mockClear();
+  h.set(v("b2"), [at(2, "b")]);
+  h.set(v("b1"), [at(1, "b")]);
+  for (const f of subs.ev) f(at(2, "b"));
+  await vi.advanceTimersByTimeAsync(DEBOUNCE_MS * 2);
+  expect(getItem).not.toHaveBeenCalled();
+  for (const f of subs.ev) f(at(1, "b"));
+  await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+  expect(getItem).toHaveBeenCalledTimes(1);
+});

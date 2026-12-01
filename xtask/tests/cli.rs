@@ -3,9 +3,12 @@ fn run(args: &[&str]) -> std::process::Output {
 }
 
 fn run_env(args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
+    // One dir per call: parallel tests may pass the same args (two run `--help`).
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let home = std::env::temp_dir().join(format!(
-        "pernix-test-{}-{}",
+        "pernix-test-{}-{}-{}",
         std::process::id(),
+        CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         args.join("_")
             .replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_")
     ));

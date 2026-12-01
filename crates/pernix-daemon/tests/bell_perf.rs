@@ -1,7 +1,8 @@
 //! Daemon-side doorbell cost per ring (watch-doorbell "Cost", R4.4): core-lock holds of
 //! `bell_due` + `bell_job` + `fold_bell` with 1, 8 and 32 keys owing, 0 allocations in
 //! `bell_due`, and the lane's wall time per ring through the fake `orca` (measured, not
-//! asserted). Release ceiling 1 ms per ring at 32 keys, 10x in debug. Release figures:
+//! asserted). Ceiling 1 ms per ring at 32 keys, asserted in release only (nightly workflow);
+//! a debug build prints it. Release figures:
 //! `cargo test --release -p pernix-daemon --test bell_perf -- --nocapture`.
 // Test-only counting global allocator needs `unsafe impl GlobalAlloc`.
 #![allow(unsafe_code)]
@@ -60,14 +61,6 @@ static GLOBAL: CountingAlloc = CountingAlloc;
 
 fn allocs() -> usize {
     ALLOCS.with(Cell::get)
-}
-
-fn ceiling(release: Duration) -> Duration {
-    if cfg!(debug_assertions) {
-        release * 10
-    } else {
-        release
-    }
 }
 
 fn handle(i: usize) -> String {
@@ -258,10 +251,13 @@ fn ring_cost_1_8_32_keys() {
         );
     }
     let at32 = &rows[2];
-    assert!(
-        at32.lock_max <= ceiling(Duration::from_millis(1)),
-        "lock per ring at 32 keys: {:?}",
-        at32.lock_max
-    );
+    // Timing on shared debug runners is noise; nightly.yml runs this in release.
+    if cfg!(not(debug_assertions)) {
+        assert!(
+            at32.lock_max <= Duration::from_millis(1),
+            "lock per ring at 32 keys: {:?}",
+            at32.lock_max
+        );
+    }
     assert!(rows.iter().all(|r| r.due_allocs == 0), "bell_due allocates");
 }

@@ -33,7 +33,7 @@ function jobKeyLines(file) {
 }
 
 // GitHub rejects the whole workflow when job-level fields use the `runner` context.
-for (const file of ['.github/workflows/build.yml', '.github/workflows/release.yml']) {
+for (const file of ['.github/workflows/build.yml', '.github/workflows/release.yml', '.github/workflows/nightly.yml']) {
   test(`${file}: job-level ${KEYS.join(', ')} do not use the runner context`, () => {
     const js = jobKeyLines(file)
     assert.ok(js.size > 0)
@@ -42,3 +42,9 @@ for (const file of ['.github/workflows/build.yml', '.github/workflows/release.ym
     }
   })
 }
+
+// One Build run per pull request: a bare `push` trigger also ran it for every PR branch push.
+test('build.yml runs on pull_request and on push to main only', () => {
+  const src = readFileSync(join(REPO, '.github/workflows/build.yml'), 'utf8')
+  assert.match(src, /^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n/m)
+})
