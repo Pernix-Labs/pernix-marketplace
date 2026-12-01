@@ -9,7 +9,10 @@ use std::path::Path;
 use std::process::Command;
 
 /// `[NAME=value]... program args...`; `pnpm` runs in `web/`, everything else at the repo root.
+/// The web build comes first: `pernix-api` embeds `web/dist` when it exists, as in the workflow.
 const STEPS: &[&str] = &[
+    "pnpm install --frozen-lockfile",
+    "pnpm run build",
     "cargo build --release --locked -p pernix-orca --features fake --bin fake-orca",
     "cargo build --release --locked -p pernix-store --features fake --bin fake-gh",
     "cargo test --release --locked --no-fail-fast -p pernix-cli --test perf -- --include-ignored --nocapture",
@@ -17,8 +20,6 @@ const STEPS: &[&str] = &[
     "cargo test --release --locked --no-fail-fast -p pernix-daemon --test perf --test watch_perf --test bell_perf -- --include-ignored --nocapture",
     "cargo test --release --locked --no-fail-fast -p pernix-store --test perf -- --include-ignored --nocapture",
     "cargo test --release --locked --no-fail-fast -p pernix-engine --test watch -- --exact long_item_replay_linear --nocapture",
-    "pnpm install --frozen-lockfile",
-    "pnpm run build",
     "PERNIX_PERF=1 pnpm run e2e",
     "PERNIX_SOAK_SECS=1800 PERNIX_SOAK_CPU=1 cargo test --release --locked -p pernix-daemon --test soak -- --include-ignored --nocapture",
 ];
