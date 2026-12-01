@@ -93,6 +93,11 @@ pub fn lost_dag_tasks(
 #[doc(hidden)]
 pub mod testing {
     pub use crate::item_io::{Persisted, load_dir, save_dir};
+
+    /// Git children spawned by this process so far (work counts in perf tests).
+    pub fn git_spawns() -> u64 {
+        crate::git::SPAWNS.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 #[cfg(test)]

@@ -48,3 +48,14 @@ test('build.yml runs on pull_request and on push to main only', () => {
   const src = readFileSync(join(REPO, '.github/workflows/build.yml'), 'utf8')
   assert.match(src, /^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n/m)
 })
+
+// One budget miss must not hide the others: every nightly cargo test step runs after an earlier failure.
+test('nightly.yml cargo test steps run with --no-fail-fast even after a failed step', () => {
+  const lines = readFileSync(join(REPO, '.github/workflows/nightly.yml'), 'utf8').split('\n')
+  const steps = lines.flatMap((l, i) => (/^\s+run: cargo test /.test(l) ? [i] : []))
+  assert.ok(steps.length >= 5)
+  for (const i of steps) {
+    assert.match(lines[i], /--no-fail-fast/, lines[i].trim())
+    assert.equal(lines[i - 1].trim(), '- if: ${{ !cancelled() }}', lines[i].trim())
+  }
+})

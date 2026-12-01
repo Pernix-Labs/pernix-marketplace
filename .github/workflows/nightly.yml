@@ -57,11 +57,16 @@ jobs:
       - run: mkdir -p nightly-logs
       - run: cargo build --release --locked -p pernix-orca --features fake --bin fake-orca
       - run: cargo build --release --locked -p pernix-store --features fake --bin fake-gh
-      - run: cargo test --release --locked -p pernix-cli --test perf -- --include-ignored --nocapture 2>&1 | tee nightly-logs/cli-perf.txt
-      - run: cargo test --release --locked -p pernix-cli --test alloc -- --ignored --exact watch_event_and_idle_allocations --nocapture 2>&1 | tee nightly-logs/cli-alloc-idle.txt
-      - run: cargo test --release --locked -p pernix-daemon --test perf --test watch_perf --test bell_perf -- --include-ignored --nocapture 2>&1 | tee nightly-logs/daemon-perf.txt
-      - run: cargo test --release --locked -p pernix-store --test perf -- --include-ignored --nocapture 2>&1 | tee nightly-logs/store-perf.txt
-      - run: cargo test --release --locked -p pernix-engine --test watch -- --exact long_item_replay_linear --nocapture 2>&1 | tee nightly-logs/engine-replay.txt
+      - if: ${{ !cancelled() }}
+        run: cargo test --release --locked --no-fail-fast -p pernix-cli --test perf -- --include-ignored --nocapture 2>&1 | tee nightly-logs/cli-perf.txt
+      - if: ${{ !cancelled() }}
+        run: cargo test --release --locked --no-fail-fast -p pernix-cli --test alloc -- --ignored --exact watch_event_and_idle_allocations --nocapture 2>&1 | tee nightly-logs/cli-alloc-idle.txt
+      - if: ${{ !cancelled() }}
+        run: cargo test --release --locked --no-fail-fast -p pernix-daemon --test perf --test watch_perf --test bell_perf -- --include-ignored --nocapture 2>&1 | tee nightly-logs/daemon-perf.txt
+      - if: ${{ !cancelled() }}
+        run: cargo test --release --locked --no-fail-fast -p pernix-store --test perf -- --include-ignored --nocapture 2>&1 | tee nightly-logs/store-perf.txt
+      - if: ${{ !cancelled() }}
+        run: cargo test --release --locked --no-fail-fast -p pernix-engine --test watch -- --exact long_item_replay_linear --nocapture 2>&1 | tee nightly-logs/engine-replay.txt
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -555,12 +555,27 @@ fn tampered_rows(s: &Scratch, clock: &Arc<TestClock>, roots: &[Root], id: ItemId
     let v: Value = serde_json::from_slice(&body).expect("item json");
     assert_eq!(v["seal"], "mismatch", "{v}");
     assert_eq!(v["tampered"].as_array().map_or(0, Vec::len), 10, "{v}");
-    let took = mean(5, || {
-        core.item(id, &Actor::Human, Channel::CliHuman, &mut hit, &mut body)
-            .expect("item");
-    });
+    // Median of 21, not a mean: one slow git spawn on a shared runner skewed a mean of 5.
+    let spawns = pernix_store::testing::git_spawns();
+    let mut runs: Vec<Duration> = (0..21)
+        .map(|_| {
+            let t = Instant::now();
+            core.item(id, &Actor::Human, Channel::CliHuman, &mut hit, &mut body)
+                .expect("item");
+            t.elapsed()
+        })
+        .collect();
+    let spawns = pernix_store::testing::git_spawns() - spawns;
+    eprintln!("item read, tampered (10 paths): {spawns} git spawns over 21 reads");
+    assert_eq!(
+        spawns,
+        3 * 21,
+        "design Budgets: 3 git spawns per tampered read"
+    );
+    runs.sort_unstable();
+    let took = runs[runs.len() / 2];
     check(
-        "item read, tampered (10 paths)",
+        "item read, tampered (10 paths), median of 21",
         took,
         Duration::from_millis(40),
     );
