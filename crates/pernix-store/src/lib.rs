@@ -98,6 +98,40 @@ pub mod testing {
     pub fn git_spawns() -> u64 {
         crate::git::SPAWNS.load(std::sync::atomic::Ordering::Relaxed)
     }
+
+    /// Report switch of the time and memory ceilings: a rows file path, set only by
+    /// `.github/workflows/perf.yml` (hosted runners measure, the dev Mac enforces).
+    const REPORT: &str = "PERNIX_PERF_REPORT";
+
+    /// True when time and memory misses are reported instead of failing. Counts ignore it.
+    pub fn reporting() -> bool {
+        std::env::var_os(REPORT).is_some_and(|v| !v.is_empty())
+    }
+
+    /// Appends `row, value, max, unit` (tab-separated) to the report file when reporting.
+    pub fn report(row: &str, value: f64, max: f64, unit: &str) {
+        use std::io::Write;
+        let Some(path) = std::env::var_os(REPORT).filter(|v| !v.is_empty()) else {
+            return;
+        };
+        let line = format!("{row}\t{value:.4}\t{max:.4}\t{unit}\n");
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .and_then(|mut f| f.write_all(line.as_bytes()))
+            .expect("PERNIX_PERF_REPORT row");
+    }
+
+    /// Milliseconds of `d`, for `report`.
+    pub fn ms(d: std::time::Duration) -> f64 {
+        d.as_secs_f64() * 1e3
+    }
+
+    /// MiB of `bytes`, for `report`.
+    pub fn mib(bytes: u64) -> f64 {
+        bytes as f64 / f64::from(1u32 << 20)
+    }
 }
 
 #[cfg(test)]

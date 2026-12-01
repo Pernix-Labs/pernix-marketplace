@@ -17,6 +17,7 @@ use pernix_engine::model::{Actor, AgentActor, Channel, ItemId};
 use pernix_engine::pernix_orca::Snapshot;
 use pernix_engine::verify::TermIndex;
 use pernix_engine::watch::{self, BoardArg, KeyRef, WatchArgs};
+use pernix_store::testing::{ms, report, reporting};
 use support::Scratch;
 use tokio::sync::mpsc;
 
@@ -135,7 +136,7 @@ fn api_arm(core: &Arc<Mutex<Core>>, tx: mpsc::Sender<Bytes>) -> (usize, usize) {
 }
 
 #[test]
-#[ignore = "nightly: timing budget, run in release by .github/workflows/nightly.yml"]
+#[ignore = "perf: timing budget, run in release by .github/workflows/perf.yml and cargo xtask perf"]
 fn board_arm_holds_and_item_show_latency() {
     let s = Scratch::new("watch-perf");
     // The agent's board subscription starts before the items, so the measured re-arm replays all.
@@ -166,11 +167,21 @@ fn board_arm_holds_and_item_show_latency() {
     assert_eq!(frames, ITEMS + EDITS, "replay frames");
     let cap = ceiling(Duration::from_millis(5));
     eprintln!("arm max_hold: {max_hold:?} (ceiling {cap:?}, gate C2)");
-    assert!(max_hold <= cap, "max_hold {max_hold:?} over {cap:?}");
+    report("board arm max_hold (gate C2)", ms(max_hold), ms(cap), "ms");
+    assert!(
+        max_hold <= cap || reporting(),
+        "max_hold {max_hold:?} over {cap:?}"
+    );
     let cap = idle + ceiling(Duration::from_millis(5));
     eprintln!("item show p99: idle {idle:?}, during arm {during:?} (ceiling {cap:?})");
+    report(
+        "item show p99 during arm (idle + 5 ms)",
+        ms(during),
+        ms(cap),
+        "ms",
+    );
     assert!(
-        during <= cap,
+        during <= cap || reporting(),
         "item show p99 during arm {during:?} over {cap:?}"
     );
 }

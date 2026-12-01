@@ -24,3 +24,16 @@ Superseded text:
 - **Security, publish token (requirements.md:264).** "publish token scoped to the release repo only (Q1 (a))" is replaced by: each job gets its own built-in `GITHUB_TOKEN`; only `publish` has `contents: write`, on this repository; every other job has `contents: read`.
 - **NG10 (requirements.md:67).** There is no release repo or token secret to create. NG10 still excludes running the release workflow, pushing a tag and creating a GitHub release.
 - **MT-REL-1 step numbers.** Dropping the old step 1 (create the release repo and secret) moved every later step up by one. `ci-evidence.md:1372` "MT-REL-1 step 7" uses the old numbering and means the current step 6 (pin the release in the plugin).
+
+## AM2 Release gate before the tag (human ruling 2026-12-01)
+
+Ruling, quoted:
+
+> "I don't mind running the GH workflow before a release or a merge in order to measure Linux and Windows. But it doesn't need to run every night for sure"
+
+Superseded text:
+
+- **NG9 (requirements.md:66).** `nightly.yml` is now `.github/workflows/perf.yml`, manual dispatch only. Nothing runs nightly.
+- **R10.2, MT-REL-1.** New step 3 before tagging: `cargo xtask perf` on the development Mac in a quiet run, approved time, memory and count ceilings enforced. Later steps move down by one (tag 4, watch 5, verify 6, pin 7, bootstrap 8), so `ci-evidence.md:1372` "MT-REL-1 step 7" again means the pin step and the AM1 renumbering note no longer applies.
+- **MT-REL-1 step 7 (pin).** Bumps `src/pernix/VERSION` by one patch so installed plugins refresh (Q2), as the v0.0.1 pin did (#51).
+- **MT-REL-1 step 5 (watch).** The expected job list includes `assemble`.

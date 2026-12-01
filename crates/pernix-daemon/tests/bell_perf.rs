@@ -1,7 +1,7 @@
 //! Daemon-side doorbell cost per ring (watch-doorbell "Cost", R4.4): core-lock holds of
 //! `bell_due` + `bell_job` + `fold_bell` with 1, 8 and 32 keys owing, 0 allocations in
 //! `bell_due`, and the lane's wall time per ring through the fake `orca` (measured, not
-//! asserted). Ceiling 1 ms per ring at 32 keys, asserted in release only (nightly workflow);
+//! asserted). Ceiling 1 ms per ring at 32 keys, asserted in release only (perf workflow, `cargo xtask perf`);
 //! a debug build prints it. Release figures:
 //! `cargo test --release -p pernix-daemon --test bell_perf -- --nocapture`.
 // Test-only counting global allocator needs `unsafe impl GlobalAlloc`.
@@ -28,6 +28,7 @@ use pernix_engine::verify::TermIndex;
 use pernix_engine::watch::{self, BoardArg, KeyRef, WatchArgs};
 use pernix_orca::bell;
 use pernix_orca::{OrcaState, Path as ReadPath, Sections, Snapshot, Terminal};
+use pernix_store::testing::{ms, report, reporting};
 use support::Scratch;
 use tokio::sync::mpsc;
 
@@ -251,10 +252,17 @@ fn ring_cost_1_8_32_keys() {
         );
     }
     let at32 = &rows[2];
-    // Timing on shared debug runners is noise; nightly.yml runs this in release.
+    // Timing on shared debug runners is noise; perf.yml and `cargo xtask perf` run this in release.
     if cfg!(not(debug_assertions)) {
+        let max = Duration::from_millis(1);
+        report(
+            "bell lock per ring, 32 keys (max)",
+            ms(at32.lock_max),
+            ms(max),
+            "ms",
+        );
         assert!(
-            at32.lock_max <= Duration::from_millis(1),
+            at32.lock_max <= max || reporting(),
             "lock per ring at 32 keys: {:?}",
             at32.lock_max
         );

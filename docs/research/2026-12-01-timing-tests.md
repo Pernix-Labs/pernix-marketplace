@@ -145,6 +145,8 @@ Approved by the human through the coordinator on 2026-12-01 (Q1-Q5). No test is 
 
 ### P1. Where each moved test runs now
 
+Superseded by the human ruling of 2026-12-01: `nightly.yml` is now `.github/workflows/perf.yml` ("Perf and soak (manual)"), manual dispatch only, with time and memory ceilings report-only on hosted runners; `cargo xtask perf` enforces them on the dev Mac before each tag. See `docs/specs/2026-11-29-footprint-soak/amendment-perf-on-demand.md`.
+
 Every moved test still runs in `.github/workflows/nightly.yml` (03:00 UTC and manual dispatch), in release, at its release ceilings. Logs and Playwright traces are uploaded when a nightly job fails.
 
 | Moved test | Mechanism | Nightly job and OS | Run it locally |

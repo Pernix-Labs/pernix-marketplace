@@ -8,7 +8,7 @@
 //! `PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --include-ignored --test-threads=1`.
 //!
 //! Long run (R4.7), 30 min, release (`fake-orca` and `fake-gh` built `--release` first, as
-//! `.github/workflows/nightly.yml` does):
+//! `.github/workflows/perf.yml` and `cargo xtask perf` do):
 //! `PERNIX_SOAK_SECS=1800 PERNIX_SOAK_CPU=1 cargo test --release -p pernix-daemon --test soak -- --include-ignored --nocapture`
 //! Any run over 2 min needs the human's evidence slot (RL5, RL8): ask "evidence slot?" first.
 //!
@@ -80,6 +80,7 @@ mod run {
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+    use pernix_store::testing;
     use serde_json::{Value, json};
 
     use crate::support::usage::try_usage;
@@ -840,8 +841,15 @@ mod run {
             fails.push("no steady samples".into());
             wn
         });
+        let peak = rs.iter().map(|r| r.rss).max().unwrap_or(0);
+        testing::report(
+            "soak rss, highest sample",
+            testing::mib(peak),
+            testing::mib(RSS_MAX),
+            "MiB",
+        );
         for r in &rs {
-            if r.rss >= RSS_MAX {
+            if r.rss >= RSS_MAX && !testing::reporting() {
                 fails.push(format!(
                     "rss {} at {:?} over {}",
                     mib(r.rss),
@@ -864,7 +872,13 @@ mod run {
             ));
         }
         let growth = wn.rss.saturating_sub(w0.rss);
-        if growth > growth_max {
+        testing::report(
+            "soak rss growth after warm-up",
+            testing::mib(growth),
+            testing::mib(growth_max),
+            "MiB",
+        );
+        if growth > growth_max && !testing::reporting() {
             fails.push(format!(
                 "rss growth {} over {}",
                 mib(growth),
@@ -886,14 +900,22 @@ mod run {
         let (first, last) = (cpu_ppm(&w0, first_end), cpu_ppm(last_start, &wn));
         let growth_cpu_max = first * 3 / 2 + 100 * factor;
         if cpu_on {
-            if mean > cpu_max {
+            let pc = |ppm: u64| ppm as f64 / 1e4;
+            testing::report("soak steady CPU mean", pc(mean), pc(cpu_max), "% core");
+            testing::report(
+                "soak last CPU window",
+                pc(last),
+                pc(growth_cpu_max),
+                "% core",
+            );
+            if mean > cpu_max && !testing::reporting() {
                 fails.push(format!(
                     "steady CPU mean {} over {}",
                     pct(mean),
                     pct(cpu_max)
                 ));
             }
-            if last > growth_cpu_max {
+            if last > growth_cpu_max && !testing::reporting() {
                 fails.push(format!(
                     "last CPU window {} over 1.5 x first {} + {}",
                     pct(last),

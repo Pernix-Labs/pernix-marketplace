@@ -43,6 +43,8 @@ Question (coordinator, 2026-12-01): the first nightly run (manual dispatch on `m
 
 ## P. What this pull request does
 
+Superseded by the human ruling of 2026-12-01: `nightly.yml` is now `.github/workflows/perf.yml` ("Perf and soak (manual)"), manual dispatch only, with time and memory ceilings report-only on hosted runners; `cargo xtask perf` enforces them on the dev Mac before each tag. See `docs/specs/2026-11-29-footprint-soak/amendment-perf-on-demand.md`.
+
 Approved by the coordinator on 2026-12-01: O6 and the additive O2 assert. No ceiling, metric or enforcement changes. O1, O3, O4 and O5 wait for the human ruling.
 
 - `.github/workflows/nightly.yml`: every `perf` job `cargo test` step has `--no-fail-fast` and `if: ${{ !cancelled() }}`, so one miss no longer hides the other steps. `tests/unit/build-workflow.test.mjs` pins both.

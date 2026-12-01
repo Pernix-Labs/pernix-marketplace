@@ -16,6 +16,7 @@ use pernix_model::{
     ActorRef, Attachment, AttachmentId, AttachmentKind, Dependency, ItemId, ItemType, MediaType,
     Millis, Origin, SealCheck, Status, Until,
 };
+use pernix_store::testing::{ms, report, reporting};
 use pernix_store::{GitEnv, Index, PushPolicy, RemoteInfo, Repo, RepoOpts, SealState};
 use support::testutil::Scratch;
 
@@ -94,7 +95,7 @@ fn fill(repo: &mut Repo, n: usize) {
 }
 
 #[test]
-#[ignore = "nightly: timing budget, run in release by .github/workflows/nightly.yml"]
+#[ignore = "perf: timing budget, run in release by .github/workflows/perf.yml and cargo xtask perf"]
 fn cold_scan_and_seal_verify_within_budget() {
     const N: usize = 300;
     let release = cfg!(not(debug_assertions));
@@ -127,6 +128,14 @@ fn cold_scan_and_seal_verify_within_budget() {
         "{profile}: cold scan {N} items {scan:?}, seal verify {} items {seal:?}",
         N / 10
     );
-    assert!(scan < scan_max, "cold scan {scan:?} >= {scan_max:?}");
-    assert!(seal < seal_max, "seal verify {seal:?} >= {seal_max:?}");
+    report("store cold scan, 300 items", ms(scan), ms(scan_max), "ms");
+    report("store seal verify, 30 items", ms(seal), ms(seal_max), "ms");
+    assert!(
+        scan < scan_max || reporting(),
+        "cold scan {scan:?} >= {scan_max:?}"
+    );
+    assert!(
+        seal < seal_max || reporting(),
+        "seal verify {seal:?} >= {seal_max:?}"
+    );
 }

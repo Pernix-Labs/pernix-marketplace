@@ -24,6 +24,7 @@ use pernix_engine::pernix_orca::{CliEnv, Timeouts};
 use pernix_engine::reads::Reads;
 use pernix_engine::roots::Root;
 use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
+use pernix_store::testing::{ms, report, reporting};
 use pernix_store::{DefaultPolicy, Repo, RepoOpts};
 use serde_json::{Value, json};
 use support::world::{actor, mv};
@@ -44,7 +45,8 @@ fn ceiling(release: Duration) -> Duration {
 fn check(row: &str, took: Duration, release: Duration) {
     let max = ceiling(release);
     eprintln!("{row}: {took:?} (ceiling {max:?})");
-    assert!(took <= max, "{row}: {took:?} over {max:?}");
+    report(row, ms(took), ms(max), "ms");
+    assert!(took <= max || reporting(), "{row}: {took:?} over {max:?}");
 }
 
 /// Mean of `n` runs of `f`.
@@ -169,7 +171,7 @@ fn to_done(core: &mut Core, id: ItemId) {
 }
 
 #[test]
-#[ignore = "nightly: timing budget, run in release by .github/workflows/nightly.yml"]
+#[ignore = "perf: timing budget, run in release by .github/workflows/perf.yml and cargo xtask perf"]
 fn budgets_over_300_items() {
     let s = Scratch::new("perf");
     let bare = s.bare("remote.git");
@@ -264,21 +266,24 @@ fn budgets_over_300_items() {
     let mut max = held.elapsed();
     check("agent board_begin hold", max, Duration::from_millis(5));
     let mut slices = 0;
+    let mut slice_max = Duration::ZERO;
     loop {
         let held = Instant::now();
         let more = core.board_load(&mut read, pernix_engine::watch::SLICE);
         let took = held.elapsed();
         max = max.max(took);
-        assert!(
-            took <= ceiling(Duration::from_millis(5)),
-            "board_load slice {slices}: {took:?}"
-        );
+        slice_max = slice_max.max(took);
         slices += 1;
         read.compute();
         if !more {
             break;
         }
     }
+    check(
+        "agent board_load slice hold (max)",
+        slice_max,
+        Duration::from_millis(5),
+    );
     let agent_body = read.finish();
     check(
         &format!("agent board read, 300 items ({slices} slices, max hold {max:?})"),

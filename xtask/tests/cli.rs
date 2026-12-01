@@ -45,7 +45,7 @@ fn bogus_is_usage() {
 fn help_lists_release_commands() {
     let out = run(&["--help"]);
     let text = String::from_utf8_lossy(&out.stdout);
-    for cmd in ["tag-check", "dist", "sums", "manifest"] {
+    for cmd in ["tag-check", "dist", "sums", "manifest", "perf"] {
         assert!(
             text.contains(&format!("\n  {cmd} ")),
             "{cmd} missing from usage"

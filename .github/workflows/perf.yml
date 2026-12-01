@@ -1,0 +1,79 @@
+# Measurements that do not gate pull requests (docs/research/2026-12-01-nightly-perf.md, O3).
+# Manual only, before a release or a merge: `gh workflow run perf.yml --ref <branch>`.
+# One job per OS, every step runs after an earlier miss:
+# - Rust timing budgets in release (ignored or debug-skipped in `cargo test --workspace`).
+# - web/e2e/perf.spec.ts budgets B2-B16 (`PERNIX_PERF=1`).
+# - long soak (footprint-soak R4.7, R4.8), 30 min release run of crates/pernix-daemon/tests/soak.rs,
+#   macOS and Linux only; the report prints to the job log.
+# PERNIX_PERF_REPORT (set here only) makes time and memory ceilings report-only on these hosted
+# runners: each row goes to the job summary table with ceiling, ratio and MISS. Counts
+# (allocations, git spawns, requests, chunk fetches) still fail the job. The approved ceilings
+# are enforced on the development Mac by `cargo xtask perf`.
+name: Perf and soak (manual)
+on:
+  workflow_dispatch:
+jobs:
+  perf:
+    name: perf (${{ matrix.os }})
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    env:
+      PERNIX_PERF_REPORT: ${{ github.workspace }}/perf-logs/rows.tsv
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: mkdir -p perf-logs && touch "$PERNIX_PERF_REPORT"
+      - run: cargo build --release --locked -p pernix-orca --features fake --bin fake-orca
+      - run: cargo build --release --locked -p pernix-store --features fake --bin fake-gh
+      - working-directory: web
+        run: pnpm install --frozen-lockfile && pnpm run build && pnpm run e2e:install
+      - if: ${{ !cancelled() }}
+        run: cargo test --release --locked --no-fail-fast -p pernix-cli --test perf -- --include-ignored --nocapture 2>&1 | tee perf-logs/cli-perf.txt
+      - if: ${{ !cancelled() }}
+        run: cargo test --release --locked --no-fail-fast -p pernix-cli --test alloc -- --ignored --exact watch_event_and_idle_allocations --nocapture 2>&1 | tee perf-logs/cli-alloc-idle.txt
+      - if: ${{ !cancelled() }}
+        run: cargo test --release --locked --no-fail-fast -p pernix-daemon --test perf --test watch_perf --test bell_perf -- --include-ignored --nocapture 2>&1 | tee perf-logs/daemon-perf.txt
+      - if: ${{ !cancelled() }}
+        run: cargo test --release --locked --no-fail-fast -p pernix-store --test perf -- --include-ignored --nocapture 2>&1 | tee perf-logs/store-perf.txt
+      - if: ${{ !cancelled() }}
+        run: cargo test --release --locked --no-fail-fast -p pernix-engine --test watch -- --exact long_item_replay_linear --nocapture 2>&1 | tee perf-logs/engine-replay.txt
+      - if: ${{ !cancelled() }}
+        working-directory: web
+        run: PERNIX_PERF=1 pnpm run e2e
+      - if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: PERNIX_SOAK_REPORT=$PWD/perf-logs/soak-report.txt PERNIX_SOAK_SECS=1800 PERNIX_SOAK_CPU=1 cargo test --release --locked -p pernix-daemon --test soak -- --include-ignored --nocapture
+      - if: always()
+        run: |
+          {
+            echo "### ${{ matrix.os }}"
+            echo
+            echo "| Row | Measured | Ceiling | Ratio | Result |"
+            echo "|---|---|---|---|---|"
+            awk -F'\t' '{ r = $3 > 0 ? sprintf("%.2f", $2 / $3) : "-"; printf "| %s | %s %s | %s %s | %s | %s |\n", $1, $2, $4, $3, $4, r, ($2 + 0 <= $3 + 0 ? "ok" : "**MISS**") }' "$PERNIX_PERF_REPORT"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-logs-${{ matrix.os }}
+          path: |
+            perf-logs
+            web/test-results
+          retention-days: 7
