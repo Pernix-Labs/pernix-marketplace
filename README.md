@@ -61,7 +61,7 @@ cd web && pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run lint 
 
 Timing, memory and soak budgets do not gate pull requests. Before tagging, run the release gate
 on the development Mac (the host the budgets are defined for) in a quiet run, with the
-approved ceilings enforced. It takes about 45 minutes, most of it the 30 min soak, and needs
+approved ceilings enforced. It takes about 40 minutes, most of it the 30 min soak, and needs
 the Playwright browser from `pnpm run e2e:install`:
 
 ```sh

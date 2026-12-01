@@ -42,7 +42,7 @@
 
    Undo: `git revert` the merge commit in a new PR (only before step 4).
 
-3. Run the release gate on this Mac, quiet (no other builds or tests running, on AC power). About 45 minutes; the 30 min soak is the last step.
+3. Run the release gate on this Mac, quiet (no other builds or tests running, on AC power). About 40 minutes; the 30 min soak is the last step.
 
    ```sh
    uptime
