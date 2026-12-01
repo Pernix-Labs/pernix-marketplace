@@ -167,9 +167,11 @@ fn lock_busy_exits_75_and_changes_nothing() {
 #[test]
 fn version_probe_mismatch_exits_2() {
     let s = Svc::new("inst-version");
-    let d = s.src.join("pernixd");
-    std::fs::write(&d, "#!/bin/sh\necho 'pernixd 9.9.9'\n").unwrap();
-    std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Written beside src/, then copied in by `cp`: no fd of this process ever writes src/pernixd.
+    let script = s.src.with_file_name("pernixd.sh");
+    std::fs::write(&script, "#!/bin/sh\necho 'pernixd 9.9.9'\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    support::cp(&script, &s.src.join("pernixd"));
     let o = s.cli(&["daemon", "install", "--from", &src_arg(&s)]);
     assert_eq!(o.code, 2, "{o:?}");
     assert!(

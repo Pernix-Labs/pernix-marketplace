@@ -1078,6 +1078,18 @@ pub struct CliOut {
     pub err: String,
 }
 
+/// Copies `from` to `to` in a `cp` child, so the write fd never exists in this multi-threaded
+/// test process: a parallel test's fork cannot inherit it and make exec of `to` fail with
+/// ETXTBSY on Linux. A hard link avoids the fd too, but macOS then SIGKILLs some execs of it.
+pub fn cp(from: &Path, to: &Path) {
+    let st = Command::new("cp")
+        .arg(from)
+        .arg(to)
+        .status()
+        .expect("spawn cp");
+    assert!(st.success(), "cp {} {}: {st}", from.display(), to.display());
+}
+
 impl Svc {
     pub fn new(tag: &str) -> Svc {
         Svc::with_orca(tag, None)
@@ -1091,7 +1103,7 @@ impl Svc {
         let src = scratch.root.join("src");
         std::fs::create_dir_all(&fake).expect("fake dir");
         std::fs::create_dir_all(&src).expect("src dir");
-        std::fs::copy(pernixd_exe(), src.join("pernixd")).expect("copy pernixd");
+        cp(Path::new(pernixd_exe()), &src.join("pernixd"));
         std::fs::write(src.join("pernix"), b"pernix cli placeholder v1\n").expect("pernix");
         let orca_cli = fake_orca(&scratch.root);
         let user_data = match orca_user_data {
