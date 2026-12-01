@@ -1091,7 +1091,11 @@ impl Svc {
         let src = scratch.root.join("src");
         std::fs::create_dir_all(&fake).expect("fake dir");
         std::fs::create_dir_all(&src).expect("src dir");
-        std::fs::copy(pernixd_exe(), src.join("pernixd")).expect("copy pernixd");
+        // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes the
+        // install's `src/pernixd --version` fail with ETXTBSY. Tests that change it unlink first.
+        std::fs::hard_link(pernixd_exe(), src.join("pernixd"))
+            .or_else(|_| std::fs::copy(pernixd_exe(), src.join("pernixd")).map(drop))
+            .expect("link pernixd");
         std::fs::write(src.join("pernix"), b"pernix cli placeholder v1\n").expect("pernix");
         let orca_cli = fake_orca(&scratch.root);
         let user_data = match orca_user_data {
