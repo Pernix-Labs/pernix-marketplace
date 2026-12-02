@@ -45,6 +45,7 @@ jobs:
       - run: PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings
       # Dev-dependencies already turn on seams and fake, so --all-features differs from a default
       # run only in pernix-model (ts) and pernix-orca (record): those two also run on defaults.
+      - run: cargo build --locked -p pernix-store --features fake --bin fake-upload-pack
       - run: cargo test --workspace --all-features --locked
       - run: cargo test -p pernix-model -p pernix-orca --locked
       # The short soak runs only here, serial, memory and CPU bounds (DQ3 (b), amendment-soak-once.md).

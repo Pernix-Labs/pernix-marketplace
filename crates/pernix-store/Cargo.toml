@@ -11,7 +11,7 @@ publish.workspace = true
 workspace = true
 
 [features]
-fake = [] # fake-credential-helper and fake-gh bins, for tests (P5, ci-recorder)
+fake = [] # fake-credential-helper, fake-gh and fake-upload-pack bins, for tests (P5, ci-recorder, fetch-off-core-lock)
 
 [dependencies]
 pernix-model = { path = "../pernix-model" }
@@ -30,4 +30,8 @@ required-features = ["fake"]
 
 [[bin]]
 name = "fake-gh"
+required-features = ["fake"]
+
+[[bin]]
+name = "fake-upload-pack"
 required-features = ["fake"]

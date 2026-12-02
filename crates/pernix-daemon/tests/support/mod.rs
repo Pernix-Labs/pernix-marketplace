@@ -6,6 +6,7 @@
 #![allow(dead_code)] // each test binary uses a subset
 
 pub mod exe;
+pub mod held;
 pub mod usage;
 pub mod web;
 pub mod world;
