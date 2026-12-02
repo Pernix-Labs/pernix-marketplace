@@ -147,6 +147,7 @@ mod tests {
             last: LastOps::default(),
             reports: Ring::new(),
             flight: Flight::default(),
+            opening: None,
         };
         assert_eq!(next(&[slot], NOW, &[]), None);
         assert_eq!(next(&[], NOW, &[]), None);

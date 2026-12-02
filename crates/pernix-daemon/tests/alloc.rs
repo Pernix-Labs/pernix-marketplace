@@ -137,6 +137,11 @@ fn world(s: &Scratch, pr: bool) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemI
     if core.slots()[0].state == RepoState::NeedsLogin {
         core.bind_login(REPO, "alice", None).expect("bind login");
     }
+    // First fetch inline, as `pernix-net` would (fetch-off-core-lock).
+    let now = core.cfg().clock.now();
+    for (job, key) in core.first_jobs() {
+        core.fold_first(&key, job.run(), now);
+    }
     let mut out = Vec::new();
     let mut ids = Vec::with_capacity(ITEMS);
     for i in 0..ITEMS {

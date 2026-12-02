@@ -113,9 +113,8 @@ impl ApiError {
                 | CoreError::NoEntry(_),
             )
             | ApiError::NotFound(_) => StatusCode::NOT_FOUND,
-            ApiError::Core(CoreError::Unavailable(_)) | ApiError::Unavailable(_) => {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
+            ApiError::Core(CoreError::Unavailable(_) | CoreError::Pending(_))
+            | ApiError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             ApiError::Auth(AuthReason::BadOrigin) => StatusCode::FORBIDDEN,
             ApiError::Auth(_) => StatusCode::UNAUTHORIZED,
             ApiError::Image(_) => StatusCode::UNPROCESSABLE_ENTITY,
@@ -227,6 +226,11 @@ impl ApiError {
                 "not found",
             ),
             ApiError::Core(CoreError::Unavailable(r)) | ApiError::Unavailable(r) => (
+                ErrorKind::Unavailable,
+                ErrorDetail::Unavailable { reason: r },
+                "unavailable",
+            ),
+            ApiError::Core(CoreError::Pending(r)) => (
                 ErrorKind::Unavailable,
                 ErrorDetail::Unavailable { reason: r },
                 "unavailable",

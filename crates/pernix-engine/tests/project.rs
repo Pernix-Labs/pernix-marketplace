@@ -109,6 +109,10 @@ impl Env {
             if core.slots()[i].state == RepoState::NeedsLogin {
                 core.bind_login(id, login, None).unwrap();
             }
+            // First fetches run inline, as `pernix-net` would (fetch-off-core-lock).
+            for (job, key) in core.first_jobs() {
+                core.fold_first(&key, job.run(), self.clock.now());
+            }
             assert!(
                 core.slots()[i].repo.is_some(),
                 "{:?}",

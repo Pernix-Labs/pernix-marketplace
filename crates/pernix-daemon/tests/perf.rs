@@ -190,6 +190,11 @@ fn budgets_over_300_items() {
     if core.slots()[0].state == RepoState::NeedsLogin {
         core.bind_login(REPO, "alice", None).expect("bind login");
     }
+    // First fetch inline, as `pernix-net` would (fetch-off-core-lock).
+    let now = core.cfg().clock.now();
+    for (job, key) in core.first_jobs() {
+        core.fold_first(&key, job.run(), now);
+    }
 
     // 300 items, 1-1.2 KB descriptions; the first gets 200 more history events.
     let mut out = Vec::new();

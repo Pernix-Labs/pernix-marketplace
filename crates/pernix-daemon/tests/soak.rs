@@ -262,6 +262,11 @@ mod run {
                 core.bind_login(r, "alice", None).expect("bind login");
             }
         }
+        // First fetch inline, as `pernix-net` would (fetch-off-core-lock).
+        let now = core.cfg().clock.now();
+        for (job, key) in core.first_jobs() {
+            core.fold_first(&key, job.run(), now);
+        }
         let html: Arc<str> = Arc::from("<p>x</p>");
         let mut render = move |_: &str, _| Arc::clone(&html);
         let mut out = Vec::new();

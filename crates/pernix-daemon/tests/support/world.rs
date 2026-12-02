@@ -84,6 +84,7 @@ pub fn one_repo(d: &Daemon, login: &str, terms: &[&str]) -> std::path::PathBuf {
     let main = d.scratch.clone(&bare, "main");
     d.scratch
         .ok(&main, &["config", "--local", "pernix.user", login]);
+    d.scratch.seed(&main);
     orca_world(
         d,
         terms,
@@ -147,6 +148,21 @@ pub fn new_item(ty: &str, title: &str) -> Value {
         "project": "proj", "repo": REPO, "agent": null, "model": null, "effort": null,
         "autoApprove": null, "autoMerge": false, "relatesTo": [], "quote": null
     })
+}
+
+/// Polls `GET /api/system` until `repo` leaves `local-commits-only`: the first fetch of a fresh
+/// clone with no local commits has folded (fetch-off-core-lock). 40 polls, 50 ms apart.
+pub async fn until_opened(c: &Client, repo: &str) {
+    for _ in 0..40 {
+        let s = ok(&c.get("/api/system").await);
+        let rows = s["repos"].as_array().expect("repos");
+        let row = rows.iter().find(|r| r["repo"] == repo).expect("repo row");
+        if row["state"] != "local-commits-only" {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("timed out: {repo} first fetch");
 }
 
 /// `POST /api/items`; returns the new id.
@@ -450,6 +466,11 @@ pub fn store_core(
     let mut core = Core::open(cfg, &[root], 7);
     if core.slots()[0].state == RepoState::NeedsLogin {
         core.bind_login(REPO, "alice", None).expect("bind login");
+    }
+    // First fetch inline, as `pernix-net` would (fetch-off-core-lock).
+    let now = core.cfg().clock.now();
+    for (job, key) in core.first_jobs() {
+        core.fold_first(&key, job.run(), now);
     }
     pre(&mut core);
     let html: Arc<str> = Arc::from("<p>x</p>");

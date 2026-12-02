@@ -19,14 +19,15 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, FlagSet, Handle,
-    IdemKey, Item, ItemId, ItemType, LineRange, MediaType, Millis, ModelName, Observations, Op,
-    PostId, Role, RuleError, SealCheck, TextError, TextField, ThreadId, ThreadState,
+    IdemKey, Item, ItemId, ItemType, LineRange, MachineName, MediaType, Millis, ModelName,
+    Observations, Op, PostId, Role, RuleError, SealCheck, TextError, TextField, ThreadId,
+    ThreadState,
 };
 use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
 use pernix_store::{
-    DefaultPolicy, Due, Entry, FetchJob, FetchResult, GitEnv, Index, PushJob, PushResult, Repo,
-    RepoOpts, SealState, StoreError, Who,
+    Begin, DefaultPolicy, Due, Entry, FetchJob, FetchResult, GitEnv, Index, Opening, PushJob,
+    PushResult, Repo, RepoOpts, SealState, StoreError, Who,
 };
 
 use crate::board::{self, IndexBoard};
@@ -152,6 +153,28 @@ pub struct Slot {
     pub last: LastOps,
     pub reports: Ring<StoreError, 16>,
     pub flight: Flight,
+    /// Waiting for its first fetch on `pernix-net` (fetch-off-core-lock C4); `repo` is `None`.
+    pub opening: Option<Opening>,
+}
+
+impl Slot {
+    /// `pernix.user` of the open repo, else of the pending one.
+    pub fn login(&self) -> Option<&str> {
+        match (&self.repo, &self.opening) {
+            (Some(r), _) => Some(r.login()),
+            (None, Some(o)) => Some(o.login()),
+            (None, None) => None,
+        }
+    }
+
+    /// `pernix.machine` of the open repo, else of the pending one.
+    pub fn machine(&self) -> Option<MachineName> {
+        match (&self.repo, &self.opening) {
+            (Some(r), _) => r.machine(),
+            (None, Some(o)) => o.machine(),
+            (None, None) => None,
+        }
+    }
 }
 
 /// A slot's repo (`orca_id`, path): net folds find their slot by it, not by position.
@@ -169,6 +192,8 @@ pub enum CoreError {
     /// Repo id of a route body that names no slot.
     NoRepo(Box<str>),
     Unavailable(&'static str),
+    /// Write to a repo whose first fetch is pending; preformatted reason (D5).
+    Pending(Box<str>),
     /// Unknown watch stream id (`not-found`, id `watch`).
     NoWatch,
     /// Unknown `ruling`, `context` or `project` (project-store D7, DV5): `not-found` with this id.
@@ -396,38 +421,61 @@ fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -
         last: LastOps::default(),
         reports: Ring::new(),
         flight: Flight::default(),
+        opening: None,
     };
     if root.folder {
         slot.state = RepoState::SkippedNotGit;
         return slot;
     }
-    match Repo::open(&o, cfg.clock.now()) {
-        Ok((mut repo, reports)) => {
-            reports.into_iter().for_each(|r| slot.reports.push(r));
-            // Default `<os>-<4 hex>` once per clone (R5.5); a failed write leaves it unset.
-            if repo.machine().is_none() {
-                let mut seed = [0u8; 2];
-                cfg.entropy.fill(&mut seed);
-                if let Err(e) = repo.ensure_machine(seed) {
-                    slot.reports.push(e);
-                }
-            }
-            slot.repo = Some(repo);
+    match Repo::begin(&o, cfg.clock.now()) {
+        Ok(Begin::Open(repo, reports)) => opened(cfg, &mut slot, repo, reports),
+        Ok(Begin::Fetch(op)) => {
+            slot.opening = Some(op);
+            slot.state = RepoState::LocalCommitsOnly;
         }
         Err(e) => {
-            slot.state = match &e {
-                StoreError::UserUnset => RepoState::NeedsLogin,
-                StoreError::NotARepo { .. } | StoreError::BareRepo { .. } => {
-                    RepoState::SkippedNotGit
-                }
-                e => RepoState::Unreadable {
-                    reason: store_code(e).into(),
-                },
-            };
+            slot.state = open_state(&e);
             slot.reports.push(e);
         }
     }
     slot
+}
+
+/// An opened repo into its slot: reports, then the default machine.
+fn opened(cfg: &Config, slot: &mut Slot, mut repo: Repo, reports: Vec<StoreError>) {
+    reports.into_iter().for_each(|r| slot.reports.push(r));
+    // Default `<os>-<4 hex>` once per clone (R5.5); a failed write leaves it unset.
+    if repo.machine().is_none() {
+        let mut seed = [0u8; 2];
+        cfg.entropy.fill(&mut seed);
+        if let Err(e) = repo.ensure_machine(seed) {
+            slot.reports.push(e);
+        }
+    }
+    slot.repo = Some(repo);
+}
+
+/// Slot state of an open error (R12, R15.2).
+fn open_state(e: &StoreError) -> RepoState {
+    match e {
+        StoreError::UserUnset => RepoState::NeedsLogin,
+        StoreError::NotARepo { .. } | StoreError::BareRepo { .. } => RepoState::SkippedNotGit,
+        e => RepoState::Unreadable {
+            reason: store_code(e).into(),
+        },
+    }
+}
+
+/// Slot state of a failed fetch.
+fn fetch_state(repo: &Repo, e: &StoreError) -> RepoState {
+    match e {
+        StoreError::CredentialsNeeded { .. } => RepoState::FetchNeedsCredentials {
+            command: net_command(repo, "fetch"),
+        },
+        e => RepoState::FetchFailing {
+            reason: store_code(e).into(),
+        },
+    }
 }
 
 fn net_command(repo: &Repo, op: &str) -> Box<str> {
@@ -1161,6 +1209,7 @@ impl Core {
             .iter()
             .position(|s| *s.orca_id == *cmd.repo.as_str())
             .ok_or_else(|| CoreError::NoRepo(cmd.repo.as_str().into()))?;
+        self.pending(slot)?;
         if self.repos[slot].repo.is_none() {
             return Err(CoreError::Unavailable("repo"));
         }
@@ -1262,6 +1311,7 @@ impl Core {
             .iter()
             .position(|s| *s.orca_id == *req.repo.as_str())
             .ok_or_else(|| CoreError::NoRepo(req.repo.as_str().into()))?;
+        self.pending(slot)?;
         if self.repos[slot].repo.is_none() {
             return Err(CoreError::Unavailable("repo"));
         }
@@ -2176,6 +2226,7 @@ impl Core {
             .iter()
             .position(|s| *s.orca_id == *repo)
             .ok_or_else(|| CoreError::NoRepo(repo.into()))?;
+        self.pending(ix)?;
         if let Some(r) = self.repos[ix].repo.as_mut() {
             if let Some(m) = &machine {
                 r.set_machine(m).map_err(CoreError::Store)?;
@@ -2189,10 +2240,18 @@ impl Core {
             remote: self.repos[ix].remote.clone(),
         };
         let slot = open_slot(&self.cfg, &root, self.logins.own(), Some(&login));
-        let err = slot.repo.is_none().then(|| slot.reports.last().cloned());
+        let err =
+            (slot.repo.is_none() && slot.opening.is_none()).then(|| slot.reports.last().cloned());
         self.repos[ix] = slot;
         if let Some(e) = err {
             return Err(CoreError::Store(e.unwrap_or(StoreError::UserUnset)));
+        }
+        // Pending: no items until the first fold, so no rescan (R5.3).
+        if let Some(op) = self.repos[ix].opening.as_mut() {
+            return match &machine {
+                Some(m) => op.set_machine(m).map_err(CoreError::Store),
+                None => Ok(()),
+            };
         }
         let set = match (&machine, self.repos[ix].repo.as_mut()) {
             (Some(m), Some(r)) => r.set_machine(m),
@@ -2227,14 +2286,28 @@ impl Core {
                 remote: s.remote.clone(),
             })
             .collect();
-        let kept: Vec<_> = std::mem::take(&mut self.repos) // releases every store lock before reopening
-            .into_iter()
-            .map(|s| (s.flight, s.repo.is_some().then_some((s.state, s.last))))
-            .collect();
+        // Releases every other store lock before reopening; a pending slot stays, so
+        // `set_roots` keeps it by key with its `Opening` and in-flight job (R1.4, R1.5).
+        let mut kept = Vec::new();
+        for s in std::mem::take(&mut self.repos) {
+            if s.opening.is_some() {
+                kept.push(None);
+                self.repos.push(s);
+            } else {
+                kept.push(Some((
+                    s.flight,
+                    s.repo.is_some().then_some((s.state, s.last)),
+                )));
+            }
+        }
         self.set_roots(&roots);
         // A net job still running keeps its slot single-flight after the reopen; an open repo
         // keeps its sync state and last times.
-        for (s, (f, old)) in self.repos.iter_mut().zip(kept) {
+        for (s, k) in self.repos.iter_mut().zip(kept) {
+            let Some((f, old)) = k else { continue };
+            if s.opening.is_some() {
+                continue;
+            }
             s.flight = f;
             if let (Some((state, last)), Some(_)) = (old, &s.repo) {
                 s.state = state;
@@ -2249,12 +2322,23 @@ impl Core {
         let ix = self
             .slot_ix(repo)
             .ok_or_else(|| CoreError::NoRepo(repo.into()))?;
+        self.pending(usize::from(ix))?;
         let r = self.repos[usize::from(ix)]
             .repo
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
         r.set_push(on).map_err(CoreError::Store)?;
         Ok(r.push_ok())
+    }
+
+    /// `Pending` while the slot's first fetch has not folded (R3.2, D5).
+    pub fn pending(&self, slot: usize) -> Result<(), CoreError> {
+        match self.repos.get(slot) {
+            Some(s) if s.opening.is_some() => Err(CoreError::Pending(
+                format!("repo {}: first fetch pending", s.orca_id).into(),
+            )),
+            _ => Ok(()),
+        }
     }
 
     pub fn slot_ix(&self, repo: &str) -> Option<SlotIx> {
@@ -2299,6 +2383,47 @@ impl Core {
         let job = s.repo.as_ref()?.push_job()?;
         s.flight.push = true;
         Some((job, (s.orca_id.clone(), s.path.clone())))
+    }
+
+    /// First fetches not yet in flight, each once (R1.5); the scheduler runs them on `pernix-net`.
+    pub fn first_jobs(&mut self) -> Vec<(FetchJob, SlotKey)> {
+        self.repos
+            .iter_mut()
+            .filter(|s| !s.flight.fetch)
+            .filter_map(|s| {
+                let job = s.opening.as_ref()?.job();
+                s.flight.fetch = true;
+                Some((job, (s.orca_id.clone(), s.path.clone())))
+            })
+            .collect()
+    }
+
+    /// Folds a first fetch with local git only: `Opening::finish`, slot state, rescan (C4).
+    pub fn fold_first(&mut self, key: &SlotKey, r: FetchResult, now: Millis) {
+        let Some(i) = self.slot_at(key) else { return };
+        let s = &mut self.repos[i];
+        s.flight.fetch = false;
+        // Already folded by the other job of a re-added slot (E5).
+        let Some(op) = s.opening.take() else { return };
+        let own: Vec<&str> = self.logins.own().iter().map(|l| &**l).collect();
+        match op.finish(r, &own, &DefaultPolicy, now) {
+            Ok((repo, reports, fetch_err)) => {
+                s.state = match fetch_err {
+                    Some(e) => {
+                        let state = fetch_state(&repo, &e);
+                        s.reports.push(e);
+                        state
+                    }
+                    None => RepoState::InSync,
+                };
+                opened(&self.cfg, s, repo, reports);
+                self.rescan();
+            }
+            Err(e) => {
+                s.state = open_state(&e);
+                s.reports.push(e);
+            }
+        }
     }
 
     /// Current position of the slot `key` names; `None` once the repo was removed.
@@ -2348,14 +2473,7 @@ impl Core {
                 self.reload_project(i);
             }
             Err(e) => {
-                s.state = match &e {
-                    StoreError::CredentialsNeeded { .. } => RepoState::FetchNeedsCredentials {
-                        command: net_command(repo, "fetch"),
-                    },
-                    e => RepoState::FetchFailing {
-                        reason: store_code(e).into(),
-                    },
-                };
+                s.state = fetch_state(repo, &e);
                 s.reports.push(e);
             }
         }

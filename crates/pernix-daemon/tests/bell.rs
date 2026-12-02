@@ -294,6 +294,7 @@ async fn ui_merge_ci_system_events_ring() {
     ok_(hb
         .post_json("/api/repos/login", &json!({"repo": REPO, "login": "bob"}))
         .await);
+    support::world::until_opened(&hb, REPO).await;
     register(&db, W).await;
     d.clock.advance(MIN);
     let merged = create(&h, "m1", "one-off", "Merged in").await;

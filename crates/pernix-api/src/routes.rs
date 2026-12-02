@@ -1295,7 +1295,8 @@ async fn repo_sync(
     let repo: Box<str> = req.repo.as_str().into();
     let id = repo.clone();
     with_core(&c.app, move |core, _| {
-        core.slot_ix(&id).ok_or(ApiError::NotFound(id))
+        let ix = core.slot_ix(&id).ok_or(ApiError::NotFound(id))?;
+        Ok(core.pending(usize::from(ix))?)
     })
     .await?;
     // The repo id, not its position: the scheduler resolves it when it handles the message.
@@ -1324,15 +1325,14 @@ async fn login(
     let r = with_core(&c.app, move |core, _| {
         let repo = req.repo.as_str();
         core.bind_login(repo, &req.login, req.machine.as_deref())?;
-        let bound = core
-            .slots()
-            .iter()
-            .find(|s| *s.orca_id == *repo)
-            .and_then(|s| s.repo.as_ref());
-        let machine = bound.and_then(|r| r.machine());
+        // A pending slot answers with its `Opening` login and machine (R5.1).
+        let bound = core.slots().iter().find(|s| *s.orca_id == *repo);
+        let machine = bound.and_then(pernix_engine::core::Slot::machine);
         Ok(to_json(&wire::LoginBound {
             repo,
-            login: bound.map(|r| r.login()).unwrap_or_default(),
+            login: bound
+                .and_then(pernix_engine::core::Slot::login)
+                .unwrap_or_default(),
             own_logins: Cow::Borrowed(core.own_logins()),
             machine: machine.as_ref().map(|m| m.as_str()),
         }))

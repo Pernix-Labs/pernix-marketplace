@@ -145,6 +145,7 @@ async fn notes_drafts_author_only_and_attachment_headers() {
     let main = d.scratch.clone(&bare, "main");
     d.scratch
         .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&main);
     orca_world(&d, &main);
     d.start();
     let (a, b) = (agent(&d, A, "a"), agent(&d, B, "b"));
@@ -243,6 +244,7 @@ async fn upload_over_cap_is_413() {
     let main = d.scratch.clone(&bare, "main");
     d.scratch
         .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&main);
     orca_world(&d, &main);
     d.start();
     let a = agent(&d, A, "a");
@@ -471,6 +473,7 @@ async fn cli_listener_has_no_setting_key() {
     let main = d.scratch.clone(&bare, "main");
     d.scratch
         .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&main);
     orca_world(&d, &main);
     d.start();
     let h = d.cli();
@@ -503,6 +506,7 @@ async fn ui_listener_has_setting() {
     let main = d.scratch.clone(&bare, "main");
     d.scratch
         .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&main);
     orca_world(&d, &main);
     let session = support::world::seed_session(&d);
     d.start();
@@ -549,6 +553,7 @@ async fn cli_listener_has_no_approve_setting_key() {
     let main = d.scratch.clone(&bare, "main");
     d.scratch
         .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&main);
     orca_world(&d, &main);
     d.start();
     let h = d.cli();
@@ -584,6 +589,7 @@ async fn ui_listener_has_approve_setting() {
     let main = d.scratch.clone(&bare, "main");
     d.scratch
         .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&main);
     orca_world(&d, &main);
     let session = support::world::seed_session(&d);
     d.start();
@@ -632,6 +638,7 @@ async fn create_explicit_auto_values_refused_for_agent() {
     let main = d.scratch.clone(&bare, "main");
     d.scratch
         .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&main);
     orca_world(&d, &main);
     d.start();
     let a = agent(&d, A, "a");

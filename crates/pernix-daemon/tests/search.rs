@@ -190,6 +190,7 @@ async fn route_search_and_merged_description() {
     let ma = da.scratch.clone(&bare, "main");
     da.scratch
         .ok(&ma, &["config", "--local", "pernix.user", "alice"]);
+    da.scratch.seed(&ma);
     let mut db = Daemon::new("search-b");
     let mb = clone_unbound(&db, &bare, "main");
     world(&da, &ma);
@@ -204,6 +205,7 @@ async fn route_search_and_merged_description() {
     ok(&hb
         .post_json("/api/repos/login", &json!({"repo": REPO, "login": "bob"}))
         .await);
+    support::world::until_opened(&hb, REPO).await;
 
     // Route: query filters, refusals, any authenticated actor.
     let x = create(&ha, "c1", "one-off", "Shared").await;

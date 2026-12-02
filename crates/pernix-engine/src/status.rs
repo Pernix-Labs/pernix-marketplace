@@ -42,7 +42,7 @@ pub fn build<'a>(
     let ends: Vec<Option<(usize, usize)>> = slots
         .iter()
         .map(|s| {
-            let m = s.repo.as_ref()?.machine()?;
+            let m = s.machine()?;
             let start = buf.len();
             buf.push_str(m.as_str());
             Some((start, buf.len()))
@@ -72,7 +72,7 @@ pub fn build<'a>(
             // Slot paths come from Orca's JSON strings, so they are UTF-8.
             path: s.path.to_str().unwrap_or_default(),
             project: crate::project::project_of(snap, &s.orca_id),
-            login: s.repo.as_ref().map(pernix_store::Repo::login),
+            login: s.login(),
             last_push: s.last.push,
             last_fetch: s.last.fetch,
             items: p.and_then(|p| items.get(p)).copied().unwrap_or(0),

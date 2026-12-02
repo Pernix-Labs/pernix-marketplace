@@ -142,6 +142,20 @@ impl Scratch {
         self.ok(&dir, &["push", "-q", "origin", "main"]);
         dir
     }
+
+    /// Opens the bound clone `dir` once through the store, so it has a local `pernix` and the
+    /// daemon opens it at start, not after a first fetch (fetch-off-core-lock).
+    pub fn seed(&self, dir: &Path) {
+        let o = pernix_store::RepoOpts {
+            path: dir,
+            login: None,
+            own_logins: &[],
+            policy: &pernix_store::DefaultPolicy,
+            git: self.git_env(),
+            crash_at: None,
+        };
+        pernix_store::Repo::open(&o, Millis(0)).expect("seed open");
+    }
 }
 
 impl Drop for Scratch {

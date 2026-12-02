@@ -122,6 +122,7 @@ async fn tampered_show_restore_and_path() {
     let main = d.scratch.clone(&bare, "main");
     d.scratch
         .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&main);
     orca_world(
         &d,
         &[A],

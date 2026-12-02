@@ -110,6 +110,8 @@ async fn two_daemons_one_remote() {
     da.start();
     db.start();
     let (ha, hb) = (human(&da, &sa), human(&db, &sb));
+    // A's clone has no local `pernix`: it opens once its first fetch folds (fetch-off-core-lock).
+    until_opened(&ha, REPO).await;
 
     // Push policy is Human only (R6.3).
     let r = agent(&da, "a1")
@@ -147,7 +149,9 @@ async fn two_daemons_one_remote() {
         (r["repo"].as_str(), r["login"].as_str()),
         (Some(REPO), Some("bob"))
     );
-    assert_eq!(r["ownLogins"], json!(["bob"]));
+    // Current own logins: `bob` joins at the first-fetch fold (R5.1).
+    assert_eq!(r["ownLogins"], json!([]));
+    until_opened(&hb, REPO).await;
     // A writes and pushes.
     let x = create(&ha, "c1", "one-off", "Shared").await;
     ok(&cmd(
@@ -378,6 +382,9 @@ async fn push_fetch_and_open_failures() {
     let session = seed_session(&d);
     d.start();
     let h = human(&d, &session);
+    // First fetches fold off the lock: `r-gone`'s fails, so it opens `fetch-failing` (R4.1).
+    until_opened(&h, REPO).await;
+    until_opened(&h, "r-gone").await;
     ok(&h
         .post_json("/api/repos/push-policy", &json!({"repo": REPO, "on": true}))
         .await);
