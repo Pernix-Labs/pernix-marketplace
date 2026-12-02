@@ -46,3 +46,5 @@ run: run_2472ebacad84
 - 2026-12-02T07:01:14Z verdict — coord 5 APPROVE
 - 2026-12-02T07:01:14Z note — coord 5 verifier: first named-test run had ORCA_* set (tests use fake Orca); full-suite rerun scrubbed
 - 2026-12-02T07:02:45Z closeout — all 5 coords approved; closeout worker 7f404f32 (set_logins doc); completedAt 2026-12-02T07:02:45Z
+- 2026-12-02T07:04:56Z note — independent review (code-reviewer agent): nothing blocking; 3 nits fixed by rework task task_eb06105084f4 (build.yml placement, union_logins on failed fold, T1 machine assert); FIFO bound and credential-filter change go in PR body
+- 2026-12-02T07:13:21Z note — review fixes 5dfb5f0f approved by C (12-line diff, all gates green per worker); independent review complete
