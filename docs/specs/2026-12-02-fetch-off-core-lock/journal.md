@@ -49,3 +49,8 @@ run: run_2472ebacad84
 - 2026-12-02T07:04:56Z note — independent review (code-reviewer agent): nothing blocking; 3 nits fixed by rework task task_eb06105084f4 (build.yml placement, union_logins on failed fold, T1 machine assert); FIFO bound and credential-filter change go in PR body
 - 2026-12-02T07:13:21Z note — review fixes 5dfb5f0f approved by C (12-line diff, all gates green per worker); independent review complete
 - 2026-12-02T07:13:56Z gate — ask gate_461374e23588 on task_597426c1ac32 (status completed): PR #58 verdict pending
+- 2026-12-02T07:27:12Z gate — PR #58 review-comments (foreman msg_25b27ee28c6e): pending bind drops default machine, 3 pernix-cli tests red on ubuntu+windows; rework task task_d4c295eb194f, pernix-cli added to local gate
+- 2026-12-02T07:36:38Z note — PR rework: machine default fixed (uncommitted); s2/s4 fail on R3.2 pending create after bind; asked foreman msg_11fd865b6d9e (O1 test waits, O2 CLI login waits, O3 CLI retries)
+- 2026-12-02T07:37:03Z note — foreman msg_11fd865b6d9e O1: bind_and_join waits by poll-until; PR body gets the pending-write user-visible effect
+- 2026-12-02T07:45:21Z note — PR rework: 26 more pernix-cli failures (migrate.rs 25, project.rs 1) hidden behind CI fail-fast, same R3.2 cause; C ruled O1 applies (retry own first write on pending reason, non-mutating wait for reads), full --no-fail-fast workspace run required
+- 2026-12-02T08:08:07Z gate — ask gate_ab3af76a3c6b on task_597426c1ac32 (status completed): PR #58 updated (e2ea246a default machine + CLI fixture waits), verdict pending
