@@ -406,8 +406,15 @@ async fn peer_child() {
 #[cfg(unix)]
 #[tokio::test(flavor = "current_thread")]
 async fn peer_inside_orca_without_claim_is_refused() {
+    // Fresh rows without handle 42 make the outcome independent of the runner's ancestry: a
+    // plain runner gives Env(42) -> Unresolved, an Orca runner gives Conflict -> agent path,
+    // both refused with in-orca-terminal-without-claim. Without rows CI got agent-state-unknown.
     let mut d = Daemon::new("actors-peer");
+    one_repo(&d, "alice", &[A]);
+    seat::ps(&d, &[("wt-a1", None)], false);
+    let s = seed_session(&d);
     d.start();
+    seat::read_rows(&d, &s).await;
     let sock = d.running.as_ref().expect("up").cli.clone();
     let token = std::fs::read_to_string(d.data.join("cli.token")).expect("token");
     for partial in [None, Some(handle("42"))] {
@@ -474,7 +481,7 @@ mod seat {
     }
 
     /// `worktree.ps`: one worktree per entry, with a `done` agent row on the given pane key.
-    fn ps(d: &Daemon, wts: &[(&str, Option<&str>)], truncated: bool) {
+    pub(super) fn ps(d: &Daemon, wts: &[(&str, Option<&str>)], truncated: bool) {
         let rows: Vec<Value> = wts
             .iter()
             .map(|(wt, pane)| {
@@ -505,9 +512,16 @@ mod seat {
         ps(&d, wts, truncated);
         let s = seed_session(&d);
         d.start();
+        read_rows(&d, &s).await;
+        let id = create(&human(&d, &s), "c0", "one-off", "Seat").await;
+        (d, c, s, id)
+    }
+
+    /// Waits for the daemon's first good agents and terminals read.
+    pub(super) async fn read_rows(d: &Daemon, s: &str) {
         let t0 = std::time::Instant::now();
         loop {
-            let v = ok(&human(&d, &s).get("/api/system").await);
+            let v = ok(&human(d, s).get("/api/system").await);
             let read = |n: &str| {
                 v["orca"]["sections"]
                     .as_array()
@@ -521,8 +535,6 @@ mod seat {
             assert!(t0.elapsed() < Duration::from_secs(10), "no Orca read: {v}");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        let id = create(&human(&d, &s), "c0", "one-off", "Seat").await;
-        (d, c, s, id)
     }
 
     /// Actor and channel of one `open-thread` by `c`.
