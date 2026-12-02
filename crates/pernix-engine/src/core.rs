@@ -2266,7 +2266,8 @@ impl Core {
         set.map_err(CoreError::Store)
     }
 
-    /// Replaces `<data>/logins` (R6.7) and reopens the repos so writes see the new set.
+    /// Replaces `<data>/logins` (R6.7) and reopens every repo not pending its first fetch, so
+    /// writes see the new set.
     pub fn set_logins(&mut self, logins: &[Box<str>]) -> Result<(), CoreError> {
         if logins.iter().any(|l| valid_login(l).is_none()) {
             return Err(CoreError::BadRequest("logins"));
