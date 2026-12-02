@@ -30,6 +30,12 @@ pub struct GitEnv {
 /// Every git child ever spawned by this process (R9.6 zero-spawn assertions).
 pub(crate) static SPAWNS: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
+thread_local! {
+    /// `SPAWNS` for the calling thread only, so parallel tests cannot add noise.
+    static THREAD_SPAWNS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 pub(crate) const MIN_VERSION: (u32, u32, u32) = (2, 31, 0);
 const NEED: &str = "2.31.0";
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -267,6 +273,12 @@ pub(crate) fn spawns() -> u64 {
     SPAWNS.load(Ordering::Relaxed)
 }
 
+/// Git children spawned by the calling thread.
+#[cfg(test)]
+pub(crate) fn thread_spawns() -> u64 {
+    THREAD_SPAWNS.with(std::cell::Cell::get)
+}
+
 fn timeout(op: GitOp) -> Duration {
     match op {
         GitOp::Fetch | GitOp::Push => NETWORK_TIMEOUT,
@@ -310,6 +322,8 @@ fn spawn_wait(cmd: Command, input: Option<&[u8]>, limit: Duration) -> std::io::R
     let out = child::run(cmd, input, limit, None);
     if out.is_ok() {
         SPAWNS.fetch_add(1, Ordering::Relaxed);
+        #[cfg(test)]
+        THREAD_SPAWNS.with(|n| n.set(n.get() + 1));
     }
     out
 }

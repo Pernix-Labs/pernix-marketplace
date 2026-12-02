@@ -43,6 +43,7 @@ jobs:
       - run: cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings
       - run: cargo clippy -p pernix-orca --lib --locked -- -D warnings
       - run: PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings
+      - run: cargo build --locked -p pernix-store --features fake --bin fake-upload-pack
       # Dev-dependencies already turn on seams and fake, so --all-features differs from a default
       # run only in pernix-model (ts) and pernix-orca (record): those two also run on defaults.
       - run: cargo test --workspace --all-features --locked

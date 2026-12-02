@@ -112,14 +112,52 @@ pub(crate) fn locate(git: &Git, path: &Path) -> Result<Paths, StoreError> {
     })
 }
 
+/// What `prepare` found: refusals passed, nothing written yet (fetch-off-core-lock C1).
+#[derive(Debug)]
+pub(crate) struct Prep {
+    pub(crate) config: Config,
+    /// Lowercased `pernix.user`, or the login it will be set to.
+    pub(crate) login: Box<str>,
+    list: Vec<Wt>,
+    /// Index in `list` of the live worktree holding `pernix`.
+    live: Option<usize>,
+    exists: bool,
+    /// Tip of the local data branch.
+    local: Option<String>,
+}
+
+impl Prep {
+    /// No local data branch and an `origin` to fetch it from.
+    pub(crate) fn needs_fetch(&self) -> bool {
+        self.local.is_none() && self.config.origin.is_some()
+    }
+}
+
 /// Sets up, adopts or repairs the data branch and worktree; idempotent (R6, R7.1-R7.3).
+#[cfg(test)]
 pub(crate) fn bootstrap(
     git: &Git,
     paths: &mut Paths,
     login: Option<&str>,
 ) -> Result<Boot, StoreError> {
-    let main = paths.main.clone();
-    let config = read_config(git, &main)?;
+    let prep = prepare(git, paths, login)?;
+    let tip = if prep.needs_fetch() {
+        let job = crate::remote::FetchJob {
+            git: git.clone(),
+            dir: paths.main.clone(),
+        };
+        // Best effort: no remote branch or no network just means create (R6.1).
+        job.run().0.ok().flatten()
+    } else {
+        None
+    };
+    complete(git, paths, prep, tip)
+}
+
+/// Bootstrap up to the local tip probe: config, login, refusals, marker. Writes nothing.
+pub(crate) fn prepare(git: &Git, paths: &Paths, login: Option<&str>) -> Result<Prep, StoreError> {
+    let main = &paths.main;
+    let config = read_config(git, main)?;
     let login = match (&config.user, login) {
         (Some(u), _) => validate_login(u)?,
         (None, Some(l)) => validate_login(l)?,
@@ -127,9 +165,9 @@ pub(crate) fn bootstrap(
     };
 
     // Refusals first, so a refused bootstrap writes nothing.
-    let list = worktrees(git, &main)?;
-    let live = list.iter().find(|w| w.pernix && !w.prunable);
-    if let Some(w) = live.filter(|w| w.path != paths.data) {
+    let list = worktrees(git, main)?;
+    let live = list.iter().position(|w| w.pernix && !w.prunable);
+    if let Some(w) = live.map(|i| &list[i]).filter(|w| w.path != paths.data) {
         return Err(StoreError::BranchCheckedOutElsewhere {
             path: w.path.clone(),
         });
@@ -142,25 +180,44 @@ pub(crate) fn bootstrap(
         });
     }
 
+    let local = rev(git, main, BRANCH)?;
+    if let Some(tip) = &local {
+        marker(git, main, tip)?;
+    }
+    Ok(Prep {
+        config,
+        login,
+        list,
+        live,
+        exists,
+        local,
+    })
+}
+
+/// Bootstrap after the first fetch: adopt `remote_tip` (or a remote ref an earlier fetch
+/// left), else create; then the data worktree, exclude line and `pernix.user`.
+pub(crate) fn complete(
+    git: &Git,
+    paths: &mut Paths,
+    prep: Prep,
+    remote_tip: Option<String>,
+) -> Result<Boot, StoreError> {
+    let Prep {
+        config,
+        login,
+        list,
+        live,
+        exists,
+        local,
+    } = prep;
+    let main = paths.main.clone();
     let mut how = How::Present;
-    if let Some(tip) = rev(git, &main, BRANCH)? {
-        marker(git, &main, &tip)?;
-    } else {
-        if config.origin.is_some() {
-            // Best effort: no remote branch or no network just means create (R6.1).
-            let _ = git.run(
-                GitOp::Fetch,
-                &main,
-                &[
-                    "fetch",
-                    "--quiet",
-                    "--no-tags",
-                    "origin",
-                    "+refs/heads/pernix:refs/remotes/origin/pernix",
-                ],
-            );
-        }
-        let tip = if let Some(tip) = rev(git, &main, REMOTE_BRANCH)? {
+    if local.is_none() {
+        let remote = match remote_tip {
+            Some(tip) => Some(tip),
+            None => rev(git, &main, REMOTE_BRANCH)?,
+        };
+        let tip = if let Some(tip) = remote {
             marker(git, &main, &tip)?;
             how = How::Adopted;
             tip

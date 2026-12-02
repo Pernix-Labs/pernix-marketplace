@@ -111,6 +111,7 @@ impl Env {
         if core.slots()[0].state == RepoState::NeedsLogin {
             core.bind_login(REPO, login, None).unwrap();
         }
+        first_fetches(&mut core, self.clock.now());
         assert!(
             core.slots()[0].repo.is_some(),
             "{:?}",
@@ -121,6 +122,13 @@ impl Env {
 
     fn tick(&self) {
         self.clock.0.fetch_add(1_000, Ordering::Relaxed);
+    }
+}
+
+/// Runs every pending first fetch inline, as `pernix-net` would, and folds it.
+fn first_fetches(core: &mut Core, now: Millis) {
+    for (job, key) in core.first_jobs() {
+        core.fold_first(&key, job.run(), now);
     }
 }
 
@@ -1152,6 +1160,7 @@ fn net_folds_follow_their_repo_across_reorder_and_reopen() {
     for r in &roots {
         core.bind_login(&r.orca_id, "alice", None).unwrap();
     }
+    first_fetches(&mut core, env.clock.now());
     let (job, key) = core.fetch_job(0).unwrap();
     core.set_logins(&["bob".into()]).unwrap();
     assert!(core.fetch_job(0).is_none(), "single flight across reopen");
@@ -1190,6 +1199,7 @@ fn sync_job_finds_its_repo_after_reorder() {
     for r in ["ra", "rb"] {
         core.bind_login(r, "alice", None).unwrap();
     }
+    first_fetches(&mut core, env.clock.now());
     // Retry asked for rb at position 1; Orca reorders before the scheduler reads it (review N6).
     core.set_roots(&[rb, ra]);
     let (_, key) = core.sync_job("rb", env.clock.now()).unwrap();
@@ -1197,6 +1207,192 @@ fn sync_job_finds_its_repo_after_reorder() {
     assert!(core.fetch_job(0).is_none(), "rb in flight");
     assert!(core.fetch_job(1).is_some(), "ra untouched");
     assert!(core.sync_job("gone", env.clock.now()).is_none());
+}
+
+/// Bare remote whose `pernix` branch holds one item, pushed by a seed core.
+fn seeded_remote(env: &Env) -> PathBuf {
+    let bare = env.s.bare("remote.git");
+    let seed = env.s.repo("seed");
+    env.s
+        .ok(&seed, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    env.s.ok(&seed, &["push", "-q", "origin", "main"]);
+    let mut core = env.core(&seed, "seed-data", "alice");
+    assert!(core.set_push(REPO, true).unwrap());
+    create(&mut core, "s1", new_item(ItemType::OneOff, "Seeded"));
+    let now = env.clock.now();
+    core.commit_due(now, true);
+    let (job, key) = core.push_job(0).unwrap();
+    core.fold_push(&key, job.run(), now);
+    assert!(core.slots()[0].last.push.is_some());
+    bare
+}
+
+/// Bound clone of `bare` without a local `pernix` branch: opens pending.
+fn pending_root(env: &Env, bare: &Path, id: &str) -> Root {
+    let path = env.s.clone(bare, id);
+    env.s.ok(&path, &["config", "pernix.user", "alice"]);
+    Root {
+        orca_id: id.into(),
+        path,
+        folder: false,
+        remote: None,
+    }
+}
+
+/// E5: a slot removed and re-added at the same key folds its first fetch once.
+#[test]
+fn first_fetch_folds_once_across_remove_and_readd() {
+    let env = Env::new();
+    let bare = seeded_remote(&env);
+    let r3 = pending_root(&env, &bare, "r3");
+    let mut core = Core::open(
+        env.config(&env.s.root.join("data")),
+        std::slice::from_ref(&r3),
+        7,
+    );
+    let mut a = core.first_jobs();
+    assert_eq!(a.len(), 1);
+    core.set_roots(&[]);
+    core.set_roots(&[r3]);
+    assert!(core.slots()[0].opening.is_some());
+    let mut b = core.first_jobs();
+    assert_eq!(b.len(), 1);
+    let ((ja, ka), (jb, kb)) = (a.pop().unwrap(), b.pop().unwrap());
+    let now = env.clock.now();
+    core.fold_first(&ka, ja.run(), now);
+    let s = &core.slots()[0];
+    assert!(s.repo.is_some() && s.opening.is_none(), "{:?}", s.state);
+    assert_eq!(s.state, RepoState::InSync);
+    assert!(s.last.fetch.is_none());
+    let entries = |c: &Core| board(c)["entries"].as_array().map(Vec::len);
+    assert_eq!(entries(&core), Some(1), "{}", board(&core));
+    core.fold_first(&kb, jb.run(), now);
+    let s = &core.slots()[0];
+    assert!(s.repo.is_some() && s.opening.is_none());
+    assert_eq!(s.state, RepoState::InSync);
+    assert!(!s.flight.fetch);
+    assert_eq!(entries(&core), Some(1));
+}
+
+/// R5.1, R2.3: a pending bind without a machine sets and reports the default; the fold keeps it.
+#[test]
+fn pending_bind_reports_the_default_machine() {
+    let env = Env::new();
+    let bare = seeded_remote(&env);
+    let path = env.s.clone(&bare, REPO);
+    let root = Root {
+        orca_id: REPO.into(),
+        path: path.clone(),
+        folder: false,
+        remote: None,
+    };
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &[root], 7);
+    assert_eq!(core.slots()[0].state, RepoState::NeedsLogin);
+    core.bind_login(REPO, "alice", None).unwrap();
+    let s = &core.slots()[0];
+    assert!(s.repo.is_none() && s.opening.is_some());
+    let m = s.machine().expect("default machine while pending");
+    let os = if cfg!(target_os = "macos") {
+        "mac-"
+    } else if cfg!(target_os = "windows") {
+        "win-"
+    } else {
+        "linux-"
+    };
+    assert!(m.as_str().starts_with(os), "{}", m.as_str());
+    let cfg = env.s.ok(&path, &["config", "--local", "pernix.machine"]);
+    assert_eq!(cfg.trim(), m.as_str());
+    first_fetches(&mut core, env.clock.now());
+    let s = &core.slots()[0];
+    assert!(s.repo.is_some(), "{:?}", s.state);
+    assert_eq!(s.machine(), Some(m), "the fold keeps the pending default");
+}
+
+/// R1.5, D1, R3.2, D5: one job per pending slot; pending rows and writes.
+#[test]
+fn pending_slot_queues_once_and_refuses_writes() {
+    let env = Env::new();
+    let bare = seeded_remote(&env);
+    let root = pending_root(&env, &bare, REPO);
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &[root], 7);
+    let s = &core.slots()[0];
+    assert!(s.repo.is_none() && s.opening.is_some());
+    assert_eq!(s.state, RepoState::LocalCommitsOnly);
+    assert_eq!(s.login(), Some("alice"));
+    assert_eq!(core.first_jobs().len(), 1);
+    assert!(core.first_jobs().is_empty(), "single flight");
+    let e = core
+        .create(
+            new_item(ItemType::OneOff, "Early"),
+            key("c1"),
+            &Actor::Human,
+            Channel::Ui,
+            &mut render(),
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+    let CoreError::Pending(reason) = e else {
+        panic!("{e:?}")
+    };
+    assert_eq!(&*reason, "repo pernix: first fetch pending");
+}
+
+/// R4.1: a failed first fetch opens the repo as `fetch-failing`.
+#[test]
+fn failed_first_fetch_opens_fetch_failing() {
+    let env = Env::new();
+    let bare = seeded_remote(&env);
+    let root = pending_root(&env, &bare, REPO);
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &[root], 7);
+    let (job, key) = core.first_jobs().pop().unwrap();
+    std::fs::remove_dir_all(&bare).unwrap();
+    core.fold_first(&key, job.run(), env.clock.now());
+    let s = &core.slots()[0];
+    assert!(s.repo.is_some() && s.opening.is_none());
+    assert!(
+        matches!(s.state, RepoState::FetchFailing { .. }),
+        "{:?}",
+        s.state
+    );
+    assert!(!s.flight.fetch);
+    create(&mut core, "c1", new_item(ItemType::OneOff, "Offline"));
+}
+
+/// R4.4: a failed first fetch whose finish also fails is `unreadable` and reports both errors.
+#[test]
+fn failed_first_fetch_and_finish_reports_both() {
+    let env = Env::new();
+    let bare = seeded_remote(&env);
+    let root = pending_root(&env, &bare, REPO);
+    let main = root.path.clone();
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &[root], 7);
+    let (job, key) = core.first_jobs().pop().unwrap();
+    std::fs::remove_dir_all(&bare).unwrap();
+    let r = job.run();
+    // A non-empty directory at `refs/heads/pernix` fails the branch write in `finish`.
+    let block = main.join(".git/refs/heads/pernix");
+    std::fs::create_dir_all(&block).unwrap();
+    std::fs::write(
+        block.join("x"),
+        "0000000000000000000000000000000000000000\n",
+    )
+    .unwrap();
+    assert_eq!(core.own_logins(), [Box::from("alice")]);
+    core.fold_first(&key, r, env.clock.now());
+    let s = &core.slots()[0];
+    assert!(s.repo.is_none() && s.opening.is_none());
+    assert!(
+        matches!(s.state, RepoState::Unreadable { .. }),
+        "{:?}",
+        s.state
+    );
+    assert_eq!(s.reports.iter().count(), 2, "{:?}", s.reports);
+    assert!(!s.flight.fetch);
+    assert!(
+        !core.own_logins().iter().any(|l| &**l == "alice"),
+        "{:?}",
+        core.own_logins()
+    );
 }
 
 #[test]

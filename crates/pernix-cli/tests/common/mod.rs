@@ -225,6 +225,29 @@ pub fn expect(d: &Daemon, fakes: &Path, env: &[(&str, &str)], args: &[&str], cod
     String::from_utf8(o.stdout).expect("utf-8 stdout")
 }
 
+/// `pernix --json <args>` until it succeeds, retrying only while the repo's first fetch is
+/// pending (fetch-off-core-lock R3.2: such writes fail at once with that reason).
+pub fn expect_fetched(d: &Daemon, fakes: &Path, args: &[&str]) {
+    let args = [&["--json"][..], args].concat();
+    let t0 = Instant::now();
+    loop {
+        let o = pernix(d, fakes, &args, &[]);
+        if o.status.success() {
+            return;
+        }
+        let err = format!(
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert!(
+            err.contains("first fetch pending") && t0.elapsed() < Duration::from_secs(20),
+            "pernix {args:?}: {err}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// `--json` output decoded into `T` and re-encoded: equal bytes (R14.2).
 #[macro_export]
 macro_rules! roundtrip {
@@ -1000,7 +1023,8 @@ pub fn migrate_world_with(tag: &str, prep: impl FnOnce(&Daemon)) -> Mig {
 }
 
 impl Mig {
-    /// Waits until each repo id in `ids` has a bound login.
+    /// Waits until each repo id in `ids` has a bound login and its first fetch folded
+    /// (`sync.reposScanned` counts open repos only, not pending ones).
     pub fn wait_open(&self, ids: &[&str]) {
         let t0 = Instant::now();
         loop {
@@ -1012,7 +1036,7 @@ impl Mig {
                         .any(|r| r["repo"] == *id && r["login"].is_string())
                 })
             });
-            if open {
+            if open && v["sync"]["reposScanned"].as_u64() >= Some(ids.len() as u64) {
                 return;
             }
             assert!(

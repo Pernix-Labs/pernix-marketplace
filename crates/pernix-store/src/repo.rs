@@ -115,6 +115,111 @@ pub struct Outcome {
     pub reports: Vec<StoreError>,
 }
 
+/// What `Repo::begin` produced.
+#[derive(Debug)]
+pub enum Begin {
+    /// Opened as `Repo::open` would; reports beside it.
+    Open(Repo, Vec<StoreError>),
+    /// Needs its first fetch: run `job` off the lock, then `finish`.
+    Fetch(Opening),
+}
+
+/// A repo waiting for its first fetch; holds the store lock, so a second process still
+/// gets `LockHeld` (fetch-off-core-lock C2).
+#[derive(Debug)]
+pub struct Opening {
+    git: Git,
+    paths: Paths,
+    lock: File,
+    prep: worktree::Prep,
+    crash: Option<CrashPoint>,
+    machine: Option<MachineName>,
+    /// `pernix.machine` is set (valid or not), so `ensure_machine` leaves it alone.
+    machine_set: bool,
+}
+
+impl Opening {
+    /// The first fetch, owned; runs on any thread.
+    pub fn job(&self) -> FetchJob {
+        FetchJob {
+            git: self.git.clone(),
+            dir: self.paths.main.clone(),
+        }
+    }
+
+    /// Lowercased `pernix.user` (already written by `begin`).
+    pub fn login(&self) -> &str {
+        &self.prep.login
+    }
+
+    /// `pernix.machine` of this clone; `None` when unset or invalid (DS11).
+    pub fn machine(&self) -> Option<MachineName> {
+        self.machine
+    }
+
+    /// As `Repo::ensure_machine`, so a pending clone reports its default before the fold (R5.5).
+    pub fn ensure_machine(&mut self, seed: [u8; 2]) -> Result<(), StoreError> {
+        if self.machine_set {
+            return Ok(());
+        }
+        self.set_machine(&default_machine(seed)?)
+    }
+
+    /// Sets `pernix.machine`, as `Repo::set_machine` (R5.3).
+    pub fn set_machine(&mut self, m: &MachineName) -> Result<(), StoreError> {
+        let args = ["config", "--local", "pernix.machine", m.as_str()];
+        self.git.run(GitOp::Config, &self.paths.main, &args)?;
+        (self.machine, self.machine_set) = (Some(*m), true);
+        Ok(())
+    }
+
+    /// Folds the first fetch with local git only: adopt or create, then the rest of `open`.
+    /// Third field: the fetch error, if the fetch failed (R4.1); an `Err` carries it too (R4.4).
+    #[allow(clippy::type_complexity)]
+    pub fn finish(
+        self,
+        r: FetchResult,
+        own_logins: &[&str],
+        policy: &dyn PushPolicy,
+        now: Millis,
+    ) -> Result<(Repo, Vec<StoreError>, Option<StoreError>), (StoreError, Option<StoreError>)> {
+        let (tip, fetch_err) = match r.0 {
+            Ok(tip) => (tip, None),
+            Err(e) => (None, Some(e)),
+        };
+        match self.finish_tip(tip, own_logins, policy, now) {
+            Ok((repo, reports)) => Ok((repo, reports, fetch_err)),
+            Err(e) => Err((e, fetch_err)),
+        }
+    }
+
+    fn finish_tip(
+        self,
+        tip: Option<String>,
+        own_logins: &[&str],
+        policy: &dyn PushPolicy,
+        now: Millis,
+    ) -> Result<(Repo, Vec<StoreError>), StoreError> {
+        let own = own_logins_valid(own_logins)?;
+        let Self {
+            git,
+            mut paths,
+            lock,
+            prep,
+            crash,
+            machine: _,
+            machine_set: _,
+        } = self;
+        let boot = worktree::complete(&git, &mut paths, prep, tip)?;
+        Repo::assemble(git, paths, lock, boot, own, policy, crash, now)
+    }
+}
+
+/// Validated, lowercased own logins (DC3).
+fn own_logins_valid(logins: &[&str]) -> Result<Vec<Box<str>>, StoreError> {
+    logins.iter().map(|l| validate_login(l)).collect()
+}
+
 const COMMIT_DELAY: i64 = 2_000;
 const PUSH_DELAY: i64 = 60_000;
 const FETCH_DELAY: i64 = 300_000;
@@ -122,18 +227,66 @@ const FETCH_DELAY: i64 = 300_000;
 const PUSH_TRIES: u8 = 3;
 
 impl Repo {
-    /// R6, R7, D16, in the D16 order.
+    /// R6, R7, D16, in the D16 order. Runs the first fetch inline; the daemon uses `begin`.
     pub fn open(o: &RepoOpts<'_>, now: Millis) -> Result<(Self, Vec<StoreError>), StoreError> {
+        match Self::begin(o, now)? {
+            Begin::Open(repo, reports) => Ok((repo, reports)),
+            Begin::Fetch(op) => {
+                let r = op.job().run();
+                let (repo, reports, _) = op
+                    .finish(r, o.own_logins, o.policy, now)
+                    .map_err(|(e, _)| e)?;
+                Ok((repo, reports))
+            }
+        }
+    }
+
+    /// `open` up to the first fetch, local git only: an open repo, or an `Opening` whose
+    /// `job` the caller runs off its lock (fetch-off-core-lock C2).
+    pub fn begin(o: &RepoOpts<'_>, now: Millis) -> Result<Begin, StoreError> {
         let probe = Git::resolve(&o.git, None)?;
         let mut paths = worktree::locate(&probe, o.path)?;
         let lock = take_lock(&paths.common, now)?;
-        let mut git = Git::resolve(&o.git, Some(&paths.common))?;
-        let mut own = o
-            .own_logins
-            .iter()
-            .map(|l| validate_login(l))
-            .collect::<Result<Vec<_>, _>>()?;
-        let boot = worktree::bootstrap(&git, &mut paths, o.login)?;
+        let git = Git::resolve(&o.git, Some(&paths.common))?;
+        let own = own_logins_valid(o.own_logins)?;
+        let mut prep = worktree::prepare(&git, &paths, o.login)?;
+        if !prep.needs_fetch() {
+            let boot = worktree::complete(&git, &mut paths, prep, None)?;
+            let (repo, reports) =
+                Self::assemble(git, paths, lock, boot, own, o.policy, o.crash_at, now)?;
+            return Ok(Begin::Open(repo, reports));
+        }
+        if prep.config.user.is_none() {
+            // The binding survives a restart before the fetch lands (R5.3, D2).
+            let args = ["config", "--local", "pernix.user", &prep.login];
+            git.run(GitOp::Config, &paths.main, &args)?;
+            prep.config.user = Some(prep.login.clone());
+        }
+        // Invalid-value reports come from the fold's `assemble` read (R5.12).
+        let (machine, machine_set) = read_machine(&git, &paths.main, &mut Vec::new())?;
+        Ok(Begin::Fetch(Opening {
+            git,
+            paths,
+            lock,
+            prep,
+            crash: o.crash_at,
+            machine: machine.0,
+            machine_set,
+        }))
+    }
+
+    /// `open` after bootstrap (D16 order).
+    #[allow(clippy::too_many_arguments)] // `open`'s locals at the split; a struct would only rename them
+    fn assemble(
+        mut git: Git,
+        paths: Paths,
+        lock: File,
+        boot: worktree::Boot,
+        mut own: Vec<Box<str>>,
+        policy: &dyn PushPolicy,
+        crash: Option<CrashPoint>,
+        now: Millis,
+    ) -> Result<(Self, Vec<StoreError>), StoreError> {
         git.data_wt = paths
             .data_admin
             .as_ref()
@@ -151,7 +304,7 @@ impl Repo {
             let url = text(&git.run(GitOp::Config, &paths.data, &["remote", "get-url", ORIGIN])?);
             let (host, owner) = host_owner(&url);
             [false, true].map(|push_flag| {
-                o.policy.allows(&RemoteInfo {
+                policy.allows(&RemoteInfo {
                     url: &url,
                     host,
                     owner,
@@ -175,7 +328,7 @@ impl Repo {
             login: boot.login,
             own,
             too_new: boot.too_new,
-            crash: o.crash_at,
+            crash,
             _lock: lock,
             head,
             pending: false,
@@ -243,16 +396,7 @@ impl Repo {
         if self.machine_set {
             return Ok(());
         }
-        let os = if cfg!(target_os = "macos") {
-            "mac"
-        } else if cfg!(target_os = "windows") {
-            "win"
-        } else {
-            "linux"
-        };
-        let name = format!("{os}-{:02x}{:02x}", seed[0], seed[1]);
-        let m = parse_machine_name(&name).map_err(|_| StoreError::MachineInvalid)?;
-        self.set_machine(&m)
+        self.set_machine(&default_machine(seed)?)
     }
 
     /// Sets `pernix.machine`; later writes carry it (R5.6). Earlier writes keep theirs.
@@ -1298,6 +1442,19 @@ fn os_path(b: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(b).into_owned())
 }
 
+/// Default `<os>-<4 hex>` machine name from `seed` (R5.5).
+fn default_machine(seed: [u8; 2]) -> Result<MachineName, StoreError> {
+    let os = if cfg!(target_os = "macos") {
+        "mac"
+    } else if cfg!(target_os = "windows") {
+        "win"
+    } else {
+        "linux"
+    };
+    let name = format!("{os}-{:02x}{:02x}", seed[0], seed[1]);
+    parse_machine_name(&name).map_err(|_| StoreError::MachineInvalid)
+}
+
 /// `git config --local pernix.machine` -> (name, set). Invalid -> `None` + `MachineInvalid`
 /// report (R5.12); unset -> `(None, false)`.
 fn read_machine(
@@ -1330,6 +1487,138 @@ mod tests {
     impl PushPolicy for Never {
         fn allows(&self, _r: &RemoteInfo<'_>) -> bool {
             false
+        }
+    }
+
+    fn env(s: &Scratch) -> GitEnv {
+        let (clear, set) = s.env();
+        GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+            credential_filter: false,
+        }
+    }
+
+    fn opts<'a>(s: &Scratch, dir: &'a Path, login: Option<&'a str>) -> RepoOpts<'a> {
+        RepoOpts {
+            path: dir,
+            login,
+            own_logins: &[],
+            policy: &Never,
+            git: env(s),
+            crash_at: None,
+        }
+    }
+
+    fn fetching(b: Begin) -> Opening {
+        match b {
+            Begin::Fetch(op) => op,
+            Begin::Open(..) => panic!("expected Begin::Fetch"),
+        }
+    }
+
+    /// `rev-parse` of `r` in `dir`; `None` when the ref is missing.
+    fn tip(s: &Scratch, dir: &Path, r: &str) -> Option<String> {
+        let out = s.git(dir, &["rev-parse", "-q", "--verify", r]);
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(out.stdout.trim_ascii()).into_owned())
+    }
+
+    #[test]
+    fn begin_with_local_branch_opens_with_open_spawns() {
+        let s = Scratch::new();
+        let bare = s.bare("remote.git");
+        let dir = s.clone(&bare, "c");
+        drop(Repo::open(&opts(&s, &dir, Some("alice")), Millis(1)).unwrap()); // local `pernix` now
+        let before = crate::git::thread_spawns();
+        drop(Repo::open(&opts(&s, &dir, None), Millis(2)).unwrap());
+        let by_open = crate::git::thread_spawns() - before;
+        let before = crate::git::thread_spawns();
+        let b = Repo::begin(&opts(&s, &dir, None), Millis(2)).unwrap();
+        let by_begin = crate::git::thread_spawns() - before;
+        assert!(matches!(b, Begin::Open(..)), "{b:?}");
+        assert_eq!(by_begin, by_open);
+    }
+
+    #[test]
+    fn begin_needing_fetch_fetches_nothing_and_binds() {
+        let s = Scratch::new();
+        let bare = s.bare("remote.git");
+        let dir = s.clone(&bare, "c");
+        let op = fetching(Repo::begin(&opts(&s, &dir, Some("Alice")), Millis(1)).unwrap());
+        assert_eq!(op.login(), "alice");
+        assert_eq!(tip(&s, &dir, REMOTE_BRANCH), None, "no fetch ran");
+        assert_eq!(tip(&s, &dir, BRANCH), None);
+        assert_eq!(s.ok(&dir, &["config", "--local", "pernix.user"]), "alice\n");
+    }
+
+    #[test]
+    fn finish_adopts_remote_branch() {
+        let s = Scratch::new();
+        let bare = s.bare("remote.git");
+        let seed = s.clone(&bare, "seed");
+        drop(Repo::open(&opts(&s, &seed, Some("alice")), Millis(1)).unwrap());
+        s.ok(&seed, &["push", "-q", "origin", "pernix"]);
+        let remote = tip(&s, &bare, BRANCH).unwrap();
+
+        let dir = s.clone(&bare, "c");
+        let op = fetching(Repo::begin(&opts(&s, &dir, Some("bob")), Millis(2)).unwrap());
+        let r = op.job().run();
+        let (repo, _, err) = op.finish(r, &[], &Never, Millis(3)).unwrap();
+        assert_eq!(err, None);
+        assert_eq!(repo.head, remote, "no new commit locally");
+        assert_eq!(tip(&s, &dir, BRANCH).as_ref(), Some(&remote));
+        assert_eq!(
+            tip(&s, &bare, BRANCH).as_ref(),
+            Some(&remote),
+            "remote unchanged"
+        );
+    }
+
+    #[test]
+    fn finish_after_failed_fetch_creates() {
+        let s = Scratch::new();
+        let bare = s.bare("remote.git");
+        let dir = s.clone(&bare, "c");
+        let op = fetching(Repo::begin(&opts(&s, &dir, Some("alice")), Millis(1)).unwrap());
+        fs::remove_dir_all(&bare).unwrap();
+        let r = op.job().run();
+        let (repo, _, err) = op.finish(r, &[], &Never, Millis(2)).unwrap();
+        assert!(err.is_some(), "the fetch error comes back");
+        assert_eq!(tip(&s, &dir, BRANCH).as_ref(), Some(&repo.head));
+        assert_eq!(s.ok(&dir, &["rev-list", "--count", "pernix"]), "1\n");
+        assert!(repo.data_dir().join(layout::SCHEMA_FILE).is_file());
+    }
+
+    #[test]
+    fn begin_refuses_as_open() {
+        let s = Scratch::new();
+        let occupied = s.repo("occupied");
+        fs::create_dir(occupied.join(worktree::DATA_DIR)).unwrap();
+        let elsewhere = s.repo("elsewhere");
+        let other = s.root.join("other").to_string_lossy().into_owned();
+        s.ok(
+            &elsewhere,
+            &["worktree", "add", "-q", "-b", "pernix", &other],
+        );
+        for (dir, occupied) in [(&occupied, true), (&elsewhere, false)] {
+            let o = opts(&s, dir, Some("alice"));
+            let by_begin = Repo::begin(&o, Millis(1)).unwrap_err();
+            if occupied {
+                assert!(
+                    matches!(by_begin, StoreError::PathOccupied { .. }),
+                    "{by_begin:?}"
+                );
+            } else {
+                let e = &by_begin;
+                assert!(
+                    matches!(e, StoreError::BranchCheckedOutElsewhere { .. }),
+                    "{e:?}"
+                );
+            }
+            assert_eq!(Repo::open(&o, Millis(1)).unwrap_err(), by_begin);
         }
     }
 

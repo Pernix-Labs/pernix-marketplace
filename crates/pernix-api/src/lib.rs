@@ -745,13 +745,23 @@ async fn scheduler(
     loop {
         let now = clock.now();
         let pk = parked.clone();
-        let Some((next, ci_due)) = pool(&core, move |c| {
-            (sched::next(c.slots(), now, &pk), c.ci_due())
+        let Some((next, ci_due, first)) = pool(&core, move |c| {
+            (sched::next(c.slots(), now, &pk), c.ci_due(), c.first_jobs())
         })
         .await
         else {
             return;
         };
+        // First fetches of pending slots (fetch-off-core-lock C6), folded like `Op::Fetch`.
+        for (j, k) in first {
+            let job: NetJob = Box::new(move || {
+                let r = j.run();
+                Box::new(move |c: &mut Core, now| c.fold_first(&k, r, now))
+            });
+            if job_tx.send(job).is_err() {
+                return;
+            }
+        }
         let ci_due = ci_due.filter(|d| Some(*d) != ci_parked && ci_tx.is_some());
         let ci_first = ci_due.is_some_and(|d| next.is_none_or(|(at, _, _)| d < at));
         let at = if ci_first {

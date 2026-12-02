@@ -1,0 +1,56 @@
+# Journal: 2026-12-02-fetch-off-core-lock
+run: run_2472ebacad84
+
+- 2026-12-02T04:45:51Z run-created — run_2472ebacad84
+- 2026-12-02T04:45:51Z supervised — task task_9ee666548af7 dispatch ctx_ffa2b158ce0a
+- 2026-12-02T04:46:20Z note — requirements: task task_ea359c98692b, A dispatch ctx_e45a63de69d6, A terminal term_411721d3-8681-428e-866e-af0ee670b773
+- 2026-12-02T04:52:46Z gate — ask gate_c38cc7961ee1 on task_ea359c98692b (status completed): requirements approval
+- 2026-12-02T04:52:57Z note — A ctx_e45a63de69d6 terminal closed by sweep; design phase starts a fresh A. Requirements ask msg_afd4a97ef66b pending
+- 2026-12-02T04:53:30Z gate — requirements approve (foreman msg_afd4a97ef66b: Q1 O2, Q2 O1, Q3 O2, Q4 O1; design notes a-c)
+- 2026-12-02T04:53:46Z note — design: task task_1c5cff4fc4d7, A dispatch ctx_244dc93d4e78, terminal term_1026b644-c49a-4a99-9f0e-9fe78f7c3674
+- 2026-12-02T05:02:17Z note — design review: 2 objections (build.yml fake bin line, Windows uploadpack risk + early proof), revision task task_6d83ffaf1ea9 dispatch ctx_b2af0ea937fc
+- 2026-12-02T05:03:55Z gate — ask gate_bc1f83df8461 on task_1c5cff4fc4d7 (status completed): design approval
+- 2026-12-02T05:03:59Z note — design revision done (C10 build.yml line, RK1 + T0); design ask msg_1c7c0906214d pending with RK1 proof-timing pick
+- 2026-12-02T05:04:36Z gate — design approve (foreman msg_1c7c0906214d: RK1 O1; task notes 1-3)
+- 2026-12-02T05:05:47Z note — design approved after RK1/T0 alignment; dag: task task_166ac374aaf2
+- 2026-12-02T05:08:49Z gate — ask gate_9ea5d7f63f28 on task_166ac374aaf2 (status completed): tasks approval
+- 2026-12-02T05:09:18Z gate — tasks approve (foreman msg_b02b4323d247: task 2 note on tests/unit/build-workflow.test.mjs; cleanup per goal)
+- 2026-12-02T05:09:20Z dag-materialized — 5 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_2472ebacad84/dag-map.json)
+- 2026-12-02T05:09:41Z note — DAG materialized; A disposed; spec docs committed 6a63333d; coord 1 dispatched ctx_7366c0059229. Task 2 note (build-workflow.test.mjs pins) to be sent at task 2 dispatch
+- 2026-12-02T05:16:42Z worker_done — coord 1, sha 5cc346db7b1e806229fb2063c3fad793fa9eec89, store two-phase open; R1.7 spawn test retries up to 200x (global counter)
+- 2026-12-02T05:16:43Z verify-minted — coord 1 round 1, task task_6a90b113891d
+- 2026-12-02T05:20:30Z rework-minted — coord 1 round 1, task task_953cec56b27f
+- 2026-12-02T05:23:26Z worker_done — coord 1, sha ba77e371ab216eee8b3d457377dd735cf8d836bc, rework 1: per-thread spawn counter, no retry
+- 2026-12-02T05:23:26Z verify-minted — coord 1 round 2, task task_4d9e1f6735d9
+- 2026-12-02T05:26:29Z note — standards: scratch cleanup rule appended (literal-path rm only) after three blocked rm prompts
+- 2026-12-02T05:26:51Z verdict — coord 1 APPROVE
+- 2026-12-02T05:30:09Z worker_done — coord 2, sha 69679216, fake-upload-pack, held.rs, T0, build.yml line; build-workflow test 9/9 no pin change
+- 2026-12-02T05:30:10Z verify-minted — coord 2 round 1, task task_0341fee60248
+- 2026-12-02T05:34:02Z verdict — coord 2 APPROVE
+- 2026-12-02T05:34:02Z note — coord 2 verifier nit (optional): build.yml fake-upload-pack line sits between the --all-features comment and its cargo test line; fold into closeout review
+- 2026-12-02T05:44:54Z note — coord 3 question: ~150 daemon tests hit 503 pending after start; ruled: fix in task 3 (daemon tests, not held.rs/first_fetch.rs), seed general fixtures via Repo::open, keep sync.rs first-open adoption/failure cases on the new path with poll-until
+- 2026-12-02T06:02:20Z worker_done — coord 3, sha 441bd2a3, engine+api pending slot; daemon fixtures seeded or until_opened; leftovers: LoginBound ownLogins [] on pending bind, fetch error dropped on finish error
+- 2026-12-02T06:02:20Z verify-minted — coord 3 round 1, task task_87962d46f062
+- 2026-12-02T06:14:59Z rework-minted — coord 3 round 1, task task_b9d32f1fd9f4
+- 2026-12-02T06:21:08Z worker_done — coord 4, sha 298f7e7d, T1-T4; r3 add fetch queued behind held r2 (FIFO), not concurrently held
+- 2026-12-02T06:21:08Z verify-minted — coord 4 round 1, task task_a0e53c7fd935
+- 2026-12-02T06:24:23Z verdict — coord 4 APPROVE
+- 2026-12-02T06:24:34Z worker_done — coord 3, sha e7897fe0, rework 1: own logins over Slot::login, finish carries fetch error
+- 2026-12-02T06:24:34Z verify-minted — coord 3 round 2, task task_8fb3aa5800fd
+- 2026-12-02T06:24:42Z note — coord 5 (evidence) held until coord 3 rework verify approves, so evidence runs on final code
+- 2026-12-02T06:37:28Z verdict — coord 3 APPROVE
+- 2026-12-02T06:37:28Z note — coord 3 approved (e7897fe0). For closeout review: verifier note 3, a failed first fold leaves the pending login in the in-memory own set until the next rescan. Standards: rebuild fake bins and pernix after cargo clean
+- 2026-12-02T06:48:24Z note — coord 5: red-on-main overlay approved with seed loop (first_jobs/fold_first) removed in scratch clone only, diff recorded in evidence.md
+- 2026-12-02T06:51:35Z worker_done — coord 5, sha 4c6a9804, evidence.md: store 273, engine 382, daemon 232 green; red on 2068e40f T1/T2 at PROC_WAIT
+- 2026-12-02T06:51:36Z verify-minted — coord 5 round 1, task task_a976a12c6461
+- 2026-12-02T07:01:14Z verdict — coord 5 APPROVE
+- 2026-12-02T07:01:14Z note — coord 5 verifier: first named-test run had ORCA_* set (tests use fake Orca); full-suite rerun scrubbed
+- 2026-12-02T07:02:45Z closeout — all 5 coords approved; closeout worker 7f404f32 (set_logins doc); completedAt 2026-12-02T07:02:45Z
+- 2026-12-02T07:04:56Z note — independent review (code-reviewer agent): nothing blocking; 3 nits fixed by rework task task_eb06105084f4 (build.yml placement, union_logins on failed fold, T1 machine assert); FIFO bound and credential-filter change go in PR body
+- 2026-12-02T07:13:21Z note — review fixes 5dfb5f0f approved by C (12-line diff, all gates green per worker); independent review complete
+- 2026-12-02T07:13:56Z gate — ask gate_461374e23588 on task_597426c1ac32 (status completed): PR #58 verdict pending
+- 2026-12-02T07:27:12Z gate — PR #58 review-comments (foreman msg_25b27ee28c6e): pending bind drops default machine, 3 pernix-cli tests red on ubuntu+windows; rework task task_d4c295eb194f, pernix-cli added to local gate
+- 2026-12-02T07:36:38Z note — PR rework: machine default fixed (uncommitted); s2/s4 fail on R3.2 pending create after bind; asked foreman msg_11fd865b6d9e (O1 test waits, O2 CLI login waits, O3 CLI retries)
+- 2026-12-02T07:37:03Z note — foreman msg_11fd865b6d9e O1: bind_and_join waits by poll-until; PR body gets the pending-write user-visible effect
+- 2026-12-02T07:45:21Z note — PR rework: 26 more pernix-cli failures (migrate.rs 25, project.rs 1) hidden behind CI fail-fast, same R3.2 cause; C ruled O1 applies (retry own first write on pending reason, non-mutating wait for reads), full --no-fail-fast workspace run required
+- 2026-12-02T08:08:07Z gate — ask gate_ab3af76a3c6b on task_597426c1ac32 (status completed): PR #58 updated (e2ea246a default machine + CLI fixture waits), verdict pending
