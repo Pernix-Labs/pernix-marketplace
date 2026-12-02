@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-02T19:36:30Z
-updatedAt: 2026-12-02T19:50:00Z
+updatedAt: 2026-12-02T22:30:00Z
 approvedAt: 2026-12-02T19:50:00Z
 ---
 
@@ -25,7 +25,12 @@ Scope: daemon only (`pernix-api`, `pernix-engine` verify, `pernix-model` wire en
 - **Q4 -> accepted (foreman, 2026-12-02, design request-changes).** S3 list as written.
 - **Design request-changes (foreman, 2026-12-02).** Env readability unproven on macOS 27 -> sections "Env readability", "Fallback when env is unreadable", manual case MT-PEER-3. Rest kept (single `seat()` arm, `AgentStateUnknown`, fake-clock freshness).
 
-requirements.md unchanged (approved). Fallback F4 needs a requirement change: Q5.
+- **Q3 -> O1 (foreman + human, 2026-12-02).** RR1 accepted as residual.
+- **Q5 -> O2 (foreman + human, 2026-12-02).** F4 not built: `Unseen` takes the agent path (today's refusal without a claim).
+- **Q6 -> accepted (foreman + human, 2026-12-02).** RR5 accepted; requirements R6.1 lists it.
+- **Pre-PR review C1 (2026-12-02).** An Orca app/host image only marks the peer inside; it never ends the walk. S2/S3 and holder agreement run on every same-uid process up to the walk end (root, boundary, cap), so an agent above a copied `Orca.app` path is still seen. The macOS bundle match stays unanchored: the real `Orca Agents` host runs from a per-user dir, and a hit can only make the verdict stricter.
+
+requirements.md unchanged (approved) except R6.1 RR5 and one Security line (Q6, C1). F4 is not built (Q5 O2).
 
 ## Env readability
 
@@ -69,7 +74,7 @@ Case: pernixd sees no env strings on any process in the chain (caller-side redac
 | F1 | Image/argv (S3) | agent present in chain | Unknown binary, or platform interpreter (`/bin/bash` script): not matched. Cannot remove a matched image from its own chain (RR2 aside). | Kept. Adds agent only (R2.5). |
 | F2 | Peer controlling tty vs Orca's pty for the pane | pane identity | Strong (tty fixed by session), but Orca exposes no pty path, pid or tty: `terminal.list` row has opaque `ptyId` only (`schema.rs`; bundle 1.4.285 has no `shellPid`/`ptyPid`/`ttyName`). Needs a new Orca method (out of scope, D4). | Rejected. Q5 notes O3-style ask to Orca. |
 | F3 | Process start under the Orca pty host (`Orca Agents` image in chain) | inside Orca, not which pane | Not forgeable short of RR2. | Kept (already the `Inside` image rule). Not enough alone. |
-| F4 | Claim's handle names the pane, checked against `terminal.list` + agent rows | pane identity + S1 | Any agent reads plain handles (`orca terminal list`) and sends a claim naming one. Defeated only by S1 (agent's own pane row is irrelevant: claim names another pane) and F1. So F4 security = F1 coverage: known agents refused, unknown or platform-only agents pass as `Human` (RR3 permanent, RR5). Per ER3, no weaker than the env path when no readable holder exists above the peer. | Chosen, gated by Q5. |
+| F4 | Claim's handle names the pane, checked against `terminal.list` + agent rows | pane identity + S1 | Any agent reads plain handles (`orca terminal list`) and sends a claim naming one. Defeated only by S1 (agent's own pane row is irrelevant: claim names another pane) and F1. So F4 security = F1 coverage: known agents refused, unknown or platform-only agents pass as `Human` (RR3 permanent, RR5). Per ER3, no weaker than the env path when no readable holder exists above the peer. | Not built (Q5 O2). |
 
 **F4 rule** (in `seat()`): `Inside { pane: PaneRef::Unseen, agent: false }` + complete claim -> treat the claim's handle as the pane handle -> `pane_state` -> `Plain` -> `Human`, `Agent` -> verify claim, `Unresolved`/`Unknown` -> refuse as for `Env`. No claim -> refuse (today). `Conflict` never falls back.
 
@@ -344,10 +349,10 @@ Requirements R7.2 cases; `*` = red on main.
 
 ## Open questions
 
-1. [ ] **Q3 (human, thread `th_3e7cf06d77`).** RR1 accepted (O1) vs O2 gate. Design is O1; O2 touches only the `Plain -> Human` arm of `seat()`.
+1. [x] **Q3 (human, thread `th_3e7cf06d77`).** RR1 accepted (O1) vs O2 gate. Design is O1; O2 touches only the `Plain -> Human` arm of `seat()`. Resolved: O1.
 2. [x] **Q4. S3 image list.** Accepted (foreman, 2026-12-02).
-3. [ ] **Q5. F4 fallback = requirement change (human).** F4 lets the claim's handle locate the pane when no readable holder exists. Conflicts with requirements Definitions "Peer pane" (first exec-time env holder), D3 and Security "claim headers never yield `Human` by themselves" (F4 still needs host image, no S3, fresh rows, no S1, but the pane comes from the claim). Needed amendment: Definitions "Peer pane" += "or, when no process in the chain has readable env, the complete claim's handle"; D3 and Security note F4. If MT-PEER-3 step 1 shows pernixd caller-blind, F4 also degrades R2.4 (S3 only), R4.3 (Q1 O1 -> O2 in effect) and RR3 (no time bound). O1: amend requirements, keep F4. O2: drop F4 (`Unseen` -> refusal); G1 then holds only where pernixd reads the peer's env (expected per measurement). Recommendation: run MT-PEER-3 first; step 1 refused -> O2 (F4 unused in practice, smaller change); step 1 passes -> O1.
-4. [ ] **Q6. RR5 (human).** Platform-binary-only agent on macOS 27 passes as `Human` in a plain pane it names. Not in requirements R6.1 list; accepting it extends R6.1 (requirement change, same amendment as Q5).
+3. [x] **Q5. F4 fallback = requirement change (human).** F4 lets the claim's handle locate the pane when no readable holder exists. Conflicts with requirements Definitions "Peer pane" (first exec-time env holder), D3 and Security "claim headers never yield `Human` by themselves" (F4 still needs host image, no S3, fresh rows, no S1, but the pane comes from the claim). Needed amendment: Definitions "Peer pane" += "or, when no process in the chain has readable env, the complete claim's handle"; D3 and Security note F4. If MT-PEER-3 step 1 shows pernixd caller-blind, F4 also degrades R2.4 (S3 only), R4.3 (Q1 O1 -> O2 in effect) and RR3 (no time bound). O1: amend requirements, keep F4. O2: drop F4 (`Unseen` -> refusal); G1 then holds only where pernixd reads the peer's env (expected per measurement). Recommendation: run MT-PEER-3 first; step 1 refused -> O2 (F4 unused in practice, smaller change); step 1 passes -> O1. Resolved: O2, F4 not built.
+4. [x] **Q6. RR5 (human).** Platform-binary-only agent on macOS 27 passes as `Human` in a plain pane it names. Not in requirements R6.1 list; accepting it extends R6.1 (requirement change, same amendment as Q5). Resolved: accepted, R6.1 extended.
 
 ## Links
 

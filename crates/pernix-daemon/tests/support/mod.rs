@@ -662,6 +662,8 @@ impl ProcInfo for OutsidePeer {
 pub struct Hop {
     pub image: &'static str,
     pub env: Option<ExecEnv>,
+    /// Exe path (`Image::path`); `None` = unreadable.
+    pub path: Option<&'static str>,
 }
 
 /// Scripted ancestry of this in-process client: hop 0 is this process, hop `i + 1` the parent
@@ -730,7 +732,7 @@ impl ProcInfo for Chain {
     fn image(&self, pid: u32) -> std::io::Result<Image> {
         self.hop(pid).map(|(h, _)| Image {
             basename: h.image.into(),
-            path: None,
+            path: h.path.map(Into::into),
         })
     }
 }

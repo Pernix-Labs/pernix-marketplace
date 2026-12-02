@@ -17,7 +17,8 @@ pub struct Published {
     /// Per section: its bit and read path at publish.
     pub paths: [(Sections, Path); 9],
     /// Monotonic ms of each section's last good read (`NEVER` = never read). One array shared by
-    /// every publish and written by every `step`, so unchanged reads advance it (R14.5).
+    /// every publish and written by every `step` after its swap, so unchanged reads advance it
+    /// (R14.5) and a read's stamps never land before its rows are current.
     pub fresh: Arc<[AtomicU64; 9]>,
     /// Rebuilt when the terminals, runs or workers section changes.
     pub terms: Arc<TermIndex>,
@@ -40,11 +41,15 @@ impl Published {
                 &snap.workers.rows,
             )),
         };
+        // The shared array is stamped by `step` after the swap, not here: `prev` still serves it.
         let fresh = prev.map_or_else(
-            || Arc::new(std::array::from_fn(|_| AtomicU64::new(NEVER))),
+            || {
+                let f = Arc::new(std::array::from_fn(|_| AtomicU64::new(NEVER)));
+                record(&f, reader, now);
+                f
+            },
             |p| Arc::clone(&p.fresh),
         );
-        record(&fresh, reader, now);
         Published {
             state: reader.state().clone(),
             paths: reader.ages(now).map(|(s, path, _)| (s, path)),
@@ -62,7 +67,7 @@ impl Published {
     pub fn ages(&self, now: u64) -> [(Sections, Path, Option<u64>); 9] {
         std::array::from_fn(|i| {
             let (s, path) = self.paths[i];
-            let t = self.fresh[i].load(Ordering::Relaxed);
+            let t = self.fresh[i].load(Ordering::Acquire);
             (s, path, (t != NEVER).then(|| now.saturating_sub(t)))
         })
     }
@@ -83,7 +88,7 @@ fn record(fresh: &[AtomicU64; 9], reader: &Reader, now: u64) {
     for (f, (_, _, age)) in fresh.iter().zip(reader.ages(now)) {
         f.store(
             age.map_or(NEVER, |a| now.saturating_sub(a)),
-            Ordering::Relaxed,
+            Ordering::Release,
         );
     }
 }
@@ -112,12 +117,7 @@ pub fn step(reader: &mut Reader, shared: &Shared, now: u64) -> u64 {
         reader.read_now(now);
     }
     let t = reader.tick(now);
-    // Unchanged reads do not republish but still refresh the ages.
-    record(
-        &shared.cur.read().unwrap_or_else(|e| e.into_inner()).fresh,
-        reader,
-        now,
-    );
+    let mut notify = false;
     if !t.changed.is_empty() || t.state_changed {
         // A poisoned lock still holds a whole `Arc`: keep publishing.
         let prev = Arc::clone(&*shared.cur.read().unwrap_or_else(|e| e.into_inner()));
@@ -132,9 +132,17 @@ pub fn step(reader: &mut Reader, shared: &Shared, now: u64) -> u64 {
             Sections::AGENTS,
             Sections::CATALOG,
         ];
-        if flipped || watched.iter().any(|&s| t.changed.contains(s)) {
-            shared.orca_changed.notify_one();
-        }
+        notify = flipped || watched.iter().any(|&s| t.changed.contains(s));
+    }
+    // After the swap (M1): a request that sees this read's stamps also sees its rows. Unchanged
+    // reads do not republish but still refresh the ages.
+    record(
+        &shared.cur.read().unwrap_or_else(|e| e.into_inner()).fresh,
+        reader,
+        now,
+    );
+    if notify {
+        shared.orca_changed.notify_one();
     }
     reader.next_due(now)
 }
@@ -146,12 +154,11 @@ mod tests {
     use pernix_orca::{CliEnv, Config, Timeouts};
     use std::time::Duration;
 
-    #[test]
-    fn step_publishes_only_on_change() {
+    fn setup() -> (FakeRuntime, Reader, Shared) {
         let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/orca/1.4.259");
         let fake = FakeRuntime::start(&fixtures);
-        let mut reader = Reader::new(Config {
+        let reader = Reader::new(Config {
             user_data_dir: Some(fake.user_data_dir().to_owned()),
             // Missing CLI: the socket path only, nothing spawned.
             orca_cli: Some(fake.user_data_dir().join("no-orca")),
@@ -171,6 +178,44 @@ mod tests {
             meter: Mutex::new(crate::meter::Meter::new(crate::meter::MIN_GAP_MS).view()),
             scans: OnceLock::new(),
         };
+        (fake, reader, shared)
+    }
+
+    /// M1: building the next publish does not stamp the shared array the served one reads, so a
+    /// request never sees a read's stamps with the rows it replaced; `step` stamps after the swap.
+    #[test]
+    fn stamps_land_after_the_swap() {
+        let (_fake, mut reader, shared) = setup();
+        let served = Arc::clone(&*shared.cur.read().unwrap());
+        let terms = |p: &Published| p.ages(1_000)[1];
+        assert_eq!(terms(&served).2, None);
+
+        reader.read_now(1_000);
+        let t = reader.tick(1_000);
+        assert!(t.changed.contains(Sections::TERMINALS));
+        let next = Published::of(&reader, t.changed, Some(&served), 1_000);
+        assert!(!next.snap.terminals.rows.is_empty());
+        assert_eq!(
+            terms(&served).2,
+            None,
+            "old rows not stamped by the new read"
+        );
+        assert!(served.snap.terminals.rows.is_empty());
+
+        let (_fake, mut reader, shared) = setup();
+        step(&mut reader, &shared, 1_000);
+        let cur = Arc::clone(&*shared.cur.read().unwrap());
+        assert!(!cur.snap.terminals.rows.is_empty());
+        assert_eq!(
+            terms(&cur).2,
+            Some(0),
+            "stamped once the new rows are served"
+        );
+    }
+
+    #[test]
+    fn step_publishes_only_on_change() {
+        let (fake, mut reader, shared) = setup();
         let cur = || Arc::clone(&*shared.cur.read().unwrap());
 
         let before = cur();
