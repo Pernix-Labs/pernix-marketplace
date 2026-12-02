@@ -355,6 +355,9 @@ async fn bind_and_add_hang_daemon_answers() {
         assert_eq!(local_pernix(&d, clone).as_ref(), Some(tip));
         assert_eq!(local_pernix(&d, bare).as_ref(), Some(tip));
     }
+    // The machine bound while pending survives the fold.
+    let cfg = d.scratch.ok(&c2, &["config", "pernix.machine"]);
+    assert_eq!(cfg.trim(), "box-2");
     // Single flight (R1.5): a duplicate first-fetch job queued while pending would have run
     // before the scheduled fetch's fold. The clock never moves, so no further fetch is due.
     assert_eq!((h2.accepted(), h3.accepted()), (2, 2));

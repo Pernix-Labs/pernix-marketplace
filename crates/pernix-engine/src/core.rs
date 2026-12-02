@@ -2430,6 +2430,8 @@ impl Core {
                     s.reports.push(f);
                 }
                 s.reports.push(e);
+                // `bind_login` added the pending slot's login; a failed open must not keep it.
+                self.union_logins();
             }
         }
     }

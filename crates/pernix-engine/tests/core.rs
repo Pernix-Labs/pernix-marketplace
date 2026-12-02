@@ -1343,6 +1343,7 @@ fn failed_first_fetch_and_finish_reports_both() {
         "0000000000000000000000000000000000000000\n",
     )
     .unwrap();
+    assert_eq!(core.own_logins(), [Box::from("alice")]);
     core.fold_first(&key, r, env.clock.now());
     let s = &core.slots()[0];
     assert!(s.repo.is_none() && s.opening.is_none());
@@ -1353,6 +1354,11 @@ fn failed_first_fetch_and_finish_reports_both() {
     );
     assert_eq!(s.reports.iter().count(), 2, "{:?}", s.reports);
     assert!(!s.flight.fetch);
+    assert!(
+        !core.own_logins().iter().any(|l| &**l == "alice"),
+        "{:?}",
+        core.own_logins()
+    );
 }
 
 #[test]
