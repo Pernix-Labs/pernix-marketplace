@@ -407,7 +407,7 @@ fn clone_daemon(tag: &str, bare: &Path, seed: u64, first: bool) -> (Daemon, Path
     let fakes = d.scratch.root.join("fakes");
     std::fs::create_dir_all(&fakes).expect("fakes dir");
     served(&d, &fakes);
-    expect(&d, &fakes, &[], &["repo", "push", REPO, "on"], 0);
+    common::expect_fetched(&d, &fakes, &["repo", "push", REPO, "on"]);
     (d, fakes)
 }
 

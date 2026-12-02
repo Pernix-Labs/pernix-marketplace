@@ -134,6 +134,8 @@ pub struct Opening {
     prep: worktree::Prep,
     crash: Option<CrashPoint>,
     machine: Option<MachineName>,
+    /// `pernix.machine` is set (valid or not), so `ensure_machine` leaves it alone.
+    machine_set: bool,
 }
 
 impl Opening {
@@ -150,16 +152,24 @@ impl Opening {
         &self.prep.login
     }
 
-    /// `pernix.machine` set through `set_machine`.
+    /// `pernix.machine` of this clone; `None` when unset or invalid (DS11).
     pub fn machine(&self) -> Option<MachineName> {
         self.machine
+    }
+
+    /// As `Repo::ensure_machine`, so a pending clone reports its default before the fold (R5.5).
+    pub fn ensure_machine(&mut self, seed: [u8; 2]) -> Result<(), StoreError> {
+        if self.machine_set {
+            return Ok(());
+        }
+        self.set_machine(&default_machine(seed)?)
     }
 
     /// Sets `pernix.machine`, as `Repo::set_machine` (R5.3).
     pub fn set_machine(&mut self, m: &MachineName) -> Result<(), StoreError> {
         let args = ["config", "--local", "pernix.machine", m.as_str()];
         self.git.run(GitOp::Config, &self.paths.main, &args)?;
-        self.machine = Some(*m);
+        (self.machine, self.machine_set) = (Some(*m), true);
         Ok(())
     }
 
@@ -198,6 +208,7 @@ impl Opening {
             prep,
             crash,
             machine: _,
+            machine_set: _,
         } = self;
         let boot = worktree::complete(&git, &mut paths, prep, tip)?;
         Repo::assemble(git, paths, lock, boot, own, policy, crash, now)
@@ -251,13 +262,16 @@ impl Repo {
             git.run(GitOp::Config, &paths.main, &args)?;
             prep.config.user = Some(prep.login.clone());
         }
+        // Invalid-value reports come from the fold's `assemble` read (R5.12).
+        let (machine, machine_set) = read_machine(&git, &paths.main, &mut Vec::new())?;
         Ok(Begin::Fetch(Opening {
             git,
             paths,
             lock,
             prep,
             crash: o.crash_at,
-            machine: None,
+            machine: machine.0,
+            machine_set,
         }))
     }
 
@@ -382,16 +396,7 @@ impl Repo {
         if self.machine_set {
             return Ok(());
         }
-        let os = if cfg!(target_os = "macos") {
-            "mac"
-        } else if cfg!(target_os = "windows") {
-            "win"
-        } else {
-            "linux"
-        };
-        let name = format!("{os}-{:02x}{:02x}", seed[0], seed[1]);
-        let m = parse_machine_name(&name).map_err(|_| StoreError::MachineInvalid)?;
-        self.set_machine(&m)
+        self.set_machine(&default_machine(seed)?)
     }
 
     /// Sets `pernix.machine`; later writes carry it (R5.6). Earlier writes keep theirs.
@@ -1435,6 +1440,19 @@ fn text(out: &[u8]) -> String {
 
 fn os_path(b: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(b).into_owned())
+}
+
+/// Default `<os>-<4 hex>` machine name from `seed` (R5.5).
+fn default_machine(seed: [u8; 2]) -> Result<MachineName, StoreError> {
+    let os = if cfg!(target_os = "macos") {
+        "mac"
+    } else if cfg!(target_os = "windows") {
+        "win"
+    } else {
+        "linux"
+    };
+    let name = format!("{os}-{:02x}{:02x}", seed[0], seed[1]);
+    parse_machine_name(&name).map_err(|_| StoreError::MachineInvalid)
 }
 
 /// `git config --local pernix.machine` -> (name, set). Invalid -> `None` + `MachineInvalid`

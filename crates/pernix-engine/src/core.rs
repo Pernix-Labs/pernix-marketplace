@@ -429,7 +429,13 @@ fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -
     }
     match Repo::begin(&o, cfg.clock.now()) {
         Ok(Begin::Open(repo, reports)) => opened(cfg, &mut slot, repo, reports),
-        Ok(Begin::Fetch(op)) => {
+        Ok(Begin::Fetch(mut op)) => {
+            // Same default as `opened`, before the fold, so a pending bind reports it (R5.1).
+            if op.machine().is_none()
+                && let Err(e) = op.ensure_machine(seed(cfg))
+            {
+                slot.reports.push(e);
+            }
             slot.opening = Some(op);
             slot.state = RepoState::LocalCommitsOnly;
         }
@@ -445,14 +451,19 @@ fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -
 fn opened(cfg: &Config, slot: &mut Slot, mut repo: Repo, reports: Vec<StoreError>) {
     reports.into_iter().for_each(|r| slot.reports.push(r));
     // Default `<os>-<4 hex>` once per clone (R5.5); a failed write leaves it unset.
-    if repo.machine().is_none() {
-        let mut seed = [0u8; 2];
-        cfg.entropy.fill(&mut seed);
-        if let Err(e) = repo.ensure_machine(seed) {
-            slot.reports.push(e);
-        }
+    if repo.machine().is_none()
+        && let Err(e) = repo.ensure_machine(seed(cfg))
+    {
+        slot.reports.push(e);
     }
     slot.repo = Some(repo);
+}
+
+/// Two entropy bytes for a default machine name (R5.5).
+fn seed(cfg: &Config) -> [u8; 2] {
+    let mut seed = [0u8; 2];
+    cfg.entropy.fill(&mut seed);
+    seed
 }
 
 /// Slot state of an open error (R12, R15.2).

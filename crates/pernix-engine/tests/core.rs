@@ -1274,6 +1274,40 @@ fn first_fetch_folds_once_across_remove_and_readd() {
     assert_eq!(entries(&core), Some(1));
 }
 
+/// R5.1, R2.3: a pending bind without a machine sets and reports the default; the fold keeps it.
+#[test]
+fn pending_bind_reports_the_default_machine() {
+    let env = Env::new();
+    let bare = seeded_remote(&env);
+    let path = env.s.clone(&bare, REPO);
+    let root = Root {
+        orca_id: REPO.into(),
+        path: path.clone(),
+        folder: false,
+        remote: None,
+    };
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &[root], 7);
+    assert_eq!(core.slots()[0].state, RepoState::NeedsLogin);
+    core.bind_login(REPO, "alice", None).unwrap();
+    let s = &core.slots()[0];
+    assert!(s.repo.is_none() && s.opening.is_some());
+    let m = s.machine().expect("default machine while pending");
+    let os = if cfg!(target_os = "macos") {
+        "mac-"
+    } else if cfg!(target_os = "windows") {
+        "win-"
+    } else {
+        "linux-"
+    };
+    assert!(m.as_str().starts_with(os), "{}", m.as_str());
+    let cfg = env.s.ok(&path, &["config", "--local", "pernix.machine"]);
+    assert_eq!(cfg.trim(), m.as_str());
+    first_fetches(&mut core, env.clock.now());
+    let s = &core.slots()[0];
+    assert!(s.repo.is_some(), "{:?}", s.state);
+    assert_eq!(s.machine(), Some(m), "the fold keeps the pending default");
+}
+
 /// R1.5, D1, R3.2, D5: one job per pending slot; pending rows and writes.
 #[test]
 fn pending_slot_queues_once_and_refuses_writes() {

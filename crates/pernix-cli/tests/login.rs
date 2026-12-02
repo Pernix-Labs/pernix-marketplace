@@ -86,11 +86,19 @@ fn bound(d: &Daemon, fakes: &Path, login: &str) -> String {
     )
 }
 
-fn create(d: &Daemon, fakes: &Path, code: i32) {
-    expect(
+/// Binds via `repo login r1`, asserts the printed login and that the repo joined the board.
+fn bind_and_join(d: &Daemon, fakes: &Path, want: &str) {
+    assert_eq!(row(d, fakes)["state"], "needs-login");
+    let before = calls(fakes).len();
+    let out = expect(d, fakes, &[], &["repo", "login", REPO], 0);
+    assert_eq!(out, bound(d, fakes, want));
+    assert!(calls(fakes).len() > before);
+    let r = row(d, fakes);
+    assert_eq!(r["login"], want, "{r}");
+    assert_ne!(r["state"], "needs-login", "{r}");
+    common::expect_fetched(
         d,
         fakes,
-        &[],
         &[
             "item",
             "create",
@@ -103,21 +111,7 @@ fn create(d: &Daemon, fakes: &Path, code: i32) {
             "--repo",
             REPO,
         ],
-        code,
     );
-}
-
-/// Binds via `repo login r1`, asserts the printed login and that the repo joined the board.
-fn bind_and_join(d: &Daemon, fakes: &Path, want: &str) {
-    assert_eq!(row(d, fakes)["state"], "needs-login");
-    let before = calls(fakes).len();
-    let out = expect(d, fakes, &[], &["repo", "login", REPO], 0);
-    assert_eq!(out, bound(d, fakes, want));
-    assert!(calls(fakes).len() > before);
-    let r = row(d, fakes);
-    assert_eq!(r["login"], want, "{r}");
-    assert_ne!(r["state"], "needs-login", "{r}");
-    create(d, fakes, 0);
     let board: Value =
         serde_json::from_str(&expect(d, fakes, &[], &["--json", "item", "list"], 0)).unwrap();
     assert_eq!(board["entries"][0]["title"], "Joined", "{board}");
