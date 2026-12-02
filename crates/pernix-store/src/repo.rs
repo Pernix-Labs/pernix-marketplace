@@ -164,19 +164,33 @@ impl Opening {
     }
 
     /// Folds the first fetch with local git only: adopt or create, then the rest of `open`.
-    /// Third field: the fetch error, if the fetch failed (R4.1).
+    /// Third field: the fetch error, if the fetch failed (R4.1); an `Err` carries it too (R4.4).
+    #[allow(clippy::type_complexity)]
     pub fn finish(
         self,
         r: FetchResult,
         own_logins: &[&str],
         policy: &dyn PushPolicy,
         now: Millis,
-    ) -> Result<(Repo, Vec<StoreError>, Option<StoreError>), StoreError> {
-        let own = own_logins_valid(own_logins)?;
+    ) -> Result<(Repo, Vec<StoreError>, Option<StoreError>), (StoreError, Option<StoreError>)> {
         let (tip, fetch_err) = match r.0 {
             Ok(tip) => (tip, None),
             Err(e) => (None, Some(e)),
         };
+        match self.finish_tip(tip, own_logins, policy, now) {
+            Ok((repo, reports)) => Ok((repo, reports, fetch_err)),
+            Err(e) => Err((e, fetch_err)),
+        }
+    }
+
+    fn finish_tip(
+        self,
+        tip: Option<String>,
+        own_logins: &[&str],
+        policy: &dyn PushPolicy,
+        now: Millis,
+    ) -> Result<(Repo, Vec<StoreError>), StoreError> {
+        let own = own_logins_valid(own_logins)?;
         let Self {
             git,
             mut paths,
@@ -186,8 +200,7 @@ impl Opening {
             machine: _,
         } = self;
         let boot = worktree::complete(&git, &mut paths, prep, tip)?;
-        let (repo, reports) = Repo::assemble(git, paths, lock, boot, own, policy, crash, now)?;
-        Ok((repo, reports, fetch_err))
+        Repo::assemble(git, paths, lock, boot, own, policy, crash, now)
     }
 }
 
@@ -209,7 +222,9 @@ impl Repo {
             Begin::Open(repo, reports) => Ok((repo, reports)),
             Begin::Fetch(op) => {
                 let r = op.job().run();
-                let (repo, reports, _) = op.finish(r, o.own_logins, o.policy, now)?;
+                let (repo, reports, _) = op
+                    .finish(r, o.own_logins, o.policy, now)
+                    .map_err(|(e, _)| e)?;
                 Ok((repo, reports))
             }
         }

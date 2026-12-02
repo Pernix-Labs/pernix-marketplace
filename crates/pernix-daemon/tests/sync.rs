@@ -149,8 +149,7 @@ async fn two_daemons_one_remote() {
         (r["repo"].as_str(), r["login"].as_str()),
         (Some(REPO), Some("bob"))
     );
-    // Current own logins: `bob` joins at the first-fetch fold (R5.1).
-    assert_eq!(r["ownLogins"], json!([]));
+    assert_eq!(r["ownLogins"], json!(["bob"]));
     until_opened(&hb, REPO).await;
     // A writes and pushes.
     let x = create(&ha, "c1", "one-off", "Shared").await;

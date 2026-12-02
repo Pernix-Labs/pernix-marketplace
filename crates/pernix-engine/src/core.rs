@@ -565,14 +565,15 @@ impl Core {
         self.rescan();
     }
 
+    /// Own logins: the file plus every slot's login, open or pending (R5.1).
+    fn union_logins(&mut self) {
+        let logins: Vec<&str> = self.repos.iter().filter_map(Slot::login).collect();
+        self.logins.union(&logins);
+    }
+
     /// Own logins, index scan and warm pass for items without derived data.
     fn rescan(&mut self) {
-        let logins: Vec<&str> = self
-            .repos
-            .iter()
-            .filter_map(|s| s.repo.as_ref().map(Repo::login))
-            .collect();
-        self.logins.union(&logins);
+        self.union_logins();
         let open: Vec<(usize, &Repo)> = self
             .repos
             .iter()
@@ -2247,6 +2248,9 @@ impl Core {
             return Err(CoreError::Store(e.unwrap_or(StoreError::UserUnset)));
         }
         // Pending: no items until the first fold, so no rescan (R5.3).
+        if self.repos[ix].opening.is_some() {
+            self.union_logins();
+        }
         if let Some(op) = self.repos[ix].opening.as_mut() {
             return match &machine {
                 Some(m) => op.set_machine(m).map_err(CoreError::Store),
@@ -2270,7 +2274,7 @@ impl Core {
         let repos: Vec<Box<str>> = self
             .repos
             .iter()
-            .filter_map(|s| s.repo.as_ref().map(|r| r.login().into()))
+            .filter_map(|s| s.login().map(Into::into))
             .collect();
         let repos: Vec<&str> = repos.iter().map(|l| &**l).collect();
         self.logins
@@ -2419,8 +2423,11 @@ impl Core {
                 opened(&self.cfg, s, repo, reports);
                 self.rescan();
             }
-            Err(e) => {
+            Err((e, fetch_err)) => {
                 s.state = open_state(&e);
+                if let Some(f) = fetch_err {
+                    s.reports.push(f);
+                }
                 s.reports.push(e);
             }
         }

@@ -1324,6 +1324,37 @@ fn failed_first_fetch_opens_fetch_failing() {
     create(&mut core, "c1", new_item(ItemType::OneOff, "Offline"));
 }
 
+/// R4.4: a failed first fetch whose finish also fails is `unreadable` and reports both errors.
+#[test]
+fn failed_first_fetch_and_finish_reports_both() {
+    let env = Env::new();
+    let bare = seeded_remote(&env);
+    let root = pending_root(&env, &bare, REPO);
+    let main = root.path.clone();
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &[root], 7);
+    let (job, key) = core.first_jobs().pop().unwrap();
+    std::fs::remove_dir_all(&bare).unwrap();
+    let r = job.run();
+    // A non-empty directory at `refs/heads/pernix` fails the branch write in `finish`.
+    let block = main.join(".git/refs/heads/pernix");
+    std::fs::create_dir_all(&block).unwrap();
+    std::fs::write(
+        block.join("x"),
+        "0000000000000000000000000000000000000000\n",
+    )
+    .unwrap();
+    core.fold_first(&key, r, env.clock.now());
+    let s = &core.slots()[0];
+    assert!(s.repo.is_none() && s.opening.is_none());
+    assert!(
+        matches!(s.state, RepoState::Unreadable { .. }),
+        "{:?}",
+        s.state
+    );
+    assert_eq!(s.reports.iter().count(), 2, "{:?}", s.reports);
+    assert!(!s.flight.fetch);
+}
+
 #[test]
 fn rescan_keeps_seals_verified() {
     let env = Env::new();
