@@ -46,3 +46,7 @@ run: run_7516c6f46bf1
 - 2026-12-02T21:08:58Z note — coord 4 rework 1 6acdfff3; re-verify task_05ef290138e9 dispatched
 - 2026-12-02T21:15:38Z verdict — coord 4 APPROVE
 - 2026-12-02T21:17:09Z closeout — all 5 coords approved; closeout docs dbbb9c57
+- 2026-12-02T21:17:49Z note — rebased onto origin/main e504b43e (P97 merged, clean); local macOS evidence worker and independent review started
+- 2026-12-02T21:21:11Z note — independent review: C1 (macOS host substring /Orca.app/ ends walk, agent alone -> Human) blocking, M1 fresh stamped before swap, m1-m4; review rework dispatched in spec-rr1
+- 2026-12-02T21:25:19Z note — review rework question: C1(b) anchor dropped (O3); after C1(a) a host hit only sets inside, so a loose match is stricter; anchoring would lose the real per-user Orca Agents host
+- 2026-12-02T21:30:49Z note — local macOS evidence at f1d484ed (pre review rework): fmt, clippy, workspace tests 2194 passed 0 failed, tripwires green; web gates not run (corepack pnpm 12.18.0 broken, not repaired; index.db unchanged). Rerun needed after review rework.
