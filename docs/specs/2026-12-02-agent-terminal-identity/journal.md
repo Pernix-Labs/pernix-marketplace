@@ -56,3 +56,6 @@ run: run_7516c6f46bf1
 - 2026-12-02T21:46:59Z gate — ask gate_3f3cfe83e673 on task_3a34c1f5785d (status completed): PR #60 verdict
 - 2026-12-02T21:55:48Z note — PR #60 CI: cargo (ubuntu) failed peer_inside_orca_without_claim_is_refused (agent-state-unknown on CI, test depended on the runner's Orca ancestry); fix worker in spec-ci1
 - 2026-12-02T21:58:58Z note — CI fix 3089b468 merged: peer_inside_orca_without_claim_is_refused serves fake-orca rows; CI panic reproduced under env -i and fixed (16/16 both ways)
+- 2026-12-02T22:21:10Z note — PR #60 CI on ef447682: tests green on ubuntu; cargo deny fails on upstream-yanked pin-project-lite 0.2.18 (lockfile unchanged by branch); web macos cancelled at 15 min; asked foreman O1 lockfile bump here vs O2 fix on main
+- 2026-12-02T22:21:46Z note — foreman O1: lockfile-only pin-project-lite bump on this branch (spec-lock worker); rerun cancelled macOS jobs once after the run ends; verdict ask needs re-review PASS on reworked head, all 10 jobs green, links
+- 2026-12-02T22:23:42Z note — run 46980188805 (ef447682): tests green on all three; cargo ubuntu and macos fail only on cargo deny yanked pin-project-lite; web macos cancelled at 15 min; lockfile bump 99cf067c (0.2.19) merged, deny and pernix-api tests green locally
