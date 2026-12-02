@@ -54,3 +54,5 @@ run: run_7516c6f46bf1
 - 2026-12-02T21:34:24Z note — re-review of 044f5aef: nothing blocking (C1, M1, m1, m2 fixed; C1(b) drop confirmed sound); doc leftovers RR1-RR4 wording and F4 not-built markers sent to worker in spec-df
 - 2026-12-02T21:46:09Z note — local macOS evidence at 044f5aef (+ docs-only 5e899d7c): fmt, clippy, fakes, workspace tests 2197 passed 0 failed 15 ignored, tripwire 4/4; one flake pernix-cli orca_write extra_fields_tolerated_and_other_state_kept (fake killed by signal; file not touched by this branch) passed on rerun and 10 isolated runs; web gates not run (corepack pnpm broken)
 - 2026-12-02T21:46:59Z gate — ask gate_3f3cfe83e673 on task_3a34c1f5785d (status completed): PR #60 verdict
+- 2026-12-02T21:55:48Z note — PR #60 CI: cargo (ubuntu) failed peer_inside_orca_without_claim_is_refused (agent-state-unknown on CI, test depended on the runner's Orca ancestry); fix worker in spec-ci1
+- 2026-12-02T21:58:58Z note — CI fix 3089b468 merged: peer_inside_orca_without_claim_is_refused serves fake-orca rows; CI panic reproduced under env -i and fixed (16/16 both ways)
