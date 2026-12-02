@@ -3,4 +3,4 @@
 /**
  * Why a CLI actor was not verified (R4).
  */
-export type VerifyReason = "no-row" | "pane-mismatch" | "ambiguous-key" | "tab-not-open" | "worktree-mismatch" | "orca-unavailable" | "stale" | { "in-orca-terminal-without-claim": { handle: string | null, } } | "peer-unknown";
+export type VerifyReason = "no-row" | "pane-mismatch" | "ambiguous-key" | "tab-not-open" | "worktree-mismatch" | "orca-unavailable" | "stale" | { "in-orca-terminal-without-claim": { handle: string | null, } } | "peer-unknown" | "agent-state-unknown";

@@ -2015,6 +2015,8 @@ pub enum VerifyReason {
         handle: Option<Handle>,
     },
     PeerUnknown,
+    /// Agent rows not fresh, read failed, Orca unavailable or partial read missing the pane's worktree (R3.2).
+    AgentStateUnknown,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2425,6 +2427,16 @@ mod tests {
             serde_json::to_string(&e).unwrap(),
             r#"{"kind":"not-verified","detail":{"not-verified":{"reason":{"in-orca-terminal-without-claim":{"handle":"term_ab"}},"dataAgeMs":null}},"message":"m"}"#
         );
+        let s = r#"{"kind":"not-verified","detail":{"not-verified":{"reason":"agent-state-unknown","dataAgeMs":3000}},"message":"m"}"#;
+        let e: Error<'_> = serde_json::from_str(s).unwrap();
+        assert_eq!(
+            e.detail,
+            ErrorDetail::NotVerified {
+                reason: VerifyReason::AgentStateUnknown,
+                data_age_ms: Some(3000),
+            }
+        );
+        assert_eq!(serde_json::to_string(&e).unwrap(), s);
         let e = ErrorDetail::ChannelNotAllowed {
             kind: CmdTag::ApproveDoc,
             channel: Channel::CliTerminal,

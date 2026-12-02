@@ -1021,6 +1021,17 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
             if let Some(ms) = data_age_ms {
                 w(writeln!(err, "  data age {}s", ms / 1000))?;
             }
+            if matches!(
+                reason,
+                VerifyReason::AgentStateUnknown
+                    | VerifyReason::InOrcaTerminalWithoutClaim { .. }
+                    | VerifyReason::PeerUnknown
+            ) {
+                w(writeln!(
+                    err,
+                    "  human: use a plain Orca terminal once Orca answers, a terminal outside Orca, or the web UI"
+                ))?;
+            }
         }
         _ => {}
     }
@@ -1154,7 +1165,21 @@ mod tests {
         assert_eq!(error(&mut e, body), Ok(13));
         assert_eq!(
             String::from_utf8(e).unwrap(),
-            "not-verified: m\n  reason: in-orca-terminal-without-claim\n  handle: term_ab\n"
+            "not-verified: m\n  reason: in-orca-terminal-without-claim\n  handle: term_ab\n  human: use a plain Orca terminal once Orca answers, a terminal outside Orca, or the web UI\n"
+        );
+        let body = br#"{"kind":"not-verified","detail":{"not-verified":{"reason":"agent-state-unknown","dataAgeMs":3000}},"message":"m"}"#;
+        let mut e = Vec::new();
+        assert_eq!(error(&mut e, body), Ok(13));
+        assert_eq!(
+            String::from_utf8(e).unwrap(),
+            "not-verified: m\n  reason: agent-state-unknown\n  data age 3s\n  human: use a plain Orca terminal once Orca answers, a terminal outside Orca, or the web UI\n"
+        );
+        let body = br#"{"kind":"not-verified","detail":{"not-verified":{"reason":"peer-unknown","dataAgeMs":null}},"message":"m"}"#;
+        let mut e = Vec::new();
+        assert_eq!(error(&mut e, body), Ok(13));
+        assert_eq!(
+            String::from_utf8(e).unwrap(),
+            "not-verified: m\n  reason: peer-unknown\n  human: use a plain Orca terminal once Orca answers, a terminal outside Orca, or the web UI\n"
         );
     }
 
