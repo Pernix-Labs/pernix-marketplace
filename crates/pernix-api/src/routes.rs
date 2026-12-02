@@ -33,7 +33,7 @@ use pernix_model::{
 use serde::de::DeserializeOwned;
 use tokio::sync::{Notify, mpsc};
 
-use crate::auth::{COOKIE as SESSION_COOKIE, CliToken, OPEN_TTL_MS, OpenTokens, Sessions};
+use crate::auth::{CliToken, OPEN_TTL_MS, OpenTokens, Sessions, cookie_name};
 use crate::auth::{host_ok, origin_ok};
 use crate::errors::ApiError;
 use crate::listen::{ConnInfo, Listener};
@@ -359,8 +359,8 @@ impl FromRequestParts<Conn> for Who {
         let app = &state.app;
         match state.info.listener {
             Listener::Ui => {
-                let id =
-                    session_cookie(&parts.headers).ok_or(ApiError::Auth(AuthReason::NoSession))?;
+                let id = session_cookie(&parts.headers, app.ui_port)
+                    .ok_or(ApiError::Auth(AuthReason::NoSession))?;
                 if lock(&app.sessions).check(id, app.clock.now()) {
                     Ok(Who {
                         actor: Actor::Human,
@@ -454,14 +454,15 @@ impl FromRequestParts<Conn> for AckWho {
     }
 }
 
-fn session_cookie(h: &HeaderMap) -> Option<&str> {
+fn session_cookie(h: &HeaderMap, port: u16) -> Option<&str> {
+    let name = cookie_name(port);
     h.get_all(COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .find_map(|kv| {
             let (k, v) = kv.trim().split_once('=')?;
-            (k == SESSION_COOKIE).then_some(v)
+            (k == name).then_some(v)
         })
 }
 
@@ -689,7 +690,10 @@ async fn session_exchange(
     let id = lock(&app.sessions)
         .create(app.clock.now(), &*app.entropy)
         .map_err(|_| ApiError::Unavailable("sessions"))?;
-    let cookie = format!("{SESSION_COOKIE}={id}; HttpOnly; SameSite=Strict; Path=/");
+    let cookie = format!(
+        "{}={id}; HttpOnly; SameSite=Strict; Path=/",
+        cookie_name(app.ui_port)
+    );
     let mut r = StatusCode::NO_CONTENT.into_response();
     r.headers_mut().insert(
         SET_COOKIE,
@@ -1114,7 +1118,9 @@ async fn events(
         Ok((replay, rx))
     })
     .await?;
-    let cookie = session_cookie(&headers).unwrap_or_default().to_owned();
+    let cookie = session_cookie(&headers, c.app.ui_port)
+        .unwrap_or_default()
+        .to_owned();
     let app = Arc::clone(&c.app);
     let alive = move || lock(&app.sessions).check(&cookie, app.clock.now());
     let mut r = sse::body(replay, rx, Watch::new(&c.app), alive).into_response();

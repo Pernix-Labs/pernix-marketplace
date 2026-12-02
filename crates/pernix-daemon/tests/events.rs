@@ -184,11 +184,12 @@ async fn ring_overflow_and_stalled_subscriber() {
 /// Raw `GET /api/events` on a socket with a tiny receive buffer that is never read.
 async fn stalled_stream(d: &Daemon, session: &str) -> tokio::net::TcpStream {
     let addr = d.running.as_ref().expect("up").ui_addr;
+    let port = addr.port();
     let sock = tokio::net::TcpSocket::new_v4().expect("socket");
     sock.set_recv_buffer_size(1024).expect("rcvbuf");
     let mut s = sock.connect(addr).await.expect("connect");
     let req = format!(
-        "GET /api/events HTTP/1.1\r\nhost: {addr}\r\ncookie: pernix_session={session}\r\n\r\n"
+        "GET /api/events HTTP/1.1\r\nhost: {addr}\r\ncookie: pernix_session_{port}={session}\r\n\r\n"
     );
     s.write_all(req.as_bytes()).await.expect("request");
     s

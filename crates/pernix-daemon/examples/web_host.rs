@@ -2,14 +2,16 @@
 //! real embedded web table over scratch state, fake Orca, one repo and one seeded One-Off item.
 //! CLI peers classify `Human` through the test `outside_peer` seam, so the real `pernix open`
 //! can mint. Prints one JSON line `{"ui","data","item"}`, then runs until stdin closes or 15 min.
+//! An optional first argument seeds the entropy, so a second host mints different sessions.
 
 #[path = "../tests/support/mod.rs"]
 mod support;
 
 use std::io::Read;
+use std::sync::Arc;
 use std::time::Duration;
 
-use support::{Daemon, outside_peer, world};
+use support::{Daemon, SeqEntropy, outside_peer, world};
 
 const HARD_STOP: Duration = Duration::from_secs(15 * 60);
 
@@ -21,6 +23,9 @@ fn main() {
     let mut d = Daemon::new("web-host");
     d.web = &pernix_api::web::EMBEDDED;
     d.procs = Some(outside_peer());
+    if let Some(seed) = std::env::args().nth(1) {
+        d.entropy = Arc::new(SeqEntropy::new(seed.parse().expect("seed: u64")));
+    }
     world::one_repo(&d, "alice", &[]);
     let session = world::seed_session(&d);
     let ui = d.start().ui_addr;

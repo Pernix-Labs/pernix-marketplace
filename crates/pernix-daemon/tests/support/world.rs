@@ -109,8 +109,13 @@ pub fn seed_session(d: &Daemon) -> String {
 
 /// UI client carrying a session cookie (`Human`, channel `ui`).
 pub fn human(d: &Daemon, session: &str) -> Client {
-    d.ui()
-        .header("cookie", &format!("pernix_session={session}"))
+    d.ui().header(
+        "cookie",
+        &format!(
+            "pernix_session_{}={session}",
+            d.running.as_ref().expect("running").ui_addr.port()
+        ),
+    )
 }
 
 /// CLI client with a complete claim for terminal `n` (`cli-terminal`).
@@ -308,7 +313,10 @@ impl Sse {
         tokio::spawn(conn);
         let mut req = hyper::Request::get("/api/events")
             .header("host", addr.to_string())
-            .header("cookie", format!("pernix_session={session}"));
+            .header(
+                "cookie",
+                format!("pernix_session_{}={session}", addr.port()),
+            );
         if let Some(l) = last {
             req = req.header("last-event-id", l);
         }

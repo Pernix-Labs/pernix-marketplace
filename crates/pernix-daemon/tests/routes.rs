@@ -301,11 +301,12 @@ async fn render_over_cap_refused_at_the_cap() {
     let session = support::world::seed_session(&d);
     d.start();
     let addr = d.running.as_ref().expect("running").ui_addr;
+    let port = addr.port();
     let mut s = tokio::net::TcpStream::connect(addr).await.expect("connect");
     let cap = usize::try_from(pernix_api::routes::RENDER_MAX).expect("cap");
     // Declares 1 MiB, sends one byte past the cap, then waits.
     let req = format!(
-        "POST /api/render HTTP/1.1\r\nHost: {addr}\r\nCookie: pernix_session={session}\r\n\
+        "POST /api/render HTTP/1.1\r\nHost: {addr}\r\nCookie: pernix_session_{port}={session}\r\n\
          Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
         1 << 20,
         "x".repeat(cap + 1)
