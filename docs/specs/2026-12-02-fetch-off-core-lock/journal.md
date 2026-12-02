@@ -16,3 +16,33 @@ run: run_2472ebacad84
 - 2026-12-02T05:08:49Z gate — ask gate_9ea5d7f63f28 on task_166ac374aaf2 (status completed): tasks approval
 - 2026-12-02T05:09:18Z gate — tasks approve (foreman msg_b02b4323d247: task 2 note on tests/unit/build-workflow.test.mjs; cleanup per goal)
 - 2026-12-02T05:09:20Z dag-materialized — 5 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_2472ebacad84/dag-map.json)
+- 2026-12-02T05:09:41Z note — DAG materialized; A disposed; spec docs committed 6a63333d; coord 1 dispatched ctx_7366c0059229. Task 2 note (build-workflow.test.mjs pins) to be sent at task 2 dispatch
+- 2026-12-02T05:16:42Z worker_done — coord 1, sha 5cc346db7b1e806229fb2063c3fad793fa9eec89, store two-phase open; R1.7 spawn test retries up to 200x (global counter)
+- 2026-12-02T05:16:43Z verify-minted — coord 1 round 1, task task_6a90b113891d
+- 2026-12-02T05:20:30Z rework-minted — coord 1 round 1, task task_953cec56b27f
+- 2026-12-02T05:23:26Z worker_done — coord 1, sha ba77e371ab216eee8b3d457377dd735cf8d836bc, rework 1: per-thread spawn counter, no retry
+- 2026-12-02T05:23:26Z verify-minted — coord 1 round 2, task task_4d9e1f6735d9
+- 2026-12-02T05:26:29Z note — standards: scratch cleanup rule appended (literal-path rm only) after three blocked rm prompts
+- 2026-12-02T05:26:51Z verdict — coord 1 APPROVE
+- 2026-12-02T05:30:09Z worker_done — coord 2, sha 69679216, fake-upload-pack, held.rs, T0, build.yml line; build-workflow test 9/9 no pin change
+- 2026-12-02T05:30:10Z verify-minted — coord 2 round 1, task task_0341fee60248
+- 2026-12-02T05:34:02Z verdict — coord 2 APPROVE
+- 2026-12-02T05:34:02Z note — coord 2 verifier nit (optional): build.yml fake-upload-pack line sits between the --all-features comment and its cargo test line; fold into closeout review
+- 2026-12-02T05:44:54Z note — coord 3 question: ~150 daemon tests hit 503 pending after start; ruled: fix in task 3 (daemon tests, not held.rs/first_fetch.rs), seed general fixtures via Repo::open, keep sync.rs first-open adoption/failure cases on the new path with poll-until
+- 2026-12-02T06:02:20Z worker_done — coord 3, sha 441bd2a3, engine+api pending slot; daemon fixtures seeded or until_opened; leftovers: LoginBound ownLogins [] on pending bind, fetch error dropped on finish error
+- 2026-12-02T06:02:20Z verify-minted — coord 3 round 1, task task_87962d46f062
+- 2026-12-02T06:14:59Z rework-minted — coord 3 round 1, task task_b9d32f1fd9f4
+- 2026-12-02T06:21:08Z worker_done — coord 4, sha 298f7e7d, T1-T4; r3 add fetch queued behind held r2 (FIFO), not concurrently held
+- 2026-12-02T06:21:08Z verify-minted — coord 4 round 1, task task_a0e53c7fd935
+- 2026-12-02T06:24:23Z verdict — coord 4 APPROVE
+- 2026-12-02T06:24:34Z worker_done — coord 3, sha e7897fe0, rework 1: own logins over Slot::login, finish carries fetch error
+- 2026-12-02T06:24:34Z verify-minted — coord 3 round 2, task task_8fb3aa5800fd
+- 2026-12-02T06:24:42Z note — coord 5 (evidence) held until coord 3 rework verify approves, so evidence runs on final code
+- 2026-12-02T06:37:28Z verdict — coord 3 APPROVE
+- 2026-12-02T06:37:28Z note — coord 3 approved (e7897fe0). For closeout review: verifier note 3, a failed first fold leaves the pending login in the in-memory own set until the next rescan. Standards: rebuild fake bins and pernix after cargo clean
+- 2026-12-02T06:48:24Z note — coord 5: red-on-main overlay approved with seed loop (first_jobs/fold_first) removed in scratch clone only, diff recorded in evidence.md
+- 2026-12-02T06:51:35Z worker_done — coord 5, sha 4c6a9804, evidence.md: store 273, engine 382, daemon 232 green; red on 2068e40f T1/T2 at PROC_WAIT
+- 2026-12-02T06:51:36Z verify-minted — coord 5 round 1, task task_a976a12c6461
+- 2026-12-02T07:01:14Z verdict — coord 5 APPROVE
+- 2026-12-02T07:01:14Z note — coord 5 verifier: first named-test run had ORCA_* set (tests use fake Orca); full-suite rerun scrubbed
+- 2026-12-02T07:02:45Z closeout — all 5 coords approved; closeout worker 7f404f32 (set_logins doc); completedAt 2026-12-02T07:02:45Z
