@@ -15,14 +15,14 @@ async function load(page: Page, go: () => Promise<unknown>): Promise<void> {
 
 /** Moves through the root pages in-app, then loads and reloads deep links. */
 async function walk(page: Page): Promise<void> {
-  const nav = page.getByRole("navigation").first();
+  const nav = page.getByRole("navigation", { name: "Main" });
   for (const [name, title] of [
     ["Needs you", "Needs you"],
     ["Project", "Project"],
     ["System", "System status"],
     ["Board", "Board"],
   ]) {
-    await nav.getByRole("link", { name, exact: true }).first().click();
+    await nav.getByRole("link", { name, exact: true }).click();
     await expect(page).toHaveTitle(`${title} · Pernix`);
   }
   for (const path of [`/items/${item()}`, `/items/${item()}/threads`, "/system", "/board"]) {
