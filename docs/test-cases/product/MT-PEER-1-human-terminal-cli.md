@@ -20,12 +20,12 @@
    cargo test -p pernix-api --test peer_live -- --ignored --exact peer_live_chain --nocapture
    ```
 
-2. Read the printed chain (one `pid uid basename orca_env` line per ancestor) and the final `verdict:` line.
+2. Read the printed chain (one `pid uid basename exec_env` line per ancestor) and the final `verdict:` line.
 
 ## Expected
 
 - The chain reaches `login` with uid 0 and shows no Orca process.
-- Every `orca_env` value is `false` (or an error on root-owned processes).
+- No `exec_env` value carries `handle=` (values are `hidden`, `readable`, or an error on root-owned processes).
 - The last line is `verdict: Outside`.
 
 Any other verdict (`Inside`, `Unknown`) fails the case: a human CLI caller would be refused `NotVerified` instead of acting as `Human` with channel `cli-human`.

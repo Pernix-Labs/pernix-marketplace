@@ -400,8 +400,9 @@ async fn peer_child() {
     println!("PEER_REPLY {} {}", r.status, text(&r));
 }
 
-/// Peer inside an Orca terminal (env on an intermediate parent), claim absent or stripped:
-/// `NotVerified`, never `Human` (R4.10). Windows reads images, not env: unix only.
+/// Peer inside an Orca terminal (env on an intermediate parent) whose handle is not in
+/// `terminal.list`, claim absent or partial: `NotVerified`, not `Human` (agent-terminal-identity
+/// R3.4). Windows reads images, not env: unix only.
 #[cfg(unix)]
 #[tokio::test(flavor = "current_thread")]
 async fn peer_inside_orca_without_claim_is_refused() {
