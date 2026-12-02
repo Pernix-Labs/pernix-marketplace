@@ -1499,23 +1499,14 @@ mod tests {
         let bare = s.bare("remote.git");
         let dir = s.clone(&bare, "c");
         drop(Repo::open(&opts(&s, &dir, Some("alice")), Millis(1)).unwrap()); // local `pernix` now
-        // The counter is global and parallel tests only add to it: retry until one pair agrees,
-        // which a quiet window gives when the true counts are equal.
-        let mut seen = Vec::new();
-        for _ in 0..200 {
-            let before = crate::git::spawns();
-            drop(Repo::open(&opts(&s, &dir, None), Millis(2)).unwrap());
-            let by_open = crate::git::spawns() - before;
-            let before = crate::git::spawns();
-            let b = Repo::begin(&opts(&s, &dir, None), Millis(2)).unwrap();
-            let by_begin = crate::git::spawns() - before;
-            assert!(matches!(b, Begin::Open(..)), "{b:?}");
-            if by_begin == by_open {
-                return;
-            }
-            seen.push((by_open, by_begin));
-        }
-        panic!("begin and open never spawned the same count: {seen:?}");
+        let before = crate::git::thread_spawns();
+        drop(Repo::open(&opts(&s, &dir, None), Millis(2)).unwrap());
+        let by_open = crate::git::thread_spawns() - before;
+        let before = crate::git::thread_spawns();
+        let b = Repo::begin(&opts(&s, &dir, None), Millis(2)).unwrap();
+        let by_begin = crate::git::thread_spawns() - before;
+        assert!(matches!(b, Begin::Open(..)), "{b:?}");
+        assert_eq!(by_begin, by_open);
     }
 
     #[test]
