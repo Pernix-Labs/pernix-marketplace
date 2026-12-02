@@ -1,8 +1,29 @@
-//! CLI peer classification by process ancestry, fail closed (DE6, R4.7-R4.11).
+//! CLI peer classification by process ancestry, fail closed (DE6, R4.7-R4.11, amended by
+//! agent-terminal-identity R5).
 //!
-//! Residual risk (R4.11): a process that detaches from its terminal (double fork + `setsid`,
-//! env cleared) or that another service starts outside its chain passes as `Outside`.
+//! Hidden env (ER1): a process with zero env strings (macOS 27 omits envp from
+//! `KERN_PROCARGS2` for Apple platform binaries, an empty Linux `environ`, `env -i`) reads as
+//! `exec_env` `None`. It is neither holder nor non-holder, adds no S2, and is not a read error.
+//!
+//! Residual risks (R4.11, agent-terminal-identity R6), each with the step an agent takes alone.
 //! Verification guards mistakes, not a same-user impersonator.
+//! - **R4.11.** A process that detaches from its terminal (double fork + `setsid`, env cleared)
+//!   or that another service starts outside its chain passes as `Outside`.
+//! - **RR1.** The agent runs `orca terminal send --terminal <plain handle> --text "pernix ..."
+//!   --enter` (or `orca terminal create`, then `send`). The command runs under a plain pane's
+//!   shell and passes as `Human`. Pernix cannot tell typed from injected input. Accepted (Q3 O1).
+//! - **RR2.** Detach (double fork + `setsid` + cleared env, or launchd, `at`, cron, an
+//!   AppleScript Terminal.app window): `Outside`, so `Human`. Unchanged from R4.11.
+//! - **RR3.** An agent binary not in S3, started by hand in a plain pane with no S2, acts as
+//!   `Human` until its first hook row is read (bounded by hook lag + `AGENT_FRESH_MS`).
+//! - **RR4.** A same-user process with debugger rights rewrites an ancestor's env region and
+//!   defeats S2 and the pane mapping. Same class as R4.11.
+//! - **RR5.** An agent whose every process above the peer is an Apple platform binary (a shell
+//!   script agent under `/bin/bash`, `/bin/zsh`, `/usr/bin/perl`; macOS 27) has hidden env and
+//!   no S3 image, so `env ORCA_TERMINAL_HANDLE=<plain handle> pernix ...` passes as `Human` once
+//!   rows show no S1 for that pane. Caught on Linux (env readable). Accepted (Q6, 2026-12-02).
+//!
+//! The security bar "no step an agent takes alone" is not met while RR1 stands (R6.2).
 
 use std::ffi::OsStr;
 use std::io;
@@ -141,7 +162,8 @@ pub enum PeerClass {
 /// env cleared), or that an agent has another service start outside its chain (launchd,
 /// `at`/cron, a Terminal.app window via AppleScript), passes as `Outside`; so does a process
 /// Orca starts outside a terminal; on Windows also a process whose ancestors exited (ppid
-/// reused) or an Orca build under another image name and install dir.
+/// reused) or an Orca build under another image name and install dir. Residual risks RR1-RR5,
+/// the ER1 hidden-env rule and the unmet security bar (R6.2): see the [module docs](self).
 pub fn classify(pid: u32, me: u32, procs: &dyn ProcInfo, hint: &OrcaHint<'_>) -> PeerClass {
     let rules = Rules {
         procs,
