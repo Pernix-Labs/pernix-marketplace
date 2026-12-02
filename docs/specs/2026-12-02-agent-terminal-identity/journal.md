@@ -40,3 +40,8 @@ run: run_7516c6f46bf1
 - 2026-12-02T20:54:17Z verify-minted — coord 4 round 1, task task_354789347579
 - 2026-12-02T20:54:32Z note — verify-5 APPROVE, spec-v5 removed; coord 4 impl 973923b5; verify-4 ctx_c2670e38e6ee asked to rule on R3.4 read_now and the peer/mod.rs:97 rustdoc warning
 - 2026-12-02T21:01:11Z rework-minted — coord 4 round 1, task task_63cf1f040f2e
+- 2026-12-02T21:01:18Z note — verify-4 REJECT (R3.4 read_now on Unresolved, T9 red case, rustdoc argv[1]); rework task_63cf1f040f2e dispatched
+- 2026-12-02T21:08:51Z worker_done — coord 4, sha 6acdfff3, rework 1: read_now on Unresolved, T9 new-terminal case, rustdoc argv[1]
+- 2026-12-02T21:08:51Z verify-minted — coord 4 round 2, task task_05ef290138e9
+- 2026-12-02T21:08:58Z note — coord 4 rework 1 6acdfff3; re-verify task_05ef290138e9 dispatched
+- 2026-12-02T21:15:38Z verdict — coord 4 APPROVE
