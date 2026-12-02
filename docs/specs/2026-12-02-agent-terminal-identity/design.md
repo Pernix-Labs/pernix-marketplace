@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-02T19:36:30Z
-updatedAt: 2026-12-02T22:30:00Z
+updatedAt: 2026-12-02T23:30:00Z
 approvedAt: 2026-12-02T19:50:00Z
 ---
 
@@ -74,9 +74,9 @@ Case: pernixd sees no env strings on any process in the chain (caller-side redac
 | F1 | Image/argv (S3) | agent present in chain | Unknown binary, or platform interpreter (`/bin/bash` script): not matched. Cannot remove a matched image from its own chain (RR2 aside). | Kept. Adds agent only (R2.5). |
 | F2 | Peer controlling tty vs Orca's pty for the pane | pane identity | Strong (tty fixed by session), but Orca exposes no pty path, pid or tty: `terminal.list` row has opaque `ptyId` only (`schema.rs`; bundle 1.4.285 has no `shellPid`/`ptyPid`/`ttyName`). Needs a new Orca method (out of scope, D4). | Rejected. Q5 notes O3-style ask to Orca. |
 | F3 | Process start under the Orca pty host (`Orca Agents` image in chain) | inside Orca, not which pane | Not forgeable short of RR2. | Kept (already the `Inside` image rule). Not enough alone. |
-| F4 | Claim's handle names the pane, checked against `terminal.list` + agent rows | pane identity + S1 | Any agent reads plain handles (`orca terminal list`) and sends a claim naming one. Defeated only by S1 (agent's own pane row is irrelevant: claim names another pane) and F1. So F4 security = F1 coverage: known agents refused, unknown or platform-only agents pass as `Human` (RR3 permanent, RR5). Per ER3, no weaker than the env path when no readable holder exists above the peer. | Not built (Q5 O2). |
+| F4 | Claim's handle names the pane, checked against `terminal.list` + agent rows | pane identity + S1 | Any agent reads plain handles (`orca terminal list`) and sends a claim naming one. Defeated only by S1 (agent's own pane row is irrelevant: claim names another pane) and F1. So F4 security = F1 coverage: known agents refused, unknown or platform-only agents pass as `Human` (RR3 permanent, RR5). Per ER3, no weaker than the env path when no readable holder exists above the peer. | Not built (Q5 O2, 2026-12-02): `PaneRef::Unseen` takes the agent path. |
 
-**F4 rule** (in `seat()`): `Inside { pane: PaneRef::Unseen, agent: false }` + complete claim -> treat the claim's handle as the pane handle -> `pane_state` -> `Plain` -> `Human`, `Agent` -> verify claim, `Unresolved`/`Unknown` -> refuse as for `Env`. No claim -> refuse (today). `Conflict` never falls back.
+**F4 rule** (Not built (Q5 O2, 2026-12-02): `PaneRef::Unseen` takes the agent path.) (in `seat()`): `Inside { pane: PaneRef::Unseen, agent: false }` + complete claim -> treat the claim's handle as the pane handle -> `pane_state` -> `Plain` -> `Human`, `Agent` -> verify claim, `Unresolved`/`Unknown` -> refuse as for `Env`. No claim -> refuse (today). `Conflict` never falls back.
 
 **If pernixd is caller-blind (MT-PEER-3 step 1 fails):** S2 is lost everywhere; R4.3 cannot hold (Q1 O1 degrades to O2); R2.4 env-stripped agent panes resolve by F1 only; RR3 has no time bound for unknown binaries. G1 still met via F4. Q5 asks the human to accept this or keep today's refusal (G1 unmet in that case).
 
