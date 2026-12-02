@@ -25,3 +25,18 @@ run: run_7516c6f46bf1
 - 2026-12-02T20:35:31Z verify-minted — coord 2 round 1, task task_1a15c3ac1039
 - 2026-12-02T20:35:43Z note — coord 2 merged 958cacbe (merge 48432282), worktree removed; verify-2 dispatched; queued: verify-3, coord 5
 - 2026-12-02T20:39:31Z verdict — coord 2 APPROVE
+- 2026-12-02T20:39:50Z worker_done — coord 1, sha e6d50875, wire AgentStateUnknown + CLI way-out line
+- 2026-12-02T20:39:50Z verify-minted — coord 1 round 1, task task_4d6e30722a6d
+- 2026-12-02T20:40:05Z note — coord 2 verify APPROVE; coord 1 merged e6d50875 (merge 8f24de71), worktree removed; coords 4 (current) and 5 (spec-5) dispatched; queued verify-1, verify-3
+- 2026-12-02T20:42:54Z worker_done — coord 5, sha d75f048e, docs amendments, RR1-RR5, MT-PEER-3/4
+- 2026-12-02T20:42:54Z verify-minted — coord 5 round 1, task task_acddab0f3408
+- 2026-12-02T20:43:04Z note — coord 5 merged d75f048e, worktree removed; verify-3 dispatched in its own worktree spec-v3 so task 4's uncommitted edits do not affect its gates; queued verify-1, verify-5
+- 2026-12-02T20:46:16Z verdict — coord 3 APPROVE
+- 2026-12-02T20:46:29Z note — verify-3 APPROVE, spec-v3 removed; verify-1 dispatched in spec-v1
+- 2026-12-02T20:52:27Z verdict — coord 1 APPROVE
+- 2026-12-02T20:52:40Z note — verify-1 APPROVE (local pnpm gates not run: corepack pnpm cache broken, Build pipeline covers web); spec-v1 removed; verify-5 dispatched in spec-v5
+- 2026-12-02T20:54:15Z verdict — coord 5 APPROVE
+- 2026-12-02T20:54:17Z worker_done — coord 4, sha 973923b5, seat + T1-T10; red on main T1, T2, T7, T8b; Unresolved with fresh rows refuses without read_now (design table vs R3.4)
+- 2026-12-02T20:54:17Z verify-minted — coord 4 round 1, task task_354789347579
+- 2026-12-02T20:54:32Z note — verify-5 APPROVE, spec-v5 removed; coord 4 impl 973923b5; verify-4 ctx_c2670e38e6ee asked to rule on R3.4 read_now and the peer/mod.rs:97 rustdoc warning
+- 2026-12-02T21:01:11Z rework-minted — coord 4 round 1, task task_63cf1f040f2e
