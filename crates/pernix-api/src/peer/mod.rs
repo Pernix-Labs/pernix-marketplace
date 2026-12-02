@@ -154,9 +154,9 @@ pub enum PeerClass {
 /// uid. macOS: a foreign-uid ancestor (`/usr/bin/login`) is skipped, not env-read and not
 /// evidence; the walk goes on to launchd. Orca ancestor on macOS: exe path containing
 /// `/Orca.app/` or `/Orca Agents.app/`, else (path unreadable) `p_comm` exactly `Orca` or
-/// `Orca Agents`. The walk goes past `ORCA_TERMINAL_HANDLE` holders up to that Orca image or
-/// the walk end; every readable holder must agree (DA2), S2/S3 are scanned on every same-uid
-/// process on the way (DA3).
+/// `Orca Agents`. The walk goes past `ORCA_TERMINAL_HANDLE` holders and Orca images to the walk
+/// end (root, boundary, cap); every readable holder must agree (DA2), S2/S3 are scanned on every
+/// same-uid process on the way (DA3). An Orca image only marks the peer inside.
 ///
 /// Residual risk (R4.11): a process that detaches from its terminal (double fork + `setsid`,
 /// env cleared), or that an agent has another service start outside its chain (launchd,
@@ -202,7 +202,8 @@ struct Span {
     /// First readable holder's value; `conflict` once another holder disagrees.
     holder: Option<Box<str>>,
     conflict: bool,
-    /// Orca app/host image hit: the span ends there.
+    /// Orca app/host image hit: marks `inside` only, never ends the walk (an agent may sit above
+    /// a copied host image).
     host: bool,
     agent: bool,
 }
@@ -326,13 +327,13 @@ impl Rules<'_> {
         }
     }
 
-    /// Adds one same-uid process to `span`; `Ok(true)` = span end (Orca image, or a read error
-    /// above the first readable holder, which marks `agent`). Read errors at or below the first
-    /// readable holder fail closed.
+    /// Adds one same-uid process to `span`; `Ok(true)` = span end (a read error above the first
+    /// readable holder, which marks `agent`). Read errors at or below the first readable holder
+    /// fail closed.
     fn visit(&self, p: u32, span: &mut Span) -> Result<bool, ()> {
         let above = span.holder.is_some();
         match self.read(p, span) {
-            Ok(host) => Ok(host),
+            Ok(()) => Ok(false),
             Err(()) if above => {
                 span.agent = true;
                 Ok(true)
@@ -341,7 +342,7 @@ impl Rules<'_> {
         }
     }
 
-    fn read(&self, p: u32, span: &mut Span) -> Result<bool, ()> {
+    fn read(&self, p: u32, span: &mut Span) -> Result<(), ()> {
         if !self.windows()
             && let Some(env) = self.procs.exec_env(p).map_err(drop)?
         {
@@ -363,6 +364,9 @@ impl Rules<'_> {
                 img.basename.eq_ignore_ascii_case("Orca.exe")
                     || path.is_some_and(|x| self.under_install_dir(x))
             }
+            // Deliberately loose (not anchored to /Applications): Orca's real terminal host runs
+            // from a per-user dir, and a hit only marks `inside`, never ends the walk, so a copied
+            // bundle path can only make the verdict stricter (C1).
             Plat::Mac => match path {
                 Some(x) => ORCA_BUNDLES.iter().any(|b| x.contains(b)) || self.under_install_dir(x),
                 None => ORCA_COMMS.contains(&&*img.basename),
@@ -370,7 +374,7 @@ impl Rules<'_> {
             Plat::Linux => path.is_some_and(|x| self.under_install_dir(x)),
         };
         span.host |= hit;
-        Ok(hit)
+        Ok(())
     }
 
     /// S3: a known agent executable, or an interpreter running one. Exact, case-sensitive.
@@ -1076,15 +1080,45 @@ mod tests {
         assert_eq!(mac(&t), agent(PaneRef::Conflict));
     }
 
+    /// C1: an Orca image low in the chain does not end the walk; the agent above it counts.
     #[test]
-    fn walk_stops_at_orca_host_image() {
+    fn walk_passes_orca_host_image() {
         let t = Table::new([
             (100, held(p(ME, 101, "pernix"), ENV)),
             (101, host(102)),
             (102, launch(p(ME, 1, "claude"))),
         ]);
-        assert_eq!(mac(&t), inside());
-        assert!(!t.was_read(102), "above the host is never read");
+        assert_eq!(mac(&t), agent(h(ENV)));
+        assert!(t.was_read(102), "above the host is read");
+
+        let t = Table::new([
+            (100, p(ME, 101, "pernix")),
+            (101, host(102)),
+            (102, p(ME, 1, "claude")),
+        ]);
+        assert_eq!(mac(&t), agent(PaneRef::Unseen));
+    }
+
+    /// C1: a peer copied into a fake bundle (`/tmp/x/Orca.app/pernix`, not under `/Applications`
+    /// or the install dir) with a forged plain handle, under an Orca-launched `claude`, is never
+    /// a plain `Inside`. Same with a fake `p_comm` `Orca` and no readable path.
+    #[test]
+    fn fake_bundle_peer_with_agent_above_is_agent() {
+        let mut bundle = held(p(ME, 101, "pernix"), H2);
+        bundle.path = Some("/tmp/x/Orca.app/pernix");
+        let comm = held(p(ME, 101, "Orca"), H2);
+        for peer in [bundle, comm] {
+            let t = Table::new([
+                (100, peer),
+                (101, p(ME, 102, "zsh")),
+                (102, launch(held(p(ME, 103, "claude"), ENV))),
+                (103, p(ME, 104, "zsh")),
+                (104, login(105)),
+                (105, host(1)),
+            ]);
+            assert_eq!(mac(&t), agent(PaneRef::Conflict));
+            assert!(t.was_read(102), "the walk reaches claude");
+        }
     }
 
     #[test]

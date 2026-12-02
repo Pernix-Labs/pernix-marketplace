@@ -456,11 +456,16 @@ mod seat {
                 handle: handle.map(Into::into),
                 launch,
             }),
+            path: None,
         }
     }
 
     fn hidden(image: &'static str) -> Hop {
-        Hop { image, env: None }
+        Hop {
+            image,
+            env: None,
+            path: None,
+        }
     }
 
     /// `pernix` holding pane `n`'s handle under a hidden login shell.
@@ -626,6 +631,61 @@ mod seat {
         // T10: outside Orca, no claim -> `Human` (regression).
         c.set(vec![hop("pernix", None, false)]);
         assert_eq!(acted(&d.cli(), &id, "t10").await, human_cli(), "T10");
+        d.stop();
+    }
+
+    /// C1 and DA2: forged plain handles under a readable agent take the agent path, never
+    /// `Human`: a peer copied into a fake `Orca.app` bundle, a forged peer handle with the real
+    /// agent's handle on `claude` above, and an env-stripped peer under `claude` holding the
+    /// handle and `ORCA_AGENT_LAUNCH`.
+    #[tokio::test(flavor = "current_thread")]
+    async fn forged_handles_take_agent_path() {
+        let (mut d, c, _s, id) = world(
+            "seat-forge",
+            &[("wt-a1", None), ("wt-b2", Some("tab-b2:leaf-b2"))],
+            false,
+            plain(A),
+        )
+        .await;
+        let mut fake = hop("pernix", Some(&handle(A)), false);
+        fake.path = Some("/tmp/x/Orca.app/pernix");
+        let cases = [
+            (
+                "c1",
+                vec![
+                    fake,
+                    hidden("zsh"),
+                    hop("claude", Some(&handle("b2")), true),
+                    hidden("zsh"),
+                ],
+            ),
+            (
+                "da2",
+                vec![
+                    hop("pernix", Some(&handle(A)), false),
+                    hidden("zsh"),
+                    hop("claude", Some(&handle("b2")), false),
+                    hidden("zsh"),
+                ],
+            ),
+            (
+                "strip",
+                vec![
+                    hidden("pernix"),
+                    hidden("zsh"),
+                    hop("claude", Some(&handle("b2")), true),
+                    hidden("zsh"),
+                ],
+            ),
+        ];
+        for (k, hops) in cases {
+            c.set(hops);
+            let v = refused(&d.cli(), &id, k).await;
+            assert!(in_orca(&v), "{k}: {v}");
+            let (actor, ch) = acted(&agent(&d, "b2"), &id, &format!("{k}c")).await;
+            assert_eq!(actor["agent"]["handle"], handle("b2"), "{k}");
+            assert_eq!(ch, "cli-terminal", "{k}");
+        }
         d.stop();
     }
 

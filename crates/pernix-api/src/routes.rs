@@ -18,6 +18,7 @@ use axum::routing::{get, post, put};
 use bytes::Bytes;
 use pernix_engine::events::Since;
 use pernix_engine::orca::{Published, Shared};
+use pernix_engine::pernix_orca::Sections;
 use pernix_engine::verify::{Claim, NotVerified, Pane, pane_state, rows_fresh, verify_claim};
 use pernix_engine::{Clock, Core, CoreError, Entropy};
 use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_model_name};
@@ -512,24 +513,40 @@ async fn verified(app: &App, c: &Claim) -> Result<pernix_model::AgentActor, ApiE
             ..
         }) if !pernix_engine::orca_running(&first.state) => {}
         Err(_) => {
-            read_newer(app, &first).await;
+            read_newer(app).await;
         }
     }
     verify_claim(c, &app.published(), app.clock.mono_ms()).map_err(ApiError::NotVerified)
 }
 
-/// One forced read; waits at most `CLAIM_WAIT` for a `Published` newer than `first`.
-async fn read_newer(app: &App, first: &Arc<Published>) -> Arc<Published> {
-    app.orca.read_now.store(true, Ordering::Release);
-    app.orca.thread.unpark();
+/// One forced read; waits at most `CLAIM_WAIT` for a terminals read stamped at or after the
+/// force point. Unchanged reads do not republish, so a new `Arc` is no sign of a read.
+async fn read_newer(app: &App) -> Arc<Published> {
+    let t_force = force_read(app);
     let t0 = tokio::time::Instant::now();
     loop {
         let p = app.published();
-        if !Arc::ptr_eq(first, &p) || t0.elapsed() >= CLAIM_WAIT {
+        if read_since(&p, t_force) || t0.elapsed() >= CLAIM_WAIT {
             return p;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
+}
+
+/// Asks the Orca thread for one read; returns the force point (`Clock::mono_ms`, the Orca
+/// thread's clock).
+fn force_read(app: &App) -> u64 {
+    let t = app.clock.mono_ms();
+    app.orca.read_now.store(true, Ordering::Release);
+    app.orca.thread.unpark();
+    t
+}
+
+/// A good terminals read stamped at or after `t`.
+fn read_since(p: &Published, t: u64) -> bool {
+    p.ages(t)
+        .iter()
+        .any(|a| a.0 == Sections::TERMINALS && a.2 == Some(0))
 }
 
 const HUMAN_CLI: Who = Who {
@@ -596,12 +613,11 @@ async fn seat(app: &App, peer: Option<u32>, has_claim: bool, t_req: u64) -> Seat
             pane: PaneRef::Env(h),
             agent: false,
         } => {
-            let (mut p, forced) = fresh_rows(app, t_req).await;
-            let mut pane = pane_state(&p, h.as_str(), t_req, app.clock.mono_ms());
+            let (p, forced) = fresh_rows(app, t_req).await;
+            let mut pane = pane_now(app, p, h.as_str(), t_req);
             // R3.4: a handle missing from fresh rows gets one forced read before refusal.
             if pane == Pane::Unresolved && !forced {
-                p = read_newer(app, &p).await;
-                pane = pane_state(&p, h.as_str(), t_req, app.clock.mono_ms());
+                pane = pane_now(app, read_newer(app).await, h.as_str(), t_req);
             }
             match pane {
                 // Q3 O1: RR1 accepted; an O2 gate changes this arm only.
@@ -622,21 +638,34 @@ async fn seat(app: &App, peer: Option<u32>, has_claim: bool, t_req: u64) -> Seat
 }
 
 /// Published view with agent rows fresh for `t_req`, else one forced read and a wait of at most
-/// `CLAIM_WAIT`; Orca not up: no wait (R3.1). `true` when it forced the read.
+/// `CLAIM_WAIT`; Orca not up: no wait (R3.1). `true` only when a read newer than the force ran.
 async fn fresh_rows(app: &App, t_req: u64) -> (Arc<Published>, bool) {
     let p = app.published();
     if rows_fresh(&p, t_req) || !pernix_engine::orca::up(&p.state) {
         return (p, false);
     }
-    app.orca.read_now.store(true, Ordering::Release);
-    app.orca.thread.unpark();
+    let t_force = force_read(app);
     let t0 = tokio::time::Instant::now();
     loop {
         let p = app.published();
         if rows_fresh(&p, t_req) || t0.elapsed() >= CLAIM_WAIT {
-            return (p, true);
+            let forced = read_since(&p, t_force);
+            return (p, forced);
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+/// `pane_state` on `p`, redone on the current view when `p` was replaced meanwhile: the read
+/// stamps are shared by every publish, so they are only trusted with the rows still served (M1).
+fn pane_now(app: &App, mut p: Arc<Published>, handle: &str, t_req: u64) -> Pane {
+    loop {
+        let pane = pane_state(&p, handle, t_req, app.clock.mono_ms());
+        let cur = app.published();
+        if Arc::ptr_eq(&p, &cur) {
+            return pane;
+        }
+        p = cur;
     }
 }
 

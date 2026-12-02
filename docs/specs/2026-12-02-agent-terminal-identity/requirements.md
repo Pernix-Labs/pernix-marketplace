@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-02T19:29:15Z
-updatedAt: 2026-12-02T19:31:45Z
+updatedAt: 2026-12-02T22:30:00Z
 approvedAt: 2026-12-02T19:31:45Z
 ---
 
@@ -137,6 +137,7 @@ Human acts from any terminal they own, agents stay agents. Keeps engine-api G: "
    - **RR2. Detach.** Double fork + `setsid` + env cleared, or launchd/`at`/cron: unchanged from R4.11 (`Outside` -> `Human`).
    - **RR3. Unknown agent binary, hook lag.** An agent not matched by S3, launched by hand (no S2), acts within 2 s before its first hook reaches Orca and Pernix reads it (R3.1, E2).
    - **RR4. Same-user process memory.** A same-user process able to rewrite an ancestor's env region (debugger rights) defeats S2 and the pane mapping. Same class as R4.11.
+   - **RR5. Platform-binary-only agent (macOS 27).** An agent whose every process above the peer is an Apple platform binary has hidden env and no S3 image, so `env ORCA_TERMINAL_HANDLE=<plain handle> pernix ...` passes as `Human` once rows show no S1 for that pane. Accepted (Q6, foreman and human 2026-12-02).
 2. Pernix SHALL NOT claim the security bar "no step an agent takes alone" is met while RR1 stands. Approval of this spec accepts RR1-RR4 or answers Q3.
 
 ### Requirement 7: Tests
@@ -172,6 +173,7 @@ Human acts from any terminal they own, agents stay agents. Keeps engine-api G: "
 - Fail closed: every unknown -> refusal. Only a positive plain-pane verdict yields `Human` inside Orca.
 - Claim headers never yield `Human` by themselves (R1.2).
 - Residual risks RR1-RR4 stated (R6).
+- An Orca app/host image only marks a peer inside Orca and never ends the ancestry walk: S2/S3 and holder agreement cover every same-uid ancestor above it (pre-PR review C1).
 
 ### Reliability
 - Orca down: humans inside Orca refused with a clear message (R3.6); outside-Orca humans and the web UI unaffected.
