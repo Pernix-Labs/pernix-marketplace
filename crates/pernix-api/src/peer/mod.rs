@@ -8,7 +8,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use pernix_engine::verify::TermIndex;
+use pernix_engine::pernix_orca::InstalledAgent;
 use pernix_model::Handle;
 use pernix_model::text::parse_handle;
 
@@ -30,6 +30,16 @@ pub use windows::Os;
 pub const MAX_HOPS: u32 = 64;
 /// The env var that marks an Orca terminal.
 pub const ORCA_ENV: &str = "ORCA_TERMINAL_HANDLE";
+/// Orca agent launch markers (S2): presence of either key marks an agent.
+pub const LAUNCH_ENV: [&str; 2] = ["ORCA_AGENT_LAUNCH", "ORCA_AGENT_LAUNCH_TOKEN"];
+/// Agent executables (S3), plus `OrcaHint::agent_ids` (Orca catalog).
+pub const AGENT_IMAGES: [&str; 4] = ["claude", "codex", "opencode", "agy"];
+/// Interpreters whose argv[1] names the agent (Node-hosted `claude`, `codex`).
+const INTERPRETERS: [&str; 3] = ["node", "bun", "deno"];
+/// Path part of a Node-hosted Claude Code entry script.
+const CLAUDE_PKG: &str = "/@anthropic-ai/claude-code/";
+/// macOS native Claude Code install: the binary is named by its version.
+const CLAUDE_VERSIONS: &str = "/claude/versions/";
 /// The Orca app executable an install dir holds (Windows, Linux).
 const ORCA_APP: &str = if cfg!(windows) { "Orca.exe" } else { "orca" };
 const ORCA_CLI: &str = if cfg!(windows) { "orca.exe" } else { "orca" };
@@ -45,14 +55,47 @@ pub struct Image {
     pub path: Option<Box<str>>,
 }
 
+/// Exec-time env facts of one process.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExecEnv {
+    /// `ORCA_TERMINAL_HANDLE` value when set.
+    pub handle: Option<Box<str>>,
+    /// Any `LAUNCH_ENV` key present (S2).
+    pub launch: bool,
+}
+
 /// Process table reads, no spawn. Scripted in unit tests.
 pub trait ProcInfo {
     fn uid(&self, pid: u32) -> io::Result<u32>;
     fn parent(&self, pid: u32) -> io::Result<Option<u32>>;
-    /// `ORCA_TERMINAL_HANDLE` value when set.
-    fn orca_env(&self, pid: u32) -> io::Result<Option<Box<str>>>;
+    /// Exec-time env: `ORCA_TERMINAL_HANDLE` value, any `LAUNCH_ENV` key present.
+    /// `Ok(None)` = hidden: zero env strings (macOS 27 platform binary, `env -i`), ER1.
+    fn exec_env(&self, pid: u32) -> io::Result<Option<ExecEnv>>;
     fn session_leader(&self, pid: u32) -> io::Result<Option<u32>>;
     fn image(&self, pid: u32) -> io::Result<Image>;
+    /// argv[1]; called only when the image basename is in `INTERPRETERS`.
+    fn arg1(&self, pid: u32) -> io::Result<Option<Box<str>>>;
+}
+
+/// One pass over a process's env strings; `None` when there are none (hidden, ER1).
+#[cfg(unix)]
+fn env_strings<'a>(strings: impl Iterator<Item = &'a [u8]>) -> Option<ExecEnv> {
+    let mut env: Option<ExecEnv> = None;
+    for s in strings {
+        let e = env.get_or_insert_with(ExecEnv::default);
+        let (k, v) = match s.iter().position(|&b| b == b'=') {
+            Some(i) => (&s[..i], Some(&s[i + 1..])),
+            None => (s, None),
+        };
+        if k == ORCA_ENV.as_bytes()
+            && let Some(v) = v
+            && e.handle.is_none()
+        {
+            e.handle = Some(String::from_utf8_lossy(v).into());
+        }
+        e.launch |= LAUNCH_ENV.iter().any(|l| k == l.as_bytes());
+    }
+    env
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,14 +103,28 @@ pub struct OrcaHint<'a> {
     pub install_dir: Option<&'a Path>,
     /// Any `OrcaState` except `Unavailable { DiscoveryMissing | DiscoveryInvalid }`.
     pub running: bool,
+    /// Orca's installed agents: their ids are agent images too (S3).
+    pub agent_ids: &'a [InstalledAgent],
+}
+
+/// The pane a peer inside Orca sits in, from exec-time env.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneRef {
+    /// Value every same-uid readable holder agrees on, parsed.
+    Env(Handle),
+    /// Holder values disagree or malformed; Windows (no env read, NG3). Agent path.
+    Conflict,
+    /// macOS/Linux: inside by image, no readable holder (all hidden).
+    Unseen,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeerClass {
     /// `Human` + `cli-human`.
     Outside,
-    /// `NotVerified(InOrcaTerminalWithoutClaim)`; `handle` when it is in `TermIndex`.
-    Inside { handle: Option<Handle> },
+    /// `agent`: S2 or S3 on any same-uid process in the span, or a read error above the first
+    /// readable holder.
+    Inside { pane: PaneRef, agent: bool },
     /// `NotVerified(PeerUnknown)`.
     Unknown,
 }
@@ -76,24 +133,19 @@ pub enum PeerClass {
 /// uid. macOS: a foreign-uid ancestor (`/usr/bin/login`) is skipped, not env-read and not
 /// evidence; the walk goes on to launchd. Orca ancestor on macOS: exe path containing
 /// `/Orca.app/` or `/Orca Agents.app/`, else (path unreadable) `p_comm` exactly `Orca` or
-/// `Orca Agents`.
+/// `Orca Agents`. The walk goes past `ORCA_TERMINAL_HANDLE` holders up to that Orca image or
+/// the walk end; every readable holder must agree (DA2), S2/S3 are scanned on every same-uid
+/// process on the way (DA3).
 ///
 /// Residual risk (R4.11): a process that detaches from its terminal (double fork + `setsid`,
 /// env cleared), or that an agent has another service start outside its chain (launchd,
 /// `at`/cron, a Terminal.app window via AppleScript), passes as `Outside`; so does a process
 /// Orca starts outside a terminal; on Windows also a process whose ancestors exited (ppid
 /// reused) or an Orca build under another image name and install dir.
-pub fn classify(
-    pid: u32,
-    me: u32,
-    procs: &dyn ProcInfo,
-    hint: &OrcaHint<'_>,
-    terms: &TermIndex,
-) -> PeerClass {
+pub fn classify(pid: u32, me: u32, procs: &dyn ProcInfo, hint: &OrcaHint<'_>) -> PeerClass {
     let rules = Rules {
         procs,
         hint,
-        terms,
         os: if cfg!(windows) {
             Plat::Windows
         } else if cfg!(target_os = "macos") {
@@ -122,10 +174,38 @@ enum Plat {
     Windows,
 }
 
+/// Facts gathered over the span walked so far.
+#[derive(Default)]
+struct Span {
+    /// First readable holder's value; `conflict` once another holder disagrees.
+    holder: Option<Box<str>>,
+    conflict: bool,
+    /// Orca app/host image hit: the span ends there.
+    host: bool,
+    agent: bool,
+}
+
+impl Span {
+    fn inside(&self) -> bool {
+        self.holder.is_some() || self.host
+    }
+
+    fn verdict(&self, os: Plat) -> PeerClass {
+        let pane = match &self.holder {
+            _ if os == Plat::Windows || self.conflict => PaneRef::Conflict,
+            None => PaneRef::Unseen,
+            Some(v) => parse_handle(v).map_or(PaneRef::Conflict, PaneRef::Env),
+        };
+        PeerClass::Inside {
+            pane,
+            agent: self.agent && os != Plat::Windows,
+        }
+    }
+}
+
 struct Rules<'a> {
     procs: &'a dyn ProcInfo,
     hint: &'a OrcaHint<'a>,
-    terms: &'a TermIndex,
     os: Plat,
 }
 
@@ -138,8 +218,9 @@ impl Rules<'_> {
         if !self.windows() && self.procs.uid(pid).map_err(drop)? != me {
             return Err(());
         }
-        if let Some(c) = self.inside(pid)? {
-            return Ok(c);
+        let mut span = Span::default();
+        if self.visit(pid, &mut span)? {
+            return Ok(span.verdict(self.os));
         }
         let mut p = pid;
         let mut end = End::Cap;
@@ -173,12 +254,19 @@ impl Rules<'_> {
                     Err(_) => return Err(()),
                 }
             }
-            if let Some(c) = self.inside(p)? {
-                return Ok(c);
+            if self.visit(p, &mut span)? {
+                return Ok(span.verdict(self.os));
             }
         }
         match end {
-            End::Cap => Err(()), // a chain this long (or a ppid cycle) is not explained
+            // A chain this long (or a ppid cycle) is not explained: above a holder, fail toward
+            // agent (DA3), else closed.
+            End::Cap if span.inside() => {
+                span.agent = true;
+                Ok(span.verdict(self.os))
+            }
+            End::Cap => Err(()),
+            _ if span.inside() => Ok(span.verdict(self.os)),
             End::Boundary => Ok(PeerClass::Outside),
             End::Root if self.windows() => {
                 let blind = self.hint.install_dir.is_none() && self.hint.running;
@@ -188,14 +276,21 @@ impl Rules<'_> {
                     Ok(PeerClass::Outside)
                 }
             }
-            End::Root => self.session(pid, me),
+            End::Root => self.session(pid, me, span),
         }
     }
 
     /// Re-parented peer: Inside rules on a same-uid session leader.
-    fn session(&self, pid: u32, me: u32) -> Verdict {
+    fn session(&self, pid: u32, me: u32, mut span: Span) -> Verdict {
         match self.procs.session_leader(pid).map_err(drop)? {
-            Some(s) if self.same_uid(s, me)? => Ok(self.inside(s)?.unwrap_or(PeerClass::Outside)),
+            Some(s) if self.same_uid(s, me)? => {
+                self.visit(s, &mut span)?;
+                Ok(if span.inside() {
+                    span.verdict(self.os)
+                } else {
+                    PeerClass::Outside
+                })
+            }
             _ => Ok(PeerClass::Outside),
         }
     }
@@ -209,16 +304,37 @@ impl Rules<'_> {
         }
     }
 
-    /// Inside rules on one process; any read failure fails closed.
-    fn inside(&self, p: u32) -> Result<Option<PeerClass>, ()> {
+    /// Adds one same-uid process to `span`; `Ok(true)` = span end (Orca image, or a read error
+    /// above the first readable holder, which marks `agent`). Read errors at or below the first
+    /// readable holder fail closed.
+    fn visit(&self, p: u32, span: &mut Span) -> Result<bool, ()> {
+        let above = span.holder.is_some();
+        match self.read(p, span) {
+            Ok(host) => Ok(host),
+            Err(()) if above => {
+                span.agent = true;
+                Ok(true)
+            }
+            Err(()) => Err(()),
+        }
+    }
+
+    fn read(&self, p: u32, span: &mut Span) -> Result<bool, ()> {
         if !self.windows()
-            && let Some(v) = self.procs.orca_env(p).map_err(drop)?
+            && let Some(env) = self.procs.exec_env(p).map_err(drop)?
         {
-            return Ok(Some(PeerClass::Inside {
-                handle: self.named(&v),
-            }));
+            span.agent |= env.launch;
+            if let Some(v) = env.handle {
+                match &span.holder {
+                    None => span.holder = Some(v),
+                    Some(h) => span.conflict |= *h != v,
+                }
+            }
         }
         let img = self.procs.image(p).map_err(drop)?;
+        if !self.windows() && !span.agent {
+            span.agent = self.agent_image(p, &img)?;
+        }
         let path = img.path.as_deref();
         let hit = match self.os {
             Plat::Windows => {
@@ -231,7 +347,29 @@ impl Rules<'_> {
             },
             Plat::Linux => path.is_some_and(|x| self.under_install_dir(x)),
         };
-        Ok(hit.then_some(PeerClass::Inside { handle: None }))
+        span.host |= hit;
+        Ok(hit)
+    }
+
+    /// S3: a known agent executable, or an interpreter running one. Exact, case-sensitive.
+    fn agent_image(&self, p: u32, img: &Image) -> Result<bool, ()> {
+        let named =
+            |b: &str| AGENT_IMAGES.contains(&b) || self.hint.agent_ids.iter().any(|a| &*a.id == b);
+        if named(&img.basename)
+            || (self.os == Plat::Mac
+                && img
+                    .path
+                    .as_deref()
+                    .is_some_and(|x| x.contains(CLAUDE_VERSIONS)))
+        {
+            return Ok(true);
+        }
+        if !INTERPRETERS.contains(&&*img.basename) {
+            return Ok(false);
+        }
+        Ok(self.procs.arg1(p).map_err(drop)?.is_some_and(|a| {
+            named(a.rsplit('/').next().unwrap_or_default()) || a.contains(CLAUDE_PKG)
+        }))
     }
 
     fn under_install_dir(&self, path: &str) -> bool {
@@ -246,12 +384,6 @@ impl Rules<'_> {
             head == Some(dir)
         };
         same && matches!(path.as_bytes().get(dir.len()), Some(b'/' | b'\\'))
-    }
-
-    /// Only a well-formed handle that `TermIndex` knows is named.
-    fn named(&self, v: &str) -> Option<Handle> {
-        let h = parse_handle(v).ok()?;
-        self.terms.row(v).map(|_| h)
     }
 }
 
@@ -312,9 +444,14 @@ mod tests {
         uid: io::Result<u32>,
         ppid: Option<u32>,
         env: io::Result<Option<&'static str>>,
+        /// `env` is hidden (`exec_env` = `Ok(None)`) when `None` and `launch` is false.
+        launch: bool,
+        arg1: io::Result<Option<&'static str>>,
         sid: Option<u32>,
         base: &'static str,
         path: Option<&'static str>,
+        /// `image` fails with `EPERM`.
+        image_err: bool,
     }
 
     fn p(uid: u32, ppid: u32, base: &'static str) -> P {
@@ -322,9 +459,12 @@ mod tests {
             uid: Ok(uid),
             ppid: Some(ppid),
             env: Ok(None),
+            launch: false,
+            arg1: Ok(None),
             sid: None,
             base,
             path: None,
+            image_err: false,
         }
     }
 
@@ -367,36 +507,41 @@ mod tests {
         fn parent(&self, pid: u32) -> io::Result<Option<u32>> {
             Ok(self.get(pid)?.ppid)
         }
-        fn orca_env(&self, pid: u32) -> io::Result<Option<Box<str>>> {
-            copy(&self.get(pid)?.env).map(|v| v.map(Box::from))
+        fn exec_env(&self, pid: u32) -> io::Result<Option<ExecEnv>> {
+            let r = self.get(pid)?;
+            let handle = copy(&r.env)?;
+            Ok((handle.is_some() || r.launch).then(|| ExecEnv {
+                handle: handle.map(Box::from),
+                launch: r.launch,
+            }))
         }
         fn session_leader(&self, pid: u32) -> io::Result<Option<u32>> {
             Ok(self.get(pid)?.sid)
         }
         fn image(&self, pid: u32) -> io::Result<Image> {
             let r = self.get(pid)?;
+            if r.image_err {
+                return eperm();
+            }
             Ok(Image {
                 basename: r.base.into(),
                 path: r.path.map(Box::from),
             })
+        }
+        fn arg1(&self, pid: u32) -> io::Result<Option<Box<str>>> {
+            copy(&self.get(pid)?.arg1).map(|v| v.map(Box::from))
         }
     }
 
     const HINT: OrcaHint<'static> = OrcaHint {
         install_dir: None,
         running: false,
+        agent_ids: &[],
     };
-    /// Not shaped like a `Handle`, so `TermIndex` is never consulted.
-    const ENV: &str = "set-by-orca";
+    const ENV: &str = "term_ab";
 
     fn run(t: &Table, os: Plat, hint: &OrcaHint<'_>) -> PeerClass {
-        let terms = TermIndex::default();
-        let rules = Rules {
-            procs: t,
-            hint,
-            terms: &terms,
-            os,
-        };
+        let rules = Rules { procs: t, hint, os };
         rules.classify(100, ME).unwrap_or(PeerClass::Unknown)
     }
 
@@ -415,7 +560,23 @@ mod tests {
         v
     }
 
-    const INSIDE: PeerClass = PeerClass::Inside { handle: None };
+    fn h(v: &str) -> PaneRef {
+        PaneRef::Env(parse_handle(v).unwrap())
+    }
+
+    /// Inside by holder `ENV`, no agent hint.
+    fn inside() -> PeerClass {
+        PeerClass::Inside {
+            pane: h(ENV),
+            agent: false,
+        }
+    }
+
+    /// Inside by Orca image only, no readable holder.
+    const UNSEEN: PeerClass = PeerClass::Inside {
+        pane: PaneRef::Unseen,
+        agent: false,
+    };
 
     fn with_env(mut r: P) -> P {
         r.env = Ok(Some(ENV));
@@ -448,7 +609,7 @@ mod tests {
             (101, p(ME, 102, "bash")),
             (102, with_env(p(ME, 1, "zsh"))),
         ]);
-        assert_eq!(unix(&t), INSIDE);
+        assert_eq!(unix(&t), inside());
     }
 
     #[test]
@@ -460,7 +621,7 @@ mod tests {
             (101, p(ME, 102, "zsh")),
             (102, orca),
         ]);
-        assert_eq!(mac(&t), INSIDE);
+        assert_eq!(mac(&t), UNSEEN);
         assert_eq!(
             linux(&t),
             PeerClass::Outside,
@@ -471,8 +632,8 @@ mod tests {
     #[test]
     fn mac_comm_rule_only_when_path_unreadable() {
         for (comm, want) in [
-            ("Orca", INSIDE),
-            ("Orca Agents", INSIDE),
+            ("Orca", UNSEEN),
+            ("Orca Agents", UNSEEN),
             ("Orca Helper", PeerClass::Outside),
             ("orca", PeerClass::Outside),
         ] {
@@ -493,11 +654,13 @@ mod tests {
         let hint = OrcaHint {
             install_dir: Some(Path::new("/opt/Orca")),
             running: true,
+            agent_ids: &[],
         };
-        assert_eq!(run(&t, Plat::Linux, &hint), INSIDE);
+        assert_eq!(run(&t, Plat::Linux, &hint), UNSEEN);
         let sibling = OrcaHint {
             install_dir: Some(Path::new("/opt/Orc")),
             running: true,
+            agent_ids: &[],
         };
         assert_eq!(run(&t, Plat::Linux, &sibling), PeerClass::Outside);
     }
@@ -527,7 +690,7 @@ mod tests {
             (102, login(103)),
             (103, host),
         ]);
-        assert_eq!(mac(&t), INSIDE);
+        assert_eq!(mac(&t), UNSEEN);
         assert_eq!(linux(&t), PeerClass::Outside);
     }
 
@@ -535,7 +698,7 @@ mod tests {
     fn mac_terminal_chain_with_env_on_zsh_is_inside() {
         let mut rows = mac_chain();
         rows[1].1 = with_env(p(ME, 102, "zsh"));
-        assert_eq!(unix(&Table::new(rows)), INSIDE);
+        assert_eq!(unix(&Table::new(rows)), inside());
     }
 
     #[test]
@@ -586,7 +749,7 @@ mod tests {
     #[test]
     fn mac_foreign_uid_is_skipped_and_not_env_read() {
         // `login`'s env is EPERM: reading it would give Unknown.
-        assert_eq!(mac(&above_login_with_env()), INSIDE);
+        assert_eq!(mac(&above_login_with_env()), inside());
     }
 
     #[test]
@@ -650,7 +813,7 @@ mod tests {
         ]);
         assert_eq!(linux(&t), PeerClass::Outside);
         // design.md: macOS skips `p` and walks on, so the Orca ancestor above it still counts.
-        assert_eq!(mac(&t), INSIDE);
+        assert_eq!(mac(&t), inside());
     }
 
     #[test]
@@ -666,7 +829,7 @@ mod tests {
         let mut peer = p(ME, 1, "pernix");
         peer.sid = Some(50);
         let t = Table::new([(100, peer), (50, with_env(p(ME, 1, "zsh")))]);
-        assert_eq!(unix(&t), INSIDE);
+        assert_eq!(unix(&t), inside());
 
         let mut leader = p(ME, 1, "zsh");
         leader.env = eperm();
@@ -688,9 +851,243 @@ mod tests {
     }
 
     #[test]
-    fn known_handle_lookup_skipped_for_malformed_value() {
-        let t = Table::new([(100, with_env(p(ME, 1, "pernix")))]);
-        assert_eq!(unix(&t), PeerClass::Inside { handle: None });
+    fn malformed_holder_value_is_conflict() {
+        let mut peer = p(ME, 1, "pernix");
+        peer.env = Ok(Some("set-by-orca"));
+        let t = Table::new([(100, peer)]);
+        assert_eq!(
+            unix(&t),
+            PeerClass::Inside {
+                pane: PaneRef::Conflict,
+                agent: false
+            }
+        );
+    }
+
+    const H2: &str = "term_cd";
+
+    fn held(mut r: P, v: &'static str) -> P {
+        r.env = Ok(Some(v));
+        r
+    }
+
+    fn launch(mut r: P) -> P {
+        r.launch = true;
+        r
+    }
+
+    /// `Orca Agents` terminal host, the span end on macOS.
+    fn host(ppid: u32) -> P {
+        let mut r = p(ME, ppid, "Orca Agents");
+        r.path = Some("/h/orca/daemon-host/Orca Agents.app/Contents/MacOS/Orca Agents");
+        r
+    }
+
+    /// `pernix(100) -> sh(101) -> mid(102) -> zsh(103) -> login(104, root) -> host(105)`.
+    fn pane(peer: P, mid: P, shell: P) -> Table {
+        Table::new([
+            (100, peer),
+            (101, p(ME, 102, "sh")),
+            (102, mid),
+            (103, shell),
+            (104, login(105)),
+            (105, host(1)),
+        ])
+    }
+
+    fn agent(pane: PaneRef) -> PeerClass {
+        PeerClass::Inside { pane, agent: true }
+    }
+
+    #[test]
+    fn holders_agree_is_env_handle() {
+        let t = pane(
+            held(p(ME, 101, "pernix"), ENV),
+            p(ME, 103, "make"),
+            held(p(ME, 104, "zsh"), ENV),
+        );
+        assert_eq!(mac(&t), inside());
+    }
+
+    #[test]
+    fn forged_lower_holder_is_conflict() {
+        let t = pane(
+            held(p(ME, 101, "pernix"), H2),
+            p(ME, 103, "make"),
+            held(p(ME, 104, "zsh"), ENV),
+        );
+        assert_eq!(
+            mac(&t),
+            PeerClass::Inside {
+                pane: PaneRef::Conflict,
+                agent: false
+            }
+        );
+    }
+
+    #[test]
+    fn launch_marker_anywhere_in_span_is_agent() {
+        let peer = || held(p(ME, 101, "pernix"), ENV);
+        let mid = || p(ME, 103, "make");
+        let shell = || held(p(ME, 104, "zsh"), ENV);
+        for t in [
+            pane(launch(peer()), mid(), shell()),
+            pane(peer(), launch(mid()), shell()),
+            pane(peer(), mid(), launch(shell())),
+        ] {
+            assert_eq!(mac(&t), agent(h(ENV)));
+        }
+    }
+
+    #[test]
+    fn agent_images_are_agent() {
+        let ids = [InstalledAgent {
+            id: "gemini".into(),
+            name: None,
+            is_default: false,
+        }];
+        let hint = OrcaHint {
+            agent_ids: &ids,
+            ..HINT
+        };
+        let node = |a: &'static str| {
+            let mut r = p(ME, 103, "node");
+            r.arg1 = Ok(Some(a));
+            r
+        };
+        let mut native = p(ME, 103, "2.1.0");
+        native.path = Some("/h/.local/share/claude/versions/2.1.0");
+        for mid in [
+            p(ME, 103, "claude"),
+            p(ME, 103, "codex"),
+            p(ME, 103, "opencode"),
+            p(ME, 103, "agy"),
+            p(ME, 103, "gemini"),
+            node("/h/.npm/bin/claude"),
+            node("/h/lib/node_modules/@anthropic-ai/claude-code/cli.js"),
+            native,
+        ] {
+            let base = mid.base;
+            let t = pane(held(p(ME, 101, "pernix"), ENV), mid, p(ME, 104, "zsh"));
+            assert_eq!(run(&t, Plat::Mac, &hint), agent(h(ENV)), "{base}");
+        }
+        for (base, a) in [
+            ("Claude", None),
+            ("claude-x", None),
+            ("node", Some("/h/app/server.js")),
+            ("node", None),
+            ("python3", Some("/h/bin/claude")),
+        ] {
+            let mut mid = p(ME, 103, base);
+            mid.arg1 = Ok(a);
+            let t = pane(held(p(ME, 101, "pernix"), ENV), mid, p(ME, 104, "zsh"));
+            assert_eq!(run(&t, Plat::Mac, &hint), inside(), "{base} {a:?}");
+        }
+        let mut native = p(ME, 1, "2.1.0");
+        native.path = Some("/h/.local/share/claude/versions/2.1.0");
+        let t = Table::new([(100, held(p(ME, 101, "pernix"), ENV)), (101, native)]);
+        assert_eq!(linux(&t), inside(), "versions path rule is macOS only");
+    }
+
+    #[test]
+    fn hints_without_inside_stay_outside() {
+        let t = Table::new([
+            (100, launch(p(ME, 101, "pernix"))),
+            (101, p(ME, 1, "claude")),
+        ]);
+        assert_eq!(unix(&t), PeerClass::Outside);
+    }
+
+    #[test]
+    fn read_error_above_first_holder_is_agent_below_is_unknown() {
+        let peer = || held(p(ME, 101, "pernix"), ENV);
+        let shell = || held(p(ME, 104, "zsh"), ENV);
+        let mut env_err = p(ME, 103, "make");
+        env_err.env = eperm();
+        let mut arg_err = p(ME, 103, "node");
+        arg_err.arg1 = eperm();
+        let mut img_err = p(ME, 103, "make");
+        img_err.image_err = true;
+        for mid in [env_err, arg_err, img_err] {
+            assert_eq!(mac(&pane(peer(), mid, shell())), agent(h(ENV)));
+        }
+
+        // No readable holder below the error.
+        let mut env_err = p(ME, 103, "make");
+        env_err.env = eperm();
+        let t = pane(p(ME, 101, "pernix"), env_err, shell());
+        assert_eq!(mac(&t), PeerClass::Unknown);
+        let mut arg_err = p(ME, 101, "node");
+        arg_err.arg1 = eperm();
+        arg_err.env = Ok(Some(ENV));
+        let t = pane(arg_err, p(ME, 103, "make"), shell());
+        assert_eq!(
+            mac(&t),
+            PeerClass::Unknown,
+            "error on the first holder itself"
+        );
+    }
+
+    #[test]
+    fn hidden_shells_are_skipped() {
+        let t = pane(
+            held(p(ME, 101, "pernix"), ENV),
+            p(ME, 103, "make"),
+            p(ME, 104, "zsh"),
+        );
+        assert_eq!(mac(&t), inside());
+    }
+
+    #[test]
+    fn all_hidden_with_host_image_is_unseen() {
+        let t = pane(p(ME, 101, "pernix"), p(ME, 103, "make"), p(ME, 104, "zsh"));
+        assert_eq!(mac(&t), UNSEEN);
+    }
+
+    #[test]
+    fn forged_peer_under_readable_agent_is_conflict_and_agent() {
+        let t = pane(
+            held(p(ME, 101, "pernix"), H2),
+            held(p(ME, 103, "claude"), ENV),
+            p(ME, 104, "zsh"),
+        );
+        assert_eq!(mac(&t), agent(PaneRef::Conflict));
+    }
+
+    #[test]
+    fn walk_stops_at_orca_host_image() {
+        let t = Table::new([
+            (100, held(p(ME, 101, "pernix"), ENV)),
+            (101, host(102)),
+            (102, launch(p(ME, 1, "claude"))),
+        ]);
+        assert_eq!(mac(&t), inside());
+        assert!(!t.was_read(102), "above the host is never read");
+    }
+
+    #[test]
+    fn hop_cap_above_holder_is_agent() {
+        let t = Table::new([
+            (100, held(p(ME, 101, "pernix"), ENV)),
+            (101, p(ME, 102, "sh")),
+            (102, p(ME, 101, "sh")),
+        ]);
+        assert_eq!(unix(&t), agent(h(ENV)));
+    }
+
+    const WIN: PeerClass = PeerClass::Inside {
+        pane: PaneRef::Conflict,
+        agent: false,
+    };
+
+    #[test]
+    fn windows_inside_is_conflict_never_agent() {
+        let t = Table::new([
+            (100, launch(held(p(ME, 101, "pernix.exe"), ENV))),
+            (101, p(ME, 102, "claude")),
+            (102, p(ME, 0, "Orca.exe")),
+        ]);
+        assert_eq!(win(&t, None, true), WIN);
     }
 
     fn win(t: &Table, install_dir: Option<&Path>, running: bool) -> PeerClass {
@@ -700,6 +1097,7 @@ mod tests {
             &OrcaHint {
                 install_dir,
                 running,
+                agent_ids: &[],
             },
         )
     }
@@ -713,7 +1111,7 @@ mod tests {
             (101, svc),
             (102, p(ME, 0, "ORCA.EXE")),
         ]);
-        assert_eq!(win(&t, None, true), INSIDE);
+        assert_eq!(win(&t, None, true), WIN);
     }
 
     #[test]
@@ -722,7 +1120,7 @@ mod tests {
         host.path = Some(r"C:\Users\u\AppData\Local\Programs\orca\pty-host.exe");
         let t = Table::new([(100, p(ME, 101, "pernix.exe")), (101, host)]);
         let dir = Path::new(r"C:\Users\u\AppData\Local\Programs\Orca");
-        assert_eq!(win(&t, Some(dir), true), INSIDE);
+        assert_eq!(win(&t, Some(dir), true), WIN);
     }
 
     #[test]

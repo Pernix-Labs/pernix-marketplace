@@ -5,7 +5,7 @@ use std::ffi::{CStr, c_int, c_void};
 use std::io;
 use std::ptr;
 
-use super::{Image, ORCA_ENV, ProcInfo};
+use super::{ExecEnv, Image, ProcInfo, env_strings};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Os;
@@ -103,8 +103,8 @@ fn procargs(pid: u32) -> io::Result<Vec<u8>> {
     Ok(buf)
 }
 
-/// The `ORCA_TERMINAL_HANDLE` value from a `KERN_PROCARGS2` buffer.
-fn env_value(buf: &[u8]) -> io::Result<Option<Box<str>>> {
+/// `argc` and the bytes from `argv[0]` on, of a `KERN_PROCARGS2` buffer.
+fn args(buf: &[u8]) -> io::Result<(i32, &[u8])> {
     let bad = || io::Error::from(io::ErrorKind::InvalidData);
     let argc = buf.get(..4).ok_or_else(bad)?;
     let argc = i32::from_ne_bytes(argc.try_into().map_err(|_| bad())?);
@@ -115,15 +115,31 @@ fn env_value(buf: &[u8]) -> io::Result<Option<Box<str>>> {
     let argv = rest
         .get((path_len + 1).next_multiple_of(8)..)
         .ok_or_else(bad)?;
+    Ok((argc, argv))
+}
+
+/// Exec-time env facts from a `KERN_PROCARGS2` buffer; `None` when no env string follows argv.
+fn exec_env_of(buf: &[u8]) -> io::Result<Option<ExecEnv>> {
+    let (argc, argv) = args(buf)?;
     let mut parts = argv.split(|&b| b == 0);
     for _ in 0..argc {
-        parts.next().ok_or_else(bad)?;
+        parts
+            .next()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
     }
-    let key = ORCA_ENV.as_bytes();
-    Ok(parts
-        .take_while(|s| !s.is_empty())
-        .find_map(|s| s.strip_prefix(key)?.strip_prefix(b"="))
-        .map(|v| String::from_utf8_lossy(v).into()))
+    Ok(env_strings(parts.take_while(|s| !s.is_empty())))
+}
+
+/// `argv[1]` from a `KERN_PROCARGS2` buffer.
+fn arg1_of(buf: &[u8]) -> io::Result<Option<Box<str>>> {
+    let (argc, argv) = args(buf)?;
+    if argc < 2 {
+        return Ok(None);
+    }
+    Ok(argv
+        .split(|&b| b == 0)
+        .nth(1)
+        .map(|s| String::from_utf8_lossy(s).into()))
 }
 
 impl ProcInfo for Os {
@@ -133,8 +149,8 @@ impl ProcInfo for Os {
     fn parent(&self, pid: u32) -> io::Result<Option<u32>> {
         Ok(Some(kinfo(pid)?.ppid).filter(|&p| p != 0))
     }
-    fn orca_env(&self, pid: u32) -> io::Result<Option<Box<str>>> {
-        env_value(&procargs(pid)?)
+    fn exec_env(&self, pid: u32) -> io::Result<Option<ExecEnv>> {
+        exec_env_of(&procargs(pid)?)
     }
     fn session_leader(&self, pid: u32) -> io::Result<Option<u32>> {
         // SAFETY: plain syscall on a pid value, no memory passed.
@@ -168,35 +184,67 @@ impl ProcInfo for Os {
             .map_or(comm, Into::into);
         Ok(Image { basename, path })
     }
+    fn arg1(&self, pid: u32) -> io::Result<Option<Box<str>>> {
+        arg1_of(&procargs(pid)?)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn args(argc: i32, tail: &[u8]) -> Vec<u8> {
+    fn buf(argc: i32, tail: &[u8]) -> Vec<u8> {
         let mut buf = argc.to_ne_bytes().to_vec();
         buf.extend_from_slice(tail);
         buf
     }
 
+    fn handle(b: &[u8]) -> Option<Box<str>> {
+        exec_env_of(b).unwrap().unwrap().handle
+    }
+
     #[test]
     fn procargs_env_parse() {
         // "/bin/zsh" + NUL + 7 padding = 16.
-        let buf = args(
+        let b = buf(
             2,
-            b"/bin/zsh\0\0\0\0\0\0\0\0zsh\0-l\0HOME=/h\0ORCA_TERMINAL_HANDLE=term_ab\0\0junk=1\0",
+            b"/bin/zsh\0\0\0\0\0\0\0\0zsh\0-l\0HOME=/h\0ORCA_TERMINAL_HANDLE=term_ab\0ORCA_AGENT_LAUNCH_TOKEN=x\0\0junk=1\0",
         );
-        assert_eq!(env_value(&buf).unwrap().as_deref(), Some("term_ab"));
-        let none = args(1, b"/x\0\0\0\0\0\0x\0ORCA_TERMINAL_HANDLEX=1\0\0");
-        assert_eq!(env_value(&none).unwrap(), None);
-        assert!(env_value(&[1]).is_err());
+        assert_eq!(
+            exec_env_of(&b).unwrap(),
+            Some(ExecEnv {
+                handle: Some("term_ab".into()),
+                launch: true
+            })
+        );
+        let none = buf(
+            1,
+            b"/x\0\0\0\0\0\0x\0ORCA_TERMINAL_HANDLEX=1\0ORCA_AGENT_LAUNCHX=1\0\0",
+        );
+        assert_eq!(exec_env_of(&none).unwrap(), Some(ExecEnv::default()));
+        let launch = buf(1, b"/x\0\0\0\0\0\0x\0ORCA_AGENT_LAUNCH=1\0\0");
+        assert!(exec_env_of(&launch).unwrap().unwrap().launch);
+        assert!(exec_env_of(&[1]).is_err());
+    }
+
+    #[test]
+    fn procargs_argv_only_is_hidden() {
+        // Measured macOS 27 shape for a platform binary: argv, nothing after.
+        let b = buf(2, b"/bin/sleep\0\0\0\0\0\0sleep\x0020\0");
+        assert_eq!(exec_env_of(&b).unwrap(), None);
+        assert_eq!(arg1_of(&b).unwrap().as_deref(), Some("20"));
+        let padded = buf(2, b"/bin/sleep\0\0\0\0\0\0sleep\x0020\0\0\0\0");
+        assert_eq!(exec_env_of(&padded).unwrap(), None);
     }
 
     #[test]
     fn procargs_empty_argv0_keeps_first_env() {
-        let buf = args(1, b"/bin/sleep\0\0\0\0\0\0\0ORCA_TERMINAL_HANDLE=t\0\0");
-        assert_eq!(env_value(&buf).unwrap().as_deref(), Some("t"));
+        let b = buf(1, b"/bin/sleep\0\0\0\0\0\0\0ORCA_TERMINAL_HANDLE=t\0\0");
+        assert_eq!(handle(&b).as_deref(), Some("t"));
+        assert_eq!(arg1_of(&b).unwrap(), None, "argc 1");
+        // "/bin/node" + NUL + 6 padding = 16, then an empty `argv[0]`.
+        let b = buf(2, b"/bin/node\0\0\0\0\0\0\0\0/h/bin/claude\0A=1\0");
+        assert_eq!(arg1_of(&b).unwrap().as_deref(), Some("/h/bin/claude"));
     }
 
     #[test]
@@ -207,7 +255,8 @@ mod tests {
         assert_eq!(Os.uid(me).unwrap(), uid);
         assert!(Os.parent(me).unwrap().is_some());
         assert!(Os.session_leader(me).unwrap().is_some());
-        Os.orca_env(me).unwrap();
+        assert!(Os.exec_env(me).unwrap().is_some(), "own env is readable");
+        Os.arg1(me).unwrap();
         let img = Os.image(me).unwrap();
         assert!(!img.basename.is_empty());
         assert!(img.path.unwrap().ends_with(&*img.basename));

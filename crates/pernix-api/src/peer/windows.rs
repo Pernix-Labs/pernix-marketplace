@@ -19,7 +19,7 @@ use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 
-use super::{Image, ProcInfo};
+use super::{ExecEnv, Image, ProcInfo};
 
 /// Build one per `classify` walk: the first read takes the one Toolhelp snapshot it uses.
 #[derive(Debug, Default)]
@@ -119,7 +119,8 @@ impl ProcInfo for Os {
         let alive = e.ppid != pid && self.rows()?.iter().any(|r| r.pid == e.ppid);
         Ok(alive.then_some(e.ppid))
     }
-    fn orca_env(&self, _pid: u32) -> io::Result<Option<Box<str>>> {
+    /// No env read (NG3); `classify` never calls it on Windows.
+    fn exec_env(&self, _pid: u32) -> io::Result<Option<ExecEnv>> {
         Ok(None)
     }
     fn session_leader(&self, _pid: u32) -> io::Result<Option<u32>> {
@@ -130,6 +131,9 @@ impl ProcInfo for Os {
             basename: self.entry(pid)?.name.clone(),
             path: full_path(pid),
         })
+    }
+    fn arg1(&self, _pid: u32) -> io::Result<Option<Box<str>>> {
+        Ok(None)
     }
 }
 

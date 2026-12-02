@@ -5,7 +5,6 @@
 use std::path::PathBuf;
 
 use pernix_api::peer::{self, OrcaHint, ProcInfo};
-use pernix_engine::verify::TermIndex;
 
 #[test]
 #[ignore = "manual: verdict depends on the terminal it runs in"]
@@ -36,17 +35,23 @@ fn peer_live_chain() {
         let base = os
             .image(pid)
             .map_or_else(|e| format!("err:{:?}", e.kind()), |i| i.basename.into());
-        let env = os.orca_env(pid).map_or_else(
-            |e| format!("err:{:?}", e.kind()),
-            |v| v.is_some().to_string(),
-        );
-        println!("pid {pid} uid {uid} basename {base} orca_env {env}");
+        let env = match os.exec_env(pid) {
+            Err(e) => format!("err:{:?}", e.kind()),
+            Ok(None) => "hidden".into(),
+            Ok(Some(e)) => {
+                let handle = e.handle.map(|h| format!(" handle={h}")).unwrap_or_default();
+                let launch = if e.launch { " launch" } else { "" };
+                format!("readable{handle}{launch}")
+            }
+        };
+        println!("pid {pid} uid {uid} basename {base} exec_env {env}");
         p = os.parent(pid).ok().flatten();
     }
     let hint = OrcaHint {
         install_dir: dir.as_deref(),
         running: true,
+        agent_ids: &[],
     };
-    let verdict = peer::classify(me_pid, me, &os, &hint, &TermIndex::default());
+    let verdict = peer::classify(me_pid, me, &os, &hint);
     println!("verdict: {verdict:?}");
 }

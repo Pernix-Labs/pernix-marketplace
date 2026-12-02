@@ -1,4 +1,4 @@
-//! Real `KERN_PROCARGS2` layout through `Os::orca_env` (macOS). Lives outside `src` because it
+//! Real `KERN_PROCARGS2` layout through `Os::exec_env` (macOS). Lives outside `src` because it
 //! spawns a child; the engine and api sources spawn nothing (`pernix-daemon/tests/nospawn.rs`).
 #![cfg(target_os = "macos")]
 
@@ -37,7 +37,8 @@ fn procargs_live_alignment() {
             .unwrap();
         // Until exec, the child still shows this process's args.
         let got = (0..200).find_map(|_| {
-            if Os.orca_env(child.id()).ok().flatten().as_deref() == Some("term_live") {
+            let env = Os.exec_env(child.id()).ok().flatten();
+            if env.and_then(|e| e.handle).as_deref() == Some("term_live") {
                 return Some(());
             }
             std::thread::sleep(Duration::from_millis(10));

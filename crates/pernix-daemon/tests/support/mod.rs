@@ -22,7 +22,7 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::http::HeaderMap;
 use hyper_util::rt::TokioIo;
-use pernix_api::peer::{Image, ProcInfo};
+use pernix_api::peer::{ExecEnv, Image, ProcInfo};
 use pernix_api::{Opts, Running};
 use pernix_engine::ci::GitHub;
 use pernix_engine::ci::gh::GhCli;
@@ -640,7 +640,10 @@ impl ProcInfo for OutsidePeer {
     fn parent(&self, _: u32) -> std::io::Result<Option<u32>> {
         Ok(None)
     }
-    fn orca_env(&self, _: u32) -> std::io::Result<Option<Box<str>>> {
+    fn exec_env(&self, _: u32) -> std::io::Result<Option<ExecEnv>> {
+        Ok(None)
+    }
+    fn arg1(&self, _: u32) -> std::io::Result<Option<Box<str>>> {
         Ok(None)
     }
     fn session_leader(&self, _: u32) -> std::io::Result<Option<u32>> {
@@ -674,7 +677,10 @@ impl ProcInfo for UnreadablePeer {
     fn parent(&self, _: u32) -> std::io::Result<Option<u32>> {
         eperm()
     }
-    fn orca_env(&self, _: u32) -> std::io::Result<Option<Box<str>>> {
+    fn exec_env(&self, _: u32) -> std::io::Result<Option<ExecEnv>> {
+        eperm()
+    }
+    fn arg1(&self, _: u32) -> std::io::Result<Option<Box<str>>> {
         eperm()
     }
     fn session_leader(&self, _: u32) -> std::io::Result<Option<u32>> {

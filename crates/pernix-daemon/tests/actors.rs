@@ -289,7 +289,10 @@ fn real_readers_consistent_for_own_pid() {
         Some(std::os::unix::process::parent_id())
     );
     assert_eq!(
-        Os.orca_env(me).expect("env").as_deref(),
+        Os.exec_env(me)
+            .expect("env")
+            .and_then(|e| e.handle)
+            .as_deref(),
         std::env::var("ORCA_TERMINAL_HANDLE").ok().as_deref()
     );
     assert!(Os.session_leader(me).expect("sid").is_some());

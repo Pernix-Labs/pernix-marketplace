@@ -38,7 +38,7 @@ use crate::auth::{host_ok, origin_ok};
 use crate::errors::ApiError;
 use crate::listen::{ConnInfo, Listener};
 use crate::markdown::{Cache, Mode};
-use crate::peer::{self, OrcaHint, PeerClass};
+use crate::peer::{self, OrcaHint, PaneRef, PeerClass};
 use crate::{dag, headers, limit, sse, start, upload, watch, web};
 
 /// JSON body cap (design "Routes").
@@ -522,18 +522,26 @@ fn peer_who(app: &App, peer: Option<u32>) -> Result<Who, ApiError> {
     let hint = OrcaHint {
         install_dir: app.install_dir.as_deref(),
         running: pernix_engine::orca_running(&p.state),
+        agent_ids: &p.snap.catalog.rows.agents,
     };
     #[allow(clippy::default_constructed_unit_structs)] // `Os` carries a snapshot cache on Windows.
     let procs: &dyn peer::ProcInfo = match &app.procs {
         Some(p) => &**p,
         None => &peer::Os::default(),
     };
-    match peer::classify(pid, app.me, procs, &hint, &p.terms) {
+    match peer::classify(pid, app.me, procs, &hint) {
         PeerClass::Outside => Ok(Who {
             actor: Actor::Human,
             channel: Channel::CliHuman,
         }),
-        PeerClass::Inside { handle } => refuse(VerifyReason::InOrcaTerminalWithoutClaim { handle }),
+        PeerClass::Inside { pane, .. } => {
+            // Only a handle `TermIndex` knows is named.
+            let handle = match pane {
+                PaneRef::Env(h) => p.terms.row(h.as_str()).map(|_| h),
+                PaneRef::Conflict | PaneRef::Unseen => None,
+            };
+            refuse(VerifyReason::InOrcaTerminalWithoutClaim { handle })
+        }
         PeerClass::Unknown => refuse(VerifyReason::PeerUnknown),
     }
 }
