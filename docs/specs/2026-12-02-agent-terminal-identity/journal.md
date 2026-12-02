@@ -45,3 +45,4 @@ run: run_7516c6f46bf1
 - 2026-12-02T21:08:51Z verify-minted — coord 4 round 2, task task_05ef290138e9
 - 2026-12-02T21:08:58Z note — coord 4 rework 1 6acdfff3; re-verify task_05ef290138e9 dispatched
 - 2026-12-02T21:15:38Z verdict — coord 4 APPROVE
+- 2026-12-02T21:17:09Z closeout — all 5 coords approved; closeout docs dbbb9c57
