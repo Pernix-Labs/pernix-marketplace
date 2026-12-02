@@ -1,0 +1,61 @@
+# Journal: 2026-12-02-agent-terminal-identity
+run: run_7516c6f46bf1
+
+- 2026-12-02T19:24:24Z run-created — run_7516c6f46bf1
+- 2026-12-02T19:24:24Z supervised — task task_8024f3423d47 dispatch ctx_c67afdbed0df
+- 2026-12-02T19:24:52Z note — A dispatched: requirements task task_ca56e0140d1f dispatch ctx_1ade401d3607 terminal term_1702da2c-8340-4ea4-84aa-6689374739fe
+- 2026-12-02T19:31:08Z gate — ask gate_d43c27543c1e on task_ca56e0140d1f (status completed): requirements approval, RR1-RR4, Q1-Q3
+- 2026-12-02T19:31:45Z gate — requirements approve (foreman): Q1 O1 keep S2; Q2 O1 Windows keeps refusal; Q3 with human in thread th_3e7cf06d77, design assumes O1 with human-only decision in one place for O2
+- 2026-12-02T19:32:08Z note — A dispatched: design task task_01d3002fa44e dispatch ctx_d73eb4c11e40 terminal term_771605d0-6e44-41bb-b7ca-bf1dcd737fa9 (old A terminal closed on dispose)
+- 2026-12-02T19:38:50Z gate — ask gate_95b785525fb5 on task_01d3002fa44e (status completed): design approval, Q4 S3 image list
+- 2026-12-02T19:40:19Z gate — design request-changes (foreman): env readability on macOS 27 unproven (KERN_PROCARGS2 showed 0 env vars for shells and children), needs Env readability section, fallback signals with forgery analysis, MT-PEER manual case; Q4 accept S3 list
+- 2026-12-02T19:49:21Z gate — ask gate_4ae8fcce594b on task_1317320b2f5a (status completed): revised design approval, Q5 F4 fallback, Q6 RR5
+- 2026-12-02T19:50:00Z gate — design approve (foreman): Q5 waits on MT-PEER-3 (thread th_ac099167a4; refused->O2 drop F4, status->O1 keep F4); Q3, Q6 wait on human (th_3e7cf06d77); tasks.md to carry F4/T11 and O2-web-confirmation as separate removable tasks; tasks gate held until relay
+- 2026-12-02T19:54:24Z gate — ask gate_9cb08be8a57d on task_1297d91cb00f (status completed): tasks approval, held by foreman until MT-PEER-3, Q3, Q6
+- 2026-12-02T20:19:50Z note — restored phase tasks ca56e0140d1f, 01d3002fa44e, 1317320b2f5a to completed after gate-resolve set them ready
+- 2026-12-02T20:26:23Z note — MT-PEER-3 (human, Terminal.app, released v0.0.1): env ORCA_TERMINAL_HANDLE=probe <installed pernix> system -> not-verified, reason in-orca-terminal-without-claim, exit 13: pernixd reads the caller's env
+- 2026-12-02T20:26:23Z gate — tasks approve (foreman) with deletions: Q5 O2 drop F4, delete task 7; Q3 O1 accept RR1 (human, thread th_3e7cf06d77), delete task 6; Q6 accept RR5, task 5 keeps RR5 as accepted residual; proceed with tasks 1-5
+- 2026-12-02T20:27:35Z gate — tasks.md revised (tasks 6, 7 deleted) and approved per foreman approval
+- 2026-12-02T20:27:40Z dag-materialized — 5 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_7516c6f46bf1/dag-map.json)
+- 2026-12-02T20:28:01Z note — dispatched coord 2 ctx_9966dad10fd3 (spec-2), coord 3 ctx_2dd4cf33b6b2 (spec-3); coord 1 waits for a slot
+- 2026-12-02T20:31:34Z worker_done — coord 3, sha 29155c7a, pane_state/rows_fresh; failed-read case covered only via stale stamp
+- 2026-12-02T20:31:34Z verify-minted — coord 3 round 1, task task_ddce2e0f1e8e
+- 2026-12-02T20:31:44Z note — coord 3 merged 29155c7a, worktree removed; coord 1 dispatched; verify-3 task_ddce2e0f1e8e waits for a slot
+- 2026-12-02T20:35:31Z worker_done — coord 2, sha 958cacbe, peer layer; linux parser tests compiled not run locally
+- 2026-12-02T20:35:31Z verify-minted — coord 2 round 1, task task_1a15c3ac1039
+- 2026-12-02T20:35:43Z note — coord 2 merged 958cacbe (merge 48432282), worktree removed; verify-2 dispatched; queued: verify-3, coord 5
+- 2026-12-02T20:39:31Z verdict — coord 2 APPROVE
+- 2026-12-02T20:39:50Z worker_done — coord 1, sha e6d50875, wire AgentStateUnknown + CLI way-out line
+- 2026-12-02T20:39:50Z verify-minted — coord 1 round 1, task task_4d6e30722a6d
+- 2026-12-02T20:40:05Z note — coord 2 verify APPROVE; coord 1 merged e6d50875 (merge 8f24de71), worktree removed; coords 4 (current) and 5 (spec-5) dispatched; queued verify-1, verify-3
+- 2026-12-02T20:42:54Z worker_done — coord 5, sha d75f048e, docs amendments, RR1-RR5, MT-PEER-3/4
+- 2026-12-02T20:42:54Z verify-minted — coord 5 round 1, task task_acddab0f3408
+- 2026-12-02T20:43:04Z note — coord 5 merged d75f048e, worktree removed; verify-3 dispatched in its own worktree spec-v3 so task 4's uncommitted edits do not affect its gates; queued verify-1, verify-5
+- 2026-12-02T20:46:16Z verdict — coord 3 APPROVE
+- 2026-12-02T20:46:29Z note — verify-3 APPROVE, spec-v3 removed; verify-1 dispatched in spec-v1
+- 2026-12-02T20:52:27Z verdict — coord 1 APPROVE
+- 2026-12-02T20:52:40Z note — verify-1 APPROVE (local pnpm gates not run: corepack pnpm cache broken, Build pipeline covers web); spec-v1 removed; verify-5 dispatched in spec-v5
+- 2026-12-02T20:54:15Z verdict — coord 5 APPROVE
+- 2026-12-02T20:54:17Z worker_done — coord 4, sha 973923b5, seat + T1-T10; red on main T1, T2, T7, T8b; Unresolved with fresh rows refuses without read_now (design table vs R3.4)
+- 2026-12-02T20:54:17Z verify-minted — coord 4 round 1, task task_354789347579
+- 2026-12-02T20:54:32Z note — verify-5 APPROVE, spec-v5 removed; coord 4 impl 973923b5; verify-4 ctx_c2670e38e6ee asked to rule on R3.4 read_now and the peer/mod.rs:97 rustdoc warning
+- 2026-12-02T21:01:11Z rework-minted — coord 4 round 1, task task_63cf1f040f2e
+- 2026-12-02T21:01:18Z note — verify-4 REJECT (R3.4 read_now on Unresolved, T9 red case, rustdoc argv[1]); rework task_63cf1f040f2e dispatched
+- 2026-12-02T21:08:51Z worker_done — coord 4, sha 6acdfff3, rework 1: read_now on Unresolved, T9 new-terminal case, rustdoc argv[1]
+- 2026-12-02T21:08:51Z verify-minted — coord 4 round 2, task task_05ef290138e9
+- 2026-12-02T21:08:58Z note — coord 4 rework 1 6acdfff3; re-verify task_05ef290138e9 dispatched
+- 2026-12-02T21:15:38Z verdict — coord 4 APPROVE
+- 2026-12-02T21:17:09Z closeout — all 5 coords approved; closeout docs dbbb9c57
+- 2026-12-02T21:17:49Z note — rebased onto origin/main e504b43e (P97 merged, clean); local macOS evidence worker and independent review started
+- 2026-12-02T21:21:11Z note — independent review: C1 (macOS host substring /Orca.app/ ends walk, agent alone -> Human) blocking, M1 fresh stamped before swap, m1-m4; review rework dispatched in spec-rr1
+- 2026-12-02T21:25:19Z note — review rework question: C1(b) anchor dropped (O3); after C1(a) a host hit only sets inside, so a loose match is stricter; anchoring would lose the real per-user Orca Agents host
+- 2026-12-02T21:30:49Z note — local macOS evidence at f1d484ed (pre review rework): fmt, clippy, workspace tests 2194 passed 0 failed, tripwires green; web gates not run (corepack pnpm 12.18.0 broken, not repaired; index.db unchanged). Rerun needed after review rework.
+- 2026-12-02T21:33:19Z note — review rework 3ad30482 merged (044f5aef), spec-rr1 removed; re-review and evidence rerun started
+- 2026-12-02T21:34:24Z note — re-review of 044f5aef: nothing blocking (C1, M1, m1, m2 fixed; C1(b) drop confirmed sound); doc leftovers RR1-RR4 wording and F4 not-built markers sent to worker in spec-df
+- 2026-12-02T21:46:09Z note — local macOS evidence at 044f5aef (+ docs-only 5e899d7c): fmt, clippy, fakes, workspace tests 2197 passed 0 failed 15 ignored, tripwire 4/4; one flake pernix-cli orca_write extra_fields_tolerated_and_other_state_kept (fake killed by signal; file not touched by this branch) passed on rerun and 10 isolated runs; web gates not run (corepack pnpm broken)
+- 2026-12-02T21:46:59Z gate — ask gate_3f3cfe83e673 on task_3a34c1f5785d (status completed): PR #60 verdict
+- 2026-12-02T21:55:48Z note — PR #60 CI: cargo (ubuntu) failed peer_inside_orca_without_claim_is_refused (agent-state-unknown on CI, test depended on the runner's Orca ancestry); fix worker in spec-ci1
+- 2026-12-02T21:58:58Z note — CI fix 3089b468 merged: peer_inside_orca_without_claim_is_refused serves fake-orca rows; CI panic reproduced under env -i and fixed (16/16 both ways)
+- 2026-12-02T22:21:10Z note — PR #60 CI on ef447682: tests green on ubuntu; cargo deny fails on upstream-yanked pin-project-lite 0.2.18 (lockfile unchanged by branch); web macos cancelled at 15 min; asked foreman O1 lockfile bump here vs O2 fix on main
+- 2026-12-02T22:21:46Z note — foreman O1: lockfile-only pin-project-lite bump on this branch (spec-lock worker); rerun cancelled macOS jobs once after the run ends; verdict ask needs re-review PASS on reworked head, all 10 jobs green, links
+- 2026-12-02T22:23:42Z note — run 46980188805 (ef447682): tests green on all three; cargo ubuntu and macos fail only on cargo deny yanked pin-project-lite; web macos cancelled at 15 min; lockfile bump 99cf067c (0.2.19) merged, deny and pernix-api tests green locally

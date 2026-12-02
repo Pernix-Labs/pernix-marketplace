@@ -183,6 +183,55 @@ pub fn via_ok(via: Via, channel: Channel) -> bool {
     )
 }
 
+/// DA7: a read stamped at or after `t_req - AGENT_FRESH_MS` is fresh for a request at `t_req`.
+pub const AGENT_FRESH_MS: u64 = 2_000;
+
+/// Orca facts for one pane handle at request time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pane {
+    /// Fresh rows, terminal row found, worktree covered, no S1 row.
+    Plain,
+    /// S1: an agent row whose `paneKey` equals the row's `pane_key` or `recorded_pane_key`, any `state`.
+    Agent,
+    /// Handle not in `terminal.list` (R3.4).
+    Unresolved,
+    /// Not fresh at `t_req`, Orca not up, or partial read without the pane's worktree (R3.2, R3.3).
+    Unknown { data_age_ms: Option<u64> },
+}
+
+fn age(p: &Published, s: Sections, now: u64) -> Option<u64> {
+    p.ages(now).into_iter().find(|a| a.0 == s).and_then(|a| a.2)
+}
+
+/// Agents and terminals sections both read at or after `t_req - AGENT_FRESH_MS`, Orca `up` (DA5).
+pub fn rows_fresh(p: &Published, t_req: u64) -> bool {
+    crate::orca::up(&p.state)
+        && [Sections::AGENTS, Sections::TERMINALS]
+            .into_iter()
+            .all(|s| age(p, s, t_req).is_some_and(|a| a <= AGENT_FRESH_MS))
+}
+
+pub fn pane_state(p: &Published, handle: &str, t_req: u64, now: u64) -> Pane {
+    let unknown = Pane::Unknown {
+        data_age_ms: age(p, Sections::AGENTS, now),
+    };
+    if !rows_fresh(p, t_req) {
+        return unknown;
+    }
+    let Some(row) = p.terms.row(handle) else {
+        return Pane::Unresolved;
+    };
+    let wt = &p.snap.worktrees;
+    if wt.partial.is_some() && !wt.rows.iter().any(|w| w.id == row.worktree_id) {
+        return unknown;
+    }
+    let s1 =
+        p.snap.agents.rows.iter().any(|a| {
+            a.pane_key == row.pane_key || row.recorded_pane_key.as_ref() == Some(&a.pane_key)
+        });
+    if s1 { Pane::Agent } else { Pane::Plain }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,6 +298,7 @@ mod tests {
         snap.terminals.rows = Arc::clone(&rows);
         let mut paths = [(Sections::STATUS, Path::Socket); 9];
         paths[1] = (Sections::TERMINALS, path);
+        paths[4] = (Sections::AGENTS, Path::Socket);
         // Terminals last read 1.5 s before `NOW`.
         let fresh = std::array::from_fn(|i| AtomicU64::new(if i == 1 { NOW - 1_500 } else { 0 }));
         Published {
@@ -423,6 +473,123 @@ mod tests {
         assert!(p.terms.is_foreman(H1));
         assert!(!p.terms.is_foreman(H2));
         assert_eq!(roots(&[run(H1), run(H1)], &[]).len(), 1);
+    }
+
+    fn agent(pane: &str, state: &str) -> pernix_orca::Agent {
+        pernix_orca::Agent {
+            worktree_id: "w1".into(),
+            pane_key: pane.into(),
+            parent_pane_key: None,
+            state: state.into(),
+            agent_type: None,
+            blocked: None,
+            blocked_source: None,
+        }
+    }
+
+    /// Terminal `H1` (pane `t1:l1`, recorded `t0:l0`, worktree `w1`), agent rows, both sections stamped `at`.
+    fn pane_pub(agents: Vec<pernix_orca::Agent>, at: u64) -> Published {
+        let mut p = published(
+            vec![term(H1, "t1:l1", Some("t0:l0"), "w1")],
+            &[],
+            &[],
+            Path::Socket,
+        );
+        Arc::make_mut(&mut p.snap).agents.rows = agents.into();
+        p.fresh[1].store(at, Ordering::Relaxed);
+        p.fresh[4].store(at, Ordering::Relaxed);
+        p
+    }
+
+    const T_REQ: u64 = NOW - 500;
+
+    #[test]
+    fn rows_fresh_boundary() {
+        let p = pane_pub(vec![], T_REQ - AGENT_FRESH_MS);
+        assert!(rows_fresh(&p, T_REQ));
+        assert_eq!(pane_state(&p, H1, T_REQ, NOW), Pane::Plain);
+        let p = pane_pub(vec![], T_REQ - AGENT_FRESH_MS - 1);
+        assert!(!rows_fresh(&p, T_REQ));
+        assert_eq!(
+            pane_state(&p, H1, T_REQ, NOW),
+            Pane::Unknown {
+                data_age_ms: Some(AGENT_FRESH_MS + 501)
+            }
+        );
+    }
+
+    #[test]
+    fn terminals_stale_is_unknown() {
+        let p = pane_pub(vec![], T_REQ);
+        p.fresh[1].store(T_REQ - AGENT_FRESH_MS - 1, Ordering::Relaxed);
+        assert!(!rows_fresh(&p, T_REQ));
+        assert_eq!(
+            pane_state(&p, H1, T_REQ, NOW),
+            Pane::Unknown {
+                data_age_ms: Some(500)
+            }
+        );
+        p.fresh[1].store(crate::orca::NEVER, Ordering::Relaxed);
+        assert!(!rows_fresh(&p, T_REQ));
+    }
+
+    #[test]
+    fn s1_agent_rows() {
+        let p = pane_pub(vec![agent("t9:l9", "working")], T_REQ);
+        assert_eq!(pane_state(&p, H1, T_REQ, NOW), Pane::Plain);
+        let p = pane_pub(vec![agent("t1:l1", "working")], T_REQ);
+        assert_eq!(pane_state(&p, H1, T_REQ, NOW), Pane::Agent);
+        let p = pane_pub(vec![agent("t0:l0", "working")], T_REQ);
+        assert_eq!(pane_state(&p, H1, T_REQ, NOW), Pane::Agent);
+        let p = pane_pub(vec![agent("t1:l1", "done")], T_REQ);
+        assert_eq!(pane_state(&p, H1, T_REQ, NOW), Pane::Agent);
+    }
+
+    #[test]
+    fn partial_worktrees() {
+        let partial = Some(pernix_orca::Partial {
+            shown: 1,
+            total: Some(2),
+            omitted_hosts: 0,
+        });
+        let wt = |id: &str| pernix_orca::Worktree {
+            id: id.into(),
+            repo_id: "r".into(),
+            path: "/w".into(),
+            branch: None,
+            parent: None,
+            main: None,
+        };
+        let mut p = pane_pub(vec![], T_REQ);
+        let snap = Arc::make_mut(&mut p.snap);
+        snap.worktrees.partial = partial;
+        snap.worktrees.rows = vec![wt("w2")].into();
+        assert_eq!(
+            pane_state(&p, H1, T_REQ, NOW),
+            Pane::Unknown {
+                data_age_ms: Some(500)
+            }
+        );
+        Arc::make_mut(&mut p.snap).worktrees.rows = vec![wt("w1")].into();
+        assert_eq!(pane_state(&p, H1, T_REQ, NOW), Pane::Plain);
+    }
+
+    #[test]
+    fn unavailable_and_missing_row() {
+        let mut p = pane_pub(vec![], T_REQ);
+        assert_eq!(pane_state(&p, H2, T_REQ, NOW), Pane::Unresolved);
+        p.state = OrcaState::Unavailable {
+            reason: pernix_orca::Reason::Unreachable,
+            since: 0,
+            last_good_read: None,
+        };
+        assert!(!rows_fresh(&p, T_REQ));
+        assert_eq!(
+            pane_state(&p, H1, T_REQ, NOW),
+            Pane::Unknown {
+                data_age_ms: Some(500)
+            }
+        );
     }
 
     #[test]

@@ -18,7 +18,8 @@ use axum::routing::{get, post, put};
 use bytes::Bytes;
 use pernix_engine::events::Since;
 use pernix_engine::orca::{Published, Shared};
-use pernix_engine::verify::{Claim, NotVerified, verify_claim};
+use pernix_engine::pernix_orca::Sections;
+use pernix_engine::verify::{Claim, NotVerified, Pane, pane_state, rows_fresh, verify_claim};
 use pernix_engine::{Clock, Core, CoreError, Entropy};
 use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_model_name};
 use pernix_model::wire::{
@@ -27,8 +28,8 @@ use pernix_model::wire::{
     VerifyReason,
 };
 use pernix_model::{
-    Action, Actor, AttachmentId, Channel, Command, CommandKind, CreateItem, IdemKey, ItemId,
-    MediaType, Millis, RuleError, StartArgs, StartAssignee, ThreadId,
+    Action, Actor, AttachmentId, Channel, Command, CommandKind, CreateItem, Handle, IdemKey,
+    ItemId, MediaType, Millis, RuleError, StartArgs, StartAssignee, ThreadId,
 };
 use serde::de::DeserializeOwned;
 use tokio::sync::{Notify, mpsc};
@@ -38,7 +39,7 @@ use crate::auth::{host_ok, origin_ok};
 use crate::errors::ApiError;
 use crate::listen::{ConnInfo, Listener};
 use crate::markdown::{Cache, Mode};
-use crate::peer::{self, OrcaHint, PeerClass};
+use crate::peer::{self, OrcaHint, PaneRef, PeerClass};
 use crate::{dag, headers, limit, sse, start, upload, watch, web};
 
 /// JSON body cap (design "Routes").
@@ -47,7 +48,7 @@ pub const JSON_MAX: u64 = 1 << 20;
 pub const RENDER_MAX: u64 = 64 << 10;
 /// `/api/repos/migrate` body cap (migrate D3): one item with every attached file.
 pub const MIGRATE_MAX: u64 = 32 << 20;
-/// Wait for a fresh terminals section after a claim miss.
+/// Wait for a fresh terminals section after a claim miss, or fresh agent rows (`seat`).
 const CLAIM_WAIT: Duration = Duration::from_millis(2500);
 
 /// Daemon-wide state shared by every connection.
@@ -355,6 +356,7 @@ impl FromRequestParts<Conn> for Who {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &Conn) -> Result<Who, ApiError> {
+        let t_req = state.app.clock.mono_ms();
         gate_check(parts, state)?;
         let app = &state.app;
         match state.info.listener {
@@ -372,7 +374,13 @@ impl FromRequestParts<Conn> for Who {
             }
             Listener::Cli => {
                 cli_token(parts, app)?;
-                match claim(&parts.headers) {
+                let c = claim(&parts.headers);
+                let handle = match seat(app, state.info.peer, c.is_some(), t_req).await {
+                    Seat::Human => return Ok(HUMAN_CLI),
+                    Seat::Refuse(n) => return Err(ApiError::NotVerified(n)),
+                    Seat::Agent { handle } => handle,
+                };
+                match c {
                     Some(c) => {
                         let mut a = verified(app, &c).await?;
                         // The open assignment record is authoritative for its assignee (C7, Q10).
@@ -388,7 +396,10 @@ impl FromRequestParts<Conn> for Who {
                             channel: Channel::CliTerminal,
                         })
                     }
-                    None => peer_who(app, state.info.peer),
+                    None => Err(ApiError::NotVerified(NotVerified {
+                        reason: VerifyReason::InOrcaTerminalWithoutClaim { handle },
+                        data_age_ms: None,
+                    })),
                 }
             }
         }
@@ -410,7 +421,7 @@ fn cli_token(parts: &Parts, app: &App) -> Result<(), ApiError> {
 /// handle churn (R2.2) the claim's handle has no row: the claim is verified again with the
 /// handle of the row its pane key names, so rules a/b, tab and worktree still hold and only
 /// handle equality is dropped. The engine then accepts only the stream's own key.
-/// Claim-less: the `Who` peer path (human).
+/// `seat` decides first: a plain pane is `Human`, claim ignored. Claim-less: the `Who` path.
 pub struct AckWho(pub Who);
 
 impl FromRequestParts<Conn> for AckWho {
@@ -418,11 +429,17 @@ impl FromRequestParts<Conn> for AckWho {
 
     async fn from_request_parts(parts: &mut Parts, state: &Conn) -> Result<AckWho, ApiError> {
         let app = &state.app;
+        let t_req = app.clock.mono_ms();
         let Some(c) = claim(&parts.headers) else {
             return Who::from_request_parts(parts, state).await.map(AckWho);
         };
         gate_check(parts, state)?;
         cli_token(parts, app)?;
+        match seat(app, state.info.peer, true, t_req).await {
+            Seat::Human => return Ok(AckWho(HUMAN_CLI)),
+            Seat::Refuse(n) => return Err(ApiError::NotVerified(n)),
+            Seat::Agent { .. } => {}
+        }
         let p = app.published();
         let now = app.clock.mono_ms();
         verify_claim(&c, &p, now)
@@ -496,45 +513,159 @@ async fn verified(app: &App, c: &Claim) -> Result<pernix_model::AgentActor, ApiE
             ..
         }) if !pernix_engine::orca_running(&first.state) => {}
         Err(_) => {
-            app.orca.read_now.store(true, Ordering::Release);
-            app.orca.thread.unpark();
-            let t0 = tokio::time::Instant::now();
-            while t0.elapsed() < CLAIM_WAIT && Arc::ptr_eq(&first, &app.published()) {
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
+            read_newer(app).await;
         }
     }
     verify_claim(c, &app.published(), app.clock.mono_ms()).map_err(ApiError::NotVerified)
 }
 
-/// Claim-less CLI request: peer ancestry decides `Human` or a refusal (R4.7-R4.10).
-fn peer_who(app: &App, peer: Option<u32>) -> Result<Who, ApiError> {
-    let refuse = |reason| {
-        Err(ApiError::NotVerified(NotVerified {
+/// One forced read; waits at most `CLAIM_WAIT` for a terminals read stamped at or after the
+/// force point. Unchanged reads do not republish, so a new `Arc` is no sign of a read.
+async fn read_newer(app: &App) -> Arc<Published> {
+    let t_force = force_read(app);
+    let t0 = tokio::time::Instant::now();
+    loop {
+        let p = app.published();
+        if read_since(&p, t_force) || t0.elapsed() >= CLAIM_WAIT {
+            return p;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+/// Asks the Orca thread for one read; returns the force point (`Clock::mono_ms`, the Orca
+/// thread's clock).
+fn force_read(app: &App) -> u64 {
+    let t = app.clock.mono_ms();
+    app.orca.read_now.store(true, Ordering::Release);
+    app.orca.thread.unpark();
+    t
+}
+
+/// A good terminals read stamped at or after `t`.
+fn read_since(p: &Published, t: u64) -> bool {
+    p.ages(t)
+        .iter()
+        .any(|a| a.0 == Sections::TERMINALS && a.2 == Some(0))
+}
+
+const HUMAN_CLI: Who = Who {
+    actor: Actor::Human,
+    channel: Channel::CliHuman,
+};
+
+/// A CLI peer's verdict (agent-terminal-identity design `routes::seat`).
+enum Seat {
+    Human,
+    /// Verify the claim; no claim -> `InOrcaTerminalWithoutClaim { handle }` (`handle` only
+    /// when `TermIndex` knows it).
+    Agent {
+        handle: Option<Handle>,
+    },
+    Refuse(NotVerified),
+}
+
+/// The only place a CLI peer inside Orca becomes `Human`: peer ancestry, then for an agreed
+/// pane handle without agent signs, fresh Orca agent rows (R1-R4, DA1, DA6). `t_req` is the
+/// request's arrival (`Clock::mono_ms`, DA7).
+async fn seat(app: &App, peer: Option<u32>, has_claim: bool, t_req: u64) -> Seat {
+    let refuse = |reason, data_age_ms| {
+        Seat::Refuse(NotVerified {
             reason,
-            data_age_ms: None,
-        }))
+            data_age_ms,
+        })
     };
     let Some(pid) = peer else {
-        return refuse(VerifyReason::PeerUnknown);
+        return if has_claim {
+            Seat::Agent { handle: None }
+        } else {
+            refuse(VerifyReason::PeerUnknown, None)
+        };
     };
+    let (class, named) = {
+        let p = app.published();
+        let hint = OrcaHint {
+            install_dir: app.install_dir.as_deref(),
+            running: pernix_engine::orca_running(&p.state),
+            agent_ids: &p.snap.catalog.rows.agents,
+        };
+        // `Os` carries a snapshot cache on Windows.
+        #[allow(clippy::default_constructed_unit_structs)]
+        let procs: &dyn peer::ProcInfo = match &app.procs {
+            Some(p) => &**p,
+            None => &peer::Os::default(),
+        };
+        let class = peer::classify(pid, app.me, procs, &hint);
+        let named = match class {
+            PeerClass::Inside {
+                pane: PaneRef::Env(h),
+                ..
+            } => p.terms.row(h.as_str()).map(|_| h),
+            _ => None,
+        };
+        (class, named)
+    };
+    match class {
+        PeerClass::Outside if !has_claim => Seat::Human,
+        PeerClass::Unknown if !has_claim => refuse(VerifyReason::PeerUnknown, None),
+        PeerClass::Outside | PeerClass::Unknown => Seat::Agent { handle: None },
+        PeerClass::Inside {
+            pane: PaneRef::Env(h),
+            agent: false,
+        } => {
+            let (p, forced) = fresh_rows(app, t_req).await;
+            let mut pane = pane_now(app, p, h.as_str(), t_req);
+            // R3.4: a handle missing from fresh rows gets one forced read before refusal.
+            if pane == Pane::Unresolved && !forced {
+                pane = pane_now(app, read_newer(app).await, h.as_str(), t_req);
+            }
+            match pane {
+                // Q3 O1: RR1 accepted; an O2 gate changes this arm only.
+                Pane::Plain => Seat::Human,
+                Pane::Agent => Seat::Agent { handle: Some(h) },
+                Pane::Unresolved => refuse(
+                    VerifyReason::InOrcaTerminalWithoutClaim { handle: None },
+                    None,
+                ),
+                Pane::Unknown { data_age_ms } => {
+                    refuse(VerifyReason::AgentStateUnknown, data_age_ms)
+                }
+            }
+        }
+        // S2/S3, holder conflict, Windows, or no readable holder (Q5 O2: no claim fallback).
+        PeerClass::Inside { .. } => Seat::Agent { handle: named },
+    }
+}
+
+/// Published view with agent rows fresh for `t_req`, else one forced read and a wait of at most
+/// `CLAIM_WAIT`; Orca not up: no wait (R3.1). `true` only when a read newer than the force ran.
+async fn fresh_rows(app: &App, t_req: u64) -> (Arc<Published>, bool) {
     let p = app.published();
-    let hint = OrcaHint {
-        install_dir: app.install_dir.as_deref(),
-        running: pernix_engine::orca_running(&p.state),
-    };
-    #[allow(clippy::default_constructed_unit_structs)] // `Os` carries a snapshot cache on Windows.
-    let procs: &dyn peer::ProcInfo = match &app.procs {
-        Some(p) => &**p,
-        None => &peer::Os::default(),
-    };
-    match peer::classify(pid, app.me, procs, &hint, &p.terms) {
-        PeerClass::Outside => Ok(Who {
-            actor: Actor::Human,
-            channel: Channel::CliHuman,
-        }),
-        PeerClass::Inside { handle } => refuse(VerifyReason::InOrcaTerminalWithoutClaim { handle }),
-        PeerClass::Unknown => refuse(VerifyReason::PeerUnknown),
+    if rows_fresh(&p, t_req) || !pernix_engine::orca::up(&p.state) {
+        return (p, false);
+    }
+    let t_force = force_read(app);
+    let t0 = tokio::time::Instant::now();
+    loop {
+        let p = app.published();
+        if rows_fresh(&p, t_req) || t0.elapsed() >= CLAIM_WAIT {
+            let forced = read_since(&p, t_force);
+            return (p, forced);
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+/// `pane_state` on `p`, redone on the current view when `p` was replaced meanwhile: the read
+/// stamps are shared by every publish, so they are only trusted with the rows still served (M1).
+fn pane_now(app: &App, mut p: Arc<Published>, handle: &str, t_req: u64) -> Pane {
+    loop {
+        let pane = pane_state(&p, handle, t_req, app.clock.mono_ms());
+        let cur = app.published();
+        if Arc::ptr_eq(&p, &cur) {
+            return pane;
+        }
+        p = cur;
     }
 }
 

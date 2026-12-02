@@ -111,6 +111,8 @@ Breakdown row P5 of Pernix (`proposal.md` §4). Fills `crates/pernix-engine`, `c
 
 ### Requirement 4: Actor verification
 
+**Amended:** R4.2, R4.8, R4.9, R4.10 and R4.11 are amended by `docs/specs/2026-12-02-agent-terminal-identity/requirements.md` R5.1; that spec wins on conflict.
+
 **User Story:** As the human, I want each mutation tied to a verified actor, so that agents cannot act as me or as the foreman by mistake.
 
 #### Acceptance Criteria

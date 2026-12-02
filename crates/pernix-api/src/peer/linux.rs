@@ -3,7 +3,7 @@
 use std::fs;
 use std::io;
 
-use super::{Image, ORCA_ENV, ProcInfo};
+use super::{ExecEnv, Image, ProcInfo, env_strings};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Os;
@@ -29,11 +29,18 @@ fn status_uid(status: &str) -> io::Result<u32> {
         .ok_or_else(|| io::ErrorKind::InvalidData.into())
 }
 
-fn env_value(environ: &[u8]) -> Option<Box<str>> {
-    environ
-        .split(|&b| b == 0)
-        .find_map(|s| s.strip_prefix(ORCA_ENV.as_bytes())?.strip_prefix(b"="))
-        .map(|v| String::from_utf8_lossy(v).into())
+/// `None` when `environ` is empty.
+fn exec_env_of(environ: &[u8]) -> Option<ExecEnv> {
+    env_strings(environ.split(|&b| b == 0).filter(|s| !s.is_empty()))
+}
+
+/// Second NUL-terminated field of `/proc/<pid>/cmdline`.
+fn arg1_of(cmdline: &[u8]) -> Option<Box<str>> {
+    let argv = cmdline.strip_suffix(b"\0").unwrap_or(cmdline);
+    (!cmdline.is_empty())
+        .then(|| argv.split(|&b| b == 0).nth(1))
+        .flatten()
+        .map(|s| String::from_utf8_lossy(s).into())
 }
 
 impl ProcInfo for Os {
@@ -43,8 +50,8 @@ impl ProcInfo for Os {
     fn parent(&self, pid: u32) -> io::Result<Option<u32>> {
         Ok(Some(stat_field(pid, 1)?).filter(|&p| p != 0))
     }
-    fn orca_env(&self, pid: u32) -> io::Result<Option<Box<str>>> {
-        Ok(env_value(&fs::read(format!("/proc/{pid}/environ"))?))
+    fn exec_env(&self, pid: u32) -> io::Result<Option<ExecEnv>> {
+        Ok(exec_env_of(&fs::read(format!("/proc/{pid}/environ"))?))
     }
     fn session_leader(&self, pid: u32) -> io::Result<Option<u32>> {
         Ok(Some(stat_field(pid, 3)?).filter(|&s| s != 0))
@@ -57,6 +64,9 @@ impl ProcInfo for Os {
             path: Some(exe.to_string_lossy().into()),
         })
     }
+    fn arg1(&self, pid: u32) -> io::Result<Option<Box<str>>> {
+        Ok(arg1_of(&fs::read(format!("/proc/{pid}/cmdline"))?))
+    }
 }
 
 #[cfg(test)]
@@ -65,9 +75,28 @@ mod tests {
 
     #[test]
     fn environ_parse() {
-        let e = b"A=1\0ORCA_TERMINAL_HANDLEX=2\0ORCA_TERMINAL_HANDLE=term_ab\0";
-        assert_eq!(env_value(e).as_deref(), Some("term_ab"));
-        assert_eq!(env_value(b"A=1\0"), None);
+        let e =
+            b"A=1\0ORCA_TERMINAL_HANDLEX=2\0ORCA_TERMINAL_HANDLE=term_ab\0ORCA_AGENT_LAUNCH=1\0";
+        assert_eq!(
+            exec_env_of(e),
+            Some(ExecEnv {
+                handle: Some("term_ab".into()),
+                launch: true
+            })
+        );
+        assert_eq!(exec_env_of(b"A=1\0"), Some(ExecEnv::default()));
+        assert_eq!(exec_env_of(b""), None, "empty environ is hidden");
+    }
+
+    #[test]
+    fn cmdline_arg1() {
+        assert_eq!(
+            arg1_of(b"node\0/h/bin/claude\0").as_deref(),
+            Some("/h/bin/claude")
+        );
+        assert_eq!(arg1_of(b"\0x\0").as_deref(), Some("x"), "empty argv0");
+        assert_eq!(arg1_of(b"sleep\0"), None);
+        assert_eq!(arg1_of(b""), None);
     }
 
     #[test]
@@ -85,7 +114,8 @@ mod tests {
         assert_eq!(Os.uid(me).unwrap(), owner);
         assert!(Os.parent(me).unwrap().is_some());
         assert!(Os.session_leader(me).unwrap().is_some());
-        Os.orca_env(me).unwrap();
+        assert!(Os.exec_env(me).unwrap().is_some(), "own env is readable");
+        Os.arg1(me).unwrap();
         assert!(!Os.image(me).unwrap().basename.is_empty());
     }
 }

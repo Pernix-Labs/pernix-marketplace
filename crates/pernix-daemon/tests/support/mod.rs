@@ -22,7 +22,7 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::http::HeaderMap;
 use hyper_util::rt::TokioIo;
-use pernix_api::peer::{Image, ProcInfo};
+use pernix_api::peer::{ExecEnv, Image, ProcInfo};
 use pernix_api::{Opts, Running};
 use pernix_engine::ci::GitHub;
 use pernix_engine::ci::gh::GhCli;
@@ -640,7 +640,10 @@ impl ProcInfo for OutsidePeer {
     fn parent(&self, _: u32) -> std::io::Result<Option<u32>> {
         Ok(None)
     }
-    fn orca_env(&self, _: u32) -> std::io::Result<Option<Box<str>>> {
+    fn exec_env(&self, _: u32) -> std::io::Result<Option<ExecEnv>> {
+        Ok(None)
+    }
+    fn arg1(&self, _: u32) -> std::io::Result<Option<Box<str>>> {
         Ok(None)
     }
     fn session_leader(&self, _: u32) -> std::io::Result<Option<u32>> {
@@ -650,6 +653,86 @@ impl ProcInfo for OutsidePeer {
         Ok(Image {
             basename: "pnx-test".into(),
             path: None,
+        })
+    }
+}
+
+/// One scripted process: exe basename and exec-time env (`None` = hidden, ER1).
+#[derive(Clone, Debug)]
+pub struct Hop {
+    pub image: &'static str,
+    pub env: Option<ExecEnv>,
+    /// Exe path (`Image::path`); `None` = unreadable.
+    pub path: Option<&'static str>,
+}
+
+/// Scripted ancestry of this in-process client: hop 0 is this process, hop `i + 1` the parent
+/// of hop `i`, the last hop has no parent (walk root). Every hop has this process's uid.
+/// `set` replaces the hops between requests.
+#[derive(Debug)]
+pub struct Chain {
+    me: u32,
+    hops: std::sync::Mutex<Vec<Hop>>,
+}
+
+const HOP_PID: u32 = 0x4000_0000;
+
+pub fn chain(hops: Vec<Hop>) -> Arc<Chain> {
+    #[allow(
+        clippy::default_constructed_unit_structs,
+        reason = "a unit struct except on Windows"
+    )]
+    let os = pernix_api::peer::Os::default();
+    let me = os.uid(std::process::id()).expect("own uid");
+    Arc::new(Chain {
+        me,
+        hops: std::sync::Mutex::new(hops),
+    })
+}
+
+impl Chain {
+    pub fn set(&self, hops: Vec<Hop>) {
+        *self.hops.lock().expect("hops") = hops;
+    }
+
+    fn ix(pid: u32) -> usize {
+        if pid == std::process::id() {
+            0
+        } else {
+            pid.checked_sub(HOP_PID).map_or(usize::MAX, |i| i as usize)
+        }
+    }
+
+    fn hop(&self, pid: u32) -> std::io::Result<(Hop, usize)> {
+        let hops = self.hops.lock().expect("hops");
+        hops.get(Chain::ix(pid))
+            .map(|h| (h.clone(), hops.len()))
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))
+    }
+}
+
+impl ProcInfo for Chain {
+    fn uid(&self, pid: u32) -> std::io::Result<u32> {
+        self.hop(pid).map(|_| self.me)
+    }
+    fn parent(&self, pid: u32) -> std::io::Result<Option<u32>> {
+        let (_, len) = self.hop(pid)?;
+        let i = Chain::ix(pid) + 1;
+        Ok((i < len).then(|| HOP_PID + u32::try_from(i).expect("hop")))
+    }
+    fn exec_env(&self, pid: u32) -> std::io::Result<Option<ExecEnv>> {
+        self.hop(pid).map(|(h, _)| h.env)
+    }
+    fn arg1(&self, _: u32) -> std::io::Result<Option<Box<str>>> {
+        Ok(None)
+    }
+    fn session_leader(&self, _: u32) -> std::io::Result<Option<u32>> {
+        Ok(None)
+    }
+    fn image(&self, pid: u32) -> std::io::Result<Image> {
+        self.hop(pid).map(|(h, _)| Image {
+            basename: h.image.into(),
+            path: h.path.map(Into::into),
         })
     }
 }
@@ -674,7 +757,10 @@ impl ProcInfo for UnreadablePeer {
     fn parent(&self, _: u32) -> std::io::Result<Option<u32>> {
         eperm()
     }
-    fn orca_env(&self, _: u32) -> std::io::Result<Option<Box<str>>> {
+    fn exec_env(&self, _: u32) -> std::io::Result<Option<ExecEnv>> {
+        eperm()
+    }
+    fn arg1(&self, _: u32) -> std::io::Result<Option<Box<str>>> {
         eperm()
     }
     fn session_leader(&self, _: u32) -> std::io::Result<Option<u32>> {
