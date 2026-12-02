@@ -18,7 +18,7 @@ use axum::routing::{get, post, put};
 use bytes::Bytes;
 use pernix_engine::events::Since;
 use pernix_engine::orca::{Published, Shared};
-use pernix_engine::verify::{Claim, NotVerified, verify_claim};
+use pernix_engine::verify::{Claim, NotVerified, Pane, pane_state, rows_fresh, verify_claim};
 use pernix_engine::{Clock, Core, CoreError, Entropy};
 use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_model_name};
 use pernix_model::wire::{
@@ -27,8 +27,8 @@ use pernix_model::wire::{
     VerifyReason,
 };
 use pernix_model::{
-    Action, Actor, AttachmentId, Channel, Command, CommandKind, CreateItem, IdemKey, ItemId,
-    MediaType, Millis, RuleError, StartArgs, StartAssignee, ThreadId,
+    Action, Actor, AttachmentId, Channel, Command, CommandKind, CreateItem, Handle, IdemKey,
+    ItemId, MediaType, Millis, RuleError, StartArgs, StartAssignee, ThreadId,
 };
 use serde::de::DeserializeOwned;
 use tokio::sync::{Notify, mpsc};
@@ -47,7 +47,7 @@ pub const JSON_MAX: u64 = 1 << 20;
 pub const RENDER_MAX: u64 = 64 << 10;
 /// `/api/repos/migrate` body cap (migrate D3): one item with every attached file.
 pub const MIGRATE_MAX: u64 = 32 << 20;
-/// Wait for a fresh terminals section after a claim miss.
+/// Wait for a fresh terminals section after a claim miss, or fresh agent rows (`seat`).
 const CLAIM_WAIT: Duration = Duration::from_millis(2500);
 
 /// Daemon-wide state shared by every connection.
@@ -355,6 +355,7 @@ impl FromRequestParts<Conn> for Who {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &Conn) -> Result<Who, ApiError> {
+        let t_req = state.app.clock.mono_ms();
         gate_check(parts, state)?;
         let app = &state.app;
         match state.info.listener {
@@ -372,7 +373,13 @@ impl FromRequestParts<Conn> for Who {
             }
             Listener::Cli => {
                 cli_token(parts, app)?;
-                match claim(&parts.headers) {
+                let c = claim(&parts.headers);
+                let handle = match seat(app, state.info.peer, c.is_some(), t_req).await {
+                    Seat::Human => return Ok(HUMAN_CLI),
+                    Seat::Refuse(n) => return Err(ApiError::NotVerified(n)),
+                    Seat::Agent { handle } => handle,
+                };
+                match c {
                     Some(c) => {
                         let mut a = verified(app, &c).await?;
                         // The open assignment record is authoritative for its assignee (C7, Q10).
@@ -388,7 +395,10 @@ impl FromRequestParts<Conn> for Who {
                             channel: Channel::CliTerminal,
                         })
                     }
-                    None => peer_who(app, state.info.peer),
+                    None => Err(ApiError::NotVerified(NotVerified {
+                        reason: VerifyReason::InOrcaTerminalWithoutClaim { handle },
+                        data_age_ms: None,
+                    })),
                 }
             }
         }
@@ -410,7 +420,7 @@ fn cli_token(parts: &Parts, app: &App) -> Result<(), ApiError> {
 /// handle churn (R2.2) the claim's handle has no row: the claim is verified again with the
 /// handle of the row its pane key names, so rules a/b, tab and worktree still hold and only
 /// handle equality is dropped. The engine then accepts only the stream's own key.
-/// Claim-less: the `Who` peer path (human).
+/// `seat` decides first: a plain pane is `Human`, claim ignored. Claim-less: the `Who` path.
 pub struct AckWho(pub Who);
 
 impl FromRequestParts<Conn> for AckWho {
@@ -418,11 +428,17 @@ impl FromRequestParts<Conn> for AckWho {
 
     async fn from_request_parts(parts: &mut Parts, state: &Conn) -> Result<AckWho, ApiError> {
         let app = &state.app;
+        let t_req = app.clock.mono_ms();
         let Some(c) = claim(&parts.headers) else {
             return Who::from_request_parts(parts, state).await.map(AckWho);
         };
         gate_check(parts, state)?;
         cli_token(parts, app)?;
+        match seat(app, state.info.peer, true, t_req).await {
+            Seat::Human => return Ok(AckWho(HUMAN_CLI)),
+            Seat::Refuse(n) => return Err(ApiError::NotVerified(n)),
+            Seat::Agent { .. } => {}
+        }
         let p = app.published();
         let now = app.clock.mono_ms();
         verify_claim(&c, &p, now)
@@ -507,42 +523,105 @@ async fn verified(app: &App, c: &Claim) -> Result<pernix_model::AgentActor, ApiE
     verify_claim(c, &app.published(), app.clock.mono_ms()).map_err(ApiError::NotVerified)
 }
 
-/// Claim-less CLI request: peer ancestry decides `Human` or a refusal (R4.7-R4.10).
-fn peer_who(app: &App, peer: Option<u32>) -> Result<Who, ApiError> {
-    let refuse = |reason| {
-        Err(ApiError::NotVerified(NotVerified {
+const HUMAN_CLI: Who = Who {
+    actor: Actor::Human,
+    channel: Channel::CliHuman,
+};
+
+/// A CLI peer's verdict (agent-terminal-identity design `routes::seat`).
+enum Seat {
+    Human,
+    /// Verify the claim; no claim -> `InOrcaTerminalWithoutClaim { handle }` (`handle` only
+    /// when `TermIndex` knows it).
+    Agent {
+        handle: Option<Handle>,
+    },
+    Refuse(NotVerified),
+}
+
+/// The only place a CLI peer inside Orca becomes `Human`: peer ancestry, then for an agreed
+/// pane handle without agent signs, fresh Orca agent rows (R1-R4, DA1, DA6). `t_req` is the
+/// request's arrival (`Clock::mono_ms`, DA7).
+async fn seat(app: &App, peer: Option<u32>, has_claim: bool, t_req: u64) -> Seat {
+    let refuse = |reason, data_age_ms| {
+        Seat::Refuse(NotVerified {
             reason,
-            data_age_ms: None,
-        }))
+            data_age_ms,
+        })
     };
     let Some(pid) = peer else {
-        return refuse(VerifyReason::PeerUnknown);
+        return if has_claim {
+            Seat::Agent { handle: None }
+        } else {
+            refuse(VerifyReason::PeerUnknown, None)
+        };
     };
-    let p = app.published();
-    let hint = OrcaHint {
-        install_dir: app.install_dir.as_deref(),
-        running: pernix_engine::orca_running(&p.state),
-        agent_ids: &p.snap.catalog.rows.agents,
+    let (class, named) = {
+        let p = app.published();
+        let hint = OrcaHint {
+            install_dir: app.install_dir.as_deref(),
+            running: pernix_engine::orca_running(&p.state),
+            agent_ids: &p.snap.catalog.rows.agents,
+        };
+        // `Os` carries a snapshot cache on Windows.
+        #[allow(clippy::default_constructed_unit_structs)]
+        let procs: &dyn peer::ProcInfo = match &app.procs {
+            Some(p) => &**p,
+            None => &peer::Os::default(),
+        };
+        let class = peer::classify(pid, app.me, procs, &hint);
+        let named = match class {
+            PeerClass::Inside {
+                pane: PaneRef::Env(h),
+                ..
+            } => p.terms.row(h.as_str()).map(|_| h),
+            _ => None,
+        };
+        (class, named)
     };
-    #[allow(clippy::default_constructed_unit_structs)] // `Os` carries a snapshot cache on Windows.
-    let procs: &dyn peer::ProcInfo = match &app.procs {
-        Some(p) => &**p,
-        None => &peer::Os::default(),
-    };
-    match peer::classify(pid, app.me, procs, &hint) {
-        PeerClass::Outside => Ok(Who {
-            actor: Actor::Human,
-            channel: Channel::CliHuman,
-        }),
-        PeerClass::Inside { pane, .. } => {
-            // Only a handle `TermIndex` knows is named.
-            let handle = match pane {
-                PaneRef::Env(h) => p.terms.row(h.as_str()).map(|_| h),
-                PaneRef::Conflict | PaneRef::Unseen => None,
-            };
-            refuse(VerifyReason::InOrcaTerminalWithoutClaim { handle })
+    match class {
+        PeerClass::Outside if !has_claim => Seat::Human,
+        PeerClass::Unknown if !has_claim => refuse(VerifyReason::PeerUnknown, None),
+        PeerClass::Outside | PeerClass::Unknown => Seat::Agent { handle: None },
+        PeerClass::Inside {
+            pane: PaneRef::Env(h),
+            agent: false,
+        } => {
+            let p = fresh_rows(app, t_req).await;
+            match pane_state(&p, h.as_str(), t_req, app.clock.mono_ms()) {
+                // Q3 O1: RR1 accepted; an O2 gate changes this arm only.
+                Pane::Plain => Seat::Human,
+                Pane::Agent => Seat::Agent { handle: Some(h) },
+                Pane::Unresolved => refuse(
+                    VerifyReason::InOrcaTerminalWithoutClaim { handle: None },
+                    None,
+                ),
+                Pane::Unknown { data_age_ms } => {
+                    refuse(VerifyReason::AgentStateUnknown, data_age_ms)
+                }
+            }
         }
-        PeerClass::Unknown => refuse(VerifyReason::PeerUnknown),
+        // S2/S3, holder conflict, Windows, or no readable holder (Q5 O2: no claim fallback).
+        PeerClass::Inside { .. } => Seat::Agent { handle: named },
+    }
+}
+
+/// Published view with agent rows fresh for `t_req`, else one forced read and a wait of at most
+/// `CLAIM_WAIT`; Orca not up: no wait (R3.1).
+async fn fresh_rows(app: &App, t_req: u64) -> Arc<Published> {
+    let p = app.published();
+    if rows_fresh(&p, t_req) || !pernix_engine::orca::up(&p.state) {
+        return p;
+    }
+    app.orca.read_now.store(true, Ordering::Release);
+    app.orca.thread.unpark();
+    let t0 = tokio::time::Instant::now();
+    loop {
+        let p = app.published();
+        if rows_fresh(&p, t_req) || t0.elapsed() >= CLAIM_WAIT {
+            return p;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
 }
 

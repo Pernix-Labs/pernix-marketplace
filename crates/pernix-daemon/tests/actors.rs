@@ -437,3 +437,235 @@ async fn peer_inside_orca_without_claim_is_refused() {
     tokio::time::sleep(Duration::from_millis(1)).await;
     d.stop();
 }
+
+/// `routes::seat` over scripted peers, fake-orca rows and the injected clock
+/// (agent-terminal-identity T1-T10). Windows reads no env (NG3): unix only.
+#[cfg(unix)]
+mod seat {
+    use super::*;
+    use pernix_api::peer::ExecEnv;
+    use pernix_engine::verify::AGENT_FRESH_MS;
+    use std::sync::Arc;
+    use support::{Chain, Hop, chain};
+
+    fn hop(image: &'static str, handle: Option<&str>, launch: bool) -> Hop {
+        Hop {
+            image,
+            env: Some(ExecEnv {
+                handle: handle.map(Into::into),
+                launch,
+            }),
+        }
+    }
+
+    fn hidden(image: &'static str) -> Hop {
+        Hop { image, env: None }
+    }
+
+    /// `pernix` holding pane `n`'s handle under a hidden login shell.
+    fn plain(n: &str) -> Vec<Hop> {
+        vec![hop("pernix", Some(&handle(n)), false), hidden("zsh")]
+    }
+
+    /// `worktree.ps`: one worktree per entry, with a `done` agent row on the given pane key.
+    fn ps(d: &Daemon, wts: &[(&str, Option<&str>)], truncated: bool) {
+        let rows: Vec<Value> = wts
+            .iter()
+            .map(|(wt, pane)| {
+                let agents: Vec<Value> = pane
+                    .iter()
+                    .map(|p| json!({"paneKey": p, "state": "done"}))
+                    .collect();
+                json!({"worktreeId": wt, "repoId": REPO, "path": format!("/w/{wt}"), "agents": agents})
+            })
+            .collect();
+        let total = rows.len() + usize::from(truncated);
+        let v = json!({"worktrees": rows, "truncated": truncated, "totalCount": total});
+        std::fs::write(d.fixtures.join("worktree.ps.json"), v.to_string()).expect("ps");
+    }
+
+    /// Daemon with terminals `a1`, `b2`, the given `worktree.ps` and peer chain; returns the
+    /// chain, a UI session and an item, after the first good agents and terminals read.
+    async fn world(
+        tag: &str,
+        wts: &[(&str, Option<&str>)],
+        truncated: bool,
+        hops: Vec<Hop>,
+    ) -> (Daemon, Arc<Chain>, String, String) {
+        let mut d = Daemon::new(tag);
+        let c = chain(hops);
+        d.procs = Some(Arc::clone(&c) as _);
+        one_repo(&d, "alice", &[A, "b2"]);
+        ps(&d, wts, truncated);
+        let s = seed_session(&d);
+        d.start();
+        let t0 = std::time::Instant::now();
+        loop {
+            let v = ok(&human(&d, &s).get("/api/system").await);
+            let read = |n: &str| {
+                v["orca"]["sections"]
+                    .as_array()
+                    .expect("sections")
+                    .iter()
+                    .any(|x| x["section"] == n && x["ageMs"].is_number())
+            };
+            if read("agents") && read("terminals") {
+                break;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(10), "no Orca read: {v}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let id = create(&human(&d, &s), "c0", "one-off", "Seat").await;
+        (d, c, s, id)
+    }
+
+    /// Actor and channel of one `open-thread` by `c`.
+    async fn acted(c: &Client, id: &str, k: &str) -> (Value, Value) {
+        let post = json!({"kind": "open-thread", "body": k, "needsReply": false, "images": [], "cites": []});
+        let r = ok(&cmd(c, id, k, &post).await);
+        (
+            r["events"][0]["actor"].clone(),
+            r["events"][0]["channel"].clone(),
+        )
+    }
+
+    async fn refused(c: &Client, id: &str, k: &str) -> Value {
+        reason(&cmd(c, id, k, &json!({"kind": "edit-title", "title": k})).await)
+    }
+
+    fn in_orca(v: &Value) -> bool {
+        v["reason"]["in-orca-terminal-without-claim"].is_object()
+    }
+
+    fn human_cli() -> (Value, Value) {
+        (json!("human"), json!("cli-human"))
+    }
+
+    /// T1: plain pane (holder `a1`, terminal row, no agent row) with a claim is `Human`;
+    /// `pernix open` mints a session.
+    #[tokio::test(flavor = "current_thread")]
+    async fn plain_pane_with_claim_is_human() {
+        let (mut d, _c, _s, id) = world("seat-plain1", &[("wt-a1", None)], false, plain(A)).await;
+        assert_eq!(acted(&agent(&d, A), &id, "t1").await, human_cli(), "T1");
+        let r = agent(&d, A)
+            .post_json("/api/session/token", &json!({}))
+            .await;
+        assert!(ok(&r)["url"].is_string(), "T1 mint");
+        d.stop();
+    }
+
+    /// T2: the same pane without a claim is `Human`.
+    #[tokio::test(flavor = "current_thread")]
+    async fn plain_pane_without_claim_is_human() {
+        let (mut d, _c, _s, id) = world("seat-plain2", &[("wt-a1", None)], false, plain(A)).await;
+        assert_eq!(acted(&d.cli(), &id, "t2").await, human_cli(), "T2");
+        d.stop();
+    }
+
+    /// T3-T6, T9, T10: agent signals and unresolved panes never yield `Human`.
+    #[tokio::test(flavor = "current_thread")]
+    async fn agent_pane_is_never_human() {
+        let (mut d, c, _s, id) = world(
+            "seat-agent",
+            &[("wt-a1", None), ("wt-b2", Some("tab-b2:leaf-b2"))],
+            false,
+            plain("b2"),
+        )
+        .await;
+        // T3: S1 row for the pane, claim -> that agent.
+        let (actor_b, ch) = acted(&agent(&d, "b2"), &id, "t3").await;
+        assert_eq!(actor_b["agent"]["handle"], handle("b2"), "T3");
+        assert_eq!(ch, "cli-terminal", "T3");
+        // T4: env stripped on the peer, `claude` between it and the holder shell.
+        c.set(vec![
+            hop("pernix", None, false),
+            hop("claude", None, false),
+            hop("zsh", Some(&handle(A)), false),
+        ]);
+        let v = refused(&d.cli(), &id, "t4").await;
+        assert!(in_orca(&v), "T4: {v}");
+        // T5: hand-started `claude` in plain pane `a1`, no row, no launch marker.
+        c.set(vec![
+            hop("pernix", Some(&handle(A)), false),
+            hidden("zsh"),
+            hop("claude", Some(&handle(A)), false),
+            hidden("zsh"),
+        ]);
+        let v = refused(&d.cli(), &id, "t5").await;
+        assert!(in_orca(&v), "T5: {v}");
+        let (actor_a, ch) = acted(&agent(&d, A), &id, "t5c").await;
+        assert_eq!(
+            (&actor_a["agent"]["handle"], &ch),
+            (&json!(handle(A)), &json!("cli-terminal")),
+            "T5"
+        );
+        // T6: launch marker on the pane shell, no row.
+        c.set(vec![
+            hop("pernix", Some(&handle(A)), false),
+            hop("zsh", Some(&handle(A)), true),
+        ]);
+        let v = refused(&d.cli(), &id, "t6").await;
+        assert!(in_orca(&v), "T6: {v}");
+        // T9: holder handle absent from `terminal.list`.
+        c.set(plain("99"));
+        let v = refused(&d.cli(), &id, "t9").await;
+        assert!(in_orca(&v), "T9: {v}");
+        // T10: outside Orca, no claim -> `Human` (regression).
+        c.set(vec![hop("pernix", None, false)]);
+        assert_eq!(acted(&d.cli(), &id, "t10").await, human_cli(), "T10");
+        d.stop();
+    }
+
+    /// T7: Orca unavailable, a failing fresh read, or a partial read missing the pane's
+    /// worktree -> `agent-state-unknown`, claim or not (`Who` and `AckWho`).
+    #[tokio::test(flavor = "current_thread")]
+    async fn unknown_agent_state_is_refused() {
+        let mut d = Daemon::new("seat-down");
+        d.procs = Some(chain(plain(A)));
+        d.fake.stop();
+        d.start();
+        let v = reason(&d.cli().get("/api/board").await);
+        assert_eq!(v["reason"], "agent-state-unknown", "T7 unavailable: {v}");
+        let r = agent(&d, A).post_json("/api/watch/acks", &json!({})).await;
+        let v = reason(&r);
+        assert_eq!(v["reason"], "agent-state-unknown", "T7 ack: {v}");
+        d.stop();
+
+        let (mut d, _c, _s, id) = world("seat-partial", &[("wt-b2", None)], true, plain(A)).await;
+        for (k, c) in [("p1", d.cli()), ("p2", agent(&d, A))] {
+            let v = refused(&c, &id, k).await;
+            assert_eq!(v["reason"], "agent-state-unknown", "T7 partial {k}: {v}");
+            assert!(v["dataAgeMs"].is_number(), "{v}");
+        }
+        // Complete read: the same pane is plain (past the `read_now` rate limit).
+        ps(&d, &[("wt-a1", None), ("wt-b2", None)], false);
+        d.clock.advance(3_000);
+        assert_eq!(acted(&d.cli(), &id, "p3").await, human_cli(), "T7 complete");
+        // Rows age past `AGENT_FRESH_MS` and the forced read fails.
+        d.fake.stop();
+        d.clock.advance(AGENT_FRESH_MS + 1);
+        let v = refused(&d.cli(), &id, "p4").await;
+        assert_eq!(v["reason"], "agent-state-unknown", "T7 failed read: {v}");
+        assert!(v["dataAgeMs"].is_number(), "{v}");
+        d.stop();
+    }
+
+    /// T8: a `done` row keeps the pane an agent pane; once Orca drops it, a forced read makes
+    /// the pane plain.
+    #[tokio::test(flavor = "current_thread")]
+    async fn done_row_then_dropped() {
+        let (mut d, _c, _s, id) = world(
+            "seat-done",
+            &[("wt-a1", Some("tab-a1:leaf-a1"))],
+            false,
+            plain(A),
+        )
+        .await;
+        let v = refused(&d.cli(), &id, "d1").await;
+        assert!(in_orca(&v), "T8 done row: {v}");
+        ps(&d, &[("wt-a1", None)], false);
+        d.clock.advance(3_000);
+        assert_eq!(acted(&d.cli(), &id, "d2").await, human_cli(), "T8 dropped");
+        d.stop();
+    }
+}
