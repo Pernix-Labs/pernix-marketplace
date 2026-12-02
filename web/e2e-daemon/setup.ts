@@ -11,10 +11,12 @@ function required(name: string): string {
   return v;
 }
 
-export default async function setup(): Promise<() => Promise<void>> {
-  required("PERNIX_CLI");
+export type Host = { ui: string; data: string; item: string; stop: () => Promise<void> };
+
+/** One `web_host`; `args` is passed through (an optional entropy seed). */
+export async function startHost(args: string[] = []): Promise<Host> {
   // Env is already scrubbed and HOME is scratch (scripts/e2e.mjs).
-  const host = spawn(required("PERNIX_WEB_HOST"), [], {
+  const host = spawn(required("PERNIX_WEB_HOST"), args, {
     shell: false,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -41,11 +43,8 @@ export default async function setup(): Promise<() => Promise<void>> {
     });
   });
   const info = JSON.parse(line) as { ui: string; data: string; item: string };
-  process.env.PERNIX_UI = info.ui;
-  process.env.PERNIX_DATA = info.data;
-  process.env.PERNIX_ITEM = info.item;
 
-  return async () => {
+  const stop = async () => {
     if (host.exitCode !== null) return;
     const exited = new Promise<void>((resolve) => host.once("exit", () => resolve()));
     host.stdin.end();
@@ -53,4 +52,14 @@ export default async function setup(): Promise<() => Promise<void>> {
     await exited;
     clearTimeout(timer);
   };
+  return { ...info, stop };
+}
+
+export default async function setup(): Promise<() => Promise<void>> {
+  required("PERNIX_CLI");
+  const host = await startHost();
+  process.env.PERNIX_UI = host.ui;
+  process.env.PERNIX_DATA = host.data;
+  process.env.PERNIX_ITEM = host.item;
+  return host.stop;
 }

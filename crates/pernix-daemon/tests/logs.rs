@@ -110,7 +110,7 @@ async fn no_secret_in_log_after_session_mint() {
     let session = cookie
         .split(';')
         .next()
-        .and_then(|c| c.strip_prefix("pernix_session="))
+        .and_then(|c| c.strip_prefix(&format!("pernix_session_{}=", addr.port())))
         .expect("session id");
 
     assert_eq!(peer(&data, "POST", "/api/daemon/stop").0, 204);

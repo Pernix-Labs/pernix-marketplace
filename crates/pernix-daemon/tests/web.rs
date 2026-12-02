@@ -253,9 +253,10 @@ async fn negotiation_etag_304_and_head() {
 /// Response head of `GET /api/events` on the UI listener; the stream never ends its body.
 async fn sse_head(d: &Daemon, session: &str) -> String {
     let addr = d.running.as_ref().expect("up").ui_addr;
+    let port = addr.port();
     let mut s = tokio::net::TcpStream::connect(addr).await.expect("connect");
     let req = format!(
-        "GET /api/events HTTP/1.1\r\nHost: {addr}\r\nCookie: pernix_session={session}\r\n\
+        "GET /api/events HTTP/1.1\r\nHost: {addr}\r\nCookie: pernix_session_{port}={session}\r\n\
          Accept-Encoding: br, gzip\r\n\r\n"
     );
     s.write_all(req.as_bytes()).await.expect("write");

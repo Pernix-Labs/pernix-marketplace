@@ -16,7 +16,13 @@ pub const OPEN_MAX: usize = 16;
 pub const OPEN_TTL_MS: u64 = 60_000;
 /// Session idle expiry.
 pub const SESSION_IDLE_DAYS: u32 = 30;
+/// Session cookie name prefix; the cookie is `pernix_session_<ui port>` because browsers share
+/// cookies across ports, so daemons on other 127.0.0.1 ports must not overwrite it.
 pub const COOKIE: &str = "pernix_session";
+
+pub fn cookie_name(port: u16) -> String {
+    format!("{COOKIE}_{port}")
+}
 
 const DAY_MS: i64 = 86_400_000;
 

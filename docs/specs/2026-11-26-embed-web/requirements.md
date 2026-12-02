@@ -90,7 +90,8 @@ K18 (Rust, performance, few heap allocations): assets live in the binary's read-
 3. WHEN a UI-listener request for the shell or an asset carries a `Host` that `host_ok` rejects THEN `pernixd` SHALL answer 421 with no body, as for API routes.
 4. The shell and assets SHALL need no session cookie (the `/open` page loads before one exists). Every `/api/*` route SHALL keep its current auth rule unchanged.
 5. WHEN a request with a method other than `GET` or `HEAD` targets a non-API path THEN `pernixd` SHALL answer as main does (404 `not-found` id `route`).
-6. WHEN the human opens the URL printed by `pernix open --no-browser` THEN the page SHALL exchange the token through `POST /api/session`, receive the `pernix_session` cookie and show the board, all on origin `http://127.0.0.1:<ui port>`.
+6. WHEN the human opens the URL printed by `pernix open --no-browser` THEN the page SHALL exchange the token through `POST /api/session`, receive the `pernix_session_<ui port>` cookie and show the board, all on origin `http://127.0.0.1:<ui port>`.
+   - Amended 2026-12-02 (P97): the cookie was `pernix_session`. Browsers share cookies across ports, so an `/open` on another 127.0.0.1 daemon overwrote it and the next page load got 401 and "Your session ended". The name now carries the UI port. A session cookie from before the upgrade stops working once: run `pernix open` again.
 
 ### Requirement 2: Path resolution, shell and 404
 

@@ -12,12 +12,11 @@ export const ui = () => env("PERNIX_UI");
 export const item = () => env("PERNIX_ITEM");
 
 /** A fresh one-time open URL minted by the real `pernix open` over the CLI socket. */
-export function openUrl(): string {
-  const out = execFileSync(
-    env("PERNIX_CLI"),
-    ["--data-dir", env("PERNIX_DATA"), "open", "--no-browser"],
-    { timeout: 15_000, encoding: "utf8" },
-  );
+export function openUrl(data = env("PERNIX_DATA")): string {
+  const out = execFileSync(env("PERNIX_CLI"), ["--data-dir", data, "open", "--no-browser"], {
+    timeout: 15_000,
+    encoding: "utf8",
+  });
   return out.trim();
 }
 

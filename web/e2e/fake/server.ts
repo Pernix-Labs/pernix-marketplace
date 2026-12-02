@@ -803,8 +803,13 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     message: `Not found: ${id}`,
   });
 
+  // Named per port like pernixd: browsers share cookies across ports.
+  const cookieName = (req: IncomingMessage) => `pernix_session_${req.socket.localPort}`;
   const cookie = (req: IncomingMessage) =>
-    /(?:^|;\s*)pernix_session=([^;]+)/.exec(req.headers.cookie ?? "")?.[1];
+    (req.headers.cookie ?? "")
+      .split(";")
+      .map((kv) => kv.trim().split("="))
+      .find(([k]) => k === cookieName(req))?.[1];
 
   const readBody = (req: IncomingMessage) =>
     new Promise<Buffer>((ok, fail) => {
@@ -875,7 +880,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       const id = hex();
       sessions.add(id);
       return send(res, 204, undefined, {
-        "Set-Cookie": `pernix_session=${id}; HttpOnly; SameSite=Strict; Path=/`,
+        "Set-Cookie": `${cookieName(req)}=${id}; HttpOnly; SameSite=Strict; Path=/`,
       });
     }
     const session = cookie(req);

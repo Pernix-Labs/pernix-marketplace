@@ -17,7 +17,8 @@ async fn exchange(d: &Daemon, token: &str) -> Reply {
         .await
 }
 
-fn cookie_of(r: &Reply) -> String {
+/// The session id from `Set-Cookie`, named for this daemon's UI port.
+fn cookie_of(r: &Reply, port: u16) -> String {
     let set = r.headers["set-cookie"].to_str().expect("ascii cookie");
     let parts: Vec<&str> = set.split("; ").collect();
     assert_eq!(
@@ -27,7 +28,7 @@ fn cookie_of(r: &Reply) -> String {
     );
     assert!(!set.contains("Domain") && !set.contains("Secure"), "{set}");
     parts[0]
-        .strip_prefix("pernix_session=")
+        .strip_prefix(&format!("pernix_session_{port}="))
         .expect("cookie name")
         .to_owned()
 }
@@ -136,7 +137,7 @@ async fn open_token_exchange_one_use_and_expiry() {
 
     let r = exchange(&d, &token).await;
     assert_eq!(r.status, 204, "{}", text(&r));
-    let session = cookie_of(&r);
+    let session = cookie_of(&r, d.running.as_ref().expect("up").ui_addr.port());
     assert!(!session.contains(&*token));
     assert_eq!(human(&d, &session).get("/api/board").await.status, 200);
 

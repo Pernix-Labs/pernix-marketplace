@@ -367,9 +367,10 @@ mod run {
     /// One UI SSE client (watched), read and dropped until stop.
     fn sse(addr: SocketAddr, session: &str, stop: &AtomicBool) {
         let mut s = TcpStream::connect(addr).expect("connect sse");
+        let port = addr.port();
         write!(
             s,
-            "GET /api/events HTTP/1.1\r\nHost: {addr}\r\nCookie: pernix_session={session}\r\n\r\n"
+            "GET /api/events HTTP/1.1\r\nHost: {addr}\r\nCookie: pernix_session_{port}={session}\r\n\r\n"
         )
         .expect("sse request");
         s.set_read_timeout(Some(Duration::from_millis(500)))
@@ -651,7 +652,10 @@ mod run {
             target: Target::Tcp(addr),
             headers: vec![
                 ("host".into(), ui),
-                ("cookie".into(), format!("pernix_session={session}")),
+                (
+                    "cookie".into(),
+                    format!("pernix_session_{}={session}", addr.port()),
+                ),
             ],
         };
         let mut own: Vec<Own> = Vec::new();
