@@ -16,3 +16,12 @@ run: run_7516c6f46bf1
 - 2026-12-02T20:26:23Z note — MT-PEER-3 (human, Terminal.app, released v0.0.1): env ORCA_TERMINAL_HANDLE=probe <installed pernix> system -> not-verified, reason in-orca-terminal-without-claim, exit 13: pernixd reads the caller's env
 - 2026-12-02T20:26:23Z gate — tasks approve (foreman) with deletions: Q5 O2 drop F4, delete task 7; Q3 O1 accept RR1 (human, thread th_3e7cf06d77), delete task 6; Q6 accept RR5, task 5 keeps RR5 as accepted residual; proceed with tasks 1-5
 - 2026-12-02T20:27:35Z gate — tasks.md revised (tasks 6, 7 deleted) and approved per foreman approval
+- 2026-12-02T20:27:40Z dag-materialized — 5 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_7516c6f46bf1/dag-map.json)
+- 2026-12-02T20:28:01Z note — dispatched coord 2 ctx_9966dad10fd3 (spec-2), coord 3 ctx_2dd4cf33b6b2 (spec-3); coord 1 waits for a slot
+- 2026-12-02T20:31:34Z worker_done — coord 3, sha 29155c7a, pane_state/rows_fresh; failed-read case covered only via stale stamp
+- 2026-12-02T20:31:34Z verify-minted — coord 3 round 1, task task_ddce2e0f1e8e
+- 2026-12-02T20:31:44Z note — coord 3 merged 29155c7a, worktree removed; coord 1 dispatched; verify-3 task_ddce2e0f1e8e waits for a slot
+- 2026-12-02T20:35:31Z worker_done — coord 2, sha 958cacbe, peer layer; linux parser tests compiled not run locally
+- 2026-12-02T20:35:31Z verify-minted — coord 2 round 1, task task_1a15c3ac1039
+- 2026-12-02T20:35:43Z note — coord 2 merged 958cacbe (merge 48432282), worktree removed; verify-2 dispatched; queued: verify-3, coord 5
+- 2026-12-02T20:39:31Z verdict — coord 2 APPROVE
