@@ -55,7 +55,7 @@ pub const ORCA_ENV: &str = "ORCA_TERMINAL_HANDLE";
 pub const LAUNCH_ENV: [&str; 2] = ["ORCA_AGENT_LAUNCH", "ORCA_AGENT_LAUNCH_TOKEN"];
 /// Agent executables (S3), plus `OrcaHint::agent_ids` (Orca catalog).
 pub const AGENT_IMAGES: [&str; 4] = ["claude", "codex", "opencode", "agy"];
-/// Interpreters whose argv[1] names the agent (Node-hosted `claude`, `codex`).
+/// Interpreters whose `argv[1]` names the agent (Node-hosted `claude`, `codex`).
 const INTERPRETERS: [&str; 3] = ["node", "bun", "deno"];
 /// Path part of a Node-hosted Claude Code entry script.
 const CLAUDE_PKG: &str = "/@anthropic-ai/claude-code/";
@@ -94,7 +94,7 @@ pub trait ProcInfo {
     fn exec_env(&self, pid: u32) -> io::Result<Option<ExecEnv>>;
     fn session_leader(&self, pid: u32) -> io::Result<Option<u32>>;
     fn image(&self, pid: u32) -> io::Result<Image>;
-    /// argv[1]; called only when the image basename is in `INTERPRETERS`.
+    /// `argv[1]`; called only when the image basename is in `INTERPRETERS`.
     fn arg1(&self, pid: u32) -> io::Result<Option<Box<str>>>;
 }
 

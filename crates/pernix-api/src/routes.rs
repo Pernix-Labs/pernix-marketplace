@@ -512,15 +512,24 @@ async fn verified(app: &App, c: &Claim) -> Result<pernix_model::AgentActor, ApiE
             ..
         }) if !pernix_engine::orca_running(&first.state) => {}
         Err(_) => {
-            app.orca.read_now.store(true, Ordering::Release);
-            app.orca.thread.unpark();
-            let t0 = tokio::time::Instant::now();
-            while t0.elapsed() < CLAIM_WAIT && Arc::ptr_eq(&first, &app.published()) {
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
+            read_newer(app, &first).await;
         }
     }
     verify_claim(c, &app.published(), app.clock.mono_ms()).map_err(ApiError::NotVerified)
+}
+
+/// One forced read; waits at most `CLAIM_WAIT` for a `Published` newer than `first`.
+async fn read_newer(app: &App, first: &Arc<Published>) -> Arc<Published> {
+    app.orca.read_now.store(true, Ordering::Release);
+    app.orca.thread.unpark();
+    let t0 = tokio::time::Instant::now();
+    loop {
+        let p = app.published();
+        if !Arc::ptr_eq(first, &p) || t0.elapsed() >= CLAIM_WAIT {
+            return p;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 }
 
 const HUMAN_CLI: Who = Who {
@@ -587,8 +596,14 @@ async fn seat(app: &App, peer: Option<u32>, has_claim: bool, t_req: u64) -> Seat
             pane: PaneRef::Env(h),
             agent: false,
         } => {
-            let p = fresh_rows(app, t_req).await;
-            match pane_state(&p, h.as_str(), t_req, app.clock.mono_ms()) {
+            let (mut p, forced) = fresh_rows(app, t_req).await;
+            let mut pane = pane_state(&p, h.as_str(), t_req, app.clock.mono_ms());
+            // R3.4: a handle missing from fresh rows gets one forced read before refusal.
+            if pane == Pane::Unresolved && !forced {
+                p = read_newer(app, &p).await;
+                pane = pane_state(&p, h.as_str(), t_req, app.clock.mono_ms());
+            }
+            match pane {
                 // Q3 O1: RR1 accepted; an O2 gate changes this arm only.
                 Pane::Plain => Seat::Human,
                 Pane::Agent => Seat::Agent { handle: Some(h) },
@@ -607,11 +622,11 @@ async fn seat(app: &App, peer: Option<u32>, has_claim: bool, t_req: u64) -> Seat
 }
 
 /// Published view with agent rows fresh for `t_req`, else one forced read and a wait of at most
-/// `CLAIM_WAIT`; Orca not up: no wait (R3.1).
-async fn fresh_rows(app: &App, t_req: u64) -> Arc<Published> {
+/// `CLAIM_WAIT`; Orca not up: no wait (R3.1). `true` when it forced the read.
+async fn fresh_rows(app: &App, t_req: u64) -> (Arc<Published>, bool) {
     let p = app.published();
     if rows_fresh(&p, t_req) || !pernix_engine::orca::up(&p.state) {
-        return p;
+        return (p, false);
     }
     app.orca.read_now.store(true, Ordering::Release);
     app.orca.thread.unpark();
@@ -619,7 +634,7 @@ async fn fresh_rows(app: &App, t_req: u64) -> Arc<Published> {
     loop {
         let p = app.published();
         if rows_fresh(&p, t_req) || t0.elapsed() >= CLAIM_WAIT {
-            return p;
+            return (p, true);
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }

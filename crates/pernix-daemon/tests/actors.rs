@@ -610,6 +610,18 @@ mod seat {
         c.set(plain("99"));
         let v = refused(&d.cli(), &id, "t9").await;
         assert!(in_orca(&v), "T9: {v}");
+        // T9: rows fresh, a new plain terminal missing at the last read: one forced read
+        // finds it (R3.4). 2 000 ms = `READ_NOW_MIN_MS`, still within `AGENT_FRESH_MS`.
+        let mut t = terminals(&d);
+        let mut row = t["terminals"][0].clone();
+        row["handle"] = json!(handle("c3"));
+        row["tabId"] = json!("tab-c3");
+        row["leafId"] = json!("leaf-c3");
+        t["terminals"].as_array_mut().expect("rows").push(row);
+        set_terminals(&d, &t);
+        d.clock.advance(2_000);
+        c.set(plain("c3"));
+        assert_eq!(acted(&d.cli(), &id, "t9b").await, human_cli(), "T9 new");
         // T10: outside Orca, no claim -> `Human` (regression).
         c.set(vec![hop("pernix", None, false)]);
         assert_eq!(acted(&d.cli(), &id, "t10").await, human_cli(), "T10");
