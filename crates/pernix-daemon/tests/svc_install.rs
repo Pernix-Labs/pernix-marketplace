@@ -28,7 +28,11 @@ fn fresh_install_registers_starts_and_records() {
     let o = s.install();
     let lines: Vec<&str> = o.out.lines().collect();
     assert!(
-        lines[0].starts_with("binaries: installed 0.0.1 to "),
+        lines[0].starts_with(concat!(
+            "binaries: installed ",
+            env!("CARGO_PKG_VERSION"),
+            " to "
+        )),
         "{o:?}"
     );
     assert!(lines[1].starts_with("definition: written "), "{o:?}");
@@ -77,7 +81,13 @@ fn upgrade_replaces_bytes_and_boot() {
     std::fs::write(s.src.join("pernix"), b"pernix cli placeholder v2\n").unwrap();
     let o = s.install();
     assert!(
-        o.out.starts_with("binaries: replaced 0.0.1 with 0.0.1 in "),
+        o.out.starts_with(concat!(
+            "binaries: replaced ",
+            env!("CARGO_PKG_VERSION"),
+            " with ",
+            env!("CARGO_PKG_VERSION"),
+            " in "
+        )),
         "{o:?}"
     );
     assert!(o.out.contains("definition: unchanged"), "{o:?}");
@@ -125,7 +135,9 @@ fn rollback_start_restores_running_old() {
     let o = s.cli(&["daemon", "install", "--from", &src_arg(&s)]);
     assert_eq!(o.code, 5, "{o:?}");
     assert!(
-        o.err.starts_with("install failed at identity: ") && o.err.contains("rolled back to 0.0.1"),
+        o.err.starts_with("install failed at identity: ")
+            && o.err
+                .contains(concat!("rolled back to ", env!("CARGO_PKG_VERSION"))),
         "{o:?}"
     );
     let bin_after: Vec<Vec<u8>> = ["pernixd", "pernix"]
@@ -142,7 +154,10 @@ fn rollback_start_restores_running_old() {
     // Rollback does not wait for the restarted old binary; the killed one left its record.
     let back = s.wait_instance(|r| r.boot != old.boot);
     assert!(Svc::alive(back.pid));
-    assert_eq!(s.record().expect("record").version, "0.0.1");
+    assert_eq!(
+        s.record().expect("record").version,
+        env!("CARGO_PKG_VERSION")
+    );
 }
 
 #[test]
@@ -175,7 +190,10 @@ fn version_probe_mismatch_exits_2() {
     let o = s.cli(&["daemon", "install", "--from", &src_arg(&s)]);
     assert_eq!(o.code, 2, "{o:?}");
     assert!(
-        o.err.contains("--version prints 9.9.9, pernix is 0.0.1"),
+        o.err.contains(concat!(
+            "--version prints 9.9.9, pernix is ",
+            env!("CARGO_PKG_VERSION")
+        )),
         "{o:?}"
     );
     assert!(!s.bin.exists());

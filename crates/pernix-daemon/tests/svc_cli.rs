@@ -132,7 +132,7 @@ fn mismatch_with_matching_record_restarts_once_then_continues() {
     let o = s.outside(&["--json", "system"]);
     assert_eq!(o.code, 0, "{o:?}");
     let v: serde_json::Value = serde_json::from_str(&o.out).expect("system json");
-    assert_eq!(v["daemon"]["version"], "0.0.1", "{v}");
+    assert_eq!(v["daemon"]["version"], env!("CARGO_PKG_VERSION"), "{v}");
     assert_eq!(
         st.stops.load(Ordering::SeqCst),
         1,
@@ -155,7 +155,8 @@ fn mismatch_without_matching_record_exits_4() {
     token(&s.data);
     let _st = stub(&s.data);
     let want = format!(
-        "pernixd 0.0.0 speaks protocol 999, pernix 0.0.1 speaks {}; run: pernix daemon install\n",
+        "pernixd 0.0.0 speaks protocol 999, pernix {} speaks {}; run: pernix daemon install\n",
+        env!("CARGO_PKG_VERSION"),
         pernix_api::PROTOCOL
     );
     let o = s.cli(&["system"]);

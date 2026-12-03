@@ -236,7 +236,11 @@ fn status_up_down_and_not_installed() {
     assert_eq!(lines[1], "service   not installed");
     assert_eq!(
         lines[2],
-        format!("binaries  {} · cli 0.0.1", s.bin.display())
+        format!(
+            "binaries  {} · cli {}",
+            s.bin.display(),
+            env!("CARGO_PKG_VERSION")
+        )
     );
     assert!(lines[3].starts_with(&format!("data      {} · log ", s.data.display())));
     assert_eq!(lines[4], "next: pernix daemon install");
@@ -260,7 +264,8 @@ fn status_up_down_and_not_installed() {
     assert_eq!(
         lines[0],
         format!(
-            "pernixd   0.0.1 · protocol {} · pid {} · boot {:016x} · ui ok",
+            "pernixd   {} · protocol {} · pid {} · boot {:016x} · ui ok",
+            env!("CARGO_PKG_VERSION"),
             pernix_api::PROTOCOL,
             inst.pid,
             inst.boot
@@ -275,8 +280,10 @@ fn status_up_down_and_not_installed() {
         )
     );
     assert!(lines[3].starts_with(&format!(
-        "binaries  {} · installed 0.0.1 · cli 0.0.1",
-        s.bin.display()
+        "binaries  {} · installed {} · cli {}",
+        s.bin.display(),
+        env!("CARGO_PKG_VERSION"),
+        env!("CARGO_PKG_VERSION")
     )));
     assert!(lines[4].starts_with(&format!("data      {} · log ", s.data.display())));
 
