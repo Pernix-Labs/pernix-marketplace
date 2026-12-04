@@ -111,6 +111,19 @@ describe("orcaText", () => {
     }
     expect(o(ORCA_STATES.connected).read.v).toBe("1 s ago");
   });
+  test("a cut-short list is not Connected: says which lists, in plain words", () => {
+    const partial = [
+      { method: "terminal-list", reason: "partial" },
+      { method: "worktree-ps", reason: "partial" },
+    ];
+    const t = o({ degraded: { ...ORCA_STATES.degraded.degraded, partial } });
+    expect(t.word).toBe("Some lists incomplete");
+    expect(t.tone).toBe("warn");
+    expect(t.caption).toBe("Orca sent only part of the terminal list and the worktree list.");
+    expect(t.read).toEqual({ k: "Last read", v: "2 s ago" });
+    const one = o({ degraded: { ...ORCA_STATES.degraded.degraded, partial: [partial[0]] } });
+    expect(one.caption).toBe("Orca sent only part of the terminal list.");
+  });
   test("unsupported needs an update and names the version", () => {
     const t = o(ORCA_STATES.unsupported);
     expect(t.word).toBe("Needs an update");
@@ -194,6 +207,14 @@ describe("sections", () => {
     expect(s.word).toBe("5 repos failing");
     expect(s.rows[3].v).toBe("7 commits");
     expect(o.rows.find((r) => r.k === "Projects")?.v).toBe("3 · from the last read");
+  });
+  test("Sync never says Up to date when nothing was synced; plain words, no state names", () => {
+    const repos = systemHealthy.repos.map((r) => ({ ...r, state: "needs-login" as const }));
+    const none = { ...systemHealthy.sync, reposScanned: 0, lastPush: null, lastFetch: null };
+    const login = sections({ ...systemHealthy, sync: none, repos }, NOW)[2];
+    expect(login).toMatchObject({ word: "Needs a GitHub login", tone: "warn" });
+    const empty = sections({ ...systemHealthy, sync: none, repos: [] }, NOW)[2];
+    expect(empty).toMatchObject({ word: "Nothing to sync", tone: "muted" });
   });
   test("starts at login per service manager (CL32)", () => {
     const at = (startsAtLogin: SystemStatus["daemon"]["startsAtLogin"]) =>

@@ -28,6 +28,14 @@ pub struct Partial {
     pub omitted_hosts: u32,
 }
 
+impl Partial {
+    /// Rows were cut (`truncated`, a page cap). Orca (1.4.285) also lists in `omittedHostIds` every
+    /// known host without rows on the page, such as an SSH host: alone, that is a complete list.
+    pub fn cut(&self) -> bool {
+        self.omitted_hosts == 0 || self.total.is_none_or(|t| t > self.shown)
+    }
+}
+
 /// Bitset of snapshot sections.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sections(u16);

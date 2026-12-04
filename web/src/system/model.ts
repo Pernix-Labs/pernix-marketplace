@@ -136,7 +136,19 @@ export function orcaText(o: OrcaView, now: number): OrcaText {
   if ("connected" in s || "degraded" in s) {
     const lastRead = "connected" in s ? s.connected.lastRead : s.degraded.lastRead;
     const read = { k: "Last read", v: ago(lastRead, now) };
-    return { word: "Connected", tone: "ok", socket: answering, read, terminals };
+    // CL30: a slower read path still reads "Connected"; a list Orca cut short (terminal-list, worktree-ps, worker-list) does not.
+    const cut =
+      "degraded" in s ? s.degraded.partial.map((p) => `the ${p.method.split("-")[0]} list`) : [];
+    return cut.length
+      ? {
+          word: "Some lists incomplete",
+          tone: "warn",
+          caption: `Orca sent only part of ${cut.join(" and ")}.`,
+          socket: answering,
+          read,
+          terminals,
+        }
+      : { word: "Connected", tone: "ok", socket: answering, read, terminals };
   }
   if ("unsupported" in s) {
     const v = s.unsupported.appVersion;
@@ -226,6 +238,14 @@ export function sections(s: SystemStatus, now: number): Section[] {
   const unavailable = "unavailable" in s.orca.state;
   const bad = s.repos.filter(failing).length;
   const skipped = s.repos.filter((r) => r.state === "skipped-not-git").length;
+  // Never "Up to date" when nothing was synced.
+  const sync: [string, Tone] = bad
+    ? [`${plural(bad, "repo")} failing`, "bad"]
+    : s.sync.reposScanned > 0
+      ? ["Up to date", "ok"]
+      : s.repos.some((r) => r.state === "needs-login")
+        ? ["Needs a GitHub login", "warn"]
+        : ["Nothing to sync", "muted"];
   return [
     {
       title: "Daemon",
@@ -266,8 +286,8 @@ export function sections(s: SystemStatus, now: number): Section[] {
     },
     {
       title: "Sync",
-      word: bad ? `${plural(bad, "repo")} failing` : "Up to date",
-      tone: bad ? "bad" : "ok",
+      word: sync[0],
+      tone: sync[1],
       rows: [
         {
           k: "Repos scanned",

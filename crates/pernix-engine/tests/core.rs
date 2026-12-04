@@ -31,13 +31,13 @@ use testutil::Scratch;
 
 const REPO: &str = "pernix";
 
-struct TestClock(AtomicI64);
+struct TestClock(AtomicI64, AtomicU64);
 impl Clock for TestClock {
     fn now(&self) -> Millis {
         Millis(self.0.load(Ordering::Relaxed))
     }
     fn mono_ms(&self) -> u64 {
-        0
+        self.1.load(Ordering::Relaxed)
     }
 }
 
@@ -69,7 +69,7 @@ impl Env {
     fn new() -> Env {
         Env {
             s: Scratch::new(),
-            clock: Arc::new(TestClock(AtomicI64::new(1_000_000))),
+            clock: Arc::new(TestClock(AtomicI64::new(1_000_000), AtomicU64::new(0))),
             ent: Arc::new(TestEntropy::default()),
         }
     }
@@ -1465,6 +1465,53 @@ fn status_orca_times_are_epoch_ms() {
     let now = env.clock.now().0;
     assert_eq!(v["orca"]["lastGoodRead"], now, "{v}");
     assert_eq!(v["orca"]["state"]["unavailable"]["since"], now, "{v}");
+}
+
+/// The state's read time moves only when the state changes; the newest section read is the real
+/// last good read, and the wire's `lastRead` / `lastGoodRead` follow it.
+#[test]
+fn status_orca_last_read_is_the_newest_section_read() {
+    use pernix_engine::orca::Published;
+    use pernix_model::wire::{DaemonInfo, UiState};
+
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let core = env.core(&main, "data", "alice");
+    let reader = pernix_orca::Reader::new(env.config(&env.s.root.join("data")).orca);
+    let mut orca = Published::of(&reader, pernix_orca::Sections::EMPTY, None, 0);
+    env.clock.1.store(600_000, Ordering::Relaxed);
+    // Derived at mono 0, sections read since; the terminals section 1 s ago.
+    orca.state = pernix_orca::OrcaState::Degraded {
+        app_version: "1.4.285".into(),
+        protocol: Some(3),
+        cli: Box::new([]),
+        off: Box::new([]),
+        partial: Box::new([]),
+        last_read: 0,
+    };
+    orca.fresh[1].store(599_000, Ordering::Release);
+    let daemon = DaemonInfo {
+        version: "0",
+        build: "dev",
+        uptime_ms: 0,
+        ui_addr: "127.0.0.1:0",
+        ui: UiState::Ok,
+        cli_socket: "s",
+        starts_at_login: None,
+        orca_install_dir: None,
+        watch_journal: None,
+        read_marks: None,
+        web: None,
+        host: None,
+    };
+    let mut buf = String::new();
+    let v = serde_json::to_value(pernix_engine::status::build(
+        &core, &orca, daemon, None, &mut buf,
+    ))
+    .unwrap();
+    let want = env.clock.now().0 - 1_000;
+    assert_eq!(v["orca"]["lastGoodRead"], want, "{v}");
+    assert_eq!(v["orca"]["state"]["degraded"]["lastRead"], want, "{v}");
 }
 
 #[test]

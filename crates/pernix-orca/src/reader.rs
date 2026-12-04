@@ -496,7 +496,8 @@ impl Reader {
                 .into_iter()
                 .zip(partial)
             {
-                if let Some(p) = p {
+                // Only cut lists degrade the state; the section keeps every partial (R4.5).
+                if let Some(p) = p.filter(Partial::cut) {
                     buf[n] = (m, p);
                     n += 1;
                 }

@@ -313,15 +313,14 @@ fn recorded_methods_build_expected_snapshot() {
     want.sort();
     assert_eq!(got, want);
 
-    // Recorded with one omitted SSH host: Degraded only by the partial list (R8.4).
-    let OrcaState::Degraded {
-        cli, off, partial, ..
-    } = r.state()
-    else {
-        panic!("{:?}", r.state());
-    };
-    assert!(cli.is_empty() && off.is_empty(), "{:?}", r.state());
-    assert!(partial.iter().any(|(m, _)| *m == Method::TerminalList));
+    // Recorded with one omitted SSH host and nothing truncated: the section says partial, the
+    // state stays Connected (Orca lists every known host without rows on the page).
+    assert!(snap.terminals.partial.is_some());
+    assert!(
+        matches!(r.state(), OrcaState::Connected { .. }),
+        "{:?}",
+        r.state()
+    );
     assert!(env.calls("terminal.show") > 0);
     assert!(
         ags.iter()
@@ -582,10 +581,12 @@ fn stale_handle_on_show_is_a_miss() {
     r.tick(0);
     assert!(env.calls("terminal.show") > 0);
     assert!(r.last_error(Method::TerminalShow).is_none());
-    let OrcaState::Degraded { cli, off, .. } = r.state() else {
-        panic!("{:?}", r.state());
-    };
-    assert!(cli.is_empty() && off.is_empty(), "{:?}", r.state());
+    // No method CLI-routed or switched off.
+    assert!(
+        matches!(r.state(), OrcaState::Connected { .. }),
+        "{:?}",
+        r.state()
+    );
 }
 
 #[test]

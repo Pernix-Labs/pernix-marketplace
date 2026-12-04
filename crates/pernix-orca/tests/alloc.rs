@@ -144,9 +144,9 @@ fn unchanged_ticks_allocate_nothing_and_changed_row_meets_bound() {
         r.tick(now);
         now += STEP;
     }
-    // The fixtures omit an ssh host: partial sections, every method still on the socket.
+    // The fixtures omit an ssh host, nothing truncated: Connected, every method on the socket.
     assert!(
-        matches!(r.state(), pernix_orca::OrcaState::Degraded { cli, off, .. } if cli.is_empty() && off.is_empty()),
+        matches!(r.state(), pernix_orca::OrcaState::Connected { .. }),
         "{:?}",
         r.state()
     );

@@ -418,11 +418,12 @@ fn healthy_session_spawns_nothing() {
         now = r.next_due(now).max(now + 1);
     }
     assert!(now > 300 * S, "covers T2/T2b cadences");
-    // Recorded with an omitted SSH host: Degraded by the partial list only, never CLI-routed.
-    let OrcaState::Degraded { cli, off, .. } = r.state() else {
-        panic!("{:?}", r.state());
-    };
-    assert!(cli.is_empty() && off.is_empty());
+    // Recorded with an omitted SSH host, nothing truncated: Connected, never CLI-routed.
+    assert!(
+        matches!(r.state(), OrcaState::Connected { .. }),
+        "{:?}",
+        r.state()
+    );
     assert_eq!(env.log().len(), 0, "R5.8");
     assert_eq!(r.stats().cli_spawns, 0);
 }

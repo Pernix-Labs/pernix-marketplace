@@ -106,10 +106,18 @@ pub fn build<'a>(
             .fold(0u32, |n, r| n.saturating_add(r.ahead())),
         own_logins: Cow::Borrowed(core.own_logins()),
     };
+    // The state's read time moves only when the state is re-derived; section stamps move on every
+    // good read, so the newest one is the real last good read.
+    let newest = orca
+        .ages(mono)
+        .into_iter()
+        .filter_map(|(_, _, age)| Some(mono.saturating_sub(age?)))
+        .max();
+    let read = move |t: u64| epoch(newest.map_or(t, |n| n.max(t)));
     SystemStatus {
         daemon,
         orca: OrcaView {
-            state: state_view(&orca.state, epoch),
+            state: state_view(&orca.state, epoch, read),
             last_good_read: match &orca.state {
                 OrcaState::Connected { last_read, .. } | OrcaState::Degraded { last_read, .. } => {
                     Some(*last_read)
@@ -117,7 +125,7 @@ pub fn build<'a>(
                 OrcaState::Unavailable { last_good_read, .. } => *last_good_read,
                 OrcaState::Unsupported { .. } => None,
             }
-            .map(epoch),
+            .map(read),
             terminals: len(snap.terminals.rows.len()),
             projects: len(snap.projects.rows.len()),
             sections: orca
@@ -188,7 +196,12 @@ fn repo_state(s: &RepoState) -> RepoStateView<'_> {
     }
 }
 
-fn state_view(s: &OrcaState, epoch: impl Fn(u64) -> u64) -> OrcaStateView<'_> {
+/// `read` converts read times, `epoch` the rest.
+fn state_view(
+    s: &OrcaState,
+    epoch: impl Fn(u64) -> u64,
+    read: impl Fn(u64) -> u64,
+) -> OrcaStateView<'_> {
     let mr = |&(m, r): &(Method, Reason)| MethodReason {
         method: method_word(m),
         reason: reason_word(r),
@@ -203,7 +216,7 @@ fn state_view(s: &OrcaState, epoch: impl Fn(u64) -> u64) -> OrcaStateView<'_> {
             app_version,
             runtime_id,
             protocol: *protocol,
-            last_read: epoch(*last_read),
+            last_read: read(*last_read),
         },
         OrcaState::Degraded {
             app_version,
@@ -231,7 +244,7 @@ fn state_view(s: &OrcaState, epoch: impl Fn(u64) -> u64) -> OrcaStateView<'_> {
                     reason: "partial",
                 })
                 .collect(),
-            last_read: epoch(*last_read),
+            last_read: read(*last_read),
         },
         OrcaState::Unsupported {
             app_version,

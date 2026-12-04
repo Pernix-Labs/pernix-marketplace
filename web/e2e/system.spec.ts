@@ -236,6 +236,37 @@ test("Orca too old: Needs an update with its caption", async ({ fake, page }) =>
   await expect(page.locator(".px-banner")).toHaveCount(0);
 });
 
+test("Orca lists cut short and no repo synced: plain words, no success claims", async ({
+  fake,
+  page,
+}) => {
+  const partial = [
+    { method: "terminal-list", reason: "partial" },
+    { method: "worktree-ps", reason: "partial" },
+  ];
+  await open(page, fake, {
+    ...systemHealthy,
+    orca: {
+      ...systemHealthy.orca,
+      state: { degraded: { ...ORCA_STATES.degraded.degraded, partial } },
+    },
+    sync: {
+      ...systemHealthy.sync,
+      reposScanned: 0,
+      lastPush: null,
+      lastFetch: null,
+      ownLogins: [],
+    },
+    repos: systemHealthy.repos.map((r) => ({ ...r, state: "needs-login" as const })),
+  });
+  await expect(card(page, "Orca").locator(".px-sys__word")).toHaveText("Some lists incomplete");
+  await expect(card(page, "Orca")).toContainText(
+    "Orca sent only part of the terminal list and the worktree list.",
+  );
+  await expect(card(page, "Sync").locator(".px-sys__word")).toHaveText("Needs a GitHub login");
+  await expect(card(page, "Sync")).not.toContainText("needs-login");
+});
+
 for (const [source, title] of [
   ["agents-only", "Orca did not list models for every agent"],
   ["stale", "Showing the agent list from the last Orca read"],

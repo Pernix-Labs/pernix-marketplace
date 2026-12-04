@@ -38,7 +38,9 @@ fn system_blocks_and_actions() {
         assert!(lines.iter().any(|l| l.starts_with(&want)), "{want}: {text}");
     }
     assert!(
-        lines.iter().any(|l| l.starts_with("sync  repos ")),
+        lines
+            .iter()
+            .any(|l| l.starts_with("sync  ") && l.contains("  repos ")),
         "{text}"
     );
     let main = d.scratch.root.join("main");
