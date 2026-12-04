@@ -447,7 +447,8 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("env"), "FOO=bar\n").unwrap();
         let d = def;
-        let mut f = Fake::new(&dir, Kind::Launchd);
+        // Not launchd: its RunAtLoad spawns the unpatched argv at register.
+        let mut f = Fake::new(&dir, Kind::Systemd);
         f.register(&d, b"x").unwrap();
         // `start` runs the registered argv; make it `/bin/sh` so extra-args names the script.
         let mut st = f.state();
