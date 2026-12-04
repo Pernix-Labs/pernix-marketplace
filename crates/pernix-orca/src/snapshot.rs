@@ -25,14 +25,18 @@ impl fmt::Display for Path {
 pub struct Partial {
     pub shown: u32,
     pub total: Option<u32>,
+    /// `truncated: true`, or a page cap (workers).
+    pub truncated: bool,
+    /// `hostScope.omittedHostIds`: hosts Orca left out. For `terminal.list` it did not query their
+    /// terminals; for `worktree.ps` they have no rows.
     pub omitted_hosts: u32,
 }
 
 impl Partial {
-    /// Rows were cut (`truncated`, a page cap). Orca (1.4.285) also lists in `omittedHostIds` every
-    /// known host without rows on the page, such as an SSH host: alone, that is a complete list.
+    /// Orca cut the rows short (R4.5). Omitted hosts alone are not a cut list
+    /// (human ruling 2026-12-04 O2).
     pub fn cut(&self) -> bool {
-        self.omitted_hosts == 0 || self.total.is_none_or(|t| t > self.shown)
+        self.truncated || self.total.is_some_and(|t| t > self.shown)
     }
 }
 

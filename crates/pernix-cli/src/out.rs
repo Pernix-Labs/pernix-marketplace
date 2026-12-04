@@ -712,12 +712,13 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
     let ms = |x: u64| age(i64::try_from(x).unwrap_or(i64::MAX));
     // Orca read times are epoch ms (`status::build`); section ages are already ages.
     let ago = |x: u64| since(now, Millis(i64::try_from(x).unwrap_or(i64::MAX)));
-    let state = match &s.orca.state {
+    let mut state = match &s.orca.state {
         O::Connected {
             app_version,
             runtime_id,
             protocol,
             last_read,
+            ..
         } => format!(
             "connected  app {app_version}  runtime {runtime_id}  protocol {}  last read {} ago",
             opt(*protocol),
@@ -730,6 +731,7 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
             off,
             partial,
             last_read,
+            ..
         } => {
             let mut x = format!(
                 "degraded  app {app_version}  protocol {}  last read {} ago",
@@ -747,7 +749,13 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
                 let _ = write!(x, "\n  off {} ({})", m.method, m.reason);
             }
             for m in partial {
-                let _ = write!(x, "\n  partial {} ({})", m.method, m.reason);
+                let _ = write!(
+                    x,
+                    "\n  partial {} ({} of {})",
+                    m.method,
+                    m.shown,
+                    opt(m.total)
+                );
             }
             x
         }
@@ -765,6 +773,22 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
             format!("unavailable  {reason}  for {}", ago(*since))
         }
     };
+    // Ruling 2026-12-04 O2: a Connected state still says which terminals it could not read.
+    if let O::Connected {
+        unread_hosts: Some(n),
+        ..
+    }
+    | O::Degraded {
+        unread_hosts: Some(n),
+        ..
+    } = &s.orca.state
+    {
+        let _ = write!(
+            state,
+            "\n  Terminals on {n} other host{} were not read",
+            if *n == 1 { "" } else { "s" }
+        );
+    }
     let o = &s.orca;
     let _ = writeln!(
         t,
@@ -853,7 +877,7 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
     w(out.write_all(t.as_bytes()))
 }
 
-/// Sync headline in plain words, as the web System page says it; never success when nothing was synced.
+/// Sync headline in plain words, as the web System page says it; never success when not everything was synced.
 fn sync_word(s: &SystemStatus<'_>) -> String {
     let failing = s
         .repos
@@ -869,14 +893,26 @@ fn sync_word(s: &SystemStatus<'_>) -> String {
             )
         })
         .count();
+    let login = s
+        .repos
+        .iter()
+        .filter(|r| r.state == RepoState::NeedsLogin)
+        .count();
+    let scanned = s.sync.repos_scanned;
     if failing > 0 {
         format!(
             "{failing} repo{} failing",
             if failing == 1 { "" } else { "s" }
         )
-    } else if s.sync.repos_scanned > 0 {
+    } else if scanned > 0 && login > 0 {
+        format!(
+            "{scanned} repo{} up to date, {login} need{} a GitHub login",
+            if scanned == 1 { "" } else { "s" },
+            if login == 1 { "s" } else { "" }
+        )
+    } else if scanned > 0 {
         "up to date".into()
-    } else if s.repos.iter().any(|r| r.state == RepoState::NeedsLogin) {
+    } else if login > 0 {
         "needs a GitHub login".into()
     } else {
         "nothing to sync".into()
@@ -1402,20 +1438,43 @@ mod tests {
             app_version: "1.4.285",
             runtime_id: "rt",
             protocol: Some(3),
+            unread_hosts: None,
             last_read: at(2_000),
         };
         let t = run_at(&s, now);
         assert!(t.contains("  last read 2s ago\n"), "{t}");
+        assert!(!t.contains("were not read"), "{t}");
+        // Ruling 2026-12-04 O2: hosts whose terminals Orca did not read get one plain line.
+        if let OrcaStateView::Connected { unread_hosts, .. } = &mut s.orca.state {
+            *unread_hosts = Some(2);
+        }
+        let t = run_at(&s, now);
+        assert!(
+            t.contains(" ago\n  Terminals on 2 other hosts were not read\n"),
+            "{t}"
+        );
         assert!(t.contains("  last good read 2s  "), "{t}");
         s.orca.state = OrcaStateView::Degraded {
             app_version: "1.4.285",
             protocol: Some(3),
             cli: vec![],
             off: vec![],
-            partial: vec![],
+            partial: vec![pernix_model::wire::PartialList {
+                method: "terminal-list",
+                reason: "partial",
+                shown: 5,
+                total: Some(40),
+            }],
+            unread_hosts: Some(1),
             last_read: at(3 * 60_000),
         };
-        assert!(run_at(&s, now).contains("  last read 3m ago\n"));
+        let t = run_at(&s, now);
+        assert!(t.contains("  last read 3m ago\n"), "{t}");
+        assert!(t.contains("\n  partial terminal-list (5 of 40)\n"), "{t}");
+        assert!(
+            t.contains("\n  Terminals on 1 other host were not read\n"),
+            "{t}"
+        );
         s.orca.state = OrcaStateView::Unavailable {
             reason: "no-socket",
             since: at(2 * 3_600_000),
@@ -1441,6 +1500,9 @@ mod tests {
         assert!(run(&s).contains("\nsync  needs a GitHub login  repos 0  "));
         s.sync.repos_scanned = 1;
         s.repos = vec![row(RepoState::InSync), row(RepoState::NeedsLogin)];
+        // Some synced, others need a login: the headline names the gap.
+        assert!(run(&s).contains("\nsync  1 repo up to date, 1 needs a GitHub login  repos 1  "));
+        s.repos.pop();
         assert!(run(&s).contains("\nsync  up to date  repos 1  "));
         s.repos.push(row(RepoState::Unreadable { reason: "x" }));
         assert!(run(&s).contains("\nsync  1 repo failing  repos 1  "));

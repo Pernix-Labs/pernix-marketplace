@@ -154,9 +154,11 @@ fn partial(v: &Value, k: &str) -> Option<Partial> {
     let omitted = v["hostScope"]["omittedHostIds"]
         .as_array()
         .map_or(0, Vec::len) as u32;
-    (v["truncated"] == Value::Bool(true) || omitted > 0).then(|| Partial {
+    let truncated = v["truncated"] == Value::Bool(true);
+    (truncated || omitted > 0).then(|| Partial {
         shown: rows(v, k).len() as u32,
         total: v["totalCount"].as_u64().map(|n| n as u32),
+        truncated,
         omitted_hosts: omitted,
     })
 }
@@ -314,10 +316,16 @@ fn recorded_methods_build_expected_snapshot() {
     assert_eq!(got, want);
 
     // Recorded with one omitted SSH host and nothing truncated: the section says partial, the
-    // state stays Connected (Orca lists every known host without rows on the page).
+    // state stays Connected and counts the host whose terminals were not read (ruling 2026-12-04 O2).
     assert!(snap.terminals.partial.is_some());
     assert!(
-        matches!(r.state(), OrcaState::Connected { .. }),
+        matches!(
+            r.state(),
+            OrcaState::Connected {
+                unread_hosts: 1,
+                ..
+            }
+        ),
         "{:?}",
         r.state()
     );
@@ -461,6 +469,32 @@ fn truncated_terminal_list_is_partial() {
         panic!("{:?}", r.state());
     };
     assert!(partial.contains(&(Method::TerminalList, want)));
+}
+
+/// Omitted hosts without `totalCount` are not a cut list: Connected, counting the hosts whose
+/// terminals were not read; `worktree.ps` omissions (hosts without rows) are not counted.
+#[test]
+fn omitted_hosts_alone_stay_connected() {
+    let env = Env::new("dr-omit");
+    let mut v = json(&recorded("terminal.list.json"));
+    v.as_object_mut().unwrap().remove("totalCount");
+    v["hostScope"]["omittedHostIds"] = serde_json::json!(["ssh:a", "ssh:b"]);
+    env.set("terminal.list", v.to_string().as_bytes());
+    let mut r = env.reader();
+    r.tick(0);
+    assert_eq!(r.snapshot().terminals.partial.unwrap().omitted_hosts, 2);
+    assert!(r.snapshot().worktrees.partial.unwrap().omitted_hosts > 0);
+    assert!(
+        matches!(
+            r.state(),
+            OrcaState::Connected {
+                unread_hosts: 2,
+                ..
+            }
+        ),
+        "{:?}",
+        r.state()
+    );
 }
 
 #[test]

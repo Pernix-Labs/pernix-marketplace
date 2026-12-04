@@ -115,6 +115,7 @@ export type * from "./Origin";
 export type * from "./Outcome";
 export type * from "./OverrideOf";
 export type * from "./OwnLogins";
+export type * from "./PartialList";
 export type * from "./Pause";
 export type * from "./PostView";
 export type * from "./PrState";

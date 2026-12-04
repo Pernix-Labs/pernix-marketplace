@@ -113,8 +113,8 @@ describe("orcaText", () => {
   });
   test("a cut-short list is not Connected: says which lists, in plain words", () => {
     const partial = [
-      { method: "terminal-list", reason: "partial" },
-      { method: "worktree-ps", reason: "partial" },
+      { method: "terminal-list", reason: "partial", shown: 5, total: 40 },
+      { method: "worktree-ps", reason: "partial", shown: 3, total: null },
     ];
     const t = o({ degraded: { ...ORCA_STATES.degraded.degraded, partial } });
     expect(t.word).toBe("Some lists incomplete");
@@ -123,6 +123,23 @@ describe("orcaText", () => {
     expect(t.read).toEqual({ k: "Last read", v: "2 s ago" });
     const one = o({ degraded: { ...ORCA_STATES.degraded.degraded, partial: [partial[0]] } });
     expect(one.caption).toBe("Orca sent only part of the terminal list.");
+  });
+  test("hosts whose terminals were not read: still Connected, one plain line (ruling O2)", () => {
+    const two = o({ connected: { ...ORCA_STATES.connected.connected, unreadHosts: 2 } });
+    expect(two).toMatchObject({ word: "Connected", tone: "ok" });
+    expect(two.caption).toBe("Terminals on 2 other hosts were not read.");
+    expect(o(ORCA_STATES.connected).caption).toBeUndefined();
+    const partial = [{ method: "terminal-list", reason: "partial", shown: 5, total: 40 }];
+    const cut = o({ degraded: { ...ORCA_STATES.degraded.degraded, partial, unreadHosts: 1 } });
+    expect(cut.word).toBe("Some lists incomplete");
+    expect(cut.caption).toBe(
+      "Orca sent only part of the terminal list. Terminals on 1 other host were not read.",
+    );
+    const slow = o({ degraded: { ...ORCA_STATES.degraded.degraded, unreadHosts: 1 } });
+    expect(slow).toMatchObject({
+      word: "Connected",
+      caption: "Terminals on 1 other host were not read.",
+    });
   });
   test("unsupported needs an update and names the version", () => {
     const t = o(ORCA_STATES.unsupported);
@@ -215,6 +232,15 @@ describe("sections", () => {
     expect(login).toMatchObject({ word: "Needs a GitHub login", tone: "warn" });
     const empty = sections({ ...systemHealthy, sync: none, repos: [] }, NOW)[2];
     expect(empty).toMatchObject({ word: "Nothing to sync", tone: "muted" });
+    // Some repos synced, others need a login: the headline names the gap.
+    const mixed = systemHealthy.repos.map((r, i) =>
+      i === 0 ? { ...r, state: "needs-login" as const } : r,
+    );
+    const some = { ...systemHealthy.sync, reposScanned: 2 };
+    expect(sections({ ...systemHealthy, sync: some, repos: mixed }, NOW)[2]).toMatchObject({
+      word: "2 repos up to date, 1 needs a GitHub login",
+      tone: "warn",
+    });
   });
   test("starts at login per service manager (CL32)", () => {
     const at = (startsAtLogin: SystemStatus["daemon"]["startsAtLogin"]) =>

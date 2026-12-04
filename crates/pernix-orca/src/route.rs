@@ -14,9 +14,11 @@ pub enum OrcaState {
         app_version: Box<str>,
         runtime_id: Box<str>,
         protocol: Option<u32>,
+        /// Other hosts whose terminals Orca did not read (R8.4).
+        unread_hosts: u32,
         last_read: u64,
     },
-    /// Also `Connected` with a partial section (empty `cli` and `off`).
+    /// Also `Connected` with a cut list (empty `cli` and `off`).
     Degraded {
         app_version: Box<str>,
         protocol: Option<u32>,
@@ -24,7 +26,9 @@ pub enum OrcaState {
         cli: Box<[(Method, Reason, u32)]>,
         /// Switched-off methods (`terminal.show`, R8.2).
         off: Box<[(Method, Reason)]>,
+        /// Lists Orca cut short (R8.4).
         partial: Box<[(Method, Partial)]>,
+        unread_hosts: u32,
         last_read: u64,
     },
     Unsupported {
@@ -222,6 +226,7 @@ pub(crate) fn derive(
     status: Option<&Status>,
     down: Option<(Reason, u64)>,
     partial: &[(Method, Partial)],
+    unread_hosts: u32,
     last_read: Option<u64>,
 ) -> OrcaState {
     if let Some((reason, since)) = down {
@@ -271,6 +276,7 @@ pub(crate) fn derive(
             app_version,
             runtime_id: status.map_or_else(|| "".into(), |s| s.runtime_id.clone()),
             protocol,
+            unread_hosts,
             last_read,
         };
     }
@@ -280,6 +286,7 @@ pub(crate) fn derive(
         cli,
         off,
         partial: partial.into(),
+        unread_hosts,
         last_read,
     }
 }
@@ -293,15 +300,17 @@ pub(crate) fn state_changed(old: &OrcaState, new: &OrcaState) -> bool {
                 app_version: a,
                 runtime_id: r,
                 protocol: p,
+                unread_hosts: h,
                 ..
             },
             Connected {
                 app_version: a2,
                 runtime_id: r2,
                 protocol: p2,
+                unread_hosts: h2,
                 ..
             },
-        ) => (a, r, p) != (a2, r2, p2),
+        ) => (a, r, p, h) != (a2, r2, p2, h2),
         (
             Degraded {
                 app_version: a,
@@ -309,6 +318,7 @@ pub(crate) fn state_changed(old: &OrcaState, new: &OrcaState) -> bool {
                 cli: c,
                 off: o,
                 partial: q,
+                unread_hosts: h,
                 ..
             },
             Degraded {
@@ -317,9 +327,10 @@ pub(crate) fn state_changed(old: &OrcaState, new: &OrcaState) -> bool {
                 cli: c2,
                 off: o2,
                 partial: q2,
+                unread_hosts: h2,
                 ..
             },
-        ) => (a, p, c, o, q) != (a2, p2, c2, o2, q2),
+        ) => (a, p, c, o, q, h) != (a2, p2, c2, o2, q2, h2),
         _ => old != new,
     }
 }
@@ -507,13 +518,13 @@ mod tests {
         assert_eq!(r.next(m, 60_000), Some(Path::Socket));
         let mut rs = routes();
         rs[m.index()] = r.clone();
-        let s = derive(&rs, Some(&status()), None, &[], Some(1));
+        let s = derive(&rs, Some(&status()), None, &[], 0, Some(1));
         assert!(matches!(&s, OrcaState::Degraded { off, cli, .. }
             if **off == [(m, Reason::Timeout)] && cli.is_empty()));
         r.socket_ok();
         rs[m.index()] = r;
         assert!(matches!(
-            derive(&rs, Some(&status()), None, &[], Some(1)),
+            derive(&rs, Some(&status()), None, &[], 0, Some(1)),
             OrcaState::Connected { .. }
         ));
     }
@@ -537,7 +548,7 @@ mod tests {
             Some(Reason::Shape),
             "shape route kept"
         );
-        let s = derive(&rs, Some(&status()), None, &[], Some(5));
+        let s = derive(&rs, Some(&status()), None, &[], 0, Some(5));
         let OrcaState::Degraded { cli, off, .. } = &s else {
             panic!("{s:?}")
         };
@@ -562,7 +573,7 @@ mod tests {
             r.socket_failed(Method::StatusGet, Reason::Shape, 0);
             r.cli_failed(cli_err, 0);
             assert_eq!(
-                derive(&rs, Some(&status()), None, &[], Some(1)),
+                derive(&rs, Some(&status()), None, &[], 0, Some(1)),
                 OrcaState::Unsupported {
                     app_version: Some("1.4.259".into()),
                     reasons: Box::new([(Method::StatusGet, cli_err)]),
@@ -571,7 +582,7 @@ mod tests {
             // CLI recovers: Degraded again.
             rs[Method::StatusGet.index()].cli_ok(1);
             assert!(matches!(
-                derive(&rs, Some(&status()), None, &[], Some(1)),
+                derive(&rs, Some(&status()), None, &[], 0, Some(1)),
                 OrcaState::Degraded { .. }
             ));
         }
@@ -585,7 +596,7 @@ mod tests {
             rs[m.index()].socket_failed(m, Reason::Unreachable, 0);
         }
         rs[m.index()].cli_failed(Reason::CliNotFound, 0);
-        let s = derive(&rs, Some(&status()), None, &[], Some(1));
+        let s = derive(&rs, Some(&status()), None, &[], 0, Some(1));
         assert!(
             matches!(&s, OrcaState::Degraded { cli, off, .. }
             if cli.is_empty() && **off == [(m, Reason::CliNotFound)]),
@@ -597,17 +608,19 @@ mod tests {
     fn derive_connected_partial_and_unavailable() {
         let rs = routes();
         assert_eq!(
-            derive(&rs, Some(&status()), None, &[], Some(9)),
+            derive(&rs, Some(&status()), None, &[], 0, Some(9)),
             OrcaState::Connected {
                 app_version: "1.4.259".into(),
                 runtime_id: "rt-1".into(),
                 protocol: Some(3),
+                unread_hosts: 0,
                 last_read: 9,
             }
         );
         let p = Partial {
             shown: 4,
             total: Some(9),
+            truncated: false,
             omitted_hosts: 0,
         };
         assert_eq!(
@@ -616,6 +629,7 @@ mod tests {
                 Some(&status()),
                 None,
                 &[(Method::WorktreePs, p)],
+                0,
                 Some(9)
             ),
             OrcaState::Degraded {
@@ -624,6 +638,7 @@ mod tests {
                 cli: Box::new([]),
                 off: Box::new([]),
                 partial: Box::new([(Method::WorktreePs, p)]),
+                unread_hosts: 0,
                 last_read: 9,
             }
         );
@@ -633,6 +648,7 @@ mod tests {
                 Some(&status()),
                 Some((Reason::DiscoveryMissing, 4)),
                 &[],
+                0,
                 Some(3)
             ),
             OrcaState::Unavailable {
@@ -661,25 +677,35 @@ mod tests {
     #[test]
     fn state_changed_ignores_read_times() {
         let rs = routes();
-        let a = derive(&rs, Some(&status()), None, &[], Some(1));
-        let b = derive(&rs, Some(&status()), None, &[], Some(2));
+        let a = derive(&rs, Some(&status()), None, &[], 0, Some(1));
+        let b = derive(&rs, Some(&status()), None, &[], 0, Some(2));
         assert!(!state_changed(&a, &b));
         let mut rs2 = routes();
         for _ in 0..3 {
             rs2[1].socket_failed(Method::TerminalList, Reason::Timeout, 0);
         }
-        let c = derive(&rs2, Some(&status()), None, &[], Some(3));
-        let d = derive(&rs2, Some(&status()), None, &[], Some(4));
+        let c = derive(&rs2, Some(&status()), None, &[], 0, Some(3));
+        let d = derive(&rs2, Some(&status()), None, &[], 0, Some(4));
         assert!(state_changed(&b, &c));
         assert!(!state_changed(&c, &d));
         let mut s2 = status();
         s2.app_version = "1.4.260".into();
         assert!(state_changed(
             &a,
-            &derive(&rs, Some(&s2), None, &[], Some(1))
+            &derive(&rs, Some(&s2), None, &[], 0, Some(1))
         ));
-        let u1 = derive(&rs, None, Some((Reason::Unreachable, 5)), &[], None);
-        let u2 = derive(&rs, None, Some((Reason::Unreachable, 5)), &[], None);
+        // A change in the hosts whose terminals were not read is a change (R8.4).
+        let h = derive(&rs, Some(&status()), None, &[], 2, Some(1));
+        assert!(matches!(
+            h,
+            OrcaState::Connected {
+                unread_hosts: 2,
+                ..
+            }
+        ));
+        assert!(state_changed(&a, &h));
+        let u1 = derive(&rs, None, Some((Reason::Unreachable, 5)), &[], 0, None);
+        let u2 = derive(&rs, None, Some((Reason::Unreachable, 5)), &[], 0, None);
         assert!(!state_changed(&u1, &u2));
         assert!(state_changed(&a, &u1));
     }
@@ -697,6 +723,7 @@ mod tests {
             Partial {
                 shown: 1,
                 total: None,
+                truncated: false,
                 omitted_hosts: 2,
             },
         )];
@@ -704,10 +731,10 @@ mod tests {
         dead[0].socket_failed(Method::StatusGet, Reason::Shape, 0);
         dead[0].cli_failed(Reason::Shape, 0);
         let states = [
-            derive(&routes(), Some(&status()), None, &[], Some(1)),
-            derive(&rs, Some(&status()), None, &p, Some(1)),
-            derive(&dead, Some(&status()), None, &[], Some(1)),
-            derive(&rs, None, Some((Reason::Unreachable, 1)), &[], Some(1)),
+            derive(&routes(), Some(&status()), None, &[], 0, Some(1)),
+            derive(&rs, Some(&status()), None, &p, 0, Some(1)),
+            derive(&dead, Some(&status()), None, &[], 0, Some(1)),
+            derive(&rs, None, Some((Reason::Unreachable, 1)), &[], 0, Some(1)),
         ];
         let mut out = format!("{secret:?} {rs:?}");
         for s in &states {
@@ -728,9 +755,11 @@ mod tests {
                 Partial {
                     shown: 4,
                     total: Some(9),
+                    truncated: false,
                     omitted_hosts: 1,
                 },
             )]),
+            unread_hosts: 0,
             last_read: 7,
         };
         assert_eq!(
@@ -746,6 +775,7 @@ mod tests {
             app_version: "1.4.259".into(),
             runtime_id: "rt-1".into(),
             protocol: None,
+            unread_hosts: 0,
             last_read: 1,
         };
         assert_eq!(c.to_string(), "connected (orca 1.4.259)");

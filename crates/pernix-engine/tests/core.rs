@@ -1486,7 +1486,16 @@ fn status_orca_last_read_is_the_newest_section_read() {
         protocol: Some(3),
         cli: Box::new([]),
         off: Box::new([]),
-        partial: Box::new([]),
+        partial: Box::new([(
+            pernix_orca::Method::TerminalList,
+            pernix_orca::Partial {
+                shown: 5,
+                total: Some(40),
+                truncated: true,
+                omitted_hosts: 2,
+            },
+        )]),
+        unread_hosts: 2,
         last_read: 0,
     };
     orca.fresh[1].store(599_000, Ordering::Release);
@@ -1512,6 +1521,13 @@ fn status_orca_last_read_is_the_newest_section_read() {
     let want = env.clock.now().0 - 1_000;
     assert_eq!(v["orca"]["lastGoodRead"], want, "{v}");
     assert_eq!(v["orca"]["state"]["degraded"]["lastRead"], want, "{v}");
+    // R8.4: a cut list carries `shown` and `total`; hosts not read are counted.
+    assert_eq!(
+        v["orca"]["state"]["degraded"]["partial"],
+        serde_json::json!([{ "method": "terminal-list", "reason": "partial", "shown": 5, "total": 40 }]),
+        "{v}"
+    );
+    assert_eq!(v["orca"]["state"]["degraded"]["unreadHosts"], 2, "{v}");
 }
 
 #[test]
@@ -2159,6 +2175,7 @@ fn terminals_with_items_counts_open_handles() {
         app_version: "1.4.278".into(),
         runtime_id: "rt".into(),
         protocol: Some(1),
+        unread_hosts: 0,
         last_read: 0,
     };
     let v = status_json(&core, &orca);

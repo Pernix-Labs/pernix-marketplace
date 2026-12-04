@@ -1401,9 +1401,11 @@ fn partial(method: Method, top: &[V; N]) -> Option<Partial> {
         V::Count(n) => n,
         _ => 0,
     };
-    (top[1] == V::Bool(true) || omitted_hosts > 0).then(|| Partial {
+    let truncated = top[1] == V::Bool(true);
+    (truncated || omitted_hosts > 0).then(|| Partial {
         shown,
         total: num(top[2]).and_then(|n| u32::try_from(n).ok()),
+        truncated,
         omitted_hosts,
     })
 }
@@ -1763,6 +1765,7 @@ mod tests {
             Some(Partial {
                 shown: 1,
                 total: Some(40),
+                truncated: true,
                 omitted_hosts: 2
             })
         );

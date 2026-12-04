@@ -278,7 +278,7 @@ test('build downloads web-dist before xtask dist', () => {
   assert.equal(b[name + 1].trim(), 'path: web/dist')
 })
 
-// Released binaries name their commit; `option_env!("PERNIX_BUILD")` falls back to "dev" (local builds only).
+// Released binaries name their tag; `option_env!("PERNIX_BUILD")` falls back to "dev" (local builds only).
 test('xtask dist sets PERNIX_BUILD to the tag', () => {
   const b = jobs().get('build')
   const dist = b.findIndex((l) => /^\s*- run: cargo xtask dist /.test(l))

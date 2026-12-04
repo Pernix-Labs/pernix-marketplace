@@ -120,7 +120,7 @@ Breakdown row P4 of Pernix (`proposal.md` §4). Fills `crates/pernix-orca` with 
 2. WHEN a row lacks a row-required field THEN that row SHALL be dropped, the other rows kept, and the drop counted per method, field and type; IF a non-empty array has no row left THEN the read SHALL fail with `Shape`.
 3. WHEN an optional field is missing, null or of another type THEN that field SHALL read as absent, and the row and the read SHALL stand.
 4. WHEN a method fails `Shape` THEN the reader SHALL route it to `Cli` until the next re-probe (R5.3).
-5. WHEN `terminal.list` or `worktree.ps` reports `truncated: true` or `hostScope.omittedHostIds` THEN the section SHALL carry `partial { shown, total }` instead of being treated as complete.
+5. WHEN `terminal.list` or `worktree.ps` reports `truncated: true` or `hostScope.omittedHostIds` THEN the section SHALL carry `partial { shown, total }` instead of being treated as complete. Per human ruling 2026-12-04 O2, a list is cut short only when `truncated: true` or `totalCount` exceeds the rows shown; `omittedHostIds` alone is not a cut list. For `terminal.list` the omitted hosts are hosts whose terminals Orca did not query; for `worktree.ps` they are hosts without rows.
 6. WHEN a known miss code returns (`terminal.show`: `terminal_handle_stale`, `terminal_not_found`) THEN the reader SHALL treat it as the item gone, not drift, and SHALL NOT count it toward routing.
 7. WHEN a value that ends up in a snapshot is a string THEN the reader SHALL bound its length (design.md states caps per field) and reject the row on overflow, so a hostile or broken runtime cannot grow memory without limit.
 
@@ -188,7 +188,7 @@ Breakdown row P4 of Pernix (`proposal.md` §4). Fills `crates/pernix-orca` with 
    - `Unavailable { reason, since, last_good_read }`: neither socket nor CLI answers.
 2. WHEN a method has no CLI path (`terminal.show`) and fails THEN it SHALL be switched off for 60 s, retried, and listed in `unavailable`.
 3. WHEN the state changes THEN the tick result SHALL say so, so the caller emits one event per change, not one per tick.
-4. WHEN any section is partial (R4.5) THEN the state SHALL list it with `shown` and `total`.
+4. WHEN a list is cut short (R4.5) THEN the state SHALL list it with `shown` and `total`. Per human ruling 2026-12-04 O2, hosts Orca left out do not degrade the state: WHEN `terminal.list` omits other hosts and no list is cut short THEN the state SHALL stay `Connected`, SHALL carry the count of hosts whose terminals were not read, and the web System page and `pernix system` SHALL each show one plain line naming it ("Terminals on 2 other hosts were not read"). Omitted `worktree.ps` hosts get no line: they have no rows, so nothing is unknown.
 5. WHEN the state or any error is formatted (`Display`, `Debug`) THEN it SHALL hold no `authToken`, no discovery file contents beyond endpoint kind, and no terminal content.
 6. WHEN design.md is written THEN it SHALL state what Pernix relies on in the unversioned protocol (discovery fields, framing, method names, required fields), how a protocol change is detected (shape checks, `appVersion` and `runtimeId` re-probe, `runtimeProtocolVersion` when present) and which state each detection yields.
 

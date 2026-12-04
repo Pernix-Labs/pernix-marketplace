@@ -25,7 +25,7 @@ Each acceptance criterion and decision maps to at least one test. Paths are rela
 - R4.2 — src/schema.rs::tests::terminal_list_row_drops
 - R4.3 — tests/drift.rs::worker_after_restart_keeps_the_row_with_absent_fields
 - R4.4 — src/route.rs::tests::shape_routes_to_cli_until_reprobe
-- R4.5 — tests/drift.rs::truncated_terminal_list_is_partial
+- R4.5 — tests/drift.rs::truncated_terminal_list_is_partial, tests/drift.rs::omitted_hosts_alone_stay_connected
 - R4.6 — tests/drift.rs::stale_handle_on_show_is_a_miss
 - R4.7 — src/schema.rs::tests::terminal_list_row_drops
 - R5.1 — src/cli.rs::tests::argv_per_method
@@ -56,7 +56,7 @@ Each acceptance criterion and decision maps to at least one test. Paths are rela
 - R8.1 — src/route.rs::tests::derive_connected_partial_and_unavailable
 - R8.2 — src/route.rs::tests::terminal_show_off_60s_then_retried
 - R8.3 — src/route.rs::tests::state_changed_ignores_read_times
-- R8.4 — src/route.rs::tests::derive_connected_partial_and_unavailable
+- R8.4 — src/route.rs::tests::derive_connected_partial_and_unavailable, src/route.rs::tests::state_changed_ignores_read_times, tests/drift.rs::recorded_methods_build_expected_snapshot, tests/drift.rs::omitted_hosts_alone_stay_connected, ../pernix-engine/tests/core.rs::status_orca_last_read_is_the_newest_section_read, ../pernix-cli/src/out.rs::tests::system_prints_web_state, ../../web/src/system/model.test.ts and ../../web/e2e/system.spec.ts (unread-hosts line)
 - R8.5 — src/route.rs::tests::display_and_debug_hold_no_token
 - R8.6 — tests/reader.rs::cli_also_drifted_is_unsupported
 - R9.1 — tests/alloc.rs::unchanged_ticks_allocate_nothing_and_changed_row_meets_bound

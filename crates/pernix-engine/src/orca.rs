@@ -224,7 +224,13 @@ mod tests {
         assert!(!Arc::ptr_eq(&before, &first), "first read publishes");
         // The recorded fixtures omit an SSH host only: partial sections, nothing cut, Connected.
         assert!(
-            matches!(first.state, OrcaState::Connected { .. }),
+            matches!(
+                first.state,
+                OrcaState::Connected {
+                    unread_hosts: 1,
+                    ..
+                }
+            ),
             "{:?}",
             first.state
         );

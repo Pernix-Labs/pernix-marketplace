@@ -4,8 +4,8 @@ use std::borrow::Cow;
 
 use pernix_model::wire::{
     CiRecState, CiStatusView, CliRouted, DaemonInfo, Footprint, MatrixStatusView, MethodReason,
-    OrcaStateView, OrcaView, ProjectRow, ReadPath, RepoRow, RepoState as RepoStateView, SectionAge,
-    SyncView, SystemStatus,
+    OrcaStateView, OrcaView, PartialList, ProjectRow, ReadPath, RepoRow,
+    RepoState as RepoStateView, SectionAge, SyncView, SystemStatus,
 };
 use pernix_orca::{Method, OrcaState, Path, Reason, Sections};
 
@@ -211,11 +211,13 @@ fn state_view(
             app_version,
             runtime_id,
             protocol,
+            unread_hosts,
             last_read,
         } => OrcaStateView::Connected {
             app_version,
             runtime_id,
             protocol: *protocol,
+            unread_hosts: (*unread_hosts > 0).then_some(*unread_hosts),
             last_read: read(*last_read),
         },
         OrcaState::Degraded {
@@ -224,6 +226,7 @@ fn state_view(
             cli,
             off,
             partial,
+            unread_hosts,
             last_read,
         } => OrcaStateView::Degraded {
             app_version,
@@ -239,11 +242,14 @@ fn state_view(
             off: off.iter().map(mr).collect(),
             partial: partial
                 .iter()
-                .map(|&(m, _)| MethodReason {
+                .map(|&(m, p)| PartialList {
                     method: method_word(m),
                     reason: "partial",
+                    shown: p.shown,
+                    total: p.total,
                 })
                 .collect(),
+            unread_hosts: (*unread_hosts > 0).then_some(*unread_hosts),
             last_read: read(*last_read),
         },
         OrcaState::Unsupported {

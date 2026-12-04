@@ -241,8 +241,8 @@ test("Orca lists cut short and no repo synced: plain words, no success claims", 
   page,
 }) => {
   const partial = [
-    { method: "terminal-list", reason: "partial" },
-    { method: "worktree-ps", reason: "partial" },
+    { method: "terminal-list", reason: "partial", shown: 5, total: 40 },
+    { method: "worktree-ps", reason: "partial", shown: 3, total: null },
   ];
   await open(page, fake, {
     ...systemHealthy,
@@ -265,6 +265,28 @@ test("Orca lists cut short and no repo synced: plain words, no success claims", 
   );
   await expect(card(page, "Sync").locator(".px-sys__word")).toHaveText("Needs a GitHub login");
   await expect(card(page, "Sync")).not.toContainText("needs-login");
+});
+
+test("Orca left out other hosts: Connected with one plain line; Sync names the login gap", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, {
+    ...systemHealthy,
+    orca: {
+      ...systemHealthy.orca,
+      state: { connected: { ...ORCA_STATES.connected.connected, unreadHosts: 2 } },
+    },
+    repos: systemHealthy.repos.map((r, i) =>
+      i === 0 ? { ...r, state: "needs-login" as const } : r,
+    ),
+  });
+  await expect(card(page, "Orca").locator(".px-sys__word")).toHaveText("Connected");
+  await expect(card(page, "Orca")).toContainText("Terminals on 2 other hosts were not read.");
+  await expect(card(page, "Orca")).not.toContainText("incomplete");
+  await expect(card(page, "Sync").locator(".px-sys__word")).toHaveText(
+    "2 repos up to date, 1 needs a GitHub login",
+  );
 });
 
 for (const [source, title] of [

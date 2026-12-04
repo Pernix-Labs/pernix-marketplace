@@ -288,6 +288,7 @@ mod tests {
             app_version: "1".into(),
             runtime_id: "rt".into(),
             protocol: None,
+            unread_hosts: 0,
             last_read: 0,
         }
     }
@@ -550,6 +551,7 @@ mod tests {
         let partial = Some(pernix_orca::Partial {
             shown: 1,
             total: Some(2),
+            truncated: false,
             omitted_hosts: 0,
         });
         let wt = |id: &str| pernix_orca::Worktree {

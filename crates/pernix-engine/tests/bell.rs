@@ -269,6 +269,7 @@ fn published(up: bool, terms: Vec<Terminal>, runs: Vec<Run>, workers: Vec<Worker
             app_version: "1.4.278".into(),
             runtime_id: "rt".into(),
             protocol: Some(1),
+            unread_hosts: 0,
             last_read: 1,
         }
     } else {
