@@ -511,18 +511,19 @@ impl Run<'_, '_> {
                 .map_err(|e| format!("definition: {e}")),
             );
         }
-        if at >= Step::Register && self.prev_state.loaded {
-            let prev = self.prev_bytes.as_deref().unwrap_or_default();
-            note(load(def, prev, mgr, self.p.bounds).map_err(|e| e.to_string()));
-        }
+        // Before the re-register: launchd RunAtLoad starts what is in the bin dir at bootstrap.
         if at >= Step::Copy {
             for e in self.restore_bins() {
                 note(Err(e));
             }
         }
         // S4 disabled the old registration; restore its enabled state, then restart old.
-        let was_enabled = self.prev_record.as_ref().is_some_and(|r| r.enabled);
-        if at >= Step::Stop && self.prev_state.loaded && (was_enabled || self.old_managed()) {
+        let enabled = self.prev_record.as_ref().is_some_and(|r| r.enabled) || self.old_managed();
+        if at >= Step::Register && self.prev_state.loaded {
+            let prev = self.prev_bytes.as_deref().unwrap_or_default();
+            note(load(def, prev, enabled, mgr, self.p.bounds).map_err(|e| e.to_string()));
+        }
+        if at >= Step::Stop && self.prev_state.loaded && enabled {
             note(mgr.enable(def).map_err(|e| e.to_string()));
         }
         if at >= Step::Stop && self.old_managed() {
@@ -758,17 +759,29 @@ pub fn retire(def: &Def, mgr: &mut dyn Manager) -> Vec<String> {
 }
 
 /// Register `def`. launchd refuses `bootstrap` with EIO (5) while the label is disabled (S4
-/// disabled it) or still loaded, so there: enable, unload and wait until the label is gone.
-fn load(def: &Def, bytes: &[u8], mgr: &mut dyn Manager, b: Bounds) -> Result<(), SvcError> {
-    if def.kind == Kind::Launchd {
-        mgr.enable(def)?;
-        if mgr.query(def)?.loaded {
-            // Ignored like the tolerated bootout in argv: the wait decides.
-            let _ = mgr.unregister(def);
-            wait_unloaded("register", def, mgr, b)?;
-        }
+/// disabled it) or still loaded, so there: enable, unload and wait until the label is gone,
+/// then disable again unless `enabled`.
+fn load(
+    def: &Def,
+    bytes: &[u8],
+    enabled: bool,
+    mgr: &mut dyn Manager,
+    b: Bounds,
+) -> Result<(), SvcError> {
+    if def.kind != Kind::Launchd {
+        return mgr.register(def, bytes);
     }
-    mgr.register(def, bytes)
+    mgr.enable(def)?;
+    if mgr.query(def)?.loaded {
+        // Ignored like the tolerated bootout in argv: the wait decides.
+        let _ = mgr.unregister(def);
+        wait_unloaded("register", def, mgr, b, "left it as it is")?;
+    }
+    mgr.register(def, bytes)?;
+    if !enabled {
+        mgr.disable(def)?;
+    }
+    Ok(())
 }
 
 /// S3-S10; the error names the step to roll back from.
@@ -805,7 +818,7 @@ fn steps(
         .after(Step::Definition)
         .map_err(at(Step::Definition))?;
 
-    load(p.def, p.bytes, mgr, p.bounds).map_err(svc(Step::Register))?;
+    load(p.def, p.bytes, true, mgr, p.bounds).map_err(svc(Step::Register))?;
     mgr.enable(p.def).map_err(svc(Step::Register))?;
     faults.after(Step::Register).map_err(at(Step::Register))?;
 
@@ -920,6 +933,11 @@ pub(crate) mod tests {
                 }
             }
             w.registered = Some(bytes.to_vec());
+            // launchd RunAtLoad: bootstrap starts the job from the bin dir as it is now.
+            if def.kind == Kind::Launchd && w.running.is_none() && !w.start_noop {
+                w.by_hand = false;
+                w.boot();
+            }
             Ok(())
         }
         fn unregister(&mut self, def: &Def) -> Result<(), SvcError> {
@@ -1276,11 +1294,11 @@ pub(crate) mod tests {
         e.world.borrow_mut().unload_polls = u32::MAX;
         let err = e.install("0.0.2", &Faults::none()).unwrap_err().to_string();
         let stuck = format!(
-            "register failed: launchd label {} still loaded 400 ms after bootout; left it as it is",
+            "install failed at register: register failed: launchd label {} still loaded after bootout (",
             e.def.name
         );
         assert!(
-            err.starts_with(&format!("install failed at register: {stuck}; ")),
+            err.starts_with(&stuck) && err.contains(" ms); left it as it is; "),
             "{err}"
         );
         assert_eq!(
@@ -1291,6 +1309,46 @@ pub(crate) mod tests {
         assert_eq!(e.bin_snapshot(), before);
         assert_eq!(e.unit().as_deref(), Some("unit 0.0.1"));
         assert_eq!(std::fs::read(record::path(&e.data)).unwrap(), rec);
+    }
+
+    /// launchd rollback re-bootstraps the old plist, and RunAtLoad starts what is in the bin
+    /// dir then: the old binaries must be back first.
+    #[test]
+    fn launchd_rollback_runs_old_binary() {
+        for step in [Step::Register, Step::Start, Step::Identity, Step::Record] {
+            let e = env_kind("ld-rollback", Kind::Launchd);
+            e.install("0.0.1", &Faults::none()).unwrap();
+            let before = e.bin_snapshot();
+            let err = e.install("0.0.2", &fail(step)).unwrap_err().to_string();
+            assert!(err.ends_with("rolled back to 0.0.1"), "{step}: {err}");
+            assert_eq!(e.running().as_deref(), Some("0.0.1"), "{step}");
+            assert_eq!(e.bin_snapshot(), before, "{step}");
+            let w = e.world.borrow();
+            assert!(w.enabled && !w.disabled, "{step}");
+        }
+    }
+
+    /// `pernix daemon stop` (graceful: label loaded, disabled), then a failed upgrade: the
+    /// rollback re-registers the old plist and leaves the label disabled.
+    #[test]
+    fn launchd_rollback_keeps_disabled() {
+        let e = env_kind("ld-disabled", Kind::Launchd);
+        e.install("0.0.1", &Faults::none()).unwrap();
+        let t = crate::stop::Target {
+            data: &e.data,
+            def: &e.def,
+            command: "pernix daemon stop",
+            bounds: FAST,
+        };
+        let mut m = Mgr(Rc::clone(&e.world));
+        crate::stop::stop(&t, &mut m, &Dmn(Rc::clone(&e.world))).unwrap();
+        let rec = std::fs::read(record::path(&e.data)).unwrap();
+        let err = e.install("0.0.2", &fail(Step::Start)).unwrap_err();
+        assert!(err.to_string().ends_with("rolled back to 0.0.1"), "{err}");
+        assert_eq!(std::fs::read(record::path(&e.data)).unwrap(), rec);
+        let w = e.world.borrow();
+        assert!(w.disabled && !w.enabled, "label left disabled");
+        assert_eq!(w.registered.as_deref(), Some(&b"unit 0.0.1"[..]));
     }
 
     /// Install 0.0.1, then 0.0.2 with `step` failing: everything is as after 0.0.1.

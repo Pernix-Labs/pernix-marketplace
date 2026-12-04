@@ -192,6 +192,15 @@ fn rollback_start_restores_running_old() {
     // Rollback does not wait for the restarted old binary; the killed one left its record.
     let back = s.wait_instance(|r| r.boot != old.boot);
     assert!(Svc::alive(back.pid));
+    // The process runs the restored old binary, not the new one renamed away under it.
+    let st = s.fake_state();
+    assert_eq!(st["child"], back.pid, "{st}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let ino = std::fs::metadata(s.bin.join("pernixd")).unwrap().ino();
+        assert_eq!(st["child_ino"], ino, "{st}");
+    }
     assert_eq!(
         s.record().expect("record").version,
         env!("CARGO_PKG_VERSION")

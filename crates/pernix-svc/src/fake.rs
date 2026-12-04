@@ -41,6 +41,9 @@ pub struct FakeState {
     /// launchd: queries left until a `bootout` has removed the label.
     #[serde(default)]
     pub unloading: u32,
+    /// Inode of the executable `child` was spawned from (unix).
+    #[serde(default)]
+    pub child_ino: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,12 +155,58 @@ impl Fake {
         }
     }
 
+    /// Spawns the registered argv; the caller saves `st`.
+    fn spawn(&self, op: Op, st: &mut FakeState) -> Result<(), SvcError> {
+        let reg = st
+            .registered
+            .as_ref()
+            .ok_or_else(|| err(op, "not registered"))?;
+        let (exe, args) = reg
+            .argv
+            .split_first()
+            .ok_or_else(|| err(op, "empty argv"))?;
+        // The inode at spawn time: the file a later rename replaces is not what runs.
+        let exe_ino = ino(Path::new(exe));
+        let env: Vec<(String, String)> = lines(&self.dir.join("env"))
+            .into_iter()
+            .filter_map(|l| l.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned())))
+            .collect();
+        let child = Command::new(exe)
+            .args(args)
+            .args(lines(&self.dir.join("extra-args")))
+            .env_clear()
+            .envs(env)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| err(op, format!("{exe}: {e}")))?;
+        st.child = Some(child.id());
+        st.child_ino = exe_ino;
+        CHILDREN
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(child);
+        Ok(())
+    }
+
     fn update(&self, op: Op, def: &Def, f: impl FnOnce(&mut FakeState)) -> Result<(), SvcError> {
         self.record(op, def)?;
         let mut st = self.state();
         f(&mut st);
         self.save(op, &st)
     }
+}
+
+#[cfg(unix)]
+fn ino(p: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt as _;
+    std::fs::metadata(p).ok().map(|m| m.ino())
+}
+
+#[cfg(not(unix))]
+fn ino(_: &Path) -> Option<u64> {
+    None
 }
 
 fn err(op: Op, e: impl std::fmt::Display) -> SvcError {
@@ -197,7 +246,21 @@ impl Manager for Fake {
         }
         self.update(Op::Register, def, |st| {
             st.registered = Some(registered(def, bytes));
-        })
+        })?;
+        // launchd RunAtLoad: bootstrap starts the job from the bin dir as it is now. A pending
+        // `start-noop` means the job does not come up; the start after consumes it.
+        if self.kind == Kind::Launchd
+            && !lines(&self.dir.join("faults"))
+                .iter()
+                .any(|l| l == "start-noop")
+        {
+            let mut st = self.state();
+            if !st.child.is_some_and(alive) {
+                self.spawn(Op::Register, &mut st)?;
+                self.save(Op::Register, &st)?;
+            }
+        }
+        Ok(())
     }
 
     fn unregister(&mut self, def: &Def) -> Result<(), SvcError> {
@@ -237,9 +300,9 @@ impl Manager for Fake {
         {
             st.registered = Some(registered(def, &bytes));
         }
-        let Some(reg) = &st.registered else {
+        if st.registered.is_none() {
             return Err(err(Op::Start, "not registered"));
-        };
+        }
         if !st.enabled {
             return Err(err(Op::Start, "disabled"));
         }
@@ -260,29 +323,7 @@ impl Manager for Fake {
                 .map_err(|e| err(Op::Start, e))?;
             return self.save(Op::Start, &st);
         }
-        let (exe, args) = reg
-            .argv
-            .split_first()
-            .ok_or_else(|| err(Op::Start, "empty argv"))?;
-        let env: Vec<(String, String)> = lines(&self.dir.join("env"))
-            .into_iter()
-            .filter_map(|l| l.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned())))
-            .collect();
-        let child = Command::new(exe)
-            .args(args)
-            .args(lines(&self.dir.join("extra-args")))
-            .env_clear()
-            .envs(env)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| err(Op::Start, format!("{exe}: {e}")))?;
-        st.child = Some(child.id());
-        CHILDREN
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(child);
+        self.spawn(Op::Start, &mut st)?;
         self.save(Op::Start, &st)
     }
 

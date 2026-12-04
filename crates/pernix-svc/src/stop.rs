@@ -121,30 +121,38 @@ fn wait_gone(daemon: &dyn Daemon, bound: Duration, poll: Duration) -> bool {
 
 /// launchd only: `bootout` returns before launchd has removed the job, and `bootstrap` fails
 /// with EIO (5) while the label is still loaded. Polls `query` (launchd `print`) until the
-/// label is gone, at most the daemon's exit bound (`manager`) plus `kill` as margin.
+/// label is gone. The ceiling, `manager` + `kill` (10 s by default), is a chosen bound and is
+/// not derived from the daemon: no measured unload time exists. `state` ends the error and
+/// says what the caller left behind.
 pub(crate) fn wait_unloaded(
     op: &'static str,
     def: &Def,
     mgr: &mut dyn Manager,
     b: Bounds,
+    state: &str,
 ) -> Result<(), SvcError> {
     if def.kind != Kind::Launchd {
         return Ok(());
     }
-    let ceiling = b.manager + b.kill;
-    let polls = ceiling.as_millis() / b.poll.as_millis().max(1);
-    for _ in 0..=polls {
+    let t0 = Instant::now();
+    let deadline = t0 + b.manager + b.kill;
+    let mut queries = 0u32;
+    loop {
+        queries += 1;
         if !mgr.query(def)?.loaded {
             return Ok(());
+        }
+        if Instant::now() >= deadline {
+            break;
         }
         std::thread::sleep(b.poll);
     }
     Err(SvcError::Op {
         op,
         detail: format!(
-            "launchd label {} still loaded {} ms after bootout; left it as it is",
+            "launchd label {} still loaded after bootout ({queries} queries in {} ms); {state}",
             def.name,
-            ceiling.as_millis()
+            t0.elapsed().as_millis()
         ),
     })
 }
@@ -158,21 +166,32 @@ pub(crate) fn halt(
     daemon: &dyn Daemon,
     b: Bounds,
 ) -> Result<Stopped, OpError> {
+    halt_by(data, def, mgr, daemon, b).map(|(s, _)| s)
+}
+
+/// [`halt`], and whether the manager stop ran and succeeded.
+fn halt_by(
+    data: &Path,
+    def: &Def,
+    mgr: &mut dyn Manager,
+    daemon: &dyn Daemon,
+    b: Bounds,
+) -> Result<(Stopped, bool), OpError> {
     let answers = daemon.identity().is_some();
     if !answers && daemon.gone() {
-        return Ok(Stopped::NotRunning);
+        return Ok((Stopped::NotRunning, false));
     }
     if answers && daemon.request_stop().is_ok() && wait_gone(daemon, b.graceful, b.poll) {
-        return Ok(Stopped::Graceful);
+        return Ok((Stopped::Graceful, false));
     }
     // A manager stop error (not loaded, run key) leaves the kill path.
-    let _ = mgr.stop(def);
+    let by_mgr = mgr.stop(def).is_ok();
     if wait_gone(daemon, b.manager, b.poll) {
-        return Ok(Stopped::Manager);
+        return Ok((Stopped::Manager, by_mgr));
     }
     let k = kill_proven(data, daemon).map_err(OpError::NotProven)?;
     if wait_gone(daemon, b.kill, b.poll) {
-        return Ok(Stopped::Killed(k.pid));
+        return Ok((Stopped::Killed(k.pid), by_mgr));
     }
     Err(OpError::Timeout("exit after kill"))
 }
@@ -199,7 +218,20 @@ fn stop_locked(
 ) -> Result<Stopped, OpError> {
     mgr.disable(t.def)?;
     set_enabled(t.data, rec, false)?;
-    halt(t.data, t.def, mgr, daemon, t.bounds)
+    let (s, by_mgr) = halt_by(t.data, t.def, mgr, daemon, t.bounds)?;
+    // The manager stop is a launchd `bootout`: wait until it finished, so a start (now or a
+    // later `pernix daemon start`) cannot bootstrap and kickstart a label still unloading. A
+    // failed `bootout` left the label loaded: nothing to wait for.
+    if by_mgr {
+        wait_unloaded(
+            "stop",
+            t.def,
+            mgr,
+            t.bounds,
+            "pernixd is stopped and disabled (enabled=false); run pernix daemon start",
+        )?;
+    }
+    Ok(s)
 }
 
 fn start_locked(
@@ -254,10 +286,6 @@ pub fn restart(
 ) -> Result<(Stopped, Identity), OpError> {
     let (_lock, mut rec) = installed(t)?;
     let s = stop_locked(t, &mut rec, mgr, daemon)?;
-    // The manager stop is a launchd `bootout`: start must not bootstrap before it finished.
-    if matches!(s, Stopped::Manager | Stopped::Killed(_)) {
-        wait_unloaded("restart", t.def, mgr, t.bounds)?;
-    }
     let id = start_locked(t, &mut rec, mgr, daemon)?;
     Ok((s, id))
 }
@@ -509,6 +537,60 @@ mod tests {
         let w = e.world.borrow();
         assert!(!w.started_while_unloading);
         assert!(w.registered.is_some() && w.running.is_some());
+    }
+
+    /// `pernix daemon stop` through the manager (`bootout`), then `pernix daemon start`: stop
+    /// returns only once the label is gone, so start cannot race the unload.
+    #[test]
+    fn launchd_stop_waits_for_unload() {
+        let e = crate::swap::tests::env_kind("stop-ld2", Kind::Launchd);
+        e.install("0.0.1", &crate::swap::Faults::none()).unwrap();
+        {
+            let mut w = e.world.borrow_mut();
+            w.unload_polls = 3;
+            w.ignore_stop = true;
+        }
+        let mut m = Mgr(Rc::clone(&e.world));
+        let d = Dmn(Rc::clone(&e.world));
+        let t = Target {
+            data: &e.data,
+            def: &e.def,
+            command: "pernix daemon stop",
+            bounds: FAST,
+        };
+        assert_eq!(stop(&t, &mut m, &d).unwrap(), Stopped::Manager);
+        assert_eq!(start(&t, &mut m, &d).unwrap().version, "0.0.1");
+        assert!(!e.world.borrow().started_while_unloading);
+    }
+
+    /// The label never leaves launchd: restart fails and says the daemon is stopped and
+    /// disabled.
+    #[test]
+    fn launchd_restart_unload_timeout_says_stopped() {
+        let e = crate::swap::tests::env_kind("stop-ld3", Kind::Launchd);
+        e.install("0.0.1", &crate::swap::Faults::none()).unwrap();
+        {
+            let mut w = e.world.borrow_mut();
+            w.unload_polls = u32::MAX;
+            w.ignore_stop = true;
+        }
+        let mut m = Mgr(Rc::clone(&e.world));
+        let d = Dmn(Rc::clone(&e.world));
+        let t = Target {
+            data: &e.data,
+            def: &e.def,
+            command: "pernix daemon restart",
+            bounds: FAST,
+        };
+        let err = restart(&t, &mut m, &d).unwrap_err().to_string();
+        assert!(
+            err.ends_with(
+                "pernixd is stopped and disabled (enabled=false); run pernix daemon start"
+            ),
+            "{err}"
+        );
+        assert!(!record::read(&e.data).unwrap().enabled);
+        assert!(e.world.borrow().running.is_none());
     }
 
     #[test]

@@ -135,7 +135,12 @@ fn fallback_manager_stop_when_graceful_hangs() {
         t.elapsed() >= Duration::from_secs(10),
         "graceful bound waited"
     );
-    assert_eq!(s.calls(), ["disable", "stop"]);
+    // launchd: stop waits (query) until the `bootout` removed the label.
+    if cfg!(target_os = "macos") {
+        assert_eq!(s.calls(), ["disable", "stop", "query"]);
+    } else {
+        assert_eq!(s.calls(), ["disable", "stop"]);
+    }
     s.wait_down();
 }
 
