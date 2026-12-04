@@ -771,7 +771,13 @@ fn system_status() {
                 floor_s: 5,
             }],
             off: vec![mr],
-            partial: vec![mr],
+            partial: vec![PartialList {
+                method: "m",
+                reason: "partial",
+                shown: 4,
+                total: Some(9),
+            }],
+            unread_hosts: Some(2),
             last_read: 6,
         })
     );

@@ -488,6 +488,7 @@ impl Reader {
             let none = Partial {
                 shown: 0,
                 total: None,
+                truncated: false,
                 omitted_hosts: 0,
             };
             let mut buf = [(Method::TerminalList, none); 3];
@@ -496,14 +497,24 @@ impl Reader {
                 .into_iter()
                 .zip(partial)
             {
-                if let Some(p) = p {
+                // Only cut lists degrade the state; the section keeps every partial (R4.5, R8.4).
+                if let Some(p) = p.filter(Partial::cut) {
                     buf[n] = (m, p);
                     n += 1;
                 }
             }
             let s = &self.snapshot;
             let status = s.status.read_at.map(|_| &*s.status.rows);
-            let new = route::derive(&self.routes, status, self.down, &buf[..n], self.last_read);
+            // Hosts whose terminals Orca did not query; `worktree.ps` omissions are hosts without rows.
+            let unread = partial[0].map_or(0, |p| p.omitted_hosts);
+            let new = route::derive(
+                &self.routes,
+                status,
+                self.down,
+                &buf[..n],
+                unread,
+                self.last_read,
+            );
             state_changed = !self.derived || route::state_changed(&self.state, &new);
             self.state = new;
             self.derived = true;
@@ -1235,6 +1246,7 @@ impl Reader {
         let partial = capped.then(|| Partial {
             shown: u32::try_from(self.paging[0].scratch.a.len()).unwrap_or(u32::MAX),
             total: None,
+            truncated: true,
             omitted_hosts: 0,
         });
         if changed.is_empty() && !moved && self.snapshot.workers.partial == partial {

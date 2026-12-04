@@ -96,6 +96,7 @@ fn connected() -> OrcaState {
         app_version: "1.4.259".into(),
         runtime_id: "rt".into(),
         protocol: Some(1),
+        unread_hosts: 0,
         last_read: AT,
     }
 }
@@ -370,6 +371,7 @@ fn orca_down_freezes_not_gone() {
     Arc::get_mut(&mut p.snap).unwrap().terminals.partial = Some(pernix_orca::Partial {
         shown: 0,
         total: Some(3),
+        truncated: false,
         omitted_hosts: 1,
     });
     t.update(&p, one, later);

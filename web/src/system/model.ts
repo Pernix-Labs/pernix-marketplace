@@ -134,9 +134,22 @@ export function orcaText(o: OrcaView, now: number): OrcaText {
       ? `${o.terminals} · ${o.terminalsWithItems} with Pernix items`
       : String(o.terminals);
   if ("connected" in s || "degraded" in s) {
-    const lastRead = "connected" in s ? s.connected.lastRead : s.degraded.lastRead;
+    const { lastRead, unreadHosts } = "connected" in s ? s.connected : s.degraded;
     const read = { k: "Last read", v: ago(lastRead, now) };
-    return { word: "Connected", tone: "ok", socket: answering, read, terminals };
+    // CL30: a slower read path still reads "Connected"; a list Orca cut short (terminal-list, worktree-ps, worker-list) does not.
+    const cut =
+      "degraded" in s ? s.degraded.partial.map((p) => `the ${p.method.split("-")[0]} list`) : [];
+    // Ruling 2026-12-04 O2: hosts Orca did not read leave the state Connected, with one plain line.
+    const hosts = unreadHosts
+      ? `Terminals on ${unreadHosts} other host${unreadHosts === 1 ? "" : "s"} were not read.`
+      : "";
+    const caption =
+      [cut.length ? `Orca sent only part of ${cut.join(" and ")}.` : "", hosts]
+        .filter(Boolean)
+        .join(" ") || undefined;
+    return cut.length
+      ? { word: "Some lists incomplete", tone: "warn", caption, socket: answering, read, terminals }
+      : { word: "Connected", tone: "ok", caption, socket: answering, read, terminals };
   }
   if ("unsupported" in s) {
     const v = s.unsupported.appVersion;
@@ -226,6 +239,21 @@ export function sections(s: SystemStatus, now: number): Section[] {
   const unavailable = "unavailable" in s.orca.state;
   const bad = s.repos.filter(failing).length;
   const skipped = s.repos.filter((r) => r.state === "skipped-not-git").length;
+  const login = s.repos.filter((r) => r.state === "needs-login").length;
+  const scanned = s.sync.reposScanned;
+  // Never "Up to date" when nothing, or not everything, was synced.
+  const sync: [string, Tone] = bad
+    ? [`${plural(bad, "repo")} failing`, "bad"]
+    : scanned > 0 && login
+      ? [
+          `${plural(scanned, "repo")} up to date, ${login} need${login === 1 ? "s" : ""} a GitHub login`,
+          "warn",
+        ]
+      : scanned > 0
+        ? ["Up to date", "ok"]
+        : login
+          ? ["Needs a GitHub login", "warn"]
+          : ["Nothing to sync", "muted"];
   return [
     {
       title: "Daemon",
@@ -266,8 +294,8 @@ export function sections(s: SystemStatus, now: number): Section[] {
     },
     {
       title: "Sync",
-      word: bad ? `${plural(bad, "repo")} failing` : "Up to date",
-      tone: bad ? "bad" : "ok",
+      word: sync[0],
+      tone: sync[1],
       rows: [
         {
           k: "Repos scanned",

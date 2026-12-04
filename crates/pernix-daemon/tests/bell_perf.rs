@@ -108,6 +108,7 @@ fn published(n: usize) -> Published {
             app_version: "1.4.278".into(),
             runtime_id: "rt".into(),
             protocol: Some(1),
+            unread_hosts: 0,
             last_read: 1,
         },
         paths: std::array::from_fn(|i| (ORDER[i], ReadPath::Socket)),

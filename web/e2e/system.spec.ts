@@ -236,6 +236,59 @@ test("Orca too old: Needs an update with its caption", async ({ fake, page }) =>
   await expect(page.locator(".px-banner")).toHaveCount(0);
 });
 
+test("Orca lists cut short and no repo synced: plain words, no success claims", async ({
+  fake,
+  page,
+}) => {
+  const partial = [
+    { method: "terminal-list", reason: "partial", shown: 5, total: 40 },
+    { method: "worktree-ps", reason: "partial", shown: 3, total: null },
+  ];
+  await open(page, fake, {
+    ...systemHealthy,
+    orca: {
+      ...systemHealthy.orca,
+      state: { degraded: { ...ORCA_STATES.degraded.degraded, partial } },
+    },
+    sync: {
+      ...systemHealthy.sync,
+      reposScanned: 0,
+      lastPush: null,
+      lastFetch: null,
+      ownLogins: [],
+    },
+    repos: systemHealthy.repos.map((r) => ({ ...r, state: "needs-login" as const })),
+  });
+  await expect(card(page, "Orca").locator(".px-sys__word")).toHaveText("Some lists incomplete");
+  await expect(card(page, "Orca")).toContainText(
+    "Orca sent only part of the terminal list and the worktree list.",
+  );
+  await expect(card(page, "Sync").locator(".px-sys__word")).toHaveText("Needs a GitHub login");
+  await expect(card(page, "Sync")).not.toContainText("needs-login");
+});
+
+test("Orca left out other hosts: Connected with one plain line; Sync names the login gap", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, {
+    ...systemHealthy,
+    orca: {
+      ...systemHealthy.orca,
+      state: { connected: { ...ORCA_STATES.connected.connected, unreadHosts: 2 } },
+    },
+    repos: systemHealthy.repos.map((r, i) =>
+      i === 0 ? { ...r, state: "needs-login" as const } : r,
+    ),
+  });
+  await expect(card(page, "Orca").locator(".px-sys__word")).toHaveText("Connected");
+  await expect(card(page, "Orca")).toContainText("Terminals on 2 other hosts were not read.");
+  await expect(card(page, "Orca")).not.toContainText("incomplete");
+  await expect(card(page, "Sync").locator(".px-sys__word")).toHaveText(
+    "2 repos up to date, 1 needs a GitHub login",
+  );
+});
+
 for (const [source, title] of [
   ["agents-only", "Orca did not list models for every agent"],
   ["stale", "Showing the agent list from the last Orca read"],

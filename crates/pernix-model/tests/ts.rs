@@ -339,6 +339,13 @@ const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
         "autoApprove: Array<DocKind> | null",
         Some("autoApprove?: Array<DocKind> | null"),
     ),
+    // Human ruling 2026-12-04 O2 (R8.4): a cut list's entry adds `shown` and `total` and keeps
+    // `method` and `reason`, so its JSON is a superset of the `MethodReason` it was.
+    (
+        "OrcaStateView.ts",
+        "partial: Array<MethodReason>",
+        Some("partial: Array<PartialList>"),
+    ),
 ];
 
 /// R7.1: every main-era field keeps its name and type; every added field is `?:`; unions grow at

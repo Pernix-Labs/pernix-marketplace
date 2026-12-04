@@ -1784,6 +1784,10 @@ pub enum OrcaStateView<'a> {
         app_version: &'a str,
         runtime_id: &'a str,
         protocol: Option<u32>,
+        // Other hosts whose terminals Orca did not read; absent = none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        unread_hosts: Option<u32>,
         last_read: u64,
     },
     Degraded {
@@ -1791,7 +1795,11 @@ pub enum OrcaStateView<'a> {
         protocol: Option<u32>,
         cli: Vec<CliRouted<'a>>,
         off: Vec<MethodReason<'a>>,
-        partial: Vec<MethodReason<'a>>,
+        // Lists Orca cut short.
+        partial: Vec<PartialList<'a>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        unread_hosts: Option<u32>,
         last_read: u64,
     },
     Unsupported {
@@ -1820,6 +1828,18 @@ pub struct CliRouted<'a> {
 pub struct MethodReason<'a> {
     pub method: &'a str,
     pub reason: &'a str,
+}
+
+/// A list Orca cut short: rows shown, and its total when Orca sent one. `reason` is always
+/// "partial", kept so clients that read a `MethodReason` here still parse it.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct PartialList<'a> {
+    pub method: &'a str,
+    pub reason: &'a str,
+    pub shown: u32,
+    pub total: Option<u32>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
