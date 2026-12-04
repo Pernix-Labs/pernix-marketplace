@@ -136,10 +136,6 @@ fn upgrade_waits_for_launchd_unload() {
     let at = |op: &str| calls.iter().position(|c| c == op).expect(op);
     assert!(at("enable") < at("unregister"), "{calls:?}");
     assert_eq!(
-        calls[at("unregister") + 1..].last(),
-        Some(&"start".to_owned())
-    );
-    assert_eq!(
         calls[calls.len() - 4..],
         ["query", "register", "enable", "start"],
         "{calls:?}"
