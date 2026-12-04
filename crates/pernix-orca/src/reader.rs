@@ -15,7 +15,7 @@ use crate::schedule::{self, Due, Schedule};
 use crate::schema::{self, Built, Check, Scratch, key_hash};
 use crate::snapshot::{
     Agent, AgentModels, BlockedSource, CatalogMiss, CatalogModel, Partial, Path, Run, Section,
-    Sections, Snapshot, Status, Terminal,
+    Sections, Snapshot, Status, Terminal, Worker,
 };
 use crate::{CliEnv, Config, Timeouts};
 
@@ -115,6 +115,9 @@ struct Paging {
     /// Pages read in this pass (0 = fresh).
     n: u32,
     path: Option<Path>,
+    /// `workerList` recent rows (page 0 of `pages`) and their count in `scratch.a`; 0 = none.
+    recent: usize,
+    recent_page: bool,
 }
 
 impl Paging {
@@ -129,6 +132,8 @@ impl Paging {
             cursor: Vec::with_capacity(CURSOR_CAP),
             n: 0,
             path: None,
+            recent: 0,
+            recent_page: false,
         }
     }
 
@@ -140,6 +145,8 @@ impl Paging {
         self.cursor.clear();
         self.n = 0;
         self.path = Some(path);
+        self.recent = 0;
+        self.recent_page = false;
     }
 
     fn page(&self, i: usize) -> &[u8] {
@@ -280,6 +287,14 @@ fn put<T: ?Sized>(
     sec.read_at = Some(now_ms);
     sec.path = path;
     sec.partial = partial;
+}
+
+/// Recent rows whose dispatch is not among the active rows: active rows win (orca-reader R6.3).
+fn merge_recent(active: &[Worker], recent: Vec<Worker>) -> Vec<Worker> {
+    recent
+        .into_iter()
+        .filter(|r| !active.iter().any(|a| a.dispatch_id == r.dispatch_id))
+        .collect()
 }
 
 fn str_hash(s: &str) -> u64 {
@@ -1136,9 +1151,15 @@ impl Reader {
             p.reset(path);
         }
         // `capped`: the page cap stopped the read with pages still left.
+        // Socket `workerList` page 0 is the bounded recent read (orca-reader R3.1, R6.3); active
+        // pages follow. CLI-routed: active only, one page per floor slot (R5.6 budget).
+        let first = u32::from(m == Method::WorkerList && path == Path::Socket);
         let capped = loop {
             let p = &mut self.paging[i];
-            let param = if p.n == 0 {
+            let recent = first == 1 && p.n == 0;
+            let param = if recent {
+                Param::Recent
+            } else if p.n == first {
                 Param::None
             } else {
                 Param::Cursor(&p.cursor)
@@ -1160,6 +1181,16 @@ impl Reader {
                 }
                 Err(e) => Err(e),
             };
+            // Best effort: a failed recent read never holds back the active list.
+            if recent && !matches!(res, Ok((_, _, Ok(_)))) {
+                let p = &mut self.paging[i];
+                p.scratch.a.clear();
+                p.scratch.b.clear();
+                p.pages.clear();
+                p.ends.clear();
+                p.n = 1;
+                continue;
+            }
             let (runtime_changed, ids_from, c) = match res {
                 Ok(x) => x,
                 Err(e) => {
@@ -1190,8 +1221,12 @@ impl Reader {
             self.io.stats.drop(m, &c);
             let p = &mut self.paging[i];
             p.n += 1;
+            if recent {
+                p.recent = p.scratch.a.len();
+                p.recent_page = true;
+            }
             let next = match m {
-                Method::WorkerList => c.has_more == Some(true) && c.cursor.is_some(),
+                Method::WorkerList => recent || c.has_more == Some(true) && c.cursor.is_some(),
                 _ => {
                     let known = p.scratch.b[ids_from..]
                         .iter()
@@ -1203,7 +1238,7 @@ impl Reader {
             let cap = if m == Method::RunList && !self.runs_full {
                 1
             } else {
-                MAX_PAGES
+                MAX_PAGES + first
             };
             if !next || p.n >= cap {
                 break next;
@@ -1230,11 +1265,12 @@ impl Reader {
         i: usize,
         m: Method,
         path: Path,
+        pages: std::ops::Range<usize>,
         mut take: impl FnMut(Built, &mut Vec<T>),
     ) -> Result<Vec<T>, ReadError> {
         let p = &self.paging[i];
         let mut rows = Vec::new();
-        for k in 0..p.ends.len() {
+        for k in pages {
             take(schema::build(m, path, p.page(k))?, &mut rows);
         }
         Ok(rows)
@@ -1243,8 +1279,9 @@ impl Reader {
     fn finish_workers(&mut self, path: Path, moved: bool, capped: bool, now_ms: u64) -> Sections {
         let m = Method::WorkerList;
         let changed = schema::compare(m, &mut self.paging[0].scratch, &self.snapshot, None);
+        let p = &self.paging[0];
         let partial = capped.then(|| Partial {
-            shown: u32::try_from(self.paging[0].scratch.a.len()).unwrap_or(u32::MAX),
+            shown: u32::try_from(p.scratch.a.len() - p.recent).unwrap_or(u32::MAX),
             total: None,
             truncated: true,
             omitted_hosts: 0,
@@ -1252,12 +1289,20 @@ impl Reader {
         if changed.is_empty() && !moved && self.snapshot.workers.partial == partial {
             return Sections::EMPTY;
         }
-        let rows = match self.build_pages(0, m, path, |b, v| {
+        let take = |b, v: &mut Vec<Worker>| {
             if let Built::Workers(w) = b {
                 v.extend(w.into_vec());
             }
-        }) {
-            Ok(r) => r,
+        };
+        let skip = usize::from(p.recent_page);
+        let built = self
+            .build_pages(0, m, path, skip..p.ends.len(), take)
+            .and_then(|a| Ok((a, self.build_pages(0, m, path, 0..skip, take)?)));
+        let rows = match built {
+            Ok((mut rows, recent)) => {
+                rows.extend(merge_recent(&rows, recent));
+                rows
+            }
             Err(e) => {
                 self.failed(e, now_ms);
                 return Sections::EMPTY;
@@ -1290,7 +1335,7 @@ impl Reader {
             self.runs_full = false;
             return Sections::EMPTY;
         }
-        let new = match self.build_pages(1, m, path, |b, v| {
+        let new = match self.build_pages(1, m, path, 0..p.ends.len(), |b, v| {
             if let Built::Runs(r) = b {
                 v.extend(r.into_vec());
             }

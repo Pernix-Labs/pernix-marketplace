@@ -142,7 +142,11 @@ fn scripted_session_uses_only_table_methods_and_argv() {
             }
             Method::WorkerList | Method::RunList => {
                 let open = table.strip_suffix('}').unwrap();
-                params == table || params.starts_with(&format!("{open},\"cursor\":\""))
+                params == table
+                    || params.starts_with(&format!("{open},\"cursor\":\""))
+                    // R3.1 `workerList` recent row, socket only.
+                    || (m == Method::WorkerList
+                        && params.as_bytes() == pernix_orca::method::WORKER_RECENT_PARAMS)
             }
             _ => params == table,
         };

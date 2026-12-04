@@ -128,6 +128,9 @@ pub fn verify_claim(
             }
             (_, Some((_, _, None))) => VerifyReason::OrcaUnavailable,
             (_, Some((_, Path::Cli, _))) => VerifyReason::Stale,
+            // A cut list may hold the row unread (orca-reader R4.5). Omitted other hosts cannot: a
+            // caller is local, and Orca always reads `local` (foreman ruling 2026-12-04 P104 D1).
+            _ if cut(&published.snap) => VerifyReason::AgentStateUnknown,
             _ => VerifyReason::NoRow,
         });
     };
@@ -195,8 +198,14 @@ pub enum Pane {
     Agent,
     /// Handle not in `terminal.list` (R3.4).
     Unresolved,
-    /// Not fresh at `t_req`, Orca not up, or partial read without the pane's worktree (R3.2, R3.3).
+    /// Not fresh at `t_req`, Orca not up, partial read without the pane's worktree (R3.2, R3.3),
+    /// or a cut `terminal.list` without the handle.
     Unknown { data_age_ms: Option<u64> },
+}
+
+/// `terminal.list` was cut short (truncated, or `totalCount` above the rows shown).
+pub fn cut(snap: &pernix_orca::Snapshot) -> bool {
+    snap.terminals.partial.is_some_and(|p| p.cut())
 }
 
 fn age(p: &Published, s: Sections, now: u64) -> Option<u64> {
@@ -219,7 +228,12 @@ pub fn pane_state(p: &Published, handle: &str, t_req: u64, now: u64) -> Pane {
         return unknown;
     }
     let Some(row) = p.terms.row(handle) else {
-        return Pane::Unresolved;
+        // A cut `terminal.list` may hold the handle unread (orca-reader R4.5, P104 D1).
+        return if cut(&p.snap) {
+            unknown
+        } else {
+            Pane::Unresolved
+        };
     };
     let wt = &p.snap.worktrees;
     if wt.partial.is_some() && !wt.rows.iter().any(|w| w.id == row.worktree_id) {
@@ -389,6 +403,34 @@ mod tests {
         // Age at the time of the check, not at publish.
         let r = verify_claim(&claim(H2, "t1:l1", "w1"), &p, NOW + 1_000).unwrap_err();
         assert_eq!(r.data_age_ms, Some(2_500));
+    }
+
+    fn part(truncated: bool, total: Option<u32>, omitted_hosts: u32) -> pernix_orca::Partial {
+        pernix_orca::Partial {
+            shown: 1,
+            total,
+            truncated,
+            omitted_hosts,
+        }
+    }
+
+    /// A handle missing from a cut `terminal.list` is unknown, not absent (orca-reader R4.5,
+    /// P104 D1). Omitted other hosts alone keep `no-row`: a caller's terminal is local.
+    #[test]
+    fn cut_terminals_missing_row_is_unknown() {
+        for (partial, want) in [
+            (part(true, None, 0), VerifyReason::AgentStateUnknown),
+            (part(false, Some(2), 0), VerifyReason::AgentStateUnknown),
+            (part(false, None, 2), VerifyReason::NoRow),
+        ] {
+            let mut p = published(vec![term(H1, "t1:l1", None, "w1")], &[], &[], Path::Socket);
+            Arc::make_mut(&mut p.snap).terminals.partial = Some(partial);
+            let r = verify_claim(&claim(H2, "t2:l2", "w1"), &p, NOW).unwrap_err();
+            assert_eq!(r.reason, want, "{partial:?}");
+            assert_eq!(r.data_age_ms, Some(1_500));
+            // A row that is listed still verifies.
+            assert!(verify_claim(&claim(H1, "t1:l1", "w1"), &p, NOW).is_ok());
+        }
     }
 
     #[test]
@@ -592,6 +634,22 @@ mod tests {
                 data_age_ms: Some(500)
             }
         );
+    }
+
+    #[test]
+    fn cut_terminals_missing_pane_is_unknown() {
+        let mut p = pane_pub(vec![], T_REQ);
+        Arc::make_mut(&mut p.snap).terminals.partial = Some(part(true, Some(3), 0));
+        assert_eq!(
+            pane_state(&p, H2, T_REQ, NOW),
+            Pane::Unknown {
+                data_age_ms: Some(500)
+            }
+        );
+        assert_eq!(pane_state(&p, H1, T_REQ, NOW), Pane::Plain);
+        // Omitted other hosts only: R3.4 as before.
+        Arc::make_mut(&mut p.snap).terminals.partial = Some(part(false, None, 2));
+        assert_eq!(pane_state(&p, H2, T_REQ, NOW), Pane::Unresolved);
     }
 
     #[test]

@@ -101,6 +101,7 @@ Breakdown row P4 of Pernix (`proposal.md` §4). Fills `crates/pernix-orca` with 
    | `worktree.ps` | none | T1 | `worktree ps` | worktrees and agent rows (state, blocked) |
    | `terminal.show` | `terminal` | T1, change-gated | none | `agentWait` when `ps` rows lack it |
    | `orchestration.workerList` | `terminalState:"active"`, paged | T2 | `orchestration worker-list --terminal-state active --full` | active dispatches, assignee handle, dispatch liveness |
+   | `orchestration.workerList` (recent) | `limit:100`, first page only | T2, socket path only | none: a CLI-routed `workerList` reads the active list alone (R5.6 budget) | newest dispatches in any terminal state, so failed and lost dispatches stay visible (dispatch-failed, dispatch-lost) |
    | `orchestration.runList` | `limit:100`, paged | T2r | `orchestration run-list --limit 100 --full` | run coordinator handles for foreman resolution (P5) |
    | `repo.list` | none | T2b | `repo list` | repo id, name, path, remote identity (store roots, filter) |
    | `project.list` | none | T2b | `project list` | Orca projects and their repo ids (filter) |
@@ -152,7 +153,7 @@ Breakdown row P4 of Pernix (`proposal.md` §4). Fills `crates/pernix-orca` with 
 3. WHEN tiers are scheduled THEN cadences SHALL be:
    - T0 (`terminal.list`, `inbox`; `status.get` every 5th T0): band of R6.4.
    - T1 (`worktree.ps`, gated `terminal.show`): on a T0 change (newest inbox `sequence` moved, any terminal `lastOutputAt` moved, terminal set changed), else 10 s watched, 60 s unwatched.
-   - T2 (`workerList`, all pages until `hasMore:false`, page cap in design.md): at start and every 60 s.
+   - T2 (`workerList` active, all pages until `hasMore:false`, page cap in design.md; on the socket path, `workerList` recent first, one page, merged by dispatch id, active rows win; a failed recent read is skipped and does not fail the active read): at start and every 60 s. Foreman ruling 2026-12-04 (P104 D3), with the R3.1 recent row: Orca's `active` filter drops dispatches whose worker state is `succeeded`, `failed`, `stopped` or `abandoned` (Orca 1.4.285). Accepted limits: a failed dispatch older than the newest 100 dispatches stays unseen, and so does every failed dispatch while `workerList` is CLI-routed.
    - T2r (`runList`, newest first until a known run id or the end, page cap in design.md): at start and every 60 s.
    - T2b (`repo.list`, `project.list`): at start and every 5 min.
 4. WHEN the T0 band is computed THEN it SHALL be: caller sets `watched = false` -> 10 s; watched and any agent row `working` or `waiting`, any blocked agent, or inbox moved within 60 s -> 2 s; otherwise watched -> 5 s. Cadences SHALL sit on rungs `[2, 5, 10, 20, 60, 120]` s and never below 2 s.

@@ -562,7 +562,8 @@ fn version_change_reprobes() {
     assert_eq!(r.next_due(50 * S), 50 * S, "every tier due at once");
     r.tick(50 * S);
     assert_eq!(env.calls("repo.list"), 2);
-    assert_eq!(env.calls("orchestration.workerList"), 2);
+    // Recent page plus the active page per pass (R6.3).
+    assert_eq!(env.calls("orchestration.workerList"), 4);
     assert_eq!(r.snapshot().worktrees.path, Path::Socket);
 }
 
@@ -697,8 +698,55 @@ fn worker_list_reads_every_page() {
         "orchestration.workerList",
         r#"{"workers":[{"dispatchId":"ctx_2"}],"page":{"hasMore":false,"nextCursor":null}}"#,
     );
+    // Recent page first (R6.3): ctx_1 again, settled, and ctx_9 failed outside the active list.
+    env.set(
+        "recent",
+        &format!(
+            r#"{{"workers":[{{"dispatchId":"ctx_1","agentTerminalHandle":"{H2}","dispatchStatus":"failed"}},{{"dispatchId":"ctx_9","dispatchStatus":"failed"}}],"page":{{"hasMore":true,"nextCursor":"r-1"}}}}"#
+        ),
+    );
+    env.fake
+        .script(Method::WorkerList, Script::Fixture("recent.json".into()));
     env.fake
         .script(Method::WorkerList, Script::Fixture("w1.json".into()));
+    let mut r = env.reader();
+    r.tick(0);
+    let rows = &r.snapshot().workers.rows;
+    let ids: Vec<_> = rows.iter().map(|w| w.dispatch_id.to_string()).collect();
+    assert_eq!(ids, ["ctx_1", "ctx_2", "ctx_9"]);
+    // Active rows win on a shared dispatch id.
+    assert_eq!(rows[0].terminal_handle.as_deref(), Some(H1));
+    assert_eq!(rows[0].dispatch_status, None);
+    assert_eq!(rows[2].dispatch_status.as_deref(), Some("failed"));
+    assert!(r.snapshot().workers.partial.is_none());
+    let params: Vec<_> = env
+        .fake
+        .calls()
+        .into_iter()
+        .filter(|(m, _)| &**m == "orchestration.workerList")
+        .map(|(_, p)| String::from_utf8(p.into()).unwrap())
+        .collect();
+    // One recent page only (its cursor is not followed), then every active page.
+    assert_eq!(params.len(), 3);
+    assert_eq!(params[0], r#"{"limit":100}"#);
+    assert_eq!(params[1], r#"{"terminalState":"active"}"#);
+    assert!(params[2].contains(r#""cursor":"c-1""#), "{params:?}");
+}
+
+#[test]
+fn failed_recent_read_keeps_the_active_list() {
+    let env = Env::new("rd-recent-err", false);
+    env.set(
+        "orchestration.workerList",
+        r#"{"workers":[{"dispatchId":"ctx_2"}],"page":{"hasMore":false,"nextCursor":null}}"#,
+    );
+    env.fake.script(
+        Method::WorkerList,
+        Script::Error {
+            code: "invalid_argument".into(),
+            message: "x".into(),
+        },
+    );
     let mut r = env.reader();
     r.tick(0);
     let ids: Vec<_> = r
@@ -708,16 +756,13 @@ fn worker_list_reads_every_page() {
         .iter()
         .map(|w| w.dispatch_id.to_string())
         .collect();
-    assert_eq!(ids, ["ctx_1", "ctx_2"]);
-    let params: Vec<_> = env
-        .fake
-        .calls()
-        .into_iter()
-        .filter(|(m, _)| &**m == "orchestration.workerList")
-        .map(|(_, p)| String::from_utf8(p.into()).unwrap())
-        .collect();
-    assert_eq!(params.len(), 2);
-    assert!(params[1].contains(r#""cursor":"c-1""#), "{params:?}");
+    assert_eq!(ids, ["ctx_2"]);
+    assert!(r.last_error(Method::WorkerList).is_none());
+    assert!(
+        matches!(r.state(), OrcaState::Connected { .. }),
+        "{:?}",
+        r.state()
+    );
 }
 
 #[test]
@@ -854,8 +899,9 @@ fn worker_list_page_cap_marks_workers_partial() {
     );
     let mut r = env.reader();
     r.tick(0);
-    assert_eq!(env.calls("orchestration.workerList"), 20);
-    assert!(r.snapshot().workers.partial.is_some());
+    // The recent page does not count toward the 20-page cap.
+    assert_eq!(env.calls("orchestration.workerList"), 21);
+    assert_eq!(r.snapshot().workers.partial.map(|p| p.shown), Some(20));
     // R8.4: the state lists the partial section.
     let OrcaState::Degraded { partial, .. } = r.state() else {
         panic!("{:?}", r.state());
