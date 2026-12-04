@@ -54,7 +54,15 @@ fn fresh_install_registers_starts_and_records() {
             std::fs::read(s.src.join(n)).unwrap()
         );
     }
-    assert_eq!(s.calls(), ["query", "register", "enable", "start"]);
+    // launchd: enable first (a disabled label refuses bootstrap), then check it is unloaded.
+    if cfg!(target_os = "macos") {
+        assert_eq!(
+            s.calls(),
+            ["query", "enable", "query", "register", "enable", "start"]
+        );
+    } else {
+        assert_eq!(s.calls(), ["query", "register", "enable", "start"]);
+    }
     let st = s.fake_state();
     assert_eq!(st["enabled"], true, "{st}");
     let def = s.def();
@@ -102,6 +110,42 @@ fn upgrade_replaces_bytes_and_boot() {
     for n in ["pernixd.old", "pernix.old", "pernixd.new", "pernix.new"] {
         assert!(!s.bin.join(n).exists(), "{n} left");
     }
+}
+
+/// macOS upgrade report 2026-12-04: the fake's launchd keeps the label loaded for 3 queries
+/// after `bootout` and refuses `bootstrap` meanwhile, and while the label is disabled.
+#[cfg(target_os = "macos")]
+#[test]
+fn upgrade_waits_for_launchd_unload() {
+    let s = Svc::new("inst-ld-unload");
+    s.install();
+    let old = s.instance().expect("old daemon");
+    s.faults("unload-polls 3\n");
+    s.clear_calls();
+    std::fs::write(s.src.join("pernix"), b"pernix cli placeholder v2\n").unwrap();
+    let o = s.install();
+    assert!(
+        o.out.contains("registration: launchd loaded, enabled"),
+        "{o:?}"
+    );
+    let new = s.instance().expect("new daemon");
+    assert_ne!(new.boot, old.boot);
+    assert_eq!(
+        s.calls(),
+        [
+            "query",
+            "disable",
+            "stop",
+            "enable",
+            "query",
+            "unregister",
+            "query",
+            "query",
+            "register",
+            "enable",
+            "start"
+        ]
+    );
 }
 
 #[test]

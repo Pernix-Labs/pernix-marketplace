@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::kill::{NotProven, kill_proven};
 use crate::lock::{Busy, InstallLock, InstanceRec, LockError};
-use crate::manager::{Def, Manager, SvcError};
+use crate::manager::{Def, Kind, Manager, SvcError};
 use crate::record::{self, Record};
 use crate::swap::{Daemon, Identity};
 
@@ -119,6 +119,36 @@ fn wait_gone(daemon: &dyn Daemon, bound: Duration, poll: Duration) -> bool {
     }
 }
 
+/// launchd only: `bootout` returns before launchd has removed the job, and `bootstrap` fails
+/// with EIO (5) while the label is still loaded. Polls `query` (launchd `print`) until the
+/// label is gone, at most the daemon's exit bound (`manager`) plus `kill` as margin.
+pub(crate) fn wait_unloaded(
+    op: &'static str,
+    def: &Def,
+    mgr: &mut dyn Manager,
+    b: Bounds,
+) -> Result<(), SvcError> {
+    if def.kind != Kind::Launchd {
+        return Ok(());
+    }
+    let ceiling = b.manager + b.kill;
+    let polls = ceiling.as_millis() / b.poll.as_millis().max(1);
+    for _ in 0..=polls {
+        if !mgr.query(def)?.loaded {
+            return Ok(());
+        }
+        std::thread::sleep(b.poll);
+    }
+    Err(SvcError::Op {
+        op,
+        detail: format!(
+            "launchd label {} still loaded {} ms after bootout; left it as it is",
+            def.name,
+            ceiling.as_millis()
+        ),
+    })
+}
+
 /// Graceful request (when healthz answers), then manager stop, then `kill_proven`. No disable:
 /// callers disable first (stop, install S4) or unregister after (uninstall).
 pub(crate) fn halt(
@@ -224,6 +254,10 @@ pub fn restart(
 ) -> Result<(Stopped, Identity), OpError> {
     let (_lock, mut rec) = installed(t)?;
     let s = stop_locked(t, &mut rec, mgr, daemon)?;
+    // The manager stop is a launchd `bootout`: start must not bootstrap before it finished.
+    if matches!(s, Stopped::Manager | Stopped::Killed(_)) {
+        wait_unloaded("restart", t.def, mgr, t.bounds)?;
+    }
     let id = start_locked(t, &mut rec, mgr, daemon)?;
     Ok((s, id))
 }
@@ -450,6 +484,31 @@ mod tests {
         ));
         assert!(!e.data.exists(), "no data dir created");
         assert!(e.world.borrow().events.is_empty());
+    }
+
+    /// launchd restart after a manager stop (`bootout`): start waits until the label is gone.
+    #[test]
+    fn launchd_restart_waits_for_unload() {
+        let e = crate::swap::tests::env_kind("stop-ld", Kind::Launchd);
+        e.install("0.0.1", &crate::swap::Faults::none()).unwrap();
+        {
+            let mut w = e.world.borrow_mut();
+            w.unload_polls = 3;
+            w.ignore_stop = true;
+        }
+        let mut m = Mgr(Rc::clone(&e.world));
+        let d = Dmn(Rc::clone(&e.world));
+        let t = Target {
+            data: &e.data,
+            def: &e.def,
+            command: "pernix daemon restart",
+            bounds: FAST,
+        };
+        let (s, id) = restart(&t, &mut m, &d).unwrap();
+        assert_eq!((s, id.version.as_str()), (Stopped::Manager, "0.0.1"));
+        let w = e.world.borrow();
+        assert!(!w.started_while_unloading);
+        assert!(w.registered.is_some() && w.running.is_some());
     }
 
     #[test]
