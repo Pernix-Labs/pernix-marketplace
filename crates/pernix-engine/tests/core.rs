@@ -103,6 +103,7 @@ impl Env {
     fn core(&self, main: &Path, data: &str, login: &str) -> Core {
         let root = Root {
             orca_id: REPO.into(),
+            name: "".into(),
             path: main.to_path_buf(),
             folder: false,
             remote: None,
@@ -1149,6 +1150,7 @@ fn net_folds_follow_their_repo_across_reorder_and_reopen() {
         env.s.ok(&m, &["push", "-q", "origin", "main"]);
         Root {
             orca_id: n.into(),
+            name: "".into(),
             path: m,
             folder: false,
             remote: None,
@@ -1185,6 +1187,7 @@ fn sync_job_finds_its_repo_after_reorder() {
             .ok(&m, &["remote", "add", "origin", bare.to_str().unwrap()]);
         Root {
             orca_id: name.into(),
+            name: "".into(),
             path: m,
             folder: false,
             remote: None,
@@ -1233,6 +1236,7 @@ fn pending_root(env: &Env, bare: &Path, id: &str) -> Root {
     env.s.ok(&path, &["config", "pernix.user", "alice"]);
     Root {
         orca_id: id.into(),
+        name: "".into(),
         path,
         folder: false,
         remote: None,
@@ -1282,6 +1286,7 @@ fn pending_bind_reports_the_default_machine() {
     let path = env.s.clone(&bare, REPO);
     let root = Root {
         orca_id: REPO.into(),
+        name: "".into(),
         path: path.clone(),
         folder: false,
         remote: None,
@@ -1556,6 +1561,7 @@ fn bind_login_rescans_when_the_machine_write_fails() {
     std::fs::rename(&main, &away).unwrap();
     let root = Root {
         orca_id: REPO.into(),
+        name: "".into(),
         path: main.clone(),
         folder: false,
         remote: None,
@@ -1623,6 +1629,7 @@ fn ci_core(env: &Env, gh: &Arc<Scripted>) -> (Core, ItemId) {
     cfg.github = Arc::clone(gh) as Arc<dyn GitHub>;
     let root = Root {
         orca_id: REPO.into(),
+        name: "".into(),
         path: main,
         folder: false,
         remote: Some("github.com/o/r".into()),
@@ -1780,6 +1787,7 @@ fn ci_targets_follow_roots_and_logins() {
     let r = core.slots()[0].path.clone();
     let root = |orca_id: &str, path: PathBuf, remote: Option<&str>| Root {
         orca_id: orca_id.into(),
+        name: "".into(),
         path,
         folder: false,
         remote: remote.map(Into::into),
@@ -2216,4 +2224,139 @@ fn pushed_at_from_history() {
     assert_eq!(v["lastPushed"], HEAD, "{v}");
     assert_eq!(v["pushedAt"], at[2], "{v}");
     assert_ne!(at[0], at[2]);
+}
+
+// ---- repo names and automatic login binding (2026-12-04 ruling) ----
+
+fn named_root(env: &Env, id: &str, name: &str, remote: Option<&str>) -> Root {
+    Root {
+        orca_id: id.into(),
+        name: name.into(),
+        path: env.s.repo(id),
+        folder: false,
+        remote: remote.map(Into::into),
+    }
+}
+
+/// A repo argument is the Orca id, else the one repo with that name.
+#[test]
+fn repo_args_accept_a_unique_name() {
+    let env = Env::new();
+    let roots = [
+        named_root(&env, "ra", "alpha", None),
+        named_root(&env, "rb", "dup", None),
+        named_root(&env, "rc", "dup", None),
+        named_root(&env, "rd", "ra", None),
+    ];
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &roots, 7);
+    for r in ["alpha", "rb", "rc", "rd"] {
+        core.bind_login(r, "alice", None).unwrap();
+    }
+    assert_eq!(core.repo_slot("alpha").unwrap(), 0);
+    // Ids still work, and an id wins over another repo's equal name.
+    assert_eq!(core.repo_slot("rb").unwrap(), 1);
+    assert_eq!(core.repo_slot("ra").unwrap(), 0);
+    match core.repo_slot("dup") {
+        Err(CoreError::AmbiguousRepo(m)) => assert!(m.contains("rb, rc"), "{m}"),
+        r => panic!("{r:?}"),
+    }
+    assert!(matches!(core.repo_slot("nope"), Err(CoreError::NoRepo(_))));
+    assert!(matches!(
+        core.bind_login("dup", "alice", None),
+        Err(CoreError::AmbiguousRepo(_))
+    ));
+    assert!(matches!(
+        core.set_push("nope", true),
+        Err(CoreError::NoRepo(_))
+    ));
+    assert_eq!(core.slot_ix("alpha"), Some(0));
+    assert_eq!(core.slot_ix("dup"), None);
+    // Create by name stores the id; a board filter by name finds it.
+    let mut c = new_item(ItemType::OneOff, "Named");
+    c.repo = parse_repo_key("alpha").unwrap();
+    let (id, _) = create(&mut core, "n1", c.clone());
+    let (again, a) = create(&mut core, "n1", c);
+    assert_eq!((again, a["replayed"].clone()), (id, Value::Bool(true)));
+    let mut ambiguous = new_item(ItemType::OneOff, "Dup");
+    ambiguous.repo = parse_repo_key("dup").unwrap();
+    let mut out = Vec::new();
+    let r = core.create(
+        ambiguous,
+        key("n2"),
+        &Actor::Human,
+        Channel::Ui,
+        &mut render(),
+        &mut out,
+    );
+    assert!(matches!(r, Err(CoreError::AmbiguousRepo(_))), "{r:?}");
+    let filtered = |repo: &str| {
+        let mut q = BoardQuery {
+            project: None,
+            repo: Some(parse_repo_key(repo).unwrap()),
+        };
+        core.repo_query(&mut q).map(|()| {
+            let mut out = Vec::new();
+            core.board(&q, &Actor::Human, &mut out).unwrap();
+            let v: Value = serde_json::from_slice(&out).unwrap();
+            v["entries"].as_array().unwrap().len()
+        })
+    };
+    assert_eq!(filtered("alpha").unwrap(), 1);
+    assert_eq!(filtered("ra").unwrap(), 1);
+    assert_eq!(filtered("nope").unwrap(), 0);
+    assert!(matches!(filtered("dup"), Err(CoreError::AmbiguousRepo(_))));
+}
+
+fn user_of(env: &Env, path: &Path) -> String {
+    let o = env
+        .s
+        .git(path, &["config", "--local", "--get", "pernix.user"]);
+    String::from_utf8_lossy(&o.stdout).trim().to_owned()
+}
+
+/// An unbound clone binds the one own login that owns its GitHub remote, on open and after
+/// a logins save; none or several stay needs-login; an existing `pernix.user` is never changed.
+#[test]
+fn unbound_clone_binds_the_one_owning_login() {
+    let env = Env::new();
+    let data = env.s.root.join("data");
+    let mut core = Core::open(env.config(&data), &[], 7);
+    core.set_logins(&["alice".into(), "bob".into()]).unwrap();
+    drop(core);
+    let one = named_root(&env, "one", "one", Some("github.com/ALICE/one"));
+    let none = named_root(&env, "none", "none", Some("github.com/carol/none"));
+    let other = named_root(&env, "other", "other", Some("gitlab.com/alice/other"));
+    let bound = named_root(&env, "bound", "bound", Some("github.com/alice/bound"));
+    env.s.ok(&bound.path, &["config", "pernix.user", "bob"]);
+    let roots = [one.clone(), none.clone(), other, bound.clone()];
+    // On open: owner `ALICE` matches own login `alice` (any case).
+    let mut core = Core::open(env.config(&data), &roots, 7);
+    let s = core.slots();
+    assert_eq!(s[0].login(), Some("alice"), "{:?}", s[0].state);
+    assert_eq!(user_of(&env, &one.path), "alice");
+    assert_eq!(s[1].state, RepoState::NeedsLogin);
+    assert_eq!(s[2].state, RepoState::NeedsLogin, "not github.com");
+    assert_eq!(s[3].login(), Some("bob"), "existing pernix.user kept");
+    // After a logins save: `carol` now owns `none`. Two matches: `owner_login` unit test (own
+    // logins are lowercased and deduped, so a save cannot hold two).
+    core.set_roots(&[none.clone(), bound.clone()]);
+    core.set_logins(&["carol".into(), "alice".into()]).unwrap();
+    assert_eq!(core.slots()[0].login(), Some("carol"));
+    assert_eq!(user_of(&env, &none.path), "carol");
+    assert_eq!(core.slots()[1].login(), Some("bob"));
+    assert_eq!(user_of(&env, &bound.path), "bob");
+    // An explicit `repo login` wins over the owner match and stays across later saves.
+    let explicit = named_root(
+        &env,
+        "explicit",
+        "explicit",
+        Some("github.com/alice/explicit"),
+    );
+    core.set_logins(&["dave".into()]).unwrap();
+    core.set_roots(std::slice::from_ref(&explicit));
+    assert_eq!(core.slots()[0].state, RepoState::NeedsLogin);
+    core.bind_login("explicit", "dave", None).unwrap();
+    core.set_logins(&["dave".into(), "alice".into()]).unwrap();
+    assert_eq!(core.slots()[0].login(), Some("dave"));
+    assert_eq!(user_of(&env, &explicit.path), "dave");
 }

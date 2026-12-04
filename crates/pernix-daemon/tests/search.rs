@@ -119,6 +119,7 @@ fn search_matches_id_title_description_any_case() {
         .iter()
         .map(|sl| pernix_engine::roots::Root {
             orca_id: sl.orca_id.clone(),
+            name: "".into(),
             path: sl.path.clone(),
             folder: sl.folder,
             remote: sl.remote.clone(),

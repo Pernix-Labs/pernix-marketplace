@@ -112,6 +112,7 @@ fn seeded_remote(d: &Daemon, id: &str) -> (PathBuf, String) {
     };
     let root = Root {
         orca_id: id.into(),
+        name: "".into(),
         path: seed.clone(),
         folder: false,
         remote: None,

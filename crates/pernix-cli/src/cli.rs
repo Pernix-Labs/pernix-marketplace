@@ -583,6 +583,7 @@ pub struct Create {
     pub title: String,
     #[arg(long, value_parser = de::<ProjectKey>)]
     pub project: ProjectKey,
+    /// Orca repo id or unique repo name, as `pernix system` prints them.
     #[arg(long, value_parser = de::<RepoKey>)]
     pub repo: RepoKey,
     /// draft or planned.
@@ -624,6 +625,7 @@ pub struct Create {
 pub struct List {
     #[arg(long, value_parser = de::<ProjectKey>)]
     pub project: Option<ProjectKey>,
+    /// Orca repo id or unique repo name, as `pernix system` prints them.
     #[arg(long, value_parser = de::<RepoKey>)]
     pub repo: Option<RepoKey>,
     /// Only items whose id, title or description contains this text (any case).
@@ -1169,13 +1171,14 @@ pub enum Repo {
 
 #[derive(Debug, Args)]
 pub struct RepoArg {
-    /// Orca repo id as `pernix system` prints it.
+    /// Orca repo id or unique repo name, as `pernix system` prints them.
     #[arg(value_parser = de::<RepoKey>)]
     pub repo: RepoKey,
 }
 
 #[derive(Debug, Args)]
 pub struct RepoPush {
+    /// Orca repo id or unique repo name, as `pernix system` prints them.
     #[arg(value_parser = de::<RepoKey>)]
     pub repo: RepoKey,
     /// on or off.
@@ -1185,6 +1188,7 @@ pub struct RepoPush {
 
 #[derive(Debug, Args)]
 pub struct RepoLogin {
+    /// Orca repo id or unique repo name, as `pernix system` prints them.
     #[arg(value_parser = de::<RepoKey>)]
     pub repo: RepoKey,
     /// GitHub login; absent = resolved with `gh`.

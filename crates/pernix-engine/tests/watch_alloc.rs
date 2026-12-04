@@ -112,6 +112,7 @@ fn core(s: &Scratch) -> (Core, ItemId) {
     };
     let root = Root {
         orca_id: "pernix".into(),
+        name: "".into(),
         path: main,
         folder: false,
         remote: None,

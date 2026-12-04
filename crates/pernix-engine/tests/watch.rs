@@ -108,6 +108,7 @@ impl Env {
     fn core(&self, main: &Path, data: &str, login: &str) -> Core {
         let root = Root {
             orca_id: REPO.into(),
+            name: "".into(),
             path: main.to_path_buf(),
             folder: false,
             remote: None,
@@ -1301,6 +1302,7 @@ fn drain_marker_last_frame() {
 fn root(main: &Path) -> Root {
     Root {
         orca_id: REPO.into(),
+        name: "".into(),
         path: main.to_path_buf(),
         folder: false,
         remote: None,

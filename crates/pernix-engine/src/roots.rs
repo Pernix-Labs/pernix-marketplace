@@ -8,6 +8,8 @@ use crate::core::DataDir;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Root {
     pub orca_id: Box<str>,
+    /// Orca display name; repo arguments accept it when unique (2026-12-04 ruling). Not persisted: empty from `<data>/repos`.
+    pub name: Box<str>,
     pub path: PathBuf,
     /// Orca repo kind other than `git` (R12.1): never opened. `None` kind (older Orca) is git.
     pub folder: bool,
@@ -36,6 +38,7 @@ pub fn load(data: &DataDir) -> io::Result<Vec<Root>> {
             };
             Root {
                 orca_id: id.into(),
+                name: "".into(),
                 path: PathBuf::from(p),
                 folder,
                 remote: None,
@@ -80,12 +83,14 @@ mod tests {
         let roots = vec![
             Root {
                 orca_id: "repo:a/b".into(),
+                name: "".into(),
                 path: dir.join("a b"),
                 folder: false,
                 remote: None,
             },
             Root {
                 orca_id: "r2".into(),
+                name: "".into(),
                 path: dir.join("c"),
                 folder: true,
                 remote: None,

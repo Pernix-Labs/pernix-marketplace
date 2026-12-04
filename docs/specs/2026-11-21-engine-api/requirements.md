@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-21T15:34:29Z
-updatedAt: 2026-11-21T15:41:22Z
+updatedAt: 2026-12-04T00:00:00Z
 approvedAt: 2026-11-21T15:41:22Z
 ---
 
@@ -88,8 +88,10 @@ Breakdown row P5 of Pernix (`proposal.md` §4). Fills `crates/pernix-engine`, `c
 2. WHEN a repo opens THEN the engine SHALL pass the own-login set as `RepoOpts.own_logins` and, when `pernix.user` is unset, the login bound through R6.7 as `RepoOpts.login` (ruling Q1 b). The own-login set SHALL be the union of `pernix.user` of every open clone and the logins received through R6.7, persisted in the data dir (local, never committed).
 3. WHEN a login must be resolved THEN the P6 CLI SHALL resolve it in the caller's process (storage research §5) and send it through R6.7. The engine SHALL NOT run `gh`, read gh config or spawn any process to resolve a login (P3 R7.8, P1 D4).
 4. IF a repo returns `UserUnset` THEN it SHALL stay off the board and show `needs-login` in System status (R15). WHEN a login is then bound through R6.7 THEN the engine SHALL reopen the repo with it and add its items to the board.
+   - Amended 2026-12-04 (human ruling, verbatim: "1. Yes accept repo name 2. Yes bind repo automatically when exactly one of your logins owns it on GH. `pernix repo login` still overrides that."): WHEN a repo opens or `PUT /api/logins` saves, and the clone has no `pernix.user`, and its Orca remote key is `github.com/<owner>/<repo>`, and exactly one own login equals `<owner>` (any case, as GitHub compares) THEN the engine SHALL bind that login as R6.7 would (write `pernix.user`, reopen). Zero or several matches SHALL leave it `needs-login`. An existing `pernix.user`, whether set by `pernix repo login` or otherwise, SHALL NEVER be changed. Nothing new SHALL show beyond the resulting state.
 5. WHEN the board is read THEN each entry SHALL carry id, type, title, status, status since, assignee, agent, model, repo, project, login, doc gates (Spec), seal state, flags with age (`pernix_rules::flags` with `Observations.seal` filled, other observations empty until P11), and `writable` (login in own logins and not terminal).
 6. WHEN the board is read with project and/or repo filters (K17) THEN only matching entries SHALL return.
+   - Amended 2026-12-04 (human ruling, verbatim: "1. Yes accept repo name 2. Yes bind repo automatically when exactly one of your logins owns it on GH. `pernix repo login` still overrides that."): every route field or query that names a repo SHALL accept the Orca repo id or, when no repo has that id, the name of the one repo with that name, resolved to its id before use. A name several repos carry SHALL be refused as `bad-request` (field `repo`) naming their ids; an unknown key SHALL keep today's answer (`not-found`, or an empty filter result).
 7. WHEN an item's login is outside the own logins THEN reads SHALL work and every write SHALL return `NotOwnItem` and change nothing (R1.5).
 8. WHEN the index refreshes after a merge (`Index::refresh` with `Outcome.changed`) THEN the board SHALL reflect the merged state before the next board read returns.
 

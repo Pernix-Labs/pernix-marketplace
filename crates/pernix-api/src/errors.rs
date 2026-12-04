@@ -103,7 +103,7 @@ impl ApiError {
             ApiError::Core(CoreError::ChannelNotAllowed(_)) | ApiError::NotVerified(_) => {
                 StatusCode::FORBIDDEN
             }
-            ApiError::Core(CoreError::BadRequest(_))
+            ApiError::Core(CoreError::BadRequest(_) | CoreError::AmbiguousRepo(_))
             | ApiError::BadRequest(_)
             | ApiError::Body(_) => StatusCode::BAD_REQUEST,
             ApiError::Core(
@@ -201,6 +201,14 @@ impl ApiError {
                     reason: Some(e),
                 },
                 "bad request",
+            ),
+            ApiError::Core(CoreError::AmbiguousRepo(m)) => (
+                ErrorKind::BadRequest,
+                ErrorDetail::BadRequest {
+                    field: "repo",
+                    reason: Some(m),
+                },
+                m,
             ),
             ApiError::Core(CoreError::NotFound(i)) => {
                 id = i.to_string();
@@ -356,6 +364,11 @@ mod tests {
             (ApiError::Auth(AuthReason::NoSession), 401, "auth"),
             (ApiError::Auth(AuthReason::BadOrigin), 403, "auth"),
             (ApiError::BadRequest("via"), 400, "bad-request"),
+            (
+                ApiError::Core(CoreError::AmbiguousRepo("repo name x matches a, b".into())),
+                400,
+                "bad-request",
+            ),
             (ApiError::NotFound("it_x".into()), 404, "not-found"),
             (
                 ApiError::Core(CoreError::NoRepo("r".into())),
@@ -370,6 +383,8 @@ mod tests {
             assert_eq!(json(&e)["kind"], kind, "{e:?}");
             assert!(json(&e)["message"].is_string());
         }
+        let e = ApiError::Core(CoreError::AmbiguousRepo("repo name x matches a, b".into()));
+        assert_eq!(json(&e)["message"], "repo name x matches a, b");
     }
 
     #[test]

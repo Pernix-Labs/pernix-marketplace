@@ -29,6 +29,7 @@ An item id is `it_` plus 10 hex characters.
 - List: `pernix item list --json`. Filter with `--project <key>`, `--repo <key>` or `--text <text>`.
 - Read: `pernix item show <id> --json`.
 - Create: `pernix item create --type <one-off|spec> --title <title> --project <key> --repo <key> --description-file <file>`.
+- A repo `<key>` is the Orca repo id or the repo's name as `pernix system` prints them; a name two repos share is refused with their ids.
 - Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on the new item's thread.
 - Edit: `pernix item edit <id> --title <title>` or `pernix item edit <id> --description-file <file>`.
 - On a Spec with any own Auto Approve or Auto Merge value (on, off or none), `pernix item edit <id> --type one-off` exits 10 naming `SetAutoApprove` or `SetAutoMerge`: the human set it. Keep the type, tell the human on the item's thread, wait. One-Off to Spec is never refused that way.

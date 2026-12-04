@@ -96,6 +96,7 @@ impl Env {
         };
         let root = Root {
             orca_id: REPO.into(),
+            name: "".into(),
             path: self.main.clone(),
             folder: false,
             remote: None,

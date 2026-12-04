@@ -107,6 +107,7 @@ fn system_record_ci_checks_run_url_and_pr_url() {
     );
     let root = |remote: &str| Root {
         orca_id: orca_id.clone(),
+        name: "".into(),
         path: path.clone(),
         folder: false,
         remote: Some(remote.into()),

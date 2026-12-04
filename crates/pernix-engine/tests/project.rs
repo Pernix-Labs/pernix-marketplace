@@ -99,6 +99,7 @@ impl Env {
             .iter()
             .map(|(id, main)| Root {
                 orca_id: (*id).into(),
+                name: "".into(),
                 path: main.to_path_buf(),
                 folder: false,
                 remote: None,

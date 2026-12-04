@@ -180,6 +180,7 @@ fn budgets_over_300_items() {
     let clock = Arc::new(TestClock::new());
     let roots = [Root {
         orca_id: REPO.into(),
+        name: "".into(),
         path: main,
         folder: false,
         remote: Some("github.com/o/r".into()),

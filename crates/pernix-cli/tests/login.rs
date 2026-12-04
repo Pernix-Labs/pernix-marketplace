@@ -146,6 +146,27 @@ fn s2_user_name_binds_and_repo_joins_board() {
     );
 }
 
+/// The repo's Orca name works like its id (2026-12-04 ruling); the answer names the id.
+#[test]
+fn repo_name_binds_like_the_id() {
+    let (d, fakes, main) = unbound("cli-login-name");
+    script(
+        &fakes,
+        "gh",
+        &[(STATUS.into(), 0, hosts(&[("alpha", true)]))],
+    );
+    script(
+        &fakes,
+        "git",
+        &[(git_get(&main, "user.name"), 0, "alpha".into())],
+    );
+    let o = pernix(&d, &fakes, &["repo", "login", "nope"], &[]);
+    assert_eq!(o.status.code(), Some(16), "{o:?}");
+    let out = expect(&d, &fakes, &[], &["repo", "login", "repo-1"], 0);
+    assert_eq!(out, bound(&d, &fakes, "alpha"));
+    assert_eq!(row(&d, &fakes)["login"], "alpha");
+}
+
 #[test]
 fn s3_push_access_binds_token_only_on_gh_api() {
     let (d, fakes, main) = unbound("cli-login-s3");

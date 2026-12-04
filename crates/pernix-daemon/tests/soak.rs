@@ -234,6 +234,7 @@ mod run {
             s.ok(&main, &["config", "--local", "pernix.user", "alice"]);
             roots.push(Root {
                 orca_id: id.into(),
+                name: "".into(),
                 path: main,
                 folder: false,
                 remote: None,

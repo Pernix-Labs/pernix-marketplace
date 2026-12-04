@@ -214,6 +214,7 @@ fn open_roots(s: &Scratch, roots: &[(&str, &Path)]) -> Core {
         .iter()
         .map(|(id, main)| Root {
             orca_id: (*id).into(),
+            name: "".into(),
             path: main.to_path_buf(),
             folder: false,
             remote: None,
@@ -1007,6 +1008,7 @@ fn superseded(source: &str, by: &str) -> MigrateItem {
 fn with_remote(w: &mut World, remote: Option<&str>) {
     w.core.set_roots(&[Root {
         orca_id: ORCA_ID.into(),
+        name: "".into(),
         path: w.main.clone(),
         folder: false,
         remote: remote.map(Into::into),
