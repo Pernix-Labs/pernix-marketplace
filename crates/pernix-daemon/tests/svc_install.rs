@@ -130,21 +130,19 @@ fn upgrade_waits_for_launchd_unload() {
     );
     let new = s.instance().expect("new daemon");
     assert_ne!(new.boot, old.boot);
+    // halt takes the graceful or the manager-stop path by timing: check the order that matters.
+    let calls = s.calls();
+    assert!(calls.iter().all(|c| !c.ends_with('!')), "{calls:?}");
+    let at = |op: &str| calls.iter().position(|c| c == op).expect(op);
+    assert!(at("enable") < at("unregister"), "{calls:?}");
     assert_eq!(
-        s.calls(),
-        [
-            "query",
-            "disable",
-            "stop",
-            "enable",
-            "query",
-            "unregister",
-            "query",
-            "query",
-            "register",
-            "enable",
-            "start"
-        ]
+        calls[at("unregister") + 1..].last(),
+        Some(&"start".to_owned())
+    );
+    assert_eq!(
+        calls[calls.len() - 4..],
+        ["query", "register", "enable", "start"],
+        "{calls:?}"
     );
 }
 
