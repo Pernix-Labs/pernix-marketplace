@@ -54,7 +54,15 @@ fn fresh_install_registers_starts_and_records() {
             std::fs::read(s.src.join(n)).unwrap()
         );
     }
-    assert_eq!(s.calls(), ["query", "register", "enable", "start"]);
+    // launchd: enable first (a disabled label refuses bootstrap), then check it is unloaded.
+    if cfg!(target_os = "macos") {
+        assert_eq!(
+            s.calls(),
+            ["query", "enable", "query", "register", "enable", "start"]
+        );
+    } else {
+        assert_eq!(s.calls(), ["query", "register", "enable", "start"]);
+    }
     let st = s.fake_state();
     assert_eq!(st["enabled"], true, "{st}");
     let def = s.def();
@@ -102,6 +110,36 @@ fn upgrade_replaces_bytes_and_boot() {
     for n in ["pernixd.old", "pernix.old", "pernixd.new", "pernix.new"] {
         assert!(!s.bin.join(n).exists(), "{n} left");
     }
+}
+
+/// macOS upgrade report 2026-12-04: the fake's launchd keeps the label loaded for 3 queries
+/// after `bootout` and refuses `bootstrap` meanwhile, and while the label is disabled.
+#[cfg(target_os = "macos")]
+#[test]
+fn upgrade_waits_for_launchd_unload() {
+    let s = Svc::new("inst-ld-unload");
+    s.install();
+    let old = s.instance().expect("old daemon");
+    s.faults("unload-polls 3\n");
+    s.clear_calls();
+    std::fs::write(s.src.join("pernix"), b"pernix cli placeholder v2\n").unwrap();
+    let o = s.install();
+    assert!(
+        o.out.contains("registration: launchd loaded, enabled"),
+        "{o:?}"
+    );
+    let new = s.instance().expect("new daemon");
+    assert_ne!(new.boot, old.boot);
+    // halt takes the graceful or the manager-stop path by timing: check the order that matters.
+    let calls = s.calls();
+    assert!(calls.iter().all(|c| !c.ends_with('!')), "{calls:?}");
+    let at = |op: &str| calls.iter().position(|c| c == op).expect(op);
+    assert!(at("enable") < at("unregister"), "{calls:?}");
+    assert_eq!(
+        calls[calls.len() - 4..],
+        ["query", "register", "enable", "start"],
+        "{calls:?}"
+    );
 }
 
 #[test]
@@ -154,6 +192,15 @@ fn rollback_start_restores_running_old() {
     // Rollback does not wait for the restarted old binary; the killed one left its record.
     let back = s.wait_instance(|r| r.boot != old.boot);
     assert!(Svc::alive(back.pid));
+    // The process runs the restored old binary, not the new one renamed away under it.
+    let st = s.fake_state();
+    assert_eq!(st["child"], back.pid, "{st}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let ino = std::fs::metadata(s.bin.join("pernixd")).unwrap().ino();
+        assert_eq!(st["child_ino"], ino, "{st}");
+    }
     assert_eq!(
         s.record().expect("record").version,
         env!("CARGO_PKG_VERSION")

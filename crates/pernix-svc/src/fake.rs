@@ -4,8 +4,13 @@
 //! definition hash, enabled, child pid. `start` spawns the registered argv plus the lines of
 //! `<dir>/extra-args`, with `env_clear` and the `KEY=VALUE` lines of `<dir>/env`; `stop` kills
 //! only that child. `<dir>/faults` lines: `fail <op>` (op fails after being recorded) and
-//! `start-noop` (the next start succeeds, spawns nothing, and removes the line); other lines
-//! belong to other readers.
+//! `start-noop` (the next start succeeds, spawns nothing, and removes the line), and
+//! `unload-polls <n>` (below); other lines belong to other readers.
+//!
+//! launchd kind models launchd: `disable` refuses `register` (`bootstrap`) until `enable`, and
+//! `unregister` (`bootout`, also the first half of `register`) leaves the label loaded for
+//! `unload-polls` queries, during which `register` fails with EIO (5). `stop` is a `bootout` too;
+//! `start` bootstraps the definition file again when the label is gone.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -30,6 +35,15 @@ pub struct FakeState {
     pub registered: Option<Registered>,
     pub enabled: bool,
     pub child: Option<u32>,
+    /// launchd: `disable` ran and no `enable` since.
+    #[serde(default)]
+    pub disabled: bool,
+    /// launchd: queries left until a `bootout` has removed the label.
+    #[serde(default)]
+    pub unloading: u32,
+    /// Inode of the executable `child` was spawned from (unix).
+    #[serde(default)]
+    pub child_ino: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,11 +114,19 @@ impl Fake {
         let fails = lines(&self.dir.join("faults"))
             .iter()
             .any(|l| l.strip_prefix("fail ").map(str::trim) == Some(op.as_str()));
+        self.log(op, def, !fails)?;
+        if fails {
+            return Err(err(op, "fault injected"));
+        }
+        Ok(())
+    }
+
+    fn log(&self, op: Op, def: &Def, ok: bool) -> Result<(), SvcError> {
         let call = Call {
             op: op.as_str(),
             kind: self.kind.as_str(),
             name: def.name,
-            ok: !fails,
+            ok,
         };
         let mut line = serde_json::to_vec(&call).map_err(|e| err(op, e))?;
         line.push(b'\n');
@@ -114,10 +136,57 @@ impl Fake {
             .append(true)
             .open(self.dir.join("calls.jsonl"))
             .and_then(|mut f| f.write_all(&line))
-            .map_err(|e| err(op, e))?;
-        if fails {
-            return Err(err(op, "fault injected"));
+            .map_err(|e| err(op, e))
+    }
+
+    /// launchd `bootout`: the label goes after `unload-polls` queries.
+    fn bootout(&self, st: &mut FakeState) {
+        if st.registered.is_none() || st.unloading > 0 {
+            return;
         }
+        let polls = lines(&self.dir.join("faults"))
+            .iter()
+            .find_map(|l| l.strip_prefix("unload-polls ")?.trim().parse().ok())
+            .unwrap_or(0);
+        if polls == 0 {
+            st.registered = None;
+        } else {
+            st.unloading = polls;
+        }
+    }
+
+    /// Spawns the registered argv; the caller saves `st`.
+    fn spawn(&self, op: Op, st: &mut FakeState) -> Result<(), SvcError> {
+        let reg = st
+            .registered
+            .as_ref()
+            .ok_or_else(|| err(op, "not registered"))?;
+        let (exe, args) = reg
+            .argv
+            .split_first()
+            .ok_or_else(|| err(op, "empty argv"))?;
+        // The inode at spawn time: the file a later rename replaces is not what runs.
+        let exe_ino = ino(Path::new(exe));
+        let env: Vec<(String, String)> = lines(&self.dir.join("env"))
+            .into_iter()
+            .filter_map(|l| l.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned())))
+            .collect();
+        let child = Command::new(exe)
+            .args(args)
+            .args(lines(&self.dir.join("extra-args")))
+            .env_clear()
+            .envs(env)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| err(op, format!("{exe}: {e}")))?;
+        st.child = Some(child.id());
+        st.child_ino = exe_ino;
+        CHILDREN
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(child);
         Ok(())
     }
 
@@ -129,6 +198,17 @@ impl Fake {
     }
 }
 
+#[cfg(unix)]
+fn ino(p: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt as _;
+    std::fs::metadata(p).ok().map(|m| m.ino())
+}
+
+#[cfg(not(unix))]
+fn ino(_: &Path) -> Option<u64> {
+    None
+}
+
 fn err(op: Op, e: impl std::fmt::Display) -> SvcError {
     SvcError::Op {
         op: op.as_str(),
@@ -136,44 +216,93 @@ fn err(op: Op, e: impl std::fmt::Display) -> SvcError {
     }
 }
 
-impl Manager for Fake {
-    fn register(&mut self, def: &Def, bytes: &[u8]) -> Result<(), SvcError> {
-        let argv = std::iter::once(def.exe.clone().into_os_string())
+fn registered(def: &Def, bytes: &[u8]) -> Registered {
+    Registered {
+        name: def.name.to_owned(),
+        file: def.file.clone(),
+        argv: std::iter::once(def.exe.clone().into_os_string())
             .chain(def.args())
             .map(|a| a.to_string_lossy().into_owned())
-            .collect();
+            .collect(),
+        hash: fnv(bytes),
+        len: bytes.len(),
+    }
+}
+
+impl Manager for Fake {
+    fn register(&mut self, def: &Def, bytes: &[u8]) -> Result<(), SvcError> {
+        if self.kind == Kind::Launchd {
+            let mut st = self.state();
+            self.bootout(&mut st);
+            if st.disabled || st.registered.is_some() {
+                self.save(Op::Register, &st)?;
+                self.log(Op::Register, def, false)?;
+                return Err(err(
+                    Op::Register,
+                    "exit status: 5: Bootstrap failed: 5: Input/output error",
+                ));
+            }
+            self.save(Op::Register, &st)?;
+        }
         self.update(Op::Register, def, |st| {
-            st.registered = Some(Registered {
-                name: def.name.to_owned(),
-                file: def.file.clone(),
-                argv,
-                hash: fnv(bytes),
-                len: bytes.len(),
-            });
-        })
+            st.registered = Some(registered(def, bytes));
+        })?;
+        // launchd RunAtLoad: bootstrap starts the job from the bin dir as it is now. A pending
+        // `start-noop` means the job does not come up; the start after consumes it.
+        if self.kind == Kind::Launchd
+            && !lines(&self.dir.join("faults"))
+                .iter()
+                .any(|l| l == "start-noop")
+        {
+            let mut st = self.state();
+            if !st.child.is_some_and(alive) {
+                self.spawn(Op::Register, &mut st)?;
+                self.save(Op::Register, &st)?;
+            }
+        }
+        Ok(())
     }
 
     fn unregister(&mut self, def: &Def) -> Result<(), SvcError> {
-        self.update(Op::Unregister, def, |st| {
+        let launchd = self.kind == Kind::Launchd;
+        self.record(Op::Unregister, def)?;
+        let mut st = self.state();
+        if launchd {
+            self.bootout(&mut st);
+        } else {
             st.registered = None;
-            st.enabled = false;
-        })
+        }
+        st.enabled = false;
+        self.save(Op::Unregister, &st)
     }
 
     fn enable(&mut self, def: &Def) -> Result<(), SvcError> {
-        self.update(Op::Enable, def, |st| st.enabled = true)
+        self.update(Op::Enable, def, |st| {
+            st.enabled = true;
+            st.disabled = false;
+        })
     }
 
     fn disable(&mut self, def: &Def) -> Result<(), SvcError> {
-        self.update(Op::Disable, def, |st| st.enabled = false)
+        self.update(Op::Disable, def, |st| {
+            st.enabled = false;
+            st.disabled = true;
+        })
     }
 
     fn start(&mut self, def: &Def) -> Result<(), SvcError> {
         self.record(Op::Start, def)?;
         let mut st = self.state();
-        let Some(reg) = &st.registered else {
+        if self.kind == Kind::Launchd
+            && st.registered.is_none()
+            && !st.disabled
+            && let Some(bytes) = def.file.as_ref().and_then(|f| std::fs::read(f).ok())
+        {
+            st.registered = Some(registered(def, &bytes));
+        }
+        if st.registered.is_none() {
             return Err(err(Op::Start, "not registered"));
-        };
+        }
         if !st.enabled {
             return Err(err(Op::Start, "disabled"));
         }
@@ -194,29 +323,7 @@ impl Manager for Fake {
                 .map_err(|e| err(Op::Start, e))?;
             return self.save(Op::Start, &st);
         }
-        let (exe, args) = reg
-            .argv
-            .split_first()
-            .ok_or_else(|| err(Op::Start, "empty argv"))?;
-        let env: Vec<(String, String)> = lines(&self.dir.join("env"))
-            .into_iter()
-            .filter_map(|l| l.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned())))
-            .collect();
-        let child = Command::new(exe)
-            .args(args)
-            .args(lines(&self.dir.join("extra-args")))
-            .env_clear()
-            .envs(env)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| err(Op::Start, format!("{exe}: {e}")))?;
-        st.child = Some(child.id());
-        CHILDREN
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(child);
+        self.spawn(Op::Start, &mut st)?;
         self.save(Op::Start, &st)
     }
 
@@ -231,12 +338,22 @@ impl Manager for Fake {
                 let _ = c.wait();
             }
         }
+        if self.kind == Kind::Launchd {
+            self.bootout(&mut st);
+        }
         self.save(Op::Stop, &st)
     }
 
     fn query(&mut self, def: &Def) -> Result<State, SvcError> {
         self.record(Op::Query, def)?;
-        let st = self.state();
+        let mut st = self.state();
+        if st.unloading > 0 {
+            st.unloading -= 1;
+            if st.unloading == 0 {
+                st.registered = None;
+            }
+            self.save(Op::Query, &st)?;
+        }
         Ok(State {
             loaded: st.registered.is_some(),
             running: st.child.filter(|&p| alive(p)),
@@ -278,7 +395,8 @@ mod tests {
     fn records_calls_in_order_and_state() {
         let dir = scratch("order");
         let def = sh_def(&dir);
-        let mut f = Fake::new(&dir, Kind::Launchd);
+        // Not launchd: its model refuses the re-register while disabled.
+        let mut f = Fake::new(&dir, Kind::Systemd);
         f.register(&def, b"<plist/>").unwrap();
         assert_eq!(
             f.query(&def).unwrap(),
@@ -329,7 +447,8 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("env"), "FOO=bar\n").unwrap();
         let d = def;
-        let mut f = Fake::new(&dir, Kind::Launchd);
+        // Not launchd: its RunAtLoad spawns the unpatched argv at register.
+        let mut f = Fake::new(&dir, Kind::Systemd);
         f.register(&d, b"x").unwrap();
         // `start` runs the registered argv; make it `/bin/sh` so extra-args names the script.
         let mut st = f.state();
@@ -380,6 +499,44 @@ mod tests {
         assert_eq!(
             calls(&dir),
             ["register:true", "enable:false", "enable:true", "start:true"]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn launchd_disable_and_async_unload() {
+        let dir = scratch("launchd");
+        let def = sh_def(&dir);
+        let mut f = Fake::new(&dir, Kind::Launchd);
+        f.register(&def, b"x").unwrap();
+        f.disable(&def).unwrap();
+        let e = f.register(&def, b"x").unwrap_err().to_string();
+        assert_eq!(
+            e,
+            "register failed: exit status: 5: Bootstrap failed: 5: Input/output error"
+        );
+        f.enable(&def).unwrap();
+        f.register(&def, b"x").unwrap();
+        std::fs::write(dir.join("faults"), "unload-polls 2\n").unwrap();
+        f.unregister(&def).unwrap();
+        assert!(f.register(&def, b"x").is_err(), "still loaded");
+        assert!(f.query(&def).unwrap().loaded);
+        assert!(!f.query(&def).unwrap().loaded, "gone after 2 polls");
+        f.register(&def, b"x").unwrap();
+        assert_eq!(
+            calls(&dir),
+            [
+                "register:true",
+                "disable:true",
+                "register:false",
+                "enable:true",
+                "register:true",
+                "unregister:true",
+                "register:false",
+                "query:true",
+                "query:true",
+                "register:true"
+            ]
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

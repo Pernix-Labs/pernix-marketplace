@@ -11,7 +11,7 @@ use crate::lock::{Busy, InstallLock, InstanceRec, LockError, now_ms, private_dir
 use crate::manager::{Def, Kind, Manager, State, SvcError};
 use crate::paths::{BinDir, Os, cli_socket, sun_len_ok};
 use crate::record::{self, Record};
-use crate::stop::{Bounds, halt};
+use crate::stop::{Bounds, halt, wait_unloaded};
 
 /// `/healthz` as the CLI reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -511,18 +511,19 @@ impl Run<'_, '_> {
                 .map_err(|e| format!("definition: {e}")),
             );
         }
-        if at >= Step::Register && self.prev_state.loaded {
-            let prev = self.prev_bytes.as_deref().unwrap_or_default();
-            note(mgr.register(def, prev).map_err(|e| e.to_string()));
-        }
+        // Before the re-register: launchd RunAtLoad starts what is in the bin dir at bootstrap.
         if at >= Step::Copy {
             for e in self.restore_bins() {
                 note(Err(e));
             }
         }
         // S4 disabled the old registration; restore its enabled state, then restart old.
-        let was_enabled = self.prev_record.as_ref().is_some_and(|r| r.enabled);
-        if at >= Step::Stop && self.prev_state.loaded && (was_enabled || self.old_managed()) {
+        let enabled = self.prev_record.as_ref().is_some_and(|r| r.enabled) || self.old_managed();
+        if at >= Step::Register && self.prev_state.loaded {
+            let prev = self.prev_bytes.as_deref().unwrap_or_default();
+            note(load(def, prev, enabled, mgr, self.p.bounds).map_err(|e| e.to_string()));
+        }
+        if at >= Step::Stop && self.prev_state.loaded && enabled {
             note(mgr.enable(def).map_err(|e| e.to_string()));
         }
         if at >= Step::Stop && self.old_managed() {
@@ -757,6 +758,32 @@ pub fn retire(def: &Def, mgr: &mut dyn Manager) -> Vec<String> {
     w
 }
 
+/// Register `def`. launchd refuses `bootstrap` with EIO (5) while the label is disabled (S4
+/// disabled it) or still loaded, so there: enable, unload and wait until the label is gone,
+/// then disable again unless `enabled`.
+fn load(
+    def: &Def,
+    bytes: &[u8],
+    enabled: bool,
+    mgr: &mut dyn Manager,
+    b: Bounds,
+) -> Result<(), SvcError> {
+    if def.kind != Kind::Launchd {
+        return mgr.register(def, bytes);
+    }
+    mgr.enable(def)?;
+    if mgr.query(def)?.loaded {
+        // Ignored like the tolerated bootout in argv: the wait decides.
+        let _ = mgr.unregister(def);
+        wait_unloaded("register", def, mgr, b, "left it as it is")?;
+    }
+    mgr.register(def, bytes)?;
+    if !enabled {
+        mgr.disable(def)?;
+    }
+    Ok(())
+}
+
 /// S3-S10; the error names the step to roll back from.
 fn steps(
     run: &mut Run<'_, '_>,
@@ -791,7 +818,7 @@ fn steps(
         .after(Step::Definition)
         .map_err(at(Step::Definition))?;
 
-    mgr.register(p.def, p.bytes).map_err(svc(Step::Register))?;
+    load(p.def, p.bytes, true, mgr, p.bounds).map_err(svc(Step::Register))?;
     mgr.enable(p.def).map_err(svc(Step::Register))?;
     faults.after(Step::Register).map_err(at(Step::Register))?;
 
@@ -843,9 +870,31 @@ pub(crate) mod tests {
         pub(crate) data: PathBuf,
         /// Identity answers before the running daemon publishes its record.
         pub(crate) unpublished: u32,
+        /// launchd model: `disable` is kept by launchd and refuses `bootstrap` (EIO).
+        pub(crate) disabled: bool,
+        /// launchd model: polls a `bootout` takes to remove the job (`u32::MAX`: never).
+        pub(crate) unload_polls: u32,
+        /// launchd model: polls left until the label is gone.
+        pub(crate) unloading: u32,
+        /// launchd model: `start` ran while a `bootout` was still removing the job.
+        pub(crate) started_while_unloading: bool,
+        /// The daemon ignores the graceful stop request.
+        pub(crate) ignore_stop: bool,
     }
 
     impl World {
+        /// launchd `bootout`: the label stays loaded for `unload_polls` queries.
+        fn bootout(&mut self) {
+            if self.registered.is_none() || self.unloading > 0 {
+                return;
+            }
+            if self.unload_polls == 0 {
+                self.registered = None;
+            } else {
+                self.unloading = self.unload_polls;
+            }
+        }
+
         fn boot(&mut self) {
             self.boots += 1;
             let version = std::fs::read_to_string(&self.exe).unwrap_or_default();
@@ -869,31 +918,63 @@ pub(crate) mod tests {
     }
 
     impl Manager for Mgr {
-        fn register(&mut self, _def: &Def, bytes: &[u8]) -> Result<(), SvcError> {
+        fn register(&mut self, def: &Def, bytes: &[u8]) -> Result<(), SvcError> {
             self.ev(&format!("register {}", String::from_utf8_lossy(bytes)));
-            self.0.borrow_mut().registered = Some(bytes.to_vec());
+            let mut w = self.0.borrow_mut();
+            if def.kind == Kind::Launchd {
+                // argv: `bootout` (failure ignored), then `bootstrap`.
+                w.bootout();
+                if w.disabled || w.registered.is_some() {
+                    return Err(SvcError::Op {
+                        op: "register",
+                        detail: "exit status: 5: Bootstrap failed: 5: Input/output error"
+                            .to_owned(),
+                    });
+                }
+            }
+            w.registered = Some(bytes.to_vec());
+            // launchd RunAtLoad: bootstrap starts the job from the bin dir as it is now.
+            if def.kind == Kind::Launchd && w.running.is_none() && !w.start_noop {
+                w.by_hand = false;
+                w.boot();
+            }
             Ok(())
         }
-        fn unregister(&mut self, _def: &Def) -> Result<(), SvcError> {
+        fn unregister(&mut self, def: &Def) -> Result<(), SvcError> {
             self.ev("unregister");
             let mut w = self.0.borrow_mut();
-            w.registered = None;
+            if def.kind == Kind::Launchd {
+                w.bootout();
+            } else {
+                w.registered = None;
+            }
             w.enabled = false;
             Ok(())
         }
         fn enable(&mut self, _def: &Def) -> Result<(), SvcError> {
             self.ev("enable");
-            self.0.borrow_mut().enabled = true;
+            let mut w = self.0.borrow_mut();
+            w.enabled = true;
+            w.disabled = false;
             Ok(())
         }
         fn disable(&mut self, _def: &Def) -> Result<(), SvcError> {
             self.ev("disable");
-            self.0.borrow_mut().enabled = false;
+            let mut w = self.0.borrow_mut();
+            w.enabled = false;
+            w.disabled = true;
             Ok(())
         }
-        fn start(&mut self, _def: &Def) -> Result<(), SvcError> {
+        fn start(&mut self, def: &Def) -> Result<(), SvcError> {
             self.ev("start");
             let mut w = self.0.borrow_mut();
+            if def.kind == Kind::Launchd {
+                w.started_while_unloading |= w.unloading > 0;
+                // argv: `bootstrap` from the plist (failure ignored), then `kickstart`.
+                if w.registered.is_none() && !w.disabled {
+                    w.registered = std::fs::read(def.file.as_ref().unwrap()).ok();
+                }
+            }
             if w.registered.is_none() || !w.enabled {
                 return Err(SvcError::Op {
                     op: "start",
@@ -913,10 +994,19 @@ pub(crate) mod tests {
             if !w.by_hand && def.kind != Kind::RunKey {
                 w.running = None;
             }
+            if def.kind == Kind::Launchd {
+                w.bootout();
+            }
             Ok(())
         }
         fn query(&mut self, def: &Def) -> Result<State, SvcError> {
-            let w = self.0.borrow();
+            let mut w = self.0.borrow_mut();
+            if w.unloading > 0 && w.unloading < u32::MAX {
+                w.unloading -= 1;
+                if w.unloading == 0 {
+                    w.registered = None;
+                }
+            }
             // Task Scheduler and the `Run` key report no pid (exec.rs).
             let pid = !matches!(def.kind, Kind::TaskScheduler | Kind::RunKey);
             Ok(State {
@@ -955,7 +1045,9 @@ pub(crate) mod tests {
         fn request_stop(&self) -> Result<(), StopErr> {
             let mut w = self.0.borrow_mut();
             w.events.push("request_stop".to_owned());
-            w.running = None;
+            if !w.ignore_stop {
+                w.running = None;
+            }
             Ok(())
         }
         fn gone(&self) -> bool {
@@ -1162,6 +1254,101 @@ pub(crate) mod tests {
         assert!(r.unchanged);
         assert_eq!(r.identity.boot, 2);
         assert_eq!(e.events(), Vec::<String>::new(), "no-op touches nothing");
+    }
+
+    /// macOS upgrade report 2026-12-04: S4 disabled the label, and `bootout` returns before
+    /// launchd has removed the job; either makes `bootstrap` fail with EIO (5).
+    #[test]
+    fn launchd_upgrade_waits_for_unload() {
+        // 0 polls: the disabled label alone refuses bootstrap.
+        for polls in [0, 3] {
+            let e = env_kind("ld-upgrade", Kind::Launchd);
+            e.install("0.0.1", &Faults::none()).unwrap();
+            e.world.borrow_mut().unload_polls = polls;
+            e.events();
+            let r = e.install("0.0.2", &Faults::none()).unwrap();
+            assert_eq!(r.identity.version, "0.0.2", "{polls}");
+            assert_eq!(
+                e.events(),
+                [
+                    "disable",
+                    "request_stop",
+                    "enable",
+                    "unregister",
+                    "register unit 0.0.2",
+                    "enable",
+                    "start"
+                ]
+            );
+            assert_eq!(record::read(&e.data).unwrap().version, "0.0.2");
+        }
+    }
+
+    /// The label never leaves launchd: register fails naming it, and rollback restarts 0.0.1.
+    #[test]
+    fn launchd_unload_timeout_keeps_old() {
+        let e = env_kind("ld-stuck", Kind::Launchd);
+        e.install("0.0.1", &Faults::none()).unwrap();
+        let rec = std::fs::read(record::path(&e.data)).unwrap();
+        let before = e.bin_snapshot();
+        e.world.borrow_mut().unload_polls = u32::MAX;
+        let err = e.install("0.0.2", &Faults::none()).unwrap_err().to_string();
+        let stuck = format!(
+            "install failed at register: register failed: launchd label {} still loaded after bootout (",
+            e.def.name
+        );
+        assert!(
+            err.starts_with(&stuck) && err.contains(" ms); left it as it is; "),
+            "{err}"
+        );
+        assert_eq!(
+            e.running().as_deref(),
+            Some("0.0.1"),
+            "old job kept running"
+        );
+        assert_eq!(e.bin_snapshot(), before);
+        assert_eq!(e.unit().as_deref(), Some("unit 0.0.1"));
+        assert_eq!(std::fs::read(record::path(&e.data)).unwrap(), rec);
+    }
+
+    /// launchd rollback re-bootstraps the old plist, and RunAtLoad starts what is in the bin
+    /// dir then: the old binaries must be back first.
+    #[test]
+    fn launchd_rollback_runs_old_binary() {
+        for step in [Step::Register, Step::Start, Step::Identity, Step::Record] {
+            let e = env_kind("ld-rollback", Kind::Launchd);
+            e.install("0.0.1", &Faults::none()).unwrap();
+            let before = e.bin_snapshot();
+            let err = e.install("0.0.2", &fail(step)).unwrap_err().to_string();
+            assert!(err.ends_with("rolled back to 0.0.1"), "{step}: {err}");
+            assert_eq!(e.running().as_deref(), Some("0.0.1"), "{step}");
+            assert_eq!(e.bin_snapshot(), before, "{step}");
+            let w = e.world.borrow();
+            assert!(w.enabled && !w.disabled, "{step}");
+        }
+    }
+
+    /// `pernix daemon stop` (graceful: label loaded, disabled), then a failed upgrade: the
+    /// rollback re-registers the old plist and leaves the label disabled.
+    #[test]
+    fn launchd_rollback_keeps_disabled() {
+        let e = env_kind("ld-disabled", Kind::Launchd);
+        e.install("0.0.1", &Faults::none()).unwrap();
+        let t = crate::stop::Target {
+            data: &e.data,
+            def: &e.def,
+            command: "pernix daemon stop",
+            bounds: FAST,
+        };
+        let mut m = Mgr(Rc::clone(&e.world));
+        crate::stop::stop(&t, &mut m, &Dmn(Rc::clone(&e.world))).unwrap();
+        let rec = std::fs::read(record::path(&e.data)).unwrap();
+        let err = e.install("0.0.2", &fail(Step::Start)).unwrap_err();
+        assert!(err.to_string().ends_with("rolled back to 0.0.1"), "{err}");
+        assert_eq!(std::fs::read(record::path(&e.data)).unwrap(), rec);
+        let w = e.world.borrow();
+        assert!(w.disabled && !w.enabled, "label left disabled");
+        assert_eq!(w.registered.as_deref(), Some(&b"unit 0.0.1"[..]));
     }
 
     /// Install 0.0.1, then 0.0.2 with `step` failing: everything is as after 0.0.1.
