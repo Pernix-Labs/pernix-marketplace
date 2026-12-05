@@ -609,8 +609,7 @@ mod create_with_deps_and_skips {
     }
 }
 
-/// R1.1, R1.2: create without a value stores unset; with a value stores it, Spec only.
-/// One-Off stores `false` (review F5).
+/// R1.1, R1.2, R9.4: create without a value stores unset; with a value stores it, for both types.
 #[test]
 fn create_unset_or_explicit() {
     let board = VecBoard::default();
@@ -618,9 +617,8 @@ fn create_unset_or_explicit() {
         (ItemType::Spec, None, None),
         (ItemType::Spec, Some(true), Some(true)),
         (ItemType::Spec, Some(false), Some(false)),
-        // One-Off: stored `false` as before the tri-state (review F5).
-        (ItemType::OneOff, None, Some(false)),
-        (ItemType::OneOff, Some(true), Some(false)),
+        (ItemType::OneOff, None, None),
+        (ItemType::OneOff, Some(true), Some(true)),
         (ItemType::OneOff, Some(false), Some(false)),
     ] {
         let mut c = create_args(ty, Status::Draft);
@@ -630,39 +628,32 @@ fn create_unset_or_explicit() {
     }
 }
 
-/// D4: an explicit Spec value records `auto-merge` from unset right after `Created`, same key.
+/// D4, R9.4: an explicit value records `auto-merge` from unset right after `Created`, same key,
+/// for both types.
 #[test]
 fn create_explicit_records_event() {
     use pernix_model::Op;
     let board = VecBoard::default();
-    for v in [true, false] {
-        let mut c = create_args(ItemType::Spec, Status::Draft);
-        c.auto_merge = Some(v);
-        let item = create(c, key("c1"), &H, &ctx(&board)).unwrap();
-        let h = item.history.as_slice();
-        assert_eq!(h.len(), 2);
-        assert!(matches!(h[0].op, Op::Created { .. }));
-        assert_eq!(
-            h[1].op,
-            Op::AutoMerge {
-                from: None,
-                to: Some(v)
-            }
-        );
-        assert_eq!((&h[1].key, h[1].fingerprint), (&h[0].key, h[0].fingerprint));
+    for ty in [ItemType::Spec, ItemType::OneOff] {
+        for v in [true, false] {
+            let mut c = create_args(ty, Status::Draft);
+            c.auto_merge = Some(v);
+            let item = create(c, key("c1"), &H, &ctx(&board)).unwrap();
+            let h = item.history.as_slice();
+            assert_eq!(h.len(), 2, "{ty:?}");
+            assert!(matches!(h[0].op, Op::Created { .. }));
+            assert_eq!(
+                h[1].op,
+                Op::AutoMerge {
+                    from: None,
+                    to: Some(v)
+                }
+            );
+            assert_eq!((&h[1].key, h[1].fingerprint), (&h[0].key, h[0].fingerprint));
+        }
+        let item = create(create_args(ty, Status::Draft), key("c1"), &H, &ctx(&board)).unwrap();
+        assert_eq!(item.history.len(), 1, "unset records nothing");
     }
-    let item = create(
-        create_args(ItemType::Spec, Status::Draft),
-        key("c1"),
-        &H,
-        &ctx(&board),
-    )
-    .unwrap();
-    assert_eq!(item.history.len(), 1, "unset records nothing");
-    let mut one = create_args(ItemType::OneOff, Status::Draft);
-    one.auto_merge = Some(true);
-    let item = create(one, key("c1"), &H, &ctx(&board)).unwrap();
-    assert_eq!(item.history.len(), 1, "One-Off ignores the value");
 }
 
 /// auto-approve-default R1.1: no value stores unset (resolving to the default); an explicit set
@@ -779,12 +770,21 @@ fn create_explicit_values_human_only() {
             ),
             "SYS {values:?}"
         );
-        // One-Off ignores explicit values for every actor allowed to create.
-        let one = create_with(ItemType::OneOff, Status::Draft, values, &ag(), &board).unwrap();
-        assert_eq!(
-            (one.auto_approve, one.auto_merge),
-            (Some(pernix_model::DocSet::NONE), Some(false))
-        );
+        // One-Off ignores an explicit Auto Approve for every actor allowed to create; an
+        // explicit Auto Merge is H only and stored, as for a Spec (R9.4).
+        let none = Some(pernix_model::DocSet::NONE);
+        if action == Action::SetAutoMerge {
+            let one = create_with(ItemType::OneOff, Status::Draft, values, &H, &board).unwrap();
+            assert_eq!((one.auto_approve, one.auto_merge), (none, values.1));
+            assert_eq!(
+                create_with(ItemType::OneOff, Status::Draft, values, &ag(), &board).err(),
+                Some(RuleError::HumanOnly { action }),
+                "One-Off AG {values:?}"
+            );
+        } else {
+            let one = create_with(ItemType::OneOff, Status::Draft, values, &ag(), &board).unwrap();
+            assert_eq!((one.auto_approve, one.auto_merge), (none, None));
+        }
     }
     for actor in [H, ag(), fm()] {
         let item = create_with(ItemType::Spec, Status::Draft, (None, None), &actor, &board)

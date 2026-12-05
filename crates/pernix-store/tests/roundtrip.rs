@@ -1658,16 +1658,17 @@ fn legacy_rule_idempotent() {
     assert_eq!(snapshot(&dir), before);
 }
 
-/// R8.1, R8.2: sealed or terminal items, One-Off items and history-backed `false` keep `false`.
+/// R8.1, R8.2, R9.6: sealed or terminal items and history-backed `false` keep `false`; a
+/// non-terminal One-Off `false` without an event loads unset, as a Spec.
 #[test]
-fn sealed_and_one_off_not_converted() {
+fn sealed_not_converted_one_off_converted() {
     let s = Scratch::new();
     for (n, (ty, st, event)) in [
         (ItemType::Spec, Status::Done, false),
         (ItemType::Spec, Status::Abandoned, false),
-        (ItemType::OneOff, Status::InProgress, false),
         (ItemType::OneOff, Status::Done, false),
         (ItemType::Spec, Status::InProgress, true),
+        (ItemType::OneOff, Status::InProgress, true),
     ]
     .into_iter()
     .enumerate()
@@ -1677,6 +1678,16 @@ fn sealed_and_one_off_not_converted() {
         let (got, _) = load(&dir);
         assert_eq!(got.auto_merge, Some(false), "{ty:?} {st:?} {event}");
         assert_eq!(got, item);
+    }
+    for (n, st) in [Status::Planned, Status::InProgress, Status::Pr]
+        .into_iter()
+        .enumerate()
+    {
+        let legacy = auto_merge_fixture(ItemType::OneOff, st, Some(false), false);
+        let (dir, _) = saved(&s, &format!("o{n}"), &legacy);
+        let (got, _) = load(&dir);
+        assert_eq!(got.auto_merge, None, "{st:?}");
+        assert_eq!(got.history, legacy.history, "no conversion event");
     }
     let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/item-sealed");
     let (sealed, _) = load(&golden);
@@ -1721,7 +1732,6 @@ fn legacy_decided_once() {
 
 /// R8.4: with the default off, every legacy fixture resolves the same before and after
 /// conversion. Before = the stored bool today's rules read; after = `auto_merge_resolved(false)`.
-/// One-Off `true` is left out: today's daemon never stores it (create, SpecOnly, EditType reset).
 #[test]
 fn resolved_identical_before_and_after_conversion() {
     let s = Scratch::new();
@@ -1735,9 +1745,6 @@ fn resolved_identical_before_and_after_conversion() {
         (ItemType::OneOff, Status::Done),
     ] {
         for (stored, event) in [(true, false), (true, true), (false, false), (false, true)] {
-            if ty == ItemType::OneOff && stored {
-                continue;
-            }
             let legacy = auto_merge_fixture(ty, st, Some(stored), event);
             n += 1;
             let (dir, _) = saved(&s, &format!("r{n}"), &legacy);

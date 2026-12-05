@@ -497,7 +497,7 @@ async fn cli_listener_has_no_setting_key() {
     d.stop();
 }
 
-/// R3.3, D9: the UI listener adds the own value and the default on Spec items only.
+/// R3.3, D9, R9.7: the UI listener adds the own value and the default on Spec and One-Off items.
 #[tokio::test(flavor = "current_thread")]
 async fn ui_listener_has_setting() {
     let mut d = Daemon::new("am-ui");
@@ -540,7 +540,10 @@ async fn ui_listener_has_setting() {
     let (id, _) = create_on(&h, "c2", &one).await;
     let v = item_on(&h, &id).await;
     assert_eq!(v["autoMerge"], json!(false));
-    assert!(v.get("autoMergeSetting").is_none(), "{v}");
+    assert_eq!(
+        v["autoMergeSetting"],
+        json!({"own": null, "default": false})
+    );
     d.stop();
 }
 

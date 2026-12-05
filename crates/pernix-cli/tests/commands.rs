@@ -1146,9 +1146,9 @@ fn qa_case_review_case_flag() {
     assert_eq!(v["itemView"]["qa"]["caseReviews"], want, "{v}");
 }
 
-/// R7.6: `item show --json` prints the UI listener's `GET /api/items/{id}` body byte for byte,
-/// for an item carrying a titled thread with an unread post, a round with findings, the caps
-/// and per-case verdicts.
+/// R7.6: `item show --json` prints the UI listener's `GET /api/items/{id}` body, for an item
+/// carrying a titled thread with an unread post, a round with findings, the caps and per-case
+/// verdicts; the UI body alone adds `autoMergeSetting` (R9.7).
 #[test]
 fn item_show_json_equals_http() {
     let mut d = Daemon::new("cli-show-json");
@@ -1246,8 +1246,13 @@ fn item_show_json_equals_http() {
         .build()
         .unwrap();
     let r = rt.block_on(human(&d, &session).get(&format!("/api/items/{x}")));
-    assert_eq!(ok(&r), v);
-    assert_eq!(cli.strip_suffix('\n').unwrap().as_bytes(), &r.body[..]);
+    let mut ui = ok(&r);
+    let setting = ui.as_object_mut().unwrap().remove("autoMergeSetting");
+    assert_eq!(
+        setting,
+        Some(serde_json::json!({"own": null, "default": false}))
+    );
+    assert_eq!(ui, v);
     let t = &v["threads"][0];
     assert_eq!(
         (&t["title"], &t["unread"]),
@@ -1295,21 +1300,28 @@ fn walk<'a>(d: &'a Daemon, fakes: &'a Path) -> Walk<'a> {
     }
 }
 
-/// R7.3: `--auto-merge` bare = on (also before another flag), `on|off` explicit, absent = unset.
+/// R7.3, R9.9: `--auto-merge` bare = on (also before another flag), `on|off` explicit, absent =
+/// unset, Spec and One-Off.
 #[test]
 fn create_auto_merge_bare_on_off_absent() {
     let (d, fakes) = world("cli-am-create", &[]);
     let mut w = walk(&d, &fakes);
-    let base = [
-        "item",
-        "create",
-        "--type",
-        "spec",
-        "--project",
-        "proj",
-        "--repo",
-        "r1",
-    ];
+    for ty in ["spec", "one-off"] {
+        let base = [
+            "item",
+            "create",
+            "--type",
+            ty,
+            "--project",
+            "proj",
+            "--repo",
+            "r1",
+        ];
+        create_auto_merge_cases(&d, &fakes, &mut w, &base);
+    }
+}
+
+fn create_auto_merge_cases(d: &Daemon, fakes: &Path, w: &mut Walk<'_>, base: &[&str]) {
     for (flag, want, ops) in [
         (
             &["--auto-merge", "--title", "Bare"][..],
@@ -1336,32 +1348,37 @@ fn create_auto_merge_bare_on_off_absent() {
         let mut args = base.to_vec();
         args.extend_from_slice(flag);
         let v = w.ok(None, &args);
-        assert_eq!(v["itemView"]["autoMerge"], want, "{flag:?}");
-        assert!(v["itemView"].get("autoMergeSetting").is_none(), "{flag:?}");
-        assert_eq!(auto_merge_ops(&v), ops, "{flag:?}");
+        assert_eq!(v["itemView"]["autoMerge"], want, "{base:?} {flag:?}");
+        assert!(
+            v["itemView"].get("autoMergeSetting").is_none(),
+            "{base:?} {flag:?}"
+        );
+        assert_eq!(auto_merge_ops(&v), ops, "{base:?} {flag:?}");
     }
     let mut bad = base.to_vec();
     bad.extend_from_slice(&["--title", "Bad", "--auto-merge", "maybe"]);
-    expect(&d, &fakes, &[], &bad, 2);
+    expect(d, fakes, &[], &bad, 2);
 }
 
-/// R7.2: `item auto-merge <id> on|off|default` stores on, off and unset.
+/// R7.2, R9.9: `item auto-merge <id> on|off|default` stores on, off and unset, Spec and One-Off.
 #[test]
 fn item_auto_merge_tri_state() {
     let (d, fakes) = world("cli-am-item", &[]);
     let mut w = walk(&d, &fakes);
-    let s = w.create("spec", "Tri");
-    for (arg, want, op) in [
-        ("on", true, r#"{"from":null,"to":true}"#),
-        ("off", false, r#"{"from":true,"to":false}"#),
-        ("default", false, r#"{"from":false,"to":null}"#),
-        ("on", true, r#"{"from":null,"to":true}"#),
-    ] {
-        let v = w.ok(None, &["item", "auto-merge", &s, arg]);
-        assert_eq!(v["itemView"]["autoMerge"], want, "{arg}");
-        assert_eq!(auto_merge_ops(&v), [op], "{arg}");
+    for ty in ["spec", "one-off"] {
+        let s = w.create(ty, "Tri");
+        for (arg, want, op) in [
+            ("on", true, r#"{"from":null,"to":true}"#),
+            ("off", false, r#"{"from":true,"to":false}"#),
+            ("default", false, r#"{"from":false,"to":null}"#),
+            ("on", true, r#"{"from":null,"to":true}"#),
+        ] {
+            let v = w.ok(None, &["item", "auto-merge", &s, arg]);
+            assert_eq!(v["itemView"]["autoMerge"], want, "{ty} {arg}");
+            assert_eq!(auto_merge_ops(&v), [op], "{ty} {arg}");
+        }
+        expect(&d, &fakes, &[], &["item", "auto-merge", &s, "maybe"], 2);
     }
-    expect(&d, &fakes, &[], &["item", "auto-merge", &s, "maybe"], 2);
 }
 
 /// The `name` ops (`auto-approve`, `auto-merge`) of an `Applied` body, as compact JSON.
@@ -1428,7 +1445,8 @@ fn create_auto_approve_value_none_absent() {
     expect(&d, &fakes, &[], &bad, 2);
 }
 
-/// R4.1, R13.3: `item edit --type spec` stores Auto Approve and Auto Merge unset.
+/// R4.1, R13.3, R9.5: `item edit --type spec` stores Auto Approve unset and carries the unset
+/// Auto Merge value with no event.
 #[test]
 fn edit_type_to_spec_stores_unset() {
     let (d, fakes) = world("cli-aa-retype", &[]);
@@ -1441,7 +1459,7 @@ fn edit_type_to_spec_stores_unset() {
     );
     assert_eq!(v["itemView"]["autoMerge"], false);
     assert_eq!(ops_named(&v, "auto-approve"), [r#"{"from":[],"to":null}"#]);
-    assert_eq!(ops_named(&v, "auto-merge"), [r#"{"from":false,"to":null}"#]);
+    assert!(ops_named(&v, "auto-merge").is_empty());
 }
 
 /// auto-approve-default R8.2: `item auto-approve <id> <a,b,c>|none|default` stores that set,

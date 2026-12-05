@@ -102,7 +102,7 @@ test('items section', () => {
   has(section('Items'), '`pernix item list --json`', '`pernix item show <id> --json`', '`pernix item create', '`pernix item edit <id>', '`pernix item move <id> --to <status>`',
     '`pernix item dep add <id> <target>`', '`pernix item dep rm <id> <target>`', '`pernix item attach <id> <path>`', '`pernix item notes <id> <attachment>`',
     'Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them', 'create without it and ask the human on the new item\'s thread',
-    '`pernix item edit <id> --type one-off` exits 10 naming `SetAutoApprove` or `SetAutoMerge`', 'any own Auto Approve or Auto Merge value (on, off or none)', 'One-Off to Spec is never refused that way')
+    '`pernix item edit <id> --type one-off` exits 10 naming `SetAutoApprove`:', 'any own Auto Approve value,', 'One-Off to Spec is never refused that way')
 })
 
 test('docs section', () => {

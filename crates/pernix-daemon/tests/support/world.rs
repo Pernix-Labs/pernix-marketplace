@@ -154,7 +154,7 @@ pub fn new_item(ty: &str, title: &str) -> Value {
     json!({
         "type": ty, "status": "draft", "title": title, "description": "d",
         "project": "proj", "repo": REPO, "agent": null, "model": null, "effort": null,
-        "autoApprove": null, "autoMerge": false, "relatesTo": [], "quote": null
+        "autoApprove": null, "autoMerge": null, "relatesTo": [], "quote": null
     })
 }
 

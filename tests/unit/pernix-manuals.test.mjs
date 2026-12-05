@@ -45,7 +45,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '565567072f187d432ace1f0662ac74798760668071093fab8a0774675a9b5165',
+  'src/pernix/skills/pernix/SKILL.src.md': '35c4f09689549e4b35b7281f1c048142291dfb922cebb1832710b8e7d548c640',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -1337,13 +1337,13 @@ test('create and retype refusals stated', () => {
   // Size ruling O4: the rule text is in the pernix skill, Items; F keeps one trigger + pointer line per rule.
   const board = section(F, 'Board state')
   has(board, "- Never pass `--auto-approve` or `--auto-merge` to `pernix item create`: exit 10, the `pernix` skill, Items; name the asked value on the new item's thread.",
-    '- `pernix item edit <id> --type one-off` exit 10 naming `SetAutoApprove` or `SetAutoMerge`: the `pernix` skill, Items.')
+    '- `pernix item edit <id> --type one-off` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.')
   const items = read('pernix/skills/pernix/SKILL.md').match(/^## Items\n([\s\S]*?)^## /m)[1]
   has(items, 'Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on the new item\'s thread.')
-  // DD6, from fields.rs EditType: any own value of either field, on, off or none; One-Off -> Spec never refused that way.
-  has(items, '- On a Spec with any own Auto Approve or Auto Merge value (on, off or none), `pernix item edit <id> --type one-off` exits 10 naming `SetAutoApprove` or `SetAutoMerge`: the human set it.',
+  // DD6, R9.5, from fields.rs EditType: any own Auto Approve value; Auto Merge is carried; One-Off -> Spec never refused that way.
+  has(items, '- On a Spec with any own Auto Approve value, `pernix item edit <id> --type one-off` exits 10 naming `SetAutoApprove`: the human set it.',
     "Keep the type, tell the human on the item's thread, wait. One-Off to Spec is never refused that way.")
-  has(read('crates/pernix-rules/src/fields.rs'), 'item.ty == ItemType::Spec\n                && *ty == ItemType::OneOff\n                && (item.auto_approve.is_some() || item.auto_merge.is_some())')
+  has(read('crates/pernix-rules/src/fields.rs'), 'item.ty == ItemType::Spec\n                && *ty == ItemType::OneOff\n                && item.auto_approve.is_some()\n')
 })
 
 test('pending doc picked up by the start sweep', () => {

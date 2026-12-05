@@ -159,7 +159,7 @@ pub struct AutoMergeDefault {
     pub changed_by: Option<Channel>,
 }
 
-/// UI listener only, Spec only (D9): the item's own value (`None` = Use default) and the default.
+/// UI listener only (D9): the item's own value (`None` = Use default) and the default.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutoMergeSetting {

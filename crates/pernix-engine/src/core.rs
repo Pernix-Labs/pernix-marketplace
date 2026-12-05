@@ -2184,12 +2184,10 @@ impl Core {
             }),
             dag: crate::dag::dag_view(item),
             // D9: the own value and the default reach the UI listener only.
-            auto_merge_setting: (channel == Channel::Ui && item.ty == ItemType::Spec).then_some(
-                wire::AutoMergeSetting {
-                    own: item.auto_merge,
-                    default,
-                },
-            ),
+            auto_merge_setting: (channel == Channel::Ui).then_some(wire::AutoMergeSetting {
+                own: item.auto_merge,
+                default,
+            }),
             auto_approve_setting: (channel == Channel::Ui && item.ty == ItemType::Spec).then_some(
                 wire::AutoApproveSetting {
                     own: item.auto_approve,

@@ -123,7 +123,7 @@ The board holds every item, spawn and plan fact. Create items with `pernix item 
 - `--until merge` gates only the item's own merge, not its start: the item starts, and merges only once the target is Done.
 - Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"` with the human's answer in its thread, then `pernix item start <id> --human` ([Reaching the human](#reaching-the-human)).
 - Never pass `--auto-approve` or `--auto-merge` to `pernix item create`: exit 10, the `pernix` skill, Items; name the asked value on the new item's thread.
-- `pernix item edit <id> --type one-off` exit 10 naming `SetAutoApprove` or `SetAutoMerge`: the `pernix` skill, Items.
+- `pernix item edit <id> --type one-off` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.
 - Human ruling on an item: `pernix item ruling <id> --quote "<verbatim>"`. Thread field = item thread.
 - Spawn rows are the assignment record `pernix item start` writes. Read it with `pernix item show <id> --json`. Never copy dispatch ids, handles or timestamps anywhere else.
 - The item history replaces log lines for items. Non-item events are not recorded.
