@@ -206,7 +206,7 @@ fn agent_actor() -> Actor {
     Actor::Agent(AgentActor {
         handle: parse_handle(&handle(A)).expect("handle"),
         agent: parse_agent_name("claude").expect("agent"),
-        model: parse_model_name("opus-5").expect("model"),
+        model: Some(parse_model_name("opus-5").expect("model")),
         foreman: false,
     })
 }

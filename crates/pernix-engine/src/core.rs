@@ -1019,7 +1019,7 @@ impl Core {
             actor: pernix_model::AgentActor {
                 handle: receipt.terminal,
                 agent,
-                model,
+                model: Some(model),
                 foreman: false,
             },
         };
@@ -1042,7 +1042,7 @@ impl Core {
     }
 
     /// Agent and model of the open assignment whose record actor is `handle` (C7, Q10).
-    pub fn assignee_identity(&self, handle: &str) -> Option<(AgentName, ModelName)> {
+    pub fn assignee_identity(&self, handle: &str) -> Option<(AgentName, Option<ModelName>)> {
         let o = self.open.iter().find(|o| o.handle.as_str() == handle)?;
         Some((o.agent, o.model))
     }
@@ -1552,7 +1552,7 @@ impl Core {
                 Who::Agent(h) => AssigneeView::Agent {
                     handle: self.index.name(h),
                     agent: name(e.agent).unwrap_or("unknown"),
-                    model: name(e.model).unwrap_or("unknown"),
+                    model: name(e.model),
                 },
             },
             agent: name(e.agent),
@@ -2846,8 +2846,9 @@ impl Core {
     }
 
     /// Liveness join (R6, C5) for a publish that `liveness::joins`: one pass over open
-    /// assignments, flags recomputed only for items whose observations changed. Writes nothing
-    /// (R6.6); a dead worker becomes a durable `attention` note per watcher key (doorbell DB6).
+    /// assignments, flags recomputed only for items whose observations changed. A dead worker
+    /// becomes a durable `attention` note per watcher key (doorbell DB6); a gone terminal also
+    /// ends its record as `system` (R6.6 as amended).
     pub fn observe_orca(&mut self, p: &Published) {
         let now = self.cfg.clock.now();
         let changed = self.live.update(p, &self.open, now);
@@ -2880,6 +2881,27 @@ impl Core {
             {
                 self.watch
                     .notice(&self.index, self.index.get(ix), &m, &frame);
+            }
+        }
+        // A gone terminal ends its record (assignee-start R6.6 as amended, E9).
+        for (id, d, reason) in liveness::gone_ends(&self.live, &self.open, p) {
+            let cmd = Command {
+                key: liveness::end_key(id, &d),
+                kind: pernix_model::CommandKind::EndAssignment {
+                    reason,
+                    cause: None,
+                },
+            };
+            let mut render = |s: &str, _: ItemId| Arc::<str>::from(s);
+            if let Err(e) = self.command(
+                id,
+                cmd,
+                &Actor::System,
+                Channel::System,
+                &mut render,
+                &mut Vec::new(),
+            ) {
+                eprintln!("pernixd: end {id} {d} refused: {e:?}");
             }
         }
     }
@@ -3422,19 +3444,25 @@ fn pr_url(remote: &str, number: u32) -> Option<Box<str>> {
     Some(format!("https://github.com/{owner}/{repo}/pull/{number}").into_boxed_str())
 }
 
-/// The item part of R1.1: live PR not merged, head set, own login. The repo part is checked per round.
+/// The item part of R1.1: live PR not merged, head set, own login; or (E8) no PR yet, a pushed
+/// branch in a working stage: find its open PR. The repo part is checked per round.
 fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<ci::Target> {
-    let pr = item
-        .pr
-        .as_ref()
-        .filter(|p| item.status == pernix_model::Status::Pr && p.merged.is_none())?;
+    use pernix_model::Status as S;
     let head = item.head?;
     own.iter().any(|l| **l == *login).then_some(())?;
+    let (number, branch) = match &item.pr {
+        Some(p) if item.status == S::Pr && p.merged.is_none() => (p.number, None),
+        None if matches!(item.status, S::InProgress | S::CodeReview | S::Qa) => {
+            (0, Some(item.branch.clone()?))
+        }
+        _ => return None,
+    };
     Some(ci::Target {
         login: login.into(),
         slot: SlotIx::try_from(slot).ok()?,
-        number: pr.number,
+        number,
         head,
+        branch,
     })
 }
 

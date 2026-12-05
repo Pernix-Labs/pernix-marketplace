@@ -263,3 +263,117 @@ fn pause_event_carries_sha_and_note() {
     run(&mut it, 2, CommandKind::Resume, &H, &b).unwrap();
     assert_eq!(it.assignments[0].pause, None);
 }
+
+fn dispatch(n: u8, actor: AgentActor) -> CommandKind {
+    CommandKind::RecordDispatch(AssignmentStart {
+        dispatch: text::parse_dispatch_id(&format!("ctx_{n:012}")).unwrap(),
+        task: text::parse_task_id(&format!("task_{n:012}")).unwrap(),
+        worktree: "/tmp/wt1".into(),
+        actor,
+    })
+}
+
+/// E5: a later dispatch supersedes the open record and opens its own; assignee and status stay.
+#[test]
+fn record_dispatch_supersedes_open_record() {
+    let (mut it, b) = setup();
+    let before = (it.assignee, it.status);
+    let e = run(&mut it, 1, dispatch(5, as_agent()), &ag(), &b).unwrap_err();
+    assert!(matches!(e, RuleError::ActorNotAllowed { .. }), "{e:?}");
+    run(&mut it, 2, dispatch(5, as_agent()), &as_(), &b).unwrap();
+    assert_eq!(it.assignments.len(), 2);
+    let ended = it.assignments[0].end.as_ref().unwrap();
+    assert_eq!(ended.reason, EndReason::Superseded);
+    assert!(it.assignments[1].end.is_none());
+    assert_eq!(it.assignments[1].actor, 0);
+    assert_eq!((it.assignee, it.status), before);
+    assert_eq!(*last_op(&it), Op::AssignmentStarted { index: 1 });
+    // The same dispatch twice is refused.
+    let e = run(&mut it, 3, dispatch(5, as_agent()), &fm(), &b).unwrap_err();
+    assert!(matches!(e, RuleError::DuplicateDispatch { .. }), "{e:?}");
+    // No open record (its terminal went away): the dispatch opens one, nothing ends.
+    run(&mut it, 4, end(EndReason::Dropped, None), &SYS, &b).unwrap();
+    run(&mut it, 5, dispatch(6, rv_agent()), &fm(), &b).unwrap();
+    assert_eq!(it.assignments.len(), 3);
+    assert_eq!(
+        it.assignments[1].end.as_ref().unwrap().reason,
+        EndReason::Dropped
+    );
+    assert!(it.assignments[2].end.is_none());
+    assert_eq!(it.assignee, before.0);
+    // Outside the working stages.
+    let mut draft = fixture(ItemType::OneOff, Status::Planned);
+    let e = run(&mut draft, 6, dispatch(7, as_agent()), &H, &b).unwrap_err();
+    assert!(matches!(e, RuleError::WrongStage { .. }), "{e:?}");
+}
+
+/// E8: the open PR of the pushed branch is linked without a move; the move to PR reuses it.
+#[test]
+fn record_pr_links_before_the_move() {
+    let mut it = fixture(ItemType::OneOff, Status::Qa);
+    let b = VecBoard::of(&[&it]);
+    let pr = |n| CommandKind::RecordPr { number: n };
+    let e = run(&mut it, 1, pr(9), &ag(), &b).unwrap_err();
+    assert!(matches!(e, RuleError::ActorNotAllowed { .. }), "{e:?}");
+    run(&mut it, 2, pr(9), &SYS, &b).unwrap();
+    let p = it.pr.as_ref().unwrap();
+    assert_eq!((p.number, p.head, p.ci), (9, sha(2), Ci::Pending));
+    assert_eq!(
+        *last_op(&it),
+        Op::PrOpened {
+            number: 9,
+            head: sha(2)
+        }
+    );
+    let e = run(&mut it, 3, pr(10), &as_(), &b).unwrap_err();
+    assert!(matches!(e, RuleError::WrongStage { .. }), "{e:?}");
+    let mut to_pr = mv(Status::Pr);
+    if let CommandKind::Move(a) = &mut to_pr {
+        a.pr = None;
+    }
+    run(&mut it, 4, to_pr, &H, &b).unwrap();
+    assert_eq!((it.status, it.pr.as_ref().unwrap().number), (Status::Pr, 9));
+    // No branch yet: nothing to link.
+    let mut fresh = fixture(ItemType::OneOff, Status::InProgress);
+    fresh.branch = None;
+    let e = run(&mut fresh, 5, pr(9), &as_(), &b).unwrap_err();
+    assert!(matches!(e, RuleError::WrongStage { .. }), "{e:?}");
+}
+
+/// PF13: the reviewer records pushes in Code Review, QA and the case author in QA; AS and FM
+/// at any stage. A role outside its own stage is refused.
+#[test]
+fn stage_workers_record_push_in_own_stage_only() {
+    let push = |n| CommandKind::RecordPush { sha: sha(n) };
+    let author = || {
+        let mut it = fixture(ItemType::OneOff, Status::Qa);
+        it.actors.push(ag_agent());
+        it.qa.case_author = Some(ActorRef::Agent(3));
+        it
+    };
+    let mut n = 100; // above the fixture's own shas
+    for (status, actor, ok) in [
+        (Status::CodeReview, rv(), true),
+        (Status::CodeReview, qa(), false),
+        (Status::CodeReview, ag(), false),
+        (Status::Qa, qa(), true),
+        (Status::Qa, ag(), true),
+        (Status::Qa, rv(), false),
+        (Status::InProgress, rv(), false),
+        (Status::InProgress, qa(), false),
+        (Status::InProgress, ag(), false),
+        (Status::InProgress, as_(), true),
+    ] {
+        let mut it = author();
+        it.status = status;
+        let b = VecBoard::of(&[&it]);
+        n += 1;
+        let r = run(&mut it, 1, push(n), &actor, &b);
+        match r {
+            Ok(_) => assert!(ok, "{status:?} {actor:?} allowed"),
+            Err(RuleError::ActorNotAllowed { .. }) => assert!(!ok, "{status:?} {actor:?} refused"),
+            Err(e) => panic!("{status:?} {actor:?}: {e:?}"),
+        }
+        assert_eq!(it.head == Some(sha(n)), ok);
+    }
+}

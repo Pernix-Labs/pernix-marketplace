@@ -16,7 +16,7 @@ const C: &str = "c3"; // QA case author
 const D: &str = "d4"; // QA case reviewer and runner
 
 /// Every `CommandKind` tag (`CmdTag` minus `Create`).
-const TAGS: [&str; 47] = [
+const TAGS: [&str; 49] = [
     "move",
     "start",
     "request-start",
@@ -64,6 +64,8 @@ const TAGS: [&str; 47] = [
     "resume",
     "record-ruling",
     "dag",
+    "record-dispatch",
+    "record-pr",
 ];
 
 /// `System`-only kinds (P2 "Command actors"): no client acts as `System` (NG9, R4.11), so over
@@ -238,6 +240,11 @@ async fn every_command_kind_happy_path_and_rejection() {
     assert_eq!(ui["kind"], "channel-not-allowed", "{ui}");
     let v = w.ok(&d.cli(), &x, restart).await;
     assert_eq!(v["itemView"]["status"], "in-progress");
+    // A later dispatch (E5): the open record ends superseded, a new one opens.
+    let later = json!({"kind": "record-dispatch", "dispatch": "ctx_00000000000c",
+        "task": "task_00000000000c", "worktree": "/wt/a1", "actor": actor(A)});
+    let v = w.ok(&h, &x, later).await;
+    assert_eq!(v["itemView"]["status"], "in-progress");
     w.ok(
         &a,
         &x,
@@ -289,9 +296,11 @@ async fn every_command_kind_happy_path_and_rejection() {
     let waive = json!({"kind": "waive-case", "run": 0, "case": cb,
         "waiver": {"reason": "env only", "followUp": y}});
     w.ok(&h, &x, waive).await;
-    let mut to_pr = mv("pr");
-    to_pr["pr"] = json!(7);
-    w.ok(&h, &x, to_pr).await;
+    // The open PR linked before the move (E8); the move needs no `pr` then.
+    w.ok(&a, &x, json!({"kind": "record-pr", "number": 7}))
+        .await;
+    let v = w.ok(&h, &x, mv("pr")).await;
+    assert_eq!(v["itemView"]["pr"]["number"], 7, "{v}");
 
     // PR sub-states by H; `System`-only records are refused.
     w.ok(
@@ -329,7 +338,7 @@ async fn every_command_kind_happy_path_and_rejection() {
     w.ok(
         &h,
         &x,
-        json!({"kind": "record-cleanup", "fates": ["removed", "removed"]}),
+        json!({"kind": "record-cleanup", "fates": ["removed", "removed", "removed"]}),
     )
     .await;
 
@@ -611,7 +620,7 @@ fn escalated_world(tag: &str) -> (Daemon, Client, String) {
     let a_s = Actor::Agent(AgentActor {
         handle: parse_handle(&handle(A)).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5").unwrap(),
+        model: Some(parse_model_name("opus-5").unwrap()),
         foreman: false,
     });
     let key = |k: &str| parse_idem_key(k).unwrap();

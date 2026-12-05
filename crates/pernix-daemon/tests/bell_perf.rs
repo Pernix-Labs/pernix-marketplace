@@ -131,7 +131,7 @@ fn owing(s: &Scratch, n: usize) -> (Core, pernix_orca::Config, Millis) {
         let actor = Actor::Agent(AgentActor {
             handle: parse_handle(&handle(i)).expect("handle"),
             agent: parse_agent_name("claude").expect("agent"),
-            model: parse_model_name("opus-5").expect("model"),
+            model: Some(parse_model_name("opus-5").expect("model")),
             foreman: false,
         });
         let k = KeyRef {

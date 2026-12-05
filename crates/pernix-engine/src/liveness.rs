@@ -12,8 +12,8 @@ use pernix_model::wire::{
     ActorView, EventDetail, EventId, EventIdent, EventKind, EventView, LivenessState, LivenessView,
 };
 use pernix_model::{
-    AgentName, Channel, DispatchHealth, DispatchId, Flag, FlagKind, FlagReason, Handle, ItemId,
-    Liveness, Millis, ModelName, Observations,
+    AgentName, Channel, DispatchHealth, DispatchId, EndReason, Flag, FlagKind, FlagReason, Handle,
+    ItemId, Liveness, Millis, ModelName, Observations,
 };
 use pernix_orca::{OrcaState, Path, Sections, Terminal, Worker};
 use pernix_rules::HEARTBEAT_GRACE;
@@ -33,7 +33,7 @@ pub struct Open {
     pub handle: Handle,
     /// Record actor agent and model: authoritative for the assignee (C7, Q10).
     pub agent: AgentName,
-    pub model: ModelName,
+    pub model: Option<ModelName>,
     pub started: Millis,
 }
 
@@ -156,9 +156,11 @@ impl LiveTracker {
         }
         let ages = p.ages(p.at);
         let ix = ages.iter().position(|a| a.0 == Sections::TERMINALS);
-        // `gone` needs a complete socket read of the terminals list (D5).
+        // `gone` needs a complete socket read of the terminals list (D5). Other hosts left out
+        // alone do not cut it: the caller's terminals are local (orca-reader R4.5 ruling O2).
         let terms_fresh = ix.is_some_and(|i| ages[i].1 == Path::Socket && ages[i].2.is_some())
-            && p.snap.terminals.partial.is_none();
+            && !p.snap.terminals.partial.is_some_and(|x| x.cut());
+        let workers_cut = p.snap.workers.partial.is_some_and(|x| x.cut());
         if let Some(i) = ix {
             self.fresh = Some((Arc::clone(&p.fresh), i));
         }
@@ -212,7 +214,11 @@ impl LiveTracker {
                 // Chat worker: no terminal to watch (NG9).
                 Some(LivenessState::Unknown)
             } else if terms_fresh
-                && worker.is_none_or(|w| w.terminal_state.as_deref() != Some("active"))
+                && match worker {
+                    Some(w) => w.terminal_state.as_deref() != Some("active"),
+                    // A cut worker list may hold this worker's live row (F4).
+                    None => !workers_cut,
+                }
             {
                 Some(LivenessState::Gone)
             } else {
@@ -318,6 +324,41 @@ impl LiveTracker {
             observed_age_ms,
         }
     }
+}
+
+/// Open records whose terminal is gone, with the end reason: `done` when Orca's worker row
+/// says the dispatch succeeded, else `dropped` (assignee-start R6.6 as amended, E9).
+pub fn gone_ends(
+    live: &LiveTracker,
+    open: &[Open],
+    p: &Published,
+) -> Vec<(ItemId, DispatchId, EndReason)> {
+    open.iter()
+        .filter(|o| {
+            live.obs(&o.dispatch)
+                .liveness
+                .is_some_and(|l| l.0 == Liveness::TerminalGone)
+        })
+        .map(|o| {
+            let done = p.snap.workers.rows.iter().any(|w| {
+                *w.dispatch_id == *o.dispatch.as_str() && w.outcome.as_deref() == Some("succeeded")
+            });
+            let r = if done {
+                EndReason::Done
+            } else {
+                EndReason::Dropped
+            };
+            (o.item, o.dispatch, r)
+        })
+        .collect()
+}
+
+/// `end-` + 16 hex of `fnv64(item ‖ dispatch)`: a repeat of the same end replays.
+pub fn end_key(item: ItemId, d: &DispatchId) -> pernix_model::IdemKey {
+    let mut h = pernix_rules::Fnv::new();
+    h.bytes(&item.raw()).bytes(d.as_str().as_bytes());
+    // 20 chars of `[a-z0-9-]` always fit the idem key shape.
+    parse_idem_key(&format!("end-{:016x}", h.finish())).unwrap_or_else(|_| unreachable!())
 }
 
 /// The `attention` watch frame of `(item, reason, dispatch)` and its match `Meta`: identity

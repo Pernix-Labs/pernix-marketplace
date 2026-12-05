@@ -87,7 +87,9 @@ export function Post({
         )}
         {a !== "system" && (
           // K26: a logo already names the agent, so only the model shows beside it.
-          <span class="px-post__name">{agent && LOGOS.has(agent.agent) ? agent.model : name}</span>
+          <span class="px-post__name">
+            {agent && LOGOS.has(agent.agent) ? (agent.model ?? name) : name}
+          </span>
         )}
         <span class="px-post__meta">{meta}</span>
         {agent && !p.needsReply && <span class="px-post__mark">No reply needed</span>}

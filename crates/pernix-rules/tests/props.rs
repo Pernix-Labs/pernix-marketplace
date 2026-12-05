@@ -21,7 +21,7 @@ fn config() -> ProptestConfig {
 }
 
 /// 43 `CommandKind` variants (indices 0..=42) plus 3 extra `Move` slots.
-const KINDS: u8 = 48;
+const KINDS: u8 = 50;
 
 fn text(b: u8) -> Box<str> {
     ["", "x", "because", "a longer reason text"][usize::from(b % 4)].into()
@@ -373,6 +373,22 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
                 ..start_args_agent()
             },
         }),
+        // A dispatch not yet on the item (odd `q`), else a reused one.
+        46 => C::RecordDispatch(AssignmentStart {
+            dispatch: pernix_model::text::parse_dispatch_id(&format!(
+                "ctx_{:012}",
+                if q % 2 == 1 {
+                    200 + item.assignments.len()
+                } else {
+                    1
+                }
+            ))
+            .unwrap(),
+            ..start_args_agent()
+        }),
+        47 => C::RecordPr {
+            number: u32::from(p),
+        },
         // Weight moves up: most interesting state changes are moves.
         _ => C::Move(MoveArgs {
             to: status(p),
@@ -409,7 +425,7 @@ fn actor(ix: usize) -> Actor {
 }
 
 fn is_move(ix: u8) -> bool {
-    matches!(ix % KINDS, 0 | 45..)
+    matches!(ix % KINDS, 0 | 48..)
 }
 
 /// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
@@ -736,7 +752,7 @@ proptest! {
 }
 
 /// Number of `CommandKind` variants; `variant` maps each to its index.
-const VARIANTS: usize = 46;
+const VARIANTS: usize = 48;
 
 /// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
 /// compile here until it gets an index (and `kind` must then generate it).
@@ -789,6 +805,8 @@ fn variant(k: &CommandKind) -> usize {
         C::RequestStart => 43,
         C::CancelStartRequest { .. } => 44,
         C::Restart(_) => 45,
+        C::RecordDispatch(_) => 46,
+        C::RecordPr { .. } => 47,
         // Not generated until spec-engine task 2 gives `Dag` its rules.
         C::Dag(_) => VARIANTS,
     }
@@ -806,7 +824,12 @@ fn every_kind_is_accepted() {
     // (accepted, tried) per variant index.
     let tally = RefCell::new([(0u32, 0u32); VARIANTS]);
     let strategy = (arb_item(), arb_steps(16));
-    proptest::test_runner::TestRunner::new(config())
+    // Twice the P3 cases: rare kinds (review, case review, waiver) stay covered as kinds grow.
+    let cfg = ProptestConfig {
+        cases: 2 * config().cases,
+        ..config()
+    };
+    proptest::test_runner::TestRunner::new(cfg)
         .run(&strategy, |(mut item, steps)| {
             for (n, s) in steps.into_iter().enumerate() {
                 let (k, a) = resolve(&item, n, s);

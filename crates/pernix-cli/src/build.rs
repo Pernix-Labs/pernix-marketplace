@@ -150,6 +150,9 @@ pub struct Plan {
     pub browser: bool,
     /// Human formatter of the final response.
     pub shape: Shape,
+    /// `qa cases --path`: each path must be in the item's pushed head (PF10), checked after
+    /// the item read with `git cat-file` in the current directory.
+    pub cases_at_head: Box<[Box<str>]>,
 }
 
 impl Plan {
@@ -192,6 +195,7 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         output: None,
         browser: false,
         shape: Shape::Applied,
+        cases_at_head: Box::new([]),
     };
     match cmd {
         Cmd::Item(i) => item(&mut p, i, global)?,
@@ -603,7 +607,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                     actor: AgentActor {
                         handle: s.handle.ok_or_else(|| miss("--handle"))?,
                         agent: s.agent.ok_or_else(|| miss("--agent"))?,
-                        model: s.model.ok_or_else(|| miss("--model"))?,
+                        model: Some(s.model.ok_or_else(|| miss("--model"))?),
                         // The daemon derives the foreman bit (R4.6).
                         foreman: false,
                     },
@@ -722,6 +726,25 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 &CommandKind::RecordPush { sha: s.sha },
                 vec![],
             ));
+            if let Some(number) = s.pr {
+                p.steps
+                    .push(command(s.id, &CommandKind::RecordPr { number }, vec![]));
+            }
+        }
+        I::Dispatched(d) => {
+            let kind = CommandKind::RecordDispatch(AssignmentStart {
+                dispatch: d.dispatch,
+                task: d.task,
+                worktree: check("--worktree", check_worktree_path, &d.worktree)?.into(),
+                actor: AgentActor {
+                    handle: d.handle,
+                    agent: d.agent,
+                    model: d.model,
+                    // The daemon derives the foreman bit (R4.6).
+                    foreman: false,
+                },
+            });
+            p.steps.push(command(d.id, &kind, vec![]));
         }
         I::Cleanup(c) => {
             let kind = CommandKind::RecordCleanup {
@@ -1032,11 +1055,14 @@ fn qa(p: &mut Plan, q: &cli::Qa) -> Result<(), Usage> {
     use cli::Qa as Q;
     match q {
         Q::Cases(c) => {
-            let paths = c
+            let paths: Box<[Box<str>]> = c
                 .paths
                 .iter()
                 .map(|s| check("--path", check_qa_case_path, s).map(Into::into))
                 .collect::<Result<_, _>>()?;
+            p.steps
+                .push(Step::Read(Route::new(forms::ITEM, Some(Ref::Id(c.id)))));
+            p.cases_at_head.clone_from(&paths);
             let (file, f) = staged(p, Ref::Id(c.id), &c.path, false, "/file")?;
             let kind = CommandKind::RecordQaCases { file, paths };
             p.steps.push(command(c.id, &kind, vec![f]));
@@ -1274,7 +1300,21 @@ mod tests {
             (["thread", "reply"], _) => vec![ID, "th_0123456789", "--body", "hi"],
             (["thread", "resolve" | "reopen"], _) => vec![ID, "th_0123456789"],
             (["item", "branch"], _) => vec![ID, "feat/x"],
+            (["item", "pushed"], Some("pr")) => vec![ID, SHA, "--pr", "7"],
             (["item", "pushed"] | ["pr", "merged"], _) => vec![ID, SHA],
+            (["item", "dispatched"], _) => vec![
+                ID,
+                "--dispatch",
+                "ctx_000000000003",
+                "--task",
+                "task_000000000003",
+                "--worktree",
+                "/tmp/wt3",
+                "--handle",
+                "term_a1",
+                "--agent",
+                "claude",
+            ],
             (["review", "record"] | ["qa", "case-review"], _) => {
                 vec![ID, "r.md", "--verdict", "pass"]
             }

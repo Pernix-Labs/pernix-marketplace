@@ -271,6 +271,9 @@ pub const FORMS: &[Form] = &[
     f(&["thread", "read"], READ),
     c(&["item", "branch"], CmdTag::RecordBranch),
     c(&["item", "pushed"], CmdTag::RecordPush),
+    // `--pr` links the open PR (E8).
+    g(&["item", "pushed"], "pr", CmdTag::RecordPr),
+    c(&["item", "dispatched"], CmdTag::RecordDispatch),
     c(&["review", "record"], CmdTag::RecordReview),
     c(&["qa", "cases"], CmdTag::RecordQaCases),
     c(&["qa", "case-review"], CmdTag::RecordCaseReview),

@@ -160,7 +160,7 @@ Breakdown row P4 of Pernix (`proposal.md` §4). Fills `crates/pernix-orca` with 
 5. WHEN `worktree.ps` agent rows lack `agentWait` THEN T1 SHALL call `terminal.show` for an agent terminal only when its `lastOutputAt` moved, its `ps` state changed, or 60 s passed since its last `show`; WHEN rows carry `agentWait` THEN `terminal.show` SHALL NOT be called.
 6. WHEN the runtime is `Unavailable` THEN the reader SHALL stop tier reads and retry discovery plus `status.get` on backoff 2, 5, 10, 20, 60, 120 s, capped at 120 s, reset on success.
 7. WHEN `status.get` reports a changed `appVersion` or `runtimeId` THEN the reader SHALL re-probe: clear every `Cli` route and `--full` omission, read every method once over the socket, and re-read T2 and T2b at once.
-8. WHEN a caller asks for a read now (screen 12 "Retry") THEN the reader SHALL mark every tier due at the next tick, at most once per 2 s.
+8. WHEN a caller asks for a read now (screen 12 "Retry") THEN the reader SHALL mark every tier due at the next tick, at most once per 2 s; a request inside the 2 s limit SHALL be served when the limit ends, never dropped. Amended 2026-12-05 (v0.0.4 e2e E1: a dropped read-now left a new run unread for minutes).
 
 ### Requirement 7: Typed snapshots and change detection
 

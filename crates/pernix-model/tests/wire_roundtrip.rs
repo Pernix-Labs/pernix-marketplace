@@ -44,7 +44,7 @@ fn agent() -> ActorView<'static> {
     ActorView::Agent {
         handle: "term_ab",
         agent: "claude",
-        model: TRICKY,
+        model: Some(TRICKY),
         foreman: true,
     }
 }
@@ -164,7 +164,7 @@ fn item_view<'a>(
         assignee: AssigneeView::Agent {
             handle: "term_ab",
             agent: "claude",
-            model: "m",
+            model: Some("m"),
         },
         deps: Cow::Owned(vec![Dependency {
             target: item(),
@@ -891,7 +891,7 @@ fn watch_lines_decode_from_str_with_escapes() {
     let actor = ActorView::Agent {
         handle: "term_ab",
         agent: "claude",
-        model: "opus-4.5",
+        model: Some("opus-4.5"),
         foreman: true,
     };
     for ev in [
