@@ -3,7 +3,7 @@ resolver = "3"                     # MSRV-aware resolution against rust-version
 members = ["crates/*", "xtask"]
 
 [workspace.package]
-version = "0.0.4"                  # plugin VERSION decoupled (P9 Q2)
+version = "0.0.5"                  # plugin VERSION decoupled (P9 Q2)
 edition = "2024"
 rust-version = "1.100.0"           # == rust-toolchain.toml (R2.2)
 license = "LicenseRef-Proprietary" # see OQ1
