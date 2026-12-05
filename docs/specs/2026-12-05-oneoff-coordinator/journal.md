@@ -10,3 +10,11 @@ run: run_393bf5336150
 - 2026-12-05T18:35:21Z gate — ask on task_c94172855603 (status completed): approve tasks
 - 2026-12-05T18:35:43Z gate — tasks approve (foreman)
 - 2026-12-05T18:35:44Z dag-materialized — 2 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_393bf5336150/dag-map.json)
+- 2026-12-05T18:37:22Z note — task 2: agy foreman +138 B after D3; C ruled trim wording in unedited lines (net-neutral per foreman), no cap raise
+- 2026-12-05T18:40:49Z worker_done — coord 1, sha 3334531, prompt split + tests; T5 and pre-report T9 run as FM in walk test
+- 2026-12-05T18:40:49Z verify-minted — coord 1 round 1, task task_ad9bb889fbad
+- 2026-12-05T18:42:13Z worker_done — coord 2, sha 2efea9ec, manuals + E6 run:<C run>; agy foreman 24968 B
+- 2026-12-05T18:42:13Z verify-minted — coord 2 round 1, task task_16d2a1d32a32
+- 2026-12-05T18:43:28Z verdict — coord 1 APPROVE
+- 2026-12-05T18:45:07Z verdict — coord 2 APPROVE
+- 2026-12-05T18:46:24Z closeout — 270d711e

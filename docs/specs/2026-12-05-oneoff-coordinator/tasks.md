@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-12-05T18:35:02Z
-updatedAt: 2026-12-05T18:35:43Z
+updatedAt: 2026-12-05T18:46:20Z
 approvedAt: 2026-12-05T18:35:43Z
-completedAt: null
+completedAt: 2026-12-05T18:46:20Z
 ---
 
 # Tasks: One-Off items get a coordinator
@@ -16,7 +16,7 @@ Live workers <= 2
 
 Two roots, disjoint write-sets, run in parallel. Binding for both: LIVE ORCA FORBIDDEN (no real `orca`, `claude`, `agy`, `opencode`, no running pernixd or its socket, no home pernix data dir, home .local/bin, home Library/LaunchAgents or foreman state; fakes only). Writes only inside the worktree and mktemp scratch dirs. No push, no PR (closeout does that). No co-author lines.
 
-- [ ] 1 One-Off coordinator start prompt and Rust tests
+- [x] 1 One-Off coordinator start prompt and Rust tests
   - Files: crates/pernix-engine/src/prompt.rs, crates/pernix-engine/tests/prompt.rs, crates/pernix-cli/tests/item_start.rs, crates/pernix-rules/tests/transitions.rs
   - Agent: any
   - Verify: standard
@@ -29,7 +29,7 @@ Two roots, disjoint write-sets, run in parallel. Binding for both: LIVE ORCA FOR
   - Gate (under `caffeinate -i -s`, hard timeouts, scratch HOME, explicit `unset CLAUDE_CONFIG_DIR` and ORCA_* lines): `cargo clean -p pernix-engine -p pernix-cli -p pernix-rules`, then `cargo build -p pernix-orca --features fake --bin fake-orca`, `cargo build -p pernix-store --features fake --bins`, `cargo build -p pernix-cli --bin pernix`; `cargo test -p pernix-engine --test prompt`, `cargo test -p pernix-cli --test item_start`, `cargo test -p pernix-rules`; `cargo fmt --all --check` exit 0; `cargo clippy -p pernix-engine -p pernix-cli -p pernix-rules --all-targets -- -D warnings`.
   - Acceptance: gate green; `git diff --stat` touches only the four Files; one commit.
 
-- [ ] 2 Coordinator and foreman manuals, E6 recipe, architecture docs
+- [x] 2 Coordinator and foreman manuals, E6 recipe, architecture docs
   - Files: src/pernix/skills/pernix-coordinator/SKILL.src.md, src/pernix/agents/pernix-foreman.src.md, tests/unit/pernix-manuals.test.mjs, pernix/skills/pernix-coordinator/SKILL.md, pernix/opencode/skills/pernix-coordinator/SKILL.md, pernix/agy/skills/pernix-coordinator/SKILL.md, pernix/agents/pernix-foreman.md, pernix/opencode/agents/pernix-foreman.md, pernix/agy/agents/pernix-foreman.md, docs/architecture/assignee-start.md, docs/architecture/spec-engine.md
   - Agent: any
   - Verify: standard
