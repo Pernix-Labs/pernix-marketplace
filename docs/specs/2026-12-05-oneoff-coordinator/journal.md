@@ -24,3 +24,11 @@ run: run_393bf5336150
 - 2026-12-05T19:06:26Z note — FOREMAN msg_428279964c19: human ruling 2026-12-05 replaces Q3 O1/NG2: One-Offs follow Auto Merge (auto_merge_resolved, SetAutoMerge); revision route for requirements, design, tasks in PR #76
 - 2026-12-05T19:11:26Z gate — ask on task_2ed41c90da26 (status completed): approve R9 amendment of requirements, design, tasks
 - 2026-12-05T19:11:43Z gate — R9 amendment approve (foreman): (a) legacy One-Off false loads unset, (b) EditType keeps value
+- 2026-12-05T19:11:52Z dag-materialized — 2 created, 0 replaced, 0 orphaned, 2 unchanged (map: .claude/orca-spec/runs/run_393bf5336150/dag-map.json)
+- 2026-12-05T19:24:50Z worker_done — coord 4, sha 230a8570, web One-Off Auto Merge; 6 extra test files updated (old One-Off pins)
+- 2026-12-05T19:24:51Z verify-minted — coord 4 round 1, task task_c1286ee6bc86
+- 2026-12-05T19:32:50Z rework-minted — coord 4 round 1, task task_48558c74de88
+- 2026-12-05T19:38:17Z worker_done — coord 4, sha 6c970791, rework 1: X12 text 'Items set to Use default', size caps met
+- 2026-12-05T19:38:18Z verify-minted — coord 4 round 2, task task_0d4b42026865
+- 2026-12-05T19:43:16Z note — task 3 57dc3971 blocked: battery 29%, gate partly run; ask msg_7b1e03011122 power-connected or ci-gate
+- 2026-12-05T19:43:37Z gate — power blocker: foreman ci-gate (Build pipeline gates remaining suites; verifiers read CI)
