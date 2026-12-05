@@ -127,7 +127,7 @@ fn in_matrix<B: Board>(
         .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
 }
 
-/// Spec-only fields reject a One-Off for every actor, before the H-only rule (R2.1).
+/// Spec-only fields (Auto Approve) reject a One-Off for every actor, before the H-only rule (R2.1).
 fn spec_only(item: &Item, action: Action) -> Result<(), RuleError> {
     if item.ty == ItemType::Spec {
         Ok(())

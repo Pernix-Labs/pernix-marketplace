@@ -1775,7 +1775,7 @@ impl Core {
         }
     }
 
-    /// Auto Merge default for unset Spec items: stored value, else off (R2.1).
+    /// Auto Merge default for unset Spec and One-Off items: stored value, else off (R2.1).
     pub fn auto_merge_default(&self) -> bool {
         self.settings.auto_merge.is_some_and(|d| d.on)
     }
@@ -1790,7 +1790,7 @@ impl Core {
     }
 
     /// Sets the Auto Merge default (R2.2, R2.3, R2.6): H only, written before it applies, then
-    /// unset Spec items swap to their flags under the new default (no item read, review F3) and
+    /// unset Spec and One-Off items swap to their flags under the new default (no item read, review F3) and
     /// UI streams get one `resync` frame. The stored value again is a no-op (review F6); an
     /// unstored default set to off is stored, the human chose it. One `&mut self` call, so no
     /// derive in a command can read the old value after it (D10). No item is written.

@@ -1148,7 +1148,8 @@ fn qa_case_review_case_flag() {
 
 /// R7.6: `item show --json` prints the UI listener's `GET /api/items/{id}` body, for an item
 /// carrying a titled thread with an unread post, a round with findings, the caps and per-case
-/// verdicts; the UI body alone adds `autoMergeSetting` (R9.7).
+/// verdicts, byte for byte as the CLI listener serves it; the UI body alone adds
+/// `autoMergeSetting` (R9.7).
 #[test]
 fn item_show_json_equals_http() {
     let mut d = Daemon::new("cli-show-json");
@@ -1253,6 +1254,9 @@ fn item_show_json_equals_http() {
         Some(serde_json::json!({"own": null, "default": false}))
     );
     assert_eq!(ui, v);
+    let r = rt.block_on(d.cli().get(&format!("/api/items/{x}")));
+    assert_eq!(r.status, 200);
+    assert_eq!(cli.strip_suffix('\n').unwrap().as_bytes(), &r.body[..]);
     let t = &v["threads"][0];
     assert_eq!(
         (&t["title"], &t["unread"]),

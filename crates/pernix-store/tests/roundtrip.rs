@@ -1745,6 +1745,7 @@ fn resolved_identical_before_and_after_conversion() {
         (ItemType::OneOff, Status::Done),
     ] {
         for (stored, event) in [(true, false), (true, true), (false, false), (false, true)] {
+            // A legacy One-Off `false` without an event now resolves to the default (R9.6, intended).
             let legacy = auto_merge_fixture(ty, st, Some(stored), event);
             n += 1;
             let (dir, _) = saved(&s, &format!("r{n}"), &legacy);
