@@ -105,7 +105,7 @@ describe("Auto Merge default card", () => {
   test("shows the default, what it means and who changed it", () => {
     const s = html();
     expect(s).toContain("Auto Merge default");
-    expect(s).toContain("Spec and One-Off items set to Use default wait for your merge grant.");
+    expect(s).toContain("Items set to Use default wait for your merge grant.");
     expect(s).toContain("Changed 2 min ago from the CLI");
     expect(s).toMatch(/value="off"[^>]*checked/);
   });
@@ -114,7 +114,7 @@ describe("Auto Merge default card", () => {
     await choose("on");
     expect(H.put).toEqual([{ on: true }]);
     const s = html();
-    expect(s).toContain("Spec and One-Off items set to Use default merge without waiting for you.");
+    expect(s).toContain("Items set to Use default merge without waiting for you.");
     expect(s).toContain("in the web app");
     expect(toastStore.get()).toEqual({ tone: "success", text: "Auto Merge default set to On." });
   });
