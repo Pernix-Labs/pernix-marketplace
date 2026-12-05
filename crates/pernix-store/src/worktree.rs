@@ -47,6 +47,8 @@ pub(crate) enum How {
 pub(crate) struct Config {
     pub(crate) user: Option<Box<str>>,
     pub(crate) push: Option<Box<str>>,
+    /// `auto` or `manual`: how `pernix.user` was bound (2026-12-05 ruling).
+    pub(crate) bind: Option<Box<str>>,
     pub(crate) name: Option<Box<str>>,
     pub(crate) email: Option<Box<str>>,
     pub(crate) ssh: Option<Box<str>>,
@@ -407,7 +409,8 @@ fn schema(data: &Path) -> Result<u32, StoreError> {
 }
 
 fn read_config(git: &Git, dir: &Path) -> Result<Config, StoreError> {
-    let re = r"^(pernix\.(user|push)|user\.(name|email)|core\.sshcommand|remote\.origin\.url)$";
+    let re =
+        r"^(pernix\.(user|push|bind)|user\.(name|email)|core\.sshcommand|remote\.origin\.url)$";
     let out = match git.run(GitOp::Config, dir, &["config", "-z", "--get-regexp", re]) {
         Err(StoreError::Git { code: Some(1), .. }) => return Ok(Config::default()),
         r => r?,
@@ -421,6 +424,7 @@ fn read_config(git: &Git, dir: &Path) -> Result<Config, StoreError> {
         let slot = match key {
             b"pernix.user" => &mut c.user,
             b"pernix.push" => &mut c.push,
+            b"pernix.bind" => &mut c.bind,
             b"user.name" => &mut c.name,
             b"user.email" => &mut c.email,
             b"core.sshcommand" => &mut c.ssh,

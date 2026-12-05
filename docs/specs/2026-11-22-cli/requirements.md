@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-22T07:34:39Z
-updatedAt: 2026-12-04T00:00:00Z
+updatedAt: 2026-12-05T00:00:00Z
 approvedAt: 2026-11-22T07:39:20Z
 ---
 
@@ -241,6 +241,7 @@ Names fixed here; flag shapes in design.md.
 3. WHEN `pernix repo sync <repo>` or `pernix orca read-now` runs THEN it SHALL call its route and print that the work was queued (202).
 4. WHEN `<repo>` is given THEN it SHALL be the Orca repo id as `pernix system` prints it.
    - Amended 2026-12-04 (human ruling, verbatim: "1. Yes accept repo name 2. Yes bind repo automatically when exactly one of your logins owns it on GH. `pernix repo login` still overrides that."): `<repo>` and every `--repo` SHALL also accept the repo's name as `pernix system` prints it, when exactly one repo has that name. A shared name SHALL be refused with the matching ids; an unknown one stays not-found.
+   - Amended 2026-12-05: a name with characters a repo key cannot hold SHALL be refused with a hint to use the repo id.
 
 ### Requirement 12: Login bind (ruling Q1 b)
 
@@ -252,6 +253,7 @@ Names fixed here; flag shapes in design.md.
 2. WHEN `pernix repo login <repo>` runs without `--login` THEN the CLI SHALL resolve the login in its own process by storage research §5 order: (2) a gh account whose login equals the clone's local `user.name`; (3) the gh account with push access to the clone's GitHub remote, both read from the clone at `RepoRow.path` (AM4, D8), checked per account with that account's token passed to `gh` only through the child env, never `gh auth switch`; (4) the active gh account. Then send it. Step 1 (`pernix.user` set) is the daemon's: a bound clone keeps its login and the response says so (P5 R6.7).
 3. WHEN `pernix logins set L...` runs THEN it SHALL send the list to `PUT /api/logins`; with no arguments it SHALL send every gh account login on `github.com`.
    - Amended 2026-12-04 (human ruling, verbatim: "1. Yes accept repo name 2. Yes bind repo automatically when exactly one of your logins owns it on GH. `pernix repo login` still overrides that."): after the save the daemon binds each unbound clone whose GitHub owner exactly one own login matches (P5 R2.4 amendment). `pernix repo login` still binds any other login first, and a bound clone is never rebound.
+   - Amended 2026-12-05 (human ruling, verbatim: "Bind automatically but do not push. Push only on manual `pernix repo login` or `pernix repo push` or when the first item is created for that repo."): the automatic bind does not push until `pernix repo login`, `pernix repo push <repo> on` or the first item created in that repo (P5 R2.4 amendment). `pernix repo login` replaces an automatically bound login; a login bound by `pernix repo login` is never rebound. `pernix repo push <repo> off` stops pushing in every case.
 4. IF `gh` is not on PATH, not logged in, or fails THEN the CLI SHALL exit `local` with one line naming the `--login` form; nothing SHALL be sent.
 5. WHEN `gh` runs THEN it SHALL run non-interactively (`GH_PROMPT_DISABLED=1`, no TTY stdin) with a timeout design.md fixes; its tokens SHALL NEVER be printed, logged or sent to the daemon.
 6. The daemon SHALL NOT run `gh` (unchanged P5 R2.3); a test SHALL prove the login reached the daemon from a fake `gh` on the CLI process's PATH; the P5 `nospawn` test stays green.

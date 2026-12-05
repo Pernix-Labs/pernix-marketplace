@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-21T15:34:29Z
-updatedAt: 2026-12-04T00:00:00Z
+updatedAt: 2026-12-05T00:00:00Z
 approvedAt: 2026-11-21T15:41:22Z
 ---
 
@@ -89,6 +89,7 @@ Breakdown row P5 of Pernix (`proposal.md` §4). Fills `crates/pernix-engine`, `c
 3. WHEN a login must be resolved THEN the P6 CLI SHALL resolve it in the caller's process (storage research §5) and send it through R6.7. The engine SHALL NOT run `gh`, read gh config or spawn any process to resolve a login (P3 R7.8, P1 D4).
 4. IF a repo returns `UserUnset` THEN it SHALL stay off the board and show `needs-login` in System status (R15). WHEN a login is then bound through R6.7 THEN the engine SHALL reopen the repo with it and add its items to the board.
    - Amended 2026-12-04 (human ruling, verbatim: "1. Yes accept repo name 2. Yes bind repo automatically when exactly one of your logins owns it on GH. `pernix repo login` still overrides that."): WHEN a repo opens or `PUT /api/logins` saves, and the clone has no `pernix.user`, and its Orca remote key is `github.com/<owner>/<repo>`, and exactly one own login equals `<owner>` (any case, as GitHub compares) THEN the engine SHALL bind that login as R6.7 would (write `pernix.user`, reopen). Zero or several matches SHALL leave it `needs-login`. An existing `pernix.user`, whether set by `pernix repo login` or otherwise, SHALL NEVER be changed. Nothing new SHALL show beyond the resulting state.
+   - Amended 2026-12-05 (human ruling, verbatim: "Bind automatically but do not push. Push only on manual `pernix repo login` or `pernix repo push` or when the first item is created for that repo."): an automatic bind SHALL record `pernix.bind=auto` in the clone's local git config before it writes `pernix.user`, and SHALL NOT push until one of: `pernix repo login` for that clone (records `pernix.bind=manual`; R6.7 policy from then on), `pernix repo push <repo> on`, or the first item created in that repo (writes `pernix.push=true`). Fetching SHALL stay allowed. `pernix.push=false` (`pernix repo push <repo> off`) SHALL stop pushing for every clone, whatever the owner. `pernix repo login` SHALL replace an automatically bound login; a manually bound one keeps its login (R6.7). All of it SHALL survive a restart.
 5. WHEN the board is read THEN each entry SHALL carry id, type, title, status, status since, assignee, agent, model, repo, project, login, doc gates (Spec), seal state, flags with age (`pernix_rules::flags` with `Observations.seal` filled, other observations empty until P11), and `writable` (login in own logins and not terminal).
 6. WHEN the board is read with project and/or repo filters (K17) THEN only matching entries SHALL return.
    - Amended 2026-12-04 (human ruling, verbatim: "1. Yes accept repo name 2. Yes bind repo automatically when exactly one of your logins owns it on GH. `pernix repo login` still overrides that."): every route field or query that names a repo SHALL accept the Orca repo id or, when no repo has that id, the name of the one repo with that name, resolved to its id before use. A name several repos carry SHALL be refused as `bad-request` (field `repo`) naming their ids; an unknown key SHALL keep today's answer (`not-found`, or an empty filter result).

@@ -1428,8 +1428,10 @@ fn set_push_reports_effective_policy() {
     let url = "https://github.com/alice/r.git";
     env.s.ok(&main, &["remote", "add", "origin", url]);
     let mut core = env.core(&main, "data", "alice");
-    // DefaultPolicy: a GitHub remote the login owns pushes with the flag off (R6.3).
-    assert!(core.set_push(REPO, false).unwrap());
+    // DefaultPolicy: a GitHub remote the login owns pushes; `off` wins (2026-12-05 ruling).
+    assert!(core.slots()[0].repo.as_ref().unwrap().push_ok());
+    assert!(!core.set_push(REPO, false).unwrap());
+    assert!(core.set_push(REPO, true).unwrap());
 }
 
 #[test]
@@ -2359,4 +2361,118 @@ fn unbound_clone_binds_the_one_owning_login() {
     core.set_logins(&["dave".into(), "alice".into()]).unwrap();
     assert_eq!(core.slots()[0].login(), Some("dave"));
     assert_eq!(user_of(&env, &explicit.path), "dave");
+}
+
+// ---- automatic binds do not push until a trigger (2026-12-05 ruling) ----
+
+fn git_cfg(env: &Env, path: &Path, key: &str) -> String {
+    let o = env.s.git(path, &["config", "--local", "--get", key]);
+    String::from_utf8_lossy(&o.stdout).trim().to_owned()
+}
+
+/// Unbound clones with a local data branch and an `origin` on `github.com/alice/<id>`, so
+/// they open without a first fetch (no network).
+fn owned_roots(env: &Env, data: &Path, ids: &[&str]) -> Vec<Root> {
+    let roots: Vec<Root> = ids
+        .iter()
+        .map(|id| named_root(env, id, id, Some(&format!("github.com/alice/{id}"))))
+        .collect();
+    let mut core = Core::open(env.config(data), &roots, 7);
+    for id in ids {
+        core.bind_login(id, "alice", None).unwrap();
+    }
+    drop(core);
+    for r in &roots {
+        env.s.ok(&r.path, &["config", "--unset-all", "pernix.user"]);
+        env.s
+            .git(&r.path, &["config", "--unset-all", "pernix.bind"]);
+        let url = format!("https://github.com/alice/{}.git", r.orca_id);
+        env.s.ok(&r.path, &["remote", "add", "origin", &url]);
+    }
+    let mut core = Core::open(env.config(data), &[], 7);
+    core.set_logins(&["alice".into(), "dave".into()]).unwrap();
+    roots
+}
+
+fn push_ok(core: &Core, ix: usize) -> bool {
+    core.slots()[ix].repo.as_ref().unwrap().push_ok()
+}
+
+/// Auto bind: fetch yes, push no, until a manual `repo login`, `repo push on` or the first
+/// item created; the trigger persists. `repo push off` stops every one of them.
+#[test]
+fn auto_bind_holds_push_until_a_trigger() {
+    let env = Env::new();
+    let data = env.s.root.join("data");
+    let roots = owned_roots(&env, &data, &["held", "created", "pushon", "manual"]);
+    let mut core = Core::open(env.config(&data), &roots, 7);
+    for (ix, r) in roots.iter().enumerate() {
+        assert_eq!(core.slots()[ix].login(), Some("alice"));
+        assert_eq!(git_cfg(&env, &r.path, "pernix.bind"), "auto");
+        assert!(
+            !push_ok(&core, ix),
+            "{}: auto bind must not push",
+            r.orca_id
+        );
+    }
+    assert!(core.slots()[0].repo.as_ref().unwrap().fetch_job().is_some());
+    let mut c = new_item(ItemType::OneOff, "First");
+    c.repo = parse_repo_key("created").unwrap();
+    create(&mut core, "f1", c);
+    assert!(push_ok(&core, 1));
+    assert_eq!(git_cfg(&env, &roots[1].path, "pernix.push"), "true");
+    assert!(core.set_push("pushon", true).unwrap());
+    core.bind_login("manual", "alice", None).unwrap();
+    assert!(push_ok(&core, 3), "manual login: DefaultPolicy as today");
+    assert_eq!(git_cfg(&env, &roots[3].path, "pernix.bind"), "manual");
+    // Restart keeps each state.
+    drop(core);
+    let mut core = Core::open(env.config(&data), &roots, 7);
+    let state: Vec<bool> = (0..4).map(|i| push_ok(&core, i)).collect();
+    assert_eq!(state, [false, true, true, true]);
+    for id in ["held", "created", "pushon", "manual"] {
+        assert!(!core.set_push(id, false).unwrap(), "{id}: off wins");
+    }
+    drop(core);
+    let core = Core::open(env.config(&data), &roots, 7);
+    assert_eq!(
+        (0..4).map(|i| push_ok(&core, i)).collect::<Vec<_>>(),
+        [false; 4]
+    );
+}
+
+/// A manual `repo login` replaces an automatic bind; a manual bind stays (R6.7).
+#[test]
+fn manual_login_replaces_an_auto_bind() {
+    let env = Env::new();
+    let data = env.s.root.join("data");
+    let roots = owned_roots(&env, &data, &["x"]);
+    let mut core = Core::open(env.config(&data), &roots, 7);
+    assert_eq!(core.slots()[0].login(), Some("alice"));
+    core.bind_login("x", "dave", None).unwrap();
+    assert_eq!(core.slots()[0].login(), Some("dave"));
+    assert_eq!(git_cfg(&env, &roots[0].path, "pernix.user"), "dave");
+    assert_eq!(git_cfg(&env, &roots[0].path, "pernix.bind"), "manual");
+    core.bind_login("x", "alice", None).unwrap();
+    assert_eq!(core.slots()[0].login(), Some("dave"));
+    drop(core);
+    let core = Core::open(env.config(&data), &roots, 7);
+    assert_eq!(core.slots()[0].login(), Some("dave"));
+}
+
+/// A create retry replays by the item's repo even when its name has become ambiguous.
+#[test]
+fn create_replays_when_the_name_became_ambiguous() {
+    let env = Env::new();
+    let data = env.s.root.join("data");
+    let a = named_root(&env, "ra", "alpha", None);
+    let mut core = Core::open(env.config(&data), std::slice::from_ref(&a), 7);
+    core.bind_login("ra", "alice", None).unwrap();
+    let mut c = new_item(ItemType::OneOff, "Named");
+    c.repo = parse_repo_key("alpha").unwrap();
+    let (id, _) = create(&mut core, "n1", c.clone());
+    let b = named_root(&env, "rb", "alpha", None);
+    core.set_roots(&[a, b]);
+    let (again, v) = create(&mut core, "n1", c);
+    assert_eq!((again, v["replayed"].clone()), (id, Value::Bool(true)));
 }

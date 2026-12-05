@@ -607,6 +607,7 @@ impl Core {
 
     /// Binds each clone without `pernix.user` whose `github.com` owner exactly one own login
     /// matches, any case, as `bind_login` would; a bound clone is never touched (2026-12-04 ruling).
+    /// The bind is marked `auto`, so the clone does not push until a trigger (2026-12-05 ruling).
     fn auto_bind(&mut self) {
         for ix in 0..self.repos.len() {
             let s = &self.repos[ix];
@@ -621,7 +622,13 @@ impl Core {
                 continue;
             };
             let login: Box<str> = login.into();
-            self.repos[ix] = open_slot(&self.cfg, &s.root(), self.logins.own(), Some(&login));
+            let root = s.root();
+            // Marked before the bind, so a crash between them never leaves a pushing clone.
+            if let Err(e) = Repo::mark_bind(&self.cfg.git, &root.path, None) {
+                self.repos[ix].reports.push(e);
+                continue;
+            }
+            self.repos[ix] = open_slot(&self.cfg, &root, self.logins.own(), Some(&login));
         }
     }
 
@@ -1250,11 +1257,14 @@ impl Core {
         out: &mut Vec<u8>,
     ) -> Result<ItemId, CoreError> {
         check(&CHANNELS, crate::CmdTag::Create, channel).map_err(CoreError::ChannelNotAllowed)?;
-        // Before the replay check, so a retry by name matches the stored fingerprint.
         let mut cmd = cmd;
-        cmd.repo = self.repo_key(cmd.repo)?;
         if let Some(&id) = self.creates.get(&key) {
             let (slot, item) = self.load(id)?;
+            // A retry by the item's repo name matches the stored fingerprint, even when the
+            // name has since become ambiguous.
+            if *self.repos[slot].name == *cmd.repo.as_str() {
+                cmd.repo = item.repo;
+            }
             let first = item.history.as_slice().first();
             if first.is_none_or(|e| e.fingerprint != fingerprint(&cmd)) {
                 return Err(CoreError::Rule(RuleError::IdempotencyConflict));
@@ -1268,6 +1278,7 @@ impl Core {
             self.write_applied(slot, &item, 0..n, None, true, actor, channel, render, out);
             return Ok(id);
         }
+        cmd.repo = self.repo_key(cmd.repo)?;
         let slot = self.repo_slot(cmd.repo.as_str())?;
         self.pending(slot)?;
         if self.repos[slot].repo.is_none() {
@@ -1305,6 +1316,16 @@ impl Core {
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
         repo.create(&item, now).map_err(CoreError::Store)?;
+        // The first item created releases an automatic bind's push hold (2026-12-05 ruling).
+        if repo.push_held()
+            && let Err(e) = repo.set_push(true)
+        {
+            self.repos[slot].reports.push(e);
+        }
+        let repo = self.repos[slot]
+            .repo
+            .as_ref()
+            .ok_or(CoreError::Unavailable("repo"))?;
         self.index.put(repo, &item);
         self.creates.insert(key, item.id);
         self.after_write(&item, item.status, false, now);
@@ -2268,7 +2289,8 @@ impl Core {
         Ok((f, media))
     }
 
-    /// Binds an unbound clone to `login` (R6.7); a bound clone keeps its `pernix.user`.
+    /// Binds an unbound or automatically bound clone to `login` (R6.7, 2026-12-05 ruling); a
+    /// manually bound clone keeps its `pernix.user`.
     /// `machine` sets `pernix.machine` for later writes, bound or not (R5.6).
     pub fn bind_login(
         &mut self,
@@ -2283,11 +2305,20 @@ impl Core {
             .map_err(|_| CoreError::BadRequest("machine"))?;
         let ix = self.repo_slot(repo)?;
         self.pending(ix)?;
-        if let Some(r) = self.repos[ix].repo.as_mut() {
+        if let Some(r) = self.repos[ix].repo.as_mut()
+            && !r.auto_bound()
+        {
             if let Some(m) = &machine {
                 r.set_machine(m).map_err(CoreError::Store)?;
             }
             return Ok(());
+        }
+        let path = self.repos[ix].path.clone();
+        let marked = Repo::mark_bind(&self.cfg.git, &path, Some(&login));
+        if self.repos[ix].repo.is_some() {
+            // Auto-bound and open: a failed mark changed nothing, so the bind stops here.
+            marked.clone().map_err(CoreError::Store)?;
+            self.repos[ix].repo = None; // releases the store lock before the reopen
         }
         let slot = open_slot(
             &self.cfg,
@@ -2298,6 +2329,9 @@ impl Core {
         let err =
             (slot.repo.is_none() && slot.opening.is_none()).then(|| slot.reports.last().cloned());
         self.repos[ix] = slot;
+        if let Err(e) = &marked {
+            self.repos[ix].reports.push(e.clone());
+        }
         if let Some(e) = err {
             return Err(CoreError::Store(e.unwrap_or(StoreError::UserUnset)));
         }
@@ -2307,8 +2341,8 @@ impl Core {
         }
         if let Some(op) = self.repos[ix].opening.as_mut() {
             return match &machine {
-                Some(m) => op.set_machine(m).map_err(CoreError::Store),
-                None => Ok(()),
+                Some(m) => op.set_machine(m).and(marked).map_err(CoreError::Store),
+                None => marked.map_err(CoreError::Store),
             };
         }
         let set = match (&machine, self.repos[ix].repo.as_mut()) {
@@ -2317,7 +2351,7 @@ impl Core {
         };
         // The slot is replaced: its items reach the board even when the machine write fails.
         self.rescan();
-        set.map_err(CoreError::Store)
+        set.and(marked).map_err(CoreError::Store)
     }
 
     /// Replaces `<data>/logins` (R6.7) and reopens every repo not pending its first fetch, so
