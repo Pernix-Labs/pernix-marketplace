@@ -255,7 +255,7 @@ pub fn check_move<B: Board>(
         reason: a.reason.as_deref(),
         quote: a.quote.as_deref(),
         superseded_by: a.superseded_by,
-        pr: a.pr,
+        pr: a.pr.or_else(|| recorded_pr(item)),
         assignee: None,
         capacity_override: false,
     };
@@ -279,7 +279,38 @@ pub fn commit_move(item: &mut Item, plan: MovePlan, a: MoveArgs, st: &Stamp) {
         RowId::T18 => Some(superseded_by.map_or(Outcome::Dropped, Outcome::Superseded)),
         _ => None,
     };
+    let pr = pr.or_else(|| recorded_pr(item));
     enter(item, plan.row, to, reason, quote, pr, outcome, st);
+}
+
+/// A PR recorded before the move (`RecordPr`, E8) stands in for the move's `--pr`.
+fn recorded_pr(item: &Item) -> Option<u32> {
+    item.pr
+        .as_ref()
+        .filter(|p| p.merged.is_none())
+        .map(|p| p.number)
+}
+
+/// A fresh PR record at `head` (R11.1).
+pub(crate) fn open_pr(
+    number: u32,
+    head: pernix_model::GitSha,
+    at: pernix_model::Millis,
+) -> PrState {
+    PrState {
+        number,
+        head,
+        ci: Ci::Pending,
+        ci_at: at,
+        conflict: false,
+        verdict: PrVerdict::Pending,
+        verdict_at: None,
+        permission: None,
+        merged: None,
+        cleanup_done: false,
+        checks: None,
+        run_url: None,
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -531,20 +562,7 @@ fn enter(
         (Status::Qa, _) => item.qa.phase = QaPhase::Cases,
         (Status::Pr, Some(head)) => {
             if let Some(number) = pr {
-                item.pr = Some(PrState {
-                    number,
-                    head,
-                    ci: Ci::Pending,
-                    ci_at: st.at,
-                    conflict: false,
-                    verdict: PrVerdict::Pending,
-                    verdict_at: None,
-                    permission: None,
-                    merged: None,
-                    cleanup_done: false,
-                    checks: None,
-                    run_url: None,
-                });
+                item.pr = Some(open_pr(number, head, st.at));
                 st.push(item, Op::PrOpened { number, head });
             }
         }

@@ -389,7 +389,7 @@ impl FromRequestParts<Conn> for Who {
                             with_core(app, move |core, _| Ok(core.assignee_identity(h.as_str())))
                                 .await?;
                         if let Some((agent, model)) = id {
-                            (a.agent, a.model) = (agent, model);
+                            (a.agent, a.model) = (agent, model.or(a.model));
                         }
                         Ok(Who {
                             actor: Actor::Agent(a),
@@ -1041,7 +1041,8 @@ async fn command(
     if let CommandKind::Start(StartArgs {
         assignee: StartAssignee::Agent(a),
         ..
-    }) = &mut kind
+    })
+    | CommandKind::RecordDispatch(a) = &mut kind
     {
         a.actor.foreman = c.app.published().terms.is_foreman(a.actor.handle.as_str());
     }
@@ -1630,7 +1631,7 @@ mod tests {
             actor: Actor::Agent(AgentActor {
                 handle: parse_handle("term_a1").unwrap(),
                 agent: parse_agent_name("claude").unwrap(),
-                model: parse_model_name("m").unwrap(),
+                model: Some(parse_model_name("m").unwrap()),
                 foreman: false,
             }),
             channel: Channel::CliTerminal,

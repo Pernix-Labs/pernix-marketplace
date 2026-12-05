@@ -603,7 +603,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                     actor: AgentActor {
                         handle: s.handle.ok_or_else(|| miss("--handle"))?,
                         agent: s.agent.ok_or_else(|| miss("--agent"))?,
-                        model: s.model.ok_or_else(|| miss("--model"))?,
+                        model: Some(s.model.ok_or_else(|| miss("--model"))?),
                         // The daemon derives the foreman bit (R4.6).
                         foreman: false,
                     },
@@ -722,6 +722,25 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 &CommandKind::RecordPush { sha: s.sha },
                 vec![],
             ));
+            if let Some(number) = s.pr {
+                p.steps
+                    .push(command(s.id, &CommandKind::RecordPr { number }, vec![]));
+            }
+        }
+        I::Dispatched(d) => {
+            let kind = CommandKind::RecordDispatch(AssignmentStart {
+                dispatch: d.dispatch,
+                task: d.task,
+                worktree: check("--worktree", check_worktree_path, &d.worktree)?.into(),
+                actor: AgentActor {
+                    handle: d.handle,
+                    agent: d.agent,
+                    model: d.model,
+                    // The daemon derives the foreman bit (R4.6).
+                    foreman: false,
+                },
+            });
+            p.steps.push(command(d.id, &kind, vec![]));
         }
         I::Cleanup(c) => {
             let kind = CommandKind::RecordCleanup {
@@ -1274,7 +1293,21 @@ mod tests {
             (["thread", "reply"], _) => vec![ID, "th_0123456789", "--body", "hi"],
             (["thread", "resolve" | "reopen"], _) => vec![ID, "th_0123456789"],
             (["item", "branch"], _) => vec![ID, "feat/x"],
+            (["item", "pushed"], Some("pr")) => vec![ID, SHA, "--pr", "7"],
             (["item", "pushed"] | ["pr", "merged"], _) => vec![ID, SHA],
+            (["item", "dispatched"], _) => vec![
+                ID,
+                "--dispatch",
+                "ctx_000000000003",
+                "--task",
+                "task_000000000003",
+                "--worktree",
+                "/tmp/wt3",
+                "--handle",
+                "term_a1",
+                "--agent",
+                "claude",
+            ],
             (["review", "record"] | ["qa", "case-review"], _) => {
                 vec![ID, "r.md", "--verdict", "pass"]
             }

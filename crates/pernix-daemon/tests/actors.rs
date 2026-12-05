@@ -102,7 +102,7 @@ async fn claim_rules_reasons_read_now_and_foreman() {
     assert_eq!(fm["agent"]["foreman"], true);
     let (c, _) = who(&agent(&d, "01"), "t4").await;
     assert_eq!(c["agent"]["foreman"], false);
-    // Model absent from the claim: `unknown`; a claimed foreman bit does not exist.
+    // Model absent from the claim: left out (E2); a claimed foreman bit does not exist.
     let bare = d.cli().header(
         "x-pernix-terminal",
         &format!("{} tab-c9:leaf-c9 wt-c9", handle("c9")),
@@ -110,7 +110,7 @@ async fn claim_rules_reasons_read_now_and_foreman() {
     let (u, _) = who(&bare, "t5").await;
     assert_eq!(
         (u["agent"]["model"].as_str(), &u["agent"]["foreman"]),
-        (Some("unknown"), &json!(false))
+        (None, &json!(false))
     );
 
     // Refusals: typed reasons, nothing applied (R4.3).

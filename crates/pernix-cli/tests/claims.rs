@@ -49,11 +49,11 @@ fn claim_agent_model_and_partial_env() {
     assert_eq!(h["actor"]["agent"]["handle"], handle(A));
     assert_eq!(h["actor"]["agent"]["model"], "opus-5");
 
-    // Claim without `PERNIX_*`: no `X-Pernix-Agent`, model `unknown`.
+    // Claim without `PERNIX_*`: no `X-Pernix-Agent`, no model recorded (E2), not `unknown`.
     expect(&d, &fakes, &env_ref(&full[..3]), &open, 0);
     let h = last_history(&d, &fakes, &id);
     assert_eq!(h["channel"], "cli-terminal", "{h}");
-    assert_eq!(h["actor"]["agent"]["model"], "unknown", "{h}");
+    assert!(h["actor"]["agent"]["model"].is_null(), "{h}");
 
     // Partial claim: none sent, the injected table classifies the peer `Human` on `cli-human`.
     let partial: Vec<_> = full

@@ -3,4 +3,4 @@
 /**
  * An agent identity, flagged foreman or not.
  */
-export type AgentActor = { handle: string, agent: string, model: string, foreman: boolean, };
+export type AgentActor = { handle: string, agent: string, model: string | null, foreman: boolean, };

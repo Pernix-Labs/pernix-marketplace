@@ -126,7 +126,7 @@ pub fn parse_utc_seconds(s: &str) -> Option<Millis> {
     parse_time(&format!("{}.000Z", &s[..19]))
 }
 
-/// `human` | `system` | `<handle> <agent> <model>[ foreman]` (D7).
+/// `human` | `system` | `<handle> <agent>[ <model>][ foreman]` (D7; model optional since E2).
 pub(crate) struct ActorText<'a>(pub &'a Actor);
 
 impl fmt::Display for ActorText<'_> {
@@ -135,7 +135,10 @@ impl fmt::Display for ActorText<'_> {
             Actor::Human => f.write_str("human"),
             Actor::System => f.write_str("system"),
             Actor::Agent(a) => {
-                write!(f, "{} {} {}", a.handle, a.agent, a.model)?;
+                write!(f, "{} {}", a.handle, a.agent)?;
+                if let Some(m) = &a.model {
+                    write!(f, " {m}")?;
+                }
                 if a.foreman {
                     f.write_str(" foreman")?;
                 }
@@ -156,18 +159,21 @@ pub(crate) fn parse_actor(s: &str) -> Result<Actor, TextError> {
         field: TextField::Handle,
     };
     let mut it = s.split(' ');
-    let (Some(h), Some(a), Some(m)) = (it.next(), it.next(), it.next()) else {
+    let (Some(h), Some(a)) = (it.next(), it.next()) else {
         return Err(shape);
     };
-    let foreman = match (it.next(), it.next()) {
-        (None, _) => false,
-        (Some("foreman"), None) => true,
+    // A third token `foreman` is the flag: no Pernix model is named `foreman`.
+    let (m, foreman) = match (it.next(), it.next(), it.next()) {
+        (None, _, _) => (None, false),
+        (Some("foreman"), None, _) => (None, true),
+        (Some(m), None, _) => (Some(m), false),
+        (Some(m), Some("foreman"), None) => (Some(m), true),
         _ => return Err(shape),
     };
     Ok(Actor::Agent(AgentActor {
         handle: parse_handle(h)?,
         agent: parse_agent_name(a)?,
-        model: parse_model_name(m)?,
+        model: m.map(parse_model_name).transpose()?,
         foreman,
     }))
 }
@@ -647,7 +653,7 @@ mod tests {
             Actor::Agent(AgentActor {
                 handle: parse_handle("term_8ca9cfc5-1b2c").unwrap(),
                 agent: parse_agent_name("claude").unwrap(),
-                model: parse_model_name("claude-opus-5.5").unwrap(),
+                model: Some(parse_model_name("claude-opus-5.5").unwrap()),
                 foreman,
             })
         };
@@ -663,10 +669,25 @@ mod tests {
             assert_eq!(ActorText(&a).to_string(), text);
             assert_eq!(parse_actor(text), Ok(a));
         }
+        // E2: no model is left out, never written as a placeholder.
+        for foreman in [false, true] {
+            let Actor::Agent(mut x) = agent(foreman) else {
+                unreachable!()
+            };
+            x.model = None;
+            let a = Actor::Agent(x);
+            let text = if foreman {
+                "term_8ca9cfc5-1b2c claude foreman"
+            } else {
+                "term_8ca9cfc5-1b2c claude"
+            };
+            assert_eq!(ActorText(&a).to_string(), text);
+            assert_eq!(parse_actor(text), Ok(a));
+        }
         for bad in [
             "",
             "Human",
-            "term_8c claude",
+            "term_8c",
             "term_8c claude m foreman x",
             "term_8c claude m boss",
             "term_8c  claude m",

@@ -125,7 +125,7 @@ fn agent(hd: &str, foreman: bool) -> AgentActor {
     AgentActor {
         handle: parse_handle(hd).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5").unwrap(),
+        model: Some(parse_model_name("opus-5").unwrap()),
         foreman,
     }
 }
@@ -505,5 +505,5 @@ fn record_keeps_model_of_the_check() {
     )
     .unwrap();
     let (_, model) = core.assignee_identity(&handle(9)).unwrap();
-    assert_eq!(model.as_str(), "opus-5.5");
+    assert_eq!(model.unwrap().as_str(), "opus-5.5");
 }

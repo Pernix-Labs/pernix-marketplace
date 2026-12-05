@@ -33,7 +33,7 @@ pub struct Open {
     pub handle: Handle,
     /// Record actor agent and model: authoritative for the assignee (C7, Q10).
     pub agent: AgentName,
-    pub model: ModelName,
+    pub model: Option<ModelName>,
     pub started: Millis,
 }
 

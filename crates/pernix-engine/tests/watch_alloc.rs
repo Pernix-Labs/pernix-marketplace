@@ -59,7 +59,7 @@ fn agent(n: usize) -> Actor {
     Actor::Agent(AgentActor {
         handle: parse_handle(&format!("term_{n:04x}")).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5").unwrap(),
+        model: Some(parse_model_name("opus-5").unwrap()),
         foreman: false,
     })
 }

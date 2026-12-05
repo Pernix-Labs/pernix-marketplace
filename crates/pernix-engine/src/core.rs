@@ -1019,7 +1019,7 @@ impl Core {
             actor: pernix_model::AgentActor {
                 handle: receipt.terminal,
                 agent,
-                model,
+                model: Some(model),
                 foreman: false,
             },
         };
@@ -1042,7 +1042,7 @@ impl Core {
     }
 
     /// Agent and model of the open assignment whose record actor is `handle` (C7, Q10).
-    pub fn assignee_identity(&self, handle: &str) -> Option<(AgentName, ModelName)> {
+    pub fn assignee_identity(&self, handle: &str) -> Option<(AgentName, Option<ModelName>)> {
         let o = self.open.iter().find(|o| o.handle.as_str() == handle)?;
         Some((o.agent, o.model))
     }
@@ -1552,7 +1552,7 @@ impl Core {
                 Who::Agent(h) => AssigneeView::Agent {
                     handle: self.index.name(h),
                     agent: name(e.agent).unwrap_or("unknown"),
-                    model: name(e.model).unwrap_or("unknown"),
+                    model: name(e.model),
                 },
             },
             agent: name(e.agent),

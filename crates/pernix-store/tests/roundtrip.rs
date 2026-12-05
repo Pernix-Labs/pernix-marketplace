@@ -169,7 +169,7 @@ fn actors() -> impl Strategy<Value = Vec<AgentActor>> {
             .map(|(h, foreman)| AgentActor {
                 handle: parse_handle(&format!("term_{h:x}-a")).unwrap(),
                 agent: parse_agent_name(["claude", "codex", "a-1"][h as usize % 3]).unwrap(),
-                model: parse_model_name(["opus-5", "gpt-5.1", "m"][h as usize % 3]).unwrap(),
+                model: Some(parse_model_name(["opus-5", "gpt-5.1", "m"][h as usize % 3]).unwrap()),
                 foreman,
             })
             .collect()

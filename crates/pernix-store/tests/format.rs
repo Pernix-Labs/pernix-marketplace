@@ -34,7 +34,7 @@ fn agent(handle: &str, foreman: bool) -> AgentActor {
     AgentActor {
         handle: parse_handle(handle).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("claude-opus-5-5").unwrap(),
+        model: Some(parse_model_name("claude-opus-5-5").unwrap()),
         foreman,
     }
 }

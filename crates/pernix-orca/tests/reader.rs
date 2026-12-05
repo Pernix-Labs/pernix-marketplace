@@ -581,8 +581,8 @@ fn read_now_marks_all_due_at_most_every_2s() {
     r.read_now(2 * S);
     assert_eq!(
         r.next_due(2 * S),
-        11 * S,
-        "rate-limited; T0 counts from the forced read"
+        3 * S,
+        "rate-limited: deferred to the limit's end, not dropped (R6.8 as amended)"
     );
     r.read_now(3 * S);
     assert_eq!(r.next_due(3 * S), 3 * S);

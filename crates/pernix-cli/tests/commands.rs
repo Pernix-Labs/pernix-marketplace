@@ -249,6 +249,29 @@ fn every_form_happy_path_and_rejection() {
     );
     w.ok(h, &["item", "pause", &x, "--note", "lunch"]);
     w.ok(h, &["item", "resume", &x]);
+    // A later dispatch to the same worker (E5): no model named, none recorded.
+    let v = w.ok(
+        h,
+        &[
+            "item",
+            "dispatched",
+            &x,
+            "--dispatch",
+            "ctx_00000000000b",
+            "--task",
+            "task_00000000000b",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+        ],
+    );
+    assert_eq!(
+        v["itemView"]["assignments"][0]["end"]["reason"], "superseded",
+        "{v}"
+    );
     w.ok(a, &["item", "branch", &x, "feat/walk"]);
 
     // Three rejected rounds hold the cap; Override lifts it.
@@ -321,7 +344,10 @@ fn every_form_happy_path_and_rejection() {
             "env only",
         ],
     );
-    w.ok(h, &["item", "move", &x, "--to", "pr", "--pr", "7"]);
+    // The assignee links the open PR with its push (E8); the move then needs no `--pr`.
+    w.ok(a, &["item", "pushed", &x, &sha(4), "--pr", "7"]);
+    let v = w.ok(h, &["item", "move", &x, "--to", "pr"]);
+    assert_eq!(v["itemView"]["pr"]["number"], 7, "{v}");
 
     // PR sub-states; `System`-only records are refused with the rule code.
     w.ok(h, &["pr", "verdict", &x, "approved"]);
@@ -356,7 +382,12 @@ fn every_form_happy_path_and_rejection() {
         assert_eq!(v["kind"], "rule");
     }
     w.ok(h, &["item", "end", &x, "--reason", "done"]);
-    w.ok(h, &["item", "cleanup", &x, "--fate", "removed"]);
+    w.ok(
+        h,
+        &[
+            "item", "cleanup", &x, "--fate", "removed", "--fate", "removed",
+        ],
+    );
 
     // Every CmdTag form ran (tags from the FORMS table, `item edit` once per group).
     let mut seen: Vec<String> = w

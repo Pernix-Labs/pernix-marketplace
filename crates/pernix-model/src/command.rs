@@ -250,6 +250,13 @@ pub enum CommandKind {
     Restart(RestartArgs),
     // Spec DAG command. TS carries only `override` (project-store D11).
     Dag(Box<DagCommand>),
+    /// A later dispatch for the item (a follow-up to a finished worker): ends the open record
+    /// `superseded`, if any, and opens one; assignee and status unchanged (E5).
+    RecordDispatch(AssignmentStart),
+    /// The item's open PR, recorded before the move to PR (E8).
+    RecordPr {
+        number: u32,
+    },
 }
 
 /// Status move. Optional inputs per row (design `Inputs`).

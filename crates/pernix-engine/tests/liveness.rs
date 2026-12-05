@@ -170,7 +170,7 @@ fn open(n: u8, handle: &str) -> Open {
         dispatch: d(n),
         handle: parse_handle(handle).unwrap(),
         agent: pernix_model::text::parse_agent_name("claude").unwrap(),
-        model: pernix_model::text::parse_model_name("opus-5.5").unwrap(),
+        model: Some(pernix_model::text::parse_model_name("opus-5.5").unwrap()),
         started: Millis(NOW - 1_000),
     }
 }
@@ -548,7 +548,7 @@ fn agent_actor(hd: &str, foreman: bool) -> AgentActor {
     AgentActor {
         handle: parse_handle(hd).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5").unwrap(),
+        model: Some(parse_model_name("opus-5").unwrap()),
         foreman,
     }
 }

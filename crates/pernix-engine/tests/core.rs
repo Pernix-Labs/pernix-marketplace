@@ -145,7 +145,7 @@ fn agent(h: &str) -> Actor {
     Actor::Agent(AgentActor {
         handle: parse_handle(h).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5").unwrap(),
+        model: Some(parse_model_name("opus-5").unwrap()),
         foreman: false,
     })
 }
@@ -1853,7 +1853,7 @@ fn foreman(h: &str) -> Actor {
     Actor::Agent(AgentActor {
         handle: parse_handle(h).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5.5").unwrap(),
+        model: Some(parse_model_name("opus-5.5").unwrap()),
         foreman: true,
     })
 }
@@ -2034,7 +2034,7 @@ fn identity_from_open_record() {
     .unwrap();
     assert_eq!(item(&mut core, id, &Actor::Human)["model"], "opus-5.5");
     let (a, m) = core.assignee_identity("term_c1").unwrap();
-    assert_eq!((a.as_str(), m.as_str()), ("claude", "sonnet-5.5"));
+    assert_eq!((a.as_str(), m.unwrap().as_str()), ("claude", "sonnet-5.5"));
     assert_eq!(core.assignee_identity("term_f1"), None);
     // Ended: no longer the assignee.
     human(

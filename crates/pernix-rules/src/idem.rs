@@ -581,6 +581,8 @@ impl Fingerprint for CommandKind {
             C::CancelStartRequest { reason } => h.tag(44).put(reason),
             C::Restart(a) => h.tag(45).put(&a.cause).put(&a.start),
             C::Dag(d) => h.tag(46).put(d),
+            C::RecordDispatch(s) => h.tag(47).put(s),
+            C::RecordPr { number } => h.tag(48).put(number),
         };
     }
 }

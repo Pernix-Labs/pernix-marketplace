@@ -569,8 +569,10 @@ pub enum Item {
     RequestChanges(FileArgs),
     /// Record the branch. POST /api/items/{id}/commands
     Branch(Branch),
-    /// Record a push. POST /api/items/{id}/commands
-    Pushed(IdSha),
+    /// Record a push; `--pr` also links the open PR. POST /api/items/{id}/commands
+    Pushed(Pushed),
+    /// Record a later dispatch for the item; the open record ends superseded. POST /api/items/{id}/commands
+    Dispatched(Dispatched),
     /// Worktree fates in record order. POST /api/items/{id}/commands
     Cleanup(Cleanup),
     /// End the assignment. POST /api/items/{id}/commands
@@ -885,6 +887,35 @@ pub struct IdSha {
     pub id: ItemId,
     #[arg(value_parser = de::<GitSha>)]
     pub sha: GitSha,
+}
+
+#[derive(Debug, Args)]
+pub struct Pushed {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<GitSha>)]
+    pub sha: GitSha,
+    /// The open PR of the item's branch, when the board has none yet.
+    #[arg(long)]
+    pub pr: Option<u32>,
+}
+
+#[derive(Debug, Args)]
+pub struct Dispatched {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(long, value_parser = de::<DispatchId>)]
+    pub dispatch: DispatchId,
+    #[arg(long, value_parser = de::<TaskId>)]
+    pub task: TaskId,
+    #[arg(long)]
+    pub worktree: String,
+    #[arg(long, value_parser = de::<Handle>)]
+    pub handle: Handle,
+    #[arg(long, value_parser = de::<AgentName>)]
+    pub agent: AgentName,
+    #[arg(long, value_parser = de::<ModelName>)]
+    pub model: Option<ModelName>,
 }
 
 #[derive(Debug, Args)]

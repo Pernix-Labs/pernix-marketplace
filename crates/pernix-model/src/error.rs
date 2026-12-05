@@ -315,6 +315,9 @@ pub enum Action {
     AddRuling,
     RetireRuling,
     EditContext,
+    /// Appended after the main-era list (api-gaps R12 additive rule).
+    RecordDispatch,
+    RecordPr,
 }
 
 /// Field named by the lock table (R2.3).

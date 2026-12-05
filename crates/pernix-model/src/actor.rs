@@ -21,7 +21,9 @@ pub enum Actor {
 pub struct AgentActor {
     pub handle: Handle,
     pub agent: AgentName,
-    pub model: ModelName,
+    // `None` when neither the claim nor Orca names it (E2): never a placeholder.
+    #[serde(default)]
+    pub model: Option<ModelName>,
     pub foreman: bool,
 }
 

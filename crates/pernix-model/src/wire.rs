@@ -334,7 +334,7 @@ pub enum ActorView<'a> {
     Agent {
         handle: &'a str,
         agent: &'a str,
-        model: &'a str,
+        model: Option<&'a str>,
         foreman: bool,
     },
 }
@@ -349,7 +349,7 @@ pub enum AssigneeView<'a> {
     Agent {
         handle: &'a str,
         agent: &'a str,
-        model: &'a str,
+        model: Option<&'a str>,
     },
 }
 
@@ -421,10 +421,12 @@ pub enum CmdTag {
     CancelStartRequest,
     Restart,
     Dag,
+    RecordDispatch,
+    RecordPr,
 }
 
 impl CmdTag {
-    pub const COUNT: usize = Self::Dag as usize + 1;
+    pub const COUNT: usize = Self::RecordPr as usize + 1;
 
     /// Every tag, declaration order (`ALL[i] as usize == i`).
     pub const ALL: [Self; Self::COUNT] = [
@@ -476,6 +478,8 @@ impl CmdTag {
         Self::CancelStartRequest,
         Self::Restart,
         Self::Dag,
+        Self::RecordDispatch,
+        Self::RecordPr,
     ];
 
     /// Exhaustive: a new `CommandKind` variant fails to compile here.
@@ -528,6 +532,8 @@ impl CmdTag {
             K::RequestStart => Self::RequestStart,
             K::CancelStartRequest { .. } => Self::CancelStartRequest,
             K::Restart(_) => Self::Restart,
+            K::RecordDispatch(_) => Self::RecordDispatch,
+            K::RecordPr { .. } => Self::RecordPr,
             K::Dag(_) => Self::Dag,
         }
     }
@@ -2391,7 +2397,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 48);
+        assert_eq!(CmdTag::COUNT, 50);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

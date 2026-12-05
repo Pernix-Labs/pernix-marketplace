@@ -1,16 +1,17 @@
 //! Assignment records (R12). Records are append-only: only `end` (once), `last_pushed`
 //! and `pause` change here (R12.5).
 //!
-//! Commands: RecordBranch, RecordPush, EndAssignment, Pause, Resume.
+//! Commands: RecordBranch, RecordPush, EndAssignment, Pause, Resume, RecordDispatch, RecordPr.
 
 use pernix_model::{
-    Action, AssignmentEnd, Ci, CommandKind, EndReason, Item, Op, Pause, Role, RuleError,
-    text::{check_body, check_branch, check_reason},
+    Action, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci, CommandKind, EndReason, Item, Op,
+    Pause, Role, RuleError, Status,
+    text::{check_body, check_branch, check_reason, check_worktree_path},
 };
 
 use crate::board::{Board, Ctx, Stamp};
 use crate::body_error;
-use crate::roles::{By, primary};
+use crate::roles::{By, intern_agent, primary};
 use crate::table::{live_pr_mut, open_assignment};
 
 /// Index of the open record.
@@ -27,12 +28,19 @@ pub fn check<B: Board>(
     let _ = ctx;
     let (action, roles) = match kind {
         C::RecordBranch { .. } => (Action::RecordBranch, &[Role::AS, Role::FM][..]),
-        C::RecordPush { .. } => (Action::RecordPush, &[Role::AS, Role::FM][..]),
+        // PF13: any worker holding a role on the item pushes to its branch.
+        C::RecordPush { .. } => (
+            Action::RecordPush,
+            &[Role::AS, Role::FM, Role::RV, Role::QA][..],
+        ),
         C::EndAssignment { .. } => (Action::EndAssignment, &[Role::FM, Role::SYS][..]),
         C::Pause { .. } => (Action::Pause, &[Role::FM][..]),
         _ => (Action::Resume, &[Role::FM][..]),
     };
-    if !roles.iter().any(|r| by.roles.contains(*r)) {
+    // The QA case author holds no role of its own (R4); it pushes its case files (PF13).
+    let case_author = matches!(kind, C::RecordPush { .. })
+        && by.aref.is_some_and(|r| item.qa.case_author == Some(r));
+    if !case_author && !roles.iter().any(|r| by.roles.contains(*r)) {
         return Err(RuleError::ActorNotAllowed {
             role: primary(by.roles),
             action,
@@ -61,6 +69,111 @@ pub fn check<B: Board>(
         _ => {}
     }
     Ok(Plan(i))
+}
+
+/// The open record a `RecordDispatch` supersedes, if any.
+#[derive(Clone, Copy)]
+pub struct DispatchPlan(Option<usize>);
+
+fn allowed(by: &By<'_>, roles: &[Role], action: Action) -> Result<(), RuleError> {
+    if roles.iter().any(|r| by.roles.contains(*r)) {
+        Ok(())
+    } else {
+        Err(RuleError::ActorNotAllowed {
+            role: primary(by.roles),
+            action,
+        })
+    }
+}
+
+fn stage(item: &Item, action: Action, ok: &[Status]) -> Result<(), RuleError> {
+    if ok.contains(&item.status) {
+        Ok(())
+    } else {
+        Err(RuleError::WrongStage {
+            action,
+            status: item.status,
+        })
+    }
+}
+
+/// E5: FM or AS records a later dispatch for the item's open work.
+pub fn check_dispatch(
+    item: &Item,
+    s: &AssignmentStart,
+    by: &By<'_>,
+) -> Result<DispatchPlan, RuleError> {
+    let action = Action::RecordDispatch;
+    allowed(by, &[Role::AS, Role::FM], action)?;
+    use Status as S;
+    stage(
+        item,
+        action,
+        &[S::Specifying, S::InProgress, S::CodeReview, S::Qa, S::Pr],
+    )?;
+    check_worktree_path(&s.worktree)?;
+    if item.assignments.iter().any(|r| r.dispatch == s.dispatch) {
+        return Err(RuleError::DuplicateDispatch {
+            dispatch: s.dispatch,
+        });
+    }
+    Ok(DispatchPlan(open_assignment(item)))
+}
+
+/// Ends the open record `superseded` and opens one for `s`; assignee and status stay.
+pub fn commit_dispatch(item: &mut Item, plan: DispatchPlan, s: AssignmentStart, st: &Stamp) {
+    if let Some(rec) = plan.0.and_then(|i| item.assignments.get_mut(i)) {
+        rec.end = Some(AssignmentEnd {
+            at: st.at,
+            reason: EndReason::Superseded,
+            cause: None,
+        });
+        let index = u16::try_from(plan.0.unwrap_or_default()).unwrap_or(u16::MAX);
+        st.push(
+            item,
+            Op::AssignmentEnded {
+                index,
+                reason: EndReason::Superseded,
+            },
+        );
+    }
+    let actor = intern_agent(item, &s.actor);
+    let index = u16::try_from(item.assignments.len()).unwrap_or(u16::MAX);
+    item.assignments.push(AssignmentRecord {
+        dispatch: s.dispatch,
+        task: s.task,
+        worktree: s.worktree,
+        actor,
+        started: st.at,
+        end: None,
+        last_pushed: None,
+        pause: None,
+        worktree_fate: None,
+    });
+    st.push(item, Op::AssignmentStarted { index });
+}
+
+/// E8: AS, FM or the CI recorder links the open PR of the item's pushed branch.
+pub fn check_pr(item: &Item, by: &By<'_>) -> Result<(), RuleError> {
+    let action = Action::RecordPr;
+    allowed(by, &[Role::AS, Role::FM, Role::SYS], action)?;
+    use Status as S;
+    stage(item, action, &[S::InProgress, S::CodeReview, S::Qa, S::Pr])?;
+    if item.branch.is_none() || item.head.is_none() || item.pr.is_some() {
+        return Err(RuleError::WrongStage {
+            action,
+            status: item.status,
+        });
+    }
+    Ok(())
+}
+
+pub fn commit_pr(item: &mut Item, number: u32, st: &Stamp) {
+    let Some(head) = item.head else {
+        return;
+    };
+    item.pr = Some(crate::transition::open_pr(number, head, st.at));
+    st.push(item, Op::PrOpened { number, head });
 }
 
 pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {

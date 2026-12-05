@@ -204,7 +204,7 @@ impl Step {
                 Actor::Agent(AgentActor {
                     handle: text::parse_handle(AGENT).unwrap(),
                     agent: text::parse_agent_name("claude").unwrap(),
-                    model: text::parse_model_name("opus-5").unwrap(),
+                    model: Some(text::parse_model_name("opus-5").unwrap()),
                     foreman: false,
                 }),
                 Channel::CliTerminal,
@@ -476,7 +476,7 @@ fn foreman() -> Actor {
     Actor::Agent(AgentActor {
         handle: text::parse_handle("term_f1").unwrap(),
         agent: text::parse_agent_name("claude").unwrap(),
-        model: text::parse_model_name("opus-5").unwrap(),
+        model: Some(text::parse_model_name("opus-5").unwrap()),
         foreman: true,
     })
 }

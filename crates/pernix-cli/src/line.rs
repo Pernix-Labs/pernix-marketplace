@@ -536,7 +536,7 @@ mod tests {
         ActorView::Agent {
             handle,
             agent: "claude",
-            model: "opus",
+            model: Some("opus"),
             foreman,
         }
     }
