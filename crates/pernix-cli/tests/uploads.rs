@@ -247,7 +247,8 @@ fn doc_review_and_qa_reports_upload_first() {
             "opus-5.5",
         ],
     );
-    let head = "ab".repeat(20);
+    // PF10: the case file is in the pushed head.
+    let head = common::case_commit(&t.d, &["docs/test-cases/product/a.md"]);
     t.json(Some(A), &["item", "branch", &x, "feat/up"]);
     t.json(Some(A), &["item", "pushed", &x, &head]);
     t.json(Some(A), &["item", "move", &x, "--to", "code-review"]);

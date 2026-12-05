@@ -150,6 +150,9 @@ pub struct Plan {
     pub browser: bool,
     /// Human formatter of the final response.
     pub shape: Shape,
+    /// `qa cases --path`: each path must be in the item's pushed head (PF10), checked after
+    /// the item read with `git cat-file` in the current directory.
+    pub cases_at_head: Box<[Box<str>]>,
 }
 
 impl Plan {
@@ -192,6 +195,7 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         output: None,
         browser: false,
         shape: Shape::Applied,
+        cases_at_head: Box::new([]),
     };
     match cmd {
         Cmd::Item(i) => item(&mut p, i, global)?,
@@ -1051,11 +1055,14 @@ fn qa(p: &mut Plan, q: &cli::Qa) -> Result<(), Usage> {
     use cli::Qa as Q;
     match q {
         Q::Cases(c) => {
-            let paths = c
+            let paths: Box<[Box<str>]> = c
                 .paths
                 .iter()
                 .map(|s| check("--path", check_qa_case_path, s).map(Into::into))
                 .collect::<Result<_, _>>()?;
+            p.steps
+                .push(Step::Read(Route::new(forms::ITEM, Some(Ref::Id(c.id)))));
+            p.cases_at_head = paths.clone();
             let (file, f) = staged(p, Ref::Id(c.id), &c.path, false, "/file")?;
             let kind = CommandKind::RecordQaCases { file, paths };
             p.steps.push(command(c.id, &kind, vec![f]));

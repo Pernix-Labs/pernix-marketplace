@@ -307,6 +307,9 @@ fn every_form_happy_path_and_rejection() {
         "docs/test-cases/product/a.md",
         "docs/test-cases/product/b.md",
     );
+    // PF10: the case files are in the pushed head.
+    let head = common::case_commit(&d, &[ca, cb]);
+    w.ok(a, &["item", "pushed", &x, &head]);
     let cases = w.file("cases.md", b"a\nb\n");
     w.ok(c, &["qa", "cases", &x, &cases, "--path", ca, "--path", cb]);
     let cr = w.file("case-review.md", b"ok\n");
@@ -316,16 +319,7 @@ fn every_form_happy_path_and_rejection() {
     w.ok(
         q,
         &[
-            "qa",
-            "run",
-            &x,
-            &run,
-            "--head",
-            &sha(4),
-            "--case",
-            &pa,
-            "--case",
-            &fb,
+            "qa", "run", &x, &run, "--head", &head, "--case", &pa, "--case", &fb,
         ],
     );
     w.ok(
@@ -345,7 +339,7 @@ fn every_form_happy_path_and_rejection() {
         ],
     );
     // The assignee links the open PR with its push (E8); the move then needs no `--pr`.
-    w.ok(a, &["item", "pushed", &x, &sha(4), "--pr", "7"]);
+    w.ok(a, &["item", "pushed", &x, &head, "--pr", "7"]);
     let v = w.ok(h, &["item", "move", &x, "--to", "pr"]);
     assert_eq!(v["itemView"]["pr"]["number"], 7, "{v}");
 
@@ -1129,6 +1123,8 @@ fn qa_case_review_case_flag() {
         "docs/test-cases/feature/login.md",
         "docs/test-cases/product/a.md",
     );
+    let head = common::case_commit(&d, &[ca, cb]);
+    w.ok(a, &["item", "pushed", &x, &head]);
     let cases = w.file("cases.md", b"a\nb\n");
     w.ok(c, &["qa", "cases", &x, &cases, "--path", ca, "--path", cb]);
     let cr = w.file("case-review.md", b"ok\n");
@@ -1254,6 +1250,19 @@ fn item_show_json_equals_http() {
     w.ok(b, &args);
     w.ok(b, &["item", "move", &x, "--to", "qa"]);
     let case = "docs/test-cases/feature/login.md";
+    let head = common::case_commit(&d, &[case]);
+    // PF10: a case file missing from the pushed head is refused before any upload.
+    let early = w.file("cases-early.md", b"a\n");
+    let o = pernix(
+        &d,
+        &fakes,
+        &["qa", "cases", &x, &early, "--path", case],
+        &env_ref(&claim_env(C)),
+    );
+    assert_eq!(o.status.code(), Some(2), "{o:?}");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("not in the item's pushed head"), "{err}");
+    w.ok(a, &["item", "pushed", &x, &head]);
     let cases = w.file("cases.md", b"a\n");
     w.ok(c, &["qa", "cases", &x, &cases, "--path", case]);
     let cr = w.file("case-review.md", b"ok\n");

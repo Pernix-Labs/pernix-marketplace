@@ -101,7 +101,8 @@ Names fixed here; flag shapes in design.md.
 | `AddNote`, `EditNote`, `DeleteNote` | `pernix item note <id> <file> --lines A-B`, `--edit <note>`, `--delete <note>` |
 | `RequestChanges` | `pernix item request-changes <id> <file>` |
 | `OpenThread`, `Reply`, `ResolveThread`, `ReopenThread` | `pernix thread open <id>`, `reply\|resolve\|reopen <id> <thread>` |
-| `RecordBranch`, `RecordPush` | `pernix item branch <id> <name>`, `pernix item pushed <id> <sha>` |
+| `RecordBranch`, `RecordPush`, `RecordPr` | `pernix item branch <id> <name>`, `pernix item pushed <id> <sha> [--pr <n>]` (amended 2026-12-05, v0.0.4 e2e E8) |
+| `RecordDispatch` | `pernix item dispatched <id> --dispatch --task --worktree --handle --agent [--model]` (added 2026-12-05, v0.0.4 e2e E5) |
 | `RecordReview` | `pernix review record <id> <report>` |
 | `RecordQaCases`, `RecordCaseReview`, `RecordRun`, `WaiveCase` | `pernix qa cases\|case-review\|run\|waive <id>` |
 | `RecordCi`, `RecordConflict`, `RecordMerged`, `RecordVerdict` | `pernix pr ci\|conflict\|merged\|verdict <id>` |
@@ -179,7 +180,7 @@ Names fixed here; flag shapes in design.md.
 #### Acceptance Criteria
 
 1. WHEN any `CmdTag` row of the Command map runs THEN the CLI SHALL send exactly that `CommandKind` to `POST /api/items/{id}/commands` with fields from flags, validated by the P2 parsers (`IdemKey`, ids, `GitSha`, `ModelName`, `LineRange`, ...) before sending; parse failure SHALL be a usage error naming the flag.
-2. WHEN a command takes a report or file (`review record`, `qa cases`, `qa case-review`, `qa run`, `doc upload`, `item attach`) THEN the CLI SHALL upload the file first and reference the staged hash (composite, R3.2).
+2. WHEN a command takes a report or file (`review record`, `qa cases`, `qa case-review`, `qa run`, `doc upload`, `item attach`) THEN the CLI SHALL upload the file first and reference the staged hash (composite, R3.2). WHEN `qa cases` runs and the item has a head THEN the CLI SHALL first require every `--path` in that head (`git cat-file -e <head>:<path>` in the current directory), else exit 2 naming the path. Amended 2026-12-05 (v0.0.4 e2e PF10).
 3. WHEN `pernix doc approve <id> <doc>` runs THEN `hash` SHALL be the doc's current hash from `GET /api/items/{id}` unless `--hash` is given, and `via` SHALL be `cli` when no claim is sent, else the required `--via verbal|auto-approve` (P5 `Via` consistency); `--quote` passes through.
 
 ### Requirement 7: Threads and comments (K13, K23, K24)

@@ -202,7 +202,10 @@ Rows T1-T18 carry actors in requirements R3. Non-move commands:
 | `RequestChanges` | Spec doc: approver of that doc; custom file: any | R8.9, R16.5 |
 | `OpenThread`, `Reply`, `ReopenThread` | any (D9 ruling) | R14 |
 | `ResolveThread` | H, thread author | R14.3 |
-| `RecordBranch`, `RecordPush` | AS, FM | R12.7, T7 |
+| `RecordBranch` | AS, FM | R12.7, T7 |
+| `RecordPush` | AS, FM, RV, QA, QA case author | R12.7, T7. Amended 2026-12-05 (v0.0.4 e2e PF13, foreman ruling Q4): any worker holding a role on the item records its pushes |
+| `RecordDispatch` | AS, FM | Added 2026-12-05 (v0.0.4 e2e E5, ruling Q2 O1): Specifying to PR; ends the open record `superseded`, if any, and opens one for the new dispatch; assignee and status unchanged; `DuplicateDispatch` for a known dispatch |
+| `RecordPr` | AS, FM, SYS | Added 2026-12-05 (v0.0.4 e2e E8): In Progress to PR with branch and head, no PR yet; sets `pr` (`PrOpened`); the move to PR then needs no `pr` input |
 | `RecordReview` | AG not in implementer set | R9, R5.2 |
 | `RecordQaCases` | AG not in implementer set (becomes case author) | R10.2 |
 | `RecordCaseReview`, `RecordRun` | AG not in implementer set, not case author | R10.3, R10.4, R5.3 |
