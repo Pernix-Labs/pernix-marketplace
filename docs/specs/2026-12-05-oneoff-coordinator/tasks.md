@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-12-05T18:35:02Z
-updatedAt: 2026-12-05T19:11:43Z
+updatedAt: 2026-12-05T20:33:55Z
 approvedAt: 2026-12-05T19:11:43Z
-completedAt: null
+completedAt: 2026-12-05T20:33:55Z
 ---
 
 # Tasks: One-Off items get a coordinator
@@ -45,7 +45,7 @@ Tasks 1-2 done. Tasks 3-4 (RL5, requirements R9, design D7): disjoint write-sets
   - Gate (hard timeouts; pnpm per standards: `pnpm_config_store_dir`, `pnpm_config_cache_dir` exported into a mktemp scratch dir, `pnpm_config_verify_deps_before_run=false`, `pnpm store path` prints scratch, stat home Library/pnpm/store/v11/index.db before and after, change -> stop and report; pnpm via corepack's bin/pnpm.mjs with node 22): `node scripts/build.mjs --check` clean; `node --test tests/unit/pernix-manuals.test.mjs` green; `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs` green (CI form).
   - Acceptance: gate green; agy foreman emit size <= 24 991 B; `git diff --stat` touches only the listed Files; one commit.
 
-- [ ] 3 One-Off Auto Merge: rules, model, store, engine, CLI text, manuals, store doc
+- [x] 3 One-Off Auto Merge: rules, model, store, engine, CLI text, manuals, store doc
   - Deps: 1, 2
   - Files: crates/pernix-model/src/item.rs, crates/pernix-model/src/wire.rs, web/src/api/AutoMergeSetting.ts, crates/pernix-rules/src/fields.rs, crates/pernix-rules/src/transition.rs, crates/pernix-store/src/item_io.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/migrate.rs, crates/pernix-cli/src/cli.rs, crates/pernix-rules/tests/fields.rs, crates/pernix-rules/tests/transitions.rs, crates/pernix-rules/tests/flags.rs, crates/pernix-rules/tests/preconditions.rs, crates/pernix-store/tests/roundtrip.rs, crates/pernix-engine/tests/settings.rs, crates/pernix-engine/tests/migrate.rs, crates/pernix-cli/tests/commands.rs, src/pernix/skills/pernix/SKILL.src.md, src/pernix/agents/pernix-foreman.src.md, tests/unit/pernix-manuals.test.mjs, tests/unit/pernix-skill.test.mjs, pernix/skills/pernix/SKILL.md, pernix/opencode/skills/pernix/SKILL.md, pernix/agy/skills/pernix/SKILL.md, pernix/agents/pernix-foreman.md, pernix/opencode/agents/pernix-foreman.md, pernix/agy/agents/pernix-foreman.md, docs/architecture/store.md
   - Agent: any
@@ -64,7 +64,7 @@ Tasks 1-2 done. Tasks 3-4 (RL5, requirements R9, design D7): disjoint write-sets
   - Gate (task 1 Rust rules plus task 2 node rules: under `caffeinate -i -s`, hard timeouts, scratch HOME, explicit `unset CLAUDE_CONFIG_DIR` and ORCA_* lines, pnpm scratch store and cache with the home index.db stat check, node 22): `cargo clean -p pernix-model -p pernix-rules -p pernix-store -p pernix-engine -p pernix-cli`, then `cargo build -p pernix-orca --features fake --bin fake-orca`, `cargo build -p pernix-store --features fake --bins`, `cargo build -p pernix-cli --bin pernix`; `cargo test -p pernix-model --features ts`, `cargo test -p pernix-rules`, `cargo test -p pernix-store`, `cargo test -p pernix-engine`, `cargo test -p pernix-cli`; `cargo fmt --all --check` exit 0; `cargo clippy -p pernix-model -p pernix-rules -p pernix-store -p pernix-engine -p pernix-cli --all-targets -- -D warnings`; `node scripts/build.mjs --check` clean; `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs` green.
   - Acceptance: gate green; step 1 tests failed before the code change and pass after; agy foreman emit size <= its size before the task; `git diff --stat` touches only the listed Files; one commit.
 
-- [ ] 4 One-Off Auto Merge: web control, form and fake daemon
+- [x] 4 One-Off Auto Merge: web control, form and fake daemon
   - Files: web/src/item/Details.tsx, web/src/form/SidePanels.tsx, web/src/form/state.ts, web/src/system/AutoMergeDefault.tsx, web/e2e/fake/server.ts, web/src/item/approvals.test.tsx, web/src/form/state.test.ts, web/src/system/AutoMergeDefault.test.tsx, web/e2e/approvals.spec.ts
   - Agent: any
   - Verify: standard

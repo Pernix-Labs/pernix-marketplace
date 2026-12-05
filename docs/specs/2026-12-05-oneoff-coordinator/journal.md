@@ -39,3 +39,6 @@ run: run_393bf5336150
 - 2026-12-05T19:56:40Z rework-minted — coord 3 round 1, task task_8353f918cced
 - 2026-12-05T19:58:22Z worker_done — coord 3, sha 426e79c6, rework 1: routes.rs null autoMerge, settings.spec biome format
 - 2026-12-05T19:58:22Z verify-minted — coord 3 round 2, task task_f826222d3af1
+- 2026-12-05T20:31:20Z verdict — coord 3 APPROVE
+- 2026-12-05T20:32:41Z note — independent review of R9 diff: no blocking; should-fix byte pin in item_show_json_equals_http + stale Spec-only comments -> rework task_e042440977ac
+- 2026-12-05T20:33:59Z closeout — R9 amendment: dab003cc
