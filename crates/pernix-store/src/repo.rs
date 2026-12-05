@@ -1,8 +1,9 @@
 //! `Repo`: open, store lock, intents, recovery, foreign scan, save, commit, due times,
 //! fetch/merge/push folding (R6-R13, D2, D3, D11, D15, D16).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
+use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -94,6 +95,11 @@ pub struct Repo {
     machine: Machine,
     /// `pernix.machine` is set (valid or not), so `ensure_machine` leaves it alone.
     machine_set: bool,
+    /// `pernix.machineBy=default`: Pernix's pick, not yet used by a write, so the uniqueness
+    /// check may still replace it (2026-12-05 ruling O1).
+    machine_open: bool,
+    /// A fetch succeeded since open, so `refs/remotes/origin/pernix` is current enough to check.
+    fetched: bool,
 }
 
 /// Attachment bytes staged by `Repo::stage`; feeds `NewAttachment`.
@@ -166,13 +172,15 @@ impl Opening {
         if self.machine_set {
             return Ok(());
         }
-        self.set_machine(&default_machine(seed)?)
+        let m = default_machine(seed)?;
+        write_machine(&self.git, &self.paths.main, &m, BY_DEFAULT)?;
+        (self.machine, self.machine_set) = (Some(m), true);
+        Ok(())
     }
 
     /// Sets `pernix.machine`, as `Repo::set_machine` (R5.3).
     pub fn set_machine(&mut self, m: &MachineName) -> Result<(), StoreError> {
-        let args = ["config", "--local", "pernix.machine", m.as_str()];
-        self.git.run(GitOp::Config, &self.paths.main, &args)?;
+        write_machine(&self.git, &self.paths.main, m, BY_HUMAN)?;
         (self.machine, self.machine_set) = (Some(*m), true);
         Ok(())
     }
@@ -192,7 +200,15 @@ impl Opening {
             Err(e) => (None, Some(e)),
         };
         match self.finish_tip(tip, own_logins, policy, now) {
-            Ok((repo, reports)) => Ok((repo, reports, fetch_err)),
+            Ok((mut repo, mut reports)) => {
+                if fetch_err.is_none() {
+                    repo.fetched = true;
+                    if let Err(e) = repo.check_machine() {
+                        reports.push(e);
+                    }
+                }
+                Ok((repo, reports, fetch_err))
+            }
             Err(e) => Err((e, fetch_err)),
         }
     }
@@ -334,6 +350,7 @@ impl Repo {
             None
         };
         let (machine, machine_set) = read_machine(&git, &paths.main, &mut reports)?;
+        let machine_open = machine_set && read_machine_by(&git, &paths.main)? == BY_DEFAULT;
         let mut repo = Self {
             git,
             paths,
@@ -362,6 +379,8 @@ impl Repo {
             reports: Vec::new(),
             machine,
             machine_set,
+            machine_open,
+            fetched: false,
         };
         repo.count_ahead();
         if repo.ahead > 0 {
@@ -405,19 +424,62 @@ impl Repo {
     }
 
     /// Writes the default `<os>-<4 hex>` name from `seed` when `pernix.machine` is unset
-    /// (R5.5). Never reads hostname, user name or home path.
+    /// (R5.5), then checks it against the remote data branch if a fetch succeeded. Never reads
+    /// hostname, user name or home path.
     pub fn ensure_machine(&mut self, seed: [u8; 2]) -> Result<(), StoreError> {
         if self.machine_set {
             return Ok(());
         }
-        self.set_machine(&default_machine(seed)?)
+        let m = default_machine(seed)?;
+        write_machine(&self.git, &self.paths.main, &m, BY_DEFAULT)?;
+        (self.machine, self.machine_set, self.machine_open) = (Machine(Some(m)), true, true);
+        self.check_machine()
     }
 
-    /// Sets `pernix.machine`; later writes carry it (R5.6). Earlier writes keep theirs.
+    /// Sets `pernix.machine` as the human's choice, never replaced; later writes carry it
+    /// (R5.6). Earlier writes keep theirs.
     pub fn set_machine(&mut self, m: &MachineName) -> Result<(), StoreError> {
-        let args = ["config", "--local", "pernix.machine", m.as_str()];
+        write_machine(&self.git, &self.paths.main, m, BY_HUMAN)?;
+        (self.machine, self.machine_set, self.machine_open) = (Machine(Some(*m)), true, false);
+        Ok(())
+    }
+
+    /// Replaces an unchecked default name that an `item.md` on the last fetched remote data
+    /// branch already records (R5.5, 2026-12-05 ruling O1). Local git only.
+    fn check_machine(&mut self) -> Result<(), StoreError> {
+        let (true, true, Some(m)) = (self.machine_open, self.fetched, self.machine.0) else {
+            return Ok(());
+        };
+        let Some(tip) = self.remote_tip.as_deref() else {
+            return Ok(()); // the remote has no data branch: every name is free
+        };
+        let taken = taken_machines(&self.git, &self.paths.data, tip)?;
+        if !taken.contains(m.as_str()) {
+            return Ok(());
+        }
+        let s = RandomState::new();
+        let mut n = 0u64;
+        let new = free_machine(&taken, || {
+            n += 1;
+            s.hash_one(n)
+        })?;
+        write_machine(&self.git, &self.paths.main, &new, BY_DEFAULT)?;
+        self.machine = Machine(Some(new));
+        Ok(())
+    }
+
+    /// Before an `item.md` write: a last check of an unchecked default, then it is kept for
+    /// good. No network: an unreadable remote leaves the name as it is (2026-12-05 ruling O1).
+    fn keep_machine(&mut self) -> Result<(), StoreError> {
+        if !self.machine_open {
+            return Ok(());
+        }
+        if let Err(e) = self.check_machine() {
+            self.reports.push(e);
+        }
+        let args = ["config", "--local", MACHINE_BY, BY_KEPT];
         self.git.run(GitOp::Config, &self.paths.main, &args)?;
-        (self.machine, self.machine_set) = (Machine(Some(*m)), true);
+        self.machine_open = false;
         Ok(())
     }
 
@@ -469,6 +531,7 @@ impl Repo {
     pub fn create(&mut self, item: &Item, now: Millis) -> Result<(), StoreError> {
         self.writable()?;
         item_io::check_md(item, &mut self.buf)?;
+        self.keep_machine()?;
         let rel = item_dir(&self.login, item.id);
         let dir = self.paths.data.join(&rel);
         let staging = self.staging();
@@ -493,6 +556,7 @@ impl Repo {
             return Err(StoreError::Sealed { item: item.id }); // before the intent (R12.3)
         }
         item_io::check_md(item, &mut self.buf)?;
+        self.keep_machine()?;
         let cached = match self.persisted.remove(&item.id) {
             Some((l, p)) if l == login => Some(p),
             _ => None,
@@ -812,11 +876,17 @@ impl Repo {
     pub fn merge_fetched(&mut self, r: FetchResult, now: Millis) -> Result<Outcome, StoreError> {
         self.due.fetch = Millis(now.0.saturating_add(FETCH_DELAY));
         let Some(theirs) = r.0? else {
+            self.fetched = true; // no remote data branch: nothing to check against
             return Ok(Outcome::default());
         };
         self.writable()?;
         self.remote_tip = Some(theirs.clone());
-        self.merge_in(&theirs, now)
+        let mut out = self.merge_in(&theirs, now)?;
+        self.fetched = true;
+        if let Err(e) = self.check_machine() {
+            out.reports.push(e);
+        }
+        Ok(out)
     }
 
     /// Commit pending, foreign scan, store-side merge of `theirs`, worktree fast-forward.
@@ -1506,17 +1576,93 @@ fn os_path(b: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(b).into_owned())
 }
 
-/// Default `<os>-<4 hex>` machine name from `seed` (R5.5).
-fn default_machine(seed: [u8; 2]) -> Result<MachineName, StoreError> {
-    let os = if cfg!(target_os = "macos") {
+/// `pernix.machineBy`: how `pernix.machine` was chosen (2026-12-05 ruling O1). Unset on
+/// clones from before the ruling, which may have written: treated as kept.
+const MACHINE_BY: &str = "pernix.machineBy";
+/// Pernix's default, not yet used by a write: the uniqueness check may replace it.
+const BY_DEFAULT: &str = "default";
+/// Pernix's default, used by a write: never changes.
+const BY_KEPT: &str = "kept";
+/// Set by the human (`pernix repo login --machine`): never changes.
+const BY_HUMAN: &str = "human";
+/// 4-hex tries before the 8-hex suffix, and 8-hex tries before giving up (R5.5).
+const NAME_TRIES: u64 = 8;
+
+fn os_short() -> &'static str {
+    if cfg!(target_os = "macos") {
         "mac"
     } else if cfg!(target_os = "windows") {
         "win"
     } else {
         "linux"
-    };
-    let name = format!("{os}-{:02x}{:02x}", seed[0], seed[1]);
+    }
+}
+
+/// Default `<os>-<4 hex>` machine name from `seed` (R5.5).
+fn default_machine(seed: [u8; 2]) -> Result<MachineName, StoreError> {
+    let name = format!("{}-{:02x}{:02x}", os_short(), seed[0], seed[1]);
     parse_machine_name(&name).map_err(|_| StoreError::MachineInvalid)
+}
+
+/// A random default name not in `taken`: 8 tries of `<os>-<4 hex>`, then 8 of `<os>-<8 hex>`.
+fn free_machine(
+    taken: &HashSet<String>,
+    mut rand: impl FnMut() -> u64,
+) -> Result<MachineName, StoreError> {
+    (0..2 * NAME_TRIES)
+        .map(|i| match i < NAME_TRIES {
+            true => format!("{}-{:04x}", os_short(), rand() as u16),
+            false => format!("{}-{:08x}", os_short(), rand() as u32),
+        })
+        .find(|n| !taken.contains(n))
+        .and_then(|n| parse_machine_name(&n).ok())
+        .ok_or(StoreError::MachineInvalid)
+}
+
+/// Machine names the `item.md` files at `tip` record (DS12 LWW unit marker).
+fn taken_machines(git: &Git, data: &Path, tip: &str) -> Result<HashSet<String>, StoreError> {
+    let args = [
+        "grep",
+        "-h",
+        "-I",
+        "-e",
+        "^machine: ",
+        tip,
+        "--",
+        "*item.md",
+    ];
+    let out = match git.run(GitOp::Merge, data, &args) {
+        Err(StoreError::Git { code: Some(1), .. }) => return Ok(HashSet::new()),
+        r => r?,
+    };
+    Ok(String::from_utf8_lossy(&out)
+        .lines()
+        .filter_map(|l| l.strip_prefix("machine: "))
+        .map(|n| n.trim_end().to_owned())
+        .collect())
+}
+
+/// Writes `pernix.machine` and how it was chosen.
+fn write_machine(git: &Git, dir: &Path, m: &MachineName, by: &str) -> Result<(), StoreError> {
+    git.run(
+        GitOp::Config,
+        dir,
+        &["config", "--local", "pernix.machine", m.as_str()],
+    )?;
+    git.run(GitOp::Config, dir, &["config", "--local", MACHINE_BY, by])?;
+    Ok(())
+}
+
+/// `pernix.machineBy`, empty when unset.
+fn read_machine_by(git: &Git, dir: &Path) -> Result<String, StoreError> {
+    match git.run(
+        GitOp::Config,
+        dir,
+        &["config", "--local", "--get", MACHINE_BY],
+    ) {
+        Err(StoreError::Git { code: Some(1), .. }) => Ok(String::new()),
+        r => Ok(text(&r?)),
+    }
 }
 
 /// `git config --local pernix.machine` -> (name, set). Invalid -> `None` + `MachineInvalid`
@@ -1749,5 +1895,22 @@ mod tests {
         assert_ne!(repo.head, before);
         assert!(!repo.pending);
         assert_eq!(out.reports.len(), 1, "{out:?}");
+    }
+
+    /// 8 taken 4-hex picks, then the longer `<os>-<8 hex>` suffix (2026-12-05 ruling O1).
+    #[test]
+    fn free_machine_tries_short_names_then_a_longer_suffix() {
+        let os = os_short();
+        let taken: HashSet<String> = [format!("{os}-0001")].into();
+        let mut calls = 0;
+        let n = free_machine(&taken, || {
+            calls += 1;
+            1
+        })
+        .unwrap();
+        assert_eq!(n.as_str(), format!("{os}-00000001"));
+        assert_eq!(calls, NAME_TRIES + 1);
+        let free = free_machine(&taken, || 0xbeef).unwrap();
+        assert_eq!(free.as_str(), format!("{os}-beef"));
     }
 }

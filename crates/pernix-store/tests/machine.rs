@@ -169,3 +169,173 @@ fn set_applies_to_later_writes_only() {
         .unwrap();
     assert!(md(&repo, &b).contains("\nmachine: linux-09bc\n---\n"));
 }
+
+/// Pushes allowed: clone A puts its items on the shared branch.
+struct Push;
+impl PushPolicy for Push {
+    fn allows(&self, _r: &RemoteInfo<'_>) -> bool {
+        true
+    }
+}
+
+fn open_push(s: &Scratch, main: &Path) -> Repo {
+    let (clear, set) = s.env();
+    let o = RepoOpts {
+        path: main,
+        login: Some("alice"),
+        own_logins: &[],
+        policy: &Push,
+        git: GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+            credential_filter: false,
+        },
+        crash_at: None,
+    };
+    Repo::open(&o, Millis(0)).unwrap().0
+}
+
+/// The name `ensure_machine([0x7f, 0x3a])` picks on this OS.
+fn taken() -> String {
+    format!("{}-7f3a", os())
+}
+
+/// Bare remote whose `pernix` branch holds item 1 written by machine `taken()`; then clone B,
+/// opened, bound to alice like A (the same human on a second machine). `reachable: false`
+/// points B's `origin` at a missing remote before it opens.
+fn shared(s: &Scratch, reachable: bool) -> (PathBuf, PathBuf, Repo) {
+    let bare = s.bare("remote.git");
+    let a_main = s.repo("a");
+    s.ok(
+        &a_main,
+        &["remote", "add", "origin", bare.to_str().unwrap()],
+    );
+    s.ok(&a_main, &["push", "-q", "origin", "main"]);
+    let mut a = open_push(s, &a_main);
+    a.set_machine(&parse_machine_name(&taken()).unwrap())
+        .unwrap();
+    a.create(&item(1), Millis(1)).unwrap();
+    a.sync(Millis(2)).unwrap();
+    drop(a);
+    let b_main = s.clone(&bare, "b");
+    if !reachable {
+        let gone = s.root.join("gone.git");
+        s.ok(
+            &b_main,
+            &["remote", "set-url", "origin", gone.to_str().unwrap()],
+        );
+    }
+    let b = open_push(s, &b_main);
+    (bare, b_main, b)
+}
+
+fn fetch(repo: &mut Repo) -> Result<(), StoreError> {
+    let job = repo.fetch_job().unwrap();
+    repo.merge_fetched(job.run(), Millis(5)).map(|_| ())
+}
+
+fn machine_by(main: &Path) -> Option<String> {
+    config(main)
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("machineBy = ").map(str::to_owned))
+}
+
+/// 2026-12-05 ruling O1: a default name another clone wrote on the shared branch is replaced
+/// before this clone's first write.
+#[test]
+fn taken_default_is_replaced_before_first_write() {
+    let s = Scratch::new();
+    let (_bare, b_main, mut b) = shared(&s, true);
+    b.ensure_machine([0x7f, 0x3a]).unwrap();
+    fetch(&mut b).unwrap();
+    let it = item(2);
+    b.create(&it, Millis(10)).unwrap();
+    let name = b.machine().unwrap();
+    let name = name.as_str();
+    assert_ne!(name, taken());
+    assert!(default_shaped(name), "{name}");
+    assert!(md(&b, &it).contains(&format!("\nmachine: {name}\n---\n")));
+    assert!(config(&b_main).contains(&format!("machine = {name}")));
+}
+
+#[test]
+fn free_default_is_kept() {
+    let s = Scratch::new();
+    let (_bare, b_main, mut b) = shared(&s, true);
+    b.ensure_machine([0x01, 0x02]).unwrap();
+    fetch(&mut b).unwrap();
+    let it = item(2);
+    b.create(&it, Millis(10)).unwrap();
+    let want = format!("{}-0102", os());
+    assert_eq!(b.machine().unwrap().as_str(), want);
+    assert!(md(&b, &it).contains(&format!("\nmachine: {want}\n---\n")));
+    assert_eq!(machine_by(&b_main).as_deref(), Some("kept"));
+}
+
+/// `pernix repo login --machine` sets it: never replaced, even when another clone has it.
+#[test]
+fn human_name_is_never_changed() {
+    let s = Scratch::new();
+    let (_bare, b_main, mut b) = shared(&s, true);
+    b.set_machine(&parse_machine_name(&taken()).unwrap())
+        .unwrap();
+    b.ensure_machine([1, 2]).unwrap();
+    fetch(&mut b).unwrap();
+    b.create(&item(2), Millis(10)).unwrap();
+    assert_eq!(b.machine().unwrap().as_str(), taken());
+    assert_eq!(machine_by(&b_main).as_deref(), Some("human"));
+    drop(b);
+    let mut b = open_push(&s, &b_main);
+    fetch(&mut b).unwrap();
+    b.create(&item(3), Millis(20)).unwrap();
+    assert_eq!(b.machine().unwrap().as_str(), taken());
+}
+
+/// Remote unreadable at the first write: the write goes ahead with the default, and from then
+/// on the name never changes, across fetches and restarts.
+#[test]
+fn name_never_changes_after_first_write() {
+    let s = Scratch::new();
+    let (bare, b_main, mut b) = shared(&s, false);
+    b.ensure_machine([0x7f, 0x3a]).unwrap();
+    assert!(fetch(&mut b).is_err());
+    b.create(&item(2), Millis(10)).unwrap(); // not blocked
+    assert_eq!(b.machine().unwrap().as_str(), taken());
+    s.ok(
+        &b_main,
+        &["remote", "set-url", "origin", bare.to_str().unwrap()],
+    );
+    fetch(&mut b).unwrap();
+    b.create(&item(3), Millis(20)).unwrap();
+    assert_eq!(b.machine().unwrap().as_str(), taken());
+    drop(b);
+    let mut b = open_push(&s, &b_main);
+    fetch(&mut b).unwrap();
+    b.create(&item(4), Millis(30)).unwrap();
+    assert_eq!(b.machine().unwrap().as_str(), taken());
+}
+
+/// Remote unreadable before any write: the default stays, marked unchecked across a restart,
+/// and the next readable fetch replaces it before the first write.
+#[test]
+fn unreadable_remote_keeps_default_and_retries() {
+    let s = Scratch::new();
+    let (bare, b_main, mut b) = shared(&s, false);
+    b.ensure_machine([0x7f, 0x3a]).unwrap();
+    assert!(fetch(&mut b).is_err());
+    assert_eq!(b.machine().unwrap().as_str(), taken());
+    assert_eq!(machine_by(&b_main).as_deref(), Some("default"));
+    drop(b);
+    s.ok(
+        &b_main,
+        &["remote", "set-url", "origin", bare.to_str().unwrap()],
+    );
+    let mut b = open_push(&s, &b_main);
+    fetch(&mut b).unwrap();
+    let name = b.machine().unwrap();
+    assert_ne!(name.as_str(), taken());
+    let it = item(2);
+    b.create(&it, Millis(10)).unwrap();
+    assert!(md(&b, &it).contains(&format!("\nmachine: {}\n---\n", name.as_str())));
+}
