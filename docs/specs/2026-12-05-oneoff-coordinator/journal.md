@@ -1,0 +1,44 @@
+# Journal: 2026-12-05-oneoff-coordinator
+run: run_393bf5336150
+
+- 2026-12-05T18:24:16Z run-created — run_393bf5336150
+- 2026-12-05T18:24:16Z supervised — task task_30012114ea6c dispatch ctx_f3cc73ca81e0
+- 2026-12-05T18:27:47Z gate — ask gate_70b03b803a83 on task_c5c150c0567c (status completed): approve requirements + Q1-Q4
+- 2026-12-05T18:28:19Z gate — requirements approve (foreman): Q1 O1, Q2 O2, Q3 O1, Q4 assignee-start.md + spec-engine.md + supersede note
+- 2026-12-05T18:34:05Z gate — ask gate_c37ba7535dcd on task_29d24e61fc9f (status completed): approve design
+- 2026-12-05T18:34:22Z gate — design approve (foreman): foreman manual edits net-neutral
+- 2026-12-05T18:35:21Z gate — ask on task_c94172855603 (status completed): approve tasks
+- 2026-12-05T18:35:43Z gate — tasks approve (foreman)
+- 2026-12-05T18:35:44Z dag-materialized — 2 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_393bf5336150/dag-map.json)
+- 2026-12-05T18:37:22Z note — task 2: agy foreman +138 B after D3; C ruled trim wording in unedited lines (net-neutral per foreman), no cap raise
+- 2026-12-05T18:40:49Z worker_done — coord 1, sha 3334531, prompt split + tests; T5 and pre-report T9 run as FM in walk test
+- 2026-12-05T18:40:49Z verify-minted — coord 1 round 1, task task_ad9bb889fbad
+- 2026-12-05T18:42:13Z worker_done — coord 2, sha 2efea9ec, manuals + E6 run:<C run>; agy foreman 24968 B
+- 2026-12-05T18:42:13Z verify-minted — coord 2 round 1, task task_16d2a1d32a32
+- 2026-12-05T18:43:28Z verdict — coord 1 APPROVE
+- 2026-12-05T18:45:07Z verdict — coord 2 APPROVE
+- 2026-12-05T18:46:24Z closeout — 270d711e
+- 2026-12-05T18:47:50Z note — independent review: no blocking; should-fix One-Off worker_done routing in coordinator Wakes -> rework task_6ca317f75984; nits accepted (size cap blocks restoring question-tool names)
+- 2026-12-05T18:51:09Z note — review rework 51a7090e + e7abd9a5 (route only One-Off impl worker_done to ## One-Off); rebased on origin/main 08ac3216
+- 2026-12-05T18:51:36Z gate — ask gate_45aaf1be44b1 on task_e870aef535ad (status completed): PR #76 verdict
+- 2026-12-05T19:06:26Z note — FOREMAN msg_428279964c19: human ruling 2026-12-05 replaces Q3 O1/NG2: One-Offs follow Auto Merge (auto_merge_resolved, SetAutoMerge); revision route for requirements, design, tasks in PR #76
+- 2026-12-05T19:11:26Z gate — ask on task_2ed41c90da26 (status completed): approve R9 amendment of requirements, design, tasks
+- 2026-12-05T19:11:43Z gate — R9 amendment approve (foreman): (a) legacy One-Off false loads unset, (b) EditType keeps value
+- 2026-12-05T19:11:52Z dag-materialized — 2 created, 0 replaced, 0 orphaned, 2 unchanged (map: .claude/orca-spec/runs/run_393bf5336150/dag-map.json)
+- 2026-12-05T19:24:50Z worker_done — coord 4, sha 230a8570, web One-Off Auto Merge; 6 extra test files updated (old One-Off pins)
+- 2026-12-05T19:24:51Z verify-minted — coord 4 round 1, task task_c1286ee6bc86
+- 2026-12-05T19:32:50Z rework-minted — coord 4 round 1, task task_48558c74de88
+- 2026-12-05T19:38:17Z worker_done — coord 4, sha 6c970791, rework 1: X12 text 'Items set to Use default', size caps met
+- 2026-12-05T19:38:18Z verify-minted — coord 4 round 2, task task_0d4b42026865
+- 2026-12-05T19:43:16Z note — task 3 57dc3971 blocked: battery 29%, gate partly run; ask msg_7b1e03011122 power-connected or ci-gate
+- 2026-12-05T19:43:37Z gate — power blocker: foreman ci-gate (Build pipeline gates remaining suites; verifiers read CI)
+- 2026-12-05T19:44:32Z worker_done — coord 3, sha 57dc3971, partial local gate; CI run 47561265372 gates the rest (foreman ci-gate)
+- 2026-12-05T19:44:33Z verify-minted — coord 3 round 1, task task_dbfa4dd2eacc
+- 2026-12-05T19:45:55Z verdict — coord 4 APPROVE
+- 2026-12-05T19:56:40Z note — task 3 extra files deps.rs, daemon world.rs, routes.rs ratified (C reply msg_9891062fe365); CI 47561265372 red: routes.rs autoMerge false (task 3), settings.spec.ts biome format (task 4), windows spec_event race (pre-existing?)
+- 2026-12-05T19:56:40Z rework-minted — coord 3 round 1, task task_8353f918cced
+- 2026-12-05T19:58:22Z worker_done — coord 3, sha 426e79c6, rework 1: routes.rs null autoMerge, settings.spec biome format
+- 2026-12-05T19:58:22Z verify-minted — coord 3 round 2, task task_f826222d3af1
+- 2026-12-05T20:31:20Z verdict — coord 3 APPROVE
+- 2026-12-05T20:32:41Z note — independent review of R9 diff: no blocking; should-fix byte pin in item_show_json_equals_http + stale Spec-only comments -> rework task_e042440977ac
+- 2026-12-05T20:33:59Z closeout — R9 amendment: dab003cc

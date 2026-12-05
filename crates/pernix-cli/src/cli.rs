@@ -503,7 +503,7 @@ pub enum LimitSet {
 
 #[derive(Debug, Subcommand)]
 pub enum Settings {
-    /// Auto Merge default of Spec items set to Use default; on or off sets it (human only).
+    /// Auto Merge default of Spec and One-Off items set to Use default; on or off sets it (human only).
     /// GET|PUT /api/settings/auto-merge
     AutoMerge {
         #[arg(value_parser = on_off)]

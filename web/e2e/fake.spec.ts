@@ -977,8 +977,9 @@ test("mark-read route: 200, never back, 400 upTo, 404", async ({ fake }) => {
     v.threads[0].unread,
     ...v.threads[0].posts.map((p) => p.unread),
   ];
-  expect(await get()).toEqual(fx.unread);
-  expect(await get()).toEqual(fx.unread);
+  const resolved = { ...fx.unread, autoMergeSetting: { own: false, default: false } };
+  expect(await get()).toEqual(resolved);
+  expect(await get()).toEqual(resolved);
   expect(unreadOf(fx.unread)).toEqual([true, false, true, true]);
   const mark = (upTo: string) => ({ item: fx.UNREAD, thread: t1.id, upTo });
   expect(await markRead(fake, cookie, fx.UNREAD, t1.id, { upTo: p2.id })).toEqual({
@@ -1130,7 +1131,7 @@ test("auto-approve default: GET, PUT sets it and unset Spec views resolve agains
   expect(await refused.json()).toEqual(fx.autoApproveHumanOnly.body);
 });
 
-test("auto-merge default: GET, PUT sets it and Spec views resolve against it, bad body 400", async ({
+test("auto-merge default: GET, PUT sets it and Spec and One-Off views resolve against it, bad body 400", async ({
   fake,
 }) => {
   const cookie = await session(fake);
@@ -1148,7 +1149,10 @@ test("auto-merge default: GET, PUT sets it and Spec views resolve against it, ba
   const v = (await (await get(fake, cookie, spec.id)).json()) as ItemView;
   expect(v).toMatchObject({ autoMerge: true, autoMergeSetting: { own: null, default: true } });
   const oneOff = (await (await get(fake, cookie, fx.ONE_OFF)).json()) as ItemView;
-  expect(oneOff.autoMergeSetting).toBeUndefined();
+  expect(oneOff).toMatchObject({
+    autoMerge: false,
+    autoMergeSetting: { own: false, default: true },
+  });
   const bad = await put(JSON.stringify({ on: "yes" }));
   expect(bad.status).toBe(400);
   expect(await bad.json()).toMatchObject({ detail: { "bad-request": { field: "on" } } });

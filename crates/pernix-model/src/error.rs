@@ -126,7 +126,7 @@ pub enum RuleError {
     UnknownCase,
     /// Waiver for a case that passed (R10.7).
     CasePassed,
-    /// Spec-only command on a One-Off: doc commands, Auto Approve, Auto Merge (R2.1).
+    /// Spec-only command on a One-Off: doc commands, Auto Approve (R2.1).
     SpecOnly {
         action: Action,
     },

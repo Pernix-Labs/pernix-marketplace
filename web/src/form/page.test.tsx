@@ -141,7 +141,7 @@ test("N4: description placeholder (06.4)", () =>
   ));
 
 describe("create", () => {
-  test("One-Off: header, main and side panels, no Approvals", () => {
+  test("One-Off: header, main and side panels, Approvals with Auto Merge only (R9.8)", () => {
     const html = create();
     expect(html).toContain("New item</h1>");
     expect(html).toContain("Create item");
@@ -150,7 +150,9 @@ describe("create", () => {
     for (const p of ["Where", "Who works on it", "Dependencies", "Stages"])
       expect(html).toContain(p);
     expect(html).toContain("Skip Code Review");
-    expect(html).not.toContain("Approvals");
+    expect(html).toContain("Approvals");
+    expect(html).toContain('data-field="autoMerge"');
+    expect(html).not.toContain('data-field="autoApprove"');
     expect(html).not.toContain("Assignee");
   });
 

@@ -1111,11 +1111,10 @@ fn outcome_without_terminal_move_refused() {
     refused(&rec, "outcome");
 }
 
-/// Review F5 (foreman ruling): a One-Off always writes `autoMerge: false` as before the
-/// tri-state (created, type-edited to One-Off, migrated), so an older daemon reads it; only a
-/// Spec without its own value writes no key. Each loads as before.
+/// R9.4-R9.6: a One-Off stores Auto Merge as a Spec does: created, type-edited or migrated
+/// without an own value it writes no key and loads unset; an explicit value is written and kept.
 #[test]
-fn one_off_writes_auto_merge_false() {
+fn one_off_stores_auto_merge_as_spec() {
     let mut w = world();
     let create = |w: &mut World, k: &str, ty: ItemType, auto_merge: Option<bool>| {
         let c = CreateItem {
@@ -1172,23 +1171,19 @@ fn one_off_writes_auto_merge_false() {
     let md = |w: &World, id| std::fs::read_to_string(w.dir(id).unwrap().join("item.md")).unwrap();
     for (what, id) in [
         ("new", new),
-        ("asked on", asked_on),
         ("type-edited", edited),
         ("migrated", migrated),
+        ("unset spec", unset_spec),
     ] {
-        assert!(
-            md(&w, id).contains("\nautoMerge: false\n"),
-            "{what}: {}",
-            md(&w, id)
-        );
-        assert_eq!(w.load(id).auto_merge, Some(false), "{what}");
+        assert!(!md(&w, id).contains("autoMerge"), "{what}: {}", md(&w, id));
+        assert_eq!(w.load(id).auto_merge, None, "{what}");
     }
     assert!(
-        !md(&w, unset_spec).contains("autoMerge"),
+        md(&w, asked_on).contains("\nautoMerge: true\n"),
         "{}",
-        md(&w, unset_spec)
+        md(&w, asked_on)
     );
-    assert_eq!(w.load(unset_spec).auto_merge, None);
+    assert_eq!(w.load(asked_on).auto_merge, Some(true));
 }
 
 // ---- project-store task 4: `Core::project_migrate` (D10) ----
@@ -1512,16 +1507,15 @@ fn migrate_stores_no_own_auto_values() {
             .find(|(p, _)| p.ends_with(&suffix))
             .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
             .expect("item.md");
+        assert!(!md.contains("autoMerge"), "{md}");
         if spec {
             assert!(!md.contains("autoApprove"), "{md}");
-            assert!(!md.contains("autoMerge"), "{md}");
             assert_eq!((item.auto_approve, item.auto_merge), (None, None));
         } else {
             assert!(md.contains("autoApprove: []\n"), "{md}");
-            assert!(md.contains("autoMerge: false\n"), "{md}");
             assert_eq!(
                 (item.auto_approve, item.auto_merge),
-                (Some(DocSet::NONE), Some(false))
+                (Some(DocSet::NONE), None)
             );
         }
         assert_eq!(item.auto_approve_resolved(false), DocSet::NONE);

@@ -382,7 +382,7 @@ fn default_change_logged_and_stamped() {
     assert_eq!(history_len(&mut core, id), before, "no item history");
 }
 
-/// R3.1, R3.2: `autoMerge` = own ?? default on Spec items, false on One-Off, on every
+/// R3.1, R9.1, R9.7: `autoMerge` = own ?? default on Spec and One-Off items, on every
 /// listener; the UI listener alone carries own value and default.
 #[test]
 fn resolved_read_every_combination() {
@@ -398,12 +398,12 @@ fn resolved_read_every_combination() {
         core.set_auto_merge_default(default, &Actor::Human, Channel::Ui)
             .unwrap();
         for &(ty, own, id) in &items {
-            let want = ty == ItemType::Spec && own.unwrap_or(default);
+            let want = own.unwrap_or(default);
             for ch in [Channel::Ui, Channel::CliHuman, Channel::CliTerminal] {
                 let v = view(&mut core, id, ch);
                 assert_eq!(v["autoMerge"], want, "{ty:?} {own:?} {default} {ch:?}");
                 let setting = &v["autoMergeSetting"];
-                if ch == Channel::Ui && ty == ItemType::Spec {
+                if ch == Channel::Ui {
                     assert_eq!(
                         *setting,
                         serde_json::json!({"own": own, "default": default})

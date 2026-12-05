@@ -156,7 +156,7 @@ fn worker_start_argv_from_matrix() {
     let prompt = std::fs::read_to_string(orca.parent().unwrap().join("fake-orca.spec")).unwrap();
     assert!(
         prompt.starts_with(&format!(
-            "You are the assignee of Pernix item {id} (one-off): Argv check\n"
+            "You are the coordinator (assignee) of Pernix One-Off item {id}: Argv check\n"
         )),
         "{prompt}"
     );

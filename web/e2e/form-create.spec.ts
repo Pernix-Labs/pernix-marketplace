@@ -323,7 +323,13 @@ test.describe("07 states", () => {
     ).toBeVisible();
     for (const h of ["Where", "Who works on it", "Dependencies", "Stages"])
       await expect(page.getByRole("heading", { level: 2, name: h })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "Approvals" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 2, name: "Approvals" })).toBeVisible();
+    await expect(page.getByRole("radiogroup", { name: "Auto Approve" })).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("radiogroup", { name: "Auto Merge" })
+        .getByRole("radio", { name: "Use default (currently Off)" }),
+    ).toBeChecked();
     for (const s of ["Skip Code Review", "Skip QA", "Skip PR"])
       await expect(page.getByRole("checkbox", { name: s })).not.toBeChecked();
     await expect(
@@ -340,8 +346,8 @@ test.describe("07 states", () => {
       autoApprove: null,
       quote: null,
       relatesTo: [],
-      autoMerge: false,
     });
+    expect(b).not.toHaveProperty("autoMerge");
   });
 
   for (const dark of [false, true]) {
