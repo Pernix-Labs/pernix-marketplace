@@ -70,13 +70,21 @@ pub fn render(src: &str, mode: Mode) -> Arc<str> {
     let mut code: Option<(usize, bool)> = None;
     let mut depth = 0usize;
     // Markdown attachments (spec docs) may open with YAML frontmatter: blanked, so dropped, with
-    // offsets kept (E12). pulldown-cmark also matches metadata blocks mid-doc: those stay text.
+    // offsets kept (E12). pulldown-cmark also matches metadata blocks mid-doc, and any `---` pair
+    // at the start: only a leading (after a BOM) YAML-shaped block is dropped, the rest stay text.
     let front = mode
         .lines
         .then(|| {
             let yaml = OPTIONS.union(Options::ENABLE_YAML_STYLE_METADATA_BLOCKS);
-            match Parser::new_ext(src, yaml).into_offset_iter().next() {
-                Some((Event::Start(Tag::MetadataBlock(_)), r)) if r.start == 0 => Some(r.end),
+            // A leading UTF-8 BOM hides the block from pulldown-cmark: parse past it.
+            let bom = if src.starts_with('\u{feff}') { 3 } else { 0 };
+            let doc = &src[bom..];
+            match Parser::new_ext(doc, yaml).into_offset_iter().next() {
+                Some((Event::Start(Tag::MetadataBlock(_)), r))
+                    if r.start == 0 && yaml_like(&doc[r.clone()]) =>
+                {
+                    Some(bom + r.end)
+                }
                 _ => None,
             }
         })
@@ -220,6 +228,30 @@ impl std::fmt::Write for Marks {
         self.0.insert_str(at, &format!(" data-sl=\"{v}\""));
         Ok(())
     }
+}
+
+/// A metadata block (delimiters included) that reads as YAML: a `key:` line first, then only
+/// `key:` lines, list items or indented lines, and no blank line.
+fn yaml_like(block: &str) -> bool {
+    let lines: Vec<&str> = block.trim_end().lines().collect();
+    let inner = lines
+        .get(1..lines.len().saturating_sub(1))
+        .unwrap_or_default();
+    let key = |l: &str| {
+        l.split_once(':').is_some_and(|(k, v)| {
+            !k.is_empty()
+                && !k.starts_with(char::is_whitespace)
+                && (v.is_empty() || v.starts_with(' '))
+        })
+    };
+    inner.first().is_some_and(|l| key(l))
+        && inner.iter().all(|l| {
+            !l.trim().is_empty()
+                && (key(l)
+                    || l.starts_with(char::is_whitespace)
+                    || l.starts_with("- ")
+                    || *l == "-")
+        })
 }
 
 /// Applies the link and image allowlist to one `Start` tag.
@@ -557,6 +589,27 @@ mod tests {
         assert_eq!(lines(src), "<div data-l=\"6-6\">\n<h1>Tasks</h1>\n</div>\n");
         // Posts and descriptions keep it as written.
         assert!(plain(src).contains("status: approved"));
+    }
+
+    /// E12: a leading `---` block that is not YAML (blank lines, Markdown) renders as before.
+    #[test]
+    fn leading_rule_pair_kept() {
+        let out = lines("---\n# T\n\npara\n---\nrest\n");
+        for want in ["<hr />", "<h1>T</h1>", "para", "<p>rest</p>"] {
+            assert!(out.contains(want), "{want} missing in {out}");
+        }
+        // A blank line inside YAML-shaped lines is not frontmatter either.
+        assert!(lines("---\na: 1\n\nb: 2\n---\n").contains("a: 1"));
+        // Lists and indented continuations are frontmatter.
+        let doc = "---\ntags:\n- x\n  - y\nnote: >\n  long\n---\n\nz\n";
+        assert_eq!(lines(doc), "<div data-l=\"9-9\">\n<p>z</p>\n</div>\n");
+    }
+
+    /// E12: a UTF-8 BOM before the frontmatter does not keep it in the body.
+    #[test]
+    fn frontmatter_after_bom_dropped() {
+        let out = lines("\u{feff}---\nstatus: approved\n---\n\n# Tasks\n");
+        assert_eq!(out, "<div data-l=\"5-5\">\n<h1>Tasks</h1>\n</div>\n");
     }
 
     /// E12: only a block at offset 0 is frontmatter; a mid-doc `---` pair renders as before.

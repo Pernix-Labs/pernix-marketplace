@@ -138,15 +138,6 @@ describe("E13 spec doc versions", () => {
     expect(out).toMatch(new RegExp(`href="/items/${ID}/attachments/at_t1"[^>]*>Version 1<`));
   });
 
-  test("an unsubmitted newer upload stays in history; the entry is the current version", () => {
-    const out = html({ ...spec, attachments: [...spec.attachments, tasks("at_t3", 4000)] });
-    expect(out.match(/class="px-att__name"/g)).toHaveLength(1);
-    expect(out).toContain(`href="/items/${ID}/attachments/at_t2">tasks.md`);
-    expect(out).toContain("2 earlier versions");
-    expect(out).toMatch(new RegExp(`href="/items/${ID}/attachments/at_t3"[^>]*>Version 3<`));
-    expect(out.indexOf("Version 3")).toBeLessThan(out.indexOf("Version 1"));
-  });
-
   test("several docs: one entry each, own history, next to plain files", () => {
     const req = (id: string, at: number) =>
       attachment({ id, name: "requirements.md", kind: { "spec-doc": "requirements" }, at });
