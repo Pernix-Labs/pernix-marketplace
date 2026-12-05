@@ -69,7 +69,26 @@ pub fn render(src: &str, mode: Mode) -> Arc<str> {
     // Next source line of the open code block and whether its line `<span>` is open.
     let mut code: Option<(usize, bool)> = None;
     let mut depth = 0usize;
-    for (ev, range) in Parser::new_ext(src, OPTIONS).into_offset_iter() {
+    // Markdown attachments (spec docs) may open with YAML frontmatter: parsed, then dropped (E12).
+    let opts = if mode.lines {
+        OPTIONS.union(Options::ENABLE_YAML_STYLE_METADATA_BLOCKS)
+    } else {
+        OPTIONS
+    };
+    let mut meta = false;
+    for (ev, range) in Parser::new_ext(src, opts).into_offset_iter() {
+        match ev {
+            Event::Start(Tag::MetadataBlock(_)) => {
+                meta = true;
+                continue;
+            }
+            Event::End(TagEnd::MetadataBlock(_)) => {
+                meta = false;
+                continue;
+            }
+            _ if meta => continue,
+            _ => {}
+        }
         let top = mode.lines && depth == 0;
         let in_quote = quotes.last() == Some(&true);
         if top && !matches!(ev, Event::End(_)) {
@@ -524,6 +543,15 @@ mod tests {
         assert!(!plain(src).contains("data-l"));
         // No trailing newline still maps the last line.
         assert_eq!(lines("a"), "<div data-l=\"1-1\">\n<p>a</p>\n</div>\n");
+    }
+
+    /// E12: a doc's YAML frontmatter is not body text; later blocks keep their source lines.
+    #[test]
+    fn frontmatter_dropped_from_docs() {
+        let src = "---\nstatus: approved\napprovedAt: null\n---\n\n# Tasks\n";
+        assert_eq!(lines(src), "<div data-l=\"6-6\">\n<h1>Tasks</h1>\n</div>\n");
+        // Posts and descriptions keep it as written.
+        assert!(plain(src).contains("status: approved"));
     }
 
     /// Mixed document: paragraph, nested and task list, table, code, blockquote children, ordered list.

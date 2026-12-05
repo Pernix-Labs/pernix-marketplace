@@ -272,7 +272,7 @@ test("offline disables Approve with the reconnect hint", async ({ fake, page }) 
   expect(fake.commands()).toEqual([]);
 });
 
-test("E12 doc blocks are spaced, headings set apart from the text above", async ({ fake, page }) => {
+test("E12 doc blocks are spaced, headings set apart", async ({ fake, page }) => {
   const html =
     '<div data-l="1-1">\n<h1>Title</h1>\n</div>\n<div data-l="3-3">\n<p>Intro</p>\n</div>\n' +
     '<div data-l="5-6">\n<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n</div>\n' +
