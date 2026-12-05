@@ -184,6 +184,38 @@ async fn claim_rules_reasons_read_now_and_foreman() {
     d.stop();
 }
 
+/// E1: a foreman whose run the daemon has not read yet is not refused: the refusal forces one
+/// runs read (bounded) and retries as foreman (R4.6).
+#[tokio::test(flavor = "current_thread")]
+async fn late_run_coordinator_creates_as_foreman() {
+    let mut d = Daemon::new("actors-late-fm");
+    one_repo(&d, "alice", &["00"]);
+    d.start();
+    // Read once with no run naming `00`: a plain agent.
+    let draft = create(&agent(&d, "00"), "c0", "one-off", "Draft").await;
+    assert!(!draft.is_empty());
+    let mut runs = fixture("orchestration.runList.json");
+    runs["runs"][0]["coordinator_handle"] = json!(handle("00"));
+    std::fs::write(
+        d.fixtures.join("orchestration.runList.json"),
+        runs.to_string(),
+    )
+    .expect("runs");
+    // Past any start-up `read_now` rate limit (injected monotonic clock).
+    d.clock.advance(3_000);
+    let mut body = new_item("one-off", "Planned");
+    body["status"] = json!("planned");
+    body["agent"] = json!("claude");
+    body["model"] = json!("opus-5.5");
+    body["quote"] = json!("go");
+    let r = idem(&agent(&d, "00"), "c1")
+        .post_json("/api/items", &body)
+        .await;
+    let v = ok(&r);
+    assert_eq!(v["events"][0]["actor"]["agent"]["foreman"], true, "{v}");
+    d.stop();
+}
+
 /// Terminals section served by the CLI fallback: a terminal it lacks is `stale` with its age.
 #[tokio::test(flavor = "current_thread")]
 async fn cli_routed_terminals_are_stale() {

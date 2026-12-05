@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use pernix_model::wire::EventKind;
-use pernix_model::{DagChange, DagVerdict, Item, Op};
+use pernix_model::{DagChange, DagVerdict, Item, Op, Until};
 
 /// Summary cap in chars; CR, LF and TAB become spaces.
 pub const SUMMARY_MAX: usize = 200;
@@ -96,9 +96,32 @@ pub fn summary(item: &Item, op: &Op, out: &mut String) {
         }
         Op::StartRequestCancelled { reason: None } => write!(out, "start request cancelled"),
         Op::Merged(sha) => write!(out, "merged at {:.7}", sha.to_string()),
+        Op::DependencyAdded(d) => write!(
+            out,
+            "dependency added: {} until {}",
+            d.target,
+            until(d.until)
+        ),
+        Op::DependencyRemoved(d) => {
+            write!(
+                out,
+                "dependency removed: {} until {}",
+                d.target,
+                until(d.until)
+            )
+        }
         _ => write!(out, "{:?}", kind(op)),
     };
     clean(out);
+}
+
+/// `--until` value of a dependency edge.
+const fn until(u: Until) -> &'static str {
+    match u {
+        Until::Start => "start",
+        Until::Implement => "implement",
+        Until::Merge => "merge",
+    }
 }
 
 /// spec-engine design "Events".

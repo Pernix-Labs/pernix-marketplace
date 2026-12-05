@@ -329,6 +329,31 @@ fn apply_save_then_events_in_order() {
     assert_eq!(v["login"], "alice");
 }
 
+/// E3: the dependency events name the edge, its target and until-stage (engine-api R3.2).
+#[test]
+fn dependency_summary_names_target_and_until() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (x, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Dep"));
+    let (y, _) = create(&mut core, "c2", new_item(ItemType::OneOff, "Waits"));
+    let add = CommandKind::AddDependency {
+        target: x,
+        until: Until::Merge,
+    };
+    let a = human(&mut core, y, "d1", add).unwrap();
+    assert_eq!(
+        a["events"][0]["summary"],
+        format!("Waits: dependency added: {x} until merge")
+    );
+    let rm = CommandKind::RemoveDependency { target: x };
+    let r = human(&mut core, y, "d2", rm).unwrap();
+    assert_eq!(
+        r["events"][0]["summary"],
+        format!("Waits: dependency removed: {x} until merge")
+    );
+}
+
 #[test]
 fn rejected_and_unknown_leave_state_unchanged() {
     let env = Env::new();

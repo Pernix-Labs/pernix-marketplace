@@ -54,6 +54,8 @@ pub struct Schedule {
     backoff_step: Option<u8>,
     probe_at: u64,
     last_read_now: Option<u64>,
+    /// A `read_now` inside the 2 s limit, served when the limit ends instead of dropped.
+    deferred_read_now: bool,
     /// Watchdog rung offset (R3.7, R3.8); 0 = normal cadences.
     slow: u8,
 }
@@ -70,6 +72,7 @@ impl Schedule {
             backoff_step: None,
             probe_at: now_ms,
             last_read_now: None,
+            deferred_read_now: false,
             slow: 0,
         }
     }
@@ -131,6 +134,20 @@ impl Schedule {
     }
 
     pub fn next_due(&self, now_ms: u64) -> u64 {
+        let deferred = self
+            .deferred_read_now
+            .then(|| self.read_now_at())
+            .unwrap_or(u64::MAX);
+        self.next_due_tiers(now_ms).min(deferred.max(now_ms))
+    }
+
+    /// Earliest time the 2 s `read_now` limit accepts another one.
+    fn read_now_at(&self) -> u64 {
+        self.last_read_now
+            .map_or(0, |t| t.saturating_add(READ_NOW_MIN_MS))
+    }
+
+    fn next_due_tiers(&self, now_ms: u64) -> u64 {
         if self.is_unavailable() {
             if self.forced & bit(Tier::Probe) != 0 {
                 return now_ms;
@@ -147,6 +164,9 @@ impl Schedule {
     /// Due tiers at `now_ms`, each rescheduled from `now_ms` (single-flight: the caller reads them before
     /// the next call). While Unavailable only `Probe` (discovery + `status.get`, CLI probe per DD8) is due.
     pub fn due(&mut self, now_ms: u64) -> Due {
+        if self.deferred_read_now && now_ms >= self.read_now_at() {
+            self.read_now(now_ms);
+        }
         if self.is_unavailable() {
             let due = self.forced & bit(Tier::Probe) != 0 || now_ms >= self.probe_at;
             self.forced = 0;
@@ -177,14 +197,14 @@ impl Schedule {
         }
     }
 
-    /// R6.8: every tier due at the next tick, at most once per 2 s. Returns whether it was accepted.
+    /// R6.8: every tier due at the next tick, at most once per 2 s. Returns whether it was accepted
+    /// now; one inside the limit is deferred to the limit's end, never dropped.
     pub fn read_now(&mut self, now_ms: u64) -> bool {
-        if self
-            .last_read_now
-            .is_some_and(|t| now_ms < t.saturating_add(READ_NOW_MIN_MS))
-        {
+        if self.last_read_now.is_some() && now_ms < self.read_now_at() {
+            self.deferred_read_now = true;
             return false;
         }
+        self.deferred_read_now = false;
         self.last_read_now = Some(now_ms);
         self.forced = ALL_TIERS | STATUS | bit(Tier::Probe);
         true
@@ -417,13 +437,21 @@ mod tests {
         assert!(d.status_get());
         assert!(!s.read_now(2_999));
         assert!(s.due(2_999).is_empty());
-        assert!(s.read_now(3_000));
-        assert!(s.due(3_000).contains(Tier::T2b));
+        // Deferred, not dropped: served when the limit ends, runs included.
+        assert_eq!(s.next_due(2_999), 3_000);
+        let d = s.due(3_000);
+        assert!(d.contains(Tier::T2r) && d.contains(Tier::T2b), "{d:?}");
+        assert!(!s.read_now(3_000));
+        assert!(s.due(4_999).is_empty());
+        assert!(s.due(5_000).contains(Tier::T2r));
+        s.due(5_000);
+        assert!(s.read_now(7_000));
+        assert!(s.due(7_000).contains(Tier::T2b));
 
         // While Unavailable it forces the probe.
-        s.probe_failed(3_000);
-        assert!(s.read_now(5_000));
-        assert_eq!(s.due(5_000), Due(bit(Tier::Probe)));
+        s.probe_failed(7_000);
+        assert!(s.read_now(9_000));
+        assert_eq!(s.due(9_000), Due(bit(Tier::Probe)));
     }
 
     #[test]
