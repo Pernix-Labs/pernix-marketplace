@@ -53,7 +53,7 @@ Ignore a start-prompt line that tells you to stream the watch: run pernix watch 
 ### Mail wake
 
 1. `orca orchestration check --full --json`, handle every message, run it again until it returns none.
-   - `worker_done`: the section for that worker (`## Spec phases`, `## Implementation`, `## Closeout`).
+   - `worker_done`: the section for that worker (`## Spec phases`, `## Implementation`, `## Closeout`). One-Off item -> `## One-Off`.
    - `question` or `escalation` from a worker: within your authority -> `orca orchestration reply --id <msg> --body "<answer>" --json`; else `## Foreman`, then reply to the worker once the answer is in.
    - `question` whose subject starts `FOREMAN:`: `## Foreman`.
 2. Then `pernix worker sweep --run <run>` (exit 4: a live dispatch holds that terminal, skip it; exit 5: report the handle to the foreman).
@@ -88,7 +88,7 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 - `thread-state`: your own threads only. Resolved by the human -> the close note is the decision, act on it; reopened -> read it.
 - `dag`: an override of an escalated coord, by the foreman or the human -> resend `pernix spec event <id> verify-done --coord <c> --verdict reject --requests-file <f>` (it mints the rework).
 - `override`: a review or QA round cap lifted -> start the next round (`## Closeout`).
-- `attention`: a dead worker -> worker failure (`## Implementation`).
+- `attention`: a dead worker -> worker failure (`## Implementation`, One-Off: `## One-Off` step 4).
 - `pr`: `by=system` `merged at <sha7>` (the daemon's merge record) -> `## Closeout` step 10. Else nothing.
 - Other kinds: read, no action.
 
@@ -111,7 +111,7 @@ orca orchestration ask --question "<question; blocked coords: X,Y; doc path>" --
 1. Skip `## Spec phases`, `## Implementation` and `## Closeout` steps 1-2.
 2. One worker: `orca orchestration task-create --spec "<brief>" --json`, then `orca orchestration worker-start --task <t> --worktree current --agent <agent> --json`. Brief: the item description verbatim (`pernix item show <id> --json`), the STANDARDS block of your start prompt verbatim, and: work on a new branch, commit, push; `worker_done` body = branch name and head SHA; never move or record the item.
 3. Its `worker_done`: `pernix worker dispose <dispatch>`, then `## Closeout` from step 3 with the worker's branch and SHA (the branch is already pushed).
-4. Worker failure: the worker-failure rules of `## Implementation`.
+4. Worker failure: the worker-failure rules of `## Implementation` only.
 
 ## Spec phases
 
