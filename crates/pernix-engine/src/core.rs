@@ -3446,19 +3446,25 @@ fn pr_url(remote: &str, number: u32) -> Option<Box<str>> {
     Some(format!("https://github.com/{owner}/{repo}/pull/{number}").into_boxed_str())
 }
 
-/// The item part of R1.1: live PR not merged, head set, own login. The repo part is checked per round.
+/// The item part of R1.1: live PR not merged, head set, own login; or (E8) no PR yet, a pushed
+/// branch in a working stage: find its open PR. The repo part is checked per round.
 fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<ci::Target> {
-    let pr = item
-        .pr
-        .as_ref()
-        .filter(|p| item.status == pernix_model::Status::Pr && p.merged.is_none())?;
+    use pernix_model::Status as S;
     let head = item.head?;
     own.iter().any(|l| **l == *login).then_some(())?;
+    let (number, branch) = match &item.pr {
+        Some(p) if item.status == S::Pr && p.merged.is_none() => (p.number, None),
+        None if matches!(item.status, S::InProgress | S::CodeReview | S::Qa) => {
+            (0, Some(item.branch.clone()?))
+        }
+        _ => return None,
+    };
     Some(ci::Target {
         login: login.into(),
         slot: SlotIx::try_from(slot).ok()?,
-        number: pr.number,
+        number,
         head,
+        branch,
     })
 }
 

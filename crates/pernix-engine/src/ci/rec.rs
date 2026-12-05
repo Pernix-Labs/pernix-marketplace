@@ -17,6 +17,8 @@ const START_SPREAD: i64 = 30 * SEC;
 const WINDOW: i64 = 5 * SEC;
 const FAST: i64 = MIN;
 const SLOW: i64 = 10 * MIN;
+/// Branch lookup cadence while the branch has no open PR (E8).
+const FIND: i64 = 2 * MIN;
 const NO_ACCESS: i64 = 30 * MIN;
 const LADDER: [i64; 6] = [MIN, 2 * MIN, 4 * MIN, 8 * MIN, 16 * MIN, 30 * MIN];
 const AUTH_WAIT: i64 = 30 * MIN;
@@ -42,6 +44,8 @@ pub struct Target {
     pub slot: SlotIx,
     pub number: u32,
     pub head: GitSha,
+    /// Set: the item has no PR yet; find the open PR of this branch (E8). `number` is 0.
+    pub branch: Option<Box<str>>,
 }
 
 struct Poll {
@@ -240,6 +244,7 @@ impl Recorder {
                         repo: repo.into(),
                         number: p.t.number,
                         head: p.t.head,
+                        branch: p.t.branch.clone(),
                     }),
                     None => p.skip_repo = true,
                 }
@@ -288,17 +293,41 @@ impl Recorder {
                     let Some(p) = self.polls.get_mut(&ask.id) else {
                         continue;
                     };
-                    let same =
-                        (p.t.head, p.t.number, &p.t.login) == (ask.head, ask.number, &round.login);
+                    let same = (p.t.head, p.t.number, &p.t.login, &p.t.branch)
+                        == (ask.head, ask.number, &round.login, &ask.branch);
                     if !same {
                         continue; // re-planned since the round started
+                    }
+                    if ask.branch.is_some() {
+                        p.due = at(
+                            now,
+                            factor
+                                * match obs {
+                                    Obs::Found(None) | Obs::Pr(_) => FIND,
+                                    Obs::Missing => NO_ACCESS,
+                                    Obs::Found(Some(_)) => 0,
+                                },
+                        );
+                        p.no_access = matches!(obs, Obs::Missing);
+                        if let Obs::Found(Some(number)) = obs {
+                            // Recorded as `record-pr`; the item then has a PR and leaves this poll.
+                            p.closed = true;
+                            let kind = CommandKind::RecordPr { number: *number };
+                            let d = Decision::Record {
+                                kind,
+                                running: false,
+                                mismatch: false,
+                            };
+                            out.push((ask.id, d));
+                        }
+                        continue;
                     }
                     p.zero_since = match obs {
                         Obs::Pr(o) if o.head == ask.head && o.checks.is_empty() => {
                             Some(p.zero_since.unwrap_or(now))
                         }
                         Obs::Pr(_) => None,
-                        Obs::Missing => p.zero_since,
+                        Obs::Missing | Obs::Found(_) => p.zero_since,
                     };
                     let Some(pr) = pr_of(ask.id) else {
                         // No stored PR to decide on: keep the DS1 cadence so no past due remains.
@@ -440,6 +469,7 @@ mod tests {
 
     fn target(login: &str) -> Target {
         Target {
+            branch: None,
             login: login.into(),
             slot: 0,
             number: 7,
