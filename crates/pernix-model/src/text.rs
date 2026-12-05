@@ -407,11 +407,7 @@ impl<'de, const N: usize> serde::Deserialize<'de> for InlineStr<N> {
                 36 => parse_idem_key(s).map(|v| v.as_str().len()),
                 _ => Ok(s.len()),
             };
-            parsed.map_err(|e| match N {
-                // An Orca repo name may hold characters a key cannot (2026-12-04 ruling).
-                64 => format!("invalid text: {e:?}; for a repo name with other characters, use the repo id from pernix system"),
-                _ => format!("invalid text: {e:?}"),
-            })?;
+            parsed.map_err(|e| format!("invalid text: {e:?}"))?;
             Self::new(s).ok_or_else(|| format!("invalid text: not ASCII or over {N} bytes"))
         }))
     }
@@ -774,10 +770,10 @@ mod tests {
         assert!(serde_json::from_str::<ModelName>("\"Opus\"").is_err());
         assert!(serde_json::from_str::<Handle>("\"tty_1\"").is_err());
         assert!(serde_json::from_str::<IdemKey>("\"a.b\"").is_err());
-        let e = serde_json::from_str::<RepoKey>("\"a b\"")
-            .unwrap_err()
-            .to_string();
-        assert!(e.contains("use the repo id"), "{e}");
+        assert!(serde_json::from_str::<RepoKey>("\"a b\"").is_err());
+        // The repo-name hint is the CLI's, for repo arguments only.
+        let e = serde_json::from_str::<ProjectKey>("\"a b\"").unwrap_err();
+        assert!(!e.to_string().contains("repo id"), "{e}");
         assert!(serde_json::from_str::<DispatchId>("\"ctx_9988bce1defc\"").is_ok());
         assert!(serde_json::from_str::<TaskId>("\"task_1\"").is_err());
         assert!(serde_json::from_str::<AgentName>("\"Claude\"").is_err());

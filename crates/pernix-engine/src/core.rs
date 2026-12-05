@@ -625,7 +625,11 @@ impl Core {
             let root = s.root();
             // Marked before the bind, so a crash between them never leaves a pushing clone.
             if let Err(e) = Repo::mark_bind(&self.cfg.git, &root.path, None) {
-                self.repos[ix].reports.push(e);
+                // Every later `set_roots` retries: report the same failure once.
+                let reports = &mut self.repos[ix].reports;
+                if reports.last() != Some(&e) {
+                    reports.push(e);
+                }
                 continue;
             }
             self.repos[ix] = open_slot(&self.cfg, &root, self.logins.own(), Some(&login));
@@ -1318,7 +1322,7 @@ impl Core {
         repo.create(&item, now).map_err(CoreError::Store)?;
         // The first item created releases an automatic bind's push hold (2026-12-05 ruling).
         if repo.push_held()
-            && let Err(e) = repo.set_push(true)
+            && let Err(e) = repo.release_hold()
         {
             self.repos[slot].reports.push(e);
         }

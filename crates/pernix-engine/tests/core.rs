@@ -25,7 +25,7 @@ use pernix_model::{
     ItemType, LineRange, MediaType, Millis, MoveArgs, NewAttachment, NewPost, RuleError, Status,
     Until, Via,
 };
-use pernix_store::GitEnv;
+use pernix_store::{GitEnv, StoreError};
 use serde_json::Value;
 use testutil::Scratch;
 
@@ -2420,7 +2420,7 @@ fn auto_bind_holds_push_until_a_trigger() {
     c.repo = parse_repo_key("created").unwrap();
     create(&mut core, "f1", c);
     assert!(push_ok(&core, 1));
-    assert_eq!(git_cfg(&env, &roots[1].path, "pernix.push"), "true");
+    assert_eq!(git_cfg(&env, &roots[1].path, "pernix.bind"), "manual");
     assert!(core.set_push("pushon", true).unwrap());
     core.bind_login("manual", "alice", None).unwrap();
     assert!(push_ok(&core, 3), "manual login: DefaultPolicy as today");
@@ -2475,4 +2475,59 @@ fn create_replays_when_the_name_became_ambiguous() {
     core.set_roots(&[a, b]);
     let (again, v) = create(&mut core, "n1", c);
     assert_eq!((again, v["replayed"].clone()), (id, Value::Bool(true)));
+}
+
+/// The first item releases the hold without the explicit opt-in: the clone then follows the
+/// owner match on `origin`, not on Orca's remote key (2026-12-05 ruling).
+#[test]
+fn first_item_pushes_only_to_an_origin_the_login_owns() {
+    let env = Env::new();
+    let data = env.s.root.join("data");
+    let roots = owned_roots(&env, &data, &["mine", "theirs"]);
+    let url = "https://github.com/bob/theirs.git";
+    env.s
+        .ok(&roots[1].path, &["remote", "set-url", "origin", url]);
+    let mut core = Core::open(env.config(&data), &roots, 7);
+    for (ix, id) in ["mine", "theirs"].iter().enumerate() {
+        assert_eq!(core.slots()[ix].login(), Some("alice"), "{id}");
+        assert!(!push_ok(&core, ix), "{id}: held");
+        let mut c = new_item(ItemType::OneOff, "First");
+        c.repo = parse_repo_key(id).unwrap();
+        create(&mut core, &format!("first-{id}"), c);
+        assert_eq!(git_cfg(&env, &roots[ix].path, "pernix.push"), "", "{id}");
+    }
+    assert!(push_ok(&core, 0), "origin owned by alice pushes");
+    assert!(!push_ok(&core, 1), "origin owned by bob does not push");
+    drop(core);
+    let core = Core::open(env.config(&data), &roots, 7);
+    assert_eq!((push_ok(&core, 0), push_ok(&core, 1)), (true, false));
+}
+
+/// A failed automatic bind reports once, not on every later `set_roots`.
+#[test]
+fn failed_auto_bind_reports_once() {
+    let env = Env::new();
+    let data = env.s.root.join("data");
+    let mut core = Core::open(env.config(&data), &[], 7);
+    core.set_logins(&["alice".into()]).unwrap();
+    drop(core);
+    let r = named_root(&env, "lock", "lock", Some("github.com/alice/lock"));
+    // A held config lock makes every `git config` write fail.
+    let lock = r.path.join(".git/config.lock");
+    std::fs::write(&lock, "").unwrap();
+    let mut core = Core::open(env.config(&data), std::slice::from_ref(&r), 7);
+    for _ in 0..3 {
+        core.set_roots(std::slice::from_ref(&r));
+    }
+    let s = &core.slots()[0];
+    assert_eq!(s.state, RepoState::NeedsLogin);
+    let locks = s
+        .reports
+        .iter()
+        .filter(|e| matches!(e, StoreError::Git { .. }))
+        .count();
+    assert_eq!(locks, 1, "{:?}", s.reports);
+    std::fs::remove_file(&lock).unwrap();
+    core.set_roots(std::slice::from_ref(&r));
+    assert_eq!(core.slots()[0].login(), Some("alice"));
 }

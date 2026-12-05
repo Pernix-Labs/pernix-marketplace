@@ -975,6 +975,17 @@ impl Repo {
         Ok(())
     }
 
+    /// Ends an automatic bind's push hold without the explicit opt-in: `pernix.bind=manual`,
+    /// so the clone follows the owner match on `origin` like a manual `repo login` (2026-12-05
+    /// ruling). `pernix repo push on` stays the opt-in for any other remote.
+    pub fn release_hold(&mut self) -> Result<(), StoreError> {
+        let args = ["config", "--local", "pernix.bind", "manual"];
+        self.git.run(GitOp::Config, &self.paths.main, &args)?;
+        (self.auto, self.held) = (false, false);
+        self.push_ok = self.push_verdicts[0];
+        Ok(())
+    }
+
     /// Events of every own-login `project/events.jsonl` in this repo, file by file in file
     /// order (project-store D2). One bad line fails the repo as `Corrupt` (D16).
     pub fn project_events(&self) -> Result<Vec<ProjectEvent>, StoreError> {
