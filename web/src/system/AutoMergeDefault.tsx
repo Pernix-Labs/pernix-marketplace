@@ -24,8 +24,8 @@ const OPTIONS = [
 
 export const explain = (on: boolean) =>
   on
-    ? "Spec items set to Use default merge without waiting for you."
-    : "Spec items set to Use default wait for your merge grant.";
+    ? "Items set to Use default merge without waiting for you."
+    : "Items set to Use default wait for your merge grant.";
 export const approveExplain = (on: boolean) =>
   on
     ? "Spec items set to Use default let the foreman approve their requirements, design and tasks."

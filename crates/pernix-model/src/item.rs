@@ -37,7 +37,7 @@ pub struct Item {
     pub skips: Skips,
     /// Spec only. None = Use default (auto-approve-default D1).
     pub auto_approve: Option<DocSet>,
-    /// Spec only. None = Use default (auto-merge-default D1).
+    /// None = Use default (auto-merge-default D1), Spec and One-Off (R9).
     pub auto_merge: Option<bool>,
     /// Spec only, indexed by `DocKind`. Boxed so a One-Off pays 8 B.
     pub docs: Option<Box<[DocState; 3]>>,
@@ -64,18 +64,14 @@ pub struct Item {
 }
 
 impl Item {
-    /// Own value, else `default`; One-Off is always false (auto-merge-default D5).
+    /// Own value, else `default`, for every type (R9.1).
     pub fn auto_merge_resolved(&self, default: bool) -> bool {
-        if self.follows_default() {
-            default
-        } else {
-            self.ty == ItemType::Spec && self.auto_merge == Some(true)
-        }
+        self.auto_merge.unwrap_or(default)
     }
 
-    /// A Spec without its own value: its resolved value changes with the default.
+    /// An item without its own value: its resolved value changes with the default.
     pub fn follows_default(&self) -> bool {
-        self.ty == ItemType::Spec && self.auto_merge.is_none()
+        self.auto_merge.is_none()
     }
 
     /// Own set, else all three (default On) or none; One-Off is always none (auto-approve-default D5).

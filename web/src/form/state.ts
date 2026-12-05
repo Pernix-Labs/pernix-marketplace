@@ -141,9 +141,7 @@ export function createPlan(v: FormValues): CreateItem {
     relatesTo: v.relatesTo,
     quote: null,
   };
-  // G6: an older daemon requires the field, so a One-Off always sends false.
-  if (!spec) body.autoMerge = false;
-  else if (v.autoMerge !== null) body.autoMerge = v.autoMerge;
+  if (v.autoMerge !== null) body.autoMerge = v.autoMerge;
   if (v.deps.length > 0) body.deps = v.deps.map(({ target, until }) => ({ target, until }));
   if (v.skips.length > 0) {
     body.skips = v.skips;
@@ -172,7 +170,7 @@ export function fromView(v: ItemView): FormValues {
         : v.autoApproveSetting
           ? v.autoApproveSetting.own && [...v.autoApproveSetting.own]
           : [...v.autoApprove],
-    autoMerge: v.type !== "spec" ? null : v.autoMergeSetting ? v.autoMergeSetting.own : v.autoMerge,
+    autoMerge: v.autoMergeSetting ? v.autoMergeSetting.own : v.autoMerge,
     relatesTo: [...v.relatesTo],
   };
 }
@@ -209,12 +207,10 @@ export function diff(v: FormValues, view: ItemView): { cmd: CommandKind; field: 
       });
   if (!same(v, b, "skips"))
     out.push({ cmd: { kind: "set-skips", skips: v.skips, reason: v.reason }, field: "skips" });
-  if (v.type === "spec") {
-    if (!same(v, b, "autoApprove"))
-      out.push({ cmd: { kind: "set-auto-approve", set: v.autoApprove }, field: "autoApprove" });
-    if (v.autoMerge !== b.autoMerge)
-      out.push({ cmd: { kind: "set-auto-merge", on: v.autoMerge }, field: "autoMerge" });
-  }
+  if (v.type === "spec" && !same(v, b, "autoApprove"))
+    out.push({ cmd: { kind: "set-auto-approve", set: v.autoApprove }, field: "autoApprove" });
+  if (v.autoMerge !== b.autoMerge)
+    out.push({ cmd: { kind: "set-auto-merge", on: v.autoMerge }, field: "autoMerge" });
   return out;
 }
 

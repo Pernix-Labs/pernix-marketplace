@@ -609,8 +609,7 @@ mod create_with_deps_and_skips {
     }
 }
 
-/// R1.1, R1.2: create without a value stores unset; with a value stores it, Spec only.
-/// One-Off stores `false` (review F5).
+/// R1.1, R1.2, R9.4: create without a value stores unset; with a value stores it, for both types.
 #[test]
 fn create_unset_or_explicit() {
     let board = VecBoard::default();
@@ -618,9 +617,8 @@ fn create_unset_or_explicit() {
         (ItemType::Spec, None, None),
         (ItemType::Spec, Some(true), Some(true)),
         (ItemType::Spec, Some(false), Some(false)),
-        // One-Off: stored `false` as before the tri-state (review F5).
-        (ItemType::OneOff, None, Some(false)),
-        (ItemType::OneOff, Some(true), Some(false)),
+        (ItemType::OneOff, None, None),
+        (ItemType::OneOff, Some(true), Some(true)),
         (ItemType::OneOff, Some(false), Some(false)),
     ] {
         let mut c = create_args(ty, Status::Draft);
@@ -630,39 +628,32 @@ fn create_unset_or_explicit() {
     }
 }
 
-/// D4: an explicit Spec value records `auto-merge` from unset right after `Created`, same key.
+/// D4, R9.4: an explicit value records `auto-merge` from unset right after `Created`, same key,
+/// for both types.
 #[test]
 fn create_explicit_records_event() {
     use pernix_model::Op;
     let board = VecBoard::default();
-    for v in [true, false] {
-        let mut c = create_args(ItemType::Spec, Status::Draft);
-        c.auto_merge = Some(v);
-        let item = create(c, key("c1"), &H, &ctx(&board)).unwrap();
-        let h = item.history.as_slice();
-        assert_eq!(h.len(), 2);
-        assert!(matches!(h[0].op, Op::Created { .. }));
-        assert_eq!(
-            h[1].op,
-            Op::AutoMerge {
-                from: None,
-                to: Some(v)
-            }
-        );
-        assert_eq!((&h[1].key, h[1].fingerprint), (&h[0].key, h[0].fingerprint));
+    for ty in [ItemType::Spec, ItemType::OneOff] {
+        for v in [true, false] {
+            let mut c = create_args(ty, Status::Draft);
+            c.auto_merge = Some(v);
+            let item = create(c, key("c1"), &H, &ctx(&board)).unwrap();
+            let h = item.history.as_slice();
+            assert_eq!(h.len(), 2, "{ty:?}");
+            assert!(matches!(h[0].op, Op::Created { .. }));
+            assert_eq!(
+                h[1].op,
+                Op::AutoMerge {
+                    from: None,
+                    to: Some(v)
+                }
+            );
+            assert_eq!((&h[1].key, h[1].fingerprint), (&h[0].key, h[0].fingerprint));
+        }
+        let item = create(create_args(ty, Status::Draft), key("c1"), &H, &ctx(&board)).unwrap();
+        assert_eq!(item.history.len(), 1, "unset records nothing");
     }
-    let item = create(
-        create_args(ItemType::Spec, Status::Draft),
-        key("c1"),
-        &H,
-        &ctx(&board),
-    )
-    .unwrap();
-    assert_eq!(item.history.len(), 1, "unset records nothing");
-    let mut one = create_args(ItemType::OneOff, Status::Draft);
-    one.auto_merge = Some(true);
-    let item = create(one, key("c1"), &H, &ctx(&board)).unwrap();
-    assert_eq!(item.history.len(), 1, "One-Off ignores the value");
 }
 
 /// auto-approve-default R1.1: no value stores unset (resolving to the default); an explicit set
@@ -779,12 +770,21 @@ fn create_explicit_values_human_only() {
             ),
             "SYS {values:?}"
         );
-        // One-Off ignores explicit values for every actor allowed to create.
-        let one = create_with(ItemType::OneOff, Status::Draft, values, &ag(), &board).unwrap();
-        assert_eq!(
-            (one.auto_approve, one.auto_merge),
-            (Some(pernix_model::DocSet::NONE), Some(false))
-        );
+        // One-Off ignores an explicit Auto Approve for every actor allowed to create; an
+        // explicit Auto Merge is H only and stored, as for a Spec (R9.4).
+        let none = Some(pernix_model::DocSet::NONE);
+        if action == Action::SetAutoMerge {
+            let one = create_with(ItemType::OneOff, Status::Draft, values, &H, &board).unwrap();
+            assert_eq!((one.auto_approve, one.auto_merge), (none, values.1));
+            assert_eq!(
+                create_with(ItemType::OneOff, Status::Draft, values, &ag(), &board).err(),
+                Some(RuleError::HumanOnly { action }),
+                "One-Off AG {values:?}"
+            );
+        } else {
+            let one = create_with(ItemType::OneOff, Status::Draft, values, &ag(), &board).unwrap();
+            assert_eq!((one.auto_approve, one.auto_merge), (none, None));
+        }
     }
     for actor in [H, ag(), fm()] {
         let item = create_with(ItemType::Spec, Status::Draft, (None, None), &actor, &board)
@@ -826,4 +826,105 @@ fn fm_create_without_values_stores_unset() {
         assert_eq!(item.auto_merge, None, "{status:?}");
         assert_eq!(item.history.len(), 1, "no Auto event");
     }
+}
+
+/// R6.2: a One-Off with no skips and no docs walks the full board unchanged.
+#[test]
+fn one_off_walk_without_docs() {
+    use pernix_model::*;
+    use pernix_rules::Ctx;
+
+    let mut it = fixture(ItemType::OneOff, Status::Planned);
+    assert_eq!((it.skips, it.docs.is_some()), (Skips::NONE, false));
+    let b = VecBoard::of(&[&it]);
+    // Fresh entropy per step keeps attachment ids distinct.
+    let mut n = 0u8;
+    let mut step = |it: &mut Item, kind: CommandKind, actor: &Actor| {
+        n += 1;
+        let e = [n; 5];
+        let c = Ctx {
+            now: NOW,
+            entropy: &e,
+            board: &b,
+            cap: CAP,
+            channel: Channel::Ui,
+        };
+        apply(it, cmd(&format!("w{n}"), kind), actor, &c)
+    };
+    let md = || NewAttachment {
+        name: "r.md".into(),
+        media: MediaType::Markdown,
+        size: 10,
+        hash: ContentHash([1; 32]),
+        lines: Some(3),
+    };
+    let case = "docs/test-cases/feature/a.md";
+
+    // T5: FM starts the item with AS as assignee.
+    step(&mut it, CommandKind::Start(start_args()), &fm()).unwrap();
+    assert_eq!(it.status, Status::InProgress);
+    let branch = CommandKind::RecordBranch {
+        branch: "feat/one-off".into(),
+    };
+    step(&mut it, branch, &as_()).unwrap();
+    step(&mut it, CommandKind::RecordPush { sha: sha(2) }, &as_()).unwrap();
+    step(&mut it, mv(Status::CodeReview), &as_()).unwrap();
+    assert_eq!(it.status, Status::CodeReview);
+
+    // No RV exists before a report (RV = reviewer of the round), so FM tries T9.
+    match step(&mut it, mv(Status::Qa), &fm()) {
+        Err(RuleError::Preconditions(r)) => {
+            assert_eq!(r.row, RowId::T9);
+            assert!(r.failed.contains(Pre::ReportPresent), "{r:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let review = CommandKind::RecordReview {
+        report: md(),
+        verdict: Verdict::Pass,
+        findings: None,
+    };
+    step(&mut it, review, &rv()).unwrap();
+    step(&mut it, mv(Status::Qa), &rv()).unwrap();
+    assert_eq!(it.status, Status::Qa);
+
+    let cases = CommandKind::RecordQaCases {
+        file: md(),
+        paths: Box::new([case.into()]),
+    };
+    step(&mut it, cases, &ag()).unwrap();
+    let case_review = CommandKind::RecordCaseReview {
+        report: md(),
+        verdict: Verdict::Pass,
+        cases: None,
+    };
+    step(&mut it, case_review, &rv()).unwrap();
+    let run = CommandKind::RecordRun {
+        report: md(),
+        head: sha(2),
+        cases: Box::new([CaseResult {
+            case: case.into(),
+            outcome: CaseOutcome::Pass,
+            waiver: None,
+        }]),
+    };
+    step(&mut it, run, &qa()).unwrap();
+    step(&mut it, mv(Status::Pr), &qa()).unwrap();
+    assert_eq!(it.status, Status::Pr);
+
+    step(&mut it, CommandKind::RecordMerged { sha: sha(2) }, &SYS).unwrap();
+    let cleanup = CommandKind::RecordCleanup {
+        fates: Box::new([WorktreeFate::Removed]),
+    };
+    step(&mut it, cleanup, &SYS).unwrap();
+    let end = CommandKind::EndAssignment {
+        reason: EndReason::Done,
+        cause: None,
+    };
+    step(&mut it, end, &fm()).unwrap();
+    step(&mut it, mv(Status::Done), &fm()).unwrap();
+    assert_eq!(
+        (it.status, it.outcome, it.docs.is_some()),
+        (Status::Done, Some(Outcome::Merged), false)
+    );
 }

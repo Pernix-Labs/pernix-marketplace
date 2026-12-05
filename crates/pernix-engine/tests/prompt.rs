@@ -1,12 +1,13 @@
-//! Start prompt (spec-engine C7): Spec = coordinator text (R7.1), One-Off unchanged (R7.2),
-//! both with the repo standards appended when given.
+//! Start prompt (spec-engine C7): Spec = coordinator text (R7.1), One-Off = coordinator text
+//! (oneoff-coordinator R1), report-only One-Off unchanged; all with the repo standards
+//! appended when given.
 
 #[allow(dead_code, clippy::all)]
 #[path = "../../pernix-rules/tests/support/mod.rs"]
 mod support;
 
 use pernix_engine::prompt::start_prompt;
-use pernix_model::{ItemType, Status};
+use pernix_model::{ItemType, Skips, Status};
 
 const STD: &str = "- keep commits small\n";
 
@@ -43,8 +44,9 @@ fn spec_start_prompt_is_coordinator() {
 }
 
 #[test]
-fn one_off_prompt_unchanged() {
-    let item = support::fixture(ItemType::OneOff, Status::Planned);
+fn report_only_one_off_prompt_unchanged() {
+    let mut item = support::fixture(ItemType::OneOff, Status::Planned);
+    item.skips = Skips::ALL;
     let id = item.id;
     // The assignee-start text, byte for byte.
     let want = format!(
@@ -60,4 +62,30 @@ fn one_off_prompt_unchanged() {
         start_prompt(&item, Some(STD)),
         format!("{want}\nSTANDARDS (human feedback — binding):\n{STD}")
     );
+}
+
+#[test]
+fn one_off_prompt_is_coordinator() {
+    let item = support::fixture(ItemType::OneOff, Status::Planned);
+    let id = item.id;
+    let p = start_prompt(&item, None);
+    let want = format!(
+        "You are the coordinator (assignee) of Pernix One-Off item {id}: Fixture item\n\
+         Read it:   pernix item show {id}\n\
+         Skill:     pernix-coordinator\n\
+         Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
+         Prefix every pernix call with: PERNIX_AGENT=claude PERNIX_MODEL=opus-5.5\n\
+         Role: coordinate. Doc phases (requirements, design, tasks) are skipped: no architect, no pernix spec materialize. Start one worker through Orca orchestration to do the work on a branch, commit and push, then Code Review and QA agents. Never write code yourself.\n\
+         Worker reported:  pernix worker dispose <dispatch>, then pernix item branch, pernix item pushed, gh pr create, pernix item move {id} --to code-review\n\
+         Leaked terminals: pernix worker sweep\n\
+         Record progress through pernix commands, never by editing .pernix/.\n"
+    );
+    assert_eq!(p, want);
+    assert!(!p.contains("Do the work the description asks"));
+    assert_eq!(
+        start_prompt(&item, Some(STD)),
+        format!("{want}\nSTANDARDS (human feedback — binding):\n{STD}")
+    );
+    // Blank standards add nothing.
+    assert_eq!(start_prompt(&item, Some(" \n")), want);
 }

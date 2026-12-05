@@ -284,18 +284,23 @@ fn actors_per_command() {
     );
 }
 
-/// Auto Approve and Auto Merge are Spec only (R2.1): `FieldLocked` on a One-Off for
-/// every actor, before the H-only rule (DD1).
+/// Auto Approve is Spec only (R2.1): `SpecOnly` on a One-Off for every actor, before the H-only
+/// rule (DD1). Auto Merge on a One-Off is H-only, as for a Spec (R9.3).
 #[test]
-fn one_off_has_no_auto_fields() {
-    for (_, actor) in role_pool() {
+fn one_off_has_no_auto_approve() {
+    for (role, actor) in role_pool() {
         let mut i = fixture(ItemType::OneOff, Status::Planned);
-        assert_eq!(
-            try_apply(&mut i, CommandKind::SetAutoMerge { on: Some(true) }, &actor),
-            Err(RuleError::SpecOnly {
-                action: Action::SetAutoMerge
-            })
-        );
+        let r = try_apply(&mut i, CommandKind::SetAutoMerge { on: Some(true) }, &actor);
+        if role == Role::H {
+            assert_eq!(r, Ok(()));
+        } else {
+            assert_eq!(
+                r,
+                Err(RuleError::HumanOnly {
+                    action: Action::SetAutoMerge
+                })
+            );
+        }
         let set = Some(DocSet::NONE.with(DocKind::Design));
         assert_eq!(
             try_apply(&mut i, CommandKind::SetAutoApprove { set }, &actor),
@@ -502,7 +507,8 @@ fn ruling_carries_quote() {
     ));
 }
 
-/// R17.1: EditType resets the Spec-only fields, so their old values reach the history.
+/// R17.1: EditType resets the Spec-only fields, so their old values reach the history; Auto Merge
+/// is carried with no event (R9.5).
 #[test]
 fn edit_type_events_carry_reset_fields() {
     let mut i = fixture(ItemType::Spec, Status::Draft);
@@ -531,13 +537,9 @@ fn edit_type_events_carry_reset_fields() {
                 from: Some(DocSet::NONE.with(DocKind::Design)),
                 to: Some(DocSet::NONE),
             },
-            // One-Off keeps stored `false` (review F5).
-            Op::AutoMerge {
-                from: Some(true),
-                to: Some(false),
-            },
         ]
     );
+    assert_eq!(i.auto_merge, Some(true));
 }
 
 /// An edit that changes only `field`, or `None` when no field command targets it.
@@ -633,25 +635,32 @@ fn terminal_locks_everything() {
     }
 }
 
-/// R1.3: On, Off and Use default store on, off and unset; each set records one event.
+/// R1.3, R9.3: On, Off and Use default store on, off and unset for both types; each set records
+/// one event.
 #[test]
 fn set_auto_merge_tri_state_history() {
-    let mut i = fixture(ItemType::Spec, Status::Draft);
-    let mut was = i.auto_merge;
-    assert_eq!(was, None);
-    for on in [Some(true), Some(false), None, Some(false), Some(true), None] {
-        let n = i.history.len();
-        try_apply(&mut i, CommandKind::SetAutoMerge { on }, &H).unwrap();
-        assert_eq!(i.auto_merge, on);
-        assert_eq!(i.history.len(), n + 1);
-        assert_eq!(*last_op(&i), Op::AutoMerge { from: was, to: on });
-        was = on;
+    for (ty, status) in [
+        (ItemType::Spec, Status::Draft),
+        (ItemType::OneOff, Status::Planned),
+    ] {
+        let mut i = fixture(ty, status);
+        let mut was = i.auto_merge;
+        assert_eq!(was, None);
+        for on in [Some(true), Some(false), None, Some(false), Some(true), None] {
+            let n = i.history.len();
+            try_apply(&mut i, CommandKind::SetAutoMerge { on }, &H).unwrap();
+            assert_eq!(i.auto_merge, on);
+            assert_eq!(i.history.len(), n + 1);
+            assert_eq!(*last_op(&i), Op::AutoMerge { from: was, to: on });
+            was = on;
+        }
     }
 }
 
-/// R1.5: EditType resets to unset; history records the old value only when it was set.
+/// R9.5: EditType keeps the stored Auto Merge value in both directions and records no
+/// `auto-merge` event.
 #[test]
-fn edit_type_resets_to_unset() {
+fn edit_type_keeps_auto_merge() {
     for (from, to) in [
         (ItemType::Spec, ItemType::OneOff),
         (ItemType::OneOff, ItemType::Spec),
@@ -661,20 +670,13 @@ fn edit_type_resets_to_unset() {
             i.auto_merge = own;
             i.auto_approve = Some(DocSet::NONE);
             try_apply(&mut i, CommandKind::EditType { ty: to }, &H).unwrap();
-            // One-Off keeps stored `false` (review F5).
-            let to_own = (to == ItemType::OneOff).then_some(false);
-            assert_eq!(i.auto_merge, to_own, "{from:?} {own:?}");
+            assert_eq!(i.auto_merge, own, "{from:?} {own:?}");
             let ev = i
                 .history
                 .as_slice()
                 .iter()
-                .find(|e| matches!(e.op, Op::AutoMerge { .. }))
-                .map(|e| e.op.clone());
-            let want = (own.is_some() && own != to_own).then_some(Op::AutoMerge {
-                from: own,
-                to: to_own,
-            });
-            assert_eq!(ev, want, "{from:?} {own:?}");
+                .find(|e| matches!(e.op, Op::AutoMerge { .. }));
+            assert_eq!(ev, None, "{from:?} {own:?}");
         }
     }
 }
@@ -742,38 +744,38 @@ fn fm_edit_type_stores_no_own_value() {
         &fm(),
     )
     .unwrap();
-    assert_eq!(
-        (i.auto_approve, i.auto_merge),
-        (Some(DocSet::NONE), Some(false))
-    );
+    assert_eq!((i.auto_approve, i.auto_merge), (Some(DocSet::NONE), None));
     try_apply(&mut i, CommandKind::EditType { ty: ItemType::Spec }, &fm()).unwrap();
     assert_eq!((i.auto_approve, i.auto_merge), (None, None));
     assert_eq!(i.auto_approve_resolved(false), DocSet::NONE);
     assert!(!i.auto_merge_resolved(false));
 }
 
-/// Review F3 (foreman ruling msg_d7b1c0f40261): a non-H retype to One-Off that would drop an
-/// own Auto Approve or Auto Merge value is refused; H may.
+/// Review F3 (foreman ruling msg_d7b1c0f40261), R9.5: a non-H retype to One-Off that would drop
+/// an own Auto Approve value is refused; H may. An own Auto Merge value is carried, so a non-H
+/// retype over it is accepted.
 #[test]
 fn fm_edit_type_refused_over_own_value() {
     let to_one_off = || CommandKind::EditType {
         ty: ItemType::OneOff,
     };
-    let refused = |action| Err(RuleError::HumanOnly { action });
-    let own_approve = |i: &mut Item| i.auto_approve = Some(DocSet::ALL);
-    let own_merge = |i: &mut Item| i.auto_merge = Some(true);
-    for (set, action) in [
-        (own_approve as fn(&mut Item), Action::SetAutoApprove),
-        (own_merge, Action::SetAutoMerge),
-    ] {
-        let mut i = fixture(ItemType::Spec, Status::Draft);
-        i.auto_approve = None;
-        i.auto_merge = None;
-        set(&mut i);
-        assert_eq!(try_apply(&mut i, to_one_off(), &fm()), refused(action));
-        try_apply(&mut i, to_one_off(), &H).unwrap();
-        assert_eq!(i.ty, ItemType::OneOff);
-    }
+    let mut i = fixture(ItemType::Spec, Status::Draft);
+    i.auto_approve = Some(DocSet::ALL);
+    i.auto_merge = None;
+    assert_eq!(
+        try_apply(&mut i, to_one_off(), &fm()),
+        Err(RuleError::HumanOnly {
+            action: Action::SetAutoApprove
+        })
+    );
+    try_apply(&mut i, to_one_off(), &H).unwrap();
+    assert_eq!(i.ty, ItemType::OneOff);
+
+    let mut i = fixture(ItemType::Spec, Status::Draft);
+    i.auto_approve = None;
+    i.auto_merge = Some(true);
+    try_apply(&mut i, to_one_off(), &fm()).unwrap();
+    assert_eq!((i.ty, i.auto_merge), (ItemType::OneOff, Some(true)));
 }
 
 fn try_apply_default(item: &mut Item, kind: CommandKind, default: bool) -> Result<(), RuleError> {

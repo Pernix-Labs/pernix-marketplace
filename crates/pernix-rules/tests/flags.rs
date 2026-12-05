@@ -176,11 +176,9 @@ fn merge_permission_waits_on_human() {
     item.pr.as_mut().unwrap().permission = None;
     let want = Some((FlagReason::MergePermission, Millis(61)));
     assert_eq!(get(&item, FlagKind::WaitingHuman), want);
-    // Auto Merge is Spec only (auto-merge-default R3.2).
-    item.ty = ItemType::Spec;
+    // Auto Merge on clears the wait for a One-Off as for a Spec (R9.2).
     item.auto_merge = Some(true);
     assert_eq!(get(&item, FlagKind::WaitingHuman), None);
-    item.ty = ItemType::OneOff;
     item.auto_merge = None;
     code_fail(&mut item);
     assert_eq!(get(&item, FlagKind::WaitingHuman), None); // QA not passed
@@ -477,7 +475,7 @@ fn dag_cap_waiting_foreman() {
     assert_eq!(get(&i, FlagKind::WaitingForeman), None);
 }
 
-/// R3.4, R4.2: the merge-permission flag follows `own ?? default`, Spec only.
+/// R3.4, R4.2, R9.2: the merge-permission flag follows `own ?? default` for both types.
 #[test]
 fn merge_permission_follows_resolved() {
     for ty in [ItemType::Spec, ItemType::OneOff] {
@@ -491,7 +489,7 @@ fn merge_permission_follows_resolved() {
                 let waits = run(&item, &b, &quiet())
                     .get(FlagKind::WaitingHuman)
                     .is_some_and(|f| f.reason == FlagReason::MergePermission);
-                let resolved = ty == ItemType::Spec && own.unwrap_or(default);
+                let resolved = own.unwrap_or(default);
                 assert_eq!(waits, !resolved, "{ty:?} {own:?} {default}");
             }
             // G12: an item follows the default exactly when the default changes its value.
