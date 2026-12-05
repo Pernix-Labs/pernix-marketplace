@@ -454,6 +454,12 @@ pub fn state(out: &mut Vec<u8>, s: &WatchState<'_>) {
             }
         }
         WatchState::CaughtUp => out.extend_from_slice(b"caught up"),
+        WatchState::Unreadable { item } => {
+            let _ = write!(
+                out,
+                "item {item} is unreadable; its events were not delivered and are acknowledged"
+            );
+        }
     }
     out.push(b'\n');
 }
@@ -858,6 +864,12 @@ mod tests {
                 "watch state was reset; earlier events may repeat or be missing",
             ),
             (WatchState::CaughtUp, "caught up"),
+            (
+                WatchState::Unreadable {
+                    item: ItemId::from_raw([0; 5]),
+                },
+                "item it_0000000000 is unreadable; its events were not delivered and are acknowledged",
+            ),
             (
                 WatchState::ProtocolMismatch { daemon: 2, cli: 1 },
                 "protocol mismatch: daemon 2, cli 1",

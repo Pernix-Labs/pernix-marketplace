@@ -2171,3 +2171,36 @@ fn older_daemon_all_three_loads_unset() {
         assert_eq!(got.auto_approve_resolved(false), DocSet::NONE);
     }
 }
+
+// ---------------------------------------------------------------- QA run case names
+
+/// R3.6, R5.1: a One-Off `qa run` names its cases freely (`NAME=OUTCOME`, model `CaseResult`);
+/// the v0.0.4 record `{"case":"TC1",...}` written through `RecordRun` loads back `==`.
+#[test]
+fn qa_run_case_names_round_trip() {
+    let s = Scratch::new();
+    let mut item = rules::fixture(ItemType::OneOff, Status::Qa);
+    item.qa.phase = QaPhase::Execution;
+    item.qa.case_author = None;
+    let cases =
+        [("TC1", CaseOutcome::Pass), ("TC2", CaseOutcome::Blocked)].map(|(c, o)| CaseResult {
+            case: c.into(),
+            outcome: o,
+            waiver: None,
+        });
+    let run = CommandKind::RecordRun {
+        report: new_att(1),
+        head: rsha(1),
+        cases: Box::new(cases),
+    };
+    step(&mut item, 1, run, &rules::qa()).unwrap();
+    let (dir, _) = saved(&s, "run", &item);
+    let line = fs::read_to_string(dir.join("qa.jsonl")).unwrap();
+    assert!(
+        line.contains(
+            r#""cases":[{"case":"TC1","outcome":"pass"},{"case":"TC2","outcome":"blocked"}]"#
+        ),
+        "{line}"
+    );
+    assert_eq!(load(&dir).0, item);
+}

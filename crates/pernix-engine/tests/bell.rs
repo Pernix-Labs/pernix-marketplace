@@ -637,6 +637,48 @@ fn caught_up_ends_cycle() {
     assert_eq!(since(&c, w), None);
 }
 
+/// Doorbell R5.1, R1.5: owed events of an item that no longer loads cannot be drained. The drain
+/// reports the item and acks them, so its caught-up ack ends the cycle and nothing rings again.
+#[test]
+fn unreadable_item_drain_ends_cycle() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    assert_eq!(
+        ring(&mut c, T0 + 5_000 + SETTLE, Outcome::Accepted),
+        Some((A.into(), 1))
+    );
+    let dir = find_dir(&env.main, &it.to_string()).expect("item dir");
+    std::fs::write(dir.join("qa.jsonl"), "{\"run\":0}\n").unwrap();
+    env.set(T0 + 6_000);
+    let d = arm(&mut c, &[], true);
+    let frames: Vec<Value> = d.replay.iter().map(|f| f.1.clone()).collect();
+    assert_eq!(
+        frames,
+        [
+            serde_json::json!({"unreadable": {"item": it.to_string()}}),
+            Value::from("caught-up")
+        ],
+    );
+    ack(&mut c, d.sid, &idents(&d.replay), true);
+    assert_eq!(since(&c, w), None);
+    assert!(job(&mut c, T0 + 60 * MIN).is_none());
+}
+
+/// The directory named `name` under `root`.
+fn find_dir(root: &Path, name: &str) -> Option<PathBuf> {
+    std::fs::read_dir(root).ok()?.flatten().find_map(|e| {
+        let p = e.path();
+        if !p.is_dir() {
+            return None;
+        }
+        if e.file_name() == name {
+            return Some(p);
+        }
+        find_dir(&p, name)
+    })
+}
+
 #[test]
 fn event_after_marker_starts_new_cycle() {
     let (env, mut c, it, w) = setup();
