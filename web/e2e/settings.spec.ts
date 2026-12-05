@@ -41,9 +41,7 @@ test("card: set On sends one PUT and shows the new default (R6.1)", async ({ fak
   await expect(card(page)).toContainText(OFF_TEXT);
   await expect(radio(page, "Off")).toBeChecked();
   await radio(page, "On").check();
-  await expect(card(page)).toContainText(
-    "Items set to Use default merge without waiting for you.",
-  );
+  await expect(card(page)).toContainText("Items set to Use default merge without waiting for you.");
   await expect(card(page)).toContainText(/Changed .* in the web app/);
   await expect(page.locator(".px-toasts")).toContainText("Auto Merge default set to On.");
   expect(puts(fake).map((m) => m.body)).toEqual([{ on: true }]);

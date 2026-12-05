@@ -153,7 +153,7 @@ async fn notes_drafts_author_only_and_attachment_headers() {
     let create = json!({
         "type": "one-off", "status": "draft", "title": "T", "description": "d",
         "project": "proj", "repo": REPO, "agent": null, "model": null, "effort": null,
-        "autoApprove": null, "autoMerge": false, "relatesTo": [], "quote": null
+        "autoApprove": null, "autoMerge": null, "relatesTo": [], "quote": null
     });
     let r = idem(&a, "c1").post_json("/api/items", &create).await;
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
@@ -251,7 +251,7 @@ async fn upload_over_cap_is_413() {
     let create = json!({
         "type": "one-off", "status": "draft", "title": "T", "description": "d",
         "project": "proj", "repo": REPO, "agent": null, "model": null, "effort": null,
-        "autoApprove": null, "autoMerge": false, "relatesTo": [], "quote": null
+        "autoApprove": null, "autoMerge": null, "relatesTo": [], "quote": null
     });
     let id = idem(&a, "c1").post_json("/api/items", &create).await.json()["item"]
         .as_str()
