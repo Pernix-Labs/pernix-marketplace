@@ -2682,7 +2682,7 @@ impl Core {
             entropy: &*self.cfg.entropy,
         };
         let (repos, src) = (&mut self.repos, &self.src);
-        let mut load = |id| load_from(repos, ctx.index, src, id).ok().map(|(_, i)| i);
+        let mut load = |id| load_from(repos, ctx.index, src, id).map(|(_, i)| i);
         self.watch.arm_slice(sid, &ctx, &mut load, budget)
     }
 

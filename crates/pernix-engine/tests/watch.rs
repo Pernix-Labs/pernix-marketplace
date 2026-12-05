@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use pernix_engine::board::IndexBoard;
-use pernix_engine::core::RepoState;
+use pernix_engine::core::{CoreError, RepoState};
 use pernix_engine::events::{ActorKey, Audience, Meta};
 use pernix_engine::journal::{Op, State};
 use pernix_engine::roots::Root;
@@ -1167,11 +1167,13 @@ fn identity_once_across_clones() {
     let armed = w
         .arm_begin(kref(&agent("term_fa"), None), &items(&[id]), &ctx, tx)
         .unwrap();
-    while w.arm_slice(armed.sid, &ctx, &mut |_| None, SLICE) {}
-    // The stub loads nothing: only the `unreadable` report of `id` (doorbell R5.1).
-    let f = w.arm_finish(armed.sid);
-    assert_eq!(f.len(), 1);
-    assert!(std::str::from_utf8(&f[0]).unwrap().contains("unreadable"));
+    while w.arm_slice(
+        armed.sid,
+        &ctx,
+        &mut |id| Err(CoreError::NotFound(id)),
+        SLICE,
+    ) {}
+    assert!(w.arm_finish(armed.sid).is_empty());
     let e = index.get(index.index(id).unwrap());
     let m = Meta {
         id: EventIdent {
@@ -1692,7 +1694,14 @@ fn live_key_kept_at_compaction() {
         .unwrap();
     drop(rx);
     let (lw, gw) = (w.key_of(live.sid).unwrap(), w.key_of(gone.sid).unwrap());
-    assert!(w.arm_slice(gone.sid, &ctx, &mut |_| None, SLICE) || !w.is_live(gone.sid));
+    assert!(
+        w.arm_slice(
+            gone.sid,
+            &ctx,
+            &mut |id| Err(CoreError::NotFound(id)),
+            SLICE
+        ) || !w.is_live(gone.sid)
+    );
     let later = Millis(pernix_engine::journal::KEY_TTL.0 + 1);
     w.compact_now(later, |_| true);
     assert_eq!(w.state().keys[&lw].used, Some(later));
@@ -1758,7 +1767,7 @@ fn long_item_replay_linear() {
             .arm_begin(kref(&agent("term_fa"), None), &items(&[id]), &ictx, tx)
             .unwrap();
         w.max_hold = Duration::ZERO;
-        assert!(!w.arm_slice(armed.sid, &ictx, &mut |_| Some(item.clone()), SLICE));
+        assert!(!w.arm_slice(armed.sid, &ictx, &mut |_| Ok(item.clone()), SLICE));
         let got: Vec<_> = w.arm_finish(armed.sid).iter().map(parse).collect();
         (w.max_hold, item, got)
     };
@@ -2046,7 +2055,7 @@ fn merge_into_complete_cost_new_only() {
                 tx,
             )
             .unwrap();
-        while w.arm_slice(a.sid, &ictx, &mut |_| Some(item.clone()), SLICE) {}
+        while w.arm_slice(a.sid, &ictx, &mut |_| Ok(item.clone()), SLICE) {}
         let got: Vec<_> = w.arm_finish(a.sid).iter().map(parse).collect();
         (a.sid, got)
     };

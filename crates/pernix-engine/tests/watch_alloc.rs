@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytes::Bytes;
-use pernix_engine::core::RepoState;
+use pernix_engine::core::{CoreError, RepoState};
 use pernix_engine::events::{ActorKey, Audience, Meta};
 use pernix_engine::roots::Root;
 use pernix_engine::watch::{ArmCtx, BoardArg, CHANNEL, KeyRef, SLICE, Watch, WatchArgs};
@@ -183,7 +183,7 @@ fn run(n: usize) -> (usize, u64) {
                 wt: None,
             };
             let a = w.arm_begin(k, &args, &ctx, tx).unwrap();
-            while w.arm_slice(a.sid, &ctx, &mut |_| None, SLICE) {}
+            while w.arm_slice(a.sid, &ctx, &mut |id| Err(CoreError::NotFound(id)), SLICE) {}
             w.arm_finish(a.sid);
             rx
         })
@@ -259,7 +259,7 @@ fn offline(w: &mut Watch, ctx: &ArmCtx<'_>, n: usize, items: &[ItemId]) -> Vec<u
                 wt: None,
             };
             let a = w.arm_begin(k, &args, ctx, tx).unwrap();
-            while w.arm_slice(a.sid, ctx, &mut |_| None, SLICE) {}
+            while w.arm_slice(a.sid, ctx, &mut |id| Err(CoreError::NotFound(id)), SLICE) {}
             w.arm_finish(a.sid);
             drop(rx);
             a.sid
