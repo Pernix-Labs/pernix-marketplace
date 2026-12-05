@@ -5,6 +5,10 @@ export const ATTACHMENTS = "Attachments";
 export const NO_ATTACHMENTS = "No attachments yet.";
 export const ADD_FILE = "Add file";
 
+export const earlierText = (n: number) => (n === 1 ? "1 earlier version" : `${n} earlier versions`);
+
+export const notesText = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
+
 export function fromThread(title: string): string {
   return `from thread ${title}`;
 }

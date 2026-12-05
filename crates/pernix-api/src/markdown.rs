@@ -69,7 +69,40 @@ pub fn render(src: &str, mode: Mode) -> Arc<str> {
     // Next source line of the open code block and whether its line `<span>` is open.
     let mut code: Option<(usize, bool)> = None;
     let mut depth = 0usize;
-    for (ev, range) in Parser::new_ext(src, OPTIONS).into_offset_iter() {
+    // Markdown attachments (spec docs) may open with YAML frontmatter: blanked, so dropped, with
+    // offsets kept (E12). pulldown-cmark also matches metadata blocks mid-doc, and any `---` pair
+    // at the start: only a leading (after a BOM) YAML-shaped block is dropped, the rest stay text.
+    // A leading UTF-8 BOM is never text and hides the block from pulldown-cmark: always blanked.
+    let bom = if src.starts_with('\u{feff}') { 3 } else { 0 };
+    let front = mode
+        .lines
+        .then(|| {
+            let yaml = OPTIONS.union(Options::ENABLE_YAML_STYLE_METADATA_BLOCKS);
+            let doc = &src[bom..];
+            match Parser::new_ext(doc, yaml).into_offset_iter().next() {
+                Some((Event::Start(Tag::MetadataBlock(_)), r))
+                    if r.start == 0 && yaml_like(&doc[r.clone()]) =>
+                {
+                    Some(bom + r.end)
+                }
+                _ => None,
+            }
+        })
+        .flatten()
+        .unwrap_or(bom);
+    let masked: String;
+    let body = match front {
+        0 => src,
+        end => {
+            // One ASCII char per byte keeps every later offset valid in `src`.
+            let blank = src.as_bytes()[..end]
+                .iter()
+                .map(|&b| if b == b'\n' { '\n' } else { ' ' });
+            masked = blank.chain(src[end..].chars()).collect();
+            masked.as_str()
+        }
+    };
+    for (ev, range) in Parser::new_ext(body, OPTIONS).into_offset_iter() {
         let top = mode.lines && depth == 0;
         let in_quote = quotes.last() == Some(&true);
         if top && !matches!(ev, Event::End(_)) {
@@ -196,6 +229,38 @@ impl std::fmt::Write for Marks {
         self.0.insert_str(at, &format!(" data-sl=\"{v}\""));
         Ok(())
     }
+}
+
+/// A metadata block (delimiters included) that reads as YAML: a `key:` line first, then only
+/// `key:` lines, indented lines, or list items under a key with no value, and no blank line.
+/// A key is `[A-Za-z0-9_-]+`, optionally quoted, followed by `:` and a space or the line end.
+fn yaml_like(block: &str) -> bool {
+    let lines: Vec<&str> = block.trim_end().lines().collect();
+    let inner = lines
+        .get(1..lines.len().saturating_sub(1))
+        .unwrap_or_default();
+    // For a `key:` line, whether its value is empty, `None` for any other line.
+    let key = |l: &str| {
+        let (k, v) = l.split_once(':')?;
+        let k = ['"', '\'']
+            .iter()
+            .find_map(|&q| k.strip_prefix(q)?.strip_suffix(q))
+            .unwrap_or(k);
+        let ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+        (!k.is_empty() && k.bytes().all(ident) && (v.is_empty() || v.starts_with(' ')))
+            .then(|| v.trim().is_empty())
+    };
+    // Whether the last key line had no value, so a list may follow.
+    let mut open = false;
+    inner.first().is_some_and(|l| key(l).is_some())
+        && inner.iter().all(|l| match key(l) {
+            Some(empty) => {
+                open = empty;
+                true
+            }
+            None if l.starts_with("- ") || *l == "-" => open,
+            None => l.starts_with(char::is_whitespace) && !l.trim().is_empty(),
+        })
 }
 
 /// Applies the link and image allowlist to one `Start` tag.
@@ -524,6 +589,124 @@ mod tests {
         assert!(!plain(src).contains("data-l"));
         // No trailing newline still maps the last line.
         assert_eq!(lines("a"), "<div data-l=\"1-1\">\n<p>a</p>\n</div>\n");
+    }
+
+    /// E12: a doc's YAML frontmatter is not body text; later blocks keep their source lines.
+    #[test]
+    fn frontmatter_dropped_from_docs() {
+        let src = "---\nstatus: approved\ntitle: café\n---\n\n# Tasks\n";
+        assert_eq!(lines(src), "<div data-l=\"6-6\">\n<h1>Tasks</h1>\n</div>\n");
+        // Posts and descriptions keep it as written.
+        assert!(plain(src).contains("status: approved"));
+    }
+
+    /// E12: a leading `---` block that is not YAML (blank lines, Markdown) renders as before.
+    #[test]
+    fn leading_rule_pair_kept() {
+        let out = lines("---\n# T\n\npara\n---\nrest\n");
+        for want in ["<hr />", "<h1>T</h1>", "para", "<p>rest</p>"] {
+            assert!(out.contains(want), "{want} missing in {out}");
+        }
+        // A blank line inside YAML-shaped lines is not frontmatter either.
+        assert!(lines("---\na: 1\n\nb: 2\n---\n").contains("a: 1"));
+        // Lists and indented continuations are frontmatter.
+        let doc = "---\ntags:\n- x\n  - y\nnote: >\n  long\n---\n\nz\n";
+        assert_eq!(lines(doc), "<div data-l=\"9-9\">\n<p>z</p>\n</div>\n");
+    }
+
+    /// E12: a UTF-8 BOM before the frontmatter does not keep it in the body.
+    #[test]
+    fn frontmatter_after_bom_dropped() {
+        let out = lines("\u{feff}---\nstatus: approved\n---\n\n# Tasks\n");
+        assert_eq!(out, "<div data-l=\"5-5\">\n<h1>Tasks</h1>\n</div>\n");
+        // A BOM is never body text, with or without frontmatter.
+        assert_eq!(
+            lines("\u{feff}# H\n"),
+            "<div data-l=\"1-1\">\n<h1>H</h1>\n</div>\n"
+        );
+        assert_eq!(plain("\u{feff}# H\n"), "<h1>H</h1>\n");
+    }
+
+    /// E12: a leading `---` pair around one Markdown line keeps it; real spec frontmatter is
+    /// dropped and the next block keeps its source line.
+    #[test]
+    fn frontmatter_cases() {
+        // (leading block, text that must stay, or "" when the block is frontmatter)
+        for (block, kept) in [
+            ("---\n# H: x\n---\n", "<h1>H: x</h1>"),
+            ("---\n> Quote: x\n---\n", "Quote: x"),
+            ("---\n* item: x\n---\n", "item: x"),
+            ("---\n1. Step: one\n---\n", "Step: one"),
+            ("---\n**Note**: x\n---\n", "<strong>Note</strong>: x"),
+            // A link reference definition renders nothing: both rules stay.
+            (
+                "---\n[link]: https://x.y\n---\n",
+                "<hr />\n</div>\n<div data-l=\"3-3\">\n<hr />",
+            ),
+            ("---\n| a: b |\n---\n", "| a: b |"),
+            ("---\n<div>: x\n---\n", "&lt;div&gt;: x"),
+            ("\u{feff}---\n# H: x\n---\n", "<h1>H: x</h1>"),
+            // A list item belongs under a key with no value.
+            ("---\na: 1\n- x\n---\n", "a: 1"),
+            ("---\n- x\nb: 1\n---\n", "b: 1"),
+            ("---\nTitle: Intro\n---\n", ""),
+            ("---\nstatus: null\nowner: ~\nempty:\n---\n", ""),
+            (
+                "---\ntitle: \"Spec: one\"\nalias: 'a: b'\n\"quoted\": x\n'k-1_b': y\n---\n",
+                "",
+            ),
+            (
+                "---\ncreatedAt: 2026-11-25T10:00:00Z\nupdatedAt: 2026-11-25T10:00:00.123+02:00\n---\n",
+                "",
+            ),
+            (
+                "---\nurl: https://example.com:8080/a?b=c\nref: http://x.y/z:1\n---\n",
+                "",
+            ),
+            ("---\nstatus: approved\n...\n", ""),
+            (
+                "---\r\nstatus: approved\r\ntags:\r\n- a\r\n  - b\r\n---\r\n",
+                "",
+            ),
+            ("\u{feff}---\nstatus: approved\n---\n", ""),
+        ] {
+            let out = lines(&format!("{block}\nend\n"));
+            let end = block.lines().count() + 2;
+            let tail = format!("<div data-l=\"{end}-{end}\">\n<p>end</p>\n</div>\n");
+            if kept.is_empty() {
+                assert_eq!(out, tail, "{block:?}");
+            } else {
+                assert!(out.starts_with("<div data-l=\"1-"), "{block:?}: {out}");
+                assert!(out.contains(kept), "{block:?}: {kept:?} missing in {out}");
+                assert!(out.ends_with(&tail), "{block:?}: {out}");
+            }
+        }
+    }
+
+    /// E12: only a block at offset 0 is frontmatter; a mid-doc `---` pair renders as before.
+    #[test]
+    fn mid_doc_rule_pair_kept() {
+        let src = "intro\n\n---\n## Section\n\nbody\n\n---\n\nmore\n";
+        let out = lines(src);
+        assert!(out.contains("<h2>Section</h2>"), "{out}");
+        assert!(out.contains("<p>body</p>"), "{out}");
+        assert_eq!(out.matches("<hr />").count(), 2, "{out}");
+        // Later blocks keep their source lines.
+        let flat = out.replace('\n', "");
+        for want in [
+            "<div data-l=\"1-1\"><p>intro",
+            "<div data-l=\"3-3\"><hr />",
+            "<div data-l=\"4-4\"><h2>",
+            "<div data-l=\"6-6\"><p>body",
+            "<div data-l=\"8-8\"><hr />",
+            "<div data-l=\"10-10\"><p>more",
+        ] {
+            assert!(flat.contains(want), "{want} missing in {flat}");
+        }
+        // A second metadata-shaped block after real frontmatter stays body text.
+        let doc = "---\na: 1\n---\n\nx\n\n---\ny: 2\n---\n";
+        assert!(lines(doc).contains("y: 2"), "{}", lines(doc));
+        assert!(!lines(doc).contains("a: 1"));
     }
 
     /// Mixed document: paragraph, nested and task list, table, code, blockquote children, ordered list.

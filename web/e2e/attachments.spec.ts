@@ -229,3 +229,14 @@ test("other files are download links; markdown opens the annotation view", async
   await expect(page).toHaveURL(`/items/${ID}/attachments/${md.id}`);
   await expect(page.getByRole("region", { name: "Annotation" })).toBeVisible();
 });
+
+test("E14 the type label sits beside the file name, never over it", async ({ page, fake }) => {
+  await ready(page, fake, view({ attachments: [attachment({ name: "tasks.md" })] }));
+  const icon = await card(page).locator(".px-att__icon").boundingBox();
+  const name = await card(page).locator(".px-att__name").boundingBox();
+  const text = await card(page)
+    .locator(".px-att__icon")
+    .evaluate((e) => ({ scroll: e.scrollWidth, client: e.clientWidth }));
+  expect(text.scroll).toBeLessThanOrEqual(text.client);
+  expect((icon?.x ?? 0) + (icon?.width ?? 0)).toBeLessThanOrEqual(name?.x ?? 0);
+});

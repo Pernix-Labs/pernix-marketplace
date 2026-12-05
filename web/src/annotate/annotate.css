@@ -50,7 +50,12 @@
 .px-annotate__doc {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  row-gap: var(--space-3);
   min-width: 0;
+}
+/* E12: a heading sets its section apart; the gutter moves with it. */
+.px-annotate__row:not(:first-child):has(> .px-annotate__block > :is(h1, h2, h3)) > * {
+  margin-top: var(--space-3);
 }
 .px-annotate__row {
   display: contents;

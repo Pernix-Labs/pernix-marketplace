@@ -28,23 +28,26 @@ export const ROUTE_BUDGET = 53248;
  * upload-safety-flake (useItem.set drops an out-of-order older command view): /items/:id 61118 -> 61164, /items/:id/threads 67780 -> 67824, /items/:id/threads+compose 72588 -> 72625, /items/:id+stage 65687 -> 65728, /items/:id/docs 64716 -> 64751, /items/:id/reports 64106 -> 64150, /items/:id/attachments/:at 71340 -> 71375, /items/:id/attachments/:at+note 76351 -> 76384, /items/new 65203 -> 65245, /items/:id/edit 65203 -> 65245, /items/:id/assignments 66465 -> 66511.
  * v0.0.4 e2e fixes (entry +13 B for 2 action texts "record a dispatch", "record the PR" and an agent shown without a model): entry 41085 -> 41098, /board 41416 -> 41426, /items/:id 61185 -> 61187, /items/:id/threads 67850 -> 67858, /items/:id/threads+compose 72656 -> 72660, /items/:id+stage 65749 -> 65750, /items/:id/reports 64166 -> 64174, /items/:id/attachments/:at 71395 -> 71397, /items/new 65270 -> 65272, /items/:id/edit 65270 -> 65272, /needs-you 47375 -> 47382, /project 54083 -> 54089, /system 52354 -> 52367, /items/:id/assignments 66530 -> 66538.
  * PR 77 merge of main (PR 76 one-off coordinator web on top of the v0.0.4 e2e texts; chunk-hash churn): /items/:id 61187 -> 61200, /items/:id/threads 67858 -> 67875, /items/:id/threads+compose 72660 -> 72683, /items/:id+stage 65750 -> 65766, /items/:id/docs 64776 -> 64790, /items/:id/reports 64174 -> 64186, /items/:id/attachments/:at 71397 -> 71416, /items/:id/attachments/:at+note 76404 -> 76426, /items/new 65272 -> 65281, /items/:id/edit 65272 -> 65281, /project 54089 -> 54092, /system 52367 -> 52374, /items/:id/assignments 66538 -> 66549.
+ * fix-web-e2e (E12 doc typography in item.css, E13 Attachments version history): /items/:id 61185 -> 61782, /items/:id/threads 67850 -> 67970, /items/:id/threads+compose 72656 -> 72773, /items/:id+stage 65749 -> 66341, /items/:id/docs 64776 -> 64855, /items/:id/reports 64166 -> 64248, /items/:id/attachments/:at 71395 -> 71571, /items/:id/attachments/:at+note 76404 -> 76580, /items/:id/assignments 66530 -> 66615.
+ * fix-web-e2e merge of main #76 (One-Off coordinator texts in Details.tsx, AutoMergeDefault.tsx and shared modules): /items/:id 61782 -> 61801, /items/:id/threads 67970 -> 67986, /items/:id/threads+compose 72773 -> 72794, /items/:id+stage 66341 -> 66365, /items/:id/docs 64855 -> 64873, /items/:id/reports 64248 -> 64268, /items/:id/attachments/:at 71571 -> 71592, /items/:id/attachments/:at+note 76580 -> 76601, /system 52354 -> 52357, /items/:id/assignments 66615 -> 66633.
+ * fix-web-e2e merge of main #77 (v0.0.4 e2e texts on main plus this PR's E12 item.css and E13 version history; measured on the merged tree): /items/:id 61200 -> 61785, /items/:id/threads 67875 -> 67980, /items/:id/threads+compose 72683 -> 72783, /items/:id+stage 65766 -> 66347, /items/:id/docs 64790 -> 64852, /items/:id/reports 64186 -> 64253, /items/:id/attachments/:at 71416 -> 71569, /items/:id/attachments/:at+note 76426 -> 76573, /items/:id/assignments 66549 -> 66611.
  */
 export const ROUTE_CAPS = {
   "/board": 41426,
-  "/items/:id": 61200,
+  "/items/:id": 61785,
   "/items/new": 65281,
   "/items/:id/edit": 65281,
-  "/items/:id/threads": 67875,
-  "/items/:id/threads+compose": 72683,
-  "/items/:id+stage": 65766,
-  "/items/:id/docs": 64790,
-  "/items/:id/reports": 64186,
-  "/items/:id/attachments/:at": 71416,
-  "/items/:id/attachments/:at+note": 76426,
+  "/items/:id/threads": 67980,
+  "/items/:id/threads+compose": 72783,
+  "/items/:id+stage": 66347,
+  "/items/:id/docs": 64852,
+  "/items/:id/reports": 64253,
+  "/items/:id/attachments/:at": 71569,
+  "/items/:id/attachments/:at+note": 76573,
   "/needs-you": 47382,
   "/project": 54092,
   "/system": 52374,
-  "/items/:id/assignments": 66549,
+  "/items/:id/assignments": 66611,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -54,15 +57,18 @@ export const ROUTE_CAPS = {
 // status-display-bugs (system/model.ts texts): ProjectPage.tsx 12756 -> 12874, SystemPage.tsx 11030 -> 11152.
 // status-display-bugs review fix (system/model.ts texts; the rest is chunk-hash churn): FormPage.tsx 24168 -> 24191, ItemPage.tsx 17461 -> 17473, confirm.tsx 5008 -> 5009, ProjectPage.tsx 12874 -> 13004, CharterEditor.tsx 5212 -> 5215, SystemPage.tsx 11152 -> 11275.
 // PR 77 merge of main (chunk-hash churn): ItemPage.tsx 17473 -> 17475, SystemPage.tsx 11275 -> 11284, AssignTab.tsx 9615 -> 9616.
+// fix-web-e2e (E12 doc typography in item.css, E13 Attachments version history): ItemPage.tsx 17473 -> 17565, AttachmentsCard.tsx 3056 -> 3437.
+// fix-web-e2e merge of main #76 (One-Off coordinator texts in Details.tsx, AutoMergeDefault.tsx and shared modules): ItemPage.tsx 17565 -> 17568, AttachmentsCard.tsx 3437 -> 3447.
+// fix-web-e2e merge of main #77 (v0.0.4 e2e texts on main plus this PR's E12 item.css and E13 version history; measured on the merged tree): ItemPage.tsx 17475 -> 17551, AttachmentsCard.tsx 3056 -> 3444.
 export const CAPS = {
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   "src/form/FormPage.tsx": 24191,
-  "src/item/ItemPage.tsx": 17475,
+  "src/item/ItemPage.tsx": 17551,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
   "src/threads/ThreadsTab.tsx": 11853,
   "src/threads/Composer.tsx": 7712,
-  "src/attach/AttachmentsCard.tsx": 3056,
+  "src/attach/AttachmentsCard.tsx": 3444,
   "src/attach/upload.tsx": 3221,
   "src/docs/DocsTab.tsx": 8617,
   "src/reports/ReportsTab.tsx": 7792,

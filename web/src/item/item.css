@@ -113,6 +113,26 @@
 .px-md a {
   color: var(--accent-ink);
 }
+/* E12 doc views: the daemon wraps each block in div[data-l], outside any flex gap. */
+.px-md > [data-l] + [data-l],
+.px-md blockquote > * + * {
+  margin-top: var(--space-3);
+}
+.px-md > [data-l] + [data-l]:has(> :is(h1, h2, h3)) {
+  margin-top: var(--space-6);
+}
+.px-md hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.px-md table {
+  border-collapse: collapse;
+}
+.px-md :is(th, td) {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  text-align: left;
+}
 
 .px-kvs {
   display: flex;

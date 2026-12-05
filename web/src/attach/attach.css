@@ -29,3 +29,20 @@
   color: var(--ink-2);
   font: var(--type-caption-12);
 }
+/* After the shared `font` shorthand, which resets line-height. Width fits the label (E14). */
+.px-att__icon {
+  flex: none;
+  width: auto;
+  min-width: 40px;
+  line-height: 40px;
+  text-align: center;
+}
+.px-att__history summary {
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+  cursor: pointer;
+}
+.px-att__history ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+}
