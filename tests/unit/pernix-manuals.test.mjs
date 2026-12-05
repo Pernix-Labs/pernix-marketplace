@@ -1021,7 +1021,7 @@ const GUARDS = {
   'item override': { file: 'transition.rs', who: /fn check_override[\s\S]*?by\.roles\.contains\(Role::\w+\)/ },
   'item start <x> --restart': { file: 'restart.rs', who: /!RESTART_BY\.intersects/, stage: /fn check_target[\s\S]*?matches!\(item\.status, ([^)]*)\)/ },
   'item branch': { file: 'assignment.rs', who: /C::RecordBranch \{ \.\. \} => [^\n]*/ },
-  'item pushed': { file: 'assignment.rs', who: /C::RecordPush \{ \.\. \} => [^\n]*/ },
+  'item pushed': { file: 'assignment.rs', who: /C::RecordPush \{ \.\. \} => \([^)]*\)/ },
   'item end': { file: 'assignment.rs', who: /C::EndAssignment \{ \.\. \} => [^\n]*/ },
   'item cleanup': { file: 'pr.rs', who: /C::RecordCleanup \{ \.\. \} => [^\n]*|cleanup && by\.roles\.contains\(Role::\w+\)/g },
   'pr ci': { file: 'pr.rs', who: /C::RecordCi \{ \.\. \} => [^\n]*/ },

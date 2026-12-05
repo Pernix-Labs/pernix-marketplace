@@ -16,7 +16,13 @@ pub struct Ask {
     pub repo: Box<str>,
     pub number: u32,
     pub head: GitSha,
+    /// Set: find the open PR of this head branch instead of reading PR `number` (E8).
+    pub branch: Option<Box<str>>,
 }
+
+/// E8: the open PRs whose head is the item's branch; only owner, repo and branch reach GitHub.
+/// A fork can reuse the branch name, so the repository and head commit are checked on the reply.
+const FIND: &str = "i#:repository(owner:$o#,name:$r#){pullRequests(headRefName:$b#,states:[OPEN],first:20){nodes{number isCrossRepository headRefOid}}}";
 
 // `#` = ask index. `isRequired` always fetched so Q2(b) is a filter change only.
 const ALIAS: &str = "i#:repository(owner:$o#,name:$r#){pullRequest(number:$n#){state headRefOid mergeCommit{oid}}object(oid:$s#){...on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion detailsUrl startedAt completedAt isRequired(pullRequestNumber:$n#) checkSuite{workflowRun{url}}}...on StatusContext{context state targetUrl createdAt isRequired(pullRequestNumber:$n#)}}}}}}}";
@@ -27,12 +33,18 @@ pub fn query(asks: &[Ask]) -> Vec<u8> {
     let mut fields = Vec::with_capacity(asks.len());
     let mut vars = Map::new();
     for (i, a) in asks.iter().enumerate() {
+        vars.insert(format!("o{i}"), json!(a.owner));
+        vars.insert(format!("r{i}"), json!(a.repo));
+        if let Some(b) = &a.branch {
+            params.push(format!("$o{i}:String!,$r{i}:String!,$b{i}:String!"));
+            fields.push(FIND.replace('#', &i.to_string()));
+            vars.insert(format!("b{i}"), json!(b));
+            continue;
+        }
         params.push(format!(
             "$o{i}:String!,$r{i}:String!,$n{i}:Int!,$s{i}:GitObjectID!"
         ));
         fields.push(ALIAS.replace('#', &i.to_string()));
-        vars.insert(format!("o{i}"), json!(a.owner));
-        vars.insert(format!("r{i}"), json!(a.repo));
         vars.insert(format!("n{i}"), json!(a.number));
         vars.insert(format!("s{i}"), json!(a.head.to_string()));
     }
@@ -75,6 +87,8 @@ pub struct PrObs {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Obs {
     Pr(PrObs),
+    /// A branch lookup (E8): number and head of each open PR from this repository's branch.
+    Found(Vec<(u32, GitSha)>),
     /// Alias null or `NOT_FOUND`: no access or no such PR.
     Missing,
 }
@@ -143,6 +157,21 @@ pub fn parse(body: &[u8], n: usize) -> Result<Parsed, Fail> {
 
 fn pr_obs(repo: &Value) -> Result<Obs, Fail> {
     let bad = Fail::BadOutput;
+    if let Some(found) = repo.get("pullRequests") {
+        let nodes = found.get("nodes").and_then(Value::as_array).ok_or(bad)?;
+        let mut prs = Vec::with_capacity(nodes.len());
+        for n in nodes {
+            let number = n.get("number").and_then(Value::as_u64);
+            let number = number.and_then(|n| u32::try_from(n).ok()).ok_or(bad)?;
+            let head = str_at(n, "headRefOid").and_then(|s| GitSha::parse(s).ok());
+            match n.get("isCrossRepository").and_then(Value::as_bool) {
+                Some(false) => prs.push((number, head.ok_or(bad)?)),
+                Some(true) => {}
+                None => return Err(bad),
+            }
+        }
+        return Ok(Obs::Found(prs));
+    }
     let pr = match repo.get("pullRequest") {
         Some(Value::Null) => return Ok(Obs::Missing),
         Some(pr) => pr,
@@ -516,6 +545,7 @@ pub(crate) mod tests {
 
     fn ask(i: u8, owner: &str, number: u32) -> Ask {
         Ask {
+            branch: None,
             id: ItemId::from_raw([i, 0, 0, 0, 1]),
             owner: owner.into(),
             repo: "r".into(),

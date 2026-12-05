@@ -145,7 +145,7 @@ fn agent(h: &str) -> Actor {
     Actor::Agent(AgentActor {
         handle: parse_handle(h).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5").unwrap(),
+        model: Some(parse_model_name("opus-5").unwrap()),
         foreman: false,
     })
 }
@@ -327,6 +327,31 @@ fn apply_save_then_events_in_order() {
         .collect();
     assert!(ats.is_sorted() && ats.len() == 2, "{ats:?}");
     assert_eq!(v["login"], "alice");
+}
+
+/// E3: the dependency events name the edge, its target and until-stage (engine-api R3.2).
+#[test]
+fn dependency_summary_names_target_and_until() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (x, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Dep"));
+    let (y, _) = create(&mut core, "c2", new_item(ItemType::OneOff, "Waits"));
+    let add = CommandKind::AddDependency {
+        target: x,
+        until: Until::Merge,
+    };
+    let a = human(&mut core, y, "d1", add).unwrap();
+    assert_eq!(
+        a["events"][0]["summary"],
+        format!("Waits: dependency added: {x} until merge")
+    );
+    let rm = CommandKind::RemoveDependency { target: x };
+    let r = human(&mut core, y, "d2", rm).unwrap();
+    assert_eq!(
+        r["events"][0]["summary"],
+        format!("Waits: dependency removed: {x} until merge")
+    );
 }
 
 #[test]
@@ -1828,7 +1853,7 @@ fn foreman(h: &str) -> Actor {
     Actor::Agent(AgentActor {
         handle: parse_handle(h).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5.5").unwrap(),
+        model: Some(parse_model_name("opus-5.5").unwrap()),
         foreman: true,
     })
 }
@@ -2009,7 +2034,7 @@ fn identity_from_open_record() {
     .unwrap();
     assert_eq!(item(&mut core, id, &Actor::Human)["model"], "opus-5.5");
     let (a, m) = core.assignee_identity("term_c1").unwrap();
-    assert_eq!((a.as_str(), m.as_str()), ("claude", "sonnet-5.5"));
+    assert_eq!((a.as_str(), m.unwrap().as_str()), ("claude", "sonnet-5.5"));
     assert_eq!(core.assignee_identity("term_f1"), None);
     // Ended: no longer the assignee.
     human(

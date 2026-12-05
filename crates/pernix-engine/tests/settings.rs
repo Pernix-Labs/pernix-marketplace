@@ -166,7 +166,7 @@ fn agent() -> Actor {
     Actor::Agent(AgentActor {
         handle: parse_handle("term_00000000-0000-4000-8000-0000000000f0").unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5").unwrap(),
+        model: Some(parse_model_name("opus-5").unwrap()),
         foreman: true,
     })
 }

@@ -15,7 +15,7 @@ export function threadStateText(s: ThreadStateView): string {
 }
 
 export function authorText(a: ActorView): string {
-  if (typeof a === "object") return `${a.agent.agent} · ${a.agent.model}`;
+  if (typeof a === "object") return [a.agent.agent, a.agent.model].filter(Boolean).join(" · ");
   switch (a) {
     case "human":
       return "You";

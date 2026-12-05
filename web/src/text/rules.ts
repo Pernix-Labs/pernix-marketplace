@@ -144,6 +144,10 @@ export function actionText(a: Action): string {
       return "retire a ruling";
     case "edit-context":
       return "change context";
+    case "record-dispatch":
+      return "record a dispatch";
+    case "record-pr":
+      return "record the PR";
     default:
       return assertNever(a, "do that");
   }

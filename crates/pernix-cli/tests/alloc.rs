@@ -609,7 +609,15 @@ fn watch_every_event_kind_decodes_without_allocations() {
         }
     }
     r(h, &["item", "override", &x, "--reason", "one more"]);
-    r(a, &["item", "pushed", &x, &sha(4)]);
+    // PF10: the case files are in the pushed head.
+    let head = common::case_commit(
+        &d,
+        &[
+            "docs/test-cases/product/a.md",
+            "docs/test-cases/product/b.md",
+        ],
+    );
+    r(a, &["item", "pushed", &x, &head]);
     r(a, &["item", "move", &x, "--to", "code-review"]);
     let rep = file("review-4.md", b"report\n");
     r(b, &["review", "record", &x, &rep, "--verdict", "pass"]);
@@ -627,16 +635,7 @@ fn watch_every_event_kind_decodes_without_allocations() {
     r(
         q,
         &[
-            "qa",
-            "run",
-            &x,
-            &run_md,
-            "--head",
-            &sha(4),
-            "--case",
-            &pa,
-            "--case",
-            &fb,
+            "qa", "run", &x, &run_md, "--head", &head, "--case", &pa, "--case", &fb,
         ],
     );
     r(

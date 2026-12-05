@@ -180,10 +180,8 @@ pub fn verify_claim(
     Ok(AgentActor {
         handle: claim.handle,
         agent,
-        model: claim
-            .model
-            .or_else(|| ModelName::new(UNKNOWN))
-            .expect("`unknown` fits ModelName"),
+        // E2: Orca rows carry no model; an unclaimed model is left out, never `unknown`.
+        model: claim.model,
         foreman: t.is_foreman(&row.handle),
     })
 }
@@ -362,7 +360,8 @@ mod tests {
         let a = verify_claim(&claim(H1, "t1:l1", "w1"), &p, NOW).unwrap();
         assert_eq!(a.handle.as_str(), H1);
         assert_eq!(a.agent.as_str(), "unknown");
-        assert_eq!(a.model.as_str(), "unknown");
+        // E2: no claimed model and none in Orca's rows: left out, never `unknown`.
+        assert_eq!(a.model, None);
         assert!(!a.foreman);
     }
 
@@ -505,7 +504,10 @@ mod tests {
         c.agent = AgentName::new("codex");
         c.model = ModelName::new("opus-5");
         let a = verify_claim(&c, &p, NOW).unwrap();
-        assert_eq!((a.agent.as_str(), a.model.as_str()), ("claude", "opus-5"));
+        assert_eq!(
+            (a.agent.as_str(), a.model.map(|m| m.to_string())),
+            ("claude", Some("opus-5".into()))
+        );
         let p = published(vec![term(H1, "t1:l1", None, "w1")], &[], &[], Path::Socket);
         assert_eq!(verify_claim(&c, &p, NOW).unwrap().agent.as_str(), "codex");
     }

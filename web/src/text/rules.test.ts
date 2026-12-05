@@ -332,6 +332,8 @@ const actions = variants<Action>()(
   "add-ruling",
   "retire-ruling",
   "edit-context",
+  "record-dispatch",
+  "record-pr",
 );
 true satisfies Covers<Action, typeof actions>;
 const textFields = variants<TextField>()(

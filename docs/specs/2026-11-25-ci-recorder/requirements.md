@@ -132,7 +132,7 @@ Contracts built on: model-rules (`pr.rs` RecordCi, `table.rs` `live_pr`, `assign
 
 #### Acceptance Criteria
 
-1. WHEN an item is non-terminal AND has live PR state (`live_pr`) with `merged` unset AND `item.head` is set AND the item's login is an own login AND its repo's Orca remote is `github.com/<owner>/<repo>` (api-gaps R3.1 rule) THEN the recorder SHALL treat it as eligible.
+1. WHEN an item is non-terminal AND has live PR state (`live_pr`) with `merged` unset AND `item.head` is set AND the item's login is an own login AND its repo's Orca remote is `github.com/<owner>/<repo>` (api-gaps R3.1 rule) THEN the recorder SHALL treat it as eligible. Amended 2026-12-05 (v0.0.4 e2e E8, foreman ruling Q5): an item In Progress, Code Review or QA with `branch` and `head` set and no PR state, own login and GitHub remote, SHALL also be eligible for a branch lookup (`pullRequests(headRefName, states: OPEN)`, every 2 min); an open PR found whose head repository is the item's repository (not cross-repository) and whose `headRefOid` equals `item.head` SHALL be recorded as `system` `RecordPr { number }` (a fork PR from a same-named branch is never linked), after which the lookup stops.
 2. IF any condition of R1.1 fails THEN the recorder SHALL not poll the item.
 3. WHEN an item becomes eligible (PR opened, fetch/merge brings it, remote or login appears) or its `item.head` changes THEN its first poll SHALL be due per D6.
 4. WHEN an item stops being eligible (terminal, PR state gone, merged recorded, leaves PR, remote or login gone) THEN no poll for it SHALL start after that change.

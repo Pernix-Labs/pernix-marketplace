@@ -389,7 +389,7 @@ impl FromRequestParts<Conn> for Who {
                             with_core(app, move |core, _| Ok(core.assignee_identity(h.as_str())))
                                 .await?;
                         if let Some((agent, model)) = id {
-                            (a.agent, a.model) = (agent, model);
+                            (a.agent, a.model) = (agent, model.or(a.model));
                         }
                         Ok(Who {
                             actor: Actor::Agent(a),
@@ -544,9 +544,49 @@ fn force_read(app: &App) -> u64 {
 
 /// A good terminals read stamped at or after `t`.
 fn read_since(p: &Published, t: u64) -> bool {
-    p.ages(t)
-        .iter()
-        .any(|a| a.0 == Sections::TERMINALS && a.2 == Some(0))
+    section_since(p, Sections::TERMINALS, t)
+}
+
+/// A good read of `s` stamped at or after `t`.
+fn section_since(p: &Published, s: Sections, t: u64) -> bool {
+    p.ages(t).iter().any(|a| a.0 == s && a.2 == Some(0))
+}
+
+fn maybe_foreman(who: Who) -> bool {
+    matches!(who.actor, Actor::Agent(a) if !a.foreman)
+}
+
+fn not_allowed<T>(r: &Result<T, ApiError>) -> bool {
+    matches!(
+        r,
+        Err(ApiError::Core(CoreError::Rule(
+            RuleError::ActorNotAllowed { .. }
+        )))
+    )
+}
+
+/// An agent refused `actor-not-allowed` may be a foreman whose new Orca run the reader has not
+/// read yet (R4.6): one forced read, at most `CLAIM_WAIT` for a runs read, then the runs roots
+/// again. `Some` = now a foreman, retry once as one.
+async fn late_foreman(app: &App, who: Who, refused: bool) -> Option<Who> {
+    let Actor::Agent(a) = who.actor else {
+        return None;
+    };
+    if !refused || !maybe_foreman(who) {
+        return None;
+    }
+    let t_force = force_read(app);
+    let t0 = tokio::time::Instant::now();
+    loop {
+        let p = app.published();
+        if section_since(&p, Sections::RUNS, t_force) || t0.elapsed() >= CLAIM_WAIT {
+            return p.terms.is_foreman(a.handle.as_str()).then_some(Who {
+                actor: Actor::Agent(pernix_model::AgentActor { foreman: true, ..a }),
+                ..who
+            });
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 }
 
 const HUMAN_CLI: Who = Who {
@@ -963,19 +1003,26 @@ async fn create(
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
     let cmd: CreateItem = parse(body, JSON_MAX)?;
-    let r = with_core(&c.app, move |core, cache| {
-        let mut out = Vec::new();
-        core.create(
-            cmd,
-            key,
-            &who.actor,
-            who.channel,
-            &mut renderer(cache),
-            &mut out,
-        )?;
-        Ok(json(out))
-    })
-    .await;
+    let go = |who: Who, cmd: CreateItem| {
+        with_core(&c.app, move |core, cache| {
+            let mut out = Vec::new();
+            core.create(
+                cmd,
+                key,
+                &who.actor,
+                who.channel,
+                &mut renderer(cache),
+                &mut out,
+            )?;
+            Ok(json(out))
+        })
+    };
+    // Only a non-foreman agent can be a late foreman: keep a copy for its one retry.
+    let spare = maybe_foreman(who).then(|| cmd.clone());
+    let mut r = go(who, cmd).await;
+    if let Some((cmd, fm)) = spare.zip(late_foreman(&c.app, who, not_allowed(&r)).await) {
+        r = go(fm, cmd).await;
+    }
     c.app.wake.notify_one();
     r
 }
@@ -991,27 +1038,40 @@ async fn command(
     let id = item_id(&id)?;
     let mut kind: CommandKind = parse(body, JSON_MAX)?;
     // A claimed foreman bit is ignored; the runs roots decide (R4.6).
-    if let CommandKind::Start(StartArgs {
-        assignee: StartAssignee::Agent(a),
-        ..
-    }) = &mut kind
-    {
-        a.actor.foreman = c.app.published().terms.is_foreman(a.actor.handle.as_str());
+    let stamp = |app: &App, kind: &mut CommandKind| {
+        if let CommandKind::Start(StartArgs {
+            assignee: StartAssignee::Agent(a),
+            ..
+        })
+        | CommandKind::RecordDispatch(a) = kind
+        {
+            a.actor.foreman = app.published().terms.is_foreman(a.actor.handle.as_str());
+        }
+    };
+    stamp(&c.app, &mut kind);
+    let go = |who: Who, kind: CommandKind| {
+        with_core(&c.app, move |core, cache| {
+            let mut out = Vec::new();
+            let cmd = Command { key, kind };
+            core.command(
+                id,
+                cmd,
+                &who.actor,
+                who.channel,
+                &mut renderer(cache),
+                &mut out,
+            )?;
+            Ok(json(out))
+        })
+    };
+    // Only a non-foreman agent can be a late foreman: keep a copy for its one retry.
+    let spare = maybe_foreman(who).then(|| kind.clone());
+    let mut r = go(who, kind).await;
+    if let Some((mut kind, fm)) = spare.zip(late_foreman(&c.app, who, not_allowed(&r)).await) {
+        // The runs read that made the caller foreman also decides the dispatched bit (F7).
+        stamp(&c.app, &mut kind);
+        r = go(fm, kind).await;
     }
-    let r = with_core(&c.app, move |core, cache| {
-        let mut out = Vec::new();
-        let cmd = Command { key, kind };
-        core.command(
-            id,
-            cmd,
-            &who.actor,
-            who.channel,
-            &mut renderer(cache),
-            &mut out,
-        )?;
-        Ok(json(out))
-    })
-    .await;
     c.app.wake.notify_one();
     r
 }
@@ -1576,7 +1636,7 @@ mod tests {
             actor: Actor::Agent(AgentActor {
                 handle: parse_handle("term_a1").unwrap(),
                 agent: parse_agent_name("claude").unwrap(),
-                model: parse_model_name("m").unwrap(),
+                model: Some(parse_model_name("m").unwrap()),
                 foreman: false,
             }),
             channel: Channel::CliTerminal,

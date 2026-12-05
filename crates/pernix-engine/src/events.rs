@@ -96,13 +96,13 @@ pub fn actor_view(item: &Item, r: ActorRef) -> ActorView<'_> {
             ActorView::Agent {
                 handle: "",
                 agent: "unknown",
-                model: "unknown",
+                model: None,
                 foreman: false,
             },
             |a| ActorView::Agent {
                 handle: a.handle.as_str(),
                 agent: a.agent.as_str(),
-                model: a.model.as_str(),
+                model: a.model.as_ref().map(|m| m.as_str()),
                 foreman: a.foreman,
             },
         ),

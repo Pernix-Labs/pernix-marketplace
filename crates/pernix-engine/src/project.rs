@@ -73,7 +73,7 @@ fn actor_view(a: &Actor) -> ActorView<'_> {
         Actor::Agent(x) => ActorView::Agent {
             handle: x.handle.as_str(),
             agent: x.agent.as_str(),
-            model: x.model.as_str(),
+            model: x.model.as_ref().map(|m| m.as_str()),
             foreman: x.foreman,
         },
     }

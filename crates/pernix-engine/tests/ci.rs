@@ -204,7 +204,7 @@ impl Step {
                 Actor::Agent(AgentActor {
                     handle: text::parse_handle(AGENT).unwrap(),
                     agent: text::parse_agent_name("claude").unwrap(),
-                    model: text::parse_model_name("opus-5").unwrap(),
+                    model: Some(text::parse_model_name("opus-5").unwrap()),
                     foreman: false,
                 }),
                 Channel::CliTerminal,
@@ -334,9 +334,12 @@ fn never_polled(w: &World, core: &mut Core) {
 fn eligible_only_open_pr_own_login_github_remote() {
     let w = World::new();
     let (mut core, id) = w.item(Some("github.com/o/r"));
-    // Each step before the PR move leaves the item ineligible (no PR state, no head).
+    // Each step before the push leaves the item ineligible (no head); the push makes it a
+    // branch lookup (E8), the PR move a PR poll.
     for (n, step) in to_pr().into_iter().enumerate() {
-        assert_eq!(core.ci_due(), None, "before step {n}");
+        if n < 6 {
+            assert_eq!(core.ci_due(), None, "before step {n}");
+        }
         step.run(&mut core, id, n);
     }
     let t = w.now();
@@ -476,7 +479,7 @@ fn foreman() -> Actor {
     Actor::Agent(AgentActor {
         handle: text::parse_handle("term_f1").unwrap(),
         agent: text::parse_agent_name("claude").unwrap(),
-        model: text::parse_model_name("opus-5").unwrap(),
+        model: Some(text::parse_model_name("opus-5").unwrap()),
         foreman: true,
     })
 }
@@ -754,9 +757,9 @@ fn head_mismatch_clears_stale_green() {
 #[test]
 fn idle_24h_no_calls_no_due() {
     let w = World::new();
-    // An item short of PR (In Progress with a head) is not eligible.
+    // An item with a branch but no push is not eligible.
     let (mut core, id) = w.item(Some("github.com/o/r"));
-    for (n, step) in to_pr().into_iter().take(6).enumerate() {
+    for (n, step) in to_pr().into_iter().take(5).enumerate() {
         step.run(&mut core, id, n);
     }
     assert_eq!(core.ci_due(), None);
@@ -816,4 +819,48 @@ fn failures_write_nothing() {
         assert_eq!(core.derived(id).unwrap().flags, flags, "{label}: no flag");
         assert_eq!(core.due(0).unwrap().commit, None, "{label}: no commit");
     }
+}
+
+/// E8: a pushed branch with no PR on the board is looked up; its open PR is linked as `system`
+/// without a move, and the lookup stops. No PR yet: no write, asked again later.
+#[test]
+fn open_pr_of_pushed_branch_linked_as_system() {
+    let w = World::new();
+    let (mut core, id) = w.item(Some("github.com/o/r"));
+    for (n, step) in to_pr().into_iter().take(6).enumerate() {
+        step.run(&mut core, id, n);
+    }
+    let found = |nodes: Value| {
+        serde_json::to_vec(&json!({"data": {
+            "rateLimit": {"limit": 5000, "remaining": 4990, "resetAt": "2026-11-25T16:00:00Z"},
+            "i0": {"pullRequests": {"nodes": nodes}}
+        }}))
+        .unwrap()
+    };
+    let before = log_len(&core);
+    let t = w.poll(&mut core, Ok(found(json!([]))));
+    assert!(load(&core, id).pr.is_none());
+    assert_eq!(log_len(&core), before);
+    assert_eq!(core.ci_due(), Some(Millis(t.0 + 2 * MIN)));
+    let call = String::from_utf8(w.gh.calls()[0].1.clone()).unwrap();
+    assert!(call.contains("headRefName"), "{call}");
+    assert!(call.contains("feat/ci"), "{call}");
+    // F2: a fork PR from a same-named branch, or one at another head, is not the item's PR.
+    let pr = |number: u32, fork: bool, head: &str| json!({"number": number, "isCrossRepository": fork, "headRefOid": head});
+    w.poll(
+        &mut core,
+        Ok(found(json!([pr(5, true, HEAD), pr(6, false, HEAD_B)]))),
+    );
+    assert!(load(&core, id).pr.is_none(), "fork or other head linked");
+    assert_eq!(log_len(&core), before);
+    w.poll(
+        &mut core,
+        Ok(found(json!([pr(5, true, HEAD), pr(7, false, HEAD)]))),
+    );
+    let item = load(&core, id);
+    assert_eq!(item.pr.as_ref().map(|p| p.number), Some(7));
+    assert_eq!(item.status, Status::InProgress);
+    let last = item.history.as_slice().last().unwrap();
+    assert_eq!(last.actor, pernix_model::ActorRef::System);
+    assert_eq!(core.ci_due(), None);
 }

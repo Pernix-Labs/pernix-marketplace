@@ -317,6 +317,22 @@ const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
         "autoMerge: boolean",
         Some("autoMerge?: boolean | null"),
     ),
+    // v0.0.4 e2e E2: an agent's model is left out when unknown, never `"unknown"`.
+    (
+        "AgentActor.ts",
+        "model: string",
+        Some("model: string | null"),
+    ),
+    (
+        "ActorView.ts",
+        "model: string",
+        Some("model: string | null"),
+    ),
+    (
+        "AssigneeView.ts",
+        "model: string",
+        Some("model: string | null"),
+    ),
     // auto-approve-default D2, C1: Auto Approve widens to tri-state (`null` = Use default).
     (
         "Op.ts",
@@ -478,7 +494,7 @@ fn generated_types_additive() {
         ("RuleError.ts", r#" | { "dag": DagRefusal };"#),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context";"#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr";"#,
         ),
         ("Pre.ts", r#" | "dag-complete";"#),
         (
@@ -487,7 +503,10 @@ fn generated_types_additive() {
         ),
         ("FlagReason.ts", r#" | "dag-cap";"#),
         ("EventKind.ts", r#" | "dag";"#),
-        ("CmdTag.ts", r#" | "dag";"#),
+        (
+            "CmdTag.ts",
+            r#" | "dag" | "record-dispatch" | "record-pr";"#,
+        ),
     ] {
         let lines = new.get(name).unwrap_or_else(|| panic!("{name} missing"));
         assert!(
@@ -517,7 +536,7 @@ fn refusal_unions_unchanged() {
         ("ErrorKind.ts", "", ""),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context""#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr""#,
             "",
         ),
     ] {
@@ -567,10 +586,11 @@ fn dag_command_override_only() {
         kind.contains(r#"import type { DagCommand } from "./DagCommand";"#),
         "{kind}"
     );
-    // Doc comments split the union over lines; the member is the last one.
+    // Doc comments split the union over lines; `dag` precedes the E5 and E8 appends.
     assert!(
-        kind.trim_end()
-            .ends_with(r#" | { "kind": "dag" } & DagCommand;"#),
+        kind.trim_end().ends_with(
+            r#" | { "kind": "dag" } & DagCommand | { "kind": "record-dispatch" } & AssignmentStart | { "kind": "record-pr", number: number, };"#
+        ),
         "{kind}"
     );
 }

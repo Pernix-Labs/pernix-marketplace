@@ -90,7 +90,7 @@ fn assignee() -> Actor {
     Actor::Agent(AgentActor {
         handle: parse_handle(&handle(A)).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5").unwrap(),
+        model: Some(parse_model_name("opus-5").unwrap()),
         foreman: false,
     })
 }
@@ -99,7 +99,7 @@ fn foreman() -> Actor {
     Actor::Agent(AgentActor {
         handle: parse_handle(&handle("f0")).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5").unwrap(),
+        model: Some(parse_model_name("opus-5").unwrap()),
         foreman: true,
     })
 }

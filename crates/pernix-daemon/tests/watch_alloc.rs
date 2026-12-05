@@ -77,7 +77,7 @@ fn agent(n: usize) -> Actor {
     Actor::Agent(AgentActor {
         handle: parse_handle(&format!("term_00000000-0000-4000-8000-{n:012x}")).expect("handle"),
         agent: parse_agent_name("claude").expect("agent"),
-        model: parse_model_name("opus-5").expect("model"),
+        model: Some(parse_model_name("opus-5").expect("model")),
         foreman: false,
     })
 }

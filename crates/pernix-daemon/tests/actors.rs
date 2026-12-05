@@ -102,7 +102,7 @@ async fn claim_rules_reasons_read_now_and_foreman() {
     assert_eq!(fm["agent"]["foreman"], true);
     let (c, _) = who(&agent(&d, "01"), "t4").await;
     assert_eq!(c["agent"]["foreman"], false);
-    // Model absent from the claim: `unknown`; a claimed foreman bit does not exist.
+    // Model absent from the claim: left out (E2); a claimed foreman bit does not exist.
     let bare = d.cli().header(
         "x-pernix-terminal",
         &format!("{} tab-c9:leaf-c9 wt-c9", handle("c9")),
@@ -110,7 +110,7 @@ async fn claim_rules_reasons_read_now_and_foreman() {
     let (u, _) = who(&bare, "t5").await;
     assert_eq!(
         (u["agent"]["model"].as_str(), &u["agent"]["foreman"]),
-        (Some("unknown"), &json!(false))
+        (None, &json!(false))
     );
 
     // Refusals: typed reasons, nothing applied (R4.3).
@@ -181,6 +181,84 @@ async fn claim_rules_reasons_read_now_and_foreman() {
             .unwrap_or_else(|| panic!("{actors}"));
         assert_eq!(row["agent"]["foreman"], want, "{n}: {actors}");
     }
+    d.stop();
+}
+
+/// E1: a foreman whose run the daemon has not read yet is not refused: the refusal forces one
+/// runs read (bounded) and retries as foreman (R4.6).
+#[tokio::test(flavor = "current_thread")]
+async fn late_run_coordinator_creates_as_foreman() {
+    let mut d = Daemon::new("actors-late-fm");
+    one_repo(&d, "alice", &["00"]);
+    d.start();
+    // Read once with no run naming `00`: a plain agent.
+    let draft = create(&agent(&d, "00"), "c0", "one-off", "Draft").await;
+    assert!(!draft.is_empty());
+    let mut runs = fixture("orchestration.runList.json");
+    runs["runs"][0]["coordinator_handle"] = json!(handle("00"));
+    std::fs::write(
+        d.fixtures.join("orchestration.runList.json"),
+        runs.to_string(),
+    )
+    .expect("runs");
+    // Past any start-up `read_now` rate limit (injected monotonic clock).
+    d.clock.advance(3_000);
+    let mut body = new_item("one-off", "Planned");
+    body["status"] = json!("planned");
+    body["agent"] = json!("claude");
+    body["model"] = json!("opus-5.5");
+    body["quote"] = json!("go");
+    let r = idem(&agent(&d, "00"), "c1")
+        .post_json("/api/items", &body)
+        .await;
+    let v = ok(&r);
+    assert_eq!(v["events"][0]["actor"]["agent"]["foreman"], true, "{v}");
+    d.stop();
+}
+
+/// F7: a late foreman's retried `record-dispatch` stamps the dispatched actor's foreman bit
+/// from the runs read that made the caller foreman, not the stale one.
+#[tokio::test(flavor = "current_thread")]
+async fn late_foreman_dispatch_uses_refreshed_foreman_bit() {
+    let mut d = Daemon::new("actors-late-rd");
+    one_repo(&d, "alice", &[A, "00"]);
+    let session = seed_session(&d);
+    d.start();
+    // Read once with no run naming `00`: a plain agent.
+    assert!(
+        !create(&agent(&d, "00"), "c0", "one-off", "Draft")
+            .await
+            .is_empty()
+    );
+    let h = human(&d, &session);
+    let x = create(&h, "c1", "one-off", "Dispatched").await;
+    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
+    ok(&cmd(&h, &x, "m0", &am).await);
+    ok(&cmd(&h, &x, "m1", &mv("planned")).await);
+    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_000000000001", "task": "task_000000000001", "worktree": "/wt/a1",
+        "actor": actor(A)}}});
+    ok(&cmd(&h, &x, "m2", &start).await);
+    let mut runs = fixture("orchestration.runList.json");
+    runs["runs"][0]["coordinator_handle"] = json!(handle("00"));
+    std::fs::write(
+        d.fixtures.join("orchestration.runList.json"),
+        runs.to_string(),
+    )
+    .expect("runs");
+    d.clock.advance(3_000);
+    let later = json!({"kind": "record-dispatch", "dispatch": "ctx_000000000002",
+        "task": "task_000000000002", "worktree": "/wt/a1", "actor": actor("00")});
+    let v = ok(&cmd(&agent(&d, "00"), &x, "m3", &later).await);
+    // Caller and dispatched actor are one identity: every `00` row is foreman.
+    let bits: Vec<&Value> = v["itemView"]["actors"]
+        .as_array()
+        .expect("actors")
+        .iter()
+        .filter(|a| a["agent"]["handle"] == handle("00"))
+        .map(|a| &a["agent"]["foreman"])
+        .collect();
+    assert_eq!(bits, [&json!(true)], "{v}");
     d.stop();
 }
 

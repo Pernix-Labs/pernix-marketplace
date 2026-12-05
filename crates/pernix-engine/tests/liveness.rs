@@ -170,7 +170,7 @@ fn open(n: u8, handle: &str) -> Open {
         dispatch: d(n),
         handle: parse_handle(handle).unwrap(),
         agent: pernix_model::text::parse_agent_name("claude").unwrap(),
-        model: pernix_model::text::parse_model_name("opus-5.5").unwrap(),
+        model: Some(pernix_model::text::parse_model_name("opus-5.5").unwrap()),
         started: Millis(NOW - 1_000),
     }
 }
@@ -380,6 +380,27 @@ fn orca_down_freezes_not_gone() {
         t.obs(&o.dispatch).liveness,
         Some((Liveness::Working, Millis(NOW)))
     );
+    // E9: other hosts left out only, the list is complete for `local`: no row is gone,
+    // unless the worker list was cut (F4): the missing worker row may be live.
+    let mut p = live(vec![], vec![], vec![]);
+    let snap = Arc::get_mut(&mut p.snap).unwrap();
+    snap.terminals.partial = Some(pernix_orca::Partial {
+        shown: 0,
+        total: None,
+        truncated: false,
+        omitted_hosts: 1,
+    });
+    snap.workers.partial = Some(pernix_orca::Partial {
+        shown: 0,
+        total: None,
+        truncated: true,
+        omitted_hosts: 0,
+    });
+    t.update(&p, one, later);
+    assert_eq!(state(&t, &o), LivenessState::Working);
+    Arc::get_mut(&mut p.snap).unwrap().workers.partial = None;
+    t.update(&p, one, later);
+    assert_eq!(state(&t, &o), LivenessState::Gone);
 
     // Orca down at first observation: unknown.
     let mut t = LiveTracker::default();
@@ -538,7 +559,7 @@ fn agent_actor(hd: &str, foreman: bool) -> AgentActor {
     AgentActor {
         handle: parse_handle(hd).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5").unwrap(),
+        model: Some(parse_model_name("opus-5").unwrap()),
         foreman,
     }
 }
@@ -655,13 +676,6 @@ fn observations_raise_flags() {
         flag(&core, id, FlagKind::WaitingHuman),
         Some(FlagReason::AgentBlocked)
     );
-    // terminal gone -> attention
-    core.observe_orca(&live(vec![], vec![], vec![]));
-    assert_eq!(flag(&core, id, FlagKind::WaitingHuman), None);
-    assert_eq!(
-        flag(&core, id, FlagKind::Attention),
-        Some(FlagReason::TerminalGone)
-    );
     // dispatch failed / lost -> attention
     for (status, reason) in [
         ("failed", FlagReason::DispatchFailed),
@@ -670,12 +684,20 @@ fn observations_raise_flags() {
         let mut w = worker(&d(1), Some(H1));
         w.dispatch_status = Some(status.into());
         core.observe_orca(&live(row(Some(NOW)), vec![w], vec![]));
+        assert_eq!(flag(&core, id, FlagKind::WaitingHuman), None);
         assert_eq!(
             flag(&core, id, FlagKind::Attention),
             Some(reason),
             "{status}"
         );
     }
+    // terminal gone -> the record ends `dropped` (R6.6 as amended), so no flag is left
+    core.observe_orca(&live(vec![], vec![], vec![]));
+    assert_eq!(
+        item(&mut core, id)["assignments"][0]["end"]["reason"],
+        "dropped"
+    );
+    assert_eq!(flag(&core, id, FlagKind::Attention), None);
     // no heartbeat 5 min after start -> attention; a heartbeat after start clears it
     let id = started(&mut core, "b", 2, H2);
     env.clock.0.fetch_add(400_000, Ordering::Relaxed);
@@ -851,10 +873,16 @@ fn observations_write_nothing() {
         vec![],
         vec![agent_row(pane, "idle", Some(true))],
     ));
-    core.observe_orca(&live(vec![], vec![], vec![]));
+    let mut w = worker(&d(1), Some(H1));
+    w.dispatch_status = Some("failed".into());
+    core.observe_orca(&live(
+        vec![term(H1, pane, "pty1", Some(NOW))],
+        vec![w],
+        vec![],
+    ));
     assert_eq!(
         flag(&core, id, FlagKind::Attention),
-        Some(FlagReason::TerminalGone)
+        Some(FlagReason::DispatchFailed)
     );
     assert!(before == snap(&core), "an observation wrote");
     note_and_bell_only(
@@ -893,10 +921,16 @@ fn join_only_open_assignments() {
         .iter()
         .map(|&i| core.derived(i).unwrap().flags)
         .collect();
-    core.observe_orca(&live(vec![], vec![], vec![]));
+    let mut w = worker(&d(1), Some(H1));
+    w.dispatch_status = Some("failed".into());
+    core.observe_orca(&live(
+        vec![term(H1, "tab1:leaf1", "pty1", Some(NOW))],
+        vec![w],
+        vec![],
+    ));
     assert_eq!(
         flag(&core, a, FlagKind::Attention),
-        Some(FlagReason::TerminalGone)
+        Some(FlagReason::DispatchFailed)
     );
     assert_eq!(flag(&core, b, FlagKind::Attention), None);
     let flags_after: Vec<_> = idle
@@ -912,24 +946,31 @@ fn join_only_open_assignments() {
     assert!(board_entry(&core, b).get("liveness").is_none());
 }
 
+/// E5/E9: a gone terminal ends its record as `system`, `done` when Orca says the dispatch
+/// succeeded, else `dropped`; the status stays and the next dispatch can be recorded.
 #[test]
 fn dead_worker_keeps_status() {
     let env = Env::new();
     let mut core = env.core();
-    let id = started(&mut core, "a", 1, H1);
-    let before = item(&mut core, id)["status"].clone();
-    let mut w = worker(&d(1), Some(H1));
-    w.dispatch_status = Some("failed".into());
-    core.observe_orca(&live(vec![], vec![w], vec![]));
-    let v = item(&mut core, id);
-    assert_eq!(v["status"], before);
-    let rec = &v["assignments"][0];
-    assert!(rec["end"].is_null(), "{rec}");
-    assert_eq!(rec["liveness"]["state"], "gone");
-    assert_eq!(rec["liveness"]["since"], NOW);
-    assert_eq!(rec["liveness"]["observedAgeMs"], 0);
-    assert_eq!(board_entry(&core, id)["liveness"], "gone");
-    assert_eq!(core.open_assignments().len(), 1);
+    for (n, h, outcome, want) in [
+        (1, H1, Some("failed"), "dropped"),
+        (2, H2, Some("succeeded"), "done"),
+    ] {
+        let id = started(&mut core, &format!("k{n}"), n, h);
+        let before = item(&mut core, id)["status"].clone();
+        let mut w = worker(&d(n), Some(h));
+        w.outcome = outcome.map(Into::into);
+        core.observe_orca(&live(vec![], vec![w], vec![]));
+        let v = item(&mut core, id);
+        assert_eq!(v["status"], before);
+        let rec = &v["assignments"][0];
+        assert_eq!(rec["end"]["reason"], want, "{rec}");
+        assert!(rec.get("liveness").is_none(), "{rec}");
+        assert!(board_entry(&core, id).get("liveness").is_none());
+        let last = v["history"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(last["actor"], "system", "{last}");
+    }
+    assert!(core.open_assignments().is_empty());
 }
 
 /// An agents-only change wakes the `orca_changes` loop and passes the join gate, so a blocked
@@ -1186,13 +1227,14 @@ fn attention_line_once_per_reason() {
     let log_before = log(&core);
     let ev_count = item(&mut core, id)["history"].as_array().map(Vec::len);
 
-    let failed = || {
-        let mut w = worker(&d(1), Some(H1));
+    let row = |n: &str| vec![term(n, "tab:leaf", "pty", Some(NOW))];
+    let failed = |n: u8| {
+        let mut w = worker(&d(n), Some([H1, H2][usize::from(n) - 1]));
         w.dispatch_status = Some("failed".into());
         w
     };
-    // Terminal gone: one line; a repeat observation sends none.
-    core.observe_orca(&live(vec![], vec![], vec![]));
+    // Dispatch failed, terminal still there: one line; a repeat observation sends none.
+    core.observe_orca(&live(row(H1), vec![failed(1)], vec![]));
     let got = frames(&mut rx);
     assert_eq!(got.len(), 1, "{got:?}");
     let e = &got[0];
@@ -1200,24 +1242,9 @@ fn attention_line_once_per_reason() {
     assert_eq!(e["id"]["item"], id.to_string());
     assert_eq!(e["id"]["key"], d(1).as_str());
     assert_eq!(e["actor"], "system");
-    assert_eq!(e["detail"]["attention"]["reason"], "terminal-gone", "{e}");
+    assert_eq!(e["detail"]["attention"]["reason"], "dispatch-failed", "{e}");
     assert_eq!(e["detail"]["attention"]["dispatch"], d(1).as_str());
-    core.observe_orca(&live(vec![], vec![], vec![]));
-    assert!(frames(&mut rx).is_empty());
-    // A second reason on the same dispatch: one more line, distinct identity.
-    core.observe_orca(&live(vec![], vec![failed()], vec![]));
-    let got = frames(&mut rx);
-    assert_eq!(got.len(), 1, "{got:?}");
-    assert_eq!(got[0]["detail"]["attention"]["reason"], "dispatch-failed");
-    assert_ne!(got[0]["id"]["group"], e["id"]["group"]);
-    ack_all(&mut core, sid, &got);
-    // Flapping back and forth repeats nothing.
-    core.observe_orca(&live(
-        vec![term(H1, "tab1:leaf1", "pty1", Some(NOW))],
-        vec![],
-        vec![],
-    ));
-    core.observe_orca(&live(vec![], vec![failed()], vec![]));
+    core.observe_orca(&live(row(H1), vec![failed(1)], vec![]));
     assert!(frames(&mut rx).is_empty());
     // Not history: no event log entry, no history event.
     assert_eq!(log(&core), log_before);
@@ -1225,6 +1252,21 @@ fn attention_line_once_per_reason() {
         item(&mut core, id)["history"].as_array().map(Vec::len),
         ev_count
     );
+    // Terminal gone: one more line, distinct identity, and the record ends (R6.6 as amended).
+    core.observe_orca(&live(vec![], vec![failed(1)], vec![]));
+    let got = frames(&mut rx);
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert_eq!(got[0]["detail"]["attention"]["reason"], "terminal-gone");
+    assert_ne!(got[0]["id"]["group"], e["id"]["group"]);
+    assert_eq!(
+        got[1]["detail"]["op"]["assignment-ended"]["reason"],
+        "dropped"
+    );
+    ack_all(&mut core, sid, &got);
+    // Ended: flapping repeats nothing.
+    core.observe_orca(&live(row(H1), vec![], vec![]));
+    core.observe_orca(&live(vec![], vec![failed(1)], vec![]));
+    assert!(frames(&mut rx).is_empty());
     drop(rx);
 
     // A board watcher with no live stream: nothing sent; the note and its cycle journaled.
@@ -1240,10 +1282,10 @@ fn attention_line_once_per_reason() {
     drop(rx);
     let journal = env.s.root.join("data/watch.jsonl");
     let before = std::fs::read(&journal).unwrap_or_default();
-    core.observe_orca(&live(vec![], vec![], vec![]));
+    core.observe_orca(&live(row(H2), vec![failed(2)], vec![]));
     assert_eq!(
         flag(&core, b, FlagKind::Attention),
-        Some(FlagReason::TerminalGone)
+        Some(FlagReason::DispatchFailed)
     );
     // The board watcher and the worker's own auto-watch key (assignee of `b`).
     let mut keys = [

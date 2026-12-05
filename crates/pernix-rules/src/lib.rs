@@ -143,6 +143,8 @@ enum Plan {
     RequestStart(bool),
     CancelStartRequest,
     Restart(restart::Plan),
+    Dispatch(assignment::DispatchPlan),
+    RecordPr,
     Dag(dag::Plan),
 }
 
@@ -210,6 +212,11 @@ fn check<B: Board>(
             by,
             ctx.board.matrix(),
         )?),
+        C::RecordDispatch(s) => Plan::Dispatch(assignment::check_dispatch(item, s, by)?),
+        C::RecordPr { .. } => {
+            assignment::check_pr(item, by)?;
+            Plan::RecordPr
+        }
         C::Dag(d) => Plan::Dag(dag::check(item, d, by)?),
     })
 }
@@ -238,6 +245,12 @@ fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         }
         (Plan::Restart(p), CommandKind::Restart(a)) => restart::commit(item, p, a, st),
         (Plan::Dag(p), CommandKind::Dag(d)) => dag::commit(item, p, *d, st),
+        (Plan::Dispatch(p), CommandKind::RecordDispatch(s)) => {
+            assignment::commit_dispatch(item, p, s, st);
+        }
+        (Plan::RecordPr, CommandKind::RecordPr { number }) => {
+            assignment::commit_pr(item, number, st);
+        }
         // `check` pairs each plan with its own command kind.
         (
             Plan::Move(_)
@@ -245,6 +258,8 @@ fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             | Plan::Override(_)
             | Plan::CancelStartRequest
             | Plan::Restart(_)
+            | Plan::Dispatch(_)
+            | Plan::RecordPr
             | Plan::Dag(_),
             _,
         ) => {}

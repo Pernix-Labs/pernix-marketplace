@@ -132,7 +132,7 @@ fn agent_actor(hd: &str) -> AgentActor {
     AgentActor {
         handle: parse_handle(hd).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5").unwrap(),
+        model: Some(parse_model_name("opus-5").unwrap()),
         foreman: false,
     }
 }
@@ -837,9 +837,10 @@ fn attention_note_durable_and_rings() {
         Some(1)
     );
     assert_eq!(since(&c, w), Some(Millis(T0 + 5_000)));
+    // The notice plus the record's `system` end (assignee-start R6.6 as amended).
     assert_eq!(
         ring(&mut c, T0 + 5_000 + SETTLE, Outcome::Accepted),
-        Some((A.into(), 1))
+        Some((A.into(), 2))
     );
     // Durable: after a restart the next arm replays it as an attention line.
     drop(c);

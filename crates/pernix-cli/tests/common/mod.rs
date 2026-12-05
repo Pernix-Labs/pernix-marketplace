@@ -85,14 +85,22 @@ pub fn run_pernix(
     stdin: &[u8],
 ) -> Output {
     std::fs::create_dir_all(home).expect("scratch HOME");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_pernix"))
-        .arg("--data-dir")
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_pernix"));
+    cmd.arg("--data-dir")
         .arg(data)
         .args(args)
         .env_clear()
         .env("HOME", home)
         .env("USERPROFILE", home)
-        .env("PATH", harness_path(fakes))
+        .env("PATH", harness_path(fakes));
+    // PF10: `qa cases` checks its paths with git against the case repo `case_commit` made.
+    let repo = home.join("cases");
+    if args.windows(2).any(|w| w == ["qa", "cases"]) && repo.join(".git").is_dir() {
+        let git = real_git_dir().expect("git on the test PATH");
+        let path = std::env::join_paths([fakes.to_path_buf(), git]).expect("PATH");
+        cmd.env("PATH", path).current_dir(&repo);
+    }
+    let mut child = cmd
         .envs(extra_env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1078,4 +1086,41 @@ pub fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
     walk(root, root, &mut out);
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
+}
+
+/// Directory of the `git` on the test process's PATH.
+fn real_git_dir() -> Option<PathBuf> {
+    let exe = if cfg!(windows) { "git.exe" } else { "git" };
+    std::env::split_paths(&std::env::var_os("PATH")?).find(|d| d.join(exe).is_file())
+}
+
+/// PF10: commits `paths` to a scratch case repo the CLI's `qa cases` check reads; returns the
+/// commit sha to push as the item's head.
+pub fn case_commit(d: &Daemon, paths: &[&str]) -> String {
+    let repo = d.scratch.root.join("home").join("cases");
+    std::fs::create_dir_all(&repo).expect("case repo");
+    let git = |args: &[&str]| {
+        let o = Command::new("git")
+            .current_dir(&repo)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", repo.join("no-config"))
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.test"])
+            .args(args)
+            .output()
+            .expect("git");
+        assert!(o.status.success(), "git {args:?}: {o:?}");
+        String::from_utf8(o.stdout)
+            .expect("utf-8")
+            .trim()
+            .to_owned()
+    };
+    git(&["init", "-q"]);
+    for p in paths {
+        let f = repo.join(p);
+        std::fs::create_dir_all(f.parent().expect("parent")).expect("dirs");
+        std::fs::write(f, "case\n").expect("case file");
+    }
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "cases"]);
+    git(&["rev-parse", "HEAD"])
 }

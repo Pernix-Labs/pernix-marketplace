@@ -377,7 +377,10 @@ pub fn actor(a: &ActorView<'_>) -> String {
             agent,
             model,
             ..
-        } => format!("{handle} ({agent} {model})"),
+        } => match model {
+            Some(m) => format!("{handle} ({agent} {m})"),
+            None => format!("{handle} ({agent})"),
+        },
     }
 }
 

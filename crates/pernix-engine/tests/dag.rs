@@ -132,7 +132,7 @@ fn agent_as(h: &str, foreman: bool) -> Actor {
     Actor::Agent(AgentActor {
         handle: parse_handle(h).unwrap(),
         agent: parse_agent_name("claude").unwrap(),
-        model: parse_model_name("opus-5.5").unwrap(),
+        model: Some(parse_model_name("opus-5.5").unwrap()),
         foreman,
     })
 }
