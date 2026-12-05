@@ -827,3 +827,104 @@ fn fm_create_without_values_stores_unset() {
         assert_eq!(item.history.len(), 1, "no Auto event");
     }
 }
+
+/// R6.2: a One-Off with no skips and no docs walks the full board unchanged.
+#[test]
+fn one_off_walk_without_docs() {
+    use pernix_model::*;
+    use pernix_rules::Ctx;
+
+    let mut it = fixture(ItemType::OneOff, Status::Planned);
+    assert_eq!((it.skips, it.docs.is_some()), (Skips::NONE, false));
+    let b = VecBoard::of(&[&it]);
+    // Fresh entropy per step keeps attachment ids distinct.
+    let mut n = 0u8;
+    let mut step = |it: &mut Item, kind: CommandKind, actor: &Actor| {
+        n += 1;
+        let e = [n; 5];
+        let c = Ctx {
+            now: NOW,
+            entropy: &e,
+            board: &b,
+            cap: CAP,
+            channel: Channel::Ui,
+        };
+        apply(it, cmd(&format!("w{n}"), kind), actor, &c)
+    };
+    let md = || NewAttachment {
+        name: "r.md".into(),
+        media: MediaType::Markdown,
+        size: 10,
+        hash: ContentHash([1; 32]),
+        lines: Some(3),
+    };
+    let case = "docs/test-cases/feature/a.md";
+
+    // T5: FM starts the item with AS as assignee.
+    step(&mut it, CommandKind::Start(start_args()), &fm()).unwrap();
+    assert_eq!(it.status, Status::InProgress);
+    let branch = CommandKind::RecordBranch {
+        branch: "feat/one-off".into(),
+    };
+    step(&mut it, branch, &as_()).unwrap();
+    step(&mut it, CommandKind::RecordPush { sha: sha(2) }, &as_()).unwrap();
+    step(&mut it, mv(Status::CodeReview), &as_()).unwrap();
+    assert_eq!(it.status, Status::CodeReview);
+
+    // No RV exists before a report (RV = reviewer of the round), so FM tries T9.
+    match step(&mut it, mv(Status::Qa), &fm()) {
+        Err(RuleError::Preconditions(r)) => {
+            assert_eq!(r.row, RowId::T9);
+            assert!(r.failed.contains(Pre::ReportPresent), "{r:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let review = CommandKind::RecordReview {
+        report: md(),
+        verdict: Verdict::Pass,
+        findings: None,
+    };
+    step(&mut it, review, &rv()).unwrap();
+    step(&mut it, mv(Status::Qa), &rv()).unwrap();
+    assert_eq!(it.status, Status::Qa);
+
+    let cases = CommandKind::RecordQaCases {
+        file: md(),
+        paths: Box::new([case.into()]),
+    };
+    step(&mut it, cases, &ag()).unwrap();
+    let case_review = CommandKind::RecordCaseReview {
+        report: md(),
+        verdict: Verdict::Pass,
+        cases: None,
+    };
+    step(&mut it, case_review, &rv()).unwrap();
+    let run = CommandKind::RecordRun {
+        report: md(),
+        head: sha(2),
+        cases: Box::new([CaseResult {
+            case: case.into(),
+            outcome: CaseOutcome::Pass,
+            waiver: None,
+        }]),
+    };
+    step(&mut it, run, &qa()).unwrap();
+    step(&mut it, mv(Status::Pr), &qa()).unwrap();
+    assert_eq!(it.status, Status::Pr);
+
+    step(&mut it, CommandKind::RecordMerged { sha: sha(2) }, &SYS).unwrap();
+    let cleanup = CommandKind::RecordCleanup {
+        fates: Box::new([WorktreeFate::Removed]),
+    };
+    step(&mut it, cleanup, &SYS).unwrap();
+    let end = CommandKind::EndAssignment {
+        reason: EndReason::Done,
+        cause: None,
+    };
+    step(&mut it, end, &fm()).unwrap();
+    step(&mut it, mv(Status::Done), &fm()).unwrap();
+    assert_eq!(
+        (it.status, it.outcome, it.docs.is_some()),
+        (Status::Done, Some(Outcome::Merged), false)
+    );
+}
