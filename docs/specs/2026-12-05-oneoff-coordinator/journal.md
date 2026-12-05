@@ -20,3 +20,4 @@ run: run_393bf5336150
 - 2026-12-05T18:46:24Z closeout — 270d711e
 - 2026-12-05T18:47:50Z note — independent review: no blocking; should-fix One-Off worker_done routing in coordinator Wakes -> rework task_6ca317f75984; nits accepted (size cap blocks restoring question-tool names)
 - 2026-12-05T18:51:09Z note — review rework 51a7090e + e7abd9a5 (route only One-Off impl worker_done to ## One-Off); rebased on origin/main 08ac3216
+- 2026-12-05T18:51:36Z gate — ask gate_45aaf1be44b1 on task_e870aef535ad (status completed): PR #76 verdict
