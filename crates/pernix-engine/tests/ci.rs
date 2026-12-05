@@ -845,7 +845,18 @@ fn open_pr_of_pushed_branch_linked_as_system() {
     let call = String::from_utf8(w.gh.calls()[0].1.clone()).unwrap();
     assert!(call.contains("headRefName"), "{call}");
     assert!(call.contains("feat/ci"), "{call}");
-    w.poll(&mut core, Ok(found(json!([{"number": 7}]))));
+    // F2: a fork PR from a same-named branch, or one at another head, is not the item's PR.
+    let pr = |number: u32, fork: bool, head: &str| json!({"number": number, "isCrossRepository": fork, "headRefOid": head});
+    w.poll(
+        &mut core,
+        Ok(found(json!([pr(5, true, HEAD), pr(6, false, HEAD_B)]))),
+    );
+    assert!(load(&core, id).pr.is_none(), "fork or other head linked");
+    assert_eq!(log_len(&core), before);
+    w.poll(
+        &mut core,
+        Ok(found(json!([pr(5, true, HEAD), pr(7, false, HEAD)]))),
+    );
     let item = load(&core, id);
     assert_eq!(item.pr.as_ref().map(|p| p.number), Some(7));
     assert_eq!(item.status, Status::InProgress);

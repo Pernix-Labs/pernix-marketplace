@@ -126,7 +126,10 @@ pub fn parse_utc_seconds(s: &str) -> Option<Millis> {
     parse_time(&format!("{}.000Z", &s[..19]))
 }
 
-/// `human` | `system` | `<handle> <agent>[ <model>][ foreman]` (D7; model optional since E2).
+/// `human` | `system` | `<handle> <agent> <model|_>[ foreman]` (D7; `_` = no model since E2).
+/// `_` is outside the model grammar, so a v0.0.5 model named `foreman` keeps its meaning.
+const NO_MODEL: &str = "_";
+
 pub(crate) struct ActorText<'a>(pub &'a Actor);
 
 impl fmt::Display for ActorText<'_> {
@@ -135,9 +138,10 @@ impl fmt::Display for ActorText<'_> {
             Actor::Human => f.write_str("human"),
             Actor::System => f.write_str("system"),
             Actor::Agent(a) => {
-                write!(f, "{} {}", a.handle, a.agent)?;
-                if let Some(m) = &a.model {
-                    write!(f, " {m}")?;
+                write!(f, "{} {} ", a.handle, a.agent)?;
+                match &a.model {
+                    Some(m) => write!(f, "{m}")?,
+                    None => f.write_str(NO_MODEL)?,
                 }
                 if a.foreman {
                     f.write_str(" foreman")?;
@@ -159,17 +163,15 @@ pub(crate) fn parse_actor(s: &str) -> Result<Actor, TextError> {
         field: TextField::Handle,
     };
     let mut it = s.split(' ');
-    let (Some(h), Some(a)) = (it.next(), it.next()) else {
+    let (Some(h), Some(a), Some(m)) = (it.next(), it.next(), it.next()) else {
         return Err(shape);
     };
-    // A third token `foreman` is the flag: no Pernix model is named `foreman`.
-    let (m, foreman) = match (it.next(), it.next(), it.next()) {
-        (None, _, _) => (None, false),
-        (Some("foreman"), None, _) => (None, true),
-        (Some(m), None, _) => (Some(m), false),
-        (Some(m), Some("foreman"), None) => (Some(m), true),
+    let foreman = match (it.next(), it.next()) {
+        (None, _) => false,
+        (Some("foreman"), None) => true,
         _ => return Err(shape),
     };
+    let m = (m != NO_MODEL).then_some(m);
     Ok(Actor::Agent(AgentActor {
         handle: parse_handle(h)?,
         agent: parse_agent_name(a)?,
@@ -669,7 +671,24 @@ mod tests {
             assert_eq!(ActorText(&a).to_string(), text);
             assert_eq!(parse_actor(text), Ok(a));
         }
-        // E2: no model is left out, never written as a placeholder.
+        // E2: no model is the `_` marker; a model named `foreman` keeps v0.0.5's meaning.
+        let named_foreman = |foreman| {
+            let Actor::Agent(mut x) = agent(foreman) else {
+                unreachable!()
+            };
+            x.model = Some(parse_model_name("foreman").unwrap());
+            Actor::Agent(x)
+        };
+        for (a, text) in [
+            (named_foreman(false), "term_8ca9cfc5-1b2c claude foreman"),
+            (
+                named_foreman(true),
+                "term_8ca9cfc5-1b2c claude foreman foreman",
+            ),
+        ] {
+            assert_eq!(ActorText(&a).to_string(), text);
+            assert_eq!(parse_actor(text), Ok(a));
+        }
         for foreman in [false, true] {
             let Actor::Agent(mut x) = agent(foreman) else {
                 unreachable!()
@@ -677,9 +696,9 @@ mod tests {
             x.model = None;
             let a = Actor::Agent(x);
             let text = if foreman {
-                "term_8ca9cfc5-1b2c claude foreman"
+                "term_8ca9cfc5-1b2c claude _ foreman"
             } else {
-                "term_8ca9cfc5-1b2c claude"
+                "term_8ca9cfc5-1b2c claude _"
             };
             assert_eq!(ActorText(&a).to_string(), text);
             assert_eq!(parse_actor(text), Ok(a));
@@ -688,6 +707,7 @@ mod tests {
             "",
             "Human",
             "term_8c",
+            "term_8c claude",
             "term_8c claude m foreman x",
             "term_8c claude m boss",
             "term_8c  claude m",

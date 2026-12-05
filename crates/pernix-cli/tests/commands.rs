@@ -1251,8 +1251,11 @@ fn item_show_json_equals_http() {
     w.ok(b, &args);
     w.ok(b, &["item", "move", &x, "--to", "qa"]);
     let case = "docs/test-cases/feature/login.md";
+    // PF10: a case file missing from the pushed head (an existing commit) is refused before
+    // any upload.
+    let before = common::case_commit(&d, &[]);
+    w.ok(a, &["item", "pushed", &x, &before]);
     let head = common::case_commit(&d, &[case]);
-    // PF10: a case file missing from the pushed head is refused before any upload.
     let early = w.file("cases-early.md", b"a\n");
     let o = pernix(
         &d,

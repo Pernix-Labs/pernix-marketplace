@@ -380,14 +380,25 @@ fn orca_down_freezes_not_gone() {
         t.obs(&o.dispatch).liveness,
         Some((Liveness::Working, Millis(NOW)))
     );
-    // E9: other hosts left out only, the list is complete for `local`: no row is gone.
+    // E9: other hosts left out only, the list is complete for `local`: no row is gone,
+    // unless the worker list was cut (F4): the missing worker row may be live.
     let mut p = live(vec![], vec![], vec![]);
-    Arc::get_mut(&mut p.snap).unwrap().terminals.partial = Some(pernix_orca::Partial {
+    let snap = Arc::get_mut(&mut p.snap).unwrap();
+    snap.terminals.partial = Some(pernix_orca::Partial {
         shown: 0,
         total: None,
         truncated: false,
         omitted_hosts: 1,
     });
+    snap.workers.partial = Some(pernix_orca::Partial {
+        shown: 0,
+        total: None,
+        truncated: true,
+        omitted_hosts: 0,
+    });
+    t.update(&p, one, later);
+    assert_eq!(state(&t, &o), LivenessState::Working);
+    Arc::get_mut(&mut p.snap).unwrap().workers.partial = None;
     t.update(&p, one, later);
     assert_eq!(state(&t, &o), LivenessState::Gone);
 

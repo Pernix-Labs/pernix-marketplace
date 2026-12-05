@@ -216,6 +216,52 @@ async fn late_run_coordinator_creates_as_foreman() {
     d.stop();
 }
 
+/// F7: a late foreman's retried `record-dispatch` stamps the dispatched actor's foreman bit
+/// from the runs read that made the caller foreman, not the stale one.
+#[tokio::test(flavor = "current_thread")]
+async fn late_foreman_dispatch_uses_refreshed_foreman_bit() {
+    let mut d = Daemon::new("actors-late-rd");
+    one_repo(&d, "alice", &[A, "00"]);
+    let session = seed_session(&d);
+    d.start();
+    // Read once with no run naming `00`: a plain agent.
+    assert!(
+        !create(&agent(&d, "00"), "c0", "one-off", "Draft")
+            .await
+            .is_empty()
+    );
+    let h = human(&d, &session);
+    let x = create(&h, "c1", "one-off", "Dispatched").await;
+    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
+    ok(&cmd(&h, &x, "m0", &am).await);
+    ok(&cmd(&h, &x, "m1", &mv("planned")).await);
+    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_000000000001", "task": "task_000000000001", "worktree": "/wt/a1",
+        "actor": actor(A)}}});
+    ok(&cmd(&h, &x, "m2", &start).await);
+    let mut runs = fixture("orchestration.runList.json");
+    runs["runs"][0]["coordinator_handle"] = json!(handle("00"));
+    std::fs::write(
+        d.fixtures.join("orchestration.runList.json"),
+        runs.to_string(),
+    )
+    .expect("runs");
+    d.clock.advance(3_000);
+    let later = json!({"kind": "record-dispatch", "dispatch": "ctx_000000000002",
+        "task": "task_000000000002", "worktree": "/wt/a1", "actor": actor("00")});
+    let v = ok(&cmd(&agent(&d, "00"), &x, "m3", &later).await);
+    // Caller and dispatched actor are one identity: every `00` row is foreman.
+    let bits: Vec<&Value> = v["itemView"]["actors"]
+        .as_array()
+        .expect("actors")
+        .iter()
+        .filter(|a| a["agent"]["handle"] == handle("00"))
+        .map(|a| &a["agent"]["foreman"])
+        .collect();
+    assert_eq!(bits, [&json!(true)], "{v}");
+    d.stop();
+}
+
 /// Terminals section served by the CLI fallback: a terminal it lacks is `stale` with its age.
 #[tokio::test(flavor = "current_thread")]
 async fn cli_routed_terminals_are_stale() {

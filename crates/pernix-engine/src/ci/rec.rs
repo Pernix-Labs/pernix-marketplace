@@ -299,17 +299,22 @@ impl Recorder {
                         continue; // re-planned since the round started
                     }
                     if ask.branch.is_some() {
+                        // Only a same-repository PR whose head is the item's head is its PR.
+                        let hit = match obs {
+                            Obs::Found(prs) => prs.iter().find(|(_, h)| *h == ask.head),
+                            _ => None,
+                        };
                         p.due = at(
                             now,
                             factor
-                                * match obs {
-                                    Obs::Found(None) | Obs::Pr(_) => FIND,
-                                    Obs::Missing => NO_ACCESS,
-                                    Obs::Found(Some(_)) => 0,
+                                * match (obs, hit) {
+                                    (_, Some(_)) => 0,
+                                    (Obs::Missing, _) => NO_ACCESS,
+                                    _ => FIND,
                                 },
                         );
                         p.no_access = matches!(obs, Obs::Missing);
-                        if let Obs::Found(Some(number)) = obs {
+                        if let Some((number, _)) = hit {
                             // Recorded as `record-pr`; the item then has a PR and leaves this poll.
                             p.closed = true;
                             let kind = CommandKind::RecordPr { number: *number };

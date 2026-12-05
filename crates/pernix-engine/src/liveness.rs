@@ -160,6 +160,7 @@ impl LiveTracker {
         // alone do not cut it: the caller's terminals are local (orca-reader R4.5 ruling O2).
         let terms_fresh = ix.is_some_and(|i| ages[i].1 == Path::Socket && ages[i].2.is_some())
             && !p.snap.terminals.partial.is_some_and(|x| x.cut());
+        let workers_cut = p.snap.workers.partial.is_some_and(|x| x.cut());
         if let Some(i) = ix {
             self.fresh = Some((Arc::clone(&p.fresh), i));
         }
@@ -213,7 +214,11 @@ impl LiveTracker {
                 // Chat worker: no terminal to watch (NG9).
                 Some(LivenessState::Unknown)
             } else if terms_fresh
-                && worker.is_none_or(|w| w.terminal_state.as_deref() != Some("active"))
+                && match worker {
+                    Some(w) => w.terminal_state.as_deref() != Some("active"),
+                    // A cut worker list may hold this worker's live row (F4).
+                    None => !workers_cut,
+                }
             {
                 Some(LivenessState::Gone)
             } else {

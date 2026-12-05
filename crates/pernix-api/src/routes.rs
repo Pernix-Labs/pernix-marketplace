@@ -1038,14 +1038,17 @@ async fn command(
     let id = item_id(&id)?;
     let mut kind: CommandKind = parse(body, JSON_MAX)?;
     // A claimed foreman bit is ignored; the runs roots decide (R4.6).
-    if let CommandKind::Start(StartArgs {
-        assignee: StartAssignee::Agent(a),
-        ..
-    })
-    | CommandKind::RecordDispatch(a) = &mut kind
-    {
-        a.actor.foreman = c.app.published().terms.is_foreman(a.actor.handle.as_str());
-    }
+    let stamp = |app: &App, kind: &mut CommandKind| {
+        if let CommandKind::Start(StartArgs {
+            assignee: StartAssignee::Agent(a),
+            ..
+        })
+        | CommandKind::RecordDispatch(a) = kind
+        {
+            a.actor.foreman = app.published().terms.is_foreman(a.actor.handle.as_str());
+        }
+    };
+    stamp(&c.app, &mut kind);
     let go = |who: Who, kind: CommandKind| {
         with_core(&c.app, move |core, cache| {
             let mut out = Vec::new();
@@ -1064,7 +1067,9 @@ async fn command(
     // Only a non-foreman agent can be a late foreman: keep a copy for its one retry.
     let spare = maybe_foreman(who).then(|| kind.clone());
     let mut r = go(who, kind).await;
-    if let Some((kind, fm)) = spare.zip(late_foreman(&c.app, who, not_allowed(&r)).await) {
+    if let Some((mut kind, fm)) = spare.zip(late_foreman(&c.app, who, not_allowed(&r)).await) {
+        // The runs read that made the caller foreman also decides the dispatched bit (F7).
+        stamp(&c.app, &mut kind);
         r = go(fm, kind).await;
     }
     c.app.wake.notify_one();

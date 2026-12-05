@@ -28,19 +28,23 @@ pub fn check<B: Board>(
     let _ = ctx;
     let (action, roles) = match kind {
         C::RecordBranch { .. } => (Action::RecordBranch, &[Role::AS, Role::FM][..]),
-        // PF13: any worker holding a role on the item pushes to its branch.
-        C::RecordPush { .. } => (
-            Action::RecordPush,
-            &[Role::AS, Role::FM, Role::RV, Role::QA][..],
-        ),
+        // PF13: RV pushes in Code Review, QA and the case author in QA (below).
+        C::RecordPush { .. } => (Action::RecordPush, &[Role::AS, Role::FM][..]),
         C::EndAssignment { .. } => (Action::EndAssignment, &[Role::FM, Role::SYS][..]),
         C::Pause { .. } => (Action::Pause, &[Role::FM][..]),
         _ => (Action::Resume, &[Role::FM][..]),
     };
-    // The QA case author holds no role of its own (R4); it pushes its case files (PF13).
-    let case_author = matches!(kind, C::RecordPush { .. })
-        && by.aref.is_some_and(|r| item.qa.case_author == Some(r));
-    if !case_author && !roles.iter().any(|r| by.roles.contains(*r)) {
+    // The QA case author holds no role of its own (R4); it pushes its case files.
+    let stage_pusher = matches!(kind, C::RecordPush { .. })
+        && match item.status {
+            Status::CodeReview => by.roles.contains(Role::RV),
+            Status::Qa => {
+                by.roles.contains(Role::QA)
+                    || by.aref.is_some_and(|r| item.qa.case_author == Some(r))
+            }
+            _ => false,
+        };
+    if !stage_pusher && !roles.iter().any(|r| by.roles.contains(*r)) {
         return Err(RuleError::ActorNotAllowed {
             role: primary(by.roles),
             action,

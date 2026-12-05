@@ -340,37 +340,40 @@ fn record_pr_links_before_the_move() {
     assert!(matches!(e, RuleError::WrongStage { .. }), "{e:?}");
 }
 
-/// PF13: a worker holding a role on the item (reviewer, QA, case author) records its pushes.
+/// PF13: the reviewer records pushes in Code Review, QA and the case author in QA; AS and FM
+/// at any stage. A role outside its own stage is refused.
 #[test]
-fn qa_case_author_records_push() {
-    let mut it = fixture(ItemType::OneOff, Status::Qa);
-    it.qa.case_review = None;
-    it.qa.runs.clear();
-    let b = VecBoard::of(&[&it]);
-    run(
-        &mut it,
-        1,
-        CommandKind::RecordPush { sha: sha(6) },
-        &qa(),
-        &b,
-    )
-    .unwrap();
-    assert_eq!(it.head, Some(sha(6)));
-    run(
-        &mut it,
-        2,
-        CommandKind::RecordPush { sha: sha(7) },
-        &rv(),
-        &b,
-    )
-    .unwrap();
-    let e = run(
-        &mut it,
-        3,
-        CommandKind::RecordPush { sha: sha(8) },
-        &ag(),
-        &b,
-    )
-    .unwrap_err();
-    assert!(matches!(e, RuleError::ActorNotAllowed { .. }), "{e:?}");
+fn stage_workers_record_push_in_own_stage_only() {
+    let push = |n| CommandKind::RecordPush { sha: sha(n) };
+    let author = || {
+        let mut it = fixture(ItemType::OneOff, Status::Qa);
+        it.actors.push(ag_agent());
+        it.qa.case_author = Some(ActorRef::Agent(3));
+        it
+    };
+    let mut n = 100; // above the fixture's own shas
+    for (status, actor, ok) in [
+        (Status::CodeReview, rv(), true),
+        (Status::CodeReview, qa(), false),
+        (Status::CodeReview, ag(), false),
+        (Status::Qa, qa(), true),
+        (Status::Qa, ag(), true),
+        (Status::Qa, rv(), false),
+        (Status::InProgress, rv(), false),
+        (Status::InProgress, qa(), false),
+        (Status::InProgress, ag(), false),
+        (Status::InProgress, as_(), true),
+    ] {
+        let mut it = author();
+        it.status = status;
+        let b = VecBoard::of(&[&it]);
+        n += 1;
+        let r = run(&mut it, 1, push(n), &actor, &b);
+        match r {
+            Ok(_) => assert!(ok, "{status:?} {actor:?} allowed"),
+            Err(RuleError::ActorNotAllowed { .. }) => assert!(!ok, "{status:?} {actor:?} refused"),
+            Err(e) => panic!("{status:?} {actor:?}: {e:?}"),
+        }
+        assert_eq!(it.head == Some(sha(n)), ok);
+    }
 }
