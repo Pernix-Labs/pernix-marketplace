@@ -636,11 +636,10 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
     Ok((item, p))
 }
 
-/// D3: a stored `false` on a non-terminal Spec with no `auto-merge` event can only be a legacy
-/// never-set item (every explicit value the daemon writes carries an event), so it loads unset.
+/// D3, R9.6: a stored `false` on a non-terminal item with no `auto-merge` event can only be a
+/// legacy never-set item (every explicit value the daemon writes carries an event), so it loads unset.
 fn legacy_auto_merge(item: &mut Item) {
     if item.auto_merge == Some(false)
-        && item.ty == ItemType::Spec
         && !item.status.is_terminal()
         && !item
             .history

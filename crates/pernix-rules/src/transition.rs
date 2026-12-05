@@ -57,9 +57,9 @@ pub fn create<B: Board>(
     }
     let human = roles.contains(Role::H);
     let spec = cmd.ty == ItemType::Spec;
-    // D12: only H gives a new Spec its own Auto Approve or Auto Merge value (R1.3, R13.1).
-    if !human && spec {
-        if cmd.auto_approve.is_some() {
+    // D12: only H gives a new item its own Auto Approve (Spec) or Auto Merge value (R1.3, R13.1, R9.4).
+    if !human {
+        if spec && cmd.auto_approve.is_some() {
             return Err(RuleError::HumanOnly {
                 action: Action::SetAutoApprove,
             });
@@ -128,9 +128,8 @@ pub fn create<B: Board>(
             quote: cmd.quote,
         },
     );
-    // One-Off stays stored `false`, readable by an older daemon (review F5).
-    let auto_merge = if spec { cmd.auto_merge } else { Some(false) };
-    if spec && auto_merge.is_some() {
+    let auto_merge = cmd.auto_merge;
+    if auto_merge.is_some() {
         // D4: every explicit value carries an event, so the store's legacy rule (D3) stays sound.
         history.append(
             ctx.now,

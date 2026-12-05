@@ -140,7 +140,7 @@ function Approvals({
           ) : (
             <Kv k="Auto Approve">{approve}</Kv>
           ))}
-        {edit && v.type === "spec" ? (
+        {edit ? (
           <Kv k="Auto Merge">
             <span class="px-approvals__anchor">
               <Button

@@ -244,19 +244,19 @@ export function SidePanels(
   // null: not read yet; undefined: an older daemon without the route (G6).
   const [read, setRead] = useState<boolean | null | undefined>(null);
   useEffect(() => {
-    if (spec && known === undefined && read === null)
+    if (known === undefined && read === null)
       void autoMergeDefault().then((r) =>
         r.ok
           ? setRead(r.value.on)
           : "status" in r.fail && r.fail.status === 404 && setRead(undefined),
       );
-  }, [spec, known, read]);
-  const old = view?.type === "spec" && !view.autoMergeSetting;
+  }, [known, read]);
+  const old = !!view && !view.autoMergeSetting;
   const d = old ? undefined : (known ?? read);
   // No Use default row: an unset field starts Off.
   useEffect(() => {
-    if (spec && d === undefined && v.autoMerge === null) set({ autoMerge: false });
-  }, [spec, d, v.autoMerge]);
+    if (d === undefined && v.autoMerge === null) set({ autoMerge: false });
+  }, [d, v.autoMerge]);
   const knownA = view?.autoApproveSetting?.default;
   const [readA, setReadA] = useState<boolean | null | undefined>(null);
   useEffect(() => {
@@ -346,8 +346,8 @@ export function SidePanels(
           </div>
         )}
       </Panel>
-      {v.type === "spec" && (
-        <Panel title={APPROVALS} meta={APPROVALS_META}>
+      <Panel title={APPROVALS} meta={APPROVALS_META}>
+        {spec && (
           <div data-field="autoApprove">
             {dA !== undefined && (
               <Radio
@@ -376,19 +376,19 @@ export function SidePanels(
               />
             )}
           </div>
-          <div data-field="autoMerge">
-            <Radio
-              label={fieldKeyLabel("autoMerge")}
-              helper={merge.error ?? merge.helper}
-              options={mergeOptions(d)}
-              value={v.autoMerge === null ? "default" : v.autoMerge ? "on" : "off"}
-              invalid={!!merge.error}
-              readOnly={merge.readOnly}
-              onChange={(k) => set({ autoMerge: k === "default" ? null : k === "on" })}
-            />
-          </div>
-        </Panel>
-      )}
+        )}
+        <div data-field="autoMerge">
+          <Radio
+            label={fieldKeyLabel("autoMerge")}
+            helper={merge.error ?? merge.helper}
+            options={mergeOptions(d)}
+            value={v.autoMerge === null ? "default" : v.autoMerge ? "on" : "off"}
+            invalid={!!merge.error}
+            readOnly={merge.readOnly}
+            onChange={(k) => set({ autoMerge: k === "default" ? null : k === "on" })}
+          />
+        </div>
+      </Panel>
     </div>
   );
 }

@@ -27,7 +27,7 @@ const card = (page: Page) => page.getByRole("region", { name: "Auto Merge defaul
 const radio = (page: Page, name: "On" | "Off") =>
   card(page).getByRole("radio", { name, exact: true });
 const puts = (fake: Fake) => fake.mutations().filter((m) => m.path === "/api/settings/auto-merge");
-const OFF_TEXT = "Spec items set to Use default wait for your merge grant.";
+const OFF_TEXT = "Items set to Use default wait for your merge grant.";
 
 async function open(page: Page, fake: Fake, path = "/system") {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
@@ -41,9 +41,7 @@ test("card: set On sends one PUT and shows the new default (R6.1)", async ({ fak
   await expect(card(page)).toContainText(OFF_TEXT);
   await expect(radio(page, "Off")).toBeChecked();
   await radio(page, "On").check();
-  await expect(card(page)).toContainText(
-    "Spec items set to Use default merge without waiting for you.",
-  );
+  await expect(card(page)).toContainText("Items set to Use default merge without waiting for you.");
   await expect(card(page)).toContainText(/Changed .* in the web app/);
   await expect(page.locator(".px-toasts")).toContainText("Auto Merge default set to On.");
   expect(puts(fake).map((m) => m.body)).toEqual([{ on: true }]);

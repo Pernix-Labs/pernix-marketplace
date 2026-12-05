@@ -5,8 +5,9 @@ use std::fmt::Write as _;
 
 use pernix_model::{Item, ItemType};
 
-/// Spec items get the coordinator prompt (R7.1), One-Off items the assignee prompt (R7.2);
-/// both end with the repo standards when given (R7.3).
+/// Spec items get the coordinator prompt (R7.1). One-Off items without skips get the
+/// coordinator prompt too (oneoff-coordinator R1, supersedes spec-engine R7.2); report-only
+/// One-Offs keep the assignee prompt. All end with the repo standards when given (R7.3).
 pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
     let agent = item.agent.as_ref().map_or("unknown", |a| a.as_str());
     let model = item.model.as_ref().map_or("unknown", |m| m.as_str());
@@ -25,6 +26,17 @@ pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
              Tasks approved:   pernix spec materialize {id}\n\
              Worker reported:  pernix worker dispose <dispatch>, then pernix spec event {id} impl-done|verify-done ...\n\
              Progress:         pernix spec status {id}\n\
+             Leaked terminals: pernix worker sweep\n\
+             Record progress through pernix commands, never by editing .pernix/.\n"
+        ),
+        ItemType::OneOff if !item.skips.is_all() => format!(
+            "You are the coordinator (assignee) of Pernix One-Off item {id}: {title}\n\
+             Read it:   pernix item show {id}\n\
+             Skill:     pernix-coordinator\n\
+             Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
+             Prefix every pernix call with: PERNIX_AGENT={agent} PERNIX_MODEL={model}\n\
+             Role: coordinate. Doc phases (requirements, design, tasks) are skipped: no architect, no pernix spec materialize. Start one worker through Orca orchestration to do the work on a branch, commit and push, then Code Review and QA agents. Never write code yourself.\n\
+             Worker reported:  pernix worker dispose <dispatch>, then pernix item branch, pernix item pushed, gh pr create, pernix item move {id} --to code-review\n\
              Leaked terminals: pernix worker sweep\n\
              Record progress through pernix commands, never by editing .pernix/.\n"
         ),

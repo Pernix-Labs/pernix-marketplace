@@ -59,18 +59,15 @@ pub fn check<B: Board>(
         C::EditType { ty } => {
             planning_only(item, Field::Type)?;
             allow(by, H_FM, Action::EditType)?;
-            // Only H may drop an own (human-set) Auto Approve or Auto Merge value (review F3).
+            // Only H may drop an own (human-set) Auto Approve value (review F3); Auto Merge is carried.
             if !human
                 && item.ty == ItemType::Spec
                 && *ty == ItemType::OneOff
-                && (item.auto_approve.is_some() || item.auto_merge.is_some())
+                && item.auto_approve.is_some()
             {
-                let action = if item.auto_approve.is_some() {
-                    Action::SetAutoApprove
-                } else {
-                    Action::SetAutoMerge
-                };
-                return Err(RuleError::HumanOnly { action });
+                return Err(RuleError::HumanOnly {
+                    action: Action::SetAutoApprove,
+                });
             }
         }
         C::SetSkips { skips, reason } => {
@@ -105,10 +102,7 @@ pub fn check<B: Board>(
             }
             human_only(human, Action::SetAutoApprove)?;
         }
-        C::SetAutoMerge { .. } => {
-            spec_only(item, Action::SetAutoMerge)?;
-            human_only(human, Action::SetAutoMerge)?;
-        }
+        C::SetAutoMerge { .. } => human_only(human, Action::SetAutoMerge)?,
         C::RecordRuling { quote } => {
             allow(by, H_FM, Action::RecordRuling)?;
             check_quote(quote)?;
@@ -133,7 +127,7 @@ fn in_matrix<B: Board>(
         .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
 }
 
-/// Spec-only fields reject a One-Off for every actor, before the H-only rule (R2.1).
+/// Spec-only fields (Auto Approve) reject a One-Off for every actor, before the H-only rule (R2.1).
 fn spec_only(item: &Item, action: Action) -> Result<(), RuleError> {
     if item.ty == ItemType::Spec {
         Ok(())
@@ -192,12 +186,6 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 let from = core::mem::replace(&mut item.auto_approve, set);
                 if from != set {
                     st.push(item, Op::AutoApprove { from, to: set });
-                }
-                // Spec: unset; One-Off: stored `false` as before the tri-state (review F5).
-                let to = (!spec).then_some(false);
-                let from = core::mem::replace(&mut item.auto_merge, to);
-                if from.is_some() && from != to {
-                    st.push(item, Op::AutoMerge { from, to });
                 }
             }
             return;

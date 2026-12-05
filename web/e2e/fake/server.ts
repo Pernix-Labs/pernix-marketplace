@@ -225,13 +225,16 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   let amDefault: AutoMergeDefault = fx.autoMergeDefault;
   let aaDefault: AutoApproveDefault = fx.autoApproveDefault;
   const resolved = (v: ItemView): ItemView => {
-    if (v.type !== "spec") return v;
     const own = v.autoMergeSetting ? v.autoMergeSetting.own : v.autoMerge;
-    const docs = v.autoApproveSetting ? v.autoApproveSetting.own : v.autoApprove;
-    return {
+    const merge = {
       ...v,
       autoMerge: own ?? amDefault.on,
       autoMergeSetting: { own, default: amDefault.on },
+    };
+    if (v.type !== "spec") return merge;
+    const docs = v.autoApproveSetting ? v.autoApproveSetting.own : v.autoApprove;
+    return {
+      ...merge,
       autoApprove: docs ?? (aaDefault.on ? [...fx.DOCS] : []),
       autoApproveSetting: { own: docs, default: aaDefault.on },
     };
@@ -390,11 +393,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
             : { ...v, autoApprove: b.set ?? [] },
         );
       case "set-auto-merge":
-        return save(
-          v.type === "spec"
-            ? { ...v, autoMergeSetting: { own: b.on, default: amDefault.on } }
-            : { ...v, autoMerge: b.on ?? false },
-        );
+        return save({ ...v, autoMergeSetting: { own: b.on, default: amDefault.on } });
       case "grant-merge":
         return save({
           ...v,
