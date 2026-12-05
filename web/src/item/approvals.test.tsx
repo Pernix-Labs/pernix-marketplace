@@ -120,12 +120,12 @@ describe("rows per type and state", () => {
   test("mobile opens a dialog", () => {
     expect(html(<Details view={v()} system={null} mobile />)).toContain('aria-haspopup="dialog"');
   });
-  test("One-Off: Auto Merge as plain text, no control (R5.4)", () => {
+  test("One-Off, writable: Auto Merge control, no Auto Approve (R9.8)", () => {
     const s = html(<Details view={v({ type: "one-off" })} system={null} />);
     expect(s).toContain("Approvals");
     expect(s).not.toContain("Auto Approve");
-    expect(s).not.toContain("<button");
-    expect(s).toContain(">Off<");
+    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(1);
+    expect(s).toContain(">Off</button>");
   });
   for (const [name, o] of [
     ["Done", { status: "done" }],

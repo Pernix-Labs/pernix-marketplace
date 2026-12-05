@@ -110,8 +110,13 @@ describe("createPlan", () => {
     expect(createPlan(values({ type: "spec", autoMerge: false })).autoMerge).toBe(false);
     expect(createPlan(values({ type: "spec", autoMerge: true })).autoMerge).toBe(true);
   });
-  test("One-Off body: planned, no quote, empty -> null, no approvals, Auto Merge false (G6)", () => {
-    const body = createPlan(values({ autoMerge: true }));
+  test("One-Off Auto Merge: Use default omits the field, On and Off send it (R9.8)", () => {
+    expect("autoMerge" in createPlan(values())).toBe(false);
+    expect(createPlan(values({ autoMerge: false })).autoMerge).toBe(false);
+    expect(createPlan(values({ autoMerge: true })).autoMerge).toBe(true);
+  });
+  test("One-Off body: planned, no quote, empty -> null, no approvals, Auto Merge as set", () => {
+    const body = createPlan(values({ autoMerge: false }));
     expect(JSON.stringify(body)).toBe(
       JSON.stringify({
         type: "one-off",
@@ -129,7 +134,6 @@ describe("createPlan", () => {
         autoMerge: false,
       }),
     );
-    expect(createPlan(values({ autoMerge: null })).autoMerge).toBe(false);
   });
   test("Spec body carries approvals, deps, skips and their reason in one body", () => {
     const body = createPlan(
@@ -284,13 +288,13 @@ describe("fromView / equal", () => {
   });
 });
 
-describe("Auto Merge tri-state edit", () => {
+describe.each(["spec", "one-off"] as const)("Auto Merge tri-state edit, %s (R9.8)", (type) => {
   const set = (own: boolean | null) =>
-    view({ autoMerge: own ?? true, autoMergeSetting: { own, default: true } });
+    view({ type, autoMerge: own ?? true, autoMergeSetting: { own, default: true } });
   test("fromView takes the item's own value, not the resolved one", () => {
     expect(fromView(set(null)).autoMerge).toBeNull();
     expect(fromView(set(false)).autoMerge).toBe(false);
-    expect(fromView(view({ autoMerge: true })).autoMerge).toBe(true);
+    expect(fromView(view({ type, autoMerge: true })).autoMerge).toBe(true);
   });
   test("unchanged sends nothing; each change sends set-auto-merge with its value", () => {
     expect(diff(fromView(set(null)), set(null))).toEqual([]);
@@ -306,21 +310,25 @@ describe("Auto Merge tri-state edit", () => {
   });
 });
 
-describe("Auto Merge on a One-Off retyped to Spec (G1)", () => {
-  // A One-Off view carries no autoMergeSetting; after edit-type to Spec the daemon stores unset.
-  const oneOff = view({ type: "one-off", autoMerge: false, autoMergeSetting: undefined });
-  test("the field starts at Use default", () => {
-    expect(fromView(oneOff).autoMerge).toBeNull();
-  });
-  test("Use default sends only edit-type; Off or On also sends set-auto-merge", () => {
-    const v = { ...fromView(oneOff), type: "spec" as const };
-    expect(diff(v, oneOff).map((d) => d.cmd)).toEqual([{ kind: "edit-type", type: "spec" }]);
-    for (const on of [false, true])
-      expect(diff({ ...v, autoMerge: on }, oneOff).map((d) => d.cmd)).toEqual([
-        { kind: "edit-type", type: "spec" },
-        { kind: "set-auto-merge", on },
+describe("Auto Merge across a retype keeps the value (R9.5)", () => {
+  for (const [from, to] of [
+    ["one-off", "spec"],
+    ["spec", "one-off"],
+  ] as const)
+    test(`${from} -> ${to}: retype alone sends only edit-type; a change also sends set-auto-merge`, () => {
+      const base = view({
+        type: from,
+        autoMerge: false,
+        autoMergeSetting: { own: false, default: true },
+      });
+      const v = { ...fromView(base), type: to };
+      expect(v.autoMerge).toBe(false);
+      expect(diff(v, base).map((d) => d.cmd)).toEqual([{ kind: "edit-type", type: to }]);
+      expect(diff({ ...v, autoMerge: null }, base).map((d) => d.cmd)).toEqual([
+        { kind: "edit-type", type: to },
+        { kind: "set-auto-merge", on: null },
       ]);
-  });
+    });
 });
 
 describe("diff (DS5)", () => {
@@ -355,9 +363,19 @@ describe("diff (DS5)", () => {
       { cmd: { kind: "set-auto-merge", on: true }, field: "autoMerge" },
     ]);
   });
-  test("type first; Spec-only commands omitted on One-Off", () => {
-    const v = { ...fromView(view()), type: "one-off" as const, title: "T2", autoMerge: true };
-    expect(diff(v, view()).map((d) => d.cmd.kind)).toEqual(["edit-type", "edit-title"]);
+  test("type first; Auto Approve omitted on One-Off, Auto Merge sent (R9.8)", () => {
+    const v = {
+      ...fromView(view()),
+      type: "one-off" as const,
+      title: "T2",
+      autoApprove: [],
+      autoMerge: true,
+    };
+    expect(diff(v, view()).map((d) => d.cmd.kind)).toEqual([
+      "edit-type",
+      "edit-title",
+      "set-auto-merge",
+    ]);
   });
   test("agent-only agent (DS2) -> edit-agent-model with a null model, then the effort clear (F1)", () => {
     const b = { ...view(), effort: "high" };

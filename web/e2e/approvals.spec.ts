@@ -285,9 +285,15 @@ test("read-only Spec item: Auto Merge as text with the resolved default", async 
   await expect(page.getByText("Use default (currently Off)")).toBeVisible();
 });
 
-test("One-Off item: Approvals shows Auto Merge as text only", async ({ fake, page }) => {
+test("One-Off item: sets Auto Merge through the control, no Auto Approve (R9.8)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
   await signIn(page, fake, `/items/${ONE_OFF}`);
-  await expect(page.locator(".px-approvals__anchor")).toHaveCount(0);
   await expect(page.getByText("Auto Approve")).toHaveCount(0);
-  await expect(page.locator("dt", { hasText: "Auto Merge" })).toBeVisible();
+  await expect(autoMerge(page)).toHaveText("Off");
+  await chooseMerge(page, isMobile, "On");
+  await expect(autoMerge(page)).toHaveText("On");
+  expect(sent(fake, "set-auto-merge")).toEqual([{ kind: "set-auto-merge", on: true }]);
 });
