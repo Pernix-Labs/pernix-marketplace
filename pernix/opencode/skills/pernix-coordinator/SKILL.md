@@ -52,7 +52,7 @@ Ignore a start-prompt line that tells you to stream the watch: run pernix watch 
 ### Mail wake
 
 1. `orca orchestration check --full --json`, handle every message, run it again until it returns none.
-   - `worker_done`: the section for that worker (`## Spec phases`, `## Implementation`, `## Closeout`). One-Off item -> `## One-Off`.
+   - `worker_done`: the section for that worker (`## Spec phases`, `## Implementation`, `## Closeout`). One-Off implementation worker -> `## One-Off`.
    - `question` or `escalation` from a worker: within your authority -> `orca orchestration reply --id <msg> --body "<answer>" --json`; else `## Foreman`, then reply to the worker once the answer is in.
    - `question` whose subject starts `FOREMAN:`: `## Foreman`.
 2. Then `pernix worker sweep --run <run>` (exit 4: a live dispatch holds that terminal, skip it; exit 5: report the handle to the foreman).

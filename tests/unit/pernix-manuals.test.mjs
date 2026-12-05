@@ -614,7 +614,7 @@ test('answer wakes by mail', () => {
 test('one-off reuses closeout', () => {
   const oneOff = section(C, 'One-Off')
   has(oneOff, '`## Closeout` from step 3', 'worker-failure rules of `## Implementation` only.', 'Skip `## Spec phases`, `## Implementation` and `## Closeout` steps 1-2.')
-  has(section(C, 'Mail wake', '###'), 'One-Off item -> `## One-Off`.')
+  has(section(C, 'Mail wake', '###'), 'One-Off implementation worker -> `## One-Off`.')
   has(section(C, 'Watch lines'), 'One-Off: `## One-Off` step 4')
   const lines = (md) => md.split('\n').map((l) => l.trim().replace(/^\d+\. /, '')).filter((l) => l.length > 20)
   const closeout = lines(section(C, 'Closeout'))
