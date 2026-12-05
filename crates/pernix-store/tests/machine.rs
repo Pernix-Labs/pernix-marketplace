@@ -179,7 +179,13 @@ impl PushPolicy for Push {
 }
 
 fn open_push(s: &Scratch, main: &Path) -> Repo {
-    let (clear, set) = s.env();
+    open_traced(s, main, None)
+}
+
+/// `open_push`, with git's own command trace in `trace` when given.
+fn open_traced(s: &Scratch, main: &Path, trace: Option<&Path>) -> Repo {
+    let (clear, mut set) = s.env();
+    set.extend(trace.map(|t| ("GIT_TRACE".into(), t.into())));
     let o = RepoOpts {
         path: main,
         login: Some("alice"),
@@ -203,8 +209,24 @@ fn taken() -> String {
 
 /// Bare remote whose `pernix` branch holds item 1 written by machine `taken()`; then clone B,
 /// opened, bound to alice like A (the same human on a second machine). `reachable: false`
-/// points B's `origin` at a missing remote before it opens.
+/// points B's `origin` at a missing remote before it opens and drops B's copy of the remote
+/// data branch, so B has nothing to check against.
 fn shared(s: &Scratch, reachable: bool) -> (PathBuf, PathBuf, Repo) {
+    let (bare, b_main) = shared_remote(s);
+    if !reachable {
+        let gone = s.root.join("gone.git");
+        s.ok(
+            &b_main,
+            &["remote", "set-url", "origin", gone.to_str().unwrap()],
+        );
+        s.ok(&b_main, &["update-ref", "-d", "refs/remotes/origin/pernix"]);
+    }
+    let b = open_push(s, &b_main);
+    (bare, b_main, b)
+}
+
+/// The bare remote and clone B of `shared`, B not opened yet.
+fn shared_remote(s: &Scratch) -> (PathBuf, PathBuf) {
     let bare = s.bare("remote.git");
     let a_main = s.repo("a");
     s.ok(
@@ -219,15 +241,7 @@ fn shared(s: &Scratch, reachable: bool) -> (PathBuf, PathBuf, Repo) {
     a.sync(Millis(2)).unwrap();
     drop(a);
     let b_main = s.clone(&bare, "b");
-    if !reachable {
-        let gone = s.root.join("gone.git");
-        s.ok(
-            &b_main,
-            &["remote", "set-url", "origin", gone.to_str().unwrap()],
-        );
-    }
-    let b = open_push(s, &b_main);
-    (bare, b_main, b)
+    (bare, b_main)
 }
 
 fn fetch(repo: &mut Repo) -> Result<(), StoreError> {
@@ -338,4 +352,64 @@ fn unreadable_remote_keeps_default_and_retries() {
     let it = item(2);
     b.create(&it, Millis(10)).unwrap();
     assert!(md(&b, &it).contains(&format!("\nmachine: {}\n---\n", name.as_str())));
+}
+
+/// Review F1: B's copy of the remote data branch, from before open and never refreshed (the
+/// remote is unreachable), already shows the name taken: renamed before the first write.
+#[test]
+fn stale_remote_ref_renames_default_before_first_write() {
+    let s = Scratch::new();
+    let (_bare, b_main) = shared_remote(&s);
+    let gone = s.root.join("gone.git");
+    s.ok(
+        &b_main,
+        &["remote", "set-url", "origin", gone.to_str().unwrap()],
+    );
+    let mut b = open_push(&s, &b_main);
+    b.ensure_machine([0x7f, 0x3a]).unwrap();
+    let it = item(2);
+    b.create(&it, Millis(10)).unwrap();
+    let name = b.machine().unwrap();
+    assert_ne!(name.as_str(), taken());
+    assert!(md(&b, &it).contains(&format!("\nmachine: {}\n---\n", name.as_str())));
+}
+
+/// `git <args>` lines in a `GIT_TRACE` file.
+fn traced(trace: &Path, args: &str) -> Vec<usize> {
+    let t = fs::read_to_string(trace).unwrap_or_default();
+    t.lines()
+        .enumerate()
+        .filter(|(_, l)| l.contains(&format!("git {args}")))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Review F4: one `git grep` per remote tip, however often the check runs.
+#[test]
+fn same_remote_tip_is_checked_once() {
+    let s = Scratch::new();
+    let (_bare, b_main) = shared_remote(&s);
+    let trace = s.root.join("trace");
+    let mut b = open_traced(&s, &b_main, Some(&trace));
+    fetch(&mut b).unwrap();
+    b.ensure_machine([0x01, 0x02]).unwrap();
+    fetch(&mut b).unwrap();
+    b.create(&item(2), Millis(10)).unwrap();
+    assert_eq!(traced(&trace, "grep").len(), 1);
+}
+
+/// Review F5: `machineBy=human` lands before the name, so a crash between the two never
+/// leaves a human's name marked `default`.
+#[test]
+fn human_marker_is_written_before_the_name() {
+    let s = Scratch::new();
+    let main = s.repo("r");
+    let trace = s.root.join("trace");
+    let mut repo = open_traced(&s, &main, Some(&trace));
+    repo.set_machine(&parse_machine_name("linux-09bc").unwrap())
+        .unwrap();
+    let by = traced(&trace, "config --local pernix.machineBy human");
+    let name = traced(&trace, "config --local pernix.machine linux-09bc");
+    assert!(by.len() == 1 && name.len() == 1, "{by:?} {name:?}");
+    assert!(by[0] < name[0]);
 }

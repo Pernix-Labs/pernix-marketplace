@@ -98,8 +98,8 @@ pub struct Repo {
     /// `pernix.machineBy=default`: Pernix's pick, not yet used by a write, so the uniqueness
     /// check may still replace it (2026-12-05 ruling O1).
     machine_open: bool,
-    /// A fetch succeeded since open, so `refs/remotes/origin/pernix` is current enough to check.
-    fetched: bool,
+    /// The remote tip `check_machine` last read, so an unmoved tip is not read again.
+    checked_tip: Option<String>,
 }
 
 /// Attachment bytes staged by `Repo::stage`; feeds `NewAttachment`.
@@ -201,11 +201,8 @@ impl Opening {
         };
         match self.finish_tip(tip, own_logins, policy, now) {
             Ok((mut repo, mut reports)) => {
-                if fetch_err.is_none() {
-                    repo.fetched = true;
-                    if let Err(e) = repo.check_machine() {
-                        reports.push(e);
-                    }
+                if let Err(e) = repo.check_machine() {
+                    reports.push(e);
                 }
                 Ok((repo, reports, fetch_err))
             }
@@ -380,7 +377,7 @@ impl Repo {
             machine,
             machine_set,
             machine_open,
-            fetched: false,
+            checked_tip: None,
         };
         repo.count_ahead();
         if repo.ahead > 0 {
@@ -424,7 +421,7 @@ impl Repo {
     }
 
     /// Writes the default `<os>-<4 hex>` name from `seed` when `pernix.machine` is unset
-    /// (R5.5), then checks it against the remote data branch if a fetch succeeded. Never reads
+    /// (R5.5), then checks it against the local copy of the remote data branch. Never reads
     /// hostname, user name or home path.
     pub fn ensure_machine(&mut self, seed: [u8; 2]) -> Result<(), StoreError> {
         if self.machine_set {
@@ -444,16 +441,20 @@ impl Repo {
         Ok(())
     }
 
-    /// Replaces an unchecked default name that an `item.md` on the last fetched remote data
-    /// branch already records (R5.5, 2026-12-05 ruling O1). Local git only.
+    /// Replaces an unchecked default name that the local copy of the remote data branch
+    /// already records (R5.5, 2026-12-05 ruling O1). Local git only.
     fn check_machine(&mut self) -> Result<(), StoreError> {
-        let (true, true, Some(m)) = (self.machine_open, self.fetched, self.machine.0) else {
+        let (true, Some(m)) = (self.machine_open, self.machine.0) else {
             return Ok(());
         };
         let Some(tip) = self.remote_tip.as_deref() else {
-            return Ok(()); // the remote has no data branch: every name is free
+            return Ok(()); // no remote data branch known: every name is free
         };
+        if self.checked_tip.as_deref() == Some(tip) {
+            return Ok(()); // the name was free at this tip, or was replaced by a free one
+        }
         let taken = taken_machines(&self.git, &self.paths.data, tip)?;
+        self.checked_tip = Some(tip.to_owned());
         if !taken.contains(m.as_str()) {
             return Ok(());
         }
@@ -876,13 +877,11 @@ impl Repo {
     pub fn merge_fetched(&mut self, r: FetchResult, now: Millis) -> Result<Outcome, StoreError> {
         self.due.fetch = Millis(now.0.saturating_add(FETCH_DELAY));
         let Some(theirs) = r.0? else {
-            self.fetched = true; // no remote data branch: nothing to check against
             return Ok(Outcome::default());
         };
         self.writable()?;
         self.remote_tip = Some(theirs.clone());
         let mut out = self.merge_in(&theirs, now)?;
-        self.fetched = true;
         if let Err(e) = self.check_machine() {
             out.reports.push(e);
         }
@@ -1619,37 +1618,62 @@ fn free_machine(
         .ok_or(StoreError::MachineInvalid)
 }
 
-/// Machine names the `item.md` files at `tip` record (DS12 LWW unit marker).
+/// Machine names recorded at `tip`: the `machine` frontmatter key of each `item.md` (DS12
+/// LWW unit marker) and `wonOn`/`lostOn` of each `history.jsonl` LWW line. One `git grep`.
 fn taken_machines(git: &Git, data: &Path, tip: &str) -> Result<HashSet<String>, StoreError> {
     let args = [
         "grep",
-        "-h",
+        "-n",
+        "-o",
         "-I",
+        "-E",
         "-e",
-        "^machine: ",
+        "^---$",
+        "-e",
+        "^machine: .*",
+        "-e",
+        r#""(won|lost)On":"[^"]*""#,
         tip,
         "--",
         "*item.md",
+        "*history.jsonl",
     ];
-    let out = match git.run(GitOp::Merge, data, &args) {
+    let out = match git.run(GitOp::Config, data, &args) {
         Err(StoreError::Git { code: Some(1), .. }) => return Ok(HashSet::new()),
         r => r?,
     };
-    Ok(String::from_utf8_lossy(&out)
-        .lines()
-        .filter_map(|l| l.strip_prefix("machine: "))
-        .map(|n| n.trim_end().to_owned())
-        .collect())
+    let (mut taken, mut file, mut fences) = (HashSet::new(), "", 0);
+    let out = String::from_utf8_lossy(&out);
+    // `<tip>:<path>:<line>:<match>`; paths are `<login>/items/<id>/...`, never with a colon.
+    for l in out.lines() {
+        let mut f = l.splitn(4, ':').skip(1);
+        let (Some(path), Some(_), Some(m)) = (f.next(), f.next(), f.next()) else {
+            continue;
+        };
+        if path != file {
+            (file, fences) = (path, 0);
+        }
+        if path.ends_with("history.jsonl") {
+            let name = m.rsplit_once(":\"").map(|(_, n)| n.trim_end_matches('"'));
+            taken.extend(name.map(str::to_owned));
+        } else if m == "---" {
+            fences += 1;
+        } else if let Some(n) = m.strip_prefix("machine: ").filter(|_| fences == 1) {
+            taken.insert(n.trim_end().to_owned()); // inside the frontmatter only
+        }
+    }
+    Ok(taken)
 }
 
 /// Writes `pernix.machine` and how it was chosen.
 fn write_machine(git: &Git, dir: &Path, m: &MachineName, by: &str) -> Result<(), StoreError> {
+    // The marker first: a crash between the two never leaves a human's name marked `default`.
+    git.run(GitOp::Config, dir, &["config", "--local", MACHINE_BY, by])?;
     git.run(
         GitOp::Config,
         dir,
         &["config", "--local", "pernix.machine", m.as_str()],
     )?;
-    git.run(GitOp::Config, dir, &["config", "--local", MACHINE_BY, by])?;
     Ok(())
 }
 
@@ -1895,6 +1919,40 @@ mod tests {
         assert_ne!(repo.head, before);
         assert!(!repo.pending);
         assert_eq!(out.reports.len(), 1, "{out:?}");
+    }
+
+    /// Review F2, F3: the `machine` frontmatter key and the `history.jsonl` LWW machines count;
+    /// a `machine:` line in the body does not. Review F4: the grep is labelled `config`.
+    #[test]
+    fn taken_machines_reads_frontmatter_and_history_only() {
+        let s = Scratch::new();
+        let dir = s.repo("r");
+        let item = dir.join("alice/items/it_0000000001");
+        fs::create_dir_all(&item).unwrap();
+        let md = "---\nid: it_0000000001\nmachine: mac-0001\n---\nbody\nmachine: mac-0002\n";
+        fs::write(item.join("item.md"), md).unwrap();
+        let line = r#"{"op":"lww","itemMd":"---\nmachine: mac-0005\n---\n","wonOn":"mac-0003","lostOn":"linux-0004"}"#;
+        fs::write(item.join("history.jsonl"), format!("{line}\n")).unwrap();
+        s.ok(&dir, &["add", "."]);
+        s.ok(&dir, &["commit", "-q", "-m", "items"]);
+        let git = Git::resolve(&env(&s), None).unwrap();
+        let mut got: Vec<String> = taken_machines(&git, &dir, "HEAD")
+            .unwrap()
+            .into_iter()
+            .collect();
+        got.sort();
+        assert_eq!(got, ["linux-0004", "mac-0001", "mac-0003"]);
+        let bad = taken_machines(&git, &dir, &"1".repeat(40));
+        assert!(
+            matches!(
+                bad,
+                Err(StoreError::Git {
+                    op: GitOp::Config,
+                    ..
+                })
+            ),
+            "{bad:?}"
+        );
     }
 
     /// 8 taken 4-hex picks, then the longer `<os>-<8 hex>` suffix (2026-12-05 ruling O1).
