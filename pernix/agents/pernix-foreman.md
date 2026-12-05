@@ -187,7 +187,7 @@ A doc gate is the doc's approval state on the item.
 
 ## C traffic
 
-All of it arrives as mail in your Run. `<C run>` = the first Run in `orca orchestration run-list --json` `.result.runs[]` whose objective equals `"pernix <id>"`; none (report-only assignee) -> `dispatch:<d>` of its open assignment while `worker-show` reports it active. Send fails or no address -> halt rule.
+All of it arrives as mail in your Run. `<C run>` = the first Run in `orca orchestration run-list --json` `.result.runs[]` (newest first) whose objective equals `"pernix <id>"`; none (report-only assignee) -> `dispatch:<d>` of its open assignment while `worker-show` reports it active. Send fails or no address -> halt rule.
 
 - `question` (C asks outside its authority) -> decide. `orca orchestration reply --id <msg_id> --body "<answer>" --json`, then wake C: `orca orchestration send --to run:<C run> --type question --subject "FOREMAN: answer <msg_id> re: <question subject>" --body "<answer>" --json`. `<question subject>`: C's question's subject. Product change -> answer `thread: <reason>`; C opens the thread on its item.
 - `escalation` -> decide within your authority and carry it to C as a mid-run instruction. Product escalation -> a thread to the human.

@@ -606,7 +606,7 @@ test('questions to the foreman', () => {
 
 test('answer wakes by mail', () => {
   has(section(C, 'Foreman'), 'The answer wakes you as mail.', '`FOREMAN: answer <msg_id>`')
-  has(section(F, 'C traffic'), 'then wake C: `orca orchestration send --to run:<C run> --type question', '`<C run>` = the first Run in `orca orchestration run-list --json` `.result.runs[]` whose objective equals `"pernix <id>"`',
+  has(section(F, 'C traffic'), 'then wake C: `orca orchestration send --to run:<C run> --type question', '`<C run>` = the first Run in `orca orchestration run-list --json` `.result.runs[]` (newest first) whose objective equals `"pernix <id>"`',
     'none (report-only assignee) -> `dispatch:<d>` of its open assignment while `worker-show` reports it active')
   assert.doesNotMatch(F, /--to dispatch:<C/)
 })
