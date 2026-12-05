@@ -16,7 +16,7 @@ Each acceptance criterion and decision maps to at least one test. Paths are rela
 - R2.5 — tests/drift.rs::timeout_is_typed
 - R2.6 — tests/drift.rs::too_large_line_fails_typed_and_the_next_read_works
 - R2.7 — src/client.rs::tests::cli_only_method_not_sent
-- R3.1 — src/method.rs::tests::all_is_exactly_the_r3_1_table
+- R3.1 — src/method.rs::tests::all_is_exactly_the_r3_1_table; recent row: tests/reader.rs::worker_list_reads_every_page (params `{"limit":100}`), tests/allowlist.rs::scripted_session_uses_only_table_methods_and_argv
 - R3.2 — tests/allowlist.rs::scripted_session_uses_only_table_methods_and_argv
 - R3.3 — tests/drift.rs::recorded_methods_build_expected_snapshot
 - R3.4 — src/client.rs::tests::handle_validation_rejects_before_sending
@@ -40,7 +40,7 @@ Each acceptance criterion and decision maps to at least one test. Paths are rela
 - R5.10 — tests/perf.rs::fully_cli_routed_spawns_per_minute
 - R6.1 — tests/reader.rs::first_tick_fills_every_section
 - R6.2 — tests/reader.rs::t1_runs_on_t0_change_else_on_cadence
-- R6.3 — src/schedule.rs::tests::t2_t2r_t2b_cadences
+- R6.3 — src/schedule.rs::tests::t2_t2r_t2b_cadences; T2 recent page: tests/reader.rs::worker_list_reads_every_page (merge, active wins, one page), ::failed_recent_read_keeps_the_active_list, ::worker_list_page_cap_marks_workers_partial (cap excludes the recent page); `pernix-engine` tests/liveness.rs::failed_dispatch_outside_active_list_raises_dispatch_failed
 - R6.4 — src/schedule.rs::tests::t0_bands_unwatched_watched_hot
 - R6.5 — tests/reader.rs::terminal_show_only_when_ps_lacks_agent_wait
 - R6.6 — src/schedule.rs::tests::backoff_walks_rungs_caps_and_resets

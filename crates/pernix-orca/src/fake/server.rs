@@ -412,8 +412,13 @@ const CATALOG: &str = concat!(
 /// `models-<agent>.json` (the `agent` param) in `CATALOG`.
 fn default_fixture(fixtures: &Path, method: Method, params: &[u8]) -> PathBuf {
     let own = fixtures.join(format!("{}.json", method.name()));
+    // The `workerList` recent read answers from `<method>.recent.json` when present.
+    let recent = fixtures.join(format!("{}.recent.json", method.name()));
     let catalog = Path::new(CATALOG);
     match method {
+        Method::WorkerList if params == crate::method::WORKER_RECENT_PARAMS && recent.exists() => {
+            recent
+        }
         _ if own.exists() => own,
         Method::AgentsInstalled => catalog.join("installed.json"),
         Method::ModelCatalog => {

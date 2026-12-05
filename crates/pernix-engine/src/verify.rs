@@ -10,6 +10,7 @@ use pernix_orca::{OrcaState, Path, Run, Sections, Terminal, Worker};
 use pernix_rules::Fnv;
 
 use crate::orca::Published;
+use crate::watch::SETTLED;
 
 /// `X-Pernix-Terminal: <handle> <paneKey> <worktreeId>` (+ `X-Pernix-Agent: <agent> <model>`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,10 +88,21 @@ impl TermIndex {
     }
 }
 
-/// Sorted hashes of run coordinators that are not dispatched workers.
+/// Sorted hashes of run coordinators that are not workers of an unsettled dispatch: a pane that
+/// once ran a since-settled worker (Orca reuses panes and handles) keeps FM.
 pub fn roots(runs: &[Run], workers: &[Worker]) -> Box<[u64]> {
     let dispatched: HashSet<&str> = workers
         .iter()
+        .filter(|w| {
+            ![
+                &w.dispatch_status,
+                &w.outcome,
+                &w.terminal_state,
+                &w.liveness,
+            ]
+            .iter()
+            .any(|v| v.as_deref().is_some_and(|v| SETTLED.contains(&v)))
+        })
         .filter_map(|w| w.terminal_handle.as_deref())
         .collect();
     let mut v: Vec<u64> = runs
@@ -128,6 +140,9 @@ pub fn verify_claim(
             }
             (_, Some((_, _, None))) => VerifyReason::OrcaUnavailable,
             (_, Some((_, Path::Cli, _))) => VerifyReason::Stale,
+            // A cut list may hold the row unread (orca-reader R4.5). Omitted other hosts cannot: a
+            // caller is local, and Orca always reads `local` (foreman ruling 2026-12-04 P104 D1).
+            _ if cut(&published.snap) => VerifyReason::AgentStateUnknown,
             _ => VerifyReason::NoRow,
         });
     };
@@ -195,8 +210,14 @@ pub enum Pane {
     Agent,
     /// Handle not in `terminal.list` (R3.4).
     Unresolved,
-    /// Not fresh at `t_req`, Orca not up, or partial read without the pane's worktree (R3.2, R3.3).
+    /// Not fresh at `t_req`, Orca not up, partial read without the pane's worktree (R3.2, R3.3),
+    /// or a cut `terminal.list` without the handle.
     Unknown { data_age_ms: Option<u64> },
+}
+
+/// `terminal.list` was cut short (truncated, or `totalCount` above the rows shown).
+pub fn cut(snap: &pernix_orca::Snapshot) -> bool {
+    snap.terminals.partial.is_some_and(|p| p.cut())
 }
 
 fn age(p: &Published, s: Sections, now: u64) -> Option<u64> {
@@ -219,7 +240,12 @@ pub fn pane_state(p: &Published, handle: &str, t_req: u64, now: u64) -> Pane {
         return unknown;
     }
     let Some(row) = p.terms.row(handle) else {
-        return Pane::Unresolved;
+        // A cut `terminal.list` may hold the handle unread (orca-reader R4.5, P104 D1).
+        return if cut(&p.snap) {
+            unknown
+        } else {
+            Pane::Unresolved
+        };
     };
     let wt = &p.snap.worktrees;
     if wt.partial.is_some() && !wt.rows.iter().any(|w| w.id == row.worktree_id) {
@@ -391,6 +417,34 @@ mod tests {
         assert_eq!(r.data_age_ms, Some(2_500));
     }
 
+    fn part(truncated: bool, total: Option<u32>, omitted_hosts: u32) -> pernix_orca::Partial {
+        pernix_orca::Partial {
+            shown: 1,
+            total,
+            truncated,
+            omitted_hosts,
+        }
+    }
+
+    /// A handle missing from a cut `terminal.list` is unknown, not absent (orca-reader R4.5,
+    /// P104 D1). Omitted other hosts alone keep `no-row`: a caller's terminal is local.
+    #[test]
+    fn cut_terminals_missing_row_is_unknown() {
+        for (partial, want) in [
+            (part(true, None, 0), VerifyReason::AgentStateUnknown),
+            (part(false, Some(2), 0), VerifyReason::AgentStateUnknown),
+            (part(false, None, 2), VerifyReason::NoRow),
+        ] {
+            let mut p = published(vec![term(H1, "t1:l1", None, "w1")], &[], &[], Path::Socket);
+            Arc::make_mut(&mut p.snap).terminals.partial = Some(partial);
+            let r = verify_claim(&claim(H2, "t2:l2", "w1"), &p, NOW).unwrap_err();
+            assert_eq!(r.reason, want, "{partial:?}");
+            assert_eq!(r.data_age_ms, Some(1_500));
+            // A row that is listed still verifies.
+            assert!(verify_claim(&claim(H1, "t1:l1", "w1"), &p, NOW).is_ok());
+        }
+    }
+
     #[test]
     fn placeholder_tab() {
         let p = published(
@@ -474,6 +528,27 @@ mod tests {
         assert!(p.terms.is_foreman(H1));
         assert!(!p.terms.is_foreman(H2));
         assert_eq!(roots(&[run(H1), run(H1)], &[]).len(), 1);
+    }
+
+    /// A settled dispatch once run in the foreman's pane (pane reuse) keeps FM; an active one excludes it.
+    #[test]
+    fn foreman_roots_skip_settled_workers() {
+        for (field, settled) in [("outcome", true), ("terminal_state", false)] {
+            let mut w = worker(H1);
+            let v = Some(if settled { "failed" } else { "active" }.into());
+            match field {
+                "outcome" => w.outcome = v,
+                _ => w.terminal_state = v,
+            }
+            assert_eq!(
+                roots(&[run(H1)], &[w]).len(),
+                usize::from(settled),
+                "{field}"
+            );
+        }
+        let mut done = worker(H1);
+        done.dispatch_status = Some("succeeded".into());
+        assert_eq!(roots(&[run(H1)], &[done, worker(H1)]).len(), 0);
     }
 
     fn agent(pane: &str, state: &str) -> pernix_orca::Agent {
@@ -592,6 +667,22 @@ mod tests {
                 data_age_ms: Some(500)
             }
         );
+    }
+
+    #[test]
+    fn cut_terminals_missing_pane_is_unknown() {
+        let mut p = pane_pub(vec![], T_REQ);
+        Arc::make_mut(&mut p.snap).terminals.partial = Some(part(true, Some(3), 0));
+        assert_eq!(
+            pane_state(&p, H2, T_REQ, NOW),
+            Pane::Unknown {
+                data_age_ms: Some(500)
+            }
+        );
+        assert_eq!(pane_state(&p, H1, T_REQ, NOW), Pane::Plain);
+        // Omitted other hosts only: R3.4 as before.
+        Arc::make_mut(&mut p.snap).terminals.partial = Some(part(false, None, 2));
+        assert_eq!(pane_state(&p, H2, T_REQ, NOW), Pane::Unresolved);
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::thread::Thread;
 
-use pernix_orca::{OrcaState, Path, Reader, Sections, Snapshot};
+use pernix_orca::{OrcaState, Path, Reader, Reason, Sections, Snapshot};
 use tokio::sync::Notify;
 
 use crate::verify::TermIndex;
@@ -116,7 +116,11 @@ pub fn step(reader: &mut Reader, shared: &Shared, now: u64) -> u64 {
     if shared.read_now.swap(false, Ordering::AcqRel) {
         reader.read_now(now);
     }
+    let was = reader.stats().recent_failing;
     let t = reader.tick(now);
+    if let Some(l) = recent_line(was, reader.stats().recent_failing) {
+        eprintln!("pernixd: {l}");
+    }
     let mut notify = false;
     if !t.changed.is_empty() || t.state_changed {
         // A poisoned lock still holds a whole `Arc`: keep publishing.
@@ -145,6 +149,17 @@ pub fn step(reader: &mut Reader, shared: &Shared, now: u64) -> u64 {
         shared.orca_changed.notify_one();
     }
     reader.next_due(now)
+}
+
+/// One log line when the recent `workerList` read starts failing, changes reason or recovers.
+fn recent_line(was: Option<Reason>, is: Option<Reason>) -> Option<String> {
+    if was == is {
+        return None;
+    }
+    Some(match is {
+        Some(r) => format!("orca workerList recent read failing: {r}"),
+        None => "orca workerList recent read ok".into(),
+    })
 }
 
 #[cfg(test)]
@@ -179,6 +194,22 @@ mod tests {
             scans: OnceLock::new(),
         };
         (fake, reader, shared)
+    }
+
+    #[test]
+    fn recent_read_logs_once_per_state_change() {
+        let (f, r) = (Some(Reason::Remote), Some(Reason::Timeout));
+        assert_eq!(recent_line(None, None), None);
+        assert_eq!(recent_line(f, f), None);
+        assert_eq!(
+            recent_line(None, f).as_deref(),
+            Some("orca workerList recent read failing: remote error")
+        );
+        assert!(recent_line(f, r).is_some());
+        assert_eq!(
+            recent_line(f, None).as_deref(),
+            Some("orca workerList recent read ok")
+        );
     }
 
     /// M1: building the next publish does not stamp the shared array the served one reads, so a

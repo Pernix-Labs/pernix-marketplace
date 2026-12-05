@@ -2036,7 +2036,8 @@ pub enum VerifyReason {
         handle: Option<Handle>,
     },
     PeerUnknown,
-    /// Agent rows not fresh, read failed, Orca unavailable or partial read missing the pane's worktree (R3.2).
+    /// Agent rows not fresh, read failed, Orca unavailable, partial read missing the pane's worktree
+    /// (R3.2), or a cut `terminal.list` missing the handle (orca-reader R4.5).
     AgentStateUnknown,
 }
 

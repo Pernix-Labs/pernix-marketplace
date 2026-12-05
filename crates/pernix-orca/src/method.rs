@@ -23,6 +23,12 @@ pub enum Method {
     CliStatus,
 }
 
+/// `workerList` recent read (R3.1 row "recent", R6.3): newest dispatches in any terminal state,
+/// first page only, so failed and lost dispatches the `active` filter drops stay visible.
+/// shortcut: a failed dispatch older than the newest 100 stays unseen; page further if that bites.
+/// Socket only: no CLI argv (R5.6 budget).
+pub const WORKER_RECENT_PARAMS: &[u8] = b"{\"limit\":100}";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
     /// `terminal.list`, `inbox`; `status.get` every 5th T0.

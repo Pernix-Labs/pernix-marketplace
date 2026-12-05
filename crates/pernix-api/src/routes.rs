@@ -615,8 +615,17 @@ async fn seat(app: &App, peer: Option<u32>, has_claim: bool, t_req: u64) -> Seat
         } => {
             let (p, forced) = fresh_rows(app, t_req).await;
             let mut pane = pane_now(app, p, h.as_str(), t_req);
-            // R3.4: a handle missing from fresh rows gets one forced read before refusal.
-            if pane == Pane::Unresolved && !forced {
+            // R3.4: a handle missing from fresh rows gets one forced read before refusal, also
+            // when a cut list makes it `Unknown` (P104 D1).
+            let missing = match pane {
+                Pane::Unresolved => true,
+                Pane::Unknown { .. } => {
+                    let p = app.published();
+                    pernix_engine::orca::up(&p.state) && p.terms.row(h.as_str()).is_none()
+                }
+                Pane::Plain | Pane::Agent => false,
+            };
+            if missing && !forced {
                 pane = pane_now(app, read_newer(app).await, h.as_str(), t_req);
             }
             match pane {

@@ -26,6 +26,8 @@ pub enum Param<'a> {
     Cursor(&'a [u8]),
     /// `agentSession.modelCatalog` agent id; validated `[a-z0-9-]{1,24}` before sending.
     Agent(&'a str),
+    /// `workerList` only: the recent read's params replace the table params.
+    Recent,
 }
 
 /// A successful call: the `result` value's bytes inside the reused response buffer.
@@ -308,8 +310,14 @@ impl Client {
         param: Param<'_>,
         timeout: Duration,
     ) -> Result<Reply<'_>, ReadError> {
+        let mut params = method.params();
         let extra = match param {
             Param::None => None,
+            Param::Recent if method == Method::WorkerList => {
+                params = crate::method::WORKER_RECENT_PARAMS;
+                None
+            }
+            Param::Recent => return Err(self.err(method, ENVELOPE)),
             Param::Handle(h) if valid_handle(h) => Some((&b"terminal"[..], h.as_bytes())),
             // Nothing sent (R3.4).
             Param::Handle(_) => return Err(self.err(method, ENVELOPE)),
@@ -320,7 +328,7 @@ impl Client {
             Param::Agent(_) => return Err(self.err(method, ENVELOPE)),
         };
         let (result, runtime_changed) = self
-            .call_inner(method, method.params(), extra, Instant::now() + timeout)
+            .call_inner(method, params, extra, Instant::now() + timeout)
             .map_err(|kind| self.err(method, kind))?;
         Ok(Reply {
             result: self.resp.get(result).unwrap_or_default(),

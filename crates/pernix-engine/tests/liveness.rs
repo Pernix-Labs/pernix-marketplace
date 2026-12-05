@@ -1030,6 +1030,66 @@ fn agents_only_change_runs_the_join() {
     assert_eq!(state(&t, &o), LivenessState::Blocked);
 }
 
+/// A failed supervised dispatch is dropped by `workerList terminalState:active` (Orca 1.4.285:
+/// `w.state` `failed` is not active); the socket recent read (orca-reader R3.1, R6.3, foreman
+/// ruling 2026-12-04 P104 D3) still brings it, so dispatch-failed fires.
+#[test]
+fn failed_dispatch_outside_active_list_raises_dispatch_failed() {
+    use pernix_orca::fake::FakeRuntime;
+    use pernix_orca::{CliEnv, Reader, Timeouts};
+    use std::time::Duration;
+
+    let s = Scratch::new();
+    let dir = s.root.join("f");
+    std::fs::create_dir_all(&dir).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/orca");
+    for e in std::fs::read_dir(fixtures.join("1.4.259")).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "json") {
+            std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    let terms: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("terminal.list.json")).unwrap()).unwrap();
+    let hd = terms["terminals"][0]["handle"].as_str().unwrap().to_owned();
+    let recent = serde_json::json!({
+        "workers": [{
+            "dispatchId": d(1).as_str(),
+            "agentTerminalHandle": hd,
+            "dispatchStatus": "failed",
+            "terminalState": "reclaimable",
+        }],
+        "page": {"hasMore": false, "nextCursor": null},
+    });
+    let file = dir.join("orchestration.workerList.recent.json");
+    std::fs::write(&file, recent.to_string()).unwrap();
+    let fake = FakeRuntime::start(&dir);
+    let secs = Duration::from_secs(5);
+    let mut reader = Reader::new(pernix_orca::Config {
+        user_data_dir: Some(fake.user_data_dir().to_owned()),
+        orca_cli: Some(s.root.join("no-orca")),
+        cli_env: CliEnv::default(),
+        timeouts: Timeouts {
+            socket: secs,
+            worker_list: secs,
+            cli: secs,
+        },
+    });
+    reader.tick(0);
+    let p = Published::of(&reader, Sections::ALL, None, 0);
+    let active = std::fs::read_to_string(dir.join("orchestration.workerList.json")).unwrap();
+    assert!(!active.contains(d(1).as_str()), "not in the active list");
+
+    let env = Env::new();
+    let mut core = env.core();
+    let id = started(&mut core, "a", 1, &hd);
+    core.observe_orca(&p);
+    assert_eq!(
+        flag(&core, id, FlagKind::Attention),
+        Some(FlagReason::DispatchFailed)
+    );
+}
+
 /// The `data` of an `ev` frame, as JSON.
 fn ev(b: &bytes::Bytes) -> Option<Value> {
     let t = std::str::from_utf8(b).unwrap();

@@ -424,6 +424,15 @@ fn mailbox_with(
     terms: &TermIndex,
     unknown: &mut dyn FnMut(&'static str, &str),
 ) -> Result<Mailbox, NoMail> {
+    // 0: a cut read without the newest handle cannot tell; keep this cycle's choice, neither
+    // moved to an older handle nor dropped (orca-reader R4.5). Omitted other hosts cannot hide a
+    // key's handle: keys are local callers (P104 D1).
+    if crate::verify::cut(snap)
+        && let Some(newest) = k.joined.iter().max_by_key(|j| j.1)
+        && terms.row(newest.0.as_str()).is_none()
+    {
+        return k.bell.to.clone().ok_or(NoMail::NoRow);
+    }
     // 1: the key's current handle, latest joined; a key without pane and pty takes any row.
     let h = k
         .joined
@@ -1758,6 +1767,48 @@ mod tests {
             Err(NoMail::NoRow)
         );
         assert_eq!(mb(vec![], vec![run("run_a1")], vec![]), Err(NoMail::NoRow));
+    }
+
+    /// A cut `terminal.list` without the key's newest handle neither moves nor drops the
+    /// mailbox: the last choice of the cycle stays (orca-reader R4.5, doorbell R2.5).
+    #[test]
+    fn cut_terminals_keep_last_mailbox() {
+        use pernix_orca::bell::Mailbox;
+        let partial = pernix_orca::Partial {
+            shown: 0,
+            total: Some(5),
+            truncated: true,
+            omitted_hosts: 0,
+        };
+        let (mut s, t) = snap(vec![], vec![run("run_a1")], vec![]);
+        s.terminals.partial = Some(partial);
+        let mut k = key();
+        // No earlier choice: nothing to keep, un-rung as before.
+        assert_eq!(mailbox(&k, &s, &t), Err(NoMail::NoRow));
+        k.bell.to = Mailbox::run("run_a1");
+        assert_eq!(mailbox(&k, &s, &t), Ok(Mailbox::run("run_a1").unwrap()));
+        // An older handle still listed does not move the mailbox off the newest, unread one.
+        let old = "term_00000000-0000-4000-8000-00000000000b";
+        let mut r = row("tab1:leaf1");
+        r.handle = old.into();
+        let (mut s, t) = snap(vec![r], vec![], vec![]);
+        s.terminals.partial = Some(partial);
+        k.joined.push((Handle::new(old).unwrap(), Millis(0)));
+        k.handles.push(Handle::new(old).unwrap());
+        assert_eq!(mailbox(&k, &s, &t), Ok(Mailbox::run("run_a1").unwrap()));
+        // A complete read, or one only omitting other hosts, decides as before.
+        for p in [
+            None,
+            Some(pernix_orca::Partial {
+                shown: 1,
+                total: None,
+                truncated: false,
+                omitted_hosts: 1,
+            }),
+        ] {
+            s.terminals.partial = p;
+            assert_eq!(mailbox(&k, &s, &t), Ok(Mailbox::term(old).unwrap()));
+        }
     }
 
     #[test]
