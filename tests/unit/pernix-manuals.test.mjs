@@ -123,7 +123,7 @@ test('coordinator description names triggers and fits 1024', () => {
     const md = read(`${t}/SKILL.md`)
     const desc = fm(md, 'description')
     assert.ok(desc.length >= 1 && desc.length <= 1024, `${t} length ${desc.length}`)
-    has(desc, 'coordinator (assignee) of a Pernix Spec item', '"You are the coordinator (assignee) of Pernix Spec item"', 'requirements, design, tasks and implementation')
+    has(desc, 'coordinator (assignee) of a Pernix Spec or One-Off item', 'starts "You are the coordinator (assignee) of Pernix"', 'requirements, design, tasks and implementation', 'a One-Off through its worker, review and QA')
     assert.equal(fm(md, 'name'), 'pernix-coordinator')
   }
 })
@@ -496,7 +496,7 @@ test('worker_done order', () => {
 })
 
 test('halt rule and mid-run instruction', () => {
-  has(section(F, 'C traffic'), '`orca orchestration send --to dispatch:<d> --type question --subject "FOREMAN: <topic>" --body "<instruction>" --json`', 'C replies `ack`',
+  has(section(F, 'C traffic'), '`orca orchestration send --to run:<C run> --type question --subject "FOREMAN: <topic>" --body "<instruction>" --json`', 'C replies `ack`', 'Send fails or no address -> halt rule.',
     'Halt rule: malformed message, board contradicts Orca, C unresponsive', 'a thread to the human with the evidence, wait. No guessing, no takeover.')
 })
 
@@ -520,7 +520,7 @@ test('fresh worktree and cli only', () => {
 // ---- R9
 
 test('coordinator role', () => {
-  has(section(C, 'Role'), 'you coordinate and delegate', 'The architect (A) writes', 'one terminal reused across the three doc phases', 'Workers write code', 'You never write code, docs or specs yourself.')
+  has(section(C, 'Role'), 'you coordinate and delegate', 'For a Spec, the architect (A) writes', 'one terminal reused across the three doc phases', 'Workers write code', 'You never write code, docs or specs yourself.')
 })
 
 test('coordinator start', () => {
@@ -606,7 +606,20 @@ test('questions to the foreman', () => {
 
 test('answer wakes by mail', () => {
   has(section(C, 'Foreman'), 'The answer wakes you as mail.', '`FOREMAN: answer <msg_id>`')
-  has(section(F, 'C traffic'), 'then wake C: `orca orchestration send --to dispatch:<C dispatch> --type question', '`<C dispatch>` = the open assignment\'s `dispatch` in `pernix item show <id> --json`')
+  has(section(F, 'C traffic'), 'then wake C: `orca orchestration send --to run:<C run> --type question', '`<C run>` = the first Run in `orca orchestration run-list --json` `.result.runs[]` whose objective equals `"pernix <id>"`',
+    'none (report-only assignee) -> `dispatch:<d>` of its open assignment while `worker-show` reports it active')
+  assert.doesNotMatch(F, /--to dispatch:<C/)
+})
+
+test('one-off reuses closeout', () => {
+  const oneOff = section(C, 'One-Off')
+  has(oneOff, '`## Closeout` from step 3', 'worker-failure rules of `## Implementation`', 'Skip `## Spec phases`, `## Implementation` and `## Closeout` steps 1-2.')
+  const lines = (md) => md.split('\n').map((l) => l.trim().replace(/^\d+\. /, '')).filter((l) => l.length > 20)
+  const closeout = lines(section(C, 'Closeout'))
+  for (const l of lines(oneOff)) assert.ok(!closeout.includes(l), `copied Closeout line: ${l}`)
+  assert.doesNotMatch(oneOff, /gh pr create|pernix item (branch|pushed|move)|pernix review record|pernix qa /)
+  has(section(C, 'Closeout'), '--subject "<spec|one-off> <id> done"')
+  has(section(F, 'C traffic'), '(`spec <id> done` or `one-off <id> done`, PR merged)')
 })
 
 test('foreman question acked', () => {
@@ -682,7 +695,7 @@ test('run lookup by objective', () => {
   const first = section(F, 'First action')
   assert.equal(objective(first, /run-create --objective "([^"]+)"/), 'pernix foreman: <cwd name>')
   assert.equal(objective(first, /objective equals `"([^"]+)"` exactly/), 'pernix foreman: <cwd name>')
-  for (const l of F.split('\n').filter((x) => x.includes('run-list'))) assert.match(l, /missing/, l)
+  for (const l of F.split('\n').filter((x) => x.includes('run-list'))) assert.match(l, /missing|`<C run>` = /, l)
 })
 
 // ---- R14

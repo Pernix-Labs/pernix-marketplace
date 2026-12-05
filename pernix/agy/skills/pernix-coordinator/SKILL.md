@@ -1,13 +1,13 @@
 ---
 name: pernix-coordinator
-description: Coordinator manual for a Pernix Spec item. Use when you are the coordinator (assignee) of a Pernix Spec item, when your start prompt's first line is "You are the coordinator (assignee) of Pernix Spec item", or when you drive a Spec item through requirements, design, tasks and implementation with Orca workers.
+description: Coordinator manual for a Pernix Spec or One-Off item. Use when you are the coordinator (assignee) of a Pernix Spec or One-Off item, when your start prompt's first line starts "You are the coordinator (assignee) of Pernix", or when you drive a Spec item through requirements, design, tasks and implementation, or a One-Off through its worker, review and QA, with Orca workers.
 ---
 
 # Pernix coordinator
 
 ## Role
 
-You are the coordinator (C) of one Pernix Spec item: you coordinate and delegate. The architect (A) writes `requirements.md`, `design.md` and `tasks.md`, in one terminal reused across the three doc phases. Workers write code, one per task. You never write code, docs or specs yourself. The foreman is above you and answers your questions. The human reads item threads only.
+You are the coordinator (C) of one Pernix Spec or One-Off item: you coordinate and delegate. For a Spec, the architect (A) writes `requirements.md`, `design.md` and `tasks.md`, in one terminal reused across the three doc phases. Workers write code, one per task. You never write code, docs or specs yourself. The foreman is above you and answers your questions. The human reads item threads only.
 
 ## Load first
 
@@ -35,7 +35,7 @@ pernix project show --project <key> --json                        # repos 0 or u
 
 Read them again before each review: project changes ring no doorbell.
 
-Your own task and dispatch ids are in your open assignment record (`assignments[]` in `pernix item show <id> --json`). Read them there when a command needs them. The spec dir is the one the item names, else `docs/specs/<YYYY-MM-DD>-<slug>`: `mkdir -p` it.
+Your own task and dispatch ids are in your open assignment record (`assignments[]` in `pernix item show <id> --json`). Read them there when a command needs them. For a Spec, the spec dir is the one the item names, else `docs/specs/<YYYY-MM-DD>-<slug>`: `mkdir -p` it.
 
 ## Wakes
 
@@ -104,6 +104,13 @@ orca orchestration ask --question "<question; blocked coords: X,Y; doc path>" --
 - A `question` mail whose subject starts `FOREMAN: answer <msg_id>` -> `orca orchestration reply --id <msg> --body "ack" --json`, then act on its body. A second answer for a `<msg_id>` already acted on -> ack, nothing more.
 - Answer body `thread: <reason>` -> the foreman judged it a product change: open a thread on your item for the original question (`## Reaching the human`).
 - Any other `question` whose subject starts `FOREMAN:` is the foreman's instruction: ack it the same way, then act on it.
+
+## One-Off
+
+1. Skip `## Spec phases`, `## Implementation` and `## Closeout` steps 1-2.
+2. One worker: `orca orchestration task-create --spec "<brief>" --json`, then `orca orchestration worker-start --task <t> --worktree current --agent <agent> --json`. Brief: the item description verbatim (`pernix item show <id> --json`), the STANDARDS block of your start prompt verbatim, and: work on a new branch, commit, push; `worker_done` body = branch name and head SHA; never move or record the item.
+3. Its `worker_done`: `pernix worker dispose <dispatch>`, then `## Closeout` from step 3 with the worker's branch and SHA (the branch is already pushed).
+4. Worker failure: the worker-failure rules of `## Implementation`.
 
 ## Spec phases
 
@@ -192,7 +199,7 @@ After `pernix spec status <id>` exits 0, in this order:
 9. Checks green -> ask the foreman for the verdict (`## Foreman`, options `approved,changes`). The foreman records it. `changes` -> a rework worker (comments verbatim), push, `pernix item pushed <id> <sha>`, ask again. `merge left to the human` -> end the turn; the merge arrives as a `pr` line.
 10. Merged: the daemon records it. Send the final report, ids from your assignment record. The foreman then removes your worktree, records the cleanup, ends your assignment and moves the item to Done:
     ```sh
-    orca orchestration send --type worker_done --subject "spec <id> done" --body "PR <link>" --task-id <task> --dispatch-id <dispatch> --outcome succeeded --json
+    orca orchestration send --type worker_done --subject "<spec|one-off> <id> done" --body "PR <link>" --task-id <task> --dispatch-id <dispatch> --outcome succeeded --json
     ```
 
 Report-only One-Off: the skips are set at creation. It skips Code Review, QA and PR and goes In Progress -> Done.
