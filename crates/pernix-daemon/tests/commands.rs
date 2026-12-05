@@ -338,7 +338,7 @@ async fn every_command_kind_happy_path_and_rejection() {
     w.ok(
         &h,
         &x,
-        json!({"kind": "record-cleanup", "fates": ["removed", "removed"]}),
+        json!({"kind": "record-cleanup", "fates": ["removed", "removed", "removed"]}),
     )
     .await;
 

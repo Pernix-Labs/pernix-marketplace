@@ -134,10 +134,11 @@ impl Schedule {
     }
 
     pub fn next_due(&self, now_ms: u64) -> u64 {
-        let deferred = self
-            .deferred_read_now
-            .then(|| self.read_now_at())
-            .unwrap_or(u64::MAX);
+        let deferred = if self.deferred_read_now {
+            self.read_now_at()
+        } else {
+            u64::MAX
+        };
         self.next_due_tiers(now_ms).min(deferred.max(now_ms))
     }
 

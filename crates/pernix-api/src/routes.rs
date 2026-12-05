@@ -580,7 +580,7 @@ async fn late_foreman(app: &App, who: Who, refused: bool) -> Option<Who> {
     loop {
         let p = app.published();
         if section_since(&p, Sections::RUNS, t_force) || t0.elapsed() >= CLAIM_WAIT {
-            return p.terms.is_foreman(a.handle.as_str()).then(|| Who {
+            return p.terms.is_foreman(a.handle.as_str()).then_some(Who {
                 actor: Actor::Agent(pernix_model::AgentActor { foreman: true, ..a }),
                 ..who
             });

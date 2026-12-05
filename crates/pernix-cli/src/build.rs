@@ -1062,7 +1062,7 @@ fn qa(p: &mut Plan, q: &cli::Qa) -> Result<(), Usage> {
                 .collect::<Result<_, _>>()?;
             p.steps
                 .push(Step::Read(Route::new(forms::ITEM, Some(Ref::Id(c.id)))));
-            p.cases_at_head = paths.clone();
+            p.cases_at_head.clone_from(&paths);
             let (file, f) = staged(p, Ref::Id(c.id), &c.path, false, "/file")?;
             let kind = CommandKind::RecordQaCases { file, paths };
             p.steps.push(command(c.id, &kind, vec![f]));
