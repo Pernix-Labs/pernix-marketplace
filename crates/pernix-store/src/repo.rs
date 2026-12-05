@@ -75,8 +75,12 @@ pub struct Repo {
     origin: bool,
     /// Push policy verdict for the current `pernix.push` (D15); `false` without `origin`.
     push_ok: bool,
-    /// Verdicts at open for `pernix.push` = false / true, so `set_push` applies at once.
+    /// Verdicts at open for `pernix.push` unset / true, so `set_push` applies at once.
     push_verdicts: [bool; 2],
+    /// `pernix.bind` is `auto` (2026-12-05 ruling).
+    auto: bool,
+    /// Auto-bound and `pernix.push` unset: no push until a trigger (2026-12-05 ruling).
+    held: bool,
     /// Last known tip of the remote data branch (`refs/remotes/origin/pernix`).
     remote_tip: Option<String>,
     /// Commits on the data branch not on `remote_tip`, recounted when either moves (R15.1).
@@ -315,7 +319,15 @@ impl Repo {
         } else {
             [false; 2]
         };
-        let push_ok = push_verdicts[usize::from(boot.config.push.as_deref() == Some("true"))];
+        // `pernix.push=false` always wins; an automatic bind pushes only after a trigger
+        // sets `pernix.push=true` (2026-12-05 ruling).
+        let auto = boot.config.bind.as_deref() == Some("auto");
+        let held = auto && !matches!(boot.config.push.as_deref(), Some("true" | "false"));
+        let push_ok = match boot.config.push.as_deref() {
+            Some("true") => push_verdicts[1],
+            Some("false") => false,
+            _ => !held && push_verdicts[0],
+        };
         let remote_tip = if origin {
             rev(&git, &paths.data, REMOTE_BRANCH)?
         } else {
@@ -341,6 +353,8 @@ impl Repo {
             origin,
             push_ok,
             push_verdicts,
+            auto,
+            held,
             remote_tip,
             ahead: 0,
             persisted: HashMap::new(),
@@ -923,6 +937,55 @@ impl Repo {
         self.push_ok
     }
 
+    /// `pernix.user` was bound by owner match, not by `pernix repo login` (2026-12-05 ruling).
+    pub fn auto_bound(&self) -> bool {
+        self.auto
+    }
+
+    /// Auto-bound and `pernix.push` unset: no push until `repo login`, `repo push on` or the
+    /// first item created (2026-12-05 ruling).
+    pub fn push_held(&self) -> bool {
+        self.held
+    }
+
+    /// Records how the clone at `path` is bound, before the open that binds it (2026-12-05
+    /// ruling). `None`: an automatic bind. `Some(login)`: `pernix repo login`, which also
+    /// replaces an automatically bound `pernix.user` with `login`.
+    pub fn mark_bind(env: &GitEnv, path: &Path, manual: Option<&str>) -> Result<(), StoreError> {
+        let git = Git::resolve(env, None)?;
+        if let Some(login) = manual {
+            let was = match git.run(GitOp::Config, path, &["config", "--local", "pernix.bind"]) {
+                Err(StoreError::Git { code: Some(1), .. }) => Vec::new(),
+                r => r?,
+            };
+            if text(&was) == "auto" {
+                git.run(
+                    GitOp::Config,
+                    path,
+                    &["config", "--local", "pernix.user", login],
+                )?;
+            }
+        }
+        let how = if manual.is_some() { "manual" } else { "auto" };
+        git.run(
+            GitOp::Config,
+            path,
+            &["config", "--local", "pernix.bind", how],
+        )?;
+        Ok(())
+    }
+
+    /// Ends an automatic bind's push hold without the explicit opt-in: `pernix.bind=manual`,
+    /// so the clone follows the owner match on `origin` like a manual `repo login` (2026-12-05
+    /// ruling). `pernix repo push on` stays the opt-in for any other remote.
+    pub fn release_hold(&mut self) -> Result<(), StoreError> {
+        let args = ["config", "--local", "pernix.bind", "manual"];
+        self.git.run(GitOp::Config, &self.paths.main, &args)?;
+        (self.auto, self.held) = (false, false);
+        self.push_ok = self.push_verdicts[0];
+        Ok(())
+    }
+
     /// Events of every own-login `project/events.jsonl` in this repo, file by file in file
     /// order (project-store D2). One bad line fails the repo as `Corrupt` (D16).
     pub fn project_events(&self) -> Result<Vec<ProjectEvent>, StoreError> {
@@ -997,7 +1060,8 @@ impl Repo {
         let v = if on { "true" } else { "false" };
         let args = ["config", "--local", "pernix.push", v];
         self.git.run(GitOp::Config, &self.paths.main, &args)?;
-        self.push_ok = self.push_verdicts[usize::from(on)];
+        self.push_ok = on && self.push_verdicts[1];
+        self.held = false;
         if !self.push_ok {
             self.due.push = None;
         }

@@ -140,6 +140,7 @@ mod tests {
         let slot = Slot {
             repo: None,
             orca_id: "r1".into(),
+            name: "".into(),
             path: "r1".into(),
             folder: false,
             remote: None,

@@ -577,17 +577,30 @@ impl Runner<'_> {
             Hole::Login => {
                 let repo = body["repo"].as_str().unwrap_or_default().to_owned();
                 let sys = self.system.as_ref().ok_or_else(bad_response)?;
-                let row = sys["repos"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|r| r["repo"] == repo.as_str())
-                    .ok_or_else(|| {
-                        local(
+                let rows = sys["repos"].as_array().map_or(&[][..], Vec::as_slice);
+                // The id, else the one row with that name, as the daemon resolves it.
+                let named: Vec<&Value> =
+                    rows.iter().filter(|r| r["name"] == repo.as_str()).collect();
+                let row = match (rows.iter().find(|r| r["repo"] == repo.as_str()), &named[..]) {
+                    (Some(r), _) | (None, &[r]) => r,
+                    (None, []) => {
+                        return Err(local(
                             16,
                             format!("not-found: repo {repo} is not in pernix system"),
-                        )
-                    })?;
+                        ));
+                    }
+                    (None, _) => {
+                        let ids: Vec<&str> =
+                            named.iter().filter_map(|r| r["repo"].as_str()).collect();
+                        return Err(local(
+                            15,
+                            format!(
+                                "bad-request: repo name {repo} matches {}; use one id",
+                                ids.join(", ")
+                            ),
+                        ));
+                    }
+                };
                 // Bound already: send that login, no gh/git (R12.2 step 1); the daemon answers `LoginBound`.
                 if let Some(l) = row["login"].as_str() {
                     return Ok(Fillv::Set(Value::String(l.to_owned())));

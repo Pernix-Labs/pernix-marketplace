@@ -102,6 +102,7 @@ impl Env {
     fn core(&self, main: &Path) -> Core {
         let root = Root {
             orca_id: REPO.into(),
+            name: "".into(),
             path: main.to_path_buf(),
             folder: false,
             remote: None,

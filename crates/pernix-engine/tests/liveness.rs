@@ -520,6 +520,7 @@ impl Env {
         };
         let root = Root {
             orca_id: REPO.into(),
+            name: "".into(),
             path: main,
             folder: false,
             remote: None,

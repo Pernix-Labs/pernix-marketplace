@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use pernix_model::text::parse_machine_name;
+use pernix_model::text::{parse_machine_name, parse_repo_key};
 use pernix_model::wire::{
     self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, EventView,
     HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView, PostView, QaView,
@@ -20,7 +20,7 @@ use pernix_model::wire::{
 use pernix_model::{
     Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, FlagSet, Handle,
     IdemKey, Item, ItemId, ItemType, LineRange, MachineName, MediaType, Millis, ModelName,
-    Observations, Op, PostId, Role, RuleError, SealCheck, TextError, TextField, ThreadId,
+    Observations, Op, PostId, RepoKey, Role, RuleError, SealCheck, TextError, TextField, ThreadId,
     ThreadState,
 };
 use pernix_rules::matrix::{Matrix, MatrixSource};
@@ -144,6 +144,8 @@ pub struct LastOps {
 pub struct Slot {
     pub repo: Option<Repo>,
     pub orca_id: Box<str>,
+    /// Orca display name (`Root.name`).
+    pub name: Box<str>,
     pub path: PathBuf,
     /// Non-git Orca repo kind: `skipped-not-git`, never opened (R12.1).
     pub folder: bool,
@@ -175,6 +177,16 @@ impl Slot {
             (None, None) => None,
         }
     }
+
+    fn root(&self) -> Root {
+        Root {
+            orca_id: self.orca_id.clone(),
+            name: self.name.clone(),
+            path: self.path.clone(),
+            folder: self.folder,
+            remote: self.remote.clone(),
+        }
+    }
 }
 
 /// A slot's repo (`orca_id`, path): net folds find their slot by it, not by position.
@@ -191,6 +203,8 @@ pub enum CoreError {
     NotFound(ItemId),
     /// Repo id of a route body that names no slot.
     NoRepo(Box<str>),
+    /// A repo name several slots carry; preformatted, names their ids (2026-12-04 ruling).
+    AmbiguousRepo(Box<str>),
     Unavailable(&'static str),
     /// Write to a repo whose first fetch is pending; preformatted reason (D5).
     Pending(Box<str>),
@@ -414,6 +428,7 @@ fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -
     let mut slot = Slot {
         repo: None,
         orca_id: root.orca_id.clone(),
+        name: root.name.clone(),
         path: root.path.clone(),
         folder: root.folder,
         remote: root.remote.clone(),
@@ -457,6 +472,16 @@ fn opened(cfg: &Config, slot: &mut Slot, mut repo: Repo, reports: Vec<StoreError
         slot.reports.push(e);
     }
     slot.repo = Some(repo);
+}
+
+/// The one own login equal, any case, to the owner of a `github.com/<owner>/<repo>` remote key.
+fn owner_login<'a>(own: &'a [Box<str>], remote: &str) -> Option<&'a str> {
+    let (owner, _) = ci::github_slug(remote)?;
+    let mut hits = own.iter().filter(|l| l.eq_ignore_ascii_case(owner));
+    match (hits.next(), hits.next()) {
+        (Some(l), None) => Some(l),
+        _ => None,
+    }
 }
 
 /// Two entropy bytes for a default machine name (R5.5).
@@ -554,6 +579,7 @@ impl Core {
                 Some(i) => {
                     let mut s = old.swap_remove(i);
                     s.remote.clone_from(&r.remote);
+                    s.name.clone_from(&r.name);
                     self.repos.push(s);
                 }
                 None => {
@@ -563,6 +589,9 @@ impl Core {
             }
         }
         drop(old); // releases the store locks of removed repos
+        // Own logins of the new set first: a removed repo's login does not bind.
+        self.union_logins();
+        self.auto_bind();
         self.ci.roots_changed();
         if let Err(e) = roots::save(&self.cfg.data, roots) {
             // The file lists every repo, so each slot reports it.
@@ -574,6 +603,37 @@ impl Core {
             }
         }
         self.rescan();
+    }
+
+    /// Binds each clone without `pernix.user` whose `github.com` owner exactly one own login
+    /// matches, any case, as `bind_login` would; a bound clone is never touched (2026-12-04 ruling).
+    /// The bind is marked `auto`, so the clone does not push until a trigger (2026-12-05 ruling).
+    fn auto_bind(&mut self) {
+        for ix in 0..self.repos.len() {
+            let s = &self.repos[ix];
+            if s.state != RepoState::NeedsLogin || s.repo.is_some() || s.opening.is_some() {
+                continue;
+            }
+            let Some(login) = s
+                .remote
+                .as_deref()
+                .and_then(|r| owner_login(self.logins.own(), r))
+            else {
+                continue;
+            };
+            let login: Box<str> = login.into();
+            let root = s.root();
+            // Marked before the bind, so a crash between them never leaves a pushing clone.
+            if let Err(e) = Repo::mark_bind(&self.cfg.git, &root.path, None) {
+                // Every later `set_roots` retries: report the same failure once.
+                let reports = &mut self.repos[ix].reports;
+                if reports.last() != Some(&e) {
+                    reports.push(e);
+                }
+                continue;
+            }
+            self.repos[ix] = open_slot(&self.cfg, &root, self.logins.own(), Some(&login));
+        }
     }
 
     /// Own logins: the file plus every slot's login, open or pending (R5.1).
@@ -1201,8 +1261,14 @@ impl Core {
         out: &mut Vec<u8>,
     ) -> Result<ItemId, CoreError> {
         check(&CHANNELS, crate::CmdTag::Create, channel).map_err(CoreError::ChannelNotAllowed)?;
+        let mut cmd = cmd;
         if let Some(&id) = self.creates.get(&key) {
             let (slot, item) = self.load(id)?;
+            // A retry by the item's repo name matches the stored fingerprint, even when the
+            // name has since become ambiguous.
+            if *self.repos[slot].name == *cmd.repo.as_str() {
+                cmd.repo = item.repo;
+            }
             let first = item.history.as_slice().first();
             if first.is_none_or(|e| e.fingerprint != fingerprint(&cmd)) {
                 return Err(CoreError::Rule(RuleError::IdempotencyConflict));
@@ -1216,11 +1282,8 @@ impl Core {
             self.write_applied(slot, &item, 0..n, None, true, actor, channel, render, out);
             return Ok(id);
         }
-        let slot = self
-            .repos
-            .iter()
-            .position(|s| *s.orca_id == *cmd.repo.as_str())
-            .ok_or_else(|| CoreError::NoRepo(cmd.repo.as_str().into()))?;
+        cmd.repo = self.repo_key(cmd.repo)?;
+        let slot = self.repo_slot(cmd.repo.as_str())?;
         self.pending(slot)?;
         if self.repos[slot].repo.is_none() {
             return Err(CoreError::Unavailable("repo"));
@@ -1257,6 +1320,16 @@ impl Core {
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
         repo.create(&item, now).map_err(CoreError::Store)?;
+        // The first item created releases an automatic bind's push hold (2026-12-05 ruling).
+        if repo.push_held()
+            && let Err(e) = repo.release_hold()
+        {
+            self.repos[slot].reports.push(e);
+        }
+        let repo = self.repos[slot]
+            .repo
+            .as_ref()
+            .ok_or(CoreError::Unavailable("repo"))?;
         self.index.put(repo, &item);
         self.creates.insert(key, item.id);
         self.after_write(&item, item.status, false, now);
@@ -2220,7 +2293,8 @@ impl Core {
         Ok((f, media))
     }
 
-    /// Binds an unbound clone to `login` (R6.7); a bound clone keeps its `pernix.user`.
+    /// Binds an unbound or automatically bound clone to `login` (R6.7, 2026-12-05 ruling); a
+    /// manually bound clone keeps its `pernix.user`.
     /// `machine` sets `pernix.machine` for later writes, bound or not (R5.6).
     pub fn bind_login(
         &mut self,
@@ -2233,28 +2307,35 @@ impl Core {
             .map(parse_machine_name)
             .transpose()
             .map_err(|_| CoreError::BadRequest("machine"))?;
-        let ix = self
-            .repos
-            .iter()
-            .position(|s| *s.orca_id == *repo)
-            .ok_or_else(|| CoreError::NoRepo(repo.into()))?;
+        let ix = self.repo_slot(repo)?;
         self.pending(ix)?;
-        if let Some(r) = self.repos[ix].repo.as_mut() {
+        if let Some(r) = self.repos[ix].repo.as_mut()
+            && !r.auto_bound()
+        {
             if let Some(m) = &machine {
                 r.set_machine(m).map_err(CoreError::Store)?;
             }
             return Ok(());
         }
-        let root = Root {
-            orca_id: self.repos[ix].orca_id.clone(),
-            path: self.repos[ix].path.clone(),
-            folder: self.repos[ix].folder,
-            remote: self.repos[ix].remote.clone(),
-        };
-        let slot = open_slot(&self.cfg, &root, self.logins.own(), Some(&login));
+        let path = self.repos[ix].path.clone();
+        let marked = Repo::mark_bind(&self.cfg.git, &path, Some(&login));
+        if self.repos[ix].repo.is_some() {
+            // Auto-bound and open: a failed mark changed nothing, so the bind stops here.
+            marked.clone().map_err(CoreError::Store)?;
+            self.repos[ix].repo = None; // releases the store lock before the reopen
+        }
+        let slot = open_slot(
+            &self.cfg,
+            &self.repos[ix].root(),
+            self.logins.own(),
+            Some(&login),
+        );
         let err =
             (slot.repo.is_none() && slot.opening.is_none()).then(|| slot.reports.last().cloned());
         self.repos[ix] = slot;
+        if let Err(e) = &marked {
+            self.repos[ix].reports.push(e.clone());
+        }
         if let Some(e) = err {
             return Err(CoreError::Store(e.unwrap_or(StoreError::UserUnset)));
         }
@@ -2264,8 +2345,8 @@ impl Core {
         }
         if let Some(op) = self.repos[ix].opening.as_mut() {
             return match &machine {
-                Some(m) => op.set_machine(m).map_err(CoreError::Store),
-                None => Ok(()),
+                Some(m) => op.set_machine(m).and(marked).map_err(CoreError::Store),
+                None => marked.map_err(CoreError::Store),
             };
         }
         let set = match (&machine, self.repos[ix].repo.as_mut()) {
@@ -2274,7 +2355,7 @@ impl Core {
         };
         // The slot is replaced: its items reach the board even when the machine write fails.
         self.rescan();
-        set.map_err(CoreError::Store)
+        set.and(marked).map_err(CoreError::Store)
     }
 
     /// Replaces `<data>/logins` (R6.7) and reopens every repo not pending its first fetch, so
@@ -2292,16 +2373,7 @@ impl Core {
         self.logins
             .set(&self.cfg.data, logins, &repos)
             .map_err(|_| CoreError::Unavailable("logins"))?;
-        let roots: Vec<Root> = self
-            .repos
-            .iter()
-            .map(|s| Root {
-                orca_id: s.orca_id.clone(),
-                path: s.path.clone(),
-                folder: s.folder,
-                remote: s.remote.clone(),
-            })
-            .collect();
+        let roots: Vec<Root> = self.repos.iter().map(Slot::root).collect();
         // Releases every other store lock before reopening; a pending slot stays, so
         // `set_roots` keeps it by key with its `Opening` and in-flight job (R1.4, R1.5).
         let mut kept = Vec::new();
@@ -2335,11 +2407,9 @@ impl Core {
 
     /// `Repo::set_push` (R6.3); returns the effective push state.
     pub fn set_push(&mut self, repo: &str, on: bool) -> Result<bool, CoreError> {
-        let ix = self
-            .slot_ix(repo)
-            .ok_or_else(|| CoreError::NoRepo(repo.into()))?;
-        self.pending(usize::from(ix))?;
-        let r = self.repos[usize::from(ix)]
+        let ix = self.repo_slot(repo)?;
+        self.pending(ix)?;
+        let r = self.repos[ix]
             .repo
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
@@ -2358,10 +2428,47 @@ impl Core {
     }
 
     pub fn slot_ix(&self, repo: &str) -> Option<SlotIx> {
-        self.repos
-            .iter()
-            .position(|s| *s.orca_id == *repo)
+        self.repo_slot(repo)
+            .ok()
             .and_then(|i| SlotIx::try_from(i).ok())
+    }
+
+    /// Slot of a repo argument: the Orca id, else the one repo with that name (2026-12-04
+    /// ruling). Several with the name: `AmbiguousRepo` naming their ids; none: `NoRepo`.
+    pub fn repo_slot(&self, repo: &str) -> Result<usize, CoreError> {
+        if let Some(i) = self.repos.iter().position(|s| *s.orca_id == *repo) {
+            return Ok(i);
+        }
+        let named: Vec<usize> = (0..self.repos.len())
+            .filter(|&i| *self.repos[i].name == *repo)
+            .collect();
+        match named[..] {
+            [i] => Ok(i),
+            [] => Err(CoreError::NoRepo(repo.into())),
+            _ => {
+                let ids: Vec<&str> = named.iter().map(|&i| &*self.repos[i].orca_id).collect();
+                Err(CoreError::AmbiguousRepo(
+                    format!("repo name {repo} matches {}; use one id", ids.join(", ")).into(),
+                ))
+            }
+        }
+    }
+
+    /// A board filter's repo by `repo_key`.
+    pub fn repo_query(&self, q: &mut BoardQuery) -> Result<(), CoreError> {
+        q.repo = q.repo.take().map(|r| self.repo_key(r)).transpose()?;
+        Ok(())
+    }
+
+    /// `key` as the Orca id `repo_slot` resolves it to; an unknown key stays as given.
+    pub fn repo_key(&self, key: RepoKey) -> Result<RepoKey, CoreError> {
+        match self.repo_slot(key.as_str()) {
+            Ok(i) => {
+                parse_repo_key(&self.repos[i].orca_id).map_err(|_| CoreError::BadRequest("repo"))
+            }
+            Err(CoreError::NoRepo(_)) => Ok(key),
+            Err(e) => Err(e),
+        }
     }
 
     pub fn due(&self, ix: SlotIx) -> Option<Due> {
@@ -3331,4 +3438,23 @@ fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<
         number: pr.number,
         head,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn owner_login_needs_exactly_one_match() {
+        let own = |l: &[&str]| l.iter().map(|&s| s.into()).collect::<Vec<Box<str>>>();
+        let key = "github.com/Alice/r";
+        assert_eq!(
+            super::owner_login(&own(&["alice", "bob"]), key),
+            Some("alice")
+        );
+        assert_eq!(super::owner_login(&own(&["bob"]), key), None);
+        assert_eq!(super::owner_login(&own(&["alice", "ALICE"]), key), None);
+        assert_eq!(
+            super::owner_login(&own(&["alice"]), "gitlab.com/alice/r"),
+            None
+        );
+    }
 }

@@ -112,6 +112,7 @@ impl World {
     fn open(&self, main: &Path, remote: Option<&str>, data: &str) -> Core {
         let root = Root {
             orca_id: REPO.into(),
+            name: "".into(),
             path: main.to_path_buf(),
             folder: false,
             remote: remote.map(Into::into),

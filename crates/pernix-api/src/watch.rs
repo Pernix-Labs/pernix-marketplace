@@ -139,8 +139,13 @@ pub async fn arm(
     let (tx, rx) = mpsc::channel(watch::CHANNEL);
     let (armed, wake) = pool(&app.core, move |core| {
         let k = key_ref(&who, &p);
+        let mut args = args;
+        let named = match &mut args.board {
+            BoardArg::Set(q) => core.repo_query(q),
+            _ => Ok(()),
+        };
         (
-            core.watch_arm_begin(k, &args, &p.snap, &p.terms, tx),
+            named.and_then(|()| core.watch_arm_begin(k, &args, &p.snap, &p.terms, tx)),
             core.bell_wake(),
         )
     })

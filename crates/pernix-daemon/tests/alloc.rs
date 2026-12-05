@@ -129,6 +129,7 @@ fn world(s: &Scratch, pr: bool) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemI
     };
     let root = Root {
         orca_id: REPO.into(),
+        name: "".into(),
         path: main.clone(),
         folder: false,
         remote: Some("github.com/o/r".into()),

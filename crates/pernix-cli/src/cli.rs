@@ -76,6 +76,14 @@ pub fn de<T: DeserializeOwned>(s: &str) -> Result<T, String> {
     }
 }
 
+/// A repo argument: an Orca repo id or unique repo name.
+pub fn repo_key(s: &str) -> Result<RepoKey, String> {
+    // An Orca repo name may hold characters a key cannot (2026-12-04 ruling).
+    de::<RepoKey>(s).map_err(|e| {
+        format!("{e}; for a repo name with other characters, use the repo id from pernix system")
+    })
+}
+
 /// A set type (`DocSet`, `Skips`) from `a,b,c` or `none`.
 pub fn de_set<T: DeserializeOwned>(s: &str) -> Result<T, String> {
     let names: Vec<&str> = match s {
@@ -583,7 +591,8 @@ pub struct Create {
     pub title: String,
     #[arg(long, value_parser = de::<ProjectKey>)]
     pub project: ProjectKey,
-    #[arg(long, value_parser = de::<RepoKey>)]
+    /// Orca repo id or unique repo name, as `pernix system` prints them.
+    #[arg(long, value_parser = repo_key)]
     pub repo: RepoKey,
     /// draft or planned.
     #[arg(long, value_parser = de::<Status>, default_value = "draft")]
@@ -624,7 +633,8 @@ pub struct Create {
 pub struct List {
     #[arg(long, value_parser = de::<ProjectKey>)]
     pub project: Option<ProjectKey>,
-    #[arg(long, value_parser = de::<RepoKey>)]
+    /// Orca repo id or unique repo name, as `pernix system` prints them.
+    #[arg(long, value_parser = repo_key)]
     pub repo: Option<RepoKey>,
     /// Only items whose id, title or description contains this text (any case).
     #[arg(long)]
@@ -1169,14 +1179,15 @@ pub enum Repo {
 
 #[derive(Debug, Args)]
 pub struct RepoArg {
-    /// Orca repo id as `pernix system` prints it.
-    #[arg(value_parser = de::<RepoKey>)]
+    /// Orca repo id or unique repo name, as `pernix system` prints them.
+    #[arg(value_parser = repo_key)]
     pub repo: RepoKey,
 }
 
 #[derive(Debug, Args)]
 pub struct RepoPush {
-    #[arg(value_parser = de::<RepoKey>)]
+    /// Orca repo id or unique repo name, as `pernix system` prints them.
+    #[arg(value_parser = repo_key)]
     pub repo: RepoKey,
     /// on or off.
     #[arg(value_parser = on_off, action = clap::ArgAction::Set)]
@@ -1185,7 +1196,8 @@ pub struct RepoPush {
 
 #[derive(Debug, Args)]
 pub struct RepoLogin {
-    #[arg(value_parser = de::<RepoKey>)]
+    /// Orca repo id or unique repo name, as `pernix system` prints them.
+    #[arg(value_parser = repo_key)]
     pub repo: RepoKey,
     /// GitHub login; absent = resolved with `gh`.
     #[arg(long)]
@@ -1286,6 +1298,18 @@ pub struct RenderArgs {
 mod tests {
     use super::*;
     use pernix_model::{CaseOutcome, FailClass, RedCause, Stage};
+
+    #[test]
+    fn repo_hint_only_for_repo_args() {
+        assert!(repo_key("a b").unwrap_err().contains("use the repo id"));
+        assert!(!de::<ProjectKey>("a b").unwrap_err().contains("repo id"));
+        assert!(
+            !de::<pernix_model::MachineName>("a b")
+                .unwrap_err()
+                .contains("repo id")
+        );
+        assert_eq!(repo_key("r1").unwrap().as_str(), "r1");
+    }
 
     #[test]
     fn de_enums_and_newtype_variants() {

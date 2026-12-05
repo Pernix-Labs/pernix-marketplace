@@ -887,9 +887,10 @@ async fn board(
     who: Who,
     q: Result<Query<BoardQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
-    let Query(q) = q.map_err(|_| ApiError::BadRequest("query"))?;
+    let Query(mut q) = q.map_err(|_| ApiError::BadRequest("query"))?;
     if matches!(who.actor, Actor::Human) {
         return with_core(&c.app, move |core, _| {
+            core.repo_query(&mut q)?;
             let mut out = Vec::new();
             core.board(&q, &Actor::Human, &mut out)?;
             Ok(json(out))
@@ -901,9 +902,13 @@ async fn board(
     let unavailable = |_| ApiError::Unavailable("core");
     let app = Arc::clone(&c.app);
     let viewer = who.actor;
-    let mut r = tokio::task::spawn_blocking(move || lock(&app.core).board_begin(&q, &viewer))
-        .await
-        .map_err(unavailable)?;
+    let mut r = tokio::task::spawn_blocking(move || {
+        let core = lock(&app.core);
+        core.repo_query(&mut q)?;
+        Ok::<_, ApiError>(core.board_begin(&q, &viewer))
+    })
+    .await
+    .map_err(unavailable)??;
     loop {
         let app = Arc::clone(&c.app);
         let (more, next) = tokio::task::spawn_blocking(move || {
@@ -940,8 +945,9 @@ async fn search(
         project,
         repo,
     }) = q.map_err(|_| ApiError::BadRequest("query"))?;
-    let q = BoardQuery { project, repo };
+    let mut q = BoardQuery { project, repo };
     with_core(&c.app, move |core, _| {
+        core.repo_query(&mut q)?;
         let mut out = Vec::new();
         core.search(&q, &text, &mut out)?;
         Ok(json(out))
@@ -1438,11 +1444,10 @@ async fn repo_sync(
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
     let req: RepoRequest = parse(body, JSON_MAX)?;
-    let repo: Box<str> = req.repo.as_str().into();
-    let id = repo.clone();
-    with_core(&c.app, move |core, _| {
-        let ix = core.slot_ix(&id).ok_or(ApiError::NotFound(id))?;
-        Ok(core.pending(usize::from(ix))?)
+    let repo: Box<str> = with_core(&c.app, move |core, _| {
+        let ix = core.repo_slot(req.repo.as_str())?;
+        core.pending(ix)?;
+        Ok(core.slots()[ix].orca_id.clone())
     })
     .await?;
     // The repo id, not its position: the scheduler resolves it when it handles the message.
@@ -1469,10 +1474,10 @@ async fn login(
     who.human_only(Action::BindLogin)?;
     let req: LoginRequest = parse(body, JSON_MAX)?;
     let r = with_core(&c.app, move |core, _| {
-        let repo = req.repo.as_str();
-        core.bind_login(repo, &req.login, req.machine.as_deref())?;
+        core.bind_login(req.repo.as_str(), &req.login, req.machine.as_deref())?;
         // A pending slot answers with its `Opening` login and machine (R5.1).
-        let bound = core.slots().iter().find(|s| *s.orca_id == *repo);
+        let bound = core.slots().get(core.repo_slot(req.repo.as_str())?);
+        let repo = bound.map_or("", |s| &s.orca_id);
         let machine = bound.and_then(pernix_engine::core::Slot::machine);
         Ok(to_json(&wire::LoginBound {
             repo,

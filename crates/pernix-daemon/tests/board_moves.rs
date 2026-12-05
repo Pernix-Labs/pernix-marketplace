@@ -177,6 +177,7 @@ fn unreadable_entry_has_no_moves() {
         .iter()
         .map(|sl| Root {
             orca_id: sl.orca_id.clone(),
+            name: "".into(),
             path: sl.path.clone(),
             folder: sl.folder,
             remote: sl.remote.clone(),

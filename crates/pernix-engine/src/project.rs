@@ -486,11 +486,7 @@ impl Core {
         let (ProjectMigratePart::Charter { origin, .. }
         | ProjectMigratePart::Ruling { origin, .. }) = &req.part;
         check_body(origin).map_err(|_| CoreError::BadRequest("origin"))?;
-        let slot = self
-            .repos
-            .iter()
-            .position(|s| *s.orca_id == *req.repo.as_str())
-            .ok_or_else(|| CoreError::NoRepo(req.repo.as_str().into()))?;
+        let slot = self.repo_slot(req.repo.as_str())?;
         // A repo Orca maps to another key is refused; one with no Orca project is the D10 fallback.
         if project_of(&self.orca_projects, &self.repos[slot].orca_id)
             .is_some_and(|k| k != key.as_str())

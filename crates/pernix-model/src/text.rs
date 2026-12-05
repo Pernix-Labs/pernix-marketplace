@@ -771,6 +771,9 @@ mod tests {
         assert!(serde_json::from_str::<Handle>("\"tty_1\"").is_err());
         assert!(serde_json::from_str::<IdemKey>("\"a.b\"").is_err());
         assert!(serde_json::from_str::<RepoKey>("\"a b\"").is_err());
+        // The repo-name hint is the CLI's, for repo arguments only.
+        let e = serde_json::from_str::<ProjectKey>("\"a b\"").unwrap_err();
+        assert!(!e.to_string().contains("repo id"), "{e}");
         assert!(serde_json::from_str::<DispatchId>("\"ctx_9988bce1defc\"").is_ok());
         assert!(serde_json::from_str::<TaskId>("\"task_1\"").is_err());
         assert!(serde_json::from_str::<AgentName>("\"Claude\"").is_err());

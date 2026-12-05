@@ -1,4 +1,4 @@
-//! `<data>/repos`: last known `(orca repo id, path, kind)` lines, used when Orca is not answering at start (R12.2).
+//! `<data>/repos`: last known `(orca repo id, path, kind, name)` lines, used when Orca is not answering at start (R12.2).
 
 use std::io::{self, ErrorKind};
 use std::path::PathBuf;
@@ -8,6 +8,8 @@ use crate::core::DataDir;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Root {
     pub orca_id: Box<str>,
+    /// Orca display name; repo arguments accept it when unique (2026-12-04 ruling).
+    pub name: Box<str>,
     pub path: PathBuf,
     /// Orca repo kind other than `git` (R12.1): never opened. `None` kind (older Orca) is git.
     pub folder: bool,
@@ -17,8 +19,8 @@ pub struct Root {
 
 pub(crate) const FILE: &str = "repos";
 
-/// Missing file -> empty. One `<orca id>\t<path>[\tfolder]` per line (no third column = git);
-/// malformed lines are skipped.
+/// Missing file -> empty. One `<orca id>\t<path>[\t<kind>[\t<name>]]` per line (no kind = git,
+/// no name = empty); malformed lines are skipped.
 pub fn load(data: &DataDir) -> io::Result<Vec<Root>> {
     let text = match std::fs::read_to_string(data.0.join(FILE)) {
         Ok(t) => t,
@@ -30,12 +32,16 @@ pub fn load(data: &DataDir) -> io::Result<Vec<Root>> {
         .filter_map(|l| l.split_once('\t'))
         .filter(|(id, p)| !id.is_empty() && !p.is_empty())
         .map(|(id, p)| {
-            let (p, folder) = match p.rsplit_once('\t') {
-                Some((p, k)) => (p, k == "folder"),
-                None => (p, false),
+            let (p, folder, name) = match p.rsplitn(3, '\t').collect::<Vec<_>>()[..] {
+                [name, k @ ("git" | "folder"), p] => (p, k == "folder", name),
+                _ => match p.rsplit_once('\t') {
+                    Some((p, k)) => (p, k == "folder", ""),
+                    None => (p, false, ""),
+                },
             };
             Root {
                 orca_id: id.into(),
+                name: name.into(),
                 path: PathBuf::from(p),
                 folder,
                 remote: None,
@@ -51,7 +57,12 @@ pub fn save(data: &DataDir, roots: &[Root]) -> io::Result<()> {
         text.push_str(&r.orca_id);
         text.push('\t');
         text.push_str(&r.path.to_string_lossy());
-        text.push_str(if r.folder { "\tfolder\n" } else { "\tgit\n" });
+        text.push_str(if r.folder { "\tfolder\t" } else { "\tgit\t" });
+        // A name that would break the line format is dropped; the id still works.
+        if !r.name.contains(['\t', '\n', '\r']) {
+            text.push_str(&r.name);
+        }
+        text.push('\n');
     }
     write_atomic(data, FILE, &text)
 }
@@ -80,12 +91,14 @@ mod tests {
         let roots = vec![
             Root {
                 orca_id: "repo:a/b".into(),
+                name: "my-repo".into(),
                 path: dir.join("a b"),
                 folder: false,
                 remote: None,
             },
             Root {
                 orca_id: "r2".into(),
+                name: "".into(),
                 path: dir.join("c"),
                 folder: true,
                 remote: None,
@@ -93,6 +106,10 @@ mod tests {
         ];
         save(&data, &roots).unwrap();
         assert_eq!(load(&data).unwrap(), roots);
+        // Three-column file from before the name column: no name.
+        std::fs::write(dir.join(FILE), "r4\t/y\tfolder\n").unwrap();
+        assert_eq!(load(&data).unwrap()[0].name, "".into());
+        assert!(load(&data).unwrap()[0].folder);
         // Two-column file from before the kind column: git.
         std::fs::write(dir.join(FILE), "r3\t/x\n").unwrap();
         assert!(!load(&data).unwrap()[0].folder);

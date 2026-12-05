@@ -120,6 +120,7 @@ fn snap_board_answers_as_index_board() {
     };
     let root = Root {
         orca_id: "pernix".into(),
+        name: "".into(),
         path: main,
         folder: false,
         remote: None,
