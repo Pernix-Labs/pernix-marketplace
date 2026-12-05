@@ -1487,6 +1487,10 @@ pub enum WatchState<'a> {
     },
     /// End of a drain's replay; the daemon sends nothing after it (doorbell R5.3).
     CaughtUp,
+    /// A replay could not load `item`; its owed events are acked undelivered (doorbell R5.1).
+    Unreadable {
+        item: ItemId,
+    },
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

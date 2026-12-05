@@ -138,6 +138,8 @@ enum Mode {
         todo: VecDeque<ItemId>,
         got: Vec<Got>,
         held: Vec<(Millis, EventIdent, Bytes)>,
+        /// Candidates that failed to load (corrupt or gone): reported and acked at the end.
+        lost: Vec<ItemId>,
     },
     Streaming,
 }
@@ -307,9 +309,9 @@ struct Gone {
 impl Gone {
     fn of(l: &mut Live) -> Gone {
         let partial = match &l.mode {
-            Mode::Replaying { todo, got, held } => {
-                !todo.is_empty() || !got.is_empty() || !held.is_empty()
-            }
+            Mode::Replaying {
+                todo, got, held, ..
+            } => !todo.is_empty() || !got.is_empty() || !held.is_empty(),
             Mode::Streaming => false,
         };
         Gone {
@@ -1105,6 +1107,7 @@ impl Watch {
                 todo: todo.into(),
                 got: Vec::new(),
                 held: Vec::new(),
+                lost: Vec::new(),
             },
         });
         self.held(t0);
@@ -1128,7 +1131,13 @@ impl Watch {
         };
         live.at = ctx.now;
         let w = live.key;
-        let Mode::Replaying { todo, got, held } = &mut live.mode else {
+        let Mode::Replaying {
+            todo,
+            got,
+            held,
+            lost,
+        } = &mut live.mode
+        else {
             return false;
         };
         let Some(key) = self.state.keys.get(&w) else {
@@ -1138,7 +1147,7 @@ impl Watch {
         let mut parts = Parts::default();
         while let Some(id) = todo.pop_front() {
             let e = ctx.index.index(id).map(|ix| ctx.index.get(ix));
-            // An item gone from the index is skipped.
+            // An item that fails to load (corrupt, or gone from the index) is reported at the end.
             if let (Some(item), Some(e)) = (load(id), e) {
                 let n = got.len();
                 for (ix, g) in events::groups(&item).into_iter().enumerate() {
@@ -1157,6 +1166,8 @@ impl Watch {
                 {
                     done.push(id);
                 }
+            } else {
+                lost.push(id);
             }
             if t0.elapsed() >= budget {
                 break;
@@ -1188,12 +1199,46 @@ impl Watch {
         let Some(live) = self.live.iter_mut().find(|l| l.sid == sid) else {
             return Vec::new();
         };
-        let Mode::Replaying { mut got, held, .. } =
-            std::mem::replace(&mut live.mode, Mode::Streaming)
+        let Mode::Replaying {
+            mut got,
+            held,
+            lost,
+            ..
+        } = std::mem::replace(&mut live.mode, Mode::Streaming)
         else {
             return Vec::new();
         };
-        let Some(key) = self.state.keys.get(&live.key) else {
+        let w = live.key;
+        // Owed events of an unreadable item can never be drained: ack them and say so, or the
+        // caught-up ack re-owes them and the bell rings for nothing (doorbell R5.1, R1.5).
+        let mut ops = Vec::new();
+        let mut lost_frames = Vec::with_capacity(lost.len());
+        for item in lost {
+            lost_frames.push(state_frame(&WatchState::Unreadable { item }));
+            let owed = self.state.keys.get(&w).map_or(Vec::new(), |k| {
+                k.bell
+                    .owed
+                    .iter()
+                    .filter(|id| id.item == item)
+                    .copied()
+                    .collect()
+            });
+            for id in owed {
+                let op = Op::Ack {
+                    w,
+                    item,
+                    k: id.key,
+                    g: id.group,
+                };
+                put(&mut self.state, &mut ops, op);
+            }
+        }
+        self.flush(&ops);
+        drop(ops);
+        let Some(live) = self.live.iter_mut().find(|l| l.sid == sid) else {
+            return Vec::new();
+        };
+        let Some(key) = self.state.keys.get(&w) else {
             return Vec::new();
         };
         let fresh = |id: &EventIdent| !key.is_delivered(id.item, &id.key, id.group);
@@ -1216,6 +1261,7 @@ impl Watch {
             push_sent(&mut live.sent, id);
             out.push(f);
         }
+        out.extend(lost_frames);
         if live.drain {
             out.push(state_frame(&WatchState::CaughtUp));
             let (w, gone) = (live.key, Gone::of(live));
@@ -1326,7 +1372,9 @@ impl Watch {
                 return true;
             }
             match &mut l.mode {
-                Mode::Replaying { todo, got, held } => {
+                Mode::Replaying {
+                    todo, got, held, ..
+                } => {
                     // Still in `todo` and subscribed: its slice loads it from disk with this
                     // event. A board match is no journaled hit while live, so it is held.
                     let slice_finds = todo.contains(&m.id.item)

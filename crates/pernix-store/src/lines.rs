@@ -1868,7 +1868,8 @@ pub(crate) fn read_qa_run(l: &[u8], actors: &mut ActorTable) -> R<(RunReport, Mi
                 Ok(CaseResult {
                     outcome: c.outcome.name(parse_case_outcome)?,
                     waiver: opt(c.waiver, waiver_model)?,
-                    case: c.case.text(check_qa_case_path)?,
+                    // A Spec case path or a free name (`qa run --case TC1=pass`), like `Op::Waiver` (R5.1).
+                    case: c.case.0.into(),
                 })
             })
             .collect::<R<_>>()?,
@@ -2575,15 +2576,16 @@ mod tests {
         );
     }
 
+    /// R3.6, R5.1: a run case is a path or a free name; v0.0.4 wrote names such as `TC1`.
     #[test]
-    fn qa_case_path_is_validated() {
+    fn qa_run_case_name_loads() {
         let l = FIXTURE
             .lines()
             .find(|l| l.starts_with(r#"{"run":"#))
             .unwrap();
-        let bad = l.replacen("docs/test-cases/product/a.md", "../../etc/passwd", 1);
-        let e = read_qa_run(bad.as_bytes(), &mut ActorTable::default()).unwrap_err();
-        assert!(matches!(e, Corruption::Value(_)), "{e:?}");
+        let named = l.replacen("docs/test-cases/product/a.md", "TC1", 1);
+        let (r, _) = read_qa_run(named.as_bytes(), &mut ActorTable::default()).unwrap();
+        assert_eq!(&*r.cases[0].case, "TC1");
     }
 
     #[test]

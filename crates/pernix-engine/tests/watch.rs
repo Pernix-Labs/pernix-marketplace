@@ -1168,7 +1168,10 @@ fn identity_once_across_clones() {
         .arm_begin(kref(&agent("term_fa"), None), &items(&[id]), &ctx, tx)
         .unwrap();
     while w.arm_slice(armed.sid, &ctx, &mut |_| None, SLICE) {}
-    assert!(w.arm_finish(armed.sid).is_empty());
+    // The stub loads nothing: only the `unreadable` report of `id` (doorbell R5.1).
+    let f = w.arm_finish(armed.sid);
+    assert_eq!(f.len(), 1);
+    assert!(std::str::from_utf8(&f[0]).unwrap().contains("unreadable"));
     let e = index.get(index.index(id).unwrap());
     let m = Meta {
         id: EventIdent {
