@@ -16,7 +16,7 @@ use pernix_model::{
 };
 use pernix_orca::Snapshot;
 use pernix_orca::bell::{Code, Mailbox, Outcome, Ring};
-use pernix_store::{Entry, Index};
+use pernix_store::{Entry, Index, StoreError};
 use tokio::sync::{Notify, mpsc};
 
 use crate::Entropy;
@@ -138,6 +138,8 @@ enum Mode {
         todo: VecDeque<ItemId>,
         got: Vec<Got>,
         held: Vec<(Millis, EventIdent, Bytes)>,
+        /// Candidates that failed to load, and whether the load found them corrupt.
+        lost: Vec<(ItemId, bool)>,
     },
     Streaming,
 }
@@ -307,9 +309,9 @@ struct Gone {
 impl Gone {
     fn of(l: &mut Live) -> Gone {
         let partial = match &l.mode {
-            Mode::Replaying { todo, got, held } => {
-                !todo.is_empty() || !got.is_empty() || !held.is_empty()
-            }
+            Mode::Replaying {
+                todo, got, held, ..
+            } => !todo.is_empty() || !got.is_empty() || !held.is_empty(),
             Mode::Streaming => false,
         };
         Gone {
@@ -1105,6 +1107,7 @@ impl Watch {
                 todo: todo.into(),
                 got: Vec::new(),
                 held: Vec::new(),
+                lost: Vec::new(),
             },
         });
         self.held(t0);
@@ -1116,7 +1119,7 @@ impl Watch {
         &mut self,
         sid: u64,
         ctx: &ArmCtx<'_>,
-        load: &mut dyn FnMut(ItemId) -> Option<Item>,
+        load: &mut dyn FnMut(ItemId) -> Result<Item, CoreError>,
         budget: Duration,
     ) -> bool {
         let t0 = Instant::now();
@@ -1128,7 +1131,13 @@ impl Watch {
         };
         live.at = ctx.now;
         let w = live.key;
-        let Mode::Replaying { todo, got, held } = &mut live.mode else {
+        let Mode::Replaying {
+            todo,
+            got,
+            held,
+            lost,
+        } = &mut live.mode
+        else {
             return false;
         };
         let Some(key) = self.state.keys.get(&w) else {
@@ -1138,24 +1147,30 @@ impl Watch {
         let mut parts = Parts::default();
         while let Some(id) = todo.pop_front() {
             let e = ctx.index.index(id).map(|ix| ctx.index.get(ix));
-            // An item gone from the index is skipped.
-            if let (Some(item), Some(e)) = (load(id), e) {
-                let n = got.len();
-                for (ix, g) in events::groups(&item).into_iter().enumerate() {
-                    let m = meta(&item, ix, g);
-                    if replays(key, &m, ctx.index, e) && !held.iter().any(|x| x.1 == m.id) {
-                        let v = events::view_in(&item, ix, g, 0, ctx.boot, &mut parts);
-                        let f = ev_frame(ctx.boot, &v);
-                        got.push((m.at, id, u32::try_from(ix).unwrap_or(u32::MAX), m.id, f));
+            match (load(id), e) {
+                (Ok(item), Some(e)) => {
+                    let n = got.len();
+                    for (ix, g) in events::groups(&item).into_iter().enumerate() {
+                        let m = meta(&item, ix, g);
+                        if replays(key, &m, ctx.index, e) && !held.iter().any(|x| x.1 == m.id) {
+                            let v = events::view_in(&item, ix, g, 0, ctx.boot, &mut parts);
+                            let f = ev_frame(ctx.boot, &v);
+                            got.push((m.at, id, u32::try_from(ix).unwrap_or(u32::MAX), m.id, f));
+                        }
+                    }
+                    // Terminal items take no writes (P2): nothing left to deliver, ever. Held
+                    // events of it (a close during replay) are still to deliver.
+                    if item.status.is_terminal()
+                        && got.len() == n
+                        && !held.iter().any(|x| x.1.item == id)
+                    {
+                        done.push(id);
                     }
                 }
-                // Terminal items take no writes (P2): nothing left to deliver, ever. Held
-                // events of it (a close during replay) are still to deliver.
-                if item.status.is_terminal()
-                    && got.len() == n
-                    && !held.iter().any(|x| x.1.item == id)
-                {
-                    done.push(id);
+                // Corrupt, gone from the index, or a transient error: settled in `arm_finish`.
+                (r, _) => {
+                    let corrupt = matches!(r, Err(CoreError::Store(StoreError::Corrupt { .. })));
+                    lost.push((id, corrupt));
                 }
             }
             if t0.elapsed() >= budget {
@@ -1188,12 +1203,57 @@ impl Watch {
         let Some(live) = self.live.iter_mut().find(|l| l.sid == sid) else {
             return Vec::new();
         };
-        let Mode::Replaying { mut got, held, .. } =
-            std::mem::replace(&mut live.mode, Mode::Streaming)
+        let Mode::Replaying {
+            mut got,
+            held,
+            lost,
+            ..
+        } = std::mem::replace(&mut live.mode, Mode::Streaming)
         else {
             return Vec::new();
         };
-        let Some(key) = self.state.keys.get(&live.key) else {
+        let w = live.key;
+        // Owed events of an item that did not load would be re-owed by the caught-up ack, and the
+        // bell would ring for nothing (doorbell R5.1, R1.5). A corrupt item's are acked and
+        // reported. Any other failure may pass, so its events leave `owed` undelivered: they
+        // replay once the item loads.
+        let mut ops = Vec::new();
+        let mut lost_frames = Vec::new();
+        for (item, corrupt) in lost {
+            let Some(k) = self.state.keys.get_mut(&w) else {
+                break;
+            };
+            let owed: Vec<EventIdent> = k
+                .bell
+                .owed
+                .iter()
+                .filter(|id| id.item == item)
+                .copied()
+                .collect();
+            if owed.is_empty() {
+                continue;
+            }
+            if !corrupt {
+                k.bell.owed.retain(|id| id.item != item);
+                continue;
+            }
+            lost_frames.push(state_frame(&WatchState::Unreadable { item }));
+            for id in owed {
+                let op = Op::Ack {
+                    w,
+                    item,
+                    k: id.key,
+                    g: id.group,
+                };
+                put(&mut self.state, &mut ops, op);
+            }
+        }
+        self.flush(&ops);
+        drop(ops);
+        let Some(live) = self.live.iter_mut().find(|l| l.sid == sid) else {
+            return Vec::new();
+        };
+        let Some(key) = self.state.keys.get(&w) else {
             return Vec::new();
         };
         let fresh = |id: &EventIdent| !key.is_delivered(id.item, &id.key, id.group);
@@ -1216,6 +1276,7 @@ impl Watch {
             push_sent(&mut live.sent, id);
             out.push(f);
         }
+        out.extend(lost_frames);
         if live.drain {
             out.push(state_frame(&WatchState::CaughtUp));
             let (w, gone) = (live.key, Gone::of(live));
@@ -1326,7 +1387,9 @@ impl Watch {
                 return true;
             }
             match &mut l.mode {
-                Mode::Replaying { todo, got, held } => {
+                Mode::Replaying {
+                    todo, got, held, ..
+                } => {
                     // Still in `todo` and subscribed: its slice loads it from disk with this
                     // event. A board match is no journaled hit while live, so it is held.
                     let slice_finds = todo.contains(&m.id.item)

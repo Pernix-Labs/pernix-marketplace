@@ -442,6 +442,7 @@ fn watch_lines() {
         WatchState::Replaced,
         WatchState::StateReset,
         WatchState::CaughtUp,
+        WatchState::Unreadable { item: item() },
         WatchState::ProtocolMismatch { daemon: 2, cli: 1 },
         WatchState::NotVerified {
             reason: "no claim".into(),

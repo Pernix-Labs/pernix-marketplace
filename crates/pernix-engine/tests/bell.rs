@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 use bytes::Bytes;
-use pernix_engine::core::{BellDone, BellJob, RepoState};
+use pernix_engine::core::{BellDone, BellJob, CoreError, RepoState};
 use pernix_engine::events::{ActorKey, Audience, Meta};
 use pernix_engine::orca::Published;
 use pernix_engine::roots::Root;
@@ -572,7 +572,7 @@ fn draft_audience_never_rings() {
         ..WatchArgs::default()
     };
     let sid = w.arm_begin(k, &args, &ctx, tx).unwrap().sid;
-    while w.arm_slice(sid, &ctx, &mut |_| None, SLICE) {}
+    while w.arm_slice(sid, &ctx, &mut |id| Err(CoreError::NotFound(id)), SLICE) {}
     w.arm_finish(sid);
     drop(rx);
     let e = index.get(index.index(it).unwrap());
@@ -635,6 +635,75 @@ fn caught_up_ends_cycle() {
     );
     ack(&mut c, d.sid, &idents(&d.replay), true);
     assert_eq!(since(&c, w), None);
+}
+
+/// Doorbell R5.1, R1.5: owed events of an item that no longer loads cannot be drained. The drain
+/// reports the item and acks them, so its caught-up ack ends the cycle and nothing rings again.
+#[test]
+fn unreadable_item_drain_ends_cycle() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    assert_eq!(
+        ring(&mut c, T0 + 5_000 + SETTLE, Outcome::Accepted),
+        Some((A.into(), 1))
+    );
+    let dir = find_dir(&env.main, &it.to_string()).expect("item dir");
+    std::fs::write(dir.join("qa.jsonl"), "{\"run\":0}\n").unwrap();
+    env.set(T0 + 6_000);
+    let d = arm(&mut c, &[], true);
+    let frames: Vec<Value> = d.replay.iter().map(|f| f.1.clone()).collect();
+    assert_eq!(
+        frames,
+        [
+            serde_json::json!({"unreadable": {"item": it.to_string()}}),
+            Value::from("caught-up")
+        ],
+    );
+    ack(&mut c, d.sid, &idents(&d.replay), true);
+    assert_eq!(since(&c, w), None);
+    assert!(job(&mut c, T0 + 60 * MIN).is_none());
+    drop(d);
+    // Nothing owed any more: no report.
+    let d = arm(&mut c, &[], true);
+    assert_eq!(d.replay.len(), 1, "{:?}", d.replay);
+}
+
+/// Doorbell R5.1: a load error that is not corruption acks nothing and reports nothing. The
+/// cycle still ends, and the events replay once the item loads again.
+#[test]
+fn transient_load_error_keeps_events() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let dir = find_dir(&env.main, &it.to_string()).expect("item dir");
+    let away = dir.with_extension("away");
+    std::fs::rename(&dir, &away).unwrap();
+    env.set(T0 + 6_000);
+    let d = arm(&mut c, &[], true);
+    let frames: Vec<Value> = d.replay.iter().map(|f| f.1.clone()).collect();
+    assert_eq!(frames, [Value::from("caught-up")]);
+    ack(&mut c, d.sid, &idents(&d.replay), true);
+    assert_eq!(since(&c, w), None);
+    assert!(job(&mut c, T0 + 60 * MIN).is_none());
+    drop(d);
+    std::fs::rename(&away, &dir).unwrap();
+    let d = arm(&mut c, &[], true);
+    assert_eq!(idents(&d.replay).len(), 1, "{:?}", d.replay);
+}
+
+/// The directory named `name` under `root`.
+fn find_dir(root: &Path, name: &str) -> Option<PathBuf> {
+    std::fs::read_dir(root).ok()?.flatten().find_map(|e| {
+        let p = e.path();
+        if !p.is_dir() {
+            return None;
+        }
+        if e.file_name() == name {
+            return Some(p);
+        }
+        find_dir(&p, name)
+    })
 }
 
 #[test]
