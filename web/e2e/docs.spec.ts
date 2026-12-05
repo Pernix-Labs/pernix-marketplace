@@ -271,3 +271,32 @@ test("offline disables Approve with the reconnect hint", async ({ fake, page }) 
   await expect(approve(page)).toBeEnabled({ timeout: 15_000 });
   expect(fake.commands()).toEqual([]);
 });
+
+test("E12 doc blocks are spaced, headings set apart from the text above", async ({ fake, page }) => {
+  const html =
+    '<div data-l="1-1">\n<h1>Title</h1>\n</div>\n<div data-l="3-3">\n<p>Intro</p>\n</div>\n' +
+    '<div data-l="5-6">\n<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n</div>\n' +
+    '<div data-l="8-8">\n<h2>Next</h2>\n</div>\n<div data-l="10-10">\n<p>More</p>\n</div>\n';
+  fake.setRendered(SPEC, AT.design, { html, lines: 10 });
+  await signIn(page, fake, `${BASE}?doc=design`);
+  // Docs tab, then the annotation view of the same version.
+  for (const [path, blocks] of [
+    [`${BASE}?doc=design`, ".px-docs__body .px-md > [data-l]"],
+    [`/items/${SPEC}/attachments/${AT.design}`, ".px-annotate__block"],
+  ]) {
+    await page.goto(path);
+    await expect(page.locator(blocks).filter({ hasText: "More" })).toBeVisible();
+    const gaps = await page.locator(blocks).evaluateAll((els) =>
+      els.slice(1).map((e, i) => {
+        const prev = els[i].getBoundingClientRect().bottom;
+        return Math.round(e.getBoundingClientRect().top - prev);
+      }),
+    );
+    expect(gaps, path).toHaveLength(4);
+    const [h1p, pul, ulh2, h2p] = gaps;
+    for (const g of gaps) expect(g, path).toBeGreaterThanOrEqual(8);
+    expect(ulh2, path).toBeGreaterThan(pul);
+    expect(h1p, path).toBeLessThan(ulh2);
+    expect(h2p, path).toBeLessThan(ulh2);
+  }
+});

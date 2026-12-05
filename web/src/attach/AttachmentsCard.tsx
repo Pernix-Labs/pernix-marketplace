@@ -1,6 +1,6 @@
 import "./attach.css";
 import { useRef, useState } from "preact/hooks";
-import type { AttachmentView, ItemView } from "../api";
+import type { AttachmentView, DocKind, ItemView } from "../api";
 import { attachmentUrl } from "../client/attachments";
 import { useLive } from "../live";
 import { Link } from "../router";
@@ -17,9 +17,11 @@ import {
   ADD_FILE,
   ATTACHMENTS,
   bytes,
+  earlierText,
   fromThread,
   mediaText,
   NO_ATTACHMENTS,
+  notesText,
   OPEN_FAILED,
 } from "./text";
 
@@ -60,6 +62,50 @@ function origin(view: ItemView, a: AttachmentView) {
   );
 }
 
+/** `ItemView.docs` order. Copy of board/Card `KINDS`: importing it pulls Card into this group. */
+const KINDS: readonly DocKind[] = ["requirements", "design", "tasks"];
+const docOf = (a: AttachmentView) =>
+  typeof a.kind === "object" && "spec-doc" in a.kind ? a.kind["spec-doc"] : null;
+
+/** E13: one row per spec doc, its current version; the doc's other versions are that row's history. */
+function rowsOf(view: ItemView) {
+  const older = new Map<string, { a: AttachmentView; n: number }[]>();
+  const rows = view.attachments.filter((a) => !docOf(a));
+  KINDS.forEach((k, i) => {
+    const all = view.attachments.filter((a) => docOf(a) === k).sort((a, b) => a.at - b.at);
+    const head = all.find((a) => a.id === view.docs?.[i].current) ?? all.at(-1);
+    if (!head) return;
+    rows.push(head);
+    older.set(head.id, all.flatMap((a, n) => (a === head ? [] : [{ a, n: n + 1 }])).reverse());
+  });
+  return { rows: rows.sort((a, b) => b.at - a.at), older };
+}
+
+function History({ view, old }: { view: ItemView; old: { a: AttachmentView; n: number }[] }) {
+  const now = useNow();
+  return (
+    <details class="px-att__history">
+      <summary>{earlierText(old.length)}</summary>
+      <ul>
+        {old.map(({ a, n }) => {
+          const notes = view.submissions
+            .filter((s) => s.target === a.id)
+            .reduce((k, s) => k + s.notes.length, 0);
+          return (
+            <li key={a.id}>
+              <Link href={`/items/${view.id}/attachments/${a.id}`}>Version {n}</Link>{" "}
+              <span class="px-att__detail">
+                {actorText(a.by)} · {age(a.at, now)}
+                {notes > 0 && ` · ${notesText(notes)}`}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
 /** DS9 / R7: the card group renders the list only; upload code and ImageView load on first gesture. */
 export function AttachmentsCard({ view, set }: TabProps) {
   const { writable: online } = useLive();
@@ -78,7 +124,7 @@ export function AttachmentsCard({ view, set }: TabProps) {
     );
 
   const ro = view.status === "done" || view.status === "abandoned" || !view.writable;
-  const list = view.attachments.slice().sort((a, b) => b.at - a.at);
+  const { rows: list, older } = rowsOf(view);
   const n = list.length;
   return (
     <section class="px-panel px-att" aria-label={ATTACHMENTS}>
@@ -115,6 +161,7 @@ export function AttachmentsCard({ view, set }: TabProps) {
                 <span class="px-att__detail">
                   {actorText(a.by)} · {age(a.at, now)} {origin(view, a)}
                 </span>
+                {!!older.get(a.id)?.length && <History view={view} old={older.get(a.id) ?? []} />}
               </div>
               <span class="px-att__size">{bytes(a.size)}</span>
             </li>
