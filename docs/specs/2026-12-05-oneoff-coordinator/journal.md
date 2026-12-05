@@ -32,3 +32,10 @@ run: run_393bf5336150
 - 2026-12-05T19:38:18Z verify-minted — coord 4 round 2, task task_0d4b42026865
 - 2026-12-05T19:43:16Z note — task 3 57dc3971 blocked: battery 29%, gate partly run; ask msg_7b1e03011122 power-connected or ci-gate
 - 2026-12-05T19:43:37Z gate — power blocker: foreman ci-gate (Build pipeline gates remaining suites; verifiers read CI)
+- 2026-12-05T19:44:32Z worker_done — coord 3, sha 57dc3971, partial local gate; CI run 47561265372 gates the rest (foreman ci-gate)
+- 2026-12-05T19:44:33Z verify-minted — coord 3 round 1, task task_dbfa4dd2eacc
+- 2026-12-05T19:45:55Z verdict — coord 4 APPROVE
+- 2026-12-05T19:56:40Z note — task 3 extra files deps.rs, daemon world.rs, routes.rs ratified (C reply msg_9891062fe365); CI 47561265372 red: routes.rs autoMerge false (task 3), settings.spec.ts biome format (task 4), windows spec_event race (pre-existing?)
+- 2026-12-05T19:56:40Z rework-minted — coord 3 round 1, task task_8353f918cced
+- 2026-12-05T19:58:22Z worker_done — coord 3, sha 426e79c6, rework 1: routes.rs null autoMerge, settings.spec biome format
+- 2026-12-05T19:58:22Z verify-minted — coord 3 round 2, task task_f826222d3af1
