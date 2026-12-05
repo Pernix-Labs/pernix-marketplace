@@ -26,23 +26,24 @@ export const ROUTE_BUDGET = 53248;
  * status-display-bugs (System page Orca "lists incomplete" and Sync headline texts in system/model.ts, shared with /project): /project 53833 -> 53949, /system 52112 -> 52227.
  * status-display-bugs review fix (O2 unread-hosts line, Sync login gap in system/model.ts +106 B; the rest is chunk-hash churn): /items/:id 61164 -> 61185, /items/:id/threads 67824 -> 67850, /items/:id/threads+compose 72625 -> 72656, /items/:id+stage 65728 -> 65749, /items/:id/docs 64751 -> 64776, /items/:id/reports 64150 -> 64166, /items/:id/attachments/:at 71375 -> 71395, /items/:id/attachments/:at+note 76384 -> 76404, /items/new 65245 -> 65270, /items/:id/edit 65245 -> 65270, /project 53949 -> 54083, /system 52227 -> 52354, /items/:id/assignments 66511 -> 66530.
  * upload-safety-flake (useItem.set drops an out-of-order older command view): /items/:id 61118 -> 61164, /items/:id/threads 67780 -> 67824, /items/:id/threads+compose 72588 -> 72625, /items/:id+stage 65687 -> 65728, /items/:id/docs 64716 -> 64751, /items/:id/reports 64106 -> 64150, /items/:id/attachments/:at 71340 -> 71375, /items/:id/attachments/:at+note 76351 -> 76384, /items/new 65203 -> 65245, /items/:id/edit 65203 -> 65245, /items/:id/assignments 66465 -> 66511.
+ * fix-web-e2e (E12 doc typography in item.css, E13 Attachments version history): /items/:id 61185 -> 61782, /items/:id/threads 67850 -> 67970, /items/:id/threads+compose 72656 -> 72773, /items/:id+stage 65749 -> 66341, /items/:id/docs 64776 -> 64855, /items/:id/reports 64166 -> 64248, /items/:id/attachments/:at 71395 -> 71571, /items/:id/attachments/:at+note 76404 -> 76580, /items/:id/assignments 66530 -> 66615.
  */
 export const ROUTE_CAPS = {
   "/board": 41416,
-  "/items/:id": 61185,
+  "/items/:id": 61782,
   "/items/new": 65270,
   "/items/:id/edit": 65270,
-  "/items/:id/threads": 67850,
-  "/items/:id/threads+compose": 72656,
-  "/items/:id+stage": 65749,
-  "/items/:id/docs": 64776,
-  "/items/:id/reports": 64166,
-  "/items/:id/attachments/:at": 71395,
-  "/items/:id/attachments/:at+note": 76404,
+  "/items/:id/threads": 67970,
+  "/items/:id/threads+compose": 72773,
+  "/items/:id+stage": 66341,
+  "/items/:id/docs": 64855,
+  "/items/:id/reports": 64248,
+  "/items/:id/attachments/:at": 71571,
+  "/items/:id/attachments/:at+note": 76580,
   "/needs-you": 47375,
   "/project": 54083,
   "/system": 52354,
-  "/items/:id/assignments": 66530,
+  "/items/:id/assignments": 66615,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -51,15 +52,16 @@ export const ROUTE_CAPS = {
 // docs/specs/2026-11-30-windows-green (Limit.tsx mount fix, chunk-hash churn): confirm.tsx 5002 -> 5008, ProjectPage.tsx 12751 -> 12756, /project 53827 -> 53833.
 // status-display-bugs (system/model.ts texts): ProjectPage.tsx 12756 -> 12874, SystemPage.tsx 11030 -> 11152.
 // status-display-bugs review fix (system/model.ts texts; the rest is chunk-hash churn): FormPage.tsx 24168 -> 24191, ItemPage.tsx 17461 -> 17473, confirm.tsx 5008 -> 5009, ProjectPage.tsx 12874 -> 13004, CharterEditor.tsx 5212 -> 5215, SystemPage.tsx 11152 -> 11275.
+// fix-web-e2e (E12 doc typography in item.css, E13 Attachments version history): ItemPage.tsx 17473 -> 17565, AttachmentsCard.tsx 3056 -> 3437.
 export const CAPS = {
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   "src/form/FormPage.tsx": 24191,
-  "src/item/ItemPage.tsx": 17473,
+  "src/item/ItemPage.tsx": 17565,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
   "src/threads/ThreadsTab.tsx": 11853,
   "src/threads/Composer.tsx": 7712,
-  "src/attach/AttachmentsCard.tsx": 3056,
+  "src/attach/AttachmentsCard.tsx": 3437,
   "src/attach/upload.tsx": 3221,
   "src/docs/DocsTab.tsx": 8617,
   "src/reports/ReportsTab.tsx": 7792,
