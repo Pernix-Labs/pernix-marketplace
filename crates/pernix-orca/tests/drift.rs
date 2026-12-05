@@ -396,8 +396,8 @@ fn worker_null_dispatch_drops_the_row() {
     r.tick(0);
     let n = rows(&json(&path), "workers").len();
     assert_eq!(r.snapshot().workers.rows.len(), n - 1);
-    // The recent page and the active page each drop it (R6.3).
-    assert_eq!(r.stats().dropped[Method::WorkerList.index()], 2);
+    // The recent page and the active page both hold it: counted once (R6.3).
+    assert_eq!(r.stats().dropped[Method::WorkerList.index()], 1);
     assert_eq!(
         r.stats().first_drop[Method::WorkerList.index()],
         Some(RowDrop {

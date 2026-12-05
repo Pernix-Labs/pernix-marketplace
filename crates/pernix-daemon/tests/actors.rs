@@ -646,6 +646,40 @@ mod seat {
         d.stop();
     }
 
+    /// R3.4 on a cut `terminal.list`: a handle missing from fresh rows gets one forced read
+    /// before refusal; still missing, it is refused `agent-state-unknown` (P104 D1).
+    #[tokio::test(flavor = "current_thread")]
+    async fn cut_list_missing_handle_reads_once_before_refusal() {
+        let mut d = Daemon::new("seat-cut");
+        let c = chain(plain(A));
+        d.procs = Some(Arc::clone(&c) as _);
+        one_repo(&d, "alice", &[A, "b2"]);
+        ps(&d, &[("wt-a1", None), ("wt-b2", None)], false);
+        let mut t = terminals(&d);
+        t["truncated"] = json!(true);
+        set_terminals(&d, &t);
+        let s = seed_session(&d);
+        d.start();
+        read_rows(&d, &s).await;
+        let id = create(&human(&d, &s), "c0", "one-off", "Seat").await;
+        // A new plain terminal missing at the last (cut) read: the forced read finds it.
+        let mut row = t["terminals"][0].clone();
+        row["handle"] = json!(handle("c3"));
+        row["tabId"] = json!("tab-c3");
+        row["leafId"] = json!("leaf-c3");
+        t["terminals"].as_array_mut().expect("rows").push(row);
+        set_terminals(&d, &t);
+        d.clock.advance(2_000);
+        c.set(plain("c3"));
+        assert_eq!(acted(&d.cli(), &id, "c1").await, human_cli(), "cut new");
+        // Missing after the forced read too: refused, never `Human`.
+        d.clock.advance(2_000);
+        c.set(plain("99"));
+        let v = refused(&d.cli(), &id, "c2").await;
+        assert_eq!(v["reason"], "agent-state-unknown", "cut missing: {v}");
+        d.stop();
+    }
+
     /// C1 and DA2: forged plain handles under a readable agent take the agent path, never
     /// `Human`: a peer copied into a fake `Orca.app` bundle, a forged peer handle with the real
     /// agent's handle on `claude` above, and an env-stripped peer under `claude` holding the

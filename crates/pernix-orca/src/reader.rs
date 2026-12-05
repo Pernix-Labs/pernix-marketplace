@@ -37,6 +37,10 @@ pub struct Stats {
     pub dropped: [u64; Method::COUNT],
     /// First row drop per method, for the caller's log (R4.2).
     pub first_drop: [Option<RowDrop>; Method::COUNT],
+    /// Failed socket recent `workerList` reads, each skipped (R6.3).
+    pub recent_failed: u64,
+    /// Reason of the last recent read while recent reads fail; `None` after a good one.
+    pub recent_failing: Option<Reason>,
 }
 
 impl Stats {
@@ -1154,6 +1158,7 @@ impl Reader {
         // Socket `workerList` page 0 is the bounded recent read (orca-reader R3.1, R6.3); active
         // pages follow. CLI-routed: active only, one page per floor slot (R5.6 budget).
         let first = u32::from(m == Method::WorkerList && path == Path::Socket);
+        let (mut recent_drops, mut active_drops) = (0u32, 0u32);
         let capped = loop {
             let p = &mut self.paging[i];
             let recent = first == 1 && p.n == 0;
@@ -1181,6 +1186,14 @@ impl Reader {
                 }
                 Err(e) => Err(e),
             };
+            if recent {
+                let st = &mut self.io.stats;
+                st.recent_failing = match &res {
+                    Err(e) | Ok((_, _, Err(e))) => Some(e.kind.reason()),
+                    Ok(_) => None,
+                };
+                st.recent_failed += u64::from(st.recent_failing.is_some());
+            }
             // Best effort: a failed recent read never holds back the active list.
             if recent && !matches!(res, Ok((_, _, Ok(_)))) {
                 let p = &mut self.paging[i];
@@ -1218,7 +1231,13 @@ impl Reader {
             if runtime_changed {
                 self.reprobe();
             }
-            self.io.stats.drop(m, &c);
+            if recent {
+                recent_drops = c.dropped;
+                self.io.stats.drop(m, &Check { dropped: 0, ..c });
+            } else {
+                active_drops = active_drops.saturating_add(c.dropped);
+                self.io.stats.drop(m, &c);
+            }
             let p = &mut self.paging[i];
             p.n += 1;
             if recent {
@@ -1249,6 +1268,10 @@ impl Reader {
                 return Sections::EMPTY;
             }
         };
+        // The recent page repeats active dispatches: its drops count past the active pages' only.
+        // shortcut: dropped rows carry no usable id, so a drifted settled row and a drifted active
+        // row in one pass count once; key drops by row content if that undercount matters.
+        self.io.stats.dropped[m.index()] += u64::from(recent_drops.saturating_sub(active_drops));
         self.paging[i].n = 0;
         let rejected_full = false;
         self.ok(m, path, rejected_full, now_ms);

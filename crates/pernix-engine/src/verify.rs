@@ -10,6 +10,7 @@ use pernix_orca::{OrcaState, Path, Run, Sections, Terminal, Worker};
 use pernix_rules::Fnv;
 
 use crate::orca::Published;
+use crate::watch::SETTLED;
 
 /// `X-Pernix-Terminal: <handle> <paneKey> <worktreeId>` (+ `X-Pernix-Agent: <agent> <model>`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,10 +88,21 @@ impl TermIndex {
     }
 }
 
-/// Sorted hashes of run coordinators that are not dispatched workers.
+/// Sorted hashes of run coordinators that are not workers of an unsettled dispatch: a pane that
+/// once ran a since-settled worker (Orca reuses panes and handles) keeps FM.
 pub fn roots(runs: &[Run], workers: &[Worker]) -> Box<[u64]> {
     let dispatched: HashSet<&str> = workers
         .iter()
+        .filter(|w| {
+            ![
+                &w.dispatch_status,
+                &w.outcome,
+                &w.terminal_state,
+                &w.liveness,
+            ]
+            .iter()
+            .any(|v| v.as_deref().is_some_and(|v| SETTLED.contains(&v)))
+        })
         .filter_map(|w| w.terminal_handle.as_deref())
         .collect();
     let mut v: Vec<u64> = runs
@@ -516,6 +528,27 @@ mod tests {
         assert!(p.terms.is_foreman(H1));
         assert!(!p.terms.is_foreman(H2));
         assert_eq!(roots(&[run(H1), run(H1)], &[]).len(), 1);
+    }
+
+    /// A settled dispatch once run in the foreman's pane (pane reuse) keeps FM; an active one excludes it.
+    #[test]
+    fn foreman_roots_skip_settled_workers() {
+        for (field, settled) in [("outcome", true), ("terminal_state", false)] {
+            let mut w = worker(H1);
+            let v = Some(if settled { "failed" } else { "active" }.into());
+            match field {
+                "outcome" => w.outcome = v,
+                _ => w.terminal_state = v,
+            }
+            assert_eq!(
+                roots(&[run(H1)], &[w]).len(),
+                usize::from(settled),
+                "{field}"
+            );
+        }
+        let mut done = worker(H1);
+        done.dispatch_status = Some("succeeded".into());
+        assert_eq!(roots(&[run(H1)], &[done, worker(H1)]).len(), 0);
     }
 
     fn agent(pane: &str, state: &str) -> pernix_orca::Agent {

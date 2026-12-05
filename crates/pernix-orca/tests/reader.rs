@@ -763,6 +763,12 @@ fn failed_recent_read_keeps_the_active_list() {
         "{:?}",
         r.state()
     );
+    // Skipped but counted, with its reason while it fails; a good read clears the reason.
+    assert_eq!(r.stats().recent_failed, 1);
+    assert_eq!(r.stats().recent_failing, Some(Reason::Remote));
+    r.tick(60_000);
+    assert_eq!(r.stats().recent_failed, 1);
+    assert_eq!(r.stats().recent_failing, None);
 }
 
 #[test]
