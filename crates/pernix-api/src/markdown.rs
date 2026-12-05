@@ -69,26 +69,31 @@ pub fn render(src: &str, mode: Mode) -> Arc<str> {
     // Next source line of the open code block and whether its line `<span>` is open.
     let mut code: Option<(usize, bool)> = None;
     let mut depth = 0usize;
-    // Markdown attachments (spec docs) may open with YAML frontmatter: parsed, then dropped (E12).
-    let opts = if mode.lines {
-        OPTIONS.union(Options::ENABLE_YAML_STYLE_METADATA_BLOCKS)
-    } else {
-        OPTIONS
-    };
-    let mut meta = false;
-    for (ev, range) in Parser::new_ext(src, opts).into_offset_iter() {
-        match ev {
-            Event::Start(Tag::MetadataBlock(_)) => {
-                meta = true;
-                continue;
+    // Markdown attachments (spec docs) may open with YAML frontmatter: blanked, so dropped, with
+    // offsets kept (E12). pulldown-cmark also matches metadata blocks mid-doc: those stay text.
+    let front = mode
+        .lines
+        .then(|| {
+            let yaml = OPTIONS.union(Options::ENABLE_YAML_STYLE_METADATA_BLOCKS);
+            match Parser::new_ext(src, yaml).into_offset_iter().next() {
+                Some((Event::Start(Tag::MetadataBlock(_)), r)) if r.start == 0 => Some(r.end),
+                _ => None,
             }
-            Event::End(TagEnd::MetadataBlock(_)) => {
-                meta = false;
-                continue;
-            }
-            _ if meta => continue,
-            _ => {}
+        })
+        .flatten();
+    let masked: String;
+    let body = match front {
+        Some(end) => {
+            // One ASCII char per byte keeps every later offset valid in `src`.
+            let blank = src.as_bytes()[..end]
+                .iter()
+                .map(|&b| if b == b'\n' { '\n' } else { ' ' });
+            masked = blank.chain(src[end..].chars()).collect();
+            masked.as_str()
         }
+        None => src,
+    };
+    for (ev, range) in Parser::new_ext(body, OPTIONS).into_offset_iter() {
         let top = mode.lines && depth == 0;
         let in_quote = quotes.last() == Some(&true);
         if top && !matches!(ev, Event::End(_)) {
@@ -548,10 +553,36 @@ mod tests {
     /// E12: a doc's YAML frontmatter is not body text; later blocks keep their source lines.
     #[test]
     fn frontmatter_dropped_from_docs() {
-        let src = "---\nstatus: approved\napprovedAt: null\n---\n\n# Tasks\n";
+        let src = "---\nstatus: approved\ntitle: café\n---\n\n# Tasks\n";
         assert_eq!(lines(src), "<div data-l=\"6-6\">\n<h1>Tasks</h1>\n</div>\n");
         // Posts and descriptions keep it as written.
         assert!(plain(src).contains("status: approved"));
+    }
+
+    /// E12: only a block at offset 0 is frontmatter; a mid-doc `---` pair renders as before.
+    #[test]
+    fn mid_doc_rule_pair_kept() {
+        let src = "intro\n\n---\n## Section\n\nbody\n\n---\n\nmore\n";
+        let out = lines(src);
+        assert!(out.contains("<h2>Section</h2>"), "{out}");
+        assert!(out.contains("<p>body</p>"), "{out}");
+        assert_eq!(out.matches("<hr />").count(), 2, "{out}");
+        // Later blocks keep their source lines.
+        let flat = out.replace('\n', "");
+        for want in [
+            "<div data-l=\"1-1\"><p>intro",
+            "<div data-l=\"3-3\"><hr />",
+            "<div data-l=\"4-4\"><h2>",
+            "<div data-l=\"6-6\"><p>body",
+            "<div data-l=\"8-8\"><hr />",
+            "<div data-l=\"10-10\"><p>more",
+        ] {
+            assert!(flat.contains(want), "{want} missing in {flat}");
+        }
+        // A second metadata-shaped block after real frontmatter stays body text.
+        let doc = "---\na: 1\n---\n\nx\n\n---\ny: 2\n---\n";
+        assert!(lines(doc).contains("y: 2"), "{}", lines(doc));
+        assert!(!lines(doc).contains("a: 1"));
     }
 
     /// Mixed document: paragraph, nested and task list, table, code, blockquote children, ordered list.

@@ -130,4 +130,35 @@ describe("E13 spec doc versions", () => {
     expect(out).toMatch(new RegExp(`href="/items/${ID}/attachments/at_t1"[^>]*>Version 1<`));
     expect(out).toContain("2 notes");
   });
+
+  test("no docs (null): the newest version is the entry", () => {
+    const out = html(v({ attachments: [tasks("at_t1", 1000), tasks("at_t2", 3000)] }));
+    expect(out.match(/class="px-att__name"/g)).toHaveLength(1);
+    expect(out).toContain(`href="/items/${ID}/attachments/at_t2">tasks.md`);
+    expect(out).toMatch(new RegExp(`href="/items/${ID}/attachments/at_t1"[^>]*>Version 1<`));
+  });
+
+  test("an unsubmitted newer upload stays in history; the entry is the current version", () => {
+    const out = html({ ...spec, attachments: [...spec.attachments, tasks("at_t3", 4000)] });
+    expect(out.match(/class="px-att__name"/g)).toHaveLength(1);
+    expect(out).toContain(`href="/items/${ID}/attachments/at_t2">tasks.md`);
+    expect(out).toContain("2 earlier versions");
+    expect(out).toMatch(new RegExp(`href="/items/${ID}/attachments/at_t3"[^>]*>Version 3<`));
+    expect(out.indexOf("Version 3")).toBeLessThan(out.indexOf("Version 1"));
+  });
+
+  test("several docs: one entry each, own history, next to plain files", () => {
+    const req = (id: string, at: number) =>
+      attachment({ id, name: "requirements.md", kind: { "spec-doc": "requirements" }, at });
+    const out = html({
+      ...spec,
+      attachments: [...spec.attachments, req("at_r1", 500), req("at_r2", 600), md],
+    });
+    expect(out.match(/class="px-att__name"/g)).toHaveLength(3);
+    expect(out).toContain("3 files");
+    expect(out).toContain(`href="/items/${ID}/attachments/at_r2">requirements.md`);
+    expect(out).toContain(`href="/items/${ID}/attachments/at_t2">tasks.md`);
+    expect(out.match(/1 earlier version</g)).toHaveLength(2);
+    expect(out).toMatch(new RegExp(`href="/items/${ID}/attachments/at_r1"[^>]*>Version 1<`));
+  });
 });
