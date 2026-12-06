@@ -33,10 +33,11 @@ export const ROUTE_BUDGET = 53248;
  * fix-web-e2e merge of main #77 (v0.0.4 e2e texts on main plus this PR's E12 item.css and E13 version history; measured on the merged tree): /items/:id 61200 -> 61785, /items/:id/threads 67875 -> 67980, /items/:id/threads+compose 72683 -> 72783, /items/:id+stage 65766 -> 66347, /items/:id/docs 64790 -> 64852, /items/:id/reports 64186 -> 64253, /items/:id/attachments/:at 71416 -> 71569, /items/:id/attachments/:at+note 76426 -> 76573, /items/:id/assignments 66549 -> 66611.
  * v0.0.6 e2e round 2 (R2-4 flag text "The PR conflicts with its base." in text/flags.ts): /items/:id 61785 -> 61815, /items/:id/threads 67980 -> 68014, /items/:id/threads+compose 72783 -> 72816, /items/:id+stage 66347 -> 66376, /items/:id/docs 64852 -> 64887, /items/:id/reports 64253 -> 64283, /items/:id/attachments/:at 71569 -> 71605, /items/:id/attachments/:at+note 76573 -> 76614, /items/:id/assignments 66611 -> 66640.
  * docs/specs/2026-12-06-p119-types-cases task 17 (foreman msg_066f6beef35e; entry +65 B for the merge action and pre-failure texts in text/rules.ts, PR merge card in stages.tsx): entry 41098 -> 41163, /board 41426 -> 41492, /items/:id 61785 -> 61957, /items/:id/threads 67980 -> 68160, /items/:id/threads+compose 72783 -> 72965, /items/:id+stage 66347 -> 66675, /items/:id/docs 64852 -> 65036, /items/:id/reports 64253 -> 64430, /items/:id/attachments/:at 71569 -> 71753, /items/:id/attachments/:at+note 76573 -> 76762, /items/new 65281 -> 65354, /items/:id/edit 65281 -> 65354, /needs-you 47382 -> 47453, /project 54092 -> 54158, /system 52374 -> 52437, /items/:id/assignments 66611 -> 66785.
+ * docs/specs/2026-12-06-p119-types-cases P3 merge of origin/main #82 (merge confirm copy in confirm.tsx; measured on the merged tree): /items/:id 61957 -> 61961, /needs-you 47453 -> 47454, /items/:id/assignments 66785 -> 66787.
  */
 export const ROUTE_CAPS = {
   "/board": 41492,
-  "/items/:id": 61957,
+  "/items/:id": 61961,
   "/items/new": 65354,
   "/items/:id/edit": 65354,
   "/items/:id/threads": 68160,
@@ -46,10 +47,10 @@ export const ROUTE_CAPS = {
   "/items/:id/reports": 64430,
   "/items/:id/attachments/:at": 71753,
   "/items/:id/attachments/:at+note": 76762,
-  "/needs-you": 47453,
+  "/needs-you": 47454,
   "/project": 54158,
   "/system": 52437,
-  "/items/:id/assignments": 66785,
+  "/items/:id/assignments": 66787,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -65,10 +66,11 @@ export const ROUTE_CAPS = {
 // v0.0.6 e2e round 2 (R2-4 flag text in text/flags.ts; AttachmentsCard is chunk-hash churn): ItemPage.tsx 17551 -> 17581, AttachmentsCard.tsx 3444 -> 3446.
 // docs/specs/2026-12-06-p119-types-cases task 17 (foreman msg_066f6beef35e; PR merge card, merge texts): ItemPage.tsx 17551 -> 17647, stages.tsx 4677 -> 4718.
 // Merge of origin/main (v0.0.6 e2e round 2, R2-4 flag text): measured under the task 17 caps; AttachmentsCard.tsx 3444 -> 3446 (chunk-hash churn, main's value).
+// docs/specs/2026-12-06-p119-types-cases P3 merge of origin/main #82 (merge confirm copy; chunk-hash churn, measured on the merged tree): ItemPage.tsx 17647 -> 17652, NeedsPage.tsx 6290 -> 6291.
 export const CAPS = {
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   "src/form/FormPage.tsx": 24191,
-  "src/item/ItemPage.tsx": 17647,
+  "src/item/ItemPage.tsx": 17652,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
   "src/threads/ThreadsTab.tsx": 11853,
@@ -85,7 +87,7 @@ export const CAPS = {
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 1228,
-  "src/needs/NeedsPage.tsx": 6290,
+  "src/needs/NeedsPage.tsx": 6291,
   "src/project/ProjectPage.tsx": 13004,
   "src/project/CharterEditor.tsx": 5215,
   "src/project/dialogs.tsx": 3511,
