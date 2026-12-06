@@ -443,7 +443,7 @@ test('coordinator doc review and submit', () => {
 test('changes requested and materialize', () => {
   const watch = section(C, 'Watch lines')
   has(watch.match(/^- `changes-requested`.*$/m)[0], "`read:` command (`pernix item notes <id> <file>`)", 'verbatim to A')
-  has(watch.match(/^- `doc`.*$/m)[0], '`tasks` approved -> `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>`')
+  has(watch.match(/^- `doc`.*$/m)[0], '`tasks` approved -> commit its frontmatter approval too, then `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>`')
   has(section(C, 'Spec phases'), 'On approval of `tasks`: `pernix item move <id> --to in-progress`', 'then `pernix spec materialize <id>`')
 })
 
@@ -924,10 +924,51 @@ test('no FOREMAN mail after C\'s final worker_done', () => {
   has(section(F, 'C traffic'), "C's final `worker_done` (`spec <id> done` or `one-off <id> done`, PR merged), in order. Only you can record cleanup and end the assignment. Send C no `FOREMAN:` mail after it: it cannot be delivered.")
 })
 
-test('QA runner gone: the foreman moves QA to PR', () => {
-  // PF20: QA -> PR is QA, FM or H (table.rs T12), never the assignee.
+test('QA runner gone: C moves QA to PR, the foreman as fallback', () => {
+  // R2-11 (#81): QA -> PR is QA, AS, FM or H (table.rs T12).
+  assert.match(RULES_SRC('table.rs'), /RowId::T12,[\s\S]*?&\[QA, AS, FM, H\]/)
   has(section(F, 'Gates'), '- QA runner gone, every case passed or waived: `pernix item move <id> --to pr --pr <n>`, `<n>` from C\'s ask.')
-  has(section(C, 'Closeout'), 'You run no move out of Code Review or QA. The QA runner gone before its move, every case passed or waived -> ask the foreman, naming the PR number `<n>`, who moves it to PR.')
+  const step7 = section(C, 'Closeout').match(/^7\. .*$/m)?.[0] ?? ''
+  has(step7, 'You run no move out of Code Review, and out of QA only this one: the QA runner gone before its move, every case passed or waived -> `pernix item move <id> --to pr --pr <n>` yourself; refused -> ask the foreman, naming the PR number `<n>`, who moves it to PR.')
+  assert.ok(!step7.includes('You run no move out of Code Review or QA'))
+})
+
+test('rm-worktree step runs from the item repo checkout', () => {
+  has(section(F, 'C traffic'), "4. From a checkout of the item's repo (`cd` there first), for each record")
+})
+
+test('item end after dispose still ends as done', () => {
+  // R2-7 (#81): FM's done over the system's dropped end, when the dispatch succeeded.
+  assert.match(RULES_SRC('assignment.rs'), /fn system_dropped\([\s\S]*?EndReason::Done[\s\S]*?Role::FM[\s\S]*?EndReason::Dropped/)
+  has(section(F, 'C traffic'), "`pernix item end <id> --reason done` (after dispose too: it corrects the system's `dropped` if C's dispatch succeeded).")
+  assert.ok(!F.includes('ends as dropped'))
+})
+
+test('dispose exit 6 after C\'s final worker_done sends C no mail', () => {
+  const exit6 = section(F, 'C traffic').match(/^- `pernix worker dispose <dispatch>` exit.*$/m)?.[0] ?? ''
+  has(exit6, "Exit 6 (C's worktree still hosts C's workers): tell C, retry; after C's final `worker_done`, a thread naming the occupants.")
+  assert.ok(!exit6.includes('dispose the finished ones'), 'occupants are unsettled: disposing them exits 4')
+})
+
+test('merged Pr item with cleanup done and no open assignment reaches Done', () => {
+  // A lost outcome post (compaction) left the item in Pr: the sweep finishes C's final sequence.
+  has(section(F, 'Starting items'), "- The sweep also takes Pr items with `pr.merged` and every `assignments[]` record ended with a `worktreeFate`: report the outcome unless its threads (`pernix item show <id> --json`) hold it, then `pernix item move <id> --to done`.",
+    'Run the start sweep on `created` and `status` lines, after every `worker_done` and at every resume.')
+  const resume = section(F, 'Resume')
+  has(resume.match(/^- \*\*Compaction\*\*.*$/m)?.[0] ?? '', 'start sweep')
+  has(resume.match(/^ {2}5\. .*$/m)?.[0] ?? '', 'start sweep')
+})
+
+test('tasks approval commits the frontmatter; no doc phase after tasks', () => {
+  has(section(C, 'Spec phases'), 'then dispatch the next phase. After `tasks` no doc phase follows: implementation starts (below), so `tasks.md` never stays `pending-review`.')
+})
+
+test('merge confirm copy matches Needs: checks are green', () => {
+  const ui = read('web/src/item/confirm.tsx')
+  has(ui, ': checks are green. The foreman merges pull request #${v.pr?.number}.')
+  has(read('web/e2e/confirm.spec.ts'), '“Merge fixture”: checks are green. The foreman merges pull request #42.')
+  has(read('web/src/needs/NeedsPage.tsx'), 'The foreman merges: checks are green.')
+  assert.ok(!ui.includes('once its checks pass'))
 })
 
 test('move to Done waits for the outcome post', () => {
@@ -1154,6 +1195,8 @@ const ROLE_TABLE = [
   ['C', 'AS', 'item pushed <x> <x>', 'in-progress'],
   ['C', 'AS', 'item pushed <x> <x>', 'pr'],
   ['C', 'AS', 'item move <x> --to code-review', 'in-progress'],
+  // R2-11: the assignee moves QA to PR when the QA runner is gone (table.rs T12).
+  ['C', 'AS', 'item move <x> --to pr --pr <x>', 'qa'],
   ['C', 'AS', 'thread open <x> --title <x> --body-file <x> --key <x>', 'in-progress'],
   ['C', 'AS', 'thread reply <x> <x> --body-file <x> --key <x>', 'in-progress'],
   // Code Review agent brief
@@ -1262,7 +1305,8 @@ test('merged signal matches the recorder', () => {
 })
 
 test('merged line runs the final sequence, nothing moves to done by itself', () => {
-  has(prRule(F), `\`${MERGED_SUMMARY}\``, "C's final `worker_done`", 'Nothing else moves the item to Done.')
+  has(prRule(F), `\`${MERGED_SUMMARY}\``, "C's final `worker_done`", 'Only it and the start sweep move it to Done.')
+  assert.ok(!prRule(F).includes('Nothing else moves the item to Done'))
   has(prRule(C), '`## Closeout` step 10')
   has(section(C, 'Closeout'), 'The foreman then ends your assignment, removes your worktree, records the cleanup and moves the item to Done')
 })
