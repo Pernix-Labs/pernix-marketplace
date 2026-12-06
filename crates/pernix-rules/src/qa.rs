@@ -84,7 +84,10 @@ pub fn check<B: Board>(
             Ok(Plan::Run(mint_scoped(item, ctx, 0)?))
         }
         C::WaiveCase { run, case, waiver } => {
-            let allowed = by.roles.contains(Role::QA) || by.roles.contains(Role::FM);
+            // PF23: the current case author holds no role (R4) but is the round's QA agent, as
+            // for RecordPush (PF13).
+            let author = by.aref.is_some_and(|r| item.qa.case_author == Some(r));
+            let allowed = by.roles.contains(Role::QA) || by.roles.contains(Role::FM) || author;
             if !allowed {
                 return Err(RuleError::ActorNotAllowed {
                     role: primary(by.roles),

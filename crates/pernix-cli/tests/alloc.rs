@@ -661,7 +661,8 @@ fn watch_every_event_kind_decodes_without_allocations() {
         ],
     );
     r(h, &["item", "move", &x, "--to", "pr", "--pr", "7"]);
-    r(h, &["pr", "verdict", &x, "approved"]);
+    // `approved` waits for CI green (R2-12); `changes` gives the same `pr` event.
+    r(h, &["pr", "verdict", &x, "changes"]);
 
     // First frame of each kind, verbatim from the `--json` splice.
     let mut frames: Vec<(String, String)> = Vec::new();

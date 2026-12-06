@@ -79,7 +79,10 @@ fn system_blocks_and_actions() {
     assert_eq!(run(&["repo", "push", "r1", "off"]), "r1: push off\n");
     let v: Value = serde_json::from_str(&run(&["--json", "repo", "push", "r1", "on"])).unwrap();
     assert_eq!(v["push"], true);
-    assert_eq!(run(&["repo", "sync", "r1"]), "queued\n");
+    assert_eq!(
+        run(&["repo", "sync", "r1"]),
+        "r1: fetch queued; no open PR to read\n"
+    );
     assert_eq!(run(&["orca", "read-now"]), "queued\n");
     let status = run(&["daemon", "status"]);
     let health = status.lines().next().unwrap_or_default();
@@ -340,4 +343,32 @@ fn system_json_footprint() {
     assert!(f["rssBytes"].is_u64(), "{v}");
     assert_eq!(f["limits"]["cpuPpm"], 2000, "{f}");
     assert!(f["items"].is_u64() && f["coldScanMs"].is_u64(), "{f}");
+}
+
+/// R2-12 (PR #81 review F3): CI recorded green by the recorder (`System`, through `fake-gh`)
+/// lets the human run `pr grant-merge` and `pr verdict approved` through the binary.
+#[tokio::test(flavor = "current_thread")]
+async fn grant_merge_and_approve_after_recorded_green() {
+    use common::support::world::{agent, human, item};
+    use common::support::{CI_FIRST, ci_item, gh_ok};
+    let mut d = Daemon::new("cli-grant");
+    d.procs = Some(common::support::outside_peer());
+    let session = d.ci_world();
+    d.gh(&gh_ok("green.json", 0));
+    d.start();
+    let (h, a) = (human(&d, &session), agent(&d, "a1"));
+    let id = ci_item(&h, &a).await;
+    d.ci_advance(&h, CI_FIRST).await;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while item(&h, &id).await["pr"]["ci"] != "green" {
+        assert!(Instant::now() < deadline, "CI never recorded green");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let fakes = d.scratch.root.join("fakes");
+    std::fs::create_dir_all(&fakes).unwrap();
+    expect(&d, &fakes, &[], &["pr", "grant-merge", &id], 0);
+    expect(&d, &fakes, &[], &["pr", "verdict", &id, "approved"], 0);
+    let pr = item(&h, &id).await["pr"].clone();
+    assert_eq!(pr["verdict"], "approved", "{pr}");
+    assert!(pr["permission"].is_number(), "{pr}");
 }

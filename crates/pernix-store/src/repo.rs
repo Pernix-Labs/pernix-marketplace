@@ -518,6 +518,22 @@ impl Repo {
         item_io::check_md(item, &mut self.buf)
     }
 
+    /// Start of a new review range (R2-10): `from` when it is an ancestor of `to`, else the
+    /// merge-base of `to` with the default branch (`origin/HEAD`), as after a rebase. `from`
+    /// when git cannot tell (an object or `origin/HEAD` missing).
+    pub fn review_base(&self, from: GitSha, to: GitSha) -> GitSha {
+        let (f, t) = (from.to_string(), to.to_string());
+        let git = |args: &[&str]| self.git.run(GitOp::Merge, &self.paths.main, args);
+        let known = |s: &str| git(&["cat-file", "-e", &format!("{s}^{{commit}}")]).is_ok();
+        if !known(&f) || !known(&t) || git(&["merge-base", "--is-ancestor", &f, &t]).is_ok() {
+            return from;
+        }
+        git(&["merge-base", &t, "origin/HEAD"])
+            .ok()
+            .and_then(|o| GitSha::parse(text(&o).trim()).ok())
+            .unwrap_or(from)
+    }
+
     /// Media, size and lines recorded by `stage` for `hash`; `None` if unreadable.
     pub fn staged(&self, hash: &ContentHash) -> Result<Option<(MediaType, Staged)>, StoreError> {
         attach::staged(&self.staging(), hash)
