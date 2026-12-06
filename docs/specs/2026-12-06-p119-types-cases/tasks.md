@@ -131,7 +131,7 @@ Every task body below carries these lines:
   - Steps: `docs_dto`/`docs_model` shapes; `cases` storage; legacy Auto Approve; upload staging parse near `core.rs:2268`; prompt line; PROTOCOL bump in pernix-api.
   - Acceptance: listed tests green. One commit.
 
-- [ ] 11 P2: CLI — drop qa cases/case-review and PF10, test-cases doc kind, render --phase test-cases, PROTOCOL
+- [x] 11 P2: CLI — drop qa cases/case-review and PF10, test-cases doc kind, render --phase test-cases, PROTOCOL
   - Deps: 10
   - Files: P2:crates/pernix-cli/src/forms.rs, P2:crates/pernix-cli/src/build.rs, P2:crates/pernix-cli/src/run.rs, P2:crates/pernix-cli/src/svc.rs, P2:crates/pernix-cli/src/cli.rs, P2:crates/pernix-cli/src/conn.rs, P2:crates/pernix-cli/src/spec.rs, P2:crates/pernix-cli/tests/, P2:crates/pernix-model/src/text.rs, P2:crates/pernix-store/src/lines.rs
   - Paths: each Files entry is prefixed `P2:` only to tell PR worktrees apart for DAG validation. Strip the prefix: paths are relative to the P2 worktree root.

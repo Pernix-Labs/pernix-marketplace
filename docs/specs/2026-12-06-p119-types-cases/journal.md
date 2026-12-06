@@ -146,3 +146,9 @@ run: run_45cb1f4cf6ab
 - 2026-12-06T17:04:21Z note — coord 14 extra: web/src/docs/model.ts:256 kindsOf hide Test cases tab on a Task with needsQa false (R3.5)
 - 2026-12-06T17:07:11Z verdict — coord 10 APPROVE
 - 2026-12-06T17:11:54Z gate — ask gate_727937fc77f8 on task_c50c982b8c6b (status completed): P1 PR #87 verdict, Build 47671858242 green (attempt 2)
+- 2026-12-06T17:12:36Z note — P1 PR #87 merged as 62905afb (squash); P2 already running from P1 branch, coord 14 merges origin/main
+- 2026-12-06T17:37:06Z worker_done — coord 11, sha 2bcd6596, P2 CLI, PROTOCOL 8, QaCasePath removed; daemon tests commands.rs/reviews.rs left to coord 14
+- 2026-12-06T17:37:06Z verify-minted — coord 11 round 1, task task_0b9712827e85
+- 2026-12-06T17:37:10Z note — coord 14 extra: fix pernix-daemon tests commands.rs:748 (UploadDoc cases) and reviews.rs (Task fixtures approve test-cases; remove/port case-review tests); docs/model.ts kindsOf; coordinator Closeout 7 ca_handle wording
+- 2026-12-06T17:43:21Z verdict — coord 11 APPROVE
+- 2026-12-06T17:43:38Z note — coord 11 approved; coord 14 dispatched ctx_dd8ff34285d2 with merge of origin/main 62905afb + routed fixes
