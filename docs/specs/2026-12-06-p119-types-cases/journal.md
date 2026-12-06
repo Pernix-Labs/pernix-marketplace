@@ -145,3 +145,4 @@ run: run_45cb1f4cf6ab
 - 2026-12-06T17:04:21Z verdict — coord 12 APPROVE
 - 2026-12-06T17:04:21Z note — coord 14 extra: web/src/docs/model.ts:256 kindsOf hide Test cases tab on a Task with needsQa false (R3.5)
 - 2026-12-06T17:07:11Z verdict — coord 10 APPROVE
+- 2026-12-06T17:11:54Z gate — ask gate_727937fc77f8 on task_c50c982b8c6b (status completed): P1 PR #87 verdict, Build 47671858242 green (attempt 2)
