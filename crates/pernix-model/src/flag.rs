@@ -50,6 +50,8 @@ pub enum FlagReason {
     StartRequested,
     /// `waiting: foreman` while a DAG coord is escalated.
     DagCap,
+    /// `waiting: foreman` while a Spike report awaits acceptance.
+    SpikeReview,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

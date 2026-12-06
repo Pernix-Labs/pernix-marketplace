@@ -60,6 +60,7 @@ pub enum AttachmentKind {
     QaCases,
     QaCaseReview,
     QaRun,
+    SpikeReport,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

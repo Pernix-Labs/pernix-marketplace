@@ -126,7 +126,7 @@ pub enum RuleError {
     UnknownCase,
     /// Waiver for a case that passed (R10.7).
     CasePassed,
-    /// Spec-only command on a One-Off: doc commands, Auto Approve (R2.1).
+    /// Spec-only command on a Task or Spike: doc commands, Auto Approve (R2.1).
     SpecOnly {
         action: Action,
     },
@@ -136,6 +136,12 @@ pub enum RuleError {
     },
     /// Spec DAG refusal (spec-engine "Refusals and exit codes").
     Dag(Box<DagRefusal>),
+    /// Task-only command on a Spec or Spike: QA declaration (R4).
+    TaskOnly {
+        action: Action,
+    },
+    /// A Task's QA need changes only by declaration, and a Task never skips every stage (R4.4).
+    QaByDeclaration,
 }
 
 impl From<TextError> for RuleError {
@@ -246,6 +252,10 @@ impl fmt::Display for RuleError {
                 write!(f, "dispatch {dispatch} already has an assignment record")
             }
             Self::Dag(r) => r.fmt(f),
+            Self::TaskOnly { action } => write!(f, "{action:?} applies to Task items only"),
+            Self::QaByDeclaration => f.write_str(
+                "a Task's QA need is set by declaration and a Task cannot skip every stage: use a Spike",
+            ),
         }
     }
 }
@@ -318,6 +328,9 @@ pub enum Action {
     /// Appended after the main-era list (api-gaps R12 additive rule).
     RecordDispatch,
     RecordPr,
+    DeclareQa,
+    RecordSpikeReport,
+    AcceptSpike,
 }
 
 /// Field named by the lock table (R2.3).
@@ -338,10 +351,11 @@ pub enum Field {
     Skip(Stage),
     AutoApprove(DocKind),
     AutoMerge,
+    NeedsQa,
 }
 
 impl Field {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Type,
         Self::Project,
         Self::Repo,
@@ -359,6 +373,7 @@ impl Field {
         Self::AutoApprove(DocKind::Design),
         Self::AutoApprove(DocKind::Tasks),
         Self::AutoMerge,
+        Self::NeedsQa,
     ];
 }
 
@@ -436,7 +451,6 @@ pub enum Pre {
     CleanupDone,
     AssignmentEnded,
     AssignmentEndedDone,
-    AllStagesSkipped,
     SupersededBy,
     /// PR number given when a move enters PR (R11.1).
     PrRef,
@@ -448,10 +462,17 @@ pub enum Pre {
     MergeEdges,
     /// Spec: every non-removed DAG coord approved (T7, RG2).
     DagComplete,
+    /// Task: QA need declared (T5, R4).
+    QaDeclared,
+    /// Spike: report recorded (T15).
+    SpikeReport,
+    SpikeAccepted,
+    /// Spike: a follow-up relates to it, or acceptance gave a no-follow-up reason.
+    FollowUp,
 }
 
 impl Pre {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 39] = [
         Self::TitleValid,
         Self::DescriptionSet,
         Self::AgentSet,
@@ -479,7 +500,6 @@ impl Pre {
         Self::CleanupDone,
         Self::AssignmentEnded,
         Self::AssignmentEndedDone,
-        Self::AllStagesSkipped,
         Self::SupersededBy,
         Self::PrRef,
         Self::CiGreen,
@@ -488,6 +508,10 @@ impl Pre {
         Self::MergePermission,
         Self::MergeEdges,
         Self::DagComplete,
+        Self::QaDeclared,
+        Self::SpikeReport,
+        Self::SpikeAccepted,
+        Self::FollowUp,
     ];
 }
 
@@ -567,7 +591,6 @@ pub enum PreFailure {
     CleanupPending,
     AssignmentNotEnded,
     AssignmentNotDone,
-    StagesNotSkipped,
     SupersededByInvalid,
     PrRefMissing,
     CiNotGreen,
@@ -578,6 +601,10 @@ pub enum PreFailure {
         open: u16,
         total: u16,
     },
+    QaUndeclared,
+    SpikeReportMissing,
+    SpikeNotAccepted,
+    FollowUpMissing,
 }
 
 /// Every precondition of `row` with pass/fail (R5.7): passed = `checked` minus `failed`.

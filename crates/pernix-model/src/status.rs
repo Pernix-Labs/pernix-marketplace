@@ -77,8 +77,9 @@ impl StatusSet {
 #[serde(rename_all = "kebab-case")]
 #[repr(u8)]
 pub enum ItemType {
-    OneOff,
     Spec,
+    Task,
+    Spike,
 }
 
 /// Skippable stage, in stage order (R6).
@@ -165,6 +166,20 @@ mod tests {
         assert!(set.contains(Status::Draft) && set.contains(Status::Abandoned));
         assert!(!set.contains(Status::Pr));
         assert!(StatusSet::EMPTY.is_empty());
+    }
+
+    #[test]
+    fn item_type_kebab() {
+        for (t, w) in [
+            (ItemType::Spec, "\"spec\""),
+            (ItemType::Task, "\"task\""),
+            (ItemType::Spike, "\"spike\""),
+        ] {
+            assert_eq!(serde_json::to_string(&t).unwrap(), w);
+            assert_eq!(serde_json::from_str::<ItemType>(w).unwrap(), t);
+        }
+        assert!(serde_json::from_str::<ItemType>("\"one-off\"").is_err());
+        assert_eq!(size_of::<ItemType>(), 1);
     }
 
     #[test]

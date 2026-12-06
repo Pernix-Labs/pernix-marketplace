@@ -3,4 +3,4 @@
 /**
  * Item type. 1 B.
  */
-export type ItemType = "one-off" | "spec";
+export type ItemType = "spec" | "task" | "spike";
