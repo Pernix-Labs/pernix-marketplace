@@ -103,7 +103,7 @@ fn bind_and_join(d: &Daemon, fakes: &Path, want: &str) {
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             "Joined",
             "--project",

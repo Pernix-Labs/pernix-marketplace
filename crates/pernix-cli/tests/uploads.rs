@@ -66,23 +66,24 @@ impl T {
 
     fn create(&self, ty: &str) -> String {
         let desc = self.file("desc.md", b"d");
-        let v = self.json(
-            None,
-            &[
-                "item",
-                "create",
-                "--type",
-                ty,
-                "--title",
-                "Up",
-                "--project",
-                "proj",
-                "--repo",
-                "r1",
-                "--description-file",
-                &desc,
-            ],
-        );
+        let mut a = vec![
+            "item",
+            "create",
+            "--type",
+            ty,
+            "--title",
+            "Up",
+            "--project",
+            "proj",
+            "--repo",
+            "r1",
+            "--description-file",
+            &desc,
+        ];
+        if ty == "task" {
+            a.extend(["--qa", "yes"]);
+        }
+        let v = self.json(None, &a);
         v["item"].as_str().unwrap().to_owned()
     }
 
@@ -113,7 +114,7 @@ fn attachment<'v>(item: &'v Value, name: &str) -> &'v Value {
 #[test]
 fn caps_magic_bytes_svg_and_post_images() {
     let t = T::new("cli-uploads", &[]);
-    let x = t.create("one-off");
+    let x = t.create("task");
 
     // At the limit: staged. One byte over: too-large before any byte is sent, nothing staged.
     for (name, head, limit) in [
@@ -217,8 +218,8 @@ fn doc_review_and_qa_reports_upload_first() {
     assert_eq!(a["lines"], 2);
     assert_eq!(v["itemView"]["docs"][0]["current"], a["id"]);
 
-    // One-off through Code Review into QA, reports uploaded by each record command.
-    let x = t.create("one-off");
+    // Task through Code Review into QA, reports uploaded by each record command.
+    let x = t.create("task");
     t.json(
         None,
         &[
@@ -294,7 +295,7 @@ fn doc_review_and_qa_reports_upload_first() {
 #[test]
 fn refused_command_after_upload_names_the_staged_hash() {
     let t = T::new("cli-staged-report", &[]);
-    let x = t.create("one-off");
+    let x = t.create("task");
     let report = t.file("r.md", b"report\n");
     let o = pernix(
         &t.d,

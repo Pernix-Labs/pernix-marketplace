@@ -491,7 +491,7 @@ pub fn store_core(
     let mut ids = Vec::with_capacity(items);
     for i in 0..items {
         let c = CreateItem {
-            ty: ItemType::OneOff,
+            ty: ItemType::Task,
             status: Status::Draft,
             title: format!("Item {i}: board fixture").into(),
             description: "lorem ipsum dolor sit amet ".repeat(5 + i % 40).into(),
@@ -507,6 +507,7 @@ pub fn store_core(
             deps: None,
             skips: None,
             skips_reason: None,
+            needs_qa: None,
         };
         let key = parse_idem_key(&format!("c{i}")).expect("key");
         ids.push(

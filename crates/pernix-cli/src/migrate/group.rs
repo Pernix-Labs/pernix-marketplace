@@ -427,7 +427,7 @@ pub fn group(
                 source: own.as_str().into(),
                 also: Box::new([]),
                 origin: format!("{}:{}", registry::PATH, first.line).into(),
-                ty: ItemType::OneOff,
+                ty: ItemType::Task,
                 created_status: Status::Planned,
                 status,
                 human_go: true,

@@ -62,21 +62,22 @@ impl Walk<'_> {
     }
 
     fn create(&mut self, ty: &str, title: &str) -> String {
-        let v = self.ok(
-            None,
-            &[
-                "item",
-                "create",
-                "--type",
-                ty,
-                "--title",
-                title,
-                "--project",
-                "proj",
-                "--repo",
-                "r1",
-            ],
-        );
+        let mut a = vec![
+            "item",
+            "create",
+            "--type",
+            ty,
+            "--title",
+            title,
+            "--project",
+            "proj",
+            "--repo",
+            "r1",
+        ];
+        if ty == "task" {
+            a.extend(["--qa", "yes"]);
+        }
+        let v = self.ok(None, &a);
         v["item"].as_str().expect("item id").to_owned()
     }
 }
@@ -105,8 +106,8 @@ fn every_form_happy_path_and_rejection() {
     let h = None;
     let (a, b, c, q) = (Some(A), Some(B), Some(C), Some(D));
 
-    let x = w.create("one-off", "Walk");
-    let y = w.create("one-off", "Follow-up");
+    let x = w.create("task", "Walk");
+    let y = w.create("task", "Follow-up");
 
     // Deps, skips and reason set in the create request (R13.7).
     let x_merge = format!("{x}:merge");
@@ -116,7 +117,7 @@ fn every_form_happy_path_and_rejection() {
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             "Gated",
             "--project",
@@ -127,8 +128,8 @@ fn every_form_happy_path_and_rejection() {
             &y,
             "--dep",
             &x_merge,
-            "--skip",
-            "qa",
+            "--qa",
+            "no",
             "--skip",
             "pr",
             "--skip-reason",
@@ -164,7 +165,9 @@ fn every_form_happy_path_and_rejection() {
     w.ok(h, &["item", "edit", &x, "--description-file", &desc]);
     w.ok(h, &["item", "edit", &x, "--effort", "high"]);
     w.ok(h, &["item", "edit", &x, "--type", "spec"]);
-    w.ok(h, &["item", "edit", &x, "--type", "one-off"]);
+    w.ok(h, &["item", "edit", &x, "--type", "task"]);
+    // A retype clears the QA declaration.
+    w.ok(h, &["item", "qa", &x, "yes"]);
     w.ok(
         h,
         &[
@@ -175,8 +178,9 @@ fn every_form_happy_path_and_rejection() {
     w.ok(h, &["item", "dep", "rm", &x, &y]);
     w.ok(
         h,
-        &["item", "skips", &y, "--skip", "qa", "--reason", "no cases"],
+        &["item", "skips", &y, "--skip", "pr", "--reason", "no PR"],
     );
+    w.ok(h, &["item", "qa", &y, "no"]);
     w.ok(h, &["item", "ruling", &x, "--quote", "ship it"]);
 
     // Threads.
@@ -383,6 +387,48 @@ fn every_form_happy_path_and_rejection() {
         ],
     );
 
+    // Spike: started, report recorded by the assignee, accepted by the human.
+    let sp = w.create("spike", "Research");
+    w.ok(
+        h,
+        &[
+            "item", "edit", &sp, "--agent", "claude", "--model", "opus-5.5",
+        ],
+    );
+    w.ok(h, &["item", "edit", &sp, "--description-file", &desc]);
+    w.ok(h, &["item", "move", &sp, "--to", "planned"]);
+    w.ok(
+        h,
+        &[
+            "item",
+            "start",
+            &sp,
+            "--dispatch",
+            "ctx_00000000000c",
+            "--task",
+            "task_00000000000c",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+        ],
+    );
+    let found = w.file("spike.md", b"found\n");
+    let v = w.ok(a, &["spike", "report", &sp, &found]);
+    assert!(v["itemView"]["spike"]["report"].is_string(), "{v}");
+    let v = w.ok(
+        h,
+        &["spike", "accept", &sp, "--no-follow-up", "nothing left"],
+    );
+    assert_eq!(
+        v["itemView"]["spike"]["accepted"]["noFollowUp"], "nothing left",
+        "{v}"
+    );
+
     // Every CmdTag form ran (tags from the FORMS table, `item edit` once per group).
     let mut seen: Vec<String> = w
         .done
@@ -403,7 +449,7 @@ fn every_form_happy_path_and_rejection() {
     }
 
     // One rejection per mutating form: an Abandoned item refuses everything.
-    let z = w.create("one-off", "Gone");
+    let z = w.create("task", "Gone");
     w.ok(
         h,
         &[
@@ -416,7 +462,7 @@ fn every_form_happy_path_and_rejection() {
             "dropped",
         ],
     );
-    let ids = [x.as_str(), y.as_str(), s.as_str()];
+    let ids = [x.as_str(), y.as_str(), s.as_str(), sp.as_str()];
     for (env, args) in w.done.iter().filter(|(_, a)| a[1] != "create") {
         let a: Vec<&str> = args
             .iter()
@@ -645,7 +691,7 @@ fn same_key_replays_without_a_new_event() {
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             "T",
             "--project",
@@ -687,7 +733,7 @@ fn composite_rerun_replays_the_done_prefix() {
         "item",
         "create",
         "--type",
-        "one-off",
+        "task",
         "--title",
         "Composite",
         "--project",
@@ -790,7 +836,7 @@ fn stalled_body_through_the_binary() {
                         buf.drain(..i + 4);
                         n += 1;
                         let reply = if n == 1 {
-                            let b = br#"{"app":"pernix","version":"0","protocol":5,"pid":1,"boot":"7","ui":"ok"}"#;
+                            let b = br#"{"app":"pernix","version":"0","protocol":6,"pid":1,"boot":"7","ui":"ok"}"#;
                             [format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n", b.len()).into_bytes(), b.to_vec()].concat()
                         } else {
                             [b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 4096\r\n\r\n".to_vec(), vec![b'x'; 2048]].concat()
@@ -857,7 +903,7 @@ fn thread_open_title_flag_and_show_line() {
         "item",
         "create",
         "--type",
-        "one-off",
+        "task",
         "--title",
         "T",
         "--project",
@@ -918,7 +964,7 @@ fn thread_read_command_and_unread_show_line() {
         n: 0,
         done: Vec::new(),
     };
-    let x = w.create("one-off", "Reads");
+    let x = w.create("task", "Reads");
     // Past the read baseline (daemon start on a frozen clock).
     d.clock.advance(1_000);
     let t = w.ok(Some(A), &["thread", "open", &x, "--body", "question"]);
@@ -980,7 +1026,7 @@ fn review_record_findings_flag() {
         done: Vec::new(),
     };
     let (a, b) = (Some(A), Some(B));
-    let x = w.create("one-off", "Findings");
+    let x = w.create("task", "Findings");
     let desc = w.file("desc.md", b"d");
     w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
     w.ok(
@@ -1058,7 +1104,7 @@ fn item_show_prints_cap() {
         n: 0,
         done: Vec::new(),
     };
-    let x = w.create("one-off", "Cap");
+    let x = w.create("task", "Cap");
     let text = expect(&d, &fakes, &[], &["item", "show", &x], 0);
     // `pernix_rules::ROUND_CAP`; pernix-rules is not a dependency of this crate.
     for head in ["Review  ", "QA  "] {
@@ -1082,7 +1128,7 @@ fn qa_case_review_case_flag() {
         done: Vec::new(),
     };
     let (a, b, c, q) = (Some(A), Some(B), Some(C), Some(D));
-    let x = w.create("one-off", "Cases");
+    let x = w.create("task", "Cases");
     let desc = w.file("desc.md", b"d");
     w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
     w.ok(
@@ -1196,7 +1242,7 @@ fn item_show_json_equals_http() {
         done: Vec::new(),
     };
     let (a, b, c, q) = (Some(A), Some(B), Some(C), Some(D));
-    let x = w.create("one-off", "Parity");
+    let x = w.create("task", "Parity");
     let desc = w.file("desc.md", b"d");
     w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
     w.ok(
@@ -1348,12 +1394,12 @@ fn walk<'a>(d: &'a Daemon, fakes: &'a Path) -> Walk<'a> {
 }
 
 /// R7.3, R9.9: `--auto-merge` bare = on (also before another flag), `on|off` explicit, absent =
-/// unset, Spec and One-Off.
+/// unset, Spec and Task.
 #[test]
 fn create_auto_merge_bare_on_off_absent() {
     let (d, fakes) = world("cli-am-create", &[]);
     let mut w = walk(&d, &fakes);
-    for ty in ["spec", "one-off"] {
+    for ty in ["spec", "task"] {
         let base = [
             "item",
             "create",
@@ -1407,12 +1453,12 @@ fn create_auto_merge_cases(d: &Daemon, fakes: &Path, w: &mut Walk<'_>, base: &[&
     expect(d, fakes, &[], &bad, 2);
 }
 
-/// R7.2, R9.9: `item auto-merge <id> on|off|default` stores on, off and unset, Spec and One-Off.
+/// R7.2, R9.9: `item auto-merge <id> on|off|default` stores on, off and unset, Spec and Task.
 #[test]
 fn item_auto_merge_tri_state() {
     let (d, fakes) = world("cli-am-item", &[]);
     let mut w = walk(&d, &fakes);
-    for ty in ["spec", "one-off"] {
+    for ty in ["spec", "task"] {
         let s = w.create(ty, "Tri");
         for (arg, want, op) in [
             ("on", true, r#"{"from":null,"to":true}"#),
@@ -1498,7 +1544,7 @@ fn create_auto_approve_value_none_absent() {
 fn edit_type_to_spec_stores_unset() {
     let (d, fakes) = world("cli-aa-retype", &[]);
     let mut w = walk(&d, &fakes);
-    let x = w.create("one-off", "Retype");
+    let x = w.create("task", "Retype");
     let v = w.ok(None, &["item", "edit", &x, "--type", "spec"]);
     assert_eq!(
         v["itemView"]["autoApprove"],
@@ -1547,7 +1593,7 @@ fn item_auto_approve_set_none_default() {
 fn item_show_json_pushed_at() {
     let (d, fakes) = world("cli-pushed-at", &[A]);
     let mut w = walk(&d, &fakes);
-    let x = w.create("one-off", "Pushed");
+    let x = w.create("task", "Pushed");
     let desc = w.file("desc.md", b"Push it.\n");
     w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
     w.ok(

@@ -550,7 +550,7 @@ fn history_marks_migrated() {
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             "Native",
             "--project",
@@ -1186,7 +1186,7 @@ async fn migrate_route_human_only() {
     use serde_json::json;
     let (mut d, _fakes, _main) = guarded_world("mig-human-only");
     let item = json!({
-        "source": "cand:a", "also": [], "origin": "plan.md:1", "ty": "one-off",
+        "source": "cand:a", "also": [], "origin": "plan.md:1", "ty": "task",
         "createdStatus": "draft", "status": "draft", "humanGo": false, "assignee": "none",
         "title": "Candidate", "description": "d", "outcome": null, "created": null,
         "ended": null, "docs": [null, null, null], "files": [],

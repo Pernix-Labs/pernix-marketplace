@@ -504,7 +504,7 @@ pub fn receipt_fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// The `worker-start` argv (D2) the CLI sends for a planned one-off `id` titled `title`
+/// The `worker-start` argv (D2) the CLI sends for a planned Task `id` titled `title`
 /// (claude, opus-5.5, effort high, caller `00` outside the item's repo: `new-top-level`).
 pub fn worker_argv(id: &str, title: &str, repo: &Path, n: u32) -> String {
     worker_argv_with(id, title, repo, n, Some("opus-5.5"), Some("high"))
@@ -551,7 +551,7 @@ pub fn orca_starts(orca: &Path) -> Vec<(String, String, String)> {
         .collect()
 }
 
-/// Human creates a Planned one-off (claude, opus-5.5, effort high); returns its id.
+/// Human creates a Planned Task (claude, opus-5.5, effort high); returns its id.
 pub fn planned(d: &Daemon, fakes: &Path, title: &str) -> String {
     planned_with(d, fakes, title, "opus-5.5", "high")
 }
@@ -568,7 +568,7 @@ pub fn planned_with(d: &Daemon, fakes: &Path, title: &str, model: &str, effort: 
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             title,
             "--project",
@@ -577,6 +577,8 @@ pub fn planned_with(d: &Daemon, fakes: &Path, title: &str, model: &str, effort: 
             "r1",
             "--status",
             "planned",
+            "--qa",
+            "yes",
             "--agent",
             "claude",
             "--model",

@@ -132,6 +132,23 @@ pub fn on_off(s: &str) -> Result<bool, String> {
     }
 }
 
+/// `yes` or `no`.
+pub fn yes_no(s: &str) -> Result<bool, String> {
+    match s {
+        "yes" => Ok(true),
+        "no" => Ok(false),
+        _ => Err("expected yes or no".into()),
+    }
+}
+
+/// `spec`, `task` or `spike`; the removed `one-off` names its successors.
+pub fn item_type(s: &str) -> Result<ItemType, String> {
+    match s {
+        "one-off" => Err("one-off is now task or spike".into()),
+        _ => de(s),
+    }
+}
+
 /// `on`, `off` or `default` (None).
 pub fn on_off_default(s: &str) -> Result<Tri, String> {
     match s {
@@ -190,6 +207,9 @@ pub enum Cmd {
     /// QA records.
     #[command(subcommand)]
     Qa(Qa),
+    /// Spike report and acceptance.
+    #[command(subcommand)]
+    Spike(Spike),
     /// PR records and merge permission.
     #[command(subcommand)]
     Pr(Pr),
@@ -503,7 +523,7 @@ pub enum LimitSet {
 
 #[derive(Debug, Subcommand)]
 pub enum Settings {
-    /// Auto Merge default of Spec and One-Off items set to Use default; on or off sets it (human only).
+    /// Auto Merge default of Spec and Task items set to Use default; on or off sets it (human only).
     /// GET|PUT /api/settings/auto-merge
     AutoMerge {
         #[arg(value_parser = on_off)]
@@ -549,6 +569,8 @@ pub enum Item {
     Dep(Dep),
     /// Stage skips. POST /api/items/{id}/commands
     Skips(SkipsArgs),
+    /// Declare whether a Task needs QA. POST /api/items/{id}/commands
+    Qa(ItemQa),
     /// Auto Approve set (`requirements,design,tasks`, `none` or `default`). POST /api/items/{id}/commands
     AutoApprove(AutoApprove),
     /// Auto merge: on, off or default. POST /api/items/{id}/commands
@@ -587,7 +609,8 @@ pub enum Item {
 
 #[derive(Debug, Args)]
 pub struct Create {
-    #[arg(long = "type", value_parser = de::<ItemType>)]
+    /// `spec`, `task` or `spike`.
+    #[arg(long = "type", value_parser = item_type)]
     pub ty: ItemType,
     #[arg(long)]
     pub title: String,
@@ -629,6 +652,9 @@ pub struct Create {
     pub skip: Vec<Stage>,
     #[arg(long)]
     pub skip_reason: Option<String>,
+    /// Task only: `yes` (QA runs) or `no`; absent = undeclared.
+    #[arg(long, value_parser = yes_no)]
+    pub qa: Option<bool>,
 }
 
 #[derive(Debug, Args)]
@@ -748,7 +774,8 @@ pub struct Edit {
     pub model: Option<OrNone<ModelName>>,
     #[arg(long, value_parser = or_none::<Effort>)]
     pub effort: Option<OrNone<Effort>>,
-    #[arg(long = "type", value_parser = de::<ItemType>)]
+    /// `spec`, `task` or `spike`.
+    #[arg(long = "type", value_parser = item_type)]
     pub ty: Option<ItemType>,
 }
 
@@ -787,6 +814,15 @@ pub struct SkipsArgs {
     pub skip: Skips,
     #[arg(long)]
     pub reason: String,
+}
+
+#[derive(Debug, Args)]
+pub struct ItemQa {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// `yes` or `no`.
+    #[arg(value_parser = yes_no, action = clap::ArgAction::Set)]
+    pub needs: bool,
 }
 
 #[derive(Debug, Args)]
@@ -1098,6 +1134,30 @@ pub struct ReviewRecord {
     /// Finding count of this round (0-65535).
     #[arg(long)]
     pub findings: Option<u16>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Spike {
+    /// Upload the report and record it. POST /api/items/{id}/commands
+    Report(SpikeReport),
+    /// Accept the report (foreman or human). POST /api/items/{id}/commands
+    Accept(SpikeAccept),
+}
+
+#[derive(Debug, Args)]
+pub struct SpikeReport {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub struct SpikeAccept {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// Why no follow-up item is created.
+    #[arg(long)]
+    pub no_follow_up: Option<String>,
 }
 
 #[derive(Debug, Args)]

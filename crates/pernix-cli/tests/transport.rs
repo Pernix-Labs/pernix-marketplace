@@ -427,13 +427,13 @@ fn protocol_mismatch_exits_4_and_sends_nothing_after_healthz() {
     assert_eq!(*c.seen.lock().unwrap(), ["GET /healthz HTTP/1.1"]);
 }
 
-/// auto-approve-default R11.1: a protocol 5 CLI refuses a protocol 4 daemon with the clear line.
+/// auto-approve-default R11.1: a protocol 6 CLI refuses a protocol 4 daemon with the clear line.
 #[test]
 fn protocol_4_daemon_refused() {
     let c = case(Some(Mode::Protocol4));
     let r = run(&c, Some("k-1"), None);
     assert_eq!(r.code, Some(4), "{}", r.stderr);
-    assert_eq!(r.stderr, "protocol mismatch: pernix 5, pernixd 4\n");
+    assert_eq!(r.stderr, "protocol mismatch: pernix 6, pernixd 4\n");
     assert_eq!(*c.seen.lock().unwrap(), ["GET /healthz HTTP/1.1"]);
 }
 
@@ -548,7 +548,7 @@ fn lost_after_create_names_the_created_id_on_one_line() {
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             "Lost",
             "--project",
