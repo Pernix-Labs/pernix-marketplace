@@ -1097,6 +1097,17 @@ impl Core {
                 }
             }
         }
+        // R2-12: an approval refused for CI not green reads CI now, so a stale pending clears.
+        if let Err(RuleError::Preconditions(r)) = &result
+            && r.primary == pernix_model::PreFailure::CiNotGreen
+            && matches!(
+                cmd.kind,
+                pernix_model::CommandKind::RecordVerdict { .. }
+                    | pernix_model::CommandKind::GrantMerge
+            )
+        {
+            self.ci.poke(now, |i, _| i == id);
+        }
         let applied = result.map_err(CoreError::Rule)?;
         if applied.replayed {
             let range = usize::try_from(applied.first_seq.saturating_sub(1)).unwrap_or(0)
@@ -3149,6 +3160,12 @@ impl Core {
     /// The `pernix-ci` lane is gone: no more rounds, status shows bad-output with no next.
     pub fn ci_off(&mut self) {
         self.ci.off();
+    }
+
+    /// `repo sync` (PF26): every PR/CI poll of slot `ix` is due now; how many.
+    pub fn ci_read_now(&mut self, ix: SlotIx) -> u32 {
+        let now = self.cfg.clock.now();
+        self.ci.poke(now, |_, t| t.slot == ix)
     }
 
     /// Recorder status of slot `ix`; `None` when it has no eligible item (R5.2).

@@ -231,7 +231,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 
 1. WHEN the item enters PR THEN it SHALL record PR number and head SHA, with `ci: pending`, `conflict: false`, `verdict: pending`, `merge: pending`, `cleanup: pending`.
 2. WHEN SYS records CI THEN `ci` SHALL be `pending | green | red(own | infra | flake)` for a head SHA. A new head SHA SHALL reset `ci` to pending.
-3. WHEN FM or H records a verdict THEN `verdict` SHALL be `changes | approved`. Verdict `approved` and H's merge permission SHALL be refused (`Preconditions`, T14, `ci-not-green`) unless `ci` is green for the item's current head (amended 2026-12-06, v0.0.6 e2e R2-12).
+3. WHEN FM or H records a verdict THEN `verdict` SHALL be `changes | approved`. Verdict `approved` and H's merge permission SHALL be refused (`Preconditions`, T14, `ci-not-green`) unless `ci` is green for the item's current head; the engine then reads CI for the item at once (ci-recorder NG9 as amended) (amended 2026-12-06, v0.0.6 e2e R2-12). → `pernix-engine/tests/ci.rs::approval_needs_green_ci_and_reads_it_now`
 4. WHEN H grants merge permission THEN it SHALL be recorded; H MAY revoke it before merge. Each is a history event.
 5. WHEN merge readiness is queried THEN it SHALL be true only if ci green, no conflict, verdict approved, permission (Auto Merge on or H granted), no unresolved `merge` edge.
 6. WHEN SYS records merged with SHA THEN `merge` SHALL be `merged` (a fact: never rejected on a PR item; on a terminal item R18.1 applies).

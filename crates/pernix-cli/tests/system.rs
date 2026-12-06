@@ -79,7 +79,10 @@ fn system_blocks_and_actions() {
     assert_eq!(run(&["repo", "push", "r1", "off"]), "r1: push off\n");
     let v: Value = serde_json::from_str(&run(&["--json", "repo", "push", "r1", "on"])).unwrap();
     assert_eq!(v["push"], true);
-    assert_eq!(run(&["repo", "sync", "r1"]), "queued\n");
+    assert_eq!(
+        run(&["repo", "sync", "r1"]),
+        "r1: fetch queued; no open PR to read\n"
+    );
     assert_eq!(run(&["orca", "read-now"]), "queued\n");
     let status = run(&["daemon", "status"]);
     let health = status.lines().next().unwrap_or_default();

@@ -910,3 +910,34 @@ fn conflicting_pr_recorded_and_flagged() {
     assert!(!conflict(&core));
     assert!(!flagged(&core));
 }
+
+/// R2-12 (model-rules R11.3): verdict `approved` and merge permission wait for CI green on the
+/// current head; the refusal makes a CI read due now, and its green lets both through.
+#[test]
+fn approval_needs_green_ci_and_reads_it_now() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let approve = json!({"kind": "record-verdict", "verdict": "approved"});
+    let grant = json!({"kind": "grant-merge"});
+    assert!(core.ci_due() > Some(w.now()));
+    let e = try_cmd(&mut core, id, "v1", &foreman(), approve.clone()).unwrap_err();
+    assert!(e.contains("CiNotGreen"), "{e}");
+    assert_eq!(core.ci_due(), Some(w.now()), "the refusal reads CI now");
+    let e = try_cmd(&mut core, id, "g1", &Actor::Human, grant.clone()).unwrap_err();
+    assert!(e.contains("CiNotGreen"), "{e}");
+    let changes = json!({"kind": "record-verdict", "verdict": "changes"});
+    try_cmd(&mut core, id, "v0", &foreman(), changes).unwrap();
+    w.poll(&mut core, Ok(body(HEAD, &[PASS])));
+    try_cmd(&mut core, id, "v2", &foreman(), approve).unwrap();
+    try_cmd(&mut core, id, "g2", &Actor::Human, grant).unwrap();
+}
+
+/// PF26: `repo sync` makes every PR/CI read of the repo due now.
+#[test]
+fn repo_sync_reads_ci_now() {
+    let w = World::new();
+    let (mut core, _) = w.pr(Some("github.com/o/r"));
+    assert!(core.ci_due() > Some(w.now()));
+    assert_eq!(core.ci_read_now(0), 1);
+    assert_eq!(core.ci_due(), Some(w.now()));
+}

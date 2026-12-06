@@ -52,7 +52,7 @@ Contracts built on: model-rules (`pr.rs` RecordCi, `table.rs` `live_pr`, `assign
 - **NG6.** Items of foreign logins (colleagues). Store refuses those writes (`NotOwnItem`); their daemon records them.
 - **NG7.** Webhooks or any inbound listener. Listeners stay loopback.
 - **NG8.** New credential store, token file, token env config, keychain access by the daemon itself.
-- **NG9.** Manual "poll now" route or CLI command. Recorder retries on its own (R4). Add later if asked.
+- **NG9.** Manual "poll now" route or CLI command. Recorder retries on its own (R4). Add later if asked. Amended 2026-12-06 (v0.0.6 e2e PF26, R2-12): `POST /api/repos/sync` (`pernix repo sync`) makes the repo's polls due now and answers `{synced, ciReads}`, printed as `<repo>: fetch queued; PR/CI read queued for <n> item(s)`; a verdict `approved` or merge permission refused for CI not green makes that item's poll due now. The read still runs off the request path (R6.2). → `pernix-engine/tests/ci.rs::repo_sync_reads_ci_now`, `::approval_needs_green_ci_and_reads_it_now`, `pernix-cli/tests/commands.rs`
 - **NG10.** `BoardEntry` skips (foreman candidate 2026-11-25). Not in goal; coordinator may add.
 - **NG11.** Persisted recorder state. In memory only; restart re-polls.
 

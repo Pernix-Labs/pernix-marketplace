@@ -165,6 +165,22 @@ impl Recorder {
         self.plan();
     }
 
+    /// Live polls `pick` selects are due now: an on-demand read (`repo sync`, PF26; an approval
+    /// refused for CI not green, R2-12). Returns how many.
+    pub fn poke(&mut self, now: Millis, pick: impl Fn(ItemId, &Target) -> bool) -> u32 {
+        let mut n = 0;
+        for (id, p) in &mut self.polls {
+            if p.live() && pick(*id, &p.t) {
+                p.due = p.due.min(now);
+                n += 1;
+            }
+        }
+        if n > 0 {
+            self.plan();
+        }
+        n
+    }
+
     /// Roots changed: a remote may now be GitHub.
     pub fn roots_changed(&mut self) {
         self.polls.values_mut().for_each(|p| p.skip_repo = false);

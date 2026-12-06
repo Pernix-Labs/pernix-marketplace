@@ -10,8 +10,8 @@ use pernix_model::wire::{
     ActorView, AgentMatrixView, Applied, AssigneeView, AutoApproveDefault, AutoMergeDefault, Board,
     Error, ErrorDetail, EventDetail, Health, InProgressView, ItemPath, ItemView, LoginBound,
     MatrixSource, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered, RepoState,
-    Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken, Staged, SystemStatus,
-    ThreadStateView, VerifyReason,
+    RepoSynced, Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken, Staged,
+    SystemStatus, ThreadStateView, VerifyReason,
 };
 use pernix_model::{Channel, Effort, FlagSet, ItemId, Millis, Op, RuleError};
 use serde::{Deserialize, Serialize};
@@ -307,6 +307,13 @@ fn other(out: &mut dyn Write, v: &Value) -> Result<(), Local> {
             );
         }
         l
+    } else if v.get("synced").is_some() {
+        let r: RepoSynced<'_> = decode(v)?;
+        let ci = match r.ci_reads {
+            0 => "no open PR to read".to_owned(),
+            n => format!("PR/CI read queued for {n} item(s)"),
+        };
+        format!("{}: fetch queued; {ci}", r.synced)
     } else if v.get("ownLogins").is_some() {
         let l: OwnLogins<'_> = decode(v)?;
         format!("own logins: {}", l.own_logins.join(", "))

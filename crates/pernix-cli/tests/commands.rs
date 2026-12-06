@@ -11,7 +11,7 @@ use common::support::world::{handle, human, ok, one_repo, seed_session};
 use common::{claim_env, env_ref, expect, pernix, world};
 use pernix_model::wire::{
     Applied, Board, ItemPath, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, ReadMark,
-    Rendered, Revoked, SessionToken, Staged, SystemStatus,
+    Rendered, RepoSynced, Revoked, SessionToken, Staged, SystemStatus,
 };
 use serde_json::Value;
 
@@ -576,8 +576,12 @@ fn route_forms(d: &Daemon, fakes: &Path, w: &Walk<'_>, x: &str) {
     roundtrip!(PushPolicy<'_>, json(&["repo", "push", "r1", "off"]));
     assert_eq!(ok(&["repo", "push", "r1", "on"]), "r1: push on\n");
     fail(&["repo", "push", "nope", "on"], 16);
-    assert_eq!(json(&["repo", "sync", "r1"]), "\n");
-    assert_eq!(ok(&["repo", "sync", "r1"]), "queued\n");
+    // PF26: sync says what it did, the fetch and the PR/CI reads it made due.
+    roundtrip!(RepoSynced<'_>, json(&["repo", "sync", "r1"]));
+    assert_eq!(
+        ok(&["repo", "sync", "r1"]),
+        "r1: fetch queued; no open PR to read\n"
+    );
     fail(&["repo", "sync", "nope"], 16);
     assert_eq!(ok(&["orca", "read-now"]), "queued\n");
 
