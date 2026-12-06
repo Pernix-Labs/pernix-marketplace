@@ -386,6 +386,14 @@ const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
             "} } | \"report-missing\" | \"verdict-not-changes-requested\" | \"verdict-not-pass\" | \"no-code-fail\" | \"code-review-skipped\" | \"head-unchanged\" | \"cases-not-reviewed\" | \"run-not-on-head\" | \"case-not-passed\" | \"reason-required\" | \"not-merged\" | \"cleanup-pending\" | \"assignment-not-ended\" | \"assignment-not-done\" | \"superseded-by-invalid\" | \"pr-ref-missing\" | \"ci-not-green\" | \"conflict\" | \"verdict-not-approved\" | \"merge-permission-missing\";",
         ),
     ),
+    // p119 R6.2: `TextField::QaCasePath` is removed with `check_qa_case_path`.
+    (
+        "TextField.ts",
+        "export type TextField = \"title\" | \"reason\" | \"quote\" | \"body\" | \"branch\" | \"worktree-path\" | \"qa-case-path\" | \"file-name\" | \"handle\" | \"agent-name\" | \"model-name\" | \"dispatch-id\" | \"task-id\" | \"repo-key\" | \"project-key\" | \"idem-key\" | \"git-sha\" | \"content-hash\";",
+        Some(
+            "export type TextField = \"title\" | \"reason\" | \"quote\" | \"body\" | \"branch\" | \"worktree-path\" | \"file-name\" | \"handle\" | \"agent-name\" | \"model-name\" | \"dispatch-id\" | \"task-id\" | \"repo-key\" | \"project-key\" | \"idem-key\" | \"git-sha\" | \"content-hash\";",
+        ),
+    ),
     // p119 R5.7: `RecordQaCases` and `RecordCaseReview` are removed (tags, actions, commands).
     (
         "Action.ts",

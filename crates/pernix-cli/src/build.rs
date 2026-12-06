@@ -9,8 +9,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use pernix_model::text::{
-    TextError, check_body, check_branch, check_file_name, check_qa_case_path, check_quote,
-    check_reason, check_title, check_worktree_path, parse_idem_key,
+    TextError, check_body, check_branch, check_file_name, check_quote, check_reason, check_title,
+    check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
     LoginRequest, LoginsRequest, MarkRead, PushPolicyRequest, RenderRequest, RepoRequest,
@@ -18,10 +18,9 @@ use pernix_model::wire::{
     StartReceipt,
 };
 use pernix_model::{
-    AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CaseReview, CommandKind,
-    ContentHash, CreateItem, DagCommand, DocKind, IdemKey, ItemId, MediaType, MoveArgs,
-    NewAttachment, NewPost, RestartArgs, Skips, StartArgs, StartAssignee, Status, TextField,
-    ThreadId, Verdict, Via, Waiver,
+    AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
+    CreateItem, DagCommand, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost,
+    RestartArgs, Skips, StartArgs, StartAssignee, Status, TextField, ThreadId, Via, Waiver,
 };
 use serde::Serialize;
 
@@ -152,9 +151,6 @@ pub struct Plan {
     pub browser: bool,
     /// Human formatter of the final response.
     pub shape: Shape,
-    /// `qa cases --path`: each path must be in the item's pushed head (PF10), checked after
-    /// the item read with `git cat-file` in the current directory.
-    pub cases_at_head: Box<[Box<str>]>,
 }
 
 impl Plan {
@@ -197,7 +193,6 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         output: None,
         browser: false,
         shape: Shape::Applied,
-        cases_at_head: Box::new([]),
     };
     match cmd {
         Cmd::Item(i) => item(&mut p, i, global)?,
@@ -1022,7 +1017,11 @@ fn doc(p: &mut Plan, d: &cli::Doc) -> Result<(), Usage> {
     match d {
         D::Upload(u) => {
             let (file, f) = staged(p, Ref::Id(u.id), &u.path, false, "/file")?;
-            let kind = CommandKind::UploadDoc { doc: u.doc, file };
+            let kind = CommandKind::UploadDoc {
+                doc: u.doc,
+                file,
+                cases: None,
+            };
             p.steps.push(command(u.id, &kind, vec![f]));
         }
         D::Submit(s) => {
@@ -1072,33 +1071,6 @@ fn doc(p: &mut Plan, d: &cli::Doc) -> Result<(), Usage> {
 fn qa(p: &mut Plan, q: &cli::Qa) -> Result<(), Usage> {
     use cli::Qa as Q;
     match q {
-        Q::Cases(c) => {
-            let paths: Box<[Box<str>]> = c
-                .paths
-                .iter()
-                .map(|s| check("--path", check_qa_case_path, s).map(Into::into))
-                .collect::<Result<_, _>>()?;
-            p.steps
-                .push(Step::Read(Route::new(forms::ITEM, Some(Ref::Id(c.id)))));
-            p.cases_at_head.clone_from(&paths);
-            let (file, f) = staged(p, Ref::Id(c.id), &c.path, false, "/file")?;
-            let kind = CommandKind::RecordQaCases { file, paths };
-            p.steps.push(command(c.id, &kind, vec![f]));
-        }
-        Q::CaseReview(r) => {
-            let cases = r
-                .cases
-                .iter()
-                .map(|c| case_review(c))
-                .collect::<Result<Box<[_]>, _>>()?;
-            let (report, f) = staged(p, Ref::Id(r.id), &r.path, false, "/report")?;
-            let kind = CommandKind::RecordCaseReview {
-                report,
-                verdict: r.verdict,
-                cases: (!cases.is_empty()).then_some(cases),
-            };
-            p.steps.push(command(r.id, &kind, vec![f]));
-        }
         Q::Run(r) => {
             let mut cases = r
                 .cases
@@ -1156,22 +1128,6 @@ fn case(s: &str) -> Result<CaseResult, Usage> {
         case: name.into(),
         outcome: cli::de::<CaseOutcome>(outcome).map_err(bad)?,
         waiver: None,
-    })
-}
-
-/// `PATH=VERDICT[:NOTE]`: split at the first `=`, verdict up to the first `:`; the server checks the note.
-fn case_review(s: &str) -> Result<CaseReview, Usage> {
-    let bad = |m: String| usage(format!("invalid value '{s}' for '--case': {m}"));
-    let (path, rest) = s
-        .split_once('=')
-        .ok_or_else(|| bad("expected PATH=VERDICT[:NOTE]".into()))?;
-    let (verdict, note) = rest
-        .split_once(':')
-        .map_or((rest, None), |(v, n)| (v, Some(n)));
-    Ok(CaseReview {
-        case: check("--case", check_qa_case_path, path)?.into(),
-        verdict: cli::de::<Verdict>(verdict).map_err(bad)?,
-        note: note.map(Into::into),
     })
 }
 
@@ -1355,10 +1311,9 @@ mod tests {
                 "--agent",
                 "claude",
             ],
-            (["review", "record"] | ["qa", "case-review"], _) => {
+            (["review", "record"], _) => {
                 vec![ID, "r.md", "--verdict", "pass"]
             }
-            (["qa", "cases"], _) => vec![ID, "c.md", "--path", "docs/test-cases/feature/a.md"],
             (["qa", "run"], _) => vec![ID, "run.md", "--head", SHA, "--case", "a=pass"],
             (["qa", "waive"], _) => vec![
                 ID,
@@ -1672,7 +1627,6 @@ mod tests {
                 "--waive",
                 "b=it_0123456789:r",
             ],
-            &["qa", "cases", ID, "c.md", "--path", "../x"],
             &["thread", "open", ID],
             &["thread", "reply", ID, "it_0123456789", "--body", "x"],
             &["repo", "push", "r", "yes"],
@@ -1722,6 +1676,23 @@ mod tests {
         assert!(matches!(
             parse(argv(&["--key", &"k".repeat(33), "system"])),
             Err(Stop::Usage(_))
+        ));
+    }
+
+    /// p119 R5.7, R6: `qa cases` and `qa case-review` are unknown verbs; a `qa` plan is
+    /// HTTP steps only (no `git cat-file`).
+    #[test]
+    fn qa_plans_without_case_verbs_or_git() {
+        for verb in ["cases", "case-review"] {
+            assert!(
+                matches!(parse(argv(&["qa", verb, ID, "c.md"])), Err(Stop::Usage(_))),
+                "{verb}"
+            );
+        }
+        let p = ok(&["qa", "run", ID, "r.md", "--head", SHA, "--case", "TC1=pass"]);
+        assert!(matches!(
+            &p.steps[..],
+            [Step::Upload { .. }, Step::Mutate { .. }]
         ));
     }
 

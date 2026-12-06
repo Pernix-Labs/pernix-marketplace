@@ -173,8 +173,6 @@ export function textFieldLabel(f: TextField): string {
       return "Branch";
     case "worktree-path":
       return "Worktree path";
-    case "qa-case-path":
-      return "QA case path";
     case "file-name":
       return "File name";
     case "handle":

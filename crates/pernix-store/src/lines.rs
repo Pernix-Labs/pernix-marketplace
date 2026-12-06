@@ -14,9 +14,9 @@ use std::path::Path;
 use pernix_model::dag::parse_coord;
 use pernix_model::id::Kind;
 use pernix_model::text::{
-    check_body, check_branch, check_file_name, check_qa_case_path, check_quote, check_reason,
-    check_title, check_worktree_path, parse_agent_name, parse_dispatch_id, parse_idem_key,
-    parse_machine_name, parse_model_name, parse_task_id,
+    check_body, check_branch, check_file_name, check_quote, check_reason, check_title,
+    check_worktree_path, parse_agent_name, parse_dispatch_id, parse_idem_key, parse_machine_name,
+    parse_model_name, parse_task_id,
 };
 use pernix_model::{
     Actor, ActorRef, AgentActor, AgentModelChange, Approval, Assignee, AssignmentEnd,
@@ -1232,10 +1232,7 @@ fn op_model(
         },
         D::QaCases { attachment, paths } => Op::QaCases {
             attachment: attachment.id()?,
-            paths: paths
-                .into_iter()
-                .map(|p| p.text(check_qa_case_path))
-                .collect::<R<_>>()?,
+            paths: paths.into_iter().map(|p| p.0.into()).collect(),
         },
         D::QaCaseReview { verdict } => Op::QaCaseReview(verdict.name(parse_verdict)?),
         D::QaRun { run: k } => Op::QaRun { index: run(&k)? },
@@ -2503,7 +2500,7 @@ pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable)
                     Ok(pernix_model::CaseReview {
                         verdict: c.verdict.name(parse_verdict)?,
                         note: otext(c.note, check_reason)?,
-                        case: c.case.text(check_qa_case_path)?,
+                        case: c.case.0.into(),
                     })
                 })
                 .collect::<R<_>>()?;

@@ -1,7 +1,7 @@
 //! Review finding count and round cap over HTTP (api-gaps-2 R3, R4): `record-review`
 //! `findings` stored in the round line (F5) and served on `RoundView.findings`; `null` without
 //! a count or for a round loaded from a main-era line; `ReviewView.cap` and `QaView.cap`.
-//! QA per-case verdicts (R5): stored (F6) in request order; path, repeat, note and Q4 refusals.
+//! QA per-case verdicts (R5): stored (F6) in request order; note refusals.
 
 mod support;
 
@@ -146,10 +146,6 @@ async fn refused(d: &Daemon, main: &Path, id: &str, verdict: &str, cases: Value,
     assert_eq!(snapshot(main, id), before);
 }
 
-fn shape() -> Value {
-    json!({"rule": {"text": {"shape": {"field": "qa-case-path"}}}})
-}
-
 /// R5.1: per-case verdicts stored (F6) and served in request order.
 #[tokio::test(flavor = "current_thread")]
 async fn case_reviews_stored_in_request_order() {
@@ -173,27 +169,6 @@ async fn case_reviews_stored_in_request_order() {
     d.stop();
 }
 
-/// R5.3: a path outside the current case set is refused; nothing changes.
-#[tokio::test(flavor = "current_thread")]
-async fn case_path_not_current_is_422() {
-    let (mut d, main, _session, id) = in_case_review("rv-cases-path").await;
-    let cases = json!([{"case": "docs/test-cases/product/zz.md", "verdict": "pass"}]);
-    refused(&d, &main, &id, "changes-requested", cases, shape()).await;
-    d.stop();
-}
-
-/// R5.4: a repeated path is refused; nothing changes.
-#[tokio::test(flavor = "current_thread")]
-async fn case_path_twice_is_422() {
-    let (mut d, main, _session, id) = in_case_review("rv-cases-twice").await;
-    let cases = json!([
-        {"case": CA, "verdict": "pass"},
-        {"case": CA, "verdict": "changes-requested", "note": "x"},
-    ]);
-    refused(&d, &main, &id, "changes-requested", cases, shape()).await;
-    d.stop();
-}
-
 /// R5.5: a note failing `check_reason` is refused; nothing changes.
 #[tokio::test(flavor = "current_thread")]
 async fn case_note_bad_is_422() {
@@ -211,21 +186,6 @@ async fn case_note_bad_is_422() {
         let detail = json!({"rule": {"text": text}});
         refused(&d, &main, &id, "changes-requested", cases, detail).await;
     }
-    d.stop();
-}
-
-/// R5.9 (Q4): overall `pass` with a `changes-requested` case is refused; nothing changes.
-#[tokio::test(flavor = "current_thread")]
-async fn pass_with_changes_requested_case_is_422() {
-    let (mut d, main, _session, id) = in_case_review("rv-cases-q4").await;
-    let cases = json!([
-        {"case": CA, "verdict": "pass"},
-        {"case": CB, "verdict": "changes-requested"},
-    ]);
-    refused(&d, &main, &id, "pass", cases, shape()).await;
-    let cases = json!([{"case": CA, "verdict": "pass"}, {"case": CB, "verdict": "pass"}]);
-    let v = ok(&case_review(&d, &id, "ok", "pass", cases).await);
-    assert_eq!(v["itemView"]["qa"]["phase"], "execution", "{v}");
     d.stop();
 }
 

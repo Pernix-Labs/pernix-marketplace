@@ -392,7 +392,6 @@ const textFields = variants<TextField>()(
   "body",
   "branch",
   "worktree-path",
-  "qa-case-path",
   "file-name",
   "handle",
   "agent-name",

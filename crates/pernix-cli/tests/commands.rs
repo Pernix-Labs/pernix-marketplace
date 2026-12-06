@@ -17,8 +17,8 @@ use serde_json::Value;
 
 const A: &str = "a1"; // implementer
 const B: &str = "b2"; // reviewer
-const C: &str = "c3"; // QA case author
-const D: &str = "d4"; // QA case reviewer and runner
+const C: &str = "c3"; // spare agent
+const D: &str = "d4"; // QA runner
 
 fn sha(n: u8) -> String {
     format!("{n:02x}").repeat(20)
@@ -78,7 +78,19 @@ impl Walk<'_> {
             a.extend(["--qa", "yes"]);
         }
         let v = self.ok(None, &a);
-        v["item"].as_str().expect("item id").to_owned()
+        let x = v["item"].as_str().expect("item id").to_owned();
+        if ty == "task" {
+            self.cases(&x);
+        }
+        x
+    }
+
+    /// QA declared yes: T7 and T9 need the test-cases doc approved.
+    fn cases(&mut self, x: &str) {
+        let f = self.file("test-cases.md", common::TEST_CASES.as_bytes());
+        self.ok(None, &["doc", "upload", x, "test-cases", &f]);
+        self.ok(None, &["doc", "submit", x, "test-cases"]);
+        self.ok(None, &["doc", "approve", x, "test-cases"]);
     }
 }
 
@@ -104,7 +116,7 @@ fn every_form_happy_path_and_rejection() {
         done: Vec::new(),
     };
     let h = None;
-    let (a, b, c, q) = (Some(A), Some(B), Some(C), Some(D));
+    let (a, b, q) = (Some(A), Some(B), Some(D));
 
     let x = w.create("task", "Walk");
     let y = w.create("task", "Follow-up");
@@ -166,8 +178,9 @@ fn every_form_happy_path_and_rejection() {
     w.ok(h, &["item", "edit", &x, "--effort", "high"]);
     w.ok(h, &["item", "edit", &x, "--type", "spec"]);
     w.ok(h, &["item", "edit", &x, "--type", "task"]);
-    // A retype clears the QA declaration.
+    // A retype clears the QA declaration and the Task's docs (R1.7).
     w.ok(h, &["item", "qa", &x, "yes"]);
+    w.cases(&x);
     w.ok(
         h,
         &[
@@ -193,7 +206,8 @@ fn every_form_happy_path_and_rejection() {
     // Attachments and notes.
     let plan = w.file("plan.md", b"one\ntwo\n");
     let v = w.ok(h, &["item", "attach", &x, &plan]);
-    assert_eq!(v["itemView"]["attachments"][0]["name"], "plan.md");
+    let names = v["itemView"]["attachments"].as_array().unwrap();
+    assert_eq!(names.last().unwrap()["name"], "plan.md");
     let body = w.file("n.md", b"n");
     let note_args = [
         "item",
@@ -306,18 +320,9 @@ fn every_form_happy_path_and_rejection() {
     w.ok(b, &["review", "record", &x, &rep, "--verdict", "pass"]);
     w.ok(b, &["item", "move", &x, "--to", "qa"]);
 
-    // QA.
-    let (ca, cb) = (
-        "docs/test-cases/product/a.md",
-        "docs/test-cases/product/b.md",
-    );
-    // PF10: the case files are in the pushed head.
-    let head = common::case_commit(&d, &[ca, cb]);
-    w.ok(a, &["item", "pushed", &x, &head]);
-    let cases = w.file("cases.md", b"a\nb\n");
-    w.ok(c, &["qa", "cases", &x, &cases, "--path", ca, "--path", cb]);
-    let cr = w.file("case-review.md", b"ok\n");
-    w.ok(q, &["qa", "case-review", &x, &cr, "--verdict", "pass"]);
+    // QA runs the approved cases (R5.3).
+    let (ca, cb) = ("TC1", "TC2");
+    let head = sha(4);
     let run = w.file("run.md", b"ran\n");
     let (pa, fb) = (format!("{ca}=pass"), format!("{cb}=fail:env"));
     let v = w.ok(
@@ -894,7 +899,7 @@ fn stalled_body_through_the_binary() {
                         buf.drain(..i + 4);
                         n += 1;
                         let reply = if n == 1 {
-                            let b = br#"{"app":"pernix","version":"0","protocol":7,"pid":1,"boot":"7","ui":"ok"}"#;
+                            let b = br#"{"app":"pernix","version":"0","protocol":8,"pid":1,"boot":"7","ui":"ok"}"#;
                             [format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n", b.len()).into_bytes(), b.to_vec()].concat()
                         } else {
                             [b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 4096\r\n\r\n".to_vec(), vec![b'x'; 2048]].concat()
@@ -1173,9 +1178,11 @@ fn item_show_prints_cap() {
 
 /// R5.8: repeatable `--case PATH=VERDICT[:NOTE]` reaches the request in order (note split at
 /// the first `:` after the verdict); a bad flag is a usage error.
+/// R5.7: `qa cases` and `qa case-review` are gone (unknown verb, exit 2); `qa run` names the
+/// approved case ids and refuses others (R5.3).
 #[test]
-fn qa_case_review_case_flag() {
-    let (d, fakes) = world("cli-case", &[A, B, C, D]);
+fn qa_runs_approved_case_ids() {
+    let (d, fakes) = world("cli-case", &[A, B, D]);
     let files = d.scratch.root.join("files");
     std::fs::create_dir_all(&files).unwrap();
     let mut w = Walk {
@@ -1185,7 +1192,7 @@ fn qa_case_review_case_flag() {
         n: 0,
         done: Vec::new(),
     };
-    let (a, b, c, q) = (Some(A), Some(B), Some(C), Some(D));
+    let (a, b, q) = (Some(A), Some(B), Some(D));
     let x = w.create("task", "Cases");
     let desc = w.file("desc.md", b"d");
     w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
@@ -1223,64 +1230,41 @@ fn qa_case_review_case_flag() {
     let rep = w.file("review-1.md", b"report\n");
     w.ok(b, &["review", "record", &x, &rep, "--verdict", "pass"]);
     w.ok(b, &["item", "move", &x, "--to", "qa"]);
-    let (ca, cb) = (
-        "docs/test-cases/feature/login.md",
-        "docs/test-cases/product/a.md",
-    );
-    let head = common::case_commit(&d, &[ca, cb]);
-    w.ok(a, &["item", "pushed", &x, &head]);
-    let cases = w.file("cases.md", b"a\nb\n");
-    w.ok(c, &["qa", "cases", &x, &cases, "--path", ca, "--path", cb]);
-    let cr = w.file("case-review.md", b"ok\n");
     let env = claim_env(D);
-    let bad_verdict = format!("{ca}=maybe");
-    for bad in [
-        "no-equals",
-        "docs/elsewhere/x.md=pass",
-        bad_verdict.as_str(),
-    ] {
-        let args = [
-            "qa",
-            "case-review",
-            &x,
-            &cr,
-            "--verdict",
-            "changes-requested",
-            "--case",
-            bad,
-        ];
-        let o = pernix(&d, &fakes, &args, &env_ref(&env));
-        assert_eq!(o.status.code(), Some(2), "{bad}");
+    let f = w.file("cases.md", b"a\n");
+    for verb in ["cases", "case-review"] {
+        let o = pernix(&d, &fakes, &["qa", verb, &x, &f], &env_ref(&env));
+        assert_eq!(o.status.code(), Some(2), "qa {verb}");
         assert!(o.stdout.is_empty());
     }
-    let (first, second) = (
-        format!("{cb}=pass"),
-        format!("{ca}=changes-requested:Step 3: none"),
+    let run = w.file("run.md", b"ran\n");
+    let s1 = sha(1);
+    let o = pernix(
+        &d,
+        &fakes,
+        &["qa", "run", &x, &run, "--head", &s1, "--case", "TC1=pass"],
+        &env_ref(&env),
     );
+    assert_eq!(o.status.code(), Some(10), "{o:?}");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("TC2"), "{err}");
     let args = [
-        "qa",
-        "case-review",
-        &x,
-        &cr,
-        "--verdict",
-        "changes-requested",
-        "--case",
-        &first,
-        "--case",
-        &second,
+        "qa", "run", &x, &run, "--head", &s1, "--case", "TC1=pass", "--case", "TC2=pass",
     ];
     let v = w.ok(q, &args);
-    let want = serde_json::json!([
-        {"case": cb, "verdict": "pass", "note": null},
-        {"case": ca, "verdict": "changes-requested", "note": "Step 3: none"},
-    ]);
-    assert_eq!(v["itemView"]["qa"]["caseReviews"], want, "{v}");
+    let names: Vec<_> = v["itemView"]["qa"]["runs"][0]["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["case"].clone())
+        .collect();
+    assert_eq!(names, ["TC1", "TC2"], "{v}");
 }
 
 /// R7.6: `item show --json` prints the UI listener's `GET /api/items/{id}` body, for an item
-/// carrying a titled thread with an unread post, a round with findings, the caps and per-case
-/// verdicts, byte for byte as the CLI listener serves it; the UI body alone adds
-/// `autoMergeSetting` (R9.7).
+/// carrying a titled thread with an unread post, a round with findings, the caps and a QA
+/// run's case results, byte for byte as the CLI listener serves it; the UI body alone adds
+/// `autoMergeSetting` (R9.7) and `autoApproveSetting` (p119 R3.6).
 #[test]
 fn item_show_json_equals_http() {
     let mut d = Daemon::new("cli-show-json");
@@ -1299,7 +1283,7 @@ fn item_show_json_equals_http() {
         n: 0,
         done: Vec::new(),
     };
-    let (a, b, c, q) = (Some(A), Some(B), Some(C), Some(D));
+    let (a, b, q) = (Some(A), Some(B), Some(D));
     let x = w.create("task", "Parity");
     let desc = w.file("desc.md", b"d");
     w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
@@ -1354,36 +1338,19 @@ fn item_show_json_equals_http() {
     ];
     w.ok(b, &args);
     w.ok(b, &["item", "move", &x, "--to", "qa"]);
-    let case = "docs/test-cases/feature/login.md";
-    // PF10: a case file missing from the pushed head (an existing commit) is refused before
-    // any upload.
-    let before = common::case_commit(&d, &[]);
-    w.ok(a, &["item", "pushed", &x, &before]);
-    let head = common::case_commit(&d, &[case]);
-    let early = w.file("cases-early.md", b"a\n");
-    let o = pernix(
-        &d,
-        &fakes,
-        &["qa", "cases", &x, &early, "--path", case],
-        &env_ref(&claim_env(C)),
-    );
-    assert_eq!(o.status.code(), Some(2), "{o:?}");
-    let err = String::from_utf8_lossy(&o.stderr);
-    assert!(err.contains("not in the item's pushed head"), "{err}");
-    w.ok(a, &["item", "pushed", &x, &head]);
-    let cases = w.file("cases.md", b"a\n");
-    w.ok(c, &["qa", "cases", &x, &cases, "--path", case]);
-    let cr = w.file("case-review.md", b"ok\n");
-    let verdict = format!("{case}=changes-requested:Step 3: none");
+    let run = w.file("run.md", b"ran\n");
+    let s1 = sha(1);
     let args = [
         "qa",
-        "case-review",
+        "run",
         &x,
-        &cr,
-        "--verdict",
-        "changes-requested",
+        &run,
+        "--head",
+        &s1,
         "--case",
-        &verdict,
+        "TC1=pass",
+        "--case",
+        "TC2=fail:env",
     ];
     w.ok(q, &args);
 
@@ -1400,6 +1367,12 @@ fn item_show_json_equals_http() {
         setting,
         Some(serde_json::json!({"own": null, "default": false}))
     );
+    // p119 R3.6: a Task carries Auto Approve, so the UI body adds its setting too.
+    let setting = ui.as_object_mut().unwrap().remove("autoApproveSetting");
+    assert_eq!(
+        setting,
+        Some(serde_json::json!({"own": null, "default": true}))
+    );
     assert_eq!(ui, v);
     let r = rt.block_on(d.cli().get(&format!("/api/items/{x}")));
     assert_eq!(r.status, 200);
@@ -1413,10 +1386,12 @@ fn item_show_json_equals_http() {
     assert_eq!(v["review"]["rounds"][0]["findings"], 2, "{v}");
     assert_eq!(v["review"]["cap"], 3, "{v}");
     assert_eq!(v["qa"]["cap"], 3, "{v}");
-    let want = serde_json::json!([
-        {"case": case, "verdict": "changes-requested", "note": "Step 3: none"},
-    ]);
-    assert_eq!(v["qa"]["caseReviews"], want, "{v}");
+    let cases = &v["qa"]["runs"][0]["cases"];
+    assert_eq!(
+        (&cases[0]["case"], &cases[1]["outcome"]),
+        (&"TC1".into(), &serde_json::json!({"fail": "env"})),
+        "{v}"
+    );
     d.stop();
 }
 
@@ -1567,7 +1542,7 @@ fn create_auto_approve_value_none_absent() {
         "--repo",
         "r1",
     ];
-    let all = serde_json::json!(["requirements", "design", "tasks"]);
+    let all = serde_json::json!(["requirements", "design", "test-cases", "tasks"]);
     for (flag, want, ops) in [
         (
             &["--auto-approve", "design,tasks", "--title", "Two"][..],
@@ -1606,10 +1581,11 @@ fn edit_type_to_spec_stores_unset() {
     let v = w.ok(None, &["item", "edit", &x, "--type", "spec"]);
     assert_eq!(
         v["itemView"]["autoApprove"],
-        serde_json::json!(["requirements", "design", "tasks"])
+        serde_json::json!(["requirements", "design", "test-cases", "tasks"])
     );
     assert_eq!(v["itemView"]["autoMerge"], false);
-    assert_eq!(ops_named(&v, "auto-approve"), [r#"{"from":[],"to":null}"#]);
+    // p119 R3.6: a Task's own Auto Approve is unset too, so the retype records no change.
+    assert!(ops_named(&v, "auto-approve").is_empty());
     assert!(ops_named(&v, "auto-merge").is_empty());
 }
 
@@ -1620,7 +1596,7 @@ fn item_auto_approve_set_none_default() {
     let (d, fakes) = world("cli-aa-item", &[]);
     let mut w = walk(&d, &fakes);
     let s = w.create("spec", "Tri");
-    let all = serde_json::json!(["requirements", "design", "tasks"]);
+    let all = serde_json::json!(["requirements", "design", "test-cases", "tasks"]);
     for (arg, want, op) in [
         (
             "design",
@@ -1634,9 +1610,9 @@ fn item_auto_approve_set_none_default() {
         ),
         ("default", all.clone(), r#"{"from":[],"to":null}"#),
         (
-            "requirements,design,tasks",
+            "requirements,design,test-cases,tasks",
             all,
-            r#"{"from":null,"to":["requirements","design","tasks"]}"#,
+            r#"{"from":null,"to":["requirements","design","test-cases","tasks"]}"#,
         ),
     ] {
         let v = w.ok(None, &["item", "auto-approve", &s, arg]);

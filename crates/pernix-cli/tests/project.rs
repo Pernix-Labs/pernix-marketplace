@@ -541,7 +541,7 @@ fn older_daemon_project_verb_line() {
                     let head = String::from_utf8_lossy(&buf[..end]).into_owned();
                     buf.drain(..end + 4);
                     let body = if head.starts_with("GET /healthz ") {
-                        r#"{"app":"pernix","version":"0.9.0","protocol":7,"pid":1,"boot":"1","ui":"ok"}"#
+                        r#"{"app":"pernix","version":"0.9.0","protocol":8,"pid":1,"boot":"1","ui":"ok"}"#
                     } else {
                         r#"{"kind":"not-found","detail":{"not-found":{"id":"route"}},"message":"not found"}"#
                     };
