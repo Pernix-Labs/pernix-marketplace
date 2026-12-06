@@ -6,4 +6,8 @@ import type { Millis } from "./Millis";
 /**
  * One doc's gate, current version and approval.
  */
-export type DocState = { gate: DocGate, current: string | null, submittedAt: Millis | null, approval: Approval | null, changesOn: string | null, };
+export type DocState = { gate: DocGate, current: string | null, submittedAt: Millis | null, approval: Approval | null, changesOn: string | null, 
+/**
+ * Case ids of `current`, test-cases slot only.
+ */
+cases?: Array<string>, };

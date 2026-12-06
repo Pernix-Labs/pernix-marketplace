@@ -70,7 +70,7 @@ export const SAVE = "Save changes";
 export const CANCEL = "Cancel";
 export const RETRY = "Retry";
 
-export const TYPE_HELPER = "Spec items get Requirements, Design and Tasks to approve.";
+export const TYPE_HELPER = "Spec items get Requirements, Design, Test cases and Tasks to approve.";
 export const TITLE_HELPER = "Up to 120 characters.";
 export const DESCRIPTION_HELPER = "Markdown.";
 export const IMAGES_HELPER = "Markdown. Paste or drop images.";

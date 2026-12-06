@@ -1050,6 +1050,7 @@ mod tests {
         let all = [
             Field::AutoApprove(DocKind::Requirements),
             Field::AutoApprove(DocKind::Design),
+            Field::AutoApprove(DocKind::TestCases),
             Field::AutoApprove(DocKind::Tasks),
         ];
         for v in ["[]", "[design]", "[requirements, design, tasks]"] {

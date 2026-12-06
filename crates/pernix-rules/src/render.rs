@@ -29,17 +29,25 @@ pub struct VerifyNone;
 pub enum Phase {
     Requirements,
     Design,
+    TestCases,
     Dag,
     Closeout,
 }
 
 impl Phase {
-    pub const ALL: [Self; 4] = [Self::Requirements, Self::Design, Self::Dag, Self::Closeout];
+    pub const ALL: [Self; 5] = [
+        Self::Requirements,
+        Self::Design,
+        Self::TestCases,
+        Self::Dag,
+        Self::Closeout,
+    ];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Requirements => "requirements",
             Self::Design => "design",
+            Self::TestCases => "test-cases",
             Self::Dag => "dag",
             Self::Closeout => "closeout",
         }
@@ -208,6 +216,10 @@ pub fn phase_spec(
         Phase::Design => writeln!(
             out,
             "Deliver: {spec_dir}/design.md. Read approved requirements.md first. Reuse analysis before new code. Mermaid graph where it pays."
+        ),
+        Phase::TestCases => writeln!(
+            out,
+            "Deliver: {spec_dir}/test-cases.md. Input: approved requirements.md + design.md. Grammar: ### TC<n> <title>, Covers: R-ids, one case per user-visible flow, shared preconditions once, no restated AC text."
         ),
         Phase::Dag => {
             out.push_str(DAG);

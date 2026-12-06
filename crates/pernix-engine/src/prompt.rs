@@ -13,6 +13,12 @@ pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
     let model = item.model.as_ref().map_or("unknown", |m| m.as_str());
     let id = item.id;
     let title = &item.title;
+    // R3.9: QA declared yes needs approved test cases before T7.
+    let cases = if item.needs_qa == Some(true) {
+        "Case author:      start one in parallel with the worker; it writes test-cases.md\n"
+    } else {
+        ""
+    };
     let mut s = match item.ty {
         ItemType::Spec => format!(
             "You are the coordinator (assignee) of Pernix Spec item {id}: {title}\n\
@@ -37,6 +43,7 @@ pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
              Prefix every pernix call with: PERNIX_AGENT={agent} PERNIX_MODEL={model}\n\
              Role: coordinate. Doc phases (requirements, design, tasks) are skipped: no architect, no pernix spec materialize. Start one worker through Orca orchestration to do the work on a branch, commit and push, then Code Review and QA agents. Never write code yourself.\n\
              Worker reported:  pernix worker dispose <dispatch>, then pernix item branch, pernix item pushed, gh pr create, pernix item move {id} --to code-review\n\
+             {cases}\
              Leaked terminals: pernix worker sweep\n\
              Record progress through pernix commands, never by editing .pernix/.\n"
         ),

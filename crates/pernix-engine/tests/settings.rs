@@ -733,7 +733,11 @@ fn submit_doc(core: &mut Core, id: ItemId, doc: DocKind) -> pernix_model::Conten
         core,
         id,
         &format!("u-{stem}"),
-        CommandKind::UploadDoc { doc, file },
+        CommandKind::UploadDoc {
+            doc,
+            file,
+            cases: None,
+        },
     );
     run(
         core,
@@ -1058,12 +1062,20 @@ fn approve_resolved_every_combination() {
     let env = Env::new();
     let mut core = env.core();
     let one = DocSet::NONE.with(DocKind::Design);
+    let tc = DocSet::NONE.with(DocKind::TestCases);
     let mut items = Vec::new();
-    for (n, ty) in [ItemType::Spec, ItemType::Task].into_iter().enumerate() {
-        for (m, own) in [None, Some(DocSet::ALL), Some(DocSet::NONE), Some(one)]
-            .into_iter()
-            .enumerate()
-        {
+    // R3.6: a Task's own set is test cases or none.
+    for (n, (ty, owns)) in [
+        (
+            ItemType::Spec,
+            &[None, Some(DocSet::ALL), Some(DocSet::NONE), Some(one)][..],
+        ),
+        (ItemType::Task, &[None, Some(DocSet::NONE), Some(tc)][..]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (m, &own) in owns.iter().enumerate() {
             let id = create_own(&mut core, &format!("i{n}{m}"), ty, own, None);
             items.push((ty, own, id));
         }
@@ -1071,19 +1083,19 @@ fn approve_resolved_every_combination() {
     for default in [true, false, true] {
         core.set_auto_approve_default(default, &Actor::Human, Channel::Ui)
             .unwrap();
-        let set = if default { DocSet::ALL } else { DocSet::NONE };
         for &(ty, own, id) in &items {
-            let want = if ty == ItemType::Spec {
-                own.unwrap_or(set)
+            let all = if ty == ItemType::Spec {
+                DocSet::ALL
             } else {
-                DocSet::NONE
+                tc
             };
+            let want = own.unwrap_or(if default { all } else { DocSet::NONE });
             let want = serde_json::to_value(want).unwrap();
             for ch in [Channel::Ui, Channel::CliHuman, Channel::CliTerminal] {
                 let v = view(&mut core, id, ch);
                 assert_eq!(v["autoApprove"], want, "{ty:?} {own:?} {default} {ch:?}");
                 let setting = &v["autoApproveSetting"];
-                if ch == Channel::Ui && ty == ItemType::Spec {
+                if ch == Channel::Ui {
                     assert_eq!(
                         *setting,
                         serde_json::json!({"own": own, "default": default})

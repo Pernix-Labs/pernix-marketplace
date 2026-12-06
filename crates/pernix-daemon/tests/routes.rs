@@ -561,7 +561,7 @@ async fn cli_listener_has_no_approve_setting_key() {
     orca_world(&d, &main);
     d.start();
     let h = d.cli();
-    let all = json!(["requirements", "design", "tasks"]);
+    let all = json!(["requirements", "design", "test-cases", "tasks"]);
     for (n, (given, want)) in [
         (json!(null), all.clone()),
         (json!([]), json!([])),
@@ -598,7 +598,7 @@ async fn ui_listener_has_approve_setting() {
     let session = support::world::seed_session(&d);
     d.start();
     let h = support::world::human(&d, &session);
-    let all = json!(["requirements", "design", "tasks"]);
+    let all = json!(["requirements", "design", "test-cases", "tasks"]);
     let (id, applied) = create_on(&h, "c1", &spec_body(json!(null))).await;
     assert_eq!(
         applied["autoApproveSetting"],
@@ -627,8 +627,11 @@ async fn ui_listener_has_approve_setting() {
     one["type"] = json!("task");
     let (id, _) = create_on(&h, "c2", &one).await;
     let v = item_on(&h, &id).await;
-    assert_eq!(v["autoApprove"], json!([]));
-    assert!(v.get("autoApproveSetting").is_none(), "{v}");
+    assert_eq!(v["autoApprove"], json!(["test-cases"]));
+    assert_eq!(
+        v["autoApproveSetting"],
+        json!({"own": null, "default": true})
+    );
     d.stop();
 }
 
@@ -677,7 +680,10 @@ async fn create_explicit_auto_values_refused_for_agent() {
     );
     let (id, _) = create_on(&a, "ok", &spec_body(json!(null))).await;
     let v = item_on(&a, &id).await;
-    assert_eq!(v["autoApprove"], json!(["requirements", "design", "tasks"]));
+    assert_eq!(
+        v["autoApprove"],
+        json!(["requirements", "design", "test-cases", "tasks"])
+    );
     assert_eq!(v["autoMerge"], json!(false));
     d.stop();
 }

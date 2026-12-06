@@ -21,7 +21,12 @@ test("03 Specifying: one row per doc with pip and state, linking to the doc", as
 }) => {
   await signIn(page, fake, spec);
   const rows = card(page, "Spec docs").getByRole("link");
-  await expect(rows).toHaveText(["RRequirementsApproved", "DDesignPending review", "TTasksDraft"]);
+  await expect(rows).toHaveText([
+    "RRequirementsApproved",
+    "DDesignPending review",
+    "CTest casesMissing",
+    "TTasksDraft",
+  ]);
   await expect(rows.nth(1).locator(".px-pip")).toHaveClass(/px-pip--pending-review/);
   await rows.nth(1).click();
   await expect(page).toHaveURL(`/items/${SPEC}/docs?doc=design`);

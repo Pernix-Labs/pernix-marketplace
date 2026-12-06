@@ -21,6 +21,14 @@ From [p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) (P1, R1,
 - **Follow-up link:** the follow-up item's `relates_to` holds the Spike id. `Index.related` is a sorted `(target, source)` side table, rebuilt with the index and updated on item write; `Index::Entry` stays at 112 B.
 - **Legacy `one-off` (R1.9, R1.10):** a stored `one-off` loads through `legacy_one_off(skips, status)` (`crates/pernix-store/src/text.rs`): all skips -> Spike; Draft or Planned -> Task, undeclared; else Task with `needsQa` = QA not skipped. A legacy Spike gets an empty `spike` object. History `type` lines with `one-off` load as `task`. The next write stores the new name. No client may send `one-off`.
 
+## Docs
+
+From [p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) (P2, R3.1, R3.7).
+
+- **Stored in `state.json`:** `docs` holds the slots the type allows: four entries on a Spec (`requirements`, `design`, `test-cases`, `tasks`), one on a Task (`test-cases`), none on a Spike. A `test-cases` entry carries `cases`, the case ids of its current version.
+- **Legacy shape:** a Spec with three entries loads with `test-cases` `missing`; the next write stores four. Any other count, or a kind out of place, is `Corruption::Name`.
+- **History:** `qa-cases` and `qa-case-review` lines and attachments of those kinds still load. No new ones are written.
+
 ## Auto Merge
 
 From [auto-merge-default](../specs/2026-11-28-auto-merge-default/design.md) (D1-D3, D7).
@@ -35,9 +43,9 @@ From [auto-merge-default](../specs/2026-11-28-auto-merge-default/design.md) (D1-
 
 From [auto-approve-default](../specs/2026-11-29-auto-approve-default/design.md) (D1-D3, D7, D8).
 
-- **Stored in `item.md`:** optional key `autoApprove`. A list is the item's own set (`[]` = none), no key is Use default (the item follows `<data>/settings.json` `autoApproveDefault`: On = all three docs, Off = none). Only a Spec item without an own value writes no key. A Task or Spike always writes `autoApprove: []`.
+- **Stored in `item.md`:** optional key `autoApprove`. A list is the item's own set (`[]` = none), no key is Use default (the item follows `<data>/settings.json` `autoApproveDefault`: On = all four docs on a Spec and `test-cases` on a Task, Off = none). A Task's own set is `[test-cases]` or `[]`. A Spike always writes `autoApprove: []`.
 - **History:** `auto-approve` lines carry `from` and `to` as a list or `null` (`null` = Use default). Older list lines parse unchanged.
-- **Legacy rule (D3):** a stored all-three set on a non-terminal Spec loads as Use default when it has no `auto-approve` history event, its latest `auto-approve` event shares its key with a `type` event, or that event does not set all three (the latest `auto-approve` event not part of a type change must set all three). Every other stored set is the item's own, including sealed or terminal items, Tasks and Spikes. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
+- **Legacy rule (D3):** a stored all-three set on a non-terminal Spec loads as Use default when it has no `auto-approve` history event, its latest `auto-approve` event shares its key with a `type` event, or that event does not set all three (the latest `auto-approve` event not part of a type change must set all three). The legacy set is `DocSet::LEGACY_ALL` (the three docs before `test-cases`); a kept own set does not gain `test-cases` (R3.7). Every other stored set is the item's own, including sealed or terminal items, Tasks and Spikes. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
 - **Default:** no stored `autoApproveDefault` is On (today's behaviour). An unreadable one is Off, the file stays as it is and later saves of other keys keep its bytes. A `settings.json` that is not a JSON object is copied to `settings.json.bad-<ms>` (daemon log line) and overwritten with the Off marker `{"autoApproveDefault":{"on":false}}`. If that write fails the bad file stays, so restarts keep reading Off. A file that cannot be read stays as it is and reads Off, with nothing written.
 - **Routes:** `GET`/`PUT /api/settings/auto-approve` (Auto Approve default, set by the human only), beside `/api/settings/auto-merge` in `<data>/settings.json`. No item file is written when the default changes.
 

@@ -1105,7 +1105,7 @@ impl Core {
     pub(crate) fn apply(
         &mut self,
         id: ItemId,
-        cmd: Command,
+        mut cmd: Command,
         actor: &Actor,
         channel: Channel,
         render: Render<'_>,
@@ -1118,6 +1118,7 @@ impl Core {
             return Err(CoreError::BadRequest("via"));
         }
         let (slot, mut item) = self.load(id)?;
+        self.case_ids(slot, &item, &mut cmd)?;
         self.tasks_gate(&item, &cmd.kind)?;
         self.correction_gate(&item, &cmd.kind)?;
         let now = self.cfg.clock.now();
@@ -2270,7 +2271,7 @@ impl Core {
                     default,
                 },
             ),
-            auto_approve_setting: (channel == Channel::Ui && item.ty == ItemType::Spec).then_some(
+            auto_approve_setting: (channel == Channel::Ui && item.ty != ItemType::Spike).then_some(
                 wire::AutoApproveSetting {
                     own: item.auto_approve,
                     default: approve,
@@ -2331,6 +2332,38 @@ impl Core {
             .as_ref()
             .and_then(|r| r.item_dir(id))
             .ok_or(CoreError::NotFound(id))
+    }
+
+    /// Test-cases upload: ids parsed from the staged bytes replace any client value (R5.1).
+    /// Bytes already taken (a replay) leave `None`; missing bytes on a new key are the
+    /// attachment refusal the save would give (R9.1).
+    fn case_ids(&self, slot: usize, item: &Item, cmd: &mut Command) -> Result<(), CoreError> {
+        let pernix_model::CommandKind::UploadDoc {
+            doc: pernix_model::DocKind::TestCases,
+            file,
+            cases,
+        } = &mut cmd.kind
+        else {
+            return Ok(());
+        };
+        *cases = None;
+        let repo = self.repos[slot]
+            .repo
+            .as_ref()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        let Ok(bytes) = repo.staged_bytes(&file.hash) else {
+            let replay = item.history.as_slice().iter().any(|e| e.key == cmd.key);
+            return if replay {
+                Ok(())
+            } else {
+                Err(CoreError::BadRequest("attachment"))
+            };
+        };
+        let invalid = |line| CoreError::Rule(RuleError::CasesInvalid { line });
+        let text = std::str::from_utf8(&bytes).map_err(|_| invalid(1))?;
+        let ids = pernix_rules::cases::parse_case_ids(text).map_err(invalid)?;
+        *cases = Some(ids.into_iter().map(Box::from).collect());
+        Ok(())
     }
 
     /// Stages upload bytes in the item's repo (R9.1, R9.2).

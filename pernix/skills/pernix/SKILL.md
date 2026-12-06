@@ -48,7 +48,8 @@ A Spike is research that ends in a report: it goes Planned -> In Progress -> Don
 
 ## Docs
 
-- The Spec docs are `requirements`, `design` and `tasks`. Write `requirements.md`, `design.md` and `tasks.md` as local files.
+- The Spec docs are `requirements`, `design`, `test-cases` and `tasks`. Write `requirements.md`, `design.md`, `test-cases.md` and `tasks.md` as local files. A Task with QA declared yes has `test-cases` only. A Spec with QA skipped, a Task with QA declared no and a Spike take no `test-cases` (exit 10).
+- `test-cases.md`: each case a `### TC<n> <title>` heading with a `Covers: R<n>.<n>` line. An upload that breaks this exits 10 `CasesInvalid` naming the line.
 - Upload a doc: `pernix doc upload <id> <doc> <path>`.
 - Submit it for approval: `pernix doc submit <id> <doc>`.
 - Change requests arrive as notes. Read them with `pernix item notes <id> <attachment>`. The watch line carries this command.
@@ -80,10 +81,9 @@ A Spike is research that ends in a report: it goes Planned -> In Progress -> Don
 - Never approve, review or QA work you implemented. An independent agent does it.
 - Code Review: run the `pernix-review` skill, then record the result: `pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`.
 - QA records, where `<file>` is a local report and `--case` repeats:
-  - `pernix qa cases <id> <file> --path docs/test-cases/<product|feature>/<PATH>`
-  - `pernix qa case-review <id> <file> --verdict <pass|changes-requested> --case docs/test-cases/<product|feature>/<PATH>=<pass|changes-requested>[:<NOTE>]`
-  - `pernix qa run <id> <file> --head <sha> --case <NAME=pass|blocked|fail:code|fail:case|fail:env>`
-  - `pernix qa waive <id> --run <n> --case <NAME> --follow-up <item id> --reason <text>`
+  - `pernix qa run <id> <file> --head <sha> --case <TC<n>=pass|blocked|fail:code|fail:case|fail:env>`
+  - `pernix qa waive <id> --run <n> --case <TC<n>> --follow-up <item id> --reason <text>`
+- A run names every case id of the approved `test-cases` doc once, else exit 10 `CaseMismatch` naming the id. `fail:case` sends `test-cases` back to `changes-requested`: QA runs again after a new version is approved.
 - PR records: `pernix pr ci <id> --head <sha> --ci <pending|green|red:own|red:infra|red:flake>` and `pernix pr verdict <id> <pending|changes|approved>`.
 - Merge request (assignee or foreman): `pernix pr merge <id>`. The daemon merges when the verdict is approved on the current head, CI is green and merge is permitted.
 

@@ -175,7 +175,7 @@ pub struct SetAutoApproveDefault {
     pub on: bool,
 }
 
-/// The Auto Approve default (On = all three docs): `GET /api/settings/auto-approve` and `settings.json` (D7, D8).
+/// The Auto Approve default (On = all four docs): `GET /api/settings/auto-approve` and `settings.json` (D7, D8).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -415,8 +415,6 @@ pub enum CmdTag {
     RecordBranch,
     RecordPush,
     RecordReview,
-    RecordQaCases,
-    RecordCaseReview,
     RecordRun,
     WaiveCase,
     RecordCi,
@@ -477,8 +475,6 @@ impl CmdTag {
         Self::RecordBranch,
         Self::RecordPush,
         Self::RecordReview,
-        Self::RecordQaCases,
-        Self::RecordCaseReview,
         Self::RecordRun,
         Self::WaiveCase,
         Self::RecordCi,
@@ -537,8 +533,6 @@ impl CmdTag {
             K::RecordBranch { .. } => Self::RecordBranch,
             K::RecordPush { .. } => Self::RecordPush,
             K::RecordReview { .. } => Self::RecordReview,
-            K::RecordQaCases { .. } => Self::RecordQaCases,
-            K::RecordCaseReview { .. } => Self::RecordCaseReview,
             K::RecordRun { .. } => Self::RecordRun,
             K::WaiveCase { .. } => Self::WaiveCase,
             K::RecordCi { .. } => Self::RecordCi,
@@ -601,7 +595,7 @@ pub struct BoardEntry<'a> {
     pub repo: &'a str,
     pub project: &'a str,
     pub login: &'a str,
-    pub gates: Option<[DocGate; 3]>,
+    pub gates: Option<[DocGate; 4]>,
     pub seal: SealView,
     pub flags: FlagSet,
     pub writable: bool,
@@ -655,7 +649,7 @@ pub struct ItemView<'a> {
     pub skips: Skips,
     pub auto_approve: DocSet,
     pub auto_merge: bool,
-    pub docs: Option<Cow<'a, [DocState; 3]>>,
+    pub docs: Option<Cow<'a, [DocState; 4]>>,
     pub branch: Option<&'a str>,
     pub head: Option<GitSha>,
     pub review: ReviewView<'a>,
@@ -2431,7 +2425,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 55);
+        assert_eq!(CmdTag::COUNT, 53);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

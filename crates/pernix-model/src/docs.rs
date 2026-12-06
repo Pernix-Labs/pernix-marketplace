@@ -6,7 +6,7 @@ use crate::id::AttachmentId;
 use crate::text::ContentHash;
 use crate::time::Millis;
 
-/// One of the three Spec docs, in gate order.
+/// One of the four docs. Gate order is `rules::docs::before`, not enum order.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -14,11 +14,17 @@ use crate::time::Millis;
 pub enum DocKind {
     Requirements,
     Design,
+    TestCases,
     Tasks,
 }
 
 impl DocKind {
-    pub const ALL: [Self; 3] = [Self::Requirements, Self::Design, Self::Tasks];
+    pub const ALL: [Self; 4] = [
+        Self::Requirements,
+        Self::Design,
+        Self::TestCases,
+        Self::Tasks,
+    ];
 }
 
 /// `u8` bitset of docs (Auto Approve set).
@@ -27,7 +33,9 @@ pub struct DocSet(u8);
 
 impl DocSet {
     pub const NONE: Self = Self(0);
-    pub const ALL: Self = Self(0b111);
+    pub const ALL: Self = Self(0b1111);
+    /// The three pre-test-cases docs: only the legacy Auto Approve load rule compares to it.
+    pub const LEGACY_ALL: Self = Self::ALL.without(DocKind::TestCases);
 
     #[must_use]
     pub const fn with(self, d: DocKind) -> Self {
@@ -84,6 +92,10 @@ pub struct DocState {
     pub submitted_at: Option<Millis>,
     pub approval: Option<Approval>,
     pub changes_on: Option<AttachmentId>,
+    /// Case ids of `current`, test-cases slot only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub cases: Option<Box<[Box<str>]>>,
 }
 
 /// Hash-bound approval record (R8.8).

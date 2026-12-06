@@ -12,11 +12,11 @@ use support::{Client, Daemon};
 
 const A: &str = "a1"; // implementer (AS)
 const B: &str = "b2"; // reviewer (RV)
-const C: &str = "c3"; // QA case author
-const D: &str = "d4"; // QA case reviewer and runner
+const C: &str = "c3"; // Spike assignee
+const D: &str = "d4"; // QA runner
 
 /// Every `CommandKind` tag (`CmdTag` minus `Create`).
-const TAGS: [&str; 54] = [
+const TAGS: [&str; 52] = [
     "move",
     "start",
     "request-start",
@@ -50,8 +50,6 @@ const TAGS: [&str; 54] = [
     "record-branch",
     "record-push",
     "record-review",
-    "record-qa-cases",
-    "record-case-review",
     "record-run",
     "waive-case",
     "record-ci",
@@ -251,6 +249,8 @@ async fn every_command_kind_happy_path_and_rejection() {
     w.ok(&h, &sp, json!({"kind": "accept-spike", "noFollowUp": null}))
         .await;
 
+    approve_cases(&h, &x, "tc", CASES).await;
+
     // Planned, started with agent A, paused and resumed.
     w.ok(&h, &x, mv("planned")).await;
     w.ok(&h, &x, json!({"kind": "request-start"})).await;
@@ -312,23 +312,13 @@ async fn every_command_kind_happy_path_and_rejection() {
     review(&mut w, 4, "pass").await;
     w.ok(&b, &x, mv("qa")).await;
 
-    // QA: C writes cases, D reviews and runs, one FAIL(env) waived by H.
-    let (ca, cb) = (
-        "docs/test-cases/product/a.md",
-        "docs/test-cases/product/b.md",
-    );
-    let cases = md(&c, &x, "cases.md", "a\nb\n").await;
-    let body = json!({"kind": "record-qa-cases", "file": cases, "paths": [ca, cb]});
-    w.ok(&c, &x, body).await;
-    let rep = md(&q, &x, "case-review.md", "ok\n").await;
-    let body = json!({"kind": "record-case-review", "report": rep, "verdict": "pass"});
-    w.ok(&q, &x, body).await;
+    // QA: D runs the approved cases, one FAIL(env) waived by H.
     let rep = md(&q, &x, "run.md", "ran\n").await;
     let body = json!({"kind": "record-run", "report": rep, "head": sha(4), "cases": [
-        {"case": ca, "outcome": "pass", "waiver": null},
-        {"case": cb, "outcome": {"fail": "env"}, "waiver": null}]});
+        {"case": "TC1", "outcome": "pass", "waiver": null},
+        {"case": "TC2", "outcome": {"fail": "env"}, "waiver": null}]});
     w.ok(&q, &x, body).await;
-    let waive = json!({"kind": "waive-case", "run": 0, "case": cb,
+    let waive = json!({"kind": "waive-case", "run": 0, "case": "TC2",
         "waiver": {"reason": "env only", "followUp": y}});
     w.ok(&h, &x, waive).await;
     // The open PR linked before the move (E8); the move needs no `pr` then.
@@ -729,6 +719,7 @@ fn escalated_world(tag: &str) -> (Daemon, Client, String) {
     for (k, doc, text) in [
         ("r", DocKind::Requirements, "# R\n"),
         ("d", DocKind::Design, "# D\n"),
+        ("c", DocKind::TestCases, "### TC1 Login\nCovers: R1.1\n"),
         ("t", DocKind::Tasks, TASKS),
     ] {
         let s = core
@@ -745,7 +736,11 @@ fn escalated_world(tag: &str) -> (Daemon, Client, String) {
         run(
             &mut core,
             &format!("{k}u"),
-            CommandKind::UploadDoc { doc, file },
+            CommandKind::UploadDoc {
+                doc,
+                file,
+                cases: None,
+            },
             &h,
             id,
         );

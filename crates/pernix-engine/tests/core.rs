@@ -600,6 +600,7 @@ fn merged_deleted_draft_events_reach_author_only() {
     let (id, _) = create(&mut a, "c1", new_item(ItemType::Spec, "Spec"));
     let file = staged_md(&mut a, id, "requirements.md", "l1\nl2\n");
     let up = CommandKind::UploadDoc {
+        cases: None,
         doc: DocKind::Requirements,
         file,
     };
@@ -645,6 +646,48 @@ fn merged_deleted_draft_events_reach_author_only() {
     assert_eq!(note_evs, [&author, &author, &author], "{got:?}");
 }
 
+/// R5.1, R7.1: a test-cases upload carries the ids parsed from the staged bytes; bad grammar
+/// is refused with its line before the rules run, a client value is overwritten, a replay
+/// after the bytes were taken still replays, and a new key on missing bytes is refused.
+#[test]
+fn test_cases_upload_parses_staged_ids() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let mut c = new_item(ItemType::Task, "QA task");
+    c.needs_qa = Some(true);
+    let (id, _) = create(&mut core, "c1", c);
+    let up = |file, cases: Option<&[&str]>| CommandKind::UploadDoc {
+        doc: DocKind::TestCases,
+        file,
+        cases: cases.map(|c| c.iter().map(|x| Box::from(*x)).collect()),
+    };
+    let bad = staged_md(
+        &mut core,
+        id,
+        "test-cases.md",
+        "# T\n\n### TC1 One\nno covers\n",
+    );
+    let e = human(&mut core, id, "u1", up(bad, Some(&["TC1"]))).unwrap_err();
+    assert!(
+        matches!(e, CoreError::Rule(RuleError::CasesInvalid { line: 3 })),
+        "{e:?}"
+    );
+    let text = "### TC1 One\nCovers: R1.1\n\n### TC2 Two\nCovers: R1.2-R1.3\n";
+    let good = staged_md(&mut core, id, "test-cases.md", text);
+    let cmd = up(good, Some(&["TC9"]));
+    let v = human(&mut core, id, "u2", cmd.clone()).unwrap();
+    assert_eq!(
+        v["itemView"]["docs"][2]["cases"],
+        serde_json::json!(["TC1", "TC2"]),
+        "{v}"
+    );
+    human(&mut core, id, "u2", cmd.clone()).unwrap();
+    // The same taken bytes under a new key are the attachment refusal, not a grammar one.
+    let e = human(&mut core, id, "u3", cmd).unwrap_err();
+    assert!(matches!(e, CoreError::BadRequest("attachment")), "{e:?}");
+}
+
 #[test]
 fn approve_via_must_match_channel() {
     let env = Env::new();
@@ -654,6 +697,7 @@ fn approve_via_must_match_channel() {
     let file = staged_md(&mut core, id, "requirements.md", "l1\n");
     let hash = file.hash;
     let up = CommandKind::UploadDoc {
+        cases: None,
         doc: DocKind::Requirements,
         file,
     };
@@ -720,6 +764,7 @@ fn notes_and_request_changes() {
     let (id, _) = create(&mut core, "c1", new_item(ItemType::Spec, "Spec"));
     let file = staged_md(&mut core, id, "requirements.md", "l1\nl2\nl3\nl4\n");
     let up = CommandKind::UploadDoc {
+        cases: None,
         doc: DocKind::Requirements,
         file,
     };
@@ -854,6 +899,7 @@ fn notes_and_request_changes() {
     // New version: notes of the old version stay readable by its id (R10.5).
     let file = staged_md(&mut core, id, "requirements.md", "new\n");
     let up = CommandKind::UploadDoc {
+        cases: None,
         doc: DocKind::Requirements,
         file,
     };
@@ -1027,6 +1073,7 @@ fn item_history_hides_other_authors_drafts() {
     let (id, _) = create(&mut core, "c1", new_item(ItemType::Spec, "Spec"));
     let file = staged_md(&mut core, id, "requirements.md", "l1\nl2\n");
     let up = CommandKind::UploadDoc {
+        cases: None,
         doc: DocKind::Requirements,
         file,
     };
@@ -1084,6 +1131,7 @@ fn sent_note_keeps_its_draft_edits_private() {
     let (id, _) = create(&mut core, "c1", new_item(ItemType::Spec, "Spec"));
     let file = staged_md(&mut core, id, "requirements.md", "l1\nl2\n");
     let up = CommandKind::UploadDoc {
+        cases: None,
         doc: DocKind::Requirements,
         file,
     };

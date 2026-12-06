@@ -63,7 +63,7 @@ function origin(view: ItemView, a: AttachmentView) {
 }
 
 /** `ItemView.docs` order. Copy of board/Card `KINDS`: importing it pulls Card into this group. */
-const KINDS: readonly DocKind[] = ["requirements", "design", "tasks"];
+const KINDS: readonly DocKind[] = ["requirements", "design", "test-cases", "tasks"];
 const docOf = (a: AttachmentView) =>
   typeof a.kind === "object" && "spec-doc" in a.kind ? a.kind["spec-doc"] : null;
 

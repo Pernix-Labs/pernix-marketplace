@@ -66,7 +66,8 @@ fn upload(repo: &mut Repo, it: &mut Item, k: &str, body: &[u8], rng: &mut Rng) -
         lines: st.lines,
     };
     let doc = DocKind::Requirements;
-    apply(it, k, CommandKind::UploadDoc { doc, file }, rng);
+    let cases = None;
+    apply(it, k, CommandKind::UploadDoc { doc, file, cases }, rng);
     it.attachments.last().unwrap().id
 }
 

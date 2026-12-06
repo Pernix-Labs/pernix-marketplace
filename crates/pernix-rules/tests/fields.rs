@@ -290,8 +290,9 @@ fn actors_per_command() {
     );
 }
 
-/// Auto Approve is Spec only (R2.1): `SpecOnly` on a Task for every actor, before the H-only
-/// rule (DD1). Auto Merge on a Task is H-only, as for a Spec (R9.3).
+/// Auto Approve on a Task holds test cases only (R3.6): another doc is `DocNotAllowed` for every
+/// actor, before the H-only rule (DD1); test cases or none are H-only. Auto Merge on a Task is
+/// H-only, as for a Spec (R9.3).
 #[test]
 fn one_off_has_no_auto_approve() {
     for (role, actor) in role_pool() {
@@ -307,14 +308,38 @@ fn one_off_has_no_auto_approve() {
                 })
             );
         }
-        let set = Some(DocSet::NONE.with(DocKind::Design));
+        // Approved test cases would lock the field (D13).
+        i.docs = None;
+        let set = Some(DocSet::NONE.with(DocKind::Design).with(DocKind::TestCases));
         assert_eq!(
             try_apply(&mut i, CommandKind::SetAutoApprove { set }, &actor),
-            Err(RuleError::SpecOnly {
-                action: Action::SetAutoApprove
+            Err(RuleError::DocNotAllowed {
+                doc: DocKind::Design
             })
         );
+        for set in [
+            Some(DocSet::NONE.with(DocKind::TestCases)),
+            Some(DocSet::NONE),
+            None,
+        ] {
+            let r = try_apply(&mut i.clone(), CommandKind::SetAutoApprove { set }, &actor);
+            let want = if role == Role::H {
+                Ok(())
+            } else {
+                Err(RuleError::HumanOnly {
+                    action: Action::SetAutoApprove,
+                })
+            };
+            assert_eq!(r, want, "{set:?}");
+        }
     }
+    let mut spike = fixture(ItemType::Spike, Status::Planned);
+    assert_eq!(
+        try_apply(&mut spike, CommandKind::SetAutoApprove { set: None }, &H),
+        Err(RuleError::SpecOnly {
+            action: Action::SetAutoApprove
+        })
+    );
 }
 
 #[test]
@@ -403,6 +428,8 @@ fn skips_actor_rules() {
 #[test]
 fn events_carry_from_and_to() {
     let mut i = fixture(ItemType::Task, Status::Draft);
+    // An own `[]`, so the retype below carries an Auto Approve event.
+    i.auto_approve = Some(DocSet::NONE);
     try_apply(&mut i, title(), &H).unwrap();
     assert_eq!(&*i.title, "New title");
     assert_eq!(
@@ -447,6 +474,7 @@ fn events_carry_from_and_to() {
             reason: "docs only".into()
         }
     );
+    let docs = i.docs.clone();
     try_apply(&mut i, edit_type(), &H).unwrap();
     let h = i.history.as_slice();
     assert_eq!(
@@ -455,7 +483,7 @@ fn events_carry_from_and_to() {
             &Op::Type {
                 from: ItemType::Task,
                 to: ItemType::Spec,
-                docs: None,
+                docs,
             },
             // D14: retype to Spec stores unset.
             &Op::AutoApprove {
@@ -537,11 +565,13 @@ fn edit_type_events_carry_reset_fields() {
             },
             Op::AutoApprove {
                 from: Some(DocSet::NONE.with(DocKind::Design)),
-                to: Some(DocSet::NONE),
+                to: None,
             },
         ]
     );
     assert_eq!(i.auto_merge, Some(true));
+    // R1.7, R3.1: the Task holds a fresh test-cases slot.
+    assert_eq!(i.docs, Some(Box::default()));
 }
 
 /// An edit that changes only `field`, or `None` when no field command targets it.
@@ -706,7 +736,7 @@ fn set_auto_approve_tri_state_history() {
     }
 }
 
-/// auto-approve-default R1.6, D14: to Spec stores unset, to One-Off `[]`; an event only on change.
+/// R1.7, R3.6: a retype to Spec or Task stores unset; an event only on change.
 #[test]
 fn edit_type_resets_auto_approve_to_unset() {
     let one = Some(DocSet::NONE.with(DocKind::Tasks));
@@ -718,7 +748,7 @@ fn edit_type_resets_auto_approve_to_unset() {
             let mut i = fixture(from, Status::Draft);
             i.auto_approve = own;
             try_apply(&mut i, CommandKind::EditType { ty: to }, &H).unwrap();
-            let to_own = (to == ItemType::Task).then_some(DocSet::NONE);
+            let to_own = None;
             assert_eq!(i.auto_approve, to_own, "{from:?} {own:?}");
             let ev = i
                 .history
@@ -743,7 +773,7 @@ fn fm_edit_type_stores_no_own_value() {
     i.auto_approve = None;
     i.auto_merge = None;
     try_apply(&mut i, CommandKind::EditType { ty: ItemType::Task }, &fm()).unwrap();
-    assert_eq!((i.auto_approve, i.auto_merge), (Some(DocSet::NONE), None));
+    assert_eq!((i.auto_approve, i.auto_merge), (None, None));
     try_apply(&mut i, CommandKind::EditType { ty: ItemType::Spec }, &fm()).unwrap();
     assert_eq!((i.auto_approve, i.auto_merge), (None, None));
     assert_eq!(i.auto_approve_resolved(false), DocSet::NONE);

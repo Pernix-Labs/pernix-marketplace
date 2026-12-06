@@ -231,11 +231,17 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       autoMerge: own ?? amDefault.on,
       autoMergeSetting: { own, default: amDefault.on },
     };
-    if (v.type !== "spec") return merge;
-    const docs = v.autoApproveSetting ? v.autoApproveSetting.own : v.autoApprove;
+    if (v.type === "spike") return merge;
+    // A Task fixture without a setting is unset, as the daemon stores a new Task (P119 R3.6).
+    const docs = v.autoApproveSetting
+      ? v.autoApproveSetting.own
+      : v.type === "spec"
+        ? v.autoApprove
+        : null;
+    const all: DocKind[] = v.type === "spec" ? [...fx.DOCS] : ["test-cases"];
     return {
       ...merge,
-      autoApprove: docs ?? (aaDefault.on ? [...fx.DOCS] : []),
+      autoApprove: docs ?? (aaDefault.on ? all : []),
       autoApproveSetting: { own: docs, default: aaDefault.on },
     };
   };

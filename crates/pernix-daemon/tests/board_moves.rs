@@ -149,7 +149,7 @@ async fn board_moves_equal_item_moves_per_viewer() {
     let locks = item(&h, started["id"].as_str().expect("id")).await["locks"].clone();
     assert!(locks.as_array().is_some_and(|l| !l.is_empty()), "{locks}");
     let locks = item(&h, &y).await["locks"].clone();
-    assert_eq!(locks.as_array().map(Vec::len), Some(18), "{locks}");
+    assert_eq!(locks.as_array().map(Vec::len), Some(19), "{locks}");
     let locks = item(&h, &s).await["locks"].clone();
     assert_eq!(locks, json!([{"auto-approve": "requirements"}]));
     let fresh = create(&h, "cf", "task", "Fresh").await;

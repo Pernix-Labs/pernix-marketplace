@@ -168,7 +168,7 @@ function Approvals({
   return (
     <Panel title="Approvals">
       <dl class="px-kvs">
-        {v.type === "spec" &&
+        {v.type !== "spike" &&
           (edit ? (
             <Kv k="Auto Approve">
               <span class="px-approvals__anchor">

@@ -62,6 +62,7 @@ async fn task_start_needs_qa_declaration() {
     ok(&cmd(&a, &id, "w1", &branch).await);
     let push = json!({"kind": "record-push", "sha": "01".repeat(20)});
     ok(&cmd(&a, &id, "w2", &push).await);
+    approve_cases(&h, &id, "tc", CASES).await;
     ok(&cmd(&a, &id, "w3", &mv("code-review")).await);
     assert_eq!(item(&h, &id).await["status"], "code-review");
     d.stop();

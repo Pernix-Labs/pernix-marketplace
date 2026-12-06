@@ -1,4 +1,5 @@
-//! Spec doc gates: upload, submit, ordered hash-bound approval, reset on edit (R8).
+//! Doc gates: upload, submit, ordered hash-bound approval, reset on edit (R8); test cases on a
+//! Spec and a Task (R3).
 
 mod support;
 
@@ -6,9 +7,9 @@ use pernix_model::*;
 use pernix_rules::{Ctx, apply};
 use support::*;
 
-use DocKind::{Design as D, Requirements as R, Tasks as T};
+use DocKind::{Design as D, Requirements as R, Tasks as T, TestCases as TC};
 
-/// Spec item in Specifying with three missing docs and an empty Auto Approve set.
+/// Spec item in Specifying with four missing docs and an empty Auto Approve set.
 fn spec() -> Item {
     let mut i = fixture(ItemType::Spec, Status::Specifying);
     i.docs = Some(Box::default());
@@ -47,7 +48,16 @@ fn md(h: u8) -> NewAttachment {
 }
 
 fn upload(item: &mut Item, doc: DocKind, h: u8, actor: &Actor) -> Result<(), RuleError> {
-    run(item, CommandKind::UploadDoc { doc, file: md(h) }, actor)
+    let cases = (doc == DocKind::TestCases).then(|| Box::from([Box::from("TC1")]));
+    run(
+        item,
+        CommandKind::UploadDoc {
+            doc,
+            file: md(h),
+            cases,
+        },
+        actor,
+    )
 }
 
 fn submit(item: &mut Item, doc: DocKind, actor: &Actor) -> Result<(), RuleError> {
@@ -137,6 +147,7 @@ fn full_state_machine() {
     );
 
     pass(&mut i, D, 2);
+    pass(&mut i, DocKind::TestCases, 4);
     pass(&mut i, T, 3);
     assert!(
         DocKind::ALL
@@ -334,21 +345,157 @@ fn upload_shape() {
     f.media = MediaType::Other("text/plain".into());
     f.lines = None;
     assert_eq!(
-        run(&mut i, CommandKind::UploadDoc { doc: R, file: f }, &H),
+        run(
+            &mut i,
+            CommandKind::UploadDoc {
+                doc: R,
+                file: f,
+                cases: None
+            },
+            &H
+        ),
         Err(RuleError::NotMarkdown)
     );
 }
 
-/// Doc commands are Spec-only for every actor, before the actor rules (R2.1, R19.5).
+/// R3.1, R3.4, R3.5: which docs a type holds, for every actor, before the actor rules (R19.5).
+/// Spec: all four, test cases only with QA; Task: test cases only, only with QA declared yes;
+/// Spike: none.
 #[test]
-fn doc_commands_are_spec_only() {
+fn allowed_matrix() {
+    let spec_only = |action| Err(RuleError::SpecOnly { action });
+    let none = Err(RuleError::NoTestCases);
     for (_, actor) in role_pool() {
-        let mut one_off = fixture(ItemType::Task, Status::InProgress);
-        let only = |action| Err(RuleError::SpecOnly { action });
-        assert_eq!(upload(&mut one_off, R, 1, &actor), only(Action::UploadDoc));
-        assert_eq!(submit(&mut one_off, R, &actor), only(Action::SubmitDoc));
-        let r = approve_via(&mut one_off, R, 1, Via::Ui, None, &actor);
-        assert_eq!(r, only(Action::ApproveDoc));
+        for (ty, needs_qa, skip_qa) in [
+            (ItemType::Task, Some(true), false),
+            (ItemType::Task, Some(false), true),
+            (ItemType::Task, None, false),
+            (ItemType::Spec, None, true),
+            (ItemType::Spike, None, true),
+        ] {
+            let mut i = fixture(ty, Status::InProgress);
+            i.needs_qa = needs_qa;
+            if skip_qa {
+                i.skips = i.skips.with(Stage::Qa);
+            }
+            for doc in DocKind::ALL {
+                let want = match (ty, doc) {
+                    (ItemType::Spike, _) | (ItemType::Task, R | D | T) => {
+                        spec_only(Action::UploadDoc)
+                    }
+                    (_, TC) if skip_qa || ty == ItemType::Task && needs_qa != Some(true) => {
+                        none.clone()
+                    }
+                    // Allowed: the actor rules decide.
+                    _ => continue,
+                };
+                assert_eq!(upload(&mut i, doc, 1, &actor), want, "{ty:?} {doc:?}");
+                let sub = want.map_err(|e| match e {
+                    RuleError::SpecOnly { .. } => RuleError::SpecOnly {
+                        action: Action::SubmitDoc,
+                    },
+                    e => e,
+                });
+                assert_eq!(submit(&mut i, doc, &actor), sub, "{ty:?} {doc:?}");
+            }
+        }
+    }
+    let mut i = fixture(ItemType::Task, Status::InProgress);
+    let r = approve_via(&mut i, R, 1, Via::Ui, None, &H);
+    assert_eq!(r, spec_only(Action::ApproveDoc));
+}
+
+/// R3.3: a Spec's test cases need Design approved; a Task's need nothing.
+#[test]
+fn test_cases_order() {
+    let mut i = spec();
+    for (d, h) in [(R, 1), (D, 2), (TC, 4)] {
+        upload(&mut i, d, h, &H).unwrap();
+        submit(&mut i, d, &H).unwrap();
+    }
+    approve(&mut i, R, 1).unwrap();
+    assert_eq!(
+        approve(&mut i, TC, 4),
+        Err(RuleError::DocOrder { doc: TC, needs: D })
+    );
+    approve(&mut i, D, 2).unwrap();
+    approve(&mut i, TC, 4).unwrap();
+    assert_eq!(st(&i, TC).cases.as_deref(), Some(&[Box::from("TC1")][..]));
+
+    // A Task gets its slot on first upload and approves it on its own.
+    let mut t = fixture(ItemType::Task, Status::InProgress);
+    t.docs = None;
+    pass(&mut t, TC, 4);
+    let docs = t.docs.as_deref().unwrap();
+    assert_eq!(docs[TC as usize].gate, DocGate::Approved);
+    assert!(
+        [R, D, T]
+            .iter()
+            .all(|d| docs[*d as usize] == DocState::default())
+    );
+}
+
+/// R5.1: a test-cases upload carries the ids the engine parsed; a new version replaces them.
+#[test]
+fn test_cases_upload_needs_ids() {
+    let mut i = spec();
+    for cases in [None, Some(Box::from([]))] {
+        let k = CommandKind::UploadDoc {
+            doc: TC,
+            file: md(1),
+            cases,
+        };
+        assert_eq!(run(&mut i, k, &H), Err(RuleError::CasesInvalid { line: 1 }));
+    }
+    let k = CommandKind::UploadDoc {
+        doc: TC,
+        file: md(2),
+        cases: Some(Box::from([Box::from("TC1"), Box::from("TC2")])),
+    };
+    run(&mut i, k, &H).unwrap();
+    assert_eq!(st(&i, TC).cases.as_ref().map(|c| c.len()), Some(2));
+    upload(&mut i, TC, 3, &H).unwrap();
+    assert_eq!(st(&i, TC).cases.as_ref().map(|c| c.len()), Some(1));
+    // Other docs never store ids.
+    let k = CommandKind::UploadDoc {
+        doc: R,
+        file: md(4),
+        cases: Some(Box::from([Box::from("TC1")])),
+    };
+    run(&mut i, k, &H).unwrap();
+    assert_eq!(st(&i, R).cases, None);
+}
+
+/// R3.6: a Task's resolved Auto Approve is its test cases or none; FM approves them when it
+/// holds them.
+#[test]
+fn task_auto_approve_test_cases() {
+    for (own, default, ok) in [
+        (None, true, true),
+        (None, false, false),
+        (Some(DocSet::NONE.with(TC)), false, true),
+        (Some(DocSet::NONE), true, false),
+    ] {
+        let mut t = fixture(ItemType::Task, Status::InProgress);
+        t.docs = None;
+        t.auto_approve = own;
+        upload(&mut t, TC, 1, &H).unwrap();
+        submit(&mut t, TC, &H).unwrap();
+        let k = CommandKind::ApproveDoc {
+            doc: TC,
+            hash: ContentHash([1; 32]),
+            via: Via::AutoApprove,
+            quote: None,
+        };
+        let got = run_default(&mut t, k, &fm(), default);
+        let want = if ok {
+            Ok(())
+        } else {
+            Err(RuleError::HumanOnly {
+                action: Action::ApproveDoc,
+            })
+        };
+        assert_eq!(got, want, "{own:?} {default}");
     }
 }
 

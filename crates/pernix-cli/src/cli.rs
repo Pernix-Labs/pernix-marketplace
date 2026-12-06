@@ -462,8 +462,8 @@ pub struct SpecRender {
     pub sha: Option<GitSha>,
     #[arg(long, requires = "verify")]
     pub note: Option<String>,
-    /// Architect phase: requirements, design, dag or closeout (local, no daemon).
-    #[arg(long, requires = "spec_dir", value_parser = ["requirements", "design", "dag", "closeout"])]
+    /// Architect phase: requirements, design, test-cases, dag or closeout (local, no daemon).
+    #[arg(long, requires = "spec_dir", value_parser = ["requirements", "design", "test-cases", "dag", "closeout"])]
     pub phase: Option<String>,
     #[arg(long, requires = "phase")]
     pub spec_dir: Option<String>,
@@ -1163,38 +1163,12 @@ pub struct SpikeAccept {
     pub no_follow_up: Option<String>,
 }
 
-#[derive(Debug, Args)]
-pub struct QaCaseReview {
-    #[arg(value_parser = de::<ItemId>)]
-    pub id: ItemId,
-    pub path: PathBuf,
-    #[arg(long, value_parser = de::<Verdict>)]
-    pub verdict: Verdict,
-    /// `PATH=pass|changes-requested[:NOTE]` (repeatable).
-    #[arg(long = "case")]
-    pub cases: Vec<String>,
-}
-
 #[derive(Debug, Subcommand)]
 pub enum Qa {
-    /// POST /api/items/{id}/commands
-    Cases(QaCases),
-    /// POST /api/items/{id}/commands
-    CaseReview(QaCaseReview),
     /// POST /api/items/{id}/commands
     Run(QaRun),
     /// POST /api/items/{id}/commands
     Waive(QaWaive),
-}
-
-#[derive(Debug, Args)]
-pub struct QaCases {
-    #[arg(value_parser = de::<ItemId>)]
-    pub id: ItemId,
-    pub path: PathBuf,
-    /// Case path under `docs/test-cases/` (repeatable).
-    #[arg(long = "path")]
-    pub paths: Vec<String>,
 }
 
 #[derive(Debug, Args)]

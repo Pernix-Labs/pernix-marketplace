@@ -142,6 +142,20 @@ pub enum RuleError {
     },
     /// A Task's QA need changes only by declaration, and only a Spike skips every stage (R4.4).
     QaByDeclaration,
+    /// Test-cases upload whose text breaks the case id grammar at `line` (1-based, R7.1).
+    CasesInvalid {
+        line: u32,
+    },
+    /// QA run names an id not in the approved test cases, names one twice, or misses one (R5.3).
+    CaseMismatch {
+        case: Box<str>,
+    },
+    /// Test-cases command on a Spec with QA skipped or a Task without QA (R3.4, R3.5).
+    NoTestCases,
+    /// Auto Approve names a doc this item type does not hold (R3.6).
+    DocNotAllowed {
+        doc: DocKind,
+    },
 }
 
 impl From<TextError> for RuleError {
@@ -256,6 +270,16 @@ impl fmt::Display for RuleError {
             Self::QaByDeclaration => f.write_str(
                 "a Task's QA need is set by declaration, and only a Spike skips every stage",
             ),
+            Self::CasesInvalid { line } => {
+                write!(f, "test cases break the case id grammar at line {line}")
+            }
+            Self::CaseMismatch { case } => {
+                write!(f, "run cases differ from the approved test cases at {case}")
+            }
+            Self::NoTestCases => {
+                f.write_str("this item has no test cases (QA skipped or not needed)")
+            }
+            Self::DocNotAllowed { doc } => write!(f, "{doc:?} does not apply to this item type"),
         }
     }
 }
@@ -298,8 +322,6 @@ pub enum Action {
     RecordBranch,
     RecordPush,
     RecordReview,
-    RecordQaCases,
-    RecordCaseReview,
     RecordRun,
     WaiveCase,
     RecordCi,
@@ -357,7 +379,7 @@ pub enum Field {
 }
 
 impl Field {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Type,
         Self::Project,
         Self::Repo,
@@ -373,6 +395,7 @@ impl Field {
         Self::Skip(Stage::Pr),
         Self::AutoApprove(DocKind::Requirements),
         Self::AutoApprove(DocKind::Design),
+        Self::AutoApprove(DocKind::TestCases),
         Self::AutoApprove(DocKind::Tasks),
         Self::AutoMerge,
         Self::NeedsQa,

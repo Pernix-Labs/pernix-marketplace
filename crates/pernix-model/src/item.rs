@@ -6,7 +6,7 @@ use crate::actor::{ActorRef, AgentActor};
 use crate::assignment::AssignmentRecord;
 use crate::attachment::Attachment;
 use crate::dag::Dag;
-use crate::docs::{DocSet, DocState};
+use crate::docs::{DocKind, DocSet, DocState};
 use crate::history::History;
 use crate::id::{AttachmentId, ItemId};
 use crate::note::{Note, Submission};
@@ -35,7 +35,7 @@ pub struct Item {
     pub assignee: Assignee,
     pub deps: Vec<Dependency>,
     pub skips: Skips,
-    /// Spec only. None = Use default (auto-approve-default D1).
+    /// Spec and Task. None = Use default (auto-approve-default D1).
     pub auto_approve: Option<DocSet>,
     /// None = Use default (auto-merge-default D1), Spec and Task (R9).
     pub auto_merge: Option<bool>,
@@ -43,8 +43,8 @@ pub struct Item {
     pub needs_qa: Option<bool>,
     /// Spike only. Boxed: 8 B on the other types.
     pub spike: Option<Box<SpikeState>>,
-    /// Spec only, indexed by `DocKind`. Boxed so a Task or Spike pays 8 B.
-    pub docs: Option<Box<[DocState; 3]>>,
+    /// Spec and Task, indexed by `DocKind` (a Task uses the test-cases slot only). Boxed: 8 B on a Spike.
+    pub docs: Option<Box<[DocState; 4]>>,
     pub branch: Option<Box<str>>,
     pub head: Option<GitSha>,
     pub review: ReviewState,
@@ -78,19 +78,24 @@ impl Item {
         self.auto_merge.is_none()
     }
 
-    /// Own set, else all three (default On) or none; Task and Spike are always none (auto-approve-default D5).
+    /// Own set, else the type's docs (default On) or none. Spec: all four, Task: test cases,
+    /// Spike: always none (auto-approve-default D5, R3.6).
     pub fn auto_approve_resolved(&self, default: bool) -> DocSet {
-        match (self.ty, self.auto_approve) {
-            (ItemType::Task | ItemType::Spike, _) => DocSet::NONE,
-            (_, Some(s)) => s,
-            (_, None) if default => DocSet::ALL,
-            (_, None) => DocSet::NONE,
+        let all = match self.ty {
+            ItemType::Spike => return DocSet::NONE,
+            ItemType::Task => DocSet::NONE.with(DocKind::TestCases),
+            ItemType::Spec => DocSet::ALL,
+        };
+        match self.auto_approve {
+            Some(s) => s,
+            None if default => all,
+            None => DocSet::NONE,
         }
     }
 
-    /// A Spec without its own Auto Approve set: its resolved set changes with the default.
+    /// A Spec or Task without its own Auto Approve set: its resolved set changes with the default.
     pub fn approve_follows_default(&self) -> bool {
-        self.ty == ItemType::Spec && self.auto_approve.is_none()
+        self.ty != ItemType::Spike && self.auto_approve.is_none()
     }
 }
 

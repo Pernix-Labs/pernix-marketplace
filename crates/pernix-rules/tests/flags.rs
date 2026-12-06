@@ -270,7 +270,7 @@ fn round_cap_held() {
 fn qa_env_fail_on_current_run() {
     let mut item = fixture(ItemType::Task, Status::Qa);
     item.qa.runs[0].cases = Box::new([CaseResult {
-        case: "docs/test-cases/feature/a.md".into(),
+        case: "TC1".into(),
         outcome: CaseOutcome::Fail(FailClass::Env),
         waiver: None,
     }]);
@@ -282,7 +282,7 @@ fn qa_env_fail_on_current_run() {
     let mut pass = item.qa.runs[0].clone();
     pass.at = Millis(80);
     pass.cases = Box::new([CaseResult {
-        case: "docs/test-cases/feature/a.md".into(),
+        case: "TC1".into(),
         outcome: CaseOutcome::Pass,
         waiver: None,
     }]);

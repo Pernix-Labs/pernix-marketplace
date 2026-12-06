@@ -1,4 +1,4 @@
-import type { DocGate, Pre, Until } from "../api";
+import type { DocGate, ItemView, Pre, Until } from "../api";
 import { KINDS } from "../board/Card";
 import { docLabel, untilLabel } from "./labels";
 import { assertNever } from "./never";
@@ -13,16 +13,25 @@ function depsText(u: Until, ctx: RuleCtx): string {
 const listText = (xs: string[]) =>
   xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : (xs[0] ?? "");
 
+/** Doc indexes `docs-approved` checks, as rules `required_docs`: test cases only where QA runs on them. */
+const required = (v: ItemView) => {
+  const legacy = v.qa.cases !== null && v.docs?.[2].gate !== "approved";
+  const cases = !legacy && (v.type === "spec" ? !v.skips.includes("qa") : v.needsQa === true);
+  return KINDS.flatMap((_, i) => ((i === 2 ? cases : v.type === "spec") ? [i] : []));
+};
+
 /** Rows for `docs-approved`, one per run of consecutive docs sharing a gate; `pass` drives the check or cross. */
 export function docsApprovedRows(ctx: RuleCtx = {}): { text: string; pass: boolean }[] {
   const docs = ctx.item?.docs;
-  if (!docs) return [{ text: "Requirements, Design and Tasks approved", pass: false }];
+  if (!ctx.item || !docs)
+    return [{ text: "Requirements, Design, Test cases and Tasks approved", pass: false }];
   const runs: { gate: DocGate; names: string[] }[] = [];
-  docs.forEach((d, i) => {
+  for (const i of required(ctx.item)) {
+    const d = docs[i];
     const last = runs[runs.length - 1];
     if (last?.gate === d.gate) last.names.push(docLabel(KINDS[i]));
     else runs.push({ gate: d.gate, names: [docLabel(KINDS[i])] });
-  });
+  }
   return runs.map(({ gate, names }) => {
     const row = `${listText(names)} approved`;
     const it = names.length > 1 ? "They are" : "It is";

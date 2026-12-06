@@ -297,7 +297,10 @@ fn record(ended: bool) -> AssignmentRecord {
     }
 }
 
-fn approved_docs() -> Box<[DocState; 3]> {
+/// The approved test-cases doc's one case id; fixture runs name it.
+pub const CASE: &str = "TC1";
+
+fn approved_docs() -> Box<[DocState; 4]> {
     Box::new(core::array::from_fn(|i| DocState {
         gate: DocGate::Approved,
         current: Some(att(i as u8)),
@@ -310,6 +313,7 @@ fn approved_docs() -> Box<[DocState; 3]> {
             hash: ContentHash([i as u8; 32]),
         }),
         changes_on: None,
+        cases: (i == DocKind::TestCases as usize).then(|| Box::from([Box::from(CASE)])),
     }))
 }
 
@@ -340,12 +344,22 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
             Skips::NONE
         },
         // Spec: unset, as created (resolves to all three under the initial default On).
-        auto_approve: (ty != ItemType::Spec).then_some(DocSet::NONE),
+        auto_approve: (ty == ItemType::Spike).then_some(DocSet::NONE),
         auto_merge: None,
         // Task: QA declared yes, so T5 passes.
         needs_qa: (ty == ItemType::Task).then_some(true),
         spike: (ty == ItemType::Spike).then(Box::default),
-        docs: (ty == ItemType::Spec).then(approved_docs),
+        docs: match ty {
+            ItemType::Spec => Some(approved_docs()),
+            // A Task holds its test cases only (R3.1).
+            ItemType::Task => {
+                let mut d: Box<[DocState; 4]> = Box::default();
+                let tc = DocKind::TestCases as usize;
+                d[tc] = approved_docs()[tc].clone();
+                Some(d)
+            }
+            ItemType::Spike => None,
+        },
         branch: None,
         head: None,
         review: ReviewState::default(),
@@ -409,7 +423,7 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
                 head: sha(2),
                 at: Millis(50),
                 cases: Box::new([CaseResult {
-                    case: "docs/test-cases/feature/a.md".into(),
+                    case: CASE.into(),
                     outcome: CaseOutcome::Pass,
                     waiver: None,
                 }]),
@@ -501,7 +515,7 @@ pub fn changes_requested(item: &mut Item) {
 /// Current run has a FAIL classed `code` (T10).
 pub fn code_fail(item: &mut Item) {
     item.qa.runs.last_mut().unwrap().cases = Box::new([CaseResult {
-        case: "docs/test-cases/feature/a.md".into(),
+        case: CASE.into(),
         outcome: CaseOutcome::Fail(FailClass::Code),
         waiver: None,
     }]);

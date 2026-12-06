@@ -2217,7 +2217,11 @@ fn upload_doc(core: &mut Core, id: ItemId, k: &str, doc: pernix_model::DocKind, 
         core,
         id,
         &format!("{k}u"),
-        CommandKind::UploadDoc { doc, file },
+        CommandKind::UploadDoc {
+            doc,
+            file,
+            cases: None,
+        },
         h
     ));
     assert!(run(
@@ -2255,6 +2259,7 @@ fn spec_item(core: &mut Core, hd: &str) -> ItemId {
     use pernix_model::DocKind as D;
     upload_doc(core, id, "r", D::Requirements, "# R\n");
     upload_doc(core, id, "d", D::Design, "# D\n");
+    upload_doc(core, id, "c", D::TestCases, "### TC1 One\nCovers: R1.1\n");
     upload_doc(core, id, "t", D::Tasks, TASKS);
     let mv: CommandKind = serde_json::from_value(serde_json::json!({"kind": "move",
         "to": "in-progress", "reason": null, "quote": null, "supersededBy": null, "pr": null}))
