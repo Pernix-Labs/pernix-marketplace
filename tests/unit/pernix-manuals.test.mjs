@@ -845,8 +845,9 @@ test('coordinator wakes on a human merge', () => {
 
 test('foreman closes the assignment on C\'s final worker_done', () => {
   for (const md of [C, R]) for (const cmd of ['pernix item end', 'pernix item cleanup']) assert.ok(!md.includes(cmd), `coordinator names ${cmd}`)
-  inOrder(section(F, 'C traffic'), "C's final `worker_done`", '`pernix worker dispose <dispatch>`', '`pernix worker rm-worktree <dispatch>`', '`--abandoned` only when the item\'s PR is merged',
-    'a squash commit is not an ancestor', '`pernix item cleanup <id> --fate <fate>`', '`pernix item end <id> --reason done`', 'Report the outcome', 'Start sweep')
+  // R2-7: the assignment ends as done before dispose, else the system ends it as dropped.
+  inOrder(section(F, 'C traffic'), "C's final `worker_done`", 'Report the outcome', '`pernix item end <id> --reason done`', '`pernix worker dispose <dispatch>`', '`pernix worker rm-worktree <dispatch>`', '`--abandoned` only when the item\'s PR is merged',
+    'a squash commit is not an ancestor', '`pernix item cleanup <id> --fate <fate>`', '`pernix item move <id> --to done`', 'Start sweep')
 })
 
 test('resume after merge runs closeout step 10', () => {
@@ -904,7 +905,24 @@ test('planned needs agent, model and the human quote', () => {
 })
 
 test('merged item moved to done', () => {
-  inOrder(section(F, 'C traffic'), "C's final `worker_done`", '`pernix item end <id> --reason done`', '`pernix item move <id> --to done`', 'Report the outcome')
+  // PF25: Done refuses every thread reply and resolve, so the outcome goes first.
+  inOrder(section(F, 'C traffic'), "C's final `worker_done`", 'Report the outcome', 'Done refuses thread posts and resolves', '`pernix item end <id> --reason done`', '`pernix item move <id> --to done`')
+})
+
+test('no FOREMAN mail after C\'s final worker_done', () => {
+  // PF31: C's terminal is gone, Orca escalates undeliverable mail.
+  has(section(F, 'C traffic'), "C's final `worker_done` (`spec <id> done` or `one-off <id> done`, PR merged), in order. Only you can record cleanup and end the assignment. Send C no `FOREMAN:` mail after it: it cannot be delivered.")
+})
+
+test('QA runner gone: the foreman moves QA to PR', () => {
+  // PF20: QA -> PR is QA, FM or H (table.rs T12), never the assignee.
+  has(section(F, 'Gates'), '- QA runner gone, every case passed or waived: `pernix item move <id> --to pr --pr <n>`.')
+  has(section(C, 'Closeout'), 'You run no move out of Code Review or QA. The QA runner gone before its move, every case passed or waived -> ask the foreman, who moves it to PR.')
+})
+
+test('board is the source of doc approval', () => {
+  // PF28: committed docs kept pending-review frontmatter after board approval.
+  has(section(C, 'Spec phases'), 'The board is the source of doc approval, never the doc\'s frontmatter `status`. On a `doc` approved line, set the doc\'s frontmatter `status` to `approved` and `approvedAt` (ISO 8601 UTC) on the spec branch and commit it, then dispatch the next phase.')
 })
 
 test('foreman resolves only threads it opened', () => {
@@ -1074,6 +1092,7 @@ const ROLE_TABLE = [
   ['F', 'FM', 'item cleanup <x> --fate <x>', 'pr'],
   ['F', 'FM', 'item end <x> --reason done', 'pr'],
   ['F', 'FM', 'item move <x> --to done', 'pr'],
+  ['F', 'FM', 'item move <x> --to pr --pr <x>', 'qa'],
   ['F', 'FM', 'item skips', 'planned'],
   ['F', 'FM', 'thread open <x> --title <x> --body-file <x>', 'planned'],
   // Human-owned One-Off (G3): Draft plus a --needs-reply thread; `item start --human` waits for the quoted move to Planned.
@@ -1220,7 +1239,7 @@ test('merged signal matches the recorder', () => {
 test('merged line runs the final sequence, nothing moves to done by itself', () => {
   has(prRule(F), `\`${MERGED_SUMMARY}\``, "C's final `worker_done`", 'Nothing else moves the item to Done.')
   has(prRule(C), '`## Closeout` step 10')
-  has(section(C, 'Closeout'), 'The foreman then removes your worktree, records the cleanup, ends your assignment and moves the item to Done')
+  has(section(C, 'Closeout'), 'The foreman then ends your assignment, removes your worktree, records the cleanup and moves the item to Done')
 })
 
 test('PR closed without merge: nothing recorded, the human is asked', () => {
@@ -1362,7 +1381,7 @@ test('pernix and pernixd upgraded together', () => {
 // ---- manuals-project-store (C)
 
 // DD7.
-const GOAL_LINE = 'End every `--goal` for A with `Read the active project rulings first: pernix project rulings --project <key> --json`.'
+const GOAL_LINE = 'End every `--goal` for A with `Doc approval lives on the board: never set the frontmatter status to approved yourself. Read the active project rulings first: pernix project rulings --project <key> --json`.'
 const C_NEVER_STORE = '- Never run `pernix project ruling add`, `pernix project context add` or `pernix project context rm`: you write nothing to the project store.'
 
 test('coordinator reads rulings and charter', () => {
