@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 41273;
+export const ENTRY_BUDGET = 41274;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -34,6 +34,7 @@ export const ROUTE_BUDGET = 53248;
  * fix-web-e2e merge of main #77 (v0.0.4 e2e texts on main plus this PR's E12 item.css and E13 version history; measured on the merged tree): /items/:id 61200 -> 61785, /items/:id/threads 67875 -> 67980, /items/:id/threads+compose 72683 -> 72783, /items/:id+stage 65766 -> 66347, /items/:id/docs 64790 -> 64852, /items/:id/reports 64186 -> 64253, /items/:id/attachments/:at 71416 -> 71569, /items/:id/attachments/:at+note 76426 -> 76573, /items/:id/assignments 66549 -> 66611.
  * v0.0.6 e2e round 2 (R2-4 flag text "The PR conflicts with its base." in text/flags.ts): /items/:id 61785 -> 61815, /items/:id/threads 67980 -> 68014, /items/:id/threads+compose 72783 -> 72816, /items/:id+stage 66347 -> 66376, /items/:id/docs 64852 -> 64887, /items/:id/reports 64253 -> 64283, /items/:id/attachments/:at 71569 -> 71605, /items/:id/attachments/:at+note 76573 -> 76614, /items/:id/assignments 66611 -> 66640.
  * P119 P1 task 8 merge of main #81 (P1 Task/Spike texts on top of main's R2-4 flag text; chunk-hash churn, no new imports; coordinator ruling msg_da9c5c6f73eb O1, 2026-12-06): /board 41602 -> 41603, /items/:id 64725 -> 64729, /items/:id/threads+compose 75289 -> 75294, /items/:id+stage 69290 -> 69292, /items/new 65767 -> 65779, /items/:id/edit 65767 -> 65779, /needs-you 47560 -> 47569, /project 54265 -> 54275, /system 52547 -> 52551.
+ * P119 P1 task 8 merge of main #82 (confirm.tsx copy, chunk-hash churn, no new imports; coordinator ruling msg_00113c8abbd8, 2026-12-06): entry 41273 -> 41274.
  */
 export const ROUTE_CAPS = {
   "/board": 41603,

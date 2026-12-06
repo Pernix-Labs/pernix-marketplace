@@ -651,7 +651,7 @@ test("assignee-ui task 9 caps: Needs you lowered to measured, gone Heartbeat in 
     "src/system/SystemPage.tsx": 11284,
   });
   expect(ROUTE_CAPS).toMatchObject({ "/items/:id/assignments": 68029, "/needs-you": 47569 });
-  expect(ENTRY_BUDGET).toBe(41273);
+  expect(ENTRY_BUDGET).toBe(41274);
 });
 
 test("assignee-ui review rounds 1-2 caps: shared assign/model chunk (sendCommand in Needs you), round 1 F1-F26, round 2 F1-F15 (Keys in client/assign, Updated column)", () => {
@@ -695,7 +695,7 @@ test("assignee-ui fix r2 caps: own-event key filter in the shared assign/model c
     "/needs-you": 47569,
     "/items/:id/assignments": 68029,
   });
-  expect(ENTRY_BUDGET).toBe(41273);
+  expect(ENTRY_BUDGET).toBe(41274);
 });
 
 test("footprint-soak task 6 caps: footprint footer in the System page group, hash churn on the project page", () => {
@@ -707,5 +707,5 @@ test("footprint-soak task 6 caps: footprint footer in the System page group, has
     "src/item/confirm.tsx": 5009,
     "/project": 54275,
   });
-  expect(ENTRY_BUDGET).toBe(41273);
+  expect(ENTRY_BUDGET).toBe(41274);
 });
