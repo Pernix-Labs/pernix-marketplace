@@ -882,6 +882,36 @@ impl Core {
         r
     }
 
+    /// R2-7 (model-rules R12.5): a `done` end over an ended `dropped` record is the foreman's
+    /// correction, allowed only when Orca reported the record's dispatch `succeeded`. A real
+    /// drop stays ended: refused like any end without an open record.
+    fn correction_gate(
+        &self,
+        item: &Item,
+        kind: &pernix_model::CommandKind,
+    ) -> Result<(), CoreError> {
+        let pernix_model::CommandKind::EndAssignment {
+            reason: pernix_model::EndReason::Done,
+            ..
+        } = kind
+        else {
+            return Ok(());
+        };
+        let refuse = item.assignments.iter().all(|r| r.end.is_some())
+            && item.assignments.last().is_some_and(|r| {
+                r.end
+                    .as_ref()
+                    .is_some_and(|e| e.reason == pernix_model::EndReason::Dropped)
+                    && !self.live.succeeded(&r.dispatch)
+            });
+        if refuse {
+            return Err(CoreError::Rule(RuleError::NoOpenAssignment {
+                action: pernix_model::Action::EndAssignment,
+            }));
+        }
+        Ok(())
+    }
+
     fn start_gate(
         &mut self,
         id: ItemId,
@@ -1068,6 +1098,7 @@ impl Core {
         }
         let (slot, mut item) = self.load(id)?;
         self.tasks_gate(&item, &cmd.kind)?;
+        self.correction_gate(&item, &cmd.kind)?;
         let now = self.cfg.clock.now();
         let before = item.history.len();
         let attached = item.attachments.len();
@@ -2905,7 +2936,7 @@ impl Core {
             }
         }
         // A gone terminal ends its record (assignee-start R6.6 as amended, E9).
-        for (id, d, reason) in liveness::gone_ends(&self.live, &self.open, p) {
+        for (id, d, reason) in liveness::gone_ends(&self.live, &self.open) {
             let cmd = Command {
                 key: liveness::end_key(id, &d),
                 kind: pernix_model::CommandKind::EndAssignment {

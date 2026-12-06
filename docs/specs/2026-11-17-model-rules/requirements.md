@@ -247,7 +247,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 2. WHEN H assigns the human in Planned THEN assignee SHALL be `human` and no assignment record SHALL be created.
 3. WHEN an assignment ends THEN its record SHALL get end time, end reason `done | dropped | failed(cause) | superseded`, and last pushed SHA if any.
 4. IF a second assignment is started while one is open THEN rules SHALL reject with `AssignmentOpen`.
-5. WHEN records exist THEN they SHALL be append-only: no record is removed or rewritten except setting its end fields once, and FM correcting a `dropped` end set by `system` to `done` (amended 2026-12-06, v0.0.6 e2e R2-7).
+5. WHEN records exist THEN they SHALL be append-only: no record is removed or rewritten except setting its end fields once, and FM correcting a `dropped` end set by `system` to `done`, keeping its end time. The correction SHALL be allowed only when the engine saw Orca report the record's dispatch outcome `succeeded` (kept per dispatch after the worker row goes); a real drop SHALL be refused with `NoOpenAssignment` (amended 2026-12-06, v0.0.6 e2e R2-7). → `pernix-engine/tests/liveness.rs::disposed_after_success_ends_done_either_order`
 6. WHEN FM or H pauses an assignment THEN it SHALL record pushed SHA and an optional uncommitted-work note; resume clears the pause.
 7. WHEN pushes are recorded THEN the open record's last pushed SHA SHALL update.
 

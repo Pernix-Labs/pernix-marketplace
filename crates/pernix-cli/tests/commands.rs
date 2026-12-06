@@ -413,7 +413,7 @@ fn every_form_happy_path_and_rejection() {
         // `spec event override` needs an escalated coord: its happy path is
         // spec_event.rs::third_reject_exits_escalated (rejection below still runs).
         // `pr grant-merge` needs CI green, which only `System` records (R2-12): its happy path
-        // is pernix-engine/tests/ci.rs::approval_needs_green_ci_and_reads_it_now.
+        // is system.rs::grant_merge_and_approve_after_recorded_green (CI green through fake-gh).
         if f.tag == Some(pernix_model::wire::CmdTag::Dag)
             || f.tag == Some(pernix_model::wire::CmdTag::GrantMerge)
         {

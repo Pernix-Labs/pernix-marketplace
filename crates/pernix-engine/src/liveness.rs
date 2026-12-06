@@ -49,6 +49,10 @@ pub struct LiveTracker {
     /// Dispatches recorded with Orca state `outcome_unknown`: no-heartbeat from the record
     /// time, no grace (D3a). Memory only; a restart falls back to the grace.
     unknown: HashSet<DispatchId>,
+    /// Dispatches Orca reported outcome `succeeded`, kept after the record ends and the worker
+    /// row goes (R2-7, model-rules R12.5). shortcut: memory only and never pruned (one id per
+    /// succeeded dispatch per daemon run); prune by closed record if daemons run for months.
+    succeeded: HashSet<DispatchId>,
 }
 
 #[derive(Clone, Debug)]
@@ -65,8 +69,6 @@ struct Track {
     dispatch: Option<(DispatchHealth, Millis)>,
     /// `DEAD` bits whose watch line was sent (Q7 a2: once per dispatch and reason).
     raised: u8,
-    /// Orca once reported outcome `succeeded`: kept after the worker row goes (R2-7).
-    succeeded: bool,
 }
 
 /// Dead-worker reasons with their `raised` bit; the bit is also the line's event group.
@@ -171,6 +173,14 @@ impl LiveTracker {
         self.unknown
             .retain(|d| open.iter().any(|o| o.dispatch == *d));
         let snap = &p.snap;
+        // Every row, not only open records: an outcome seen after a `dropped` end counts (R2-7).
+        for w in snap.workers.rows.iter() {
+            if w.outcome.as_deref() == Some("succeeded")
+                && let Ok(d) = pernix_model::text::parse_dispatch_id(&w.dispatch_id)
+            {
+                self.succeeded.insert(d);
+            }
+        }
         for o in open {
             let worker = snap
                 .workers
@@ -193,9 +203,7 @@ impl LiveTracker {
                 heartbeat: None,
                 dispatch: None,
                 raised: 0,
-                succeeded: false,
             });
-            t.succeeded |= worker.is_some_and(|w| w.outcome.as_deref() == Some("succeeded"));
             if let Some(r) = term {
                 if t.pane.as_deref() != Some(&*r.pane_key) {
                     t.pane = Some(r.pane_key.clone());
@@ -280,6 +288,11 @@ impl LiveTracker {
     }
 
     /// Flag facts of `d` (`seal` left to the caller).
+    /// Orca reported `d`'s outcome `succeeded`, now or before its row went (R2-7).
+    pub fn succeeded(&self, d: &DispatchId) -> bool {
+        self.succeeded.contains(d)
+    }
+
     pub fn obs(&self, d: &DispatchId) -> Observations {
         self.rows.get(d).map(Track::obs).unwrap_or_default()
     }
@@ -331,12 +344,9 @@ impl LiveTracker {
 }
 
 /// Open records whose terminal is gone, with the end reason: `done` when Orca's worker row
-/// says the dispatch succeeded, else `dropped` (assignee-start R6.6 as amended, E9).
-pub fn gone_ends(
-    live: &LiveTracker,
-    open: &[Open],
-    p: &Published,
-) -> Vec<(ItemId, DispatchId, EndReason)> {
+/// says the dispatch succeeded, now or before its row went, else `dropped` (assignee-start
+/// R6.6 as amended, E9, R2-7).
+pub fn gone_ends(live: &LiveTracker, open: &[Open]) -> Vec<(ItemId, DispatchId, EndReason)> {
     open.iter()
         .filter(|o| {
             live.obs(&o.dispatch)
@@ -344,13 +354,7 @@ pub fn gone_ends(
                 .is_some_and(|l| l.0 == Liveness::TerminalGone)
         })
         .map(|o| {
-            // A disposed worker's row is gone: the outcome it reported before still counts.
-            let done = live.rows.get(&o.dispatch).is_some_and(|t| t.succeeded)
-                || p.snap.workers.rows.iter().any(|w| {
-                    *w.dispatch_id == *o.dispatch.as_str()
-                        && w.outcome.as_deref() == Some("succeeded")
-                });
-            let r = if done {
+            let r = if live.succeeded(&o.dispatch) {
                 EndReason::Done
             } else {
                 EndReason::Dropped

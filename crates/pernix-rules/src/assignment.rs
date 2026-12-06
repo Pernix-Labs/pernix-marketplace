@@ -248,7 +248,8 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         }
         CommandKind::EndAssignment { reason, cause } => {
             rec.end = Some(AssignmentEnd {
-                at: st.at,
+                // The foreman's correction of a system `dropped` end keeps when it ended (R2-7).
+                at: rec.end.as_ref().map_or(st.at, |e| e.at),
                 reason,
                 cause: cause.filter(|_| reason == EndReason::Failed),
             });

@@ -74,8 +74,8 @@ const SYSTEM_ONLY: [&str; 3] = ["record-ci", "record-conflict", "record-merged"]
 
 /// `dag` over `/commands` is override only (spec-engine D7), which needs a materialized DAG with an
 /// escalated coord; its happy path is in `pernix-engine/tests/dag.rs`, here it has rejections only.
-/// `grant-merge` needs CI green, which only `System` records (R2-12); its happy path is
-/// `pernix-engine/tests/ci.rs::approval_needs_green_ci_and_reads_it_now`.
+/// `grant-merge` needs CI green, which only `System` records (R2-12); its HTTP happy path is
+/// `ci_recorder.rs::grant_merge_and_approve_after_recorded_green` (CI green through `fake-gh`).
 const NO_HAPPY_PATH: [&str; 2] = ["dag", "grant-merge"];
 
 fn sha(n: u8) -> String {

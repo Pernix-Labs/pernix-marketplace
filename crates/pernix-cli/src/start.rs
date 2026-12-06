@@ -421,8 +421,28 @@ fn remote_base(env: &Env, repo: &str, branch: &str, err: &mut dyn Write) -> Stri
     if let Some(s) = &sock {
         add.push(("SSH_AUTH_SOCK", s.as_os_str()));
     }
-    let why = match crate::spawn::run(crate::spawn::Prog::Git, &args, &add, FETCH_KILL, env) {
-        Ok(o) if o.status.success() => return format!("origin/{branch}"),
+    let git =
+        |args: &[&OsStr]| crate::spawn::run(crate::spawn::Prog::Git, args, &add, FETCH_KILL, env);
+    let why = match git(&args) {
+        Ok(o) if o.status.success() => {
+            // Local commits the remote base leaves out: say so, the start still goes on.
+            let range = format!("origin/{branch}..{branch}");
+            let count = ["-C", repo, "rev-list", "--count", &range].map(OsStr::new);
+            let ahead = git(&count).ok().filter(|o| o.status.success());
+            let n = ahead.and_then(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .trim()
+                    .parse::<u32>()
+                    .ok()
+            });
+            if let Some(n @ 1..) = n {
+                let _ = writeln!(
+                    err,
+                    "local {branch} has {n} commit(s) not on origin/{branch}: the worktree starts at origin/{branch} without them"
+                );
+            }
+            return format!("origin/{branch}");
+        }
         Ok(o) => String::from_utf8_lossy(o.stderr.trim_ascii()).into_owned(),
         Err(e) => e.to_string(),
     };

@@ -14,7 +14,7 @@ use pernix_engine::liveness::{LiveTracker, Open, joins};
 use pernix_engine::orca::{NEVER, Published};
 use pernix_engine::roots::Root;
 use pernix_engine::verify::TermIndex;
-use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
+use pernix_engine::{Clock, Config, Core, CoreError, DataDir, Entropy};
 use pernix_model::text::{
     parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key, parse_model_name,
     parse_project_key, parse_repo_key, parse_task_id,
@@ -22,8 +22,8 @@ use pernix_model::text::{
 use pernix_model::wire::{LivenessState, LivenessView};
 use pernix_model::{
     Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, DispatchHealth,
-    DispatchId, EndReason, FlagKind, FlagReason, ItemId, ItemType, Liveness, Millis, StartArgs,
-    StartAssignee, Status,
+    DispatchId, EndReason, FlagKind, FlagReason, ItemId, ItemType, Liveness, Millis, RuleError,
+    StartArgs, StartAssignee, Status,
 };
 use pernix_orca::{
     Agent, OrcaState, Path as ReadPath, Reason, Sections, Snapshot, Terminal, Worker,
@@ -974,7 +974,8 @@ fn dead_worker_keeps_status() {
 }
 
 /// R2-7: the coordinator's worker_done (`succeeded`) is seen, then the foreman disposes the
-/// worker (row and terminal gone) before `item end --reason done`. Both orders end `done`.
+/// worker (row and terminal gone) before `item end --reason done`. Both orders end `done`; a
+/// real drop (outcome never seen) refuses the foreman's correction (model-rules R12.5).
 #[test]
 fn disposed_after_success_ends_done_either_order() {
     let env = Env::new();
@@ -1000,31 +1001,60 @@ fn disposed_after_success_ends_done_either_order() {
         "done"
     );
 
-    // System first, outcome never seen: `dropped`, then the foreman's `done` corrects it.
+    // System first, outcome never seen: a real drop. The foreman's `done` is refused (R12.5).
     let b = started(&mut core, "kb", 2, H2);
     core.observe_orca(&live(vec![], vec![], vec![]));
     assert_eq!(
         item(&mut core, b)["assignments"][0]["end"]["reason"],
         "dropped"
     );
-    run(&mut core, b, "kb-end", end(EndReason::Done), &fm);
-    let v = item(&mut core, b);
+    let try_end = |core: &mut Core, id, k: &str| {
+        let cmd = Command {
+            key: parse_idem_key(k).unwrap(),
+            kind: end(EndReason::Done),
+        };
+        core.command(
+            id,
+            cmd,
+            &fm,
+            Channel::CliTerminal,
+            &mut render(),
+            &mut Vec::new(),
+        )
+    };
+    let refused = try_end(&mut core, b, "kb-end");
+    assert!(
+        matches!(
+            refused,
+            Err(CoreError::Rule(RuleError::NoOpenAssignment { .. }))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(
+        item(&mut core, b)["assignments"][0]["end"]["reason"],
+        "dropped"
+    );
+
+    // Terminal gone first (`dropped`), the `succeeded` outcome seen after, then the row goes:
+    // the foreman's `done` corrects the reason and keeps the original end time.
+    let e = started(&mut core, "ke", 4, H2);
+    let mut w = worker(&d(4), Some(H2));
+    w.terminal_state = Some("closed".into());
+    core.observe_orca(&live(vec![], vec![w.clone()], vec![]));
+    let dropped = item(&mut core, e)["assignments"][0]["end"].clone();
+    assert_eq!(dropped["reason"], "dropped", "{dropped}");
+    w.outcome = Some("succeeded".into());
+    core.observe_orca(&live(vec![], vec![w], vec![]));
+    core.observe_orca(&live(vec![], vec![], vec![]));
+    env.clock.0.fetch_add(60_000, Ordering::Relaxed);
+    run(&mut core, e, "ke-end", end(EndReason::Done), &fm);
+    let v = item(&mut core, e);
     assert_eq!(v["assignments"][0]["end"]["reason"], "done", "{v}");
+    assert_eq!(v["assignments"][0]["end"]["at"], dropped["at"], "{v}");
     let last = v["history"].as_array().unwrap().last().unwrap().clone();
     assert_ne!(last["actor"], "system", "{last}");
     // Only once, and never over a foreman's own end.
-    let cmd = Command {
-        key: parse_idem_key("kb-end2").unwrap(),
-        kind: end(EndReason::Done),
-    };
-    let again = core.command(
-        b,
-        cmd,
-        &fm,
-        Channel::CliTerminal,
-        &mut render(),
-        &mut Vec::new(),
-    );
+    let again = try_end(&mut core, e, "ke-end2");
     assert!(again.is_err(), "{again:?}");
 
     // Foreman first: the system finds no open record when the terminal goes.

@@ -631,6 +631,10 @@ fn new_child_base_is_fetched_remote_head() {
     d.scratch.ok(&other, &[&who[..], &commit[..]].concat());
     d.scratch.ok(&other, &["push", "-q", "origin", "main"]);
     let head = d.scratch.ok(&other, &["rev-parse", "HEAD"]);
+    // An unpushed local commit on main: left out of the base, with a warning (review F5).
+    // Its own message: same parent, author and second would give the remote commit's SHA.
+    let local = ["commit", "-q", "--allow-empty", "-m", "local only"];
+    d.scratch.ok(&main, &[&who[..], &local[..]].concat());
     let child = format!("{}-child", main.display());
     let id = planned(&d, &fakes, "Fresh");
     let argv = worker_argv(&id, "Fresh", &main, 1).replace(
@@ -663,6 +667,10 @@ fn new_child_base_is_fetched_remote_head() {
     );
     let fetched = d.scratch.ok(&main, &["rev-parse", "origin/main"]);
     assert_eq!(fetched, head);
+    assert!(
+        err.contains("local main has 1 commit(s) not on origin/main: the worktree starts at origin/main without them"),
+        "{err}"
+    );
 }
 
 fn orca_log(orca: &Path) -> String {
