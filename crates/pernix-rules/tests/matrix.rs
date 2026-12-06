@@ -33,7 +33,7 @@ fn refused(row: RowId, agent: bool) -> RuleError {
 fn start_row(ty: ItemType) -> RowId {
     match ty {
         ItemType::Spec => RowId::T4,
-        ItemType::OneOff => RowId::T5,
+        ItemType::Task | ItemType::Spike => RowId::T5,
     }
 }
 
@@ -95,7 +95,7 @@ fn matrix_entries_are_valid_names() {
 #[test]
 fn create_and_edit_refuse_pair_outside_matrix() {
     let b = VecBoard::default();
-    for ty in [ItemType::OneOff, ItemType::Spec] {
+    for ty in [ItemType::Task, ItemType::Spec] {
         for (status, row) in [(Status::Draft, RowId::T1), (Status::Planned, RowId::T2)] {
             let mut c = create_args(ty, status);
             c.agent = agent("nobody");
@@ -153,7 +153,7 @@ fn effort_outside_agent_refused() {
             assert_eq!(r, want, "{} {e:?}", model.id);
         }
     }
-    for ty in [ItemType::OneOff, ItemType::Spec] {
+    for ty in [ItemType::Task, ItemType::Spec] {
         let mut i = fixture(ty, Status::Planned);
         i.model = model("sonnet-5.5");
         let kind = CommandKind::EditEffort {
@@ -190,7 +190,7 @@ fn effort_outside_agent_refused() {
 /// R1.5
 #[test]
 fn start_refuses_item_outside_matrix() {
-    for ty in [ItemType::OneOff, ItemType::Spec] {
+    for ty in [ItemType::Task, ItemType::Spec] {
         for (a, m, primary_agent) in [("nobody", "opus-5.5", true), ("claude", "gpt-6", false)] {
             let mut i = fixture(ty, Status::Planned);
             i.agent = agent(a);
@@ -219,7 +219,7 @@ fn every_agent_allowed_every_start_stage() {
     let m = support::matrix();
     assert!(!m.agents().is_empty());
     for a in m.agents() {
-        for ty in [ItemType::Spec, ItemType::OneOff] {
+        for ty in [ItemType::Spec, ItemType::Task] {
             let mut i = fixture(ty, Status::Planned);
             i.agent = agent(a.name.as_str());
             i.model = a.models.first().and_then(|m| model(m.id.as_str()));
@@ -259,7 +259,7 @@ fn recommended_marker_display_only() {
     let plain = claude.models.iter().find(|m| !m.recommended).unwrap();
     let rec = claude.models.iter().find(|m| m.recommended).unwrap();
     let b = VecBoard::default();
-    for ty in [ItemType::OneOff, ItemType::Spec] {
+    for ty in [ItemType::Task, ItemType::Spec] {
         for m in [plain, rec] {
             let mut c = create_args(ty, Status::Planned);
             let name = m.id.as_str();
@@ -331,7 +331,7 @@ fn create_edit_start(
 #[test]
 fn no_model_choice_passes_start() {
     let high = Some(Effort::High);
-    for ty in [ItemType::OneOff, ItemType::Spec] {
+    for ty in [ItemType::Task, ItemType::Spec] {
         for md in [None, Some("anything-1")] {
             let got = create_edit_start(&support::matrix(), ty, "opencode", md, high);
             assert!(got.iter().all(Result::is_ok), "{ty:?} {md:?}: {got:?}");
@@ -362,7 +362,7 @@ fn no_model_choice_passes_start() {
 #[test]
 fn unlisted_model_per_source() {
     use MatrixSource::*;
-    for ty in [ItemType::OneOff, ItemType::Spec] {
+    for ty in [ItemType::Task, ItemType::Spec] {
         for src in [Orca, AgentsOnly, Stale, Unavailable] {
             let m = support::matrix_from(src);
             let [c, e, _, st] = create_edit_start(&m, ty, "claude", Some("gone-1"), None);
@@ -419,7 +419,7 @@ fn recommended_by_family() {
 fn unlisted_effort_refused_fresh() {
     let m = support::matrix();
     let xhigh = Effort::parse("xhigh").unwrap();
-    for ty in [ItemType::OneOff, ItemType::Spec] {
+    for ty in [ItemType::Task, ItemType::Spec] {
         for (md, e) in [("sonnet-5.5", xhigh), ("haiku-5.5", Effort::Low)] {
             let [c, e1, e2, st] = create_edit_start(&m, ty, "claude", Some(md), Some(e));
             assert_eq!(c, Err(refused(RowId::T2, false)), "{md}");
@@ -443,7 +443,7 @@ fn effort_never_blocks_when_not_fresh() {
         .collect();
     ms.push(Matrix::unavailable());
     for m in &ms {
-        for ty in [ItemType::OneOff, ItemType::Spec] {
+        for ty in [ItemType::Task, ItemType::Spec] {
             for (md, e) in [("sonnet-5.5", xhigh), ("haiku-5.5", Effort::Low)] {
                 let got = create_edit_start(m, ty, "claude", Some(md), Some(e));
                 assert!(

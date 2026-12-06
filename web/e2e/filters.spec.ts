@@ -73,7 +73,7 @@ async function pick(page: Page, d: Dim, labels: string[]) {
   else await expect(menu).toHaveCount(0);
 }
 
-async function pickType(page: Page, label: "Spec" | "One-Off") {
+async function pickType(page: Page, label: "Spec" | "Task") {
   if (!isMobile(page)) return pick(page, "Type" as Dim, [label]);
   const sheet = await openSheet(page);
   await sheet.getByRole("button", { name: label, exact: true }).click();
@@ -137,11 +137,9 @@ test("each dimension filters on its own", async ({ fake, page }) => {
 test("combinations narrow together", async ({ fake, page }) => {
   await ready(page, fake);
   await pick(page, "Project", ["alpha", "beta"]);
-  await pickType(page, "One-Off");
+  await pickType(page, "Task");
   await mine(page);
-  const n = count(
-    (e) => ["alpha", "beta"].includes(e.project) && e.type === "one-off" && isMine(e),
-  );
+  const n = count((e) => ["alpha", "beta"].includes(e.project) && e.type === "task" && isMine(e));
   expect(n).toBeGreaterThan(0);
   await expectShown(page, n);
   const chip = isMobile(page) ? page.locator(".px-fb-applied") : page.locator(".px-fb-bar");

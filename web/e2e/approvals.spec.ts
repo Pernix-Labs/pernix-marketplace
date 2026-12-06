@@ -285,7 +285,7 @@ test("read-only Spec item: Auto Merge as text with the resolved default", async 
   await expect(page.getByText("Use default (currently Off)")).toBeVisible();
 });
 
-test("One-Off item: sets Auto Merge through the control, no Auto Approve (R9.8)", async ({
+test("Task item: sets Auto Merge through the control, no Auto Approve (R9.8)", async ({
   fake,
   page,
   isMobile,

@@ -1,5 +1,5 @@
 //! `board::counts` equals `pernix_rules::counts_toward_cap` on random items (design Testing > `board.rs`);
-//! `SnapBoard` answers as the `IndexBoard` it copies (DS13).
+//! `SnapBoard` answers as the `IndexBoard` it copies (DS13), `related_to` included.
 
 #[allow(dead_code, clippy::all)]
 #[path = "../../pernix-rules/tests/support/mod.rs"]
@@ -44,7 +44,7 @@ fn entry(item: &Item) -> Entry {
 proptest! {
     #[test]
     fn counts_matches_rules(st in 0usize..9, sk in 0u8..8, who in 0u8..3, spec: bool, open: bool) {
-        let ty = if spec { ItemType::Spec } else { ItemType::OneOff };
+        let ty = if spec { ItemType::Spec } else { ItemType::Task };
         let mut item = rules::fixture(ty, Status::ALL[st]);
         let stages = [Stage::CodeReview, Stage::Qa, Stage::Pr];
         item.skips = (0..3).filter(|i| sk & (1 << i) != 0).fold(Skips::NONE, |s, i| s.with(stages[i]));
@@ -133,10 +133,17 @@ fn snap_board_answers_as_index_board() {
     let mut out = Vec::new();
     let mut ids = Vec::new();
     for i in 0..4 {
+        // Item 3 relates to item 0 (Spike follow-up, R2.4).
+        let rel: Vec<String> = ids
+            .iter()
+            .take(usize::from(i == 3))
+            .map(|id: &pernix_model::ItemId| id.to_string())
+            .collect();
         let c: CreateItem = serde_json::from_value(json!({
-            "type": "one-off", "status": "draft", "title": format!("Item {i}"), "description": "d",
+            "type": "task", "status": "draft", "title": format!("Item {i}"), "description": "d",
             "project": "proj", "repo": "pernix", "agent": "claude", "model": "opus-5.5",
-            "effort": null, "autoApprove": null, "autoMerge": false, "relatesTo": [], "quote": null
+            "effort": null, "autoApprove": null, "autoMerge": false, "relatesTo": rel, "quote": null,
+            "needsQa": true
         }))
         .unwrap();
         let key = parse_idem_key(&format!("c{i}")).unwrap();
@@ -192,4 +199,10 @@ fn snap_board_answers_as_index_board() {
     assert_eq!(snap.index(unknown), ib.index(unknown));
     assert_eq!(snap.in_progress(), ib.in_progress());
     assert_eq!(snap.in_progress(), 1);
+    // `related_to` on both boards: only item 0 has a follow-up.
+    for (n, &id) in ids.iter().enumerate() {
+        assert_eq!(ib.related_to(id), n == 0, "item {n}");
+        assert_eq!(snap.related_to(id), n == 0, "item {n}");
+    }
+    assert!(!snap.related_to(unknown) && !ib.related_to(unknown));
 }

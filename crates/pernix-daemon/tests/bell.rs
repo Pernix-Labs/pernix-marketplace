@@ -228,7 +228,7 @@ async fn ui_merge_ci_system_events_ring() {
     register(&d, W).await;
 
     // UI.
-    let ui = create(&h, "u1", "one-off", "From the UI").await;
+    let ui = create(&h, "u1", "task", "From the UI").await;
     let s1 = settle(&d, 1).await;
     assert_eq!(to(&s1[0]), handle(W), "{s1:?}");
     let got = drain(&d, W).await;
@@ -297,7 +297,7 @@ async fn ui_merge_ci_system_events_ring() {
     support::world::until_opened(&hb, REPO).await;
     register(&db, W).await;
     d.clock.advance(MIN);
-    let merged = create(&h, "m1", "one-off", "Merged in").await;
+    let merged = create(&h, "m1", "task", "Merged in").await;
     let end = Instant::now() + Duration::from_secs(20);
     loop {
         d.clock.advance(30 * MIN);
@@ -378,7 +378,7 @@ async fn mailbox_world(tag: &str) -> (Daemon, Vec<String>, Vec<String>, Vec<Stri
         drain_as(&d, n, "board=set&", true).await;
     }
     d.clock.advance(1_000);
-    create(&human(&d, &s), "b1", "one-off", "Rings the live ones").await;
+    create(&human(&d, &s), "b1", "task", "Rings the live ones").await;
     let want = 1 + live.len();
     settle(&d, want).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
@@ -458,7 +458,7 @@ async fn command_returns_before_send() {
     register(&d, W).await;
     // The bound is the 3 s send: a command that waited for it would take longer.
     let t = Instant::now();
-    create(&h, "c1", "one-off", "Owes").await;
+    create(&h, "c1", "task", "Owes").await;
     assert!(
         t.elapsed() < Duration::from_millis(2500),
         "{:?}",
@@ -468,7 +468,7 @@ async fn command_returns_before_send() {
     ring(&d, 1, |_| true).await;
     // The child sleeps 3 s now; commands still answer at once.
     let t = Instant::now();
-    create(&h, "c2", "one-off", "During the send").await;
+    create(&h, "c2", "task", "During the send").await;
     assert!(
         t.elapsed() < Duration::from_millis(2500),
         "{:?}",
@@ -484,7 +484,7 @@ async fn one_child_at_a_time() {
     });
     register(&d, "a1").await;
     register(&d, W).await;
-    create(&human(&d, &s), "o1", "one-off", "Both owe").await;
+    create(&human(&d, &s), "o1", "task", "Both owe").await;
     ring(&d, 1, |_| true).await;
     let first = Instant::now();
     until_sends(&d, 2).await;
@@ -501,13 +501,13 @@ async fn drain_completes_cycle() {
     let (d, s) = started("bell-drain", &[W], |_| {});
     let h = human(&d, &s);
     register(&d, W).await;
-    create(&h, "d1", "one-off", "Drained").await;
+    create(&h, "d1", "task", "Drained").await;
     settle(&d, 1).await;
     drain(&d, W).await;
     poke(&d, &s, 31 * MIN).await;
     poke(&d, &s, 31 * MIN).await;
     assert_eq!(sends(&d).len(), 1, "rang after the drain");
-    create(&h, "d2", "one-off", "New cycle").await;
+    create(&h, "d2", "task", "New cycle").await;
     settle(&d, 2).await;
 }
 
@@ -521,7 +521,7 @@ async fn fold_panic_waits_for_rering() {
     core.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .seam_panic_next_fold_bell();
-    create(&human(&d, &s), "f1", "one-off", "Fold panics").await;
+    create(&human(&d, &s), "f1", "task", "Fold panics").await;
     settle(&d, 1).await;
     // Past the 1 s backoff, then a minute later: still the one send.
     tokio::time::sleep(Duration::from_millis(2_500)).await;
@@ -541,7 +541,7 @@ async fn doorbell_marks_nothing_delivered() {
     let (d, s) = started("bell-nothing-delivered", &[W], |d| ok_rules(d));
     let h = human(&d, &s);
     register(&d, W).await;
-    let id = create(&h, "n1", "one-off", "Still owed").await;
+    let id = create(&h, "n1", "task", "Still owed").await;
     settle(&d, 1).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     let got = drain(&d, W).await;
@@ -572,9 +572,9 @@ async fn ignored_cycle_replays_on_next_drain() {
     let (d, s) = started("bell-ignored", &[W], |_| {});
     let h = human(&d, &s);
     register(&d, W).await;
-    let a = create(&h, "i1", "one-off", "Ignored one").await;
+    let a = create(&h, "i1", "task", "Ignored one").await;
     settle(&d, 1).await;
-    let b = create(&h, "i2", "one-off", "Ignored two").await;
+    let b = create(&h, "i2", "task", "Ignored two").await;
     poke(&d, &s, 31 * MIN).await;
     until_sends(&d, 2).await;
     for _ in 0..2 {
@@ -598,7 +598,7 @@ async fn views_independent_of_doorbell() {
         });
         let h = human(&d, &s);
         register(&d, W).await;
-        let id = create(&h, "v1", "one-off", "Viewed").await;
+        let id = create(&h, "v1", "task", "Viewed").await;
         if mode == "absent" {
             d.clock.advance(SETTLE);
             tokio::time::sleep(Duration::from_secs(3)).await;
@@ -669,7 +669,7 @@ async fn stream_close_with_unacked_rings_without_other_events() {
         .body(Empty::<Bytes>::new())
         .expect("request");
     let mut body = send.send_request(req).await.expect("send").into_body();
-    let id = create(&human(&d, &s), "s1", "one-off", "Sent, never acked").await;
+    let id = create(&human(&d, &s), "s1", "task", "Sent, never acked").await;
     let mut seen = String::new();
     let end = Instant::now() + Duration::from_secs(10);
     while !seen.contains(&id) {
@@ -695,7 +695,7 @@ async fn stream_close_with_unacked_rings_without_other_events() {
 async fn owed_ring_behind_empty_job_needs_no_wake() {
     let (d, s) = started("bell-no-wake", &[W], |_| {});
     register(&d, W).await;
-    create(&human(&d, &s), "n1", "one-off", "Owed, no wake").await;
+    create(&human(&d, &s), "n1", "task", "Owed, no wake").await;
     let core = d.running.as_ref().expect("up").core().expect("core");
     let lock = || {
         core.lock()
@@ -738,7 +738,7 @@ async fn bell_panic_child() {
     core.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .seam_panic_next_bell_job();
-    create(&human(&d, &s), "p1", "one-off", "After a panic").await;
+    create(&human(&d, &s), "p1", "task", "After a panic").await;
     let s1 = settle(&d, 1).await;
     assert_eq!(to(&s1[0]), handle(W));
 }

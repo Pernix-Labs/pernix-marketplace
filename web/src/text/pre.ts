@@ -109,8 +109,6 @@ export function preText(p: Pre, ctx: RuleCtx = {}): string {
       return "The assignment ended";
     case "assignment-ended-done":
       return "The assignment ended as done";
-    case "all-stages-skipped":
-      return "Code Review, QA and PR skipped";
     case "superseded-by":
       return "A valid superseding item";
     case "pr-ref":
@@ -127,6 +125,14 @@ export function preText(p: Pre, ctx: RuleCtx = {}): string {
       return "PR approved on the current head";
     case "merge-requested":
       return "A merge request";
+    case "qa-declared":
+      return "QA declared";
+    case "spike-report":
+      return "A Spike report";
+    case "spike-accepted":
+      return "The Spike report accepted";
+    case "follow-up":
+      return "A follow-up item or a reason for none";
     default:
       return assertNever(p, String(p));
   }

@@ -44,7 +44,7 @@ pub struct CreateItem {
     pub agent: Option<AgentName>,
     pub model: Option<ModelName>,
     pub effort: Option<Effort>,
-    /// None = Use default on a Spec (auto-approve-default R1.1); ignored on a One-Off.
+    /// None = Use default on a Spec (auto-approve-default R1.1); ignored on a Task or Spike.
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub auto_approve: Option<DocSet>,
@@ -64,6 +64,10 @@ pub struct CreateItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub skips_reason: Option<Box<str>>,
+    /// Task only. Absent or null = QA need undeclared.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub needs_qa: Option<bool>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -263,6 +267,17 @@ pub enum CommandKind {
     RecordMergeRefused {
         head: GitSha,
         message: Box<str>,
+    },
+    /// Task QA declaration: sets `needs_qa` and the QA skip bit.
+    DeclareQa {
+        needs: bool,
+    },
+    RecordSpikeReport {
+        report: NewAttachment,
+    },
+    /// `no_follow_up` is the reason no follow-up item is created.
+    AcceptSpike {
+        no_follow_up: Option<Box<str>>,
     },
 }
 

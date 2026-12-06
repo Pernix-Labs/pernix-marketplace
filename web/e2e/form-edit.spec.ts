@@ -206,7 +206,7 @@ test("Edit · Planned", async ({ fake, page }) => {
   await expect(save(page)).toBeEnabled();
 });
 
-test("One-Off retyped to Spec keeps its Auto Merge; Use default sends set-auto-merge null (R9.5)", async ({
+test("Task retyped to Spec keeps its Auto Merge; Use default sends set-auto-merge null (R9.5)", async ({
   fake,
   page,
 }) => {
@@ -224,7 +224,7 @@ test("One-Off retyped to Spec keeps its Auto Merge; Use default sends set-auto-m
   ]);
 });
 
-test("One-Off retyped to Spec starts Auto Approve at Use default", async ({ fake, page }) => {
+test("Task retyped to Spec starts Auto Approve at Use default", async ({ fake, page }) => {
   engine(fake, base());
   await ready(page, fake);
   await page.getByText("Spec", { exact: true }).click();

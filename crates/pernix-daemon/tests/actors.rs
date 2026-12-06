@@ -78,7 +78,7 @@ async fn claim_rules_reasons_read_now_and_foreman() {
     let session = seed_session(&d);
     d.start();
 
-    let id = create(&agent(&d, A), "c1", "one-off", "Who").await;
+    let id = create(&agent(&d, A), "c1", "spec", "Who").await;
     let who = async |c: &Client, k: &str| {
         let post = json!({"kind": "open-thread", "body": k, "needsReply": false, "images": [], "cites": []});
         let r = ok(&cmd(c, &id, k, &post).await);
@@ -161,7 +161,7 @@ async fn claim_rules_reasons_read_now_and_foreman() {
     // Start's assignee foreman bit comes from the runs roots, never the request (R4.6).
     let h = human(&d, &session);
     for (k, n, claimed, want) in [("s1", A, true, false), ("s2", "00", false, true)] {
-        let x = create(&h, k, "one-off", "Assigned").await;
+        let x = create(&h, k, "task", "Assigned").await;
         let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
         ok(&cmd(&h, &x, "m0", &am).await);
         ok(&cmd(&h, &x, "m1", &mv("planned")).await);
@@ -192,7 +192,7 @@ async fn late_run_coordinator_creates_as_foreman() {
     one_repo(&d, "alice", &["00"]);
     d.start();
     // Read once with no run naming `00`: a plain agent.
-    let draft = create(&agent(&d, "00"), "c0", "one-off", "Draft").await;
+    let draft = create(&agent(&d, "00"), "c0", "spec", "Draft").await;
     assert!(!draft.is_empty());
     let mut runs = fixture("orchestration.runList.json");
     runs["runs"][0]["coordinator_handle"] = json!(handle("00"));
@@ -203,7 +203,7 @@ async fn late_run_coordinator_creates_as_foreman() {
     .expect("runs");
     // Past any start-up `read_now` rate limit (injected monotonic clock).
     d.clock.advance(3_000);
-    let mut body = new_item("one-off", "Planned");
+    let mut body = new_item("task", "Planned");
     body["status"] = json!("planned");
     body["agent"] = json!("claude");
     body["model"] = json!("opus-5.5");
@@ -226,12 +226,12 @@ async fn late_foreman_dispatch_uses_refreshed_foreman_bit() {
     d.start();
     // Read once with no run naming `00`: a plain agent.
     assert!(
-        !create(&agent(&d, "00"), "c0", "one-off", "Draft")
+        !create(&agent(&d, "00"), "c0", "spec", "Draft")
             .await
             .is_empty()
     );
     let h = human(&d, &session);
-    let x = create(&h, "c1", "one-off", "Dispatched").await;
+    let x = create(&h, "c1", "task", "Dispatched").await;
     let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
     ok(&cmd(&h, &x, "m0", &am).await);
     ok(&cmd(&h, &x, "m1", &mv("planned")).await);
@@ -303,7 +303,7 @@ async fn channel_on_history_lines_and_events() {
     let h = human(&d, &session);
     let mut sse = Sse::open(&d, &session, None).await;
     sse.drain(SHORT).await;
-    let id = create(&h, "c1", "one-off", "Ch").await;
+    let id = create(&h, "c1", "spec", "Ch").await;
     let post = json!({"kind": "open-thread", "body": "hi", "needsReply": false, "images": [], "cites": []});
     ok(&cmd(&agent(&d, A), &id, "t1", &post).await);
     // Claim-less CLI request from outside Orca: `Human` on `cli-human` (R4.7).
@@ -591,7 +591,7 @@ mod seat {
         let s = seed_session(&d);
         d.start();
         read_rows(&d, &s).await;
-        let id = create(&human(&d, &s), "c0", "one-off", "Seat").await;
+        let id = create(&human(&d, &s), "c0", "task", "Seat").await;
         (d, c, s, id)
     }
 
@@ -739,7 +739,7 @@ mod seat {
         let s = seed_session(&d);
         d.start();
         read_rows(&d, &s).await;
-        let id = create(&human(&d, &s), "c0", "one-off", "Seat").await;
+        let id = create(&human(&d, &s), "c0", "task", "Seat").await;
         // A new plain terminal missing at the last (cut) read: the forced read finds it.
         let mut row = t["terminals"][0].clone();
         row["handle"] = json!(handle("c3"));

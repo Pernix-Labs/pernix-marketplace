@@ -203,14 +203,14 @@ test.describe("create with deps and skips is one request; refusal creates nothin
   async function fillWithDepAndSkip(page: Page) {
     await fillRequired(page);
     await addDep(page, "item-2");
-    await page.getByText("Skip QA", { exact: true }).click();
-    await expect(page.getByRole("checkbox", { name: "Skip QA" })).toBeChecked();
-    await page.getByLabel("Reason", { exact: true }).fill("Report only");
+    await page.getByText("Skip PR", { exact: true }).click();
+    await expect(page.getByRole("checkbox", { name: "Skip PR" })).toBeChecked();
+    await page.getByLabel("Reason", { exact: true }).fill("Local only");
   }
   const ONE_REQUEST = {
     deps: [{ target: "item-2", until: "start" }],
-    skips: ["qa"],
-    skipsReason: "Report only",
+    skips: ["pr"],
+    skipsReason: "Local only",
   };
 
   test("one POST carries deps, skips and skipsReason; no command follows", async ({
@@ -310,14 +310,14 @@ test.describe("create with deps and skips is one request; refusal creates nothin
 });
 
 test.describe("07 states", () => {
-  test("Create One-Off", async ({ fake, page, isMobile }) => {
+  test("Create Task", async ({ fake, page, isMobile }) => {
     createsFromBody(fake);
     await ready(page, fake);
     if (!isMobile)
       await expect(
         page.locator(".px-breadcrumb, nav[aria-label='Breadcrumb']").first(),
       ).toContainText("New item");
-    await expect(page.getByRole("radio", { name: "One-Off" })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Task" })).toBeChecked();
     await expect(
       page.getByText("Spec items get Requirements, Design and Tasks to approve."),
     ).toBeVisible();
@@ -330,10 +330,12 @@ test.describe("07 states", () => {
         .getByRole("radiogroup", { name: "Auto Merge" })
         .getByRole("radio", { name: "Use default (currently Off)" }),
     ).toBeChecked();
-    for (const s of ["Skip Code Review", "Skip QA", "Skip PR"])
+    for (const s of ["Skip Code Review", "Skip PR"])
       await expect(page.getByRole("checkbox", { name: s })).not.toBeChecked();
+    // A Task's QA stage follows its QA declaration, not a skip box (P119 R4.4).
+    await expect(page.getByRole("checkbox", { name: "Skip QA" })).toHaveCount(0);
     await expect(
-      page.getByText("Report-only items skip all three and go from In Progress to Done."),
+      page.getByText("Spikes skip all three and go from In Progress to Done."),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
     await fillRequired(page);
@@ -341,7 +343,7 @@ test.describe("07 states", () => {
     await expect(page).toHaveURL(/\/items\/it_/);
     const [b] = createBodies(fake);
     expect(b).toMatchObject({
-      type: "one-off",
+      type: "task",
       status: "planned",
       autoApprove: null,
       quote: null,

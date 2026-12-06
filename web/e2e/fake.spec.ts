@@ -1076,7 +1076,7 @@ test("api-gaps-2 fixtures: findings, cap, caseReviews, skips, MIX and BREAKS doc
   const qaMove = skipped[0].moves?.find((m) => m.to === "qa")?.verdict;
   expect(qaMove).toEqual({
     rejected: {
-      error: { "invalid-transition": { ty: "one-off", from: "planned", to: "qa" } },
+      error: { "invalid-transition": { ty: "task", from: "planned", to: "qa" } },
       needs: expect.any(Object),
     },
   });
@@ -1131,7 +1131,7 @@ test("auto-approve default: GET, PUT sets it and unset Spec views resolve agains
   expect(await refused.json()).toEqual(fx.autoApproveHumanOnly.body);
 });
 
-test("auto-merge default: GET, PUT sets it and Spec and One-Off views resolve against it, bad body 400", async ({
+test("auto-merge default: GET, PUT sets it and Spec and Task views resolve against it, bad body 400", async ({
   fake,
 }) => {
   const cookie = await session(fake);

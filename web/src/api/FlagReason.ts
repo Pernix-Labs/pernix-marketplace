@@ -6,4 +6,4 @@ import type { Until } from "./Until";
 /**
  * Why a flag is raised. The kind fixes which reasons apply (design "Flags").
  */
-export type FlagReason = { "dependency": { target: string, until: Until, abandoned: boolean, } } | "capacity" | { "doc-approval": DocKind } | { "thread-turn": string } | "merge-permission" | "proposal" | "agent-blocked" | "pr-verdict" | { "round-cap": Stage } | "qa-env" | "dispatch-failed" | "dispatch-lost" | "terminal-gone" | "no-heartbeat" | "paused" | "seal-mismatch" | "start-requested" | "dag-cap" | "pr-conflict" | "merge-refused";
+export type FlagReason = { "dependency": { target: string, until: Until, abandoned: boolean, } } | "capacity" | { "doc-approval": DocKind } | { "thread-turn": string } | "merge-permission" | "proposal" | "agent-blocked" | "pr-verdict" | { "round-cap": Stage } | "qa-env" | "dispatch-failed" | "dispatch-lost" | "terminal-gone" | "no-heartbeat" | "paused" | "seal-mismatch" | "start-requested" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review";

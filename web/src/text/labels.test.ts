@@ -57,7 +57,7 @@ const flags = variants<FlagKind>()(
   "blocked",
   "paused",
 );
-const types = variants<ItemType>()("one-off", "spec");
+const types = variants<ItemType>()("task", "spec", "spike");
 const docs = variants<DocKind>()("requirements", "design", "tasks");
 const gates = variants<DocGate>()(
   "missing",
@@ -129,7 +129,7 @@ test("design strings", () => {
     "Blocked",
     "Paused",
   ]);
-  expect(types.map(typeLabel)).toEqual(["One-Off", "Spec"]);
+  expect(types.map(typeLabel)).toEqual(["Task", "Spec", "Spike"]);
   expect(gates.map(gateLabel)).toEqual([
     "Missing",
     "Draft",

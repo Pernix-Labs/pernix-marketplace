@@ -31,7 +31,7 @@ fn run(
 
 /// PR item not yet merged, permission not granted.
 fn pr_item() -> Item {
-    let mut it = fixture(ItemType::OneOff, Status::Pr);
+    let mut it = fixture(ItemType::Task, Status::Pr);
     let pr = it.pr.as_mut().unwrap();
     (pr.merged, pr.permission, pr.cleanup_done) = (None, None, false);
     for r in &mut it.assignments {
@@ -233,7 +233,7 @@ fn merge_permission_grant_and_revoke() {
 
 #[test]
 fn pr_commands_need_pr_stage() {
-    let mut it = fixture(ItemType::OneOff, Status::InProgress);
+    let mut it = fixture(ItemType::Task, Status::InProgress);
     let b = VecBoard::of(&[&it]);
     for (k, a, action) in [
         (
@@ -323,7 +323,7 @@ fn cleanup_records_fate_per_assignment() {
     );
 
     // Report-only item without a PR (T15).
-    let mut ro = fixture(ItemType::OneOff, Status::InProgress);
+    let mut ro = fixture(ItemType::Task, Status::InProgress);
     report_only(&mut ro);
     ro.assignments[0].worktree_fate = None;
     run(&mut ro, 2, fates(vec![WorktreeFate::Removed]), &fm(), &b).unwrap();
@@ -387,14 +387,27 @@ fn cleanup_after_replan_reaches_done() {
     let b = VecBoard::of(&[&it]);
     let fates = |f: Vec<WorktreeFate>| CommandKind::RecordCleanup { fates: f.into() };
     run(&mut it, 1, fates(vec![WorktreeFate::Removed]), &SYS, &b).unwrap();
-    // T16 back to Planned, then a report-only restart in a new worktree.
+    // T16 back to Planned, then a restart as a Spike in a new worktree.
     run(&mut it, 2, support::mv(Status::Planned), &fm(), &b).unwrap();
-    let all = CommandKind::SetSkips {
-        skips: Skips::ALL,
-        reason: "report only".into(),
+    let spike = CommandKind::EditType {
+        ty: ItemType::Spike,
     };
-    run(&mut it, 3, all, &fm(), &b).unwrap();
+    run(&mut it, 3, spike, &fm(), &b).unwrap();
     run(&mut it, 4, CommandKind::Start(start_args()), &fm(), &b).unwrap();
+    let report = CommandKind::RecordSpikeReport {
+        report: NewAttachment {
+            name: "report.md".into(),
+            media: MediaType::Markdown,
+            size: 1,
+            hash: ContentHash([1; 32]),
+            lines: Some(1),
+        },
+    };
+    run(&mut it, 8, report, &fm(), &b).unwrap();
+    let accept = CommandKind::AcceptSpike {
+        no_follow_up: Some("nothing found".into()),
+    };
+    run(&mut it, 9, accept, &fm(), &b).unwrap();
     let end = CommandKind::EndAssignment {
         reason: EndReason::Done,
         cause: None,
@@ -663,7 +676,7 @@ fn merge_request_states() {
         }
     );
 
-    let mut early = fixture(ItemType::OneOff, Status::InProgress);
+    let mut early = fixture(ItemType::Task, Status::InProgress);
     for (k, a, action) in [
         (CommandKind::RequestMerge, fm(), Action::RequestMerge),
         (refused(sha(2), "x"), SYS, Action::RecordMergeRefused),

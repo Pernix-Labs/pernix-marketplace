@@ -28,7 +28,7 @@ export type PanelProps = {
   mobile: boolean;
 };
 
-const TYPES: ItemType[] = ["one-off", "spec"];
+const TYPES: ItemType[] = ["task", "spec", "spike"];
 
 type Mod = typeof import("../attach/upload");
 

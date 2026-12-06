@@ -8,7 +8,7 @@ use crate::attachment::Attachment;
 use crate::dag::Dag;
 use crate::docs::{DocSet, DocState};
 use crate::history::History;
-use crate::id::ItemId;
+use crate::id::{AttachmentId, ItemId};
 use crate::note::{Note, Submission};
 use crate::pr::PrState;
 use crate::qa::QaState;
@@ -37,9 +37,13 @@ pub struct Item {
     pub skips: Skips,
     /// Spec only. None = Use default (auto-approve-default D1).
     pub auto_approve: Option<DocSet>,
-    /// None = Use default (auto-merge-default D1), Spec and One-Off (R9).
+    /// None = Use default (auto-merge-default D1), Spec and Task (R9).
     pub auto_merge: Option<bool>,
-    /// Spec only, indexed by `DocKind`. Boxed so a One-Off pays 8 B.
+    /// Task only. None = QA need undeclared. Always None on Spec and Spike.
+    pub needs_qa: Option<bool>,
+    /// Spike only. Boxed: 8 B on the other types.
+    pub spike: Option<Box<SpikeState>>,
+    /// Spec only, indexed by `DocKind`. Boxed so a Task or Spike pays 8 B.
     pub docs: Option<Box<[DocState; 3]>>,
     pub branch: Option<Box<str>>,
     pub head: Option<GitSha>,
@@ -74,10 +78,10 @@ impl Item {
         self.auto_merge.is_none()
     }
 
-    /// Own set, else all three (default On) or none; One-Off is always none (auto-approve-default D5).
+    /// Own set, else all three (default On) or none; Task and Spike are always none (auto-approve-default D5).
     pub fn auto_approve_resolved(&self, default: bool) -> DocSet {
         match (self.ty, self.auto_approve) {
-            (ItemType::OneOff, _) => DocSet::NONE,
+            (ItemType::Task | ItemType::Spike, _) => DocSet::NONE,
             (_, Some(s)) => s,
             (_, None) if default => DocSet::ALL,
             (_, None) => DocSet::NONE,
@@ -88,6 +92,25 @@ impl Item {
     pub fn approve_follows_default(&self) -> bool {
         self.ty == ItemType::Spec && self.auto_approve.is_none()
     }
+}
+
+/// Spike report and its acceptance. A new report clears `accepted`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpikeState {
+    pub report: Option<AttachmentId>,
+    pub accepted: Option<SpikeAccept>,
+}
+
+/// `no_follow_up` is the reason no follow-up item is created.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpikeAccept {
+    pub by: ActorRef,
+    pub at: Millis,
+    pub no_follow_up: Option<Box<str>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

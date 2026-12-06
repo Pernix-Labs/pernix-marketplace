@@ -627,7 +627,8 @@ fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 
 fn new_item(project: &str) -> CreateItem {
     CreateItem {
-        ty: ItemType::OneOff,
+        ty: ItemType::Task,
+        needs_qa: Some(true),
         status: Status::Draft,
         title: "Item".into(),
         description: "Body".into(),

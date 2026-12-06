@@ -41,7 +41,7 @@ fn last_op(item: &Item) -> &Op {
 
 #[test]
 fn request_recorded_with_history() {
-    for ty in [ItemType::Spec, ItemType::OneOff] {
+    for ty in [ItemType::Spec, ItemType::Task] {
         for who in [H, fm()] {
             let mut item = fixture(ty, Status::Planned);
             request(&mut item, "k1", &who).unwrap();
@@ -78,7 +78,7 @@ fn request_refusals() {
     ));
 
     // Actor outside REQUEST_BY (R-3: only H and FM).
-    let mut item = fixture(ItemType::OneOff, Status::Planned);
+    let mut item = fixture(ItemType::Task, Status::Planned);
     for who in [as_(), rv(), qa(), SYS, ag()] {
         assert!(
             matches!(
@@ -128,7 +128,7 @@ fn request_refusals() {
 
 #[test]
 fn request_under_full_capacity_recorded() {
-    for ty in [ItemType::Spec, ItemType::OneOff] {
+    for ty in [ItemType::Spec, ItemType::Task] {
         let mut item = fixture(ty, Status::Planned);
         let mut b = VecBoard::of(&[&item]);
         b.add(2, Status::InProgress);
@@ -186,7 +186,7 @@ fn cancel_clears_and_refuses_when_none() {
 
 #[test]
 fn start_clears_request() {
-    for ty in [ItemType::Spec, ItemType::OneOff] {
+    for ty in [ItemType::Spec, ItemType::Task] {
         let mut item = fixture(ty, Status::Planned);
         request(&mut item, "k1", &H).unwrap();
         let b = VecBoard::of(&[&item]);
@@ -199,7 +199,7 @@ fn start_clears_request() {
 #[test]
 fn leaving_planned_clears_request() {
     for to in [Status::Draft, Status::Abandoned] {
-        let mut item = fixture(ItemType::OneOff, Status::Planned);
+        let mut item = fixture(ItemType::Task, Status::Planned);
         request(&mut item, "k1", &H).unwrap();
         let b = VecBoard::of(&[&item]);
         run(&mut item, "k2", mv(to), &H, &b).unwrap();
@@ -263,7 +263,7 @@ fn restart(
 fn restart_ignores_limit() {
     for (ty, status) in [
         (ItemType::Spec, Status::Specifying),
-        (ItemType::OneOff, Status::InProgress),
+        (ItemType::Task, Status::InProgress),
     ] {
         let mut item = fixture(ty, status);
         let mut b = VecBoard::of(&[&item]);
@@ -283,7 +283,7 @@ fn restart_ignores_limit() {
 fn restart_per_ruling() {
     for (ty, status) in [
         (ItemType::Spec, Status::Specifying),
-        (ItemType::OneOff, Status::InProgress),
+        (ItemType::Task, Status::InProgress),
     ] {
         for who in [H, fm()] {
             let mut item = fixture(ty, status);
@@ -335,7 +335,7 @@ fn restart_per_ruling() {
 #[test]
 fn restart_refusals() {
     let ok = || restart_args("ctx_000000000002", "terminal gone");
-    let mut item = fixture(ItemType::OneOff, Status::InProgress);
+    let mut item = fixture(ItemType::Task, Status::InProgress);
     assert!(matches!(
         restart(&mut item, "k1", ok(), &ag()),
         Err(RuleError::ActorNotAllowed {
@@ -363,7 +363,7 @@ fn restart_refusals() {
         other => panic!("expected Preconditions, got {other:?}"),
     }
 
-    let mut planned = fixture(ItemType::OneOff, Status::Planned);
+    let mut planned = fixture(ItemType::Task, Status::Planned);
     assert_eq!(
         restart(&mut planned, "k1", ok(), &H),
         Err(RuleError::WrongStage {
@@ -371,7 +371,7 @@ fn restart_refusals() {
             status: Status::Planned
         })
     );
-    let mut review = fixture(ItemType::OneOff, Status::CodeReview);
+    let mut review = fixture(ItemType::Task, Status::CodeReview);
     assert!(matches!(
         restart(&mut review, "k1", ok(), &H),
         Err(RuleError::WrongStage { .. })

@@ -88,7 +88,7 @@ const edit = (v: Partial<ItemView> = {}) => {
 const count = (html: string, s: string) => html.split(s).length - 1;
 const side = (
   sys: SystemStatus | null,
-  type: "one-off" | "spec" = "one-off",
+  type: "task" | "spec" = "task",
   o: Partial<FormValues> = {},
 ) =>
   renderToString(
@@ -141,7 +141,7 @@ test("N4: description placeholder (06.4)", () =>
   ));
 
 describe("create", () => {
-  test("One-Off: header, main and side panels, Approvals with Auto Merge only (R9.8)", () => {
+  test("Task: header, main and side panels, Approvals with Auto Merge only (R9.8)", () => {
     const html = create();
     expect(html).toContain("New item</h1>");
     expect(html).toContain("Create item");

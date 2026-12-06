@@ -15,7 +15,7 @@ const MARKER_ENV: &str = "PNX_TEST_GH_MARKER";
 
 const A: &str = "a1"; // implementer
 
-/// Commands (by agent `A` when `true`, else Human) that take a one-off item to PR #7 on `HEAD`.
+/// Commands (by agent `A` when `true`, else Human) that take a Task to PR #7 on `HEAD`.
 fn to_pr() -> Vec<(bool, Value)> {
     let mut pr = mv("pr");
     pr["pr"] = json!(7);
@@ -27,6 +27,7 @@ fn to_pr() -> Vec<(bool, Value)> {
             false,
             json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
+        (false, json!({"kind": "declare-qa", "needs": false})),
         (
             false,
             json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"}),
@@ -206,7 +207,7 @@ async fn http_pr_data_child() {
     let session = seed_session(&d);
     d.start();
     let (h, a) = (human(&d, &session), agent(&d, A));
-    let x = create(&h, "c1", "one-off", "PR data").await;
+    let x = create(&h, "c1", "task", "PR data").await;
     for (n, (by_a, body)) in to_pr().iter().enumerate() {
         ok(&cmd(if *by_a { &a } else { &h }, &x, &format!("p{n}"), body).await);
     }

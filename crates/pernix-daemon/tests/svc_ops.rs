@@ -199,7 +199,7 @@ fn restart_loses_no_accepted_write() {
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             "Before restart",
             "--project",

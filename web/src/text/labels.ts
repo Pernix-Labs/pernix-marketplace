@@ -57,10 +57,12 @@ export function flagLabel(k: FlagKind): string {
 
 export function typeLabel(t: ItemType): string {
   switch (t) {
-    case "one-off":
-      return "One-Off";
     case "spec":
       return "Spec";
+    case "task":
+      return "Task";
+    case "spike":
+      return "Spike";
     default:
       return assertNever(t, String(t));
   }

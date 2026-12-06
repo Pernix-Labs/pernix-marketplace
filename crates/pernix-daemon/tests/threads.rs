@@ -56,7 +56,7 @@ fn start(name: &str) -> (Daemon, std::path::PathBuf, String) {
 async fn open_thread_title_stored_and_served() {
     let (mut d, main, session) = start("th-title");
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "T").await;
+    let id = create(&h, "c1", "task", "T").await;
     let v = ok(&cmd(&h, &id, "o1", &open(Some("  Retry budget for flaky CI "))).await);
     let t = &v["itemView"]["threads"][0];
     assert_eq!(t["title"], "Retry budget for flaky CI", "{v}");
@@ -80,7 +80,7 @@ async fn open_thread_title_stored_and_served() {
 async fn open_thread_bad_title_is_422_and_changes_nothing() {
     let (mut d, main, session) = start("th-bad");
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "T").await;
+    let id = create(&h, "c1", "task", "T").await;
     let dir = find_dir(&main, &id).expect("item dir");
     let before = (bytes(&dir), item(&h, &id).await["history"].clone());
     let long = "x".repeat(121);
@@ -105,7 +105,7 @@ async fn open_thread_bad_title_is_422_and_changes_nothing() {
 async fn open_thread_without_title_is_null() {
     let (mut d, main, session) = start("th-null");
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "T").await;
+    let id = create(&h, "c1", "task", "T").await;
     let v = ok(&cmd(&h, &id, "o1", &open(None)).await);
     let t = &v["itemView"]["threads"][0];
     assert_eq!(t.get("title"), Some(&Value::Null), "{v}");
@@ -122,7 +122,7 @@ async fn open_thread_without_title_is_null() {
 async fn reply_with_title_is_422() {
     let (mut d, main, session) = start("th-reply");
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "T").await;
+    let id = create(&h, "c1", "task", "T").await;
     let v = ok(&cmd(&h, &id, "o1", &open(None)).await);
     let th = v["itemView"]["threads"][0]["id"]
         .as_str()
@@ -169,7 +169,7 @@ async fn agent_thread(
     key: &str,
     replies: usize,
 ) -> (String, String, Vec<String>) {
-    let id = create(h, key, "one-off", "T").await;
+    let id = create(h, key, "task", "T").await;
     // Past the read baseline (daemon start on a frozen clock).
     d.clock.advance(1_000);
     let a = agent(d, A);

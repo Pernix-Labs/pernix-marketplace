@@ -9,6 +9,8 @@ export function fieldKey(f: Field): FieldKey | null {
       return "deps";
     case "auto-merge":
       return "autoMerge";
+    case "needs-qa":
+      return "needsQa";
     case "assignee":
       return null;
     default:

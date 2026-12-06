@@ -136,10 +136,10 @@ describe("Radio", () => {
         label="Type"
         helper="Spec items get documents."
         options={[
-          { value: "one-off", label: "One-Off" },
+          { value: "task", label: "Task" },
           { value: "spec", label: "Spec", disabled: true },
         ]}
-        value="one-off"
+        value="task"
         onChange={noop}
       />,
     );
@@ -148,7 +148,7 @@ describe("Radio", () => {
     );
     expect(s).toContain('<legend class="px-field__label">Type</legend>');
     expect(count(s, 'type="radio"')).toBe(2);
-    expect(s).toMatch(/value="one-off" checked/);
+    expect(s).toMatch(/value="task" checked/);
     expect(s).toMatch(/value="spec" disabled/);
     expect(count(s, " checked")).toBe(1);
   });
@@ -157,8 +157,8 @@ describe("Radio", () => {
     const s = renderToString(
       <Radio
         label="Type"
-        options={[{ value: "one-off", label: "One-Off" }]}
-        value="one-off"
+        options={[{ value: "task", label: "Task" }]}
+        value="task"
         invalid
         readOnly
         onChange={noop}

@@ -11,13 +11,23 @@ Each data clone has a machine name that marks which clone wrote an item, so the 
 - **Never written into:** paths, commit messages, log lines, error reports or outbound requests.
 - **Change it:** `pernix repo login <repo> --login <login> --machine <name>`. `repo login` prints the current name and this command. A change applies to later writes only. Existing files keep the old name.
 
+## Item types
+
+From [p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) (P1, R1, R2, R4).
+
+- **Stored in `item.md`:** key `type` is `spec`, `task` or `spike`. Writers always write these names.
+- **`needsQa`:** Task only. `true` = QA declared yes, `false` = no (the QA skip bit follows it), no key = undeclared. A Task starts only once declared. Never written on a Spec or Spike.
+- **`spike`:** Spike only, an object `{report, accepted: {by, at, noFollowUp}}`. `report` is the current `spike-report` attachment; a new report clears `accepted`. No key on a Spec or Task.
+- **Follow-up link:** the follow-up item's `relates_to` holds the Spike id. `Index.related` is a sorted `(target, source)` side table, rebuilt with the index and updated on item write; `Index::Entry` stays at 112 B.
+- **Legacy `one-off` (R1.9, R1.10):** a stored `one-off` loads through `legacy_one_off(skips, status)` (`crates/pernix-store/src/text.rs`): all skips -> Spike; Draft or Planned -> Task, undeclared; else Task with `needsQa` = QA not skipped. A legacy Spike gets an empty `spike` object. History `type` lines with `one-off` load as `task`. The next write stores the new name. No client may send `one-off`.
+
 ## Auto Merge
 
 From [auto-merge-default](../specs/2026-11-28-auto-merge-default/design.md) (D1-D3, D7).
 
-- **Stored in `item.md`:** optional key `autoMerge`. `true` is On, `false` is Off, no key is Use default (the item follows `<data>/settings.json` `autoMergeDefault`). An item without an own value, Spec or One-Off, writes no key.
+- **Stored in `item.md`:** optional key `autoMerge`. `true` is On, `false` is Off, no key is Use default (the item follows `<data>/settings.json` `autoMergeDefault`). An item without an own value, Spec or Task, writes no key. A Spike has no Auto Merge.
 - **History:** `auto-merge` lines carry `from` and `to` as `true`, `false` or `null` (`null` = Use default). Older lines with `bool` values parse unchanged.
-- **Legacy rule (D3):** a stored `false` on a non-terminal item, Spec or One-Off, with no `auto-merge` history event loads as Use default. Every other stored `false` is Off, including sealed or terminal items. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
+- **Legacy rule (D3):** a stored `false` on a non-terminal item, Spec or Task, with no `auto-merge` history event loads as Use default. Every other stored `false` is Off, including sealed or terminal items. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
 - **Limit (SL-D1):** the legacy rule depends on `history.jsonl` being append-only and union-merged. A tool that rewrites or truncates history can turn an Off item into Use default.
 - **Routes:** `GET`/`PUT /api/limit` (in-progress limit) and `GET`/`PUT /api/settings/auto-merge` (Auto Merge default, set by the human only). Both values live in `<data>/settings.json`. No item file is written when the default changes.
 
@@ -25,9 +35,9 @@ From [auto-merge-default](../specs/2026-11-28-auto-merge-default/design.md) (D1-
 
 From [auto-approve-default](../specs/2026-11-29-auto-approve-default/design.md) (D1-D3, D7, D8).
 
-- **Stored in `item.md`:** optional key `autoApprove`. A list is the item's own set (`[]` = none), no key is Use default (the item follows `<data>/settings.json` `autoApproveDefault`: On = all three docs, Off = none). Only a Spec item without an own value writes no key. A One-Off always writes `autoApprove: []`.
+- **Stored in `item.md`:** optional key `autoApprove`. A list is the item's own set (`[]` = none), no key is Use default (the item follows `<data>/settings.json` `autoApproveDefault`: On = all three docs, Off = none). Only a Spec item without an own value writes no key. A Task or Spike always writes `autoApprove: []`.
 - **History:** `auto-approve` lines carry `from` and `to` as a list or `null` (`null` = Use default). Older list lines parse unchanged.
-- **Legacy rule (D3):** a stored all-three set on a non-terminal Spec loads as Use default when it has no `auto-approve` history event, its latest `auto-approve` event shares its key with a `type` event, or that event does not set all three (the latest `auto-approve` event not part of a type change must set all three). Every other stored set is the item's own, including sealed or terminal items and One-Offs. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
+- **Legacy rule (D3):** a stored all-three set on a non-terminal Spec loads as Use default when it has no `auto-approve` history event, its latest `auto-approve` event shares its key with a `type` event, or that event does not set all three (the latest `auto-approve` event not part of a type change must set all three). Every other stored set is the item's own, including sealed or terminal items, Tasks and Spikes. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
 - **Default:** no stored `autoApproveDefault` is On (today's behaviour). An unreadable one is Off, the file stays as it is and later saves of other keys keep its bytes. A `settings.json` that is not a JSON object is copied to `settings.json.bad-<ms>` (daemon log line) and overwritten with the Off marker `{"autoApproveDefault":{"on":false}}`. If that write fails the bad file stays, so restarts keep reading Off. A file that cannot be read stays as it is and reads Off, with nothing written.
 - **Routes:** `GET`/`PUT /api/settings/auto-approve` (Auto Approve default, set by the human only), beside `/api/settings/auto-merge` in `<data>/settings.json`. No item file is written when the default changes.
 

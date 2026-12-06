@@ -44,7 +44,7 @@ const report: PreconditionReport = {
 };
 const errors = variants<RuleError>()(
   "item-terminal",
-  { "invalid-transition": { ty: "one-off", from: "planned", to: "code-review" } },
+  { "invalid-transition": { ty: "task", from: "planned", to: "code-review" } },
   { "actor-not-allowed": { role: "FM", action: { move: "done" } } },
   { "human-only": { action: "grant-merge" } },
   { "field-locked": { field: { skip: "qa" }, status: "pr" } },
@@ -95,6 +95,8 @@ const errors = variants<RuleError>()(
   { "spec-only": { action: "submit-doc" } },
   { "duplicate-dispatch": { dispatch: "ctx_1" } },
   { dag: "not-materialized" },
+  { "task-only": { action: "declare-qa" } },
+  "qa-by-declaration",
 );
 true satisfies Covers<RuleError, typeof errors>;
 
@@ -126,7 +128,6 @@ const pres = variants<Pre>()(
   "cleanup-done",
   "assignment-ended",
   "assignment-ended-done",
-  "all-stages-skipped",
   "superseded-by",
   "pr-ref",
   "ci-green",
@@ -137,6 +138,10 @@ const pres = variants<Pre>()(
   "dag-complete",
   "verdict-on-head",
   "merge-requested",
+  "qa-declared",
+  "spike-report",
+  "spike-accepted",
+  "follow-up",
 );
 true satisfies Covers<Pre, typeof pres>;
 
@@ -167,7 +172,6 @@ const failures = variants<PreFailure>()(
   "cleanup-pending",
   "assignment-not-ended",
   "assignment-not-done",
-  "stages-not-skipped",
   "superseded-by-invalid",
   "pr-ref-missing",
   "ci-not-green",
@@ -177,6 +181,10 @@ const failures = variants<PreFailure>()(
   { "dag-incomplete": { open: 1, total: 2 } },
   "verdict-stale",
   "merge-not-requested",
+  "qa-undeclared",
+  "spike-report-missing",
+  "spike-not-accepted",
+  "follow-up-missing",
 );
 true satisfies Covers<PreFailure, typeof failures>;
 
@@ -340,6 +348,9 @@ const actions = variants<Action>()(
   "record-pr",
   "request-merge",
   "record-merge-refused",
+  "declare-qa",
+  "record-spike-report",
+  "accept-spike",
 );
 true satisfies Covers<Action, typeof actions>;
 const textFields = variants<TextField>()(
@@ -377,6 +388,7 @@ const fields = variants<Field>()(
   { skip: "qa" },
   { "auto-approve": "design" },
   "auto-merge",
+  "needs-qa",
 );
 true satisfies Covers<Field, typeof fields>;
 
@@ -412,7 +424,7 @@ test("project store actions read as plain words (project-store DQ1)", () => {
 test("invalid-transition names the predecessor after skips", () => {
   const skips = (k: ItemView["skips"]) => ({ item: { ...item("it_3f9a01c2d4"), skips: k } });
   const to = (t: Status) =>
-    ({ "invalid-transition": { ty: "one-off", from: "planned", to: t } }) as RuleError;
+    ({ "invalid-transition": { ty: "task", from: "planned", to: t } }) as RuleError;
   expect(ruleText(to("qa"), skips(["code-review"]))).toBe("Only after In Progress");
   expect(ruleText(to("pr"), skips(["qa"]))).toBe("Only after Code Review");
   expect(ruleText(to("done"), skips(["qa", "pr"]))).toBe("Only after Code Review");
@@ -424,7 +436,7 @@ test("invalid-transition names the predecessor after skips", () => {
 
 test("ctx.skips", () => {
   const to = (t: Status) =>
-    ({ "invalid-transition": { ty: "one-off", from: "planned", to: t } }) as RuleError;
+    ({ "invalid-transition": { ty: "task", from: "planned", to: t } }) as RuleError;
   expect(ruleText(to("qa"), { item: null, skips: ["code-review"] })).toBe("Only after In Progress");
   expect(ruleText(to("done"), { item: null, skips: ["qa", "pr"] })).toBe("Only after Code Review");
   expect(ruleText(to("qa"), { item: null, skips: [] })).toBe("Only after Code Review");

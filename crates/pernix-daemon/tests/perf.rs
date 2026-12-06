@@ -128,6 +128,7 @@ fn to_pr(core: &mut Core, id: ItemId) {
             false,
             json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
+        (false, json!({"kind": "declare-qa", "needs": false})),
         (
             false,
             json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"}),
@@ -144,19 +145,25 @@ fn to_pr(core: &mut Core, id: ItemId) {
     run(core, id, "p", steps);
 }
 
-/// Takes `id` to Done, which seals it (the `seal.rs` command chain).
+/// Takes `id` to Done as a Spike, which seals it (the `seal.rs` command chain).
 fn to_done(core: &mut Core, id: ItemId) {
+    let md = pernix_engine::model::MediaType::Markdown;
+    let s = core.stage(id, b"found\n", &md).expect("stage");
+    let report = json!({"name": "spike.md", "media": md, "size": s.size, "hash": s.hash,
+        "lines": s.lines});
     let steps = vec![
-        (
-            false,
-            json!({"kind": "set-skips", "skips": ["code-review", "qa", "pr"], "reason": "r"}),
-        ),
+        (false, json!({"kind": "edit-type", "type": "spike"})),
         (
             false,
             json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
         (false, mv("planned")),
         (false, start('b')),
+        (
+            true,
+            json!({"kind": "record-spike-report", "report": report}),
+        ),
+        (false, json!({"kind": "accept-spike", "noFollowUp": "r"})),
         (
             false,
             json!({"kind": "end-assignment", "reason": "done", "cause": null}),
@@ -202,7 +209,7 @@ fn budgets_over_300_items() {
     let mut ids = Vec::with_capacity(ITEMS);
     for i in 0..ITEMS {
         let c = CreateItem {
-            ty: ItemType::OneOff,
+            ty: ItemType::Task,
             status: Status::Draft,
             title: format!("Item {i}: board fixture").into(),
             description: "lorem ipsum dolor sit amet ".repeat(40 + i % 5).into(),
@@ -218,6 +225,7 @@ fn budgets_over_300_items() {
             deps: None,
             skips: None,
             skips_reason: None,
+            needs_qa: None,
         };
         let key = parse_idem_key(&format!("c{i}")).expect("key");
         let id = core

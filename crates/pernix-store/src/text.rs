@@ -8,7 +8,7 @@ use pernix_model::text::{parse_agent_name, parse_handle, parse_model_name};
 use pernix_model::{
     Actor, AgentActor, Approver, AttachmentKind, CaseOutcome, Ci, DocGate, DocKind, Effort,
     EndReason, FailClass, Field, ItemId, ItemType, MediaType, Millis, Outcome, OverrideOf,
-    PrVerdict, QaPhase, RedCause, Stage, Status, TextError, TextField, Until, Verdict, Via,
+    PrVerdict, QaPhase, RedCause, Skips, Stage, Status, TextError, TextField, Until, Verdict, Via,
 };
 
 const DAY_MS: i64 = 86_400_000;
@@ -205,10 +205,33 @@ names!(Status, status_name, parse_status, STATUS {
     [Status::Done] "done",
     [Status::Abandoned] "abandoned",
 });
-names!(ItemType, item_type_name, parse_item_type, ITEM_TYPE {
-    [ItemType::OneOff] "one-off",
+names!(ItemType, item_type_name, parse_item_type_name, ITEM_TYPE {
+    [ItemType::Task] "task",
+    [ItemType::Spike] "spike",
     [ItemType::Spec] "spec",
 });
+/// Stored type token before Task and Spike (R1.9); read only, never written.
+pub(crate) const LEGACY_ONE_OFF: &str = "one-off";
+
+/// Accepts the legacy `one-off` as `Task`; loaders that see it apply `legacy_one_off`.
+pub(crate) fn parse_item_type(s: &str) -> Option<ItemType> {
+    if s == LEGACY_ONE_OFF {
+        Some(ItemType::Task)
+    } else {
+        parse_item_type_name(s)
+    }
+}
+
+/// Type and QA declaration of a stored `one-off` item (R1.9, R1.10).
+pub fn legacy_one_off(skips: Skips, status: Status) -> (ItemType, Option<bool>) {
+    if skips.is_all() {
+        (ItemType::Spike, None)
+    } else if matches!(status, Status::Draft | Status::Planned) {
+        (ItemType::Task, None)
+    } else {
+        (ItemType::Task, Some(!skips.contains(Stage::Qa)))
+    }
+}
 names!(Stage, stage_name, parse_stage, STAGE {
     [Stage::CodeReview] "code-review",
     [Stage::Qa] "qa",
@@ -308,6 +331,7 @@ names!(Field, field_name, parse_field, FIELD {
     [Field::AutoApprove(DocKind::Design)] "auto-approve-design",
     [Field::AutoApprove(DocKind::Tasks)] "auto-approve-tasks",
     [Field::AutoMerge] "auto-merge",
+    [Field::NeedsQa] "needs-qa",
 });
 
 /// `merged | report | dropped | superseded <item id>`.
@@ -358,7 +382,7 @@ pub(crate) fn parse_media(s: &str) -> Option<MediaType> {
     }
 }
 
-/// `file | image | spec-doc-<kind> | review-report-<n> | qa-cases | qa-case-review | qa-run`.
+/// `file | image | spec-doc-<kind> | review-report-<n> | qa-cases | qa-case-review | qa-run | spike-report`.
 pub(crate) struct KindText(pub AttachmentKind);
 
 impl fmt::Display for KindText {
@@ -371,6 +395,7 @@ impl fmt::Display for KindText {
             AttachmentKind::QaCases => f.write_str("qa-cases"),
             AttachmentKind::QaCaseReview => f.write_str("qa-case-review"),
             AttachmentKind::QaRun => f.write_str("qa-run"),
+            AttachmentKind::SpikeReport => f.write_str("spike-report"),
         }
     }
 }
@@ -382,6 +407,7 @@ pub(crate) fn parse_attachment_kind(s: &str) -> Option<AttachmentKind> {
         "qa-cases" => AttachmentKind::QaCases,
         "qa-case-review" => AttachmentKind::QaCaseReview,
         "qa-run" => AttachmentKind::QaRun,
+        "spike-report" => AttachmentKind::SpikeReport,
         _ => {
             if let Some(d) = s.strip_prefix("spec-doc-") {
                 AttachmentKind::SpecDoc(parse_doc_kind(d)?)
@@ -399,7 +425,7 @@ pub(crate) fn parse_attachment_kind(s: &str) -> Option<AttachmentKind> {
 
 /// Every `op` name, in `Op` declaration order; the serde tags in `lines` are checked against it.
 #[cfg(test)]
-pub(crate) const OP_NAMES: [&str; 55] = [
+pub(crate) const OP_NAMES: [&str; 58] = [
     "created",
     "status",
     "outcome",
@@ -455,6 +481,9 @@ pub(crate) const OP_NAMES: [&str; 55] = [
     "dag",
     "merge-requested",
     "merge-refused",
+    "qa-declared",
+    "spike-report",
+    "spike-accepted",
 ];
 
 /// Kebab name of an `Op` variant; exhaustive, so a new P2 variant fails to compile here.
@@ -516,6 +545,9 @@ pub(crate) const fn op_name(op: &Op) -> &'static str {
         Op::Dag(_) => 52,
         Op::MergeRequested => 53,
         Op::MergeRefused(_) => 54,
+        Op::QaDeclared { .. } => 55,
+        Op::SpikeReport(_) => 56,
+        Op::SpikeAccepted(_) => 57,
     };
     OP_NAMES[i]
 }
@@ -761,6 +793,35 @@ mod tests {
             assert_eq!(parse_effort(s).as_ref().map(effort_name), Some(s), "{s}");
         }
         assert_eq!(parse_effort("X-High"), None);
+        assert_eq!(parse_item_type("one-off"), Some(ItemType::Task));
+    }
+
+    #[test]
+    fn legacy_one_off_table() {
+        let qa = Skips::NONE.with(Stage::Qa);
+        for st in Status::ALL {
+            assert_eq!(
+                legacy_one_off(Skips::ALL, st),
+                (ItemType::Spike, None),
+                "{st:?}"
+            );
+        }
+        for sk in [Skips::NONE, qa] {
+            assert_eq!(legacy_one_off(sk, Status::Draft), (ItemType::Task, None));
+            assert_eq!(legacy_one_off(sk, Status::Planned), (ItemType::Task, None));
+        }
+        assert_eq!(
+            legacy_one_off(Skips::NONE, Status::InProgress),
+            (ItemType::Task, Some(true))
+        );
+        assert_eq!(
+            legacy_one_off(qa, Status::InProgress),
+            (ItemType::Task, Some(false))
+        );
+        assert_eq!(
+            legacy_one_off(Skips::NONE, Status::Qa),
+            (ItemType::Task, Some(true))
+        );
     }
 
     #[test]

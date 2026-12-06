@@ -25,7 +25,7 @@ fn start(name: &str) -> (Daemon, PathBuf, String) {
 /// Code Review item with round 1 open.
 async fn in_review(d: &Daemon, session: &str) -> String {
     let h = human(d, session);
-    let id = create(&h, "c1", "one-off", "T").await;
+    let id = create(&h, "c1", "task", "T").await;
     to_code_review(d, &h, &id, A).await;
     id
 }
@@ -95,7 +95,7 @@ async fn findings_null_without_count_or_old_round() {
 async fn item_view_cap_equals_round_cap() {
     let (mut d, _main, session) = start("rv-cap");
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "T").await;
+    let id = create(&h, "c1", "task", "T").await;
     let v = item(&h, &id).await;
     // `pernix_rules::ROUND_CAP`; pernix-rules is not a dependency of this crate.
     assert_eq!(
@@ -117,7 +117,7 @@ async fn in_case_review(name: &str) -> (Daemon, PathBuf, String, String) {
     let session = seed_session(&d);
     d.start();
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "T").await;
+    let id = create(&h, "c1", "task", "T").await;
     to_qa_cases(&d, &h, &id, [A, B, C], &[CA, CB]).await;
     (d, main, session, id)
 }
@@ -249,7 +249,7 @@ async fn rebased_round_starts_at_merge_base() {
     git(&["checkout", "-q", "main"]);
 
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "T").await;
+    let id = create(&h, "c1", "task", "T").await;
     let impl_ = agent(&d, A);
     let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
         "dispatch": "ctx_00000000000a", "task": "task_00000000000a", "worktree": "/wt/a1",

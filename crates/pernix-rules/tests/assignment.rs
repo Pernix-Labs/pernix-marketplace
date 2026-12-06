@@ -52,7 +52,7 @@ fn pause() -> CommandKind {
 }
 
 fn setup() -> (Item, VecBoard) {
-    let it = fixture(ItemType::OneOff, Status::InProgress);
+    let it = fixture(ItemType::Task, Status::InProgress);
     let b = VecBoard::of(&[&it]);
     (it, b)
 }
@@ -227,7 +227,7 @@ fn pause_and_resume() {
 
 #[test]
 fn no_open_assignment() {
-    let mut it = fixture(ItemType::OneOff, Status::Planned);
+    let mut it = fixture(ItemType::Task, Status::Planned);
     let b = VecBoard::of(&[&it]);
     for (n, k, action) in [
         (1, branch("feat/x"), Action::RecordBranch),
@@ -302,7 +302,7 @@ fn record_dispatch_supersedes_open_record() {
     assert!(it.assignments[2].end.is_none());
     assert_eq!(it.assignee, before.0);
     // Outside the working stages.
-    let mut draft = fixture(ItemType::OneOff, Status::Planned);
+    let mut draft = fixture(ItemType::Task, Status::Planned);
     let e = run(&mut draft, 6, dispatch(7, as_agent()), &H, &b).unwrap_err();
     assert!(matches!(e, RuleError::WrongStage { .. }), "{e:?}");
 }
@@ -310,7 +310,7 @@ fn record_dispatch_supersedes_open_record() {
 /// E8: the open PR of the pushed branch is linked without a move; the move to PR reuses it.
 #[test]
 fn record_pr_links_before_the_move() {
-    let mut it = fixture(ItemType::OneOff, Status::Qa);
+    let mut it = fixture(ItemType::Task, Status::Qa);
     let b = VecBoard::of(&[&it]);
     let pr = |n| CommandKind::RecordPr { number: n };
     let e = run(&mut it, 1, pr(9), &ag(), &b).unwrap_err();
@@ -334,7 +334,7 @@ fn record_pr_links_before_the_move() {
     run(&mut it, 4, to_pr, &H, &b).unwrap();
     assert_eq!((it.status, it.pr.as_ref().unwrap().number), (Status::Pr, 9));
     // No branch yet: nothing to link.
-    let mut fresh = fixture(ItemType::OneOff, Status::InProgress);
+    let mut fresh = fixture(ItemType::Task, Status::InProgress);
     fresh.branch = None;
     let e = run(&mut fresh, 5, pr(9), &as_(), &b).unwrap_err();
     assert!(matches!(e, RuleError::WrongStage { .. }), "{e:?}");
@@ -346,7 +346,7 @@ fn record_pr_links_before_the_move() {
 fn stage_workers_record_push_in_own_stage_only() {
     let push = |n| CommandKind::RecordPush { sha: sha(n) };
     let author = || {
-        let mut it = fixture(ItemType::OneOff, Status::Qa);
+        let mut it = fixture(ItemType::Task, Status::Qa);
         it.actors.push(ag_agent());
         it.qa.case_author = Some(ActorRef::Agent(3));
         it

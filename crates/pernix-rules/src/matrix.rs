@@ -144,11 +144,11 @@ impl Matrix {
     }
 }
 
-/// Start row of the item type: T4 Spec, T5 One-Off.
+/// Start row of the item type: T4 Spec, T5 Task and Spike.
 pub(crate) const fn start_row(ty: ItemType) -> RowId {
     match ty {
         ItemType::Spec => RowId::T4,
-        ItemType::OneOff => RowId::T5,
+        ItemType::Task | ItemType::Spike => RowId::T5,
     }
 }
 

@@ -151,6 +151,8 @@ fn first() -> Item {
                 .with(DocKind::Tasks),
         ),
         auto_merge: Some(true),
+        needs_qa: None,
+        spike: None,
         docs: Some(Box::new(docs)),
         branch: Some("alice/spec-x".into()),
         head: Some(sha(0x9f)),

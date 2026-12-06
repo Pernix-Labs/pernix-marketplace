@@ -336,6 +336,8 @@ fn item_view<'a>(
         dag: None,
         auto_merge_setting: None,
         auto_approve_setting: None,
+        needs_qa: None,
+        spike: None,
     }
 }
 
@@ -592,7 +594,7 @@ fn item_board_events() {
     );
     let entry = BoardEntry {
         id: item(),
-        ty: ItemType::OneOff,
+        ty: ItemType::Task,
         title: TRICKY,
         status: Status::Pr,
         status_since: Millis(1),
@@ -1144,7 +1146,7 @@ fn api_gaps_model_optional_fields() {
     );
 
     let create = CreateItem {
-        ty: ItemType::OneOff,
+        ty: ItemType::Task,
         status: Status::Draft,
         title: "t".into(),
         description: TRICKY.into(),
@@ -1160,6 +1162,7 @@ fn api_gaps_model_optional_fields() {
         deps: None,
         skips: None,
         skips_reason: None,
+        needs_qa: None,
     };
     absent(&create, &["deps", "skips", "skipsReason"]);
     roundtrip!(
@@ -2313,4 +2316,159 @@ fn system_status_escaped_socket_decodes() {
     let s: SystemStatus<'_> = serde_json::from_slice(body.as_bytes()).unwrap();
     assert_eq!(s.orca.socket.as_deref(), Some(r"\\.\pipe\orca"));
     assert_eq!(serde_json::to_string(&s).unwrap(), body);
+}
+
+/// P119 P1: Task/Spike types, QA declaration and Spike commands, ops, refusals and views.
+#[test]
+fn types_spike_qa_wire() {
+    for (t, w) in [
+        (ItemType::Spec, "spec"),
+        (ItemType::Task, "task"),
+        (ItemType::Spike, "spike"),
+    ] {
+        assert_eq!(serde_json::to_value(t).unwrap(), w);
+        roundtrip!(ItemType, t);
+    }
+    assert!(serde_json::from_str::<ItemType>(r#""one-off""#).is_err());
+
+    let accept = || SpikeAccept {
+        by: ActorRef::Human,
+        at: Millis(3),
+        no_follow_up: Some(TRICKY.into()),
+    };
+    has(&accept(), &[r#""noFollowUp":"#]);
+    roundtrip!(SpikeAccept, accept());
+    roundtrip!(SpikeState, SpikeState::default());
+    let spike = || SpikeState {
+        report: Some(att()),
+        accepted: Some(accept()),
+    };
+    roundtrip!(SpikeState, spike());
+    roundtrip!(AttachmentKind, AttachmentKind::SpikeReport);
+    assert_eq!(
+        serde_json::to_value(AttachmentKind::SpikeReport).unwrap(),
+        "spike-report"
+    );
+
+    let file = NewAttachment {
+        name: "report.md".into(),
+        media: MediaType::Markdown,
+        size: 9,
+        hash: hash(),
+        lines: Some(2),
+    };
+    for (k, tag, kind) in [
+        (
+            CommandKind::DeclareQa { needs: true },
+            CmdTag::DeclareQa,
+            "declare-qa",
+        ),
+        (
+            CommandKind::RecordSpikeReport { report: file },
+            CmdTag::RecordSpikeReport,
+            "record-spike-report",
+        ),
+        (
+            CommandKind::AcceptSpike { no_follow_up: None },
+            CmdTag::AcceptSpike,
+            "accept-spike",
+        ),
+        (
+            CommandKind::AcceptSpike {
+                no_follow_up: Some(TRICKY.into()),
+            },
+            CmdTag::AcceptSpike,
+            "accept-spike",
+        ),
+    ] {
+        assert_eq!(serde_json::to_value(&k).unwrap()["kind"], kind);
+        assert_eq!(CmdTag::of(&k), tag);
+        roundtrip!(CmdTag, tag);
+        roundtrip!(CommandKind, k);
+    }
+    let k: CommandKind = serde_json::from_str(r#"{"kind":"declare-qa","needs":false}"#).unwrap();
+    assert_eq!(k, CommandKind::DeclareQa { needs: false });
+    let k: CommandKind = serde_json::from_str(r#"{"kind":"accept-spike"}"#).unwrap();
+    assert_eq!(k, CommandKind::AcceptSpike { no_follow_up: None });
+
+    // `needsQa` absent or null = undeclared.
+    let base = r#"{"type":"task","status":"draft","title":"t","description":"","project":"p","repo":"r","agent":null,"model":null,"effort":null,"relatesTo":[],"quote":null"#;
+    for (tail, want) in [
+        (r#","needsQa":true}"#, Some(true)),
+        (r#","needsQa":false}"#, Some(false)),
+        (r#","needsQa":null}"#, None),
+        ("}", None),
+    ] {
+        let c: CreateItem = serde_json::from_str(&format!("{base}{tail}")).unwrap();
+        assert_eq!(c.needs_qa, want, "{tail}");
+        roundtrip!(CreateItem, c);
+    }
+
+    for op in [
+        Op::QaDeclared {
+            from: None,
+            to: true,
+        },
+        Op::QaDeclared {
+            from: Some(true),
+            to: false,
+        },
+        Op::SpikeReport(att()),
+        Op::SpikeAccepted(Box::new(accept())),
+    ] {
+        roundtrip!(Op, op);
+    }
+    assert!(size_of::<Event>() <= 128, "Event {}", size_of::<Event>());
+
+    for a in [
+        Action::DeclareQa,
+        Action::RecordSpikeReport,
+        Action::AcceptSpike,
+    ] {
+        roundtrip!(Action, a);
+        roundtrip!(RuleError, RuleError::TaskOnly { action: a });
+    }
+    roundtrip!(RuleError, RuleError::QaByDeclaration);
+    roundtrip!(Field, Field::NeedsQa);
+    assert_eq!(serde_json::to_value(Field::NeedsQa).unwrap(), "needs-qa");
+    roundtrip!(FlagReason, FlagReason::SpikeReview);
+    for (p, f) in [
+        (Pre::QaDeclared, PreFailure::QaUndeclared),
+        (Pre::SpikeReport, PreFailure::SpikeReportMissing),
+        (Pre::SpikeAccepted, PreFailure::SpikeNotAccepted),
+        (Pre::FollowUp, PreFailure::FollowUpMissing),
+    ] {
+        roundtrip!(Pre, p);
+        roundtrip!(
+            PreconditionReport,
+            PreconditionReport {
+                row: RowId::T15,
+                checked: PreSet::of(p).with(Pre::CleanupDone),
+                failed: PreSet::of(p),
+                primary: f,
+            }
+        );
+    }
+    assert!(serde_json::from_str::<Pre>(r#""all-stages-skipped""#).is_err());
+
+    let op = op();
+    let err = rule_error();
+    let docs: [DocState; 3] = Default::default();
+    let v = item_view(&op, &err, &docs, &[]);
+    absent(&v, &["needsQa", "spike"]);
+    roundtrip!(
+        ItemView,
+        ItemView {
+            ty: ItemType::Task,
+            needs_qa: Some(false),
+            ..v.clone()
+        }
+    );
+    let spiked = ItemView {
+        ty: ItemType::Spike,
+        spike: Some(Cow::Owned(spike())),
+        ..v
+    };
+    has(&spiked, &[r#""spike":{"report":"#, r#""accepted":{"by":"#]);
+    roundtrip!(ItemView, spiked);
 }

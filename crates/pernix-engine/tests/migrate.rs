@@ -359,7 +359,7 @@ fn one_off(source: &str) -> MigrateItem {
         source: source.into(),
         also: Box::new([]),
         origin: "plan.md:12".into(),
-        ty: ItemType::OneOff,
+        ty: ItemType::Task,
         created_status: Status::Draft,
         status: Status::Draft,
         human_go: false,
@@ -473,7 +473,8 @@ fn native_holder_reports_changed() {
         .core
         .create(
             CreateItem {
-                ty: ItemType::OneOff,
+                ty: ItemType::Task,
+                needs_qa: Some(true),
                 status: Status::Draft,
                 title: "Native".into(),
                 description: "Body".into(),
@@ -1119,6 +1120,7 @@ fn one_off_stores_auto_merge_as_spec() {
     let create = |w: &mut World, k: &str, ty: ItemType, auto_merge: Option<bool>| {
         let c = CreateItem {
             ty,
+            needs_qa: (ty == ItemType::Task).then_some(true),
             status: Status::Draft,
             title: k.into(),
             description: "Body".into(),
@@ -1147,15 +1149,13 @@ fn one_off_stores_auto_merge_as_spec() {
             )
             .unwrap()
     };
-    let new = create(&mut w, "n1", ItemType::OneOff, None);
-    let asked_on = create(&mut w, "n2", ItemType::OneOff, Some(true));
+    let new = create(&mut w, "n1", ItemType::Task, None);
+    let asked_on = create(&mut w, "n2", ItemType::Task, Some(true));
     let unset_spec = create(&mut w, "n3", ItemType::Spec, None);
     let edited = create(&mut w, "n4", ItemType::Spec, None);
     let cmd = Command {
         key: pernix_model::text::parse_idem_key("t1").unwrap(),
-        kind: CommandKind::EditType {
-            ty: ItemType::OneOff,
-        },
+        kind: CommandKind::EditType { ty: ItemType::Task },
     };
     w.core
         .command(

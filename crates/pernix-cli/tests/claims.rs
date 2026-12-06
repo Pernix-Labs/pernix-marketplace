@@ -27,7 +27,7 @@ fn claim_agent_model_and_partial_env() {
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             "Claims",
             "--project",

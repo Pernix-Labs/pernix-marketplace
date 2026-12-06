@@ -16,7 +16,7 @@ const C: &str = "c3"; // QA case author
 const D: &str = "d4"; // QA case reviewer and runner
 
 /// Every `CommandKind` tag (`CmdTag` minus `Create`).
-const TAGS: [&str; 51] = [
+const TAGS: [&str; 54] = [
     "move",
     "start",
     "request-start",
@@ -68,6 +68,9 @@ const TAGS: [&str; 51] = [
     "record-pr",
     "request-merge",
     "record-merge-refused",
+    "declare-qa",
+    "record-spike-report",
+    "accept-spike",
 ];
 
 /// `System`-only kinds (P2 "Command actors"): no client acts as `System` (NG9, R4.11), so over
@@ -133,8 +136,8 @@ async fn every_command_kind_happy_path_and_rejection() {
         n: 0,
     };
 
-    let x = create(&h, "cx", "one-off", "Walk").await;
-    let y = create(&h, "cy", "one-off", "Follow-up").await;
+    let x = create(&h, "cx", "task", "Walk").await;
+    let y = create(&h, "cy", "task", "Follow-up").await;
 
     // Draft fields.
     w.ok(&h, &x, json!({"kind": "edit-title", "title": "Walk 2"}))
@@ -149,7 +152,9 @@ async fn every_command_kind_happy_path_and_rejection() {
         .await;
     w.ok(&h, &x, json!({"kind": "edit-type", "type": "spec"}))
         .await;
-    w.ok(&h, &x, json!({"kind": "edit-type", "type": "one-off"}))
+    w.ok(&h, &x, json!({"kind": "edit-type", "type": "task"}))
+        .await;
+    w.ok(&h, &x, json!({"kind": "declare-qa", "needs": true}))
         .await;
     let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
     w.ok(&h, &x, am).await;
@@ -157,7 +162,9 @@ async fn every_command_kind_happy_path_and_rejection() {
     w.ok(&h, &x, dep).await;
     w.ok(&h, &x, json!({"kind": "remove-dependency", "target": y}))
         .await;
-    let skips = json!({"kind": "set-skips", "skips": ["qa"], "reason": "no cases"});
+    w.ok(&h, &y, json!({"kind": "declare-qa", "needs": false}))
+        .await;
+    let skips = json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "no cases"});
     w.ok(&h, &y, skips).await;
     w.ok(&h, &x, json!({"kind": "record-ruling", "quote": "ship it"}))
         .await;
@@ -224,6 +231,25 @@ async fn every_command_kind_happy_path_and_rejection() {
         .await;
     let approve = json!({"kind": "approve-doc", "doc": "requirements", "hash": hash, "via": "ui", "quote": null});
     w.ok(&h, &s, approve).await;
+
+    // Spike: started with agent C, report by C, accepted by H.
+    let sp = create(&h, "cp", "spike", "Spike").await;
+    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
+    w.ok(&h, &sp, am).await;
+    w.ok(&h, &sp, mv("planned")).await;
+    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_00000000000d", "task": "task_00000000000d", "worktree": "/wt/c1",
+        "actor": actor(C)}}});
+    w.ok(&h, &sp, start).await;
+    let rep = md(&c, &sp, "spike.md", "found\n").await;
+    w.ok(
+        &c,
+        &sp,
+        json!({"kind": "record-spike-report", "report": rep}),
+    )
+    .await;
+    w.ok(&h, &sp, json!({"kind": "accept-spike", "noFollowUp": null}))
+        .await;
 
     // Planned, started with agent A, paused and resumed.
     w.ok(&h, &x, mv("planned")).await;
@@ -374,7 +400,7 @@ async fn every_command_kind_happy_path_and_rejection() {
     assert_eq!(w.done, expected);
 
     // One rejection per kind: every body on an Abandoned item is `ItemTerminal`, nothing changes.
-    let z = create(&h, "cz", "one-off", "Gone").await;
+    let z = create(&h, "cz", "task", "Gone").await;
     ok(&cmd(&h, &z, "gone", &mv_reason("abandoned", "dropped")).await);
     let before = item(&h, &z).await;
     let mut rejected = BTreeSet::new();
@@ -407,7 +433,7 @@ async fn body_parse_error_carries_the_parser_error() {
     let session = seed_session(&d);
     d.start();
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "Once").await;
+    let id = create(&h, "c1", "spec", "Once").await;
     let bad = json!({"kind": "delete-note", "note": "bogus"});
     let e = err(&cmd(&h, &id, "b1", &bad).await, 400);
     let detail = &e["detail"]["bad-request"];
@@ -424,7 +450,7 @@ async fn idempotent_retry_conflict_and_create_across_restart() {
     let session = seed_session(&d);
     d.start();
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "Once").await;
+    let id = create(&h, "c1", "spec", "Once").await;
     let t = json!({"kind": "edit-title", "title": "Twice"});
     let first = ok(&cmd(&h, &id, "t1", &t).await);
     assert_eq!(first["replayed"], false);
@@ -472,14 +498,14 @@ async fn idempotent_retry_conflict_and_create_across_restart() {
     d.start();
     let h = human(&d, &session);
     let r = ok(&idem(&h, "c1")
-        .post_json("/api/items", &new_item("one-off", "Once"))
+        .post_json("/api/items", &new_item("spec", "Once"))
         .await);
     assert_eq!(
         (r["item"].as_str(), &r["replayed"]),
         (Some(id.as_str()), &json!(true))
     );
     let e = idem(&h, "c1")
-        .post_json("/api/items", &new_item("one-off", "Different"))
+        .post_json("/api/items", &new_item("task", "Different"))
         .await;
     assert_eq!(err(&e, 409)["detail"]["rule"], "idempotency-conflict");
     let board = ok(&h.get("/api/board").await);
@@ -504,37 +530,13 @@ async fn save_failure_foreign_login_and_sealed_change_nothing() {
     let session = seed_session(&d);
     d.start();
     let h = human(&d, &session);
-    let foreign = create(&h, "c1", "one-off", "Alice's").await;
+    let foreign = create(&h, "c1", "task", "Alice's").await;
     // Done items are sealed by the store (P3 R12.3).
-    let sealed = create(&h, "c2", "one-off", "Sealed").await;
-    for (k, body) in [
-        (
-            "s1",
-            json!({"kind": "set-skips", "skips": ["code-review", "qa", "pr"], "reason": "r"}),
-        ),
-        (
-            "s2",
-            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
-        ),
-        ("s3", mv("planned")),
-        (
-            "s4",
-            json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
-            "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/b",
-            "actor": actor(A)}}}),
-        ),
-        (
-            "s5",
-            json!({"kind": "end-assignment", "reason": "done", "cause": null}),
-        ),
-        (
-            "s6",
-            json!({"kind": "record-cleanup", "fates": ["removed"]}),
-        ),
-        ("s7", mv("done")),
-    ] {
-        ok(&cmd(&h, &sealed, k, &body).await);
-    }
+    let sealed = create(&h, "c2", "spike", "Sealed").await;
+    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
+    ok(&cmd(&h, &sealed, "s2", &am).await);
+    ok(&cmd(&h, &sealed, "s3", &mv("planned")).await);
+    spike_to_done(&d, &h, &sealed, A, "s").await;
     d.stop();
     // The clone now belongs to `bob`: alice's items are foreign (R2.7).
     d.scratch
@@ -702,6 +704,7 @@ fn escalated_world(tag: &str) -> (Daemon, Client, String) {
                 deps: None,
                 skips: None,
                 skips_reason: None,
+                needs_qa: None,
             },
             key("sc"),
             &Actor::Human,

@@ -168,7 +168,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
     }
 }
 
-/// The doc's state on a Spec item. A One-Off has no docs.
+/// The doc's state on a Spec item. A Task or Spike has no docs.
 pub fn state(item: &Item, doc: DocKind, action: Action) -> Result<&DocState, RuleError> {
     item.docs
         .as_ref()

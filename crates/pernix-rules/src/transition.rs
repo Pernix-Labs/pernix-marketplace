@@ -5,7 +5,7 @@ use pernix_model::{
     Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci,
     CommandKind, CreateItem, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType, MoveArgs,
     Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase, ReviewRound, Role,
-    RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status,
+    RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status,
     text::{check_body, check_quote, check_reason, check_title, check_worktree_path},
 };
 
@@ -57,6 +57,25 @@ pub fn create<B: Board>(
     }
     let human = roles.contains(Role::H);
     let spec = cmd.ty == ItemType::Spec;
+    let task = cmd.ty == ItemType::Task;
+    if cmd.needs_qa.is_some() && !task {
+        return Err(RuleError::TaskOnly {
+            action: Action::DeclareQa,
+        });
+    }
+    // R4.2: declaring QA at create follows the DeclareQa actors (H, FM).
+    if cmd.needs_qa.is_some() && !roles.intersects(RoleSet::of(Role::H).with(Role::FM)) {
+        return Err(RuleError::ActorNotAllowed {
+            role: primary(roles),
+            action: Action::DeclareQa,
+        });
+    }
+    // R2.5: a Spike has no Auto Merge.
+    if cmd.ty == ItemType::Spike && cmd.auto_merge.is_some() {
+        return Err(RuleError::SpecOnly {
+            action: Action::SetAutoMerge,
+        });
+    }
     // D12: only H gives a new item its own Auto Approve (Spec) or Auto Merge value (R1.3, R13.1, R9.4).
     if !human {
         if spec && cmd.auto_approve.is_some() {
@@ -143,7 +162,17 @@ pub fn create<B: Board>(
             },
         );
     }
-    // One-Off stays stored `[]` (R1.6).
+    if let Some(to) = cmd.needs_qa {
+        history.append(
+            ctx.now,
+            created_by,
+            ctx.channel,
+            key,
+            fp,
+            Op::QaDeclared { from: None, to },
+        );
+    }
+    // Task and Spike stay stored `[]` (R1.6).
     let auto_approve = if spec {
         cmd.auto_approve
     } else {
@@ -178,9 +207,15 @@ pub fn create<B: Board>(
         effort: cmd.effort,
         assignee: Assignee::None,
         deps: Vec::new(),
-        skips: Skips::NONE,
+        // Spike stages are fixed; a Task's QA skip follows its declaration (R1.4, R4.4).
+        skips: match cmd.ty {
+            ItemType::Spike => Skips::ALL,
+            _ => fields::with_qa(Skips::NONE, cmd.needs_qa == Some(false)),
+        },
         auto_approve,
         auto_merge,
+        needs_qa: cmd.needs_qa,
+        spike: (cmd.ty == ItemType::Spike).then(Box::default),
         docs: spec.then(Box::default),
         branch: None,
         head: None,
@@ -214,6 +249,12 @@ pub fn create<B: Board>(
         deps::commit_add(&mut item, plan, &st);
     }
     if let Some(skips) = cmd.skips.filter(|s| *s != Skips::NONE) {
+        // The declaration owns a Task's QA bit: carry it so only a contrary request is refused.
+        let skips = if task && !skips.contains(Stage::Qa) {
+            fields::with_qa(skips, item.skips.contains(Stage::Qa))
+        } else {
+            skips
+        };
         let kind = CommandKind::SetSkips {
             skips,
             reason: cmd.skips_reason.unwrap_or_default(),
@@ -347,7 +388,7 @@ pub(crate) fn start_checks<B: Board>(
 ) -> Result<StartPlan, RuleError> {
     let to = match item.ty {
         ItemType::Spec => Status::Specifying,
-        ItemType::OneOff => Status::InProgress,
+        ItemType::Task | ItemType::Spike => Status::InProgress,
     };
     let row =
         find_row(item.ty, item.status, to, item.skips).ok_or(RuleError::InvalidTransition {
@@ -546,6 +587,12 @@ fn enter(
             },
         );
         item.assignee = Assignee::None;
+    }
+    // A restarted Spike needs a fresh acceptance; the report stays in history.
+    if row == RowId::T16
+        && let Some(spike) = item.spike.as_deref_mut()
+    {
+        spike.accepted = None;
     }
     match (to, item.head) {
         (Status::CodeReview, Some(head)) => {

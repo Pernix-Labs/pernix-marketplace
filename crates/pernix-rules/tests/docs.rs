@@ -343,7 +343,7 @@ fn upload_shape() {
 #[test]
 fn doc_commands_are_spec_only() {
     for (_, actor) in role_pool() {
-        let mut one_off = fixture(ItemType::OneOff, Status::InProgress);
+        let mut one_off = fixture(ItemType::Task, Status::InProgress);
         let only = |action| Err(RuleError::SpecOnly { action });
         assert_eq!(upload(&mut one_off, R, 1, &actor), only(Action::UploadDoc));
         assert_eq!(submit(&mut one_off, R, &actor), only(Action::SubmitDoc));

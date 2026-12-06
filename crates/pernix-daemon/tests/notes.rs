@@ -182,7 +182,7 @@ async fn done_item_refuses_notes_reads_work() {
     let session = seed_session(&d);
     d.start();
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "Report").await;
+    let id = create(&h, "c1", "spike", "Report").await;
     let mut add = md(&h, &id, "report.md", "x\ny\n").await;
     add["kind"] = json!("add-attachment");
     let at = attachment_id(&ok(&cmd(&h, &id, "f1", &add).await), "report.md");
@@ -194,22 +194,11 @@ async fn done_item_refuses_notes_reads_work() {
         &json!({"kind": "request-changes", "target": at}),
     )
     .await);
-    let skips =
-        json!({"kind": "set-skips", "skips": ["code-review", "qa", "pr"], "reason": "report only"});
-    ok(&cmd(&h, &id, "k1", &skips).await);
     let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
     ok(&cmd(&h, &id, "m0", &am).await);
     ok(&cmd(&h, &id, "m1", &mv("planned")).await);
-    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
-        "dispatch": "ctx_000000000001", "task": "task_000000000001", "worktree": "/wt/a1",
-        "actor": actor(A)}}});
-    ok(&cmd(&h, &id, "m2", &start).await);
-    let end = json!({"kind": "end-assignment", "reason": "done", "cause": null});
-    ok(&cmd(&h, &id, "m3", &end).await);
-    let clean = json!({"kind": "record-cleanup", "fates": ["removed"]});
-    ok(&cmd(&h, &id, "m4", &clean).await);
-    let done = ok(&cmd(&h, &id, "m5", &mv("done")).await);
-    assert_eq!(done["itemView"]["status"], "done");
+    spike_to_done(&d, &h, &id, A, "m").await;
+    assert_eq!(item(&h, &id).await["status"], "done");
 
     for (k, body) in [
         ("n2", note(&at, 1, 1, "late")),

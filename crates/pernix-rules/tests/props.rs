@@ -20,8 +20,8 @@ fn config() -> ProptestConfig {
     }
 }
 
-/// `VARIANTS` `CommandKind` variants (indices 0..=49) plus 2 extra `Move` slots.
-const KINDS: u8 = 52;
+/// `VARIANTS` `CommandKind` variants (indices 0..=52) plus 2 extra `Move` slots.
+const KINDS: u8 = 55;
 
 fn text(b: u8) -> Box<str> {
     ["", "x", "because", "a longer reason text"][usize::from(b % 4)].into()
@@ -180,7 +180,7 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
             ][usize::from(p % 4)],
         },
         7 => C::EditType {
-            ty: [ItemType::OneOff, ItemType::Spec][usize::from(p % 2)],
+            ty: [ItemType::Task, ItemType::Spec][usize::from(p % 2)],
         },
         8 => C::AddDependency {
             target: item_id(p),
@@ -394,6 +394,13 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
             head: pr_head(p),
             message: text(q),
         },
+        50 => C::DeclareQa {
+            needs: p.is_multiple_of(2),
+        },
+        51 => C::RecordSpikeReport { report: new_att(p) },
+        52 => C::AcceptSpike {
+            no_follow_up: opt_text(q),
+        },
         // Weight moves up: most interesting state changes are moves.
         _ => C::Move(MoveArgs {
             to: status(p),
@@ -406,7 +413,11 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
 }
 
 fn arb_ty() -> impl Strategy<Value = ItemType> {
-    prop_oneof![Just(ItemType::OneOff), Just(ItemType::Spec)]
+    prop_oneof![
+        Just(ItemType::Task),
+        Just(ItemType::Spec),
+        Just(ItemType::Spike)
+    ]
 }
 
 /// Variant index, field bytes, actor index, and whether to bias toward a permitted actor.
@@ -430,7 +441,7 @@ fn actor(ix: usize) -> Actor {
 }
 
 fn is_move(ix: u8) -> bool {
-    matches!(ix % KINDS, 0 | 50..)
+    matches!(ix % KINDS, 0 | 53..)
 }
 
 /// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
@@ -704,7 +715,7 @@ proptest! {
     fn p4_dependencies_stay_acyclic(edges in prop::collection::vec((1..=12u8, 1..=12u8, 0..3u8), 0..40)) {
         let mut items: Vec<Item> = (1..=12)
             .map(|n| {
-                let mut it = fixture(ItemType::OneOff, Status::Draft);
+                let mut it = fixture(ItemType::Task, Status::Draft);
                 it.id = id(n);
                 it
             })
@@ -757,7 +768,7 @@ proptest! {
 }
 
 /// Number of `CommandKind` variants; `variant` maps each to its index.
-const VARIANTS: usize = 50;
+const VARIANTS: usize = 53;
 
 /// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
 /// compile here until it gets an index (and `kind` must then generate it).
@@ -814,6 +825,9 @@ fn variant(k: &CommandKind) -> usize {
         C::RecordPr { .. } => 47,
         C::RequestMerge => 48,
         C::RecordMergeRefused { .. } => 49,
+        C::DeclareQa { .. } => 50,
+        C::RecordSpikeReport { .. } => 51,
+        C::AcceptSpike { .. } => 52,
         // Not generated until spec-engine task 2 gives `Dag` its rules.
         C::Dag(_) => VARIANTS,
     }

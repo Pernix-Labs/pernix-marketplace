@@ -167,6 +167,8 @@ export type * from "./SetAutoApproveDefault";
 export type * from "./SetAutoMergeDefault";
 export type * from "./SetLimit";
 export type * from "./Slowed";
+export type * from "./SpikeAccept";
+export type * from "./SpikeState";
 export type * from "./Stage";
 export type * from "./Staged";
 export type * from "./StartArgs";

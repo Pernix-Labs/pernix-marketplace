@@ -49,7 +49,7 @@ fn open(s: &Scratch, main: &Path) -> Repo {
 }
 
 fn item(n: u8, status: Status) -> Item {
-    let mut i = rules::fixture(ItemType::OneOff, status);
+    let mut i = rules::fixture(ItemType::Task, status);
     i.id = rules::id(n);
     i.title = format!("item {n}").into();
     i
@@ -327,4 +327,93 @@ fn board_adapter_matches_rules() {
         );
         assert_eq!(board.deps(i), &loaded.deps[..]);
     }
+}
+
+/// R1.9, R1.10: a data dir with a report-only, an in-QA and a Planned `one-off` item loads
+/// as Spike, Task declared and Task undeclared; the next write stores the new name.
+#[test]
+fn legacy_one_off_data_dir_loads_as_task_or_spike() {
+    let s = Scratch::new();
+    let mut repo = open(&s, &s.repo("r"));
+    let mut report = item(1, Status::InProgress);
+    report.skips = Skips::ALL;
+    let qa = item(2, Status::Qa);
+    let mut planned = item(3, Status::Planned);
+    planned.skips = Skips::NONE.with(Stage::Qa);
+    // Files as an older daemon wrote them; a reopen would revert hand edits, so read the dir.
+    for it in [&report, &qa, &planned] {
+        repo.create(it, Millis(1)).unwrap();
+        let md = repo.item_dir(it.id).unwrap().join("item.md");
+        let text = fs::read_to_string(&md).unwrap();
+        let text = text
+            .replace("type: task\n", "type: one-off\n")
+            .replace("needsQa: true\n", "");
+        assert!(text.contains("type: one-off\n") && !text.contains("needsQa"));
+        fs::write(&md, text).unwrap();
+    }
+
+    let ix = scan(&[&repo]);
+    let staging = s.root.join("staging");
+    fs::create_dir_all(&staging).unwrap();
+    let mut buf = Vec::new();
+    let want = [
+        (report.id, ItemType::Spike, None),
+        (qa.id, ItemType::Task, Some(true)),
+        (planned.id, ItemType::Task, None),
+    ];
+    for (id, ty, needs_qa) in want {
+        assert_eq!(entry(&ix, id).error, None, "{id}");
+        assert_eq!(entry(&ix, id).ty, ty, "{id}");
+        let dir = repo.item_dir(id).unwrap();
+        let (it, mut p) = load_dir(&dir, &mut buf).unwrap();
+        assert_eq!((it.ty, it.needs_qa), (ty, needs_qa), "{id}");
+        assert_eq!(it.spike.is_some(), ty == ItemType::Spike, "{id}");
+        save_dir(&dir, &it, &mut p, &staging, Millis(2), &mut buf, None).unwrap();
+        let md = fs::read_to_string(dir.join("item.md")).unwrap();
+        let name = if ty == ItemType::Spike {
+            "spike"
+        } else {
+            "task"
+        };
+        assert!(md.contains(&format!("type: {name}\n")), "{md}");
+        assert_eq!(
+            md.contains("needsQa: true\n"),
+            needs_qa == Some(true),
+            "{md}"
+        );
+        assert_eq!(load_dir(&dir, &mut buf).unwrap().0, it);
+    }
+}
+
+/// RC2: `relatesTo` links live in `Index.related`, rebuilt by scan and kept by put and refresh.
+#[test]
+fn related_side_table_rebuilt_and_updated() {
+    let s = Scratch::new();
+    let mut repo = open(&s, &s.repo("r"));
+    let (spike, mut a, mut b) = (
+        item(1, Status::InProgress),
+        item(2, Status::Planned),
+        item(3, Status::Planned),
+    );
+    a.relates_to = Box::new([spike.id]);
+    for it in [&spike, &a, &b] {
+        repo.create(it, Millis(1)).unwrap();
+    }
+    let mut ix = scan(&[&repo]);
+    assert!(ix.related_to(spike.id));
+    assert!(!ix.related_to(a.id) && !ix.related_to(b.id));
+
+    // put: a drops the link, b adds one to a.
+    a.relates_to = Box::new([]);
+    b.relates_to = Box::new([a.id]);
+    ix.put(&repo, &a);
+    ix.put(&repo, &b);
+    assert!(!ix.related_to(spike.id));
+    assert!(ix.related_to(a.id));
+
+    // refresh from disk: a still links the spike on disk, b's dir is gone.
+    fs::remove_dir_all(repo.item_dir(b.id).unwrap()).unwrap();
+    ix.refresh(&repo, &[a.id, b.id]);
+    assert!(ix.related_to(spike.id));
+    assert!(!ix.related_to(a.id));
 }

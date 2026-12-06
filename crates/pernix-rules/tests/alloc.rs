@@ -103,7 +103,7 @@ fn apply_allocs(mut item: Item, kind: CommandKind, actor: &Actor, b: &VecBoard) 
 
 /// PR item not yet merged, permission not granted.
 fn pr_item() -> Item {
-    let mut it = fixture(ItemType::OneOff, Status::Pr);
+    let mut it = fixture(ItemType::Task, Status::Pr);
     let pr = it.pr.as_mut().unwrap();
     (pr.merged, pr.permission) = (None, None);
     it
@@ -126,7 +126,7 @@ fn payload_free_commands_allocate_nothing() {
         "GrantMerge"
     );
 
-    let mut cr = fixture(ItemType::OneOff, Status::CodeReview);
+    let mut cr = fixture(ItemType::Task, Status::CodeReview);
     changes_requested(&mut cr);
     let b = VecBoard::of(&[&cr]);
     let t8 = CommandKind::Move(MoveArgs {
@@ -163,10 +163,10 @@ fn rejected_command_allocates_nothing() {
 fn add_dependency_cycle_check_allocates_at_most_once() {
     // Chain 2 -> 3 -> ... -> 12 on the board; item 1 adds 1 -> 2 (no cycle, full walk).
     // Actor H (holds FM): an agent FM would add a first-time actor intern allocation.
-    let item = fixture(ItemType::OneOff, Status::Draft);
+    let item = fixture(ItemType::Task, Status::Draft);
     let mut b = VecBoard::of(&[&item]);
     for n in 2..=12u8 {
-        let mut it = fixture(ItemType::OneOff, Status::Draft);
+        let mut it = fixture(ItemType::Task, Status::Draft);
         it.id = id(n);
         if n < 12 {
             it.deps.push(Dependency {
@@ -191,10 +191,10 @@ fn add_dependency_cycle_check_allocates_at_most_once() {
 #[test]
 fn rejected_cycle_allocates_scratch_and_path_only() {
     // Chain 2 -> 3 -> ... -> 12 -> 1 on the board; item 1 adds 1 -> 2, closing a 12-item cycle.
-    let item = fixture(ItemType::OneOff, Status::Draft);
+    let item = fixture(ItemType::Task, Status::Draft);
     let mut b = VecBoard::of(&[&item]);
     for n in 2..=12u8 {
-        let mut it = fixture(ItemType::OneOff, Status::Draft);
+        let mut it = fixture(ItemType::Task, Status::Draft);
         it.id = id(n);
         it.deps.push(Dependency {
             target: id(if n < 12 { n + 1 } else { 1 }),

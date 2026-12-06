@@ -394,7 +394,7 @@ fn override_needs_fm_or_h_and_reason() {
         }
     );
     let mut one = Run::new();
-    one.item.ty = ItemType::OneOff;
+    one.item.ty = ItemType::Task;
     assert_eq!(
         one.refused(&as_(), round("1", 1, Some(1))),
         RuleError::SpecOnly {

@@ -45,7 +45,7 @@ fn create(d: &Daemon, fakes: &Path, who: Option<&str>, title: &str) -> String {
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             title,
             "--project",
@@ -286,6 +286,7 @@ fn auto_watch_create_command_attach_assignment_and_q1_post() {
             "item", "edit", &s, "--agent", "claude", "--model", "opus-5.5",
         ],
     );
+    run(&d, &fakes, None, &["item", "qa", &s, "yes"]);
     run(&d, &fakes, None, &["item", "move", &s, "--to", "planned"]);
     let hb = handle(B);
     run(
@@ -377,7 +378,7 @@ fn thread_and_board_subscriptions_and_start_time() {
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             "Elsewhere",
             "--project",
@@ -769,7 +770,7 @@ fn board_arm_during_writes_prints_each_post_once() {
     let items: Vec<String> = rt.block_on(async {
         let mut v = Vec::new();
         for i in 0..300 {
-            v.push(sw::create(&b, &format!("c{i}"), "one-off", &format!("Item {i}")).await);
+            v.push(sw::create(&b, &format!("c{i}"), "spec", &format!("Item {i}")).await);
         }
         v
     });
@@ -781,7 +782,7 @@ fn board_arm_during_writes_prints_each_post_once() {
             let r = sw::cmd(&a, &items[*ix], &format!("p{i}"), &post(&format!("post {ix}"))).await;
             assert_eq!(r.status, 200, "{}", sw::text(&r));
         }
-        let n = sw::create(&a, "c-new", "one-off", "New").await;
+        let n = sw::create(&a, "c-new", "spec", "New").await;
         let r = sw::cmd(&a, &n, "p-new", &post("post new")).await;
         assert_eq!(r.status, 200, "{}", sw::text(&r));
         n
@@ -975,6 +976,7 @@ fn drain_replays_attention_note() {
             "item", "edit", &it, "--agent", "claude", "--model", "opus-5.5",
         ],
     );
+    run(&d, &fakes, None, &["item", "qa", &it, "yes"]);
     run(&d, &fakes, None, &["item", "move", &it, "--to", "planned"]);
     let hb = handle(B);
     run(

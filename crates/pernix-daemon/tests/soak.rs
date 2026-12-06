@@ -216,7 +216,7 @@ mod run {
         format!("{:.3} %", ppm as f64 / 10_000.0)
     }
 
-    /// 300 one-off items over repos `r1` and `r2` (both bound to `alice`) through an in-process
+    /// 300 Task items over repos `r1` and `r2` (both bound to `alice`) through an in-process
     /// `Core` on the daemon's data dir, committed, then dropped (C9 setup).
     fn seed(d: &Daemon) -> (PathBuf, PathBuf) {
         use pernix_engine::core::RepoState;
@@ -273,7 +273,7 @@ mod run {
         let mut out = Vec::new();
         for i in 0..ITEMS {
             let c = CreateItem {
-                ty: ItemType::OneOff,
+                ty: ItemType::Task,
                 status: Status::Draft,
                 title: format!("Item {i}: soak fixture").into(),
                 description: "lorem ipsum dolor sit amet ".repeat(5 + i % 40).into(),
@@ -289,6 +289,7 @@ mod run {
                 deps: None,
                 skips: None,
                 skips_reason: None,
+                needs_qa: None,
             };
             let key = parse_idem_key(&format!("s{i}")).expect("key");
             core.create(c, key, &Actor::Human, Channel::Ui, &mut render, &mut out)

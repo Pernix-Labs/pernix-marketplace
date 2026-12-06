@@ -43,7 +43,7 @@ const IMAGES: [MediaType; 4] = [
 #[test]
 fn any_actor_adds_with_origin_item() {
     for (_, actor) in role_pool() {
-        let mut i = fixture(ItemType::OneOff, Status::InProgress);
+        let mut i = fixture(ItemType::Task, Status::InProgress);
         add(&mut i, new(MediaType::Png, 10), &actor).unwrap();
         let a = &i.attachments[0];
         assert_eq!(a.id, AttachmentId::from_raw([0x10, 0x11, 0x12, 0x13, 0x14]));
@@ -55,7 +55,7 @@ fn any_actor_adds_with_origin_item() {
             Op::AttachmentAdded(a.id)
         );
     }
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     add(
         &mut i,
         new(MediaType::Other("application/pdf".into()), 10),
@@ -70,7 +70,7 @@ fn any_actor_adds_with_origin_item() {
 fn image_limit_10_mib() {
     assert_eq!(IMAGE_MAX, 10_485_760);
     for media in IMAGES {
-        let mut i = fixture(ItemType::OneOff, Status::Draft);
+        let mut i = fixture(ItemType::Task, Status::Draft);
         add(&mut i, new(media.clone(), IMAGE_MAX), &H).unwrap();
         assert_eq!(
             add(&mut i, new(media, IMAGE_MAX + 1), &H),
@@ -85,7 +85,7 @@ fn image_limit_10_mib() {
 fn file_limit_5_mib() {
     assert_eq!(FILE_MAX, 5_242_880);
     for media in [MediaType::Markdown, MediaType::Other("text/plain".into())] {
-        let mut i = fixture(ItemType::OneOff, Status::Draft);
+        let mut i = fixture(ItemType::Task, Status::Draft);
         add(&mut i, new(media.clone(), FILE_MAX), &H).unwrap();
         assert_eq!(
             add(&mut i, new(media, FILE_MAX + 1), &H),
@@ -96,7 +96,7 @@ fn file_limit_5_mib() {
 
 #[test]
 fn markdown_needs_lines_and_names_are_checked() {
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     let mut md = new(MediaType::Markdown, 100);
     md.lines = None;
     assert_eq!(add(&mut i, md, &H), Err(RuleError::LineCountRequired));
@@ -109,7 +109,7 @@ fn markdown_needs_lines_and_names_are_checked() {
 
 #[test]
 fn minted_id_must_be_free_and_entropy_present() {
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     add(&mut i, new(MediaType::Png, 1), &H).unwrap();
     // Same entropy again mints the same id.
     let b = VecBoard::of(&[&i]);

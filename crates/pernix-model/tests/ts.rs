@@ -364,6 +364,27 @@ const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
         "partial: Array<MethodReason>",
         Some("partial: Array<PartialList>"),
     ),
+    // p119 R1: `one-off` becomes `task` or `spike` (stored items load through the legacy map).
+    (
+        "ItemType.ts",
+        "export type ItemType = \"one-off\" | \"spec\";",
+        Some("export type ItemType = \"spec\" | \"task\" | \"spike\";"),
+    ),
+    // p119 design P1: `AllStagesSkipped` is unused by any row and is removed with its failure.
+    (
+        "Pre.ts",
+        "export type Pre = \"title-valid\" | \"description-set\" | \"agent-set\" | \"model-set\" | \"human-quote\" | \"assignee-resolved\" | \"start-edges\" | \"implement-edges\" | \"capacity\" | \"docs-approved\" | \"branch-recorded\" | \"head-recorded\" | \"round-cap\" | \"report-present\" | \"verdict-changes-requested\" | \"verdict-pass\" | \"code-fail\" | \"code-review-not-skipped\" | \"head-changed\" | \"cases-reviewed-pass\" | \"run-on-head\" | \"cases-pass-or-waived\" | \"reason\" | \"merged-recorded\" | \"cleanup-done\" | \"assignment-ended\" | \"assignment-ended-done\" | \"all-stages-skipped\" | \"superseded-by\" | \"pr-ref\" | \"ci-green\" | \"no-conflict\" | \"verdict-approved\" | \"merge-permission\" | \"merge-edges\";",
+        Some(
+            "export type Pre = \"title-valid\" | \"description-set\" | \"agent-set\" | \"model-set\" | \"human-quote\" | \"assignee-resolved\" | \"start-edges\" | \"implement-edges\" | \"capacity\" | \"docs-approved\" | \"branch-recorded\" | \"head-recorded\" | \"round-cap\" | \"report-present\" | \"verdict-changes-requested\" | \"verdict-pass\" | \"code-fail\" | \"code-review-not-skipped\" | \"head-changed\" | \"cases-reviewed-pass\" | \"run-on-head\" | \"cases-pass-or-waived\" | \"reason\" | \"merged-recorded\" | \"cleanup-done\" | \"assignment-ended\" | \"assignment-ended-done\" | \"superseded-by\" | \"pr-ref\" | \"ci-green\" | \"no-conflict\" | \"verdict-approved\" | \"merge-permission\" | \"merge-edges\";",
+        ),
+    ),
+    (
+        "PreFailure.ts",
+        "} } | \"report-missing\" | \"verdict-not-changes-requested\" | \"verdict-not-pass\" | \"no-code-fail\" | \"code-review-skipped\" | \"head-unchanged\" | \"cases-not-reviewed\" | \"run-not-on-head\" | \"case-not-passed\" | \"reason-required\" | \"not-merged\" | \"cleanup-pending\" | \"assignment-not-ended\" | \"assignment-not-done\" | \"stages-not-skipped\" | \"superseded-by-invalid\" | \"pr-ref-missing\" | \"ci-not-green\" | \"conflict\" | \"verdict-not-approved\" | \"merge-permission-missing\";",
+        Some(
+            "} } | \"report-missing\" | \"verdict-not-changes-requested\" | \"verdict-not-pass\" | \"no-code-fail\" | \"code-review-skipped\" | \"head-unchanged\" | \"cases-not-reviewed\" | \"run-not-on-head\" | \"case-not-passed\" | \"reason-required\" | \"not-merged\" | \"cleanup-pending\" | \"assignment-not-ended\" | \"assignment-not-done\" | \"superseded-by-invalid\" | \"pr-ref-missing\" | \"ci-not-green\" | \"conflict\" | \"verdict-not-approved\" | \"merge-permission-missing\";",
+        ),
+    ),
 ];
 
 /// R7.1: every main-era field keeps its name and type; every added field is `?:`; unions grow at
@@ -456,10 +477,11 @@ fn generated_types_additive() {
             .any(|l| l.contains(" dag?: DagView, autoMergeSetting?: AutoMergeSetting, ")),
         "{item:?}"
     );
-    // auto-approve-default C1: `ItemView.autoApproveSetting?` appended, `autoApprove` unchanged.
+    // auto-approve-default C1: `ItemView.autoApproveSetting?` appended, `autoApprove` unchanged;
+    // p119 P1 appends `needsQa?` and `spike?` after it.
     assert!(
         item.iter().any(|l| l.ends_with(
-            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, };"
+            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, };"
         ) && l.contains(" autoApprove: Array<DocKind>, ")),
         "{item:?}"
     );
@@ -496,31 +518,35 @@ fn generated_types_additive() {
     // spec-engine D6: one appended member per union; project-store D7 appends four actions;
     // P3 (daemon merge) appends its members after them.
     for (name, member) in [
+        // p119 P1 appends the QA declaration and Spike members after them.
         (
             "Op.ts",
-            r#" | { "dag": DagChange } | "merge-requested" | { "merge-refused": MergeRefusal };"#,
+            r#" | { "dag": DagChange } | "merge-requested" | { "merge-refused": MergeRefusal } | { "qa-declared": { from: boolean | null, to: boolean, } } | { "spike-report": string } | { "spike-accepted": SpikeAccept };"#,
         ),
-        ("RuleError.ts", r#" | { "dag": DagRefusal };"#),
+        (
+            "RuleError.ts",
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration";"#,
+        ),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused";"#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike";"#,
         ),
         (
             "Pre.ts",
-            r#" | "dag-complete" | "verdict-on-head" | "merge-requested";"#,
+            r#" | "dag-complete" | "verdict-on-head" | "merge-requested" | "qa-declared" | "spike-report" | "spike-accepted" | "follow-up";"#,
         ),
         (
             "PreFailure.ts",
-            r#" | { "dag-incomplete": { open: number, total: number, } } | "verdict-stale" | "merge-not-requested";"#,
+            r#" | { "dag-incomplete": { open: number, total: number, } } | "verdict-stale" | "merge-not-requested" | "qa-undeclared" | "spike-report-missing" | "spike-not-accepted" | "follow-up-missing";"#,
         ),
         (
             "FlagReason.ts",
-            r#" | "dag-cap" | "pr-conflict" | "merge-refused";"#,
+            r#" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review";"#,
         ),
         ("EventKind.ts", r#" | "dag";"#),
         (
             "CmdTag.ts",
-            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused";"#,
+            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike";"#,
         ),
     ] {
         let lines = new.get(name).unwrap_or_else(|| panic!("{name} missing"));
@@ -534,7 +560,8 @@ fn generated_types_additive() {
 }
 
 /// R7.2: the refusal unions and the action list equal the main-era lines, plus only the
-/// members spec-engine (D6) and project-store (D7) append: (file, appended members, added import).
+/// members spec-engine (D6), project-store (D7) and p119 P1 append: (file, appended members,
+/// added import).
 #[test]
 fn refusal_unions_unchanged() {
     let old = fixture();
@@ -542,7 +569,7 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal }"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration""#,
             r#"import type { DagRefusal } from "./DagRefusal";"#,
         ),
         ("TextError.ts", "", ""),
@@ -551,7 +578,7 @@ fn refusal_unions_unchanged() {
         ("ErrorKind.ts", "", ""),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused""#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike""#,
             "",
         ),
     ] {
@@ -601,10 +628,10 @@ fn dag_command_override_only() {
         kind.contains(r#"import type { DagCommand } from "./DagCommand";"#),
         "{kind}"
     );
-    // Doc comments split the union over lines; `dag` precedes the E5, E8 and P3 appends.
+    // Doc comments split the union over lines; `dag` precedes the E5, E8, P3 and p119 P1 appends.
     assert!(
         kind.trim_end().ends_with(
-            r#" | { "kind": "dag" } & DagCommand | { "kind": "record-dispatch" } & AssignmentStart | { "kind": "record-pr", number: number, } | { "kind": "request-merge" } | { "kind": "record-merge-refused", head: string, message: string, };"#
+            r#" | { "kind": "dag" } & DagCommand | { "kind": "record-dispatch" } & AssignmentStart | { "kind": "record-pr", number: number, } | { "kind": "request-merge" } | { "kind": "record-merge-refused", head: string, message: string, } | { "kind": "declare-qa", needs: boolean, } | { "kind": "record-spike-report", report: NewAttachment, } | { "kind": "accept-spike", noFollowUp: string | null, };"#
         ),
         "{kind}"
     );

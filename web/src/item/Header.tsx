@@ -92,6 +92,7 @@ export function humanActions(v: ItemView) {
         break;
       case "start-requested":
       case "pr-conflict":
+      case "spike-review":
         break;
       default:
         assertNever(r, "");

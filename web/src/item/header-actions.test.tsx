@@ -161,7 +161,7 @@ describe("DAG Override and Take back merge approval (D9, D10)", () => {
       { ...capped, status: "done" as const },
       { ...capped, writable: false },
       { ...capped, status: "code-review" as const },
-      { ...capped, type: "one-off" as const },
+      { ...capped, type: "task" as const },
       { ...capped, flags: [] },
     ])
       expect(humanActions(off).dag).toBe(false);

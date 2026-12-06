@@ -29,7 +29,7 @@ async fn replay_by_last_event_id_and_other_boot_resyncs() {
 
     let mut live = Sse::open(&d, &session, None).await;
     assert_eq!(live.event(SHORT).await.expect("resync").0, "resync");
-    let id = create(&h, "c1", "one-off", "T0").await;
+    let id = create(&h, "c1", "spec", "T0").await;
     for i in 1..=3 {
         ok(&cmd(&h, &id, &format!("t{i}"), &title(&format!("T{i}"))).await);
     }
@@ -73,7 +73,7 @@ async fn draft_note_audience_on_ui_streams() {
     let session = seed_session(&d);
     d.start();
     let (h, a) = (human(&d, &session), agent(&d, A));
-    let id = create(&h, "c1", "one-off", "Doc").await;
+    let id = create(&h, "c1", "task", "Doc").await;
     let mut add = md(&h, &id, "x.md", "1\n2\n").await;
     add["kind"] = json!("add-attachment");
     let at = attachment_id(&ok(&cmd(&h, &id, "f1", &add).await), "x.md");
@@ -104,7 +104,7 @@ async fn ring_overflow_and_stalled_subscriber() {
     let h = human(&d, &session);
     let mut ids = Vec::new();
     for i in 0..40 {
-        ids.push(create(&h, &format!("c{i}"), "one-off", &format!("Ring {i}")).await);
+        ids.push(create(&h, &format!("c{i}"), "task", &format!("Ring {i}")).await);
     }
     let first = format!("{:016x}-1", d.running.as_ref().expect("up").boot);
     let mut stalled = stalled_stream(&d, &session).await;
@@ -130,7 +130,7 @@ async fn ring_overflow_and_stalled_subscriber() {
         n += 1;
         // Short histories: each item toggles its type back and forth.
         let id = &ids[((n - 1) / 2) % ids.len()];
-        let ty = if n % 2 == 1 { "spec" } else { "one-off" };
+        let ty = if n % 2 == 1 { "spec" } else { "task" };
         events += timed(
             id,
             format!("k{n}"),

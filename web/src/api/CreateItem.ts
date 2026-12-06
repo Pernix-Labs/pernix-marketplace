@@ -15,10 +15,14 @@ export type CreateItem = { type: ItemType,
  */
 status: Status, title: string, description: string, project: string, repo: string, agent: string | null, model: string | null, effort: Effort | null, 
 /**
- * None = Use default on a Spec (auto-approve-default R1.1); ignored on a One-Off.
+ * None = Use default on a Spec (auto-approve-default R1.1); ignored on a Task or Spike.
  */
 autoApprove?: Array<DocKind> | null, autoMerge?: boolean | null, relatesTo: Array<string>, 
 /**
  * Human quote when FM creates in Planned (T2).
  */
-quote: string | null, deps?: Array<NewDependency>, skips?: Array<Stage>, skipsReason?: string, };
+quote: string | null, deps?: Array<NewDependency>, skips?: Array<Stage>, skipsReason?: string, 
+/**
+ * Task only. Absent or null = QA need undeclared.
+ */
+needsQa?: boolean | null, };

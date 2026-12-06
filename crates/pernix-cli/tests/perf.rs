@@ -103,7 +103,7 @@ fn create(d: &Daemon, fakes: &Path, desc: &str) -> String {
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             "perf",
             "--project",
@@ -382,9 +382,7 @@ fn watch_idle_cpu_rss_latency_and_replay() {
         .build()
         .expect("runtime");
     let a = common::support::world::agent(&d, "a1");
-    let it = rt.block_on(common::support::world::create(
-        &a, "lat", "one-off", "Latency",
-    ));
+    let it = rt.block_on(common::support::world::create(&a, "lat", "task", "Latency"));
     w.expect("created");
     let mut lat = Vec::with_capacity(100);
     for i in 0..100 {
@@ -410,8 +408,7 @@ fn watch_idle_cpu_rss_latency_and_replay() {
     let b = common::support::world::agent(&d, "b2");
     rt.block_on(async {
         for i in 0..300 {
-            common::support::world::create(&b, &format!("r{i}"), "one-off", &format!("R {i}"))
-                .await;
+            common::support::world::create(&b, &format!("r{i}"), "task", &format!("R {i}")).await;
         }
     });
     let t = Instant::now();

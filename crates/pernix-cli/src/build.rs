@@ -213,6 +213,17 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
             p.steps.push(command(r.id, &kind, vec![fill]));
         }
         Cmd::Qa(q) => qa(&mut p, q)?,
+        Cmd::Spike(cli::Spike::Report(r)) => {
+            let (report, fill) = staged(&mut p, Ref::Id(r.id), &r.path, false, "/report")?;
+            let kind = CommandKind::RecordSpikeReport { report };
+            p.steps.push(command(r.id, &kind, vec![fill]));
+        }
+        Cmd::Spike(cli::Spike::Accept(a)) => {
+            let kind = CommandKind::AcceptSpike {
+                no_follow_up: opt("--no-follow-up", check_reason, a.no_follow_up.as_ref())?,
+            };
+            p.steps.push(command(a.id, &kind, vec![]));
+        }
         Cmd::Pr(pr) => pr_cmd(&mut p, pr),
         Cmd::Repo(r) => repo(&mut p, r)?,
         Cmd::Logins(cli::Logins::Set(s)) => {
@@ -662,6 +673,10 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
             };
             p.steps.push(command(s.id, &kind, vec![]));
         }
+        I::Qa(q) => {
+            let kind = CommandKind::DeclareQa { needs: q.needs };
+            p.steps.push(command(q.id, &kind, vec![]));
+        }
         I::AutoApprove(a) => {
             let kind = CommandKind::SetAutoApprove { set: a.docs };
             p.steps.push(command(a.id, &kind, vec![]));
@@ -804,6 +819,7 @@ fn create(p: &mut Plan, c: &cli::Create) -> Result<(), Usage> {
         deps: (!c.dep.is_empty()).then(|| c.dep.clone().into()),
         skips: (!c.skip.is_empty()).then(|| c.skip.iter().fold(Skips::NONE, |s, &x| s.with(x))),
         skips_reason: opt("--skip-reason", check_reason, c.skip_reason.as_ref())?,
+        needs_qa: c.qa,
     };
     let holes = c
         .description_file
@@ -1298,9 +1314,12 @@ mod tests {
                 vec![ID, "--agent", "claude", "--model", "none"]
             }
             (["item", "edit"], Some("effort")) => vec![ID, "--effort", "high"],
-            (["item", "edit"], Some("type")) => vec![ID, "--type", "one-off"],
+            (["item", "edit"], Some("type")) => vec![ID, "--type", "task"],
             (["item", "dep", _], _) => vec![ID, "it_abcdefabcd"],
             (["item", "skips"], _) => vec![ID, "--skip", "qa,pr", "--reason", "r"],
+            (["item", "qa"], _) => vec![ID, "yes"],
+            (["spike", "report"], _) => vec![ID, "r.md"],
+            (["spike", "accept"], _) => vec![ID, "--no-follow-up", "r"],
             (["item", "auto-approve"], _) => vec![ID, "design"],
             (["item", "auto-merge"], _) => vec![ID, "on"],
             (["pr", "grant-merge" | "revoke-merge" | "merge"], _) => vec![ID],
@@ -1469,7 +1488,7 @@ mod tests {
     #[test]
     fn create_deps_and_skips_reach_the_body() {
         use pernix_model::{NewDependency, Stage, Until};
-        let base = ["item", "create", "--type", "one-off", "--title", "T"];
+        let base = ["item", "create", "--type", "task", "--title", "T"];
         let mut a = base.to_vec();
         a.extend(["--project", "p", "--repo", "r", "--dep", ID, "--dep"]);
         let second = "it_3f9a01c2d4:merge";
@@ -1509,6 +1528,57 @@ mod tests {
             a.extend(bad);
             assert!(plan_of(&a, &Env::default()).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn types_qa_and_spike_forms() {
+        use pernix_model::ItemType;
+        let create = |ty: &str, extra: &[&str]| {
+            let mut a = vec!["item", "create", "--type", ty, "--title", "T"];
+            a.extend(["--project", "p", "--repo", "r"]);
+            a.extend(extra);
+            plan_of(&a, &Env::default())
+        };
+        for (ty, want) in [
+            ("spec", ItemType::Spec),
+            ("task", ItemType::Task),
+            ("spike", ItemType::Spike),
+        ] {
+            let p = create(ty, &[]).unwrap();
+            let c: CreateItem = serde_json::from_slice(&mutations(&p)[0].1.json).unwrap();
+            assert_eq!((c.ty, c.needs_qa), (want, None));
+        }
+        for (qa, want) in [("yes", true), ("no", false)] {
+            let p = create("task", &["--qa", qa]).unwrap();
+            let c: CreateItem = serde_json::from_slice(&mutations(&p)[0].1.json).unwrap();
+            assert_eq!(c.needs_qa, Some(want));
+        }
+        assert!(create("task", &["--qa", "maybe"]).is_err());
+        let e = create("one-off", &[]).unwrap_err();
+        assert!(e.0.contains("task") && e.0.contains("spike"), "{e:?}");
+        let e = plan_of(&["item", "edit", ID, "--type", "one-off"], &Env::default()).unwrap_err();
+        assert!(e.0.contains("one-off is now task or spike"), "{e:?}");
+
+        let cmd = |p: &Plan| -> CommandKind {
+            let b = &mutations(p).last().unwrap().1.json;
+            serde_json::from_slice::<CommandKind>(b).unwrap()
+        };
+        let p = ok(&["item", "qa", ID, "no"]);
+        assert_eq!(cmd(&p), CommandKind::DeclareQa { needs: false });
+        let p = ok(&["spike", "accept", ID]);
+        assert_eq!(cmd(&p), CommandKind::AcceptSpike { no_follow_up: None });
+        let p = ok(&["spike", "accept", ID, "--no-follow-up", "done"]);
+        assert_eq!(
+            cmd(&p),
+            CommandKind::AcceptSpike {
+                no_follow_up: Some("done".into())
+            }
+        );
+        // Same shape as `review record`: upload, then the command.
+        let p = ok(&["spike", "report", ID, "r.md"]);
+        assert_eq!(p.steps.len(), 2);
+        assert!(matches!(p.steps[0], Step::Upload { image: false, .. }));
+        assert!(matches!(cmd(&p), CommandKind::RecordSpikeReport { .. }));
     }
 
     #[test]

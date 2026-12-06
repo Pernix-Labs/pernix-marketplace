@@ -153,7 +153,8 @@ fn agent(hd: &str) -> Actor {
 
 fn new_item(status: Status, title: &str) -> CreateItem {
     CreateItem {
-        ty: ItemType::OneOff,
+        ty: ItemType::Task,
+        needs_qa: None,
         status,
         title: title.into(),
         description: "Body".into(),
@@ -746,6 +747,13 @@ fn resolve_churn_and_reuse() {
     assert_ne!(core.watch().key_of(s4.sid), Some(w));
     // Handle-only key (auto-watched assignee, no row) adopted by the arm from its terminal.
     let id = create_as(&mut core, "p1", Status::Planned, &Actor::Human);
+    assert!(run(
+        &mut core,
+        id,
+        "qa",
+        CommandKind::DeclareQa { needs: true },
+        &Actor::Human
+    ));
     assert!(run(&mut core, id, "st", start("term_ae"), &Actor::Human));
     let auto = key_of_handle(&core, "term_ae").unwrap();
     assert!(core.watch().state().keys[&auto].pane.is_none());
@@ -930,6 +938,13 @@ fn auto_watch_rules() {
     assert!(!key_items(&core, w).contains(&other));
     // Assignment (human actor) subscribes the assignee.
     let p = create_as(&mut core, "c4", Status::Planned, &Actor::Human);
+    assert!(run(
+        &mut core,
+        p,
+        "qa",
+        CommandKind::DeclareQa { needs: true },
+        &Actor::Human
+    ));
     assert!(run(&mut core, p, "st", start("term_de"), &Actor::Human));
     let dev = key_of_handle(&core, "term_de").unwrap();
     assert_eq!(key_items(&core, dev), vec![p]);
@@ -1096,6 +1111,13 @@ fn replay_boundary_each_once() {
     title(&mut core, lo, "e4", &Actor::Human); // loaded: held
     // Auto-watched during replay (assignment of the watcher): held.
     let n = create_as(&mut core, "c3", Status::Planned, &Actor::Human);
+    assert!(run(
+        &mut core,
+        n,
+        "qa",
+        CommandKind::DeclareQa { needs: true },
+        &Actor::Human
+    ));
     assert!(run(&mut core, n, "st", start("term_fa"), &Actor::Human));
     assert!(s.drain().is_empty(), "nothing live before finish");
     assert!(!core.watch_arm_slice(s.sid, Duration::ZERO));
@@ -1123,8 +1145,9 @@ fn replay_boundary_each_once() {
     ack(&mut core, s.sid, &idents(&all));
     drop(s);
     let s = arm(&mut core, &agent("term_fa"), None, WatchArgs::default());
-    // `c3` (create of `n`) shares its ms with the auto-watch start (`start <= at`), never sent live.
-    assert_eq!(keys(&s.replay), ["e2", "e5", "c3"]);
+    // `c3` (create of `n`) and `qa` (its QA declaration) share their ms with the auto-watch
+    // start (`start <= at`), never sent live.
+    assert_eq!(keys(&s.replay), ["e2", "e5", "c3", "qa"]);
 }
 
 #[test]
@@ -2134,6 +2157,13 @@ fn start_request_line_names_command() {
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
     let id = create_as(&mut core, "c1", Status::Planned, &Actor::Human);
+    assert!(run(
+        &mut core,
+        id,
+        "qa",
+        CommandKind::DeclareQa { needs: true },
+        &Actor::Human
+    ));
     env.tick();
     let mut on_item = arm(&mut core, &agent("term_fa"), None, items(&[id]));
     let mut on_board = arm(&mut core, &agent("term_fb"), None, board("proj"));

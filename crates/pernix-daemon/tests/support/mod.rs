@@ -311,10 +311,15 @@ pub fn gh_ok(body: &str, sleep_ms: u64) -> String {
 /// `fake-gh` rule: the token read fails as for a login `gh` does not know.
 pub const GH_NO_LOGIN: &str = "auth token\t1\t-\tno oauth token found\t0\n";
 
-/// Human `h` and agent `a1` take a one-off item to PR #7 on [`CI_HEAD`]; returns its id.
+/// Human `h` and agent `a1` take a Task with no QA to PR #7 on [`CI_HEAD`]; returns its id.
 pub async fn ci_item(h: &Client, a: &Client) -> String {
     use serde_json::json;
-    let id = world::create(h, "ci-new", "one-off", "CI").await;
+    let mut body = world::new_item("task", "CI");
+    body["needsQa"] = json!(false);
+    let r = world::idem(h, "ci-new")
+        .post_json("/api/items", &body)
+        .await;
+    let id = world::ok(&r)["item"].as_str().expect("item id").to_owned();
     let mut pr = world::mv("pr");
     pr["pr"] = json!(7);
     let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {

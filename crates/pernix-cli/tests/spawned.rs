@@ -122,7 +122,7 @@ fn every_other_form_spawns_nothing() {
                 "item",
                 "create",
                 "--type",
-                "one-off",
+                "task",
                 "--title",
                 "Quiet",
                 "--project",

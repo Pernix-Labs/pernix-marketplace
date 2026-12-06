@@ -108,8 +108,8 @@ fn blocked_dependency_only_on_next_gated_move() {
     assert!(blocked_by(Specifying, InProgress, Until::Implement, 50).is_some());
     assert_eq!(blocked_by(Specifying, InProgress, Until::Merge, 50), None);
     assert!(blocked_by(Pr, InProgress, Until::Merge, 50).is_some());
-    // One-Off T5 checks implement edges at start.
-    let mut item = fixture(ItemType::OneOff, Planned);
+    // Task T5 checks implement edges at start.
+    let mut item = fixture(ItemType::Task, Planned);
     item.deps.push(edge(2, Until::Implement, 50));
     let mut board = VecBoard::of(&[&item]);
     board.add(2, InProgress);
@@ -122,7 +122,7 @@ fn blocked_dependency_only_on_next_gated_move() {
 
 #[test]
 fn blocked_capacity_at_planned() {
-    let item = fixture(ItemType::OneOff, Status::Planned);
+    let item = fixture(ItemType::Task, Status::Planned);
     let mut board = VecBoard::of(&[&item]);
     board.add(2, Status::InProgress);
     assert_eq!(run(&item, &board, &quiet()).get(FlagKind::Blocked), None);
@@ -133,7 +133,7 @@ fn blocked_capacity_at_planned() {
     let f = run(&item, &board, &quiet()).get(FlagKind::Blocked).unwrap();
     assert_eq!((f.reason, f.raised_at), (FlagReason::Capacity, Millis(100)));
     // Not raised outside Planned.
-    let draft = fixture(ItemType::OneOff, Status::Draft);
+    let draft = fixture(ItemType::Task, Status::Draft);
     assert_eq!(run(&draft, &board, &quiet()).get(FlagKind::Blocked), None);
 }
 
@@ -151,7 +151,7 @@ fn doc_approval_routes_by_auto_approve() {
 
 #[test]
 fn thread_turn_human_on_open_threads_only() {
-    let mut item = fixture(ItemType::OneOff, Status::InProgress);
+    let mut item = fixture(ItemType::Task, Status::InProgress);
     item.threads.push(thread(1, ActorRef::Agent(0), 400));
     let th = item.threads[0].id;
     assert_eq!(
@@ -171,12 +171,12 @@ fn thread_turn_human_on_open_threads_only() {
 
 #[test]
 fn merge_permission_waits_on_human() {
-    let mut item = fixture(ItemType::OneOff, Status::Pr);
+    let mut item = fixture(ItemType::Task, Status::Pr);
     assert_eq!(get(&item, FlagKind::WaitingHuman), None); // permission granted
     item.pr.as_mut().unwrap().permission = None;
     let want = Some((FlagReason::MergePermission, Millis(61)));
     assert_eq!(get(&item, FlagKind::WaitingHuman), want);
-    // Auto Merge on clears the wait for a One-Off as for a Spec (R9.2).
+    // Auto Merge on clears the wait for a Task as for a Spec (R9.2).
     item.auto_merge = Some(true);
     assert_eq!(get(&item, FlagKind::WaitingHuman), None);
     item.auto_merge = None;
@@ -191,7 +191,7 @@ fn merge_permission_waits_on_human() {
 /// R8.7: a standing merge refusal raises Attention at the refusal time.
 #[test]
 fn merge_refused_needs_attention() {
-    let mut item = fixture(ItemType::OneOff, Status::Pr);
+    let mut item = fixture(ItemType::Task, Status::Pr);
     assert_eq!(get(&item, FlagKind::Attention), None);
     item.pr.as_mut().unwrap().merge_refused = Some(Box::new(MergeRefusal {
         at: Millis(70),
@@ -206,7 +206,7 @@ fn merge_refused_needs_attention() {
 
 #[test]
 fn proposal_for_fm_draft_without_human_go() {
-    let mut item = fixture(ItemType::OneOff, Status::Draft);
+    let mut item = fixture(ItemType::Task, Status::Draft);
     item.actors.push(fm_agent());
     item.created_by = ActorRef::Agent(3);
     assert_eq!(
@@ -222,7 +222,7 @@ fn proposal_for_fm_draft_without_human_go() {
 
 #[test]
 fn agent_blocked_from_liveness() {
-    let item = fixture(ItemType::OneOff, Status::InProgress);
+    let item = fixture(ItemType::Task, Status::InProgress);
     let obs = Observations {
         liveness: Some((Liveness::BlockedOnInput, Millis(700))),
         ..quiet()
@@ -238,7 +238,7 @@ fn agent_blocked_from_liveness() {
 
 #[test]
 fn pr_verdict_pending_waits_on_foreman() {
-    let mut item = fixture(ItemType::OneOff, Status::Pr);
+    let mut item = fixture(ItemType::Task, Status::Pr);
     let pr = item.pr.as_mut().unwrap();
     pr.verdict = PrVerdict::Pending;
     pr.verdict_at = None;
@@ -252,13 +252,13 @@ fn pr_verdict_pending_waits_on_foreman() {
 
 #[test]
 fn round_cap_held() {
-    let mut item = fixture(ItemType::OneOff, Status::CodeReview);
+    let mut item = fixture(ItemType::Task, Status::CodeReview);
     item.review.held_since = Some(Millis(300));
     assert_eq!(
         get(&item, FlagKind::WaitingForeman),
         Some((FlagReason::RoundCap(Stage::CodeReview), Millis(300)))
     );
-    let mut item = fixture(ItemType::OneOff, Status::Qa);
+    let mut item = fixture(ItemType::Task, Status::Qa);
     item.qa.held_since = Some(Millis(310));
     assert_eq!(
         get(&item, FlagKind::WaitingForeman),
@@ -268,7 +268,7 @@ fn round_cap_held() {
 
 #[test]
 fn qa_env_fail_on_current_run() {
-    let mut item = fixture(ItemType::OneOff, Status::Qa);
+    let mut item = fixture(ItemType::Task, Status::Qa);
     item.qa.runs[0].cases = Box::new([CaseResult {
         case: "docs/test-cases/feature/a.md".into(),
         outcome: CaseOutcome::Fail(FailClass::Env),
@@ -292,7 +292,7 @@ fn qa_env_fail_on_current_run() {
 
 #[test]
 fn attention_from_observations() {
-    let item = fixture(ItemType::OneOff, Status::InProgress);
+    let item = fixture(ItemType::Task, Status::InProgress);
     let board = VecBoard::of(&[&item]);
     let cases = [
         (
@@ -326,7 +326,7 @@ fn attention_from_observations() {
 
 #[test]
 fn no_heartbeat_boundary() {
-    let item = fixture(ItemType::OneOff, Status::InProgress); // assignment started at 10
+    let item = fixture(ItemType::Task, Status::InProgress); // assignment started at 10
     let board = VecBoard::of(&[&item]);
     let obs = Observations::default();
     let at = |now| flags(&item, &board, &obs, CAP, Millis(now)).get(FlagKind::Attention);
@@ -347,7 +347,7 @@ fn no_heartbeat_boundary() {
             .is_some()
     );
     // No open assignment, no flag.
-    let pr = fixture(ItemType::OneOff, Status::Pr);
+    let pr = fixture(ItemType::Task, Status::Pr);
     assert_eq!(
         flags(&pr, &board, &obs, CAP, NOW).get(FlagKind::Attention),
         None
@@ -356,7 +356,7 @@ fn no_heartbeat_boundary() {
 
 #[test]
 fn paused_open_assignment() {
-    let mut item = fixture(ItemType::OneOff, Status::InProgress);
+    let mut item = fixture(ItemType::Task, Status::InProgress);
     item.assignments[0].pause = Some(Pause {
         at: Millis(500),
         sha: None,
@@ -370,7 +370,7 @@ fn paused_open_assignment() {
 
 #[test]
 fn terminal_item_yields_only_tampered() {
-    let mut item = fixture(ItemType::OneOff, Status::Done);
+    let mut item = fixture(ItemType::Task, Status::Done);
     item.pr.as_mut().unwrap().permission = None;
     item.review.held_since = Some(Millis(300));
     item.threads.push(thread(1, ActorRef::Agent(0), 400));
@@ -396,7 +396,7 @@ fn terminal_item_yields_only_tampered() {
     };
     assert!(run(&item, &board, &clean).is_empty());
     // Mismatch on a non-terminal item is not Tampered.
-    let live = fixture(ItemType::OneOff, Status::InProgress);
+    let live = fixture(ItemType::Task, Status::InProgress);
     let seal = Observations {
         seal: Some((SealCheck::Mismatch, Millis(900))),
         ..quiet()
@@ -406,7 +406,7 @@ fn terminal_item_yields_only_tampered() {
 
 #[test]
 fn oldest_reason_wins() {
-    let mut item = fixture(ItemType::OneOff, Status::Planned);
+    let mut item = fixture(ItemType::Task, Status::Planned);
     item.deps.push(edge(2, Until::Start, 300));
     item.deps.push(edge(3, Until::Start, 200));
     let mut board = VecBoard::of(&[&item]);
@@ -494,7 +494,7 @@ fn dag_cap_waiting_foreman() {
 /// R3.4, R4.2, R9.2: the merge-permission flag follows `own ?? default` for both types.
 #[test]
 fn merge_permission_follows_resolved() {
-    for ty in [ItemType::Spec, ItemType::OneOff] {
+    for ty in [ItemType::Spec, ItemType::Task] {
         for own in [None, Some(false), Some(true)] {
             for default in [false, true] {
                 let mut item = fixture(ty, Status::Pr);

@@ -113,7 +113,7 @@ fn create(d: &Daemon, fakes: &Path, desc: &Path, title: &str) -> String {
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             title,
             "--project",
@@ -469,7 +469,7 @@ fn create_titled(d: &Daemon, fakes: &Path, title: &str) -> String {
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             title,
             "--project",
@@ -513,26 +513,27 @@ fn watch_every_event_kind_decodes_without_allocations() {
     let r = |who, args: &[&str]| walk_run(&d, &fakes, who, args);
     let id = |v: Value| v["item"].as_str().expect("id").to_owned();
     let new = |ty: &str, title: &str| {
-        id(r(
-            h,
-            &[
-                "item",
-                "create",
-                "--type",
-                ty,
-                "--title",
-                title,
-                "--project",
-                "proj",
-                "--repo",
-                "r1",
-            ],
-        ))
+        let mut a = vec![
+            "item",
+            "create",
+            "--type",
+            ty,
+            "--title",
+            title,
+            "--project",
+            "proj",
+            "--repo",
+            "r1",
+        ];
+        if ty == "task" {
+            a.extend(["--qa", "yes"]);
+        }
+        id(r(h, &a))
     };
     let sha = |n: u8| format!("{n:02x}").repeat(20);
 
-    let x = new("one-off", "Kinds");
-    let y = new("one-off", "Follow-up");
+    let x = new("task", "Kinds");
+    let y = new("task", "Follow-up");
     r(h, &["item", "edit", &x, "--title", "Kinds 2"]);
     let desc = file("desc.md", b"d");
     r(h, &["item", "edit", &x, "--description-file", &desc]);

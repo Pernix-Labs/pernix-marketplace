@@ -7,8 +7,8 @@ vi.mock("../live", async (orig) => ({
   ...(await orig<typeof import("../live")>()),
   useBoard: () => ({
     entries: [
-      { id: "it_1", type: "one-off", title: "Self" },
-      { id: "it_2", type: "one-off", title: "Auto-watch on create" },
+      { id: "it_1", type: "task", title: "Self" },
+      { id: "it_2", type: "task", title: "Auto-watch on create" },
     ],
     at: 0,
   }),
@@ -105,7 +105,7 @@ test("mobile sheet: title, subtitle id · type · status, chevrons on allowed ro
   expect(out).toContain("px-sheet");
   expect(out).not.toContain("px-mv-menu");
   expect(out).toContain("Move to…");
-  expect(out).toContain("it_1 · One-Off · Planned");
+  expect(out).toContain("it_1 · Task · Planned");
   expect(count(out, /M6 4 L10 8 L6 12/g)).toBe(2);
 });
 

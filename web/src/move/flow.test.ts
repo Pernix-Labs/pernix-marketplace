@@ -67,7 +67,7 @@ const none = {
   supersededBy: false,
   prRef: false,
 };
-const rejected: RuleError = { "invalid-transition": { ty: "one-off", from: "planned", to: "qa" } };
+const rejected: RuleError = { "invalid-transition": { ty: "task", from: "planned", to: "qa" } };
 const moves = (over: Partial<Record<Status, MoveView["verdict"]>> = {}) =>
   (
     [
@@ -600,7 +600,7 @@ test("targets from entry moves, no read", async () => {
 
 test("entry moves never name a stage the item may skip (skips unknown)", () => {
   const toPr: RuleError = {
-    "invalid-transition": { ty: "one-off", from: "in-progress", to: "pr" },
+    "invalid-transition": { ty: "task", from: "in-progress", to: "pr" },
   };
   boardWith(moves({ pr: { rejected: { error: toPr, needs: none } } }));
   const g = beginMove("it_1", "planned");
@@ -609,12 +609,12 @@ test("entry moves never name a stage the item may skip (skips unknown)", () => {
 
 test("entry skips give the item-path refusal text", () => {
   const cases: Array<[ItemType, Status, Status, Stage[]]> = [
-    ["one-off", "planned", "qa", ["code-review"]],
-    ["one-off", "in-progress", "pr", ["qa"]],
+    ["task", "planned", "qa", ["code-review"]],
+    ["task", "in-progress", "pr", ["qa"]],
     ["spec", "planned", "done", ["qa", "pr"]],
     ["spec", "planned", "done", ["code-review", "qa", "pr"]],
     ["spec", "draft", "in-progress", []],
-    ["one-off", "planned", "pr", []],
+    ["task", "planned", "pr", []],
   ];
   for (const [ty, from, to, skips] of cases) {
     const error: RuleError = { "invalid-transition": { ty, from, to } };
@@ -630,7 +630,7 @@ test("entry skips give the item-path refusal text", () => {
 });
 
 test("no skips keeps Not from", () => {
-  const error: RuleError = { "invalid-transition": { ty: "one-off", from: "planned", to: "qa" } };
+  const error: RuleError = { "invalid-transition": { ty: "task", from: "planned", to: "qa" } };
   const m = moves({ qa: { rejected: { error, needs: none } } });
   expect(entryTargets({ id: "it_1", status: "planned", moves: m } as BoardEntry)).toEqual([
     { to: "qa", kind: "rejected", text: "Not from Planned" },

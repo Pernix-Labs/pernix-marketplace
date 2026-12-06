@@ -68,7 +68,7 @@ pub fn check_request<B: Board>(
     }
     let to = match item.ty {
         ItemType::Spec => Status::Specifying,
-        ItemType::OneOff => Status::InProgress,
+        ItemType::Task | ItemType::Spike => Status::InProgress,
     };
     let row = find_row(item.ty, item.status, to, item.skips)
         .filter(|_| item.status == Status::Planned)

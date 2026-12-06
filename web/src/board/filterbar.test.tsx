@@ -9,7 +9,7 @@ import { active, EMPTY, type Filters } from "./filters";
 
 const entry = (id: string, o: Partial<BoardEntry> = {}): BoardEntry => ({
   id,
-  type: "one-off",
+  type: "task",
   title: `Title ${id}`,
   status: "draft",
   statusSince: 0,

@@ -11,7 +11,7 @@ use pernix_model::{
     MediaType, Millis, Op, Origin, Outcome, ProjectKey, RepoKey, Skips, Status, Via,
 };
 use pernix_rules::Fnv;
-use pernix_store::Staged;
+use pernix_store::{Staged, legacy_one_off};
 use serde_json::json;
 
 /// Prefix of every migrated event's idempotency key.
@@ -213,6 +213,12 @@ pub fn build(
         })
     };
     let spec = rec.ty == ItemType::Spec;
+    // Migrated non-Spec items are legacy One-Offs (R1.9, R1.10); migrate never sets skips.
+    let (ty, needs_qa) = if spec {
+        (rec.ty, None)
+    } else {
+        legacy_one_off(Skips::NONE, rec.status)
+    };
     let created_at = time(rec.created, &|| "created".into());
     // Ops in D7 order with their times; history is appended once the quote is known.
     let mut ops: Vec<(Millis, Op)> = Vec::new();
@@ -336,7 +342,9 @@ pub fn build(
     }
     Item {
         id,
-        ty: rec.ty,
+        ty,
+        needs_qa,
+        spike: None,
         status: rec.status,
         status_since,
         title: rec.title.clone(),
