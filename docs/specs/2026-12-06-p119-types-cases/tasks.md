@@ -120,7 +120,7 @@ Every task body below carries these lines:
   - Steps: model changes. `cases.rs::parse_case_ids`. Doc rules (`allowed`, `before`, upload needs `cases`). `DocsApproved` over `required_docs`. `CasesReviewedPass` only for legacy. QA run and fail:case. Auto Approve. `Phase::TestCases` render plus fixture `tests/fixtures/render/phase-test-cases.txt`. Regenerate `web/src/api/` (stop if > 8 new files).
   - Acceptance: `cargo test -p pernix-model -p pernix-rules` green. One commit.
 
-- [ ] 10 P2: store + engine — four-slot docs storage, legacy loads, upload case-id parse, Task case-author prompt line, PROTOCOL
+- [x] 10 P2: store + engine — four-slot docs storage, legacy loads, upload case-id parse, Task case-author prompt line, PROTOCOL
   - Deps: 9
   - Files: P2:crates/pernix-store/src/lines.rs, P2:crates/pernix-store/src/item_io.rs, P2:crates/pernix-store/src/text.rs, P2:crates/pernix-store/tests/, P2:crates/pernix-engine/src/core.rs, P2:crates/pernix-engine/src/prompt.rs, P2:crates/pernix-engine/tests/, P2:crates/pernix-api/src/lib.rs, P2:crates/pernix-model/tests/ts.rs
   - Paths: each Files entry is prefixed `P2:` only to tell PR worktrees apart for DAG validation. Strip the prefix: paths are relative to the P2 worktree root.
@@ -142,7 +142,7 @@ Every task body below carries these lines:
   - Steps: remove the two verbs and PF10 (`run.rs:335-372`, `build.rs:153-155`, `:198`, `:1061`, `:1065`, `:1147`, `svc.rs:855`); doc kind parser; render phase flag; PROTOCOL in conn.rs; tests.
   - Acceptance: listed tests green. One commit.
 
-- [ ] 12 P2: web — test-cases doc in lists and labels, Task Auto Approve, QA case ids
+- [x] 12 P2: web — test-cases doc in lists and labels, Task Auto Approve, QA case ids
   - Deps: 9
   - Files: P2:web/src/board/Card.tsx, P2:web/src/form/SidePanels.tsx, P2:web/src/form/state.ts, P2:web/src/docs/text.ts, P2:web/src/docs/model.ts, P2:web/src/docs/DocsTab.tsx, P2:web/src/docs/DocHead.tsx, P2:web/src/item/approvals.tsx, P2:web/src/item/stages.tsx, P2:web/src/reports/ReportsTab.tsx, P2:web/src/reports/model.ts, P2:web/src/reports/text.ts, P2:web/src/text/review.ts, P2:web/src/text/rules.ts, P2:web/src/text/history.ts, P2:web/src/**/*.test.ts, P2:web/src/**/*.test.tsx, P2:web/e2e/fake/server.ts, P2:web/scripts/check-size.mjs
   - Paths: each Files entry is prefixed `P2:` only to tell PR worktrees apart for DAG validation. Strip the prefix: paths are relative to the P2 worktree root.
@@ -153,7 +153,7 @@ Every task body below carries these lines:
   - Steps: `board/Card.tsx` is on the entry. Measure the KINDS change first, then ask the coordinator with numbers before committing growth. Other edits are in lazy chunks.
   - Acceptance: vitest and build/size green. One commit.
 
-- [ ] 13 P2: manuals, test-cases template, architecture docs
+- [x] 13 P2: manuals, test-cases template, architecture docs
   - Deps: 9
   - Files: P2:src/pernix/skills/pernix-coordinator/SKILL.src.md, P2:src/pernix/skills/pernix-coordinator/templates/test-cases.md, P2:src/pernix/agents/pernix-foreman.src.md, P2:src/pernix/skills/pernix/SKILL.src.md, P2:pernix/, P2:tests/unit/pernix-manuals.test.mjs, P2:tests/unit/pernix-skill.test.mjs, P2:docs/architecture/spec-engine.md, P2:docs/architecture/store.md
   - Paths: each Files entry is prefixed `P2:` only to tell PR worktrees apart for DAG validation. Strip the prefix: paths are relative to the P2 worktree root.

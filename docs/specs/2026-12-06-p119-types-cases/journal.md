@@ -131,3 +131,17 @@ run: run_45cb1f4cf6ab
 - 2026-12-06T16:33:08Z verdict — coord 9 APPROVE
 - 2026-12-06T16:33:08Z note — coord 9 verifier REJECT only on ts.rs goldens, which tasks.md assigns to coord 10 (Files + verify line); coordinator approved coord 9 and routed ts.rs to coord 10
 - 2026-12-06T16:37:50Z note — coord 12 extra web files approved (labels.ts, DocPips.tsx, AttachmentsCard.tsx, e2e fixtures); handoff note written
+- 2026-12-06T16:38:39Z worker_done — coord 13, sha 572044f5, P2 manuals
+- 2026-12-06T16:38:40Z verify-minted — coord 13 round 1, task task_4493b4183ad9
+- 2026-12-06T16:39:19Z note — P1 #87 Build 47671858242: windows cargo failed events.rs ring_overflow_and_stalled_subscriber (timing); asked foreman msg_53137713cccd (rerun)
+- 2026-12-06T16:40:30Z verdict — coord 13 APPROVE
+- 2026-12-06T16:40:30Z note — coord 14 nit: coordinator Closeout 7 'A's case-author terminal on a Spec' -> 'the case-author terminal (<ca_handle>)'
+- 2026-12-06T16:45:58Z worker_done — coord 12, sha 3dc5f993, P2 web; entry 41468 (+128, pre-approved); needs coord 10 BoardEntry.ts; e2e not run
+- 2026-12-06T16:45:58Z verify-minted — coord 12 round 1, task task_d2d0dc99ecc5
+- 2026-12-06T16:45:58Z note — coord 12 verify held until coord 10 commits BoardEntry.ts; coord 14 must run web e2e
+- 2026-12-06T16:50:49Z note — coord 10: Spec writes test-cases doc entry only when non-default (O1, lossless, keeps legacy bytes stable); deviation from design P2 Store
+- 2026-12-06T17:02:19Z worker_done — coord 10, sha 84fe0596, P2 store+engine, PROTOCOL 8 api; O1 storage; cli conn.rs left to coord 11
+- 2026-12-06T17:02:19Z verify-minted — coord 10 round 1, task task_1fbec969d272
+- 2026-12-06T17:04:21Z verdict — coord 12 APPROVE
+- 2026-12-06T17:04:21Z note — coord 14 extra: web/src/docs/model.ts:256 kindsOf hide Test cases tab on a Task with needsQa false (R3.5)
+- 2026-12-06T17:07:11Z verdict — coord 10 APPROVE
