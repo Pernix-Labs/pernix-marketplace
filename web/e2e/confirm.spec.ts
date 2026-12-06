@@ -173,7 +173,7 @@ test.describe("Approve merge", () => {
     await headerButton(page, "Approve merge").click();
     await expect(dialog(page)).toContainText("Approve merge?");
     await expect(dialog(page)).toContainText(
-      `${MERGE} “Merge fixture”: the foreman may merge pull request #42 once its checks pass.`,
+      `${MERGE} “Merge fixture”: its checks are green. The foreman merges pull request #42 once you approve.`,
     );
     await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeFocused();
     expect(lazy.length).toBeGreaterThan(0);
