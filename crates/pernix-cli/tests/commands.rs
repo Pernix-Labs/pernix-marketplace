@@ -350,6 +350,17 @@ fn every_form_happy_path_and_rejection() {
     // The assignee asks the daemon to merge (R8.2); another agent may not.
     let v = w.ok(a, &["pr", "merge", &x]);
     assert!(v["itemView"]["pr"]["mergeRequest"].is_object(), "{v}");
+    // Human form: the response carries no merge pres (the assignee's Done move is
+    // actor-not-allowed), so only the fixed line prints.
+    let mut o = Vec::new();
+    let body = serde_json::to_vec(&v).expect("json");
+    let shape = pernix_cli::out::Shape::MergeRequested;
+    pernix_cli::out::human(&mut o, shape, &body, Default::default()).expect("human");
+    assert_eq!(
+        String::from_utf8(o).expect("utf-8"),
+        "merge requested; the daemon merges when ready\n",
+        "{v}"
+    );
     let out = expect(
         &d,
         &fakes,
