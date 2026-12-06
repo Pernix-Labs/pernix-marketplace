@@ -12,7 +12,7 @@ use pernix_model::{
 use crate::board::{Board, Ctx, Stamp};
 use crate::body_error;
 use crate::roles::{By, intern_agent, primary};
-use crate::table::{live_pr_mut, open_assignment};
+use crate::table::{linked_pr, live_pr_mut, open_assignment};
 
 /// Index of the open record.
 #[derive(Clone, Copy)]
@@ -240,7 +240,8 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 pr.merge_refused = None;
             }
             // R11.2: a new head resets CI to pending.
-            if let Some(pr) = live_pr_mut(item).filter(|p| p.head != sha && p.merged.is_none()) {
+            let linked = linked_pr(item).is_some_and(|p| p.head != sha && p.merged.is_none());
+            if let Some(pr) = item.pr.as_mut().filter(|_| linked) {
                 pr.head = sha;
                 pr.ci = Ci::Pending;
                 pr.ci_at = st.at;

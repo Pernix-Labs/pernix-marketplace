@@ -1506,3 +1506,9 @@ test('coordinator writes nothing to the project store', () => {
 test('dag override by foreman or human', () => {
   has(section(C, 'Watch lines').match(/^- `dag`.*$/m)[0], 'by the foreman or the human')
 })
+
+// R3-4: code review raises no finding against approved docs; a doc problem is a doc revision.
+test('approved docs out of review scope', () => {
+  for (const t of TREES) has(section(read(`${t}/SKILL.md`), 'Closeout'), 'The brief also says: approved docs are out of scope, so a problem in one is no finding; the reviewer names it in its `worker_done` and you take it as a doc revision.')
+  for (const hook of ['pernix/hooks/bin/no-hand-edits.sh', 'pernix/agy/hooks/bin/no-hand-edits.sh']) assert.doesNotMatch(read(hook), /pending-review|status flip/)
+})

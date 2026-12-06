@@ -97,6 +97,8 @@ pub struct Bell {
     /// In memory: `owed` overflowed after the last drain's marker, so `caughtUp` keeps `blind`
     /// (R2-F1).
     pub over: bool,
+    /// In memory: an event was owed while a send ran, so an unconfirmed answer rearms (R3-2).
+    pub fresh: bool,
 }
 
 impl PartialEq for Bell {

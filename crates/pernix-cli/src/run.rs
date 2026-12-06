@@ -381,6 +381,14 @@ impl Runner<'_> {
         Ok(())
     }
 
+    /// The attachment the plan names: its id as given, else the one `resolve_file` found.
+    fn picked(&self) -> Result<String, End> {
+        match self.plan.file.as_ref().map(|f| &f.pick) {
+            Some(Pick::Id(at)) => Ok(at.to_string()),
+            _ => self.at.clone().ok_or_else(bad_response),
+        }
+    }
+
     fn path(&self, route: &Route, item: Option<crate::build::Ref>) -> Result<ReqPath, End> {
         use std::fmt::Write as _;
         let mut p = ReqPath { b: [0; 1024], n: 0 };
@@ -400,11 +408,7 @@ impl Runner<'_> {
                 .map_err(long)?;
                 rest = r;
             } else if let Some(r) = rest.strip_prefix("{at}") {
-                match self.plan.file.as_ref().map(|f| &f.pick) {
-                    Some(Pick::Id(at)) => write!(p, "{at}"),
-                    _ => p.write_str(self.at.as_deref().ok_or_else(bad_response)?),
-                }
-                .map_err(long)?;
+                p.write_str(&self.picked()?).map_err(long)?;
                 rest = r;
             } else if let Some(r) = rest.strip_prefix("{th}") {
                 let th = route
@@ -554,7 +558,7 @@ impl Runner<'_> {
                     .ok_or_else(bad_response)?;
                 Fillv::Set(Value::String(t.1.clone()))
             }
-            Hole::At => Fillv::Set(Value::String(self.at.clone().ok_or_else(bad_response)?)),
+            Hole::At => Fillv::Set(Value::String(self.picked()?)),
             Hole::DocHash(doc) => {
                 let it = item()?;
                 let i = *doc as usize;
