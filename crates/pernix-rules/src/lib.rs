@@ -43,7 +43,9 @@ pub use idem::{Fingerprint, Fnv, fingerprint};
 pub use pr::{MAX_CHECKS, check_url};
 pub use review::ROUND_CAP;
 pub use roles::roles;
-pub use table::{Inputs, MoveOption, MoveVerdict, Row, TRANSITIONS, Target, moves, next_stage};
+pub use table::{
+    Inputs, MoveOption, MoveVerdict, Row, TRANSITIONS, Target, linked_pr, moves, next_stage,
+};
 pub use threads::{Turn, turn};
 
 use pernix_model::{

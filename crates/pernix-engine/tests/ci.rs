@@ -863,7 +863,32 @@ fn open_pr_of_pushed_branch_linked_as_system() {
     assert_eq!(item.status, Status::InProgress);
     let last = item.history.as_slice().last().unwrap();
     assert_eq!(last.actor, pernix_model::ActorRef::System);
-    assert_eq!(core.ci_due(), None);
+    // R3-7: the linked PR is read from now on, though the item is not in PR.
+    assert!(core.ci_due().is_some());
+}
+
+/// R3-7: an item with a linked open PR has its CI and conflict read at any stage, here Code
+/// Review: GitHub's green checks and `CONFLICTING` are recorded, the stage stays.
+#[test]
+fn linked_pr_read_before_pr_stage() {
+    let w = World::new();
+    let (mut core, id) = w.item(Some("github.com/o/r"));
+    let mut steps = to_pr();
+    steps[1] = human(json!({"kind": "set-skips", "skips": ["qa"], "reason": "test"}));
+    steps.pop();
+    steps.push(agent(json!({"kind": "record-pr", "number": 7})));
+    steps.push(agent(mv("code-review", None)));
+    for (n, step) in steps.into_iter().enumerate() {
+        step.run(&mut core, id, n);
+    }
+    assert_eq!(load(&core, id).status, Status::CodeReview);
+    let mut reply: Value = serde_json::from_slice(&body(HEAD, &[PASS])).unwrap();
+    reply["data"]["i0"]["pullRequest"]["mergeable"] = json!("CONFLICTING");
+    w.poll(&mut core, Ok(serde_json::to_vec(&reply).unwrap()));
+    let item = load(&core, id);
+    let pr = item.pr.as_ref().unwrap();
+    assert_eq!((pr.number, pr.ci, pr.conflict), (7, Ci::Green, true));
+    assert_eq!(item.status, Status::CodeReview);
 }
 
 // ---------------------------------------------------------------- merge executor (design P3)

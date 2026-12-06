@@ -667,6 +667,17 @@ pub fn live_pr(item: &Item) -> Option<&PrState> {
     item.pr.as_ref().filter(|_| item.status == Status::Pr)
 }
 
+/// The PR linked to an item In Progress through PR, unmerged or not: CI and conflict are read
+/// for it at any of these stages (R3-7).
+pub fn linked_pr(item: &Item) -> Option<&PrState> {
+    item.pr.as_ref().filter(|_| {
+        matches!(
+            item.status,
+            Status::InProgress | Status::CodeReview | Status::Qa | Status::Pr
+        )
+    })
+}
+
 /// Mutable `live_pr`.
 pub fn live_pr_mut(item: &mut Item) -> Option<&mut PrState> {
     if item.status == Status::Pr {
