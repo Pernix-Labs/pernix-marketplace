@@ -127,7 +127,7 @@ export function ConfirmAction({
       <Confirm
         {...io}
         title="Approve merge?"
-        body={`${named(v)}: its checks are green. The foreman merges pull request #${v.pr?.number} once you approve.`}
+        body={`${named(v)}: checks are green. The foreman merges pull request #${v.pr?.number}.`}
         confirm="Approve merge"
         busyLabel="Approving…"
         tone="primary"
