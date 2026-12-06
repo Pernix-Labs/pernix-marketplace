@@ -83,8 +83,12 @@ fn decode<'a, T: Deserialize<'a>>(v: &'a Value) -> Result<T, Local> {
     T::deserialize(v).map_err(|_| Local::Internal)
 }
 
-fn w(r: io::Result<()>) -> Result<(), Local> {
-    r.map_err(|_| Local::Local)
+/// A closed stdout pipe (`| head`) is not a failure: the command already ran (R2-1).
+pub(crate) fn w(r: io::Result<()>) -> Result<(), Local> {
+    match r {
+        Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(Local::Local),
+        _ => Ok(()),
+    }
 }
 
 pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<(), Local> {
@@ -1116,6 +1120,28 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// stdout whose reader is gone (`pernix item create … | head -c0`).
+    struct Closed;
+    impl Write for Closed {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// R2-1: a broken stdout pipe after a successful command is a quiet success, any other
+    /// write error stays exit 5.
+    #[test]
+    fn broken_pipe_is_quiet() {
+        let body = br#"{"id":"it_0123456789"}"#;
+        assert_eq!(w(json(&mut Closed, body)), Ok(()));
+        assert_eq!(human(&mut Closed, Shape::Other, b"", Opts::default()), Ok(()));
+        let other: io::Result<()> = Err(io::ErrorKind::PermissionDenied.into());
+        assert_eq!(w(other), Err(Local::Local));
+    }
 
     #[test]
     fn start_moves_show_needs_assignee() {

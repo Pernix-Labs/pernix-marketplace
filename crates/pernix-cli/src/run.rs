@@ -942,7 +942,7 @@ fn answer(
         };
     }
     let printed = if global.json {
-        out::json(out, body).map_err(|_| Local::Local)
+        out::w(out::json(out, body))
     } else {
         let o = out::Opts {
             html: p.html,

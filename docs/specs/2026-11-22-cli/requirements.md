@@ -298,6 +298,8 @@ Names fixed here; flag shapes in design.md.
 | 3 | unreachable | no listener, refused, timeout, transport loss |
 | 4 | protocol | `protocol` or `app` mismatch |
 | 5 | local | local file read/write, `gh` missing or failing |
+
+Amended 2026-12-06 (v0.0.6 e2e R2-1): a broken stdout pipe while printing a successful response is `ok` (0) with nothing on stderr; the command already ran. → `pernix-cli/src/out.rs::tests::broken_pipe_is_quiet`
 | 10 | rule | `ErrorKind::Rule` |
 | 11 | store | `ErrorKind::Store` |
 | 12 | auth | `ErrorKind::Auth` (bad CLI token) |
