@@ -335,7 +335,7 @@ test.describe("07 states", () => {
     // A Task's QA stage follows its QA declaration, not a skip box (P119 R4.4).
     await expect(page.getByRole("checkbox", { name: "Skip QA" })).toHaveCount(0);
     await expect(
-      page.getByText("Report-only items skip all three and go from In Progress to Done."),
+      page.getByText("Spikes skip all three and go from In Progress to Done."),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
     await fillRequired(page);
