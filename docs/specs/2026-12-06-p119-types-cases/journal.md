@@ -98,3 +98,24 @@ run: run_45cb1f4cf6ab
 - 2026-12-06T12:29:22Z worker_done — coord 19, sha 3be677f9, rework: restored main cap-log lines (comment only)
 - 2026-12-06T12:29:22Z verify-minted — coord 19 round 2, task task_5372adba8d4e
 - 2026-12-06T12:40:18Z gate — ask gate_062f3c65d7ed on task_3a961f7476db (status completed): P4 PR #83 verdict, Build 47647337760 green
+- 2026-12-06T12:41:05Z note — P4 PR #83 merged as ec825bcf (foreman verdict; PR verdicts in this repo are the foreman's, D5 is product-only)
+- 2026-12-06T12:46:26Z verdict — coord 19 APPROVE
+- 2026-12-06T13:06:07Z note — P3 independent review: no unsafe merge path; rework for guard -c/--git-dir bypass, re-note merges on default flip and on merge, stale-verdict test; accepted: mid-flight revoke race, transient panic refusal
+- 2026-12-06T13:13:22Z note — P3 review rework 4453a47c; P3 PR #84 opened, Build 47653696371
+- 2026-12-06T13:19:18Z worker_done — coord 8, sha e4d5535b, P1 gate green on merged ec825bcf; STAGES_HELPER stale text left
+- 2026-12-06T13:19:18Z verify-minted — coord 8 round 1, task task_488325af105b
+- 2026-12-06T13:33:29Z rework-minted — coord 8 round 1, task task_4316bda3ebe8
+- 2026-12-06T13:35:17Z worker_done — coord 8, sha 8bef20d6, rework: STAGES_HELPER Spike wording
+- 2026-12-06T13:35:18Z verify-minted — coord 8 round 2, task task_e94a4fd246cf
+- 2026-12-06T13:35:59Z rework-minted — coord 8 round 2, task task_99e060d54adb
+- 2026-12-06T13:36:18Z note — origin/main moved to 357e5582 (#82); P1 rework (coord 8, reject 2) and P3 merge workers dispatched
+- 2026-12-06T13:38:19Z note — P1 independent review: no blocker in legacy/actor/start paths; review rework queued after coord 8 merge rework (all-skipped Spec, DeclareQa lock after QA ran, Accept only in-progress, T16 clears acceptance, NeedsQa lock, Spike refuses branch/push/PR); accepted: any related item counts as follow-up, rare edit-form combo
+- 2026-12-06T13:56:04Z note — FOREMAN hold for v0.0.7 perf gate: no new dispatch, running workers told to pause builds; reply quiet when idle, wait for resume
+- 2026-12-06T14:03:12Z note — quiet sent to foreman; both workers paused
+- 2026-12-06T14:55:55Z note — FOREMAN resume: perf gate done; workers resumed
+- 2026-12-06T14:56:57Z note — origin/main moved to 0800440d (#85 v0.0.7 version bump); P3 light merge worker; P1 rework told
+- 2026-12-06T15:00:07Z note — coord 8 rework: entry budget 41273 -> 41274 (merge churn from main #82) approved
+- 2026-12-06T15:03:31Z note — coord 8 rework 2 done (4d3e6364, main 0800440d merged); P1 review fixes dispatched before coord 8 verify so one verify covers both
+- 2026-12-06T15:29:32Z worker_done — coord 8, sha 78752bbd, rework 2 + review fixes; main 0800440d merged
+- 2026-12-06T15:29:32Z verify-minted — coord 8 round 3, task task_8199a7854c41
+- 2026-12-06T15:32:53Z gate — ask gate_d9e1d6a97782 on task_c1032c656e80 (status completed): P3 PR #84 verdict, Build 47664016131 green at 2813f4ea
