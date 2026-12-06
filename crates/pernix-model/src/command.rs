@@ -12,7 +12,7 @@ use crate::id::{AttachmentId, ItemId, NoteId, ThreadId};
 use crate::item::{Effort, Until};
 use crate::note::LineRange;
 use crate::pr::{Check, Ci, PrVerdict};
-use crate::qa::{CaseResult, CaseReview, Waiver};
+use crate::qa::{CaseResult, Waiver};
 use crate::review::Verdict;
 use crate::status::{ItemType, Skips, Status};
 use crate::text::{
@@ -137,6 +137,10 @@ pub enum CommandKind {
     UploadDoc {
         doc: DocKind,
         file: NewAttachment,
+        /// Test-cases ids parsed from `file` by the engine; a client value is overwritten.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        cases: Option<Box<[Box<str>]>>,
     },
     SubmitDoc {
         doc: DocKind,
@@ -188,17 +192,6 @@ pub enum CommandKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         findings: Option<u16>,
-    },
-    RecordQaCases {
-        file: NewAttachment,
-        paths: Box<[Box<str>]>,
-    },
-    RecordCaseReview {
-        report: NewAttachment,
-        verdict: Verdict,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "ts", ts(optional))]
-        cases: Option<Box<[CaseReview]>>,
     },
     RecordRun {
         report: NewAttachment,

@@ -1,25 +1,34 @@
-//! QA phases (R10, R5.2-R5.4).
+//! QA runs (R10, R5): runs name the approved test-cases ids. Legacy items with recorded
+//! `qa.cases` finish under the old case-review checks until their test cases are approved (Q4).
 //!
-//! Commands: RecordQaCases, RecordCaseReview, RecordRun, WaiveCase.
+//! Commands: RecordRun, WaiveCase.
 //! A FAIL always carries a `FailClass` by type, so `FailUnclassified` cannot arise here.
 
 use pernix_model::{
-    Action, AttachmentId, AttachmentKind, CaseOutcome, CaseResult, CaseReview, CommandKind,
-    DocGate, DocKind, FailClass, Item, ItemType, Op, QaPhase, Role, RuleError, RunReport, Status,
-    TextError, TextField, Verdict, Waiver,
-    text::{check_qa_case_path, check_reason},
+    Action, AttachmentId, AttachmentKind, CaseOutcome, CaseResult, CommandKind, DocGate, DocKind,
+    FailClass, Item, Op, QaPhase, Role, RuleError, RunReport, Status, Waiver, text::check_reason,
 };
 
 use crate::attachments::check_new;
 use crate::board::{Board, Ctx, Stamp, mint_scoped};
+use crate::docs::send_back;
 use crate::review::{attach, held, independent, wrong};
 use crate::roles::{By, primary};
 
 pub enum Plan {
-    Cases(AttachmentId),
-    CaseReview(AttachmentId),
     Run(AttachmentId),
     Waive { run: usize, case: usize },
+}
+
+/// Q4: recorded legacy cases and test cases not approved: the old checks apply.
+pub fn legacy_qa(item: &Item) -> bool {
+    item.qa.cases.is_some() && test_cases(item).is_none()
+}
+
+/// Case ids of the approved test-cases doc.
+fn test_cases(item: &Item) -> Option<&[Box<str>]> {
+    let s = item.docs.as_deref()?.get(DocKind::TestCases as usize)?;
+    (s.gate == DocGate::Approved).then_some(s.cases.as_deref()?)
 }
 
 pub fn check<B: Board>(
@@ -32,49 +41,20 @@ pub fn check<B: Board>(
     let qa = &item.qa;
     let in_qa = item.status == Status::Qa;
     match kind {
-        C::RecordQaCases { file, paths } => {
-            independent(item, by, false, Action::RecordQaCases)?;
-            if item.ty == ItemType::Spec {
-                let design = item
-                    .docs
-                    .as_deref()
-                    .and_then(|d| d.get(DocKind::Design as usize));
-                if design.is_none_or(|d| d.gate != DocGate::Approved) {
-                    return Err(RuleError::DocNotApproved {
-                        doc: DocKind::Design,
-                    });
-                }
-            } else if !matches!(
-                item.status,
-                Status::InProgress | Status::CodeReview | Status::Qa | Status::Pr
-            ) {
-                return Err(wrong(Action::RecordQaCases, item));
-            }
-            if paths.is_empty() || paths.iter().any(|p| check_qa_case_path(p).is_err()) {
-                return Err(RuleError::CasePathInvalid);
-            }
-            check_new(file, false)?;
-            Ok(Plan::Cases(mint_scoped(item, ctx, 0)?))
-        }
-        C::RecordCaseReview {
-            report,
-            verdict,
-            cases,
-        } => {
-            independent(item, by, true, Action::RecordCaseReview)?;
-            if !in_qa || qa.phase != QaPhase::Cases || qa.cases.is_none() {
-                return Err(wrong(Action::RecordCaseReview, item));
-            }
-            check_new(report, false)?;
-            if let Some(v) = cases.as_deref().filter(|v| !v.is_empty()) {
-                check_case_reviews(item, *verdict, v)?;
-            }
-            Ok(Plan::CaseReview(mint_scoped(item, ctx, 0)?))
-        }
         C::RecordRun { report, cases, .. } => {
             independent(item, by, true, Action::RecordRun)?;
-            if !in_qa || qa.phase != QaPhase::Execution {
+            if !in_qa {
                 return Err(wrong(Action::RecordRun, item));
+            }
+            if legacy_qa(item) {
+                if qa.phase != QaPhase::Execution {
+                    return Err(wrong(Action::RecordRun, item));
+                }
+            } else {
+                let ids = test_cases(item).ok_or(RuleError::DocNotApproved {
+                    doc: DocKind::TestCases,
+                })?;
+                check_ids(ids, cases)?;
             }
             cases
                 .iter()
@@ -117,42 +97,19 @@ pub fn check<B: Board>(
     }
 }
 
-/// Paths of the current case set: the newest `qa-cases` op for `qa.cases` (DD3).
-fn case_paths(item: &Item) -> &[Box<str>] {
-    let current = item.qa.cases;
-    item.history
-        .as_slice()
-        .iter()
-        .rev()
-        .find_map(|e| match &e.op {
-            Op::QaCases { attachment, paths } if Some(*attachment) == current => Some(&paths[..]),
-            _ => None,
-        })
-        .unwrap_or(&[])
-}
-
-/// R5.3-R5.5, R5.9: one shared refusal for path, repeat and pass-with-rejected-case (DD6).
-fn check_case_reviews(
-    item: &Item,
-    verdict: Verdict,
-    cases: &[CaseReview],
-) -> Result<(), RuleError> {
-    let shape = RuleError::Text(TextError::Shape {
-        field: TextField::QaCasePath,
-    });
-    let current = case_paths(item);
+/// R5.3: the run names every approved id exactly once.
+fn check_ids(ids: &[Box<str>], cases: &[CaseResult]) -> Result<(), RuleError> {
+    let mismatch = |case: &str| RuleError::CaseMismatch { case: case.into() };
     for (i, c) in cases.iter().enumerate() {
-        if !current.contains(&c.case) || cases.iter().take(i).any(|p| p.case == c.case) {
-            return Err(shape);
-        }
-        if let Some(n) = &c.note {
-            check_reason(n)?;
+        let repeat = cases.iter().take(i).any(|p| p.case == c.case);
+        if repeat || !ids.contains(&c.case) {
+            return Err(mismatch(&c.case));
         }
     }
-    if verdict == Verdict::Pass && cases.iter().any(|c| c.verdict == Verdict::ChangesRequested) {
-        return Err(shape);
+    match ids.iter().find(|id| !cases.iter().any(|c| c.case == **id)) {
+        Some(id) => Err(mismatch(id)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Reason present and follow-up an existing other item (R10.7).
@@ -169,38 +126,6 @@ fn check_waiver<B: Board>(item: &Item, w: &Waiver, ctx: &Ctx<'_, B>) -> Result<(
 
 pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
     match (plan, kind) {
-        (Plan::Cases(id), CommandKind::RecordQaCases { file, paths }) => {
-            attach(item, id, file, AttachmentKind::QaCases, st);
-            let qa = &mut item.qa;
-            qa.cases = Some(id);
-            qa.case_author = Some(st.actor);
-            qa.case_review = None;
-            qa.case_reviews = Vec::new();
-            qa.phase = QaPhase::Cases;
-            st.push(
-                item,
-                Op::QaCases {
-                    attachment: id,
-                    paths,
-                },
-            );
-        }
-        (
-            Plan::CaseReview(id),
-            CommandKind::RecordCaseReview {
-                report,
-                verdict,
-                cases,
-            },
-        ) => {
-            attach(item, id, report, AttachmentKind::QaCaseReview, st);
-            item.qa.case_review = Some((st.actor, verdict));
-            item.qa.case_reviews = cases.map(Vec::from).unwrap_or_default();
-            if verdict == Verdict::Pass {
-                item.qa.phase = QaPhase::Execution;
-            }
-            st.push(item, Op::QaCaseReview(verdict));
-        }
         (
             Plan::Run(id),
             CommandKind::RecordRun {
@@ -209,6 +134,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 cases,
             },
         ) => {
+            let legacy = legacy_qa(item);
             attach(item, id, report, AttachmentKind::QaRun, st);
             let fails = |class| cases.iter().any(|c| c.outcome == CaseOutcome::Fail(class));
             let (code, case) = (fails(FailClass::Code), fails(FailClass::Case));
@@ -225,12 +151,20 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             if code {
                 qa.rejections = qa.rejections.saturating_add(1);
                 qa.held_since = held(qa.rejections, qa.overrides, st.at).or(qa.held_since);
-            } else if case {
+            } else if case && legacy {
                 qa.phase = QaPhase::Cases;
                 qa.case_review = None;
                 qa.case_reviews = Vec::new();
             }
             st.push(item, Op::QaRun { index });
+            // R5.4: the test cases go back for a new version; the approval moves to history.
+            if case && !legacy {
+                let current = item
+                    .docs
+                    .as_deref()
+                    .and_then(|d| d.get(DocKind::TestCases as usize).and_then(|s| s.current));
+                send_back(item, DocKind::TestCases, current, st);
+            }
         }
         (Plan::Waive { run, case }, CommandKind::WaiveCase { waiver, .. }) => {
             let previous = item

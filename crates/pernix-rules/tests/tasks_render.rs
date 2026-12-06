@@ -153,6 +153,7 @@ fn phase_specs_golden() {
     for (phase, goal) in [
         (Phase::Requirements, Some("Add the thing.\nKeep it small.")),
         (Phase::Design, None),
+        (Phase::TestCases, None),
         (Phase::Dag, None),
         (Phase::Closeout, Some("Close it.")),
     ] {

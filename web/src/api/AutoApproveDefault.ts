@@ -3,6 +3,6 @@ import type { Channel } from "./Channel";
 import type { Millis } from "./Millis";
 
 /**
- * The Auto Approve default (On = all three docs): `GET /api/settings/auto-approve` and `settings.json` (D7, D8).
+ * The Auto Approve default (On = all four docs): `GET /api/settings/auto-approve` and `settings.json` (D7, D8).
  */
 export type AutoApproveDefault = { on: boolean, changedAt?: Millis, changedBy?: Channel, };

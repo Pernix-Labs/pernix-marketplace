@@ -104,7 +104,20 @@ pub fn check<B: Board>(
             }
         }
         C::SetAutoApprove { set } => {
-            spec_only(item, Action::SetAutoApprove)?;
+            // R3.6: a Spike has no docs, a Task only its test cases.
+            if item.ty == ItemType::Spike {
+                return Err(RuleError::SpecOnly {
+                    action: Action::SetAutoApprove,
+                });
+            }
+            let foreign = DocKind::ALL.into_iter().find(|&d| {
+                item.ty == ItemType::Task
+                    && d != DocKind::TestCases
+                    && set.is_some_and(|s| s.contains(d))
+            });
+            if let Some(doc) = foreign {
+                return Err(RuleError::DocNotAllowed { doc });
+            }
             // D13: lock compares resolved entries, before and after.
             let default = ctx.board.auto_approve_default();
             let before = item.auto_approve_resolved(default);
@@ -150,15 +163,6 @@ fn in_matrix<B: Board>(
         .matrix()
         .check(agent.map(|a| a.as_str()), m, effort, false)
         .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
-}
-
-/// Spec-only fields (Auto Approve) reject a Task or Spike for every actor, before the H-only rule (R2.1).
-fn spec_only(item: &Item, action: Action) -> Result<(), RuleError> {
-    if item.ty == ItemType::Spec {
-        Ok(())
-    } else {
-        Err(RuleError::SpecOnly { action })
-    }
 }
 
 /// Applies a checked plan. Infallible: no `?`, no early return (design D1).
@@ -375,9 +379,12 @@ fn started(item: &Item, s: Stage) -> bool {
     item.status >= at || s == Stage::Qa && (item.qa.cases.is_some() || !item.qa.runs.is_empty())
 }
 
+/// Approved and a doc the type holds (a Task: test cases only, R3.1).
 fn approved(item: &Item, d: DocKind) -> bool {
-    item.docs
-        .as_ref()
-        .and_then(|docs| docs.get(d as usize))
-        .is_some_and(|s| s.gate == DocGate::Approved)
+    (item.ty == ItemType::Spec || d == DocKind::TestCases)
+        && item
+            .docs
+            .as_ref()
+            .and_then(|docs| docs.get(d as usize))
+            .is_some_and(|s| s.gate == DocGate::Approved)
 }

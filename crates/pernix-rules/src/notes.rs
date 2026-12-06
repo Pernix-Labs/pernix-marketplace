@@ -9,7 +9,7 @@ use pernix_model::{
 
 use crate::board::{Board, Ctx, Stamp, mint_scoped};
 use crate::body_error;
-use crate::docs::{Approve, may_approve, slot};
+use crate::docs::{Approve, may_approve, send_back};
 use crate::roles::{By, primary};
 
 pub enum Plan {
@@ -180,23 +180,8 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 },
             );
             // D7: an approval moves to history.
-            let previous = r
-                .doc
-                .filter(|_| r.gate)
-                .and_then(|d| slot(item, d).map(|s| (d, s)))
-                .and_then(|(d, s)| {
-                    s.gate = DocGate::ChangesRequested;
-                    s.changes_on = Some(target);
-                    s.approval.take().map(|p| (d, p))
-                });
-            if let Some((doc, p)) = previous {
-                st.push(
-                    item,
-                    Op::DocReset {
-                        doc,
-                        previous: Box::new(p),
-                    },
-                );
+            if let Some(d) = r.doc.filter(|_| r.gate) {
+                send_back(item, d, Some(target), st);
             }
         }
         _ => {}

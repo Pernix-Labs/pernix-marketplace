@@ -290,8 +290,9 @@ fn actors_per_command() {
     );
 }
 
-/// Auto Approve is Spec only (R2.1): `SpecOnly` on a Task for every actor, before the H-only
-/// rule (DD1). Auto Merge on a Task is H-only, as for a Spec (R9.3).
+/// Auto Approve on a Task holds test cases only (R3.6): another doc is `DocNotAllowed` for every
+/// actor, before the H-only rule (DD1); test cases or none are H-only. Auto Merge on a Task is
+/// H-only, as for a Spec (R9.3).
 #[test]
 fn one_off_has_no_auto_approve() {
     for (role, actor) in role_pool() {
@@ -307,14 +308,38 @@ fn one_off_has_no_auto_approve() {
                 })
             );
         }
-        let set = Some(DocSet::NONE.with(DocKind::Design));
+        // Approved test cases would lock the field (D13).
+        i.docs = None;
+        let set = Some(DocSet::NONE.with(DocKind::Design).with(DocKind::TestCases));
         assert_eq!(
             try_apply(&mut i, CommandKind::SetAutoApprove { set }, &actor),
-            Err(RuleError::SpecOnly {
-                action: Action::SetAutoApprove
+            Err(RuleError::DocNotAllowed {
+                doc: DocKind::Design
             })
         );
+        for set in [
+            Some(DocSet::NONE.with(DocKind::TestCases)),
+            Some(DocSet::NONE),
+            None,
+        ] {
+            let r = try_apply(&mut i.clone(), CommandKind::SetAutoApprove { set }, &actor);
+            let want = if role == Role::H {
+                Ok(())
+            } else {
+                Err(RuleError::HumanOnly {
+                    action: Action::SetAutoApprove,
+                })
+            };
+            assert_eq!(r, want, "{set:?}");
+        }
     }
+    let mut spike = fixture(ItemType::Spike, Status::Planned);
+    assert_eq!(
+        try_apply(&mut spike, CommandKind::SetAutoApprove { set: None }, &H),
+        Err(RuleError::SpecOnly {
+            action: Action::SetAutoApprove
+        })
+    );
 }
 
 #[test]
@@ -447,6 +472,7 @@ fn events_carry_from_and_to() {
             reason: "docs only".into()
         }
     );
+    let docs = i.docs.clone();
     try_apply(&mut i, edit_type(), &H).unwrap();
     let h = i.history.as_slice();
     assert_eq!(
@@ -455,7 +481,7 @@ fn events_carry_from_and_to() {
             &Op::Type {
                 from: ItemType::Task,
                 to: ItemType::Spec,
-                docs: None,
+                docs,
             },
             // D14: retype to Spec stores unset.
             &Op::AutoApprove {

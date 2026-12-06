@@ -848,14 +848,15 @@ fn fm_create_without_values_stores_unset() {
     }
 }
 
-/// R6.2: a One-Off with no skips and no docs walks the full board unchanged.
+/// R6.2, R5: a Task with QA and its approved test cases walks the full board; the run names
+/// the approved case ids.
 #[test]
-fn one_off_walk_without_docs() {
+fn task_walk_with_test_cases() {
     use pernix_model::*;
     use pernix_rules::Ctx;
 
     let mut it = fixture(ItemType::Task, Status::Planned);
-    assert_eq!((it.skips, it.docs.is_some()), (Skips::NONE, false));
+    assert_eq!((it.skips, it.docs.is_some()), (Skips::NONE, true));
     let b = VecBoard::of(&[&it]);
     // Fresh entropy per step keeps attachment ids distinct.
     let mut n = 0u8;
@@ -878,7 +879,7 @@ fn one_off_walk_without_docs() {
         hash: ContentHash([1; 32]),
         lines: Some(3),
     };
-    let case = "docs/test-cases/feature/a.md";
+    let case = "TC1";
 
     // T5: FM starts the item with AS as assignee.
     step(&mut it, CommandKind::Start(start_args()), &fm()).unwrap();
@@ -908,17 +909,6 @@ fn one_off_walk_without_docs() {
     step(&mut it, mv(Status::Qa), &rv()).unwrap();
     assert_eq!(it.status, Status::Qa);
 
-    let cases = CommandKind::RecordQaCases {
-        file: md(),
-        paths: Box::new([case.into()]),
-    };
-    step(&mut it, cases, &ag()).unwrap();
-    let case_review = CommandKind::RecordCaseReview {
-        report: md(),
-        verdict: Verdict::Pass,
-        cases: None,
-    };
-    step(&mut it, case_review, &rv()).unwrap();
     let run = CommandKind::RecordRun {
         report: md(),
         head: sha(2),
@@ -945,6 +935,6 @@ fn one_off_walk_without_docs() {
     step(&mut it, mv(Status::Done), &fm()).unwrap();
     assert_eq!(
         (it.status, it.outcome, it.docs.is_some()),
-        (Status::Done, Some(Outcome::Merged), false)
+        (Status::Done, Some(Outcome::Merged), true)
     );
 }

@@ -1,10 +1,11 @@
-//! Spec doc gates (R8).
+//! Doc gates (R8): the four Spec docs and a Task's test cases (R3).
 //!
 //! Commands: UploadDoc, SubmitDoc, ApproveDoc.
 
 use pernix_model::{
     Action, Approval, Approver, AttachmentId, AttachmentKind, CommandKind, DocGate, DocKind,
-    DocSet, DocState, Item, ItemType, MediaType, Op, Role, RuleError, Via, text::check_quote,
+    DocSet, DocState, Item, ItemType, MediaType, Op, Role, RuleError, Stage, Via,
+    text::check_quote,
 };
 
 use crate::attachments::check_new;
@@ -26,22 +27,26 @@ pub fn check<B: Board>(
     ctx: &Ctx<'_, B>,
 ) -> Result<Plan, RuleError> {
     use CommandKind as C;
-    if item.ty != ItemType::Spec {
-        let action = match kind {
-            C::UploadDoc { .. } => Action::UploadDoc,
-            C::SubmitDoc { .. } => Action::SubmitDoc,
-            _ => Action::ApproveDoc,
-        };
-        return Err(RuleError::SpecOnly { action });
-    }
+    let (doc, action) = match kind {
+        C::UploadDoc { doc, .. } => (*doc, Action::UploadDoc),
+        C::SubmitDoc { doc } => (*doc, Action::SubmitDoc),
+        C::ApproveDoc { doc, .. } => (*doc, Action::ApproveDoc),
+        // lib.rs dispatches only the kinds above.
+        _ => return Err(RuleError::NothingHeld),
+    };
+    allowed(item, doc, action)?;
     let author = by.roles.contains(Role::AS) || by.roles.contains(Role::FM);
     Ok(match kind {
-        C::UploadDoc { doc, file } => {
+        C::UploadDoc { doc, file, cases } => {
             allow(author, by, Action::UploadDoc)?;
             state(item, *doc, Action::UploadDoc)?;
             check_new(file, false)?;
             if file.media != MediaType::Markdown {
                 return Err(RuleError::NotMarkdown);
+            }
+            // The engine parses the ids from the staged bytes; none means it did not (R5.1).
+            if *doc == DocKind::TestCases && cases.as_deref().is_none_or(<[_]>::is_empty) {
+                return Err(RuleError::CasesInvalid { line: 1 });
             }
             Plan::Upload(mint_scoped(item, ctx, 0)?)
         }
@@ -76,7 +81,7 @@ pub fn check<B: Board>(
                     gate: s.gate,
                 });
             }
-            if let Some(needs) = before(*doc)
+            if let Some(needs) = before(item, *doc)
                 && state(item, needs, Action::ApproveDoc)?.gate != DocGate::Approved
             {
                 return Err(RuleError::DocOrder { doc: *doc, needs });
@@ -102,7 +107,7 @@ pub fn check<B: Board>(
 pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
     use CommandKind as C;
     match (plan, kind) {
-        (Plan::Upload(id), C::UploadDoc { doc, file }) => {
+        (Plan::Upload(id), C::UploadDoc { doc, file, cases }) => {
             attach(item, id, file, AttachmentKind::SpecDoc(doc), st);
             st.push(
                 item,
@@ -115,6 +120,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 s.gate = DocGate::Draft;
                 s.current = Some(id);
                 s.submitted_at = None;
+                s.cases = cases.filter(|_| doc == DocKind::TestCases);
                 s.approval.take()
             });
             // R8.4: the approval moves to history, status stays.
@@ -168,16 +174,74 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
     }
 }
 
-/// The doc's state on a Spec item. A Task or Spike has no docs.
+/// A Task's slot before its first upload.
+static MISSING: DocState = DocState {
+    gate: DocGate::Missing,
+    current: None,
+    submitted_at: None,
+    approval: None,
+    changes_on: None,
+    cases: None,
+};
+
+/// The doc's state. A Task without docs yet reads `Missing`, a Spike has none.
 pub fn state(item: &Item, doc: DocKind, action: Action) -> Result<&DocState, RuleError> {
-    item.docs
-        .as_ref()
-        .and_then(|d| d.get(doc as usize))
-        .ok_or_else(|| wrong(action, item))
+    match &item.docs {
+        Some(d) => d.get(doc as usize).ok_or_else(|| wrong(action, item)),
+        None if item.ty == ItemType::Task => Ok(&MISSING),
+        None => Err(wrong(action, item)),
+    }
 }
 
+/// The doc's slot; a Task gets its docs on first write. Callers checked `allowed`.
 pub fn slot(item: &mut Item, doc: DocKind) -> Option<&mut DocState> {
+    if item.docs.is_none() && item.ty == ItemType::Task {
+        item.docs = Some(Box::default());
+    }
     item.docs.as_mut().and_then(|d| d.get_mut(doc as usize))
+}
+
+/// Which docs the item type holds (R3.1, R3.4, R3.5): Spec all four, except test cases with QA
+/// skipped; Task test cases only, and only with QA declared yes; Spike none.
+pub fn allowed(item: &Item, doc: DocKind, action: Action) -> Result<(), RuleError> {
+    let tc = doc == DocKind::TestCases;
+    match item.ty {
+        ItemType::Spike => Err(RuleError::SpecOnly { action }),
+        ItemType::Task if !tc => Err(RuleError::SpecOnly { action }),
+        ItemType::Task if item.needs_qa != Some(true) => Err(RuleError::NoTestCases),
+        ItemType::Spec if tc && item.skips.contains(Stage::Qa) => Err(RuleError::NoTestCases),
+        _ => Ok(()),
+    }
+}
+
+/// Docs `DocsApproved` needs (R3.3, R3.5, R5.2). A legacy QA item finishes without test
+/// cases (Q4).
+pub fn required_docs(item: &Item) -> impl Iterator<Item = DocKind> + '_ {
+    let qa = !item.skips.contains(Stage::Qa) && !crate::qa::legacy_qa(item);
+    DocKind::ALL.into_iter().filter(move |&d| match item.ty {
+        ItemType::Spec => d != DocKind::TestCases || qa,
+        ItemType::Task => d == DocKind::TestCases && qa && item.needs_qa == Some(true),
+        ItemType::Spike => false,
+    })
+}
+
+/// Sends `doc` back to `ChangesRequested` on version `on`; the approval moves to history
+/// (D7, R5.4).
+pub fn send_back(item: &mut Item, doc: DocKind, on: Option<AttachmentId>, st: &Stamp) {
+    let previous = slot(item, doc).and_then(|s| {
+        s.gate = DocGate::ChangesRequested;
+        s.changes_on = on;
+        s.approval.take()
+    });
+    if let Some(p) = previous {
+        st.push(
+            item,
+            Op::DocReset {
+                doc,
+                previous: Box::new(p),
+            },
+        );
+    }
 }
 
 /// An item's resolved Auto Approve set (auto-approve-default C2). Callers name it `item` so the
@@ -237,12 +301,12 @@ fn approver(
     }
 }
 
-/// R8.6: Design needs Requirements, Tasks needs Design.
-fn before(doc: DocKind) -> Option<DocKind> {
-    match doc {
-        DocKind::Requirements => None,
-        DocKind::Design => Some(DocKind::Requirements),
-        DocKind::Tasks => Some(DocKind::Design),
+/// R8.6, R3.3: Design needs Requirements; Tasks and a Spec's test cases need Design.
+fn before(item: &Item, doc: DocKind) -> Option<DocKind> {
+    match (doc, item.ty) {
+        (DocKind::Requirements, _) | (DocKind::TestCases, ItemType::Task | ItemType::Spike) => None,
+        (DocKind::Design, _) => Some(DocKind::Requirements),
+        (DocKind::TestCases | DocKind::Tasks, _) => Some(DocKind::Design),
     }
 }
 
