@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '49ddcd61f52150744a7f6dfdbe74370b2d1d9ea19ec7723b74eaade03f6e4c5d',
+  'src/pernix/skills/pernix/SKILL.src.md': '1486f92231fd67ffe9cbcf6d97049f15c096a5091ab97bf2750dc714d4439b1b',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -355,7 +355,7 @@ test('foreman state file is foreman.md only', () => {
   assert.ok(fmPaths.length >= 3)
   for (const p of fmPaths) assert.equal(p, '.pernix-foreman/foreman.md')
   const own = new Set(['SKILL.md', 'resume.md'])
-  const spec = /^(?:<dir>\/)?(?:requirements|design|tasks)\.md$/
+  const spec = /^(?:<dir>\/|templates\/)?(?:requirements|design|test-cases|tasks)\.md$/
   for (const [k, md] of Object.entries(MANUALS)) {
     for (const [q] of md.matchAll(/(?:<skill dir>\/)?[\w./<>-]*\.md\b/g)) {
       const p = q.replace(/^<skill dir>\//, '')
@@ -446,8 +446,8 @@ test('coordinator doc review and submit', () => {
 test('changes requested and materialize', () => {
   const watch = section(C, 'Watch lines')
   has(watch.match(/^- `changes-requested`.*$/m)[0], "`read:` command (`pernix item notes <id> <file>`)", 'verbatim to A')
-  has(watch.match(/^- `doc`.*$/m)[0], '`tasks` approved -> commit its frontmatter approval too, then `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>`')
-  has(section(C, 'Spec phases'), 'On approval of `tasks`: `pernix item move <id> --to in-progress`', 'then `pernix spec materialize <id>`')
+  has(watch.match(/^- `doc`.*$/m)[0], '`tasks` and `test-cases` approved -> commit the frontmatter approval, and once every required doc is approved, `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>`')
+  has(section(C, 'Spec phases'), 'On approval of the last required doc (`tasks`, `test-cases`): `pernix item move <id> --to in-progress`', 'then `pernix spec materialize <id>`')
 })
 
 test('no gate commands', () => {
@@ -533,7 +533,7 @@ test('fresh worktree and cli only', () => {
 // ---- R9
 
 test('coordinator role', () => {
-  has(section(C, 'Role'), 'you coordinate and delegate', 'For a Spec, the architect (A) writes', 'one terminal reused across the three doc phases', 'Workers write code', 'You never write code, docs or specs yourself.')
+  has(section(C, 'Role'), 'you coordinate and delegate', 'For a Spec, the architect (A) writes', 'one terminal reused across those doc phases', 'a case author writes `test-cases.md`', 'Workers write code', 'You never write code, docs or specs yourself.')
 })
 
 test('coordinator start', () => {
@@ -544,7 +544,7 @@ test('coordinator start', () => {
 
 test('architect phases', () => {
   const phases = section(C, 'Spec phases')
-  has(phases, '`requirements`, `design`, `dag`', 'orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\')" --json',
+  has(phases, '`requirements`, `design`, `test-cases`, `dag`', '`test-cases` and `dag` run in parallel (both need only Design)', 'QA skipped on the item -> no `test-cases` phase', 'orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\')" --json',
     'orca orchestration worker-start --task <t> --worktree current --agent claude --keep-open --json', 'orca orchestration worker-start --task <t> --terminal <a_handle> --json')
 })
 
@@ -598,7 +598,8 @@ test('branch push and code review move', () => {
 
 test('review and qa agents', () => {
   has(section(C, 'Closeout'), 'names the `pernix-review` skill, then `pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`', 'Never you, never a worker that implemented the item.',
-    '`pernix qa cases`', '`pernix qa case-review`', '`pernix qa run`', '`pernix qa waive`', 'then back through Code Review')
+    '`pernix qa run`', '`pernix qa waive`', 'then back through Code Review')
+  assert.doesNotMatch(C, /pernix qa (cases|case-review)/)
 })
 
 test('pr and end', () => {
@@ -886,27 +887,29 @@ test('reviewer and QA agents move the item', () => {
   const close = section(C, 'Closeout')
   inOrder(close, 'names the `pernix-review` skill', '`pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`', '`pernix item move <id> --to qa`',
     '`pernix item move <id> --to pr --pr <n>` when QA is skipped', '`changes-requested` -> `pernix item move <id> --to in-progress`')
-  inOrder(close, 'a case author', '`pernix qa cases`', 'a second QA agent', '`pernix qa case-review`', '`pernix qa run`', '`pernix qa waive`', '`pernix item move <id> --to pr --pr <n>`',
+  inOrder(close, 'one QA agent, never the case author', 'approved `test-cases` doc', '`pernix qa run`', '`pernix qa waive`', '`--case TC<n>=...`', '`pernix item move <id> --to pr --pr <n>`',
     '`fail:code` -> `pernix item move <id> --to in-progress`')
   inOrder(close, '`gh pr create`', '`pernix item move <id> --to code-review`')
 })
 
-// G4: a case-review changes-requested keeps phase Cases and a fail:case run resets to it; the case author is refused next.
-test('QA still in phase cases gets a new case author, then a second agent', () => {
+// R5.4: a fail:case run sends the test-cases doc back; a new version, then a new QA agent.
+test('fail:case gets a new test-cases version, then a new QA agent', () => {
   const qa = RULES_SRC('qa.rs')
-  assert.match(qa, /if verdict == Verdict::Pass \{\s*item\.qa\.phase = QaPhase::Execution;/)
-  assert.match(qa, /\} else if case \{\s*qa\.phase = QaPhase::Cases;/)
-  assert.match(qa, /independent\(item, by, false, Action::RecordQaCases\)/)
-  for (const a of ['RecordCaseReview', 'RecordRun']) assert.match(qa, new RegExp(`independent\\(item, by, true, Action::${a}\\)`))
-  assert.match(RULES_SRC('review.rs'), /if vs_author && item\.qa\.case_author\.is_some_and\(is_me\)/)
-  assert.match(read('crates/pernix-model/src/qa.rs'), /rename_all = "kebab-case"\)\]\s*pub enum QaPhase \{\s*#\[default\]\s*Cases,/)
+  assert.match(qa, /if case && !legacy \{[\s\S]*?send_back\(item, DocKind::TestCases, current, st\);/)
+  assert.match(qa, /independent\(item, by, true, Action::RecordRun\)/)
   const step7 = section(C, 'Closeout').match(/^7\. .*$/m)?.[0] ?? ''
-  inOrder(step7, 'Item still in QA with `qa.phase` `cases`', 'a new case-author task', '`pernix qa cases`', 'findings verbatim', 'then a second-agent task as in step 6')
+  inOrder(step7, 'Item still in QA after a `fail:case` run', 'a new version via the case author', 'findings verbatim', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'a new QA agent as in step 6')
+  assert.doesNotMatch(section(C, 'Closeout'), /case-review|qa\.phase/)
+})
+
+test('task case author runs in parallel with the worker', () => {
+  inOrder(section(C, 'Task'), 'QA declared yes', 'start a case author in parallel with the worker', 'never the worker and never you', 'the item description verbatim, the QA declaration',
+    '`<skill dir>/templates/test-cases.md`', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'QA declared no: no case author')
 })
 
 test('in progress before materialize', () => {
   inOrder(section(C, 'Watch lines').match(/^- `doc`.*$/m)[0], '`pernix item move <id> --to in-progress`', '`pernix spec materialize <id>`')
-  inOrder(section(C, 'Spec phases'), 'On approval of `tasks`: `pernix item move <id> --to in-progress`', '`pernix spec materialize <id>`')
+  inOrder(section(C, 'Spec phases'), 'On approval of the last required doc (`tasks`, `test-cases`): `pernix item move <id> --to in-progress`', '`pernix spec materialize <id>`')
 })
 
 test('rm-worktree from the item repo, one fate per open record', () => {
@@ -970,7 +973,7 @@ test('merged Pr item with cleanup done and no open assignment reaches Done', () 
 })
 
 test('tasks approval commits the frontmatter; no doc phase after tasks', () => {
-  has(section(C, 'Spec phases'), 'then dispatch the next phase. After `tasks` no doc phase follows: implementation starts (below), so `tasks.md` never stays `pending-review`.')
+  has(section(C, 'Spec phases'), 'then dispatch the next phase. After `tasks` and `test-cases` no doc phase follows: implementation starts (below), so neither stays `pending-review`.')
 })
 
 test('merge confirm copy matches Needs: checks are green', () => {
@@ -997,7 +1000,7 @@ test('gates survive compaction, repo changes go through items', () => {
 
 test('board is the source of doc approval', () => {
   // PF28: committed docs kept pending-review frontmatter after board approval.
-  has(section(C, 'Watch lines'), "- `doc`: approved -> commit the doc's frontmatter approval, then dispatch the next phase to A (`## Spec phases`);")
+  has(section(C, 'Watch lines'), "- `doc`: approved -> commit the doc's frontmatter approval, then dispatch the next phase (`## Spec phases`);")
   has(section(C, 'Spec phases'), 'The board is the source of doc approval, never the doc\'s frontmatter `status`. On a `doc` approved line, set the doc\'s frontmatter `status` to `approved` and `approvedAt` (ISO 8601 UTC) on the spec branch and commit it, then dispatch the next phase.')
 })
 
@@ -1128,8 +1131,6 @@ const GUARDS = {
   'spec event <x> verify-done': { file: 'dag.rs', who: /pub const DAG_BY: [^\n]*/, stage: /if item\.status != Status::(\w+) \{\s*return Err\(RuleError::WrongStage/ },
   'spec event <x> override': { file: 'dag.rs', who: /pub const OVERRIDE_BY: [^\n]*/, stage: /if item\.status != Status::(\w+) \{\s*return Err\(RuleError::WrongStage/ },
   'review record': { file: 'review.rs', who: /independent\(item, by, false, Action::RecordReview\)/, grants: ['RV', 'QA', 'FM'], stage: /\.filter\(\|_\| item\.status == Status::(\w+)\)/ },
-  'qa cases': { file: 'qa.rs', who: /independent\(item, by, false, Action::RecordQaCases\)/, grants: ['RV', 'QA', 'FM'] },
-  'qa case-review': { file: 'qa.rs', who: /independent\(item, by, true, Action::RecordCaseReview\)/, grants: ['QA', 'FM'], stage: /let in_qa = item\.status == Status::(\w+);/ },
   'qa run': { file: 'qa.rs', who: /independent\(item, by, true, Action::RecordRun\)/, grants: ['QA', 'FM'], stage: /let in_qa = item\.status == Status::(\w+);/ },
   'qa waive': { file: 'qa.rs', who: /C::WaiveCase \{[\s\S]*?let allowed = [^\n]*/, stage: /let in_qa = item\.status == Status::(\w+);/ },
   'thread open': { file: 'threads.rs', who: /C::OpenThread\(p\) => \{[\s\S]*?Plan::Open/, grants: ['FM', 'AS', 'RV', 'QA'], none: /Role::/ },
@@ -1204,6 +1205,8 @@ const ROLE_TABLE = [
   ['C', '!AS', 'project context rm', '-'],
   ['C', 'AS', 'doc upload <x> <x> <x>', 'specifying'],
   ['C', 'AS', 'doc submit <x> <x>', 'specifying'],
+  ['C', 'AS', 'doc upload <x> test-cases <x>', 'in-progress'],
+  ['C', 'AS', 'doc submit <x> test-cases', 'qa'],
   ['C', 'AS', 'item move <x> --to in-progress', 'specifying'],
   ['C', 'AS', 'spec materialize <x>', 'in-progress'],
   ['C', 'AS', 'spec event <x> impl-done --coord <x> --sha <x>', 'in-progress'],
@@ -1223,8 +1226,6 @@ const ROLE_TABLE = [
   ['C', 'RV', 'item move <x> --to pr --pr <x>', 'code-review'],
   ['C', 'RV', 'item move <x> --to in-progress', 'code-review'],
   // QA agent briefs: the case author, then a second agent for the review, run, waivers and the move
-  ['C', 'QA', 'qa cases', 'qa'],
-  ['C', 'QA', 'qa case-review', 'qa'],
   ['C', 'QA', 'qa run', 'qa'],
   ['C', 'QA', 'qa waive', 'qa'],
   ['C', 'QA', 'item move <x> --to pr --pr <x>', 'qa'],

@@ -9,25 +9,18 @@ import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { DocHead, KINDS } from "./DocHead";
-import { defaultDoc } from "./model";
+import { before, defaultDoc, kindsOf } from "./model";
 import { useRendered } from "./rendered";
-import {
-  afterBody,
-  afterTitle,
-  LOAD_FAILED,
-  NO_DOCS,
-  NO_REQUIREMENTS,
-  openDoc,
-  TO_OVERVIEW,
-} from "./text";
+import { afterBody, afterTitle, LOAD_FAILED, NO_DOCS, noDoc, openDoc, TO_OVERVIEW } from "./text";
 
 export function DocsTab({ view, set, fresh }: PartProps) {
   const { url } = useRoute();
   const mobile = useMobile();
   const base = `/items/${view.id}`;
   const q = new URLSearchParams(url.split("?")[1] ?? "").get("doc");
-  const known = KINDS.includes(q as DocKind);
-  const doc = known ? (q as DocKind) : view.docs ? defaultDoc(view.docs) : "requirements";
+  const kinds = kindsOf(view);
+  const known = kinds.includes(q as DocKind);
+  const doc = known ? (q as DocKind) : defaultDoc(view);
   useEffect(() => {
     if (q !== null && !known) navigate(`${base}/docs`, { replace: true });
   }, [q, known, base]);
@@ -38,11 +31,12 @@ export function DocsTab({ view, set, fresh }: PartProps) {
     requestAnimationFrame(() => setTimeout(() => performance.mark("pernix:docs-paint"), 0));
   }, []);
   const i = KINDS.indexOf(doc);
-  const current = view.docs?.[i].current ?? null;
+  const current = view.docs?.[i]?.current ?? null;
   const body = useRendered(view.id, current);
   const size = mobile ? "mobile" : "page";
 
-  if (!view.docs)
+  // A Task without QA declared yes holds no docs (R3.1).
+  if (!view.docs || kinds.length === 0)
     return (
       <section class="px-docs" aria-label="Docs">
         <EmptyState
@@ -58,7 +52,7 @@ export function DocsTab({ view, set, fresh }: PartProps) {
     );
 
   const missing = view.docs[i].gate === "missing";
-  const prev = KINDS[i - 1];
+  const prev = before(view, doc);
   const open = (e: MouseEvent) => {
     if (mobile || !current) return;
     if ((e.target as Element).closest("a") || getSelection()?.toString()) return;
@@ -84,7 +78,7 @@ export function DocsTab({ view, set, fresh }: PartProps) {
             {afterBody(doc, prev, view.agent ?? "The agent")}
           </EmptyState>
         ) : (
-          <EmptyState title={NO_REQUIREMENTS} size={size} />
+          <EmptyState title={noDoc(doc)} size={size} />
         )
       ) : body.state === "ok" ? (
         // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: desktop pointer shortcut; Request changes and the record link reach the same view.

@@ -74,6 +74,8 @@ export function docLabel(d: DocKind): string {
       return "Requirements";
     case "design":
       return "Design";
+    case "test-cases":
+      return "Test cases";
     case "tasks":
       return "Tasks";
     default:

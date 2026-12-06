@@ -92,7 +92,7 @@ describe("Card", () => {
   test("cardName order contains visible text", () => {
     const e = entry("it_0000000004", {
       type: "spec",
-      gates: ["approved", "pending-review", "missing"],
+      gates: ["approved", "pending-review", "missing", "missing"],
       status: "specifying",
       flags: [flag("waiting-human", 40), flag("attention", 0)],
       assignee: { agent: { agent: "codex", model: "opus-5.5", handle: "h" } },
@@ -120,7 +120,7 @@ describe("Card", () => {
       "Waiting on you",
       "40m",
       "codex · opus-5.5",
-      "Requirements Approved, Design Pending review, Tasks Missing",
+      "Requirements Approved, Design Pending review, Test cases Missing, Tasks Missing",
     ]);
     let at = 0;
     for (const t of visible) {
@@ -141,12 +141,16 @@ describe("Card", () => {
     expect(agent("codex")).toContain(">codex · opus-5.5<");
   });
 
-  test("Spec shows R D T pips; Task none", () => {
-    const h = card(entry("s", { type: "spec", gates: ["approved", "pending-review", "missing"] }));
+  test("Spec shows R D C T pips; Task none", () => {
+    const h = card(
+      entry("s", { type: "spec", gates: ["approved", "pending-review", "missing", "draft"] }),
+    );
     expect(h).toContain("px-pip--approved");
     expect(h).toContain("px-pip--pending-review");
     expect(h).toContain("px-pip--missing");
-    expect(h).toContain('aria-label="Requirements Approved, Design Pending review, Tasks Missing"');
+    expect(h).toContain(
+      'aria-label="Requirements Approved, Design Pending review, Test cases Missing, Tasks Draft"',
+    );
     expect(card(entry("o"))).not.toContain("px-pips");
   });
 

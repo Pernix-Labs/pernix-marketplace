@@ -125,7 +125,7 @@ fn note_view() -> NoteView<'static> {
 fn item_view<'a>(
     op: &'a Op,
     err: &'a RuleError,
-    docs: &'a [DocState; 3],
+    docs: &'a [DocState; 4],
     cases: &'a [CaseResult],
 ) -> ItemView<'a> {
     let moves = std::array::from_fn(|i| MoveView {
@@ -511,7 +511,7 @@ fn watch_lines() {
 fn item_board_events() {
     let op = op();
     let err = rule_error();
-    let docs: [DocState; 3] = [
+    let docs: [DocState; 4] = [
         DocState {
             gate: DocGate::Approved,
             current: Some(att()),
@@ -524,8 +524,13 @@ fn item_board_events() {
                 hash: hash(),
             }),
             changes_on: None,
+            cases: None,
         },
         DocState::default(),
+        DocState {
+            cases: Some(Box::new(["TC1".into(), TRICKY.into()])),
+            ..DocState::default()
+        },
         DocState::default(),
     ];
     let cases = [CaseResult {
@@ -604,7 +609,12 @@ fn item_board_events() {
         repo: "r",
         project: "p",
         login: "octo",
-        gates: Some([DocGate::Draft, DocGate::Missing, DocGate::ChangesRequested]),
+        gates: Some([
+            DocGate::Draft,
+            DocGate::Missing,
+            DocGate::Approved,
+            DocGate::ChangesRequested,
+        ]),
         seal: SealView::Match,
         flags: flags(),
         writable: true,
@@ -1218,7 +1228,7 @@ fn has<T: serde::Serialize>(v: &T, parts: &[&str]) {
 fn api_gaps_2_wire_fields() {
     let op = op();
     let err = rule_error();
-    let docs: [DocState; 3] = Default::default();
+    let docs: [DocState; 4] = Default::default();
     let mut v = item_view(&op, &err, &docs, &[]);
     has(
         &v,
@@ -1329,21 +1339,28 @@ fn api_gaps_2_model_fields() {
     absent(&review(None), &["findings"]);
     roundtrip!(CommandKind, review(None));
     roundtrip!(CommandKind, review(Some(u16::MAX)));
-    let case = |cases| CommandKind::RecordCaseReview {
-        report: report.clone(),
-        verdict: Verdict::ChangesRequested,
+    let upload = |cases| CommandKind::UploadDoc {
+        doc: DocKind::TestCases,
+        file: report.clone(),
         cases,
     };
-    absent(&case(None), &["cases"]);
-    roundtrip!(CommandKind, case(None));
+    absent(&upload(None), &["cases"]);
+    roundtrip!(CommandKind, upload(None));
     roundtrip!(
         CommandKind,
-        case(Some(Box::new([CaseReview {
-            case: "docs/test-cases/a.md".into(),
-            verdict: Verdict::ChangesRequested,
-            note: Some(TRICKY.into()),
-        }])))
+        upload(Some(Box::new(["TC1".into(), TRICKY.into()])))
     );
+    assert_eq!(
+        serde_json::to_value(DocKind::TestCases).unwrap(),
+        "test-cases"
+    );
+    absent(&DocState::default(), &["cases"]);
+    for body in [
+        r#"{"kind":"record-qa-cases","file":{}}"#,
+        r#"{"kind":"record-case-review"}"#,
+    ] {
+        assert!(serde_json::from_str::<CommandKind>(body).is_err(), "{body}");
+    }
 
     let thread = Thread {
         id: ThreadId::from_raw([3, 3, 3, 3, 3]),
@@ -1842,7 +1859,7 @@ fn old_auto_approve_bodies_decode() {
     for (body, set) in [
         (
             r#"{"kind":"set-auto-approve","set":["requirements","design","tasks"]}"#,
-            Some(DocSet::ALL),
+            Some(DocSet::LEGACY_ALL),
         ),
         (r#"{"kind":"set-auto-approve","set":["design"]}"#, Some(one)),
         (
@@ -1999,12 +2016,13 @@ fn project_store_old_bodies_decode() {
     let s: SystemStatus<'_> = serde_json::from_str(&status).unwrap();
     assert_eq!(serde_json::to_string(&s).unwrap(), status);
     let (op, err, cases) = (op(), rule_error(), []);
-    let docs: [DocState; 3] = std::array::from_fn(|_| DocState {
+    let docs: [DocState; 4] = std::array::from_fn(|_| DocState {
         gate: DocGate::Missing,
         current: None,
         submitted_at: None,
         approval: None,
         changes_on: None,
+        cases: None,
     });
     let item = serde_json::to_value(item_view(&op, &err, &docs, &cases)).unwrap();
     assert!(item["assignments"][0].get("pushedAt").is_none(), "{item}");
@@ -2429,6 +2447,23 @@ fn types_spike_qa_wire() {
         roundtrip!(RuleError, RuleError::TaskOnly { action: a });
     }
     roundtrip!(RuleError, RuleError::QaByDeclaration);
+    for e in [
+        RuleError::CasesInvalid { line: 7 },
+        RuleError::CaseMismatch {
+            case: TRICKY.into(),
+        },
+        RuleError::NoTestCases,
+        RuleError::DocNotAllowed {
+            doc: DocKind::Design,
+        },
+    ] {
+        roundtrip!(RuleError, e);
+    }
+    assert_eq!(
+        serde_json::to_string(&DocSet::ALL).unwrap(),
+        r#"["requirements","design","test-cases","tasks"]"#
+    );
+    assert_eq!(DocSet::LEGACY_ALL, DocSet::ALL.without(DocKind::TestCases));
     roundtrip!(Field, Field::NeedsQa);
     assert_eq!(serde_json::to_value(Field::NeedsQa).unwrap(), "needs-qa");
     roundtrip!(FlagReason, FlagReason::SpikeReview);
@@ -2453,7 +2488,7 @@ fn types_spike_qa_wire() {
 
     let op = op();
     let err = rule_error();
-    let docs: [DocState; 3] = Default::default();
+    let docs: [DocState; 4] = Default::default();
     let v = item_view(&op, &err, &docs, &[]);
     absent(&v, &["needsQa", "spike"]);
     roundtrip!(

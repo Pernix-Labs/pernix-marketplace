@@ -49,8 +49,8 @@ test.each<FlagKind>([
   expect(html).toContain('<span class="px-flag__age">3h</span>');
 });
 
-test("DocPips draws R D T from data-i with each gate", () => {
-  const gates: [DocGate, DocGate, DocGate] = ["approved", "pending-review", "missing"];
+test("DocPips draws R D C T from data-i with each gate", () => {
+  const gates: DocGate[] = ["approved", "pending-review", "missing", "draft"];
   const html = renderToString(<DocPips gates={gates} label="Design waits on you" />);
   expect(html).toContain('aria-label="Design waits on you"');
   expect(html).toContain(
@@ -60,7 +60,10 @@ test("DocPips draws R D T from data-i with each gate", () => {
     '<span class="px-pip px-pip--pending-review" data-i="D" aria-hidden="true"></span>',
   );
   expect(html).toContain(
-    '<span class="px-pip px-pip--missing" data-i="T" aria-hidden="true"></span>',
+    '<span class="px-pip px-pip--missing" data-i="C" aria-hidden="true"></span>',
+  );
+  expect(html).toContain(
+    '<span class="px-pip px-pip--draft" data-i="T" aria-hidden="true"></span>',
   );
 });
 

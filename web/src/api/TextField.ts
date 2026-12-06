@@ -3,4 +3,4 @@
 /**
  * Text field a validator checks. Named in every `TextError`.
  */
-export type TextField = "title" | "reason" | "quote" | "body" | "branch" | "worktree-path" | "qa-case-path" | "file-name" | "handle" | "agent-name" | "model-name" | "dispatch-id" | "task-id" | "repo-key" | "project-key" | "idem-key" | "git-sha" | "content-hash";
+export type TextField = "title" | "reason" | "quote" | "body" | "branch" | "worktree-path" | "file-name" | "handle" | "agent-name" | "model-name" | "dispatch-id" | "task-id" | "repo-key" | "project-key" | "idem-key" | "git-sha" | "content-hash";

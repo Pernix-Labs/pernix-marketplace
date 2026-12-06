@@ -101,7 +101,9 @@ fn pinned_fingerprints() {
     assert_eq!(create(Some(false)), PIN_CREATE_AM_OFF);
     // auto-approve-default C2: `Some(set)` keeps the old set byte, `None` (Use default) is u8::MAX.
     let aa = |set| fingerprint(&CommandKind::SetAutoApprove { set });
-    assert_eq!(aa(Some(DocSet::ALL)), PIN_AA_ALL);
+    // P2: the pinned set is the three pre-test-cases docs; their bits did not move.
+    assert_eq!(aa(Some(DocSet::LEGACY_ALL)), PIN_AA_ALL);
+    assert_ne!(aa(Some(DocSet::ALL)), PIN_AA_ALL);
     assert_eq!(aa(Some(DocSet::NONE)), PIN_AA_NONE);
     assert_eq!(aa(None), PIN_AA_UNSET);
 }

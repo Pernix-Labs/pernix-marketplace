@@ -17,7 +17,6 @@ pub enum TextField {
     Body,
     Branch,
     WorktreePath,
-    QaCasePath,
     FileName,
     Handle,
     AgentName,
@@ -242,22 +241,6 @@ pub fn check_branch(s: &str) -> Result<&str, TextError> {
 /// Worktree path: 1-1024 B.
 pub fn check_worktree_path(s: &str) -> Result<&str, TextError> {
     bytes_in(TextField::WorktreePath, s, 1, 1024).map(|()| s)
-}
-
-/// QA case path: relative, `/` only, no `..` segment, under
-/// `docs/test-cases/product/` or `docs/test-cases/feature/` (R10.2).
-pub fn check_qa_case_path(s: &str) -> Result<&str, TextError> {
-    let rest = s
-        .strip_prefix("docs/test-cases/product/")
-        .or_else(|| s.strip_prefix("docs/test-cases/feature/"));
-    match rest {
-        Some(r) if !r.is_empty() && !r.contains('\\') && !r.split('/').any(|seg| seg == "..") => {
-            Ok(s)
-        }
-        _ => Err(TextError::Shape {
-            field: TextField::QaCasePath,
-        }),
-    }
 }
 
 /// Context pointer path (project-store R3.3): 1-4096 B, repo-relative, no `..`, `\\`, drive
@@ -688,25 +671,6 @@ mod tests {
         for bad in ["a b", "a..b", "-a", "a/", "a.lock", "a\tb"] {
             assert_eq!(check_branch(bad), Err(Shape { field: f }), "{bad}");
         }
-    }
-
-    #[test]
-    fn qa_case_path() {
-        let f = TextField::QaCasePath;
-        assert!(check_qa_case_path("docs/test-cases/product/login.md").is_ok());
-        assert!(check_qa_case_path("docs/test-cases/feature/a/b.md").is_ok());
-        for bad in [
-            "docs/test-cases/product/",
-            "/docs/test-cases/product/a.md",
-            "docs/test-cases/other/a.md",
-            "docs/test-cases/feature/../x.md",
-            "docs/test-cases/feature/a/../../x.md",
-            "docs/test-cases/feature/a\\b.md",
-            "docs\\test-cases\\feature\\a.md",
-        ] {
-            assert_eq!(check_qa_case_path(bad), Err(Shape { field: f }), "{bad}");
-        }
-        assert!(check_qa_case_path("docs/test-cases/feature/a..b.md").is_ok());
     }
 
     #[test]

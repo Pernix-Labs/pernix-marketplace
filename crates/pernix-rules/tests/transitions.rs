@@ -304,7 +304,9 @@ fn spec_defaults_auto_approve_all_and_auto_merge_off() {
         &ctx(&board),
     )
     .unwrap();
-    assert!(one.docs.is_none());
+    // R3.1: a Task holds its test-cases slot from create.
+    assert_eq!(one.docs, Some(Box::default()));
+    assert_eq!(one.auto_approve, None);
     assert_eq!(
         one.id,
         pernix_model::ItemId::from_raw([0x10, 0x11, 0x12, 0x13, 0x14])
@@ -677,19 +679,22 @@ fn create_explicit_records_event() {
 }
 
 /// auto-approve-default R1.1: no value stores unset (resolving to the default); an explicit set
-/// or `[]` is stored as given; a One-Off always stores `[]`.
+/// or `[]` is stored as given; a Task likewise with test cases only (R3.6); a Spike stores `[]`.
 #[test]
 fn create_unset_or_explicit_auto_approve() {
     use pernix_model::{DocKind, DocSet};
     let board = VecBoard::default();
     let one = Some(DocSet::NONE.with(DocKind::Design));
+    let tc = Some(DocSet::NONE.with(DocKind::TestCases));
     for (ty, given, want) in [
         (ItemType::Spec, None, None),
         (ItemType::Spec, Some(DocSet::NONE), Some(DocSet::NONE)),
         (ItemType::Spec, one, one),
         (ItemType::Spec, Some(DocSet::ALL), Some(DocSet::ALL)),
-        (ItemType::Task, None, Some(DocSet::NONE)),
-        (ItemType::Task, Some(DocSet::ALL), Some(DocSet::NONE)),
+        (ItemType::Task, None, None),
+        (ItemType::Task, Some(DocSet::NONE), Some(DocSet::NONE)),
+        (ItemType::Task, tc, tc),
+        (ItemType::Spike, None, Some(DocSet::NONE)),
     ] {
         let mut c = create_args(ty, Status::Draft);
         c.auto_approve = given;
@@ -705,6 +710,23 @@ fn create_unset_or_explicit_auto_approve() {
     .unwrap();
     assert_eq!(item.auto_approve_resolved(true), DocSet::ALL);
     assert_eq!(item.auto_approve_resolved(false), DocSet::NONE);
+    // R3.6: a Task's own set holds test cases only.
+    for ty_set in [one, Some(DocSet::ALL)] {
+        let mut c = create_args(ItemType::Task, Status::Draft);
+        c.auto_approve = ty_set;
+        assert!(matches!(
+            create(c, key("c1"), &H, &ctx(&board)),
+            Err(RuleError::DocNotAllowed { .. })
+        ));
+    }
+    let task = create(
+        create_args(ItemType::Task, Status::Draft),
+        key("c1"),
+        &H,
+        &ctx(&board),
+    )
+    .unwrap();
+    assert_eq!(Some(task.auto_approve_resolved(true)), tc);
 }
 
 /// auto-approve-default D4: an explicit Spec set records `auto-approve` from unset after
@@ -731,10 +753,18 @@ fn create_explicit_auto_approve_records_event() {
         );
         assert_eq!((&h[2].key, h[2].fingerprint), (&h[0].key, h[0].fingerprint));
     }
+    // R3.6: a Task's explicit set records the same event.
+    let tc = DocSet::NONE.with(DocKind::TestCases);
     let mut one = create_args(ItemType::Task, Status::Draft);
-    one.auto_approve = Some(DocSet::ALL);
+    one.auto_approve = Some(tc);
     let item = create(one, key("c1"), &H, &ctx(&board)).unwrap();
-    assert_eq!(item.history.len(), 1, "One-Off ignores the value");
+    assert_eq!(
+        item.history.as_slice()[1].op,
+        Op::AutoApprove {
+            from: None,
+            to: Some(tc)
+        }
+    );
 }
 
 /// Explicit Auto values a Spec create may carry: (Auto Approve, Auto Merge, refused action).
@@ -790,20 +820,16 @@ fn create_explicit_values_human_only() {
             ),
             "SYS {values:?}"
         );
-        // One-Off ignores an explicit Auto Approve for every actor allowed to create; an
-        // explicit Auto Merge is H only and stored, as for a Spec (R9.4).
-        let none = Some(pernix_model::DocSet::NONE);
-        if action == Action::SetAutoMerge {
+        // A Task's explicit Auto Approve (test cases or none) and Auto Merge are H only and
+        // stored, as for a Spec (R3.6, R9.4).
+        if action == Action::SetAutoMerge || values.0 == Some(pernix_model::DocSet::NONE) {
             let one = create_with(ItemType::Task, Status::Draft, values, &H, &board).unwrap();
-            assert_eq!((one.auto_approve, one.auto_merge), (none, values.1));
+            assert_eq!((one.auto_approve, one.auto_merge), values);
             assert_eq!(
                 create_with(ItemType::Task, Status::Draft, values, &ag(), &board).err(),
                 Some(RuleError::HumanOnly { action }),
-                "One-Off AG {values:?}"
+                "Task AG {values:?}"
             );
-        } else {
-            let one = create_with(ItemType::Task, Status::Draft, values, &ag(), &board).unwrap();
-            assert_eq!((one.auto_approve, one.auto_merge), (none, None));
         }
     }
     for actor in [H, ag(), fm()] {
@@ -848,14 +874,15 @@ fn fm_create_without_values_stores_unset() {
     }
 }
 
-/// R6.2: a One-Off with no skips and no docs walks the full board unchanged.
+/// R6.2, R5: a Task with QA and its approved test cases walks the full board; the run names
+/// the approved case ids.
 #[test]
-fn one_off_walk_without_docs() {
+fn task_walk_with_test_cases() {
     use pernix_model::*;
     use pernix_rules::Ctx;
 
     let mut it = fixture(ItemType::Task, Status::Planned);
-    assert_eq!((it.skips, it.docs.is_some()), (Skips::NONE, false));
+    assert_eq!((it.skips, it.docs.is_some()), (Skips::NONE, true));
     let b = VecBoard::of(&[&it]);
     // Fresh entropy per step keeps attachment ids distinct.
     let mut n = 0u8;
@@ -878,7 +905,7 @@ fn one_off_walk_without_docs() {
         hash: ContentHash([1; 32]),
         lines: Some(3),
     };
-    let case = "docs/test-cases/feature/a.md";
+    let case = "TC1";
 
     // T5: FM starts the item with AS as assignee.
     step(&mut it, CommandKind::Start(start_args()), &fm()).unwrap();
@@ -908,17 +935,6 @@ fn one_off_walk_without_docs() {
     step(&mut it, mv(Status::Qa), &rv()).unwrap();
     assert_eq!(it.status, Status::Qa);
 
-    let cases = CommandKind::RecordQaCases {
-        file: md(),
-        paths: Box::new([case.into()]),
-    };
-    step(&mut it, cases, &ag()).unwrap();
-    let case_review = CommandKind::RecordCaseReview {
-        report: md(),
-        verdict: Verdict::Pass,
-        cases: None,
-    };
-    step(&mut it, case_review, &rv()).unwrap();
     let run = CommandKind::RecordRun {
         report: md(),
         head: sha(2),
@@ -945,6 +961,6 @@ fn one_off_walk_without_docs() {
     step(&mut it, mv(Status::Done), &fm()).unwrap();
     assert_eq!(
         (it.status, it.outcome, it.docs.is_some()),
-        (Status::Done, Some(Outcome::Merged), false)
+        (Status::Done, Some(Outcome::Merged), true)
     );
 }

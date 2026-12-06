@@ -818,8 +818,10 @@ fn t11_qa_to_code_review() {
 fn t12_qa_forward() {
     let b = no_board();
     let to = Status::Pr;
+    // Q4: a legacy item (recorded cases, test cases not approved) keeps the case review check.
     let mut i = one(Status::Qa);
     i.qa.case_review = None;
+    i.docs.as_mut().unwrap()[DocKind::TestCases as usize] = DocState::default();
     expect_pre(
         &mut i,
         &qa(),
@@ -828,6 +830,22 @@ fn t12_qa_forward() {
         RowId::T12,
         Pre::CasesReviewedPass,
         PreFailure::CasesNotReviewed,
+    );
+    // R5.5: a new item needs its test cases approved instead.
+    let mut i = one(Status::Qa);
+    i.qa.cases = None;
+    i.qa.case_review = None;
+    unapprove(&mut i, DocKind::TestCases);
+    expect_pre(
+        &mut i,
+        &qa(),
+        mv(to),
+        &b,
+        RowId::T12,
+        Pre::DocsApproved,
+        PreFailure::DocNotApproved {
+            doc: DocKind::TestCases,
+        },
     );
     let mut i = one(Status::Qa);
     i.qa.runs.last_mut().unwrap().head = sha(1);
@@ -842,7 +860,7 @@ fn t12_qa_forward() {
     );
     let mut i = one(Status::Qa);
     i.qa.runs.last_mut().unwrap().cases = Box::new([CaseResult {
-        case: "docs/test-cases/feature/a.md".into(),
+        case: "TC1".into(),
         outcome: CaseOutcome::Blocked,
         waiver: None,
     }]);
@@ -856,7 +874,7 @@ fn t12_qa_forward() {
         PreFailure::CaseNotPassed,
     );
     i.qa.runs.last_mut().unwrap().cases = Box::new([CaseResult {
-        case: "docs/test-cases/feature/a.md".into(),
+        case: "TC1".into(),
         outcome: CaseOutcome::Fail(FailClass::Env),
         waiver: Some(Waiver {
             reason: "flaky env".into(),
@@ -1295,5 +1313,55 @@ fn t7_spec_needs_dag_complete() {
     match apply(&mut i, cmd("k1", mv(to)), &as_(), &ctx(&b)) {
         Err(RuleError::Preconditions(r)) => assert!(!r.checked.contains(Pre::DagComplete)),
         other => panic!("{other:?}"),
+    }
+}
+
+/// R3.3, R3.4, R3.5, R5.2: `DocsApproved` covers test cases on a Spec unless QA is skipped,
+/// and on a Task only with QA declared yes.
+#[test]
+fn required_docs_per_type_and_qa() {
+    let b = no_board();
+    let tc = PreFailure::DocNotApproved {
+        doc: DocKind::TestCases,
+    };
+    let mut s = spec(Status::Specifying);
+    unapprove(&mut s, DocKind::TestCases);
+    expect_pre(
+        &mut s.clone(),
+        &fm(),
+        mv(Status::InProgress),
+        &b,
+        RowId::T6,
+        Pre::DocsApproved,
+        tc,
+    );
+    s.skips = s.skips.with(Stage::Qa);
+    apply(&mut s, cmd("k1", mv(Status::InProgress)), &fm(), &ctx(&b)).unwrap();
+
+    for (from, row, actor, to, no_qa) in [
+        (
+            Status::InProgress,
+            RowId::T7,
+            as_(),
+            Status::CodeReview,
+            Status::CodeReview,
+        ),
+        (Status::CodeReview, RowId::T9, rv(), Status::Qa, Status::Pr),
+    ] {
+        let mut t = one(from);
+        unapprove(&mut t, DocKind::TestCases);
+        expect_pre(
+            &mut t.clone(),
+            &actor,
+            mv(to),
+            &b,
+            row,
+            Pre::DocsApproved,
+            tc,
+        );
+        // QA declared no: the Task needs no doc and skips QA.
+        t.needs_qa = Some(false);
+        t.skips = t.skips.with(Stage::Qa);
+        apply(&mut t, cmd("k1", mv(no_qa)), &actor, &ctx(&b)).unwrap();
     }
 }

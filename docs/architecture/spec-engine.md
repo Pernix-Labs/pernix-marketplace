@@ -53,6 +53,17 @@ Each commit appends one `Op::Dag` history event. It reaches watchers as `<id> da
 - A record passes only with its own live lease, or with none when its idempotency key is already applied (replay). Otherwise `LeaseLost`.
 - The DAG lease never counts toward the in-progress limit and never blocks a start.
 
+## Docs and QA
+
+From [p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) (P2, R3, R5, R6).
+
+- **Four docs:** `DocKind` is `requirements`, `design`, `test-cases`, `tasks`. A Spec has all four slots, a Task the `test-cases` slot only, a Spike none. `test-cases` is refused on a Spec with QA skipped and on a Task with QA declared no (`NoTestCases`).
+- **Gate order:** `before()` decides it, not enum order. On a Spec, `test-cases` and `tasks` each need Design approved, so the coordinator runs both phases in parallel after design (`pernix spec render --phase test-cases`). A Task's `test-cases` has no predecessor.
+- **Required docs:** `DocsApproved` (T6, T7, T9, T12, T14) checks `required_docs(item)`: a Spec's three docs plus `test-cases` unless QA is skipped; a Task's `test-cases` when QA is declared yes.
+- **Case ids:** `parse_case_ids` (`crates/pernix-rules/src/cases.rs`, pure) reads `### TC<n> <title>` headings, each with a `Covers:` line, ids unique, fenced code skipped. The engine runs it on an uploaded `test-cases` version and stores the ids in `DocState.cases`. A parse error refuses the upload `CasesInvalid { line }`.
+- **QA flow:** one QA agent runs the approved cases. `pernix qa run` names every approved id once (`CaseMismatch` otherwise). `fail:case` sends `test-cases` back to `changes-requested` on the current version and moves the approval to history; QA runs again after a new version is approved. `fail:code` and `fail:env` route as before. `pernix qa cases`, `pernix qa case-review` and the `git cat-file` case-path check (PF10) are gone.
+- **Legacy QA (Q4):** an item with recorded `qa.cases` and no approved `test-cases` (`legacy_qa`) finishes under the old case-review checks (`CasesReviewedPass`). Once a `test-cases` version is approved it takes the new path. History `qa-cases` and `qa-case-review` lines still load and render.
+
 ## Orca-write placement
 
 `pernixd` writes one thing to Orca: the watch doorbell (`orchestration send --from pernix`, [watch-doorbell](watch-doorbell.md)). Every other Orca write lives in `pernix-cli` and runs in the caller's process. No daemon-side crate depends on `pernix-cli`. `crates/pernix-daemon/tests/nospawn.rs` enforces it: `daemon_dependency_graph_excludes_writer`, `engine_and_api_spawn_nothing`, `daemon_sources_never_name_worker_start`, `daemon_sources_never_name_orca_writes` (fails if engine, api, daemon or `pernix-orca` sources name the writer modules, functions or verbs; `"send"` allowed only in `crates/pernix-orca/src/bell.rs`), `only_bell_writes_to_orca` and `ring_only_from_lane`.

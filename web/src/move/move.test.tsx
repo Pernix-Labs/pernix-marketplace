@@ -264,7 +264,7 @@ test("failed precondition lists every checked pre with pass or fail", () => {
   };
   expect(failedRows(r)).toEqual([
     { text: "An agent from the Pernix agent matrix", pass: true },
-    { text: "Requirements, Design and Tasks approved", pass: false },
+    { text: "Requirements, Design, Test cases and Tasks approved", pass: false },
   ]);
   const out = html(<FailedDialog id="it_1" to="in-progress" report={r} onClose={() => {}} />);
   expect(out).toContain("Can't move to In Progress");

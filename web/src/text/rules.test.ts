@@ -97,6 +97,10 @@ const errors = variants<RuleError>()(
   { dag: "not-materialized" },
   { "task-only": { action: "declare-qa" } },
   "qa-by-declaration",
+  "no-test-cases",
+  { "cases-invalid": { line: 4 } },
+  { "case-mismatch": { case: "TC3" } },
+  { "doc-not-allowed": { doc: "design" } },
 );
 true satisfies Covers<RuleError, typeof errors>;
 
@@ -246,7 +250,12 @@ test("design strings (01 Move to, 09 Failed precondition)", () => {
     approval: null,
     changesOn: null,
   });
-  const spec: ItemView = { ...it, docs: [doc("pending-review"), doc("draft"), doc("draft")] };
+  const noQa: ItemView = { ...it, type: "spec", skips: ["qa"] };
+  const m = doc("missing");
+  const spec: ItemView = {
+    ...noQa,
+    docs: [doc("pending-review"), doc("draft"), m, doc("draft")],
+  };
   expect(docsApprovedRows({ item: spec })).toEqual([
     { text: "Requirements approved. It is pending your review.", pass: false },
     { text: "Design and Tasks approved", pass: false },
@@ -255,8 +264,8 @@ test("design strings (01 Move to, 09 Failed precondition)", () => {
     "Requirements approved. It is pending your review. Design and Tasks approved",
   );
   const mixed: ItemView = {
-    ...it,
-    docs: [doc("approved"), doc("changes-requested"), doc("changes-requested")],
+    ...noQa,
+    docs: [doc("approved"), doc("changes-requested"), m, doc("changes-requested")],
   };
   expect(docsApprovedRows({ item: mixed })).toEqual([
     { text: "Requirements approved", pass: true },
@@ -266,16 +275,41 @@ test("design strings (01 Move to, 09 Failed precondition)", () => {
     "Requirements approved. Design and Tasks approved. They are waiting on requested changes.",
   );
   const review: ItemView = {
-    ...it,
-    docs: [doc("pending-review"), doc("pending-review"), doc("approved")],
+    ...noQa,
+    docs: [doc("pending-review"), doc("pending-review"), m, doc("approved")],
   };
   expect(docsApprovedRows({ item: review })).toEqual([
     { text: "Requirements and Design approved. They are pending your review.", pass: false },
     { text: "Tasks approved", pass: true },
   ]);
   expect(docsApprovedRows()).toEqual([
-    { text: "Requirements, Design and Tasks approved", pass: false },
+    { text: "Requirements, Design, Test cases and Tasks approved", pass: false },
   ]);
+});
+
+test("docs-approved follows rules required_docs: test cases per type, QA and legacy (R3.3, R3.5, Q4)", () => {
+  const doc = (gate: DocGate): DocState => ({
+    gate,
+    current: null,
+    submittedAt: null,
+    approval: null,
+    changesOn: null,
+  });
+  const [a, p, m] = [doc("approved"), doc("pending-review"), doc("missing")];
+  const spec: ItemView = { ...item("it_3f9a01c2d4"), type: "spec", docs: [a, a, p, a] };
+  expect(docsApprovedRows({ item: spec })).toEqual([
+    { text: "Requirements and Design approved", pass: true },
+    { text: "Test cases approved. It is pending your review.", pass: false },
+    { text: "Tasks approved", pass: true },
+  ]);
+  const legacy: ItemView = { ...spec, docs: [a, a, m, a], qa: { ...spec.qa, cases: "at_cases" } };
+  expect(docsApprovedRows({ item: legacy })).toEqual([
+    { text: "Requirements, Design and Tasks approved", pass: true },
+  ]);
+  const task: ItemView = { ...spec, type: "task", needsQa: true, docs: [m, m, a, m] };
+  expect(docsApprovedRows({ item: task })).toEqual([{ text: "Test cases approved", pass: true }]);
+  expect(docsApprovedRows({ item: { ...task, needsQa: false } })).toEqual([]);
+  expect(docsApprovedRows({ item: { ...task, needsQa: undefined } })).toEqual([]);
 });
 
 test("unknown variant at runtime returns generic text", () => {
@@ -320,8 +354,6 @@ const actions = variants<Action>()(
   "record-branch",
   "record-push",
   "record-review",
-  "record-qa-cases",
-  "record-case-review",
   "record-run",
   "waive-case",
   "record-ci",
@@ -360,7 +392,6 @@ const textFields = variants<TextField>()(
   "body",
   "branch",
   "worktree-path",
-  "qa-case-path",
   "file-name",
   "handle",
   "agent-name",
@@ -527,5 +558,20 @@ test("dag-incomplete names open coords in document order, approved and removed l
   const stale = { ...dag, coords: [coord("1", "approved")] };
   expect(preFailureText(f, { item: { ...item("it_3f9a01c2d4"), dag: stale } })).toBe(
     "3 of 4 DAG tasks are not approved yet.",
+  );
+});
+
+test("test-cases rule texts (R3.4, R3.6, R5.3, R7.1)", () => {
+  expect(ruleText("no-test-cases")).toBe(
+    "This item has no test cases: its QA is skipped or not declared.",
+  );
+  expect(ruleText({ "cases-invalid": { line: 4 } })).toBe(
+    "Test cases break the case grammar at line 4.",
+  );
+  expect(ruleText({ "case-mismatch": { case: "TC3" } })).toBe(
+    "TC3 is unknown, repeated or missing in this run.",
+  );
+  expect(ruleText({ "doc-not-allowed": { doc: "design" } })).toBe(
+    "Design does not apply to this item type.",
   );
 });

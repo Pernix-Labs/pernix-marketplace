@@ -276,8 +276,6 @@ pub const FORMS: &[Form] = &[
     g(&["item", "pushed"], "pr", CmdTag::RecordPr),
     c(&["item", "dispatched"], CmdTag::RecordDispatch),
     c(&["review", "record"], CmdTag::RecordReview),
-    c(&["qa", "cases"], CmdTag::RecordQaCases),
-    c(&["qa", "case-review"], CmdTag::RecordCaseReview),
     c(&["qa", "run"], CmdTag::RecordRun),
     c(&["qa", "waive"], CmdTag::WaiveCase),
     c(&["spike", "report"], CmdTag::RecordSpikeReport),

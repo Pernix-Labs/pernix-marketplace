@@ -233,7 +233,11 @@ fn upload(core: &mut Core, id: ItemId, k: &str, doc: DocKind, text: &str) -> Res
         core,
         id,
         &format!("{k}u"),
-        CommandKind::UploadDoc { doc, file },
+        CommandKind::UploadDoc {
+            doc,
+            file,
+            cases: None,
+        },
     )?;
     human(core, id, &format!("{k}s"), CommandKind::SubmitDoc { doc })?;
     let approve = CommandKind::ApproveDoc {
@@ -269,11 +273,15 @@ fn specifying(core: &mut Core, k: &str) -> ItemId {
     id
 }
 
+/// Test cases of the R7.1 grammar (R3.3: a Spec's fourth doc).
+const CASES: &str = "### TC1 One\nCovers: R1.1\n";
+
 /// A Spec item In Progress with every doc approved, Tasks = `tasks`.
 fn spec(core: &mut Core, k: &str, tasks: &str) -> ItemId {
     let id = specifying(core, k);
     upload(core, id, &format!("{k}r"), DocKind::Requirements, "# R\n").unwrap();
     upload(core, id, &format!("{k}d"), DocKind::Design, "# D\n").unwrap();
+    upload(core, id, &format!("{k}c"), DocKind::TestCases, CASES).unwrap();
     upload(core, id, &format!("{k}t"), DocKind::Tasks, tasks).unwrap();
     human(core, id, &format!("{k}i"), mv("in-progress")).unwrap();
     id
@@ -495,7 +503,7 @@ fn item_view_carries_dag() {
     mint(&mut core, id, "i1", impl_done("1", 1), task(50));
     check(&mut core, id, "i3", impl_done("3", 2), &as_()).unwrap();
     let v = item(&mut core, id);
-    let tasks_doc = &v["docs"][2]["current"];
+    let tasks_doc = &v["docs"][3]["current"];
     let d = &v["dag"];
     assert_eq!(d["from"], *tasks_doc);
     assert_eq!(
@@ -599,6 +607,7 @@ fn materialize_preconditions() {
         CommandKind::UploadDoc {
             doc: DocKind::Tasks,
             file,
+            cases: None,
         },
     )
     .unwrap();
@@ -631,7 +640,7 @@ fn materialize_history_counts() {
         .unwrap();
     assert_eq!(
         ev["materialized"],
-        json!({"from": item(&mut core, id)["docs"][2]["current"], "created": 3, "replaced": 0,
+        json!({"from": item(&mut core, id)["docs"][3]["current"], "created": 3, "replaced": 0,
                "orphaned": 0, "unchanged": 0, "warned": 0})
     );
     // An unchanged rerun writes nothing.
@@ -1143,6 +1152,7 @@ fn submit_and_approve_check_tasks() {
         CommandKind::UploadDoc {
             doc: DocKind::Tasks,
             file,
+            cases: None,
         },
     )
     .unwrap();

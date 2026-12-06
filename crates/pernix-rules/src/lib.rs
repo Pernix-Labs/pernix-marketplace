@@ -13,6 +13,7 @@
 mod assignment;
 mod attachments;
 mod board;
+pub mod cases;
 pub mod dag;
 mod deps;
 mod docs;
@@ -189,10 +190,7 @@ fn check<B: Board>(
         | C::DeleteNote { .. }
         | C::RequestChanges { .. } => Plan::Notes(notes::check(item, kind, by, ctx)?),
         C::RecordReview { .. } => Plan::Review(review::check(item, kind, by, ctx)?),
-        C::RecordQaCases { .. }
-        | C::RecordCaseReview { .. }
-        | C::RecordRun { .. }
-        | C::WaiveCase { .. } => Plan::Qa(qa::check(item, kind, by, ctx)?),
+        C::RecordRun { .. } | C::WaiveCase { .. } => Plan::Qa(qa::check(item, kind, by, ctx)?),
         C::RecordSpikeReport { .. } | C::AcceptSpike { .. } => {
             Plan::Spike(spike::check(item, kind, by, ctx)?)
         }

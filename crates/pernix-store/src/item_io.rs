@@ -674,12 +674,16 @@ fn legacy_auto_merge(item: &mut Item) {
 
 /// auto-approve-default D3: a stored all-three set on a non-terminal Spec is own only when the
 /// latest `auto-approve` event is not part of a type change (a retype writes all three, DF5)
-/// and sets all three; otherwise it is a legacy never-set item and loads unset.
+/// and sets all three; otherwise it is a legacy never-set item and loads unset. The three are
+/// the legacy docs: an own set kept here never gains test cases (R3.7). A Task's stored `[]`
+/// (P1's create wrote it with no event) follows the same rule, so it loads unset (R3.6).
 fn legacy_auto_approve(item: &mut Item) {
-    if item.auto_approve != Some(DocSet::ALL)
-        || item.ty != ItemType::Spec
-        || item.status.is_terminal()
-    {
+    let legacy = match item.ty {
+        ItemType::Spec => DocSet::LEGACY_ALL,
+        ItemType::Task => DocSet::NONE,
+        ItemType::Spike => return,
+    };
+    if item.auto_approve != Some(legacy) || item.status.is_terminal() {
         return;
     }
     let events = item.history.as_slice();
@@ -690,10 +694,7 @@ fn legacy_auto_approve(item: &mut Item) {
         .is_some_and(|a| {
             matches!(
                 a.op,
-                Op::AutoApprove {
-                    to: Some(DocSet::ALL),
-                    ..
-                }
+                Op::AutoApprove { to: Some(s), .. } if s == legacy
             ) && !events
                 .iter()
                 .any(|e| e.key == a.key && matches!(e.op, Op::Type { .. }))

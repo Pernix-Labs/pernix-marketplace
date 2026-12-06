@@ -1,15 +1,14 @@
 //! Review finding count and round cap over HTTP (api-gaps-2 R3, R4): `record-review`
 //! `findings` stored in the round line (F5) and served on `RoundView.findings`; `null` without
 //! a count or for a round loaded from a main-era line; `ReviewView.cap` and `QaView.cap`.
-//! QA per-case verdicts (R5): stored (F6) in request order; path, repeat, note and Q4 refusals.
 
 mod support;
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
+use support::Daemon;
 use support::world::*;
-use support::{Daemon, Reply};
 
 const A: &str = "a1"; // implementer
 const B: &str = "b2"; // reviewer
@@ -105,130 +104,6 @@ async fn item_view_cap_equals_round_cap() {
     d.stop();
 }
 
-const C: &str = "c3"; // case author
-const D: &str = "d4"; // case reviewer
-const CA: &str = "docs/test-cases/feature/login.md";
-const CB: &str = "docs/test-cases/product/a.md";
-
-/// QA item in phase cases with case set `[CA, CB]`; returns the case reviewer's client too.
-async fn in_case_review(name: &str) -> (Daemon, PathBuf, String, String) {
-    let mut d = Daemon::new(name);
-    let main = one_repo(&d, "alice", &[A, B, C, D]);
-    let session = seed_session(&d);
-    d.start();
-    let h = human(&d, &session);
-    let id = create(&h, "c1", "task", "T").await;
-    to_qa_cases(&d, &h, &id, [A, B, C], &[CA, CB]).await;
-    (d, main, session, id)
-}
-
-async fn case_review(d: &Daemon, id: &str, key: &str, verdict: &str, cases: Value) -> Reply {
-    let q = agent(d, D);
-    let rep = md(&q, id, "case-review.md", "ok\n").await;
-    let body =
-        json!({"kind": "record-case-review", "report": rep, "verdict": verdict, "cases": cases});
-    cmd(&q, id, key, &body).await
-}
-
-/// `state.json` and `history.jsonl` bytes: a refusal changes neither.
-fn snapshot(main: &Path, id: &str) -> (Vec<u8>, Vec<u8>) {
-    let dir = find_dir(main, id).expect("item dir");
-    let read = |f: &str| std::fs::read(dir.join(f)).unwrap_or_default();
-    (read("state.json"), read("history.jsonl"))
-}
-
-/// Refused 422 with `detail`; nothing changed.
-async fn refused(d: &Daemon, main: &Path, id: &str, verdict: &str, cases: Value, detail: Value) {
-    let before = snapshot(main, id);
-    let r = case_review(d, id, "bad", verdict, cases).await;
-    let e = err(&r, 422);
-    assert_eq!((&e["kind"], &e["detail"]), (&json!("rule"), &detail), "{e}");
-    assert_eq!(snapshot(main, id), before);
-}
-
-fn shape() -> Value {
-    json!({"rule": {"text": {"shape": {"field": "qa-case-path"}}}})
-}
-
-/// R5.1: per-case verdicts stored (F6) and served in request order.
-#[tokio::test(flavor = "current_thread")]
-async fn case_reviews_stored_in_request_order() {
-    let (mut d, main, session, id) = in_case_review("rv-cases-order").await;
-    let cases = json!([
-        {"case": CB, "verdict": "pass"},
-        {"case": CA, "verdict": "changes-requested", "note": "Step 3 has no expected result"},
-    ]);
-    let v = ok(&case_review(&d, &id, "cr", "changes-requested", cases).await);
-    let want = json!([
-        {"case": CB, "verdict": "pass", "note": null},
-        {"case": CA, "verdict": "changes-requested", "note": "Step 3 has no expected result"},
-    ]);
-    assert_eq!(v["itemView"]["qa"]["caseReviews"], want, "{v}");
-    let state = String::from_utf8(snapshot(&main, &id).0).unwrap();
-    assert!(state.contains("\"caseReviews\": ["), "{state}");
-    d.stop();
-    d.start();
-    let h = human(&d, &session);
-    assert_eq!(item(&h, &id).await["qa"]["caseReviews"], want);
-    d.stop();
-}
-
-/// R5.3: a path outside the current case set is refused; nothing changes.
-#[tokio::test(flavor = "current_thread")]
-async fn case_path_not_current_is_422() {
-    let (mut d, main, _session, id) = in_case_review("rv-cases-path").await;
-    let cases = json!([{"case": "docs/test-cases/product/zz.md", "verdict": "pass"}]);
-    refused(&d, &main, &id, "changes-requested", cases, shape()).await;
-    d.stop();
-}
-
-/// R5.4: a repeated path is refused; nothing changes.
-#[tokio::test(flavor = "current_thread")]
-async fn case_path_twice_is_422() {
-    let (mut d, main, _session, id) = in_case_review("rv-cases-twice").await;
-    let cases = json!([
-        {"case": CA, "verdict": "pass"},
-        {"case": CA, "verdict": "changes-requested", "note": "x"},
-    ]);
-    refused(&d, &main, &id, "changes-requested", cases, shape()).await;
-    d.stop();
-}
-
-/// R5.5: a note failing `check_reason` is refused; nothing changes.
-#[tokio::test(flavor = "current_thread")]
-async fn case_note_bad_is_422() {
-    let (mut d, main, _session, id) = in_case_review("rv-cases-note").await;
-    let long = "n".repeat(2049);
-    let bad = [
-        ("", json!({"too-short": {"field": "reason", "min": 1}})),
-        (
-            long.as_str(),
-            json!({"too-long": {"field": "reason", "max": 2048}}),
-        ),
-    ];
-    for (note, text) in bad {
-        let cases = json!([{"case": CA, "verdict": "changes-requested", "note": note}]);
-        let detail = json!({"rule": {"text": text}});
-        refused(&d, &main, &id, "changes-requested", cases, detail).await;
-    }
-    d.stop();
-}
-
-/// R5.9 (Q4): overall `pass` with a `changes-requested` case is refused; nothing changes.
-#[tokio::test(flavor = "current_thread")]
-async fn pass_with_changes_requested_case_is_422() {
-    let (mut d, main, _session, id) = in_case_review("rv-cases-q4").await;
-    let cases = json!([
-        {"case": CA, "verdict": "pass"},
-        {"case": CB, "verdict": "changes-requested"},
-    ]);
-    refused(&d, &main, &id, "pass", cases, shape()).await;
-    let cases = json!([{"case": CA, "verdict": "pass"}, {"case": CB, "verdict": "pass"}]);
-    let v = ok(&case_review(&d, &id, "ok", "pass", cases).await);
-    assert_eq!(v["itemView"]["qa"]["phase"], "execution", "{v}");
-    d.stop();
-}
-
 /// R2-10: after a rebase the old reviewed head is no ancestor of the new one; round 2 starts
 /// at the merge-base with the default branch, not at the pre-rebase head.
 #[tokio::test(flavor = "current_thread")]
@@ -250,6 +125,7 @@ async fn rebased_round_starts_at_merge_base() {
 
     let h = human(&d, &session);
     let id = create(&h, "c1", "task", "T").await;
+    approve_cases(&h, &id, "tc", CASES).await;
     let impl_ = agent(&d, A);
     let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
         "dispatch": "ctx_00000000000a", "task": "task_00000000000a", "worktree": "/wt/a1",

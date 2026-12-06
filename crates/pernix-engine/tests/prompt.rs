@@ -68,6 +68,7 @@ fn spike_prompt_is_assignee_with_report_steps() {
 #[test]
 fn task_prompt_is_coordinator() {
     let mut item = support::fixture(ItemType::Task, Status::Planned);
+    item.needs_qa = Some(false);
     let id = item.id;
     let p = start_prompt(&item, None);
     let want = format!(
@@ -89,9 +90,17 @@ fn task_prompt_is_coordinator() {
     );
     // Blank standards add nothing.
     assert_eq!(start_prompt(&item, Some(" \n")), want);
-    // The QA declaration does not change the P1 text (the case-author line is P2's).
-    for qa in [Some(true), Some(false)] {
-        item.needs_qa = qa;
-        assert_eq!(start_prompt(&item, None), want);
-    }
+    // R3.9: QA declared yes adds the case-author line after the worker line; no adds nothing.
+    item.needs_qa = Some(false);
+    assert_eq!(start_prompt(&item, None), want);
+    item.needs_qa = Some(true);
+    let worker =
+        "gh pr create, pernix item move {id} --to code-review\n".replace("{id}", &id.to_string());
+    assert_eq!(
+        start_prompt(&item, None),
+        want.replace(
+            &worker,
+            &format!("{worker}Case author:      start one in parallel with the worker; it writes test-cases.md\n")
+        )
+    );
 }

@@ -319,12 +319,16 @@ test.describe("07 states", () => {
       ).toContainText("New item");
     await expect(page.getByRole("radio", { name: "Task" })).toBeChecked();
     await expect(
-      page.getByText("Spec items get Requirements, Design and Tasks to approve."),
+      page.getByText("Spec items get Requirements, Design, Test cases and Tasks to approve."),
     ).toBeVisible();
     for (const h of ["Where", "Who works on it", "Dependencies", "Stages"])
       await expect(page.getByRole("heading", { level: 2, name: h })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Approvals" })).toBeVisible();
-    await expect(page.getByRole("radiogroup", { name: "Auto Approve" })).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("radiogroup", { name: "Auto Approve" })
+        .getByRole("radio", { name: "Use default (currently On)" }),
+    ).toBeChecked();
     await expect(
       page
         .getByRole("radiogroup", { name: "Auto Merge" })
@@ -409,24 +413,29 @@ test.describe("07 states", () => {
     const group = page.getByRole("radiogroup", { name: "Auto Approve" });
     await group.getByText("Choose documents", { exact: true }).click();
     const docs = page.locator('[data-field="autoApprove"]');
-    await expect(docs.locator(".px-token")).toHaveText(["Requirements", "Design", "Tasks"]);
+    await expect(docs.locator(".px-token")).toHaveText([
+      "Requirements",
+      "Design",
+      "Test cases",
+      "Tasks",
+    ]);
     await expect(docs.getByText("The foreman approves the chosen documents.")).toBeVisible();
     await docs.locator("button.px-select").click();
     await page.getByRole("menuitemcheckbox", { name: "Design" }).click();
     await page.keyboard.press("Escape");
-    await expect(docs.locator(".px-token")).toHaveText(["Requirements", "Tasks"]);
+    await expect(docs.locator(".px-token")).toHaveText(["Requirements", "Test cases", "Tasks"]);
     await fillRequired(page);
     await createButton(page).click();
     await expect(page).toHaveURL(/\/items\/it_/);
     expect(createBodies(fake)[0]).toMatchObject({
       type: "spec",
-      autoApprove: ["requirements", "tasks"],
+      autoApprove: ["requirements", "test-cases", "tasks"],
     });
   });
 
   test.describe(() => {
     test.use({ allowed: [refusal(404)] });
-    test("older daemon (auto-approve settings 404): no Use default, all three sent", async ({
+    test("older daemon (auto-approve settings 404): no Use default, all four sent", async ({
       fake,
       page,
     }) => {
@@ -436,13 +445,18 @@ test.describe("07 states", () => {
       await page.getByText("Spec", { exact: true }).click();
       await expect(page.getByRole("radiogroup", { name: "Auto Approve" })).toHaveCount(0);
       const docs = page.locator('[data-field="autoApprove"]');
-      await expect(docs.locator(".px-token")).toHaveText(["Requirements", "Design", "Tasks"]);
+      await expect(docs.locator(".px-token")).toHaveText([
+        "Requirements",
+        "Design",
+        "Test cases",
+        "Tasks",
+      ]);
       await fillRequired(page);
       await createButton(page).click();
       await expect(page).toHaveURL(/\/items\/it_/);
       expect(createBodies(fake)[0]).toMatchObject({
         type: "spec",
-        autoApprove: ["requirements", "design", "tasks"],
+        autoApprove: ["requirements", "design", "test-cases", "tasks"],
       });
     });
   });

@@ -104,7 +104,20 @@ pub fn check<B: Board>(
             }
         }
         C::SetAutoApprove { set } => {
-            spec_only(item, Action::SetAutoApprove)?;
+            // R3.6: a Spike has no docs, a Task only its test cases.
+            if item.ty == ItemType::Spike {
+                return Err(RuleError::SpecOnly {
+                    action: Action::SetAutoApprove,
+                });
+            }
+            let foreign = DocKind::ALL.into_iter().find(|&d| {
+                item.ty == ItemType::Task
+                    && d != DocKind::TestCases
+                    && set.is_some_and(|s| s.contains(d))
+            });
+            if let Some(doc) = foreign {
+                return Err(RuleError::DocNotAllowed { doc });
+            }
             // D13: lock compares resolved entries, before and after.
             let default = ctx.board.auto_approve_default();
             let before = item.auto_approve_resolved(default);
@@ -152,15 +165,6 @@ fn in_matrix<B: Board>(
         .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
 }
 
-/// Spec-only fields (Auto Approve) reject a Task or Spike for every actor, before the H-only rule (R2.1).
-fn spec_only(item: &Item, action: Action) -> Result<(), RuleError> {
-    if item.ty == ItemType::Spec {
-        Ok(())
-    } else {
-        Err(RuleError::SpecOnly { action })
-    }
-}
-
 /// Applies a checked plan. Infallible: no `?`, no early return (design D1).
 pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
     let Plan::Edit = plan;
@@ -199,14 +203,14 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         C::EditType { ty } => {
             let from = core::mem::replace(&mut item.ty, ty);
             let changed = from != ty;
-            // Spec-only fields take their create defaults (R2.2); old values go to history.
-            let spec = ty == ItemType::Spec;
+            // Docs take their create defaults (R1.7, R3.1); old values go to history.
+            let spike = ty == ItemType::Spike;
             let docs = changed
-                .then(|| core::mem::replace(&mut item.docs, spec.then(Box::default)))
+                .then(|| core::mem::replace(&mut item.docs, (!spike).then(Box::default)))
                 .flatten();
             st.push(item, Op::Type { from, to: ty, docs });
-            // Spec: unset; Task and Spike: own none (auto-approve-default D14).
-            let set = (!spec).then_some(DocSet::NONE);
+            // Spec and Task: unset (R3.6); Spike: own none (auto-approve-default D14).
+            let set = spike.then_some(DocSet::NONE);
             if changed {
                 let from_set = core::mem::replace(&mut item.auto_approve, set);
                 if from_set != set {
@@ -375,9 +379,12 @@ fn started(item: &Item, s: Stage) -> bool {
     item.status >= at || s == Stage::Qa && (item.qa.cases.is_some() || !item.qa.runs.is_empty())
 }
 
+/// Approved and a doc the type holds (a Task: test cases only, R3.1).
 fn approved(item: &Item, d: DocKind) -> bool {
-    item.docs
-        .as_ref()
-        .and_then(|docs| docs.get(d as usize))
-        .is_some_and(|s| s.gate == DocGate::Approved)
+    (item.ty == ItemType::Spec || d == DocKind::TestCases)
+        && item
+            .docs
+            .as_ref()
+            .and_then(|docs| docs.get(d as usize))
+            .is_some_and(|s| s.gate == DocGate::Approved)
 }

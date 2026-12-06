@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { attachment, item } from "../../e2e/fake/fixtures";
-import type { Approval, DocGate, DocState, HistoryView, ItemView, Op } from "../api";
-import { defaultDoc, docState, recordText, shownHash } from "./model";
+import type { Approval, DocGate, DocKind, DocState, HistoryView, ItemView, Op } from "../api";
+import { before, defaultDoc, docState, kindsOf, recordText, shownHash } from "./model";
 import { agoText, confirmBody, hash7 } from "./text";
 
 const NOW = new Date(2026, 10, 16, 12, 0).getTime();
@@ -31,16 +31,40 @@ const h = (op: Op, actor: HistoryView["actor"] = CLAUDE, at = AT): HistoryView =
 const spec = (design: DocState, o: Partial<ItemView> = {}): ItemView => ({
   ...item("it_0123456789"),
   type: "spec",
-  docs: [ds("approved", { approval: approval() }), design, ds("missing")],
+  docs: [ds("approved", { approval: approval() }), design, ds("missing"), ds("missing")],
   ...o,
 });
 const text = (v: ItemView) => recordText(v, "design", NOW)?.text;
 
-test("defaultDoc: first pending-review, else last non-missing, else requirements (R10.1)", () => {
-  expect(defaultDoc([ds("approved"), ds("pending-review"), ds("pending-review")])).toBe("design");
-  expect(defaultDoc([ds("approved"), ds("draft"), ds("missing")])).toBe("design");
-  expect(defaultDoc([ds("approved"), ds("approved"), ds("changes-requested")])).toBe("tasks");
-  expect(defaultDoc([ds("missing"), ds("missing"), ds("missing")])).toBe("requirements");
+test("defaultDoc: first pending-review, else last non-missing, else the first doc (R10.1)", () => {
+  const d = (...g: DocState["gate"][]) =>
+    defaultDoc(spec(ds("missing"), { docs: g.map((x) => ds(x)) as ItemView["docs"] }));
+  expect(d("approved", "pending-review", "missing", "pending-review")).toBe("design");
+  expect(d("approved", "approved", "pending-review", "draft")).toBe("test-cases");
+  expect(d("approved", "draft", "missing", "missing")).toBe("design");
+  expect(d("approved", "approved", "approved", "changes-requested")).toBe("tasks");
+  expect(d("missing", "missing", "missing", "missing")).toBe("requirements");
+  const task = {
+    type: "task" as const,
+    needsQa: true,
+    docs: ["missing", "missing", "missing", "missing"].map((x) =>
+      ds(x as "missing"),
+    ) as ItemView["docs"],
+  };
+  expect(defaultDoc(spec(ds("missing"), task))).toBe("test-cases");
+});
+
+test("kindsOf and before: gate order on a Spec, test cases only on a Task (R3.1)", () => {
+  const s = spec(ds("draft"));
+  expect(kindsOf(s)).toEqual(["requirements", "design", "test-cases", "tasks"]);
+  expect(kindsOf({ ...s, skips: ["qa"] })).toEqual(["requirements", "design", "tasks"]);
+  expect(kindsOf({ ...s, type: "task", needsQa: true })).toEqual(["test-cases"]);
+  expect(kindsOf({ ...s, type: "task", needsQa: false })).toEqual([]);
+  expect(kindsOf({ ...s, type: "task" })).toEqual([]);
+  expect(
+    ["requirements", "design", "test-cases", "tasks"].map((k) => before(s, k as DocKind)),
+  ).toEqual([null, "requirements", "design", "design"]);
+  expect(before({ ...s, type: "task" }, "test-cases")).toBeNull();
 });
 
 test("docState follows the gate (D14)", () => {

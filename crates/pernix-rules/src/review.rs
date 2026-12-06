@@ -4,7 +4,7 @@
 //! Commands: RecordReview.
 
 use pernix_model::{
-    Action, Actor, ActorRef, Attachment, AttachmentId, AttachmentKind, CommandKind,
+    Action, Actor, ActorRef, Attachment, AttachmentId, AttachmentKind, CommandKind, DocKind,
     IndependenceRole, Item, Millis, NewAttachment, Op, Origin, RuleError, Status, Verdict,
 };
 
@@ -122,7 +122,19 @@ pub fn independent(
             role: IndependenceRole::Implementer,
         });
     }
-    if vs_author && item.qa.case_author.is_some_and(is_me) {
+    // R5.8: the legacy case author, or whoever uploaded a test-cases version.
+    let uploaded = || {
+        item.history.as_slice().iter().any(|e| {
+            matches!(
+                e.op,
+                Op::DocUploaded {
+                    doc: DocKind::TestCases,
+                    ..
+                }
+            ) && is_me(e.actor)
+        })
+    };
+    if vs_author && (item.qa.case_author.is_some_and(is_me) || uploaded()) {
         return Err(RuleError::NotIndependent {
             role: IndependenceRole::CaseAuthor,
         });

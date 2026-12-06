@@ -499,7 +499,7 @@ fn walk_run(d: &Daemon, fakes: &Path, who: Option<&str>, args: &[&str]) -> Value
 #[test]
 fn watch_every_event_kind_decodes_without_allocations() {
     let (d, fakes) = world("cli-alloc-kinds", &["a1", "b2", "c3", "d4", "e5"]);
-    let (h, a, b, c, q) = (None, Some("a1"), Some("b2"), Some("c3"), Some("d4"));
+    let (h, a, b, q) = (None, Some("a1"), Some("b2"), Some("d4"));
     let files = d.scratch.root.join("files");
     std::fs::create_dir_all(&files).expect("files");
     let file = |name: &str, body: &[u8]| {
@@ -534,6 +534,10 @@ fn watch_every_event_kind_decodes_without_allocations() {
 
     let x = new("task", "Kinds");
     let y = new("task", "Follow-up");
+    let tc = file("test-cases.md", common::TEST_CASES.as_bytes());
+    r(h, &["doc", "upload", &x, "test-cases", &tc]);
+    r(h, &["doc", "submit", &x, "test-cases"]);
+    r(h, &["doc", "approve", &x, "test-cases"]);
     r(h, &["item", "edit", &x, "--title", "Kinds 2"]);
     let desc = file("desc.md", b"d");
     r(h, &["item", "edit", &x, "--description-file", &desc]);
@@ -616,27 +620,13 @@ fn watch_every_event_kind_decodes_without_allocations() {
         }
     }
     r(h, &["item", "override", &x, "--reason", "one more"]);
-    // PF10: the case files are in the pushed head.
-    let head = common::case_commit(
-        &d,
-        &[
-            "docs/test-cases/product/a.md",
-            "docs/test-cases/product/b.md",
-        ],
-    );
+    let head = sha(4);
     r(a, &["item", "pushed", &x, &head]);
     r(a, &["item", "move", &x, "--to", "code-review"]);
     let rep = file("review-4.md", b"report\n");
     r(b, &["review", "record", &x, &rep, "--verdict", "pass"]);
     r(b, &["item", "move", &x, "--to", "qa"]);
-    let (ca, cb) = (
-        "docs/test-cases/product/a.md",
-        "docs/test-cases/product/b.md",
-    );
-    let cases = file("cases.md", b"a\nb\n");
-    r(c, &["qa", "cases", &x, &cases, "--path", ca, "--path", cb]);
-    let cr = file("case-review.md", b"ok\n");
-    r(q, &["qa", "case-review", &x, &cr, "--verdict", "pass"]);
+    let (ca, cb) = ("TC1", "TC2");
     let run_md = file("run.md", b"ran\n");
     let (pa, fb) = (format!("{ca}=pass"), format!("{cb}=fail:env"));
     r(

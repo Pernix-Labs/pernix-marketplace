@@ -529,7 +529,7 @@ fn edit_type_defaults() {
             }
             assert_eq!(i.needs_qa, None, "{label}");
             assert_eq!(i.spike.is_some(), to == ItemType::Spike, "{label}");
-            assert_eq!(i.docs.is_some(), to == ItemType::Spec, "{label}");
+            assert_eq!(i.docs.is_some(), to != ItemType::Spike, "{label}");
             let skips = match (from, to) {
                 (_, ItemType::Spike) => Skips::ALL,
                 (ItemType::Spike, _) => Skips::NONE,
@@ -538,7 +538,7 @@ fn edit_type_defaults() {
                 _ => Skips::NONE,
             };
             assert_eq!(i.skips, skips, "{label}");
-            let own = (to != ItemType::Spec).then_some(DocSet::NONE);
+            let own = (to == ItemType::Spike).then_some(DocSet::NONE);
             assert_eq!(i.auto_approve, own, "{label}");
             let merge = (from != ItemType::Spike && to != ItemType::Spike).then_some(true);
             assert_eq!(i.auto_merge, merge, "{label}");

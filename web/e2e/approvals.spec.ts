@@ -178,9 +178,9 @@ test.describe("Auto Approve Use default (D15)", () => {
     ).toHaveAttribute("aria-checked", "true");
     await menu.getByRole("menuitemcheckbox", { name: "Design" }).click();
     await page.keyboard.press("Escape");
-    await expect(trigger(page)).toHaveText("Requirements, Tasks");
+    await expect(trigger(page)).toHaveText("Requirements, Test cases, Tasks");
     expect(sent(fake, "set-auto-approve")).toEqual([
-      { kind: "set-auto-approve", set: ["requirements", "tasks"] },
+      { kind: "set-auto-approve", set: ["requirements", "test-cases", "tasks"] },
     ]);
   });
 

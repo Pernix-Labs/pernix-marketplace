@@ -532,12 +532,12 @@ fn check_pre<B: Board>(
             pass(ok, F::CapacityFull { running, cap })
         }
         P::DocsApproved => {
-            let docs = item.docs.as_deref()?;
-            let missing = DocKind::ALL
-                .into_iter()
-                .zip(docs.iter())
-                .find(|(_, d)| d.gate != DocGate::Approved);
-            Some(missing.map_or(Ok(()), |(doc, _)| Err(F::DocNotApproved { doc })))
+            let gate = |d: DocKind| item.docs.as_deref().and_then(|s| s.get(d as usize));
+            // Not applicable when the item needs no doc (Spike, Task without QA).
+            let mut required = crate::docs::required_docs(item).peekable();
+            required.peek()?;
+            let missing = required.find(|&d| gate(d).is_none_or(|s| s.gate != DocGate::Approved));
+            Some(missing.map_or(Ok(()), |doc| Err(F::DocNotApproved { doc })))
         }
         P::BranchRecorded => pass(item.branch.is_some(), F::BranchMissing),
         P::HeadRecorded => pass(item.head.is_some(), F::HeadMissing),
@@ -582,6 +582,8 @@ fn check_pre<B: Board>(
             item.head.is_some() && item.head != item.review.last_reviewed,
             F::HeadUnchanged,
         ),
+        // Q4: legacy items only; new items are checked by `DocsApproved` (R5.5).
+        P::CasesReviewedPass if !crate::qa::legacy_qa(item) => None,
         P::CasesReviewedPass => pass(
             matches!(item.qa.case_review, Some((_, Verdict::Pass))),
             F::CasesNotReviewed,

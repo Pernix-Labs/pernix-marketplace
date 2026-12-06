@@ -86,7 +86,7 @@ pub enum Op {
     Type {
         from: ItemType,
         to: ItemType,
-        docs: Option<Box<[DocState; 3]>>,
+        docs: Option<Box<[DocState; 4]>>,
     },
     DependencyAdded(Dependency),
     DependencyRemoved(Dependency),
