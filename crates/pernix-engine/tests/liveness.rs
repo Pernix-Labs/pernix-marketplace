@@ -22,8 +22,8 @@ use pernix_model::text::{
 use pernix_model::wire::{LivenessState, LivenessView};
 use pernix_model::{
     Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, DispatchHealth,
-    DispatchId, FlagKind, FlagReason, ItemId, ItemType, Liveness, Millis, StartArgs, StartAssignee,
-    Status,
+    DispatchId, EndReason, FlagKind, FlagReason, ItemId, ItemType, Liveness, Millis, StartArgs,
+    StartAssignee, Status,
 };
 use pernix_orca::{
     Agent, OrcaState, Path as ReadPath, Reason, Sections, Snapshot, Terminal, Worker,
@@ -971,6 +971,68 @@ fn dead_worker_keeps_status() {
         assert_eq!(last["actor"], "system", "{last}");
     }
     assert!(core.open_assignments().is_empty());
+}
+
+/// R2-7: the coordinator's worker_done (`succeeded`) is seen, then the foreman disposes the
+/// worker (row and terminal gone) before `item end --reason done`. Both orders end `done`.
+#[test]
+fn disposed_after_success_ends_done_either_order() {
+    let env = Env::new();
+    let mut core = env.core();
+    let fm = Actor::Agent(agent_actor(H3, true));
+    let end = |reason| CommandKind::EndAssignment {
+        reason,
+        cause: None,
+    };
+    // System first, outcome seen: the row is gone at the next read, the end is still `done`.
+    let a = started(&mut core, "ka", 1, H1);
+    let mut w = worker(&d(1), Some(H1));
+    w.outcome = Some("succeeded".into());
+    core.observe_orca(&live(
+        vec![term(H1, "p1", "y1", Some(NOW))],
+        vec![w],
+        vec![],
+    ));
+    assert!(item(&mut core, a)["assignments"][0]["end"].is_null());
+    core.observe_orca(&live(vec![], vec![], vec![]));
+    assert_eq!(
+        item(&mut core, a)["assignments"][0]["end"]["reason"],
+        "done"
+    );
+
+    // System first, outcome never seen: `dropped`, then the foreman's `done` corrects it.
+    let b = started(&mut core, "kb", 2, H2);
+    core.observe_orca(&live(vec![], vec![], vec![]));
+    assert_eq!(
+        item(&mut core, b)["assignments"][0]["end"]["reason"],
+        "dropped"
+    );
+    run(&mut core, b, "kb-end", end(EndReason::Done), &fm);
+    let v = item(&mut core, b);
+    assert_eq!(v["assignments"][0]["end"]["reason"], "done", "{v}");
+    let last = v["history"].as_array().unwrap().last().unwrap().clone();
+    assert_ne!(last["actor"], "system", "{last}");
+    // Only once, and never over a foreman's own end.
+    let cmd = Command {
+        key: parse_idem_key("kb-end2").unwrap(),
+        kind: end(EndReason::Done),
+    };
+    let again = core.command(
+        b,
+        cmd,
+        &fm,
+        Channel::CliTerminal,
+        &mut render(),
+        &mut Vec::new(),
+    );
+    assert!(again.is_err(), "{again:?}");
+
+    // Foreman first: the system finds no open record when the terminal goes.
+    let c = started(&mut core, "kc", 3, H1);
+    run(&mut core, c, "kc-end", end(EndReason::Done), &fm);
+    core.observe_orca(&live(vec![], vec![], vec![]));
+    let v = item(&mut core, c);
+    assert_eq!(v["assignments"][0]["end"]["reason"], "done", "{v}");
 }
 
 /// An agents-only change wakes the `orca_changes` loop and passes the join gate, so a blocked

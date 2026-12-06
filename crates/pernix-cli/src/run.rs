@@ -604,6 +604,17 @@ impl Runner<'_> {
                     .ok_or_else(bad_response)?;
                 Fillv::Set(a["hash"].clone())
             }
+            Hole::Run(a) => {
+                let runs = item()?["qa"]["runs"]
+                    .as_array()
+                    .map_or(&[][..], Vec::as_slice);
+                let at = a.to_string();
+                let n = runs
+                    .iter()
+                    .position(|r| r["attachment"] == at.as_str())
+                    .ok_or_else(|| local(16, format!("not-found: no QA run with report {at}")))?;
+                Fillv::Set(Value::from(n))
+            }
             Hole::Agent => Fillv::Set(item()?["agent"].clone()),
             Hole::Model => Fillv::Set(item()?["model"].clone()),
             Hole::Login => {

@@ -86,6 +86,8 @@ pub enum Hole {
     Login,
     /// Array = every gh account login.
     Logins,
+    /// Number = index of the QA run whose report is this attachment, from the item read (PF24).
+    Run(AttachmentId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1104,15 +1106,22 @@ fn qa(p: &mut Plan, q: &cli::Qa) -> Result<(), Usage> {
             p.steps.push(command(r.id, &kind, vec![f]));
         }
         Q::Waive(w) => {
+            let (run, holes) = match w.run {
+                cli::RunRef::Index(n) => (n, vec![]),
+                cli::RunRef::Attachment(a) => {
+                    p.steps.push(read_item(w.id));
+                    (0, vec![fill("/run", Hole::Run(a))])
+                }
+            };
             let kind = CommandKind::WaiveCase {
-                run: w.run,
+                run,
                 case: w.case.as_str().into(),
                 waiver: Waiver {
                     reason: check("--reason", check_reason, &w.reason)?.into(),
                     follow_up: w.follow_up,
                 },
             };
-            p.steps.push(command(w.id, &kind, vec![]));
+            p.steps.push(command(w.id, &kind, holes));
         }
     }
     Ok(())

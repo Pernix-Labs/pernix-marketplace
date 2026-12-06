@@ -65,6 +65,8 @@ struct Track {
     dispatch: Option<(DispatchHealth, Millis)>,
     /// `DEAD` bits whose watch line was sent (Q7 a2: once per dispatch and reason).
     raised: u8,
+    /// Orca once reported outcome `succeeded`: kept after the worker row goes (R2-7).
+    succeeded: bool,
 }
 
 /// Dead-worker reasons with their `raised` bit; the bit is also the line's event group.
@@ -191,7 +193,9 @@ impl LiveTracker {
                 heartbeat: None,
                 dispatch: None,
                 raised: 0,
+                succeeded: false,
             });
+            t.succeeded |= worker.is_some_and(|w| w.outcome.as_deref() == Some("succeeded"));
             if let Some(r) = term {
                 if t.pane.as_deref() != Some(&*r.pane_key) {
                     t.pane = Some(r.pane_key.clone());
@@ -340,9 +344,12 @@ pub fn gone_ends(
                 .is_some_and(|l| l.0 == Liveness::TerminalGone)
         })
         .map(|o| {
-            let done = p.snap.workers.rows.iter().any(|w| {
-                *w.dispatch_id == *o.dispatch.as_str() && w.outcome.as_deref() == Some("succeeded")
-            });
+            // A disposed worker's row is gone: the outcome it reported before still counts.
+            let done = live.rows.get(&o.dispatch).is_some_and(|t| t.succeeded)
+                || p.snap.workers.rows.iter().any(|w| {
+                    *w.dispatch_id == *o.dispatch.as_str()
+                        && w.outcome.as_deref() == Some("succeeded")
+                });
             let r = if done {
                 EndReason::Done
             } else {

@@ -316,20 +316,24 @@ fn every_form_happy_path_and_rejection() {
     w.ok(q, &["qa", "case-review", &x, &cr, "--verdict", "pass"]);
     let run = w.file("run.md", b"ran\n");
     let (pa, fb) = (format!("{ca}=pass"), format!("{cb}=fail:env"));
-    w.ok(
+    let v = w.ok(
         q,
         &[
             "qa", "run", &x, &run, "--head", &head, "--case", &pa, "--case", &fb,
         ],
     );
-    w.ok(
+    // PF24: `--run` takes the run's report attachment id as well as its 0-based index.
+    let at = v["itemView"]["qa"]["runs"][0]["attachment"]
+        .as_str()
+        .unwrap();
+    let v = w.ok(
         h,
         &[
             "qa",
             "waive",
             &x,
             "--run",
-            "0",
+            at,
             "--case",
             cb,
             "--follow-up",
@@ -337,6 +341,10 @@ fn every_form_happy_path_and_rejection() {
             "--reason",
             "env only",
         ],
+    );
+    assert_eq!(
+        v["itemView"]["qa"]["runs"][0]["cases"][1]["waiver"]["reason"], "env only",
+        "{v}"
     );
     // The assignee links the open PR with its push (E8); the move then needs no `--pr`.
     w.ok(a, &["item", "pushed", &x, &head, "--pr", "7"]);
