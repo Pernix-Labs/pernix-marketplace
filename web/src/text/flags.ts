@@ -48,7 +48,7 @@ export function flagReasonText(
     case "start-requested":
       return "Start requested";
     case "pr-conflict":
-      return "The PR conflicts with its base. No CI runs until it is resolved.";
+      return "The PR conflicts with its base.";
     case "dag-cap": {
       const c = ctx.dag?.coords.filter((d) => d.escalatedAt !== null).map((d) => d.coord) ?? [];
       if (c.length === 0) return "A DAG task hit its rework cap.";
