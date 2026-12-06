@@ -672,11 +672,7 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
     let (agent, model, eff, _) = (h.names.1, h.names.2, h.names.3, h.names.0);
     let mut item = Item {
         id: id5(h.id),
-        ty: if h.ty {
-            ItemType::Spec
-        } else {
-            ItemType::OneOff
-        },
+        ty: if h.ty { ItemType::Spec } else { ItemType::Task },
         status: pick(&Status::ALL, h.status),
         status_since: h.since,
         title: h.title,
@@ -716,6 +712,8 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
         .filter(|s| *s != DocSet::ALL),
         // Stored `false` needs its history event (D3); covered by the auto-merge tests.
         auto_merge: h.sets.2.then_some(true),
+        needs_qa: (!h.ty).then_some(h.sets.2),
+        spike: None,
         docs: s.docs.map(|d| {
             let v: Vec<DocState> = d
                 .into_iter()
@@ -1189,7 +1187,7 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
             effort: [None, Some(Effort::Low), Some(Effort::High)][usize::from(p % 3)],
         },
         7 => C::EditType {
-            ty: [ItemType::OneOff, ItemType::Spec][usize::from(p % 2)],
+            ty: [ItemType::Task, ItemType::Spec][usize::from(p % 2)],
         },
         8 => C::AddDependency {
             target: id(1 + p % 8),
@@ -1498,7 +1496,7 @@ proptest! {
     ) {
         let s = Scratch::new();
         let (dir, staging) = (s.root.join("it"), s.root.join("staging"));
-        let ty = if spec { ItemType::Spec } else { ItemType::OneOff };
+        let ty = if spec { ItemType::Spec } else { ItemType::Task };
         let b = VecBoard::default();
         let mk = |st, who: &Actor| {
             let mut c = create_args(ty, st);
@@ -1666,9 +1664,9 @@ fn sealed_not_converted_one_off_converted() {
     for (n, (ty, st, event)) in [
         (ItemType::Spec, Status::Done, false),
         (ItemType::Spec, Status::Abandoned, false),
-        (ItemType::OneOff, Status::Done, false),
+        (ItemType::Task, Status::Done, false),
         (ItemType::Spec, Status::InProgress, true),
-        (ItemType::OneOff, Status::InProgress, true),
+        (ItemType::Task, Status::InProgress, true),
     ]
     .into_iter()
     .enumerate()
@@ -1683,7 +1681,7 @@ fn sealed_not_converted_one_off_converted() {
         .into_iter()
         .enumerate()
     {
-        let legacy = auto_merge_fixture(ItemType::OneOff, st, Some(false), false);
+        let legacy = auto_merge_fixture(ItemType::Task, st, Some(false), false);
         let (dir, _) = saved(&s, &format!("o{n}"), &legacy);
         let (got, _) = load(&dir);
         assert_eq!(got.auto_merge, None, "{st:?}");
@@ -1741,8 +1739,8 @@ fn resolved_identical_before_and_after_conversion() {
         (ItemType::Spec, Status::InProgress),
         (ItemType::Spec, Status::Pr),
         (ItemType::Spec, Status::Done),
-        (ItemType::OneOff, Status::InProgress),
-        (ItemType::OneOff, Status::Done),
+        (ItemType::Task, Status::InProgress),
+        (ItemType::Task, Status::Done),
     ] {
         for (stored, event) in [(true, false), (true, true), (false, false), (false, true)] {
             // A legacy One-Off `false` without an event now resolves to the default (R9.6, intended).
@@ -1813,7 +1811,7 @@ fn approve_fixture(ty: ItemType, status: Status, own: Option<DocSet>, backing: B
             at,
             key,
             Op::Type {
-                from: ItemType::OneOff,
+                from: ItemType::Task,
                 to: ItemType::Spec,
                 docs: None,
             },
@@ -2010,13 +2008,13 @@ fn sealed_and_terminal_not_converted() {
             Backing::Retype,
         ),
         (
-            ItemType::OneOff,
+            ItemType::Task,
             Status::InProgress,
             Some(DocSet::NONE),
             Backing::None,
         ),
         (
-            ItemType::OneOff,
+            ItemType::Task,
             Status::Done,
             Some(DocSet::NONE),
             Backing::None,
@@ -2105,12 +2103,12 @@ fn approve_resolved_identical_before_and_after_conversion() {
         (ItemType::Spec, Status::Pr),
         (ItemType::Spec, Status::Done),
         (ItemType::Spec, Status::Abandoned),
-        (ItemType::OneOff, Status::InProgress),
-        (ItemType::OneOff, Status::Done),
+        (ItemType::Task, Status::InProgress),
+        (ItemType::Task, Status::Done),
     ] {
         for stored in [DocSet::ALL, DocSet::NONE, one] {
             // Today's daemon stores `[]` on every One-Off (create, SpecOnly, EditType reset).
-            if ty == ItemType::OneOff && stored != DocSet::NONE {
+            if ty == ItemType::Task && stored != DocSet::NONE {
                 continue;
             }
             for backing in [
@@ -2187,7 +2185,7 @@ fn older_daemon_all_three_loads_unset() {
 #[test]
 fn qa_run_case_names_round_trip() {
     let s = Scratch::new();
-    let mut item = rules::fixture(ItemType::OneOff, Status::Qa);
+    let mut item = rules::fixture(ItemType::Task, Status::Qa);
     item.qa.phase = QaPhase::Execution;
     item.qa.case_author = None;
     let cases =

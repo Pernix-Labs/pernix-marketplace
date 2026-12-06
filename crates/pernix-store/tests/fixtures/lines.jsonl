@@ -31,8 +31,13 @@
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"system","op":"agent-model","fromAgent":"claude","fromModel":"claude-opus-5-5","toAgent":"codex"}
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"effort","from":"low","to":"high"}
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"ui","op":"effort"}
-{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"cli-human","op":"type","from":"spec","to":"one-off","docs":[{"kind":"requirements","gate":"approved","current":"at_0000000002","submittedAt":"2026-11-17T08:40:02.113Z","approval":{"by":"human","via":"ui","quote":"ok","at":"2026-11-17T08:40:02.113Z","hash":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},"changesOn":"at_0000000002"},{"kind":"design","gate":"missing"},{"kind":"tasks","gate":"pending-review"}]}
-{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"cli-terminal","op":"type","from":"one-off","to":"spec"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"cli-human","op":"type","from":"spec","to":"task","docs":[{"kind":"requirements","gate":"approved","current":"at_0000000002","submittedAt":"2026-11-17T08:40:02.113Z","approval":{"by":"human","via":"ui","quote":"ok","at":"2026-11-17T08:40:02.113Z","hash":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},"changesOn":"at_0000000002"},{"kind":"design","gate":"missing"},{"kind":"tasks","gate":"pending-review"}]}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"cli-terminal","op":"type","from":"task","to":"spec"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"cli-human","op":"qa-declared","to":true}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"cli-human","op":"qa-declared","from":true,"to":false}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"cli-human","op":"spike-report","attachment":"at_0000000002"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"cli-human","op":"spike-accepted","by":"human","acceptedAt":"2026-11-17T08:40:02.113Z"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"cli-human","op":"spike-accepted","by":"human","acceptedAt":"2026-11-17T08:40:02.113Z","noFollowUp":"nothing to build"}
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"system","op":"dependency-added","target":"it_3f9a01c2d4","until":"start","addedAt":"2026-11-17T08:40:02.113Z"}
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"dependency-removed","target":"it_3f9a01c2d4","until":"merge","addedAt":"2026-11-17T08:40:02.113Z"}
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"ui","op":"skips","from":[],"to":["code-review","qa"],"reason":"tiny"}

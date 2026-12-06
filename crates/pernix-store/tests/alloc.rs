@@ -102,7 +102,7 @@ fn fill(repo: &mut Repo, n: usize) {
         } else {
             Status::Planned
         };
-        let mut it = rules::fixture(ItemType::OneOff, status);
+        let mut it = rules::fixture(ItemType::Task, status);
         it.id = id(i);
         it.title = format!("Item {i}: index scan fixture").into();
         it.description = "lorem ipsum dolor sit amet ".repeat(25 + i % 70).into();

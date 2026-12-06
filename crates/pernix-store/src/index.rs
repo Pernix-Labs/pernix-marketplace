@@ -17,7 +17,8 @@ use crate::layout::{ITEM_MD, ITEMS_DIR, validate_login};
 use crate::repo::Repo;
 use crate::seal;
 use crate::text::{
-    parse_actor, parse_item_type, parse_stage, parse_status, parse_time, parse_until,
+    LEGACY_ONE_OFF, legacy_one_off, parse_actor, parse_item_type, parse_stage, parse_status,
+    parse_time, parse_until,
 };
 
 /// Board summary of every item of every opened repo.
@@ -35,10 +36,12 @@ pub struct Index {
     names: Vec<Box<str>>,
     /// Empty key (never valid) for unreadable entries.
     unknown: RepoKey,
+    /// (target, source) of every `relatesTo` link, sorted; outside `Entry` to keep it at 112 B.
+    related: Vec<(ItemId, ItemId)>,
 }
 
 /// One indexed item. `repo`, `project`, `login`, `agent`, `model` and agent handles are interned.
-/// Unreadable items carry `error`, `OneOff`, `Draft`, `Open` and `u16::MAX` repo and project.
+/// Unreadable items carry `error`, `Task`, `Draft`, `Open` and `u16::MAX` repo and project.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub id: ItemId,
@@ -83,6 +86,9 @@ pub enum Who {
     Agent(u32),
 }
 
+/// An entry and its `relatesTo` targets.
+type Parsed = (Entry, Box<[ItemId]>);
+
 /// Reused scan state: one path, one 8 KiB head buffer (K18).
 struct Scan {
     path: PathBuf,
@@ -102,6 +108,7 @@ impl Default for Index {
             projects: Vec::new(),
             names: Vec::new(),
             unknown: RepoKey::new("").unwrap_or_else(|| unreachable!()),
+            related: Vec::new(),
         }
     }
 }
@@ -142,6 +149,8 @@ impl Index {
                 s.path.pop();
             }
         }
+        ix.related.sort_unstable();
+        ix.related.dedup();
         (ix, errs)
     }
 
@@ -165,14 +174,16 @@ impl Index {
                 continue; // temp or stray entry: the repo's foreign scan reports it
             };
             s.path.push(&name);
-            let e = self.read(login, id, s);
+            let (e, rel) = self.read(login, id, s);
             s.path.pop();
-            self.insert(src, e, errs);
+            if self.insert(src, e, errs) {
+                self.related.extend(rel.iter().map(|&t| (t, id))); // sorted once by `scan`
+            }
         }
     }
 
-    /// Entry of the item dir at `s.path`; parse failures become an unreadable entry.
-    fn read(&mut self, login: u16, id: ItemId, s: &mut Scan) -> Entry {
+    /// Entry and `relatesTo` of the item dir at `s.path`; parse failures become an unreadable entry.
+    fn read(&mut self, login: u16, id: ItemId, s: &mut Scan) -> (Entry, Box<[ItemId]>) {
         s.path.push(ITEM_MD);
         let r = File::open(&s.path)
             .and_then(|mut f| frontmatter::scan_head(&mut f, &mut s.buf))
@@ -186,32 +197,35 @@ impl Index {
                     })
             });
         s.path.pop();
-        let mut e = r.unwrap_or_else(|err| Entry {
-            id,
-            repo: u16::MAX,
-            project: u16::MAX,
-            login,
-            ty: ItemType::OneOff,
-            status: Status::Draft,
-            skips: Skips::NONE,
-            seal: SealState::Open,
-            assignee: Who::None,
-            agent: None,
-            model: None,
-            status_since: Millis(0),
-            wrote: Millis(0),
-            rev: 0,
-            title: Box::default(),
-            deps: Box::default(),
-            error: Some(Box::new(err)),
+        let (mut e, rel) = r.unwrap_or_else(|err| {
+            let e = Entry {
+                id,
+                repo: u16::MAX,
+                project: u16::MAX,
+                login,
+                ty: ItemType::Task,
+                status: Status::Draft,
+                skips: Skips::NONE,
+                seal: SealState::Open,
+                assignee: Who::None,
+                agent: None,
+                model: None,
+                status_since: Millis(0),
+                wrote: Millis(0),
+                rev: 0,
+                title: Box::default(),
+                deps: Box::default(),
+                error: Some(Box::new(err)),
+            };
+            (e, Box::default())
         });
         (e.id, e.login) = (id, login);
-        e
+        (e, rel)
     }
 
     /// Parses the head block; borrows from `buf`, copies out only title and deps.
     /// `scratch` is the reader's canonical-check buffer, reused across items (K18).
-    fn parse(&mut self, buf: &[u8], scratch: &mut Vec<u8>) -> Result<Entry, (u32, Corruption)> {
+    fn parse(&mut self, buf: &[u8], scratch: &mut Vec<u8>) -> Result<Parsed, (u32, Corruption)> {
         let (head, _) =
             frontmatter::split(buf).map_err(|(l, e)| (l, Corruption::Frontmatter(e)))?;
         let close =
@@ -223,9 +237,10 @@ impl Index {
     }
 
     #[allow(clippy::too_many_lines)] // one arm per key, as `item_io::read_md`
-    fn fields(&mut self, r: &mut Reader<'_>, close: u32) -> Result<Entry, (u32, Corruption)> {
+    fn fields(&mut self, r: &mut Reader<'_>, close: u32) -> Result<Parsed, (u32, Corruption)> {
         let fm = |e| Corruption::Frontmatter(e);
         let (mut ty, mut status, mut since, mut title) = (None, None, None, None);
+        let (mut legacy, mut related) = (false, Box::default());
         let (mut project, mut repo, mut deps, mut skips) = (None, None, None, None);
         let (mut agent, mut model, mut assignee) = (None, None, Who::None);
         let (mut rev, mut wrote) = (None, None);
@@ -240,7 +255,10 @@ impl Index {
                 _ => Err(at(fm(FmError::BadScalar))),
             };
             match f.key {
-                "type" => ty = Some(named(line, parse_item_type(s))?),
+                "type" => {
+                    legacy = s == LEGACY_ONE_OFF;
+                    ty = Some(named(line, parse_item_type(s))?);
+                }
                 "status" => status = Some(named(line, parse_status(s))?),
                 "statusSince" => since = Some(time(s)?),
                 "title" => {
@@ -295,6 +313,14 @@ impl Index {
                     }
                     skips = Some(v);
                 }
+                "relatesTo" => {
+                    let ids = list()?
+                        .iter()
+                        .map(|e| Id::parse(e.as_str().unwrap_or_default()));
+                    related = ids
+                        .collect::<Result<_, _>>()
+                        .map_err(|e| at(Corruption::Id(e)))?;
+                }
                 "rev" => rev = Some(s.parse::<u32>().map_err(|_| at(fm(FmError::BadScalar)))?),
                 "wrote" => wrote = Some(time(s)?),
                 _ => {}
@@ -302,14 +328,19 @@ impl Index {
         }
         let missing = (close, fm(FmError::MissingKey));
         let status: Status = status.ok_or(missing)?;
-        Ok(Entry {
+        let skips = skips.ok_or(missing)?;
+        let mut ty = ty.ok_or(missing)?;
+        if legacy {
+            ty = legacy_one_off(skips, status).0;
+        }
+        let e = Entry {
             id: ItemId::from_raw([0; 5]), // set by the caller from the dir name
             repo: repo.ok_or(missing)?,
             project: project.ok_or(missing)?,
             login: 0,
-            ty: ty.ok_or(missing)?,
+            ty,
             status,
-            skips: skips.ok_or(missing)?,
+            skips,
             seal: if status.is_terminal() {
                 SealState::Unchecked
             } else {
@@ -324,7 +355,8 @@ impl Index {
             title: title.ok_or(missing)?,
             deps: deps.ok_or(missing)?,
             error: None,
-        })
+        };
+        Ok((e, related))
     }
 
     /// Scan position of `repo`, added when new.
@@ -337,19 +369,36 @@ impl Index {
         short(u32::try_from(i).unwrap_or(u32::MAX))
     }
 
-    /// Appends `e`, or reports `DuplicateItem` when another repo already holds its id.
-    fn insert(&mut self, src: u16, e: Entry, errs: &mut Vec<StoreError>) {
+    /// Appends `e`, or reports `DuplicateItem` (`false`) when another repo already holds its id.
+    fn insert(&mut self, src: u16, e: Entry, errs: &mut Vec<StoreError>) -> bool {
         if let Some(&ix) = self.by_id.get(&e.id) {
             errs.push(StoreError::DuplicateItem {
                 id: e.id,
                 repos: Box::new([self.src[ix as usize], src]),
             });
-            return;
+            return false;
         }
         let ix = u32::try_from(self.entries.len()).unwrap_or(u32::MAX);
         self.by_id.insert(e.id, ix);
         self.entries.push(e);
         self.src.push(src);
+        true
+    }
+
+    /// Replaces the links of `source` with `targets`, keeping `related` sorted.
+    fn relink(&mut self, source: ItemId, targets: &[ItemId]) {
+        self.related.retain(|&(_, s)| s != source);
+        for &t in targets {
+            if let Err(i) = self.related.binary_search(&(t, source)) {
+                self.related.insert(i, (t, source));
+            }
+        }
+    }
+
+    /// Some item's `relatesTo` names `target` (a Spike follow-up, R2.4).
+    pub fn related_to(&self, target: ItemId) -> bool {
+        let i = self.related.partition_point(|&(t, _)| t < target);
+        self.related.get(i).is_some_and(|&(t, _)| t == target)
     }
 
     /// Seal checks after readiness (NFR): every sealed readable entry gets `Checked`.
@@ -395,6 +444,7 @@ impl Index {
             let Some(dir) = repo.item_dir(id) else {
                 if let Some(ix) = held {
                     self.remove(ix);
+                    self.relink(id, &[]);
                 }
                 continue;
             };
@@ -405,8 +455,9 @@ impl Index {
                 .and_then(|n| n.to_str())
                 .map_or(0, |n| short(intern(&mut self.names, n)));
             s.path = dir;
-            let e = self.read(login, id, &mut s);
+            let (e, rel) = self.read(login, id, &mut s);
             self.set(src, held, e);
+            self.relink(id, &rel);
         }
     }
 
@@ -455,13 +506,16 @@ impl Index {
             error: None,
         };
         self.set(src, held, e);
+        self.relink(item.id, &item.relates_to);
     }
 
     /// Replaces entry `held` or appends `e`.
     fn set(&mut self, src: u16, held: Option<u32>, e: Entry) {
         match held {
             Some(ix) => self.entries[ix as usize] = e,
-            None => self.insert(src, e, &mut Vec::new()),
+            None => {
+                self.insert(src, e, &mut Vec::new());
+            }
         }
     }
 

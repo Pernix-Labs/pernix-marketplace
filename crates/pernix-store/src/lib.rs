@@ -34,7 +34,7 @@ pub use remote::{
     PushResult, RemoteInfo,
 };
 pub use repo::{Begin, Due, Opening, Outcome, Repo, RepoOpts, Staged};
-pub use text::parse_utc_seconds;
+pub use text::{legacy_one_off, parse_utc_seconds};
 
 /// Thin convenience for P5: the open repos and one index over them (design "Public API").
 pub struct Store {

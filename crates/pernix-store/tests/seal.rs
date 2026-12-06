@@ -42,7 +42,7 @@ fn open(s: &Scratch, path: &Path, now: i64) -> Repo {
 }
 
 fn item(n: u8, status: Status) -> Item {
-    let mut i = rules::fixture(ItemType::OneOff, status);
+    let mut i = rules::fixture(ItemType::Task, status);
     i.id = rules::id(n);
     i
 }

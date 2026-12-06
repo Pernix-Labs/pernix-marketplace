@@ -31,7 +31,7 @@ pub enum FmError {
 pub(crate) type Fail = (u32, FmError);
 
 /// Every key, in the only order the writer emits and the reader accepts (design "`item.md`").
-pub(crate) const KEYS: [&str; 24] = [
+pub(crate) const KEYS: [&str; 25] = [
     "id",
     "type",
     "status",
@@ -47,6 +47,7 @@ pub(crate) const KEYS: [&str; 24] = [
     "skips",
     "autoApprove",
     "autoMerge",
+    "needsQa",
     "branch",
     "head",
     "createdBy",
@@ -285,7 +286,7 @@ fn canonical(key: &'static str, value: &Value<'_>, raw: &[u8], buf: &mut Vec<u8>
         v => {
             let s = v.as_str().unwrap_or_default();
             match key {
-                "autoMerge" | "humanGo" => match s {
+                "autoMerge" | "needsQa" | "humanGo" => match s {
                     "true" => w.bool(key, true),
                     "false" => w.bool(key, false),
                     _ => return false,
@@ -576,7 +577,9 @@ Description markdown, verbatim to EOF.
                         .iter()
                         .map(String::as_str),
                 ),
-                (v, k @ ("autoMerge" | "humanGo")) => w.bool(k, v.as_str() == Some("true")),
+                (v, k @ ("autoMerge" | "needsQa" | "humanGo")) => {
+                    w.bool(k, v.as_str() == Some("true"))
+                }
                 (v, "rev") => w.int("rev", v.as_str().unwrap().parse().unwrap()),
                 (v, "title") => w.text("title", v.as_str().unwrap()),
                 (v, k) => w.tokens(k, v.as_str().unwrap()),
@@ -833,7 +836,7 @@ Description markdown, verbatim to EOF.
         let mut w = Writer { buf: &mut buf };
         match key {
             "blockedBy" | "skips" | "autoApprove" | "relatesTo" => w.list(key, items),
-            "autoMerge" | "humanGo" => w.bool(key, b),
+            "autoMerge" | "needsQa" | "humanGo" => w.bool(key, b),
             "rev" => w.int(key, n),
             "title" => w.text(key, text),
             _ => w.tokens(key, text),

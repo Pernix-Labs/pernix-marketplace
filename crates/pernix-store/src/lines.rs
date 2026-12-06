@@ -23,8 +23,8 @@ use pernix_model::{
     AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, Dag, DagChange,
     DagCoord, DagVerdict, Dependency, DocKind, DocSet, DocState, Event, Field, GitSha, History, Id,
     Item, LineRange, LwwLoss, MachineName, MediaType, Millis, Note, NoteId, Op, Origin, Pause,
-    Pick, Post, PrState, ReviewRound, Round, RunReport, Skips, Stage, StartRequest, Submission,
-    TextError, TextField, ThreadState, VerifyMode, Waiver, WorktreeFate,
+    Pick, Post, PrState, ReviewRound, Round, RunReport, Skips, SpikeAccept, SpikeState, Stage,
+    StartRequest, Submission, TextError, TextField, ThreadState, VerifyMode, Waiver, WorktreeFate,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -710,6 +710,22 @@ enum OpDto<'a> {
     Dag {
         change: Box<DagChange>,
     },
+    /// Absent `from` = undeclared.
+    QaDeclared {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<bool>,
+        to: bool,
+    },
+    SpikeReport {
+        attachment: S<'a>,
+    },
+    /// `acceptedAt`: the line's own `at` key is the event time.
+    SpikeAccepted {
+        by: S<'a>,
+        accepted_at: S<'a>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        no_follow_up: O<'a>,
+    },
 }
 
 /// History line of `e`; `seq` is never written (D17).
@@ -952,6 +968,16 @@ fn op_dto<'e>(
             lost_on: x.lost_on.as_ref().map(|m| b(m.as_str())),
         },
         Op::Dag(x) => D::Dag { change: x.clone() },
+        Op::QaDeclared { from, to } => D::QaDeclared {
+            from: *from,
+            to: *to,
+        },
+        Op::SpikeReport(x) => D::SpikeReport { attachment: o(x) },
+        Op::SpikeAccepted(x) => D::SpikeAccepted {
+            by: actor_text(actors, x.by)?,
+            accepted_at: t(x.at),
+            no_follow_up: ob(x.no_follow_up.as_deref()),
+        },
     })
 }
 
@@ -1234,6 +1260,17 @@ fn op_model(
             lost_on: opt(lost_on, |m| m.val(parse_machine_name))?,
         })),
         D::Dag { change } => Op::Dag(change),
+        D::QaDeclared { from, to } => Op::QaDeclared { from, to },
+        D::SpikeReport { attachment } => Op::SpikeReport(attachment.id()?),
+        D::SpikeAccepted {
+            by,
+            accepted_at,
+            no_follow_up,
+        } => Op::SpikeAccepted(Box::new(SpikeAccept {
+            by: actors.resolve(&by.0)?,
+            at: accepted_at.time()?,
+            no_follow_up: otext(no_follow_up, check_reason)?,
+        })),
     })
 }
 
@@ -2211,6 +2248,31 @@ struct StateDto<'a> {
     start_request: Option<StartRequestDto<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     dag: Option<DagDto<'a>>,
+    /// Spike only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    spike: Option<SpikeDto<'a>>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'a"))]
+struct SpikeDto<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    report: O<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    accepted: Option<SpikeAcceptDto<'a>>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
+struct SpikeAcceptDto<'a> {
+    by: S<'a>,
+    at: S<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    no_follow_up: O<'a>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2288,6 +2350,18 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
             restart: r.restart,
         })
     })?;
+    let spike = opt(item.spike.as_deref(), |s| {
+        Ok(SpikeDto {
+            report: s.report.as_ref().map(|x| o(x)),
+            accepted: opt(s.accepted.as_ref(), |a| {
+                Ok(SpikeAcceptDto {
+                    by: actor_text(&item.actors, a.by)?,
+                    at: t(a.at),
+                    no_follow_up: ob(a.no_follow_up.as_deref()),
+                })
+            })?,
+        })
+    })?;
     let x = StateDto {
         docs: item.docs.as_deref().map(docs_dto),
         review,
@@ -2295,6 +2369,7 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
         pr,
         start_request,
         dag: item.dag.as_deref().map(dag_dto),
+        spike,
     };
     serde_json::to_writer_pretty(&mut *out, &x).map_err(|_| Corruption::Json)?;
     out.push(b'\n');
@@ -2369,6 +2444,18 @@ pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable)
         })
     })?;
     item.dag = opt(x.dag, dag_model)?.map(Box::new);
+    item.spike = opt(x.spike, |s| {
+        Ok(Box::new(SpikeState {
+            report: opt(s.report, |r| r.id())?,
+            accepted: opt(s.accepted, |a| {
+                Ok(SpikeAccept {
+                    by: actors.resolve(&a.by.0)?,
+                    at: a.at.time()?,
+                    no_follow_up: otext(a.no_follow_up, check_reason)?,
+                })
+            })?,
+        }))
+    })?;
     Ok(())
 }
 
@@ -2641,6 +2728,8 @@ mod tests {
             skips: Skips::NONE,
             auto_approve: Some(DocSet::NONE),
             auto_merge: None,
+            needs_qa: None,
+            spike: None,
             docs: Some(Box::new(docs)),
             branch: None,
             head: None,
@@ -2705,6 +2794,54 @@ mod tests {
         let mut again = Vec::new();
         write_state(&back, &mut again).unwrap();
         assert_eq!(again, out);
+    }
+
+    /// Spike state: key absent on non-Spike, `{report, accepted: {by, at, noFollowUp}}` (P1 Store).
+    #[test]
+    fn state_json_spike_round_trip() {
+        let mut item = sample_item();
+        let mut out = Vec::new();
+        write_state(&item, &mut out).unwrap();
+        assert!(!std::str::from_utf8(&out).unwrap().contains("spike"));
+        for accepted in [
+            None,
+            Some(SpikeAccept {
+                by: ActorRef::Agent(0),
+                at: Millis(7),
+                no_follow_up: Some("none needed".into()),
+            }),
+        ] {
+            item.spike = Some(Box::new(SpikeState {
+                report: Some(AttachmentId::from_raw([2; 5])),
+                accepted,
+            }));
+            out.clear();
+            write_state(&item, &mut out).unwrap();
+            let mut back = sample_item();
+            let mut actors = ActorTable(back.actors.clone());
+            read_state(&out, &mut back, &mut actors).unwrap();
+            assert_eq!(back, item);
+        }
+        assert!(
+            std::str::from_utf8(&out)
+                .unwrap()
+                .contains("\"noFollowUp\"")
+        );
+    }
+
+    /// R1.9: a history `type` op naming `one-off` loads as `task`.
+    #[test]
+    fn legacy_one_off_type_op_loads_as_task() {
+        let l = r#"{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"type","from":"one-off","to":"spec"}"#;
+        let e = read_event(l.as_bytes(), &mut ActorTable::default(), &[], &[]).unwrap();
+        assert!(matches!(
+            e.op,
+            Op::Type {
+                from: pernix_model::ItemType::Task,
+                to: pernix_model::ItemType::Spec,
+                ..
+            }
+        ));
     }
 
     #[test]
