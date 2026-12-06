@@ -613,7 +613,13 @@ fn check_pre<B: Board>(
             F::SupersededByInvalid,
         ),
         P::PrRef => pass(input.pr.is_some(), F::PrRefMissing),
-        P::CiGreen | P::NoConflict | P::VerdictApproved | P::MergePermission | P::MergeEdges => {
+        P::CiGreen
+        | P::NoConflict
+        | P::VerdictApproved
+        | P::MergePermission
+        | P::MergeEdges
+        | P::VerdictOnHead
+        | P::MergeRequested => {
             None // merge readiness only, see `deps::merge_ready`
         }
         // One-Off has no DAG: not checked (as DocsApproved).

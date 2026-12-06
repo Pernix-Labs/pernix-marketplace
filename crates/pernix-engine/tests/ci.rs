@@ -865,6 +865,291 @@ fn open_pr_of_pushed_branch_linked_as_system() {
     assert_eq!(core.ci_due(), None);
 }
 
+// ---------------------------------------------------------------- merge executor (design P3)
+
+fn sys(core: &mut Core, id: ItemId, k: &str, kind: Value) {
+    let cmd = Command {
+        key: key(k),
+        kind: serde_json::from_value(kind).unwrap(),
+    };
+    core.command(
+        id,
+        cmd,
+        &Actor::System,
+        Channel::System,
+        &mut render(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+}
+
+/// PR #7 at `HEAD` over `remote`, CI green, verdict approved on `HEAD`, Auto Merge `auto`.
+fn ready(w: &World, remote: Option<&str>, auto: bool) -> (Core, ItemId) {
+    let (mut core, id) = w.pr(remote);
+    let am = json!({"kind": "set-auto-merge", "on": auto});
+    try_cmd(&mut core, id, "m0", &Actor::Human, am).unwrap();
+    sys(
+        &mut core,
+        id,
+        "m1",
+        json!({"kind": "record-ci", "head": HEAD, "ci": "green"}),
+    );
+    let v = json!({"kind": "record-verdict", "verdict": "approved"});
+    try_cmd(&mut core, id, "m2", &foreman(), v).unwrap();
+    (core, id)
+}
+
+fn request(core: &mut Core, id: ItemId, k: &str) {
+    try_cmd(core, id, k, &foreman(), json!({"kind": "request-merge"})).unwrap();
+}
+
+/// Round 1 answer: PR #7 `state` at `head`.
+fn pr_round(state: &str, head: &str) -> Vec<u8> {
+    let pr = json!({"id": "PR_7", "state": state, "headRefOid": head, "mergeCommit": null});
+    serde_json::to_vec(&json!({"data": {"repository": {"pullRequest": pr}}})).unwrap()
+}
+
+/// Round 2 answer: merged as `sha`.
+fn merged_round(sha: &str) -> Vec<u8> {
+    let pr = json!({"mergeCommit": {"oid": sha}});
+    serde_json::to_vec(&json!({"data": {"mergePullRequest": {"pullRequest": pr}}})).unwrap()
+}
+
+/// Runs the merge job due now against `replies`; `false` when none is due.
+fn run_merge(w: &World, core: &mut Core, replies: Vec<Result<Vec<u8>, Fail>>) -> bool {
+    let now = w.now();
+    let Some(job) = core.merge_job(now) else {
+        return false;
+    };
+    for r in replies {
+        w.gh.push("alpha", r);
+    }
+    core.fold_merge(job.run(&AtomicBool::new(false)), now);
+    true
+}
+
+fn refusals(core: &Core, id: ItemId) -> usize {
+    load(core, id)
+        .history
+        .as_slice()
+        .iter()
+        .filter(|e| matches!(e.op, Op::MergeRefused(_)))
+        .count()
+}
+
+fn refused(core: &Core, id: ItemId) -> Option<Box<str>> {
+    load(core, id)
+        .pr
+        .and_then(|p| p.merge_refused)
+        .map(|r| r.message)
+}
+
+#[test]
+fn request_merges_once_with_two_rounds() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    assert!(core.merge_job(w.now()).is_none(), "no merge before request");
+    request(&mut core, id, "m3");
+    let job = core.merge_job(w.now()).expect("merge job");
+    assert_eq!(
+        (&*job.login, &*job.owner, &*job.repo, job.number),
+        ("alpha", "o", "r", 7)
+    );
+    assert_eq!(job.head.to_string(), HEAD);
+    assert!(core.merge_job(w.now()).is_none(), "one merge in flight");
+    w.gh.push("alpha", Ok(pr_round("OPEN", HEAD)));
+    w.gh.push("alpha", Ok(merged_round(MERGE)));
+    core.fold_merge(job.run(&AtomicBool::new(false)), w.now());
+    let item = load(&core, id);
+    assert_eq!(
+        item.pr.unwrap().merged.map(|s| s.to_string()).as_deref(),
+        Some(MERGE)
+    );
+    assert_eq!(merged_lines(&core, id), 1);
+    let last = item.history.as_slice().last().unwrap();
+    let sha = pernix_model::GitSha::parse(MERGE).unwrap();
+    assert_eq!(last.key, pernix_engine::ci::merged_key(id, 7, sha));
+    assert_eq!(last.actor, ActorRef::System);
+    let calls = w.gh.calls();
+    assert_eq!(calls.len(), 2, "two GraphQL rounds");
+    let m = String::from_utf8(calls[1].1.clone()).unwrap();
+    assert!(m.contains("mergePullRequest") && m.contains(HEAD), "{m}");
+    assert!(!m.contains("commitHeadline") && !m.contains("commitBody"));
+    assert!(core.merge_job(w.now()).is_none(), "merged: nothing wanted");
+}
+
+/// R8.6: the poller records the merge while the executor's job runs; both use `merged_key`.
+#[test]
+fn poller_and_executor_same_sha_one_line() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    request(&mut core, id, "m3");
+    let job = core.merge_job(w.now()).expect("merge job");
+    w.poll(&mut core, Ok(fixture("merged")));
+    assert_eq!(merged_lines(&core, id), 1);
+    w.gh.push("alpha", Ok(pr_round("OPEN", HEAD)));
+    w.gh.push("alpha", Ok(merged_round(MERGE)));
+    core.fold_merge(job.run(&AtomicBool::new(false)), w.now());
+    assert_eq!(merged_lines(&core, id), 1, "replayed on merged_key");
+    assert_eq!(refusals(&core, id), 0);
+}
+
+/// R8.5: Auto Merge off waits for the human's grant; granting starts the merge.
+#[test]
+fn auto_merge_off_waits_for_grant() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), false);
+    request(&mut core, id, "m3");
+    assert!(core.merge_job(w.now()).is_none(), "no permission, no merge");
+    w.advance(10 * MIN);
+    assert!(core.merge_job(w.now()).is_none());
+    try_cmd(
+        &mut core,
+        id,
+        "m4",
+        &Actor::Human,
+        json!({"kind": "grant-merge"}),
+    )
+    .unwrap();
+    let ok = Ok(pr_round("OPEN", HEAD));
+    assert!(run_merge(&w, &mut core, vec![ok, Ok(merged_round(MERGE))]));
+    assert_eq!(merged_lines(&core, id), 1);
+}
+
+/// R8.7: a refusal is recorded with GitHub's message, raises Attention and stops retries until
+/// an input changes.
+#[test]
+fn refusal_flags_and_waits_for_an_input() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    request(&mut core, id, "m3");
+    let err = br#"{"data":{"mergePullRequest":null},"errors":[{"message":"Required status check \"e2e\" is expected."}]}"#;
+    let ok = Ok(pr_round("OPEN", HEAD));
+    assert!(run_merge(&w, &mut core, vec![ok, Ok(err.to_vec())]));
+    assert_eq!(
+        refused(&core, id).as_deref(),
+        Some(r#"Required status check "e2e" is expected."#)
+    );
+    assert_eq!(refusals(&core, id), 1);
+    let flags = core.derived(id).unwrap().flags;
+    assert!(flags.iter().any(|f| f.reason == FlagReason::MergeRefused));
+    for _ in 0..30 {
+        w.advance(MIN);
+        assert!(
+            core.merge_job(w.now()).is_none(),
+            "no retry without an input"
+        );
+    }
+    // A new CI record clears the refusal and the merge is tried again.
+    sys(
+        &mut core,
+        id,
+        "m5",
+        json!({"kind": "record-ci", "head": HEAD, "ci": "green"}),
+    );
+    assert_eq!(refused(&core, id), None);
+    let ok = Ok(pr_round("OPEN", HEAD));
+    assert!(run_merge(&w, &mut core, vec![ok, Ok(merged_round(MERGE))]));
+    assert_eq!(merged_lines(&core, id), 1);
+    assert_eq!(w.gh.calls().len(), 4);
+}
+
+/// Head moved at GitHub, auth and gh failures are refusals; no second round is sent.
+#[test]
+fn head_moved_auth_gh_missing_refuse() {
+    for (k, reply, want) in [
+        ("h", Ok(pr_round("OPEN", HEAD_B)), "head moved"),
+        ("c", Ok(pr_round("CLOSED", HEAD)), "head moved"),
+        (
+            "a",
+            Err(Fail::Auth),
+            "gh could not read a token for the login",
+        ),
+        ("g", Err(Fail::GhMissing), "gh not found"),
+        (
+            "b",
+            Ok(b"not json".to_vec()),
+            "unexpected answer from GitHub",
+        ),
+    ] {
+        let w = World::new();
+        let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+        request(&mut core, id, "m3");
+        assert!(run_merge(&w, &mut core, vec![reply]), "{k}");
+        assert_eq!(refused(&core, id).as_deref(), Some(want), "{k}");
+        assert_eq!(w.gh.calls().len(), 1, "{k}: round 1 only");
+        assert_eq!(merged_lines(&core, id), 0, "{k}");
+    }
+}
+
+/// Offline, rate limit, token stall and cancel requeue without a record.
+#[test]
+fn transient_failures_requeue() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    request(&mut core, id, "m3");
+    assert!(run_merge(&w, &mut core, vec![Err(Fail::Offline)]));
+    assert!(core.merge_job(w.now()).is_none(), "backs off");
+    w.advance(MIN);
+    assert!(run_merge(&w, &mut core, vec![Err(Fail::TokenStall)]));
+    w.advance(MIN);
+    let until = Millis(w.now().0 + 5 * MIN);
+    let rl = Err(Fail::RateLimited { until: Some(until) });
+    assert!(run_merge(&w, &mut core, vec![rl]));
+    w.advance(MIN);
+    assert!(core.merge_job(w.now()).is_none(), "waits for the reset");
+    w.set(until);
+    assert!(run_merge(&w, &mut core, vec![Err(Fail::Cancelled)]));
+    assert_eq!(refusals(&core, id), 0);
+    assert_eq!(refused(&core, id), None);
+    let ok = Ok(pr_round("OPEN", HEAD));
+    assert!(run_merge(&w, &mut core, vec![ok, Ok(merged_round(MERGE))]));
+    assert_eq!(merged_lines(&core, id), 1);
+}
+
+/// R8.8: a non-GitHub remote refuses with a fixed message and never calls GitHub.
+#[test]
+fn non_github_remote_refuses_without_a_call() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, None, true);
+    request(&mut core, id, "m3");
+    assert!(core.merge_job(w.now()).is_none());
+    assert_eq!(
+        refused(&core, id).as_deref(),
+        Some("the repo remote is not github.com/<owner>/<repo>")
+    );
+    assert!(w.gh.calls().is_empty());
+}
+
+/// Merges go first when a merge and a CI round are both due; a fresh daemon learns wanted
+/// merges from its first CI fold.
+#[test]
+fn lane_merge_first_and_restart() {
+    use pernix_engine::core::GhJob;
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    request(&mut core, id, "m3");
+    let main = core.slots()[0].path.clone();
+    drop(core);
+    let mut core = w.open(&main, Some("github.com/o/r"), "data");
+    assert!(
+        core.merge_job(w.now()).is_none(),
+        "nothing wanted before a fold"
+    );
+    w.poll(&mut core, Ok(body(HEAD, &[PASS])));
+    let due = core.ci_due().expect("next poll");
+    w.set(due);
+    assert!(
+        core.gh_due().is_some_and(|d| d < due),
+        "merge due since the fold"
+    );
+    let Some(GhJob::Merge(job)) = core.gh_job(w.now()) else {
+        panic!("merge first");
+    };
+    assert_eq!(job.id, id);
+    assert!(matches!(core.gh_job(w.now()), Some(GhJob::Ci(_))));
+}
+
 /// R2-4 (ci-recorder R3.8): GitHub's `mergeable: CONFLICTING` is recorded as `pr.conflict`
 /// by `system`, wakes the item's watchers and raises an attention flag; a later `MERGEABLE`
 /// clears both. `UNKNOWN` changes nothing.
@@ -940,4 +1225,94 @@ fn repo_sync_reads_ci_now() {
     assert!(core.ci_due() > Some(w.now()));
     assert_eq!(core.ci_read_now(0), 1);
     assert_eq!(core.ci_due(), Some(w.now()));
+}
+
+/// Review: turning the Auto Merge default on queues a waiting merge without a CI round.
+#[test]
+fn default_on_queues_merge_at_once() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let green = json!({"kind": "record-ci", "head": HEAD, "ci": "green"});
+    sys(&mut core, id, "m1", green);
+    let v = json!({"kind": "record-verdict", "verdict": "approved"});
+    try_cmd(&mut core, id, "m2", &foreman(), v).unwrap();
+    request(&mut core, id, "m3");
+    assert!(core.merge_job(w.now()).is_none(), "default off: no merge");
+    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
+        .unwrap();
+    assert_eq!(w.gh.calls().len(), 0, "no CI round");
+    assert!(core.merge_job(w.now()).is_some(), "default on: merge job");
+}
+
+/// Review: when B merges and reaches Done, A (merge edge on B) gets its merge job at once.
+#[test]
+fn merge_edge_target_merged_queues_dependent() {
+    let w = World::new();
+    let (mut core, b) = ready(&w, Some("github.com/o/r"), true);
+    let a = create(&mut core, "c2");
+    let who = Actor::Agent(AgentActor {
+        handle: text::parse_handle("term_b1").unwrap(),
+        agent: text::parse_agent_name("claude").unwrap(),
+        model: Some(text::parse_model_name("opus-5").unwrap()),
+        foreman: false,
+    });
+    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/b1",
+        "actor": {"handle": "term_b1", "agent": "claude", "model": "opus-5", "foreman": false}}}});
+    let steps = [
+        (
+            &Actor::Human,
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
+        ),
+        (
+            &Actor::Human,
+            json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"}),
+        ),
+        (&Actor::Human, json!({"kind": "set-auto-merge", "on": true})),
+        (
+            &Actor::Human,
+            json!({"kind": "add-dependency", "target": b.to_string(), "until": "merge"}),
+        ),
+        (&Actor::Human, mv("planned", None)),
+        (&Actor::Human, start),
+        (&who, json!({"kind": "record-branch", "branch": "feat/a"})),
+        (&who, json!({"kind": "record-push", "sha": HEAD_B})),
+        (&who, mv("pr", Some(8))),
+    ];
+    for (n, (by, kind)) in steps.into_iter().enumerate() {
+        try_cmd(&mut core, a, &format!("a{n}"), by, kind).unwrap_or_else(|e| panic!("a{n}: {e}"));
+    }
+    let green = json!({"kind": "record-ci", "head": HEAD_B, "ci": "green"});
+    sys(&mut core, a, "a9", green);
+    let v = json!({"kind": "record-verdict", "verdict": "approved"});
+    try_cmd(&mut core, a, "a10", &foreman(), v).unwrap();
+    request(&mut core, a, "a11");
+    assert!(core.merge_job(w.now()).is_none(), "edge on B holds A");
+    request(&mut core, b, "m3");
+    let ok = Ok(pr_round("OPEN", HEAD));
+    assert!(run_merge(&w, &mut core, vec![ok, Ok(merged_round(MERGE))]));
+    assert_eq!(merged_lines(&core, b), 1);
+    assert!(
+        core.merge_job(w.now()).is_none(),
+        "edge resolves at Done (D1)"
+    );
+    let end = json!({"kind": "end-assignment", "reason": "done", "cause": null});
+    try_cmd(&mut core, b, "e1", &Actor::Human, end).unwrap();
+    let clean = json!({"kind": "record-cleanup", "fates": ["removed"]});
+    try_cmd(&mut core, b, "e2", &Actor::Human, clean).unwrap();
+    try_cmd(&mut core, b, "e3", &foreman(), mv("done", None)).unwrap();
+    let job = core.merge_job(w.now()).expect("A's merge job");
+    assert_eq!(job.id, a);
+}
+
+/// Review: a verdict on an older head does not merge, even with CI green on the new head.
+#[test]
+fn stale_verdict_no_merge() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    push(HEAD_B).run(&mut core, id, 90);
+    let green = json!({"kind": "record-ci", "head": HEAD_B, "ci": "green"});
+    sys(&mut core, id, "m4", green);
+    request(&mut core, id, "m5");
+    assert!(core.merge_job(w.now()).is_none(), "verdict on H1, head H2");
 }

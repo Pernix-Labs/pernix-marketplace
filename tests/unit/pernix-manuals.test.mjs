@@ -27,7 +27,7 @@ const HELP = read('crates/pernix-cli/src/watch.rs').match(/pub const HELP: &str 
 
 const NEVER_LINE = '- Never start a Monitor or a background watch, and never stream the watch: only `pernix watch --drain` and `pernix watch --help` run; a stream blocks the turn and needs re-arming.'
 // DD7, Q7 ruled by the human (thread th_eca0a652d6).
-const MERGE_LINE = '- Merge permission: a pull request is ready only after the independent Code Review and your own requirement check, always; once ready, merge only when the item has `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`; otherwise record the verdict and leave the merge to the human.'
+const MERGE_LINE = '- Merge permission: approve a pull request only after the independent Code Review and your own requirement check, always. The daemon merges only with `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`, else after the human\'s grant.'
 // spec-workflow-orca 1.5.0 orca-spec-foreman.src.md, verbatim.
 const PRODUCT_CHANGE = [
   '- Product change: a new user-visible command, flag, page or output not in the approved requirements. Dropping or weakening an approved requirement or goal. Changing a standing human ruling. A new external dependency or service. Scope beyond the human\'s goal.',
@@ -37,6 +37,7 @@ const PRODUCT_CHANGE = [
 const ORCA_ALLOW = ['status', 'open', 'skills get', 'orchestration run-create', 'orchestration run-use', 'orchestration run-current', 'orchestration run-list',
   'orchestration check', 'orchestration inbox', 'orchestration ask', 'orchestration reply', 'orchestration send', 'orchestration task-create', 'orchestration task-list',
   'orchestration worker-start', 'orchestration worker-list', 'orchestration worker-show', 'orchestration worker-stop', 'terminal send', 'terminal list', 'repo add']
+// `pr merge` is named only in Never lines ('agents never run gh pr merge').
 const GH_ALLOW = ['pr view', 'pr diff', 'pr checks', 'pr merge', 'pr create']
 // R2.1.
 const R21 = /monitor|re-arm|rearm|arm a watch|arm the watch|run_in_background|persistent: true|inbox-watch|orca-inbox-tail|checkpoint|check --wait|bypasssandbox|waitmsbeforeasync/i
@@ -45,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '35c4f09689549e4b35b7281f1c048142291dfb922cebb1832710b8e7d548c640',
+  'src/pernix/skills/pernix/SKILL.src.md': 'a56117071dd646381ce469557bfb648d983adfd56e22a6719075f28c70712343',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -53,7 +54,7 @@ const M1_SHA = {
   'src/pernix/skills/pernix-review/SKILL.src.md': 'ec1efbb83c4b12880e5ac77f6cb70b3cabe2a5713591c6109211170ec2926d84',
   'src/pernix/hooks/hooks.src.yaml': 'b8dc3b4d7c79e8af97e5773c60e06dca2e20903c38d8606e0c67add854d6baed',
   'src/pernix/hooks/bin/bootstrap.sh': 'abfdfffef552a84bbdd6caaafe5923d24a60a5f9c28b26746eaa1b60569c83df',
-  'src/pernix/hooks/bin/no-hand-edits.sh': '47dd2202d10932efa037dd6455a676cefe4459c8abe0ffd7444758a7ce81ee76',
+  'src/pernix/hooks/bin/no-hand-edits.sh': 'b860a7e4ef012b2ea36ba1565a29f19612bb49c91839698b1bd377468f8374d2',
   'src/pernix/hooks/bin/pernix-bin.sh': 'afaeb080095d7c76556dc385349c7f4526b67d7b42378d576b544de2035afa70',
   'src/pernix/bin/manifest.txt': '874b8d6a632d58342362820f2bde3d0d2b58e2ba411ed1b1a98a8117edb10f97',
   'src/pernix/bin/pernix-bootstrap': '02f0af969fef0c85a5598f73083369374c1b5e3238e3f63e5b4abef8da66e7f4',
@@ -502,8 +503,8 @@ test('halt rule and mid-run instruction', () => {
 })
 
 test('pr verdict', () => {
-  has(section(F, 'PR verdict'), '`gh pr view <n>`', '`gh pr diff <n>`', '`gh pr checks <n>`', '`pernix pr verdict <id> <approved|changes>`', '`gh pr merge <n> --squash` only with every check green',
-    'Never `--admin`.', 'Never merge with failing or pending checks.', 'Changes -> reply to C\'s question with your comments verbatim')
+  has(section(F, 'PR verdict'), '`gh pr view <n>`', '`gh pr diff <n>`', '`gh pr checks <n>`', '`pernix pr verdict <id> <approved|changes>`',
+    'Approved -> reply `approved` to C\'s question; C runs `pernix pr merge <id>`', 'C gone -> run `pernix pr merge <id>` yourself.', 'Changes -> reply to C\'s question with your comments verbatim')
 })
 
 // PR #81 review F2: an approval before the board records CI green exits 10 `CiNotGreen`; the board lags `gh`.
@@ -1107,8 +1108,9 @@ const GUARDS = {
   'item branch': { file: 'assignment.rs', who: /C::RecordBranch \{ \.\. \} => [^\n]*/ },
   'item pushed': { file: 'assignment.rs', who: /C::RecordPush \{ \.\. \} => \([^)]*\)/ },
   'item end': { file: 'assignment.rs', who: /C::EndAssignment \{ \.\. \} => [^\n]*/ },
-  'item cleanup': { file: 'pr.rs', who: /C::RecordCleanup \{ \.\. \} => [^\n]*|cleanup && by\.roles\.contains\(Role::\w+\)/g },
+  'item cleanup': { file: 'pr.rs', who: /C::RecordCleanup \{ \.\. \} => [^\n]*|fm_too && by\.roles\.contains\(Role::\w+\)/g },
   'pr ci': { file: 'pr.rs', who: /C::RecordCi \{ \.\. \} => [^\n]*/ },
+  'pr merge': { file: 'pr.rs', who: /C::RequestMerge => \(Action::RequestMerge, Role::\w+, false\)|fm_too && by\.roles\.contains\(Role::\w+\)/g, stage: { file: 'table.rs', re: /pub fn live_pr\(item: &Item\)[^}]*item\.status == Status::(\w+)/ } },
   'pr verdict': { file: 'pr.rs', who: /C::RecordVerdict \{ \.\. \} => [^\n]*/, stage: { file: 'table.rs', re: /pub fn live_pr\(item: &Item\)[^}]*item\.status == Status::(\w+)/ } },
   'spec materialize': { file: 'dag.rs', who: /pub const DAG_BY: [^\n]*/, stage: /if item\.status != Status::(\w+) \{\s*return Err\(RuleError::WrongStage/ },
   'spec event <x> impl-done': { file: 'dag.rs', who: /pub const DAG_BY: [^\n]*/, stage: /if item\.status != Status::(\w+) \{\s*return Err\(RuleError::WrongStage/ },
@@ -1155,6 +1157,7 @@ const ROLE_TABLE = [
   ['F', 'FM', 'item override <x> --reason ""', 'code-review'],
   ['F', 'FM', 'spec event <x> override --coord <x> --reason ""', 'in-progress'],
   ['F', 'FM', 'pr verdict <x> <x>', 'pr'],
+  ['F', 'FM', 'pr merge <x>', 'pr'],
   ['F', 'FM', 'item cleanup <x> --fate <x>', 'pr'],
   ['F', 'FM', 'item end <x> --reason done', 'pr'],
   ['F', 'FM', 'item move <x> --to done', 'pr'],
@@ -1195,6 +1198,7 @@ const ROLE_TABLE = [
   ['C', 'AS', 'item pushed <x> <x>', 'in-progress'],
   ['C', 'AS', 'item pushed <x> <x>', 'pr'],
   ['C', 'AS', 'item move <x> --to code-review', 'in-progress'],
+  ['C', 'AS', 'pr merge <x>', 'pr'],
   // R2-11: the assignee moves QA to PR when the QA runner is gone (table.rs T12).
   ['C', 'AS', 'item move <x> --to pr --pr <x>', 'qa'],
   ['C', 'AS', 'thread open <x> --title <x> --body-file <x> --key <x>', 'in-progress'],
@@ -1405,9 +1409,15 @@ test('human-only actions listed and never run', () => {
   }
 })
 
-test('merge read right before gh pr merge', () => {
-  inOrder(section(F, 'PR verdict'), '`gh pr merge <n> --squash`', 'Right before it', '`pernix item show <id> --json` again', '`autoMerge` false and `pr.permission` null -> no merge',
-    "that read fails, is refused or does not parse -> no merge, say so on the item's thread")
+test('agents never run gh pr merge (R8.1, R8.10)', () => {
+  const S = read('pernix/skills/pernix/SKILL.md')
+  for (const [k, md] of Object.entries({ ...MANUALS, S })) {
+    for (const l of md.split('\n').filter((x) => x.includes('gh pr merge'))) assert.equal(l, '- Never run `gh pr merge`: the daemon merges.', `${k}: ${l}`)
+  }
+  for (const md of [F, C, S]) has(section(md, 'Never'), '- Never run `gh pr merge`: the daemon merges.')
+  has(section(C, 'Closeout').match(/^9\. .*$/m)[0], '`approved` -> `pernix pr merge <id>`, end the turn', 'the merge arrives as a `pr` line', 'An `attention` line with `merge-refused`')
+  has(section(F, 'PR verdict'), 'C gone -> run `pernix pr merge <id>` yourself.', '`merge left to the human`', 'once project data is known, run `pernix pr merge <id>` yourself')
+  has(section(read('pernix/skills/pernix/SKILL.md'), 'Gates'), '`pernix pr merge <id>`')
 })
 
 test('auto values read only from item json', () => {

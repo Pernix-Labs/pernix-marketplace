@@ -205,3 +205,34 @@ test("stage rows show finding counts", () => {
   expect(s).not.toContain("1 finding");
   expect(html(reviewing(3, [1, null]))).toContain(">1 finding<");
 });
+
+test("PR card: merge requested by the actor, refusal message under the flag text", () => {
+  const pr = {
+    number: 7,
+    head: "a91c3e2ff",
+    ci: "green",
+    ciAt: 0,
+    conflict: false,
+    verdict: "approved",
+    verdictAt: 0,
+    permission: null,
+    merged: null,
+    cleanupDone: false,
+  } as const;
+  const v = (p: Partial<NonNullable<ItemView["pr"]>>): ItemView => ({
+    ...base,
+    status: "pr",
+    actors: [CODEX],
+    pr: { ...pr, ...p },
+  });
+  expect(html(v({}))).toBe("");
+  const s = html(
+    v({
+      mergeRequest: { by: { agent: 0 }, at: 1 },
+      mergeRefused: { at: 2, head: "a91c3e2ff", message: "Base branch was modified" },
+    }),
+  );
+  expect(s).toContain("Merge requested by codex · gpt-5.5 · h2");
+  expect(s).toContain("GitHub refused the merge. Base branch was modified");
+  expect(html(v({ mergeRequest: { by: "human", at: 1 } }))).toContain("Merge requested by you");
+});

@@ -364,7 +364,29 @@ fn every_form_happy_path_and_rejection() {
     }
     w.ok(h, &["pr", "verdict", &x, "changes"]);
     w.ok(h, &["pr", "revoke-merge", &x]);
-    let sys: [Vec<String>; 3] = [
+    // The assignee asks the daemon to merge (R8.2); another agent may not.
+    let v = w.ok(a, &["pr", "merge", &x]);
+    assert!(v["itemView"]["pr"]["mergeRequest"].is_object(), "{v}");
+    // Human form: the response carries no merge pres (the assignee's Done move is
+    // actor-not-allowed), so only the fixed line prints.
+    let mut o = Vec::new();
+    let body = serde_json::to_vec(&v).expect("json");
+    let shape = pernix_cli::out::Shape::MergeRequested;
+    pernix_cli::out::human(&mut o, shape, &body, Default::default()).expect("human");
+    assert_eq!(
+        String::from_utf8(o).expect("utf-8"),
+        "merge requested; the daemon merges when ready\n",
+        "{v}"
+    );
+    let out = expect(
+        &d,
+        &fakes,
+        &env_ref(&claim_env(B)),
+        &["pr", "merge", &x],
+        10,
+    );
+    assert!(out.is_empty(), "{out}");
+    let sys: [Vec<String>; 4] = [
         vec![
             "pr".into(),
             "ci".into(),
@@ -376,6 +398,15 @@ fn every_form_happy_path_and_rejection() {
         ],
         vec!["pr".into(), "conflict".into(), x.clone(), "off".into()],
         vec!["pr".into(), "merged".into(), x.clone(), sha(4)],
+        vec![
+            "pr".into(),
+            "merge-refused".into(),
+            x.clone(),
+            "--head".into(),
+            sha(4),
+            "--message".into(),
+            "refused".into(),
+        ],
     ];
     for args in &sys {
         let a: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -817,7 +848,7 @@ fn stalled_body_through_the_binary() {
                         buf.drain(..i + 4);
                         n += 1;
                         let reply = if n == 1 {
-                            let b = br#"{"app":"pernix","version":"0","protocol":5,"pid":1,"boot":"7","ui":"ok"}"#;
+                            let b = br#"{"app":"pernix","version":"0","protocol":6,"pid":1,"boot":"7","ui":"ok"}"#;
                             [format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n", b.len()).into_bytes(), b.to_vec()].concat()
                         } else {
                             [b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 4096\r\n\r\n".to_vec(), vec![b'x'; 2048]].concat()

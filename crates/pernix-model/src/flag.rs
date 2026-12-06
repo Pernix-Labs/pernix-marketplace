@@ -52,6 +52,8 @@ pub enum FlagReason {
     DagCap,
     /// The open PR conflicts with its base (GitHub `mergeable: CONFLICTING`); no CI runs.
     PrConflict,
+    /// `attention` while GitHub's merge refusal stands (R8.7).
+    MergeRefused,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

@@ -229,6 +229,9 @@ fn item_view<'a>(
             cleanup_done: false,
             checks: None,
             run_url: None,
+            verdict_head: None,
+            merge_request: None,
+            merge_refused: None,
         })),
         assignments: vec![AssignmentView {
             dispatch: text::parse_dispatch_id("ctx_0123456789ab").unwrap(),
@@ -1038,17 +1041,57 @@ fn api_gaps_model_optional_fields() {
         cleanup_done: false,
         checks: None,
         run_url: None,
+        verdict_head: None,
+        merge_request: None,
+        merge_refused: None,
     };
-    absent(&pr, &["checks", "runUrl"]);
+    absent(
+        &pr,
+        &[
+            "checks",
+            "runUrl",
+            "verdictHead",
+            "mergeRequest",
+            "mergeRefused",
+        ],
+    );
     roundtrip!(
         PrState,
         PrState {
             checks: Some(checks()),
             run_url: Some("https://github.com/o/r/actions/runs/7".into()),
-            ..pr
+            ..pr.clone()
         }
     );
+    let refusal = MergeRefusal {
+        at: Millis(4),
+        head: sha(),
+        message: TRICKY.into(),
+    };
+    let merge = PrState {
+        verdict_head: Some(sha()),
+        merge_request: Some(MergeRequest {
+            by: ActorRef::Human,
+            at: Millis(3),
+        }),
+        merge_refused: Some(Box::new(refusal.clone())),
+        ..pr.clone()
+    };
     roundtrip!(PrState, pr);
+    let json = serde_json::to_value(&merge).unwrap();
+    assert_eq!(json["mergeRequest"]["by"], "human");
+    assert_eq!(json["mergeRefused"]["at"], 4);
+    roundtrip!(PrState, merge);
+    roundtrip!(CommandKind, CommandKind::RequestMerge);
+    roundtrip!(
+        CommandKind,
+        CommandKind::RecordMergeRefused {
+            head: sha(),
+            message: TRICKY.into(),
+        }
+    );
+    roundtrip!(Op, Op::MergeRequested);
+    roundtrip!(Op, Op::MergeRefused(Box::new(refusal)));
 
     let ci = |checks, run_url| CommandKind::RecordCi {
         head: sha(),

@@ -257,6 +257,13 @@ pub enum CommandKind {
     RecordPr {
         number: u32,
     },
+    /// AS or FM asks the daemon to merge when ready (R8.2).
+    RequestMerge,
+    /// SYS: GitHub refused the daemon's merge of `head` (R8.7).
+    RecordMergeRefused {
+        head: GitSha,
+        message: Box<str>,
+    },
 }
 
 /// Status move. Optional inputs per row (design `Inputs`).

@@ -32,6 +32,7 @@ const reasons = variants<FlagReason>()(
   "start-requested",
   "dag-cap",
   "pr-conflict",
+  "merge-refused",
 );
 true satisfies Covers<FlagReason, typeof reasons>;
 

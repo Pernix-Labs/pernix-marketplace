@@ -6,6 +6,7 @@ import { docStateText } from "../docs/text";
 import { reviewCap, roundRow, runTone } from "../reports/model";
 import { CODE_REVIEW, headText, RUNNING, roundOfText, roundText } from "../reports/text";
 import { Link } from "../router";
+import { flagReasonText } from "../text/flags";
 import { actorText } from "../text/history";
 import { docLabel } from "../text/labels";
 import { phaseText, verdictText } from "../text/review";
@@ -105,8 +106,27 @@ function Run({ run }: { run: RunView }) {
   );
 }
 
+/** R8.2, R8.7: who asked the daemon to merge, and GitHub's refusal under the Attention flag text. */
+export function PrCard({ view: v }: { view: ItemView }) {
+  const req = v.pr?.mergeRequest;
+  const refused = v.pr?.mergeRefused;
+  if (!req && !refused) return null;
+  const by = req && (typeof req.by === "object" ? v.actors[req.by.agent] : req.by);
+  return (
+    <Panel title="Merge">
+      {by && <p>Merge requested by {actorText(by)}</p>}
+      {refused && (
+        <p role="alert">
+          {flagReasonText("merge-refused")} {refused.message}
+        </p>
+      )}
+    </Panel>
+  );
+}
+
 export function Stages({ view }: PartProps) {
   if (view.status === "specifying") return <SpecCard view={view} />;
+  if (view.status === "pr") return <PrCard view={view} />;
   if (view.status === "code-review") return <ReviewCard view={view} />;
   if (view.status === "qa") return <QaCard view={view} />;
   return null;

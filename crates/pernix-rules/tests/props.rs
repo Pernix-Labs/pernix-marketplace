@@ -20,8 +20,8 @@ fn config() -> ProptestConfig {
     }
 }
 
-/// 43 `CommandKind` variants (indices 0..=42) plus 3 extra `Move` slots.
-const KINDS: u8 = 50;
+/// `VARIANTS` `CommandKind` variants (indices 0..=49) plus 2 extra `Move` slots.
+const KINDS: u8 = 52;
 
 fn text(b: u8) -> Box<str> {
     ["", "x", "because", "a longer reason text"][usize::from(b % 4)].into()
@@ -389,6 +389,11 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         47 => C::RecordPr {
             number: u32::from(p),
         },
+        48 => C::RequestMerge,
+        49 => C::RecordMergeRefused {
+            head: pr_head(p),
+            message: text(q),
+        },
         // Weight moves up: most interesting state changes are moves.
         _ => C::Move(MoveArgs {
             to: status(p),
@@ -425,7 +430,7 @@ fn actor(ix: usize) -> Actor {
 }
 
 fn is_move(ix: u8) -> bool {
-    matches!(ix % KINDS, 0 | 48..)
+    matches!(ix % KINDS, 0 | 50..)
 }
 
 /// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
@@ -752,7 +757,7 @@ proptest! {
 }
 
 /// Number of `CommandKind` variants; `variant` maps each to its index.
-const VARIANTS: usize = 48;
+const VARIANTS: usize = 50;
 
 /// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
 /// compile here until it gets an index (and `kind` must then generate it).
@@ -807,6 +812,8 @@ fn variant(k: &CommandKind) -> usize {
         C::Restart(_) => 45,
         C::RecordDispatch(_) => 46,
         C::RecordPr { .. } => 47,
+        C::RequestMerge => 48,
+        C::RecordMergeRefused { .. } => 49,
         // Not generated until spec-engine task 2 gives `Dag` its rules.
         C::Dag(_) => VARIANTS,
     }

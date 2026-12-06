@@ -83,3 +83,5 @@
 {"k":"k2","fp":"00000000000000ff","at":"2026-11-26T09:01:00.000Z","a":"human","ch":"ui","op":"start-request-cancelled","reason":"Wrong model"}
 {"k":"k3","fp":"00000000000000ff","at":"2026-11-26T09:02:00.000Z","a":"human","ch":"ui","op":"start-request-cancelled"}
 {"k":"k4","fp":"00000000000000ff","at":"2026-11-27T09:00:00.000Z","a":"human","ch":"ui","op":"dag","change":{"round":{"coord":"2.1","round":1,"sha":"0123456789abcdef0123456789abcdef01234567","verifyTask":"task_0000000000a1"}}}
+{"k":"k5","fp":"00000000000000ff","at":"2026-12-06T09:00:00.000Z","a":"human","ch":"cli-human","op":"merge-requested"}
+{"k":"k6","fp":"00000000000000ff","at":"2026-12-06T09:01:00.000Z","a":"system","ch":"system","op":"merge-refused","refusedAt":"2026-12-06T09:01:00.000Z","head":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","message":"head moved"}

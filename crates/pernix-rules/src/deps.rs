@@ -238,8 +238,9 @@ fn path<B: Board>(item: ItemId, v: u32, parent: &[u32], board: &B) -> Box<[ItemI
     chain.into_boxed_slice()
 }
 
-/// Merge readiness (R11.5): ci green, no conflict, verdict approved, permission
-/// (Auto Merge or H grant), no unresolved `merge` edge. Reported against T14.
+/// Merge readiness (R11.5, R8.4): ci green, no conflict, verdict approved on the
+/// current head, permission (Auto Merge or H grant), merge requested, no unresolved
+/// `merge` edge. Reported against T14.
 pub fn merge_ready<B: Board>(item: &Item, board: &B) -> Result<(), PreconditionReport> {
     use PreFailure as F;
     let pr = item.pr.as_ref();
@@ -266,6 +267,20 @@ pub fn merge_ready<B: Board>(item: &Item, board: &B) -> Result<(), PreconditionR
                 item.auto_merge_resolved(board.auto_merge_default())
                     || pr.is_some_and(|p| p.permission.is_some()),
                 F::MergePermissionMissing,
+            ),
+        ),
+        (
+            Pre::VerdictOnHead,
+            pass(
+                pr.is_some_and(|p| p.verdict_head == Some(p.head) && Some(p.head) == item.head),
+                F::VerdictStale,
+            ),
+        ),
+        (
+            Pre::MergeRequested,
+            pass(
+                pr.is_some_and(|p| p.merge_request.is_some()),
+                F::MergeNotRequested,
             ),
         ),
         (

@@ -608,3 +608,132 @@ fn record_ci_fingerprint_covers_checks_and_run_url() {
         assert_eq!(it, after);
     }
 }
+
+fn refused(head: GitSha, message: &str) -> CommandKind {
+    CommandKind::RecordMergeRefused {
+        head,
+        message: message.into(),
+    }
+}
+
+/// P3 Q7: AS or FM (H holds FM) request the merge; SYS records refusals.
+#[test]
+fn merge_request_actor_table() {
+    let it = pr_item();
+    let b = VecBoard::of(&[&it]);
+    let table: [(CommandKind, &[Role]); 2] = [
+        (CommandKind::RequestMerge, &[Role::H, Role::FM, Role::AS]),
+        (refused(sha(2), "protected"), &[Role::SYS]),
+    ];
+    for (k, allowed) in table {
+        for (role, a) in role_pool() {
+            let r = run(&mut it.clone(), 1, k.clone(), &a, &b);
+            if allowed.contains(&role) {
+                r.unwrap();
+            } else {
+                not_allowed(&r.unwrap_err());
+            }
+        }
+    }
+}
+
+#[test]
+fn merge_request_states() {
+    let mut it = pr_item();
+    let b = VecBoard::of(&[&it]);
+    it.pr.as_mut().unwrap().merge_request = None;
+    run(&mut it, 1, CommandKind::RequestMerge, &as_(), &b).unwrap();
+    let req = it.pr.as_ref().unwrap().merge_request.unwrap();
+    assert_eq!(req.at, NOW);
+    assert!(matches!(req.by, ActorRef::Agent(_)));
+    assert_eq!(*last_op(&it), Op::MergeRequested);
+
+    run(
+        &mut it,
+        2,
+        CommandKind::RecordMerged { sha: sha(2) },
+        &SYS,
+        &b,
+    )
+    .unwrap();
+    assert_eq!(
+        run(&mut it, 3, CommandKind::RequestMerge, &fm(), &b).unwrap_err(),
+        RuleError::AlreadyMerged {
+            action: Action::RequestMerge
+        }
+    );
+
+    let mut early = fixture(ItemType::OneOff, Status::InProgress);
+    for (k, a, action) in [
+        (CommandKind::RequestMerge, fm(), Action::RequestMerge),
+        (refused(sha(2), "x"), SYS, Action::RecordMergeRefused),
+    ] {
+        assert_eq!(
+            run(&mut early, 4, k, &a, &b).unwrap_err(),
+            RuleError::WrongStage {
+                action,
+                status: Status::InProgress
+            }
+        );
+    }
+    assert!(matches!(
+        run(&mut pr_item(), 5, refused(sha(2), ""), &SYS, &b).unwrap_err(),
+        RuleError::Text(_)
+    ));
+}
+
+#[test]
+fn verdict_records_head() {
+    let mut it = pr_item();
+    let b = VecBoard::of(&[&it]);
+    let pr = it.pr.as_mut().unwrap();
+    pr.verdict_head = None;
+    // R2-12: approval needs CI green on the current head.
+    (pr.head, pr.ci) = (sha(4), Ci::Green);
+    it.head = Some(sha(4));
+    let v = CommandKind::RecordVerdict {
+        verdict: PrVerdict::Approved,
+    };
+    run(&mut it, 1, v, &fm(), &b).unwrap();
+    assert_eq!(it.pr.as_ref().unwrap().verdict_head, Some(sha(4)));
+}
+
+/// R8.7: a refusal stands until an input to R8.4 changes.
+#[test]
+fn every_merge_input_clears_refusal() {
+    let mut base = pr_item();
+    base.assignments[0].end = None;
+    let b = VecBoard::of(&[&base]);
+    run(&mut base, 1, refused(sha(2), "protected"), &SYS, &b).unwrap();
+    let r = base.pr.as_ref().unwrap().merge_refused.clone().unwrap();
+    assert_eq!((r.at, r.head, &*r.message), (NOW, sha(2), "protected"));
+    assert_eq!(*last_op(&base), Op::MergeRefused(r));
+
+    let inputs: [(CommandKind, Actor); 7] = [
+        (CommandKind::RecordPush { sha: sha(3) }, fm()),
+        (
+            CommandKind::RecordCi {
+                head: sha(2),
+                ci: Ci::Green,
+                checks: None,
+                run_url: None,
+            },
+            SYS,
+        ),
+        (
+            CommandKind::RecordVerdict {
+                verdict: PrVerdict::Approved,
+            },
+            fm(),
+        ),
+        (CommandKind::GrantMerge, H),
+        (CommandKind::RevokeMerge, H),
+        (CommandKind::RequestMerge, as_()),
+        (CommandKind::RecordConflict { conflict: false }, SYS),
+    ];
+    for (k, a) in inputs {
+        let mut it = base.clone();
+        run(&mut it, 2, k.clone(), &a, &b).unwrap();
+        assert_eq!(it.pr.as_ref().unwrap().merge_refused, None, "{k:?}");
+    }
+}

@@ -25,6 +25,8 @@ export function flagReasonText(
         : "In-progress item limit reached.";
     case "merge-permission":
       return "Waits for your merge permission.";
+    case "merge-refused":
+      return "GitHub refused the merge.";
     case "proposal":
       return "The foreman proposed it. Planned once you say go.";
     case "agent-blocked":
