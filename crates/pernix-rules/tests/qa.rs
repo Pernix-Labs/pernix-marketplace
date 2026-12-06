@@ -125,6 +125,35 @@ fn record_actors() {
     );
 }
 
+/// R5.8: whoever uploaded a test-cases version is a case author and may not run QA.
+#[test]
+fn test_cases_uploader_may_not_run() {
+    let (mut it, b) = setup();
+    approve_cases(&mut it, &[CASE]);
+    it.qa.case_author = None;
+    // qa (actor 2) uploaded a test-cases version.
+    it.history.append(
+        NOW,
+        ActorRef::Agent(2),
+        Channel::CliTerminal,
+        key("up"),
+        0,
+        Op::DocUploaded {
+            doc: DocKind::TestCases,
+            attachment: att(12),
+        },
+    );
+    let report = || run_report(vec![result(CaseOutcome::Pass)]);
+    assert_eq!(
+        run(&mut it.clone(), 1, report(), &qa(), &b).unwrap_err(),
+        RuleError::NotIndependent {
+            role: IndependenceRole::CaseAuthor
+        }
+    );
+    // Another agent, neither uploader nor implementer, runs.
+    run(&mut it, 1, report(), &ag(), &b).unwrap();
+}
+
 /// R5.2: a run needs the test cases approved.
 #[test]
 fn run_needs_approved_test_cases() {

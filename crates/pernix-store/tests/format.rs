@@ -101,17 +101,19 @@ fn ev(item: &mut Item, key: &str, actor: ActorRef, op: Op) {
 #[allow(clippy::too_many_lines)]
 fn first() -> Item {
     let docs = DocKind::ALL.map(|k| {
-        let n = 1 + k as u8;
+        let (n, gate) = match k {
+            DocKind::Requirements => (1, DocGate::Approved),
+            DocKind::Design => (2, DocGate::PendingReview),
+            DocKind::Tasks => (3, DocGate::ChangesRequested),
+            DocKind::TestCases => return DocState::default(),
+        };
         DocState {
-            gate: [
-                DocGate::Approved,
-                DocGate::PendingReview,
-                DocGate::ChangesRequested,
-            ][k as usize],
+            gate,
             current: Some(id(n)),
             submitted_at: Some(T1),
             approval: (k == DocKind::Requirements).then(|| approval(n)),
             changes_on: (k == DocKind::Tasks).then(|| id(n)),
+            cases: None,
         }
     });
     let image = Origin::Post {

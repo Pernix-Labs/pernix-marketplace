@@ -22,8 +22,8 @@ use pernix_model::{
     Actor, ActorRef, AgentActor, AgentModelChange, Approval, Assignee, AssignmentEnd,
     AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, Dag, DagChange,
     DagCoord, DagVerdict, Dependency, DocKind, DocSet, DocState, Event, Field, GitSha, History, Id,
-    Item, LineRange, LwwLoss, MachineName, MediaType, MergeRefusal, Millis, Note, NoteId, Op,
-    Origin, Pause, Pick, Post, PrState, ReviewRound, Round, RunReport, Skips, SpikeAccept,
+    Item, ItemType, LineRange, LwwLoss, MachineName, MediaType, MergeRefusal, Millis, Note, NoteId,
+    Op, Origin, Pause, Pick, Post, PrState, ReviewRound, Round, RunReport, Skips, SpikeAccept,
     SpikeState, Stage, StartRequest, Submission, TextError, TextField, ThreadState, VerifyMode,
     Waiver, WorktreeFate,
 };
@@ -278,12 +278,21 @@ struct DocDto<'a> {
     approval: Option<ApprovalDto<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     changes_on: O<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cases: Option<Vec<S<'a>>>,
 }
 
-fn docs_dto(docs: &[DocState; 3]) -> Vec<DocDto<'_>> {
+/// The slots `ty` holds, in `DocKind` order: Spec all four, Task test cases only (R3.1).
+/// A Spec's default test-cases slot is left out, so legacy three-entry files re-save byte for
+/// byte; it loads back as the same default (R3.7).
+fn docs_dto(docs: &[DocState; 4], ty: ItemType) -> Vec<DocDto<'_>> {
     DocKind::ALL
         .into_iter()
         .zip(docs)
+        .filter(|(k, d)| match ty {
+            ItemType::Task => *k == DocKind::TestCases,
+            _ => *k != DocKind::TestCases || **d != DocState::default(),
+        })
         .map(|(k, d)| DocDto {
             kind: b(doc_kind_name(k)),
             gate: b(doc_gate_name(d.gate)),
@@ -291,30 +300,48 @@ fn docs_dto(docs: &[DocState; 3]) -> Vec<DocDto<'_>> {
             submitted_at: d.submitted_at.map(t),
             approval: d.approval.as_ref().map(approval_dto),
             changes_on: d.changes_on.map(|x| o(&x)),
+            cases: d.cases.as_deref().map(|c| c.iter().map(|x| b(x)).collect()),
         })
         .collect()
 }
 
-/// Exactly the three docs in `DocKind` order.
-fn docs_model(v: Vec<DocDto<'_>>) -> R<[DocState; 3]> {
-    let doc = |d: DocDto<'_>, k: DocKind| -> R<DocState> {
+/// Spec: four docs, or the legacy three with test cases `missing` (R3.7). Task: test cases
+/// only. Any other shape is corrupt.
+fn docs_model(v: Vec<DocDto<'_>>, ty: ItemType) -> R<[DocState; 4]> {
+    use DocKind as K;
+    let kinds: &[DocKind] = match (ty, v.len()) {
+        (ItemType::Spec, 4) => &DocKind::ALL,
+        (ItemType::Spec, 3) => &[K::Requirements, K::Design, K::Tasks],
+        (ItemType::Task, 1) => &[K::TestCases],
+        _ => return Err(Corruption::Name),
+    };
+    let mut out: [DocState; 4] = Default::default();
+    for (d, &k) in v.into_iter().zip(kinds) {
         if d.kind.name(parse_doc_kind)? != k {
             return Err(Corruption::Name);
         }
-        Ok(DocState {
+        out[k as usize] = DocState {
             gate: d.gate.name(parse_doc_gate)?,
             current: opt(d.current, |s| s.id())?,
             submitted_at: opt(d.submitted_at, |s| s.time())?,
             approval: opt(d.approval, approval_model)?,
             changes_on: opt(d.changes_on, |s| s.id())?,
-        })
-    };
-    let [r, d, x]: [DocDto<'_>; 3] = v.try_into().map_err(|_| Corruption::Name)?;
-    Ok([
-        doc(r, DocKind::Requirements)?,
-        doc(d, DocKind::Design)?,
-        doc(x, DocKind::Tasks)?,
-    ])
+            cases: opt(d.cases, |c| {
+                c.into_iter()
+                    .map(|x| x.name(case_id))
+                    .collect::<R<Box<[_]>>>()
+            })?,
+        };
+    }
+    Ok(out)
+}
+
+/// `TC<n>`, `n` 1-999 without a leading zero (R7.1).
+fn case_id(s: &str) -> Option<Box<str>> {
+    let n = s.strip_prefix("TC")?;
+    let ok =
+        (1..=3).contains(&n.len()) && !n.starts_with('0') && n.bytes().all(|c| c.is_ascii_digit());
+    ok.then(|| s.into())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -826,7 +853,7 @@ fn op_dto<'e>(
         Op::Type { from, to, docs } => D::Type {
             from: b(item_type_name(*from)),
             to: b(item_type_name(*to)),
-            docs: docs.as_deref().map(docs_dto),
+            docs: docs.as_deref().map(|d| docs_dto(d, *from)),
         },
         Op::DependencyAdded(x) => D::DependencyAdded(dep_dto(x)),
         Op::DependencyRemoved(x) => D::DependencyRemoved(dep_dto(x)),
@@ -1116,11 +1143,14 @@ fn op_model(
             from: opt(from, |s| s.name(parse_effort))?,
             to: opt(to, |s| s.name(parse_effort))?,
         },
-        D::Type { from, to, docs } => Op::Type {
-            from: from.name(parse_item_type)?,
-            to: to.name(parse_item_type)?,
-            docs: opt(docs, docs_model)?.map(Box::new),
-        },
+        D::Type { from, to, docs } => {
+            let from = from.name(parse_item_type)?;
+            Op::Type {
+                from,
+                to: to.name(parse_item_type)?,
+                docs: opt(docs, |d| docs_model(d, from))?.map(Box::new),
+            }
+        }
         D::DependencyAdded(x) => Op::DependencyAdded(dep_model(&x)?),
         D::DependencyRemoved(x) => Op::DependencyRemoved(dep_model(&x)?),
         D::Skips { from, to, reason } => Op::Skips {
@@ -2424,7 +2454,7 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
         })
     })?;
     let x = StateDto {
-        docs: item.docs.as_deref().map(docs_dto),
+        docs: item.docs.as_deref().map(|d| docs_dto(d, item.ty)),
         review,
         qa,
         pr,
@@ -2440,7 +2470,7 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
 /// Reads `state.json` into `item` (docs, review and QA scalars, PR); records stay untouched.
 pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable) -> R<()> {
     let x: StateDto<'_> = parse(bytes)?;
-    item.docs = opt(x.docs, docs_model)?.map(Box::new);
+    item.docs = opt(x.docs, |d| docs_model(d, item.ty))?.map(Box::new);
     let r = &mut item.review;
     (r.rejections, r.overrides, r.held_since, r.last_reviewed) = match x.review {
         None => (0, 0, None, None),
@@ -2776,7 +2806,8 @@ mod tests {
             unreachable!()
         };
         let sha = GitSha::parse("9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d").unwrap();
-        let mut docs: [DocState; 3] = Default::default();
+        let mut docs: [DocState; 4] = Default::default();
+        docs[2].cases = Some(Box::new(["TC1".into(), "TC12".into()]));
         docs[1].gate = pernix_model::DocGate::Approved;
         docs[1].current = Some(AttachmentId::from_raw([1; 5]));
         docs[1].approval = Some(Approval {
@@ -2872,6 +2903,85 @@ mod tests {
         let mut again = Vec::new();
         write_state(&back, &mut again).unwrap();
         assert_eq!(again, out);
+    }
+
+    /// R3.1, R3.7: Spec writes four doc entries and loads the legacy three with test cases
+    /// `missing`; Task writes and loads test cases only; any other shape is corrupt.
+    #[test]
+    fn state_json_doc_slots() {
+        let entries = |out: &[u8]| -> Vec<String> {
+            let v: serde_json::Value = serde_json::from_slice(out).unwrap();
+            v["docs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|d| d["kind"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let mut item = sample_item();
+        let mut out = Vec::new();
+        write_state(&item, &mut out).unwrap();
+        assert_eq!(
+            entries(&out),
+            ["requirements", "design", "test-cases", "tasks"]
+        );
+        let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(v["docs"][2]["cases"], serde_json::json!(["TC1", "TC12"]));
+        // Legacy three-entry Spec: test cases load `missing`.
+        let mut v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        v["docs"].as_array_mut().unwrap().remove(2);
+        let legacy = serde_json::to_vec(&v).unwrap();
+        let mut back = sample_item();
+        read_state(&legacy, &mut back, &mut ActorTable::default()).unwrap();
+        let docs = back.docs.as_deref().unwrap();
+        assert_eq!(docs[DocKind::TestCases as usize], DocState::default());
+        assert_eq!(
+            docs[DocKind::Tasks as usize],
+            item.docs.as_deref().unwrap()[DocKind::Tasks as usize]
+        );
+        // A default test-cases slot writes the legacy three entries back, byte for byte.
+        let mut again = Vec::new();
+        write_state(&back, &mut again).unwrap();
+        assert_eq!(entries(&again), ["requirements", "design", "tasks"]);
+        let mut reread = sample_item();
+        read_state(&again, &mut reread, &mut ActorTable::default()).unwrap();
+        let mut resaved = Vec::new();
+        write_state(&reread, &mut resaved).unwrap();
+        assert_eq!(again, resaved);
+        // Task: the test-cases slot only.
+        item.ty = ItemType::Task;
+        out.clear();
+        write_state(&item, &mut out).unwrap();
+        assert_eq!(entries(&out), ["test-cases"]);
+        let mut back = sample_item();
+        back.ty = ItemType::Task;
+        read_state(&out, &mut back, &mut ActorTable::default()).unwrap();
+        let mut want = item.clone();
+        let only = want.docs.as_deref().unwrap()[DocKind::TestCases as usize].clone();
+        let mut d: [DocState; 4] = Default::default();
+        d[DocKind::TestCases as usize] = only;
+        want.docs = Some(Box::new(d));
+        assert_eq!(back, want);
+        // Wrong shapes: a Task with four entries, a Spec with one, a Spike with any.
+        let mut spec_out = Vec::new();
+        write_state(&sample_item(), &mut spec_out).unwrap();
+        for (ty, bytes) in [
+            (ItemType::Task, &spec_out),
+            (ItemType::Spec, &out),
+            (ItemType::Spike, &out),
+        ] {
+            let mut back = sample_item();
+            back.ty = ty;
+            let e = read_state(bytes, &mut back, &mut ActorTable::default());
+            assert_eq!(e, Err(Corruption::Name), "{ty:?}");
+        }
+        // A bad case id is corrupt.
+        let bad = String::from_utf8(spec_out)
+            .unwrap()
+            .replace("\"TC12\"", "\"TC012\"");
+        let mut back = sample_item();
+        let e = read_state(bad.as_bytes(), &mut back, &mut ActorTable::default());
+        assert_eq!(e, Err(Corruption::Name));
     }
 
     /// Spike state: key absent on non-Spike, `{report, accepted: {by, at, noFollowUp}}` (P1 Store).

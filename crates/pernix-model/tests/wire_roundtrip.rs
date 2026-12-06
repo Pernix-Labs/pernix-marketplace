@@ -609,7 +609,12 @@ fn item_board_events() {
         repo: "r",
         project: "p",
         login: "octo",
-        gates: Some([DocGate::Draft, DocGate::Missing, DocGate::ChangesRequested]),
+        gates: Some([
+            DocGate::Draft,
+            DocGate::Missing,
+            DocGate::Approved,
+            DocGate::ChangesRequested,
+        ]),
         seal: SealView::Match,
         flags: flags(),
         writable: true,

@@ -595,7 +595,7 @@ pub struct BoardEntry<'a> {
     pub repo: &'a str,
     pub project: &'a str,
     pub login: &'a str,
-    pub gates: Option<[DocGate; 3]>,
+    pub gates: Option<[DocGate; 4]>,
     pub seal: SealView,
     pub flags: FlagSet,
     pub writable: bool,

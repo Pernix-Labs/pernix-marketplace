@@ -563,11 +563,13 @@ fn edit_type_events_carry_reset_fields() {
             },
             Op::AutoApprove {
                 from: Some(DocSet::NONE.with(DocKind::Design)),
-                to: Some(DocSet::NONE),
+                to: None,
             },
         ]
     );
     assert_eq!(i.auto_merge, Some(true));
+    // R1.7, R3.1: the Task holds a fresh test-cases slot.
+    assert_eq!(i.docs, Some(Box::default()));
 }
 
 /// An edit that changes only `field`, or `None` when no field command targets it.
@@ -732,7 +734,7 @@ fn set_auto_approve_tri_state_history() {
     }
 }
 
-/// auto-approve-default R1.6, D14: to Spec stores unset, to One-Off `[]`; an event only on change.
+/// R1.7, R3.6: a retype to Spec or Task stores unset; an event only on change.
 #[test]
 fn edit_type_resets_auto_approve_to_unset() {
     let one = Some(DocSet::NONE.with(DocKind::Tasks));
@@ -744,7 +746,7 @@ fn edit_type_resets_auto_approve_to_unset() {
             let mut i = fixture(from, Status::Draft);
             i.auto_approve = own;
             try_apply(&mut i, CommandKind::EditType { ty: to }, &H).unwrap();
-            let to_own = (to == ItemType::Task).then_some(DocSet::NONE);
+            let to_own = None;
             assert_eq!(i.auto_approve, to_own, "{from:?} {own:?}");
             let ev = i
                 .history
@@ -769,7 +771,7 @@ fn fm_edit_type_stores_no_own_value() {
     i.auto_approve = None;
     i.auto_merge = None;
     try_apply(&mut i, CommandKind::EditType { ty: ItemType::Task }, &fm()).unwrap();
-    assert_eq!((i.auto_approve, i.auto_merge), (Some(DocSet::NONE), None));
+    assert_eq!((i.auto_approve, i.auto_merge), (None, None));
     try_apply(&mut i, CommandKind::EditType { ty: ItemType::Spec }, &fm()).unwrap();
     assert_eq!((i.auto_approve, i.auto_merge), (None, None));
     assert_eq!(i.auto_approve_resolved(false), DocSet::NONE);

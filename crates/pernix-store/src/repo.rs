@@ -539,6 +539,12 @@ impl Repo {
         attach::staged(&self.staging(), hash)
     }
 
+    /// The bytes staged for `hash`.
+    pub fn staged_bytes(&self, hash: &ContentHash) -> Result<Vec<u8>, StoreError> {
+        let p = attach::staged_path(&self.staging(), hash);
+        fs::read(&p).map_err(io_err(&p))
+    }
+
     /// Deletes staged uploads last modified before `older_than` (R9.4 periodic sweep).
     pub fn sweep_staging(&self, older_than: SystemTime) -> Result<usize, StoreError> {
         attach::sweep(&self.staging(), older_than)

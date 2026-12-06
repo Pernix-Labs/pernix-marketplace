@@ -37,7 +37,14 @@ fn pending(auto: bool) -> Item {
     };
     let doc = DocKind::Requirements;
     for (k, kind) in [
-        ("u", CommandKind::UploadDoc { doc, file }),
+        (
+            "u",
+            CommandKind::UploadDoc {
+                doc,
+                file,
+                cases: None,
+            },
+        ),
         ("s", CommandKind::SubmitDoc { doc }),
     ] {
         apply(&mut i, cmd(k, kind), &H, &ctx(&b)).unwrap();
@@ -568,6 +575,11 @@ fn migrated_approval_record() {
     }
     assert_eq!(docs[DocKind::Tasks as usize].gate, DocGate::Draft);
     assert!(docs[DocKind::Tasks as usize].approval.is_none());
+    // The legacy record maps by kind: tasks.md fills Tasks, test cases stay missing.
+    let tasks = docs[DocKind::Tasks as usize].current;
+    let name = item.attachments.iter().find(|x| Some(x.id) == tasks);
+    assert_eq!(name.map(|a| &*a.name), Some("tasks.md"));
+    assert_eq!(docs[DocKind::TestCases as usize], DocState::default());
     // auto-approve-default R4.4: unset, resolving to all three under the initial default On.
     assert_eq!(item.auto_approve, None, "R4.4");
     assert_eq!(item.auto_approve_resolved(true), DocSet::ALL, "R4.8");

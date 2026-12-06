@@ -292,6 +292,7 @@ fn write_main_era_fixture() {
 }
 
 /// PROTOCOL 3 removals (watch-doorbell): `(file, main-era token, what it becomes)`; `None` = gone.
+/// A `, `-joined entry names that run of consecutive tokens.
 const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
     // Doorbell R7.5, R9.1: the `WatchLine` mail member.
     ("WatchLine.ts", "} | { \"type\": \"mail\"", None),
@@ -385,6 +386,47 @@ const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
             "} } | \"report-missing\" | \"verdict-not-changes-requested\" | \"verdict-not-pass\" | \"no-code-fail\" | \"code-review-skipped\" | \"head-unchanged\" | \"cases-not-reviewed\" | \"run-not-on-head\" | \"case-not-passed\" | \"reason-required\" | \"not-merged\" | \"cleanup-pending\" | \"assignment-not-ended\" | \"assignment-not-done\" | \"superseded-by-invalid\" | \"pr-ref-missing\" | \"ci-not-green\" | \"conflict\" | \"verdict-not-approved\" | \"merge-permission-missing\";",
         ),
     ),
+    // p119 R5.7: `RecordQaCases` and `RecordCaseReview` are removed (tags, actions, commands).
+    (
+        "Action.ts",
+        "export type Action = \"create\" | { \"move\": Status } | \"start\" | \"override\" | \"edit-title\" | \"edit-description\" | \"edit-agent-model\" | \"edit-effort\" | \"edit-type\" | \"add-dependency\" | \"remove-dependency\" | \"set-skips\" | \"set-auto-approve\" | \"set-auto-merge\" | \"grant-merge\" | \"revoke-merge\" | \"add-attachment\" | \"upload-doc\" | \"submit-doc\" | \"approve-doc\" | \"add-note\" | \"edit-note\" | \"delete-note\" | \"request-changes\" | \"open-thread\" | \"reply\" | \"resolve-thread\" | \"reopen-thread\" | \"record-branch\" | \"record-push\" | \"record-review\" | \"record-qa-cases\" | \"record-case-review\" | \"record-run\" | \"waive-case\" | \"record-ci\" | \"record-conflict\" | \"record-merged\" | \"record-verdict\" | \"record-cleanup\" | \"end-assignment\" | \"pause\" | \"resume\" | \"record-ruling\" | \"mint-session\" | \"revoke-session\" | \"set-push-policy\" | \"bind-login\" | \"set-logins\";",
+        Some(
+            "export type Action = \"create\" | { \"move\": Status } | \"start\" | \"override\" | \"edit-title\" | \"edit-description\" | \"edit-agent-model\" | \"edit-effort\" | \"edit-type\" | \"add-dependency\" | \"remove-dependency\" | \"set-skips\" | \"set-auto-approve\" | \"set-auto-merge\" | \"grant-merge\" | \"revoke-merge\" | \"add-attachment\" | \"upload-doc\" | \"submit-doc\" | \"approve-doc\" | \"add-note\" | \"edit-note\" | \"delete-note\" | \"request-changes\" | \"open-thread\" | \"reply\" | \"resolve-thread\" | \"reopen-thread\" | \"record-branch\" | \"record-push\" | \"record-review\" | \"record-run\" | \"waive-case\" | \"record-ci\" | \"record-conflict\" | \"record-merged\" | \"record-verdict\" | \"record-cleanup\" | \"end-assignment\" | \"pause\" | \"resume\" | \"record-ruling\" | \"mint-session\" | \"revoke-session\" | \"set-push-policy\" | \"bind-login\" | \"set-logins\";",
+        ),
+    ),
+    (
+        "CmdTag.ts",
+        "export type CmdTag = \"create\" | \"move\" | \"start\" | \"override\" | \"edit-title\" | \"edit-description\" | \"edit-agent-model\" | \"edit-effort\" | \"edit-type\" | \"add-dependency\" | \"remove-dependency\" | \"set-skips\" | \"set-auto-approve\" | \"set-auto-merge\" | \"grant-merge\" | \"revoke-merge\" | \"add-attachment\" | \"upload-doc\" | \"submit-doc\" | \"approve-doc\" | \"add-note\" | \"edit-note\" | \"delete-note\" | \"request-changes\" | \"open-thread\" | \"reply\" | \"resolve-thread\" | \"reopen-thread\" | \"record-branch\" | \"record-push\" | \"record-review\" | \"record-qa-cases\" | \"record-case-review\" | \"record-run\" | \"waive-case\" | \"record-ci\" | \"record-conflict\" | \"record-merged\" | \"record-verdict\" | \"record-cleanup\" | \"end-assignment\" | \"pause\" | \"resume\" | \"record-ruling\";",
+        Some(
+            "export type CmdTag = \"create\" | \"move\" | \"start\" | \"override\" | \"edit-title\" | \"edit-description\" | \"edit-agent-model\" | \"edit-effort\" | \"edit-type\" | \"add-dependency\" | \"remove-dependency\" | \"set-skips\" | \"set-auto-approve\" | \"set-auto-merge\" | \"grant-merge\" | \"revoke-merge\" | \"add-attachment\" | \"upload-doc\" | \"submit-doc\" | \"approve-doc\" | \"add-note\" | \"edit-note\" | \"delete-note\" | \"request-changes\" | \"open-thread\" | \"reply\" | \"resolve-thread\" | \"reopen-thread\" | \"record-branch\" | \"record-push\" | \"record-review\" | \"record-run\" | \"waive-case\" | \"record-ci\" | \"record-conflict\" | \"record-merged\" | \"record-verdict\" | \"record-cleanup\" | \"end-assignment\" | \"pause\" | \"resume\" | \"record-ruling\";",
+        ),
+    ),
+    (
+        "CommandKind.ts",
+        "} | { \"kind\": \"record-qa-cases\", file: NewAttachment, paths: Array<string>, } | { \"kind\": \"record-case-review\", report: NewAttachment, verdict: Verdict",
+        None,
+    ),
+    // p119 R3.1: `test-cases` takes its gate-order place; a board card carries four gates.
+    (
+        "DocKind.ts",
+        "export type DocKind = \"requirements\" | \"design\" | \"tasks\";",
+        Some("export type DocKind = \"requirements\" | \"design\" | \"test-cases\" | \"tasks\";"),
+    ),
+    (
+        "BoardEntry.ts",
+        "gates: [DocGate, DocGate, DocGate] | null",
+        Some("gates: [DocGate, DocGate, DocGate, DocGate] | null"),
+    ),
+    (
+        "ItemView.ts",
+        "docs: [DocState, DocState, DocState] | null",
+        Some("docs: [DocState, DocState, DocState, DocState] | null"),
+    ),
+    (
+        "Op.ts",
+        "docs: [DocState, DocState, DocState] | null",
+        Some("docs: [DocState, DocState, DocState, DocState] | null"),
+    ),
 ];
 
 /// R7.1: every main-era field keeps its name and type; every added field is `?:`; unions grow at
@@ -403,16 +445,13 @@ fn generated_types_additive() {
         let mut was = fields(old_lines);
         for &(file, tok, to) in PROTOCOL_3_REMOVED {
             if file == name {
+                let run: Vec<&str> = tok.split(", ").collect();
                 let i = was
-                    .iter()
-                    .position(|t| *t == tok)
+                    .windows(run.len())
+                    .position(|w| w == run.as_slice())
                     .unwrap_or_else(|| panic!("{name}: allowlisted `{tok}` not in the fixture"));
-                match to {
-                    Some(t) => was[i] = t,
-                    None => {
-                        was.remove(i);
-                    }
-                }
+                let to = to.map_or_else(Vec::new, |t| t.split(", ").collect());
+                was.splice(i..i + run.len(), to);
             }
         }
         let now = fields(new_lines);
@@ -525,7 +564,7 @@ fn generated_types_additive() {
         ),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration";"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } };"#,
         ),
         (
             "Action.ts",
@@ -569,7 +608,7 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration""#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } }"#,
             r#"import type { DagRefusal } from "./DagRefusal";"#,
         ),
         ("TextError.ts", "", ""),
@@ -582,8 +621,17 @@ fn refusal_unions_unchanged() {
             "",
         ),
     ] {
+        // Whole-line removals (p119 R5.7) apply before the appended members.
+        let removed = |l: &String| {
+            PROTOCOL_3_REMOVED
+                .iter()
+                .find(|&&(f, tok, _)| f == name && tok == l)
+                .and_then(|&(_, _, to)| to)
+                .map_or_else(|| l.clone(), str::to_owned)
+        };
         let want: Vec<String> = old[name]
             .iter()
+            .map(removed)
             .map(|l| match l.strip_suffix(';') {
                 Some(head) if l.starts_with("export type ") => format!("{head}{grown};"),
                 _ => l.clone(),

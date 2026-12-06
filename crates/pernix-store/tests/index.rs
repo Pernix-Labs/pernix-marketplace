@@ -337,10 +337,14 @@ fn legacy_one_off_data_dir_loads_as_task_or_spike() {
     let mut repo = open(&s, &s.repo("r"));
     let mut report = item(1, Status::InProgress);
     report.skips = Skips::ALL;
-    let qa = item(2, Status::Qa);
+    let mut qa = item(2, Status::Qa);
     let mut planned = item(3, Status::Planned);
     planned.skips = Skips::NONE.with(Stage::Qa);
-    // Files as an older daemon wrote them; a reopen would revert hand edits, so read the dir.
+    // Files as an older daemon wrote them (a One-Off held no docs); a reopen would revert
+    // hand edits, so read the dir.
+    for it in [&mut report, &mut qa, &mut planned] {
+        it.docs = None;
+    }
     for it in [&report, &qa, &planned] {
         repo.create(it, Millis(1)).unwrap();
         let md = repo.item_dir(it.id).unwrap().join("item.md");

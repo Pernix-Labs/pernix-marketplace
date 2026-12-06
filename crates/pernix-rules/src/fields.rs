@@ -203,14 +203,14 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         C::EditType { ty } => {
             let from = core::mem::replace(&mut item.ty, ty);
             let changed = from != ty;
-            // Spec-only fields take their create defaults (R2.2); old values go to history.
-            let spec = ty == ItemType::Spec;
+            // Docs take their create defaults (R1.7, R3.1); old values go to history.
+            let spike = ty == ItemType::Spike;
             let docs = changed
-                .then(|| core::mem::replace(&mut item.docs, spec.then(Box::default)))
+                .then(|| core::mem::replace(&mut item.docs, (!spike).then(Box::default)))
                 .flatten();
             st.push(item, Op::Type { from, to: ty, docs });
-            // Spec: unset; Task and Spike: own none (auto-approve-default D14).
-            let set = (!spec).then_some(DocSet::NONE);
+            // Spec and Task: unset (R3.6); Spike: own none (auto-approve-default D14).
+            let set = spike.then_some(DocSet::NONE);
             if changed {
                 let from_set = core::mem::replace(&mut item.auto_approve, set);
                 if from_set != set {

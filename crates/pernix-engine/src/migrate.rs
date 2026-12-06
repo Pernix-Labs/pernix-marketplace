@@ -183,6 +183,7 @@ const fn doc_name(d: DocKind) -> &'static str {
     match d {
         DocKind::Requirements => "requirements",
         DocKind::Design => "design",
+        DocKind::TestCases => "test-cases",
         DocKind::Tasks => "tasks",
     }
 }
@@ -222,7 +223,7 @@ pub fn build(
     let created_at = time(rec.created, &|| "created".into());
     // Ops in D7 order with their times; history is appended once the quote is known.
     let mut ops: Vec<(Millis, Op)> = Vec::new();
-    let mut docs: Option<Box<[DocState; 3]>> = spec.then(Box::default);
+    let mut docs: Option<Box<[DocState; 4]>> = spec.then(Box::default);
     let mut attachments = Vec::new();
     let mut st = staged.iter();
     let dir = {
@@ -233,7 +234,9 @@ pub fn build(
             _ => p.to_owned(),
         }
     };
-    for (k, d) in DocKind::ALL.iter().zip(&rec.docs) {
+    // Records hold the three legacy docs by kind; test cases stay missing.
+    let legacy = [DocKind::Requirements, DocKind::Design, DocKind::Tasks];
+    for (k, d) in legacy.iter().zip(&rec.docs) {
         let Some(d) = d else { continue };
         let s = st.next();
         let name = doc_name(*k);

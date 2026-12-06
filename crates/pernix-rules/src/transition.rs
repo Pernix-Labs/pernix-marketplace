@@ -3,9 +3,9 @@
 
 use pernix_model::{
     Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci,
-    CommandKind, CreateItem, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType, MoveArgs,
-    Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase, ReviewRound, Role,
-    RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status,
+    CommandKind, CreateItem, DocKind, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType,
+    MoveArgs, Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase, ReviewRound,
+    Role, RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status,
     text::{check_body, check_quote, check_reason, check_title, check_worktree_path},
 };
 
@@ -76,9 +76,17 @@ pub fn create<B: Board>(
             action: Action::SetAutoMerge,
         });
     }
-    // D12: only H gives a new item its own Auto Approve (Spec) or Auto Merge value (R1.3, R13.1, R9.4).
+    // R3.6: a Task's own Auto Approve holds test cases only.
+    if let Some(doc) = cmd.auto_approve.filter(|_| task).and_then(|s| {
+        DocKind::ALL
+            .into_iter()
+            .find(|&d| d != DocKind::TestCases && s.contains(d))
+    }) {
+        return Err(RuleError::DocNotAllowed { doc });
+    }
+    // D12: only H gives a new item its own Auto Approve (Spec, Task) or Auto Merge value (R1.3, R13.1, R9.4).
     if !human {
-        if spec && cmd.auto_approve.is_some() {
+        if (spec || task) && cmd.auto_approve.is_some() {
             return Err(RuleError::HumanOnly {
                 action: Action::SetAutoApprove,
             });
@@ -172,13 +180,13 @@ pub fn create<B: Board>(
             Op::QaDeclared { from: None, to },
         );
     }
-    // Task and Spike stay stored `[]` (R1.6).
-    let auto_approve = if spec {
+    // Spec and Task store own only when set (R3.6); a Spike stays stored `[]` (R1.6).
+    let auto_approve = if spec || task {
         cmd.auto_approve
     } else {
         Some(DocSet::NONE)
     };
-    if spec && auto_approve.is_some() {
+    if (spec || task) && auto_approve.is_some() {
         // D4: after the Auto Merge event, same key, so the store's legacy rule (D3) stays sound.
         history.append(
             ctx.now,
@@ -216,7 +224,8 @@ pub fn create<B: Board>(
         auto_merge,
         needs_qa: cmd.needs_qa,
         spike: (cmd.ty == ItemType::Spike).then(Box::default),
-        docs: spec.then(Box::default),
+        // R3.1: a Task holds its test-cases slot from create.
+        docs: (spec || task).then(Box::default),
         branch: None,
         head: None,
         review: Default::default(),

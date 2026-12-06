@@ -379,7 +379,7 @@ pub enum Field {
 }
 
 impl Field {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Type,
         Self::Project,
         Self::Repo,
@@ -395,6 +395,7 @@ impl Field {
         Self::Skip(Stage::Pr),
         Self::AutoApprove(DocKind::Requirements),
         Self::AutoApprove(DocKind::Design),
+        Self::AutoApprove(DocKind::TestCases),
         Self::AutoApprove(DocKind::Tasks),
         Self::AutoMerge,
         Self::NeedsQa,

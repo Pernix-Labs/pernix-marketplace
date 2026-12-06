@@ -252,6 +252,7 @@ names!(Until, until_name, parse_until, UNTIL {
 names!(DocKind, doc_kind_name, parse_doc_kind, DOC_KIND {
     [DocKind::Requirements] "requirements",
     [DocKind::Design] "design",
+    [DocKind::TestCases] "test-cases",
     [DocKind::Tasks] "tasks",
 });
 names!(DocGate, doc_gate_name, parse_doc_gate, DOC_GATE {
@@ -329,6 +330,7 @@ names!(Field, field_name, parse_field, FIELD {
     [Field::Skip(Stage::Pr)] "skip-pr",
     [Field::AutoApprove(DocKind::Requirements)] "auto-approve-requirements",
     [Field::AutoApprove(DocKind::Design)] "auto-approve-design",
+    [Field::AutoApprove(DocKind::TestCases)] "auto-approve-test-cases",
     [Field::AutoApprove(DocKind::Tasks)] "auto-approve-tasks",
     [Field::AutoMerge] "auto-merge",
     [Field::NeedsQa] "needs-qa",
