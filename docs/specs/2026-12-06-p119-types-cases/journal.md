@@ -160,3 +160,5 @@ run: run_45cb1f4cf6ab
 - 2026-12-06T19:03:38Z note — coord 14 approved; P2 review-fix worker task_f179e561cf7b ctx_a88737e91c9e
 - 2026-12-06T19:24:59Z note — P2 review fixes e529f300 (legacy fail:case keeps execution); follow-up ctx_422e4d5c85c7 for legacy re-entry to QA phase (transition.rs:620)
 - 2026-12-06T19:31:06Z note — P2 PR #89 opened at adca79d6, Build 47691904319
+- 2026-12-06T19:51:21Z note — P2 #89 Build 47691904319: web jobs fail check-size.test.mjs pins (17/32); CI-fix worker ctx_ab46db8c740f
+- 2026-12-06T20:31:35Z gate — ask gate_52f6062dcfe7 on task_5a7945ce6c05 (status completed): P2 PR #89 verdict, Build 47694223710 green
