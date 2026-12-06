@@ -96,10 +96,6 @@ export function actionText(a: Action): string {
       return "record a push";
     case "record-review":
       return "record a review";
-    case "record-qa-cases":
-      return "record QA cases";
-    case "record-case-review":
-      return "review QA cases";
     case "record-run":
       return "record a QA run";
     case "waive-case":
@@ -337,6 +333,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return "That case already passed.";
       case "qa-by-declaration":
         return "A Task's QA follows its declaration, and a Task can't skip every stage. Use a Spike.";
+      case "no-test-cases":
+        return "This item has no test cases: its QA is skipped or not declared.";
       default:
         return assertNever(e, fallback);
     }
@@ -432,6 +430,12 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   if ("task-only" in e) return `Only Task items can ${actionText(e["task-only"].action)}.`;
   if ("duplicate-dispatch" in e)
     return `Dispatch ${e["duplicate-dispatch"].dispatch} is already recorded.`;
+  if ("cases-invalid" in e)
+    return `Test cases break the case grammar at line ${e["cases-invalid"].line}.`;
+  if ("case-mismatch" in e)
+    return `${e["case-mismatch"].case} is unknown, repeated or missing in this run.`;
+  if ("doc-not-allowed" in e)
+    return `${docLabel(e["doc-not-allowed"].doc)} does not apply to this item type.`;
   if ("dag" in e) return fallback;
   return assertNever(e, fallback);
 }

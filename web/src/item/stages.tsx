@@ -1,9 +1,9 @@
 import "./stages.css";
 import type { ActorView, ItemView, RunView, Verdict } from "../api";
 import { KINDS } from "../board/Card";
-import { docState } from "../docs/model";
+import { docState, kindsOf } from "../docs/model";
 import { docStateText } from "../docs/text";
-import { reviewCap, roundRow, runTone } from "../reports/model";
+import { legacyQa, reviewCap, roundRow, runTone } from "../reports/model";
 import { CODE_REVIEW, headText, RUNNING, roundOfText, roundText } from "../reports/text";
 import { Link } from "../router";
 import { flagReasonText } from "../text/flags";
@@ -28,10 +28,12 @@ export function SpecCard({ view: v }: { view: ItemView }) {
   return (
     <Panel title="Spec docs">
       <ul class="px-stage">
-        {KINDS.map((d, i) => (
+        {kindsOf(v).map((d) => (
           <li key={d}>
             <Link class="px-stage__row" href={`/items/${v.id}/docs?doc=${d}`}>
-              <span class={`px-pip px-pip--${gate(v, i)}`}>{"RDT"[i]}</span>
+              <span class={`px-pip px-pip--${gate(v, KINDS.indexOf(d))}`}>
+                {"RDCT"[KINDS.indexOf(d)]}
+              </span>
               <span class="px-stage__name">{docLabel(d)}</span>
               <span class="px-stage__meta">{docStateText(docState(v, d))}</span>
             </Link>
@@ -81,12 +83,17 @@ export function ReviewCard({ view: v }: { view: ItemView }) {
 export function QaCard({ view: v }: { view: ItemView }) {
   const q = v.qa;
   const run = q.runs.at(-1);
+  const legacy = legacyQa(v);
   return (
-    <Panel title="QA" meta={phaseText(q.phase)}>
+    <Panel title="QA" meta={legacy ? phaseText(q.phase) : undefined}>
       <dl class="px-kvs">
-        <Kv k="Case author">{who(q.caseAuthor)}</Kv>
-        <Kv k="Case reviewer">{who(q.caseReviewer)}</Kv>
-        <Kv k="Case verdict">{q.caseVerdict ? <Chip v={q.caseVerdict} /> : "None"}</Kv>
+        {legacy && (
+          <>
+            <Kv k="Case author">{who(q.caseAuthor)}</Kv>
+            <Kv k="Case reviewer">{who(q.caseReviewer)}</Kv>
+            <Kv k="Case verdict">{q.caseVerdict ? <Chip v={q.caseVerdict} /> : "None"}</Kv>
+          </>
+        )}
         {run && (
           <Kv k="Latest run" mono>
             <Run run={run} />

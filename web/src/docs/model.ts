@@ -15,10 +15,26 @@ export type DocView =
 
 const doc = (v: ItemView, d: DocKind): DocState | null => v.docs?.[KINDS.indexOf(d)] ?? null;
 
-export function defaultDoc(docs: readonly [DocState, DocState, DocState]): DocKind {
-  const pending = docs.findIndex((s) => s.gate === "pending-review");
-  if (pending >= 0) return KINDS[pending];
-  return KINDS.filter((_, i) => docs[i].gate !== "missing").at(-1) ?? "requirements";
+/** Docs the item holds, in gate order: a Task holds only test cases, a Spec skipping QA none (R3.1). */
+export const kindsOf = (v: ItemView): readonly DocKind[] =>
+  v.type !== "spec"
+    ? ["test-cases"]
+    : v.skips.includes("qa")
+      ? KINDS.filter((k) => k !== "test-cases")
+      : KINDS;
+
+/** The doc approved before `d` (rules `before`): test cases and tasks both follow design. */
+export const before = (v: ItemView, d: DocKind): DocKind | null =>
+  v.type !== "spec" || d === "requirements" ? null : d === "design" ? "requirements" : "design";
+
+export function defaultDoc(v: ItemView): DocKind {
+  const ks = kindsOf(v);
+  const g = (k: DocKind) => doc(v, k)?.gate ?? "missing";
+  return (
+    ks.find((k) => g(k) === "pending-review") ??
+    ks.filter((k) => g(k) !== "missing").at(-1) ??
+    ks[0]
+  );
 }
 
 function latest(v: ItemView, d: DocKind, ops: string[]): HistoryView | undefined {

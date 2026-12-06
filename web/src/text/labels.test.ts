@@ -58,7 +58,7 @@ const flags = variants<FlagKind>()(
   "paused",
 );
 const types = variants<ItemType>()("task", "spec", "spike");
-const docs = variants<DocKind>()("requirements", "design", "tasks");
+const docs = variants<DocKind>()("requirements", "design", "test-cases", "tasks");
 const gates = variants<DocGate>()(
   "missing",
   "draft",

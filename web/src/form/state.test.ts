@@ -239,6 +239,27 @@ describe("Auto Approve tri-state edit", () => {
   });
 });
 
+describe("Auto Approve on a Task holds only test cases (R3.6)", () => {
+  test("create keeps only test-cases; a Spike sends none", () => {
+    expect(
+      createPlan(values({ type: "task", autoApprove: ["design", "test-cases"] })).autoApprove,
+    ).toEqual(["test-cases"]);
+    expect(createPlan(values({ type: "task", autoApprove: null })).autoApprove).toBeNull();
+    expect(createPlan(values({ type: "spike" })).autoApprove).toBeNull();
+  });
+  test("edit on a Task sends set-auto-approve with its own value", () => {
+    const task = view({
+      type: "task",
+      autoApprove: ["test-cases"],
+      autoApproveSetting: { own: null, default: true },
+    });
+    expect(fromView(task).autoApprove).toBeNull();
+    expect(diff({ ...fromView(task), autoApprove: [] }, task)).toEqual([
+      { cmd: { kind: "set-auto-approve", set: [] }, field: "autoApprove" },
+    ]);
+  });
+});
+
 describe("Auto Approve on a Task retyped to Spec", () => {
   const oneOff = view({ type: "task", autoApprove: [], autoApproveSetting: undefined });
   test("Task retyped to Spec starts Auto Approve at Use default", () => {
@@ -364,7 +385,7 @@ describe("diff (DS5)", () => {
       { cmd: { kind: "set-auto-merge", on: true }, field: "autoMerge" },
     ]);
   });
-  test("type first; Auto Approve omitted on Task, Auto Merge sent (R9.8)", () => {
+  test("type first; Auto Approve omitted on a retype to Task, Auto Merge sent (R9.8, R3.6)", () => {
     const v = {
       ...fromView(view()),
       type: "task" as const,

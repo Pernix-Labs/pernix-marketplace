@@ -147,7 +147,12 @@ test("tab row: Docs only for Spec, Reports always; mobile has no History or Assi
     changesOn: null,
   } as const;
   fake.setItem(
-    itemFor("in-progress", { id: ID, title: "Lazy tabs", type: "spec", docs: [doc, doc, doc] }),
+    itemFor("in-progress", {
+      id: ID,
+      title: "Lazy tabs",
+      type: "spec",
+      docs: [doc, doc, doc, doc],
+    }),
   );
   await page.reload();
   await expect(page.locator("main h1")).toHaveText("Lazy tabs");

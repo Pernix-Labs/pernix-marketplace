@@ -128,9 +128,16 @@ export function defaults(
   };
 }
 
+/** Auto Approve a type takes: a Task holds only the test-cases doc, a Spike none (R3.6). */
+export const approveOf = (v: FormValues): DocKind[] | null =>
+  v.type === "spike"
+    ? null
+    : v.type === "task"
+      ? (v.autoApprove?.filter((d) => d === "test-cases") ?? null)
+      : v.autoApprove;
+
 /** DS10: one create body; deps and skips ride along only when set, so a plain create is byte-equal to before (R8.3). */
 export function createPlan(v: FormValues): CreateItem {
-  const spec = v.type === "spec";
   const body: CreateItem = {
     type: v.type,
     status: "planned",
@@ -141,7 +148,7 @@ export function createPlan(v: FormValues): CreateItem {
     agent: v.agent || null,
     model: v.model || null,
     effort: v.effort || null,
-    autoApprove: spec ? v.autoApprove : null,
+    autoApprove: approveOf(v),
     relatesTo: v.relatesTo,
     quote: null,
   };
@@ -172,11 +179,11 @@ export function fromView(v: ItemView): FormValues {
     reason: "",
     // G1: a Task retyped to Spec is stored unset. A Spec from an older daemon has no setting: its resolved value is its own.
     autoApprove:
-      v.type !== "spec"
-        ? null
-        : v.autoApproveSetting
-          ? v.autoApproveSetting.own && [...v.autoApproveSetting.own]
-          : [...v.autoApprove],
+      v.autoApproveSetting && v.type !== "spike"
+        ? v.autoApproveSetting.own && [...v.autoApproveSetting.own]
+        : v.type === "spec"
+          ? [...v.autoApprove]
+          : null,
     autoMerge: v.autoMergeSetting ? v.autoMergeSetting.own : v.autoMerge,
     needsQa: v.needsQa ?? null,
     relatesTo: [...v.relatesTo],
@@ -215,8 +222,12 @@ export function diff(v: FormValues, view: ItemView): { cmd: CommandKind; field: 
       });
   if (v.type !== "spike" && !same(v, b, "skips"))
     out.push({ cmd: { kind: "set-skips", skips: v.skips, reason: v.reason }, field: "skips" });
-  if (v.type === "spec" && !same(v, b, "autoApprove"))
-    out.push({ cmd: { kind: "set-auto-approve", set: v.autoApprove }, field: "autoApprove" });
+  // Retyping to a Task gives it the create default, so only a Task kept as a Task sends its set.
+  if (
+    (v.type === "spec" || (v.type === "task" && b.type === "task")) &&
+    !same({ ...v, autoApprove: approveOf(v) }, b, "autoApprove")
+  )
+    out.push({ cmd: { kind: "set-auto-approve", set: approveOf(v) }, field: "autoApprove" });
   if (v.type !== "spike" && v.autoMerge !== b.autoMerge)
     out.push({ cmd: { kind: "set-auto-merge", on: v.autoMerge }, field: "autoMerge" });
   // Retyping resets the declaration (R1.7), so a Task declares again after edit-type.

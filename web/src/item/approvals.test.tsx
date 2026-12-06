@@ -163,11 +163,11 @@ describe("rows per type and state", () => {
   test("mobile opens a dialog", () => {
     expect(html(<Details view={v()} system={null} mobile />)).toContain('aria-haspopup="dialog"');
   });
-  test("Task, writable: Auto Merge control, no Auto Approve (R9.8)", () => {
+  test("Task, writable: Auto Merge and Auto Approve controls (R9.8, R3.6)", () => {
     const s = html(<Details view={v({ type: "task" })} system={null} />);
     expect(s).toContain("Approvals");
-    expect(s).not.toContain("Auto Approve");
-    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(1);
+    expect(s).toContain("Auto Approve");
+    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(2);
     expect(s).toContain(">Off</button>");
   });
   for (const [name, o] of [
@@ -191,7 +191,7 @@ describe("rows per type and state", () => {
     for (const view of [v(), v({ type: "task" }), v({ status: "done" })]) {
       const s = html(<Details view={view} system={null} />);
       const dl = s.slice(s.lastIndexOf("<dl"), s.lastIndexOf("</dl>"));
-      const n = view.type === "spec" ? 2 : 1;
+      const n = view.type === "spike" ? 1 : 2;
       expect(dl.match(/<div[^>]*><dt[^>]*>[^<]+<\/dt><dd/g)?.length).toBe(n);
       expect(dl.match(/<dt/g)?.length).toBe(n);
       expect(dl).toMatch(/<dt[^>]*>Auto Merge<\/dt>/);
@@ -330,7 +330,7 @@ describe("Auto Approve tri-state menu (D15)", () => {
       closer: { current: null },
       onClose,
     }) as VNode<{ onClose(): void; groups: { items: Item[] }[] }>;
-  test("one radio row, then three checkbox rows", () => {
+  test("one radio row, then four checkbox rows", () => {
     const s = html(
       <AutoApprove
         view={unset}
@@ -341,14 +341,15 @@ describe("Auto Approve tri-state menu (D15)", () => {
       />,
     );
     expect(s.match(/role="menuitemradio"/g)?.length).toBe(1);
-    expect(s.match(/role="menuitemcheckbox"/g)?.length).toBe(3);
+    expect(s.match(/role="menuitemcheckbox"/g)?.length).toBe(4);
+    expect(s).toContain("Test cases");
     expect(s.indexOf("menuitemradio")).toBeLessThan(s.indexOf("menuitemcheckbox"));
     expect(s).toContain("Use default (currently On)");
   });
   test("unset: Use default checked, doc rows show what the default gives", () => {
     const m = menu(unset);
     expect(m.props.groups[0].items.map((i) => i.checked)).toEqual([true]);
-    expect(m.props.groups[1].items.map((i) => i.checked)).toEqual([true, true, true]);
+    expect(m.props.groups[1].items.map((i) => i.checked)).toEqual([true, true, false, true]);
   });
   test("picking a doc while unset starts from the resolved set", () => {
     const got: unknown[] = [];
@@ -408,7 +409,21 @@ describe("Auto Approve set", () => {
   test("unchanged set sends nothing", () => {
     expect(changed(v(), new Set(["requirements", "design"]))).toBeNull();
   });
-  test("menu: three keepOpen checkbox rows", () => {
+  test("Task menu: one Test cases row (R3.6)", () => {
+    const s = html(
+      <AutoApprove
+        view={v({ type: "task", autoApprove: ["test-cases"] })}
+        mobile={false}
+        opener={{ current: null }}
+        closer={{ current: null }}
+        onClose={() => {}}
+      />,
+    );
+    expect(s.match(/role="menuitemcheckbox"/g)?.length).toBe(1);
+    expect(s).toContain("Test cases");
+    expect(s).not.toContain("Requirements");
+  });
+  test("menu: four keepOpen checkbox rows", () => {
     const s = html(
       <AutoApprove
         view={v()}
@@ -418,7 +433,7 @@ describe("Auto Approve set", () => {
         onClose={() => {}}
       />,
     );
-    expect(s.match(/role="menuitemcheckbox"/g)?.length).toBe(3);
+    expect(s.match(/role="menuitemcheckbox"/g)?.length).toBe(4);
     expect(s.match(/aria-checked="true"/g)?.length).toBe(2);
   });
   test("sheet: Save with unchanged set closes with nothing to send", () => {
@@ -492,7 +507,7 @@ describe("sends", () => {
     const a = find(p, AutoApprove) as unknown as VNode<Parameters<typeof AutoApprove>[0]>;
     const menu = AutoApprove(a.props) as VNode<{ groups: { items: { onSelect(): void }[] }[] }>;
     expect(menu.type).toBe(Menu);
-    menu.props.groups[0].items[2].onSelect();
+    menu.props.groups[0].items[3].onSelect();
     (find(p, Button) as unknown as VNode<{ onClick(): void }>).props.onClick();
     await vi.waitFor(() => expect(H.sent).toHaveLength(1));
     expect(H.sent[0].body).toEqual({

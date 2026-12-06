@@ -22,7 +22,12 @@ const SEVERITY = Object.keys({
   paused: 5,
 } satisfies Record<FlagKind, number>) as readonly FlagKind[];
 /** The one doc order; `ItemView.docs` is indexed by it. */
-export const KINDS = ["requirements", "design", "tasks"] as const satisfies readonly DocKind[];
+export const KINDS = [
+  "requirements",
+  "design",
+  "test-cases",
+  "tasks",
+] as const satisfies readonly DocKind[];
 
 export type CardProps = {
   entry: BoardEntry;

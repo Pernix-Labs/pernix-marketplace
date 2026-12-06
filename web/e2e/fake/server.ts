@@ -231,11 +231,12 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       autoMerge: own ?? amDefault.on,
       autoMergeSetting: { own, default: amDefault.on },
     };
-    if (v.type !== "spec") return merge;
+    if (v.type === "spike") return merge;
     const docs = v.autoApproveSetting ? v.autoApproveSetting.own : v.autoApprove;
+    const all: DocKind[] = v.type === "spec" ? [...fx.DOCS] : ["test-cases"];
     return {
       ...merge,
-      autoApprove: docs ?? (aaDefault.on ? [...fx.DOCS] : []),
+      autoApprove: docs ?? (aaDefault.on ? all : []),
       autoApproveSetting: { own: docs, default: aaDefault.on },
     };
   };

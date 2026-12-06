@@ -406,12 +406,12 @@ describe("details", () => {
     ])
       expect(s).toContain(want);
   });
-  test("defaults: None, Created on start, Task Approvals has Auto Merge only", () => {
+  test("defaults: None, Created on start, Task Approvals has Auto Merge and Auto Approve", () => {
     const s = html(<Details view={v()} system={null} />);
     expect(s).toContain(">None<");
     expect(s).toContain("Created on start");
     expect(s).toContain("Auto Merge");
-    expect(s).not.toContain("Auto Approve");
+    expect(s).toContain("Auto Approve");
   });
 });
 
@@ -611,7 +611,7 @@ describe("page states", () => {
     approval: null,
     changesOn: null,
   } as const;
-  const spec = () => v({ type: "spec", docs: [doc, doc, doc] });
+  const spec = () => v({ type: "spec", docs: [doc, doc, doc, doc] });
   test("desktop tabs: Overview, Threads, Reports, History, Assignments for Task; Docs for Spec; counts", () => {
     state.view = v({ threads: [] });
     const s = html(<ItemPage params={{ id: ID }} />);

@@ -54,7 +54,7 @@ const spec = (r: DocState, d: DocState, t: DocState, o: Partial<ItemView> = {}):
   type: "spec",
   status: "specifying",
   agent: "claude",
-  docs: [r, d, t],
+  docs: [r, d, ds("missing", "c"), t],
   ...o,
 });
 const base = () =>
@@ -148,7 +148,7 @@ test("missing doc: comes-after empty state with Open previous; Requirements has 
   const h = tab(base(), `/items/${ID}/docs?doc=tasks`);
   expect(h).toContain("Tasks comes after Design");
   expect(h).toContain(
-    "claude writes Tasks once Design is approved. Approval goes Requirements, then Design, then Tasks.",
+    "claude writes Tasks once Design is approved. Approval goes Requirements, then Design, then Test cases and Tasks.",
   );
   expect(h).toMatch(/href="\/items\/it_0123456789\/docs\?doc=design"[^>]*>Open Design/);
   expect(h).not.toContain("px-dochead__head");
@@ -156,6 +156,14 @@ test("missing doc: comes-after empty state with Open previous; Requirements has 
   const r = tab(none);
   expect(r).toContain("No requirements yet.");
   expect(r).not.toContain("px-empty__action");
+});
+
+test("Task: the docs switch holds only Test cases, its empty state names it (R3.1)", () => {
+  const m = ds("missing", "x");
+  const h = tab({ ...spec(m, m, m), type: "task" });
+  expect(h).toMatch(/px-docswitch[\s\S]*Test cases/);
+  expect(h).not.toContain("doc=requirements");
+  expect(h).toContain("No test cases yet.");
 });
 
 test("Task: no spec docs, link to Overview", () => {

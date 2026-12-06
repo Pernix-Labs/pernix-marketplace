@@ -12,7 +12,7 @@ import { Skeleton } from "../ui/Skeleton";
 import { FieldShell, TextField } from "../ui/TextField";
 import { Deps } from "./Deps";
 import type { PanelProps } from "./MainPanel";
-import { type Option, projectOptions, repoOptions } from "./state";
+import { approveOf, type Option, projectOptions, repoOptions } from "./state";
 import {
   AGENT_HELPER,
   APPROVALS,
@@ -42,7 +42,8 @@ import {
 } from "./text";
 
 const STAGES: Stage[] = ["code-review", "qa", "pr"];
-const DOCS: DocKind[] = ["requirements", "design", "tasks"];
+const DOCS: DocKind[] = ["requirements", "design", "test-cases", "tasks"];
+const TASK_DOCS: DocKind[] = ["test-cases"];
 
 function Panel({
   title,
@@ -237,10 +238,11 @@ export function SidePanels(
   const skips = field("skips", STAGES_HELPER);
   const reason = field("reason");
   const changed = [...v.skips].sort().join() !== [...p.baseSkips].sort().join();
-  const approve = field("autoApprove", approveHelper(v.autoApprove));
+  const approve = field("autoApprove", approveHelper(approveOf(v)));
   const merge = field("autoMerge", mergeHelper(v.autoMerge));
   const spec = v.type === "spec";
   const spike = v.type === "spike";
+  const docs = spec ? DOCS : TASK_DOCS;
   const qa = field("needsQa");
   // A Task's QA stage follows its declaration, and a Spike's stages are fixed (R1.6, R4.4).
   const stages = spec ? STAGES : STAGES.filter((s) => s !== "qa");
@@ -264,17 +266,17 @@ export function SidePanels(
   const knownA = view?.autoApproveSetting?.default;
   const [readA, setReadA] = useState<boolean | null | undefined>(null);
   useEffect(() => {
-    if (spec && knownA === undefined && readA === null)
+    if (!spike && knownA === undefined && readA === null)
       void autoApproveDefault().then((r) =>
         r.ok
           ? setReadA(r.value.on)
           : "status" in r.fail && r.fail.status === 404 && setReadA(undefined),
       );
-  }, [spec, knownA, readA]);
+  }, [spike, knownA, readA]);
   const dA = view?.type === "spec" && !view.autoApproveSetting ? undefined : (knownA ?? readA);
   useEffect(() => {
-    if (spec && dA === undefined && v.autoApprove === null) set({ autoApprove: DOCS });
-  }, [spec, dA, v.autoApprove]);
+    if (!spike && dA === undefined && v.autoApprove === null) set({ autoApprove: docs });
+  }, [spike, dA, v.autoApprove, docs]);
   return (
     <div class="px-form__side">
       <Panel title={WHERE}>
@@ -380,36 +382,34 @@ export function SidePanels(
       )}
       {!spike && (
         <Panel title={APPROVALS} meta={APPROVALS_META}>
-          {spec && (
-            <div data-field="autoApprove">
-              {dA !== undefined && (
-                <Radio
-                  label={fieldKeyLabel("autoApprove")}
-                  helper={approve.error ?? approve.helper}
-                  options={approveOptions(dA)}
-                  value={v.autoApprove === null ? "default" : "choose"}
-                  invalid={!!approve.error}
-                  readOnly={approve.readOnly}
-                  onChange={(k) =>
-                    set({ autoApprove: k === "default" ? null : dA === false ? [] : DOCS })
-                  }
-                />
-              )}
-              {(dA === undefined || v.autoApprove !== null) && (
-                <Select
-                  multiple
-                  label={dA === undefined ? fieldKeyLabel("autoApprove") : DOCUMENTS}
-                  options={DOCS.map((d) => ({ value: d, label: docLabel(d) }))}
-                  value={v.autoApprove ?? DOCS}
-                  size={mobile ? "touch" : "md"}
-                  {...(dA === undefined ? approve : { readOnly: approve.readOnly })}
-                  onChange={(a) =>
-                    set({ autoApprove: DOCS.filter((d) => (a as DocKind[]).includes(d)) })
-                  }
-                />
-              )}
-            </div>
-          )}
+          <div data-field="autoApprove">
+            {dA !== undefined && (
+              <Radio
+                label={fieldKeyLabel("autoApprove")}
+                helper={approve.error ?? approve.helper}
+                options={approveOptions(dA)}
+                value={v.autoApprove === null ? "default" : "choose"}
+                invalid={!!approve.error}
+                readOnly={approve.readOnly}
+                onChange={(k) =>
+                  set({ autoApprove: k === "default" ? null : dA === false ? [] : docs })
+                }
+              />
+            )}
+            {(dA === undefined || v.autoApprove !== null) && (
+              <Select
+                multiple
+                label={dA === undefined ? fieldKeyLabel("autoApprove") : DOCUMENTS}
+                options={docs.map((d) => ({ value: d, label: docLabel(d) }))}
+                value={approveOf(v) ?? docs}
+                size={mobile ? "touch" : "md"}
+                {...(dA === undefined ? approve : { readOnly: approve.readOnly })}
+                onChange={(a) =>
+                  set({ autoApprove: docs.filter((d) => (a as DocKind[]).includes(d)) })
+                }
+              />
+            )}
+          </div>
           <div data-field="autoMerge">
             <Radio
               label={fieldKeyLabel("autoMerge")}

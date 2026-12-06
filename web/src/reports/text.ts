@@ -5,7 +5,7 @@ export const roundText = (n: number) => `Round ${n}`;
 export const findingsText = (n: number) => (n === 1 ? "1 finding" : `${n} findings`);
 export const capMeta = (c: number) => `Round cap ${c}`;
 export const roundOfText = (n: number, c: number) => `${CODE_REVIEW} · round ${n} of ${c}`;
-export const runText = (n: number) => `Phase 2 · run ${n}`;
+export const runText = (n: number, legacy: boolean) => (legacy ? `Phase 2 · run ${n}` : `Run ${n}`);
 export const reviewedBy = (who: string) => `Reviewed by ${who}`;
 export const headText = (sha: string) => `Head ${sha.slice(0, 7)}`;
 
@@ -21,7 +21,7 @@ export const caseNote = (id: string, note: string, who: string | null, time: str
 export const WAIVED = "WAIVED";
 export const followUp = (id: string) => `Follow-up ${id}`;
 export const FAIL_ROUTES =
-  "A code FAIL sends the item back to In Progress. A case FAIL returns to phase 1. An environment FAIL keeps the item in QA with a flag.";
+  "A code FAIL sends the item back to In Progress. A case FAIL sends the test cases back for changes. An environment FAIL keeps the item in QA with a flag.";
 
 export const EMPTY_TITLE = "No reports yet";
 export const EMPTY_BODY = "Code Review and QA reports show here once agents attach them.";

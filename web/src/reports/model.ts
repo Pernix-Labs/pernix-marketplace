@@ -1,4 +1,12 @@
-import type { AttachmentView, ItemView, QaView, RoundView, RunView, Verdict } from "../api";
+import type {
+  AttachmentView,
+  CaseResult,
+  ItemView,
+  QaView,
+  RoundView,
+  RunView,
+  Verdict,
+} from "../api";
 
 import { reportOf } from "./cap";
 import { findingsText } from "./text";
@@ -67,6 +75,12 @@ export function reportRows(v: ItemView): {
     runs: q.runs.map((run, i) => ({ n: i + 1, run, file: byId(v, run.attachment) })),
   };
 }
+
+/** An item on the old two-phase QA (case author and review, Q4); others run approved test-case ids. */
+export const legacyQa = (v: ItemView) => v.qa.cases !== null || v.qa.caseAuthor !== null;
+
+export const byCaseId = (cs: CaseResult[]) =>
+  [...cs].sort((a, b) => a.case.localeCompare(b.case, "en", { numeric: true }));
 
 export const defaultReport = (v: ItemView): string | null =>
   latest(v.attachments.filter(reportOf))?.id ?? null;
