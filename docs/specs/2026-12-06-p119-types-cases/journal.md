@@ -164,3 +164,4 @@ run: run_45cb1f4cf6ab
 - 2026-12-06T20:31:35Z gate — ask gate_52f6062dcfe7 on task_5a7945ce6c05 (status completed): P2 PR #89 verdict, Build 47694223710 green
 - 2026-12-06T20:32:25Z note — P2 PR #89 merged as 8da55380; all 22 coords approved; closeout
 - 2026-12-06T20:34:07Z closeout — closeout sweep 3436d6b5 (stale PROTOCOL, One-Off and three-doc refs); completedAt set; spec docs PR next
+- 2026-12-06T20:58:58Z note — cleanup per foreman msg_35bb5ffed466: removed 4 PR worktrees + branches, 2 p119 temp dirs; unattributed temp dirs reported
