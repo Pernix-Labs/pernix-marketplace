@@ -249,7 +249,7 @@ async fn rebased_round_starts_at_merge_base() {
     git(&["checkout", "-q", "main"]);
 
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "T").await;
+    let id = create(&h, "c1", "task", "T").await;
     let impl_ = agent(&d, A);
     let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
         "dispatch": "ctx_00000000000a", "task": "task_00000000000a", "worktree": "/wt/a1",
