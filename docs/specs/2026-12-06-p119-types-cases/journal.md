@@ -119,3 +119,8 @@ run: run_45cb1f4cf6ab
 - 2026-12-06T15:29:32Z worker_done — coord 8, sha 78752bbd, rework 2 + review fixes; main 0800440d merged
 - 2026-12-06T15:29:32Z verify-minted — coord 8 round 3, task task_8199a7854c41
 - 2026-12-06T15:32:53Z gate — ask gate_d9e1d6a97782 on task_c1032c656e80 (status completed): P3 PR #84 verdict, Build 47664016131 green at 2813f4ea
+- 2026-12-06T15:33:36Z note — origin/main moved to 9f73e570 (#86); P3 merge worker dispatched; foreman told to hold #84
+- 2026-12-06T15:33:55Z note — P3 PR #84 merged as 1146df56 by foreman; P3 #86 merge worker stopped (moot); task 8 verifier told main ancestry is out of scope
+- 2026-12-06T15:46:27Z verdict — coord 8 APPROVE
+- 2026-12-06T15:46:31Z note — coord 8 approved at 78752bbd; P1 merge of origin/main 1146df56 (P3+#86, PROTOCOL 7) dispatched
+- 2026-12-06T15:53:02Z note — foreman msg_8b9808f79e1c: merged cap raises O1; measured, no-new-import size raises pre-approved for rest of P119 (log only)
