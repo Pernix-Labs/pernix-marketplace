@@ -891,6 +891,29 @@ fn linked_pr_read_before_pr_stage() {
     assert_eq!(item.status, Status::CodeReview);
 }
 
+/// F2: a PR merged on GitHub while its item is In Progress is read, but the merge cannot be
+/// recorded before the PR stage. When the item enters PR, the PR is read again and the merge
+/// recorded.
+#[test]
+fn merge_seen_before_pr_stage_recorded_at_pr() {
+    let w = World::new();
+    let (mut core, id) = w.item(Some("github.com/o/r"));
+    let mut steps = to_pr();
+    steps.pop();
+    steps.push(agent(json!({"kind": "record-pr", "number": 7})));
+    let n = steps.len();
+    for (n, step) in steps.into_iter().enumerate() {
+        step.run(&mut core, id, n);
+    }
+    w.poll(&mut core, Ok(fixture("merged")));
+    assert_eq!(merged_lines(&core, id), 0);
+    assert_eq!(load(&core, id).status, Status::InProgress);
+    agent(mv("pr", Some(7))).run(&mut core, id, n);
+    assert_eq!(load(&core, id).status, Status::Pr);
+    w.poll(&mut core, Ok(fixture("merged")));
+    assert_eq!(merged_lines(&core, id), 1);
+}
+
 // ---------------------------------------------------------------- merge executor (design P3)
 
 fn sys(core: &mut Core, id: ItemId, k: &str, kind: Value) {

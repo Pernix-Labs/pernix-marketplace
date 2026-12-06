@@ -141,6 +141,7 @@ pub struct Bell {
 | due time | `since + 2 s` for the first send; `max(sent_at + 60 s, …)` always; re-ring at `first_at + 30 min` | R1.1, R4.1, R4.2 |
 | eligible | `since` set, not live, not inflight, `sends < 2` for `to`, mailbox computable, not (`out == NotFound` and mailbox unchanged), not (`rerung` and mailbox unchanged), not (`out` in Accepted/Held/Unknown and now < `first_at + 30 min` and mailbox unchanged) | R1.2, R3, R4 |
 | fold Accepted / Held / Unknown | `rang {w, to, at, out}`; `first_at = first_at.or(now)`; second send of the cycle sets `rerung` | R3.1, R3.2, R3.4, R4.2 |
+| owe a new event while `out == Unknown`, not inflight | the cycle's send fields reset (`to`, `sent_at`, `first_at`, `sends`, `tried`, `out`, `rerung`); `since`, `owed`, `events`, `blind` kept; due at `last_ring + 60 s`. In memory only: a restart before that event keeps the spent budget until the next event (amended 2026-12-06, R3-2) | R4.1 |
 | fold NotFound | `rang … out:nf`; no `first_at`; same mailbox never again this cycle | R3.3 |
 | mailbox changed (Orca change) | `sends = 0`, eligible again (still 60 s spacing) | R3.5 |
 | ack | owed.retain(not delivered); `!blind && owed.is_empty()` -> `quiet` | R1.5 |
@@ -148,7 +149,9 @@ pub struct Bell {
 | arm (any stream) | live: no ring; nothing reset (cycle ends only per the two ack rows) | R1.3 |
 | load | `bell` without later `quiet` -> cycle open, `blind = true`; `rang` restores `to`, `sent_at`, `first_at`, `sends`, `out`, `rerung` | R1.7 |
 
-Per cycle per mailbox: <= 2 sends (first + one re-ring). Per key: <= 1 send per 60 s. No other path sends.
+Per cycle per mailbox: <= 2 sends (first + one re-ring), counted again after a new event that follows an unconfirmed (`unknown`) send. Per key: <= 1 send per 60 s. No other path sends.
+
+Amended 2026-12-06 (e2e round 3, R3-2): two `orca orchestration send` timeouts in one cycle (the second to a mailbox that an Orca change moved) set `rerung`, so the cycle sent nothing more until a drain, and a doc approval 1 min later never rang the coordinator (63 min stall). A timeout does not say the ring arrived, so a new event after it re-arms the cycle. Test: `engine/tests/bell.rs::event_after_timeouts_rings`.
 
 **Review r1 note (record-only, no requirement changed).** R1-F1: the 60 s spacing reads a key-level `last_ring` (the last send of any cycle), not `sent_at`. `last_ring` survives `quiet` and restarts: a rewrite writes it as `quiet {w, at}`. The due time is `max(since + 2 s, last_ring + 60 s)` for the first send of a cycle. R1-F2: `Bell.tried` holds each mailbox rung this cycle (at most 4) with its send count and a not-found mark. "eligible" also checks the target mailbox's entry, so `sends < 2` and "not NotFound" hold per mailbox even when the mailbox flaps. See closeout.md section 6.
 
@@ -285,7 +288,7 @@ pernix watch [--item <id>]... [--thread <id>:<thread>]...
 ## Additions (a)-(d) and their tests
 
 - **(a) Type and no settle/fail/gate/reopen.** `--type status`; no `--task-id`, `--dispatch-id`, `--run`; mailbox never `dispatch:`; inactive workers never rung. Orca settles a task only by `worker_done` with a task id (P3), gates only through `ask`/`decision_gate`/`escalation`, and reopens a finished worker by mail to its dispatch mailbox (F8), which a bare handle reaches (P1); none of those forms can be built. Tests: `crates/pernix-orca/src/bell.rs::argv_pinned`, `::type_is_status_never_dispatch_bound`; `crates/pernix-daemon/tests/bell.rs::doorbell_cannot_settle_gate_or_reopen` (fake runtime with a coordinator, an active worker, and workers in every `SETTLED` value on each of the four fields, plus live ones (`ready`/`in_progress`/`live`); events for each: fake-orca log holds sends only to `run:<id>` and the live workers' `term_…`, each argv equal to the pinned form, no `worker_done`/`question`/`escalation`/`decision_gate`/`dispatch`/`merge_ready`/`handoff`/`heartbeat`, no `--task-id`/`--dispatch-id`/`--run`); `::inactive_worker_never_rung`.
-- **(b) Two ignored sends.** After the re-ring the cycle stays open, nothing more is sent (unless the mailbox changes); every event stays undelivered and replays at the next drain or arm. Item views, board, `pernix spec status` read store and index, never watch state. Limit L8. Tests: `crates/pernix-engine/tests/bell.rs::two_ignored_sends_then_silence`; `crates/pernix-daemon/tests/bell.rs::ignored_cycle_replays_on_next_drain`; `::views_independent_of_doorbell` (same `item show`, board and `spec status` bodies with the fake orca answering ok, failing, or absent).
+- **(b) Two ignored sends.** After the re-ring the cycle stays open, nothing more is sent (unless the mailbox changes, or a new event follows a send whose outcome is `unknown`); every event stays undelivered and replays at the next drain or arm. Item views, board, `pernix spec status` read store and index, never watch state. Limit L8. Tests: `crates/pernix-engine/tests/bell.rs::two_ignored_sends_then_silence`; `crates/pernix-daemon/tests/bell.rs::ignored_cycle_replays_on_next_drain`; `::views_independent_of_doorbell` (same `item show`, board and `spec status` bodies with the fake orca answering ok, failing, or absent).
 - **(c) `PROTOCOL` 3 upgrade lines** (closeout restates): old CLI (2) + new daemon (3): every command refuses at `/healthz`, `pernix watch` prints `pernix: protocol mismatch: daemon 3, cli 2` and exits 4. New CLI (3) + old daemon (2): same line with the numbers swapped, exit 4; the release bootstrap installs both together. Tests: `crates/pernix-api/src/lib.rs::protocol_is_3` (renamed from `protocol_stays_2`); `crates/pernix-cli/tests/watch_loop.rs` mismatch case for `--drain`.
 - **(d) Counts and the command only.** Text above. Tests: `crates/pernix-orca/src/bell.rs::texts_golden`, `::argv_from_counts_and_mailbox_only`.
 
@@ -335,7 +338,7 @@ Tests: `crates/pernix-engine/tests/watch_alloc.rs::dispatch_offline_keys_alloc_f
 |---|---|---|
 | `terminal_not_found` | `out = nf`; same mailbox never again this cycle; mailbox change re-arms | none; next drain replays |
 | `recipient_delivery_held` | `out = held`; re-ring after 30 min | agent woken when Orca delivers, or by re-ring |
-| Other refusal, non-zero exit, bad output, spawn failure, `orca` not found, 15 s kill | `out = unknown`; one daemon log line `pernixd: doorbell w<n>: <code>` (no handle, path, token); no `--retry-request` | re-ring after 30 min |
+| Other refusal, non-zero exit, bad output, spawn failure, `orca` not found, 15 s kill | `out = unknown`; one daemon log line `pernixd: doorbell w<n>: <code>` (no handle, path, token); no `--retry-request` | re-ring after 30 min, or 60 s after the last send when a new event is owed |
 | Orca enforces `--from` some day (L2) | every send refused -> `unknown`; logged | no wakes; events safe |
 | Orca down / no terminal row / settled worker / repo at `/` | no send; cycle stays un-rung | wake when Orca, a row or an active dispatch returns |
 | Worker state string unknown (DA1) | treated as active, bare handle; one log line per distinct value per boot | woken |
@@ -374,7 +377,7 @@ Safety (every test, R10.1): scratch HOME and data dir; env without `CLAUDE_CONFI
 | R2.10 | `nospawn.rs::only_bell_writes_to_orca` (`"check"` forbidden); existing orca-reader inbox tests unchanged |
 | R3.1-R3.4, R3.6 | `orca/tests/bell.rs::outcome_ok`, `::outcome_held`, `::outcome_not_found`, `::outcome_refused`, `::outcome_garbage`, `::outcome_exit_nonzero`, `::outcome_orca_missing`, `::held_found_anywhere_in_receipt`; `engine/tests/bell.rs::not_found_not_resent_same_mailbox` |
 | R3.5 | `engine/tests/bell.rs::mailbox_change_rings_again` |
-| R4.1-R4.3 | `engine/tests/bell.rs::spacing_60s`, `::rering_once_at_30min`, `::two_ignored_sends_then_silence` |
+| R4.1-R4.3 | `engine/tests/bell.rs::spacing_60s`, `::rering_once_at_30min`, `::two_ignored_sends_then_silence`, `::event_after_timeouts_rings` |
 | R4.4 | "Cost" above; `daemon/tests/bell_perf.rs::ring_cost_1_8_32_keys` |
 | R4.5 | `engine/tests/watch_alloc.rs::dispatch_offline_keys_alloc_free`, `::owe_cycle_allocs` |
 | R5.1 | `cli/tests/watch.rs::drain_replays_like_rearm`, `::drain_with_board_flags_sets_query`, `::drain_json_lines` |

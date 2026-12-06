@@ -52,6 +52,7 @@ graph LR
 - The key is the same for every poll, daemon restart and clone that sees this merge, so a repeat replays the first record: no second history line and no second event. After the record the item is no longer eligible, so it is not polled again.
 - The watch line is `<id> pr <key>/<group> by=system <title>: merged at <sha7>`.
 - Recording the merge sets `MergedRecorded`. The item still moves Pr -> Done (T14) by SYS or FM, once cleanup is done and the assignment is ended. Dependents resolve when it is Done.
+- A merge seen before the PR stage (In Progress, Code Review, QA) cannot be recorded yet and stops the poll. Entering PR reads the PR again 15 s later and records the merge.
 - A PR closed without merge records nothing: the stored `PrState` stays as last recorded, the poll stops, and the item stays in Pr until a new head or PR number re-enables polling.
 
 ## Merge executor
@@ -69,7 +70,7 @@ The daemon also merges PRs (spec [2026-12-06-p119-types-cases](../specs/2026-12-
 
 | Case | Next poll |
 |---|---|
-| Item newly eligible or new head/PR number | +15 s |
+| Item newly eligible, new head/PR number, or entering the PR stage | +15 s |
 | Last poll saw a running check, or stored `ci` is `pending` | +60 s |
 | All checks terminal | +10 min |
 | PR closed without merge | not polled until head or number changes or the daemon restarts |

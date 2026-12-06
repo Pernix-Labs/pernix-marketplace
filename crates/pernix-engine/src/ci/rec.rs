@@ -46,6 +46,9 @@ pub struct Target {
     pub head: GitSha,
     /// Set: the item has no PR yet; find the open PR of this branch (E8). `number` is 0.
     pub branch: Option<Box<str>>,
+    /// The item is in the PR stage, where a merge can be recorded: entering it reads the PR
+    /// again, also after a merge seen earlier closed the poll (F2).
+    pub pr_stage: bool,
 }
 
 struct Poll {
@@ -117,7 +120,7 @@ fn effective(logins: &[LoginState], p: &Poll) -> Millis {
 }
 
 impl Recorder {
-    /// Insert, update or remove `id`. New target, or head, number or login changed -> due in 15 s
+    /// Insert, update or remove `id`. New target, or head, number, login or stage changed -> due in 15 s
     /// plus `jitter` spread over 30 s (pass entropy at startup, R4.6; 0 otherwise).
     pub fn note(&mut self, id: ItemId, target: Option<Target>, now: Millis, jitter: u16) {
         match target {
@@ -141,7 +144,8 @@ impl Recorder {
                 match self.polls.get_mut(&id) {
                     Some(p) if p.t == t => return,
                     Some(p)
-                        if (p.t.head, p.t.number, &p.t.login) == (t.head, t.number, &t.login) =>
+                        if (p.t.head, p.t.number, &p.t.login, p.t.pr_stage)
+                            == (t.head, t.number, &t.login, t.pr_stage) =>
                     {
                         p.t = t;
                         p.skip_repo = false;
@@ -499,6 +503,7 @@ mod tests {
     fn target(login: &str) -> Target {
         Target {
             branch: None,
+            pr_stage: true,
             login: login.into(),
             slot: 0,
             number: 7,

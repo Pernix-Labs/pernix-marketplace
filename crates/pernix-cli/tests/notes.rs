@@ -170,12 +170,12 @@ fn notes_lines_versions_and_request_changes() {
         .as_str()
         .unwrap()
         .to_owned();
-    for at in [bin_id.as_str(), "at_0000000000"] {
+    for (at, code) in [(bin_id.as_str(), 10), ("at_0000000000", 16)] {
         let args = ["item", "note", &s, at, "--lines", "1", "--body-file", &b1];
         let o = pernix(&d, &fakes, &args, &[]);
         let err = String::from_utf8_lossy(&o.stderr);
         assert!(!err.contains("internal"), "{err}");
-        assert_ne!(o.status.code(), Some(1), "{err}");
+        assert_eq!(o.status.code(), Some(code), "{err}");
     }
 
     // Terminal item: the rule refuses (exit 10).

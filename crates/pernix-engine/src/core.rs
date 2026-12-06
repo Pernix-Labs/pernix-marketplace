@@ -3750,6 +3750,7 @@ fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<
         number,
         head,
         branch,
+        pr_stage: item.status == S::Pr,
     })
 }
 

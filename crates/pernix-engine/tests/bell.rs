@@ -1159,14 +1159,8 @@ fn two_ignored_sends_then_silence() {
     human_title(&mut c, it, "one");
     let s = T0 + 5_000 + SETTLE;
     assert!(ring(&mut c, s, Outcome::Accepted).is_some());
-    assert!(
-        ring(
-            &mut c,
-            s + 30 * MIN,
-            Outcome::Failed(pernix_orca::bell::Code::Timeout)
-        )
-        .is_some()
-    );
+    // Both delivered (a timed-out send re-arms on the next event: `event_after_timeouts_rings`).
+    assert!(ring(&mut c, s + 30 * MIN, Outcome::Held).is_some());
     env.set(s + 40 * MIN);
     human_title(&mut c, it, "two");
     orca(&mut c, true, vec![row_a()], vec![]);
@@ -1219,4 +1213,34 @@ fn mailbox_flap_back_keeps_rering() {
         ring(&mut c, s + 30 * MIN, Outcome::Accepted),
         Some((A.into(), 1))
     );
+}
+
+/// R3-2: two sends of a cycle time out, the second to a moved mailbox, so the cycle's ring
+/// budget is spent. A doc approval after them still rings within the 60 s spacing; before
+/// the fix the cycle stayed silent until a drain.
+#[test]
+fn event_after_timeouts_rings() {
+    let timeout = || Outcome::Failed(pernix_orca::bell::Code::Timeout);
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    assert_eq!(ring(&mut c, s, timeout()), Some((A.into(), 1)));
+    orca(&mut c, true, vec![row_a()], vec![coordinator("run_c1")]);
+    assert_eq!(
+        ring(&mut c, s + MIN, timeout()),
+        Some(("run:run_c1".into(), 1))
+    );
+    assert_eq!(c.bell_due(), None);
+    env.set(s + 2 * MIN);
+    human_title(&mut c, it, "approved");
+    assert_eq!(c.bell_due(), Some(Millis(s + 2 * MIN)));
+    assert_eq!(
+        ring(&mut c, s + 2 * MIN, Outcome::Accepted),
+        Some(("run:run_c1".into(), 2))
+    );
+    // Accepted: the next event waits for the drain or the 30 min re-ring.
+    env.set(s + 3 * MIN);
+    human_title(&mut c, it, "later");
+    assert!(job(&mut c, s + 29 * MIN).is_none());
 }

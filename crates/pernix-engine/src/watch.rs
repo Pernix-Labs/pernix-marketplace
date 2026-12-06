@@ -353,9 +353,22 @@ fn start_cycle(b: &mut Bell, w: u32, now: Millis, ops: &mut Vec<Op<'_>>) -> bool
 /// Owes `id` to key `w`, which has no live stream (R1.1, DB7); `true` = a cycle opened.
 fn owe(k: &mut Key, w: u32, id: EventIdent, now: Millis, ops: &mut Vec<Op<'_>>) -> bool {
     let b = &mut k.bell;
-    let opened = start_cycle(b, w, now, ops);
+    let mut opened = start_cycle(b, w, now, ops);
     if b.owed.contains(&id) {
         return opened;
+    }
+    // A new event after a send Orca did not confirm (timeout, failure) restarts the cycle's
+    // send budget: the ring may never have arrived (R3-2). R4.1 spacing still bounds it.
+    if b.out == Some(Out::Unknown) && !b.inflight {
+        *b = Bell {
+            since: b.since,
+            events: b.events,
+            owed: std::mem::take(&mut b.owed),
+            blind: b.blind,
+            over: b.over,
+            ..Bell::default()
+        };
+        opened = true;
     }
     b.events = b.events.saturating_add(1);
     if b.owed.len() >= OWED {

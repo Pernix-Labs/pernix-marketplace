@@ -571,11 +571,11 @@ fn ok_rules(d: &Daemon) {
     std::fs::write(d.orca_cli.with_file_name("fake-orca.cfg"), cfg).expect("cfg");
 }
 
-/// Addition (b), R6.3: both sends of a cycle ignored, then silence; every event replays on the
-/// next drain.
+/// Addition (b), R6.3: both sends of a cycle accepted and ignored, then silence; every event
+/// replays on the next drain. (A failed send re-arms on the next event, R3-2.)
 #[tokio::test(flavor = "current_thread")]
 async fn ignored_cycle_replays_on_next_drain() {
-    let (d, s) = started("bell-ignored", &[W], |_| {});
+    let (d, s) = started("bell-ignored", &[W], |d| ok_rules(d));
     let h = human(&d, &s);
     register(&d, W).await;
     let a = create(&h, "i1", "task", "Ignored one").await;
