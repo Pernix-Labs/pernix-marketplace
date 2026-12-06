@@ -91,7 +91,9 @@ fn system_dropped(item: &Item, kind: &CommandKind, by: &By<'_>) -> Option<usize>
         return None;
     }
     let i = item.assignments.len().checked_sub(1)?;
-    let dropped = item.assignments[i]
+    let dropped = item
+        .assignments
+        .get(i)?
         .end
         .as_ref()
         .is_some_and(|e| e.reason == EndReason::Dropped);
