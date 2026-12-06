@@ -62,6 +62,7 @@ export const ROUTE_CAPS = {
 // fix-web-e2e merge of main #76 (One-Off coordinator texts in Details.tsx, AutoMergeDefault.tsx and shared modules): ItemPage.tsx 17565 -> 17568, AttachmentsCard.tsx 3437 -> 3447.
 // fix-web-e2e merge of main #77 (v0.0.4 e2e texts on main plus this PR's E12 item.css and E13 version history; measured on the merged tree): ItemPage.tsx 17475 -> 17551, AttachmentsCard.tsx 3056 -> 3444.
 // docs/specs/2026-12-06-p119-types-cases task 17 (foreman msg_066f6beef35e; PR merge card, merge texts): ItemPage.tsx 17551 -> 17647, stages.tsx 4677 -> 4718.
+// Merge of origin/main (v0.0.6 e2e round 2, R2-4 flag text): measured under the task 17 caps; AttachmentsCard.tsx 3444 -> 3446 (chunk-hash churn, main's value).
 export const CAPS = {
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   "src/form/FormPage.tsx": 24191,
@@ -70,7 +71,7 @@ export const CAPS = {
   "src/move/dialogs.tsx": 3901,
   "src/threads/ThreadsTab.tsx": 11853,
   "src/threads/Composer.tsx": 7712,
-  "src/attach/AttachmentsCard.tsx": 3444,
+  "src/attach/AttachmentsCard.tsx": 3446,
   "src/attach/upload.tsx": 3221,
   "src/docs/DocsTab.tsx": 8617,
   "src/reports/ReportsTab.tsx": 7792,

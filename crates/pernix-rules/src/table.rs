@@ -256,12 +256,13 @@ pub const TRANSITIONS: [Row; 18] = [
         &[P::CodeReviewNotSkipped, P::HeadChanged],
         Inputs::NONE,
     ),
+    // R2-11: the coordinator (AS) moves on once QA passed; the QA runner is often disposed.
     row(
         RowId::T12,
         set(&[Qa]),
         Target::NextStage,
         BOTH,
-        &[QA, FM, H],
+        &[QA, AS, FM, H],
         &[
             P::CasesReviewedPass,
             P::RunOnHead,

@@ -4,15 +4,15 @@
 //! RequestMerge, RecordMergeRefused.
 
 use pernix_model::{
-    Action, CommandKind, Item, MergeRefusal, MergeRequest, Op, Role, RuleError, TextError,
-    TextField, WorktreeFate,
+    Action, Ci, CommandKind, Item, MergeRefusal, MergeRequest, Op, PrVerdict, Pre, PreFailure,
+    Role, RowId, RuleError, TextError, TextField, WorktreeFate,
     text::{check_reason, check_title},
 };
 
 use crate::board::{Board, Ctx, Stamp};
 use crate::review::wrong;
 use crate::roles::{By, primary};
-use crate::table::{cleanup_done, live_pr, live_pr_mut};
+use crate::table::{cleanup_done, live_pr, live_pr_mut, pass, report};
 
 pub struct Plan;
 
@@ -85,6 +85,17 @@ pub fn check<B: Board>(
     }
     if (human_only || action == Action::RequestMerge) && pr.merged.is_some() {
         return Err(RuleError::AlreadyMerged { action });
+    }
+    // R2-12: approval and merge permission need CI recorded green for the item's current head.
+    if matches!(
+        kind,
+        C::RecordVerdict {
+            verdict: PrVerdict::Approved
+        } | C::GrantMerge
+    ) {
+        let green = pr.ci == Ci::Green && item.head == Some(pr.head);
+        let check = [(Pre::CiGreen, pass(green, PreFailure::CiNotGreen))];
+        report(RowId::T14, check.into_iter()).map_err(RuleError::Preconditions)?;
     }
     if let C::RecordCi {
         checks, run_url, ..

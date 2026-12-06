@@ -91,6 +91,7 @@ export function humanActions(v: ItemView) {
         dag = !ro && v.type === "spec" && v.status === "in-progress";
         break;
       case "start-requested":
+      case "pr-conflict":
         break;
       default:
         assertNever(r, "");

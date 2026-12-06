@@ -506,6 +506,15 @@ test('pr verdict', () => {
     'Approved -> reply `approved` to C\'s question; C runs `pernix pr merge <id>`', 'C gone -> run `pernix pr merge <id>` yourself.', 'Changes -> reply to C\'s question with your comments verbatim')
 })
 
+// PR #81 review F2: an approval before the board records CI green exits 10 `CiNotGreen`; the board lags `gh`.
+test('approval waits for board CI green, no loop', () => {
+  inOrder(section(F, 'PR verdict'), '`pernix pr verdict <id> <approved|changes>`', '`approved` exit 10 `CiNotGreen`', 'board CI lags `gh`', 'no checks: green 10 minutes after the head',
+    '`pernix repo sync <repo>`', 'end the turn', 'retry on the next `pr` line with CI green', 'never loop')
+  inOrder(section(C, 'Closeout'), '`gh pr checks <n>`', 'Checks green and the board shows it (`pr.ci` `green` in `pernix item show <id> --json`', 'it lags `gh`',
+    'a PR with no checks reads green 10 minutes after its head', '`pernix repo sync <repo>`', 'end the turn', 'never in a loop', 'ask the foreman for the verdict')
+  assert.match(read('crates/pernix-engine/src/ci/map.rs'), /pub const ZERO_WAIT: i64 = 10 \* 60 \* 1_000;/)
+})
+
 test('merge permission line', () => {
   for (const rel of AGENTS) {
     const lines = read(rel).split('\n').filter((l) => l.startsWith('- Merge permission:'))
@@ -1086,7 +1095,7 @@ const GUARDS = {
   'item edit': { file: 'fields.rs', who: /C::EditType \{ ty \} => \{\s*planning_only\(item, Field::Type\)\?;\s*allow\(by, \w+/ },
 }
 // Forms that change no item: local Orca and git work, reads, the daemon and the watch.
-const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'worker dispose', 'worker sweep', 'worker rm-worktree',
+const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'repo sync', 'worker dispose', 'worker sweep', 'worker rm-worktree',
   'project show', 'project charter', 'project rulings', 'project context', 'project history']
 
 const ROLE_TABLE = [

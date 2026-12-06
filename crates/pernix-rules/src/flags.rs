@@ -85,6 +85,14 @@ pub fn flags<B: Board>(
         }
     }
 
+    // R2-4: GitHub runs no CI on a conflicting PR; the conflict needs an agent, not a wait.
+    if let Some(pr) = live_pr(item)
+        && pr.conflict
+        && pr.merged.is_none()
+    {
+        raise(K::Attention, R::PrConflict, item.status_since);
+    }
+
     if let Some(r) = live_pr(item).and_then(|p| p.merge_refused.as_deref()) {
         raise(K::Attention, R::MergeRefused, r.at);
     }

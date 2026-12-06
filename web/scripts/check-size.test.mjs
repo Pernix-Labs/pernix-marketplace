@@ -312,7 +312,7 @@ test("form routes cap at 65270, /items/:id at 61185, /board at 41416", () => {
   expect(CAPS).toMatchObject({
     "src/threads/ThreadsTab.tsx": 11853,
     "src/threads/Composer.tsx": 7712,
-    "src/attach/AttachmentsCard.tsx": 3444,
+    "src/attach/AttachmentsCard.tsx": 3446,
     "src/attach/upload.tsx": 3221,
   });
   const m = JSON.parse(manifest());

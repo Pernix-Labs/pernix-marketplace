@@ -491,3 +491,23 @@ fn gh_never_resolved_from_path() {
         "pernixd argv: {args}"
     );
 }
+
+/// R2-12 (PR #81 review F3): CI recorded green by the recorder (`System`, through `fake-gh`)
+/// lets the human grant merge permission and record verdict `approved` over HTTP.
+#[tokio::test(flavor = "current_thread")]
+async fn grant_merge_and_approve_after_recorded_green() {
+    let (d, session) = started("ci-grant", Some(&gh_ok("green.json", 0)));
+    let (h, a) = (human(&d, &session), agent(&d, "a1"));
+    let id = ci_item(&h, &a).await;
+    d.ci_advance(&h, CI_FIRST).await;
+    until("ci recorded", async || {
+        item(&h, &id).await["pr"]["ci"] == "green"
+    })
+    .await;
+    ok(&cmd(&h, &id, "gm", &json!({"kind": "grant-merge"})).await);
+    let approve = json!({"kind": "record-verdict", "verdict": "approved"});
+    ok(&cmd(&h, &id, "ap", &approve).await);
+    let pr = item(&h, &id).await["pr"].clone();
+    assert_eq!(pr["verdict"], "approved", "{pr}");
+    assert!(pr["permission"].is_number(), "{pr}");
+}

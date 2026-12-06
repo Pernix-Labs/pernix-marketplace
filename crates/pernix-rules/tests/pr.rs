@@ -686,7 +686,10 @@ fn merge_request_states() {
 fn verdict_records_head() {
     let mut it = pr_item();
     let b = VecBoard::of(&[&it]);
-    it.pr.as_mut().unwrap().verdict_head = None;
+    let pr = it.pr.as_mut().unwrap();
+    pr.verdict_head = None;
+    // R2-12: approval needs CI green on the current head.
+    (pr.head, pr.ci) = (sha(4), Ci::Green);
     it.head = Some(sha(4));
     let v = CommandKind::RecordVerdict {
         verdict: PrVerdict::Approved,

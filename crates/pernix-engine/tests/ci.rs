@@ -18,8 +18,8 @@ use pernix_engine::roots::Root;
 use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
 use pernix_model::text::{parse_idem_key, parse_repo_key};
 use pernix_model::{
-    Actor, ActorRef, AgentActor, Channel, Ci, Command, CreateItem, FlagReason, Item, ItemId,
-    ItemType, Millis, PreFailure, RedCause, Status,
+    Actor, ActorRef, AgentActor, Channel, Ci, Command, CreateItem, FlagKind, FlagReason, Item,
+    ItemId, ItemType, Millis, PreFailure, RedCause, Status,
 };
 use pernix_model::{history::Op, text};
 use pernix_store::GitEnv;
@@ -1148,4 +1148,81 @@ fn lane_merge_first_and_restart() {
     };
     assert_eq!(job.id, id);
     assert!(matches!(core.gh_job(w.now()), Some(GhJob::Ci(_))));
+}
+
+/// R2-4 (ci-recorder R3.8): GitHub's `mergeable: CONFLICTING` is recorded as `pr.conflict`
+/// by `system`, wakes the item's watchers and raises an attention flag; a later `MERGEABLE`
+/// clears both. `UNKNOWN` changes nothing.
+#[test]
+fn conflicting_pr_recorded_and_flagged() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let mergeable = |m: &str| {
+        let mut b: Value = serde_json::from_slice(&body(HEAD, &[])).unwrap();
+        b["data"]["i0"]["pullRequest"]["mergeable"] = json!(m);
+        serde_json::to_vec(&b).unwrap()
+    };
+    let conflict = |core: &Core| load(core, id).pr.unwrap().conflict;
+    let flagged = |core: &Core| {
+        core.derived(id)
+            .unwrap()
+            .flags
+            .iter()
+            .any(|f| f.kind == FlagKind::Attention && f.reason == FlagReason::PrConflict)
+    };
+    let mut rx = core.log().subscribe();
+    w.poll(&mut core, Ok(mergeable("CONFLICTING")));
+    assert!(conflict(&core));
+    assert!(flagged(&core));
+    let last = load(&core, id);
+    let line = last
+        .history
+        .as_slice()
+        .iter()
+        .find(|e| e.op == Op::PrConflict(true))
+        .expect("pr-conflict line");
+    assert_eq!(line.actor, ActorRef::System);
+    let ev = rx.try_recv().expect("an item event");
+    assert!(
+        std::str::from_utf8(&ev.frame)
+            .unwrap()
+            .contains(r#""kind":"pr""#)
+    );
+
+    w.poll(&mut core, Ok(mergeable("UNKNOWN")));
+    assert!(conflict(&core), "UNKNOWN keeps the stored conflict");
+    w.poll(&mut core, Ok(mergeable("MERGEABLE")));
+    assert!(!conflict(&core));
+    assert!(!flagged(&core));
+}
+
+/// R2-12 (model-rules R11.3): verdict `approved` and merge permission wait for CI green on the
+/// current head; the refusal makes a CI read due now, and its green lets both through.
+#[test]
+fn approval_needs_green_ci_and_reads_it_now() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let approve = json!({"kind": "record-verdict", "verdict": "approved"});
+    let grant = json!({"kind": "grant-merge"});
+    assert!(core.ci_due() > Some(w.now()));
+    let e = try_cmd(&mut core, id, "v1", &foreman(), approve.clone()).unwrap_err();
+    assert!(e.contains("CiNotGreen"), "{e}");
+    assert_eq!(core.ci_due(), Some(w.now()), "the refusal reads CI now");
+    let e = try_cmd(&mut core, id, "g1", &Actor::Human, grant.clone()).unwrap_err();
+    assert!(e.contains("CiNotGreen"), "{e}");
+    let changes = json!({"kind": "record-verdict", "verdict": "changes"});
+    try_cmd(&mut core, id, "v0", &foreman(), changes).unwrap();
+    w.poll(&mut core, Ok(body(HEAD, &[PASS])));
+    try_cmd(&mut core, id, "v2", &foreman(), approve).unwrap();
+    try_cmd(&mut core, id, "g2", &Actor::Human, grant).unwrap();
+}
+
+/// PF26: `repo sync` makes every PR/CI read of the repo due now.
+#[test]
+fn repo_sync_reads_ci_now() {
+    let w = World::new();
+    let (mut core, _) = w.pr(Some("github.com/o/r"));
+    assert!(core.ci_due() > Some(w.now()));
+    assert_eq!(core.ci_read_now(0), 1);
+    assert_eq!(core.ci_due(), Some(w.now()));
 }
