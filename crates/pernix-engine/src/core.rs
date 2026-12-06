@@ -33,7 +33,9 @@ use pernix_store::{
 use crate::board::{self, IndexBoard};
 use crate::catalog;
 use crate::channels::{CHANNELS, ChannelNotAllowed, check, tag};
-use crate::ci::{self, CiStatus, Decision, Fail, GitHub, Recorder, Round};
+use crate::ci::{
+    self, CiStatus, Decision, Fail, GitHub, MergeDone, MergeJob, Outcome, Recorder, Round,
+};
 use crate::clock::{Clock, Entropy};
 use crate::derived::{Derived, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
@@ -232,6 +234,11 @@ pub struct Core {
     reads: Reads,
     /// CI recorder state; targets come only from `note_ci` after a derive (R1.6).
     ci: Recorder,
+    /// Merge executor (design P3): wanted items in FIFO order with their earliest try time.
+    merges: Vec<(ItemId, Millis)>,
+    merge_flight: Option<ItemId>,
+    /// The CI lane is gone: merges stop with CI.
+    merge_off: bool,
     /// Open agent assignments, kept on every item load that derives (R6.9).
     open: Vec<Open>,
     /// Liveness join state (C5), memory only.
@@ -299,6 +306,17 @@ impl CiJob {
 pub struct CiDone {
     pub round: Round,
     pub res: Result<Vec<u8>, Fail>,
+}
+
+/// A job on the `pernix-ci` lane: a CI round or a merge (design P3).
+pub enum GhJob {
+    Ci(CiJob),
+    Merge(MergeJob),
+}
+
+pub enum GhDone {
+    Ci(CiDone),
+    Merge(MergeDone),
 }
 
 /// One doorbell to send off the core lock (doorbell DB1, DB10), then `Core::fold_bell`.
@@ -538,6 +556,9 @@ impl Core {
             watch: Watch::default(),
             reads,
             ci: Recorder::default(),
+            merges: Vec::new(),
+            merge_flight: None,
+            merge_off: false,
             open: Vec::new(),
             live: LiveTracker::default(),
             leases: Leases::default(),
@@ -1184,6 +1205,12 @@ impl Core {
             self.leases.clear(id);
         }
         self.after_write(&item, status, counted, now);
+        self.note_merge(&item, now);
+        // An edge resolves when its target reaches Done (model-rules D1): merge edges on it clear.
+        let done = pernix_model::Status::Done;
+        if item.status == done && status != done {
+            self.note_merges(now);
+        }
         self.watch.auto(&item, before, actor, now);
         let poss = self.publish(&item, before);
         self.own_post_read(&item, &cmd.kind, actor);
@@ -1889,6 +1916,7 @@ impl Core {
                 std::mem::swap(a, b);
             }
         }
+        self.note_merges(self.cfg.clock.now());
         self.log.resync();
         Ok(d)
     }
@@ -3190,11 +3218,201 @@ impl Core {
                 eprintln!("pernixd: ci {id} record refused: {e:?}");
             }
         }
+        // After a restart the wanted list is empty: polled items join it here.
+        for a in &round.asks {
+            if let Ok((_, item)) = self.load(a.id) {
+                self.note_merge(&item, now);
+            }
+        }
+    }
+
+    /// Earliest due lane job: a wanted merge or a CI round. O(merges).
+    pub fn gh_due(&self) -> Option<Millis> {
+        let merge = (self.merge_flight.is_none() && !self.merge_off)
+            .then(|| self.merges.iter().map(|m| m.1).min())
+            .flatten();
+        merge.into_iter().chain(self.ci.due()).min()
+    }
+
+    /// The next lane job due by `now`: merges first (design P3 "Lane").
+    pub fn gh_job(&mut self, now: Millis) -> Option<GhJob> {
+        if let Some(j) = self.merge_job(now) {
+            return Some(GhJob::Merge(j));
+        }
+        self.ci_job(now).map(GhJob::Ci)
+    }
+
+    /// Folds a finished lane job.
+    pub fn fold_gh(&mut self, done: GhDone, now: Millis) {
+        match done {
+            GhDone::Ci(d) => self.fold_ci(d, now),
+            GhDone::Merge(d) => self.fold_merge(d, now),
+        }
+    }
+
+    /// The daemon should merge `item` now: R8.4 conditions hold and no refusal stands.
+    fn merge_wanted(&self, item: &Item) -> bool {
+        let open = item.pr.as_ref().is_some_and(|p| {
+            p.merged.is_none() && p.merge_refused.is_none() && p.merge_request.is_some()
+        });
+        if self.merge_off || item.status != pernix_model::Status::Pr || !open {
+            return false;
+        }
+        let board = IndexBoard {
+            index: &self.index,
+            matrix: &self.matrix,
+            in_progress: self.in_progress_for(Some(item.id)),
+            auto_merge_default: self.auto_merge_default(),
+            auto_approve_default: self.auto_approve_default(),
+        };
+        pernix_rules::merge_ready(item, &board).is_ok()
+    }
+
+    /// Adds `item` to the wanted merges, or drops it when it no longer qualifies.
+    fn note_merge(&mut self, item: &Item, now: Millis) {
+        if !self.merge_wanted(item) {
+            self.merges.retain(|m| m.0 != item.id);
+        } else if self.merge_flight != Some(item.id) && !self.merges.iter().any(|m| m.0 == item.id)
+        {
+            self.merges.push((item.id, now));
+        }
+    }
+
+    /// Re-notes every `Pr` item: the default or a merge edge they read changed.
+    fn note_merges(&mut self, now: Millis) {
+        let ids: Vec<ItemId> = (0..self.index.len())
+            .map(|ix| self.index.get(ix))
+            .filter(|e| e.status == pernix_model::Status::Pr)
+            .map(|e| e.id)
+            .collect();
+        for id in ids {
+            if let Ok((_, item)) = self.load(id) {
+                self.note_merge(&item, now);
+            }
+        }
+    }
+
+    /// Pops the first wanted merge due by `now` (R8.4). No bound login or a non-GitHub remote
+    /// records a refusal instead of a job (R8.8).
+    pub fn merge_job(&mut self, now: Millis) -> Option<MergeJob> {
+        if self.merge_flight.is_some() || self.merge_off {
+            return None;
+        }
+        while let Some(pos) = self.merges.iter().position(|m| m.1 <= now) {
+            let (id, _) = self.merges.remove(pos);
+            let Ok((slot, item)) = self.load(id) else {
+                continue;
+            };
+            let Some(pr) = item.pr.as_ref().filter(|_| self.merge_wanted(&item)) else {
+                continue;
+            };
+            // The same login source as `Target.login` for CI.
+            let login: Option<Box<str>> = self.index.index(id).and_then(|ix| {
+                let l = self.index.name(u32::from(self.index.get(ix).login));
+                self.logins.own().iter().find(|o| ***o == *l).cloned()
+            });
+            let slug = self.repos[slot]
+                .remote
+                .as_deref()
+                .and_then(ci::github_slug)
+                .map(|(o, r)| (Box::<str>::from(o), Box::<str>::from(r)));
+            let (number, head) = (pr.number, pr.head);
+            match (login, slug) {
+                (Some(login), Some((owner, repo))) => {
+                    self.merge_flight = Some(id);
+                    return Some(MergeJob {
+                        id,
+                        login,
+                        owner,
+                        repo,
+                        number,
+                        head,
+                        github: Arc::clone(&self.cfg.github),
+                    });
+                }
+                (None, _) => self.refuse_merge(id, head, "no GitHub login is bound to this repo"),
+                (_, None) => {
+                    self.refuse_merge(id, head, "the repo remote is not github.com/<owner>/<repo>")
+                }
+            }
+        }
+        None
+    }
+
+    /// Folds a finished merge (design P3 "Engine"): merged -> `RecordMerged` with the poller's key;
+    /// refusals -> `RecordMergeRefused`; transient failures -> requeued, no record.
+    pub fn fold_merge(&mut self, done: MergeDone, now: Millis) {
+        const MIN: i64 = 60_000;
+        self.merge_flight = None;
+        let MergeDone {
+            id,
+            number,
+            head,
+            res,
+        } = done;
+        let retry = match res {
+            Ok(Outcome::Merged(sha)) => {
+                let key = ci::merged_key(id, number, sha);
+                self.system(id, key, pernix_model::CommandKind::RecordMerged { sha });
+                return;
+            }
+            Ok(Outcome::Refused(m)) => return self.refuse_merge(id, head, &m),
+            Ok(Outcome::HeadMoved) => return self.refuse_merge(id, head, "head moved"),
+            Ok(Outcome::Bad) | Err(Fail::BadOutput) => {
+                return self.refuse_merge(id, head, "unexpected answer from GitHub");
+            }
+            Err(Fail::Auth) => {
+                return self.refuse_merge(id, head, "gh could not read a token for the login");
+            }
+            Err(Fail::GhMissing) => return self.refuse_merge(id, head, "gh not found"),
+            Err(Fail::RateLimited { until }) => until.unwrap_or(Millis(now.0 + MIN)),
+            Err(Fail::Offline | Fail::TokenStall) => Millis(now.0 + MIN),
+            Err(Fail::Cancelled) => now,
+        };
+        if !self.merges.iter().any(|m| m.0 == id) {
+            self.merges.push((id, retry));
+        }
+    }
+
+    /// Records a refusal of `head` unless the PR moved on since the job started (R8.7).
+    fn refuse_merge(&mut self, id: ItemId, head: pernix_model::GitSha, message: &str) {
+        let Ok((_, item)) = self.load(id) else {
+            return;
+        };
+        if item.pr.as_ref().map(|p| p.head) != Some(head) {
+            let now = self.cfg.clock.now();
+            return self.note_merge(&item, now);
+        }
+        let message = ci::merge::sanitize(message);
+        let key = self.ci_key();
+        self.system(
+            id,
+            key,
+            pernix_model::CommandKind::RecordMergeRefused { head, message },
+        );
+    }
+
+    /// One command as `System` on the system channel; a refusal is logged and dropped (R3.4).
+    fn system(&mut self, id: ItemId, key: IdemKey, kind: pernix_model::CommandKind) {
+        let mut render = |s: &str, _: ItemId| Arc::<str>::from(s);
+        let cmd = Command { key, kind };
+        if let Err(e) = self.command(
+            id,
+            cmd,
+            &Actor::System,
+            Channel::System,
+            &mut render,
+            &mut Vec::new(),
+        ) {
+            eprintln!("pernixd: merge {id} record refused: {e:?}");
+        }
     }
 
     /// The `pernix-ci` lane is gone: no more rounds, status shows bad-output with no next.
     pub fn ci_off(&mut self) {
         self.ci.off();
+        self.merge_off = true;
+        self.merges.clear();
     }
 
     /// `repo sync` (PF26): every PR/CI poll of slot `ix` is due now; how many.

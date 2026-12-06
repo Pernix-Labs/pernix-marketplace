@@ -86,6 +86,7 @@ export function humanActions(v: ItemView) {
       case "no-heartbeat":
       case "paused":
       case "seal-mismatch":
+      case "merge-refused":
       case "dag-cap":
         dag = !ro && v.type === "spec" && v.status === "in-progress";
         break;

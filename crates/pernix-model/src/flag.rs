@@ -52,6 +52,8 @@ pub enum FlagReason {
     DagCap,
     /// The open PR conflicts with its base (GitHub `mergeable: CONFLICTING`); no CI runs.
     PrConflict,
+    /// `attention` while GitHub's merge refusal stands (R8.7).
+    MergeRefused,
     /// `waiting: foreman` while a Spike report awaits acceptance.
     SpikeReview,
 }

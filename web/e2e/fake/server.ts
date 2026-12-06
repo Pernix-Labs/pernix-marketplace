@@ -411,15 +411,28 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       case "grant-merge":
         return save({
           ...v,
-          pr: v.pr && { ...v.pr, permission: Date.now() },
-          flags: unflag(v, "merge-permission"),
+          pr: v.pr && { ...v.pr, permission: Date.now(), mergeRefused: undefined },
+          flags: unflag(v, "merge-permission").filter((f) => f.reason !== "merge-refused"),
+        });
+      // R8.2, R8.7: a request clears a standing refusal; the daemon merges when ready.
+      case "request-merge":
+        if (v.pr?.merged) return rule({ "already-merged": { action: "request-merge" } });
+        return save({
+          ...v,
+          pr: v.pr && {
+            ...v.pr,
+            mergeRequest: { by: "human", at: Date.now() },
+            mergeRefused: undefined,
+          },
+          flags: unflag(v, "merge-refused"),
         });
       // D10: the daemon refuses once the PR merged (design gate ruling).
       case "revoke-merge":
         if (v.pr?.merged) return rule({ "already-merged": { action: "revoke-merge" } });
         return save({
           ...v,
-          pr: v.pr && { ...v.pr, permission: null },
+          pr: v.pr && { ...v.pr, permission: null, mergeRefused: undefined },
+          flags: unflag(v, "merge-refused"),
           history: [
             ...v.history,
             {

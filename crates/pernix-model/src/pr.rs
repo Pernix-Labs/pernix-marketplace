@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::actor::ActorRef;
 use crate::text::GitSha;
 use crate::time::Millis;
 
@@ -26,6 +27,36 @@ pub struct PrState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub run_url: Option<Box<str>>,
+    /// `item.head` when the verdict was recorded (R8.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub verdict_head: Option<GitSha>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub merge_request: Option<MergeRequest>,
+    /// GitHub's last refusal; cleared by any R8.7 input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub merge_refused: Option<Box<MergeRefusal>>,
+}
+
+/// `pernix pr merge` (R8.2).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeRequest {
+    pub by: ActorRef,
+    pub at: Millis,
+}
+
+/// A merge the daemon tried and GitHub (or setup) refused (R8.7, R8.8).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeRefusal {
+    pub at: Millis,
+    pub head: GitSha,
+    pub message: Box<str>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

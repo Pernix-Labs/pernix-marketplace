@@ -93,6 +93,9 @@ pub fn flags<B: Board>(
         raise(K::Attention, R::PrConflict, item.status_since);
     }
 
+    if let Some(r) = live_pr(item).and_then(|p| p.merge_refused.as_deref()) {
+        raise(K::Attention, R::MergeRefused, r.at);
+    }
     if let Some(pr) = live_pr(item)
         && pr.ci == Ci::Green
     {

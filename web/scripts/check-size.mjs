@@ -33,6 +33,8 @@ export const ROUTE_BUDGET = 53248;
  * fix-web-e2e merge of main #76 (One-Off coordinator texts in Details.tsx, AutoMergeDefault.tsx and shared modules): /items/:id 61782 -> 61801, /items/:id/threads 67970 -> 67986, /items/:id/threads+compose 72773 -> 72794, /items/:id+stage 66341 -> 66365, /items/:id/docs 64855 -> 64873, /items/:id/reports 64248 -> 64268, /items/:id/attachments/:at 71571 -> 71592, /items/:id/attachments/:at+note 76580 -> 76601, /system 52354 -> 52357, /items/:id/assignments 66615 -> 66633.
  * fix-web-e2e merge of main #77 (v0.0.4 e2e texts on main plus this PR's E12 item.css and E13 version history; measured on the merged tree): /items/:id 61200 -> 61785, /items/:id/threads 67875 -> 67980, /items/:id/threads+compose 72683 -> 72783, /items/:id+stage 65766 -> 66347, /items/:id/docs 64790 -> 64852, /items/:id/reports 64186 -> 64253, /items/:id/attachments/:at 71416 -> 71569, /items/:id/attachments/:at+note 76426 -> 76573, /items/:id/assignments 66549 -> 66611.
  * v0.0.6 e2e round 2 (R2-4 flag text "The PR conflicts with its base." in text/flags.ts): /items/:id 61785 -> 61815, /items/:id/threads 67980 -> 68014, /items/:id/threads+compose 72783 -> 72816, /items/:id+stage 66347 -> 66376, /items/:id/docs 64852 -> 64887, /items/:id/reports 64253 -> 64283, /items/:id/attachments/:at 71569 -> 71605, /items/:id/attachments/:at+note 76573 -> 76614, /items/:id/assignments 66611 -> 66640.
+ * docs/specs/2026-12-06-p119-types-cases task 17 (foreman msg_066f6beef35e; entry +65 B for the merge action and pre-failure texts in text/rules.ts, PR merge card in stages.tsx): entry 41098 -> 41163, /board 41426 -> 41492, /items/:id 61785 -> 61957, /items/:id/threads 67980 -> 68160, /items/:id/threads+compose 72783 -> 72965, /items/:id+stage 66347 -> 66675, /items/:id/docs 64852 -> 65036, /items/:id/reports 64253 -> 64430, /items/:id/attachments/:at 71569 -> 71753, /items/:id/attachments/:at+note 76573 -> 76762, /items/new 65281 -> 65354, /items/:id/edit 65281 -> 65354, /needs-you 47382 -> 47453, /project 54092 -> 54158, /system 52374 -> 52437, /items/:id/assignments 66611 -> 66785.
+ * docs/specs/2026-12-06-p119-types-cases P3 merge of origin/main #82 (merge confirm copy in confirm.tsx; measured on the merged tree): /items/:id 61957 -> 61961, /needs-you 47453 -> 47454, /items/:id/assignments 66785 -> 66787.
  * P119 P1 task 8 merge of main #81 (P1 Task/Spike texts on top of main's R2-4 flag text; chunk-hash churn, no new imports; coordinator ruling msg_da9c5c6f73eb O1, 2026-12-06): /board 41602 -> 41603, /items/:id 64725 -> 64729, /items/:id/threads+compose 75289 -> 75294, /items/:id+stage 69290 -> 69292, /items/new 65767 -> 65779, /items/:id/edit 65767 -> 65779, /needs-you 47560 -> 47569, /project 54265 -> 54275, /system 52547 -> 52551.
  * P119 P1 task 8 merge of main #82 (confirm.tsx copy, chunk-hash churn, no new imports; coordinator ruling msg_00113c8abbd8, 2026-12-06): entry 41273 -> 41274.
  */
@@ -65,6 +67,9 @@ export const ROUTE_CAPS = {
 // fix-web-e2e merge of main #76 (One-Off coordinator texts in Details.tsx, AutoMergeDefault.tsx and shared modules): ItemPage.tsx 17565 -> 17568, AttachmentsCard.tsx 3437 -> 3447.
 // fix-web-e2e merge of main #77 (v0.0.4 e2e texts on main plus this PR's E12 item.css and E13 version history; measured on the merged tree): ItemPage.tsx 17475 -> 17551, AttachmentsCard.tsx 3056 -> 3444.
 // v0.0.6 e2e round 2 (R2-4 flag text in text/flags.ts; AttachmentsCard is chunk-hash churn): ItemPage.tsx 17551 -> 17581, AttachmentsCard.tsx 3444 -> 3446.
+// docs/specs/2026-12-06-p119-types-cases task 17 (foreman msg_066f6beef35e; PR merge card, merge texts): ItemPage.tsx 17551 -> 17647, stages.tsx 4677 -> 4718.
+// Merge of origin/main (v0.0.6 e2e round 2, R2-4 flag text): measured under the task 17 caps; AttachmentsCard.tsx 3444 -> 3446 (chunk-hash churn, main's value).
+// docs/specs/2026-12-06-p119-types-cases P3 merge of origin/main #82 (merge confirm copy; chunk-hash churn, measured on the merged tree): ItemPage.tsx 17647 -> 17652, NeedsPage.tsx 6290 -> 6291.
 // docs/specs/2026-12-06-p119-types-cases task 6 (Task/Spike labels and rule texts on the entry; QA radio and Spike Accept bring Radio, TextField and controls.css into the item route; coordinator OK O1): FormPage.tsx 24191 -> 24494, ItemPage.tsx 17551 -> 20278, AssignTab.tsx 9616 -> 10895.
 // P119 P1 task 8 merge of main #81 (chunk-hash churn, no new imports; coordinator ruling msg_da9c5c6f73eb O1, 2026-12-06): FormPage.tsx 24494 -> 24506, AttachmentsCard.tsx 3446 -> 3448, NeedsPage.tsx 6290 -> 6296.
 export const CAPS = {
@@ -81,7 +86,7 @@ export const CAPS = {
   "src/reports/ReportsTab.tsx": 7792,
   "src/annotate/AnnotateView.tsx": 15157,
   "src/annotate/NoteEditor.tsx": 7469,
-  "src/item/stages.tsx": 4677,
+  "src/item/stages.tsx": 4718,
   "src/item/approvals.tsx": 3284,
   "src/item/confirm.tsx": 5009,
   "src/item/ConfirmDialog.tsx": 1764,

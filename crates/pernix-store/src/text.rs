@@ -425,7 +425,7 @@ pub(crate) fn parse_attachment_kind(s: &str) -> Option<AttachmentKind> {
 
 /// Every `op` name, in `Op` declaration order; the serde tags in `lines` are checked against it.
 #[cfg(test)]
-pub(crate) const OP_NAMES: [&str; 56] = [
+pub(crate) const OP_NAMES: [&str; 58] = [
     "created",
     "status",
     "outcome",
@@ -479,6 +479,8 @@ pub(crate) const OP_NAMES: [&str; 56] = [
     "start-requested",
     "start-request-cancelled",
     "dag",
+    "merge-requested",
+    "merge-refused",
     "qa-declared",
     "spike-report",
     "spike-accepted",
@@ -541,9 +543,11 @@ pub(crate) const fn op_name(op: &Op) -> &'static str {
         Op::StartRequested { .. } => 50,
         Op::StartRequestCancelled { .. } => 51,
         Op::Dag(_) => 52,
-        Op::QaDeclared { .. } => 53,
-        Op::SpikeReport(_) => 54,
-        Op::SpikeAccepted(_) => 55,
+        Op::MergeRequested => 53,
+        Op::MergeRefused(_) => 54,
+        Op::QaDeclared { .. } => 55,
+        Op::SpikeReport(_) => 56,
+        Op::SpikeAccepted(_) => 57,
     };
     OP_NAMES[i]
 }

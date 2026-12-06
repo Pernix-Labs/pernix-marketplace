@@ -287,7 +287,7 @@ fn merge_readiness() {
     });
     let r = merge_ready(&i, &b).unwrap_err();
     assert_eq!(r.failed, PreSet::of(Pre::MergeEdges));
-    assert_eq!(r.checked.len(), 5);
+    assert_eq!(r.checked.len(), 7);
     assert_eq!(
         r.primary,
         PreFailure::DependencyUnresolved {
@@ -311,6 +311,37 @@ fn merge_readiness() {
             .failed
             .contains(Pre::MergePermission)
     );
+}
+
+/// R8.3, R8.4: the verdict must be on the current head and a merge requested; each pre alone.
+#[test]
+fn merge_ready_needs_verdict_on_head_and_request() {
+    let mut i = fixture(ItemType::Task, Status::Pr);
+    i.pr.as_mut().unwrap().merged = None;
+    let b = board_with(&i, &[]);
+    assert_eq!(merge_ready(&i, &b), Ok(()));
+    let only = |i: &Item| {
+        let r = merge_ready(i, &b).unwrap_err();
+        assert_eq!(r.failed.len(), 1, "{r:?}");
+        r.primary
+    };
+
+    // A push after the verdict: the item and PR head move on, the verdict does not.
+    let mut stale = i.clone();
+    stale.head = Some(sha(3));
+    stale.pr.as_mut().unwrap().head = sha(3);
+    assert_eq!(only(&stale), PreFailure::VerdictStale);
+    let mut none = i.clone();
+    none.pr.as_mut().unwrap().verdict_head = None;
+    assert_eq!(only(&none), PreFailure::VerdictStale);
+    // PR head recorded but the item head moved past it.
+    let mut ahead = i.clone();
+    ahead.head = Some(sha(3));
+    assert_eq!(only(&ahead), PreFailure::VerdictStale);
+
+    let mut unrequested = i.clone();
+    unrequested.pr.as_mut().unwrap().merge_request = None;
+    assert_eq!(only(&unrequested), PreFailure::MergeNotRequested);
 }
 
 /// R3.4, R4.1-R4.3, R9.2: T14 `MergePermission` follows `own ?? default` for both types; no other

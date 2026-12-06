@@ -1206,6 +1206,17 @@ fn pr_cmd(p: &mut Plan, pr: &cli::Pr) {
         P::Conflict(t) => (t.id, CommandKind::RecordConflict { conflict: t.on }),
         P::Merged(s) => (s.id, CommandKind::RecordMerged { sha: s.sha }),
         P::Verdict(v) => (v.id, CommandKind::RecordVerdict { verdict: v.verdict }),
+        P::Merge(i) => {
+            p.shape = Shape::MergeRequested;
+            (i.id, CommandKind::RequestMerge)
+        }
+        P::MergeRefused(m) => (
+            m.id,
+            CommandKind::RecordMergeRefused {
+                head: m.head,
+                message: m.message.as_str().into(),
+            },
+        ),
     };
     p.steps.push(command(id, &kind, vec![]));
 }
@@ -1311,7 +1322,8 @@ mod tests {
             (["spike", "accept"], _) => vec![ID, "--no-follow-up", "r"],
             (["item", "auto-approve"], _) => vec![ID, "design"],
             (["item", "auto-merge"], _) => vec![ID, "on"],
-            (["pr", "grant-merge" | "revoke-merge"], _) => vec![ID],
+            (["pr", "grant-merge" | "revoke-merge" | "merge"], _) => vec![ID],
+            (["pr", "merge-refused"], _) => vec![ID, "--head", SHA, "--message", "m"],
             (["item", "attach"], _) => vec![ID, "a.png"],
             (["doc", "upload"], _) => vec![ID, "design", "design.md"],
             (["doc", "submit"], _) => vec![ID, "tasks"],

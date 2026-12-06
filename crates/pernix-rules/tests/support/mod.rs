@@ -432,6 +432,12 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
             cleanup_done: true,
             checks: None,
             run_url: None,
+            verdict_head: Some(sha(2)),
+            merge_request: Some(MergeRequest {
+                by: ActorRef::Human,
+                at: Millis(62),
+            }),
+            merge_refused: None,
         });
     }
     match status {

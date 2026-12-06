@@ -587,6 +587,8 @@ impl Fingerprint for CommandKind {
             C::Dag(d) => h.tag(46).put(d),
             C::RecordDispatch(s) => h.tag(47).put(s),
             C::RecordPr { number } => h.tag(48).put(number),
+            C::RequestMerge => h.tag(52),
+            C::RecordMergeRefused { head, message } => h.tag(53).put(head).put(message),
             C::DeclareQa { needs } => h.tag(49).put(needs),
             C::RecordSpikeReport { report } => h.tag(50).put(report),
             C::AcceptSpike { no_follow_up } => h.tag(51).put(no_follow_up),

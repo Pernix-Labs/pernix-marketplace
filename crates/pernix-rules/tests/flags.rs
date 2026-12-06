@@ -188,6 +188,22 @@ fn merge_permission_waits_on_human() {
     assert_eq!(get(&item, FlagKind::WaitingHuman), None);
 }
 
+/// R8.7: a standing merge refusal raises Attention at the refusal time.
+#[test]
+fn merge_refused_needs_attention() {
+    let mut item = fixture(ItemType::Task, Status::Pr);
+    assert_eq!(get(&item, FlagKind::Attention), None);
+    item.pr.as_mut().unwrap().merge_refused = Some(Box::new(MergeRefusal {
+        at: Millis(70),
+        head: sha(2),
+        message: "protected".into(),
+    }));
+    assert_eq!(
+        get(&item, FlagKind::Attention),
+        Some((FlagReason::MergeRefused, Millis(70)))
+    );
+}
+
 #[test]
 fn proposal_for_fm_draft_without_human_go() {
     let mut item = fixture(ItemType::Task, Status::Draft);

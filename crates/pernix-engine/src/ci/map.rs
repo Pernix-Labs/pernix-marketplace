@@ -511,6 +511,9 @@ pub(crate) mod tests {
             cleanup_done: false,
             checks: None,
             run_url: None,
+            verdict_head: None,
+            merge_request: None,
+            merge_refused: None,
         }
     }
 

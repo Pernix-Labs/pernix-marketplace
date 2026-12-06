@@ -94,6 +94,8 @@ export type * from "./MarkRead";
 export type * from "./MatrixSource";
 export type * from "./MatrixStatusView";
 export type * from "./MediaType";
+export type * from "./MergeRefusal";
+export type * from "./MergeRequest";
 export type * from "./MethodReason";
 export type * from "./Millis";
 export type * from "./ModelEntryView";

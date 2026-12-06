@@ -274,7 +274,7 @@ fn fields(lines: &[String]) -> Vec<&str> {
         .unwrap_or(lines.len());
     let mut out = Vec::new();
     for line in &lines[start..] {
-        // A doc comment on an appended field ends the line before it at `, `.
+        // A doc comment on a field ends the line before it with `, `: no token there.
         out.extend(line.split(", ").filter(|t| !t.is_empty()));
     }
     out
@@ -509,15 +509,19 @@ fn generated_types_additive() {
         "DagState.ts",
         "DagLostView.ts",
         "TasksCheck.ts",
+        // P3: `PrState.mergeRequest?` and `PrState.mergeRefused?`.
+        "MergeRequest.ts",
+        "MergeRefusal.ts",
     ] {
         assert!(new.contains_key(name), "{name} missing");
     }
-    // spec-engine D6: one appended member per union; project-store D7 appends four actions.
+    // spec-engine D6: one appended member per union; project-store D7 appends four actions;
+    // P3 (daemon merge) appends its members after them.
     for (name, member) in [
         // p119 P1 appends the QA declaration and Spike members after them.
         (
             "Op.ts",
-            r#" | { "dag": DagChange } | { "qa-declared": { from: boolean | null, to: boolean, } } | { "spike-report": string } | { "spike-accepted": SpikeAccept };"#,
+            r#" | { "dag": DagChange } | "merge-requested" | { "merge-refused": MergeRefusal } | { "qa-declared": { from: boolean | null, to: boolean, } } | { "spike-report": string } | { "spike-accepted": SpikeAccept };"#,
         ),
         (
             "RuleError.ts",
@@ -525,24 +529,24 @@ fn generated_types_additive() {
         ),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "declare-qa" | "record-spike-report" | "accept-spike";"#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike";"#,
         ),
         (
             "Pre.ts",
-            r#" | "dag-complete" | "qa-declared" | "spike-report" | "spike-accepted" | "follow-up";"#,
+            r#" | "dag-complete" | "verdict-on-head" | "merge-requested" | "qa-declared" | "spike-report" | "spike-accepted" | "follow-up";"#,
         ),
         (
             "PreFailure.ts",
-            r#" | { "dag-incomplete": { open: number, total: number, } } | "qa-undeclared" | "spike-report-missing" | "spike-not-accepted" | "follow-up-missing";"#,
+            r#" | { "dag-incomplete": { open: number, total: number, } } | "verdict-stale" | "merge-not-requested" | "qa-undeclared" | "spike-report-missing" | "spike-not-accepted" | "follow-up-missing";"#,
         ),
         (
             "FlagReason.ts",
-            r#" | "dag-cap" | "pr-conflict" | "spike-review";"#,
+            r#" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review";"#,
         ),
         ("EventKind.ts", r#" | "dag";"#),
         (
             "CmdTag.ts",
-            r#" | "dag" | "record-dispatch" | "record-pr" | "declare-qa" | "record-spike-report" | "accept-spike";"#,
+            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike";"#,
         ),
     ] {
         let lines = new.get(name).unwrap_or_else(|| panic!("{name} missing"));
@@ -574,7 +578,7 @@ fn refusal_unions_unchanged() {
         ("ErrorKind.ts", "", ""),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "declare-qa" | "record-spike-report" | "accept-spike""#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike""#,
             "",
         ),
     ] {
@@ -624,10 +628,10 @@ fn dag_command_override_only() {
         kind.contains(r#"import type { DagCommand } from "./DagCommand";"#),
         "{kind}"
     );
-    // Doc comments split the union over lines; `dag` precedes the E5, E8 and p119 P1 appends.
+    // Doc comments split the union over lines; `dag` precedes the E5, E8, P3 and p119 P1 appends.
     assert!(
         kind.trim_end().ends_with(
-            r#" | { "kind": "dag" } & DagCommand | { "kind": "record-dispatch" } & AssignmentStart | { "kind": "record-pr", number: number, } | { "kind": "declare-qa", needs: boolean, } | { "kind": "record-spike-report", report: NewAttachment, } | { "kind": "accept-spike", noFollowUp: string | null, };"#
+            r#" | { "kind": "dag" } & DagCommand | { "kind": "record-dispatch" } & AssignmentStart | { "kind": "record-pr", number: number, } | { "kind": "request-merge" } | { "kind": "record-merge-refused", head: string, message: string, } | { "kind": "declare-qa", needs: boolean, } | { "kind": "record-spike-report", report: NewAttachment, } | { "kind": "accept-spike", noFollowUp: string | null, };"#
         ),
         "{kind}"
     );

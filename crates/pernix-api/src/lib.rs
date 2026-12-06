@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
-use pernix_engine::core::{CiDone, CiJob};
+use pernix_engine::core::{CiDone, GhDone, GhJob};
 use pernix_engine::meter::{self, Meter, Sample};
 use pernix_engine::model::wire::CiRecState;
 use pernix_engine::orca::{Published, Shared, step};
@@ -46,7 +46,7 @@ use crate::markdown::Cache;
 use crate::routes::App;
 
 /// Bumped when a route, field or meaning is removed or changed (R7.2).
-pub const PROTOCOL: u32 = 6;
+pub const PROTOCOL: u32 = 7;
 
 /// How long start waits for Orca's first `repos` section before using `<data>/repos` (R12.2).
 pub const REPOS_WAIT: Duration = Duration::from_secs(2);
@@ -104,10 +104,11 @@ pub struct Running {
 type Fold = Box<dyn FnOnce(&mut Core, Millis) + Send>;
 type NetJob = Box<dyn FnOnce() -> Fold + Send>;
 
-/// Scheduler end of the `pernix-ci` thread: rounds go out on `tx`, finished rounds come back on `done`.
+/// Scheduler end of the `pernix-ci` thread: CI rounds and merges go out on `tx`, finished jobs
+/// come back on `done`.
 struct CiLane {
-    tx: std::sync::mpsc::Sender<CiJob>,
-    done: mpsc::UnboundedReceiver<CiDone>,
+    tx: std::sync::mpsc::Sender<GhJob>,
+    done: mpsc::UnboundedReceiver<GhDone>,
 }
 
 /// Start order of design "Daemon": data dir, tokens, Orca thread, repos, index, warm pass,
@@ -475,8 +476,8 @@ fn run(
         .build()?;
     // Own thread so a slow `gh` never delays push/fetch (R5.1); ends when the scheduler drops `tx`.
     let cancel = Arc::new(AtomicBool::new(false));
-    let (ci_tx, ci_rx) = std::sync::mpsc::channel::<CiJob>();
-    let (ci_done_tx, ci_done) = mpsc::unbounded_channel::<CiDone>();
+    let (ci_tx, ci_rx) = std::sync::mpsc::channel::<GhJob>();
+    let (ci_done_tx, ci_done) = mpsc::unbounded_channel::<GhDone>();
     let ci = std::thread::Builder::new()
         .name("pernix-ci".into())
         .spawn({
@@ -484,11 +485,23 @@ fn run(
             move || {
                 let mut panicked = false;
                 for job in ci_rx {
-                    let round = job.round.clone();
-                    let run = std::panic::AssertUnwindSafe(|| job.run(&cancel));
-                    // A panicking round folds as bad-output (backoff, flight cleared) and the lane
-                    // stays up, so a later good round self-heals (G3, R5.2).
-                    let done = match std::panic::catch_unwind(run) {
+                    // What a panicking job folds as: bad-output (backoff, flight cleared; a merge
+                    // records a refusal) and the lane stays up, so a later good job self-heals (G3, R5.2).
+                    let bad = pernix_engine::ci::Fail::BadOutput;
+                    let (failed, run): (GhDone, Box<dyn FnOnce() -> GhDone>) = match job {
+                        GhJob::Ci(j) => (
+                            GhDone::Ci(CiDone {
+                                round: j.round.clone(),
+                                res: Err(bad),
+                            }),
+                            Box::new(|| GhDone::Ci(j.run(&cancel))),
+                        ),
+                        GhJob::Merge(j) => (
+                            GhDone::Merge(j.done(Err(bad))),
+                            Box::new(|| GhDone::Merge(j.run(&cancel))),
+                        ),
+                    };
+                    let done = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
                         Ok(done) => {
                             panicked = false;
                             done
@@ -497,8 +510,7 @@ fn run(
                             if !std::mem::replace(&mut panicked, true) {
                                 eprintln!("pernixd: ci lane job panicked");
                             }
-                            let res = Err(pernix_engine::ci::Fail::BadOutput);
-                            CiDone { round, res }
+                            failed
                         }
                     };
                     if ci_done_tx.send(done).is_err() {
@@ -747,7 +759,7 @@ async fn scheduler(
         let now = clock.now();
         let pk = parked.clone();
         let Some((next, ci_due, first)) = pool(&core, move |c| {
-            (sched::next(c.slots(), now, &pk), c.ci_due(), c.first_jobs())
+            (sched::next(c.slots(), now, &pk), c.gh_due(), c.first_jobs())
         })
         .await
         else {
@@ -777,13 +789,17 @@ async fn scheduler(
             () = sleep_or_never(sleep) => {
                 if ci_first {
                     let now = clock.now();
-                    match pool(&core, move |c| c.ci_job(now)).await.flatten() {
+                    match pool(&core, move |c| c.gh_job(now)).await.flatten() {
                         Some(j) => {
                             let Some(Err(e)) = ci_tx.as_ref().map(|tx| tx.send(j)) else { continue };
-                            // Lane gone: clear the flight this round set, then turn CI off for good.
+                            // Lane gone: clear the flight this job set, then turn CI and merges off for good.
                             ci_tx = None;
-                            let done = CiDone { round: e.0.round, res: Err(pernix_engine::ci::Fail::Cancelled) };
-                            pool(&core, move |c| { c.fold_ci(done, now); c.ci_off(); }).await;
+                            let res = pernix_engine::ci::Fail::Cancelled;
+                            let done = match e.0 {
+                                GhJob::Ci(j) => GhDone::Ci(CiDone { round: j.round, res: Err(res) }),
+                                GhJob::Merge(j) => GhDone::Merge(j.done(Err(res))),
+                            };
+                            pool(&core, move |c| { c.fold_gh(done, now); c.ci_off(); }).await;
                         }
                         None => ci_parked = ci_due,
                     }
@@ -818,7 +834,7 @@ async fn scheduler(
             Some(done) = ci_done.recv() => {
                 let now = clock.now();
                 let Some(states) = pool(&core, move |c| {
-                    c.fold_ci(done, now);
+                    c.fold_gh(done, now);
                     ci_states(c)
                 }).await else { return };
                 log_ci_changes(&mut ci_log, states);
@@ -890,8 +906,8 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_6() {
-        assert_eq!(super::PROTOCOL, 6);
+    fn protocol_is_7() {
+        assert_eq!(super::PROTOCOL, 7);
     }
 
     /// R3.5: one `pernixd: footprint ...` line per transition.

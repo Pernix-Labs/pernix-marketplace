@@ -286,6 +286,8 @@ pub const FORMS: &[Form] = &[
     c(&["pr", "conflict"], CmdTag::RecordConflict),
     c(&["pr", "merged"], CmdTag::RecordMerged),
     c(&["pr", "verdict"], CmdTag::RecordVerdict),
+    c(&["pr", "merge"], CmdTag::RequestMerge),
+    c(&["pr", "merge-refused"], CmdTag::RecordMergeRefused),
     c(&["item", "cleanup"], CmdTag::RecordCleanup),
     c(&["item", "end"], CmdTag::EndAssignment),
     c(&["item", "pause"], CmdTag::Pause),

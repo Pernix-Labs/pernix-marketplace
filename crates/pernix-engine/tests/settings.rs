@@ -456,9 +456,12 @@ fn pr_ready(env: &Env, k: &str, own: Option<bool>) -> ItemId {
     let mut item = repo.load(id).unwrap();
     item.status = Status::Pr;
     item.skips = Skips::NONE.with(Stage::Qa);
+    let head = GitSha::parse(&"ab".repeat(20)).unwrap();
+    // P3 merge pres: the verdict is on the item's head and a merge was requested.
+    item.head = Some(head);
     item.pr = Some(PrState {
         number: 7,
-        head: GitSha::parse(&"ab".repeat(20)).unwrap(),
+        head,
         ci: Ci::Green,
         ci_at: Millis(NOW),
         conflict: false,
@@ -469,6 +472,12 @@ fn pr_ready(env: &Env, k: &str, own: Option<bool>) -> ItemId {
         cleanup_done: false,
         checks: None,
         run_url: None,
+        verdict_head: Some(head),
+        merge_request: Some(pernix_model::MergeRequest {
+            by: pernix_model::ActorRef::Human,
+            at: Millis(NOW),
+        }),
+        merge_refused: None,
     });
     repo.save(&item, env.clock.now()).unwrap();
     id
@@ -789,9 +798,12 @@ fn both_ready(env: &Env, k: &str, approve: Option<DocSet>, merge: Option<bool>) 
     let mut item = repo.load(id).unwrap();
     item.status = Status::Pr;
     item.skips = Skips::NONE.with(Stage::Qa);
+    let head = GitSha::parse(&"ab".repeat(20)).unwrap();
+    // P3 merge pres: the verdict is on the item's head and a merge was requested.
+    item.head = Some(head);
     item.pr = Some(PrState {
         number: 7,
-        head: GitSha::parse(&"ab".repeat(20)).unwrap(),
+        head,
         ci: Ci::Green,
         ci_at: Millis(NOW),
         conflict: false,
@@ -802,6 +814,12 @@ fn both_ready(env: &Env, k: &str, approve: Option<DocSet>, merge: Option<bool>) 
         cleanup_done: false,
         checks: None,
         run_url: None,
+        verdict_head: Some(head),
+        merge_request: Some(pernix_model::MergeRequest {
+            by: pernix_model::ActorRef::Human,
+            at: Millis(NOW),
+        }),
+        merge_refused: None,
     });
     repo.save(&item, env.clock.now()).unwrap();
     id

@@ -85,6 +85,7 @@ A Spike is research that ends in a report: it goes Planned -> In Progress -> Don
   - `pernix qa run <id> <file> --head <sha> --case <NAME=pass|blocked|fail:code|fail:case|fail:env>`
   - `pernix qa waive <id> --run <n> --case <NAME> --follow-up <item id> --reason <text>`
 - PR records: `pernix pr ci <id> --head <sha> --ci <pending|green|red:own|red:infra|red:flake>` and `pernix pr verdict <id> <pending|changes|approved>`.
+- Merge request (assignee or foreman): `pernix pr merge <id>`. The daemon merges when the verdict is approved on the current head, CI is green and merge is permitted.
 
 ## Doorbell
 
@@ -131,4 +132,5 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 - Never set, change or unset the claim variables.
 - Never approve, review or QA your own work.
 - Never start a Monitor or a background watch.
+- Never run `gh pr merge`: the daemon merges.
 - The `.pernix/` guard is a seat belt, not a security boundary: a path built at run time passes.

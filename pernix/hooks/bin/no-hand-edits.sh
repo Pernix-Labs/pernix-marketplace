@@ -1,5 +1,5 @@
 #!/bin/sh
-# pre-tool-guard: deny file edits and Bash writes under .pernix/ (design DD1-DD5). One jq program, no quote char inside.
+# pre-tool-guard: deny file edits and Bash writes under .pernix/ (design DD1-DD5) and git pushes to the pernix branch (Q6). One jq program, no quote char inside.
 PROG='
 def deny($r): {decision: "deny", reason: $r};
 def arg($k): .args | if type == "object" then .[$k] else null end;
@@ -16,6 +16,13 @@ def wflag: . == "--output" or startswith("--output=") or . == "--pre" or startsw
 def allowed: rest as $w | ($w | length) > 0 and ((.[0] | assign) | not) and ($w | any(wflag) | not) and (
   ($w[0] | IN("cat", "head", "tail", "ls", "wc", "grep", "rg"))
   or ($w[0] == "git" and ((($w[1] // "") | gitsub) or ($w[1] == "-C" and (($w[3] // "") | gitsub)))));
+def globhit: split("*") as $p | ($p | length) == 2
+  and (["pernix", "refs/heads/pernix"] | any(startswith($p[0]) and endswith($p[1]) and length >= ($p | add | length)));
+def pushref: ltrimstr("+") | . == "pernix" or . == "refs/heads/pernix" or endswith(":pernix")
+  or endswith(":refs/heads/pernix") or . == "--all" or . == "--mirror" or (split(":") | last | globhit);
+def gopts: if length == 0 then . elif .[0] | IN("-c", "-C", "--git-dir", "--work-tree") then .[2:] | gopts
+  elif .[0] | startswith("--git-dir=") or startswith("--work-tree=") then .[1:] | gopts else . end;
+def pushes: rest as $w | $w[0] == "git" and ($w[1:] | gopts | .[0] == "push" and (.[1:] | any(pushref)));
 
 def norm($cwd): bs as $p
   | (if ($p | startswith("/")) or ($p | test("^[A-Za-z]:/")) then $p
@@ -68,7 +75,8 @@ def bash_reason: "pernix: this command names .pernix/, which only the Pernix dae
     arg("command") | strings | . as $t | lex as $l | ($l.stages | add // []) as $words
     | (if $l.bad then $t | test("(^|" + sep + ")\\.pernix($|" + sep + ")"; "i")
        else $words | any(named) end) as $names
-    | if ($names | not) then empty
+    | if ($l.stages | any(pushes)) then deny("pernix: pushes to the pernix branch go through pernixd.")
+      elif ($names | not) then empty
       elif ($l.targets | any(named)) then deny(bash_reason)
       elif $l.sub then deny(bash_reason)
       elif ($l.stages | length > 0 and all(rest | (.[0] // "") | ispernix)) then empty

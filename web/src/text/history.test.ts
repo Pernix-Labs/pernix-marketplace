@@ -53,6 +53,8 @@ const ops = variants<Op>()(
   { "auto-merge": { from: false, to: true } },
   "merge-granted",
   "merge-revoked",
+  "merge-requested",
+  { "merge-refused": { at: 1, head: "a91c3e2ff", message: "Base branch was modified" } },
   { "attachment-added": "at_1" },
   { "doc-uploaded": { doc: "design", attachment: "at_1" } },
   { "doc-submitted": "design" },

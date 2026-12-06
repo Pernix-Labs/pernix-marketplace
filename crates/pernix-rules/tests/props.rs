@@ -20,8 +20,8 @@ fn config() -> ProptestConfig {
     }
 }
 
-/// 51 `CommandKind` variants (indices 0..=50) plus 2 extra `Move` slots.
-const KINDS: u8 = 53;
+/// `VARIANTS` `CommandKind` variants (indices 0..=52) plus 2 extra `Move` slots.
+const KINDS: u8 = 55;
 
 fn text(b: u8) -> Box<str> {
     ["", "x", "because", "a longer reason text"][usize::from(b % 4)].into()
@@ -389,11 +389,16 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         47 => C::RecordPr {
             number: u32::from(p),
         },
-        48 => C::DeclareQa {
+        48 => C::RequestMerge,
+        49 => C::RecordMergeRefused {
+            head: pr_head(p),
+            message: text(q),
+        },
+        50 => C::DeclareQa {
             needs: p.is_multiple_of(2),
         },
-        49 => C::RecordSpikeReport { report: new_att(p) },
-        50 => C::AcceptSpike {
+        51 => C::RecordSpikeReport { report: new_att(p) },
+        52 => C::AcceptSpike {
             no_follow_up: opt_text(q),
         },
         // Weight moves up: most interesting state changes are moves.
@@ -436,7 +441,7 @@ fn actor(ix: usize) -> Actor {
 }
 
 fn is_move(ix: u8) -> bool {
-    matches!(ix % KINDS, 0 | 51..)
+    matches!(ix % KINDS, 0 | 53..)
 }
 
 /// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
@@ -763,7 +768,7 @@ proptest! {
 }
 
 /// Number of `CommandKind` variants; `variant` maps each to its index.
-const VARIANTS: usize = 51;
+const VARIANTS: usize = 53;
 
 /// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
 /// compile here until it gets an index (and `kind` must then generate it).
@@ -818,9 +823,11 @@ fn variant(k: &CommandKind) -> usize {
         C::Restart(_) => 45,
         C::RecordDispatch(_) => 46,
         C::RecordPr { .. } => 47,
-        C::DeclareQa { .. } => 48,
-        C::RecordSpikeReport { .. } => 49,
-        C::AcceptSpike { .. } => 50,
+        C::RequestMerge => 48,
+        C::RecordMergeRefused { .. } => 49,
+        C::DeclareQa { .. } => 50,
+        C::RecordSpikeReport { .. } => 51,
+        C::AcceptSpike { .. } => 52,
         // Not generated until spec-engine task 2 gives `Dag` its rules.
         C::Dag(_) => VARIANTS,
     }

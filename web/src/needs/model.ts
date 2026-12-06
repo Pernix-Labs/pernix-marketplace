@@ -31,6 +31,7 @@ export function group(r: FlagReason): Group | null {
     case "start-requested":
     case "dag-cap":
     case "pr-conflict":
+    case "merge-refused":
     case "spike-review":
       return null;
     default:

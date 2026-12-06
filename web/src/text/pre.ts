@@ -121,6 +121,10 @@ export function preText(p: Pre, ctx: RuleCtx = {}): string {
       return "PR approved";
     case "merge-permission":
       return "Your merge permission";
+    case "verdict-on-head":
+      return "PR approved on the current head";
+    case "merge-requested":
+      return "A merge request";
     case "qa-declared":
       return "QA declared";
     case "spike-report":

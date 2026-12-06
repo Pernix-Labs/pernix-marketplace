@@ -328,6 +328,8 @@ pub enum Action {
     /// Appended after the main-era list (api-gaps R12 additive rule).
     RecordDispatch,
     RecordPr,
+    RequestMerge,
+    RecordMergeRefused,
     DeclareQa,
     RecordSpikeReport,
     AcceptSpike,
@@ -462,6 +464,10 @@ pub enum Pre {
     MergeEdges,
     /// Spec: every non-removed DAG coord approved (T7, RG2).
     DagComplete,
+    /// Merge readiness: verdict recorded on the PR head (R8.3).
+    VerdictOnHead,
+    /// Merge readiness: `pernix pr merge` sent (R8.2).
+    MergeRequested,
     /// Task: QA need declared (T5, R4).
     QaDeclared,
     /// Spike: report recorded (T15).
@@ -472,7 +478,7 @@ pub enum Pre {
 }
 
 impl Pre {
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 41] = [
         Self::TitleValid,
         Self::DescriptionSet,
         Self::AgentSet,
@@ -508,6 +514,8 @@ impl Pre {
         Self::MergePermission,
         Self::MergeEdges,
         Self::DagComplete,
+        Self::VerdictOnHead,
+        Self::MergeRequested,
         Self::QaDeclared,
         Self::SpikeReport,
         Self::SpikeAccepted,
@@ -601,6 +609,8 @@ pub enum PreFailure {
         open: u16,
         total: u16,
     },
+    VerdictStale,
+    MergeNotRequested,
     QaUndeclared,
     SpikeReportMissing,
     SpikeNotAccepted,

@@ -434,6 +434,8 @@ pub enum CmdTag {
     Dag,
     RecordDispatch,
     RecordPr,
+    RequestMerge,
+    RecordMergeRefused,
     DeclareQa,
     RecordSpikeReport,
     AcceptSpike,
@@ -494,6 +496,8 @@ impl CmdTag {
         Self::Dag,
         Self::RecordDispatch,
         Self::RecordPr,
+        Self::RequestMerge,
+        Self::RecordMergeRefused,
         Self::DeclareQa,
         Self::RecordSpikeReport,
         Self::AcceptSpike,
@@ -552,6 +556,8 @@ impl CmdTag {
             K::RecordDispatch(_) => Self::RecordDispatch,
             K::RecordPr { .. } => Self::RecordPr,
             K::Dag(_) => Self::Dag,
+            K::RequestMerge => Self::RequestMerge,
+            K::RecordMergeRefused { .. } => Self::RecordMergeRefused,
             K::DeclareQa { .. } => Self::DeclareQa,
             K::RecordSpikeReport { .. } => Self::RecordSpikeReport,
             K::AcceptSpike { .. } => Self::AcceptSpike,
@@ -2425,7 +2431,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 53);
+        assert_eq!(CmdTag::COUNT, 55);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

@@ -148,6 +148,10 @@ export function actionText(a: Action): string {
       return "record a dispatch";
     case "record-pr":
       return "record the PR";
+    case "request-merge":
+      return "request the merge";
+    case "record-merge-refused":
+      return "record a refused merge";
     case "declare-qa":
       return "declare QA";
     case "record-spike-report":
@@ -514,6 +518,10 @@ export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
       return "The PR is not approved.";
     case "merge-permission-missing":
       return "Needs your merge permission.";
+    case "verdict-stale":
+      return "The PR verdict is for an older head.";
+    case "merge-not-requested":
+      return "No merge requested yet.";
     case "qa-undeclared":
       return "Declare QA first: Needs QA or No QA.";
     case "spike-report-missing":

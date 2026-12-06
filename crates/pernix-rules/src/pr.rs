@@ -1,10 +1,11 @@
 //! PR sub-states and merge facts (R11).
 //!
-//! Commands: RecordCi, RecordConflict, RecordMerged, RecordVerdict, GrantMerge, RevokeMerge, RecordCleanup.
+//! Commands: RecordCi, RecordConflict, RecordMerged, RecordVerdict, GrantMerge, RevokeMerge, RecordCleanup,
+//! RequestMerge, RecordMergeRefused.
 
 use pernix_model::{
-    Action, Ci, CommandKind, Item, Op, PrVerdict, Pre, PreFailure, Role, RowId, RuleError,
-    TextError, TextField, WorktreeFate,
+    Action, Ci, CommandKind, Item, MergeRefusal, MergeRequest, Op, PrVerdict, Pre, PreFailure,
+    Role, RowId, RuleError, TextError, TextField, WorktreeFate,
     text::{check_reason, check_title},
 };
 
@@ -31,10 +32,14 @@ pub fn check<B: Board>(
         C::GrantMerge => (Action::GrantMerge, Role::H, true),
         C::RevokeMerge => (Action::RevokeMerge, Role::H, true),
         C::RecordCleanup { .. } => (Action::RecordCleanup, Role::SYS, false),
+        // Q7: AS or FM (H holds FM).
+        C::RequestMerge => (Action::RequestMerge, Role::AS, false),
+        C::RecordMergeRefused { .. } => (Action::RecordMergeRefused, Role::SYS, false),
         _ => return Err(wrong(Action::RecordCi, item)),
     };
     let cleanup = action == Action::RecordCleanup;
-    let allowed = by.roles.contains(needs) || (cleanup && by.roles.contains(Role::FM));
+    let fm_too = cleanup || action == Action::RequestMerge;
+    let allowed = by.roles.contains(needs) || (fm_too && by.roles.contains(Role::FM));
     if !allowed {
         return Err(if human_only {
             RuleError::HumanOnly { action }
@@ -78,7 +83,7 @@ pub fn check<B: Board>(
     {
         return Err(RuleError::StaleHead { head: *head });
     }
-    if human_only && pr.merged.is_some() {
+    if (human_only || action == Action::RequestMerge) && pr.merged.is_some() {
         return Err(RuleError::AlreadyMerged { action });
     }
     // R2-12: approval and merge permission need CI recorded green for the item's current head.
@@ -97,6 +102,9 @@ pub fn check<B: Board>(
     } = kind
     {
         check_ci_extras(checks.as_deref(), run_url.as_deref())?;
+    }
+    if let C::RecordMergeRefused { message, .. } = kind {
+        check_reason(message)?;
     }
     Ok(Plan)
 }
@@ -162,6 +170,7 @@ pub fn check_url(u: &str) -> Result<(), RuleError> {
 }
 
 pub fn commit(item: &mut Item, _plan: Plan, kind: CommandKind, st: &Stamp) {
+    let head = item.head;
     if let CommandKind::RecordCleanup { fates } = kind {
         let open = item
             .assignments
@@ -179,6 +188,10 @@ pub fn commit(item: &mut Item, _plan: Plan, kind: CommandKind, st: &Stamp) {
     let Some(pr) = live_pr_mut(item) else {
         return;
     };
+    // R8.7: every merge input clears a standing refusal.
+    if !matches!(kind, CommandKind::RecordMergeRefused { .. }) {
+        pr.merge_refused = None;
+    }
     let op = match kind {
         CommandKind::RecordCi {
             head,
@@ -210,6 +223,7 @@ pub fn commit(item: &mut Item, _plan: Plan, kind: CommandKind, st: &Stamp) {
         CommandKind::RecordVerdict { verdict } => {
             pr.verdict = verdict;
             pr.verdict_at = Some(st.at);
+            pr.verdict_head = head;
             Op::PrVerdict(verdict)
         }
         CommandKind::GrantMerge => {
@@ -219,6 +233,22 @@ pub fn commit(item: &mut Item, _plan: Plan, kind: CommandKind, st: &Stamp) {
         CommandKind::RevokeMerge => {
             pr.permission = None;
             Op::MergeRevoked
+        }
+        CommandKind::RequestMerge => {
+            pr.merge_request = Some(MergeRequest {
+                by: st.actor,
+                at: st.at,
+            });
+            Op::MergeRequested
+        }
+        CommandKind::RecordMergeRefused { head, message } => {
+            let r = Box::new(MergeRefusal {
+                at: st.at,
+                head,
+                message,
+            });
+            pr.merge_refused = Some(r.clone());
+            Op::MergeRefused(r)
         }
         _ => return,
     };
