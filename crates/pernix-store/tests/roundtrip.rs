@@ -707,7 +707,8 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
             .enumerate()
             .filter(|(i, _)| h.sets.0 >> i & 1 == 1)
             .fold(Skips::NONE, |x, (_, st)| x.with(st)),
-        // Stored all three needs a backing history event (D3); covered by the legacy tests.
+        // Stored all three (Spec) or `[]` (Task) needs a backing history event (D3, R3.6);
+        // covered by the legacy tests.
         auto_approve: Some(
             DocKind::ALL
                 .into_iter()
@@ -715,60 +716,64 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                 .filter(|(i, _)| h.sets.1 >> i & 1 == 1)
                 .fold(DocSet::NONE, |x, (_, d)| x.with(d)),
         )
-        .filter(|s| *s != DocSet::LEGACY_ALL),
+        .filter(|s| *s != DocSet::LEGACY_ALL && (h.ty || *s != DocSet::NONE)),
         // Stored `false` needs its history event (D3); covered by the auto-merge tests.
         auto_merge: h.sets.2.then_some(true),
         needs_qa: (!h.ty).then_some(h.sets.2),
         spike: None,
-        docs: s.docs.map(|d| {
-            let v: Vec<DocState> = d
-                .into_iter()
-                .map(|(g, cur, sub, ap, ch)| DocState {
-                    gate: pick(
-                        &[
-                            DocGate::Missing,
-                            DocGate::Draft,
-                            DocGate::PendingReview,
-                            DocGate::Approved,
-                            DocGate::ChangesRequested,
-                        ],
-                        g,
-                    ),
-                    current: cur.map(id5),
-                    submitted_at: sub,
-                    approval: ap.map(|(f, via, quote, at, hash)| Approval {
-                        by: pick(&[Approver::Human, Approver::Foreman, Approver::System], f),
-                        via: pick(
+        docs: s
+            .docs
+            .map(|d| {
+                let v: Vec<DocState> = d
+                    .into_iter()
+                    .map(|(g, cur, sub, ap, ch)| DocState {
+                        gate: pick(
                             &[
-                                Via::Ui,
-                                Via::Cli,
-                                Via::Verbal,
-                                Via::AutoApprove,
-                                Via::Migrated,
+                                DocGate::Missing,
+                                DocGate::Draft,
+                                DocGate::PendingReview,
+                                DocGate::Approved,
+                                DocGate::ChangesRequested,
                             ],
-                            via,
+                            g,
                         ),
-                        quote,
-                        at,
-                        hash,
-                    }),
-                    changes_on: ch.map(id5),
-                    cases: g
-                        .is_multiple_of(2)
-                        .then(|| Box::new(["TC1".into(), "TC20".into()]) as Box<[_]>),
-                })
-                .collect();
-            let mut v = <[DocState; 4]>::try_from(v).unwrap();
-            // A Task stores its test-cases slot only (R3.1).
-            if !h.ty {
-                for (k, d) in DocKind::ALL.into_iter().zip(&mut v) {
-                    if k != DocKind::TestCases {
-                        *d = DocState::default();
+                        current: cur.map(id5),
+                        submitted_at: sub,
+                        approval: ap.map(|(f, via, quote, at, hash)| Approval {
+                            by: pick(&[Approver::Human, Approver::Foreman, Approver::System], f),
+                            via: pick(
+                                &[
+                                    Via::Ui,
+                                    Via::Cli,
+                                    Via::Verbal,
+                                    Via::AutoApprove,
+                                    Via::Migrated,
+                                ],
+                                via,
+                            ),
+                            quote,
+                            at,
+                            hash,
+                        }),
+                        changes_on: ch.map(id5),
+                        cases: g
+                            .is_multiple_of(2)
+                            .then(|| Box::new(["TC1".into(), "TC20".into()]) as Box<[_]>),
+                    })
+                    .collect();
+                let mut v = <[DocState; 4]>::try_from(v).unwrap();
+                // A Task stores its test-cases slot only (R3.1).
+                if !h.ty {
+                    for (k, d) in DocKind::ALL.into_iter().zip(&mut v) {
+                        if k != DocKind::TestCases {
+                            *d = DocState::default();
+                        }
                     }
                 }
-            }
-            Box::new(v)
-        }),
+                Box::new(v)
+            })
+            // Every Task loads with its slot (R3.1).
+            .or_else(|| (!h.ty).then(Box::default)),
         branch: h.branch,
         head: h.head,
         review: ReviewState {
@@ -1929,6 +1934,52 @@ fn legacy_all_three_without_event_loads_unset() {
     }
 }
 
+/// R3.1: a Task stored with no docs (a migrated One-Off) loads with an empty test-cases slot,
+/// and saving it again writes the same bytes; a non-default slot is written.
+#[test]
+fn task_without_docs_loads_empty_slot() {
+    let s = Scratch::new();
+    let mut legacy = rules::fixture(ItemType::Task, Status::InProgress);
+    legacy.docs = None;
+    let (dir, _) = saved(&s, "t", &legacy);
+    let state = fs::read_to_string(dir.join("state.json")).unwrap();
+    assert!(!state.contains("\"docs\""), "{state}");
+    let (got, mut lp) = load(&dir);
+    assert_eq!(got.docs, Some(Box::default()));
+    resave_is_noop(&dir, &got, &mut lp, &s.root.join("staging"), Millis(2));
+    let tc = rules::fixture(ItemType::Task, Status::InProgress);
+    let (dir, _) = saved(&s, "u", &tc);
+    assert!(
+        fs::read_to_string(dir.join("state.json"))
+            .unwrap()
+            .contains("\"docs\"")
+    );
+    assert_eq!(load(&dir).0.docs, tc.docs);
+}
+
+/// R3.6: a non-terminal Task storing `[]` with no backing event (P1's create) loads unset; a
+/// human `[]` with its event stays own.
+#[test]
+fn task_empty_own_without_event_loads_unset() {
+    let s = Scratch::new();
+    for (n, (backing, want)) in [(Backing::None, None), (Backing::Human, Some(DocSet::NONE))]
+        .into_iter()
+        .enumerate()
+    {
+        let item = approve_fixture(
+            ItemType::Task,
+            Status::InProgress,
+            Some(DocSet::NONE),
+            backing,
+        );
+        let (dir, md) = saved(&s, &format!("k{n}"), &item);
+        assert!(md.contains("autoApprove: []\n"), "{md}");
+        let (got, _) = load(&dir);
+        assert_eq!(got.auto_approve, want, "{backing:?}");
+        assert_eq!(got.history, item.history, "{backing:?}");
+    }
+}
+
 /// R9.1, DF5: the latest `auto-approve` line backs the value only when it is not part of a
 /// type change; a human set followed by a retype is a retype value.
 #[test]
@@ -2040,12 +2091,6 @@ fn sealed_and_terminal_not_converted() {
         ),
         (
             ItemType::Task,
-            Status::InProgress,
-            Some(DocSet::NONE),
-            Backing::None,
-        ),
-        (
-            ItemType::Task,
             Status::Done,
             Some(DocSet::NONE),
             Backing::None,
@@ -2153,9 +2198,12 @@ fn approve_resolved_identical_before_and_after_conversion() {
                 n += 1;
                 let (dir, _) = saved(&s, &format!("r{n}"), &legacy);
                 let (got, _) = load(&dir);
-                // A never-set legacy Spec follows the default, which now holds test cases too.
+                // A never-set legacy item follows the default, which now holds test cases too.
                 let want = if got.auto_approve.is_none() {
-                    DocSet::ALL
+                    match ty {
+                        ItemType::Task => DocSet::NONE.with(DocKind::TestCases),
+                        _ => DocSet::ALL,
+                    }
                 } else {
                     stored
                 };

@@ -344,7 +344,7 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
             Skips::NONE
         },
         // Spec: unset, as created (resolves to all three under the initial default On).
-        auto_approve: (ty != ItemType::Spec).then_some(DocSet::NONE),
+        auto_approve: (ty == ItemType::Spike).then_some(DocSet::NONE),
         auto_merge: None,
         // Task: QA declared yes, so T5 passes.
         needs_qa: (ty == ItemType::Task).then_some(true),

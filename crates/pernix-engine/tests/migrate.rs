@@ -1493,8 +1493,8 @@ fn project_migrate_oversized_origin_refused() {
     assert_eq!(w.core.slots()[0].reports.iter().count(), 0);
 }
 
-/// R4.4, R13.4, D14: migrate stores a Spec with Auto Approve and Auto Merge unset, a One-Off
-/// with `[]` and `false`, never an own on value.
+/// R4.4, R13.4, D14, p119 R3.6: migrate stores a Spec and a Task with Auto Approve and Auto
+/// Merge unset, never an own on value.
 #[test]
 fn migrate_stores_no_own_auto_values() {
     let mut w = world();
@@ -1504,10 +1504,10 @@ fn migrate_stores_no_own_auto_values() {
     open_spec.outcome = None;
     open_spec.ended = None;
     open_spec.docs = [None, None, None];
-    for (rec, spec) in [
-        (done_spec("spec:2026-01-05-done-spec"), true),
-        (open_spec, true),
-        (one_off("plan:candidate"), false),
+    for rec in [
+        done_spec("spec:2026-01-05-done-spec"),
+        open_spec,
+        one_off("plan:candidate"),
     ] {
         let id = w.run(&rec, false).id;
         let item = w.load(id);
@@ -1520,16 +1520,8 @@ fn migrate_stores_no_own_auto_values() {
             .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
             .expect("item.md");
         assert!(!md.contains("autoMerge"), "{md}");
-        if spec {
-            assert!(!md.contains("autoApprove"), "{md}");
-            assert_eq!((item.auto_approve, item.auto_merge), (None, None));
-        } else {
-            assert!(md.contains("autoApprove: []\n"), "{md}");
-            assert_eq!(
-                (item.auto_approve, item.auto_merge),
-                (Some(DocSet::NONE), None)
-            );
-        }
+        assert!(!md.contains("autoApprove"), "{md}");
+        assert_eq!((item.auto_approve, item.auto_merge), (None, None));
         assert_eq!(item.auto_approve_resolved(false), DocSet::NONE);
         assert!(!item.auto_merge_resolved(false));
     }

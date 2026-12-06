@@ -18,7 +18,8 @@ export function DocsTab({ view, set, fresh }: PartProps) {
   const mobile = useMobile();
   const base = `/items/${view.id}`;
   const q = new URLSearchParams(url.split("?")[1] ?? "").get("doc");
-  const known = kindsOf(view).includes(q as DocKind);
+  const kinds = kindsOf(view);
+  const known = kinds.includes(q as DocKind);
   const doc = known ? (q as DocKind) : defaultDoc(view);
   useEffect(() => {
     if (q !== null && !known) navigate(`${base}/docs`, { replace: true });
@@ -30,11 +31,12 @@ export function DocsTab({ view, set, fresh }: PartProps) {
     requestAnimationFrame(() => setTimeout(() => performance.mark("pernix:docs-paint"), 0));
   }, []);
   const i = KINDS.indexOf(doc);
-  const current = view.docs?.[i].current ?? null;
+  const current = view.docs?.[i]?.current ?? null;
   const body = useRendered(view.id, current);
   const size = mobile ? "mobile" : "page";
 
-  if (!view.docs)
+  // A Task without QA declared yes holds no docs (R3.1).
+  if (!view.docs || kinds.length === 0)
     return (
       <section class="px-docs" aria-label="Docs">
         <EmptyState

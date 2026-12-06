@@ -254,9 +254,10 @@ async fn legacy_in_qa(name: &str) -> (Daemon, String, String) {
     as_legacy_qa(&d, &main, &id, &cases);
     d.start();
     let v = item(&human(&d, &session), &id).await;
+    // R3.1: a Task stored with no docs loads with an empty test-cases slot.
     assert_eq!(
-        (&v["status"], &v["docs"]),
-        (&json!("qa"), &Value::Null),
+        (&v["status"], &v["docs"][2]["gate"]),
+        (&json!("qa"), &json!("missing")),
         "{v}"
     );
     (d, session, id)

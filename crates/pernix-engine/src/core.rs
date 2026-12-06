@@ -1118,7 +1118,7 @@ impl Core {
             return Err(CoreError::BadRequest("via"));
         }
         let (slot, mut item) = self.load(id)?;
-        self.case_ids(slot, &mut cmd.kind)?;
+        self.case_ids(slot, &item, &mut cmd)?;
         self.tasks_gate(&item, &cmd.kind)?;
         self.correction_gate(&item, &cmd.kind)?;
         let now = self.cfg.clock.now();
@@ -2335,13 +2335,14 @@ impl Core {
     }
 
     /// Test-cases upload: ids parsed from the staged bytes replace any client value (R5.1).
-    /// Bytes already taken (a replay) leave `None`, so only a replay passes the rules.
-    fn case_ids(&self, slot: usize, kind: &mut pernix_model::CommandKind) -> Result<(), CoreError> {
+    /// Bytes already taken (a replay) leave `None`; missing bytes on a new key are the
+    /// attachment refusal the save would give (R9.1).
+    fn case_ids(&self, slot: usize, item: &Item, cmd: &mut Command) -> Result<(), CoreError> {
         let pernix_model::CommandKind::UploadDoc {
             doc: pernix_model::DocKind::TestCases,
             file,
             cases,
-        } = kind
+        } = &mut cmd.kind
         else {
             return Ok(());
         };
@@ -2351,7 +2352,12 @@ impl Core {
             .as_ref()
             .ok_or(CoreError::Unavailable("repo"))?;
         let Ok(bytes) = repo.staged_bytes(&file.hash) else {
-            return Ok(());
+            let replay = item.history.as_slice().iter().any(|e| e.key == cmd.key);
+            return if replay {
+                Ok(())
+            } else {
+                Err(CoreError::BadRequest("attachment"))
+            };
         };
         let invalid = |line| CoreError::Rule(RuleError::CasesInvalid { line });
         let text = std::str::from_utf8(&bytes).map_err(|_| invalid(1))?;

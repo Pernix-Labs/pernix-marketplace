@@ -310,8 +310,8 @@ fn fail_case_resets_test_cases() {
     assert_eq!(it.qa.runs.len(), 3);
 }
 
-/// Q4: a legacy item runs under the old checks: phase execution, free case names, fail:case
-/// back to the cases phase; its test-cases slot stays untouched.
+/// Q4: a legacy item runs under the old checks: phase execution, free case names; fail:case
+/// keeps phase execution so the item stays finishable; its test-cases slot stays untouched.
 #[test]
 fn legacy_item_keeps_old_checks() {
     let (mut it, b) = setup();
@@ -333,11 +333,26 @@ fn legacy_item_keeps_old_checks() {
         &b,
     )
     .unwrap();
-    assert_eq!((case.qa.phase, case.qa.case_review), (QaPhase::Cases, None));
+    assert_eq!(
+        (case.qa.phase, case.qa.case_review),
+        (QaPhase::Execution, it.qa.case_review)
+    );
     assert_eq!(case.docs, it.docs);
+    // The item stays finishable: the next run records.
+    run(
+        &mut case,
+        2,
+        run_report(vec![free(CaseOutcome::Pass)]),
+        &rv(),
+        &b,
+    )
+    .unwrap();
+    // Outside phase execution a legacy run is refused.
+    let mut cases = it.clone();
+    cases.qa.phase = QaPhase::Cases;
     assert_eq!(
         run(
-            &mut case,
+            &mut cases,
             2,
             run_report(vec![free(CaseOutcome::Pass)]),
             &rv(),

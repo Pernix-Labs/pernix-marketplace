@@ -428,6 +428,8 @@ fn skips_actor_rules() {
 #[test]
 fn events_carry_from_and_to() {
     let mut i = fixture(ItemType::Task, Status::Draft);
+    // An own `[]`, so the retype below carries an Auto Approve event.
+    i.auto_approve = Some(DocSet::NONE);
     try_apply(&mut i, title(), &H).unwrap();
     assert_eq!(&*i.title, "New title");
     assert_eq!(

@@ -173,6 +173,13 @@ test("Task: no spec docs, link to Overview", () => {
   expect(h).not.toContain("px-docswitch");
 });
 
+test("Task without QA declared yes: a docs slot but no kinds shows the empty state", () => {
+  const m = ds("missing", "x");
+  const h = tab({ ...spec(m, m, m), type: "task", needsQa: undefined });
+  expect(h).toContain("This item has no spec docs.");
+  expect(h).not.toContain("px-docswitch");
+});
+
 const dag = (approved: number, total: number): NonNullable<ItemView["dag"]> => ({
   from: "tasks.md",
   at: AT,

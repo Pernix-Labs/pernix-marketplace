@@ -223,7 +223,8 @@ pub fn build(
     let created_at = time(rec.created, &|| "created".into());
     // Ops in D7 order with their times; history is appended once the quote is known.
     let mut ops: Vec<(Millis, Op)> = Vec::new();
-    let mut docs: Option<Box<[DocState; 4]>> = spec.then(Box::default);
+    // R3.1: a Task holds its test-cases slot, as a load gives it.
+    let mut docs: Option<Box<[DocState; 4]>> = (ty != ItemType::Spike).then(Box::default);
     let mut attachments = Vec::new();
     let mut st = staged.iter();
     let dir = {
@@ -360,8 +361,8 @@ pub fn build(
         assignee: rec.assignee,
         deps: Vec::new(),
         skips: Skips::NONE,
-        // Spec: unset, follows the default (D14, R4.4).
-        auto_approve: (!spec).then_some(DocSet::NONE),
+        // Spec and Task: unset, follows the default (D14, R4.4, R3.6); a Spike holds none.
+        auto_approve: (ty == ItemType::Spike).then_some(DocSet::NONE),
         auto_merge: None,
         docs,
         branch: None,

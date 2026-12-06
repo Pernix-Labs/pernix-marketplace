@@ -76,8 +76,8 @@ export function reportRows(v: ItemView): {
   };
 }
 
-/** An item on the old two-phase QA (case author and review, Q4); others run approved test-case ids. */
-export const legacyQa = (v: ItemView) => v.qa.cases !== null || v.qa.caseAuthor !== null;
+/** An item on the old two-phase QA (Q4), as rules `legacy_qa`: recorded cases and test cases not approved. */
+export const legacyQa = (v: ItemView) => v.qa.cases !== null && v.docs?.[2].gate !== "approved";
 
 export const byCaseId = (cs: CaseResult[]) =>
   [...cs].sort((a, b) => a.case.localeCompare(b.case, "en", { numeric: true }));

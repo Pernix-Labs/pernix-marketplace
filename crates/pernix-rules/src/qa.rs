@@ -147,14 +147,11 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 at: st.at,
                 cases,
             });
-            // R10.4-R10.6: code -> rejection and cap; case only -> back to cases; env -> stays.
+            // R10.4-R10.6: code -> rejection and cap; env -> stays. Q4: a legacy fail:case keeps
+            // phase execution, since its cases can no longer be re-recorded or re-reviewed.
             if code {
                 qa.rejections = qa.rejections.saturating_add(1);
                 qa.held_since = held(qa.rejections, qa.overrides, st.at).or(qa.held_since);
-            } else if case && legacy {
-                qa.phase = QaPhase::Cases;
-                qa.case_review = None;
-                qa.case_reviews = Vec::new();
             }
             st.push(item, Op::QaRun { index });
             // R5.4: the test cases go back for a new version; the approval moves to history.

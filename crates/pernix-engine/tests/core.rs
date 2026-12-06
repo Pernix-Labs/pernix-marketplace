@@ -647,8 +647,8 @@ fn merged_deleted_draft_events_reach_author_only() {
 }
 
 /// R5.1, R7.1: a test-cases upload carries the ids parsed from the staged bytes; bad grammar
-/// is refused with its line before the rules run, a client value is overwritten, and a
-/// replay after the bytes were taken still replays.
+/// is refused with its line before the rules run, a client value is overwritten, a replay
+/// after the bytes were taken still replays, and a new key on missing bytes is refused.
 #[test]
 fn test_cases_upload_parses_staged_ids() {
     let env = Env::new();
@@ -682,7 +682,10 @@ fn test_cases_upload_parses_staged_ids() {
         serde_json::json!(["TC1", "TC2"]),
         "{v}"
     );
-    human(&mut core, id, "u2", cmd).unwrap();
+    human(&mut core, id, "u2", cmd.clone()).unwrap();
+    // The same taken bytes under a new key are the attachment refusal, not a grammar one.
+    let e = human(&mut core, id, "u3", cmd).unwrap_err();
+    assert!(matches!(e, CoreError::BadRequest("attachment")), "{e:?}");
 }
 
 #[test]

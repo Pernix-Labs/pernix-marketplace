@@ -94,6 +94,8 @@ test("QaCard cases phase: author, reviewer, case verdict, no run", () => {
     qa: {
       ...base.qa,
       phase: "cases",
+      // Legacy as rules `legacy_qa`: recorded cases, test cases not approved (Q4).
+      cases: "at_qacases01",
       caseAuthor: CODEX,
       caseReviewer: "human",
       caseVerdict: "pass",

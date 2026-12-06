@@ -2302,7 +2302,8 @@ fn dag_model(d: DagDto<'_>) -> R<Dag> {
     })
 }
 
-/// Keys omitted when default; `docs` absent iff `Item.docs == None`.
+/// Keys omitted when default; `docs` absent iff `Item.docs == None`, or a Task's slot is
+/// default (a migrated One-Off stored none, so its bytes stay stable).
 #[derive(Serialize, Deserialize)]
 #[serde(
     rename_all = "camelCase",
@@ -2451,7 +2452,11 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
         })
     })?;
     let x = StateDto {
-        docs: item.docs.as_deref().map(|d| docs_dto(d, item.ty)),
+        docs: item
+            .docs
+            .as_deref()
+            .filter(|d| item.ty != ItemType::Task || **d != <[DocState; 4]>::default())
+            .map(|d| docs_dto(d, item.ty)),
         review,
         qa,
         pr,
@@ -2468,6 +2473,10 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
 pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable) -> R<()> {
     let x: StateDto<'_> = parse(bytes)?;
     item.docs = opt(x.docs, |d| docs_model(d, item.ty))?.map(Box::new);
+    // R3.1: every Task holds its test-cases slot, a migrated One-Off too.
+    if item.ty == ItemType::Task {
+        item.docs.get_or_insert_default();
+    }
     let r = &mut item.review;
     (r.rejections, r.overrides, r.held_since, r.last_reviewed) = match x.review {
         None => (0, 0, None, None),
