@@ -1942,7 +1942,7 @@ mod tests {
     /// `unverifiable`), outcome (`in_progress`, `outcome_unknown`, `finished_unverified`,
     /// `succeeded`, `failed`).
     #[test]
-    fn orca_worker_states_known() {
+    fn worker_states_classified() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../tests/fixtures/orca/1.4.259/orchestration.workerList.json"
