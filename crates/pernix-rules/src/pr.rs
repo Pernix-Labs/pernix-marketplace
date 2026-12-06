@@ -51,7 +51,7 @@ pub fn check<B: Board>(
         });
     }
     if let C::RecordCleanup { fates } = kind {
-        // Report-only items reach Done without a PR, so cleanup needs no PR state (T15).
+        // Spikes reach Done without a PR, so cleanup needs no PR state (T15).
         // Same "done" as T14/T15 reads. R12.5: fates are append-only, so only records
         // without one take a fate (a re-entered PR adds records after an earlier cleanup).
         if cleanup_done(item) {
