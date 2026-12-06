@@ -277,6 +277,10 @@ pub fn run(
         .as_deref()
         .and_then(|h| h.to_str())
         .unwrap_or_default();
+    let base = plan
+        .base_branch
+        .as_deref()
+        .map(|b| remote_base(env, &plan.repo_path, b, err));
     let w = WorkerStart {
         agent: &plan.agent,
         model: plan.worker_model.as_deref(),
@@ -284,7 +288,7 @@ pub fn run(
         from,
         repo_path: &plan.repo_path,
         placement: plan.placement,
-        base_branch: plan.base_branch.as_deref(),
+        base_branch: base.as_deref(),
         name: &plan.name,
         task_title: &plan.task_title,
         spec_file: &spec,
@@ -405,6 +409,53 @@ pub fn run(
         }
     }
 }
+
+/// Fetches `origin <branch>` in `repo` and returns `origin/<branch>`, so the item's worktree
+/// starts at the remote head, never a stale local branch (assignee-start R4.4). A failed fetch
+/// keeps the local branch and says so.
+fn remote_base(env: &Env, repo: &str, branch: &str, err: &mut dyn Write) -> String {
+    use std::ffi::OsStr;
+    let sock = std::env::var_os("SSH_AUTH_SOCK");
+    let args = ["-C", repo, "fetch", "--quiet", "origin", branch].map(OsStr::new);
+    let mut add = vec![("GIT_TERMINAL_PROMPT", OsStr::new("0"))];
+    if let Some(s) = &sock {
+        add.push(("SSH_AUTH_SOCK", s.as_os_str()));
+    }
+    let git =
+        |args: &[&OsStr]| crate::spawn::run(crate::spawn::Prog::Git, args, &add, FETCH_KILL, env);
+    let why = match git(&args) {
+        Ok(o) if o.status.success() => {
+            // Local commits the remote base leaves out: say so, the start still goes on.
+            let range = format!("origin/{branch}..{branch}");
+            let count = ["-C", repo, "rev-list", "--count", &range].map(OsStr::new);
+            let ahead = git(&count).ok().filter(|o| o.status.success());
+            let n = ahead.and_then(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .trim()
+                    .parse::<u32>()
+                    .ok()
+            });
+            if let Some(n @ 1..) = n {
+                let _ = writeln!(
+                    err,
+                    "local {branch} has {n} commit(s) not on origin/{branch}: the worktree starts at origin/{branch} without them"
+                );
+            }
+            return format!("origin/{branch}");
+        }
+        Ok(o) => String::from_utf8_lossy(o.stderr.trim_ascii()).into_owned(),
+        Err(e) => e.to_string(),
+    };
+    let _ = writeln!(
+        err,
+        "git fetch origin {branch} failed ({}): basing the worktree on local {branch}",
+        scrub(&why)
+    );
+    branch.to_owned()
+}
+
+/// Kill bound of the base fetch.
+const FETCH_KILL: Duration = Duration::from_secs(60);
 
 /// Kill bound: 150 s (D4); fake builds take `PERNIX_TEST_KILL_MS` for the timeout test.
 fn kill_after(env: &Env) -> Duration {

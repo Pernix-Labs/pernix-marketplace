@@ -4,8 +4,8 @@
 //! Commands: RecordBranch, RecordPush, EndAssignment, Pause, Resume, RecordDispatch, RecordPr.
 
 use pernix_model::{
-    Action, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci, CommandKind, EndReason, Item, Op,
-    Pause, Role, RuleError, Status,
+    Action, ActorRef, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci, CommandKind, EndReason,
+    Item, Op, Pause, Role, RuleError, Status,
     text::{check_body, check_branch, check_reason, check_worktree_path},
 };
 
@@ -50,7 +50,9 @@ pub fn check<B: Board>(
             action,
         });
     }
-    let i = open_assignment(item).ok_or(RuleError::NoOpenAssignment { action })?;
+    let i = open_assignment(item)
+        .or_else(|| system_dropped(item, kind, by))
+        .ok_or(RuleError::NoOpenAssignment { action })?;
     let paused = item.assignments.get(i).is_some_and(|r| r.pause.is_some());
     match kind {
         C::RecordBranch { branch } => {
@@ -73,6 +75,39 @@ pub fn check<B: Board>(
         _ => {}
     }
     Ok(Plan(i))
+}
+
+/// R2-7: the last record, when the system ended it `dropped` (terminal gone) and FM now ends
+/// it `done`: the foreman's end corrects the reason instead of being refused.
+fn system_dropped(item: &Item, kind: &CommandKind, by: &By<'_>) -> Option<usize> {
+    let done = matches!(
+        kind,
+        CommandKind::EndAssignment {
+            reason: EndReason::Done,
+            ..
+        }
+    );
+    if !done || !by.roles.contains(Role::FM) {
+        return None;
+    }
+    let i = item.assignments.len().checked_sub(1)?;
+    let dropped = item
+        .assignments
+        .get(i)?
+        .end
+        .as_ref()
+        .is_some_and(|e| e.reason == EndReason::Dropped);
+    let index = u16::try_from(i).ok()?;
+    let by_system = item
+        .history
+        .as_slice()
+        .iter()
+        .rev()
+        .find_map(|e| match e.op {
+            Op::AssignmentEnded { index: n, .. } if n == index => Some(e.actor == ActorRef::System),
+            _ => None,
+        });
+    (dropped && by_system == Some(true)).then_some(i)
 }
 
 /// The open record a `RecordDispatch` supersedes, if any.
@@ -213,7 +248,8 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         }
         CommandKind::EndAssignment { reason, cause } => {
             rec.end = Some(AssignmentEnd {
-                at: st.at,
+                // The foreman's correction of a system `dropped` end keeps when it ended (R2-7).
+                at: rec.end.as_ref().map_or(st.at, |e| e.at),
                 reason,
                 cause: cause.filter(|_| reason == EndReason::Failed),
             });

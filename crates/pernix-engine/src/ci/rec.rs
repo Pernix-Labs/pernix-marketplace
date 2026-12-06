@@ -6,7 +6,7 @@ use pernix_model::wire::CiRecState;
 use pernix_model::{Ci, CommandKind, GitSha, ItemId, Millis, PrState};
 
 use super::github_slug;
-use super::map::{AggCtx, Ask, Decision, Obs, decide, parse};
+use super::map::{AggCtx, Ask, Decision, Obs, conflict_change, decide, parse};
 use super::port::Fail;
 use crate::sched::SlotIx;
 
@@ -163,6 +163,22 @@ impl Recorder {
             }
         }
         self.plan();
+    }
+
+    /// Live polls `pick` selects are due now: an on-demand read (`repo sync`, PF26; an approval
+    /// refused for CI not green, R2-12). Returns how many.
+    pub fn poke(&mut self, now: Millis, pick: impl Fn(ItemId, &Target) -> bool) -> u32 {
+        let mut n = 0;
+        for (id, p) in &mut self.polls {
+            if p.live() && pick(*id, &p.t) {
+                p.due = p.due.min(now);
+                n += 1;
+            }
+        }
+        if n > 0 {
+            self.plan();
+        }
+        n
     }
 
     /// Roots changed: a remote may now be GitHub.
@@ -344,6 +360,14 @@ impl Recorder {
                         now,
                         zero_since: p.zero_since.unwrap_or(now),
                     };
+                    if let Some(kind) = conflict_change(pr, obs) {
+                        let d = Decision::Record {
+                            kind,
+                            running: false,
+                            mismatch: false,
+                        };
+                        out.push((ask.id, d));
+                    }
                     let d = decide(pr, ask.head, obs, &cx);
                     let wait = match &d {
                         Decision::Stop | Decision::Merged { .. } => {

@@ -882,6 +882,36 @@ impl Core {
         r
     }
 
+    /// R2-7 (model-rules R12.5): a `done` end over an ended `dropped` record is the foreman's
+    /// correction, allowed only when Orca reported the record's dispatch `succeeded`. A real
+    /// drop stays ended: refused like any end without an open record.
+    fn correction_gate(
+        &self,
+        item: &Item,
+        kind: &pernix_model::CommandKind,
+    ) -> Result<(), CoreError> {
+        let pernix_model::CommandKind::EndAssignment {
+            reason: pernix_model::EndReason::Done,
+            ..
+        } = kind
+        else {
+            return Ok(());
+        };
+        let refuse = item.assignments.iter().all(|r| r.end.is_some())
+            && item.assignments.last().is_some_and(|r| {
+                r.end
+                    .as_ref()
+                    .is_some_and(|e| e.reason == pernix_model::EndReason::Dropped)
+                    && !self.live.succeeded(&r.dispatch)
+            });
+        if refuse {
+            return Err(CoreError::Rule(RuleError::NoOpenAssignment {
+                action: pernix_model::Action::EndAssignment,
+            }));
+        }
+        Ok(())
+    }
+
     fn start_gate(
         &mut self,
         id: ItemId,
@@ -1068,6 +1098,7 @@ impl Core {
         }
         let (slot, mut item) = self.load(id)?;
         self.tasks_gate(&item, &cmd.kind)?;
+        self.correction_gate(&item, &cmd.kind)?;
         let now = self.cfg.clock.now();
         let before = item.history.len();
         let attached = item.attachments.len();
@@ -1097,6 +1128,17 @@ impl Core {
                 }
             }
         }
+        // R2-12: an approval refused for CI not green reads CI now, so a stale pending clears.
+        if let Err(RuleError::Preconditions(r)) = &result
+            && r.primary == pernix_model::PreFailure::CiNotGreen
+            && matches!(
+                cmd.kind,
+                pernix_model::CommandKind::RecordVerdict { .. }
+                    | pernix_model::CommandKind::GrantMerge
+            )
+        {
+            self.ci.poke(now, |i, _| i == id);
+        }
         let applied = result.map_err(CoreError::Rule)?;
         if applied.replayed {
             let range = usize::try_from(applied.first_seq.saturating_sub(1)).unwrap_or(0)
@@ -1110,6 +1152,16 @@ impl Core {
             .repo
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
+        // R2-10: a round opened after a rebase starts at the merge-base, not the old head.
+        let opened = item.history.as_slice()[before..]
+            .iter()
+            .any(|e| matches!(e.op, pernix_model::history::Op::ReviewOpened { .. }));
+        if opened
+            && let Some(r) = item.review.rounds.last_mut()
+            && let Some(from) = r.from
+        {
+            r.from = Some(repo.review_base(from, r.to));
+        }
         // New attachments must declare what the upload checks saw (R9.1, R9.2).
         for a in &item.attachments[attached..] {
             match repo.staged(&a.hash).map_err(save_error)? {
@@ -2884,7 +2936,7 @@ impl Core {
             }
         }
         // A gone terminal ends its record (assignee-start R6.6 as amended, E9).
-        for (id, d, reason) in liveness::gone_ends(&self.live, &self.open, p) {
+        for (id, d, reason) in liveness::gone_ends(&self.live, &self.open) {
             let cmd = Command {
                 key: liveness::end_key(id, &d),
                 kind: pernix_model::CommandKind::EndAssignment {
@@ -3139,6 +3191,12 @@ impl Core {
     /// The `pernix-ci` lane is gone: no more rounds, status shows bad-output with no next.
     pub fn ci_off(&mut self) {
         self.ci.off();
+    }
+
+    /// `repo sync` (PF26): every PR/CI poll of slot `ix` is due now; how many.
+    pub fn ci_read_now(&mut self, ix: SlotIx) -> u32 {
+        let now = self.cfg.clock.now();
+        self.ci.poke(now, |_, t| t.slot == ix)
     }
 
     /// Recorder status of slot `ix`; `None` when it has no eligible item (R5.2).

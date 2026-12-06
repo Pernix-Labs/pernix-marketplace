@@ -127,7 +127,7 @@ export function NeedsPage() {
     if (!ok.length) return setNote(null);
     const n: Note = {
       tone: "success",
-      text: `${merges(ok.length)} approved. The foreman merges when checks are green.`,
+      text: `${merges(ok.length)} approved. The foreman merges: checks are green.`,
     };
     n.undo = undoable(ok, () => setNote((c) => (c === n ? null : c)));
     setNote(n);
@@ -330,7 +330,7 @@ export function NeedsPage() {
       {mod && confirming && (
         <mod.Confirm
           title={`Approve ${merges(chosen.length)}?`}
-          body="The foreman merges each PR once its checks are green."
+          body="The foreman merges each PR: its checks are green."
           confirm={`Approve ${merges(chosen.length)}`}
           busyLabel="Approving…"
           tone="primary"

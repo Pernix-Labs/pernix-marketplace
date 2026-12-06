@@ -112,7 +112,7 @@ test("10 Confirm: names the count and rows; Cancel sends nothing (D10)", async (
   await approve(page).click();
   const d = dialog(page);
   await expect(d).toContainText("Approve 2 merges?");
-  await expect(d).toContainText("The foreman merges each PR once its checks are green.");
+  await expect(d).toContainText("The foreman merges each PR: its checks are green.");
   await expect(d.locator(".px-needs__picked li")).toHaveText([
     `${M1} Fix CI cache key on Windows`,
     `${M3} Copy install.sh with the per-marketplace ledger`,
@@ -134,7 +134,7 @@ test("10 Approved + Undo: one grant per item with its own key, Undo revokes them
   await tap(page, `Select ${M2}`);
   await confirm(page, 2);
   await expect(toast(page)).toContainText(
-    "2 merges approved. The foreman merges when checks are green.",
+    "2 merges approved. The foreman merges: checks are green.",
   );
   const grants = sent(fake, "grant-merge");
   expect(grants.map((c) => c.item).sort()).toEqual([M1, M3].sort());
