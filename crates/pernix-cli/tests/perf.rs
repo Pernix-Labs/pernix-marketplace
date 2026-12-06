@@ -426,6 +426,7 @@ fn watch_idle_cpu_rss_latency_and_replay() {
 }
 
 /// An agent creates an undeclared Task: declaring QA at create is H or FM only (R4.2).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 async fn agent_task(c: &common::support::Client, key: &str, title: &str) -> String {
     let mut body = common::support::world::new_item("task", title);
     body["needsQa"] = Value::Null;
