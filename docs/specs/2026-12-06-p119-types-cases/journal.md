@@ -158,3 +158,5 @@ run: run_45cb1f4cf6ab
 - 2026-12-06T18:42:56Z note — P2 independent review: no blocker; should-fix legacy fail:case strands item (qa.rs:154); nits DocsTab empty kinds crash, reports legacyQa, migrated Task docs None, P1 Task own [] auto approve, case_ids missing-staging error. Fix worker after coord 14 verify.
 - 2026-12-06T19:03:34Z verdict — coord 14 APPROVE
 - 2026-12-06T19:03:38Z note — coord 14 approved; P2 review-fix worker task_f179e561cf7b ctx_a88737e91c9e
+- 2026-12-06T19:24:59Z note — P2 review fixes e529f300 (legacy fail:case keeps execution); follow-up ctx_422e4d5c85c7 for legacy re-entry to QA phase (transition.rs:620)
+- 2026-12-06T19:31:06Z note — P2 PR #89 opened at adca79d6, Build 47691904319
