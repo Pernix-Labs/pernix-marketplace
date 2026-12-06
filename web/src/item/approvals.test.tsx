@@ -529,3 +529,48 @@ describe("sends", () => {
     expect(H.sent[2].key).not.toBe(H.sent[0].key);
   });
 });
+
+/** First element under `n` whose component function is named `name`. */
+function byName(n: unknown, name: string): VNode<Record<string, unknown>> | null {
+  if (!n || typeof n !== "object") return null;
+  const node = n as VNode<{ children?: unknown }>;
+  if (typeof node.type === "function" && node.type.name === name)
+    return node as VNode<Record<string, unknown>>;
+  for (const c of toChildArray(node.props?.children as never)) {
+    const hit = byName(c, name);
+    if (hit) return hit;
+  }
+  return null;
+}
+/** Renders the element `name` found in the Details panel one level down. */
+function expand(view: ItemView, name: string) {
+  const el = byName(Details({ view, system: null }), name);
+  if (!el) throw new Error(`${name} not rendered`);
+  return (el.type as (p: unknown) => VNode)(el.props);
+}
+
+describe("Task QA and Spike acceptance (P119 R4.6, DQ2)", () => {
+  test("Task QA radio: No QA sends declare-qa needs false", async () => {
+    H.reply = ok(null);
+    const radio = expand(v({ type: "task", status: "planned" }), "Qa") as VNode<{
+      onChange(k: string): void;
+    }>;
+    radio.props.onChange("no");
+    await vi.waitFor(() => expect(H.sent).toHaveLength(1));
+    expect(H.sent[0].body).toEqual({ kind: "declare-qa", needs: false });
+  });
+  test("Spike Accept button sends accept-spike with the no-follow-up reason", async () => {
+    H.reply = ok(null);
+    const view = v({
+      type: "spike",
+      status: "in-progress",
+      skips: ["code-review", "qa", "pr"],
+      spike: { report: "at_0123456789", accepted: null },
+    });
+    H.next = [" nothing to build "];
+    const div = expand(view, "Accept");
+    (find(div, Button) as unknown as VNode<{ onClick(): void }>).props.onClick();
+    await vi.waitFor(() => expect(H.sent).toHaveLength(1));
+    expect(H.sent[0].body).toEqual({ kind: "accept-spike", noFollowUp: "nothing to build" });
+  });
+});

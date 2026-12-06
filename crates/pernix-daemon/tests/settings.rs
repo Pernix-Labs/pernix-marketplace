@@ -142,6 +142,7 @@ fn pr_ready(c: &mut Core, k: &str, own: Option<bool>) -> ItemId {
         deps: None,
         skips: None,
         skips_reason: None,
+        needs_qa: None,
     };
     let key = |s: &str| format!("{k}-{s}");
     let id = c
@@ -455,6 +456,7 @@ fn doc_pending(c: &mut Core, k: &str, own: Option<DocSet>) -> ItemId {
         deps: None,
         skips: None,
         skips_reason: None,
+        needs_qa: None,
     };
     let key = |s: &str| format!("{k}-{s}");
     let id = c

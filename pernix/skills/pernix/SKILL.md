@@ -43,7 +43,7 @@ An item id is `it_` plus 10 hex characters.
 A Spike is research that ends in a report: it goes Planned -> In Progress -> Done with no branch, PR, Code Review or QA.
 
 - Assignee: write the report as a local file, then `pernix spike report <id> <file>`. A new report replaces the current one and voids its acceptance.
-- Foreman or human: `pernix spike accept <id>` once a follow-up item links back (`pernix item create ... --relates-to <spike id>`), or `pernix spike accept <id> --no-follow-up "<reason>"` when there is nothing to follow up.
+- Foreman or human: `pernix spike accept <id>` once a follow-up item links back (`pernix item create --type <spec|task|spike> --title <title> --project <key> --repo <key> --description-file <file> --relates-to <spike id>`), or `pernix spike accept <id> --no-follow-up "<reason>"` when there is nothing to follow up.
 - Done needs the report, its acceptance, the follow-up or its reason, the cleanup and the ended assignment.
 
 ## Docs

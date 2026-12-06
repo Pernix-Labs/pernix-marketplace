@@ -152,7 +152,7 @@ async fn two_daemons_one_remote() {
     assert_eq!(r["ownLogins"], json!(["bob"]));
     until_opened(&hb, REPO).await;
     // A writes and pushes.
-    let x = create(&ha, "c1", "one-off", "Shared").await;
+    let x = create(&ha, "c1", "spec", "Shared").await;
     ok(&cmd(
         &ha,
         &x,
@@ -286,7 +286,7 @@ async fn two_daemons_one_remote() {
     assert!(!s.to_string().contains(&*open), "open token in status");
 
     // B commits its own write but policy forbids the push: `local-commits-only`.
-    create(&hb, "b1", "one-off", "Bob's").await;
+    create(&hb, "b1", "task", "Bob's").await;
     sync_now(&db, &hb).await;
     let mut state = Value::Null;
     until("B committed", async || {
@@ -387,7 +387,7 @@ async fn push_fetch_and_open_failures() {
     ok(&h
         .post_json("/api/repos/push-policy", &json!({"repo": REPO, "on": true}))
         .await);
-    create(&h, "c1", "one-off", "Refused").await;
+    create(&h, "c1", "task", "Refused").await;
     let mut s = Value::Null;
     until("failure states", async || {
         sync_now(&d, &h).await;

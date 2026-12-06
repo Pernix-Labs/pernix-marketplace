@@ -1328,8 +1328,10 @@ export const ASSIGN = {
   human: itemFor("in-progress", {
     id: "it_a55e000008",
     title: "Run the repo add on the other machine",
+    type: "spike",
     assignee: "human",
     skips: ["code-review", "qa", "pr"],
+    spike: { report: null, accepted: null },
   }),
   done: { ...running("it_a55e000009", "working"), status: "done", writable: true },
   pushed: {

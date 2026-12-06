@@ -290,8 +290,8 @@ fn actors_per_command() {
     );
 }
 
-/// Auto Approve is Spec only (R2.1): `SpecOnly` on a One-Off for every actor, before the H-only
-/// rule (DD1). Auto Merge on a One-Off is H-only, as for a Spec (R9.3).
+/// Auto Approve is Spec only (R2.1): `SpecOnly` on a Task for every actor, before the H-only
+/// rule (DD1). Auto Merge on a Task is H-only, as for a Spec (R9.3).
 #[test]
 fn one_off_has_no_auto_approve() {
     for (role, actor) in role_pool() {

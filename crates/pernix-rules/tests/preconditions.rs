@@ -1289,7 +1289,7 @@ fn t7_spec_needs_dag_complete() {
         Pre::DagComplete,
         incomplete(0, 0),
     );
-    // One-Off: not checked.
+    // Task: not checked.
     let mut i = one(Status::InProgress);
     i.head = None;
     match apply(&mut i, cmd("k1", mv(to)), &as_(), &ctx(&b)) {

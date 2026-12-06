@@ -147,7 +147,7 @@ fn world(s: &Scratch, pr: bool) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemI
     let mut ids = Vec::with_capacity(ITEMS);
     for i in 0..ITEMS {
         let c = CreateItem {
-            ty: ItemType::OneOff,
+            ty: ItemType::Task,
             status: Status::Draft,
             title: format!("Item {i}: board fixture").into(),
             description: "lorem ipsum dolor sit amet ".repeat(5 + i % 40).into(),
@@ -163,6 +163,7 @@ fn world(s: &Scratch, pr: bool) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemI
             deps: None,
             skips: None,
             skips_reason: None,
+            needs_qa: None,
         };
         let key = parse_idem_key(&format!("c{i}")).expect("key");
         let id = core
@@ -194,6 +195,10 @@ fn to_pr(core: &mut Core, id: ItemId) {
         (
             false,
             serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
+        ),
+        (
+            false,
+            serde_json::json!({"kind": "declare-qa", "needs": false}),
         ),
         (
             false,
@@ -623,6 +628,7 @@ fn unchanged_orca_steps_and_healthz_allocate_nothing() {
         "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/a2",
         "actor": actor("a2")}}});
     let steps = [
+        serde_json::json!({"kind": "declare-qa", "needs": true}),
         serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         mv("planned"),
         start,

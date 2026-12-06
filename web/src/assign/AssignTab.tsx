@@ -26,7 +26,6 @@ import {
 import { MatrixPickers } from "./Pickers";
 
 const SAVE_FAILED = "Couldn't save. Try again.";
-const ALL_SKIPPED = ["code-review", "qa", "pr"] as const;
 
 const savedOf = (v: ItemView): Saved => ({
   agent: v.agent ?? "",
@@ -100,7 +99,6 @@ export function AssignTab(props: PartProps) {
   const oa = openAssignment(v);
   const open = list.find((x) => x.a === oa);
   const human = v.assignee === "human";
-  const allSkipped = ALL_SKIPPED.every((s) => v.skips.includes(s));
   return (
     <section class="px-assign" aria-label="Assignments">
       {human && (
@@ -111,7 +109,8 @@ export function AssignTab(props: PartProps) {
           )}
           <p class="px-assign__body">
             No agent starts this item while you hold it. Steps that need your machine stay with you.
-            {allSkipped && " Skips Code Review, QA and PR, so Move to Done closes it."}
+            {v.type === "spike" &&
+              " Done needs the Spike report accepted and a follow-up or a no-follow-up reason."}
           </p>
         </Panel>
       )}

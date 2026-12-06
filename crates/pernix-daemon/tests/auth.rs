@@ -79,7 +79,7 @@ async fn cli_token_host_origin_and_headers() {
     assert_eq!(r.status, 421);
 
     // Origin on mutations: absent or same origin, else 403 `bad-origin`.
-    let id = create(&h, "c1", "one-off", "Origin").await;
+    let id = create(&h, "c1", "task", "Origin").await;
     let title = json!({"kind": "edit-title", "title": "T2"});
     for (origin, status) in [
         (Some(format!("http://127.0.0.1:{port}")), 200),
@@ -229,7 +229,7 @@ async fn human_cli_revokes_every_session() {
         assert_eq!(err(&r, 401)["detail"]["auth"], "session-ended");
     }
     // An open stream of a revoked session gets no further event.
-    create(&d.cli(), "c1", "one-off", "After revoke").await;
+    create(&d.cli(), "c1", "task", "After revoke").await;
     assert_eq!(sse.event(SHORT).await, None, "revoked stream still open");
     d.stop();
 }

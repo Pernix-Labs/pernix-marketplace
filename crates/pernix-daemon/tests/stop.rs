@@ -73,7 +73,7 @@ async fn stop_with_token_drains_and_commits() {
     d.procs = Some(support::outside_peer());
     d.start();
     let c = d.cli();
-    create(&c, "k1", "one-off", "Before stop").await;
+    create(&c, "k1", "task", "Before stop").await;
     let pernix = |d: &Daemon| {
         let out = d
             .scratch

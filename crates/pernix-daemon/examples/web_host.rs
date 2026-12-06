@@ -1,5 +1,5 @@
 //! Smoke host for `web/e2e-daemon` (embed-web C12): the production `pernix_api::start` with the
-//! real embedded web table over scratch state, fake Orca, one repo and one seeded One-Off item.
+//! real embedded web table over scratch state, fake Orca, one repo and one seeded Task item.
 //! CLI peers classify `Human` through the test `outside_peer` seam, so the real `pernix open`
 //! can mint. Prints one JSON line `{"ui","data","item"}`, then runs until stdin closes or 15 min.
 //! An optional first argument seeds the entropy, so a second host mints different sessions.
@@ -32,7 +32,7 @@ fn main() {
     let item = rt.block_on(world::create(
         &world::human(&d, &session),
         "web-host",
-        "one-off",
+        "task",
         "Smoke item",
     ));
     let line = serde_json::json!({

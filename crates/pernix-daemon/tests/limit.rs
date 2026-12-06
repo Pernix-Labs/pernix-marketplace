@@ -87,9 +87,9 @@ async fn limit_route_read_set_actors() {
     assert_eq!(limit(&ag).await, json!({"count": 0, "limit": 4}));
 }
 
-/// Planned one-off with a matrix agent and model.
+/// Planned Task with a matrix agent and model.
 async fn planned(h: &Client, title: &str) -> String {
-    let id = create(h, &format!("c-{title}"), "one-off", title).await;
+    let id = create(h, &format!("c-{title}"), "task", title).await;
     let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
     ok(&cmd(h, &id, &format!("am-{title}"), &am).await);
     ok(&cmd(h, &id, &format!("pl-{title}"), &mv("planned")).await);

@@ -43,36 +43,12 @@ fn remote_pernix(d: &Daemon, bare: &Path) -> Option<String> {
 }
 
 /// Drives a new item to Done: the store seals it (P3 R12.3).
-async fn sealed_item(h: &support::Client) -> String {
-    let id = create(h, "c1", "one-off", "Sealed").await;
-    for (k, body) in [
-        (
-            "s1",
-            json!({"kind": "set-skips", "skips": ["code-review", "qa", "pr"], "reason": "r"}),
-        ),
-        (
-            "s2",
-            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
-        ),
-        ("s3", mv("planned")),
-        (
-            "s4",
-            json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
-            "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/b",
-            "actor": actor(A)}}}),
-        ),
-        (
-            "s5",
-            json!({"kind": "end-assignment", "reason": "done", "cause": null}),
-        ),
-        (
-            "s6",
-            json!({"kind": "record-cleanup", "fates": ["removed"]}),
-        ),
-        ("s7", mv("done")),
-    ] {
-        ok(&cmd(h, &id, k, &body).await);
-    }
+async fn sealed_item(d: &support::Daemon, h: &support::Client) -> String {
+    let id = create(h, "c1", "spike", "Sealed").await;
+    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
+    ok(&cmd(h, &id, "s2", &am).await);
+    ok(&cmd(h, &id, "s3", &mv("planned")).await);
+    spike_to_done(d, h, &id, A, "s").await;
     id
 }
 
@@ -138,7 +114,7 @@ async fn tampered_show_restore_and_path() {
     ok(&h
         .post_json("/api/repos/push-policy", &json!({"repo": REPO, "on": true}))
         .await);
-    let id = sealed_item(&h).await;
+    let id = sealed_item(&d, &h).await;
 
     // Item path: absolute item dir holding `item.md` and `seal` (R4.10).
     let dir = path_of(&h, &id).await;

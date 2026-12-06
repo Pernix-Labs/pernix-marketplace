@@ -241,7 +241,7 @@ test("You hold this item: card with logins and body, no Start card", async ({
   const held = card(page, "You hold this item");
   await expect(held).toContainText("octo");
   await expect(held).toContainText(
-    "No agent starts this item while you hold it. Steps that need your machine stay with you. Skips Code Review, QA and PR, so Move to Done closes it.",
+    "No agent starts this item while you hold it. Steps that need your machine stay with you. Done needs the Spike report accepted and a follow-up or a no-follow-up reason.",
   );
   await expect(card(page, "Start")).toHaveCount(0);
   await expect(action(page, "Start")).toHaveCount(0);

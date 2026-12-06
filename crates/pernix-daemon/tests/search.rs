@@ -209,7 +209,7 @@ async fn route_search_and_merged_description() {
     support::world::until_opened(&hb, REPO).await;
 
     // Route: query filters, refusals, any authenticated actor.
-    let x = create(&ha, "c1", "one-off", "Shared").await;
+    let x = create(&ha, "c1", "task", "Shared").await;
     let edit = |t: &str| json!({"kind": "edit-description", "description": t});
     ok(&cmd(&ha, &x, "d1", &edit("first BANANA text")).await);
     assert_eq!(search(&ha, "banana").await, [json!(x)]);

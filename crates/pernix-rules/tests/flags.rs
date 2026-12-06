@@ -108,7 +108,7 @@ fn blocked_dependency_only_on_next_gated_move() {
     assert!(blocked_by(Specifying, InProgress, Until::Implement, 50).is_some());
     assert_eq!(blocked_by(Specifying, InProgress, Until::Merge, 50), None);
     assert!(blocked_by(Pr, InProgress, Until::Merge, 50).is_some());
-    // One-Off T5 checks implement edges at start.
+    // Task T5 checks implement edges at start.
     let mut item = fixture(ItemType::Task, Planned);
     item.deps.push(edge(2, Until::Implement, 50));
     let mut board = VecBoard::of(&[&item]);
@@ -176,7 +176,7 @@ fn merge_permission_waits_on_human() {
     item.pr.as_mut().unwrap().permission = None;
     let want = Some((FlagReason::MergePermission, Millis(61)));
     assert_eq!(get(&item, FlagKind::WaitingHuman), want);
-    // Auto Merge on clears the wait for a One-Off as for a Spec (R9.2).
+    // Auto Merge on clears the wait for a Task as for a Spec (R9.2).
     item.auto_merge = Some(true);
     assert_eq!(get(&item, FlagKind::WaitingHuman), None);
     item.auto_merge = None;

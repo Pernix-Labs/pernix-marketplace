@@ -2288,19 +2288,19 @@ fn types_spike_qa_wire() {
     }
     assert!(serde_json::from_str::<ItemType>(r#""one-off""#).is_err());
 
-    let accept = SpikeAccept {
+    let accept = || SpikeAccept {
         by: ActorRef::Human,
         at: Millis(3),
         no_follow_up: Some(TRICKY.into()),
     };
-    has(&accept, &[r#""noFollowUp":"#]);
-    roundtrip!(SpikeAccept, accept.clone());
+    has(&accept(), &[r#""noFollowUp":"#]);
+    roundtrip!(SpikeAccept, accept());
     roundtrip!(SpikeState, SpikeState::default());
-    let spike = SpikeState {
+    let spike = || SpikeState {
         report: Some(att()),
-        accepted: Some(accept.clone()),
+        accepted: Some(accept()),
     };
-    roundtrip!(SpikeState, spike.clone());
+    roundtrip!(SpikeState, spike());
     roundtrip!(AttachmentKind, AttachmentKind::SpikeReport);
     assert_eq!(
         serde_json::to_value(AttachmentKind::SpikeReport).unwrap(),
@@ -2371,7 +2371,7 @@ fn types_spike_qa_wire() {
             to: false,
         },
         Op::SpikeReport(att()),
-        Op::SpikeAccepted(Box::new(accept)),
+        Op::SpikeAccepted(Box::new(accept())),
     ] {
         roundtrip!(Op, op);
     }
@@ -2423,7 +2423,7 @@ fn types_spike_qa_wire() {
     );
     let spiked = ItemView {
         ty: ItemType::Spike,
-        spike: Some(Cow::Owned(spike)),
+        spike: Some(Cow::Owned(spike())),
         ..v
     };
     has(&spiked, &[r#""spike":{"report":"#, r#""accepted":{"by":"#]);
