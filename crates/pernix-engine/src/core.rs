@@ -1110,6 +1110,16 @@ impl Core {
             .repo
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
+        // R2-10: a round opened after a rebase starts at the merge-base, not the old head.
+        let opened = item.history.as_slice()[before..]
+            .iter()
+            .any(|e| matches!(e.op, pernix_model::history::Op::ReviewOpened { .. }));
+        if opened
+            && let Some(r) = item.review.rounds.last_mut()
+            && let Some(from) = r.from
+        {
+            r.from = Some(repo.review_base(from, r.to));
+        }
         // New attachments must declare what the upload checks saw (R9.1, R9.2).
         for a in &item.attachments[attached..] {
             match repo.staged(&a.hash).map_err(save_error)? {

@@ -203,7 +203,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 
 #### Acceptance Criteria
 
-1. WHEN the item enters Code Review THEN a new round n SHALL open with reviewed SHA range from the last reviewed SHA (or branch base) to head.
+1. WHEN the item enters Code Review THEN a new round n SHALL open with reviewed SHA range from the last reviewed SHA (or branch base) to head; WHEN the last reviewed SHA is no ancestor of head (a rebase) THEN the range SHALL start at the merge-base of head with the default branch (`origin/HEAD`), read by the engine from local git; the last reviewed SHA stays when git cannot tell (amended 2026-12-06, v0.0.6 e2e R2-10). → `pernix-daemon/tests/reviews.rs::rebased_round_starts_at_merge_base`
 2. WHEN RV records the round report THEN it SHALL attach `review-<n>.md` with verdict `pass | changes-requested`, finding counts by severity, SHA range, reviewer agent, model, handle.
 3. IF a report is recorded for a round that already has one THEN rules SHALL reject with `ReportExists { round }`.
 4. WHEN T8 or T9 is attempted without a report for the current round THEN rules SHALL reject with `ReportMissing`.
