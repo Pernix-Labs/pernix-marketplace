@@ -158,7 +158,7 @@ test("missing doc: comes-after empty state with Open previous; Requirements has 
   expect(r).not.toContain("px-empty__action");
 });
 
-test("One-Off: no spec docs, link to Overview", () => {
+test("Task: no spec docs, link to Overview", () => {
   const h = tab({ ...item(ID), docs: null });
   expect(h).toContain("This item has no spec docs.");
   expect(h).toMatch(/href="\/items\/it_0123456789"[^>]*>Go to Overview/);

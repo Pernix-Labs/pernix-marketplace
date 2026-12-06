@@ -213,7 +213,7 @@ test.describe("item form", () => {
 
   test("Type radios change with arrow keys", async ({ fake, page }) => {
     await open(page, fake);
-    const oneOff = page.getByRole("radio", { name: "One-Off" });
+    const oneOff = page.getByRole("radio", { name: "Task" });
     const spec = page.getByRole("radio", { name: "Spec" });
     await oneOff.focus();
     await page.keyboard.press("ArrowRight");

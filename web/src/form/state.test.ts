@@ -50,10 +50,10 @@ describe("options (DS19)", () => {
 });
 
 describe("defaults", () => {
-  test("One-Off, empty text, all three auto approve, auto merge Use default", () => {
+  test("Task, empty text, all three auto approve, auto merge Use default", () => {
     const v = defaults(EMPTY, null, null, mixed);
     expect(v).toMatchObject({
-      type: "one-off",
+      type: "task",
       title: "",
       description: "",
       agent: "",
@@ -110,16 +110,16 @@ describe("createPlan", () => {
     expect(createPlan(values({ type: "spec", autoMerge: false })).autoMerge).toBe(false);
     expect(createPlan(values({ type: "spec", autoMerge: true })).autoMerge).toBe(true);
   });
-  test("One-Off Auto Merge: Use default omits the field, On and Off send it (R9.8)", () => {
+  test("Task Auto Merge: Use default omits the field, On and Off send it (R9.8)", () => {
     expect("autoMerge" in createPlan(values())).toBe(false);
     expect(createPlan(values({ autoMerge: false })).autoMerge).toBe(false);
     expect(createPlan(values({ autoMerge: true })).autoMerge).toBe(true);
   });
-  test("One-Off body: planned, no quote, empty -> null, no approvals, Auto Merge as set", () => {
+  test("Task body: planned, no quote, empty -> null, no approvals, Auto Merge as set", () => {
     const body = createPlan(values({ autoMerge: false }));
     expect(JSON.stringify(body)).toBe(
       JSON.stringify({
-        type: "one-off",
+        type: "task",
         status: "planned",
         title: "T",
         description: "D",
@@ -239,9 +239,9 @@ describe("Auto Approve tri-state edit", () => {
   });
 });
 
-describe("Auto Approve on a One-Off retyped to Spec", () => {
-  const oneOff = view({ type: "one-off", autoApprove: [], autoApproveSetting: undefined });
-  test("One-Off retyped to Spec starts Auto Approve at Use default", () => {
+describe("Auto Approve on a Task retyped to Spec", () => {
+  const oneOff = view({ type: "task", autoApprove: [], autoApproveSetting: undefined });
+  test("Task retyped to Spec starts Auto Approve at Use default", () => {
     expect(fromView(oneOff).autoApprove).toBeNull();
     const v = { ...fromView(oneOff), type: "spec" as const };
     expect(diff(v, oneOff).map((d) => d.cmd)).toEqual([{ kind: "edit-type", type: "spec" }]);
@@ -272,6 +272,7 @@ describe("fromView / equal", () => {
       reason: "",
       autoApprove: ["requirements", "design"],
       autoMerge: false,
+      needsQa: null,
       relatesTo: ["item-0"],
     });
     expect(diff(v, view())).toEqual([]);
@@ -288,7 +289,7 @@ describe("fromView / equal", () => {
   });
 });
 
-describe.each(["spec", "one-off"] as const)("Auto Merge tri-state edit, %s (R9.8)", (type) => {
+describe.each(["spec", "task"] as const)("Auto Merge tri-state edit, %s (R9.8)", (type) => {
   const set = (own: boolean | null) =>
     view({ type, autoMerge: own ?? true, autoMergeSetting: { own, default: true } });
   test("fromView takes the item's own value, not the resolved one", () => {
@@ -312,8 +313,8 @@ describe.each(["spec", "one-off"] as const)("Auto Merge tri-state edit, %s (R9.8
 
 describe("Auto Merge across a retype keeps the value (R9.5)", () => {
   for (const [from, to] of [
-    ["one-off", "spec"],
-    ["spec", "one-off"],
+    ["task", "spec"],
+    ["spec", "task"],
   ] as const)
     test(`${from} -> ${to}: retype alone sends only edit-type; a change also sends set-auto-merge`, () => {
       const base = view({
@@ -363,10 +364,10 @@ describe("diff (DS5)", () => {
       { cmd: { kind: "set-auto-merge", on: true }, field: "autoMerge" },
     ]);
   });
-  test("type first; Auto Approve omitted on One-Off, Auto Merge sent (R9.8)", () => {
+  test("type first; Auto Approve omitted on Task, Auto Merge sent (R9.8)", () => {
     const v = {
       ...fromView(view()),
-      type: "one-off" as const,
+      type: "task" as const,
       title: "T2",
       autoApprove: [],
       autoMerge: true,
@@ -426,5 +427,36 @@ describe("merge (DS10)", () => {
     const baseline = fromView(view());
     const values = { ...baseline, agent: "codex" };
     expect(merge(values, baseline, view())).toEqual({ values, changed: [] });
+  });
+});
+
+describe("Task QA declaration (R4.6)", () => {
+  test("create: Task sends needsQa only when declared; Spec and Spike never", () => {
+    expect("needsQa" in createPlan(values())).toBe(false);
+    expect(createPlan(values({ needsQa: true })).needsQa).toBe(true);
+    expect(createPlan(values({ needsQa: false })).needsQa).toBe(false);
+    expect("needsQa" in createPlan(values({ type: "spec", needsQa: true }))).toBe(false);
+    expect("needsQa" in createPlan(values({ type: "spike", needsQa: true }))).toBe(false);
+  });
+  test("create: a Spike sends no skips or Auto Merge, a Task no QA skip", () => {
+    const sp = createPlan(values({ type: "spike", skips: ["pr"], reason: "r", autoMerge: true }));
+    expect("skips" in sp || "autoMerge" in sp).toBe(false);
+    expect(createPlan(values({ skips: ["qa", "pr"], reason: "r" })).skips).toEqual(["pr"]);
+  });
+  test("edit: a declaration change sends declare-qa; retyping to Task declares again", () => {
+    const task = view({ type: "task", needsQa: false, autoApprove: [] });
+    expect(diff({ ...fromView(task), needsQa: true }, task).map((d) => d.cmd)).toEqual([
+      { kind: "declare-qa", needs: true },
+    ]);
+    expect(diff(fromView(task), task)).toEqual([]);
+    const spec = view();
+    expect(
+      diff({ ...fromView(spec), type: "task", needsQa: false, autoApprove: null }, spec).map(
+        (d) => d.cmd,
+      ),
+    ).toEqual([
+      { kind: "edit-type", type: "task" },
+      { kind: "declare-qa", needs: false },
+    ]);
   });
 });

@@ -2,13 +2,18 @@ import { useRef, useState } from "preact/hooks";
 import type { CommandKind, EventView, ItemView, SystemStatus } from "../api";
 import { dayTimeText, livenessLine, openAssignment } from "../assign/model";
 import { KINDS } from "../board/Card";
+import { locksOf } from "../form/locks";
 import { useLive } from "../live";
-import { actorText } from "../text/history";
+import { Link } from "../router";
+import { actorText, refText } from "../text/history";
 import { docLabel, projectLabel, repoLabel, stageLabel } from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { Radio } from "../ui/Radio";
+import { TextField } from "../ui/TextField";
+import { toast } from "../ui/toasts";
 import { terminal } from "./Header";
 import { Panel } from "./HistoryList";
 import { Kv } from "./kv";
@@ -50,6 +55,66 @@ export function approveText(v: ItemView): string {
 }
 
 type Mod = typeof import("./approvals");
+
+type Post = (c: CommandKind) => Promise<unknown>;
+
+/** Task QA declaration (R4.6). Undeclared shows the state; a declaration changes but is never withdrawn. */
+function Qa({ view: v, edit, post }: { view: ItemView; edit: boolean; post: Post }) {
+  const { writable } = useLive();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Radio
+      label="QA"
+      options={[
+        { value: "", label: "Undeclared", disabled: true },
+        { value: "yes", label: "Needs QA" },
+        { value: "no", label: "No QA" },
+      ]}
+      value={v.needsQa === undefined ? "" : v.needsQa ? "yes" : "no"}
+      disabled={!writable || busy}
+      readOnly={!edit || locksOf(v).has("needsQa")}
+      onChange={(k) => {
+        setBusy(true);
+        void post({ kind: "declare-qa", needs: k === "yes" }).finally(() => setBusy(false));
+      }}
+    />
+  );
+}
+
+/** DQ2: H accepts a Spike report that is not yet accepted, with an optional no-follow-up reason. */
+function Accept({ post, mobile }: { post: Post; mobile: boolean }) {
+  const { writable } = useLive();
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const size = mobile ? "touch" : "sm";
+  return (
+    <div>
+      <TextField
+        label="No follow-up (optional)"
+        helper="Why no follow-up item is needed. Leave empty when one is created."
+        size={mobile ? "touch" : "md"}
+        value={reason}
+        onInput={(e) => setReason(e.currentTarget.value)}
+      />
+      <Button
+        variant="primary"
+        size={size}
+        disabled={!writable}
+        title={writable ? undefined : RECONNECT}
+        aria-busy={busy}
+        onClick={() => {
+          if (busy) return;
+          setBusy(true);
+          void post({ kind: "accept-spike", noFollowUp: reason.trim() || null }).finally(() =>
+            setBusy(false),
+          );
+        }}
+      >
+        Accept report
+      </Button>
+    </div>
+  );
+}
 
 /** DS6: rows are plain until writable and live; the first gesture loads `./approvals`. Not optimistic (DV8). */
 function Approvals({
@@ -214,6 +279,18 @@ export function Details({
   const skips = v.skips.map(stageLabel).join(", ") || "None";
   const project = projectLabel(v.project, system);
   const open = openAssignment(v);
+  const edit = v.writable && !terminal(v);
+  const post: Post = (c) =>
+    approvals.load().then(
+      async (m) => {
+        const a = await m.save(v.id, c);
+        if (a?.itemView) set?.(a.itemView, a.events);
+        else if (a) void fresh?.();
+      },
+      () => toast("error", "Couldn't save. Try again."),
+    );
+  const report = v.spike?.report;
+  const accepted = v.spike?.accepted;
   return (
     <>
       <Panel title="Details">
@@ -231,10 +308,34 @@ export function Details({
             </Kv>
           )}
           <Kv k="Skips">{skips}</Kv>
+          {v.type === "task" && (
+            <Kv k="QA">
+              <Qa view={v} edit={edit} post={post} />
+            </Kv>
+          )}
+          {v.type === "spike" && (
+            <Kv k="Report">
+              {report ? (
+                <Link href={`/items/${v.id}/attachments/${report}`}>
+                  {v.attachments.find((a) => a.id === report)?.name ?? report}
+                </Link>
+              ) : (
+                "None yet"
+              )}
+            </Kv>
+          )}
+          {v.type === "spike" && (
+            <Kv k="Accepted">
+              {accepted
+                ? `by ${refText(accepted.by, v)} · ${dayTimeText(accepted.at)}${accepted.noFollowUp ? ` · No follow-up: ${accepted.noFollowUp}` : ""}`
+                : "Not yet"}
+            </Kv>
+          )}
           {!mobile && <Kv k="Created">{createdText(v)}</Kv>}
         </dl>
+        {edit && report && !accepted && <Accept post={post} mobile={!!mobile} />}
       </Panel>
-      <Approvals view={v} mobile={!!mobile} set={set} fresh={fresh} />
+      {v.type !== "spike" && <Approvals view={v} mobile={!!mobile} set={set} fresh={fresh} />}
     </>
   );
 }

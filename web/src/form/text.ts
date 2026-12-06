@@ -31,6 +31,8 @@ export function fieldKeyLabel(k: FieldKey): string {
       return "Auto Approve";
     case "autoMerge":
       return "Auto Merge";
+    case "needsQa":
+      return "QA";
     default:
       return assertNever(k, "This field");
   }

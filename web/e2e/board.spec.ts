@@ -59,7 +59,7 @@ test("Normal: every status column with its count and cards", async ({ fake, page
   }
   const first = b.entries[0];
   await expect(page.locator(`[data-id="${first.id}"]`)).toHaveAccessibleName(
-    new RegExp(`^${first.id}, One-Off, ${first.title}, .+, ${LABEL[first.status]}$`),
+    new RegExp(`^${first.id}, Task, ${first.title}, .+, ${LABEL[first.status]}$`),
   );
   await expect(page.locator(".px-fb-count")).toHaveText("24 items");
 });
@@ -274,9 +274,9 @@ test("card name states each fact once; Assignee and DocPips add no text of their
   const all = "Requirements Approved, Design Approved, Tasks Approved";
   const mixed = "Requirements Approved, Design Pending review, Tasks Missing";
   const want: [string, string, string, string | null][] = [
-    [logo.id, "One-Off", "opus", null],
+    [logo.id, "Task", "opus", null],
     [letter.id, "Spec", "codex · gpt-5", all],
-    [human.id, "One-Off", "You", null],
+    [human.id, "Task", "You", null],
     [none.id, "Spec", "Unassigned", mixed],
   ];
   for (const [id, type, who, pips] of want) {

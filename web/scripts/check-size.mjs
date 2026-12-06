@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 41098;
+export const ENTRY_BUDGET = 41273;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -25,6 +25,7 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-11-29-footprint-soak task 6 (footprint footer): /system 51328 -> 52112; hash churn only: /project 53823 -> 53827.
  * status-display-bugs (System page Orca "lists incomplete" and Sync headline texts in system/model.ts, shared with /project): /project 53833 -> 53949, /system 52112 -> 52227.
  * status-display-bugs review fix (O2 unread-hosts line, Sync login gap in system/model.ts +106 B; the rest is chunk-hash churn): /items/:id 61164 -> 61185, /items/:id/threads 67824 -> 67850, /items/:id/threads+compose 72625 -> 72656, /items/:id+stage 65728 -> 65749, /items/:id/docs 64751 -> 64776, /items/:id/reports 64150 -> 64166, /items/:id/attachments/:at 71375 -> 71395, /items/:id/attachments/:at+note 76384 -> 76404, /items/new 65245 -> 65270, /items/:id/edit 65245 -> 65270, /project 53949 -> 54083, /system 52227 -> 52354, /items/:id/assignments 66511 -> 66530.
+ * docs/specs/2026-12-06-p119-types-cases task 6 (Task/Spike labels and rule texts on the entry; QA radio and Spike Accept bring Radio, TextField and controls.css into the item route; coordinator OK O1): entry 41098 -> 41273, /board 41426 -> 41602, /items/:id 61785 -> 64695, /items/:id/threads 67980 -> 70454, /items/:id/threads+compose 72783 -> 75256, /items/:id+stage 66347 -> 69261, /items/:id/docs 64852 -> 67768, /items/:id/reports 64253 -> 67167, /items/:id/attachments/:at 71569 -> 74483, /items/:id/attachments/:at+note 76573 -> 79488, /items/new 65281 -> 65767, /items/:id/edit 65281 -> 65767, /needs-you 47382 -> 47560, /project 54092 -> 54265, /system 52374 -> 52547, /items/:id/assignments 66611 -> 68000.
  * upload-safety-flake (useItem.set drops an out-of-order older command view): /items/:id 61118 -> 61164, /items/:id/threads 67780 -> 67824, /items/:id/threads+compose 72588 -> 72625, /items/:id+stage 65687 -> 65728, /items/:id/docs 64716 -> 64751, /items/:id/reports 64106 -> 64150, /items/:id/attachments/:at 71340 -> 71375, /items/:id/attachments/:at+note 76351 -> 76384, /items/new 65203 -> 65245, /items/:id/edit 65203 -> 65245, /items/:id/assignments 66465 -> 66511.
  * v0.0.4 e2e fixes (entry +13 B for 2 action texts "record a dispatch", "record the PR" and an agent shown without a model): entry 41085 -> 41098, /board 41416 -> 41426, /items/:id 61185 -> 61187, /items/:id/threads 67850 -> 67858, /items/:id/threads+compose 72656 -> 72660, /items/:id+stage 65749 -> 65750, /items/:id/reports 64166 -> 64174, /items/:id/attachments/:at 71395 -> 71397, /items/new 65270 -> 65272, /items/:id/edit 65270 -> 65272, /needs-you 47375 -> 47382, /project 54083 -> 54089, /system 52354 -> 52367, /items/:id/assignments 66530 -> 66538.
  * PR 77 merge of main (PR 76 one-off coordinator web on top of the v0.0.4 e2e texts; chunk-hash churn): /items/:id 61187 -> 61200, /items/:id/threads 67858 -> 67875, /items/:id/threads+compose 72660 -> 72683, /items/:id+stage 65750 -> 65766, /items/:id/docs 64776 -> 64790, /items/:id/reports 64174 -> 64186, /items/:id/attachments/:at 71397 -> 71416, /items/:id/attachments/:at+note 76404 -> 76426, /items/new 65272 -> 65281, /items/:id/edit 65272 -> 65281, /project 54089 -> 54092, /system 52367 -> 52374, /items/:id/assignments 66538 -> 66549.
@@ -33,21 +34,21 @@ export const ROUTE_BUDGET = 53248;
  * fix-web-e2e merge of main #77 (v0.0.4 e2e texts on main plus this PR's E12 item.css and E13 version history; measured on the merged tree): /items/:id 61200 -> 61785, /items/:id/threads 67875 -> 67980, /items/:id/threads+compose 72683 -> 72783, /items/:id+stage 65766 -> 66347, /items/:id/docs 64790 -> 64852, /items/:id/reports 64186 -> 64253, /items/:id/attachments/:at 71416 -> 71569, /items/:id/attachments/:at+note 76426 -> 76573, /items/:id/assignments 66549 -> 66611.
  */
 export const ROUTE_CAPS = {
-  "/board": 41426,
-  "/items/:id": 61785,
-  "/items/new": 65281,
-  "/items/:id/edit": 65281,
-  "/items/:id/threads": 67980,
-  "/items/:id/threads+compose": 72783,
-  "/items/:id+stage": 66347,
-  "/items/:id/docs": 64852,
-  "/items/:id/reports": 64253,
-  "/items/:id/attachments/:at": 71569,
-  "/items/:id/attachments/:at+note": 76573,
-  "/needs-you": 47382,
-  "/project": 54092,
-  "/system": 52374,
-  "/items/:id/assignments": 66611,
+  "/board": 41602,
+  "/items/:id": 64695,
+  "/items/new": 65767,
+  "/items/:id/edit": 65767,
+  "/items/:id/threads": 70454,
+  "/items/:id/threads+compose": 75256,
+  "/items/:id+stage": 69261,
+  "/items/:id/docs": 67768,
+  "/items/:id/reports": 67167,
+  "/items/:id/attachments/:at": 74483,
+  "/items/:id/attachments/:at+note": 79488,
+  "/needs-you": 47560,
+  "/project": 54265,
+  "/system": 52547,
+  "/items/:id/assignments": 68000,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -60,10 +61,11 @@ export const ROUTE_CAPS = {
 // fix-web-e2e (E12 doc typography in item.css, E13 Attachments version history): ItemPage.tsx 17473 -> 17565, AttachmentsCard.tsx 3056 -> 3437.
 // fix-web-e2e merge of main #76 (One-Off coordinator texts in Details.tsx, AutoMergeDefault.tsx and shared modules): ItemPage.tsx 17565 -> 17568, AttachmentsCard.tsx 3437 -> 3447.
 // fix-web-e2e merge of main #77 (v0.0.4 e2e texts on main plus this PR's E12 item.css and E13 version history; measured on the merged tree): ItemPage.tsx 17475 -> 17551, AttachmentsCard.tsx 3056 -> 3444.
+// docs/specs/2026-12-06-p119-types-cases task 6 (Task/Spike labels and rule texts on the entry; QA radio and Spike Accept bring Radio, TextField and controls.css into the item route; coordinator OK O1): FormPage.tsx 24191 -> 24494, ItemPage.tsx 17551 -> 20278, AssignTab.tsx 9616 -> 10895.
 export const CAPS = {
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
-  "src/form/FormPage.tsx": 24191,
-  "src/item/ItemPage.tsx": 17551,
+  "src/form/FormPage.tsx": 24494,
+  "src/item/ItemPage.tsx": 20278,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
   "src/threads/ThreadsTab.tsx": 11853,
@@ -86,7 +88,7 @@ export const CAPS = {
   "src/project/dialogs.tsx": 3511,
   "src/project/History.tsx": 891,
   "src/system/SystemPage.tsx": 11284,
-  "src/assign/AssignTab.tsx": 9616,
+  "src/assign/AssignTab.tsx": 10895,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {

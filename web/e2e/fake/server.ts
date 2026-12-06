@@ -353,7 +353,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     const modelOk = (!!v.model || !required) && check(m, v.agent, v.model, v.effort, true) === null;
     if (agentOk && modelOk) return null;
     const checked: Pre[] = ["agent-set", "model-set", "assignee-resolved", "start-edges"];
-    if (v.type === "one-off") checked.push("implement-edges");
+    if (v.type === "task") checked.push("implement-edges");
     checked.push("capacity");
     const failed: Pre[] = [
       ...(agentOk ? [] : ["agent-set" as const]),
@@ -394,6 +394,20 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         );
       case "set-auto-merge":
         return save({ ...v, autoMergeSetting: { own: b.on, default: amDefault.on } });
+      case "declare-qa":
+        if (v.type !== "task") return rule({ "task-only": { action: "declare-qa" } });
+        return save({ ...v, needsQa: b.needs });
+      case "accept-spike":
+        if (!v.spike?.report)
+          return rule({ "wrong-stage": { action: "accept-spike", status: v.status } });
+        return save({
+          ...v,
+          spike: {
+            ...v.spike,
+            accepted: { by: "human", at: Date.now(), noFollowUp: b.noFollowUp },
+          },
+          flags: unflag(v, "spike-review"),
+        });
       case "grant-merge":
         return save({
           ...v,

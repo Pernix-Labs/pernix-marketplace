@@ -137,6 +137,8 @@ export function kindText(k: AttachmentKind): string {
       return "QA case review";
     case "qa-run":
       return "QA run";
+    case "spike-report":
+      return "Spike report";
     default:
       return assertNever(k, String(k));
   }

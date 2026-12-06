@@ -26,7 +26,8 @@ export type FieldKey =
   | "skips"
   | "reason"
   | "autoApprove"
-  | "autoMerge";
+  | "autoMerge"
+  | "needsQa";
 export type Dep = { target: string; until: Until };
 export type FormValues = {
   type: ItemType;
@@ -43,6 +44,7 @@ export type FormValues = {
   /** null = Use default (Spec). */
   autoApprove: DocKind[] | null;
   autoMerge: boolean | null;
+  needsQa: boolean | null;
   relatesTo: string[];
 };
 /** A select row; `disabled` rows are the "No project" group (DS19). */
@@ -62,6 +64,7 @@ const KEYS = Object.keys({
   reason: 0,
   autoApprove: 0,
   autoMerge: 0,
+  needsQa: 0,
 } satisfies Record<FieldKey, 0>) as FieldKey[];
 
 const sorted = (xs: string[]) => [...xs].sort();
@@ -107,7 +110,7 @@ export function defaults(
   const picked = from ? [from.repo] : f.repos;
   const repos = picked.filter((r) => ok.includes(r));
   return {
-    type: "one-off",
+    type: "task",
     title: "",
     description: "",
     project,
@@ -120,6 +123,7 @@ export function defaults(
     reason: "",
     autoApprove: null,
     autoMerge: null,
+    needsQa: null,
     relatesTo: fromId === null ? [] : [fromId],
   };
 }
@@ -141,10 +145,13 @@ export function createPlan(v: FormValues): CreateItem {
     relatesTo: v.relatesTo,
     quote: null,
   };
-  if (v.autoMerge !== null) body.autoMerge = v.autoMerge;
+  // A Spike takes no Auto Merge, skips or QA declaration (R1.6, R2.5).
+  if (v.autoMerge !== null && v.type !== "spike") body.autoMerge = v.autoMerge;
+  if (v.needsQa !== null && v.type === "task") body.needsQa = v.needsQa;
   if (v.deps.length > 0) body.deps = v.deps.map(({ target, until }) => ({ target, until }));
-  if (v.skips.length > 0) {
-    body.skips = v.skips;
+  const skips = v.type === "spec" ? v.skips : v.skips.filter((s) => s !== "qa");
+  if (skips.length > 0 && v.type !== "spike") {
+    body.skips = skips;
     body.skipsReason = v.reason;
   }
   return body;
@@ -163,7 +170,7 @@ export function fromView(v: ItemView): FormValues {
     deps: v.deps.map(({ target, until }) => ({ target, until })),
     skips: [...v.skips],
     reason: "",
-    // G1: a One-Off retyped to Spec is stored unset. A Spec from an older daemon has no setting: its resolved value is its own.
+    // G1: a Task retyped to Spec is stored unset. A Spec from an older daemon has no setting: its resolved value is its own.
     autoApprove:
       v.type !== "spec"
         ? null
@@ -171,6 +178,7 @@ export function fromView(v: ItemView): FormValues {
           ? v.autoApproveSetting.own && [...v.autoApproveSetting.own]
           : [...v.autoApprove],
     autoMerge: v.autoMergeSetting ? v.autoMergeSetting.own : v.autoMerge,
+    needsQa: v.needsQa ?? null,
     relatesTo: [...v.relatesTo],
   };
 }
@@ -205,12 +213,15 @@ export function diff(v: FormValues, view: ItemView): { cmd: CommandKind; field: 
         cmd: { kind: "add-dependency", target: d.target, until: d.until },
         field: "deps",
       });
-  if (!same(v, b, "skips"))
+  if (v.type !== "spike" && !same(v, b, "skips"))
     out.push({ cmd: { kind: "set-skips", skips: v.skips, reason: v.reason }, field: "skips" });
   if (v.type === "spec" && !same(v, b, "autoApprove"))
     out.push({ cmd: { kind: "set-auto-approve", set: v.autoApprove }, field: "autoApprove" });
-  if (v.autoMerge !== b.autoMerge)
+  if (v.type !== "spike" && v.autoMerge !== b.autoMerge)
     out.push({ cmd: { kind: "set-auto-merge", on: v.autoMerge }, field: "autoMerge" });
+  // Retyping resets the declaration (R1.7), so a Task declares again after edit-type.
+  if (v.type === "task" && v.needsQa !== null && (v.needsQa !== b.needsQa || v.type !== b.type))
+    out.push({ cmd: { kind: "declare-qa", needs: v.needsQa }, field: "needsQa" });
   return out;
 }
 

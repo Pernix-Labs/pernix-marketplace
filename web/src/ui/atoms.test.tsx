@@ -64,7 +64,7 @@ test("DocPips draws R D T from data-i with each gate", () => {
   );
 });
 
-test.each(["one-off", "spec"] as const)("TypeChip %s", (t) => {
+test.each(["task", "spec"] as const)("TypeChip %s", (t) => {
   expect(renderToString(<TypeChip type={t} label="Spec" />)).toBe(
     `<span class="px-type px-type--${t}">Spec</span>`,
   );

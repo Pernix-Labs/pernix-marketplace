@@ -124,7 +124,7 @@ const waiting = {
 export const entry = (n: number, flags: Flag[] = []) =>
   ({
     id: `item-${n}`,
-    type: "one-off",
+    type: "task",
     title: `Fixture item ${n}`,
     status: "in-progress",
     statusSince: T0,
@@ -204,7 +204,7 @@ const move = { to: "done", verdict: "unreachable" } satisfies MoveView;
 export const item = (id: string) =>
   ({
     id,
-    type: "one-off",
+    type: "task",
     status: "in-progress",
     statusSince: T0,
     title: `Fixture ${id}`,
@@ -433,7 +433,7 @@ function rng(seed: number) {
 export function boardOf(n: number, seed = 1): Board {
   const r = rng(seed);
   const entries = Array.from({ length: n }, (_, i): BoardEntry => {
-    const type = i % 2 === 0 ? "one-off" : "spec";
+    const type = i % 2 === 0 ? "task" : "spec";
     const assignee = ASSIGNEES[i % ASSIGNEES.length];
     const agent = typeof assignee === "object" ? assignee.agent : null;
     const repo = REPOS[i % REPOS.length];

@@ -1,7 +1,7 @@
 import { toChildArray, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { item } from "../../e2e/fake/fixtures";
+import { attachment, item } from "../../e2e/fake/fixtures";
 import type { Applied, ItemView } from "../api";
 import { Button } from "../ui/Button";
 import { Menu } from "../ui/Menu";
@@ -117,11 +117,50 @@ describe("rows per type and state", () => {
       ">None</button>",
     );
   });
+  test("Task: QA tri-state shows the declaration, Undeclared is never sendable (R4.6)", () => {
+    const un = html(<Details view={v({ type: "task" })} system={null} />);
+    expect(un).toMatch(/value checked disabled\/>Undeclared/);
+    const yes = html(<Details view={v({ type: "task", needsQa: true })} system={null} />);
+    expect(yes).toContain("Needs QA");
+    expect(yes).toMatch(/value="yes" checked/);
+    const locked = html(
+      <Details view={v({ type: "task", needsQa: false, locks: ["needs-qa"] })} system={null} />,
+    );
+    expect(locked).toContain('aria-readonly="true"');
+    expect(html(<Details view={v()} system={null} />)).not.toContain("Needs QA");
+  });
+  const spike = (o: Partial<ItemView> = {}) =>
+    v({ type: "spike", status: "in-progress", autoMerge: false, ...o });
+  const at = attachment({ name: "spike.md" });
+  test("Spike: report and acceptance rows, no Approvals, Accept only with an unaccepted report (DQ2)", () => {
+    const none = html(
+      <Details view={spike({ spike: { report: null, accepted: null } })} system={null} />,
+    );
+    expect(none).toContain(">None yet<");
+    expect(none).toContain(">Not yet<");
+    expect(none).not.toContain("Approvals");
+    expect(none).not.toContain("Accept report");
+    const s = spike({ attachments: [at], spike: { report: at.id, accepted: null } });
+    const open = html(<Details view={s} system={null} />);
+    expect(open).toContain(`/items/${ID}/attachments/${at.id}`);
+    expect(open).toContain("Accept report");
+    expect(open).toContain("No follow-up (optional)");
+    const done = { by: "human", at: 0, noFollowUp: "covered by #9" } as const;
+    const acc = html(
+      <Details view={{ ...s, spike: { report: at.id, accepted: done } }} system={null} />,
+    );
+    expect(acc).toContain("by you");
+    expect(acc).toContain("No follow-up: covered by #9");
+    expect(acc).not.toContain("Accept report");
+    expect(html(<Details view={{ ...s, writable: false }} system={null} />)).not.toContain(
+      "Accept report",
+    );
+  });
   test("mobile opens a dialog", () => {
     expect(html(<Details view={v()} system={null} mobile />)).toContain('aria-haspopup="dialog"');
   });
-  test("One-Off, writable: Auto Merge control, no Auto Approve (R9.8)", () => {
-    const s = html(<Details view={v({ type: "one-off" })} system={null} />);
+  test("Task, writable: Auto Merge control, no Auto Approve (R9.8)", () => {
+    const s = html(<Details view={v({ type: "task" })} system={null} />);
     expect(s).toContain("Approvals");
     expect(s).not.toContain("Auto Approve");
     expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(1);
@@ -145,7 +184,7 @@ describe("rows per type and state", () => {
     expect(s).toContain(">Use default (currently Off)<");
   });
   test("every Approvals row is a dt/dd pair, the Auto Merge button too", () => {
-    for (const view of [v(), v({ type: "one-off" }), v({ status: "done" })]) {
+    for (const view of [v(), v({ type: "task" }), v({ status: "done" })]) {
       const s = html(<Details view={view} system={null} />);
       const dl = s.slice(s.lastIndexOf("<dl"), s.lastIndexOf("</dl>"));
       const n = view.type === "spec" ? 2 : 1;

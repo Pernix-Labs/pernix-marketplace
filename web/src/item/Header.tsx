@@ -90,6 +90,7 @@ export function humanActions(v: ItemView) {
         dag = !ro && v.type === "spec" && v.status === "in-progress";
         break;
       case "start-requested":
+      case "spike-review":
         break;
       default:
         assertNever(r, "");

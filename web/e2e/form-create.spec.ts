@@ -310,14 +310,14 @@ test.describe("create with deps and skips is one request; refusal creates nothin
 });
 
 test.describe("07 states", () => {
-  test("Create One-Off", async ({ fake, page, isMobile }) => {
+  test("Create Task", async ({ fake, page, isMobile }) => {
     createsFromBody(fake);
     await ready(page, fake);
     if (!isMobile)
       await expect(
         page.locator(".px-breadcrumb, nav[aria-label='Breadcrumb']").first(),
       ).toContainText("New item");
-    await expect(page.getByRole("radio", { name: "One-Off" })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Task" })).toBeChecked();
     await expect(
       page.getByText("Spec items get Requirements, Design and Tasks to approve."),
     ).toBeVisible();
@@ -341,7 +341,7 @@ test.describe("07 states", () => {
     await expect(page).toHaveURL(/\/items\/it_/);
     const [b] = createBodies(fake);
     expect(b).toMatchObject({
-      type: "one-off",
+      type: "task",
       status: "planned",
       autoApprove: null,
       quote: null,

@@ -406,7 +406,7 @@ describe("details", () => {
     ])
       expect(s).toContain(want);
   });
-  test("defaults: None, Created on start, One-Off Approvals has Auto Merge only", () => {
+  test("defaults: None, Created on start, Task Approvals has Auto Merge only", () => {
     const s = html(<Details view={v()} system={null} />);
     expect(s).toContain(">None<");
     expect(s).toContain("Created on start");
@@ -612,7 +612,7 @@ describe("page states", () => {
     changesOn: null,
   } as const;
   const spec = () => v({ type: "spec", docs: [doc, doc, doc] });
-  test("desktop tabs: Overview, Threads, Reports, History, Assignments for One-Off; Docs for Spec; counts", () => {
+  test("desktop tabs: Overview, Threads, Reports, History, Assignments for Task; Docs for Spec; counts", () => {
     state.view = v({ threads: [] });
     const s = html(<ItemPage params={{ id: ID }} />);
     expect(labels(s)).toEqual(["Overview", "Threads", "Reports", "History", "Assignments"]);

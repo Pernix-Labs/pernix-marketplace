@@ -240,6 +240,10 @@ export function SidePanels(
   const approve = field("autoApprove", approveHelper(v.autoApprove));
   const merge = field("autoMerge", mergeHelper(v.autoMerge));
   const spec = v.type === "spec";
+  const spike = v.type === "spike";
+  const qa = field("needsQa");
+  // A Task's QA stage follows its declaration, and a Spike's stages are fixed (R1.6, R4.4).
+  const stages = spec ? STAGES : STAGES.filter((s) => s !== "qa");
   const known = view?.autoMergeSetting?.default;
   // null: not read yet; undefined: an older daemon without the route (G6).
   const [read, setRead] = useState<boolean | null | undefined>(null);
@@ -297,98 +301,128 @@ export function SidePanels(
           )}
         </div>
       </Panel>
-      <Panel title={fieldKeyLabel("skips")}>
-        <fieldset
-          class="px-form__checks"
-          data-field="skips"
-          aria-describedby={`${uid}-skips`}
-          aria-invalid={!!skips.error || undefined}
-        >
-          <legend class="px-sr-only">{fieldKeyLabel("skips")}</legend>
-          <div class="px-form__checkrow">
-            {STAGES.map((s) => (
-              // ui/Checkbox has no read-only state and is an entry file, so the row is inline.
-              <label key={s} class="px-check">
-                <input
-                  type="checkbox"
-                  class="px-sr-only"
-                  aria-readonly={skips.readOnly || undefined}
-                  checked={v.skips.includes(s)}
-                  onClick={(e) => skips.readOnly && e.preventDefault()}
-                  onChange={(e) =>
-                    set({
-                      skips: e.currentTarget.checked
-                        ? STAGES.filter((x) => x === s || v.skips.includes(x))
-                        : v.skips.filter((x) => x !== s),
-                    })
-                  }
-                />
-                <span class="px-check__box" aria-hidden="true">
-                  <Icon name="check" />
-                </span>
-                {`Skip ${stageLabel(s)}`}
-              </label>
-            ))}
-          </div>
-          <p id={`${uid}-skips`} class={`px-field__helper${skips.error ? " px-form__error" : ""}`}>
-            {skips.error ?? skips.helper}
-          </p>
-        </fieldset>
-        {changed && (
-          <div data-field="reason">
-            <TextField
-              label={fieldKeyLabel("reason")}
-              size={mobile ? "touch" : "md"}
-              value={v.reason}
-              {...reason}
-              onInput={(e) => set({ reason: e.currentTarget.value })}
+      {v.type === "task" && (
+        <Panel title={fieldKeyLabel("needsQa")}>
+          <div data-field="needsQa">
+            <Radio
+              label={fieldKeyLabel("needsQa")}
+              helper={qa.error ?? qa.helper}
+              options={[
+                {
+                  value: "",
+                  label: "Undeclared",
+                  disabled: view?.type === "task" && view.needsQa !== undefined,
+                },
+                { value: "yes", label: "Needs QA" },
+                { value: "no", label: "No QA" },
+              ]}
+              value={v.needsQa === null ? "" : v.needsQa ? "yes" : "no"}
+              invalid={!!qa.error}
+              readOnly={qa.readOnly}
+              onChange={(k) => set({ needsQa: k === "" ? null : k === "yes" })}
             />
           </div>
-        )}
-      </Panel>
-      <Panel title={APPROVALS} meta={APPROVALS_META}>
-        {spec && (
-          <div data-field="autoApprove">
-            {dA !== undefined && (
-              <Radio
-                label={fieldKeyLabel("autoApprove")}
-                helper={approve.error ?? approve.helper}
-                options={approveOptions(dA)}
-                value={v.autoApprove === null ? "default" : "choose"}
-                invalid={!!approve.error}
-                readOnly={approve.readOnly}
-                onChange={(k) =>
-                  set({ autoApprove: k === "default" ? null : dA === false ? [] : DOCS })
-                }
-              />
-            )}
-            {(dA === undefined || v.autoApprove !== null) && (
-              <Select
-                multiple
-                label={dA === undefined ? fieldKeyLabel("autoApprove") : DOCUMENTS}
-                options={DOCS.map((d) => ({ value: d, label: docLabel(d) }))}
-                value={v.autoApprove ?? DOCS}
+        </Panel>
+      )}
+      {!spike && (
+        <Panel title={fieldKeyLabel("skips")}>
+          <fieldset
+            class="px-form__checks"
+            data-field="skips"
+            aria-describedby={`${uid}-skips`}
+            aria-invalid={!!skips.error || undefined}
+          >
+            <legend class="px-sr-only">{fieldKeyLabel("skips")}</legend>
+            <div class="px-form__checkrow">
+              {stages.map((s) => (
+                // ui/Checkbox has no read-only state and is an entry file, so the row is inline.
+                <label key={s} class="px-check">
+                  <input
+                    type="checkbox"
+                    class="px-sr-only"
+                    aria-readonly={skips.readOnly || undefined}
+                    checked={v.skips.includes(s)}
+                    onClick={(e) => skips.readOnly && e.preventDefault()}
+                    onChange={(e) =>
+                      set({
+                        skips: e.currentTarget.checked
+                          ? STAGES.filter((x) => x === s || v.skips.includes(x))
+                          : v.skips.filter((x) => x !== s),
+                      })
+                    }
+                  />
+                  <span class="px-check__box" aria-hidden="true">
+                    <Icon name="check" />
+                  </span>
+                  {`Skip ${stageLabel(s)}`}
+                </label>
+              ))}
+            </div>
+            <p
+              id={`${uid}-skips`}
+              class={`px-field__helper${skips.error ? " px-form__error" : ""}`}
+            >
+              {skips.error ?? skips.helper}
+            </p>
+          </fieldset>
+          {changed && (
+            <div data-field="reason">
+              <TextField
+                label={fieldKeyLabel("reason")}
                 size={mobile ? "touch" : "md"}
-                {...(dA === undefined ? approve : { readOnly: approve.readOnly })}
-                onChange={(a) =>
-                  set({ autoApprove: DOCS.filter((d) => (a as DocKind[]).includes(d)) })
-                }
+                value={v.reason}
+                {...reason}
+                onInput={(e) => set({ reason: e.currentTarget.value })}
               />
-            )}
+            </div>
+          )}
+        </Panel>
+      )}
+      {!spike && (
+        <Panel title={APPROVALS} meta={APPROVALS_META}>
+          {spec && (
+            <div data-field="autoApprove">
+              {dA !== undefined && (
+                <Radio
+                  label={fieldKeyLabel("autoApprove")}
+                  helper={approve.error ?? approve.helper}
+                  options={approveOptions(dA)}
+                  value={v.autoApprove === null ? "default" : "choose"}
+                  invalid={!!approve.error}
+                  readOnly={approve.readOnly}
+                  onChange={(k) =>
+                    set({ autoApprove: k === "default" ? null : dA === false ? [] : DOCS })
+                  }
+                />
+              )}
+              {(dA === undefined || v.autoApprove !== null) && (
+                <Select
+                  multiple
+                  label={dA === undefined ? fieldKeyLabel("autoApprove") : DOCUMENTS}
+                  options={DOCS.map((d) => ({ value: d, label: docLabel(d) }))}
+                  value={v.autoApprove ?? DOCS}
+                  size={mobile ? "touch" : "md"}
+                  {...(dA === undefined ? approve : { readOnly: approve.readOnly })}
+                  onChange={(a) =>
+                    set({ autoApprove: DOCS.filter((d) => (a as DocKind[]).includes(d)) })
+                  }
+                />
+              )}
+            </div>
+          )}
+          <div data-field="autoMerge">
+            <Radio
+              label={fieldKeyLabel("autoMerge")}
+              helper={merge.error ?? merge.helper}
+              options={mergeOptions(d)}
+              value={v.autoMerge === null ? "default" : v.autoMerge ? "on" : "off"}
+              invalid={!!merge.error}
+              readOnly={merge.readOnly}
+              onChange={(k) => set({ autoMerge: k === "default" ? null : k === "on" })}
+            />
           </div>
-        )}
-        <div data-field="autoMerge">
-          <Radio
-            label={fieldKeyLabel("autoMerge")}
-            helper={merge.error ?? merge.helper}
-            options={mergeOptions(d)}
-            value={v.autoMerge === null ? "default" : v.autoMerge ? "on" : "off"}
-            invalid={!!merge.error}
-            readOnly={merge.readOnly}
-            onChange={(k) => set({ autoMerge: k === "default" ? null : k === "on" })}
-          />
-        </div>
-      </Panel>
+        </Panel>
+      )}
     </div>
   );
 }

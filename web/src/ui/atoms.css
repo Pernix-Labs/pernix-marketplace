@@ -103,7 +103,8 @@
   font: var(--type-micro-11);
   white-space: nowrap;
 }
-.px-type--one-off {
+.px-type--task,
+.px-type--spike {
   background: var(--sunken);
 }
 .px-type--spec {

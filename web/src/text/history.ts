@@ -1,4 +1,5 @@
 import type {
+  ActorRef,
   ActorView,
   Assignee,
   Channel,
@@ -63,6 +64,9 @@ function who(a: ActorView | undefined): string {
   if (a === undefined) return "an agent";
   return typeof a === "object" ? `${a.agent.agent} · ${a.agent.model}` : actorText(a);
 }
+
+export const refText = (r: ActorRef, item: ItemView) =>
+  typeof r === "object" ? who(item.actors[r.agent]) : actorText(r);
 
 function assigneeText(a: Assignee, item: ItemView): string {
   if (a === "none") return "Unassigned";
@@ -199,6 +203,12 @@ export function opText(op: Op, item: ItemView): string {
   if ("start-request-cancelled" in op)
     return `Start request cancelled${why(op["start-request-cancelled"].reason)}`;
   if ("dag" in op) return "DAG updated";
+  if ("qa-declared" in op) return `QA declared: ${op["qa-declared"].to ? "Needs QA" : "No QA"}`;
+  if ("spike-report" in op) return "Spike report attached";
+  if ("spike-accepted" in op) {
+    const n = op["spike-accepted"].noFollowUp;
+    return `Spike report accepted${n ? `, no follow-up: ${n}` : ""}`;
+  }
   return assertNever(op, "Changed");
 }
 

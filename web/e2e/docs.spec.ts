@@ -207,7 +207,7 @@ test("Docs tab, post and report html byte-identical to the served html", async (
   }
 });
 
-test("One-Off item: no Docs tab, /docs shows the empty state", async ({ fake, page }) => {
+test("Task item: no Docs tab, /docs shows the empty state", async ({ fake, page }) => {
   await signIn(page, fake, `/items/${ONE_OFF}/docs`);
   await expect(page.getByText("This item has no spec docs.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Docs", exact: true })).toHaveCount(0);
