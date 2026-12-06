@@ -25,7 +25,7 @@
 2. Create an item so the daemon commits and pushes.
 
    ```sh
-   $HOME/.local/bin/pernix item create --type one-off --title "svc push check" --project <P> --repo <R>
+   $HOME/.local/bin/pernix item create --type task --title "svc push check" --project <P> --repo <R>
    ```
 
    Expected: the new item id `<id>`, exit 0.

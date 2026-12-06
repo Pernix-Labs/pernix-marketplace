@@ -139,7 +139,7 @@ export const NO_REPOS = "No repos on this board. Add a repo in Orca first.";
 export const FIXED = "Fixed after create.";
 export const TYPE_LOCKED = "Locked once the item is assigned.";
 export const LOCKED_ASSIGNED = "Locked while assigned.";
-export const APPROVE_LOCKED = "All three docs are approved, so the set is locked.";
+export const APPROVE_LOCKED = "All docs are approved, so the set is locked.";
 export const lockedIn = (s: Status) => `Locked in ${statusLabel(s)}.`;
 export const assignedTo = (agent: string) => `Assigned to ${agent}`;
 export const ASSIGNED_BODY =
