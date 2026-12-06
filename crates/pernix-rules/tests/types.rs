@@ -450,6 +450,9 @@ fn edit_type_defaults() {
         for to in TYPES {
             let mut i = fixture(from, Status::Planned);
             i.auto_approve = (from != ItemType::Spec).then_some(DocSet::NONE);
+            if from != ItemType::Spike {
+                i.auto_merge = Some(true);
+            }
             if from == ItemType::Task {
                 i.needs_qa = Some(false);
                 i.skips = Skips::NONE.with(Stage::Qa).with(Stage::Pr);
@@ -473,6 +476,8 @@ fn edit_type_defaults() {
             assert_eq!(i.skips, skips, "{label}");
             let own = (to != ItemType::Spec).then_some(DocSet::NONE);
             assert_eq!(i.auto_approve, own, "{label}");
+            let merge = (from != ItemType::Spike && to != ItemType::Spike).then_some(true);
+            assert_eq!(i.auto_merge, merge, "{label}");
         }
     }
     // Spec -> Task drops the QA bit: undeclared means not skipped yet.

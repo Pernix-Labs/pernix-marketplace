@@ -221,6 +221,18 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 // Type-only fields take their create defaults (R1.7): QA undeclared, Spike state fresh.
                 item.needs_qa = None;
                 item.spike = (ty == ItemType::Spike).then(Box::default);
+                // A Spike never merges (R2.5), and SetAutoMerge refuses it, so clear the value here.
+                if ty == ItemType::Spike
+                    && let Some(from) = item.auto_merge.take()
+                {
+                    st.push(
+                        item,
+                        Op::AutoMerge {
+                            from: Some(from),
+                            to: None,
+                        },
+                    );
+                }
                 let skips = match (from, ty) {
                     (_, ItemType::Spike) => Skips::ALL,
                     (ItemType::Spike, _) => Skips::NONE,

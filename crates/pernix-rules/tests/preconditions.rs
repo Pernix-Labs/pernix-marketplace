@@ -971,6 +971,12 @@ fn t15_spike_done() {
         }
         other => panic!("{other:?}"),
     }
+    // Report missing alone: the acceptance and its no-follow-up reason stand.
+    let mut i = prep();
+    let spike = i.spike.as_mut().unwrap();
+    spike.report = None;
+    assert!(spike.accepted.as_ref().unwrap().no_follow_up.is_some());
+    t15(&mut i, &b, Pre::SpikeReport, PreFailure::SpikeReportMissing);
     let mut i = prep();
     i.spike.as_mut().unwrap().accepted = None;
     // Not accepted: the no-follow-up reason went with the acceptance, so link a follow-up.
