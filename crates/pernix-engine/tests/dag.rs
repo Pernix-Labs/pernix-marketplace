@@ -1472,3 +1472,27 @@ fn event_text_over_cap_refused() {
     assert_eq!(after["dag"], before["dag"]);
     check(&mut core, id, "m2", mat(false), &fm()).unwrap();
 }
+
+/// R7.5: the approved Tasks' `## All tasks` section is folded into every task spec.
+#[test]
+fn all_tasks_folded() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main);
+    let fold = "\nALL TASKS (spec-wide, binding):\n- Gate: `cargo test` green.\n";
+    let id = spec(
+        &mut core,
+        "a",
+        &format!("## All tasks\n- Gate: `cargo test` green.\n\n{TASKS}"),
+    );
+    let plan = plan_of(&check(&mut core, id, "p", mat(true), &as_()).unwrap());
+    assert_eq!(plan.coords.len(), 3);
+    for pc in plan.coords.iter() {
+        assert!(pc.spec.contains(fold), "{}", pc.spec);
+    }
+    materialize(&mut core, id, "m");
+    let imp = core.dag_spec(id, c("1"), None).unwrap();
+    assert!(imp.contains(&format!("  Do a.\n{fold}")), "{imp}");
+    let ver = core.dag_spec(id, c("1"), Some((&sha(1), None))).unwrap();
+    assert!(ver.ends_with(&format!("  Do a.\n{fold}")), "{ver}");
+}

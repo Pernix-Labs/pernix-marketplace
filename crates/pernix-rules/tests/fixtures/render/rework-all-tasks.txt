@@ -1,0 +1,21 @@
+ROLE: impl worker. One task, self-contained below. Spec: Pernix item it_0102030405 (Spec engine). Docs: pernix item download it_0102030405 at_0909090901 (Requirements), at_0909090902 (Design).
+Rules: touch ONLY declared Files (+tests they imply). No Spec doc edits. No scope creep.
+End = ONE commit (message normal style, mention task 1). Then worker_done per injected preamble;
+body MUST carry: commit SHA, 1-line summary, leftovers if any. Failure = --outcome failed, never prose-only.
+Blocked -> orca orchestration ask (blocking). Never idle-poll.
+TASK:
+- [ ] 1 Base
+  - Files: src/base.rs
+  - Verify: run the gate
+
+ALL TASKS (spec-wide, binding):
+- Gate: `cargo test -p x` green.
+### Env
+- Scratch HOME only.
+
+STANDARDS (human feedback — binding):
+# Worker standards
+- Keep commits small.
+
+REWORK 1 — verifier change requests (fix ALL, same rules as original task):
+1. fix it

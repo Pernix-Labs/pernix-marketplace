@@ -469,6 +469,9 @@ pub struct SpecRender {
     pub spec_dir: Option<String>,
     #[arg(long, requires = "phase")]
     pub goal: Option<String>,
+    /// Doc templates dir the architect brief names (default docs/specs/_templates/).
+    #[arg(long, requires = "phase")]
+    pub templates: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]

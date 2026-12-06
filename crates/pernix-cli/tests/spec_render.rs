@@ -128,6 +128,25 @@ fn render_prints_only() {
         format!("rule: {id} has no coord 9\n")
     );
     let home = d.scratch.root.join("home");
+    let tpl = d.scratch.root.join("tpl");
+    let (code, out, err) = phase(
+        &d.scratch.root,
+        &home,
+        &[
+            "--phase",
+            "design",
+            "--spec-dir",
+            "docs/specs/x",
+            "--templates",
+            tpl.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains(&format!("Templates: {}. Frontmatter", tpl.display())),
+        "{out}"
+    );
+    assert!(!out.contains("docs/specs/_templates/"), "{out}");
     let (code, out, err) = phase(
         &d.scratch.root,
         &home,
