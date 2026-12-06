@@ -124,3 +124,10 @@ run: run_45cb1f4cf6ab
 - 2026-12-06T15:46:27Z verdict — coord 8 APPROVE
 - 2026-12-06T15:46:31Z note — coord 8 approved at 78752bbd; P1 merge of origin/main 1146df56 (P3+#86, PROTOCOL 7) dispatched
 - 2026-12-06T15:53:02Z note — foreman msg_8b9808f79e1c: merged cap raises O1; measured, no-new-import size raises pre-approved for rest of P119 (log only)
+- 2026-12-06T16:15:18Z note — P1 PR #87 opened at 397b866b, Build 47671858242; P2 worktree cut from P1 397b866b; coord 9 dispatched ctx_0dbbbb9452db
+- 2026-12-06T16:29:58Z worker_done — coord 9, sha b15416ed, P2 model+rules; leftovers routed to coord 10
+- 2026-12-06T16:29:58Z verify-minted — coord 9 round 1, task task_29d97e0d708e
+- 2026-12-06T16:30:02Z note — coord 10 extra scope: Task docs at create + Auto Approve default (R3.6), migrate.rs DocKind zip bug, R5.8 case author = test-cases doc uploader(s)
+- 2026-12-06T16:33:08Z verdict — coord 9 APPROVE
+- 2026-12-06T16:33:08Z note — coord 9 verifier REJECT only on ts.rs goldens, which tasks.md assigns to coord 10 (Files + verify line); coordinator approved coord 9 and routed ts.rs to coord 10
+- 2026-12-06T16:37:50Z note — coord 12 extra web files approved (labels.ts, DocPips.tsx, AttachmentsCard.tsx, e2e fixtures); handoff note written

@@ -109,7 +109,7 @@ Every task body below carries these lines:
   - Steps: write `crates/pernix-daemon/tests/types.rs`. `git fetch origin` and `git merge origin/main` (resolve per design "Parallel-PR conflicts": PROTOCOL main+1, regenerate web/src/api with `cargo xtask gen-ts`, rebuild `pernix/`). Run the full gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `node --test tests/unit/`, web test/build/size, `node scripts/build.mjs` with clean git status.
   - Acceptance: all green, merge commit present, worker_done body lists gate commands and results.
 
-- [ ] 9 P2: model + rules — DocKind::TestCases, case id parser, doc rules, required_docs, QA runs by id, legacy QA, Auto Approve on Task, render phase
+- [x] 9 P2: model + rules — DocKind::TestCases, case id parser, doc rules, required_docs, QA runs by id, legacy QA, Auto Approve on Task, render phase
   - Deps: 8
   - Files: P2:crates/pernix-model/src/docs.rs, P2:crates/pernix-model/src/item.rs, P2:crates/pernix-model/src/command.rs, P2:crates/pernix-model/src/error.rs, P2:crates/pernix-model/src/wire.rs, P2:crates/pernix-model/tests/wire_roundtrip.rs, P2:crates/pernix-rules/src/cases.rs, P2:crates/pernix-rules/src/docs.rs, P2:crates/pernix-rules/src/table.rs, P2:crates/pernix-rules/src/qa.rs, P2:crates/pernix-rules/src/fields.rs, P2:crates/pernix-rules/src/notes.rs, P2:crates/pernix-rules/src/lib.rs, P2:crates/pernix-rules/src/idem.rs, P2:crates/pernix-rules/src/render.rs, P2:crates/pernix-rules/tests/, P2:web/src/api/
   - Paths: each Files entry is prefixed `P2:` only to tell PR worktrees apart for DAG validation. Strip the prefix: paths are relative to the P2 worktree root.
