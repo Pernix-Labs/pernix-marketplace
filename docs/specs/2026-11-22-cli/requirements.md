@@ -298,8 +298,6 @@ Names fixed here; flag shapes in design.md.
 | 3 | unreachable | no listener, refused, timeout, transport loss |
 | 4 | protocol | `protocol` or `app` mismatch |
 | 5 | local | local file read/write, `gh` missing or failing |
-
-Amended 2026-12-06 (v0.0.6 e2e R2-1): a broken stdout pipe while printing a successful response is `ok` (0) with nothing on stderr; the command already ran. → `pernix-cli/src/out.rs::tests::broken_pipe_is_quiet`
 | 10 | rule | `ErrorKind::Rule` |
 | 11 | store | `ErrorKind::Store` |
 | 12 | auth | `ErrorKind::Auth` (bad CLI token) |
@@ -309,6 +307,8 @@ Amended 2026-12-06 (v0.0.6 e2e R2-1): a broken stdout pipe while printing a succ
 | 16 | not-found | `ErrorKind::NotFound` |
 | 17 | too-large | `ErrorKind::TooLarge`, local size pre-check |
 | 18 | unavailable | `ErrorKind::Unavailable` |
+
+Amended 2026-12-06 (v0.0.6 e2e R2-1): a broken stdout pipe while printing a successful response is `ok` (0) with nothing on stderr; the command already ran. → `pernix-cli/src/out.rs::tests::broken_pipe_is_quiet`
 
 2. WHEN tests run THEN a table test SHALL map every `ErrorKind` to its code (exhaustive `match`; a new variant fails to compile).
 
