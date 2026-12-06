@@ -6,7 +6,7 @@ use pernix_model::wire::CiRecState;
 use pernix_model::{Ci, CommandKind, GitSha, ItemId, Millis, PrState};
 
 use super::github_slug;
-use super::map::{AggCtx, Ask, Decision, Obs, decide, parse};
+use super::map::{AggCtx, Ask, Decision, Obs, conflict_change, decide, parse};
 use super::port::Fail;
 use crate::sched::SlotIx;
 
@@ -344,6 +344,14 @@ impl Recorder {
                         now,
                         zero_since: p.zero_since.unwrap_or(now),
                     };
+                    if let Some(kind) = conflict_change(pr, obs) {
+                        let d = Decision::Record {
+                            kind,
+                            running: false,
+                            mismatch: false,
+                        };
+                        out.push((ask.id, d));
+                    }
                     let d = decide(pr, ask.head, obs, &cx);
                     let wait = match &d {
                         Decision::Stop | Decision::Merged { .. } => {

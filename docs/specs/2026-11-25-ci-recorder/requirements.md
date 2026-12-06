@@ -165,6 +165,7 @@ Contracts built on: model-rules (`pr.rs` RecordCi, `table.rs` `live_pr`, `assign
 5. WHEN the recorder's `record-ci` commits THEN `ItemView.pr` SHALL return the recorded `ci`, `checks`, `runUrl`, and watchers of the item SHALL receive the item event exactly as for any other `System` command (K15).
 6. WHEN the recorder builds checks and run URL THEN every value SHALL pass api-gaps R3.5 validation (D4 truncation and cap); an invalid URL from GitHub SHALL be dropped from that check, never refuse the whole record.
 7. WHEN the recorder issues a command THEN its idempotency key SHALL be fresh per command, so a replay of a different observation is never refused 409.
+8. WHEN a round reads an `OPEN` PR whose `mergeable` is `CONFLICTING` or `MERGEABLE` and that differs from the stored `conflict` THEN the recorder SHALL issue `record-conflict` as `System` with the new value; `UNKNOWN` SHALL change nothing. The record wakes the item's watchers (doorbell) and the conflict raises an `attention` flag (model-rules R13.5). Amended 2026-12-06 (v0.0.6 e2e R2-4); narrows NG3 for `RecordConflict`. → `pernix-engine/src/ci/map.rs::mergeable_parsed_and_conflict_recorded_on_change`, `pernix-engine/tests/ci.rs::conflicting_pr_recorded_and_flagged`
 
 ### Requirement 4: Cadence, backoff, rate limits, idle cost
 

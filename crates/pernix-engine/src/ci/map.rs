@@ -25,7 +25,7 @@ pub struct Ask {
 const FIND: &str = "i#:repository(owner:$o#,name:$r#){pullRequests(headRefName:$b#,states:[OPEN],first:20){nodes{number isCrossRepository headRefOid}}}";
 
 // `#` = ask index. `isRequired` always fetched so Q2(b) is a filter change only.
-const ALIAS: &str = "i#:repository(owner:$o#,name:$r#){pullRequest(number:$n#){state headRefOid mergeCommit{oid}}object(oid:$s#){...on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion detailsUrl startedAt completedAt isRequired(pullRequestNumber:$n#) checkSuite{workflowRun{url}}}...on StatusContext{context state targetUrl createdAt isRequired(pullRequestNumber:$n#)}}}}}}}";
+const ALIAS: &str = "i#:repository(owner:$o#,name:$r#){pullRequest(number:$n#){state headRefOid mergeable mergeCommit{oid}}object(oid:$s#){...on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion detailsUrl startedAt completedAt isRequired(pullRequestNumber:$n#) checkSuite{workflowRun{url}}}...on StatusContext{context state targetUrl createdAt isRequired(pullRequestNumber:$n#)}}}}}}}";
 
 /// One GraphQL request for every ask (R2.4): `{query, variables}`, ask data in variables only.
 pub fn query(asks: &[Ask]) -> Vec<u8> {
@@ -81,6 +81,8 @@ pub struct PrObs {
     pub head: GitSha,
     /// `mergeCommit.oid`; `None` when GitHub reports none (open or closed PR).
     pub merge: Option<GitSha>,
+    /// `mergeable`: `CONFLICTING` -> true, `MERGEABLE` -> false, `UNKNOWN` or absent -> `None`.
+    pub conflict: Option<bool>,
     pub checks: Vec<RawCheck>,
 }
 
@@ -190,6 +192,11 @@ fn pr_obs(repo: &Value) -> Result<Obs, Fail> {
         None | Some(Value::Null) => None,
         Some(v) => Some(v.as_str().and_then(|s| GitSha::parse(s).ok()).ok_or(bad)?),
     };
+    let conflict = match str_at(pr, "mergeable") {
+        Some("CONFLICTING") => Some(true),
+        Some("MERGEABLE") => Some(false),
+        _ => None,
+    };
     let checks = match repo.pointer("/object/statusCheckRollup/contexts/nodes") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(nodes)) => nodes
@@ -202,8 +209,22 @@ fn pr_obs(repo: &Value) -> Result<Obs, Fail> {
         state,
         head,
         merge,
+        conflict,
         checks,
     }))
+}
+
+/// R2-4: an open PR whose GitHub `mergeable` differs from the stored `conflict` is recorded.
+/// GitHub runs no `pull_request` CI on a conflicting PR, so CI alone would stay pending.
+pub fn conflict_change(pr: &PrState, obs: &Obs) -> Option<CommandKind> {
+    match obs {
+        Obs::Pr(o) if o.state == PrGh::Open && o.conflict.is_some_and(|c| c != pr.conflict) => {
+            Some(CommandKind::RecordConflict {
+                conflict: !pr.conflict,
+            })
+        }
+        _ => None,
+    }
 }
 
 /// Absent or null -> `None`; a string that is not GitHub UTC seconds -> `BadOutput`.
@@ -509,6 +530,7 @@ pub(crate) mod tests {
             state: PrGh::Open,
             head: sha(head),
             merge: None,
+            conflict: None,
             checks,
         })
     }
@@ -797,6 +819,35 @@ pub(crate) mod tests {
         assert_eq!(shape(&[], None, Millis(0)), (None, None));
     }
 
+    /// R2-4: `mergeable` is read; a change from the stored `conflict` is recorded, `UNKNOWN` is not.
+    #[test]
+    fn mergeable_parsed_and_conflict_recorded_on_change() {
+        let a = "a".repeat(40);
+        let body = |m: &str| {
+            format!(
+                r#"{{"data":{{"i0":{{"pullRequest":{{"state":"OPEN","headRefOid":"{a}","mergeable":"{m}"}}}}}}}}"#
+            )
+        };
+        let obs = |m: &str| parse(body(m).as_bytes(), 1).unwrap().obs.remove(0);
+        let stored = pr(Ci::Pending);
+        assert_eq!(
+            conflict_change(&stored, &obs("CONFLICTING")),
+            Some(CommandKind::RecordConflict { conflict: true })
+        );
+        assert_eq!(conflict_change(&stored, &obs("MERGEABLE")), None);
+        assert_eq!(conflict_change(&stored, &obs("UNKNOWN")), None);
+        let conflicting = PrState {
+            conflict: true,
+            ..pr(Ci::Pending)
+        };
+        assert_eq!(
+            conflict_change(&conflicting, &obs("MERGEABLE")),
+            Some(CommandKind::RecordConflict { conflict: false })
+        );
+        assert_eq!(conflict_change(&conflicting, &obs("UNKNOWN")), None);
+        assert!(ALIAS.contains("headRefOid mergeable "));
+    }
+
     #[test]
     fn decide_closed_stop_merged_once() {
         let obs = |state, merge| {
@@ -804,6 +855,7 @@ pub(crate) mod tests {
                 state,
                 head: sha('a'),
                 merge,
+                conflict: None,
                 checks: vec![raw("a", CheckState::Pass)],
             })
         };

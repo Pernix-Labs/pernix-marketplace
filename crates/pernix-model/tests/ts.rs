@@ -501,7 +501,7 @@ fn generated_types_additive() {
             "PreFailure.ts",
             r#" | { "dag-incomplete": { open: number, total: number, } };"#,
         ),
-        ("FlagReason.ts", r#" | "dag-cap";"#),
+        ("FlagReason.ts", r#" | "dag-cap" | "pr-conflict";"#),
         ("EventKind.ts", r#" | "dag";"#),
         (
             "CmdTag.ts",

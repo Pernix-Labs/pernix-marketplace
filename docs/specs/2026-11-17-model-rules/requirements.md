@@ -261,7 +261,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 2. `blocked` SHALL be raised for: an unresolved edge whose gate point is the item's next gated move; or a full running cap at Planned (D3).
 3. `waiting-human` SHALL be raised for: a `pending-review` doc not in Auto Approve; an open thread whose turn is the human's (R14.4); a PR with ci green, verdict approved, QA passed or skipped, Auto Merge off and no permission; a Draft item created by FM without a human go; an assignment observed blocked on input.
 4. `waiting-foreman` SHALL be raised for: a `pending-review` doc in Auto Approve; a PR with ci green and verdict pending; a held round cap; a QA `env` FAIL (D4).
-5. `attention` SHALL be raised from observations: dispatch failed or lost, terminal gone, no heartbeat within 5 minutes of assignment start.
+5. `attention` SHALL be raised from observations: dispatch failed or lost, terminal gone, no heartbeat within 5 minutes of assignment start; and for an unmerged PR whose recorded `conflict` is true (amended 2026-12-06, v0.0.6 e2e R2-4: GitHub runs no `pull_request` CI on a conflicting PR, so it must not read as pending). → `pernix-engine/tests/ci.rs::conflicting_pr_recorded_and_flagged`
 6. WHEN observations are passed THEN they SHALL be plain values (liveness, dispatch state, last heartbeat, seal check result) with their observation times. Rules SHALL NOT fetch them.
 7. `paused` SHALL be raised while the open assignment is paused. `tampered` SHALL be raised when the seal observation reports mismatch on a terminal item.
 8. WHEN flags are returned THEN they SHALL be ordered by a fixed severity order fixed in design.md.
