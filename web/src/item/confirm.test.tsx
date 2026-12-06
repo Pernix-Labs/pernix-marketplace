@@ -89,9 +89,7 @@ describe("D20 copy", () => {
       />,
     );
     expect(s).toContain("Approve merge?");
-    expect(s).toContain(
-      `${ID} “Watch”: the foreman may merge pull request #41 once its checks pass.`,
-    );
+    expect(s).toContain(`${ID} “Watch”: checks are green. The foreman merges pull request #41.`);
     expect(s).toContain("Cancel");
     expect(s).toContain(" Approve merge ");
   });
