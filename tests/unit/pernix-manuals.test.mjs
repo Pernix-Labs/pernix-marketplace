@@ -21,7 +21,7 @@ const F = read(AGENTS[0])
 const C = read(`${TREES[0]}/SKILL.md`)
 const R = read(`${TREES[0]}/resume.md`)
 const MANUALS = { F, C, R }
-const MANUAL_FILES = [...AGENTS, ...TREES.flatMap((t) => readdirSync(join(REPO, t)).map((f) => `${t}/${f}`))]
+const MANUAL_FILES = [...AGENTS, ...TREES.flatMap((t) => readdirSync(join(REPO, t)).filter((f) => f !== 'templates').map((f) => `${t}/${f}`))]
 const MT = ['docs/test-cases/product/MT-MAN-1-claude.md', 'docs/test-cases/product/MT-MAN-2-opencode.md', 'docs/test-cases/product/MT-MAN-3-agy.md']
 const HELP = read('crates/pernix-cli/src/watch.rs').match(/pub const HELP: &str = "\\\n([\s\S]*?)\n";/)[1]
 
@@ -98,12 +98,12 @@ const tree = (t) => readdirSync(join(REPO, t)).sort()
 test('manuals emitted for claude, opencode and agy', () => {
   for (const rel of AGENTS) assert.equal(body(read(rel)), body(F), rel)
   for (const t of TREES) {
-    assert.deepEqual(tree(t), ['SKILL.md', 'resume.md'], t)
+    assert.deepEqual(tree(t), ['SKILL.md', 'resume.md', 'templates'], t)
     assert.equal(body(read(`${t}/SKILL.md`)), body(C), t)
     assert.equal(read(`${t}/resume.md`), R, t)
   }
   assert.deepEqual(readdirSync(join(REPO, 'src/pernix/agents')).filter((f) => f.startsWith('pernix-foreman')), ['pernix-foreman.src.md'])
-  assert.deepEqual(readdirSync(join(REPO, 'src/pernix/skills/pernix-coordinator')).sort(), ['SKILL.src.md', 'resume.md'])
+  assert.deepEqual(readdirSync(join(REPO, 'src/pernix/skills/pernix-coordinator')).sort(), ['SKILL.src.md', 'resume.md', 'templates'])
 })
 
 test('build check clean', (t) => {
@@ -302,6 +302,7 @@ const DUTIES = [
   { id: 'D17', files: ['F'], section: 'Gates', present: ['pernix doc approve <id> <doc> --via auto-approve'], absent: ['gate-create', 'gate-resolve', 'thread-gates.sh'] },
   { id: 'D17', files: ['C'], section: 'Spec phases', present: ['pernix doc submit <id> <doc>'], absent: ['gate-create', 'gate-resolve', 'thread-gates.sh'] },
   { id: 'D18', files: ['C'], section: 'Start', present: ['pernix item show <id> --json', 'assignment record'], absent: ['journal'] },
+  { id: 'P4', files: ['C'], section: 'Spec phases', present: ['--templates <skill dir>/templates', '`<skill dir>` is defined in `## Resume`.'] },
   { id: 'D19', files: ['C'], section: 'Spec phases', present: ['pernix spec render --phase', 'pernix spec validate', 'pernix spec materialize <id>'], absent: ['render-task-spec.sh', 'validate-dag.sh', 'materialize-dag.sh'] },
   { id: 'DD16', files: ['R'], section: 'Restart', present: ['orca orchestration run-list --json', 'first match in list order', 'orca orchestration send --type status'], absent: ['newest if several'] },
   { id: 'DD16', files: ['F'], section: 'First action', present: ['orca orchestration run-list --json', 'first match in list order'], absent: ['newest if several'] },
@@ -541,7 +542,7 @@ test('coordinator start', () => {
 
 test('architect phases', () => {
   const phases = section(C, 'Spec phases')
-  has(phases, '`requirements`, `design`, `dag`', 'orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --goal \'<goal>\')" --json',
+  has(phases, '`requirements`, `design`, `dag`', 'orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\')" --json',
     'orca orchestration worker-start --task <t> --worktree current --agent claude --keep-open --json', 'orca orchestration worker-start --task <t> --terminal <a_handle> --json')
 })
 
@@ -837,7 +838,7 @@ test('exit 7 only on rm-worktree and sweep --worktrees', () => {
 
 test('substitution bodies are scanned', () => {
   const cmds = pernixCommands(C)
-  assert.ok(cmds.some((c) => c.startsWith('spec render --phase <x> --spec-dir <x> --goal')), 'spec render --goal not scanned')
+  assert.ok(cmds.some((c) => c.startsWith('spec render --phase <x> --spec-dir <x> --templates <x>/templates --goal')), 'spec render --goal not scanned')
   assert.ok(cmds.some((c) => c.startsWith('spec render --phase closeout --spec-dir <x>')), 'closeout render not scanned')
 })
 

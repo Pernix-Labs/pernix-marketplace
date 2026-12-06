@@ -168,3 +168,87 @@ fn record_title_fits_store_limit() {
         pernix_model::text::check_title(&pernix_rules::tasks::record_title(t)).unwrap();
     }
 }
+
+#[test]
+fn all_tasks_section() {
+    let msg = "All tasks section must come once, before the first task";
+    // Before the tasks, nested `###` kept, trailing blank lines trimmed; ends at a task.
+    let p = parse(
+        "# Tasks\n\n## All tasks\n\n- Gate: x\n### Env\n  - y\n\n\n- [ ] 1 A\n  - Files: a\n",
+    );
+    assert_eq!(p.all_tasks, Some("- Gate: x\n### Env\n  - y"));
+    assert!(p.issues.is_empty());
+    assert_eq!(p.tasks.len(), 1);
+    // Ends at the next `## ` heading; runs to EOF when nothing follows.
+    let p = parse("## All tasks\nrule\n## Plan\n- [ ] 1 A\n");
+    assert_eq!(p.all_tasks, Some("rule"));
+    assert_eq!(parse("## All tasks\nrule\n\n").all_tasks, Some("rule"));
+    assert_eq!(
+        parse("## All tasks\nrule\n# Tasks\n- [ ] 1 A\n").all_tasks,
+        Some("rule")
+    );
+    // None, or empty.
+    assert_eq!(parse(PLAN).all_tasks, None);
+    let p = parse("## All tasks\n\n- [ ] 1 A\n");
+    assert_eq!((p.all_tasks, p.issues.len()), (None, 0));
+    // Twice: the first kept, the second an issue (an empty first counts too).
+    for src in [
+        "## All tasks\nrule\n## All tasks\nmore\n- [ ] 1 A\n",
+        "## All tasks\n## All tasks\nmore\n- [ ] 1 A\n",
+    ] {
+        let p = parse(src);
+        assert_eq!(p.issues.len(), 1, "{src}");
+        assert_eq!(p.issues[0].level, IssueLevel::Error);
+        assert!(p.issues[0].message.contains(msg));
+        assert_ne!(p.all_tasks, Some("more"));
+    }
+    // After a task: an issue, and the task keeps no lines from it.
+    let p = parse("- [ ] 1 A\n  - Files: a\n## All tasks\n  - Files: b\n");
+    assert_eq!(p.issues.len(), 1);
+    assert_eq!(p.issues[0].line, Some(3));
+    assert!(p.issues[0].message.contains(msg));
+    assert_eq!(p.all_tasks, None);
+    assert_eq!(p.tasks[0].files, ["a"]);
+    // CRLF ends trimmed.
+    assert_eq!(
+        parse("## All tasks\r\nrule\r\n\r\n- [ ] 1 A\r\n").all_tasks,
+        Some("rule")
+    );
+}
+
+#[test]
+fn all_tasks_fence_heading_frontmatter() {
+    // Fenced `# ` and `- [x]` lines stay inside the section and make no task.
+    let p = parse("## All tasks\n```sh\n# run tests\n- [x] 9 not a task\n```\nrule\n- [ ] 1 A\n");
+    assert_eq!(
+        p.all_tasks,
+        Some("```sh\n# run tests\n- [x] 9 not a task\n```\nrule")
+    );
+    assert_eq!((p.tasks.len(), p.tasks[0].coord), (1, "1"));
+    assert!(p.issues.is_empty());
+    // Heading case and spacing ignored.
+    for h in ["## All Tasks", "##  all   TASKS  ", "## All\ttasks"] {
+        let src = format!("{h}\nrule\n- [ ] 1 A\n");
+        assert_eq!(parse(&src).all_tasks, Some("rule"), "{h}");
+    }
+    assert_eq!(parse("## All tasks here\nrule\n").all_tasks, None);
+    // Inside frontmatter: ignored.
+    let p = parse("---\nx: 1\n## All tasks\n---\nrule\n- [ ] 1 A\n");
+    assert_eq!((p.all_tasks, p.issues.len(), p.tasks.len()), (None, 0, 1));
+}
+
+/// The shipped coordinator template parses and validates, All tasks included.
+#[test]
+fn shipped_template_validates() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../src/pernix/skills/pernix-coordinator/templates/tasks.md"
+    );
+    let bytes = std::fs::read(path).unwrap();
+    let p = parse_bytes(&bytes).unwrap();
+    assert!(p.issues.is_empty(), "{:?}", p.issues);
+    assert_eq!(p.tasks.len(), 2);
+    assert!(p.all_tasks.is_some_and(|s| s.contains("- Gate:")));
+    let c = pernix_rules::tasks::validate(&p, None);
+    assert!(c.ok(), "{:?}", c.issues);
+}

@@ -635,3 +635,19 @@ test('plugin without bin/ output unchanged', () => {
   const manifest = buildManifest(FIXTURE_SRC, plugins)
   assert.ok(![...manifest.keys()].some((path) => path.startsWith('fixture-plugin/bin/')))
 })
+
+test('pernix ships the coordinator templates/ for every harness byte-identical (p119 Q5)', () => {
+  const src = join(REPO, 'src')
+  const plugin = loadPlugin(src, 'pernix', join(src, 'hooks', 'lib'))
+  const manifest = buildManifest(src, [plugin])
+  const names = ['design.md', 'requirements.md', 'tasks.md', 'test-cases.md']
+  for (const tree of ['pernix/skills', 'pernix/opencode/skills', 'pernix/agy/skills']) {
+    const dir = `${tree}/pernix-coordinator/templates/`
+    assert.deepEqual([...manifest.keys()].filter((p) => p.startsWith(dir)).sort(), names.map((n) => dir + n), tree)
+    for (const n of names) {
+      const want = readFileSync(join(src, 'pernix/skills/pernix-coordinator/templates', n))
+      assert.ok(Buffer.from(manifest.get(dir + n)).equals(want), dir + n)
+      assert.ok(readFileSync(join(REPO, dir + n)).equals(want), `committed ${dir + n}`)
+    }
+  }
+})

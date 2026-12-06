@@ -118,10 +118,12 @@ orca orchestration ask --question "<question; blocked coords: X,Y; doc path>" --
 For each phase `<phase>` in `requirements`, `design`, `dag`:
 
 ```sh
-orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --goal '<goal>')" --json
+orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal '<goal>')" --json
 orca orchestration worker-start --task <t> --worktree current --agent claude --keep-open --json   # phase 1, note <a_handle>
 orca orchestration worker-start --task <t> --terminal <a_handle> --json                          # later phases, revisions
 ```
+
+`<skill dir>` is defined in `## Resume`.
 
 End every `--goal` for A with `Doc approval lives on the board: never set the frontmatter status to approved yourself. Read the active project rulings first: pernix project rulings --project <key> --json`.
 
