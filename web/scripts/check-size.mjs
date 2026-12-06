@@ -42,20 +42,20 @@ export const ROUTE_BUDGET = 53248;
  */
 export const ROUTE_CAPS = {
   "/board": 41799,
-  "/items/:id": 65025,
+  "/items/:id": 65045,
   "/items/new": 66193,
   "/items/:id/edit": 66193,
-  "/items/:id/threads": 70779,
-  "/items/:id/threads+compose": 75583,
-  "/items/:id+stage": 69929,
-  "/items/:id/docs": 68191,
-  "/items/:id/reports": 67588,
-  "/items/:id/attachments/:at": 74899,
-  "/items/:id/attachments/:at+note": 79904,
+  "/items/:id/threads": 70799,
+  "/items/:id/threads+compose": 75603,
+  "/items/:id+stage": 69967,
+  "/items/:id/docs": 68229,
+  "/items/:id/reports": 67617,
+  "/items/:id/attachments/:at": 74936,
+  "/items/:id/attachments/:at+note": 79945,
   "/needs-you": 47768,
   "/project": 54473,
   "/system": 52745,
-  "/items/:id/assignments": 68289,
+  "/items/:id/assignments": 68316,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -77,11 +77,12 @@ export const ROUTE_CAPS = {
 // P119 P1 merge of main #84 and #86 (foreman ruling msg_8b9808f79e1c, 2026-12-06): FormPage.tsx 24506 -> 24510, ItemPage.tsx 20308 -> 20378, NeedsPage.tsx 6296 -> 6298.
 export const CAPS = {
   // P119 P2 task 12 (foreman ruling msg_8b9808f79e1c, no new imports): FormPage.tsx 24510 -> 24725, ItemPage.tsx 20378 -> 20400, MoveTo.tsx 6533 -> 6631, dialogs.tsx 3901 -> 3995, AttachmentsCard.tsx 3448 -> 3453, stages.tsx 4718 -> 4904, approvals.tsx 3284 -> 3298, NeedsPage.tsx 6298 -> 6300, ProjectPage.tsx 13004 -> 13005.
+  // P119 P2 task 14 (foreman ruling msg_8b9808f79e1c, no new imports; Docs tab and test cases hidden on a Task without QA, unknown-default form fix, Approvals trigger wraps at 320 px): ItemPage.tsx 20400 -> 20432, MoveTo.tsx 6631 -> 6635, dialogs.tsx 3995 -> 3998, stages.tsx 4904 -> 4922, approvals.tsx 3298 -> 3299; routes /items/:id 65025 -> 65045, /items/:id/threads 70779 -> 70799, /items/:id/threads+compose 75583 -> 75603, /items/:id+stage 69929 -> 69967, /items/:id/docs 68191 -> 68229, /items/:id/reports 67588 -> 67617, /items/:id/attachments/:at 74899 -> 74936, /items/:id/attachments/:at+note 79904 -> 79945, /items/:id/assignments 68289 -> 68316.
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   "src/form/FormPage.tsx": 24725,
-  "src/item/ItemPage.tsx": 20400,
-  "src/move/MoveTo.tsx": 6631,
-  "src/move/dialogs.tsx": 3995,
+  "src/item/ItemPage.tsx": 20432,
+  "src/move/MoveTo.tsx": 6635,
+  "src/move/dialogs.tsx": 3998,
   "src/threads/ThreadsTab.tsx": 11853,
   "src/threads/Composer.tsx": 7712,
   "src/attach/AttachmentsCard.tsx": 3453,
@@ -90,8 +91,8 @@ export const CAPS = {
   "src/reports/ReportsTab.tsx": 7792,
   "src/annotate/AnnotateView.tsx": 15157,
   "src/annotate/NoteEditor.tsx": 7469,
-  "src/item/stages.tsx": 4904,
-  "src/item/approvals.tsx": 3298,
+  "src/item/stages.tsx": 4922,
+  "src/item/approvals.tsx": 3299,
   "src/item/confirm.tsx": 5009,
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,

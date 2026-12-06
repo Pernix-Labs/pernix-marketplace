@@ -15,10 +15,12 @@ export type DocView =
 
 const doc = (v: ItemView, d: DocKind): DocState | null => v.docs?.[KINDS.indexOf(d)] ?? null;
 
-/** Docs the item holds, in gate order: a Task holds only test cases, a Spec skipping QA none (R3.1). */
+/** Docs the item holds, in gate order: a Task test cases only with QA declared, a Spec skipping QA none (R3.1, R3.5). */
 export const kindsOf = (v: ItemView): readonly DocKind[] =>
   v.type !== "spec"
-    ? ["test-cases"]
+    ? v.needsQa
+      ? ["test-cases"]
+      : []
     : v.skips.includes("qa")
       ? KINDS.filter((k) => k !== "test-cases")
       : KINDS;

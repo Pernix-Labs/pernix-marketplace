@@ -535,7 +535,7 @@ const get = (fake: Fake, cookie: string, path: string) =>
   fetch(`${fake.url}/api/items/${path}`, { headers: { cookie } });
 
 test("review fixtures: docs, distinct hashes, rounds, QA runs, payload", () => {
-  expect(spec.docs?.map((d) => d.gate)).toEqual(["approved", "pending-review", "draft"]);
+  expect(spec.docs?.map((d) => d.gate)).toEqual(["approved", "pending-review", "missing", "draft"]);
   const hashes = spec.attachments.map((a) => a.hash);
   expect(new Set(hashes).size).toBe(hashes.length);
   expect(spec.attachments.find((a) => a.id === AT.design)?.hash).toBe(hashOf(AT.design));
@@ -977,7 +977,12 @@ test("mark-read route: 200, never back, 400 upTo, 404", async ({ fake }) => {
     v.threads[0].unread,
     ...v.threads[0].posts.map((p) => p.unread),
   ];
-  const resolved = { ...fx.unread, autoMergeSetting: { own: false, default: false } };
+  const resolved = {
+    ...fx.unread,
+    autoMergeSetting: { own: false, default: false },
+    autoApprove: ["test-cases"],
+    autoApproveSetting: { own: null, default: true },
+  };
   expect(await get()).toEqual(resolved);
   expect(await get()).toEqual(resolved);
   expect(unreadOf(fx.unread)).toEqual([true, false, true, true]);
@@ -1112,7 +1117,7 @@ test("auto-approve default: GET, PUT sets it and unset Spec views resolve agains
   fake.setItem({ ...spec, autoApproveSetting: { own: null, default: true } });
   const before = (await (await get(fake, cookie, spec.id)).json()) as ItemView;
   expect(before).toMatchObject({
-    autoApprove: ["requirements", "design", "tasks"],
+    autoApprove: ["requirements", "design", "test-cases", "tasks"],
     autoApproveSetting: { own: null, default: true },
   });
   const set = await put(JSON.stringify({ on: false }));
@@ -1121,7 +1126,7 @@ test("auto-approve default: GET, PUT sets it and unset Spec views resolve agains
   const v = (await (await get(fake, cookie, spec.id)).json()) as ItemView;
   expect(v).toMatchObject({ autoApprove: [], autoApproveSetting: { own: null, default: false } });
   const oneOff = (await (await get(fake, cookie, fx.ONE_OFF)).json()) as ItemView;
-  expect(oneOff.autoApproveSetting).toBeUndefined();
+  expect(oneOff.autoApproveSetting).toMatchObject({ default: false });
   const bad = await put(JSON.stringify({ on: "yes" }));
   expect(bad.status).toBe(400);
   expect(await bad.json()).toMatchObject({ detail: { "bad-request": { field: "on" } } });

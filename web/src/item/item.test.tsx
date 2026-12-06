@@ -623,6 +623,11 @@ describe("page states", () => {
     expect(s).toContain(`href="/items/${ID}/threads"`);
     expect(s).toContain(`href="/items/${ID}/reports"`);
     expect(s).toContain('aria-busy="true"');
+    const docs = spec().docs;
+    state.view = v({ docs, needsQa: false });
+    expect(labels(html(<ItemPage params={{ id: ID }} />))).not.toContain("Docs");
+    state.view = v({ docs, needsQa: true });
+    expect(labels(html(<ItemPage params={{ id: ID }} />))).toContain("Docs");
     state.view = spec();
     expect(labels(html(<ItemPage params={{ id: ID }} />))).toEqual([
       "Overview",

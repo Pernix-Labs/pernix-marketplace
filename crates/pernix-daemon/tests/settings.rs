@@ -506,7 +506,7 @@ async fn approve_default_change_swaps_flags_and_resyncs_ui_only() {
             doc_pending(&mut c, "o", Some(DocSet::NONE.with(DocKind::Requirements))),
         )
     };
-    let all = json!(["requirements", "design", "tasks"]);
+    let all = json!(["requirements", "design", "test-cases", "tasks"]);
     for (id, want) in [(unset, &all), (own, &json!(["requirements"]))] {
         let v = item(&h, &id.to_string()).await;
         assert_eq!(v["autoApprove"], *want);

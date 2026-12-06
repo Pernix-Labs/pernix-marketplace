@@ -159,6 +159,12 @@
 .px-kv__val--mono {
   font: var(--type-mono-12);
 }
+/* An Approvals trigger ("Use default (currently On)") wraps at 320 px instead of widening the page. */
+.px-kv__val .px-btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
 
 .px-hist,
 .px-deps,

@@ -46,6 +46,7 @@ test("defaultDoc: first pending-review, else last non-missing, else the first do
   expect(d("missing", "missing", "missing", "missing")).toBe("requirements");
   const task = {
     type: "task" as const,
+    needsQa: true,
     docs: ["missing", "missing", "missing", "missing"].map((x) =>
       ds(x as "missing"),
     ) as ItemView["docs"],
@@ -57,7 +58,9 @@ test("kindsOf and before: gate order on a Spec, test cases only on a Task (R3.1)
   const s = spec(ds("draft"));
   expect(kindsOf(s)).toEqual(["requirements", "design", "test-cases", "tasks"]);
   expect(kindsOf({ ...s, skips: ["qa"] })).toEqual(["requirements", "design", "tasks"]);
-  expect(kindsOf({ ...s, type: "task" })).toEqual(["test-cases"]);
+  expect(kindsOf({ ...s, type: "task", needsQa: true })).toEqual(["test-cases"]);
+  expect(kindsOf({ ...s, type: "task", needsQa: false })).toEqual([]);
+  expect(kindsOf({ ...s, type: "task" })).toEqual([]);
   expect(
     ["requirements", "design", "test-cases", "tasks"].map((k) => before(s, k as DocKind)),
   ).toEqual([null, "requirements", "design", "design"]);

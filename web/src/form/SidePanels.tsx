@@ -275,8 +275,9 @@ export function SidePanels(
   }, [spike, knownA, readA]);
   const dA = view?.type === "spec" && !view.autoApproveSetting ? undefined : (knownA ?? readA);
   useEffect(() => {
-    if (!spike && dA === undefined && v.autoApprove === null) set({ autoApprove: docs });
-  }, [spike, dA, v.autoApprove, docs]);
+    // Every doc: approveOf narrows a Task to test cases, and a switch to Spec keeps all four.
+    if (!spike && dA === undefined && v.autoApprove === null) set({ autoApprove: DOCS });
+  }, [spike, dA, v.autoApprove]);
   return (
     <div class="px-form__side">
       <Panel title={WHERE}>

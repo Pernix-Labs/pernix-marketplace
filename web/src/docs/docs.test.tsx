@@ -160,7 +160,7 @@ test("missing doc: comes-after empty state with Open previous; Requirements has 
 
 test("Task: the docs switch holds only Test cases, its empty state names it (R3.1)", () => {
   const m = ds("missing", "x");
-  const h = tab({ ...spec(m, m, m), type: "task" });
+  const h = tab({ ...spec(m, m, m), type: "task", needsQa: true });
   expect(h).toMatch(/px-docswitch[\s\S]*Test cases/);
   expect(h).not.toContain("doc=requirements");
   expect(h).toContain("No test cases yet.");

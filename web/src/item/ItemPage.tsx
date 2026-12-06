@@ -90,7 +90,9 @@ export function ItemPage({ params }: { params: Params }) {
   const history = tab === "history";
   const tabs = [
     { href: `/items/${id}`, label: "Overview", active: tab === "overview" },
-    ...(view.docs ? [{ href: `/items/${id}/docs`, label: "Docs", active: tab === "docs" }] : []),
+    ...(view.docs && (view.type === "spec" || view.needsQa)
+      ? [{ href: `/items/${id}/docs`, label: "Docs", active: tab === "docs" }]
+      : []),
     {
       href: `/items/${id}/threads`,
       label: "Threads",
