@@ -350,6 +350,23 @@ fn start_cycle(b: &mut Bell, w: u32, now: Millis, ops: &mut Vec<Op<'_>>) -> bool
     true
 }
 
+/// Restarts the open cycle's send budget (R3-2); R4.1 spacing still bounds it. Journaled as
+/// `quiet` + `bell`, which replay to the same reset.
+fn rearm(k: &mut Key, w: u32, ops: &mut Vec<Op<'_>>) {
+    let b = &mut k.bell;
+    let Some(since) = b.since else { return };
+    *b = Bell {
+        since: b.since,
+        events: b.events,
+        owed: std::mem::take(&mut b.owed),
+        blind: b.blind,
+        over: b.over,
+        ..Bell::default()
+    };
+    ops.push(Op::Quiet { w, at: k.last_ring });
+    ops.push(Op::Bell { w, at: since });
+}
+
 /// Owes `id` to key `w`, which has no live stream (R1.1, DB7); `true` = a cycle opened.
 fn owe(k: &mut Key, w: u32, id: EventIdent, now: Millis, ops: &mut Vec<Op<'_>>) -> bool {
     let b = &mut k.bell;
@@ -358,18 +375,14 @@ fn owe(k: &mut Key, w: u32, id: EventIdent, now: Millis, ops: &mut Vec<Op<'_>>) 
         return opened;
     }
     // A new event after a send Orca did not confirm (timeout, failure) restarts the cycle's
-    // send budget: the ring may never have arrived (R3-2). R4.1 spacing still bounds it.
-    if b.out == Some(Out::Unknown) && !b.inflight {
-        *b = Bell {
-            since: b.since,
-            events: b.events,
-            owed: std::mem::take(&mut b.owed),
-            blind: b.blind,
-            over: b.over,
-            ..Bell::default()
-        };
+    // send budget: the ring may never have arrived (R3-2). During a send `fold_bell` does it.
+    if b.inflight {
+        b.fresh = true;
+    } else if b.out == Some(Out::Unknown) {
+        rearm(k, w, ops);
         opened = true;
     }
+    let b = &mut k.bell;
     b.events = b.events.saturating_add(1);
     if b.owed.len() >= OWED {
         b.blind = true;
@@ -810,6 +823,7 @@ impl Watch {
             return;
         };
         k.bell.inflight = false;
+        let fresh = std::mem::take(&mut k.bell.fresh);
         // A ring of a cycle that ended meanwhile changes nothing (R1-F3); `bell_job` already
         // set `last_ring`.
         if k.bell.since != Some(since) {
@@ -842,6 +856,13 @@ impl Watch {
                 out,
             },
         );
+        // An event owed during a send that ended unconfirmed (R3-2, as in `owe`).
+        if fresh
+            && out == Out::Unknown
+            && let Some(k) = self.state.keys.get_mut(&w)
+        {
+            rearm(k, w, &mut ops);
+        }
         self.flush(&ops);
         self.wake();
     }

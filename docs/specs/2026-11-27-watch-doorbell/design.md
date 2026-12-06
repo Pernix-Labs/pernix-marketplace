@@ -141,7 +141,7 @@ pub struct Bell {
 | due time | `since + 2 s` for the first send; `max(sent_at + 60 s, …)` always; re-ring at `first_at + 30 min` | R1.1, R4.1, R4.2 |
 | eligible | `since` set, not live, not inflight, `sends < 2` for `to`, mailbox computable, not (`out == NotFound` and mailbox unchanged), not (`rerung` and mailbox unchanged), not (`out` in Accepted/Held/Unknown and now < `first_at + 30 min` and mailbox unchanged) | R1.2, R3, R4 |
 | fold Accepted / Held / Unknown | `rang {w, to, at, out}`; `first_at = first_at.or(now)`; second send of the cycle sets `rerung` | R3.1, R3.2, R3.4, R4.2 |
-| owe a new event while `out == Unknown`, not inflight | the cycle's send fields reset (`to`, `sent_at`, `first_at`, `sends`, `tried`, `out`, `rerung`); `since`, `owed`, `events`, `blind` kept; due at `last_ring + 60 s`. In memory only: a restart before that event keeps the spent budget until the next event (amended 2026-12-06, R3-2) | R4.1 |
+| owe a new event while `out == Unknown`, not inflight; or fold an `unknown` answer to a send during which a new event was owed | the cycle's send fields reset (`to`, `sent_at`, `first_at`, `sends`, `tried`, `out`, `rerung`); `since`, `owed`, `events`, `blind` kept; due at `last_ring + 60 s`. Journaled as `quiet` (at `last_ring`) then `bell` (at `since`), which replay to the same reset (amended 2026-12-06, R3-2) | R4.1 |
 | fold NotFound | `rang … out:nf`; no `first_at`; same mailbox never again this cycle | R3.3 |
 | mailbox changed (Orca change) | `sends = 0`, eligible again (still 60 s spacing) | R3.5 |
 | ack | owed.retain(not delivered); `!blind && owed.is_empty()` -> `quiet` | R1.5 |
@@ -151,7 +151,7 @@ pub struct Bell {
 
 Per cycle per mailbox: <= 2 sends (first + one re-ring), counted again after a new event that follows an unconfirmed (`unknown`) send. Per key: <= 1 send per 60 s. No other path sends.
 
-Amended 2026-12-06 (e2e round 3, R3-2): two `orca orchestration send` timeouts in one cycle (the second to a mailbox that an Orca change moved) set `rerung`, so the cycle sent nothing more until a drain, and a doc approval 1 min later never rang the coordinator (63 min stall). A timeout does not say the ring arrived, so a new event after it re-arms the cycle. Test: `engine/tests/bell.rs::event_after_timeouts_rings`.
+Amended 2026-12-06 (e2e round 3, R3-2): two `orca orchestration send` timeouts in one cycle (the second to a mailbox that an Orca change moved) set `rerung`, so the cycle sent nothing more until a drain, and a doc approval 1 min later never rang the coordinator (63 min stall). A timeout does not say the ring arrived, so a new event after it re-arms the cycle. Tests: `engine/tests/bell.rs::event_after_timeouts_rings`, `::event_during_timed_out_send_rings` (event during the send, and after a restart), `::timeouts_with_events_ring_once_per_minute`.
 
 **Review r1 note (record-only, no requirement changed).** R1-F1: the 60 s spacing reads a key-level `last_ring` (the last send of any cycle), not `sent_at`. `last_ring` survives `quiet` and restarts: a rewrite writes it as `quiet {w, at}`. The due time is `max(since + 2 s, last_ring + 60 s)` for the first send of a cycle. R1-F2: `Bell.tried` holds each mailbox rung this cycle (at most 4) with its send count and a not-found mark. "eligible" also checks the target mailbox's entry, so `sends < 2` and "not NotFound" hold per mailbox even when the mailbox flaps. See closeout.md section 6.
 
