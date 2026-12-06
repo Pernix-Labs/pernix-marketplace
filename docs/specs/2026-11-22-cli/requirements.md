@@ -104,7 +104,7 @@ Names fixed here; flag shapes in design.md.
 | `RecordBranch`, `RecordPush`, `RecordPr` | `pernix item branch <id> <name>`, `pernix item pushed <id> <sha> [--pr <n>]` (amended 2026-12-05, v0.0.4 e2e E8) |
 | `RecordDispatch` | `pernix item dispatched <id> --dispatch --task --worktree --handle --agent [--model]` (added 2026-12-05, v0.0.4 e2e E5) |
 | `RecordReview` | `pernix review record <id> <report>` |
-| `RecordQaCases`, `RecordCaseReview`, `RecordRun`, `WaiveCase` | `pernix qa cases\|case-review\|run\|waive <id>` |
+| `RecordQaCases`, `RecordCaseReview`, `RecordRun`, `WaiveCase` | `pernix qa cases\|case-review\|run\|waive <id>`; `waive --run` takes the 0-based run index (first run = 0, said in `--help`) or the run's report attachment id (amended 2026-12-06, v0.0.6 e2e PF24) |
 | `RecordCi`, `RecordConflict`, `RecordMerged`, `RecordVerdict` | `pernix pr ci\|conflict\|merged\|verdict <id>` |
 | `RecordCleanup`, `EndAssignment`, `Pause`, `Resume`, `RecordRuling` | `pernix item cleanup\|end\|pause\|resume\|ruling <id>` |
 
