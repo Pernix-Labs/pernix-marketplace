@@ -22,9 +22,9 @@ use pernix_model::{
     Actor, ActorRef, AgentActor, AgentModelChange, Approval, Assignee, AssignmentEnd,
     AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, Dag, DagChange,
     DagCoord, DagVerdict, Dependency, DocKind, DocSet, DocState, Event, Field, GitSha, History, Id,
-    Item, LineRange, LwwLoss, MachineName, MediaType, Millis, Note, NoteId, Op, Origin, Pause,
-    Pick, Post, PrState, ReviewRound, Round, RunReport, Skips, Stage, StartRequest, Submission,
-    TextError, TextField, ThreadState, VerifyMode, Waiver, WorktreeFate,
+    Item, LineRange, LwwLoss, MachineName, MediaType, MergeRefusal, Millis, Note, NoteId, Op,
+    Origin, Pause, Pick, Post, PrState, ReviewRound, Round, RunReport, Skips, Stage, StartRequest,
+    Submission, TextError, TextField, ThreadState, VerifyMode, Waiver, WorktreeFate,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -710,6 +710,13 @@ enum OpDto<'a> {
     Dag {
         change: Box<DagChange>,
     },
+    MergeRequested,
+    MergeRefused {
+        /// Not `at`: the history line already has that key.
+        refused_at: S<'a>,
+        head: S<'a>,
+        message: S<'a>,
+    },
 }
 
 /// History line of `e`; `seq` is never written (D17).
@@ -952,6 +959,12 @@ fn op_dto<'e>(
             lost_on: x.lost_on.as_ref().map(|m| b(m.as_str())),
         },
         Op::Dag(x) => D::Dag { change: x.clone() },
+        Op::MergeRequested => D::MergeRequested,
+        Op::MergeRefused(x) => D::MergeRefused {
+            refused_at: t(x.at),
+            head: o(&x.head),
+            message: b(&x.message),
+        },
     })
 }
 
@@ -1234,6 +1247,16 @@ fn op_model(
             lost_on: opt(lost_on, |m| m.val(parse_machine_name))?,
         })),
         D::Dag { change } => Op::Dag(change),
+        D::MergeRequested => Op::MergeRequested,
+        D::MergeRefused {
+            refused_at,
+            head,
+            message,
+        } => Op::MergeRefused(Box::new(MergeRefusal {
+            at: refused_at.time()?,
+            head: head.sha()?,
+            message: message.text(check_reason)?,
+        })),
     })
 }
 
@@ -1950,6 +1973,29 @@ struct PrDto<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     merged: O<'a>,
     cleanup_done: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    verdict_head: O<'a>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    merge_request: Option<MergeRequestDto<'a>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    merge_refused: Option<MergeRefusedDto<'a>>,
+}
+
+/// `PrState.merge_request` in `state.json` (R8.2).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'a"))]
+struct MergeRequestDto<'a> {
+    by: S<'a>,
+    at: S<'a>,
+}
+
+/// `PrState.merge_refused` in `state.json` (R8.7).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'a"))]
+struct MergeRefusedDto<'a> {
+    at: S<'a>,
+    head: S<'a>,
+    message: S<'a>,
 }
 
 /// One recorded CI check (F1a, F1c).
@@ -2267,20 +2313,34 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
             held_since: q.held_since.map(t),
         })
     };
-    let pr = item.pr.as_ref().map(|p: &PrState| PrDto {
-        number: p.number,
-        head: o(&p.head),
-        ci: b(ci_name(p.ci)),
-        ci_at: t(p.ci_at),
-        checks: p.checks.as_deref().map(checks_dto),
-        run_url: p.run_url.as_deref().map(b),
-        conflict: p.conflict,
-        verdict: b(pr_verdict_name(p.verdict)),
-        verdict_at: p.verdict_at.map(t),
-        permission: p.permission.map(t),
-        merged: p.merged.as_ref().map(|x| o(x)),
-        cleanup_done: p.cleanup_done,
-    });
+    let pr = opt(item.pr.as_ref(), |p: &PrState| {
+        Ok(PrDto {
+            number: p.number,
+            head: o(&p.head),
+            ci: b(ci_name(p.ci)),
+            ci_at: t(p.ci_at),
+            checks: p.checks.as_deref().map(checks_dto),
+            run_url: p.run_url.as_deref().map(b),
+            conflict: p.conflict,
+            verdict: b(pr_verdict_name(p.verdict)),
+            verdict_at: p.verdict_at.map(t),
+            permission: p.permission.map(t),
+            merged: p.merged.as_ref().map(|x| o(x)),
+            cleanup_done: p.cleanup_done,
+            verdict_head: p.verdict_head.as_ref().map(|x| o(x)),
+            merge_request: opt(p.merge_request, |r| {
+                Ok(MergeRequestDto {
+                    by: actor_text(&item.actors, r.by)?,
+                    at: t(r.at),
+                })
+            })?,
+            merge_refused: p.merge_refused.as_deref().map(|m| MergeRefusedDto {
+                at: t(m.at),
+                head: o(&m.head),
+                message: b(&m.message),
+            }),
+        })
+    })?;
     let start_request = opt(item.start_request, |r| {
         Ok(StartRequestDto {
             by: actor_text(&item.actors, r.by)?,
@@ -2359,6 +2419,20 @@ pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable)
             cleanup_done: p.cleanup_done,
             checks: opt(p.checks, checks_model)?,
             run_url: otext(p.run_url, check_url)?,
+            verdict_head: opt(p.verdict_head, |s| s.sha())?,
+            merge_request: opt(p.merge_request, |r| {
+                Ok(pernix_model::MergeRequest {
+                    by: actors.resolve(&r.by.0)?,
+                    at: r.at.time()?,
+                })
+            })?,
+            merge_refused: opt(p.merge_refused, |m| {
+                Ok(Box::new(MergeRefusal {
+                    at: m.at.time()?,
+                    head: m.head.sha()?,
+                    message: m.message.text(check_reason)?,
+                }))
+            })?,
         })
     })?;
     item.start_request = opt(x.start_request, |r| {
@@ -2669,6 +2743,9 @@ mod tests {
                 cleanup_done: false,
                 checks: None,
                 run_url: None,
+                verdict_head: None,
+                merge_request: None,
+                merge_refused: None,
             }),
             assignments: vec![],
             attachments: vec![],

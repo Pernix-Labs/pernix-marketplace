@@ -49,7 +49,9 @@ pub const fn kind(op: &Op) -> EventKind {
         | Op::MergeGranted
         | Op::MergeRevoked
         | Op::Merged(_)
-        | Op::Cleanup => K::Pr,
+        | Op::Cleanup
+        | Op::MergeRequested
+        | Op::MergeRefused(_) => K::Pr,
         Op::Override { .. } => K::Override,
         Op::Ruling { .. } => K::Ruling,
         Op::Lww(_) => K::Lww,
@@ -96,6 +98,8 @@ pub fn summary(item: &Item, op: &Op, out: &mut String) {
         }
         Op::StartRequestCancelled { reason: None } => write!(out, "start request cancelled"),
         Op::Merged(sha) => write!(out, "merged at {:.7}", sha.to_string()),
+        Op::MergeRequested => write!(out, "merge requested"),
+        Op::MergeRefused(r) => write!(out, "merge refused: {}", r.message),
         Op::DependencyAdded(d) => write!(
             out,
             "dependency added: {} until {}",

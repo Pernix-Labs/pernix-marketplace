@@ -613,7 +613,13 @@ type OpSeed = (u8, u8, Box<str>, Millis);
 fn op(s: &OpSeed, item: &Item) -> Option<Op> {
     let (v, b, t, at) = s;
     let n = |len: usize| (len > 0).then(|| (usize::from(*b) % len) as u16);
-    Some(match v % 10 {
+    Some(match v % 12 {
+        10 => Op::MergeRequested,
+        11 => Op::MergeRefused(Box::new(MergeRefusal {
+            at: *at,
+            head: item.pr.as_ref()?.head,
+            message: t.clone(),
+        })),
         0 => Op::Status {
             from: pick(&Status::ALL, *b),
             to: pick(&Status::ALL, b / 9),
@@ -862,6 +868,19 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                 cleanup_done,
                 checks: None,
                 run_url: None,
+                // P3 keys, seeded from the fields above so they are set and unset across cases.
+                verdict_head: merged,
+                merge_request: permission.map(|at| MergeRequest {
+                    by: ActorRef::Human,
+                    at,
+                }),
+                merge_refused: verdict_at.map(|at| {
+                    Box::new(MergeRefusal {
+                        at,
+                        head,
+                        message: "head moved".into(),
+                    })
+                }),
             },
         ),
         assignments: if n == 0 {

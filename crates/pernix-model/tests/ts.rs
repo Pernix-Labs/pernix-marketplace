@@ -273,7 +273,8 @@ fn fields(lines: &[String]) -> Vec<&str> {
         .unwrap_or(lines.len());
     let mut out = Vec::new();
     for line in &lines[start..] {
-        out.extend(line.split(", "));
+        // A doc comment on a field ends the line before it with `, `: no token there.
+        out.extend(line.split(", ").filter(|t| !t.is_empty()));
     }
     out
 }
@@ -485,27 +486,37 @@ fn generated_types_additive() {
         "DagState.ts",
         "DagLostView.ts",
         "TasksCheck.ts",
+        // P3: `PrState.mergeRequest?` and `PrState.mergeRefused?`.
+        "MergeRequest.ts",
+        "MergeRefusal.ts",
     ] {
         assert!(new.contains_key(name), "{name} missing");
     }
-    // spec-engine D6: one appended member per union; project-store D7 appends four actions.
+    // spec-engine D6: one appended member per union; project-store D7 appends four actions;
+    // P3 (daemon merge) appends its members after them.
     for (name, member) in [
-        ("Op.ts", r#" | { "dag": DagChange };"#),
+        (
+            "Op.ts",
+            r#" | { "dag": DagChange } | "merge-requested" | { "merge-refused": MergeRefusal };"#,
+        ),
         ("RuleError.ts", r#" | { "dag": DagRefusal };"#),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr";"#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused";"#,
         ),
-        ("Pre.ts", r#" | "dag-complete";"#),
+        (
+            "Pre.ts",
+            r#" | "dag-complete" | "verdict-on-head" | "merge-requested";"#,
+        ),
         (
             "PreFailure.ts",
-            r#" | { "dag-incomplete": { open: number, total: number, } };"#,
+            r#" | { "dag-incomplete": { open: number, total: number, } } | "verdict-stale" | "merge-not-requested";"#,
         ),
-        ("FlagReason.ts", r#" | "dag-cap";"#),
+        ("FlagReason.ts", r#" | "dag-cap" | "merge-refused";"#),
         ("EventKind.ts", r#" | "dag";"#),
         (
             "CmdTag.ts",
-            r#" | "dag" | "record-dispatch" | "record-pr";"#,
+            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused";"#,
         ),
     ] {
         let lines = new.get(name).unwrap_or_else(|| panic!("{name} missing"));
@@ -536,7 +547,7 @@ fn refusal_unions_unchanged() {
         ("ErrorKind.ts", "", ""),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr""#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused""#,
             "",
         ),
     ] {
@@ -586,10 +597,10 @@ fn dag_command_override_only() {
         kind.contains(r#"import type { DagCommand } from "./DagCommand";"#),
         "{kind}"
     );
-    // Doc comments split the union over lines; `dag` precedes the E5 and E8 appends.
+    // Doc comments split the union over lines; `dag` precedes the E5, E8 and P3 appends.
     assert!(
         kind.trim_end().ends_with(
-            r#" | { "kind": "dag" } & DagCommand | { "kind": "record-dispatch" } & AssignmentStart | { "kind": "record-pr", number: number, };"#
+            r#" | { "kind": "dag" } & DagCommand | { "kind": "record-dispatch" } & AssignmentStart | { "kind": "record-pr", number: number, } | { "kind": "request-merge" } | { "kind": "record-merge-refused", head: string, message: string, };"#
         ),
         "{kind}"
     );

@@ -2,12 +2,14 @@
 
 pub mod gh;
 pub mod map;
+pub mod merge;
 pub mod port;
 pub mod rec;
 #[cfg(any(test, feature = "seams"))]
 pub mod testing;
 
 pub use map::{Ask, Decision};
+pub use merge::{MergeDone, MergeJob, Outcome};
 pub use port::{Fail, GitHub};
 pub use rec::{CiStatus, Recorder, Round, Target};
 
