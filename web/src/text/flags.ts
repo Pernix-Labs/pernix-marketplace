@@ -47,6 +47,8 @@ export function flagReasonText(
       return "This item's files no longer match its seal.";
     case "start-requested":
       return "Start requested";
+    case "pr-conflict":
+      return "The PR conflicts with its base.";
     case "spike-review":
       return "The Spike report waits for acceptance.";
     case "dag-cap": {

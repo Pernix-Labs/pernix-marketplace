@@ -553,3 +553,18 @@ fn no_case_data_any_verdict() {
         }
     }
 }
+
+/// PF23: the current case author, which holds no role (R4), may waive like QA; another
+/// plain agent still may not.
+#[test]
+fn case_author_waives() {
+    let (mut it, b) = setup();
+    code_fail(&mut it);
+    run(&mut it, 1, cases(&[CASE]), &ag(), &b).unwrap();
+    let good = waiver("tracked separately", id(2));
+    let other = rv();
+    let e = run(&mut it.clone(), 2, waive(0, CASE, good.clone()), &other, &b).unwrap_err();
+    assert!(matches!(e, RuleError::ActorNotAllowed { .. }), "{e:?}");
+    run(&mut it, 2, waive(0, CASE, good.clone()), &ag(), &b).unwrap();
+    assert_eq!(it.qa.runs[0].cases[0].waiver, Some(good));
+}

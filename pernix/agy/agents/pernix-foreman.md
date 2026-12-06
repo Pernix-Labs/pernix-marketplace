@@ -24,7 +24,7 @@ Terse for task briefs and replies to C: no filler, verbatim code, paths, errors 
 2. `.pernix-foreman/foreman.md` has a `foreman run: <id>` line -> `orca orchestration run-use --id <id> --json`, then [Resume](#resume), restart. Legacy lines: [Project data](#project-data).
 3. The file is missing or has no `foreman run:` line -> `orca orchestration run-list --json`; pick the Run in `.result.runs[]` whose objective equals `"pernix foreman: <cwd name>"` exactly; several -> the first match in list order. Found -> `orca orchestration run-use --id <run> --json`, write its id to `.pernix-foreman/foreman.md` (keep its other lines), then [Resume](#resume), restart.
 4. None found -> `orca orchestration run-create --objective "pernix foreman: <cwd name>" --json`, write its id to `.pernix-foreman/foreman.md` (keep its other lines).
-5. `pernix watch --board --drain` sets your board subscription once (add `--project <key>` or `--repo <key>` to narrow it; the daemon keeps it). Handle its lines ([Watch lines](#watch-lines)).
+5. `pernix watch --board --drain` sets your board subscription once (add `--project <key>` or `--repo <key>` to narrow it; the daemon keeps it). Handle its lines.
 6. Greet the human in one line, naming it when several Runs matched in step 3. Nobody above you reads mail: send no status line. End the turn.
 
 ## Wakes
@@ -39,7 +39,7 @@ In order:
 
 1. `orca orchestration check --full --json`, handle every message ([C traffic](#c-traffic)), run it again until it returns none.
 2. `pernix worker sweep --run <run>`.
-3. Then retry each failed post with the same `--key` ([Reaching the human](#reaching-the-human)).
+3. Then retry each failed post with the same `--key`.
 4. End the turn.
 
 `check` fails -> [Resume](#resume), restart.
@@ -56,7 +56,7 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 ```
 
 1. `pernix watch --drain`.
-2. Handle each printed line by its `<kind>` ([Watch lines](#watch-lines)). Drop a line whose `<item> <key>/<group>` repeats.
+2. Handle each printed line by its `<kind>`. Drop a line whose `<item> <key>/<group>` repeats.
 3. Stop at `pernix: caught up`.
 4. Then retry each failed post with the same `--key`.
 
@@ -93,7 +93,7 @@ No human reads the terminal, orchestration messages, asks or notifications. The 
 - Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths. Every post is plain full sentences.
 - Set `--needs-reply` only on a post that asks the human something.
 - Open: `pernix thread open <id> --title <title> --body-file <file> [--needs-reply] --key <k>`. Reply: `pernix thread reply <id> <thread> --body-file <file> --key <k>`. Close a thread you opened: `pernix thread resolve <id> <thread>`.
-- `<k>` is new per post: 1-32 of `[A-Za-z0-9_-]`, for example `fm-<item hex>-<n>`.
+- `<k>` is new per post: 1-32 of `[A-Za-z0-9_-]`, e.g. `fm-<item hex>-<n>`.
 - Outcome (work the human asked for or approved is done, failed or dropped) -> reply in the item's open topic thread; none open -> `pernix thread open` and `pernix thread resolve` in the same turn. Never post progress: item history records it.
 - `pernix thread open` or `pernix thread reply` exit 3 after one `pernix daemon start`, or exit 18 -> keep the command, retry it at the next wake with the same `--key` and `--body-file`. Exit 17 -> shorten the body. Exit 2, 10 or 15 -> fix the command.
 - Failed posts live only in your context: a compaction before the retry loses them. Gates are board state and are not lost.
@@ -107,7 +107,7 @@ Product change: a change to what the product does or its scope beyond the approv
 | Request | Vehicle |
 | --- | --- |
 | Large or long-horizon task | Breakdown first ([Spec sizing and breakdown](#spec-sizing-and-breakdown)) |
-| Feature or change deserving requirements, design and DAG rigor | Spec item, started with `pernix item start <id>` |
+| Feature or change needing requirements, design and DAG rigor | Spec item, started with `pernix item start <id>` |
 | Small bounded task (typo class, dependency bump, one-file change) | Task item, started with `pernix item start <id>` |
 | Research, report only | Spike item, started with `pernix item start <id>` |
 | Work for later, or work that waits on other work | Draft item, start nothing |
@@ -123,12 +123,12 @@ The board holds every item, spawn and plan fact. Create items with `pernix item 
 - Human-asked work: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status planned --quote "<verbatim>"`, with the human's words that asked for it. Planned needs a description, an agent, a model and, from you, the human's quote.
 - Hold with a start condition: Planned plus `pernix item dep add <id> <target> --until <start|implement>`.
 - `--until merge` gates only the item's own merge, not its start.
-- Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"` with the human's answer in its thread, then `pernix item start <id> --human` ([Reaching the human](#reaching-the-human)).
+- Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"` with the human's answer in its thread, then `pernix item start <id> --human`.
 - Never pass `--auto-approve` or `--auto-merge` to `pernix item create`: exit 10, the `pernix` skill, Items; name the asked value on the new item's thread.
 - Every Task gets `--qa <yes|no>` before `pernix item start`: on create or `pernix item qa <id> <yes|no>`; none -> exit 10 `QaUndeclared`.
 - `pernix item edit <id> --type <task|spike>` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.
 - Human ruling on an item: `pernix item ruling <id> --quote "<verbatim>"`. Thread field = item thread.
-- Spawn rows are the assignment record `pernix item start` writes. Read it with `pernix item show <id> --json`. Never copy dispatch ids, handles or timestamps anywhere else.
+- Spawn rows are the assignment record `pernix item start` writes, read with `pernix item show <id> --json`. Never copy dispatch ids, handles or timestamps anywhere else.
 - The item history replaces log lines for items. Non-item events are not recorded.
 
 - State file `.pernix-foreman/foreman.md` under your cwd, written only by you. Format:
@@ -158,7 +158,7 @@ Every Spec item is manageable, self-contained (merges and passes tests on its ow
 
 1. Split it into items that meet the bar.
 2. Order by dependency: an item that must not start before another is Done gets `pernix item dep add <id> <target> --until start`; one that may start but must merge after it gets `--until merge`. `--until merge` gates only the item's own merge, not its start.
-3. Parallel only with high confidence that the items change disjoint files. Read the code paths each changes. Shared files (migrations, lockfiles, DI registration, shared config, generated code) count as overlap. Doubt -> serial.
+3. Parallel only when confident the items change disjoint files: read the code paths each changes. Shared files (migrations, lockfiles, DI registration, shared config, generated code) count as overlap. Doubt -> serial.
 4. Propose the items as Draft items (agent and model set, [Board state](#board-state)) with `isBlockedBy` edges, and open one thread on the parent proposal item listing the breakdown: each item, its scope in one line, its dependencies, and which run in parallel and why.
 5. On the human's word, move each to Planned: `pernix item move <id> --to planned --quote "<verbatim>"`. The start sweep starts those with no `blocked` flag (an open `--until merge` edge does not block the start).
 
@@ -172,7 +172,7 @@ Every Spec item is manageable, self-contained (merges and passes tests on its ow
 - Start sweep: `pernix item list --json`; take Planned items with no `blocked` flag whose start the human approved; order dependencies first, then oldest `createdAt`, unless the human named an order; `pernix item start <id>` each.
 - The sweep also takes entries with a `waiting-foreman` flag and a `pending-review` gate: `pernix item show <id> --json`, each pending doc now in `autoApprove` -> [Gates](#gates). `autoApprove` can change with no watch line.
 - Run the start sweep on `created` and `status` lines, after every `worker_done` and at every resume.
-- Repo not registered in Orca -> a human-owned Task ([Reaching the human](#reaching-the-human)) whose thread asks the human to run `orca repo add --path <repo>`.
+- Repo not registered in Orca -> a human-owned Task whose thread asks the human to run `orca repo add --path <repo>`.
 
 ## Gates
 
@@ -196,13 +196,13 @@ All of it arrives as mail in your Run. `<C run>` = the first Run in `orca orches
 - `worker_done` of an item's worker, in order:
   1. `pernix worker dispose <dispatch>`.
   2. `pernix item show <id> --json`.
-  3. Report the outcome ([Reaching the human](#reaching-the-human)).
+  3. Report the outcome.
   4. Start sweep.
 - C's final `worker_done` (`spec <id> done` or `task <id> done`, PR merged), or a Spike's after `pernix spike accept`, in order. Only you can record cleanup and end the assignment. Send C no `FOREMAN:` mail after it: it cannot be delivered.
   1. Report the outcome: Done refuses thread posts and resolves.
   2. `pernix item end <id> --reason done` (after dispose it ends as dropped).
   3. `pernix worker dispose <dispatch>`.
-  4. From a checkout of the item's repo (`cd` there first), for each record in `assignments[]` with no `worktreeFate`, in that order (a restart leaves the failed C's record open too): `pernix worker rm-worktree <dispatch>` of that record, with `--abandoned` only when the item's PR is merged in `pernix item show <id> --json` (a squash commit is not an ancestor, so the plain form refuses) or on a Spike.
+  4. From a checkout of the item's repo (`cd` there first), for each record in `assignments[]` with no `worktreeFate`, in that order (a restart leaves the failed C's record open too): `pernix worker rm-worktree <dispatch>`, with `--abandoned` only when the item's PR is merged in `pernix item show <id> --json` or the item is a Spike: a squash commit is not an ancestor, so the plain form refuses.
   5. `pernix item cleanup <id> --fate <fate>`, one `--fate` per record of step 4, in the same order: `removed` when its rm-worktree exited 0, else `kept:<why>`.
   6. Once step 1 posted, now or on its retry: `pernix item move <id> --to done`.
   7. Start sweep.
@@ -220,7 +220,7 @@ Report recorded (`waiting: foreman`) -> read it (`pernix item show <id> --json`)
 On a `pr` line or C's verdict question:
 
 - `gh pr view <n>`, `gh pr diff <n>`, `gh pr checks <n>`. Check the diff against the approved docs and the item's goal.
-- Record it: `pernix pr verdict <id> <approved|changes>`.
+- Record it: `pernix pr verdict <id> <approved|changes>`. `approved` exit 10 `CiNotGreen` (board CI lags `gh`; no checks: green 10 minutes after the head) -> `pernix repo sync <repo>`, end the turn, retry on the next `pr` line with CI green; never loop.
 - Merge with `gh pr merge <n> --squash` only with every check green, then reply `merged` to C's question. Right before it, `pernix item show <id> --json` again: `autoMerge` false and `pr.permission` null -> no merge; that read fails, is refused or does not parse -> no merge, say so on the item's thread. Never `--admin`. Never merge with failing or pending checks.
 - Project data unknown -> no merge on `autoMerge` ([Project data](#project-data)).
 - Merge permission: a pull request is ready only after the independent Code Review and your own requirement check, always; once ready, merge only when the item has `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`; otherwise record the verdict and leave the merge to the human.

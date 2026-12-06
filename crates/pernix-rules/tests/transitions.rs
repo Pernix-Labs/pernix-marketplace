@@ -76,7 +76,9 @@ fn row_actors(row: RowId) -> &'static [Role] {
         RowId::T2 | RowId::T3 | RowId::T4 | RowId::T5 => &[H, FM],
         RowId::T6 | RowId::T7 | RowId::T15 => &[AS, FM, H],
         RowId::T8 | RowId::T9 => &[RV, FM, H],
-        RowId::T10 | RowId::T12 => &[QA, FM, H],
+        RowId::T10 => &[QA, FM, H],
+        // R2-11: the coordinator (AS) moves QA -> next stage on the same preconditions.
+        RowId::T12 => &[QA, AS, FM, H],
         RowId::T11 => &[AS, FM],
         RowId::T13 | RowId::T16 | RowId::T17 => &[FM, H],
         RowId::T14 => &[SYS, FM],

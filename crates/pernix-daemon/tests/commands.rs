@@ -77,7 +77,9 @@ const SYSTEM_ONLY: [&str; 3] = ["record-ci", "record-conflict", "record-merged"]
 
 /// `dag` over `/commands` is override only (spec-engine D7), which needs a materialized DAG with an
 /// escalated coord; its happy path is in `pernix-engine/tests/dag.rs`, here it has rejections only.
-const NO_HAPPY_PATH: [&str; 1] = ["dag"];
+/// `grant-merge` needs CI green, which only `System` records (R2-12); its HTTP happy path is
+/// `ci_recorder.rs::grant_merge_and_approve_after_recorded_green` (CI green through `fake-gh`).
+const NO_HAPPY_PATH: [&str; 2] = ["dag", "grant-merge"];
 
 fn sha(n: u8) -> String {
     format!("{n:02x}").repeat(20)
@@ -329,13 +331,23 @@ async fn every_command_kind_happy_path_and_rejection() {
     assert_eq!(v["itemView"]["pr"]["number"], 7, "{v}");
 
     // PR sub-states by H; `System`-only records are refused.
+    // R2-12: approval and merge permission wait for CI green, recorded by `System` only.
+    for (k, body) in [
+        (
+            "ap",
+            json!({"kind": "record-verdict", "verdict": "approved"}),
+        ),
+        ("gm", json!({"kind": "grant-merge"})),
+    ] {
+        let r = cmd(&h, &x, k, &body).await;
+        assert!(text(&r).contains("ci-not-green"), "{}", text(&r));
+    }
     w.ok(
         &h,
         &x,
-        json!({"kind": "record-verdict", "verdict": "approved"}),
+        json!({"kind": "record-verdict", "verdict": "changes"}),
     )
     .await;
-    w.ok(&h, &x, json!({"kind": "grant-merge"})).await;
     w.ok(&h, &x, json!({"kind": "revoke-merge"})).await;
     let sys = [
         json!({"kind": "record-ci", "head": sha(4), "ci": "green"}),
@@ -386,7 +398,7 @@ async fn every_command_kind_happy_path_and_rejection() {
         .bodies
         .iter()
         .chain(&sys)
-        .chain([&dag_override])
+        .chain([&dag_override, &json!({"kind": "grant-merge"})])
         .enumerate()
     {
         let c = if body["kind"] == "restart" {

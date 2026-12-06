@@ -289,6 +289,17 @@ pub struct PushPolicy<'a> {
     pub push: bool,
 }
 
+/// `POST /api/repos/sync` response (202): the fetch is queued and `ciReads` PR/CI reads of the
+/// repo's open PRs are due now (PF26).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct RepoSynced<'a> {
+    pub synced: &'a str,
+    pub ci_reads: u32,
+}
+
 /// `POST /api/repos/login` response.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

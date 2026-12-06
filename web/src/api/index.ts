@@ -140,6 +140,7 @@ export type * from "./Rendered";
 export type * from "./RepoRequest";
 export type * from "./RepoRow";
 export type * from "./RepoState";
+export type * from "./RepoSynced";
 export type * from "./RestartArgs";
 export type * from "./Restored";
 export type * from "./ReviewView";

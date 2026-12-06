@@ -15,7 +15,7 @@ use pernix_model::wire::{
     CmdTag, Error, ErrorDetail, EventView, EventsQuery, Health, ItemPath, ItemView, LoginBound,
     LoginRequest, LoginsRequest, MarkRead, Notes, OwnLogins, ProjectCommand, ProjectEventView,
     ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest,
-    Rendered, RepoRequest, Restored, Revoked, SealChanges, SearchHits, SessionExchange,
+    Rendered, RepoRequest, RepoSynced, Restored, Revoked, SealChanges, SearchHits, SessionExchange,
     SessionToken, SetAutoApproveDefault, SetAutoMergeDefault, SetLimit, Staged, SystemStatus,
     TasksCheck, WatchAck, WatchHello, WatchLine,
 };
@@ -51,6 +51,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         Revoked,
         Rendered<'static>,
         PushPolicy<'static>,
+        RepoSynced<'static>,
         LoginBound<'static>,
         OwnLogins<'static>,
         Staged,
@@ -534,7 +535,10 @@ fn generated_types_additive() {
             "PreFailure.ts",
             r#" | { "dag-incomplete": { open: number, total: number, } } | "qa-undeclared" | "spike-report-missing" | "spike-not-accepted" | "follow-up-missing";"#,
         ),
-        ("FlagReason.ts", r#" | "dag-cap" | "spike-review";"#),
+        (
+            "FlagReason.ts",
+            r#" | "dag-cap" | "pr-conflict" | "spike-review";"#,
+        ),
         ("EventKind.ts", r#" | "dag";"#),
         (
             "CmdTag.ts",

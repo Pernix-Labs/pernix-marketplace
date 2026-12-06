@@ -228,3 +228,52 @@ async fn pass_with_changes_requested_case_is_422() {
     assert_eq!(v["itemView"]["qa"]["phase"], "execution", "{v}");
     d.stop();
 }
+
+/// R2-10: after a rebase the old reviewed head is no ancestor of the new one; round 2 starts
+/// at the merge-base with the default branch, not at the pre-rebase head.
+#[tokio::test(flavor = "current_thread")]
+async fn rebased_round_starts_at_merge_base() {
+    let (d, main, session) = start("rebased-round");
+    let git = |args: &[&str]| d.scratch.ok(&main, args).trim().to_owned();
+    git(&["remote", "set-head", "origin", "main"]);
+    git(&["checkout", "-q", "-b", "feat/a"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "a"]);
+    let a = git(&["rev-parse", "HEAD"]);
+    git(&["checkout", "-q", "main"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "main moved"]);
+    git(&["push", "-q", "origin", "main"]);
+    let base = git(&["rev-parse", "HEAD"]);
+    git(&["checkout", "-q", "-b", "feat/b"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "a rebased"]);
+    let b = git(&["rev-parse", "HEAD"]);
+    git(&["checkout", "-q", "main"]);
+
+    let h = human(&d, &session);
+    let id = create(&h, "c1", "one-off", "T").await;
+    let impl_ = agent(&d, A);
+    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_00000000000a", "task": "task_00000000000a", "worktree": "/wt/a1",
+        "actor": actor(A)}}});
+    let steps = [
+        (
+            &h,
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
+        ),
+        (&h, mv("planned")),
+        (&h, start),
+        (&impl_, json!({"kind": "record-branch", "branch": "feat/a"})),
+        (&impl_, json!({"kind": "record-push", "sha": a})),
+        (&impl_, mv("code-review")),
+    ];
+    for (i, (c, body)) in steps.iter().enumerate() {
+        ok(&cmd(c, &id, &format!("s{i}"), body).await);
+    }
+    record(&d, &id, None).await;
+    let rv = agent(&d, B);
+    ok(&cmd(&rv, &id, "back", &mv("in-progress")).await);
+    ok(&cmd(&impl_, &id, "p2", &json!({"kind": "record-push", "sha": b})).await);
+    let v = ok(&cmd(&impl_, &id, "cr2", &mv("code-review")).await);
+    let round = &v["itemView"]["review"]["rounds"][1];
+    assert_eq!(round["to"], b.as_str(), "{round}");
+    assert_eq!(round["from"], base.as_str(), "{round}");
+}

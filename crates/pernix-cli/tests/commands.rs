@@ -11,7 +11,7 @@ use common::support::world::{handle, human, ok, one_repo, seed_session};
 use common::{claim_env, env_ref, expect, pernix, world};
 use pernix_model::wire::{
     Applied, Board, ItemPath, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, ReadMark,
-    Rendered, Revoked, SessionToken, Staged, SystemStatus,
+    Rendered, RepoSynced, Revoked, SessionToken, Staged, SystemStatus,
 };
 use serde_json::Value;
 
@@ -320,20 +320,24 @@ fn every_form_happy_path_and_rejection() {
     w.ok(q, &["qa", "case-review", &x, &cr, "--verdict", "pass"]);
     let run = w.file("run.md", b"ran\n");
     let (pa, fb) = (format!("{ca}=pass"), format!("{cb}=fail:env"));
-    w.ok(
+    let v = w.ok(
         q,
         &[
             "qa", "run", &x, &run, "--head", &head, "--case", &pa, "--case", &fb,
         ],
     );
-    w.ok(
+    // PF24: `--run` takes the run's report attachment id as well as its 0-based index.
+    let at = v["itemView"]["qa"]["runs"][0]["attachment"]
+        .as_str()
+        .unwrap();
+    let v = w.ok(
         h,
         &[
             "qa",
             "waive",
             &x,
             "--run",
-            "0",
+            at,
             "--case",
             cb,
             "--follow-up",
@@ -342,14 +346,27 @@ fn every_form_happy_path_and_rejection() {
             "env only",
         ],
     );
+    assert_eq!(
+        v["itemView"]["qa"]["runs"][0]["cases"][1]["waiver"]["reason"], "env only",
+        "{v}"
+    );
     // The assignee links the open PR with its push (E8); the move then needs no `--pr`.
     w.ok(a, &["item", "pushed", &x, &head, "--pr", "7"]);
     let v = w.ok(h, &["item", "move", &x, "--to", "pr"]);
     assert_eq!(v["itemView"]["pr"]["number"], 7, "{v}");
 
     // PR sub-states; `System`-only records are refused with the rule code.
-    w.ok(h, &["pr", "verdict", &x, "approved"]);
-    w.ok(h, &["pr", "grant-merge", &x]);
+    // R2-12: approval and merge permission wait for CI green on the head; no CI is recorded here.
+    for args in [
+        &["pr", "verdict", &x, "approved"][..],
+        &["pr", "grant-merge", &x],
+    ] {
+        let o = pernix(&d, &fakes, args, &[]);
+        assert_eq!(o.status.code(), Some(10), "{args:?}");
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(err.contains("CiNotGreen"), "{err}");
+    }
+    w.ok(h, &["pr", "verdict", &x, "changes"]);
     w.ok(h, &["pr", "revoke-merge", &x]);
     let sys: [Vec<String>; 3] = [
         vec![
@@ -441,7 +458,11 @@ fn every_form_happy_path_and_rejection() {
     for f in pernix_cli::forms::FORMS.iter().filter(|f| f.tag.is_some()) {
         // `spec event override` needs an escalated coord: its happy path is
         // spec_event.rs::third_reject_exits_escalated (rejection below still runs).
-        if f.tag == Some(pernix_model::wire::CmdTag::Dag) {
+        // `pr grant-merge` needs CI green, which only `System` records (R2-12): its happy path
+        // is system.rs::grant_merge_and_approve_after_recorded_green (CI green through fake-gh).
+        if f.tag == Some(pernix_model::wire::CmdTag::Dag)
+            || f.tag == Some(pernix_model::wire::CmdTag::GrantMerge)
+        {
             continue;
         }
         let words = f.words[..2].join(" ");
@@ -479,7 +500,9 @@ fn every_form_happy_path_and_rejection() {
         }
         let o = pernix(&d, &fakes, &a, &env_ref(env));
         let code = o.status.code();
-        let by_name = a.contains(&"plan.md") || a[..2] == ["doc", "approve"];
+        // Resolved from the item read: `z` has no such doc version or QA run (16).
+        let by_name =
+            a.contains(&"plan.md") || a[..2] == ["doc", "approve"] || a[..2] == ["qa", "waive"];
         let want = if by_name { [10, 16] } else { [10, 10] };
         assert!(
             code.is_some_and(|c| want.contains(&c)),
@@ -614,8 +637,12 @@ fn route_forms(d: &Daemon, fakes: &Path, w: &Walk<'_>, x: &str) {
     roundtrip!(PushPolicy<'_>, json(&["repo", "push", "r1", "off"]));
     assert_eq!(ok(&["repo", "push", "r1", "on"]), "r1: push on\n");
     fail(&["repo", "push", "nope", "on"], 16);
-    assert_eq!(json(&["repo", "sync", "r1"]), "\n");
-    assert_eq!(ok(&["repo", "sync", "r1"]), "queued\n");
+    // PF26: sync says what it did, the fetch and the PR/CI reads it made due.
+    roundtrip!(RepoSynced<'_>, json(&["repo", "sync", "r1"]));
+    assert_eq!(
+        ok(&["repo", "sync", "r1"]),
+        "r1: fetch queued; no open PR to read\n"
+    );
     fail(&["repo", "sync", "nope"], 16);
     assert_eq!(ok(&["orca", "read-now"]), "queued\n");
 

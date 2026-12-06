@@ -1213,14 +1213,30 @@ pub struct QaRun {
 pub struct QaWaive {
     #[arg(value_parser = de::<ItemId>)]
     pub id: ItemId,
-    #[arg(long)]
-    pub run: u16,
+    /// The run: its 0-based index in the item's QA runs (the first run is 0), or its report
+    /// attachment id (`at_…`).
+    #[arg(long, value_parser = run_ref)]
+    pub run: RunRef,
     #[arg(long)]
     pub case: String,
     #[arg(long, value_parser = de::<ItemId>)]
     pub follow_up: ItemId,
     #[arg(long)]
     pub reason: String,
+}
+
+/// `qa waive --run`: a 0-based run index or a run report attachment id (PF24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunRef {
+    Index(u16),
+    Attachment(AttachmentId),
+}
+
+fn run_ref(s: &str) -> Result<RunRef, String> {
+    s.parse()
+        .map(RunRef::Index)
+        .or_else(|_| AttachmentId::parse(s).map(RunRef::Attachment))
+        .map_err(|_| "expected a 0-based run index or a run attachment id (at_…)".to_owned())
 }
 
 #[derive(Debug, Subcommand)]
