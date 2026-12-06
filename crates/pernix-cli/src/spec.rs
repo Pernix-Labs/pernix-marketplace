@@ -1161,7 +1161,14 @@ fn render(
     if let (Some(phase), Some(dir)) = (r.phase.as_deref().and_then(Phase::parse), &r.spec_dir) {
         let std = local_standards(err);
         let mut s = String::new();
-        phase_spec(phase, dir, r.goal.as_deref(), std.as_deref(), &mut s);
+        phase_spec(
+            phase,
+            dir,
+            r.templates.as_deref(),
+            r.goal.as_deref(),
+            std.as_deref(),
+            &mut s,
+        );
         return match out.write_all(s.as_bytes()) {
             Ok(()) => 0,
             Err(_) => Local::Local.code(),

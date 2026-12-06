@@ -61,6 +61,25 @@ fn plain_output_and_exit() {
         format!("INVALID: {} error(s).", lines.len() - 1)
     );
 
+    // One All tasks section before the tasks passes; a second one is an issue.
+    let all = format!("## All tasks\n- Gate: x\n\n{VALID}");
+    let ok = plan(&d, "all.md", &all);
+    let out = expect(
+        &d,
+        &fakes,
+        &[],
+        &["spec", "validate", ok.to_str().unwrap()],
+        0,
+    );
+    assert_eq!(out, "OK: 2 task(s), max depth 2.\n");
+    let twice = plan(&d, "twice.md", &format!("{all}## All tasks\nmore\n"));
+    let (code, out, err) = run(&d, &fakes, &["spec", "validate", twice.to_str().unwrap()]);
+    assert_eq!(code, 30, "{err}");
+    assert!(
+        out.contains("ERROR: line 11: All tasks section must come once, before the first task"),
+        "{out}"
+    );
+
     // A deep chain warns but passes.
     let mut chain = String::new();
     for i in 1..=12 {

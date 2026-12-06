@@ -23,6 +23,9 @@ pub const FIELDS: [&str; 5] = ["Deps", "Files", "Agent", "Verify", "Isolation"];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Parsed<'a> {
     pub tasks: Vec<Task<'a>>,
+    /// Body of the `## All tasks` section (spec-wide rules, R7.5) up to the next `# `/`## `
+    /// heading or task line, trimmed. Before the first task only.
+    pub all_tasks: Option<&'a str>,
     /// Parse errors, in line order.
     pub issues: Vec<Issue>,
 }
@@ -85,13 +88,41 @@ pub fn parse(src: &str) -> Parsed<'_> {
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
     let mut out = Parsed {
         tasks: Vec::new(),
+        all_tasks: None,
         issues: Vec::new(),
     };
     let mut cur = false;
     let mut front = false;
+    let mut seen_task = false;
+    let mut seen_section = false;
+    // Byte offset where the open `## All tasks` body starts.
+    let mut section: Option<usize> = None;
+    let mut off = 0;
     for (i, raw) in src.split('\n').enumerate() {
         let n = u32::try_from(i + 1).unwrap_or(u32::MAX);
+        let start = off;
+        off += raw.len() + 1;
         let line = raw.strip_suffix('\r').unwrap_or(raw);
+        if let Some(b) = section
+            && (line.starts_with("## ") || line.starts_with("# ") || line.starts_with("- ["))
+        {
+            section = None;
+            out.all_tasks = src.get(b..start).map(str::trim).filter(|s| !s.is_empty());
+        }
+        if !front && line.trim_end() == "## All tasks" {
+            cur = false;
+            if seen_task || seen_section {
+                out.issues.push(error(
+                    Some(n),
+                    None,
+                    format!("line {n}: All tasks section must come once, before the first task"),
+                ));
+            } else {
+                seen_section = true;
+                section = Some(off.min(src.len()));
+            }
+            continue;
+        }
         if n == 1 && line == "---" {
             front = true;
             continue;
@@ -102,6 +133,7 @@ pub fn parse(src: &str) -> Parsed<'_> {
         }
         if line.starts_with("- [") {
             cur = false;
+            seen_task = true;
             match task_line(line, n) {
                 Ok(t) => {
                     out.tasks.push(t);
@@ -124,6 +156,9 @@ pub fn parse(src: &str) -> Parsed<'_> {
         if let (true, Some(t)) = (cur, out.tasks.last_mut()) {
             t.push(line);
         }
+    }
+    if let Some(b) = section {
+        out.all_tasks = src.get(b..).map(str::trim).filter(|s| !s.is_empty());
     }
     out
 }

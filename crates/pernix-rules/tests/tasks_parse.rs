@@ -168,3 +168,50 @@ fn record_title_fits_store_limit() {
         pernix_model::text::check_title(&pernix_rules::tasks::record_title(t)).unwrap();
     }
 }
+
+#[test]
+fn all_tasks_section() {
+    let msg = "All tasks section must come once, before the first task";
+    // Before the tasks, nested `###` kept, trailing blank lines trimmed; ends at a task.
+    let p = parse(
+        "# Tasks\n\n## All tasks\n\n- Gate: x\n### Env\n  - y\n\n\n- [ ] 1 A\n  - Files: a\n",
+    );
+    assert_eq!(p.all_tasks, Some("- Gate: x\n### Env\n  - y"));
+    assert!(p.issues.is_empty());
+    assert_eq!(p.tasks.len(), 1);
+    // Ends at the next `## ` heading; runs to EOF when nothing follows.
+    let p = parse("## All tasks\nrule\n## Plan\n- [ ] 1 A\n");
+    assert_eq!(p.all_tasks, Some("rule"));
+    assert_eq!(parse("## All tasks\nrule\n\n").all_tasks, Some("rule"));
+    assert_eq!(
+        parse("## All tasks\nrule\n# Tasks\n- [ ] 1 A\n").all_tasks,
+        Some("rule")
+    );
+    // None, or empty.
+    assert_eq!(parse(PLAN).all_tasks, None);
+    let p = parse("## All tasks\n\n- [ ] 1 A\n");
+    assert_eq!((p.all_tasks, p.issues.len()), (None, 0));
+    // Twice: the first kept, the second an issue (an empty first counts too).
+    for src in [
+        "## All tasks\nrule\n## All tasks\nmore\n- [ ] 1 A\n",
+        "## All tasks\n## All tasks\nmore\n- [ ] 1 A\n",
+    ] {
+        let p = parse(src);
+        assert_eq!(p.issues.len(), 1, "{src}");
+        assert_eq!(p.issues[0].level, IssueLevel::Error);
+        assert!(p.issues[0].message.contains(msg));
+        assert_ne!(p.all_tasks, Some("more"));
+    }
+    // After a task: an issue, and the task keeps no lines from it.
+    let p = parse("- [ ] 1 A\n  - Files: a\n## All tasks\n  - Files: b\n");
+    assert_eq!(p.issues.len(), 1);
+    assert_eq!(p.issues[0].line, Some(3));
+    assert!(p.issues[0].message.contains(msg));
+    assert_eq!(p.all_tasks, None);
+    assert_eq!(p.tasks[0].files, ["a"]);
+    // CRLF ends trimmed.
+    assert_eq!(
+        parse("## All tasks\r\nrule\r\n\r\n- [ ] 1 A\r\n").all_tasks,
+        Some("rule")
+    );
+}
