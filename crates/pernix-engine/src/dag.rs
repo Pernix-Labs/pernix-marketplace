@@ -459,14 +459,19 @@ impl Core {
         Ok((token, until))
     }
 
-    /// Render context of `item` with the repo standards.
-    fn ctx<'a>(item: &'a Item, standards: Option<&'a str>) -> render::Ctx<'a> {
+    /// Render context of `item` with the repo standards and the plan's All tasks section.
+    fn ctx<'a>(
+        item: &'a Item,
+        standards: Option<&'a str>,
+        all_tasks: Option<&'a str>,
+    ) -> render::Ctx<'a> {
         render::Ctx {
             item: item.id,
             title: &item.title,
             requirements: doc_at(item, DocKind::Requirements),
             design: doc_at(item, DocKind::Design),
             standards,
+            all_tasks,
         }
     }
 
@@ -673,7 +678,7 @@ impl Core {
         let t = find_task(&p, coord)?;
         let std = standards(&self.repos[slot].path);
         let mut s = String::new();
-        f(t, &Self::ctx(item, std.as_deref()), &mut s)?;
+        f(t, &Self::ctx(item, std.as_deref(), p.all_tasks), &mut s)?;
         Ok((s, c))
     }
 
@@ -694,7 +699,7 @@ impl Core {
             return Err(invalid(check.issues));
         }
         let std = standards(&self.repos[slot].path);
-        let ctx = Self::ctx(item, std.as_deref());
+        let ctx = Self::ctx(item, std.as_deref(), p.all_tasks);
         let prev = |c: Coord| {
             item.dag
                 .iter()
