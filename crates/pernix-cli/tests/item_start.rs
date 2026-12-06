@@ -645,7 +645,10 @@ fn new_child_base_is_fetched_remote_head() {
         }
     }
     let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
-        .find(|p| p.join("git").is_file())
+        .find(|p| {
+            p.join(format!("git{}", std::env::consts::EXE_SUFFIX))
+                .is_file()
+        })
         .expect("git on the test PATH");
     let path = std::env::join_paths([fakes.clone(), git]).unwrap();
     env.push(("PATH", path.to_str().unwrap().to_owned()));
