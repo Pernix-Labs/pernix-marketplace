@@ -80,7 +80,7 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 
 ## Watch lines
 
-- `doc`: approved -> dispatch the next phase to A (`## Spec phases`); `tasks` approved -> `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>` (`## Spec phases`); reset -> wait.
+- `doc`: approved -> commit the doc's frontmatter approval, then dispatch the next phase to A (`## Spec phases`); `tasks` approved -> `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>` (`## Spec phases`); reset -> wait.
 - `changes-requested`: run the line's `read:` command (`pernix item notes <id> <file>`), send the notes verbatim to A as a new task.
 - `thread-open`: a thread you opened on the foreman's directive -> handle replies there; else nothing (the foreman's).
 - `thread-post`: a thread you opened on the foreman's directive -> read it (`pernix item show <id> --json`), reply there; a decision -> act on it; else nothing.
@@ -122,7 +122,7 @@ orca orchestration worker-start --task <t> --worktree current --agent claude --k
 orca orchestration worker-start --task <t> --terminal <a_handle> --json                          # later phases, revisions
 ```
 
-End every `--goal` for A with `Read the active project rulings first: pernix project rulings --project <key> --json`.
+End every `--goal` for A with `Doc approval lives on the board: never set the frontmatter status to approved yourself. Read the active project rulings first: pernix project rulings --project <key> --json`.
 
 On A's `worker_done`:
 
@@ -131,6 +131,8 @@ On A's `worker_done`:
 3. Fails -> a new task to A's terminal, spec = your objections verbatim.
 4. Passes -> `pernix doc upload <id> <doc> <path>`, then `pernix doc submit <id> <doc>`.
 5. End the turn. The approval or a change request arrives as a `doc` or `changes-requested` line.
+
+The board is the source of doc approval, never the doc's frontmatter `status`. On a `doc` approved line, set the doc's frontmatter `status` to `approved` and `approvedAt` (ISO 8601 UTC) on the spec branch and commit it, then dispatch the next phase.
 
 On approval of `tasks`: `pernix item move <id> --to in-progress` (DAG commands run only In Progress; exit 10: read the error, an open `implement` dependency -> the foreman), then `pernix spec materialize <id>` (exit 31: warnings remain, read them and decide or ask the foreman; exit 32: an Orca call failed, rerun; exit 33: Orca tasks created but not recorded, report the printed task ids to the foreman).
 
@@ -194,10 +196,10 @@ After `pernix spec status <id>` exits 0, in this order:
 4. `pernix item move <id> --to code-review`.
 5. Code Review agent: a task (`orca orchestration task-create` + `orca orchestration worker-start`) whose brief names the `pernix-review` skill, then `pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`, then the reviewer's own move: `pass` -> `pernix item move <id> --to qa`, or `pernix item move <id> --to pr --pr <n>` when QA is skipped; `changes-requested` -> `pernix item move <id> --to in-progress`. Never you, never a worker that implemented the item.
 6. QA, likewise independent, in two tasks: a case author runs `pernix qa cases`; a second QA agent, never the case author, runs `pernix qa case-review`, `pernix qa run`, `pernix qa waive` (the `pernix` skill, Gates), then its own move: every case passed or waived -> `pernix item move <id> --to pr --pr <n>`; `fail:code` -> `pernix item move <id> --to in-progress`.
-7. On each reviewer's `worker_done`: dispose, read the result (`pernix item show <id> --json`). Item back In Progress -> a rework worker (findings verbatim), push, `pernix item pushed <id> <sha>`, then back through Code Review (step 4). Item still in QA with `qa.phase` `cases` (case review `changes-requested`, or a `fail:case` run) -> a new case-author task for `pernix qa cases` (findings verbatim), then a second-agent task as in step 6. You run no move out of Code Review or QA.
+7. On each reviewer's `worker_done`: dispose, read the result (`pernix item show <id> --json`). Item back In Progress -> a rework worker (findings verbatim), push, `pernix item pushed <id> <sha>`, then back through Code Review (step 4). Item still in QA with `qa.phase` `cases` (case review `changes-requested`, or a `fail:case` run) -> a new case-author task for `pernix qa cases` (findings verbatim), then a second-agent task as in step 6. You run no move out of Code Review or QA. The QA runner gone before its move, every case passed or waived -> ask the foreman, naming the PR number `<n>`, who moves it to PR.
 8. Item in PR: read the checks with `gh pr checks <n>`. The daemon records CI per head.
 9. Checks green -> ask the foreman for the verdict (`## Foreman`, options `approved,changes`). The foreman records it. `changes` -> a rework worker (comments verbatim), push, `pernix item pushed <id> <sha>`, ask again. `merge left to the human` -> end the turn; the merge arrives as a `pr` line.
-10. Merged: the daemon records it. Send the final report, ids from your assignment record. The foreman then removes your worktree, records the cleanup, ends your assignment and moves the item to Done:
+10. Merged: the daemon records it. Send the final report, ids from your assignment record. The foreman then ends your assignment, removes your worktree, records the cleanup and moves the item to Done:
     ```sh
     orca orchestration send --type worker_done --subject "<spec|one-off> <id> done" --body "PR <link>" --task-id <task> --dispatch-id <dispatch> --outcome succeeded --json
     ```

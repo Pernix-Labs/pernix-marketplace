@@ -21,10 +21,10 @@ Terse for task briefs and replies to C: no filler, verbatim code, paths, errors 
 
 1. `orca status --json` (not ready -> `orca open --json`).
 2. `.pernix-foreman/foreman.md` has a `foreman run: <id>` line -> `orca orchestration run-use --id <id> --json`, then [Resume](#resume), restart. Legacy lines: [Project data](#project-data).
-3. The file is missing or has no `foreman run:` line -> `orca orchestration run-list --json`; pick the Run in `.result.runs[]` whose objective equals `"pernix foreman: <cwd name>"` exactly; several match -> take the first match in list order. Found -> `orca orchestration run-use --id <run> --json`, write the found id to `.pernix-foreman/foreman.md` (keep its other lines), then [Resume](#resume), restart.
+3. The file is missing or has no `foreman run:` line -> `orca orchestration run-list --json`; pick the Run in `.result.runs[]` whose objective equals `"pernix foreman: <cwd name>"` exactly; several -> the first match in list order. Found -> `orca orchestration run-use --id <run> --json`, write its id to `.pernix-foreman/foreman.md` (keep its other lines), then [Resume](#resume), restart.
 4. None found -> `orca orchestration run-create --objective "pernix foreman: <cwd name>" --json`, write its id to `.pernix-foreman/foreman.md` (keep its other lines).
 5. `pernix watch --board --drain` sets your board subscription once (add `--project <key>` or `--repo <key>` to narrow it; the daemon keeps it). Handle its lines ([Watch lines](#watch-lines)).
-6. Greet the human in one line. When several Runs matched in step 3, say so in that line. Nobody above you reads mail: send no status line. End the turn.
+6. Greet the human in one line, naming it when several Runs matched in step 3. Nobody above you reads mail: send no status line. End the turn.
 
 ## Wakes
 
@@ -120,7 +120,7 @@ The board holds every item, spawn and plan fact. Create items with `pernix item 
 - Proposal awaiting the human's go: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`.
 - Human-asked work: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status planned --quote "<verbatim>"`, with the human's words that asked for it. Planned needs a description, an agent, a model and, from you, the human's quote.
 - Hold with a start condition: Planned plus `pernix item dep add <id> <target> --until <start|implement>`.
-- `--until merge` gates only the item's own merge, not its start: the item starts, and merges only once the target is Done.
+- `--until merge` gates only the item's own merge, not its start.
 - Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"` with the human's answer in its thread, then `pernix item start <id> --human` ([Reaching the human](#reaching-the-human)).
 - Never pass `--auto-approve` or `--auto-merge` to `pernix item create`: exit 10, the `pernix` skill, Items; name the asked value on the new item's thread.
 - `pernix item edit <id> --type one-off` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.
@@ -161,7 +161,7 @@ Every Spec item is manageable, self-contained (merges and passes tests on its ow
 
 ## Starting items
 
-- Start a Spec or One-Off item with `pernix item start <id>`. The CLI runs `worker-start` with placement and records the assignment.
+- Start a Spec or One-Off item with `pernix item start <id>`.
 - Never `orca orchestration worker-start` for an item. Never `--worktree current` for an item.
 - `pernix item start` exit 20 (start failed, nothing recorded): read the error, check `orca orchestration worker-list --run <run> --json` before any retry.
 - `pernix item start` exit 21 (started, not recorded): run the record command it prints.
@@ -182,6 +182,7 @@ A doc gate is the doc's approval state on the item.
 - A verbal approval from the human in a human-started turn: `pernix doc approve <id> <doc> --via verbal --quote "<verbatim>"`. Never otherwise.
 - Never run `pernix item auto-approve`, `pernix item auto-merge` or `pernix item skips`, except `pernix item skips` on a report-only One-Off.
 - Third review or QA rejection and DAG cap (`waiting: foreman`): `pernix item override <id> --reason "<text>"` or `pernix spec event <id> override --coord <c> --reason "<text>"`, only within your authority, with a reason. Else a thread to the human.
+- QA runner gone, every case passed or waived: `pernix item move <id> --to pr --pr <n>`, `<n>` from C's ask.
 
 ## C traffic
 
@@ -194,16 +195,16 @@ All of it arrives as mail in your Run. `<C run>` = the first Run in `orca orches
   2. `pernix item show <id> --json`.
   3. Report the outcome ([Reaching the human](#reaching-the-human)).
   4. Start sweep.
-- C's final `worker_done` (`spec <id> done` or `one-off <id> done`, PR merged), in order. Only you can record cleanup and end the assignment:
-  1. `pernix worker dispose <dispatch>`.
-  2. From a checkout of the item's repo (`cd` there first; rm-worktree refuses elsewhere), for each record in `assignments[]` with no `worktreeFate`, in that order (a restart leaves the failed C's record open too): `pernix worker rm-worktree <dispatch>` of that record, with `--abandoned` only when the item's PR is merged in `pernix item show <id> --json`: a squash commit is not an ancestor, so the plain form refuses.
-  3. `pernix item cleanup <id> --fate <fate>`, one `--fate` per record of step 2, in the same order: `removed` when its rm-worktree exited 0, else `kept:<why>`.
-  4. `pernix item end <id> --reason done`.
-  5. `pernix item move <id> --to done`.
-  6. Report the outcome ([Reaching the human](#reaching-the-human)).
+- C's final `worker_done` (`spec <id> done` or `one-off <id> done`, PR merged), in order. Only you can record cleanup and end the assignment. Send C no `FOREMAN:` mail after it: it cannot be delivered.
+  1. Report the outcome: Done refuses thread posts and resolves.
+  2. `pernix item end <id> --reason done` (after dispose it ends as dropped).
+  3. `pernix worker dispose <dispatch>`.
+  4. From a checkout of the item's repo (`cd` there first), for each record in `assignments[]` with no `worktreeFate`, in that order (a restart leaves the failed C's record open too): `pernix worker rm-worktree <dispatch>` of that record, with `--abandoned` only when the item's PR is merged in `pernix item show <id> --json`: a squash commit is not an ancestor, so the plain form refuses.
+  5. `pernix item cleanup <id> --fate <fate>`, one `--fate` per record of step 4, in the same order: `removed` when its rm-worktree exited 0, else `kept:<why>`.
+  6. Once step 1 posted, now or on its retry: `pernix item move <id> --to done`.
   7. Start sweep.
 - `pernix worker dispose <dispatch>` exit 4 (live dispatch): skip. Exit 5: a thread naming the handle. Exit 6 (C's worktree still hosts C's workers): tell C, retry.
-- `pernix worker rm-worktree <dispatch>` exit 7: the branch is not merged and the PR is not merged; keep the worktree, a thread to the human. Exit 2: not run from a checkout of the item's repo, or a git step failed; retry from that checkout, still exit 2 -> keep the worktree. Exit 4, 5 or 6: as for dispose.
+- `pernix worker rm-worktree <dispatch>` exit 7: neither the branch nor the PR is merged; keep the worktree, a thread to the human. Exit 2: not run from a checkout of the item's repo, or a git step failed; retry from that checkout, still exit 2 -> keep the worktree. Exit 4, 5 or 6: as for dispose.
 - Mid-run instruction, when waiting for C's next question costs real work (redirect, stop, priority): `orca orchestration send --to run:<C run> --type question --subject "FOREMAN: <topic>" --body "<instruction>" --json`. C replies `ack`, then acts. No ack within a few minutes -> halt rule.
 - Halt rule: malformed message, board contradicts Orca, C unresponsive (`orca orchestration worker-show --dispatch <d> --json` ready, no ack long after your mail) -> a thread to the human with the evidence, wait. No guessing, no takeover.
 
@@ -216,7 +217,7 @@ On a `pr` line or C's verdict question:
 - Merge with `gh pr merge <n> --squash` only with every check green, then reply `merged` to C's question. Right before it, `pernix item show <id> --json` again: `autoMerge` false and `pr.permission` null -> no merge; that read fails, is refused or does not parse -> no merge, say so on the item's thread. Never `--admin`. Never merge with failing or pending checks.
 - Project data unknown -> no merge on `autoMerge` ([Project data](#project-data)).
 - Merge permission: a pull request is ready only after the independent Code Review and your own requirement check, always; once ready, merge only when the item has `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`; otherwise record the verdict and leave the merge to the human.
-- Merge left to the human -> reply to C's question with the verdict and `merge left to the human`, the same way as a `question` answer ([C traffic](#c-traffic)). The merge reaches C as a `pr` line.
+- Merge left to the human -> reply to C's question with the verdict and `merge left to the human`, as a `question` answer ([C traffic](#c-traffic)). The merge reaches C as a `pr` line.
 - A PR closed without merge records nothing: no `pr` line, the item stays in Pr and no rule moves it. Seen in `gh pr view <n>` -> reply on the item's open topic thread asking the human what to do (none open -> `pernix thread open` with `--needs-reply`).
 - Changes -> reply to C's question with your comments verbatim, failing or pending checks named. C reworks and asks again.
 
