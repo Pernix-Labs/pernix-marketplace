@@ -145,12 +145,31 @@ fn declare_qa_locked_after_qa_started() {
         assert_eq!(
             try_apply(&mut i, declare(false), &H),
             Err(RuleError::FieldLocked {
-                field: Field::Skip(Stage::Qa),
+                field: Field::NeedsQa,
                 status
             })
         );
         assert!(locks(&i).contains(&Field::Skip(Stage::Qa)));
+        assert!(locks(&i).contains(&Field::NeedsQa));
     }
+    assert!(!locks(&fixture(ItemType::Task, Status::InProgress)).contains(&Field::NeedsQa));
+}
+
+/// Ruling "It cannot be skipped": a QA fail:code back to In Progress keeps QA locked.
+#[test]
+fn declare_qa_locked_after_qa_fail_back_to_in_progress() {
+    let mut i = fixture(ItemType::Task, Status::InProgress);
+    i.qa = fixture(ItemType::Task, Status::Qa).qa;
+    i.qa.runs[0].cases[0].outcome = CaseOutcome::Fail(FailClass::Code);
+    assert_eq!(
+        try_apply(&mut i, declare(false), &fm()),
+        Err(RuleError::FieldLocked {
+            field: Field::NeedsQa,
+            status: Status::InProgress
+        })
+    );
+    assert!(locks(&i).contains(&Field::NeedsQa));
+    assert!(locks(&i).contains(&Field::Skip(Stage::Qa)));
 }
 
 /// R4.4: "no" on a Task skipping Code Review and PR would skip everything.
@@ -212,6 +231,20 @@ fn spike_skips_locked() {
         let l = locks(&fixture(ItemType::Spike, status));
         assert!(Stage::ALL.iter().all(|s| l.contains(&Field::Skip(*s))));
     }
+}
+
+/// Only a Spike skips every stage: H setting all skips on a Spec is refused; a stored
+/// all-skipped Spec can clear a skip.
+#[test]
+fn spec_never_skips_every_stage() {
+    let mut i = fixture(ItemType::Spec, Status::Planned);
+    assert_eq!(
+        try_apply(&mut i, set_skips(Skips::ALL), &H),
+        Err(RuleError::QaByDeclaration)
+    );
+    i.skips = Skips::ALL;
+    let two = Skips::NONE.with(Stage::Qa).with(Stage::Pr);
+    assert_eq!(try_apply(&mut i, set_skips(two), &H), Ok(()));
 }
 
 /// R4.4: a Task's QA bit moves only by declaration; a Task never skips every stage.
@@ -313,6 +346,37 @@ fn accept_spike() {
         try_apply(&mut t, accept(None), &H),
         wrong(Action::AcceptSpike, Status::InProgress)
     );
+}
+
+/// T16 voids a Spike's acceptance, so a restart needs a fresh one; the report stays.
+#[test]
+fn t16_clears_spike_acceptance() {
+    let mut i = fixture(ItemType::Spike, Status::InProgress);
+    try_apply(&mut i, mv(Status::Planned), &fm()).unwrap();
+    let s = i.spike.as_deref().unwrap();
+    assert_eq!((s.report, s.accepted.is_none()), (Some(att(14)), true));
+}
+
+/// R1.4: a Spike has no branch or PR.
+#[test]
+fn spike_records_no_branch_push_or_pr() {
+    let mut i = fixture(ItemType::Spike, Status::InProgress);
+    let cases = [
+        (
+            CommandKind::RecordBranch {
+                branch: "feat/x".into(),
+            },
+            Action::RecordBranch,
+        ),
+        (CommandKind::RecordPush { sha: sha(3) }, Action::RecordPush),
+        (CommandKind::RecordPr { number: 3 }, Action::RecordPr),
+    ];
+    for (kind, action) in cases {
+        assert_eq!(
+            try_apply(&mut i, kind, &as_()),
+            Err(RuleError::SpecOnly { action })
+        );
+    }
 }
 
 /// R1.4, R2.5, R4.1: create defaults per type.

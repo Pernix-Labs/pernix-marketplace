@@ -5,7 +5,7 @@
 
 use pernix_model::{
     Action, ActorRef, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci, CommandKind, EndReason,
-    Item, Op, Pause, Role, RuleError, Status,
+    Item, ItemType, Op, Pause, Role, RuleError, Status,
     text::{check_body, check_branch, check_reason, check_worktree_path},
 };
 
@@ -34,6 +34,10 @@ pub fn check<B: Board>(
         C::Pause { .. } => (Action::Pause, &[Role::FM][..]),
         _ => (Action::Resume, &[Role::FM][..]),
     };
+    // R1.4: a Spike has no branch or PR.
+    if item.ty == ItemType::Spike && matches!(action, Action::RecordBranch | Action::RecordPush) {
+        return Err(RuleError::SpecOnly { action });
+    }
     // The QA case author holds no role of its own (R4); it pushes its case files.
     let stage_pusher = matches!(kind, C::RecordPush { .. })
         && match item.status {
@@ -195,6 +199,9 @@ pub fn commit_dispatch(item: &mut Item, plan: DispatchPlan, s: AssignmentStart, 
 /// E8: AS, FM or the CI recorder links the open PR of the item's pushed branch.
 pub fn check_pr(item: &Item, by: &By<'_>) -> Result<(), RuleError> {
     let action = Action::RecordPr;
+    if item.ty == ItemType::Spike {
+        return Err(RuleError::SpecOnly { action });
+    }
     allowed(by, &[Role::AS, Role::FM, Role::SYS], action)?;
     use Status as S;
     stage(item, action, &[S::InProgress, S::CodeReview, S::Qa, S::Pr])?;

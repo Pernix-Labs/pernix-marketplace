@@ -574,8 +574,8 @@ fn edit_of(item: &Item, field: Field) -> Option<CommandKind> {
             }
         }
         Field::AutoMerge => CommandKind::SetAutoMerge { on: Some(true) },
-        // DeclareQa refuses as `Skip(Qa)`, so `NeedsQa` is never locked by name.
-        Field::Project | Field::Repo | Field::Assignee | Field::Dependency | Field::NeedsQa => {
+        Field::NeedsQa => CommandKind::DeclareQa { needs: true },
+        Field::Project | Field::Repo | Field::Assignee | Field::Dependency => {
             return None;
         }
     })

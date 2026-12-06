@@ -585,6 +585,12 @@ fn enter(
         );
         item.assignee = Assignee::None;
     }
+    // A restarted Spike needs a fresh acceptance; the report stays in history.
+    if row == RowId::T16
+        && let Some(spike) = item.spike.as_deref_mut()
+    {
+        spike.accepted = None;
+    }
     match (to, item.head) {
         (Status::CodeReview, Some(head)) => {
             let n = u16::try_from(item.review.rounds.len() + 1).unwrap_or(u16::MAX);

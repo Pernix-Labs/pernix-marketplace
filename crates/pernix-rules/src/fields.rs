@@ -83,7 +83,7 @@ pub fn check<B: Board>(
             }
             allow(by, H_FM, Action::SetSkips)?;
             human_only(human, Action::SetSkips)?;
-            if item.ty == ItemType::Task && (changed(&Stage::Qa) || skips.is_all()) {
+            if (item.ty == ItemType::Task && changed(&Stage::Qa)) || skips.is_all() {
                 return Err(RuleError::QaByDeclaration);
             }
             check_reason(reason)?;
@@ -95,7 +95,7 @@ pub fn check<B: Board>(
                 });
             }
             if started(item, Stage::Qa) {
-                return Err(locked(item, Field::Skip(Stage::Qa)));
+                return Err(locked(item, Field::NeedsQa));
             }
             allow(by, H_FM, Action::DeclareQa)?;
             // R4.4: QA is the last unskipped stage, so "no" would leave nothing (use a Spike).
@@ -328,7 +328,8 @@ pub fn locks(item: &Item) -> Vec<Field> {
         .into_iter()
         .filter(|&d| approved(item, d))
         .map(Field::AutoApprove);
-    planned.chain(skips).chain(docs).collect()
+    let qa = (item.ty == ItemType::Task && started(item, Stage::Qa)).then_some(Field::NeedsQa);
+    planned.chain(skips).chain(docs).chain(qa).collect()
 }
 
 /// Type, agent, model, effort are editable in Draft and Planned only (R2.3).
@@ -363,14 +364,15 @@ fn skip_locked(item: &Item, s: Stage) -> bool {
     item.ty == ItemType::Spike || started(item, s)
 }
 
-/// The stage has started or passed (R6.4). Statuses are in stage order.
+/// The stage has started or passed (R6.4). Statuses are in stage order. QA stays started
+/// once it has cases or a run, even after a fail returns the item to In Progress.
 fn started(item: &Item, s: Stage) -> bool {
     let at = match s {
         Stage::CodeReview => Status::CodeReview,
         Stage::Qa => Status::Qa,
         Stage::Pr => Status::Pr,
     };
-    item.status >= at
+    item.status >= at || s == Stage::Qa && (item.qa.cases.is_some() || !item.qa.runs.is_empty())
 }
 
 fn approved(item: &Item, d: DocKind) -> bool {

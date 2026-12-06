@@ -333,7 +333,9 @@ export function Details({
           )}
           {!mobile && <Kv k="Created">{createdText(v)}</Kv>}
         </dl>
-        {edit && report && !accepted && <Accept post={post} mobile={!!mobile} />}
+        {edit && report && !accepted && v.status === "in-progress" && (
+          <Accept post={post} mobile={!!mobile} />
+        )}
       </Panel>
       {v.type !== "spike" && <Approvals view={v} mobile={!!mobile} set={set} fresh={fresh} />}
     </>

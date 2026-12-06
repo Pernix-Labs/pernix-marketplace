@@ -140,7 +140,7 @@ pub enum RuleError {
     TaskOnly {
         action: Action,
     },
-    /// A Task's QA need changes only by declaration, and a Task never skips every stage (R4.4).
+    /// A Task's QA need changes only by declaration, and only a Spike skips every stage (R4.4).
     QaByDeclaration,
 }
 
@@ -254,7 +254,7 @@ impl fmt::Display for RuleError {
             Self::Dag(r) => r.fmt(f),
             Self::TaskOnly { action } => write!(f, "{action:?} applies to Task items only"),
             Self::QaByDeclaration => f.write_str(
-                "a Task's QA need is set by declaration and a Task cannot skip every stage: use a Spike",
+                "a Task's QA need is set by declaration, and only a Spike skips every stage",
             ),
         }
     }

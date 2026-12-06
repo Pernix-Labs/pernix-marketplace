@@ -155,6 +155,10 @@ describe("rows per type and state", () => {
     expect(html(<Details view={{ ...s, writable: false }} system={null} />)).not.toContain(
       "Accept report",
     );
+    // AcceptSpike is refused outside In Progress.
+    expect(html(<Details view={{ ...s, status: "planned" }} system={null} />)).not.toContain(
+      "Accept report",
+    );
   });
   test("mobile opens a dialog", () => {
     expect(html(<Details view={v()} system={null} mobile />)).toContain('aria-haspopup="dialog"');
