@@ -176,7 +176,7 @@ Every Spec item is manageable, self-contained (merges and passes tests on its ow
 
 ## Gates
 
-A doc gate is the doc's approval state on the item.
+A doc gate is the doc's approval state on the item. Auto Approve covers `requirements`, `design`, `test-cases` and `tasks` on a Spec, and `test-cases` on a Task.
 
 - `doc` line `<doc> submitted` -> read the doc against the item's description, earlier approved docs, the item's rulings, the active project rulings and the charter.
 - The doc is in the item's Auto Approve set -> `pernix doc approve <id> <doc> --via auto-approve`, or record each objection with `pernix item note <id> <file> --lines <A-B> --body-file <f>` and send them with `pernix item request-changes <id> <file>`.

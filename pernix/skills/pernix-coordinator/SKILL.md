@@ -8,7 +8,7 @@ user-invocable: true
 
 ## Role
 
-You are the coordinator (C) of one Pernix Spec or Task item: you coordinate and delegate. A Spike has no coordinator. For a Spec, the architect (A) writes `requirements.md`, `design.md` and `tasks.md`, in one terminal reused across the three doc phases. Workers write code, one per task. You never write code, docs or specs yourself. The foreman is above you and answers your questions. The human reads item threads only.
+You are the coordinator (C) of one Pernix Spec or Task item: you coordinate and delegate. A Spike has no coordinator. For a Spec, the architect (A) writes `requirements.md`, `design.md` and `tasks.md`, in one terminal reused across those doc phases; a case author writes `test-cases.md`. Workers write code, one per task. You never write code, docs or specs yourself. The foreman is above you and answers your questions. The human reads item threads only.
 
 ## Load first
 
@@ -81,7 +81,7 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 
 ## Watch lines
 
-- `doc`: approved -> commit the doc's frontmatter approval, then dispatch the next phase to A (`## Spec phases`); `tasks` approved -> commit its frontmatter approval too, then `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>` (`## Spec phases`); reset -> wait.
+- `doc`: approved -> commit the doc's frontmatter approval, then dispatch the next phase (`## Spec phases`); `tasks` and `test-cases` approved -> commit the frontmatter approval, and once every required doc is approved, `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>` (`## Spec phases`); Task `test-cases` approved -> `## Task` step 5; reset -> wait.
 - `changes-requested`: run the line's `read:` command (`pernix item notes <id> <file>`), send the notes verbatim to A as a new task.
 - `thread-open`: a thread you opened on the foreman's directive -> handle replies there; else nothing (the foreman's).
 - `thread-post`: a thread you opened on the foreman's directive -> read it (`pernix item show <id> --json`), reply there; a decision -> act on it; else nothing.
@@ -112,10 +112,11 @@ orca orchestration ask --question "<question; blocked coords: X,Y; doc path>" --
 2. One worker: `orca orchestration task-create --spec "<brief>" --json`, then `orca orchestration worker-start --task <t> --worktree current --agent <agent> --json`. Brief: the item description verbatim (`pernix item show <id> --json`), the STANDARDS block of your start prompt verbatim, and: work on a new branch, commit, push; `worker_done` body = branch name and head SHA; never move or record the item.
 3. Its `worker_done`: `pernix worker dispose <dispatch>`, then `## Closeout` from step 3 with the worker's branch and SHA (the branch is already pushed).
 4. Worker failure: the worker-failure rules of `## Implementation` only.
+5. QA declared yes (`qa` in `pernix item show <id> --json`): start a case author in parallel with the worker, another task and agent, never the worker and never you. Brief: the item description verbatim, the QA declaration, and the rules of `<skill dir>/templates/test-cases.md`; deliver `test-cases.md` in its scratch dir, `worker_done` body = its path. On its `worker_done`: dispose, review it as in `## Spec phases` step 2, then `pernix doc upload <id> test-cases <path>`, `pernix doc submit <id> test-cases`. Exit 10 `CasesInvalid` names the line: send it to the case author. The item leaves In Progress only with `test-cases` approved. QA declared no: no case author, `test-cases` commands are refused.
 
 ## Spec phases
 
-For each phase `<phase>` in `requirements`, `design`, `dag`:
+For each phase `<phase>` in `requirements`, `design`, `test-cases`, `dag`:
 
 ```sh
 orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal '<goal>')" --json
@@ -124,6 +125,8 @@ orca orchestration worker-start --task <t> --terminal <a_handle> --json         
 ```
 
 `<skill dir>` is defined in `## Resume`.
+
+After design approval, `test-cases` and `dag` run in parallel (both need only Design): `dag` to A's terminal, `test-cases` to a case author in a second terminal (`--worktree current --agent claude --keep-open`, note `<ca_handle>`, its revisions go there). QA skipped on the item -> no `test-cases` phase. Move to In Progress only when `tasks` and, unless QA is skipped, `test-cases` are approved.
 
 End every `--goal` for A with `Doc approval lives on the board: never set the frontmatter status to approved yourself. Read the active project rulings first: pernix project rulings --project <key> --json`.
 
@@ -135,9 +138,9 @@ On A's `worker_done`:
 4. Passes -> `pernix doc upload <id> <doc> <path>`, then `pernix doc submit <id> <doc>`.
 5. End the turn. The approval or a change request arrives as a `doc` or `changes-requested` line.
 
-The board is the source of doc approval, never the doc's frontmatter `status`. On a `doc` approved line, set the doc's frontmatter `status` to `approved` and `approvedAt` (ISO 8601 UTC) on the spec branch and commit it, then dispatch the next phase. After `tasks` no doc phase follows: implementation starts (below), so `tasks.md` never stays `pending-review`.
+The board is the source of doc approval, never the doc's frontmatter `status`. On a `doc` approved line, set the doc's frontmatter `status` to `approved` and `approvedAt` (ISO 8601 UTC) on the spec branch and commit it, then dispatch the next phase. After `tasks` and `test-cases` no doc phase follows: implementation starts (below), so neither stays `pending-review`.
 
-On approval of `tasks`: `pernix item move <id> --to in-progress` (DAG commands run only In Progress; exit 10: read the error, an open `implement` dependency -> the foreman), then `pernix spec materialize <id>` (exit 31: warnings remain, read them and decide or ask the foreman; exit 32: an Orca call failed, rerun; exit 33: Orca tasks created but not recorded, report the printed task ids to the foreman).
+On approval of the last required doc (`tasks`, `test-cases`): `pernix item move <id> --to in-progress` (DAG commands run only In Progress; exit 10: read the error, an open `implement` dependency -> the foreman), then `pernix spec materialize <id>` (exit 31: warnings remain, read them and decide or ask the foreman; exit 32: an Orca call failed, rerun; exit 33: Orca tasks created but not recorded, report the printed task ids to the foreman).
 
 A decision that changes an approved doc takes the revision route: a new version via A, `pernix doc upload <id> <doc> <path>`, `pernix doc submit <id> <doc>`. The daemon resets the approval.
 
@@ -198,8 +201,8 @@ After `pernix spec status <id>` exits 0, in this order:
 3. `pernix item branch <id> <name>`, push the branch, `pernix item pushed <id> <sha>`, then `gh pr create` (plain prose body), note its number `<n>`: the move into PR needs it.
 4. `pernix item move <id> --to code-review`.
 5. Code Review agent: a task (`orca orchestration task-create` + `orca orchestration worker-start`) whose brief names the `pernix-review` skill, then `pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`, then the reviewer's own move: `pass` -> `pernix item move <id> --to qa`, or `pernix item move <id> --to pr --pr <n>` when QA is skipped; `changes-requested` -> `pernix item move <id> --to in-progress`. Never you, never a worker that implemented the item.
-6. QA, likewise independent, in two tasks: a case author runs `pernix qa cases`; a second QA agent, never the case author, runs `pernix qa case-review`, `pernix qa run`, `pernix qa waive` (the `pernix` skill, Gates), then its own move: every case passed or waived -> `pernix item move <id> --to pr --pr <n>`; `fail:code` -> `pernix item move <id> --to in-progress`.
-7. On each reviewer's `worker_done`: dispose, read the result (`pernix item show <id> --json`). Item back In Progress -> a rework worker (findings verbatim), push, `pernix item pushed <id> <sha>`, then back through Code Review (step 4). Item still in QA with `qa.phase` `cases` (case review `changes-requested`, or a `fail:case` run) -> a new case-author task for `pernix qa cases` (findings verbatim), then a second-agent task as in step 6. You run no move out of Code Review, and out of QA only this one: the QA runner gone before its move, every case passed or waived -> `pernix item move <id> --to pr --pr <n>` yourself; refused -> ask the foreman, naming the PR number `<n>`, who moves it to PR.
+6. QA, likewise independent: one QA agent, never the case author, runs the approved `test-cases` doc's cases with `pernix qa run` and `pernix qa waive`, one `--case TC<n>=...` per case id (the `pernix` skill, Gates), then its own move: every case passed or waived -> `pernix item move <id> --to pr --pr <n>`; `fail:code` -> `pernix item move <id> --to in-progress`.
+7. On each reviewer's `worker_done`: dispose, read the result (`pernix item show <id> --json`). Item back In Progress -> a rework worker (findings verbatim), push, `pernix item pushed <id> <sha>`, then back through Code Review (step 4). Item still in QA after a `fail:case` run (the `test-cases` doc is back to `changes-requested`) -> a new version via the case author (A's case-author terminal on a Spec, the Task case author on a Task; findings verbatim), `pernix doc upload <id> test-cases <path>`, `pernix doc submit <id> test-cases`; once approved, a new QA agent as in step 6. You run no move out of Code Review, and out of QA only this one: the QA runner gone before its move, every case passed or waived -> `pernix item move <id> --to pr --pr <n>` yourself; refused -> ask the foreman, naming the PR number `<n>`, who moves it to PR.
 8. Item in PR: read the checks with `gh pr checks <n>`. The daemon records CI per head.
 9. Checks green and the board shows it (`pr.ci` `green` in `pernix item show <id> --json`; it lags `gh`, a PR with no checks reads green 10 minutes after its head; not yet -> `pernix repo sync <repo>`, end the turn, read it again at the next wake, never in a loop) -> ask the foreman for the verdict (`## Foreman`, options `approved,changes`). The foreman records it. `approved` -> `pernix pr merge <id>`, end the turn; the daemon merges and the merge arrives as a `pr` line. `changes` -> a rework worker (comments verbatim), push, `pernix item pushed <id> <sha>`, ask again. `merge left to the human` -> end the turn, no `pernix pr merge`; the merge arrives as a `pr` line. An `attention` line with `merge-refused` (or a `merge refused` `pr` line) -> read the message in `pernix item show <id> --json`, then a rework worker (message verbatim) or ask the foreman.
 10. Merged: the daemon records it. Send the final report, ids from your assignment record. The foreman then ends your assignment, removes your worktree, records the cleanup and moves the item to Done:
