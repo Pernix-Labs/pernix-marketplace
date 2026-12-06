@@ -152,3 +152,9 @@ run: run_45cb1f4cf6ab
 - 2026-12-06T17:37:10Z note — coord 14 extra: fix pernix-daemon tests commands.rs:748 (UploadDoc cases) and reviews.rs (Task fixtures approve test-cases; remove/port case-review tests); docs/model.ts kindsOf; coordinator Closeout 7 ca_handle wording
 - 2026-12-06T17:43:21Z verdict — coord 11 APPROVE
 - 2026-12-06T17:43:38Z note — coord 11 approved; coord 14 dispatched ctx_dd8ff34285d2 with merge of origin/main 62905afb + routed fixes
+- 2026-12-06T18:36:04Z worker_done — coord 14, sha 85c972bb, P2 integration+gate, merged main 6a6911a2
+- 2026-12-06T18:36:04Z verify-minted — coord 14 round 1, task task_c77cb488e41c
+- 2026-12-06T18:36:19Z note — P2 independent review (code-reviewer agent) started on origin/main...85c972bb
+- 2026-12-06T18:42:56Z note — P2 independent review: no blocker; should-fix legacy fail:case strands item (qa.rs:154); nits DocsTab empty kinds crash, reports legacyQa, migrated Task docs None, P1 Task own [] auto approve, case_ids missing-staging error. Fix worker after coord 14 verify.
+- 2026-12-06T19:03:34Z verdict — coord 14 APPROVE
+- 2026-12-06T19:03:38Z note — coord 14 approved; P2 review-fix worker task_f179e561cf7b ctx_a88737e91c9e

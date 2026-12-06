@@ -163,7 +163,7 @@ Every task body below carries these lines:
   - Env: LIVE ORCA FORBIDDEN, fakes only; node 22; no writes outside worktree + mktemp; no co-author; never push.
   - Acceptance: unit tests green, build output committed. One commit.
 
-- [ ] 14 P2: integration tests, full gate, merge origin/main
+- [x] 14 P2: integration tests, full gate, merge origin/main
   - Deps: 11, 12, 13
   - Files: P2:crates/pernix-daemon/tests/test_cases.rs, P2:crates/pernix-daemon/tests/fixtures/
   - Paths: each Files entry is prefixed `P2:` only to tell PR worktrees apart for DAG validation. Strip the prefix: paths are relative to the P2 worktree root.
