@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 41274;
+export const ENTRY_BUDGET = 41340;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -37,23 +37,24 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-06-p119-types-cases P3 merge of origin/main #82 (merge confirm copy in confirm.tsx; measured on the merged tree): /items/:id 61957 -> 61961, /needs-you 47453 -> 47454, /items/:id/assignments 66785 -> 66787.
  * P119 P1 task 8 merge of main #81 (P1 Task/Spike texts on top of main's R2-4 flag text; chunk-hash churn, no new imports; coordinator ruling msg_da9c5c6f73eb O1, 2026-12-06): /board 41602 -> 41603, /items/:id 64725 -> 64729, /items/:id/threads+compose 75289 -> 75294, /items/:id+stage 69290 -> 69292, /items/new 65767 -> 65779, /items/:id/edit 65767 -> 65779, /needs-you 47560 -> 47569, /project 54265 -> 54275, /system 52547 -> 52551.
  * P119 P1 task 8 merge of main #82 (confirm.tsx copy, chunk-hash churn, no new imports; coordinator ruling msg_00113c8abbd8, 2026-12-06): entry 41273 -> 41274.
+ * P119 P1 merge of main #84 and #86 (P3 merge texts and PR merge card on top of P1 Task/Spike texts; no new imports; foreman ruling msg_8b9808f79e1c, 2026-12-06): entry 41274 -> 41340, /board 41603 -> 41669, /items/:id 64729 -> 64867, /items/:id/threads 70488 -> 70624, /items/:id/threads+compose 75294 -> 75430, /items/:id+stage 69292 -> 69576, /items/:id/docs 67803 -> 67935, /items/:id/reports 67197 -> 67331, /items/:id/attachments/:at 74519 -> 74654, /items/:id/attachments/:at+note 79529 -> 79661, /items/new 65779 -> 65850, /items/:id/edit 65779 -> 65850, /needs-you 47569 -> 47638, /project 54275 -> 54330, /system 52551 -> 52612, /items/:id/assignments 68029 -> 68128.
  */
 export const ROUTE_CAPS = {
-  "/board": 41603,
-  "/items/:id": 64729,
-  "/items/new": 65779,
-  "/items/:id/edit": 65779,
-  "/items/:id/threads": 70488,
-  "/items/:id/threads+compose": 75294,
-  "/items/:id+stage": 69292,
-  "/items/:id/docs": 67803,
-  "/items/:id/reports": 67197,
-  "/items/:id/attachments/:at": 74519,
-  "/items/:id/attachments/:at+note": 79529,
-  "/needs-you": 47569,
-  "/project": 54275,
-  "/system": 52551,
-  "/items/:id/assignments": 68029,
+  "/board": 41669,
+  "/items/:id": 64867,
+  "/items/new": 65850,
+  "/items/:id/edit": 65850,
+  "/items/:id/threads": 70624,
+  "/items/:id/threads+compose": 75430,
+  "/items/:id+stage": 69576,
+  "/items/:id/docs": 67935,
+  "/items/:id/reports": 67331,
+  "/items/:id/attachments/:at": 74654,
+  "/items/:id/attachments/:at+note": 79661,
+  "/needs-you": 47638,
+  "/project": 54330,
+  "/system": 52612,
+  "/items/:id/assignments": 68128,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -72,10 +73,11 @@ export const ROUTE_CAPS = {
 // docs/specs/2026-12-06-p119-types-cases P3 merge of origin/main #82 (merge confirm copy; chunk-hash churn, measured on the merged tree): ItemPage.tsx 17647 -> 17652, NeedsPage.tsx 6290 -> 6291.
 // docs/specs/2026-12-06-p119-types-cases task 6 (Task/Spike labels and rule texts on the entry; QA radio and Spike Accept bring Radio, TextField and controls.css into the item route; coordinator OK O1): FormPage.tsx 24191 -> 24494, ItemPage.tsx 17551 -> 20278, AssignTab.tsx 9616 -> 10895.
 // P119 P1 task 8 merge of main #81 (chunk-hash churn, no new imports; coordinator ruling msg_da9c5c6f73eb O1, 2026-12-06): FormPage.tsx 24494 -> 24506, AttachmentsCard.tsx 3446 -> 3448, NeedsPage.tsx 6290 -> 6296.
+// P119 P1 merge of main #84 and #86 (foreman ruling msg_8b9808f79e1c, 2026-12-06): FormPage.tsx 24506 -> 24510, ItemPage.tsx 20308 -> 20378, NeedsPage.tsx 6296 -> 6298.
 export const CAPS = {
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
-  "src/form/FormPage.tsx": 24506,
-  "src/item/ItemPage.tsx": 20308,
+  "src/form/FormPage.tsx": 24510,
+  "src/item/ItemPage.tsx": 20378,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
   "src/threads/ThreadsTab.tsx": 11853,
@@ -92,7 +94,7 @@ export const CAPS = {
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 1228,
-  "src/needs/NeedsPage.tsx": 6296,
+  "src/needs/NeedsPage.tsx": 6298,
   "src/project/ProjectPage.tsx": 13004,
   "src/project/CharterEditor.tsx": 5215,
   "src/project/dialogs.tsx": 3511,
