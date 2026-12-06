@@ -79,7 +79,7 @@ Line format: `pernix watch --help`. A rule needs the item -> `pernix item show <
 - `thread-state`: resolved by the human -> the close note is the decision, as above; reopened -> read it.
 - `review`: round cap held (`waiting: foreman`) -> `pernix item override <id> --reason "<text>"` within your authority, else a thread to the human.
 - `qa`: as `review`.
-- `pr`: `by=system` `merged at <sha7>` -> the sequence of C's final `worker_done` ([C traffic](#c-traffic)); not in yet -> end the turn, it runs on arrival. Nothing else moves the item to Done. CI green, verdict pending -> [PR verdict](#pr-verdict).
+- `pr`: `by=system` `merged at <sha7>` -> the sequence of C's final `worker_done` ([C traffic](#c-traffic)); not in yet -> end the turn, it runs on arrival. Only it and the start sweep move it to Done. CI green, verdict pending -> [PR verdict](#pr-verdict).
 - `dag`: `escalated` -> `pernix spec event <id> override --coord <c> --reason "<text>"` within your authority, else a thread to the human.
 - `attention`: dead worker -> halt rule ([C traffic](#c-traffic)).
 - Other kinds: read, no action.
@@ -170,7 +170,7 @@ Every Spec item is manageable, self-contained (merges and passes tests on its ow
 - `pernix item start` exit 22 (limit reached): wait. `--force --reason <text>` or `--capacity-override <reason>` only on a clear human instruction, an urgent request or a blocker.
 - Start sweep: `pernix item list --json`; take Planned items with no `blocked` flag whose start the human approved; order dependencies first, then oldest `createdAt`, unless the human named an order; `pernix item start <id>` each.
 - The sweep also takes entries with a `waiting-foreman` flag and a `pending-review` gate: `pernix item show <id> --json`, each pending doc now in `autoApprove` -> [Gates](#gates). `autoApprove` can change with no watch line.
-- The sweep also takes Pr items with `pr.merged` and every `assignments[]` record ended with a `worktreeFate`: finish C's final sequence, report the outcome, then `pernix item move <id> --to done`.
+- The sweep also takes Pr items with `pr.merged` and every `assignments[]` record ended with a `worktreeFate`: report the outcome unless its threads (`pernix item show <id> --json`) hold it, then `pernix item move <id> --to done`.
 - Run the start sweep on `created` and `status` lines, after every `worker_done` and at every resume.
 - Repo not registered in Orca -> a human-owned One-Off whose thread asks the human to run `orca repo add --path <repo>`.
 
@@ -202,11 +202,11 @@ All C traffic arrives as mail in your Run. `<C run>` = the first Run in `orca or
   1. Report the outcome: Done refuses thread posts and resolves.
   2. `pernix item end <id> --reason done` (after dispose too: it corrects the system's `dropped` if C's dispatch succeeded).
   3. `pernix worker dispose <dispatch>`.
-  4. From a checkout of the item's repo, for each record in `assignments[]` with no `worktreeFate`, in that order (a restart leaves the failed C's record open too): `pernix worker rm-worktree <dispatch>`, with `--abandoned` only when the item's PR is merged in `pernix item show <id> --json`: a squash commit is not an ancestor, so the plain form refuses.
+  4. From a checkout of the item's repo (`cd` there first), for each record in `assignments[]` with no `worktreeFate`, in that order (a restart leaves the failed C's record open too): `pernix worker rm-worktree <dispatch>`, with `--abandoned` only when the item's PR is merged in `pernix item show <id> --json`: a squash commit is not an ancestor, so the plain form refuses.
   5. `pernix item cleanup <id> --fate <fate>`, one `--fate` per record of step 4, in the same order: `removed` when its rm-worktree exited 0, else `kept:<why>`.
   6. Once step 1 posted, now or on its retry: `pernix item move <id> --to done`.
   7. Start sweep.
-- `pernix worker dispose <dispatch>` exit 4 (live dispatch): skip. Exit 5: a thread naming the handle. Exit 6 (C's worktree still hosts C's workers): tell C, retry; after C's final `worker_done`, dispose the finished ones, a thread naming the rest.
+- `pernix worker dispose <dispatch>` exit 4 (live dispatch): skip. Exit 5: a thread naming the handle. Exit 6 (C's worktree still hosts C's workers): tell C, retry; after C's final `worker_done`, a thread naming the occupants.
 - `pernix worker rm-worktree <dispatch>` exit 7: neither the branch nor the PR is merged; keep the worktree, a thread to the human. Exit 2: not run from a checkout of the item's repo, or a git step failed; retry from that checkout, still exit 2 -> keep the worktree. Exit 4, 5 or 6: as for dispose.
 - Mid-run instruction, when waiting for C's next question costs real work (redirect, stop, priority): `orca orchestration send --to run:<C run> --type question --subject "FOREMAN: <topic>" --body "<instruction>" --json`. C replies `ack`, then acts. No ack within a few minutes -> halt rule.
 - Halt rule: malformed message, board contradicts Orca, C unresponsive (`orca orchestration worker-show --dispatch <d> --json` ready, no ack long after your mail) -> a thread to the human with the evidence, wait. No guessing, no takeover.

@@ -933,6 +933,10 @@ test('QA runner gone: C moves QA to PR, the foreman as fallback', () => {
   assert.ok(!step7.includes('You run no move out of Code Review or QA'))
 })
 
+test('rm-worktree step runs from the item repo checkout', () => {
+  has(section(F, 'C traffic'), "4. From a checkout of the item's repo (`cd` there first), for each record")
+})
+
 test('item end after dispose still ends as done', () => {
   // R2-7 (#81): FM's done over the system's dropped end, when the dispatch succeeded.
   assert.match(RULES_SRC('assignment.rs'), /fn system_dropped\([\s\S]*?EndReason::Done[\s\S]*?Role::FM[\s\S]*?EndReason::Dropped/)
@@ -942,12 +946,13 @@ test('item end after dispose still ends as done', () => {
 
 test('dispose exit 6 after C\'s final worker_done sends C no mail', () => {
   const exit6 = section(F, 'C traffic').match(/^- `pernix worker dispose <dispatch>` exit.*$/m)?.[0] ?? ''
-  has(exit6, "Exit 6 (C's worktree still hosts C's workers): tell C, retry; after C's final `worker_done`, dispose the finished ones, a thread naming the rest.")
+  has(exit6, "Exit 6 (C's worktree still hosts C's workers): tell C, retry; after C's final `worker_done`, a thread naming the occupants.")
+  assert.ok(!exit6.includes('dispose the finished ones'), 'occupants are unsettled: disposing them exits 4')
 })
 
 test('merged Pr item with cleanup done and no open assignment reaches Done', () => {
   // A lost outcome post (compaction) left the item in Pr: the sweep finishes C's final sequence.
-  has(section(F, 'Starting items'), "- The sweep also takes Pr items with `pr.merged` and every `assignments[]` record ended with a `worktreeFate`: finish C's final sequence, report the outcome, then `pernix item move <id> --to done`.",
+  has(section(F, 'Starting items'), "- The sweep also takes Pr items with `pr.merged` and every `assignments[]` record ended with a `worktreeFate`: report the outcome unless its threads (`pernix item show <id> --json`) hold it, then `pernix item move <id> --to done`.",
     'Run the start sweep on `created` and `status` lines, after every `worker_done` and at every resume.')
   const resume = section(F, 'Resume')
   has(resume.match(/^- \*\*Compaction\*\*.*$/m)?.[0] ?? '', 'start sweep')
@@ -1300,7 +1305,8 @@ test('merged signal matches the recorder', () => {
 })
 
 test('merged line runs the final sequence, nothing moves to done by itself', () => {
-  has(prRule(F), `\`${MERGED_SUMMARY}\``, "C's final `worker_done`", 'Nothing else moves the item to Done.')
+  has(prRule(F), `\`${MERGED_SUMMARY}\``, "C's final `worker_done`", 'Only it and the start sweep move it to Done.')
+  assert.ok(!prRule(F).includes('Nothing else moves the item to Done'))
   has(prRule(C), '`## Closeout` step 10')
   has(section(C, 'Closeout'), 'The foreman then ends your assignment, removes your worktree, records the cleanup and moves the item to Done')
 })
