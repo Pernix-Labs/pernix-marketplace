@@ -1138,7 +1138,10 @@ mod tests {
     fn broken_pipe_is_quiet() {
         let body = br#"{"id":"it_0123456789"}"#;
         assert_eq!(w(json(&mut Closed, body)), Ok(()));
-        assert_eq!(human(&mut Closed, Shape::Other, b"", Opts::default()), Ok(()));
+        assert_eq!(
+            human(&mut Closed, Shape::Other, b"", Opts::default()),
+            Ok(())
+        );
         let other: io::Result<()> = Err(io::ErrorKind::PermissionDenied.into());
         assert_eq!(w(other), Err(Local::Local));
     }

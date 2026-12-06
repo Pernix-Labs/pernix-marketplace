@@ -113,7 +113,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 | T9 | Code Review -> next stage | both | RV, FM, H | current round report verdict `pass` |
 | T10 | QA -> In Progress | both | QA, FM, H | current run report has >= 1 FAIL classed `code` (R10) |
 | T11 | QA -> Code Review | both | AS, FM | Code Review not skipped; head SHA differs from last reviewed SHA; next round reviews only new commits |
-| T12 | QA -> next stage | both | QA, FM, H | cases reviewed `pass`; run report on current head SHA; every case PASS or waived |
+| T12 | QA -> next stage | both | QA, AS, FM, H (AS amended 2026-12-06, v0.0.6 e2e R2-11) | cases reviewed `pass`; run report on current head SHA; every case PASS or waived |
 | T13 | PR -> In Progress | both | FM, H | reason (PR comments change approved scope) |
 | T14 | PR -> Done | both | SYS, FM | merged recorded, cleanup done (R11), assignment ended; outcome `merged` |
 | T15 | In Progress -> Done | both, all three stages skipped | AS, FM, H | cleanup done; agent assignment ended `done`; outcome `report` |
@@ -220,7 +220,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 4. WHEN a run report is recorded THEN it SHALL carry head SHA and per case PASS, FAIL or BLOCKED; every FAIL SHALL carry class `code | case | env`, else `FailUnclassified`.
 5. WHEN a run report has a FAIL classed `case` and none classed `code` THEN phase SHALL return to `cases`.
 6. WHEN a run report has a FAIL classed `env` THEN status SHALL stay QA and `waiting-foreman` SHALL be raised (D4).
-7. WHEN a case is waived THEN the waiver SHALL carry a reason and an existing follow-up item id, else `WaiverInvalid`.
+7. WHEN a case is waived THEN the waiver SHALL carry a reason and an existing follow-up item id, else `WaiverInvalid`. The waiver SHALL be by QA, the current case author, or FM/H (case author amended 2026-12-06, v0.0.6 e2e PF23). → `pernix-rules/tests/qa.rs::case_author_waives`
 8. WHEN QA case files are recorded on a One-Off THEN the item SHALL be In Progress or later.
 
 ### Requirement 11: PR sub-states and merge
@@ -231,7 +231,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 
 1. WHEN the item enters PR THEN it SHALL record PR number and head SHA, with `ci: pending`, `conflict: false`, `verdict: pending`, `merge: pending`, `cleanup: pending`.
 2. WHEN SYS records CI THEN `ci` SHALL be `pending | green | red(own | infra | flake)` for a head SHA. A new head SHA SHALL reset `ci` to pending.
-3. WHEN FM or H records a verdict THEN `verdict` SHALL be `changes | approved`.
+3. WHEN FM or H records a verdict THEN `verdict` SHALL be `changes | approved`. Verdict `approved` and H's merge permission SHALL be refused (`Preconditions`, T14, `ci-not-green`) unless `ci` is green for the item's current head (amended 2026-12-06, v0.0.6 e2e R2-12).
 4. WHEN H grants merge permission THEN it SHALL be recorded; H MAY revoke it before merge. Each is a history event.
 5. WHEN merge readiness is queried THEN it SHALL be true only if ci green, no conflict, verdict approved, permission (Auto Merge on or H granted), no unresolved `merge` edge.
 6. WHEN SYS records merged with SHA THEN `merge` SHALL be `merged` (a fact: never rejected on a PR item; on a terminal item R18.1 applies).
