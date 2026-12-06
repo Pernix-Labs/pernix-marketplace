@@ -30,6 +30,7 @@ export function group(r: FlagReason): Group | null {
     case "seal-mismatch":
     case "start-requested":
     case "dag-cap":
+    case "merge-refused":
       return null;
     default:
       r satisfies never;

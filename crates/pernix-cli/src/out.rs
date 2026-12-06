@@ -47,6 +47,8 @@ pub enum Shape {
     AutoMergeDefault,
     /// `settings auto-approve`: `Auto Approve default: <on|off> (changed <time> ...)`.
     AutoApproveDefault,
+    /// `pr merge`: one fixed line; the board flags show what blocks the merge.
+    MergeRequested,
     /// `item move`: applied; a T7 `dag-incomplete` refusal names the open coords (RG2).
     Move(ItemId),
     Other,
@@ -97,6 +99,14 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
         Shape::Item => item(out, &decode(&v)?, o),
         Shape::Applied | Shape::Start(_) | Shape::Move(_) => applied(out, &decode(&v)?, o),
         Shape::Notes => notes(out, &decode(&v)?, o),
+        Shape::MergeRequested => {
+            let a: Applied<'_> = decode(&v)?;
+            let replay = if a.replayed { " (replay)" } else { "" };
+            w(writeln!(
+                out,
+                "merge requested; the daemon merges when ready{replay}"
+            ))
+        }
         Shape::Staged => {
             let s: Staged = decode(&v)?;
             let lines = s.lines.map(|n| format!("  {n} lines")).unwrap_or_default();
@@ -1516,5 +1526,16 @@ mod tests {
         let mut o = Vec::new();
         human(&mut o, Shape::Other, b"", Opts::default()).unwrap();
         assert_eq!(o, b"queued\n");
+    }
+
+    #[test]
+    fn merge_requested_is_one_line() {
+        let body = br#"{"item":"it_0123456789","replayed":true,"events":[],"itemView":null}"#;
+        let mut o = Vec::new();
+        human(&mut o, Shape::MergeRequested, body, Opts::default()).unwrap();
+        assert_eq!(
+            o,
+            b"merge requested; the daemon merges when ready (replay)\n"
+        );
     }
 }

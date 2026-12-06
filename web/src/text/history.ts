@@ -80,6 +80,8 @@ export function opText(op: Op, item: ItemView): string {
         return "Merge permission granted";
       case "merge-revoked":
         return "Merge permission revoked";
+      case "merge-requested":
+        return "Merge requested";
       case "cleanup":
         return "Cleanup done";
       default:
@@ -186,6 +188,8 @@ export function opText(op: Op, item: ItemView): string {
     return op["pr-conflict"] ? "PR has a merge conflict" : "PR conflict cleared";
   if ("pr-verdict" in op) return `PR verdict: ${prVerdictLabel(op["pr-verdict"])}`;
   if ("merged" in op) return `Merged ${short(op.merged)}`;
+  if ("merge-refused" in op)
+    return `Merge of ${short(op["merge-refused"].head)} refused: ${op["merge-refused"].message}`;
   if ("override" in op) {
     const { of, reason } = op.override;
     return `Override ${typeof of === "object" ? `${stageLabel(of["round-cap"])} round cap` : "in-progress item limit"}: ${reason}`;

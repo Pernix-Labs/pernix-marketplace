@@ -93,21 +93,30 @@ export function StageCard({ view: v, now }: { view: ItemView; now: number }) {
         ? "CI running"
         : "Ready to merge";
   return (
-    <Panel title={`Pull request #${pr.number}`} meta={meta}>
-      <ul class="px-checks">
-        {p.rows.map((c, i) => (
-          <Check
-            key={i}
-            r={c.result}
-            name={c.name}
-            href={c.href}
-            meta={c.age === null ? "" : age(c.age, now)}
-          />
-        ))}
-        {pr.conflict && <Check r="FAIL" name="Conflict" meta="" />}
-        {pr.merged && <Check r="PASS" name="Merged" meta={short(pr.merged)} />}
-        {pr.merged && <Check r={pr.cleanupDone ? "PASS" : "Running"} name="Cleanup" meta="" />}
-      </ul>
-    </Panel>
+    <>
+      <Panel title={`Pull request #${pr.number}`} meta={meta}>
+        <ul class="px-checks">
+          {p.rows.map((c, i) => (
+            <Check
+              key={i}
+              r={c.result}
+              name={c.name}
+              href={c.href}
+              meta={c.age === null ? "" : age(c.age, now)}
+            />
+          ))}
+          {pr.conflict && <Check r="FAIL" name="Conflict" meta="" />}
+          {pr.merged && <Check r="PASS" name="Merged" meta={short(pr.merged)} />}
+          {pr.merged && <Check r={pr.cleanupDone ? "PASS" : "Running"} name="Cleanup" meta="" />}
+        </ul>
+      </Panel>
+      {(pr.mergeRequest || pr.mergeRefused) && (
+        <Part
+          of={stages}
+          props={{ view: v, set: noop, fresh: none }}
+          failed="Can't load this card"
+        />
+      )}
+    </>
   );
 }

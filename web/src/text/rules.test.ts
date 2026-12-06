@@ -135,6 +135,8 @@ const pres = variants<Pre>()(
   "merge-permission",
   "merge-edges",
   "dag-complete",
+  "verdict-on-head",
+  "merge-requested",
 );
 true satisfies Covers<Pre, typeof pres>;
 
@@ -173,6 +175,8 @@ const failures = variants<PreFailure>()(
   "verdict-not-approved",
   "merge-permission-missing",
   { "dag-incomplete": { open: 1, total: 2 } },
+  "verdict-stale",
+  "merge-not-requested",
 );
 true satisfies Covers<PreFailure, typeof failures>;
 
@@ -334,6 +338,8 @@ const actions = variants<Action>()(
   "edit-context",
   "record-dispatch",
   "record-pr",
+  "request-merge",
+  "record-merge-refused",
 );
 true satisfies Covers<Action, typeof actions>;
 const textFields = variants<TextField>()(

@@ -257,10 +257,11 @@ fn clap_parse_largest_form() {
     let (n, c) = counted(|| cli::parse(v));
     assert!(c.is_ok(), "qa run with 8 --case did not parse");
     eprintln!(
-        "clap parse, qa run with 8 --case: {} allocations, {} reallocs (budget 1500)",
+        "clap parse, qa run with 8 --case: {} allocations, {} reallocs (budget 1600)",
         n.0, n.1
     );
-    assert!(n.0 <= 1500, "clap parse: {} allocations over 1500", n.0);
+    // p119 adds CLI subcommands and clap builds the whole tree per parse.
+    assert!(n.0 <= 1600, "clap parse: {} allocations over 1600", n.0);
 }
 
 // ---- pernix watch (P7 K18 CLI rows) ----

@@ -1177,6 +1177,20 @@ pub enum Pr {
     Merged(IdSha),
     /// POST /api/items/{id}/commands
     Verdict(PrVerdictArgs),
+    /// POST /api/items/{id}/commands
+    Merge(IdOnly),
+    /// POST /api/items/{id}/commands
+    MergeRefused(PrMergeRefused),
+}
+
+#[derive(Debug, Args)]
+pub struct PrMergeRefused {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(long, value_parser = de::<GitSha>)]
+    pub head: GitSha,
+    #[arg(long)]
+    pub message: String,
 }
 
 #[derive(Debug, Args)]
