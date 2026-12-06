@@ -84,7 +84,7 @@ export const modelHelper = (agent: string) => `Models of ${agent}.`;
 export const EFFORT_HELPER = "Passed to the worker.";
 export const ASSIGNEE_UNSET = "Set when the foreman starts it.";
 export const ASSIGNEE_SET = "Set by the foreman's start.";
-export const STAGES_HELPER = "Report-only items skip all three and go from In Progress to Done.";
+export const STAGES_HELPER = "Spikes skip all three and go from In Progress to Done.";
 export const approveHelper = (own: readonly string[] | null) =>
   own === null
     ? "Follows the Auto Approve default on the System page."
