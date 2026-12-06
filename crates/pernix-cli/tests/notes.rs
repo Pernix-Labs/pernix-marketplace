@@ -110,7 +110,11 @@ fn notes_lines_versions_and_request_changes() {
     let v2_path = files.join("v2").join("design.md");
     std::fs::create_dir_all(v2_path.parent().unwrap()).unwrap();
     std::fs::write(&v2_path, "m1\nm2\n").unwrap();
-    run(&["doc", "upload", &s, "design", v2_path.to_str().unwrap()]);
+    let v = json(&["doc", "upload", &s, "design", v2_path.to_str().unwrap()]);
+    let v2 = v["itemView"]["docs"][1]["current"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     run(&["doc", "submit", &s, "design"]);
     let b2 = file("b2.md", "second version");
     run(&[
@@ -131,10 +135,15 @@ fn notes_lines_versions_and_request_changes() {
     assert!(old.starts_with("design.md:3  #1"), "{old}");
     assert!(old.contains("design.md:7-9"), "{old}");
 
+    // R3-3: by attachment id with `--key`, as a reviewer writes them.
+    let b1 = file("b1.md", "by id");
+    let args = ["--lines", "1-1", "--body-file", &b1, "--key", "k1"];
+    run(&[&["item", "note", &s, &v2][..], &args].concat());
+
     // Request Changes: submission, note count, gate change, read command.
-    let text = run(&["item", "request-changes", &s, "design.md"]);
+    let text = run(&["item", "request-changes", &s, &v2, "--key", "k2"]);
     assert!(text.contains("submission rc_"), "{text}");
-    assert!(text.contains("  notes 1"), "{text}");
+    assert!(text.contains("  notes 2"), "{text}");
     assert!(text.contains("gate design: changes-requested"), "{text}");
     assert!(
         text.contains(&format!("read: pernix item notes {s} design.md")),
@@ -151,6 +160,23 @@ fn notes_lines_versions_and_request_changes() {
     let o = pernix(&d, &fakes, &["item", "notes", &s, "nope.md"], &[]);
     assert_eq!(o.status.code(), Some(16));
     assert!(String::from_utf8_lossy(&o.stderr).contains("nope.md"));
+    // By id, the daemon's refusal is reported as such, never as internal (R3-3).
+    let bin_id = json(&["item", "show", &s])["attachments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["name"] == "x.bin")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for at in [bin_id.as_str(), "at_0000000000"] {
+        let args = ["item", "note", &s, at, "--lines", "1", "--body-file", &b1];
+        let o = pernix(&d, &fakes, &args, &[]);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(!err.contains("internal"), "{err}");
+        assert_ne!(o.status.code(), Some(1), "{err}");
+    }
 
     // Terminal item: the rule refuses (exit 10).
     run(&["item", "move", &s, "--to", "abandoned", "--reason", "gone"]);
