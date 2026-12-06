@@ -256,11 +256,17 @@ fn clap_parse_largest_form() {
     let _ = cli::parse(v.clone()); // warm clap's one-time state
     let (n, c) = counted(|| cli::parse(v));
     assert!(c.is_ok(), "qa run with 8 --case did not parse");
+    // Debug only: p119 adds CLI args and clap builds the whole tree per parse (release stays 1500).
+    let budget = if cfg!(debug_assertions) { 1600 } else { 1500 };
     eprintln!(
-        "clap parse, qa run with 8 --case: {} allocations, {} reallocs (budget 1500)",
+        "clap parse, qa run with 8 --case: {} allocations, {} reallocs (budget {budget})",
         n.0, n.1
     );
-    assert!(n.0 <= 1500, "clap parse: {} allocations over 1500", n.0);
+    assert!(
+        n.0 <= budget,
+        "clap parse: {} allocations over {budget}",
+        n.0
+    );
 }
 
 // ---- pernix watch (P7 K18 CLI rows) ----

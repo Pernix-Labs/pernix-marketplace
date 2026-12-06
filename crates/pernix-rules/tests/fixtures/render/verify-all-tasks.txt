@@ -1,0 +1,19 @@
+ROLE: verifier. Task 1 of Pernix item it_0102030405 (Spec engine). READ-ONLY — no file writes, no commits.
+Diff under review: git show abababababababababababababababababababab
+Judge vs task acceptance below + the Design doc (pernix item download it_0102030405 at_0909090902).
+Verify instruction (replaces standard): run the gate
+Report: worker_done per injected preamble, --outcome succeeded (verification performed either way).
+Body line 1 = APPROVE or REJECT: then numbered change requests, exact file:line where possible.
+TASK UNDER VERIFICATION:
+- [ ] 1 Base
+  - Files: src/base.rs
+  - Verify: run the gate
+
+ALL TASKS (spec-wide, binding):
+- Gate: `cargo test -p x` green.
+### Env
+- Scratch HOME only.
+
+STANDARDS (human feedback — binding):
+# Worker standards
+- Keep commits small.
