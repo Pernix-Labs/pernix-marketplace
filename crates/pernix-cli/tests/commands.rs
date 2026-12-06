@@ -352,8 +352,17 @@ fn every_form_happy_path_and_rejection() {
     assert_eq!(v["itemView"]["pr"]["number"], 7, "{v}");
 
     // PR sub-states; `System`-only records are refused with the rule code.
-    w.ok(h, &["pr", "verdict", &x, "approved"]);
-    w.ok(h, &["pr", "grant-merge", &x]);
+    // R2-12: approval and merge permission wait for CI green on the head; no CI is recorded here.
+    for args in [
+        &["pr", "verdict", &x, "approved"][..],
+        &["pr", "grant-merge", &x],
+    ] {
+        let o = pernix(&d, &fakes, args, &[]);
+        assert_eq!(o.status.code(), Some(10), "{args:?}");
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(err.contains("CiNotGreen"), "{err}");
+    }
+    w.ok(h, &["pr", "verdict", &x, "changes"]);
     w.ok(h, &["pr", "revoke-merge", &x]);
     let sys: [Vec<String>; 3] = [
         vec![
@@ -403,7 +412,11 @@ fn every_form_happy_path_and_rejection() {
     for f in pernix_cli::forms::FORMS.iter().filter(|f| f.tag.is_some()) {
         // `spec event override` needs an escalated coord: its happy path is
         // spec_event.rs::third_reject_exits_escalated (rejection below still runs).
-        if f.tag == Some(pernix_model::wire::CmdTag::Dag) {
+        // `pr grant-merge` needs CI green, which only `System` records (R2-12): its happy path
+        // is pernix-engine/tests/ci.rs::approval_needs_green_ci_and_reads_it_now.
+        if f.tag == Some(pernix_model::wire::CmdTag::Dag)
+            || f.tag == Some(pernix_model::wire::CmdTag::GrantMerge)
+        {
             continue;
         }
         let words = f.words[..2].join(" ");
@@ -441,7 +454,9 @@ fn every_form_happy_path_and_rejection() {
         }
         let o = pernix(&d, &fakes, &a, &env_ref(env));
         let code = o.status.code();
-        let by_name = a.contains(&"plan.md") || a[..2] == ["doc", "approve"];
+        // Resolved from the item read: `z` has no such doc version or QA run (16).
+        let by_name =
+            a.contains(&"plan.md") || a[..2] == ["doc", "approve"] || a[..2] == ["qa", "waive"];
         let want = if by_name { [10, 16] } else { [10, 10] };
         assert!(
             code.is_some_and(|c| want.contains(&c)),
