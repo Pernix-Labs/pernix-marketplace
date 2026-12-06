@@ -358,7 +358,12 @@ async fn mailbox_world(tag: &str) -> (Daemon, Vec<String>, Vec<String>, Vec<Stri
             w["projection"]["liveness"]["verdict"] = json!(v[3]);
             w
         };
-        let mut rows = vec![row("c0", 1, None, ["ready", "in_progress", "ready", "live"])];
+        let mut rows = vec![row(
+            "c0",
+            1,
+            None,
+            ["ready", "in_progress", "ready", "live"],
+        )];
         for (i, c) in KNOWN_LIVE.chunks(4).enumerate() {
             let mut v = ["dispatched", "in_progress", "active", "live"];
             v[..c.len()].copy_from_slice(c);

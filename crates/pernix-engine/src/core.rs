@@ -3737,7 +3737,9 @@ fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<
     // R3-7: a linked open PR is read at any stage from In Progress to PR.
     let (number, branch) = match pernix_rules::linked_pr(item) {
         Some(p) if p.merged.is_none() => (p.number, None),
-        None if item.pr.is_none() && matches!(item.status, S::InProgress | S::CodeReview | S::Qa) => {
+        None if item.pr.is_none()
+            && matches!(item.status, S::InProgress | S::CodeReview | S::Qa) =>
+        {
             (0, Some(item.branch.clone()?))
         }
         _ => return None,

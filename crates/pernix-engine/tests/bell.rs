@@ -921,7 +921,13 @@ fn doc_approved_by_foreman_rings_coordinator() {
     };
     let hash = file.hash;
     let doc = DocKind::Requirements;
-    command(&mut c, it, "up", CommandKind::UploadDoc { doc, file }, &agent(A));
+    command(
+        &mut c,
+        it,
+        "up",
+        CommandKind::UploadDoc { doc, file },
+        &agent(A),
+    );
     command(&mut c, it, "sb", CommandKind::SubmitDoc { doc }, &agent(A));
     let mut w = Worker {
         dispatch_id: "ctx_000000000001".into(),

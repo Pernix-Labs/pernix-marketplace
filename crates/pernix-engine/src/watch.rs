@@ -1998,7 +1998,11 @@ mod tests {
         assert_eq!(got.map(|m| m.as_str().to_owned()), Ok(H.into()));
         assert!(logged.is_empty(), "{logged:?}");
         // Settled by Orca's own terms: never rung.
-        for (f, v) in [(0, "circuit_broken"), (2, "release_pending"), (2, "reclaimable")] {
+        for (f, v) in [
+            (0, "circuit_broken"),
+            (2, "release_pending"),
+            (2, "reclaimable"),
+        ] {
             let got = mb(vec![row("tab1:leaf1")], vec![], vec![worker(f, v)]);
             assert_eq!(got, Err(NoMail::InactiveWorker), "field {f} = {v}");
         }
