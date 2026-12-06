@@ -16,7 +16,7 @@ const C: &str = "c3"; // QA case author
 const D: &str = "d4"; // QA case reviewer and runner
 
 /// Every `CommandKind` tag (`CmdTag` minus `Create`).
-const TAGS: [&str; 49] = [
+const TAGS: [&str; 51] = [
     "move",
     "start",
     "request-start",
@@ -66,11 +66,18 @@ const TAGS: [&str; 49] = [
     "dag",
     "record-dispatch",
     "record-pr",
+    "request-merge",
+    "record-merge-refused",
 ];
 
 /// `System`-only kinds (P2 "Command actors"): no client acts as `System` (NG9, R4.11), so over
 /// HTTP they have a rejection only.
-const SYSTEM_ONLY: [&str; 3] = ["record-ci", "record-conflict", "record-merged"];
+const SYSTEM_ONLY: [&str; 4] = [
+    "record-ci",
+    "record-conflict",
+    "record-merged",
+    "record-merge-refused",
+];
 
 /// `dag` over `/commands` is override only (spec-engine D7), which needs a materialized DAG with an
 /// escalated coord; its happy path is in `pernix-engine/tests/dag.rs`, here it has rejections only.
@@ -311,10 +318,13 @@ async fn every_command_kind_happy_path_and_rejection() {
     .await;
     w.ok(&h, &x, json!({"kind": "grant-merge"})).await;
     w.ok(&h, &x, json!({"kind": "revoke-merge"})).await;
+    // CI is not green, so the daemon wants no merge and calls no `gh`.
+    w.ok(&h, &x, json!({"kind": "request-merge"})).await;
     let sys = [
         json!({"kind": "record-ci", "head": sha(4), "ci": "green"}),
         json!({"kind": "record-conflict", "conflict": false}),
         json!({"kind": "record-merged", "sha": sha(4)}),
+        json!({"kind": "record-merge-refused", "head": sha(4), "message": "refused"}),
     ];
     for (i, body) in sys.iter().enumerate() {
         let before = item(&h, &x).await["history"].clone();

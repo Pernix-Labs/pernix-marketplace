@@ -54,6 +54,17 @@ graph LR
 - Recording the merge sets `MergedRecorded`. The item still moves Pr -> Done (T14) by SYS or FM, once cleanup is done and the assignment is ended. Dependents resolve when it is Done.
 - A PR closed without merge records nothing: the stored `PrState` stays as last recorded, the poll stops, and the item stays in Pr until a new head or PR number re-enables polling.
 
+## Merge executor
+
+The daemon also merges PRs (spec [2026-12-06-p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) P3). Agents and humans never run `gh pr merge`.
+
+- **Request.** `pernix pr merge <id>` sends `request-merge` (AS or FM, H holds FM). It sets `PrState.mergeRequest` and clears any refusal. `record-verdict` stores `verdictHead` = `item.head`.
+- **Wanted.** `Core::note_merge` runs after every committed command on a PR item and in `fold_ci`. An item is wanted when `merge_ready` holds (CI green on the head, approved verdict on the current head, merge requested, Auto Merge on or merge permission granted, no conflict, no dependency waiting on a merge) and no refusal stands. A fresh daemon learns wanted merges from its first CI fold.
+- **Job.** `Core::merge_job` (`gh_job` returns merges before CI rounds) builds a `MergeJob` from the repo's bound login and `github_slug(remote)`. One job is in flight per lane, on the same `pernix-ci` thread and `GitHub` port as CI rounds: no new process, token path or fake.
+- **Rounds** (`crates/pernix-engine/src/ci/merge.rs`). Round 1 reads the PR node id, state and head. Not `OPEN` at the recorded head is `HeadMoved`, already `MERGED` reports its merge commit. Round 2 is `mergePullRequest(expectedHeadOid, SQUASH)` with no commit headline or body, so GitHub's default squash message is used. Bodies carry only owner, repo, number, node id and head.
+- **Fold** (`Core::fold_merge`). Merged: `record-merged` as `System` with `merged_key`, so a merge the poller also saw collapses to one history line. GitHub's `errors[0].message` (sanitized, 512 B), head moved, auth, `gh` missing, bad output, or a non-GitHub remote: `record-merge-refused`, which raises `Attention/merge-refused` with the message. Offline, rate limit, token stall, cancel: requeued at the lane's login backoff, no record.
+- **Retry.** A refused merge is not tried again until an input changes: push, CI record, verdict, grant, revoke, request or conflict record clears `mergeRefused`.
+
 ## Cadence and backoff
 
 | Case | Next poll |
