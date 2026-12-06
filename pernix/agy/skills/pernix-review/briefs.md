@@ -14,6 +14,7 @@ Read "Shared rules" and the section for your slice. Render everything with the f
 - Leave style, formatting, and test coverage out. Other tools cover them, and they bury the findings this report exists for.
 - Stay inside your slice. HTTP request and response shapes belong to `api`. C# types that cross a boundary belong to `contracts`. Persistence and queries belong to `data`. Every naming concern belongs to `naming`.
 - Skip generated files (`*.gen.ts`, `*.g.cs`, `*.Designer.cs`, EF model snapshots, lockfiles) except as evidence for a schema change.
+- Approved spec docs (`requirements.md`, `design.md`, `tasks.md` with `status: approved`) are frozen and out of scope: raise no finding against them. Name a problem in one in your final reply instead. The review owner passes it to the item's coordinator as a doc revision, never as a review finding.
 - Finish with a reply of at most five lines: the files you wrote and their item counts.
 </shared_rules>
 
