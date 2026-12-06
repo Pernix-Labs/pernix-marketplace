@@ -163,3 +163,4 @@ run: run_45cb1f4cf6ab
 - 2026-12-06T19:51:21Z note — P2 #89 Build 47691904319: web jobs fail check-size.test.mjs pins (17/32); CI-fix worker ctx_ab46db8c740f
 - 2026-12-06T20:31:35Z gate — ask gate_52f6062dcfe7 on task_5a7945ce6c05 (status completed): P2 PR #89 verdict, Build 47694223710 green
 - 2026-12-06T20:32:25Z note — P2 PR #89 merged as 8da55380; all 22 coords approved; closeout
+- 2026-12-06T20:34:07Z closeout — closeout sweep 3436d6b5 (stale PROTOCOL, One-Off and three-doc refs); completedAt set; spec docs PR next

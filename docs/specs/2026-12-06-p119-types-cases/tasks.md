@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-12-06T09:49:19Z
-updatedAt: 2026-12-06T15:53:02Z
+updatedAt: 2026-12-06T20:34:07Z
 approvedAt: 2026-12-06T09:50:01Z
-completedAt: null
+completedAt: 2026-12-06T20:34:07Z
 ---
 
 # Tasks: Item types Spec, Task, Spike; test cases as a doc; daemon merges
