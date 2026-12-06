@@ -916,12 +916,27 @@ test('no FOREMAN mail after C\'s final worker_done', () => {
 
 test('QA runner gone: the foreman moves QA to PR', () => {
   // PF20: QA -> PR is QA, FM or H (table.rs T12), never the assignee.
-  has(section(F, 'Gates'), '- QA runner gone, every case passed or waived: `pernix item move <id> --to pr --pr <n>`.')
-  has(section(C, 'Closeout'), 'You run no move out of Code Review or QA. The QA runner gone before its move, every case passed or waived -> ask the foreman, who moves it to PR.')
+  has(section(F, 'Gates'), '- QA runner gone, every case passed or waived: `pernix item move <id> --to pr --pr <n>`, `<n>` from C\'s ask.')
+  has(section(C, 'Closeout'), 'You run no move out of Code Review or QA. The QA runner gone before its move, every case passed or waived -> ask the foreman, naming the PR number `<n>`, who moves it to PR.')
+})
+
+test('move to Done waits for the outcome post', () => {
+  // PF25: a failed post retried after the move to Done is refused.
+  has(section(F, 'C traffic'), '6. Once step 1 posted, now or on its retry: `pernix item move <id> --to done`.')
+})
+
+test('mid-run instruction only when waiting costs real work', () => {
+  has(section(F, 'C traffic'), "- Mid-run instruction, when waiting for C's next question costs real work (redirect, stop, priority):")
+})
+
+test('gates survive compaction, repo changes go through items', () => {
+  has(section(F, 'Reaching the human'), 'a compaction before the retry loses them. Gates are board state and are not lost.')
+  has(section(F, 'Discipline'), '- You write only `.pernix-foreman/foreman.md`. Repo changes go through started items.')
 })
 
 test('board is the source of doc approval', () => {
   // PF28: committed docs kept pending-review frontmatter after board approval.
+  has(section(C, 'Watch lines'), "- `doc`: approved -> commit the doc's frontmatter approval, then dispatch the next phase to A (`## Spec phases`);")
   has(section(C, 'Spec phases'), 'The board is the source of doc approval, never the doc\'s frontmatter `status`. On a `doc` approved line, set the doc\'s frontmatter `status` to `approved` and `approvedAt` (ISO 8601 UTC) on the spec branch and commit it, then dispatch the next phase.')
 })
 
