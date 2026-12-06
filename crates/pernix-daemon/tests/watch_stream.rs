@@ -145,7 +145,7 @@ async fn stalled_watch_reader_is_disconnected_after_the_bound() {
         create(
             &h,
             &format!("s{i}"),
-            "one-off",
+            "task",
             &format!("Stall {i:03} {}", "x".repeat(100)),
         )
         .await;
@@ -162,7 +162,7 @@ async fn stalled_watch_reader_is_disconnected_after_the_bound() {
         rest.len()
     );
     // Commands were never delayed by the stalled stream.
-    create(&h, "after", "one-off", "After").await;
+    create(&h, "after", "task", "After").await;
 }
 
 /// Doorbell R5.3: a drain arm's body ends right after its one `caught-up` state frame; the

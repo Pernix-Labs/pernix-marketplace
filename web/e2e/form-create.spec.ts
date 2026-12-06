@@ -203,14 +203,14 @@ test.describe("create with deps and skips is one request; refusal creates nothin
   async function fillWithDepAndSkip(page: Page) {
     await fillRequired(page);
     await addDep(page, "item-2");
-    await page.getByText("Skip QA", { exact: true }).click();
-    await expect(page.getByRole("checkbox", { name: "Skip QA" })).toBeChecked();
-    await page.getByLabel("Reason", { exact: true }).fill("Report only");
+    await page.getByText("Skip PR", { exact: true }).click();
+    await expect(page.getByRole("checkbox", { name: "Skip PR" })).toBeChecked();
+    await page.getByLabel("Reason", { exact: true }).fill("Local only");
   }
   const ONE_REQUEST = {
     deps: [{ target: "item-2", until: "start" }],
-    skips: ["qa"],
-    skipsReason: "Report only",
+    skips: ["pr"],
+    skipsReason: "Local only",
   };
 
   test("one POST carries deps, skips and skipsReason; no command follows", async ({
@@ -310,30 +310,36 @@ test.describe("create with deps and skips is one request; refusal creates nothin
 });
 
 test.describe("07 states", () => {
-  test("Create One-Off", async ({ fake, page, isMobile }) => {
+  test("Create Task", async ({ fake, page, isMobile }) => {
     createsFromBody(fake);
     await ready(page, fake);
     if (!isMobile)
       await expect(
         page.locator(".px-breadcrumb, nav[aria-label='Breadcrumb']").first(),
       ).toContainText("New item");
-    await expect(page.getByRole("radio", { name: "One-Off" })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Task" })).toBeChecked();
     await expect(
-      page.getByText("Spec items get Requirements, Design and Tasks to approve."),
+      page.getByText("Spec items get Requirements, Design, Test cases and Tasks to approve."),
     ).toBeVisible();
     for (const h of ["Where", "Who works on it", "Dependencies", "Stages"])
       await expect(page.getByRole("heading", { level: 2, name: h })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Approvals" })).toBeVisible();
-    await expect(page.getByRole("radiogroup", { name: "Auto Approve" })).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("radiogroup", { name: "Auto Approve" })
+        .getByRole("radio", { name: "Use default (currently On)" }),
+    ).toBeChecked();
     await expect(
       page
         .getByRole("radiogroup", { name: "Auto Merge" })
         .getByRole("radio", { name: "Use default (currently Off)" }),
     ).toBeChecked();
-    for (const s of ["Skip Code Review", "Skip QA", "Skip PR"])
+    for (const s of ["Skip Code Review", "Skip PR"])
       await expect(page.getByRole("checkbox", { name: s })).not.toBeChecked();
+    // A Task's QA stage follows its QA declaration, not a skip box (P119 R4.4).
+    await expect(page.getByRole("checkbox", { name: "Skip QA" })).toHaveCount(0);
     await expect(
-      page.getByText("Report-only items skip all three and go from In Progress to Done."),
+      page.getByText("Spikes skip all three and go from In Progress to Done."),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
     await fillRequired(page);
@@ -341,7 +347,7 @@ test.describe("07 states", () => {
     await expect(page).toHaveURL(/\/items\/it_/);
     const [b] = createBodies(fake);
     expect(b).toMatchObject({
-      type: "one-off",
+      type: "task",
       status: "planned",
       autoApprove: null,
       quote: null,
@@ -407,24 +413,29 @@ test.describe("07 states", () => {
     const group = page.getByRole("radiogroup", { name: "Auto Approve" });
     await group.getByText("Choose documents", { exact: true }).click();
     const docs = page.locator('[data-field="autoApprove"]');
-    await expect(docs.locator(".px-token")).toHaveText(["Requirements", "Design", "Tasks"]);
+    await expect(docs.locator(".px-token")).toHaveText([
+      "Requirements",
+      "Design",
+      "Test cases",
+      "Tasks",
+    ]);
     await expect(docs.getByText("The foreman approves the chosen documents.")).toBeVisible();
     await docs.locator("button.px-select").click();
     await page.getByRole("menuitemcheckbox", { name: "Design" }).click();
     await page.keyboard.press("Escape");
-    await expect(docs.locator(".px-token")).toHaveText(["Requirements", "Tasks"]);
+    await expect(docs.locator(".px-token")).toHaveText(["Requirements", "Test cases", "Tasks"]);
     await fillRequired(page);
     await createButton(page).click();
     await expect(page).toHaveURL(/\/items\/it_/);
     expect(createBodies(fake)[0]).toMatchObject({
       type: "spec",
-      autoApprove: ["requirements", "tasks"],
+      autoApprove: ["requirements", "test-cases", "tasks"],
     });
   });
 
   test.describe(() => {
     test.use({ allowed: [refusal(404)] });
-    test("older daemon (auto-approve settings 404): no Use default, all three sent", async ({
+    test("older daemon (auto-approve settings 404): no Use default, all four sent", async ({
       fake,
       page,
     }) => {
@@ -434,13 +445,18 @@ test.describe("07 states", () => {
       await page.getByText("Spec", { exact: true }).click();
       await expect(page.getByRole("radiogroup", { name: "Auto Approve" })).toHaveCount(0);
       const docs = page.locator('[data-field="autoApprove"]');
-      await expect(docs.locator(".px-token")).toHaveText(["Requirements", "Design", "Tasks"]);
+      await expect(docs.locator(".px-token")).toHaveText([
+        "Requirements",
+        "Design",
+        "Test cases",
+        "Tasks",
+      ]);
       await fillRequired(page);
       await createButton(page).click();
       await expect(page).toHaveURL(/\/items\/it_/);
       expect(createBodies(fake)[0]).toMatchObject({
         type: "spec",
-        autoApprove: ["requirements", "design", "tasks"],
+        autoApprove: ["requirements", "design", "test-cases", "tasks"],
       });
     });
   });

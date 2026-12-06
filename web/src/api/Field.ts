@@ -5,4 +5,4 @@ import type { Stage } from "./Stage";
 /**
  * Field named by the lock table (R2.3).
  */
-export type Field = "type" | "project" | "repo" | "agent" | "model" | "effort" | "assignee" | "title" | "description" | "dependency" | { "skip": Stage } | { "auto-approve": DocKind } | "auto-merge";
+export type Field = "type" | "project" | "repo" | "agent" | "model" | "effort" | "assignee" | "title" | "description" | "dependency" | { "skip": Stage } | { "auto-approve": DocKind } | "auto-merge" | "needs-qa";

@@ -11,13 +11,31 @@ Each data clone has a machine name that marks which clone wrote an item, so the 
 - **Never written into:** paths, commit messages, log lines, error reports or outbound requests.
 - **Change it:** `pernix repo login <repo> --login <login> --machine <name>`. `repo login` prints the current name and this command. A change applies to later writes only. Existing files keep the old name.
 
+## Item types
+
+From [p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) (P1, R1, R2, R4).
+
+- **Stored in `item.md`:** key `type` is `spec`, `task` or `spike`. Writers always write these names.
+- **`needsQa`:** Task only. `true` = QA declared yes, `false` = no (the QA skip bit follows it), no key = undeclared. A Task starts only once declared. Never written on a Spec or Spike.
+- **`spike`:** Spike only, an object `{report, accepted: {by, at, noFollowUp}}`. `report` is the current `spike-report` attachment; a new report clears `accepted`. No key on a Spec or Task.
+- **Follow-up link:** the follow-up item's `relates_to` holds the Spike id. `Index.related` is a sorted `(target, source)` side table, rebuilt with the index and updated on item write; `Index::Entry` stays at 112 B.
+- **Legacy `one-off` (R1.9, R1.10):** a stored `one-off` loads through `legacy_one_off(skips, status)` (`crates/pernix-store/src/text.rs`): all skips -> Spike; Draft or Planned -> Task, undeclared; else Task with `needsQa` = QA not skipped. A legacy Spike gets an empty `spike` object. History `type` lines with `one-off` load as `task`. The next write stores the new name. No client may send `one-off`.
+
+## Docs
+
+From [p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) (P2, R3.1, R3.7).
+
+- **Stored in `state.json`:** `docs` holds the slots the type allows: four entries on a Spec (`requirements`, `design`, `test-cases`, `tasks`), one on a Task (`test-cases`), none on a Spike. A `test-cases` entry carries `cases`, the case ids of its current version.
+- **Legacy shape:** a Spec with three entries loads with `test-cases` `missing`; the next write stores four. Any other count, or a kind out of place, is `Corruption::Name`.
+- **History:** `qa-cases` and `qa-case-review` lines and attachments of those kinds still load. No new ones are written.
+
 ## Auto Merge
 
 From [auto-merge-default](../specs/2026-11-28-auto-merge-default/design.md) (D1-D3, D7).
 
-- **Stored in `item.md`:** optional key `autoMerge`. `true` is On, `false` is Off, no key is Use default (the item follows `<data>/settings.json` `autoMergeDefault`). An item without an own value, Spec or One-Off, writes no key.
+- **Stored in `item.md`:** optional key `autoMerge`. `true` is On, `false` is Off, no key is Use default (the item follows `<data>/settings.json` `autoMergeDefault`). An item without an own value, Spec or Task, writes no key. A Spike has no Auto Merge.
 - **History:** `auto-merge` lines carry `from` and `to` as `true`, `false` or `null` (`null` = Use default). Older lines with `bool` values parse unchanged.
-- **Legacy rule (D3):** a stored `false` on a non-terminal item, Spec or One-Off, with no `auto-merge` history event loads as Use default. Every other stored `false` is Off, including sealed or terminal items. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
+- **Legacy rule (D3):** a stored `false` on a non-terminal item, Spec or Task, with no `auto-merge` history event loads as Use default. Every other stored `false` is Off, including sealed or terminal items. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
 - **Limit (SL-D1):** the legacy rule depends on `history.jsonl` being append-only and union-merged. A tool that rewrites or truncates history can turn an Off item into Use default.
 - **Routes:** `GET`/`PUT /api/limit` (in-progress limit) and `GET`/`PUT /api/settings/auto-merge` (Auto Merge default, set by the human only). Both values live in `<data>/settings.json`. No item file is written when the default changes.
 
@@ -25,9 +43,9 @@ From [auto-merge-default](../specs/2026-11-28-auto-merge-default/design.md) (D1-
 
 From [auto-approve-default](../specs/2026-11-29-auto-approve-default/design.md) (D1-D3, D7, D8).
 
-- **Stored in `item.md`:** optional key `autoApprove`. A list is the item's own set (`[]` = none), no key is Use default (the item follows `<data>/settings.json` `autoApproveDefault`: On = all three docs, Off = none). Only a Spec item without an own value writes no key. A One-Off always writes `autoApprove: []`.
+- **Stored in `item.md`:** optional key `autoApprove`. A list is the item's own set (`[]` = none), no key is Use default (the item follows `<data>/settings.json` `autoApproveDefault`: On = all four docs on a Spec and `test-cases` on a Task, Off = none). A Task's own set is `[test-cases]` or `[]`. A Spike always writes `autoApprove: []`.
 - **History:** `auto-approve` lines carry `from` and `to` as a list or `null` (`null` = Use default). Older list lines parse unchanged.
-- **Legacy rule (D3):** a stored all-three set on a non-terminal Spec loads as Use default when it has no `auto-approve` history event, its latest `auto-approve` event shares its key with a `type` event, or that event does not set all three (the latest `auto-approve` event not part of a type change must set all three). Every other stored set is the item's own, including sealed or terminal items and One-Offs. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
+- **Legacy rule (D3):** a stored all-three set on a non-terminal Spec loads as Use default when it has no `auto-approve` history event, its latest `auto-approve` event shares its key with a `type` event, or that event does not set all three (the latest `auto-approve` event not part of a type change must set all three). The legacy set is `DocSet::LEGACY_ALL` (the three docs before `test-cases`); a kept own set does not gain `test-cases` (R3.7). Every other stored set is the item's own, including sealed or terminal items, Tasks and Spikes. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
 - **Default:** no stored `autoApproveDefault` is On (today's behaviour). An unreadable one is Off, the file stays as it is and later saves of other keys keep its bytes. A `settings.json` that is not a JSON object is copied to `settings.json.bad-<ms>` (daemon log line) and overwritten with the Off marker `{"autoApproveDefault":{"on":false}}`. If that write fails the bad file stays, so restarts keep reading Off. A file that cannot be read stays as it is and reads Off, with nothing written.
 - **Routes:** `GET`/`PUT /api/settings/auto-approve` (Auto Approve default, set by the human only), beside `/api/settings/auto-merge` in `<data>/settings.json`. No item file is written when the default changes.
 
@@ -36,3 +54,28 @@ From [auto-approve-default](../specs/2026-11-29-auto-approve-default/design.md) 
 Upgrade `pernix` and `pernixd` together on every clone that shares the repo's `pernix` branch. The store schema stays 1, so an older daemon does not stop at `SchemaTooNew`. It cannot parse an item without the `autoMerge` key or a `null` history value and treats such an item read-side only: `load` fails `Corrupt`, the board still lists it, and the daemon rewrites, quarantines, commits, pushes and seals nothing because of it. A diverged merge keeps the remote's item dir byte for byte. Readable there are only those items whose Auto Merge value and history come entirely from an older daemon. Every item the new daemon creates or sets is unreadable there: a create with a value or a set on an unset item appends an `auto-merge` event with `"from":null`, which the older `lines.rs` rejects, and append-only history keeps that item `Corrupt` there for good. A CLI and daemon of different versions refuse at `/healthz` (`PROTOCOL` 5). Proof: the R9 probe c5faa6c on the older store code. The new daemon loads both forms: `tri_state_from_remote_loads` (`crates/pernix-store/tests/sync.rs`).
 
 Auto Approve follows the same rule (auto-approve-default SL4, R10). An older daemon cannot parse a Spec item without the `autoApprove` key or an `auto-approve` history line with `null`, so every Spec the new daemon creates unset or sets is `Corrupt` there and read-side only, as above. A daemon from before this change keeps the unowned `autoApproveDefault` key on save. Proof: the R10 probe 44e44f06 on the older store code. The new daemon loads both forms: `approve_tri_state_from_remote_loads` (`crates/pernix-store/tests/sync.rs`).
+
+## Protecting the pernix branch
+
+From [p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) (R9, Q6).
+
+Only `pernixd` writes the `pernix` branch. Each repo should carry a GitHub ruleset that blocks force pushes and deletion of `pernix`. Fast-forward pushes stay allowed, so the daemon keeps syncing. Ruleset fields (`ruleset.json`), with no bypass actors:
+
+```json
+{
+  "name": "pernix branch",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["refs/heads/pernix"], "exclude": [] } },
+  "rules": [{ "type": "deletion" }, { "type": "non_fast_forward" }],
+  "bypass_actors": []
+}
+```
+
+A human with admin rights on the repo creates it once. Example only, no agent runs it:
+
+```sh
+gh api repos/<owner>/<repo>/rulesets --method POST --input ruleset.json
+```
+
+Pernix's local guard (`no-hand-edits`, a pre-tool hook in every harness) refuses agent commands that write to `.pernix/` or push to `pernix` directly. A Bash `git push` stage, with or without `-C <dir>`, is refused when a word is `pernix`, `+pernix`, `refs/heads/pernix`, a refspec ending `:pernix` or `:refs/heads/pernix`, `--all` or `--mirror`. Reason: `pushes to the pernix branch go through pernixd`. The guard is a seat belt, not a security boundary: a command built at run time, a script or an alias passes. The daemon's own pushes do not pass through the hook. The ruleset is the protection on GitHub.

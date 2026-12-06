@@ -3,9 +3,9 @@
 
 use pernix_model::{
     Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci,
-    CommandKind, CreateItem, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType, MoveArgs,
-    Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase, ReviewRound, Role,
-    RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status,
+    CommandKind, CreateItem, DocKind, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType,
+    MoveArgs, Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase, ReviewRound,
+    Role, RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status, Verdict,
     text::{check_body, check_quote, check_reason, check_title, check_worktree_path},
 };
 
@@ -57,9 +57,36 @@ pub fn create<B: Board>(
     }
     let human = roles.contains(Role::H);
     let spec = cmd.ty == ItemType::Spec;
-    // D12: only H gives a new item its own Auto Approve (Spec) or Auto Merge value (R1.3, R13.1, R9.4).
+    let task = cmd.ty == ItemType::Task;
+    if cmd.needs_qa.is_some() && !task {
+        return Err(RuleError::TaskOnly {
+            action: Action::DeclareQa,
+        });
+    }
+    // R4.2: declaring QA at create follows the DeclareQa actors (H, FM).
+    if cmd.needs_qa.is_some() && !roles.intersects(RoleSet::of(Role::H).with(Role::FM)) {
+        return Err(RuleError::ActorNotAllowed {
+            role: primary(roles),
+            action: Action::DeclareQa,
+        });
+    }
+    // R2.5: a Spike has no Auto Merge.
+    if cmd.ty == ItemType::Spike && cmd.auto_merge.is_some() {
+        return Err(RuleError::SpecOnly {
+            action: Action::SetAutoMerge,
+        });
+    }
+    // R3.6: a Task's own Auto Approve holds test cases only.
+    if let Some(doc) = cmd.auto_approve.filter(|_| task).and_then(|s| {
+        DocKind::ALL
+            .into_iter()
+            .find(|&d| d != DocKind::TestCases && s.contains(d))
+    }) {
+        return Err(RuleError::DocNotAllowed { doc });
+    }
+    // D12: only H gives a new item its own Auto Approve (Spec, Task) or Auto Merge value (R1.3, R13.1, R9.4).
     if !human {
-        if spec && cmd.auto_approve.is_some() {
+        if (spec || task) && cmd.auto_approve.is_some() {
             return Err(RuleError::HumanOnly {
                 action: Action::SetAutoApprove,
             });
@@ -143,13 +170,23 @@ pub fn create<B: Board>(
             },
         );
     }
-    // One-Off stays stored `[]` (R1.6).
-    let auto_approve = if spec {
+    if let Some(to) = cmd.needs_qa {
+        history.append(
+            ctx.now,
+            created_by,
+            ctx.channel,
+            key,
+            fp,
+            Op::QaDeclared { from: None, to },
+        );
+    }
+    // Spec and Task store own only when set (R3.6); a Spike stays stored `[]` (R1.6).
+    let auto_approve = if spec || task {
         cmd.auto_approve
     } else {
         Some(DocSet::NONE)
     };
-    if spec && auto_approve.is_some() {
+    if (spec || task) && auto_approve.is_some() {
         // D4: after the Auto Merge event, same key, so the store's legacy rule (D3) stays sound.
         history.append(
             ctx.now,
@@ -178,10 +215,17 @@ pub fn create<B: Board>(
         effort: cmd.effort,
         assignee: Assignee::None,
         deps: Vec::new(),
-        skips: Skips::NONE,
+        // Spike stages are fixed; a Task's QA skip follows its declaration (R1.4, R4.4).
+        skips: match cmd.ty {
+            ItemType::Spike => Skips::ALL,
+            _ => fields::with_qa(Skips::NONE, cmd.needs_qa == Some(false)),
+        },
         auto_approve,
         auto_merge,
-        docs: spec.then(Box::default),
+        needs_qa: cmd.needs_qa,
+        spike: (cmd.ty == ItemType::Spike).then(Box::default),
+        // R3.1: a Task holds its test-cases slot from create.
+        docs: (spec || task).then(Box::default),
         branch: None,
         head: None,
         review: Default::default(),
@@ -214,6 +258,12 @@ pub fn create<B: Board>(
         deps::commit_add(&mut item, plan, &st);
     }
     if let Some(skips) = cmd.skips.filter(|s| *s != Skips::NONE) {
+        // The declaration owns a Task's QA bit: carry it so only a contrary request is refused.
+        let skips = if task && !skips.contains(Stage::Qa) {
+            fields::with_qa(skips, item.skips.contains(Stage::Qa))
+        } else {
+            skips
+        };
         let kind = CommandKind::SetSkips {
             skips,
             reason: cmd.skips_reason.unwrap_or_default(),
@@ -309,6 +359,9 @@ pub(crate) fn open_pr(
         cleanup_done: false,
         checks: None,
         run_url: None,
+        verdict_head: None,
+        merge_request: None,
+        merge_refused: None,
     }
 }
 
@@ -344,7 +397,7 @@ pub(crate) fn start_checks<B: Board>(
 ) -> Result<StartPlan, RuleError> {
     let to = match item.ty {
         ItemType::Spec => Status::Specifying,
-        ItemType::OneOff => Status::InProgress,
+        ItemType::Task | ItemType::Spike => Status::InProgress,
     };
     let row =
         find_row(item.ty, item.status, to, item.skips).ok_or(RuleError::InvalidTransition {
@@ -544,6 +597,12 @@ fn enter(
         );
         item.assignee = Assignee::None;
     }
+    // A restarted Spike needs a fresh acceptance; the report stays in history.
+    if row == RowId::T16
+        && let Some(spike) = item.spike.as_deref_mut()
+    {
+        spike.accepted = None;
+    }
     match (to, item.head) {
         (Status::CodeReview, Some(head)) => {
             let n = u16::try_from(item.review.rounds.len() + 1).unwrap_or(u16::MAX);
@@ -558,7 +617,15 @@ fn enter(
             });
             st.push(item, Op::ReviewOpened { round: n });
         }
-        (Status::Qa, _) => item.qa.phase = QaPhase::Cases,
+        (Status::Qa, _) => {
+            // Q4: a legacy item can no longer record or review cases; its reviewed ones carry over.
+            let reviewed = matches!(item.qa.case_review, Some((_, Verdict::Pass)));
+            item.qa.phase = if reviewed && crate::qa::legacy_qa(item) {
+                QaPhase::Execution
+            } else {
+                QaPhase::Cases
+            };
+        }
         (Status::Pr, Some(head)) => {
             if let Some(number) = pr {
                 item.pr = Some(open_pr(number, head, st.at));

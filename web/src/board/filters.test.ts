@@ -27,7 +27,7 @@ vi.mock("../client/search", () => ({
 
 const entry = (id: string, o: Partial<BoardEntry> = {}): BoardEntry => ({
   id,
-  type: "one-off",
+  type: "task",
   title: `Title ${id}`,
   status: "draft",
   statusSince: 0,

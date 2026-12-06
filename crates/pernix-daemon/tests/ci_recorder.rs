@@ -126,7 +126,7 @@ async fn ci_panic_never_stops_sync() {
     // The world forbids pushes (`local-commits-only`): commits and fetch folds show the scheduler.
     let sync = async || ok(&h.get("/api/system").await)["sync"].clone();
     let before = sync().await;
-    create(&h, "after-panic", "one-off", "After").await;
+    create(&h, "after-panic", "task", "After").await;
     // Past the first backoff rung: the lane is still alive and the next round records.
     d.ci_advance(&h, 2 * MIN).await;
     until("ci recorded after the panic", async || {
@@ -186,7 +186,7 @@ async fn gh_hang_blocks_nothing_and_stop_reaps() {
     ok(&h.get("/api/board").await);
     assert!(t.elapsed() < budget, "board read {:?}", t.elapsed());
     let t = Instant::now();
-    create(&h, "c2", "one-off", "While gh hangs").await;
+    create(&h, "c2", "task", "While gh hangs").await;
     assert!(t.elapsed() < budget, "command {:?}", t.elapsed());
 
     let t = Instant::now();
@@ -490,4 +490,24 @@ fn gh_never_resolved_from_path() {
         args.contains(&format!("--gh {}", gh.display())),
         "pernixd argv: {args}"
     );
+}
+
+/// R2-12 (PR #81 review F3): CI recorded green by the recorder (`System`, through `fake-gh`)
+/// lets the human grant merge permission and record verdict `approved` over HTTP.
+#[tokio::test(flavor = "current_thread")]
+async fn grant_merge_and_approve_after_recorded_green() {
+    let (d, session) = started("ci-grant", Some(&gh_ok("green.json", 0)));
+    let (h, a) = (human(&d, &session), agent(&d, "a1"));
+    let id = ci_item(&h, &a).await;
+    d.ci_advance(&h, CI_FIRST).await;
+    until("ci recorded", async || {
+        item(&h, &id).await["pr"]["ci"] == "green"
+    })
+    .await;
+    ok(&cmd(&h, &id, "gm", &json!({"kind": "grant-merge"})).await);
+    let approve = json!({"kind": "record-verdict", "verdict": "approved"});
+    ok(&cmd(&h, &id, "ap", &approve).await);
+    let pr = item(&h, &id).await["pr"].clone();
+    assert_eq!(pr["verdict"], "approved", "{pr}");
+    assert!(pr["permission"].is_number(), "{pr}");
 }

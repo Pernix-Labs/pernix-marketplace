@@ -111,11 +111,11 @@ test.describe("06 states", () => {
     ]);
     const trs = table.locator("tbody tr");
     await expect(trs).toHaveCount(4);
-    await expect(trs.nth(0)).toContainText("cases/login.mdPASS");
-    await expect(trs.nth(1)).toContainText("cases/upload.mdFAILCode");
+    await expect(trs.nth(0)).toContainText("cases/env.mdWAIVEDEnvironment");
+    await expect(trs.nth(1)).toContainText("cases/login.mdPASS");
     await expect(trs.nth(2)).toContainText("cases/offline.mdBLOCKED");
-    await expect(trs.nth(3)).toContainText("cases/env.mdWAIVEDEnvironment");
-    await expect(trs.nth(3).getByRole("link", { name: "Follow-up it_0000000002" })).toHaveAttribute(
+    await expect(trs.nth(3)).toContainText("cases/upload.mdFAILCode");
+    await expect(trs.nth(0).getByRole("link", { name: "Follow-up it_0000000002" })).toHaveAttribute(
       "href",
       "/items/it_0000000002",
     );

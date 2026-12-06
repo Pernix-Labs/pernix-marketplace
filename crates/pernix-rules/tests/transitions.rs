@@ -4,7 +4,7 @@
 mod support;
 
 use pernix_model::{Action, CommandKind, ItemType, Role, RowId, RuleError, Status};
-use pernix_rules::{Applied, apply, create};
+use pernix_rules::{Applied, TRANSITIONS, apply, create};
 use support::*;
 
 type E = Option<RowId>;
@@ -29,13 +29,13 @@ const T18: E = Some(RowId::T18);
 /// `EXPECTED[ty][from][to]`, no skips. Columns: Draft, Planned, Specifying, In Progress,
 /// Code Review, QA, PR, Done, Abandoned.
 #[rustfmt::skip]
-const EXPECTED: [[[E; 9]; 9]; 2] = [
-    // One-Off
+const EXPECTED: [[[E; 9]; 9]; 3] = [
+    // Task
     [
         /* Draft       */ [__,  T3,  __, __,  __,  __,  __,  __,  T18],
         /* Planned     */ [T17, __,  __, T5,  __,  __,  __,  __,  T18],
         /* Specifying  */ [T17, T16, __, __,  __,  __,  __,  __,  T18],
-        /* In Progress */ [T17, T16, __, __,  T7,  __,  __,  T15, T18],
+        /* In Progress */ [T17, T16, __, __,  T7,  __,  __,  __,  T18],
         /* Code Review */ [T17, T16, __, T8,  __,  T9,  __,  __,  T18],
         /* QA          */ [T17, T16, __, T10, T11, __,  T12, __,  T18],
         /* PR          */ [T17, T16, __, T13, __,  __,  __,  T14, T18],
@@ -47,10 +47,22 @@ const EXPECTED: [[[E; 9]; 9]; 2] = [
         /* Draft       */ [__,  T3,  __, __,  __,  __,  __,  __,  T18],
         /* Planned     */ [T17, __,  T4, __,  __,  __,  __,  __,  T18],
         /* Specifying  */ [T17, T16, __, T6,  __,  __,  __,  __,  T18],
-        /* In Progress */ [T17, T16, __, __,  T7,  __,  __,  T15, T18],
+        /* In Progress */ [T17, T16, __, __,  T7,  __,  __,  __,  T18],
         /* Code Review */ [T17, T16, __, T8,  __,  T9,  __,  __,  T18],
         /* QA          */ [T17, T16, __, T10, T11, __,  T12, __,  T18],
         /* PR          */ [T17, T16, __, T13, __,  __,  __,  T14, T18],
+        /* Done        */ [__,  __,  __, __,  __,  __,  __,  __,  __ ],
+        /* Abandoned   */ [__,  __,  __, __,  __,  __,  __,  __,  __ ],
+    ],
+    // Spike: no stage rows (R1.5); its stages are all skipped.
+    [
+        /* Draft       */ [__,  T3,  __, __,  __,  __,  __,  __,  T18],
+        /* Planned     */ [T17, __,  __, T5,  __,  __,  __,  __,  T18],
+        /* Specifying  */ [T17, T16, __, __,  __,  __,  __,  __,  T18],
+        /* In Progress */ [T17, T16, __, __,  __,  __,  __,  T15, T18],
+        /* Code Review */ [T17, T16, __, __,  __,  __,  __,  __,  T18],
+        /* QA          */ [T17, T16, __, __,  __,  __,  __,  __,  T18],
+        /* PR          */ [T17, T16, __, __,  __,  __,  __,  __,  T18],
         /* Done        */ [__,  __,  __, __,  __,  __,  __,  __,  __ ],
         /* Abandoned   */ [__,  __,  __, __,  __,  __,  __,  __,  __ ],
     ],
@@ -64,7 +76,9 @@ fn row_actors(row: RowId) -> &'static [Role] {
         RowId::T2 | RowId::T3 | RowId::T4 | RowId::T5 => &[H, FM],
         RowId::T6 | RowId::T7 | RowId::T15 => &[AS, FM, H],
         RowId::T8 | RowId::T9 => &[RV, FM, H],
-        RowId::T10 | RowId::T12 => &[QA, FM, H],
+        RowId::T10 => &[QA, FM, H],
+        // R2-11: the coordinator (AS) moves QA -> next stage on the same preconditions.
+        RowId::T12 => &[QA, AS, FM, H],
         RowId::T11 => &[AS, FM],
         RowId::T13 | RowId::T16 | RowId::T17 => &[FM, H],
         RowId::T14 => &[SYS, FM],
@@ -78,7 +92,7 @@ fn allowed(row: RowId, role: Role) -> bool {
     actors.contains(&role) || (role == Role::H && actors.contains(&Role::FM))
 }
 
-const TYPES: [ItemType; 2] = [ItemType::OneOff, ItemType::Spec];
+const TYPES: [ItemType; 3] = [ItemType::Task, ItemType::Spec, ItemType::Spike];
 
 #[test]
 fn every_pair_every_role() {
@@ -141,7 +155,7 @@ fn every_pair_every_role() {
             }
         }
     }
-    assert_eq!(pairs, 162);
+    assert_eq!(pairs, 243);
 }
 
 /// Retries of the move that made the item terminal (T14, T15, T18), per AM11: same key and
@@ -156,6 +170,9 @@ fn terminal_move_retries() {
     ];
     for ty in TYPES {
         for (row, from, to, actor) in &rows {
+            if !TRANSITIONS.iter().any(|r| r.id == *row && r.applies(ty)) {
+                continue;
+            }
             let label = format!("{ty:?} {row:?}");
             let mut item = fixture(ty, *from);
             prepare(*row, &mut item);
@@ -189,7 +206,7 @@ fn one_off_never_enters_specifying() {
     let board = VecBoard::default();
     for from in Status::ALL {
         for (_, actor) in role_pool() {
-            let mut item = fixture(ItemType::OneOff, from);
+            let mut item = fixture(ItemType::Task, from);
             let before = item.clone();
             let got = apply(
                 &mut item,
@@ -201,7 +218,7 @@ fn one_off_never_enters_specifying() {
             assert_eq!(item, before);
         }
     }
-    let mut item = fixture(ItemType::OneOff, Status::Planned);
+    let mut item = fixture(ItemType::Task, Status::Planned);
     apply(
         &mut item,
         cmd("k1", CommandKind::Start(start_args())),
@@ -281,13 +298,15 @@ fn spec_defaults_auto_approve_all_and_auto_merge_off() {
     assert_eq!(item.auto_merge, None);
     assert!(item.docs.is_some());
     let one = create(
-        create_args(ItemType::OneOff, Status::Draft),
+        create_args(ItemType::Task, Status::Draft),
         key("c1"),
         &H,
         &ctx(&board),
     )
     .unwrap();
-    assert!(one.docs.is_none());
+    // R3.1: a Task holds its test-cases slot from create.
+    assert_eq!(one.docs, Some(Box::default()));
+    assert_eq!(one.auto_approve, None);
     assert_eq!(
         one.id,
         pernix_model::ItemId::from_raw([0x10, 0x11, 0x12, 0x13, 0x14])
@@ -297,11 +316,11 @@ fn spec_defaults_auto_approve_all_and_auto_merge_off() {
 #[test]
 fn create_rejects_colliding_id_and_short_entropy() {
     let mut board = VecBoard::default();
-    let mut taken = fixture(ItemType::OneOff, Status::Draft);
+    let mut taken = fixture(ItemType::Task, Status::Draft);
     taken.id = pernix_model::ItemId::from_raw([0x10, 0x11, 0x12, 0x13, 0x14]);
     board.put(&taken);
     let got = create(
-        create_args(ItemType::OneOff, Status::Draft),
+        create_args(ItemType::Task, Status::Draft),
         key("c1"),
         &H,
         &ctx(&board),
@@ -312,7 +331,7 @@ fn create_rejects_colliding_id_and_short_entropy() {
         ..ctx(&board)
     };
     let got = create(
-        create_args(ItemType::OneOff, Status::Draft),
+        create_args(ItemType::Task, Status::Draft),
         key("c1"),
         &H,
         &short,
@@ -323,7 +342,7 @@ fn create_rejects_colliding_id_and_short_entropy() {
 #[test]
 fn human_assignee_blocks_agent_as_moves() {
     let board = VecBoard::default();
-    let mut item = fixture(ItemType::OneOff, Status::InProgress);
+    let mut item = fixture(ItemType::Task, Status::InProgress);
     item.assignee = pernix_model::Assignee::Human;
     let before = item.clone();
     let got = apply(
@@ -411,7 +430,7 @@ mod create_with_deps_and_skips {
             deps: Some(deps.into()),
             skips,
             skips_reason: reason.map(Into::into),
-            ..create_args(ItemType::OneOff, Status::Draft)
+            ..create_args(ItemType::Task, Status::Draft)
         }
     }
 
@@ -475,7 +494,7 @@ mod create_with_deps_and_skips {
     fn absent_or_empty_behaves_as_today() {
         let b = board();
         for cmd in [
-            create_args(ItemType::OneOff, Status::Draft),
+            create_args(ItemType::Task, Status::Draft),
             args(&[], Some(Skips::NONE), None),
         ] {
             let item = create(cmd, key("c1"), &H, &ctx(&b)).unwrap();
@@ -526,7 +545,7 @@ mod create_with_deps_and_skips {
         );
         assert_eq!(refuse(cmd, &H), RuleError::UnknownItem(own));
         let mut b = board();
-        let mut back = fixture(ItemType::OneOff, Status::Planned);
+        let mut back = fixture(ItemType::Task, Status::Planned);
         back.id = id(6);
         back.deps = vec![Dependency {
             target: own,
@@ -545,7 +564,7 @@ mod create_with_deps_and_skips {
         let mut b = board();
         let zero = b.add(0, Status::Planned);
         assert_eq!(zero.to_string(), "it_0000000000");
-        let mut via = fixture(ItemType::OneOff, Status::Planned);
+        let mut via = fixture(ItemType::Task, Status::Planned);
         via.id = id(6);
         via.deps = vec![Dependency {
             target: zero,
@@ -564,7 +583,7 @@ mod create_with_deps_and_skips {
             field: TextField::Reason,
             min: 1,
         });
-        let qa = Some(Skips::NONE.with(Stage::Qa));
+        let qa = Some(Skips::NONE.with(Stage::Pr));
         let cases: [(CreateItem, Actor, RuleError); 6] = [
             (
                 args(&[dep(2, Until::Start), dep(9, Until::Start)], qa, Some("r")),
@@ -601,9 +620,12 @@ mod create_with_deps_and_skips {
         for (cmd, actor, want) in cases {
             assert_eq!(refuse(cmd, &actor), want);
         }
-        // FM may make a One-Off report-only (R6.2), with deps.
+        // FM creates a Spike with deps: it skips every stage without a skips request (R1.4).
         let b = board();
-        let ok = args(&[dep(2, Until::Start)], Some(Skips::ALL), Some("report"));
+        let ok = CreateItem {
+            ty: ItemType::Spike,
+            ..args(&[dep(2, Until::Start)], None, None)
+        };
         let item = create(ok, key("c1"), &fm(), &ctx(&b)).unwrap();
         assert_eq!(item.skips, Skips::ALL);
     }
@@ -617,9 +639,9 @@ fn create_unset_or_explicit() {
         (ItemType::Spec, None, None),
         (ItemType::Spec, Some(true), Some(true)),
         (ItemType::Spec, Some(false), Some(false)),
-        (ItemType::OneOff, None, None),
-        (ItemType::OneOff, Some(true), Some(true)),
-        (ItemType::OneOff, Some(false), Some(false)),
+        (ItemType::Task, None, None),
+        (ItemType::Task, Some(true), Some(true)),
+        (ItemType::Task, Some(false), Some(false)),
     ] {
         let mut c = create_args(ty, Status::Draft);
         c.auto_merge = given;
@@ -634,7 +656,7 @@ fn create_unset_or_explicit() {
 fn create_explicit_records_event() {
     use pernix_model::Op;
     let board = VecBoard::default();
-    for ty in [ItemType::Spec, ItemType::OneOff] {
+    for ty in [ItemType::Spec, ItemType::Task] {
         for v in [true, false] {
             let mut c = create_args(ty, Status::Draft);
             c.auto_merge = Some(v);
@@ -657,19 +679,22 @@ fn create_explicit_records_event() {
 }
 
 /// auto-approve-default R1.1: no value stores unset (resolving to the default); an explicit set
-/// or `[]` is stored as given; a One-Off always stores `[]`.
+/// or `[]` is stored as given; a Task likewise with test cases only (R3.6); a Spike stores `[]`.
 #[test]
 fn create_unset_or_explicit_auto_approve() {
     use pernix_model::{DocKind, DocSet};
     let board = VecBoard::default();
     let one = Some(DocSet::NONE.with(DocKind::Design));
+    let tc = Some(DocSet::NONE.with(DocKind::TestCases));
     for (ty, given, want) in [
         (ItemType::Spec, None, None),
         (ItemType::Spec, Some(DocSet::NONE), Some(DocSet::NONE)),
         (ItemType::Spec, one, one),
         (ItemType::Spec, Some(DocSet::ALL), Some(DocSet::ALL)),
-        (ItemType::OneOff, None, Some(DocSet::NONE)),
-        (ItemType::OneOff, Some(DocSet::ALL), Some(DocSet::NONE)),
+        (ItemType::Task, None, None),
+        (ItemType::Task, Some(DocSet::NONE), Some(DocSet::NONE)),
+        (ItemType::Task, tc, tc),
+        (ItemType::Spike, None, Some(DocSet::NONE)),
     ] {
         let mut c = create_args(ty, Status::Draft);
         c.auto_approve = given;
@@ -685,6 +710,23 @@ fn create_unset_or_explicit_auto_approve() {
     .unwrap();
     assert_eq!(item.auto_approve_resolved(true), DocSet::ALL);
     assert_eq!(item.auto_approve_resolved(false), DocSet::NONE);
+    // R3.6: a Task's own set holds test cases only.
+    for ty_set in [one, Some(DocSet::ALL)] {
+        let mut c = create_args(ItemType::Task, Status::Draft);
+        c.auto_approve = ty_set;
+        assert!(matches!(
+            create(c, key("c1"), &H, &ctx(&board)),
+            Err(RuleError::DocNotAllowed { .. })
+        ));
+    }
+    let task = create(
+        create_args(ItemType::Task, Status::Draft),
+        key("c1"),
+        &H,
+        &ctx(&board),
+    )
+    .unwrap();
+    assert_eq!(Some(task.auto_approve_resolved(true)), tc);
 }
 
 /// auto-approve-default D4: an explicit Spec set records `auto-approve` from unset after
@@ -711,10 +753,18 @@ fn create_explicit_auto_approve_records_event() {
         );
         assert_eq!((&h[2].key, h[2].fingerprint), (&h[0].key, h[0].fingerprint));
     }
-    let mut one = create_args(ItemType::OneOff, Status::Draft);
-    one.auto_approve = Some(DocSet::ALL);
+    // R3.6: a Task's explicit set records the same event.
+    let tc = DocSet::NONE.with(DocKind::TestCases);
+    let mut one = create_args(ItemType::Task, Status::Draft);
+    one.auto_approve = Some(tc);
     let item = create(one, key("c1"), &H, &ctx(&board)).unwrap();
-    assert_eq!(item.history.len(), 1, "One-Off ignores the value");
+    assert_eq!(
+        item.history.as_slice()[1].op,
+        Op::AutoApprove {
+            from: None,
+            to: Some(tc)
+        }
+    );
 }
 
 /// Explicit Auto values a Spec create may carry: (Auto Approve, Auto Merge, refused action).
@@ -770,20 +820,16 @@ fn create_explicit_values_human_only() {
             ),
             "SYS {values:?}"
         );
-        // One-Off ignores an explicit Auto Approve for every actor allowed to create; an
-        // explicit Auto Merge is H only and stored, as for a Spec (R9.4).
-        let none = Some(pernix_model::DocSet::NONE);
-        if action == Action::SetAutoMerge {
-            let one = create_with(ItemType::OneOff, Status::Draft, values, &H, &board).unwrap();
-            assert_eq!((one.auto_approve, one.auto_merge), (none, values.1));
+        // A Task's explicit Auto Approve (test cases or none) and Auto Merge are H only and
+        // stored, as for a Spec (R3.6, R9.4).
+        if action == Action::SetAutoMerge || values.0 == Some(pernix_model::DocSet::NONE) {
+            let one = create_with(ItemType::Task, Status::Draft, values, &H, &board).unwrap();
+            assert_eq!((one.auto_approve, one.auto_merge), values);
             assert_eq!(
-                create_with(ItemType::OneOff, Status::Draft, values, &ag(), &board).err(),
+                create_with(ItemType::Task, Status::Draft, values, &ag(), &board).err(),
                 Some(RuleError::HumanOnly { action }),
-                "One-Off AG {values:?}"
+                "Task AG {values:?}"
             );
-        } else {
-            let one = create_with(ItemType::OneOff, Status::Draft, values, &ag(), &board).unwrap();
-            assert_eq!((one.auto_approve, one.auto_merge), (none, None));
         }
     }
     for actor in [H, ag(), fm()] {
@@ -828,14 +874,15 @@ fn fm_create_without_values_stores_unset() {
     }
 }
 
-/// R6.2: a One-Off with no skips and no docs walks the full board unchanged.
+/// R6.2, R5: a Task with QA and its approved test cases walks the full board; the run names
+/// the approved case ids.
 #[test]
-fn one_off_walk_without_docs() {
+fn task_walk_with_test_cases() {
     use pernix_model::*;
     use pernix_rules::Ctx;
 
-    let mut it = fixture(ItemType::OneOff, Status::Planned);
-    assert_eq!((it.skips, it.docs.is_some()), (Skips::NONE, false));
+    let mut it = fixture(ItemType::Task, Status::Planned);
+    assert_eq!((it.skips, it.docs.is_some()), (Skips::NONE, true));
     let b = VecBoard::of(&[&it]);
     // Fresh entropy per step keeps attachment ids distinct.
     let mut n = 0u8;
@@ -858,7 +905,7 @@ fn one_off_walk_without_docs() {
         hash: ContentHash([1; 32]),
         lines: Some(3),
     };
-    let case = "docs/test-cases/feature/a.md";
+    let case = "TC1";
 
     // T5: FM starts the item with AS as assignee.
     step(&mut it, CommandKind::Start(start_args()), &fm()).unwrap();
@@ -888,17 +935,6 @@ fn one_off_walk_without_docs() {
     step(&mut it, mv(Status::Qa), &rv()).unwrap();
     assert_eq!(it.status, Status::Qa);
 
-    let cases = CommandKind::RecordQaCases {
-        file: md(),
-        paths: Box::new([case.into()]),
-    };
-    step(&mut it, cases, &ag()).unwrap();
-    let case_review = CommandKind::RecordCaseReview {
-        report: md(),
-        verdict: Verdict::Pass,
-        cases: None,
-    };
-    step(&mut it, case_review, &rv()).unwrap();
     let run = CommandKind::RecordRun {
         report: md(),
         head: sha(2),
@@ -925,6 +961,6 @@ fn one_off_walk_without_docs() {
     step(&mut it, mv(Status::Done), &fm()).unwrap();
     assert_eq!(
         (it.status, it.outcome, it.docs.is_some()),
-        (Status::Done, Some(Outcome::Merged), false)
+        (Status::Done, Some(Outcome::Merged), true)
     );
 }

@@ -4,7 +4,6 @@
 //! (created id, staged bodies, the item read, the system read). All output waits until the
 //! last body is read and the watchdog is disarmed (DC4, DC6).
 
-use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -332,36 +331,6 @@ impl Runner<'_> {
         local(Local::Internal.code(), "internal: empty plan")
     }
 
-    /// PF10: every `qa cases --path` is in the item's pushed head, so the case files reach the
-    /// PR. No head yet: the daemon refuses the stage itself.
-    fn cases_at_head(&mut self) -> Result<(), End> {
-        let paths = &self.plan.cases_at_head;
-        let head = self.item.as_ref().and_then(|v| v["head"].as_str());
-        let (false, Some(head)) = (paths.is_empty(), head.map(str::to_owned)) else {
-            return Ok(());
-        };
-        let env = self.env;
-        for p in paths.iter() {
-            let spec = format!("{head}:{p}");
-            let args = [OsStr::new("cat-file"), OsStr::new("-e"), OsStr::new(&spec)];
-            let ok = self
-                .unwatched(|| {
-                    let git = spawn::Prog::Git;
-                    spawn::run(git, &args, &[], git.timeout(), env)
-                })
-                .is_ok_and(|o| o.status.success());
-            if !ok {
-                return Err(local(
-                    2,
-                    format!(
-                        "--path {p}: not in the item's pushed head {head}; commit and push it, then pernix item pushed"
-                    ),
-                ));
-            }
-        }
-        Ok(())
-    }
-
     /// Records what later steps need from a non-final response.
     fn feed(&mut self, step: &Step, body: &[u8]) -> Result<(), End> {
         let v: Value = serde_json::from_slice(body).map_err(|_| bad_response())?;
@@ -369,7 +338,6 @@ impl Runner<'_> {
             Step::Read(r) if r.path == forms::ITEM.1 => {
                 self.item = Some(v);
                 self.resolve_file()?;
-                self.cases_at_head()?;
             }
             Step::Read(r) if r.path == forms::SYSTEM.1 => self.system = Some(v),
             Step::Read(r) if r.path == forms::SEARCH.1 => self.hits = Some(v),
@@ -603,6 +571,17 @@ impl Runner<'_> {
                     .find(|a| a["id"] == cur)
                     .ok_or_else(bad_response)?;
                 Fillv::Set(a["hash"].clone())
+            }
+            Hole::Run(a) => {
+                let runs = item()?["qa"]["runs"]
+                    .as_array()
+                    .map_or(&[][..], Vec::as_slice);
+                let at = a.to_string();
+                let n = runs
+                    .iter()
+                    .position(|r| r["attachment"] == at.as_str())
+                    .ok_or_else(|| local(16, format!("not-found: no QA run with report {at}")))?;
+                Fillv::Set(Value::from(n))
             }
             Hole::Agent => Fillv::Set(item()?["agent"].clone()),
             Hole::Model => Fillv::Set(item()?["model"].clone()),
@@ -942,7 +921,7 @@ fn answer(
         };
     }
     let printed = if global.json {
-        out::json(out, body).map_err(|_| Local::Local)
+        out::w(out::json(out, body))
     } else {
         let o = out::Opts {
             html: p.html,

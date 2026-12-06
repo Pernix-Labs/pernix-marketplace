@@ -19,6 +19,8 @@ const DENY_CMD = 'rm .pernix/items/a.md'
 const ALLOW_CMD = 'cat .pernix/items/a.md'
 const fileReason = (p) => `pernix: ${p} is under .pernix/, which only the Pernix daemon writes. Use pernix commands instead: pernix doc upload, pernix item edit, pernix thread reply.`
 const BASH_REASON = 'pernix: this command names .pernix/, which only the Pernix daemon writes. Only cat, head, tail, ls, wc, grep, rg and git log/show/diff/status/blame may name it; change items with pernix commands.'
+const PUSH_CMD = 'git push origin HEAD:pernix'
+const PUSH_REASON = 'pernix: pushes to the pernix branch go through pernixd.'
 const CRASH = '#!/bin/sh\nexit 7\n'
 const HANG = '#!/bin/sh\nexec sleep 5\n'
 
@@ -69,6 +71,7 @@ test('claude adapter denies guarded edits and bash', (t) => {
     assert.equal(r.stderr, '', tool)
   }
   claudeDeny(run('Bash', { command: DENY_CMD }), BASH_REASON)
+  claudeDeny(run('Bash', { command: PUSH_CMD }), PUSH_REASON)
 })
 
 test('claude adapter passes unguarded calls', (t) => {
@@ -79,6 +82,7 @@ test('claude adapter passes unguarded calls', (t) => {
     ['MultiEdit', { file_path: FREE, edits: [{ old_string: 'a', new_string: 'b' }] }],
     ['Bash', { command: ALLOW_CMD }],
     ['Bash', { command: 'ls src' }],
+    ['Bash', { command: 'git push origin main' }],
   ]) {
     const r = run(tool, input)
     assert.equal(r.stdout, '', tool)
@@ -141,6 +145,7 @@ test('opencode adapter denies guarded edits and bash', { skip: !STRIP_TYPES_OK }
     assert.equal(r.stderr, '', tool)
   }
   assert.equal(run('shell', { command: DENY_CMD }).error, BASH_REASON)
+  assert.equal(run('shell', { command: PUSH_CMD }).error, PUSH_REASON)
 })
 
 test('opencode adapter passes unguarded calls', { skip: !STRIP_TYPES_OK }, (t) => {
@@ -150,6 +155,7 @@ test('opencode adapter passes unguarded calls', { skip: !STRIP_TYPES_OK }, (t) =
     ['write', { path: FREE, content: 'x' }],
     ['shell', { command: ALLOW_CMD }],
     ['shell', { command: 'ls src' }],
+    ['shell', { command: 'git push origin main' }],
   ]) {
     assert.deepEqual(run(tool, input), { ok: true, stderr: '' }, tool)
   }
@@ -199,11 +205,12 @@ test('agy adapter denies guarded edits and bash', (t) => {
     assert.deepEqual(run(payload), { json: { decision: 'deny', reason: fileReason(GUARDED) }, stderr: '' }, payload.toolCall.name)
   }
   assert.deepEqual(run(agyRun(DENY_CMD)).json, { decision: 'deny', reason: BASH_REASON })
+  assert.deepEqual(run(agyRun(PUSH_CMD)).json, { decision: 'deny', reason: PUSH_REASON })
 })
 
 test('agy adapter passes unguarded calls', (t) => {
   const run = agy(t)
-  for (const payload of [agyEdit(FREE), agyWrite(FREE), agyRun(ALLOW_CMD), agyRun('ls src')]) {
+  for (const payload of [agyEdit(FREE), agyWrite(FREE), agyRun(ALLOW_CMD), agyRun('ls src'), agyRun('git push origin main')]) {
     assert.deepEqual(run(payload), { json: { decision: 'allow' }, stderr: '' }, payload.toolCall.name)
   }
 })
@@ -237,7 +244,7 @@ test('wiring present in all three trees', () => {
 const BOOTSTRAP_PINS = {
   'src/pernix/hooks/bin/bootstrap.sh': 'abfdfffef552a84bbdd6caaafe5923d24a60a5f9c28b26746eaa1b60569c83df',
   'src/pernix/hooks/bin/pernix-bin.sh': 'afaeb080095d7c76556dc385349c7f4526b67d7b42378d576b544de2035afa70',
-  'src/pernix/bin/manifest.txt': 'eefac14fb9cbbab7e268f251891f6cea9f05bb55f51ba52c632cc0ef6bdb35d3',
+  'src/pernix/bin/manifest.txt': '874b8d6a632d58342362820f2bde3d0d2b58e2ba411ed1b1a98a8117edb10f97',
   'src/pernix/bin/pernix-bootstrap': '02f0af969fef0c85a5598f73083369374c1b5e3238e3f63e5b4abef8da66e7f4',
   'src/pernix/bin/pernix-bootstrap.ps1': '61abc67e86c0c3bd5824de10ff7e859b46c5b4c501300ba37657b5217840c2c7',
 }

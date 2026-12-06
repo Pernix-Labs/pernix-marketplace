@@ -50,7 +50,7 @@ fn review(verdict: Verdict) -> CommandKind {
 
 /// Code Review item whose round 1 has no report yet.
 fn open_round() -> Item {
-    let mut it = fixture(ItemType::OneOff, Status::CodeReview);
+    let mut it = fixture(ItemType::Task, Status::CodeReview);
     let r = it.review.rounds.last_mut().unwrap();
     (r.report, r.reviewer, r.verdict) = (None, None, None);
     it
@@ -127,7 +127,7 @@ fn independence_rejects_current_and_past_assignee() {
 #[test]
 fn wrong_stage() {
     let b = VecBoard::default();
-    let mut it = fixture(ItemType::OneOff, Status::InProgress);
+    let mut it = fixture(ItemType::Task, Status::InProgress);
     assert_eq!(
         run(&mut it, 1, review(Verdict::Pass), &rv(), &b).unwrap_err(),
         RuleError::WrongStage {

@@ -355,7 +355,7 @@ fn state() -> impl Strategy<Value = State> {
         any::<bool>(),
     );
     (
-        proptest::option::of(prop::collection::vec(doc, 3)),
+        proptest::option::of(prop::collection::vec(doc, 4)),
         (
             any::<u8>(),
             any::<u8>(),
@@ -613,7 +613,13 @@ type OpSeed = (u8, u8, Box<str>, Millis);
 fn op(s: &OpSeed, item: &Item) -> Option<Op> {
     let (v, b, t, at) = s;
     let n = |len: usize| (len > 0).then(|| (usize::from(*b) % len) as u16);
-    Some(match v % 10 {
+    Some(match v % 12 {
+        10 => Op::MergeRequested,
+        11 => Op::MergeRefused(Box::new(MergeRefusal {
+            at: *at,
+            head: item.pr.as_ref()?.head,
+            message: t.clone(),
+        })),
         0 => Op::Status {
             from: pick(&Status::ALL, *b),
             to: pick(&Status::ALL, b / 9),
@@ -672,11 +678,7 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
     let (agent, model, eff, _) = (h.names.1, h.names.2, h.names.3, h.names.0);
     let mut item = Item {
         id: id5(h.id),
-        ty: if h.ty {
-            ItemType::Spec
-        } else {
-            ItemType::OneOff
-        },
+        ty: if h.ty { ItemType::Spec } else { ItemType::Task },
         status: pick(&Status::ALL, h.status),
         status_since: h.since,
         title: h.title,
@@ -705,7 +707,8 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
             .enumerate()
             .filter(|(i, _)| h.sets.0 >> i & 1 == 1)
             .fold(Skips::NONE, |x, (_, st)| x.with(st)),
-        // Stored all three needs a backing history event (D3); covered by the legacy tests.
+        // Stored all three (Spec) or `[]` (Task) needs a backing history event (D3, R3.6);
+        // covered by the legacy tests.
         auto_approve: Some(
             DocKind::ALL
                 .into_iter()
@@ -713,46 +716,64 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                 .filter(|(i, _)| h.sets.1 >> i & 1 == 1)
                 .fold(DocSet::NONE, |x, (_, d)| x.with(d)),
         )
-        .filter(|s| *s != DocSet::ALL),
+        .filter(|s| *s != DocSet::LEGACY_ALL && (h.ty || *s != DocSet::NONE)),
         // Stored `false` needs its history event (D3); covered by the auto-merge tests.
         auto_merge: h.sets.2.then_some(true),
-        docs: s.docs.map(|d| {
-            let v: Vec<DocState> = d
-                .into_iter()
-                .map(|(g, cur, sub, ap, ch)| DocState {
-                    gate: pick(
-                        &[
-                            DocGate::Missing,
-                            DocGate::Draft,
-                            DocGate::PendingReview,
-                            DocGate::Approved,
-                            DocGate::ChangesRequested,
-                        ],
-                        g,
-                    ),
-                    current: cur.map(id5),
-                    submitted_at: sub,
-                    approval: ap.map(|(f, via, quote, at, hash)| Approval {
-                        by: pick(&[Approver::Human, Approver::Foreman, Approver::System], f),
-                        via: pick(
+        needs_qa: (!h.ty).then_some(h.sets.2),
+        spike: None,
+        docs: s
+            .docs
+            .map(|d| {
+                let v: Vec<DocState> = d
+                    .into_iter()
+                    .map(|(g, cur, sub, ap, ch)| DocState {
+                        gate: pick(
                             &[
-                                Via::Ui,
-                                Via::Cli,
-                                Via::Verbal,
-                                Via::AutoApprove,
-                                Via::Migrated,
+                                DocGate::Missing,
+                                DocGate::Draft,
+                                DocGate::PendingReview,
+                                DocGate::Approved,
+                                DocGate::ChangesRequested,
                             ],
-                            via,
+                            g,
                         ),
-                        quote,
-                        at,
-                        hash,
-                    }),
-                    changes_on: ch.map(id5),
-                })
-                .collect();
-            Box::new(<[DocState; 3]>::try_from(v).unwrap())
-        }),
+                        current: cur.map(id5),
+                        submitted_at: sub,
+                        approval: ap.map(|(f, via, quote, at, hash)| Approval {
+                            by: pick(&[Approver::Human, Approver::Foreman, Approver::System], f),
+                            via: pick(
+                                &[
+                                    Via::Ui,
+                                    Via::Cli,
+                                    Via::Verbal,
+                                    Via::AutoApprove,
+                                    Via::Migrated,
+                                ],
+                                via,
+                            ),
+                            quote,
+                            at,
+                            hash,
+                        }),
+                        changes_on: ch.map(id5),
+                        cases: g
+                            .is_multiple_of(2)
+                            .then(|| Box::new(["TC1".into(), "TC20".into()]) as Box<[_]>),
+                    })
+                    .collect();
+                let mut v = <[DocState; 4]>::try_from(v).unwrap();
+                // A Task stores its test-cases slot only (R3.1).
+                if !h.ty {
+                    for (k, d) in DocKind::ALL.into_iter().zip(&mut v) {
+                        if k != DocKind::TestCases {
+                            *d = DocState::default();
+                        }
+                    }
+                }
+                Box::new(v)
+            })
+            // Every Task loads with its slot (R3.1).
+            .or_else(|| (!h.ty).then(Box::default)),
         branch: h.branch,
         head: h.head,
         review: ReviewState {
@@ -862,6 +883,19 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                 cleanup_done,
                 checks: None,
                 run_url: None,
+                // P3 keys, seeded from the fields above so they are set and unset across cases.
+                verdict_head: merged,
+                merge_request: permission.map(|at| MergeRequest {
+                    by: ActorRef::Human,
+                    at,
+                }),
+                merge_refused: verdict_at.map(|at| {
+                    Box::new(MergeRefusal {
+                        at,
+                        head,
+                        message: "head moved".into(),
+                    })
+                }),
             },
         ),
         assignments: if n == 0 {
@@ -1086,7 +1120,7 @@ fn rsha(n: u8) -> GitSha {
 }
 
 fn doc(b: u8) -> DocKind {
-    DocKind::ALL[usize::from(b % 3)]
+    DocKind::ALL[usize::from(b % 4)]
 }
 
 fn new_att(b: u8) -> NewAttachment {
@@ -1189,7 +1223,7 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
             effort: [None, Some(Effort::Low), Some(Effort::High)][usize::from(p % 3)],
         },
         7 => C::EditType {
-            ty: [ItemType::OneOff, ItemType::Spec][usize::from(p % 2)],
+            ty: [ItemType::Task, ItemType::Spec][usize::from(p % 2)],
         },
         8 => C::AddDependency {
             target: id(1 + p % 8),
@@ -1224,6 +1258,9 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
         16 => C::UploadDoc {
             doc: doc(p),
             file: new_att(q),
+            cases: r
+                .is_multiple_of(2)
+                .then(|| Box::new(["TC1".into()]) as Box<[_]>),
         },
         17 => C::SubmitDoc {
             doc: doc_in(p, &[DocGate::Draft, DocGate::ChangesRequested]),
@@ -1279,17 +1316,14 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
             verdict: [Verdict::Pass, Verdict::ChangesRequested][usize::from(q % 2)],
             findings: None,
         },
-        30 => C::RecordQaCases {
+        30 => C::UploadDoc {
+            doc: DocKind::TestCases,
             file: new_att(p),
-            paths: if q.is_multiple_of(2) {
-                Box::new([case()])
-            } else {
-                Box::new([])
-            },
+            cases: Some(Box::new(["TC1".into(), "TC2".into()])),
         },
-        31 => C::RecordCaseReview {
-            report: new_att(p),
-            verdict: [Verdict::Pass, Verdict::ChangesRequested][usize::from(q % 2)],
+        31 => C::UploadDoc {
+            doc: DocKind::TestCases,
+            file: new_att(p),
             cases: None,
         },
         32 => C::RecordRun {
@@ -1498,7 +1532,7 @@ proptest! {
     ) {
         let s = Scratch::new();
         let (dir, staging) = (s.root.join("it"), s.root.join("staging"));
-        let ty = if spec { ItemType::Spec } else { ItemType::OneOff };
+        let ty = if spec { ItemType::Spec } else { ItemType::Task };
         let b = VecBoard::default();
         let mk = |st, who: &Actor| {
             let mut c = create_args(ty, st);
@@ -1666,9 +1700,9 @@ fn sealed_not_converted_one_off_converted() {
     for (n, (ty, st, event)) in [
         (ItemType::Spec, Status::Done, false),
         (ItemType::Spec, Status::Abandoned, false),
-        (ItemType::OneOff, Status::Done, false),
+        (ItemType::Task, Status::Done, false),
         (ItemType::Spec, Status::InProgress, true),
-        (ItemType::OneOff, Status::InProgress, true),
+        (ItemType::Task, Status::InProgress, true),
     ]
     .into_iter()
     .enumerate()
@@ -1683,7 +1717,7 @@ fn sealed_not_converted_one_off_converted() {
         .into_iter()
         .enumerate()
     {
-        let legacy = auto_merge_fixture(ItemType::OneOff, st, Some(false), false);
+        let legacy = auto_merge_fixture(ItemType::Task, st, Some(false), false);
         let (dir, _) = saved(&s, &format!("o{n}"), &legacy);
         let (got, _) = load(&dir);
         assert_eq!(got.auto_merge, None, "{st:?}");
@@ -1741,8 +1775,8 @@ fn resolved_identical_before_and_after_conversion() {
         (ItemType::Spec, Status::InProgress),
         (ItemType::Spec, Status::Pr),
         (ItemType::Spec, Status::Done),
-        (ItemType::OneOff, Status::InProgress),
-        (ItemType::OneOff, Status::Done),
+        (ItemType::Task, Status::InProgress),
+        (ItemType::Task, Status::Done),
     ] {
         for (stored, event) in [(true, false), (true, true), (false, false), (false, true)] {
             // A legacy One-Off `false` without an event now resolves to the default (R9.6, intended).
@@ -1813,7 +1847,7 @@ fn approve_fixture(ty: ItemType, status: Status, own: Option<DocSet>, backing: B
             at,
             key,
             Op::Type {
-                from: ItemType::OneOff,
+                from: ItemType::Task,
                 to: ItemType::Spec,
                 docs: None,
             },
@@ -1864,7 +1898,7 @@ fn auto_approve_states_byte_stable() {
         (Some(DocSet::NONE), Backing::None, Some("autoApprove: []\n")),
         (one, Backing::None, Some("autoApprove: [design]\n")),
         (
-            Some(DocSet::ALL),
+            Some(DocSet::LEGACY_ALL),
             Backing::Human,
             Some("autoApprove: [requirements, design, tasks]\n"),
         ),
@@ -1891,12 +1925,58 @@ fn auto_approve_states_byte_stable() {
 fn legacy_all_three_without_event_loads_unset() {
     let s = Scratch::new();
     for (n, st) in NON_TERMINAL.into_iter().enumerate() {
-        let legacy = approve_fixture(ItemType::Spec, st, Some(DocSet::ALL), Backing::None);
+        let legacy = approve_fixture(ItemType::Spec, st, Some(DocSet::LEGACY_ALL), Backing::None);
         let (dir, md) = saved(&s, &format!("l{n}"), &legacy);
         assert!(md.contains("autoApprove: [requirements, design, tasks]\n"));
         let (got, _) = load(&dir);
         assert_eq!(got.auto_approve, None, "{st:?}");
         assert_eq!(got.history, legacy.history, "no conversion event");
+    }
+}
+
+/// R3.1: a Task stored with no docs (a migrated One-Off) loads with an empty test-cases slot,
+/// and saving it again writes the same bytes; a non-default slot is written.
+#[test]
+fn task_without_docs_loads_empty_slot() {
+    let s = Scratch::new();
+    let mut legacy = rules::fixture(ItemType::Task, Status::InProgress);
+    legacy.docs = None;
+    let (dir, _) = saved(&s, "t", &legacy);
+    let state = fs::read_to_string(dir.join("state.json")).unwrap();
+    assert!(!state.contains("\"docs\""), "{state}");
+    let (got, mut lp) = load(&dir);
+    assert_eq!(got.docs, Some(Box::default()));
+    resave_is_noop(&dir, &got, &mut lp, &s.root.join("staging"), Millis(2));
+    let tc = rules::fixture(ItemType::Task, Status::InProgress);
+    let (dir, _) = saved(&s, "u", &tc);
+    assert!(
+        fs::read_to_string(dir.join("state.json"))
+            .unwrap()
+            .contains("\"docs\"")
+    );
+    assert_eq!(load(&dir).0.docs, tc.docs);
+}
+
+/// R3.6: a non-terminal Task storing `[]` with no backing event (P1's create) loads unset; a
+/// human `[]` with its event stays own.
+#[test]
+fn task_empty_own_without_event_loads_unset() {
+    let s = Scratch::new();
+    for (n, (backing, want)) in [(Backing::None, None), (Backing::Human, Some(DocSet::NONE))]
+        .into_iter()
+        .enumerate()
+    {
+        let item = approve_fixture(
+            ItemType::Task,
+            Status::InProgress,
+            Some(DocSet::NONE),
+            backing,
+        );
+        let (dir, md) = saved(&s, &format!("k{n}"), &item);
+        assert!(md.contains("autoApprove: []\n"), "{md}");
+        let (got, _) = load(&dir);
+        assert_eq!(got.auto_approve, want, "{backing:?}");
+        assert_eq!(got.history, item.history, "{backing:?}");
     }
 }
 
@@ -1908,8 +1988,8 @@ fn legacy_retype_event_does_not_back() {
     for (n, (backing, want)) in [
         (Backing::Retype, None),
         (Backing::HumanThenRetype, None),
-        (Backing::RetypeThenHuman, Some(DocSet::ALL)),
-        (Backing::Human, Some(DocSet::ALL)),
+        (Backing::RetypeThenHuman, Some(DocSet::LEGACY_ALL)),
+        (Backing::Human, Some(DocSet::LEGACY_ALL)),
     ]
     .into_iter()
     .enumerate()
@@ -1917,7 +1997,7 @@ fn legacy_retype_event_does_not_back() {
         let item = approve_fixture(
             ItemType::Spec,
             Status::Specifying,
-            Some(DocSet::ALL),
+            Some(DocSet::LEGACY_ALL),
             backing,
         );
         let (dir, _) = saved(&s, &format!("t{n}"), &item);
@@ -1934,7 +2014,7 @@ fn legacy_event_to_must_be_all_three() {
     let s = Scratch::new();
     for (n, (to, want)) in [
         (Some(DocSet::NONE), None),
-        (Some(DocSet::ALL), Some(DocSet::ALL)),
+        (Some(DocSet::LEGACY_ALL), Some(DocSet::LEGACY_ALL)),
     ]
     .into_iter()
     .enumerate()
@@ -1942,7 +2022,7 @@ fn legacy_event_to_must_be_all_three() {
         let mut item = approve_fixture(
             ItemType::Spec,
             Status::InProgress,
-            Some(DocSet::ALL),
+            Some(DocSet::LEGACY_ALL),
             Backing::Human,
         );
         push(
@@ -1950,7 +2030,7 @@ fn legacy_event_to_must_be_all_three() {
             8,
             "approve-2",
             Op::AutoApprove {
-                from: Some(DocSet::ALL),
+                from: Some(DocSet::LEGACY_ALL),
                 to,
             },
         );
@@ -1972,7 +2052,7 @@ fn legacy_approve_rule_idempotent() {
     let legacy = approve_fixture(
         ItemType::Spec,
         Status::InProgress,
-        Some(DocSet::ALL),
+        Some(DocSet::LEGACY_ALL),
         Backing::None,
     );
     let (dir, _) = saved(&s, "it", &legacy);
@@ -1994,29 +2074,23 @@ fn sealed_and_terminal_not_converted() {
         (
             ItemType::Spec,
             Status::Done,
-            Some(DocSet::ALL),
+            Some(DocSet::LEGACY_ALL),
             Backing::None,
         ),
         (
             ItemType::Spec,
             Status::Abandoned,
-            Some(DocSet::ALL),
+            Some(DocSet::LEGACY_ALL),
             Backing::None,
         ),
         (
             ItemType::Spec,
             Status::Done,
-            Some(DocSet::ALL),
+            Some(DocSet::LEGACY_ALL),
             Backing::Retype,
         ),
         (
-            ItemType::OneOff,
-            Status::InProgress,
-            Some(DocSet::NONE),
-            Backing::None,
-        ),
-        (
-            ItemType::OneOff,
+            ItemType::Task,
             Status::Done,
             Some(DocSet::NONE),
             Backing::None,
@@ -2031,7 +2105,7 @@ fn sealed_and_terminal_not_converted() {
         (
             ItemType::Spec,
             Status::InProgress,
-            Some(DocSet::ALL),
+            Some(DocSet::LEGACY_ALL),
             Backing::Human,
         ),
     ]
@@ -2046,7 +2120,7 @@ fn sealed_and_terminal_not_converted() {
     }
     let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/item-sealed");
     let (sealed, _) = load(&golden);
-    assert_eq!(sealed.auto_approve, Some(DocSet::ALL));
+    assert_eq!(sealed.auto_approve, Some(DocSet::LEGACY_ALL));
 }
 
 /// R9.1: the first save after conversion writes the decided form; later loads agree.
@@ -2056,7 +2130,7 @@ fn legacy_approve_decided_once() {
     let staging = s.root.join("staging");
     for (n, (backing, want, line)) in [
         (Backing::None, None, false),
-        (Backing::Human, Some(DocSet::ALL), true),
+        (Backing::Human, Some(DocSet::LEGACY_ALL), true),
     ]
     .into_iter()
     .enumerate()
@@ -2064,7 +2138,7 @@ fn legacy_approve_decided_once() {
         let legacy = approve_fixture(
             ItemType::Spec,
             Status::InProgress,
-            Some(DocSet::ALL),
+            Some(DocSet::LEGACY_ALL),
             backing,
         );
         let (dir, _) = saved(&s, &format!("d{n}"), &legacy);
@@ -2105,12 +2179,12 @@ fn approve_resolved_identical_before_and_after_conversion() {
         (ItemType::Spec, Status::Pr),
         (ItemType::Spec, Status::Done),
         (ItemType::Spec, Status::Abandoned),
-        (ItemType::OneOff, Status::InProgress),
-        (ItemType::OneOff, Status::Done),
+        (ItemType::Task, Status::InProgress),
+        (ItemType::Task, Status::Done),
     ] {
-        for stored in [DocSet::ALL, DocSet::NONE, one] {
+        for stored in [DocSet::LEGACY_ALL, DocSet::NONE, one] {
             // Today's daemon stores `[]` on every One-Off (create, SpecOnly, EditType reset).
-            if ty == ItemType::OneOff && stored != DocSet::NONE {
+            if ty == ItemType::Task && stored != DocSet::NONE {
                 continue;
             }
             for backing in [
@@ -2124,9 +2198,18 @@ fn approve_resolved_identical_before_and_after_conversion() {
                 n += 1;
                 let (dir, _) = saved(&s, &format!("r{n}"), &legacy);
                 let (got, _) = load(&dir);
+                // A never-set legacy item follows the default, which now holds test cases too.
+                let want = if got.auto_approve.is_none() {
+                    match ty {
+                        ItemType::Task => DocSet::NONE.with(DocKind::TestCases),
+                        _ => DocSet::ALL,
+                    }
+                } else {
+                    stored
+                };
                 assert_eq!(
                     got.auto_approve_resolved(true),
-                    stored,
+                    want,
                     "{ty:?} {st:?} {stored:?} {backing:?}"
                 );
             }
@@ -2140,7 +2223,7 @@ fn approve_resolved_identical_before_and_after_conversion() {
                 .with(DocKind::Requirements)
                 .with(DocKind::Tasks),
         ),
-        ("item-sealed", DocSet::ALL),
+        ("item-sealed", DocSet::LEGACY_ALL),
     ] {
         let (got, _) = load(&golden.join(name));
         assert_eq!(got.auto_approve_resolved(true), stored, "{name}");
@@ -2153,7 +2236,12 @@ fn approve_resolved_identical_before_and_after_conversion() {
 fn older_daemon_all_three_loads_unset() {
     let s = Scratch::new();
     for (n, backing) in [Backing::None, Backing::Retype].into_iter().enumerate() {
-        let mut older = approve_fixture(ItemType::Spec, Status::Draft, Some(DocSet::ALL), backing);
+        let mut older = approve_fixture(
+            ItemType::Spec,
+            Status::Draft,
+            Some(DocSet::LEGACY_ALL),
+            backing,
+        );
         let created = Op::Created {
             status: Status::Draft,
             quote: None,
@@ -2187,9 +2275,12 @@ fn older_daemon_all_three_loads_unset() {
 #[test]
 fn qa_run_case_names_round_trip() {
     let s = Scratch::new();
-    let mut item = rules::fixture(ItemType::OneOff, Status::Qa);
+    let mut item = rules::fixture(ItemType::Task, Status::Qa);
     item.qa.phase = QaPhase::Execution;
     item.qa.case_author = None;
+    // R5.3: the run names every approved test-cases id once.
+    item.docs.as_mut().unwrap()[DocKind::TestCases as usize].cases =
+        Some(Box::new(["TC1".into(), "TC2".into()]));
     let cases =
         [("TC1", CaseOutcome::Pass), ("TC2", CaseOutcome::Blocked)].map(|(c, o)| CaseResult {
             case: c.into(),

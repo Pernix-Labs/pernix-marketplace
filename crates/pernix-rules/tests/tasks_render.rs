@@ -40,6 +40,7 @@ fn ctx(standards: Option<&str>) -> Ctx<'_> {
         requirements: Some(AttachmentId::from_raw([9, 9, 9, 9, 1])),
         design: Some(AttachmentId::from_raw([9, 9, 9, 9, 2])),
         standards,
+        all_tasks: None,
     }
 }
 
@@ -152,22 +153,23 @@ fn phase_specs_golden() {
     for (phase, goal) in [
         (Phase::Requirements, Some("Add the thing.\nKeep it small.")),
         (Phase::Design, None),
+        (Phase::TestCases, None),
         (Phase::Dag, None),
         (Phase::Closeout, Some("Close it.")),
     ] {
         let standards = (phase == Phase::Closeout).then_some(STANDARDS);
-        let s = render(|o| phase_spec(phase, dir, goal, standards, o));
+        let s = render(|o| phase_spec(phase, dir, None, goal, standards, o));
         golden(&format!("phase-{}", phase.as_str()), &s);
         assert!(s.contains("Never run pernix doc commands: the coordinator uploads and submits."));
         assert_eq!(Phase::parse(phase.as_str()), Some(phase));
     }
-    let dag = render(|o| phase_spec(Phase::Dag, dir, None, None, o));
+    let dag = render(|o| phase_spec(Phase::Dag, dir, None, None, None, o));
     assert!(dag.contains(
         "MUST pass before pending-review flip: pernix spec validate docs/specs/2026-01-01-example/tasks.md"
     ));
     assert!(dag.contains("Agent: any | <agent>[:<model-id>[:<effort>]]"));
     assert!(!dag.contains(".sh"), "no plugin script paths (DV8)");
-    let close = render(|o| phase_spec(Phase::Closeout, dir, None, None, o));
+    let close = render(|o| phase_spec(Phase::Closeout, dir, None, None, None, o));
     assert!(close.contains("\n1. docs/architecture/") && close.contains("\n3. Stale sweep"));
     assert!(!close.contains("Rules: write ONLY"));
 }
@@ -200,4 +202,60 @@ fn deterministic_and_pinned_version() {
         block,
         "- [ ] 2.1 Parser: tokens and lines\n  - Deps: 1\n  - Files: src/parse.rs, tests/parse.rs\n  - Agent: claude:opus-5.5:high\n  - Purpose: line-based parser, borrowed input.\n  - Tests: `parse_ok`, `parse_err`.\n      indented detail kept verbatim\n  - Verify: standard\n"
     );
+}
+
+const ALL_PLAN: &str = "\
+---
+status: approved
+---
+# Tasks
+
+## All tasks
+
+- Gate: `cargo test -p x` green.
+### Env
+- Scratch HOME only.
+
+- [ ] 1 Base
+  - Files: src/base.rs
+  - Verify: run the gate
+";
+
+#[test]
+fn all_tasks_golden() {
+    let p = parse(ALL_PLAN);
+    let all = p.all_tasks.unwrap();
+    let t = &p.tasks[0];
+    let c = Ctx {
+        all_tasks: Some(all),
+        ..ctx(Some(STANDARDS))
+    };
+    let fold = "\nALL TASKS (spec-wide, binding):\n- Gate: `cargo test -p x` green.\n### Env\n- Scratch HOME only.\n\nSTANDARDS";
+    let imp = render(|o| impl_spec(t, &c, o));
+    golden("impl-all-tasks", &imp);
+    assert!(imp.contains(&format!("  - Verify: run the gate\n{fold}")));
+    let ver = render(|o| verify_spec(t, &c, &sha(), None, o).unwrap());
+    golden("verify-all-tasks", &ver);
+    assert!(ver.contains(fold));
+    let rew = render(|o| rework_spec(t, &c, 1, "1. fix it", o));
+    golden("rework-all-tasks", &rew);
+    assert!(rew.contains(fold) && rew.ends_with("1. fix it\n"));
+    // Blank or absent adds nothing.
+    let none = render(|o| impl_spec(t, &ctx(Some(STANDARDS)), o));
+    let blank = Ctx {
+        all_tasks: Some(" \n"),
+        ..ctx(Some(STANDARDS))
+    };
+    assert_eq!(none, render(|o| impl_spec(t, &blank, o)));
+    assert!(!none.contains("ALL TASKS"));
+}
+
+#[test]
+fn phase_spec_templates() {
+    let dir = "docs/specs/2026-01-01-example";
+    let tpl = "/skills/pernix-coordinator/templates";
+    let s = render(|o| phase_spec(Phase::Requirements, dir, Some(tpl), None, None, o));
+    golden("phase-requirements-templates", &s);
+    assert!(s.contains(&format!("Templates: {tpl}. Frontmatter")));
+    assert!(!s.contains("docs/specs/_templates/"));
 }

@@ -156,7 +156,7 @@ fn worker_start_argv_from_matrix() {
     let prompt = std::fs::read_to_string(orca.parent().unwrap().join("fake-orca.spec")).unwrap();
     assert!(
         prompt.starts_with(&format!(
-            "You are the coordinator (assignee) of Pernix One-Off item {id}: Argv check\n"
+            "You are the coordinator (assignee) of Pernix Task item {id}: Argv check\n"
         )),
         "{prompt}"
     );
@@ -566,28 +566,31 @@ fn unconfirmed_states_recorded_with_warning() {
 
 /// R4.4 (D2, probe d): a caller in a child worktree of the item's repo; `--repo` is the
 /// registered root, never the worktree path.
+/// Orca rows: `main` the repo's main worktree on `main`, the foreman in `<main>-child`.
+fn child_prep(d: &Daemon, main: &Path) {
+    use serde_json::json;
+    let child = format!("{}-child", main.display());
+    let p = d.fixtures.join("worktree.ps.json");
+    let mut ps: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+    let row = |path: &str, is_main: bool| {
+        json!({"worktreeId": format!("r1::{path}"), "repoId": "r1", "path": path,
+                   "branch": "refs/heads/main", "isMainWorktree": is_main, "agents": []})
+    };
+    ps["worktrees"] = json!([row(main.to_str().unwrap(), true), row(&child, false)]);
+    std::fs::write(&p, ps.to_string()).unwrap();
+    let p = d.fixtures.join("terminal.list.json");
+    let mut t: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+    for r in t["terminals"].as_array_mut().unwrap() {
+        if r["handle"] == handle(FM).as_str() {
+            r["worktreeId"] = json!(format!("r1::{child}"));
+        }
+    }
+    std::fs::write(&p, t.to_string()).unwrap();
+}
+
 #[test]
 fn repo_is_registered_root_from_worktree() {
-    let (d, fakes, orca, main) = start_world_with("start-repo-root", |d, main| {
-        use serde_json::json;
-        let child = format!("{}-child", main.display());
-        let p = d.fixtures.join("worktree.ps.json");
-        let mut ps: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
-        let row = |path: &str, is_main: bool| {
-            json!({"worktreeId": format!("r1::{path}"), "repoId": "r1", "path": path,
-                   "branch": "refs/heads/main", "isMainWorktree": is_main, "agents": []})
-        };
-        ps["worktrees"] = json!([row(main.to_str().unwrap(), true), row(&child, false)]);
-        std::fs::write(&p, ps.to_string()).unwrap();
-        let p = d.fixtures.join("terminal.list.json");
-        let mut t: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
-        for r in t["terminals"].as_array_mut().unwrap() {
-            if r["handle"] == handle(FM).as_str() {
-                r["worktreeId"] = json!(format!("r1::{child}"));
-            }
-        }
-        std::fs::write(&p, t.to_string()).unwrap();
-    });
+    let (d, fakes, orca, main) = start_world_with("start-repo-root", child_prep);
     let child = format!("{}-child", main.display());
     let id = planned(&d, &fakes, "Root");
     let argv = worker_argv(&id, "Root", &main, 1).replace(
@@ -611,6 +614,63 @@ fn repo_is_registered_root_from_worktree() {
         "{got}"
     );
     assert!(!got.contains(&child), "worktree path sent: {got}");
+}
+
+/// R2-3 (assignee-start R4.4): the start fetches origin and bases the child worktree on
+/// `origin/main`, not the repo checkout's stale local `main`.
+#[test]
+fn new_child_base_is_fetched_remote_head() {
+    let (d, fakes, orca, main) = start_world_with("start-remote-base", child_prep);
+    // Someone else pushes to origin/main; the checkout's local main is now behind.
+    let bare = d.scratch.root.join("remote.git");
+    let other = d.scratch.root.join("other");
+    let (src, dst) = (bare.to_str().unwrap(), other.to_str().unwrap());
+    d.scratch.ok(&d.scratch.root, &["clone", "-q", src, dst]);
+    let who = ["-c", "user.name=o", "-c", "user.email=o@example.invalid"];
+    let commit = ["commit", "-q", "--allow-empty", "-m", "ahead"];
+    d.scratch.ok(&other, &[&who[..], &commit[..]].concat());
+    d.scratch.ok(&other, &["push", "-q", "origin", "main"]);
+    let head = d.scratch.ok(&other, &["rev-parse", "HEAD"]);
+    // An unpushed local commit on main: left out of the base, with a warning (review F5).
+    // Its own message: same parent, author and second would give the remote commit's SHA.
+    let local = ["commit", "-q", "--allow-empty", "-m", "local only"];
+    d.scratch.ok(&main, &[&who[..], &local[..]].concat());
+    let child = format!("{}-child", main.display());
+    let id = planned(&d, &fakes, "Fresh");
+    let argv = worker_argv(&id, "Fresh", &main, 1).replace(
+        "--worktree new-top-level",
+        "--worktree new-child --base-branch origin/main",
+    );
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let mut env = fm_env(&d, Some(&orca));
+    for (k, v) in &mut env {
+        if *k == "ORCA_WORKTREE_ID" {
+            *v = format!("r1::{child}");
+        }
+    }
+    let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .find(|p| {
+            p.join(format!("git{}", std::env::consts::EXE_SUFFIX))
+                .is_file()
+        })
+        .expect("git on the test PATH");
+    let path = std::env::join_paths([fakes.clone(), git]).unwrap();
+    env.push(("PATH", path.to_str().unwrap().to_owned()));
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 0, "{err}");
+    let starts = orca_starts(&orca);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    assert!(
+        starts[0].0.contains("--base-branch origin/main "),
+        "{}",
+        starts[0].0
+    );
+    let fetched = d.scratch.ok(&main, &["rev-parse", "origin/main"]);
+    assert_eq!(fetched, head);
+    assert!(
+        err.contains("local main has 1 commit(s) not on origin/main: the worktree starts at origin/main without them"),
+        "{err}"
+    );
 }
 
 fn orca_log(orca: &Path) -> String {

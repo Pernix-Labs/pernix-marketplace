@@ -20,8 +20,8 @@ fn config() -> ProptestConfig {
     }
 }
 
-/// 43 `CommandKind` variants (indices 0..=42) plus 3 extra `Move` slots.
-const KINDS: u8 = 50;
+/// `VARIANTS` `CommandKind` variants (indices 0..=50) plus 2 extra `Move` slots.
+const KINDS: u8 = 53;
 
 fn text(b: u8) -> Box<str> {
     ["", "x", "because", "a longer reason text"][usize::from(b % 4)].into()
@@ -50,7 +50,7 @@ fn verdict(b: u8) -> Verdict {
 }
 
 fn doc(b: u8) -> DocKind {
-    DocKind::ALL[usize::from(b % 3)]
+    DocKind::ALL[usize::from(b % 4)]
 }
 
 fn until(b: u8) -> Until {
@@ -97,7 +97,7 @@ fn new_post(b: u8) -> NewPost {
 
 fn case(b: u8) -> CaseResult {
     CaseResult {
-        case: "docs/test-cases/feature/a.md".into(),
+        case: "TC1".into(),
         outcome: match b % 4 {
             0 => CaseOutcome::Pass,
             1 => CaseOutcome::Fail(FailClass::Code),
@@ -180,7 +180,7 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
             ][usize::from(p % 4)],
         },
         7 => C::EditType {
-            ty: [ItemType::OneOff, ItemType::Spec][usize::from(p % 2)],
+            ty: [ItemType::Task, ItemType::Spec][usize::from(p % 2)],
         },
         8 => C::AddDependency {
             target: item_id(p),
@@ -229,6 +229,7 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         16 => C::UploadDoc {
             doc: doc(p),
             file: new_att(q),
+            cases: r.is_multiple_of(2).then(|| Box::from([Box::from("TC1")])),
         },
         17 => C::SubmitDoc {
             doc: doc_in(p, &[DocGate::Draft, DocGate::ChangesRequested]),
@@ -284,20 +285,7 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
             verdict: verdict(q),
             findings: None,
         },
-        30 => C::RecordQaCases {
-            file: new_att(p),
-            paths: if q.is_multiple_of(2) {
-                Box::new(["docs/test-cases/feature/a.md".into()])
-            } else {
-                Box::new([])
-            },
-        },
-        31 => C::RecordCaseReview {
-            report: new_att(p),
-            verdict: verdict(q),
-            cases: None,
-        },
-        32 => C::RecordRun {
+        30 => C::RecordRun {
             report: new_att(p),
             head: item
                 .head
@@ -305,29 +293,29 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
                 .unwrap_or_else(|| sha(q % 4)),
             cases: Box::new([case(r)]),
         },
-        33 => C::WaiveCase {
+        31 => C::WaiveCase {
             run: u16::from(p) % u16::try_from(item.qa.runs.len().max(1)).unwrap(),
-            case: "docs/test-cases/feature/a.md".into(),
+            case: "TC1".into(),
             waiver: Waiver {
                 reason: text(q),
                 follow_up: item_id(r),
             },
         },
-        34 => C::RecordCi {
+        32 => C::RecordCi {
             head: pr_head(p),
             ci: [Ci::Pending, Ci::Green, Ci::Red(RedCause::Own)][usize::from(q % 3)],
             checks: None,
             run_url: None,
         },
-        35 => C::RecordConflict {
+        33 => C::RecordConflict {
             conflict: p.is_multiple_of(2),
         },
-        36 => C::RecordMerged { sha: pr_head(p) },
-        37 => C::RecordVerdict {
+        34 => C::RecordMerged { sha: pr_head(p) },
+        35 => C::RecordVerdict {
             verdict: [PrVerdict::Pending, PrVerdict::Changes, PrVerdict::Approved]
                 [usize::from(p % 3)],
         },
-        38 => C::RecordCleanup {
+        36 => C::RecordCleanup {
             fates: (0..p % 3)
                 .map(|i| {
                     if i == q % 2 {
@@ -338,7 +326,7 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
                 })
                 .collect(),
         },
-        39 => C::EndAssignment {
+        37 => C::EndAssignment {
             reason: [
                 EndReason::Done,
                 EndReason::Dropped,
@@ -347,18 +335,18 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
             ][usize::from(p % 4)],
             cause: opt_text(q),
         },
-        40 => C::Pause {
+        38 => C::Pause {
             sha: p.is_multiple_of(2).then(|| sha(q % 4)),
             note: opt_text(r),
         },
-        41 => C::Resume,
-        42 => C::RecordRuling { quote: text(p) },
-        43 => C::RequestStart,
-        44 => C::CancelStartRequest {
+        39 => C::Resume,
+        40 => C::RecordRuling { quote: text(p) },
+        41 => C::RequestStart,
+        42 => C::CancelStartRequest {
             reason: opt_text(p),
         },
         // A dispatch not yet on the item (odd `q`), else a reused one.
-        45 => C::Restart(RestartArgs {
+        43 => C::Restart(RestartArgs {
             cause: text(p),
             start: AssignmentStart {
                 dispatch: pernix_model::text::parse_dispatch_id(&format!(
@@ -374,7 +362,7 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
             },
         }),
         // A dispatch not yet on the item (odd `q`), else a reused one.
-        46 => C::RecordDispatch(AssignmentStart {
+        44 => C::RecordDispatch(AssignmentStart {
             dispatch: pernix_model::text::parse_dispatch_id(&format!(
                 "ctx_{:012}",
                 if q % 2 == 1 {
@@ -386,8 +374,20 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
             .unwrap(),
             ..start_args_agent()
         }),
-        47 => C::RecordPr {
+        45 => C::RecordPr {
             number: u32::from(p),
+        },
+        46 => C::RequestMerge,
+        47 => C::RecordMergeRefused {
+            head: pr_head(p),
+            message: text(q),
+        },
+        48 => C::DeclareQa {
+            needs: p.is_multiple_of(2),
+        },
+        49 => C::RecordSpikeReport { report: new_att(p) },
+        50 => C::AcceptSpike {
+            no_follow_up: opt_text(q),
         },
         // Weight moves up: most interesting state changes are moves.
         _ => C::Move(MoveArgs {
@@ -401,7 +401,11 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
 }
 
 fn arb_ty() -> impl Strategy<Value = ItemType> {
-    prop_oneof![Just(ItemType::OneOff), Just(ItemType::Spec)]
+    prop_oneof![
+        Just(ItemType::Task),
+        Just(ItemType::Spec),
+        Just(ItemType::Spike)
+    ]
 }
 
 /// Variant index, field bytes, actor index, and whether to bias toward a permitted actor.
@@ -425,7 +429,7 @@ fn actor(ix: usize) -> Actor {
 }
 
 fn is_move(ix: u8) -> bool {
-    matches!(ix % KINDS, 0 | 48..)
+    matches!(ix % KINDS, 0 | 53..)
 }
 
 /// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
@@ -530,20 +534,20 @@ const START: [Status; 13] = {
 };
 
 /// Entity seeds, each a step biased to a permitted actor: a markdown attachment, a note
-/// on it, a thread, a Requirements doc upload and submit (Spec only), a pause, QA cases,
-/// a dependency on item 2 until merge, merge permission (unmerged PR only) and a passing
-/// case review (QA only).
+/// on it, a thread, a Requirements doc upload and submit (Spec only), a pause, a QA run with
+/// a code FAIL on the head (QA only), a dependency on item 2 until merge, merge permission
+/// (unmerged PR only) and a test-cases upload left in draft (Spec only).
 const SEED: [Step; 10] = [
     (15, [1, 0, 0, 0], 0, true),
     (19, [0, 1, 1, 1], 0, true),
     (23, [1, 1, 1, 1], 0, true),
     (16, [0, 1, 0, 0], 0, true),
     (17, [0, 0, 0, 0], 0, true),
-    (40, [0, 1, 1, 0], 0, true),
-    (30, [1, 0, 0, 0], 0, true),
+    (38, [0, 1, 1, 0], 0, true),
+    (30, [1, 1, 1, 0], 0, true),
     (8, [1, 2, 0, 0], 0, true),
     (13, [0, 0, 0, 0], 0, true),
-    (31, [1, 0, 0, 0], 0, true),
+    (16, [2, 1, 0, 0], 0, true),
 ];
 
 /// An item of `ty` at `start`, optionally with its stage pending (see below) or a start request, seeded with a
@@ -699,7 +703,7 @@ proptest! {
     fn p4_dependencies_stay_acyclic(edges in prop::collection::vec((1..=12u8, 1..=12u8, 0..3u8), 0..40)) {
         let mut items: Vec<Item> = (1..=12)
             .map(|n| {
-                let mut it = fixture(ItemType::OneOff, Status::Draft);
+                let mut it = fixture(ItemType::Task, Status::Draft);
                 it.id = id(n);
                 it
             })
@@ -752,7 +756,7 @@ proptest! {
 }
 
 /// Number of `CommandKind` variants; `variant` maps each to its index.
-const VARIANTS: usize = 48;
+const VARIANTS: usize = 51;
 
 /// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
 /// compile here until it gets an index (and `kind` must then generate it).
@@ -789,24 +793,27 @@ fn variant(k: &CommandKind) -> usize {
         C::RecordBranch { .. } => 27,
         C::RecordPush { .. } => 28,
         C::RecordReview { .. } => 29,
-        C::RecordQaCases { .. } => 30,
-        C::RecordCaseReview { .. } => 31,
-        C::RecordRun { .. } => 32,
-        C::WaiveCase { .. } => 33,
-        C::RecordCi { .. } => 34,
-        C::RecordConflict { .. } => 35,
-        C::RecordMerged { .. } => 36,
-        C::RecordVerdict { .. } => 37,
-        C::RecordCleanup { .. } => 38,
-        C::EndAssignment { .. } => 39,
-        C::Pause { .. } => 40,
-        C::Resume => 41,
-        C::RecordRuling { .. } => 42,
-        C::RequestStart => 43,
-        C::CancelStartRequest { .. } => 44,
-        C::Restart(_) => 45,
-        C::RecordDispatch(_) => 46,
-        C::RecordPr { .. } => 47,
+        C::RecordRun { .. } => 30,
+        C::WaiveCase { .. } => 31,
+        C::RecordCi { .. } => 32,
+        C::RecordConflict { .. } => 33,
+        C::RecordMerged { .. } => 34,
+        C::RecordVerdict { .. } => 35,
+        C::RecordCleanup { .. } => 36,
+        C::EndAssignment { .. } => 37,
+        C::Pause { .. } => 38,
+        C::Resume => 39,
+        C::RecordRuling { .. } => 40,
+        C::RequestStart => 41,
+        C::CancelStartRequest { .. } => 42,
+        C::Restart(_) => 43,
+        C::RecordDispatch(_) => 44,
+        C::RecordPr { .. } => 45,
+        C::RequestMerge => 46,
+        C::RecordMergeRefused { .. } => 47,
+        C::DeclareQa { .. } => 48,
+        C::RecordSpikeReport { .. } => 49,
+        C::AcceptSpike { .. } => 50,
         // Not generated until spec-engine task 2 gives `Dag` its rules.
         C::Dag(_) => VARIANTS,
     }
@@ -824,7 +831,7 @@ fn every_kind_is_accepted() {
     // (accepted, tried) per variant index.
     let tally = RefCell::new([(0u32, 0u32); VARIANTS]);
     let strategy = (arb_item(), arb_steps(16));
-    // Twice the P3 cases: rare kinds (review, case review, waiver) stay covered as kinds grow.
+    // Twice the P3 cases: rare kinds (review, QA run, waiver) stay covered as kinds grow.
     let cfg = ProptestConfig {
         cases: 2 * config().cases,
         ..config()

@@ -21,6 +21,7 @@ export const FAILED = "Couldn't save. Try again.";
 type Own = DocKind[] | null;
 const ownOf = (v: ItemView): Own =>
   v.autoApproveSetting ? v.autoApproveSetting.own : v.autoApprove;
+const kindsOf = (v: ItemView): readonly DocKind[] => (v.type === "spec" ? KINDS : ["test-cases"]);
 const ordered = (on: Iterable<DocKind>) => {
   const s = new Set(on);
   return KINDS.filter((k) => s.has(k));
@@ -96,7 +97,7 @@ export function AutoApprove({
   // Menu re-runs its focus effect when onClose changes, so it gets one stable function.
   const close = useRef(() => onClose(changed(view, cur.current))).current;
   closer.current = mobile ? () => onClose(null) : close;
-  const docs = KINDS.map((k) => ({
+  const docs = kindsOf(view).map((k) => ({
     label: docLabel(k),
     checked: shown.has(k),
     keepOpen: true,
@@ -159,7 +160,7 @@ export function AutoApprove({
             onChange={(k) => put(k === "default" ? null : ordered(view.autoApprove))}
           />
         )}
-        {KINDS.map((k) => (
+        {kindsOf(view).map((k) => (
           <Checkbox key={k} label={docLabel(k)} checked={shown.has(k)} onChange={() => flip(k)} />
         ))}
       </div>

@@ -25,6 +25,8 @@ export function flagReasonText(
         : "In-progress item limit reached.";
     case "merge-permission":
       return "Waits for your merge permission.";
+    case "merge-refused":
+      return "GitHub refused the merge.";
     case "proposal":
       return "The foreman proposed it. Planned once you say go.";
     case "agent-blocked":
@@ -47,6 +49,10 @@ export function flagReasonText(
       return "This item's files no longer match its seal.";
     case "start-requested":
       return "Start requested";
+    case "pr-conflict":
+      return "The PR conflicts with its base.";
+    case "spike-review":
+      return "The Spike report waits for acceptance.";
     case "dag-cap": {
       const c = ctx.dag?.coords.filter((d) => d.escalatedAt !== null).map((d) => d.coord) ?? [];
       if (c.length === 0) return "A DAG task hit its rework cap.";

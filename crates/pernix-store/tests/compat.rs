@@ -191,7 +191,7 @@ fn new_keys_round_trip() {
         },
     ];
     let run_url = "https://github.com/o/r/actions/runs/7";
-    let mut it = rules::fixture(ItemType::OneOff, Status::Pr);
+    let mut it = rules::fixture(ItemType::Task, Status::Pr);
     let pr = it.pr.as_mut().unwrap();
     pr.checks = Some(checks.clone().into_boxed_slice());
     pr.run_url = Some(run_url.into());
@@ -332,7 +332,7 @@ fn request_key_absent_and_round_trip() {
     let s = Scratch::new();
     let main = s.repo("r");
     let mut repo = open(&s, &main);
-    let mut it = rules::fixture(ItemType::OneOff, Status::Planned);
+    let mut it = rules::fixture(ItemType::Task, Status::Planned);
     repo.create(&it, Millis(10)).unwrap();
     let dir = repo.item_dir(it.id).unwrap();
     let state = fs::read_to_string(dir.join("state.json")).unwrap();
@@ -419,7 +419,7 @@ fn old_effort_values_round_trip_byte_identical() {
     let mut buf = Vec::new();
     for (n, v) in ["low", "medium", "high", "xhigh"].into_iter().enumerate() {
         let e = Effort::parse(v).unwrap();
-        let mut it = rules::fixture(ItemType::OneOff, Status::Planned);
+        let mut it = rules::fixture(ItemType::Task, Status::Planned);
         it.id = Id::from_raw([0x3f, 0x9a, 0x02, 0xc2, n as u8]);
         it.effort = Some(e);
         it.history.append(

@@ -96,10 +96,6 @@ export function actionText(a: Action): string {
       return "record a push";
     case "record-review":
       return "record a review";
-    case "record-qa-cases":
-      return "record QA cases";
-    case "record-case-review":
-      return "review QA cases";
     case "record-run":
       return "record a QA run";
     case "waive-case":
@@ -148,6 +144,16 @@ export function actionText(a: Action): string {
       return "record a dispatch";
     case "record-pr":
       return "record the PR";
+    case "request-merge":
+      return "request the merge";
+    case "record-merge-refused":
+      return "record a refused merge";
+    case "declare-qa":
+      return "declare QA";
+    case "record-spike-report":
+      return "record the Spike report";
+    case "accept-spike":
+      return "accept the Spike report";
     default:
       return assertNever(a, "do that");
   }
@@ -167,8 +173,6 @@ export function textFieldLabel(f: TextField): string {
       return "Branch";
     case "worktree-path":
       return "Worktree path";
-    case "qa-case-path":
-      return "QA case path";
     case "file-name":
       return "File name";
     case "handle":
@@ -224,6 +228,8 @@ export function fieldLabel(f: Field): string {
       return "Dependencies";
     case "auto-merge":
       return "Auto Merge";
+    case "needs-qa":
+      return "QA";
     default:
       return assertNever(f, "This field");
   }
@@ -323,6 +329,10 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return "That QA case doesn't exist.";
       case "case-passed":
         return "That case already passed.";
+      case "qa-by-declaration":
+        return "A Task's QA follows its declaration, and a Task can't skip every stage. Use a Spike.";
+      case "no-test-cases":
+        return "This item has no test cases: its QA is skipped or not declared.";
       default:
         return assertNever(e, fallback);
     }
@@ -415,8 +425,15 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
     return `${docLabel(doc)} is ${gateLabel(gate).toLowerCase()}.`;
   }
   if ("spec-only" in e) return `Only Spec items can ${actionText(e["spec-only"].action)}.`;
+  if ("task-only" in e) return `Only Task items can ${actionText(e["task-only"].action)}.`;
   if ("duplicate-dispatch" in e)
     return `Dispatch ${e["duplicate-dispatch"].dispatch} is already recorded.`;
+  if ("cases-invalid" in e)
+    return `Test cases break the case grammar at line ${e["cases-invalid"].line}.`;
+  if ("case-mismatch" in e)
+    return `${e["case-mismatch"].case} is unknown, repeated or missing in this run.`;
+  if ("doc-not-allowed" in e)
+    return `${docLabel(e["doc-not-allowed"].doc)} does not apply to this item type.`;
   if ("dag" in e) return fallback;
   return assertNever(e, fallback);
 }
@@ -491,8 +508,6 @@ export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
       return "The assignment is still open.";
     case "assignment-not-done":
       return "The assignment did not end as done.";
-    case "stages-not-skipped":
-      return "Only when Code Review, QA and PR are skipped.";
     case "superseded-by-invalid":
       return "The superseding item is not valid.";
     case "pr-ref-missing":
@@ -505,6 +520,18 @@ export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
       return "The PR is not approved.";
     case "merge-permission-missing":
       return "Needs your merge permission.";
+    case "verdict-stale":
+      return "The PR verdict is for an older head.";
+    case "merge-not-requested":
+      return "No merge requested yet.";
+    case "qa-undeclared":
+      return "Declare QA first: Needs QA or No QA.";
+    case "spike-report-missing":
+      return "No Spike report yet.";
+    case "spike-not-accepted":
+      return "The Spike report is not accepted yet.";
+    case "follow-up-missing":
+      return "Needs a follow-up item, or a reason for none.";
     default:
       return assertNever(f, "Not allowed");
   }

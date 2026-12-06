@@ -9,7 +9,7 @@ use crate::events::group;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Derived {
-    pub gates: Option<[DocGate; 3]>,
+    pub gates: Option<[DocGate; 4]>,
     pub flags: FlagSet,
     /// `flags` under the other Auto Merge default, on a Spec without its own value only: a
     /// default change swaps the two, no item read (review F3).

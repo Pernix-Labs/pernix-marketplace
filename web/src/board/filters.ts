@@ -23,7 +23,7 @@ export const EMPTY: Filters = {
 
 const KEY = "pernix.board.filters";
 /** Every ItemType, in menu order; `satisfies` fails `tsc` on a new type. */
-export const TYPES = Object.keys({ spec: 0, "one-off": 1 } satisfies Record<
+export const TYPES = Object.keys({ spec: 0, task: 1, spike: 2 } satisfies Record<
   ItemType,
   number
 >) as ItemType[];

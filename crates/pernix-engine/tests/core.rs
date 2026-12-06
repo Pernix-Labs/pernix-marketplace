@@ -153,6 +153,7 @@ fn agent(h: &str) -> Actor {
 fn new_item(ty: ItemType, title: &str) -> CreateItem {
     CreateItem {
         ty,
+        needs_qa: None,
         status: Status::Draft,
         title: title.into(),
         description: "Body".into(),
@@ -258,7 +259,7 @@ fn apply_save_then_events_in_order() {
     let env = Env::new();
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
-    let (id, a) = create(&mut core, "c1", new_item(ItemType::OneOff, "First"));
+    let (id, a) = create(&mut core, "c1", new_item(ItemType::Task, "First"));
     assert_eq!(a["replayed"], false);
     assert_eq!(kinds(&a), ["created"]);
     assert_eq!(a["events"][0]["pos"], 1);
@@ -335,8 +336,8 @@ fn dependency_summary_names_target_and_until() {
     let env = Env::new();
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
-    let (x, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Dep"));
-    let (y, _) = create(&mut core, "c2", new_item(ItemType::OneOff, "Waits"));
+    let (x, _) = create(&mut core, "c1", new_item(ItemType::Task, "Dep"));
+    let (y, _) = create(&mut core, "c2", new_item(ItemType::Task, "Waits"));
     let add = CommandKind::AddDependency {
         target: x,
         until: Until::Merge,
@@ -359,7 +360,7 @@ fn rejected_and_unknown_leave_state_unchanged() {
     let env = Env::new();
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
-    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Keep"));
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::Task, "Keep"));
     let before = board(&core);
     let e = human(&mut core, id, "t1", title("")).unwrap_err();
     assert!(matches!(e, CoreError::Rule(_)), "{e:?}");
@@ -368,7 +369,7 @@ fn rejected_and_unknown_leave_state_unchanged() {
     let ghost = ItemId::from_raw([9; 5]);
     let e = human(&mut core, ghost, "t2", title("x")).unwrap_err();
     assert!(matches!(e, CoreError::NotFound(i) if i == ghost));
-    let mut c = new_item(ItemType::OneOff, "Elsewhere");
+    let mut c = new_item(ItemType::Task, "Elsewhere");
     c.repo = parse_repo_key("other").unwrap();
     let e = core
         .create(
@@ -390,7 +391,7 @@ fn save_failure_publishes_nothing() {
     let env = Env::new();
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
-    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Keep"));
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::Task, "Keep"));
     let dir = core.slots()[0].repo.as_ref().unwrap().item_dir(id).unwrap();
     let set = |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode));
     set(0o500).unwrap();
@@ -410,19 +411,19 @@ fn id_collision_retries_then_fails() {
     let mut core = env.core(&main, "data", "alice");
     let x = [1, 2, 3, 4, 5];
     env.ent.script.lock().unwrap().push_back(x);
-    let (a, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "A"));
+    let (a, _) = create(&mut core, "c1", new_item(ItemType::Task, "A"));
     assert_eq!(a, ItemId::from_raw(x));
     env.ent
         .script
         .lock()
         .unwrap()
         .extend([x, x, [6, 7, 8, 9, 10]]);
-    let (b, _) = create(&mut core, "c2", new_item(ItemType::OneOff, "B"));
+    let (b, _) = create(&mut core, "c2", new_item(ItemType::Task, "B"));
     assert_eq!(b, ItemId::from_raw([6, 7, 8, 9, 10]));
     env.ent.script.lock().unwrap().extend([x; 4]);
     let e = core
         .create(
-            new_item(ItemType::OneOff, "C"),
+            new_item(ItemType::Task, "C"),
             key("c3"),
             &Actor::Human,
             Channel::Ui,
@@ -442,11 +443,11 @@ fn create_replays_after_restart() {
     let env = Env::new();
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
-    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Once"));
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::Task, "Once"));
     drop(core);
     let mut core = env.core(&main, "data", "alice");
     assert_eq!(core.slots()[0].repo.as_ref().unwrap().login(), "alice");
-    let (again, a) = create(&mut core, "c1", new_item(ItemType::OneOff, "Once"));
+    let (again, a) = create(&mut core, "c1", new_item(ItemType::Task, "Once"));
     assert_eq!(again, id);
     assert_eq!(a["replayed"], true);
     assert_eq!(kinds(&a), ["created"]);
@@ -454,7 +455,7 @@ fn create_replays_after_restart() {
     assert_eq!(log_len(&core), 0);
     let e = core
         .create(
-            new_item(ItemType::OneOff, "Other"),
+            new_item(ItemType::Task, "Other"),
             key("c1"),
             &Actor::Human,
             Channel::Ui,
@@ -490,7 +491,7 @@ fn push_success_keeps_a_fetch_failure() {
         .ok(&main, &["remote", "add", "origin", bare.to_str().unwrap()]);
     let mut core = env.core(&main, "data", "alice");
     assert!(core.set_push(REPO, true).unwrap());
-    create(&mut core, "c1", new_item(ItemType::OneOff, "Once"));
+    create(&mut core, "c1", new_item(ItemType::Task, "Once"));
     let now = env.clock.now();
     core.commit_due(now, true);
     let (fetch, fk) = core.fetch_job(0).unwrap();
@@ -525,7 +526,7 @@ fn merge_arrived_events_once_per_identity() {
     let mut a = env.core(&ma, "data-a", "alice");
     let mut b = env.core(&mb, "data-b", "bob");
     assert!(a.set_push(REPO, true).unwrap());
-    let (id, _) = create(&mut a, "c1", new_item(ItemType::OneOff, "Shared"));
+    let (id, _) = create(&mut a, "c1", new_item(ItemType::Task, "Shared"));
     human(&mut a, id, "t1", title("Shared 2")).unwrap();
 
     let got = sync(&env, &mut a, &mut b);
@@ -560,8 +561,8 @@ fn merged_status_change_refreshes_dependents() {
     let mut a = env.core(&ma, "data-a", "alice");
     let mut b = env.core(&mb, "data-b", "bob");
     assert!(a.set_push(REPO, true).unwrap());
-    let (x, _) = create(&mut a, "c1", new_item(ItemType::OneOff, "Dep"));
-    let (y, _) = create(&mut a, "c2", new_item(ItemType::OneOff, "Waits"));
+    let (x, _) = create(&mut a, "c1", new_item(ItemType::Task, "Dep"));
+    let (y, _) = create(&mut a, "c2", new_item(ItemType::Task, "Waits"));
     let dep = CommandKind::AddDependency {
         target: x,
         until: Until::Start,
@@ -599,6 +600,7 @@ fn merged_deleted_draft_events_reach_author_only() {
     let (id, _) = create(&mut a, "c1", new_item(ItemType::Spec, "Spec"));
     let file = staged_md(&mut a, id, "requirements.md", "l1\nl2\n");
     let up = CommandKind::UploadDoc {
+        cases: None,
         doc: DocKind::Requirements,
         file,
     };
@@ -644,6 +646,48 @@ fn merged_deleted_draft_events_reach_author_only() {
     assert_eq!(note_evs, [&author, &author, &author], "{got:?}");
 }
 
+/// R5.1, R7.1: a test-cases upload carries the ids parsed from the staged bytes; bad grammar
+/// is refused with its line before the rules run, a client value is overwritten, a replay
+/// after the bytes were taken still replays, and a new key on missing bytes is refused.
+#[test]
+fn test_cases_upload_parses_staged_ids() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let mut c = new_item(ItemType::Task, "QA task");
+    c.needs_qa = Some(true);
+    let (id, _) = create(&mut core, "c1", c);
+    let up = |file, cases: Option<&[&str]>| CommandKind::UploadDoc {
+        doc: DocKind::TestCases,
+        file,
+        cases: cases.map(|c| c.iter().map(|x| Box::from(*x)).collect()),
+    };
+    let bad = staged_md(
+        &mut core,
+        id,
+        "test-cases.md",
+        "# T\n\n### TC1 One\nno covers\n",
+    );
+    let e = human(&mut core, id, "u1", up(bad, Some(&["TC1"]))).unwrap_err();
+    assert!(
+        matches!(e, CoreError::Rule(RuleError::CasesInvalid { line: 3 })),
+        "{e:?}"
+    );
+    let text = "### TC1 One\nCovers: R1.1\n\n### TC2 Two\nCovers: R1.2-R1.3\n";
+    let good = staged_md(&mut core, id, "test-cases.md", text);
+    let cmd = up(good, Some(&["TC9"]));
+    let v = human(&mut core, id, "u2", cmd.clone()).unwrap();
+    assert_eq!(
+        v["itemView"]["docs"][2]["cases"],
+        serde_json::json!(["TC1", "TC2"]),
+        "{v}"
+    );
+    human(&mut core, id, "u2", cmd.clone()).unwrap();
+    // The same taken bytes under a new key are the attachment refusal, not a grammar one.
+    let e = human(&mut core, id, "u3", cmd).unwrap_err();
+    assert!(matches!(e, CoreError::BadRequest("attachment")), "{e:?}");
+}
+
 #[test]
 fn approve_via_must_match_channel() {
     let env = Env::new();
@@ -653,6 +697,7 @@ fn approve_via_must_match_channel() {
     let file = staged_md(&mut core, id, "requirements.md", "l1\n");
     let hash = file.hash;
     let up = CommandKind::UploadDoc {
+        cases: None,
         doc: DocKind::Requirements,
         file,
     };
@@ -719,6 +764,7 @@ fn notes_and_request_changes() {
     let (id, _) = create(&mut core, "c1", new_item(ItemType::Spec, "Spec"));
     let file = staged_md(&mut core, id, "requirements.md", "l1\nl2\nl3\nl4\n");
     let up = CommandKind::UploadDoc {
+        cases: None,
         doc: DocKind::Requirements,
         file,
     };
@@ -853,6 +899,7 @@ fn notes_and_request_changes() {
     // New version: notes of the old version stay readable by its id (R10.5).
     let file = staged_md(&mut core, id, "requirements.md", "new\n");
     let up = CommandKind::UploadDoc {
+        cases: None,
         doc: DocKind::Requirements,
         file,
     };
@@ -902,7 +949,7 @@ fn post_images_and_files_share_one_list() {
     let env = Env::new();
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
-    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Pics"));
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::Task, "Pics"));
     let png = b"\x89PNG\r\n\x1a\n0000";
     let s = core.stage(id, png, &MediaType::Png).unwrap();
     let img = NewAttachment {
@@ -1006,7 +1053,7 @@ fn status_counts_commits_waiting_and_reads_fresh_ages() {
         u64::from(core.slots()[0].repo.as_ref().unwrap().ahead())
     );
     // Push off by default: commits still count as waiting (R15.1).
-    create(&mut core, "c1", new_item(ItemType::OneOff, "One"));
+    create(&mut core, "c1", new_item(ItemType::Task, "One"));
     env.tick();
     core.commit_due(env.clock.now(), true);
     assert!(core.push_job(0).is_none());
@@ -1026,6 +1073,7 @@ fn item_history_hides_other_authors_drafts() {
     let (id, _) = create(&mut core, "c1", new_item(ItemType::Spec, "Spec"));
     let file = staged_md(&mut core, id, "requirements.md", "l1\nl2\n");
     let up = CommandKind::UploadDoc {
+        cases: None,
         doc: DocKind::Requirements,
         file,
     };
@@ -1083,6 +1131,7 @@ fn sent_note_keeps_its_draft_edits_private() {
     let (id, _) = create(&mut core, "c1", new_item(ItemType::Spec, "Spec"));
     let file = staged_md(&mut core, id, "requirements.md", "l1\nl2\n");
     let up = CommandKind::UploadDoc {
+        cases: None,
         doc: DocKind::Requirements,
         file,
     };
@@ -1115,7 +1164,7 @@ fn attachment_must_match_its_staged_upload() {
     let env = Env::new();
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
-    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Att"));
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::Task, "Att"));
     let bin = MediaType::Other("application/octet-stream".into());
     let s = core.stage(id, b"<svg/>", &bin).unwrap();
     let add = |media, size, lines| {
@@ -1158,7 +1207,7 @@ fn set_logins_keeps_staged_uploads() {
     let env = Env::new();
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
-    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Up"));
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::Task, "Up"));
     let file = staged_md(&mut core, id, "a.md", "a\n");
     core.set_logins(&["bob".into()]).unwrap();
     human(&mut core, id, "a1", CommandKind::AddAttachment(file)).unwrap();
@@ -1246,7 +1295,7 @@ fn seeded_remote(env: &Env) -> PathBuf {
     env.s.ok(&seed, &["push", "-q", "origin", "main"]);
     let mut core = env.core(&seed, "seed-data", "alice");
     assert!(core.set_push(REPO, true).unwrap());
-    create(&mut core, "s1", new_item(ItemType::OneOff, "Seeded"));
+    create(&mut core, "s1", new_item(ItemType::Task, "Seeded"));
     let now = env.clock.now();
     core.commit_due(now, true);
     let (job, key) = core.push_job(0).unwrap();
@@ -1353,7 +1402,7 @@ fn pending_slot_queues_once_and_refuses_writes() {
     assert!(core.first_jobs().is_empty(), "single flight");
     let e = core
         .create(
-            new_item(ItemType::OneOff, "Early"),
+            new_item(ItemType::Task, "Early"),
             key("c1"),
             &Actor::Human,
             Channel::Ui,
@@ -1385,7 +1434,7 @@ fn failed_first_fetch_opens_fetch_failing() {
         s.state
     );
     assert!(!s.flight.fetch);
-    create(&mut core, "c1", new_item(ItemType::OneOff, "Offline"));
+    create(&mut core, "c1", new_item(ItemType::Task, "Offline"));
 }
 
 /// R4.4: a failed first fetch whose finish also fails is `unreadable` and reports both errors.
@@ -1430,7 +1479,7 @@ fn rescan_keeps_seals_verified() {
     let env = Env::new();
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
-    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Gone"));
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::Task, "Gone"));
     let abandon = CommandKind::Move(MoveArgs {
         to: Status::Abandoned,
         reason: Some("not needed".into()),
@@ -1581,7 +1630,7 @@ fn bind_login_rescans_when_the_machine_write_fails() {
     let env = Env::new();
     let main = env.s.repo("r");
     let mut first = env.core(&main, "data1", "alice");
-    create(&mut first, "c1", new_item(ItemType::OneOff, "Kept"));
+    create(&mut first, "c1", new_item(ItemType::Task, "Kept"));
     drop(first);
     // Unreadable at open, so `bind_login` reopens the slot.
     let away = env.s.root.join("away");
@@ -1610,8 +1659,8 @@ fn restore_refreshes_dependents() {
     let env = Env::new();
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
-    let (x, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Dep"));
-    let (y, _) = create(&mut core, "c2", new_item(ItemType::OneOff, "Waits"));
+    let (x, _) = create(&mut core, "c1", new_item(ItemType::Task, "Dep"));
+    let (y, _) = create(&mut core, "c2", new_item(ItemType::Task, "Waits"));
     let dep = CommandKind::AddDependency {
         target: x,
         until: Until::Start,
@@ -1665,7 +1714,10 @@ fn ci_core(env: &Env, gh: &Arc<Scripted>) -> (Core, ItemId) {
     if core.slots()[0].state == RepoState::NeedsLogin {
         core.bind_login(REPO, "alice", None).unwrap();
     }
-    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "CI"));
+    // QA is skipped by declaration, so `set-skips` below leaves the Qa bit as it is (R4.4).
+    let mut c = new_item(ItemType::Task, "CI");
+    c.needs_qa = Some(false);
+    let (id, _) = create(&mut core, "c1", c);
     let h = "term_a1";
     let steps = [
         (
@@ -1860,7 +1912,9 @@ fn foreman(h: &str) -> Actor {
 
 /// A Planned one-off with a matrix agent and model.
 fn planned(core: &mut Core, k: &str) -> ItemId {
-    let (id, _) = create(core, k, new_item(ItemType::OneOff, "Lease"));
+    let mut c = new_item(ItemType::Task, "Lease");
+    c.needs_qa = Some(true);
+    let (id, _) = create(core, k, c);
     for (n, kind) in [
         serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         serde_json::json!({"kind": "move", "to": "planned", "reason": null, "quote": null, "supersededBy": null, "pr": null}),
@@ -2125,7 +2179,9 @@ fn pending_request_in_view_and_flags() {
 
 /// Planned item whose open record is held by `h` (dispatch `ctx`).
 fn held(core: &mut Core, k: &str, h: &str, ctx: &str) -> ItemId {
-    let (id, _) = create(core, k, new_item(ItemType::OneOff, "Held"));
+    let mut c = new_item(ItemType::Task, "Held");
+    c.needs_qa = Some(true);
+    let (id, _) = create(core, k, c);
     let steps = [
         serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         serde_json::json!({"kind": "move", "to": "planned", "reason": null, "quote": null, "supersededBy": null, "pr": null}),
@@ -2299,12 +2355,12 @@ fn repo_args_accept_a_unique_name() {
     assert_eq!(core.slot_ix("alpha"), Some(0));
     assert_eq!(core.slot_ix("dup"), None);
     // Create by name stores the id; a board filter by name finds it.
-    let mut c = new_item(ItemType::OneOff, "Named");
+    let mut c = new_item(ItemType::Task, "Named");
     c.repo = parse_repo_key("alpha").unwrap();
     let (id, _) = create(&mut core, "n1", c.clone());
     let (again, a) = create(&mut core, "n1", c);
     assert_eq!((again, a["replayed"].clone()), (id, Value::Bool(true)));
-    let mut ambiguous = new_item(ItemType::OneOff, "Dup");
+    let mut ambiguous = new_item(ItemType::Task, "Dup");
     ambiguous.repo = parse_repo_key("dup").unwrap();
     let mut out = Vec::new();
     let r = core.create(
@@ -2441,7 +2497,7 @@ fn auto_bind_holds_push_until_a_trigger() {
         );
     }
     assert!(core.slots()[0].repo.as_ref().unwrap().fetch_job().is_some());
-    let mut c = new_item(ItemType::OneOff, "First");
+    let mut c = new_item(ItemType::Task, "First");
     c.repo = parse_repo_key("created").unwrap();
     create(&mut core, "f1", c);
     assert!(push_ok(&core, 1));
@@ -2493,7 +2549,7 @@ fn create_replays_when_the_name_became_ambiguous() {
     let a = named_root(&env, "ra", "alpha", None);
     let mut core = Core::open(env.config(&data), std::slice::from_ref(&a), 7);
     core.bind_login("ra", "alice", None).unwrap();
-    let mut c = new_item(ItemType::OneOff, "Named");
+    let mut c = new_item(ItemType::Task, "Named");
     c.repo = parse_repo_key("alpha").unwrap();
     let (id, _) = create(&mut core, "n1", c.clone());
     let b = named_root(&env, "rb", "alpha", None);
@@ -2516,7 +2572,7 @@ fn first_item_pushes_only_to_an_origin_the_login_owns() {
     for (ix, id) in ["mine", "theirs"].iter().enumerate() {
         assert_eq!(core.slots()[ix].login(), Some("alice"), "{id}");
         assert!(!push_ok(&core, ix), "{id}: held");
-        let mut c = new_item(ItemType::OneOff, "First");
+        let mut c = new_item(ItemType::Task, "First");
         c.repo = parse_repo_key(id).unwrap();
         create(&mut core, &format!("first-{id}"), c);
         assert_eq!(git_cfg(&env, &roots[ix].path, "pernix.push"), "", "{id}");

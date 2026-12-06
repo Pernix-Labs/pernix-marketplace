@@ -9,8 +9,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use pernix_model::text::{
-    TextError, check_body, check_branch, check_file_name, check_qa_case_path, check_quote,
-    check_reason, check_title, check_worktree_path, parse_idem_key,
+    TextError, check_body, check_branch, check_file_name, check_quote, check_reason, check_title,
+    check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
     LoginRequest, LoginsRequest, MarkRead, PushPolicyRequest, RenderRequest, RepoRequest,
@@ -18,10 +18,9 @@ use pernix_model::wire::{
     StartReceipt,
 };
 use pernix_model::{
-    AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CaseReview, CommandKind,
-    ContentHash, CreateItem, DagCommand, DocKind, IdemKey, ItemId, MediaType, MoveArgs,
-    NewAttachment, NewPost, RestartArgs, Skips, StartArgs, StartAssignee, Status, TextField,
-    ThreadId, Verdict, Via, Waiver,
+    AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
+    CreateItem, DagCommand, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost,
+    RestartArgs, Skips, StartArgs, StartAssignee, Status, TextField, ThreadId, Via, Waiver,
 };
 use serde::Serialize;
 
@@ -86,6 +85,8 @@ pub enum Hole {
     Login,
     /// Array = every gh account login.
     Logins,
+    /// Number = index of the QA run whose report is this attachment, from the item read (PF24).
+    Run(AttachmentId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,9 +151,6 @@ pub struct Plan {
     pub browser: bool,
     /// Human formatter of the final response.
     pub shape: Shape,
-    /// `qa cases --path`: each path must be in the item's pushed head (PF10), checked after
-    /// the item read with `git cat-file` in the current directory.
-    pub cases_at_head: Box<[Box<str>]>,
 }
 
 impl Plan {
@@ -195,7 +193,6 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         output: None,
         browser: false,
         shape: Shape::Applied,
-        cases_at_head: Box::new([]),
     };
     match cmd {
         Cmd::Item(i) => item(&mut p, i, global)?,
@@ -211,6 +208,17 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
             p.steps.push(command(r.id, &kind, vec![fill]));
         }
         Cmd::Qa(q) => qa(&mut p, q)?,
+        Cmd::Spike(cli::Spike::Report(r)) => {
+            let (report, fill) = staged(&mut p, Ref::Id(r.id), &r.path, false, "/report")?;
+            let kind = CommandKind::RecordSpikeReport { report };
+            p.steps.push(command(r.id, &kind, vec![fill]));
+        }
+        Cmd::Spike(cli::Spike::Accept(a)) => {
+            let kind = CommandKind::AcceptSpike {
+                no_follow_up: opt("--no-follow-up", check_reason, a.no_follow_up.as_ref())?,
+            };
+            p.steps.push(command(a.id, &kind, vec![]));
+        }
         Cmd::Pr(pr) => pr_cmd(&mut p, pr),
         Cmd::Repo(r) => repo(&mut p, r)?,
         Cmd::Logins(cli::Logins::Set(s)) => {
@@ -660,6 +668,10 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
             };
             p.steps.push(command(s.id, &kind, vec![]));
         }
+        I::Qa(q) => {
+            let kind = CommandKind::DeclareQa { needs: q.needs };
+            p.steps.push(command(q.id, &kind, vec![]));
+        }
         I::AutoApprove(a) => {
             let kind = CommandKind::SetAutoApprove { set: a.docs };
             p.steps.push(command(a.id, &kind, vec![]));
@@ -802,6 +814,7 @@ fn create(p: &mut Plan, c: &cli::Create) -> Result<(), Usage> {
         deps: (!c.dep.is_empty()).then(|| c.dep.clone().into()),
         skips: (!c.skip.is_empty()).then(|| c.skip.iter().fold(Skips::NONE, |s, &x| s.with(x))),
         skips_reason: opt("--skip-reason", check_reason, c.skip_reason.as_ref())?,
+        needs_qa: c.qa,
     };
     let holes = c
         .description_file
@@ -1004,7 +1017,11 @@ fn doc(p: &mut Plan, d: &cli::Doc) -> Result<(), Usage> {
     match d {
         D::Upload(u) => {
             let (file, f) = staged(p, Ref::Id(u.id), &u.path, false, "/file")?;
-            let kind = CommandKind::UploadDoc { doc: u.doc, file };
+            let kind = CommandKind::UploadDoc {
+                doc: u.doc,
+                file,
+                cases: None,
+            };
             p.steps.push(command(u.id, &kind, vec![f]));
         }
         D::Submit(s) => {
@@ -1054,33 +1071,6 @@ fn doc(p: &mut Plan, d: &cli::Doc) -> Result<(), Usage> {
 fn qa(p: &mut Plan, q: &cli::Qa) -> Result<(), Usage> {
     use cli::Qa as Q;
     match q {
-        Q::Cases(c) => {
-            let paths: Box<[Box<str>]> = c
-                .paths
-                .iter()
-                .map(|s| check("--path", check_qa_case_path, s).map(Into::into))
-                .collect::<Result<_, _>>()?;
-            p.steps
-                .push(Step::Read(Route::new(forms::ITEM, Some(Ref::Id(c.id)))));
-            p.cases_at_head.clone_from(&paths);
-            let (file, f) = staged(p, Ref::Id(c.id), &c.path, false, "/file")?;
-            let kind = CommandKind::RecordQaCases { file, paths };
-            p.steps.push(command(c.id, &kind, vec![f]));
-        }
-        Q::CaseReview(r) => {
-            let cases = r
-                .cases
-                .iter()
-                .map(|c| case_review(c))
-                .collect::<Result<Box<[_]>, _>>()?;
-            let (report, f) = staged(p, Ref::Id(r.id), &r.path, false, "/report")?;
-            let kind = CommandKind::RecordCaseReview {
-                report,
-                verdict: r.verdict,
-                cases: (!cases.is_empty()).then_some(cases),
-            };
-            p.steps.push(command(r.id, &kind, vec![f]));
-        }
         Q::Run(r) => {
             let mut cases = r
                 .cases
@@ -1104,15 +1094,22 @@ fn qa(p: &mut Plan, q: &cli::Qa) -> Result<(), Usage> {
             p.steps.push(command(r.id, &kind, vec![f]));
         }
         Q::Waive(w) => {
+            let (run, holes) = match w.run {
+                cli::RunRef::Index(n) => (n, vec![]),
+                cli::RunRef::Attachment(a) => {
+                    p.steps.push(read_item(w.id));
+                    (0, vec![fill("/run", Hole::Run(a))])
+                }
+            };
             let kind = CommandKind::WaiveCase {
-                run: w.run,
+                run,
                 case: w.case.as_str().into(),
                 waiver: Waiver {
                     reason: check("--reason", check_reason, &w.reason)?.into(),
                     follow_up: w.follow_up,
                 },
             };
-            p.steps.push(command(w.id, &kind, vec![]));
+            p.steps.push(command(w.id, &kind, holes));
         }
     }
     Ok(())
@@ -1131,22 +1128,6 @@ fn case(s: &str) -> Result<CaseResult, Usage> {
         case: name.into(),
         outcome: cli::de::<CaseOutcome>(outcome).map_err(bad)?,
         waiver: None,
-    })
-}
-
-/// `PATH=VERDICT[:NOTE]`: split at the first `=`, verdict up to the first `:`; the server checks the note.
-fn case_review(s: &str) -> Result<CaseReview, Usage> {
-    let bad = |m: String| usage(format!("invalid value '{s}' for '--case': {m}"));
-    let (path, rest) = s
-        .split_once('=')
-        .ok_or_else(|| bad("expected PATH=VERDICT[:NOTE]".into()))?;
-    let (verdict, note) = rest
-        .split_once(':')
-        .map_or((rest, None), |(v, n)| (v, Some(n)));
-    Ok(CaseReview {
-        case: check("--case", check_qa_case_path, path)?.into(),
-        verdict: cli::de::<Verdict>(verdict).map_err(bad)?,
-        note: note.map(Into::into),
     })
 }
 
@@ -1181,6 +1162,17 @@ fn pr_cmd(p: &mut Plan, pr: &cli::Pr) {
         P::Conflict(t) => (t.id, CommandKind::RecordConflict { conflict: t.on }),
         P::Merged(s) => (s.id, CommandKind::RecordMerged { sha: s.sha }),
         P::Verdict(v) => (v.id, CommandKind::RecordVerdict { verdict: v.verdict }),
+        P::Merge(i) => {
+            p.shape = Shape::MergeRequested;
+            (i.id, CommandKind::RequestMerge)
+        }
+        P::MergeRefused(m) => (
+            m.id,
+            CommandKind::RecordMergeRefused {
+                head: m.head,
+                message: m.message.as_str().into(),
+            },
+        ),
     };
     p.steps.push(command(id, &kind, vec![]));
 }
@@ -1278,12 +1270,16 @@ mod tests {
                 vec![ID, "--agent", "claude", "--model", "none"]
             }
             (["item", "edit"], Some("effort")) => vec![ID, "--effort", "high"],
-            (["item", "edit"], Some("type")) => vec![ID, "--type", "one-off"],
+            (["item", "edit"], Some("type")) => vec![ID, "--type", "task"],
             (["item", "dep", _], _) => vec![ID, "it_abcdefabcd"],
             (["item", "skips"], _) => vec![ID, "--skip", "qa,pr", "--reason", "r"],
+            (["item", "qa"], _) => vec![ID, "yes"],
+            (["spike", "report"], _) => vec![ID, "r.md"],
+            (["spike", "accept"], _) => vec![ID, "--no-follow-up", "r"],
             (["item", "auto-approve"], _) => vec![ID, "design"],
             (["item", "auto-merge"], _) => vec![ID, "on"],
-            (["pr", "grant-merge" | "revoke-merge"], _) => vec![ID],
+            (["pr", "grant-merge" | "revoke-merge" | "merge"], _) => vec![ID],
+            (["pr", "merge-refused"], _) => vec![ID, "--head", SHA, "--message", "m"],
             (["item", "attach"], _) => vec![ID, "a.png"],
             (["doc", "upload"], _) => vec![ID, "design", "design.md"],
             (["doc", "submit"], _) => vec![ID, "tasks"],
@@ -1315,10 +1311,9 @@ mod tests {
                 "--agent",
                 "claude",
             ],
-            (["review", "record"] | ["qa", "case-review"], _) => {
+            (["review", "record"], _) => {
                 vec![ID, "r.md", "--verdict", "pass"]
             }
-            (["qa", "cases"], _) => vec![ID, "c.md", "--path", "docs/test-cases/feature/a.md"],
             (["qa", "run"], _) => vec![ID, "run.md", "--head", SHA, "--case", "a=pass"],
             (["qa", "waive"], _) => vec![
                 ID,
@@ -1448,7 +1443,7 @@ mod tests {
     #[test]
     fn create_deps_and_skips_reach_the_body() {
         use pernix_model::{NewDependency, Stage, Until};
-        let base = ["item", "create", "--type", "one-off", "--title", "T"];
+        let base = ["item", "create", "--type", "task", "--title", "T"];
         let mut a = base.to_vec();
         a.extend(["--project", "p", "--repo", "r", "--dep", ID, "--dep"]);
         let second = "it_3f9a01c2d4:merge";
@@ -1488,6 +1483,57 @@ mod tests {
             a.extend(bad);
             assert!(plan_of(&a, &Env::default()).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn types_qa_and_spike_forms() {
+        use pernix_model::ItemType;
+        let create = |ty: &str, extra: &[&str]| {
+            let mut a = vec!["item", "create", "--type", ty, "--title", "T"];
+            a.extend(["--project", "p", "--repo", "r"]);
+            a.extend(extra);
+            plan_of(&a, &Env::default())
+        };
+        for (ty, want) in [
+            ("spec", ItemType::Spec),
+            ("task", ItemType::Task),
+            ("spike", ItemType::Spike),
+        ] {
+            let p = create(ty, &[]).unwrap();
+            let c: CreateItem = serde_json::from_slice(&mutations(&p)[0].1.json).unwrap();
+            assert_eq!((c.ty, c.needs_qa), (want, None));
+        }
+        for (qa, want) in [("yes", true), ("no", false)] {
+            let p = create("task", &["--qa", qa]).unwrap();
+            let c: CreateItem = serde_json::from_slice(&mutations(&p)[0].1.json).unwrap();
+            assert_eq!(c.needs_qa, Some(want));
+        }
+        assert!(create("task", &["--qa", "maybe"]).is_err());
+        let e = create("one-off", &[]).unwrap_err();
+        assert!(e.0.contains("task") && e.0.contains("spike"), "{e:?}");
+        let e = plan_of(&["item", "edit", ID, "--type", "one-off"], &Env::default()).unwrap_err();
+        assert!(e.0.contains("one-off is now task or spike"), "{e:?}");
+
+        let cmd = |p: &Plan| -> CommandKind {
+            let b = &mutations(p).last().unwrap().1.json;
+            serde_json::from_slice::<CommandKind>(b).unwrap()
+        };
+        let p = ok(&["item", "qa", ID, "no"]);
+        assert_eq!(cmd(&p), CommandKind::DeclareQa { needs: false });
+        let p = ok(&["spike", "accept", ID]);
+        assert_eq!(cmd(&p), CommandKind::AcceptSpike { no_follow_up: None });
+        let p = ok(&["spike", "accept", ID, "--no-follow-up", "done"]);
+        assert_eq!(
+            cmd(&p),
+            CommandKind::AcceptSpike {
+                no_follow_up: Some("done".into())
+            }
+        );
+        // Same shape as `review record`: upload, then the command.
+        let p = ok(&["spike", "report", ID, "r.md"]);
+        assert_eq!(p.steps.len(), 2);
+        assert!(matches!(p.steps[0], Step::Upload { image: false, .. }));
+        assert!(matches!(cmd(&p), CommandKind::RecordSpikeReport { .. }));
     }
 
     #[test]
@@ -1581,7 +1627,6 @@ mod tests {
                 "--waive",
                 "b=it_0123456789:r",
             ],
-            &["qa", "cases", ID, "c.md", "--path", "../x"],
             &["thread", "open", ID],
             &["thread", "reply", ID, "it_0123456789", "--body", "x"],
             &["repo", "push", "r", "yes"],
@@ -1631,6 +1676,23 @@ mod tests {
         assert!(matches!(
             parse(argv(&["--key", &"k".repeat(33), "system"])),
             Err(Stop::Usage(_))
+        ));
+    }
+
+    /// p119 R5.7, R6: `qa cases` and `qa case-review` are unknown verbs; a `qa` plan is
+    /// HTTP steps only (no `git cat-file`).
+    #[test]
+    fn qa_plans_without_case_verbs_or_git() {
+        for verb in ["cases", "case-review"] {
+            assert!(
+                matches!(parse(argv(&["qa", verb, ID, "c.md"])), Err(Stop::Usage(_))),
+                "{verb}"
+            );
+        }
+        let p = ok(&["qa", "run", ID, "r.md", "--head", SHA, "--case", "TC1=pass"]);
+        assert!(matches!(
+            &p.steps[..],
+            [Step::Upload { .. }, Step::Mutate { .. }]
         ));
     }
 

@@ -58,6 +58,7 @@ fn doc(item: &mut Item, h: u8) -> AttachmentId {
         CommandKind::UploadDoc {
             doc: R,
             file: md(h),
+            cases: None,
         },
         &H,
     )

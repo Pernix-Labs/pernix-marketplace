@@ -13,7 +13,7 @@ import { useNow } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { toast } from "../ui/toasts";
-import { docState, recordText, shownHash } from "./model";
+import { docState, kindsOf, recordText, shownHash } from "./model";
 import {
   APPROVE,
   APPROVE_FAILED,
@@ -170,14 +170,16 @@ export function DocHead({
         <Banner tone="info" title={READ_ONLY} size={mobile ? "mobile" : "desktop"} />
       )}
       <nav class="px-docswitch" aria-label="Spec docs">
-        {KINDS.map((d, i) => (
+        {kindsOf(view).map((d) => (
           <Link
             key={d}
             href={`${base}/docs?doc=${d}`}
             class="px-docswitch__tab"
             aria-current={d === doc ? "page" : undefined}
           >
-            <span class={`px-pip px-pip--${view.docs?.[i].gate ?? "missing"}`}>{"RDT"[i]}</span>
+            <span class={`px-pip px-pip--${view.docs?.[KINDS.indexOf(d)].gate ?? "missing"}`}>
+              {"RDCT"[KINDS.indexOf(d)]}
+            </span>
             {docLabel(d)}
           </Link>
         ))}

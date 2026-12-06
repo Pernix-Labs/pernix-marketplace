@@ -410,7 +410,7 @@ fn spec_dir_long_heading_cut_to_title_limit() {
 fn queue_entry_type_from_vehicle() {
     let s = scratch("r51");
     let g = s.run(&outside());
-    assert_eq!(rec(&g, "plan:P2").ty, ItemType::OneOff);
+    assert_eq!(rec(&g, "plan:P2").ty, ItemType::Task);
     assert_eq!(rec(&g, "plan:P3").ty, ItemType::Spec);
     assert_eq!(&*rec(&g, "plan:P2").title, "Needs go work");
     assert_eq!(&*rec(&g, "plan:P2").origin, "plan.md:22");
@@ -558,7 +558,7 @@ fn candidates_one_off_drafts() {
     );
     assert!(
         c.iter()
-            .all(|i| i.ty == ItemType::OneOff && i.status == Status::Draft && !i.human_go)
+            .all(|i| i.ty == ItemType::Task && i.status == Status::Draft && !i.human_go)
     );
     assert_eq!(c[0].created, specs::day("2026-01-17"));
     assert_eq!(c[1].created, None);
@@ -602,7 +602,7 @@ fn human_owned_planned_for_human() {
     let h = h[0];
     assert_eq!(
         (h.ty, h.status, h.human_go, h.assignee),
-        (ItemType::OneOff, Status::Planned, true, Assignee::Human)
+        (ItemType::Task, Status::Planned, true, Assignee::Human)
     );
     assert_eq!(h.created, specs::day("2026-01-19"));
     assert_eq!(&*h.title, "Rotate the demo credentials.");
@@ -702,27 +702,27 @@ fn registry_only_status_from_last_row() {
     use MigrateOutcome as O;
     assert_eq!(
         st("task:task_1003"),
-        (ItemType::OneOff, Status::Done, Some(O::Report))
+        (ItemType::Task, Status::Done, Some(O::Report))
     );
     assert_eq!(
         st("task:task_1011"),
-        (ItemType::OneOff, Status::Done, Some(O::Merged))
+        (ItemType::Task, Status::Done, Some(O::Merged))
     );
     assert_eq!(
         st("task:task_1004"),
         (
-            ItemType::OneOff,
+            ItemType::Task,
             Status::Abandoned,
             Some(O::Superseded("task:task_1006".into()))
         )
     );
     assert_eq!(
         st("task:task_1006"),
-        (ItemType::OneOff, Status::Abandoned, Some(O::Dropped))
+        (ItemType::Task, Status::Abandoned, Some(O::Dropped))
     );
     assert_eq!(
         st("task:task_1007"),
-        (ItemType::OneOff, Status::Abandoned, Some(O::Dropped))
+        (ItemType::Task, Status::Abandoned, Some(O::Dropped))
     );
     let f = record(&g, "task:task_1009");
     assert_eq!(
@@ -927,7 +927,7 @@ fn report_text_line_shapes() {
             ItemLine {
                 id,
                 source: "plan:P3".into(),
-                ty: ItemType::OneOff,
+                ty: ItemType::Task,
                 status: Status::Planned,
                 result: MigrateStatus::Existing,
                 active: true,
@@ -935,7 +935,7 @@ fn report_text_line_shapes() {
             ItemLine {
                 id,
                 source: "task:task_1".into(),
-                ty: ItemType::OneOff,
+                ty: ItemType::Task,
                 status: Status::Abandoned,
                 result: MigrateStatus::Changed,
                 active: false,
@@ -963,8 +963,8 @@ fn report_text_line_shapes() {
         r.text(),
         format!(
             "{hex}  spec:2026-01-05-done-spec  spec  done  created\n\
-             {hex}  plan:P3  one-off  planned  existing  active\n\
-             {hex}  task:task_1  one-off  abandoned  changed\n\
+             {hex}  plan:P3  task  planned  existing  active\n\
+             {hex}  task:task_1  task  abandoned  changed\n\
              id collision: plan:P1 / task:task_9\n\
              skip  plan.md:7-10  section \"Pernix charter\" not migrated\n\
              skip  registry.md:21  malformed row\n\
@@ -974,7 +974,7 @@ fn report_text_line_shapes() {
         )
     );
     let j = r.json();
-    assert_eq!(j["items"][1]["type"], "one-off");
+    assert_eq!(j["items"][1]["type"], "task");
     assert_eq!(j["items"][1]["active"], true);
     assert_eq!(j["items"][0]["result"], "created");
     assert_eq!(j["collisions"][0]["b"], "task:task_9");

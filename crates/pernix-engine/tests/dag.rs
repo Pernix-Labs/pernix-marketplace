@@ -160,6 +160,7 @@ fn sha(n: u8) -> GitSha {
 fn new_item(ty: ItemType) -> CreateItem {
     CreateItem {
         ty,
+        needs_qa: (ty == ItemType::Task).then_some(true),
         status: Status::Draft,
         title: "Spec item".into(),
         description: "Body".into(),
@@ -232,7 +233,11 @@ fn upload(core: &mut Core, id: ItemId, k: &str, doc: DocKind, text: &str) -> Res
         core,
         id,
         &format!("{k}u"),
-        CommandKind::UploadDoc { doc, file },
+        CommandKind::UploadDoc {
+            doc,
+            file,
+            cases: None,
+        },
     )?;
     human(core, id, &format!("{k}s"), CommandKind::SubmitDoc { doc })?;
     let approve = CommandKind::ApproveDoc {
@@ -268,11 +273,15 @@ fn specifying(core: &mut Core, k: &str) -> ItemId {
     id
 }
 
+/// Test cases of the R7.1 grammar (R3.3: a Spec's fourth doc).
+const CASES: &str = "### TC1 One\nCovers: R1.1\n";
+
 /// A Spec item In Progress with every doc approved, Tasks = `tasks`.
 fn spec(core: &mut Core, k: &str, tasks: &str) -> ItemId {
     let id = specifying(core, k);
     upload(core, id, &format!("{k}r"), DocKind::Requirements, "# R\n").unwrap();
     upload(core, id, &format!("{k}d"), DocKind::Design, "# D\n").unwrap();
+    upload(core, id, &format!("{k}c"), DocKind::TestCases, CASES).unwrap();
     upload(core, id, &format!("{k}t"), DocKind::Tasks, tasks).unwrap();
     human(core, id, &format!("{k}i"), mv("in-progress")).unwrap();
     id
@@ -494,7 +503,7 @@ fn item_view_carries_dag() {
     mint(&mut core, id, "i1", impl_done("1", 1), task(50));
     check(&mut core, id, "i3", impl_done("3", 2), &as_()).unwrap();
     let v = item(&mut core, id);
-    let tasks_doc = &v["docs"][2]["current"];
+    let tasks_doc = &v["docs"][3]["current"];
     let d = &v["dag"];
     assert_eq!(d["from"], *tasks_doc);
     assert_eq!(
@@ -536,7 +545,7 @@ fn materialize_preconditions() {
     let mut out = Vec::new();
     let one = core
         .create(
-            new_item(ItemType::OneOff),
+            new_item(ItemType::Task),
             key("o1"),
             &Actor::Human,
             Channel::Ui,
@@ -598,6 +607,7 @@ fn materialize_preconditions() {
         CommandKind::UploadDoc {
             doc: DocKind::Tasks,
             file,
+            cases: None,
         },
     )
     .unwrap();
@@ -630,7 +640,7 @@ fn materialize_history_counts() {
         .unwrap();
     assert_eq!(
         ev["materialized"],
-        json!({"from": item(&mut core, id)["docs"][2]["current"], "created": 3, "replaced": 0,
+        json!({"from": item(&mut core, id)["docs"][3]["current"], "created": 3, "replaced": 0,
                "orphaned": 0, "unchanged": 0, "warned": 0})
     );
     // An unchanged rerun writes nothing.
@@ -1142,6 +1152,7 @@ fn submit_and_approve_check_tasks() {
         CommandKind::UploadDoc {
             doc: DocKind::Tasks,
             file,
+            cases: None,
         },
     )
     .unwrap();
@@ -1470,4 +1481,28 @@ fn event_text_over_cap_refused() {
     assert_eq!(after["history"], before["history"]);
     assert_eq!(after["dag"], before["dag"]);
     check(&mut core, id, "m2", mat(false), &fm()).unwrap();
+}
+
+/// R7.5: the approved Tasks' `## All tasks` section is folded into every task spec.
+#[test]
+fn all_tasks_folded() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main);
+    let fold = "\nALL TASKS (spec-wide, binding):\n- Gate: `cargo test` green.\n";
+    let id = spec(
+        &mut core,
+        "a",
+        &format!("## All tasks\n- Gate: `cargo test` green.\n\n{TASKS}"),
+    );
+    let plan = plan_of(&check(&mut core, id, "p", mat(true), &as_()).unwrap());
+    assert_eq!(plan.coords.len(), 3);
+    for pc in plan.coords.iter() {
+        assert!(pc.spec.contains(fold), "{}", pc.spec);
+    }
+    materialize(&mut core, id, "m");
+    let imp = core.dag_spec(id, c("1"), None).unwrap();
+    assert!(imp.contains(&format!("  Do a.\n{fold}")), "{imp}");
+    let ver = core.dag_spec(id, c("1"), Some((&sha(1), None))).unwrap();
+    assert!(ver.ends_with(&format!("  Do a.\n{fold}")), "{ver}");
 }

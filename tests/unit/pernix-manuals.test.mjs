@@ -21,13 +21,13 @@ const F = read(AGENTS[0])
 const C = read(`${TREES[0]}/SKILL.md`)
 const R = read(`${TREES[0]}/resume.md`)
 const MANUALS = { F, C, R }
-const MANUAL_FILES = [...AGENTS, ...TREES.flatMap((t) => readdirSync(join(REPO, t)).map((f) => `${t}/${f}`))]
+const MANUAL_FILES = [...AGENTS, ...TREES.flatMap((t) => readdirSync(join(REPO, t)).filter((f) => f !== 'templates').map((f) => `${t}/${f}`))]
 const MT = ['docs/test-cases/product/MT-MAN-1-claude.md', 'docs/test-cases/product/MT-MAN-2-opencode.md', 'docs/test-cases/product/MT-MAN-3-agy.md']
 const HELP = read('crates/pernix-cli/src/watch.rs').match(/pub const HELP: &str = "\\\n([\s\S]*?)\n";/)[1]
 
 const NEVER_LINE = '- Never start a Monitor or a background watch, and never stream the watch: only `pernix watch --drain` and `pernix watch --help` run; a stream blocks the turn and needs re-arming.'
 // DD7, Q7 ruled by the human (thread th_eca0a652d6).
-const MERGE_LINE = '- Merge permission: a pull request is ready only after the independent Code Review and your own requirement check, always; once ready, merge only when the item has `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`; otherwise record the verdict and leave the merge to the human.'
+const MERGE_LINE = '- Merge permission: approve a pull request only after the independent Code Review and your own requirement check, always. The daemon merges only with `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`, else after the human\'s grant.'
 // spec-workflow-orca 1.5.0 orca-spec-foreman.src.md, verbatim.
 const PRODUCT_CHANGE = [
   '- Product change: a new user-visible command, flag, page or output not in the approved requirements. Dropping or weakening an approved requirement or goal. Changing a standing human ruling. A new external dependency or service. Scope beyond the human\'s goal.',
@@ -37,6 +37,7 @@ const PRODUCT_CHANGE = [
 const ORCA_ALLOW = ['status', 'open', 'skills get', 'orchestration run-create', 'orchestration run-use', 'orchestration run-current', 'orchestration run-list',
   'orchestration check', 'orchestration inbox', 'orchestration ask', 'orchestration reply', 'orchestration send', 'orchestration task-create', 'orchestration task-list',
   'orchestration worker-start', 'orchestration worker-list', 'orchestration worker-show', 'orchestration worker-stop', 'terminal send', 'terminal list', 'repo add']
+// `pr merge` is named only in Never lines ('agents never run gh pr merge').
 const GH_ALLOW = ['pr view', 'pr diff', 'pr checks', 'pr merge', 'pr create']
 // R2.1.
 const R21 = /monitor|re-arm|rearm|arm a watch|arm the watch|run_in_background|persistent: true|inbox-watch|orca-inbox-tail|checkpoint|check --wait|bypasssandbox|waitmsbeforeasync/i
@@ -45,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '35c4f09689549e4b35b7281f1c048142291dfb922cebb1832710b8e7d548c640',
+  'src/pernix/skills/pernix/SKILL.src.md': '1486f92231fd67ffe9cbcf6d97049f15c096a5091ab97bf2750dc714d4439b1b',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -53,9 +54,9 @@ const M1_SHA = {
   'src/pernix/skills/pernix-review/SKILL.src.md': 'ec1efbb83c4b12880e5ac77f6cb70b3cabe2a5713591c6109211170ec2926d84',
   'src/pernix/hooks/hooks.src.yaml': 'b8dc3b4d7c79e8af97e5773c60e06dca2e20903c38d8606e0c67add854d6baed',
   'src/pernix/hooks/bin/bootstrap.sh': 'abfdfffef552a84bbdd6caaafe5923d24a60a5f9c28b26746eaa1b60569c83df',
-  'src/pernix/hooks/bin/no-hand-edits.sh': '47dd2202d10932efa037dd6455a676cefe4459c8abe0ffd7444758a7ce81ee76',
+  'src/pernix/hooks/bin/no-hand-edits.sh': 'b860a7e4ef012b2ea36ba1565a29f19612bb49c91839698b1bd377468f8374d2',
   'src/pernix/hooks/bin/pernix-bin.sh': 'afaeb080095d7c76556dc385349c7f4526b67d7b42378d576b544de2035afa70',
-  'src/pernix/bin/manifest.txt': 'eefac14fb9cbbab7e268f251891f6cea9f05bb55f51ba52c632cc0ef6bdb35d3',
+  'src/pernix/bin/manifest.txt': '874b8d6a632d58342362820f2bde3d0d2b58e2ba411ed1b1a98a8117edb10f97',
   'src/pernix/bin/pernix-bootstrap': '02f0af969fef0c85a5598f73083369374c1b5e3238e3f63e5b4abef8da66e7f4',
   'src/pernix/bin/pernix-bootstrap.ps1': '61abc67e86c0c3bd5824de10ff7e859b46c5b4c501300ba37657b5217840c2c7',
 }
@@ -97,12 +98,12 @@ const tree = (t) => readdirSync(join(REPO, t)).sort()
 test('manuals emitted for claude, opencode and agy', () => {
   for (const rel of AGENTS) assert.equal(body(read(rel)), body(F), rel)
   for (const t of TREES) {
-    assert.deepEqual(tree(t), ['SKILL.md', 'resume.md'], t)
+    assert.deepEqual(tree(t), ['SKILL.md', 'resume.md', 'templates'], t)
     assert.equal(body(read(`${t}/SKILL.md`)), body(C), t)
     assert.equal(read(`${t}/resume.md`), R, t)
   }
   assert.deepEqual(readdirSync(join(REPO, 'src/pernix/agents')).filter((f) => f.startsWith('pernix-foreman')), ['pernix-foreman.src.md'])
-  assert.deepEqual(readdirSync(join(REPO, 'src/pernix/skills/pernix-coordinator')).sort(), ['SKILL.src.md', 'resume.md'])
+  assert.deepEqual(readdirSync(join(REPO, 'src/pernix/skills/pernix-coordinator')).sort(), ['SKILL.src.md', 'resume.md', 'templates'])
 })
 
 test('build check clean', (t) => {
@@ -123,7 +124,7 @@ test('coordinator description names triggers and fits 1024', () => {
     const md = read(`${t}/SKILL.md`)
     const desc = fm(md, 'description')
     assert.ok(desc.length >= 1 && desc.length <= 1024, `${t} length ${desc.length}`)
-    has(desc, 'coordinator (assignee) of a Pernix Spec or One-Off item', 'starts "You are the coordinator (assignee) of Pernix"', 'requirements, design, tasks and implementation', 'a One-Off through its worker, review and QA')
+    has(desc, 'coordinator (assignee) of a Pernix Spec or Task item', 'starts "You are the coordinator (assignee) of Pernix"', 'requirements, design, tasks and implementation', 'a Task through its worker, review and QA')
     assert.equal(fm(md, 'name'), 'pernix-coordinator')
   }
 })
@@ -135,9 +136,9 @@ test('coordinator is model-invocable', () => {
   }
 })
 
-// Foreman only: 25 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57).
+// Foreman only: 26 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57; P119 Task and Spike, foreman msg_b24316cde4f2).
 test('each manual file at most 24000 bytes', () => {
-  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 25000 : 24000), `${rel} ${raw(rel).length} B`)
+  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 26000 : 24000), `${rel} ${raw(rel).length} B`)
 })
 
 test('reference files named from the skill body', () => {
@@ -301,6 +302,7 @@ const DUTIES = [
   { id: 'D17', files: ['F'], section: 'Gates', present: ['pernix doc approve <id> <doc> --via auto-approve'], absent: ['gate-create', 'gate-resolve', 'thread-gates.sh'] },
   { id: 'D17', files: ['C'], section: 'Spec phases', present: ['pernix doc submit <id> <doc>'], absent: ['gate-create', 'gate-resolve', 'thread-gates.sh'] },
   { id: 'D18', files: ['C'], section: 'Start', present: ['pernix item show <id> --json', 'assignment record'], absent: ['journal'] },
+  { id: 'P4', files: ['C'], section: 'Spec phases', present: ['--templates <skill dir>/templates', '`<skill dir>` is defined in `## Resume`.'] },
   { id: 'D19', files: ['C'], section: 'Spec phases', present: ['pernix spec render --phase', 'pernix spec validate', 'pernix spec materialize <id>'], absent: ['render-task-spec.sh', 'validate-dag.sh', 'materialize-dag.sh'] },
   { id: 'DD16', files: ['R'], section: 'Restart', present: ['orca orchestration run-list --json', 'first match in list order', 'orca orchestration send --type status'], absent: ['newest if several'] },
   { id: 'DD16', files: ['F'], section: 'First action', present: ['orca orchestration run-list --json', 'first match in list order'], absent: ['newest if several'] },
@@ -353,7 +355,7 @@ test('foreman state file is foreman.md only', () => {
   assert.ok(fmPaths.length >= 3)
   for (const p of fmPaths) assert.equal(p, '.pernix-foreman/foreman.md')
   const own = new Set(['SKILL.md', 'resume.md'])
-  const spec = /^(?:<dir>\/)?(?:requirements|design|tasks)\.md$/
+  const spec = /^(?:<dir>\/|templates\/)?(?:requirements|design|test-cases|tasks)\.md$/
   for (const [k, md] of Object.entries(MANUALS)) {
     for (const [q] of md.matchAll(/(?:<skill dir>\/)?[\w./<>-]*\.md\b/g)) {
       const p = q.replace(/^<skill dir>\//, '')
@@ -366,10 +368,11 @@ test('foreman state file is foreman.md only', () => {
 
 test('routing table', () => {
   const rows = section(F, 'Routing a request').split('\n').filter((l) => /^\| /.test(l)).slice(2)
-  assert.equal(rows.length, 5)
-  const vehicles = ['Breakdown first', 'Spec item, started with `pernix item start <id>`', 'One-Off item, started with `pernix item start <id>`', 'Draft item, start nothing', 'Answer from the board']
+  assert.equal(rows.length, 6)
+  const vehicles = ['Breakdown first', 'Spec item, started with `pernix item start <id>`', 'Task item, started with `pernix item start <id>`', 'Spike item, started with `pernix item start <id>`', 'Draft item, start nothing', 'Answer from the board']
   vehicles.forEach((v, i) => has(rows[i], v))
-  has(rows[4], '`pernix item list --json`', '`pernix item show <id> --json`', '`pernix spec status <id>`')
+  has(rows[3], 'Research, report only')
+  has(rows[5], '`pernix item list --json`', '`pernix item show <id> --json`', '`pernix spec status <id>`')
 })
 
 test('spec sizing and breakdown', () => {
@@ -386,7 +389,7 @@ test('human reached only on item threads', () => {
 })
 
 test('one topic per thread', () => {
-  has(section(F, 'Reaching the human'), 'One topic per thread', "read the item's threads (`pernix item show <id> --json`)", 'reply in an open thread on the same topic', 'a Draft One-Off', '`pernix item start <id> --human`', '`orca repo add`')
+  has(section(F, 'Reaching the human'), 'One topic per thread', "read the item's threads (`pernix item show <id> --json`)", 'reply in an open thread on the same topic', 'a Draft Task', '`pernix item start <id> --human`', '`orca repo add`')
 })
 
 test('background opener and needs-reply rule', () => {
@@ -431,7 +434,8 @@ test('foreman never edits human settings', () => {
     assert.ok(lines.length >= 1, cmd)
     for (const l of lines) assert.match(l, /\bNever\b/, `${cmd}: ${l}`)
   }
-  has(section(F, 'Gates'), 'except `pernix item skips` on a report-only One-Off')
+  // P119 R1.6: a Spike's skips are fixed, so the report-only exception is gone.
+  has(section(F, 'Gates'), 'Never run `pernix item auto-approve`, `pernix item auto-merge` or `pernix item skips`.')
 })
 
 test('coordinator doc review and submit', () => {
@@ -442,8 +446,8 @@ test('coordinator doc review and submit', () => {
 test('changes requested and materialize', () => {
   const watch = section(C, 'Watch lines')
   has(watch.match(/^- `changes-requested`.*$/m)[0], "`read:` command (`pernix item notes <id> <file>`)", 'verbatim to A')
-  has(watch.match(/^- `doc`.*$/m)[0], '`tasks` approved -> `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>`')
-  has(section(C, 'Spec phases'), 'On approval of `tasks`: `pernix item move <id> --to in-progress`', 'then `pernix spec materialize <id>`')
+  has(watch.match(/^- `doc`.*$/m)[0], '`tasks` and `test-cases` approved -> commit the frontmatter approval, and once every required doc is approved, `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>`')
+  has(section(C, 'Spec phases'), 'On approval of the last required doc (`tasks`, `test-cases`): `pernix item move <id> --to in-progress`', 'then `pernix spec materialize <id>`')
 })
 
 test('no gate commands', () => {
@@ -457,7 +461,7 @@ test('escalation overrides', () => {
 // ---- R8
 
 test('items started with pernix item start', () => {
-  has(section(F, 'Starting items'), 'Start a Spec or One-Off item with `pernix item start <id>`.', 'Never `orca orchestration worker-start` for an item.', 'Never `--worktree current` for an item.')
+  has(section(F, 'Starting items'), 'Start a Spec, Task or Spike item with `pernix item start <id>`.', 'Never `orca orchestration worker-start` for an item.', 'Never `--worktree current` for an item.')
 })
 
 test('start exits 20 21 22', () => {
@@ -501,8 +505,17 @@ test('halt rule and mid-run instruction', () => {
 })
 
 test('pr verdict', () => {
-  has(section(F, 'PR verdict'), '`gh pr view <n>`', '`gh pr diff <n>`', '`gh pr checks <n>`', '`pernix pr verdict <id> <approved|changes>`', '`gh pr merge <n> --squash` only with every check green',
-    'Never `--admin`.', 'Never merge with failing or pending checks.', 'Changes -> reply to C\'s question with your comments verbatim')
+  has(section(F, 'PR verdict'), '`gh pr view <n>`', '`gh pr diff <n>`', '`gh pr checks <n>`', '`pernix pr verdict <id> <approved|changes>`',
+    'Approved -> reply `approved` to C\'s question; C runs `pernix pr merge <id>`', 'C gone -> run `pernix pr merge <id>` yourself.', 'Changes -> reply to C\'s question with your comments verbatim')
+})
+
+// PR #81 review F2: an approval before the board records CI green exits 10 `CiNotGreen`; the board lags `gh`.
+test('approval waits for board CI green, no loop', () => {
+  inOrder(section(F, 'PR verdict'), '`pernix pr verdict <id> <approved|changes>`', '`approved` exit 10 `CiNotGreen`', 'board CI lags `gh`', 'no checks: green 10 minutes after the head',
+    '`pernix repo sync <repo>`', 'end the turn', 'retry on the next `pr` line with CI green', 'never loop')
+  inOrder(section(C, 'Closeout'), '`gh pr checks <n>`', 'Checks green and the board shows it (`pr.ci` `green` in `pernix item show <id> --json`', 'it lags `gh`',
+    'a PR with no checks reads green 10 minutes after its head', '`pernix repo sync <repo>`', 'end the turn', 'never in a loop', 'ask the foreman for the verdict')
+  assert.match(read('crates/pernix-engine/src/ci/map.rs'), /pub const ZERO_WAIT: i64 = 10 \* 60 \* 1_000;/)
 })
 
 test('merge permission line', () => {
@@ -520,7 +533,7 @@ test('fresh worktree and cli only', () => {
 // ---- R9
 
 test('coordinator role', () => {
-  has(section(C, 'Role'), 'you coordinate and delegate', 'For a Spec, the architect (A) writes', 'one terminal reused across the three doc phases', 'Workers write code', 'You never write code, docs or specs yourself.')
+  has(section(C, 'Role'), 'you coordinate and delegate', 'For a Spec, the architect (A) writes', 'one terminal reused across those doc phases', 'a case author writes `test-cases.md`', 'Workers write code', 'You never write code, docs or specs yourself.')
 })
 
 test('coordinator start', () => {
@@ -531,7 +544,7 @@ test('coordinator start', () => {
 
 test('architect phases', () => {
   const phases = section(C, 'Spec phases')
-  has(phases, '`requirements`, `design`, `dag`', 'orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --goal \'<goal>\')" --json',
+  has(phases, '`requirements`, `design`, `test-cases`, `dag`', '`test-cases` and `dag` run in parallel (both need only Design)', 'QA skipped on the item -> no `test-cases` phase', 'orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\')" --json',
     'orca orchestration worker-start --task <t> --worktree current --agent claude --keep-open --json', 'orca orchestration worker-start --task <t> --terminal <a_handle> --json')
 })
 
@@ -585,7 +598,8 @@ test('branch push and code review move', () => {
 
 test('review and qa agents', () => {
   has(section(C, 'Closeout'), 'names the `pernix-review` skill, then `pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`', 'Never you, never a worker that implemented the item.',
-    '`pernix qa cases`', '`pernix qa case-review`', '`pernix qa run`', '`pernix qa waive`', 'then back through Code Review')
+    '`pernix qa run`', '`pernix qa waive`', 'then back through Code Review')
+  assert.doesNotMatch(C, /pernix qa (cases|case-review)/)
 })
 
 test('pr and end', () => {
@@ -593,8 +607,15 @@ test('pr and end', () => {
     'the daemon records it', 'orca orchestration send --type worker_done')
 })
 
-test('report-only one-offs', () => {
-  has(section(C, 'Closeout'), 'Report-only One-Off: the skips are set at creation. It skips Code Review, QA and PR and goes In Progress -> Done.')
+test('spike has no coordinator', () => {
+  has(section(C, 'Role'), 'A Spike has no coordinator.')
+  has(F, 'a Spike gets a plain assignee, no coordinator')
+  assert.doesNotMatch(section(C, 'Closeout'), /Report-only|report-only/)
+})
+
+// P119 R10.1: no `one-off` left in the manuals.
+test('no one-off in the manuals', () => {
+  for (const rel of MANUAL_FILES) assert.doesNotMatch(read(rel), /one-off|report-only/i, rel)
 })
 
 // ---- R12
@@ -607,21 +628,21 @@ test('questions to the foreman', () => {
 test('answer wakes by mail', () => {
   has(section(C, 'Foreman'), 'The answer wakes you as mail.', '`FOREMAN: answer <msg_id>`')
   has(section(F, 'C traffic'), 'then wake C: `orca orchestration send --to run:<C run> --type question', '`<C run>` = the first Run in `orca orchestration run-list --json` `.result.runs[]` (newest first) whose objective equals `"pernix <id>"`',
-    'none (report-only assignee) -> `dispatch:<d>` of its open assignment while `worker-show` reports it active')
+    'none (Spike assignee) -> `dispatch:<d>` of its open assignment while `worker-show` reports it active')
   assert.doesNotMatch(F, /--to dispatch:<C/)
 })
 
-test('one-off reuses closeout', () => {
-  const oneOff = section(C, 'One-Off')
+test('task reuses closeout', () => {
+  const oneOff = section(C, 'Task')
   has(oneOff, '`## Closeout` from step 3', 'worker-failure rules of `## Implementation` only.', 'Skip `## Spec phases`, `## Implementation` and `## Closeout` steps 1-2.')
-  has(section(C, 'Mail wake', '###'), 'One-Off implementation worker -> `## One-Off`.')
-  has(section(C, 'Watch lines'), 'One-Off: `## One-Off` step 4')
+  has(section(C, 'Mail wake', '###'), 'Task implementation worker -> `## Task`.')
+  has(section(C, 'Watch lines'), 'Task: `## Task` step 4')
   const lines = (md) => md.split('\n').map((l) => l.trim().replace(/^\d+\. /, '')).filter((l) => l.length > 20)
   const closeout = lines(section(C, 'Closeout'))
   for (const l of lines(oneOff)) assert.ok(!closeout.includes(l), `copied Closeout line: ${l}`)
   assert.doesNotMatch(oneOff, /gh pr create|pernix item (branch|pushed|move)|pernix review record|pernix qa /)
-  has(section(C, 'Closeout'), '--subject "<spec|one-off> <id> done"')
-  has(section(F, 'C traffic'), '(`spec <id> done` or `one-off <id> done`, PR merged)')
+  has(section(C, 'Closeout'), '--subject "<spec|task> <id> done"')
+  has(section(F, 'C traffic'), '(`spec <id> done` or `task <id> done`, PR merged)')
 })
 
 test('foreman question acked', () => {
@@ -827,7 +848,7 @@ test('exit 7 only on rm-worktree and sweep --worktrees', () => {
 
 test('substitution bodies are scanned', () => {
   const cmds = pernixCommands(C)
-  assert.ok(cmds.some((c) => c.startsWith('spec render --phase <x> --spec-dir <x> --goal')), 'spec render --goal not scanned')
+  assert.ok(cmds.some((c) => c.startsWith('spec render --phase <x> --spec-dir <x> --templates <x>/templates --goal')), 'spec render --goal not scanned')
   assert.ok(cmds.some((c) => c.startsWith('spec render --phase closeout --spec-dir <x>')), 'closeout render not scanned')
 })
 
@@ -845,8 +866,9 @@ test('coordinator wakes on a human merge', () => {
 
 test('foreman closes the assignment on C\'s final worker_done', () => {
   for (const md of [C, R]) for (const cmd of ['pernix item end', 'pernix item cleanup']) assert.ok(!md.includes(cmd), `coordinator names ${cmd}`)
-  inOrder(section(F, 'C traffic'), "C's final `worker_done`", '`pernix worker dispose <dispatch>`', '`pernix worker rm-worktree <dispatch>`', '`--abandoned` only when the item\'s PR is merged',
-    'a squash commit is not an ancestor', '`pernix item cleanup <id> --fate <fate>`', '`pernix item end <id> --reason done`', 'Report the outcome', 'Start sweep')
+  // R2-7: the assignment ends as done before dispose, else the system ends it as dropped.
+  inOrder(section(F, 'C traffic'), "C's final `worker_done`", 'Report the outcome', '`pernix item end <id> --reason done`', '`pernix worker dispose <dispatch>`', '`pernix worker rm-worktree <dispatch>`', '`--abandoned` only when the item\'s PR is merged',
+    'a squash commit is not an ancestor', '`pernix item cleanup <id> --fate <fate>`', '`pernix item move <id> --to done`', 'Start sweep')
 })
 
 test('resume after merge runs closeout step 10', () => {
@@ -865,27 +887,29 @@ test('reviewer and QA agents move the item', () => {
   const close = section(C, 'Closeout')
   inOrder(close, 'names the `pernix-review` skill', '`pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`', '`pernix item move <id> --to qa`',
     '`pernix item move <id> --to pr --pr <n>` when QA is skipped', '`changes-requested` -> `pernix item move <id> --to in-progress`')
-  inOrder(close, 'a case author', '`pernix qa cases`', 'a second QA agent', '`pernix qa case-review`', '`pernix qa run`', '`pernix qa waive`', '`pernix item move <id> --to pr --pr <n>`',
+  inOrder(close, 'one QA agent, never the case author', 'approved `test-cases` doc', '`pernix qa run`', '`pernix qa waive`', '`--case TC<n>=...`', '`pernix item move <id> --to pr --pr <n>`',
     '`fail:code` -> `pernix item move <id> --to in-progress`')
   inOrder(close, '`gh pr create`', '`pernix item move <id> --to code-review`')
 })
 
-// G4: a case-review changes-requested keeps phase Cases and a fail:case run resets to it; the case author is refused next.
-test('QA still in phase cases gets a new case author, then a second agent', () => {
+// R5.4: a fail:case run sends the test-cases doc back; a new version, then a new QA agent.
+test('fail:case gets a new test-cases version, then a new QA agent', () => {
   const qa = RULES_SRC('qa.rs')
-  assert.match(qa, /if verdict == Verdict::Pass \{\s*item\.qa\.phase = QaPhase::Execution;/)
-  assert.match(qa, /\} else if case \{\s*qa\.phase = QaPhase::Cases;/)
-  assert.match(qa, /independent\(item, by, false, Action::RecordQaCases\)/)
-  for (const a of ['RecordCaseReview', 'RecordRun']) assert.match(qa, new RegExp(`independent\\(item, by, true, Action::${a}\\)`))
-  assert.match(RULES_SRC('review.rs'), /if vs_author && item\.qa\.case_author\.is_some_and\(is_me\)/)
-  assert.match(read('crates/pernix-model/src/qa.rs'), /rename_all = "kebab-case"\)\]\s*pub enum QaPhase \{\s*#\[default\]\s*Cases,/)
+  assert.match(qa, /if case && !legacy \{[\s\S]*?send_back\(item, DocKind::TestCases, current, st\);/)
+  assert.match(qa, /independent\(item, by, true, Action::RecordRun\)/)
   const step7 = section(C, 'Closeout').match(/^7\. .*$/m)?.[0] ?? ''
-  inOrder(step7, 'Item still in QA with `qa.phase` `cases`', 'a new case-author task', '`pernix qa cases`', 'findings verbatim', 'then a second-agent task as in step 6')
+  inOrder(step7, 'Item still in QA after a `fail:case` run', 'a new version via the case author', 'findings verbatim', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'a new QA agent as in step 6')
+  assert.doesNotMatch(section(C, 'Closeout'), /case-review|qa\.phase/)
+})
+
+test('task case author runs in parallel with the worker', () => {
+  inOrder(section(C, 'Task'), 'QA declared yes', 'start a case author in parallel with the worker', 'never the worker and never you', 'the item description verbatim, the QA declaration',
+    '`<skill dir>/templates/test-cases.md`', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'QA declared no: no case author')
 })
 
 test('in progress before materialize', () => {
   inOrder(section(C, 'Watch lines').match(/^- `doc`.*$/m)[0], '`pernix item move <id> --to in-progress`', '`pernix spec materialize <id>`')
-  inOrder(section(C, 'Spec phases'), 'On approval of `tasks`: `pernix item move <id> --to in-progress`', '`pernix spec materialize <id>`')
+  inOrder(section(C, 'Spec phases'), 'On approval of the last required doc (`tasks`, `test-cases`): `pernix item move <id> --to in-progress`', '`pernix spec materialize <id>`')
 })
 
 test('rm-worktree from the item repo, one fate per open record', () => {
@@ -904,7 +928,80 @@ test('planned needs agent, model and the human quote', () => {
 })
 
 test('merged item moved to done', () => {
-  inOrder(section(F, 'C traffic'), "C's final `worker_done`", '`pernix item end <id> --reason done`', '`pernix item move <id> --to done`', 'Report the outcome')
+  // PF25: Done refuses every thread reply and resolve, so the outcome goes first.
+  inOrder(section(F, 'C traffic'), "C's final `worker_done`", 'Report the outcome', 'Done refuses thread posts and resolves', '`pernix item end <id> --reason done`', '`pernix item move <id> --to done`')
+})
+
+test('no FOREMAN mail after C\'s final worker_done', () => {
+  // PF31: C's terminal is gone, Orca escalates undeliverable mail.
+  has(section(F, 'C traffic'), "C's final `worker_done` (`spec <id> done` or `task <id> done`, PR merged), or a Spike's after `pernix spike accept`, in order. Only you can record cleanup and end the assignment. Send C no `FOREMAN:` mail after it: it cannot be delivered.")
+})
+
+test('QA runner gone: C moves QA to PR, the foreman as fallback', () => {
+  // R2-11 (#81): QA -> PR is QA, AS, FM or H (table.rs T12).
+  assert.match(RULES_SRC('table.rs'), /RowId::T12,[\s\S]*?&\[QA, AS, FM, H\]/)
+  has(section(F, 'Gates'), '- QA runner gone, every case passed or waived: `pernix item move <id> --to pr --pr <n>`, `<n>` from C\'s ask.')
+  const step7 = section(C, 'Closeout').match(/^7\. .*$/m)?.[0] ?? ''
+  has(step7, 'You run no move out of Code Review, and out of QA only this one: the QA runner gone before its move, every case passed or waived -> `pernix item move <id> --to pr --pr <n>` yourself; refused -> ask the foreman, naming the PR number `<n>`, who moves it to PR.')
+  assert.ok(!step7.includes('You run no move out of Code Review or QA'))
+})
+
+test('rm-worktree step runs from the item repo checkout', () => {
+  has(section(F, 'C traffic'), "4. From a checkout of the item's repo (`cd` there first), for each record")
+})
+
+test('item end after dispose still ends as done', () => {
+  // R2-7 (#81): FM's done over the system's dropped end, when the dispatch succeeded.
+  assert.match(RULES_SRC('assignment.rs'), /fn system_dropped\([\s\S]*?EndReason::Done[\s\S]*?Role::FM[\s\S]*?EndReason::Dropped/)
+  has(section(F, 'C traffic'), "`pernix item end <id> --reason done` (after dispose too: it corrects the system's `dropped` if C's dispatch succeeded).")
+  assert.ok(!F.includes('ends as dropped'))
+})
+
+test('dispose exit 6 after C\'s final worker_done sends C no mail', () => {
+  const exit6 = section(F, 'C traffic').match(/^- `pernix worker dispose <dispatch>` exit.*$/m)?.[0] ?? ''
+  has(exit6, "Exit 6 (C's worktree still hosts C's workers): tell C, retry; after C's final `worker_done`, a thread naming the occupants.")
+  assert.ok(!exit6.includes('dispose the finished ones'), 'occupants are unsettled: disposing them exits 4')
+})
+
+test('merged Pr item with cleanup done and no open assignment reaches Done', () => {
+  // A lost outcome post (compaction) left the item in Pr: the sweep finishes C's final sequence.
+  has(section(F, 'Starting items'), "- The sweep also takes Pr items with `pr.merged` and every `assignments[]` record ended with a `worktreeFate`: report the outcome unless its threads (`pernix item show <id> --json`) hold it, then `pernix item move <id> --to done`.",
+    'Run the start sweep on `created` and `status` lines, after every `worker_done` and at every resume.')
+  const resume = section(F, 'Resume')
+  has(resume.match(/^- \*\*Compaction\*\*.*$/m)?.[0] ?? '', 'start sweep')
+  has(resume.match(/^ {2}5\. .*$/m)?.[0] ?? '', 'start sweep')
+})
+
+test('tasks approval commits the frontmatter; no doc phase after tasks', () => {
+  has(section(C, 'Spec phases'), 'then dispatch the next phase. After `tasks` and `test-cases` no doc phase follows: implementation starts (below), so neither stays `pending-review`.')
+})
+
+test('merge confirm copy matches Needs: checks are green', () => {
+  const ui = read('web/src/item/confirm.tsx')
+  has(ui, ': checks are green. The foreman merges pull request #${v.pr?.number}.')
+  has(read('web/e2e/confirm.spec.ts'), '“Merge fixture”: checks are green. The foreman merges pull request #42.')
+  has(read('web/src/needs/NeedsPage.tsx'), 'The foreman merges: checks are green.')
+  assert.ok(!ui.includes('once its checks pass'))
+})
+
+test('move to Done waits for the outcome post', () => {
+  // PF25: a failed post retried after the move to Done is refused.
+  has(section(F, 'C traffic'), '6. Once step 1 posted, now or on its retry: `pernix item move <id> --to done`.')
+})
+
+test('mid-run instruction only when waiting costs real work', () => {
+  has(section(F, 'C traffic'), "- Mid-run instruction, when waiting for C's next question costs real work (redirect, stop, priority):")
+})
+
+test('gates survive compaction, repo changes go through items', () => {
+  has(section(F, 'Reaching the human'), 'a compaction before the retry loses them. Gates are board state and are not lost.')
+  has(section(F, 'Discipline'), '- You write only `.pernix-foreman/foreman.md`. Repo changes go through started items.')
+})
+
+test('board is the source of doc approval', () => {
+  // PF28: committed docs kept pending-review frontmatter after board approval.
+  has(section(C, 'Watch lines'), "- `doc`: approved -> commit the doc's frontmatter approval, then dispatch the next phase (`## Spec phases`);")
+  has(section(C, 'Spec phases'), 'The board is the source of doc approval, never the doc\'s frontmatter `status`. On a `doc` approved line, set the doc\'s frontmatter `status` to `approved` and `approvedAt` (ISO 8601 UTC) on the spec branch and commit it, then dispatch the next phase.')
 })
 
 test('foreman resolves only threads it opened', () => {
@@ -997,7 +1094,7 @@ function transitions() {
   }
   const next = {}
   for (const [, f, body] of src.match(/pub fn next_stage[\s\S]*?\n\}/)[0].matchAll(/([A-Z]\w*) => &\[([\s\S]*?)\],\n/g)) next[kebabStatus(f)] = [...body.matchAll(/\((\w+), /g)].map((m) => kebabStatus(m[1]))
-  const rows = [...src.matchAll(/row\(\s*RowId::(T\d+),\s*([\s\S]*?),\s*Target::(?:Fixed\((\w+)\)|NextStage),\s*(\w+),\s*&\[([^\]]*)\],\s*([\s\S]*?),\s*Inputs::/g)]
+  const rows = [...src.matchAll(/row\(\s*RowId::(T\d+),\s*([\s\S]*?),\s*Target::(?:Fixed\((\w+)\)|NextStage),\s*(\w+(?: \| \w+)*),\s*&\[([^\]]*)\],\s*([\s\S]*?),\s*Inputs::/g)]
     .map(([, id, f, to, , actors, p]) => ({ id, from: from(f), to: to ? [kebabStatus(to)] : null, actors: list(actors), pres: pres(p) }))
   for (const r of rows) r.to ??= [...new Set(r.from.flatMap((s) => next[s] ?? []))]
   assert.equal(rows.length, 18)
@@ -1014,7 +1111,9 @@ const GUARDS = {
   'item note': { file: 'notes.rs', who: /C::AddNote \{[\s\S]*?Plan::Add \{/, grants: ['FM', 'AS', 'RV', 'QA'], none: /Role::/ },
   'item request-changes': { file: 'notes.rs', who: /may_approve\(item, d, by, Action::RequestChanges\)/, grants: ['FM'] },
   'item ruling': { file: 'fields.rs', who: /C::RecordRuling \{ quote \} => \{\s*allow\(by, \w+/ },
-  'item skips': { file: 'fields.rs', who: /C::SetSkips \{[\s\S]*?allow\(by, \w+/ },
+  'item skips': { file: 'fields.rs', who: /human_only\(human, Action::SetSkips\)/, grants: ['H'] },
+  'item qa': { file: 'fields.rs', who: /C::DeclareQa \{ needs \} => \{[\s\S]*?allow\(by, \w+/ },
+  'spike accept': { file: 'spike.rs', who: /\(Action::AcceptSpike, RoleSet::of\(Role::\w+\)[^\n]*/ },
   'item auto-approve': { file: 'fields.rs', who: /C::SetAutoApprove \{[\s\S]*?human_only\(human/, grants: ['H'] },
   'item auto-merge': { file: 'fields.rs', who: /C::SetAutoMerge \{[\s\S]*?human_only\(human/, grants: ['H'] },
   'item dep add': { file: 'deps.rs', who: /fn actor_check[\s\S]*?by\.roles\.contains\(Role::\w+\)/ },
@@ -1023,16 +1122,15 @@ const GUARDS = {
   'item branch': { file: 'assignment.rs', who: /C::RecordBranch \{ \.\. \} => [^\n]*/ },
   'item pushed': { file: 'assignment.rs', who: /C::RecordPush \{ \.\. \} => \([^)]*\)/ },
   'item end': { file: 'assignment.rs', who: /C::EndAssignment \{ \.\. \} => [^\n]*/ },
-  'item cleanup': { file: 'pr.rs', who: /C::RecordCleanup \{ \.\. \} => [^\n]*|cleanup && by\.roles\.contains\(Role::\w+\)/g },
+  'item cleanup': { file: 'pr.rs', who: /C::RecordCleanup \{ \.\. \} => [^\n]*|fm_too && by\.roles\.contains\(Role::\w+\)/g },
   'pr ci': { file: 'pr.rs', who: /C::RecordCi \{ \.\. \} => [^\n]*/ },
+  'pr merge': { file: 'pr.rs', who: /C::RequestMerge => \(Action::RequestMerge, Role::\w+, false\)|fm_too && by\.roles\.contains\(Role::\w+\)/g, stage: { file: 'table.rs', re: /pub fn live_pr\(item: &Item\)[^}]*item\.status == Status::(\w+)/ } },
   'pr verdict': { file: 'pr.rs', who: /C::RecordVerdict \{ \.\. \} => [^\n]*/, stage: { file: 'table.rs', re: /pub fn live_pr\(item: &Item\)[^}]*item\.status == Status::(\w+)/ } },
   'spec materialize': { file: 'dag.rs', who: /pub const DAG_BY: [^\n]*/, stage: /if item\.status != Status::(\w+) \{\s*return Err\(RuleError::WrongStage/ },
   'spec event <x> impl-done': { file: 'dag.rs', who: /pub const DAG_BY: [^\n]*/, stage: /if item\.status != Status::(\w+) \{\s*return Err\(RuleError::WrongStage/ },
   'spec event <x> verify-done': { file: 'dag.rs', who: /pub const DAG_BY: [^\n]*/, stage: /if item\.status != Status::(\w+) \{\s*return Err\(RuleError::WrongStage/ },
   'spec event <x> override': { file: 'dag.rs', who: /pub const OVERRIDE_BY: [^\n]*/, stage: /if item\.status != Status::(\w+) \{\s*return Err\(RuleError::WrongStage/ },
   'review record': { file: 'review.rs', who: /independent\(item, by, false, Action::RecordReview\)/, grants: ['RV', 'QA', 'FM'], stage: /\.filter\(\|_\| item\.status == Status::(\w+)\)/ },
-  'qa cases': { file: 'qa.rs', who: /independent\(item, by, false, Action::RecordQaCases\)/, grants: ['RV', 'QA', 'FM'] },
-  'qa case-review': { file: 'qa.rs', who: /independent\(item, by, true, Action::RecordCaseReview\)/, grants: ['QA', 'FM'], stage: /let in_qa = item\.status == Status::(\w+);/ },
   'qa run': { file: 'qa.rs', who: /independent\(item, by, true, Action::RecordRun\)/, grants: ['QA', 'FM'], stage: /let in_qa = item\.status == Status::(\w+);/ },
   'qa waive': { file: 'qa.rs', who: /C::WaiveCase \{[\s\S]*?let allowed = [^\n]*/, stage: /let in_qa = item\.status == Status::(\w+);/ },
   'thread open': { file: 'threads.rs', who: /C::OpenThread\(p\) => \{[\s\S]*?Plan::Open/, grants: ['FM', 'AS', 'RV', 'QA'], none: /Role::/ },
@@ -1051,7 +1149,7 @@ const GUARDS = {
   'item edit': { file: 'fields.rs', who: /C::EditType \{ ty \} => \{\s*planning_only\(item, Field::Type\)\?;\s*allow\(by, \w+/ },
 }
 // Forms that change no item: local Orca and git work, reads, the daemon and the watch.
-const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'worker dispose', 'worker sweep', 'worker rm-worktree',
+const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'repo sync', 'worker dispose', 'worker sweep', 'worker rm-worktree',
   'project show', 'project charter', 'project rulings', 'project context', 'project history']
 
 const ROLE_TABLE = [
@@ -1071,13 +1169,16 @@ const ROLE_TABLE = [
   ['F', 'FM', 'item override <x> --reason ""', 'code-review'],
   ['F', 'FM', 'spec event <x> override --coord <x> --reason ""', 'in-progress'],
   ['F', 'FM', 'pr verdict <x> <x>', 'pr'],
+  ['F', 'FM', 'pr merge <x>', 'pr'],
   ['F', 'FM', 'item cleanup <x> --fate <x>', 'pr'],
   ['F', 'FM', 'item end <x> --reason done', 'pr'],
   ['F', 'FM', 'item move <x> --to done', 'pr'],
-  ['F', 'FM', 'item skips', 'planned'],
+  ['F', 'FM', 'item move <x> --to pr --pr <x>', 'qa'],
+  ['F', '!FM', 'item skips', 'planned'],
+  ['F', 'FM', 'item qa <x> <x>', 'planned'],
   ['F', 'FM', 'thread open <x> --title <x> --body-file <x>', 'planned'],
-  // Human-owned One-Off (G3): Draft plus a --needs-reply thread; `item start --human` waits for the quoted move to Planned.
-  ['F', 'FM', 'item create --type one-off --title <x> --project <x> --repo <x> --description-file <x> --agent <x> --model <x> --status draft', 'new'],
+  // Human-owned Task (G3): Draft plus a --needs-reply thread; `item start --human` waits for the quoted move to Planned.
+  ['F', 'FM', 'item create --type task --title <x> --project <x> --repo <x> --description-file <x> --agent <x> --model <x> --status draft', 'new'],
   ['F', 'FM', 'thread open <x> --title <x> --body-file <x> --needs-reply --key <x>', 'draft'],
   ['F', '!FM', 'item start <x> --human', 'draft', 'in-progress'],
   ['F', 'FM', 'thread reply <x> <x> --body-file <x> --key <x>', 'planned'],
@@ -1094,7 +1195,9 @@ const ROLE_TABLE = [
   ['F', '!FM', 'migrate', '-'],
   ['F', '!FM', 'pr grant-merge', '-'],
   ['F', '!FM', 'pr revoke-merge', '-'],
-  ['F', 'FM', 'item edit <x> --type one-off', '-'],
+  ['F', 'FM', 'item edit <x> --type <x>', '-'],
+  // Spikes (P119 R2.2): FM or H accepts.
+  ['F', 'FM', 'spike accept <x>', 'in-progress'],
   // Coordinator
   // Named under Never: the project store refuses the assignee (manuals-project-store R10.4).
   ['C', '!AS', 'project ruling add', '-'],
@@ -1102,6 +1205,8 @@ const ROLE_TABLE = [
   ['C', '!AS', 'project context rm', '-'],
   ['C', 'AS', 'doc upload <x> <x> <x>', 'specifying'],
   ['C', 'AS', 'doc submit <x> <x>', 'specifying'],
+  ['C', 'AS', 'doc upload <x> test-cases <x>', 'in-progress'],
+  ['C', 'AS', 'doc submit <x> test-cases', 'qa'],
   ['C', 'AS', 'item move <x> --to in-progress', 'specifying'],
   ['C', 'AS', 'spec materialize <x>', 'in-progress'],
   ['C', 'AS', 'spec event <x> impl-done --coord <x> --sha <x>', 'in-progress'],
@@ -1110,6 +1215,9 @@ const ROLE_TABLE = [
   ['C', 'AS', 'item pushed <x> <x>', 'in-progress'],
   ['C', 'AS', 'item pushed <x> <x>', 'pr'],
   ['C', 'AS', 'item move <x> --to code-review', 'in-progress'],
+  ['C', 'AS', 'pr merge <x>', 'pr'],
+  // R2-11: the assignee moves QA to PR when the QA runner is gone (table.rs T12).
+  ['C', 'AS', 'item move <x> --to pr --pr <x>', 'qa'],
   ['C', 'AS', 'thread open <x> --title <x> --body-file <x> --key <x>', 'in-progress'],
   ['C', 'AS', 'thread reply <x> <x> --body-file <x> --key <x>', 'in-progress'],
   // Code Review agent brief
@@ -1118,8 +1226,6 @@ const ROLE_TABLE = [
   ['C', 'RV', 'item move <x> --to pr --pr <x>', 'code-review'],
   ['C', 'RV', 'item move <x> --to in-progress', 'code-review'],
   // QA agent briefs: the case author, then a second agent for the review, run, waivers and the move
-  ['C', 'QA', 'qa cases', 'qa'],
-  ['C', 'QA', 'qa case-review', 'qa'],
   ['C', 'QA', 'qa run', 'qa'],
   ['C', 'QA', 'qa waive', 'qa'],
   ['C', 'QA', 'item move <x> --to pr --pr <x>', 'qa'],
@@ -1179,7 +1285,7 @@ test('role table: each command allowed for its role and status', () => {
   }
 })
 
-test('human-owned one-off starts only after the quoted move to planned', () => {
+test('human-owned task starts only after the quoted move to planned', () => {
   const move = 'pernix item move <id> --to planned --quote "<verbatim>"'
   const bullets = F.split(/\n(?=- |\d+\. |\n)/).filter((b) => b.includes('pernix item start <id> --human'))
   assert.ok(bullets.length > 0)
@@ -1218,9 +1324,10 @@ test('merged signal matches the recorder', () => {
 })
 
 test('merged line runs the final sequence, nothing moves to done by itself', () => {
-  has(prRule(F), `\`${MERGED_SUMMARY}\``, "C's final `worker_done`", 'Nothing else moves the item to Done.')
+  has(prRule(F), `\`${MERGED_SUMMARY}\``, "C's final `worker_done`", 'Only it and the start sweep move it to Done.')
+  assert.ok(!prRule(F).includes('Nothing else moves the item to Done'))
   has(prRule(C), '`## Closeout` step 10')
-  has(section(C, 'Closeout'), 'The foreman then removes your worktree, records the cleanup, ends your assignment and moves the item to Done')
+  has(section(C, 'Closeout'), 'The foreman then ends your assignment, removes your worktree, records the cleanup and moves the item to Done')
 })
 
 test('PR closed without merge: nothing recorded, the human is asked', () => {
@@ -1317,9 +1424,15 @@ test('human-only actions listed and never run', () => {
   }
 })
 
-test('merge read right before gh pr merge', () => {
-  inOrder(section(F, 'PR verdict'), '`gh pr merge <n> --squash`', 'Right before it', '`pernix item show <id> --json` again', '`autoMerge` false and `pr.permission` null -> no merge',
-    "that read fails, is refused or does not parse -> no merge, say so on the item's thread")
+test('agents never run gh pr merge (R8.1, R8.10)', () => {
+  const S = read('pernix/skills/pernix/SKILL.md')
+  for (const [k, md] of Object.entries({ ...MANUALS, S })) {
+    for (const l of md.split('\n').filter((x) => x.includes('gh pr merge'))) assert.equal(l, '- Never run `gh pr merge`: the daemon merges.', `${k}: ${l}`)
+  }
+  for (const md of [F, C, S]) has(section(md, 'Never'), '- Never run `gh pr merge`: the daemon merges.')
+  has(section(C, 'Closeout').match(/^9\. .*$/m)[0], '`approved` -> `pernix pr merge <id>`, end the turn', 'the merge arrives as a `pr` line', 'An `attention` line with `merge-refused`')
+  has(section(F, 'PR verdict'), 'C gone -> run `pernix pr merge <id>` yourself.', '`merge left to the human`', 'once project data is known, run `pernix pr merge <id>` yourself')
+  has(section(read('pernix/skills/pernix/SKILL.md'), 'Gates'), '`pernix pr merge <id>`')
 })
 
 test('auto values read only from item json', () => {
@@ -1337,13 +1450,13 @@ test('create and retype refusals stated', () => {
   // Size ruling O4: the rule text is in the pernix skill, Items; F keeps one trigger + pointer line per rule.
   const board = section(F, 'Board state')
   has(board, "- Never pass `--auto-approve` or `--auto-merge` to `pernix item create`: exit 10, the `pernix` skill, Items; name the asked value on the new item's thread.",
-    '- `pernix item edit <id> --type one-off` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.')
+    '- `pernix item edit <id> --type <task|spike>` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.')
   const items = read('pernix/skills/pernix/SKILL.md').match(/^## Items\n([\s\S]*?)^## /m)[1]
   has(items, 'Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on the new item\'s thread.')
-  // DD6, R9.5, from fields.rs EditType: any own Auto Approve value; Auto Merge is carried; One-Off -> Spec never refused that way.
-  has(items, '- On a Spec with any own Auto Approve value, `pernix item edit <id> --type one-off` exits 10 naming `SetAutoApprove`: the human set it.',
-    "Keep the type, tell the human on the item's thread, wait. One-Off to Spec is never refused that way.")
-  has(read('crates/pernix-rules/src/fields.rs'), 'item.ty == ItemType::Spec\n                && *ty == ItemType::OneOff\n                && item.auto_approve.is_some()\n')
+  // DD6, R9.5, from fields.rs EditType: any own Auto Approve value; Auto Merge is carried; Task or Spike -> Spec never refused that way.
+  has(items, '- On a Spec with any own Auto Approve value, `pernix item edit <id> --type <task|spike>` exits 10 naming `SetAutoApprove`: the human set it.',
+    "Keep the type, tell the human on the item's thread, wait. Task or Spike to Spec is never refused that way.")
+  has(read('crates/pernix-rules/src/fields.rs'), 'item.ty == ItemType::Spec\n                && *ty != ItemType::Spec\n                && item.auto_approve.is_some()\n')
 })
 
 test('pending doc picked up by the start sweep', () => {
@@ -1362,7 +1475,7 @@ test('pernix and pernixd upgraded together', () => {
 // ---- manuals-project-store (C)
 
 // DD7.
-const GOAL_LINE = 'End every `--goal` for A with `Read the active project rulings first: pernix project rulings --project <key> --json`.'
+const GOAL_LINE = 'End every `--goal` for A with `Doc approval lives on the board: never set the frontmatter status to approved yourself. Read the active project rulings first: pernix project rulings --project <key> --json`.'
 const C_NEVER_STORE = '- Never run `pernix project ruling add`, `pernix project context add` or `pernix project context rm`: you write nothing to the project store.'
 
 test('coordinator reads rulings and charter', () => {

@@ -10,7 +10,7 @@ use support::*;
 #[test]
 fn replay_is_a_no_op() {
     let b = VecBoard::default();
-    let mut i = fixture(ItemType::OneOff, Status::Planned);
+    let mut i = fixture(ItemType::Task, Status::Planned);
     let c = cmd("start-1", CommandKind::Start(start_args()));
     let first = apply(&mut i, c.clone(), &fm(), &ctx(&b)).unwrap();
     assert_eq!((first.first_seq, first.replayed), (1, false));
@@ -30,7 +30,7 @@ fn replay_is_a_no_op() {
 #[test]
 fn replay_finds_older_command() {
     let b = VecBoard::default();
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     apply(&mut i, cmd("a", mv(Status::Planned)), &H, &ctx(&b)).unwrap();
     apply(&mut i, cmd("b", mv(Status::Draft)), &H, &ctx(&b)).unwrap();
     let after = i.clone();
@@ -49,7 +49,7 @@ fn replay_finds_older_command() {
 #[test]
 fn same_key_other_command_conflicts() {
     let b = VecBoard::default();
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     apply(&mut i, cmd("k", mv(Status::Planned)), &H, &ctx(&b)).unwrap();
     let after = i.clone();
     let got = apply(&mut i, cmd("k", mv(Status::Abandoned)), &H, &ctx(&b));
@@ -60,7 +60,7 @@ fn same_key_other_command_conflicts() {
 #[test]
 fn events_carry_key_and_fingerprint() {
     let b = VecBoard::default();
-    let mut i = fixture(ItemType::OneOff, Status::Planned);
+    let mut i = fixture(ItemType::Task, Status::Planned);
     let kind = CommandKind::Start(start_args());
     let fp = fingerprint(&kind);
     apply(&mut i, cmd("s1", kind), &fm(), &ctx(&b)).unwrap();
@@ -101,7 +101,9 @@ fn pinned_fingerprints() {
     assert_eq!(create(Some(false)), PIN_CREATE_AM_OFF);
     // auto-approve-default C2: `Some(set)` keeps the old set byte, `None` (Use default) is u8::MAX.
     let aa = |set| fingerprint(&CommandKind::SetAutoApprove { set });
-    assert_eq!(aa(Some(DocSet::ALL)), PIN_AA_ALL);
+    // P2: the pinned set is the three pre-test-cases docs; their bits did not move.
+    assert_eq!(aa(Some(DocSet::LEGACY_ALL)), PIN_AA_ALL);
+    assert_ne!(aa(Some(DocSet::ALL)), PIN_AA_ALL);
     assert_eq!(aa(Some(DocSet::NONE)), PIN_AA_NONE);
     assert_eq!(aa(None), PIN_AA_UNSET);
 }
@@ -126,7 +128,7 @@ const PIN_MOVE: u64 = 0x403e_268e_4d40_93c9;
 
 #[test]
 fn create_fingerprint_covers_deps_skips_and_reason() {
-    let base = create_args(ItemType::OneOff, Status::Draft);
+    let base = create_args(ItemType::Task, Status::Draft);
     let with = |deps: Option<&[NewDependency]>, skips: Option<Skips>, reason: Option<&str>| {
         fingerprint(&CreateItem {
             deps: deps.map(Into::into),
@@ -165,7 +167,7 @@ fn create_fingerprint_covers_deps_skips_and_reason() {
 /// after a first try without them replays instead of 409 (R13.3).
 #[test]
 fn create_fingerprint_treats_empty_deps_and_skips_as_absent() {
-    let base = create_args(ItemType::OneOff, Status::Draft);
+    let base = create_args(ItemType::Task, Status::Draft);
     let with = |deps: Option<&[NewDependency]>, skips: Option<Skips>| {
         fingerprint(&CreateItem {
             deps: deps.map(Into::into),
@@ -226,7 +228,7 @@ fn effort_fingerprint_unchanged_for_old_values() {
         effort: Some(Effort::High),
         // Pinned when `autoMerge` was a required bool: `false` keeps its byte (review F1).
         auto_merge: Some(false),
-        ..create_args(ItemType::OneOff, Status::Draft)
+        ..create_args(ItemType::Task, Status::Draft)
     };
     assert_eq!(fingerprint(&create), 0x7701_8bb1_6141_52eb);
     let xhigh = edit(Effort::parse("xhigh"));

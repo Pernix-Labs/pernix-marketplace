@@ -179,6 +179,7 @@ fn lww_diff(w: &[u8], l: &[u8]) -> (Vec<Field>, Option<MachineName>, Option<Mach
             Field::Title => "title",
             Field::Dependency => "blockedBy",
             Field::AutoMerge => "autoMerge",
+            Field::NeedsQa => "needsQa",
         };
         w.0.get(key) != l.0.get(key)
     };
@@ -990,7 +991,7 @@ mod tests {
 
     /// `item.md` in key order from `BASE` with `over` replacing values, plus `machine` and `desc`.
     fn fm(over: &[(&str, &str)], machine: Option<&str>, desc: &str) -> String {
-        const BASE: [(&str, &str); 13] = [
+        const BASE: [(&str, &str); 14] = [
             ("type", "spec"),
             ("status", "draft"),
             ("title", "a"),
@@ -1004,6 +1005,7 @@ mod tests {
             ("skips", "[]"),
             ("autoApprove", "[]"),
             ("autoMerge", "false"),
+            ("needsQa", "false"),
         ];
         let mut s = String::from("---\n");
         for (k, v) in BASE {
@@ -1048,6 +1050,7 @@ mod tests {
         let all = [
             Field::AutoApprove(DocKind::Requirements),
             Field::AutoApprove(DocKind::Design),
+            Field::AutoApprove(DocKind::TestCases),
             Field::AutoApprove(DocKind::Tasks),
         ];
         for v in ["[]", "[design]", "[requirements, design, tasks]"] {
@@ -1065,7 +1068,7 @@ mod tests {
         let w = fm(&[], mac, "d");
         let dep = "[it_3f9a01c210 start 2025-11-17T08:40:02.113Z]";
         for (over, desc, want) in [
-            (&[("type", "one-off")][..], "d", &[Field::Type][..]),
+            (&[("type", "task")][..], "d", &[Field::Type][..]),
             (&[("project", "q")], "d", &[Field::Project]),
             (&[("repo", "s")], "d", &[Field::Repo]),
             (&[("agent", "codex")], "d", &[Field::Agent]),
@@ -1098,6 +1101,7 @@ mod tests {
                 &[Field::AutoApprove(DocKind::Tasks)],
             ),
             (&[("autoMerge", "true")], "d", &[Field::AutoMerge]),
+            (&[("needsQa", "true")], "d", &[Field::NeedsQa]),
             // Keys without a `Field` are not listed.
             (&[("status", "planned")], "d", &[]),
             (
@@ -1105,7 +1109,8 @@ mod tests {
                     ("autoMerge", "true"),
                     ("skips", "[qa, pr]"),
                     ("title", "b"),
-                    ("type", "one-off"),
+                    ("type", "task"),
+                    ("needsQa", "true"),
                 ],
                 "e",
                 &[
@@ -1115,6 +1120,7 @@ mod tests {
                     Field::Skip(Stage::Qa),
                     Field::Skip(Stage::Pr),
                     Field::AutoMerge,
+                    Field::NeedsQa,
                 ],
             ),
         ] {

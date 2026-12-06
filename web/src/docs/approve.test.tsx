@@ -87,7 +87,7 @@ const view = (o: Partial<ItemView> = {}): ItemView => ({
   ...item(ID),
   type: "spec",
   status: "specifying",
-  docs: [ds(), missing, missing],
+  docs: [ds(), missing, missing, missing],
   attachments: [att],
   ...o,
 });
@@ -174,7 +174,7 @@ describe("Approve", () => {
     expect(dialog()?.busy).toBe(true);
     expect(set).not.toHaveBeenCalled();
     expect(text(render())).toContain("Pending review");
-    const after = view({ docs: [ds({ gate: "approved" }), missing, missing] });
+    const after = view({ docs: [ds({ gate: "approved" }), missing, missing, missing] });
     H.pending[0](ok(after));
     await done;
     expect(set).toHaveBeenCalledWith(after, []);
@@ -186,7 +186,7 @@ describe("Approve", () => {
     const d = await open();
     const done = d.onConfirm();
     d.onClose();
-    const after = view({ docs: [ds({ gate: "approved" }), missing, missing] });
+    const after = view({ docs: [ds({ gate: "approved" }), missing, missing, missing] });
     H.pending[0](ok(after, true));
     await done;
     expect(set).toHaveBeenCalledWith(after, []);

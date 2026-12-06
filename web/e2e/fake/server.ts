@@ -231,11 +231,17 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       autoMerge: own ?? amDefault.on,
       autoMergeSetting: { own, default: amDefault.on },
     };
-    if (v.type !== "spec") return merge;
-    const docs = v.autoApproveSetting ? v.autoApproveSetting.own : v.autoApprove;
+    if (v.type === "spike") return merge;
+    // A Task fixture without a setting is unset, as the daemon stores a new Task (P119 R3.6).
+    const docs = v.autoApproveSetting
+      ? v.autoApproveSetting.own
+      : v.type === "spec"
+        ? v.autoApprove
+        : null;
+    const all: DocKind[] = v.type === "spec" ? [...fx.DOCS] : ["test-cases"];
     return {
       ...merge,
-      autoApprove: docs ?? (aaDefault.on ? [...fx.DOCS] : []),
+      autoApprove: docs ?? (aaDefault.on ? all : []),
       autoApproveSetting: { own: docs, default: aaDefault.on },
     };
   };
@@ -353,7 +359,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     const modelOk = (!!v.model || !required) && check(m, v.agent, v.model, v.effort, true) === null;
     if (agentOk && modelOk) return null;
     const checked: Pre[] = ["agent-set", "model-set", "assignee-resolved", "start-edges"];
-    if (v.type === "one-off") checked.push("implement-edges");
+    if (v.type === "task") checked.push("implement-edges");
     checked.push("capacity");
     const failed: Pre[] = [
       ...(agentOk ? [] : ["agent-set" as const]),
@@ -394,18 +400,45 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         );
       case "set-auto-merge":
         return save({ ...v, autoMergeSetting: { own: b.on, default: amDefault.on } });
+      case "declare-qa":
+        if (v.type !== "task") return rule({ "task-only": { action: "declare-qa" } });
+        return save({ ...v, needsQa: b.needs });
+      case "accept-spike":
+        if (!v.spike?.report)
+          return rule({ "wrong-stage": { action: "accept-spike", status: v.status } });
+        return save({
+          ...v,
+          spike: {
+            ...v.spike,
+            accepted: { by: "human", at: Date.now(), noFollowUp: b.noFollowUp },
+          },
+          flags: unflag(v, "spike-review"),
+        });
       case "grant-merge":
         return save({
           ...v,
-          pr: v.pr && { ...v.pr, permission: Date.now() },
-          flags: unflag(v, "merge-permission"),
+          pr: v.pr && { ...v.pr, permission: Date.now(), mergeRefused: undefined },
+          flags: unflag(v, "merge-permission").filter((f) => f.reason !== "merge-refused"),
+        });
+      // R8.2, R8.7: a request clears a standing refusal; the daemon merges when ready.
+      case "request-merge":
+        if (v.pr?.merged) return rule({ "already-merged": { action: "request-merge" } });
+        return save({
+          ...v,
+          pr: v.pr && {
+            ...v.pr,
+            mergeRequest: { by: "human", at: Date.now() },
+            mergeRefused: undefined,
+          },
+          flags: unflag(v, "merge-refused"),
         });
       // D10: the daemon refuses once the PR merged (design gate ruling).
       case "revoke-merge":
         if (v.pr?.merged) return rule({ "already-merged": { action: "revoke-merge" } });
         return save({
           ...v,
-          pr: v.pr && { ...v.pr, permission: null },
+          pr: v.pr && { ...v.pr, permission: null, mergeRefused: undefined },
+          flags: unflag(v, "merge-refused"),
           history: [
             ...v.history,
             {

@@ -15,7 +15,7 @@ use pernix_model::wire::{
     CmdTag, Error, ErrorDetail, EventView, EventsQuery, Health, ItemPath, ItemView, LoginBound,
     LoginRequest, LoginsRequest, MarkRead, Notes, OwnLogins, ProjectCommand, ProjectEventView,
     ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest,
-    Rendered, RepoRequest, Restored, Revoked, SealChanges, SearchHits, SessionExchange,
+    Rendered, RepoRequest, RepoSynced, Restored, Revoked, SealChanges, SearchHits, SessionExchange,
     SessionToken, SetAutoApproveDefault, SetAutoMergeDefault, SetLimit, Staged, SystemStatus,
     TasksCheck, WatchAck, WatchHello, WatchLine,
 };
@@ -51,6 +51,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         Revoked,
         Rendered<'static>,
         PushPolicy<'static>,
+        RepoSynced<'static>,
         LoginBound<'static>,
         OwnLogins<'static>,
         Staged,
@@ -273,7 +274,8 @@ fn fields(lines: &[String]) -> Vec<&str> {
         .unwrap_or(lines.len());
     let mut out = Vec::new();
     for line in &lines[start..] {
-        out.extend(line.split(", "));
+        // A doc comment on a field ends the line before it with `, `: no token there.
+        out.extend(line.split(", ").filter(|t| !t.is_empty()));
     }
     out
 }
@@ -290,6 +292,7 @@ fn write_main_era_fixture() {
 }
 
 /// PROTOCOL 3 removals (watch-doorbell): `(file, main-era token, what it becomes)`; `None` = gone.
+/// A `, `-joined entry names that run of consecutive tokens.
 const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
     // Doorbell R7.5, R9.1: the `WatchLine` mail member.
     ("WatchLine.ts", "} | { \"type\": \"mail\"", None),
@@ -362,6 +365,76 @@ const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
         "partial: Array<MethodReason>",
         Some("partial: Array<PartialList>"),
     ),
+    // p119 R1: `one-off` becomes `task` or `spike` (stored items load through the legacy map).
+    (
+        "ItemType.ts",
+        "export type ItemType = \"one-off\" | \"spec\";",
+        Some("export type ItemType = \"spec\" | \"task\" | \"spike\";"),
+    ),
+    // p119 design P1: `AllStagesSkipped` is unused by any row and is removed with its failure.
+    (
+        "Pre.ts",
+        "export type Pre = \"title-valid\" | \"description-set\" | \"agent-set\" | \"model-set\" | \"human-quote\" | \"assignee-resolved\" | \"start-edges\" | \"implement-edges\" | \"capacity\" | \"docs-approved\" | \"branch-recorded\" | \"head-recorded\" | \"round-cap\" | \"report-present\" | \"verdict-changes-requested\" | \"verdict-pass\" | \"code-fail\" | \"code-review-not-skipped\" | \"head-changed\" | \"cases-reviewed-pass\" | \"run-on-head\" | \"cases-pass-or-waived\" | \"reason\" | \"merged-recorded\" | \"cleanup-done\" | \"assignment-ended\" | \"assignment-ended-done\" | \"all-stages-skipped\" | \"superseded-by\" | \"pr-ref\" | \"ci-green\" | \"no-conflict\" | \"verdict-approved\" | \"merge-permission\" | \"merge-edges\";",
+        Some(
+            "export type Pre = \"title-valid\" | \"description-set\" | \"agent-set\" | \"model-set\" | \"human-quote\" | \"assignee-resolved\" | \"start-edges\" | \"implement-edges\" | \"capacity\" | \"docs-approved\" | \"branch-recorded\" | \"head-recorded\" | \"round-cap\" | \"report-present\" | \"verdict-changes-requested\" | \"verdict-pass\" | \"code-fail\" | \"code-review-not-skipped\" | \"head-changed\" | \"cases-reviewed-pass\" | \"run-on-head\" | \"cases-pass-or-waived\" | \"reason\" | \"merged-recorded\" | \"cleanup-done\" | \"assignment-ended\" | \"assignment-ended-done\" | \"superseded-by\" | \"pr-ref\" | \"ci-green\" | \"no-conflict\" | \"verdict-approved\" | \"merge-permission\" | \"merge-edges\";",
+        ),
+    ),
+    (
+        "PreFailure.ts",
+        "} } | \"report-missing\" | \"verdict-not-changes-requested\" | \"verdict-not-pass\" | \"no-code-fail\" | \"code-review-skipped\" | \"head-unchanged\" | \"cases-not-reviewed\" | \"run-not-on-head\" | \"case-not-passed\" | \"reason-required\" | \"not-merged\" | \"cleanup-pending\" | \"assignment-not-ended\" | \"assignment-not-done\" | \"stages-not-skipped\" | \"superseded-by-invalid\" | \"pr-ref-missing\" | \"ci-not-green\" | \"conflict\" | \"verdict-not-approved\" | \"merge-permission-missing\";",
+        Some(
+            "} } | \"report-missing\" | \"verdict-not-changes-requested\" | \"verdict-not-pass\" | \"no-code-fail\" | \"code-review-skipped\" | \"head-unchanged\" | \"cases-not-reviewed\" | \"run-not-on-head\" | \"case-not-passed\" | \"reason-required\" | \"not-merged\" | \"cleanup-pending\" | \"assignment-not-ended\" | \"assignment-not-done\" | \"superseded-by-invalid\" | \"pr-ref-missing\" | \"ci-not-green\" | \"conflict\" | \"verdict-not-approved\" | \"merge-permission-missing\";",
+        ),
+    ),
+    // p119 R6.2: `TextField::QaCasePath` is removed with `check_qa_case_path`.
+    (
+        "TextField.ts",
+        "export type TextField = \"title\" | \"reason\" | \"quote\" | \"body\" | \"branch\" | \"worktree-path\" | \"qa-case-path\" | \"file-name\" | \"handle\" | \"agent-name\" | \"model-name\" | \"dispatch-id\" | \"task-id\" | \"repo-key\" | \"project-key\" | \"idem-key\" | \"git-sha\" | \"content-hash\";",
+        Some(
+            "export type TextField = \"title\" | \"reason\" | \"quote\" | \"body\" | \"branch\" | \"worktree-path\" | \"file-name\" | \"handle\" | \"agent-name\" | \"model-name\" | \"dispatch-id\" | \"task-id\" | \"repo-key\" | \"project-key\" | \"idem-key\" | \"git-sha\" | \"content-hash\";",
+        ),
+    ),
+    // p119 R5.7: `RecordQaCases` and `RecordCaseReview` are removed (tags, actions, commands).
+    (
+        "Action.ts",
+        "export type Action = \"create\" | { \"move\": Status } | \"start\" | \"override\" | \"edit-title\" | \"edit-description\" | \"edit-agent-model\" | \"edit-effort\" | \"edit-type\" | \"add-dependency\" | \"remove-dependency\" | \"set-skips\" | \"set-auto-approve\" | \"set-auto-merge\" | \"grant-merge\" | \"revoke-merge\" | \"add-attachment\" | \"upload-doc\" | \"submit-doc\" | \"approve-doc\" | \"add-note\" | \"edit-note\" | \"delete-note\" | \"request-changes\" | \"open-thread\" | \"reply\" | \"resolve-thread\" | \"reopen-thread\" | \"record-branch\" | \"record-push\" | \"record-review\" | \"record-qa-cases\" | \"record-case-review\" | \"record-run\" | \"waive-case\" | \"record-ci\" | \"record-conflict\" | \"record-merged\" | \"record-verdict\" | \"record-cleanup\" | \"end-assignment\" | \"pause\" | \"resume\" | \"record-ruling\" | \"mint-session\" | \"revoke-session\" | \"set-push-policy\" | \"bind-login\" | \"set-logins\";",
+        Some(
+            "export type Action = \"create\" | { \"move\": Status } | \"start\" | \"override\" | \"edit-title\" | \"edit-description\" | \"edit-agent-model\" | \"edit-effort\" | \"edit-type\" | \"add-dependency\" | \"remove-dependency\" | \"set-skips\" | \"set-auto-approve\" | \"set-auto-merge\" | \"grant-merge\" | \"revoke-merge\" | \"add-attachment\" | \"upload-doc\" | \"submit-doc\" | \"approve-doc\" | \"add-note\" | \"edit-note\" | \"delete-note\" | \"request-changes\" | \"open-thread\" | \"reply\" | \"resolve-thread\" | \"reopen-thread\" | \"record-branch\" | \"record-push\" | \"record-review\" | \"record-run\" | \"waive-case\" | \"record-ci\" | \"record-conflict\" | \"record-merged\" | \"record-verdict\" | \"record-cleanup\" | \"end-assignment\" | \"pause\" | \"resume\" | \"record-ruling\" | \"mint-session\" | \"revoke-session\" | \"set-push-policy\" | \"bind-login\" | \"set-logins\";",
+        ),
+    ),
+    (
+        "CmdTag.ts",
+        "export type CmdTag = \"create\" | \"move\" | \"start\" | \"override\" | \"edit-title\" | \"edit-description\" | \"edit-agent-model\" | \"edit-effort\" | \"edit-type\" | \"add-dependency\" | \"remove-dependency\" | \"set-skips\" | \"set-auto-approve\" | \"set-auto-merge\" | \"grant-merge\" | \"revoke-merge\" | \"add-attachment\" | \"upload-doc\" | \"submit-doc\" | \"approve-doc\" | \"add-note\" | \"edit-note\" | \"delete-note\" | \"request-changes\" | \"open-thread\" | \"reply\" | \"resolve-thread\" | \"reopen-thread\" | \"record-branch\" | \"record-push\" | \"record-review\" | \"record-qa-cases\" | \"record-case-review\" | \"record-run\" | \"waive-case\" | \"record-ci\" | \"record-conflict\" | \"record-merged\" | \"record-verdict\" | \"record-cleanup\" | \"end-assignment\" | \"pause\" | \"resume\" | \"record-ruling\";",
+        Some(
+            "export type CmdTag = \"create\" | \"move\" | \"start\" | \"override\" | \"edit-title\" | \"edit-description\" | \"edit-agent-model\" | \"edit-effort\" | \"edit-type\" | \"add-dependency\" | \"remove-dependency\" | \"set-skips\" | \"set-auto-approve\" | \"set-auto-merge\" | \"grant-merge\" | \"revoke-merge\" | \"add-attachment\" | \"upload-doc\" | \"submit-doc\" | \"approve-doc\" | \"add-note\" | \"edit-note\" | \"delete-note\" | \"request-changes\" | \"open-thread\" | \"reply\" | \"resolve-thread\" | \"reopen-thread\" | \"record-branch\" | \"record-push\" | \"record-review\" | \"record-run\" | \"waive-case\" | \"record-ci\" | \"record-conflict\" | \"record-merged\" | \"record-verdict\" | \"record-cleanup\" | \"end-assignment\" | \"pause\" | \"resume\" | \"record-ruling\";",
+        ),
+    ),
+    (
+        "CommandKind.ts",
+        "} | { \"kind\": \"record-qa-cases\", file: NewAttachment, paths: Array<string>, } | { \"kind\": \"record-case-review\", report: NewAttachment, verdict: Verdict",
+        None,
+    ),
+    // p119 R3.1: `test-cases` takes its gate-order place; a board card carries four gates.
+    (
+        "DocKind.ts",
+        "export type DocKind = \"requirements\" | \"design\" | \"tasks\";",
+        Some("export type DocKind = \"requirements\" | \"design\" | \"test-cases\" | \"tasks\";"),
+    ),
+    (
+        "BoardEntry.ts",
+        "gates: [DocGate, DocGate, DocGate] | null",
+        Some("gates: [DocGate, DocGate, DocGate, DocGate] | null"),
+    ),
+    (
+        "ItemView.ts",
+        "docs: [DocState, DocState, DocState] | null",
+        Some("docs: [DocState, DocState, DocState, DocState] | null"),
+    ),
+    (
+        "Op.ts",
+        "docs: [DocState, DocState, DocState] | null",
+        Some("docs: [DocState, DocState, DocState, DocState] | null"),
+    ),
 ];
 
 /// R7.1: every main-era field keeps its name and type; every added field is `?:`; unions grow at
@@ -380,16 +453,13 @@ fn generated_types_additive() {
         let mut was = fields(old_lines);
         for &(file, tok, to) in PROTOCOL_3_REMOVED {
             if file == name {
+                let run: Vec<&str> = tok.split(", ").collect();
                 let i = was
-                    .iter()
-                    .position(|t| *t == tok)
+                    .windows(run.len())
+                    .position(|w| w == run.as_slice())
                     .unwrap_or_else(|| panic!("{name}: allowlisted `{tok}` not in the fixture"));
-                match to {
-                    Some(t) => was[i] = t,
-                    None => {
-                        was.remove(i);
-                    }
-                }
+                let to = to.map_or_else(Vec::new, |t| t.split(", ").collect());
+                was.splice(i..i + run.len(), to);
             }
         }
         let now = fields(new_lines);
@@ -454,10 +524,11 @@ fn generated_types_additive() {
             .any(|l| l.contains(" dag?: DagView, autoMergeSetting?: AutoMergeSetting, ")),
         "{item:?}"
     );
-    // auto-approve-default C1: `ItemView.autoApproveSetting?` appended, `autoApprove` unchanged.
+    // auto-approve-default C1: `ItemView.autoApproveSetting?` appended, `autoApprove` unchanged;
+    // p119 P1 appends `needsQa?` and `spike?` after it.
     assert!(
         item.iter().any(|l| l.ends_with(
-            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, };"
+            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, };"
         ) && l.contains(" autoApprove: Array<DocKind>, ")),
         "{item:?}"
     );
@@ -485,27 +556,44 @@ fn generated_types_additive() {
         "DagState.ts",
         "DagLostView.ts",
         "TasksCheck.ts",
+        // P3: `PrState.mergeRequest?` and `PrState.mergeRefused?`.
+        "MergeRequest.ts",
+        "MergeRefusal.ts",
     ] {
         assert!(new.contains_key(name), "{name} missing");
     }
-    // spec-engine D6: one appended member per union; project-store D7 appends four actions.
+    // spec-engine D6: one appended member per union; project-store D7 appends four actions;
+    // P3 (daemon merge) appends its members after them.
     for (name, member) in [
-        ("Op.ts", r#" | { "dag": DagChange };"#),
-        ("RuleError.ts", r#" | { "dag": DagRefusal };"#),
+        // p119 P1 appends the QA declaration and Spike members after them.
+        (
+            "Op.ts",
+            r#" | { "dag": DagChange } | "merge-requested" | { "merge-refused": MergeRefusal } | { "qa-declared": { from: boolean | null, to: boolean, } } | { "spike-report": string } | { "spike-accepted": SpikeAccept };"#,
+        ),
+        (
+            "RuleError.ts",
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } };"#,
+        ),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr";"#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike";"#,
         ),
-        ("Pre.ts", r#" | "dag-complete";"#),
+        (
+            "Pre.ts",
+            r#" | "dag-complete" | "verdict-on-head" | "merge-requested" | "qa-declared" | "spike-report" | "spike-accepted" | "follow-up";"#,
+        ),
         (
             "PreFailure.ts",
-            r#" | { "dag-incomplete": { open: number, total: number, } };"#,
+            r#" | { "dag-incomplete": { open: number, total: number, } } | "verdict-stale" | "merge-not-requested" | "qa-undeclared" | "spike-report-missing" | "spike-not-accepted" | "follow-up-missing";"#,
         ),
-        ("FlagReason.ts", r#" | "dag-cap";"#),
+        (
+            "FlagReason.ts",
+            r#" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review";"#,
+        ),
         ("EventKind.ts", r#" | "dag";"#),
         (
             "CmdTag.ts",
-            r#" | "dag" | "record-dispatch" | "record-pr";"#,
+            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike";"#,
         ),
     ] {
         let lines = new.get(name).unwrap_or_else(|| panic!("{name} missing"));
@@ -519,7 +607,8 @@ fn generated_types_additive() {
 }
 
 /// R7.2: the refusal unions and the action list equal the main-era lines, plus only the
-/// members spec-engine (D6) and project-store (D7) append: (file, appended members, added import).
+/// members spec-engine (D6), project-store (D7) and p119 P1 append: (file, appended members,
+/// added import).
 #[test]
 fn refusal_unions_unchanged() {
     let old = fixture();
@@ -527,7 +616,7 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal }"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } }"#,
             r#"import type { DagRefusal } from "./DagRefusal";"#,
         ),
         ("TextError.ts", "", ""),
@@ -536,12 +625,21 @@ fn refusal_unions_unchanged() {
         ("ErrorKind.ts", "", ""),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr""#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike""#,
             "",
         ),
     ] {
+        // Whole-line removals (p119 R5.7) apply before the appended members.
+        let removed = |l: &String| {
+            PROTOCOL_3_REMOVED
+                .iter()
+                .find(|&&(f, tok, _)| f == name && tok == l)
+                .and_then(|&(_, _, to)| to)
+                .map_or_else(|| l.clone(), str::to_owned)
+        };
         let want: Vec<String> = old[name]
             .iter()
+            .map(removed)
             .map(|l| match l.strip_suffix(';') {
                 Some(head) if l.starts_with("export type ") => format!("{head}{grown};"),
                 _ => l.clone(),
@@ -586,10 +684,10 @@ fn dag_command_override_only() {
         kind.contains(r#"import type { DagCommand } from "./DagCommand";"#),
         "{kind}"
     );
-    // Doc comments split the union over lines; `dag` precedes the E5 and E8 appends.
+    // Doc comments split the union over lines; `dag` precedes the E5, E8, P3 and p119 P1 appends.
     assert!(
         kind.trim_end().ends_with(
-            r#" | { "kind": "dag" } & DagCommand | { "kind": "record-dispatch" } & AssignmentStart | { "kind": "record-pr", number: number, };"#
+            r#" | { "kind": "dag" } & DagCommand | { "kind": "record-dispatch" } & AssignmentStart | { "kind": "record-pr", number: number, } | { "kind": "request-merge" } | { "kind": "record-merge-refused", head: string, message: string, } | { "kind": "declare-qa", needs: boolean, } | { "kind": "record-spike-report", report: NewAttachment, } | { "kind": "accept-spike", noFollowUp: string | null, };"#
         ),
         "{kind}"
     );

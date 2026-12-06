@@ -66,23 +66,24 @@ impl T {
 
     fn create(&self, ty: &str) -> String {
         let desc = self.file("desc.md", b"d");
-        let v = self.json(
-            None,
-            &[
-                "item",
-                "create",
-                "--type",
-                ty,
-                "--title",
-                "Up",
-                "--project",
-                "proj",
-                "--repo",
-                "r1",
-                "--description-file",
-                &desc,
-            ],
-        );
+        let mut a = vec![
+            "item",
+            "create",
+            "--type",
+            ty,
+            "--title",
+            "Up",
+            "--project",
+            "proj",
+            "--repo",
+            "r1",
+            "--description-file",
+            &desc,
+        ];
+        if ty == "task" {
+            a.extend(["--qa", "yes"]);
+        }
+        let v = self.json(None, &a);
         v["item"].as_str().unwrap().to_owned()
     }
 
@@ -113,7 +114,7 @@ fn attachment<'v>(item: &'v Value, name: &str) -> &'v Value {
 #[test]
 fn caps_magic_bytes_svg_and_post_images() {
     let t = T::new("cli-uploads", &[]);
-    let x = t.create("one-off");
+    let x = t.create("task");
 
     // At the limit: staged. One byte over: too-large before any byte is sent, nothing staged.
     for (name, head, limit) in [
@@ -217,8 +218,12 @@ fn doc_review_and_qa_reports_upload_first() {
     assert_eq!(a["lines"], 2);
     assert_eq!(v["itemView"]["docs"][0]["current"], a["id"]);
 
-    // One-off through Code Review into QA, reports uploaded by each record command.
-    let x = t.create("one-off");
+    // Task through Code Review into QA, reports uploaded by each record command.
+    let x = t.create("task");
+    let tc = t.file("test-cases.md", common::TEST_CASES.as_bytes());
+    t.json(None, &["doc", "upload", &x, "test-cases", &tc]);
+    t.json(None, &["doc", "submit", &x, "test-cases"]);
+    t.json(None, &["doc", "approve", &x, "test-cases"]);
     t.json(
         None,
         &[
@@ -247,8 +252,7 @@ fn doc_review_and_qa_reports_upload_first() {
             "opus-5.5",
         ],
     );
-    // PF10: the case file is in the pushed head.
-    let head = common::case_commit(&t.d, &["docs/test-cases/product/a.md"]);
+    let head = "01".repeat(20);
     t.json(Some(A), &["item", "branch", &x, "feat/up"]);
     t.json(Some(A), &["item", "pushed", &x, &head]);
     t.json(Some(A), &["item", "move", &x, "--to", "code-review"]);
@@ -262,19 +266,12 @@ fn doc_review_and_qa_reports_upload_first() {
     assert_eq!(r["kind"], serde_json::json!({"review-report": 1}));
     assert_eq!(v["itemView"]["review"]["rounds"][0]["report"], r["id"]);
     t.json(Some(B), &["item", "move", &x, "--to", "qa"]);
-    let ca = "docs/test-cases/product/a.md";
-    let cases = t.file("cases.md", b"a\n");
-    t.json(Some(C), &["qa", "cases", &x, &cases, "--path", ca]);
-    let cr = t.file("case-review.md", b"ok\n");
-    t.json(
-        Some(D),
-        &["qa", "case-review", &x, &cr, "--verdict", "pass"],
-    );
     let run = t.file("run.md", b"ran\n");
-    let pass = format!("{ca}=pass");
     let v = t.json(
         Some(D),
-        &["qa", "run", &x, &run, "--head", &head, "--case", &pass],
+        &[
+            "qa", "run", &x, &run, "--head", &head, "--case", "TC1=pass", "--case", "TC2=pass",
+        ],
     );
     let r = v["itemView"]["attachments"]
         .as_array()
@@ -294,7 +291,7 @@ fn doc_review_and_qa_reports_upload_first() {
 #[test]
 fn refused_command_after_upload_names_the_staged_hash() {
     let t = T::new("cli-staged-report", &[]);
-    let x = t.create("one-off");
+    let x = t.create("task");
     let report = t.file("r.md", b"report\n");
     let o = pernix(
         &t.d,

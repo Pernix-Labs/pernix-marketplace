@@ -167,6 +167,7 @@ fn try_run(
 fn create(core: &mut Core, k: &str, ty: ItemType, repo: &str) -> ItemId {
     let c = CreateItem {
         ty,
+        needs_qa: (ty == ItemType::Task).then_some(true),
         status: Status::Planned,
         title: k.into(),
         description: "Body".into(),
@@ -303,17 +304,17 @@ fn count_rule() {
     let env = Env::new(&["r", "other"]);
     let mut core = env.core(9);
     assert_eq!(core.in_progress(), 0);
-    started(&mut core, "a", ItemType::OneOff, "r", 1); // In Progress, open: counts
+    started(&mut core, "a", ItemType::Task, "r", 1); // In Progress, open: counts
     started(&mut core, "s", ItemType::Spec, "r", 2); // Specifying, open: counts
-    started(&mut core, "o", ItemType::OneOff, "other", 3); // other repo: counts (global)
-    create(&mut core, "p", ItemType::OneOff, "r"); // Planned: no
-    let h = create(&mut core, "h", ItemType::OneOff, "r");
+    started(&mut core, "o", ItemType::Task, "other", 3); // other repo: counts (global)
+    create(&mut core, "p", ItemType::Task, "r"); // Planned: no
+    let h = create(&mut core, "h", ItemType::Task, "r");
     let human = CommandKind::Start(StartArgs {
         assignee: StartAssignee::Human,
         capacity_override: None,
     });
     run(&mut core, h, "h-st", human, &Actor::Human); // human assignee: no
-    let e = started(&mut core, "e", ItemType::OneOff, "r", 4);
+    let e = started(&mut core, "e", ItemType::Task, "r", 4);
     assert_eq!(core.in_progress(), 4);
     let end = CommandKind::EndAssignment {
         reason: EndReason::Failed,
@@ -324,7 +325,7 @@ fn count_rule() {
 
     // At the limit, the next agent start is refused with the global count.
     core.set_limit(3, &Actor::Human).unwrap();
-    let next = create(&mut core, "n", ItemType::OneOff, "other");
+    let next = create(&mut core, "n", ItemType::Task, "other");
     let r = try_run(&mut core, next, "n-st", start_kind(5), &Actor::Human);
     let Err(CoreError::Rule(RuleError::Preconditions(rep))) = r else {
         panic!("{r:?}");
@@ -338,9 +339,9 @@ fn count_rule() {
 fn leases_count_toward_limit() {
     let env = Env::new(&["r"]);
     let mut core = env.core(2);
-    started(&mut core, "a", ItemType::OneOff, "r", 1);
-    let b = create(&mut core, "b", ItemType::OneOff, "r");
-    let c = create(&mut core, "c", ItemType::OneOff, "r");
+    started(&mut core, "a", ItemType::Task, "r", 1);
+    let b = create(&mut core, "b", ItemType::Task, "r");
+    let c = create(&mut core, "c", ItemType::Task, "r");
     let ready = core.start_check(b, &fm(), None, None).unwrap();
     assert_eq!(core.in_progress(), 2, "b's lease counts");
     // Board-read moves of the leased item exclude its own lease, as its item read does.
@@ -425,13 +426,13 @@ fn capacity_blocked(core: &mut Core, id: ItemId) -> bool {
 fn lease_flip_rederives_planned() {
     let env = Env::new(&["r"]);
     let mut core = env.core(2);
-    started(&mut core, "a", ItemType::OneOff, "r", 1);
-    let p = create(&mut core, "p", ItemType::OneOff, "r");
-    let x = create(&mut core, "x", ItemType::OneOff, "r");
+    started(&mut core, "a", ItemType::Task, "r", 1);
+    let p = create(&mut core, "p", ItemType::Task, "r");
+    let x = create(&mut core, "x", ItemType::Task, "r");
     assert!(!capacity_blocked(&mut core, p));
     let ready = core.start_check(x, &fm(), None, None).unwrap();
     assert!(capacity_blocked(&mut core, p), "x's lease fills the limit");
-    let q = create(&mut core, "q", ItemType::OneOff, "r");
+    let q = create(&mut core, "q", ItemType::Task, "r");
     assert!(
         capacity_blocked(&mut core, q),
         "derived in the lease window"
@@ -452,8 +453,8 @@ fn boot_planned_before_open_is_capacity_blocked() {
     let mut core = env.core(1);
     // Scan order is the filesystem's: by name on NTFS, where test ids grow with creation, so
     // one Planned item comes first; on hashed orders add Planned items until one sits ahead.
-    let mut ps = vec![create(&mut core, "p", ItemType::OneOff, "r")];
-    let a = started(&mut core, "a", ItemType::OneOff, "r", 1);
+    let mut ps = vec![create(&mut core, "p", ItemType::Task, "r")];
+    let a = started(&mut core, "a", ItemType::Task, "r", 1);
     let mut ahead = None;
     for n in 0..64 {
         drop(core);
@@ -465,7 +466,7 @@ fn boot_planned_before_open_is_capacity_blocked() {
         if ahead.is_some() {
             break;
         }
-        ps.push(create(&mut core, &format!("p{n}"), ItemType::OneOff, "r"));
+        ps.push(create(&mut core, &format!("p{n}"), ItemType::Task, "r"));
     }
     let p = ahead.expect("a Planned item ahead of the open one");
     assert_eq!(core.in_progress(), 1);
@@ -478,7 +479,7 @@ fn boot_planned_before_open_is_capacity_blocked() {
 fn record_keeps_model_of_the_check() {
     let env = Env::new(&["r"]);
     let mut core = env.core(3);
-    let b = create(&mut core, "b", ItemType::OneOff, "r");
+    let b = create(&mut core, "b", ItemType::Task, "r");
     let ready = core.start_check(b, &fm(), None, None).unwrap();
     let edit = CommandKind::EditAgentModel {
         agent: parse_agent_name("claude").ok(),

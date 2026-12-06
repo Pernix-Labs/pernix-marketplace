@@ -1,11 +1,12 @@
 import "./stages.css";
 import type { ActorView, ItemView, RunView, Verdict } from "../api";
 import { KINDS } from "../board/Card";
-import { docState } from "../docs/model";
+import { docState, kindsOf } from "../docs/model";
 import { docStateText } from "../docs/text";
-import { reviewCap, roundRow, runTone } from "../reports/model";
+import { legacyQa, reviewCap, roundRow, runTone } from "../reports/model";
 import { CODE_REVIEW, headText, RUNNING, roundOfText, roundText } from "../reports/text";
 import { Link } from "../router";
+import { flagReasonText } from "../text/flags";
 import { actorText } from "../text/history";
 import { docLabel } from "../text/labels";
 import { phaseText, verdictText } from "../text/review";
@@ -27,10 +28,12 @@ export function SpecCard({ view: v }: { view: ItemView }) {
   return (
     <Panel title="Spec docs">
       <ul class="px-stage">
-        {KINDS.map((d, i) => (
+        {kindsOf(v).map((d) => (
           <li key={d}>
             <Link class="px-stage__row" href={`/items/${v.id}/docs?doc=${d}`}>
-              <span class={`px-pip px-pip--${gate(v, i)}`}>{"RDT"[i]}</span>
+              <span class={`px-pip px-pip--${gate(v, KINDS.indexOf(d))}`}>
+                {"RDCT"[KINDS.indexOf(d)]}
+              </span>
               <span class="px-stage__name">{docLabel(d)}</span>
               <span class="px-stage__meta">{docStateText(docState(v, d))}</span>
             </Link>
@@ -80,12 +83,17 @@ export function ReviewCard({ view: v }: { view: ItemView }) {
 export function QaCard({ view: v }: { view: ItemView }) {
   const q = v.qa;
   const run = q.runs.at(-1);
+  const legacy = legacyQa(v);
   return (
-    <Panel title="QA" meta={phaseText(q.phase)}>
+    <Panel title="QA" meta={legacy ? phaseText(q.phase) : undefined}>
       <dl class="px-kvs">
-        <Kv k="Case author">{who(q.caseAuthor)}</Kv>
-        <Kv k="Case reviewer">{who(q.caseReviewer)}</Kv>
-        <Kv k="Case verdict">{q.caseVerdict ? <Chip v={q.caseVerdict} /> : "None"}</Kv>
+        {legacy && (
+          <>
+            <Kv k="Case author">{who(q.caseAuthor)}</Kv>
+            <Kv k="Case reviewer">{who(q.caseReviewer)}</Kv>
+            <Kv k="Case verdict">{q.caseVerdict ? <Chip v={q.caseVerdict} /> : "None"}</Kv>
+          </>
+        )}
         {run && (
           <Kv k="Latest run" mono>
             <Run run={run} />
@@ -105,8 +113,27 @@ function Run({ run }: { run: RunView }) {
   );
 }
 
+/** R8.2, R8.7: who asked the daemon to merge, and GitHub's refusal under the Attention flag text. */
+export function PrCard({ view: v }: { view: ItemView }) {
+  const req = v.pr?.mergeRequest;
+  const refused = v.pr?.mergeRefused;
+  if (!req && !refused) return null;
+  const by = req && (typeof req.by === "object" ? v.actors[req.by.agent] : req.by);
+  return (
+    <Panel title="Merge">
+      {by && <p>Merge requested by {actorText(by)}</p>}
+      {refused && (
+        <p role="alert">
+          {flagReasonText("merge-refused")} {refused.message}
+        </p>
+      )}
+    </Panel>
+  );
+}
+
 export function Stages({ view }: PartProps) {
   if (view.status === "specifying") return <SpecCard view={view} />;
+  if (view.status === "pr") return <PrCard view={view} />;
   if (view.status === "code-review") return <ReviewCard view={view} />;
   if (view.status === "qa") return <QaCard view={view} />;
   return null;

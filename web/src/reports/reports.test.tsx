@@ -232,3 +232,33 @@ test("Test cases card for the case review report, stacked on mobile", () => {
   );
   expect(m).not.toContain('<p class="px-reports__note">offline');
 });
+
+test("test-cases QA: no phase texts, run rows in case id order (R5.3)", () => {
+  const run = full.qa.runs[0];
+  const v: ItemView = {
+    ...full,
+    attachments: [run1],
+    qa: {
+      ...full.qa,
+      caseAuthor: null,
+      caseReviewer: null,
+      cases: null,
+      caseVerdict: null,
+      runs: [
+        {
+          ...run,
+          cases: [
+            { case: "TC10", outcome: "pass", waiver: null },
+            { case: "TC2", outcome: "pass", waiver: null },
+            { case: "TC1", outcome: "pass", waiver: null },
+          ],
+        },
+      ],
+    },
+  };
+  const h = tab(v, `/items/${ID}/reports?report=${run1.id}`);
+  expect(h).toContain("Run 1");
+  expect(h).not.toContain("Phase");
+  const ids = [...h.matchAll(/px-runtable__case">(TC\d+)</g)].map((m) => m[1]);
+  expect(ids).toEqual(["TC1", "TC2", "TC10"]);
+});

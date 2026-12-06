@@ -53,9 +53,9 @@ fn start(n: &str, k: &str) -> Value {
         "worktree": format!("/wt/{n}"), "actor": actor(n)}}})
 }
 
-/// Draft one-off with agent and model, moved to Planned.
-async fn planned(h: &Client, key: &str, title: &str) -> String {
-    let id = create(h, key, "one-off", title).await;
+/// Draft item of type `ty` with agent and model, moved to Planned.
+async fn planned(h: &Client, key: &str, ty: &str, title: &str) -> String {
+    let id = create(h, key, ty, title).await;
     let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
     step(h, &id, &format!("{key}-am"), am).await;
     step(h, &id, &format!("{key}-pl"), mv("planned")).await;
@@ -85,18 +85,15 @@ async fn board_moves_equal_item_moves_per_viewer() {
     let (h, a) = (human(&d, &session), agent(&d, A));
 
     // Create.
-    let x = planned(&h, "cx", "Blocked one").await;
-    let y = planned(&h, "cy", "Dependency").await;
+    let x = planned(&h, "cx", "task", "Blocked one").await;
+    let y = planned(&h, "cy", "spike", "Dependency").await;
     let s = create(&h, "cs", "spec", "Spec").await;
     both(&h, &a, "create").await;
 
-    // Dependency, then its target Done (all stages skipped, cleanup recorded).
+    // Dependency, then its target, a Spike, Done (cleanup recorded).
     let dep = json!({"kind": "add-dependency", "target": y, "until": "merge"});
     step(&h, &x, "dep", dep).await;
     both(&h, &a, "dep").await;
-    let skips =
-        json!({"kind": "set-skips", "skips": ["code-review", "qa", "pr"], "reason": "tiny"});
-    step(&h, &y, "y-skip", skips).await;
     for c in [&h, &a] {
         let board = entries(c).await;
         let skips_of =
@@ -104,18 +101,13 @@ async fn board_moves_equal_item_moves_per_viewer() {
         assert_eq!(skips_of(&y), json!(["code-review", "qa", "pr"]));
         assert_eq!(skips_of(&x), json!([]));
     }
-    step(&h, &y, "y-start", start(B, "b")).await;
-    let end = json!({"kind": "end-assignment", "reason": "done", "cause": null});
-    step(&h, &y, "y-end", end).await;
-    let fates = json!({"kind": "record-cleanup", "fates": ["removed"]});
-    step(&h, &y, "y-clean", fates).await;
-    let v = step(&h, &y, "y-done", mv("done")).await;
-    assert_eq!(v["itemView"]["status"], "done");
+    spike_to_done(&d, &h, &y, B, "y").await;
+    assert_eq!(item(&h, &y).await["status"], "done");
     both(&h, &a, "dep target done").await;
 
     // Capacity fill: two agent-run items reach the cap of 2.
     for (k, n) in [("p1", "1"), ("p2", "2")] {
-        let p = planned(&h, k, k).await;
+        let p = planned(&h, k, "task", k).await;
         step(&h, &p, &format!("{k}-start"), start(A, n)).await;
     }
     both(&h, &a, "capacity full").await;
@@ -157,10 +149,10 @@ async fn board_moves_equal_item_moves_per_viewer() {
     let locks = item(&h, started["id"].as_str().expect("id")).await["locks"].clone();
     assert!(locks.as_array().is_some_and(|l| !l.is_empty()), "{locks}");
     let locks = item(&h, &y).await["locks"].clone();
-    assert_eq!(locks.as_array().map(Vec::len), Some(17), "{locks}");
+    assert_eq!(locks.as_array().map(Vec::len), Some(19), "{locks}");
     let locks = item(&h, &s).await["locks"].clone();
     assert_eq!(locks, json!([{"auto-approve": "requirements"}]));
-    let fresh = create(&h, "cf", "one-off", "Fresh").await;
+    let fresh = create(&h, "cf", "task", "Fresh").await;
     assert_eq!(item(&h, &fresh).await["locks"], json!([]));
 }
 

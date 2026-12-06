@@ -111,6 +111,7 @@ describe("E13 spec doc versions", () => {
     docs: [
       { gate: "missing", current: null, submittedAt: null, approval: null, changesOn: null },
       { gate: "missing", current: null, submittedAt: null, approval: null, changesOn: null },
+      { gate: "missing", current: null, submittedAt: null, approval: null, changesOn: null },
       { gate: "approved", current: "at_t2", submittedAt: 3000, approval: null, changesOn: null },
     ],
     attachments: [tasks("at_t1", 1000), tasks("at_t2", 3000)],

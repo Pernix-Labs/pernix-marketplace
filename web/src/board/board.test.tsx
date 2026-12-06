@@ -19,7 +19,7 @@ vi.mock("../client/routes", async (orig) => ({
 const NOW = 10 * 86_400_000;
 const entry = (id: string, o: Partial<BoardEntry> = {}): BoardEntry => ({
   id,
-  type: "one-off",
+  type: "task",
   title: `Title ${id}`,
   status: "draft",
   statusSince: 0,
@@ -50,9 +50,9 @@ describe("Card", () => {
     expect(h).toContain('href="/items/it_0000000001"');
     expect(h).toContain('draggable="false"');
     expect(h).toContain('class="px-card__id">it_0000000001<');
-    expect(h).toContain("One-Off");
+    expect(h).toContain("Task");
     expect(h).toContain(">Fix it<");
-    expect(h).toContain('aria-label="it_0000000001, One-Off, Fix it, Unassigned, Draft"');
+    expect(h).toContain('aria-label="it_0000000001, Task, Fix it, Unassigned, Draft"');
   });
 
   test("flags most severe first with ages, in the accessible name", () => {
@@ -68,7 +68,7 @@ describe("Card", () => {
     expect(h).toContain('class="px-flag__age">40m <');
     expect(h).toContain('class="px-flag__age">now <');
     expect(cardName(e, NOW)).toBe(
-      "it_0000000002, One-Off, Title it_0000000002, Needs attention now, Waiting on you 40m, Blocked 1d, Unassigned, Planned",
+      "it_0000000002, Task, Title it_0000000002, Needs attention now, Waiting on you 40m, Blocked 1d, Unassigned, Planned",
     );
   });
 
@@ -92,7 +92,7 @@ describe("Card", () => {
   test("cardName order contains visible text", () => {
     const e = entry("it_0000000004", {
       type: "spec",
-      gates: ["approved", "pending-review", "missing"],
+      gates: ["approved", "pending-review", "missing", "missing"],
       status: "specifying",
       flags: [flag("waiting-human", 40), flag("attention", 0)],
       assignee: { agent: { agent: "codex", model: "opus-5.5", handle: "h" } },
@@ -120,7 +120,7 @@ describe("Card", () => {
       "Waiting on you",
       "40m",
       "codex · opus-5.5",
-      "Requirements Approved, Design Pending review, Tasks Missing",
+      "Requirements Approved, Design Pending review, Test cases Missing, Tasks Missing",
     ]);
     let at = 0;
     for (const t of visible) {
@@ -141,12 +141,16 @@ describe("Card", () => {
     expect(agent("codex")).toContain(">codex · opus-5.5<");
   });
 
-  test("Spec shows R D T pips; One-Off none", () => {
-    const h = card(entry("s", { type: "spec", gates: ["approved", "pending-review", "missing"] }));
+  test("Spec shows R D C T pips; Task none", () => {
+    const h = card(
+      entry("s", { type: "spec", gates: ["approved", "pending-review", "missing", "draft"] }),
+    );
     expect(h).toContain("px-pip--approved");
     expect(h).toContain("px-pip--pending-review");
     expect(h).toContain("px-pip--missing");
-    expect(h).toContain('aria-label="Requirements Approved, Design Pending review, Tasks Missing"');
+    expect(h).toContain(
+      'aria-label="Requirements Approved, Design Pending review, Test cases Missing, Tasks Draft"',
+    );
     expect(card(entry("o"))).not.toContain("px-pips");
   });
 

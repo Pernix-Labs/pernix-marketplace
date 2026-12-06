@@ -4,4 +4,4 @@ import type { DocKind } from "./DocKind";
 /**
  * R15.6. `ReviewReport(n)` is the report of round `n`.
  */
-export type AttachmentKind = "file" | "image" | { "spec-doc": DocKind } | { "review-report": number } | "qa-cases" | "qa-case-review" | "qa-run";
+export type AttachmentKind = "file" | "image" | { "spec-doc": DocKind } | { "review-report": number } | "qa-cases" | "qa-case-review" | "qa-run" | "spike-report";

@@ -125,7 +125,7 @@ const STATES: State[] = [
   {
     name: "Tasks waits for Design",
     path: `${BASE}?doc=tasks`,
-    v: { ...spec, docs: docs({}, {}, missing) },
+    v: { ...spec, docs: docs({}, {}, {}, missing) },
     async check(page) {
       await expect(page.getByText("Tasks comes after Design")).toBeVisible();
       await expect(page.getByText(/writes Tasks once Design is approved\./)).toBeVisible();
@@ -138,7 +138,7 @@ const STATES: State[] = [
   {
     name: "No requirements yet",
     path: BASE,
-    v: { ...spec, flags: [], docs: docs(missing, missing, missing) },
+    v: { ...spec, flags: [], docs: docs(missing, missing, missing, missing) },
     async check(page) {
       await expect(page.getByText("No requirements yet.")).toBeVisible();
       await expect(page.locator(".px-docs").getByRole("link", { name: /^Open / })).toHaveCount(0);
@@ -207,7 +207,7 @@ test("Docs tab, post and report html byte-identical to the served html", async (
   }
 });
 
-test("One-Off item: no Docs tab, /docs shows the empty state", async ({ fake, page }) => {
+test("Task item: no Docs tab, /docs shows the empty state", async ({ fake, page }) => {
   await signIn(page, fake, `/items/${ONE_OFF}/docs`);
   await expect(page.getByText("This item has no spec docs.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Docs", exact: true })).toHaveCount(0);

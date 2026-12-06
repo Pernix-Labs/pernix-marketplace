@@ -178,9 +178,9 @@ test.describe("Auto Approve Use default (D15)", () => {
     ).toHaveAttribute("aria-checked", "true");
     await menu.getByRole("menuitemcheckbox", { name: "Design" }).click();
     await page.keyboard.press("Escape");
-    await expect(trigger(page)).toHaveText("Requirements, Tasks");
+    await expect(trigger(page)).toHaveText("Requirements, Test cases, Tasks");
     expect(sent(fake, "set-auto-approve")).toEqual([
-      { kind: "set-auto-approve", set: ["requirements", "tasks"] },
+      { kind: "set-auto-approve", set: ["requirements", "test-cases", "tasks"] },
     ]);
   });
 
@@ -285,7 +285,7 @@ test("read-only Spec item: Auto Merge as text with the resolved default", async 
   await expect(page.getByText("Use default (currently Off)")).toBeVisible();
 });
 
-test("One-Off item: sets Auto Merge through the control, no Auto Approve (R9.8)", async ({
+test("Task item: sets Auto Merge through the control, no Auto Approve (R9.8)", async ({
   fake,
   page,
   isMobile,

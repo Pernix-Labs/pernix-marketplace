@@ -852,7 +852,6 @@ fn health_only(global: &Global, env: &Env, out: &mut dyn Write, err: &mut dyn Wr
         output: None,
         browser: false,
         shape: Shape::Health,
-        cases_at_head: Box::new([]),
     };
     crate::run::execute(&plan, global, env, out, err)
 }

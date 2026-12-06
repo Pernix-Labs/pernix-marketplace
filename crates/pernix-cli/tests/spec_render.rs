@@ -67,10 +67,16 @@ fn standards_folded() {
     std::fs::create_dir_all(&sub).unwrap();
     write_standards(&repo, STANDARDS);
     let home = d.scratch.root.join("home");
-    for p in ["requirements", "design", "dag", "closeout"] {
+    for p in ["requirements", "design", "test-cases", "dag", "closeout"] {
         let (code, out, err) = phase(&sub, &home, &["--phase", p, "--spec-dir", "docs/specs/x"]);
         assert_eq!(code, 0, "{err}");
         assert!(out.ends_with(FOLD), "{p}: {out}");
+        if p == "test-cases" {
+            assert!(
+                out.contains("Deliver: docs/specs/x/test-cases.md."),
+                "{out}"
+            );
+        }
     }
     write_standards(&repo, "");
     let (_, out, err) = phase(
@@ -128,6 +134,25 @@ fn render_prints_only() {
         format!("rule: {id} has no coord 9\n")
     );
     let home = d.scratch.root.join("home");
+    let tpl = d.scratch.root.join("tpl");
+    let (code, out, err) = phase(
+        &d.scratch.root,
+        &home,
+        &[
+            "--phase",
+            "design",
+            "--spec-dir",
+            "docs/specs/x",
+            "--templates",
+            tpl.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains(&format!("Templates: {}. Frontmatter", tpl.display())),
+        "{out}"
+    );
+    assert!(!out.contains("docs/specs/_templates/"), "{out}");
     let (code, out, err) = phase(
         &d.scratch.root,
         &home,

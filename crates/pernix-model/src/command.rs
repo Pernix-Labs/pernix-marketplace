@@ -12,7 +12,7 @@ use crate::id::{AttachmentId, ItemId, NoteId, ThreadId};
 use crate::item::{Effort, Until};
 use crate::note::LineRange;
 use crate::pr::{Check, Ci, PrVerdict};
-use crate::qa::{CaseResult, CaseReview, Waiver};
+use crate::qa::{CaseResult, Waiver};
 use crate::review::Verdict;
 use crate::status::{ItemType, Skips, Status};
 use crate::text::{
@@ -44,7 +44,7 @@ pub struct CreateItem {
     pub agent: Option<AgentName>,
     pub model: Option<ModelName>,
     pub effort: Option<Effort>,
-    /// None = Use default on a Spec (auto-approve-default R1.1); ignored on a One-Off.
+    /// None = Use default on a Spec (auto-approve-default R1.1); ignored on a Task or Spike.
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub auto_approve: Option<DocSet>,
@@ -64,6 +64,10 @@ pub struct CreateItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub skips_reason: Option<Box<str>>,
+    /// Task only. Absent or null = QA need undeclared.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub needs_qa: Option<bool>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -133,6 +137,10 @@ pub enum CommandKind {
     UploadDoc {
         doc: DocKind,
         file: NewAttachment,
+        /// Test-cases ids parsed from `file` by the engine; a client value is overwritten.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        cases: Option<Box<[Box<str>]>>,
     },
     SubmitDoc {
         doc: DocKind,
@@ -184,17 +192,6 @@ pub enum CommandKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         findings: Option<u16>,
-    },
-    RecordQaCases {
-        file: NewAttachment,
-        paths: Box<[Box<str>]>,
-    },
-    RecordCaseReview {
-        report: NewAttachment,
-        verdict: Verdict,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "ts", ts(optional))]
-        cases: Option<Box<[CaseReview]>>,
     },
     RecordRun {
         report: NewAttachment,
@@ -256,6 +253,24 @@ pub enum CommandKind {
     /// The item's open PR, recorded before the move to PR (E8).
     RecordPr {
         number: u32,
+    },
+    /// AS or FM asks the daemon to merge when ready (R8.2).
+    RequestMerge,
+    /// SYS: GitHub refused the daemon's merge of `head` (R8.7).
+    RecordMergeRefused {
+        head: GitSha,
+        message: Box<str>,
+    },
+    /// Task QA declaration: sets `needs_qa` and the QA skip bit.
+    DeclareQa {
+        needs: bool,
+    },
+    RecordSpikeReport {
+        report: NewAttachment,
+    },
+    /// `no_follow_up` is the reason no follow-up item is created.
+    AcceptSpike {
+        no_follow_up: Option<Box<str>>,
     },
 }
 

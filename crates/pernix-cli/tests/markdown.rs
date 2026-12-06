@@ -65,7 +65,7 @@ fn cli_html_equals_ui_html() {
         "item",
         "create",
         "--type",
-        "one-off",
+        "task",
         "--title",
         "Md",
         "--project",

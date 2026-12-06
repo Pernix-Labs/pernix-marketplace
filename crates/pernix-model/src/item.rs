@@ -6,9 +6,9 @@ use crate::actor::{ActorRef, AgentActor};
 use crate::assignment::AssignmentRecord;
 use crate::attachment::Attachment;
 use crate::dag::Dag;
-use crate::docs::{DocSet, DocState};
+use crate::docs::{DocKind, DocSet, DocState};
 use crate::history::History;
-use crate::id::ItemId;
+use crate::id::{AttachmentId, ItemId};
 use crate::note::{Note, Submission};
 use crate::pr::PrState;
 use crate::qa::QaState;
@@ -35,12 +35,16 @@ pub struct Item {
     pub assignee: Assignee,
     pub deps: Vec<Dependency>,
     pub skips: Skips,
-    /// Spec only. None = Use default (auto-approve-default D1).
+    /// Spec and Task. None = Use default (auto-approve-default D1).
     pub auto_approve: Option<DocSet>,
-    /// None = Use default (auto-merge-default D1), Spec and One-Off (R9).
+    /// None = Use default (auto-merge-default D1), Spec and Task (R9).
     pub auto_merge: Option<bool>,
-    /// Spec only, indexed by `DocKind`. Boxed so a One-Off pays 8 B.
-    pub docs: Option<Box<[DocState; 3]>>,
+    /// Task only. None = QA need undeclared. Always None on Spec and Spike.
+    pub needs_qa: Option<bool>,
+    /// Spike only. Boxed: 8 B on the other types.
+    pub spike: Option<Box<SpikeState>>,
+    /// Spec and Task, indexed by `DocKind` (a Task uses the test-cases slot only). Boxed: 8 B on a Spike.
+    pub docs: Option<Box<[DocState; 4]>>,
     pub branch: Option<Box<str>>,
     pub head: Option<GitSha>,
     pub review: ReviewState,
@@ -74,20 +78,44 @@ impl Item {
         self.auto_merge.is_none()
     }
 
-    /// Own set, else all three (default On) or none; One-Off is always none (auto-approve-default D5).
+    /// Own set, else the type's docs (default On) or none. Spec: all four, Task: test cases,
+    /// Spike: always none (auto-approve-default D5, R3.6).
     pub fn auto_approve_resolved(&self, default: bool) -> DocSet {
-        match (self.ty, self.auto_approve) {
-            (ItemType::OneOff, _) => DocSet::NONE,
-            (_, Some(s)) => s,
-            (_, None) if default => DocSet::ALL,
-            (_, None) => DocSet::NONE,
+        let all = match self.ty {
+            ItemType::Spike => return DocSet::NONE,
+            ItemType::Task => DocSet::NONE.with(DocKind::TestCases),
+            ItemType::Spec => DocSet::ALL,
+        };
+        match self.auto_approve {
+            Some(s) => s,
+            None if default => all,
+            None => DocSet::NONE,
         }
     }
 
-    /// A Spec without its own Auto Approve set: its resolved set changes with the default.
+    /// A Spec or Task without its own Auto Approve set: its resolved set changes with the default.
     pub fn approve_follows_default(&self) -> bool {
-        self.ty == ItemType::Spec && self.auto_approve.is_none()
+        self.ty != ItemType::Spike && self.auto_approve.is_none()
     }
+}
+
+/// Spike report and its acceptance. A new report clears `accepted`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpikeState {
+    pub report: Option<AttachmentId>,
+    pub accepted: Option<SpikeAccept>,
+}
+
+/// `no_follow_up` is the reason no follow-up item is created.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpikeAccept {
+    pub by: ActorRef,
+    pub at: Millis,
+    pub no_follow_up: Option<Box<str>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

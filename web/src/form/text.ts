@@ -31,6 +31,8 @@ export function fieldKeyLabel(k: FieldKey): string {
       return "Auto Approve";
     case "autoMerge":
       return "Auto Merge";
+    case "needsQa":
+      return "QA";
     default:
       return assertNever(k, "This field");
   }
@@ -68,7 +70,7 @@ export const SAVE = "Save changes";
 export const CANCEL = "Cancel";
 export const RETRY = "Retry";
 
-export const TYPE_HELPER = "Spec items get Requirements, Design and Tasks to approve.";
+export const TYPE_HELPER = "Spec items get Requirements, Design, Test cases and Tasks to approve.";
 export const TITLE_HELPER = "Up to 120 characters.";
 export const DESCRIPTION_HELPER = "Markdown.";
 export const IMAGES_HELPER = "Markdown. Paste or drop images.";
@@ -82,7 +84,7 @@ export const modelHelper = (agent: string) => `Models of ${agent}.`;
 export const EFFORT_HELPER = "Passed to the worker.";
 export const ASSIGNEE_UNSET = "Set when the foreman starts it.";
 export const ASSIGNEE_SET = "Set by the foreman's start.";
-export const STAGES_HELPER = "Report-only items skip all three and go from In Progress to Done.";
+export const STAGES_HELPER = "Spikes skip all three and go from In Progress to Done.";
 export const approveHelper = (own: readonly string[] | null) =>
   own === null
     ? "Follows the Auto Approve default on the System page."

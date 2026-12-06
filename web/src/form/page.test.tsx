@@ -88,7 +88,7 @@ const edit = (v: Partial<ItemView> = {}) => {
 const count = (html: string, s: string) => html.split(s).length - 1;
 const side = (
   sys: SystemStatus | null,
-  type: "one-off" | "spec" = "one-off",
+  type: "task" | "spec" = "task",
   o: Partial<FormValues> = {},
 ) =>
   renderToString(
@@ -141,18 +141,18 @@ test("N4: description placeholder (06.4)", () =>
   ));
 
 describe("create", () => {
-  test("One-Off: header, main and side panels, Approvals with Auto Merge only (R9.8)", () => {
+  test("Task: header, main and side panels, Approvals with Auto Merge and Auto Approve (R9.8, R3.6)", () => {
     const html = create();
     expect(html).toContain("New item</h1>");
     expect(html).toContain("Create item");
-    expect(html).toContain("Spec items get Requirements, Design and Tasks to approve.");
+    expect(html).toContain("Spec items get Requirements, Design, Test cases and Tasks to approve.");
     expect(html).toContain("Up to 120 characters.");
     for (const p of ["Where", "Who works on it", "Dependencies", "Stages"])
       expect(html).toContain(p);
     expect(html).toContain("Skip Code Review");
     expect(html).toContain("Approvals");
     expect(html).toContain('data-field="autoMerge"');
-    expect(html).not.toContain('data-field="autoApprove"');
+    expect(html).toContain('data-field="autoApprove"');
     expect(html).not.toContain("Assignee");
   });
 

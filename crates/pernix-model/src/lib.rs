@@ -82,9 +82,12 @@ pub use history::{
 pub use id::{
     AttachmentId, Id, IdError, ItemId, NoteId, PostId, ProjectEventId, SubmissionId, ThreadId,
 };
-pub use item::{Assignee, Dependency, Effort, Item, OtherEffort, Outcome, StartRequest, Until};
+pub use item::{
+    Assignee, Dependency, Effort, Item, OtherEffort, Outcome, SpikeAccept, SpikeState,
+    StartRequest, Until,
+};
 pub use note::{LineRange, Note, Submission};
-pub use pr::{Check, CheckState, Ci, PrState, PrVerdict, RedCause};
+pub use pr::{Check, CheckState, Ci, MergeRefusal, MergeRequest, PrState, PrVerdict, RedCause};
 pub use project::{ContextTarget, ProjectEvent, ProjectOp, RulingSource};
 pub use qa::{CaseOutcome, CaseResult, CaseReview, FailClass, QaPhase, QaState, RunReport, Waiver};
 pub use review::{ReviewRound, ReviewState, Verdict};

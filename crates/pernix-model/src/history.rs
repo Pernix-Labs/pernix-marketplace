@@ -8,9 +8,9 @@ use crate::dag::DagChange;
 use crate::docs::{Approval, DocKind, DocSet, DocState};
 use crate::error::Field;
 use crate::id::{AttachmentId, NoteId, PostId, SubmissionId, ThreadId};
-use crate::item::{Assignee, Dependency, Effort, Outcome};
+use crate::item::{Assignee, Dependency, Effort, Outcome, SpikeAccept};
 use crate::note::Note;
-use crate::pr::{Check, Ci, PrVerdict};
+use crate::pr::{Check, Ci, MergeRefusal, PrVerdict};
 use crate::qa::Waiver;
 use crate::review::Verdict;
 use crate::status::{ItemType, Skips, Stage, Status};
@@ -82,11 +82,11 @@ pub enum Op {
         from: Option<Effort>,
         to: Option<Effort>,
     },
-    /// `docs` holds the Spec docs a change to One-Off drops (R2.2).
+    /// `docs` holds the Spec docs a change to Task or Spike drops (R2.2).
     Type {
         from: ItemType,
         to: ItemType,
-        docs: Option<Box<[DocState; 3]>>,
+        docs: Option<Box<[DocState; 4]>>,
     },
     DependencyAdded(Dependency),
     DependencyRemoved(Dependency),
@@ -231,6 +231,16 @@ pub enum Op {
     },
     /// Spec DAG change (spec-engine D6).
     Dag(Box<DagChange>),
+    MergeRequested,
+    MergeRefused(Box<MergeRefusal>),
+    /// Task QA declaration; `from` None = undeclared.
+    QaDeclared {
+        from: Option<bool>,
+        to: bool,
+    },
+    SpikeReport(AttachmentId),
+    /// Boxed so `Event` stays <= 128 B.
+    SpikeAccepted(Box<SpikeAccept>),
 }
 
 /// The losing side of a last-writer-wins merge, kept verbatim (P3 D8).

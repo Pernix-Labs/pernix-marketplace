@@ -4,9 +4,9 @@
 //! byte for `Option`. Never `derive(Hash)` or `mem::discriminant`.
 
 use pernix_model::{
-    AgentActor, AssignmentStart, CaseOutcome, CaseResult, CaseReview, Check, CheckState, Ci,
-    CommandKind, ContentHash, CreateItem, Dag, DagCommand, DagCoord, DagVerdict, DocKind, DocSet,
-    Effort, EndReason, FailClass, GitSha, History, Id, IdemKey, InlineStr, ItemType, LineRange,
+    AgentActor, AssignmentStart, CaseOutcome, CaseResult, Check, CheckState, Ci, CommandKind,
+    ContentHash, CreateItem, Dag, DagCommand, DagCoord, DagVerdict, DocKind, DocSet, Effort,
+    EndReason, FailClass, GitSha, History, Id, IdemKey, InlineStr, ItemType, LineRange,
     MaterializeResult, MediaType, Millis, MoveArgs, NewAttachment, NewDependency, NewPost, Pick,
     PrVerdict, RedCause, Round, RuleError, Skips, Stage, StartArgs, StartAssignee, Status, Until,
     Verdict, VerifyMode, Via, Waiver, WorktreeFate,
@@ -178,13 +178,14 @@ macro_rules! tags {
 }
 
 tags! {
-    ItemType { ItemType::OneOff = 0, ItemType::Spec = 1 }
+    // Task keeps One-Off's tag 0 (stored `fp`).
+    ItemType { ItemType::Task = 0, ItemType::Spec = 1, ItemType::Spike = 2 }
     Status {
         Status::Draft = 0, Status::Planned = 1, Status::Specifying = 2, Status::InProgress = 3,
         Status::CodeReview = 4, Status::Qa = 5, Status::Pr = 6, Status::Done = 7, Status::Abandoned = 8,
     }
     Until { Until::Start = 0, Until::Implement = 1, Until::Merge = 2 }
-    DocKind { DocKind::Requirements = 0, DocKind::Design = 1, DocKind::Tasks = 2 }
+    DocKind { DocKind::Requirements = 0, DocKind::Design = 1, DocKind::Tasks = 2, DocKind::TestCases = 3 }
     Via { Via::Ui = 0, Via::Cli = 1, Via::Verbal = 2, Via::AutoApprove = 3, Via::Migrated = 4 }
     Verdict { Verdict::Pass = 0, Verdict::ChangesRequested = 1 }
     PrVerdict { PrVerdict::Pending = 0, PrVerdict::Changes = 1, PrVerdict::Approved = 2 }
@@ -251,10 +252,16 @@ impl Fingerprint for Skips {
 }
 impl Fingerprint for DocSet {
     fn write(&self, h: &mut Fnv) {
+        // Bits by the stable `DocKind` tag, not `ALL` order: stored fingerprints keep matching.
+        let bit = |d| match d {
+            DocKind::Requirements => 0,
+            DocKind::Design => 1,
+            DocKind::Tasks => 2,
+            DocKind::TestCases => 3,
+        };
         let bits = DocKind::ALL
             .into_iter()
-            .enumerate()
-            .fold(0u8, |b, (i, d)| b | u8::from(self.contains(d)) << i);
+            .fold(0u8, |b, d| b | u8::from(self.contains(d)) << bit(d));
         h.tag(bits);
     }
 }
@@ -304,11 +311,6 @@ impl Fingerprint for Waiver {
 impl Fingerprint for CaseResult {
     fn write(&self, h: &mut Fnv) {
         h.put(&self.case).put(&self.outcome).put(&self.waiver);
-    }
-}
-impl Fingerprint for CaseReview {
-    fn write(&self, h: &mut Fnv) {
-        h.put(&self.case).put(&self.verdict).put(&self.note);
     }
 }
 impl Fingerprint for LineRange {
@@ -395,6 +397,9 @@ impl Fingerprint for CreateItem {
         let present = deps.is_some() || skips.is_some() || self.skips_reason.is_some();
         put_added(h, present, |h| {
             h.put(&deps).put(&skips).put(&self.skips_reason);
+        });
+        put_added(h, self.needs_qa.is_some(), |h| {
+            h.tag(tri(self.needs_qa));
         });
     }
 }
@@ -505,7 +510,8 @@ impl Fingerprint for CommandKind {
             C::GrantMerge => h.tag(13),
             C::RevokeMerge => h.tag(14),
             C::AddAttachment(a) => h.tag(15).put(a),
-            C::UploadDoc { doc, file } => h.tag(16).put(doc).put(file),
+            // `cases` is a function of `file.hash`.
+            C::UploadDoc { doc, file, .. } => h.tag(16).put(doc).put(file),
             C::SubmitDoc { doc } => h.tag(17).put(doc),
             C::ApproveDoc {
                 doc,
@@ -535,19 +541,6 @@ impl Fingerprint for CommandKind {
                 h.tag(29).put(report).put(verdict);
                 put_added(h, findings.is_some(), |h| {
                     h.put(findings);
-                });
-                h
-            }
-            C::RecordQaCases { file, paths } => h.tag(30).put(file).put(paths),
-            C::RecordCaseReview {
-                report,
-                verdict,
-                cases,
-            } => {
-                h.tag(31).put(report).put(verdict);
-                // DS8: an empty list is the same request as none.
-                put_added(h, cases.as_deref().is_some_and(|v| !v.is_empty()), |h| {
-                    h.put(cases);
                 });
                 h
             }
@@ -583,6 +576,11 @@ impl Fingerprint for CommandKind {
             C::Dag(d) => h.tag(46).put(d),
             C::RecordDispatch(s) => h.tag(47).put(s),
             C::RecordPr { number } => h.tag(48).put(number),
+            C::RequestMerge => h.tag(52),
+            C::RecordMergeRefused { head, message } => h.tag(53).put(head).put(message),
+            C::DeclareQa { needs } => h.tag(49).put(needs),
+            C::RecordSpikeReport { report } => h.tag(50).put(report),
+            C::AcceptSpike { no_follow_up } => h.tag(51).put(no_follow_up),
         };
     }
 }

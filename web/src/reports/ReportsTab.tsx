@@ -15,7 +15,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
-import { defaultReport, reportRows, reviewCap, runSummary, runTone } from "./model";
+import { byCaseId, defaultReport, reportRows, reviewCap, runSummary, runTone } from "./model";
 import { CaseTable, Chip, RunTable, VerdictChip } from "./RunTable";
 import {
   BACK,
@@ -141,7 +141,7 @@ export function ReportsTab({ view }: PartProps) {
         <section class="px-panel" aria-label={QA}>
           <header class="px-panel__head">
             <h2 class="px-panel__title">{QA}</h2>
-            <span class="px-panel__meta">{phaseText(view.qa.phase)}</span>
+            {c && <span class="px-panel__meta">{phaseText(view.qa.phase)}</span>}
           </header>
           <ul class="px-rlist">
             {c && (
@@ -170,7 +170,7 @@ export function ReportsTab({ view }: PartProps) {
                   on={!!r.file && r.file.id === sel}
                   head={
                     <>
-                      {runText(r.n)}
+                      {runText(r.n, !!c)}
                       <Chip tone={t.toLowerCase()} text={t} />
                       <span class="px-rlist__meta">{headText(r.run.head)}</span>
                     </>
@@ -217,7 +217,7 @@ export function ReportsTab({ view }: PartProps) {
             <h2 class="px-panel__title">{runTitle(run.n, run.run.head)}</h2>
             <span class="px-panel__meta">{summaryText(runSummary(run.run))}</span>
           </header>
-          <RunTable cases={run.run.cases} stacked={mobile} />
+          <RunTable cases={byCaseId(run.run.cases)} stacked={mobile} />
           <p class="px-reports__note">{FAIL_ROUTES}</p>
         </>
       )}

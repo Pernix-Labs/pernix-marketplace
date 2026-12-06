@@ -33,7 +33,9 @@ use pernix_store::{
 use crate::board::{self, IndexBoard};
 use crate::catalog;
 use crate::channels::{CHANNELS, ChannelNotAllowed, check, tag};
-use crate::ci::{self, CiStatus, Decision, Fail, GitHub, Recorder, Round};
+use crate::ci::{
+    self, CiStatus, Decision, Fail, GitHub, MergeDone, MergeJob, Outcome, Recorder, Round,
+};
 use crate::clock::{Clock, Entropy};
 use crate::derived::{Derived, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
@@ -232,6 +234,11 @@ pub struct Core {
     reads: Reads,
     /// CI recorder state; targets come only from `note_ci` after a derive (R1.6).
     ci: Recorder,
+    /// Merge executor (design P3): wanted items in FIFO order with their earliest try time.
+    merges: Vec<(ItemId, Millis)>,
+    merge_flight: Option<ItemId>,
+    /// The CI lane is gone: merges stop with CI.
+    merge_off: bool,
     /// Open agent assignments, kept on every item load that derives (R6.9).
     open: Vec<Open>,
     /// Liveness join state (C5), memory only.
@@ -299,6 +306,17 @@ impl CiJob {
 pub struct CiDone {
     pub round: Round,
     pub res: Result<Vec<u8>, Fail>,
+}
+
+/// A job on the `pernix-ci` lane: a CI round or a merge (design P3).
+pub enum GhJob {
+    Ci(CiJob),
+    Merge(MergeJob),
+}
+
+pub enum GhDone {
+    Ci(CiDone),
+    Merge(MergeDone),
 }
 
 /// One doorbell to send off the core lock (doorbell DB1, DB10), then `Core::fold_bell`.
@@ -538,6 +556,9 @@ impl Core {
             watch: Watch::default(),
             reads,
             ci: Recorder::default(),
+            merges: Vec::new(),
+            merge_flight: None,
+            merge_off: false,
             open: Vec::new(),
             live: LiveTracker::default(),
             leases: Leases::default(),
@@ -882,6 +903,36 @@ impl Core {
         r
     }
 
+    /// R2-7 (model-rules R12.5): a `done` end over an ended `dropped` record is the foreman's
+    /// correction, allowed only when Orca reported the record's dispatch `succeeded`. A real
+    /// drop stays ended: refused like any end without an open record.
+    fn correction_gate(
+        &self,
+        item: &Item,
+        kind: &pernix_model::CommandKind,
+    ) -> Result<(), CoreError> {
+        let pernix_model::CommandKind::EndAssignment {
+            reason: pernix_model::EndReason::Done,
+            ..
+        } = kind
+        else {
+            return Ok(());
+        };
+        let refuse = item.assignments.iter().all(|r| r.end.is_some())
+            && item.assignments.last().is_some_and(|r| {
+                r.end
+                    .as_ref()
+                    .is_some_and(|e| e.reason == pernix_model::EndReason::Dropped)
+                    && !self.live.succeeded(&r.dispatch)
+            });
+        if refuse {
+            return Err(CoreError::Rule(RuleError::NoOpenAssignment {
+                action: pernix_model::Action::EndAssignment,
+            }));
+        }
+        Ok(())
+    }
+
     fn start_gate(
         &mut self,
         id: ItemId,
@@ -1054,7 +1105,7 @@ impl Core {
     pub(crate) fn apply(
         &mut self,
         id: ItemId,
-        cmd: Command,
+        mut cmd: Command,
         actor: &Actor,
         channel: Channel,
         render: Render<'_>,
@@ -1067,7 +1118,9 @@ impl Core {
             return Err(CoreError::BadRequest("via"));
         }
         let (slot, mut item) = self.load(id)?;
+        self.case_ids(slot, &item, &mut cmd)?;
         self.tasks_gate(&item, &cmd.kind)?;
+        self.correction_gate(&item, &cmd.kind)?;
         let now = self.cfg.clock.now();
         let before = item.history.len();
         let attached = item.attachments.len();
@@ -1097,6 +1150,17 @@ impl Core {
                 }
             }
         }
+        // R2-12: an approval refused for CI not green reads CI now, so a stale pending clears.
+        if let Err(RuleError::Preconditions(r)) = &result
+            && r.primary == pernix_model::PreFailure::CiNotGreen
+            && matches!(
+                cmd.kind,
+                pernix_model::CommandKind::RecordVerdict { .. }
+                    | pernix_model::CommandKind::GrantMerge
+            )
+        {
+            self.ci.poke(now, |i, _| i == id);
+        }
         let applied = result.map_err(CoreError::Rule)?;
         if applied.replayed {
             let range = usize::try_from(applied.first_seq.saturating_sub(1)).unwrap_or(0)
@@ -1110,6 +1174,16 @@ impl Core {
             .repo
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
+        // R2-10: a round opened after a rebase starts at the merge-base, not the old head.
+        let opened = item.history.as_slice()[before..]
+            .iter()
+            .any(|e| matches!(e.op, pernix_model::history::Op::ReviewOpened { .. }));
+        if opened
+            && let Some(r) = item.review.rounds.last_mut()
+            && let Some(from) = r.from
+        {
+            r.from = Some(repo.review_base(from, r.to));
+        }
         // New attachments must declare what the upload checks saw (R9.1, R9.2).
         for a in &item.attachments[attached..] {
             match repo.staged(&a.hash).map_err(save_error)? {
@@ -1132,6 +1206,12 @@ impl Core {
             self.leases.clear(id);
         }
         self.after_write(&item, status, counted, now);
+        self.note_merge(&item, now);
+        // An edge resolves when its target reaches Done (model-rules D1): merge edges on it clear.
+        let done = pernix_model::Status::Done;
+        if item.status == done && status != done {
+            self.note_merges(now);
+        }
         self.watch.auto(&item, before, actor, now);
         let poss = self.publish(&item, before);
         self.own_post_read(&item, &cmd.kind, actor);
@@ -1775,7 +1855,7 @@ impl Core {
         }
     }
 
-    /// Auto Merge default for unset Spec and One-Off items: stored value, else off (R2.1).
+    /// Auto Merge default for unset Spec and Task items: stored value, else off (R2.1).
     pub fn auto_merge_default(&self) -> bool {
         self.settings.auto_merge.is_some_and(|d| d.on)
     }
@@ -1790,7 +1870,7 @@ impl Core {
     }
 
     /// Sets the Auto Merge default (R2.2, R2.3, R2.6): H only, written before it applies, then
-    /// unset Spec and One-Off items swap to their flags under the new default (no item read, review F3) and
+    /// unset Spec and Task items swap to their flags under the new default (no item read, review F3) and
     /// UI streams get one `resync` frame. The stored value again is a no-op (review F6); an
     /// unstored default set to off is stored, the human chose it. One `&mut self` call, so no
     /// derive in a command can read the old value after it (D10). No item is written.
@@ -1837,6 +1917,7 @@ impl Core {
                 std::mem::swap(a, b);
             }
         }
+        self.note_merges(self.cfg.clock.now());
         self.log.resync();
         Ok(d)
     }
@@ -2183,17 +2264,21 @@ impl Core {
                 restart: r.restart,
             }),
             dag: crate::dag::dag_view(item),
-            // D9: the own value and the default reach the UI listener only.
-            auto_merge_setting: (channel == Channel::Ui).then_some(wire::AutoMergeSetting {
-                own: item.auto_merge,
-                default,
-            }),
-            auto_approve_setting: (channel == Channel::Ui && item.ty == ItemType::Spec).then_some(
+            // D9: the own value and the default reach the UI listener only; a Spike never merges.
+            auto_merge_setting: (channel == Channel::Ui && item.ty != ItemType::Spike).then_some(
+                wire::AutoMergeSetting {
+                    own: item.auto_merge,
+                    default,
+                },
+            ),
+            auto_approve_setting: (channel == Channel::Ui && item.ty != ItemType::Spike).then_some(
                 wire::AutoApproveSetting {
                     own: item.auto_approve,
                     default: approve,
                 },
             ),
+            needs_qa: item.needs_qa,
+            spike: item.spike.as_deref().map(Cow::Borrowed),
         }
     }
 
@@ -2247,6 +2332,38 @@ impl Core {
             .as_ref()
             .and_then(|r| r.item_dir(id))
             .ok_or(CoreError::NotFound(id))
+    }
+
+    /// Test-cases upload: ids parsed from the staged bytes replace any client value (R5.1).
+    /// Bytes already taken (a replay) leave `None`; missing bytes on a new key are the
+    /// attachment refusal the save would give (R9.1).
+    fn case_ids(&self, slot: usize, item: &Item, cmd: &mut Command) -> Result<(), CoreError> {
+        let pernix_model::CommandKind::UploadDoc {
+            doc: pernix_model::DocKind::TestCases,
+            file,
+            cases,
+        } = &mut cmd.kind
+        else {
+            return Ok(());
+        };
+        *cases = None;
+        let repo = self.repos[slot]
+            .repo
+            .as_ref()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        let Ok(bytes) = repo.staged_bytes(&file.hash) else {
+            let replay = item.history.as_slice().iter().any(|e| e.key == cmd.key);
+            return if replay {
+                Ok(())
+            } else {
+                Err(CoreError::BadRequest("attachment"))
+            };
+        };
+        let invalid = |line| CoreError::Rule(RuleError::CasesInvalid { line });
+        let text = std::str::from_utf8(&bytes).map_err(|_| invalid(1))?;
+        let ids = pernix_rules::cases::parse_case_ids(text).map_err(invalid)?;
+        *cases = Some(ids.into_iter().map(Box::from).collect());
+        Ok(())
     }
 
     /// Stages upload bytes in the item's repo (R9.1, R9.2).
@@ -2884,7 +3001,7 @@ impl Core {
             }
         }
         // A gone terminal ends its record (assignee-start R6.6 as amended, E9).
-        for (id, d, reason) in liveness::gone_ends(&self.live, &self.open, p) {
+        for (id, d, reason) in liveness::gone_ends(&self.live, &self.open) {
             let cmd = Command {
                 key: liveness::end_key(id, &d),
                 kind: pernix_model::CommandKind::EndAssignment {
@@ -3134,11 +3251,207 @@ impl Core {
                 eprintln!("pernixd: ci {id} record refused: {e:?}");
             }
         }
+        // After a restart the wanted list is empty: polled items join it here.
+        for a in &round.asks {
+            if let Ok((_, item)) = self.load(a.id) {
+                self.note_merge(&item, now);
+            }
+        }
+    }
+
+    /// Earliest due lane job: a wanted merge or a CI round. O(merges).
+    pub fn gh_due(&self) -> Option<Millis> {
+        let merge = (self.merge_flight.is_none() && !self.merge_off)
+            .then(|| self.merges.iter().map(|m| m.1).min())
+            .flatten();
+        merge.into_iter().chain(self.ci.due()).min()
+    }
+
+    /// The next lane job due by `now`: merges first (design P3 "Lane").
+    pub fn gh_job(&mut self, now: Millis) -> Option<GhJob> {
+        if let Some(j) = self.merge_job(now) {
+            return Some(GhJob::Merge(j));
+        }
+        self.ci_job(now).map(GhJob::Ci)
+    }
+
+    /// Folds a finished lane job.
+    pub fn fold_gh(&mut self, done: GhDone, now: Millis) {
+        match done {
+            GhDone::Ci(d) => self.fold_ci(d, now),
+            GhDone::Merge(d) => self.fold_merge(d, now),
+        }
+    }
+
+    /// The daemon should merge `item` now: R8.4 conditions hold and no refusal stands.
+    fn merge_wanted(&self, item: &Item) -> bool {
+        let open = item.pr.as_ref().is_some_and(|p| {
+            p.merged.is_none() && p.merge_refused.is_none() && p.merge_request.is_some()
+        });
+        if self.merge_off || item.status != pernix_model::Status::Pr || !open {
+            return false;
+        }
+        let board = IndexBoard {
+            index: &self.index,
+            matrix: &self.matrix,
+            in_progress: self.in_progress_for(Some(item.id)),
+            auto_merge_default: self.auto_merge_default(),
+            auto_approve_default: self.auto_approve_default(),
+        };
+        pernix_rules::merge_ready(item, &board).is_ok()
+    }
+
+    /// Adds `item` to the wanted merges, or drops it when it no longer qualifies.
+    fn note_merge(&mut self, item: &Item, now: Millis) {
+        if !self.merge_wanted(item) {
+            self.merges.retain(|m| m.0 != item.id);
+        } else if self.merge_flight != Some(item.id) && !self.merges.iter().any(|m| m.0 == item.id)
+        {
+            self.merges.push((item.id, now));
+        }
+    }
+
+    /// Re-notes every `Pr` item: the default or a merge edge they read changed.
+    fn note_merges(&mut self, now: Millis) {
+        let ids: Vec<ItemId> = (0..self.index.len())
+            .map(|ix| self.index.get(ix))
+            .filter(|e| e.status == pernix_model::Status::Pr)
+            .map(|e| e.id)
+            .collect();
+        for id in ids {
+            if let Ok((_, item)) = self.load(id) {
+                self.note_merge(&item, now);
+            }
+        }
+    }
+
+    /// Pops the first wanted merge due by `now` (R8.4). No bound login or a non-GitHub remote
+    /// records a refusal instead of a job (R8.8).
+    pub fn merge_job(&mut self, now: Millis) -> Option<MergeJob> {
+        if self.merge_flight.is_some() || self.merge_off {
+            return None;
+        }
+        while let Some(pos) = self.merges.iter().position(|m| m.1 <= now) {
+            let (id, _) = self.merges.remove(pos);
+            let Ok((slot, item)) = self.load(id) else {
+                continue;
+            };
+            let Some(pr) = item.pr.as_ref().filter(|_| self.merge_wanted(&item)) else {
+                continue;
+            };
+            // The same login source as `Target.login` for CI.
+            let login: Option<Box<str>> = self.index.index(id).and_then(|ix| {
+                let l = self.index.name(u32::from(self.index.get(ix).login));
+                self.logins.own().iter().find(|o| ***o == *l).cloned()
+            });
+            let slug = self.repos[slot]
+                .remote
+                .as_deref()
+                .and_then(ci::github_slug)
+                .map(|(o, r)| (Box::<str>::from(o), Box::<str>::from(r)));
+            let (number, head) = (pr.number, pr.head);
+            match (login, slug) {
+                (Some(login), Some((owner, repo))) => {
+                    self.merge_flight = Some(id);
+                    return Some(MergeJob {
+                        id,
+                        login,
+                        owner,
+                        repo,
+                        number,
+                        head,
+                        github: Arc::clone(&self.cfg.github),
+                    });
+                }
+                (None, _) => self.refuse_merge(id, head, "no GitHub login is bound to this repo"),
+                (_, None) => {
+                    self.refuse_merge(id, head, "the repo remote is not github.com/<owner>/<repo>")
+                }
+            }
+        }
+        None
+    }
+
+    /// Folds a finished merge (design P3 "Engine"): merged -> `RecordMerged` with the poller's key;
+    /// refusals -> `RecordMergeRefused`; transient failures -> requeued, no record.
+    pub fn fold_merge(&mut self, done: MergeDone, now: Millis) {
+        const MIN: i64 = 60_000;
+        self.merge_flight = None;
+        let MergeDone {
+            id,
+            number,
+            head,
+            res,
+        } = done;
+        let retry = match res {
+            Ok(Outcome::Merged(sha)) => {
+                let key = ci::merged_key(id, number, sha);
+                self.system(id, key, pernix_model::CommandKind::RecordMerged { sha });
+                return;
+            }
+            Ok(Outcome::Refused(m)) => return self.refuse_merge(id, head, &m),
+            Ok(Outcome::HeadMoved) => return self.refuse_merge(id, head, "head moved"),
+            Ok(Outcome::Bad) | Err(Fail::BadOutput) => {
+                return self.refuse_merge(id, head, "unexpected answer from GitHub");
+            }
+            Err(Fail::Auth) => {
+                return self.refuse_merge(id, head, "gh could not read a token for the login");
+            }
+            Err(Fail::GhMissing) => return self.refuse_merge(id, head, "gh not found"),
+            Err(Fail::RateLimited { until }) => until.unwrap_or(Millis(now.0 + MIN)),
+            Err(Fail::Offline | Fail::TokenStall) => Millis(now.0 + MIN),
+            Err(Fail::Cancelled) => now,
+        };
+        if !self.merges.iter().any(|m| m.0 == id) {
+            self.merges.push((id, retry));
+        }
+    }
+
+    /// Records a refusal of `head` unless the PR moved on since the job started (R8.7).
+    fn refuse_merge(&mut self, id: ItemId, head: pernix_model::GitSha, message: &str) {
+        let Ok((_, item)) = self.load(id) else {
+            return;
+        };
+        if item.pr.as_ref().map(|p| p.head) != Some(head) {
+            let now = self.cfg.clock.now();
+            return self.note_merge(&item, now);
+        }
+        let message = ci::merge::sanitize(message);
+        let key = self.ci_key();
+        self.system(
+            id,
+            key,
+            pernix_model::CommandKind::RecordMergeRefused { head, message },
+        );
+    }
+
+    /// One command as `System` on the system channel; a refusal is logged and dropped (R3.4).
+    fn system(&mut self, id: ItemId, key: IdemKey, kind: pernix_model::CommandKind) {
+        let mut render = |s: &str, _: ItemId| Arc::<str>::from(s);
+        let cmd = Command { key, kind };
+        if let Err(e) = self.command(
+            id,
+            cmd,
+            &Actor::System,
+            Channel::System,
+            &mut render,
+            &mut Vec::new(),
+        ) {
+            eprintln!("pernixd: merge {id} record refused: {e:?}");
+        }
     }
 
     /// The `pernix-ci` lane is gone: no more rounds, status shows bad-output with no next.
     pub fn ci_off(&mut self) {
         self.ci.off();
+        self.merge_off = true;
+        self.merges.clear();
+    }
+
+    /// `repo sync` (PF26): every PR/CI poll of slot `ix` is due now; how many.
+    pub fn ci_read_now(&mut self, ix: SlotIx) -> u32 {
+        let now = self.cfg.clock.now();
+        self.ci.poke(now, |_, t| t.slot == ix)
     }
 
     /// Recorder status of slot `ix`; `None` when it has no eligible item (R5.2).

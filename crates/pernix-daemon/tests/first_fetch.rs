@@ -125,7 +125,7 @@ fn seeded_remote(d: &Daemon, id: &str) -> (PathBuf, String) {
     let html: Arc<str> = Arc::from("<p>x</p>");
     let mut render = move |_: &str, _| Arc::clone(&html);
     let c = CreateItem {
-        ty: ItemType::OneOff,
+        ty: ItemType::Task,
         status: Status::Draft,
         title: format!("seed {id}").into(),
         description: "d".into(),
@@ -141,6 +141,7 @@ fn seeded_remote(d: &Daemon, id: &str) -> (PathBuf, String) {
         deps: None,
         skips: None,
         skips_reason: None,
+        needs_qa: None,
     };
     let key = parse_idem_key("seed").expect("key");
     core.create(
@@ -277,7 +278,7 @@ async fn bind_and_add_hang_daemon_answers() {
     // Declared after `d`: dropped first, so every held fake exits before teardown (R6.7).
     let (h2, h3) = (HeldRemote::new(&b2).await, HeldRemote::new(&b3).await);
     let h = human(&d, &session);
-    let x = within(create(&h, "c1", "one-off", "On r1")).await;
+    let x = within(create(&h, "c1", "task", "On r1")).await;
 
     // Bind answers before the fetch is released (R1.4, R5.1).
     let r = ok(&within(h.post_json(
@@ -323,7 +324,7 @@ async fn bind_and_add_hang_daemon_answers() {
     assert_eq!(code, 0, "{stderr}");
 
     // A write to a pending repo is refused at once (R3.2).
-    let mut body = new_item("one-off", "To r2");
+    let mut body = new_item("task", "To r2");
     body["repo"] = json!("r2");
     let r = within(idem(&h, "c2").post_json("/api/items", &body)).await;
     let e = err(&r, 503);
@@ -417,7 +418,7 @@ async fn failed_first_fetch_is_fetch_failing() {
         row(s, REPO).is_some_and(|r| r["state"]["fetch-failing"]["reason"].is_string())
     })
     .await;
-    within(create(&h, "c1", "one-off", "Offline")).await;
+    within(create(&h, "c1", "task", "Offline")).await;
 }
 
 /// T4 (R3.4): a repo removed from Orca while its first fetch is pending drops the fold.

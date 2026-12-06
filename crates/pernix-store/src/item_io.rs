@@ -25,9 +25,10 @@ use crate::layout::{
 use crate::lines::{self, ActorTable, NotesRec, ThreadRec};
 use crate::seal;
 use crate::text::{
-    ActorText, OutcomeText, TimeText, doc_kind_name, effort_name, fnv1a, fnv1a_from,
-    item_type_name, parse_doc_kind, parse_effort, parse_item_type, parse_outcome, parse_stage,
-    parse_status, parse_time, parse_until, stage_name, status_name, until_name,
+    ActorText, LEGACY_ONE_OFF, OutcomeText, TimeText, doc_kind_name, effort_name, fnv1a,
+    fnv1a_from, item_type_name, legacy_one_off, parse_doc_kind, parse_effort, parse_item_type,
+    parse_outcome, parse_stage, parse_status, parse_time, parse_until, stage_name, status_name,
+    until_name,
 };
 
 type R<T> = Result<T, Corruption>;
@@ -219,6 +220,9 @@ pub(crate) fn render_md(
     if let Some(b) = item.auto_merge {
         w.bool("autoMerge", b);
     }
+    if let Some(b) = item.needs_qa {
+        w.bool("needsQa", b);
+    }
     if let Some(b) = &item.branch {
         w.tokens("branch", b);
     }
@@ -288,6 +292,7 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machi
     let close = u32::try_from(head.iter().filter(|&&b| b == b'\n').count()).unwrap_or(u32::MAX) + 2;
     let mut id = None;
     let mut ty = None;
+    let mut legacy = false;
     let mut status = None;
     let mut since = None;
     let mut title = None;
@@ -299,6 +304,7 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machi
     let mut skips = None;
     let mut auto_approve = None;
     let mut auto_merge = None;
+    let mut needs_qa = None;
     let (mut branch, mut sha) = (None, None);
     let mut created_by = None;
     let mut human_go = None;
@@ -319,7 +325,10 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machi
         let line = f.line;
         match f.key {
             "id" => id = Some(item_id(s).map_err(at)?),
-            "type" => ty = Some(name(line, parse_item_type(s))?),
+            "type" => {
+                legacy = s == LEGACY_ONE_OFF;
+                ty = Some(name(line, parse_item_type(s))?);
+            }
             "status" => status = Some(name(line, parse_status(s))?),
             "statusSince" => since = Some(time(s)?),
             "title" => {
@@ -371,6 +380,7 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machi
                 auto_approve = Some(v);
             }
             "autoMerge" => auto_merge = Some(s == "true"),
+            "needsQa" => needs_qa = Some(s == "true"),
             "branch" => branch = Some(Box::<str>::from(txt(line, check_branch(s))?)),
             "head" => sha = Some(txt(line, GitSha::parse(s))?),
             "createdBy" => created_by = Some(actors.resolve(s).map_err(at)?),
@@ -391,10 +401,15 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machi
     let desc = core::str::from_utf8(desc).map_err(|_| (close + 1, fm(FmError::BadByte)))?;
     check_body(desc).map_err(|e| (close + 1, Corruption::Value(e)))?;
     let missing = (close, fm(FmError::MissingKey));
+    let (status, skips) = (status.ok_or(missing)?, skips.ok_or(missing)?);
+    let mut ty = ty.ok_or(missing)?;
+    if legacy {
+        (ty, needs_qa) = legacy_one_off(skips, status);
+    }
     let item = Item {
         id: id.ok_or(missing)?,
-        ty: ty.ok_or(missing)?,
-        status: status.ok_or(missing)?,
+        ty,
+        status,
         status_since: since.ok_or(missing)?,
         title: title.ok_or(missing)?,
         description: desc.into(),
@@ -405,9 +420,11 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machi
         effort,
         assignee,
         deps: deps.ok_or(missing)?,
-        skips: skips.ok_or(missing)?,
+        skips,
         auto_approve,
         auto_merge,
+        needs_qa,
+        spike: None,
         docs: None,
         branch,
         head: sha,
@@ -510,6 +527,10 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
     read(&path, buf)?;
     p.state = fnv1a(buf);
     lines::read_state(buf, &mut item, &mut actors).map_err(|r| corrupt(&path, 1, r))?;
+    // A legacy report-only One-Off loads as a Spike with no state.json `spike` key (R1.9).
+    if item.ty == ItemType::Spike && item.spike.is_none() {
+        item.spike = Some(Box::default());
+    }
 
     let path = dir.join(ATTACHMENTS);
     if read_opt(&path, buf)? {
@@ -653,12 +674,16 @@ fn legacy_auto_merge(item: &mut Item) {
 
 /// auto-approve-default D3: a stored all-three set on a non-terminal Spec is own only when the
 /// latest `auto-approve` event is not part of a type change (a retype writes all three, DF5)
-/// and sets all three; otherwise it is a legacy never-set item and loads unset.
+/// and sets all three; otherwise it is a legacy never-set item and loads unset. The three are
+/// the legacy docs: an own set kept here never gains test cases (R3.7). A Task's stored `[]`
+/// (P1's create wrote it with no event) follows the same rule, so it loads unset (R3.6).
 fn legacy_auto_approve(item: &mut Item) {
-    if item.auto_approve != Some(DocSet::ALL)
-        || item.ty != ItemType::Spec
-        || item.status.is_terminal()
-    {
+    let legacy = match item.ty {
+        ItemType::Spec => DocSet::LEGACY_ALL,
+        ItemType::Task => DocSet::NONE,
+        ItemType::Spike => return,
+    };
+    if item.auto_approve != Some(legacy) || item.status.is_terminal() {
         return;
     }
     let events = item.history.as_slice();
@@ -669,10 +694,7 @@ fn legacy_auto_approve(item: &mut Item) {
         .is_some_and(|a| {
             matches!(
                 a.op,
-                Op::AutoApprove {
-                    to: Some(DocSet::ALL),
-                    ..
-                }
+                Op::AutoApprove { to: Some(s), .. } if s == legacy
             ) && !events
                 .iter()
                 .any(|e| e.key == a.key && matches!(e.op, Op::Type { .. }))

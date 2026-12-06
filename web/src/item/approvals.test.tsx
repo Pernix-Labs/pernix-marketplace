@@ -1,7 +1,7 @@
 import { toChildArray, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { item } from "../../e2e/fake/fixtures";
+import { attachment, item } from "../../e2e/fake/fixtures";
 import type { Applied, ItemView } from "../api";
 import { Button } from "../ui/Button";
 import { Menu } from "../ui/Menu";
@@ -117,14 +117,57 @@ describe("rows per type and state", () => {
       ">None</button>",
     );
   });
+  test("Task: QA tri-state shows the declaration, Undeclared is never sendable (R4.6)", () => {
+    const un = html(<Details view={v({ type: "task" })} system={null} />);
+    expect(un).toMatch(/value checked disabled\/>Undeclared/);
+    const yes = html(<Details view={v({ type: "task", needsQa: true })} system={null} />);
+    expect(yes).toContain("Needs QA");
+    expect(yes).toMatch(/value="yes" checked/);
+    const locked = html(
+      <Details view={v({ type: "task", needsQa: false, locks: ["needs-qa"] })} system={null} />,
+    );
+    expect(locked).toContain('aria-readonly="true"');
+    expect(html(<Details view={v()} system={null} />)).not.toContain("Needs QA");
+  });
+  const spike = (o: Partial<ItemView> = {}) =>
+    v({ type: "spike", status: "in-progress", autoMerge: false, ...o });
+  const at = attachment({ name: "spike.md" });
+  test("Spike: report and acceptance rows, no Approvals, Accept only with an unaccepted report (DQ2)", () => {
+    const none = html(
+      <Details view={spike({ spike: { report: null, accepted: null } })} system={null} />,
+    );
+    expect(none).toContain(">None yet<");
+    expect(none).toContain(">Not yet<");
+    expect(none).not.toContain("Approvals");
+    expect(none).not.toContain("Accept report");
+    const s = spike({ attachments: [at], spike: { report: at.id, accepted: null } });
+    const open = html(<Details view={s} system={null} />);
+    expect(open).toContain(`/items/${ID}/attachments/${at.id}`);
+    expect(open).toContain("Accept report");
+    expect(open).toContain("No follow-up (optional)");
+    const done = { by: "human", at: 0, noFollowUp: "covered by #9" } as const;
+    const acc = html(
+      <Details view={{ ...s, spike: { report: at.id, accepted: done } }} system={null} />,
+    );
+    expect(acc).toContain("by you");
+    expect(acc).toContain("No follow-up: covered by #9");
+    expect(acc).not.toContain("Accept report");
+    expect(html(<Details view={{ ...s, writable: false }} system={null} />)).not.toContain(
+      "Accept report",
+    );
+    // AcceptSpike is refused outside In Progress.
+    expect(html(<Details view={{ ...s, status: "planned" }} system={null} />)).not.toContain(
+      "Accept report",
+    );
+  });
   test("mobile opens a dialog", () => {
     expect(html(<Details view={v()} system={null} mobile />)).toContain('aria-haspopup="dialog"');
   });
-  test("One-Off, writable: Auto Merge control, no Auto Approve (R9.8)", () => {
-    const s = html(<Details view={v({ type: "one-off" })} system={null} />);
+  test("Task, writable: Auto Merge and Auto Approve controls (R9.8, R3.6)", () => {
+    const s = html(<Details view={v({ type: "task" })} system={null} />);
     expect(s).toContain("Approvals");
-    expect(s).not.toContain("Auto Approve");
-    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(1);
+    expect(s).toContain("Auto Approve");
+    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(2);
     expect(s).toContain(">Off</button>");
   });
   for (const [name, o] of [
@@ -145,10 +188,10 @@ describe("rows per type and state", () => {
     expect(s).toContain(">Use default (currently Off)<");
   });
   test("every Approvals row is a dt/dd pair, the Auto Merge button too", () => {
-    for (const view of [v(), v({ type: "one-off" }), v({ status: "done" })]) {
+    for (const view of [v(), v({ type: "task" }), v({ status: "done" })]) {
       const s = html(<Details view={view} system={null} />);
       const dl = s.slice(s.lastIndexOf("<dl"), s.lastIndexOf("</dl>"));
-      const n = view.type === "spec" ? 2 : 1;
+      const n = view.type === "spike" ? 1 : 2;
       expect(dl.match(/<div[^>]*><dt[^>]*>[^<]+<\/dt><dd/g)?.length).toBe(n);
       expect(dl.match(/<dt/g)?.length).toBe(n);
       expect(dl).toMatch(/<dt[^>]*>Auto Merge<\/dt>/);
@@ -287,7 +330,7 @@ describe("Auto Approve tri-state menu (D15)", () => {
       closer: { current: null },
       onClose,
     }) as VNode<{ onClose(): void; groups: { items: Item[] }[] }>;
-  test("one radio row, then three checkbox rows", () => {
+  test("one radio row, then four checkbox rows", () => {
     const s = html(
       <AutoApprove
         view={unset}
@@ -298,14 +341,15 @@ describe("Auto Approve tri-state menu (D15)", () => {
       />,
     );
     expect(s.match(/role="menuitemradio"/g)?.length).toBe(1);
-    expect(s.match(/role="menuitemcheckbox"/g)?.length).toBe(3);
+    expect(s.match(/role="menuitemcheckbox"/g)?.length).toBe(4);
+    expect(s).toContain("Test cases");
     expect(s.indexOf("menuitemradio")).toBeLessThan(s.indexOf("menuitemcheckbox"));
     expect(s).toContain("Use default (currently On)");
   });
   test("unset: Use default checked, doc rows show what the default gives", () => {
     const m = menu(unset);
     expect(m.props.groups[0].items.map((i) => i.checked)).toEqual([true]);
-    expect(m.props.groups[1].items.map((i) => i.checked)).toEqual([true, true, true]);
+    expect(m.props.groups[1].items.map((i) => i.checked)).toEqual([true, true, false, true]);
   });
   test("picking a doc while unset starts from the resolved set", () => {
     const got: unknown[] = [];
@@ -365,7 +409,21 @@ describe("Auto Approve set", () => {
   test("unchanged set sends nothing", () => {
     expect(changed(v(), new Set(["requirements", "design"]))).toBeNull();
   });
-  test("menu: three keepOpen checkbox rows", () => {
+  test("Task menu: one Test cases row (R3.6)", () => {
+    const s = html(
+      <AutoApprove
+        view={v({ type: "task", autoApprove: ["test-cases"] })}
+        mobile={false}
+        opener={{ current: null }}
+        closer={{ current: null }}
+        onClose={() => {}}
+      />,
+    );
+    expect(s.match(/role="menuitemcheckbox"/g)?.length).toBe(1);
+    expect(s).toContain("Test cases");
+    expect(s).not.toContain("Requirements");
+  });
+  test("menu: four keepOpen checkbox rows", () => {
     const s = html(
       <AutoApprove
         view={v()}
@@ -375,7 +433,7 @@ describe("Auto Approve set", () => {
         onClose={() => {}}
       />,
     );
-    expect(s.match(/role="menuitemcheckbox"/g)?.length).toBe(3);
+    expect(s.match(/role="menuitemcheckbox"/g)?.length).toBe(4);
     expect(s.match(/aria-checked="true"/g)?.length).toBe(2);
   });
   test("sheet: Save with unchanged set closes with nothing to send", () => {
@@ -449,7 +507,7 @@ describe("sends", () => {
     const a = find(p, AutoApprove) as unknown as VNode<Parameters<typeof AutoApprove>[0]>;
     const menu = AutoApprove(a.props) as VNode<{ groups: { items: { onSelect(): void }[] }[] }>;
     expect(menu.type).toBe(Menu);
-    menu.props.groups[0].items[2].onSelect();
+    menu.props.groups[0].items[3].onSelect();
     (find(p, Button) as unknown as VNode<{ onClick(): void }>).props.onClick();
     await vi.waitFor(() => expect(H.sent).toHaveLength(1));
     expect(H.sent[0].body).toEqual({
@@ -488,5 +546,50 @@ describe("sends", () => {
     await save(ID, c);
     expect(H.sent[1].key).toBe(H.sent[0].key);
     expect(H.sent[2].key).not.toBe(H.sent[0].key);
+  });
+});
+
+/** First element under `n` whose component function is named `name`. */
+function byName(n: unknown, name: string): VNode<Record<string, unknown>> | null {
+  if (!n || typeof n !== "object") return null;
+  const node = n as VNode<{ children?: unknown }>;
+  if (typeof node.type === "function" && node.type.name === name)
+    return node as VNode<Record<string, unknown>>;
+  for (const c of toChildArray(node.props?.children as never)) {
+    const hit = byName(c, name);
+    if (hit) return hit;
+  }
+  return null;
+}
+/** Renders the element `name` found in the Details panel one level down. */
+function expand(view: ItemView, name: string) {
+  const el = byName(Details({ view, system: null }), name);
+  if (!el) throw new Error(`${name} not rendered`);
+  return (el.type as (p: unknown) => VNode)(el.props);
+}
+
+describe("Task QA and Spike acceptance (P119 R4.6, DQ2)", () => {
+  test("Task QA radio: No QA sends declare-qa needs false", async () => {
+    H.reply = ok(null);
+    const radio = expand(v({ type: "task", status: "planned" }), "Qa") as VNode<{
+      onChange(k: string): void;
+    }>;
+    radio.props.onChange("no");
+    await vi.waitFor(() => expect(H.sent).toHaveLength(1));
+    expect(H.sent[0].body).toEqual({ kind: "declare-qa", needs: false });
+  });
+  test("Spike Accept button sends accept-spike with the no-follow-up reason", async () => {
+    H.reply = ok(null);
+    const view = v({
+      type: "spike",
+      status: "in-progress",
+      skips: ["code-review", "qa", "pr"],
+      spike: { report: "at_0123456789", accepted: null },
+    });
+    H.next = [" nothing to build "];
+    const div = expand(view, "Accept");
+    (find(div, Button) as unknown as VNode<{ onClick(): void }>).props.onClick();
+    await vi.waitFor(() => expect(H.sent).toHaveLength(1));
+    expect(H.sent[0].body).toEqual({ kind: "accept-spike", noFollowUp: "nothing to build" });
   });
 });

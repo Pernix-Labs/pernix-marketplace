@@ -16,7 +16,7 @@ use crate::error::{Field, RuleError};
 use crate::flag::{FlagReason, FlagSet};
 use crate::history::{Channel, Op};
 use crate::id::{AttachmentId, ItemId, NoteId, PostId, ProjectEventId, SubmissionId, ThreadId};
-use crate::item::{Assignee, Dependency, Effort, Outcome};
+use crate::item::{Assignee, Dependency, Effort, Outcome, SpikeState};
 use crate::note::LineRange;
 use crate::pr::PrState;
 use crate::project::RulingSource;
@@ -175,7 +175,7 @@ pub struct SetAutoApproveDefault {
     pub on: bool,
 }
 
-/// The Auto Approve default (On = all three docs): `GET /api/settings/auto-approve` and `settings.json` (D7, D8).
+/// The Auto Approve default (On = all four docs): `GET /api/settings/auto-approve` and `settings.json` (D7, D8).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -287,6 +287,17 @@ pub struct Rendered<'a> {
 pub struct PushPolicy<'a> {
     pub repo: &'a str,
     pub push: bool,
+}
+
+/// `POST /api/repos/sync` response (202): the fetch is queued and `ciReads` PR/CI reads of the
+/// repo's open PRs are due now (PF26).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct RepoSynced<'a> {
+    pub synced: &'a str,
+    pub ci_reads: u32,
 }
 
 /// `POST /api/repos/login` response.
@@ -404,8 +415,6 @@ pub enum CmdTag {
     RecordBranch,
     RecordPush,
     RecordReview,
-    RecordQaCases,
-    RecordCaseReview,
     RecordRun,
     WaiveCase,
     RecordCi,
@@ -423,10 +432,15 @@ pub enum CmdTag {
     Dag,
     RecordDispatch,
     RecordPr,
+    RequestMerge,
+    RecordMergeRefused,
+    DeclareQa,
+    RecordSpikeReport,
+    AcceptSpike,
 }
 
 impl CmdTag {
-    pub const COUNT: usize = Self::RecordPr as usize + 1;
+    pub const COUNT: usize = Self::AcceptSpike as usize + 1;
 
     /// Every tag, declaration order (`ALL[i] as usize == i`).
     pub const ALL: [Self; Self::COUNT] = [
@@ -461,8 +475,6 @@ impl CmdTag {
         Self::RecordBranch,
         Self::RecordPush,
         Self::RecordReview,
-        Self::RecordQaCases,
-        Self::RecordCaseReview,
         Self::RecordRun,
         Self::WaiveCase,
         Self::RecordCi,
@@ -480,6 +492,11 @@ impl CmdTag {
         Self::Dag,
         Self::RecordDispatch,
         Self::RecordPr,
+        Self::RequestMerge,
+        Self::RecordMergeRefused,
+        Self::DeclareQa,
+        Self::RecordSpikeReport,
+        Self::AcceptSpike,
     ];
 
     /// Exhaustive: a new `CommandKind` variant fails to compile here.
@@ -516,8 +533,6 @@ impl CmdTag {
             K::RecordBranch { .. } => Self::RecordBranch,
             K::RecordPush { .. } => Self::RecordPush,
             K::RecordReview { .. } => Self::RecordReview,
-            K::RecordQaCases { .. } => Self::RecordQaCases,
-            K::RecordCaseReview { .. } => Self::RecordCaseReview,
             K::RecordRun { .. } => Self::RecordRun,
             K::WaiveCase { .. } => Self::WaiveCase,
             K::RecordCi { .. } => Self::RecordCi,
@@ -535,6 +550,11 @@ impl CmdTag {
             K::RecordDispatch(_) => Self::RecordDispatch,
             K::RecordPr { .. } => Self::RecordPr,
             K::Dag(_) => Self::Dag,
+            K::RequestMerge => Self::RequestMerge,
+            K::RecordMergeRefused { .. } => Self::RecordMergeRefused,
+            K::DeclareQa { .. } => Self::DeclareQa,
+            K::RecordSpikeReport { .. } => Self::RecordSpikeReport,
+            K::AcceptSpike { .. } => Self::AcceptSpike,
         }
     }
 }
@@ -575,7 +595,7 @@ pub struct BoardEntry<'a> {
     pub repo: &'a str,
     pub project: &'a str,
     pub login: &'a str,
-    pub gates: Option<[DocGate; 3]>,
+    pub gates: Option<[DocGate; 4]>,
     pub seal: SealView,
     pub flags: FlagSet,
     pub writable: bool,
@@ -629,7 +649,7 @@ pub struct ItemView<'a> {
     pub skips: Skips,
     pub auto_approve: DocSet,
     pub auto_merge: bool,
-    pub docs: Option<Cow<'a, [DocState; 3]>>,
+    pub docs: Option<Cow<'a, [DocState; 4]>>,
     pub branch: Option<&'a str>,
     pub head: Option<GitSha>,
     pub review: ReviewView<'a>,
@@ -672,6 +692,14 @@ pub struct ItemView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub auto_approve_setting: Option<AutoApproveSetting>,
+    // Task only; absent = undeclared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub needs_qa: Option<bool>,
+    // Spike only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub spike: Option<Cow<'a, SpikeState>>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2397,7 +2425,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 50);
+        assert_eq!(CmdTag::COUNT, 53);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

@@ -17,7 +17,7 @@ type Other<'a> = (u8, Status, &'a [(u8, Until)]);
 fn board_with(item: &Item, others: &[Other<'_>]) -> VecBoard {
     let mut b = VecBoard::of(&[item]);
     for (n, status, edges) in others {
-        let mut it = fixture(ItemType::OneOff, *status);
+        let mut it = fixture(ItemType::Task, *status);
         it.id = id(*n);
         it.deps = edges
             .iter()
@@ -41,7 +41,7 @@ fn reject(item: &mut Item, kind: CommandKind, actor: &Actor, b: &VecBoard) -> Ru
 
 #[test]
 fn add_and_remove() {
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     let b = board_with(&i, &[(2, Status::Planned, &[])]);
     apply(&mut i, cmd("k1", add(id(2), Until::Start)), &fm(), &ctx(&b)).unwrap();
     assert_eq!(
@@ -69,7 +69,7 @@ fn add_and_remove() {
 
 #[test]
 fn actor_rules() {
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     let b = board_with(&i, &[(2, Status::Planned, &[])]);
     for actor in [ag(), SYS] {
         let err = reject(&mut i, add(id(2), Until::Start), &actor, &b);
@@ -88,7 +88,7 @@ fn actor_rules() {
 
 #[test]
 fn self_edge_and_unknown_target() {
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     let b = board_with(&i, &[]);
     assert_eq!(
         reject(&mut i, add(id(1), Until::Start), &H, &b),
@@ -114,7 +114,7 @@ fn self_edge_and_unknown_target() {
 #[test]
 fn two_and_three_cycles_name_the_path() {
     // 2 -> 1 exists: adding 1 -> 2 closes a 2-cycle.
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     let b = board_with(&i, &[(2, Status::Planned, &[(1, Until::Start)])]);
     assert_eq!(
         reject(&mut i, add(id(2), Until::Start), &H, &b),
@@ -141,7 +141,7 @@ fn two_and_three_cycles_name_the_path() {
 
 #[test]
 fn acyclic_add_succeeds() {
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     let b = board_with(
         &i,
         &[
@@ -162,7 +162,7 @@ fn gate_per_until() {
         (Until::Implement, true),
         (Until::Merge, false),
     ] {
-        let mut i = fixture(ItemType::OneOff, Status::Planned);
+        let mut i = fixture(ItemType::Task, Status::Planned);
         i.deps.push(Dependency {
             target: id(2),
             until,
@@ -205,7 +205,7 @@ fn gate_per_until() {
 fn lock_after_gate_point() {
     let b0 = |i: &Item| board_with(i, &[(2, Status::Planned, &[])]);
     // Start gate passed once the item left Planned.
-    let mut i = fixture(ItemType::OneOff, Status::InProgress);
+    let mut i = fixture(ItemType::Task, Status::InProgress);
     i.deps.push(Dependency {
         target: id(2),
         until: Until::Start,
@@ -235,7 +235,7 @@ fn lock_after_gate_point() {
         locked
     );
     // A merge edge is still editable In Progress.
-    let mut j = fixture(ItemType::OneOff, Status::InProgress);
+    let mut j = fixture(ItemType::Task, Status::InProgress);
     let b = b0(&j);
     apply(&mut j, cmd("k1", add(id(2), Until::Merge)), &H, &ctx(&b)).unwrap();
     // Specifying has passed start but not implement.
@@ -249,7 +249,7 @@ fn lock_after_gate_point() {
     )
     .unwrap();
     // Locks win over actors (DD1).
-    let mut k = fixture(ItemType::OneOff, Status::Qa);
+    let mut k = fixture(ItemType::Task, Status::Qa);
     let b = b0(&k);
     let err = reject(&mut k, add(id(2), Until::Start), &ag(), &b);
     assert!(matches!(err, RuleError::FieldLocked { .. }));
@@ -257,7 +257,7 @@ fn lock_after_gate_point() {
 
 #[test]
 fn abandoned_target_stays_unresolved_and_named() {
-    let mut i = fixture(ItemType::OneOff, Status::Planned);
+    let mut i = fixture(ItemType::Task, Status::Planned);
     i.deps.push(Dependency {
         target: id(2),
         until: Until::Start,
@@ -276,7 +276,7 @@ fn abandoned_target_stays_unresolved_and_named() {
 
 #[test]
 fn merge_readiness() {
-    let mut i = fixture(ItemType::OneOff, Status::Pr);
+    let mut i = fixture(ItemType::Task, Status::Pr);
     i.pr.as_mut().unwrap().merged = None;
     let b = board_with(&i, &[(2, Status::InProgress, &[])]);
     assert_eq!(merge_ready(&i, &b), Ok(()));
@@ -287,7 +287,7 @@ fn merge_readiness() {
     });
     let r = merge_ready(&i, &b).unwrap_err();
     assert_eq!(r.failed, PreSet::of(Pre::MergeEdges));
-    assert_eq!(r.checked.len(), 5);
+    assert_eq!(r.checked.len(), 7);
     assert_eq!(
         r.primary,
         PreFailure::DependencyUnresolved {
@@ -313,11 +313,42 @@ fn merge_readiness() {
     );
 }
 
+/// R8.3, R8.4: the verdict must be on the current head and a merge requested; each pre alone.
+#[test]
+fn merge_ready_needs_verdict_on_head_and_request() {
+    let mut i = fixture(ItemType::Task, Status::Pr);
+    i.pr.as_mut().unwrap().merged = None;
+    let b = board_with(&i, &[]);
+    assert_eq!(merge_ready(&i, &b), Ok(()));
+    let only = |i: &Item| {
+        let r = merge_ready(i, &b).unwrap_err();
+        assert_eq!(r.failed.len(), 1, "{r:?}");
+        r.primary
+    };
+
+    // A push after the verdict: the item and PR head move on, the verdict does not.
+    let mut stale = i.clone();
+    stale.head = Some(sha(3));
+    stale.pr.as_mut().unwrap().head = sha(3);
+    assert_eq!(only(&stale), PreFailure::VerdictStale);
+    let mut none = i.clone();
+    none.pr.as_mut().unwrap().verdict_head = None;
+    assert_eq!(only(&none), PreFailure::VerdictStale);
+    // PR head recorded but the item head moved past it.
+    let mut ahead = i.clone();
+    ahead.head = Some(sha(3));
+    assert_eq!(only(&ahead), PreFailure::VerdictStale);
+
+    let mut unrequested = i.clone();
+    unrequested.pr.as_mut().unwrap().merge_request = None;
+    assert_eq!(only(&unrequested), PreFailure::MergeNotRequested);
+}
+
 /// R3.4, R4.1-R4.3, R9.2: T14 `MergePermission` follows `own ?? default` for both types; no other
 /// precondition moves.
 #[test]
 fn t14_follows_resolved_only() {
-    for ty in [ItemType::Spec, ItemType::OneOff] {
+    for ty in [ItemType::Spec, ItemType::Task] {
         for own in [None, Some(false), Some(true)] {
             for default in [false, true] {
                 let mut i = fixture(ty, Status::Pr);

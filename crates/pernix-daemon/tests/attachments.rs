@@ -39,7 +39,7 @@ async fn caps_and_magic_bytes() {
     let session = seed_session(&d);
     d.start();
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "Caps").await;
+    let id = create(&h, "c1", "task", "Caps").await;
 
     // At the cap: staged; one byte over: 413 `too-large` with the limit (R5.11, R9.1).
     for (ct, head, cap) in [
@@ -88,7 +88,7 @@ async fn post_images_serving_headers_and_foreign_reads() {
     let session = seed_session(&d);
     d.start();
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "Pics").await;
+    let id = create(&h, "c1", "task", "Pics").await;
 
     // A post with an image: the image joins the item's one list with its origin (R9.3, R9.5).
     let img = attachment("shot.png", &upload(&h, &id, "image/png", PNG).await);
@@ -185,7 +185,7 @@ async fn staging_expiry_23h_kept_25h_expired() {
     let session = seed_session(&d);
     d.start();
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "Old uploads").await;
+    let id = create(&h, "c1", "task", "Old uploads").await;
     let young = md(&h, &id, "young.md", "23\n").await;
     let old = md(&h, &id, "old.md", "25\n").await;
 

@@ -25,12 +25,14 @@ test("SpecCard: one row per doc with pip, label, state and ?doc= link", () => {
     ...base,
     type: "spec",
     status: "specifying",
-    docs: [ds("approved"), ds("pending-review"), ds("missing")],
+    docs: [ds("approved"), ds("pending-review"), ds("missing"), ds("missing")],
   });
   expect(s).toContain("Spec docs");
   expect(s).toContain(`href="/items/${ID}/docs?doc=requirements"`);
   expect(s).toContain(`href="/items/${ID}/docs?doc=design"`);
+  expect(s).toContain(`href="/items/${ID}/docs?doc=test-cases"`);
   expect(s).toContain(`href="/items/${ID}/docs?doc=tasks"`);
+  expect(s).toContain("Test cases");
   expect(s).toContain("px-pip--approved");
   expect(s).toContain("px-pip--pending-review");
   expect(s).toContain("Pending review");
@@ -48,6 +50,7 @@ test("SpecCard: verbal approval shows its doc state, not the bare gate", () => {
         ...ds("approved"),
         approval: { by: "foreman", via: "verbal", at: 1, hash: "sha256:abc", quote: null },
       },
+      ds("missing"),
       ds("missing"),
       ds("missing"),
     ],
@@ -91,6 +94,8 @@ test("QaCard cases phase: author, reviewer, case verdict, no run", () => {
     qa: {
       ...base.qa,
       phase: "cases",
+      // Legacy as rules `legacy_qa`: recorded cases, test cases not approved (Q4).
+      cases: "at_qacases01",
       caseAuthor: CODEX,
       caseReviewer: "human",
       caseVerdict: "pass",
@@ -131,6 +136,13 @@ test("QaCard execution phase: latest run head and result", () => {
   expect(s).toMatch(/Head (<!-- -->)?9d41ac7/);
   expect(s).toContain(">PASS<");
   expect(s).not.toContain("1111111");
+});
+
+test("QaCard on test cases: no phase or case review rows (R5)", () => {
+  const s = html({ ...base, status: "qa", qa: { ...base.qa, phase: "cases" } });
+  expect(s).toContain("QA");
+  expect(s).not.toContain("Phase 1");
+  expect(s).not.toContain("Case author");
 });
 
 test("ReviewCard: no rounds -> no panel (03 has no empty copy)", () => {
@@ -204,4 +216,35 @@ test("stage rows show finding counts", () => {
   );
   expect(s).not.toContain("1 finding");
   expect(html(reviewing(3, [1, null]))).toContain(">1 finding<");
+});
+
+test("PR card: merge requested by the actor, refusal message under the flag text", () => {
+  const pr = {
+    number: 7,
+    head: "a91c3e2ff",
+    ci: "green",
+    ciAt: 0,
+    conflict: false,
+    verdict: "approved",
+    verdictAt: 0,
+    permission: null,
+    merged: null,
+    cleanupDone: false,
+  } as const;
+  const v = (p: Partial<NonNullable<ItemView["pr"]>>): ItemView => ({
+    ...base,
+    status: "pr",
+    actors: [CODEX],
+    pr: { ...pr, ...p },
+  });
+  expect(html(v({}))).toBe("");
+  const s = html(
+    v({
+      mergeRequest: { by: { agent: 0 }, at: 1 },
+      mergeRefused: { at: 2, head: "a91c3e2ff", message: "Base branch was modified" },
+    }),
+  );
+  expect(s).toContain("Merge requested by codex · gpt-5.5 · h2");
+  expect(s).toContain("GitHub refused the merge. Base branch was modified");
+  expect(html(v({ mergeRequest: { by: "human", at: 1 } }))).toContain("Merge requested by you");
 });

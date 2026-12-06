@@ -324,7 +324,7 @@ fn s01_disjoint_items_never_lww() {
             match rng.below(6) {
                 0 => {
                     let id = item_id(side as u8 + 1, round + 1);
-                    repo.create(&item(id, ItemType::OneOff, Status::Planned), Millis(now))
+                    repo.create(&item(id, ItemType::Task, Status::Planned), Millis(now))
                         .unwrap();
                     mine.push(id);
                 }
@@ -566,7 +566,7 @@ fn s03_late_edits_for_sealed_item_go_to_quarantine() {
     let a_main = with_origin(&s, "a", &bare);
     let mut a = open(&s, &a_main, 0);
     let id = item_id(1, 1);
-    a.create(&item(id, ItemType::OneOff, Status::InProgress), Millis(1))
+    a.create(&item(id, ItemType::Task, Status::InProgress), Millis(1))
         .unwrap();
     a.sync(Millis(2)).unwrap();
     let b_main = s.clone(&bare, "b");
@@ -664,7 +664,7 @@ fn s04_independent_bootstraps_merge() {
     let (x, y) = (item_id(1, 1), item_id(2, 1));
     a.create(&item(x, ItemType::Spec, Status::Planned), Millis(1))
         .unwrap();
-    b.create(&item(y, ItemType::OneOff, Status::Planned), Millis(1))
+    b.create(&item(y, ItemType::Task, Status::Planned), Millis(1))
         .unwrap();
     let mut reports = Vec::new();
     reports.extend(a.sync(Millis(10)).unwrap().reports);
@@ -673,10 +673,7 @@ fn s04_independent_bootstraps_merge() {
     let exp = Expected::new(); // whole items compared below
     for r in [&mut a, &mut b] {
         assert_eq!(r.load(x).unwrap(), item(x, ItemType::Spec, Status::Planned));
-        assert_eq!(
-            r.load(y).unwrap(),
-            item(y, ItemType::OneOff, Status::Planned)
-        );
+        assert_eq!(r.load(y).unwrap(), item(y, ItemType::Task, Status::Planned));
     }
     assert_eq!(files(a.data_dir()), files(b.data_dir()));
     assert_converged(&s, &mut [&mut a, &mut b], &exp, &[], &reports, &no_reports);
@@ -804,7 +801,7 @@ fn s07_remote_ahead_diverged_and_race() {
     let mut exp = Expected::new();
     let mut reports = Vec::new();
     // Remote ahead: B pushes, A has nothing local.
-    b.create(&item(y, ItemType::OneOff, Status::Planned), Millis(10))
+    b.create(&item(y, ItemType::Task, Status::Planned), Millis(10))
         .unwrap();
     b.sync(Millis(20)).unwrap();
     let out = a.sync(Millis(30)).unwrap();
@@ -816,7 +813,7 @@ fn s07_remote_ahead_diverged_and_race() {
     reports.extend(b.sync(Millis(50)).unwrap().reports);
     reports.extend(a.sync(Millis(60)).unwrap().reports);
     // Race: B pushes between A's fetch and A's push.
-    a.create(&item(z, ItemType::OneOff, Status::Planned), Millis(70))
+    a.create(&item(z, ItemType::Task, Status::Planned), Millis(70))
         .unwrap();
     edit(&mut b, y, "b-y2", &mut rng, 70, &mut exp);
     a.commit(Millis(80)).unwrap();
@@ -872,7 +869,7 @@ fn s08_hand_edits_and_foreign_commits_lose_nothing() {
     let mut rng = Rng(SEEDS[2]);
     let (x, y) = (item_id(1, 1), item_id(1, 2));
     with_attachment(&mut a, x, &mut rng);
-    a.create(&item(y, ItemType::OneOff, Status::Planned), Millis(4))
+    a.create(&item(y, ItemType::Task, Status::Planned), Millis(4))
         .unwrap();
     a.sync(Millis(5)).unwrap();
     let good = a.load(x).unwrap();
@@ -964,11 +961,11 @@ fn s09_sealed_item_tamper_is_mismatch_and_untouched() {
     let mut a = open(&s, &main, 0);
     let (x, y) = (item_id(1, 1), item_id(1, 2));
     let mut rng = Rng(SEEDS[0]);
-    let mut done = item(x, ItemType::OneOff, Status::Planned);
+    let mut done = item(x, ItemType::Task, Status::Planned);
     edit_title(&mut done, "before-seal", &mut rng, 1);
     done.status = Status::Done;
     a.create(&done, Millis(1)).unwrap();
-    a.create(&item(y, ItemType::OneOff, Status::Planned), Millis(1))
+    a.create(&item(y, ItemType::Task, Status::Planned), Millis(1))
         .unwrap();
     a.commit(Millis(2)).unwrap();
     assert_eq!(a.seal_check(x, Millis(3)).unwrap().0, SealCheck::Match);
@@ -997,7 +994,7 @@ fn s09_sealed_item_tamper_is_mismatch_and_untouched() {
     assert_eq!(out.reports, vec![StoreError::Tampered { item: x }]);
     assert_eq!(files(&dir), tampered);
     assert_eq!(a.seal_check(x, Millis(6)).unwrap().0, SealCheck::Mismatch);
-    let mut it = item(x, ItemType::OneOff, Status::Done);
+    let mut it = item(x, ItemType::Task, Status::Done);
     it.title = "rewrite".into();
     assert_eq!(a.save(&it, Millis(7)), Err(StoreError::Sealed { item: x }));
     let ok = |r: &StoreError| matches!(r, StoreError::Tampered { .. });
@@ -1029,7 +1026,7 @@ fn s10_two_logins_one_remote_never_lww() {
         let repo = if side == 0 { &mut a } else { &mut b };
         if owned[side].is_empty() || rng.below(3) == 0 {
             let id = item_id(side as u8 + 1, round + 1);
-            repo.create(&item(id, ItemType::OneOff, Status::Planned), Millis(now))
+            repo.create(&item(id, ItemType::Task, Status::Planned), Millis(now))
                 .unwrap();
             owned[side].push(id);
         } else {

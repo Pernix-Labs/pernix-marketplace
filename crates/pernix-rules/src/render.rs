@@ -17,6 +17,8 @@ pub struct Ctx<'a> {
     pub design: Option<AttachmentId>,
     /// `.claude/orca-spec/standards.md`; blank adds nothing (R6.5).
     pub standards: Option<&'a str>,
+    /// tasks.md `## All tasks` body (R7.5); blank adds nothing.
+    pub all_tasks: Option<&'a str>,
 }
 
 /// `render --verify` on a task with `Verify: none`.
@@ -27,17 +29,25 @@ pub struct VerifyNone;
 pub enum Phase {
     Requirements,
     Design,
+    TestCases,
     Dag,
     Closeout,
 }
 
 impl Phase {
-    pub const ALL: [Self; 4] = [Self::Requirements, Self::Design, Self::Dag, Self::Closeout];
+    pub const ALL: [Self; 5] = [
+        Self::Requirements,
+        Self::Design,
+        Self::TestCases,
+        Self::Dag,
+        Self::Closeout,
+    ];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Requirements => "requirements",
             Self::Design => "design",
+            Self::TestCases => "test-cases",
             Self::Dag => "dag",
             Self::Closeout => "closeout",
         }
@@ -64,6 +74,16 @@ fn standards(s: Option<&str>, out: &mut String) {
     if let Some(s) = s.filter(|s| !s.trim().is_empty()) {
         out.push_str("\nSTANDARDS (human feedback — binding):\n");
         out.push_str(s);
+    }
+}
+
+fn all_tasks(s: Option<&str>, out: &mut String) {
+    if let Some(s) = s.filter(|s| !s.trim().is_empty()) {
+        let _ = writeln!(
+            out,
+            "\nALL TASKS (spec-wide, binding):\n{}",
+            s.trim_end_matches('\n')
+        );
     }
 }
 
@@ -102,6 +122,7 @@ pub fn impl_spec(t: &Task<'_>, c: &Ctx<'_>, out: &mut String) {
         t.coord,
     );
     task_block(t, out);
+    all_tasks(c.all_tasks, out);
     standards(c.standards, out);
 }
 
@@ -140,6 +161,7 @@ pub fn verify_spec(
          TASK UNDER VERIFICATION:\n"
     );
     task_block(t, out);
+    all_tasks(c.all_tasks, out);
     standards(c.standards, out);
     Ok(())
 }
@@ -164,6 +186,7 @@ pub fn rework_spec(t: &Task<'_>, c: &Ctx<'_>, n: u8, requests: &str, out: &mut S
 pub fn phase_spec(
     phase: Phase,
     spec_dir: &str,
+    templates: Option<&str>,
     goal: Option<&str>,
     standards_text: Option<&str>,
     out: &mut String,
@@ -177,9 +200,10 @@ pub fn phase_spec(
         phase.as_str()
     );
     if phase != Phase::Closeout {
+        let templates = templates.unwrap_or("docs/specs/_templates/");
         let _ = write!(
             out,
-            "Rules: write ONLY in {spec_dir}. Templates: docs/specs/_templates/. Frontmatter contract per template.\n\
+            "Rules: write ONLY in {spec_dir}. Templates: {templates}. Frontmatter contract per template.\n\
              Done = doc drafted + status: pending-review flip. Then worker_done per injected preamble, body = 1-line summary + open points.\n\
              Never flip status: approved — coordinator's act, human's word.\n"
         );
@@ -192,6 +216,10 @@ pub fn phase_spec(
         Phase::Design => writeln!(
             out,
             "Deliver: {spec_dir}/design.md. Read approved requirements.md first. Reuse analysis before new code. Mermaid graph where it pays."
+        ),
+        Phase::TestCases => writeln!(
+            out,
+            "Deliver: {spec_dir}/test-cases.md. Input: approved requirements.md + design.md. Grammar: ### TC<n> <title>, Covers: R-ids, one case per user-visible flow, shared preconditions once, no restated AC text."
         ),
         Phase::Dag => {
             out.push_str(DAG);

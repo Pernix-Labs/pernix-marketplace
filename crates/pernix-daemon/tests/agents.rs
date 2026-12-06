@@ -194,7 +194,7 @@ async fn start_check_refuses_non_spawner_first() {
     one_repo(&d, "alice", &["a1"]);
     let session = seed_session(&d);
     d.start();
-    let id = create(&human(&d, &session), "c1", "one-off", "Start").await;
+    let id = create(&human(&d, &session), "c1", "task", "Start").await;
     let body = json!({"key": "k1", "capacityOverride": null, "phase": "check"});
     let r = agent(&d, "a1")
         .post_json(&format!("/api/items/{id}/start"), &body)
@@ -216,7 +216,7 @@ async fn start_check_refuses_human_before_not_verified() {
     one_repo(&d, "alice", &["a1"]);
     let session = seed_session(&d);
     d.start();
-    let id = create(&human(&d, &session), "c1", "one-off", "Start").await;
+    let id = create(&human(&d, &session), "c1", "task", "Start").await;
     let body = json!({"key": "k1", "capacityOverride": null, "phase": "check"});
     let r = d
         .cli()

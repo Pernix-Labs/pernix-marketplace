@@ -50,6 +50,12 @@ pub enum FlagReason {
     StartRequested,
     /// `waiting: foreman` while a DAG coord is escalated.
     DagCap,
+    /// The open PR conflicts with its base (GitHub `mergeable: CONFLICTING`); no CI runs.
+    PrConflict,
+    /// `attention` while GitHub's merge refusal stands (R8.7).
+    MergeRefused,
+    /// `waiting: foreman` while a Spike report awaits acceptance.
+    SpikeReview,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

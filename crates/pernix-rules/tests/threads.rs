@@ -64,7 +64,7 @@ fn last_op(item: &Item) -> &Op {
 #[test]
 fn any_actor_opens_a_thread_with_first_post() {
     for (_, actor) in role_pool() {
-        let mut i = fixture(ItemType::OneOff, Status::Draft);
+        let mut i = fixture(ItemType::Task, Status::Draft);
         let th = open(&mut i, &actor);
         let t = &i.threads[0];
         assert_eq!(th.raw(), raw(0));
@@ -89,7 +89,7 @@ fn any_actor_opens_a_thread_with_first_post() {
 
 #[test]
 fn replies_post_in_open_threads_only() {
-    let mut i = fixture(ItemType::OneOff, Status::InProgress);
+    let mut i = fixture(ItemType::Task, Status::InProgress);
     let th = open(&mut i, &H);
     run(&mut i, reply(th, post("agent here", false)), &as_(), 2).unwrap();
     let t = &i.threads[0];
@@ -124,7 +124,7 @@ fn replies_post_in_open_threads_only() {
 /// listed together with directly added files (R15.4, R15.5).
 #[test]
 fn post_images_are_item_attachments() {
-    let mut i = fixture(ItemType::OneOff, Status::InProgress);
+    let mut i = fixture(ItemType::Task, Status::InProgress);
     let file = NewAttachment {
         name: "log.txt".into(),
         media: MediaType::Other("text/plain".into()),
@@ -178,7 +178,7 @@ fn post_image_rejects() {
         ),
     ];
     for (img, reason) in cases {
-        let mut i = fixture(ItemType::OneOff, Status::Draft);
+        let mut i = fixture(ItemType::Task, Status::Draft);
         let mut p = post("x", true);
         p.images = Box::new([img]);
         assert_eq!(
@@ -190,7 +190,7 @@ fn post_image_rejects() {
 
 #[test]
 fn cites_must_exist_and_body_is_bounded() {
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     let mut p = post("see it_2", true);
     p.cites = Box::new([id(2), id(9)]);
     assert_eq!(
@@ -216,7 +216,7 @@ fn resolve_and_reopen_actors() {
         thread,
         note: note.map(Into::into),
     };
-    let mut i = fixture(ItemType::OneOff, Status::InProgress);
+    let mut i = fixture(ItemType::Task, Status::InProgress);
     let th = open(&mut i, &as_());
     for actor in [fm(), rv(), ag(), SYS] {
         assert!(matches!(
@@ -258,7 +258,7 @@ fn turn_table_through_apply() {
         (ag(), false, Turn::Nobody),
     ];
     for (actor, needs_reply, want) in rows {
-        let mut i = fixture(ItemType::OneOff, Status::InProgress);
+        let mut i = fixture(ItemType::Task, Status::InProgress);
         run(
             &mut i,
             CommandKind::OpenThread(post("q", needs_reply)),
@@ -277,7 +277,7 @@ fn turn_table_through_apply() {
 /// R17.1: reopen clears the resolve note, so the resolve event carries it.
 #[test]
 fn resolve_event_carries_note() {
-    let mut i = fixture(ItemType::OneOff, Status::InProgress);
+    let mut i = fixture(ItemType::Task, Status::InProgress);
     let th = open(&mut i, &as_());
     let note = Some(Box::from("fixed in abc"));
     let resolve = CommandKind::ResolveThread {
@@ -299,7 +299,7 @@ fn open_thread_title_in_fingerprint() {
             ..post("hello", true)
         })
     };
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     let b = VecBoard::of(&[&i]);
     let c = ctx(&b);
     apply(&mut i, cmd("t", titled(Some(" Retry budget "))), &H, &c).unwrap();

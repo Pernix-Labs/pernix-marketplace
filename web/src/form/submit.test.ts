@@ -58,6 +58,7 @@ vi.mock("../client/create", () => ({
       ...item("PX-7"),
       ...b,
       autoMerge: b.autoMerge ?? false,
+      needsQa: b.needsQa ?? undefined,
       status: "planned",
       autoApprove: b.autoApprove ?? [],
       deps: [],
@@ -98,8 +99,8 @@ const twoStep = values({
     { target: "PX-1", until: "merge" },
     { target: "PX-2", until: "start" },
   ],
-  skips: ["qa"],
-  reason: "no qa",
+  skips: ["pr"],
+  reason: "no pr",
 });
 const kinds = () => f.log.map((s) => (s.body as { kind?: string }).kind ?? "create");
 
@@ -160,8 +161,8 @@ describe("create", () => {
         { target: "PX-1", until: "merge" },
         { target: "PX-2", until: "start" },
       ],
-      skips: ["qa"],
-      skipsReason: "no qa",
+      skips: ["pr"],
+      skipsReason: "no pr",
     });
   });
 

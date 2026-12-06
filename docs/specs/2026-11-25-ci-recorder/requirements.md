@@ -52,7 +52,7 @@ Contracts built on: model-rules (`pr.rs` RecordCi, `table.rs` `live_pr`, `assign
 - **NG6.** Items of foreign logins (colleagues). Store refuses those writes (`NotOwnItem`); their daemon records them.
 - **NG7.** Webhooks or any inbound listener. Listeners stay loopback.
 - **NG8.** New credential store, token file, token env config, keychain access by the daemon itself.
-- **NG9.** Manual "poll now" route or CLI command. Recorder retries on its own (R4). Add later if asked.
+- **NG9.** Manual "poll now" route or CLI command. Recorder retries on its own (R4). Add later if asked. Amended 2026-12-06 (v0.0.6 e2e PF26, R2-12): `POST /api/repos/sync` (`pernix repo sync`) makes the repo's polls due now and answers `{synced, ciReads}`, printed as `<repo>: fetch queued; PR/CI read queued for <n> item(s)`; a verdict `approved` or merge permission refused for CI not green makes that item's poll due now. The read still runs off the request path (R6.2). → `pernix-engine/tests/ci.rs::repo_sync_reads_ci_now`, `::approval_needs_green_ci_and_reads_it_now`, `pernix-cli/tests/commands.rs`
 - **NG10.** `BoardEntry` skips (foreman candidate 2026-11-25). Not in goal; coordinator may add.
 - **NG11.** Persisted recorder state. In memory only; restart re-polls.
 
@@ -165,6 +165,7 @@ Contracts built on: model-rules (`pr.rs` RecordCi, `table.rs` `live_pr`, `assign
 5. WHEN the recorder's `record-ci` commits THEN `ItemView.pr` SHALL return the recorded `ci`, `checks`, `runUrl`, and watchers of the item SHALL receive the item event exactly as for any other `System` command (K15).
 6. WHEN the recorder builds checks and run URL THEN every value SHALL pass api-gaps R3.5 validation (D4 truncation and cap); an invalid URL from GitHub SHALL be dropped from that check, never refuse the whole record.
 7. WHEN the recorder issues a command THEN its idempotency key SHALL be fresh per command, so a replay of a different observation is never refused 409.
+8. WHEN a round reads an `OPEN` PR whose `mergeable` is `CONFLICTING` or `MERGEABLE` and that differs from the stored `conflict` THEN the recorder SHALL issue `record-conflict` as `System` with the new value; `UNKNOWN` SHALL change nothing. The record wakes the item's watchers (doorbell) and the conflict raises an `attention` flag (model-rules R13.5). Amended 2026-12-06 (v0.0.6 e2e R2-4); narrows NG3 for `RecordConflict`. → `pernix-engine/src/ci/map.rs::mergeable_parsed_and_conflict_recorded_on_change`, `pernix-engine/tests/ci.rs::conflicting_pr_recorded_and_flagged`
 
 ### Requirement 4: Cadence, backoff, rate limits, idle cost
 

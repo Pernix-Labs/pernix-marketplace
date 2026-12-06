@@ -30,7 +30,11 @@ pub trait Board {
     fn in_progress(&self) -> u16;
     /// Agent matrix the create, edit and start checks read (design D14).
     fn matrix(&self) -> &Matrix;
-    /// Auto Merge default for Spec and One-Off items set to Use default (auto-merge-default D6).
+    /// True when some item's `relates_to` holds `target` (Spike follow-up, R2.4).
+    fn related_to(&self, _target: ItemId) -> bool {
+        false
+    }
+    /// Auto Merge default for Spec and Task items set to Use default (auto-merge-default D6).
     fn auto_merge_default(&self) -> bool {
         false
     }

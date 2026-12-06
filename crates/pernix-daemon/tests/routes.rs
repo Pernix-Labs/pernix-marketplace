@@ -151,7 +151,7 @@ async fn notes_drafts_author_only_and_attachment_headers() {
     let (a, b) = (agent(&d, A, "a"), agent(&d, B, "b"));
 
     let create = json!({
-        "type": "one-off", "status": "draft", "title": "T", "description": "d",
+        "type": "task", "status": "draft", "title": "T", "description": "d",
         "project": "proj", "repo": REPO, "agent": null, "model": null, "effort": null,
         "autoApprove": null, "autoMerge": null, "relatesTo": [], "quote": null
     });
@@ -249,7 +249,7 @@ async fn upload_over_cap_is_413() {
     d.start();
     let a = agent(&d, A, "a");
     let create = json!({
-        "type": "one-off", "status": "draft", "title": "T", "description": "d",
+        "type": "task", "status": "draft", "title": "T", "description": "d",
         "project": "proj", "repo": REPO, "agent": null, "model": null, "effort": null,
         "autoApprove": null, "autoMerge": null, "relatesTo": [], "quote": null
     });
@@ -409,7 +409,7 @@ async fn seal_and_path_routes_on_an_open_item() {
     let session = seed_session(&d);
     d.start();
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "Open").await;
+    let id = create(&h, "c1", "task", "Open").await;
     let p = ok(&h.get(&format!("/api/items/{id}/path")).await);
     let dir = Path::new(p["path"].as_str().expect("path"));
     assert!(dir.is_absolute() && dir.join("item.md").is_file(), "{p}");
@@ -497,7 +497,7 @@ async fn cli_listener_has_no_setting_key() {
     d.stop();
 }
 
-/// R3.3, D9, R9.7: the UI listener adds the own value and the default on Spec and One-Off items.
+/// R3.3, D9, R9.7: the UI listener adds the own value and the default on Spec and Task items.
 #[tokio::test(flavor = "current_thread")]
 async fn ui_listener_has_setting() {
     let mut d = Daemon::new("am-ui");
@@ -536,7 +536,7 @@ async fn ui_listener_has_setting() {
         assert!(cli.get("autoMergeSetting").is_none(), "{cli}");
     }
     let mut one = spec_body(json!(null));
-    one["type"] = json!("one-off");
+    one["type"] = json!("task");
     let (id, _) = create_on(&h, "c2", &one).await;
     let v = item_on(&h, &id).await;
     assert_eq!(v["autoMerge"], json!(false));
@@ -561,7 +561,7 @@ async fn cli_listener_has_no_approve_setting_key() {
     orca_world(&d, &main);
     d.start();
     let h = d.cli();
-    let all = json!(["requirements", "design", "tasks"]);
+    let all = json!(["requirements", "design", "test-cases", "tasks"]);
     for (n, (given, want)) in [
         (json!(null), all.clone()),
         (json!([]), json!([])),
@@ -598,7 +598,7 @@ async fn ui_listener_has_approve_setting() {
     let session = support::world::seed_session(&d);
     d.start();
     let h = support::world::human(&d, &session);
-    let all = json!(["requirements", "design", "tasks"]);
+    let all = json!(["requirements", "design", "test-cases", "tasks"]);
     let (id, applied) = create_on(&h, "c1", &spec_body(json!(null))).await;
     assert_eq!(
         applied["autoApproveSetting"],
@@ -624,11 +624,14 @@ async fn ui_listener_has_approve_setting() {
         assert!(cli.get("autoApproveSetting").is_none(), "{cli}");
     }
     let mut one = spec_body(json!(null));
-    one["type"] = json!("one-off");
+    one["type"] = json!("task");
     let (id, _) = create_on(&h, "c2", &one).await;
     let v = item_on(&h, &id).await;
-    assert_eq!(v["autoApprove"], json!([]));
-    assert!(v.get("autoApproveSetting").is_none(), "{v}");
+    assert_eq!(v["autoApprove"], json!(["test-cases"]));
+    assert_eq!(
+        v["autoApproveSetting"],
+        json!({"own": null, "default": true})
+    );
     d.stop();
 }
 
@@ -677,7 +680,10 @@ async fn create_explicit_auto_values_refused_for_agent() {
     );
     let (id, _) = create_on(&a, "ok", &spec_body(json!(null))).await;
     let v = item_on(&a, &id).await;
-    assert_eq!(v["autoApprove"], json!(["requirements", "design", "tasks"]));
+    assert_eq!(
+        v["autoApprove"],
+        json!(["requirements", "design", "test-cases", "tasks"])
+    );
     assert_eq!(v["autoMerge"], json!(false));
     d.stop();
 }

@@ -16,7 +16,7 @@ async fn every_media_type_serves_pinned_headers() {
     let session = seed_session(&d);
     d.start();
     let h = human(&d, &session);
-    let id = create(&h, "c1", "one-off", "Headers").await;
+    let id = create(&h, "c1", "task", "Headers").await;
 
     // `image/svg+xml` is refused at upload, so SVG bytes arrive under a non-image type.
     let refused = upload_reply(&h, &id, "image/svg+xml", SVG).await;

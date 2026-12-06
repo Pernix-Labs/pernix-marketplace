@@ -397,7 +397,7 @@ fn entry(no: u32, h: &str, lines: &[&str], out: &mut Plan) {
     let ty = if vehicle.is_some_and(|v| v.starts_with("spec")) {
         ItemType::Spec
     } else {
-        ItemType::OneOff
+        ItemType::Task
     };
     out.queue.push(Entry {
         plan: id.into(),
@@ -534,7 +534,7 @@ fn bullet(kind: BulletKind, no: u32, lines: &[&str], out: &mut Plan) {
         item: item(
             source,
             no,
-            ItemType::OneOff,
+            ItemType::Task,
             status,
             human_go,
             assignee,

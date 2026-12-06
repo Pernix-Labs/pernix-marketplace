@@ -56,6 +56,9 @@ impl Board for IndexBoard<'_> {
     fn matrix(&self) -> &Matrix {
         self.matrix
     }
+    fn related_to(&self, target: ItemId) -> bool {
+        self.index.related_to(target)
+    }
     fn auto_merge_default(&self) -> bool {
         self.auto_merge_default
     }
@@ -72,6 +75,8 @@ pub struct SnapBoard {
     rows: Vec<(Summary, Box<[Dependency]>)>,
     /// `(id, index position)` sorted by id.
     by_id: Vec<(ItemId, u32)>,
+    /// Ids some item relates to, sorted (Spike follow-up, R2.4).
+    related: Vec<ItemId>,
     in_progress: u16,
     /// `in_progress` over the whole daemon, and the leased ids it counts by lease only (D18).
     total: u16,
@@ -91,9 +96,15 @@ impl SnapBoard {
             .map(|ix| (rows[ix as usize].0.id, ix))
             .collect();
         by_id.sort_unstable();
+        let related = by_id
+            .iter()
+            .map(|r| r.0)
+            .filter(|&id| b.related_to(id))
+            .collect();
         SnapBoard {
             rows,
             by_id,
+            related,
             in_progress: b.in_progress(),
             total: b.in_progress(),
             leased,
@@ -128,6 +139,9 @@ impl Board for SnapBoard {
     }
     fn matrix(&self) -> &Matrix {
         &self.matrix
+    }
+    fn related_to(&self, target: ItemId) -> bool {
+        self.related.binary_search(&target).is_ok()
     }
     fn auto_merge_default(&self) -> bool {
         self.auto_merge_default

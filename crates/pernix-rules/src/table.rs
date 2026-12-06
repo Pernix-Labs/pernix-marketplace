@@ -44,9 +44,11 @@ impl Inputs {
     }
 }
 
-const ONE_OFF: u8 = 1;
-const SPEC: u8 = 2;
-const BOTH: u8 = ONE_OFF | SPEC;
+const SPEC: u8 = 1 << ItemType::Spec as u8;
+const TASK: u8 = 1 << ItemType::Task as u8;
+const SPIKE: u8 = 1 << ItemType::Spike as u8;
+const SPEC_TASK: u8 = SPEC | TASK;
+const ALL: u8 = SPEC | TASK | SPIKE;
 
 /// One row of requirements R3.
 #[derive(Clone, Copy, Debug)]
@@ -137,7 +139,7 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T1,
         StatusSet::EMPTY,
         Target::Fixed(Draft),
-        BOTH,
+        ALL,
         &[H, FM, AG],
         &[P::TitleValid],
         Inputs::NONE,
@@ -146,7 +148,7 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T2,
         StatusSet::EMPTY,
         Target::Fixed(Planned),
-        BOTH,
+        ALL,
         &[H, FM],
         PLANNED_PRES,
         Inputs::NONE,
@@ -155,7 +157,7 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T3,
         set(&[Draft]),
         Target::Fixed(Planned),
-        BOTH,
+        ALL,
         &[H, FM],
         PLANNED_PRES,
         Inputs::NONE,
@@ -179,7 +181,7 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T5,
         set(&[Planned]),
         Target::Fixed(InProgress),
-        ONE_OFF,
+        TASK | SPIKE,
         &[H, FM],
         &[
             P::AssigneeResolved,
@@ -188,6 +190,7 @@ pub const TRANSITIONS: [Row; 18] = [
             P::StartEdges,
             P::ImplementEdges,
             P::Capacity,
+            P::QaDeclared,
         ],
         Inputs::NONE,
     ),
@@ -204,7 +207,7 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T7,
         set(&[InProgress]),
         Target::NextStage,
-        BOTH,
+        SPEC_TASK,
         &[AS, FM, H],
         &[
             P::BranchRecorded,
@@ -219,7 +222,7 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T8,
         set(&[CodeReview]),
         Target::Fixed(InProgress),
-        BOTH,
+        SPEC_TASK,
         &[RV, FM, H],
         &[P::ReportPresent, P::VerdictChangesRequested, P::RoundCap],
         Inputs::NONE,
@@ -228,7 +231,7 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T9,
         set(&[CodeReview]),
         Target::NextStage,
-        BOTH,
+        SPEC_TASK,
         &[RV, FM, H],
         &[
             P::ReportPresent,
@@ -242,7 +245,7 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T10,
         set(&[Qa]),
         Target::Fixed(InProgress),
-        BOTH,
+        SPEC_TASK,
         &[QA, FM, H],
         &[P::CodeFail, P::RoundCap],
         Inputs::NONE,
@@ -251,17 +254,18 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T11,
         set(&[Qa]),
         Target::Fixed(CodeReview),
-        BOTH,
+        SPEC_TASK,
         &[AS, FM],
         &[P::CodeReviewNotSkipped, P::HeadChanged],
         Inputs::NONE,
     ),
+    // R2-11: the coordinator (AS) moves on once QA passed; the QA runner is often disposed.
     row(
         RowId::T12,
         set(&[Qa]),
         Target::NextStage,
-        BOTH,
-        &[QA, FM, H],
+        SPEC_TASK,
+        &[QA, AS, FM, H],
         &[
             P::CasesReviewedPass,
             P::RunOnHead,
@@ -274,7 +278,7 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T13,
         set(&[Pr]),
         Target::Fixed(InProgress),
-        BOTH,
+        SPEC_TASK,
         &[FM, H],
         &[P::Reason],
         Inputs::REASON,
@@ -283,7 +287,7 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T14,
         set(&[Pr]),
         Target::Fixed(Done),
-        BOTH,
+        SPEC_TASK,
         &[SYS, FM],
         &[
             P::MergedRecorded,
@@ -297,16 +301,22 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T15,
         set(&[InProgress]),
         Target::Fixed(Done),
-        BOTH,
+        SPIKE,
         &[AS, FM, H],
-        &[P::AllStagesSkipped, P::CleanupDone, P::AssignmentEndedDone],
+        &[
+            P::SpikeReport,
+            P::SpikeAccepted,
+            P::FollowUp,
+            P::CleanupDone,
+            P::AssignmentEndedDone,
+        ],
         Inputs::NONE,
     ),
     row(
         RowId::T16,
         active(),
         Target::Fixed(Planned),
-        BOTH,
+        ALL,
         &[FM, H],
         &[],
         Inputs::NONE,
@@ -315,7 +325,7 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T17,
         active().with(Planned),
         Target::Fixed(Draft),
-        BOTH,
+        ALL,
         &[FM, H],
         &[P::Reason],
         Inputs::REASON,
@@ -324,7 +334,7 @@ pub const TRANSITIONS: [Row; 18] = [
         RowId::T18,
         active().with(Draft).with(Planned),
         Target::Fixed(Abandoned),
-        BOTH,
+        ALL,
         &[H, FM],
         &[P::Reason, P::SupersededBy],
         Inputs::REASON.union(Inputs::SUPERSEDED_BY),
@@ -522,12 +532,12 @@ fn check_pre<B: Board>(
             pass(ok, F::CapacityFull { running, cap })
         }
         P::DocsApproved => {
-            let docs = item.docs.as_deref()?;
-            let missing = DocKind::ALL
-                .into_iter()
-                .zip(docs.iter())
-                .find(|(_, d)| d.gate != DocGate::Approved);
-            Some(missing.map_or(Ok(()), |(doc, _)| Err(F::DocNotApproved { doc })))
+            let gate = |d: DocKind| item.docs.as_deref().and_then(|s| s.get(d as usize));
+            // Not applicable when the item needs no doc (Spike, Task without QA).
+            let mut required = crate::docs::required_docs(item).peekable();
+            required.peek()?;
+            let missing = required.find(|&d| gate(d).is_none_or(|s| s.gate != DocGate::Approved));
+            Some(missing.map_or(Ok(()), |doc| Err(F::DocNotApproved { doc })))
         }
         P::BranchRecorded => pass(item.branch.is_some(), F::BranchMissing),
         P::HeadRecorded => pass(item.head.is_some(), F::HeadMissing),
@@ -572,6 +582,8 @@ fn check_pre<B: Board>(
             item.head.is_some() && item.head != item.review.last_reviewed,
             F::HeadUnchanged,
         ),
+        // Q4: legacy items only; new items are checked by `DocsApproved` (R5.5).
+        P::CasesReviewedPass if !crate::qa::legacy_qa(item) => None,
         P::CasesReviewedPass => pass(
             matches!(item.qa.case_review, Some((_, Verdict::Pass))),
             F::CasesNotReviewed,
@@ -604,7 +616,6 @@ fn check_pre<B: Board>(
                 }),
             F::AssignmentNotDone,
         ),
-        P::AllStagesSkipped => pass(item.skips.is_all(), F::StagesNotSkipped),
         P::SupersededBy => pass(
             input
                 .superseded_by
@@ -612,15 +623,40 @@ fn check_pre<B: Board>(
             F::SupersededByInvalid,
         ),
         P::PrRef => pass(input.pr.is_some(), F::PrRefMissing),
-        P::CiGreen | P::NoConflict | P::VerdictApproved | P::MergePermission | P::MergeEdges => {
+        P::CiGreen
+        | P::NoConflict
+        | P::VerdictApproved
+        | P::MergePermission
+        | P::MergeEdges
+        | P::VerdictOnHead
+        | P::MergeRequested => {
             None // merge readiness only, see `deps::merge_ready`
         }
-        // One-Off has no DAG: not checked (as DocsApproved).
+        // Task and Spike have no DAG: not checked (as DocsApproved).
         P::DagComplete => match item.ty {
-            ItemType::OneOff => None,
+            ItemType::Task | ItemType::Spike => None,
             ItemType::Spec => Some(crate::dag::dag_complete(item)),
         },
+        // Task only (R4.3).
+        P::QaDeclared => (item.ty == ItemType::Task)
+            .then(|| pass(item.needs_qa.is_some(), F::QaUndeclared))
+            .flatten(),
+        P::SpikeReport => pass(
+            item.spike.as_ref().is_some_and(|s| s.report.is_some()),
+            F::SpikeReportMissing,
+        ),
+        P::SpikeAccepted => pass(spike_accept(item).is_some(), F::SpikeNotAccepted),
+        // Q1: a follow-up relates to the Spike, or acceptance said why there is none.
+        P::FollowUp => pass(
+            spike_accept(item).is_some_and(|a| a.no_follow_up.is_some())
+                || board.related_to(item.id),
+            F::FollowUpMissing,
+        ),
     }
+}
+
+fn spike_accept(item: &Item) -> Option<&pernix_model::SpikeAccept> {
+    item.spike.as_ref()?.accepted.as_ref()
 }
 
 /// Index of the open assignment record, if any.
@@ -783,6 +819,8 @@ mod tests {
             skips: Skips::NONE,
             auto_approve: Some(pernix_model::DocSet::NONE),
             auto_merge: None,
+            needs_qa: None,
+            spike: None,
             docs: None,
             branch: None,
             head: None,
@@ -812,7 +850,7 @@ mod tests {
             assert!(!r.needs.contains(Inputs::ASSIGNEE), "{:?}", r.id);
         }
         let mut seen = 0;
-        for ty in [ItemType::OneOff, ItemType::Spec] {
+        for ty in [ItemType::Task, ItemType::Spec, ItemType::Spike] {
             let item = planned(ty);
             for roles in [RoleSet::of(H), RoleSet::of(AG)] {
                 for to in Status::ALL {
@@ -837,8 +875,8 @@ mod tests {
                 }
             }
         }
-        // T4 and T5, each for both roles.
-        assert_eq!(seen, 4);
+        // T4 (Spec), T5 (Task, Spike), each for both roles.
+        assert_eq!(seen, 6);
     }
 
     #[test]

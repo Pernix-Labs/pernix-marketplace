@@ -45,7 +45,7 @@ const ops = variants<Op>()(
   { description: { from: "a", to: "b" } },
   { "agent-model": { from: [null, null], to: ["claude", "opus-5.5"] } },
   { effort: { from: null, to: "high" } },
-  { type: { from: "one-off", to: "spec", docs: null } },
+  { type: { from: "task", to: "spec", docs: null } },
   { "dependency-added": dep },
   { "dependency-removed": dep },
   { skips: { from: [], to: ["qa"], reason: "docs only" } },
@@ -53,6 +53,8 @@ const ops = variants<Op>()(
   { "auto-merge": { from: false, to: true } },
   "merge-granted",
   "merge-revoked",
+  "merge-requested",
+  { "merge-refused": { at: 1, head: "a91c3e2ff", message: "Base branch was modified" } },
   { "attachment-added": "at_1" },
   { "doc-uploaded": { doc: "design", attachment: "at_1" } },
   { "doc-submitted": "design" },
@@ -101,6 +103,9 @@ const ops = variants<Op>()(
   { "start-requested": { agent: "claude", model: "opus-5.5", restart: false } },
   { "start-request-cancelled": { reason: "Wrong model" } },
   { dag: { escalated: { coord: "2.1", rejects: 3 } } },
+  { "qa-declared": { from: null, to: true } },
+  { "spike-report": "at_1" },
+  { "spike-accepted": { by: "human", at: 0, noFollowUp: "covered" } },
 );
 true satisfies Covers<Op, typeof ops>;
 

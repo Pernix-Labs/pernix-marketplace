@@ -1,4 +1,5 @@
 import type {
+  ActorRef,
   ActorView,
   Assignee,
   Channel,
@@ -64,6 +65,9 @@ function who(a: ActorView | undefined): string {
   return typeof a === "object" ? `${a.agent.agent} · ${a.agent.model}` : actorText(a);
 }
 
+export const refText = (r: ActorRef, item: ItemView) =>
+  typeof r === "object" ? who(item.actors[r.agent]) : actorText(r);
+
 function assigneeText(a: Assignee, item: ItemView): string {
   if (a === "none") return "Unassigned";
   return `Assigned ${a === "human" ? "you" : who(item.actors[a.agent])}`;
@@ -80,6 +84,8 @@ export function opText(op: Op, item: ItemView): string {
         return "Merge permission granted";
       case "merge-revoked":
         return "Merge permission revoked";
+      case "merge-requested":
+        return "Merge requested";
       case "cleanup":
         return "Cleanup done";
       default:
@@ -186,6 +192,8 @@ export function opText(op: Op, item: ItemView): string {
     return op["pr-conflict"] ? "PR has a merge conflict" : "PR conflict cleared";
   if ("pr-verdict" in op) return `PR verdict: ${prVerdictLabel(op["pr-verdict"])}`;
   if ("merged" in op) return `Merged ${short(op.merged)}`;
+  if ("merge-refused" in op)
+    return `Merge of ${short(op["merge-refused"].head)} refused: ${op["merge-refused"].message}`;
   if ("override" in op) {
     const { of, reason } = op.override;
     return `Override ${typeof of === "object" ? `${stageLabel(of["round-cap"])} round cap` : "in-progress item limit"}: ${reason}`;
@@ -199,6 +207,12 @@ export function opText(op: Op, item: ItemView): string {
   if ("start-request-cancelled" in op)
     return `Start request cancelled${why(op["start-request-cancelled"].reason)}`;
   if ("dag" in op) return "DAG updated";
+  if ("qa-declared" in op) return `QA declared: ${op["qa-declared"].to ? "Needs QA" : "No QA"}`;
+  if ("spike-report" in op) return "Spike report attached";
+  if ("spike-accepted" in op) {
+    const n = op["spike-accepted"].noFollowUp;
+    return `Spike report accepted${n ? `, no follow-up: ${n}` : ""}`;
+  }
   return assertNever(op, "Changed");
 }
 

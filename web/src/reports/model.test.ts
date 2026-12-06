@@ -3,6 +3,7 @@ import { attachment, item } from "../../e2e/fake/fixtures";
 import type { ItemView, RunView } from "../api";
 import {
   defaultReport,
+  legacyQa,
   reportCount,
   reportRows,
   reviewCap,
@@ -169,4 +170,24 @@ test("case reviews in served order with folder and note", () => {
     { path: "cases/env.md", id: "env", folder: null, verdict: "pass", note: null },
   ]);
   expect(reportRows(full).cases?.reviews).toEqual([]);
+});
+
+test("legacyQa mirrors rules legacy_qa: recorded cases and test cases not approved (Q4)", () => {
+  const m = {
+    gate: "missing",
+    current: null,
+    submittedAt: null,
+    approval: null,
+    changesOn: null,
+  } as const;
+  const docs = (gate: "missing" | "approved"): ItemView["docs"] => [m, m, { ...m, gate }, m];
+  const v = (c: string | null, gate: "missing" | "approved"): ItemView => ({
+    ...base,
+    docs: docs(gate),
+    qa: { ...base.qa, cases: c, caseAuthor: null },
+  });
+  expect(legacyQa(v("at_qacases01", "missing"))).toBe(true);
+  expect(legacyQa(v("at_qacases01", "approved"))).toBe(false);
+  expect(legacyQa(v(null, "missing"))).toBe(false);
+  expect(legacyQa({ ...v("at_qacases01", "missing"), docs: null })).toBe(true);
 });

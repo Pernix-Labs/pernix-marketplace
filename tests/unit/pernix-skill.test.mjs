@@ -16,7 +16,7 @@ const SKILLS = ['pernix/skills/pernix/SKILL.md', 'pernix/opencode/skills/pernix/
 const SKILL = read(SKILLS[0])
 const CLI = 'crates/pernix-cli/src'
 const HELP = read(`${CLI}/watch.rs`).match(/pub const HELP: &str = "\\\n([\s\S]*?)\n";/)[1]
-const SECTIONS = ['Reach', 'Claim', 'Items', 'Docs', 'Threads', 'Project', 'Gates', 'Doorbell', 'Exit codes', 'Never']
+const SECTIONS = ['Reach', 'Claim', 'Items', 'Spike', 'Docs', 'Threads', 'Project', 'Gates', 'Doorbell', 'Exit codes', 'Never']
 const FORBIDDEN = /monitor|re-arm|rearm|arm a watch|arm the watch|run_in_background|persistent: true/i
 const fm = (key) => unquote(parseFrontmatter(SKILL).entries.find((e) => e.key === key).raw)
 
@@ -102,7 +102,13 @@ test('items section', () => {
   has(section('Items'), '`pernix item list --json`', '`pernix item show <id> --json`', '`pernix item create', '`pernix item edit <id>', '`pernix item move <id> --to <status>`',
     '`pernix item dep add <id> <target>`', '`pernix item dep rm <id> <target>`', '`pernix item attach <id> <path>`', '`pernix item notes <id> <attachment>`',
     'Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them', 'create without it and ask the human on the new item\'s thread',
-    '`pernix item edit <id> --type one-off` exits 10 naming `SetAutoApprove`:', 'any own Auto Approve value,', 'One-Off to Spec is never refused that way')
+    '`pernix item edit <id> --type <task|spike>` exits 10 naming `SetAutoApprove`:', 'any own Auto Approve value,', 'Task or Spike to Spec is never refused that way',
+    '`--qa <yes|no>`', '`pernix item qa <id> <yes|no>`', '`QaUndeclared`', '`--relates-to <item id>`')
+})
+
+test('spike section', () => {
+  has(section('Spike'), 'Planned -> In Progress -> Done', '`pernix spike report <id> <file>`', 'voids its acceptance', '`pernix spike accept <id>`', '--relates-to <spike id>',
+    '`pernix spike accept <id> --no-follow-up "<reason>"`')
 })
 
 test('docs section', () => {
@@ -141,15 +147,15 @@ test('pernix and pernixd upgraded together', () => {
 
 test('gates section', () => {
   has(section('Gates'), 'Auto Approve set waits for the human', 'verbally', '`pernix doc approve <id> <doc> --via verbal --quote "<verbatim>"`', '`--via auto-approve`', 'only the foreman',
-    'Never approve, review or QA work you implemented', '`pernix-review` skill, then', '`pernix review record <id>', '`pernix qa cases', '`pernix qa case-review', '`pernix qa run', '`pernix qa waive',
+    'Never approve, review or QA work you implemented', '`pernix-review` skill, then', '`pernix review record <id>', '`pernix qa run', '`pernix qa waive',
     '`pernix pr ci', '`pernix pr verdict')
 })
 
-test('qa case paths name the product and feature subtrees', () => {
-  // check_qa_case_path (pernix-model text.rs) takes only docs/test-cases/product/ or docs/test-cases/feature/.
-  const lines = section('Gates').split('\n').filter((l) => /pernix qa (cases|case-review) /.test(l))
-  assert.equal(lines.length, 2)
-  for (const l of lines) has(l, 'docs/test-cases/<product|feature>/<PATH>')
+test('qa commands are run and waive only, by case id', () => {
+  const gates = section('Gates')
+  assert.doesNotMatch(SKILL, /pernix qa (cases|case-review)|docs\/test-cases\//)
+  has(gates, '`CaseMismatch`', '`fail:case` sends `test-cases` back to `changes-requested`')
+  has(section('Docs'), '`requirements`, `design`, `test-cases` and `tasks`', '`### TC<n> <title>` heading with a `Covers: R<n>.<n>` line', '`CasesInvalid`')
 })
 
 test('doorbell section', () => {
@@ -199,7 +205,6 @@ test('enum placeholders list their clap values', () => {
     [/pernix item create [^`]*--type <([^>]+)>/g, 'status.rs', 'ItemType'],
     [/--until <([^>]+)>/g, 'item.rs', 'Until'],
     [/pernix review record [^`]*--verdict <([^>]+)>/g, 'review.rs', 'Verdict'],
-    [/pernix qa case-review [^`]*--verdict <([^>]+)>/g, 'review.rs', 'Verdict'],
     [/pernix pr ci [^`]*--ci <([^>]+)>/g, 'pr.rs', 'Ci'],
     [/pernix pr verdict <id> <([^>]+)>/g, 'pr.rs', 'PrVerdict'],
   ]
@@ -211,18 +216,16 @@ test('enum placeholders list their clap values', () => {
   }
 })
 
-test('qa lines show each --case and --path form', () => {
+test('qa lines show each --case form', () => {
   const cli = read(`${CLI}/cli.rs`)
   const caseDoc = (struct) => cli.match(new RegExp(`pub struct ${struct} \\{[\\s\\S]*?/// \`([^\`]+)\` \\(repeatable\\)\\.\\n\\s*#\\[arg\\(long = "case"\\)\\]`))[1]
-  assert.equal(caseDoc('QaCaseReview'), 'PATH=pass|changes-requested[:NOTE]')
-  assert.equal(caseDoc('QaRun'), 'NAME=pass|blocked|fail:code|fail:case|fail:env')
-  assert.match(cli, /pub struct QaCases \{[\s\S]*?Case path under `docs\/test-cases\/`/)
+  // The case NAME is the approved test-cases id (R5.3): the manual names it TC<n>.
+  const outcomes = caseDoc('QaRun').replace(/^NAME=/, '')
+  assert.equal(outcomes, 'pass|blocked|fail:code|fail:case|fail:env')
   const gates = section('Gates')
-  has(gates, '`pernix qa cases <id> <file> --path docs/test-cases/<product|feature>/<PATH>`',
-    '`pernix qa case-review <id> <file> --verdict <pass|changes-requested> --case docs/test-cases/<product|feature>/<PATH>=<pass|changes-requested>[:<NOTE>]`',
-    `\`pernix qa run <id> <file> --head <sha> --case <${caseDoc('QaRun')}>\``,
-    '`pernix qa waive <id> --run <n> --case <NAME> --follow-up <item id> --reason <text>`')
-  assert.doesNotMatch(gates, /<case>/)
+  has(gates, `\`pernix qa run <id> <file> --head <sha> --case <TC<n>=${outcomes}>\``,
+    '`pernix qa waive <id> --run <n> --case <TC<n>> --follow-up <item id> --reason <text>`')
+  assert.doesNotMatch(gates, /<case>|<NAME/)
 })
 
 test('every command is a CLI form', () => {

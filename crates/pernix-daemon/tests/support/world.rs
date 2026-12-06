@@ -154,7 +154,9 @@ pub fn new_item(ty: &str, title: &str) -> Value {
     json!({
         "type": ty, "status": "draft", "title": title, "description": "d",
         "project": "proj", "repo": REPO, "agent": null, "model": null, "effort": null,
-        "autoApprove": null, "autoMerge": null, "relatesTo": [], "quote": null
+        "autoApprove": null, "autoMerge": null, "relatesTo": [], "quote": null,
+        // A Task declares QA so it can start: `true` keeps the old One-Off QA stage.
+        "needsQa": (ty == "task").then_some(true)
     })
 }
 
@@ -203,25 +205,57 @@ pub async fn to_code_review(d: &Daemon, h: &Client, id: &str, n: &str) {
         (h, start),
         (&a, json!({"kind": "record-branch", "branch": "feat/cr"})),
         (&a, push),
-        (&a, mv("code-review")),
     ];
     for (i, (c, body)) in steps.iter().enumerate() {
         ok(&cmd(c, id, &format!("cr{i}"), body).await);
     }
+    let v = item(h, id).await;
+    if v["type"] == "task" && v["needsQa"] == true {
+        approve_cases(h, id, "cr-tc", CASES).await;
+    }
+    ok(&cmd(&a, id, "cr-move", &mv("code-review")).await);
 }
 
-/// Moves draft `id` to QA phase cases: implementer `n[0]`, review pass and move to QA by
-/// `n[1]`, case set `paths` recorded by `n[2]`.
-pub async fn to_qa_cases(d: &Daemon, h: &Client, id: &str, n: [&str; 3], paths: &[&str]) {
+pub const CASES: &str =
+    "# Test cases\n\n### TC1 Login\nCovers: R1.1\n\n### TC2 Logout\nCovers: R1.2\n";
+
+pub async fn approve_cases(h: &Client, id: &str, k: &str, text: &str) -> Value {
+    let file = md(h, id, "test-cases.md", text).await;
+    let hash = file["hash"].clone();
+    let up = json!({"kind": "upload-doc", "doc": "test-cases", "file": file});
+    ok(&cmd(h, id, &format!("{k}-u"), &up).await);
+    let submit = json!({"kind": "submit-doc", "doc": "test-cases"});
+    ok(&cmd(h, id, &format!("{k}-s"), &submit).await);
+    let approve = json!({"kind": "approve-doc", "doc": "test-cases", "hash": hash, "via": "ui", "quote": null});
+    ok(&cmd(h, id, &format!("{k}-a"), &approve).await)
+}
+
+/// Takes Planned Spike `id` to Done: started by `h` for agent `n`, report by `n`, accepted with
+/// no follow-up, ended, cleaned up. Keys are `{k}-sp0`..`{k}-sp6`.
+pub async fn spike_to_done(d: &Daemon, h: &Client, id: &str, n: &str, k: &str) {
+    let a = agent(d, n);
+    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": format!("/wt/{n}"),
+        "actor": actor(n)}}});
+    ok(&cmd(h, id, &format!("{k}-sp0"), &start).await);
+    let report = md(&a, id, "spike.md", "findings\n").await;
+    let rec = json!({"kind": "record-spike-report", "report": report});
+    ok(&cmd(&a, id, &format!("{k}-sp1"), &rec).await);
+    let accept = json!({"kind": "accept-spike", "noFollowUp": "test"});
+    let end = json!({"kind": "end-assignment", "reason": "done", "cause": null});
+    let clean = json!({"kind": "record-cleanup", "fates": ["removed"]});
+    for (i, body) in [accept, end, clean, mv("done")].iter().enumerate() {
+        ok(&cmd(h, id, &format!("{k}-sp{}", i + 2), body).await);
+    }
+}
+
+pub async fn to_qa(d: &Daemon, h: &Client, id: &str, n: [&str; 2]) {
     to_code_review(d, h, id, n[0]).await;
-    let (b, c) = (agent(d, n[1]), agent(d, n[2]));
+    let b = agent(d, n[1]);
     let rep = md(&b, id, "review.md", "report\n").await;
     let review = json!({"kind": "record-review", "report": rep, "verdict": "pass"});
     ok(&cmd(&b, id, "qa0", &review).await);
     ok(&cmd(&b, id, "qa1", &mv("qa")).await);
-    let file = md(&c, id, "cases.md", "cases\n").await;
-    let cases = json!({"kind": "record-qa-cases", "file": file, "paths": paths});
-    ok(&cmd(&c, id, "qa2", &cases).await);
 }
 
 pub async fn item(c: &Client, id: &str) -> Value {
@@ -423,7 +457,7 @@ impl Client {
     }
 }
 
-/// In-process `Core` over a scratch clone bound to `alice` with `items` one-off items created by
+/// In-process `Core` over a scratch clone bound to `alice` with `items` Task items created by
 /// `Human`, the first with `edits` more events (P5 alloc/perf world; watch tests). `pre` runs
 /// on the open `Core` before the first item.
 pub fn store_core(
@@ -491,7 +525,7 @@ pub fn store_core(
     let mut ids = Vec::with_capacity(items);
     for i in 0..items {
         let c = CreateItem {
-            ty: ItemType::OneOff,
+            ty: ItemType::Task,
             status: Status::Draft,
             title: format!("Item {i}: board fixture").into(),
             description: "lorem ipsum dolor sit amet ".repeat(5 + i % 40).into(),
@@ -507,6 +541,7 @@ pub fn store_core(
             deps: None,
             skips: None,
             skips_reason: None,
+            needs_qa: None,
         };
         let key = parse_idem_key(&format!("c{i}")).expect("key");
         ids.push(

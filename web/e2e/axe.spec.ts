@@ -138,7 +138,7 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(group.getByRole("radio", { name: "Use default (currently On)" })).toBeChecked();
     await scan(page, "/items/new");
     await group.getByRole("radio", { name: "Choose documents" }).check();
-    await expect(page.locator('[data-field="autoApprove"] .px-token')).toHaveCount(3);
+    await expect(page.locator('[data-field="autoApprove"] .px-token')).toHaveCount(4);
     await scan(page, "/items/new");
   });
   test(`axe: System Auto Approve default card ${scheme}`, async ({ fake, page }) => {

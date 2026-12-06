@@ -28,18 +28,28 @@ An item id is `it_` plus 10 hex characters.
 
 - List: `pernix item list --json`. Filter with `--project <key>`, `--repo <key>` or `--text <text>`.
 - Read: `pernix item show <id> --json`.
-- Create: `pernix item create --type <one-off|spec> --title <title> --project <key> --repo <key> --description-file <file>`.
+- Create: `pernix item create --type <spec|task|spike> --title <title> --project <key> --repo <key> --description-file <file>`. Add `--relates-to <item id>` to link the new item to another, such as a Spike it follows up.
+- A Task carries a QA declaration: `--qa <yes|no>` on create, or `pernix item qa <id> <yes|no>` (foreman or human). A Task with no declaration does not start (exit 10 naming `QaUndeclared`). Spec and Spike take none.
 - Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on the new item's thread.
 - Edit: `pernix item edit <id> --title <title>` or `pernix item edit <id> --description-file <file>`.
-- On a Spec with any own Auto Approve value, `pernix item edit <id> --type one-off` exits 10 naming `SetAutoApprove`: the human set it. Keep the type, tell the human on the item's thread, wait. One-Off to Spec is never refused that way.
+- On a Spec with any own Auto Approve value, `pernix item edit <id> --type <task|spike>` exits 10 naming `SetAutoApprove`: the human set it. Keep the type, tell the human on the item's thread, wait. Task or Spike to Spec is never refused that way.
 - Move: `pernix item move <id> --to <status>`, with `--reason <text>` when the move needs one.
 - Dependencies: `pernix item dep add <id> <target>` and `pernix item dep rm <id> <target>`. Add `--until <start|implement|merge>` to `dep add` when needed.
 - Attach a local file: `pernix item attach <id> <path>`.
 - Read the notes on an attachment: `pernix item notes <id> <attachment>`, where `<attachment>` is an attachment id or a stored file name.
 
+## Spike
+
+A Spike is research that ends in a report: it goes Planned -> In Progress -> Done with no branch, PR, Code Review or QA.
+
+- Assignee: write the report as a local file, then `pernix spike report <id> <file>`. A new report replaces the current one and voids its acceptance.
+- Foreman or human: `pernix spike accept <id>` once a follow-up item links back (`pernix item create --type <spec|task|spike> --title <title> --project <key> --repo <key> --description-file <file> --relates-to <spike id>`), or `pernix spike accept <id> --no-follow-up "<reason>"` when there is nothing to follow up.
+- Done needs the report, its acceptance, the follow-up or its reason, the cleanup and the ended assignment.
+
 ## Docs
 
-- The Spec docs are `requirements`, `design` and `tasks`. Write `requirements.md`, `design.md` and `tasks.md` as local files.
+- The Spec docs are `requirements`, `design`, `test-cases` and `tasks`. Write `requirements.md`, `design.md`, `test-cases.md` and `tasks.md` as local files. A Task with QA declared yes has `test-cases` only. A Spec with QA skipped, a Task with QA declared no and a Spike take no `test-cases` (exit 10).
+- `test-cases.md`: each case a `### TC<n> <title>` heading with a `Covers: R<n>.<n>` line. An upload that breaks this exits 10 `CasesInvalid` naming the line.
 - Upload a doc: `pernix doc upload <id> <doc> <path>`.
 - Submit it for approval: `pernix doc submit <id> <doc>`.
 - Change requests arrive as notes. Read them with `pernix item notes <id> <attachment>`. The watch line carries this command.
@@ -71,11 +81,11 @@ An item id is `it_` plus 10 hex characters.
 - Never approve, review or QA work you implemented. An independent agent does it.
 - Code Review: run the `pernix-review` skill, then record the result: `pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`.
 - QA records, where `<file>` is a local report and `--case` repeats:
-  - `pernix qa cases <id> <file> --path docs/test-cases/<product|feature>/<PATH>`
-  - `pernix qa case-review <id> <file> --verdict <pass|changes-requested> --case docs/test-cases/<product|feature>/<PATH>=<pass|changes-requested>[:<NOTE>]`
-  - `pernix qa run <id> <file> --head <sha> --case <NAME=pass|blocked|fail:code|fail:case|fail:env>`
-  - `pernix qa waive <id> --run <n> --case <NAME> --follow-up <item id> --reason <text>`
+  - `pernix qa run <id> <file> --head <sha> --case <TC<n>=pass|blocked|fail:code|fail:case|fail:env>`
+  - `pernix qa waive <id> --run <n> --case <TC<n>> --follow-up <item id> --reason <text>`
+- A run names every case id of the approved `test-cases` doc once, else exit 10 `CaseMismatch` naming the id. `fail:case` sends `test-cases` back to `changes-requested`: QA runs again after a new version is approved.
 - PR records: `pernix pr ci <id> --head <sha> --ci <pending|green|red:own|red:infra|red:flake>` and `pernix pr verdict <id> <pending|changes|approved>`.
+- Merge request (assignee or foreman): `pernix pr merge <id>`. The daemon merges when the verdict is approved on the current head, CI is green and merge is permitted.
 
 ## Doorbell
 
@@ -122,4 +132,5 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 - Never set, change or unset the claim variables.
 - Never approve, review or QA your own work.
 - Never start a Monitor or a background watch.
+- Never run `gh pr merge`: the daemon merges.
 - The `.pernix/` guard is a seat belt, not a security boundary: a path built at run time passes.

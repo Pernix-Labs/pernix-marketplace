@@ -26,7 +26,7 @@ fn ops(view: &Value) -> Vec<String> {
 }
 
 fn gated(deps: Value, skips: Value, reason: Value) -> Value {
-    let mut b = new_item("one-off", "Gated");
+    let mut b = new_item("task", "Gated");
     b["deps"] = deps;
     b["skips"] = skips;
     b["skipsReason"] = reason;
@@ -83,8 +83,8 @@ async fn create_with_deps_and_skips_is_one_group_or_nothing() {
     let session = seed_session(&d);
     d.start();
     let h = human(&d, &session);
-    let y = create(&h, "cy", "one-off", "Target y").await;
-    let z = create(&h, "cz", "one-off", "Target z").await;
+    let y = create(&h, "cy", "task", "Target y").await;
+    let z = create(&h, "cz", "task", "Target z").await;
 
     // Refused dep or skip set: nothing created, board unchanged (R13.2).
     let board = ok(&h.get("/api/board").await)["entries"].clone();
@@ -102,7 +102,7 @@ async fn create_with_deps_and_skips_is_one_group_or_nothing() {
             "r2",
             gated(
                 json!([{"target": y, "until": "start"}]),
-                json!(["qa"]),
+                json!(["code-review"]),
                 json!(null),
             ),
             422,
@@ -116,7 +116,7 @@ async fn create_with_deps_and_skips_is_one_group_or_nothing() {
     // One group: created, dependency-added per dep in input order, skips with reason (R13.1).
     let body = gated(
         json!([{"target": z, "until": "merge"}, {"target": y, "until": "start"}]),
-        json!(["qa", "pr"]),
+        json!(["code-review", "pr"]),
         json!("small fix"),
     );
     let a = ok(&idem(&h, "c1").post_json("/api/items", &body).await);
@@ -124,7 +124,13 @@ async fn create_with_deps_and_skips_is_one_group_or_nothing() {
     let v = item(&h, &id).await;
     assert_eq!(
         ops(&v),
-        ["created", "dependency-added", "dependency-added", "skips"],
+        [
+            "created",
+            "qa-declared",
+            "dependency-added",
+            "dependency-added",
+            "skips"
+        ],
         "{v}"
     );
     let targets: Vec<&Value> = v["deps"]
@@ -134,11 +140,15 @@ async fn create_with_deps_and_skips_is_one_group_or_nothing() {
         .map(|d| &d["target"])
         .collect();
     assert_eq!(targets, [&json!(z), &json!(y)]);
-    assert_eq!(v["skips"], json!(["qa", "pr"]));
-    let last = &v["history"][3]["op"]["skips"];
+    assert_eq!(v["skips"], json!(["code-review", "pr"]));
+    let last = &v["history"][4]["op"]["skips"];
     assert_eq!(
         (&last["from"], &last["to"], &last["reason"]),
-        (&json!([]), &json!(["qa", "pr"]), &json!("small fix")),
+        (
+            &json!([]),
+            &json!(["code-review", "pr"]),
+            &json!("small fix")
+        ),
         "{v}"
     );
 
@@ -151,14 +161,14 @@ async fn create_with_deps_and_skips_is_one_group_or_nothing() {
     assert_eq!(item(&h, &id).await["history"], v["history"]);
     let other = gated(
         json!([{"target": z, "until": "merge"}]),
-        json!(["qa", "pr"]),
+        json!(["code-review", "pr"]),
         json!("small fix"),
     );
     let e = err(&idem(&h, "c1").post_json("/api/items", &other).await, 409);
     assert_eq!(e["detail"]["rule"], "idempotency-conflict", "{e}");
 
     // Same item built in two steps writes the same files and keys (R13.6).
-    let two = create(&h, "t1", "one-off", "Gated").await;
+    let two = create(&h, "t1", "task", "Gated").await;
     for (k, c) in [
         (
             "t2",
@@ -170,7 +180,7 @@ async fn create_with_deps_and_skips_is_one_group_or_nothing() {
         ),
         (
             "t4",
-            json!({"kind": "set-skips", "skips": ["qa", "pr"], "reason": "small fix"}),
+            json!({"kind": "set-skips", "skips": ["code-review", "pr"], "reason": "small fix"}),
         ),
     ] {
         ok(&cmd(&h, &two, k, &c).await);

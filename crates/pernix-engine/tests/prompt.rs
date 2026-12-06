@@ -1,6 +1,6 @@
-//! Start prompt (spec-engine C7): Spec = coordinator text (R7.1), One-Off = coordinator text
-//! (oneoff-coordinator R1), report-only One-Off unchanged; all with the repo standards
-//! appended when given.
+//! Start prompt (spec-engine C7): Spec = coordinator text (R7.1), Task = coordinator text
+//! (oneoff-coordinator R1), Spike = assignee text with the spike report steps; all with the
+//! repo standards appended when given.
 
 #[allow(dead_code, clippy::all)]
 #[path = "../../pernix-rules/tests/support/mod.rs"]
@@ -44,18 +44,19 @@ fn spec_start_prompt_is_coordinator() {
 }
 
 #[test]
-fn report_only_one_off_prompt_unchanged() {
-    let mut item = support::fixture(ItemType::OneOff, Status::Planned);
+fn spike_prompt_is_assignee_with_report_steps() {
+    let mut item = support::fixture(ItemType::Spike, Status::Planned);
     item.skips = Skips::ALL;
     let id = item.id;
-    // The assignee-start text, byte for byte.
     let want = format!(
-        "You are the assignee of Pernix item {id} (one-off): Fixture item\n\
+        "You are the assignee of Pernix item {id} (spike): Fixture item\n\
          Read it:   pernix item show {id}\n\
          Skill:     pernix\n\
          Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
          Prefix every pernix call with: PERNIX_AGENT=claude PERNIX_MODEL=opus-5.5\n\
-         Do the work the description asks. Record progress through pernix commands, never by editing .pernix/.\n"
+         Do the work the description asks. Record progress through pernix commands, never by editing .pernix/.\n\
+         Report:    pernix spike report {id} <file>, then tell the foreman\n\
+         Accepted:  once cleanup is recorded, pernix item move {id} --to done\n"
     );
     assert_eq!(start_prompt(&item, None), want);
     assert_eq!(
@@ -65,12 +66,13 @@ fn report_only_one_off_prompt_unchanged() {
 }
 
 #[test]
-fn one_off_prompt_is_coordinator() {
-    let item = support::fixture(ItemType::OneOff, Status::Planned);
+fn task_prompt_is_coordinator() {
+    let mut item = support::fixture(ItemType::Task, Status::Planned);
+    item.needs_qa = Some(false);
     let id = item.id;
     let p = start_prompt(&item, None);
     let want = format!(
-        "You are the coordinator (assignee) of Pernix One-Off item {id}: Fixture item\n\
+        "You are the coordinator (assignee) of Pernix Task item {id}: Fixture item\n\
          Read it:   pernix item show {id}\n\
          Skill:     pernix-coordinator\n\
          Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
@@ -88,4 +90,17 @@ fn one_off_prompt_is_coordinator() {
     );
     // Blank standards add nothing.
     assert_eq!(start_prompt(&item, Some(" \n")), want);
+    // R3.9: QA declared yes adds the case-author line after the worker line; no adds nothing.
+    item.needs_qa = Some(false);
+    assert_eq!(start_prompt(&item, None), want);
+    item.needs_qa = Some(true);
+    let worker =
+        "gh pr create, pernix item move {id} --to code-review\n".replace("{id}", &id.to_string());
+    assert_eq!(
+        start_prompt(&item, None),
+        want.replace(
+            &worker,
+            &format!("{worker}Case author:      start one in parallel with the worker; it writes test-cases.md\n")
+        )
+    );
 }

@@ -125,7 +125,7 @@ fn note_view() -> NoteView<'static> {
 fn item_view<'a>(
     op: &'a Op,
     err: &'a RuleError,
-    docs: &'a [DocState; 3],
+    docs: &'a [DocState; 4],
     cases: &'a [CaseResult],
 ) -> ItemView<'a> {
     let moves = std::array::from_fn(|i| MoveView {
@@ -229,6 +229,9 @@ fn item_view<'a>(
             cleanup_done: false,
             checks: None,
             run_url: None,
+            verdict_head: None,
+            merge_request: None,
+            merge_refused: None,
         })),
         assignments: vec![AssignmentView {
             dispatch: text::parse_dispatch_id("ctx_0123456789ab").unwrap(),
@@ -333,6 +336,8 @@ fn item_view<'a>(
         dag: None,
         auto_merge_setting: None,
         auto_approve_setting: None,
+        needs_qa: None,
+        spike: None,
     }
 }
 
@@ -506,7 +511,7 @@ fn watch_lines() {
 fn item_board_events() {
     let op = op();
     let err = rule_error();
-    let docs: [DocState; 3] = [
+    let docs: [DocState; 4] = [
         DocState {
             gate: DocGate::Approved,
             current: Some(att()),
@@ -519,8 +524,13 @@ fn item_board_events() {
                 hash: hash(),
             }),
             changes_on: None,
+            cases: None,
         },
         DocState::default(),
+        DocState {
+            cases: Some(Box::new(["TC1".into(), TRICKY.into()])),
+            ..DocState::default()
+        },
         DocState::default(),
     ];
     let cases = [CaseResult {
@@ -589,7 +599,7 @@ fn item_board_events() {
     );
     let entry = BoardEntry {
         id: item(),
-        ty: ItemType::OneOff,
+        ty: ItemType::Task,
         title: TRICKY,
         status: Status::Pr,
         status_since: Millis(1),
@@ -599,7 +609,12 @@ fn item_board_events() {
         repo: "r",
         project: "p",
         login: "octo",
-        gates: Some([DocGate::Draft, DocGate::Missing, DocGate::ChangesRequested]),
+        gates: Some([
+            DocGate::Draft,
+            DocGate::Missing,
+            DocGate::Approved,
+            DocGate::ChangesRequested,
+        ]),
         seal: SealView::Match,
         flags: flags(),
         writable: true,
@@ -1038,17 +1053,57 @@ fn api_gaps_model_optional_fields() {
         cleanup_done: false,
         checks: None,
         run_url: None,
+        verdict_head: None,
+        merge_request: None,
+        merge_refused: None,
     };
-    absent(&pr, &["checks", "runUrl"]);
+    absent(
+        &pr,
+        &[
+            "checks",
+            "runUrl",
+            "verdictHead",
+            "mergeRequest",
+            "mergeRefused",
+        ],
+    );
     roundtrip!(
         PrState,
         PrState {
             checks: Some(checks()),
             run_url: Some("https://github.com/o/r/actions/runs/7".into()),
-            ..pr
+            ..pr.clone()
         }
     );
+    let refusal = MergeRefusal {
+        at: Millis(4),
+        head: sha(),
+        message: TRICKY.into(),
+    };
+    let merge = PrState {
+        verdict_head: Some(sha()),
+        merge_request: Some(MergeRequest {
+            by: ActorRef::Human,
+            at: Millis(3),
+        }),
+        merge_refused: Some(Box::new(refusal.clone())),
+        ..pr.clone()
+    };
     roundtrip!(PrState, pr);
+    let json = serde_json::to_value(&merge).unwrap();
+    assert_eq!(json["mergeRequest"]["by"], "human");
+    assert_eq!(json["mergeRefused"]["at"], 4);
+    roundtrip!(PrState, merge);
+    roundtrip!(CommandKind, CommandKind::RequestMerge);
+    roundtrip!(
+        CommandKind,
+        CommandKind::RecordMergeRefused {
+            head: sha(),
+            message: TRICKY.into(),
+        }
+    );
+    roundtrip!(Op, Op::MergeRequested);
+    roundtrip!(Op, Op::MergeRefused(Box::new(refusal)));
 
     let ci = |checks, run_url| CommandKind::RecordCi {
         head: sha(),
@@ -1101,7 +1156,7 @@ fn api_gaps_model_optional_fields() {
     );
 
     let create = CreateItem {
-        ty: ItemType::OneOff,
+        ty: ItemType::Task,
         status: Status::Draft,
         title: "t".into(),
         description: TRICKY.into(),
@@ -1117,6 +1172,7 @@ fn api_gaps_model_optional_fields() {
         deps: None,
         skips: None,
         skips_reason: None,
+        needs_qa: None,
     };
     absent(&create, &["deps", "skips", "skipsReason"]);
     roundtrip!(
@@ -1172,7 +1228,7 @@ fn has<T: serde::Serialize>(v: &T, parts: &[&str]) {
 fn api_gaps_2_wire_fields() {
     let op = op();
     let err = rule_error();
-    let docs: [DocState; 3] = Default::default();
+    let docs: [DocState; 4] = Default::default();
     let mut v = item_view(&op, &err, &docs, &[]);
     has(
         &v,
@@ -1283,21 +1339,28 @@ fn api_gaps_2_model_fields() {
     absent(&review(None), &["findings"]);
     roundtrip!(CommandKind, review(None));
     roundtrip!(CommandKind, review(Some(u16::MAX)));
-    let case = |cases| CommandKind::RecordCaseReview {
-        report: report.clone(),
-        verdict: Verdict::ChangesRequested,
+    let upload = |cases| CommandKind::UploadDoc {
+        doc: DocKind::TestCases,
+        file: report.clone(),
         cases,
     };
-    absent(&case(None), &["cases"]);
-    roundtrip!(CommandKind, case(None));
+    absent(&upload(None), &["cases"]);
+    roundtrip!(CommandKind, upload(None));
     roundtrip!(
         CommandKind,
-        case(Some(Box::new([CaseReview {
-            case: "docs/test-cases/a.md".into(),
-            verdict: Verdict::ChangesRequested,
-            note: Some(TRICKY.into()),
-        }])))
+        upload(Some(Box::new(["TC1".into(), TRICKY.into()])))
     );
+    assert_eq!(
+        serde_json::to_value(DocKind::TestCases).unwrap(),
+        "test-cases"
+    );
+    absent(&DocState::default(), &["cases"]);
+    for body in [
+        r#"{"kind":"record-qa-cases","file":{}}"#,
+        r#"{"kind":"record-case-review"}"#,
+    ] {
+        assert!(serde_json::from_str::<CommandKind>(body).is_err(), "{body}");
+    }
 
     let thread = Thread {
         id: ThreadId::from_raw([3, 3, 3, 3, 3]),
@@ -1796,7 +1859,7 @@ fn old_auto_approve_bodies_decode() {
     for (body, set) in [
         (
             r#"{"kind":"set-auto-approve","set":["requirements","design","tasks"]}"#,
-            Some(DocSet::ALL),
+            Some(DocSet::LEGACY_ALL),
         ),
         (r#"{"kind":"set-auto-approve","set":["design"]}"#, Some(one)),
         (
@@ -1953,12 +2016,13 @@ fn project_store_old_bodies_decode() {
     let s: SystemStatus<'_> = serde_json::from_str(&status).unwrap();
     assert_eq!(serde_json::to_string(&s).unwrap(), status);
     let (op, err, cases) = (op(), rule_error(), []);
-    let docs: [DocState; 3] = std::array::from_fn(|_| DocState {
+    let docs: [DocState; 4] = std::array::from_fn(|_| DocState {
         gate: DocGate::Missing,
         current: None,
         submitted_at: None,
         approval: None,
         changes_on: None,
+        cases: None,
     });
     let item = serde_json::to_value(item_view(&op, &err, &docs, &cases)).unwrap();
     assert!(item["assignments"][0].get("pushedAt").is_none(), "{item}");
@@ -2270,4 +2334,176 @@ fn system_status_escaped_socket_decodes() {
     let s: SystemStatus<'_> = serde_json::from_slice(body.as_bytes()).unwrap();
     assert_eq!(s.orca.socket.as_deref(), Some(r"\\.\pipe\orca"));
     assert_eq!(serde_json::to_string(&s).unwrap(), body);
+}
+
+/// P119 P1: Task/Spike types, QA declaration and Spike commands, ops, refusals and views.
+#[test]
+fn types_spike_qa_wire() {
+    for (t, w) in [
+        (ItemType::Spec, "spec"),
+        (ItemType::Task, "task"),
+        (ItemType::Spike, "spike"),
+    ] {
+        assert_eq!(serde_json::to_value(t).unwrap(), w);
+        roundtrip!(ItemType, t);
+    }
+    assert!(serde_json::from_str::<ItemType>(r#""one-off""#).is_err());
+
+    let accept = || SpikeAccept {
+        by: ActorRef::Human,
+        at: Millis(3),
+        no_follow_up: Some(TRICKY.into()),
+    };
+    has(&accept(), &[r#""noFollowUp":"#]);
+    roundtrip!(SpikeAccept, accept());
+    roundtrip!(SpikeState, SpikeState::default());
+    let spike = || SpikeState {
+        report: Some(att()),
+        accepted: Some(accept()),
+    };
+    roundtrip!(SpikeState, spike());
+    roundtrip!(AttachmentKind, AttachmentKind::SpikeReport);
+    assert_eq!(
+        serde_json::to_value(AttachmentKind::SpikeReport).unwrap(),
+        "spike-report"
+    );
+
+    let file = NewAttachment {
+        name: "report.md".into(),
+        media: MediaType::Markdown,
+        size: 9,
+        hash: hash(),
+        lines: Some(2),
+    };
+    for (k, tag, kind) in [
+        (
+            CommandKind::DeclareQa { needs: true },
+            CmdTag::DeclareQa,
+            "declare-qa",
+        ),
+        (
+            CommandKind::RecordSpikeReport { report: file },
+            CmdTag::RecordSpikeReport,
+            "record-spike-report",
+        ),
+        (
+            CommandKind::AcceptSpike { no_follow_up: None },
+            CmdTag::AcceptSpike,
+            "accept-spike",
+        ),
+        (
+            CommandKind::AcceptSpike {
+                no_follow_up: Some(TRICKY.into()),
+            },
+            CmdTag::AcceptSpike,
+            "accept-spike",
+        ),
+    ] {
+        assert_eq!(serde_json::to_value(&k).unwrap()["kind"], kind);
+        assert_eq!(CmdTag::of(&k), tag);
+        roundtrip!(CmdTag, tag);
+        roundtrip!(CommandKind, k);
+    }
+    let k: CommandKind = serde_json::from_str(r#"{"kind":"declare-qa","needs":false}"#).unwrap();
+    assert_eq!(k, CommandKind::DeclareQa { needs: false });
+    let k: CommandKind = serde_json::from_str(r#"{"kind":"accept-spike"}"#).unwrap();
+    assert_eq!(k, CommandKind::AcceptSpike { no_follow_up: None });
+
+    // `needsQa` absent or null = undeclared.
+    let base = r#"{"type":"task","status":"draft","title":"t","description":"","project":"p","repo":"r","agent":null,"model":null,"effort":null,"relatesTo":[],"quote":null"#;
+    for (tail, want) in [
+        (r#","needsQa":true}"#, Some(true)),
+        (r#","needsQa":false}"#, Some(false)),
+        (r#","needsQa":null}"#, None),
+        ("}", None),
+    ] {
+        let c: CreateItem = serde_json::from_str(&format!("{base}{tail}")).unwrap();
+        assert_eq!(c.needs_qa, want, "{tail}");
+        roundtrip!(CreateItem, c);
+    }
+
+    for op in [
+        Op::QaDeclared {
+            from: None,
+            to: true,
+        },
+        Op::QaDeclared {
+            from: Some(true),
+            to: false,
+        },
+        Op::SpikeReport(att()),
+        Op::SpikeAccepted(Box::new(accept())),
+    ] {
+        roundtrip!(Op, op);
+    }
+    assert!(size_of::<Event>() <= 128, "Event {}", size_of::<Event>());
+
+    for a in [
+        Action::DeclareQa,
+        Action::RecordSpikeReport,
+        Action::AcceptSpike,
+    ] {
+        roundtrip!(Action, a);
+        roundtrip!(RuleError, RuleError::TaskOnly { action: a });
+    }
+    roundtrip!(RuleError, RuleError::QaByDeclaration);
+    for e in [
+        RuleError::CasesInvalid { line: 7 },
+        RuleError::CaseMismatch {
+            case: TRICKY.into(),
+        },
+        RuleError::NoTestCases,
+        RuleError::DocNotAllowed {
+            doc: DocKind::Design,
+        },
+    ] {
+        roundtrip!(RuleError, e);
+    }
+    assert_eq!(
+        serde_json::to_string(&DocSet::ALL).unwrap(),
+        r#"["requirements","design","test-cases","tasks"]"#
+    );
+    assert_eq!(DocSet::LEGACY_ALL, DocSet::ALL.without(DocKind::TestCases));
+    roundtrip!(Field, Field::NeedsQa);
+    assert_eq!(serde_json::to_value(Field::NeedsQa).unwrap(), "needs-qa");
+    roundtrip!(FlagReason, FlagReason::SpikeReview);
+    for (p, f) in [
+        (Pre::QaDeclared, PreFailure::QaUndeclared),
+        (Pre::SpikeReport, PreFailure::SpikeReportMissing),
+        (Pre::SpikeAccepted, PreFailure::SpikeNotAccepted),
+        (Pre::FollowUp, PreFailure::FollowUpMissing),
+    ] {
+        roundtrip!(Pre, p);
+        roundtrip!(
+            PreconditionReport,
+            PreconditionReport {
+                row: RowId::T15,
+                checked: PreSet::of(p).with(Pre::CleanupDone),
+                failed: PreSet::of(p),
+                primary: f,
+            }
+        );
+    }
+    assert!(serde_json::from_str::<Pre>(r#""all-stages-skipped""#).is_err());
+
+    let op = op();
+    let err = rule_error();
+    let docs: [DocState; 4] = Default::default();
+    let v = item_view(&op, &err, &docs, &[]);
+    absent(&v, &["needsQa", "spike"]);
+    roundtrip!(
+        ItemView,
+        ItemView {
+            ty: ItemType::Task,
+            needs_qa: Some(false),
+            ..v.clone()
+        }
+    );
+    let spiked = ItemView {
+        ty: ItemType::Spike,
+        spike: Some(Cow::Owned(spike())),
+        ..v
+    };
+    has(&spiked, &[r#""spike":{"report":"#, r#""accepted":{"by":"#]);
+    roundtrip!(ItemView, spiked);
 }

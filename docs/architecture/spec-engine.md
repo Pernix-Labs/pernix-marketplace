@@ -13,7 +13,7 @@ Spec: [2026-11-27-spec-engine](../specs/2026-11-27-spec-engine/requirements.md),
 | DAG core | `crates/pernix-rules/src/dag.rs` | Pure. `spec_hash` (FNV-1a over spec bytes and dep task ids), `topo`, `decide` / `decide_orphan`, coord state machine (cap = 2 + grants), `check` / `apply` for `CommandKind::Dag`, `dag_complete` (T7), `escalated_since` (`dag-cap` flag). |
 | Model | `crates/pernix-model/src/dag.rs` | `Dag`, `DagCoord`, `Round`, `DagChange` (history), `DagCommand`, `DagRefusal`, wire views (`DagView`, `TasksCheck`). `Item.dag: Option<Box<Dag>>`. |
 | Store | `crates/pernix-store/src/lines.rs` | Optional `dag` key in `state.json`. Last-writer-wins as for every key. `lost_dag_tasks` reads Orca task ids out of `Op::Lww` loser texts. |
-| Engine | `crates/pernix-engine/src/dag.rs`, `core.rs`, `lease.rs`, `prompt.rs`, `kind.rs` | `dag_check` / `dag_record` / `dag_abort` / `dag_spec`. Reads the approved Tasks bytes at the approval hash, renders every spec with repo standards, plans, holds the DAG lease, recomputes spec hashes on record. Coordinator start prompt for Spec and One-Off items (report-only One-Off: assignee prompt; [oneoff-coordinator](../specs/2026-12-05-oneoff-coordinator/design.md) supersedes R7.2). Event summaries. |
+| Engine | `crates/pernix-engine/src/dag.rs`, `core.rs`, `lease.rs`, `prompt.rs`, `kind.rs` | `dag_check` / `dag_record` / `dag_abort` / `dag_spec`. Reads the approved Tasks bytes at the approval hash, renders every spec with repo standards, plans, holds the DAG lease, recomputes spec hashes on record. Start prompt arms (`prompt.rs`): Spec and Task -> coordinator prompt, Spike -> assignee prompt with the `pernix spike report` step ([p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) P1; supersedes [oneoff-coordinator](../specs/2026-12-05-oneoff-coordinator/design.md) and R7.2). Event summaries. |
 | API | `crates/pernix-api/src/dag.rs` | `POST /api/items/{id}/dag` (phases `check`, `record`, `abort`) and `GET /api/items/{id}/dag/spec`, CLI listener only. |
 | CLI `spec` | `crates/pernix-cli/src/spec.rs` | `validate`, `materialize`, `event impl-done`, `verify-done`, `override`, `render`, `status`. Runs the Orca calls, prints dispatch commands, maps exit codes 30-35. |
 | CLI `worker` | `crates/pernix-cli/src/worker.rs` | `dispose`, `sweep`, `rm-worktree`. Orca and git only, no daemon call. Archives in `<data dir>/archives/<dispatch>/`. |
@@ -52,6 +52,17 @@ Each commit appends one `Op::Dag` history event. It reaches watchers as `<id> da
 - Any live DAG lease on the item, the caller's own included, gives a lease-taking check `Busy { until }`. A live start lease on the item gives `RestartPending`.
 - A record passes only with its own live lease, or with none when its idempotency key is already applied (replay). Otherwise `LeaseLost`.
 - The DAG lease never counts toward the in-progress limit and never blocks a start.
+
+## Docs and QA
+
+From [p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) (P2, R3, R5, R6).
+
+- **Four docs:** `DocKind` is `requirements`, `design`, `test-cases`, `tasks`. A Spec has all four slots, a Task the `test-cases` slot only, a Spike none. `test-cases` is refused on a Spec with QA skipped and on a Task with QA declared no (`NoTestCases`).
+- **Gate order:** `before()` decides it, not enum order. On a Spec, `test-cases` and `tasks` each need Design approved, so the coordinator runs both phases in parallel after design (`pernix spec render --phase test-cases`). A Task's `test-cases` has no predecessor.
+- **Required docs:** `DocsApproved` (T6, T7, T9, T12, T14) checks `required_docs(item)`: a Spec's three docs plus `test-cases` unless QA is skipped; a Task's `test-cases` when QA is declared yes.
+- **Case ids:** `parse_case_ids` (`crates/pernix-rules/src/cases.rs`, pure) reads `### TC<n> <title>` headings, each with a `Covers:` line, ids unique, fenced code skipped. The engine runs it on an uploaded `test-cases` version and stores the ids in `DocState.cases`. A parse error refuses the upload `CasesInvalid { line }`.
+- **QA flow:** one QA agent runs the approved cases. `pernix qa run` names every approved id once (`CaseMismatch` otherwise). `fail:case` sends `test-cases` back to `changes-requested` on the current version and moves the approval to history; QA runs again after a new version is approved. `fail:code` and `fail:env` route as before. `pernix qa cases`, `pernix qa case-review` and the `git cat-file` case-path check (PF10) are gone.
+- **Legacy QA (Q4):** an item with recorded `qa.cases` and no approved `test-cases` (`legacy_qa`) finishes under the old case-review checks (`CasesReviewedPass`). Once a `test-cases` version is approved it takes the new path. History `qa-cases` and `qa-case-review` lines still load and render.
 
 ## Orca-write placement
 

@@ -34,9 +34,9 @@ export const OPEN_NOTES = "open the notes";
 export const afterTitle = (d: DocKind, prev: DocKind) =>
   `${docLabel(d)} comes after ${docLabel(prev)}`;
 export const afterBody = (d: DocKind, prev: DocKind, who: string) =>
-  `${who} writes ${docLabel(d)} once ${docLabel(prev)} is approved. Approval goes Requirements, then Design, then Tasks.`;
+  `${who} writes ${docLabel(d)} once ${docLabel(prev)} is approved. Approval goes Requirements, then Design, then Test cases and Tasks.`;
 export const openDoc = (d: DocKind) => `Open ${docLabel(d)}`;
-export const NO_REQUIREMENTS = "No requirements yet.";
+export const noDoc = (d: DocKind) => `No ${docLabel(d).toLowerCase()} yet.`;
 export const NO_DOCS = "This item has no spec docs.";
 export const TO_OVERVIEW = "Go to Overview";
 export const LOAD_FAILED = "Couldn't load this doc.";

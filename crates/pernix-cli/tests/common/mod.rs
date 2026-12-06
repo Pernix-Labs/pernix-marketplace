@@ -93,13 +93,6 @@ pub fn run_pernix(
         .env("HOME", home)
         .env("USERPROFILE", home)
         .env("PATH", harness_path(fakes));
-    // PF10: `qa cases` checks its paths with git against the case repo `case_commit` made.
-    let repo = home.join("cases");
-    if args.windows(2).any(|w| w == ["qa", "cases"]) && repo.join(".git").is_dir() {
-        let git = real_git_dir().expect("git on the test PATH");
-        let path = std::env::join_paths([fakes.to_path_buf(), git]).expect("PATH");
-        cmd.env("PATH", path).current_dir(&repo);
-    }
     let mut child = cmd
         .envs(extra_env.iter().copied())
         .stdin(Stdio::piped())
@@ -504,7 +497,7 @@ pub fn receipt_fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// The `worker-start` argv (D2) the CLI sends for a planned one-off `id` titled `title`
+/// The `worker-start` argv (D2) the CLI sends for a planned Task `id` titled `title`
 /// (claude, opus-5.5, effort high, caller `00` outside the item's repo: `new-top-level`).
 pub fn worker_argv(id: &str, title: &str, repo: &Path, n: u32) -> String {
     worker_argv_with(id, title, repo, n, Some("opus-5.5"), Some("high"))
@@ -551,7 +544,7 @@ pub fn orca_starts(orca: &Path) -> Vec<(String, String, String)> {
         .collect()
 }
 
-/// Human creates a Planned one-off (claude, opus-5.5, effort high); returns its id.
+/// Human creates a Planned Task (claude, opus-5.5, effort high); returns its id.
 pub fn planned(d: &Daemon, fakes: &Path, title: &str) -> String {
     planned_with(d, fakes, title, "opus-5.5", "high")
 }
@@ -568,7 +561,7 @@ pub fn planned_with(d: &Daemon, fakes: &Path, title: &str, model: &str, effort: 
             "item",
             "create",
             "--type",
-            "one-off",
+            "task",
             "--title",
             title,
             "--project",
@@ -577,6 +570,8 @@ pub fn planned_with(d: &Daemon, fakes: &Path, title: &str, model: &str, effort: 
             "r1",
             "--status",
             "planned",
+            "--qa",
+            "yes",
             "--agent",
             "claude",
             "--model",
@@ -613,6 +608,10 @@ pub const SPEC_TASKS: &str = "# Tasks\n\n\
 - [ ] 2 Second\n  - Deps: 1\n  - Files: b.rs\n  - Isolation: worktree\n  Do b.\n\
 - [ ] 1 First\n  - Files: a.rs\n  Do a.\n\
 - [ ] 3 Third\n  - Deps: 1\n  - Verify: none\n  - Files: c.rs\n  Do c.\n";
+
+/// A test-cases doc of the R7.1 grammar: cases `TC1` and `TC2`.
+pub const TEST_CASES: &str =
+    "# Test cases\n\n### TC1 First flow\nCovers: R1.1\n\n### TC2 Second flow\nCovers: R1.2\n";
 
 /// Uploads `text` as `doc` of `id`, submits and approves it (human).
 pub fn spec_doc(d: &Daemon, fakes: &Path, id: &str, doc: &str, text: &str) {
@@ -687,6 +686,7 @@ pub fn spec_item(d: &Daemon, fakes: &Path, tasks: &str) -> String {
     );
     spec_doc(d, fakes, &id, "requirements", "# R\n");
     spec_doc(d, fakes, &id, "design", "# D\n");
+    spec_doc(d, fakes, &id, "test-cases", TEST_CASES);
     spec_doc(d, fakes, &id, "tasks", tasks);
     expect(
         d,
@@ -1086,41 +1086,4 @@ pub fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
     walk(root, root, &mut out);
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
-}
-
-/// Directory of the `git` on the test process's PATH.
-fn real_git_dir() -> Option<PathBuf> {
-    let exe = if cfg!(windows) { "git.exe" } else { "git" };
-    std::env::split_paths(&std::env::var_os("PATH")?).find(|d| d.join(exe).is_file())
-}
-
-/// PF10: commits `paths` to a scratch case repo the CLI's `qa cases` check reads; returns the
-/// commit sha to push as the item's head.
-pub fn case_commit(d: &Daemon, paths: &[&str]) -> String {
-    let repo = d.scratch.root.join("home").join("cases");
-    std::fs::create_dir_all(&repo).expect("case repo");
-    let git = |args: &[&str]| {
-        let o = Command::new("git")
-            .current_dir(&repo)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", repo.join("no-config"))
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.test"])
-            .args(args)
-            .output()
-            .expect("git");
-        assert!(o.status.success(), "git {args:?}: {o:?}");
-        String::from_utf8(o.stdout)
-            .expect("utf-8")
-            .trim()
-            .to_owned()
-    };
-    git(&["init", "-q"]);
-    for p in paths {
-        let f = repo.join(p);
-        std::fs::create_dir_all(f.parent().expect("parent")).expect("dirs");
-        std::fs::write(f, "case\n").expect("case file");
-    }
-    git(&["add", "-A"]);
-    git(&["commit", "-q", "--allow-empty", "-m", "cases"]);
-    git(&["rev-parse", "HEAD"])
 }

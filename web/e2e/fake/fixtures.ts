@@ -124,7 +124,7 @@ const waiting = {
 export const entry = (n: number, flags: Flag[] = []) =>
   ({
     id: `item-${n}`,
-    type: "one-off",
+    type: "task",
     title: `Fixture item ${n}`,
     status: "in-progress",
     statusSince: T0,
@@ -204,7 +204,7 @@ const move = { to: "done", verdict: "unreachable" } satisfies MoveView;
 export const item = (id: string) =>
   ({
     id,
-    type: "one-off",
+    type: "task",
     status: "in-progress",
     statusSince: T0,
     title: `Fixture ${id}`,
@@ -403,11 +403,11 @@ const ASSIGNEES = [
 ] as const satisfies readonly AssigneeView[];
 
 const GATES = [
-  ["approved", "approved", "approved"],
-  ["approved", "pending-review", "missing"],
-  ["draft", "missing", "missing"],
-  ["approved", "changes-requested", "draft"],
-] as const satisfies readonly [DocGate, DocGate, DocGate][];
+  ["approved", "approved", "approved", "approved"],
+  ["approved", "pending-review", "missing", "missing"],
+  ["draft", "missing", "missing", "missing"],
+  ["approved", "changes-requested", "missing", "draft"],
+] as const satisfies readonly [DocGate, DocGate, DocGate, DocGate][];
 
 const PROJECTS = ["alpha", "beta", "gamma"];
 const REPOS = ["repo-a1", "repo-a2", "repo-b1", "repo-b2", "repo-c1"];
@@ -433,7 +433,7 @@ function rng(seed: number) {
 export function boardOf(n: number, seed = 1): Board {
   const r = rng(seed);
   const entries = Array.from({ length: n }, (_, i): BoardEntry => {
-    const type = i % 2 === 0 ? "one-off" : "spec";
+    const type = i % 2 === 0 ? "task" : "spec";
     const assignee = ASSIGNEES[i % ASSIGNEES.length];
     const agent = typeof assignee === "object" ? assignee.agent : null;
     const repo = REPOS[i % REPOS.length];
@@ -614,7 +614,7 @@ export function itemOf(
     agent: e.agent,
     model: e.model,
     assignee: e.assignee,
-    docs: e.gates ? [doc(e.gates[0]), doc(e.gates[1]), doc(e.gates[2])] : null,
+    docs: e.gates ? [doc(e.gates[0]), doc(e.gates[1]), doc(e.gates[2]), doc(e.gates[3])] : null,
     flags: e.flags,
     seal: e.seal,
     writable: e.writable,
@@ -671,7 +671,12 @@ export const AT = {
   image: "at_00000b0001",
 } as const;
 
-export const DOCS = ["requirements", "design", "tasks"] as const satisfies readonly DocKind[];
+export const DOCS = [
+  "requirements",
+  "design",
+  "test-cases",
+  "tasks",
+] as const satisfies readonly DocKind[];
 
 export const hashOf = (at: string) => `sha256:${at.slice(3).padStart(64, "0")}`;
 
@@ -801,6 +806,7 @@ export const spec: ItemView = {
       approval: null,
       changesOn: null,
     },
+    { gate: "missing", current: null, submittedAt: null, approval: null, changesOn: null },
     { gate: "draft", current: AT.tasks, submittedAt: null, approval: null, changesOn: null },
   ],
   attachments: [
@@ -1328,8 +1334,10 @@ export const ASSIGN = {
   human: itemFor("in-progress", {
     id: "it_a55e000008",
     title: "Run the repo add on the other machine",
+    type: "spike",
     assignee: "human",
     skips: ["code-review", "qa", "pr"],
+    spike: { report: null, accepted: null },
   }),
   done: { ...running("it_a55e000009", "working"), status: "done", writable: true },
   pushed: {
@@ -1409,17 +1417,21 @@ export const dagSpec: ItemView = {
   title: "DAG progress fixture",
   status: "in-progress",
   moves: movesFor("in-progress"),
-  docs: spec.docs?.map((d, i) => ({
-    ...d,
-    gate: "approved",
-    approval: {
-      by: "human",
-      via: "cli",
-      quote: null,
-      at: T0 + 1000,
-      hash: hashOf(AT[DOCS[i]]),
-    },
-  })) as ItemView["docs"],
+  docs: spec.docs?.map((d, i) =>
+    d.current === null
+      ? d
+      : {
+          ...d,
+          gate: "approved",
+          approval: {
+            by: "human",
+            via: "cli",
+            quote: null,
+            at: T0 + 1000,
+            hash: hashOf(AT[DOCS[i] as keyof typeof AT]),
+          },
+        },
+  ) as ItemView["docs"],
   flags: [{ kind: "waiting-foreman", reason: "dag-cap", raisedAt: T0 }],
   dag: {
     from: "tasks.md",

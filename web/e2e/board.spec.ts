@@ -59,7 +59,7 @@ test("Normal: every status column with its count and cards", async ({ fake, page
   }
   const first = b.entries[0];
   await expect(page.locator(`[data-id="${first.id}"]`)).toHaveAccessibleName(
-    new RegExp(`^${first.id}, One-Off, ${first.title}, .+, ${LABEL[first.status]}$`),
+    new RegExp(`^${first.id}, Task, ${first.title}, .+, ${LABEL[first.status]}$`),
   );
   await expect(page.locator(".px-fb-count")).toHaveText("24 items");
 });
@@ -271,12 +271,12 @@ test("card name states each fact once; Assignee and DocPips add no text of their
   await ready(page, fake);
   const [logo, letter, human, none] = b.entries;
   const card = (id: string) => page.locator(`.px-card[data-id="${id}"]`);
-  const all = "Requirements Approved, Design Approved, Tasks Approved";
-  const mixed = "Requirements Approved, Design Pending review, Tasks Missing";
+  const all = "Requirements Approved, Design Approved, Test cases Approved, Tasks Approved";
+  const mixed = "Requirements Approved, Design Pending review, Test cases Missing, Tasks Missing";
   const want: [string, string, string, string | null][] = [
-    [logo.id, "One-Off", "opus", null],
+    [logo.id, "Task", "opus", null],
     [letter.id, "Spec", "codex · gpt-5", all],
-    [human.id, "One-Off", "You", null],
+    [human.id, "Task", "You", null],
     [none.id, "Spec", "Unassigned", mixed],
   ];
   for (const [id, type, who, pips] of want) {
@@ -305,8 +305,8 @@ for (const scheme of ["light", "dark"] as const)
       document.documentElement.style.setProperty("zoom", "2");
     });
     const letters = page.locator(".px-card [data-i]");
-    // codex C, You Y, and R D T on each of the two spec cards.
-    await expect(letters).toHaveCount(8);
+    // codex C, You Y, and R D C T on each of the two spec cards.
+    await expect(letters).toHaveCount(10);
     const shown = await letters.evaluateAll((els) =>
       els.map((el) => {
         const b = getComputedStyle(el, "::before");
