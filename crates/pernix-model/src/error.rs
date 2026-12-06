@@ -247,7 +247,7 @@ impl fmt::Display for RuleError {
             Self::LineCountRequired => f.write_str("markdown attachment needs its line count"),
             Self::UnknownCase => f.write_str("no such QA run or case"),
             Self::CasePassed => f.write_str("a passed case cannot be waived"),
-            Self::SpecOnly { action } => write!(f, "{action:?} applies to Spec items only"),
+            Self::SpecOnly { action } => write!(f, "{action:?} does not apply to this item type"),
             Self::DuplicateDispatch { dispatch } => {
                 write!(f, "dispatch {dispatch} already has an assignment record")
             }

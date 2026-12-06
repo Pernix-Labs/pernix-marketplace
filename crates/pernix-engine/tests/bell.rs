@@ -154,7 +154,8 @@ fn channel(a: &Actor) -> Channel {
 
 fn create_as(core: &mut Core, k: &str, status: Status) -> ItemId {
     let item = CreateItem {
-        ty: ItemType::OneOff,
+        ty: ItemType::Task,
+        needs_qa: Some(true),
         status,
         title: k.into(),
         description: "Body".into(),

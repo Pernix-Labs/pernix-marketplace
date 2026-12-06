@@ -5,9 +5,9 @@ use std::fmt::Write as _;
 
 use pernix_model::{Item, ItemType};
 
-/// Spec items get the coordinator prompt (R7.1). One-Off items without skips get the
-/// coordinator prompt too (oneoff-coordinator R1, supersedes spec-engine R7.2); report-only
-/// One-Offs keep the assignee prompt. All end with the repo standards when given (R7.3).
+/// Spec items get the coordinator prompt (R7.1). Task items get the coordinator prompt too
+/// (oneoff-coordinator R1, supersedes spec-engine R7.2); Spike items get the assignee prompt
+/// with the spike report steps. All end with the repo standards when given (R7.3).
 pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
     let agent = item.agent.as_ref().map_or("unknown", |a| a.as_str());
     let model = item.model.as_ref().map_or("unknown", |m| m.as_str());
@@ -29,8 +29,8 @@ pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
              Leaked terminals: pernix worker sweep\n\
              Record progress through pernix commands, never by editing .pernix/.\n"
         ),
-        ItemType::OneOff if !item.skips.is_all() => format!(
-            "You are the coordinator (assignee) of Pernix One-Off item {id}: {title}\n\
+        ItemType::Task => format!(
+            "You are the coordinator (assignee) of Pernix Task item {id}: {title}\n\
              Read it:   pernix item show {id}\n\
              Skill:     pernix-coordinator\n\
              Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
@@ -40,13 +40,15 @@ pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
              Leaked terminals: pernix worker sweep\n\
              Record progress through pernix commands, never by editing .pernix/.\n"
         ),
-        ItemType::OneOff => format!(
-            "You are the assignee of Pernix item {id} (one-off): {title}\n\
+        ItemType::Spike => format!(
+            "You are the assignee of Pernix item {id} (spike): {title}\n\
              Read it:   pernix item show {id}\n\
              Skill:     pernix\n\
              Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
              Prefix every pernix call with: PERNIX_AGENT={agent} PERNIX_MODEL={model}\n\
-             Do the work the description asks. Record progress through pernix commands, never by editing .pernix/.\n"
+             Do the work the description asks. Record progress through pernix commands, never by editing .pernix/.\n\
+             Report:    pernix spike report {id} <file>, then tell the foreman\n\
+             Accepted:  once cleanup is recorded, pernix item move {id} --to done\n"
         ),
     };
     if let Some(std) = standards.filter(|s| !s.trim().is_empty()) {

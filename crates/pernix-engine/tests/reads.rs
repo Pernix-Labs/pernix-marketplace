@@ -142,7 +142,8 @@ impl Env {
 
     fn item(&self, core: &mut Core) -> ItemId {
         let c = CreateItem {
-            ty: ItemType::OneOff,
+            ty: ItemType::Task,
+            needs_qa: Some(true),
             status: Status::Draft,
             title: "Reads".into(),
             description: "Body".into(),

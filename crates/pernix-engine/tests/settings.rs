@@ -174,6 +174,7 @@ fn agent() -> Actor {
 fn create(core: &mut Core, k: &str, ty: ItemType, own: Option<bool>) -> ItemId {
     let c = CreateItem {
         ty,
+        needs_qa: (ty == ItemType::Task).then_some(true),
         status: Status::Planned,
         title: k.into(),
         description: "Body".into(),
@@ -389,7 +390,7 @@ fn resolved_read_every_combination() {
     let env = Env::new();
     let mut core = env.core();
     let mut items = Vec::new();
-    for (n, ty) in [ItemType::Spec, ItemType::OneOff].into_iter().enumerate() {
+    for (n, ty) in [ItemType::Spec, ItemType::Task].into_iter().enumerate() {
         for (m, own) in [None, Some(true), Some(false)].into_iter().enumerate() {
             items.push((ty, own, create(&mut core, &format!("i{n}{m}"), ty, own)));
         }
@@ -663,6 +664,7 @@ fn create_own(
 ) -> ItemId {
     let c = CreateItem {
         ty,
+        needs_qa: (ty == ItemType::Task).then_some(true),
         status: Status::Planned,
         title: k.into(),
         description: "Body".into(),
@@ -814,7 +816,7 @@ fn mixed(env: &Env) -> Vec<ItemId> {
         both_ready(env, "neither", Some(DocSet::NONE), Some(true)),
     ];
     let mut core = env.core();
-    v.push(create_own(&mut core, "one", ItemType::OneOff, None, None));
+    v.push(create_own(&mut core, "one", ItemType::Task, None, None));
     v
 }
 
@@ -1039,7 +1041,7 @@ fn approve_resolved_every_combination() {
     let mut core = env.core();
     let one = DocSet::NONE.with(DocKind::Design);
     let mut items = Vec::new();
-    for (n, ty) in [ItemType::Spec, ItemType::OneOff].into_iter().enumerate() {
+    for (n, ty) in [ItemType::Spec, ItemType::Task].into_iter().enumerate() {
         for (m, own) in [None, Some(DocSet::ALL), Some(DocSet::NONE), Some(one)]
             .into_iter()
             .enumerate()

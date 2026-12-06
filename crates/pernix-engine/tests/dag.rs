@@ -160,6 +160,7 @@ fn sha(n: u8) -> GitSha {
 fn new_item(ty: ItemType) -> CreateItem {
     CreateItem {
         ty,
+        needs_qa: (ty == ItemType::Task).then_some(true),
         status: Status::Draft,
         title: "Spec item".into(),
         description: "Body".into(),
@@ -536,7 +537,7 @@ fn materialize_preconditions() {
     let mut out = Vec::new();
     let one = core
         .create(
-            new_item(ItemType::OneOff),
+            new_item(ItemType::Task),
             key("o1"),
             &Actor::Human,
             Channel::Ui,

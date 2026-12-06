@@ -20,6 +20,7 @@ pub const fn kind(op: &Op) -> EventKind {
         | Op::Effort { .. }
         | Op::Type { .. }
         | Op::Skips { .. }
+        | Op::QaDeclared { .. }
         | Op::AutoApprove { .. }
         | Op::AutoMerge { .. }
         | Op::DependencyAdded(_)
@@ -33,14 +34,14 @@ pub const fn kind(op: &Op) -> EventKind {
         | Op::Resumed { .. }
         | Op::StartRequested { .. }
         | Op::StartRequestCancelled { .. } => K::Assign,
-        Op::AttachmentAdded(_) | Op::DocUploaded { .. } => K::Attach,
+        Op::AttachmentAdded(_) | Op::DocUploaded { .. } | Op::SpikeReport(_) => K::Attach,
         Op::DocSubmitted(_) | Op::DocApproved { .. } | Op::DocReset { .. } => K::Doc,
         Op::ChangesRequested { .. } => K::ChangesRequested,
         Op::NoteAdded(_) | Op::NoteEdited { .. } | Op::NoteDeleted(_) => K::Note,
         Op::ThreadOpened { .. } => K::ThreadOpen,
         Op::Post { .. } => K::ThreadPost,
         Op::ThreadResolved { .. } | Op::ThreadReopened(_) => K::ThreadState,
-        Op::ReviewOpened { .. } | Op::ReviewReport { .. } => K::Review,
+        Op::ReviewOpened { .. } | Op::ReviewReport { .. } | Op::SpikeAccepted(_) => K::Review,
         Op::QaCases { .. } | Op::QaCaseReview(_) | Op::QaRun { .. } | Op::Waiver { .. } => K::Qa,
         Op::PrOpened { .. }
         | Op::PrCi { .. }
