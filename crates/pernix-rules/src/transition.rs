@@ -5,7 +5,7 @@ use pernix_model::{
     Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci,
     CommandKind, CreateItem, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType, MoveArgs,
     Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase, ReviewRound, Role,
-    RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status,
+    RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status,
     text::{check_body, check_quote, check_reason, check_title, check_worktree_path},
 };
 
@@ -61,6 +61,19 @@ pub fn create<B: Board>(
     if cmd.needs_qa.is_some() && !task {
         return Err(RuleError::TaskOnly {
             action: Action::DeclareQa,
+        });
+    }
+    // R4.2: declaring QA at create follows the DeclareQa actors (H, FM).
+    if cmd.needs_qa.is_some() && !roles.intersects(RoleSet::of(Role::H).with(Role::FM)) {
+        return Err(RuleError::ActorNotAllowed {
+            role: primary(roles),
+            action: Action::DeclareQa,
+        });
+    }
+    // R2.5: a Spike has no Auto Merge.
+    if cmd.ty == ItemType::Spike && cmd.auto_merge.is_some() {
+        return Err(RuleError::SpecOnly {
+            action: Action::SetAutoMerge,
         });
     }
     // D12: only H gives a new item its own Auto Approve (Spec) or Auto Merge value (R1.3, R13.1, R9.4).

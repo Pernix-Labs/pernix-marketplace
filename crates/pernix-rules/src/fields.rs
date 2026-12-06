@@ -119,7 +119,15 @@ pub fn check<B: Board>(
             }
             human_only(human, Action::SetAutoApprove)?;
         }
-        C::SetAutoMerge { .. } => human_only(human, Action::SetAutoMerge)?,
+        C::SetAutoMerge { .. } => {
+            // R2.5: a Spike has no Auto Merge.
+            if item.ty == ItemType::Spike {
+                return Err(RuleError::SpecOnly {
+                    action: Action::SetAutoMerge,
+                });
+            }
+            human_only(human, Action::SetAutoMerge)?
+        }
         C::RecordRuling { quote } => {
             allow(by, H_FM, Action::RecordRuling)?;
             check_quote(quote)?;

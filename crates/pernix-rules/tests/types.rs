@@ -385,6 +385,62 @@ fn create_defaults_per_type() {
     ));
     let spec = make(ItemType::Spec, None, None).unwrap();
     assert_eq!((spec.needs_qa, spec.spike.is_none()), (None, true));
+    // R4.2: only H or FM declares QA, at create as by DeclareQa.
+    let by = |actor: Actor| {
+        create(
+            CreateItem {
+                needs_qa: Some(true),
+                quote: Some("go".into()),
+                ..create_args(ItemType::Task, Status::Draft)
+            },
+            key("c2"),
+            &actor,
+            &ctx(&b),
+        )
+    };
+    assert_eq!(
+        by(Actor::Agent(ag_agent())),
+        Err(RuleError::ActorNotAllowed {
+            role: Role::AG,
+            action: Action::DeclareQa
+        })
+    );
+    assert_eq!(by(Actor::Agent(fm_agent())).unwrap().needs_qa, Some(true));
+}
+
+/// R2.5: a Spike has no Auto Merge, at create or by SetAutoMerge, for any actor.
+#[test]
+fn spike_has_no_auto_merge() {
+    let b = VecBoard::default();
+    let refused = Err(RuleError::SpecOnly {
+        action: Action::SetAutoMerge,
+    });
+    for ty in TYPES {
+        let made = create(
+            CreateItem {
+                auto_merge: Some(true),
+                ..create_args(ty, Status::Draft)
+            },
+            key("c1"),
+            &H,
+            &ctx(&b),
+        );
+        let mut i = fixture(ty, Status::Planned);
+        let set = try_apply(&mut i, CommandKind::SetAutoMerge { on: Some(true) }, &H);
+        if ty == ItemType::Spike {
+            assert_eq!(made.map(|_| ()), refused);
+            assert_eq!(set, refused);
+        } else {
+            assert_eq!(made.unwrap().auto_merge, Some(true), "{ty:?}");
+            assert_eq!(set, Ok(()), "{ty:?}");
+        }
+    }
+    let mut i = fixture(ItemType::Spike, Status::Planned);
+    let ag = Actor::Agent(ag_agent());
+    assert_eq!(
+        try_apply(&mut i, CommandKind::SetAutoMerge { on: None }, &ag),
+        refused
+    );
 }
 
 /// R1.7: EditType gives type-only fields their create defaults.
