@@ -5,7 +5,7 @@ use pernix_model::{
     Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci,
     CommandKind, CreateItem, DocKind, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType,
     MoveArgs, Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase, ReviewRound,
-    Role, RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status,
+    Role, RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status, Verdict,
     text::{check_body, check_quote, check_reason, check_title, check_worktree_path},
 };
 
@@ -617,7 +617,15 @@ fn enter(
             });
             st.push(item, Op::ReviewOpened { round: n });
         }
-        (Status::Qa, _) => item.qa.phase = QaPhase::Cases,
+        (Status::Qa, _) => {
+            // Q4: a legacy item can no longer record or review cases; its reviewed ones carry over.
+            let reviewed = matches!(item.qa.case_review, Some((_, Verdict::Pass)));
+            item.qa.phase = if reviewed && crate::qa::legacy_qa(item) {
+                QaPhase::Execution
+            } else {
+                QaPhase::Cases
+            };
+        }
         (Status::Pr, Some(head)) => {
             if let Some(number) = pr {
                 item.pr = Some(open_pr(number, head, st.at));

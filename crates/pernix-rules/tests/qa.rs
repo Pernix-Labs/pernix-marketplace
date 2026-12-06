@@ -382,6 +382,53 @@ fn legacy_item_keeps_old_checks() {
     );
 }
 
+/// Q4: a legacy item back in QA after a code fail resumes in phase execution and finishes.
+#[test]
+fn legacy_item_reenters_qa_in_execution() {
+    let (mut it, b) = setup();
+    legacy(&mut it);
+    let free = |outcome| CaseResult {
+        case: "docs/test-cases/feature/a.md".into(),
+        outcome,
+        waiver: None,
+    };
+    let code = run_report(vec![free(CaseOutcome::Fail(FailClass::Code))]);
+    run(&mut it, 1, code, &rv(), &b).unwrap();
+    run(&mut it, 2, mv(Status::InProgress), &H, &b).unwrap();
+    run(
+        &mut it,
+        3,
+        CommandKind::RecordPush { sha: sha(3) },
+        &as_(),
+        &b,
+    )
+    .unwrap();
+    run(&mut it, 4, mv(Status::CodeReview), &as_(), &b).unwrap();
+    let review = CommandKind::RecordReview {
+        report: file(),
+        verdict: Verdict::Pass,
+        findings: None,
+    };
+    run(&mut it, 5, review, &rv(), &b).unwrap();
+    run(&mut it, 6, mv(Status::Qa), &rv(), &b).unwrap();
+    assert_eq!(
+        (it.status, it.qa.phase, it.qa.case_review),
+        (
+            Status::Qa,
+            QaPhase::Execution,
+            Some((ActorRef::Agent(2), Verdict::Pass))
+        )
+    );
+    let pass = CommandKind::RecordRun {
+        report: file(),
+        head: sha(3),
+        cases: Box::new([free(CaseOutcome::Pass)]),
+    };
+    run(&mut it, 7, pass, &rv(), &b).unwrap();
+    run(&mut it, 8, mv(Status::Pr), &H, &b).unwrap();
+    assert_eq!(it.status, Status::Pr);
+}
+
 /// R5.5, Q4: `CasesReviewedPass` gates T12 on a legacy item only; a new item needs approved
 /// test cases instead.
 #[test]

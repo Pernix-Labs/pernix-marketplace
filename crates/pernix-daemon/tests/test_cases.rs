@@ -287,3 +287,38 @@ async fn legacy_qa_item_switches_on_approval() {
     assert_eq!(v["itemView"]["status"], "pr");
     d.stop();
 }
+
+/// Q4: back in QA after a code fail, a legacy item resumes in phase execution and finishes.
+#[tokio::test(flavor = "current_thread")]
+async fn legacy_qa_item_resumes_after_code_fail() {
+    let (mut d, session, id) = legacy_in_qa("tc-legacy-refail").await;
+    let (h, a, b, q) = (
+        human(&d, &session),
+        agent(&d, A),
+        agent(&d, B),
+        agent(&d, Q),
+    );
+    let free = "docs/test-cases/feature/login.md";
+    ok(&run(&q, &id, "lr-r1", &[(free, json!({"fail": "code"}))]).await);
+    ok(&cmd(&h, &id, "lr-ip", &mv("in-progress")).await);
+    let head2 = "02".repeat(20);
+    ok(&cmd(
+        &a,
+        &id,
+        "lr-p2",
+        &json!({"kind": "record-push", "sha": head2}),
+    )
+    .await);
+    ok(&cmd(&a, &id, "lr-cr2", &mv("code-review")).await);
+    let rep = md(&b, &id, "review2.md", "ok\n").await;
+    let review = json!({"kind": "record-review", "report": rep, "verdict": "pass"});
+    ok(&cmd(&b, &id, "lr-rv2", &review).await);
+    ok(&cmd(&b, &id, "lr-qa2", &mv("qa")).await);
+    let rep = md(&q, &id, "run2.md", "ran\n").await;
+    let cases = [json!({"case": free, "outcome": "pass", "waiver": null})];
+    let body = json!({"kind": "record-run", "report": rep, "head": head2, "cases": cases});
+    ok(&cmd(&q, &id, "lr-r2", &body).await);
+    let v = ok(&cmd(&q, &id, "lr-pr2", &mv("pr")).await);
+    assert_eq!(v["itemView"]["status"], "pr");
+    d.stop();
+}
