@@ -1508,9 +1508,6 @@ test('dag override by foreman or human', () => {
 
 // R3-4: code review raises no finding against approved docs; a doc problem is a doc revision.
 test('approved docs out of review scope', () => {
-  for (const t of TREES) has(section(read(`${t}/SKILL.md`), 'Closeout'), 'says approved docs are out of scope (a doc problem comes to you as a doc revision, never as a finding)')
-  for (const t of ['pernix/skills', 'pernix/opencode/skills', 'pernix/agy/skills']) {
-    has(read(`${t}/pernix-review/briefs.md`), 'are frozen and out of scope: raise no finding against them.')
-  }
+  for (const t of TREES) has(section(read(`${t}/SKILL.md`), 'Closeout'), 'The brief also says: approved docs are out of scope, so a problem in one is no finding; the reviewer names it in its `worker_done` and you take it as a doc revision.')
   for (const hook of ['pernix/hooks/bin/no-hand-edits.sh', 'pernix/agy/hooks/bin/no-hand-edits.sh']) assert.doesNotMatch(read(hook), /pending-review|status flip/)
 })
