@@ -16,7 +16,7 @@ const SKILLS = ['pernix/skills/pernix/SKILL.md', 'pernix/opencode/skills/pernix/
 const SKILL = read(SKILLS[0])
 const CLI = 'crates/pernix-cli/src'
 const HELP = read(`${CLI}/watch.rs`).match(/pub const HELP: &str = "\\\n([\s\S]*?)\n";/)[1]
-const SECTIONS = ['Reach', 'Claim', 'Items', 'Docs', 'Threads', 'Project', 'Gates', 'Doorbell', 'Exit codes', 'Never']
+const SECTIONS = ['Reach', 'Claim', 'Items', 'Spike', 'Docs', 'Threads', 'Project', 'Gates', 'Doorbell', 'Exit codes', 'Never']
 const FORBIDDEN = /monitor|re-arm|rearm|arm a watch|arm the watch|run_in_background|persistent: true/i
 const fm = (key) => unquote(parseFrontmatter(SKILL).entries.find((e) => e.key === key).raw)
 
@@ -102,7 +102,13 @@ test('items section', () => {
   has(section('Items'), '`pernix item list --json`', '`pernix item show <id> --json`', '`pernix item create', '`pernix item edit <id>', '`pernix item move <id> --to <status>`',
     '`pernix item dep add <id> <target>`', '`pernix item dep rm <id> <target>`', '`pernix item attach <id> <path>`', '`pernix item notes <id> <attachment>`',
     'Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them', 'create without it and ask the human on the new item\'s thread',
-    '`pernix item edit <id> --type one-off` exits 10 naming `SetAutoApprove`:', 'any own Auto Approve value,', 'One-Off to Spec is never refused that way')
+    '`pernix item edit <id> --type <task|spike>` exits 10 naming `SetAutoApprove`:', 'any own Auto Approve value,', 'Task or Spike to Spec is never refused that way',
+    '`--qa <yes|no>`', '`pernix item qa <id> <yes|no>`', '`QaUndeclared`', '`--relates-to <item id>`')
+})
+
+test('spike section', () => {
+  has(section('Spike'), 'Planned -> In Progress -> Done', '`pernix spike report <id> <file>`', 'voids its acceptance', '`pernix spike accept <id>`', '--relates-to <spike id>',
+    '`pernix spike accept <id> --no-follow-up "<reason>"`')
 })
 
 test('docs section', () => {

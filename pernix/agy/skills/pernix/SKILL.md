@@ -28,14 +28,23 @@ An item id is `it_` plus 10 hex characters.
 
 - List: `pernix item list --json`. Filter with `--project <key>`, `--repo <key>` or `--text <text>`.
 - Read: `pernix item show <id> --json`.
-- Create: `pernix item create --type <one-off|spec> --title <title> --project <key> --repo <key> --description-file <file>`.
+- Create: `pernix item create --type <spec|task|spike> --title <title> --project <key> --repo <key> --description-file <file>`. Add `--relates-to <item id>` to link the new item to another, such as a Spike it follows up.
+- A Task carries a QA declaration: `--qa <yes|no>` on create, or `pernix item qa <id> <yes|no>` (foreman or human). A Task with no declaration does not start (exit 10 naming `QaUndeclared`). Spec and Spike take none.
 - Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on the new item's thread.
 - Edit: `pernix item edit <id> --title <title>` or `pernix item edit <id> --description-file <file>`.
-- On a Spec with any own Auto Approve value, `pernix item edit <id> --type one-off` exits 10 naming `SetAutoApprove`: the human set it. Keep the type, tell the human on the item's thread, wait. One-Off to Spec is never refused that way.
+- On a Spec with any own Auto Approve value, `pernix item edit <id> --type <task|spike>` exits 10 naming `SetAutoApprove`: the human set it. Keep the type, tell the human on the item's thread, wait. Task or Spike to Spec is never refused that way.
 - Move: `pernix item move <id> --to <status>`, with `--reason <text>` when the move needs one.
 - Dependencies: `pernix item dep add <id> <target>` and `pernix item dep rm <id> <target>`. Add `--until <start|implement|merge>` to `dep add` when needed.
 - Attach a local file: `pernix item attach <id> <path>`.
 - Read the notes on an attachment: `pernix item notes <id> <attachment>`, where `<attachment>` is an attachment id or a stored file name.
+
+## Spike
+
+A Spike is research that ends in a report: it goes Planned -> In Progress -> Done with no branch, PR, Code Review or QA.
+
+- Assignee: write the report as a local file, then `pernix spike report <id> <file>`. A new report replaces the current one and voids its acceptance.
+- Foreman or human: `pernix spike accept <id>` once a follow-up item links back (`pernix item create ... --relates-to <spike id>`), or `pernix spike accept <id> --no-follow-up "<reason>"` when there is nothing to follow up.
+- Done needs the report, its acceptance, the follow-up or its reason, the cleanup and the ended assignment.
 
 ## Docs
 

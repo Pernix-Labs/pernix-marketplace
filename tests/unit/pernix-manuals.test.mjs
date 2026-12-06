@@ -45,7 +45,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '35c4f09689549e4b35b7281f1c048142291dfb922cebb1832710b8e7d548c640',
+  'src/pernix/skills/pernix/SKILL.src.md': 'fadc266d9db9560a2d4c8c9f5b0982e244112dd2679d1ebf71a8c9f92d61709d',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -123,7 +123,7 @@ test('coordinator description names triggers and fits 1024', () => {
     const md = read(`${t}/SKILL.md`)
     const desc = fm(md, 'description')
     assert.ok(desc.length >= 1 && desc.length <= 1024, `${t} length ${desc.length}`)
-    has(desc, 'coordinator (assignee) of a Pernix Spec or One-Off item', 'starts "You are the coordinator (assignee) of Pernix"', 'requirements, design, tasks and implementation', 'a One-Off through its worker, review and QA')
+    has(desc, 'coordinator (assignee) of a Pernix Spec or Task item', 'starts "You are the coordinator (assignee) of Pernix"', 'requirements, design, tasks and implementation', 'a Task through its worker, review and QA')
     assert.equal(fm(md, 'name'), 'pernix-coordinator')
   }
 })
@@ -135,9 +135,9 @@ test('coordinator is model-invocable', () => {
   }
 })
 
-// Foreman only: 25 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57).
+// Foreman only: 26 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57; P119 Task and Spike, foreman msg_b24316cde4f2).
 test('each manual file at most 24000 bytes', () => {
-  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 25000 : 24000), `${rel} ${raw(rel).length} B`)
+  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 26000 : 24000), `${rel} ${raw(rel).length} B`)
 })
 
 test('reference files named from the skill body', () => {
@@ -366,10 +366,11 @@ test('foreman state file is foreman.md only', () => {
 
 test('routing table', () => {
   const rows = section(F, 'Routing a request').split('\n').filter((l) => /^\| /.test(l)).slice(2)
-  assert.equal(rows.length, 5)
-  const vehicles = ['Breakdown first', 'Spec item, started with `pernix item start <id>`', 'One-Off item, started with `pernix item start <id>`', 'Draft item, start nothing', 'Answer from the board']
+  assert.equal(rows.length, 6)
+  const vehicles = ['Breakdown first', 'Spec item, started with `pernix item start <id>`', 'Task item, started with `pernix item start <id>`', 'Spike item, started with `pernix item start <id>`', 'Draft item, start nothing', 'Answer from the board']
   vehicles.forEach((v, i) => has(rows[i], v))
-  has(rows[4], '`pernix item list --json`', '`pernix item show <id> --json`', '`pernix spec status <id>`')
+  has(rows[3], 'Research, report only')
+  has(rows[5], '`pernix item list --json`', '`pernix item show <id> --json`', '`pernix spec status <id>`')
 })
 
 test('spec sizing and breakdown', () => {
@@ -386,7 +387,7 @@ test('human reached only on item threads', () => {
 })
 
 test('one topic per thread', () => {
-  has(section(F, 'Reaching the human'), 'One topic per thread', "read the item's threads (`pernix item show <id> --json`)", 'reply in an open thread on the same topic', 'a Draft One-Off', '`pernix item start <id> --human`', '`orca repo add`')
+  has(section(F, 'Reaching the human'), 'One topic per thread', "read the item's threads (`pernix item show <id> --json`)", 'reply in an open thread on the same topic', 'a Draft Task', '`pernix item start <id> --human`', '`orca repo add`')
 })
 
 test('background opener and needs-reply rule', () => {
@@ -431,7 +432,8 @@ test('foreman never edits human settings', () => {
     assert.ok(lines.length >= 1, cmd)
     for (const l of lines) assert.match(l, /\bNever\b/, `${cmd}: ${l}`)
   }
-  has(section(F, 'Gates'), 'except `pernix item skips` on a report-only One-Off')
+  // P119 R1.6: a Spike's skips are fixed, so the report-only exception is gone.
+  has(section(F, 'Gates'), 'Never run `pernix item auto-approve`, `pernix item auto-merge` or `pernix item skips`.')
 })
 
 test('coordinator doc review and submit', () => {
@@ -457,7 +459,7 @@ test('escalation overrides', () => {
 // ---- R8
 
 test('items started with pernix item start', () => {
-  has(section(F, 'Starting items'), 'Start a Spec or One-Off item with `pernix item start <id>`.', 'Never `orca orchestration worker-start` for an item.', 'Never `--worktree current` for an item.')
+  has(section(F, 'Starting items'), 'Start a Spec, Task or Spike item with `pernix item start <id>`.', 'Never `orca orchestration worker-start` for an item.', 'Never `--worktree current` for an item.')
 })
 
 test('start exits 20 21 22', () => {
@@ -593,8 +595,15 @@ test('pr and end', () => {
     'the daemon records it', 'orca orchestration send --type worker_done')
 })
 
-test('report-only one-offs', () => {
-  has(section(C, 'Closeout'), 'Report-only One-Off: the skips are set at creation. It skips Code Review, QA and PR and goes In Progress -> Done.')
+test('spike has no coordinator', () => {
+  has(section(C, 'Role'), 'A Spike has no coordinator.')
+  has(F, 'a Spike gets a plain assignee, no coordinator')
+  assert.doesNotMatch(section(C, 'Closeout'), /Report-only|report-only/)
+})
+
+// P119 R10.1: no `one-off` left in the manuals.
+test('no one-off in the manuals', () => {
+  for (const rel of MANUAL_FILES) assert.doesNotMatch(read(rel), /one-off|report-only/i, rel)
 })
 
 // ---- R12
@@ -607,21 +616,21 @@ test('questions to the foreman', () => {
 test('answer wakes by mail', () => {
   has(section(C, 'Foreman'), 'The answer wakes you as mail.', '`FOREMAN: answer <msg_id>`')
   has(section(F, 'C traffic'), 'then wake C: `orca orchestration send --to run:<C run> --type question', '`<C run>` = the first Run in `orca orchestration run-list --json` `.result.runs[]` (newest first) whose objective equals `"pernix <id>"`',
-    'none (report-only assignee) -> `dispatch:<d>` of its open assignment while `worker-show` reports it active')
+    'none (Spike assignee) -> `dispatch:<d>` of its open assignment while `worker-show` reports it active')
   assert.doesNotMatch(F, /--to dispatch:<C/)
 })
 
-test('one-off reuses closeout', () => {
-  const oneOff = section(C, 'One-Off')
+test('task reuses closeout', () => {
+  const oneOff = section(C, 'Task')
   has(oneOff, '`## Closeout` from step 3', 'worker-failure rules of `## Implementation` only.', 'Skip `## Spec phases`, `## Implementation` and `## Closeout` steps 1-2.')
-  has(section(C, 'Mail wake', '###'), 'One-Off implementation worker -> `## One-Off`.')
-  has(section(C, 'Watch lines'), 'One-Off: `## One-Off` step 4')
+  has(section(C, 'Mail wake', '###'), 'Task implementation worker -> `## Task`.')
+  has(section(C, 'Watch lines'), 'Task: `## Task` step 4')
   const lines = (md) => md.split('\n').map((l) => l.trim().replace(/^\d+\. /, '')).filter((l) => l.length > 20)
   const closeout = lines(section(C, 'Closeout'))
   for (const l of lines(oneOff)) assert.ok(!closeout.includes(l), `copied Closeout line: ${l}`)
   assert.doesNotMatch(oneOff, /gh pr create|pernix item (branch|pushed|move)|pernix review record|pernix qa /)
-  has(section(C, 'Closeout'), '--subject "<spec|one-off> <id> done"')
-  has(section(F, 'C traffic'), '(`spec <id> done` or `one-off <id> done`, PR merged)')
+  has(section(C, 'Closeout'), '--subject "<spec|task> <id> done"')
+  has(section(F, 'C traffic'), '(`spec <id> done` or `task <id> done`, PR merged)')
 })
 
 test('foreman question acked', () => {
@@ -911,7 +920,7 @@ test('merged item moved to done', () => {
 
 test('no FOREMAN mail after C\'s final worker_done', () => {
   // PF31: C's terminal is gone, Orca escalates undeliverable mail.
-  has(section(F, 'C traffic'), "C's final `worker_done` (`spec <id> done` or `one-off <id> done`, PR merged), in order. Only you can record cleanup and end the assignment. Send C no `FOREMAN:` mail after it: it cannot be delivered.")
+  has(section(F, 'C traffic'), "C's final `worker_done` (`spec <id> done` or `task <id> done`, PR merged), or a Spike's after `pernix spike accept`, in order. Only you can record cleanup and end the assignment. Send C no `FOREMAN:` mail after it: it cannot be delivered.")
 })
 
 test('QA runner gone: the foreman moves QA to PR', () => {
@@ -1030,7 +1039,7 @@ function transitions() {
   }
   const next = {}
   for (const [, f, body] of src.match(/pub fn next_stage[\s\S]*?\n\}/)[0].matchAll(/([A-Z]\w*) => &\[([\s\S]*?)\],\n/g)) next[kebabStatus(f)] = [...body.matchAll(/\((\w+), /g)].map((m) => kebabStatus(m[1]))
-  const rows = [...src.matchAll(/row\(\s*RowId::(T\d+),\s*([\s\S]*?),\s*Target::(?:Fixed\((\w+)\)|NextStage),\s*(\w+),\s*&\[([^\]]*)\],\s*([\s\S]*?),\s*Inputs::/g)]
+  const rows = [...src.matchAll(/row\(\s*RowId::(T\d+),\s*([\s\S]*?),\s*Target::(?:Fixed\((\w+)\)|NextStage),\s*(\w+(?: \| \w+)*),\s*&\[([^\]]*)\],\s*([\s\S]*?),\s*Inputs::/g)]
     .map(([, id, f, to, , actors, p]) => ({ id, from: from(f), to: to ? [kebabStatus(to)] : null, actors: list(actors), pres: pres(p) }))
   for (const r of rows) r.to ??= [...new Set(r.from.flatMap((s) => next[s] ?? []))]
   assert.equal(rows.length, 18)
@@ -1047,7 +1056,9 @@ const GUARDS = {
   'item note': { file: 'notes.rs', who: /C::AddNote \{[\s\S]*?Plan::Add \{/, grants: ['FM', 'AS', 'RV', 'QA'], none: /Role::/ },
   'item request-changes': { file: 'notes.rs', who: /may_approve\(item, d, by, Action::RequestChanges\)/, grants: ['FM'] },
   'item ruling': { file: 'fields.rs', who: /C::RecordRuling \{ quote \} => \{\s*allow\(by, \w+/ },
-  'item skips': { file: 'fields.rs', who: /C::SetSkips \{[\s\S]*?allow\(by, \w+/ },
+  'item skips': { file: 'fields.rs', who: /human_only\(human, Action::SetSkips\)/, grants: ['H'] },
+  'item qa': { file: 'fields.rs', who: /C::DeclareQa \{ needs \} => \{[\s\S]*?allow\(by, \w+/ },
+  'spike accept': { file: 'spike.rs', who: /C::AcceptSpike \{[\s\S]*?Role::\w+[^\n]*/ },
   'item auto-approve': { file: 'fields.rs', who: /C::SetAutoApprove \{[\s\S]*?human_only\(human/, grants: ['H'] },
   'item auto-merge': { file: 'fields.rs', who: /C::SetAutoMerge \{[\s\S]*?human_only\(human/, grants: ['H'] },
   'item dep add': { file: 'deps.rs', who: /fn actor_check[\s\S]*?by\.roles\.contains\(Role::\w+\)/ },
@@ -1108,10 +1119,11 @@ const ROLE_TABLE = [
   ['F', 'FM', 'item end <x> --reason done', 'pr'],
   ['F', 'FM', 'item move <x> --to done', 'pr'],
   ['F', 'FM', 'item move <x> --to pr --pr <x>', 'qa'],
-  ['F', 'FM', 'item skips', 'planned'],
+  ['F', '!FM', 'item skips', 'planned'],
+  ['F', 'FM', 'item qa <x> <x>', 'planned'],
   ['F', 'FM', 'thread open <x> --title <x> --body-file <x>', 'planned'],
-  // Human-owned One-Off (G3): Draft plus a --needs-reply thread; `item start --human` waits for the quoted move to Planned.
-  ['F', 'FM', 'item create --type one-off --title <x> --project <x> --repo <x> --description-file <x> --agent <x> --model <x> --status draft', 'new'],
+  // Human-owned Task (G3): Draft plus a --needs-reply thread; `item start --human` waits for the quoted move to Planned.
+  ['F', 'FM', 'item create --type task --title <x> --project <x> --repo <x> --description-file <x> --agent <x> --model <x> --status draft', 'new'],
   ['F', 'FM', 'thread open <x> --title <x> --body-file <x> --needs-reply --key <x>', 'draft'],
   ['F', '!FM', 'item start <x> --human', 'draft', 'in-progress'],
   ['F', 'FM', 'thread reply <x> <x> --body-file <x> --key <x>', 'planned'],
@@ -1128,7 +1140,9 @@ const ROLE_TABLE = [
   ['F', '!FM', 'migrate', '-'],
   ['F', '!FM', 'pr grant-merge', '-'],
   ['F', '!FM', 'pr revoke-merge', '-'],
-  ['F', 'FM', 'item edit <x> --type one-off', '-'],
+  ['F', 'FM', 'item edit <x> --type <x>', '-'],
+  // Spikes (P119 R2.2): FM or H accepts.
+  ['F', 'FM', 'spike accept <x>', 'in-progress'],
   // Coordinator
   // Named under Never: the project store refuses the assignee (manuals-project-store R10.4).
   ['C', '!AS', 'project ruling add', '-'],
@@ -1213,7 +1227,7 @@ test('role table: each command allowed for its role and status', () => {
   }
 })
 
-test('human-owned one-off starts only after the quoted move to planned', () => {
+test('human-owned task starts only after the quoted move to planned', () => {
   const move = 'pernix item move <id> --to planned --quote "<verbatim>"'
   const bullets = F.split(/\n(?=- |\d+\. |\n)/).filter((b) => b.includes('pernix item start <id> --human'))
   assert.ok(bullets.length > 0)
@@ -1371,13 +1385,13 @@ test('create and retype refusals stated', () => {
   // Size ruling O4: the rule text is in the pernix skill, Items; F keeps one trigger + pointer line per rule.
   const board = section(F, 'Board state')
   has(board, "- Never pass `--auto-approve` or `--auto-merge` to `pernix item create`: exit 10, the `pernix` skill, Items; name the asked value on the new item's thread.",
-    '- `pernix item edit <id> --type one-off` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.')
+    '- `pernix item edit <id> --type <task|spike>` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.')
   const items = read('pernix/skills/pernix/SKILL.md').match(/^## Items\n([\s\S]*?)^## /m)[1]
   has(items, 'Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on the new item\'s thread.')
-  // DD6, R9.5, from fields.rs EditType: any own Auto Approve value; Auto Merge is carried; One-Off -> Spec never refused that way.
-  has(items, '- On a Spec with any own Auto Approve value, `pernix item edit <id> --type one-off` exits 10 naming `SetAutoApprove`: the human set it.',
-    "Keep the type, tell the human on the item's thread, wait. One-Off to Spec is never refused that way.")
-  has(read('crates/pernix-rules/src/fields.rs'), 'item.ty == ItemType::Spec\n                && *ty == ItemType::OneOff\n                && item.auto_approve.is_some()\n')
+  // DD6, R9.5, from fields.rs EditType: any own Auto Approve value; Auto Merge is carried; Task or Spike -> Spec never refused that way.
+  has(items, '- On a Spec with any own Auto Approve value, `pernix item edit <id> --type <task|spike>` exits 10 naming `SetAutoApprove`: the human set it.',
+    "Keep the type, tell the human on the item's thread, wait. Task or Spike to Spec is never refused that way.")
+  has(read('crates/pernix-rules/src/fields.rs'), 'item.ty == ItemType::Spec\n                && *ty != ItemType::Spec\n                && item.auto_approve.is_some()\n')
 })
 
 test('pending doc picked up by the start sweep', () => {
