@@ -54,7 +54,7 @@ const M1_SHA = {
   'src/pernix/skills/pernix-review/SKILL.src.md': 'ec1efbb83c4b12880e5ac77f6cb70b3cabe2a5713591c6109211170ec2926d84',
   'src/pernix/hooks/hooks.src.yaml': 'b8dc3b4d7c79e8af97e5773c60e06dca2e20903c38d8606e0c67add854d6baed',
   'src/pernix/hooks/bin/bootstrap.sh': 'abfdfffef552a84bbdd6caaafe5923d24a60a5f9c28b26746eaa1b60569c83df',
-  'src/pernix/hooks/bin/no-hand-edits.sh': 'c3b6c930ea80dd81555fc0afd678be50af5d26d1ecd5fde0edd98b959b7b0516',
+  'src/pernix/hooks/bin/no-hand-edits.sh': 'b860a7e4ef012b2ea36ba1565a29f19612bb49c91839698b1bd377468f8374d2',
   'src/pernix/hooks/bin/pernix-bin.sh': 'afaeb080095d7c76556dc385349c7f4526b67d7b42378d576b544de2035afa70',
   'src/pernix/bin/manifest.txt': 'eefac14fb9cbbab7e268f251891f6cea9f05bb55f51ba52c632cc0ef6bdb35d3',
   'src/pernix/bin/pernix-bootstrap': '02f0af969fef0c85a5598f73083369374c1b5e3238e3f63e5b4abef8da66e7f4',

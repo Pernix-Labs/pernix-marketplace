@@ -173,13 +173,16 @@ test('bash rule', (t) => {
 const PUSH_REASON = 'pernix: pushes to the pernix branch go through pernixd.'
 
 test('push rule (Q6)', (t) => {
-  for (const cmd of ['git push origin main', 'git push origin feat:main', 'git push', 'git -C d push origin main', 'git push origin pernix-x', 'git log pernix', 'git fetch origin pernix']) {
+  for (const cmd of ['git push origin main', 'git push origin feat:main', 'git push', 'git -C d push origin main', 'git push origin pernix-x', 'git log pernix', 'git fetch origin pernix',
+    'git -c x=y push origin main', 'git --git-dir=x push origin main', 'git -C d -c a=b log pernix', 'git push origin refs/heads/*:refs/heads/feat/*']) {
     assert.equal(bash(t, cmd), null, cmd)
   }
   for (const cmd of ['git push origin pernix', 'git push origin HEAD:pernix', 'git push origin +pernix', 'git push origin refs/heads/pernix',
     'git push origin HEAD:refs/heads/pernix', 'git push origin :pernix', 'git push --all origin', 'git push --mirror origin',
     'git -C d push origin pernix', 'X=1 git push origin pernix', 'cd d && git push origin pernix', 'git status; git push -f origin +HEAD:pernix',
-    'git log | cat && git push origin pernix']) {
+    'git log | cat && git push origin pernix', 'git -c x=y push origin pernix', 'git --git-dir=x push origin pernix',
+    'git -C d -c a=b push origin pernix', 'git --work-tree=w push origin pernix', 'git --git-dir x push origin pernix',
+    'git push origin refs/heads/*:refs/heads/*', 'git push origin +refs/heads/*:refs/heads/*', "git push origin 'refs/heads/*'", 'git push origin *:*']) {
     assert.deepEqual(bash(t, cmd), { decision: 'deny', reason: PUSH_REASON }, cmd)
   }
   assert.ok(PUSH_REASON.length <= 300)

@@ -1206,6 +1206,11 @@ impl Core {
         }
         self.after_write(&item, status, counted, now);
         self.note_merge(&item, now);
+        // An edge resolves when its target reaches Done (model-rules D1): merge edges on it clear.
+        let done = pernix_model::Status::Done;
+        if item.status == done && status != done {
+            self.note_merges(now);
+        }
         self.watch.auto(&item, before, actor, now);
         let poss = self.publish(&item, before);
         self.own_post_read(&item, &cmd.kind, actor);
@@ -1911,6 +1916,7 @@ impl Core {
                 std::mem::swap(a, b);
             }
         }
+        self.note_merges(self.cfg.clock.now());
         self.log.resync();
         Ok(d)
     }
@@ -3265,6 +3271,20 @@ impl Core {
         } else if self.merge_flight != Some(item.id) && !self.merges.iter().any(|m| m.0 == item.id)
         {
             self.merges.push((item.id, now));
+        }
+    }
+
+    /// Re-notes every `Pr` item: the default or a merge edge they read changed.
+    fn note_merges(&mut self, now: Millis) {
+        let ids: Vec<ItemId> = (0..self.index.len())
+            .map(|ix| self.index.get(ix))
+            .filter(|e| e.status == pernix_model::Status::Pr)
+            .map(|e| e.id)
+            .collect();
+        for id in ids {
+            if let Ok((_, item)) = self.load(id) {
+                self.note_merge(&item, now);
+            }
         }
     }
 

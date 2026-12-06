@@ -1226,3 +1226,93 @@ fn repo_sync_reads_ci_now() {
     assert_eq!(core.ci_read_now(0), 1);
     assert_eq!(core.ci_due(), Some(w.now()));
 }
+
+/// Review: turning the Auto Merge default on queues a waiting merge without a CI round.
+#[test]
+fn default_on_queues_merge_at_once() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let green = json!({"kind": "record-ci", "head": HEAD, "ci": "green"});
+    sys(&mut core, id, "m1", green);
+    let v = json!({"kind": "record-verdict", "verdict": "approved"});
+    try_cmd(&mut core, id, "m2", &foreman(), v).unwrap();
+    request(&mut core, id, "m3");
+    assert!(core.merge_job(w.now()).is_none(), "default off: no merge");
+    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
+        .unwrap();
+    assert_eq!(w.gh.calls().len(), 0, "no CI round");
+    assert!(core.merge_job(w.now()).is_some(), "default on: merge job");
+}
+
+/// Review: when B merges and reaches Done, A (merge edge on B) gets its merge job at once.
+#[test]
+fn merge_edge_target_merged_queues_dependent() {
+    let w = World::new();
+    let (mut core, b) = ready(&w, Some("github.com/o/r"), true);
+    let a = create(&mut core, "c2");
+    let who = Actor::Agent(AgentActor {
+        handle: text::parse_handle("term_b1").unwrap(),
+        agent: text::parse_agent_name("claude").unwrap(),
+        model: Some(text::parse_model_name("opus-5").unwrap()),
+        foreman: false,
+    });
+    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/b1",
+        "actor": {"handle": "term_b1", "agent": "claude", "model": "opus-5", "foreman": false}}}});
+    let steps = [
+        (
+            &Actor::Human,
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
+        ),
+        (
+            &Actor::Human,
+            json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"}),
+        ),
+        (&Actor::Human, json!({"kind": "set-auto-merge", "on": true})),
+        (
+            &Actor::Human,
+            json!({"kind": "add-dependency", "target": b.to_string(), "until": "merge"}),
+        ),
+        (&Actor::Human, mv("planned", None)),
+        (&Actor::Human, start),
+        (&who, json!({"kind": "record-branch", "branch": "feat/a"})),
+        (&who, json!({"kind": "record-push", "sha": HEAD_B})),
+        (&who, mv("pr", Some(8))),
+    ];
+    for (n, (by, kind)) in steps.into_iter().enumerate() {
+        try_cmd(&mut core, a, &format!("a{n}"), by, kind).unwrap_or_else(|e| panic!("a{n}: {e}"));
+    }
+    let green = json!({"kind": "record-ci", "head": HEAD_B, "ci": "green"});
+    sys(&mut core, a, "a9", green);
+    let v = json!({"kind": "record-verdict", "verdict": "approved"});
+    try_cmd(&mut core, a, "a10", &foreman(), v).unwrap();
+    request(&mut core, a, "a11");
+    assert!(core.merge_job(w.now()).is_none(), "edge on B holds A");
+    request(&mut core, b, "m3");
+    let ok = Ok(pr_round("OPEN", HEAD));
+    assert!(run_merge(&w, &mut core, vec![ok, Ok(merged_round(MERGE))]));
+    assert_eq!(merged_lines(&core, b), 1);
+    assert!(
+        core.merge_job(w.now()).is_none(),
+        "edge resolves at Done (D1)"
+    );
+    let end = json!({"kind": "end-assignment", "reason": "done", "cause": null});
+    try_cmd(&mut core, b, "e1", &Actor::Human, end).unwrap();
+    let clean = json!({"kind": "record-cleanup", "fates": ["removed"]});
+    try_cmd(&mut core, b, "e2", &Actor::Human, clean).unwrap();
+    try_cmd(&mut core, b, "e3", &foreman(), mv("done", None)).unwrap();
+    let job = core.merge_job(w.now()).expect("A's merge job");
+    assert_eq!(job.id, a);
+}
+
+/// Review: a verdict on an older head does not merge, even with CI green on the new head.
+#[test]
+fn stale_verdict_no_merge() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    push(HEAD_B).run(&mut core, id, 90);
+    let green = json!({"kind": "record-ci", "head": HEAD_B, "ci": "green"});
+    sys(&mut core, id, "m4", green);
+    request(&mut core, id, "m5");
+    assert!(core.merge_job(w.now()).is_none(), "verdict on H1, head H2");
+}
