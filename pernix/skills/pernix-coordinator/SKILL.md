@@ -89,7 +89,7 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 - `dag`: an override of an escalated coord, by the foreman or the human -> resend `pernix spec event <id> verify-done --coord <c> --verdict reject --requests-file <f>` (it mints the rework).
 - `override`: a review or QA round cap lifted -> start the next round (`## Closeout`).
 - `attention`: a dead worker -> worker failure (`## Implementation`, One-Off: `## One-Off` step 4).
-- `pr`: `by=system` `merged at <sha7>` (the daemon's merge record) -> `## Closeout` step 10. Else nothing.
+- `pr`: `by=system` `merged at <sha7>` (the daemon's merge record) -> `## Closeout` step 10. `merge refused: <message>` -> `## Closeout` step 9. Else nothing.
 - Other kinds: read, no action.
 
 ## Foreman
@@ -199,8 +199,8 @@ After `pernix spec status <id>` exits 0, in this order:
 6. QA, likewise independent, in two tasks: a case author runs `pernix qa cases`; a second QA agent, never the case author, runs `pernix qa case-review`, `pernix qa run`, `pernix qa waive` (the `pernix` skill, Gates), then its own move: every case passed or waived -> `pernix item move <id> --to pr --pr <n>`; `fail:code` -> `pernix item move <id> --to in-progress`.
 7. On each reviewer's `worker_done`: dispose, read the result (`pernix item show <id> --json`). Item back In Progress -> a rework worker (findings verbatim), push, `pernix item pushed <id> <sha>`, then back through Code Review (step 4). Item still in QA with `qa.phase` `cases` (case review `changes-requested`, or a `fail:case` run) -> a new case-author task for `pernix qa cases` (findings verbatim), then a second-agent task as in step 6. You run no move out of Code Review or QA. The QA runner gone before its move, every case passed or waived -> ask the foreman, naming the PR number `<n>`, who moves it to PR.
 8. Item in PR: read the checks with `gh pr checks <n>`. The daemon records CI per head.
-9. Checks green -> ask the foreman for the verdict (`## Foreman`, options `approved,changes`). The foreman records it. `changes` -> a rework worker (comments verbatim), push, `pernix item pushed <id> <sha>`, ask again. `merge left to the human` -> end the turn; the merge arrives as a `pr` line.
-10. Merged: the daemon records it. Send the final report, ids from your assignment record. The foreman then ends your assignment, removes your worktree, records the cleanup and moves the item to Done:
+9. Checks green -> ask the foreman for the verdict (`## Foreman`, options `approved,changes`). The foreman records it. `approved` -> `pernix pr merge <id>`, end the turn; the daemon merges and the merge arrives as a `pr` line. `changes` -> a rework worker (comments verbatim), push, `pernix item pushed <id> <sha>`, ask again. `merge left to the human` -> end the turn, no `pernix pr merge`; the merge arrives as a `pr` line. An `attention` line with `merge-refused` (or a `merge refused` `pr` line) -> read the message in `pernix item show <id> --json`, then a rework worker (message verbatim) or ask the foreman.
+10. Merged: the daemon records it, never you. Send the final report, ids from your assignment record. The foreman then ends your assignment, removes your worktree, records the cleanup and moves the item to Done:
     ```sh
     orca orchestration send --type worker_done --subject "<spec|one-off> <id> done" --body "PR <link>" --task-id <task> --dispatch-id <dispatch> --outcome succeeded --json
     ```
@@ -233,4 +233,5 @@ After a compaction, an Orca or terminal restart, a system reboot, a failed `chec
 - Never run `pernix project ruling add`, `pernix project context add` or `pernix project context rm`: you write nothing to the project store.
 - Never start a Monitor or a background watch, and never stream the watch: only `pernix watch --drain` and `pernix watch --help` run; a stream blocks the turn and needs re-arming.
 - Never use a built-in question tool (AskUserQuestion, OpenCode `question`).
+- Never run `gh pr merge`: the daemon merges.
 - The `.pernix/` guard is a seat belt, not a security boundary: a path built at run time passes.

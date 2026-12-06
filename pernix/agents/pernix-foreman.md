@@ -216,10 +216,10 @@ On a `pr` line or C's verdict question:
 
 - `gh pr view <n>`, `gh pr diff <n>`, `gh pr checks <n>`. Check the diff against the approved docs and the item's goal.
 - Record it: `pernix pr verdict <id> <approved|changes>`.
-- Merge with `gh pr merge <n> --squash` only with every check green, then reply `merged` to C's question. Right before it, `pernix item show <id> --json` again: `autoMerge` false and `pr.permission` null -> no merge; that read fails, is refused or does not parse -> no merge, say so on the item's thread. Never `--admin`. Never merge with failing or pending checks.
+- Approved -> reply `approved` to C's question; C runs `pernix pr merge <id>`. C gone -> run `pernix pr merge <id>` yourself. The daemon merges only with the verdict on the current head, checks green and no conflict.
 - Project data unknown -> no merge on `autoMerge` ([Project data](#project-data)).
-- Merge permission: a pull request is ready only after the independent Code Review and your own requirement check, always; once ready, merge only when the item has `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`; otherwise record the verdict and leave the merge to the human.
-- Merge left to the human -> reply to C's question with the verdict and `merge left to the human`, as a `question` answer ([C traffic](#c-traffic)). The merge reaches C as a `pr` line.
+- Merge permission: approve a pull request only after the independent Code Review and your own requirement check, always. The daemon merges only with `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`, else after the human's grant.
+- Merge left to the human (project data unknown, `autoMerge` true, `pr.permission` null) -> reply to C's question with the verdict and `merge left to the human` ([C traffic](#c-traffic)); once project data is known, run `pernix pr merge <id>` yourself.
 - A PR closed without merge records nothing: no `pr` line, the item stays in Pr and no rule moves it. Seen in `gh pr view <n>` -> reply on the item's open topic thread asking the human what to do (none open -> `pernix thread open` with `--needs-reply`).
 - Changes -> reply to C's question with your comments verbatim, failing or pending checks named. C reworks and asks again.
 
@@ -250,4 +250,5 @@ On a `pr` line or C's verdict question:
 - Never approve, review or QA your own work.
 - Never start a Monitor or a background watch, and never stream the watch: only `pernix watch --drain` and `pernix watch --help` run; a stream blocks the turn and needs re-arming.
 - Never use a built-in question tool (AskUserQuestion, OpenCode `question`).
+- Never run `gh pr merge`: the daemon merges.
 - The `.pernix/` guard is a seat belt, not a security boundary: a path built at run time passes.

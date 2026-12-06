@@ -36,3 +36,28 @@ From [auto-approve-default](../specs/2026-11-29-auto-approve-default/design.md) 
 Upgrade `pernix` and `pernixd` together on every clone that shares the repo's `pernix` branch. The store schema stays 1, so an older daemon does not stop at `SchemaTooNew`. It cannot parse an item without the `autoMerge` key or a `null` history value and treats such an item read-side only: `load` fails `Corrupt`, the board still lists it, and the daemon rewrites, quarantines, commits, pushes and seals nothing because of it. A diverged merge keeps the remote's item dir byte for byte. Readable there are only those items whose Auto Merge value and history come entirely from an older daemon. Every item the new daemon creates or sets is unreadable there: a create with a value or a set on an unset item appends an `auto-merge` event with `"from":null`, which the older `lines.rs` rejects, and append-only history keeps that item `Corrupt` there for good. A CLI and daemon of different versions refuse at `/healthz` (`PROTOCOL` 5). Proof: the R9 probe c5faa6c on the older store code. The new daemon loads both forms: `tri_state_from_remote_loads` (`crates/pernix-store/tests/sync.rs`).
 
 Auto Approve follows the same rule (auto-approve-default SL4, R10). An older daemon cannot parse a Spec item without the `autoApprove` key or an `auto-approve` history line with `null`, so every Spec the new daemon creates unset or sets is `Corrupt` there and read-side only, as above. A daemon from before this change keeps the unowned `autoApproveDefault` key on save. Proof: the R10 probe 44e44f06 on the older store code. The new daemon loads both forms: `approve_tri_state_from_remote_loads` (`crates/pernix-store/tests/sync.rs`).
+
+## Protecting the pernix branch
+
+From [p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) (R9, Q6).
+
+Only `pernixd` writes the `pernix` branch. Each repo should carry a GitHub ruleset that blocks force pushes and deletion of `pernix`. Fast-forward pushes stay allowed, so the daemon keeps syncing. Ruleset fields (`ruleset.json`), with no bypass actors:
+
+```json
+{
+  "name": "pernix branch",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["refs/heads/pernix"], "exclude": [] } },
+  "rules": [{ "type": "deletion" }, { "type": "non_fast_forward" }],
+  "bypass_actors": []
+}
+```
+
+A human with admin rights on the repo creates it once. Example only, no agent runs it:
+
+```sh
+gh api repos/<owner>/<repo>/rulesets --method POST --input ruleset.json
+```
+
+Pernix's local guard (`no-hand-edits`, a pre-tool hook in every harness) refuses agent commands that write to `.pernix/` or push to `pernix` directly. A Bash `git push` stage, with or without `-C <dir>`, is refused when a word is `pernix`, `+pernix`, `refs/heads/pernix`, a refspec ending `:pernix` or `:refs/heads/pernix`, `--all` or `--mirror`. Reason: `pushes to the pernix branch go through pernixd`. The guard is a seat belt, not a security boundary: a command built at run time, a script or an alias passes. The daemon's own pushes do not pass through the hook. The ruleset is the protection on GitHub.

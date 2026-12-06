@@ -1,5 +1,5 @@
 #!/bin/sh
-# pre-tool-guard: deny file edits and Bash writes under .pernix/ (design DD1-DD5). One jq program, no quote char inside.
+# pre-tool-guard: deny file edits and Bash writes under .pernix/ (design DD1-DD5) and git pushes to the pernix branch (Q6). One jq program, no quote char inside.
 PROG='
 def deny($r): {decision: "deny", reason: $r};
 def arg($k): .args | if type == "object" then .[$k] else null end;
@@ -16,6 +16,10 @@ def wflag: . == "--output" or startswith("--output=") or . == "--pre" or startsw
 def allowed: rest as $w | ($w | length) > 0 and ((.[0] | assign) | not) and ($w | any(wflag) | not) and (
   ($w[0] | IN("cat", "head", "tail", "ls", "wc", "grep", "rg"))
   or ($w[0] == "git" and ((($w[1] // "") | gitsub) or ($w[1] == "-C" and (($w[3] // "") | gitsub)))));
+def pushref: ltrimstr("+") | . == "pernix" or . == "refs/heads/pernix" or endswith(":pernix")
+  or endswith(":refs/heads/pernix") or . == "--all" or . == "--mirror";
+def pushes: rest as $w | $w[0] == "git" and (if $w[1] == "-C" then $w[3] == "push" and ($w[4:] | any(pushref))
+  else $w[1] == "push" and ($w[2:] | any(pushref)) end);
 
 def norm($cwd): bs as $p
   | (if ($p | startswith("/")) or ($p | test("^[A-Za-z]:/")) then $p
@@ -68,7 +72,8 @@ def bash_reason: "pernix: this command names .pernix/, which only the Pernix dae
     arg("command") | strings | . as $t | lex as $l | ($l.stages | add // []) as $words
     | (if $l.bad then $t | test("(^|" + sep + ")\\.pernix($|" + sep + ")"; "i")
        else $words | any(named) end) as $names
-    | if ($names | not) then empty
+    | if ($l.stages | any(pushes)) then deny("pernix: pushes to the pernix branch go through pernixd.")
+      elif ($names | not) then empty
       elif ($l.targets | any(named)) then deny(bash_reason)
       elif $l.sub then deny(bash_reason)
       elif ($l.stages | length > 0 and all(rest | (.[0] // "") | ispernix)) then empty

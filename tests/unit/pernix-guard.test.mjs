@@ -170,6 +170,21 @@ test('bash rule', (t) => {
   assert.ok(BASH_REASON.length <= 300)
 })
 
+const PUSH_REASON = 'pernix: pushes to the pernix branch go through pernixd.'
+
+test('push rule (Q6)', (t) => {
+  for (const cmd of ['git push origin main', 'git push origin feat:main', 'git push', 'git -C d push origin main', 'git push origin pernix-x', 'git log pernix', 'git fetch origin pernix']) {
+    assert.equal(bash(t, cmd), null, cmd)
+  }
+  for (const cmd of ['git push origin pernix', 'git push origin HEAD:pernix', 'git push origin +pernix', 'git push origin refs/heads/pernix',
+    'git push origin HEAD:refs/heads/pernix', 'git push origin :pernix', 'git push --all origin', 'git push --mirror origin',
+    'git -C d push origin pernix', 'X=1 git push origin pernix', 'cd d && git push origin pernix', 'git status; git push -f origin +HEAD:pernix',
+    'git log | cat && git push origin pernix']) {
+    assert.deepEqual(bash(t, cmd), { decision: 'deny', reason: PUSH_REASON }, cmd)
+  }
+  assert.ok(PUSH_REASON.length <= 300)
+})
+
 test('reasons name only CLI forms', (t) => {
   const reasons = [edit(t, '/r/.pernix/a').reason, BASH_REASON]
   const named = reasons.flatMap((r) => [...r.matchAll(/\bpernix ((?:[a-z][a-z-]* ?)+)/g)].map((m) => m[1].trim().split(' ')))
