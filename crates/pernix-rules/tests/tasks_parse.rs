@@ -215,3 +215,40 @@ fn all_tasks_section() {
         Some("rule")
     );
 }
+
+#[test]
+fn all_tasks_fence_heading_frontmatter() {
+    // Fenced `# ` and `- [x]` lines stay inside the section and make no task.
+    let p = parse("## All tasks\n```sh\n# run tests\n- [x] 9 not a task\n```\nrule\n- [ ] 1 A\n");
+    assert_eq!(
+        p.all_tasks,
+        Some("```sh\n# run tests\n- [x] 9 not a task\n```\nrule")
+    );
+    assert_eq!((p.tasks.len(), p.tasks[0].coord), (1, "1"));
+    assert!(p.issues.is_empty());
+    // Heading case and spacing ignored.
+    for h in ["## All Tasks", "##  all   TASKS  ", "## All\ttasks"] {
+        let src = format!("{h}\nrule\n- [ ] 1 A\n");
+        assert_eq!(parse(&src).all_tasks, Some("rule"), "{h}");
+    }
+    assert_eq!(parse("## All tasks here\nrule\n").all_tasks, None);
+    // Inside frontmatter: ignored.
+    let p = parse("---\nx: 1\n## All tasks\n---\nrule\n- [ ] 1 A\n");
+    assert_eq!((p.all_tasks, p.issues.len(), p.tasks.len()), (None, 0, 1));
+}
+
+/// The shipped coordinator template parses and validates, All tasks included.
+#[test]
+fn shipped_template_validates() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../src/pernix/skills/pernix-coordinator/templates/tasks.md"
+    );
+    let bytes = std::fs::read(path).unwrap();
+    let p = parse_bytes(&bytes).unwrap();
+    assert!(p.issues.is_empty(), "{:?}", p.issues);
+    assert_eq!(p.tasks.len(), 2);
+    assert!(p.all_tasks.is_some_and(|s| s.contains("- Gate:")));
+    let c = pernix_rules::tasks::validate(&p, None);
+    assert!(c.ok(), "{:?}", c.issues);
+}

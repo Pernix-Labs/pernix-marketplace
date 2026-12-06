@@ -97,19 +97,28 @@ pub fn parse(src: &str) -> Parsed<'_> {
     let mut seen_section = false;
     // Byte offset where the open `## All tasks` body starts.
     let mut section: Option<usize> = None;
+    // Inside a ``` fence in that body: headings and task lines there do not end it.
+    let mut fence = false;
     let mut off = 0;
     for (i, raw) in src.split('\n').enumerate() {
         let n = u32::try_from(i + 1).unwrap_or(u32::MAX);
         let start = off;
         off += raw.len() + 1;
         let line = raw.strip_suffix('\r').unwrap_or(raw);
-        if let Some(b) = section
-            && (line.starts_with("## ") || line.starts_with("# ") || line.starts_with("- ["))
-        {
-            section = None;
-            out.all_tasks = src.get(b..start).map(str::trim).filter(|s| !s.is_empty());
+        if let Some(b) = section {
+            if line.trim_start().starts_with("```") {
+                fence = !fence;
+            }
+            if !fence
+                && (line.starts_with("## ") || line.starts_with("# ") || line.starts_with("- ["))
+            {
+                section = None;
+                out.all_tasks = src.get(b..start).map(str::trim).filter(|s| !s.is_empty());
+            } else {
+                continue; // section body, fenced lines included, is never a task
+            }
         }
-        if !front && line.trim_end() == "## All tasks" {
+        if !front && all_tasks_heading(line) {
             cur = false;
             if seen_task || seen_section {
                 out.issues.push(error(
@@ -161,6 +170,15 @@ pub fn parse(src: &str) -> Parsed<'_> {
         out.all_tasks = src.get(b..).map(str::trim).filter(|s| !s.is_empty());
     }
     out
+}
+
+/// `## All tasks`, whitespace collapsed, case ignored.
+fn all_tasks_heading(line: &str) -> bool {
+    let mut w = line.split_whitespace();
+    w.next() == Some("##")
+        && w.next().is_some_and(|x| x.eq_ignore_ascii_case("all"))
+        && w.next().is_some_and(|x| x.eq_ignore_ascii_case("tasks"))
+        && w.next().is_none()
 }
 
 fn task_line(line: &str, n: u32) -> Result<Task<'_>, String> {
