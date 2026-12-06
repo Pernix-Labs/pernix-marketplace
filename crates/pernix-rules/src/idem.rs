@@ -583,6 +583,8 @@ impl Fingerprint for CommandKind {
             C::Dag(d) => h.tag(46).put(d),
             C::RecordDispatch(s) => h.tag(47).put(s),
             C::RecordPr { number } => h.tag(48).put(number),
+            C::RequestMerge => h.tag(52),
+            C::RecordMergeRefused { head, message } => h.tag(53).put(head).put(message),
         };
     }
 }

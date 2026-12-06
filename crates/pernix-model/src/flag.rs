@@ -50,6 +50,8 @@ pub enum FlagReason {
     StartRequested,
     /// `waiting: foreman` while a DAG coord is escalated.
     DagCap,
+    /// `attention` while GitHub's merge refusal stands (R8.7).
+    MergeRefused,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

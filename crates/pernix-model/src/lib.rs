@@ -84,7 +84,7 @@ pub use id::{
 };
 pub use item::{Assignee, Dependency, Effort, Item, OtherEffort, Outcome, StartRequest, Until};
 pub use note::{LineRange, Note, Submission};
-pub use pr::{Check, CheckState, Ci, PrState, PrVerdict, RedCause};
+pub use pr::{Check, CheckState, Ci, MergeRefusal, MergeRequest, PrState, PrVerdict, RedCause};
 pub use project::{ContextTarget, ProjectEvent, ProjectOp, RulingSource};
 pub use qa::{CaseOutcome, CaseResult, CaseReview, FailClass, QaPhase, QaState, RunReport, Waiver};
 pub use review::{ReviewRound, ReviewState, Verdict};

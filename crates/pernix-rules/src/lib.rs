@@ -194,6 +194,8 @@ fn check<B: Board>(
         | C::RecordVerdict { .. }
         | C::GrantMerge
         | C::RevokeMerge
+        | C::RequestMerge
+        | C::RecordMergeRefused { .. }
         | C::RecordCleanup { .. } => Plan::Pr(pr::check(item, kind, by, ctx)?),
         C::RecordBranch { .. }
         | C::RecordPush { .. }

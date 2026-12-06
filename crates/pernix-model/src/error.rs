@@ -318,6 +318,8 @@ pub enum Action {
     /// Appended after the main-era list (api-gaps R12 additive rule).
     RecordDispatch,
     RecordPr,
+    RequestMerge,
+    RecordMergeRefused,
 }
 
 /// Field named by the lock table (R2.3).
@@ -448,10 +450,14 @@ pub enum Pre {
     MergeEdges,
     /// Spec: every non-removed DAG coord approved (T7, RG2).
     DagComplete,
+    /// Merge readiness: verdict recorded on the PR head (R8.3).
+    VerdictOnHead,
+    /// Merge readiness: `pernix pr merge` sent (R8.2).
+    MergeRequested,
 }
 
 impl Pre {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 38] = [
         Self::TitleValid,
         Self::DescriptionSet,
         Self::AgentSet,
@@ -488,6 +494,8 @@ impl Pre {
         Self::MergePermission,
         Self::MergeEdges,
         Self::DagComplete,
+        Self::VerdictOnHead,
+        Self::MergeRequested,
     ];
 }
 
@@ -578,6 +586,8 @@ pub enum PreFailure {
         open: u16,
         total: u16,
     },
+    VerdictStale,
+    MergeNotRequested,
 }
 
 /// Every precondition of `row` with pass/fail (R5.7): passed = `checked` minus `failed`.

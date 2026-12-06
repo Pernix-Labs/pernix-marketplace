@@ -10,7 +10,7 @@ use crate::error::Field;
 use crate::id::{AttachmentId, NoteId, PostId, SubmissionId, ThreadId};
 use crate::item::{Assignee, Dependency, Effort, Outcome};
 use crate::note::Note;
-use crate::pr::{Check, Ci, PrVerdict};
+use crate::pr::{Check, Ci, MergeRefusal, PrVerdict};
 use crate::qa::Waiver;
 use crate::review::Verdict;
 use crate::status::{ItemType, Skips, Stage, Status};
@@ -231,6 +231,8 @@ pub enum Op {
     },
     /// Spec DAG change (spec-engine D6).
     Dag(Box<DagChange>),
+    MergeRequested,
+    MergeRefused(Box<MergeRefusal>),
 }
 
 /// The losing side of a last-writer-wins merge, kept verbatim (P3 D8).

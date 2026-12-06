@@ -423,10 +423,12 @@ pub enum CmdTag {
     Dag,
     RecordDispatch,
     RecordPr,
+    RequestMerge,
+    RecordMergeRefused,
 }
 
 impl CmdTag {
-    pub const COUNT: usize = Self::RecordPr as usize + 1;
+    pub const COUNT: usize = Self::RecordMergeRefused as usize + 1;
 
     /// Every tag, declaration order (`ALL[i] as usize == i`).
     pub const ALL: [Self; Self::COUNT] = [
@@ -480,6 +482,8 @@ impl CmdTag {
         Self::Dag,
         Self::RecordDispatch,
         Self::RecordPr,
+        Self::RequestMerge,
+        Self::RecordMergeRefused,
     ];
 
     /// Exhaustive: a new `CommandKind` variant fails to compile here.
@@ -535,6 +539,8 @@ impl CmdTag {
             K::RecordDispatch(_) => Self::RecordDispatch,
             K::RecordPr { .. } => Self::RecordPr,
             K::Dag(_) => Self::Dag,
+            K::RequestMerge => Self::RequestMerge,
+            K::RecordMergeRefused { .. } => Self::RecordMergeRefused,
         }
     }
 }
@@ -2397,7 +2403,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 50);
+        assert_eq!(CmdTag::COUNT, 52);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

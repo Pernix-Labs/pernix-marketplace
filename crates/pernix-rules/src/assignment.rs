@@ -193,6 +193,10 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         CommandKind::RecordPush { sha } => {
             rec.last_pushed = Some(sha);
             item.head = Some(sha);
+            // R8.7: a push clears a standing merge refusal.
+            if let Some(pr) = live_pr_mut(item) {
+                pr.merge_refused = None;
+            }
             // R11.2: a new head resets CI to pending.
             if let Some(pr) = live_pr_mut(item).filter(|p| p.head != sha && p.merged.is_none()) {
                 pr.head = sha;
