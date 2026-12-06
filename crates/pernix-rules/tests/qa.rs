@@ -89,7 +89,7 @@ fn waive(run: u16, case: &str, w: Waiver) -> CommandKind {
 
 /// QA item (case author = qa) plus a follow-up item 2 on the board.
 fn setup() -> (Item, VecBoard) {
-    let it = fixture(ItemType::OneOff, Status::Qa);
+    let it = fixture(ItemType::Task, Status::Qa);
     let mut b = VecBoard::of(&[&it]);
     b.add(2, Status::Planned);
     (it, b)
@@ -177,7 +177,7 @@ fn cases_need_design_approved_or_in_progress() {
     let mut spec = fixture(ItemType::Spec, Status::Specifying);
     run(&mut spec, 1, cases(&[CASE]), &ag(), &b).unwrap();
 
-    let mut one = fixture(ItemType::OneOff, Status::Planned);
+    let mut one = fixture(ItemType::Task, Status::Planned);
     assert_eq!(
         run(&mut one, 1, cases(&[CASE]), &ag(), &b).unwrap_err(),
         RuleError::WrongStage {
@@ -187,7 +187,7 @@ fn cases_need_design_approved_or_in_progress() {
     );
     for s in [Status::InProgress, Status::CodeReview, Status::Qa] {
         run(
-            &mut fixture(ItemType::OneOff, s),
+            &mut fixture(ItemType::Task, s),
             1,
             cases(&[CASE]),
             &ag(),

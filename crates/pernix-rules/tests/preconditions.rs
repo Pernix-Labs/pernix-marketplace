@@ -34,7 +34,7 @@ fn spec(status: Status) -> Item {
     fixture(ItemType::Spec, status)
 }
 fn one(status: Status) -> Item {
-    fixture(ItemType::OneOff, status)
+    fixture(ItemType::Task, status)
 }
 fn start() -> CommandKind {
     CommandKind::Start(start_args())
@@ -70,12 +70,12 @@ fn expect_create(args: CreateItem, actor: &Actor, row: RowId, pre: Pre, primary:
 #[test]
 fn t1_t2_creation() {
     let draft = |f: fn(&mut CreateItem)| {
-        let mut a = create_args(ItemType::OneOff, Status::Draft);
+        let mut a = create_args(ItemType::Task, Status::Draft);
         f(&mut a);
         a
     };
     let planned = |f: fn(&mut CreateItem)| {
-        let mut a = create_args(ItemType::OneOff, Status::Planned);
+        let mut a = create_args(ItemType::Task, Status::Planned);
         f(&mut a);
         a
     };
@@ -200,7 +200,7 @@ fn t3_draft_to_planned() {
 
 #[test]
 fn t4_t5_start() {
-    for (ty, row) in [(ItemType::Spec, RowId::T4), (ItemType::OneOff, RowId::T5)] {
+    for (ty, row) in [(ItemType::Spec, RowId::T4), (ItemType::Task, RowId::T5)] {
         let mut b = no_board();
         let to = if ty == ItemType::Spec {
             Status::Specifying
@@ -252,7 +252,7 @@ fn t4_t5_start() {
             until: Until::Start,
         };
         expect_pre(&mut i, &H, start(), &b, row, Pre::StartEdges, fail);
-        if ty == ItemType::OneOff {
+        if ty == ItemType::Task {
             let mut i = fixture(ty, Status::Planned);
             i.deps.push(Dependency {
                 target: blocker,
@@ -315,7 +315,7 @@ fn start_records_assignment_and_rejects_open_one() {
 
     let mut i = one(Status::Planned);
     i.assignments
-        .push(fixture(ItemType::OneOff, Status::InProgress).assignments[0].clone());
+        .push(fixture(ItemType::Task, Status::InProgress).assignments[0].clone());
     let before = i.clone();
     assert_eq!(
         apply(&mut i, cmd("k1", start()), &fm(), &ctx(&b)),
@@ -366,7 +366,7 @@ fn start_rejects_reused_dispatch_after_replay() {
 
     // A closed record with the same dispatch id, back in Planned: new key, rejected.
     let mut i = one(Status::Planned);
-    let mut past = fixture(ItemType::OneOff, Status::InProgress).assignments[0].clone();
+    let mut past = fixture(ItemType::Task, Status::InProgress).assignments[0].clone();
     past.dispatch = start_args_dispatch();
     past.end = Some(AssignmentEnd {
         at: Millis(1),
@@ -951,48 +951,70 @@ fn t14_pr_to_done() {
 }
 
 #[test]
-fn t15_report_only_done() {
+fn t15_spike_done() {
     let b = no_board();
     let to = Status::Done;
     let prep = || {
-        let mut i = one(Status::InProgress);
+        let mut i = fixture(ItemType::Spike, Status::InProgress);
         report_only(&mut i);
         i
     };
+    let t15 =
+        |i: &mut Item, b: &VecBoard, pre, f| expect_pre(i, &as_(), mv(to), b, RowId::T15, pre, f);
     let mut i = prep();
-    i.skips = Skips::NONE.with(Stage::CodeReview).with(Stage::Qa);
-    // With PR not skipped, T7 targets PR; Done stays T15 and fails on skips.
-    expect_pre(
+    i.spike = Some(Box::default());
+    // Report missing also fails acceptance; the primary is the report.
+    match apply(&mut i, cmd("k1", mv(to)), &as_(), &ctx(&b)) {
+        Err(RuleError::Preconditions(r)) => {
+            assert_eq!(r.primary, PreFailure::SpikeReportMissing);
+            assert!(r.failed.contains(Pre::SpikeReport));
+        }
+        other => panic!("{other:?}"),
+    }
+    let mut i = prep();
+    i.spike.as_mut().unwrap().accepted = None;
+    // Not accepted: the no-follow-up reason went with the acceptance, so link a follow-up.
+    let mut linked = VecBoard::default();
+    let mut follow = fixture(ItemType::Task, Status::Draft);
+    follow.id = id(2);
+    follow.relates_to = Box::new([i.id]);
+    linked.put(&follow);
+    t15(
         &mut i,
-        &as_(),
-        mv(to),
-        &b,
-        RowId::T15,
-        Pre::AllStagesSkipped,
-        PreFailure::StagesNotSkipped,
+        &linked,
+        Pre::SpikeAccepted,
+        PreFailure::SpikeNotAccepted,
     );
+    let mut i = prep();
+    i.spike
+        .as_mut()
+        .unwrap()
+        .accepted
+        .as_mut()
+        .unwrap()
+        .no_follow_up = None;
+    t15(&mut i, &b, Pre::FollowUp, PreFailure::FollowUpMissing);
+    // A follow-up that relates to the Spike satisfies Q1 without a reason.
+    let mut ok = i.clone();
+    apply(&mut ok, cmd("k1", mv(to)), &as_(), &ctx(&linked)).unwrap();
+    assert_eq!(ok.status, Status::Done);
+    // A link to another item does not count.
+    let mut other = VecBoard::default();
+    follow.relates_to = Box::new([id(9)]);
+    other.put(&follow);
+    t15(&mut i, &other, Pre::FollowUp, PreFailure::FollowUpMissing);
     let mut i = prep();
     i.assignments[0].worktree_fate = None;
-    expect_pre(
-        &mut i,
-        &as_(),
-        mv(to),
-        &b,
-        RowId::T15,
-        Pre::CleanupDone,
-        PreFailure::CleanupPending,
-    );
+    t15(&mut i, &b, Pre::CleanupDone, PreFailure::CleanupPending);
     let mut i = prep();
     i.assignments[0].end.as_mut().unwrap().reason = EndReason::Failed;
-    expect_pre(
+    t15(
         &mut i,
-        &as_(),
-        mv(to),
         &b,
-        RowId::T15,
         Pre::AssignmentEndedDone,
         PreFailure::AssignmentNotDone,
     );
+    // The no-follow-up path.
     let mut i = prep();
     apply(&mut i, cmd("k1", mv(to)), &as_(), &ctx(&b)).unwrap();
     assert_eq!(i.outcome, Some(Outcome::Report));
@@ -1157,7 +1179,8 @@ fn several_failures_listed_with_first_as_primary() {
                     until: Until::Start
                 }
             );
-            assert_eq!(r.checked.len(), 6);
+            // T5's six plus the Task's QA declaration.
+            assert_eq!(r.checked.len(), 7);
         }
         other => panic!("{other:?}"),
     }

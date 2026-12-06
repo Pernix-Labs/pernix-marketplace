@@ -1,6 +1,6 @@
 //! Field edits under the lock table (R2, R6, R17.4).
 //!
-//! Commands: EditTitle, EditDescription, EditAgentModel, EditEffort, EditType, SetSkips, SetAutoApprove, SetAutoMerge, RecordRuling.
+//! Commands: EditTitle, EditDescription, EditAgentModel, EditEffort, EditType, SetSkips, SetAutoApprove, SetAutoMerge, RecordRuling, DeclareQa.
 //! Locks are checked before actors and win (DD1). Old values move into the event (D3).
 
 use pernix_model::{
@@ -62,7 +62,7 @@ pub fn check<B: Board>(
             // Only H may drop an own (human-set) Auto Approve value (review F3); Auto Merge is carried.
             if !human
                 && item.ty == ItemType::Spec
-                && *ty == ItemType::OneOff
+                && *ty != ItemType::Spec
                 && item.auto_approve.is_some()
             {
                 return Err(RuleError::HumanOnly {
@@ -71,20 +71,37 @@ pub fn check<B: Board>(
             }
         }
         C::SetSkips { skips, reason } => {
-            if let Some(&s) = Stage::ALL
+            let changed = |s: &Stage| skips.contains(*s) != item.skips.contains(*s);
+            let lock = Stage::ALL
                 .iter()
-                .find(|&&s| skips.contains(s) != item.skips.contains(s) && started(item, s))
-            {
+                .filter(|&&s| skip_locked(item, s))
+                .find(|s| changed(s))
+                // A Spike's stages are fixed even when the set is unchanged (R1.6).
+                .or_else(|| (item.ty == ItemType::Spike).then_some(&Stage::CodeReview));
+            if let Some(&s) = lock {
                 return Err(locked(item, Field::Skip(s)));
             }
             allow(by, H_FM, Action::SetSkips)?;
-            // FM may only make a One-Off report-only (R6.2).
-            if !human && !(item.ty == ItemType::OneOff && *skips == Skips::ALL) {
-                return Err(RuleError::HumanOnly {
-                    action: Action::SetSkips,
-                });
+            human_only(human, Action::SetSkips)?;
+            if item.ty == ItemType::Task && (changed(&Stage::Qa) || skips.is_all()) {
+                return Err(RuleError::QaByDeclaration);
             }
             check_reason(reason)?;
+        }
+        C::DeclareQa { needs } => {
+            if item.ty != ItemType::Task {
+                return Err(RuleError::TaskOnly {
+                    action: Action::DeclareQa,
+                });
+            }
+            if started(item, Stage::Qa) {
+                return Err(locked(item, Field::Skip(Stage::Qa)));
+            }
+            allow(by, H_FM, Action::DeclareQa)?;
+            // R4.4: QA is the last unskipped stage, so "no" would leave nothing (use a Spike).
+            if !needs && with_qa(item.skips, true).is_all() {
+                return Err(RuleError::QaByDeclaration);
+            }
         }
         C::SetAutoApprove { set } => {
             spec_only(item, Action::SetAutoApprove)?;
@@ -127,7 +144,7 @@ fn in_matrix<B: Board>(
         .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
 }
 
-/// Spec-only fields (Auto Approve) reject a One-Off for every actor, before the H-only rule (R2.1).
+/// Spec-only fields (Auto Approve) reject a Task or Spike for every actor, before the H-only rule (R2.1).
 fn spec_only(item: &Item, action: Action) -> Result<(), RuleError> {
     if item.ty == ItemType::Spec {
         Ok(())
@@ -180,14 +197,36 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 .then(|| core::mem::replace(&mut item.docs, spec.then(Box::default)))
                 .flatten();
             st.push(item, Op::Type { from, to: ty, docs });
-            // Spec: unset; One-Off: own none (auto-approve-default D14).
+            // Spec: unset; Task and Spike: own none (auto-approve-default D14).
             let set = (!spec).then_some(DocSet::NONE);
             if changed {
-                let from = core::mem::replace(&mut item.auto_approve, set);
-                if from != set {
-                    st.push(item, Op::AutoApprove { from, to: set });
+                let from_set = core::mem::replace(&mut item.auto_approve, set);
+                if from_set != set {
+                    st.push(
+                        item,
+                        Op::AutoApprove {
+                            from: from_set,
+                            to: set,
+                        },
+                    );
                 }
+                // Type-only fields take their create defaults (R1.7): QA undeclared, Spike state fresh.
+                item.needs_qa = None;
+                item.spike = (ty == ItemType::Spike).then(Box::default);
+                let skips = match (from, ty) {
+                    (_, ItemType::Spike) => Skips::ALL,
+                    (ItemType::Spike, _) => Skips::NONE,
+                    (_, ItemType::Task) => with_qa(item.skips, false),
+                    _ => item.skips,
+                };
+                replace_skips(item, skips, "type change", st);
             }
+            return;
+        }
+        C::DeclareQa { needs } => {
+            let from = item.needs_qa.replace(needs);
+            st.push(item, Op::QaDeclared { from, to: needs });
+            replace_skips(item, with_qa(item.skips, !needs), "QA declaration", st);
             return;
         }
         C::SetSkips { skips, reason } => Op::Skips {
@@ -208,6 +247,22 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         _ => return,
     };
     st.push(item, op);
+}
+
+/// Sets `skips` with an `Op::Skips` event when they change.
+fn replace_skips(item: &mut Item, skips: Skips, reason: &str, st: &Stamp) {
+    let from = core::mem::replace(&mut item.skips, skips);
+    if from != skips {
+        let reason = reason.into();
+        st.push(
+            item,
+            Op::Skips {
+                from,
+                to: skips,
+                reason,
+            },
+        );
+    }
 }
 
 fn allow(by: &By<'_>, roles: RoleSet, action: Action) -> Result<(), RuleError> {
@@ -247,7 +302,7 @@ pub fn locks(item: &Item) -> Vec<Field> {
         .filter(|_| !planning(item));
     let skips = Stage::ALL
         .into_iter()
-        .filter(|&s| started(item, s))
+        .filter(|&s| skip_locked(item, s))
         .map(Field::Skip);
     let docs = DocKind::ALL
         .into_iter()
@@ -267,6 +322,25 @@ fn planning_only(item: &Item, field: Field) -> Result<(), RuleError> {
     } else {
         Err(locked(item, field))
     }
+}
+
+/// `skips` with the QA bit set to `skip`.
+pub(crate) fn with_qa(skips: Skips, skip: bool) -> Skips {
+    Stage::ALL
+        .into_iter()
+        .filter(|&s| {
+            if s == Stage::Qa {
+                skip
+            } else {
+                skips.contains(s)
+            }
+        })
+        .fold(Skips::NONE, Skips::with)
+}
+
+/// A skip is fixed once its stage started, and always on a Spike (R1.6).
+fn skip_locked(item: &Item, s: Stage) -> bool {
+    item.ty == ItemType::Spike || started(item, s)
 }
 
 /// The stage has started or passed (R6.4). Statuses are in stage order.

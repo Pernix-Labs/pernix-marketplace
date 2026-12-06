@@ -28,6 +28,7 @@ pub mod render;
 mod restart;
 mod review;
 mod roles;
+mod spike;
 pub mod start;
 mod table;
 pub mod tasks;
@@ -138,6 +139,7 @@ enum Plan {
     Notes(notes::Plan),
     Review(review::Plan),
     Qa(qa::Plan),
+    Spike(spike::Plan),
     Pr(pr::Plan),
     Assignment(assignment::Plan),
     RequestStart(bool),
@@ -171,7 +173,8 @@ fn check<B: Board>(
         | C::SetSkips { .. }
         | C::SetAutoApprove { .. }
         | C::SetAutoMerge { .. }
-        | C::RecordRuling { .. } => Plan::Fields(fields::check(item, kind, by, ctx)?),
+        | C::RecordRuling { .. }
+        | C::DeclareQa { .. } => Plan::Fields(fields::check(item, kind, by, ctx)?),
         C::AddAttachment(_) => Plan::Attachments(attachments::check(item, kind, by, ctx)?),
         C::OpenThread(_) | C::Reply { .. } | C::ResolveThread { .. } | C::ReopenThread { .. } => {
             Plan::Threads(threads::check(item, kind, by, ctx)?)
@@ -188,6 +191,9 @@ fn check<B: Board>(
         | C::RecordCaseReview { .. }
         | C::RecordRun { .. }
         | C::WaiveCase { .. } => Plan::Qa(qa::check(item, kind, by, ctx)?),
+        C::RecordSpikeReport { .. } | C::AcceptSpike { .. } => {
+            Plan::Spike(spike::check(item, kind, by, ctx)?)
+        }
         C::RecordCi { .. }
         | C::RecordConflict { .. }
         | C::RecordMerged { .. }
@@ -237,6 +243,7 @@ fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         (Plan::Notes(p), k) => notes::commit(item, p, k, st),
         (Plan::Review(p), k) => review::commit(item, p, k, st),
         (Plan::Qa(p), k) => qa::commit(item, p, k, st),
+        (Plan::Spike(p), k) => spike::commit(item, p, k, st),
         (Plan::Pr(p), k) => pr::commit(item, p, k, st),
         (Plan::Assignment(p), k) => assignment::commit(item, p, k, st),
         (Plan::RequestStart(restart), _) => start::commit_request(item, restart, st),

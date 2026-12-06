@@ -178,7 +178,8 @@ macro_rules! tags {
 }
 
 tags! {
-    ItemType { ItemType::OneOff = 0, ItemType::Spec = 1 }
+    // Task keeps One-Off's tag 0 (stored `fp`).
+    ItemType { ItemType::Task = 0, ItemType::Spec = 1, ItemType::Spike = 2 }
     Status {
         Status::Draft = 0, Status::Planned = 1, Status::Specifying = 2, Status::InProgress = 3,
         Status::CodeReview = 4, Status::Qa = 5, Status::Pr = 6, Status::Done = 7, Status::Abandoned = 8,
@@ -396,6 +397,9 @@ impl Fingerprint for CreateItem {
         put_added(h, present, |h| {
             h.put(&deps).put(&skips).put(&self.skips_reason);
         });
+        put_added(h, self.needs_qa.is_some(), |h| {
+            h.tag(tri(self.needs_qa));
+        });
     }
 }
 
@@ -583,6 +587,9 @@ impl Fingerprint for CommandKind {
             C::Dag(d) => h.tag(46).put(d),
             C::RecordDispatch(s) => h.tag(47).put(s),
             C::RecordPr { number } => h.tag(48).put(number),
+            C::DeclareQa { needs } => h.tag(49).put(needs),
+            C::RecordSpikeReport { report } => h.tag(50).put(report),
+            C::AcceptSpike { no_follow_up } => h.tag(51).put(no_follow_up),
         };
     }
 }

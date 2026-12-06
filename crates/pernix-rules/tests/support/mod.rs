@@ -152,6 +152,8 @@ pub struct VecBoard {
     pub auto_merge_default: bool,
     /// `Board::auto_approve_default`.
     pub auto_approve_default: bool,
+    /// `(source, target)` of every `relates_to` link (`Board::related_to`).
+    pub related: Vec<(ItemId, ItemId)>,
 }
 
 impl Default for VecBoard {
@@ -162,6 +164,7 @@ impl Default for VecBoard {
             matrix: matrix(),
             auto_merge_default: false,
             auto_approve_default: true,
+            related: Vec::new(),
         }
     }
 }
@@ -184,6 +187,9 @@ impl VecBoard {
             },
             item.deps.clone(),
         );
+        self.related.retain(|(source, _)| *source != item.id);
+        self.related
+            .extend(item.relates_to.iter().map(|t| (item.id, *t)));
         self.counted.retain(|id| *id != item.id);
         if counts_toward_cap(item) {
             self.counted.push(item.id);
@@ -196,7 +202,7 @@ impl VecBoard {
 
     /// A bare item `id` in `status`, counted toward the cap in Specifying or In Progress.
     pub fn add(&mut self, n: u8, status: Status) -> ItemId {
-        let mut it = fixture(ItemType::OneOff, status);
+        let mut it = fixture(ItemType::Task, status);
         it.id = id(n);
         self.put(&it);
         it.id
@@ -230,6 +236,9 @@ impl Board for VecBoard {
     }
     fn auto_approve_default(&self) -> bool {
         self.auto_approve_default
+    }
+    fn related_to(&self, target: ItemId) -> bool {
+        self.related.iter().any(|(_, t)| *t == target)
     }
 }
 
@@ -324,10 +333,18 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
         effort: Some(Effort::Medium),
         assignee: Assignee::None,
         deps: Vec::new(),
-        skips: Skips::NONE,
+        // A Spike skips every stage (R1.4).
+        skips: if ty == ItemType::Spike {
+            Skips::ALL
+        } else {
+            Skips::NONE
+        },
         // Spec: unset, as created (resolves to all three under the initial default On).
-        auto_approve: (ty == ItemType::OneOff).then_some(DocSet::NONE),
+        auto_approve: (ty != ItemType::Spec).then_some(DocSet::NONE),
         auto_merge: None,
+        // Task: QA declared yes, so T5 passes.
+        needs_qa: (ty == ItemType::Task).then_some(true),
+        spike: (ty == ItemType::Spike).then(Box::default),
         docs: (ty == ItemType::Spec).then(approved_docs),
         branch: None,
         head: None,
@@ -353,6 +370,17 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
         item.assignments.push(record(false));
         item.branch = Some("feat/fixture".into());
         item.head = Some(sha(2));
+    }
+    if ty == ItemType::Spike && active_or_later {
+        // Report accepted with a no-follow-up reason, so T15 passes once the assignment ends.
+        item.spike = Some(Box::new(SpikeState {
+            report: Some(att(14)),
+            accepted: Some(SpikeAccept {
+                by: ActorRef::Human,
+                at: Millis(40),
+                no_follow_up: Some("nothing to follow up".into()),
+            }),
+        }));
     }
     if ty == ItemType::Spec && matches!(status, InProgress | CodeReview | Qa | Pr | Done) {
         item.dag = Some(Box::new(dag(&[("1", true)])));
@@ -473,9 +501,8 @@ pub fn code_fail(item: &mut Item) {
     }]);
 }
 
-/// All three stages skipped, assignment ended `done`, worktree removed (T15).
+/// Assignment ended `done`, worktree removed (T15 on a Spike).
 pub fn report_only(item: &mut Item) {
-    item.skips = Skips::ALL;
     item.assignments = vec![record(true)];
 }
 
@@ -507,5 +534,6 @@ pub fn create_args(ty: ItemType, status: Status) -> CreateItem {
         deps: None,
         skips: None,
         skips_reason: None,
+        needs_qa: None,
     }
 }

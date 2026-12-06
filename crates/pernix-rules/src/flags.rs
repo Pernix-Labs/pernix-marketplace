@@ -144,6 +144,19 @@ pub fn flags<B: Board>(
         _ => {}
     }
 
+    // A Spike report awaits FM or H acceptance (R2.2).
+    if let Some(s) = &item.spike
+        && let Some(report) = s.report
+        && s.accepted.is_none()
+    {
+        let at = item
+            .attachments
+            .iter()
+            .find(|a| a.id == report)
+            .map_or(item.status_since, |a| a.at);
+        raise(K::WaitingForeman, R::SpikeReview, at);
+    }
+
     if let Some((kind, reason, at)) = start_request_flag(item) {
         raise(kind, reason, at);
     }
@@ -167,13 +180,13 @@ fn start_request_flag(item: &Item) -> Option<(FlagKind, FlagReason, Millis)> {
     Some((FlagKind::WaitingForeman, FlagReason::StartRequested, req.at))
 }
 
-/// `until` gates the item's next gated move: start (incl. One-Off T5's implement
+/// `until` gates the item's next gated move: start (incl. T5's implement
 /// edges) before work starts, implement while Specifying, merge after.
 fn gates_next(item: &Item, until: Until) -> bool {
     use Status::{CodeReview, Draft, InProgress, Planned, Pr, Qa, Specifying};
     match item.status {
         Draft | Planned => {
-            until == Until::Start || (until == Until::Implement && item.ty == ItemType::OneOff)
+            until == Until::Start || (until == Until::Implement && item.ty != ItemType::Spec)
         }
         Specifying => until == Until::Implement,
         InProgress | CodeReview | Qa | Pr => until == Until::Merge,

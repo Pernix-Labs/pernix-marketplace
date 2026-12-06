@@ -98,7 +98,7 @@ pub fn decide_orphan(status: Option<&str>) -> Orphan {
 
 /// T7 `DagComplete` for a Spec item: materialized and every non-removed coord approved (RG2).
 pub fn dag_complete(item: &Item) -> Result<(), PreFailure> {
-    if item.ty == ItemType::OneOff {
+    if item.ty != ItemType::Spec {
         return Ok(());
     }
     let live = || {

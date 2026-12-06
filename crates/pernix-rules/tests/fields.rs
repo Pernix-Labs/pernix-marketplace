@@ -38,7 +38,7 @@ fn ty_for(status: Status) -> ItemType {
     if status == Status::Specifying {
         ItemType::Spec
     } else {
-        ItemType::OneOff
+        ItemType::Task
     }
 }
 
@@ -103,7 +103,7 @@ fn lock_table_planning_fields() {
 /// Changing only the model names `Model` in the lock error.
 #[test]
 fn lock_names_model_when_agent_unchanged() {
-    let mut i = fixture(ItemType::OneOff, Status::InProgress);
+    let mut i = fixture(ItemType::Task, Status::InProgress);
     let kind = CommandKind::EditAgentModel {
         agent: i.agent,
         model: Some(text::parse_model_name("sonnet-5.5").unwrap()),
@@ -129,7 +129,7 @@ fn lock_table_open_fields() {
         let on = CommandKind::SetAutoMerge { on: Some(true) };
         assert_eq!(try_apply(&mut spec, on, &H), Ok(()), "{status:?}");
     }
-    let mut done = fixture(ItemType::OneOff, Status::Done);
+    let mut done = fixture(ItemType::Task, Status::Done);
     assert_eq!(
         try_apply(&mut done, title(), &H),
         Err(RuleError::ItemTerminal)
@@ -146,7 +146,13 @@ fn lock_table_skip_entries() {
     ];
     for (stage, lock_at) in first_locked {
         for status in NON_TERMINAL {
-            let mut i = fixture(ty_for(status), status);
+            // A Task's QA skip follows its declaration, so the QA entry is a Spec's.
+            let ty = if stage == Stage::Qa {
+                ItemType::Spec
+            } else {
+                ty_for(status)
+            };
+            let mut i = fixture(ty, status);
             let r = try_apply(&mut i, skips(Skips::NONE.with(stage)), &H);
             if status < lock_at {
                 assert_eq!(r, Ok(()), "{stage:?} in {status:?}");
@@ -163,7 +169,7 @@ fn lock_table_skip_entries() {
         }
     }
     // Unchanged entries of started stages do not lock the edit.
-    let mut i = fixture(ItemType::OneOff, Status::CodeReview);
+    let mut i = fixture(ItemType::Task, Status::CodeReview);
     i.skips = Skips::NONE.with(Stage::CodeReview);
     let to = Skips::NONE.with(Stage::CodeReview).with(Stage::Pr);
     assert_eq!(try_apply(&mut i, skips(to), &H), Ok(()));
@@ -207,7 +213,7 @@ fn lock_table_auto_approve() {
 #[test]
 fn lock_before_actor() {
     for (_, actor) in role_pool() {
-        let mut i = fixture(ItemType::OneOff, Status::InProgress);
+        let mut i = fixture(ItemType::Task, Status::InProgress);
         assert_eq!(
             try_apply(&mut i, edit_type(), &actor),
             Err(RuleError::FieldLocked {
@@ -227,7 +233,7 @@ fn actor_rule(
     want: impl Fn(Role) -> RuleError,
 ) {
     for (role, actor) in role_pool() {
-        let mut i = fixture(ItemType::OneOff, status);
+        let mut i = fixture(ItemType::Task, status);
         let role = if roles(&i, &actor).contains(role) {
             role
         } else {
@@ -289,7 +295,7 @@ fn actors_per_command() {
 #[test]
 fn one_off_has_no_auto_approve() {
     for (role, actor) in role_pool() {
-        let mut i = fixture(ItemType::OneOff, Status::Planned);
+        let mut i = fixture(ItemType::Task, Status::Planned);
         let r = try_apply(&mut i, CommandKind::SetAutoMerge { on: Some(true) }, &actor);
         if role == Role::H {
             assert_eq!(r, Ok(()));
@@ -354,24 +360,26 @@ fn auto_approve_is_human_only() {
     }
 }
 
-/// FM sets skips only on a One-Off and only all three (R6.2); H any subset.
+/// Only H sets skips (R6.2, the FM report-only exception is gone: that work is a Spike).
 #[test]
 fn skips_actor_rules() {
     let partial = Skips::NONE.with(Stage::Qa);
     let human_only = Err(RuleError::HumanOnly {
         action: Action::SetSkips,
     });
-    let mut one_off = fixture(ItemType::OneOff, Status::Planned);
-    assert_eq!(try_apply(&mut one_off, skips(partial), &fm()), human_only);
-    assert_eq!(try_apply(&mut one_off, skips(Skips::ALL), &fm()), Ok(()));
-    assert_eq!(one_off.skips, Skips::ALL);
+    let mut task = fixture(ItemType::Task, Status::Planned);
+    let pr = Skips::NONE.with(Stage::Pr);
+    assert_eq!(try_apply(&mut task, skips(pr), &fm()), human_only);
+    assert_eq!(try_apply(&mut task, skips(Skips::ALL), &fm()), human_only);
+    assert_eq!(try_apply(&mut task, skips(pr), &H), Ok(()));
+    assert_eq!(task.skips, pr);
 
     let mut spec = fixture(ItemType::Spec, Status::Planned);
     assert_eq!(try_apply(&mut spec, skips(Skips::ALL), &fm()), human_only);
     assert_eq!(try_apply(&mut spec, skips(partial), &H), Ok(()));
 
     for actor in [as_(), rv(), qa(), ag(), SYS] {
-        let mut i = fixture(ItemType::OneOff, Status::Planned);
+        let mut i = fixture(ItemType::Task, Status::Planned);
         assert!(matches!(
             try_apply(&mut i, skips(Skips::ALL), &actor),
             Err(RuleError::ActorNotAllowed {
@@ -380,9 +388,9 @@ fn skips_actor_rules() {
             })
         ));
     }
-    let mut i = fixture(ItemType::OneOff, Status::Planned);
+    let mut i = fixture(ItemType::Task, Status::Planned);
     let blank = CommandKind::SetSkips {
-        skips: Skips::ALL,
+        skips: pr,
         reason: " ".into(),
     };
     assert!(matches!(
@@ -394,7 +402,7 @@ fn skips_actor_rules() {
 /// Edits move the old value into the event (D3).
 #[test]
 fn events_carry_from_and_to() {
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     try_apply(&mut i, title(), &H).unwrap();
     assert_eq!(&*i.title, "New title");
     assert_eq!(
@@ -429,12 +437,13 @@ fn events_carry_from_and_to() {
             to: Some(Effort::High)
         }
     );
-    try_apply(&mut i, skips(Skips::ALL), &H).unwrap();
+    let pr = Skips::NONE.with(Stage::Pr);
+    try_apply(&mut i, skips(pr), &H).unwrap();
     assert_eq!(
         *last_op(&i),
         Op::Skips {
             from: Skips::NONE,
-            to: Skips::ALL,
+            to: pr,
             reason: "docs only".into()
         }
     );
@@ -444,7 +453,7 @@ fn events_carry_from_and_to() {
         [&h[h.len() - 2].op, &h[h.len() - 1].op],
         [
             &Op::Type {
-                from: ItemType::OneOff,
+                from: ItemType::Task,
                 to: ItemType::Spec,
                 docs: None,
             },
@@ -471,7 +480,7 @@ fn events_carry_from_and_to() {
 
 #[test]
 fn title_and_description_shapes() {
-    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let mut i = fixture(ItemType::Task, Status::Draft);
     let blank = CommandKind::EditTitle { title: "  ".into() };
     assert!(matches!(
         try_apply(&mut i, blank, &H),
@@ -490,7 +499,7 @@ fn title_and_description_shapes() {
 #[test]
 fn ruling_carries_quote() {
     for actor in [H, fm()] {
-        let mut i = fixture(ItemType::OneOff, Status::InProgress);
+        let mut i = fixture(ItemType::Task, Status::InProgress);
         try_apply(&mut i, ruling(), &actor).unwrap();
         assert_eq!(
             *last_op(&i),
@@ -499,7 +508,7 @@ fn ruling_carries_quote() {
             }
         );
     }
-    let mut i = fixture(ItemType::OneOff, Status::InProgress);
+    let mut i = fixture(ItemType::Task, Status::InProgress);
     let empty = CommandKind::RecordRuling { quote: "".into() };
     assert!(matches!(
         try_apply(&mut i, empty, &fm()),
@@ -516,21 +525,14 @@ fn edit_type_events_carry_reset_fields() {
     i.auto_merge = Some(true);
     let docs = i.docs.clone();
     assert!(docs.is_some());
-    try_apply(
-        &mut i,
-        CommandKind::EditType {
-            ty: ItemType::OneOff,
-        },
-        &H,
-    )
-    .unwrap();
+    try_apply(&mut i, CommandKind::EditType { ty: ItemType::Task }, &H).unwrap();
     let ops: Vec<_> = i.history.as_slice().iter().map(|e| e.op.clone()).collect();
     assert_eq!(
         ops,
         [
             Op::Type {
                 from: ItemType::Spec,
-                to: ItemType::OneOff,
+                to: ItemType::Task,
                 docs,
             },
             Op::AutoApprove {
@@ -572,9 +574,14 @@ fn edit_of(item: &Item, field: Field) -> Option<CommandKind> {
             }
         }
         Field::AutoMerge => CommandKind::SetAutoMerge { on: Some(true) },
-        Field::Project | Field::Repo | Field::Assignee | Field::Dependency => return None,
+        // DeclareQa refuses as `Skip(Qa)`, so `NeedsQa` is never locked by name.
+        Field::Project | Field::Repo | Field::Assignee | Field::Dependency | Field::NeedsQa => {
+            return None;
+        }
     })
 }
+
+const TYPES: [ItemType; 3] = [ItemType::Spec, ItemType::Task, ItemType::Spike];
 
 const GATES: [DocGate; 5] = [
     DocGate::Missing,
@@ -595,12 +602,11 @@ proptest! {
     /// R8.2: on a non-terminal item a field is in `locks` iff its edit is refused `FieldLocked`.
     #[test]
     fn locks_match_check(
-        spec in any::<bool>(),
+        ty in prop::sample::select(&TYPES[..]),
         status in prop::sample::select(&NON_TERMINAL[..]),
         skip_bits in 0u8..8,
         gates in prop::array::uniform3(0usize..GATES.len()),
     ) {
-        let ty = if spec { ItemType::Spec } else { ItemType::OneOff };
         let mut item = fixture(ty, status);
         for (bit, s) in Stage::ALL.into_iter().enumerate() {
             if skip_bits >> bit & 1 == 1 {
@@ -629,7 +635,7 @@ proptest! {
 #[test]
 fn terminal_locks_everything() {
     for status in Status::ALL.into_iter().filter(|s| s.is_terminal()) {
-        for ty in [ItemType::OneOff, ItemType::Spec] {
+        for ty in TYPES {
             assert_eq!(locks(&fixture(ty, status)), Field::ALL.to_vec());
         }
     }
@@ -641,7 +647,7 @@ fn terminal_locks_everything() {
 fn set_auto_merge_tri_state_history() {
     for (ty, status) in [
         (ItemType::Spec, Status::Draft),
-        (ItemType::OneOff, Status::Planned),
+        (ItemType::Task, Status::Planned),
     ] {
         let mut i = fixture(ty, status);
         let mut was = i.auto_merge;
@@ -662,8 +668,8 @@ fn set_auto_merge_tri_state_history() {
 #[test]
 fn edit_type_keeps_auto_merge() {
     for (from, to) in [
-        (ItemType::Spec, ItemType::OneOff),
-        (ItemType::OneOff, ItemType::Spec),
+        (ItemType::Spec, ItemType::Task),
+        (ItemType::Task, ItemType::Spec),
     ] {
         for own in [None, Some(false), Some(true)] {
             let mut i = fixture(from, Status::Draft);
@@ -705,14 +711,14 @@ fn set_auto_approve_tri_state_history() {
 fn edit_type_resets_auto_approve_to_unset() {
     let one = Some(DocSet::NONE.with(DocKind::Tasks));
     for (from, to) in [
-        (ItemType::Spec, ItemType::OneOff),
-        (ItemType::OneOff, ItemType::Spec),
+        (ItemType::Spec, ItemType::Task),
+        (ItemType::Task, ItemType::Spec),
     ] {
         for own in [None, Some(DocSet::NONE), one, Some(DocSet::ALL)] {
             let mut i = fixture(from, Status::Draft);
             i.auto_approve = own;
             try_apply(&mut i, CommandKind::EditType { ty: to }, &H).unwrap();
-            let to_own = (to == ItemType::OneOff).then_some(DocSet::NONE);
+            let to_own = (to == ItemType::Task).then_some(DocSet::NONE);
             assert_eq!(i.auto_approve, to_own, "{from:?} {own:?}");
             let ev = i
                 .history
@@ -736,14 +742,7 @@ fn fm_edit_type_stores_no_own_value() {
     let mut i = fixture(ItemType::Spec, Status::Draft);
     i.auto_approve = None;
     i.auto_merge = None;
-    try_apply(
-        &mut i,
-        CommandKind::EditType {
-            ty: ItemType::OneOff,
-        },
-        &fm(),
-    )
-    .unwrap();
+    try_apply(&mut i, CommandKind::EditType { ty: ItemType::Task }, &fm()).unwrap();
     assert_eq!((i.auto_approve, i.auto_merge), (Some(DocSet::NONE), None));
     try_apply(&mut i, CommandKind::EditType { ty: ItemType::Spec }, &fm()).unwrap();
     assert_eq!((i.auto_approve, i.auto_merge), (None, None));
@@ -756,9 +755,7 @@ fn fm_edit_type_stores_no_own_value() {
 /// retype over it is accepted.
 #[test]
 fn fm_edit_type_refused_over_own_value() {
-    let to_one_off = || CommandKind::EditType {
-        ty: ItemType::OneOff,
-    };
+    let to_one_off = || CommandKind::EditType { ty: ItemType::Task };
     let mut i = fixture(ItemType::Spec, Status::Draft);
     i.auto_approve = Some(DocSet::ALL);
     i.auto_merge = None;
@@ -769,13 +766,13 @@ fn fm_edit_type_refused_over_own_value() {
         })
     );
     try_apply(&mut i, to_one_off(), &H).unwrap();
-    assert_eq!(i.ty, ItemType::OneOff);
+    assert_eq!(i.ty, ItemType::Task);
 
     let mut i = fixture(ItemType::Spec, Status::Draft);
     i.auto_approve = None;
     i.auto_merge = Some(true);
     try_apply(&mut i, to_one_off(), &fm()).unwrap();
-    assert_eq!((i.ty, i.auto_merge), (ItemType::OneOff, Some(true)));
+    assert_eq!((i.ty, i.auto_merge), (ItemType::Task, Some(true)));
 }
 
 fn try_apply_default(item: &mut Item, kind: CommandKind, default: bool) -> Result<(), RuleError> {
