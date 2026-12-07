@@ -22,7 +22,7 @@ libc = { version = "=0.2.191", default-features = false } # macOS sysctl, proc_p
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] } # shrinking property tests in pure crates, dev only
 pulldown-cmark = { version = "=0.13.6", default-features = false, features = ["html"] } # markdown renderer, raw HTML as text (P5 DE11)
 serde = { version = "=1.0.229", default-features = false, features = ["std", "derive"] } # borrowed DTOs for store JSONL and state.json (P3 D13)
-serde_json = { version = "=1.0.154", default-features = false, features = ["std"] } # store JSON lines: borrowed from_slice, compact and pretty writers (P3 D13)
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] } # store JSON lines: borrowed from_slice, compact and pretty writers (P3 D13)
 sha2 = { version = "=0.11.1", default-features = false } # store content hashes and seals, runtime SHA-NI / ARMv8 (P3 R4.1, D9)
 tokio = { version = "=1.54.1", default-features = false, features = ["sync"] } # current_thread runtime, unix sockets, pipes, broadcast; members add features (P5)
 ts-rs = { version = "=12.0.1", default-features = false, features = ["serde-compat"] } # TS types from wire DTOs, model feature ts, test only (P5)
