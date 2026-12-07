@@ -1,7 +1,7 @@
 ---
 status: pending-review
 createdAt: 2026-12-07T04:57:59Z
-updatedAt: 2026-12-07T04:57:59Z
+updatedAt: 2026-12-07T05:00:51Z
 approvedAt: null
 ---
 
@@ -84,14 +84,13 @@ Rules:
 - **Interfaces:** `r("POST", "/api/terminal/focus", On::Ui)`; body `FocusTerminal { handle }` (`deny_unknown_fields`, `Handle` deserialises through `parse_handle`).
   ```rust
   async fn focus_terminal(_g: Gate, State(c): State<Conn>, who: Who, body) -> Result<Response, ApiError> {
-      who.human_only(Action::Override)?;   // On::Ui already implies Human; kept as belt
       let req: FocusTerminal = parse(body, JSON_MAX)?;     // 400 before any Orca call
       let f = Arc::clone(&c.app.focus);
       spawn_blocking(move || lock(&f).focus(req.handle.as_str())).await
       // Ok ⇒ 204; Err ⇒ ApiError::Unavailable("orca") ⇒ 503
   }
   ```
-  Reuse an existing `Action` for `human_only` to avoid a new wire enum value; if review prefers, drop the call (On::Ui + `Who` already yields Human only).
+  No `human_only` call (Q1): `On::Ui` with a valid session cookie already yields `Actor::Human`, and reusing an unrelated `Action` value as a guard would mislead readers.
 - **State:** `App.focus: Arc<Mutex<Focus>>`, built in `lib.rs` from `Parts.orca` (same config as the doorbell lane). Mutex serialises clicks; a hung Orca blocks only further focus calls, capped at 5 s each.
 - **Logs:** one line per failure with `ErrorKind` (no handle text beyond the validated id).
 
@@ -152,7 +151,8 @@ Rules:
 ### C11. Docs dialog (P3)
 - **ItemPage** (`item/ItemPage.tsx`): `tab === "docs"` no longer selects `lazyMain`; main renders Overview as for `overview`, and after the cols renders `<Panel of={docs} props={props} failed="Can't load this tab" key="docs" />` when `tab === "docs"`. No new import (Panel, docs part exist). Tab bar unchanged; "Docs" stays active while open (RL5).
 - **DocsTab** wraps today's `section.px-docs` in `<Overlay size="lg" title={docLabel(doc)} onClose={close}>`. Body content, `DocHead`, switcher, empty and missing states unchanged (R4.1, R4.8, R4.10).
-- `close`: `history.state?.px ? history.back() : navigate(base, { replace: true })`. Router writes `{px:true}` on every in-app navigation; a direct load has `null` ⇒ replace (D4, R4.3). Focus: `useModal` restores the opener; on direct load it falls back to `#main` today ⇒ change fallback order to opener, then `h1[tabindex=-1]` in `#main`, then `#main` (item heading, R4.3).
+- **Router** (`router.ts` `navigate`): a push writes `{ px: true, from: <current path + search> }`; a replace writes `{ ...history.state, px: true }`, so `from` survives a replace on the same entry. `px` alone no longer means "the previous entry is ours", because a replace also stamps it (a direct load followed by a doc switch has `px: true` and no previous Pernix entry).
+- `close`: `history.state?.from === base ? history.back() : navigate(base, { replace: true })`. Back only when the entry before the dialog is the item page `/items/:id` inside Pernix. Direct load (state `null`), direct load then doc switch (`{ px: true }`, no `from`), and opening from another tab or page (`from` ≠ `base`) all replace to `/items/:id` (D4, R4.3). Focus: `useModal` restores the opener; on direct load it falls back to `#main` today ⇒ change fallback order to opener, then `h1[tabindex=-1]` in `#main`, then `#main` (item heading, R4.3).
 - Doc switch (`?doc=`) uses `navigate(…, { replace: true })` (R4.6).
 - Body click and "Request changes" navigate to annotate as today; the route change unmounts the dialog (D5, R4.7).
 - **Dialog size `lg`**: `ui/Dialog.tsx` size union `"sm" | "md" | "lg"`, `ui/ui.css` `.px-dialog--lg { width: min(960px, 100%); height: min(100%, 90vh) }`; `.px-dialog__body` already scrolls (R4.9). `Overlay` size prop widened to match. BottomSheet: full height via `.px-sheet--full` modifier passed when `size === "lg"` (R4.5).
@@ -204,7 +204,7 @@ All fakes (RL3): `FakeRuntime` for Orca, Playwright `e2e` fake daemon/fixtures a
 
 ### Unit Testing
 - `pernix-orca`: `focus_request_line` (exact bytes), `focus_invalid_handle_sends_nothing`, `focus_remote_error_maps`, `focus_retry_on_runtime_change`; fake: focus ok for fixture handle, `terminal_not_found` otherwise. `method.rs` tests unchanged (table untouched).
-- Web (vitest): `copy.test.ts` (Copied, Copy failed, restart not stack, reduced-motion class, live region text); `TermLink.test.tsx` (focus ok ⇒ no tip, fail ⇒ clipboard + tip, aria-label); `PathLink.test.tsx`; `MarkdownHtml` upgrade (exact match only, `pre code` skipped, prose `term_…` untouched); `Who.test.tsx` (agent, foreman, human, system); `Selection` (`AddPlus` shows on range, hides on null, label, gutter Enter still adds); `DocsTab` close logic (`px` state ⇒ back, null ⇒ replace).
+- Web (vitest): `copy.test.ts` (Copied, Copy failed, restart not stack, reduced-motion class, live region text); `TermLink.test.tsx` (focus ok ⇒ no tip, fail ⇒ clipboard + tip, aria-label); `PathLink.test.tsx`; `MarkdownHtml` upgrade (exact match only, `pre code` skipped, prose `term_…` untouched); `Who.test.tsx` (agent, foreman, human, system); `Selection` (`AddPlus` shows on range, hides on null, label, gutter Enter still adds); `DocsTab` close logic (`from === base` ⇒ back; null ⇒ replace; `{ px: true }` without `from`, as after direct load then doc switch ⇒ replace; `from` ≠ `base` ⇒ replace); `router` (push stamps `from`, replace keeps it).
 
 ### Integration Testing
 - `pernix-api` route tests with `FakeRuntime`: 204 + one `terminal.focus` call with exact params; CLI listener ⇒ not-found and zero calls; no cookie ⇒ 401 and zero calls; bad handle ⇒ 400 and zero calls; fake down ⇒ 503.
@@ -215,7 +215,7 @@ All fakes (RL3): `FakeRuntime` for Orca, Playwright `e2e` fake daemon/fixtures a
 ### End-to-End Testing (headless Playwright, fake daemon)
 - **P1:** board 1280×800 with 1 card per column ⇒ column bottom within page padding of viewport bottom; `document.scrollingElement.scrollHeight === innerHeight`; overflow column scrolls its list only. Notes: drag-select ⇒ one `button[aria-label^="Add note on"]`, no `.px-selbar`; Escape ⇒ gone; mobile 375 ⇒ 44 px target.
 - **P2:** fixture doc `web/e2e/fixtures/markdown-all.md` (every R3.2 construct incl. 3-level mixed lists, task list, aligned table wider than 375 px, fenced code with info string, footnote, image, `del`); assertions on computed styles (list-style-type per level, `th` background, `pre` white-space, inline code background) and `scrollWidth <= clientWidth` on `html` at 375 and 1280 px; same fixture via thread post and project charter ⇒ same computed styles (R3.3).
-- **P3:** deep link `/items/:id/docs?doc=design` ⇒ `role=dialog` named by doc, Overview behind inert; Escape ⇒ URL `/items/:id`, focus on item heading; open from tab ⇒ close ⇒ Back semantics, focus to tab; doc switch keeps dialog and replaces URL; body click ⇒ annotate; spec doc with frontmatter ⇒ no `status:` text in dialog (R3.4 regression over F2); 375 px ⇒ bottom sheet; axe clean.
+- **P3:** deep link `/items/:id/docs?doc=design` ⇒ `role=dialog` named by doc, Overview behind inert; Escape ⇒ URL `/items/:id`, focus on item heading; open from tab ⇒ close ⇒ Back semantics, focus to tab; open from tab, doc switch, close ⇒ Back to `/items/:id` (history length unchanged); direct load `/items/:id/docs?doc=requirements`, doc switch, close ⇒ URL `/items/:id` by replace and the page stays in Pernix; doc switch keeps dialog and replaces URL; body click ⇒ annotate; spec doc with frontmatter ⇒ no `status:` text in dialog (R3.4 regression over F2); 375 px ⇒ bottom sheet; axe clean.
 - **P4:** path click ⇒ clipboard (Playwright clipboard permission on fake origin) has exact path, tooltip text "Copied" visible then gone (fake clock), keyboard Enter/Space.
 - **P5:** handle click with fake daemon focus 204 ⇒ no tooltip; 503 ⇒ clipboard handle + "Copied"; inline code handle in a post ⇒ same control.
 
@@ -231,8 +231,8 @@ All fakes (RL3): `FakeRuntime` for Orca, Playwright `e2e` fake daemon/fixtures a
 
 ## Open questions
 
-1. [ ] **Q1. `human_only` action on the focus route.** On::Ui + `Who` already restricts to the human session. Design reuses an existing `Action` value only as a guard (C3) to avoid a new wire enum value. Alternative: drop the guard. Foreman pick; no human input needed.
-2. [ ] **Q2. QA case path heuristic (C8 RunTable).** Case strings are ids or test paths; design links only strings containing `/`. Confirm acceptable or limit P4 to worktree, project context and PR file paths.
+1. [x] **Q1. `human_only` action on the focus route.** On::Ui + `Who` already restricts to the human session. Design reuses an existing `Action` value only as a guard (C3) to avoid a new wire enum value. Alternative: drop the guard. Foreman pick; no human input needed. **Decided:** drop the guard (C3).
+2. [x] **Q2. QA case path heuristic (C8 RunTable).** Case strings are ids or test paths; design links only strings containing `/`. Confirm acceptable or limit P4 to worktree, project context and PR file paths. **Decided:** keep the `/` heuristic (C8).
 
 ## Links
 
