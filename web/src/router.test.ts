@@ -155,16 +155,20 @@ describe("navigate", () => {
   const stub = () => {
     const h = { pushState: vi.fn(), replaceState: vi.fn() };
     const scroll = vi.fn();
-    vi.stubGlobal("location", { href: "http://127.0.0.1:7878/board" });
+    vi.stubGlobal("location", {
+      href: "http://127.0.0.1:7878/board?x=1",
+      pathname: "/board",
+      search: "?x=1",
+    });
     vi.stubGlobal("history", h);
     vi.stubGlobal("scrollTo", scroll);
     return { h, scroll };
   };
 
-  test("push with px state and scroll to top", () => {
+  test("push stamps px and the entry it came from, and scrolls to top", () => {
     const { h, scroll } = stub();
     navigate("/project?p=a");
-    expect(h.pushState).toHaveBeenCalledWith({ px: true }, "", "/project?p=a");
+    expect(h.pushState).toHaveBeenCalledWith({ px: true, from: "/board?x=1" }, "", "/project?p=a");
     expect(h.replaceState).not.toHaveBeenCalled();
     expect(scroll).toHaveBeenCalledWith(0, 0);
   });
@@ -177,6 +181,17 @@ describe("navigate", () => {
       [{ px: true }, "", "/system"],
       [{ px: true }, "", "/board"],
     ]);
+  });
+
+  test("replace keeps the entry's from (C11)", () => {
+    const { h } = stub();
+    Object.assign(h, { state: { px: true, from: "/items/it_0123456789" } });
+    navigate("/items/it_0123456789/docs?doc=design", { replace: true });
+    expect(h.replaceState).toHaveBeenCalledWith(
+      { px: true, from: "/items/it_0123456789" },
+      "",
+      "/items/it_0123456789/docs?doc=design",
+    );
   });
 
   test("a guard returning false blocks navigate, force bypasses, null clears (DS8)", () => {

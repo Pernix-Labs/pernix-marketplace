@@ -643,7 +643,7 @@ test.describe("docs, reports and annotation", () => {
   const nav = (page: Page) => page.getByRole("navigation", { name: "Item" });
   const live = (page: Page, text: string) =>
     page.locator('[role="status"][aria-live="polite"]', { hasText: text });
-  const dialog = (page: Page) => page.getByRole("dialog");
+  const dialog = (page: Page) => page.getByRole("dialog", { name: /\?$/ });
   const headerButton = (page: Page, name: string) =>
     page.locator(".px-ihead__actions button", { hasText: new RegExp(`^${name}$`) });
 
@@ -671,6 +671,7 @@ test.describe("docs, reports and annotation", () => {
     await expect(switcher.getByRole("link", { name: /Requirements/ })).not.toHaveAttribute(
       "aria-current",
     );
+    await page.keyboard.press("Escape");
     await reports.click();
     await expect(reports).toHaveAttribute("aria-current", "page");
     await expect(docs).not.toHaveAttribute("aria-current");
