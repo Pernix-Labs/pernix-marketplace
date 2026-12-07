@@ -19,7 +19,7 @@ fn spec_start_prompt_is_coordinator() {
     let want = format!(
         "You are the coordinator (assignee) of Pernix Spec item {id}: Fixture item\n\
          Read it:   pernix item show {id}\n\
-         Skill:     pernix-coordinator\n\
+         Skill:     load the pernix-coordinator skill by name first (Skill tool or /pernix:pernix-coordinator). Never search or read the plugin cache (~/.claude/plugins).\n\
          Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
          Prefix every pernix call with: PERNIX_AGENT=claude PERNIX_MODEL=opus-5.5\n\
          Role: coordinate. Start architects and workers through Orca orchestration, review their work, attach and submit the docs they write (pernix doc upload, pernix doc submit). Never write Requirements, Design or Tasks yourself.\n\
@@ -74,7 +74,7 @@ fn task_prompt_is_coordinator() {
     let want = format!(
         "You are the coordinator (assignee) of Pernix Task item {id}: Fixture item\n\
          Read it:   pernix item show {id}\n\
-         Skill:     pernix-coordinator\n\
+         Skill:     load the pernix-coordinator skill by name first (Skill tool or /pernix:pernix-coordinator). Never search or read the plugin cache (~/.claude/plugins).\n\
          Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
          Prefix every pernix call with: PERNIX_AGENT=claude PERNIX_MODEL=opus-5.5\n\
          Role: coordinate. Doc phases (requirements, design, tasks) are skipped: no architect, no pernix spec materialize. Start one worker through Orca orchestration to do the work on a branch, commit and push, then Code Review and QA agents. Never write code yourself.\n\

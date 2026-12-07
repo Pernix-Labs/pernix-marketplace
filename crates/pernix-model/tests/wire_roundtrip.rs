@@ -2477,6 +2477,7 @@ fn types_spike_qa_wire() {
     roundtrip!(Field, Field::NeedsQa);
     assert_eq!(serde_json::to_value(Field::NeedsQa).unwrap(), "needs-qa");
     roundtrip!(FlagReason, FlagReason::SpikeReview);
+    roundtrip!(FlagReason, FlagReason::CiAuth);
     for (p, f) in [
         (Pre::QaDeclared, PreFailure::QaUndeclared),
         (Pre::SpikeReport, PreFailure::SpikeReportMissing),

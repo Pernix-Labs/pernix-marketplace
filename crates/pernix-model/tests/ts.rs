@@ -588,7 +588,7 @@ fn generated_types_additive() {
         ),
         (
             "FlagReason.ts",
-            r#" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review";"#,
+            r#" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review" | "ci-auth";"#,
         ),
         ("EventKind.ts", r#" | "dag";"#),
         (

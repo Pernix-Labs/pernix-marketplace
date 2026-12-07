@@ -53,6 +53,8 @@ export function flagReasonText(
       return "The PR conflicts with its base.";
     case "spike-review":
       return "The Spike report waits for acceptance.";
+    case "ci-auth":
+      return "gh auth keeps failing: CI is not read. Run gh auth login --hostname github.com.";
     case "dag-cap": {
       const c = ctx.dag?.coords.filter((d) => d.escalatedAt !== null).map((d) => d.coord) ?? [];
       if (c.length === 0) return "A DAG task hit its rework cap.";

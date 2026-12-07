@@ -143,6 +143,10 @@ export function loadPlugin(srcRoot, name, sharedLibDir) {
   const dir = join(srcRoot, name)
   const rel = (p) => `src/${name}/${p}`
   const { meta, version, opencodeTools } = loadPluginMeta(srcRoot, name)
+  // A skill body names its plugin version and the pinned CLI version (R5-6).
+  const manifest = join(dir, 'bin', 'manifest.txt')
+  const cli = existsSync(manifest) ? readText(manifest).match(/^version (\S+)$/m)?.[1] : undefined
+  const stamp = (text) => text.replaceAll('{{PLUGIN_VERSION}}', version).replaceAll('{{CLI_VERSION}}', cli ?? '{{CLI_VERSION}}')
 
   // Skills: SKILL.src.md owns shared metadata and the default body. Optional
   // harness bodies replace it; other sibling files are copied to every target harness tree.
@@ -156,7 +160,7 @@ export function loadPlugin(srcRoot, name, sharedLibDir) {
       if (!existsSync(srcFile)) {
         fail(`${rel(`skills/${entry.name}`)}: missing SKILL.src.md (skill dir names must carry one)`)
       }
-      const source = loadMarkdownSource('skill', `src/${name}/skills/${entry.name}/SKILL.src.md`, readText(srcFile))
+      const source = loadMarkdownSource('skill', `src/${name}/skills/${entry.name}/SKILL.src.md`, stamp(readText(srcFile)))
       if (source.name !== entry.name) {
         fail(`src/${name}/skills/${entry.name}/SKILL.src.md: name ${JSON.stringify(source.name)} must equal the directory name`)
       }
@@ -170,7 +174,7 @@ export function loadPlugin(srcRoot, name, sharedLibDir) {
         if (!targets.includes(harness)) {
           fail(`${rel(`skills/${entry.name}/${filename}`)}: override for harness "${harness}" not listed in harnesses (unused source)`)
         }
-        const body = readText(file)
+        const body = stamp(readText(file))
         if (/^\uFEFF?---[ \t]*(?:\r?\n|$)/.test(body)) fail(`${rel(`skills/${entry.name}/${filename}`)}: override must be body-only (no frontmatter)`)
         validateSkillBody(rel(`skills/${entry.name}/${filename}`), body)
         bodies[harness] = body

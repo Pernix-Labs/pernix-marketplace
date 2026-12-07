@@ -95,6 +95,7 @@ impl Track {
             dispatch: self.dispatch,
             last_heartbeat: self.heartbeat,
             seal: None,
+            ci_auth: None,
         }
     }
 

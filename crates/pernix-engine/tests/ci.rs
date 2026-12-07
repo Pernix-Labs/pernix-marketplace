@@ -312,7 +312,7 @@ fn body(head: &str, jobs: &[Job<'_>]) -> Vec<u8> {
     serde_json::to_vec(&json!({"data": {
         "rateLimit": {"limit": 5000, "remaining": 4990, "resetAt": "2026-11-25T16:00:00Z"},
         "i0": {
-            "pullRequest": {"state": "OPEN", "headRefOid": head},
+            "pullRequest": {"state": "OPEN", "headRefOid": head, "mergeable": "MERGEABLE"},
             "object": {"statusCheckRollup": {"contexts": {"nodes": nodes}}}
         }
     }}))
@@ -1364,4 +1364,88 @@ fn stale_verdict_no_merge() {
     sys(&mut core, id, "m4", green);
     request(&mut core, id, "m5");
     assert!(core.merge_job(w.now()).is_none(), "verdict on H1, head H2");
+}
+
+/// R5-1: one auth failure retries on the short ladder (~1 min), not 30 min; `repo sync` reads
+/// now even while the login backs off.
+#[test]
+fn auth_failure_retries_soon_and_sync_overrides_backoff() {
+    let w = World::new();
+    let (mut core, _) = w.pr(Some("github.com/o/r"));
+    let now = w.poll(&mut core, Err(Fail::Auth));
+    let wait = core.ci_due().unwrap().0 - now.0;
+    assert!(
+        (54 * SEC..=66 * SEC).contains(&wait),
+        "first retry ~1 min: {wait}"
+    );
+    w.poll(&mut core, Err(Fail::Auth));
+    let t = w.advance(SEC);
+    assert!(core.ci_due() > Some(t), "backing off");
+    assert_eq!(core.ci_read_now(0), 1);
+    assert!(
+        core.ci_due() <= Some(t),
+        "repo sync reads now despite the backoff"
+    );
+    assert!(core.ci_job(t).is_some());
+}
+
+/// R5-1: auth failing on three rounds in a row raises Attention `ci-auth` from the first
+/// failure; the next good read clears it.
+#[test]
+fn persistent_auth_failure_flags_until_good_read() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let flag = |core: &Core| {
+        core.derived(id)
+            .unwrap()
+            .flags
+            .iter()
+            .find(|f| f.reason == FlagReason::CiAuth)
+    };
+    let first = w.poll(&mut core, Err(Fail::Auth));
+    w.poll(&mut core, Err(Fail::TokenStall));
+    assert_eq!(flag(&core), None, "two failures: transient");
+    w.poll(&mut core, Err(Fail::Auth));
+    let f = flag(&core).expect("ci-auth flag");
+    assert_eq!((f.kind, f.raised_at), (FlagKind::Attention, first));
+    w.poll(&mut core, Ok(body(HEAD, &[PASS])));
+    assert_eq!(flag(&core), None, "a good read clears it");
+}
+
+/// R5-3: a merge GitHub refuses for conflicts records `pr.conflict` and raises `pr-conflict`
+/// at once, without waiting for the next poll.
+#[test]
+fn merge_refused_for_conflicts_records_conflict() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    request(&mut core, id, "m3");
+    let err = br#"{"data":{"mergePullRequest":null},"errors":[{"message":"Pull Request has merge conflicts"}]}"#;
+    let ok = Ok(pr_round("OPEN", HEAD));
+    assert!(run_merge(&w, &mut core, vec![ok, Ok(err.to_vec())]));
+    assert!(load(&core, id).pr.unwrap().conflict);
+    assert_eq!(
+        refused(&core, id).as_deref(),
+        Some("Pull Request has merge conflicts")
+    );
+    let flags = core.derived(id).unwrap().flags;
+    assert!(flags.iter().any(|f| f.reason == FlagReason::PrConflict));
+}
+
+/// R5-3: `mergeable: UNKNOWN` (GitHub still computing after the base moved) reads again on the
+/// fast cadence, not 10 min later.
+#[test]
+fn unknown_mergeable_reads_again_soon() {
+    let w = World::new();
+    let (mut core, _) = w.pr(Some("github.com/o/r"));
+    let mut b: Value = serde_json::from_slice(&body(HEAD, &[PASS])).unwrap();
+    b["data"]["i0"]["pullRequest"]["mergeable"] = json!("MERGEABLE");
+    let now = w.poll(&mut core, Ok(serde_json::to_vec(&b).unwrap()));
+    assert_eq!(
+        core.ci_due(),
+        Some(Millis(now.0 + 10 * MIN)),
+        "settled: slow"
+    );
+    b["data"]["i0"]["pullRequest"]["mergeable"] = json!("UNKNOWN");
+    let now = w.poll(&mut core, Ok(serde_json::to_vec(&b).unwrap()));
+    assert_eq!(core.ci_due(), Some(Millis(now.0 + MIN)), "unknown: fast");
 }

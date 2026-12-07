@@ -22,6 +22,8 @@ const FIND: i64 = 2 * MIN;
 const NO_ACCESS: i64 = 30 * MIN;
 const LADDER: [i64; 6] = [MIN, 2 * MIN, 4 * MIN, 8 * MIN, 16 * MIN, 30 * MIN];
 const AUTH_WAIT: i64 = 30 * MIN;
+/// Auth failures in a row that make it persistent: an attention flag (R5-1).
+const AUTH_PERSIST: u8 = 3;
 const STALL_BASE: i64 = 30 * MIN;
 const STALL_CAP: i64 = 360 * MIN;
 const RATE_CAP: i64 = 60 * MIN;
@@ -79,6 +81,9 @@ struct LoginState {
     wait_until: Option<Millis>,
     last_ok: Option<Millis>,
     slow_until: Option<Millis>,
+    /// Consecutive `Auth`/`TokenStall` rounds and when the first failed (R5-1).
+    auth_fails: u8,
+    auth_since: Option<Millis>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,6 +144,8 @@ impl Recorder {
                         wait_until: None,
                         last_ok: None,
                         slow_until: None,
+                        auth_fails: 0,
+                        auth_since: None,
                     });
                 }
                 match self.polls.get_mut(&id) {
@@ -170,13 +177,19 @@ impl Recorder {
     }
 
     /// Live polls `pick` selects are due now: an on-demand read (`repo sync`, PF26; an approval
-    /// refused for CI not green, R2-12). Returns how many.
+    /// refused for CI not green, R2-12), also while their login backs off (R5-1), except for a
+    /// rate limit GitHub set. Returns how many.
     pub fn poke(&mut self, now: Millis, pick: impl Fn(ItemId, &Target) -> bool) -> u32 {
         let mut n = 0;
         for (id, p) in &mut self.polls {
             if p.live() && pick(*id, &p.t) {
                 p.due = p.due.min(now);
                 n += 1;
+                if let Some(l) = self.logins.iter_mut().find(|l| l.login == p.t.login)
+                    && !matches!(l.fail, Some(Fail::RateLimited { .. }))
+                {
+                    l.wait_until = None;
+                }
             }
         }
         if n > 0 {
@@ -301,6 +314,8 @@ impl Recorder {
                     l.streak = 0;
                     l.stalls = 0;
                     l.wait_until = None;
+                    l.auth_fails = 0;
+                    l.auth_since = None;
                     l.last_ok = Some(now);
                     if let Some(r) = parsed.rate {
                         l.slow_until = r.reset_at.filter(|_| r.remaining * 10 < r.limit);
@@ -397,7 +412,10 @@ impl Recorder {
                                 } => *ci,
                                 _ => pr.ci,
                             };
-                            if *running || ci == Ci::Pending {
+                            // R5-3: GitHub computes `mergeable` after the base moves;
+                            // `UNKNOWN` reads again soon so a conflict shows within a minute.
+                            let unknown = matches!(obs, Obs::Pr(o) if o.conflict.is_none());
+                            if *running || ci == Ci::Pending || unknown {
                                 FAST
                             } else {
                                 SLOW
@@ -427,7 +445,9 @@ impl Recorder {
             .unwrap_or(LADDER[LADDER.len() - 1]);
         let rung = w - w / 10 + spread(w / 5, entropy);
         let wait = match f {
-            Fail::GhMissing | Fail::Auth => AUTH_WAIT,
+            Fail::GhMissing => AUTH_WAIT,
+            // R5-1: one failed `gh` call is often transient; retry on the ladder (1 min .. 30 min).
+            Fail::Auth => rung,
             Fail::TokenStall => {
                 l.stalls = l.stalls.saturating_add(1);
                 (STALL_BASE << u32::from(l.stalls - 1).min(4)).min(STALL_CAP)
@@ -439,9 +459,23 @@ impl Recorder {
             | Fail::BadOutput
             | Fail::Cancelled => rung,
         };
+        if matches!(f, Fail::Auth | Fail::TokenStall) {
+            l.auth_since = l.auth_since.or(Some(now));
+            l.auth_fails = l.auth_fails.saturating_add(1);
+        } else {
+            (l.auth_fails, l.auth_since) = (0, None);
+        }
         l.streak = l.streak.saturating_add(1);
         l.fail = Some(f);
         l.wait_until = Some(at(now, wait));
+    }
+
+    /// First failure of a persistent auth failure of the login polling `id` (R5-1).
+    pub fn auth_since(&self, id: ItemId) -> Option<Millis> {
+        let p = self.polls.get(&id).filter(|p| p.live())?;
+        login(&self.logins, &p.t.login)
+            .filter(|l| l.auth_fails >= AUTH_PERSIST)
+            .and_then(|l| l.auth_since)
     }
 
     /// Status of the eligible items in `slot`; `None` when it has none (R5.2).
@@ -528,7 +562,7 @@ mod tests {
                 .collect();
             data.insert(
                 format!("i{i}"),
-                json!({"pullRequest": {"state": "OPEN", "headRefOid": "a".repeat(40)},
+                json!({"pullRequest": {"state": "OPEN", "headRefOid": "a".repeat(40), "mergeable": "MERGEABLE"},
                        "object": {"statusCheckRollup": {"contexts": {"nodes": nodes}}}}),
             );
         }
@@ -718,10 +752,11 @@ mod tests {
         cycle(&mut r, now, Err(Fail::Offline), MID);
         assert_eq!(r.due(), Some(at(now, MIN)));
         now = at(now, MIN);
-        for f in [Fail::Auth, Fail::GhMissing] {
+        // R5-1: auth stays on the ladder (streak 1 -> 2 min); gh missing waits 30 min.
+        for (f, m) in [(Fail::Auth, 2), (Fail::GhMissing, 30)] {
             cycle(&mut r, now, Err(f), MID);
-            assert_eq!(r.due(), Some(at(now, 30 * MIN)));
-            now = at(now, 30 * MIN);
+            assert_eq!(r.due(), Some(at(now, m * MIN)));
+            now = at(now, m * MIN);
         }
         let s = r.status(0).unwrap();
         assert_eq!(s.state, CiRecState::GhMissing);
@@ -750,7 +785,7 @@ mod tests {
         let mut now = at(T0, FIRST);
         assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 30);
         assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 60);
-        assert_eq!(stall(&mut r, &mut now, Fail::Auth), 30);
+        assert_eq!(stall(&mut r, &mut now, Fail::Auth), 4, "ladder rung 3");
         assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 120);
         assert_eq!(stall(&mut r, &mut now, Fail::GhMissing), 30);
         assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 240);

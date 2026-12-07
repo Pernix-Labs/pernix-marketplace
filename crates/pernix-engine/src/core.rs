@@ -361,8 +361,9 @@ const TRIES: usize = 4;
 // shortcut: a post with more than 62 images gets `EntropyExhausted`; raise if P2 ever allows that many.
 const ENTROPY: usize = 5 * 64;
 
-/// Seal from the index entry; liveness, dispatch and heartbeat of the open record (C5).
-fn obs(e: &Entry, live: &LiveTracker, item: &Item) -> Observations {
+/// Seal from the index entry; liveness, dispatch and heartbeat of the open record (C5); CI auth
+/// failure of the login reading its PR (R5-1).
+fn obs(e: &Entry, live: &LiveTracker, ci: &Recorder, item: &Item) -> Observations {
     let o = open_record(item)
         .map(|r| live.obs(&r.dispatch))
         .unwrap_or_default();
@@ -371,6 +372,7 @@ fn obs(e: &Entry, live: &LiveTracker, item: &Item) -> Observations {
             SealState::Checked(c, at) => Some((c, at)),
             SealState::Open | SealState::Unchecked => None,
         },
+        ci_auth: ci.auth_since(item.id),
         ..o
     }
 }
@@ -760,7 +762,13 @@ impl Core {
                 continue;
             };
             note_open(&mut self.open, &item);
-            let mut d = derive(&item, &board, &obs(e, &self.live, &item), self.limit(), now);
+            let mut d = derive(
+                &item,
+                &board,
+                &obs(e, &self.live, &self.ci, &item),
+                self.limit(),
+                now,
+            );
             if !seen_too && let Some(old) = self.derived.get_mut(&id) {
                 d.seen = std::mem::take(&mut old.seen);
             }
@@ -1253,7 +1261,7 @@ impl Core {
         let e = self
             .index
             .index(item.id)
-            .map(|ix| obs(self.index.get(ix), &self.live, item));
+            .map(|ix| obs(self.index.get(ix), &self.live, &self.ci, item));
         let d = derive(item, &board, &e.unwrap_or_default(), self.limit(), now);
         self.derived.insert(item.id, d);
         self.note_ci(item, false);
@@ -2966,6 +2974,29 @@ impl Core {
         self.migrate_same_id = true;
     }
 
+    /// Flags of `id` recomputed after its observations changed.
+    fn reflag(&mut self, id: ItemId, now: Millis) {
+        let Ok((_, item)) = self.load(id) else {
+            return;
+        };
+        let Some(ix) = self.index.index(id) else {
+            return;
+        };
+        let o = obs(self.index.get(ix), &self.live, &self.ci, &item);
+        let board = IndexBoard {
+            index: &self.index,
+            matrix: &self.matrix,
+            in_progress: self.in_progress_for(Some(id)),
+            auto_merge_default: self.auto_merge_default(),
+            auto_approve_default: self.auto_approve_default(),
+        };
+        let cap = self.limit();
+        if let Some(d) = self.derived.get_mut(&id) {
+            let f = crate::derived::flag_sets(&item, &board, &o, cap, now);
+            (d.flags, d.other, d.other_approve, d.other_both) = f;
+        }
+    }
+
     /// Liveness join (R6, C5) for a publish that `liveness::joins`: one pass over open
     /// assignments, flags recomputed only for items whose observations changed. A dead worker
     /// becomes a durable `attention` note per watcher key (doorbell DB6); a gone terminal also
@@ -2974,25 +3005,7 @@ impl Core {
         let now = self.cfg.clock.now();
         let changed = self.live.update(p, &self.open, now);
         for &id in &changed {
-            let Ok((_, item)) = self.load(id) else {
-                continue;
-            };
-            let Some(ix) = self.index.index(id) else {
-                continue;
-            };
-            let o = obs(self.index.get(ix), &self.live, &item);
-            let board = IndexBoard {
-                index: &self.index,
-                matrix: &self.matrix,
-                in_progress: self.in_progress_for(Some(id)),
-                auto_merge_default: self.auto_merge_default(),
-                auto_approve_default: self.auto_approve_default(),
-            };
-            let cap = self.limit();
-            if let Some(d) = self.derived.get_mut(&id) {
-                let f = crate::derived::flag_sets(&item, &board, &o, cap, now);
-                (d.flags, d.other, d.other_approve, d.other_both) = f;
-            }
+            self.reflag(id, now);
         }
         // Dead worker: one watch line per (dispatch, reason), not history (Q7 a2).
         for (id, reason, d) in self.live.attention_events(&self.open, &changed) {
@@ -3229,9 +3242,20 @@ impl Core {
         let mut e = [0u8; 2];
         self.cfg.entropy.fill(&mut e);
         let res = res.as_deref().map_err(|f| *f);
+        let auth: Vec<_> = round
+            .asks
+            .iter()
+            .map(|a| self.ci.auth_since(a.id))
+            .collect();
         let decisions = self
             .ci
             .fold(&round, res, now, u16::from_le_bytes(e), |id| prs.get(&id));
+        // R5-1: a persistent auth failure raised or cleared changes the flags, not the item.
+        for (a, was) in round.asks.iter().zip(auth) {
+            if self.ci.auth_since(a.id) != was {
+                self.reflag(a.id, now);
+            }
+        }
         let mut out = Vec::new();
         for (id, d) in decisions {
             let (key, kind) = match d {
@@ -3421,6 +3445,17 @@ impl Core {
             return self.note_merge(&item, now);
         }
         let message = ci::merge::sanitize(message);
+        // R5-3: GitHub refused for conflicts: record the conflict now, not at the next poll.
+        // First, since a conflict record clears a standing refusal (R8.7).
+        let conflict = message.to_ascii_lowercase().contains("merge conflict");
+        if conflict && item.pr.as_ref().is_some_and(|p| !p.conflict) {
+            let key = self.ci_key();
+            self.system(
+                id,
+                key,
+                pernix_model::CommandKind::RecordConflict { conflict: true },
+            );
+        }
         let key = self.ci_key();
         self.system(
             id,

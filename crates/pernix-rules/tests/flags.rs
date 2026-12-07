@@ -379,6 +379,7 @@ fn terminal_item_yields_only_tampered() {
         dispatch: Some((DispatchHealth::Lost, Millis(800))),
         last_heartbeat: None,
         seal: Some((SealCheck::Mismatch, Millis(900))),
+        ci_auth: Some(Millis(850)),
     };
     let board = VecBoard::of(&[&item]);
     let got: Vec<_> = run(&item, &board, &obs).iter().collect();

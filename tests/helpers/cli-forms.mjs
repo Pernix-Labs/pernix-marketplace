@@ -194,6 +194,8 @@ let ARGS
 // Problems of one `pernixCommands` string against its form's args (DD10); `[]` = fine or a reference (form words only).
 export function checkArgs(cmd) {
   ARGS ??= formArgs()
+  // Global flags, as in 'every command is a CLI form'.
+  if (/^--(help|version)$/.test(cmd.trim())) return []
   // A trailing ` # ...` is a shell comment; `[...]` / `[...]...` spans are optional parts, not arguments.
   const tokens = cmd.replace(/\s#(?:\s.*)?$/, '').replace(/\[[^\]]*\](?:\.\.\.)?/g, ' ').split(/\s+/).filter(Boolean)
   const form = formOf(tokens)
