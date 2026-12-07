@@ -36,6 +36,12 @@ test("path click copies the exact path; Copied shows, is announced, then hides",
   await expect(link).toBeFocused();
   await page.clock.runFor(1500);
   await expect(tip(page)).toBeHidden();
+  await clear(page);
+  await link.click();
+  await expect.poll(() => clip(page)).toBe(PATH);
+  await expect(tip(page)).toBeVisible();
+  await expect(tip(page)).toHaveText("Copied");
+  await expect(live(page)).toHaveCount(1);
 });
 
 test("keyboard: focus ring shows, Enter and Space copy", async ({ fake, page, isMobile }) => {

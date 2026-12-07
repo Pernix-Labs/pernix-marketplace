@@ -22,12 +22,16 @@ class El {
 const body: El[] = [];
 let writes: string[] = [];
 let fail = false;
+let hold: Promise<void> | null = null;
 const writeText = async (t: string) => {
+  const h = hold;
+  hold = null;
+  if (h) await h;
   if (fail) throw new Error("denied");
   writes.push(t);
 };
-const anchor = (top: number) =>
-  ({ getBoundingClientRect: () => ({ top, bottom: top + 20, left: 100, width: 40 }) }) as never;
+const anchor = (top: number, left = 100) =>
+  ({ getBoundingClientRect: () => ({ top, bottom: top + 20, left, width: 40 }) }) as never;
 const tip = () => body.find((e) => e.className === "px-tip") as El;
 const live = () => body.find((e) => e.attrs.role === "status") as El;
 
@@ -38,6 +42,7 @@ beforeAll(() => {
     body: { append: (...e: El[]) => body.push(...e) },
   });
   vi.stubGlobal("navigator", { clipboard: { writeText } });
+  vi.stubGlobal("innerWidth", 1000);
 });
 afterAll(() => {
   vi.useRealTimers();
@@ -55,6 +60,7 @@ test("copies the exact text, shows Copied above the anchor and in a polite live 
   expect(tip().cls.has("px-tip--on")).toBe(true);
   expect(tip().style).toEqual({ top: "170px", left: "120px" });
   expect(live().attrs["aria-live"]).toBe("polite");
+  vi.advanceTimersByTime(0);
   expect(live().textContent).toBe("Copied");
 });
 
@@ -67,6 +73,7 @@ test("a rejected clipboard write shows Copy failed", async () => {
   fail = true;
   await copyWithTip(anchor(200), "x");
   expect(tip().textContent).toBe(COPY_FAILED);
+  vi.advanceTimersByTime(0);
   expect(live().textContent).toBe("Copy failed");
 });
 
@@ -80,6 +87,40 @@ test("a repeat restarts the one tip instead of stacking, and it hides 1.5 s afte
   vi.advanceTimersByTime(500);
   expect(tip().cls.has("px-tip--on")).toBe(false);
   expect(live().textContent).toBe("");
+});
+
+test("a repeat clears the live region, then sets it on the next tick so it is announced again", async () => {
+  await copyWithTip(anchor(200), "x");
+  vi.advanceTimersByTime(0);
+  expect(live().textContent).toBe(COPIED);
+  await copyWithTip(anchor(200), "x");
+  expect(live().textContent).toBe("");
+  vi.advanceTimersByTime(0);
+  expect(live().textContent).toBe(COPIED);
+});
+
+test("an older write that resolves last does not overwrite the newer result", async () => {
+  let release = () => {};
+  hold = new Promise<void>((r) => {
+    release = r;
+  });
+  const older = copyWithTip(anchor(200), "old");
+  fail = true;
+  await copyWithTip(anchor(200), "new");
+  expect(tip().textContent).toBe(COPY_FAILED);
+  fail = false;
+  release();
+  await older;
+  expect(tip().textContent).toBe(COPY_FAILED);
+  vi.advanceTimersByTime(0);
+  expect(live().textContent).toBe(COPY_FAILED);
+});
+
+test("the tip centre is clamped inside the viewport", async () => {
+  await copyWithTip(anchor(200, -20), "x");
+  expect(tip().style.left).toBe("34px");
+  await copyWithTip(anchor(200, 980), "x");
+  expect(tip().style.left).toBe("966px");
 });
 
 test("reduced motion: the tip has no fade", () => {

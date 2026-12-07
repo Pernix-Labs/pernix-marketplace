@@ -19,8 +19,9 @@ export const VerdictChip = ({ v }: { v: Verdict | null }) =>
 const tone = (c: CaseResult) =>
   c.waiver ? "waived" : typeof c.outcome === "object" ? "fail" : c.outcome;
 
-/** R2.2 / design Q2: a case string with a `/` is a path. */
-const caseText = (s: string) => (s.includes("/") ? <PathLink path={s} /> : s);
+/** R2.2 / design Q2: a case string with a `/` and no whitespace is a path. */
+export const isCasePath = (s: string) => /^\S*\/\S*$/.test(s);
+const caseText = (s: string) => (isCasePath(s) ? <PathLink path={s} /> : s);
 
 /** 06 run table; `stacked` = mobile rows (case + result first). */
 export function RunTable({ cases, stacked }: { cases: CaseResult[]; stacked: boolean }) {
