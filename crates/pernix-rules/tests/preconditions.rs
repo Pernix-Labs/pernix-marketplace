@@ -660,7 +660,7 @@ fn t9_code_review_forward() {
     i.review.rounds.last_mut().unwrap().report = None;
     expect_pre(
         &mut i,
-        &rv(),
+        &as_(),
         mv(to),
         &b,
         RowId::T9,
@@ -671,7 +671,7 @@ fn t9_code_review_forward() {
     changes_requested(&mut i);
     expect_pre(
         &mut i,
-        &rv(),
+        &as_(),
         mv(to),
         &b,
         RowId::T9,
@@ -682,7 +682,7 @@ fn t9_code_review_forward() {
     unapprove(&mut i, DocKind::Requirements);
     expect_pre(
         &mut i,
-        &rv(),
+        &as_(),
         mv(to),
         &b,
         RowId::T9,
@@ -691,10 +691,22 @@ fn t9_code_review_forward() {
             doc: DocKind::Requirements,
         },
     );
+    // R4-7: the passed round must cover the current head.
+    let mut i = one(Status::CodeReview);
+    i.head = Some(sha(3));
+    expect_pre(
+        &mut i,
+        &as_(),
+        mv(to),
+        &b,
+        RowId::T9,
+        Pre::ReviewOnHead,
+        PreFailure::ReviewNotOnHead,
+    );
     // Entering QA starts at phase `cases`.
     let mut i = one(Status::CodeReview);
     i.qa.phase = QaPhase::Execution;
-    apply(&mut i, cmd("k1", mv(to)), &rv(), &ctx(&b)).unwrap();
+    apply(&mut i, cmd("k1", mv(to)), &as_(), &ctx(&b)).unwrap();
     assert_eq!(i.qa.phase, QaPhase::Cases);
 }
 
@@ -715,7 +727,7 @@ fn t9_to_done_under_partial_skips_needs_t15_facts() {
     });
     expect_pre(
         &mut i,
-        &rv(),
+        &as_(),
         mv(Status::Done),
         &b,
         RowId::T9,
@@ -726,7 +738,7 @@ fn t9_to_done_under_partial_skips_needs_t15_facts() {
     i.assignments[0].worktree_fate = Some(WorktreeFate::Removed);
     expect_pre(
         &mut i,
-        &rv(),
+        &as_(),
         mv(Status::Done),
         &b,
         RowId::T9,
@@ -738,7 +750,7 @@ fn t9_to_done_under_partial_skips_needs_t15_facts() {
         reason: EndReason::Done,
         cause: None,
     });
-    apply(&mut i, cmd("k1", mv(Status::Done)), &rv(), &ctx(&b)).unwrap();
+    apply(&mut i, cmd("k1", mv(Status::Done)), &as_(), &ctx(&b)).unwrap();
     assert_eq!(i.outcome, Some(Outcome::Report));
 }
 
@@ -1242,7 +1254,7 @@ fn round_cap_hold_survives_back_to_planned() {
     i.qa.held_since = Some(Millis(1));
     expect_pre(
         &mut i,
-        &rv(),
+        &as_(),
         mv(Status::Qa),
         &b,
         RowId::T9,
@@ -1252,7 +1264,7 @@ fn round_cap_hold_survives_back_to_planned() {
     apply(&mut i, cmd("r1", ov()), &fm(), &ctx(&b)).unwrap();
     assert_eq!(i.status, Status::CodeReview);
     assert_eq!((i.qa.overrides, i.qa.held_since), (1, None));
-    apply(&mut i, cmd("r2", mv(Status::Qa)), &rv(), &ctx(&b)).unwrap();
+    apply(&mut i, cmd("r2", mv(Status::Qa)), &as_(), &ctx(&b)).unwrap();
 }
 
 #[test]
@@ -1346,7 +1358,7 @@ fn required_docs_per_type_and_qa() {
             Status::CodeReview,
             Status::CodeReview,
         ),
-        (Status::CodeReview, RowId::T9, rv(), Status::Qa, Status::Pr),
+        (Status::CodeReview, RowId::T9, as_(), Status::Qa, Status::Pr),
     ] {
         let mut t = one(from);
         unapprove(&mut t, DocKind::TestCases);

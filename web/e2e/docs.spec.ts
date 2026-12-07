@@ -203,7 +203,13 @@ test("Docs tab, post and report html byte-identical to the served html", async (
     await page.goto(path);
     const md = page.locator(sel, { hasText: "qb" });
     await expect(md).toHaveCount(1);
-    expect(await md.evaluate((e) => e.innerHTML), path).toBe(served);
+    // MarkdownHtml wraps each table in a scroll region after render: unwrap it to compare the html.
+    const html = await md.evaluate((e) => {
+      const c = e.cloneNode(true) as Element;
+      for (const w of c.querySelectorAll(".px-md__table")) w.replaceWith(...w.childNodes);
+      return c.innerHTML;
+    });
+    expect(html, path).toBe(served);
   }
 });
 

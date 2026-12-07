@@ -191,6 +191,3 @@
   max-height: 160px;
   border-radius: var(--r-md);
 }
-.px-post .px-md pre {
-  overflow-x: auto;
-}

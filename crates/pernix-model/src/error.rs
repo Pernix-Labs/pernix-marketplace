@@ -92,7 +92,7 @@ pub enum RuleError {
     NoOpenAssignment {
         action: Action,
     },
-    /// CI result for a head other than the item's (R11.2).
+    /// CI result or review verdict for a head other than the item's or the round's (R11.2, R4-7).
     StaleHead {
         head: GitSha,
     },
@@ -156,6 +156,8 @@ pub enum RuleError {
     DocNotAllowed {
         doc: DocKind,
     },
+    /// A review verdict without the head it was recorded for (R4-7).
+    HeadRequired,
 }
 
 impl From<TextError> for RuleError {
@@ -244,7 +246,7 @@ impl fmt::Display for RuleError {
             Self::NoOpenAssignment { action } => {
                 write!(f, "{action:?} needs an open assignment")
             }
-            Self::StaleHead { head } => write!(f, "CI result for {head} is for a stale head"),
+            Self::StaleHead { head } => write!(f, "{head} is a stale head"),
             Self::CleanupRecorded => f.write_str("worktree cleanup is already recorded"),
             Self::FatesMismatch { expected, got } => {
                 write!(f, "cleanup needs {expected} worktree fates, got {got}")
@@ -280,6 +282,7 @@ impl fmt::Display for RuleError {
                 f.write_str("this item has no test cases (QA skipped or not needed)")
             }
             Self::DocNotAllowed { doc } => write!(f, "{doc:?} does not apply to this item type"),
+            Self::HeadRequired => f.write_str("a review verdict needs the head it reviewed"),
         }
     }
 }
@@ -498,10 +501,12 @@ pub enum Pre {
     SpikeAccepted,
     /// Spike: a follow-up relates to it, or acceptance gave a no-follow-up reason.
     FollowUp,
+    /// Code Review: the last round passed on the current head (T9, R4-7).
+    ReviewOnHead,
 }
 
 impl Pre {
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 42] = [
         Self::TitleValid,
         Self::DescriptionSet,
         Self::AgentSet,
@@ -543,6 +548,7 @@ impl Pre {
         Self::SpikeReport,
         Self::SpikeAccepted,
         Self::FollowUp,
+        Self::ReviewOnHead,
     ];
 }
 
@@ -638,6 +644,7 @@ pub enum PreFailure {
     SpikeReportMissing,
     SpikeNotAccepted,
     FollowUpMissing,
+    ReviewNotOnHead,
 }
 
 /// Every precondition of `row` with pass/fail (R5.7): passed = `checked` minus `failed`.

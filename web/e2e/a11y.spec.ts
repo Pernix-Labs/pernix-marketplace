@@ -697,15 +697,21 @@ test.describe("docs, reports and annotation", () => {
     await tabTo(page, gutter);
     await page.keyboard.press("Enter");
     await expect(gutter).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator(".px-selbar")).toContainText("Line 3");
+    await expect(page.getByRole("button", { name: /^Add note on / })).toHaveAccessibleName(
+      `Add note on line 3`,
+    );
     await page.keyboard.press("Shift+ArrowDown");
-    await expect(page.locator(".px-selbar")).toContainText("Lines 3–4");
+    await expect(page.getByRole("button", { name: /^Add note on / })).toHaveAccessibleName(
+      `Add note on lines 3–4`,
+    );
     await expect(page.getByRole("button", { name: "Line 4", exact: true })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     await page.keyboard.press("Shift+ArrowDown");
-    await expect(page.locator(".px-selbar")).toContainText("Lines 3–8");
+    await expect(page.getByRole("button", { name: /^Add note on / })).toHaveAccessibleName(
+      `Add note on lines 3–8`,
+    );
     await page.keyboard.press("Enter");
     const note = page.getByRole("textbox", { name: "Note" });
     await tabTo(page, note);

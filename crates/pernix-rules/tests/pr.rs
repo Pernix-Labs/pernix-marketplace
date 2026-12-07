@@ -750,3 +750,29 @@ fn every_merge_input_clears_refusal() {
         assert_eq!(it.pr.as_ref().unwrap().merge_refused, None, "{k:?}");
     }
 }
+
+/// R4-11: entering PR keeps the linked PR's CI when its head is the item head; a new head
+/// resets it.
+#[test]
+fn move_to_pr_keeps_ci_on_unchanged_head() {
+    let mut it = fixture(ItemType::Task, Status::Qa);
+    let mut pr = pr_item().pr.unwrap();
+    (pr.ci, pr.verdict, pr.verdict_at) = (Ci::Green, PrVerdict::Pending, None);
+    it.pr = Some(pr);
+    let b = VecBoard::of(&[&it]);
+    let to_pr = || mv(Status::Pr);
+    let mut same = it.clone();
+    run(&mut same, 1, to_pr(), &as_(), &b).unwrap();
+    let pr = same.pr.as_ref().unwrap();
+    assert_eq!(
+        (same.status, pr.ci, pr.ci_at),
+        (Status::Pr, Ci::Green, Millis(60))
+    );
+
+    let mut moved = it;
+    moved.head = Some(sha(3));
+    moved.qa.runs.last_mut().unwrap().head = sha(3);
+    run(&mut moved, 1, to_pr(), &as_(), &b).unwrap();
+    let pr = moved.pr.as_ref().unwrap();
+    assert_eq!((pr.head, pr.ci), (sha(3), Ci::Pending));
+}

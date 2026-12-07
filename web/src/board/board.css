@@ -3,6 +3,18 @@
   .px-shell > main:has(> .px-board) {
     display: flex;
     flex-direction: column;
+    min-height: 0;
+  }
+  .px-shell:has(.px-board__cols) {
+    height: 100vh;
+  }
+  .px-board {
+    min-height: 0;
+  }
+  /* A short viewport or high zoom scrolls the page instead of squashing the columns. */
+  .px-board__cols {
+    flex: 1;
+    min-height: 240px;
   }
 }
 .px-board {
@@ -108,7 +120,6 @@
 
 .px-board__cols {
   display: flex;
-  align-items: flex-start;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-4) var(--space-4);
   overflow-x: auto;
@@ -119,7 +130,6 @@
   flex-direction: column;
   gap: var(--space-2);
   width: 272px;
-  max-height: calc(100vh - 160px);
   padding: var(--space-2);
   border-radius: var(--r-md);
   background: var(--sunken);
