@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 41468;
+export const ENTRY_BUDGET = 41633;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -39,23 +39,24 @@ export const ROUTE_BUDGET = 53248;
  * P119 P1 task 8 merge of main #82 (confirm.tsx copy, chunk-hash churn, no new imports; coordinator ruling msg_00113c8abbd8, 2026-12-06): entry 41273 -> 41274.
  * P119 P1 merge of main #84 and #86 (P3 merge texts and PR merge card on top of P1 Task/Spike texts; no new imports; foreman ruling msg_8b9808f79e1c, 2026-12-06): entry 41274 -> 41340, /board 41603 -> 41669, /items/:id 64729 -> 64867, /items/:id/threads 70488 -> 70624, /items/:id/threads+compose 75294 -> 75430, /items/:id+stage 69292 -> 69576, /items/:id/docs 67803 -> 67935, /items/:id/reports 67197 -> 67331, /items/:id/attachments/:at 74519 -> 74654, /items/:id/attachments/:at+note 79529 -> 79661, /items/new 65779 -> 65850, /items/:id/edit 65779 -> 65850, /needs-you 47569 -> 47638, /project 54275 -> 54330, /system 52551 -> 52612, /items/:id/assignments 68029 -> 68128.
  * P119 P2 task 12 (Test cases label, doc lists and pips, test-cases rule and pre texts, Task Auto Approve, QA rows by case id; no new imports; foreman ruling msg_8b9808f79e1c, 2026-12-06): entry 41340 -> 41468, /board 41669 -> 41799, /items/:id 64867 -> 65025, /items/:id/threads 70624 -> 70779, /items/:id/threads+compose 75430 -> 75583, /items/:id+stage 69576 -> 69929, /items/:id/docs 67935 -> 68191, /items/:id/reports 67331 -> 67588, /items/:id/attachments/:at 74654 -> 74899, /items/:id/attachments/:at+note 79661 -> 79904, /items/new 65850 -> 66193, /items/:id/edit 65850 -> 66193, /needs-you 47638 -> 47768, /project 54330 -> 54473, /system 52612 -> 52745, /items/:id/assignments 68128 -> 68289.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog) (router.ts history state, Dialog lg size and focus fallback, Overlay and BottomSheet, ui.css; foreman pre-approved entry raise msg_8f4c8a215b92): entry 41468 -> 41633, /board 41799 -> 41962, /items/:id 65061 -> 65233, /items/:id/threads 70816 -> 70985, /items/:id/threads+compose 75620 -> 75788, /items/:id+stage 69996 -> 70156, /items/:id/docs 68257 -> 68772, /items/:id/reports 67645 -> 67813, /items/:id/attachments/:at 74952 -> 75115, /items/:id/attachments/:at+note 79963 -> 80120, /items/new 66197 -> 66343, /items/:id/edit 66197 -> 66343, /needs-you 47768 -> 47929, /project 54473 -> 54626, /system 52748 -> 52902, /items/:id/assignments 68329 -> 68501.
  */
 export const ROUTE_CAPS = {
-  "/board": 41799,
-  "/items/:id": 65061,
-  "/items/new": 66197,
-  "/items/:id/edit": 66197,
-  "/items/:id/threads": 70816,
-  "/items/:id/threads+compose": 75620,
-  "/items/:id+stage": 69996,
-  "/items/:id/docs": 68257,
-  "/items/:id/reports": 67645,
-  "/items/:id/attachments/:at": 74952,
-  "/items/:id/attachments/:at+note": 79963,
-  "/needs-you": 47768,
-  "/project": 54473,
-  "/system": 52748,
-  "/items/:id/assignments": 68329,
+  "/board": 41962,
+  "/items/:id": 65233,
+  "/items/new": 66343,
+  "/items/:id/edit": 66343,
+  "/items/:id/threads": 70985,
+  "/items/:id/threads+compose": 75788,
+  "/items/:id+stage": 70156,
+  "/items/:id/docs": 68772,
+  "/items/:id/reports": 67813,
+  "/items/:id/attachments/:at": 75115,
+  "/items/:id/attachments/:at+note": 80120,
+  "/needs-you": 47929,
+  "/project": 54626,
+  "/system": 52902,
+  "/items/:id/assignments": 68501,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -76,12 +77,13 @@ export const ROUTE_CAPS = {
 // P119 P1 task 8 merge of main #81 (chunk-hash churn, no new imports; coordinator ruling msg_da9c5c6f73eb O1, 2026-12-06): FormPage.tsx 24494 -> 24506, AttachmentsCard.tsx 3446 -> 3448, NeedsPage.tsx 6290 -> 6296.
 // P119 P1 merge of main #84 and #86 (foreman ruling msg_8b9808f79e1c, 2026-12-06): FormPage.tsx 24506 -> 24510, ItemPage.tsx 20308 -> 20378, NeedsPage.tsx 6296 -> 6298.
 export const CAPS = {
+  // docs/specs/2026-12-06-p110-web-ui P3 (docs dialog) (router.ts history state, Dialog lg size and focus fallback, Overlay and BottomSheet, ui.css; foreman pre-approved entry raise msg_8f4c8a215b92): ItemPage.tsx 20437 -> 20448.
   // P119 P2 task 12 (foreman ruling msg_8b9808f79e1c, no new imports): FormPage.tsx 24510 -> 24725, ItemPage.tsx 20378 -> 20400, MoveTo.tsx 6533 -> 6631, dialogs.tsx 3901 -> 3995, AttachmentsCard.tsx 3448 -> 3453, stages.tsx 4718 -> 4904, approvals.tsx 3284 -> 3298, NeedsPage.tsx 6298 -> 6300, ProjectPage.tsx 13004 -> 13005.
   // P119 P2 task 14 (foreman ruling msg_8b9808f79e1c, no new imports; Docs tab and test cases hidden on a Task without QA, unknown-default form fix, Approvals trigger wraps at 320 px): ItemPage.tsx 20400 -> 20432, MoveTo.tsx 6631 -> 6635, dialogs.tsx 3995 -> 3998, stages.tsx 4904 -> 4922, approvals.tsx 3298 -> 3299; routes /items/:id 65025 -> 65045, /items/:id/threads 70779 -> 70799, /items/:id/threads+compose 75583 -> 75603, /items/:id+stage 69929 -> 69967, /items/:id/docs 68191 -> 68229, /items/:id/reports 67588 -> 67617, /items/:id/attachments/:at 74899 -> 74936, /items/:id/attachments/:at+note 79904 -> 79945, /items/:id/assignments 68289 -> 68316.
   // P119 P2 independent-review fixes (foreman ruling msg_8b9808f79e1c, no new imports; Docs tab with no kinds, legacy QA as rules legacy_qa, chunk-hash churn): FormPage.tsx 24725 -> 24731, ItemPage.tsx 20432 -> 20437, MoveTo.tsx 6635 -> 6640, move/dialogs.tsx 3998 -> 4003, AttachmentsCard.tsx 3453 -> 3454, stages.tsx 4922 -> 4935, approvals.tsx 3299 -> 3303, project/dialogs.tsx 3511 -> 3512; routes /items/:id 65045 -> 65061, /items/:id/threads 70799 -> 70816, /items/:id/threads+compose 75603 -> 75620, /items/:id+stage 69967 -> 69996, /items/:id/docs 68229 -> 68257, /items/:id/reports 67617 -> 67645, /items/:id/attachments/:at 74936 -> 74952, /items/:id/attachments/:at+note 79945 -> 79963, /items/new 66193 -> 66197, /items/:id/edit 66193 -> 66197, /system 52745 -> 52748, /items/:id/assignments 68316 -> 68329.
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   "src/form/FormPage.tsx": 24731,
-  "src/item/ItemPage.tsx": 20437,
+  "src/item/ItemPage.tsx": 20448,
   "src/move/MoveTo.tsx": 6640,
   "src/move/dialogs.tsx": 4003,
   "src/threads/ThreadsTab.tsx": 11853,
