@@ -592,7 +592,11 @@ async function tabClicks(page: Page, fake: Fake, tab: string, chunk: RegExp, sho
   await expect(page.locator("main h1")).toHaveText("Spec fixture");
   const nav = page.getByRole("navigation", { name: "Item" });
   const link = nav.getByRole("link", { name: new RegExp(`^${tab}`) });
-  const overview = nav.getByRole("link", { name: "Overview" });
+  // Docs opens in a modal dialog over the item page (#99): its Close button, not the nav, leaves it.
+  const overview =
+    tab === "Docs"
+      ? page.getByRole("dialog").getByRole("button", { name: "Close" })
+      : nav.getByRole("link", { name: "Overview" });
   const warm = page.waitForResponse((r) => chunk.test(new URL(r.url()).pathname));
   await link.hover();
   await warm;
