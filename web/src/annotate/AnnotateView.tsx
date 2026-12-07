@@ -16,15 +16,16 @@ import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { Toast, ToastHost } from "../ui/Toast";
+import { Who } from "../ui/Who";
 import { type Doc, parseDoc, type Unit } from "./blocks";
 import type { EditorProps } from "./NoteEditor";
 import { asks, cardId, editing, Notes, useDeletes } from "./NotesPanel";
 import { useNotes } from "./notes";
 import { drafts, RequestBar } from "./RequestBar";
 import { snap } from "./range";
-import { gutterKey, SelectionBar, useSelection } from "./Selection";
+import { AddPlus, gutterKey, useSelection } from "./Selection";
 import {
-  addedText,
+  ADDED_BY,
   CLOSE,
   DOWNLOAD,
   EDITOR_FAILED,
@@ -261,9 +262,6 @@ export function AnnotateView(props: PartProps) {
       </section>
     );
 
-  const bar = range && (
-    <SelectionBar range={range} mobile={mobile} onAdd={add} prefetch={editor.prefetch} />
-  );
   const spec = typeof a.kind === "object" && "spec-doc" in a.kind ? a.kind["spec-doc"] : null;
   return (
     <section class="px-annotate" aria-label="Annotation">
@@ -277,7 +275,10 @@ export function AnnotateView(props: PartProps) {
           <header class="px-annotate__file">
             <div class="px-annotate__text">
               <h2 class="px-annotate__name">{a.name}</h2>
-              <p class="px-annotate__detail">{addedText(actorText(a.by), bytes(a.size))}</p>
+              <p class="px-annotate__detail">
+                {ADDED_BY} <Who a={a.by} text={actorText} />
+                {` · ${bytes(a.size)}`}
+              </p>
             </div>
             <Link href={base} class={btn}>
               {CLOSE}
@@ -317,10 +318,19 @@ export function AnnotateView(props: PartProps) {
                     html={b.html}
                     class={`px-annotate__block${b.whole && inRange(b) ? " px-annotate__block--on" : hits.length ? " px-annotate__block--note" : ""}`}
                   />
-                  {!mobile && range && range.end >= b.from && range.end <= b.to && bar}
                 </div>
               );
             })}
+            {!ro && (
+              <AddPlus
+                range={range}
+                doc={doc}
+                docRef={docRef}
+                mobile={mobile}
+                onAdd={add}
+                prefetch={editor.prefetch}
+              />
+            )}
           </div>
         ) : body.state === "failed" ? (
           <EmptyState
@@ -339,7 +349,6 @@ export function AnnotateView(props: PartProps) {
             <Skeleton />
           </div>
         )}
-        {mobile && bar}
         <aside class="px-annotate__notes" aria-label="Notes">
           {ed &&
             (mod && mod !== "failed" ? (

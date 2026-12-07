@@ -79,7 +79,7 @@ A Spike is research that ends in a report: it goes Planned -> In Progress -> Don
 - Do not approve such a doc yourself. Only when the human approved it verbally, record it: `pernix doc approve <id> <doc> --via verbal --quote "<verbatim>"`.
 - `--via auto-approve` is only for a doc in the Auto Approve set, and only the foreman uses it.
 - Never approve, review or QA work you implemented. An independent agent does it.
-- Code Review: run the `pernix-review` skill, then record the result: `pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`.
+- Code Review: run the `pernix-review` skill, then record the result: `pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`, `<sha>` the head you reviewed. A push after you read it refuses the record (`StaleHead`): review the new head.
 - QA records, where `<file>` is a local report and `--case` repeats:
   - `pernix qa run <id> <file> --head <sha> --case <TC<n>=pass|blocked|fail:code|fail:case|fail:env>`
   - `pernix qa waive <id> --run <n> --case <TC<n>> --follow-up <item id> --reason <text>`

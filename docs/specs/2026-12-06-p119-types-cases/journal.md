@@ -1,0 +1,167 @@
+# Journal: 2026-12-06-p119-types-cases
+run: run_45cb1f4cf6ab
+
+- 2026-12-06T09:24:28Z run-created — run_45cb1f4cf6ab
+- 2026-12-06T09:24:28Z supervised — task task_7f45b257d664 dispatch ctx_a2c3267dc84d
+- 2026-12-06T09:24:56Z note — architect ctx_b68e91e657f6 term_946e2ee5-8408-4e3e-8ee3-99f1a8d31ae1 requirements task_a197f0ab124b
+- 2026-12-06T09:30:09Z gate — ask gate_4abd67aea70f on task_a197f0ab124b (status completed): requirements R1-R10, PR split P1-P4, Q1-Q7
+- 2026-12-06T09:38:04Z gate — requirements approve (human via foreman): Q1-Q7 all recommended options, inferred rules accepted; P3+P4 parallel with P1, P2 after P1
+- 2026-12-06T09:38:20Z note — design task_6d7268c361dc dispatched ctx_9f42229273e9 to architect terminal
+- 2026-12-06T09:44:46Z gate — ask gate_276c0f50bf88 on task_6d7268c361dc (status completed): design P1-P4, DQ1-DQ2
+- 2026-12-06T09:45:18Z gate — design approve (via foreman): DQ1 O1 GitHub default squash message, DQ2 O2 Accept button in lazy item route
+- 2026-12-06T09:45:51Z note — dag task task_eae2b591a38b dispatched to architect terminal; placement: one child worktree per PR
+- 2026-12-06T09:49:45Z gate — ask gate_2e869eddf129 on task_eae2b591a38b (status completed): tasks.md 22 tasks P1-P4
+- 2026-12-06T09:50:01Z gate — tasks approve (via foreman); live worker cap raised to 3 by the human's word
+- 2026-12-06T09:50:08Z dag-materialized — 22 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_45cb1f4cf6ab/dag-map.json)
+- 2026-12-06T09:50:34Z note — PR worktrees created from origin/main 00a81b83: p119-p1-types, p119-p3-daemon-merge, p119-p4-templates
+- 2026-12-06T09:50:52Z note — dispatched coord 1 ctx_0bb1020189ed (P1), 15 ctx_d4234cdd571e (P3), 20 ctx_f208bf7c97ee (P4)
+- 2026-12-06T09:54:57Z worker_done — coord 1, sha 14009cfc, P1 model; Field::NeedsQa and ItemView fields added early; ts.rs removal table left to coord 4
+- 2026-12-06T09:54:57Z verify-minted — coord 1 round 1, task task_cf181906e2bc
+- 2026-12-06T09:56:41Z worker_done — coord 15, sha 0ed1cd59, P3 model+rules; store lines.rs and ts.rs goldens left to coord 16
+- 2026-12-06T09:56:41Z verify-minted — coord 15 round 1, task task_433b2c183ddc
+- 2026-12-06T09:57:20Z verdict — coord 1 APPROVE
+- 2026-12-06T09:57:20Z note — coord 4 and 16 must fix ts.rs feature-ts tests: generated_types_additive, refusal_unions_unchanged, dag_command_override_only
+- 2026-12-06T09:59:01Z verdict — coord 15 APPROVE
+- 2026-12-06T09:59:43Z note — coord 20 question: clap alloc debug budget 1500 -> 1600 (O1), test budget only
+- 2026-12-06T10:05:22Z worker_done — coord 20, sha ffdff503, P4 All tasks + --templates; alloc debug budget 1600; section also ends at a level-1 heading
+- 2026-12-06T10:05:22Z verify-minted — coord 20 round 1, task task_4e207d3c7794
+- 2026-12-06T10:07:20Z worker_done — coord 2, sha 5eb75355, P1 rules; dag.rs/start.rs OneOff replaced outside Files
+- 2026-12-06T10:07:20Z verify-minted — coord 2 round 1, task task_4f4741e824e8
+- 2026-12-06T10:09:42Z rework-minted — coord 2 round 1, task task_789b880eb738
+- 2026-12-06T10:11:32Z worker_done — coord 2, sha 5644a1b5, rework 1: create needs_qa H/FM only; Spike refuses Auto Merge
+- 2026-12-06T10:11:32Z verify-minted — coord 2 round 2, task task_843d98480d15
+- 2026-12-06T10:13:35Z note — coord 4 must fix SpecOnly display text (Task also allows Auto Merge)
+- 2026-12-06T10:13:43Z verdict — coord 20 APPROVE
+- 2026-12-06T10:14:00Z rework-minted — coord 2 round 2, task task_da17221b0b32
+- 2026-12-06T10:16:25Z worker_done — coord 2, sha b4b1f503, rework 2: EditType to Spike clears auto_merge; T15 report-only case
+- 2026-12-06T10:16:26Z verify-minted — coord 2 round 3, task task_01c0b6b45455
+- 2026-12-06T10:18:35Z verdict — coord 2 APPROVE
+- 2026-12-06T10:18:35Z note — coord 8 gate: sweep stale One-Off wording in pernix-rules test comments (flags.rs:111,179 preconditions.rs:1292 fields.rs:293)
+- 2026-12-06T10:19:14Z worker_done — coord 21, sha 389eadae, P4 templates incl. test-cases.md; render line --templates
+- 2026-12-06T10:19:14Z verify-minted — coord 21 round 1, task task_7480414ee380
+- 2026-12-06T10:20:49Z verdict — coord 21 APPROVE
+- 2026-12-06T10:21:07Z worker_done — coord 16, sha 0ee4fb09, P3 executor, PROTOCOL 6 api side; cli conn.rs left to coord 17; transient retry fixed 1 min not per-login wait_until
+- 2026-12-06T10:21:07Z verify-minted — coord 16 round 1, task task_0804d5c7bfd5
+- 2026-12-06T10:26:26Z note — coord 6: extra web text files OK; entry budget raise to <=41400 (from 41098) for new type/pre texts, ItemPage group +2.5 KB (O1)
+- 2026-12-06T10:26:47Z verdict — coord 16 APPROVE
+- 2026-12-06T10:26:47Z note — coord 19 must add a no-bound-login refusal test (R8.8); merge retry fixed 60s accepted
+- 2026-12-06T10:28:56Z note — coord 17: extra web files OK, PrCard lazy, CLI prints request line only (no client-side pres)
+- 2026-12-06T10:30:42Z worker_done — coord 6, sha b2d92bd0, P1 web; entry 41273 B; e2e not run; AssignTab Spike text and SpecOnly text left
+- 2026-12-06T10:30:43Z verify-minted — coord 6 round 1, task task_a375749c792f
+- 2026-12-06T10:30:43Z worker_done — coord 3, sha b9ed2301, P1 store; needsQa in KEYS; spike in state.json
+- 2026-12-06T10:30:43Z verify-minted — coord 3 round 1, task task_58b85e5af041
+- 2026-12-06T10:31:25Z note — coord 8 must: run web Playwright e2e, fix AssignTab Spike Move-to-Done text, SpecOnly refusal text (web+model)
+- 2026-12-06T10:31:30Z note — coord 17: alloc debug budget 1600 (same as P4)
+- 2026-12-06T10:33:33Z verdict — coord 6 APPROVE
+- 2026-12-06T10:33:33Z note — coord 6 caps: O1 covers all measured route/group caps (ItemPage +2727 B); coord 8 must add unit tests clicking Details QA radio and Accept button (declare-qa, accept-spike bodies)
+- 2026-12-06T10:34:17Z rework-minted — coord 3 round 1, task task_344f57f7f0b6
+- 2026-12-06T10:34:37Z note — coord 17: entry budget 41163 (+77), ItemPage/stages group and route caps to measured values approved
+- 2026-12-06T10:35:33Z worker_done — coord 17, sha f646654c, P3 CLI+web; check-size.mjs cap edit refused by worker permission check twice; size check red pending ruling
+- 2026-12-06T10:35:33Z verify-minted — coord 17 round 1, task task_a13a28868e23
+- 2026-12-06T10:35:48Z note — ask msg_066f6beef35e: P3 size cap raise blocked by worker permission check
+- 2026-12-06T10:36:08Z note — foreman O1 (msg_066f6beef35e): P3 size caps approved; new worker edits check-size.mjs citing it after coord 17 verify settles; refusal -> stop, tell foreman; on merge take max entry budget
+- 2026-12-06T10:37:27Z worker_done — coord 3, sha cb989d88, rework 1 (amended, unpushed): pub use legacy_one_off; reverted 12 pernix/ files likely task 7's WIP, task 7 warned
+- 2026-12-06T10:37:27Z verify-minted — coord 3 round 2, task task_8da130627c0f
+- 2026-12-06T10:38:21Z note — coord 7: commit with 4 CLI-form manual tests red until coord 5 (coord 8 gate must be green); foreman manual cap asked msg_b24316cde4f2
+- 2026-12-06T10:38:35Z note — foreman: foreman manual cap 26000 B (msg_b24316cde4f2); each PR merge keeps largest emit < 26000, recheck after each merge
+- 2026-12-06T10:40:07Z worker_done — coord 7, sha fadb9db4, P1 manuals; 6 CLI-form manual tests red until coord 5 (accepted per Q1 b); foreman cap 26000
+- 2026-12-06T10:40:07Z verify-minted — coord 7 round 1, task task_4ae8a61669ba
+- 2026-12-06T10:41:31Z verdict — coord 3 APPROVE
+- 2026-12-06T10:41:48Z verdict — coord 7 APPROVE
+- 2026-12-06T10:43:02Z rework-minted — coord 17 round 1, task task_e3e9f860d822
+- 2026-12-06T10:51:07Z worker_done — coord 17, sha 0f933cd6, rework: transport test 6, caps per msg_066f6beef35e, CLI fixed line (response has no merge pres)
+- 2026-12-06T10:51:07Z verify-minted — coord 17 round 2, task task_3e6bc81b1809
+- 2026-12-06T10:54:22Z worker_done — coord 4, sha 61154ebf, P1 engine+api, PROTOCOL 6 api side, ts.rs goldens fixed, SpecOnly text
+- 2026-12-06T10:54:22Z verify-minted — coord 4 round 1, task task_64fd69359521
+- 2026-12-06T10:57:09Z verdict — coord 17 APPROVE
+- 2026-12-06T10:57:09Z note — coord 19 must update web/e2e/fake/server.ts for request-merge and run e2e
+- 2026-12-06T10:58:12Z verdict — coord 4 APPROVE
+- 2026-12-06T10:59:19Z worker_done — coord 22, sha 54234afd, P4 gate green; origin/main 00a81b83 already ancestor
+- 2026-12-06T10:59:19Z verify-minted — coord 22 round 1, task task_d16efc94be97
+- 2026-12-06T11:02:58Z worker_done — coord 18, sha b59676cb, P3 guard, manuals, store.md; trimmed foreman text to 25000 cap
+- 2026-12-06T11:02:59Z verify-minted — coord 18 round 1, task task_865e4e591911
+- 2026-12-06T11:03:03Z note — coord 19 or closeout: docs/architecture merge-executor note (design P3) missing
+- 2026-12-06T11:04:53Z verdict — coord 18 APPROVE
+- 2026-12-06T11:10:44Z note — coord 19: no-bound-login refusal test skipped (unreachable branch), non-GitHub remote covered
+- 2026-12-06T11:16:48Z worker_done — coord 5, sha 34e5ec46, P1 CLI, PROTOCOL 6; daemon test support touched; alloc 1600
+- 2026-12-06T11:16:49Z verify-minted — coord 5 round 1, task task_1edefb423a5b
+- 2026-12-06T11:24:42Z verdict — coord 5 APPROVE
+- 2026-12-06T11:24:42Z note — coord 5 approved on its own code; manual reds (SKILL.src.md:46 elided create form, spike accept role-table guard regex) routed to coord 8
+- 2026-12-06T11:29:22Z verdict — coord 22 APPROVE
+- 2026-12-06T11:30:34Z note — P4 independent review: no blockers; rework for fenced All tasks end, case-insensitive heading, template validate test
+- 2026-12-06T11:37:21Z note — origin/main moved to 40da3c33 (#81); P4 merge+regate dispatched; coord 8 and 19 told
+- 2026-12-06T12:05:53Z note — P4 PR #83 opened at 3148597b; waiting for Build
+- 2026-12-06T12:11:11Z worker_done — coord 19, sha 0446be63, P3 gate: merge tests, fake server, ci-recorder doc, merged origin/main 40da3c33
+- 2026-12-06T12:11:11Z verify-minted — coord 19 round 1, task task_0c93f4a37ae3
+- 2026-12-06T12:16:57Z note — coord 8: post-merge cap raises <=12 B each (FormPage, AttachmentsCard, NeedsPage, 9 routes) approved; entry 41273 unchanged
+- 2026-12-06T12:28:05Z rework-minted — coord 19 round 1, task task_0d8b5e6a5631
+- 2026-12-06T12:29:22Z worker_done — coord 19, sha 3be677f9, rework: restored main cap-log lines (comment only)
+- 2026-12-06T12:29:22Z verify-minted — coord 19 round 2, task task_5372adba8d4e
+- 2026-12-06T12:40:18Z gate — ask gate_062f3c65d7ed on task_3a961f7476db (status completed): P4 PR #83 verdict, Build 47647337760 green
+- 2026-12-06T12:41:05Z note — P4 PR #83 merged as ec825bcf (foreman verdict; PR verdicts in this repo are the foreman's, D5 is product-only)
+- 2026-12-06T12:46:26Z verdict — coord 19 APPROVE
+- 2026-12-06T13:06:07Z note — P3 independent review: no unsafe merge path; rework for guard -c/--git-dir bypass, re-note merges on default flip and on merge, stale-verdict test; accepted: mid-flight revoke race, transient panic refusal
+- 2026-12-06T13:13:22Z note — P3 review rework 4453a47c; P3 PR #84 opened, Build 47653696371
+- 2026-12-06T13:19:18Z worker_done — coord 8, sha e4d5535b, P1 gate green on merged ec825bcf; STAGES_HELPER stale text left
+- 2026-12-06T13:19:18Z verify-minted — coord 8 round 1, task task_488325af105b
+- 2026-12-06T13:33:29Z rework-minted — coord 8 round 1, task task_4316bda3ebe8
+- 2026-12-06T13:35:17Z worker_done — coord 8, sha 8bef20d6, rework: STAGES_HELPER Spike wording
+- 2026-12-06T13:35:18Z verify-minted — coord 8 round 2, task task_e94a4fd246cf
+- 2026-12-06T13:35:59Z rework-minted — coord 8 round 2, task task_99e060d54adb
+- 2026-12-06T13:36:18Z note — origin/main moved to 357e5582 (#82); P1 rework (coord 8, reject 2) and P3 merge workers dispatched
+- 2026-12-06T13:38:19Z note — P1 independent review: no blocker in legacy/actor/start paths; review rework queued after coord 8 merge rework (all-skipped Spec, DeclareQa lock after QA ran, Accept only in-progress, T16 clears acceptance, NeedsQa lock, Spike refuses branch/push/PR); accepted: any related item counts as follow-up, rare edit-form combo
+- 2026-12-06T13:56:04Z note — FOREMAN hold for v0.0.7 perf gate: no new dispatch, running workers told to pause builds; reply quiet when idle, wait for resume
+- 2026-12-06T14:03:12Z note — quiet sent to foreman; both workers paused
+- 2026-12-06T14:55:55Z note — FOREMAN resume: perf gate done; workers resumed
+- 2026-12-06T14:56:57Z note — origin/main moved to 0800440d (#85 v0.0.7 version bump); P3 light merge worker; P1 rework told
+- 2026-12-06T15:00:07Z note — coord 8 rework: entry budget 41273 -> 41274 (merge churn from main #82) approved
+- 2026-12-06T15:03:31Z note — coord 8 rework 2 done (4d3e6364, main 0800440d merged); P1 review fixes dispatched before coord 8 verify so one verify covers both
+- 2026-12-06T15:29:32Z worker_done — coord 8, sha 78752bbd, rework 2 + review fixes; main 0800440d merged
+- 2026-12-06T15:29:32Z verify-minted — coord 8 round 3, task task_8199a7854c41
+- 2026-12-06T15:32:53Z gate — ask gate_d9e1d6a97782 on task_c1032c656e80 (status completed): P3 PR #84 verdict, Build 47664016131 green at 2813f4ea
+- 2026-12-06T15:33:36Z note — origin/main moved to 9f73e570 (#86); P3 merge worker dispatched; foreman told to hold #84
+- 2026-12-06T15:33:55Z note — P3 PR #84 merged as 1146df56 by foreman; P3 #86 merge worker stopped (moot); task 8 verifier told main ancestry is out of scope
+- 2026-12-06T15:46:27Z verdict — coord 8 APPROVE
+- 2026-12-06T15:46:31Z note — coord 8 approved at 78752bbd; P1 merge of origin/main 1146df56 (P3+#86, PROTOCOL 7) dispatched
+- 2026-12-06T15:53:02Z note — foreman msg_8b9808f79e1c: merged cap raises O1; measured, no-new-import size raises pre-approved for rest of P119 (log only)
+- 2026-12-06T16:15:18Z note — P1 PR #87 opened at 397b866b, Build 47671858242; P2 worktree cut from P1 397b866b; coord 9 dispatched ctx_0dbbbb9452db
+- 2026-12-06T16:29:58Z worker_done — coord 9, sha b15416ed, P2 model+rules; leftovers routed to coord 10
+- 2026-12-06T16:29:58Z verify-minted — coord 9 round 1, task task_29d97e0d708e
+- 2026-12-06T16:30:02Z note — coord 10 extra scope: Task docs at create + Auto Approve default (R3.6), migrate.rs DocKind zip bug, R5.8 case author = test-cases doc uploader(s)
+- 2026-12-06T16:33:08Z verdict — coord 9 APPROVE
+- 2026-12-06T16:33:08Z note — coord 9 verifier REJECT only on ts.rs goldens, which tasks.md assigns to coord 10 (Files + verify line); coordinator approved coord 9 and routed ts.rs to coord 10
+- 2026-12-06T16:37:50Z note — coord 12 extra web files approved (labels.ts, DocPips.tsx, AttachmentsCard.tsx, e2e fixtures); handoff note written
+- 2026-12-06T16:38:39Z worker_done — coord 13, sha 572044f5, P2 manuals
+- 2026-12-06T16:38:40Z verify-minted — coord 13 round 1, task task_4493b4183ad9
+- 2026-12-06T16:39:19Z note — P1 #87 Build 47671858242: windows cargo failed events.rs ring_overflow_and_stalled_subscriber (timing); asked foreman msg_53137713cccd (rerun)
+- 2026-12-06T16:40:30Z verdict — coord 13 APPROVE
+- 2026-12-06T16:40:30Z note — coord 14 nit: coordinator Closeout 7 'A's case-author terminal on a Spec' -> 'the case-author terminal (<ca_handle>)'
+- 2026-12-06T16:45:58Z worker_done — coord 12, sha 3dc5f993, P2 web; entry 41468 (+128, pre-approved); needs coord 10 BoardEntry.ts; e2e not run
+- 2026-12-06T16:45:58Z verify-minted — coord 12 round 1, task task_d2d0dc99ecc5
+- 2026-12-06T16:45:58Z note — coord 12 verify held until coord 10 commits BoardEntry.ts; coord 14 must run web e2e
+- 2026-12-06T16:50:49Z note — coord 10: Spec writes test-cases doc entry only when non-default (O1, lossless, keeps legacy bytes stable); deviation from design P2 Store
+- 2026-12-06T17:02:19Z worker_done — coord 10, sha 84fe0596, P2 store+engine, PROTOCOL 8 api; O1 storage; cli conn.rs left to coord 11
+- 2026-12-06T17:02:19Z verify-minted — coord 10 round 1, task task_1fbec969d272
+- 2026-12-06T17:04:21Z verdict — coord 12 APPROVE
+- 2026-12-06T17:04:21Z note — coord 14 extra: web/src/docs/model.ts:256 kindsOf hide Test cases tab on a Task with needsQa false (R3.5)
+- 2026-12-06T17:07:11Z verdict — coord 10 APPROVE
+- 2026-12-06T17:11:54Z gate — ask gate_727937fc77f8 on task_c50c982b8c6b (status completed): P1 PR #87 verdict, Build 47671858242 green (attempt 2)
+- 2026-12-06T17:12:36Z note — P1 PR #87 merged as 62905afb (squash); P2 already running from P1 branch, coord 14 merges origin/main
+- 2026-12-06T17:37:06Z worker_done — coord 11, sha 2bcd6596, P2 CLI, PROTOCOL 8, QaCasePath removed; daemon tests commands.rs/reviews.rs left to coord 14
+- 2026-12-06T17:37:06Z verify-minted — coord 11 round 1, task task_0b9712827e85
+- 2026-12-06T17:37:10Z note — coord 14 extra: fix pernix-daemon tests commands.rs:748 (UploadDoc cases) and reviews.rs (Task fixtures approve test-cases; remove/port case-review tests); docs/model.ts kindsOf; coordinator Closeout 7 ca_handle wording
+- 2026-12-06T17:43:21Z verdict — coord 11 APPROVE
+- 2026-12-06T17:43:38Z note — coord 11 approved; coord 14 dispatched ctx_dd8ff34285d2 with merge of origin/main 62905afb + routed fixes
+- 2026-12-06T18:36:04Z worker_done — coord 14, sha 85c972bb, P2 integration+gate, merged main 6a6911a2
+- 2026-12-06T18:36:04Z verify-minted — coord 14 round 1, task task_c77cb488e41c
+- 2026-12-06T18:36:19Z note — P2 independent review (code-reviewer agent) started on origin/main...85c972bb
+- 2026-12-06T18:42:56Z note — P2 independent review: no blocker; should-fix legacy fail:case strands item (qa.rs:154); nits DocsTab empty kinds crash, reports legacyQa, migrated Task docs None, P1 Task own [] auto approve, case_ids missing-staging error. Fix worker after coord 14 verify.
+- 2026-12-06T19:03:34Z verdict — coord 14 APPROVE
+- 2026-12-06T19:03:38Z note — coord 14 approved; P2 review-fix worker task_f179e561cf7b ctx_a88737e91c9e
+- 2026-12-06T19:24:59Z note — P2 review fixes e529f300 (legacy fail:case keeps execution); follow-up ctx_422e4d5c85c7 for legacy re-entry to QA phase (transition.rs:620)
+- 2026-12-06T19:31:06Z note — P2 PR #89 opened at adca79d6, Build 47691904319
+- 2026-12-06T19:51:21Z note — P2 #89 Build 47691904319: web jobs fail check-size.test.mjs pins (17/32); CI-fix worker ctx_ab46db8c740f
+- 2026-12-06T20:31:35Z gate — ask gate_52f6062dcfe7 on task_5a7945ce6c05 (status completed): P2 PR #89 verdict, Build 47694223710 green
+- 2026-12-06T20:32:25Z note — P2 PR #89 merged as 8da55380; all 22 coords approved; closeout
+- 2026-12-06T20:34:07Z closeout — closeout sweep 3436d6b5 (stale PROTOCOL, One-Off and three-doc refs); completedAt set; spec docs PR next
+- 2026-12-06T20:58:58Z note — cleanup per foreman msg_35bb5ffed466: removed 4 PR worktrees + branches, 2 p119 temp dirs; unattributed temp dirs reported

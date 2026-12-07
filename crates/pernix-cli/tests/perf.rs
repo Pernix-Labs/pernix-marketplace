@@ -382,7 +382,7 @@ fn watch_idle_cpu_rss_latency_and_replay() {
         .build()
         .expect("runtime");
     let a = common::support::world::agent(&d, "a1");
-    let it = rt.block_on(common::support::world::create(&a, "lat", "task", "Latency"));
+    let it = rt.block_on(agent_task(&a, "lat", "Latency"));
     w.expect("created");
     let mut lat = Vec::with_capacity(100);
     for i in 0..100 {
@@ -408,7 +408,7 @@ fn watch_idle_cpu_rss_latency_and_replay() {
     let b = common::support::world::agent(&d, "b2");
     rt.block_on(async {
         for i in 0..300 {
-            common::support::world::create(&b, &format!("r{i}"), "task", &format!("R {i}")).await;
+            agent_task(&b, &format!("r{i}"), &format!("R {i}")).await;
         }
     });
     let t = Instant::now();
@@ -423,4 +423,18 @@ fn watch_idle_cpu_rss_latency_and_replay() {
         "watch replay, 300-item board: {:?} (arm incl. process start)",
         t.elapsed()
     );
+}
+
+/// An agent creates an undeclared Task: declaring QA at create is H or FM only (R4.2).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+async fn agent_task(c: &common::support::Client, key: &str, title: &str) -> String {
+    let mut body = common::support::world::new_item("task", title);
+    body["needsQa"] = Value::Null;
+    let r = common::support::world::idem(c, key)
+        .post_json("/api/items", &body)
+        .await;
+    common::support::world::ok(&r)["item"]
+        .as_str()
+        .expect("item id")
+        .to_owned()
 }

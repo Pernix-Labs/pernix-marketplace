@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type {
   ActorView,
   AgentEntryView,
@@ -933,6 +934,24 @@ lines.attachments.forEach((a, i) => {
   renderedOf[`${LINES}/${a.id}`] = LINE_DOCS[i][1];
 });
 
+/** `markdown-all.md` as the daemon renders it; `crates/pernix-api/tests/markdown_fixture.rs` pins the bytes. */
+const fixture = (name: string) =>
+  readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
+export const MD_ALL = "it_0d0ca11001";
+export const MD_ALL_HTML = fixture("markdown-all.html");
+const mdAllText = fixture("markdown-all.md");
+/** SPEC-shaped item: the design doc and one thread post carry the fixture render. */
+export const mdAll: ItemView = {
+  ...spec,
+  id: MD_ALL,
+  title: "Markdown fixture",
+  threads: [thread({ posts: [post({ body: mdAllText, bodyHtml: MD_ALL_HTML })] })],
+};
+renderedOf[`${MD_ALL}/${AT.design}`] = {
+  html: MD_ALL_HTML,
+  lines: mdAllText.split("\n").length - 1,
+};
+
 export const autoMergeDefault: AutoMergeDefault = { on: false };
 export const autoApproveDefault: AutoApproveDefault = { on: true };
 export const autoApproveHumanOnly = {
@@ -1249,6 +1268,13 @@ export const skipsBoard: Board = {
 
 export const HANDLE = "term_8ca9cf0a-71d4-4b8e-9c5e-2f0a1b3c4d5e";
 const AGENT = { handle: HANDLE, agent: "claude", model: "opus" };
+/** p110 C9: an inline-code handle (a TermLink), the same text in prose and in a fenced block (plain). */
+export const handlePost = post({
+  id: "po_00e0ad0010",
+  author: { agent: { ...AGENT, foreman: false } },
+  body: `Ran in \`${HANDLE}\`, prose ${HANDLE}.`,
+  bodyHtml: `<p>Ran in <code>${HANDLE}</code>, prose ${HANDLE}.</p><pre><code>${HANDLE}\n</code></pre>`,
+});
 export const assignment = (o: Partial<AssignmentView> = {}): AssignmentView => ({
   dispatch: "ctx_7b2b7c647a30",
   task: "task_1f07efe1b990",
@@ -1726,6 +1752,8 @@ export const charterView = (version = 1, o: Partial<CharterView> = {}) =>
     at: T0 + version * 1000,
     ...o,
   }) satisfies CharterView;
+
+export const mdAllCharter = charterView(1, { text: mdAllText, html: MD_ALL_HTML });
 
 export const rulingView = (n = 1, o: Partial<RulingView> = {}) =>
   ({

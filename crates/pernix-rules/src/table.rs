@@ -227,15 +227,17 @@ pub const TRANSITIONS: [Row; 18] = [
         &[P::ReportPresent, P::VerdictChangesRequested, P::RoundCap],
         Inputs::NONE,
     ),
+    // R4-9: the coordinator (AS) owns the move on after a passed round; the reviewer only records.
     row(
         RowId::T9,
         set(&[CodeReview]),
         Target::NextStage,
         SPEC_TASK,
-        &[RV, FM, H],
+        &[AS, FM, H],
         &[
             P::ReportPresent,
             P::VerdictPass,
+            P::ReviewOnHead,
             P::DocsApproved,
             P::RoundCap,
         ],
@@ -566,6 +568,11 @@ fn check_pre<B: Board>(
             last_round.is_some_and(|r| r.verdict == Some(Verdict::Pass)),
             F::VerdictNotPass,
         ),
+        // R4-7: the passed round covers the head the item moves on with.
+        P::ReviewOnHead => pass(
+            last_round.is_some_and(|r| Some(r.to) == item.head),
+            F::ReviewNotOnHead,
+        ),
         P::CodeFail => pass(
             last_run.is_some_and(|r| {
                 r.cases
@@ -667,6 +674,17 @@ pub fn open_assignment(item: &Item) -> Option<usize> {
 /// The PR state while the item is in PR. After the item leaves PR it is history only.
 pub fn live_pr(item: &Item) -> Option<&PrState> {
     item.pr.as_ref().filter(|_| item.status == Status::Pr)
+}
+
+/// The PR linked to an item In Progress through PR, unmerged or not: CI and conflict are read
+/// for it at any of these stages (R3-7).
+pub fn linked_pr(item: &Item) -> Option<&PrState> {
+    item.pr.as_ref().filter(|_| {
+        matches!(
+            item.status,
+            Status::InProgress | Status::CodeReview | Status::Qa | Status::Pr
+        )
+    })
 }
 
 /// Mutable `live_pr`.

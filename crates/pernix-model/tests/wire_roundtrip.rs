@@ -1334,9 +1334,19 @@ fn api_gaps_2_model_fields() {
     let review = |findings| CommandKind::RecordReview {
         report: report.clone(),
         verdict: Verdict::Pass,
+        head: Some(sha()),
         findings,
     };
     absent(&review(None), &["findings"]);
+    // R7.1: `head` is an added optional field: absent when None.
+    let headless = CommandKind::RecordReview {
+        report: report.clone(),
+        verdict: Verdict::Pass,
+        head: None,
+        findings: None,
+    };
+    absent(&headless, &["head", "findings"]);
+    roundtrip!(CommandKind, headless);
     roundtrip!(CommandKind, review(None));
     roundtrip!(CommandKind, review(Some(u16::MAX)));
     let upload = |cases| CommandKind::UploadDoc {

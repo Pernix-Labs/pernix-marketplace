@@ -505,7 +505,7 @@ test("rulings: verbatim quote, who, given, source words, item link, served order
   );
 });
 
-test("context path is text, link opens new tab noopener noreferrer, non-http link is text", async ({
+test("context path is a copy button, link opens new tab noopener noreferrer, non-http link is text", async ({
   fake,
   page,
 }) => {
@@ -518,7 +518,9 @@ test("context path is text, link opens new tab noopener noreferrer, non-http lin
   fake.setProject(projectRow.name, projectView({ context }));
   await openSample(page, fake, "context");
   const rows = card(page, "Context").locator("li");
-  await expect(rows.nth(0).locator("code")).toHaveText("docs/adr/0001.md");
+  await expect(
+    rows.nth(0).getByRole("button", { name: "Copy path docs/adr/0001.md", exact: true }),
+  ).toHaveText("docs/adr/0001.md");
   await expect(rows.nth(0).getByRole("link")).toHaveCount(0);
   const a = rows.nth(1).getByRole("link", { name: "https://example.com/spec" });
   await expect(a).toHaveAttribute("href", "https://example.com/spec");

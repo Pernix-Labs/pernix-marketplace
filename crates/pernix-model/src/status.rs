@@ -114,7 +114,7 @@ impl Skips {
         self.0 & 1 << s as u8 != 0
     }
 
-    /// All three stages skipped: report-only.
+    /// All three stages skipped: a Spike.
     pub const fn is_all(self) -> bool {
         self.0 == Self::ALL.0
     }

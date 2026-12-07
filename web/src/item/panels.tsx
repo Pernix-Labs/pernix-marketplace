@@ -56,24 +56,27 @@ export function Panel({ of, props, failed }: { of: Part; props: PartProps; faile
     };
   }, [of, attempt]);
   if (s.C) return <s.C {...props} />;
+  // An alert: route focus may stay put (the Docs dialog skips it), so the failure is announced.
   if (s.err)
     return (
-      <ErrorPage
-        title={failed}
-        size={mobile ? "mobile" : "desktop"}
-        action={
-          <Button
-            variant="secondary"
-            size={mobile ? "touch" : "md"}
-            onClick={() => {
-              setS({ C: null, err: false });
-              setAttempt((n) => n + 1);
-            }}
-          >
-            Retry
-          </Button>
-        }
-      />
+      <div role="alert">
+        <ErrorPage
+          title={failed}
+          size={mobile ? "mobile" : "desktop"}
+          action={
+            <Button
+              variant="secondary"
+              size={mobile ? "touch" : "md"}
+              onClick={() => {
+                setS({ C: null, err: false });
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Retry
+            </Button>
+          }
+        />
+      </div>
     );
   return (
     <div class="px-panel" aria-busy="true">

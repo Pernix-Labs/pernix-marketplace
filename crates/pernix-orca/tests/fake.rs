@@ -186,6 +186,31 @@ fn terminal_show_by_handle() {
 }
 
 #[test]
+fn terminal_focus_listed_handle_only() {
+    let (_s, fake) = started("fake-focus");
+    let focus = |h: &str| {
+        envelope(&call(
+            &fake,
+            pernix_orca::FOCUS,
+            &format!(r#"{{"navigation":"host","terminal":"{h}"}}"#),
+        ))
+    };
+    assert_eq!(focus("term_a")["result"], json!({}));
+    assert_eq!(focus("term_b")["error"]["code"], "terminal_not_found");
+    fake.focus_error("boom");
+    assert_eq!(focus("term_a")["error"]["code"], "boom");
+    assert_eq!(focus("term_a")["ok"], true, "one-shot");
+    assert_eq!(fake.calls().len(), 4);
+    assert_eq!(
+        fake.calls()[0],
+        (
+            "terminal.focus".into(),
+            br#"{"navigation":"host","terminal":"term_a"}"#.as_slice().into()
+        )
+    );
+}
+
+#[test]
 fn globals() {
     let (_s, fake) = started("fake-globals");
     let d = discover(&fake);

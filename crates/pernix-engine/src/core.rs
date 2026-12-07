@@ -698,13 +698,17 @@ impl Core {
         self.open.retain(|o| index.index(o.item).is_some());
         self.rederive(&ids, true);
         // Slots and own logins may have changed: re-note kept items so targets follow (R1.3, R1.4).
-        // Only `Pr` items can be targets; the rest are dropped without a disk read (R5.1).
+        // Only items In Progress through PR can be targets; the rest are dropped without a disk
+        // read (R5.1).
         for id in kept {
-            let pr = self
-                .index
-                .index(id)
-                .is_some_and(|ix| self.index.get(ix).status == pernix_model::Status::Pr);
-            if !pr {
+            use pernix_model::Status as S;
+            let active = self.index.index(id).is_some_and(|ix| {
+                matches!(
+                    self.index.get(ix).status,
+                    S::InProgress | S::CodeReview | S::Qa | S::Pr
+                )
+            });
+            if !active {
                 self.ci.note(id, None, now, 0);
             } else if let Ok((_, item)) = self.load(id) {
                 self.note_ci(&item, true);
@@ -3217,9 +3221,9 @@ impl Core {
         let mut prs = HashMap::with_capacity(round.asks.len());
         for a in &round.asks {
             if let Ok((_, item)) = self.load(a.id)
-                && let Some(pr) = item.pr.filter(|_| item.status == pernix_model::Status::Pr)
+                && let Some(pr) = pernix_rules::linked_pr(&item)
             {
-                prs.insert(a.id, pr);
+                prs.insert(a.id, pr.clone());
             }
         }
         let mut e = [0u8; 2];
@@ -3763,9 +3767,12 @@ fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<
     use pernix_model::Status as S;
     let head = item.head?;
     own.iter().any(|l| **l == *login).then_some(())?;
-    let (number, branch) = match &item.pr {
-        Some(p) if item.status == S::Pr && p.merged.is_none() => (p.number, None),
-        None if matches!(item.status, S::InProgress | S::CodeReview | S::Qa) => {
+    // R3-7: a linked open PR is read at any stage from In Progress to PR.
+    let (number, branch) = match pernix_rules::linked_pr(item) {
+        Some(p) if p.merged.is_none() => (p.number, None),
+        None if item.pr.is_none()
+            && matches!(item.status, S::InProgress | S::CodeReview | S::Qa) =>
+        {
             (0, Some(item.branch.clone()?))
         }
         _ => return None,
@@ -3776,6 +3783,7 @@ fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<
         number,
         head,
         branch,
+        pr_stage: item.status == S::Pr,
     })
 }
 

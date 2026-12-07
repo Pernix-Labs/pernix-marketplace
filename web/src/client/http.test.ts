@@ -14,6 +14,7 @@ import { action, board, command, exchange, item } from "./routes";
 import * as seal from "./seal";
 import * as search from "./search";
 import * as settings from "./settings";
+import * as terminal from "./terminal";
 import * as threads from "./threads";
 
 type Req = { url: string; init: RequestInit };
@@ -154,6 +155,12 @@ const PINS: Record<string, Pin> = {
   "render.render": [() => render.render(b), "POST", "/api/render"],
   "assign.agents": [() => assign.agents(), "GET", "/api/agents"],
   "assign.setLimit": [() => assign.setLimit({ inProgressLimit: 3 }, k), "PUT", "/api/limit", k],
+  "terminal.focusTerminal": [
+    () => terminal.focusTerminal("term_1", k),
+    "POST",
+    "/api/terminal/focus",
+    k,
+  ],
   "settings.autoMergeDefault": [
     () => settings.autoMergeDefault(),
     "GET",

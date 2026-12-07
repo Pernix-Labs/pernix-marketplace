@@ -643,7 +643,7 @@ test.describe("docs, reports and annotation", () => {
   const nav = (page: Page) => page.getByRole("navigation", { name: "Item" });
   const live = (page: Page, text: string) =>
     page.locator('[role="status"][aria-live="polite"]', { hasText: text });
-  const dialog = (page: Page) => page.getByRole("dialog");
+  const dialog = (page: Page) => page.getByRole("dialog", { name: /\?$/ });
   const headerButton = (page: Page, name: string) =>
     page.locator(".px-ihead__actions button", { hasText: new RegExp(`^${name}$`) });
 
@@ -671,6 +671,7 @@ test.describe("docs, reports and annotation", () => {
     await expect(switcher.getByRole("link", { name: /Requirements/ })).not.toHaveAttribute(
       "aria-current",
     );
+    await page.keyboard.press("Escape");
     await reports.click();
     await expect(reports).toHaveAttribute("aria-current", "page");
     await expect(docs).not.toHaveAttribute("aria-current");
@@ -696,15 +697,21 @@ test.describe("docs, reports and annotation", () => {
     await tabTo(page, gutter);
     await page.keyboard.press("Enter");
     await expect(gutter).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator(".px-selbar")).toContainText("Line 3");
+    await expect(page.getByRole("button", { name: /^Add note on / })).toHaveAccessibleName(
+      `Add note on line 3`,
+    );
     await page.keyboard.press("Shift+ArrowDown");
-    await expect(page.locator(".px-selbar")).toContainText("Lines 3–4");
+    await expect(page.getByRole("button", { name: /^Add note on / })).toHaveAccessibleName(
+      `Add note on lines 3–4`,
+    );
     await expect(page.getByRole("button", { name: "Line 4", exact: true })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     await page.keyboard.press("Shift+ArrowDown");
-    await expect(page.locator(".px-selbar")).toContainText("Lines 3–8");
+    await expect(page.getByRole("button", { name: /^Add note on / })).toHaveAccessibleName(
+      `Add note on lines 3–8`,
+    );
     await page.keyboard.press("Enter");
     const note = page.getByRole("textbox", { name: "Note" });
     await tabTo(page, note);

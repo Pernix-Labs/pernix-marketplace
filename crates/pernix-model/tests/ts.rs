@@ -12,12 +12,12 @@ use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
 use pernix_model::wire::{
     AgentMatrixView, Applied, AutoApproveDefault, AutoMergeDefault, Board, BoardEntry, BoardQuery,
-    CmdTag, Error, ErrorDetail, EventView, EventsQuery, Health, ItemPath, ItemView, LoginBound,
-    LoginRequest, LoginsRequest, MarkRead, Notes, OwnLogins, ProjectCommand, ProjectEventView,
-    ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest,
-    Rendered, RepoRequest, RepoSynced, Restored, Revoked, SealChanges, SearchHits, SessionExchange,
-    SessionToken, SetAutoApproveDefault, SetAutoMergeDefault, SetLimit, Staged, SystemStatus,
-    TasksCheck, WatchAck, WatchHello, WatchLine,
+    CmdTag, Error, ErrorDetail, EventView, EventsQuery, FocusTerminal, Health, ItemPath, ItemView,
+    LoginBound, LoginRequest, LoginsRequest, MarkRead, Notes, OwnLogins, ProjectCommand,
+    ProjectEventView, ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark,
+    RenderRequest, Rendered, RepoRequest, RepoSynced, Restored, Revoked, SealChanges, SearchHits,
+    SessionExchange, SessionToken, SetAutoApproveDefault, SetAutoMergeDefault, SetLimit, Staged,
+    SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -44,6 +44,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         SetLimit,
         SetAutoMergeDefault,
         SetAutoApproveDefault,
+        FocusTerminal,
         CreateItem,
         CommandKind,
         Health<'static>,
@@ -572,7 +573,7 @@ fn generated_types_additive() {
         ),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } };"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required";"#,
         ),
         (
             "Action.ts",
@@ -580,11 +581,11 @@ fn generated_types_additive() {
         ),
         (
             "Pre.ts",
-            r#" | "dag-complete" | "verdict-on-head" | "merge-requested" | "qa-declared" | "spike-report" | "spike-accepted" | "follow-up";"#,
+            r#" | "dag-complete" | "verdict-on-head" | "merge-requested" | "qa-declared" | "spike-report" | "spike-accepted" | "follow-up" | "review-on-head";"#,
         ),
         (
             "PreFailure.ts",
-            r#" | { "dag-incomplete": { open: number, total: number, } } | "verdict-stale" | "merge-not-requested" | "qa-undeclared" | "spike-report-missing" | "spike-not-accepted" | "follow-up-missing";"#,
+            r#" | { "dag-incomplete": { open: number, total: number, } } | "verdict-stale" | "merge-not-requested" | "qa-undeclared" | "spike-report-missing" | "spike-not-accepted" | "follow-up-missing" | "review-not-on-head";"#,
         ),
         (
             "FlagReason.ts",
@@ -616,7 +617,7 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } }"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required""#,
             r#"import type { DagRefusal } from "./DagRefusal";"#,
         ),
         ("TextError.ts", "", ""),

@@ -22,8 +22,7 @@ export const LOAD_FAILED = "Couldn't load this file.";
 export const gutterLabel = (from: number, to: number) => `Lines ${from} to ${to}`;
 export const unitLabel = (from: number, to: number) =>
   from === to ? `Line ${from}` : gutterLabel(from, to);
-export const addedText = (actor: string, size: string) =>
-  `Attachment · added by ${actor} · ${size}`;
+export const ADDED_BY = "Attachment · added by";
 export const EDIT = "Edit";
 export const DELETE = "Delete";
 export const SAVE = "Save";
@@ -33,7 +32,6 @@ export const SAVE_FAILED = "Couldn't save the note. Try again.";
 export const NOTE_SAVED = "Note saved";
 export const NOTES_FAILED = "Couldn't load notes.";
 export const EDITOR_FAILED = "Can't load the note editor.";
-export const metaText = (actor: string, time: string) => `${actor} · ${time}`;
 /** "2 drafts · 1 sent": state words from noteStateText (R14.1); "sent" has no plural. */
 export const countsText = (n: Record<NoteState, number>) =>
   (Object.keys(n) as NoteState[])

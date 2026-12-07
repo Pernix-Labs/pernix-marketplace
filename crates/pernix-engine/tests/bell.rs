@@ -23,8 +23,8 @@ use pernix_model::text::{
 };
 use pernix_model::wire::{EventIdent, WatchAck};
 use pernix_model::{
-    Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, ItemId,
-    ItemType, Millis, StartArgs, StartAssignee, Status,
+    Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, DocKind, DocSet,
+    ItemId, ItemType, MediaType, Millis, NewAttachment, StartArgs, StartAssignee, Status, Via,
 };
 use pernix_orca::bell::Outcome;
 use pernix_orca::{OrcaState, Path as ReadPath, Reason, Run, Sections, Snapshot, Terminal, Worker};
@@ -154,9 +154,26 @@ fn channel(a: &Actor) -> Channel {
 
 fn create_as(core: &mut Core, k: &str, status: Status) -> ItemId {
     let item = CreateItem {
+        status,
+        ..create_item(k)
+    };
+    let mut out = Vec::new();
+    core.create(
+        item,
+        parse_idem_key(k).unwrap(),
+        &Actor::Human,
+        Channel::Ui,
+        &mut render(),
+        &mut out,
+    )
+    .unwrap()
+}
+
+fn create_item(k: &str) -> CreateItem {
+    CreateItem {
         ty: ItemType::Task,
         needs_qa: Some(true),
-        status,
+        status: Status::Draft,
         title: k.into(),
         description: "Body".into(),
         project: parse_project_key("proj").unwrap(),
@@ -171,17 +188,7 @@ fn create_as(core: &mut Core, k: &str, status: Status) -> ItemId {
         deps: None,
         skips: None,
         skips_reason: None,
-    };
-    let mut out = Vec::new();
-    core.create(
-        item,
-        parse_idem_key(k).unwrap(),
-        &Actor::Human,
-        Channel::Ui,
-        &mut render(),
-        &mut out,
-    )
-    .unwrap()
+    }
 }
 
 fn command(core: &mut Core, id: ItemId, k: &str, kind: CommandKind, actor: &Actor) {
@@ -865,6 +872,113 @@ fn attention_note_durable_and_rings() {
     assert!(arm(&mut c, &[], false).replay.is_empty());
 }
 
+/// R3-2: a foreman's `doc approve --via auto-approve` rings the Spec coordinator, whose
+/// terminal carries a live worker row in Orca 1.4.285's terms (dispatch `pending`, terminal
+/// `retained`, liveness `unverifiable`).
+#[test]
+fn doc_approved_by_foreman_rings_coordinator() {
+    let env = Env::new();
+    let mut c = env.core();
+    let fm = Actor::Agent(AgentActor {
+        foreman: true,
+        ..agent_actor(W)
+    });
+    let mut item = CreateItem {
+        ty: ItemType::Spec,
+        needs_qa: None,
+        auto_approve: Some(DocSet::NONE.with(DocKind::Requirements)),
+        ..create_item("spec")
+    };
+    item.status = Status::Planned;
+    let mut out = Vec::new();
+    let it = c
+        .create(
+            item,
+            parse_idem_key("spec").unwrap(),
+            &Actor::Human,
+            Channel::Ui,
+            &mut render(),
+            &mut out,
+        )
+        .unwrap();
+    let start = CommandKind::Start(StartArgs {
+        assignee: StartAssignee::Agent(AssignmentStart {
+            dispatch: parse_dispatch_id("ctx_000000000001").unwrap(),
+            task: parse_task_id("task_000000000001").unwrap(),
+            worktree: "/tmp/wt".into(),
+            actor: agent_actor(A),
+        }),
+        capacity_override: None,
+    });
+    command(&mut c, it, "st", start, &Actor::Human);
+    let s = c.stage(it, b"# R\n", &MediaType::Markdown).unwrap();
+    let file = NewAttachment {
+        name: "requirements.md".into(),
+        media: MediaType::Markdown,
+        size: s.size,
+        hash: s.hash,
+        lines: s.lines,
+    };
+    let hash = file.hash;
+    let doc = DocKind::Requirements;
+    command(
+        &mut c,
+        it,
+        "up",
+        CommandKind::UploadDoc {
+            doc,
+            file,
+            cases: None,
+        },
+        &agent(A),
+    );
+    command(&mut c, it, "sb", CommandKind::SubmitDoc { doc }, &agent(A));
+    let mut w = Worker {
+        dispatch_id: "ctx_000000000001".into(),
+        task_id: Some("task_000000000001".into()),
+        run_id: Some("run_pernix".into()),
+        terminal_handle: Some(A.into()),
+        terminal_state: Some("retained".into()),
+        dispatch_status: Some("pending".into()),
+        worktree_id: None,
+        liveness: Some("unverifiable".into()),
+        liveness_source: None,
+        observed_at: None,
+        outcome: Some("in_progress".into()),
+        requires_action: None,
+    };
+    let p = published(
+        true,
+        vec![row_a(), term(W, "tab2:leaf2", "pty2")],
+        vec![],
+        vec![w.clone()],
+    );
+    c.sync_matrix(&p);
+    c.watch_orca(&p.snap, &p.terms);
+    subscribe(&mut c, it);
+    env.set(T0 + 10_000);
+    let approve = CommandKind::ApproveDoc {
+        doc,
+        hash,
+        via: Via::AutoApprove,
+        quote: None,
+    };
+    command(&mut c, it, "ap", approve, &fm);
+    assert_eq!(
+        ring(&mut c, T0 + 10_000 + SETTLE, Outcome::Accepted),
+        Some((A.into(), 1))
+    );
+    // The same row settled by Orca (`circuit_broken`): a coordinator that is no longer a live
+    // worker is not rung there.
+    w.dispatch_status = Some("circuit_broken".into());
+    let p = published(true, vec![row_a()], vec![], vec![w]);
+    c.sync_matrix(&p);
+    c.watch_orca(&p.snap, &p.terms);
+    env.set(T0 + 40 * MIN);
+    human_title(&mut c, it, "t2");
+    assert!(job(&mut c, T0 + 40 * MIN + SETTLE).is_none());
+}
+
 // ---- R2.5, R3 ----
 
 #[test]
@@ -1049,14 +1163,8 @@ fn two_ignored_sends_then_silence() {
     human_title(&mut c, it, "one");
     let s = T0 + 5_000 + SETTLE;
     assert!(ring(&mut c, s, Outcome::Accepted).is_some());
-    assert!(
-        ring(
-            &mut c,
-            s + 30 * MIN,
-            Outcome::Failed(pernix_orca::bell::Code::Timeout)
-        )
-        .is_some()
-    );
+    // Both delivered (a timed-out send re-arms on the next event: `event_after_timeouts_rings`).
+    assert!(ring(&mut c, s + 30 * MIN, Outcome::Held).is_some());
     env.set(s + 40 * MIN);
     human_title(&mut c, it, "two");
     orca(&mut c, true, vec![row_a()], vec![]);
@@ -1109,4 +1217,97 @@ fn mailbox_flap_back_keeps_rering() {
         ring(&mut c, s + 30 * MIN, Outcome::Accepted),
         Some((A.into(), 1))
     );
+}
+
+/// R3-2: two sends of a cycle time out, the second to a moved mailbox, so the cycle's ring
+/// budget is spent. A doc approval after them still rings within the 60 s spacing; before
+/// the fix the cycle stayed silent until a drain.
+#[test]
+fn event_after_timeouts_rings() {
+    let timeout = || Outcome::Failed(pernix_orca::bell::Code::Timeout);
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    assert_eq!(ring(&mut c, s, timeout()), Some((A.into(), 1)));
+    orca(&mut c, true, vec![row_a()], vec![coordinator("run_c1")]);
+    assert_eq!(
+        ring(&mut c, s + MIN, timeout()),
+        Some(("run:run_c1".into(), 1))
+    );
+    assert_eq!(c.bell_due(), None);
+    env.set(s + 2 * MIN);
+    human_title(&mut c, it, "approved");
+    assert_eq!(c.bell_due(), Some(Millis(s + 2 * MIN)));
+    assert_eq!(
+        ring(&mut c, s + 2 * MIN, Outcome::Accepted),
+        Some(("run:run_c1".into(), 2))
+    );
+    // Accepted: the next event waits for the drain or the 30 min re-ring.
+    env.set(s + 3 * MIN);
+    human_title(&mut c, it, "later");
+    assert!(job(&mut c, s + 29 * MIN).is_none());
+}
+
+/// R3-2 (review F1, F2): an event owed while the second send (the 30 min re-ring) runs, which then times out,
+/// still rings within the 60 s spacing; the rearm is journaled, so it survives a restart.
+#[test]
+fn event_during_timed_out_send_rings() {
+    let timeout = || Outcome::Failed(pernix_orca::bell::Code::Timeout);
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    assert_eq!(ring(&mut c, s, timeout()), Some((A.into(), 1)));
+    let r = s + 30 * MIN;
+    let j = job(&mut c, r).expect("the 30 min re-ring");
+    env.set(r + 1_000);
+    human_title(&mut c, it, "approved");
+    let d = BellDone {
+        w: j.w,
+        since: j.since,
+        to: j.ring.to,
+        out: timeout(),
+    };
+    c.fold_bell(d, Millis(r + 2_000));
+    assert_eq!(c.bell_due(), Some(Millis(r + MIN + 2_000)));
+    drop(c);
+    let mut c = env.core();
+    orca(&mut c, true, vec![row_a()], vec![]);
+    assert!(job(&mut c, r + MIN + 1_999).is_none());
+    assert_eq!(
+        ring(&mut c, r + MIN + 2_000, Outcome::Accepted).map(|r| r.0),
+        Some(A.into())
+    );
+}
+
+/// R3-2, R4.1 (review F3): timeouts with a new event each time, before or during the send,
+/// ring at most once per 60 s.
+#[test]
+fn timeouts_with_events_ring_once_per_minute() {
+    let timeout = || Outcome::Failed(pernix_orca::bell::Code::Timeout);
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let mut t = T0 + 5_000 + SETTLE;
+    assert!(ring(&mut c, t, timeout()).is_some());
+    for i in 0..6 {
+        env.set(t + 1_000);
+        human_title(&mut c, it, &format!("e{i}"));
+        assert!(job(&mut c, t + MIN - 1).is_none(), "round {i}");
+        t += MIN;
+        let j = job(&mut c, t).expect("rings after the spacing");
+        assert!(job(&mut c, t).is_none());
+        if i % 2 == 1 {
+            env.set(t);
+            human_title(&mut c, it, &format!("during{i}"));
+        }
+        let d = BellDone {
+            w: j.w,
+            since: j.since,
+            to: j.ring.to,
+            out: timeout(),
+        };
+        c.fold_bell(d, Millis(t));
+    }
 }

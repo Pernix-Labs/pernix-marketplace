@@ -318,19 +318,19 @@ async fn ui_merge_ci_system_events_ring() {
     assert!(sends(&d).iter().chain(&sb1).all(|a| pinned(a)));
 }
 
-/// Terminals `05` (coordinator of `run_ef4146b6df13` in the recorded runs), `c0`..`c2` (live
-/// workers: the DA1 row and two `KNOWN_LIVE` spellings), and one settled worker per `SETTLED`
-/// value on each of `dispatchStatus`, `outcome`, `terminalState`, `liveness` (`60`..`87`, past
-/// every recorded coordinator handle). Every one
+/// Terminals `05` (coordinator of `run_ef4146b6df13` in the recorded runs), `c0`..`c4` (live
+/// workers: the DA1 row and the `KNOWN_LIVE` spellings four at a time), and one settled worker
+/// per `SETTLED` value on each of `dispatchStatus`, `outcome`, `terminalState`, `liveness`
+/// (`60`..`9f`, past every recorded coordinator handle). Every one
 /// watches the board; one human event; returns the sends after the lane went quiet.
 async fn mailbox_world(tag: &str) -> (Daemon, Vec<String>, Vec<String>, Vec<String>) {
-    let live = ["c0", "c1", "c2"];
+    let live = ["c0", "c1", "c2", "c3", "c4"];
     let settled: Vec<(String, usize, &str)> = (0..4)
         .flat_map(|f| {
             SETTLED
                 .iter()
                 .enumerate()
-                .map(move |(i, v)| (format!("{:02x}", 0x60 + f * 10 + i), f, *v))
+                .map(move |(i, v)| (format!("{:02x}", 0x60 + f * 16 + i), f, *v))
         })
         .collect();
     let mut terms: Vec<&str> = vec!["05"];
@@ -358,11 +358,17 @@ async fn mailbox_world(tag: &str) -> (Daemon, Vec<String>, Vec<String>, Vec<Stri
             w["projection"]["liveness"]["verdict"] = json!(v[3]);
             w
         };
-        let mut rows = vec![
-            row("c0", 1, None, ["ready", "in_progress", "ready", "live"]),
-            row("c1", 2, None, KNOWN_LIVE[..4].try_into().expect("4")),
-            row("c2", 3, None, KNOWN_LIVE[4..].try_into().expect("4")),
-        ];
+        let mut rows = vec![row(
+            "c0",
+            1,
+            None,
+            ["ready", "in_progress", "ready", "live"],
+        )];
+        for (i, c) in KNOWN_LIVE.chunks(4).enumerate() {
+            let mut v = ["dispatched", "in_progress", "active", "live"];
+            v[..c.len()].copy_from_slice(c);
+            rows.push(row(live[1 + i], 2 + i, None, v));
+        }
         for (i, (n, f, v)) in settled.iter().enumerate() {
             rows.push(row(
                 n,
@@ -565,11 +571,11 @@ fn ok_rules(d: &Daemon) {
     std::fs::write(d.orca_cli.with_file_name("fake-orca.cfg"), cfg).expect("cfg");
 }
 
-/// Addition (b), R6.3: both sends of a cycle ignored, then silence; every event replays on the
-/// next drain.
+/// Addition (b), R6.3: both sends of a cycle accepted and ignored, then silence; every event
+/// replays on the next drain. (A failed send re-arms on the next event, R3-2.)
 #[tokio::test(flavor = "current_thread")]
 async fn ignored_cycle_replays_on_next_drain() {
-    let (d, s) = started("bell-ignored", &[W], |_| {});
+    let (d, s) = started("bell-ignored", &[W], |d| ok_rules(d));
     let h = human(&d, &s);
     register(&d, W).await;
     let a = create(&h, "i1", "task", "Ignored one").await;

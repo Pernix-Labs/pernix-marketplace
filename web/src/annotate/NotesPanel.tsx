@@ -7,9 +7,10 @@ import { useNow } from "../time";
 import { Button } from "../ui/Button";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { toast } from "../ui/toasts";
+import { Who } from "../ui/Who";
 import * as deletes from "./deletes";
 import type { EditorProps } from "./NoteEditor";
-import { countsText, DELETE, EDIT, metaText } from "./text";
+import { countsText, DELETE, EDIT } from "./text";
 
 export const cardId = (n: NoteView) => `px-note-${n.id}`;
 
@@ -75,7 +76,10 @@ export function Notes(p: {
           <span class="px-note__num">{n.number}</span>
           <div class="px-note__main">
             <MarkdownHtml html={n.bodyHtml} class="px-note__body" />
-            <p class="px-note__meta">{metaText(actorText(n.author), timeText(n.at, now))}</p>
+            <p class="px-note__meta">
+              <Who a={n.author} text={actorText} />
+              {` · ${timeText(n.at, now)}`}
+            </p>
           </div>
           {n.state === "sent" ? (
             <span class="px-note__sent">{noteStateText(n.state)}</span>

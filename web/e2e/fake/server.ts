@@ -71,6 +71,8 @@ export type Fake = {
   onLimit(fn: (method: string, body: unknown) => CommandReply): void;
   onAutoMergeDefault(fn: (method: string, body: unknown) => CommandReply): void;
   onAutoApproveDefault(fn: (method: string, body: unknown) => CommandReply): void;
+  /** `POST /api/terminal/focus`: 204, or the daemon's 503 `unavailable` when `ok` is false. */
+  focusTerminal(ok: boolean): void;
   /** The next `"METHOD /path"` request is recorded, then answered with two Content-Length headers: a fetch error Chromium does not resend, as it does a reused socket closed before any byte. */
   dropNext(route: string): void;
   replies(route: string): number;
@@ -724,6 +726,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     amDefault = { on, changedAt: Date.now(), changedBy: "ui" };
     return { status: 200, body: amDefault };
   };
+  let focusOk = true;
   let onAutoApproveDefault = (method: string, body: unknown): CommandReply => {
     if (method === "GET") return { status: 200, body: aaDefault };
     const on = (body as { on?: unknown } | null)?.on;
@@ -956,6 +959,14 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     if (r === "GET /api/settings/auto-approve" || r === "PUT /api/settings/auto-approve")
       return reply(onAutoApproveDefault(method, parsed));
     if (r === "GET /api/agents") return reply(onAgents());
+    if (r === "POST /api/terminal/focus")
+      return focusOk
+        ? send(res, 204, undefined)
+        : send(res, 503, {
+            kind: "unavailable",
+            detail: { unavailable: { reason: "orca" } },
+            message: "unavailable",
+          } satisfies ApiError);
     if (r === "GET /api/project" || r === "GET /api/project/history") {
       const s = project(url);
       if (isReply(s)) return reply(s);
@@ -1106,6 +1117,9 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     },
     onAgents(fn) {
       onAgents = fn;
+    },
+    focusTerminal(ok) {
+      focusOk = ok;
     },
     onAutoApproveDefault(fn) {
       onAutoApproveDefault = fn;

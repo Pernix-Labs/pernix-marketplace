@@ -1142,6 +1142,8 @@ fn submit_and_approve_check_tasks() {
     let id = specifying(&mut core, "a");
     upload(&mut core, id, "r", DocKind::Requirements, "# R\n").unwrap();
     upload(&mut core, id, "d", DocKind::Design, "# D\n").unwrap();
+    // R4-2: tasks wait for the approved test cases on a Spec with QA.
+    upload(&mut core, id, "c", DocKind::TestCases, CASES).unwrap();
     let cycle = "- [ ] 1 A\n  - Deps: 2\n- [ ] 2 B\n  - Deps: 1\n";
     let file = staged(&mut core, id, "tasks.md", cycle);
     let hash = file.hash;

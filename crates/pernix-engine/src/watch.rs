@@ -47,8 +47,10 @@ const OWED: usize = 64;
 /// Distinct mailboxes one cycle may ring (R1-F2): bounds a flapping mailbox to 2 sends each.
 const MAILBOXES: usize = 4;
 
-/// Worker states that mean the dispatch is over (DA1): never rung (F8).
-pub const SETTLED: [&str; 10] = [
+/// Worker states that mean the dispatch is over (DA1): never rung (F8). Orca 1.4.285 also
+/// settles a dispatch as `circuit_broken` and a terminal as `reclaimable`, `release_pending` or
+/// `release_unknown` (its worker-list `terminalState`).
+pub const SETTLED: [&str; 14] = [
     "succeeded",
     "completed",
     "failed",
@@ -59,9 +61,15 @@ pub const SETTLED: [&str; 10] = [
     "abandoned",
     "lost",
     "gone",
+    "circuit_broken",
+    "reclaimable",
+    "release_pending",
+    "release_unknown",
 ];
-/// Worker states known to be live (DA1): rung without a log line.
-pub const KNOWN_LIVE: [&str; 8] = [
+/// Worker states known to be live (DA1): rung without a log line. Orca 1.4.285 adds dispatch
+/// `pending`, terminal `active` and `retained` (a worker without an owned worktree, such as
+/// `--worktree current`), liveness `unverifiable` and outcome `finished_unverified`.
+pub const KNOWN_LIVE: [&str; 13] = [
     "ready",
     "starting",
     "outcome_unknown",
@@ -70,6 +78,11 @@ pub const KNOWN_LIVE: [&str; 8] = [
     "live",
     "working",
     "idle",
+    "pending",
+    "active",
+    "retained",
+    "unverifiable",
+    "finished_unverified",
 ];
 
 /// Why a key has no doorbell mailbox now (R2.4, R2.5): the cycle stays un-rung.
@@ -337,13 +350,39 @@ fn start_cycle(b: &mut Bell, w: u32, now: Millis, ops: &mut Vec<Op<'_>>) -> bool
     true
 }
 
+/// Restarts the open cycle's send budget (R3-2); R4.1 spacing still bounds it. Journaled as
+/// `quiet` + `bell`, which replay to the same reset.
+fn rearm(k: &mut Key, w: u32, ops: &mut Vec<Op<'_>>) {
+    let b = &mut k.bell;
+    let Some(since) = b.since else { return };
+    *b = Bell {
+        since: b.since,
+        events: b.events,
+        owed: std::mem::take(&mut b.owed),
+        blind: b.blind,
+        over: b.over,
+        ..Bell::default()
+    };
+    ops.push(Op::Quiet { w, at: k.last_ring });
+    ops.push(Op::Bell { w, at: since });
+}
+
 /// Owes `id` to key `w`, which has no live stream (R1.1, DB7); `true` = a cycle opened.
 fn owe(k: &mut Key, w: u32, id: EventIdent, now: Millis, ops: &mut Vec<Op<'_>>) -> bool {
     let b = &mut k.bell;
-    let opened = start_cycle(b, w, now, ops);
+    let mut opened = start_cycle(b, w, now, ops);
     if b.owed.contains(&id) {
         return opened;
     }
+    // A new event after a send Orca did not confirm (timeout, failure) restarts the cycle's
+    // send budget: the ring may never have arrived (R3-2). During a send `fold_bell` does it.
+    if b.inflight {
+        b.fresh = true;
+    } else if b.out == Some(Out::Unknown) {
+        rearm(k, w, ops);
+        opened = true;
+    }
+    let b = &mut k.bell;
     b.events = b.events.saturating_add(1);
     if b.owed.len() >= OWED {
         b.blind = true;
@@ -784,6 +823,7 @@ impl Watch {
             return;
         };
         k.bell.inflight = false;
+        let fresh = std::mem::take(&mut k.bell.fresh);
         // A ring of a cycle that ended meanwhile changes nothing (R1-F3); `bell_job` already
         // set `last_ring`.
         if k.bell.since != Some(since) {
@@ -816,6 +856,13 @@ impl Watch {
                 out,
             },
         );
+        // An event owed during a send that ended unconfirmed (R3-2, as in `owe`).
+        if fresh
+            && out == Out::Unknown
+            && let Some(k) = self.state.keys.get_mut(&w)
+        {
+            rearm(k, w, &mut ops);
+        }
         self.flush(&ops);
         self.wake();
     }
@@ -1919,6 +1966,80 @@ mod tests {
         // Once per distinct value per boot; a value outside `[a-z_]{1,32}` is logged as `?`.
         assert_eq!(logged, ["dispatch_status=brand_new", "liveness=Not-Plain"]);
         assert_eq!(seen, [Box::from("brand_new"), Box::from("?")]);
+    }
+
+    /// R3-2: every worker-state value Orca writes is classified, so none is logged as unknown.
+    /// The recorded 1.4.259 worker list, plus the values Orca 1.4.285's orchestration reader
+    /// writes: dispatch status (`pending`, `dispatched`, `completed`, `failed`,
+    /// `circuit_broken`), terminal state (`active`, `retained`, `reclaimable`,
+    /// `release_pending`, `released`, `release_unknown`), liveness verdict (`live`, `exited`,
+    /// `unverifiable`), outcome (`in_progress`, `outcome_unknown`, `finished_unverified`,
+    /// `succeeded`, `failed`).
+    #[test]
+    fn worker_states_classified() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/orca/1.4.259/orchestration.workerList.json"
+        );
+        let list: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).expect("fixture")).expect("json");
+        let mut values: Vec<String> = Vec::new();
+        for w in list["workers"].as_array().expect("workers") {
+            for v in [
+                &w["dispatchStatus"],
+                &w["terminalState"],
+                &w["projection"]["liveness"]["verdict"],
+                &w["projection"]["outcome"],
+            ] {
+                values.extend(v.as_str().map(str::to_owned));
+            }
+        }
+        assert!(values.iter().any(|v| v == "unverifiable"), "{values:?}");
+        let orca = [
+            "pending",
+            "dispatched",
+            "completed",
+            "failed",
+            "circuit_broken",
+            "active",
+            "retained",
+            "reclaimable",
+            "release_pending",
+            "released",
+            "release_unknown",
+            "live",
+            "exited",
+            "unverifiable",
+            "in_progress",
+            "outcome_unknown",
+            "finished_unverified",
+            "succeeded",
+        ];
+        values.extend(orca.map(str::to_owned));
+        for v in &values {
+            assert!(
+                SETTLED.contains(&v.as_str()) != KNOWN_LIVE.contains(&v.as_str()),
+                "{v} unclassified or both"
+            );
+        }
+        // A live coordinator worker row as pernixd saw it (R3-2): rung, nothing logged.
+        let mut w = worker(0, "pending");
+        w.terminal_state = Some("retained".into());
+        w.liveness = Some("unverifiable".into());
+        let (s, t) = snap(vec![row("tab1:leaf1")], vec![], vec![w]);
+        let mut logged = Vec::new();
+        let got = mailbox_with(&key(), &s, &t, &mut |f, v| logged.push(format!("{f}={v}")));
+        assert_eq!(got.map(|m| m.as_str().to_owned()), Ok(H.into()));
+        assert!(logged.is_empty(), "{logged:?}");
+        // Settled by Orca's own terms: never rung.
+        for (f, v) in [
+            (0, "circuit_broken"),
+            (2, "release_pending"),
+            (2, "reclaimable"),
+        ] {
+            let got = mb(vec![row("tab1:leaf1")], vec![], vec![worker(f, v)]);
+            assert_eq!(got, Err(NoMail::InactiveWorker), "field {f} = {v}");
+        }
     }
 
     #[test]

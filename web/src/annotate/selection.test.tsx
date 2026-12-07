@@ -39,7 +39,7 @@ class El {
 }
 vi.stubGlobal("Element", El);
 const { AnnotateView } = await import("./AnnotateView");
-const { SelectionBar, domRange, onEscape, gutterKey } = await import("./Selection");
+const { AddPlus, domRange, onEscape, gutterKey, settleTo } = await import("./Selection");
 
 const B = [
   { from: 1, to: 1, html: "" },
@@ -81,6 +81,23 @@ test("Escape clears the range and the DOM selection; other keys do nothing", () 
   expect(removeAllRanges).toHaveBeenCalledOnce();
 });
 
+test("settleTo: a pointer or key collapse in the text clears, buttons keep the range", () => {
+  const r = { start: 3, end: 4 };
+  const ev = (type: string, target: El | null) => ({ type, target }) as unknown as Event;
+  const textEl = new El({ "data-row": "1" });
+  const btn = new El({ "data-row": "1" }, null);
+  btn.closest = (sel: string) => (sel === "button" ? btn : null);
+  expect(settleTo(r, ev("pointerup", textEl))).toBe(r);
+  expect(settleTo(null, ev("pointerup", textEl))).toBeNull();
+  expect(settleTo(null, ev("touchend", textEl))).toBeNull();
+  expect(settleTo(null, ev("pointerup", btn))).toBeUndefined();
+  // R5.4: ArrowLeft/ArrowRight after a drag collapses the selection; a gutter key keeps the range.
+  expect(settleTo(null, ev("keyup", textEl))).toBeNull();
+  expect(settleTo(null, ev("keyup", null))).toBeNull();
+  expect(settleTo(null, ev("keyup", btn))).toBeUndefined();
+  expect(settleTo(r, ev("keyup", textEl))).toBe(r);
+});
+
 test("domRange snaps to line units, block fallback", () => {
   const blocks = [
     { from: 1, to: 1, html: "", first: 0, count: 1, whole: true },
@@ -108,30 +125,39 @@ test("domRange snaps to line units, block fallback", () => {
   expect(domRange(d, doc, null)).toBeNull();
 });
 
-test("bar text: Lines <s>–<e> + Primary Add note", () => {
-  const h = renderToString(
-    <SelectionBar
-      range={{ start: 3, end: 8 }}
-      mobile={false}
+const plus = (range: Range | null, mobile = false) =>
+  renderToString(
+    <AddPlus
+      range={range}
+      doc={{ blocks: [], units: B }}
+      docRef={{ current: null }}
+      mobile={mobile}
       onAdd={() => {}}
       prefetch={() => {}}
     />,
   );
-  expect(h).toContain("Lines 3–8");
-  expect(h).toMatch(/px-btn--primary[^>]*>Add note</);
-  expect(h).not.toContain("px-selbar--dock");
+
+test("AddPlus: one ghost + named by the range, hidden without one", () => {
+  const h = plus({ start: 3, end: 8 });
+  expect(h).toContain('aria-label="Add note on lines 3–8"');
+  expect(h).toContain("px-iconbtn--ghost px-iconbtn--sm px-addplus");
+  expect(plus({ start: 3, end: 3 })).toContain('aria-label="Add note on line 3"');
+  expect(plus({ start: 3, end: 8 }, true)).toContain("px-iconbtn--touch");
+  expect(plus(null)).toBe("");
 });
 
-test("writable: highlighted rows pressed, bar inline after the range", () => {
+test("writable: highlighted rows pressed, one + after the doc body", () => {
   H.range = { start: 3, end: 8 };
   const h = view(oneOff);
   expect(h.match(/aria-pressed="true"/g)).toHaveLength(2);
-  expect(h).toMatch(/Lines 6 to 8[\s\S]*Lines 3–8[\s\S]*Lines 10 to 12/);
+  expect(h.match(/Add note on lines 3–8/g)).toHaveLength(2);
+  expect(h).toMatch(/Lines 10 to 12[\s\S]*px-addplus[\s\S]*px-annotate__notes/);
+  expect(h).not.toContain("px-selbar");
 });
 
-test("read-only: no Selection bar, nothing pressed", () => {
+test("read-only: no +, nothing pressed", () => {
   H.range = { start: 3, end: 8 };
   const h = view({ ...oneOff, writable: false });
-  expect(h).not.toContain("px-selbar");
+  expect(h).not.toContain("px-addplus");
   expect(h).not.toContain("aria-pressed");
 });

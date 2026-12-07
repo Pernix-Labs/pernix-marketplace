@@ -12,7 +12,7 @@ use pernix_model::{
 use crate::board::{Board, Ctx, Stamp};
 use crate::review::wrong;
 use crate::roles::{By, primary};
-use crate::table::{cleanup_done, live_pr, live_pr_mut, pass, report};
+use crate::table::{cleanup_done, linked_pr, live_pr, live_pr_mut, pass, report};
 
 pub struct Plan;
 
@@ -51,7 +51,7 @@ pub fn check<B: Board>(
         });
     }
     if let C::RecordCleanup { fates } = kind {
-        // Report-only items reach Done without a PR, so cleanup needs no PR state (T15).
+        // Spikes reach Done without a PR, so cleanup needs no PR state (T15).
         // Same "done" as T14/T15 reads. R12.5: fates are append-only, so only records
         // without one take a fate (a re-entered PR adds records after an earlier cleanup).
         if cleanup_done(item) {
@@ -76,7 +76,11 @@ pub fn check<B: Board>(
         }
         return Ok(Plan);
     }
-    let pr = live_pr(item).ok_or_else(|| wrong(action, item))?;
+    let pr = match kind {
+        C::RecordCi { .. } | C::RecordConflict { .. } => linked_pr(item),
+        _ => live_pr(item),
+    }
+    .ok_or_else(|| wrong(action, item))?;
     // R11.2: CI is recorded per head, so a result for any other head than the item's is stale.
     if let C::RecordCi { head, .. } = kind
         && item.head != Some(*head)
@@ -185,7 +189,16 @@ pub fn commit(item: &mut Item, _plan: Plan, kind: CommandKind, st: &Stamp) {
         st.push(item, Op::Cleanup);
         return;
     }
-    let Some(pr) = live_pr_mut(item) else {
+    let pr = if matches!(
+        kind,
+        CommandKind::RecordCi { .. } | CommandKind::RecordConflict { .. }
+    ) && linked_pr(item).is_some()
+    {
+        item.pr.as_mut()
+    } else {
+        live_pr_mut(item)
+    };
+    let Some(pr) = pr else {
         return;
     };
     // R8.7: every merge input clears a standing refusal.

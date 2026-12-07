@@ -1,0 +1,49 @@
+.px-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  text-align: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.px-link:hover {
+  text-decoration: underline;
+}
+.px-link--mono {
+  font: var(--type-mono-13);
+}
+
+/* Fixed and outside the flow: never moves focus or layout (R2.4). */
+.px-tip {
+  position: fixed;
+  z-index: 50;
+  display: none;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--r-sm);
+  background: var(--ink);
+  color: var(--surface);
+  font: var(--type-label-13);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.px-tip--on {
+  display: block;
+  animation: px-tip-fade 1.5s linear forwards;
+}
+@keyframes px-tip-fade {
+  66% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .px-tip--on {
+    animation: none;
+  }
+}

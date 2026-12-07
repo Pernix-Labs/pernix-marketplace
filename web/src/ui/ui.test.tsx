@@ -5,7 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import { Banner } from "./Banner";
 import { BottomSheet } from "./BottomSheet";
 import { Connection } from "./Connection";
-import { Dialog, inertOutside } from "./Dialog";
+import { Dialog, inertOutside, restoreTarget } from "./Dialog";
 import { IconButton } from "./IconButton";
 import { ICONS } from "./icons";
 import { NavItem } from "./NavItem";
@@ -123,6 +123,40 @@ test("modal inerts its outside siblings but not the toast host", () => {
     const got = inertOutside(dialog as unknown as HTMLElement) as unknown as El[];
     expect(got.map((e) => e.cls)).toEqual(["px-header", "main"]);
     expect(toasts.inert).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("Dialog lg and the full-height sheet carry their size classes", () => {
+  expect(renderToString(<Dialog size="lg" title="Design" onClose={noop} />)).toContain(
+    'class="px-dialog px-dialog--lg"',
+  );
+  expect(renderToString(<BottomSheet full title="Design" onClose={noop} />)).toContain(
+    'class="px-sheet px-sheet--full"',
+  );
+  expect(renderToString(<BottomSheet title="Design" onClose={noop} />)).toContain(
+    'class="px-sheet"',
+  );
+});
+
+test("focus restore: opener, else the main h1, else main (R4.3)", () => {
+  const h1 = { id: "h1" };
+  const main = { id: "main", querySelector: vi.fn((): unknown => h1) };
+  const body = { isConnected: true };
+  vi.stubGlobal("document", {
+    body,
+    getElementById: (id: string) => (id === "main" ? main : null),
+  });
+  try {
+    const opener = { isConnected: true } as unknown as HTMLElement;
+    expect(restoreTarget(opener)).toBe(opener);
+    expect(restoreTarget({ isConnected: false } as unknown as HTMLElement)).toBe(h1);
+    expect(restoreTarget(body as unknown as HTMLElement)).toBe(h1);
+    expect(restoreTarget(null)).toBe(h1);
+    expect(main.querySelector).toHaveBeenCalledWith('h1[tabindex="-1"]');
+    main.querySelector.mockReturnValue(null);
+    expect(restoreTarget(null)).toBe(main);
   } finally {
     vi.unstubAllGlobals();
   }

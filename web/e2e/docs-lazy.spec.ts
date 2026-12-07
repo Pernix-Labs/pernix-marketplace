@@ -162,11 +162,12 @@ test.describe("gesture chunks", () => {
     await page.getByRole("button", { name: "Approve", exact: true }).click();
     const alert = page.getByRole("alert").filter({ hasText: "Couldn't open." });
     await expect(alert).toBeVisible();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const confirm = page.getByRole("dialog", { name: "Approve Design?" });
+    await expect(confirm).toHaveCount(0);
     expect(fake.commands()).toEqual([]);
     await page.unroute(re);
     await alert.getByRole("button", { name: "Retry" }).click();
-    await expect(page.getByRole("dialog")).toContainText("Approve Design?");
+    await expect(confirm).toBeVisible();
     await expect(alert).toHaveCount(0);
     expect(fake.commands()).toEqual([]);
   });
@@ -204,7 +205,7 @@ test.describe("gesture chunks", () => {
     await expect(page.locator(".px-note")).toHaveCount(2);
     expect(seen).toEqual([]);
     await page.getByRole("button", { name: "Line 3", exact: true }).click();
-    await expect(page.locator(".px-selbar")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Add note on / })).toBeVisible();
     await expect.poll(() => seen.length).toBe(1);
   });
 });

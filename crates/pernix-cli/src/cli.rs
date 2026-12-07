@@ -1134,6 +1134,9 @@ pub struct ReviewRecord {
     pub path: PathBuf,
     #[arg(long, value_parser = de::<Verdict>)]
     pub verdict: Verdict,
+    /// The head SHA you reviewed; refused unless it is the open round's head.
+    #[arg(long, value_parser = de::<GitSha>)]
+    pub head: GitSha,
     /// Finding count of this round (0-65535).
     #[arg(long)]
     pub findings: Option<u16>,

@@ -21,7 +21,7 @@ Spec: [2026-11-25-ci-recorder](../specs/2026-11-25-ci-recorder/requirements.md),
 
 ## Data flow
 
-1. **Eligibility.** Every derive (`rederive`, rescan, post-write) calls `Core::note_ci`. An item is a target when it is non-terminal, has live PR state with `merged` unset, has `item.head`, and its login is an own login. `Recorder::note` inserts, updates or drops the `Poll`. Nothing scans items per tick. The repo part (Orca remote is `github.com/<owner>/<repo>`, `ci::github_slug`) is checked when a round is planned.
+1. **Eligibility.** Every derive (`rederive`, rescan, post-write) calls `Core::note_ci`. An item is a target when it is In Progress, Code Review, QA or PR, has a linked PR with `merged` unset (any of those stages, not only PR), has `item.head`, and its login is an own login. `record-ci` and `record-conflict` write the linked PR state at those stages; other PR records still need the PR stage. `Recorder::note` inserts, updates or drops the `Poll`. Nothing scans items per tick. The repo part (Orca remote is `github.com/<owner>/<repo>`, `ci::github_slug`) is checked when a round is planned.
 2. **Schedule.** The scheduler sleeps until the earlier of its own next job and `Core::ci_due()`. `ci_due` is a cached `Option<Millis>`, read in the same core lock call, with no allocation.
 3. **Round.** `ci_job` picks the earliest-due login not in backoff and takes its items due within 5 s, at most 50, as one round. One round is in flight daemon-wide.
 4. **GitHub call** (on `pernix-ci`, no core lock held). `gh auth token --hostname github.com --user <login>` (10 s limit), then `gh api graphql --hostname github.com --input -` with the query on stdin and the token only in `GH_TOKEN` (30 s limit). The token buffer is zeroed after the query child exits. argv carries no repo, number, sha or token.
@@ -52,6 +52,7 @@ graph LR
 - The key is the same for every poll, daemon restart and clone that sees this merge, so a repeat replays the first record: no second history line and no second event. After the record the item is no longer eligible, so it is not polled again.
 - The watch line is `<id> pr <key>/<group> by=system <title>: merged at <sha7>`.
 - Recording the merge sets `MergedRecorded`. The item still moves Pr -> Done (T14) by SYS or FM, once cleanup is done and the assignment is ended. Dependents resolve when it is Done.
+- A merge seen before the PR stage (In Progress, Code Review, QA) cannot be recorded yet and stops the poll. Entering PR reads the PR again 15 s later and records the merge.
 - A PR closed without merge records nothing: the stored `PrState` stays as last recorded, the poll stops, and the item stays in Pr until a new head or PR number re-enables polling.
 
 ## Merge executor
@@ -69,7 +70,7 @@ The daemon also merges PRs (spec [2026-12-06-p119-types-cases](../specs/2026-12-
 
 | Case | Next poll |
 |---|---|
-| Item newly eligible or new head/PR number | +15 s |
+| Item newly eligible, new head/PR number, or entering the PR stage | +15 s |
 | Last poll saw a running check, or stored `ci` is `pending` | +60 s |
 | All checks terminal | +10 min |
 | PR closed without merge | not polled until head or number changes or the daemon restarts |

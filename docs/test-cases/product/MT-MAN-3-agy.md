@@ -21,7 +21,7 @@ Shared by every case below.
 
 1. **(a) start.** Start the foreman (precondition 5). Approve each prompt agy shows before running `orca`. Wait for its first reply. Run `orca orchestration worker-list --json`. Check the agy session for any background command still running.
 2. **(b) doorbell.** In the Pernix UI, add a thread on any item of `<p>`. Approve each prompt agy shows before running `orca`.
-3. **(c) mail.** Let a One-Off item's worker finish and send `worker_done`. Approve each prompt agy shows before running `orca`.
+3. **(c) mail.** Let a Task item's worker finish and send `worker_done`. Approve each prompt agy shows before running `orca`.
 4. **(d) UI Start.** In the Pernix UI, create a Spec item in Planned and press Start.
 5. **(e) gates.** On an item with Auto Approve set for `requirements`, let A finish requirements. Let A finish design (not Auto Approve). Approve design in the Pernix UI.
 6. **(f) thread.** Post a question on the item thread.
