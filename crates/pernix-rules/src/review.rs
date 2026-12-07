@@ -45,12 +45,17 @@ pub fn check<B: Board>(
     if head != round.to {
         return Err(RuleError::StaleHead { head });
     }
-    // R5.2: a reviewer that pushed the round's head reviews its own code.
-    let own = item
-        .history
-        .as_slice()
-        .iter()
-        .any(|e| matches!(e.op, Op::Push(sha) if sha == round.to) && Some(e.actor) == by.aref);
+    // R5.2: a reviewer that pushed the round's head reviews its own code. Compares the
+    // terminal handle (design D6), whatever agent or model string the push carried.
+    let me = match by.actor {
+        Actor::Agent(a) => Some(a.handle),
+        _ => None,
+    };
+    let own = item.history.as_slice().iter().any(|e| {
+        matches!(e.op, Op::Push(sha) if sha == round.to)
+            && me.is_some()
+            && handle_of(item, e.actor) == me
+    });
     if own {
         return Err(RuleError::NotIndependent {
             role: IndependenceRole::Implementer,

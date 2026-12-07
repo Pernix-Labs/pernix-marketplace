@@ -313,28 +313,41 @@ fn before(item: &Item, doc: DocKind) -> Option<DocKind> {
 }
 
 /// R4-2: a Spec that runs QA submits and approves `tasks` only after `test-cases` is approved.
-/// Once `tasks` was approved, later test-cases versions (a QA `fail:case`) no longer gate it.
+/// One exception: test cases last sent back by a QA `fail:case` (R5.4) do not gate a new tasks
+/// version. A later design or test-cases send-back outside QA gates again.
 fn cases_first(item: &Item, doc: DocKind) -> Result<(), RuleError> {
     let needs = DocKind::TestCases;
-    let approved_before = || {
-        item.history.as_slice().iter().any(|e| {
-            matches!(
-                e.op,
-                Op::DocApproved {
-                    doc: DocKind::Tasks,
-                    ..
-                }
-            )
-        })
-    };
     let gated = doc == DocKind::Tasks
         && item.ty == ItemType::Spec
         && required_docs(item).any(|d| d == needs)
-        && !approved_before();
+        && !qa_send_back(item);
     if gated && state(item, needs, Action::SubmitDoc)?.gate != DocGate::Approved {
         return Err(RuleError::DocOrder { doc, needs });
     }
     Ok(())
+}
+
+/// The latest design or test-cases reset is the test-cases reset a QA run pushed (qa.rs).
+fn qa_send_back(item: &Item) -> bool {
+    use DocKind::{Design, TestCases};
+    let h = item.history.as_slice();
+    h.iter()
+        .enumerate()
+        .rev()
+        .find_map(|(i, e)| match e.op {
+            Op::DocReset { doc: TestCases, .. } => Some(
+                i.checked_sub(1)
+                    .and_then(|j| h.get(j))
+                    .is_some_and(|p| matches!(p.op, Op::QaRun { .. })),
+            ),
+            Op::DocReset { doc: Design, .. }
+            | Op::ChangesRequested {
+                doc: Some(Design | TestCases),
+                ..
+            } => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false)
 }
 
 fn allow(ok: bool, by: &By<'_>, action: Action) -> Result<(), RuleError> {

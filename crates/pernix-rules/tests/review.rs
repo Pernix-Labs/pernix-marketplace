@@ -333,6 +333,31 @@ fn reviewer_cannot_pass_its_own_push() {
     run(&mut it, 3, review_on(Verdict::Pass, sha(3)), &ag(), &b).unwrap();
 }
 
+/// R5.2: the own-push check compares the terminal handle, not the agent or model string.
+#[test]
+fn reviewer_cannot_pass_its_own_push_under_another_model() {
+    let mut it = fixture(ItemType::Task, Status::CodeReview);
+    let b = VecBoard::of(&[&it]);
+    let pusher = Actor::Agent(AgentActor {
+        model: None,
+        ..rv_agent()
+    });
+    run(
+        &mut it,
+        1,
+        CommandKind::RecordPush { sha: sha(3) },
+        &pusher,
+        &b,
+    )
+    .unwrap();
+    assert_eq!(
+        run(&mut it, 2, review_on(Verdict::Pass, sha(3)), &rv(), &b).unwrap_err(),
+        RuleError::NotIndependent {
+            role: IndependenceRole::Implementer
+        }
+    );
+}
+
 /// F5: a legacy item whose pass names an older head than the item's: the move on is refused,
 /// and recording the push again opens a round on the head.
 #[test]
@@ -354,4 +379,21 @@ fn legacy_pass_on_older_head_recovers_by_recording_the_push() {
     .unwrap();
     let r = it.review.rounds.last().unwrap();
     assert_eq!((r.n, r.to, r.report), (2, sha(3), None));
+
+    // F2: an open legacy round on an older head is retargeted, not doubled.
+    let mut it = fixture(ItemType::Task, Status::CodeReview);
+    it.head = Some(sha(3));
+    let open = it.review.rounds.last_mut().unwrap();
+    (open.report, open.verdict) = (None, None);
+    let n = open.n;
+    run(
+        &mut it,
+        1,
+        CommandKind::RecordPush { sha: sha(3) },
+        &fm(),
+        &b,
+    )
+    .unwrap();
+    let r = it.review.rounds.last().unwrap();
+    assert_eq!((r.n, r.to), (n, sha(3)));
 }
