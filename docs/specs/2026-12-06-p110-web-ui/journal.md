@@ -121,3 +121,11 @@ run: run_0eab4b9288dd
 - 2026-12-07T09:14:34Z note — serde bump: root Cargo.toml pins serde_json =1.0.154; approved one-line pin change to =1.0.157 (to report in verdict ask)
 - 2026-12-07T09:16:57Z note — serde bump eec41eeb pushed, PR #100 opened
 - 2026-12-07T09:52:51Z gate — ask gate_3faa5ad662a8 on task_e457312e599d: PR #100 serde_json bump verdict
+- 2026-12-07T09:53:42Z note — PR #100 merged 657d09fa (pin change accepted). P2 merge-main + PR body task task_4190fe849b6f dispatched; P3 merge-main after #97 lands
+- 2026-12-07T10:12:55Z note — P2 merged main (#96,#100) 7ec0a015 pushed, gate G green incl cargo deny; PR #97 body updated; worktree removed
+- 2026-12-07T10:38:59Z note — PR #97 run 47797754822: cargo (windows) failed timing test pernix-daemon tests/events.rs:143 ring_overflow_and_stalled_subscriber (worst command 3.675 s); P2 touches no daemon code; asked foreman for rerun
+- 2026-12-07T10:39:14Z note — foreman reran failed windows cargo job of run 47797754822 (known events.rs timing flake)
+- 2026-12-07T10:49:21Z note — PR #97 rerun attempt 2: cargo (windows) failed a different test, pernix-cli tests/spec_materialize.rs:425 child_env_inherited_and_timeout (fake-orca.log NotFound after the timeout kill); unrelated to P2
+- 2026-12-07T10:49:59Z note — foreman reran windows cargo job (attempt 3)
+- 2026-12-07T11:29:24Z note — FOREMAN hold: release v0.0.9 perf gate; no new workers or local builds until resume (no workers live)
+- 2026-12-07T11:32:04Z gate — ask gate_f38719eb2556 on task_1a5a7108af5d (status completed): PR #97 verdict, 10/10 green on attempt 3
