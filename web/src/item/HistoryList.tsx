@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { ItemView } from "../api";
 import { actorText, channelText, opText } from "../text/history";
 import { hhmm } from "../time";
+import { Who } from "../ui/Who";
 import { Panel } from "./kv";
 
 export { Panel };
@@ -40,7 +41,8 @@ export function HistoryList({
               <span class="px-hist__text">
                 <span class="px-hist__op">{opText(h.op, view)}</span>
                 <span class="px-hist__who">
-                  {ch ? `${actorText(h.actor)} · ${ch}` : actorText(h.actor)}
+                  <Who a={h.actor} text={actorText} />
+                  {ch && ` · ${ch}`}
                 </span>
               </span>
             </li>

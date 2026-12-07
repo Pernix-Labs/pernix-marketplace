@@ -11,6 +11,7 @@ import { Assignee } from "../ui/Assignee";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
 import { PathLink } from "../ui/PathLink";
+import { TermLink } from "../ui/TermLink";
 import { modelSends, type Saved } from "./matrix";
 import {
   ago,
@@ -124,7 +125,11 @@ export function AssignTab(props: PartProps) {
           </div>
           <dl class="px-kvs">
             <Kv k="Handle" mono>
-              {typeof open.a.actor === "object" ? open.a.actor.agent.handle : "—"}
+              {typeof open.a.actor === "object" ? (
+                <TermLink handle={open.a.actor.agent.handle} />
+              ) : (
+                "—"
+              )}
             </Kv>
             <Kv k="Worktree" mono>
               <PathLink path={open.a.worktree} />

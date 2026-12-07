@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { renderToString } from "preact-render-to-string";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
 import { Overview } from "../item/Overview";
 import { Icon } from "./Icon";
-import { MarkdownHtml } from "./MarkdownHtml";
+import { MarkdownHtml, upgradeHandles } from "./MarkdownHtml";
 import { Menu } from "./Menu";
 import { Radio } from "./Radio";
 import { Select, type SelectOption } from "./Select";
@@ -207,5 +207,81 @@ describe("MarkdownHtml", () => {
     );
     expect(s).toContain(`<div class="px-panel px-md">${html}</div>`);
     expect(count(s, html)).toBe(1);
+  });
+});
+
+class Node {
+  parent: Node | null = null;
+  kids: (Node | string)[] = [];
+  type = "";
+  className = "";
+  dataset: Record<string, string> = {};
+  attrs: Record<string, string> = {};
+  constructor(
+    public tag: string,
+    ...kids: (Node | string)[]
+  ) {
+    this.append(...kids);
+  }
+  append(...kids: (Node | string)[]) {
+    for (const k of kids) {
+      if (k instanceof Node) {
+        k.parent?.kids.splice(k.parent.kids.indexOf(k), 1);
+        k.parent = this;
+      }
+      this.kids.push(k);
+    }
+  }
+  get textContent(): string {
+    return this.kids.map((k) => (typeof k === "string" ? k : k.textContent)).join("");
+  }
+  all(tag: string): Node[] {
+    return this.kids.flatMap((k) =>
+      typeof k === "string" ? [] : [...(k.tag === tag ? [k] : []), ...k.all(tag)],
+    );
+  }
+  querySelectorAll(sel: string) {
+    return this.all(sel);
+  }
+  closest(sel: string): Node | null {
+    const tags = sel.split(",").map((t) => t.trim());
+    let n: Node | null = this;
+    while (n && !tags.includes(n.tag)) n = n.parent;
+    return n;
+  }
+  replaceWith(n: Node) {
+    const p = this.parent as Node;
+    p.kids[p.kids.indexOf(this)] = n;
+    n.parent = p;
+    this.parent = null;
+  }
+  setAttribute(k: string, v: string) {
+    this.attrs[k] = v;
+  }
+}
+
+describe("MarkdownHtml handle upgrade (C9, D3)", () => {
+  const H = "term_0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0";
+  test("only an inline code span that is exactly a handle becomes the TermLink button, once", () => {
+    vi.stubGlobal("document", { createElement: (t: string) => new Node(t) });
+    const inline = new Node("code", H);
+    const fenced = new Node("code", H);
+    const partial = new Node("code", `${H} x`);
+    const prose = new Node("p", `ran in ${H} `, inline, " and ", partial);
+    const root = new Node("div", prose, new Node("pre", fenced));
+    upgradeHandles(root as never);
+    upgradeHandles(root as never);
+    vi.unstubAllGlobals();
+
+    const buttons = root.all("button");
+    expect(buttons).toHaveLength(1);
+    const b = buttons[0];
+    expect(b.kids).toEqual([inline]);
+    expect(b.parent).toBe(prose);
+    expect([b.type, b.className, b.dataset.term]).toEqual(["button", "px-link px-link--mono", H]);
+    expect(b.attrs["aria-label"]).toBe(`Focus terminal ${H}`);
+    expect(fenced.parent?.tag).toBe("pre");
+    expect(partial.parent).toBe(prose);
+    expect(prose.kids[0]).toBe(`ran in ${H} `);
   });
 });

@@ -1,7 +1,7 @@
 import "./project.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ContextView, ProjectCommand, ProjectView, RulingView } from "../api";
+import type { ActorView, ContextView, ProjectCommand, ProjectView, RulingView } from "../api";
 import { EMPTY, save } from "../board/filters";
 import { STATUSES } from "../board/order";
 import { useLive } from "../live";
@@ -21,6 +21,7 @@ import { Skeleton } from "../ui/Skeleton";
 import { StatusChip } from "../ui/StatusChip";
 import { Tabs } from "../ui/Tabs";
 import { toast } from "../ui/toasts";
+import { Who } from "../ui/Who";
 import { history, send } from "./api";
 import { Charter } from "./Charter";
 import { Context } from "./Context";
@@ -51,7 +52,12 @@ const editorChunk = loader(() => import("./CharterEditor"));
 const dialogChunk = loader(() => import("./dialogs"));
 const confirmChunk = loader(() => import("../item/ConfirmDialog"));
 const historyChunk = loader(() => import("./History"));
-const HISTORY_TEXT = { event: eventText, who: whoText, when: dayTime, Html: MarkdownHtml };
+const HISTORY_TEXT = {
+  event: eventText,
+  Who: ({ a }: { a: ActorView }) => <Who a={a} text={whoText} />,
+  when: dayTime,
+  Html: MarkdownHtml,
+};
 
 type Open =
   | { kind: "charter" | "ruling" | "context" }
