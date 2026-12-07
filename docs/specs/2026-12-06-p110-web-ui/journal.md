@@ -144,3 +144,4 @@ run: run_0eab4b9288dd
 - 2026-12-07T15:00:01Z note — PR #103 run 47841102785: web (macos) failed P1 e2e board-height.spec.ts:81 'No items match' heading not visible in 5 s (17.3 min run; passes on ubuntu/windows); embed+cargo macos cancelled (runner peer CANCEL). Asked foreman to rerun
 - 2026-12-07T15:00:19Z note — foreman reran failed+cancelled jobs of run 47841102785; if board-height.spec.ts:81 fails again -> deflake fix
 - 2026-12-07T15:29:08Z gate — ask gate_8e4a1d4666b7 on task_eb4e7c3ab365: PR #103 P5 verdict, 10/10 at 13abf1ba (attempt 2)
+- 2026-12-07T15:29:44Z closeout — PRs #96 P1, #97 P2, #98 P4, #99 P3, #100 serde_json, #103 P5 merged; closeout docs 446e503e
