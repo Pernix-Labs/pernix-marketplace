@@ -550,3 +550,24 @@ fn doc_flag_follows_resolved() {
         assert_eq!(at(no), None, "{own:?} {default}");
     }
 }
+
+/// R4-4: a conflict on the linked PR raises attention at any stage, not only in PR.
+#[test]
+fn pr_conflict_at_any_stage_with_a_linked_pr() {
+    for status in [
+        Status::InProgress,
+        Status::CodeReview,
+        Status::Qa,
+        Status::Pr,
+    ] {
+        let mut item = fixture(ItemType::Task, status);
+        let mut pr = fixture(ItemType::Task, Status::Pr).pr.unwrap();
+        (pr.merged, pr.conflict) = (None, true);
+        item.pr = Some(pr);
+        assert_eq!(
+            get(&item, FlagKind::Attention),
+            Some((FlagReason::PrConflict, item.status_since)),
+            "{status:?}"
+        );
+    }
+}

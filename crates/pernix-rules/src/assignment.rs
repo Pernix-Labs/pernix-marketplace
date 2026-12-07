@@ -5,7 +5,7 @@
 
 use pernix_model::{
     Action, ActorRef, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci, CommandKind, EndReason,
-    Item, ItemType, Op, Pause, Role, RuleError, Status,
+    GitSha, Item, ItemType, Op, Pause, ReviewRound, Role, RuleError, Status,
     text::{check_body, check_branch, check_reason, check_worktree_path},
 };
 
@@ -222,8 +222,35 @@ pub fn commit_pr(item: &mut Item, number: u32, st: &Stamp) {
     st.push(item, Op::PrOpened { number, head });
 }
 
+/// R4-7: a push in Code Review moves the open round's `to` to the new head, or opens a new
+/// round once the last one has a report, so a verdict always names the head it read.
+fn retarget(item: &mut Item, sha: GitSha, st: &Stamp) {
+    let r = &mut item.review;
+    match r.rounds.last_mut() {
+        Some(open) if open.report.is_none() => open.to = sha,
+        Some(last) if last.to == sha => {}
+        _ => {
+            let n = u16::try_from(r.rounds.len() + 1).unwrap_or(u16::MAX);
+            r.rounds.push(ReviewRound {
+                n,
+                from: r.last_reviewed,
+                to: sha,
+                report: None,
+                reviewer: None,
+                verdict: None,
+                findings: None,
+            });
+            st.push(item, Op::ReviewOpened { round: n });
+        }
+    }
+}
+
 pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
     let index = u16::try_from(plan.0).unwrap_or(u16::MAX);
+    let pushed = match &kind {
+        CommandKind::RecordPush { sha } => Some(*sha),
+        _ => None,
+    };
     let Some(rec) = item.assignments.get_mut(plan.0) else {
         return;
     };
@@ -282,4 +309,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         _ => return,
     };
     st.push(item, op);
+    if let Some(sha) = pushed.filter(|_| item.status == Status::CodeReview) {
+        retarget(item, sha, st);
+    }
 }

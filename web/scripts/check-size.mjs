@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 41518;
+export const ENTRY_BUDGET = 41572;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -76,24 +76,25 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-06-p110-web-ui P1 review rework (board columns min-height 240px in entry board.css, foreman pre-approved entry raise; "+" clears on a text click and focuses the new note): entry 41468 -> 41480, /board 41799 -> 41811, /items/:id 65061 -> 65078, /items/:id/threads 70816 -> 70830, /items/:id/threads+compose 75620 -> 75636, /items/:id+stage 69996 -> 70005, /items/:id/docs 68257 -> 68268, /items/:id/reports 67645 -> 67660, /items/:id/attachments/:at 75140 -> 75204, /items/:id/attachments/:at+note 80148 -> 80270, /items/new 66197 -> 66207, /items/:id/edit 66197 -> 66207, /needs-you 47768 -> 47781, /project 54473 -> 54479, /system 52748 -> 52758, /items/:id/assignments 68329 -> 68343.
  * docs/specs/2026-12-06-p110-web-ui P1 CI fix (a keyup settles by comparing the DOM selection, not on the async selectionchange; pre-approved raise): /items/:id/attachments/:at 75204 -> 75301, /items/:id/attachments/:at+note 80270 -> 80369.
  * docs/specs/2026-12-06-p110-web-ui P1 (board height, note "+") merge of main #98 (P4 path links on top of P1; no new imports; foreman pre-approved raise): entry 41499 -> 41500, /items/:id/attachments/:at 75020 -> 75316, /items/:id/attachments/:at+note 80027 -> 80375.
- * docs/specs/2026-12-06-p110-web-ui P2 (markdown stylesheet) merge of main #96 (P1 board height and note "+" on top of P2; no new imports; foreman pre-approved raise): entry 41500 -> 41518, /board 41829 -> 41848, /items/:id 65131 -> 66018, /items/:id/threads 70885 -> 71774, /items/:id/threads+compose 75690 -> 76577, /items/:id+stage 70060 -> 70949, /items/:id/docs 68327 -> 69218, /items/:id/reports 68788 -> 69668, /items/:id/attachments/:at 75316 -> 76266, /items/:id/attachments/:at+note 80375 -> 81330, /items/new 66222 -> 67365, /items/:id/edit 66222 -> 67365, /needs-you 47798 -> 47818, /project 55522 -> 56684, /system 52775 -> 52793, /items/:id/assignments 70295 -> 70322.
+ * PR 95 (v0.0.8 e2e round 4 R4-7 review-on-head pre and failure texts, review rework F1 `head-required` rule text; no new imports, the rest is chunk-hash churn; measured on the tree merged with main #96 and #98): entry 41500 -> 41546, /board 41829 -> 41876, /items/:id 65131 -> 65178, /items/:id/threads 70885 -> 70930, /items/:id/threads+compose 75690 -> 75734, /items/:id+stage 70060 -> 70103, /items/:id/docs 68327 -> 68370, /items/:id/reports 68788 -> 68827, /items/:id/attachments/:at 75316 -> 75414, /items/:id/attachments/:at+note 80375 -> 80479, /items/new 66222 -> 66282, /items/:id/edit 66222 -> 66282, /needs-you 47798 -> 47844, /project 55522 -> 55571, /system 52775 -> 52822, /items/:id/assignments 69440 -> 69483.
+ * docs/specs/2026-12-06-p110-web-ui P2 (markdown stylesheet) merge of main #95 and #101 (v0.0.9) on top of P2; no new imports; foreman pre-approved raise: entry 41546 -> 41572, /board 41876 -> 41902, /items/:id 65178 -> 66080, /items/:id/threads 70930 -> 71835, /items/:id/threads+compose 75734 -> 76639, /items/:id+stage 70103 -> 71005, /items/:id/docs 68370 -> 69269, /items/:id/reports 68827 -> 69729, /items/:id/attachments/:at 75414 -> 76327, /items/:id/attachments/:at+note 80479 -> 81392, /items/new 66282 -> 67442, /items/:id/edit 66282 -> 67442, /needs-you 47844 -> 47871, /project 55571 -> 56740, /system 52822 -> 52853, /items/:id/assignments 69483 -> 70387.
  */
 export const ROUTE_CAPS = {
-  "/board": 41848,
-  "/items/:id": 66018,
-  "/items/new": 67365,
-  "/items/:id/edit": 67365,
-  "/items/:id/threads": 71774,
-  "/items/:id/threads+compose": 76577,
-  "/items/:id+stage": 70949,
-  "/items/:id/docs": 69218,
-  "/items/:id/reports": 69668,
-  "/items/:id/attachments/:at": 76266,
-  "/items/:id/attachments/:at+note": 81330,
-  "/needs-you": 47818,
-  "/project": 56684,
-  "/system": 52793,
-  "/items/:id/assignments": 70322,
+  "/board": 41902,
+  "/items/:id": 66080,
+  "/items/new": 67442,
+  "/items/:id/edit": 67442,
+  "/items/:id/threads": 71835,
+  "/items/:id/threads+compose": 76639,
+  "/items/:id+stage": 71005,
+  "/items/:id/docs": 69269,
+  "/items/:id/reports": 69729,
+  "/items/:id/attachments/:at": 76327,
+  "/items/:id/attachments/:at+note": 81392,
+  "/needs-you": 47871,
+  "/project": 56740,
+  "/system": 52853,
+  "/items/:id/assignments": 70387,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -115,6 +116,7 @@ export const ROUTE_CAPS = {
 // P119 P1 merge of main #84 and #86 (foreman ruling msg_8b9808f79e1c, 2026-12-06): FormPage.tsx 24506 -> 24510, ItemPage.tsx 20308 -> 20378, NeedsPage.tsx 6296 -> 6298.
 // docs/specs/2026-12-06-p110-web-ui P1 CI fix (chunk-hash churn, pre-approved raise): CharterEditor.tsx 5215 -> 5216.
 export const CAPS = {
+  // docs/specs/2026-12-06-p110-web-ui P2 (markdown stylesheet) merge of main #95 and #101 (v0.0.9) on top of P2; no new imports; foreman pre-approved raise: form/FormPage.tsx 24736 -> 25870, item/ItemPage.tsx 20476 -> 21354, move/MoveTo.tsx 6648 -> 6651, move/dialogs.tsx 4013 -> 4014, project/ProjectPage.tsx 14025 -> 15168, project/CharterEditor.tsx 5215 -> 6342.
   // docs/specs/2026-12-06-p110-web-ui P2 (markdown stylesheet) merge of main #96 (P1 board height and note "+" on top of P2; no new imports; foreman pre-approved raise): form/FormPage.tsx 24731 -> 25847, item/ItemPage.tsx 20475 -> 21347, project/ProjectPage.tsx 15153 -> 15166.
   // docs/specs/2026-12-06-p110-web-ui P2 (markdown stylesheet) (markdown.css chunk adds one preload path to the entry, MarkdownHtml table scroll wrapper; merge of main #98 P4; coordinator ruling msg_435b3e857ed8, foreman pre-approval): form/FormPage.tsx 24731 -> 25841, item/ItemPage.tsx 20475 -> 21334, reports/ReportsTab.tsx 7792 -> 8093, project/ProjectPage.tsx 14023 -> 15153, project/CharterEditor.tsx 5215 -> 6344.
   // docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): item/ItemPage.tsx 20467 -> 20475.
@@ -130,10 +132,11 @@ export const CAPS = {
   // P119 P2 independent-review fixes (foreman ruling msg_8b9808f79e1c, no new imports; Docs tab with no kinds, legacy QA as rules legacy_qa, chunk-hash churn): FormPage.tsx 24725 -> 24731, ItemPage.tsx 20432 -> 20437, MoveTo.tsx 6635 -> 6640, move/dialogs.tsx 3998 -> 4003, AttachmentsCard.tsx 3453 -> 3454, stages.tsx 4922 -> 4935, approvals.tsx 3299 -> 3303, project/dialogs.tsx 3511 -> 3512; routes /items/:id 65045 -> 65061, /items/:id/threads 70799 -> 70816, /items/:id/threads+compose 75603 -> 75620, /items/:id+stage 69967 -> 69996, /items/:id/docs 68229 -> 68257, /items/:id/reports 67617 -> 67645, /items/:id/attachments/:at 74936 -> 74952, /items/:id/attachments/:at+note 79945 -> 79963, /items/new 66193 -> 66197, /items/:id/edit 66193 -> 66197, /system 52745 -> 52748, /items/:id/assignments 68316 -> 68329.
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   // docs/specs/2026-12-06-p110-web-ui P1 review rework (chunk-hash churn from the entry board.css line, no new imports): item/ItemPage.tsx 20437 -> 20438, attach/AttachmentsCard.tsx 3454 -> 3456, needs/NeedsPage.tsx 6300 -> 6301.
-  "src/form/FormPage.tsx": 25847,
-  "src/item/ItemPage.tsx": 21347,
-  "src/move/MoveTo.tsx": 6640,
-  "src/move/dialogs.tsx": 4003,
+  // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
+  "src/form/FormPage.tsx": 25870,
+  "src/item/ItemPage.tsx": 21354,
+  "src/move/MoveTo.tsx": 6651,
+  "src/move/dialogs.tsx": 4014,
   "src/threads/ThreadsTab.tsx": 11853,
   "src/threads/Composer.tsx": 7712,
   "src/attach/AttachmentsCard.tsx": 3456,
@@ -149,8 +152,8 @@ export const CAPS = {
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 2148,
   "src/needs/NeedsPage.tsx": 6300,
-  "src/project/ProjectPage.tsx": 15166,
-  "src/project/CharterEditor.tsx": 6344,
+  "src/project/ProjectPage.tsx": 15168,
+  "src/project/CharterEditor.tsx": 6342,
   "src/project/dialogs.tsx": 3512,
   "src/project/History.tsx": 891,
   "src/system/SystemPage.tsx": 11284,

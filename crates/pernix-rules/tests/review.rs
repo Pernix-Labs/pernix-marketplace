@@ -40,10 +40,16 @@ fn file() -> NewAttachment {
     }
 }
 
+/// A verdict on the fixture round's head `sha(2)`.
 fn review(verdict: Verdict) -> CommandKind {
+    review_on(verdict, sha(2))
+}
+
+fn review_on(verdict: Verdict, head: GitSha) -> CommandKind {
     CommandKind::RecordReview {
         report: file(),
         verdict,
+        head: Some(head),
         findings: None,
     }
 }
@@ -206,6 +212,7 @@ fn markdown_report_needs_line_count() {
     let kind = CommandKind::RecordReview {
         report,
         verdict: Verdict::Pass,
+        head: Some(sha(2)),
         findings: None,
     };
     assert_eq!(
@@ -220,6 +227,7 @@ fn record_review_findings_in_fingerprint() {
     let counted = |findings| CommandKind::RecordReview {
         report: file(),
         verdict: Verdict::ChangesRequested,
+        head: Some(sha(2)),
         findings,
     };
     let mut it = open_round();
@@ -238,6 +246,154 @@ fn record_review_findings_in_fingerprint() {
     );
     assert_eq!(it, after);
     let mut h = pernix_rules::Fnv::new();
-    h.tag(29).put(&file()).put(&Verdict::ChangesRequested);
+    h.tag(29)
+        .put(&file())
+        .put(&Verdict::ChangesRequested)
+        .tag(1)
+        .put(&Some(sha(2)));
     assert_eq!(pernix_rules::fingerprint(&counted(None)), h.finish());
+}
+
+/// R4-7: a push in Code Review retargets the open round to the new head; after a report it
+/// opens the next round, and the move on needs a passed round on the head.
+#[test]
+fn push_in_code_review_retargets_or_opens_a_round() {
+    let mut it = open_round();
+    let b = VecBoard::of(&[&it]);
+    let push = |n: u8| CommandKind::RecordPush { sha: sha(n) };
+    run(&mut it, 1, push(3), &as_(), &b).unwrap();
+    assert_eq!(it.review.rounds.len(), 1);
+    assert_eq!(it.review.rounds[0].to, sha(3));
+
+    run(&mut it, 2, review_on(Verdict::Pass, sha(3)), &rv(), &b).unwrap();
+    run(&mut it, 3, push(4), &as_(), &b).unwrap();
+    let r = it.review.rounds.last().unwrap();
+    assert_eq!((r.n, r.from, r.to), (2, Some(sha(3)), sha(4)));
+    assert_eq!((r.report, r.verdict), (None, None));
+    assert_eq!(
+        it.history.as_slice().last().unwrap().op,
+        Op::ReviewOpened { round: 2 }
+    );
+    match run(&mut it, 4, mv(Status::Qa), &as_(), &b) {
+        Err(RuleError::Preconditions(p)) => assert!(p.failed.contains(Pre::ReportPresent)),
+        other => panic!("{other:?}"),
+    }
+    run(&mut it, 5, review_on(Verdict::Pass, sha(4)), &rv(), &b).unwrap();
+    run(&mut it, 6, mv(Status::Qa), &as_(), &b).unwrap();
+}
+
+/// R4-7: a reviewer that read head 2 cannot record its verdict after a push of head 3.
+#[test]
+fn verdict_on_an_older_head_is_refused() {
+    let mut it = open_round();
+    let b = VecBoard::of(&[&it]);
+    run(
+        &mut it,
+        1,
+        CommandKind::RecordPush { sha: sha(3) },
+        &as_(),
+        &b,
+    )
+    .unwrap();
+    assert_eq!(
+        run(&mut it, 2, review(Verdict::Pass), &rv(), &b).unwrap_err(),
+        RuleError::StaleHead { head: sha(2) }
+    );
+    let mut none = review_on(Verdict::Pass, sha(3));
+    if let CommandKind::RecordReview { head, .. } = &mut none {
+        *head = None;
+    }
+    assert_eq!(
+        run(&mut it, 3, none, &rv(), &b).unwrap_err(),
+        RuleError::HeadRequired
+    );
+    run(&mut it, 4, review_on(Verdict::Pass, sha(3)), &rv(), &b).unwrap();
+}
+
+/// R5.2: the round 1 reviewer (RV) pushes in Code Review, which opens round 2 on its own
+/// commit: it cannot pass that round; another reviewer can.
+#[test]
+fn reviewer_cannot_pass_its_own_push() {
+    let mut it = fixture(ItemType::Task, Status::CodeReview);
+    let b = VecBoard::of(&[&it]);
+    run(
+        &mut it,
+        1,
+        CommandKind::RecordPush { sha: sha(3) },
+        &rv(),
+        &b,
+    )
+    .unwrap();
+    assert_eq!(
+        run(&mut it, 2, review_on(Verdict::Pass, sha(3)), &rv(), &b).unwrap_err(),
+        RuleError::NotIndependent {
+            role: IndependenceRole::Implementer
+        }
+    );
+    run(&mut it, 3, review_on(Verdict::Pass, sha(3)), &ag(), &b).unwrap();
+}
+
+/// R5.2: the own-push check compares the terminal handle, not the agent or model string.
+#[test]
+fn reviewer_cannot_pass_its_own_push_under_another_model() {
+    let mut it = fixture(ItemType::Task, Status::CodeReview);
+    let b = VecBoard::of(&[&it]);
+    let pusher = Actor::Agent(AgentActor {
+        model: None,
+        ..rv_agent()
+    });
+    run(
+        &mut it,
+        1,
+        CommandKind::RecordPush { sha: sha(3) },
+        &pusher,
+        &b,
+    )
+    .unwrap();
+    assert_eq!(
+        run(&mut it, 2, review_on(Verdict::Pass, sha(3)), &rv(), &b).unwrap_err(),
+        RuleError::NotIndependent {
+            role: IndependenceRole::Implementer
+        }
+    );
+}
+
+/// F5: a legacy item whose pass names an older head than the item's: the move on is refused,
+/// and recording the push again opens a round on the head.
+#[test]
+fn legacy_pass_on_older_head_recovers_by_recording_the_push() {
+    let mut it = fixture(ItemType::Task, Status::CodeReview);
+    it.head = Some(sha(3));
+    let b = VecBoard::of(&[&it]);
+    match run(&mut it, 1, mv(Status::Qa), &as_(), &b) {
+        Err(RuleError::Preconditions(p)) => assert!(p.failed.contains(Pre::ReviewOnHead)),
+        other => panic!("{other:?}"),
+    }
+    run(
+        &mut it,
+        2,
+        CommandKind::RecordPush { sha: sha(3) },
+        &fm(),
+        &b,
+    )
+    .unwrap();
+    let r = it.review.rounds.last().unwrap();
+    assert_eq!((r.n, r.to, r.report), (2, sha(3), None));
+
+    // F2: an open legacy round on an older head is retargeted, not doubled.
+    let mut it = fixture(ItemType::Task, Status::CodeReview);
+    it.head = Some(sha(3));
+    let open = it.review.rounds.last_mut().unwrap();
+    (open.report, open.verdict) = (None, None);
+    let n = open.n;
+    run(
+        &mut it,
+        1,
+        CommandKind::RecordPush { sha: sha(3) },
+        &fm(),
+        &b,
+    )
+    .unwrap();
+    let r = it.review.rounds.last().unwrap();
+    assert_eq!((r.n, r.to), (n, sha(3)));
 }

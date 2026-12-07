@@ -325,6 +325,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return "A quote is not allowed here.";
       case "line-count-required":
         return "Needs the file's line count.";
+      case "head-required":
+        return "Name the head you reviewed.";
       case "unknown-case":
         return "That QA case doesn't exist.";
       case "case-passed":
@@ -532,6 +534,8 @@ export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
       return "The Spike report is not accepted yet.";
     case "follow-up-missing":
       return "Needs a follow-up item, or a reason for none.";
+    case "review-not-on-head":
+      return "The passed review round is not on the current head.";
     default:
       return assertNever(f, "Not allowed");
   }
