@@ -56,6 +56,8 @@ pub enum FlagReason {
     MergeRefused,
     /// `waiting: foreman` while a Spike report awaits acceptance.
     SpikeReview,
+    /// `attention` while `gh` auth keeps failing for the login that reads this item's PR (R5-1).
+    CiAuth,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -104,6 +106,8 @@ pub struct Observations {
     pub dispatch: Option<(DispatchHealth, Millis)>,
     pub last_heartbeat: Option<Millis>,
     pub seal: Option<(SealCheck, Millis)>,
+    /// First of the consecutive CI auth failures, once they persist (R5-1).
+    pub ci_auth: Option<Millis>,
 }
 
 /// Assignee terminal state.

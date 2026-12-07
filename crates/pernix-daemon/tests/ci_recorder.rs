@@ -340,12 +340,10 @@ async fn ci_child() {
     let id = ci_item(&h, &a).await;
     d.ci_advance(&h, CI_FIRST).await;
     until("auth-failed", async || ci_state_is(&h, "auth-failed").await).await;
-    let next = ci_row(&h).await["next"].clone();
-    // Auth waits 30 min (+-10 % jitter).
+    // `repo sync` (in `ci_advance`) reads now despite the auth backoff (R5-1).
     d.ci_advance(&h, 40 * MIN).await;
     until("second failed round folded", async || {
-        let ci = ci_row(&h).await;
-        ci["next"] != next && ci["state"] == "auth-failed"
+        d.gh_calls().len() == 2 && ci_state_is(&h, "auth-failed").await
     })
     .await;
     d.gh(&gh_ok("green.json", 0));

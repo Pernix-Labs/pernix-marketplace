@@ -1522,3 +1522,27 @@ test('approved docs out of review scope', () => {
   for (const t of TREES) has(section(read(`${t}/SKILL.md`), 'Closeout'), 'The brief also says: approved docs are out of scope, so a problem in one is no finding; the reviewer names it in its `worker_done` and you take it as a doc revision.')
   for (const hook of ['pernix/hooks/bin/no-hand-edits.sh', 'pernix/agy/hooks/bin/no-hand-edits.sh']) assert.doesNotMatch(read(hook), /pending-review|status flip/)
 })
+
+// R5-6: the coordinator states its plugin version and the CLI it needs, checks it first and
+// loads skills by name, never from the plugin cache.
+test('coordinator states its version and checks pernix --version first', () => {
+  const cli = read('src/pernix/bin/manifest.txt').match(/^version (\S+)$/m)[1]
+  for (const t of TREES) {
+    const c = body(read(`${t}/SKILL.md`))
+    has(c, `Plugin ${VERSION}. Requires pernix ${cli}.`)
+    const load = section(c, 'Load first')
+    assert.ok(load.trimStart().startsWith(`- Run \`pernix --version\` first. It prints a version older than ${cli} -> stop: ask the foreman`), t)
+    // F3: bootstrap keeps a newer CLI; only an older one stops.
+    has(load, 'do nothing else until the answer. Equal or newer -> continue.')
+    assert.ok(!load.includes('version other than'), t)
+    has(load, 'Never search or read the plugin cache')
+  }
+})
+
+// R5-4, R5-5: questions only through orchestration ask; the reviewer records, C never does.
+test('questions through ask; reviewer records, C disposes after the verdict', () => {
+  const hard = section(C, 'Hard rules')
+  has(hard, '6. Every question you ask goes through `orca orchestration ask`', 'Never a question as terminal text only')
+  has(hard, '7. The reviewer records its own verdict before its `worker_done`. You never run `pernix review record`.', 'dispose only once its round shows the verdict')
+  has(section(C, 'Closeout'), 'a legacy round: you, never the reviewer, run `pernix item pushed <id> <sha>`')
+})

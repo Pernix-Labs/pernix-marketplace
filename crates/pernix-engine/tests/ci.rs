@@ -312,7 +312,7 @@ fn body(head: &str, jobs: &[Job<'_>]) -> Vec<u8> {
     serde_json::to_vec(&json!({"data": {
         "rateLimit": {"limit": 5000, "remaining": 4990, "resetAt": "2026-11-25T16:00:00Z"},
         "i0": {
-            "pullRequest": {"state": "OPEN", "headRefOid": head},
+            "pullRequest": {"state": "OPEN", "headRefOid": head, "mergeable": "MERGEABLE"},
             "object": {"statusCheckRollup": {"contexts": {"nodes": nodes}}}
         }
     }}))
@@ -1364,4 +1364,167 @@ fn stale_verdict_no_merge() {
     sys(&mut core, id, "m4", green);
     request(&mut core, id, "m5");
     assert!(core.merge_job(w.now()).is_none(), "verdict on H1, head H2");
+}
+
+/// R5-1: one auth failure retries on the short ladder (~1 min), not 30 min; `repo sync` reads
+/// now even while the login backs off.
+#[test]
+fn auth_failure_retries_soon_and_sync_overrides_backoff() {
+    let w = World::new();
+    let (mut core, _) = w.pr(Some("github.com/o/r"));
+    let now = w.poll(&mut core, Err(Fail::Auth));
+    let wait = core.ci_due().unwrap().0 - now.0;
+    assert!(
+        (54 * SEC..=66 * SEC).contains(&wait),
+        "first retry ~1 min: {wait}"
+    );
+    w.poll(&mut core, Err(Fail::Auth));
+    let t = w.advance(SEC);
+    assert!(core.ci_due() > Some(t), "backing off");
+    assert_eq!(core.ci_read_now(0), 1);
+    assert!(
+        core.ci_due() <= Some(t),
+        "repo sync reads now despite the backoff"
+    );
+    assert!(core.ci_job(t).is_some());
+}
+
+/// R5-1: auth failing on three rounds in a row raises Attention `ci-auth` from the first
+/// failure; the next good read clears it.
+#[test]
+fn persistent_auth_failure_flags_until_good_read() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let flag = |core: &Core| {
+        core.derived(id)
+            .unwrap()
+            .flags
+            .iter()
+            .find(|f| f.reason == FlagReason::CiAuth)
+    };
+    let first = w.poll(&mut core, Err(Fail::Auth));
+    w.poll(&mut core, Err(Fail::TokenStall));
+    assert_eq!(flag(&core), None, "two failures: transient");
+    w.poll(&mut core, Err(Fail::Auth));
+    let f = flag(&core).expect("ci-auth flag");
+    assert_eq!((f.kind, f.raised_at), (FlagKind::Attention, first));
+    w.poll(&mut core, Ok(body(HEAD, &[PASS])));
+    assert_eq!(flag(&core), None, "a good read clears it");
+}
+
+/// F1: the ci-auth flag is per login: an item of the login not in the failing rounds (B, slow
+/// cadence) is flagged too, and cleared by a good round that reads only A.
+#[test]
+fn ci_auth_flag_reaches_every_item_of_the_login() {
+    let w = World::new();
+    let (mut core, a) = w.pr(Some("github.com/o/r"));
+    let b = create(&mut core, "c2");
+    let who = Actor::Agent(AgentActor {
+        handle: text::parse_handle("term_b1").unwrap(),
+        agent: text::parse_agent_name("claude").unwrap(),
+        model: Some(text::parse_model_name("opus-5").unwrap()),
+        foreman: false,
+    });
+    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/b1",
+        "actor": {"handle": "term_b1", "agent": "claude", "model": "opus-5", "foreman": false}}}});
+    let steps = [
+        (
+            &Actor::Human,
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
+        ),
+        (
+            &Actor::Human,
+            json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"}),
+        ),
+        (&Actor::Human, mv("planned", None)),
+        (&Actor::Human, start),
+        (&who, json!({"kind": "record-branch", "branch": "feat/b"})),
+        (&who, json!({"kind": "record-push", "sha": HEAD_B})),
+        (&who, mv("pr", Some(8))),
+    ];
+    for (n, (by, kind)) in steps.into_iter().enumerate() {
+        try_cmd(&mut core, b, &format!("b{n}"), by, kind).unwrap_or_else(|e| panic!("b{n}: {e}"));
+    }
+    // One round: A's checks run (fast cadence), B's passed (slow); returns the round's items.
+    let round = |core: &mut Core, fail: Option<Fail>| {
+        let due = core.ci_due().expect("a round is due");
+        w.set(Millis(due.0.max(w.now().0)));
+        let now = w.now();
+        let job = core.ci_job(now).expect("ci job");
+        let ids: Vec<_> = job.round.asks.iter().map(|q| q.id).collect();
+        let reply = match fail {
+            Some(f) => Err(f),
+            None => {
+                let mut data = serde_json::Map::new();
+                for (i, &id) in ids.iter().enumerate() {
+                    let (head, job) = if id == a { (HEAD, RUN) } else { (HEAD_B, PASS) };
+                    let one: Value = serde_json::from_slice(&body(head, &[job])).unwrap();
+                    data.insert(format!("i{i}"), one["data"]["i0"].clone());
+                }
+                Ok(serde_json::to_vec(&json!({ "data": data })).unwrap())
+            }
+        };
+        w.gh.push("alpha", reply);
+        core.fold_ci(job.run(&AtomicBool::new(false)), now);
+        ids
+    };
+    let mut seen = Vec::new();
+    while !(seen.contains(&a) && seen.contains(&b)) {
+        seen.extend(round(&mut core, None));
+    }
+    let flagged = |core: &Core, id| {
+        core.derived(id)
+            .unwrap()
+            .flags
+            .iter()
+            .any(|f| f.reason == FlagReason::CiAuth)
+    };
+    for _ in 0..3 {
+        assert_eq!(round(&mut core, Some(Fail::Auth)), [a], "only A due");
+    }
+    assert!(
+        flagged(&core, a) && flagged(&core, b),
+        "both items of the login"
+    );
+    assert_eq!(round(&mut core, None), [a], "good round reads only A");
+    assert!(!flagged(&core, a) && !flagged(&core, b), "cleared on both");
+}
+
+/// R5-3: a merge GitHub refuses for conflicts records `pr.conflict` and raises `pr-conflict`
+/// at once, without waiting for the next poll.
+#[test]
+fn merge_refused_for_conflicts_records_conflict() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    request(&mut core, id, "m3");
+    let err = br#"{"data":{"mergePullRequest":null},"errors":[{"message":"Pull Request has merge conflicts"}]}"#;
+    let ok = Ok(pr_round("OPEN", HEAD));
+    assert!(run_merge(&w, &mut core, vec![ok, Ok(err.to_vec())]));
+    assert!(load(&core, id).pr.unwrap().conflict);
+    assert_eq!(
+        refused(&core, id).as_deref(),
+        Some("Pull Request has merge conflicts")
+    );
+    let flags = core.derived(id).unwrap().flags;
+    assert!(flags.iter().any(|f| f.reason == FlagReason::PrConflict));
+}
+
+/// R5-3: `mergeable: UNKNOWN` (GitHub still computing after the base moved) reads again on the
+/// fast cadence, not 10 min later.
+#[test]
+fn unknown_mergeable_reads_again_soon() {
+    let w = World::new();
+    let (mut core, _) = w.pr(Some("github.com/o/r"));
+    let mut b: Value = serde_json::from_slice(&body(HEAD, &[PASS])).unwrap();
+    b["data"]["i0"]["pullRequest"]["mergeable"] = json!("MERGEABLE");
+    let now = w.poll(&mut core, Ok(serde_json::to_vec(&b).unwrap()));
+    assert_eq!(
+        core.ci_due(),
+        Some(Millis(now.0 + 10 * MIN)),
+        "settled: slow"
+    );
+    b["data"]["i0"]["pullRequest"]["mergeable"] = json!("UNKNOWN");
+    let now = w.poll(&mut core, Ok(serde_json::to_vec(&b).unwrap()));
+    assert_eq!(core.ci_due(), Some(Millis(now.0 + MIN)), "unknown: fast");
 }

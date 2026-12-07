@@ -33,6 +33,7 @@ export function group(r: FlagReason): Group | null {
     case "pr-conflict":
     case "merge-refused":
     case "spike-review":
+    case "ci-auth":
       return null;
     default:
       r satisfies never;

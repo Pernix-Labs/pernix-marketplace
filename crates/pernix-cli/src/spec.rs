@@ -855,6 +855,13 @@ fn materialize(
     }
     if let Some((coord, e)) = &failed {
         let _ = writeln!(err, "failed at {coord}: {e}");
+        // R5-2: a coordinator that skipped its Start has no Run; name the two commands.
+        if e.contains("not bound to a Run") {
+            let _ = writeln!(
+                err,
+                "run: orca orchestration run-create --objective \"pernix {id}\" --json, then orca orchestration run-use --id <run> --json; then rerun pernix spec materialize {id}"
+            );
+        }
         if unknown {
             let _ = writeln!(
                 err,

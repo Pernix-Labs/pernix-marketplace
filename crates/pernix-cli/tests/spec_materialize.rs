@@ -537,3 +537,25 @@ fn lww_lost_record_rematerializes_as_drift() {
     assert_eq!(orca_calls(&orca), [LIST_KEY.to_owned(), block_key(lost)]);
     assert_eq!(show(&d, &fakes, &id)["dag"]["lost"], serde_json::json!([]));
 }
+
+/// R5-2: Orca's "not bound to a Run" refusal names the two commands that bind one.
+#[test]
+fn unbound_run_names_run_create_and_run_use() {
+    let (d, fakes, orca, _) = start_world("spec-mat-unbound");
+    let id = spec_item(&d, &fakes, SPEC_TASKS);
+    let failed = d.scratch.root.join("unbound.json");
+    std::fs::write(
+        &failed,
+        r#"{"ok":false,"error":{"message":"You work Dispatch ctx_000000000001 in Run run_000000000001 and are not bound to a Run. No effects were applied."}}"#,
+    )
+    .unwrap();
+    orca_cfg(&orca, &rule(&create_key(&[]), &failed, 1));
+    let (code, out, err) = fm_run(&d, &fakes, &orca, &["spec", "materialize", &id]);
+    assert_eq!(code, 32, "{out}{err}");
+    assert!(
+        err.ends_with(&format!(
+            "run: orca orchestration run-create --objective \"pernix {id}\" --json, then orca orchestration run-use --id <run> --json; then rerun pernix spec materialize {id}\n"
+        )),
+        "{err}"
+    );
+}

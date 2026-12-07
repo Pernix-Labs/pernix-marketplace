@@ -63,7 +63,7 @@ The daemon also merges PRs (spec [2026-12-06-p119-types-cases](../specs/2026-12-
 - **Wanted.** `Core::note_merge` runs after every committed command on a PR item and in `fold_ci`. An item is wanted when `merge_ready` holds (CI green on the head, approved verdict on the current head, merge requested, Auto Merge on or merge permission granted, no conflict, no dependency waiting on a merge) and no refusal stands. A fresh daemon learns wanted merges from its first CI fold.
 - **Job.** `Core::merge_job` (`gh_job` returns merges before CI rounds) builds a `MergeJob` from the repo's bound login and `github_slug(remote)`. One job is in flight per lane, on the same `pernix-ci` thread and `GitHub` port as CI rounds: no new process, token path or fake.
 - **Rounds** (`crates/pernix-engine/src/ci/merge.rs`). Round 1 reads the PR node id, state and head. Not `OPEN` at the recorded head is `HeadMoved`, already `MERGED` reports its merge commit. Round 2 is `mergePullRequest(expectedHeadOid, SQUASH)` with no commit headline or body, so GitHub's default squash message is used. Bodies carry only owner, repo, number, node id and head.
-- **Fold** (`Core::fold_merge`). Merged: `record-merged` as `System` with `merged_key`, so a merge the poller also saw collapses to one history line. GitHub's `errors[0].message` (sanitized, 512 B), head moved, auth, `gh` missing, bad output, or a non-GitHub remote: `record-merge-refused`, which raises `Attention/merge-refused` with the message. Offline, rate limit, token stall, cancel: requeued at the lane's login backoff, no record.
+- **Fold** (`Core::fold_merge`). Merged: `record-merged` as `System` with `merged_key`, so a merge the poller also saw collapses to one history line. GitHub's `errors[0].message` (sanitized, 512 B), head moved, auth, `gh` missing, bad output, or a non-GitHub remote: `record-merge-refused`, which raises `Attention/merge-refused` with the message. A message naming merge conflicts also records `record-conflict` true, so `pr-conflict` shows without waiting for a poll. Offline, rate limit, token stall, cancel: requeued at the lane's login backoff, no record.
 - **Retry.** A refused merge is not tried again until an input changes: push, CI record, verdict, grant, revoke, request or conflict record clears `mergeRefused`.
 
 ## Cadence and backoff
@@ -71,7 +71,7 @@ The daemon also merges PRs (spec [2026-12-06-p119-types-cases](../specs/2026-12-
 | Case | Next poll |
 |---|---|
 | Item newly eligible, new head/PR number, or entering the PR stage | +15 s |
-| Last poll saw a running check, or stored `ci` is `pending` | +60 s |
+| Last poll saw a running check, stored `ci` is `pending`, or `mergeable` is `UNKNOWN` | +60 s |
 | All checks terminal | +10 min |
 | PR closed without merge | not polled until head or number changes or the daemon restarts |
 | PR merged | merge recorded once, then never polled again: an item with `merged` set is not eligible |
@@ -83,10 +83,13 @@ Per login:
 | Failure | Wait |
 |---|---|
 | Offline, 5xx, timeout, bad output | 1, 2, 4, 8, 16, 30 min (cap), +-10 % jitter. Reset on success. |
-| Auth failure, `gh` missing or older than 2.40 | 30 min |
+| Auth failure | 1, 2, 4, 8, 16, 30 min (cap), +-10 % jitter. Reset on success. Three in a row (auth or token stall) raise `attention` `ci-auth` on every live item of the login, also those not in the failing rounds, from the first failure; other failures between them do not reset the count; the next good read clears it on every item. |
+| `gh` missing or older than 2.40 | 30 min |
 | Token read stalled (killed at 10 s) | 30 min doubling to 6 h. Reset only by a successful token read. |
 | Rate limited (GraphQL `RATE_LIMITED`) | until GitHub's reset time, at most 1 h |
 | `rateLimit.remaining` under 10 % of limit | cadence x4 until reset |
+
+`pernix repo sync` and an approval refused for CI not green make the polls due now and drop the login's wait, unless GitHub set a rate limit or the token read stalled (a locked keychain dialog, RK1). Forced reads of one login are at least 30 s apart.
 
 Time comes from the engine `Clock`. No state is persisted, so a restart re-polls.
 

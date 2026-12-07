@@ -93,6 +93,7 @@ export function humanActions(v: ItemView) {
       case "start-requested":
       case "pr-conflict":
       case "spike-review":
+      case "ci-auth":
         break;
       default:
         assertNever(r, "");
