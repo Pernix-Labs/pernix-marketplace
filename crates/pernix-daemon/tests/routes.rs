@@ -687,3 +687,76 @@ async fn create_explicit_auto_values_refused_for_agent() {
     assert_eq!(v["autoMerge"], json!(false));
     d.stop();
 }
+
+/// p110 C3: `terminal.focus` calls the fake received, as `(params)` text.
+fn focus_calls(d: &Daemon) -> Vec<String> {
+    d.fake
+        .calls()
+        .into_iter()
+        .filter(|(m, _)| &**m == "terminal.focus")
+        .map(|(_, p)| String::from_utf8_lossy(&p).into_owned())
+        .collect()
+}
+
+/// p110 R1.3, R1.6, R1.7: UI session focus is 204 with one exact call; CLI, no cookie and a
+/// bad handle send nothing; Orca down is 503 `unavailable` `orca`.
+#[tokio::test(flavor = "current_thread")]
+async fn terminal_focus_ui_only() {
+    let mut d = Daemon::new("focus");
+    d.procs = Some(support::outside_peer());
+    std::fs::write(
+        d.fixtures.join("terminal.list.json"),
+        json!({"terminals": [{"handle": A}]}).to_string(),
+    )
+    .expect("terms");
+    let session = support::world::seed_session(&d);
+    d.start();
+    let origin = format!("http://{}", d.running.as_ref().expect("up").ui_addr);
+    let h = support::world::human(&d, &session).header("origin", &origin);
+    let path = "/api/terminal/focus";
+
+    let r = h.post_json(path, &json!({"handle": A})).await;
+    assert_eq!(r.status, 204, "{}", String::from_utf8_lossy(&r.body));
+    assert!(r.body.is_empty());
+    assert_eq!(
+        focus_calls(&d),
+        [format!(r#"{{"navigation":"host","terminal":"{A}"}}"#)]
+    );
+
+    let r = d.cli().post_json(path, &json!({"handle": A})).await;
+    assert_eq!(r.status, 404);
+    assert_eq!(r.json()["detail"]["not-found"]["id"], "route");
+    let r = d
+        .ui()
+        .header("origin", &origin)
+        .post_json(path, &json!({"handle": A}))
+        .await;
+    assert_eq!(r.status, 401);
+    for bad in [
+        json!({"handle": "tty_1"}),
+        json!({"handle": A, "x": 1}),
+        json!({}),
+    ] {
+        let r = h.post_json(path, &bad).await;
+        assert_eq!(r.status, 400, "{bad}");
+    }
+    assert_eq!(focus_calls(&d).len(), 1, "refusals send nothing");
+
+    // Passes `parse_handle`, not `term_` + UUID: nothing sent, 503.
+    let r = h.post_json(path, &json!({"handle": "term_a1"})).await;
+    assert_eq!(r.status, 503);
+    assert_eq!(focus_calls(&d).len(), 1);
+    // Unknown handle: Orca refuses, 503.
+    let r = h.post_json(path, &json!({"handle": B})).await;
+    assert_eq!(r.status, 503);
+    d.fake.stop();
+    let r = h.post_json(path, &json!({"handle": A})).await;
+    assert_eq!(r.status, 503);
+    assert_eq!(r.json()["kind"], "unavailable");
+    assert_eq!(
+        r.json()["detail"],
+        json!({"unavailable": {"reason": "orca"}})
+    );
+    d.fake.resume();
+    d.stop();
+}

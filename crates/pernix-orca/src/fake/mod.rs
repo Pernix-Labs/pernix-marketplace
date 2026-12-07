@@ -90,6 +90,11 @@ impl FakeRuntime {
         self.state.lock().app_version = Some(version.to_owned());
     }
 
+    /// The next `terminal.focus` answers error `code` (one-shot).
+    pub fn focus_error(&self, code: &str) {
+        self.state.lock().focus_error = Some(code.to_owned());
+    }
+
     pub fn reject_token(&self, reject: bool) {
         self.state.lock().reject_token = reject;
     }

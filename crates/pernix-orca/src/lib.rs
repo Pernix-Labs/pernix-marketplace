@@ -1,4 +1,5 @@
-//! Pernix client for the Orca runtime: the read side (P4) and the doorbell send (`bell`).
+//! Pernix client for the Orca runtime: the read side (P4), the doorbell send (`bell`) and
+//! `terminal.focus` (`focus`).
 //! Synchronous; the caller owns the thread.
 
 use std::ffi::OsString;
@@ -20,6 +21,7 @@ mod discovery;
 mod error;
 #[cfg(feature = "fake")]
 pub mod fake;
+mod focus;
 mod json;
 pub mod method;
 mod reader;
@@ -32,6 +34,7 @@ mod transport;
 /// The `orca` CLI from `PATH` and `HOME` the way the reader finds it, for the CLI writer (D7).
 pub use cli::resolve as resolve_cli;
 pub use error::{ErrorKind, JsonType, ProtocolReason, ReadError, RowDrop};
+pub use focus::{FOCUS, Focus};
 pub use method::{Method, NotAllowed};
 pub use reader::{Reader, Stats, Tick};
 pub use route::{OrcaState, Reason};

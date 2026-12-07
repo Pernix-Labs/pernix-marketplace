@@ -22,6 +22,8 @@ pub(super) struct Shared {
     pub token: String,
     pub app_version: Option<String>,
     pub reject_token: bool,
+    /// One-shot `terminal.focus` error code.
+    pub focus_error: Option<String>,
     pub stopped: bool,
     /// The server thread has its socket (or pipe instance) up.
     pub listening: bool,
@@ -333,6 +335,12 @@ fn answer(state: &State, line: &[u8]) -> (Duration, Vec<u8>) {
     if s.reject_token || req.token != s.token.as_bytes() {
         return (none, env.error("unauthorized", "fake: auth token rejected"));
     }
+    if *req.method == *crate::FOCUS {
+        let code = s.focus_error.take();
+        let list = default_fixture(&s.fixtures, Method::TerminalList, b"{}");
+        drop(s);
+        return (none, focus(&env, code, &list, req.params));
+    }
     let method = Method::from_name(&req.method)
         .ok()
         .filter(|m| m.socket_name().is_some());
@@ -399,6 +407,22 @@ fn answer(state: &State, line: &[u8]) -> (Duration, Vec<u8>) {
             (none, reply(&other, &default))
         }
         Some(Script::NotJson) => (none, b"fake: this is not json\n".to_vec()),
+    }
+}
+
+/// Ok `{}` when the `terminal` param is a handle string in the `terminal.list` fixture.
+fn focus(env: &Envelope<'_>, code: Option<String>, list: &Path, params: &[u8]) -> Vec<u8> {
+    if let Some(code) = code {
+        return env.error(&code, "fake: scripted focus error");
+    }
+    let listed = param(params, b"terminal").is_some_and(|h| {
+        let quoted = [&b"\""[..], h, b"\""].concat();
+        std::fs::read(list).is_ok_and(|l| l.windows(quoted.len()).any(|w| w == quoted))
+    });
+    if listed {
+        env.ok(b"{}")
+    } else {
+        env.error("terminal_not_found", "fake: no listed terminal for handle")
     }
 }
 
