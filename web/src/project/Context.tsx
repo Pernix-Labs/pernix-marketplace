@@ -1,9 +1,10 @@
 import type { ComponentChildren } from "preact";
 import type { ContextView } from "../api";
+import { PathLink } from "../ui/PathLink";
 import { webLink } from "./text";
 
 function Target({ c }: { c: ContextView }) {
-  if (c.path !== undefined) return <code class="px-proj__mono">{c.path}</code>;
+  if (c.path !== undefined) return <PathLink path={c.path} />;
   const href = webLink(c.link);
   return href ? (
     <a class="px-proj__mono" href={href} target="_blank" rel="noopener noreferrer">

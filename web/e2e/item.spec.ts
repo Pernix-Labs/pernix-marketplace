@@ -673,7 +673,7 @@ test("tampered show changes and restore", async ({ fake, page, allowed }) => {
   const path = (p: string) =>
     changes
       .locator(".px-changes__path")
-      .filter({ has: page.getByRole("heading", { name: p, exact: true }) });
+      .filter({ has: page.getByRole("button", { name: `Copy path ${p}`, exact: true }) });
   await expect(path("item.md")).toContainText("Changed");
   await expect(path("item.md")).toContainText("-title: Sealed\n+title: Changed");
   await expect(path("notes/extra.md")).toContainText("Added");
