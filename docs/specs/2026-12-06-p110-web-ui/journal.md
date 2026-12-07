@@ -137,3 +137,5 @@ run: run_0eab4b9288dd
 - 2026-12-07T13:07:27Z note — PR #97 (P2) merged 72c0e82d; local p110-p2 deleted; P3 merge-main task task_428f8daa860d dispatched
 - 2026-12-07T13:18:53Z note — P3 merged main 8cc3f3b9 (entry 41737), gate G green, pushed to #99; worktree removed. PR #99 body Size line is stale (41670)
 - 2026-12-07T13:46:14Z gate — ask gate_5bc9df6c2b67 on task_57c25aec0be5: PR #99 P3 verdict at 8cc3f3b9, 10/10
+- 2026-12-07T13:46:50Z note — PR #99 (P3) merged 8bb63830; local p110-p3 deleted; final P5 task task_ea21882c1d6b dispatched (merge main, MarkdownHtml combine, try_lock 503, Who guard, annotate click test)
+- 2026-12-07T14:01:25Z note — C paused: usage limit reached. Live: final P5 worker ctx_c9a72820baf1 (task task_ea21882c1d6b, worktree spec-p5-final). Left: dispose it, independent review, push p110-p5, open P5 PR, verdict; then tasks.md completedAt, spec-docs PR, worker_done
