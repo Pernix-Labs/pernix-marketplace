@@ -410,7 +410,7 @@ fn legacy_item_reenters_qa_in_execution() {
         findings: None,
     };
     run(&mut it, 5, review, &rv(), &b).unwrap();
-    run(&mut it, 6, mv(Status::Qa), &rv(), &b).unwrap();
+    run(&mut it, 6, mv(Status::Qa), &as_(), &b).unwrap();
     assert_eq!(
         (it.status, it.qa.phase, it.qa.case_review),
         (

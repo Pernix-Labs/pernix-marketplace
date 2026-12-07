@@ -188,6 +188,8 @@ fn approve_needs_pending_review() {
 #[test]
 fn order_r_then_d_then_t() {
     let mut i = spec();
+    // The R4-2 test-cases gate has its own test (`tasks_wait_for_test_cases`).
+    i.docs.as_mut().unwrap()[TC as usize].gate = DocGate::Approved;
     for (d, h) in [(R, 1), (D, 2), (T, 3)] {
         upload(&mut i, d, h, &H).unwrap();
         submit(&mut i, d, &H).unwrap();
@@ -207,6 +209,34 @@ fn order_r_then_d_then_t() {
     );
     approve(&mut i, D, 2).unwrap();
     approve(&mut i, T, 3).unwrap();
+}
+
+/// R4-2: on a Spec that runs QA, `tasks` is submitted and approved only after `test-cases`.
+#[test]
+fn tasks_wait_for_test_cases() {
+    let mut i = spec();
+    pass(&mut i, R, 1);
+    pass(&mut i, D, 2);
+    upload(&mut i, T, 3, &as_()).unwrap();
+    let wait = Err(RuleError::DocOrder { doc: T, needs: TC });
+    assert_eq!(submit(&mut i, T, &as_()), wait);
+    upload(&mut i, TC, 4, &as_()).unwrap();
+    submit(&mut i, TC, &as_()).unwrap();
+    assert_eq!(submit(&mut i, T, &as_()), wait);
+    approve(&mut i, TC, 4).unwrap();
+    submit(&mut i, T, &as_()).unwrap();
+    // Approval holds the same gate: test cases sent back after the submit.
+    i.docs.as_mut().unwrap()[TC as usize].gate = DocGate::ChangesRequested;
+    assert_eq!(approve(&mut i, T, 3), wait);
+    i.docs.as_mut().unwrap()[TC as usize].gate = DocGate::Approved;
+    approve(&mut i, T, 3).unwrap();
+
+    // QA skipped: no test-cases doc, tasks go on after design.
+    let mut s = spec();
+    s.skips = Skips::NONE.with(Stage::Qa);
+    pass(&mut s, R, 1);
+    pass(&mut s, D, 2);
+    pass(&mut s, T, 3);
 }
 
 #[test]

@@ -112,11 +112,11 @@ Code read at `cc5796c9`.
 
 #### Acceptance Criteria
 
-1. WHEN a One-Off enters code-review THEN C SHALL start an independent Code Review agent per coordinator manual `## Closeout` step 5 (`pernix-review` skill, `pernix review record`, reviewer's own move).
+1. WHEN a One-Off enters code-review THEN C SHALL start an independent Code Review agent per coordinator manual `## Closeout` step 5 (`pernix-review` skill, `pernix review record`; the reviewer's own move only on `changes-requested`, C's move after a pass, amended 2026-12-07, v0.0.8 e2e R4-9), started in the same turn as the move to code-review (R4-3).
 2. WHEN a One-Off enters qa THEN C SHALL start a case author and a second, different QA agent per `## Closeout` step 6.
 3. WHEN review or QA sends the item back to In Progress THEN C SHALL start a rework worker with findings verbatim, push, `pernix item pushed`, and return through Code Review, per `## Closeout` step 7.
 4. The reviewer and both QA agents SHALL be neither C nor a worker that implemented the item; the QA runner SHALL not be the case author.
-5. WHEN a One-Off's latest review round has a report with verdict pass THEN T9 SHALL accept the reviewer's move, as today.
+5. WHEN a One-Off's latest review round has a report with verdict pass on the item head THEN T9 SHALL accept C's move (AS, FM or H; amended 2026-12-07, v0.0.8 e2e R4-7, R4-9: the reviewer only records).
 
 ### Requirement 4: PR, verdict, merge and Done for One-Off
 

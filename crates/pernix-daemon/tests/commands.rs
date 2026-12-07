@@ -310,7 +310,7 @@ async fn every_command_kind_happy_path_and_rejection() {
         .await;
     w.ok(&a, &x, mv("code-review")).await;
     review(&mut w, 4, "pass").await;
-    w.ok(&b, &x, mv("qa")).await;
+    w.ok(&a, &x, mv("qa")).await;
 
     // QA: D runs the approved cases, one FAIL(env) waived by H.
     let rep = md(&q, &x, "run.md", "ran\n").await;

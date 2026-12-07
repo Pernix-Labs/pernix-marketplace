@@ -8,7 +8,7 @@ use pernix_model::{
 
 use crate::board::Board;
 use crate::deps::{EdgeState, edge_state};
-use crate::table::{live_pr, open_assignment};
+use crate::table::{linked_pr, live_pr, open_assignment};
 use crate::threads::{Turn, turn};
 
 /// No heartbeat this long after the open assignment started raises Attention (R13.5).
@@ -86,7 +86,8 @@ pub fn flags<B: Board>(
     }
 
     // R2-4: GitHub runs no CI on a conflicting PR; the conflict needs an agent, not a wait.
-    if let Some(pr) = live_pr(item)
+    // R4-4: at any stage with a linked PR, not only in PR.
+    if let Some(pr) = linked_pr(item)
         && pr.conflict
         && pr.merged.is_none()
     {

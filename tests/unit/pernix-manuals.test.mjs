@@ -544,7 +544,7 @@ test('coordinator start', () => {
 
 test('architect phases', () => {
   const phases = section(C, 'Spec phases')
-  has(phases, '`requirements`, `design`, `test-cases`, `dag`', '`test-cases` and `dag` run in parallel (both need only Design)', 'QA skipped on the item -> no `test-cases` phase', 'orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\')" --json',
+  has(phases, '`requirements`, `design`, `test-cases`, `dag`', 'dispatch both in the same step: `test-cases` to a case author', '`pernix doc submit <id> tasks` only after `test-cases` is approved', 'QA skipped -> no `test-cases` phase', 'orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\')" --json',
     'orca orchestration worker-start --task <t> --worktree current --agent claude --keep-open --json', 'orca orchestration worker-start --task <t> --terminal <a_handle> --json')
 })
 
@@ -885,8 +885,13 @@ test('coordinator records no CI', () => {
 
 test('reviewer and QA agents move the item', () => {
   const close = section(C, 'Closeout')
-  inOrder(close, 'names the `pernix-review` skill', '`pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`', '`pernix item move <id> --to qa`',
-    '`pernix item move <id> --to pr --pr <n>` when QA is skipped', '`changes-requested` -> `pernix item move <id> --to in-progress`')
+  // R4-9: the reviewer records and moves back on changes; after a pass C moves on (table.rs T9).
+  inOrder(close, 'names the `pernix-review` skill', '`pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`',
+    '`changes-requested` -> its own move `pernix item move <id> --to in-progress`', '`pass` -> no move', 'A `pass` round on the head -> you move it on: `pernix item move <id> --to qa`',
+    '`pernix item move <id> --to pr --pr <n>` when QA is skipped')
+  // R4-3: the reviewer starts in the same turn as the move to Code Review.
+  has(close, '`pernix item move <id> --to code-review`, then step 5 in the same turn')
+  assert.match(RULES_SRC('table.rs'), /RowId::T9,[\s\S]*?&\[AS, FM, H\],[\s\S]*?P::ReviewOnHead/)
   inOrder(close, 'one QA agent, never the case author', 'approved `test-cases` doc', '`pernix qa run`', '`pernix qa waive`', '`--case TC<n>=...`', '`pernix item move <id> --to pr --pr <n>`',
     '`fail:code` -> `pernix item move <id> --to in-progress`')
   inOrder(close, '`gh pr create`', '`pernix item move <id> --to code-review`')
@@ -942,7 +947,7 @@ test('QA runner gone: C moves QA to PR, the foreman as fallback', () => {
   assert.match(RULES_SRC('table.rs'), /RowId::T12,[\s\S]*?&\[QA, AS, FM, H\]/)
   has(section(F, 'Gates'), '- QA runner gone, every case passed or waived: `pernix item move <id> --to pr --pr <n>`, `<n>` from C\'s ask.')
   const step7 = section(C, 'Closeout').match(/^7\. .*$/m)?.[0] ?? ''
-  has(step7, 'You run no move out of Code Review, and out of QA only this one: the QA runner gone before its move, every case passed or waived -> `pernix item move <id> --to pr --pr <n>` yourself; refused -> ask the foreman, naming the PR number `<n>`, who moves it to PR.')
+  has(step7, 'Out of Code Review you run only that move, and out of QA only this one: the QA runner gone before its move, every case passed or waived -> `pernix item move <id> --to pr --pr <n>` yourself; refused -> ask the foreman, naming the PR number `<n>`, who moves it to PR.')
   assert.ok(!step7.includes('You run no move out of Code Review or QA'))
 })
 
@@ -1207,6 +1212,8 @@ const ROLE_TABLE = [
   ['C', 'AS', 'doc submit <x> <x>', 'specifying'],
   ['C', 'AS', 'doc upload <x> test-cases <x>', 'in-progress'],
   ['C', 'AS', 'doc submit <x> test-cases', 'qa'],
+  // R4-2: on a Spec with QA, tasks are submitted after test-cases is approved.
+  ['C', 'AS', 'doc submit <x> tasks', 'specifying'],
   ['C', 'AS', 'item move <x> --to in-progress', 'specifying'],
   ['C', 'AS', 'spec materialize <x>', 'in-progress'],
   ['C', 'AS', 'spec event <x> impl-done --coord <x> --sha <x>', 'in-progress'],
@@ -1222,8 +1229,9 @@ const ROLE_TABLE = [
   ['C', 'AS', 'thread reply <x> <x> --body-file <x> --key <x>', 'in-progress'],
   // Code Review agent brief
   ['C', 'RV', 'review record <x> <x> --verdict <x> --findings <x>', 'code-review'],
-  ['C', 'RV', 'item move <x> --to qa', 'code-review'],
-  ['C', 'RV', 'item move <x> --to pr --pr <x>', 'code-review'],
+  // R4-9: after a passed round on the head the assignee moves Code Review on (table.rs T9).
+  ['C', 'AS', 'item move <x> --to qa', 'code-review'],
+  ['C', 'AS', 'item move <x> --to pr --pr <x>', 'code-review'],
   ['C', 'RV', 'item move <x> --to in-progress', 'code-review'],
   // QA agent briefs: the case author, then a second agent for the review, run, waivers and the move
   ['C', 'QA', 'qa run', 'qa'],

@@ -255,7 +255,8 @@ pub async fn to_qa(d: &Daemon, h: &Client, id: &str, n: [&str; 2]) {
     let rep = md(&b, id, "review.md", "report\n").await;
     let review = json!({"kind": "record-review", "report": rep, "verdict": "pass"});
     ok(&cmd(&b, id, "qa0", &review).await);
-    ok(&cmd(&b, id, "qa1", &mv("qa")).await);
+    // R4-9: the assignee moves Code Review on after a pass.
+    ok(&cmd(&agent(d, n[0]), id, "qa1", &mv("qa")).await);
 }
 
 pub async fn item(c: &Client, id: &str) -> Value {

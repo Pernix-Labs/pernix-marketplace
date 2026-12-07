@@ -628,7 +628,18 @@ fn enter(
         }
         (Status::Pr, Some(head)) => {
             if let Some(number) = pr {
-                item.pr = Some(open_pr(number, head, st.at));
+                let mut new = open_pr(number, head, st.at);
+                // R4-11: CI belongs to a head; entering PR on the same PR and head keeps it.
+                if let Some(old) = item
+                    .pr
+                    .take()
+                    .filter(|p| p.number == number && p.head == head && p.merged.is_none())
+                {
+                    (new.ci, new.ci_at, new.checks, new.run_url) =
+                        (old.ci, old.ci_at, old.checks, old.run_url);
+                    new.conflict = old.conflict;
+                }
+                item.pr = Some(new);
                 st.push(item, Op::PrOpened { number, head });
             }
         }

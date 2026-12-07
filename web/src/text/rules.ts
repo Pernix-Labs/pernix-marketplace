@@ -532,6 +532,8 @@ export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
       return "The Spike report is not accepted yet.";
     case "follow-up-missing":
       return "Needs a follow-up item, or a reason for none.";
+    case "review-not-on-head":
+      return "The passed review round is not on the current head.";
     default:
       return assertNever(f, "Not allowed");
   }

@@ -625,7 +625,7 @@ fn watch_every_event_kind_decodes_without_allocations() {
     r(a, &["item", "move", &x, "--to", "code-review"]);
     let rep = file("review-4.md", b"report\n");
     r(b, &["review", "record", &x, &rep, "--verdict", "pass"]);
-    r(b, &["item", "move", &x, "--to", "qa"]);
+    r(a, &["item", "move", &x, "--to", "qa"]);
     let (ca, cb) = ("TC1", "TC2");
     let run_md = file("run.md", b"ran\n");
     let (pa, fb) = (format!("{ca}=pass"), format!("{cb}=fail:env"));

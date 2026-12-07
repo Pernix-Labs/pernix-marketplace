@@ -52,6 +52,7 @@ pub fn check<B: Board>(
         }
         C::SubmitDoc { doc } => {
             allow(author, by, Action::SubmitDoc)?;
+            cases_first(item, *doc)?;
             let s = state(item, *doc, Action::SubmitDoc)?;
             let ready = match s.gate {
                 DocGate::Draft => true,
@@ -86,6 +87,7 @@ pub fn check<B: Board>(
             {
                 return Err(RuleError::DocOrder { doc: *doc, needs });
             }
+            cases_first(item, *doc)?;
             let current = s
                 .current
                 .and_then(|id| item.attachments.iter().find(|a| a.id == id))
@@ -308,6 +310,18 @@ fn before(item: &Item, doc: DocKind) -> Option<DocKind> {
         (DocKind::Design, _) => Some(DocKind::Requirements),
         (DocKind::TestCases | DocKind::Tasks, _) => Some(DocKind::Design),
     }
+}
+
+/// R4-2: a Spec that runs QA submits and approves `tasks` only after `test-cases` is approved.
+fn cases_first(item: &Item, doc: DocKind) -> Result<(), RuleError> {
+    let needs = DocKind::TestCases;
+    let gated = doc == DocKind::Tasks
+        && item.ty == ItemType::Spec
+        && required_docs(item).any(|d| d == needs);
+    if gated && state(item, needs, Action::SubmitDoc)?.gate != DocGate::Approved {
+        return Err(RuleError::DocOrder { doc, needs });
+    }
+    Ok(())
 }
 
 fn allow(ok: bool, by: &By<'_>, action: Action) -> Result<(), RuleError> {

@@ -498,10 +498,12 @@ pub enum Pre {
     SpikeAccepted,
     /// Spike: a follow-up relates to it, or acceptance gave a no-follow-up reason.
     FollowUp,
+    /// Code Review: the last round passed on the current head (T9, R4-7).
+    ReviewOnHead,
 }
 
 impl Pre {
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 42] = [
         Self::TitleValid,
         Self::DescriptionSet,
         Self::AgentSet,
@@ -543,6 +545,7 @@ impl Pre {
         Self::SpikeReport,
         Self::SpikeAccepted,
         Self::FollowUp,
+        Self::ReviewOnHead,
     ];
 }
 
@@ -638,6 +641,7 @@ pub enum PreFailure {
     SpikeReportMissing,
     SpikeNotAccepted,
     FollowUpMissing,
+    ReviewNotOnHead,
 }
 
 /// Every precondition of `row` with pass/fail (R5.7): passed = `checked` minus `failed`.

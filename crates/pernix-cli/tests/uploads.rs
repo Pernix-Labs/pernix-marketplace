@@ -265,7 +265,7 @@ fn doc_review_and_qa_reports_upload_first() {
     let r = attachment(&v["itemView"], "review-1.md");
     assert_eq!(r["kind"], serde_json::json!({"review-report": 1}));
     assert_eq!(v["itemView"]["review"]["rounds"][0]["report"], r["id"]);
-    t.json(Some(B), &["item", "move", &x, "--to", "qa"]);
+    t.json(Some(A), &["item", "move", &x, "--to", "qa"]);
     let run = t.file("run.md", b"ran\n");
     let v = t.json(
         Some(D),

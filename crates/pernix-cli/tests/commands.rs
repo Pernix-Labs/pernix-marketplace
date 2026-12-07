@@ -318,7 +318,7 @@ fn every_form_happy_path_and_rejection() {
     w.ok(a, &["item", "move", &x, "--to", "code-review"]);
     let rep = w.file("review-4.md", b"report\n");
     w.ok(b, &["review", "record", &x, &rep, "--verdict", "pass"]);
-    w.ok(b, &["item", "move", &x, "--to", "qa"]);
+    w.ok(a, &["item", "move", &x, "--to", "qa"]);
 
     // QA runs the approved cases (R5.3).
     let (ca, cb) = ("TC1", "TC2");
@@ -1229,7 +1229,7 @@ fn qa_runs_approved_case_ids() {
     w.ok(a, &["item", "move", &x, "--to", "code-review"]);
     let rep = w.file("review-1.md", b"report\n");
     w.ok(b, &["review", "record", &x, &rep, "--verdict", "pass"]);
-    w.ok(b, &["item", "move", &x, "--to", "qa"]);
+    w.ok(a, &["item", "move", &x, "--to", "qa"]);
     let env = claim_env(D);
     let f = w.file("cases.md", b"a\n");
     for verb in ["cases", "case-review"] {
@@ -1337,7 +1337,7 @@ fn item_show_json_equals_http() {
         "2",
     ];
     w.ok(b, &args);
-    w.ok(b, &["item", "move", &x, "--to", "qa"]);
+    w.ok(a, &["item", "move", &x, "--to", "qa"]);
     let run = w.file("run.md", b"ran\n");
     let s1 = sha(1);
     let args = [

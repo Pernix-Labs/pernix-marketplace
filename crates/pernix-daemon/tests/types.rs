@@ -197,7 +197,7 @@ async fn legacy_one_off_data_dir_maps() {
     let rep = md(&b, &qa, "review.md", "ok\n").await;
     let review = json!({"kind": "record-review", "report": rep, "verdict": "pass"});
     ok(&cmd(&b, &qa, "q1", &review).await);
-    ok(&cmd(&b, &qa, "q2", &mv("qa")).await);
+    ok(&cmd(&agent(&d, "c3"), &qa, "q2", &mv("qa")).await);
     let plan = planned(&h, "c3", &new_item("task", "Planned")).await;
     d.stop();
 

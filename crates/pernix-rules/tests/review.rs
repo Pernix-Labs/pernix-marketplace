@@ -241,3 +241,31 @@ fn record_review_findings_in_fingerprint() {
     h.tag(29).put(&file()).put(&Verdict::ChangesRequested);
     assert_eq!(pernix_rules::fingerprint(&counted(None)), h.finish());
 }
+
+/// R4-7: a push in Code Review retargets the open round to the new head; after a report it
+/// opens the next round, and the move on needs a passed round on the head.
+#[test]
+fn push_in_code_review_retargets_or_opens_a_round() {
+    let mut it = open_round();
+    let b = VecBoard::of(&[&it]);
+    let push = |n: u8| CommandKind::RecordPush { sha: sha(n) };
+    run(&mut it, 1, push(3), &as_(), &b).unwrap();
+    assert_eq!(it.review.rounds.len(), 1);
+    assert_eq!(it.review.rounds[0].to, sha(3));
+
+    run(&mut it, 2, review(Verdict::Pass), &rv(), &b).unwrap();
+    run(&mut it, 3, push(4), &as_(), &b).unwrap();
+    let r = it.review.rounds.last().unwrap();
+    assert_eq!((r.n, r.from, r.to), (2, Some(sha(3)), sha(4)));
+    assert_eq!((r.report, r.verdict), (None, None));
+    assert_eq!(
+        it.history.as_slice().last().unwrap().op,
+        Op::ReviewOpened { round: 2 }
+    );
+    match run(&mut it, 4, mv(Status::Qa), &as_(), &b) {
+        Err(RuleError::Preconditions(p)) => assert!(p.failed.contains(Pre::ReportPresent)),
+        other => panic!("{other:?}"),
+    }
+    run(&mut it, 5, review(Verdict::Pass), &rv(), &b).unwrap();
+    run(&mut it, 6, mv(Status::Qa), &as_(), &b).unwrap();
+}

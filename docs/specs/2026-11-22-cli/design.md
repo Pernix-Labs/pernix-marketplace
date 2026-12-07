@@ -322,6 +322,7 @@ libtest output capture adds 2 allocations to every `thread::spawn` on the spawni
 |---|---|---|
 | Socket/pipe missing, refused, `ERROR_PIPE_BUSY` past timeout | `Local::Unreachable` | 3: `pernixd not reachable at <path>; check: pernix daemon status` |
 | Socket path over `SUN_LEN` (104 B macOS, 108 Linux) | std `InvalidInput` -> unreachable with reason | 3: `… socket path too long (<n> bytes)` |
+| Any other connect or token error (a sandbox denying the connect: `PermissionDenied`) | `Local::Unreachable` | 3: `pernixd not reachable at <path>: <reason>; next: …` (amended 2026-12-07, v0.0.8 e2e R4-5) |
 | Token file missing or not 64 hex | unreachable (daemon not initialized) | 3 |
 | Watchdog fires (connect through last body byte) | wins the CAS, `exit(3)` from watchdog thread; stdout and `-o` file untouched (DC4, DC6) | 3: `no answer within <S>s`; mutating: `; rerun with --key <K>` |
 | Transport loss after a mutation was sent | same line with key | 3 |

@@ -98,21 +98,41 @@ async fn spec_doc_phases_test_cases_and_tasks_parallel() {
     );
     ok(&approve(&h, &id, "da", "design", &design).await);
 
-    let tasks = submit(&h, &id, "t", "tasks", TASKS).await;
-    let v = item(&h, &id).await;
-    assert_eq!(
-        (&cases_gate(&v), &v["docs"][3]["gate"]),
-        (&json!("pending-review"), &json!("pending-review"))
+    // R4-2: tasks is drafted beside test-cases but submitted only after its approval.
+    let file = md(&h, &id, "tasks.md", TASKS).await;
+    let tasks = file["hash"].clone();
+    let up = json!({"kind": "upload-doc", "doc": "tasks", "file": file});
+    ok(&cmd(&h, &id, "t-u", &up).await);
+    let e = rule(
+        &cmd(
+            &h,
+            &id,
+            "t-s0",
+            &json!({"kind": "submit-doc", "doc": "tasks"}),
+        )
+        .await,
     );
-    ok(&approve(&h, &id, "ta", "tasks", &tasks).await);
-    let r = cmd(&h, &id, "ip0", &mv("in-progress")).await;
-    assert_eq!(primary(&r), not_approved("test-cases"));
+    assert_eq!(
+        e,
+        json!({"doc-order": {"doc": "tasks", "needs": "test-cases"}})
+    );
+    assert_eq!(cases_gate(&item(&h, &id).await), "pending-review");
     let v = ok(&approve(&h, &id, "ca1", "test-cases", &cases).await);
     assert_eq!(
         v["itemView"]["docs"][2]["cases"],
         json!(["TC1", "TC2"]),
         "{v}"
     );
+    let r = cmd(&h, &id, "ip0", &mv("in-progress")).await;
+    assert_eq!(primary(&r), not_approved("tasks"));
+    ok(&cmd(
+        &h,
+        &id,
+        "t-s1",
+        &json!({"kind": "submit-doc", "doc": "tasks"}),
+    )
+    .await);
+    ok(&approve(&h, &id, "ta", "tasks", &tasks).await);
     let v = ok(&cmd(&h, &id, "ip1", &mv("in-progress")).await);
     assert_eq!(v["itemView"]["status"], "in-progress");
     d.stop();
@@ -148,7 +168,7 @@ async fn task_with_qa_cases_gate_run_fail_case_rerun_pr() {
     let rep = md(&b, &id, "review.md", "ok\n").await;
     let review = json!({"kind": "record-review", "report": rep, "verdict": "pass"});
     ok(&cmd(&b, &id, "rv", &review).await);
-    ok(&cmd(&b, &id, "qa", &mv("qa")).await);
+    ok(&cmd(&a, &id, "qa", &mv("qa")).await);
     ok(&cmd(&a, &id, "pr", &json!({"kind": "record-pr", "number": 7})).await);
 
     for (k, cases, want) in [
@@ -200,7 +220,7 @@ async fn task_without_qa_refuses_cases_straight_to_pr() {
     let review = json!({"kind": "record-review", "report": rep, "verdict": "pass"});
     ok(&cmd(&b, &id, "rv", &review).await);
     ok(&cmd(&a, &id, "pr", &json!({"kind": "record-pr", "number": 7})).await);
-    let v = ok(&cmd(&b, &id, "mv", &mv("pr")).await);
+    let v = ok(&cmd(&a, &id, "mv", &mv("pr")).await);
     assert_eq!(v["itemView"]["status"], "pr");
     d.stop();
 }
@@ -313,7 +333,7 @@ async fn legacy_qa_item_resumes_after_code_fail() {
     let rep = md(&b, &id, "review2.md", "ok\n").await;
     let review = json!({"kind": "record-review", "report": rep, "verdict": "pass"});
     ok(&cmd(&b, &id, "lr-rv2", &review).await);
-    ok(&cmd(&b, &id, "lr-qa2", &mv("qa")).await);
+    ok(&cmd(&a, &id, "lr-qa2", &mv("qa")).await);
     let rep = md(&q, &id, "run2.md", "ran\n").await;
     let cases = [json!({"case": free, "outcome": "pass", "waiver": null})];
     let body = json!({"kind": "record-run", "report": rep, "head": head2, "cases": cases});
