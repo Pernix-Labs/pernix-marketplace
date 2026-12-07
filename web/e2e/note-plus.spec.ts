@@ -69,6 +69,18 @@ test("drag-select: one + centred on the last line at the doc's right edge, Escap
   await page.evaluate(() => getSelection()?.collapseToEnd());
   await page.keyboard.press("ArrowRight");
   await expect(plus(page)).toHaveCount(0);
+
+  // selectionchange is async: a keyup that lands before it (the CI order) still settles the collapse.
+  await page.mouse.move(from.x + 4, from.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 20, to.y + to.height - 6, { steps: 5 });
+  await page.mouse.up();
+  await expect(plus(page)).toHaveCount(1);
+  await page.evaluate(() => {
+    getSelection()?.collapseToEnd();
+    document.body.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+  });
+  await expect(plus(page)).toHaveCount(0);
 });
 
 test("touch: a tap elsewhere collapses the selection and hides +", async ({

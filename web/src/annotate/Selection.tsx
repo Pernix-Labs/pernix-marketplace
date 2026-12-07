@@ -54,29 +54,37 @@ export function settleTo(r: Range | null, e: { type: string; target: EventTarget
   return t?.closest?.("button") ? undefined : null;
 }
 
+// Where the DOM selection is: a keyup settles only when this changed since the last settle.
+const selAt = () => {
+  const s = getSelection();
+  return s?.rangeCount ? [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset] : [];
+};
+
 // selectionchange fires mid-drag; the range settles on pointerup/keyup/touchend (DS11).
 export function useSelection(d: Doc, doc: RefObject<HTMLElement | null>, on: boolean) {
   const [range, setRange] = useState<Range | null>(null);
   useEffect(() => {
     const el = doc.current;
     if (!on || !el) return;
-    let moved = false;
+    // Compared by value at keyup: selectionchange is async and can arrive after the keyup that follows a change.
+    let at = selAt();
     // A touch tap collapses the selection after touchend: the next collapse settles once more.
     let tapped = false;
     const change = () => {
-      moved = true;
       if (tapped && getSelection()?.isCollapsed !== false) {
         tapped = false;
         setRange(null);
       }
     };
     const settle = (e: Event) => {
-      // A click collapses the selection before pointerup but reports selectionchange after it.
-      if (!moved && e.type === "keyup") return;
+      // A key that left the DOM selection where it was keeps the range (gutter keys, Tab, Shift).
+      const now = selAt();
+      if (e.type === "keyup" && now.length === at.length && now.every((v, i) => v === at[i]))
+        return;
       // Keys settle only while the DOM selection is in the doc or empty (typing in an editor never settles).
       const a = getSelection()?.anchorNode;
       if (e.type === "keyup" && a && !el.contains(a)) return;
-      moved = false;
+      at = now;
       const r = settleTo(domRange(d, el, getSelection()), e);
       if (e.type === "touchend") tapped = r !== undefined;
       if (r !== undefined) setRange(r);

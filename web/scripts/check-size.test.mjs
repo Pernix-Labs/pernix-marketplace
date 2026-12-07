@@ -420,8 +420,8 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     "/items/:id+stage": 70005,
     "/items/:id/docs": 68268,
     "/items/:id/reports": 67660,
-    "/items/:id/attachments/:at": 75204,
-    "/items/:id/attachments/:at+note": 80270,
+    "/items/:id/attachments/:at": 75301,
+    "/items/:id/attachments/:at+note": 80369,
   });
   const m = JSON.parse(manifest());
   const dyn = (/** @type {string} */ src, /** @type {string} */ file, imports = ["index.html"]) => {
@@ -590,8 +590,8 @@ test("assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the sh
     "/items/:id+stage": 70005,
     "/items/:id/docs": 68268,
     "/items/:id/reports": 67660,
-    "/items/:id/attachments/:at": 75204,
-    "/items/:id/attachments/:at+note": 80270,
+    "/items/:id/attachments/:at": 75301,
+    "/items/:id/attachments/:at+note": 80369,
     "/items/new": 66207,
     "/items/:id/edit": 66207,
     "/items/:id/assignments": 68343,
@@ -607,8 +607,8 @@ test("assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the sh
 test("assignee-ui task 4 caps: Tasks DAG count in the shared DocHead", () => {
   expect(ROUTE_CAPS).toMatchObject({
     "/items/:id/docs": 68268,
-    "/items/:id/attachments/:at": 75204,
-    "/items/:id/attachments/:at+note": 80270,
+    "/items/:id/attachments/:at": 75301,
+    "/items/:id/attachments/:at+note": 80369,
   });
 });
 
@@ -668,8 +668,8 @@ test("assignee-ui review rounds 1-2 caps: shared assign/model chunk (sendCommand
     "/items/:id+stage": 70005,
     "/items/:id/docs": 68268,
     "/items/:id/reports": 67660,
-    "/items/:id/attachments/:at": 75204,
-    "/items/:id/attachments/:at+note": 80270,
+    "/items/:id/attachments/:at": 75301,
+    "/items/:id/attachments/:at+note": 80369,
     "/items/new": 66207,
     "/items/:id/edit": 66207,
     "/needs-you": 47781,
@@ -690,8 +690,8 @@ test("assignee-ui fix r2 caps: own-event key filter in the shared assign/model c
     "/items/:id+stage": 70005,
     "/items/:id/docs": 68268,
     "/items/:id/reports": 67660,
-    "/items/:id/attachments/:at": 75204,
-    "/items/:id/attachments/:at+note": 80270,
+    "/items/:id/attachments/:at": 75301,
+    "/items/:id/attachments/:at+note": 80369,
     "/needs-you": 47781,
     "/items/:id/assignments": 68343,
   });
@@ -703,7 +703,7 @@ test("footprint-soak task 6 caps: footprint footer in the System page group, has
     "src/system/SystemPage.tsx": 11284,
     "/system": 52758,
     "src/project/ProjectPage.tsx": 13005,
-    "src/project/CharterEditor.tsx": 5215,
+    "src/project/CharterEditor.tsx": 5216,
     "src/item/confirm.tsx": 5009,
     "/project": 54479,
   });

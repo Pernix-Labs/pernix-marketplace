@@ -41,6 +41,7 @@ export const ROUTE_BUDGET = 53248;
  * P119 P2 task 12 (Test cases label, doc lists and pips, test-cases rule and pre texts, Task Auto Approve, QA rows by case id; no new imports; foreman ruling msg_8b9808f79e1c, 2026-12-06): entry 41340 -> 41468, /board 41669 -> 41799, /items/:id 64867 -> 65025, /items/:id/threads 70624 -> 70779, /items/:id/threads+compose 75430 -> 75583, /items/:id+stage 69576 -> 69929, /items/:id/docs 67935 -> 68191, /items/:id/reports 67331 -> 67588, /items/:id/attachments/:at 74654 -> 74899, /items/:id/attachments/:at+note 79661 -> 79904, /items/new 65850 -> 66193, /items/:id/edit 65850 -> 66193, /needs-you 47638 -> 47768, /project 54330 -> 54473, /system 52612 -> 52745, /items/:id/assignments 68128 -> 68289.
  * docs/specs/2026-12-06-p110-web-ui P1 (board height, note "+"): /items/:id/attachments/:at 74952 -> 75140, /items/:id/attachments/:at+note 79963 -> 80148.
  * docs/specs/2026-12-06-p110-web-ui P1 review rework (board columns min-height 240px in entry board.css, foreman pre-approved entry raise; "+" clears on a text click and focuses the new note): entry 41468 -> 41480, /board 41799 -> 41811, /items/:id 65061 -> 65078, /items/:id/threads 70816 -> 70830, /items/:id/threads+compose 75620 -> 75636, /items/:id+stage 69996 -> 70005, /items/:id/docs 68257 -> 68268, /items/:id/reports 67645 -> 67660, /items/:id/attachments/:at 75140 -> 75204, /items/:id/attachments/:at+note 80148 -> 80270, /items/new 66197 -> 66207, /items/:id/edit 66197 -> 66207, /needs-you 47768 -> 47781, /project 54473 -> 54479, /system 52748 -> 52758, /items/:id/assignments 68329 -> 68343.
+ * docs/specs/2026-12-06-p110-web-ui P1 CI fix (a keyup settles by comparing the DOM selection, not on the async selectionchange; pre-approved raise): /items/:id/attachments/:at 75204 -> 75301, /items/:id/attachments/:at+note 80270 -> 80369.
  */
 export const ROUTE_CAPS = {
   "/board": 41811,
@@ -52,8 +53,8 @@ export const ROUTE_CAPS = {
   "/items/:id+stage": 70005,
   "/items/:id/docs": 68268,
   "/items/:id/reports": 67660,
-  "/items/:id/attachments/:at": 75204,
-  "/items/:id/attachments/:at+note": 80270,
+  "/items/:id/attachments/:at": 75301,
+  "/items/:id/attachments/:at+note": 80369,
   "/needs-you": 47781,
   "/project": 54479,
   "/system": 52758,
@@ -77,6 +78,7 @@ export const ROUTE_CAPS = {
 // docs/specs/2026-12-06-p119-types-cases task 6 (Task/Spike labels and rule texts on the entry; QA radio and Spike Accept bring Radio, TextField and controls.css into the item route; coordinator OK O1): FormPage.tsx 24191 -> 24494, ItemPage.tsx 17551 -> 20278, AssignTab.tsx 9616 -> 10895.
 // P119 P1 task 8 merge of main #81 (chunk-hash churn, no new imports; coordinator ruling msg_da9c5c6f73eb O1, 2026-12-06): FormPage.tsx 24494 -> 24506, AttachmentsCard.tsx 3446 -> 3448, NeedsPage.tsx 6290 -> 6296.
 // P119 P1 merge of main #84 and #86 (foreman ruling msg_8b9808f79e1c, 2026-12-06): FormPage.tsx 24506 -> 24510, ItemPage.tsx 20308 -> 20378, NeedsPage.tsx 6296 -> 6298.
+// docs/specs/2026-12-06-p110-web-ui P1 CI fix (chunk-hash churn, pre-approved raise): CharterEditor.tsx 5215 -> 5216.
 export const CAPS = {
   // P119 P2 task 12 (foreman ruling msg_8b9808f79e1c, no new imports): FormPage.tsx 24510 -> 24725, ItemPage.tsx 20378 -> 20400, MoveTo.tsx 6533 -> 6631, dialogs.tsx 3901 -> 3995, AttachmentsCard.tsx 3448 -> 3453, stages.tsx 4718 -> 4904, approvals.tsx 3284 -> 3298, NeedsPage.tsx 6298 -> 6300, ProjectPage.tsx 13004 -> 13005.
   // P119 P2 task 14 (foreman ruling msg_8b9808f79e1c, no new imports; Docs tab and test cases hidden on a Task without QA, unknown-default form fix, Approvals trigger wraps at 320 px): ItemPage.tsx 20400 -> 20432, MoveTo.tsx 6631 -> 6635, dialogs.tsx 3995 -> 3998, stages.tsx 4904 -> 4922, approvals.tsx 3298 -> 3299; routes /items/:id 65025 -> 65045, /items/:id/threads 70779 -> 70799, /items/:id/threads+compose 75583 -> 75603, /items/:id+stage 69929 -> 69967, /items/:id/docs 68191 -> 68229, /items/:id/reports 67588 -> 67617, /items/:id/attachments/:at 74899 -> 74936, /items/:id/attachments/:at+note 79904 -> 79945, /items/:id/assignments 68289 -> 68316.
@@ -103,7 +105,7 @@ export const CAPS = {
   "src/item/changes.tsx": 1228,
   "src/needs/NeedsPage.tsx": 6301,
   "src/project/ProjectPage.tsx": 13005,
-  "src/project/CharterEditor.tsx": 5215,
+  "src/project/CharterEditor.tsx": 5216,
   "src/project/dialogs.tsx": 3512,
   "src/project/History.tsx": 891,
   "src/system/SystemPage.tsx": 11284,
