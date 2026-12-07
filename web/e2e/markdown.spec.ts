@@ -114,9 +114,19 @@ test("markdown fixture: R3.2 styles, same in Docs, post and charter, no page ove
       expect(f.scroll, `${name} at ${width} px`).toBeLessThanOrEqual(f.client);
     }
   }
-  // At 375 px the table is wider than the column and scrolls inside its own box.
+  // At 375 px the table keeps display: table and scrolls inside its focusable wrapper (R3.7).
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto(PAGES[0][1]);
-  const wide = page.locator(".px-docs__body .px-md table");
-  expect(await wide.evaluate((t) => t.scrollWidth > t.clientWidth)).toBe(true);
+  const wrap = page.locator(".px-docs__body .px-md .px-md__table");
+  await expect(wrap).toHaveCount(1);
+  await expect(wrap).toHaveAttribute("role", "region");
+  await expect(wrap).toHaveAttribute("aria-label", "Table, scrolls sideways");
+  expect(await wrap.locator("> table").evaluate((t) => getComputedStyle(t).display)).toBe("table");
+  expect(await wrap.evaluate((w) => w.scrollWidth > w.clientWidth)).toBe(true);
+  await wrap.focus();
+  await expect(wrap).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => wrap.evaluate((w) => w.scrollLeft)).toBeGreaterThan(0);
+  const f = await fits(page);
+  expect(f.scroll).toBeLessThanOrEqual(f.client);
 });

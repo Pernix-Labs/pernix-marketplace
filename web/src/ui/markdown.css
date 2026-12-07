@@ -117,11 +117,16 @@
   background: none;
 }
 
-/* Tables: block display scrolls a wide table inside its own box, no wrapper element. */
-.px-md table {
-  display: block;
+/* Tables: MarkdownHtml wraps each one in a focusable region that scrolls a wide table. */
+.px-md__table {
   max-width: 100%;
   overflow-x: auto;
+}
+.px-md__table:focus-visible {
+  outline: 1px solid var(--accent-solid);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+.px-md table {
   border-collapse: collapse;
 }
 .px-md :is(th, td) {
