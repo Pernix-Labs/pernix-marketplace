@@ -1,0 +1,147 @@
+# Journal: 2026-12-06-p110-web-ui
+run: run_0eab4b9288dd
+
+- 2026-12-06T20:59:36Z run-created — run_0eab4b9288dd
+- 2026-12-06T20:59:36Z supervised — task task_549689f7078a dispatch ctx_635568f77b25
+- 2026-12-06T20:59:36Z note — foreman correction: E12 = web doc view renders spec frontmatter as a heading line under a rule (check whether #75 already fixes it) plus poor rendering overall (typography, spacing, tables, lists, code); ignore .orca-spec-foreman
+- 2026-12-06T21:00:07Z note — architect A dispatched: task task_8659126b719e dispatch ctx_7c13518bf704 terminal term_3b323451-7a83-4969-b72c-f4a5facadd78 (requirements)
+- 2026-12-06T21:04:17Z gate — ask gate_4b2a8e82c5c5 on task_8659126b719e (status completed): requirements approval
+- 2026-12-06T21:04:48Z thread-open — th_39c705aefa blocks phase:requirements gates gate_31c693555eeb "2026-12-06-p110-web-ui: may pernixd ask Orca to focus a terminal?"
+- 2026-12-06T21:04:48Z note — foreman on requirements: passes review; Q2 keep Docs in tab bar opening the dialog; Q1 moved to human thread th_39c705aefa
+- 2026-12-07T04:54:02Z thread-decision — th_39c705aefa by human "Q1 O1 via socket: daemon sends Orca the terminal-switch request over its socket, no process; Q2 keep Docs in tab bar opening the dialog"
+- 2026-12-07T04:54:16Z note — requirements revision task task_6ab7b4349d1e to fresh A: record RL4 (Q1 O1 via socket, human) and RL5 (Q2 tab bar, foreman)
+- 2026-12-07T04:55:16Z gate — requirements approved (human Q1 via thread th_39c705aefa, foreman rest)
+- 2026-12-07T04:55:23Z note — design task task_fec81403f5ae dispatched to A ctx_b24ccabba3e5 term_39a4a6fc-89ab-47ed-89e2-e5d7367d0746
+- 2026-12-07T05:00:15Z note — design review by C: objections (close logic vs replace px state; drop Override guard; keep / heuristic) -> revision task task_9328a1eab82b
+- 2026-12-07T05:01:16Z gate — ask gate_ed8daad3a8d1 on task_fec81403f5ae (status completed): design approval (after C revision 4bde5ae5)
+- 2026-12-07T05:01:33Z gate — design approve (foreman): run P1, P2, P4 in parallel where files are disjoint, P3 after P2, P5 last
+- 2026-12-07T05:01:44Z note — dag task task_e053f11dfd60 dispatched to fresh A
+- 2026-12-07T05:06:24Z gate — ask gate_b2af8d72022a on task_e053f11dfd60 (status completed): tasks approval (commit 42ec144d, validate-dag OK 11 tasks depth 8)
+- 2026-12-07T05:06:43Z gate — tasks approve (foreman): entry budget raises to measured size pre-approved for these features (log each, no stop, overrides S 'stop and ask' on entry); 2 live workers fine
+- 2026-12-07T05:06:52Z dag-materialized — 11 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_0eab4b9288dd/dag-map.json)
+- 2026-12-07T05:07:18Z note — dispatched 1.1 ctx_ee806789535f (spec-1.1), 2.1 ctx_33947c840ad9 (spec-2.1); pnpm index.db before: mtime 1795970041 size 16187392
+- 2026-12-07T05:20:36Z note — 2.1 asked on entry +11 B (MarkdownHtml css preload path); answered A per foreman pre-approval, 2.2 raises ENTRY_BUDGET. FYI from 2.1: daemon style=text-align on table cells is blocked by CSP style-src-attr in production; markdown.css restores alignment via selectors
+- 2026-12-07T05:21:26Z worker_done — coord 2.1, sha 1e30f087, p110-p2; entry 41477 vs 41468, caps for 2.2
+- 2026-12-07T05:21:28Z verify-minted — coord 2.1 round 1, task task_9d6bb7a7cafa
+- 2026-12-07T05:21:54Z note — 2.1 worktree spec-2.1 removed (orca worktree rm, branch p110-p2 kept at 1e30f087); empty branch avataraps/spec-2.1 (= origin/main 158131ff) deleted; verify 2.1 dispatched
+- 2026-12-07T05:25:17Z verdict — coord 2.1 APPROVE
+- 2026-12-07T05:25:35Z note — 2.1 verify APPROVE (e2e not run by verifier; gate G in 2.2 runs full e2e). Nits for P2 review: markdown.css:174/177 sup and div[id] selectors vs sup.footnote-reference/.footnote-definition; markdown.spec.ts:106 inline code bg check weak. 4.1 dispatched
+- 2026-12-07T05:36:34Z note — 4.1 asked on entry +23 B (PathLink preload map); answered commit, 4.2 raises ENTRY_BUDGET per foreman pre-approval
+- 2026-12-07T05:37:19Z worker_done — coord 4.1, sha 9c86d913, p110-p4; entry 41489, caps for 4.2
+- 2026-12-07T05:37:19Z verify-minted — coord 4.1 round 1, task task_dbc553e206b7
+- 2026-12-07T05:37:29Z note — 4.1 done 9c86d913 on p110-p4; worktree spec-4.1 removed, empty avataraps/spec-4.1 deleted; verify 4.1 dispatched
+- 2026-12-07T05:40:52Z worker_done — coord 1.1, sha cb0c4fe3, p110-p1; entry 41465; 2 route caps for 1.2
+- 2026-12-07T05:40:53Z verify-minted — coord 1.1 round 1, task task_100653cce4f7
+- 2026-12-07T05:41:03Z note — 1.1 done cb0c4fe3 on p110-p1 (entry 41465, within budget); worktree spec-1.1 removed, empty branch deleted; verify 1.1 dispatched
+- 2026-12-07T05:42:24Z verdict — coord 1.1 APPROVE
+- 2026-12-07T05:42:39Z note — 1.1 verify APPROVE (nit: note-plus.spec Tab loop proves reachability, not adjacency); 1.2 dispatched
+- 2026-12-07T05:44:05Z note — 4.1 verify REJECT had one item only: entry +21 B needs a coordinator ruling (verifier: 'then no code change'). Ruling exists (foreman tasks gate: entry raises to measured size pre-approved, logged). Recorded as APPROVE; 4.2 raises ENTRY_BUDGET to measured
+- 2026-12-07T05:44:05Z verdict — coord 4.1 APPROVE
+- 2026-12-07T05:49:33Z worker_done — coord 1.2, sha a2c4c61c, p110-p1 gate G green
+- 2026-12-07T05:49:34Z verify-minted — coord 1.2 round 1, task task_e4c924bfcdfa
+- 2026-12-07T05:49:49Z note — 1.2 done a2c4c61c on p110-p1, gate G green; worktree spec-1.2 removed; verify 1.2 dispatched; independent P1 review started
+- 2026-12-07T05:51:01Z note — P1 independent review: 1 blocking (click-away leaves + visible, R5.4) + non-blocking (stale DOM selection in lineBox, board min-height, focus after add). Rework task task_01b808ccea07 on p110-p1
+- 2026-12-07T05:54:33Z verdict — coord 1.2 APPROVE
+- 2026-12-07T05:54:44Z note — 1.2 verify APPROVE; 2.2 dispatched
+- 2026-12-07T05:56:05Z note — 2.2 asked on ENTRY_BUDGET; answered O1 raise 41468 -> 41477 per foreman pre-approval
+- 2026-12-07T06:01:54Z note — P1 rework done 7a7bc5ef (click-away clears +, lineBox from range, board min-height 240, editor focus; entry 41468->41480 pre-approved); worktree removed; re-review started
+- 2026-12-07T06:02:59Z note — P1 re-review: no blocking; R5.4 gaps (keyboard collapse, touch tap-away) sent to rework task task_5536ba3594c8
+- 2026-12-07T06:15:28Z note — P1 rework 2 done 7a3a91ca; worktree removed; p110-p1 pushed, PR #96 opened; waiting for Build
+- 2026-12-07T06:16:49Z note — 2.2 escalation: e2e:install refused by session permission check; ruled: finish without local web e2e/embed e2e:daemon, CI Build covers them before verdict
+- 2026-12-07T06:17:27Z worker_done — coord 2.2, sha 05268ae6, p110-p2; e2e/embed left to CI
+- 2026-12-07T06:17:27Z verify-minted — coord 2.2 round 1, task task_19f73bd39dfe
+- 2026-12-07T06:17:42Z note — 2.2 done 05268ae6 on p110-p2; worktree removed; verify 2.2 dispatched; independent P2 review started
+- 2026-12-07T06:18:52Z note — P2 independent review: no blocking. Known debt for PR body: display:block tables may lose table role in Safari/VoiceOver and the wide-table scroll box is not keyboard-focusable; CSP filter in markdown.spec broad; right-align column unasserted
+- 2026-12-07T06:19:17Z verdict — coord 2.2 APPROVE
+- 2026-12-07T06:19:54Z note — 2.2 verify APPROVE; 4.2 (ctx_1308cd335e0f) and 3.1 (ctx_30b086208748) dispatched; p110-p2 pushed, PR #97 opened
+- 2026-12-07T06:24:41Z note — 4.2 entry +21 and 3.1 entry +126 B (router from-state, route-focus skip, Dialog lg + modal stack, ui.css) answered under foreman pre-approval
+- 2026-12-07T06:30:02Z worker_done — coord 4.2, sha c3c33cb2, p110-p4 gate G green
+- 2026-12-07T06:30:02Z verify-minted — coord 4.2 round 1, task task_ef396c5e8909
+- 2026-12-07T06:30:16Z note — 4.2 done c3c33cb2 on p110-p4, gate G green; worktree removed; verify 4.2 dispatched; independent P4 review started
+- 2026-12-07T06:31:04Z note — P4 independent review: no blocking; rework queued (live region re-announce, async race, tooltip clamp, h3 font, RunTable whitespace heuristic) after verify 4.2 frees a slot
+- 2026-12-07T06:31:14Z verdict — coord 4.2 APPROVE
+- 2026-12-07T06:31:20Z note — 4.2 verify APPROVE; P4 rework task task_16cfc2ec7f4c dispatched
+- 2026-12-07T06:42:53Z worker_done — coord 3.1, sha 43840002, p110-p3; entry 41622
+- 2026-12-07T06:42:53Z verify-minted — coord 3.1 round 1, task task_6a2f0e40b421
+- 2026-12-07T06:43:25Z note — P4 rework c9268c31 done (entry 41499), worktree removed, re-review started. 3.1 done 43840002 on p110-p3 (entry 41622, adds route-focus skip, top-modal-only useModal, footer-primary initial focus, backdrop close); worktree removed; verify 3.1 + independent P3 review started. PR #96: web ubuntu and macos failed, logs pending run completion; PR #97: web green, cargo pending
+- 2026-12-07T06:44:15Z note — P4 re-review: no blocking; p110-p4 pushed, PR #98 opened
+- 2026-12-07T06:44:39Z note — P3 independent review: no blocking; 6 non-blocking items (hash nav drops from, failed chunk focus, wrapper div, swap selector, footer selector, missing close unit test) queued for rework after verify 3.1
+- 2026-12-07T06:51:24Z verdict — coord 3.1 APPROVE
+- 2026-12-07T06:51:31Z note — 3.1 verify APPROVE (entry +156 B); P3 rework task task_39fc3bd9cd27 dispatched before 3.2 (3.2 held until rework lands)
+- 2026-12-07T06:53:37Z note — PR #96 CI: web ubuntu+macos fail note-plus.spec.ts:71 (keyup collapse still shows +); fix task task_8add05bfb1c1 on p110-p1
+- 2026-12-07T06:54:34Z gate — ask gate_720cf32b123c on task_1a5a7108af5d (status completed): PR #97 P2 verdict
+- 2026-12-07T06:55:07Z gate — PR #97 review-comments (foreman): keep tables display:table; MarkdownHtml wraps each table after render in div (overflow-x auto, tabindex 0, role region, aria-label) + test; entry raise pre-approved
+- 2026-12-07T06:55:11Z note — P2 rework spec queued (scratchpad p2-rework.txt); dispatch at next free slot, before 3.2
+- 2026-12-07T07:04:55Z note — P3 rework done 361192fb (entry 41633); worktree removed. Worker reported a vite build log briefly written outside its worktree, moved to scratch and deleted. P2 rework task task_b91d3be98019 dispatched
+- 2026-12-07T07:13:27Z note — P1 CI fix 768cda91 (keyup compares DOM selection with last settle; Chromium selectionchange async); pushed to PR #96; worktree removed; 3.2 dispatched
+- 2026-12-07T07:16:00Z note — P2 rework 76960509 (table wrapper region, display:table); pushed to PR #97; worktree removed; quick re-review started
+- 2026-12-07T07:17:04Z note — P2 rework re-review: no blocking; notes: every table gets a tab stop and region even when it fits (label then inaccurate), fake-DOM unit test, focus ring offset
+- 2026-12-07T07:21:13Z gate — ask gate_d7aa7e7bd7a5 on task_151323ff93fd (status completed): PR #98 P4 verdict
+- 2026-12-07T07:22:10Z worker_done — coord 3.2, sha 39a2ded6, p110-p3 gate G green
+- 2026-12-07T07:22:10Z verify-minted — coord 3.2 round 1, task task_c126b797994e
+- 2026-12-07T07:22:23Z note — 3.2 done 39a2ded6 on p110-p3 gate G green (entry budget 41633); worktree removed; verify 3.2 dispatched; P3 rework re-review started
+- 2026-12-07T07:22:48Z note — PR #98 (P4) merged by foreman as ca334612; local branch p110-p4 deleted
+- 2026-12-07T07:23:05Z note — P3 rework re-review: no blocking; small items for the P3 merge-main task: decodeURIComponent try/catch on #frag, scope getElementById to dialog body
+- 2026-12-07T07:23:48Z rework-minted — coord 3.2 round 1, task task_047ed93e9df2
+- 2026-12-07T07:24:03Z note — 3.2 verify REJECT (stale vs main after #98, check-size conflicts); rework 3.2-rework1 dispatched with 2 small DocsTab fixes
+- 2026-12-07T07:24:25Z note — P1 merge-main task task_ec273090b544 dispatched (after #98); P2 merge-main queued
+- 2026-12-07T07:33:14Z note — P1 merged main cf9ea1f8 gate G green, pushed to #96; P2 merge-main task task_cf4f46e0c927 dispatched
+- 2026-12-07T07:34:41Z worker_done — coord 3.2, sha a7b57715, merged main ca334612; gate G green
+- 2026-12-07T07:34:41Z verify-minted — coord 3.2 round 2, task task_19a6337eeb4a
+- 2026-12-07T07:34:50Z note — 3.2 rework1 done a7b57715 (merged main, entry 41670, DocsTab fragment fixes), gate G green; worktree removed; verify round 2 dispatched
+- 2026-12-07T07:37:00Z verdict — coord 3.2 APPROVE
+- 2026-12-07T07:37:40Z note — 3.2 verify round 2 APPROVE; p110-p3 pushed, PR #99 opened; 5.1 dispatched (ctx_1239c96a2e7f)
+- 2026-12-07T07:55:01Z worker_done — coord 5.1, sha 36eb899e, p110-p5 from main; extra pin bumps + ts export list
+- 2026-12-07T07:55:01Z verify-minted — coord 5.1 round 1, task task_0d1532f2bf59
+- 2026-12-07T07:55:08Z note — 5.1 done 36eb899e on p110-p5 (from main ca334612); worktree removed; verify 5.1 dispatched
+- 2026-12-07T07:59:57Z note — P2 merged main 89db4075 gate G green, pushed to #97; worktree removed
+- 2026-12-07T08:07:41Z gate — ask gate_653b7b41c7c9 on task_5f4854ae1c96 (status completed): PR #96 P1 verdict
+- 2026-12-07T08:08:11Z note — PR #96 (P1) merged as 5f5f8310; local p110-p1 deleted
+- 2026-12-07T08:08:25Z note — p110-p2 and p110-p3 conflict with main after #96 (check-size). P2 merge-main task task_186ff257e76c dispatched; P3 re-merge after P2 lands to avoid a third round
+- 2026-12-07T08:08:37Z verdict — coord 5.1 APPROVE
+- 2026-12-07T08:08:47Z note — 5.1 verify APPROVE (nit: no log line on JoinError 503); 5.2 dispatched
+- 2026-12-07T08:18:50Z worker_done — coord 5.2, sha ec2472a6, p110-p5 web; addedText/metaText unused in annotate/text.ts
+- 2026-12-07T08:18:51Z verify-minted — coord 5.2 round 1, task task_209c598991b1
+- 2026-12-07T08:19:01Z note — 5.2 done ec2472a6 on p110-p5; worktree removed; verify 5.2 dispatched. Dead code left: annotate/text.ts addedText/metaText (for 5.3 or review)
+- 2026-12-07T08:24:42Z verdict — coord 5.2 APPROVE
+- 2026-12-07T08:24:50Z note — 5.2 verify APPROVE; P5 follow-up task task_16b624c112d6 (dead annotate helpers, charter version handle via Who) before 5.3
+- 2026-12-07T08:31:41Z note — P5 follow-up 23c8463c (dead helpers removed, charter version via Who); worktree removed; 5.3 dispatched
+- 2026-12-07T08:35:05Z note — P2 merged main (with #96) ea02bce8 gate G green, pushed to #97; worktree removed
+- 2026-12-07T08:58:03Z worker_done — coord 5.3, sha db8970f2, merged main 5f5f8310; gate G green
+- 2026-12-07T08:58:03Z verify-minted — coord 5.3 round 1, task task_4439c3b88000
+- 2026-12-07T08:58:20Z note — 5.3 done db8970f2 (merged main 5f5f8310, entry 41517), gate G green; worktree removed incl. ignored target/ and web/.cache; verify 5.3 + independent P5 review started
+- 2026-12-07T08:59:24Z note — P5 independent review: no blocking; queued final P5 task after P2/P3 land: merge main (MarkdownHtml combine with P2), try_lock focus 503, Who endsWith guard, annotate click test
+- 2026-12-07T08:59:36Z verdict — coord 5.3 APPROVE
+- 2026-12-07T08:59:36Z note — 5.3 verify APPROVE (static; verifier could not rebuild: corepack shim missing in its env). Entry 41500->41517 ruled by C under foreman pre-approval (reply msg_24b3e0485ce7 context)
+- 2026-12-07T08:59:53Z note — all coords approved; closeout docs task task_4478b984b29b dispatched on spec branch
+- 2026-12-07T09:01:52Z note — closeout docs 446e503e (assignee-ui, watch-doorbell, spec-engine arch docs, nospawn comment)
+- 2026-12-07T09:13:23Z gate — ask gate_f985dbe52f33 on task_1a5a7108af5d (status completed): PR #97 P2 verdict after table rework and main merge; cargo (windows) fails only cargo deny on new RUSTSEC-2026-0649 (serde_json 1.0.154, fix >=1.0.157), not from this PR
+- 2026-12-07T09:13:56Z gate — PR #97 review-comments (foreman): no merge with a red check; open one-line serde_json >=1.0.157 bump PR first (merged first), then merge main into #97, fix PR body (worker may gh pr edit own PR); table wrapper on every table accepted
+- 2026-12-07T09:14:02Z note — serde_json advisory bump one-off task task_e457312e599d dispatched (branch deps-serde-json-advisory)
+- 2026-12-07T09:14:34Z note — serde bump: root Cargo.toml pins serde_json =1.0.154; approved one-line pin change to =1.0.157 (to report in verdict ask)
+- 2026-12-07T09:16:57Z note — serde bump eec41eeb pushed, PR #100 opened
+- 2026-12-07T09:52:51Z gate — ask gate_3faa5ad662a8 on task_e457312e599d: PR #100 serde_json bump verdict
+- 2026-12-07T09:53:42Z note — PR #100 merged 657d09fa (pin change accepted). P2 merge-main + PR body task task_4190fe849b6f dispatched; P3 merge-main after #97 lands
+- 2026-12-07T10:12:55Z note — P2 merged main (#96,#100) 7ec0a015 pushed, gate G green incl cargo deny; PR #97 body updated; worktree removed
+- 2026-12-07T10:38:59Z note — PR #97 run 47797754822: cargo (windows) failed timing test pernix-daemon tests/events.rs:143 ring_overflow_and_stalled_subscriber (worst command 3.675 s); P2 touches no daemon code; asked foreman for rerun
+- 2026-12-07T10:39:14Z note — foreman reran failed windows cargo job of run 47797754822 (known events.rs timing flake)
+- 2026-12-07T10:49:21Z note — PR #97 rerun attempt 2: cargo (windows) failed a different test, pernix-cli tests/spec_materialize.rs:425 child_env_inherited_and_timeout (fake-orca.log NotFound after the timeout kill); unrelated to P2
+- 2026-12-07T10:49:59Z note — foreman reran windows cargo job (attempt 3)
+- 2026-12-07T11:29:24Z note — FOREMAN hold: release v0.0.9 perf gate; no new workers or local builds until resume (no workers live)
+- 2026-12-07T11:32:04Z gate — ask gate_f38719eb2556 on task_1a5a7108af5d (status completed): PR #97 verdict, 10/10 green on attempt 3
+- 2026-12-07T11:32:19Z note — main moved to ece3411e (#95, v0.0.9); p110-p2 conflicts in check-size again; re-merge waits for perf-gate resume; foreman told
+- 2026-12-07T11:32:32Z gate — PR #97 not merged (conflicting after #95/#101); on resume: merge main, re-measure, push, ask at 10/10
+- 2026-12-07T12:08:40Z note — FOREMAN resume; P2 merge-main (#95, #101) task task_b9747873d4aa dispatched
+- 2026-12-07T12:29:16Z note — P2 merged main (#95,#101) 2491e87a pushed, gate G green, entry 41572; worktree removed
+- 2026-12-07T13:06:46Z gate — ask gate_57967961cc27 on task_1a5a7108af5d (status completed): PR #97 verdict at 2491e87a, 10/10
+- 2026-12-07T13:07:27Z note — PR #97 (P2) merged 72c0e82d; local p110-p2 deleted; P3 merge-main task task_428f8daa860d dispatched
+- 2026-12-07T13:18:53Z note — P3 merged main 8cc3f3b9 (entry 41737), gate G green, pushed to #99; worktree removed. PR #99 body Size line is stale (41670)
+- 2026-12-07T13:46:14Z gate — ask gate_5bc9df6c2b67 on task_57c25aec0be5: PR #99 P3 verdict at 8cc3f3b9, 10/10
+- 2026-12-07T13:46:50Z note — PR #99 (P3) merged 8bb63830; local p110-p3 deleted; final P5 task task_ea21882c1d6b dispatched (merge main, MarkdownHtml combine, try_lock 503, Who guard, annotate click test)
+- 2026-12-07T14:01:25Z note — C paused: usage limit reached. Live: final P5 worker ctx_c9a72820baf1 (task task_ea21882c1d6b, worktree spec-p5-final). Left: dispose it, independent review, push p110-p5, open P5 PR, verdict; then tasks.md completedAt, spec-docs PR, worker_done
+- 2026-12-07T14:21:28Z note — final P5 done 13abf1ba (merged main, review fixes; embed job not run locally, CI embed covers it); worktree removed; re-review started
+- 2026-12-07T14:22:26Z note — P5 re-review: no blocking (notes: busy-test 1500/1000 ms margin, Who fallback may duplicate a mid-string handle, many tab stops for tables in annotate); p110-p5 pushed, PR #103 opened
+- 2026-12-07T15:00:01Z note — PR #103 run 47841102785: web (macos) failed P1 e2e board-height.spec.ts:81 'No items match' heading not visible in 5 s (17.3 min run; passes on ubuntu/windows); embed+cargo macos cancelled (runner peer CANCEL). Asked foreman to rerun
+- 2026-12-07T15:00:19Z note — foreman reran failed+cancelled jobs of run 47841102785; if board-height.spec.ts:81 fails again -> deflake fix
+- 2026-12-07T15:29:08Z gate — ask gate_8e4a1d4666b7 on task_eb4e7c3ab365: PR #103 P5 verdict, 10/10 at 13abf1ba (attempt 2)
+- 2026-12-07T15:29:44Z closeout — PRs #96 P1, #97 P2, #98 P4, #99 P3, #100 serde_json, #103 P5 merged; closeout docs 446e503e
