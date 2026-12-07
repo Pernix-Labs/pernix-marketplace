@@ -98,7 +98,7 @@ export function DocsTab({ view, set, fresh }: PartProps) {
   const prev = before(view, doc);
   const open = (e: MouseEvent) => {
     if (mobile || !current) return;
-    if ((e.target as Element).closest("a") || getSelection()?.toString()) return;
+    if ((e.target as Element).closest("a, button") || getSelection()?.toString()) return;
     navigate(`${base}/attachments/${current}`);
   };
   return dialog(

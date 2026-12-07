@@ -1268,6 +1268,13 @@ export const skipsBoard: Board = {
 
 export const HANDLE = "term_8ca9cf0a-71d4-4b8e-9c5e-2f0a1b3c4d5e";
 const AGENT = { handle: HANDLE, agent: "claude", model: "opus" };
+/** p110 C9: an inline-code handle (a TermLink), the same text in prose and in a fenced block (plain). */
+export const handlePost = post({
+  id: "po_00e0ad0010",
+  author: { agent: { ...AGENT, foreman: false } },
+  body: `Ran in \`${HANDLE}\`, prose ${HANDLE}.`,
+  bodyHtml: `<p>Ran in <code>${HANDLE}</code>, prose ${HANDLE}.</p><pre><code>${HANDLE}\n</code></pre>`,
+});
 export const assignment = (o: Partial<AssignmentView> = {}): AssignmentView => ({
   dispatch: "ctx_7b2b7c647a30",
   task: "task_1f07efe1b990",

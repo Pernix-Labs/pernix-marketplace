@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { AT, SPEC } from "./fake/fixtures";
+import { AT, docBody, HANDLE, SPEC } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -132,4 +132,24 @@ test("375 px: + is a 44 px target", async ({ fake, page }) => {
   await line(page, 3).click();
   await expect(plus(page)).toBeVisible();
   expect(await plus(page).boundingBox()).toMatchObject({ width: 44, height: 44 });
+});
+
+test("a click on a handle button in a block starts no selection and shows no +", async ({
+  fake,
+  page,
+}) => {
+  const html = docBody("Design").replace("First paragraph", `Ran in <code>${HANDLE}</code> first`);
+  fake.setRendered(SPEC, AT.design, { html, lines: 12 });
+  await open(page, fake);
+  const link = rows(page).getByRole("button", { name: `Focus terminal ${HANDLE}`, exact: true });
+  await expect(link).toHaveCount(1);
+  await link.click();
+  await expect
+    .poll(() => fake.mutations().filter((m) => m.path === "/api/terminal/focus").length)
+    .toBe(1);
+  await expect(plus(page)).toHaveCount(0);
+  expect(await page.evaluate(() => getSelection()?.toString() ?? "")).toBe("");
+  await link.dblclick();
+  await expect(plus(page)).toHaveCount(0);
+  expect(await page.evaluate(() => getSelection()?.toString() ?? "")).toBe("");
 });

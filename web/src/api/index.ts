@@ -70,6 +70,7 @@ export type * from "./Field";
 export type * from "./Flag";
 export type * from "./FlagKind";
 export type * from "./FlagReason";
+export type * from "./FocusTerminal";
 export type * from "./Footprint";
 export type * from "./FootprintLimits";
 export type * from "./Health";
