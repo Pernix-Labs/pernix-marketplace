@@ -1,6 +1,6 @@
 # Watch doorbell
 
-How an agent with no watch running learns it missed events: the daemon owes the events per watcher key, rings that key's Orca mailbox once with `orca orchestration send --from pernix`, and the agent runs `pernix watch --drain` to replay and acknowledge them. It is the daemon's only Orca write. The daemon no longer reads or relays Orca mail: `--mail`, `--mail-types`, mail lines and `mail-gap` are gone.
+How an agent with no watch running learns it missed events: the daemon owes the events per watcher key, rings that key's Orca mailbox once with `orca orchestration send --from pernix`, and the agent runs `pernix watch --drain` to replay and acknowledge them. It is the daemon's only Orca CLI write. Its one socket write is `terminal.focus` ([assignee UI](assignee-ui.md#terminal-focus)). The daemon no longer reads or relays Orca mail: `--mail`, `--mail-types`, mail lines and `mail-gap` are gone.
 
 Spec: [2026-11-27-watch-doorbell](../specs/2026-11-27-watch-doorbell/requirements.md), shipped state in its [closeout](../specs/2026-11-27-watch-doorbell/closeout.md).
 
@@ -51,7 +51,7 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 
 ## Orca-write placement
 
-`pernixd` writes exactly one thing to Orca: this doorbell, from the `pernix-bell` thread, never from a request handler. Every other Orca write (`worker-start`, `task-create`, …) stays in `pernix-cli` and runs in the caller's process. The read `Method` table stays reads only (`cli_args_are_reads_only`). `pernix-orca` links no `pernix-*` crate, so no argv element can come from item content.
+`pernixd` writes two things to Orca. This doorbell is its only CLI write, from the `pernix-bell` thread, never from a request handler. `terminal.focus` (`crates/pernix-orca/src/focus.rs`) is its only socket write, from the UI-only route `POST /api/terminal/focus` ([assignee UI](assignee-ui.md#terminal-focus)). Every other Orca write (`worker-start`, `task-create`, …) stays in `pernix-cli` and runs in the caller's process. The read `Method` table stays reads only (`cli_args_are_reads_only`). Focus sends its name through `Client::write`, outside that table. `pernix-orca` links no `pernix-*` crate, so no argv element can come from item content.
 
 ## Protocol
 

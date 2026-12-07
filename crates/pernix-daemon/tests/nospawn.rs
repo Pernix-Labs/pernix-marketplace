@@ -256,7 +256,7 @@ const WRITE_VERBS: [&str; 16] = [
     "\"rm\"",
 ];
 
-/// The doorbell, the one Orca write site (C1); the only file allowed `"send"`.
+/// The doorbell, the one Orca CLI write site (C1); the only file allowed `"send"`.
 const BELL: &str = "pernix-orca/src/bell.rs";
 
 /// `file:line: text` for every quoted write verb in the linked part of `src` (up to its first

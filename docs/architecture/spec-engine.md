@@ -66,7 +66,7 @@ From [p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) (P2, R3,
 
 ## Orca-write placement
 
-`pernixd` writes one thing to Orca: the watch doorbell (`orchestration send --from pernix`, [watch-doorbell](watch-doorbell.md)). Every other Orca write lives in `pernix-cli` and runs in the caller's process. No daemon-side crate depends on `pernix-cli`. `crates/pernix-daemon/tests/nospawn.rs` enforces it: `daemon_dependency_graph_excludes_writer`, `engine_and_api_spawn_nothing`, `daemon_sources_never_name_worker_start`, `daemon_sources_never_name_orca_writes` (fails if engine, api, daemon or `pernix-orca` sources name the writer modules, functions or verbs; `"send"` allowed only in `crates/pernix-orca/src/bell.rs`), `only_bell_writes_to_orca` and `ring_only_from_lane`.
+`pernixd` writes two things to Orca: the watch doorbell (`orchestration send --from pernix`, [watch-doorbell](watch-doorbell.md)) and the socket call `terminal.focus` from the UI-only route `POST /api/terminal/focus` ([assignee UI](assignee-ui.md#terminal-focus)). Every other Orca write lives in `pernix-cli` and runs in the caller's process. No daemon-side crate depends on `pernix-cli`. `crates/pernix-daemon/tests/nospawn.rs` enforces it: `daemon_dependency_graph_excludes_writer`, `engine_and_api_spawn_nothing`, `daemon_sources_never_name_worker_start`, `daemon_sources_never_name_orca_writes` (fails if engine, api, daemon or `pernix-orca` sources name the writer modules, functions or verbs; `"send"` allowed only in `crates/pernix-orca/src/bell.rs`), `only_bell_writes_to_orca` and `ring_only_from_lane`.
 
 ## Limits
 
