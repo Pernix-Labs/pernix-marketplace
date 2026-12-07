@@ -23,7 +23,7 @@ import { asks, cardId, editing, Notes, useDeletes } from "./NotesPanel";
 import { useNotes } from "./notes";
 import { drafts, RequestBar } from "./RequestBar";
 import { snap } from "./range";
-import { gutterKey, SelectionBar, useSelection } from "./Selection";
+import { AddPlus, gutterKey, useSelection } from "./Selection";
 import {
   ADDED_BY,
   CLOSE,
@@ -262,9 +262,6 @@ export function AnnotateView(props: PartProps) {
       </section>
     );
 
-  const bar = range && (
-    <SelectionBar range={range} mobile={mobile} onAdd={add} prefetch={editor.prefetch} />
-  );
   const spec = typeof a.kind === "object" && "spec-doc" in a.kind ? a.kind["spec-doc"] : null;
   return (
     <section class="px-annotate" aria-label="Annotation">
@@ -321,10 +318,19 @@ export function AnnotateView(props: PartProps) {
                     html={b.html}
                     class={`px-annotate__block${b.whole && inRange(b) ? " px-annotate__block--on" : hits.length ? " px-annotate__block--note" : ""}`}
                   />
-                  {!mobile && range && range.end >= b.from && range.end <= b.to && bar}
                 </div>
               );
             })}
+            {!ro && (
+              <AddPlus
+                range={range}
+                doc={doc}
+                docRef={docRef}
+                mobile={mobile}
+                onAdd={add}
+                prefetch={editor.prefetch}
+              />
+            )}
           </div>
         ) : body.state === "failed" ? (
           <EmptyState
@@ -343,7 +349,6 @@ export function AnnotateView(props: PartProps) {
             <Skeleton />
           </div>
         )}
-        {mobile && bar}
         <aside class="px-annotate__notes" aria-label="Notes">
           {ed &&
             (mod && mod !== "failed" ? (
