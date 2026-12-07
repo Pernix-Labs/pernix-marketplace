@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 41737;
+export const ENTRY_BUDGET = 41743;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -95,23 +95,24 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /items/:id/assignments 69440 -> 69630.
  * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog) (foreman pre-approved entry raise): entry 41499 -> 41670.
  * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog) merge of main #96 P1, #97 P2, #95, #100, #101, #102 (v0.0.9) on top of P3; no new imports; foreman pre-approved raise: entry 41572 -> 41737, /board 41902 -> 42065, /items/:id 66080 -> 66236, /items/:id/threads 71835 -> 71991, /items/:id/threads+compose 76639 -> 76795, /items/:id+stage 71005 -> 71160, /items/:id/docs 69269 -> 69806, /items/:id/reports 69729 -> 69885, /items/:id/attachments/:at 76327 -> 76472, /items/:id/attachments/:at+note 81392 -> 81533, /items/new 67442 -> 67579, /items/:id/edit 67442 -> 67579, /needs-you 47871 -> 48028, /project 56740 -> 56888, /system 52853 -> 53004, /items/:id/assignments 70387 -> 70535.
+ * v0.0.9 e2e round 5 (R5-1 flag reason ci-auth: its text in text/flags.ts plus cases in needs/model.ts and item/Header.tsx): entry 41737 -> 41743, src/item/ItemPage.tsx 21354 -> 21392, src/needs/NeedsPage.tsx 6300 -> 6306, /board 42065 -> 42073, /items/:id 66236 -> 66293, /items/:id/threads 71991 -> 72047, /items/:id/threads+compose 76795 -> 76849, /items/:id+stage 71160 -> 71222, /items/:id/docs 69806 -> 69871, /items/:id/reports 69885 -> 69936, /items/:id/attachments/:at 76472 -> 76537, /items/:id/attachments/:at+note 81533 -> 81599, /items/new 67579 -> 67606, /items/:id/edit 67579 -> 67606, /needs-you 48028 -> 48049, /project 56888 -> 56903, /system 53004 -> 53016, /items/:id/assignments 70535 -> 70595.
  */
 export const ROUTE_CAPS = {
-  "/board": 42065,
-  "/items/:id": 66236,
-  "/items/new": 67579,
-  "/items/:id/edit": 67579,
-  "/items/:id/threads": 71991,
-  "/items/:id/threads+compose": 76795,
-  "/items/:id+stage": 71160,
-  "/items/:id/docs": 69806,
-  "/items/:id/reports": 69885,
-  "/items/:id/attachments/:at": 76472,
-  "/items/:id/attachments/:at+note": 81533,
-  "/needs-you": 48028,
-  "/project": 56888,
-  "/system": 53004,
-  "/items/:id/assignments": 70535,
+  "/board": 42073,
+  "/items/:id": 66293,
+  "/items/new": 67606,
+  "/items/:id/edit": 67606,
+  "/items/:id/threads": 72047,
+  "/items/:id/threads+compose": 76849,
+  "/items/:id+stage": 71222,
+  "/items/:id/docs": 69871,
+  "/items/:id/reports": 69936,
+  "/items/:id/attachments/:at": 76537,
+  "/items/:id/attachments/:at+note": 81599,
+  "/needs-you": 48049,
+  "/project": 56903,
+  "/system": 53016,
+  "/items/:id/assignments": 70595,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -153,7 +154,7 @@ export const CAPS = {
   // docs/specs/2026-12-06-p110-web-ui P1 review rework (chunk-hash churn from the entry board.css line, no new imports): item/ItemPage.tsx 20437 -> 20438, attach/AttachmentsCard.tsx 3454 -> 3456, needs/NeedsPage.tsx 6300 -> 6301.
   // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
   "src/form/FormPage.tsx": 25870,
-  "src/item/ItemPage.tsx": 21354,
+  "src/item/ItemPage.tsx": 21392,
   "src/move/MoveTo.tsx": 6651,
   "src/move/dialogs.tsx": 4014,
   "src/threads/ThreadsTab.tsx": 11853,
@@ -170,7 +171,7 @@ export const CAPS = {
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 2148,
-  "src/needs/NeedsPage.tsx": 6300,
+  "src/needs/NeedsPage.tsx": 6306,
   "src/project/ProjectPage.tsx": 15168,
   "src/project/CharterEditor.tsx": 6342,
   "src/project/dialogs.tsx": 3512,
