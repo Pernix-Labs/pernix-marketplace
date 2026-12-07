@@ -327,8 +327,11 @@ impl Client {
             }
             Param::Agent(_) => return Err(self.err(method, ENVELOPE)),
         };
+        let Some(name) = method.socket_name() else {
+            return Err(self.err(method, ErrorKind::NotAllowed));
+        };
         let (result, runtime_changed) = self
-            .call_inner(method, params, extra, Instant::now() + timeout)
+            .call_inner(name, params, extra, Instant::now() + timeout)
             .map_err(|kind| self.err(method, kind))?;
         Ok(Reply {
             result: self.resp.get(result).unwrap_or_default(),
@@ -340,8 +343,11 @@ impl Client {
     #[cfg(feature = "record")]
     pub fn call_raw(&mut self, method: Method, params: &[u8]) -> Result<&[u8], ReadError> {
         let deadline = Instant::now() + Duration::from_millis(method.timeout_ms().into());
+        let name = method
+            .socket_name()
+            .ok_or_else(|| self.err(method, ErrorKind::NotAllowed))?;
         let (result, _) = self
-            .call_inner(method, params, None, deadline)
+            .call_inner(name, params, None, deadline)
             .map_err(|kind| self.err(method, kind))?;
         Ok(self.resp.get(result).unwrap_or_default())
     }
@@ -354,16 +360,26 @@ impl Client {
         }
     }
 
+    /// A write outside the read-only `Method` table (`focus.rs`): same retry-once and
+    /// runtime-id handling; `Ok` carries `runtime_changed`, the result is dropped.
+    pub(crate) fn write(
+        &mut self,
+        name: &'static str,
+        params: &[u8],
+        extra: Option<(&[u8], &[u8])>,
+        deadline: Instant,
+    ) -> Result<bool, ErrorKind> {
+        self.call_inner(name, params, extra, deadline)
+            .map(|(_, changed)| changed)
+    }
+
     fn call_inner(
         &mut self,
-        method: Method,
+        name: &str,
         params: &[u8],
         extra: Option<(&[u8], &[u8])>,
         deadline: Instant,
     ) -> Result<(Range<usize>, bool), ErrorKind> {
-        let Some(name) = method.socket_name() else {
-            return Err(ErrorKind::NotAllowed);
-        };
         let mut changed = false;
         if self.disc.is_none() {
             self.discover()?;
@@ -489,33 +505,33 @@ impl Client {
 }
 
 #[cfg(all(test, any(unix, all(windows, feature = "fake"))))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::path::Path as FsPath;
     use std::sync::{Arc, Mutex};
     use std::thread::{self, JoinHandle};
 
-    const TOKEN: &str = "s3cret-Tok";
-    const UUID_HANDLE: &str = "term_0a1b2c3d-0000-4000-8000-00000000abcd";
+    pub(crate) const TOKEN: &str = "s3cret-Tok";
+    pub(crate) const UUID_HANDLE: &str = "term_0a1b2c3d-0000-4000-8000-00000000abcd";
 
     /// One connection's reply: gets the request line, returns bytes to write (or sleeps).
-    type Reply = Box<dyn FnOnce(&[u8]) -> Vec<u8> + Send>;
+    pub(crate) type Reply = Box<dyn FnOnce(&[u8]) -> Vec<u8> + Send>;
 
-    struct Server {
-        dir: PathBuf,
-        endpoint_json: String,
-        requests: Arc<Mutex<Vec<String>>>,
-        thread: JoinHandle<()>,
+    pub(crate) struct Server {
+        pub(crate) dir: PathBuf,
+        pub(crate) endpoint_json: String,
+        pub(crate) requests: Arc<Mutex<Vec<String>>>,
+        pub(crate) thread: JoinHandle<()>,
     }
 
-    fn write_disc(dir: &FsPath, endpoint_json: &str, runtime: &str, token: &str) {
+    pub(crate) fn write_disc(dir: &FsPath, endpoint_json: &str, runtime: &str, token: &str) {
         let json = format!(
             r#"{{"runtimeId":"{runtime}","authToken":"{token}","transports":[{endpoint_json}]}}"#
         );
         std::fs::write(dir.join(discovery::FILE), json).unwrap();
     }
 
-    fn ok_line(id: &str, runtime: &str, result: &str) -> Vec<u8> {
+    pub(crate) fn ok_line(id: &str, runtime: &str, result: &str) -> Vec<u8> {
         format!(
             r#"{{"id":"{id}","ok":true,"result":{result},"_meta":{{"runtimeId":"{runtime}"}}}}"#
         )
@@ -526,13 +542,13 @@ mod tests {
     }
 
     /// Request id of a request line.
-    fn req_id(req: &[u8]) -> String {
+    pub(crate) fn req_id(req: &[u8]) -> String {
         let s = std::str::from_utf8(req).unwrap();
         s.split('"').nth(3).unwrap().to_string()
     }
 
     /// Serves `replies.len()` connections in order; discovery file says runtime `rt1`, `TOKEN`.
-    fn serve(replies: Vec<Reply>) -> Server {
+    pub(crate) fn serve(replies: Vec<Reply>) -> Server {
         let dir = discovery::tests::scratch("cl");
         let requests = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&requests);
@@ -598,19 +614,19 @@ mod tests {
         }
     }
 
-    fn reply(f: impl FnOnce(&[u8]) -> Vec<u8> + Send + 'static) -> Reply {
+    pub(crate) fn reply(f: impl FnOnce(&[u8]) -> Vec<u8> + Send + 'static) -> Reply {
         Box::new(f)
     }
 
-    fn ok_reply(result: &'static str) -> Reply {
+    pub(crate) fn ok_reply(result: &'static str) -> Reply {
         reply(move |req| ok_line(&req_id(req), "rt1", result))
     }
 
-    fn client(s: &Server) -> Client {
+    pub(crate) fn client(s: &Server) -> Client {
         Client::new(s.dir.clone())
     }
 
-    const T: Duration = Duration::from_secs(5);
+    pub(crate) const T: Duration = Duration::from_secs(5);
 
     /// Neither the token nor its escaped form appears in `Display` or `Debug` (R8.5).
     fn assert_no_token(e: &ReadError) {

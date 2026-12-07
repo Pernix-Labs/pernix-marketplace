@@ -1,4 +1,4 @@
-import type { ComponentType } from "preact";
+import type { ComponentChildren, ComponentType } from "preact";
 import { useState } from "preact/hooks";
 import type { AttachmentView, PostView } from "../api";
 import { display } from "../attach/display";
@@ -10,6 +10,7 @@ import { hhmm } from "../time";
 import { Avatar, LOGOS } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
+import { TermLink } from "../ui/TermLink";
 import { toast } from "../ui/toasts";
 import { authorText } from "./text";
 
@@ -71,9 +72,15 @@ export function Post({
   const name = authorText(a);
   const agent = typeof a === "object" ? a.agent : null;
   const kind = agent ? "agent" : a;
-  let meta = time;
+  let meta: ComponentChildren = time;
   if (a === "system") meta = `${time} · daemon`;
-  else if (agent && !mobile) meta = `${agent.handle} · ${time}`;
+  else if (agent && !mobile)
+    meta = (
+      <>
+        <TermLink handle={agent.handle} />
+        {` · ${time}`}
+      </>
+    );
   return (
     <article
       class={`px-post px-post--${kind}${unread ? " px-post--unread" : ""}`}

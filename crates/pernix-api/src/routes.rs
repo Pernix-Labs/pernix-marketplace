@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
 
 use axum::Router;
@@ -92,6 +92,8 @@ pub struct App {
     pub web: &'static web::Site,
     pub host: Option<Box<str>>,
     pub stop: Notify,
+    /// `terminal.focus` writer (p110 C3); one focus at a time, a click meanwhile is 503.
+    pub focus: Arc<Mutex<pernix_engine::pernix_orca::Focus>>,
 }
 
 /// Open-token issuer shared by the mint route and `Running::issue_open_token`.
@@ -209,6 +211,7 @@ pub const ROUTES: &[RouteSpec] = &[
     r("PUT", "/api/settings/auto-merge", On::Both),
     r("GET", "/api/settings/auto-approve", On::Both),
     r("PUT", "/api/settings/auto-approve", On::Both),
+    r("POST", "/api/terminal/focus", On::Ui),
     r("GET", "/api/project", On::Both),
     r("GET", "/api/project/history", On::Both),
     r("POST", "/api/project/commands", On::Both),
@@ -269,6 +272,7 @@ pub fn router() -> Router<Conn> {
             "/api/settings/auto-approve",
             get(auto_approve_default).put(set_auto_approve_default),
         )
+        .route("/api/terminal/focus", post(focus_terminal))
         .route("/api/project", get(crate::project::view))
         .route("/api/project/history", get(crate::project::history))
         .route("/api/project/commands", post(crate::project::commands))
@@ -1496,6 +1500,37 @@ async fn set_auto_approve_default(
     r
 }
 
+/// Focuses an Orca terminal (p110 C3): UI session only, 204, or 503 `orca` so the web copies.
+async fn focus_terminal(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Ui)?;
+    let req: wire::FocusTerminal = parse(body, JSON_MAX)?;
+    let f = Arc::clone(&c.app.focus);
+    // A focus in flight answers the next click 503 at once: a hung Orca never queues clicks.
+    let r = tokio::task::spawn_blocking(move || match f.try_lock() {
+        Ok(mut g) => Some(g.focus(req.handle.as_str())),
+        Err(TryLockError::Poisoned(p)) => Some(p.into_inner().focus(req.handle.as_str())),
+        Err(TryLockError::WouldBlock) => None,
+    })
+    .await
+    .map_err(|e| {
+        eprintln!("pernixd: terminal focus failed: {e}");
+        ApiError::Unavailable("orca")
+    })?;
+    match r {
+        Some(Ok(())) => Ok(StatusCode::NO_CONTENT.into_response()),
+        Some(Err(kind)) => {
+            eprintln!("pernixd: terminal focus failed: {kind:?}");
+            Err(ApiError::Unavailable("orca"))
+        }
+        None => Err(ApiError::Unavailable("orca")),
+    }
+}
+
 /// Screen 12 Retry push: commit, fetch, merge and push now, single-flight (R6.4).
 async fn repo_sync(
     _g: Gate,
@@ -1626,7 +1661,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 42);
+        assert_eq!(ROUTES.len(), 43);
     }
 
     #[test]

@@ -46,8 +46,9 @@ export function whoText(a: ActorView): string {
 export const dayTime = (ms: number) =>
   `${new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${hhmm(ms)}`;
 
-export const versionText = (c: CharterView) =>
-  `Version ${c.version} · saved by ${whoText(c.by)} · ${dayTime(c.at)}`;
+/** Ends with the handle, so `Who` can link it. */
+export const savedText = (c: CharterView) => `Version ${c.version} · saved by ${whoText(c.by)}`;
+export const versionText = (c: CharterView) => `${savedText(c)} · ${dayTime(c.at)}`;
 
 export function eventText(e: Pick<ProjectEventView, "kind" | "charter">): string {
   switch (e.kind) {

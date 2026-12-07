@@ -1,8 +1,17 @@
 import type { ComponentChildren } from "preact";
-import type { ProjectView } from "../api";
+import type { CharterView, ProjectView } from "../api";
 import { Banner } from "../ui/Banner";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
-import { versionText } from "./text";
+import { Who } from "../ui/Who";
+import { dayTime, savedText } from "./text";
+
+/** C8: a charter version row; its handle is a TermLink. Text equals `versionText`. */
+export const Version = ({ c }: { c: CharterView }) => (
+  <p class="px-proj__meta">
+    <Who a={c.by} text={() => savedText(c)} />
+    {` · ${dayTime(c.at)}`}
+  </p>
+);
 
 export function Charter({
   view,
@@ -32,7 +41,7 @@ export function Charter({
               <ul class="px-proj__rows">
                 {view.conflicts.map((x) => (
                   <li key={x.rev} class="px-proj__conflict">
-                    <p class="px-proj__meta">{versionText(x)}</p>
+                    <Version c={x} />
                     <MarkdownHtml class="px-proj__charter" html={x.html} />
                   </li>
                 ))}
@@ -42,7 +51,7 @@ export function Charter({
           {c ? (
             <>
               <MarkdownHtml class="px-proj__charter" html={c.html} />
-              <p class="px-proj__meta">{versionText(c)}</p>
+              <Version c={c} />
             </>
           ) : (
             <p class="px-proj__meta">No charter yet</p>

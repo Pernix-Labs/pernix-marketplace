@@ -175,6 +175,14 @@ pub struct SetAutoApproveDefault {
     pub on: bool,
 }
 
+/// `POST /api/terminal/focus` (p110 C3): UI-only, 204 or 503 `unavailable` `orca`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FocusTerminal {
+    pub handle: Handle,
+}
+
 /// The Auto Approve default (On = all four docs): `GET /api/settings/auto-approve` and `settings.json` (D7, D8).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

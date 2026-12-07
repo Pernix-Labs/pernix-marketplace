@@ -613,6 +613,7 @@ async fn serve(
         web: p.web,
         host: p.host,
         stop: Notify::new(),
+        focus: Arc::new(Mutex::new(pernix_engine::pernix_orca::Focus::new(&p.orca))),
     });
     let router = routes::router();
 

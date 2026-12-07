@@ -7,7 +7,7 @@ import { Button } from "../ui/Button";
 // Helpers come in as props: importing them here splits a new shared chunk (task 6 precedent).
 export type HistoryText = {
   event(e: ProjectEventView): string;
-  who(a: ActorView): string;
+  Who: ComponentType<{ a: ActorView }>;
   when(ms: number): string;
   Html: ComponentType<{ html: string; class?: string }>;
 };
@@ -96,7 +96,10 @@ export function History({
                     <p class="px-proj__why">{e.context.why}</p>
                   </>
                 )}
-                <p class="px-proj__meta">{`${text.who(e.by)} · ${text.when(e.at)}`}</p>
+                <p class="px-proj__meta">
+                  <text.Who a={e.by} />
+                  {` · ${text.when(e.at)}`}
+                </p>
               </li>
             );
           })}

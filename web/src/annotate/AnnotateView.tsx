@@ -16,6 +16,7 @@ import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { Toast, ToastHost } from "../ui/Toast";
+import { Who } from "../ui/Who";
 import { type Doc, parseDoc, type Unit } from "./blocks";
 import type { EditorProps } from "./NoteEditor";
 import { asks, cardId, editing, Notes, useDeletes } from "./NotesPanel";
@@ -24,7 +25,7 @@ import { drafts, RequestBar } from "./RequestBar";
 import { snap } from "./range";
 import { AddPlus, gutterKey, useSelection } from "./Selection";
 import {
-  addedText,
+  ADDED_BY,
   CLOSE,
   DOWNLOAD,
   EDITOR_FAILED,
@@ -274,7 +275,10 @@ export function AnnotateView(props: PartProps) {
           <header class="px-annotate__file">
             <div class="px-annotate__text">
               <h2 class="px-annotate__name">{a.name}</h2>
-              <p class="px-annotate__detail">{addedText(actorText(a.by), bytes(a.size))}</p>
+              <p class="px-annotate__detail">
+                {ADDED_BY} <Who a={a.by} text={actorText} />
+                {` · ${bytes(a.size)}`}
+              </p>
             </div>
             <Link href={base} class={btn}>
               {CLOSE}
