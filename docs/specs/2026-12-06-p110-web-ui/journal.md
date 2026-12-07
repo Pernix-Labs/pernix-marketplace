@@ -11,3 +11,7 @@ run: run_0eab4b9288dd
 - 2026-12-07T04:54:02Z thread-decision — th_39c705aefa by human "Q1 O1 via socket: daemon sends Orca the terminal-switch request over its socket, no process; Q2 keep Docs in tab bar opening the dialog"
 - 2026-12-07T04:54:16Z note — requirements revision task task_6ab7b4349d1e to fresh A: record RL4 (Q1 O1 via socket, human) and RL5 (Q2 tab bar, foreman)
 - 2026-12-07T04:55:16Z gate — requirements approved (human Q1 via thread th_39c705aefa, foreman rest)
+- 2026-12-07T04:55:23Z note — design task task_fec81403f5ae dispatched to A ctx_b24ccabba3e5 term_39a4a6fc-89ab-47ed-89e2-e5d7367d0746
+- 2026-12-07T05:00:15Z note — design review by C: objections (close logic vs replace px state; drop Override guard; keep / heuristic) -> revision task task_9328a1eab82b
+- 2026-12-07T05:01:16Z gate — ask gate_ed8daad3a8d1 on task_fec81403f5ae (status completed): design approval (after C revision 4bde5ae5)
+- 2026-12-07T05:01:33Z gate — design approve (foreman): run P1, P2, P4 in parallel where files are disjoint, P3 after P2, P5 last

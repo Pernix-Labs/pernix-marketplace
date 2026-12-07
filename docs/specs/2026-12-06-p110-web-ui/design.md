@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-12-07T04:57:59Z
-updatedAt: 2026-12-07T05:00:51Z
-approvedAt: null
+updatedAt: 2026-12-07T05:01:33Z
+approvedAt: 2026-12-07T05:01:33Z
 ---
 
 # Design: P110 web UI requests (links, docs dialog, markdown, notes "+", board height)
