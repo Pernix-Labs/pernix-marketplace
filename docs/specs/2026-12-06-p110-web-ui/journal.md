@@ -134,3 +134,6 @@ run: run_0eab4b9288dd
 - 2026-12-07T12:08:40Z note — FOREMAN resume; P2 merge-main (#95, #101) task task_b9747873d4aa dispatched
 - 2026-12-07T12:29:16Z note — P2 merged main (#95,#101) 2491e87a pushed, gate G green, entry 41572; worktree removed
 - 2026-12-07T13:06:46Z gate — ask gate_57967961cc27 on task_1a5a7108af5d (status completed): PR #97 verdict at 2491e87a, 10/10
+- 2026-12-07T13:07:27Z note — PR #97 (P2) merged 72c0e82d; local p110-p2 deleted; P3 merge-main task task_428f8daa860d dispatched
+- 2026-12-07T13:18:53Z note — P3 merged main 8cc3f3b9 (entry 41737), gate G green, pushed to #99; worktree removed. PR #99 body Size line is stale (41670)
+- 2026-12-07T13:46:14Z gate — ask gate_5bc9df6c2b67 on task_57c25aec0be5: PR #99 P3 verdict at 8cc3f3b9, 10/10
