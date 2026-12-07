@@ -51,7 +51,13 @@ export function DocsTab({ view, set, fresh }: PartProps) {
     if (!href.startsWith("#")) return navigate(href, { replace: true });
     // A native #anchor would push an entry without `from`, so close could not go Back (C11).
     history.replaceState(history.state, "", href);
-    document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
+    let id = href.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {}
+    // Only the dialog: the item page behind it can hold the same id.
+    for (const n of (e.currentTarget as Element).querySelectorAll("[id]"))
+      if (n.id === id) return n.scrollIntoView();
   };
   const dialog = (body: ComponentChildren) => (
     // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: backdrop click mirrors Escape and Close (R4.3).

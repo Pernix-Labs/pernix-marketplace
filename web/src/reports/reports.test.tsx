@@ -25,6 +25,7 @@ vi.mock("../docs/rendered", () => ({
   },
 }));
 const { ReportsTab } = await import("./ReportsTab");
+const { isCasePath } = await import("./RunTable");
 
 const ID = "it_0123456789";
 const CODEX = {
@@ -261,4 +262,18 @@ test("test-cases QA: no phase texts, run rows in case id order (R5.3)", () => {
   expect(h).not.toContain("Phase");
   const ids = [...h.matchAll(/px-runtable__case">(TC\d+)</g)].map((m) => m[1]);
   expect(ids).toEqual(["TC1", "TC2", "TC10"]);
+});
+
+test("a case string is a path only with a / and no whitespace", () => {
+  expect(["docs/a.md", "/w/spec-4.1", "web/e2e/x.spec.ts"].map(isCasePath)).toEqual([
+    true,
+    true,
+    true,
+  ]);
+  expect(["GET /api", "read/write test", "plain", ""].map(isCasePath)).toEqual([
+    false,
+    false,
+    false,
+    false,
+  ]);
 });

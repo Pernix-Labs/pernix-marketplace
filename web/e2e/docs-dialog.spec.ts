@@ -167,6 +167,36 @@ test("an in-doc #anchor adds no entry, so Close still goes Back to the item page
   await expect(page).toHaveURL(ITEM);
 });
 
+test("an in-doc #anchor scrolls only inside the dialog, a malformed % falls back to the raw id", async ({
+  fake,
+  page,
+}) => {
+  fake.setRendered(SPEC, AT.design, {
+    html: '<div data-l="1-1">\n<p><a href="#end">to end</a> <a href="#50%off">to off</a></p>\n</div>\n<div data-l="2-2">\n<h2 id="end">End</h2>\n<h2 id="50%off">Off</h2>\n</div>\n',
+    lines: 2,
+  });
+  const errors: Error[] = [];
+  page.on("pageerror", (e) => errors.push(e));
+  await signIn(page, fake, BASE);
+  await expect(docsDialog(page)).toBeVisible();
+  const hits = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    const twin = document.createElement("h2");
+    twin.id = "end";
+    document.querySelector(".px-item__main")?.prepend(twin);
+    Element.prototype.scrollIntoView = function () {
+      seen.push(`${this.id}:${this.closest(".px-docs-dialog") ? "dialog" : "page"}`);
+    };
+    return seen;
+  });
+  await body(page).getByRole("link", { name: "to end" }).click();
+  await expect(page).toHaveURL(`${BASE}#end`);
+  await body(page).getByRole("link", { name: "to off" }).click();
+  await expect(page).toHaveURL(`${BASE}#50%off`);
+  expect(await hits.evaluate((s) => s)).toEqual(["end:dialog", "50%off:dialog"]);
+  expect(errors).toEqual([]);
+});
+
 test("a tab switch outside the dialog still moves focus to the heading", async ({ fake, page }) => {
   await signIn(page, fake, ITEM);
   await expect(heading(page)).toBeVisible();
