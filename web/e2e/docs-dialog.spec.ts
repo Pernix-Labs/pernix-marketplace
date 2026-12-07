@@ -130,6 +130,52 @@ test("Escape in an Approve confirm closes only the confirm (R4.8)", async ({ fak
   await expect(confirm).toHaveCount(0);
   await expect(docsDialog(page)).toBeVisible();
   await expect(page).toHaveURL(`${BASE}?doc=design`);
+  // The confirm left the modal stack: the dialog answers Escape again.
+  await page.keyboard.press("Escape");
+  await expect(docsDialog(page)).toHaveCount(0);
+  await expect(page).toHaveURL(ITEM);
+});
+
+test("browser Back while the dialog is open shows the item page", async ({ fake, page }) => {
+  await signIn(page, fake, ITEM);
+  await expect(heading(page)).toBeVisible();
+  await tab(page).click();
+  await expect(docsDialog(page)).toBeVisible();
+  await page.goBack();
+  await expect(docsDialog(page)).toHaveCount(0);
+  await expect(page).toHaveURL(ITEM);
+  expect(await inert(page, ".px-item__tabs")).toBe(false);
+});
+
+test("an in-doc #anchor adds no entry, so Close still goes Back to the item page", async ({
+  fake,
+  page,
+}) => {
+  fake.setRendered(SPEC, AT.design, {
+    html: '<div data-l="1-1">\n<p><a href="#end">to end</a></p>\n</div>\n<div data-l="2-2">\n<h2 id="end">End</h2>\n</div>\n',
+    lines: 2,
+  });
+  await signIn(page, fake, ITEM);
+  await expect(heading(page)).toBeVisible();
+  const before = await len(page);
+  await tab(page).click();
+  await body(page).getByRole("link", { name: "to end" }).click();
+  await expect(page).toHaveURL(`${BASE}#end`);
+  expect(await len(page)).toBe(before + 1);
+  await docsDialog(page).getByRole("button", { name: "Close" }).click();
+  await expect(docsDialog(page)).toHaveCount(0);
+  await expect(page).toHaveURL(ITEM);
+});
+
+test("a tab switch outside the dialog still moves focus to the heading", async ({ fake, page }) => {
+  await signIn(page, fake, ITEM);
+  await expect(heading(page)).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Item" })
+    .getByRole("link", { name: /^Threads/ })
+    .click();
+  await expect(page).toHaveURL(`${ITEM}/threads`);
+  await expect(heading(page)).toBeFocused();
 });
 
 test("a spec doc with frontmatter shows no status: text (R3.4 over F2)", async ({ fake, page }) => {

@@ -42,21 +42,28 @@ export function DocsTab({ view, set, fresh }: PartProps) {
   const close = () =>
     history.state?.from === base ? history.back() : navigate(base, { replace: true });
   const swap = (e: MouseEvent) => {
-    const a = (e.target as Element).closest(`a[href^="${base}/docs"]`);
+    const a = (e.target as Element).closest(
+      `a[href="${base}/docs"], a[href^="${base}/docs?"], a[href^="#"]`,
+    );
     if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    navigate(a.getAttribute("href") ?? base, { replace: true });
+    const href = a.getAttribute("href") ?? base;
+    if (!href.startsWith("#")) return navigate(href, { replace: true });
+    // A native #anchor would push an entry without `from`, so close could not go Back (C11).
+    history.replaceState(history.state, "", href);
+    document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
   };
   const dialog = (body: ComponentChildren) => (
     // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: backdrop click mirrors Escape and Close (R4.3).
     <div
+      class="px-docs-dialog"
       onPointerDown={(e) => {
         down.current = e.target;
       }}
       onClickCapture={swap}
       onClick={(e) => {
-        const scrim = e.currentTarget.firstElementChild;
-        if (e.target === scrim && down.current === scrim) close();
+        const t = e.target as Element;
+        if (t.classList.contains("px-scrim") && down.current === t) close();
       }}
     >
       <Overlay size="lg" title={docLabel(doc)} onClose={close}>

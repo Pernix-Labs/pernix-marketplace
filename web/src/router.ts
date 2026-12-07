@@ -32,6 +32,8 @@ const hasWindow = typeof window !== "undefined";
 const url = store(hasWindow ? location.pathname + location.search : "/board");
 let focusNext = false;
 let last = url.get().split("?")[0];
+// The current entry's state, so a guard re-push keeps its `from` (C11).
+let here: object | null = hasWindow ? history.state : null;
 
 function sync(): void {
   const path = canon(location.pathname);
@@ -54,6 +56,7 @@ export function navigate(to: string, opts: { replace?: boolean; force?: boolean 
   if (opts.replace) history.replaceState({ ...history.state, px: true }, "", next + u.hash);
   else
     history.pushState({ px: true, from: location.pathname + location.search }, "", next + u.hash);
+  here = history.state;
   focusNext = true;
   url.set(next);
   scrollTo(0, 0);
@@ -64,11 +67,12 @@ if (hasWindow) {
   addEventListener("popstate", () => {
     // The browser already moved: put the current url back; the guard opens its dialog with the target.
     if (guard && !guard(location.pathname + location.search + location.hash)) {
-      history.pushState({ px: true }, "", url.get());
+      history.pushState({ ...here, px: true }, "", url.get());
       return;
     }
     focusNext = true;
     sync();
+    here = history.state;
   });
 }
 

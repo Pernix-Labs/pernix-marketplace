@@ -214,7 +214,7 @@ test("popstate with a blocking guard pushes the current url back (DS8)", async (
   let pop = () => {};
   const loc = { pathname: `/items/${ID}/edit`, search: "", hash: "", href: "" };
   const h = {
-    state: null,
+    state: { px: true, from: `/items/${ID}` } as object | null,
     pushState: vi.fn(),
     replaceState: vi.fn(),
   };
@@ -230,9 +230,15 @@ test("popstate with a blocking guard pushes the current url back (DS8)", async (
     const g = vi.fn(() => false);
     r.setLeaveGuard(g);
     loc.pathname = "/board";
+    h.state = null;
     pop();
     expect(g).toHaveBeenCalledWith("/board");
-    expect(h.pushState).toHaveBeenCalledWith({ px: true }, "", `/items/${ID}/edit`);
+    // The re-pushed entry keeps the left entry's `from`, so a Docs close still goes Back (C11).
+    expect(h.pushState).toHaveBeenCalledWith(
+      { px: true, from: `/items/${ID}` },
+      "",
+      `/items/${ID}/edit`,
+    );
     r.setLeaveGuard(null);
     pop();
     expect(h.pushState).toHaveBeenCalledTimes(1);

@@ -48,7 +48,7 @@ export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void
     const list = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
     // Footer primary only: a primary inside the body (Docs Approve) must not take focus on open.
     (
-      root.querySelector<HTMLElement>("[class$=__foot] .px-btn--primary:not(:disabled)") ??
+      root.querySelector<HTMLElement>("[class*=__foot] .px-btn--primary:not(:disabled)") ??
       list()[0]
     )?.focus();
 
