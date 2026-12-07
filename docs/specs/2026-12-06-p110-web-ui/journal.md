@@ -91,3 +91,8 @@ run: run_0eab4b9288dd
 - 2026-12-07T07:34:50Z note — 3.2 rework1 done a7b57715 (merged main, entry 41670, DocsTab fragment fixes), gate G green; worktree removed; verify round 2 dispatched
 - 2026-12-07T07:37:00Z verdict — coord 3.2 APPROVE
 - 2026-12-07T07:37:40Z note — 3.2 verify round 2 APPROVE; p110-p3 pushed, PR #99 opened; 5.1 dispatched (ctx_1239c96a2e7f)
+- 2026-12-07T07:55:01Z worker_done — coord 5.1, sha 36eb899e, p110-p5 from main; extra pin bumps + ts export list
+- 2026-12-07T07:55:01Z verify-minted — coord 5.1 round 1, task task_0d1532f2bf59
+- 2026-12-07T07:55:08Z note — 5.1 done 36eb899e on p110-p5 (from main ca334612); worktree removed; verify 5.1 dispatched
+- 2026-12-07T07:59:57Z note — P2 merged main 89db4075 gate G green, pushed to #97; worktree removed
+- 2026-12-07T08:07:41Z gate — ask gate_653b7b41c7c9 on task_5f4854ae1c96 (status completed): PR #96 P1 verdict
