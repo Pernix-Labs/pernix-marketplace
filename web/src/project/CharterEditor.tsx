@@ -1,3 +1,4 @@
+import type { FunctionComponent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CharterView, ProjectCommand, ProjectView } from "../api";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
@@ -66,14 +67,14 @@ export async function attempt(
 export function CharterEditor({
   view,
   mobile,
-  text: { stale: STALE, version: versionText, failed },
+  text: { stale: STALE, Version, failed },
   write,
   reread,
   onClose,
 }: {
   view: ProjectView;
   mobile: boolean;
-  text: { stale: string; version: (c: CharterView) => string; failed: string };
+  text: { stale: string; Version: FunctionComponent<{ c: CharterView }>; failed: string };
   write: Write;
   reread: () => Promise<ProjectView | null>;
   onClose(): void;
@@ -149,7 +150,7 @@ export function CharterEditor({
           </p>
           {view.conflicts.map((c) => (
             <article key={c.rev} class="px-proj__conflict">
-              <p class="px-proj__meta">{versionText(c)}</p>
+              <Version c={c} />
               <MarkdownHtml class="px-proj__charter" html={c.html} />
             </article>
           ))}
@@ -161,7 +162,7 @@ export function CharterEditor({
           <section class="px-proj__current" aria-label="Current version">
             {cur ? (
               <>
-                <p class="px-proj__meta">{versionText(cur)}</p>
+                <Version c={cur} />
                 <MarkdownHtml class="px-proj__charter" html={cur.html} />
               </>
             ) : (

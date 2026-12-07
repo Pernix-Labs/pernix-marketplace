@@ -25,6 +25,7 @@ import { drafts, RequestBar } from "./RequestBar";
 import { snap } from "./range";
 import { gutterKey, SelectionBar, useSelection } from "./Selection";
 import {
+  ADDED_BY,
   CLOSE,
   DOWNLOAD,
   EDITOR_FAILED,
@@ -278,7 +279,7 @@ export function AnnotateView(props: PartProps) {
             <div class="px-annotate__text">
               <h2 class="px-annotate__name">{a.name}</h2>
               <p class="px-annotate__detail">
-                Attachment · added by <Who a={a.by} text={actorText} />
+                {ADDED_BY} <Who a={a.by} text={actorText} />
                 {` · ${bytes(a.size)}`}
               </p>
             </div>

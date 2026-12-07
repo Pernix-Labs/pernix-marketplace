@@ -23,7 +23,7 @@ import { Tabs } from "../ui/Tabs";
 import { toast } from "../ui/toasts";
 import { Who } from "../ui/Who";
 import { history, send } from "./api";
-import { Charter } from "./Charter";
+import { Charter, Version } from "./Charter";
 import { Context } from "./Context";
 import { Rulings } from "./Rulings";
 import {
@@ -35,7 +35,6 @@ import {
   refusal,
   SAVE_FAILED,
   STALE,
-  versionText,
   whoText,
 } from "./text";
 import { type ProjectReadError, useProject } from "./useProject";
@@ -354,7 +353,7 @@ export function ProjectPage() {
             <m.editor.CharterEditor
               view={view}
               mobile={mobile}
-              text={{ stale: STALE, version: versionText, failed: SAVE_FAILED }}
+              text={{ stale: STALE, Version, failed: SAVE_FAILED }}
               write={write}
               reread={pd.reread}
               onClose={close}
