@@ -18,3 +18,32 @@ run: run_0eab4b9288dd
 - 2026-12-07T05:01:44Z note — dag task task_e053f11dfd60 dispatched to fresh A
 - 2026-12-07T05:06:24Z gate — ask gate_b2af8d72022a on task_e053f11dfd60 (status completed): tasks approval (commit 42ec144d, validate-dag OK 11 tasks depth 8)
 - 2026-12-07T05:06:43Z gate — tasks approve (foreman): entry budget raises to measured size pre-approved for these features (log each, no stop, overrides S 'stop and ask' on entry); 2 live workers fine
+- 2026-12-07T05:06:52Z dag-materialized — 11 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_0eab4b9288dd/dag-map.json)
+- 2026-12-07T05:07:18Z note — dispatched 1.1 ctx_ee806789535f (spec-1.1), 2.1 ctx_33947c840ad9 (spec-2.1); pnpm index.db before: mtime 1795970041 size 16187392
+- 2026-12-07T05:20:36Z note — 2.1 asked on entry +11 B (MarkdownHtml css preload path); answered A per foreman pre-approval, 2.2 raises ENTRY_BUDGET. FYI from 2.1: daemon style=text-align on table cells is blocked by CSP style-src-attr in production; markdown.css restores alignment via selectors
+- 2026-12-07T05:21:26Z worker_done — coord 2.1, sha 1e30f087, p110-p2; entry 41477 vs 41468, caps for 2.2
+- 2026-12-07T05:21:28Z verify-minted — coord 2.1 round 1, task task_9d6bb7a7cafa
+- 2026-12-07T05:21:54Z note — 2.1 worktree spec-2.1 removed (orca worktree rm, branch p110-p2 kept at 1e30f087); empty branch avataraps/spec-2.1 (= origin/main 158131ff) deleted; verify 2.1 dispatched
+- 2026-12-07T05:25:17Z verdict — coord 2.1 APPROVE
+- 2026-12-07T05:25:35Z note — 2.1 verify APPROVE (e2e not run by verifier; gate G in 2.2 runs full e2e). Nits for P2 review: markdown.css:174/177 sup and div[id] selectors vs sup.footnote-reference/.footnote-definition; markdown.spec.ts:106 inline code bg check weak. 4.1 dispatched
+- 2026-12-07T05:36:34Z note — 4.1 asked on entry +23 B (PathLink preload map); answered commit, 4.2 raises ENTRY_BUDGET per foreman pre-approval
+- 2026-12-07T05:37:19Z worker_done — coord 4.1, sha 9c86d913, p110-p4; entry 41489, caps for 4.2
+- 2026-12-07T05:37:19Z verify-minted — coord 4.1 round 1, task task_dbc553e206b7
+- 2026-12-07T05:37:29Z note — 4.1 done 9c86d913 on p110-p4; worktree spec-4.1 removed, empty avataraps/spec-4.1 deleted; verify 4.1 dispatched
+- 2026-12-07T05:40:52Z worker_done — coord 1.1, sha cb0c4fe3, p110-p1; entry 41465; 2 route caps for 1.2
+- 2026-12-07T05:40:53Z verify-minted — coord 1.1 round 1, task task_100653cce4f7
+- 2026-12-07T05:41:03Z note — 1.1 done cb0c4fe3 on p110-p1 (entry 41465, within budget); worktree spec-1.1 removed, empty branch deleted; verify 1.1 dispatched
+- 2026-12-07T05:42:24Z verdict — coord 1.1 APPROVE
+- 2026-12-07T05:42:39Z note — 1.1 verify APPROVE (nit: note-plus.spec Tab loop proves reachability, not adjacency); 1.2 dispatched
+- 2026-12-07T05:44:05Z note — 4.1 verify REJECT had one item only: entry +21 B needs a coordinator ruling (verifier: 'then no code change'). Ruling exists (foreman tasks gate: entry raises to measured size pre-approved, logged). Recorded as APPROVE; 4.2 raises ENTRY_BUDGET to measured
+- 2026-12-07T05:44:05Z verdict — coord 4.1 APPROVE
+- 2026-12-07T05:49:33Z worker_done — coord 1.2, sha a2c4c61c, p110-p1 gate G green
+- 2026-12-07T05:49:34Z verify-minted — coord 1.2 round 1, task task_e4c924bfcdfa
+- 2026-12-07T05:49:49Z note — 1.2 done a2c4c61c on p110-p1, gate G green; worktree spec-1.2 removed; verify 1.2 dispatched; independent P1 review started
+- 2026-12-07T05:51:01Z note — P1 independent review: 1 blocking (click-away leaves + visible, R5.4) + non-blocking (stale DOM selection in lineBox, board min-height, focus after add). Rework task task_01b808ccea07 on p110-p1
+- 2026-12-07T05:54:33Z verdict — coord 1.2 APPROVE
+- 2026-12-07T05:54:44Z note — 1.2 verify APPROVE; 2.2 dispatched
+- 2026-12-07T05:56:05Z note — 2.2 asked on ENTRY_BUDGET; answered O1 raise 41468 -> 41477 per foreman pre-approval
+- 2026-12-07T06:01:54Z note — P1 rework done 7a7bc5ef (click-away clears +, lineBox from range, board min-height 240, editor focus; entry 41468->41480 pre-approved); worktree removed; re-review started
+- 2026-12-07T06:02:59Z note — P1 re-review: no blocking; R5.4 gaps (keyboard collapse, touch tap-away) sent to rework task task_5536ba3594c8
+- 2026-12-07T06:15:28Z note — P1 rework 2 done 7a3a91ca; worktree removed; p110-p1 pushed, PR #96 opened; waiting for Build
