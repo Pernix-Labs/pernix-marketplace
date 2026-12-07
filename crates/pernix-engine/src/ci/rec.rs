@@ -196,7 +196,9 @@ impl Recorder {
             let Some(l) = self.logins.iter_mut().find(|l| l.login == p.t.login) else {
                 continue;
             };
-            let t = l.force_at.map_or(now, |f| f.max(now));
+            // A reserved forced read still pending: join its slot, do not reserve another (F10).
+            let slot = l.force_at.map(|f| at(f, -FORCE_GAP)).filter(|s| *s > now);
+            let t = slot.unwrap_or_else(|| l.force_at.map_or(now, |f| f.max(now)));
             let before = l.wait_until.map_or(p.due, |w| w.max(p.due));
             p.due = p.due.min(t);
             if !matches!(l.fail, Some(Fail::RateLimited { .. } | Fail::TokenStall)) {
@@ -204,7 +206,7 @@ impl Recorder {
             }
             let moved = l.wait_until.map_or(p.due, |w| w.max(p.due)) < before;
             // Only a poke that moves a read earlier reserves the next gap (F10).
-            if moved && !forced.iter().any(|(who, _)| *who == l.login) {
+            if moved && slot.is_none() && !forced.iter().any(|(who, _)| *who == l.login) {
                 forced.push((l.login.clone(), t));
             }
         }
@@ -872,6 +874,55 @@ mod tests {
             Some(at(t0, 60 * SEC)),
             "next forced read waits its gap"
         );
+    }
+
+    /// Effective read time of item `n`.
+    fn read_at(r: &Recorder, n: u8) -> Millis {
+        effective(&r.logins, &r.polls[&id(n)])
+    }
+
+    /// Four alpha items, read once at `t0`; then item 1 gets a forced read at `t0`, done.
+    fn four_items_forced_at_t0() -> (Recorder, Millis) {
+        let mut r = Recorder::default();
+        for n in 1..=4 {
+            r.note(id(n), Some(target("alpha")), T0, 0);
+        }
+        let t0 = at(T0, FIRST);
+        cycle(&mut r, t0, Ok(&body(&[&[PASS] as &[_]; 4], None)), MID);
+        r.poke(t0, |i, _| i == id(1));
+        assert_eq!(read_at(&r, 1), t0);
+        cycle(&mut r, t0, Ok(&body(&[&[PASS]], None)), MID);
+        (r, t0)
+    }
+
+    /// F10: pokes for other items of one login inside the gap join one slot.
+    #[test]
+    fn pokes_across_items_join_one_slot() {
+        let (mut r, t0) = four_items_forced_at_t0();
+        for n in 2..=4u8 {
+            let now = at(t0, i64::from(n - 1) * SEC);
+            r.poke(now, |i, _| i == id(n));
+            assert!(
+                read_at(&r, n).0 - now.0 <= FORCE_GAP,
+                "item {n} waits one gap at most"
+            );
+        }
+        for n in 2..=4 {
+            assert_eq!(read_at(&r, n), at(t0, 30 * SEC), "item {n}");
+        }
+    }
+
+    /// F10: a merge-request poke then a repo sync read at one slot.
+    #[test]
+    fn merge_poke_then_sync_one_slot() {
+        let (mut r, t0) = four_items_forced_at_t0();
+        r.poke(at(t0, SEC), |i, _| i == id(3));
+        let now = at(t0, 2 * SEC);
+        r.poke(now, |_, _| true);
+        for n in 1..=4 {
+            assert_eq!(read_at(&r, n), at(t0, 30 * SEC), "item {n}");
+            assert!(read_at(&r, n).0 - now.0 <= FORCE_GAP);
+        }
     }
 
     /// F4: only a good read resets the auth failure count, not an Offline round.
