@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 41511;
+export const ENTRY_BUDGET = 41532;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -39,25 +39,56 @@ export const ROUTE_BUDGET = 53248;
  * P119 P1 task 8 merge of main #82 (confirm.tsx copy, chunk-hash churn, no new imports; coordinator ruling msg_00113c8abbd8, 2026-12-06): entry 41273 -> 41274.
  * P119 P1 merge of main #84 and #86 (P3 merge texts and PR merge card on top of P1 Task/Spike texts; no new imports; foreman ruling msg_8b9808f79e1c, 2026-12-06): entry 41274 -> 41340, /board 41603 -> 41669, /items/:id 64729 -> 64867, /items/:id/threads 70488 -> 70624, /items/:id/threads+compose 75294 -> 75430, /items/:id+stage 69292 -> 69576, /items/:id/docs 67803 -> 67935, /items/:id/reports 67197 -> 67331, /items/:id/attachments/:at 74519 -> 74654, /items/:id/attachments/:at+note 79529 -> 79661, /items/new 65779 -> 65850, /items/:id/edit 65779 -> 65850, /needs-you 47569 -> 47638, /project 54275 -> 54330, /system 52551 -> 52612, /items/:id/assignments 68029 -> 68128.
  * P119 P2 task 12 (Test cases label, doc lists and pips, test-cases rule and pre texts, Task Auto Approve, QA rows by case id; no new imports; foreman ruling msg_8b9808f79e1c, 2026-12-06): entry 41340 -> 41468, /board 41669 -> 41799, /items/:id 64867 -> 65025, /items/:id/threads 70624 -> 70779, /items/:id/threads+compose 75430 -> 75583, /items/:id+stage 69576 -> 69929, /items/:id/docs 67935 -> 68191, /items/:id/reports 67331 -> 67588, /items/:id/attachments/:at 74654 -> 74899, /items/:id/attachments/:at+note 79661 -> 79904, /items/new 65850 -> 66193, /items/:id/edit 65850 -> 66193, /needs-you 47638 -> 47768, /project 54330 -> 54473, /system 52612 -> 52745, /items/:id/assignments 68128 -> 68289.
- * v0.0.8 e2e round 4 (R4-7 pre and failure texts "A passed review round on the current head" in text/pre.ts and text/rules.ts; no new imports): entry 41468 -> 41475, /board 41799 -> 41803, /needs-you 47768 -> 47769, group src/move/dialogs.tsx 4003 -> 4004.
- * PR 95 review rework (F1 `head-required` rule text in text/rules.ts; no new imports, the rest is chunk-hash churn): entry 41475 -> 41511, /board 41803 -> 41842, /items/:id 65061 -> 65110, /items/:id/threads 70816 -> 70866, /items/:id/threads+compose 75620 -> 75672, /items/:id+stage 69996 -> 70044, /items/:id/docs 68257 -> 68304, /items/:id/reports 67645 -> 67693, /items/:id/attachments/:at 74952 -> 74999, /items/:id/attachments/:at+note 79963 -> 80009, /items/new 66197 -> 66257, /items/:id/edit 66197 -> 66257, /needs-you 47769 -> 47812, /project 54473 -> 54514, /system 52748 -> 52791, /items/:id/assignments 68329 -> 68382.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): entry 41468 -> 41489.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /board 41799 -> 41819.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /items/:id 65061 -> 65114.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /items/:id/threads 70816 -> 70866.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /items/:id/threads+compose 75620 -> 75672.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /items/:id+stage 69996 -> 70044.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /items/:id/docs 68257 -> 68300.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /items/:id/reports 67645 -> 68690.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /items/:id/attachments/:at 74952 -> 74996.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /items/:id/attachments/:at+note 79963 -> 80005.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /items/new 66197 -> 66202.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /items/:id/edit 66197 -> 66202.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /needs-you 47768 -> 47786.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /project 54473 -> 55457.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /system 52748 -> 52764.
+ * docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): /items/:id/assignments 68329 -> 69355.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /board 41819 -> 41829.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /items/:id 65114 -> 65131.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /items/:id/threads 70866 -> 70885.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /items/:id/threads+compose 75672 -> 75690.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /items/:id+stage 70044 -> 70060.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /items/:id/docs 68300 -> 68327.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /items/:id/reports 68690 -> 68788.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /items/:id/attachments/:at 74996 -> 75020.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /items/:id/attachments/:at+note 80005 -> 80027.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /items/new 66202 -> 66222.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /items/:id/edit 66202 -> 66222.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /needs-you 47786 -> 47798.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /project 55457 -> 55522.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /system 52764 -> 52775.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): /items/:id/assignments 69355 -> 69440.
+ * docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): entry 41489 -> 41499.
+ * PR 95 (v0.0.8 e2e round 4 R4-7 review-on-head pre and failure texts, review rework F1 `head-required` rule text; no new imports, the rest is chunk-hash churn; measured on the tree merged with main #98): entry 41499 -> 41532, /board 41829 -> 41861, /items/:id 65131 -> 65146, /items/:id/threads 70885 -> 70901, /items/:id/threads+compose 75690 -> 75704, /items/:id+stage 70060 -> 70071, /items/:id/docs 68327 -> 68338, /items/:id/reports 68788 -> 68792, /items/:id/attachments/:at 75020 -> 75034, /items/:id/attachments/:at+note 80027 -> 80041, /items/new 66222 -> 66263, /items/:id/edit 66222 -> 66263, /needs-you 47798 -> 47830, /project 55522 -> 55553, /system 52775 -> 52805, /items/:id/assignments 69440 -> 69450.
  */
 export const ROUTE_CAPS = {
-  "/board": 41842,
-  "/items/:id": 65110,
-  "/items/new": 66257,
-  "/items/:id/edit": 66257,
-  "/items/:id/threads": 70866,
-  "/items/:id/threads+compose": 75672,
-  "/items/:id+stage": 70044,
-  "/items/:id/docs": 68304,
-  "/items/:id/reports": 67693,
-  "/items/:id/attachments/:at": 74999,
-  "/items/:id/attachments/:at+note": 80009,
-  "/needs-you": 47812,
-  "/project": 54514,
-  "/system": 52791,
-  "/items/:id/assignments": 68382,
+  "/board": 41861,
+  "/items/:id": 65146,
+  "/items/new": 66263,
+  "/items/:id/edit": 66263,
+  "/items/:id/threads": 70901,
+  "/items/:id/threads+compose": 75704,
+  "/items/:id+stage": 70071,
+  "/items/:id/docs": 68338,
+  "/items/:id/reports": 68792,
+  "/items/:id/attachments/:at": 75034,
+  "/items/:id/attachments/:at+note": 80041,
+  "/needs-you": 47830,
+  "/project": 55553,
+  "/system": 52805,
+  "/items/:id/assignments": 69450,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -78,15 +109,23 @@ export const ROUTE_CAPS = {
 // P119 P1 task 8 merge of main #81 (chunk-hash churn, no new imports; coordinator ruling msg_da9c5c6f73eb O1, 2026-12-06): FormPage.tsx 24494 -> 24506, AttachmentsCard.tsx 3446 -> 3448, NeedsPage.tsx 6290 -> 6296.
 // P119 P1 merge of main #84 and #86 (foreman ruling msg_8b9808f79e1c, 2026-12-06): FormPage.tsx 24506 -> 24510, ItemPage.tsx 20308 -> 20378, NeedsPage.tsx 6296 -> 6298.
 export const CAPS = {
+  // docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): item/ItemPage.tsx 20467 -> 20475.
+  // docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): item/changes.tsx 2075 -> 2148.
+  // docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): project/ProjectPage.tsx 13968 -> 14023.
+  // docs/specs/2026-12-06-p110-web-ui P4 review rework (copy live region, stale-result guard, tip clamp, case-path rule): assign/AssignTab.tsx 11847 -> 11914.
+  // docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): item/ItemPage.tsx 20437 -> 20467.
+  // docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): item/changes.tsx 1228 -> 2075.
+  // docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): project/ProjectPage.tsx 13005 -> 13968.
+  // docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): assign/AssignTab.tsx 10895 -> 11847.
   // P119 P2 task 12 (foreman ruling msg_8b9808f79e1c, no new imports): FormPage.tsx 24510 -> 24725, ItemPage.tsx 20378 -> 20400, MoveTo.tsx 6533 -> 6631, dialogs.tsx 3901 -> 3995, AttachmentsCard.tsx 3448 -> 3453, stages.tsx 4718 -> 4904, approvals.tsx 3284 -> 3298, NeedsPage.tsx 6298 -> 6300, ProjectPage.tsx 13004 -> 13005.
   // P119 P2 task 14 (foreman ruling msg_8b9808f79e1c, no new imports; Docs tab and test cases hidden on a Task without QA, unknown-default form fix, Approvals trigger wraps at 320 px): ItemPage.tsx 20400 -> 20432, MoveTo.tsx 6631 -> 6635, dialogs.tsx 3995 -> 3998, stages.tsx 4904 -> 4922, approvals.tsx 3298 -> 3299; routes /items/:id 65025 -> 65045, /items/:id/threads 70779 -> 70799, /items/:id/threads+compose 75583 -> 75603, /items/:id+stage 69929 -> 69967, /items/:id/docs 68191 -> 68229, /items/:id/reports 67588 -> 67617, /items/:id/attachments/:at 74899 -> 74936, /items/:id/attachments/:at+note 79904 -> 79945, /items/:id/assignments 68289 -> 68316.
   // P119 P2 independent-review fixes (foreman ruling msg_8b9808f79e1c, no new imports; Docs tab with no kinds, legacy QA as rules legacy_qa, chunk-hash churn): FormPage.tsx 24725 -> 24731, ItemPage.tsx 20432 -> 20437, MoveTo.tsx 6635 -> 6640, move/dialogs.tsx 3998 -> 4003, AttachmentsCard.tsx 3453 -> 3454, stages.tsx 4922 -> 4935, approvals.tsx 3299 -> 3303, project/dialogs.tsx 3511 -> 3512; routes /items/:id 65045 -> 65061, /items/:id/threads 70799 -> 70816, /items/:id/threads+compose 75603 -> 75620, /items/:id+stage 69967 -> 69996, /items/:id/docs 68229 -> 68257, /items/:id/reports 67617 -> 67645, /items/:id/attachments/:at 74936 -> 74952, /items/:id/attachments/:at+note 79945 -> 79963, /items/new 66193 -> 66197, /items/:id/edit 66193 -> 66197, /system 52745 -> 52748, /items/:id/assignments 68316 -> 68329.
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
-  // PR 95 review rework (F1 `head-required` rule text, chunk-hash churn): form/FormPage.tsx 24731 -> 24746, item/ItemPage.tsx 20437 -> 20443, move/MoveTo.tsx 6640 -> 6654, move/dialogs.tsx 4004 -> 4017, needs/NeedsPage.tsx 6300 -> 6301.
-  "src/form/FormPage.tsx": 24746,
-  "src/item/ItemPage.tsx": 20443,
-  "src/move/MoveTo.tsx": 6654,
-  "src/move/dialogs.tsx": 4017,
+  // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #98): move/MoveTo.tsx 6640 -> 6645, move/dialogs.tsx 4003 -> 4011.
+  "src/form/FormPage.tsx": 24731,
+  "src/item/ItemPage.tsx": 20475,
+  "src/move/MoveTo.tsx": 6645,
+  "src/move/dialogs.tsx": 4011,
   "src/threads/ThreadsTab.tsx": 11853,
   "src/threads/Composer.tsx": 7712,
   "src/attach/AttachmentsCard.tsx": 3454,
@@ -100,14 +139,14 @@ export const CAPS = {
   "src/item/confirm.tsx": 5009,
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
-  "src/item/changes.tsx": 1228,
-  "src/needs/NeedsPage.tsx": 6301,
-  "src/project/ProjectPage.tsx": 13005,
+  "src/item/changes.tsx": 2148,
+  "src/needs/NeedsPage.tsx": 6300,
+  "src/project/ProjectPage.tsx": 14023,
   "src/project/CharterEditor.tsx": 5215,
   "src/project/dialogs.tsx": 3512,
   "src/project/History.tsx": 891,
   "src/system/SystemPage.tsx": 11284,
-  "src/assign/AssignTab.tsx": 10895,
+  "src/assign/AssignTab.tsx": 11914,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
