@@ -90,6 +90,7 @@ const errors = variants<RuleError>()(
   "quote-required",
   "quote-not-allowed",
   "line-count-required",
+  "head-required",
   "unknown-case",
   "case-passed",
   { "spec-only": { action: "submit-doc" } },

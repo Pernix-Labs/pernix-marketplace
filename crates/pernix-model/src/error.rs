@@ -156,6 +156,8 @@ pub enum RuleError {
     DocNotAllowed {
         doc: DocKind,
     },
+    /// A review verdict without the head it was recorded for (R4-7).
+    HeadRequired,
 }
 
 impl From<TextError> for RuleError {
@@ -280,6 +282,7 @@ impl fmt::Display for RuleError {
                 f.write_str("this item has no test cases (QA skipped or not needed)")
             }
             Self::DocNotAllowed { doc } => write!(f, "{doc:?} does not apply to this item type"),
+            Self::HeadRequired => f.write_str("a review verdict needs the head it reviewed"),
         }
     }
 }

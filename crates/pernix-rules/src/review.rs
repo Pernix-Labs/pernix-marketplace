@@ -41,8 +41,9 @@ pub fn check<B: Board>(
         return Err(RuleError::ReportExists { round: round.n });
     }
     // R4-7: the verdict is for the head the reviewer read; a push since moved the round on.
-    if *head != round.to {
-        return Err(RuleError::StaleHead { head: *head });
+    let head = head.ok_or(RuleError::HeadRequired)?;
+    if head != round.to {
+        return Err(RuleError::StaleHead { head });
     }
     // R5.2: a reviewer that pushed the round's head reviews its own code.
     let own = item

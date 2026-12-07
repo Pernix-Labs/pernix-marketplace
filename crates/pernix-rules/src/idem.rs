@@ -539,9 +539,12 @@ impl Fingerprint for CommandKind {
                 head,
                 findings,
             } => {
-                h.tag(29).put(report).put(verdict).put(head);
+                h.tag(29).put(report).put(verdict);
                 put_added(h, findings.is_some(), |h| {
                     h.put(findings);
+                });
+                put_added(h, head.is_some(), |h| {
+                    h.put(head);
                 });
                 h
             }

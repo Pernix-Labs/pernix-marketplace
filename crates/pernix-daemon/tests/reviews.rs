@@ -29,10 +29,10 @@ async fn in_review(d: &Daemon, session: &str) -> String {
     id
 }
 
-async fn record(d: &Daemon, id: &str, findings: Option<u16>) -> Value {
+async fn record(d: &Daemon, id: &str, head: &str, findings: Option<u16>) -> Value {
     let b = agent(d, B);
     let rep = md(&b, id, "review.md", "report\n").await;
-    let mut body = json!({"kind": "record-review", "report": rep, "verdict": "changes-requested", "head": "01".repeat(20)});
+    let mut body = json!({"kind": "record-review", "report": rep, "verdict": "changes-requested", "head": head});
     if let Some(n) = findings {
         body["findings"] = json!(n);
     }
@@ -57,7 +57,7 @@ async fn record_review_findings_served() {
         let e = err(&cmd(&b, &id, &format!("b{i}"), &body).await, 400);
         assert_eq!(e["detail"]["bad-request"]["field"], "body", "{e}");
     }
-    let v = record(&d, &id, Some(3)).await;
+    let v = record(&d, &id, &"01".repeat(20), Some(3)).await;
     assert_eq!(v["itemView"]["review"]["rounds"][0]["findings"], 3, "{v}");
     let h = human(&d, &session);
     assert_eq!(item(&h, &id).await["review"]["rounds"][0]["findings"], 3);
@@ -75,7 +75,7 @@ async fn record_review_findings_served() {
 async fn findings_null_without_count_or_old_round() {
     let (mut d, main, session) = start("rv-null");
     let id = in_review(&d, &session).await;
-    let v = record(&d, &id, None).await;
+    let v = record(&d, &id, &"01".repeat(20), None).await;
     let round = &v["itemView"]["review"]["rounds"][0];
     assert_eq!(round.get("findings"), Some(&Value::Null), "{v}");
     let file = reviews_file(&main, &id);
@@ -143,7 +143,7 @@ async fn rebased_round_starts_at_merge_base() {
     for (i, (c, body)) in steps.iter().enumerate() {
         ok(&cmd(c, &id, &format!("s{i}"), body).await);
     }
-    record(&d, &id, None).await;
+    record(&d, &id, &a, None).await;
     let rv = agent(&d, B);
     ok(&cmd(&rv, &id, "back", &mv("in-progress")).await);
     ok(&cmd(&impl_, &id, "p2", &json!({"kind": "record-push", "sha": b})).await);

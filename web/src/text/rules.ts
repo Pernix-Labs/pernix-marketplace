@@ -325,6 +325,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return "A quote is not allowed here.";
       case "line-count-required":
         return "Needs the file's line count.";
+      case "head-required":
+        return "Name the head you reviewed.";
       case "unknown-case":
         return "That QA case doesn't exist.";
       case "case-passed":

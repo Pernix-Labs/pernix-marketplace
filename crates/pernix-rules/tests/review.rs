@@ -49,7 +49,7 @@ fn review_on(verdict: Verdict, head: GitSha) -> CommandKind {
     CommandKind::RecordReview {
         report: file(),
         verdict,
-        head,
+        head: Some(head),
         findings: None,
     }
 }
@@ -212,7 +212,7 @@ fn markdown_report_needs_line_count() {
     let kind = CommandKind::RecordReview {
         report,
         verdict: Verdict::Pass,
-        head: sha(2),
+        head: Some(sha(2)),
         findings: None,
     };
     assert_eq!(
@@ -227,7 +227,7 @@ fn record_review_findings_in_fingerprint() {
     let counted = |findings| CommandKind::RecordReview {
         report: file(),
         verdict: Verdict::ChangesRequested,
-        head: sha(2),
+        head: Some(sha(2)),
         findings,
     };
     let mut it = open_round();
@@ -249,7 +249,8 @@ fn record_review_findings_in_fingerprint() {
     h.tag(29)
         .put(&file())
         .put(&Verdict::ChangesRequested)
-        .put(&sha(2));
+        .tag(1)
+        .put(&Some(sha(2)));
     assert_eq!(pernix_rules::fingerprint(&counted(None)), h.finish());
 }
 
@@ -298,7 +299,15 @@ fn verdict_on_an_older_head_is_refused() {
         run(&mut it, 2, review(Verdict::Pass), &rv(), &b).unwrap_err(),
         RuleError::StaleHead { head: sha(2) }
     );
-    run(&mut it, 3, review_on(Verdict::Pass, sha(3)), &rv(), &b).unwrap();
+    let mut none = review_on(Verdict::Pass, sha(3));
+    if let CommandKind::RecordReview { head, .. } = &mut none {
+        *head = None;
+    }
+    assert_eq!(
+        run(&mut it, 3, none, &rv(), &b).unwrap_err(),
+        RuleError::HeadRequired
+    );
+    run(&mut it, 4, review_on(Verdict::Pass, sha(3)), &rv(), &b).unwrap();
 }
 
 /// R5.2: the round 1 reviewer (RV) pushes in Code Review, which opens round 2 on its own

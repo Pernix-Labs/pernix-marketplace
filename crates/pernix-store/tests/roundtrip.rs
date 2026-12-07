@@ -1314,7 +1314,7 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
         29 => C::RecordReview {
             report: new_att(p),
             verdict: [Verdict::Pass, Verdict::ChangesRequested][usize::from(q % 2)],
-            head: rsha(p % 4),
+            head: Some(rsha(p % 4)),
             findings: None,
         },
         30 => C::UploadDoc {
