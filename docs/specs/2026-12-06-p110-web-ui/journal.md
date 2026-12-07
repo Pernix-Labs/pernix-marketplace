@@ -141,3 +141,6 @@ run: run_0eab4b9288dd
 - 2026-12-07T14:01:25Z note — C paused: usage limit reached. Live: final P5 worker ctx_c9a72820baf1 (task task_ea21882c1d6b, worktree spec-p5-final). Left: dispose it, independent review, push p110-p5, open P5 PR, verdict; then tasks.md completedAt, spec-docs PR, worker_done
 - 2026-12-07T14:21:28Z note — final P5 done 13abf1ba (merged main, review fixes; embed job not run locally, CI embed covers it); worktree removed; re-review started
 - 2026-12-07T14:22:26Z note — P5 re-review: no blocking (notes: busy-test 1500/1000 ms margin, Who fallback may duplicate a mid-string handle, many tab stops for tables in annotate); p110-p5 pushed, PR #103 opened
+- 2026-12-07T15:00:01Z note — PR #103 run 47841102785: web (macos) failed P1 e2e board-height.spec.ts:81 'No items match' heading not visible in 5 s (17.3 min run; passes on ubuntu/windows); embed+cargo macos cancelled (runner peer CANCEL). Asked foreman to rerun
+- 2026-12-07T15:00:19Z note — foreman reran failed+cancelled jobs of run 47841102785; if board-height.spec.ts:81 fails again -> deflake fix
+- 2026-12-07T15:29:08Z gate — ask gate_8e4a1d4666b7 on task_eb4e7c3ab365: PR #103 P5 verdict, 10/10 at 13abf1ba (attempt 2)
