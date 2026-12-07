@@ -1,6 +1,6 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useState } from "preact/hooks";
-import { Button } from "../ui/Button";
+import { IconButton } from "../ui/IconButton";
 import type { Doc, Unit } from "./blocks";
 import { extend, type Range, snap } from "./range";
 import { ADD_NOTE, linesText } from "./text";
@@ -75,23 +75,59 @@ export function useSelection(d: Doc, doc: RefObject<HTMLElement | null>, on: boo
   return [on ? range : null, setRange] as const;
 }
 
-export function SelectionBar(p: {
-  range: Range;
+// Last line box of the selection: the DOM selection inside the doc, else the `range.end` unit (gutter keyboard path).
+function lineBox(root: HTMLElement, units: readonly Unit[], end: number): DOMRect | undefined {
+  const s = getSelection();
+  const r = s && !s.isCollapsed && s.rangeCount ? s.getRangeAt(0) : null;
+  if (r && root.contains(r.commonAncestorContainer)) {
+    const rs = r.getClientRects();
+    if (rs.length) return rs[rs.length - 1];
+  }
+  const i = units.findIndex((u) => u.to >= end);
+  const el =
+    [...root.querySelectorAll(`.px-annotate__block [data-row="${i}"]`)].at(-1) ??
+    root.querySelector(`[data-row="${i}"] + .px-annotate__block`);
+  const rs = el?.getClientRects();
+  return rs?.length ? rs[rs.length - 1] : undefined;
+}
+
+export function AddPlus(p: {
+  range: Range | null;
+  units: readonly Unit[];
+  docRef: RefObject<HTMLElement | null>;
   mobile: boolean;
   onAdd: () => void;
   prefetch: () => void;
 }) {
-  useEffect(p.prefetch, []);
+  const [top, setTop] = useState<string>();
+  const on = !!p.range;
+  useEffect(() => {
+    if (on) p.prefetch();
+  }, [on]);
   useLayoutEffect(() => {
+    const root = p.docRef.current;
+    const end = p.range?.end;
+    if (end === undefined || !root) return;
+    const place = () => {
+      const b = lineBox(root, p.units, end);
+      if (b) setTop(`${b.top + b.height / 2 - root.getBoundingClientRect().top}px`);
+    };
+    place();
     requestAnimationFrame(() => setTimeout(() => performance.mark("pernix:selection-bar"), 0));
-  }, []);
-  const text = linesText(p.range.start, p.range.end);
+    const ro = new ResizeObserver(place);
+    ro.observe(root);
+    return () => ro.disconnect();
+  }, [p.range]);
+  if (!p.range) return null;
   return (
-    <div class={`px-selbar${p.mobile ? " px-selbar--dock" : ""}`}>
-      <span class="px-selbar__text">{text}</span>
-      <Button variant="primary" size={p.mobile ? "touch" : "sm"} onClick={p.onAdd}>
-        {ADD_NOTE}
-      </Button>
-    </div>
+    <IconButton
+      icon="plus"
+      variant="ghost"
+      size={p.mobile ? "touch" : "sm"}
+      label={`${ADD_NOTE} on ${linesText(p.range.start, p.range.end).toLowerCase()}`}
+      class="px-addplus"
+      style={{ top }}
+      onClick={p.onAdd}
+    />
   );
 }

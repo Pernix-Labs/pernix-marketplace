@@ -37,7 +37,7 @@ const cards = (page: Page) => page.locator(".px-note");
 const card = (page: Page, n: number) =>
   cards(page).filter({ has: page.locator(".px-note__num", { hasText: new RegExp(`^${n}$`) }) });
 const count = (page: Page) => page.locator(".px-notes__count");
-const selbar = (page: Page) => page.locator(".px-selbar");
+const plus = (page: Page) => page.getByRole("button", { name: /^Add note on / });
 const reqbar = (page: Page) => page.locator(".px-reqbar");
 const requestBtn = (page: Page) =>
   reqbar(page).getByRole("button", { name: /^(Request changes|Sending…)$/ });
@@ -51,7 +51,7 @@ const canvas = (page: Page) =>
 
 async function addNote(page: Page, text: string) {
   await line(page, 3).click();
-  await selbar(page).getByRole("button", { name: "Add note" }).click();
+  await plus(page).click();
   await editor(page).fill(text);
 }
 
@@ -61,7 +61,7 @@ test.describe("14 states", () => {
     await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
     await expect(cards(page)).toHaveCount(0);
     await expect(reqbar(page)).toHaveCount(0);
-    await expect(selbar(page)).toHaveCount(0);
+    await expect(plus(page)).toHaveCount(0);
   });
 
   test("Selecting a passage: gutter, Shift+Arrow extend, Escape clears", async ({
@@ -71,17 +71,17 @@ test.describe("14 states", () => {
     await open(page, fake);
     await line(page, 3).click();
     await expect(line(page, 3)).toHaveAttribute("aria-pressed", "true");
-    await expect(selbar(page)).toContainText("Line 3");
-    await expect(selbar(page).getByRole("button", { name: "Add note" })).toBeVisible();
+    await expect(plus(page)).toHaveAccessibleName(`Add note on line 3`);
+    await expect(plus(page)).toBeVisible();
     await line(page, 3).press("Shift+ArrowDown");
-    await expect(selbar(page)).toContainText("Lines 3–4");
+    await expect(plus(page)).toHaveAccessibleName(`Add note on lines 3–4`);
     await line(page, 3).press("Shift+ArrowDown");
-    await expect(selbar(page)).toContainText("Lines 3–8");
+    await expect(plus(page)).toHaveAccessibleName(`Add note on lines 3–8`);
     await expect(gutter(page, 6, 8)).toHaveAttribute("aria-pressed", "true");
-    if (info.project.name === "mobile") await expect(selbar(page)).toHaveClass(/px-selbar--dock/);
-    else await expect(selbar(page)).not.toHaveClass(/px-selbar--dock/);
+    const size = info.project.name === "mobile" ? 44 : 24;
+    expect(await plus(page).boundingBox()).toMatchObject({ width: size, height: size });
     await page.keyboard.press("Escape");
-    await expect(selbar(page)).toHaveCount(0);
+    await expect(plus(page)).toHaveCount(0);
     await expect(line(page, 3)).toHaveAttribute("aria-pressed", "false");
 
     if (info.project.name === "mobile") return;
@@ -92,7 +92,7 @@ test.describe("14 states", () => {
     await page.mouse.down();
     await page.mouse.move(to.x + 20, to.y + to.height - 6, { steps: 5 });
     await page.mouse.up();
-    await expect(selbar(page)).toContainText("Lines 3–8");
+    await expect(plus(page)).toHaveAccessibleName(`Add note on lines 3–8`);
   });
 
   test("Adding a note: add-note with target and lines, card numbered", async ({ page, fake }) => {
@@ -205,7 +205,7 @@ test.describe("14 states", () => {
     await expect(reqbar(page)).toHaveCount(0);
     await expect(line(page, 3)).toBeDisabled();
     await rows(page).nth(1).locator(".px-annotate__block").click();
-    await expect(selbar(page)).toHaveCount(0);
+    await expect(plus(page)).toHaveCount(0);
     expect(fake.commands()).toEqual([]);
   });
 
@@ -264,10 +264,10 @@ test.describe("per-source-line gutter (R6)", () => {
       await new Promise((r) => setTimeout(r, 50));
       li.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
     });
-    await expect(selbar(page)).toContainText("Line 25");
+    await expect(plus(page)).toHaveAccessibleName(`Add note on line 25`);
     await expect(line(page, 25)).toHaveAttribute("aria-pressed", "true");
     await expect(qb).toHaveAttribute("data-on", "");
-    await selbar(page).getByRole("button", { name: "Add note" }).click();
+    await plus(page).click();
     await editor(page).fill("Only qb");
     await save(page).click();
     await expect(cards(page).filter({ hasText: "Only qb" })).toBeVisible();
@@ -309,7 +309,7 @@ test.describe("per-source-line gutter (R6)", () => {
     const served = BREAKS.codeSpan.html.replace(/^<div data-l="[^"]*">|<\/div>\n$/g, "");
     expect(await page.locator(".px-annotate__block").evaluate((e) => e.innerHTML)).toBe(served);
     await gutter(page, 1, 2).click();
-    await expect(selbar(page)).toContainText("Lines 1–2");
+    await expect(plus(page)).toHaveAccessibleName(`Add note on lines 1–2`);
   });
 });
 
@@ -334,7 +334,7 @@ test.describe("lazy gutter: buttons only near the viewport (B14 ruling)", () => 
     await line(page, 1).focus();
     await page.keyboard.press("Enter");
     for (let i = 0; i < 299; i++) await page.keyboard.press("Shift+ArrowDown");
-    await expect(selbar(page)).toContainText(`Lines 1–${LAST}`);
+    await expect(plus(page)).toHaveAccessibleName(`Add note on lines 1–${LAST}`);
     await expect(line(page, LAST)).toBeInViewport();
     await expect(line(page, LAST)).toHaveAttribute("aria-pressed", "true");
     await expect(line(page, 1)).toBeFocused();
@@ -387,7 +387,7 @@ test.describe("lazy gutter: buttons only near the viewport (B14 ruling)", () => 
       await new Promise((r) => setTimeout(r, 50));
       b.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
     });
-    await expect(selbar(page)).toContainText(`Line ${LAST}`);
+    await expect(plus(page)).toHaveAccessibleName(`Add note on line ${LAST}`);
     await expect(line(page, LAST)).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -508,12 +508,12 @@ test.describe("attachment change", () => {
     await open(page, fake);
     await expect(cards(page)).toHaveCount(2);
     await line(page, 3).click();
-    await expect(selbar(page)).toBeVisible();
+    await expect(plus(page)).toBeVisible();
     await go(page, TASKS);
     await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
     await expect(cards(page)).toHaveCount(0);
     await expect(reqbar(page)).toHaveCount(0);
-    await expect(selbar(page)).toHaveCount(0);
+    await expect(plus(page)).toHaveCount(0);
     await page.goBack();
     await expect(page).toHaveURL(DESIGN);
     await expect(cards(page)).toHaveCount(2);
