@@ -12,6 +12,9 @@
   font: var(--type-heading-14);
   overflow-wrap: anywhere;
 }
+.px-changes__path h3 .px-link {
+  font: inherit;
+}
 .px-changes__meta {
   margin: 0;
   font: var(--type-caption-12);
