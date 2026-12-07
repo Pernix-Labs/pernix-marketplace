@@ -1412,6 +1412,85 @@ fn persistent_auth_failure_flags_until_good_read() {
     assert_eq!(flag(&core), None, "a good read clears it");
 }
 
+/// F1: the ci-auth flag is per login: an item of the login not in the failing rounds (B, slow
+/// cadence) is flagged too, and cleared by a good round that reads only A.
+#[test]
+fn ci_auth_flag_reaches_every_item_of_the_login() {
+    let w = World::new();
+    let (mut core, a) = w.pr(Some("github.com/o/r"));
+    let b = create(&mut core, "c2");
+    let who = Actor::Agent(AgentActor {
+        handle: text::parse_handle("term_b1").unwrap(),
+        agent: text::parse_agent_name("claude").unwrap(),
+        model: Some(text::parse_model_name("opus-5").unwrap()),
+        foreman: false,
+    });
+    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/b1",
+        "actor": {"handle": "term_b1", "agent": "claude", "model": "opus-5", "foreman": false}}}});
+    let steps = [
+        (
+            &Actor::Human,
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
+        ),
+        (
+            &Actor::Human,
+            json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"}),
+        ),
+        (&Actor::Human, mv("planned", None)),
+        (&Actor::Human, start),
+        (&who, json!({"kind": "record-branch", "branch": "feat/b"})),
+        (&who, json!({"kind": "record-push", "sha": HEAD_B})),
+        (&who, mv("pr", Some(8))),
+    ];
+    for (n, (by, kind)) in steps.into_iter().enumerate() {
+        try_cmd(&mut core, b, &format!("b{n}"), by, kind).unwrap_or_else(|e| panic!("b{n}: {e}"));
+    }
+    // One round: A's checks run (fast cadence), B's passed (slow); returns the round's items.
+    let round = |core: &mut Core, fail: Option<Fail>| {
+        let due = core.ci_due().expect("a round is due");
+        w.set(Millis(due.0.max(w.now().0)));
+        let now = w.now();
+        let job = core.ci_job(now).expect("ci job");
+        let ids: Vec<_> = job.round.asks.iter().map(|q| q.id).collect();
+        let reply = match fail {
+            Some(f) => Err(f),
+            None => {
+                let mut data = serde_json::Map::new();
+                for (i, &id) in ids.iter().enumerate() {
+                    let (head, job) = if id == a { (HEAD, RUN) } else { (HEAD_B, PASS) };
+                    let one: Value = serde_json::from_slice(&body(head, &[job])).unwrap();
+                    data.insert(format!("i{i}"), one["data"]["i0"].clone());
+                }
+                Ok(serde_json::to_vec(&json!({ "data": data })).unwrap())
+            }
+        };
+        w.gh.push("alpha", reply);
+        core.fold_ci(job.run(&AtomicBool::new(false)), now);
+        ids
+    };
+    let mut seen = Vec::new();
+    while !(seen.contains(&a) && seen.contains(&b)) {
+        seen.extend(round(&mut core, None));
+    }
+    let flagged = |core: &Core, id| {
+        core.derived(id)
+            .unwrap()
+            .flags
+            .iter()
+            .any(|f| f.reason == FlagReason::CiAuth)
+    };
+    for _ in 0..3 {
+        assert_eq!(round(&mut core, Some(Fail::Auth)), [a], "only A due");
+    }
+    assert!(
+        flagged(&core, a) && flagged(&core, b),
+        "both items of the login"
+    );
+    assert_eq!(round(&mut core, None), [a], "good round reads only A");
+    assert!(!flagged(&core, a) && !flagged(&core, b), "cleared on both");
+}
+
 /// R5-3: a merge GitHub refuses for conflicts records `pr.conflict` and raises `pr-conflict`
 /// at once, without waiting for the next poll.
 #[test]

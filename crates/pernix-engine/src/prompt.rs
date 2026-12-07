@@ -19,11 +19,17 @@ pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
     } else {
         ""
     };
+    // F8: each agent loads skills its own way; only Claude Code has the Skill tool and ~/.claude.
+    let skill = if agent == "claude" {
+        "load the pernix-coordinator skill by name first (Skill tool or /pernix:pernix-coordinator). Never search or read the plugin cache (~/.claude/plugins)."
+    } else {
+        "load the pernix-coordinator skill by name first, through your agent's own skill loading. Never search or read a plugin or skill cache directory."
+    };
     let mut s = match item.ty {
         ItemType::Spec => format!(
             "You are the coordinator (assignee) of Pernix Spec item {id}: {title}\n\
              Read it:   pernix item show {id}\n\
-             Skill:     load the pernix-coordinator skill by name first (Skill tool or /pernix:pernix-coordinator). Never search or read the plugin cache (~/.claude/plugins).\n\
+             Skill:     {skill}\n\
              Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
              Prefix every pernix call with: PERNIX_AGENT={agent} PERNIX_MODEL={model}\n\
              Role: coordinate. Start architects and workers through Orca orchestration, review their work, attach and submit the docs they write (pernix doc upload, pernix doc submit). Never write Requirements, Design or Tasks yourself.\n\
@@ -38,7 +44,7 @@ pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
         ItemType::Task => format!(
             "You are the coordinator (assignee) of Pernix Task item {id}: {title}\n\
              Read it:   pernix item show {id}\n\
-             Skill:     load the pernix-coordinator skill by name first (Skill tool or /pernix:pernix-coordinator). Never search or read the plugin cache (~/.claude/plugins).\n\
+             Skill:     {skill}\n\
              Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
              Prefix every pernix call with: PERNIX_AGENT={agent} PERNIX_MODEL={model}\n\
              Role: coordinate. Doc phases (requirements, design, tasks) are skipped: no architect, no pernix spec materialize. Start one worker through Orca orchestration to do the work on a branch, commit and push, then Code Review and QA agents. Never write code yourself.\n\

@@ -43,6 +43,23 @@ fn spec_start_prompt_is_coordinator() {
     assert_eq!(start_prompt(&item, Some(" \n")), want);
 }
 
+/// F8: the skill line is agent-neutral for agents other than Claude Code.
+#[test]
+fn coordinator_skill_line_per_agent() {
+    for ty in [ItemType::Spec, ItemType::Task] {
+        let mut item = support::fixture(ty, Status::Planned);
+        for name in ["opencode", "agy"] {
+            item.agent = Some(pernix_model::text::parse_agent_name(name).unwrap());
+            let p = start_prompt(&item, None);
+            assert!(p.contains("Skill:     load the pernix-coordinator skill by name first, through your agent's own skill loading. Never search or read a plugin or skill cache directory.\n"), "{name}");
+            assert!(
+                !p.contains(".claude") && !p.contains("Skill tool"),
+                "{name}"
+            );
+        }
+    }
+}
+
 #[test]
 fn spike_prompt_is_assignee_with_report_steps() {
     let mut item = support::fixture(ItemType::Spike, Status::Planned);

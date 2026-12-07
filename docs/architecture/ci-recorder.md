@@ -83,13 +83,13 @@ Per login:
 | Failure | Wait |
 |---|---|
 | Offline, 5xx, timeout, bad output | 1, 2, 4, 8, 16, 30 min (cap), +-10 % jitter. Reset on success. |
-| Auth failure | 1, 2, 4, 8, 16, 30 min (cap), +-10 % jitter. Reset on success. Three in a row (auth or token stall) raise `attention` `ci-auth` on the login's items from the first failure; the next good read clears it. |
+| Auth failure | 1, 2, 4, 8, 16, 30 min (cap), +-10 % jitter. Reset on success. Three in a row (auth or token stall) raise `attention` `ci-auth` on every live item of the login, also those not in the failing rounds, from the first failure; other failures between them do not reset the count; the next good read clears it on every item. |
 | `gh` missing or older than 2.40 | 30 min |
 | Token read stalled (killed at 10 s) | 30 min doubling to 6 h. Reset only by a successful token read. |
 | Rate limited (GraphQL `RATE_LIMITED`) | until GitHub's reset time, at most 1 h |
 | `rateLimit.remaining` under 10 % of limit | cadence x4 until reset |
 
-`pernix repo sync` and an approval refused for CI not green make the polls due now and drop the login's wait, unless GitHub set a rate limit.
+`pernix repo sync` and an approval refused for CI not green make the polls due now and drop the login's wait, unless GitHub set a rate limit or the token read stalled (a locked keychain dialog, RK1). Forced reads of one login are at least 30 s apart.
 
 Time comes from the engine `Clock`. No state is persisted, so a restart re-polls.
 

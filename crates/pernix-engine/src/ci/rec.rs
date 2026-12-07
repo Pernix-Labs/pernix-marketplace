@@ -25,6 +25,8 @@ const AUTH_WAIT: i64 = 30 * MIN;
 /// Auth failures in a row that make it persistent: an attention flag (R5-1).
 const AUTH_PERSIST: u8 = 3;
 const STALL_BASE: i64 = 30 * MIN;
+/// Least time between two forced reads (`poke`) of one login (F5).
+const FORCE_GAP: i64 = 30 * SEC;
 const STALL_CAP: i64 = 360 * MIN;
 const RATE_CAP: i64 = 60 * MIN;
 const SLOW_FACTOR: i64 = 4;
@@ -84,6 +86,8 @@ struct LoginState {
     /// Consecutive `Auth`/`TokenStall` rounds and when the first failed (R5-1).
     auth_fails: u8,
     auth_since: Option<Millis>,
+    /// Earliest next forced read (F5).
+    force_at: Option<Millis>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,6 +150,7 @@ impl Recorder {
                         slow_until: None,
                         auth_fails: 0,
                         auth_since: None,
+                        force_at: None,
                     });
                 }
                 match self.polls.get_mut(&id) {
@@ -178,18 +183,31 @@ impl Recorder {
 
     /// Live polls `pick` selects are due now: an on-demand read (`repo sync`, PF26; an approval
     /// refused for CI not green, R2-12), also while their login backs off (R5-1), except for a
-    /// rate limit GitHub set. Returns how many.
+    /// rate limit GitHub set or a token stall (a locked keychain dialog, RK1). Forced reads of one
+    /// login are `FORCE_GAP` apart (F5). Returns how many.
     pub fn poke(&mut self, now: Millis, pick: impl Fn(ItemId, &Target) -> bool) -> u32 {
         let mut n = 0;
+        let mut forced: Vec<(Box<str>, Millis)> = Vec::new();
         for (id, p) in &mut self.polls {
-            if p.live() && pick(*id, &p.t) {
-                p.due = p.due.min(now);
-                n += 1;
-                if let Some(l) = self.logins.iter_mut().find(|l| l.login == p.t.login)
-                    && !matches!(l.fail, Some(Fail::RateLimited { .. }))
-                {
-                    l.wait_until = None;
-                }
+            if !(p.live() && pick(*id, &p.t)) {
+                continue;
+            }
+            n += 1;
+            let Some(l) = self.logins.iter_mut().find(|l| l.login == p.t.login) else {
+                continue;
+            };
+            let t = l.force_at.map_or(now, |f| f.max(now));
+            p.due = p.due.min(t);
+            if !matches!(l.fail, Some(Fail::RateLimited { .. } | Fail::TokenStall)) {
+                l.wait_until = l.wait_until.map(|w| w.min(t));
+            }
+            if !forced.iter().any(|(who, _)| *who == l.login) {
+                forced.push((l.login.clone(), t));
+            }
+        }
+        for (who, t) in forced {
+            if let Some(l) = self.logins.iter_mut().find(|l| l.login == who) {
+                l.force_at = Some(at(t, FORCE_GAP));
             }
         }
         if n > 0 {
@@ -459,11 +477,10 @@ impl Recorder {
             | Fail::BadOutput
             | Fail::Cancelled => rung,
         };
+        // F4: only a good read resets the count (in `fold`), not an Offline round between.
         if matches!(f, Fail::Auth | Fail::TokenStall) {
             l.auth_since = l.auth_since.or(Some(now));
             l.auth_fails = l.auth_fails.saturating_add(1);
-        } else {
-            (l.auth_fails, l.auth_since) = (0, None);
         }
         l.streak = l.streak.saturating_add(1);
         l.fail = Some(f);
@@ -473,9 +490,24 @@ impl Recorder {
     /// First failure of a persistent auth failure of the login polling `id` (R5-1).
     pub fn auth_since(&self, id: ItemId) -> Option<Millis> {
         let p = self.polls.get(&id).filter(|p| p.live())?;
-        login(&self.logins, &p.t.login)
+        self.login_auth(&p.t.login)
+    }
+
+    /// First failure of a persistent auth failure of `who`.
+    pub fn login_auth(&self, who: &str) -> Option<Millis> {
+        login(&self.logins, who)
             .filter(|l| l.auth_fails >= AUTH_PERSIST)
             .and_then(|l| l.auth_since)
+    }
+
+    /// The live polls of `who`.
+    pub fn live_of(&self, who: &str) -> Vec<ItemId> {
+        let mine = |p: &Poll| p.live() && *p.t.login == *who;
+        self.polls
+            .iter()
+            .filter(|(_, p)| mine(p))
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     /// Status of the eligible items in `slot`; `None` when it has none (R5.2).
@@ -760,6 +792,52 @@ mod tests {
         }
         let s = r.status(0).unwrap();
         assert_eq!(s.state, CiRecState::GhMissing);
+    }
+
+    /// F2: sync never clears a token stall (locked keychain dialog, RK1).
+    #[test]
+    fn poke_keeps_token_stall_wait() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let now = at(T0, FIRST);
+        cycle(&mut r, now, Err(Fail::TokenStall), MID);
+        assert_eq!(r.poke(now, |_, _| true), 1);
+        assert_eq!(r.due(), Some(at(now, 30 * MIN)), "stall wait kept");
+    }
+
+    /// F5: forced reads of one login are at least `FORCE_GAP` apart.
+    #[test]
+    fn forced_reads_spaced_per_login() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let now = at(T0, FIRST);
+        let ok = body(&[&[PASS]], None);
+        cycle(&mut r, now, Ok(&ok), MID);
+        r.poke(now, |_, _| true);
+        assert_eq!(r.due(), Some(now), "first forced read at once");
+        cycle(&mut r, now, Ok(&ok), MID);
+        r.poke(at(now, SEC), |_, _| true);
+        assert_eq!(r.due(), Some(at(now, 30 * SEC)), "second waits the gap");
+        let now = at(now, 30 * SEC);
+        cycle(&mut r, now, Ok(&ok), MID);
+        r.poke(at(now, SEC), |_, _| true);
+        assert_eq!(r.due(), Some(at(now, 30 * SEC)));
+    }
+
+    /// F4: only a good read resets the auth failure count, not an Offline round.
+    #[test]
+    fn offline_between_auth_failures_keeps_count() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let first = at(T0, FIRST);
+        let mut now = first;
+        for f in [Fail::Auth, Fail::Offline, Fail::Auth, Fail::Auth] {
+            cycle(&mut r, now, Err(f), MID);
+            now = r.due().unwrap();
+        }
+        assert_eq!(r.auth_since(id(1)), Some(first));
+        cycle(&mut r, now, Ok(&body(&[&[PASS]], None)), MID);
+        assert_eq!(r.auth_since(id(1)), None);
     }
 
     #[test]

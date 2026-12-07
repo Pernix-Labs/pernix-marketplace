@@ -3242,18 +3242,15 @@ impl Core {
         let mut e = [0u8; 2];
         self.cfg.entropy.fill(&mut e);
         let res = res.as_deref().map_err(|f| *f);
-        let auth: Vec<_> = round
-            .asks
-            .iter()
-            .map(|a| self.ci.auth_since(a.id))
-            .collect();
+        let was = self.ci.login_auth(&round.login);
         let decisions = self
             .ci
             .fold(&round, res, now, u16::from_le_bytes(e), |id| prs.get(&id));
-        // R5-1: a persistent auth failure raised or cleared changes the flags, not the item.
-        for (a, was) in round.asks.iter().zip(auth) {
-            if self.ci.auth_since(a.id) != was {
-                self.reflag(a.id, now);
+        // R5-1, F1: the flag is per login: raised or cleared, it changes the flags of every
+        // live item of the login, not only those in this round.
+        if self.ci.login_auth(&round.login) != was {
+            for id in self.ci.live_of(&round.login) {
+                self.reflag(id, now);
             }
         }
         let mut out = Vec::new();
