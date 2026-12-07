@@ -110,15 +110,13 @@ export function ItemPage({ params }: { params: Params }) {
   const lazyMain: [Part, string] | null =
     params.at !== undefined
       ? [annotate, "Can't load this tab"]
-      : tab === "docs"
-        ? [docs, "Can't load this tab"]
-        : tab === "reports"
-          ? [reports, "Can't load this tab"]
-          : tab === "threads"
-            ? [threads, "Can't load this tab"]
-            : tab === "assignments" && !mobile
-              ? [assign, "Can't load this tab"]
-              : null;
+      : tab === "reports"
+        ? [reports, "Can't load this tab"]
+        : tab === "threads"
+          ? [threads, "Can't load this tab"]
+          : tab === "assignments" && !mobile
+            ? [assign, "Can't load this tab"]
+            : null;
   const lazyPanel = lazyMain && (
     <Panel
       of={lazyMain[0]}
@@ -194,6 +192,9 @@ export function ItemPage({ params }: { params: Params }) {
             <Details view={view} system={system} now={now} set={set} fresh={fresh} />
           </aside>
         </div>
+      )}
+      {tab === "docs" && params.at === undefined && (
+        <Panel of={docs} props={props} failed="Can't load this tab" key="docs" />
       )}
     </div>
   );

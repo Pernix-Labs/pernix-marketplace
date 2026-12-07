@@ -221,21 +221,20 @@ test("Task item: no Docs tab, /docs shows the empty state", async ({ fake, page 
   await expect(page).toHaveURL(`/items/${ONE_OFF}`);
 });
 
-test("?doc survives reload and Back returns to the previous doc", async ({ fake, page }) => {
+test("?doc survives reload; a doc switch replaces the entry (R4.6)", async ({ fake, page }) => {
   await signIn(page, fake, `${BASE}?doc=requirements`);
   await expect(head(page)).toContainText("Requirements");
+  const len = await page.evaluate(() => history.length);
   await switcher(page).getByRole("link", { name: /Tasks/ }).click();
   await expect(page).toHaveURL(`${BASE}?doc=tasks`);
   await expect(body(page).locator("h1")).toHaveText("tasks.md");
+  expect(await page.evaluate(() => history.length)).toBe(len);
   await page.reload();
   await expect(switcher(page).getByRole("link", { name: /Tasks/ })).toHaveAttribute(
     "aria-current",
     "page",
   );
   await expect(body(page).locator("h1")).toHaveText("tasks.md");
-  await page.goBack();
-  await expect(page).toHaveURL(`${BASE}?doc=requirements`);
-  await expect(body(page).locator("h1")).toHaveText("requirements.md");
 });
 
 test("an event with a new current version shows its HTML and keeps ?doc", async ({
@@ -263,7 +262,9 @@ for (const ro of [
     await expect(approve(page)).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Request changes" })).toHaveCount(0);
     await expect(
-      page.getByText("This item is on another login's board. It can't be changed here."),
+      page
+        .getByRole("dialog")
+        .getByText("This item is on another login's board. It can't be changed here."),
     ).toHaveCount(ro.info ? 1 : 0);
   });
 

@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 41572;
+export const ENTRY_BUDGET = 41737;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -78,23 +78,40 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-06-p110-web-ui P1 (board height, note "+") merge of main #98 (P4 path links on top of P1; no new imports; foreman pre-approved raise): entry 41499 -> 41500, /items/:id/attachments/:at 75020 -> 75316, /items/:id/attachments/:at+note 80027 -> 80375.
  * PR 95 (v0.0.8 e2e round 4 R4-7 review-on-head pre and failure texts, review rework F1 `head-required` rule text; no new imports, the rest is chunk-hash churn; measured on the tree merged with main #96 and #98): entry 41500 -> 41546, /board 41829 -> 41876, /items/:id 65131 -> 65178, /items/:id/threads 70885 -> 70930, /items/:id/threads+compose 75690 -> 75734, /items/:id+stage 70060 -> 70103, /items/:id/docs 68327 -> 68370, /items/:id/reports 68788 -> 68827, /items/:id/attachments/:at 75316 -> 75414, /items/:id/attachments/:at+note 80375 -> 80479, /items/new 66222 -> 66282, /items/:id/edit 66222 -> 66282, /needs-you 47798 -> 47844, /project 55522 -> 55571, /system 52775 -> 52822, /items/:id/assignments 69440 -> 69483.
  * docs/specs/2026-12-06-p110-web-ui P2 (markdown stylesheet) merge of main #95 and #101 (v0.0.9) on top of P2; no new imports; foreman pre-approved raise: entry 41546 -> 41572, /board 41876 -> 41902, /items/:id 65178 -> 66080, /items/:id/threads 70930 -> 71835, /items/:id/threads+compose 75734 -> 76639, /items/:id+stage 70103 -> 71005, /items/:id/docs 68370 -> 69269, /items/:id/reports 68827 -> 69729, /items/:id/attachments/:at 75414 -> 76327, /items/:id/attachments/:at+note 80479 -> 81392, /items/new 66282 -> 67442, /items/:id/edit 66282 -> 67442, /needs-you 47844 -> 47871, /project 55571 -> 56740, /system 52822 -> 52853, /items/:id/assignments 69483 -> 70387.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /board 41829 -> 41999.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /items/:id 65131 -> 65325.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /items/:id/threads 70885 -> 71080.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /items/:id/threads+compose 75690 -> 75885.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /items/:id+stage 70060 -> 70253.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /items/:id/docs 68327 -> 68904.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /items/:id/reports 68788 -> 68975.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /items/:id/attachments/:at 75020 -> 75207.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /items/:id/attachments/:at+note 80027 -> 80216.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /items/new 66222 -> 66399.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /items/:id/edit 66222 -> 66399.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /needs-you 47798 -> 47969.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /project 55522 -> 55702.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /system 52775 -> 52951.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): /items/:id/assignments 69440 -> 69630.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog) (foreman pre-approved entry raise): entry 41499 -> 41670.
+ * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog) merge of main #96 P1, #97 P2, #95, #100, #101, #102 (v0.0.9) on top of P3; no new imports; foreman pre-approved raise: entry 41572 -> 41737, /board 41902 -> 42065, /items/:id 66080 -> 66236, /items/:id/threads 71835 -> 71991, /items/:id/threads+compose 76639 -> 76795, /items/:id+stage 71005 -> 71160, /items/:id/docs 69269 -> 69806, /items/:id/reports 69729 -> 69885, /items/:id/attachments/:at 76327 -> 76472, /items/:id/attachments/:at+note 81392 -> 81533, /items/new 67442 -> 67579, /items/:id/edit 67442 -> 67579, /needs-you 47871 -> 48028, /project 56740 -> 56888, /system 52853 -> 53004, /items/:id/assignments 70387 -> 70535.
  */
 export const ROUTE_CAPS = {
-  "/board": 41902,
-  "/items/:id": 66080,
-  "/items/new": 67442,
-  "/items/:id/edit": 67442,
-  "/items/:id/threads": 71835,
-  "/items/:id/threads+compose": 76639,
-  "/items/:id+stage": 71005,
-  "/items/:id/docs": 69269,
-  "/items/:id/reports": 69729,
-  "/items/:id/attachments/:at": 76327,
-  "/items/:id/attachments/:at+note": 81392,
-  "/needs-you": 47871,
-  "/project": 56740,
-  "/system": 52853,
-  "/items/:id/assignments": 70387,
+  "/board": 42065,
+  "/items/:id": 66236,
+  "/items/new": 67579,
+  "/items/:id/edit": 67579,
+  "/items/:id/threads": 71991,
+  "/items/:id/threads+compose": 76795,
+  "/items/:id+stage": 71160,
+  "/items/:id/docs": 69806,
+  "/items/:id/reports": 69885,
+  "/items/:id/attachments/:at": 76472,
+  "/items/:id/attachments/:at+note": 81533,
+  "/needs-you": 48028,
+  "/project": 56888,
+  "/system": 53004,
+  "/items/:id/assignments": 70535,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -127,6 +144,8 @@ export const CAPS = {
   // docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): item/changes.tsx 1228 -> 2075.
   // docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): project/ProjectPage.tsx 13005 -> 13968.
   // docs/specs/2026-12-06-p110-web-ui P4 (path links, Copied tooltip): assign/AssignTab.tsx 10895 -> 11847.
+  // docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): item/ItemPage.tsx 20475 -> 20499.
+  // docs/specs/2026-12-06-p110-web-ui P3 (docs dialog): project/ProjectPage.tsx 14023 -> 14032.
   // P119 P2 task 12 (foreman ruling msg_8b9808f79e1c, no new imports): FormPage.tsx 24510 -> 24725, ItemPage.tsx 20378 -> 20400, MoveTo.tsx 6533 -> 6631, dialogs.tsx 3901 -> 3995, AttachmentsCard.tsx 3448 -> 3453, stages.tsx 4718 -> 4904, approvals.tsx 3284 -> 3298, NeedsPage.tsx 6298 -> 6300, ProjectPage.tsx 13004 -> 13005.
   // P119 P2 task 14 (foreman ruling msg_8b9808f79e1c, no new imports; Docs tab and test cases hidden on a Task without QA, unknown-default form fix, Approvals trigger wraps at 320 px): ItemPage.tsx 20400 -> 20432, MoveTo.tsx 6631 -> 6635, dialogs.tsx 3995 -> 3998, stages.tsx 4904 -> 4922, approvals.tsx 3298 -> 3299; routes /items/:id 65025 -> 65045, /items/:id/threads 70779 -> 70799, /items/:id/threads+compose 75583 -> 75603, /items/:id+stage 69929 -> 69967, /items/:id/docs 68191 -> 68229, /items/:id/reports 67588 -> 67617, /items/:id/attachments/:at 74899 -> 74936, /items/:id/attachments/:at+note 79904 -> 79945, /items/:id/assignments 68289 -> 68316.
   // P119 P2 independent-review fixes (foreman ruling msg_8b9808f79e1c, no new imports; Docs tab with no kinds, legacy QA as rules legacy_qa, chunk-hash churn): FormPage.tsx 24725 -> 24731, ItemPage.tsx 20432 -> 20437, MoveTo.tsx 6635 -> 6640, move/dialogs.tsx 3998 -> 4003, AttachmentsCard.tsx 3453 -> 3454, stages.tsx 4922 -> 4935, approvals.tsx 3299 -> 3303, project/dialogs.tsx 3511 -> 3512; routes /items/:id 65045 -> 65061, /items/:id/threads 70799 -> 70816, /items/:id/threads+compose 75603 -> 75620, /items/:id+stage 69967 -> 69996, /items/:id/docs 68229 -> 68257, /items/:id/reports 67617 -> 67645, /items/:id/attachments/:at 74936 -> 74952, /items/:id/attachments/:at+note 79945 -> 79963, /items/new 66193 -> 66197, /items/:id/edit 66193 -> 66197, /system 52745 -> 52748, /items/:id/assignments 68316 -> 68329.

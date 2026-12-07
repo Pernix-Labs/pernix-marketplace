@@ -48,7 +48,7 @@ function chunks(page: Page, names: string[]) {
   return seen;
 }
 
-const dialog = (page: Page) => page.getByRole("dialog");
+const dialog = (page: Page) => page.getByRole("dialog", { name: /\?$/ });
 const headerButton = (page: Page, name: string) =>
   page.locator(".px-ihead__actions button", { hasText: new RegExp(`^${name}$`) });
 const kinds = (fake: Fake, kind: string) => fake.commands().filter((c) => c.body?.kind === kind);

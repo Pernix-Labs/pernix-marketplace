@@ -1,12 +1,15 @@
 import "./docs.css";
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { DocKind } from "../api";
 import type { PartProps } from "../item/panels";
 import { Link, navigate, useRoute } from "../router";
+import { docLabel } from "../text/labels";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
+import { Overlay } from "../ui/Overlay";
 import { Skeleton } from "../ui/Skeleton";
 import { DocHead, KINDS } from "./DocHead";
 import { before, defaultDoc, kindsOf } from "./model";
@@ -34,10 +37,50 @@ export function DocsTab({ view, set, fresh }: PartProps) {
   const current = view.docs?.[i]?.current ?? null;
   const body = useRendered(view.id, current);
   const size = mobile ? "mobile" : "page";
+  const down = useRef<EventTarget | null>(null);
+  // Back when the dialog was pushed over the item page, else replace: a direct load stays in Pernix (C11, D4).
+  const close = () =>
+    history.state?.from === base ? history.back() : navigate(base, { replace: true });
+  const swap = (e: MouseEvent) => {
+    const a = (e.target as Element).closest(
+      `a[href="${base}/docs"], a[href^="${base}/docs?"], a[href^="#"]`,
+    );
+    if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const href = a.getAttribute("href") ?? base;
+    if (!href.startsWith("#")) return navigate(href, { replace: true });
+    // A native #anchor would push an entry without `from`, so close could not go Back (C11).
+    history.replaceState(history.state, "", href);
+    let id = href.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {}
+    // Only the dialog: the item page behind it can hold the same id.
+    for (const n of (e.currentTarget as Element).querySelectorAll("[id]"))
+      if (n.id === id) return n.scrollIntoView();
+  };
+  const dialog = (body: ComponentChildren) => (
+    // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: backdrop click mirrors Escape and Close (R4.3).
+    <div
+      class="px-docs-dialog"
+      onPointerDown={(e) => {
+        down.current = e.target;
+      }}
+      onClickCapture={swap}
+      onClick={(e) => {
+        const t = e.target as Element;
+        if (t.classList.contains("px-scrim") && down.current === t) close();
+      }}
+    >
+      <Overlay size="lg" title={docLabel(doc)} onClose={close}>
+        {body}
+      </Overlay>
+    </div>
+  );
 
   // A Task without QA declared yes holds no docs (R3.1).
   if (!view.docs || kinds.length === 0)
-    return (
+    return dialog(
       <section class="px-docs" aria-label="Docs">
         <EmptyState
           title={NO_DOCS}
@@ -48,7 +91,7 @@ export function DocsTab({ view, set, fresh }: PartProps) {
             </Link>
           }
         />
-      </section>
+      </section>,
     );
 
   const missing = view.docs[i].gate === "missing";
@@ -58,7 +101,7 @@ export function DocsTab({ view, set, fresh }: PartProps) {
     if ((e.target as Element).closest("a") || getSelection()?.toString()) return;
     navigate(`${base}/attachments/${current}`);
   };
-  return (
+  return dialog(
     <section class="px-docs" aria-label="Docs">
       <DocHead view={view} doc={doc} mobile={mobile} head={!missing} set={set} fresh={fresh} />
       {missing ? (
@@ -102,6 +145,6 @@ export function DocsTab({ view, set, fresh }: PartProps) {
           <Skeleton />
         </div>
       )}
-    </section>
+    </section>,
   );
 }
