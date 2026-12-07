@@ -116,3 +116,8 @@ run: run_0eab4b9288dd
 - 2026-12-07T08:59:53Z note — all coords approved; closeout docs task task_4478b984b29b dispatched on spec branch
 - 2026-12-07T09:01:52Z note — closeout docs 446e503e (assignee-ui, watch-doorbell, spec-engine arch docs, nospawn comment)
 - 2026-12-07T09:13:23Z gate — ask gate_f985dbe52f33 on task_1a5a7108af5d (status completed): PR #97 P2 verdict after table rework and main merge; cargo (windows) fails only cargo deny on new RUSTSEC-2026-0649 (serde_json 1.0.154, fix >=1.0.157), not from this PR
+- 2026-12-07T09:13:56Z gate — PR #97 review-comments (foreman): no merge with a red check; open one-line serde_json >=1.0.157 bump PR first (merged first), then merge main into #97, fix PR body (worker may gh pr edit own PR); table wrapper on every table accepted
+- 2026-12-07T09:14:02Z note — serde_json advisory bump one-off task task_e457312e599d dispatched (branch deps-serde-json-advisory)
+- 2026-12-07T09:14:34Z note — serde bump: root Cargo.toml pins serde_json =1.0.154; approved one-line pin change to =1.0.157 (to report in verdict ask)
+- 2026-12-07T09:16:57Z note — serde bump eec41eeb pushed, PR #100 opened
+- 2026-12-07T09:52:51Z gate — ask gate_3faa5ad662a8 on task_e457312e599d: PR #100 serde_json bump verdict
