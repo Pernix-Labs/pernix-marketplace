@@ -45,6 +45,17 @@ test("drag-select: one + centred on the last line at the doc's right edge, Escap
   expect(mid).toBeLessThan(to.y + to.height);
   await page.keyboard.press("Escape");
   await expect(plus(page)).toHaveCount(0);
+
+  // A click on plain text elsewhere in the doc collapses the selection and hides "+".
+  await page.mouse.move(from.x + 4, from.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 20, to.y + to.height - 6, { steps: 5 });
+  await page.mouse.up();
+  await expect(plus(page)).toHaveCount(1);
+  const other = await rows(page).nth(3).locator(".px-annotate__block").boundingBox();
+  if (!other) throw new Error("no block box");
+  await page.mouse.click(other.x + 4, other.y + 6);
+  await expect(plus(page)).toHaveCount(0);
 });
 
 test("gutter: + moves with the range, Tab from the range reaches it, it opens the editor", async ({
@@ -67,7 +78,7 @@ test("gutter: + moves with the range, Tab from the range reaches it, it opens th
   }
   await expect(plus(page)).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("textbox", { name: "Note" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Note" })).toBeFocused();
 });
 
 test("375 px: + is a 44 px target", async ({ fake, page }) => {

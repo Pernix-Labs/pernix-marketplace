@@ -65,6 +65,19 @@ test.describe("desktop", () => {
     expect(moved.page).toBe(0);
   });
 
+  test("a short viewport keeps 240 px columns and scrolls the page", async ({ fake, page }) => {
+    fake.setBoard(boardOf(9));
+    await ready(page, fake);
+    await page.setViewportSize({ width: 1280, height: 300 });
+    await expect(page.locator(".px-card").first()).toBeVisible();
+    const h = await page
+      .locator(".px-board__cols")
+      .evaluate((e) => e.getBoundingClientRect().height);
+    expect(h).toBeGreaterThanOrEqual(240);
+    const m = await layout(page);
+    expect(m.scroll).toBeGreaterThan(m.inner);
+  });
+
   test("Empty and No match keep the centred layout", async ({ fake, page }) => {
     fake.setBoard({ entries: [], at: 0 });
     await ready(page, fake);

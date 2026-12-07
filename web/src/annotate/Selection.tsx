@@ -46,6 +46,14 @@ export const onEscape = (set: (r: null) => void) => (e: { key: string }) => {
   getSelection()?.removeAllRanges();
 };
 
+// The settled range: the DOM range, null when a pointer collapsed it in the doc text, undefined to keep the range
+// (gutter buttons and "+" own the range, and keys never clear it).
+export function settleTo(r: Range | null, e: { type: string; target: EventTarget | null }) {
+  if (r) return r;
+  const t = e.target as Element | null;
+  return e.type === "keyup" || t?.closest?.("button") ? undefined : null;
+}
+
 // selectionchange fires mid-drag; the range settles on pointerup/keyup/touchend (DS11).
 export function useSelection(d: Doc, doc: RefObject<HTMLElement | null>, on: boolean) {
   const [range, setRange] = useState<Range | null>(null);
@@ -56,11 +64,12 @@ export function useSelection(d: Doc, doc: RefObject<HTMLElement | null>, on: boo
     const change = () => {
       moved = true;
     };
-    const settle = () => {
-      if (!moved) return;
+    const settle = (e: Event) => {
+      // A click collapses the selection before pointerup but reports selectionchange after it.
+      if (!moved && e.type === "keyup") return;
       moved = false;
-      const r = domRange(d, el, getSelection());
-      if (r) setRange(r);
+      const r = settleTo(domRange(d, el, getSelection()), e);
+      if (r !== undefined) setRange(r);
     };
     const esc = onEscape(setRange);
     document.addEventListener("selectionchange", change);
@@ -75,15 +84,15 @@ export function useSelection(d: Doc, doc: RefObject<HTMLElement | null>, on: boo
   return [on ? range : null, setRange] as const;
 }
 
-// Last line box of the selection: the DOM selection inside the doc, else the `range.end` unit (gutter keyboard path).
-function lineBox(root: HTMLElement, units: readonly Unit[], end: number): DOMRect | undefined {
+// Last line box of the selection: the DOM selection when it is the range, else the `range.end` unit (gutter path).
+function lineBox(root: HTMLElement, d: Doc, range: Range): DOMRect | undefined {
   const s = getSelection();
-  const r = s && !s.isCollapsed && s.rangeCount ? s.getRangeAt(0) : null;
-  if (r && root.contains(r.commonAncestorContainer)) {
-    const rs = r.getClientRects();
+  const dr = domRange(d, root, s);
+  if (s && dr && dr.start === range.start && dr.end === range.end) {
+    const rs = s.getRangeAt(0).getClientRects();
     if (rs.length) return rs[rs.length - 1];
   }
-  const i = units.findIndex((u) => u.to >= end);
+  const i = d.units.findIndex((u) => u.to >= range.end);
   const el =
     [...root.querySelectorAll(`.px-annotate__block [data-row="${i}"]`)].at(-1) ??
     root.querySelector(`[data-row="${i}"] + .px-annotate__block`);
@@ -93,7 +102,7 @@ function lineBox(root: HTMLElement, units: readonly Unit[], end: number): DOMRec
 
 export function AddPlus(p: {
   range: Range | null;
-  units: readonly Unit[];
+  doc: Doc;
   docRef: RefObject<HTMLElement | null>;
   mobile: boolean;
   onAdd: () => void;
@@ -106,10 +115,10 @@ export function AddPlus(p: {
   }, [on]);
   useLayoutEffect(() => {
     const root = p.docRef.current;
-    const end = p.range?.end;
-    if (end === undefined || !root) return;
+    const range = p.range;
+    if (!range || !root) return;
     const place = () => {
-      const b = lineBox(root, p.units, end);
+      const b = lineBox(root, p.doc, range);
       if (b) setTop(`${b.top + b.height / 2 - root.getBoundingClientRect().top}px`);
     };
     place();

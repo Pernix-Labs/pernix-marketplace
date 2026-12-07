@@ -39,7 +39,7 @@ class El {
 }
 vi.stubGlobal("Element", El);
 const { AnnotateView } = await import("./AnnotateView");
-const { AddPlus, domRange, onEscape, gutterKey } = await import("./Selection");
+const { AddPlus, domRange, onEscape, gutterKey, settleTo } = await import("./Selection");
 
 const B = [
   { from: 1, to: 1, html: "" },
@@ -81,6 +81,19 @@ test("Escape clears the range and the DOM selection; other keys do nothing", () 
   expect(removeAllRanges).toHaveBeenCalledOnce();
 });
 
+test("settleTo: a pointer collapse in the text clears, buttons and keys keep the range", () => {
+  const r = { start: 3, end: 4 };
+  const ev = (type: string, target: El | null) => ({ type, target }) as unknown as Event;
+  const textEl = new El({ "data-row": "1" });
+  const btn = new El({ "data-row": "1" }, null);
+  btn.closest = (sel: string) => (sel === "button" ? btn : null);
+  expect(settleTo(r, ev("pointerup", textEl))).toBe(r);
+  expect(settleTo(null, ev("pointerup", textEl))).toBeNull();
+  expect(settleTo(null, ev("touchend", textEl))).toBeNull();
+  expect(settleTo(null, ev("pointerup", btn))).toBeUndefined();
+  expect(settleTo(null, ev("keyup", textEl))).toBeUndefined();
+});
+
 test("domRange snaps to line units, block fallback", () => {
   const blocks = [
     { from: 1, to: 1, html: "", first: 0, count: 1, whole: true },
@@ -112,7 +125,7 @@ const plus = (range: Range | null, mobile = false) =>
   renderToString(
     <AddPlus
       range={range}
-      units={B}
+      doc={{ blocks: [], units: B }}
       docRef={{ current: null }}
       mobile={mobile}
       onAdd={() => {}}

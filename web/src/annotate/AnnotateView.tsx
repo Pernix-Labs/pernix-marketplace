@@ -320,7 +320,7 @@ export function AnnotateView(props: PartProps) {
             {!ro && (
               <AddPlus
                 range={range}
-                units={units}
+                doc={doc}
                 docRef={docRef}
                 mobile={mobile}
                 onAdd={add}

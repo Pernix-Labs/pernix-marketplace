@@ -11,9 +11,10 @@
   .px-board {
     min-height: 0;
   }
+  /* A short viewport or high zoom scrolls the page instead of squashing the columns. */
   .px-board__cols {
     flex: 1;
-    min-height: 0;
+    min-height: 240px;
   }
 }
 .px-board {
