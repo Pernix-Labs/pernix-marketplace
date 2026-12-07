@@ -129,3 +129,8 @@ run: run_0eab4b9288dd
 - 2026-12-07T10:49:59Z note — foreman reran windows cargo job (attempt 3)
 - 2026-12-07T11:29:24Z note — FOREMAN hold: release v0.0.9 perf gate; no new workers or local builds until resume (no workers live)
 - 2026-12-07T11:32:04Z gate — ask gate_f38719eb2556 on task_1a5a7108af5d (status completed): PR #97 verdict, 10/10 green on attempt 3
+- 2026-12-07T11:32:19Z note — main moved to ece3411e (#95, v0.0.9); p110-p2 conflicts in check-size again; re-merge waits for perf-gate resume; foreman told
+- 2026-12-07T11:32:32Z gate — PR #97 not merged (conflicting after #95/#101); on resume: merge main, re-measure, push, ask at 10/10
+- 2026-12-07T12:08:40Z note — FOREMAN resume; P2 merge-main (#95, #101) task task_b9747873d4aa dispatched
+- 2026-12-07T12:29:16Z note — P2 merged main (#95,#101) 2491e87a pushed, gate G green, entry 41572; worktree removed
+- 2026-12-07T13:06:46Z gate — ask gate_57967961cc27 on task_1a5a7108af5d (status completed): PR #97 verdict at 2491e87a, 10/10
