@@ -56,6 +56,39 @@ test("drag-select: one + centred on the last line at the doc's right edge, Escap
   if (!other) throw new Error("no block box");
   await page.mouse.click(other.x + 4, other.y + 6);
   await expect(plus(page)).toHaveCount(0);
+
+  // R5.4: an arrow key that collapses the selection hides "+". Chromium keeps a non-editable selection on a plain
+  // arrow (Firefox, Safari and caret browsing collapse it), so the collapse is made here and the key settles it.
+  await page.mouse.move(from.x + 4, from.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 20, to.y + to.height - 6, { steps: 5 });
+  await page.mouse.up();
+  await expect(plus(page)).toHaveCount(1);
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(plus(page)).toHaveCount(1);
+  await page.evaluate(() => getSelection()?.collapseToEnd());
+  await page.keyboard.press("ArrowRight");
+  await expect(plus(page)).toHaveCount(0);
+});
+
+test("touch: a tap elsewhere collapses the selection and hides +", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "touch is the mobile project");
+  await page.setViewportSize({ width: 375, height: 800 });
+  await open(page, fake);
+  // Playwright cannot long-press to select: select lines 3-8 and end the touch the way a long-press does.
+  await page.evaluate(() => {
+    const b = [...document.querySelectorAll(".px-annotate__row .px-annotate__block")];
+    const s = getSelection();
+    s?.setBaseAndExtent(b[1], 0, b[2], b[2].childNodes.length);
+    b[2].dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
+  });
+  await expect(plus(page)).toHaveAccessibleName("Add note on lines 3–8");
+  await rows(page).nth(3).locator(".px-annotate__block").tap();
+  await expect(plus(page)).toHaveCount(0);
 });
 
 test("gutter: + moves with the range, Tab from the range reaches it, it opens the editor", async ({

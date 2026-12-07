@@ -46,12 +46,12 @@ export const onEscape = (set: (r: null) => void) => (e: { key: string }) => {
   getSelection()?.removeAllRanges();
 };
 
-// The settled range: the DOM range, null when a pointer collapsed it in the doc text, undefined to keep the range
-// (gutter buttons and "+" own the range, and keys never clear it).
+// The settled range: the DOM range, null when a pointer or key collapsed it in the doc text, undefined to keep the
+// range (gutter buttons and "+" own the range).
 export function settleTo(r: Range | null, e: { type: string; target: EventTarget | null }) {
   if (r) return r;
   const t = e.target as Element | null;
-  return e.type === "keyup" || t?.closest?.("button") ? undefined : null;
+  return t?.closest?.("button") ? undefined : null;
 }
 
 // selectionchange fires mid-drag; the range settles on pointerup/keyup/touchend (DS11).
@@ -61,24 +61,36 @@ export function useSelection(d: Doc, doc: RefObject<HTMLElement | null>, on: boo
     const el = doc.current;
     if (!on || !el) return;
     let moved = false;
+    // A touch tap collapses the selection after touchend: the next collapse settles once more.
+    let tapped = false;
     const change = () => {
       moved = true;
+      if (tapped && getSelection()?.isCollapsed !== false) {
+        tapped = false;
+        setRange(null);
+      }
     };
     const settle = (e: Event) => {
       // A click collapses the selection before pointerup but reports selectionchange after it.
       if (!moved && e.type === "keyup") return;
+      // Keys settle only while the DOM selection is in the doc or empty (typing in an editor never settles).
+      const a = getSelection()?.anchorNode;
+      if (e.type === "keyup" && a && !el.contains(a)) return;
       moved = false;
       const r = settleTo(domRange(d, el, getSelection()), e);
+      if (e.type === "touchend") tapped = r !== undefined;
       if (r !== undefined) setRange(r);
     };
     const esc = onEscape(setRange);
     document.addEventListener("selectionchange", change);
     document.addEventListener("keydown", esc);
-    for (const t of ["pointerup", "keyup", "touchend"]) el.addEventListener(t, settle);
+    document.addEventListener("keyup", settle);
+    for (const t of ["pointerup", "touchend"]) el.addEventListener(t, settle);
     return () => {
       document.removeEventListener("selectionchange", change);
       document.removeEventListener("keydown", esc);
-      for (const t of ["pointerup", "keyup", "touchend"]) el.removeEventListener(t, settle);
+      document.removeEventListener("keyup", settle);
+      for (const t of ["pointerup", "touchend"]) el.removeEventListener(t, settle);
     };
   }, [d, on]);
   return [on ? range : null, setRange] as const;

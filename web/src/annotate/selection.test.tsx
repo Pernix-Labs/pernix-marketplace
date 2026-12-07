@@ -81,7 +81,7 @@ test("Escape clears the range and the DOM selection; other keys do nothing", () 
   expect(removeAllRanges).toHaveBeenCalledOnce();
 });
 
-test("settleTo: a pointer collapse in the text clears, buttons and keys keep the range", () => {
+test("settleTo: a pointer or key collapse in the text clears, buttons keep the range", () => {
   const r = { start: 3, end: 4 };
   const ev = (type: string, target: El | null) => ({ type, target }) as unknown as Event;
   const textEl = new El({ "data-row": "1" });
@@ -91,7 +91,11 @@ test("settleTo: a pointer collapse in the text clears, buttons and keys keep the
   expect(settleTo(null, ev("pointerup", textEl))).toBeNull();
   expect(settleTo(null, ev("touchend", textEl))).toBeNull();
   expect(settleTo(null, ev("pointerup", btn))).toBeUndefined();
-  expect(settleTo(null, ev("keyup", textEl))).toBeUndefined();
+  // R5.4: ArrowLeft/ArrowRight after a drag collapses the selection; a gutter key keeps the range.
+  expect(settleTo(null, ev("keyup", textEl))).toBeNull();
+  expect(settleTo(null, ev("keyup", null))).toBeNull();
+  expect(settleTo(null, ev("keyup", btn))).toBeUndefined();
+  expect(settleTo(r, ev("keyup", textEl))).toBe(r);
 });
 
 test("domRange snaps to line units, block fallback", () => {
