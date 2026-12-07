@@ -8,6 +8,7 @@ import { Button } from "../ui/Button";
 import { CodeBlock } from "../ui/CodeBlock";
 import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
+import { PathLink } from "../ui/PathLink";
 import { Skeleton } from "../ui/Skeleton";
 
 const CHANGE: Record<SealChange, string> = {
@@ -78,7 +79,9 @@ export function ShowChanges({
         <div class="px-changes">
           {s.paths.map((p) => (
             <section key={p.path} class="px-changes__path">
-              <h3>{p.path}</h3>
+              <h3>
+                <PathLink path={p.path} />
+              </h3>
               <p class="px-changes__meta">{CHANGE[p.change]}</p>
               {p.text !== null ? (
                 <CodeBlock>{p.text}</CodeBlock>

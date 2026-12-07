@@ -116,7 +116,9 @@ describe("ShowChanges", () => {
     });
     test("text diff in a code block, change labels", () => {
       const s = page();
-      expect(s).toContain("<h3>item.md</h3>");
+      expect(s).toContain(
+        '<h3><button type="button" class="px-link px-link--mono" aria-label="Copy path item.md">item.md</button></h3>',
+      );
       expect(s).toContain("Changed");
       expect(s).toContain("Added");
       expect(s).toContain("Removed");
