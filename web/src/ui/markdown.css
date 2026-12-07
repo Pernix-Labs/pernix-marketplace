@@ -1,0 +1,182 @@
+/* Daemon-rendered markdown (C10, R3.2). Bare blocks, or one div[data-l] per block in doc views (E12). */
+.px-md {
+  max-width: 100%;
+  font: var(--type-body-14);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+/* Overview description is also a .px-panel: the margins below carry the rhythm, not its flex gap. */
+.px-md.px-panel {
+  gap: 0;
+}
+.px-md :where(h1, h2, h3, h4, h5, h6, p, ul, ol, pre, hr, table, blockquote) {
+  margin: 0;
+}
+
+/* Rhythm */
+.px-md > * + *,
+.px-md > [data-l] + [data-l],
+.px-md blockquote > * + * {
+  margin-top: var(--space-3);
+}
+.px-md > :is(h1, h2, h3, h4, h5, h6) + *,
+.px-md > [data-l]:has(> :is(h1, h2, h3, h4, h5, h6)) + [data-l] {
+  margin-top: var(--space-2);
+}
+.px-md > * + :is(h3, h4, h5, h6),
+.px-md > [data-l] + [data-l]:has(> :is(h3, h4, h5, h6)) {
+  margin-top: var(--space-5);
+}
+.px-md > * + :is(h1, h2),
+.px-md > [data-l] + [data-l]:has(> :is(h1, h2)) {
+  margin-top: var(--space-6);
+}
+
+/* Headings */
+.px-md h1 {
+  font: var(--type-md-h1);
+}
+.px-md h2 {
+  font: var(--type-md-h2);
+}
+.px-md h3 {
+  font: var(--type-md-h3);
+}
+.px-md h4 {
+  font: var(--type-label-13-strong);
+  font-size: 15px;
+}
+.px-md :is(h5, h6) {
+  font: var(--type-label-13-strong);
+}
+.px-md h6 {
+  color: var(--ink-2);
+}
+.px-md :is(h1, h2) {
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Lists */
+.px-md :is(ul, ol) {
+  padding-left: var(--space-5);
+}
+.px-md ul {
+  list-style-type: disc;
+}
+.px-md ul ul {
+  list-style-type: circle;
+}
+.px-md ul ul ul {
+  list-style-type: square;
+}
+.px-md ol {
+  list-style-type: decimal;
+}
+.px-md ol ol {
+  list-style-type: lower-alpha;
+}
+.px-md ol ol ol {
+  list-style-type: lower-roman;
+}
+.px-md li + li,
+.px-md li > :is(ul, ol),
+.px-md li > * + * {
+  margin-top: 6px;
+}
+.px-md li > p {
+  margin: 0;
+}
+.px-md li:has(> input[type="checkbox"], > p > input[type="checkbox"]:first-child) {
+  list-style: none;
+  margin-left: calc(-1 * var(--space-5) + 4px);
+}
+.px-md li input[type="checkbox"] {
+  margin: 0 6px 0 0;
+  vertical-align: middle;
+}
+
+/* Code */
+.px-md code {
+  padding: 1px 4px;
+  border-radius: var(--r-sm);
+  background: var(--sunken);
+  font: var(--type-mono-13);
+}
+.px-md pre {
+  overflow-x: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--sunken);
+  white-space: pre;
+}
+.px-md pre code {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+
+/* Tables: block display scrolls a wide table inside its own box, no wrapper element. */
+.px-md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.px-md :is(th, td) {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  /* Cells keep whole words, so a wide table scrolls instead of breaking them. */
+  overflow-wrap: normal;
+}
+.px-md th {
+  background: var(--sunken);
+  font-weight: 600;
+}
+/* The CSP blocks inline style attributes: the daemon's alignment is applied from the attribute text. */
+.px-md :is(th, td)[style*="text-align: center"] {
+  text-align: center;
+}
+.px-md :is(th, td)[style*="text-align: right"] {
+  text-align: right;
+}
+
+/* Blocks */
+.px-md blockquote {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--border);
+  color: var(--ink-2);
+}
+.px-md a {
+  color: var(--accent-ink);
+}
+.px-md img {
+  max-width: 100%;
+  height: auto;
+}
+.px-md hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.px-md del {
+  color: var(--ink-2);
+}
+
+/* Footnotes. Raw HTML renders as text, so only footnotes emit sup and only definitions a div with an id. */
+.px-md sup {
+  font: var(--type-mono-12);
+}
+.px-md div[id] {
+  display: flex;
+  gap: var(--space-1);
+  font: var(--type-caption-12);
+}
+/* First definition of a run, bare or inside its div[data-l]. */
+.px-md > :not(div[id], :has(> div[id])) + :is(div[id], :has(> div[id])) {
+  margin-top: var(--space-6);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
