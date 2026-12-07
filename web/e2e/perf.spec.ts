@@ -650,7 +650,7 @@ test("B16 200-block doc: selection end -> Selection bar painted <= 300 ms", asyn
   await page.goto(`/items/${SPEC}/attachments/${AT.design}`);
   const rows = page.locator(".px-annotate__row");
   await expect(rows).toHaveCount(200);
-  const bar = page.locator(".px-selbar");
+  const bar = page.getByRole("button", { name: /^Add note on / });
   const xs: number[] = [];
   for (let i = 0; i < RUNS; i++) {
     const from = await rows
@@ -674,7 +674,9 @@ test("B16 200-block doc: selection end -> Selection bar painted <= 300 ms", asyn
     await page.mouse.down();
     await page.mouse.move(to.x + 20, to.y + to.height - 4, { steps: 5 });
     await page.mouse.up();
-    await expect(bar).toContainText(`Lines ${2 * (2 + i) + 1}–${2 * (4 + i) + 1}`);
+    await expect(bar).toHaveAccessibleName(
+      `Add note on lines ${2 * (2 + i) + 1}–${2 * (4 + i) + 1}`,
+    );
     await waitMark(page, "pernix:selection-bar");
     xs.push(await between(page, "pernix:selection-end", "pernix:selection-bar"));
     await page.keyboard.press("Escape");
