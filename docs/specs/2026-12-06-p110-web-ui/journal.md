@@ -70,3 +70,10 @@ run: run_0eab4b9288dd
 - 2026-12-07T06:51:31Z note — 3.1 verify APPROVE (entry +156 B); P3 rework task task_39fc3bd9cd27 dispatched before 3.2 (3.2 held until rework lands)
 - 2026-12-07T06:53:37Z note — PR #96 CI: web ubuntu+macos fail note-plus.spec.ts:71 (keyup collapse still shows +); fix task task_8add05bfb1c1 on p110-p1
 - 2026-12-07T06:54:34Z gate — ask gate_720cf32b123c on task_1a5a7108af5d (status completed): PR #97 P2 verdict
+- 2026-12-07T06:55:07Z gate — PR #97 review-comments (foreman): keep tables display:table; MarkdownHtml wraps each table after render in div (overflow-x auto, tabindex 0, role region, aria-label) + test; entry raise pre-approved
+- 2026-12-07T06:55:11Z note — P2 rework spec queued (scratchpad p2-rework.txt); dispatch at next free slot, before 3.2
+- 2026-12-07T07:04:55Z note — P3 rework done 361192fb (entry 41633); worktree removed. Worker reported a vite build log briefly written outside its worktree, moved to scratch and deleted. P2 rework task task_b91d3be98019 dispatched
+- 2026-12-07T07:13:27Z note — P1 CI fix 768cda91 (keyup compares DOM selection with last settle; Chromium selectionchange async); pushed to PR #96; worktree removed; 3.2 dispatched
+- 2026-12-07T07:16:00Z note — P2 rework 76960509 (table wrapper region, display:table); pushed to PR #97; worktree removed; quick re-review started
+- 2026-12-07T07:17:04Z note — P2 rework re-review: no blocking; notes: every table gets a tab stop and region even when it fits (label then inaccurate), fake-DOM unit test, focus ring offset
+- 2026-12-07T07:21:13Z gate — ask gate_d7aa7e7bd7a5 on task_151323ff93fd (status completed): PR #98 P4 verdict
