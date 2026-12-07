@@ -54,3 +54,14 @@ run: run_0eab4b9288dd
 - 2026-12-07T06:18:52Z note — P2 independent review: no blocking. Known debt for PR body: display:block tables may lose table role in Safari/VoiceOver and the wide-table scroll box is not keyboard-focusable; CSP filter in markdown.spec broad; right-align column unasserted
 - 2026-12-07T06:19:17Z verdict — coord 2.2 APPROVE
 - 2026-12-07T06:19:54Z note — 2.2 verify APPROVE; 4.2 (ctx_1308cd335e0f) and 3.1 (ctx_30b086208748) dispatched; p110-p2 pushed, PR #97 opened
+- 2026-12-07T06:24:41Z note — 4.2 entry +21 and 3.1 entry +126 B (router from-state, route-focus skip, Dialog lg + modal stack, ui.css) answered under foreman pre-approval
+- 2026-12-07T06:30:02Z worker_done — coord 4.2, sha c3c33cb2, p110-p4 gate G green
+- 2026-12-07T06:30:02Z verify-minted — coord 4.2 round 1, task task_ef396c5e8909
+- 2026-12-07T06:30:16Z note — 4.2 done c3c33cb2 on p110-p4, gate G green; worktree removed; verify 4.2 dispatched; independent P4 review started
+- 2026-12-07T06:31:04Z note — P4 independent review: no blocking; rework queued (live region re-announce, async race, tooltip clamp, h3 font, RunTable whitespace heuristic) after verify 4.2 frees a slot
+- 2026-12-07T06:31:14Z verdict — coord 4.2 APPROVE
+- 2026-12-07T06:31:20Z note — 4.2 verify APPROVE; P4 rework task task_16cfc2ec7f4c dispatched
+- 2026-12-07T06:42:53Z worker_done — coord 3.1, sha 43840002, p110-p3; entry 41622
+- 2026-12-07T06:42:53Z verify-minted — coord 3.1 round 1, task task_6a2f0e40b421
+- 2026-12-07T06:43:25Z note — P4 rework c9268c31 done (entry 41499), worktree removed, re-review started. 3.1 done 43840002 on p110-p3 (entry 41622, adds route-focus skip, top-modal-only useModal, footer-primary initial focus, backdrop close); worktree removed; verify 3.1 + independent P3 review started. PR #96: web ubuntu and macos failed, logs pending run completion; PR #97: web green, cargo pending
+- 2026-12-07T06:44:15Z note — P4 re-review: no blocking; p110-p4 pushed, PR #98 opened
