@@ -65,3 +65,8 @@ run: run_0eab4b9288dd
 - 2026-12-07T06:42:53Z verify-minted — coord 3.1 round 1, task task_6a2f0e40b421
 - 2026-12-07T06:43:25Z note — P4 rework c9268c31 done (entry 41499), worktree removed, re-review started. 3.1 done 43840002 on p110-p3 (entry 41622, adds route-focus skip, top-modal-only useModal, footer-primary initial focus, backdrop close); worktree removed; verify 3.1 + independent P3 review started. PR #96: web ubuntu and macos failed, logs pending run completion; PR #97: web green, cargo pending
 - 2026-12-07T06:44:15Z note — P4 re-review: no blocking; p110-p4 pushed, PR #98 opened
+- 2026-12-07T06:44:39Z note — P3 independent review: no blocking; 6 non-blocking items (hash nav drops from, failed chunk focus, wrapper div, swap selector, footer selector, missing close unit test) queued for rework after verify 3.1
+- 2026-12-07T06:51:24Z verdict — coord 3.1 APPROVE
+- 2026-12-07T06:51:31Z note — 3.1 verify APPROVE (entry +156 B); P3 rework task task_39fc3bd9cd27 dispatched before 3.2 (3.2 held until rework lands)
+- 2026-12-07T06:53:37Z note — PR #96 CI: web ubuntu+macos fail note-plus.spec.ts:71 (keyup collapse still shows +); fix task task_8add05bfb1c1 on p110-p1
+- 2026-12-07T06:54:34Z gate — ask gate_720cf32b123c on task_1a5a7108af5d (status completed): PR #97 P2 verdict
