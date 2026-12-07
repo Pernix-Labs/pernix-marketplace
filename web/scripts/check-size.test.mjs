@@ -420,8 +420,8 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     "/items/:id+stage": 69996,
     "/items/:id/docs": 68257,
     "/items/:id/reports": 67645,
-    "/items/:id/attachments/:at": 74952,
-    "/items/:id/attachments/:at+note": 79963,
+    "/items/:id/attachments/:at": 75140,
+    "/items/:id/attachments/:at+note": 80148,
   });
   const m = JSON.parse(manifest());
   const dyn = (/** @type {string} */ src, /** @type {string} */ file, imports = ["index.html"]) => {
@@ -590,8 +590,8 @@ test("assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the sh
     "/items/:id+stage": 69996,
     "/items/:id/docs": 68257,
     "/items/:id/reports": 67645,
-    "/items/:id/attachments/:at": 74952,
-    "/items/:id/attachments/:at+note": 79963,
+    "/items/:id/attachments/:at": 75140,
+    "/items/:id/attachments/:at+note": 80148,
     "/items/new": 66197,
     "/items/:id/edit": 66197,
     "/items/:id/assignments": 68329,
@@ -607,8 +607,8 @@ test("assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the sh
 test("assignee-ui task 4 caps: Tasks DAG count in the shared DocHead", () => {
   expect(ROUTE_CAPS).toMatchObject({
     "/items/:id/docs": 68257,
-    "/items/:id/attachments/:at": 74952,
-    "/items/:id/attachments/:at+note": 79963,
+    "/items/:id/attachments/:at": 75140,
+    "/items/:id/attachments/:at+note": 80148,
   });
 });
 
@@ -668,8 +668,8 @@ test("assignee-ui review rounds 1-2 caps: shared assign/model chunk (sendCommand
     "/items/:id+stage": 69996,
     "/items/:id/docs": 68257,
     "/items/:id/reports": 67645,
-    "/items/:id/attachments/:at": 74952,
-    "/items/:id/attachments/:at+note": 79963,
+    "/items/:id/attachments/:at": 75140,
+    "/items/:id/attachments/:at+note": 80148,
     "/items/new": 66197,
     "/items/:id/edit": 66197,
     "/needs-you": 47768,
@@ -690,8 +690,8 @@ test("assignee-ui fix r2 caps: own-event key filter in the shared assign/model c
     "/items/:id+stage": 69996,
     "/items/:id/docs": 68257,
     "/items/:id/reports": 67645,
-    "/items/:id/attachments/:at": 74952,
-    "/items/:id/attachments/:at+note": 79963,
+    "/items/:id/attachments/:at": 75140,
+    "/items/:id/attachments/:at+note": 80148,
     "/needs-you": 47768,
     "/items/:id/assignments": 68329,
   });
