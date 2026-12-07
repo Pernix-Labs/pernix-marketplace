@@ -15,3 +15,6 @@ run: run_0eab4b9288dd
 - 2026-12-07T05:00:15Z note — design review by C: objections (close logic vs replace px state; drop Override guard; keep / heuristic) -> revision task task_9328a1eab82b
 - 2026-12-07T05:01:16Z gate — ask gate_ed8daad3a8d1 on task_fec81403f5ae (status completed): design approval (after C revision 4bde5ae5)
 - 2026-12-07T05:01:33Z gate — design approve (foreman): run P1, P2, P4 in parallel where files are disjoint, P3 after P2, P5 last
+- 2026-12-07T05:01:44Z note — dag task task_e053f11dfd60 dispatched to fresh A
+- 2026-12-07T05:06:24Z gate — ask gate_b2af8d72022a on task_e053f11dfd60 (status completed): tasks approval (commit 42ec144d, validate-dag OK 11 tasks depth 8)
+- 2026-12-07T05:06:43Z gate — tasks approve (foreman): entry budget raises to measured size pre-approved for these features (log each, no stop, overrides S 'stop and ask' on entry); 2 live workers fine
