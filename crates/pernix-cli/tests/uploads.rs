@@ -259,13 +259,22 @@ fn doc_review_and_qa_reports_upload_first() {
     let rep = t.file("review.md", b"looks good\n");
     let v = t.json(
         Some(B),
-        &["review", "record", &x, &rep, "--verdict", "pass"],
+        &[
+            "review",
+            "record",
+            &x,
+            &rep,
+            "--verdict",
+            "pass",
+            "--head",
+            &head,
+        ],
     );
     // The daemon names the report by round.
     let r = attachment(&v["itemView"], "review-1.md");
     assert_eq!(r["kind"], serde_json::json!({"review-report": 1}));
     assert_eq!(v["itemView"]["review"]["rounds"][0]["report"], r["id"]);
-    t.json(Some(B), &["item", "move", &x, "--to", "qa"]);
+    t.json(Some(A), &["item", "move", &x, "--to", "qa"]);
     let run = t.file("run.md", b"ran\n");
     let v = t.json(
         Some(D),
@@ -305,6 +314,8 @@ fn refused_command_after_upload_names_the_staged_hash() {
             &report,
             "--verdict",
             "pass",
+            "--head",
+            "0123456789abcdef0123456789abcdef01234567",
         ],
         &[],
     );

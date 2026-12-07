@@ -47,7 +47,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 ## Definitions
 
 - **Actor roles.** `H` human. `FM` foreman (an agent identity the engine marks as foreman). `AS` assignee: the actor equal to the item's current assignee. `RV` reviewer: agent recording a Code Review report. `QA` QA agent: agent recording QA case, case-review or run reports. `AG` any agent. `SYS` system (daemon-observed facts: CI, merge, cleanup).
-- **Implementer set.** Agent identities of every assignment record on the item (R12), current and past. (D5)
+- **Implementer set.** Agent identities of every assignment record on the item (R12), current and past. (D5) An identity is compared by its Orca terminal handle, the same way on every item type: a different terminal is independent whatever its agent and model, and a subagent running in an implementer's terminal is that implementer (amended 2026-12-07, v0.0.8 e2e R4-6, foreman ruling msg_6cf61988f10b).
 - **Active statuses.** Specifying, In Progress, Code Review, QA, PR. **Terminal.** Done, Abandoned. **Non-terminal.** all others.
 - **Human go.** Item created in Planned by H, or by FM with a recorded human quote; or Draft -> Planned by H, or by FM with a recorded human quote.
 - **Stage order.** In Progress -> Code Review -> QA -> PR -> Done. "Next stage" skips stages in the item's skip set (R6).
@@ -110,7 +110,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 | T6 | Specifying -> In Progress | Spec | AS, FM, H | R, D, T approved (R8), no unresolved `implement` edge |
 | T7 | In Progress -> next stage | both | AS, FM, H | branch and head SHA recorded; next stage per skips (R6); Code Review entry respects round cap (R5.4) |
 | T8 | Code Review -> In Progress | both | RV, FM, H | current round report verdict `changes-requested` (R9) |
-| T9 | Code Review -> next stage | both | RV, FM, H | current round report verdict `pass` |
+| T9 | Code Review -> next stage | both | AS, FM, H | current round report verdict `pass`, round `to` = item head (`ReviewOnHead`); RV records only (amended 2026-12-07, v0.0.8 e2e R4-7, R4-9) |
 | T10 | QA -> In Progress | both | QA, FM, H | current run report has >= 1 FAIL classed `code` (R10) |
 | T11 | QA -> Code Review | both | AS, FM | Code Review not skipped; head SHA differs from last reviewed SHA; next round reviews only new commits |
 | T12 | QA -> next stage | both | QA, AS, FM, H (AS amended 2026-12-06, v0.0.6 e2e R2-11) | cases reviewed `pass`; run report on current head SHA; every case PASS or waived |
@@ -189,7 +189,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 3. WHEN AS, FM or H submits a `draft` or `changes-requested` doc that has a new version since the request THEN state SHALL become `pending-review`.
 4. WHEN an `approved` doc gets a new version THEN state SHALL become `draft`, the approval SHALL move to history, and the item status SHALL stay unchanged.
 5. WHEN a doc is approved THEN the command SHALL carry the hash reviewed; IF it differs from the current hash THEN rules SHALL reject with `DocHashMismatch`.
-6. IF Design is approved before Requirements, or Tasks before Design THEN rules SHALL reject with `DocOrder { doc, needs }`.
+6. IF Design is approved before Requirements, or Tasks before Design THEN rules SHALL reject with `DocOrder { doc, needs }`. On a Spec whose QA is not skipped, submitting or approving Tasks while Test cases is not approved SHALL be rejected with `DocOrder { doc: tasks, needs: test-cases }` (amended 2026-12-07, v0.0.8 e2e R4-2). → `pernix-rules/tests/docs.rs::tasks_wait_for_test_cases`
 7. WHEN FM approves a doc THEN the doc SHALL be in the Auto Approve set, else `HumanOnly`; approval record `by: foreman, via: auto-approve`. H approves any doc: `by: human, via: ui | cli | verbal-via-foreman`, with quote for verbal.
 8. WHEN an approval is recorded THEN it SHALL store by, via, quote (optional), at, doc hash.
 9. WHEN a request-changes submission (R16) targets a doc in `pending-review` or `approved` THEN the doc SHALL become `changes-requested` (D7 for `approved`), with the submission as reason. Allowed actors: those who may approve that doc.
@@ -207,6 +207,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 2. WHEN RV records the round report THEN it SHALL attach `review-<n>.md` with verdict `pass | changes-requested`, finding counts by severity, SHA range, reviewer agent, model, handle.
 3. IF a report is recorded for a round that already has one THEN rules SHALL reject with `ReportExists { round }`.
 4. WHEN T8 or T9 is attempted without a report for the current round THEN rules SHALL reject with `ReportMissing`.
+5. WHEN a push is recorded in Code Review THEN the open round (no report) SHALL take the new head as `to`, or, once the last round has a report, a new round SHALL open from the last reviewed SHA to the new head. T9 SHALL reject with `ReviewNotOnHead` unless the last round's `to` equals the item head (amended 2026-12-07, v0.0.8 e2e R4-7). → `pernix-rules/tests/review.rs::push_in_code_review_retargets_or_opens_a_round`
 
 ### Requirement 10: QA phases
 
@@ -229,7 +230,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 
 #### Acceptance Criteria
 
-1. WHEN the item enters PR THEN it SHALL record PR number and head SHA, with `ci: pending`, `conflict: false`, `verdict: pending`, `merge: pending`, `cleanup: pending`.
+1. WHEN the item enters PR THEN it SHALL record PR number and head SHA, with `ci: pending`, `conflict: false`, `verdict: pending`, `merge: pending`, `cleanup: pending`; a PR already linked with the same number and head SHALL keep its `ci`, checks, run URL and `conflict`: only a new head resets CI (amended 2026-12-07, v0.0.8 e2e R4-11). → `pernix-rules/tests/pr.rs::move_to_pr_keeps_ci_on_unchanged_head`
 2. WHEN SYS records CI THEN `ci` SHALL be `pending | green | red(own | infra | flake)` for a head SHA. A new head SHA SHALL reset `ci` to pending.
 3. WHEN FM or H records a verdict THEN `verdict` SHALL be `changes | approved`. Verdict `approved` and H's merge permission SHALL be refused (`Preconditions`, T14, `ci-not-green`) unless `ci` is green for the item's current head; the engine then reads CI for the item at once (ci-recorder NG9 as amended) (amended 2026-12-06, v0.0.6 e2e R2-12). → `pernix-engine/tests/ci.rs::approval_needs_green_ci_and_reads_it_now`
 4. WHEN H grants merge permission THEN it SHALL be recorded; H MAY revoke it before merge. Each is a history event.
@@ -261,7 +262,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 2. `blocked` SHALL be raised for: an unresolved edge whose gate point is the item's next gated move; or a full running cap at Planned (D3).
 3. `waiting-human` SHALL be raised for: a `pending-review` doc not in Auto Approve; an open thread whose turn is the human's (R14.4); a PR with ci green, verdict approved, QA passed or skipped, Auto Merge off and no permission; a Draft item created by FM without a human go; an assignment observed blocked on input.
 4. `waiting-foreman` SHALL be raised for: a `pending-review` doc in Auto Approve; a PR with ci green and verdict pending; a held round cap; a QA `env` FAIL (D4).
-5. `attention` SHALL be raised from observations: dispatch failed or lost, terminal gone, no heartbeat within 5 minutes of assignment start; and for an unmerged PR whose recorded `conflict` is true (amended 2026-12-06, v0.0.6 e2e R2-4: GitHub runs no `pull_request` CI on a conflicting PR, so it must not read as pending). → `pernix-engine/tests/ci.rs::conflicting_pr_recorded_and_flagged`
+5. `attention` SHALL be raised from observations: dispatch failed or lost, terminal gone, no heartbeat within 5 minutes of assignment start; and for an unmerged PR whose recorded `conflict` is true (amended 2026-12-06, v0.0.6 e2e R2-4: GitHub runs no `pull_request` CI on a conflicting PR, so it must not read as pending), at any stage with a linked PR, In Progress through PR (amended 2026-12-07, v0.0.8 e2e R4-4). → `pernix-engine/tests/ci.rs::conflicting_pr_recorded_and_flagged`, `pernix-rules/tests/flags.rs::pr_conflict_at_any_stage_with_a_linked_pr`
 6. WHEN observations are passed THEN they SHALL be plain values (liveness, dispatch state, last heartbeat, seal check result) with their observation times. Rules SHALL NOT fetch them.
 7. `paused` SHALL be raised while the open assignment is paused. `tampered` SHALL be raised when the seal observation reports mismatch on a terminal item.
 8. WHEN flags are returned THEN they SHALL be ordered by a fixed severity order fixed in design.md.

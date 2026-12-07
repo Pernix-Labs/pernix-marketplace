@@ -227,15 +227,17 @@ pub const TRANSITIONS: [Row; 18] = [
         &[P::ReportPresent, P::VerdictChangesRequested, P::RoundCap],
         Inputs::NONE,
     ),
+    // R4-9: the coordinator (AS) owns the move on after a passed round; the reviewer only records.
     row(
         RowId::T9,
         set(&[CodeReview]),
         Target::NextStage,
         SPEC_TASK,
-        &[RV, FM, H],
+        &[AS, FM, H],
         &[
             P::ReportPresent,
             P::VerdictPass,
+            P::ReviewOnHead,
             P::DocsApproved,
             P::RoundCap,
         ],
@@ -565,6 +567,11 @@ fn check_pre<B: Board>(
         P::VerdictPass => pass(
             last_round.is_some_and(|r| r.verdict == Some(Verdict::Pass)),
             F::VerdictNotPass,
+        ),
+        // R4-7: the passed round covers the head the item moves on with.
+        P::ReviewOnHead => pass(
+            last_round.is_some_and(|r| Some(r.to) == item.head),
+            F::ReviewNotOnHead,
         ),
         P::CodeFail => pass(
             last_run.is_some_and(|r| {

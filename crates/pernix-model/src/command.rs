@@ -192,6 +192,11 @@ pub enum CommandKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         findings: Option<u16>,
+        /// The head the reviewer read; must be the open round's `to` (R4-7). Optional on the
+        /// wire (R7.1); the rules refuse a record without it (`HeadRequired`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        head: Option<GitSha>,
     },
     RecordRun {
         report: NewAttachment,

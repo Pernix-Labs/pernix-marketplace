@@ -385,7 +385,8 @@ fn create(exe: &Path, spec: &str, deps: &[TaskId], env: &Env) -> Result<TaskId, 
     r
 }
 
-/// The `worker-start` command C runs next for a minted task (D8, R8.4).
+/// The `worker-start` command C runs next for a minted task (D8, R8.4). `models` = false when
+/// the agent offers no model choice (Orca lists none for it): no `--model`/`--effort`.
 fn dispatch_hint(
     task: &TaskId,
     kind: MintKind,
@@ -393,6 +394,7 @@ fn dispatch_hint(
     n: u16,
     pick: &Pick,
     isolation: bool,
+    models: bool,
 ) -> String {
     let mut s = format!("orca orchestration worker-start --task {task}");
     if kind == MintKind::Rework && isolation {
@@ -401,7 +403,7 @@ fn dispatch_hint(
         s.push_str(" --worktree current");
     }
     let _ = write!(s, " --agent {}", pick.agent);
-    if let Some(m) = &pick.model {
+    if let Some(m) = pick.model.as_ref().filter(|_| models) {
         let _ = write!(s, " --model {m}");
         if let Some(e) = &pick.effort {
             let _ = write!(s, " --effort {}", out::name(e));
@@ -1088,10 +1090,15 @@ fn event(
                             MintKind::Rework => format!("rework {round}"),
                         };
                         let _ = writeln!(out, "{coord} {what}: task {task}");
+                        // Unknown agent or no matrix: keep the pick as minted.
+                        let models = daemon_matrix(global, env).is_none_or(|m| {
+                            m.agent(pick.agent.as_str())
+                                .is_none_or(|a| !a.models.is_empty())
+                        });
                         let _ = writeln!(
                             out,
                             "dispatch: {}",
-                            dispatch_hint(&task, kind, coord, round, &pick, isolation)
+                            dispatch_hint(&task, kind, coord, round, &pick, isolation, models)
                         );
                     }
                     0
@@ -1310,12 +1317,12 @@ mod tests {
         let c = pernix_model::parse_coord("2.1").unwrap();
         let t = task(1);
         assert_eq!(
-            dispatch_hint(&t, MintKind::Verify, c, 1, &pick, true),
+            dispatch_hint(&t, MintKind::Verify, c, 1, &pick, true, true),
             "orca orchestration worker-start --task task_000000000001 --worktree current \
              --agent claude --model opus-5.5 --effort high --json"
         );
         assert_eq!(
-            dispatch_hint(&t, MintKind::Rework, c, 2, &pick, true),
+            dispatch_hint(&t, MintKind::Rework, c, 2, &pick, true, true),
             "orca orchestration worker-start --task task_000000000001 --worktree new-child \
              --name spec-2.1-rework2 --agent claude --model opus-5.5 --effort high --json"
         );
@@ -1324,8 +1331,17 @@ mod tests {
             ..pick
         };
         assert_eq!(
-            dispatch_hint(&t, MintKind::Rework, c, 1, &bare, false),
+            dispatch_hint(&t, MintKind::Rework, c, 1, &bare, false, true),
             "orca orchestration worker-start --task task_000000000001 --worktree current --agent claude --json"
+        );
+        // F2: an agent Orca lists without models (opencode) gets no --model or --effort.
+        let opencode = Pick {
+            agent: parse_agent_name("opencode").unwrap(),
+            ..pick
+        };
+        assert_eq!(
+            dispatch_hint(&t, MintKind::Verify, c, 1, &opencode, false, false),
+            "orca orchestration worker-start --task task_000000000001 --worktree current --agent opencode --json"
         );
     }
 

@@ -74,8 +74,9 @@ fn row_actors(row: RowId) -> &'static [Role] {
     match row {
         RowId::T1 => &[H, FM, AG],
         RowId::T2 | RowId::T3 | RowId::T4 | RowId::T5 => &[H, FM],
-        RowId::T6 | RowId::T7 | RowId::T15 => &[AS, FM, H],
-        RowId::T8 | RowId::T9 => &[RV, FM, H],
+        // R4-9: the coordinator (AS) moves Code Review -> next stage; RV only records.
+        RowId::T6 | RowId::T7 | RowId::T9 | RowId::T15 => &[AS, FM, H],
+        RowId::T8 => &[RV, FM, H],
         RowId::T10 => &[QA, FM, H],
         // R2-11: the coordinator (AS) moves QA -> next stage on the same preconditions.
         RowId::T12 => &[QA, AS, FM, H],
@@ -929,10 +930,16 @@ fn task_walk_with_test_cases() {
     let review = CommandKind::RecordReview {
         report: md(),
         verdict: Verdict::Pass,
+        head: Some(sha(2)),
         findings: None,
     };
     step(&mut it, review, &rv()).unwrap();
-    step(&mut it, mv(Status::Qa), &rv()).unwrap();
+    // R4-9: the reviewer records, the coordinator moves on.
+    assert!(matches!(
+        step(&mut it, mv(Status::Qa), &rv()),
+        Err(RuleError::ActorNotAllowed { .. })
+    ));
+    step(&mut it, mv(Status::Qa), &as_()).unwrap();
     assert_eq!(it.status, Status::Qa);
 
     let run = CommandKind::RecordRun {

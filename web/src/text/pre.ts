@@ -142,6 +142,8 @@ export function preText(p: Pre, ctx: RuleCtx = {}): string {
       return "The Spike report accepted";
     case "follow-up":
       return "A follow-up item or a reason for none";
+    case "review-on-head":
+      return "A passed review round on the current head";
     default:
       return assertNever(p, String(p));
   }

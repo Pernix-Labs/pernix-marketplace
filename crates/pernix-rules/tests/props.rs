@@ -283,6 +283,14 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         29 => C::RecordReview {
             report: new_att(p),
             verdict: verdict(q),
+            head: item
+                .review
+                .rounds
+                .last()
+                .map(|r| r.to)
+                .filter(|_| !q.is_multiple_of(4))
+                .unwrap_or_else(|| sha(q % 4))
+                .into(),
             findings: None,
         },
         30 => C::RecordRun {

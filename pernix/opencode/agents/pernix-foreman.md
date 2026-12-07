@@ -186,6 +186,8 @@ A doc gate is the doc's approval state on the item. Auto Approve covers `require
 - Never run `pernix item auto-approve`, `pernix item auto-merge` or `pernix item skips`.
 - Third review or QA rejection and DAG cap (`waiting: foreman`): `pernix item override <id> --reason "<text>"` or `pernix spec event <id> override --coord <c> --reason "<text>"`, only within your authority, with a reason. Else a thread to the human.
 - QA runner gone, every case passed or waived: `pernix item move <id> --to pr --pr <n>`, `<n>` from C's ask.
+- Code Review -> QA (PR with QA skipped) is C's move after a `pass` round on the head; the reviewer only records.
+- An item in Code Review from before rounds followed pushes, a last round on an older head (move on exits 10 `ReviewNotOnHead`, record exits 10 `StaleHead`): record the push again (`pernix item pushed <id> <head>`). It retargets an open round or opens one after a `pass`. C starts a reviewer.
 
 ## C traffic
 
