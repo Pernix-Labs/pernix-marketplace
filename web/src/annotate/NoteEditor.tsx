@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { CommandKind, ItemView, LineRange, NoteView } from "../api";
 import { command } from "../client/routes";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
@@ -73,6 +73,11 @@ export function NoteEditor({
 }: EditorProps) {
   const first = "note" in target ? target.note.body : "";
   const [text, setText] = useState(first);
+  const root = useRef<HTMLElement>(null);
+  // A new note opens from "+" or the gutter: focus its text, not the page body.
+  useEffect(() => {
+    if (!("note" in target)) root.current?.querySelector("textarea")?.focus();
+  }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -98,7 +103,7 @@ export function NoteEditor({
   };
   const size = mobile ? "touch" : "sm";
   return (
-    <section class="px-noteed" aria-label="Note">
+    <section class="px-noteed" aria-label="Note" ref={root}>
       <MarkdownEditor value={text} onInput={setText} item={item} label="Note" />
       {err && (
         <p class="px-noteed__err" role="alert">

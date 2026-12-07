@@ -204,7 +204,7 @@ test.describe("gesture chunks", () => {
     await expect(page.locator(".px-note")).toHaveCount(2);
     expect(seen).toEqual([]);
     await page.getByRole("button", { name: "Line 3", exact: true }).click();
-    await expect(page.locator(".px-selbar")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Add note on / })).toBeVisible();
     await expect.poll(() => seen.length).toBe(1);
   });
 });

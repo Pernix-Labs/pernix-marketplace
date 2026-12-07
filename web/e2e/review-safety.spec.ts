@@ -59,7 +59,7 @@ test("note preview (/api/render)", async ({ fake, page }) => {
   fake.onRender(() => ({ status: 200, body: { html: payload } }));
   await signIn(page, fake, `${BASE}/attachments/${AT.design}`);
   await page.getByRole("button", { name: "Lines 1 to 12", exact: true }).click();
-  await page.locator(".px-selbar").getByRole("button", { name: "Add note" }).click();
+  await page.getByRole("button", { name: /^Add note on / }).click();
   await page.getByRole("textbox", { name: "Note" }).fill("anything");
   await page.getByRole("button", { name: "Preview" }).click();
   await inert(page, page.locator(".px-ed__preview"));
