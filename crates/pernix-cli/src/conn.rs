@@ -143,12 +143,17 @@ mod win {
 }
 
 /// R1.3 line: `pernixd not reachable at <path>[: <reason>]; next: <command>`, the command from
-/// the install record of `data` (R11.1, no spawn). The reason is printed only for a socket path
-/// over `SUN_LEN`.
+/// the install record of `data` (R11.1, no spawn). The reason is left out only for a daemon
+/// that is down (missing or refused); any other cause is printed, such as a socket path over
+/// `SUN_LEN` or a sandbox that denies the connect (R4-5).
 pub fn unreachable(err: &mut dyn Write, data: &Path, listener: &Path, e: &io::Error) {
     let path = listener.display();
     let next = next(data);
-    let _ = if e.kind() == io::ErrorKind::InvalidInput {
+    let down = matches!(
+        e.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+    );
+    let _ = if !down {
         writeln!(err, "pernixd not reachable at {path}: {e}; next: {next}")
     } else {
         writeln!(err, "pernixd not reachable at {path}; next: {next}")
@@ -373,6 +378,31 @@ mod tests {
         }
         std::fs::remove_dir_all(&d).unwrap();
         assert!(token(&d).is_err());
+    }
+
+    /// R4-5: a denied connect (an agent sandbox) names its cause, unlike a daemon that is down.
+    #[test]
+    fn denied_connect_names_its_cause() {
+        let p = Path::new("/nonexistent-pernix-data/run/pernixd.sock");
+        let data = Path::new("/nonexistent-pernix-data");
+        let line = |e: io::Error| {
+            let mut out = Vec::new();
+            unreachable(&mut out, data, p, &e);
+            String::from_utf8(out).unwrap()
+        };
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            line(denied),
+            format!(
+                "pernixd not reachable at {}: permission denied; next: pernix daemon install\n",
+                p.display()
+            )
+        );
+        let down = line(io::Error::from(io::ErrorKind::ConnectionRefused));
+        assert!(
+            down.ends_with(".sock; next: pernix daemon install\n"),
+            "{down}"
+        );
     }
 
     #[cfg(unix)]

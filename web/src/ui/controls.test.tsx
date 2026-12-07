@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
 import { Overview } from "../item/Overview";
 import { Icon } from "./Icon";
-import { MarkdownHtml, upgradeHandles } from "./MarkdownHtml";
+import { MarkdownHtml, upgradeHandles, wrapTables } from "./MarkdownHtml";
 import { Menu } from "./Menu";
 import { Radio } from "./Radio";
 import { Select, type SelectOption } from "./Select";
@@ -258,6 +258,14 @@ class Node {
   setAttribute(k: string, v: string) {
     this.attrs[k] = v;
   }
+  tabIndex = -1;
+  ownerDocument = { createElement: (t: string) => new Node(t) };
+  get parentElement() {
+    return this.parent;
+  }
+  get classList() {
+    return { contains: (c: string) => this.className.split(" ").includes(c) };
+  }
 }
 
 describe("MarkdownHtml handle upgrade (C9, D3)", () => {
@@ -283,5 +291,29 @@ describe("MarkdownHtml handle upgrade (C9, D3)", () => {
     expect(fenced.parent?.tag).toBe("pre");
     expect(partial.parent).toBe(prose);
     expect(prose.kids[0]).toBe(`ran in ${H} `);
+  });
+
+  test("a wide table holding a handle gets its scroll region and the handle button, once each", () => {
+    vi.stubGlobal("document", { createElement: (t: string) => new Node(t) });
+    const code = new Node("code", H);
+    const table = new Node("table", new Node("tr", new Node("td", code)));
+    const root = new Node("div", table);
+    for (let i = 0; i < 2; i++) {
+      wrapTables(root as never);
+      upgradeHandles(root as never);
+    }
+    vi.unstubAllGlobals();
+
+    const region = root.kids[0] as Node;
+    expect([region.tag, region.className, region.attrs.role]).toEqual([
+      "div",
+      "px-md__table",
+      "region",
+    ]);
+    expect(region.kids).toEqual([table]);
+    const buttons = root.all("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].kids).toEqual([code]);
+    expect(buttons[0].parent?.tag).toBe("td");
   });
 });

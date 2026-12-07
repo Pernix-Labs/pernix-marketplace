@@ -24,6 +24,8 @@ pub(super) struct Shared {
     pub reject_token: bool,
     /// One-shot `terminal.focus` error code.
     pub focus_error: Option<String>,
+    /// One-shot wait before the next `terminal.focus` reply.
+    pub focus_delay: Option<Duration>,
     pub stopped: bool,
     /// The server thread has its socket (or pipe instance) up.
     pub listening: bool,
@@ -337,9 +339,10 @@ fn answer(state: &State, line: &[u8]) -> (Duration, Vec<u8>) {
     }
     if *req.method == *crate::FOCUS {
         let code = s.focus_error.take();
+        let delay = s.focus_delay.take().unwrap_or(none);
         let list = default_fixture(&s.fixtures, Method::TerminalList, b"{}");
         drop(s);
-        return (none, focus(&env, code, &list, req.params));
+        return (delay, focus(&env, code, &list, req.params));
     }
     let method = Method::from_name(&req.method)
         .ok()

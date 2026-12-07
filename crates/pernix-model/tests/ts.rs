@@ -573,7 +573,7 @@ fn generated_types_additive() {
         ),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } };"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required";"#,
         ),
         (
             "Action.ts",
@@ -581,11 +581,11 @@ fn generated_types_additive() {
         ),
         (
             "Pre.ts",
-            r#" | "dag-complete" | "verdict-on-head" | "merge-requested" | "qa-declared" | "spike-report" | "spike-accepted" | "follow-up";"#,
+            r#" | "dag-complete" | "verdict-on-head" | "merge-requested" | "qa-declared" | "spike-report" | "spike-accepted" | "follow-up" | "review-on-head";"#,
         ),
         (
             "PreFailure.ts",
-            r#" | { "dag-incomplete": { open: number, total: number, } } | "verdict-stale" | "merge-not-requested" | "qa-undeclared" | "spike-report-missing" | "spike-not-accepted" | "follow-up-missing";"#,
+            r#" | { "dag-incomplete": { open: number, total: number, } } | "verdict-stale" | "merge-not-requested" | "qa-undeclared" | "spike-report-missing" | "spike-not-accepted" | "follow-up-missing" | "review-not-on-head";"#,
         ),
         (
             "FlagReason.ts",
@@ -617,7 +617,7 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } }"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required""#,
             r#"import type { DagRefusal } from "./DagRefusal";"#,
         ),
         ("TextError.ts", "", ""),

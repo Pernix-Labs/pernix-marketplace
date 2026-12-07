@@ -3,13 +3,26 @@ import { useId, useRef } from "preact/hooks";
 import { type ModalProps, useModal } from "./Dialog";
 import { IconButton } from "./IconButton";
 
-export function BottomSheet({ title, summary, children, footer, onClose }: ModalProps) {
+export function BottomSheet({
+  full,
+  title,
+  summary,
+  children,
+  footer,
+  onClose,
+}: ModalProps & { full?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
   useModal(ref, onClose);
   return (
     <div class="px-scrim px-scrim--bottom">
-      <div ref={ref} class="px-sheet" role="dialog" aria-modal="true" aria-labelledby={id}>
+      <div
+        ref={ref}
+        class={full ? "px-sheet px-sheet--full" : "px-sheet"}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={id}
+      >
         <div class="px-sheet__grip" aria-hidden="true" />
         <div class="px-sheet__head">
           <div class="px-dialog__text">

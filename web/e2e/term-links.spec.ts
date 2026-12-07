@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { ASSIGN, HANDLE, handlePost, thread } from "./fake/fixtures";
+import { ASSIGN, event, HANDLE, handlePost, post, thread } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -78,4 +78,36 @@ test("inline-code handle in a post is the same control; prose and fenced code st
   await expect.poll(() => clip(page)).toBe(HANDLE);
   await expect(tip(page)).toHaveText("Copied");
   expect(focuses(fake)).toHaveLength(1);
+});
+
+test("a wide table holding an inline-code handle: one scroll region, one handle button, also after a re-render", async ({
+  fake,
+  page,
+}) => {
+  const cells = Array.from({ length: 12 }, (_, i) => `<td>column ${i} with a long cell text</td>`);
+  const wide = post({
+    id: "po_00e0ad0011",
+    body: "wide table",
+    bodyHtml: `<table><tbody><tr><td><code>${HANDLE}</code></td>${cells.join("")}</tr></tbody></table>`,
+  });
+  const w = { ...v, threads: [thread({ id: TH, posts: [wide] })] };
+  fake.setItem(w);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${w.id}/threads?thread=${TH}`);
+  await expect.poll(() => fake.streams()).toBe(1);
+  const body = page.locator(".px-post .px-md");
+  const check = async () => {
+    await expect(body.locator(".px-md__table")).toHaveCount(1);
+    await expect(body.locator(".px-md__table .px-md__table")).toHaveCount(0);
+    const link = body.locator(".px-md__table > table td").getByRole("button", { name: NAME });
+    await expect(link).toHaveCount(1);
+    await expect(link.locator("button")).toHaveCount(0);
+    await expect(link).toHaveText(HANDLE);
+  };
+  await check();
+
+  fake.setItem({ ...w, title: "Re-rendered title" });
+  fake.emit(event(w.id));
+  await expect(page.getByRole("heading", { name: "Re-rendered title" })).toBeVisible();
+  await check();
 });

@@ -18,3 +18,8 @@ test.each([actorText, whoText])("agent, foreman, human and system", (text) => {
   expect(r("human")).toBe("you");
   expect(r("system")).toBe("system");
 });
+
+test("text not ending with the handle: the full text, then the handle link", () => {
+  const r = renderToString(<Who a={agent(false)} text={() => "claude · opus"} />);
+  expect(r).toBe(`claude · opus ${link}`);
+});

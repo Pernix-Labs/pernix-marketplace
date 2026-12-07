@@ -8,7 +8,7 @@ export function Who({ a, text }: { a: ActorView; text: (a: ActorView) => string 
   const h = a.agent.handle;
   return (
     <>
-      {s.slice(0, s.length - h.length)}
+      {s.endsWith(h) ? s.slice(0, s.length - h.length) : `${s} `}
       <TermLink handle={h} />
     </>
   );

@@ -90,6 +90,7 @@ const errors = variants<RuleError>()(
   "quote-required",
   "quote-not-allowed",
   "line-count-required",
+  "head-required",
   "unknown-case",
   "case-passed",
   { "spec-only": { action: "submit-doc" } },
@@ -146,6 +147,7 @@ const pres = variants<Pre>()(
   "spike-report",
   "spike-accepted",
   "follow-up",
+  "review-on-head",
 );
 true satisfies Covers<Pre, typeof pres>;
 
@@ -189,6 +191,7 @@ const failures = variants<PreFailure>()(
   "spike-report-missing",
   "spike-not-accepted",
   "follow-up-missing",
+  "review-not-on-head",
 );
 true satisfies Covers<PreFailure, typeof failures>;
 

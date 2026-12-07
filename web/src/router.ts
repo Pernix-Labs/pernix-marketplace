@@ -31,6 +31,9 @@ const hasWindow = typeof window !== "undefined";
 // Holds pathname + search so a query change (e.g. `/project?p=`) re-renders.
 const url = store(hasWindow ? location.pathname + location.search : "/board");
 let focusNext = false;
+let last = url.get().split("?")[0];
+// The current entry's state, so a guard re-push keeps its `from` (C11).
+let here: object | null = hasWindow ? history.state : null;
 
 function sync(): void {
   const path = canon(location.pathname);
@@ -50,7 +53,10 @@ export function navigate(to: string, opts: { replace?: boolean; force?: boolean 
   if (!opts.force && guard && !guard(to)) return;
   const u = new URL(to, location.href);
   const next = canon(u.pathname) + u.search;
-  history[opts.replace ? "replaceState" : "pushState"]({ px: true }, "", next + u.hash);
+  if (opts.replace) history.replaceState({ ...history.state, px: true }, "", next + u.hash);
+  else
+    history.pushState({ px: true, from: location.pathname + location.search }, "", next + u.hash);
+  here = history.state;
   focusNext = true;
   url.set(next);
   scrollTo(0, 0);
@@ -61,11 +67,12 @@ if (hasWindow) {
   addEventListener("popstate", () => {
     // The browser already moved: put the current url back; the guard opens its dialog with the target.
     if (guard && !guard(location.pathname + location.search + location.hash)) {
-      history.pushState({ px: true }, "", url.get());
+      history.pushState({ ...here, px: true }, "", url.get());
       return;
     }
     focusNext = true;
     sync();
+    here = history.state;
   });
 }
 
@@ -78,8 +85,14 @@ export function useRoute(): Match & { url: string } {
 export function useRouteEffects({ route, params, url: u }: Match & { url: string }): void {
   useEffect(() => {
     document.title = route.title(params);
+    const p = u.split("?")[0];
+    const was = last;
+    last = p;
     if (!focusNext) return;
     focusNext = false;
+    // Opening, switching or closing the Docs dialog: the dialog moves focus and restores its opener (R4.3).
+    const d = (x: string) => x.replace(/\/docs$/, "");
+    if ((d(was) !== was || d(p) !== p) && d(was) === d(p)) return;
     document.querySelector<HTMLElement>('main h1[tabindex="-1"]')?.focus();
   }, [u]);
 }

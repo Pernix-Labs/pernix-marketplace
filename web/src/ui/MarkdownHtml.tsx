@@ -1,5 +1,22 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
+import "./markdown.css";
 import { label, onTermClick, TERM_RE } from "./TermLink";
+
+const WRAP = "px-md__table";
+
+/** Puts each table in a focusable scroll region, so the table keeps its role and scrolls from the keyboard. */
+export function wrapTables(root: ParentNode) {
+  for (const t of root.querySelectorAll("table")) {
+    if (t.parentElement?.classList.contains(WRAP)) continue;
+    const w = t.ownerDocument.createElement("div");
+    w.className = WRAP;
+    w.tabIndex = 0;
+    w.setAttribute("role", "region");
+    w.setAttribute("aria-label", "Table, scrolls sideways");
+    t.replaceWith(w);
+    w.append(t);
+  }
+}
 
 /** C9 (D3): wrap each inline `code` whose whole text is a handle in the TermLink button. */
 export function upgradeHandles(root: Element): void {
@@ -19,9 +36,11 @@ export function upgradeHandles(root: Element): void {
 /** The only place daemon-rendered (sanitised) markdown HTML enters the DOM (C2). */
 export function MarkdownHtml({ html, class: cls }: { html: string; class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Preact rewrites innerHTML only when html changes, so wrapping and upgrading after each html render is enough.
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
+    wrapTables(root);
     upgradeHandles(root);
     return onTermClick(root);
   }, [html]);

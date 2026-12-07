@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
 
 use axum::Router;
@@ -92,7 +92,7 @@ pub struct App {
     pub web: &'static web::Site,
     pub host: Option<Box<str>>,
     pub stop: Notify,
-    /// `terminal.focus` writer (p110 C3); the lock serialises clicks.
+    /// `terminal.focus` writer (p110 C3); one focus at a time, a click meanwhile is 503.
     pub focus: Arc<Mutex<pernix_engine::pernix_orca::Focus>>,
 }
 
@@ -1510,15 +1510,24 @@ async fn focus_terminal(
     only(&c, Listener::Ui)?;
     let req: wire::FocusTerminal = parse(body, JSON_MAX)?;
     let f = Arc::clone(&c.app.focus);
-    let r = tokio::task::spawn_blocking(move || lock(&f).focus(req.handle.as_str()))
-        .await
-        .map_err(|_| ApiError::Unavailable("orca"))?;
+    // A focus in flight answers the next click 503 at once: a hung Orca never queues clicks.
+    let r = tokio::task::spawn_blocking(move || match f.try_lock() {
+        Ok(mut g) => Some(g.focus(req.handle.as_str())),
+        Err(TryLockError::Poisoned(p)) => Some(p.into_inner().focus(req.handle.as_str())),
+        Err(TryLockError::WouldBlock) => None,
+    })
+    .await
+    .map_err(|e| {
+        eprintln!("pernixd: terminal focus failed: {e}");
+        ApiError::Unavailable("orca")
+    })?;
     match r {
-        Ok(()) => Ok(StatusCode::NO_CONTENT.into_response()),
-        Err(kind) => {
+        Some(Ok(())) => Ok(StatusCode::NO_CONTENT.into_response()),
+        Some(Err(kind)) => {
             eprintln!("pernixd: terminal focus failed: {kind:?}");
             Err(ApiError::Unavailable("orca"))
         }
+        None => Err(ApiError::Unavailable("orca")),
     }
 }
 

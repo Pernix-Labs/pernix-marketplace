@@ -203,6 +203,7 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
             let kind = CommandKind::RecordReview {
                 report,
                 verdict: r.verdict,
+                head: Some(r.head),
                 findings: r.findings,
             };
             p.steps.push(command(r.id, &kind, vec![fill]));
@@ -1312,7 +1313,7 @@ mod tests {
                 "claude",
             ],
             (["review", "record"], _) => {
-                vec![ID, "r.md", "--verdict", "pass"]
+                vec![ID, "r.md", "--verdict", "pass", "--head", SHA]
             }
             (["qa", "run"], _) => vec![ID, "run.md", "--head", SHA, "--case", "a=pass"],
             (["qa", "waive"], _) => vec![

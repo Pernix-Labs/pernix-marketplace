@@ -244,7 +244,7 @@ test('wiring present in all three trees', () => {
 const BOOTSTRAP_PINS = {
   'src/pernix/hooks/bin/bootstrap.sh': 'abfdfffef552a84bbdd6caaafe5923d24a60a5f9c28b26746eaa1b60569c83df',
   'src/pernix/hooks/bin/pernix-bin.sh': 'afaeb080095d7c76556dc385349c7f4526b67d7b42378d576b544de2035afa70',
-  'src/pernix/bin/manifest.txt': '62948ab401499f8b11394892caefb8006e612f060a9eb8b4f411f061a4ccd9ee',
+  'src/pernix/bin/manifest.txt': 'a219da974af30ceb85d2b8f7e67d9340eda00a1c9dc5f9cfcae8a2c3b52eb47e',
   'src/pernix/bin/pernix-bootstrap': '02f0af969fef0c85a5598f73083369374c1b5e3238e3f63e5b4abef8da66e7f4',
   'src/pernix/bin/pernix-bootstrap.ps1': '61abc67e86c0c3bd5824de10ff7e859b46c5b4c501300ba37657b5217840c2c7',
 }

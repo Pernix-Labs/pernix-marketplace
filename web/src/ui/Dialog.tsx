@@ -24,6 +24,15 @@ export function inertOutside(root: HTMLElement): HTMLElement[] {
   return inerted;
 }
 
+export function restoreTarget(opener: HTMLElement | null): HTMLElement | null {
+  if (opener?.isConnected && opener !== document.body) return opener;
+  const main = document.getElementById("main");
+  return main?.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? main;
+}
+
+// Open modals, innermost last: only it answers Escape and Tab when a confirm sits over a dialog (R4.8).
+const open: HTMLElement[] = [];
+
 export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void) {
   const close = useRef(onClose);
   close.current = onClose;
@@ -35,10 +44,16 @@ export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void
     if (!root) return;
     const opener = document.activeElement as HTMLElement | null;
     const inerted = inertOutside(root);
+    open.push(root);
     const list = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
-    (root.querySelector<HTMLElement>(".px-btn--primary:not(:disabled)") ?? list()[0])?.focus();
+    // Footer primary only: a primary inside the body (Docs Approve) must not take focus on open.
+    (
+      root.querySelector<HTMLElement>("[class*=__foot] .px-btn--primary:not(:disabled)") ??
+      list()[0]
+    )?.focus();
 
     const onKey = (e: KeyboardEvent) => {
+      if (open.at(-1) !== root) return;
       if (e.key === "Escape") {
         e.preventDefault();
         close.current();
@@ -60,9 +75,9 @@ export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
+      open.splice(open.indexOf(root), 1);
       for (const el of inerted) el.inert = false;
-      const back = opener?.isConnected ? opener : document.getElementById("main");
-      back?.focus();
+      restoreTarget(opener)?.focus();
     };
   }, [ref]);
 }
@@ -82,7 +97,7 @@ export function Dialog({
   children,
   footer,
   onClose,
-}: ModalProps & { size?: "sm" | "md" }) {
+}: ModalProps & { size?: "sm" | "md" | "lg" }) {
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
   useModal(ref, onClose);

@@ -95,6 +95,11 @@ impl FakeRuntime {
         self.state.lock().focus_error = Some(code.to_owned());
     }
 
+    /// The next `terminal.focus` waits `ms` before answering (one-shot).
+    pub fn focus_delay(&self, ms: u64) {
+        self.state.lock().focus_delay = Some(Duration::from_millis(ms));
+    }
+
     pub fn reject_token(&self, reject: bool) {
         self.state.lock().reject_token = reject;
     }

@@ -760,3 +760,58 @@ async fn terminal_focus_ui_only() {
     d.fake.resume();
     d.stop();
 }
+
+/// p110 C3: a click while a focus is in flight is 503 at once, with no second Orca call.
+#[tokio::test(flavor = "current_thread")]
+async fn terminal_focus_in_flight_is_503() {
+    let mut d = Daemon::new("focus-busy");
+    d.procs = Some(support::outside_peer());
+    std::fs::write(
+        d.fixtures.join("terminal.list.json"),
+        json!({"terminals": [{"handle": A}]}).to_string(),
+    )
+    .expect("terms");
+    let session = support::world::seed_session(&d);
+    d.start();
+    let origin = format!("http://{}", d.running.as_ref().expect("up").ui_addr);
+    let h = support::world::human(&d, &session).header("origin", &origin);
+    let path = "/api/terminal/focus";
+    d.fake.focus_delay(1500);
+    let body = json!({"handle": A});
+
+    let (first, second) = tokio::join!(h.post_json(path, &body), async {
+        while focus_calls(&d).is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let t = std::time::Instant::now();
+        let r = h.post_json(path, &body).await;
+        (r, t.elapsed())
+    });
+    let (second, took) = second;
+    assert_eq!(
+        second.status,
+        503,
+        "{}",
+        String::from_utf8_lossy(&second.body)
+    );
+    assert_eq!(
+        second.json()["detail"],
+        json!({"unavailable": {"reason": "orca"}})
+    );
+    assert!(
+        took < Duration::from_millis(1000),
+        "answered at once: {took:?}"
+    );
+    assert_eq!(
+        first.status,
+        204,
+        "{}",
+        String::from_utf8_lossy(&first.body)
+    );
+    assert_eq!(focus_calls(&d).len(), 1, "the busy click sends nothing");
+
+    let r = h.post_json(path, &body).await;
+    assert_eq!(r.status, 204, "free again after the first returns");
+    assert_eq!(focus_calls(&d).len(), 2);
+    d.stop();
+}
