@@ -96,3 +96,23 @@ run: run_0eab4b9288dd
 - 2026-12-07T07:55:08Z note — 5.1 done 36eb899e on p110-p5 (from main ca334612); worktree removed; verify 5.1 dispatched
 - 2026-12-07T07:59:57Z note — P2 merged main 89db4075 gate G green, pushed to #97; worktree removed
 - 2026-12-07T08:07:41Z gate — ask gate_653b7b41c7c9 on task_5f4854ae1c96 (status completed): PR #96 P1 verdict
+- 2026-12-07T08:08:11Z note — PR #96 (P1) merged as 5f5f8310; local p110-p1 deleted
+- 2026-12-07T08:08:25Z note — p110-p2 and p110-p3 conflict with main after #96 (check-size). P2 merge-main task task_186ff257e76c dispatched; P3 re-merge after P2 lands to avoid a third round
+- 2026-12-07T08:08:37Z verdict — coord 5.1 APPROVE
+- 2026-12-07T08:08:47Z note — 5.1 verify APPROVE (nit: no log line on JoinError 503); 5.2 dispatched
+- 2026-12-07T08:18:50Z worker_done — coord 5.2, sha ec2472a6, p110-p5 web; addedText/metaText unused in annotate/text.ts
+- 2026-12-07T08:18:51Z verify-minted — coord 5.2 round 1, task task_209c598991b1
+- 2026-12-07T08:19:01Z note — 5.2 done ec2472a6 on p110-p5; worktree removed; verify 5.2 dispatched. Dead code left: annotate/text.ts addedText/metaText (for 5.3 or review)
+- 2026-12-07T08:24:42Z verdict — coord 5.2 APPROVE
+- 2026-12-07T08:24:50Z note — 5.2 verify APPROVE; P5 follow-up task task_16b624c112d6 (dead annotate helpers, charter version handle via Who) before 5.3
+- 2026-12-07T08:31:41Z note — P5 follow-up 23c8463c (dead helpers removed, charter version via Who); worktree removed; 5.3 dispatched
+- 2026-12-07T08:35:05Z note — P2 merged main (with #96) ea02bce8 gate G green, pushed to #97; worktree removed
+- 2026-12-07T08:58:03Z worker_done — coord 5.3, sha db8970f2, merged main 5f5f8310; gate G green
+- 2026-12-07T08:58:03Z verify-minted — coord 5.3 round 1, task task_4439c3b88000
+- 2026-12-07T08:58:20Z note — 5.3 done db8970f2 (merged main 5f5f8310, entry 41517), gate G green; worktree removed incl. ignored target/ and web/.cache; verify 5.3 + independent P5 review started
+- 2026-12-07T08:59:24Z note — P5 independent review: no blocking; queued final P5 task after P2/P3 land: merge main (MarkdownHtml combine with P2), try_lock focus 503, Who endsWith guard, annotate click test
+- 2026-12-07T08:59:36Z verdict — coord 5.3 APPROVE
+- 2026-12-07T08:59:36Z note — 5.3 verify APPROVE (static; verifier could not rebuild: corepack shim missing in its env). Entry 41500->41517 ruled by C under foreman pre-approval (reply msg_24b3e0485ce7 context)
+- 2026-12-07T08:59:53Z note — all coords approved; closeout docs task task_4478b984b29b dispatched on spec branch
+- 2026-12-07T09:01:52Z note — closeout docs 446e503e (assignee-ui, watch-doorbell, spec-engine arch docs, nospawn comment)
+- 2026-12-07T09:13:23Z gate — ask gate_f985dbe52f33 on task_1a5a7108af5d (status completed): PR #97 P2 verdict after table rework and main merge; cargo (windows) fails only cargo deny on new RUSTSEC-2026-0649 (serde_json 1.0.154, fix >=1.0.157), not from this PR
