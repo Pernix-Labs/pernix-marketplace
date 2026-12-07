@@ -33,7 +33,11 @@ cases?: Array<string>, } | { "kind": "submit-doc", doc: DocKind, } | { "kind": "
 /**
  * Hash reviewed (R8.5).
  */
-hash: string, via: Via, quote: string | null, } | { "kind": "add-note", target: string, lines: LineRange, body: string, } | { "kind": "edit-note", note: string, body: string, } | { "kind": "delete-note", note: string, } | { "kind": "request-changes", target: string, } | { "kind": "open-thread" } & NewPost | { "kind": "reply", thread: string, post: NewPost, } | { "kind": "resolve-thread", thread: string, note: string | null, } | { "kind": "reopen-thread", thread: string, } | { "kind": "record-branch", branch: string, } | { "kind": "record-push", sha: string, } | { "kind": "record-review", report: NewAttachment, verdict: Verdict, findings?: number, } | { "kind": "record-run", report: NewAttachment, head: string, cases: Array<CaseResult>, } | { "kind": "waive-case", 
+hash: string, via: Via, quote: string | null, } | { "kind": "add-note", target: string, lines: LineRange, body: string, } | { "kind": "edit-note", note: string, body: string, } | { "kind": "delete-note", note: string, } | { "kind": "request-changes", target: string, } | { "kind": "open-thread" } & NewPost | { "kind": "reply", thread: string, post: NewPost, } | { "kind": "resolve-thread", thread: string, note: string | null, } | { "kind": "reopen-thread", thread: string, } | { "kind": "record-branch", branch: string, } | { "kind": "record-push", sha: string, } | { "kind": "record-review", report: NewAttachment, verdict: Verdict, 
+/**
+ * The head the reviewer read; must be the open round's `to` (R4-7).
+ */
+head: string, findings?: number, } | { "kind": "record-run", report: NewAttachment, head: string, cases: Array<CaseResult>, } | { "kind": "waive-case", 
 /**
  * Index into `QaState.runs`.
  */

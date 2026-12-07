@@ -536,9 +536,10 @@ impl Fingerprint for CommandKind {
             C::RecordReview {
                 report,
                 verdict,
+                head,
                 findings,
             } => {
-                h.tag(29).put(report).put(verdict);
+                h.tag(29).put(report).put(verdict).put(head);
                 put_added(h, findings.is_some(), |h| {
                     h.put(findings);
                 });

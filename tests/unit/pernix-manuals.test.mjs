@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '1486f92231fd67ffe9cbcf6d97049f15c096a5091ab97bf2750dc714d4439b1b',
+  'src/pernix/skills/pernix/SKILL.src.md': 'fe1eee7ab775d1f14bb76877dab849e5c4681b8124d40a608698a71cb50bfca1',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -597,7 +597,7 @@ test('branch push and code review move', () => {
 })
 
 test('review and qa agents', () => {
-  has(section(C, 'Closeout'), 'names the `pernix-review` skill, then `pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`', 'Never you, never a worker that implemented the item.',
+  has(section(C, 'Closeout'), 'names the `pernix-review` skill, then `pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`', 'Never you, never a worker that implemented the item.',
     '`pernix qa run`', '`pernix qa waive`', 'then back through Code Review')
   assert.doesNotMatch(C, /pernix qa (cases|case-review)/)
 })
@@ -886,7 +886,7 @@ test('coordinator records no CI', () => {
 test('reviewer and QA agents move the item', () => {
   const close = section(C, 'Closeout')
   // R4-9: the reviewer records and moves back on changes; after a pass C moves on (table.rs T9).
-  inOrder(close, 'names the `pernix-review` skill', '`pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`',
+  inOrder(close, 'names the `pernix-review` skill', '`pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`',
     '`changes-requested` -> its own move `pernix item move <id> --to in-progress`', '`pass` -> no move', 'A `pass` round on the head -> you move it on: `pernix item move <id> --to qa`',
     '`pernix item move <id> --to pr --pr <n>` when QA is skipped')
   // R4-3: the reviewer starts in the same turn as the move to Code Review.
@@ -1162,6 +1162,8 @@ const ROLE_TABLE = [
   ['F', 'FM', 'item create --type <x> --title <x> --project <x> --repo <x> --description-file <x> --agent <x> --model <x> --status draft', 'new'],
   ['F', 'FM', 'item create --type <x> --title <x> --project <x> --repo <x> --description-file <x> --agent <x> --model <x> --status planned --quote ""', 'new'],
   ['F', 'FM', 'item move <x> --to planned --quote ""', 'draft'],
+  // F5: a legacy pass on an older head; recording the push again opens a new round.
+  ['F', 'FM', 'item pushed <x> <x>', 'code-review'],
   ['F', 'FM', 'item dep add <x> <x> --until', 'draft'],
   ['F', 'FM', 'item start <x>', 'planned', 'specifying'],
   ['F', 'FM', 'item start <x> --human', 'planned', 'in-progress'],
@@ -1228,7 +1230,7 @@ const ROLE_TABLE = [
   ['C', 'AS', 'thread open <x> --title <x> --body-file <x> --key <x>', 'in-progress'],
   ['C', 'AS', 'thread reply <x> <x> --body-file <x> --key <x>', 'in-progress'],
   // Code Review agent brief
-  ['C', 'RV', 'review record <x> <x> --verdict <x> --findings <x>', 'code-review'],
+  ['C', 'RV', 'review record <x> <x> --verdict <x> --head <x> --findings <x>', 'code-review'],
   // R4-9: after a passed round on the head the assignee moves Code Review on (table.rs T9).
   ['C', 'AS', 'item move <x> --to qa', 'code-review'],
   ['C', 'AS', 'item move <x> --to pr --pr <x>', 'code-review'],

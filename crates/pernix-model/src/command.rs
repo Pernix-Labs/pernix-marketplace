@@ -189,6 +189,8 @@ pub enum CommandKind {
     RecordReview {
         report: NewAttachment,
         verdict: Verdict,
+        /// The head the reviewer read; must be the open round's `to` (R4-7).
+        head: GitSha,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         findings: Option<u16>,

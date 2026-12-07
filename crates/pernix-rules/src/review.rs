@@ -27,7 +27,7 @@ pub fn check<B: Board>(
     by: &By<'_>,
     ctx: &Ctx<'_, B>,
 ) -> Result<Plan, RuleError> {
-    let CommandKind::RecordReview { report, .. } = kind else {
+    let CommandKind::RecordReview { report, head, .. } = kind else {
         return Err(wrong(Action::RecordReview, item));
     };
     independent(item, by, false, Action::RecordReview)?;
@@ -39,6 +39,21 @@ pub fn check<B: Board>(
         .ok_or_else(|| wrong(Action::RecordReview, item))?;
     if round.report.is_some() {
         return Err(RuleError::ReportExists { round: round.n });
+    }
+    // R4-7: the verdict is for the head the reviewer read; a push since moved the round on.
+    if *head != round.to {
+        return Err(RuleError::StaleHead { head: *head });
+    }
+    // R5.2: a reviewer that pushed the round's head reviews its own code.
+    let own = item
+        .history
+        .as_slice()
+        .iter()
+        .any(|e| matches!(e.op, Op::Push(sha) if sha == round.to) && Some(e.actor) == by.aref);
+    if own {
+        return Err(RuleError::NotIndependent {
+            role: IndependenceRole::Implementer,
+        });
     }
     check_new(report, false)?;
     Ok(Plan {
@@ -52,6 +67,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         report,
         verdict,
         findings,
+        ..
     } = kind
     else {
         return;

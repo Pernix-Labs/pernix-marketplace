@@ -92,7 +92,7 @@ pub enum RuleError {
     NoOpenAssignment {
         action: Action,
     },
-    /// CI result for a head other than the item's (R11.2).
+    /// CI result or review verdict for a head other than the item's or the round's (R11.2, R4-7).
     StaleHead {
         head: GitSha,
     },
@@ -244,7 +244,7 @@ impl fmt::Display for RuleError {
             Self::NoOpenAssignment { action } => {
                 write!(f, "{action:?} needs an open assignment")
             }
-            Self::StaleHead { head } => write!(f, "CI result for {head} is for a stale head"),
+            Self::StaleHead { head } => write!(f, "{head} is a stale head"),
             Self::CleanupRecorded => f.write_str("worktree cleanup is already recorded"),
             Self::FatesMismatch { expected, got } => {
                 write!(f, "cleanup needs {expected} worktree fates, got {got}")

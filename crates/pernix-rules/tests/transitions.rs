@@ -930,6 +930,7 @@ fn task_walk_with_test_cases() {
     let review = CommandKind::RecordReview {
         report: md(),
         verdict: Verdict::Pass,
+        head: sha(2),
         findings: None,
     };
     step(&mut it, review, &rv()).unwrap();

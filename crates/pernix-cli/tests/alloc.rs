@@ -613,6 +613,8 @@ fn watch_every_event_kind_decodes_without_allocations() {
                 &rep,
                 "--verdict",
                 "changes-requested",
+                "--head",
+                &sha(round),
             ],
         );
         if round < 3 {
@@ -624,7 +626,19 @@ fn watch_every_event_kind_decodes_without_allocations() {
     r(a, &["item", "pushed", &x, &head]);
     r(a, &["item", "move", &x, "--to", "code-review"]);
     let rep = file("review-4.md", b"report\n");
-    r(b, &["review", "record", &x, &rep, "--verdict", "pass"]);
+    r(
+        b,
+        &[
+            "review",
+            "record",
+            &x,
+            &rep,
+            "--verdict",
+            "pass",
+            "--head",
+            &head,
+        ],
+    );
     r(a, &["item", "move", &x, "--to", "qa"]);
     let (ca, cb) = ("TC1", "TC2");
     let run_md = file("run.md", b"ran\n");

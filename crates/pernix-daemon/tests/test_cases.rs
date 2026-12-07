@@ -166,7 +166,7 @@ async fn task_with_qa_cases_gate_run_fail_case_rerun_pr() {
     approve_cases(&h, &id, "tc", CASES).await;
     ok(&cmd(&a, &id, "cr1", &mv("code-review")).await);
     let rep = md(&b, &id, "review.md", "ok\n").await;
-    let review = json!({"kind": "record-review", "report": rep, "verdict": "pass"});
+    let review = json!({"kind": "record-review", "report": rep, "verdict": "pass", "head": head()});
     ok(&cmd(&b, &id, "rv", &review).await);
     ok(&cmd(&a, &id, "qa", &mv("qa")).await);
     ok(&cmd(&a, &id, "pr", &json!({"kind": "record-pr", "number": 7})).await);
@@ -217,7 +217,7 @@ async fn task_without_qa_refuses_cases_straight_to_pr() {
 
     to_code_review(&d, &h, &id, A).await;
     let rep = md(&b, &id, "review.md", "ok\n").await;
-    let review = json!({"kind": "record-review", "report": rep, "verdict": "pass"});
+    let review = json!({"kind": "record-review", "report": rep, "verdict": "pass", "head": head()});
     ok(&cmd(&b, &id, "rv", &review).await);
     ok(&cmd(&a, &id, "pr", &json!({"kind": "record-pr", "number": 7})).await);
     let v = ok(&cmd(&a, &id, "mv", &mv("pr")).await);
@@ -331,7 +331,7 @@ async fn legacy_qa_item_resumes_after_code_fail() {
     .await);
     ok(&cmd(&a, &id, "lr-cr2", &mv("code-review")).await);
     let rep = md(&b, &id, "review2.md", "ok\n").await;
-    let review = json!({"kind": "record-review", "report": rep, "verdict": "pass"});
+    let review = json!({"kind": "record-review", "report": rep, "verdict": "pass", "head": head2});
     ok(&cmd(&b, &id, "lr-rv2", &review).await);
     ok(&cmd(&a, &id, "lr-qa2", &mv("qa")).await);
     let rep = md(&q, &id, "run2.md", "ran\n").await;

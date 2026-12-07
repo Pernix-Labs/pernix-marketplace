@@ -231,6 +231,14 @@ fn tasks_wait_for_test_cases() {
     i.docs.as_mut().unwrap()[TC as usize].gate = DocGate::Approved;
     approve(&mut i, T, 3).unwrap();
 
+    // F4: test cases back to changes-requested (a QA `fail:case`) after tasks were approved: a
+    // new tasks version still goes through.
+    i.status = Status::Qa;
+    i.docs.as_mut().unwrap()[TC as usize].gate = DocGate::ChangesRequested;
+    upload(&mut i, T, 5, &as_()).unwrap();
+    submit(&mut i, T, &as_()).unwrap();
+    approve(&mut i, T, 5).unwrap();
+
     // QA skipped: no test-cases doc, tasks go on after design.
     let mut s = spec();
     s.skips = Skips::NONE.with(Stage::Qa);

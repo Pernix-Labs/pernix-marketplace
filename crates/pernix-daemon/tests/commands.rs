@@ -290,7 +290,8 @@ async fn every_command_kind_happy_path_and_rejection() {
     // Three rejected review rounds hold the cap; Override lifts it (R5.5).
     let review = async |w: &mut Walk, round: u8, verdict: &str| {
         let rep = md(&b, &x, &format!("review-{round}.md"), "report\n").await;
-        let body = json!({"kind": "record-review", "report": rep, "verdict": verdict});
+        let body =
+            json!({"kind": "record-review", "report": rep, "verdict": verdict, "head": sha(round)});
         w.ok(&b, &x, body).await
     };
     for round in 1..=3u8 {

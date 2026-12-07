@@ -313,11 +313,24 @@ fn before(item: &Item, doc: DocKind) -> Option<DocKind> {
 }
 
 /// R4-2: a Spec that runs QA submits and approves `tasks` only after `test-cases` is approved.
+/// Once `tasks` was approved, later test-cases versions (a QA `fail:case`) no longer gate it.
 fn cases_first(item: &Item, doc: DocKind) -> Result<(), RuleError> {
     let needs = DocKind::TestCases;
+    let approved_before = || {
+        item.history.as_slice().iter().any(|e| {
+            matches!(
+                e.op,
+                Op::DocApproved {
+                    doc: DocKind::Tasks,
+                    ..
+                }
+            )
+        })
+    };
     let gated = doc == DocKind::Tasks
         && item.ty == ItemType::Spec
-        && required_docs(item).any(|d| d == needs);
+        && required_docs(item).any(|d| d == needs)
+        && !approved_before();
     if gated && state(item, needs, Action::SubmitDoc)?.gate != DocGate::Approved {
         return Err(RuleError::DocOrder { doc, needs });
     }

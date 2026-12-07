@@ -32,7 +32,7 @@ async fn in_review(d: &Daemon, session: &str) -> String {
 async fn record(d: &Daemon, id: &str, findings: Option<u16>) -> Value {
     let b = agent(d, B);
     let rep = md(&b, id, "review.md", "report\n").await;
-    let mut body = json!({"kind": "record-review", "report": rep, "verdict": "changes-requested"});
+    let mut body = json!({"kind": "record-review", "report": rep, "verdict": "changes-requested", "head": "01".repeat(20)});
     if let Some(n) = findings {
         body["findings"] = json!(n);
     }
@@ -53,8 +53,7 @@ async fn record_review_findings_served() {
     let b = agent(&d, B);
     let rep = md(&b, &id, "review.md", "report\n").await;
     for (i, bad) in [json!(65536), json!(-1)].into_iter().enumerate() {
-        let body =
-            json!({"kind": "record-review", "report": rep, "verdict": "pass", "findings": bad});
+        let body = json!({"kind": "record-review", "report": rep, "verdict": "pass", "head": "01".repeat(20), "findings": bad});
         let e = err(&cmd(&b, &id, &format!("b{i}"), &body).await, 400);
         assert_eq!(e["detail"]["bad-request"]["field"], "body", "{e}");
     }

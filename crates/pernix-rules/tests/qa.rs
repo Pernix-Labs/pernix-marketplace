@@ -407,6 +407,7 @@ fn legacy_item_reenters_qa_in_execution() {
     let review = CommandKind::RecordReview {
         report: file(),
         verdict: Verdict::Pass,
+        head: sha(3),
         findings: None,
     };
     run(&mut it, 5, review, &rv(), &b).unwrap();

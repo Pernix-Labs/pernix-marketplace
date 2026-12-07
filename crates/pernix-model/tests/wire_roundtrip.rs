@@ -1334,6 +1334,7 @@ fn api_gaps_2_model_fields() {
     let review = |findings| CommandKind::RecordReview {
         report: report.clone(),
         verdict: Verdict::Pass,
+        head: sha(),
         findings,
     };
     absent(&review(None), &["findings"]);
