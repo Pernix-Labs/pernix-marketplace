@@ -77,3 +77,17 @@ run: run_0eab4b9288dd
 - 2026-12-07T07:16:00Z note — P2 rework 76960509 (table wrapper region, display:table); pushed to PR #97; worktree removed; quick re-review started
 - 2026-12-07T07:17:04Z note — P2 rework re-review: no blocking; notes: every table gets a tab stop and region even when it fits (label then inaccurate), fake-DOM unit test, focus ring offset
 - 2026-12-07T07:21:13Z gate — ask gate_d7aa7e7bd7a5 on task_151323ff93fd (status completed): PR #98 P4 verdict
+- 2026-12-07T07:22:10Z worker_done — coord 3.2, sha 39a2ded6, p110-p3 gate G green
+- 2026-12-07T07:22:10Z verify-minted — coord 3.2 round 1, task task_c126b797994e
+- 2026-12-07T07:22:23Z note — 3.2 done 39a2ded6 on p110-p3 gate G green (entry budget 41633); worktree removed; verify 3.2 dispatched; P3 rework re-review started
+- 2026-12-07T07:22:48Z note — PR #98 (P4) merged by foreman as ca334612; local branch p110-p4 deleted
+- 2026-12-07T07:23:05Z note — P3 rework re-review: no blocking; small items for the P3 merge-main task: decodeURIComponent try/catch on #frag, scope getElementById to dialog body
+- 2026-12-07T07:23:48Z rework-minted — coord 3.2 round 1, task task_047ed93e9df2
+- 2026-12-07T07:24:03Z note — 3.2 verify REJECT (stale vs main after #98, check-size conflicts); rework 3.2-rework1 dispatched with 2 small DocsTab fixes
+- 2026-12-07T07:24:25Z note — P1 merge-main task task_ec273090b544 dispatched (after #98); P2 merge-main queued
+- 2026-12-07T07:33:14Z note — P1 merged main cf9ea1f8 gate G green, pushed to #96; P2 merge-main task task_cf4f46e0c927 dispatched
+- 2026-12-07T07:34:41Z worker_done — coord 3.2, sha a7b57715, merged main ca334612; gate G green
+- 2026-12-07T07:34:41Z verify-minted — coord 3.2 round 2, task task_19a6337eeb4a
+- 2026-12-07T07:34:50Z note — 3.2 rework1 done a7b57715 (merged main, entry 41670, DocsTab fragment fixes), gate G green; worktree removed; verify round 2 dispatched
+- 2026-12-07T07:37:00Z verdict — coord 3.2 APPROVE
+- 2026-12-07T07:37:40Z note — 3.2 verify round 2 APPROVE; p110-p3 pushed, PR #99 opened; 5.1 dispatched (ctx_1239c96a2e7f)
