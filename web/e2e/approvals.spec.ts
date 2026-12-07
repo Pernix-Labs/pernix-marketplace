@@ -285,14 +285,14 @@ test("read-only Spec item: Auto Merge as text with the resolved default", async 
   await expect(page.getByText("Use default (currently Off)")).toBeVisible();
 });
 
-test("Task item: sets Auto Merge through the control, no Auto Approve (R9.8)", async ({
+test("Task item: sets Auto Merge through the control, shows Auto Approve (R9.8, R3.6)", async ({
   fake,
   page,
   isMobile,
 }) => {
   await signIn(page, fake, `/items/${ONE_OFF}`);
-  await expect(page.getByText("Auto Approve")).toHaveCount(0);
   await expect(autoMerge(page)).toHaveText("Off");
+  await expect(trigger(page)).toBeVisible();
   await chooseMerge(page, isMobile, "On");
   await expect(autoMerge(page)).toHaveText("On");
   expect(sent(fake, "set-auto-merge")).toEqual([{ kind: "set-auto-merge", on: true }]);
