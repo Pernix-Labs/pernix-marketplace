@@ -47,3 +47,10 @@ run: run_0eab4b9288dd
 - 2026-12-07T06:01:54Z note — P1 rework done 7a7bc5ef (click-away clears +, lineBox from range, board min-height 240, editor focus; entry 41468->41480 pre-approved); worktree removed; re-review started
 - 2026-12-07T06:02:59Z note — P1 re-review: no blocking; R5.4 gaps (keyboard collapse, touch tap-away) sent to rework task task_5536ba3594c8
 - 2026-12-07T06:15:28Z note — P1 rework 2 done 7a3a91ca; worktree removed; p110-p1 pushed, PR #96 opened; waiting for Build
+- 2026-12-07T06:16:49Z note — 2.2 escalation: e2e:install refused by session permission check; ruled: finish without local web e2e/embed e2e:daemon, CI Build covers them before verdict
+- 2026-12-07T06:17:27Z worker_done — coord 2.2, sha 05268ae6, p110-p2; e2e/embed left to CI
+- 2026-12-07T06:17:27Z verify-minted — coord 2.2 round 1, task task_19f73bd39dfe
+- 2026-12-07T06:17:42Z note — 2.2 done 05268ae6 on p110-p2; worktree removed; verify 2.2 dispatched; independent P2 review started
+- 2026-12-07T06:18:52Z note — P2 independent review: no blocking. Known debt for PR body: display:block tables may lose table role in Safari/VoiceOver and the wide-table scroll box is not keyboard-focusable; CSP filter in markdown.spec broad; right-align column unasserted
+- 2026-12-07T06:19:17Z verdict — coord 2.2 APPROVE
+- 2026-12-07T06:19:54Z note — 2.2 verify APPROVE; 4.2 (ctx_1308cd335e0f) and 3.1 (ctx_30b086208748) dispatched; p110-p2 pushed, PR #97 opened
