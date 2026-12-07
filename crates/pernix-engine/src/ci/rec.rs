@@ -197,11 +197,14 @@ impl Recorder {
                 continue;
             };
             let t = l.force_at.map_or(now, |f| f.max(now));
+            let before = l.wait_until.map_or(p.due, |w| w.max(p.due));
             p.due = p.due.min(t);
             if !matches!(l.fail, Some(Fail::RateLimited { .. } | Fail::TokenStall)) {
                 l.wait_until = l.wait_until.map(|w| w.min(t));
             }
-            if !forced.iter().any(|(who, _)| *who == l.login) {
+            let moved = l.wait_until.map_or(p.due, |w| w.max(p.due)) < before;
+            // Only a poke that moves a read earlier reserves the next gap (F10).
+            if moved && !forced.iter().any(|(who, _)| *who == l.login) {
                 forced.push((l.login.clone(), t));
             }
         }
@@ -822,6 +825,53 @@ mod tests {
         cycle(&mut r, now, Ok(&ok), MID);
         r.poke(at(now, SEC), |_, _| true);
         assert_eq!(r.due(), Some(at(now, 30 * SEC)));
+    }
+
+    /// F10: syncs inside the gap reserve no extra gaps; a sync after the gap reads at once.
+    #[test]
+    fn syncs_in_gap_do_not_stack() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let t0 = at(T0, FIRST);
+        let ok = body(&[&[PASS]], None);
+        cycle(&mut r, t0, Ok(&ok), MID);
+        for s in 0..10 {
+            let now = at(t0, s * SEC);
+            r.poke(now, |_, _| true);
+            if r.due().is_some_and(|d| d <= now) {
+                cycle(&mut r, now, Ok(&ok), MID);
+            }
+        }
+        assert_eq!(
+            r.due(),
+            Some(at(t0, 30 * SEC)),
+            "one forced read after the gap"
+        );
+        cycle(&mut r, at(t0, 30 * SEC), Ok(&ok), MID);
+        let later = at(t0, 130 * SEC);
+        r.poke(later, |_, _| true);
+        assert_eq!(r.due(), Some(later), "read at once");
+    }
+
+    /// F10: two syncs 5 s apart give at most one forced read within 30 s.
+    #[test]
+    fn two_syncs_one_forced_read_per_gap() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let t0 = at(T0, FIRST);
+        let ok = body(&[&[PASS]], None);
+        cycle(&mut r, t0, Ok(&ok), MID);
+        r.poke(t0, |_, _| true);
+        cycle(&mut r, t0, Ok(&ok), MID);
+        r.poke(at(t0, 5 * SEC), |_, _| true);
+        assert_eq!(r.due(), Some(at(t0, 30 * SEC)));
+        cycle(&mut r, at(t0, 30 * SEC), Ok(&ok), MID);
+        r.poke(at(t0, 31 * SEC), |_, _| true);
+        assert_eq!(
+            r.due(),
+            Some(at(t0, 60 * SEC)),
+            "next forced read waits its gap"
+        );
     }
 
     /// F4: only a good read resets the auth failure count, not an Offline round.
