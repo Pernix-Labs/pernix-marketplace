@@ -98,24 +98,24 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-06-p110-web-ui P3 (docs dialog) merge of main #96 P1, #97 P2, #95, #100, #101, #102 (v0.0.9) on top of P3; no new imports; foreman pre-approved raise: entry 41572 -> 41737, /board 41902 -> 42065, /items/:id 66080 -> 66236, /items/:id/threads 71835 -> 71991, /items/:id/threads+compose 76639 -> 76795, /items/:id+stage 71005 -> 71160, /items/:id/docs 69269 -> 69806, /items/:id/reports 69729 -> 69885, /items/:id/attachments/:at 76327 -> 76472, /items/:id/attachments/:at+note 81392 -> 81533, /items/new 67442 -> 67579, /items/:id/edit 67442 -> 67579, /needs-you 47871 -> 48028, /project 56740 -> 56888, /system 52853 -> 53004, /items/:id/assignments 70387 -> 70535.
  * docs/specs/2026-12-06-p110-web-ui P5 (terminal focus links) merge of main #97 P2 and #99 P3 on top of P5 (one MarkdownHtml effect: wrapTables, upgradeHandles, onTermClick; focus try_lock and Who endsWith guard are daemon or tiny; no new imports; entry 41728 within budget 41737; foreman pre-approved raise): /items/:id 66236 -> 67367, /items/:id/threads 71991 -> 73148, /items/:id/threads+compose 76795 -> 77952, /items/:id+stage 71160 -> 72295, /items/:id/docs 69806 -> 70951, /items/:id/reports 69885 -> 70229, /items/:id/attachments/:at 76472 -> 77642, /items/:id/attachments/:at+note 81533 -> 82705, /items/new 67579 -> 68572, /items/:id/edit 67579 -> 68572, /project 56888 -> 57271, /items/:id/assignments 70535 -> 70913; groups form/FormPage.tsx 25870 -> 26844, item/ItemPage.tsx 21354 -> 22488, threads/ThreadsTab.tsx 11853 -> 11946, threads/Composer.tsx 7712 -> 7907, docs/DocsTab.tsx 8617 -> 9310, reports/ReportsTab.tsx 8093 -> 8292, annotate/AnnotateView.tsx 15157 -> 16758, annotate/NoteEditor.tsx 7469 -> 7638, item/changes.tsx 2148 -> 3632, project/ProjectPage.tsx 15168 -> 15543, project/CharterEditor.tsx 6342 -> 7331, assign/AssignTab.tsx 12583 -> 13417.
  * v0.0.9 e2e round 5 (R5-1 flag reason ci-auth: its text in text/flags.ts plus cases in needs/model.ts and item/Header.tsx; measured on main 578689ce): src/form/FormPage.tsx 26844 -> 26855, src/item/ItemPage.tsx 22488 -> 22525, src/threads/ThreadsTab.tsx 11946 -> 11955, src/threads/Composer.tsx 7907 -> 7910, src/docs/DocsTab.tsx 9310 -> 9319, src/reports/ReportsTab.tsx 8292 -> 8300, src/annotate/AnnotateView.tsx 16758 -> 16770, src/item/changes.tsx 3632 -> 3637, src/needs/NeedsPage.tsx 6300 -> 6306, src/project/ProjectPage.tsx 15543 -> 15552, src/project/History.tsx 896 -> 897, src/assign/AssignTab.tsx 13417 -> 13433, /items/:id 67367 -> 67407, /items/:id/threads 73148 -> 73185, /items/:id/threads+compose 77952 -> 77989, /items/:id+stage 72295 -> 72338, /items/:id/docs 70951 -> 70992, /items/:id/reports 70229 -> 70269, /items/:id/attachments/:at 77642 -> 77685, /items/:id/attachments/:at+note 82705 -> 82747, /items/new 68572 -> 68579, /items/:id/edit 68572 -> 68579, /needs-you 48028 -> 48030, /project 57271 -> 57276, /items/:id/assignments 70913 -> 70950.
- * Upload-focus fixes (B1 Composer adds upload rows at paste time, +54 B; B2 one board FilterBar across loading and loaded; the rest is chunk-hash churn; coordinator ruling msg_8e19d7d5bf9d): src/form/FormPage.tsx 26855 -> 26867, src/item/ItemPage.tsx 22525 -> 22529, src/threads/ThreadsTab.tsx 11955 -> 11963, src/threads/Composer.tsx 7910 -> 7964, src/attach/AttachmentsCard.tsx 3456 -> 3457, src/reports/ReportsTab.tsx 8300 -> 8306, src/annotate/AnnotateView.tsx 16770 -> 16772, src/annotate/NoteEditor.tsx 7638 -> 7642, src/item/changes.tsx 3637 -> 3645, src/needs/NeedsPage.tsx 6306 -> 6309, src/project/ProjectPage.tsx 15552 -> 15560, src/project/CharterEditor.tsx 7331 -> 7333, src/assign/AssignTab.tsx 13433 -> 13441, /items/:id 67407 -> 67423, /items/:id/threads 73185 -> 73208, /items/:id/threads+compose 77989 -> 78066, /items/:id+stage 72338 -> 72352, /items/:id/docs 70992 -> 71005, /items/:id/reports 70269 -> 70288, /items/:id/attachments/:at 77685 -> 77698, /items/:id/attachments/:at+note 82747 -> 82764, /items/new 68579 -> 68600, /items/:id/edit 68579 -> 68600, /needs-you 48030 -> 48042, /project 57276 -> 57293, /system 53004 -> 53010, /items/:id/assignments 70950 -> 70973.
+ * Upload-focus fixes on main #116 (B1 Composer adds upload rows at paste time, +48 B; B2 one board FilterBar across loading and loaded, entry within budget; the rest is chunk-hash churn; coordinator ruling msg_8e19d7d5bf9d): src/threads/ThreadsTab.tsx 11955 -> 11956, src/threads/Composer.tsx 7910 -> 7958, /items/:id/threads 73186 -> 73187, /items/:id/threads+compose 77989 -> 78039.
  */
 export const ROUTE_CAPS = {
   "/board": 42065,
-  "/items/:id": 67423,
-  "/items/new": 68600,
-  "/items/:id/edit": 68600,
-  "/items/:id/threads": 73208,
-  "/items/:id/threads+compose": 78066,
-  "/items/:id+stage": 72352,
-  "/items/:id/docs": 71005,
-  "/items/:id/reports": 70288,
-  "/items/:id/attachments/:at": 77698,
-  "/items/:id/attachments/:at+note": 82764,
-  "/needs-you": 48042,
-  "/project": 57293,
-  "/system": 53010,
-  "/items/:id/assignments": 70973,
+  "/items/:id": 67407,
+  "/items/new": 68598,
+  "/items/:id/edit": 68598,
+  "/items/:id/threads": 73187,
+  "/items/:id/threads+compose": 78039,
+  "/items/:id+stage": 72339,
+  "/items/:id/docs": 71004,
+  "/items/:id/reports": 70278,
+  "/items/:id/attachments/:at": 77690,
+  "/items/:id/attachments/:at+note": 82757,
+  "/needs-you": 48041,
+  "/project": 57292,
+  "/system": 53011,
+  "/items/:id/assignments": 70961,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -137,6 +137,7 @@ export const ROUTE_CAPS = {
 // P119 P1 merge of main #84 and #86 (foreman ruling msg_8b9808f79e1c, 2026-12-06): FormPage.tsx 24506 -> 24510, ItemPage.tsx 20308 -> 20378, NeedsPage.tsx 6296 -> 6298.
 // docs/specs/2026-12-06-p110-web-ui P1 CI fix (chunk-hash churn, pre-approved raise): CharterEditor.tsx 5215 -> 5216.
 export const CAPS = {
+  // e2e round 8 R8-1 (QaPhase "skipped" and its "Skipped" phase text in text/review.ts, chunk-hash churn; no new imports): form/FormPage.tsx 26855 -> 26864, docs/DocsTab.tsx 9319 -> 9330, reports/ReportsTab.tsx 8300 -> 8308, annotate/AnnotateView.tsx 16770 -> 16776, annotate/NoteEditor.tsx 7638 -> 7644, item/changes.tsx 3637 -> 3645, needs/NeedsPage.tsx 6306 -> 6307, project/ProjectPage.tsx 15552 -> 15558, project/CharterEditor.tsx 7331 -> 7334, assign/AssignTab.tsx 13433 -> 13441; routes /items/:id/threads 73185 -> 73186, /items/:id+stage 72338 -> 72339, /items/:id/docs 70992 -> 71004, /items/:id/reports 70269 -> 70278, /items/:id/attachments/:at 77685 -> 77690, /items/:id/attachments/:at+note 82747 -> 82757, /items/new 68579 -> 68598, /items/:id/edit 68579 -> 68598, /needs-you 48030 -> 48041, /project 57276 -> 57292, /system 53004 -> 53011, /items/:id/assignments 70950 -> 70961.
   // docs/specs/2026-12-06-p110-web-ui P5 (terminal focus links) (TermLink and Who on handles, MarkdownHtml handle upgrade; entry: lazy-preload map and chunk-hash churn, no new static import; foreman pre-approved raise, coordinator msg_24b3e0485ce7): form/FormPage.tsx 24731 -> 25988, item/ItemPage.tsx 20475 -> 21878, annotate/AnnotateView.tsx 15157 -> 15901, item/changes.tsx 2148 -> 2787, needs/NeedsPage.tsx 6300 -> 6304, project/ProjectPage.tsx 14023 -> 14691, project/CharterEditor.tsx 5215 -> 6480, project/History.tsx 891 -> 896, assign/AssignTab.tsx 11914 -> 12583.
   // docs/specs/2026-12-06-p110-web-ui P2 (markdown stylesheet) merge of main #95 and #101 (v0.0.9) on top of P2; no new imports; foreman pre-approved raise: form/FormPage.tsx 24736 -> 25870, item/ItemPage.tsx 20476 -> 21354, move/MoveTo.tsx 6648 -> 6651, move/dialogs.tsx 4013 -> 4014, project/ProjectPage.tsx 14025 -> 15168, project/CharterEditor.tsx 5215 -> 6342.
   // docs/specs/2026-12-06-p110-web-ui P2 (markdown stylesheet) merge of main #96 (P1 board height and note "+" on top of P2; no new imports; foreman pre-approved raise): form/FormPage.tsx 24731 -> 25847, item/ItemPage.tsx 20475 -> 21347, project/ProjectPage.tsx 15153 -> 15166.
@@ -157,27 +158,27 @@ export const CAPS = {
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   // docs/specs/2026-12-06-p110-web-ui P1 review rework (chunk-hash churn from the entry board.css line, no new imports): item/ItemPage.tsx 20437 -> 20438, attach/AttachmentsCard.tsx 3454 -> 3456, needs/NeedsPage.tsx 6300 -> 6301.
   // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
-  "src/form/FormPage.tsx": 26867,
-  "src/item/ItemPage.tsx": 22529,
+  "src/form/FormPage.tsx": 26864,
+  "src/item/ItemPage.tsx": 22525,
   "src/move/MoveTo.tsx": 6651,
   "src/move/dialogs.tsx": 4014,
-  "src/threads/ThreadsTab.tsx": 11963,
-  "src/threads/Composer.tsx": 7964,
-  "src/attach/AttachmentsCard.tsx": 3457,
+  "src/threads/ThreadsTab.tsx": 11956,
+  "src/threads/Composer.tsx": 7958,
+  "src/attach/AttachmentsCard.tsx": 3456,
   "src/attach/upload.tsx": 3221,
-  "src/docs/DocsTab.tsx": 9319,
-  "src/reports/ReportsTab.tsx": 8306,
-  "src/annotate/AnnotateView.tsx": 16772,
-  "src/annotate/NoteEditor.tsx": 7642,
+  "src/docs/DocsTab.tsx": 9330,
+  "src/reports/ReportsTab.tsx": 8308,
+  "src/annotate/AnnotateView.tsx": 16776,
+  "src/annotate/NoteEditor.tsx": 7644,
   "src/item/stages.tsx": 4935,
   "src/item/approvals.tsx": 3303,
   "src/item/confirm.tsx": 5009,
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 3645,
-  "src/needs/NeedsPage.tsx": 6309,
-  "src/project/ProjectPage.tsx": 15560,
-  "src/project/CharterEditor.tsx": 7333,
+  "src/needs/NeedsPage.tsx": 6307,
+  "src/project/ProjectPage.tsx": 15558,
+  "src/project/CharterEditor.tsx": 7334,
   "src/project/dialogs.tsx": 3512,
   "src/project/History.tsx": 897,
   "src/system/SystemPage.tsx": 11284,

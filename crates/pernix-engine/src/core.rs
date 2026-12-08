@@ -20,8 +20,8 @@ use pernix_model::wire::{
 use pernix_model::{
     Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, FlagSet, Handle,
     IdemKey, Item, ItemId, ItemType, LineRange, MachineName, MediaType, Millis, ModelName,
-    Observations, Op, PostId, RepoKey, Role, RuleError, SealCheck, TextError, TextField, ThreadId,
-    ThreadState,
+    Observations, Op, PostId, QaPhase, RepoKey, Role, RuleError, SealCheck, TextError, TextField,
+    ThreadId, ThreadState,
 };
 use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
@@ -2111,7 +2111,12 @@ impl Core {
                 cap: Some(ROUND_CAP),
             },
             qa: QaView {
-                phase: item.qa.phase,
+                // R8-1: QA declared no reads as skipped, not as the default `cases` phase.
+                phase: if item.skips.contains(pernix_model::Stage::Qa) {
+                    QaPhase::Skipped
+                } else {
+                    item.qa.phase
+                },
                 case_author: item.qa.case_author.map(av),
                 cases: item.qa.cases,
                 case_reviewer: item.qa.case_review.map(|(r, _)| av(r)),

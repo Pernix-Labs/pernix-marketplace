@@ -190,7 +190,12 @@ pub fn view_in<'a>(
     parts: &'a mut Parts,
 ) -> EventView<'a> {
     let ev = &item.history.as_slice()[ix];
-    summary(item, &ev.op, &mut parts.summary);
+    summary(
+        item,
+        &item.history.as_slice()[..ix],
+        &ev.op,
+        &mut parts.summary,
+    );
     parts.read.clear();
     let cr = match &ev.op {
         Op::ChangesRequested { submission, .. } => item

@@ -1560,3 +1560,9 @@ test('questions through ask; reviewer records, C disposes after the verdict', ()
   has(hard, '7. The reviewer records its own verdict before its `worker_done`. You never run `pernix review record`.', 'dispose only once its round shows the verdict')
   has(section(C, 'Closeout'), 'a legacy round: you, never the reviewer, run `pernix item pushed <id> <sha>`')
 })
+
+// R8-1: the Task QA step keys on `qa.phase`, which reads `skipped` when QA is declared no.
+test('Task QA step keys on qa.phase skipped', () => {
+  const task = section(C, 'Task')
+  has(task, '5. QA declared yes (`qa.phase` not `skipped`, `pernix item show <id> --json`):')
+})

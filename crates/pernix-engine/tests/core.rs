@@ -688,6 +688,21 @@ fn test_cases_upload_parses_staged_ids() {
     assert!(matches!(e, CoreError::BadRequest("attachment")), "{e:?}");
 }
 
+/// R8-1: a Task with QA declared no shows QA skipped, not the `cases` phase its coordinator read as declared.
+#[test]
+fn qa_declared_no_shows_phase_skipped() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    for (k, needs, want) in [("c1", false, "skipped"), ("c2", true, "cases")] {
+        let mut c = new_item(ItemType::Task, "QA task");
+        c.needs_qa = Some(needs);
+        let (id, _) = create(&mut core, k, c);
+        let v = item(&mut core, id, &Actor::Human);
+        assert_eq!(v["qa"]["phase"], want, "{v}");
+    }
+}
+
 #[test]
 fn approve_via_must_match_channel() {
     let env = Env::new();

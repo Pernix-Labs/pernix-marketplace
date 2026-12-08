@@ -851,6 +851,51 @@ fn push_in_pr_resets_verdict_and_waits_on_foreman() {
     );
 }
 
+/// R8-2: the reset is an op, so the foreman gets a watch line for it; R8-3: no verdict is
+/// asked while the PR conflicts, and the ask is dated when the conflict clears.
+#[test]
+fn verdict_reset_recorded_and_not_asked_while_conflicting() {
+    let mut it = pr_item();
+    it.head = Some(sha(2));
+    it.assignments[0].end = None;
+    let b = VecBoard::of(&[&it]);
+    let before = it.history.len();
+    run(
+        &mut it,
+        1,
+        CommandKind::RecordPush { sha: sha(3) },
+        &as_(),
+        &b,
+    )
+    .unwrap();
+    assert!(
+        it.history.as_slice()[before..]
+            .iter()
+            .any(|e| e.op == Op::PrVerdict(PrVerdict::Pending)),
+        "{:?}",
+        it.history
+    );
+    let ci = CommandKind::RecordCi {
+        head: sha(3),
+        ci: Ci::Green,
+        checks: None,
+        run_url: None,
+    };
+    sys_at(&mut it, 2, ci, Millis(2_000));
+    let conflict = |c| CommandKind::RecordConflict { conflict: c };
+    sys_at(&mut it, 3, conflict(true), Millis(3_000));
+    let at = Millis(5_000_000);
+    let f = flags(&it, &b, &Observations::default(), CAP, at);
+    assert_eq!(f.get(FlagKind::WaitingForeman).map(|f| f.reason), None);
+    sys_at(&mut it, 4, conflict(false), Millis(4_000));
+    let f = flags(&it, &b, &Observations::default(), CAP, at);
+    assert_eq!(
+        f.get(FlagKind::WaitingForeman)
+            .map(|f| (f.reason, f.raised_at)),
+        Some((FlagReason::PrVerdict, Millis(4_000)))
+    );
+}
+
 /// R7-7: the move to PR on the PR already linked records the move only; `pr #N opened`
 /// stays the one line from when the PR was linked.
 #[test]
