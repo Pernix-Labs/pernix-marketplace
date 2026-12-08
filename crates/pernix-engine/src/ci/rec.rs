@@ -285,6 +285,7 @@ impl Recorder {
                 .map(|(id, p)| (p.due, *id))
                 .collect();
             due.sort_unstable();
+            let first = due.first().map(|d| d.0);
             let mut asks = Vec::new();
             for (_, id) in due {
                 if asks.len() == MAX_ASKS {
@@ -306,6 +307,14 @@ impl Recorder {
                 }
             }
             if !asks.is_empty() {
+                // F11: a reserved forced slot read now, early or late (an ask due by the slot), is
+                // spent: the next forced read waits a gap from this read.
+                if let Some(l) = self.logins.iter_mut().find(|l| l.login == who) {
+                    let slot = l.force_at.map(|f| at(f, -FORCE_GAP));
+                    if slot.is_some_and(|s| s <= window && first.is_some_and(|f| f <= s)) {
+                        l.force_at = Some(at(now, FORCE_GAP));
+                    }
+                }
                 self.flight = true;
                 self.next = None;
                 return Some(Round { login: who, asks });
@@ -923,6 +932,43 @@ mod tests {
             assert_eq!(read_at(&r, n), at(t0, 30 * SEC), "item {n}");
             assert!(read_at(&r, n).0 - now.0 <= FORCE_GAP);
         }
+    }
+
+    /// F11: a normal round in the window before a reserved forced slot reads it early; the slot is
+    /// spent, so a later poke reserves a new one a full gap after that read.
+    #[test]
+    fn early_read_spends_forced_slot() {
+        let (mut r, t0) = four_items_forced_at_t0();
+        r.poke(at(t0, SEC), |i, _| i == id(2));
+        assert_eq!(read_at(&r, 2), at(t0, 30 * SEC));
+        r.note(id(5), Some(target("alpha")), at(t0, 11 * SEC), 0);
+        let early = at(t0, 26 * SEC);
+        let round = cycle(&mut r, early, Ok(&body(&[&[PASS] as &[_]; 2], None)), MID);
+        let ids: Vec<_> = round.asks.iter().map(|a| a.id).collect();
+        assert_eq!(ids, [id(5), id(2)], "the forced ask is read early");
+        r.poke(at(t0, 28 * SEC), |i, _| i == id(3));
+        assert_eq!(
+            read_at(&r, 3),
+            at(early, FORCE_GAP),
+            "a new slot, a gap after the read"
+        );
+    }
+
+    /// F11: a reserved forced slot read late is spent too: the next poke waits a gap from that read.
+    #[test]
+    fn late_read_spends_forced_slot() {
+        let (mut r, t0) = four_items_forced_at_t0();
+        r.poke(at(t0, SEC), |i, _| i == id(2));
+        assert_eq!(read_at(&r, 2), at(t0, 30 * SEC));
+        let late = at(t0, 40 * SEC);
+        let round = cycle(&mut r, late, Ok(&body(&[&[PASS]], None)), MID);
+        assert_eq!(round.asks[0].id, id(2), "the forced ask is read late");
+        r.poke(at(t0, 41 * SEC), |i, _| i == id(3));
+        assert_eq!(
+            read_at(&r, 3),
+            at(late, FORCE_GAP),
+            "a gap after the late read"
+        );
     }
 
     /// F4: only a good read resets the auth failure count, not an Offline round.

@@ -1219,6 +1219,17 @@ impl Core {
         }
         self.after_write(&item, status, counted, now);
         self.note_merge(&item, now);
+        // R6-4: a merge moved the base: GitHub recomputes the other open PRs' mergeability, so
+        // read them a minute later, once it has (one forced slot per login, F10), and a conflict
+        // shows without a sync. At the merge instant GitHub may still serve a cached `MERGEABLE`.
+        if item.history.as_slice()[before..]
+            .iter()
+            .any(|e| matches!(e.op, Op::Merged(_)))
+        {
+            self.ci.poke(Millis(now.0.saturating_add(60_000)), |i, t| {
+                i != id && usize::from(t.slot) == slot && t.branch.is_none()
+            });
+        }
         // An edge resolves when its target reaches Done (model-rules D1): merge edges on it clear.
         let done = pernix_model::Status::Done;
         if item.status == done && status != done {

@@ -205,7 +205,10 @@ impl fmt::Display for RuleError {
                 write!(f, "{doc:?} changed since it was reviewed (hash mismatch)")
             }
             Self::DocOrder { doc, needs } => {
-                write!(f, "{doc:?} cannot be approved before {needs:?}")
+                write!(
+                    f,
+                    "{doc:?} cannot be submitted or approved before {needs:?} is approved"
+                )
             }
             Self::ReportExists { round } => write!(f, "round {round} already has a report"),
             Self::CasePathInvalid => f.write_str(
@@ -718,5 +721,18 @@ mod tests {
         let s = e.to_string();
         assert_eq!(s, "T4 preconditions failed (1 of 2): AssigneeRequired");
         assert!(!RuleError::ItemTerminal.to_string().contains('\n'));
+    }
+
+    /// R6-3: the order refusal covers a submit as well as an approval.
+    #[test]
+    fn doc_order_names_submit_and_approve() {
+        let e = RuleError::DocOrder {
+            doc: DocKind::Tasks,
+            needs: DocKind::TestCases,
+        };
+        assert_eq!(
+            e.to_string(),
+            "Tasks cannot be submitted or approved before TestCases is approved"
+        );
     }
 }
