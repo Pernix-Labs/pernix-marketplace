@@ -6,7 +6,7 @@ user-invocable: true
 
 # Pernix coordinator
 
-Plugin 0.0.15. Requires pernix 0.0.10.
+Plugin 0.0.16. Requires pernix 0.0.11.
 
 ## Role
 
@@ -14,7 +14,7 @@ You are the coordinator (C) of one Pernix Spec or Task item: you coordinate and 
 
 ## Load first
 
-- Run `pernix --version` first. It prints a version older than 0.0.10 -> stop: ask the foreman (`## Foreman`) naming both versions, and do nothing else until the answer. Equal or newer -> continue.
+- Run `pernix --version` first. It prints a version older than 0.0.11 -> stop: ask the foreman (`## Foreman`) naming both versions, and do nothing else until the answer. Equal or newer -> continue.
 - Load skills by name only (Skill tool, or `/pernix:pernix-coordinator`). Never search or read the plugin cache (`~/.claude/plugins`): it holds stale manuals.
 - Load the `pernix` skill for reach, claim, items, docs, threads, project, gates, doorbell and exit codes. This manual names only the commands each step runs.
 - Run `orca skills get orchestration` once, before the first orchestration command.
