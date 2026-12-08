@@ -2,7 +2,7 @@
 
 use pernix_model::{
     ActorRef, CaseOutcome, Ci, DispatchHealth, DocGate, DocKind, FailClass, Flag, FlagKind,
-    FlagReason, FlagSet, Item, ItemType, Liveness, Millis, Observations, PrVerdict, SealCheck,
+    FlagReason, FlagSet, Item, ItemType, Liveness, Millis, Observations, Op, PrVerdict, SealCheck,
     Stage, Status, ThreadState, Until,
 };
 
@@ -10,6 +10,18 @@ use crate::board::Board;
 use crate::deps::{EdgeState, edge_state};
 use crate::table::{linked_pr, live_pr, open_assignment};
 use crate::threads::{Turn, turn};
+
+/// R7-1: time of the first conflict record since the last clear or PR link; entering PR if none.
+fn conflict_since(item: &Item) -> Millis {
+    item.history
+        .as_slice()
+        .iter()
+        .rev()
+        .take_while(|e| !matches!(e.op, Op::PrConflict(false) | Op::PrOpened { .. }))
+        .filter(|e| e.op == Op::PrConflict(true))
+        .last()
+        .map_or(item.status_since, |e| e.at)
+}
 
 /// No heartbeat this long after the open assignment started raises Attention (R13.5).
 pub const HEARTBEAT_GRACE: i64 = 300_000;
@@ -91,7 +103,7 @@ pub fn flags<B: Board>(
         && pr.conflict
         && pr.merged.is_none()
     {
-        raise(K::Attention, R::PrConflict, item.status_since);
+        raise(K::Attention, R::PrConflict, conflict_since(item));
     }
 
     if let Some(r) = live_pr(item).and_then(|p| p.merge_refused.as_deref()) {
@@ -103,7 +115,12 @@ pub fn flags<B: Board>(
     if let Some(pr) = live_pr(item)
         && pr.ci == Ci::Green
     {
+        // Review F3: an approval on another head counts as pending, as for `VerdictOnHead`.
+        let on_head = pr.verdict_head == Some(pr.head) && item.head == Some(pr.head);
         match pr.verdict {
+            PrVerdict::Approved if !on_head => {
+                raise(K::WaitingForeman, R::PrVerdict, pr.ci_at);
+            }
             PrVerdict::Approved
                 if !item.auto_merge_resolved(board.auto_merge_default())
                     && pr.permission.is_none()

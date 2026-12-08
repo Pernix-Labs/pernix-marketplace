@@ -667,6 +667,19 @@ test('foreman answer mail names msg_id and question subject', () => {
   has(subject, '<msg_id>', '<question subject>')
 })
 
+// R7-2: a push in Pr resets the verdict; the foreman judges the new head or sends it back for review.
+test('push in Pr needs a new verdict', () => {
+  has(section(F, 'PR verdict'), 'A push in Pr resets the verdict: judge the new head.', 'More than a main merge and its conflict fixes -> `pernix item move <id> --to in-progress --reason "<why>"`, never approve.')
+  has(section(C, 'Closeout'), 'Any push in PR (a conflict rework too) resets the verdict to pending: once CI is green on the new head, ask again.')
+})
+
+// R7-4, R7-5, R7-8: C answers by reply, never re-uploads an approved doc unasked, ticks tasks.md.
+test('coordinator reply, approved docs and ticked tasks', () => {
+  has(section(C, 'Hard rules'), 'Every question you answer (a worker\'s, the foreman\'s) gets `orca orchestration reply --id <msg> --body "<answer>" --json`, never an `orca orchestration send`.')
+  has(section(C, 'Spec phases'), 'Never upload an approved doc again otherwise (no cleanup, no wording fix): only a change request or such a decision reopens it.')
+  has(section(C, 'Implementation'), 'Each coord approved (`verify-done --verdict approve`) -> tick its box in `tasks.md` (`- [ ] <n>` -> `- [x] <n>`) on the spec branch and commit it')
+})
+
 test('resume compaction recovers answered asks', () => {
   const comp = section(R, 'Compaction')
   inOrder(comp, 'orca orchestration run-use', 'orca orchestration check --full --json', 'orca orchestration inbox', 'FOREMAN: answer <msg_id>')
@@ -1181,6 +1194,7 @@ const ROLE_TABLE = [
   ['F', 'FM', 'item end <x> --reason done', 'pr'],
   ['F', 'FM', 'item move <x> --to done', 'pr'],
   ['F', 'FM', 'item move <x> --to pr --pr <x>', 'qa'],
+  ['F', 'FM', 'item move <x> --to in-progress --reason ""', 'pr'],
   ['F', '!FM', 'item skips', 'planned'],
   ['F', 'FM', 'item qa <x> <x>', 'planned'],
   ['F', 'FM', 'thread open <x> --title <x> --body-file <x>', 'planned'],

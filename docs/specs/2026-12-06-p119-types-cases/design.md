@@ -344,7 +344,7 @@ sequenceDiagram
 | --- | --- |
 | `pr merge` by RV, QA, AG | `ActorNotAllowed`. H holds FM (R4.3), so H may |
 | `pr merge` not in PR / merged | wrong-state / `AlreadyMerged` |
-| Push after verdict | `VerdictOnHead` fails, no merge, `WaitingForeman/PrVerdict` as today |
+| Push after verdict | The push resets the verdict to pending (amended 2026-12-08, v0.0.11 e2e R7-2): `VerdictOnHead` fails, no merge, `WaitingForeman/PrVerdict` once CI is green on the new head. The foreman judges the new head, or moves the item to In Progress (T13) when the push changes more than a main merge and its conflict fixes |
 | GitHub refuses (protection, conflict, checks) | `Attention/MergeRefused` with GitHub's message, no retry until an input changes |
 | No bound login, non-GitHub remote, `gh` missing, token read fails | same Attention, fixed message |
 | Head moved at GitHub | refusal "head moved". The next push or CI record clears it |

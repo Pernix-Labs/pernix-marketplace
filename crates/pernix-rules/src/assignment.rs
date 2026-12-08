@@ -5,7 +5,7 @@
 
 use pernix_model::{
     Action, ActorRef, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci, CommandKind, EndReason,
-    GitSha, Item, ItemType, Op, Pause, ReviewRound, Role, RuleError, Status,
+    GitSha, Item, ItemType, Op, Pause, PrVerdict, ReviewRound, Role, RuleError, Status,
     text::{check_body, check_branch, check_reason, check_worktree_path},
 };
 
@@ -274,6 +274,9 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 pr.ci_at = st.at;
                 pr.checks = None;
                 pr.run_url = None;
+                // R7-2 (p119 R8.3): a verdict on the old head no longer counts; the foreman judges the new one.
+                pr.verdict = PrVerdict::Pending;
+                pr.verdict_at = None;
                 st.push(item, Op::Push(sha));
                 Op::PrCi {
                     head: sha,
