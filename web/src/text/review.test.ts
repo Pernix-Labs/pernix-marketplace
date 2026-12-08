@@ -34,9 +34,10 @@ test("verdictText and phaseText give 06 chips and rows", () => {
     "Approved",
     "Changes requested",
   ]);
-  expect((["cases", "execution"] as const).map(phaseText)).toEqual([
+  expect((["cases", "execution", "skipped"] as const).map(phaseText)).toEqual([
     "Phase 1 · cases",
     "Phase 2 · execution",
+    "Skipped",
   ]);
 });
 

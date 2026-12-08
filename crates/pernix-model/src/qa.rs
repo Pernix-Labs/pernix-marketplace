@@ -15,6 +15,8 @@ pub enum QaPhase {
     #[default]
     Cases,
     Execution,
+    /// View only (R8-1): the item skips QA; never stored.
+    Skipped,
 }
 
 /// QA sub-state. `rejections`/`overrides` drive the round cap (design D11).

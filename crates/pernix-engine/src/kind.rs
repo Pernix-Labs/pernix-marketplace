@@ -3,7 +3,10 @@
 use std::fmt::Write as _;
 
 use pernix_model::wire::EventKind;
-use pernix_model::{Assignee, DagChange, DagVerdict, EndReason, Item, Op, Until, Verdict};
+use pernix_model::{
+    Assignee, Ci, DagChange, DagVerdict, EndReason, Event, Item, Op, PrVerdict, Status, Until,
+    Verdict,
+};
 
 /// Summary cap in chars; CR, LF and TAB become spaces.
 pub const SUMMARY_MAX: usize = 200;
@@ -62,8 +65,8 @@ pub const fn kind(op: &Op) -> EventKind {
 
 /// Writes the summary of `op` on `item` into `out` (cleared first): `<title>: <what>`,
 /// at most `SUMMARY_MAX` chars, CR/LF/TAB replaced by a space. DAG changes lead with the
-/// coord instead of the title (spec-engine D12, DD1).
-pub fn summary(item: &Item, op: &Op, out: &mut String) {
+/// coord instead of the title (spec-engine D12, DD1). `before`: the history before `op`.
+pub fn summary(item: &Item, before: &[Event], op: &Op, out: &mut String) {
     out.clear();
     if let Op::Dag(c) = op {
         dag(item, c, out);
@@ -105,6 +108,8 @@ pub fn summary(item: &Item, op: &Op, out: &mut String) {
         Op::PrCi { head, ci, .. } => write!(out, "ci {ci:?} at {:.7}", head.to_string()),
         Op::PrConflict(true) => write!(out, "pr conflict"),
         Op::PrConflict(false) => write!(out, "pr conflict cleared"),
+        // R8-2: a recorded Pending is the reset by a push (or the foreman's own reset).
+        Op::PrVerdict(PrVerdict::Pending) => write!(out, "pr verdict reset to pending"),
         Op::PrVerdict(v) => write!(out, "pr verdict {v:?}"),
         Op::MergeGranted => write!(out, "merge granted"),
         Op::MergeRevoked => write!(out, "merge revoked"),
@@ -182,7 +187,43 @@ pub fn summary(item: &Item, op: &Op, out: &mut String) {
         }
         _ => write!(out, "{:?}", kind(op)),
     };
+    if asks_verdict(before, op) {
+        out.push_str("; waiting for foreman verdict");
+    }
     clean(out);
+}
+
+/// R8-2: `op` raises waiting-foreman/pr-verdict: it holds after `op` and not before.
+fn asks_verdict(before: &[Event], op: &Op) -> bool {
+    let ops = || before.iter().map(|e| &e.op);
+    matches!(
+        op,
+        Op::Status { to: Status::Pr, .. } | Op::PrCi { ci: Ci::Green, .. } | Op::PrConflict(false)
+    ) && waits(ops().chain([op]))
+        && !waits(ops())
+}
+
+/// The pr-verdict rule of `pernix_rules::flags` replayed from history: in PR, CI green on
+/// the head, no conflict, verdict pending; the PR ops count from the last `PrOpened`.
+fn waits<'a>(ops: impl DoubleEndedIterator<Item = &'a Op>) -> bool {
+    let (mut status, mut ci, mut conflict, mut verdict, mut pr) = (None, None, None, None, true);
+    for op in ops.rev() {
+        match op {
+            Op::Status { to, .. } if status.is_none() => status = Some(*to),
+            Op::PrOpened { .. } => pr = false,
+            Op::PrCi { ci: c, .. } if pr && ci.is_none() => ci = Some(*c),
+            Op::PrConflict(c) if pr && conflict.is_none() => conflict = Some(*c),
+            Op::PrVerdict(v) if pr && verdict.is_none() => verdict = Some(*v),
+            _ => {}
+        }
+        if status.is_some() && !pr {
+            break;
+        }
+    }
+    status == Some(Status::Pr)
+        && ci == Some(Ci::Green)
+        && conflict != Some(true)
+        && verdict.is_none_or(|v| v == PrVerdict::Pending)
 }
 
 const fn verdict(v: Verdict) -> &'static str {

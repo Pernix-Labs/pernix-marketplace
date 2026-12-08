@@ -23,6 +23,16 @@ fn conflict_since(item: &Item) -> Millis {
         .map_or(item.status_since, |e| e.at)
 }
 
+/// When the last conflict cleared; `Millis(0)` if none did.
+fn cleared_at(item: &Item) -> Millis {
+    item.history
+        .as_slice()
+        .iter()
+        .rev()
+        .find(|e| e.op == Op::PrConflict(false))
+        .map_or(Millis(0), |e| e.at)
+}
+
 /// No heartbeat this long after the open assignment started raises Attention (R13.5).
 pub const HEARTBEAT_GRACE: i64 = 300_000;
 
@@ -117,9 +127,13 @@ pub fn flags<B: Board>(
     {
         // Review F3: an approval on another head counts as pending, as for `VerdictOnHead`.
         let on_head = pr.verdict_head == Some(pr.head) && item.head == Some(pr.head);
+        // R8-3: no verdict on a head that cannot merge; asked once the conflict clears.
+        let ask = (!pr.conflict).then(|| pr.ci_at.max(cleared_at(item)));
         match pr.verdict {
             PrVerdict::Approved if !on_head => {
-                raise(K::WaitingForeman, R::PrVerdict, pr.ci_at);
+                if let Some(at) = ask {
+                    raise(K::WaitingForeman, R::PrVerdict, at);
+                }
             }
             PrVerdict::Approved
                 if !item.auto_merge_resolved(board.auto_merge_default())
@@ -129,7 +143,11 @@ pub fn flags<B: Board>(
                 let at = pr.verdict_at.map_or(pr.ci_at, |v| v.max(pr.ci_at));
                 raise(K::WaitingHuman, R::MergePermission, at);
             }
-            PrVerdict::Pending => raise(K::WaitingForeman, R::PrVerdict, pr.ci_at),
+            PrVerdict::Pending => {
+                if let Some(at) = ask {
+                    raise(K::WaitingForeman, R::PrVerdict, at);
+                }
+            }
             _ => {}
         }
     }
