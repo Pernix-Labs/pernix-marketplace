@@ -280,3 +280,8 @@ test('version bumped to 0.0.3', () => {
   assert.ok(manifests.some(([, j]) => 'version' in j))
   for (const [rel, j] of manifests) if ('version' in j) assert.equal(j.version, version, rel)
 })
+
+// R9-1: the reviewer reads the rulings first; a finding against one is invalid.
+test('code review honours rulings', () => {
+  for (const s of SKILLS) has(read(s), "Before you review, read the item's rulings (each `ruling` in `history` of `pernix item show <id> --json`) and the active project rulings. A finding that contradicts a ruling is invalid: leave it out of the report and of `--findings`.")
+})
