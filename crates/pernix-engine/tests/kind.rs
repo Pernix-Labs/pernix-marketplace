@@ -122,10 +122,7 @@ fn qa_thread_assign_summaries() {
             Op::QaCaseReview(Verdict::ChangesRequested),
             "T: qa cases changes requested".into(),
         ),
-        (
-            Op::QaRun { index: 0 },
-            "T: qa run 1: 1 pass, 0 fail, 0 blocked".into(),
-        ),
+        (Op::QaRun { index: 0 }, "T: qa run 1".into()),
         (
             Op::Waiver {
                 run: 0,
@@ -189,4 +186,18 @@ fn qa_thread_assign_summaries() {
         summary(&item, &op, &mut out);
         assert_eq!(out, want, "{op:?}");
     }
+}
+
+/// Review F4: a run summary names the run only: the op records no counts, and the
+/// current item's outcomes change after the run (a waiver), so they would misstate it.
+#[test]
+fn qa_run_summary_ignores_current_outcomes() {
+    let mut item = fixture(ItemType::Task, Status::Qa);
+    item.title = "T".into();
+    let mut out = String::new();
+    summary(&item, &Op::QaRun { index: 0 }, &mut out);
+    assert_eq!(out, "T: qa run 1");
+    item.qa.runs[0].cases[0].outcome = pernix_model::CaseOutcome::Blocked;
+    summary(&item, &Op::QaRun { index: 0 }, &mut out);
+    assert_eq!(out, "T: qa run 1");
 }

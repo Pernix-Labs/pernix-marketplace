@@ -288,9 +288,9 @@ const DUTIES = [
   { id: 'D8', files: ['F'], section: 'Resume', present: ['orca status --json'], absent: ['orca unreachable'] },
   { id: 'D8', files: ['R'], section: 'Restart', present: ['orca status --json'], absent: ['orca unreachable'] },
   { id: 'D9', files: ['F', 'C'], section: 'Reaching the human', present: ['pernix daemon start'], absent: ['dash unavailable', 'dash ok'] },
-  { id: 'D10', files: ['C'], section: 'Foreman', present: ['orca orchestration ask', "the foreman's reply to `<msg_id>`", 'orca orchestration reply --id <msg> --body "ack" --json'], absent: ['pending-asks', 'ask --resume', 'FOREMAN: answer'] },
-  { id: 'D10', files: ['F'], section: 'C traffic', present: ['orca orchestration reply --id <msg_id>'], absent: ['ask --resume', 'FOREMAN: answer'] },
-  { id: 'D10', files: ['R'], section: 'Compaction', present: ['orca orchestration check --full --json', 'orca orchestration inbox --terminal run:<run> --limit 50 --full', 'foreman reply to your ask `<msg_id>`'], absent: ['pending-asks', 'FOREMAN: answer'] },
+  { id: 'D10', files: ['C'], section: 'Foreman', present: ['orca orchestration ask', 'FOREMAN: answer <msg_id>', 'orca orchestration reply --id <msg> --body "ack" --json'], absent: ['pending-asks', 'ask --resume'] },
+  { id: 'D10', files: ['F'], section: 'C traffic', present: ['orca orchestration reply --id <msg_id>', '--subject "FOREMAN: answer <msg_id> re: <question subject>"'], absent: ['ask --resume'] },
+  { id: 'D10', files: ['R'], section: 'Compaction', present: ['orca orchestration check --full --json', 'orca orchestration inbox --terminal run:<run> --limit 50 --full', 'FOREMAN: answer <msg_id>'], absent: ['pending-asks'] },
   { id: 'D11', files: ['F'], section: 'Resume', present: ['pernix watch --drain', 'pernix item list --json'], absent: ['unseen'] },
   { id: 'D11', files: ['R'], section: 'Compaction', present: ['pernix watch --drain', 'pernix item show <id> --json'], absent: ['unseen'] },
   { id: 'D12', files: ['F'], section: 'Board state', present: ['assignment record', 'pernix item show <id> --json'], absent: ['registry'] },
@@ -626,8 +626,8 @@ test('questions to the foreman', () => {
 })
 
 test('answer wakes by mail', () => {
-  has(section(C, 'Foreman'), "The answer wakes you as mail: the foreman's reply to `<msg_id>`.")
-  has(section(F, 'C traffic'), '`<C run>` = the first Run in `orca orchestration run-list --json` `.result.runs[]` (newest first) whose objective equals `"pernix <id>"`',
+  has(section(C, 'Foreman'), 'The answer wakes you as mail.', '`FOREMAN: answer <msg_id>`')
+  has(section(F, 'C traffic'), 'then wake C: `orca orchestration send --to run:<C run> --type question', '`<C run>` = the first Run in `orca orchestration run-list --json` `.result.runs[]` (newest first) whose objective equals `"pernix <id>"`',
     'none (Spike assignee) -> `dispatch:<d>` of its open assignment while `worker-show` reports it active')
   assert.doesNotMatch(F, /--to dispatch:<C/)
 })
@@ -647,8 +647,8 @@ test('task reuses closeout', () => {
 
 test('foreman question acked', () => {
   const foreman = section(C, 'Foreman')
-  has(foreman, 'Act on its body, no ack.', 'A second answer for a `<msg_id>` already acted on -> nothing more.',
-    'A `question` whose subject starts `FOREMAN:` is the foreman\'s instruction: `orca orchestration reply --id <msg> --body "ack" --json`, then act on it.')
+  has(foreman, '`orca orchestration reply --id <msg> --body "ack" --json`, then act on its body', 'A second answer for a `<msg_id>` already acted on -> ack, nothing more.',
+    'Any other `question` whose subject starts `FOREMAN:` is the foreman\'s instruction: ack it the same way, then act on it.')
 })
 
 test('blocked coords named', () => {
@@ -660,11 +660,11 @@ test('ids from assignment record', () => {
   has(section(C, 'Closeout'), 'ids from your assignment record', '--task-id <task> --dispatch-id <dispatch>')
 })
 
-// R7-3: one copy per answer: the reply to C's question, no second send to C's Run.
-test('foreman answers a question by reply only', () => {
-  const q = section(F, 'C traffic').split('\n').find((l) => l.startsWith('- `question`'))
-  assert.deepEqual(codeTexts(q).filter((t) => t.startsWith('orca orchestration')), ['orca orchestration reply --id <msg_id> --body "<answer>" --json'])
-  has(q, 'Answer by reply only (it wakes C)')
+test('foreman answer mail names msg_id and question subject', () => {
+  const sends = codeTexts(section(F, 'C traffic')).filter((t) => t.startsWith('orca orchestration send') && t.includes('FOREMAN: answer'))
+  assert.equal(sends.length, 1)
+  const subject = sends[0].match(/--subject "([^"]*)"/)[1]
+  has(subject, '<msg_id>', '<question subject>')
 })
 
 // R7-2: a push in Pr resets the verdict; the foreman judges the new head or sends it back for review.
@@ -682,7 +682,7 @@ test('coordinator reply, approved docs and ticked tasks', () => {
 
 test('resume compaction recovers answered asks', () => {
   const comp = section(R, 'Compaction')
-  inOrder(comp, 'orca orchestration run-use', 'orca orchestration check --full --json', 'orca orchestration inbox', 'foreman reply to your ask `<msg_id>`')
+  inOrder(comp, 'orca orchestration run-use', 'orca orchestration check --full --json', 'orca orchestration inbox', 'FOREMAN: answer <msg_id>')
 })
 
 test('run lookup takes first match and reports', () => {

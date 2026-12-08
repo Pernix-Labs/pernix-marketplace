@@ -44,7 +44,7 @@ Shared by every case below.
 4. **(d)** The foreman runs `pernix item start <id>`. A new worktree and terminal appear. C's first actions load `pernix-coordinator` and run `orca orchestration run-create`.
 5. **(e)** Requirements are approved by the foreman (`via auto-approve` in history). Design waits and the item shows `waiting: human`. After the UI approval C wakes on the `doc` line and dispatches the next phase.
 6. **(f)** The reply lands in the same thread, in plain sentences. No new thread is opened.
-7. **(g)** The foreman wakes on the question at turn end (LM2), replies once with `orca orchestration reply`. C wakes without a Monitor at turn end (LM2), acts on the reply and continues.
+7. **(g)** The foreman wakes on the question at turn end (LM2), replies, and sends `FOREMAN: answer <msg_id>`. C wakes without a Monitor at turn end (LM2), replies `ack` and continues.
 8. **(h)**
    1. After the foreman compaction it runs `run-use`, `check`, `pernix watch --drain`, `pernix item list --json`.
    2. After the Orca restart the foreman runs `orca status --json`, takes the run id from `foreman.md`, nudges each worker with `continue`, and re-dispatches nothing.

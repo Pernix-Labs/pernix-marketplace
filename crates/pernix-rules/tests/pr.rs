@@ -876,3 +876,56 @@ fn move_to_linked_pr_records_no_second_open() {
         "{ops:?}"
     );
 }
+
+/// Review F2: entering PR on the linked PR with a new head resets `conflict`; a conflict
+/// recorded after that move is dated by its own record, not by one before the move.
+#[test]
+fn conflict_after_move_with_new_head_dated_by_new_record() {
+    let mut it = fixture(ItemType::Task, Status::Qa);
+    let mut pr = pr_item().pr.unwrap();
+    // The PR was linked on an older head; the item's head (QA ran on it) is newer.
+    (pr.verdict, pr.verdict_at, pr.head) = (PrVerdict::Pending, None, sha(1));
+    it.pr = Some(pr);
+    sys_at(
+        &mut it,
+        1,
+        CommandKind::RecordConflict { conflict: true },
+        Millis(500),
+    );
+    let b = VecBoard::of(&[&it]);
+    run(&mut it, 2, mv(Status::Pr), &as_(), &b).unwrap();
+    assert!(!it.pr.as_ref().unwrap().conflict);
+    sys_at(
+        &mut it,
+        3,
+        CommandKind::RecordConflict { conflict: true },
+        Millis(3_000_000),
+    );
+    let obs = Observations {
+        last_heartbeat: Some(Millis(4_000_000)),
+        ..Observations::default()
+    };
+    let f = flags(&it, &b, &obs, CAP, Millis(5_000_000));
+    assert_eq!(
+        f.get(FlagKind::Attention).map(|f| (f.reason, f.raised_at)),
+        Some((FlagReason::PrConflict, Millis(3_000_000)))
+    );
+}
+
+/// Review F3: a legacy `approved` on an older head counts as pending for flags, as for
+/// `VerdictOnHead`: the foreman is asked again, not the human for merge permission.
+#[test]
+fn approved_on_older_head_waits_on_foreman() {
+    let mut it = pr_item();
+    let pr = it.pr.as_mut().unwrap();
+    (pr.verdict, pr.verdict_head, pr.head, pr.ci) =
+        (PrVerdict::Approved, Some(sha(2)), sha(3), Ci::Green);
+    it.head = Some(sha(3));
+    let b = VecBoard::of(&[&it]);
+    let f = flags(&it, &b, &Observations::default(), CAP, Millis(5_000_000));
+    assert_eq!(
+        f.get(FlagKind::WaitingForeman).map(|f| f.reason),
+        Some(FlagReason::PrVerdict)
+    );
+    assert_eq!(f.get(FlagKind::WaitingHuman).map(|f| f.reason), None);
+}

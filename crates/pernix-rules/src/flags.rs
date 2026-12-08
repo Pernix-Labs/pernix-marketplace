@@ -115,7 +115,12 @@ pub fn flags<B: Board>(
     if let Some(pr) = live_pr(item)
         && pr.ci == Ci::Green
     {
+        // Review F3: an approval on another head counts as pending, as for `VerdictOnHead`.
+        let on_head = pr.verdict_head == Some(pr.head) && item.head == Some(pr.head);
         match pr.verdict {
+            PrVerdict::Approved if !on_head => {
+                raise(K::WaitingForeman, R::PrVerdict, pr.ci_at);
+            }
             PrVerdict::Approved
                 if !item.auto_merge_resolved(board.auto_merge_default())
                     && pr.permission.is_none()

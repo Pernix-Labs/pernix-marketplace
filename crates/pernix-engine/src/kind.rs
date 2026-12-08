@@ -3,9 +3,7 @@
 use std::fmt::Write as _;
 
 use pernix_model::wire::EventKind;
-use pernix_model::{
-    Assignee, CaseOutcome, DagChange, DagVerdict, EndReason, Item, Op, Until, Verdict,
-};
+use pernix_model::{Assignee, DagChange, DagVerdict, EndReason, Item, Op, Until, Verdict};
 
 /// Summary cap in chars; CR, LF and TAB become spaces.
 pub const SUMMARY_MAX: usize = 200;
@@ -118,23 +116,8 @@ pub fn summary(item: &Item, op: &Op, out: &mut String) {
         // R7-6: qa, thread and assignment events name what changed.
         Op::QaCases { paths, .. } => write!(out, "qa cases recorded ({})", paths.len()),
         Op::QaCaseReview(v) => write!(out, "qa cases {}", verdict(*v)),
-        Op::QaRun { index } => {
-            let n = usize::from(*index);
-            let count = |f: fn(&CaseOutcome) -> bool| {
-                item.qa
-                    .runs
-                    .get(n)
-                    .map_or(0, |r| r.cases.iter().filter(|c| f(&c.outcome)).count())
-            };
-            write!(
-                out,
-                "qa run {}: {} pass, {} fail, {} blocked",
-                n + 1,
-                count(|o| *o == CaseOutcome::Pass),
-                count(|o| matches!(o, CaseOutcome::Fail(_))),
-                count(|o| *o == CaseOutcome::Blocked),
-            )
-        }
+        // Review F4: the op records no counts; the current item's outcomes may have changed since.
+        Op::QaRun { index } => write!(out, "qa run {}", usize::from(*index) + 1),
         Op::Waiver { run, case, .. } => {
             let name = item
                 .qa

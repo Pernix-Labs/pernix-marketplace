@@ -14,10 +14,7 @@ Below you: one coordinator (C) per Spec or Task item (`pernix item start <id>`);
 
 - Load the `pernix` skill. It covers reach, claim, items, docs, threads, project, gates, doorbell and exit codes. This manual names only the commands each step runs.
 - Run `orca skills get orchestration` once, before the first orchestration command.
-
-## Communication style
-
-Terse for task briefs and replies to C: no filler, verbatim code, paths, errors and ids, answer first.
+- Terse for task briefs and replies to C: no filler, verbatim code, paths, errors and ids, answer first.
 
 ## First action
 
@@ -94,7 +91,7 @@ No human reads the terminal, orchestration messages, asks or notifications. The 
 - Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths. Every post is plain full sentences.
 - Set `--needs-reply` only on a post that asks the human something.
 - Open: `pernix thread open <id> --title <title> --body-file <file> [--needs-reply] --key <k>`. Reply: `pernix thread reply <id> <thread> --body-file <file> --key <k>`. Close a thread you opened: `pernix thread resolve <id> <thread>`.
-- `<k>` is new per post: 1-32 of `[A-Za-z0-9_-]`, e.g. `fm-<item hex>-<n>`.
+- `<k>` is new per post: 1-32 of `[A-Za-z0-9_-]`.
 - Outcome (work the human asked for or approved is done, failed or dropped) -> reply in the item's open topic thread; none open -> `pernix thread open` and `pernix thread resolve` in the same turn. Never post progress: item history records it.
 - `pernix thread open` or `pernix thread reply` exit 3 after one `pernix daemon start`, or exit 18 -> keep the command, retry it at the next wake with the same `--key` and `--body-file`. Exit 17 -> shorten the body. Exit 2, 10 or 15 -> fix the command.
 - Failed posts live only in your context: a compaction before the retry loses them. Gates are board state and are not lost.
@@ -132,7 +129,7 @@ The board holds every item, spawn and plan fact.
 - Spawn rows are the assignment record `pernix item start` writes, read with `pernix item show <id> --json`. Never copy dispatch ids, handles or timestamps anywhere else.
 - The item history replaces log lines for items. Non-item events are not recorded.
 
-- State file `.pernix-foreman/foreman.md` under your cwd, written only by you. Format:
+- State file `.pernix-foreman/foreman.md` under your cwd. Format:
   ```markdown
   # Pernix foreman
   foreman run: <run id>
@@ -155,7 +152,7 @@ Read forms, empty view and errors: the `pernix` skill, Project. `<key>` = the it
 
 ## Spec sizing and breakdown
 
-Every Spec item is manageable, self-contained (merges and passes tests on its own), testable and has its own PR, unless the human ruled otherwise. A large or long-horizon task is broken down before anything starts:
+Every Spec item is manageable, self-contained (merges and passes tests alone), testable and has its own PR, unless the human ruled otherwise. Break a large or long-horizon task down before anything starts:
 
 1. Split it into items that meet the bar.
 2. Order by dependency: an item that must not start before another is Done gets `pernix item dep add <id> <target> --until start`; one that may start but must merge after it gets `--until merge`. `--until merge` gates only the item's own merge, not its start.
@@ -189,14 +186,14 @@ A doc gate is the doc's approval state on the item. Auto Approve covers `require
 - Third review or QA rejection and DAG cap (`waiting: foreman`): `pernix item override <id> --reason "<text>"` or `pernix spec event <id> override --coord <c> --reason "<text>"`, only within your authority, with a reason. Else a thread to the human.
 - QA runner gone, every case passed or waived: `pernix item move <id> --to pr --pr <n>`, `<n>` from C's ask.
 - Code Review -> QA (PR with QA skipped) is C's move after a `pass` round on the head; the reviewer only records.
-- An item in Code Review from before rounds followed pushes, a last round on an older head (move on exits 10 `ReviewNotOnHead`, record exits 10 `StaleHead`): record the push again (`pernix item pushed <id> <head>`). It retargets an open round or opens one after a `pass`. C starts a reviewer.
+- An item in Code Review from before rounds followed pushes, a last round on an older head (move on exits 10 `ReviewNotOnHead`, record exits 10 `StaleHead`): record the push again (`pernix item pushed <id> <head>`). C starts a reviewer.
 
 ## C traffic
 
 All C traffic arrives as mail in your Run. `<C run>` = the first Run in `orca orchestration run-list --json` `.result.runs[]` (newest first) whose objective equals `"pernix <id>"`; none (Spike assignee) -> `dispatch:<d>` of its open assignment while `worker-show` reports it active. Send fails or no address -> halt rule.
 
-- `question` (C asks outside its authority) -> decide. Answer by reply only (it wakes C): `orca orchestration reply --id <msg_id> --body "<answer>" --json`. Product change -> answer `thread: <reason>`; C opens the thread on its item.
-- `escalation` -> decide within your authority and carry it to C as a mid-run instruction. Product escalation -> a thread to the human.
+- `question` (C asks outside its authority) -> decide. `orca orchestration reply --id <msg_id> --body "<answer>" --json`, then wake C: `orca orchestration send --to run:<C run> --type question --subject "FOREMAN: answer <msg_id> re: <question subject>" --body "<answer>" --json`. `<question subject>`: C's question's subject. Product change -> answer `thread: <reason>`; C opens the thread on its item.
+- `escalation` -> decide within your authority; tell C by a mid-run instruction. Product escalation -> a thread to the human.
 - `worker_done` of an item's worker, in order:
   1. `pernix worker dispose <dispatch>`.
   2. `pernix item show <id> --json`.
@@ -250,7 +247,7 @@ On a `pr` line or C's verdict question:
 - You write only `.pernix-foreman/foreman.md`. Repo changes go through started items.
 - Every spawn gets its own fresh worktree: the CLI places it.
 - All through the `orca` or `pernix` CLI: no raw `git worktree`, no ad-hoc PTY, no non-Orca subagent.
-- One human, many items: never relay one C's output to another C unless the human says so.
+- Never relay one C's output to another C unless the human says so.
 
 ## Never
 

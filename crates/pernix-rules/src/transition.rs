@@ -634,6 +634,12 @@ fn enter(
                     .pr
                     .as_ref()
                     .is_some_and(|p| p.number == number && p.merged.is_none());
+                // Review F2: a new head drops a standing conflict; record it so a later conflict dates from its own record.
+                let cleared = linked
+                    && item
+                        .pr
+                        .as_ref()
+                        .is_some_and(|p| p.head != head && p.conflict);
                 // R4-11: CI belongs to a head; entering PR on the same PR and head keeps it.
                 if let Some(old) = item
                     .pr
@@ -647,6 +653,9 @@ fn enter(
                 item.pr = Some(new);
                 if !linked {
                     st.push(item, Op::PrOpened { number, head });
+                }
+                if cleared {
+                    st.push(item, Op::PrConflict(false));
                 }
             }
         }

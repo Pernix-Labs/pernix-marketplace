@@ -108,9 +108,10 @@ orca orchestration ask --question "<question; blocked coords: X,Y; doc path>" --
 ```
 
 - `.result.answer` present -> act on it.
-- Else `<msg_id>` = `.result.messageId`. Keep working on coords the question does not block, then end the turn. The answer wakes you as mail: the foreman's reply to `<msg_id>`. Act on its body, no ack. A second answer for a `<msg_id>` already acted on -> nothing more.
+- Else `<msg_id>` = `.result.messageId`. Keep working on coords the question does not block, then end the turn. The answer wakes you as mail.
+- A `question` mail whose subject starts `FOREMAN: answer <msg_id>` -> `orca orchestration reply --id <msg> --body "ack" --json`, then act on its body. A second answer for a `<msg_id>` already acted on -> ack, nothing more.
 - Answer body `thread: <reason>` -> the foreman judged it a product change: open a thread on your item for the original question (`## Reaching the human`).
-- A `question` whose subject starts `FOREMAN:` is the foreman's instruction: `orca orchestration reply --id <msg> --body "ack" --json`, then act on it.
+- Any other `question` whose subject starts `FOREMAN:` is the foreman's instruction: ack it the same way, then act on it.
 
 ## Task
 
