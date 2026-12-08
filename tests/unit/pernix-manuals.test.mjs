@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': 'fe1eee7ab775d1f14bb76877dab849e5c4681b8124d40a608698a71cb50bfca1',
+  'src/pernix/skills/pernix/SKILL.src.md': 'ba51da1cc138b55679b48ee8669bf15889143a1442a10e552954ef649edabc21',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -137,8 +137,9 @@ test('coordinator is model-invocable', () => {
 })
 
 // Foreman only: 26 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57; P119 Task and Spike, foreman msg_b24316cde4f2).
+// pernix-coordinator SKILL.md: 24 400 B for the R9-1 review-round rules (coordinator ruling msg_9ca9a99f6786).
 test('each manual file at most 24000 bytes', () => {
-  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 26000 : 24000), `${rel} ${raw(rel).length} B`)
+  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 26000 : rel.endsWith('pernix-coordinator/SKILL.md') ? 24400 : 24000), `${rel} ${raw(rel).length} B`)
 })
 
 test('reference files named from the skill body', () => {
@@ -1565,4 +1566,19 @@ test('questions through ask; reviewer records, C disposes after the verdict', ()
 test('Task QA step keys on qa.phase skipped', () => {
   const task = section(C, 'Task')
   has(task, '5. QA declared yes (`qa.phase` not `skipped`, `pernix item show <id> --json`):')
+})
+
+// R9-1: the reviewer brief carries the rulings; a finding against one is invalid. A round of only
+// invalid findings on an unchanged head reopens without rework: C moves on from In Progress (T7),
+// C asks the foreman for both moves out of Code Review (T8 is RV, FM, H; coordinator ruling: no foreman manual line).
+test('rulings bind the reviewer; an invalid round reopens on the same head', () => {
+  for (const t of TREES) {
+    const close = section(read(`${t}/SKILL.md`), 'Closeout')
+    has(close, "Its brief quotes the item's and the active project rulings verbatim: a finding against a ruling is invalid.")
+    inOrder(close, 'Every finding against a ruling, head unchanged -> no rework', 'In Progress -> `pernix item move <id> --to code-review` (next round, same head), then step 5',
+      'still in Code Review -> ask the foreman for both moves, naming each finding and its ruling.')
+  }
+  assert.match(RULES_SRC('table.rs'), /RowId::T7,\s*set\(&\[InProgress\]\),\s*Target::NextStage,\s*SPEC_TASK,\s*&\[AS, FM, H\]/)
+  assert.doesNotMatch(RULES_SRC('table.rs').match(/RowId::T7,[\s\S]*?row\(/)[0], /HeadChanged/)
+  assert.match(RULES_SRC('table.rs'), /RowId::T8,\s*set\(&\[CodeReview\]\),\s*Target::Fixed\(InProgress\),\s*SPEC_TASK,\s*&\[RV, FM, H\]/)
 })

@@ -397,3 +397,42 @@ fn legacy_pass_on_older_head_recovers_by_recording_the_push() {
     let r = it.review.rounds.last().unwrap();
     assert_eq!((r.n, r.to), (n, sha(3)));
 }
+
+/// R9-1: a `changes-requested` round on an unchanged head reopens without a push. The
+/// coordinator cannot leave Code Review (T8: RV, FM, H), the foreman can; from In Progress the
+/// coordinator's move (T7, no `HeadChanged`) opens the next round on the same head.
+#[test]
+fn invalid_round_reopens_on_the_same_head() {
+    let plain = |to| {
+        CommandKind::Move(MoveArgs {
+            to,
+            reason: None,
+            quote: None,
+            superseded_by: None,
+            pr: None,
+        })
+    };
+    let mut it = open_round();
+    let b = VecBoard::of(&[&it]);
+    run(&mut it, 1, review(Verdict::ChangesRequested), &rv(), &b).unwrap();
+    assert_eq!(
+        run(&mut it, 2, review(Verdict::Pass), &rv(), &b).unwrap_err(),
+        RuleError::ReportExists { round: 1 }
+    );
+    let e = run(&mut it, 3, plain(Status::InProgress), &as_(), &b).unwrap_err();
+    assert!(matches!(e, RuleError::ActorNotAllowed { .. }), "{e:?}");
+
+    let mut by_foreman = it.clone();
+    run(&mut by_foreman, 4, plain(Status::InProgress), &fm(), &b).unwrap();
+    run(&mut by_foreman, 5, plain(Status::CodeReview), &fm(), &b).unwrap();
+
+    run(&mut it, 4, plain(Status::InProgress), &rv(), &b).unwrap();
+    run(&mut it, 5, plain(Status::CodeReview), &as_(), &b).unwrap();
+    for item in [&it, &by_foreman] {
+        let r = item.review.rounds.last().unwrap();
+        assert_eq!(
+            (item.status, r.n, r.to, r.report),
+            (Status::CodeReview, 2, sha(2), None)
+        );
+    }
+}
