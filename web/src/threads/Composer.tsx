@@ -27,11 +27,10 @@ const loadUpload = async () => {
   return up;
 };
 
-/** `start`'s callback: the first (uploading) call adds the row, later calls only update it, so Remove sticks. */
+/** `start`'s callback: only updates a row `files` added, so a removed or cleared row stays gone. */
 export function putUpload(k: string, u: Upload): void {
   const ups = draftOf(k).uploads;
   if (ups.some((x) => x.id === u.id)) edit(k, { uploads: ups.map((x) => (x.id === u.id ? u : x)) });
-  else if (u.state === "uploading") edit(k, { uploads: [...ups, u] });
 }
 
 /** Uploads `fs` into draft `k`; also takes files the stub caught before the editor loaded (F4). */

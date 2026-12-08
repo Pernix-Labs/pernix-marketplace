@@ -283,6 +283,14 @@ describe("Composer", () => {
     expect(button().b.disabled).toBe(true);
   });
 
+  test("an upload row cleared while the upload code loads is not added back", async () => {
+    S.setDraft(K, S.EMPTY);
+    const added = files(ID, K, [new File(["x"], "s.png", { type: "image/png" })]);
+    S.setDraft(K, S.EMPTY);
+    await added;
+    expect(S.draftOf(K).uploads).toEqual([]);
+  });
+
   test.each([
     ["sending", true],
     ["failed", false],
