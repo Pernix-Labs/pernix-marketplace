@@ -154,7 +154,7 @@ Code read at `cc5796c9`.
 #### Acceptance Criteria
 
 1. WHEN the foreman sends a mid-run instruction to C THEN the foreman manual recipe SHALL address C in a way Orca accepts while C's terminal is live, whether or not the addressed dispatch is still active.
-2. WHEN the foreman wakes C with an answer (`## C traffic`, `FOREMAN: answer <msg_id>`) THEN the recipe SHALL follow R7.1.
+2. WHEN the foreman wakes C with an answer (`## C traffic`, `FOREMAN: answer <msg_id>`) THEN the recipe SHALL follow R7.1. Superseded 2026-12-08 (v0.0.11 e2e R7-3): the foreman answers with one `orca orchestration reply --id <msg_id>`, which wakes C; no second send.
 3. WHEN the recipe's send fails THEN the manual SHALL name the next step (halt rule), never a retry loop.
 4. The fix SHALL be shown correct against the Orca CLI's documented addressing, without calling the real `orca` (RL2).
 

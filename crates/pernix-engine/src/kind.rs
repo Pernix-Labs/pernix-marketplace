@@ -3,7 +3,9 @@
 use std::fmt::Write as _;
 
 use pernix_model::wire::EventKind;
-use pernix_model::{DagChange, DagVerdict, Item, Op, Until, Verdict};
+use pernix_model::{
+    Assignee, CaseOutcome, DagChange, DagVerdict, EndReason, Item, Op, Until, Verdict,
+};
 
 /// Summary cap in chars; CR, LF and TAB become spaces.
 pub const SUMMARY_MAX: usize = 200;
@@ -110,13 +112,74 @@ pub fn summary(item: &Item, op: &Op, out: &mut String) {
         Op::MergeRevoked => write!(out, "merge revoked"),
         Op::Cleanup => write!(out, "cleanup"),
         Op::ReviewOpened { round } => write!(out, "review round {round} opened"),
-        Op::ReviewReport { round, verdict } => {
-            let v = match verdict {
-                Verdict::Pass => "pass",
-                Verdict::ChangesRequested => "changes requested",
-            };
-            write!(out, "review round {round} {v}")
+        Op::ReviewReport { round, verdict: v } => {
+            write!(out, "review round {round} {}", verdict(*v))
         }
+        // R7-6: qa, thread and assignment events name what changed.
+        Op::QaCases { paths, .. } => write!(out, "qa cases recorded ({})", paths.len()),
+        Op::QaCaseReview(v) => write!(out, "qa cases {}", verdict(*v)),
+        Op::QaRun { index } => {
+            let n = usize::from(*index);
+            let count = |f: fn(&CaseOutcome) -> bool| {
+                item.qa
+                    .runs
+                    .get(n)
+                    .map_or(0, |r| r.cases.iter().filter(|c| f(&c.outcome)).count())
+            };
+            write!(
+                out,
+                "qa run {}: {} pass, {} fail, {} blocked",
+                n + 1,
+                count(|o| *o == CaseOutcome::Pass),
+                count(|o| matches!(o, CaseOutcome::Fail(_))),
+                count(|o| *o == CaseOutcome::Blocked),
+            )
+        }
+        Op::Waiver { run, case, .. } => {
+            let name = item
+                .qa
+                .runs
+                .get(usize::from(*run))
+                .and_then(|r| r.cases.get(usize::from(*case)))
+                .map_or("", |c| &*c.case);
+            write!(out, "qa run {} waived {name}", run + 1)
+        }
+        Op::ThreadOpened { thread, .. } => {
+            match item
+                .threads
+                .iter()
+                .find(|t| t.id == *thread)
+                .and_then(|t| t.title.as_deref())
+            {
+                Some(t) => write!(out, "thread opened: {t}"),
+                None => write!(out, "thread opened"),
+            }
+        }
+        Op::ThreadResolved { .. } => write!(out, "thread resolved"),
+        Op::ThreadReopened(_) => write!(out, "thread reopened"),
+        Op::Assignee { to, .. } => match to {
+            Assignee::None => write!(out, "assignee cleared"),
+            Assignee::Human => write!(out, "assignee human"),
+            Assignee::Agent(i) => write!(out, "assignee {}", handle(item, *i)),
+        },
+        Op::AssignmentStarted { index } => {
+            let a = item
+                .assignments
+                .get(usize::from(*index))
+                .map_or(u16::MAX, |r| r.actor);
+            write!(out, "assignment started by {}", handle(item, a))
+        }
+        Op::AssignmentEnded { reason, .. } => {
+            let r = match reason {
+                EndReason::Done => "done",
+                EndReason::Dropped => "dropped",
+                EndReason::Failed => "failed",
+                EndReason::Superseded => "superseded",
+            };
+            write!(out, "assignment ended: {r}")
+        }
+        Op::Paused { .. } => write!(out, "assignment paused"),
+        Op::Resumed { .. } => write!(out, "assignment resumed"),
         Op::Merged(sha) => write!(out, "merged at {:.7}", sha.to_string()),
         Op::MergeRequested => write!(out, "merge requested"),
         Op::MergeRefused(r) => write!(out, "merge refused: {}", r.message),
@@ -137,6 +200,20 @@ pub fn summary(item: &Item, op: &Op, out: &mut String) {
         _ => write!(out, "{:?}", kind(op)),
     };
     clean(out);
+}
+
+const fn verdict(v: Verdict) -> &'static str {
+    match v {
+        Verdict::Pass => "pass",
+        Verdict::ChangesRequested => "changes requested",
+    }
+}
+
+/// Handle of `item.actors[i]`; `?` if out of range.
+fn handle(item: &Item, i: u16) -> &str {
+    item.actors
+        .get(usize::from(i))
+        .map_or("?", |a| a.handle.as_str())
 }
 
 /// `--until` value of a dependency edge.

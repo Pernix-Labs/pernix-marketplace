@@ -776,3 +776,103 @@ fn move_to_pr_keeps_ci_on_unchanged_head() {
     let pr = moved.pr.as_ref().unwrap();
     assert_eq!((pr.head, pr.ci), (sha(3), Ci::Pending));
 }
+
+/// `kind` by SYS at time `now`.
+fn sys_at(item: &mut Item, n: u8, kind: CommandKind, now: Millis) {
+    let b = VecBoard::of(&[&*item]);
+    let e = [n; 5];
+    let c = Ctx {
+        now,
+        entropy: &e,
+        board: &b,
+        cap: CAP,
+        channel: Channel::Ui,
+    };
+    apply(item, cmd(&format!("k{n}"), kind), &SYS, &c).unwrap();
+}
+
+/// R7-1: the conflict flag is raised when the conflict was first recorded, not when the
+/// item entered PR. A repeat record keeps that time; a clear and a new conflict start over.
+#[test]
+fn conflict_flag_raised_at_first_record() {
+    let mut it = pr_item();
+    let b = VecBoard::of(&[&it]);
+    let conflict = |c| CommandKind::RecordConflict { conflict: c };
+    let at = |it: &Item| {
+        flags(it, &b, &Observations::default(), CAP, Millis(5_000_000))
+            .get(FlagKind::Attention)
+            .map(|f| (f.reason, f.raised_at))
+    };
+    sys_at(&mut it, 1, conflict(true), Millis(2_000));
+    assert!(it.status_since < Millis(2_000));
+    assert_eq!(at(&it), Some((FlagReason::PrConflict, Millis(2_000))));
+    sys_at(&mut it, 2, conflict(true), Millis(3_000));
+    assert_eq!(at(&it), Some((FlagReason::PrConflict, Millis(2_000))));
+    sys_at(&mut it, 3, conflict(false), Millis(4_000));
+    assert_eq!(at(&it), None);
+    sys_at(&mut it, 4, conflict(true), Millis(4_500));
+    assert_eq!(at(&it), Some((FlagReason::PrConflict, Millis(4_500))));
+}
+
+/// R7-2 (p119 R8.3, design "Push after verdict"): a push in PR resets the verdict to
+/// pending, so once CI is green on the new head the foreman is asked for a fresh verdict.
+#[test]
+fn push_in_pr_resets_verdict_and_waits_on_foreman() {
+    let mut it = pr_item();
+    it.head = Some(sha(2));
+    it.assignments[0].end = None;
+    let b = VecBoard::of(&[&it]);
+    run(
+        &mut it,
+        1,
+        CommandKind::RecordPush { sha: sha(3) },
+        &as_(),
+        &b,
+    )
+    .unwrap();
+    let pr = it.pr.as_ref().unwrap();
+    assert_eq!((pr.verdict, pr.verdict_at), (PrVerdict::Pending, None));
+    sys_at(
+        &mut it,
+        2,
+        CommandKind::RecordCi {
+            head: sha(3),
+            ci: Ci::Green,
+            checks: None,
+            run_url: None,
+        },
+        Millis(2_000),
+    );
+    let f = flags(&it, &b, &Observations::default(), CAP, Millis(5_000_000));
+    assert_eq!(
+        f.get(FlagKind::WaitingForeman)
+            .map(|f| (f.reason, f.raised_at)),
+        Some((FlagReason::PrVerdict, Millis(2_000)))
+    );
+}
+
+/// R7-7: the move to PR on the PR already linked records the move only; `pr #N opened`
+/// stays the one line from when the PR was linked.
+#[test]
+fn move_to_linked_pr_records_no_second_open() {
+    let mut it = fixture(ItemType::Task, Status::Qa);
+    let mut pr = pr_item().pr.unwrap();
+    (pr.verdict, pr.verdict_at) = (PrVerdict::Pending, None);
+    it.pr = Some(pr);
+    let b = VecBoard::of(&[&it]);
+    let before = it.history.len();
+    run(&mut it, 1, mv(Status::Pr), &as_(), &b).unwrap();
+    let ops: Vec<&Op> = it.history.as_slice()[before..]
+        .iter()
+        .map(|e| &e.op)
+        .collect();
+    assert!(
+        !ops.iter().any(|o| matches!(o, Op::PrOpened { .. })),
+        "{ops:?}"
+    );
+    assert!(
+        ops.iter()
+            .any(|o| matches!(o, Op::Status { to: Status::Pr, .. })),
+        "{ops:?}"
+    );
+}

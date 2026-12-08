@@ -104,7 +104,7 @@ Skips on a One-Off other than ALL: FM may set only ALL (`fields.rs`), so partial
 ### D3. Foreman manual (`src/pernix/agents/pernix-foreman.src.md`)
 - **Role intro (line 11):** "one coordinator (C) per Spec or One-Off item, started by `pernix item start <id>`; a report-only One-Off gets a plain assignee." Drops "the assignees of One-Off items" (R8.2).
 - **`## C traffic`**, define once: `<C run>` = the first Run in `orca orchestration run-list --json` `.result.runs[]` whose objective equals `"pernix <id>"` (newest first: a restarted C wins).
-  - Answer wake (R7.2): `send --to run:<C run> --type question --subject "FOREMAN: answer <msg_id> re: <question subject>" ...`. Drops the `<C dispatch>` definition.
+  - Answer wake (R7.2): `send --to run:<C run> --type question --subject "FOREMAN: answer <msg_id> re: <question subject>" ...`. Drops the `<C dispatch>` definition. Superseded 2026-12-08 (v0.0.11 e2e R7-3): the reply alone wakes C, no send.
   - Mid-run (R7.1): `send --to run:<C run> --type question --subject "FOREMAN: <topic>" ...`.
   - No such Run (report-only One-Off assignee): `--to dispatch:<d>` of its open assignment while `worker-show` reports it active.
   - Send fails, or no Run and no active dispatch -> halt rule (R7.3).

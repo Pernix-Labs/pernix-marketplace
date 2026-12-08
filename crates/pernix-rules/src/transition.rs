@@ -629,6 +629,11 @@ fn enter(
         (Status::Pr, Some(head)) => {
             if let Some(number) = pr {
                 let mut new = open_pr(number, head, st.at);
+                // R7-7: the PR already linked was announced then; the status line is the move.
+                let linked = item
+                    .pr
+                    .as_ref()
+                    .is_some_and(|p| p.number == number && p.merged.is_none());
                 // R4-11: CI belongs to a head; entering PR on the same PR and head keeps it.
                 if let Some(old) = item
                     .pr
@@ -640,7 +645,9 @@ fn enter(
                     new.conflict = old.conflict;
                 }
                 item.pr = Some(new);
-                st.push(item, Op::PrOpened { number, head });
+                if !linked {
+                    st.push(item, Op::PrOpened { number, head });
+                }
             }
         }
         _ => {}

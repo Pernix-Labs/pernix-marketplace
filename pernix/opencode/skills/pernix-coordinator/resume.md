@@ -21,7 +21,7 @@ orca orchestration check --full --json                              # unread mai
 orca orchestration inbox --terminal run:<run> --limit 50 --full     # mail already read
 ```
 
-Act once on each `FOREMAN: answer <msg_id>` mail your summary does not show acted on: `orca orchestration reply --id <msg> --body "ack" --json`, then act on its body (`## Foreman` in `SKILL.md`). Then:
+Act once on each foreman reply to your ask `<msg_id>` that your summary does not show acted on: act on its body (`## Foreman` in `SKILL.md`). Then:
 
 ```sh
 pernix watch --drain                                                # missed watch lines

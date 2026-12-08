@@ -81,3 +81,112 @@ fn field_pr_review_summaries() {
         assert_eq!(out, want, "{op:?}");
     }
 }
+
+/// R7-6: qa, thread and assignment events name what changed, not only their kind.
+#[test]
+fn qa_thread_assign_summaries() {
+    use pernix_model::{
+        ActorRef, Assignee, EndReason, Millis, Post, PostId, Thread, ThreadId, ThreadState,
+    };
+    let mut item = fixture(ItemType::Task, Status::Qa);
+    item.title = "T".into();
+    item.threads.push(Thread {
+        id: ThreadId::from_raw([7; 5]),
+        opened_by: ActorRef::Human,
+        at: Millis(1),
+        state: ThreadState::Open,
+        posts: vec![Post {
+            id: PostId::from_raw([8; 5]),
+            author: ActorRef::Human,
+            at: Millis(1),
+            body: "question".into(),
+            needs_reply: true,
+            images: Box::new([]),
+            cites: Box::new([]),
+        }],
+        title: Some("which head?".into()),
+    });
+    let th = item.threads[0].id;
+    let handle = item.actors[0].handle.to_string();
+    let att = item.qa.cases.unwrap();
+    let cases = [
+        (
+            Op::QaCases {
+                attachment: att,
+                paths: Box::new(["a.md".into(), "b.md".into()]),
+            },
+            "T: qa cases recorded (2)".to_owned(),
+        ),
+        (Op::QaCaseReview(Verdict::Pass), "T: qa cases pass".into()),
+        (
+            Op::QaCaseReview(Verdict::ChangesRequested),
+            "T: qa cases changes requested".into(),
+        ),
+        (
+            Op::QaRun { index: 0 },
+            "T: qa run 1: 1 pass, 0 fail, 0 blocked".into(),
+        ),
+        (
+            Op::Waiver {
+                run: 0,
+                case: 0,
+                previous: None,
+            },
+            format!("T: qa run 1 waived {}", item.qa.runs[0].cases[0].case),
+        ),
+        (
+            Op::ThreadOpened {
+                thread: th,
+                post: item.threads[0].posts[0].id,
+            },
+            "T: thread opened: which head?".into(),
+        ),
+        (
+            Op::ThreadResolved {
+                thread: th,
+                note: None,
+            },
+            "T: thread resolved".into(),
+        ),
+        (Op::ThreadReopened(th), "T: thread reopened".into()),
+        (
+            Op::Assignee {
+                from: Assignee::None,
+                to: Assignee::Agent(0),
+            },
+            format!("T: assignee {handle}"),
+        ),
+        (
+            Op::Assignee {
+                from: Assignee::Agent(0),
+                to: Assignee::None,
+            },
+            "T: assignee cleared".into(),
+        ),
+        (
+            Op::AssignmentStarted { index: 0 },
+            format!("T: assignment started by {handle}"),
+        ),
+        (
+            Op::AssignmentEnded {
+                index: 0,
+                reason: EndReason::Done,
+            },
+            "T: assignment ended: done".into(),
+        ),
+        (
+            Op::Paused {
+                index: 0,
+                sha: None,
+                note: None,
+            },
+            "T: assignment paused".into(),
+        ),
+        (Op::Resumed { index: 0 }, "T: assignment resumed".into()),
+    ];
+    let mut out = String::new();
+    for (op, want) in cases {
+        summary(&item, &op, &mut out);
+        assert_eq!(out, want, "{op:?}");
+    }
+}

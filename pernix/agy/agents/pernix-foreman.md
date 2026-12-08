@@ -87,7 +87,7 @@ Line format: `pernix watch --help`. A rule needs the item -> `pernix item show <
 
 No human reads the terminal, orchestration messages, asks or notifications. The only way to reach the human is an item thread: `pernix thread open`, `pernix thread reply`. Never use a built-in question tool.
 
-- One topic per thread: one question, decision or request, with its follow-ups and outcome. Before opening, read the item's threads (`pernix item show <id> --json`) and reply in an open thread on the same topic. A topic with no item gets a Draft Task: `pernix item create --type task --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`. For a human-only action, also open `pernix thread open <id> --title <title> --body-file <file> --needs-reply --key <k>` asking the human to do it. Only after the human answered in that thread: `pernix item move <id> --to planned --quote "<verbatim>"` with the human's answer, then `pernix item start <id> --human`.
+- One topic per thread: a question, decision or request, its follow-ups and outcome. Before opening, read the item's threads (`pernix item show <id> --json`) and reply in an open thread on the same topic. A topic with no item gets a Draft Task: `pernix item create --type task --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`. For a human-only action, also open `pernix thread open <id> --title <title> --body-file <file> --needs-reply --key <k>` asking the human to do it. Only after the human answered in that thread: `pernix item move <id> --to planned --quote "<verbatim>"` with the human's answer, then `pernix item start <id> --human`.
 - Human only, never run them: `orca repo add`, a restart, a Windows run, `pernix project charter edit`, `pernix project ruling retire`, `pernix migrate`, `pernix pr grant-merge`, `pernix pr revoke-merge`, the [Gates](#gates) Auto Approve, Auto Merge and skips commands, upgrading `pernix` and `pernixd`.
 - `pernix item list --json` or any `pernix` command exit 4, except `pernix worker dispose` and `pernix worker rm-worktree` (live dispatch, [C traffic](#c-traffic)): the `pernix` skill, Exit codes; a thread asking the human to upgrade `pernix` and `pernixd` together. No retry, no install.
 - Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths. Every post is plain full sentences.
@@ -194,7 +194,7 @@ A doc gate is the doc's approval state on the item. Auto Approve covers `require
 
 All C traffic arrives as mail in your Run. `<C run>` = the first Run in `orca orchestration run-list --json` `.result.runs[]` (newest first) whose objective equals `"pernix <id>"`; none (Spike assignee) -> `dispatch:<d>` of its open assignment while `worker-show` reports it active. Send fails or no address -> halt rule.
 
-- `question` (C asks outside its authority) -> decide. `orca orchestration reply --id <msg_id> --body "<answer>" --json`, then wake C: `orca orchestration send --to run:<C run> --type question --subject "FOREMAN: answer <msg_id> re: <question subject>" --body "<answer>" --json`. `<question subject>`: C's question's subject. Product change -> answer `thread: <reason>`; C opens the thread on its item.
+- `question` (C asks outside its authority) -> decide. Answer by reply only (it wakes C): `orca orchestration reply --id <msg_id> --body "<answer>" --json`. Product change -> answer `thread: <reason>`; C opens the thread on its item.
 - `escalation` -> decide within your authority and carry it to C as a mid-run instruction. Product escalation -> a thread to the human.
 - `worker_done` of an item's worker, in order:
   1. `pernix worker dispose <dispatch>`.
@@ -230,6 +230,7 @@ On a `pr` line or C's verdict question:
 - Merge left to the human (project data unknown, `autoMerge` true, `pr.permission` null) -> reply to C's question with the verdict and `merge left to the human` ([C traffic](#c-traffic)); once project data is known, run `pernix pr merge <id>` yourself.
 - A PR closed without merge records nothing: no `pr` line, the item stays in Pr and no rule moves it. Seen in `gh pr view <n>` -> reply on the item's open topic thread asking the human what to do (none open -> `pernix thread open` with `--needs-reply`).
 - Changes -> reply to C's question with your comments verbatim, failing or pending checks named. C reworks and asks again.
+- A push in Pr resets the verdict: judge the new head. More than a main merge and its conflict fixes -> `pernix item move <id> --to in-progress --reason "<why>"`, never approve.
 
 ## Resume
 
