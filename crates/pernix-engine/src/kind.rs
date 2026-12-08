@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use pernix_model::wire::EventKind;
-use pernix_model::{DagChange, DagVerdict, Item, Op, Until};
+use pernix_model::{DagChange, DagVerdict, Item, Op, Until, Verdict};
 
 /// Summary cap in chars; CR, LF and TAB become spaces.
 pub const SUMMARY_MAX: usize = 200;
@@ -98,6 +98,25 @@ pub fn summary(item: &Item, op: &Op, out: &mut String) {
             write!(out, "start request cancelled: {r}")
         }
         Op::StartRequestCancelled { reason: None } => write!(out, "start request cancelled"),
+        Op::Push(sha) => write!(out, "pushed {:.7}", sha.to_string()),
+        Op::Branch { to, .. } => write!(out, "branch {to}"),
+        Op::QaDeclared { to, .. } => write!(out, "qa {}", if *to { "yes" } else { "no" }),
+        Op::PrOpened { number, .. } => write!(out, "pr #{number} opened"),
+        Op::PrCi { head, ci, .. } => write!(out, "ci {ci:?} at {:.7}", head.to_string()),
+        Op::PrConflict(true) => write!(out, "pr conflict"),
+        Op::PrConflict(false) => write!(out, "pr conflict cleared"),
+        Op::PrVerdict(v) => write!(out, "pr verdict {v:?}"),
+        Op::MergeGranted => write!(out, "merge granted"),
+        Op::MergeRevoked => write!(out, "merge revoked"),
+        Op::Cleanup => write!(out, "cleanup"),
+        Op::ReviewOpened { round } => write!(out, "review round {round} opened"),
+        Op::ReviewReport { round, verdict } => {
+            let v = match verdict {
+                Verdict::Pass => "pass",
+                Verdict::ChangesRequested => "changes requested",
+            };
+            write!(out, "review round {round} {v}")
+        }
         Op::Merged(sha) => write!(out, "merged at {:.7}", sha.to_string()),
         Op::MergeRequested => write!(out, "merge requested"),
         Op::MergeRefused(r) => write!(out, "merge refused: {}", r.message),

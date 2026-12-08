@@ -647,6 +647,12 @@ fn applied(out: &mut dyn Write, a: &Applied<'_>, o: Opts) -> Result<(), Local> {
         return w(writeln!(out, "{}: no change{replay}", a.item));
     }
     for e in a.events.iter() {
+        // R6-1: the create line already says it all; the declarations recorded with it stay quiet.
+        let declared = matches!(&e.detail, EventDetail::Op(op) if matches!(**op,
+            Op::QaDeclared { from: None, .. } | Op::AutoMerge { from: None, .. } | Op::AutoApprove { from: None, .. }));
+        if o.created && declared {
+            continue;
+        }
         let extra = match &e.detail {
             EventDetail::Op(op) => match &**op {
                 Op::AttachmentAdded(at) | Op::DocUploaded { attachment: at, .. } => {
@@ -1161,6 +1167,72 @@ mod tests {
         );
         let other: io::Result<()> = Err(io::ErrorKind::PermissionDenied.into());
         assert_eq!(w(other), Err(Local::Local));
+    }
+
+    /// R6-1: `item create --qa` prints the id and the created line, not the declarations
+    /// create records with it.
+    #[test]
+    fn create_prints_no_declaration_lines() {
+        use pernix_model::wire::{ActorView, Applied, EventDetail, EventId, EventKind, EventView};
+        use pernix_model::{Channel, ItemId, Millis, Op, Status};
+        let item = ItemId::parse("it_3f9a01c2d4").unwrap();
+        let ev = |kind, summary: &str, op: Op| EventView {
+            id: EventId {
+                item,
+                key: "k_7a2f",
+                group: 0,
+            },
+            pos: 0,
+            boot: 7,
+            at: Millis(1),
+            actor: ActorView::Human,
+            channel: Channel::CliTerminal,
+            kind,
+            summary: summary.to_owned().into(),
+            detail: EventDetail::Op(std::borrow::Cow::Owned(op)),
+            thread: None,
+        };
+        let created = Op::Created {
+            status: Status::Planned,
+            quote: None,
+        };
+        let a = Applied {
+            item,
+            replayed: false,
+            events: vec![
+                ev(EventKind::Created, "T: created in Planned", created),
+                ev(
+                    EventKind::Field,
+                    "T: qa yes",
+                    Op::QaDeclared {
+                        from: None,
+                        to: true,
+                    },
+                ),
+                ev(
+                    EventKind::Field,
+                    "T: auto merge yes",
+                    Op::AutoMerge {
+                        from: None,
+                        to: Some(true),
+                    },
+                ),
+            ]
+            .into(),
+            item_view: None,
+        };
+        let body = serde_json::to_vec(&a).unwrap();
+        let mut out = Vec::new();
+        let o = Opts {
+            created: true,
+            ..Opts::default()
+        };
+        human(&mut out, Shape::Applied, &body, o).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(text, "it_3f9a01c2d4\nT: created in Planned\n");
+        let mut out = Vec::new();
+        human(&mut out, Shape::Applied, &body, Opts::default()).unwrap();
+        assert!(String::from_utf8(out).unwrap().contains("T: qa yes\n"));
     }
 
     #[test]

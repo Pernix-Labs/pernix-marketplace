@@ -1528,3 +1528,74 @@ fn unknown_mergeable_reads_again_soon() {
     let now = w.poll(&mut core, Ok(serde_json::to_vec(&b).unwrap()));
     assert_eq!(core.ci_due(), Some(Millis(now.0 + MIN)), "unknown: fast");
 }
+
+/// Runs the round due at `ci_due` (clock moved there): every ask open at its head, CI green,
+/// `mergeable` of its item. Returns the items read.
+fn poll_each(
+    w: &World,
+    core: &mut Core,
+    mergeable: impl Fn(ItemId) -> &'static str,
+) -> Vec<ItemId> {
+    let due = core.ci_due().expect("a round is due");
+    w.set(Millis(due.0.max(w.now().0)));
+    let now = w.now();
+    let job = core.ci_job(now).expect("ci job");
+    let mut data = serde_json::Map::new();
+    for (i, a) in job.round.asks.iter().enumerate() {
+        let mut b: Value = serde_json::from_slice(&body(&a.head.to_string(), &[PASS])).unwrap();
+        b["data"]["i0"]["pullRequest"]["mergeable"] = json!(mergeable(a.id));
+        data.insert(format!("i{i}"), b["data"]["i0"].take());
+    }
+    w.gh.push(
+        "alpha",
+        Ok(serde_json::to_vec(&json!({ "data": data })).unwrap()),
+    );
+    let read = job.round.asks.iter().map(|a| a.id).collect();
+    core.fold_ci(job.run(&AtomicBool::new(false)), now);
+    read
+}
+
+/// R6-4: a daemon merge into the base re-reads the repo's other open PRs within one forced
+/// slot, so GitHub's `CONFLICTING` raises `pr.conflict` without a `repo sync`.
+#[test]
+fn merge_rereads_other_open_prs() {
+    let w = World::new();
+    let (mut core, a) = ready(&w, Some("github.com/o/r"), true);
+    let b = create(&mut core, "c2");
+    let mut steps = to_pr();
+    steps[3] = human(
+        json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/b1",
+        "actor": {"handle": AGENT, "agent": "claude", "model": "opus-5", "foreman": false}}}}),
+    );
+    steps[4] = agent(json!({"kind": "record-branch", "branch": "feat/ci2"}));
+    steps[5] = push(HEAD_B);
+    steps[6] = agent(mv("pr", Some(8)));
+    for (n, step) in steps.into_iter().enumerate() {
+        step.run(&mut core, b, 100 + n);
+    }
+    // Both PRs read once: mergeable, next read in the slow cadence.
+    let mut read = Vec::new();
+    while read.len() < 2 {
+        read.extend(poll_each(&w, &mut core, |_| "MERGEABLE"));
+    }
+    assert!(core.ci_due().unwrap().0 - w.now().0 >= 5 * MIN);
+    request(&mut core, a, "m3");
+    let ok = Ok(pr_round("OPEN", HEAD));
+    assert!(run_merge(&w, &mut core, vec![ok, Ok(merged_round(MERGE))]));
+    assert_eq!(merged_lines(&core, a), 1);
+    let due = core.ci_due().expect("the other PR is read again");
+    assert!(due.0 - w.now().0 <= 30 * SEC, "within one forced slot");
+    let read = poll_each(&w, &mut core, |id| {
+        if id == b { "CONFLICTING" } else { "MERGEABLE" }
+    });
+    assert_eq!(read, [b]);
+    assert!(load(&core, b).pr.unwrap().conflict);
+    assert!(
+        core.derived(b)
+            .unwrap()
+            .flags
+            .iter()
+            .any(|f| f.reason == FlagReason::PrConflict)
+    );
+}
