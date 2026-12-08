@@ -218,11 +218,7 @@ export function BoardPage() {
           onClose={closeDialog}
         />
       )}
-      {board ? (
-        <Loaded board={board} filters={filters} onChange={change} mobile={mobile} system={system} />
-      ) : (
-        <Loading mobile={mobile} filters={filters} onChange={change} />
-      )}
+      <Loaded board={board} filters={filters} onChange={change} mobile={mobile} system={system} />
     </div>
   );
 }
@@ -234,7 +230,7 @@ function Loaded({
   mobile,
   system,
 }: {
-  board: Board;
+  board: Board | null;
   filters: Filters;
   onChange: (f: Filters) => void;
   mobile: boolean;
@@ -242,9 +238,10 @@ function Loaded({
 }) {
   const now = useNow();
   const scroller = useRef<HTMLDivElement>(null);
-  const total = board.entries.length;
+  const entries = board?.entries ?? [];
+  const total = entries.length;
   const h = useStore(hits);
-  const shown = optimistic.apply(applyFilters(board.entries, filters, h));
+  const shown = optimistic.apply(applyFilters(entries, filters, h));
 
   const fkey = JSON.stringify(filters);
   const slots = useRef<{ fkey: string; cols?: Map<Status, string[]> }>({ fkey });
@@ -265,17 +262,27 @@ function Loaded({
   const status = pick ?? firstPick.current ?? "draft";
 
   const k = active(filters);
+  // One bar while loading and loaded: the search box keeps focus and caret when the board arrives.
   const bar = (
     <FilterBar
       filters={filters}
       onChange={onChange}
-      entries={board.entries}
-      system={system}
+      entries={entries}
+      system={board && system}
       total={total}
       shown={shown.length}
       mobile={mobile}
+      count={board ? undefined : "Loading items"}
     />
   );
+
+  if (!board)
+    return (
+      <>
+        {bar}
+        <Loading mobile={mobile} />
+      </>
+    );
 
   if (total === 0)
     return (
@@ -372,15 +379,7 @@ function Loaded({
   );
 }
 
-function Loading({
-  mobile,
-  filters,
-  onChange,
-}: {
-  mobile: boolean;
-  filters: Filters;
-  onChange: (f: Filters) => void;
-}) {
+function Loading({ mobile }: { mobile: boolean }) {
   const skel = (n: number) =>
     Array.from({ length: n }, (_, i) => (
       <div key={i} class="px-skelcard" aria-hidden="true">
@@ -394,17 +393,7 @@ function Loading({
       </div>
     ));
   return (
-    <div class="px-board__loading">
-      <FilterBar
-        filters={filters}
-        onChange={onChange}
-        entries={[]}
-        system={null}
-        total={0}
-        shown={0}
-        mobile={mobile}
-        count="Loading items"
-      />
+    <>
       {mobile && (
         <span class="px-sr-only" role="status">
           Loading items
@@ -428,7 +417,7 @@ function Loading({
           ))}
         </div>
       )}
-    </div>
+    </>
   );
 }
 

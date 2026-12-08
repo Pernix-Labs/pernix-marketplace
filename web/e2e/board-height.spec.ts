@@ -93,7 +93,7 @@ test.describe("desktop", () => {
 
     fake.setBoard(boardOf(9));
     await page.reload();
-    // The loading view's search box is replaced on load: typing before that is lost.
+    // Board loaded before the No match check.
     await expect(page.locator(".px-card").first()).toBeVisible();
     await page.getByRole("textbox", { name: "Search items" }).fill("zzz no such item");
     await expect(page.getByRole("heading", { name: "No items match" })).toBeVisible();

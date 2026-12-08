@@ -68,7 +68,7 @@ vi.mock("../router", async (orig) => ({
 vi.mock("../ui/media", () => ({ useMobile: () => false }));
 
 const S = await import("./ComposerStub");
-const { Composer, submit } = await import("./Composer");
+const { Composer, files, submit } = await import("./Composer");
 const { enqueue, queue, send } = await import("./send");
 const { ThreadsTab } = await import("./ThreadsTab");
 const { NewThread } = await import("./NewThread");
@@ -272,6 +272,15 @@ describe("Composer", () => {
   ] as const)("Reply disabled with %s", (_, body, uploads, o) => {
     S.setDraft(K, { body, needsReply: true, uploads: [...uploads], title: "" });
     expect(button(o).b.disabled).toBe(true);
+  });
+
+  test("Reply stays disabled from a paste while the upload code loads (B1)", async () => {
+    S.setDraft(K, { ...S.EMPTY, body: "hi" });
+    const added = files(ID, K, [new File(["x"], "s.png", { type: "image/png" })]);
+    expect(button().b.disabled).toBe(true);
+    await added;
+    expect(S.draftOf(K).uploads.map((u) => u.state)).toEqual(["uploading"]);
+    expect(button().b.disabled).toBe(true);
   });
 
   test.each([

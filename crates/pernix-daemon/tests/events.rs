@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-use pernix_engine::events::RING_CAP;
+use pernix_engine::events::{RESYNC_FRAME as RESYNC, RING_CAP};
 use serde_json::json;
 use support::Daemon;
 use support::world::*;
@@ -108,19 +108,29 @@ async fn ring_overflow_and_stalled_subscriber() {
         ids.push(create(&h, &format!("c{i}"), "task", &format!("Ring {i}")).await);
     }
     let first = format!("{:016x}-1", d.running.as_ref().expect("up").boot);
-    let mut stalled = stalled_stream(&d, &session).await;
+    // The last position before the stalled stream subscribes: its first live frame is the next.
+    let head = Sse::open(&d, &session, Some(&first))
+        .await
+        .drain(SHORT)
+        .await;
+    let head: usize = head.last().expect("replayed").0[17..].parse().expect("pos");
+    let (mut stalled, mut raw) = stalled_stream(&d, &session).await;
 
     let mut events = ids.len();
-    // Structural, not timed: per-command latency here is the host's disk, not the reader.
-    let timed = async |id: &str, k: String, body: serde_json::Value| {
-        let r = ok(&cmd(&h, id, &k, &body).await);
-        r["events"].as_array().expect("events").len()
+    // Structural, not timed: per-command latency here is the host's disk, not the reader. The
+    // bound is per command (the loop runs ~2,200 and takes over a minute on a slow disk): a
+    // command that waits for the stalled reader fails here instead of hanging the test.
+    let apply = async |id: &str, k: String, body: serde_json::Value| {
+        let r = tokio::time::timeout(Duration::from_secs(60), cmd(&h, id, &k, &body))
+            .await
+            .expect("command blocked on the stalled reader");
+        ok(&r)["events"].as_array().expect("events").len()
     };
     // ~120 KiB frames fill the socket and connection buffers whatever their size.
     let big = "x".repeat(60_000);
     for (i, id) in ids.iter().enumerate() {
         let body = json!({"kind": "edit-description", "description": format!("{big}{i}")});
-        events += timed(id, format!("b{i}"), body).await;
+        events += apply(id, format!("b{i}"), body).await;
     }
     // Then enough small events to overrun the per-stream buffer (64) and the ring.
     let mut n = 0usize;
@@ -129,7 +139,7 @@ async fn ring_overflow_and_stalled_subscriber() {
         // Short histories: each item toggles its type back and forth.
         let id = &ids[((n - 1) / 2) % ids.len()];
         let ty = if n % 2 == 1 { "spec" } else { "task" };
-        events += timed(
+        events += apply(
             id,
             format!("k{n}"),
             json!({"kind": "edit-type", "type": ty}),
@@ -138,7 +148,6 @@ async fn ring_overflow_and_stalled_subscriber() {
     }
 
     // The stalled reader: whatever was buffered, then one `resync`, then the end of the body.
-    let mut raw = Vec::new();
     let mut buf = vec![0u8; 1 << 16];
     while let Ok(Ok(n)) = tokio::time::timeout(Duration::from_secs(2), stalled.read(&mut buf)).await
     {
@@ -174,7 +183,8 @@ async fn ring_overflow_and_stalled_subscriber() {
         .map(|f| f[17..f.find('\n').expect("id line")].parse().expect("pos"))
         .collect();
     assert!(!pos.is_empty(), "no frame before resync");
-    let want: Vec<usize> = (pos[0]..pos[0] + pos.len()).collect();
+    // Anchored at the first live position: frames lost at the head fail too.
+    let want: Vec<usize> = (head + 1..head + 1 + pos.len()).collect();
     assert_eq!(pos, want, "frames out of order or lost");
     assert!(pos.len() < events, "{} of {events} delivered", pos.len());
 
@@ -184,8 +194,9 @@ async fn ring_overflow_and_stalled_subscriber() {
     d.stop();
 }
 
-/// Raw `GET /api/events` on a socket with a tiny receive buffer that is never read.
-async fn stalled_stream(d: &Daemon, session: &str) -> tokio::net::TcpStream {
+/// Raw `GET /api/events` on a socket with a tiny receive buffer that is never read after its
+/// first `resync`, which proves the subscription; returns the bytes read so far.
+async fn stalled_stream(d: &Daemon, session: &str) -> (tokio::net::TcpStream, Vec<u8>) {
     let addr = d.running.as_ref().expect("up").ui_addr;
     let port = addr.port();
     let sock = tokio::net::TcpSocket::new_v4().expect("socket");
@@ -195,5 +206,15 @@ async fn stalled_stream(d: &Daemon, session: &str) -> tokio::net::TcpStream {
         "GET /api/events HTTP/1.1\r\nhost: {addr}\r\ncookie: pernix_session_{port}={session}\r\n\r\n"
     );
     s.write_all(req.as_bytes()).await.expect("request");
-    s
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 256];
+    while !raw.windows(RESYNC.len()).any(|w| w == RESYNC) {
+        let n = tokio::time::timeout(SHORT, s.read(&mut buf))
+            .await
+            .expect("first resync")
+            .expect("read");
+        assert_ne!(n, 0, "closed before resync");
+        raw.extend_from_slice(&buf[..n]);
+    }
+    (s, raw)
 }
