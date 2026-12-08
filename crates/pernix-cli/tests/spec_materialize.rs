@@ -422,8 +422,15 @@ fn child_env_inherited_and_timeout() {
         ),
         "{err}"
     );
+    assert!(show(&d, &fakes, &id)["dag"].is_null());
+    // Env from a run that completes: the killed child may die before it logs (slow spawn).
+    orca_cfg(&orca, &first_creates());
+    env.retain(|(k, _)| *k != "PERNIX_TEST_KILL_MS");
+    let o = pernix(&d, &fakes, &["spec", "materialize", &id], &env_ref(&env));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "lease kept: {err}");
     let log = std::fs::read_to_string(orca.parent().unwrap().join("fake-orca.log")).unwrap();
-    let names = log.lines().next().unwrap().split('\t').nth(1).unwrap();
+    let names = log.lines().last().unwrap().split('\t').nth(1).unwrap();
     for n in [
         "ORCA_TERMINAL_HANDLE",
         "PERNIX_TEST_ORCA",
@@ -435,10 +442,6 @@ fn child_env_inherited_and_timeout() {
             "{n} not inherited: {names}"
         );
     }
-    assert!(show(&d, &fakes, &id)["dag"].is_null());
-    orca_cfg(&orca, &first_creates());
-    let (code, _, err) = fm_run(&d, &fakes, &orca, &["spec", "materialize", &id]);
-    assert_eq!(code, 0, "lease kept: {err}");
 }
 
 /// F8: a `task-create` child killed by a signal may have created the task: outcome unknown, the

@@ -3,7 +3,7 @@
 
 mod support;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
@@ -93,8 +93,9 @@ async fn draft_note_audience_on_ui_streams() {
     d.stop();
 }
 
-/// A stalled reader never delays commands; it gets `resync` once it falls behind, and a cursor
-/// older than the ring resyncs (R3.6, R3.7).
+/// A stalled reader never blocks commands (each completes while it reads nothing); it gets the
+/// frames it had room for in order and without gaps, then `resync` once it falls behind, and a
+/// cursor older than the ring resyncs (R3.6, R3.7).
 #[tokio::test(flavor = "current_thread")]
 async fn ring_overflow_and_stalled_subscriber() {
     let mut d = Daemon::new("ev-ring");
@@ -110,12 +111,9 @@ async fn ring_overflow_and_stalled_subscriber() {
     let mut stalled = stalled_stream(&d, &session).await;
 
     let mut events = ids.len();
-    let t_all = Instant::now();
-    let mut worst = Duration::ZERO;
-    let mut timed = async |id: &str, k: String, body: serde_json::Value| {
-        let t0 = Instant::now();
+    // Structural, not timed: per-command latency here is the host's disk, not the reader.
+    let timed = async |id: &str, k: String, body: serde_json::Value| {
         let r = ok(&cmd(&h, id, &k, &body).await);
-        worst = worst.max(t0.elapsed());
         r["events"].as_array().expect("events").len()
     };
     // ~120 KiB frames fill the socket and connection buffers whatever their size.
@@ -138,9 +136,6 @@ async fn ring_overflow_and_stalled_subscriber() {
         )
         .await;
     }
-    eprintln!("{events} events in {:?}", t_all.elapsed());
-    // Bounded latency with a reader that never read (debug build, shared CI host).
-    assert!(worst < Duration::from_secs(2), "worst command {worst:?}");
 
     // The stalled reader: whatever was buffered, then one `resync`, then the end of the body.
     let mut raw = Vec::new();
@@ -172,8 +167,16 @@ async fn ring_overflow_and_stalled_subscriber() {
         "frames after resync"
     );
     assert!(raw.ends_with("\r\n0\r\n\r\n"), "stream not closed");
-    let delivered = raw[..resync].matches("event: ev").count();
-    assert!(delivered < events, "{delivered} of {events} delivered");
+    // Bounded queue: only a prefix of the live events arrived, in order and without gaps.
+    let pos: Vec<usize> = raw[..resync]
+        .split("\nid: ")
+        .skip(1)
+        .map(|f| f[17..f.find('\n').expect("id line")].parse().expect("pos"))
+        .collect();
+    assert!(!pos.is_empty(), "no frame before resync");
+    let want: Vec<usize> = (pos[0]..pos[0] + pos.len()).collect();
+    assert_eq!(pos, want, "frames out of order or lost");
+    assert!(pos.len() < events, "{} of {events} delivered", pos.len());
 
     // Position 1 fell out of the ring.
     let mut s = Sse::open(&d, &session, Some(&first)).await;

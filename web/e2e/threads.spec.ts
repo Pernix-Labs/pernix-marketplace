@@ -423,6 +423,9 @@ test("a refusal after Retry restores the text and the image rows", async ({
   await signIn(page, fake, `${BASE}?thread=${YOURS}`);
   await compose(page, "With a picture");
   await paste(page, "shot.png", PNG);
+  // The row appears only once the lazy upload module loads; Reply is enabled before it.
+  await expect(page.locator(".px-upload")).toContainText("shot.png");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
   await expect(replyButton(page)).toBeEnabled();
   await replyButton(page).click();
   const pending = page.getByRole("article", { name: "You, now" });
