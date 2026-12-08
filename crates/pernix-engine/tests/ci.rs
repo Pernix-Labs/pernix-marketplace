@@ -1555,8 +1555,8 @@ fn poll_each(
     read
 }
 
-/// R6-4: a daemon merge into the base re-reads the repo's other open PRs within one forced
-/// slot, so GitHub's `CONFLICTING` raises `pr.conflict` without a `repo sync`.
+/// R6-4: a daemon merge into the base re-reads the repo's other open PRs a minute later (GitHub
+/// has recomputed mergeability by then), so `CONFLICTING` raises `pr.conflict` without a `repo sync`.
 #[test]
 fn merge_rereads_other_open_prs() {
     let w = World::new();
@@ -1585,7 +1585,11 @@ fn merge_rereads_other_open_prs() {
     assert!(run_merge(&w, &mut core, vec![ok, Ok(merged_round(MERGE))]));
     assert_eq!(merged_lines(&core, a), 1);
     let due = core.ci_due().expect("the other PR is read again");
-    assert!(due.0 - w.now().0 <= 30 * SEC, "within one forced slot");
+    assert_eq!(
+        due.0 - w.now().0,
+        MIN,
+        "a minute after the merge, not at it"
+    );
     let read = poll_each(&w, &mut core, |id| {
         if id == b { "CONFLICTING" } else { "MERGEABLE" }
     });
