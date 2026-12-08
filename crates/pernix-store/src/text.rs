@@ -281,6 +281,7 @@ names!(Verdict, verdict_name, parse_verdict, VERDICT {
 names!(QaPhase, qa_phase_name, parse_qa_phase, QA_PHASE {
     [QaPhase::Cases] "cases",
     [QaPhase::Execution] "execution",
+    [QaPhase::Skipped] "skipped",
 });
 names!(CaseOutcome, case_outcome_name, parse_case_outcome, CASE_OUTCOME {
     [CaseOutcome::Pass] "pass",

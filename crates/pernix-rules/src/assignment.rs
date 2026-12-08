@@ -275,9 +275,14 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 pr.checks = None;
                 pr.run_url = None;
                 // R7-2 (p119 R8.3): a verdict on the old head no longer counts; the foreman judges the new one.
+                let reset = pr.verdict != PrVerdict::Pending;
                 pr.verdict = PrVerdict::Pending;
                 pr.verdict_at = None;
                 st.push(item, Op::Push(sha));
+                // R8-2: recorded so the reset reaches the foreman as a watch line.
+                if reset {
+                    st.push(item, Op::PrVerdict(PrVerdict::Pending));
+                }
                 Op::PrCi {
                     head: sha,
                     ci: Ci::Pending,

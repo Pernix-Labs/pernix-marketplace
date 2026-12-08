@@ -77,7 +77,7 @@ fn field_pr_review_summaries() {
     ];
     let mut out = String::new();
     for (op, want) in cases {
-        summary(&item, &op, &mut out);
+        summary(&item, &[], &op, &mut out);
         assert_eq!(out, want, "{op:?}");
     }
 }
@@ -183,7 +183,7 @@ fn qa_thread_assign_summaries() {
     ];
     let mut out = String::new();
     for (op, want) in cases {
-        summary(&item, &op, &mut out);
+        summary(&item, &[], &op, &mut out);
         assert_eq!(out, want, "{op:?}");
     }
 }
@@ -195,9 +195,95 @@ fn qa_run_summary_ignores_current_outcomes() {
     let mut item = fixture(ItemType::Task, Status::Qa);
     item.title = "T".into();
     let mut out = String::new();
-    summary(&item, &Op::QaRun { index: 0 }, &mut out);
+    summary(&item, &[], &Op::QaRun { index: 0 }, &mut out);
     assert_eq!(out, "T: qa run 1");
     item.qa.runs[0].cases[0].outcome = pernix_model::CaseOutcome::Blocked;
-    summary(&item, &Op::QaRun { index: 0 }, &mut out);
+    summary(&item, &[], &Op::QaRun { index: 0 }, &mut out);
     assert_eq!(out, "T: qa run 1");
+}
+
+fn ev(op: Op) -> pernix_model::Event {
+    pernix_model::Event {
+        seq: 0,
+        at: pernix_model::Millis(0),
+        actor: pernix_model::ActorRef::System,
+        channel: pernix_model::Channel::System,
+        key: rules::key("k1"),
+        fingerprint: 0,
+        op,
+    }
+}
+
+/// R8-2: the verdict reset and the event that raises waiting-foreman/pr-verdict say so,
+/// so the foreman learns it from the watch line; R8-3: not while the PR conflicts.
+#[test]
+fn verdict_reset_and_ask_lines() {
+    let mut item = fixture(ItemType::Task, Status::Pr);
+    item.title = "T".into();
+    let sha = GitSha::parse(&"4b81a449".repeat(5)).unwrap();
+    let green = Op::PrCi {
+        head: sha,
+        ci: Ci::Green,
+        checks: None,
+        run_url: None,
+    };
+    let to_pr = Op::Status {
+        from: Status::Qa,
+        to: Status::Pr,
+        reason: None,
+        quote: None,
+    };
+    let opened = Op::PrOpened {
+        number: 15,
+        head: sha,
+    };
+    let h = |ops: &[&Op]| ops.iter().map(|o| ev((*o).clone())).collect::<Vec<_>>();
+    let ask = "; waiting for foreman verdict";
+    let cases = [
+        (
+            h(&[&to_pr, &opened]),
+            green.clone(),
+            format!("T: ci Green at 4b81a44{ask}"),
+        ),
+        (
+            h(&[&to_pr, &opened, &green]),
+            green.clone(),
+            "T: ci Green at 4b81a44".into(),
+        ),
+        (
+            h(&[&to_pr, &opened, &Op::PrConflict(true)]),
+            green.clone(),
+            "T: ci Green at 4b81a44".into(),
+        ),
+        (
+            h(&[&to_pr, &opened, &green, &Op::PrConflict(true)]),
+            Op::PrConflict(false),
+            format!("T: pr conflict cleared{ask}"),
+        ),
+        (
+            h(&[&to_pr, &opened, &green, &Op::PrVerdict(PrVerdict::Changes)]),
+            Op::PrConflict(false),
+            "T: pr conflict cleared".into(),
+        ),
+        (
+            h(&[&opened, &green]),
+            to_pr.clone(),
+            format!("T: Qa -> Pr{ask}"),
+        ),
+        (
+            h(&[&to_pr, &opened]),
+            Op::PrVerdict(PrVerdict::Pending),
+            "T: pr verdict reset to pending".into(),
+        ),
+    ];
+    let mut out = String::new();
+    for (before, op, want) in cases {
+        summary(&item, &before, &op, &mut out);
+        assert_eq!(
+            out,
+            want,
+            "{op:?} after {:?}",
+            before.iter().map(|e| &e.op).collect::<Vec<_>>()
+        );
+    }
 }

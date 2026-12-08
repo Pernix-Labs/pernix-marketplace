@@ -78,6 +78,8 @@ export function phaseText(p: QaPhase): string {
       return "Phase 1 · cases";
     case "execution":
       return "Phase 2 · execution";
+    case "skipped":
+      return "Skipped";
     default:
       return assertNever(p, String(p));
   }
