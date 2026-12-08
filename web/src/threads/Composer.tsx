@@ -35,13 +35,21 @@ export function putUpload(k: string, u: Upload): void {
 }
 
 /** Uploads `fs` into draft `k`; also takes files the stub caught before the editor loaded (F4). */
-export const files = (item: string, k: string, fs: File[]) =>
-  loadUpload().then(
+export const files = (item: string, k: string, fs: File[]) => {
+  // Rows at once: Reply waits while the upload code loads too (B1).
+  const us: Upload[] = fs.map((file) => ({ id: crypto.randomUUID(), file, state: "uploading" }));
+  edit(k, { uploads: [...draftOf(k).uploads, ...us] });
+  return loadUpload().then(
     (m) => {
-      for (const f of fs) void m.start(item, f, (u) => putUpload(k, u));
+      for (const u of us) void m.start(item, u.file, (x) => putUpload(k, x), u.id);
     },
-    () => edit(k, { error: COULDNT_UPLOAD }),
+    () =>
+      edit(k, {
+        error: COULDNT_UPLOAD,
+        uploads: draftOf(k).uploads.filter((u) => !us.includes(u)),
+      }),
   );
+};
 
 /** R3.3/R4.2: one key per action. A reply clears its draft at once; a new thread keeps it until the 200. */
 export async function submit(item: string, thread: string, io: Io): Promise<Sent> {

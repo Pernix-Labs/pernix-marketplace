@@ -102,6 +102,26 @@ test("Loading: skeleton while the first board read is held", async ({ fake, page
   await expect(page.locator(".px-skelcard")).toHaveCount(0);
 });
 
+test("typing in the loading search box continues once the board loads (B2)", async ({
+  fake,
+  page,
+}) => {
+  fake.setBoard(boardOf(24));
+  const release = fake.hold("/api/board");
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/board");
+  await expect(page.locator(".px-skelcard").first()).toBeVisible();
+  const search = page.getByRole("textbox", { name: "Search items" });
+  await search.click();
+  await page.keyboard.type("Board item");
+  await page.keyboard.press("ArrowLeft");
+  release();
+  await expect(page.locator(".px-card").first()).toBeVisible();
+  await expect(search).toBeFocused();
+  await page.keyboard.type("X");
+  await expect(search).toHaveValue("Board iteXm");
+});
+
 test("Filtered: only matches, no empty-column placeholders", async ({ fake, page }) => {
   fake.setBoard(boardOf(24));
   await ready(page, fake);
