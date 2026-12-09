@@ -189,7 +189,7 @@ export function Thread({
         io={io}
         thread={t.id}
         ro={ro || (!!resolved && !draftOf(draftKey(view.id, t.id)).body)}
-        closed={!!resolved}
+        closed={!!resolved && !ro}
         online={online}
         mobile={mobile}
       />

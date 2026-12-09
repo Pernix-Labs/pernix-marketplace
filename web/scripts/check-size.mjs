@@ -99,14 +99,16 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-06-p110-web-ui P5 (terminal focus links) merge of main #97 P2 and #99 P3 on top of P5 (one MarkdownHtml effect: wrapTables, upgradeHandles, onTermClick; focus try_lock and Who endsWith guard are daemon or tiny; no new imports; entry 41728 within budget 41737; foreman pre-approved raise): /items/:id 66236 -> 67367, /items/:id/threads 71991 -> 73148, /items/:id/threads+compose 76795 -> 77952, /items/:id+stage 71160 -> 72295, /items/:id/docs 69806 -> 70951, /items/:id/reports 69885 -> 70229, /items/:id/attachments/:at 76472 -> 77642, /items/:id/attachments/:at+note 81533 -> 82705, /items/new 67579 -> 68572, /items/:id/edit 67579 -> 68572, /project 56888 -> 57271, /items/:id/assignments 70535 -> 70913; groups form/FormPage.tsx 25870 -> 26844, item/ItemPage.tsx 21354 -> 22488, threads/ThreadsTab.tsx 11853 -> 11946, threads/Composer.tsx 7712 -> 7907, docs/DocsTab.tsx 8617 -> 9310, reports/ReportsTab.tsx 8093 -> 8292, annotate/AnnotateView.tsx 15157 -> 16758, annotate/NoteEditor.tsx 7469 -> 7638, item/changes.tsx 2148 -> 3632, project/ProjectPage.tsx 15168 -> 15543, project/CharterEditor.tsx 6342 -> 7331, assign/AssignTab.tsx 12583 -> 13417.
  * v0.0.9 e2e round 5 (R5-1 flag reason ci-auth: its text in text/flags.ts plus cases in needs/model.ts and item/Header.tsx; measured on main 578689ce): src/form/FormPage.tsx 26844 -> 26855, src/item/ItemPage.tsx 22488 -> 22525, src/threads/ThreadsTab.tsx 11946 -> 11955, src/threads/Composer.tsx 7907 -> 7910, src/docs/DocsTab.tsx 9310 -> 9319, src/reports/ReportsTab.tsx 8292 -> 8300, src/annotate/AnnotateView.tsx 16758 -> 16770, src/item/changes.tsx 3632 -> 3637, src/needs/NeedsPage.tsx 6300 -> 6306, src/project/ProjectPage.tsx 15543 -> 15552, src/project/History.tsx 896 -> 897, src/assign/AssignTab.tsx 13417 -> 13433, /items/:id 67367 -> 67407, /items/:id/threads 73148 -> 73185, /items/:id/threads+compose 77952 -> 77989, /items/:id+stage 72295 -> 72338, /items/:id/docs 70951 -> 70992, /items/:id/reports 70229 -> 70269, /items/:id/attachments/:at 77642 -> 77685, /items/:id/attachments/:at+note 82705 -> 82747, /items/new 68572 -> 68579, /items/:id/edit 68572 -> 68579, /needs-you 48028 -> 48030, /project 57271 -> 57276, /items/:id/assignments 70913 -> 70950.
  * Upload-focus fixes on main #116 (B1 Composer adds upload rows at paste time, +48 B; B2 one board FilterBar across loading and loaded, entry within budget; the rest is chunk-hash churn; coordinator ruling msg_8e19d7d5bf9d): src/threads/ThreadsTab.tsx 11955 -> 11956, src/threads/Composer.tsx 7910 -> 7958, /items/:id/threads 73186 -> 73187, /items/:id/threads+compose 77989 -> 78039.
+ * fix-reply-editor (Retry reloads when the compose chunk is gone after an update, copy-and-reload text when a reply holds text; resolved-thread hint under the read-only Reply box; coordinator ruling msg_219ba6c90b3b): src/threads/ThreadsTab.tsx 11956 -> 12092, /items/:id/threads 73187 -> 73314, /items/:id/threads+compose 78039 -> 78156.
+ * fix-reply-editor review fixes (resolved-thread hint and no placeholder in the loaded Composer too; offline Retry keeps Retry instead of reloading; stages.tsx is chunk-hash churn; coordinator approved exact measured raises): src/threads/ThreadsTab.tsx 12092 -> 12164, src/threads/Composer.tsx 7958 -> 7962, src/item/stages.tsx 4935 -> 4937, /items/:id/threads 73314 -> 73395, /items/:id/threads+compose 78156 -> 78252.
  */
 export const ROUTE_CAPS = {
   "/board": 42065,
   "/items/:id": 67407,
   "/items/new": 68598,
   "/items/:id/edit": 68598,
-  "/items/:id/threads": 73187,
-  "/items/:id/threads+compose": 78039,
+  "/items/:id/threads": 73395,
+  "/items/:id/threads+compose": 78252,
   "/items/:id+stage": 72339,
   "/items/:id/docs": 71004,
   "/items/:id/reports": 70278,
@@ -162,15 +164,15 @@ export const CAPS = {
   "src/item/ItemPage.tsx": 22525,
   "src/move/MoveTo.tsx": 6651,
   "src/move/dialogs.tsx": 4014,
-  "src/threads/ThreadsTab.tsx": 11956,
-  "src/threads/Composer.tsx": 7958,
+  "src/threads/ThreadsTab.tsx": 12164,
+  "src/threads/Composer.tsx": 7962,
   "src/attach/AttachmentsCard.tsx": 3456,
   "src/attach/upload.tsx": 3221,
   "src/docs/DocsTab.tsx": 9330,
   "src/reports/ReportsTab.tsx": 8308,
   "src/annotate/AnnotateView.tsx": 16776,
   "src/annotate/NoteEditor.tsx": 7644,
-  "src/item/stages.tsx": 4935,
+  "src/item/stages.tsx": 4937,
   "src/item/approvals.tsx": 3303,
   "src/item/confirm.tsx": 5009,
   "src/item/ConfirmDialog.tsx": 1764,
