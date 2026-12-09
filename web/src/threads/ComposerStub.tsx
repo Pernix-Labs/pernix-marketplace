@@ -6,7 +6,13 @@ import { part } from "../item/panels";
 import { store, useStore } from "../store";
 import { Button } from "../ui/Button";
 import { type Io, type Pending, queue, type Sent, dirty as unsent } from "./send";
-import { EDITOR_FAILED, EDITOR_UPDATED, REPLY_PLACEHOLDER, RESOLVED_HINT } from "./text";
+import {
+  EDITOR_FAILED,
+  EDITOR_OFFLINE,
+  EDITOR_UPDATED,
+  REPLY_PLACEHOLDER,
+  RESOLVED_HINT,
+} from "./text";
 
 export type Draft = {
   body: string;
@@ -96,7 +102,7 @@ export function ComposerStub(props: StubProps) {
   const ime = useRef(false);
   const sel = useRef<Sel | undefined>(undefined);
   const [C, setC] = useState<ComponentType<ComposerProps> | null>(null);
-  const [s, setS] = useState<"idle" | "busy" | "failed" | "stale">("idle");
+  const [s, setS] = useState<"idle" | "busy" | "failed" | "offline" | "stale">("idle");
   const retried = useRef(false);
   const swap = () => {
     const el = ta.current;
@@ -121,6 +127,8 @@ export function ComposerStub(props: StubProps) {
       () => {
         // A second failure after Retry: most likely the app was updated under this tab and the chunk is gone (404).
         if (!retried.current) return setS("failed");
+        // Offline, a reload would land on the browser's offline page: keep Retry.
+        if (!navigator.onLine) return setS("offline");
         if (dirty(io.view.id)) setS("stale");
         else location.reload();
       },
@@ -190,9 +198,9 @@ export function ComposerStub(props: StubProps) {
           {RESOLVED_HINT}
         </p>
       )}
-      {s === "failed" && (
+      {(s === "failed" || s === "offline") && (
         <p class="px-composer__err" role="alert">
-          {EDITOR_FAILED}{" "}
+          {s === "offline" ? EDITOR_OFFLINE : EDITOR_FAILED}{" "}
           <Button size="sm" onClick={retry}>
             Retry
           </Button>

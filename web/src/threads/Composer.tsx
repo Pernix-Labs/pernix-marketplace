@@ -18,7 +18,7 @@ import {
   settleReply,
 } from "./ComposerStub";
 import { type Io, type Pending, queue, type Sent, send } from "./send";
-import { NO_REPLY, RECONNECT, REPLY_PLACEHOLDER, titleLong } from "./text";
+import { NO_REPLY, RECONNECT, REPLY_PLACEHOLDER, RESOLVED_HINT, titleLong } from "./text";
 
 type UploadMod = typeof import("../attach/upload");
 let up: UploadMod | null = null;
@@ -109,7 +109,8 @@ export function Composer({ io, thread, ro, online, mobile, sel, closed, onSent }
         onInput={(body) => edit(k, { body })}
         item={item}
         label={isNew ? "Message" : "Reply"}
-        placeholder={isNew ? undefined : REPLY_PLACEHOLDER}
+        placeholder={isNew || closed ? undefined : REPLY_PLACEHOLDER}
+        helper={closed ? RESOLVED_HINT : undefined}
         readOnly={ro}
         onFiles={ro ? undefined : (fs) => void files(item, k, fs)}
       />

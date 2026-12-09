@@ -253,6 +253,18 @@ test.describe("05 states", () => {
     await expect(page.getByText(RESOLVED_HINT)).toHaveCount(0);
   });
 
+  test("Resolve after the editor loaded: same hint, no placeholder", async ({ fake, page }) => {
+    world(fake);
+    await signIn(page, fake, `${BASE}?thread=${YOURS}`);
+    const t = opened(page, "Which database should we use?");
+    await reply(page).click();
+    await expect(page.locator(".px-ed")).toBeVisible();
+    await t.getByRole("button", { name: "Resolve" }).click();
+    await expect(t).toContainText("Resolved by you");
+    await expect(reply(page)).toHaveAccessibleDescription(RESOLVED_HINT);
+    await expect(reply(page)).not.toHaveAttribute("placeholder", /./);
+  });
+
   test("New thread", async ({ fake, page }) => {
     world(fake);
     await signIn(page, fake);

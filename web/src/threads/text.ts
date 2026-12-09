@@ -47,6 +47,7 @@ const TITLE_MAX = 120;
 export const titleLong = (s: string) => [...s.trim()].length > TITLE_MAX;
 export const TITLE_LONG = ruleText({ text: { "too-long": { field: "title", max: TITLE_MAX } } });
 export const EDITOR_FAILED = "Can't load the editor";
+export const EDITOR_OFFLINE = "Can't load the editor. The connection is down.";
 export const EDITOR_UPDATED = "Pernix was updated. Copy your reply, then reload the page.";
 export const RESOLVED_HINT = "This thread is resolved. Reopen it to reply.";
 export const NO_REPLY = "No reply needed";

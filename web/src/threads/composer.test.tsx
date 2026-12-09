@@ -74,7 +74,7 @@ const { ThreadsTab } = await import("./ThreadsTab");
 const { NewThread } = await import("./NewThread");
 const { Thread } = await import("./Thread");
 const { useLeaveGuard } = await import("../ui/guard");
-const { EDITOR_FAILED, RECONNECT } = await import("./text");
+const { EDITOR_FAILED, EDITOR_OFFLINE, RECONNECT } = await import("./text");
 const { TextField } = await import("../ui/TextField");
 
 globalThis.DOMParser = class {
@@ -215,6 +215,34 @@ describe("ComposerStub", () => {
     await load.mock.results[1].value;
     await Promise.resolve();
     expect(stub(props()).out.type).toBe(Composer);
+  });
+
+  test("empty composer: Retry failing while offline keeps Retry and does not reload (F2)", async () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { reload });
+    vi.stubGlobal("navigator", { onLine: false });
+    const stub = mount(S.ComposerStub);
+    const load = vi.spyOn(S.composer, "load").mockReturnValue(Promise.reject(new Error("x")));
+    let r = stub(props());
+    pr(find(r.out, tag("textarea"))).onFocus();
+    await Promise.resolve();
+    await Promise.resolve();
+    r = stub(props());
+    pr(
+      find(
+        find(r.out, (n) => pr(n).role === "alert"),
+        (n) => text(n) === "Retry",
+      ),
+    ).onClick();
+    await Promise.resolve();
+    await Promise.resolve();
+    r = stub(props());
+    const alert = find(r.out, (n) => pr(n).role === "alert");
+    expect(text(alert)).toContain(EDITOR_OFFLINE);
+    expect(find(alert, (n) => text(n) === "Retry")).toBeDefined();
+    expect(reload).not.toHaveBeenCalled();
+    load.mockRestore();
+    vi.unstubAllGlobals();
   });
 
   const fileEvent = (kind: "clipboardData" | "dataTransfer") => ({
