@@ -3,8 +3,9 @@ import { itemFor, post, thread } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
-// The aborted compose chunk logs one resource error per load attempt.
+// The aborted or missing (404) compose chunk logs one resource error per load attempt.
 const ABORTED = "Failed to load resource: net::ERR_FAILED";
+const GONE = "Failed to load resource: the server responded with a status of 404 (Not Found)";
 const test = shared.extend<{ aborted: boolean }>({
   aborted: [false, { option: true }],
   page: async ({ context, aborted }, use) => {
@@ -12,7 +13,7 @@ const test = shared.extend<{ aborted: boolean }>({
     const errors = await collectErrors(page);
     await use(page);
     expect(
-      errors.filter((e) => !(aborted && e === ABORTED)),
+      errors.filter((e) => !(aborted && (e === ABORTED || e === GONE))),
       "console errors, page errors or CSP violations",
     ).toEqual([]);
   },
@@ -125,5 +126,53 @@ test.describe("aborted compose chunk", () => {
     await expect(reply(page)).toHaveValue("keep me");
     await expect(alert).toHaveCount(0);
     expect(seen.length, "Retry fetches the chunk again").toBe(failed + 1);
+  });
+});
+
+// A tab opened before the daemon was updated asks for a compose chunk the new build no longer has: 404 every time.
+test.describe("compose chunk gone after an update", () => {
+  test.use({ aborted: true });
+  const gone = (page: Page) => page.route(COMPOSER, (r) => r.fulfill({ status: 404 }));
+  const mark = (page: Page) => page.evaluate(() => Object.assign(window, { pxMark: 1 }));
+  const marked = (page: Page) => page.evaluate(() => "pxMark" in window);
+
+  test("empty reply: Retry fails again, so the page reloads and the editor loads", async ({
+    fake,
+    page,
+  }) => {
+    await gone(page);
+    await open(page, fake);
+    await mark(page);
+    await reply(page).click();
+    const alert = page.getByRole("alert").filter({ hasText: "Can't load the editor" });
+    await Promise.all([
+      page.waitForEvent("framenavigated"),
+      alert.getByRole("button", { name: "Retry" }).click(),
+    ]);
+    expect(await marked(page)).toBe(false);
+    // The reloaded page is the new build: its chunk exists.
+    await page.unroute(COMPOSER);
+    await reply(page).click();
+    await expect(editor(page)).toBeVisible();
+  });
+
+  test("reply with text: Retry fails again and says to copy it and reload; no reload", async ({
+    fake,
+    page,
+  }) => {
+    await gone(page);
+    await open(page, fake);
+    await mark(page);
+    await reply(page).click();
+    await reply(page).pressSequentially("keep me");
+    const alert = page.getByRole("alert").filter({ hasText: "Can't load the editor" });
+    await alert.getByRole("button", { name: "Retry" }).click();
+    const stale = page
+      .getByRole("alert")
+      .filter({ hasText: "Pernix was updated. Copy your reply, then reload the page." });
+    await expect(stale.getByRole("button", { name: "Reload" })).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    await expect(reply(page)).toHaveValue("keep me");
+    expect(await marked(page)).toBe(true);
   });
 });

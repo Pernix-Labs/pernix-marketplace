@@ -165,6 +165,7 @@ async function signIn(page: Page, fake: Fake, path = BASE) {
 
 const opened = (page: Page, title: string) => page.getByRole("region", { name: title });
 const list = (page: Page) => page.getByRole("region", { name: "Thread list" });
+const RESOLVED_HINT = "This thread is resolved. Reopen it to reply.";
 const reply = (page: Page) => page.getByLabel("Reply", { exact: true });
 const replyButton = (page: Page) => page.getByRole("button", { name: "Reply", exact: true });
 const replies = (fake: Fake) =>
@@ -244,8 +245,12 @@ test.describe("05 states", () => {
     await t.getByRole("button", { name: "Resolve" }).click();
     await expect(t).toContainText("Resolved by you");
     await expect(reply(page)).toHaveAttribute("readonly", "");
+    // A dead read-only box confused people: it says why and what to do.
+    await expect(reply(page)).toHaveAccessibleDescription(RESOLVED_HINT);
+    await expect(reply(page)).not.toHaveAttribute("placeholder", /./);
     await t.getByRole("button", { name: "Reopen" }).click();
     await expect(t.getByRole("button", { name: "Resolve" })).toBeVisible();
+    await expect(page.getByText(RESOLVED_HINT)).toHaveCount(0);
   });
 
   test("New thread", async ({ fake, page }) => {

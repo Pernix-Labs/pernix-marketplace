@@ -310,7 +310,7 @@ test("form routes cap at 65270, /items/:id at 61185, /board at 41416", () => {
   expect(CAPS[FORM]).toBe(26864);
   expect(ROUTE_CAPS["/items/:id"]).toBe(67407);
   expect(CAPS).toMatchObject({
-    "src/threads/ThreadsTab.tsx": 11956,
+    "src/threads/ThreadsTab.tsx": 12092,
     "src/threads/Composer.tsx": 7958,
     "src/attach/AttachmentsCard.tsx": 3456,
     "src/attach/upload.tsx": 3221,
@@ -357,8 +357,8 @@ test("fails naming a form route over 65270", () => {
 test("threads read path is entry + item + threads; compose path adds the composer, shared chunk once", () => {
   const THREADS = "src/threads/ThreadsTab.tsx";
   const COMPOSE = "src/threads/Composer.tsx";
-  expect(ROUTE_CAPS["/items/:id/threads"]).toBe(73187);
-  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBe(78039);
+  expect(ROUTE_CAPS["/items/:id/threads"]).toBe(73314);
+  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBe(78156);
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(THREADS);
   m[ITEM].dynamicImports = [THREADS];
@@ -571,7 +571,7 @@ test("assignee-ui task 2 caps: FormPage with the matrix pickers, form routes, ch
     "/items/new": 68598,
     "/items/:id/edit": 68598,
     "/items/:id": 67407,
-    "/items/:id/threads+compose": 78039,
+    "/items/:id/threads+compose": 78156,
   });
   expect(ROUTES["/items/new"]).toEqual([FORM]);
   expect(ROUTES["/items/:id/edit"]).toEqual([FORM]);
@@ -585,8 +585,8 @@ test("assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the sh
   });
   expect(ROUTE_CAPS).toMatchObject({
     "/items/:id": 67407,
-    "/items/:id/threads": 73187,
-    "/items/:id/threads+compose": 78039,
+    "/items/:id/threads": 73314,
+    "/items/:id/threads+compose": 78156,
     "/items/:id+stage": 72339,
     "/items/:id/docs": 71004,
     "/items/:id/reports": 70278,
@@ -663,8 +663,8 @@ test("assignee-ui review rounds 1-2 caps: shared assign/model chunk (sendCommand
     "src/assign/AssignTab.tsx": 13441,
     "/board": 42065,
     "/items/:id": 67407,
-    "/items/:id/threads": 73187,
-    "/items/:id/threads+compose": 78039,
+    "/items/:id/threads": 73314,
+    "/items/:id/threads+compose": 78156,
     "/items/:id+stage": 72339,
     "/items/:id/docs": 71004,
     "/items/:id/reports": 70278,
@@ -686,7 +686,7 @@ test("assignee-ui fix r2 caps: own-event key filter in the shared assign/model c
     "src/system/SystemPage.tsx": 11284,
     "src/assign/AssignTab.tsx": 13441,
     "/items/:id": 67407,
-    "/items/:id/threads+compose": 78039,
+    "/items/:id/threads+compose": 78156,
     "/items/:id+stage": 72339,
     "/items/:id/docs": 71004,
     "/items/:id/reports": 70278,
