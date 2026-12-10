@@ -16,3 +16,12 @@ run: run_d75bdb53032a
 - 2026-12-10T06:20:33Z note — dag task task_3811702e0da8 dispatch ctx_dbdd43a96fc6 terminal term_a30d9ab3-32d3-4dad-8d5a-d42cd9bf6dd3
 - 2026-12-10T06:23:41Z gate — ask gate_efa0b880a871 on task_3811702e0da8 (status completed): approve tasks.md
 - 2026-12-10T06:24:05Z gate — tasks.md approve (foreman: no rebase, no force push; no stacked PRs: open each PR only after the previous merged, branch updated by merging origin/main, normal push; coord may build on previous branch during review; P7 gated until foreman says #P146 merged)
+- 2026-12-10T06:24:07Z dag-materialized — 7 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_d75bdb53032a/dag-map.json)
+- 2026-12-10T06:24:17Z gate — hold gate_f3db10f334f7 on task_003f8809281f (coord 7) until foreman says #P146 merged
+- 2026-12-10T06:24:31Z note — coord 1 dispatched ctx_e4bc34eb23a9 worktree spec-1; phase tasks reset to completed after gate-resolve
+- 2026-12-10T06:30:07Z note — coord 1: OK entry 41737->41754 and lazy caps to measured (TR1); OK adding web/src/ui/Breadcrumb.tsx plain-text crumb (R1.3)
+- 2026-12-10T06:34:06Z worker_done — coord 1, sha 2c56777d, F1 fix; caps to measured (entry 41737->41767); bare /project first-project until P2
+- 2026-12-10T06:34:06Z verify-minted — coord 1 round 1, task task_545773f937ed
+- 2026-12-10T06:34:19Z note — coord 1 merged into spec-nav, verify dispatched; sizes in run dir p1-sizes.md
+- 2026-12-10T06:36:41Z verdict — coord 1 APPROVE
+- 2026-12-10T06:37:03Z note — coord 2 dispatched ctx_66add5380ebb worktree spec-2; opening P1 PR
