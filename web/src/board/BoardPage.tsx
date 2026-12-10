@@ -38,7 +38,7 @@ import {
   TYPES,
 } from "./filters";
 import { columns, STATUSES } from "./order";
-import { decode, encode, lastQuery, migrate, remember } from "./query";
+import { decode, encode, forgetLegacy, lastQuery, migrate, remember } from "./query";
 import { Rail } from "./Rail";
 import { StatusSwitcher } from "./StatusSwitcher";
 
@@ -122,10 +122,13 @@ export function BoardPage() {
     if (stored) replaceQuery(stored);
   }, [stored]);
   useEffect(() => remember(search), [search]);
+  // Only a bare /board with nothing stored at mount takes the legacy filters (R3.2, D6).
+  const blank = useRef(at < 0 && stored === null).current;
   useEffect(() => {
-    if (!system) return;
+    if (!system || !blank || search !== "") return;
     const m = migrate(system.projects ?? []);
-    if (m && !lastQuery()) set(m);
+    if (m) set(m);
+    forgetLegacy();
   }, [system]);
   const badStatus = status === null && new URLSearchParams(search).has("status");
   useEffect(() => {

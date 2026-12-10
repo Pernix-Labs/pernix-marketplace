@@ -123,36 +123,70 @@ test("F11: the Project page title is <name> · Pernix", async ({ fake, page }) =
 const cols = (page: Page) => page.locator(".px-board__cols");
 const cards = (page: Page) => page.locator(".px-card");
 const scrollY = (page: Page) => page.evaluate(() => scrollY);
-
-test("F2 desktop: Back from an item restores column scroll, Show more and window scroll", async ({
-  fake,
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, "desktop board (1440x900)");
+async function openCard(page: Page) {
+  await page
+    .locator('a[href^="/items/it_"]')
+    .first()
+    .evaluate((a: HTMLElement) => a.click());
+  await expect(page).toHaveURL(/\/items\/it_/);
+}
+async function boardAt(page: Page, fake: Fake, mobile: boolean) {
   fake.setBoard(boardOf(72));
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/board");
   await expect(page.locator(".px-conn--connected")).toBeVisible();
-  // In view at scrollLeft 428, so clicking its card does not scroll the columns.
-  const col = page.locator('.px-col[data-status="code-review"]');
-  await cols(page).evaluate((el) => el.scrollTo({ left: 428, behavior: "instant" }));
-  await col.getByRole("button", { name: /^Show \d+ more$/ }).click();
-  await expect(col.getByRole("button", { name: /^Show \d+ more$/ })).toHaveCount(0);
-  await page.evaluate(() => scrollTo({ top: 120, behavior: "instant" }));
-  const before = {
-    cards: await cards(page).count(),
-    left: await cols(page).evaluate((el) => el.scrollLeft),
-    y: await scrollY(page),
+  if (mobile) await page.getByRole("button", { name: /^Show \d+ more$/ }).click();
+  const pos = () =>
+    mobile
+      ? page.evaluate(() => window.scrollY)
+      : cols(page).evaluate((el) => Math.round(el.scrollLeft));
+  // Two frames: a pending frame-based restore has run, and the router has seen the scroll event.
+  const frames = () =>
+    page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(0)))),
+    );
+  const to = async (n: number) => {
+    await frames();
+    if (mobile) await page.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), n);
+    else await cols(page).evaluate((el, x) => el.scrollTo({ left: x, behavior: "instant" }), n);
+    await frames();
+    expect(await pos()).toBe(n);
   };
-  expect(before.left).toBeGreaterThan(0);
-  await col.locator(".px-card").last().click();
+  return { pos, to };
+}
+
+test("F2: Back after Forward restores the newer position, not the first visit's (R4.1)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  const b = await boardAt(page, fake, isMobile);
+  await b.to(40);
+  await openCard(page);
+  await page.goBack();
+  await expect.poll(b.pos).toBe(40);
+  await b.to(160);
+  await page.goForward();
   await expect(page).toHaveURL(/\/items\/it_/);
   await page.goBack();
-  await expect(page).toHaveURL(/\/board$/);
-  await expect(cards(page)).toHaveCount(before.cards);
-  await expect.poll(() => cols(page).evaluate((el) => el.scrollLeft)).toBe(before.left);
-  await expect.poll(() => scrollY(page)).toBe(before.y);
+  await expect(page).toHaveURL(/\/board/);
+  await expect.poll(b.pos).toBe(160);
+});
+
+test("F2: reload on an item, then Back restores the board's window scroll once it has loaded (R4.2)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "the desktop board does not scroll the window");
+  const b = await boardAt(page, fake, true);
+  await b.to(120);
+  await openCard(page);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/board/);
+  await expect.poll(b.pos).toBe(120);
 });
 
 test("F2 mobile: the status column is in the URL; Back restores it, Show more and window scroll", async ({

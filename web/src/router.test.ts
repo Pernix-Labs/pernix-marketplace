@@ -179,9 +179,12 @@ describe("navigate", () => {
   test("push saves the leaving entry's scroll, stamps px and the entry it came from, and scrolls to top", () => {
     const { h, scroll } = stub();
     navigate("/projects/a?t=rulings");
-    expect(h.replaceState).toHaveBeenCalledWith({ scroll: [0, 120], view: {} }, "");
+    expect(h.replaceState).toHaveBeenCalledWith(
+      { scroll: [0, 120], view: {}, key: expect.any(String) },
+      "",
+    );
     expect(h.pushState).toHaveBeenCalledWith(
-      { px: true, from: "/board?x=1" },
+      { px: true, from: "/board?x=1", key: expect.any(String) },
       "",
       "/projects/a?t=rulings",
     );
@@ -199,6 +202,30 @@ describe("navigate", () => {
       [{ px: true }, "", "/system"],
       [{ px: true }, "", "/board"],
     ]);
+  });
+
+  test("leaving by push keeps the hash: the URL argument is omitted", () => {
+    const { h } = stub();
+    navigate("/system");
+    expect(h.replaceState.mock.calls[0]).toHaveLength(2);
+  });
+
+  test("navigating to the current URL replaces instead of pushing", () => {
+    const { h } = stub();
+    navigate("/board?x=1");
+    expect(h.pushState).not.toHaveBeenCalled();
+    expect(h.replaceState).toHaveBeenCalledWith({ px: true }, "", "/board?x=1");
+  });
+
+  test("bare /board resolves to the stored query, so Board while on that board adds no entry (D6)", () => {
+    const { h } = stub();
+    vi.stubGlobal("localStorage", { getItem: () => "x=1" });
+    navigate("/board");
+    expect(h.pushState).not.toHaveBeenCalled();
+    expect(h.replaceState).toHaveBeenCalledWith({ px: true }, "", "/board?x=1");
+    vi.stubGlobal("localStorage", { getItem: () => "mine=1" });
+    navigate("/board");
+    expect(h.pushState).toHaveBeenCalledWith(expect.anything(), "", "/board?mine=1");
   });
 
   test("replace keeps the entry's from (C11)", () => {
@@ -268,6 +295,7 @@ test("popstate with a blocking guard pushes the current url back (DS8)", async (
 
 async function windowed(path: string, state: object | null) {
   let pop = () => {};
+  let scroll = () => {};
   const loc = { pathname: path, search: "", hash: "", href: `http://127.0.0.1:7878${path}` };
   const h = {
     state,
@@ -290,6 +318,7 @@ async function windowed(path: string, state: object | null) {
   vi.stubGlobal("document", { title: "", querySelector: () => ({ focus }) });
   vi.stubGlobal("addEventListener", (t: string, fn: () => void) => {
     if (t === "popstate") pop = fn;
+    if (t === "scroll") scroll = fn;
   });
   vi.resetModules();
   vi.doMock("preact/hooks", async (orig) => ({
@@ -300,7 +329,7 @@ async function windowed(path: string, state: object | null) {
   }));
   const r = await import("./router");
   const effects = (u: string) => r.useRouteEffects({ ...r.match(u.split("?")[0]), url: u });
-  return { r, loc, h, frames, focus, pop: () => pop(), effects };
+  return { r, loc, h, frames, focus, pop: () => pop(), scroll: () => scroll(), effects };
 }
 
 describe("view state (C1)", () => {
@@ -315,7 +344,12 @@ describe("view state (C1)", () => {
     expect(w.r.useRemembered("board", () => ({ left: 428, expanded: ["qa"] }))).toBeUndefined();
     w.r.navigate(`/items/${ID}`);
     expect(w.h.replaceState).toHaveBeenCalledWith(
-      { px: true, scroll: [0, 640], view: { board: { left: 428, expanded: ["qa"] } } },
+      {
+        px: true,
+        scroll: [0, 640],
+        view: { board: { left: 428, expanded: ["qa"] } },
+        key: expect.any(String),
+      },
       "",
     );
     const left = w.h.replaceState.mock.calls[0][0];
@@ -332,6 +366,64 @@ describe("view state (C1)", () => {
     expect(scrollTo).toHaveBeenCalledWith(0, 640);
     w.effects("/board?mine=1");
     expect(w.frames).toHaveLength(1);
+  });
+
+  test("leaving by popstate saves the leaving entry, so Back after Forward restores the newer scroll and view (R4.1)", async () => {
+    const w = await windowed("/board", { px: true });
+    let left = 428;
+    w.r.useRemembered("board", () => ({ left }));
+    w.r.navigate(`/items/${ID}`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    const item = w.h.state;
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    left = 900;
+    vi.stubGlobal("scrollY", 1200);
+    w.scroll();
+    vi.stubGlobal("scrollY", 0);
+    w.loc.pathname = `/items/${ID}`;
+    w.h.state = item;
+    w.pop();
+    vi.stubGlobal("scrollY", 0);
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    expect(w.r.useRemembered("board", () => null)).toEqual({ left: 900 });
+    w.effects("/board");
+    w.frames.at(-1)?.();
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 1200);
+  });
+
+  test("a replace to another path drops the entry's saved scroll and view (R4.2)", async () => {
+    const w = await windowed("/board", { px: true });
+    w.r.useRemembered("board", () => ({ left: 428 }));
+    w.r.navigate(`/items/${ID}`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    w.r.navigate("/needs-you", { replace: true });
+    expect(w.h.state).not.toHaveProperty("scroll");
+    expect(w.h.state).not.toHaveProperty("view");
+  });
+
+  test("the scroll restore retries each frame while the page is too short, then stops (R4.2)", async () => {
+    const w = await windowed("/board", { px: true });
+    w.r.navigate(`/items/${ID}`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    vi.stubGlobal("scrollY", 0);
+    w.effects("/board");
+    w.frames[0]();
+    w.frames[1]();
+    expect(w.frames).toHaveLength(3);
+    vi.stubGlobal("scrollY", 640);
+    w.frames[2]();
+    expect(w.frames).toHaveLength(3);
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
   });
 
   test("a push lands without saved views", async () => {
