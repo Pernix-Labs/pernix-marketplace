@@ -57,6 +57,7 @@ export function SettingsPage() {
             onSet={(v) => got && setLimit({ v, from: got })}
           />
         ) : (
+          !got &&
           !failed && (
             <div class="px-sys__card" aria-hidden="true">
               <Skeleton />

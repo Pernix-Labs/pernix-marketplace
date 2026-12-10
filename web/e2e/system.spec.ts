@@ -428,6 +428,7 @@ test("in-progress limit card absent without inProgress", async ({ fake, page }) 
   await open(page, fake, { ...systemHealthy, inProgress: undefined }, "fixed", "/settings");
   await expect(card(page, "Auto Merge default")).toBeVisible();
   await expect(card(page, "In-progress item limit")).toHaveCount(0);
+  await expect(page.locator('.px-sys__card[aria-hidden="true"]')).toHaveCount(0);
 });
 
 test("R7.5: the limit card shows each read's count and limit (F11)", async ({ fake, page }) => {
