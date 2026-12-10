@@ -54,25 +54,33 @@ export function approveText(v: ItemView): string {
   return s.own === null ? `Use default (currently ${s.default ? "On" : "Off"})` : docsText(s.own);
 }
 
+/** A trigger's one-line value; its title and the option list keep the full "Use default (currently On)". */
+const brief = (t: string) => t.replace(/^Use default \(currently (On|Off)\)$/, "Default ($1)");
+
 type Mod = typeof import("./approvals");
 
 type Post = (c: CommandKind) => Promise<unknown>;
 
-/** Task QA declaration (R4.6). Undeclared shows the state; a declaration changes but is never withdrawn. */
+const UNDECLARED = "Not declared yet (required before start)";
+
+/** Task QA declaration (R4.6): a declaration changes but is never withdrawn, so Undeclared is a state, not a choice. */
 function Qa({ view: v, edit, post }: { view: ItemView; edit: boolean; post: Post }) {
   const { writable } = useLive();
   const [busy, setBusy] = useState(false);
+  const declared = v.needsQa !== undefined;
+  if (!edit || locksOf(v).has("needsQa"))
+    return <>{!declared ? UNDECLARED : v.needsQa ? "Needs QA" : "No QA"}</>;
   return (
     <Radio
       label="QA"
+      hideLabel
+      helper={declared ? undefined : UNDECLARED}
       options={[
-        { value: "", label: "Undeclared", disabled: true },
         { value: "yes", label: "Needs QA" },
         { value: "no", label: "No QA" },
       ]}
-      value={v.needsQa === undefined ? "" : v.needsQa ? "yes" : "no"}
+      value={!declared ? null : v.needsQa ? "yes" : "no"}
       disabled={!writable || busy}
-      readOnly={!edit || locksOf(v).has("needsQa")}
       onChange={(k) => {
         setBusy(true);
         void post({ kind: "declare-qa", needs: k === "yes" }).finally(() => setBusy(false));
@@ -181,12 +189,12 @@ function Approvals({
                   aria-busy={busy.approve}
                   aria-disabled={busy.approve || undefined}
                   disabled={!writable}
-                  title={off}
+                  title={off ?? approve}
                   onPointerEnter={approvals.prefetch}
                   onFocus={approvals.prefetch}
                   onClick={() => toggle("approve")}
                 >
-                  {approve}
+                  <span class="px-kv__btn">{brief(approve)}</span>
                 </Button>
                 {open === "approve" && mod && (
                   <mod.AutoApprove
@@ -217,12 +225,12 @@ function Approvals({
                 aria-busy={busy.merge}
                 aria-disabled={busy.merge || undefined}
                 disabled={!writable}
-                title={off}
+                title={off ?? mergeText(v)}
                 onPointerEnter={approvals.prefetch}
                 onFocus={approvals.prefetch}
                 onClick={() => toggle("merge")}
               >
-                {mergeText(v)}
+                <span class="px-kv__btn">{brief(mergeText(v))}</span>
               </Button>
               {open === "merge" && mod && (
                 <mod.AutoMerge
@@ -276,7 +284,10 @@ export function Details({
   /** `useItem().fresh`: a 200 with no `itemView` re-reads the item. */
   fresh?(): Promise<ItemView | null>;
 }) {
-  const skips = v.skips.map(stageLabel).join(", ") || "None";
+  // A Task's No QA shows once, in its QA row.
+  const shown =
+    v.type === "task" && v.needsQa === false ? v.skips.filter((s) => s !== "qa") : v.skips;
+  const skips = shown.map(stageLabel).join(", ") || "None";
   const project = projectLabel(v.project, system);
   const open = openAssignment(v);
   const edit = v.writable && !terminal(v);

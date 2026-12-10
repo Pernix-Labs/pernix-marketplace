@@ -18,8 +18,8 @@ async function walk(page: Page): Promise<void> {
   const nav = page.getByRole("navigation", { name: "Main" });
   for (const [name, title] of [
     ["Needs you", "Needs you"],
-    ["Project", "Project"],
-    ["System", "System status"],
+    ["Projects", "Projects"],
+    ["System", "System"],
     ["Board", "Board"],
   ]) {
     await nav.getByRole("link", { name, exact: true }).click();

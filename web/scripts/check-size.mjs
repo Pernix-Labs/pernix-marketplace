@@ -110,25 +110,29 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-10-web-nav task 5 (P5 /settings route in routes.ts, avatar Settings item and active state in AvatarMenu.tsx, account menu in MobileHeader.tsx, all on the entry with no new module or preload path; SettingsPage shares the System chunk; coordinator msg_936ac3909b83; caps at measured size): src/form/FormPage.tsx 26990 -> 27025, src/item/ItemPage.tsx 22671 -> 22686, src/move/MoveTo.tsx 6651 -> 6655, src/move/dialogs.tsx 4014 -> 4025, src/annotate/NoteEditor.tsx 7644 -> 7647, src/item/approvals.tsx 3303 -> 3306, src/needs/NeedsPage.tsx 6310 -> 6318, src/project/ProjectPage.tsx 16000 -> 16004, src/project/dialogs.tsx 3512 -> 3513, src/project/History.tsx 901 -> 902, src/system/SystemPage.tsx 11284 -> 11406, src/assign/AssignTab.tsx 13443 -> 13457, /board 43180 -> 43247, /items/:id 68674 -> 68759, /items/:id/threads 74677 -> 74766, /items/:id/threads+compose 79534 -> 79624, /items/:id+stage 73606 -> 73700, /items/:id/docs 72260 -> 72352, /items/:id/reports 71544 -> 71627, /items/:id/attachments/:at 78924 -> 79019, /items/:id/attachments/:at+note 83985 -> 84087, /items/new 69842 -> 69942, /items/:id/edit 69842 -> 69942, /needs-you 49162 -> 49235, /projects 58838 -> 58921, /projects/:key 58838 -> 58921, /system 54087 -> 54323, /items/:id/assignments 72220 -> 72313, entry 42852 -> 42917, /settings new at 54323.
  * docs/specs/2026-12-10-web-nav task 5 rework 1 (SettingsPage skeleton gated on no read yet; chunk-hash churn, no new import; caps at measured size): src/form/FormPage.tsx 27025 -> 27027, src/item/ItemPage.tsx 22686 -> 22696, src/move/dialogs.tsx 4025 -> 4026, src/threads/ThreadsTab.tsx 12186 -> 12188, src/threads/Composer.tsx 7969 -> 7971, src/docs/DocsTab.tsx 9331 -> 9334, src/reports/ReportsTab.tsx 8308 -> 8312, src/item/approvals.tsx 3306 -> 3307, src/item/changes.tsx 3645 -> 3648, src/system/SystemPage.tsx 11406 -> 11409, src/assign/AssignTab.tsx 13457 -> 13459, /items/:id 68759 -> 68771, /items/:id/threads 74766 -> 74776, /items/:id/threads+compose 79624 -> 79636, /items/:id+stage 73700 -> 73711, /items/:id/docs 72352 -> 72364, /items/:id/reports 71627 -> 71638, /items/:id/attachments/:at 79019 -> 79030, /items/:id/attachments/:at+note 84087 -> 84095, /items/:id/assignments 72313 -> 72319.
  * docs/specs/2026-12-10-web-nav task 6 (P6 mobile item tabs History and Assignments in ItemPage.tsx, no new import; chunk-hash churn, entry stays under budget at 42916; caps at measured size): /system 54323 -> 54325, /settings 54323 -> 54325.
+ * fix-qa-card (Task QA row without Undeclared, sr-only Radio legend, one-line Approvals triggers; no new imports; the rest is chunk-hash churn; foreman approved exact measured raises): /items/:id 67407 -> 67570, /items/:id/threads 73395 -> 73561, /items/:id/threads+compose 78252 -> 78426, /items/:id+stage 72339 -> 72509, /items/:id/docs 71004 -> 71166, /items/:id/reports 70278 -> 70443, /items/:id/attachments/:at 77690 -> 77854, /items/:id/attachments/:at+note 82757 -> 82917, /items/new 68598 -> 68618, /items/:id/edit 68598 -> 68618, /system 53011 -> 53027, /items/:id/assignments 70961 -> 71113.
+ * Merge of main #125 into docs/specs/2026-12-10-web-nav P1 (caps were the max of both sides; raised to the measured merged build, no new code): src/form/FormPage.tsx 26890 -> 26923, src/item/ItemPage.tsx 22678 -> 22709, src/item/stages.tsx 4941 -> 4942, src/item/confirm.tsx 5018 -> 5027, src/needs/NeedsPage.tsx 6307 -> 6308, src/project/dialogs.tsx 3525 -> 3528, src/assign/AssignTab.tsx 13442 -> 13453, /board 42100 -> 42102, /items/:id 67570 -> 67637, /items/:id/threads 73561 -> 73642, /items/:id/threads+compose 78426 -> 78497, /items/:id+stage 72509 -> 72579, /items/:id/docs 71166 -> 71232, /items/:id/reports 70443 -> 70497, /items/:id/attachments/:at 77854 -> 77910, /items/:id/attachments/:at+note 82917 -> 82973, /items/new 68657 -> 68694, /items/:id/edit 68657 -> 68694, /needs-you 48075 -> 48079, /project 57415 -> 57416, /system 53027 -> 53036, /items/:id/assignments 71113 -> 71188.
+ * docs/specs/2026-12-10-web-nav P1 review nit (item and form crumb label is the project name itself, projectLabel import dropped; the raise is chunk-hash churn): src/item/ItemPage.tsx 22709 -> 22713.
+ * docs/specs/2026-12-10-web-nav merge of origin/main (#125 Task QA row and Approvals triggers, #126 P1) into P2-P6, conflicting caps the max of both sides, then each cap the larger of the P6 cap and the measured merged build: /items/:id 68771 -> 68881, /items/:id/threads 74776 -> 74880, /items/:id/threads+compose 79636 -> 79736, /items/:id+stage 73711 -> 73818, /items/:id/docs 72364 -> 72468, /items/:id/reports 71638 -> 71752, /items/:id/attachments/:at 79030 -> 79132, /items/:id/attachments/:at+note 84095 -> 84193, /system 54325 -> 54328, /settings 54325 -> 54328, /items/:id/assignments 72319 -> 72433, src/form/FormPage.tsx 27027 -> 27029, src/item/ItemPage.tsx 22696 -> 22816, src/item/approvals.tsx 3307 -> 3319, src/item/confirm.tsx 5014 -> 5021, src/project/dialogs.tsx 3513 -> 3521, src/system/SystemPage.tsx 11409 -> 11417.
  */
 export const ROUTE_CAPS = {
   "/board": 43247,
-  "/items/:id": 68771,
+  "/items/:id": 68881,
   "/items/new": 69942,
   "/items/:id/edit": 69942,
-  "/items/:id/threads": 74776,
-  "/items/:id/threads+compose": 79636,
-  "/items/:id+stage": 73711,
-  "/items/:id/docs": 72364,
-  "/items/:id/reports": 71638,
-  "/items/:id/attachments/:at": 79030,
-  "/items/:id/attachments/:at+note": 84095,
+  "/items/:id/threads": 74880,
+  "/items/:id/threads+compose": 79736,
+  "/items/:id+stage": 73818,
+  "/items/:id/docs": 72468,
+  "/items/:id/reports": 71752,
+  "/items/:id/attachments/:at": 79132,
+  "/items/:id/attachments/:at+note": 84193,
   "/needs-you": 49235,
   "/projects": 58921,
   "/projects/:key": 58921,
-  "/system": 54325,
-  "/settings": 54325,
-  "/items/:id/assignments": 72319,
+  "/system": 54328,
+  "/settings": 54328,
+  "/items/:id/assignments": 72433,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -150,6 +154,7 @@ export const ROUTE_CAPS = {
 // P119 P1 merge of main #84 and #86 (foreman ruling msg_8b9808f79e1c, 2026-12-06): FormPage.tsx 24506 -> 24510, ItemPage.tsx 20308 -> 20378, NeedsPage.tsx 6296 -> 6298.
 // docs/specs/2026-12-06-p110-web-ui P1 CI fix (chunk-hash churn, pre-approved raise): CharterEditor.tsx 5215 -> 5216.
 export const CAPS = {
+  // fix-qa-card (Task QA row without Undeclared, sr-only Radio legend, one-line Approvals triggers; no new imports; the rest is chunk-hash churn; foreman approved exact measured raises): src/form/FormPage.tsx 26864 -> 26884, src/item/ItemPage.tsx 22525 -> 22678, src/move/dialogs.tsx 4014 -> 4015, src/threads/ThreadsTab.tsx 12164 -> 12166, src/threads/Composer.tsx 7962 -> 7969, src/reports/ReportsTab.tsx 8308 -> 8310, src/item/stages.tsx 4937 -> 4939, src/item/approvals.tsx 3303 -> 3314, src/item/confirm.tsx 5009 -> 5018, src/project/dialogs.tsx 3512 -> 3525, src/system/SystemPage.tsx 11284 -> 11293.
   // e2e round 8 R8-1 (QaPhase "skipped" and its "Skipped" phase text in text/review.ts, chunk-hash churn; no new imports): form/FormPage.tsx 26855 -> 26864, docs/DocsTab.tsx 9319 -> 9330, reports/ReportsTab.tsx 8300 -> 8308, annotate/AnnotateView.tsx 16770 -> 16776, annotate/NoteEditor.tsx 7638 -> 7644, item/changes.tsx 3637 -> 3645, needs/NeedsPage.tsx 6306 -> 6307, project/ProjectPage.tsx 15552 -> 15558, project/CharterEditor.tsx 7331 -> 7334, assign/AssignTab.tsx 13433 -> 13441; routes /items/:id/threads 73185 -> 73186, /items/:id+stage 72338 -> 72339, /items/:id/docs 70992 -> 71004, /items/:id/reports 70269 -> 70278, /items/:id/attachments/:at 77685 -> 77690, /items/:id/attachments/:at+note 82747 -> 82757, /items/new 68579 -> 68598, /items/:id/edit 68579 -> 68598, /needs-you 48030 -> 48041, /project 57276 -> 57292, /system 53004 -> 53011, /items/:id/assignments 70950 -> 70961.
   // docs/specs/2026-12-06-p110-web-ui P5 (terminal focus links) (TermLink and Who on handles, MarkdownHtml handle upgrade; entry: lazy-preload map and chunk-hash churn, no new static import; foreman pre-approved raise, coordinator msg_24b3e0485ce7): form/FormPage.tsx 24731 -> 25988, item/ItemPage.tsx 20475 -> 21878, annotate/AnnotateView.tsx 15157 -> 15901, item/changes.tsx 2148 -> 2787, needs/NeedsPage.tsx 6300 -> 6304, project/ProjectPage.tsx 14023 -> 14691, project/CharterEditor.tsx 5215 -> 6480, project/History.tsx 891 -> 896, assign/AssignTab.tsx 11914 -> 12583.
   // docs/specs/2026-12-06-p110-web-ui P2 (markdown stylesheet) merge of main #95 and #101 (v0.0.9) on top of P2; no new imports; foreman pre-approved raise: form/FormPage.tsx 24736 -> 25870, item/ItemPage.tsx 20476 -> 21354, move/MoveTo.tsx 6648 -> 6651, move/dialogs.tsx 4013 -> 4014, project/ProjectPage.tsx 14025 -> 15168, project/CharterEditor.tsx 5215 -> 6342.
@@ -171,8 +176,8 @@ export const CAPS = {
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   // docs/specs/2026-12-06-p110-web-ui P1 review rework (chunk-hash churn from the entry board.css line, no new imports): item/ItemPage.tsx 20437 -> 20438, attach/AttachmentsCard.tsx 3454 -> 3456, needs/NeedsPage.tsx 6300 -> 6301.
   // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
-  "src/form/FormPage.tsx": 27027,
-  "src/item/ItemPage.tsx": 22696,
+  "src/form/FormPage.tsx": 27029,
+  "src/item/ItemPage.tsx": 22816,
   "src/move/MoveTo.tsx": 6655,
   "src/move/dialogs.tsx": 4026,
   "src/threads/ThreadsTab.tsx": 12188,
@@ -184,17 +189,17 @@ export const CAPS = {
   "src/annotate/AnnotateView.tsx": 16776,
   "src/annotate/NoteEditor.tsx": 7647,
   "src/item/stages.tsx": 4941,
-  "src/item/approvals.tsx": 3307,
-  "src/item/confirm.tsx": 5014,
+  "src/item/approvals.tsx": 3319,
+  "src/item/confirm.tsx": 5021,
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 3648,
   "src/needs/NeedsPage.tsx": 6318,
   "src/project/ProjectPage.tsx": 16004,
   "src/project/CharterEditor.tsx": 7336,
-  "src/project/dialogs.tsx": 3513,
+  "src/project/dialogs.tsx": 3521,
   "src/project/History.tsx": 902,
-  "src/system/SystemPage.tsx": 11409,
+  "src/system/SystemPage.tsx": 11417,
   "src/assign/AssignTab.tsx": 13459,
 };
 /** @type {Record<string, string[]>} */

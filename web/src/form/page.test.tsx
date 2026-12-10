@@ -332,6 +332,13 @@ test("F1: the edit breadcrumb links the project by its Orca key, else no project
   expect(edit()).toContain('href="/projects/orca-1"');
   live = { writable: true, system: mixed };
   expect(edit()).not.toContain("/projects/");
+  const projects = [
+    { key: "pernix", name: "other" },
+    { key: "orca-1", name: "pernix" },
+  ];
+  live = { writable: true, system: { ...mixed, projects } };
+  expect(edit()).toContain('href="/projects/orca-1">pernix<');
+  expect(edit()).not.toContain(">other<");
 });
 
 test("F10: the form crumbs start at Projects, no Board crumb, after a labelled Back", () => {

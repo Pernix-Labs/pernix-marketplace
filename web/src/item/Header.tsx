@@ -19,15 +19,7 @@ import { announcement, beginMove, choose, current, type Gesture, targetsOf } fro
 import { dialogFor } from "../move/needs";
 import { goBack, Link } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
-import {
-  docLabel,
-  flagLabel,
-  gateLabel,
-  projectKey,
-  projectLabel,
-  statusLabel,
-  typeLabel,
-} from "../text/labels";
+import { docLabel, flagLabel, gateLabel, projectKey, statusLabel, typeLabel } from "../text/labels";
 import { assertNever } from "../text/never";
 import { age } from "../time";
 import { Banner } from "../ui/Banner";
@@ -406,7 +398,6 @@ export function Header({
 
   const pkey = projectKey(v.project, system);
   const phref = pkey === null ? undefined : `/projects/${encodeURIComponent(pkey)}`;
-  const pname = projectLabel(v.project, system);
   return (
     <div class="px-ihead">
       {!mobile && (
@@ -422,7 +413,7 @@ export function Header({
           <Breadcrumb
             items={[
               { label: "Projects", href: "/projects" },
-              { label: pname, href: phref },
+              { label: v.project, href: phref },
               { label: v.id },
             ]}
           />
@@ -455,7 +446,11 @@ export function Header({
             {v.title}
           </h1>
           {mobile &&
-            (phref === undefined ? <span>{pname}</span> : <Link href={phref}>{pname}</Link>)}
+            (phref === undefined ? (
+              <span>{v.project}</span>
+            ) : (
+              <Link href={phref}>{v.project}</Link>
+            ))}
         </div>
         {actions.length > 0 && <div class="px-ihead__actions">{actions}</div>}
       </div>
