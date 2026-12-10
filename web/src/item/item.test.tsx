@@ -681,7 +681,7 @@ describe("page states", () => {
       "Assignments",
     ]);
   });
-  test("mobile tabs: Overview, Docs (Spec), Threads, Reports; no History tab", () => {
+  test("mobile tabs: same list as desktop; History and Assignments show their panel", () => {
     vi.stubGlobal("matchMedia", () => ({
       matches: true,
       addEventListener() {},
@@ -690,14 +690,25 @@ describe("page states", () => {
     try {
       state.view = v();
       const s = html(<ItemPage params={{ id: ID }} />);
-      expect(labels(s)).toEqual(["Overview", "Threads", "Reports"]);
+      expect(labels(s)).toEqual(["Overview", "Threads", "Reports", "History", "Assignments"]);
       expect(s).toContain("px-tabs--touch");
+      expect(s).toContain('px-panel__title">Details');
+      const h = html(<ItemPage params={{ id: ID, tab: "history" }} />);
+      expect(active(h)).toBe("History");
+      expect(h).toContain("px-hist");
+      expect(h).not.toContain('px-panel__title">Details');
+      const a = html(<ItemPage params={{ id: ID, tab: "assignments" }} />);
+      expect(active(a)).toBe("Assignments");
+      expect(a).toContain('aria-busy="true"');
+      expect(a).not.toContain('px-panel__title">Details');
       state.view = spec();
       expect(labels(html(<ItemPage params={{ id: ID }} />))).toEqual([
         "Overview",
         "Docs",
         "Threads",
         "Reports",
+        "History",
+        "Assignments",
       ]);
     } finally {
       vi.unstubAllGlobals();

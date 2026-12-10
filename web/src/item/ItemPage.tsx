@@ -105,6 +105,13 @@ export function ItemPage({ params }: { params: Params }) {
       count: reportCount(view),
       active: tab === "reports",
     },
+    { href: `/items/${id}/history`, label: "History", active: history },
+    {
+      href: `/items/${id}/assignments`,
+      label: "Assignments",
+      count: view.assignments.length,
+      active: tab === "assignments",
+    },
   ];
   const props = { view, set, fresh, at: params.at };
   const lazyMain: [Part, string] | null =
@@ -114,7 +121,7 @@ export function ItemPage({ params }: { params: Params }) {
         ? [reports, "Can't load this tab"]
         : tab === "threads"
           ? [threads, "Can't load this tab"]
-          : tab === "assignments" && !mobile
+          : tab === "assignments"
             ? [assign, "Can't load this tab"]
             : null;
   const lazyPanel = lazyMain && (
@@ -145,35 +152,22 @@ export function ItemPage({ params }: { params: Params }) {
       />
       <Notice view={view} mobile={mobile} set={set} fresh={fresh} />
       <div class="px-item__tabs" onPointerOver={warm} onFocusCapture={warm}>
-        {mobile ? (
-          <Tabs label="Item" size="touch" tabs={tabs} />
-        ) : (
-          <Tabs
-            label="Item"
-            tabs={[
-              ...tabs,
-              { href: `/items/${id}/history`, label: "History", active: history },
-              {
-                href: `/items/${id}/assignments`,
-                label: "Assignments",
-                count: view.assignments.length,
-                active: tab === "assignments",
-              },
-            ]}
-          />
-        )}
+        <Tabs label="Item" size={mobile ? "touch" : "md"} tabs={tabs} />
       </div>
       {mobile ? (
         <div class="px-item__main">
-          {lazyPanel ?? (
-            <>
-              <Overview view={view} now={now} mobile />
-              <Panel of={assign} props={props} failed="Can't load assignments" key="assign" />
-              {attachmentsPanel}
-              <Details view={view} system={system} mobile now={now} set={set} fresh={fresh} />
-              {view.history.length > 0 && <HistoryList view={view} now={now} />}
-            </>
-          )}
+          {lazyPanel ??
+            (history ? (
+              <HistoryList view={view} now={now} />
+            ) : (
+              <>
+                <Overview view={view} now={now} mobile />
+                <Panel of={assign} props={props} failed="Can't load assignments" key="assign" />
+                {attachmentsPanel}
+                <Details view={view} system={system} mobile now={now} set={set} fresh={fresh} />
+                {view.history.length > 0 && <HistoryList view={view} now={now} />}
+              </>
+            ))}
         </div>
       ) : (
         <div class="px-item__cols">

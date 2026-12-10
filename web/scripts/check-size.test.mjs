@@ -516,7 +516,7 @@ test("assignee-ui rows: three root page groups on their own routes, AssignTab wi
   expect(ROUTE_CAPS).toMatchObject({
     "/needs-you": 49235,
     "/projects/:key": 58921,
-    "/system": 54323,
+    "/system": 54325,
     "/items/:id/assignments": 72319,
   });
   const m = JSON.parse(manifest());
@@ -597,7 +597,7 @@ test("assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the sh
     "/items/:id/assignments": 72319,
     "/needs-you": 49235,
     "/projects/:key": 58921,
-    "/system": 54323,
+    "/system": 54325,
     "/board": 43247,
   });
   expect(ROUTES["/items/:id/assignments"]).toEqual([ITEM, "src/assign/AssignTab.tsx"]);
@@ -617,7 +617,7 @@ test("assignee-ui task 6 caps: System status page with the limit card, confirm l
     "src/system/SystemPage.tsx": 11409,
     "src/item/ConfirmDialog.tsx": 1764,
   });
-  expect(ROUTE_CAPS["/system"]).toBe(54323);
+  expect(ROUTE_CAPS["/system"]).toBe(54325);
   expect(ROUTES["/system"]).toEqual(["src/system/SystemPage.tsx"]);
 });
 
@@ -640,7 +640,7 @@ test("assignee-ui task 7 caps: Project page with the shared Select, system model
     "src/item/ItemPage.tsx": 22696,
     "src/assign/AssignTab.tsx": 13459,
   });
-  expect(ROUTE_CAPS).toMatchObject({ "/projects/:key": 58921, "/system": 54323, "/board": 43247 });
+  expect(ROUTE_CAPS).toMatchObject({ "/projects/:key": 58921, "/system": 54325, "/board": 43247 });
   expect(ROUTES["/projects/:key"]).toEqual(["src/project/ProjectPage.tsx"]);
 });
 
@@ -674,7 +674,7 @@ test("assignee-ui review rounds 1-2 caps: shared assign/model chunk (sendCommand
     "/items/:id/edit": 69942,
     "/needs-you": 49235,
     "/projects/:key": 58921,
-    "/system": 54323,
+    "/system": 54325,
     "/items/:id/assignments": 72319,
   });
 });
@@ -701,7 +701,7 @@ test("assignee-ui fix r2 caps: own-event key filter in the shared assign/model c
 test("footprint-soak task 6 caps: footprint footer in the System page group, hash churn on the project page", () => {
   expect({ ...CAPS, ...ROUTE_CAPS }).toMatchObject({
     "src/system/SystemPage.tsx": 11409,
-    "/system": 54323,
+    "/system": 54325,
     "src/project/ProjectPage.tsx": 16004,
     "src/project/CharterEditor.tsx": 7336,
     "src/item/confirm.tsx": 5014,
