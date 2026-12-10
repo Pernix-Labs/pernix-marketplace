@@ -462,6 +462,16 @@ describe("details", () => {
     expect(s).toContain("Auto Merge");
     expect(s).toContain("Auto Approve");
   });
+  test("F10: the Project value links /projects/<key>, plain text when no key", () => {
+    const sys = (projects: { key: string; name: string }[]) => ({ ...system, projects });
+    const view = v({ project: "sandbox" });
+    expect(
+      html(<Details view={view} system={sys([{ key: "orca 1", name: "sandbox" }])} />),
+    ).toContain('<a href="/projects/orca%201">sandbox</a>');
+    const plain = html(<Details view={view} system={sys([])} />);
+    expect(plain).toMatch(/Project<\/dt><dd[^>]*>sandbox<\/dd>/);
+    expect(plain).not.toContain("/projects/");
+  });
 });
 
 describe("start, terminal gone and dag cap notices (DS4)", () => {

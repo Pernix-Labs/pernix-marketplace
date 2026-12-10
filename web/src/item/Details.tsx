@@ -6,7 +6,7 @@ import { locksOf } from "../form/locks";
 import { useLive } from "../live";
 import { Link } from "../router";
 import { actorText, refText } from "../text/history";
-import { docLabel, projectLabel, repoLabel, stageLabel } from "../text/labels";
+import { docLabel, projectKey, projectLabel, repoLabel, stageLabel } from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
@@ -289,6 +289,7 @@ export function Details({
     v.type === "task" && v.needsQa === false ? v.skips.filter((s) => s !== "qa") : v.skips;
   const skips = shown.map(stageLabel).join(", ") || "None";
   const project = projectLabel(v.project, system);
+  const pkey = projectKey(v.project, system);
   const open = openAssignment(v);
   const edit = v.writable && !terminal(v);
   const post: Post = (c) =>
@@ -311,7 +312,13 @@ export function Details({
             {open && <span class="px-kv__detail">{livenessLine(open, now)}</span>}
           </Kv>
           {!mobile && <Kv k="Agent and model">{agentText(v)}</Kv>}
-          <Kv k="Project">{project}</Kv>
+          <Kv k="Project">
+            {pkey === null ? (
+              project
+            ) : (
+              <Link href={`/projects/${encodeURIComponent(pkey)}`}>{project}</Link>
+            )}
+          </Kv>
           {!mobile && <Kv k="Repo">{repoLabel(v.repo, system)}</Kv>}
           {!mobile && (
             <Kv k="Branch" mono={v.branch !== null}>
