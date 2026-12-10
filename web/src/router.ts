@@ -1,7 +1,7 @@
 import { type AnchorHTMLAttributes, h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { lastQuery } from "./board/query";
-import { notFound, PARAM, type Params, type Route, routes } from "./routes";
+import { type Nav, notFound, PARAM, type Params, type Route, routes } from "./routes";
 import { store, useStore } from "./store";
 
 export type Match = { route: Route; params: Params };
@@ -60,6 +60,8 @@ let restore: [number, number] | null = null;
 let seq = 0;
 
 let guard: ((to: string) => boolean) | null = null;
+// The target of a Back the guard refused, so its Discard can finish it in history.
+let undone: string | null = null;
 /** DS8: while set, `navigate` and back/forward ask it first; false keeps the page. */
 export function setLeaveGuard(g: ((to: string) => boolean) | null): void {
   guard = g;
@@ -67,12 +69,14 @@ export function setLeaveGuard(g: ((to: string) => boolean) | null): void {
 
 export function navigate(to: string, opts: { replace?: boolean; force?: boolean } = {}): void {
   if (!opts.force && guard && !guard(to)) return;
+  undone = null;
   const u = new URL(to, location.href);
   let next = canon(u.pathname) + u.search;
   // Bare /board resolves to the stored query (D6), so Board while on that board adds no entry.
   if (next === "/board" && lastQuery()) next += `?${lastQuery()}`;
   if (opts.replace || next === location.pathname + location.search) {
-    const st = { ...history.state, px: true };
+    // A replace keeps the entry's px: a deep-loaded entry stays deep-loaded, so Back falls back (R5.6).
+    const st = { ...history.state };
     // Another page on this entry: its saved scroll and view are not this page's (R4.2).
     if (canon(u.pathname) !== location.pathname) {
       delete st.scroll;
@@ -85,7 +89,8 @@ export function navigate(to: string, opts: { replace?: boolean; force?: boolean 
     saved.set(k, s);
     history.replaceState({ ...history.state, ...s, key: k }, "");
     const from = location.pathname + location.search;
-    history.pushState({ px: true, from, key: newKey() }, "", next + u.hash);
+    const nav = useNav(match(url.get().split("?")[0]).route);
+    history.pushState({ px: true, from, nav, key: newKey() }, "", next + u.hash);
   }
   here = history.state;
   seq++;
@@ -99,9 +104,15 @@ export function navigate(to: string, opts: { replace?: boolean; force?: boolean 
 if (hasWindow) {
   sync();
   addEventListener("scroll", () => (seen = [scrollX, scrollY]), { passive: true });
+  // User input ends a pending scroll restore, so it never pulls them back (R4.2).
+  for (const t of ["wheel", "touchstart", "keydown"])
+    addEventListener(t, () => seq++, { passive: true });
   addEventListener("popstate", () => {
     // The browser already moved: put the current url back; the guard opens its dialog with the target.
-    if (guard && !guard(location.pathname + location.search + location.hash)) {
+    const to = location.pathname + location.search + location.hash;
+    if (guard && !guard(to)) {
+      const from = (here as { from?: string } | null)?.from;
+      undone = from === location.pathname + location.search ? to : null;
       history.pushState({ ...here, px: true }, "", url.get());
       return;
     }
@@ -114,6 +125,23 @@ if (hasWindow) {
     sync();
     here = history.state;
   });
+}
+
+/** C1: an "origin" route shows the nav of the entry it was pushed from; a deep load shows none (R5.3, R5.4). */
+export function useNav(route: Route): Nav | null {
+  return route.nav === "origin" ? ((here as { nav?: Nav } | null)?.nav ?? null) : route.nav;
+}
+
+/** In-app entry goes back in history; a direct load has nothing to go back to (R5.6). */
+export function goBack(fallback: string): void {
+  if (history.state?.px) history.back();
+  else navigate(fallback);
+}
+
+/** Discard on a guarded page: a refused Back goes back in history (keeping that entry's scroll and view), else `to` is pushed. */
+export function leave(to: string): void {
+  if (to === undone) history.back();
+  else navigate(to, { force: true });
 }
 
 export function replaceQuery(search: string): void {
@@ -153,7 +181,8 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
       // After the page's effects (R4.2); a loading page may be too short, so retry up to 5 s.
       const go = () => {
         if (gen !== seq) return;
-        scrollTo(x, y);
+        // Clamped: a page that got shorter than the saved scroll cannot reach it.
+        scrollTo(x, Math.min(y, document.documentElement.scrollHeight - innerHeight));
         if (Math.abs(scrollX - x) + Math.abs(scrollY - y) > 1 && Date.now() < end)
           requestAnimationFrame(go);
       };

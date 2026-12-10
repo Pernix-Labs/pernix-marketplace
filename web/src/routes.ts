@@ -22,11 +22,13 @@ export type RouteKey =
   | "item-edit"
   | "annotate"
   | "not-found";
+export type Nav = "board" | "needs-you" | "projects" | "system";
 export type Route = {
   key: RouteKey;
   path: string;
   title: (p: Params) => string;
-  nav: "board" | "needs-you" | "projects" | "system" | null;
+  /** "origin": the nav of the entry this one was pushed from (C2). */
+  nav: Nav | "origin" | null;
   header: "root" | "detail" | "form" | "none";
   page: ComponentType<{ params: Params }>;
   /** Page renders its own loading state while `starting` (DS11). */
@@ -62,7 +64,7 @@ const system = lazyPage(
   { skeleton: "System status" },
 );
 
-export const PREFETCH: Record<NonNullable<Route["nav"]>, () => void> = {
+export const PREFETCH: Record<Nav, () => void> = {
   board: () => {},
   "needs-you": needs.prefetch,
   projects: project.prefetch,
@@ -126,7 +128,7 @@ export const routes: Route[] = [
     key: "item-new",
     path: "/items/new",
     title: named("New item"),
-    nav: "board",
+    nav: "origin",
     header: "form",
     page: FormRoute,
     loads: true,
@@ -135,7 +137,7 @@ export const routes: Route[] = [
     key: "item-edit",
     path: "/items/:id/edit",
     title: byId,
-    nav: "board",
+    nav: "origin",
     header: "form",
     page: FormRoute,
     loads: true,
@@ -144,7 +146,7 @@ export const routes: Route[] = [
     key: "annotate",
     path: "/items/:id/attachments/:at",
     title: byId,
-    nav: "board",
+    nav: "origin",
     header: "detail",
     page: ItemRoute,
     loads: true,
@@ -153,7 +155,7 @@ export const routes: Route[] = [
     key: "item",
     path: "/items/:id",
     title: byId,
-    nav: "board",
+    nav: "origin",
     header: "detail",
     page: ItemRoute,
     loads: true,
@@ -162,7 +164,7 @@ export const routes: Route[] = [
     key: "item-tab",
     path: "/items/:id/:tab",
     title: byId,
-    nav: "board",
+    nav: "origin",
     header: "detail",
     page: ItemRoute,
     loads: true,

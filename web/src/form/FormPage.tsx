@@ -9,7 +9,7 @@ import { ItemLoadError, ItemSkeleton, takeSkeletonFocus } from "../item/lazy";
 import { seed, useItem } from "../item/useItem";
 import { useBoard, useLive } from "../live";
 import { beginMove, choose } from "../move/flow";
-import { Link, navigate, useRoute } from "../router";
+import { goBack, Link, navigate, useRoute } from "../router";
 import { PARAM, type Params } from "../routes";
 import { effortLabel, projectHref, projectKey, statusLabel, typeLabel } from "../text/labels";
 import { Banner } from "../ui/Banner";
@@ -17,6 +17,7 @@ import { Breadcrumb } from "../ui/Breadcrumb";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { useLeaveGuard } from "../ui/guard";
+import { IconButton } from "../ui/IconButton";
 import { useMobile } from "../ui/media";
 import { StatusChip } from "../ui/StatusChip";
 import { countText, errorCount, savedText } from "./errors";
@@ -287,20 +288,30 @@ function Form({
     <div class="px-form">
       <div class="px-form__header">
         {!mobile && (
-          <Breadcrumb
-            items={[
-              { label: "Board", href: "/board" },
-              ...(project
-                ? [
-                    {
-                      label: project,
-                      href: pkey === null ? undefined : projectHref(pkey),
-                    },
-                  ]
-                : []),
-              { label: id ?? NEW_ITEM },
-            ]}
-          />
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+            <IconButton
+              icon="chevron-left"
+              label="Back"
+              size="sm"
+              onClick={() =>
+                goBack(pkey === null ? "/board" : `/board?project=${encodeURIComponent(pkey)}`)
+              }
+            />
+            <Breadcrumb
+              items={[
+                { label: "Projects", href: "/projects" },
+                ...(project
+                  ? [
+                      {
+                        label: project,
+                        href: pkey === null ? undefined : projectHref(pkey),
+                      },
+                    ]
+                  : []),
+                { label: id ?? NEW_ITEM },
+              ]}
+            />
+          </div>
         )}
         <div class="px-form__row">
           <h1 class={mobile ? "px-sr-only" : "px-form__h1"} tabindex={-1}>

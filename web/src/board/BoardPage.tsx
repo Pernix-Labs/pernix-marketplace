@@ -38,7 +38,7 @@ import {
   TYPES,
 } from "./filters";
 import { columns, STATUSES } from "./order";
-import { decode, encode, forgetLegacy, lastQuery, migrate, remember } from "./query";
+import { decode, encode, lastQuery, remember } from "./query";
 import { Rail } from "./Rail";
 import { StatusSwitcher } from "./StatusSwitcher";
 
@@ -127,9 +127,12 @@ export function BoardPage() {
   const blank = useRef(at < 0 && stored === null).current;
   useEffect(() => {
     if (!system || !blank || search !== "") return;
-    const m = migrate(system.projects ?? []);
-    if (m) set(m);
-    forgetLegacy();
+    const rows = system.projects ?? [];
+    void import("./legacy").then(({ migrate, forgetLegacy }) => {
+      const m = migrate(rows);
+      if (m) set(m);
+      forgetLegacy();
+    });
   }, [system]);
   const badStatus = status === null && new URLSearchParams(search).has("status");
   useEffect(() => {

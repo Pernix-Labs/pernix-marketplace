@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { board, boardOf, item, withProjects } from "./fake/fixtures";
+import { board, boardOf, item, NEEDS, needsBoard, withProjects } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -272,4 +272,85 @@ test("F5: an unknown project stays applied and is named; a project with no items
   await expect(page).toHaveURL(/\/board\?project=orca-3&mine=1$/);
   await empty.getByRole("button", { name: "Clear filter", exact: true }).click();
   await expect(page).toHaveURL(/\/board\?mine=1$/);
+});
+
+const mainNav = (page: Page) => page.getByRole("navigation", { name: "Main" });
+
+test("F3: an item opened from Needs you keeps Needs you active; a deep load has none", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the item page shows the top bar nav on desktop only (1440x900)");
+  fake.setBoard(needsBoard);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/needs-you");
+  await expect(h1(page)).toHaveText("Needs you");
+  await page
+    .getByRole("region", { name: /^Doc approval/ })
+    .getByRole("link")
+    .first()
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/items/${NEEDS.doc}/docs`));
+  const current = mainNav(page).locator('[aria-current="page"]');
+  await expect(current).toHaveCount(1);
+  await expect(current).toContainText("Needs you");
+  await page.goto(`/items/${NEEDS.doc}`);
+  await expect(h1(page)).toBeVisible();
+  await expect(mainNav(page).getByRole("link", { name: /^Board/ })).toBeVisible();
+  await expect(current).toHaveCount(0);
+});
+
+const ITEM = "it_00000000a0";
+async function openItem(page: Page, fake: Fake) {
+  fake.setItem({ ...item(ITEM), title: "Sandbox item", project: SANDBOX });
+  fake.setSystem(withProjects());
+  fake.setBoard({ ...board, entries: [{ ...board.entries[0], id: ITEM, project: SANDBOX }] });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${ITEM}`);
+  await expect(h1(page)).toHaveText("Sandbox item");
+}
+
+test("F10 desktop: crumbs are Projects > project > id; Back goes back in-app, else to the project board", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "desktop breadcrumb (1440x900)");
+  await openItem(page, fake);
+  const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(crumbs).toHaveText(new RegExp(`^Projects\\s*${SANDBOX}\\s*${ITEM}$`));
+  await expect(crumbs.getByRole("link", { name: "Projects" })).toHaveAttribute("href", "/projects");
+  await expect(crumbs.getByRole("link", { name: SANDBOX })).toHaveAttribute(
+    "href",
+    "/projects/orca-1",
+  );
+  await expect(crumbs.getByRole("link", { name: "Board" })).toHaveCount(0);
+  const back = page.getByRole("button", { name: "Back" });
+  await back.click();
+  await expect(page).toHaveURL(/\/board\?project=orca-1$/);
+  // In-app: the card opens the item, and Back returns to the filtered board it came from.
+  await page.locator(".px-card").first().click();
+  await expect(page).toHaveURL(new RegExp(`/items/${ITEM}$`));
+  await back.click();
+  await expect(page).toHaveURL(/\/board\?project=orca-1$/);
+});
+
+test("F10 mobile: the project is a link under the title; Back on a deep load goes to the project board", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "mobile item header (390x844)");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openItem(page, fake);
+  const link = page.getByRole("main").getByRole("link", { name: SANDBOX });
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute("href", "/projects/orca-1");
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page).toHaveURL(/\/board\?project=orca-1$/);
+  await page.goto(`/items/${ITEM}`);
+  await link.click();
+  await expect(page).toHaveURL(/\/projects\/orca-1$/);
+  await expect(h1(page)).toHaveText(SANDBOX);
 });

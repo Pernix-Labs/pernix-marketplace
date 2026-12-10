@@ -133,11 +133,11 @@ describe("match", () => {
     expect(by("/project")).toMatchObject({ nav: "projects", header: "root" });
     expect(by("/system")).toMatchObject({ nav: "system", header: "root" });
     expect(by("/open")).toMatchObject({ nav: null, header: "none" });
-    expect(by("/items/new")).toMatchObject({ nav: "board", header: "form" });
-    expect(by(`/items/${ID}/edit`)).toMatchObject({ nav: "board", header: "form" });
-    expect(by(`/items/${ID}`)).toMatchObject({ nav: "board", header: "detail" });
-    expect(by(`/items/${ID}/docs`)).toMatchObject({ nav: "board", header: "detail" });
-    expect(by(`/items/${ID}/attachments/${AT}`)).toMatchObject({ nav: "board", header: "detail" });
+    expect(by("/items/new")).toMatchObject({ nav: "origin", header: "form" });
+    expect(by(`/items/${ID}/edit`)).toMatchObject({ nav: "origin", header: "form" });
+    expect(by(`/items/${ID}`)).toMatchObject({ nav: "origin", header: "detail" });
+    expect(by(`/items/${ID}/docs`)).toMatchObject({ nav: "origin", header: "detail" });
+    expect(by(`/items/${ID}/attachments/${AT}`)).toMatchObject({ nav: "origin", header: "detail" });
   });
 });
 
@@ -199,7 +199,7 @@ describe("navigate", () => {
       "",
     );
     expect(h.pushState).toHaveBeenCalledWith(
-      { px: true, from: "/board?x=1", key: expect.any(String) },
+      { px: true, from: "/board?x=1", nav: "board", key: expect.any(String) },
       "",
       "/projects/a?t=rulings",
     );
@@ -214,8 +214,8 @@ describe("navigate", () => {
     navigate("/system/", { replace: true });
     navigate("/", { replace: true });
     expect(h.replaceState.mock.calls).toEqual([
-      [{ px: true }, "", "/system"],
-      [{ px: true }, "", "/board"],
+      [{}, "", "/system"],
+      [{}, "", "/board"],
     ]);
   });
 
@@ -229,7 +229,7 @@ describe("navigate", () => {
     const { h } = stub();
     navigate("/board?x=1");
     expect(h.pushState).not.toHaveBeenCalled();
-    expect(h.replaceState).toHaveBeenCalledWith({ px: true }, "", "/board?x=1");
+    expect(h.replaceState).toHaveBeenCalledWith({}, "", "/board?x=1");
   });
 
   test("bare /board resolves to the stored query, so Board while on that board adds no entry (D6)", () => {
@@ -237,7 +237,7 @@ describe("navigate", () => {
     vi.stubGlobal("localStorage", { getItem: () => "x=1" });
     navigate("/board");
     expect(h.pushState).not.toHaveBeenCalled();
-    expect(h.replaceState).toHaveBeenCalledWith({ px: true }, "", "/board?x=1");
+    expect(h.replaceState).toHaveBeenCalledWith({}, "", "/board?x=1");
     vi.stubGlobal("localStorage", { getItem: () => "mine=1" });
     navigate("/board");
     expect(h.pushState).toHaveBeenCalledWith(expect.anything(), "", "/board?mine=1");
@@ -330,8 +330,16 @@ async function windowed(path: string, state: object | null) {
   vi.stubGlobal("scrollY", 640);
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("requestAnimationFrame", (f: () => void) => frames.push(f));
-  vi.stubGlobal("document", { title: "", querySelector: () => ({ focus }) });
+  const root = { scrollHeight: 10000 };
+  const on: Record<string, () => void> = {};
+  vi.stubGlobal("innerHeight", 800);
+  vi.stubGlobal("document", {
+    title: "",
+    documentElement: root,
+    querySelector: () => ({ focus }),
+  });
   vi.stubGlobal("addEventListener", (t: string, fn: () => void) => {
+    on[t] = fn;
     if (t === "popstate") pop = fn;
     if (t === "scroll") scroll = fn;
   });
@@ -344,7 +352,7 @@ async function windowed(path: string, state: object | null) {
   }));
   const r = await import("./router");
   const effects = (u: string) => r.useRouteEffects({ ...r.match(u.split("?")[0]), url: u });
-  return { r, loc, h, frames, focus, pop: () => pop(), scroll: () => scroll(), effects };
+  return { r, loc, h, frames, focus, root, on, pop: () => pop(), scroll: () => scroll(), effects };
 }
 
 describe("view state (C1)", () => {
@@ -441,6 +449,33 @@ describe("view state (C1)", () => {
     expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
   });
 
+  test("a page that got shorter clamps the restore to its bottom, and user input stops the retry (R4.2)", async () => {
+    const w = await windowed("/board", { px: true });
+    w.r.navigate(`/items/${ID}`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    w.root.scrollHeight = 1000;
+    vi.stubGlobal("scrollY", 200);
+    w.effects("/board");
+    w.frames[0]();
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
+    expect(w.frames).toHaveLength(2);
+    for (const t of ["wheel", "touchstart", "keydown"]) {
+      vi.mocked(scrollTo).mockClear();
+      w.on[t]();
+      w.frames.at(-1)?.();
+      expect(scrollTo).not.toHaveBeenCalled();
+      w.r.navigate(`/items/${ID}`);
+      w.h.state = board;
+      w.pop();
+      w.effects("/board");
+      w.frames.at(-1)?.();
+      expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
+    }
+  });
+
   test("a push lands without saved views", async () => {
     const w = await windowed("/board", { px: true, view: { board: { left: 9 } } });
     w.r.navigate("/needs-you");
@@ -459,5 +494,95 @@ describe("view state (C1)", () => {
     expect(w.focus).not.toHaveBeenCalled();
     expect(scrollTo).not.toHaveBeenCalled();
     expect(w.frames).toHaveLength(0);
+  });
+});
+
+describe("Discard after a guarded Back", () => {
+  afterEach(() => {
+    vi.doUnmock("preact/hooks");
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  test("a refused Back is finished with history.back, keeping the board entry's restore; a refused link pushes", async () => {
+    const w = await windowed("/board", { px: true });
+    w.r.useRemembered("board", () => ({ more: 2 }));
+    w.r.navigate(`/items/${ID}/edit`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    const back = vi.fn();
+    Object.assign(w.h, { back });
+    const asked: string[] = [];
+    w.r.setLeaveGuard((to) => !asked.push(to));
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    expect(asked).toEqual(["/board"]);
+    expect(w.h.pushState).toHaveBeenCalledTimes(2);
+    w.loc.pathname = `/items/${ID}/edit`;
+    w.r.setLeaveGuard(null);
+    w.r.leave("/board");
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(w.h.pushState).toHaveBeenCalledTimes(2);
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    expect(w.r.useRemembered("board", () => null)).toEqual({ more: 2 });
+
+    w.r.navigate(`/items/${ID}/edit`);
+    w.r.leave("/needs-you");
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(w.h.pushState).toHaveBeenLastCalledWith(expect.anything(), "", "/needs-you");
+  });
+});
+
+describe("origin nav and Back (C1)", () => {
+  afterEach(() => {
+    vi.doUnmock("preact/hooks");
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+  const item = () => match(`/items/${ID}`).route;
+
+  test("an item pushed from Needs you shows Needs you; the next push keeps it; Back pops", async () => {
+    const w = await windowed("/needs-you", null);
+    w.r.navigate(`/items/${ID}`);
+    expect(w.h.pushState).toHaveBeenLastCalledWith(
+      { px: true, from: "/needs-you", nav: "needs-you", key: expect.any(String) },
+      "",
+      `/items/${ID}`,
+    );
+    expect(w.r.useNav(item())).toBe("needs-you");
+    w.r.navigate(`/items/${ID}/docs`);
+    expect(w.h.state).toMatchObject({ nav: "needs-you" });
+    expect(w.r.useNav(match("/system").route)).toBe("system");
+    const back = vi.fn();
+    Object.assign(w.h, { back });
+    w.r.goBack("/board?project=orca-1");
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(w.h.pushState).toHaveBeenCalledTimes(2);
+  });
+
+  test("a deep load shows no nav, and Back goes to the fallback", async () => {
+    const w = await windowed(`/items/${ID}`, null);
+    expect(w.r.useNav(item())).toBeNull();
+    const back = vi.fn();
+    Object.assign(w.h, { back });
+    w.r.goBack("/board?project=orca-1");
+    expect(back).not.toHaveBeenCalled();
+    expect(w.h.pushState).toHaveBeenCalledWith(
+      { px: true, from: `/items/${ID}`, nav: null, key: expect.any(String) },
+      "",
+      "/board?project=orca-1",
+    );
+  });
+
+  test("a replace on a deep-loaded entry keeps it deep-loaded, so Back still falls back (R5.6)", async () => {
+    const w = await windowed("/items/new", null);
+    w.r.navigate(`/items/${ID}`, { replace: true });
+    const back = vi.fn();
+    Object.assign(w.h, { back });
+    w.r.goBack("/board?project=orca-1");
+    expect(back).not.toHaveBeenCalled();
+    expect(w.h.pushState).toHaveBeenLastCalledWith(expect.anything(), "", "/board?project=orca-1");
   });
 });

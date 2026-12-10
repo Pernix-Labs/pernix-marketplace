@@ -541,9 +541,9 @@ test("breadcrumb links navigate in place, no page reload", async ({ fake, page, 
   });
   await page
     .getByRole("navigation", { name: "Breadcrumb" })
-    .getByRole("link", { name: "Board" })
+    .getByRole("link", { name: "Projects" })
     .click();
-  await expect(page).toHaveURL(/\/board$/);
+  await expect(page).toHaveURL(/\/projects$/);
   expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
 });
 

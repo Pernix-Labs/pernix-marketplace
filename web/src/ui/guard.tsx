@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { navigate, setLeaveGuard } from "../router";
+import { leave, setLeaveGuard } from "../router";
 import { Button } from "./Button";
 import { useMobile } from "./media";
 import { Overlay } from "./Overlay";
@@ -54,7 +54,9 @@ export function useLeaveGuard(
         onKeep={() => setTarget(null)}
         onDiscard={() => {
           setTarget(null);
-          navigate(target, { force: true });
+          // Disarmed first: a Back finished in history comes through popstate, which asks the guard.
+          clear();
+          leave(target);
         }}
       />
     );

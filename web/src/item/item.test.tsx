@@ -293,6 +293,32 @@ describe("header actions per status", () => {
     expect(both).toContain('href="/projects/orca-1">sandbox<');
     expect(both).not.toContain(">other<");
   });
+  test("F10: crumbs are Projects > project > id after a labelled Back; mobile links the project under the title", () => {
+    const head = (mobile: boolean, projects: { key: string; name: string }[]) =>
+      html(
+        <Header
+          view={v({ project: "sandbox" })}
+          mobile={mobile}
+          canMove
+          system={{ ...system, projects }}
+          now={0}
+          set={() => {}}
+          fresh={async () => null}
+        />,
+      );
+    const s = head(false, [{ key: "orca-1", name: "sandbox" }]);
+    const crumbs = s.slice(s.indexOf('aria-label="Breadcrumb">') + 24);
+    expect(s.indexOf('aria-label="Back"')).toBeLessThan(s.indexOf('aria-label="Breadcrumb"'));
+    expect(crumbs.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")).toMatch(
+      new RegExp(`^ ?Projects sandbox ${ID} `),
+    );
+    expect(crumbs).toContain('href="/projects"');
+    expect(crumbs).not.toContain('href="/board"');
+    const m = head(true, [{ key: "orca-1", name: "sandbox" }]);
+    expect(m).not.toContain('aria-label="Breadcrumb"');
+    expect(m).toMatch(/<\/h1><a href="\/projects\/orca-1"[^>]*>sandbox<\/a>/);
+    expect(head(true, [])).toMatch(/<\/h1><span>sandbox<\/span>/);
+  });
   test("Draft: Move to Planned from targetsOf(view) when planned is allowed", () => {
     const draft = (moves: ItemView["moves"]) =>
       html(

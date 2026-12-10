@@ -365,6 +365,15 @@ test("F1: the edit breadcrumb links the project by its Orca key, else no project
   expect(edit()).not.toContain(">other<");
 });
 
+test("F10: the form crumbs start at Projects, no Board crumb, after a labelled Back", () => {
+  live = { writable: true, system: { ...mixed, projects: [{ key: "orca-1", name: "pernix" }] } };
+  const html = edit();
+  const crumbs = html.slice(html.indexOf('aria-label="Breadcrumb"'));
+  expect(html.indexOf('aria-label="Back"')).toBeLessThan(html.indexOf('aria-label="Breadcrumb"'));
+  expect(crumbs).toMatch(/href="\/projects">Projects<.*href="\/projects\/orca-1"/);
+  expect(crumbs).not.toContain('href="/board"');
+});
+
 describe("failure banner", () => {
   const errors = {
     fields: { title: "A title is required.", model: "Choose a model." },

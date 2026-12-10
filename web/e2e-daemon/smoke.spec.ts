@@ -17,12 +17,24 @@ test("shell carries CSP, no-cache and an ETag", async ({ request }) => {
   expect(h.etag).toMatch(/^"[0-9a-f]{32}(-br|-gz)?"$/);
 });
 
-test("deep links render after reload", async ({ page }) => {
+test("deep links render after reload", async ({ page, isMobile }) => {
   await signIn(page);
   await page.goto(`/items/${item()}`);
   await expect(page.locator("main h1")).toHaveText("Smoke item");
   await page.reload();
   await expect(page.locator("main h1")).toHaveText("Smoke item");
+  // web-nav P4 (desktop; mobile item pages have no tab bar): a deep-loaded item marks no nav entry, crumbs start at Projects.
+  if (!isMobile) {
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await expect(nav.getByRole("link", { name: "Board", exact: true })).toBeVisible();
+    await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
+    const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
+    await expect(crumbs.getByRole("link", { name: "Projects", exact: true })).toHaveAttribute(
+      "href",
+      "/projects",
+    );
+    await expect(crumbs.getByRole("link", { name: "Board", exact: true })).toHaveCount(0);
+  }
   await page.goto("/board");
   await page.reload();
   await expect(page).toHaveURL(`${ui()}/board`);

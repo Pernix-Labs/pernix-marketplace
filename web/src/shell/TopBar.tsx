@@ -1,6 +1,6 @@
 import { prefetchForm } from "../form/lazy";
 import { navigate } from "../router";
-import { PREFETCH, type Route } from "../routes";
+import { type Nav, PREFETCH } from "../routes";
 import { Button } from "../ui/Button";
 import { Connection, type ConnectionState } from "../ui/Connection";
 import { LogoMark } from "../ui/LogoMark";
@@ -26,7 +26,7 @@ function follow(e: MouseEvent) {
 
 export type TopBarProps = {
   connection: ConnectionState;
-  active: Route["nav"];
+  active: Nav | null;
   needsYou: number;
   ready: boolean;
   login: string | null;
