@@ -67,6 +67,7 @@ describe("match", () => {
     ["/projects/a%2Fb", "project", { key: "a%2Fb" }],
     ["/project", "project-legacy", {}],
     ["/system", "system", {}],
+    ["/settings", "settings", {}],
     ["/items/new", "item-new", {}],
     [`/items/${ID}`, "item", { id: ID }],
     [`/items/${ID}/edit`, "item-edit", { id: ID }],
@@ -117,6 +118,7 @@ describe("match", () => {
     expect(by("/projects/orca-1")).toMatchObject({ nav: "projects", header: "root" });
     expect(by("/project")).toMatchObject({ nav: "projects", header: "root" });
     expect(by("/system")).toMatchObject({ nav: "system", header: "root" });
+    expect(by("/settings")).toMatchObject({ nav: null, header: "root" });
     expect(by("/open")).toMatchObject({ nav: null, header: "none" });
     expect(by("/items/new")).toMatchObject({ nav: "origin", header: "form" });
     expect(by(`/items/${ID}/edit`)).toMatchObject({ nav: "origin", header: "form" });
@@ -132,7 +134,8 @@ describe("titles", () => {
     ["/needs-you", "Needs you · Pernix"],
     ["/projects", "Projects · Pernix"],
     ["/projects/orca-1", "Project · Pernix"],
-    ["/system", "System status · Pernix"],
+    ["/system", "System · Pernix"],
+    ["/settings", "Settings · Pernix"],
     ["/items/new", "New item · Pernix"],
     [`/items/${ID}`, `${ID} · Pernix`],
     [`/items/${ID}/history`, `${ID} · Pernix`],

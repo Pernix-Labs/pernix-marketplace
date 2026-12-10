@@ -111,6 +111,7 @@ export function Limit({
           Set limit
         </Button>
         {!writable && <p class="px-sys__hint">{RECONNECT}</p>}
+        {writable && n === view.limit && <p class="px-sys__hint">Change the value to save</p>}
         {lost && (
           <p class="px-sys__hint" role="alert">
             {OPEN_FAILED}

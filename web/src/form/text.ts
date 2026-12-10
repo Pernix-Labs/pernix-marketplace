@@ -87,7 +87,7 @@ export const ASSIGNEE_SET = "Set by the foreman's start.";
 export const STAGES_HELPER = "Spikes skip all three and go from In Progress to Done.";
 export const approveHelper = (own: readonly string[] | null) =>
   own === null
-    ? "Follows the Auto Approve default on the System page."
+    ? "Follows the Auto Approve default on the Settings page."
     : own.length > 0
       ? "The foreman approves the chosen documents."
       : "Only you approve these documents.";
@@ -102,7 +102,7 @@ export const approveOptions = (d: boolean | null) => [
 ];
 export const mergeHelper = (on: boolean | null) =>
   on === null
-    ? "Follows the Auto Merge default on the System page."
+    ? "Follows the Auto Merge default on the Settings page."
     : on
       ? "The foreman merges once CI is green and QA passed."
       : "The foreman asks you before it merges this item's PR.";

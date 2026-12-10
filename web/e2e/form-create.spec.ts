@@ -371,12 +371,12 @@ test.describe("07 states", () => {
         approve.getByRole("radio", { name: "Use default (currently On)" }),
       ).toBeChecked();
       await expect(
-        approve.getByText("Follows the Auto Approve default on the System page."),
+        approve.getByText("Follows the Auto Approve default on the Settings page."),
       ).toBeVisible();
       const merge = page.getByRole("radiogroup", { name: "Auto Merge" });
       await expect(merge.getByRole("radio", { name: "Use default (currently Off)" })).toBeChecked();
       await expect(
-        merge.getByText("Follows the Auto Merge default on the System page."),
+        merge.getByText("Follows the Auto Merge default on the Settings page."),
       ).toBeVisible();
       await fillRequired(page);
       await createButton(page).click();

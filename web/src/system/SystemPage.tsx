@@ -1,12 +1,10 @@
 import "./system.css";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { InProgressView, SystemStatus } from "../api";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { Keys } from "../client/assign";
 import type { Result } from "../client/http";
 import * as client from "../client/routes";
 import { useLive } from "../live";
 import { takeSkeletonFocus } from "../pages/lazy";
-import { RECONNECT } from "../threads/title";
 import { useNow } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -15,10 +13,8 @@ import { CountBadge } from "../ui/CountBadge";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { toast } from "../ui/toasts";
-import { AutoApproveDefault, AutoMergeDefault } from "./AutoMergeDefault";
 import { Footprint } from "./FootprintFooter";
 import { footprintReport } from "./footprint";
-import { Limit } from "./Limit";
 import {
   ago,
   ciBanners,
@@ -31,58 +27,9 @@ import {
   sections,
   type Word,
 } from "./model";
+import { usePoll } from "./poll";
 
-type Got = { s: SystemStatus; at: number };
-
-/** D9 + design gate ruling: read every 5 s only while mounted, visible and focused; never in the background. */
-function usePoll(): [Got | null, boolean, () => void] {
-  const [got, setGot] = useState<Got | null>(null);
-  const [failed, setFailed] = useState(false);
-  const now = useRef<() => void>(() => {});
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let busy = false;
-    let alive = true;
-    const shown = () => document.visibilityState === "visible" && document.hasFocus();
-    let active = shown();
-    const stop = () => {
-      clearTimeout(timer);
-      timer = undefined;
-    };
-    const run = async () => {
-      stop();
-      busy = true;
-      const r = await client.system();
-      busy = false;
-      if (!alive) return;
-      if (r.ok) setGot({ s: r.value, at: Date.now() });
-      setFailed(!r.ok);
-      if (active) timer = setTimeout(run, POLL_MS);
-    };
-    const resume = () => {
-      active = shown();
-      if (active && !busy && timer === undefined) void run();
-    };
-    const pause = () => {
-      active = false;
-      stop();
-    };
-    const vis = () => (document.visibilityState === "visible" ? resume() : pause());
-    now.current = () => !busy && void run();
-    document.addEventListener("visibilitychange", vis);
-    addEventListener("focus", resume);
-    addEventListener("blur", pause);
-    resume();
-    return () => {
-      alive = false;
-      stop();
-      document.removeEventListener("visibilitychange", vis);
-      removeEventListener("focus", resume);
-      removeEventListener("blur", pause);
-    };
-  }, []);
-  return [got, failed, () => now.current()];
-}
+export { SettingsPage } from "./SettingsPage";
 
 const State = ({ w }: { w: Word }) => (
   <span class={`px-sys__word px-sys__word--${w.tone}`}>{w.word}</span>
@@ -142,7 +89,6 @@ export function SystemPage() {
   const mobile = useMobile();
   const h1 = useRef<HTMLHeadingElement>(null);
   const [got, failed, retry] = usePoll();
-  const [limit, setLimit] = useState<{ v: InProgressView; from: Got } | null>(null);
   const keys = useRef(new Keys());
   useLayoutEffect(() => {
     if (takeSkeletonFocus()) h1.current?.focus();
@@ -151,8 +97,6 @@ export function SystemPage() {
   useNow(); // re-renders every minute, so ages count while the poll is paused (F5)
   const now = Date.now();
   const size = mobile ? "touch" : "sm";
-  // The PUT answer stands until the next read lands.
-  const inProgress = limit && limit.from === got ? limit.v : s?.inProgress;
 
   // R13.2: a failed write keeps its key for the next press.
   const write = async (
@@ -263,21 +207,10 @@ export function SystemPage() {
               {b.command && <CodeBlock>{b.command}</CodeBlock>}
             </div>
           ))}
-          {/* The Limit card shows the hint itself; show it once. */}
-          {!writable && !inProgress && <p class="px-sys__hint">{RECONNECT}</p>}
           <div class="px-sys__cards">
             {sections(s, now).map((c) => (
               <Card key={c.title} c={c} />
             ))}
-            {inProgress && (
-              <Limit
-                view={inProgress}
-                mobile={mobile}
-                onSet={(v) => got && setLimit({ v, from: got })}
-              />
-            )}
-            <AutoMergeDefault now={now} />
-            <AutoApproveDefault now={now} />
           </div>
           <section class="px-sys__repos" aria-labelledby="px-sys-repos">
             <header class="px-sys__rhead">

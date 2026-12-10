@@ -1,0 +1,72 @@
+import "./system.css";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { InProgressView } from "../api";
+import { useLive } from "../live";
+import { takeSkeletonFocus } from "../pages/lazy";
+import { RECONNECT } from "../threads/title";
+import { useNow } from "../time";
+import { Banner } from "../ui/Banner";
+import { Button } from "../ui/Button";
+import { useMobile } from "../ui/media";
+import { Skeleton } from "../ui/Skeleton";
+import { AutoApproveDefault, AutoMergeDefault } from "./AutoMergeDefault";
+import { Limit } from "./Limit";
+import { type Got, usePoll } from "./poll";
+
+export function SettingsPage() {
+  const { writable } = useLive();
+  const mobile = useMobile();
+  const h1 = useRef<HTMLHeadingElement>(null);
+  const [got, failed, retry] = usePoll();
+  const [limit, setLimit] = useState<{ v: InProgressView; from: Got } | null>(null);
+  useLayoutEffect(() => {
+    if (takeSkeletonFocus()) h1.current?.focus();
+  }, []);
+  useNow();
+  const now = Date.now();
+  // The PUT answer stands until the next read lands.
+  const inProgress = limit && limit.from === got ? limit.v : got?.s.inProgress;
+
+  return (
+    <div class="px-sys">
+      <header class="px-sys__head">
+        <h1 ref={h1} class="px-page__title" tabindex={-1}>
+          Settings
+        </h1>
+      </header>
+      {failed && (
+        <Banner
+          tone="error"
+          role="alert"
+          size={mobile ? "mobile" : "desktop"}
+          title="Can't load the settings"
+          action={
+            <Button size={mobile ? "touch" : "sm"} onClick={retry}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+      {/* The Limit card shows the hint itself; show it once. */}
+      {!writable && !inProgress && <p class="px-sys__hint">{RECONNECT}</p>}
+      <div class="px-sys__cards">
+        {inProgress ? (
+          <Limit
+            view={inProgress}
+            mobile={mobile}
+            onSet={(v) => got && setLimit({ v, from: got })}
+          />
+        ) : (
+          !failed && (
+            <div class="px-sys__card" aria-hidden="true">
+              <Skeleton />
+              <Skeleton />
+            </div>
+          )
+        )}
+        <AutoMergeDefault now={now} />
+        <AutoApproveDefault now={now} />
+      </div>
+    </div>
+  );
+}

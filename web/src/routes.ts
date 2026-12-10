@@ -16,6 +16,7 @@ export type RouteKey =
   | "project"
   | "project-legacy"
   | "system"
+  | "settings"
   | "item-new"
   | "item"
   | "item-tab"
@@ -61,6 +62,12 @@ const system = lazyPage(
   () => import("./system/SystemPage"),
   (m) => m.SystemPage,
   { skeleton: "System status" },
+);
+// Settings shares the System chunk: no new preload path on the entry.
+const settings = lazyPage(
+  () => import("./system/SystemPage"),
+  (m) => m.SettingsPage,
+  { skeleton: "Settings" },
 );
 
 export const PREFETCH: Record<Nav, () => void> = {
@@ -118,10 +125,18 @@ export const routes: Route[] = [
   {
     key: "system",
     path: "/system",
-    title: named("System status"),
+    title: named("System"),
     nav: "system",
     header: "root",
     page: system.Route,
+  },
+  {
+    key: "settings",
+    path: "/settings",
+    title: named("Settings"),
+    nav: null,
+    header: "root",
+    page: settings.Route,
   },
   {
     key: "item-new",

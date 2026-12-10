@@ -24,14 +24,17 @@ async function open(
   fake: Fake,
   s: SystemStatus,
   clock: "fixed" | "installed" = "fixed",
+  path: "/system" | "/settings" = "/system",
 ) {
   fake.setSystem(s);
   if (clock === "fixed") await page.clock.setFixedTime(SYS_NOW);
   else await page.clock.install({ time: SYS_NOW });
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
-  await page.goto("/system");
-  await expect(page.getByRole("heading", { level: 1, name: "pernixd" })).toBeVisible();
-  await expect(card(page, "Daemon")).toBeVisible();
+  await page.goto(path);
+  if (path === "/system") {
+    await expect(page.getByRole("heading", { level: 1, name: "pernixd" })).toBeVisible();
+    await expect(card(page, "Daemon")).toBeVisible();
+  } else await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
 }
 
 const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
@@ -43,7 +46,7 @@ const banner = (page: Page, title: string) => page.locator(".px-banner", { hasTe
 const toast = (page: Page) => page.locator(".px-toast");
 const main = (page: Page) => page.locator("main");
 
-test("12 Healthy: header, cards, limit card, repos, no banner and no Agent list row", async ({
+test("12 Healthy: header, cards, repos, no settings, no banner and no Agent list row", async ({
   fake,
   page,
   isMobile,
@@ -67,7 +70,8 @@ test("12 Healthy: header, cards, limit card, repos, no banner and no Agent list 
   await expect(card(page, "Sync").locator(".px-sys__word")).toHaveText("Up to date");
   await expect(kv(page, "Sync", "Repos scanned")).toHaveText("2 of 3 · 1 skipped");
   await expect(kv(page, "Sync", "Your logins")).toHaveText("octo, octo-work");
-  await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("3 of 5 items");
+  for (const name of ["In-progress item limit", "Auto Merge default", "Auto Approve default"])
+    await expect(card(page, name)).toHaveCount(0); // R6.2: settings live on /settings
   await expect(page.locator(".px-banner")).toHaveCount(0);
   const repos = page.getByRole("region", { name: /^Repos/ });
   await expect(repos.locator(".px-badge")).toHaveText("3");
@@ -421,12 +425,13 @@ test("Copy report failure toast", async ({ fake, page }) => {
 });
 
 test("in-progress limit card absent without inProgress", async ({ fake, page }) => {
-  await open(page, fake, { ...systemHealthy, inProgress: undefined });
+  await open(page, fake, { ...systemHealthy, inProgress: undefined }, "fixed", "/settings");
+  await expect(card(page, "Auto Merge default")).toBeVisible();
   await expect(card(page, "In-progress item limit")).toHaveCount(0);
 });
 
 test("R7.5: the limit card shows each read's count and limit (F11)", async ({ fake, page }) => {
-  await open(page, fake, systemHealthy, "installed");
+  await open(page, fake, systemHealthy, "installed", "/settings");
   await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("3 of 5 items");
   fake.setSystem({ ...systemHealthy, inProgress: { count: 4, limit: 6 } });
   await advance(page, fake, 5_000);

@@ -61,7 +61,7 @@ test("Tab order through the header and navigation", async ({ fake, page }, info)
   await ready(page, fake);
   const order =
     info.project.name === "mobile"
-      ? ["Skip to content", "New item", "Board", "Needs you", "Projects", "System"]
+      ? ["Skip to content", "New item", "Account menu", "Board", "Needs you", "Projects", "System"]
       : ["Skip to content", "Board", "Needs you", "Projects", "System", "New item", "Account menu"];
   const inMain = () => page.evaluate(() => document.activeElement?.closest("main") != null);
   for (const name of order) {
@@ -74,8 +74,7 @@ test("Tab order through the header and navigation", async ({ fake, page }, info)
 test("account menu: focus inside, arrows, Escape and Tab close it, focus returns", async ({
   fake,
   page,
-}, info) => {
-  test.skip(info.project.name === "mobile", "the account menu is desktop only");
+}) => {
   await ready(page, fake);
   const button = page.getByRole("button", { name: "Account menu" });
   await button.focus();
@@ -84,6 +83,8 @@ test("account menu: focus inside, arrows, Escape and Tab close it, focus returns
   await expect(menu).toBeVisible();
   await expect(button).toHaveAttribute("aria-expanded", "true");
   await expect(menu.getByRole("menuitemradio", { name: "System" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Settings" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Copy pernix open" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
@@ -98,8 +99,7 @@ test("account menu: focus inside, arrows, Escape and Tab close it, focus returns
   await expect(menu).toHaveCount(0);
 });
 
-test("account menu: clicking the avatar again closes it", async ({ fake, page }, info) => {
-  test.skip(info.project.name === "mobile", "the account menu is desktop only");
+test("account menu: clicking the avatar again closes it", async ({ fake, page }) => {
   await ready(page, fake);
   const button = page.getByRole("button", { name: "Account menu" });
   await button.click();
@@ -921,13 +921,13 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
       },
     },
     {
-      name: "/system",
+      name: "/settings",
       card: ".px-sys__card",
       async go(page, fake) {
         fake.setSystem(systemHealthy);
         await page.clock.setFixedTime(SYS_NOW);
         await session(page, fake);
-        await page.goto("/system");
+        await page.goto("/settings");
         await expect(limitCard(page).locator("dd")).toHaveText("3 of 5 items");
       },
     },

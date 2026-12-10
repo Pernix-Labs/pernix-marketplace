@@ -17,6 +17,15 @@ vi.mock("../form/lazy", async (orig) => ({
   prefetchForm: vi.fn(),
 }));
 const { prefetchForm } = await import("../form/lazy");
+// AvatarMenu reads the route itself; without a window the router's URL is fixed at /board.
+const R = vi.hoisted(() => ({ path: null as string | null }));
+vi.mock("../router", async (orig) => {
+  const real = await orig<typeof import("../router")>();
+  return {
+    ...real,
+    useRoute: () => (R.path ? { ...real.match(R.path), url: R.path } : real.useRoute()),
+  };
+});
 
 const board = { entries: [] } as unknown as Board;
 const base: LiveState = {
@@ -50,7 +59,10 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "
 const INTERNAL =
   /\b(starting|ready|no-data|session-ended|waiting-human|needs-you|item-new|item-tab|item-edit|not-found|annotate|root)\b/;
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  R.path = null;
+});
 
 const CASES: [string, Partial<LiveState>, string][] = [
   ["starting", { conn: "starting", board: null, needsYou: 0 }, "/board"],
@@ -90,6 +102,24 @@ describe("desktop", () => {
     expect(html).toContain(">pernixd<");
     expect(html).toContain('aria-label="A"');
     expect(html).toContain("PAGE");
+  });
+
+  test("avatar is the current page on /settings and no nav item is (R5.2, R6.3)", () => {
+    const btn = /<button[^>]*aria-label="Account menu"[^>]*>/;
+    const board = render({});
+    expect(board.match(btn)?.[0]).not.toContain("aria-current");
+    expect(board.match(btn)?.[0]).not.toContain("px-avatarmenu__btn--active");
+    R.path = "/settings";
+    const html = render({}, "/settings");
+    expect(html.match(btn)?.[0]).toContain('aria-current="page"');
+    expect(html.match(btn)?.[0]).toContain("px-avatarmenu__btn--active");
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+  });
+
+  test("mobile root header has the account menu, current on /settings (R6.3)", () => {
+    R.path = "/settings";
+    const html = render({}, "/settings", true);
+    expect(html).toMatch(/<button[^>]*aria-label="Account menu"[^>]*aria-current="page"/);
   });
 
   test("badge hidden at 0, avatar falls back to Y", () => {
@@ -207,7 +237,7 @@ describe("mobile", () => {
     expect(html).toContain('aria-label="New item"');
     expect(html).toContain('class="px-tabbar" aria-label="Main"');
     expect(html).toContain('aria-label="Needs you, 7 waiting"');
-    expect(html).not.toContain("Account menu");
+    expect(html).toContain("Account menu"); // R6.3: Settings is reachable on mobile
   });
 
   test("reconnecting: short toast", () => {

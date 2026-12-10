@@ -39,6 +39,7 @@ const PAGES: [string, string][] = [
   ["/projects/orca-1", "pernix-e2e-sandbox"],
   ["/projects/nope", "Project"],
   ["/system", "pernixd"],
+  ["/settings", "Settings"],
 ];
 
 async function scan(page: Page, path: string) {
@@ -105,11 +106,11 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.getByRole("region", { name: "Footprint", exact: true })).toBeVisible();
       await scan(page, "/system");
     });
-  test(`axe: System Auto Merge default card ${scheme}`, async ({ fake, page }) => {
+  test(`axe: Settings Auto Merge default card ${scheme}`, async ({ fake, page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await signIn(page, fake, "/system");
+    await signIn(page, fake, "/settings");
     await expect(page.getByRole("radiogroup", { name: "Auto Merge default" })).toBeVisible();
-    await scan(page, "/system");
+    await scan(page, "/settings");
   });
 
   const approveRow = (page: Page) =>
@@ -145,11 +146,11 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(page.locator('[data-field="autoApprove"] .px-token')).toHaveCount(4);
     await scan(page, "/items/new");
   });
-  test(`axe: System Auto Approve default card ${scheme}`, async ({ fake, page }) => {
+  test(`axe: Settings Auto Approve default card ${scheme}`, async ({ fake, page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await signIn(page, fake, "/system");
+    await signIn(page, fake, "/settings");
     await expect(page.getByRole("radiogroup", { name: "Auto Approve default" })).toBeVisible();
-    await scan(page, "/system");
+    await scan(page, "/settings");
   });
 }
 

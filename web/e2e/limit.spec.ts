@@ -23,7 +23,7 @@ async function open(page: Page, fake: Fake) {
   fake.setSystem(systemHealthy);
   await page.clock.setFixedTime(SYS_NOW);
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
-  await page.goto("/system");
+  await page.goto("/settings");
   await expect(count(page)).toHaveText("3 of 5 items");
   await expect(page.locator(".px-conn--connected").first()).toBeAttached();
 }
