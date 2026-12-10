@@ -468,6 +468,13 @@ describe("details", () => {
     expect(
       html(<Details view={view} system={sys([{ key: "orca 1", name: "sandbox" }])} />),
     ).toContain('<a href="/projects/orca%201">sandbox</a>');
+    for (const [key, href] of [
+      ["a(b)", "/projects/a%28b%29"],
+      [".", "/projects/%252E"],
+    ])
+      expect(html(<Details view={view} system={sys([{ key, name: "sandbox" }])} />)).toContain(
+        `<a href="${href}">sandbox</a>`,
+      );
     const plain = html(<Details view={view} system={sys([])} />);
     expect(plain).toMatch(/Project<\/dt><dd[^>]*>sandbox<\/dd>/);
     expect(plain).not.toContain("/projects/");

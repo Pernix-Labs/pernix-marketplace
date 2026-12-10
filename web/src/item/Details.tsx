@@ -6,7 +6,14 @@ import { locksOf } from "../form/locks";
 import { useLive } from "../live";
 import { Link } from "../router";
 import { actorText, refText } from "../text/history";
-import { docLabel, projectKey, projectLabel, repoLabel, stageLabel } from "../text/labels";
+import {
+  docLabel,
+  projectHref,
+  projectKey,
+  projectLabel,
+  repoLabel,
+  stageLabel,
+} from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
@@ -313,11 +320,7 @@ export function Details({
           </Kv>
           {!mobile && <Kv k="Agent and model">{agentText(v)}</Kv>}
           <Kv k="Project">
-            {pkey === null ? (
-              project
-            ) : (
-              <Link href={`/projects/${encodeURIComponent(pkey)}`}>{project}</Link>
-            )}
+            {pkey === null ? project : <Link href={projectHref(pkey)}>{project}</Link>}
           </Kv>
           {!mobile && <Kv k="Repo">{repoLabel(v.repo, system)}</Kv>}
           {!mobile && (
