@@ -119,3 +119,6 @@ run: run_d75bdb53032a
 - 2026-12-10T21:47:05Z gate — ask gate_9c4e2913f752 on task_d523c58fc02b (status completed): PR #131 verdict
 - 2026-12-10T22:01:27Z gate — PR #131 merged fd7ade9c; spec-6 removed; fold into P7: item tab links unstable after reload on /items/:id/docs (pre-existing), reload Assignments in e2e-daemon smoke
 - 2026-12-10T22:11:37Z note — P7 prepared: merge 70e8e543, review fix 4511812b (docs tab reload: test-only, modal Docs dialog makes tabs inert); final PR opened
+- 2026-12-10T23:05:34Z gate — ask gate_a6f79e47cf57 on task_003f8809281f (status completed): PR #132 final verdict
+- 2026-12-10T23:12:58Z gate — gate_a6f79e47cf57 review-comments: #132 F1 Details link must use projectHref, F2 arch doc Settings via avatar menu; rework worker
+- 2026-12-10T23:21:27Z note — #132 F1/F2 fixed 94e559c4 (Details uses projectHref; arch doc Settings via avatar menu)
