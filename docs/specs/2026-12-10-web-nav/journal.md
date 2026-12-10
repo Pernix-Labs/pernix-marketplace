@@ -13,3 +13,6 @@ run: run_d75bdb53032a
 - 2026-12-10T06:16:14Z note — design task task_452fab44e62e dispatch ctx_4f66a6eade56 terminal term_286a156c-2a16-42ba-90ae-63f93763f2ad
 - 2026-12-10T06:19:43Z gate — ask gate_810281fd3539 on task_452fab44e62e (status completed): approve design.md
 - 2026-12-10T06:20:18Z gate — design.md approve (foreman: Q1 caps raise only to measured with numbers in PR body, beyond measured to foreman; Q2 P1 and P2 separate; P1-P6 two at a time where files disjoint; P7 after Details.tsx PR #P146 merges on foreman word)
+- 2026-12-10T06:20:33Z note — dag task task_3811702e0da8 dispatch ctx_dbdd43a96fc6 terminal term_a30d9ab3-32d3-4dad-8d5a-d42cd9bf6dd3
+- 2026-12-10T06:23:41Z gate — ask gate_efa0b880a871 on task_3811702e0da8 (status completed): approve tasks.md
+- 2026-12-10T06:24:05Z gate — tasks.md approve (foreman: no rebase, no force push; no stacked PRs: open each PR only after the previous merged, branch updated by merging origin/main, normal push; coord may build on previous branch during review; P7 gated until foreman says #P146 merged)
