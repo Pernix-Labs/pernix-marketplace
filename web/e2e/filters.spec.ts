@@ -311,6 +311,46 @@ test("legacy filters apply only to a bare /board with nothing stored, then are r
   await expect.poll(legacy).toBeNull();
 });
 
+test("a legacy migration that lands after leaving /board writes nothing onto the new page", async ({
+  fake,
+  page,
+}) => {
+  await ready(page, fake);
+  await page.goto("/system");
+  await page.evaluate((legacy) => {
+    localStorage.setItem("pernix.board.filters", legacy);
+    localStorage.removeItem("pernix.board.query");
+  }, LEGACY);
+  let release = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  let chunk = "";
+  const requested = new Promise<void>((r) =>
+    page.route(/\/assets\/legacy-[^/]+\.js$/, async (route) => {
+      chunk = route.request().url();
+      r();
+      await held;
+      await route.continue();
+    }),
+  );
+  await page.goto("/board");
+  await requested;
+  await page
+    .getByRole("link", { name: /^Needs you/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/needs-you$/);
+  release();
+  // The board's import() shares this module; one task after it resolves, its then has run.
+  await page.evaluate(async (u) => {
+    await import(u);
+    await new Promise((r) => setTimeout(r));
+  }, chunk);
+  await expect(page).toHaveURL(/\/needs-you$/);
+  expect(await page.evaluate(() => localStorage.getItem("pernix.board.query"))).toBe("");
+});
+
 test("/ focuses search on desktop", async ({ fake, page }) => {
   test.skip(isMobile(page), "keyboard shortcut is desktop only");
   await ready(page, fake);

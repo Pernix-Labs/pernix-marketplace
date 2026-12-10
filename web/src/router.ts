@@ -105,7 +105,7 @@ if (hasWindow) {
   sync();
   addEventListener("scroll", () => (seen = [scrollX, scrollY]), { passive: true });
   // User input ends a pending scroll restore, so it never pulls them back (R4.2).
-  for (const t of ["wheel", "touchstart", "keydown"])
+  for (const t of ["wheel", "touchstart", "keydown", "pointerdown"])
     addEventListener(t, () => seq++, { passive: true });
   addEventListener("popstate", () => {
     // The browser already moved: put the current url back; the guard opens its dialog with the target.
@@ -181,9 +181,10 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
       // After the page's effects (R4.2); a loading page may be too short, so retry up to 5 s.
       const go = () => {
         if (gen !== seq) return;
-        // Clamped: a page that got shorter than the saved scroll cannot reach it.
-        scrollTo(x, Math.min(y, document.documentElement.scrollHeight - innerHeight));
-        if (Math.abs(scrollX - x) + Math.abs(scrollY - y) > 1 && Date.now() < end)
+        // Clamped: a page that got shorter than the saved scroll cannot reach it, so stop at its bottom.
+        const to = Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight));
+        scrollTo(x, to);
+        if (Math.abs(scrollX - x) + Math.abs(scrollY - to) > 1 && Date.now() < end)
           requestAnimationFrame(go);
       };
       requestAnimationFrame(go);

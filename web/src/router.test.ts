@@ -460,23 +460,57 @@ describe("view state (C1)", () => {
     w.h.state = board;
     w.pop();
     w.root.scrollHeight = 1000;
-    vi.stubGlobal("scrollY", 200);
+    vi.stubGlobal("scrollY", 0);
     w.effects("/board");
     w.frames[0]();
     expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
     expect(w.frames).toHaveLength(2);
-    for (const t of ["wheel", "touchstart", "keydown"]) {
+    for (const t of ["wheel", "touchstart", "keydown", "pointerdown"]) {
       vi.mocked(scrollTo).mockClear();
       w.on[t]();
       w.frames.at(-1)?.();
       expect(scrollTo).not.toHaveBeenCalled();
+      vi.stubGlobal("scrollY", 640);
       w.r.navigate(`/items/${ID}`);
       w.h.state = board;
       w.pop();
+      vi.stubGlobal("scrollY", 0);
       w.effects("/board");
       w.frames.at(-1)?.();
       expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
     }
+  });
+
+  test("the scroll restore stops once it reaches the clamped bottom, so it never pulls back a later scroll (R4.2)", async () => {
+    const w = await windowed("/board", { px: true });
+    w.r.navigate(`/items/${ID}`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    w.root.scrollHeight = 1000;
+    vi.stubGlobal("scrollY", 0);
+    w.effects("/board");
+    w.frames[0]();
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
+    vi.stubGlobal("scrollY", 200);
+    w.frames[1]();
+    expect(w.frames).toHaveLength(2);
+  });
+
+  test("a page shorter than the viewport restores to the top and stops", async () => {
+    const w = await windowed("/board", { px: true });
+    w.r.navigate(`/items/${ID}`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    w.root.scrollHeight = 500;
+    vi.stubGlobal("scrollY", 0);
+    w.effects("/board");
+    w.frames[0]();
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
+    expect(w.frames).toHaveLength(1);
   });
 
   test("a push lands without saved views", async () => {

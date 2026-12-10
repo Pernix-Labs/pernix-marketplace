@@ -109,7 +109,8 @@ test("Switch project: pushes the URL so Back returns, keeps board filters (F6)",
   fake,
   page,
 }) => {
-  await open(page, fake, "/board");
+  // Seed off the board: a bare /board's lazy legacy migration may land after the seed and remove it.
+  await open(page, fake, "/system");
   const saved = JSON.stringify({
     v: 1,
     projects: ["gamma"],
