@@ -18,7 +18,7 @@ async function walk(page: Page): Promise<void> {
   const nav = page.getByRole("navigation", { name: "Main" });
   for (const [name, title] of [
     ["Needs you", "Needs you"],
-    ["Project", "Project"],
+    ["Projects", "Projects"],
     ["System", "System status"],
     ["Board", "Board"],
   ]) {
