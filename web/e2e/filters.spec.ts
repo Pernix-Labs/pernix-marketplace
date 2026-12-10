@@ -227,6 +227,27 @@ test("filters live in the URL across reload; bare /board restores the last query
   await expectShown(page, count(isMine));
 });
 
+test("clearing the last filter sticks even within one frame of setting it (R3.3)", async ({
+  fake,
+  page,
+}) => {
+  test.skip(isMobile(page), "the Mine chip is desktop only");
+  await ready(page, fake);
+  // Two clicks a render apart but before the next paint: no deferred store may undo the clear.
+  await page.evaluate(async () => {
+    const chip = () =>
+      [...document.querySelectorAll<HTMLButtonElement>(".px-fb-chip--toggle")].find(
+        (b) => b.textContent?.trim() === "Mine",
+      );
+    chip()?.click();
+    await new Promise((r) => setTimeout(r, 0));
+    chip()?.click();
+  });
+  await expect(page).toHaveURL(/\/board$/);
+  await expectShown(page, TOTAL);
+  expect(await page.evaluate(() => localStorage.getItem("pernix.board.query"))).toBe("");
+});
+
 test("Board in the nav while on the filtered board adds no history entry (D6)", async ({
   fake,
   page,
