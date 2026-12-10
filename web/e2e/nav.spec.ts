@@ -67,6 +67,8 @@ test("F6: /project redirects to /projects; /project?p= by key, then name, else n
     ["/project", /\/projects$/],
     ["/project?p=orca-1", /\/projects\/orca-1$/],
     [`/project?p=${FORVOX}`, /\/projects\/orca-2$/],
+    ["/project?p=orca-1&t=history", /\/projects\/orca-1\?t=history$/],
+    ["/project?p=orca-1&t=bogus", /\/projects\/orca-1$/],
     ["/project?p=nope", /\/projects\/nope$/],
   ] as const) {
     await open(page, fake, from);

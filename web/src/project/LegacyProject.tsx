@@ -2,19 +2,23 @@ import { useEffect } from "preact/hooks";
 import { useLive } from "../live";
 import { PageSkeleton } from "../pages/lazy";
 import { navigate, useRoute } from "../router";
-import { projectKey } from "../text/labels";
+import { projectHref, projectKey } from "../text/labels";
+import { TABS } from "./text";
 
-/** R2.4: `/project` → `/projects`; `/project?p=v` → the project with key `v`, else the only one named `v`, else not-found. */
+/** R2.4: `/project` → `/projects`; `/project?p=v` → the project with key `v`, else the only one named `v`, else not-found; a known `?t=` tab is kept. */
 export function LegacyProject() {
   const { system } = useLive();
   const { url } = useRoute();
-  const v = new URLSearchParams(url.split("?")[1]).get("p");
+  const q = new URLSearchParams(url.split("?")[1]);
+  const v = q.get("p");
+  const t = q.get("t");
   useEffect(() => {
     if (v === null) navigate("/projects", { replace: true });
     else if (system) {
       const k = system.projects?.some((x) => x.key === v) ? v : (projectKey(v, system) ?? v);
-      navigate(`/projects/${encodeURIComponent(k)}`, { replace: true });
+      const tab = TABS.some(([x]) => x === t) ? `?t=${t}` : "";
+      navigate(projectHref(k) + tab, { replace: true });
     }
-  }, [v, system]);
+  }, [v, t, system]);
   return <PageSkeleton title="Projects" />;
 }

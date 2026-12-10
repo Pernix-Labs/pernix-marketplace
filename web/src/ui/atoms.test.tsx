@@ -202,6 +202,14 @@ test("Breadcrumb step without href is plain text, not a link", () => {
   expect(html.match(/<a /g)).toHaveLength(1);
 });
 
+test("Breadcrumb keys stay unique when labels repeat", () => {
+  const nav = Breadcrumb({
+    items: [{ label: "Projects", href: "/projects" }, { label: "Projects" }],
+  }) as { props: { children: { key: unknown }[] } };
+  const keys = nav.props.children.map((c) => c.key);
+  expect(new Set(keys).size).toBe(keys.length);
+});
+
 test("Checkbox wraps a native input with its label", () => {
   const html = renderToString(<Checkbox label="Code Review" checked onChange={noop} />);
   expect(html).toMatch(/<label class="px-check"><input type="checkbox" class="px-sr-only" checked/);

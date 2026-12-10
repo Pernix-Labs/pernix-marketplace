@@ -3,6 +3,7 @@ import { useLive } from "../live";
 import { takeSkeletonFocus } from "../pages/lazy";
 import { Link } from "../router";
 import { plural } from "../system/model";
+import { projectHref } from "../text/labels";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
@@ -34,7 +35,7 @@ export function ProjectsList() {
           <ul class="px-proj__list">
             {rows.map((r) => (
               <li key={r.key}>
-                <Link href={`/projects/${encodeURIComponent(r.key)}`}>{r.name}</Link>
+                <Link href={projectHref(r.key)}>{r.name}</Link>
                 <span class="px-proj__meta">
                   {plural(entries.filter((e) => e.project === r.name).length, "item")}
                 </span>

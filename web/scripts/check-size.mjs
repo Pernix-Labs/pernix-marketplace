@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 41821;
+export const ENTRY_BUDGET = 41956;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -109,24 +109,25 @@ export const ROUTE_BUDGET = 53248;
  * Merge of main #125 into docs/specs/2026-12-10-web-nav P1 (caps were the max of both sides; raised to the measured merged build, no new code): src/form/FormPage.tsx 26890 -> 26923, src/item/ItemPage.tsx 22678 -> 22709, src/item/stages.tsx 4941 -> 4942, src/item/confirm.tsx 5018 -> 5027, src/needs/NeedsPage.tsx 6307 -> 6308, src/project/dialogs.tsx 3525 -> 3528, src/assign/AssignTab.tsx 13442 -> 13453, /board 42100 -> 42102, /items/:id 67570 -> 67637, /items/:id/threads 73561 -> 73642, /items/:id/threads+compose 78426 -> 78497, /items/:id+stage 72509 -> 72579, /items/:id/docs 71166 -> 71232, /items/:id/reports 70443 -> 70497, /items/:id/attachments/:at 77854 -> 77910, /items/:id/attachments/:at+note 82917 -> 82973, /items/new 68657 -> 68694, /items/:id/edit 68657 -> 68694, /needs-you 48075 -> 48079, /project 57415 -> 57416, /system 53027 -> 53036, /items/:id/assignments 71113 -> 71188.
  * docs/specs/2026-12-10-web-nav P1 review nit (item and form crumb label is the project name itself, projectLabel import dropped; the raise is chunk-hash churn): src/item/ItemPage.tsx 22709 -> 22713.
  * Merge of main (#126 P1 squash 9703c90d, #125) into docs/specs/2026-12-10-web-nav P2 (caps were the max of both sides; moved caps set to the measured merged build, no new code; values versus main): src/form/FormPage.tsx 26923 -> 26924, src/item/approvals.tsx 3314 -> 3318, src/needs/NeedsPage.tsx 6308 -> 6311, src/project/ProjectPage.tsx 15648 -> 15991, /board 42102 -> 42150, /items/:id 67637 -> 67684, /items/:id/threads 73642 -> 73694, /items/:id/threads+compose 78497 -> 78556, /items/:id+stage 72579 -> 72622, /items/:id/docs 71232 -> 71267, /items/:id/reports 70497 -> 70542, /items/:id/attachments/:at 77910 -> 77943, /items/:id/attachments/:at+note 82973 -> 83008, /items/new 68694 -> 68745, /items/:id/edit 68694 -> 68745, /needs-you 48079 -> 48132, /projects (new, /project 57416) -> 57812, /projects/:key (new, /project 57416) -> 57812, /system 53036 -> 53083, /items/:id/assignments 71188 -> 71234, entry 41772 -> 41821.
+ * docs/specs/2026-12-10-web-nav P2 review fixes (projectHref and keyOf in text/labels.ts on the entry, project TABS shared with LegacyProject; caps at measured size): entry 41821 -> 41956, src/project/ProjectPage.tsx 15991 -> 16000, /board 42150 -> 42285, /items/:id 67684 -> 67819, /items/:id/threads 73694 -> 73822, /items/:id/threads+compose 78556 -> 78684, /items/:id+stage 72622 -> 72756, /items/:id/docs 71267 -> 71397, /items/:id/reports 70542 -> 70677, /items/:id/attachments/:at 77943 -> 78057, /items/:id/attachments/:at+note 83008 -> 83117, /items/new 68745 -> 68848, /items/:id/edit 68745 -> 68848, /needs-you 48132 -> 48259, /projects 57812 -> 57956, /projects/:key 57812 -> 57956, /system 53083 -> 53218, /items/:id/assignments 71234 -> 71362.
  */
 export const ROUTE_CAPS = {
-  "/board": 42150,
-  "/items/:id": 67684,
-  "/items/new": 68745,
-  "/items/:id/edit": 68745,
-  "/items/:id/threads": 73694,
-  "/items/:id/threads+compose": 78556,
-  "/items/:id+stage": 72622,
-  "/items/:id/docs": 71267,
-  "/items/:id/reports": 70542,
-  "/items/:id/attachments/:at": 77943,
-  "/items/:id/attachments/:at+note": 83008,
-  "/needs-you": 48132,
-  "/projects": 57812,
-  "/projects/:key": 57812,
-  "/system": 53083,
-  "/items/:id/assignments": 71234,
+  "/board": 42285,
+  "/items/:id": 67819,
+  "/items/new": 68848,
+  "/items/:id/edit": 68848,
+  "/items/:id/threads": 73822,
+  "/items/:id/threads+compose": 78684,
+  "/items/:id+stage": 72756,
+  "/items/:id/docs": 71397,
+  "/items/:id/reports": 70677,
+  "/items/:id/attachments/:at": 78057,
+  "/items/:id/attachments/:at+note": 83117,
+  "/needs-you": 48259,
+  "/projects": 57956,
+  "/projects/:key": 57956,
+  "/system": 53218,
+  "/items/:id/assignments": 71362,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -189,7 +190,7 @@ export const CAPS = {
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 3645,
   "src/needs/NeedsPage.tsx": 6311,
-  "src/project/ProjectPage.tsx": 15991,
+  "src/project/ProjectPage.tsx": 16000,
   "src/project/CharterEditor.tsx": 7336,
   "src/project/dialogs.tsx": 3528,
   "src/project/History.tsx": 901,

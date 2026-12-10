@@ -8,7 +8,7 @@ import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { Link, navigate, setLeaveGuard, useRoute } from "../router";
 import type { Params } from "../routes";
 import { plural, projectOf, syncWord } from "../system/model";
-import { projectLabel, statusLabel } from "../text/labels";
+import { keyOf, projectHref, projectLabel, statusLabel } from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { useNow } from "../time";
 import { Banner } from "../ui/Banner";
@@ -35,16 +35,11 @@ import {
   refusal,
   SAVE_FAILED,
   STALE,
+  TABS,
   whoText,
 } from "./text";
 import { type ProjectReadError, useProject } from "./useProject";
 
-const TABS = [
-  ["charter", "Charter"],
-  ["rulings", "Rulings"],
-  ["context", "Context"],
-  ["history", "History"],
-] as const;
 type TabKey = (typeof TABS)[number][0];
 
 const editorChunk = loader(() => import("./CharterEditor"));
@@ -75,14 +70,6 @@ import { LegacyProject } from "./LegacyProject";
 import { ProjectsList } from "./ProjectsList";
 
 const targetOf = (c: ContextView) => c.path ?? c.link ?? "";
-const hrefOf = (k: string) => `/projects/${encodeURIComponent(k)}`;
-const decode = (seg: string) => {
-  try {
-    return decodeURIComponent(seg);
-  } catch {
-    return null;
-  }
-};
 
 function Note({ text, children }: { text: string; children?: ComponentChildren }) {
   return (
@@ -141,7 +128,7 @@ export function ProjectPage({ params }: { params: Params }) {
   }, []);
   const projects = system?.projects ?? [];
   const q = new URLSearchParams(url.split("?")[1]);
-  const key = decode(params.key);
+  const key = keyOf(params.key);
   const p = projectOf(projects, key);
   const tab: TabKey = TABS.find(([k]) => k === q.get("t"))?.[0] ?? "charter";
   useNow(); // re-renders every minute: Project has no poll (F5)
@@ -196,7 +183,7 @@ export function ProjectPage({ params }: { params: Params }) {
     setLeaveGuard((to) => {
       const u = new URL(to, location.href);
       const seg = u.pathname.match(/^\/projects\/([^/]+)$/)?.[1];
-      const stay = !!seg && projectOf(rows.current, decode(seg))?.key === editing;
+      const stay = !!seg && projectOf(rows.current, keyOf(seg))?.key === editing;
       if (!stay) go({ kind: "switch", to });
       return stay;
     });
@@ -270,7 +257,7 @@ export function ProjectPage({ params }: { params: Params }) {
     if (x.gone || x.stale) void pd.reread();
     return x;
   };
-  const pick = (k: string) => navigate(hrefOf(k));
+  const pick = (k: string) => navigate(projectHref(k));
   const confirmWrite = async (cmd: ProjectCommand) => {
     setAsk((a) => ({ ...a, busy: true, error: null }));
     const x = await write(cmd, ask.key);
@@ -491,7 +478,7 @@ export function ProjectPage({ params }: { params: Params }) {
           label: projectLabel(x.key, system),
           helper: plural(count(x.name), "item"),
         }))}
-        onChange={(k) => (editing ? go({ kind: "switch", to: hrefOf(k) }) : pick(k))}
+        onChange={(k) => (editing ? go({ kind: "switch", to: projectHref(k) }) : pick(k))}
       />
       {why && <p class="px-proj__meta">{why}</p>}
       {mobile ? (
@@ -501,7 +488,7 @@ export function ProjectPage({ params }: { params: Params }) {
               label="Project data"
               size="touch"
               tabs={TABS.map(([k, label]) => ({
-                href: `${hrefOf(p.key)}?t=${k}`,
+                href: `${projectHref(p.key)}?t=${k}`,
                 label,
                 count: k === "charter" || k === "history" ? undefined : view[k].length,
                 active: k === tab,
