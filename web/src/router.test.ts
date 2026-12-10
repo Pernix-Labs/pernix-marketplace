@@ -171,18 +171,23 @@ describe("navigate", () => {
     });
     vi.stubGlobal("history", h);
     vi.stubGlobal("scrollTo", scroll);
+    vi.stubGlobal("scrollX", 0);
+    vi.stubGlobal("scrollY", 120);
     return { h, scroll };
   };
 
-  test("push stamps px and the entry it came from, and scrolls to top", () => {
+  test("push saves the leaving entry's scroll, stamps px and the entry it came from, and scrolls to top", () => {
     const { h, scroll } = stub();
     navigate("/projects/a?t=rulings");
+    expect(h.replaceState).toHaveBeenCalledWith({ scroll: [0, 120], view: {} }, "");
     expect(h.pushState).toHaveBeenCalledWith(
       { px: true, from: "/board?x=1" },
       "",
       "/projects/a?t=rulings",
     );
-    expect(h.replaceState).not.toHaveBeenCalled();
+    expect(h.replaceState.mock.invocationCallOrder[0]).toBeLessThan(
+      h.pushState.mock.invocationCallOrder[0],
+    );
     expect(scroll).toHaveBeenCalledWith(0, 0);
   });
 
@@ -259,4 +264,93 @@ test("popstate with a blocking guard pushes the current url back (DS8)", async (
     vi.unstubAllGlobals();
     vi.resetModules();
   }
+});
+
+async function windowed(path: string, state: object | null) {
+  let pop = () => {};
+  const loc = { pathname: path, search: "", hash: "", href: `http://127.0.0.1:7878${path}` };
+  const h = {
+    state,
+    pushState: vi.fn((s: object) => {
+      h.state = s;
+    }),
+    replaceState: vi.fn((s: object) => {
+      h.state = s;
+    }),
+  };
+  const frames: Array<() => void> = [];
+  const focus = vi.fn();
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("location", loc);
+  vi.stubGlobal("history", h);
+  vi.stubGlobal("scrollX", 0);
+  vi.stubGlobal("scrollY", 640);
+  vi.stubGlobal("scrollTo", vi.fn());
+  vi.stubGlobal("requestAnimationFrame", (f: () => void) => frames.push(f));
+  vi.stubGlobal("document", { title: "", querySelector: () => ({ focus }) });
+  vi.stubGlobal("addEventListener", (t: string, fn: () => void) => {
+    if (t === "popstate") pop = fn;
+  });
+  vi.resetModules();
+  vi.doMock("preact/hooks", async (orig) => ({
+    ...(await orig<typeof import("preact/hooks")>()),
+    useEffect: (fn: () => void) => fn(),
+    useRef: <T>(current: T) => ({ current }),
+    useState: <T>(init: () => T) => [init(), () => {}],
+  }));
+  const r = await import("./router");
+  const effects = (u: string) => r.useRouteEffects({ ...r.match(u.split("?")[0]), url: u });
+  return { r, loc, h, frames, focus, pop: () => pop(), effects };
+}
+
+describe("view state (C1)", () => {
+  afterEach(() => {
+    vi.doUnmock("preact/hooks");
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  test("push saves remembered views into the leaving entry; Back restores them and the scroll once, after the page effect, without scrolling to top", async () => {
+    const w = await windowed("/board", { px: true });
+    expect(w.r.useRemembered("board", () => ({ left: 428, expanded: ["qa"] }))).toBeUndefined();
+    w.r.navigate(`/items/${ID}`);
+    expect(w.h.replaceState).toHaveBeenCalledWith(
+      { px: true, scroll: [0, 640], view: { board: { left: 428, expanded: ["qa"] } } },
+      "",
+    );
+    const left = w.h.replaceState.mock.calls[0][0];
+    w.loc.pathname = "/board";
+    w.h.state = left;
+    vi.mocked(scrollTo).mockClear();
+    w.pop();
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(w.r.useRemembered("board", () => null)).toEqual({ left: 428, expanded: ["qa"] });
+    w.effects("/board");
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(w.frames).toHaveLength(1);
+    w.frames[0]();
+    expect(scrollTo).toHaveBeenCalledWith(0, 640);
+    w.effects("/board?mine=1");
+    expect(w.frames).toHaveLength(1);
+  });
+
+  test("a push lands without saved views", async () => {
+    const w = await windowed("/board", { px: true, view: { board: { left: 9 } } });
+    w.r.navigate("/needs-you");
+    expect(w.r.useRemembered("board", () => null)).toBeUndefined();
+  });
+
+  test("replaceQuery keeps the entry state, moves no focus and does not scroll", async () => {
+    const st = { px: true, from: "/needs-you", view: { board: { left: 3 } } };
+    const w = await windowed("/board", st);
+    w.r.replaceQuery("project=orca-1&mine=1");
+    expect(w.h.replaceState).toHaveBeenCalledWith(st, "", "/board?project=orca-1&mine=1");
+    w.effects("/board?project=orca-1&mine=1");
+    w.r.replaceQuery("");
+    expect(w.h.replaceState).toHaveBeenLastCalledWith(st, "", "/board");
+    expect(w.h.pushState).not.toHaveBeenCalled();
+    expect(w.focus).not.toHaveBeenCalled();
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(w.frames).toHaveLength(0);
+  });
 });

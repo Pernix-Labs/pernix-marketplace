@@ -558,20 +558,9 @@ test.describe("07 states", () => {
 });
 
 test("prefill from the board filter", async ({ fake, page }) => {
-  fake.setSystem(mixed);
+  fake.setSystem({ ...mixed, projects: [{ key: "orca-9", name: "pernix" }] });
   await page.addInitScript(() =>
-    localStorage.setItem(
-      "pernix.board.filters",
-      JSON.stringify({
-        v: 1,
-        projects: ["pernix"],
-        repos: ["repo-1"],
-        mine: false,
-        types: [],
-        flags: [],
-        text: "",
-      }),
-    ),
+    localStorage.setItem("pernix.board.query", "project=orca-9&repo=repo-1"),
   );
   createsFromBody(fake);
   await ready(page, fake);
@@ -630,20 +619,7 @@ test("cold load of a follow-up prefills from the followed item, not the filter",
     ...board,
     entries: [{ ...entry(1), id: done, status: "done", project: "pernix", repo: "repo-1" }],
   });
-  await page.addInitScript(() =>
-    localStorage.setItem(
-      "pernix.board.filters",
-      JSON.stringify({
-        v: 1,
-        projects: ["other"],
-        repos: [],
-        mine: false,
-        types: [],
-        flags: [],
-        text: "",
-      }),
-    ),
-  );
+  await page.addInitScript(() => localStorage.setItem("pernix.board.query", "project=other"));
   const release = fake.hold("/api/board");
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto(`/items/new?from=${done}`);

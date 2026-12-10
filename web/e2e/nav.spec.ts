@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { board, item, withProjects } from "./fake/fixtures";
+import { board, boardOf, item, withProjects } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -118,4 +118,122 @@ test("F11: the Project page title is <name> · Pernix", async ({ fake, page }) =
   await expect(page).toHaveTitle(`${FORVOX} · Pernix`);
   await page.goBack();
   await expect(page).toHaveTitle(`${SANDBOX} · Pernix`);
+});
+
+const cols = (page: Page) => page.locator(".px-board__cols");
+const cards = (page: Page) => page.locator(".px-card");
+const scrollY = (page: Page) => page.evaluate(() => scrollY);
+
+test("F2 desktop: Back from an item restores column scroll, Show more and window scroll", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "desktop board (1440x900)");
+  fake.setBoard(boardOf(72));
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/board");
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  // In view at scrollLeft 428, so clicking its card does not scroll the columns.
+  const col = page.locator('.px-col[data-status="code-review"]');
+  await cols(page).evaluate((el) => el.scrollTo({ left: 428, behavior: "instant" }));
+  await col.getByRole("button", { name: /^Show \d+ more$/ }).click();
+  await expect(col.getByRole("button", { name: /^Show \d+ more$/ })).toHaveCount(0);
+  await page.evaluate(() => scrollTo({ top: 120, behavior: "instant" }));
+  const before = {
+    cards: await cards(page).count(),
+    left: await cols(page).evaluate((el) => el.scrollLeft),
+    y: await scrollY(page),
+  };
+  expect(before.left).toBeGreaterThan(0);
+  await col.locator(".px-card").last().click();
+  await expect(page).toHaveURL(/\/items\/it_/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/board$/);
+  await expect(cards(page)).toHaveCount(before.cards);
+  await expect.poll(() => cols(page).evaluate((el) => el.scrollLeft)).toBe(before.left);
+  await expect.poll(() => scrollY(page)).toBe(before.y);
+});
+
+test("F2 mobile: the status column is in the URL; Back restores it, Show more and window scroll", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "mobile board (390x844)");
+  await page.setViewportSize({ width: 390, height: 844 });
+  fake.setBoard(boardOf(72));
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/board");
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  const name = page.locator(".px-switch__name");
+  const first = await name.textContent();
+  await page
+    .getByRole("button", { name: first === "Draft" ? "Next status" : "Previous status" })
+    .click();
+  await expect(name).not.toHaveText(first ?? "");
+  const picked = await name.textContent();
+  await expect(page).toHaveURL(/\/board\?status=[a-z-]+$/);
+  await page.getByRole("button", { name: /^Show \d+ more$/ }).click();
+  await expect(page.getByRole("button", { name: /^Show \d+ more$/ })).toHaveCount(0);
+  const last = cards(page).last();
+  await last.scrollIntoViewIfNeeded();
+  const before = { cards: await cards(page).count(), y: await scrollY(page) };
+  expect(before.y).toBeGreaterThan(0);
+  await last.click();
+  await expect(page).toHaveURL(/\/items\/it_/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/board\?status=[a-z-]+$/);
+  await expect(name).toHaveText(picked ?? "");
+  await expect(cards(page)).toHaveCount(before.cards);
+  await expect.poll(() => scrollY(page)).toBe(before.y);
+  await page.reload();
+  await expect(name).toHaveText(picked ?? "");
+});
+
+test("F4: the board project filter is by key, and the Project page link lands filtered", async ({
+  fake,
+  page,
+}) => {
+  fake.setSystem(withProjects());
+  const e = board.entries[0];
+  fake.setBoard({
+    ...board,
+    entries: [
+      { ...e, id: "it_00000000a1", project: SANDBOX },
+      { ...e, id: "it_00000000a2", project: FORVOX },
+    ],
+  });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/board?project=orca-1");
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await expect(cards(page)).toHaveCount(1);
+  await expect(page.locator('.px-card[data-id="it_00000000a1"]')).toBeAttached();
+  await expect(
+    page.locator(".px-fb-chip__main").filter({ hasText: "Project" }).first(),
+  ).toContainText(SANDBOX);
+  expect(await page.evaluate(() => localStorage.getItem("pernix.board.query"))).toBe(
+    "project=orca-1",
+  );
+});
+
+test("F5: an unknown project stays applied and is named; a project with no items says so", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, "/board?project=nope");
+  const empty = page.locator(".px-empty");
+  await expect(empty.getByRole("heading", { name: "No items match" })).toBeVisible();
+  await expect(empty).toContainText("unknown project nope");
+  await expect(page).toHaveURL(/\/board\?project=nope$/);
+  await expect(cards(page)).toHaveCount(0);
+  await empty.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page).toHaveURL(/\/board$/);
+  await expect(cards(page)).toHaveCount(1);
+
+  await page.goto("/board?project=orca-3&mine=1");
+  await expect(empty.getByRole("heading", { name: "No items in zeta-empty" })).toBeVisible();
+  await expect(page).toHaveURL(/\/board\?project=orca-3&mine=1$/);
+  await empty.getByRole("button", { name: "Clear filter", exact: true }).click();
+  await expect(page).toHaveURL(/\/board\?mine=1$/);
 });

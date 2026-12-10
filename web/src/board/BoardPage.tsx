@@ -15,9 +15,9 @@ import {
 } from "../move/flow";
 import { dialogFor, type MoveInput } from "../move/needs";
 import * as optimistic from "../move/optimistic";
-import { Link } from "../router";
+import { Link, replaceQuery, useRemembered, useRoute } from "../router";
 import { useStore } from "../store";
-import { statusLabel } from "../text/labels";
+import { projectLabel, statusLabel } from "../text/labels";
 import { useNow } from "../time";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
@@ -26,18 +26,19 @@ import { MOVE_HINT_ID } from "./Card";
 import { Column } from "./Column";
 import { attach, loadMoveUi, type MoveUi, moveRequest, prefetch } from "./drag";
 import { FilterBar } from "./FilterBar";
+import { FLAGS } from "./FilterMenu";
 import {
   active,
   applyFilters,
   EMPTY,
   type Filters,
   hits,
-  load,
-  prune,
-  save,
+  projectNames,
   searchText,
+  TYPES,
 } from "./filters";
 import { columns, STATUSES } from "./order";
+import { decode, encode, lastQuery, migrate, remember } from "./query";
 import { Rail } from "./Rail";
 import { StatusSwitcher } from "./StatusSwitcher";
 
@@ -52,6 +53,23 @@ const LOADING: [Status, number][] = [
 export function noMatchText(k: number, hidden: number, total: number): string {
   const f = k === 1 ? "1 filter hides" : `${k} filters hide`;
   return hidden === total ? `${f} all ${total} items.` : `${f} ${hidden} of ${total} items.`;
+}
+
+export function unknownText(
+  f: Filters,
+  system: ReturnType<typeof useLive>["system"],
+  es: BoardEntry[],
+): string | null {
+  const known = (vs: string[], ok: string[]) => vs.find((v) => !ok.includes(v));
+  const repos = [...(system?.repos.map((r) => r.repo) ?? []), ...es.map((e) => e.repo)];
+  const bad: [string, string | undefined][] = [
+    ["project", f.projects.find((k) => projectNames([k], system).length === 0)],
+    ["repo", known(f.repos, repos)],
+    ["type", known(f.types, TYPES)],
+    ["flag", known(f.flags, FLAGS)],
+  ];
+  const hit = bad.find(([, v]) => v !== undefined);
+  return hit ? `unknown ${hit[0]} ${hit[1]}` : null;
 }
 
 export function initialStatus(es: BoardEntry[]): Status {
@@ -89,17 +107,30 @@ export function BoardPage() {
     }
   };
   const menuRef = useRef<typeof menu>(null);
-  const [filters, setFilters] = useState<Filters>(load);
-  const change = (f: Filters) => {
-    setFilters(f);
-    save(f);
+  const { url } = useRoute();
+  const at = url.indexOf("?");
+  const stored = at < 0 ? lastQuery() : null;
+  const search = at >= 0 ? url.slice(at + 1) : (stored ?? "");
+  const { f: filters, status } = decode(search);
+  // Stored first, so clearing every filter leaves a bare /board that stays clear.
+  const set = (q: string) => {
+    remember(q);
+    replaceQuery(q);
   };
-
+  const change = (f: Filters, s = status) => set(encode(f, s));
+  useLayoutEffect(() => {
+    if (stored) replaceQuery(stored);
+  }, [stored]);
+  useEffect(() => remember(search), [search]);
   useEffect(() => {
-    if (!board) return;
-    const p = prune(filters, board.entries);
-    if (JSON.stringify(p) !== JSON.stringify(filters)) change(p);
-  }, [board]);
+    if (!system) return;
+    const m = migrate(system.projects ?? []);
+    if (m && !lastQuery()) set(m);
+  }, [system]);
+  const badStatus = status === null && new URLSearchParams(search).has("status");
+  useEffect(() => {
+    if (badStatus) change(filters, null);
+  }, [badStatus]);
   useEffect(() => searchText(filters.text), [filters.text, board]);
 
   usePerfMarks(board);
@@ -218,7 +249,14 @@ export function BoardPage() {
           onClose={closeDialog}
         />
       )}
-      <Loaded board={board} filters={filters} onChange={change} mobile={mobile} system={system} />
+      <Loaded
+        board={board}
+        filters={filters}
+        onChange={change}
+        status={status}
+        mobile={mobile}
+        system={system}
+      />
     </div>
   );
 }
@@ -227,12 +265,14 @@ function Loaded({
   board,
   filters,
   onChange,
+  status: picked,
   mobile,
   system,
 }: {
   board: Board | null;
   filters: Filters;
-  onChange: (f: Filters) => void;
+  onChange: (f: Filters, s?: Status | null) => void;
+  status: Status | null;
   mobile: boolean;
   system: ReturnType<typeof useLive>["system"];
 }) {
@@ -241,7 +281,8 @@ function Loaded({
   const entries = board?.entries ?? [];
   const total = entries.length;
   const h = useStore(hits);
-  const shown = optimistic.apply(applyFilters(entries, filters, h));
+  const names = projectNames(filters.projects, system);
+  const shown = optimistic.apply(applyFilters(entries, filters, h, names));
 
   const fkey = JSON.stringify(filters);
   const slots = useRef<{ fkey: string; cols?: Map<Status, string[]> }>({ fkey });
@@ -253,13 +294,26 @@ function Loaded({
     const m = new Map<string, { entry: BoardEntry; sig: string }>();
     for (const e of shown) m.set(e.id, { entry: e, sig: JSON.stringify(e) });
     return m;
-  }, [board, optimistic.overlay.get(), fkey, h]);
+  }, [board, optimistic.overlay.get(), fkey, h, names.join("\n")]);
   const counts = new Map(STATUSES.map((s) => [s, cols.get(s)?.length ?? 0]));
 
   const firstPick = useRef<Status | null>(null);
   if (firstPick.current === null && shown.length > 0) firstPick.current = initialStatus(shown);
-  const [pick, setPick] = useState<Status | null>(null);
-  const status = pick ?? firstPick.current ?? "draft";
+  const status = picked ?? firstPick.current ?? "draft";
+  const setPick = (s: Status) => onChange(filters, s);
+
+  const saved = useRemembered("board", (): { left: number; expanded: Status[] } => ({
+    left: scroller.current?.scrollLeft ?? 0,
+    expanded: [...expanded],
+  }));
+  const [expanded, setExpanded] = useState(() => new Set<Status>(saved?.expanded));
+  const more = (s: Status) => setExpanded(new Set(expanded).add(s));
+  const left = useRef(saved?.left ?? 0);
+  useLayoutEffect(() => {
+    if (!left.current || !scroller.current) return;
+    scroller.current.scrollLeft = left.current;
+    left.current = 0;
+  });
 
   const k = active(filters);
   // One bar while loading and loaded: the search box keeps focus and caret when the board arrives.
@@ -276,7 +330,7 @@ function Loaded({
     />
   );
 
-  if (!board)
+  if (!board || (filters.projects.length > 0 && !system))
     return (
       <>
         {bar}
@@ -315,30 +369,37 @@ function Loaded({
       </>
     );
 
-  if (shown.length === 0 && k > 0 && !h.pending)
+  if (shown.length === 0 && k > 0 && !h.pending) {
+    const unknown = unknownText(filters, system, entries);
+    const empty =
+      !unknown && filters.projects.length === 1 && !entries.some((e) => names.includes(e.project));
     return (
       <>
         {bar}
         <div class="px-board__center">
           <EmptyState
             icon="filter"
-            title="No items match"
+            title={
+              empty ? `No items in ${projectLabel(filters.projects[0], system)}` : "No items match"
+            }
             size={mobile ? "mobile" : "page"}
             action={
               <Button
                 variant="secondary"
                 size={mobile ? "touch" : "md"}
-                onClick={() => onChange(EMPTY)}
+                onClick={() => onChange(empty ? { ...filters, projects: [] } : EMPTY)}
               >
-                Clear filters
+                {empty ? "Clear filter" : "Clear filters"}
               </Button>
             }
           >
+            {unknown && `No items match: ${unknown}. `}
             {noMatchText(k, total - shown.length, total)}
           </EmptyState>
         </div>
       </>
     );
+  }
 
   if (mobile)
     return (
@@ -354,6 +415,8 @@ function Loaded({
             now={now}
             filtered={k > 0}
             mobile
+            all={expanded.has(status)}
+            onMore={() => more(status)}
           />
         </div>
       </>
@@ -372,6 +435,8 @@ function Loaded({
             byId={byId}
             now={now}
             filtered={k > 0}
+            all={expanded.has(s)}
+            onMore={() => more(s)}
           />
         ))}
       </div>

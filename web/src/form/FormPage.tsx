@@ -1,7 +1,8 @@
 import "./form.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { EventView, ItemView } from "../api";
-import { load } from "../board/filters";
+import type { EventView, ItemView, SystemStatus } from "../api";
+import { projectNames } from "../board/filters";
+import { decode, lastQuery } from "../board/query";
 import { Keys } from "../client/assign";
 import type { Fail } from "../client/http";
 import { ItemLoadError, ItemSkeleton, takeSkeletonFocus } from "../item/lazy";
@@ -93,6 +94,11 @@ type Shown = { outcome: SubmitOutcome; kind: "create" | "save" };
 
 const json = (x: unknown) => JSON.stringify(x);
 
+function boardFilters(system: SystemStatus | null) {
+  const { f } = decode(lastQuery() ?? "");
+  return { ...f, projects: projectNames(f.projects, system) };
+}
+
 /** DS10 note under a field the user changed that also changed remotely. */
 function noteFor(k: FieldKey, v: FormValues): string {
   switch (k) {
@@ -128,7 +134,7 @@ function Form({
     const q = new URLSearchParams(url.split("?")[1] ?? "").get("from");
     const from = id === null && q && PARAM.id.test(q) ? q : null;
     const entry = board?.entries.find((e) => e.id === from) ?? null;
-    const base = view ? fromView(view) : defaults(load(), entry, from, system);
+    const base = view ? fromView(view) : defaults(boardFilters(system), entry, from, system);
     return { from, base, keys: new Keys() };
   });
   const from = init.from;
@@ -154,7 +160,12 @@ function Form({
   useEffect(() => {
     if (prefilled.current || !system || !board) return;
     prefilled.current = true;
-    const d = defaults(load(), board.entries.find((e) => e.id === from) ?? null, from, system);
+    const d = defaults(
+      boardFilters(system),
+      board.entries.find((e) => e.id === from) ?? null,
+      from,
+      system,
+    );
     const where = { project: d.project, repo: d.repo };
     set(where);
     setBaseline((b) => ({ ...b, ...where }));

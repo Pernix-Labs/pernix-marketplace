@@ -1,5 +1,5 @@
 import { type AnchorHTMLAttributes, h } from "preact";
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { notFound, PARAM, type Params, type Route, routes } from "./routes";
 import { store, useStore } from "./store";
 
@@ -43,6 +43,10 @@ function sync(): void {
   url.set(path + location.search);
 }
 
+const views = new Map<string, () => unknown>();
+let popped = false;
+let restore: [number, number] | null = null;
+
 let guard: ((to: string) => boolean) | null = null;
 /** DS8: while set, `navigate` and back/forward ask it first; false keeps the page. */
 export function setLeaveGuard(g: ((to: string) => boolean) | null): void {
@@ -54,9 +58,14 @@ export function navigate(to: string, opts: { replace?: boolean; force?: boolean 
   const u = new URL(to, location.href);
   const next = canon(u.pathname) + u.search;
   if (opts.replace) history.replaceState({ ...history.state, px: true }, "", next + u.hash);
-  else
+  else {
+    const view = Object.fromEntries([...views].map(([k, get]) => [k, get()]));
+    history.replaceState({ ...history.state, scroll: [scrollX, scrollY], view }, "");
     history.pushState({ px: true, from: location.pathname + location.search }, "", next + u.hash);
+  }
   here = history.state;
+  popped = false;
+  restore = null;
   focusNext = true;
   url.set(next);
   scrollTo(0, 0);
@@ -71,9 +80,28 @@ if (hasWindow) {
       return;
     }
     focusNext = true;
+    popped = true;
+    restore = history.state?.scroll ?? null;
     sync();
     here = history.state;
   });
+}
+
+export function replaceQuery(search: string): void {
+  const next = location.pathname + (search ? `?${search}` : "");
+  history.replaceState(history.state, "", next + location.hash);
+  url.set(next);
+}
+
+export function useRemembered<T>(name: string, get: () => T): T | undefined {
+  const ref = useRef(get);
+  ref.current = get;
+  useEffect(() => {
+    views.set(name, () => ref.current());
+    return () => views.delete(name);
+  }, [name]);
+  const [saved] = useState(() => (popped ? (history.state?.view?.[name] as T) : undefined));
+  return saved;
 }
 
 export function useRoute(): Match & { url: string } {
@@ -88,6 +116,12 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
     const p = u.split("?")[0];
     const was = last;
     last = p;
+    if (restore) {
+      const [x, y] = restore;
+      restore = null;
+      // After the page's own effects, so the restored layout is in place (R4.2).
+      requestAnimationFrame(() => scrollTo(x, y));
+    }
     if (!focusNext) return;
     focusNext = false;
     // Opening, switching or closing the Docs dialog: the dialog moves focus and restores its opener (R4.3).

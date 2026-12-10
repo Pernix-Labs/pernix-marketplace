@@ -73,7 +73,7 @@ function DesktopBar({
             applied={selected(f, d).length > 0}
             open={open === d}
             onOpen={() => setOpen(open === d ? null : d)}
-            onClear={() => onChange(withDim(f, d, [], entries))}
+            onClear={() => onChange(withDim(f, d, [], entries, system))}
             chipRef={open === d ? opener : undefined}
           />
           {open === d && (
@@ -84,7 +84,7 @@ function DesktopBar({
               note={
                 d === "repo" && f.projects.length > 0 ? "Repos of the chosen projects." : undefined
               }
-              onChange={(vs) => onChange(withDim(f, d, vs, entries))}
+              onChange={(vs) => onChange(withDim(f, d, vs, entries, system))}
               onClose={() => setOpen(null)}
               opener={opener}
             />

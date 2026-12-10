@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { BoardEntry } from "../api/BoardEntry";
 import type { SearchHits } from "../api/SearchHits";
+import type { SystemStatus } from "../api/SystemStatus";
 import type { Result } from "../client/http";
 import {
   active,
@@ -9,12 +10,9 @@ import {
   searchText as entrySearch,
   type Filters,
   hits,
-  load,
   matchesText,
-  projectsOf,
-  prune,
+  projectNames,
   reposOf,
-  save,
 } from "./filters";
 import { SEARCH_DEBOUNCE_MS, searchText } from "./search";
 
@@ -53,7 +51,8 @@ const es = [
   entry("B-1", { project: "p2", repo: "r3", flags: [flag("waiting-human")], title: "Fix Login" }),
   entry("B-2", { project: "p2", repo: "r3", type: "spec" }),
 ];
-const ids = (f: Partial<Filters>) => applyFilters(es, { ...EMPTY, ...f }).map((e) => e.id);
+const ids = (f: Partial<Filters>) =>
+  applyFilters(es, { ...EMPTY, ...f }, null, f.projects ?? []).map((e) => e.id);
 
 test("AND across dimensions, OR within", () => {
   expect(ids({})).toEqual(["A-1", "A-2", "B-1", "B-2"]);
@@ -75,19 +74,26 @@ test("text matches id and title, case-insensitive", () => {
   expect(matchesText(es[0], "nope")).toBe(false);
 });
 
-test("projects with counts, repos narrowed by projects", () => {
-  expect(projectsOf(es)).toEqual([
-    { key: "p1", count: 2 },
-    { key: "p2", count: 2 },
-  ]);
-  expect(reposOf(es, [])).toEqual(["r1", "r2", "r3"]);
-  expect(reposOf(es, ["p1"])).toEqual(["r1", "r2"]);
+test("project keys match entries by name; an unknown key matches nothing (R3.4)", () => {
+  const system = {
+    projects: [
+      { key: "k1", name: "p1" },
+      { key: "k2", name: "p2" },
+    ],
+  } as SystemStatus;
+  expect(projectNames(["k2", "nope"], system)).toEqual(["p2"]);
+  const f = (projects: string[]) => ({ ...EMPTY, projects });
+  const by = (keys: string[]) =>
+    applyFilters(es, f(keys), null, projectNames(keys, system)).map((e) => e.id);
+  expect(by(["k2"])).toEqual(["B-1", "B-2"]);
+  expect(by(["nope"])).toEqual([]);
+  expect(by(["p1"])).toEqual([]);
+  expect(projectNames(["k1"], null)).toEqual([]);
 });
 
-test("prune drops gone values and repos of unchosen projects", () => {
-  const f: Filters = { ...EMPTY, projects: ["p1", "gone"], repos: ["r1", "r3", "rx"] };
-  expect(prune(f, es)).toEqual({ ...EMPTY, projects: ["p1"], repos: ["r1"] });
-  expect(prune({ ...EMPTY, repos: ["r3", "rx"] }, es).repos).toEqual(["r3"]);
+test("repos narrowed by project names", () => {
+  expect(reposOf(es, [])).toEqual(["r1", "r2", "r3"]);
+  expect(reposOf(es, ["p1"])).toEqual(["r1", "r2"]);
 });
 
 test("active counts applied dimensions", () => {
@@ -103,45 +109,6 @@ test("active counts applied dimensions", () => {
       text: "x",
     }),
   ).toBe(6);
-});
-
-const memory = (init: Record<string, string> = {}) => ({
-  data: init,
-  getItem: (k: string) => init[k] ?? null,
-  setItem: (k: string, v: string) => {
-    init[k] = v;
-  },
-});
-afterEach(() => vi.unstubAllGlobals());
-
-test("persistence round trip", () => {
-  const m = memory();
-  vi.stubGlobal("localStorage", m);
-  expect(load()).toEqual(EMPTY);
-  const f: Filters = {
-    projects: ["p1"],
-    repos: ["r1"],
-    mine: true,
-    types: ["spec"],
-    flags: ["blocked"],
-    text: "x",
-  };
-  save(f);
-  expect(JSON.parse(m.data["pernix.board.filters"])).toEqual({ v: 1, ...f });
-  expect(load()).toEqual(f);
-});
-
-test("corrupt or throwing storage yields EMPTY", () => {
-  for (const raw of ["{", '{"v":2}', '{"v":1,"projects":"p"}', "null"]) {
-    vi.stubGlobal("localStorage", memory({ "pernix.board.filters": raw }));
-    expect(load()).toEqual(EMPTY);
-  }
-  const boom = () => {
-    throw new Error("denied");
-  };
-  vi.stubGlobal("localStorage", { getItem: boom, setItem: boom });
-  expect(load()).toEqual(EMPTY);
-  expect(() => save(EMPTY)).not.toThrow();
 });
 
 const found = (...ids: string[]): Result<SearchHits> => ({
