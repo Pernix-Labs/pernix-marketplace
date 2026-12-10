@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 41767;
+export const ENTRY_BUDGET = 41772;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -102,9 +102,10 @@ export const ROUTE_BUDGET = 53248;
  * fix-reply-editor (Retry reloads when the compose chunk is gone after an update, copy-and-reload text when a reply holds text; resolved-thread hint under the read-only Reply box; coordinator ruling msg_219ba6c90b3b): src/threads/ThreadsTab.tsx 11956 -> 12092, /items/:id/threads 73187 -> 73314, /items/:id/threads+compose 78039 -> 78156.
  * fix-reply-editor review fixes (resolved-thread hint and no placeholder in the loaded Composer too; offline Retry keeps Retry instead of reloading; stages.tsx is chunk-hash churn; coordinator approved exact measured raises): src/threads/ThreadsTab.tsx 12092 -> 12164, src/threads/Composer.tsx 7958 -> 7962, src/item/stages.tsx 4935 -> 4937, /items/:id/threads 73314 -> 73395, /items/:id/threads+compose 78156 -> 78252.
  * docs/specs/2026-12-10-web-nav task 1 (P1 F1 fix: projectKey in text/labels.ts on the entry, no new import; Breadcrumb step without href is plain text; ProjectPage "Project not found"; coordinator msg_9e780d818546): entry 41737 -> 41767, src/form/FormPage.tsx 26864 -> 26890, src/item/ItemPage.tsx 22525 -> 22564, src/threads/ThreadsTab.tsx 12164 -> 12186, src/threads/Composer.tsx 7962 -> 7964, src/docs/DocsTab.tsx 9330 -> 9331, src/item/stages.tsx 4937 -> 4941, src/item/confirm.tsx 5009 -> 5014, src/project/ProjectPage.tsx 15558 -> 15648, src/project/CharterEditor.tsx 7334 -> 7336, src/project/History.tsx 897 -> 901, src/assign/AssignTab.tsx 13441 -> 13442, /board 42065 -> 42097, /items/:id 67407 -> 67489, /items/:id/threads 73395 -> 73492, /items/:id/threads+compose 78252 -> 78349, /items/:id+stage 72339 -> 72430, /items/:id/docs 71004 -> 71084, /items/:id/reports 70278 -> 70349, /items/:id/attachments/:at 77690 -> 77766, /items/:id/attachments/:at+note 82757 -> 82830, /items/new 68598 -> 68657, /items/:id/edit 68598 -> 68657, /needs-you 48041 -> 48072, /project 57292 -> 57415, /system 53011 -> 53016, /items/:id/assignments 70961 -> 71034.
+ * docs/specs/2026-12-10-web-nav task 1 rework (plain-text crumb uses --ink-2 for WCAG AA, chevron stays --ink-3; CSS on the entry): entry 41767 -> 41772, /board 42097 -> 42100, /needs-you 48072 -> 48075.
  */
 export const ROUTE_CAPS = {
-  "/board": 42097,
+  "/board": 42100,
   "/items/:id": 67489,
   "/items/new": 68657,
   "/items/:id/edit": 68657,
@@ -115,7 +116,7 @@ export const ROUTE_CAPS = {
   "/items/:id/reports": 70349,
   "/items/:id/attachments/:at": 77766,
   "/items/:id/attachments/:at+note": 82830,
-  "/needs-you": 48072,
+  "/needs-you": 48075,
   "/project": 57415,
   "/system": 53016,
   "/items/:id/assignments": 71034,
