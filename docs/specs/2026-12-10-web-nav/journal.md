@@ -27,3 +27,15 @@ run: run_d75bdb53032a
 - 2026-12-10T06:37:03Z note — coord 2 dispatched ctx_66add5380ebb worktree spec-2; opening P1 PR
 - 2026-12-10T06:51:21Z note — PR #126 CI web fails: axe color-contrast on plain-text crumb (P1 Breadcrumb.tsx); P1 fix worker dispatched on spec-nav. Coord 2 done c2684174 on avataraps/spec-2, kept off spec-nav until #126 merges; verify after merging the fix into spec-2
 - 2026-12-10T06:55:03Z note — P1 contrast fix 90a2559c (crumb --ink-2; entry 41767->41772, /board 42097->42100, /needs-you 48072->48075); full e2e 1444 passed 0 failed
+- 2026-12-10T06:55:36Z note — fix pushed to #126 (e7025c4e); merging spec-nav into spec-2 conflicted on size pins, merge worker ctx_aa807d59c9e6 in spec-2
+- 2026-12-10T07:05:39Z gate — gate_f3db10f334f7 resolved: foreman says Details.tsx PR #125 merged (4e658690); coord 7 released, still serial after 6
+- 2026-12-10T07:05:39Z worker_done — coord 2, sha cd0f3fac, P2 c2684174 + merge of P1 (incl contrast fix) cd0f3fac; run FULL e2e incl axe; branch avataraps/spec-2, worktree spec-2
+- 2026-12-10T07:05:39Z verify-minted — coord 2 round 1, task task_eb9b182bade4
+- 2026-12-10T07:10:03Z verdict — coord 2 APPROVE
+- 2026-12-10T07:10:12Z note — coord 2 approved (cd0f3fac on avataraps/spec-2; nits: skeleton reads Project on /projects, /project?p=x&t=y drops t). Coord 3 dispatched on spec-3 based on avataraps/spec-2
+- 2026-12-10T07:31:19Z note — coord 3: OK query.ts in entry graph, entry 41823->42699 (+876) and all route/group caps to measured (TR1)
+- 2026-12-10T07:35:27Z gate — ask gate_b6e1e81b2239 on task_aa6af308d5c9 (status completed): PR #126 verdict
+- 2026-12-10T07:43:50Z worker_done — coord 3, sha 103b90f4, branch avataraps/spec-3 worktree spec-3 (on top of P2 cd0f3fac); run FULL e2e incl axe; entry 41823->42699 approved by C
+- 2026-12-10T07:43:50Z verify-minted — coord 3 round 1, task task_70c5af9e56e1
+- 2026-12-10T07:43:57Z note — coord 3 impl 103b90f4 on avataraps/spec-3, verify dispatched in spec-3
+- 2026-12-10T07:45:04Z gate — gate_b6e1e81b2239 review-comments: #126 conflicts with main (#125); merge origin/main, crumb label use name; rework worker
