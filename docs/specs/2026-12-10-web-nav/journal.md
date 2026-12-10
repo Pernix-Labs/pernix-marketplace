@@ -39,3 +39,4 @@ run: run_d75bdb53032a
 - 2026-12-10T07:43:50Z verify-minted — coord 3 round 1, task task_70c5af9e56e1
 - 2026-12-10T07:43:57Z note — coord 3 impl 103b90f4 on avataraps/spec-3, verify dispatched in spec-3
 - 2026-12-10T07:45:04Z gate — gate_b6e1e81b2239 review-comments: #126 conflicts with main (#125); merge origin/main, crumb label use name; rework worker
+- 2026-12-10T07:52:08Z note — P1 rework: merge origin/main dc1c9d94 (resolved check-size.mjs, check-size.test.mjs), crumb label fix bf48c6cf; full e2e 1446 passed 0 failed
