@@ -384,13 +384,25 @@ test("F10 mobile: the project is a link under the title; Back on a deep load goe
   test.skip(!isMobile, "mobile item header (390x844)");
   await page.setViewportSize({ width: 390, height: 844 });
   await openItem(page, fake);
-  const link = page.getByRole("main").getByRole("link", { name: SANDBOX });
+  const link = page.locator(".px-ihead").getByRole("link", { name: SANDBOX });
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute("href", "/projects/orca-1");
   await page.getByRole("button", { name: "Back" }).click();
   await expect(page).toHaveURL(/\/board\?project=orca-1$/);
   await page.goto(`/items/${ITEM}`);
   await link.click();
+  await expect(page).toHaveURL(/\/projects\/orca-1$/);
+  await expect(h1(page)).toHaveText(SANDBOX);
+});
+
+test("F10 Details: the Project value opens the project", async ({ fake, page, isMobile }) => {
+  test.skip(isMobile, "desktop Details panel (1440x900)");
+  await openItem(page, fake);
+  await page
+    .locator(".px-panel")
+    .filter({ has: page.getByRole("heading", { name: "Details", exact: true }) })
+    .getByRole("link", { name: SANDBOX })
+    .click();
   await expect(page).toHaveURL(/\/projects\/orca-1$/);
   await expect(h1(page)).toHaveText(SANDBOX);
 });

@@ -40,3 +40,85 @@ run: run_d75bdb53032a
 - 2026-12-10T07:43:57Z note — coord 3 impl 103b90f4 on avataraps/spec-3, verify dispatched in spec-3
 - 2026-12-10T07:45:04Z gate — gate_b6e1e81b2239 review-comments: #126 conflicts with main (#125); merge origin/main, crumb label use name; rework worker
 - 2026-12-10T07:52:08Z note — P1 rework: merge origin/main dc1c9d94 (resolved check-size.mjs, check-size.test.mjs), crumb label fix bf48c6cf; full e2e 1446 passed 0 failed
+- 2026-12-10T07:52:33Z verdict — coord 3 APPROVE
+- 2026-12-10T07:52:38Z note — coord 3 approved (nit: nav.spec.ts:194 title); coord 4 dispatched on spec-4 based on avataraps/spec-3
+- 2026-12-10T07:56:29Z note — coord 4: OK entry 42699->42852 (+153) and caps to measured (TR1)
+- 2026-12-10T08:05:51Z worker_done — coord 4, sha 3b6ac779, branch avataraps/spec-4 worktree spec-4 (on P3); run FULL e2e incl axe; entry 42699->42852 approved by C
+- 2026-12-10T08:05:51Z verify-minted — coord 4 round 1, task task_1984d6b6bc29
+- 2026-12-10T08:05:58Z note — coord 4 impl 3b6ac779 on avataraps/spec-4, verify dispatched in spec-4
+- 2026-12-10T08:10:07Z verdict — coord 4 APPROVE
+- 2026-12-10T08:10:13Z note — coord 4 approved (nits: inline flex in Header/FormPage crumbs; mobile Back fallback /board until board loads, /items/new mobile always /board); coord 5 dispatched on spec-5 based on avataraps/spec-4
+- 2026-12-10T08:16:49Z note — coord 5: OK routes.spec title strings; mobile had no account menu (R6.3/RL6 gap) -> add mobile account menu in MobileHeader reusing AvatarMenu; update form/text.ts wording
+- 2026-12-10T08:21:33Z worker_done — coord 5, sha 3961b570, branch avataraps/spec-5 worktree spec-5 (on P4); C approved extra files: routes.spec.ts title, MobileHeader.tsx mobile account menu with Settings (RL6), form/text.ts; run FULL e2e incl axe
+- 2026-12-10T08:21:33Z verify-minted — coord 5 round 1, task task_cc4a162ee843
+- 2026-12-10T08:21:40Z note — coord 5 impl 3961b570 on avataraps/spec-5, verify dispatched in spec-5
+- 2026-12-10T08:25:48Z rework-minted — coord 5 round 1, task task_461eb557b4f5
+- 2026-12-10T08:25:55Z note — coord 5 rework 1 dispatched in spec-5 (skeleton card gate)
+- 2026-12-10T08:30:35Z worker_done — coord 5, sha 9fb74e4b, rework 1 of 3961b570 on avataraps/spec-5 worktree spec-5; check the skeleton fix; run FULL e2e incl axe
+- 2026-12-10T08:30:35Z verify-minted — coord 5 round 2, task task_15ebf3c43c12
+- 2026-12-10T08:30:42Z note — coord 5 rework 9fb74e4b, verify round 2 dispatched
+- 2026-12-10T08:35:14Z rework-minted — coord 5 round 2, task task_bb889c3a9844
+- 2026-12-10T08:35:22Z note — coord 5 reject 2 (check-size.test.mjs pins stale), rework 2 dispatched in spec-5; flake seen: desktop filters.spec.ts:109 (P3), passed 3/3 on rerun
+- 2026-12-10T08:35:33Z gate — ask gate_bf4cfc15cef2 on task_aa6af308d5c9 (status completed): PR #126 verdict after rework
+- 2026-12-10T08:36:03Z worker_done — coord 5, sha efbae0cc, rework 2 on avataraps/spec-5 worktree spec-5: test pins only; run ALL gates incl vitest web/scripts and FULL e2e incl axe
+- 2026-12-10T08:36:03Z verify-minted — coord 5 round 3, task task_b791be79e49f
+- 2026-12-10T08:36:34Z note — PR #126 merged 9703c90d (foreman). coord 5 rework 2 efbae0cc verify round 3 dispatched. P2 main-merge worker dispatched in spec-2
+- 2026-12-10T08:42:44Z verdict — coord 5 APPROVE
+- 2026-12-10T08:42:50Z note — coord 5 approved (efbae0cc); coord 6 dispatched on spec-6 based on avataraps/spec-5
+- 2026-12-10T08:43:56Z note — P2 merged with main eb3b1ed6, PR #127 opened
+- 2026-12-10T08:47:10Z worker_done — coord 6, sha 9bd1017c, branch avataraps/spec-6 worktree spec-6 (on P5); impl ran only a subset of e2e: run FULL e2e incl axe
+- 2026-12-10T08:47:10Z verify-minted — coord 6 round 1, task task_13763a472a76
+- 2026-12-10T08:47:14Z note — coord 6 impl 9bd1017c, verify dispatched in spec-6
+- 2026-12-10T08:50:58Z rework-minted — coord 6 round 1, task task_609f5068d73d
+- 2026-12-10T08:51:01Z note — coord 6 reject 1 (stale threads-lazy.spec mobile tabs), rework dispatched in spec-6
+- 2026-12-10T08:54:47Z worker_done — coord 6, sha 7d45dd1b, rework 1 on avataraps/spec-6 worktree spec-6; run FULL e2e incl axe
+- 2026-12-10T08:54:48Z verify-minted — coord 6 round 2, task task_0cfa9bad248a
+- 2026-12-10T08:55:24Z note — PR #127 embed job fails: e2e-daemon/session.spec.ts walk() uses old Project nav; fix worker in spec-2. Later coords must also update web/e2e-daemon (P5 System title, P4 crumbs)
+- 2026-12-10T08:58:45Z note — P2 e2e-daemon fix b5f717ea pushed to #127 (embed suite 14 passed locally)
+- 2026-12-10T08:59:05Z verdict — coord 6 APPROVE
+- 2026-12-10T08:59:17Z note — coord 6 approved (7d45dd1b). coord 7 dispatched ctx_544cb220ee18 on spec-7 based on avataraps/spec-6, told to merge origin/main (#125) first and update e2e-daemon
+- 2026-12-10T09:04:01Z note — coord 7: main merged 98d054b8; OK entry 42917->42918 (measured, hash churn)
+- 2026-12-10T09:17:39Z worker_done — coord 7, sha 40a4906a, branch avataraps/spec-7 worktree spec-7: main merge 98d054b8 (incl #125, #126, e2e-daemon updates) + task 7 40a4906a; review both; run FULL e2e incl axe and e2e-daemon if possible
+- 2026-12-10T09:17:39Z verify-minted — coord 7 round 1, task task_504a411ad108
+- 2026-12-10T09:17:43Z note — coord 7 impl 40a4906a (merge 98d054b8), verify dispatched in spec-7
+- 2026-12-10T09:22:42Z verdict — coord 7 APPROVE
+- 2026-12-10T09:22:42Z note — coord 7 approved; all 7 coords approved. Remaining: PRs P2 (#127 open) .. P7 serially
+- 2026-12-10T09:22:59Z note — closeout worker ctx_03eeb034b2ff dispatched in spec-7
+- 2026-12-10T09:24:07Z closeout — closeout docs 8117a646 on avataraps/spec-7; completedAt set
+- 2026-12-10T09:26:37Z note — closeout review: 8 findings, none security. Fix workers: P2 (key encoding, legacy ?t=, crumb key) in spec-2; P3 (scroll save/restore, board nav dup entry, migrate guard, hash) in spec-3; P4 (Back px on replace) queued
+- 2026-12-10T13:01:41Z note — P2/P3 fix workers hit Claude weekly limit; resumed after 13:00Z reset with partial work intact
+- 2026-12-10T13:01:58Z gate — ask gate_b767427b53af on task_1be294a3863e (status completed): PR #127 verdict
+- 2026-12-10T13:02:33Z note — P2 review fixes ab975986 pushed to #127; P4 fix worker dispatched in spec-4
+- 2026-12-10T13:02:40Z gate — gate_b767427b53af review-comments: wait for F1/F7/F8 fix (pushed ab975986), 10/10 then ask again
+- 2026-12-10T13:12:21Z note — P4 review fix 785f07fe on avataraps/spec-4 (replace keeps px), plus 67383f67 e2e-daemon Projects walk (kept; same change as P2 b5f717ea, merges cleanly later)
+- 2026-12-10T13:15:04Z note — P3 review fixes f1cc627b on avataraps/spec-3 (entry 42699->42930 measured); session.spec Project label arrives via main merge before the P3 PR; popstate-saved scroll is in memory only, so after a reload Back uses the push-time position
+- 2026-12-10T13:37:54Z gate — ask gate_190dbcf6172d on task_1be294a3863e (status completed): PR #127 verdict after F1/F7/F8 fix
+- 2026-12-10T13:46:43Z gate — PR #127 merged 3fc48a7b; fold into P3: PARAM.key 256 cap, move keyOf to project chunk
+- 2026-12-10T13:54:45Z note — P3 prepared: merge f1b97f1c, review fix ea0b8e79 (PARAM.key 256 decoded bytes, keyOf to project chunk); PR opened
+- 2026-12-10T14:27:15Z note — PR #128 web (macos) fails filters.spec.ts:109 mine (cleared filter stays applied, 7 of 24); fix worker in spec-3
+- 2026-12-10T14:37:20Z note — P3 filter race (product bug: deferred remember) fixed e5422161, pushed to #128
+- 2026-12-10T14:57:01Z note — #128 CI: check-size.test.mjs pins stale after e5422161; pin fix worker in spec-3
+- 2026-12-10T14:57:45Z note — #128 pin fix 124e4a8e pushed
+- 2026-12-10T15:27:12Z note — #128 macOS web: filters.spec.ts:279 legacy key removed early; fix worker in spec-3 (throttled repeats)
+- 2026-12-10T15:37:59Z note — #128 legacy test race (test-only) fixed c0e27f92, pushed
+- 2026-12-10T15:43:33Z note — foreman cleanup rule: after each PR merges remove its worktree and branch. spec-2 removed. spec-3..7 kept: each holds unmerged committed work (P3-P7 plus review fixes), not placeholders
+- 2026-12-10T15:58:34Z note — #128 web (windows) failed a11y.spec.ts:1137 (Agent picker on Start card; P3 does not touch assign/ui; not in last 40 failed runs); re-ran that job once
+- 2026-12-10T16:26:28Z gate — ask gate_554832eaf1a5 on task_4bdc7be90ceb (status completed): PR #128 verdict
+- 2026-12-10T16:40:47Z gate — PR #128 merged 95937b50; spec-3 removed; fold into P4: scroll restore clamp + stop on input, guard Discard after Back completes history.back, migrate dynamic import nit; entry 43027 accepted
+- 2026-12-10T16:59:40Z note — P4 prepared: merge bb00660e, review fixes ffcc543e; entry 43027->43205 measured; PR opened
+- 2026-12-10T18:03:36Z gate — ask gate_e8326f68e4a1 on task_5f9752a1a0a4 (status completed): PR #129 verdict
+- 2026-12-10T18:13:07Z gate — PR #129 merged 3fa5c22a; spec-4 removed; fold into P5: scroll restore stop at clamped target + pointerdown, legacy migration only while on /board
+- 2026-12-10T18:39:29Z note — P5 prepared: merge 27107147, review fixes 3615852a; PR opened
+- 2026-12-10T19:12:44Z gate — ask gate_3be0856aa4b0 on task_ad3b8e9d699a (status completed): PR #130 verdict
+- 2026-12-10T19:24:47Z gate — gate_3be0856aa4b0 review-comments: #130 independent review FAIL, F1-F5 (scroll restore late data, legacy forget on leave, arch doc, /system skeleton, Settings stale line); rework worker
+- 2026-12-10T19:45:21Z note — #130 review F1-F5 fixed 0c78c73d, pushed
+- 2026-12-10T20:24:40Z gate — ask gate_0659e248de77 on task_ad3b8e9d699a (status completed): PR #130 verdict after F1-F5
+- 2026-12-10T20:31:33Z gate — PR #130 merged 33412bad; spec-5 removed; fold into P6: exact h1 System check in w4-lazy.spec.ts:39; scroll-direction stop only if trivial
+- 2026-12-10T20:43:45Z note — P6 prepared: merge 06df4918, nit fix b05d3830 (scroll-direction stop skipped, not trivial); PR opened
+- 2026-12-10T21:33:38Z note — #131 embed (macos) not acquired by a runner twice (GitHub macOS capacity); re-run again
+- 2026-12-10T21:47:05Z gate — ask gate_9c4e2913f752 on task_d523c58fc02b (status completed): PR #131 verdict
+- 2026-12-10T22:01:27Z gate — PR #131 merged fd7ade9c; spec-6 removed; fold into P7: item tab links unstable after reload on /items/:id/docs (pre-existing), reload Assignments in e2e-daemon smoke
+- 2026-12-10T22:11:37Z note — P7 prepared: merge 70e8e543, review fix 4511812b (docs tab reload: test-only, modal Docs dialog makes tabs inert); final PR opened
+- 2026-12-10T23:05:34Z gate — ask gate_a6f79e47cf57 on task_003f8809281f (status completed): PR #132 final verdict
+- 2026-12-10T23:12:58Z gate — gate_a6f79e47cf57 review-comments: #132 F1 Details link must use projectHref, F2 arch doc Settings via avatar menu; rework worker
+- 2026-12-10T23:21:27Z note — #132 F1/F2 fixed 94e559c4 (Details uses projectHref; arch doc Settings via avatar menu)
