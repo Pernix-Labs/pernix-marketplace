@@ -1,6 +1,6 @@
 import { type AnchorHTMLAttributes, h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { notFound, PARAM, type Params, type Route, routes } from "./routes";
+import { type Nav, notFound, PARAM, type Params, type Route, routes } from "./routes";
 import { store, useStore } from "./store";
 
 export type Match = { route: Route; params: Params };
@@ -61,7 +61,12 @@ export function navigate(to: string, opts: { replace?: boolean; force?: boolean 
   else {
     const view = Object.fromEntries([...views].map(([k, get]) => [k, get()]));
     history.replaceState({ ...history.state, scroll: [scrollX, scrollY], view }, "");
-    history.pushState({ px: true, from: location.pathname + location.search }, "", next + u.hash);
+    const nav = useNav(match(url.get().split("?")[0]).route);
+    history.pushState(
+      { px: true, from: location.pathname + location.search, nav },
+      "",
+      next + u.hash,
+    );
   }
   here = history.state;
   popped = false;
@@ -85,6 +90,17 @@ if (hasWindow) {
     sync();
     here = history.state;
   });
+}
+
+/** C1: an "origin" route shows the nav of the entry it was pushed from; a deep load shows none (R5.3, R5.4). */
+export function useNav(route: Route): Nav | null {
+  return route.nav === "origin" ? ((here as { nav?: Nav } | null)?.nav ?? null) : route.nav;
+}
+
+/** In-app entry goes back in history; a direct load has nothing to go back to (R5.6). */
+export function goBack(fallback: string): void {
+  if (history.state?.px) history.back();
+  else navigate(fallback);
 }
 
 export function replaceQuery(search: string): void {

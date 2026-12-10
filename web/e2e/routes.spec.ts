@@ -7,12 +7,12 @@ async function session(page: Page, fake: Fake) {
 }
 
 const ID = "it_0123456789";
-const ROUTES: [string, string, string, string][] = [
+const ROUTES: [string, string, string, string | null][] = [
   ["/needs-you", "Needs you", "Needs you · Pernix", "Needs you"],
   ["/projects", "Projects", "Projects · Pernix", "Projects"],
   ["/projects/nope", "Project", "Project · Pernix", "Projects"],
   ["/system", "pernixd", "System status · Pernix", "System"],
-  [`/items/${ID}/assignments`, `Fixture ${ID}`, `${ID} · Pernix`, "Board"],
+  [`/items/${ID}/assignments`, `Fixture ${ID}`, `${ID} · Pernix`, null], // deep load: no origin, no active nav (R5.4)
 ];
 
 test("every R2.1 path loads directly into shell + its page + title", async ({
@@ -29,8 +29,8 @@ test("every R2.1 path loads directly into shell + its page + title", async ({
     await expect(page.getByText("This page is not available yet.")).toHaveCount(0);
     await expect(page).toHaveTitle(title);
     if (isMobile && path.startsWith("/items/")) continue; // detail pages have no tab bar
-    await expect(current).toHaveCount(1);
-    await expect(current).toContainText(nav);
+    await expect(current).toHaveCount(nav === null ? 0 : 1);
+    if (nav !== null) await expect(current).toContainText(nav);
   }
   for (const [path, heading, title] of [
     ["/items/new", "New item", "New item · Pernix"],

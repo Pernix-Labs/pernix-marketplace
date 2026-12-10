@@ -1,8 +1,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect } from "preact/hooks";
 import { live } from "../live";
-import { type Match, useRoute, useRouteEffects } from "../router";
+import { type Match, useNav, useRoute, useRouteEffects } from "../router";
 import { useStore } from "../store";
+import { projectKey } from "../text/labels";
 import type { ConnectionState } from "../ui/Connection";
 import { useMobile } from "../ui/media";
 import { MobileHeader, type MobileHeaderProps } from "./MobileHeader";
@@ -26,6 +27,7 @@ export function ShellView({ m, children }: { m: Match; children?: ComponentChild
   const s = useStore(live.state);
   const mobile = useMobile();
   const { route, params } = m;
+  const active = useNav(route);
 
   useEffect(() => {
     if (s.conn === "ready" && !marked) {
@@ -49,9 +51,20 @@ export function ShellView({ m, children }: { m: Match; children?: ComponentChild
   if (noSession) head = { variant: "none" };
   else if (noData || route.header === "root" || route.header === "none")
     head = { variant: "root", connection, ready };
-  else if (route.header === "detail") head = { variant: "detail", id: params.id };
-  else
-    head = { variant: "form", title: route.key === "item-new" ? "New item" : `Edit ${params.id}` };
+  else {
+    // Back with no in-app entry lands on the item's project board (R5.6).
+    const name = s.board?.entries.find((e) => e.id === params.id)?.project;
+    const key = name ? projectKey(name, s.system) : null;
+    const fallback = key ? `/board?project=${encodeURIComponent(key)}` : "/board";
+    head =
+      route.header === "detail"
+        ? { variant: "detail", id: params.id, fallback }
+        : {
+            variant: "form",
+            title: route.key === "item-new" ? "New item" : `Edit ${params.id}`,
+            fallback,
+          };
+  }
   const tabs = mobile && head.variant === "root";
 
   let body: ComponentChildren = children;
@@ -70,7 +83,7 @@ export function ShellView({ m, children }: { m: Match; children?: ComponentChild
         ) : (
           <TopBar
             connection={connection}
-            active={route.nav}
+            active={active}
             needsYou={s.needsYou}
             ready={ready}
             login={s.login}
@@ -83,7 +96,7 @@ export function ShellView({ m, children }: { m: Match; children?: ComponentChild
       <main id="main" tabindex={-1} aria-busy={body === null ? true : undefined}>
         {body}
       </main>
-      {tabs && <TabBar active={route.nav} needsYou={s.needsYou} />}
+      {tabs && <TabBar active={active} needsYou={s.needsYou} />}
       {!onOpen && ended && s.sessionDialog && <SessionEndedOverlay />}
       <Toasts />
     </div>

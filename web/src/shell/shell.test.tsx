@@ -322,3 +322,50 @@ describe("Nav prefetch on intent (R1.4)", () => {
     expect(seen[0].onFocus).toBe(go);
   });
 });
+
+describe("active nav (R5.2-R5.4)", () => {
+  const current = (html: string) => html.match(/aria-current="page"/g)?.length ?? 0;
+  test.each([false, true])(
+    "mobile=%s: exactly one destination is current on each root",
+    (mobile) => {
+      for (const [path, label] of [
+        ["/board", "Board"],
+        ["/needs-you", "Needs you"],
+        ["/projects/orca-1", "Projects"],
+        ["/system", "System"],
+      ]) {
+        const html = render({ needsYou: 0 }, path, mobile);
+        expect(current(html)).toBe(1);
+        expect(html).toMatch(new RegExp(`aria-current="page"[^>]*>(<[^>]+>)*${label}<`));
+      }
+    },
+  );
+
+  test("a deep-loaded item or form route has no current destination", () => {
+    for (const path of ["/items/it_0123456789", "/items/new"])
+      expect(current(render({}, path))).toBe(0);
+  });
+
+  test("mobile Back falls back to the item's project board, else /board", () => {
+    const backTo = (p: Partial<LiveState>) => {
+      const seen: { to?: string }[] = [];
+      const prev = options.vnode;
+      options.vnode = (n) => {
+        if (typeof n.type === "function") seen.push(n.props as { to?: string });
+        prev?.(n);
+      };
+      try {
+        render(p, "/items/it_0123456789", true);
+      } finally {
+        options.vnode = prev;
+      }
+      return seen.find((x) => x.to !== undefined)?.to;
+    };
+    const entries = [{ id: "it_0123456789", project: "sandbox" }];
+    const system = { projects: [{ key: "orca 1", name: "sandbox" }] };
+    expect(
+      backTo({ board: { entries } as unknown as Board, system: system as LiveState["system"] }),
+    ).toBe("/board?project=orca%201");
+    expect(backTo({})).toBe("/board");
+  });
+});

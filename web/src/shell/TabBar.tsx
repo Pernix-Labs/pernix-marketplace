@@ -1,10 +1,10 @@
 import { Link } from "../router";
-import { PREFETCH, type Route } from "../routes";
+import { type Nav, PREFETCH } from "../routes";
 import { CountBadge } from "../ui/CountBadge";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 
-type Dest = { nav: NonNullable<Route["nav"]>; href: string; label: string; icon: IconName };
+type Dest = { nav: Nav; href: string; label: string; icon: IconName };
 
 export const DESTS: Dest[] = [
   { nav: "board", href: "/board", label: "Board", icon: "board" },
@@ -13,7 +13,7 @@ export const DESTS: Dest[] = [
   { nav: "system", href: "/system", label: "System", icon: "pulse" },
 ];
 
-export function TabBar({ active, needsYou }: { active: Route["nav"]; needsYou: number }) {
+export function TabBar({ active, needsYou }: { active: Nav | null; needsYou: number }) {
   return (
     <nav class="px-tabbar" aria-label="Main">
       {DESTS.map((d) => {

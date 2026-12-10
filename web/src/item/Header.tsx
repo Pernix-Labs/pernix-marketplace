@@ -17,7 +17,7 @@ import { prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
 import { announcement, beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
 import { dialogFor } from "../move/needs";
-import { Link } from "../router";
+import { goBack, Link } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
 import {
   docLabel,
@@ -405,19 +405,28 @@ export function Header({
     actions.push(askButton("restore", "danger", "Restore sealed version", !writable));
 
   const pkey = projectKey(v.project, system);
+  const phref = pkey === null ? undefined : `/projects/${encodeURIComponent(pkey)}`;
+  const pname = projectLabel(v.project, system);
   return (
     <div class="px-ihead">
       {!mobile && (
-        <Breadcrumb
-          items={[
-            { label: "Board", href: "/board" },
-            {
-              label: projectLabel(v.project, system),
-              href: pkey === null ? undefined : `/projects/${encodeURIComponent(pkey)}`,
-            },
-            { label: v.id },
-          ]}
-        />
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+          <IconButton
+            icon="chevron-left"
+            label="Back"
+            size="sm"
+            onClick={() =>
+              goBack(pkey === null ? "/board" : `/board?project=${encodeURIComponent(pkey)}`)
+            }
+          />
+          <Breadcrumb
+            items={[
+              { label: "Projects", href: "/projects" },
+              { label: pname, href: phref },
+              { label: v.id },
+            ]}
+          />
+        </div>
       )}
       <div class="px-ihead__row">
         <div class="px-ihead__title">
@@ -445,6 +454,8 @@ export function Header({
           <h1 class="px-ihead__h1" tabindex={-1}>
             {v.title}
           </h1>
+          {mobile &&
+            (phref === undefined ? <span>{pname}</span> : <Link href={phref}>{pname}</Link>)}
         </div>
         {actions.length > 0 && <div class="px-ihead__actions">{actions}</div>}
       </div>

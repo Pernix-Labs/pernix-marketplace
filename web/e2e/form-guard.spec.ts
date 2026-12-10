@@ -66,11 +66,11 @@ const LEAVES: {
   {
     name: "breadcrumb",
     only: "desktop",
-    to: "/board",
+    to: "/projects",
     go: (p) =>
       p
         .getByRole("navigation", { name: "Breadcrumb" })
-        .getByRole("link", { name: "Board" })
+        .getByRole("link", { name: "Projects" })
         .click(),
   },
   {

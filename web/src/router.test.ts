@@ -118,11 +118,11 @@ describe("match", () => {
     expect(by("/project")).toMatchObject({ nav: "projects", header: "root" });
     expect(by("/system")).toMatchObject({ nav: "system", header: "root" });
     expect(by("/open")).toMatchObject({ nav: null, header: "none" });
-    expect(by("/items/new")).toMatchObject({ nav: "board", header: "form" });
-    expect(by(`/items/${ID}/edit`)).toMatchObject({ nav: "board", header: "form" });
-    expect(by(`/items/${ID}`)).toMatchObject({ nav: "board", header: "detail" });
-    expect(by(`/items/${ID}/docs`)).toMatchObject({ nav: "board", header: "detail" });
-    expect(by(`/items/${ID}/attachments/${AT}`)).toMatchObject({ nav: "board", header: "detail" });
+    expect(by("/items/new")).toMatchObject({ nav: "origin", header: "form" });
+    expect(by(`/items/${ID}/edit`)).toMatchObject({ nav: "origin", header: "form" });
+    expect(by(`/items/${ID}`)).toMatchObject({ nav: "origin", header: "detail" });
+    expect(by(`/items/${ID}/docs`)).toMatchObject({ nav: "origin", header: "detail" });
+    expect(by(`/items/${ID}/attachments/${AT}`)).toMatchObject({ nav: "origin", header: "detail" });
   });
 });
 
@@ -181,7 +181,7 @@ describe("navigate", () => {
     navigate("/projects/a?t=rulings");
     expect(h.replaceState).toHaveBeenCalledWith({ scroll: [0, 120], view: {} }, "");
     expect(h.pushState).toHaveBeenCalledWith(
-      { px: true, from: "/board?x=1" },
+      { px: true, from: "/board?x=1", nav: "board" },
       "",
       "/projects/a?t=rulings",
     );
@@ -352,5 +352,47 @@ describe("view state (C1)", () => {
     expect(w.focus).not.toHaveBeenCalled();
     expect(scrollTo).not.toHaveBeenCalled();
     expect(w.frames).toHaveLength(0);
+  });
+});
+
+describe("origin nav and Back (C1)", () => {
+  afterEach(() => {
+    vi.doUnmock("preact/hooks");
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+  const item = () => match(`/items/${ID}`).route;
+
+  test("an item pushed from Needs you shows Needs you; the next push keeps it; Back pops", async () => {
+    const w = await windowed("/needs-you", null);
+    w.r.navigate(`/items/${ID}`);
+    expect(w.h.pushState).toHaveBeenLastCalledWith(
+      { px: true, from: "/needs-you", nav: "needs-you" },
+      "",
+      `/items/${ID}`,
+    );
+    expect(w.r.useNav(item())).toBe("needs-you");
+    w.r.navigate(`/items/${ID}/docs`);
+    expect(w.h.state).toMatchObject({ nav: "needs-you" });
+    expect(w.r.useNav(match("/system").route)).toBe("system");
+    const back = vi.fn();
+    Object.assign(w.h, { back });
+    w.r.goBack("/board?project=orca-1");
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(w.h.pushState).toHaveBeenCalledTimes(2);
+  });
+
+  test("a deep load shows no nav, and Back goes to the fallback", async () => {
+    const w = await windowed(`/items/${ID}`, null);
+    expect(w.r.useNav(item())).toBeNull();
+    const back = vi.fn();
+    Object.assign(w.h, { back });
+    w.r.goBack("/board?project=orca-1");
+    expect(back).not.toHaveBeenCalled();
+    expect(w.h.pushState).toHaveBeenCalledWith(
+      { px: true, from: `/items/${ID}`, nav: null },
+      "",
+      "/board?project=orca-1",
+    );
   });
 });

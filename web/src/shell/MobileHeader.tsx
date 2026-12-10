@@ -1,5 +1,5 @@
 import { prefetchForm } from "../form/lazy";
-import { navigate } from "../router";
+import { goBack, navigate } from "../router";
 import { Connection, type ConnectionState } from "../ui/Connection";
 import { IconButton } from "../ui/IconButton";
 import { HeaderSlot } from "./HeaderSlot";
@@ -8,16 +8,12 @@ import { Brand } from "./TopBar";
 export type MobileHeaderProps =
   | { variant: "none" }
   | { variant: "root"; connection: ConnectionState; ready: boolean }
-  | { variant: "detail"; id: string }
-  | { variant: "form"; title: string };
+  | { variant: "detail"; id: string; fallback: string }
+  | { variant: "form"; title: string; fallback: string };
 
-/** In-app entry goes back in history; a direct load has nothing to go back to. */
-function back() {
-  if (history.state?.px) history.back();
-  else navigate("/board");
-}
-
-const Back = () => <IconButton icon="chevron-left" label="Back" size="touch" onClick={back} />;
+const Back = ({ to }: { to: string }) => (
+  <IconButton icon="chevron-left" label="Back" size="touch" onClick={() => goBack(to)} />
+);
 
 export function MobileHeader(props: MobileHeaderProps) {
   switch (props.variant) {
@@ -48,7 +44,7 @@ export function MobileHeader(props: MobileHeaderProps) {
     case "detail":
       return (
         <div class="px-mhead px-mhead--back">
-          <Back />
+          <Back to={props.fallback} />
           <span class="px-mhead__id">{props.id}</span>
           <HeaderSlot />
         </div>
@@ -56,7 +52,7 @@ export function MobileHeader(props: MobileHeaderProps) {
     case "form":
       return (
         <div class="px-mhead px-mhead--back">
-          <Back />
+          <Back to={props.fallback} />
           <span class="px-mhead__title">{props.title}</span>
         </div>
       );
