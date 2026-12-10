@@ -3,6 +3,13 @@ import type { Fail } from "../client/http";
 import { ruleText } from "../text/rules";
 import { hhmm } from "../time";
 
+export const TABS = [
+  ["charter", "Charter"],
+  ["rulings", "Rulings"],
+  ["context", "Context"],
+  ["history", "History"],
+] as const;
+
 export const RENAME_LIMIT =
   "Project data follows the Orca project name. After a rename, items and project data stay under the old name.";
 

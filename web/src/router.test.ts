@@ -5,6 +5,7 @@ import { FormRoute } from "./form/lazy";
 import { ItemRoute } from "./item/lazy";
 import { canon, match, navigate, setLeaveGuard } from "./router";
 import { type Params, routes } from "./routes";
+import { keyOf, projectHref } from "./text/labels";
 
 const ID = "it_0123456789";
 const AT = "at_abcdef0123";
@@ -101,6 +102,16 @@ describe("match", () => {
   ])("%s -> not-found", (path) => {
     expect(match(path).route.key).toBe("not-found");
   });
+
+  test.each(["foo(1)", "a!b*'c", ".", "..", "a/b", "x.y", "é"])(
+    "projectHref(%j) matches /projects/:key and reads back",
+    (key) => {
+      const path = new URL(projectHref(key), "http://x/").pathname;
+      const m = match(path);
+      expect(m.route.key).toBe("project");
+      expect(keyOf(m.params.key)).toBe(key);
+    },
+  );
 
   test("new and edit match before :id", () => {
     const keys = routes.map((r) => r.key);

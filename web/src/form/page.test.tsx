@@ -198,6 +198,30 @@ describe("create", () => {
     ).toMatch(/Requirements.*Design.*Tasks/);
   });
 
+  test("QA: a declared Task offers no Undeclared option; the panel title is the only QA heading (R4.6)", () => {
+    const qa = (view: ItemView | null, needsQa: boolean | null) =>
+      renderToString(
+        <SidePanels
+          values={{ ...defaults(EMPTY, null, null, mixed), type: "task", needsQa }}
+          set={() => {}}
+          field={(_k, helper) => ({ readOnly: false, helper })}
+          mobile={false}
+          system={mixed}
+          board={board}
+          view={view}
+          baseSkips={[]}
+          depErrors={{}}
+        />,
+      ).match(/<div data-field="needsQa">.*?<\/fieldset>/)?.[0] ?? "";
+    const declared = qa({ ...item(ID), type: "task", needsQa: false }, false);
+    expect(declared).toMatch(/value="yes"\/>Needs QA.*value="no" checked\/>No QA/);
+    expect(declared).not.toContain("Undeclared");
+    expect(declared).toContain('<legend class="px-sr-only">QA</legend>');
+    // Not declared yet: create and an undeclared Task keep Undeclared as a real choice.
+    expect(qa(null, null)).toMatch(/value checked\/>Undeclared/);
+    expect(qa({ ...item(ID), type: "task" }, null)).toMatch(/value checked\/>Undeclared/);
+  });
+
   test("prefill from the board filter", () => {
     live = { ...live, system: { ...mixed, projects: [{ key: "pk", name: "pernix" }] } };
     filters = { ...EMPTY, projects: ["pk"], repos: ["repo-1"] };
@@ -332,6 +356,13 @@ test("F1: the edit breadcrumb links the project by its Orca key, else no project
   expect(edit()).toContain('href="/projects/orca-1"');
   live = { writable: true, system: mixed };
   expect(edit()).not.toContain("/projects/");
+  const projects = [
+    { key: "pernix", name: "other" },
+    { key: "orca-1", name: "pernix" },
+  ];
+  live = { writable: true, system: { ...mixed, projects } };
+  expect(edit()).toContain('href="/projects/orca-1">pernix<');
+  expect(edit()).not.toContain(">other<");
 });
 
 describe("failure banner", () => {

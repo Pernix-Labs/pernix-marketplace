@@ -309,13 +309,13 @@ export function SidePanels(
           <div data-field="needsQa">
             <Radio
               label={fieldKeyLabel("needsQa")}
+              hideLabel
               helper={qa.error ?? qa.helper}
               options={[
-                {
-                  value: "",
-                  label: "Undeclared",
-                  disabled: view?.type === "task" && view.needsQa !== undefined,
-                },
+                // A declaration is never withdrawn (R4.6): Undeclared is a choice only before one.
+                ...(view?.type === "task" && view.needsQa !== undefined
+                  ? []
+                  : [{ value: "", label: "Undeclared" }]),
                 { value: "yes", label: "Needs QA" },
                 { value: "no", label: "No QA" },
               ]}

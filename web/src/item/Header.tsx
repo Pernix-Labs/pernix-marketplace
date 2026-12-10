@@ -23,8 +23,8 @@ import {
   docLabel,
   flagLabel,
   gateLabel,
+  projectHref,
   projectKey,
-  projectLabel,
   statusLabel,
   typeLabel,
 } from "../text/labels";
@@ -412,8 +412,8 @@ export function Header({
           items={[
             { label: "Board", href: "/board" },
             {
-              label: projectLabel(v.project, system),
-              href: pkey === null ? undefined : `/projects/${encodeURIComponent(pkey)}`,
+              label: v.project,
+              href: pkey === null ? undefined : projectHref(pkey),
             },
             { label: v.id },
           ]}
