@@ -199,6 +199,38 @@ test("F2: reload on an item, then Back restores the board's window scroll once i
   await expect.poll(b.pos).toBe(120);
 });
 
+test("F1: Back to /system restores its window scroll when its data lands after the first frame (R4.2)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "mobile /system scrolls the window");
+  await page.setViewportSize({ width: 390, height: 844 });
+  fake.setSystem(systemHealthy);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/system");
+  await expect(page.getByRole("region", { name: "Daemon", exact: true })).toBeVisible();
+  await page.evaluate(() => scrollTo({ top: 300, behavior: "instant" }));
+  await expect.poll(() => scrollY(page)).toBe(300);
+  // Two frames, so the router has seen the scroll event before leaving.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(0)))),
+  );
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Board", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/board/);
+  await page.route("**/api/system", async (r) => {
+    await new Promise((d) => setTimeout(d, 800));
+    await r.continue();
+  });
+  await page.goBack();
+  await expect(page).toHaveURL(/\/system$/);
+  await expect(page.getByRole("region", { name: "Daemon", exact: true })).toBeVisible();
+  await expect.poll(() => scrollY(page)).toBe(300);
+});
+
 test("F2 mobile: the status column is in the URL; Back restores it, Show more and window scroll", async ({
   fake,
   page,

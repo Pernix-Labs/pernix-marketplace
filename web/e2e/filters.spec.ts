@@ -311,7 +311,7 @@ test("legacy filters apply only to a bare /board with nothing stored, then are r
   await expect.poll(legacy).toBeNull();
 });
 
-test("a legacy migration that lands after leaving /board writes nothing onto the new page", async ({
+test("a legacy migration that lands after leaving /board writes nothing onto the new page and keeps the filters as the last board query (R3.6)", async ({
   fake,
   page,
 }) => {
@@ -348,7 +348,14 @@ test("a legacy migration that lands after leaving /board writes nothing onto the
     await new Promise((r) => setTimeout(r));
   }, chunk);
   await expect(page).toHaveURL(/\/needs-you$/);
-  expect(await page.evaluate(() => localStorage.getItem("pernix.board.query"))).toBe("");
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("pernix.board.query")))
+    .toBe("project=k-alpha");
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Board", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/board\?project=k-alpha$/);
 });
 
 test("/ focuses search on desktop", async ({ fake, page }) => {

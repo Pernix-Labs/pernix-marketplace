@@ -14,7 +14,7 @@ test("no route renders placeholder text; root pages start as their skeleton (R1.
     ["/projects", "Project"],
     ["/projects/orca-1", "Project"],
     ["/project", "Project"],
-    ["/system", "System status"],
+    ["/system", "System"],
     ["/settings", "Settings"],
   ]) {
     const m = match(path);

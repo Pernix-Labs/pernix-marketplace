@@ -130,8 +130,9 @@ export function BoardPage() {
     const rows = system.projects ?? [];
     void import("./legacy").then(({ migrate, forgetLegacy }) => {
       const m = migrate(rows);
-      // Lazy: the user may have left /board, and set would write the board query onto that page.
+      // Lazy: the user may have left /board, so only store it there, as the next board's query.
       if (m && location.pathname === "/board") set(m);
+      else if (m) remember(m);
       forgetLegacy();
     });
   }, [system]);

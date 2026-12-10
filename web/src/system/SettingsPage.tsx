@@ -11,6 +11,7 @@ import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { AutoApproveDefault, AutoMergeDefault } from "./AutoMergeDefault";
 import { Limit } from "./Limit";
+import { ago } from "./model";
 import { type Got, usePoll } from "./poll";
 
 export function SettingsPage() {
@@ -39,13 +40,15 @@ export function SettingsPage() {
           tone="error"
           role="alert"
           size={mobile ? "mobile" : "desktop"}
-          title="Can't load the settings"
+          title={got ? "Can't refresh the settings" : "Can't load the settings"}
           action={
             <Button size={mobile ? "touch" : "sm"} onClick={retry}>
               Retry
             </Button>
           }
-        />
+        >
+          {got && `Showing the check from ${ago(got.at, now)}.`}
+        </Banner>
       )}
       {/* The Limit card shows the hint itself; show it once. */}
       {!writable && !inProgress && <p class="px-sys__hint">{RECONNECT}</p>}

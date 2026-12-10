@@ -481,7 +481,7 @@ describe("view state (C1)", () => {
     }
   });
 
-  test("the scroll restore stops once it reaches the clamped bottom, so it never pulls back a later scroll (R4.2)", async () => {
+  test("late data: a restore at the clamped bottom keeps retrying, so the grown page reaches the saved scroll (R4.2)", async () => {
     const w = await windowed("/board", { px: true });
     w.r.navigate(`/items/${ID}`);
     const board = w.h.replaceState.mock.calls[0][0];
@@ -495,10 +495,17 @@ describe("view state (C1)", () => {
     expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
     vi.stubGlobal("scrollY", 200);
     w.frames[1]();
-    expect(w.frames).toHaveLength(2);
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
+    expect(w.frames).toHaveLength(3);
+    w.root.scrollHeight = 10000;
+    w.frames[2]();
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
+    vi.stubGlobal("scrollY", 640);
+    w.frames[3]();
+    expect(w.frames).toHaveLength(4);
   });
 
-  test("a page shorter than the viewport restores to the top and stops", async () => {
+  test("a page shorter than the viewport restores to the top, retries until the 5 s deadline, then stops", async () => {
     const w = await windowed("/board", { px: true });
     w.r.navigate(`/items/${ID}`);
     const board = w.h.replaceState.mock.calls[0][0];
@@ -507,10 +514,15 @@ describe("view state (C1)", () => {
     w.pop();
     w.root.scrollHeight = 500;
     vi.stubGlobal("scrollY", 0);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1000);
     w.effects("/board");
     w.frames[0]();
     expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
-    expect(w.frames).toHaveLength(1);
+    expect(w.frames).toHaveLength(2);
+    now.mockReturnValue(6001);
+    w.frames[1]();
+    expect(w.frames).toHaveLength(2);
+    now.mockRestore();
   });
 
   test("a push lands without saved views", async () => {

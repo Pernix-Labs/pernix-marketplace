@@ -178,13 +178,12 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
       restore = null;
       const gen = seq;
       const end = Date.now() + 5000;
-      // After the page's effects (R4.2); a loading page may be too short, so retry up to 5 s.
+      // After the page's effects (R4.2); late data can still grow the page, so retry the saved
+      // target until reached, user input or 5 s. Clamped each frame, so a shorter page does not jump.
       const go = () => {
         if (gen !== seq) return;
-        // Clamped: a page that got shorter than the saved scroll cannot reach it, so stop at its bottom.
-        const to = Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight));
-        scrollTo(x, to);
-        if (Math.abs(scrollX - x) + Math.abs(scrollY - to) > 1 && Date.now() < end)
+        scrollTo(x, Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight)));
+        if (Math.abs(scrollX - x) + Math.abs(scrollY - y) > 1 && Date.now() < end)
           requestAnimationFrame(go);
       };
       requestAnimationFrame(go);

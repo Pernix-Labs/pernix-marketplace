@@ -62,7 +62,7 @@ const project = lazyPage(
 const system = lazyPage(
   () => import("./system/SystemPage"),
   (m) => m.SystemPage,
-  { skeleton: "System status" },
+  { skeleton: "System" },
 );
 // Settings shares the System chunk: no new preload path on the entry.
 const settings = lazyPage(
