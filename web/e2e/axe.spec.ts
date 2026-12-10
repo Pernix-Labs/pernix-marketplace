@@ -74,7 +74,7 @@ for (const scheme of ["light", "dark"] as const) {
   test(`axe: Spec item Auto Merge menu open ${scheme}`, async ({ fake, page, isMobile }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, fake, `/items/${SPEC}`);
-    await page.getByRole("button", { name: "Use default (currently Off)" }).click();
+    await page.getByRole("button", { name: "Default (Off)" }).click();
     await expect(
       isMobile
         ? page.getByRole("dialog", { name: "Auto Merge" })
@@ -118,7 +118,7 @@ for (const scheme of ["light", "dark"] as const) {
     fake.setItem({ ...spec, autoApproveSetting: { own: null, default: true } });
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, fake, `/items/${SPEC}`);
-    await approveRow(page).getByRole("button", { name: "Use default (currently On)" }).click();
+    await approveRow(page).getByRole("button", { name: "Default (On)" }).click();
     await expect(
       isMobile
         ? page.getByRole("dialog", { name: "Auto Approve" })

@@ -3,8 +3,10 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { BoardPage } from "./board/BoardPage";
 import { FormRoute } from "./form/lazy";
 import { ItemRoute } from "./item/lazy";
+import { keyOf } from "./project/text";
 import { canon, match, navigate, setLeaveGuard } from "./router";
 import { type Params, routes } from "./routes";
+import { projectHref } from "./text/labels";
 
 const ID = "it_0123456789";
 const AT = "at_abcdef0123";
@@ -98,9 +100,22 @@ describe("match", () => {
     "/projects/a b",
     "/projects/a/b",
     `/projects/${"k".repeat(257)}`,
+    `/projects/${encodeURIComponent("é".repeat(128))}k`,
+    "/projects/a%zz",
   ])("%s -> not-found", (path) => {
     expect(match(path).route.key).toBe("not-found");
   });
+
+  // The daemon caps an Orca project id at 256 bytes (pernix-orca schema ID), so 128 "é" is a key.
+  test.each(["foo(1)", "a!b*'c", ".", "..", "a/b", "x.y", "é", "é".repeat(86), "é".repeat(128)])(
+    "projectHref(%j) matches /projects/:key and reads back",
+    (key) => {
+      const path = new URL(projectHref(key), "http://x/").pathname;
+      const m = match(path);
+      expect(m.route.key).toBe("project");
+      expect(keyOf(m.params.key)).toBe(key);
+    },
+  );
 
   test("new and edit match before :id", () => {
     const keys = routes.map((r) => r.key);
@@ -179,9 +194,12 @@ describe("navigate", () => {
   test("push saves the leaving entry's scroll, stamps px and the entry it came from, and scrolls to top", () => {
     const { h, scroll } = stub();
     navigate("/projects/a?t=rulings");
-    expect(h.replaceState).toHaveBeenCalledWith({ scroll: [0, 120], view: {} }, "");
+    expect(h.replaceState).toHaveBeenCalledWith(
+      { scroll: [0, 120], view: {}, key: expect.any(String) },
+      "",
+    );
     expect(h.pushState).toHaveBeenCalledWith(
-      { px: true, from: "/board?x=1", nav: "board" },
+      { px: true, from: "/board?x=1", nav: "board", key: expect.any(String) },
       "",
       "/projects/a?t=rulings",
     );
@@ -196,9 +214,33 @@ describe("navigate", () => {
     navigate("/system/", { replace: true });
     navigate("/", { replace: true });
     expect(h.replaceState.mock.calls).toEqual([
-      [undefined, "", "/system"],
-      [undefined, "", "/board"],
+      [{}, "", "/system"],
+      [{}, "", "/board"],
     ]);
+  });
+
+  test("leaving by push keeps the hash: the URL argument is omitted", () => {
+    const { h } = stub();
+    navigate("/system");
+    expect(h.replaceState.mock.calls[0]).toHaveLength(2);
+  });
+
+  test("navigating to the current URL replaces instead of pushing", () => {
+    const { h } = stub();
+    navigate("/board?x=1");
+    expect(h.pushState).not.toHaveBeenCalled();
+    expect(h.replaceState).toHaveBeenCalledWith({}, "", "/board?x=1");
+  });
+
+  test("bare /board resolves to the stored query, so Board while on that board adds no entry (D6)", () => {
+    const { h } = stub();
+    vi.stubGlobal("localStorage", { getItem: () => "x=1" });
+    navigate("/board");
+    expect(h.pushState).not.toHaveBeenCalled();
+    expect(h.replaceState).toHaveBeenCalledWith({}, "", "/board?x=1");
+    vi.stubGlobal("localStorage", { getItem: () => "mine=1" });
+    navigate("/board");
+    expect(h.pushState).toHaveBeenCalledWith(expect.anything(), "", "/board?mine=1");
   });
 
   test("replace keeps the entry's from (C11)", () => {
@@ -268,6 +310,7 @@ test("popstate with a blocking guard pushes the current url back (DS8)", async (
 
 async function windowed(path: string, state: object | null) {
   let pop = () => {};
+  let scroll = () => {};
   const loc = { pathname: path, search: "", hash: "", href: `http://127.0.0.1:7878${path}` };
   const h = {
     state,
@@ -290,6 +333,7 @@ async function windowed(path: string, state: object | null) {
   vi.stubGlobal("document", { title: "", querySelector: () => ({ focus }) });
   vi.stubGlobal("addEventListener", (t: string, fn: () => void) => {
     if (t === "popstate") pop = fn;
+    if (t === "scroll") scroll = fn;
   });
   vi.resetModules();
   vi.doMock("preact/hooks", async (orig) => ({
@@ -300,7 +344,7 @@ async function windowed(path: string, state: object | null) {
   }));
   const r = await import("./router");
   const effects = (u: string) => r.useRouteEffects({ ...r.match(u.split("?")[0]), url: u });
-  return { r, loc, h, frames, focus, pop: () => pop(), effects };
+  return { r, loc, h, frames, focus, pop: () => pop(), scroll: () => scroll(), effects };
 }
 
 describe("view state (C1)", () => {
@@ -315,7 +359,12 @@ describe("view state (C1)", () => {
     expect(w.r.useRemembered("board", () => ({ left: 428, expanded: ["qa"] }))).toBeUndefined();
     w.r.navigate(`/items/${ID}`);
     expect(w.h.replaceState).toHaveBeenCalledWith(
-      { px: true, scroll: [0, 640], view: { board: { left: 428, expanded: ["qa"] } } },
+      {
+        px: true,
+        scroll: [0, 640],
+        view: { board: { left: 428, expanded: ["qa"] } },
+        key: expect.any(String),
+      },
       "",
     );
     const left = w.h.replaceState.mock.calls[0][0];
@@ -332,6 +381,64 @@ describe("view state (C1)", () => {
     expect(scrollTo).toHaveBeenCalledWith(0, 640);
     w.effects("/board?mine=1");
     expect(w.frames).toHaveLength(1);
+  });
+
+  test("leaving by popstate saves the leaving entry, so Back after Forward restores the newer scroll and view (R4.1)", async () => {
+    const w = await windowed("/board", { px: true });
+    let left = 428;
+    w.r.useRemembered("board", () => ({ left }));
+    w.r.navigate(`/items/${ID}`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    const item = w.h.state;
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    left = 900;
+    vi.stubGlobal("scrollY", 1200);
+    w.scroll();
+    vi.stubGlobal("scrollY", 0);
+    w.loc.pathname = `/items/${ID}`;
+    w.h.state = item;
+    w.pop();
+    vi.stubGlobal("scrollY", 0);
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    expect(w.r.useRemembered("board", () => null)).toEqual({ left: 900 });
+    w.effects("/board");
+    w.frames.at(-1)?.();
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 1200);
+  });
+
+  test("a replace to another path drops the entry's saved scroll and view (R4.2)", async () => {
+    const w = await windowed("/board", { px: true });
+    w.r.useRemembered("board", () => ({ left: 428 }));
+    w.r.navigate(`/items/${ID}`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    w.r.navigate("/needs-you", { replace: true });
+    expect(w.h.state).not.toHaveProperty("scroll");
+    expect(w.h.state).not.toHaveProperty("view");
+  });
+
+  test("the scroll restore retries each frame while the page is too short, then stops (R4.2)", async () => {
+    const w = await windowed("/board", { px: true });
+    w.r.navigate(`/items/${ID}`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    vi.stubGlobal("scrollY", 0);
+    w.effects("/board");
+    w.frames[0]();
+    w.frames[1]();
+    expect(w.frames).toHaveLength(3);
+    vi.stubGlobal("scrollY", 640);
+    w.frames[2]();
+    expect(w.frames).toHaveLength(3);
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
   });
 
   test("a push lands without saved views", async () => {
@@ -367,7 +474,7 @@ describe("origin nav and Back (C1)", () => {
     const w = await windowed("/needs-you", null);
     w.r.navigate(`/items/${ID}`);
     expect(w.h.pushState).toHaveBeenLastCalledWith(
-      { px: true, from: "/needs-you", nav: "needs-you" },
+      { px: true, from: "/needs-you", nav: "needs-you", key: expect.any(String) },
       "",
       `/items/${ID}`,
     );
@@ -390,7 +497,7 @@ describe("origin nav and Back (C1)", () => {
     w.r.goBack("/board?project=orca-1");
     expect(back).not.toHaveBeenCalled();
     expect(w.h.pushState).toHaveBeenCalledWith(
-      { px: true, from: `/items/${ID}`, nav: null },
+      { px: true, from: `/items/${ID}`, nav: null, key: expect.any(String) },
       "",
       "/board?project=orca-1",
     );

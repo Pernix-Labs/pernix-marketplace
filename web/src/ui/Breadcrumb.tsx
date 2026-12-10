@@ -10,11 +10,11 @@ export function Breadcrumb({ items }: { items: Crumb[] }) {
     <nav class="px-crumbs" aria-label="Breadcrumb">
       {items.map((c, i) =>
         i === last ? (
-          <span key={c.label} class="px-crumbs__current" aria-current="page">
+          <span key={i} class="px-crumbs__current" aria-current="page">
             {c.label}
           </span>
         ) : (
-          <span key={c.label} class="px-crumbs__step">
+          <span key={i} class="px-crumbs__step">
             {c.href === undefined ? c.label : <Link href={c.href}>{c.label}</Link>}
             <Icon name="chevron-right" />
           </span>

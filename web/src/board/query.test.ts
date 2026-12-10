@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { EMPTY, type Filters } from "./filters";
-import { decode, encode, lastQuery, migrate, remember } from "./query";
+import { decode, encode, forgetLegacy, lastQuery, migrate, remember } from "./query";
 
 const full: Filters = {
   projects: ["orca-1", "a/b c"],
@@ -73,11 +73,12 @@ const rows = [
   { key: "orca-3", name: "twin" },
 ];
 
-test("migrate maps legacy project names to keys once, then removes the legacy value", () => {
+test("migrate maps legacy project names to keys and keeps the value until forgetLegacy", () => {
   const m = memory({ "pernix.board.filters": legacy(["pernix-e2e-sandbox"]) });
   vi.stubGlobal("localStorage", m);
   expect(migrate(rows)).toBe("project=orca-1&repo=r1&type=spec");
-  expect(m.data["pernix.board.filters"]).toBeUndefined();
+  expect(m.data["pernix.board.filters"]).toBeDefined();
+  forgetLegacy();
   expect(migrate(rows)).toBeNull();
 });
 
@@ -86,11 +87,10 @@ test("migrate drops a name with no match or two matches", () => {
   expect(migrate(rows)).toBe("repo=r1&type=spec");
 });
 
-test("migrate of a corrupt legacy value removes it and yields null", () => {
+test("migrate of a corrupt legacy value yields null", () => {
   for (const raw of ["{", '{"v":2}', '{"v":1,"projects":"p"}', "null"]) {
     const m = memory({ "pernix.board.filters": raw });
     vi.stubGlobal("localStorage", m);
     expect(migrate(rows)).toBeNull();
-    expect(m.data["pernix.board.filters"]).toBeUndefined();
   }
 });

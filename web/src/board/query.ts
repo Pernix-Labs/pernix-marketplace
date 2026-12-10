@@ -50,12 +50,11 @@ export function remember(search: string): void {
 const strings = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string");
 
-/** R3.6: the legacy v1 filters as a query, project names mapped to keys (no or two matches drop); read once. */
+/** R3.6: the legacy v1 filters as a query, project names mapped to keys (no or two matches drop). */
 export function migrate(rows: ProjectRow[]): string | null {
   try {
     const raw = localStorage.getItem(LEGACY);
     if (raw === null) return null;
-    localStorage.removeItem(LEGACY);
     const o = JSON.parse(raw);
     const { projects: names, repos, mine, types, flags, text } = o ?? {};
     if (o?.v !== 1 || ![names, repos, types, flags].every(strings)) return null;
@@ -70,4 +69,10 @@ export function migrate(rows: ProjectRow[]): string | null {
   } catch {
     return null;
   }
+}
+
+export function forgetLegacy(): void {
+  try {
+    localStorage.removeItem(LEGACY);
+  } catch {}
 }
