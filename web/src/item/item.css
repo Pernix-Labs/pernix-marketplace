@@ -94,11 +94,14 @@
 .px-kv__val--mono {
   font: var(--type-mono-12);
 }
-/* An Approvals trigger ("Use default (currently On)") wraps at 320 px instead of widening the page. */
+/* An Approvals trigger keeps the button's height: one line, cut with an ellipsis; its title has the full value. */
 .px-kv__val .px-btn {
   max-width: 100%;
-  white-space: normal;
-  text-align: start;
+}
+.px-kv__btn {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .px-hist,
