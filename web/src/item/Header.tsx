@@ -23,6 +23,7 @@ import {
   docLabel,
   flagLabel,
   gateLabel,
+  projectKey,
   projectLabel,
   statusLabel,
   typeLabel,
@@ -403,6 +404,7 @@ export function Header({
   if (human.restore)
     actions.push(askButton("restore", "danger", "Restore sealed version", !writable));
 
+  const pkey = projectKey(v.project, system);
   return (
     <div class="px-ihead">
       {!mobile && (
@@ -411,7 +413,7 @@ export function Header({
             { label: "Board", href: "/board" },
             {
               label: projectLabel(v.project, system),
-              href: `/project?p=${encodeURIComponent(v.project)}`,
+              href: pkey === null ? undefined : `/project?p=${encodeURIComponent(pkey)}`,
             },
             { label: v.id },
           ]}

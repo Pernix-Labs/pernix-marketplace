@@ -15,7 +15,7 @@ export function Breadcrumb({ items }: { items: Crumb[] }) {
           </span>
         ) : (
           <span key={c.label} class="px-crumbs__step">
-            <Link href={c.href ?? ""}>{c.label}</Link>
+            {c.href === undefined ? c.label : <Link href={c.href}>{c.label}</Link>}
             <Icon name="chevron-right" />
           </span>
         ),

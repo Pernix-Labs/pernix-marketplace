@@ -192,6 +192,16 @@ test("Breadcrumb links each step and ends on the current id", () => {
   expect(html.match(/<svg/g)).toHaveLength(2);
 });
 
+test("Breadcrumb step without href is plain text, not a link", () => {
+  const html = renderToString(
+    <Breadcrumb
+      items={[{ label: "Board", href: "/board" }, { label: "twin" }, { label: "it_1" }]}
+    />,
+  );
+  expect(html).toContain('<span class="px-crumbs__step">twin<svg');
+  expect(html.match(/<a /g)).toHaveLength(1);
+});
+
 test("Checkbox wraps a native input with its label", () => {
   const html = renderToString(<Checkbox label="Code Review" checked onChange={noop} />);
   expect(html).toMatch(/<label class="px-check"><input type="checkbox" class="px-sr-only" checked/);

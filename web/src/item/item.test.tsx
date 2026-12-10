@@ -8,6 +8,7 @@ import {
   dagCapped,
   item,
   movesFor,
+  system,
   tamperedItem,
 } from "../../e2e/fake/fixtures";
 import type { Flag, HistoryView, ItemView, Op, PrState } from "../api";
@@ -264,11 +265,27 @@ describe("header actions per status", () => {
       />,
     );
     expect(s).toContain('<h1 class="px-ihead__h1" tabindex="-1">Watch command</h1>');
-    expect(s).toContain('href="/project?p=pernix"');
+    expect(s).not.toContain("/project?p="); // F1: no project rows, no key, no project link
     expect(s).toContain("Move to…");
     expect(s).toContain(">Edit<");
     for (const no of ["Start", "Approve merge", "Review", "Open PR", "Restore"])
       expect(s).not.toContain(`>${no}<`);
+  });
+  test("F1: the project crumb links by the Orca key of the item's project name", () => {
+    const crumb = (projects: { key: string; name: string }[]) =>
+      html(
+        <Header
+          view={v({ project: "sandbox" })}
+          mobile={false}
+          canMove
+          system={{ ...system, projects }}
+          now={0}
+          set={() => {}}
+          fresh={async () => null}
+        />,
+      );
+    expect(crumb([{ key: "orca-1", name: "sandbox" }])).toContain('href="/project?p=orca-1"');
+    expect(crumb([{ key: "sandbox", name: "other" }])).not.toContain("/project?p=");
   });
   test("Draft: Move to Planned from targetsOf(view) when planned is allowed", () => {
     const draft = (moves: ItemView["moves"]) =>
