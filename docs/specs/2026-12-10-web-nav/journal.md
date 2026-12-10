@@ -40,3 +40,46 @@ run: run_d75bdb53032a
 - 2026-12-10T07:43:57Z note — coord 3 impl 103b90f4 on avataraps/spec-3, verify dispatched in spec-3
 - 2026-12-10T07:45:04Z gate — gate_b6e1e81b2239 review-comments: #126 conflicts with main (#125); merge origin/main, crumb label use name; rework worker
 - 2026-12-10T07:52:08Z note — P1 rework: merge origin/main dc1c9d94 (resolved check-size.mjs, check-size.test.mjs), crumb label fix bf48c6cf; full e2e 1446 passed 0 failed
+- 2026-12-10T07:52:33Z verdict — coord 3 APPROVE
+- 2026-12-10T07:52:38Z note — coord 3 approved (nit: nav.spec.ts:194 title); coord 4 dispatched on spec-4 based on avataraps/spec-3
+- 2026-12-10T07:56:29Z note — coord 4: OK entry 42699->42852 (+153) and caps to measured (TR1)
+- 2026-12-10T08:05:51Z worker_done — coord 4, sha 3b6ac779, branch avataraps/spec-4 worktree spec-4 (on P3); run FULL e2e incl axe; entry 42699->42852 approved by C
+- 2026-12-10T08:05:51Z verify-minted — coord 4 round 1, task task_1984d6b6bc29
+- 2026-12-10T08:05:58Z note — coord 4 impl 3b6ac779 on avataraps/spec-4, verify dispatched in spec-4
+- 2026-12-10T08:10:07Z verdict — coord 4 APPROVE
+- 2026-12-10T08:10:13Z note — coord 4 approved (nits: inline flex in Header/FormPage crumbs; mobile Back fallback /board until board loads, /items/new mobile always /board); coord 5 dispatched on spec-5 based on avataraps/spec-4
+- 2026-12-10T08:16:49Z note — coord 5: OK routes.spec title strings; mobile had no account menu (R6.3/RL6 gap) -> add mobile account menu in MobileHeader reusing AvatarMenu; update form/text.ts wording
+- 2026-12-10T08:21:33Z worker_done — coord 5, sha 3961b570, branch avataraps/spec-5 worktree spec-5 (on P4); C approved extra files: routes.spec.ts title, MobileHeader.tsx mobile account menu with Settings (RL6), form/text.ts; run FULL e2e incl axe
+- 2026-12-10T08:21:33Z verify-minted — coord 5 round 1, task task_cc4a162ee843
+- 2026-12-10T08:21:40Z note — coord 5 impl 3961b570 on avataraps/spec-5, verify dispatched in spec-5
+- 2026-12-10T08:25:48Z rework-minted — coord 5 round 1, task task_461eb557b4f5
+- 2026-12-10T08:25:55Z note — coord 5 rework 1 dispatched in spec-5 (skeleton card gate)
+- 2026-12-10T08:30:35Z worker_done — coord 5, sha 9fb74e4b, rework 1 of 3961b570 on avataraps/spec-5 worktree spec-5; check the skeleton fix; run FULL e2e incl axe
+- 2026-12-10T08:30:35Z verify-minted — coord 5 round 2, task task_15ebf3c43c12
+- 2026-12-10T08:30:42Z note — coord 5 rework 9fb74e4b, verify round 2 dispatched
+- 2026-12-10T08:35:14Z rework-minted — coord 5 round 2, task task_bb889c3a9844
+- 2026-12-10T08:35:22Z note — coord 5 reject 2 (check-size.test.mjs pins stale), rework 2 dispatched in spec-5; flake seen: desktop filters.spec.ts:109 (P3), passed 3/3 on rerun
+- 2026-12-10T08:35:33Z gate — ask gate_bf4cfc15cef2 on task_aa6af308d5c9 (status completed): PR #126 verdict after rework
+- 2026-12-10T08:36:03Z worker_done — coord 5, sha efbae0cc, rework 2 on avataraps/spec-5 worktree spec-5: test pins only; run ALL gates incl vitest web/scripts and FULL e2e incl axe
+- 2026-12-10T08:36:03Z verify-minted — coord 5 round 3, task task_b791be79e49f
+- 2026-12-10T08:36:34Z note — PR #126 merged 9703c90d (foreman). coord 5 rework 2 efbae0cc verify round 3 dispatched. P2 main-merge worker dispatched in spec-2
+- 2026-12-10T08:42:44Z verdict — coord 5 APPROVE
+- 2026-12-10T08:42:50Z note — coord 5 approved (efbae0cc); coord 6 dispatched on spec-6 based on avataraps/spec-5
+- 2026-12-10T08:43:56Z note — P2 merged with main eb3b1ed6, PR #127 opened
+- 2026-12-10T08:47:10Z worker_done — coord 6, sha 9bd1017c, branch avataraps/spec-6 worktree spec-6 (on P5); impl ran only a subset of e2e: run FULL e2e incl axe
+- 2026-12-10T08:47:10Z verify-minted — coord 6 round 1, task task_13763a472a76
+- 2026-12-10T08:47:14Z note — coord 6 impl 9bd1017c, verify dispatched in spec-6
+- 2026-12-10T08:50:58Z rework-minted — coord 6 round 1, task task_609f5068d73d
+- 2026-12-10T08:51:01Z note — coord 6 reject 1 (stale threads-lazy.spec mobile tabs), rework dispatched in spec-6
+- 2026-12-10T08:54:47Z worker_done — coord 6, sha 7d45dd1b, rework 1 on avataraps/spec-6 worktree spec-6; run FULL e2e incl axe
+- 2026-12-10T08:54:48Z verify-minted — coord 6 round 2, task task_0cfa9bad248a
+- 2026-12-10T08:55:24Z note — PR #127 embed job fails: e2e-daemon/session.spec.ts walk() uses old Project nav; fix worker in spec-2. Later coords must also update web/e2e-daemon (P5 System title, P4 crumbs)
+- 2026-12-10T08:58:45Z note — P2 e2e-daemon fix b5f717ea pushed to #127 (embed suite 14 passed locally)
+- 2026-12-10T08:59:05Z verdict — coord 6 APPROVE
+- 2026-12-10T08:59:17Z note — coord 6 approved (7d45dd1b). coord 7 dispatched ctx_544cb220ee18 on spec-7 based on avataraps/spec-6, told to merge origin/main (#125) first and update e2e-daemon
+- 2026-12-10T09:04:01Z note — coord 7: main merged 98d054b8; OK entry 42917->42918 (measured, hash churn)
+- 2026-12-10T09:17:39Z worker_done — coord 7, sha 40a4906a, branch avataraps/spec-7 worktree spec-7: main merge 98d054b8 (incl #125, #126, e2e-daemon updates) + task 7 40a4906a; review both; run FULL e2e incl axe and e2e-daemon if possible
+- 2026-12-10T09:17:39Z verify-minted — coord 7 round 1, task task_504a411ad108
+- 2026-12-10T09:17:43Z note — coord 7 impl 40a4906a (merge 98d054b8), verify dispatched in spec-7
+- 2026-12-10T09:22:42Z verdict — coord 7 APPROVE
+- 2026-12-10T09:22:42Z note — coord 7 approved; all 7 coords approved. Remaining: PRs P2 (#127 open) .. P7 serially
