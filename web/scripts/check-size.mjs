@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 43059;
+export const ENTRY_BUDGET = 43024;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -113,24 +113,25 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-10-web-nav task 3 (P3 board query in the URL: new board/query.ts on the entry, router view restore, BoardPage URL filters; coordinator ruling msg_a79b6db145c1 O1): entry 41823 -> 42699, src/form/FormPage.tsx 26894 -> 26919, src/threads/Composer.tsx 7966 -> 7969, src/attach/AttachmentsCard.tsx 3456 -> 3459, src/project/ProjectPage.tsx 15990 -> 16000, src/assign/AssignTab.tsx 13442 -> 13443, /board 42152 -> 43030, /items/:id 67538 -> 68412, /items/:id/threads 73546 -> 74409, /items/:id/threads+compose 78406 -> 79270, /items/:id+stage 72472 -> 73347, /items/:id/docs 71120 -> 71998, /items/:id/reports 70398 -> 71272, /items/:id/attachments/:at 77793 -> 78671, /items/:id/attachments/:at+note 82858 -> 83734, /items/new 68712 -> 69618, /items/:id/edit 68712 -> 69618, /needs-you 48127 -> 49006, /projects 57808 -> 58699, /projects/:key 57808 -> 58699, /system 53060 -> 53939, /items/:id/assignments 71088 -> 71951.
  * docs/specs/2026-12-10-web-nav task 3 review fixes (router saves the entry left by popstate in keyed entries, bounded scroll-restore retry, bare /board resolves to the stored query, legacy migration gated; on the entry; caps at measured size): entry 42699 -> 42930, src/form/FormPage.tsx 26919 -> 26935, src/move/dialogs.tsx 4014 -> 4022, src/project/ProjectPage.tsx 16000 -> 16001, src/assign/AssignTab.tsx 13443 -> 13457, /board 43030 -> 43260, /items/:id 68412 -> 68642, /items/:id/threads 74409 -> 74631, /items/:id/threads+compose 79270 -> 79488, /items/:id+stage 73347 -> 73583, /items/:id/docs 71998 -> 72222, /items/:id/reports 71272 -> 71497, /items/:id/attachments/:at 78671 -> 78891, /items/:id/attachments/:at+note 83734 -> 83952, /items/new 69618 -> 69865, /items/:id/edit 69618 -> 69865, /needs-you 49006 -> 49233, /projects 58699 -> 58931, /projects/:key 58699 -> 58931, /system 53939 -> 54174, /items/:id/assignments 71951 -> 72198.
  * Merge of main (#127 P2 squash 3fc48a7b, with its review fixes) into docs/specs/2026-12-10-web-nav P3 (caps were the max of both sides; moved caps set to the measured merged build, no new code; values versus main): src/form/FormPage.tsx 26924 -> 26933, src/item/ItemPage.tsx 22713 -> 22725, src/move/MoveTo.tsx 6651 -> 6662, src/move/dialogs.tsx 4015 -> 4026, src/attach/AttachmentsCard.tsx 3456 -> 3456, src/item/stages.tsx 4942 -> 4948, src/item/approvals.tsx 3318 -> 3320, src/item/confirm.tsx 5027 -> 5031, src/project/ProjectPage.tsx 16000 -> 15998, src/assign/AssignTab.tsx 13453 -> 13451, /board 42285 -> 43387, /items/:id 67819 -> 68944, /items/new 68848 -> 69992, /items/:id/edit 68848 -> 69992, /items/:id/threads 73822 -> 74938, /items/:id/threads+compose 78684 -> 79800, /items/:id+stage 72756 -> 73892, /items/:id/docs 71397 -> 72530, /items/:id/reports 70677 -> 71802, /items/:id/attachments/:at 78057 -> 79198, /items/:id/attachments/:at+note 83117 -> 84260, /needs-you 48259 -> 49360, /projects 57956 -> 59057, /projects/:key 57956 -> 59057, /system 53218 -> 54317, /items/:id/assignments 71362 -> 72498, entry 41956 -> 43059.
+ * docs/specs/2026-12-10-web-nav P3 #127 review comments (PARAM.key counts decoded bytes up to the daemon's 256-byte Orca id cap; keyOf moved from text/labels.ts on the entry to project/text.ts in the project chunk; caps at measured size): src/reports/ReportsTab.tsx 8310 -> 8316, src/project/ProjectPage.tsx 15998 -> 16012, /board 43387 -> 43354, /items/:id 68944 -> 68844, /items/new 69992 -> 69898, /items/:id/edit 69992 -> 69898, /items/:id/threads 74938 -> 74827, /items/:id/threads+compose 79800 -> 79685, /items/:id+stage 73892 -> 73778, /items/:id/docs 72530 -> 72435, /items/:id/reports 71802 -> 71733, /items/:id/attachments/:at 79198 -> 79111, /items/:id/attachments/:at+note 84260 -> 84169, /needs-you 49360 -> 49326, /projects 59057 -> 59036, /projects/:key 59057 -> 59036, /system 54317 -> 54265, /items/:id/assignments 72498 -> 72400, entry 43059 -> 43024.
  */
 export const ROUTE_CAPS = {
-  "/board": 43387,
-  "/items/:id": 68944,
-  "/items/new": 69992,
-  "/items/:id/edit": 69992,
-  "/items/:id/threads": 74938,
-  "/items/:id/threads+compose": 79800,
-  "/items/:id+stage": 73892,
-  "/items/:id/docs": 72530,
-  "/items/:id/reports": 71802,
-  "/items/:id/attachments/:at": 79198,
-  "/items/:id/attachments/:at+note": 84260,
-  "/needs-you": 49360,
-  "/projects": 59057,
-  "/projects/:key": 59057,
-  "/system": 54317,
-  "/items/:id/assignments": 72498,
+  "/board": 43354,
+  "/items/:id": 68844,
+  "/items/new": 69898,
+  "/items/:id/edit": 69898,
+  "/items/:id/threads": 74827,
+  "/items/:id/threads+compose": 79685,
+  "/items/:id+stage": 73778,
+  "/items/:id/docs": 72435,
+  "/items/:id/reports": 71733,
+  "/items/:id/attachments/:at": 79111,
+  "/items/:id/attachments/:at+note": 84169,
+  "/needs-you": 49326,
+  "/projects": 59036,
+  "/projects/:key": 59036,
+  "/system": 54265,
+  "/items/:id/assignments": 72400,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -183,7 +184,7 @@ export const CAPS = {
   "src/attach/AttachmentsCard.tsx": 3456,
   "src/attach/upload.tsx": 3221,
   "src/docs/DocsTab.tsx": 9331,
-  "src/reports/ReportsTab.tsx": 8310,
+  "src/reports/ReportsTab.tsx": 8316,
   "src/annotate/AnnotateView.tsx": 16776,
   "src/annotate/NoteEditor.tsx": 7644,
   "src/item/stages.tsx": 4948,
@@ -193,7 +194,7 @@ export const CAPS = {
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 3645,
   "src/needs/NeedsPage.tsx": 6311,
-  "src/project/ProjectPage.tsx": 15998,
+  "src/project/ProjectPage.tsx": 16012,
   "src/project/CharterEditor.tsx": 7336,
   "src/project/dialogs.tsx": 3528,
   "src/project/History.tsx": 901,

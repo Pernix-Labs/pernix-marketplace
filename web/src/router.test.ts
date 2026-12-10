@@ -3,9 +3,10 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { BoardPage } from "./board/BoardPage";
 import { FormRoute } from "./form/lazy";
 import { ItemRoute } from "./item/lazy";
+import { keyOf } from "./project/text";
 import { canon, match, navigate, setLeaveGuard } from "./router";
 import { type Params, routes } from "./routes";
-import { keyOf, projectHref } from "./text/labels";
+import { projectHref } from "./text/labels";
 
 const ID = "it_0123456789";
 const AT = "at_abcdef0123";
@@ -99,11 +100,14 @@ describe("match", () => {
     "/projects/a b",
     "/projects/a/b",
     `/projects/${"k".repeat(257)}`,
+    `/projects/${encodeURIComponent("é".repeat(128))}k`,
+    "/projects/a%zz",
   ])("%s -> not-found", (path) => {
     expect(match(path).route.key).toBe("not-found");
   });
 
-  test.each(["foo(1)", "a!b*'c", ".", "..", "a/b", "x.y", "é"])(
+  // The daemon caps an Orca project id at 256 bytes (pernix-orca schema ID), so 128 "é" is a key.
+  test.each(["foo(1)", "a!b*'c", ".", "..", "a/b", "x.y", "é", "é".repeat(86), "é".repeat(128)])(
     "projectHref(%j) matches /projects/:key and reads back",
     (key) => {
       const path = new URL(projectHref(key), "http://x/").pathname;

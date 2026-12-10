@@ -3,6 +3,16 @@ import type { Fail } from "../client/http";
 import { ruleText } from "../text/rules";
 import { hhmm } from "../time";
 
+/** The Orca key a `/projects/:key` segment names, or null when it does not decode. */
+export function keyOf(seg: string): string | null {
+  try {
+    const k = decodeURIComponent(seg);
+    return k === "%2E" ? "." : k === "%2E%2E" ? ".." : k;
+  } catch {
+    return null;
+  }
+}
+
 export const TABS = [
   ["charter", "Charter"],
   ["rulings", "Rulings"],

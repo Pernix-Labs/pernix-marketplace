@@ -8,7 +8,7 @@ import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { Link, navigate, setLeaveGuard, useRoute } from "../router";
 import type { Params } from "../routes";
 import { plural, projectOf, syncWord } from "../system/model";
-import { keyOf, projectHref, projectLabel, statusLabel } from "../text/labels";
+import { projectHref, projectLabel, statusLabel } from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { useNow } from "../time";
 import { Banner } from "../ui/Banner";
@@ -29,6 +29,7 @@ import { Rulings } from "./Rulings";
 import {
   dayTime,
   eventText,
+  keyOf,
   NO_REPO,
   RENAME_LIMIT,
   type Refusal,

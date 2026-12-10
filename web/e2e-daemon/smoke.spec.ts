@@ -29,6 +29,17 @@ test("deep links render after reload", async ({ page }) => {
   await expect(page.locator(".px-conn--connected")).toBeVisible();
 });
 
+test("board query survives reload, and bare /board restores it (web-nav R3)", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/board?mine=1");
+  await page.reload();
+  await expect(page).toHaveURL(`${ui()}/board?mine=1`);
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await page.goto("/needs-you");
+  await page.goto("/board");
+  await expect(page).toHaveURL(`${ui()}/board?mine=1`);
+});
+
 test("unknown route shows the client not-found page", async ({ page }) => {
   await signIn(page);
   await page.goto("/no-such-page");
