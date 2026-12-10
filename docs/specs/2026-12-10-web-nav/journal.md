@@ -9,3 +9,4 @@ run: run_d75bdb53032a
 - 2026-12-10T06:14:37Z gate — ask gate_940f40aa1e06 on task_edcb60abb8d8 (status completed): approve requirements.md
 - 2026-12-10T06:15:20Z gate — requirements.md approve (foreman, with rulings Q1 IA O2 no global switcher; Q2 Settings only in avatar menu, nav Board/Needs you/Projects/System)
 - 2026-12-10T06:15:36Z note — architect A now terminal term_ffee41a9-6c34-48d6-8ee0-5b117b1332aa (old one closed on dispose); requirements ruling revision task_9b65ccf98d60 dispatch ctx_3346cb2b5445
+- 2026-12-10T06:16:06Z note — requirements.md approved, flipped
