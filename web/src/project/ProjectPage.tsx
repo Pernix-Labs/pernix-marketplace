@@ -147,7 +147,7 @@ export function ProjectPage({ params }: { params: Params }) {
   useNow(); // re-renders every minute: Project has no poll (F5)
   const now = Date.now();
   const entries = board?.entries ?? [];
-  // R2.3: items, repos, filters and project data carry the stored name; `key` is the Orca id, for `?p=` only.
+  // R2.3: items, repos, filters and project data carry the stored name; `key` is the Orca id, for URLs only.
   const name = p?.name ?? "";
   const pd = useProject(name);
   useEffect(() => {
