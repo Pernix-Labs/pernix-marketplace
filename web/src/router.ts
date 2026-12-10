@@ -57,7 +57,8 @@ export function navigate(to: string, opts: { replace?: boolean; force?: boolean 
   if (!opts.force && guard && !guard(to)) return;
   const u = new URL(to, location.href);
   const next = canon(u.pathname) + u.search;
-  if (opts.replace) history.replaceState({ ...history.state, px: true }, "", next + u.hash);
+  // A replace keeps the entry's px: a deep-loaded entry stays deep-loaded, so Back falls back (R5.6).
+  if (opts.replace) history.replaceState(history.state, "", next + u.hash);
   else {
     const view = Object.fromEntries([...views].map(([k, get]) => [k, get()]));
     history.replaceState({ ...history.state, scroll: [scrollX, scrollY], view }, "");

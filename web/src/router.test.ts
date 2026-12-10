@@ -196,8 +196,8 @@ describe("navigate", () => {
     navigate("/system/", { replace: true });
     navigate("/", { replace: true });
     expect(h.replaceState.mock.calls).toEqual([
-      [{ px: true }, "", "/system"],
-      [{ px: true }, "", "/board"],
+      [undefined, "", "/system"],
+      [undefined, "", "/board"],
     ]);
   });
 
@@ -394,5 +394,15 @@ describe("origin nav and Back (C1)", () => {
       "",
       "/board?project=orca-1",
     );
+  });
+
+  test("a replace on a deep-loaded entry keeps it deep-loaded, so Back still falls back (R5.6)", async () => {
+    const w = await windowed("/items/new", null);
+    w.r.navigate(`/items/${ID}`, { replace: true });
+    const back = vi.fn();
+    Object.assign(w.h, { back });
+    w.r.goBack("/board?project=orca-1");
+    expect(back).not.toHaveBeenCalled();
+    expect(w.h.pushState).toHaveBeenLastCalledWith(expect.anything(), "", "/board?project=orca-1");
   });
 });
