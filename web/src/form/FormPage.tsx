@@ -283,7 +283,7 @@ function Form({
                 ? [
                     {
                       label: projectLabel(project, system),
-                      href: pkey === null ? undefined : `/project?p=${encodeURIComponent(pkey)}`,
+                      href: pkey === null ? undefined : `/projects/${encodeURIComponent(pkey)}`,
                     },
                   ]
                 : []),

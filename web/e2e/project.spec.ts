@@ -57,7 +57,7 @@ const sys = {
 const n = (k: string) => b.entries.filter((e) => e.project === named(k)).length;
 const ALPHA = n("alpha");
 
-async function open(page: Page, fake: Fake, path = "/project", s: SystemStatus = sys) {
+async function open(page: Page, fake: Fake, path = "/projects/alpha", s: SystemStatus = sys) {
   fake.setBoard(b);
   fake.setSystem(s);
   await page.clock.setFixedTime(SYS_NOW);
@@ -71,7 +71,7 @@ const title = (page: Page) => page.getByRole("heading", { level: 1 });
 const meta = (page: Page) => page.locator(".px-proj__meta").first();
 const picker = (page: Page) => page.getByRole("button", { name: "Project" });
 
-test("11 Normal: first project by name, header, Repos with sync state, Items by status", async ({
+test("11 Normal: project by key, header, Repos with sync state, Items by status", async ({
   fake,
   page,
 }) => {
@@ -105,7 +105,10 @@ test("11 Normal: first project by name, header, Repos with sync state, Items by 
   ]);
 });
 
-test("Switch project: replaces the URL, keeps board filters", async ({ fake, page }) => {
+test("Switch project: pushes the URL so Back returns, keeps board filters (F6)", async ({
+  fake,
+  page,
+}) => {
   await open(page, fake, "/board");
   const saved = JSON.stringify({
     v: 1,
@@ -117,16 +120,19 @@ test("Switch project: replaces the URL, keeps board filters", async ({ fake, pag
     text: "",
   });
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [FILTERS, saved]);
-  await page.goto("/project");
+  await page.goto("/projects/alpha");
   await expect(title(page)).toHaveText("Alpha Project");
   const depth = await page.evaluate(() => history.length);
   await picker(page).click();
   await page.getByRole("menuitemradio", { name: /Beta Project/ }).click();
-  await expect(page).toHaveURL(/\/project\?p=beta$/);
+  await expect(page).toHaveURL(/\/projects\/beta$/);
   await expect(title(page)).toHaveText("Beta Project");
   await expect(card(page, "Repos").locator("li")).toHaveText(["repo-b1Local commits only"]);
-  expect(await page.evaluate(() => history.length)).toBe(depth);
+  expect(await page.evaluate(() => history.length)).toBe(depth + 1);
   expect(await page.evaluate((k) => localStorage.getItem(k), FILTERS)).toBe(saved);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/projects\/alpha$/);
+  await expect(title(page)).toHaveText("Alpha Project");
 });
 
 test("Switch project with the charter editor open asks before discarding the draft (F4)", async ({
@@ -147,18 +153,18 @@ test("Switch project with the charter editor open asks before discarding the dra
   let d = await pick();
   await d.getByRole("button", { name: "Cancel" }).click();
   await expect(d).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(`\\?p=${PROJECT_KEY}$`));
+  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_KEY}$`));
   await expect(draft).toHaveValue("Draft kept");
   d = await pick();
   await d.getByRole("button", { name: "Discard" }).click();
-  await expect(page).toHaveURL(/\/project\?p=alpha$/);
+  await expect(page).toHaveURL(/\/projects\/alpha$/);
   await expect(title(page)).toHaveText("Alpha Project");
   await expect(d).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Charter" })).toHaveCount(0);
-  expect(await page.evaluate(() => history.length)).toBe(depth);
+  expect(await page.evaluate(() => history.length)).toBe(depth + 1);
 });
 
-test("the Project nav link with the charter editor open asks before discarding the draft (P1)", async ({
+test("the Projects nav link with the charter editor open asks before discarding the draft (P1)", async ({
   fake,
   page,
 }) => {
@@ -167,18 +173,20 @@ test("the Project nav link with the charter editor open asks before discarding t
   await ch.getByRole("button", { name: "Edit charter" }).click();
   const draft = ch.getByRole("textbox", { name: "Charter" });
   await draft.fill("Draft kept");
-  const nav = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Project" });
+  const nav = page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Projects" });
   const d = page.getByRole("dialog", { name: "Discard your charter draft?" });
   await nav.click();
   await d.getByRole("button", { name: "Cancel" }).click();
   await expect(d).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(`\\?p=${PROJECT_KEY}$`));
+  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_KEY}$`));
   await expect(draft).toHaveValue("Draft kept");
   await nav.click();
   await d.getByRole("button", { name: "Discard" }).click();
   await expect(d).toHaveCount(0);
-  await expect(page).toHaveURL(/\/project$/);
-  await expect(title(page)).toHaveText("Alpha Project");
+  await expect(page).toHaveURL(/\/projects$/);
+  await expect(title(page)).toHaveText("Projects");
   await expect(page.getByRole("textbox", { name: "Charter" })).toHaveCount(0);
 });
 
@@ -204,32 +212,22 @@ test("offline, Discard in the switch confirm still works: the draft is local (P2
   await expect(d).not.toContainText("Reconnect to send.");
   // Keyboard: on mobile the "Reconnecting" toast covers the sheet footer (reported, out of scope here).
   await d.getByRole("button", { name: "Discard" }).press("Enter");
-  await expect(page).toHaveURL(/\/project\?p=alpha$/);
+  await expect(page).toHaveURL(/\/projects\/alpha$/);
   await expect(title(page)).toHaveText("Alpha Project");
   await expect(page.getByRole("textbox", { name: "Charter" })).toHaveCount(0);
   fake.down(false);
 });
 
-test("Open on the board filters the board to the project", async ({ fake, page, isMobile }) => {
-  await open(page, fake, "/project?p=alpha");
-  await page.getByRole("button", { name: "Open on the board" }).click();
-  await expect(page).toHaveURL(/\/board$/);
-  // Mobile shows one status column, so only desktop sees every alpha card.
-  if (!isMobile) await expect(page.locator(".px-card")).toHaveCount(ALPHA);
-  await expect(page.locator(".px-card").first()).toBeVisible();
-  const alpha = b.entries.filter((e) => e.project === "Alpha Project").map((e) => e.id);
-  for (const id of await page
-    .locator(".px-card")
-    .evaluateAll((cs) => cs.map((c) => c.getAttribute("data-id"))))
-    expect(alpha).toContain(id);
-  const f = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "{}"), FILTERS);
-  expect(f).toMatchObject({ projects: ["Alpha Project"], repos: [], mine: false, text: "" });
+// web-nav R7.4: the link carries the key; the board reads `?project=` from P3 on.
+test("Open on the board links to the board by project key", async ({ fake, page }) => {
+  await open(page, fake);
+  await page.getByRole("link", { name: "Open on the board" }).click();
+  await expect(page).toHaveURL(/\/board\?project=alpha$/);
 });
 
-test("key != name: items, repos, counts and Open on the board use the name", async ({
+test("key != name: items, repos and counts use the name, Open on the board the key", async ({
   fake,
   page,
-  isMobile,
 }) => {
   // gamma's items move to the fixture's name; one decoy item carries the key and must not count.
   const entries = b.entries.map((e) =>
@@ -246,7 +244,7 @@ test("key != name: items, repos, counts and Open on the board use the name", asy
     ],
     projects: [...sys.projects, projectRow],
   } satisfies SystemStatus;
-  await open(page, fake, `/project?p=${PROJECT_KEY}`, s);
+  await open(page, fake, SAMPLE, s);
   fake.setBoard({ ...b, entries });
   await page.reload();
   await expect(title(page)).toHaveText(projectRow.name);
@@ -257,17 +255,8 @@ test("key != name: items, repos, counts and Open on the board use the name", asy
     `${mine.length} items`,
   );
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Open on the board" }).click();
-  await expect(page).toHaveURL(/\/board$/);
-  if (!isMobile) await expect(page.locator(".px-card")).toHaveCount(mine.length);
-  await expect(page.locator(".px-card").first()).toBeVisible();
-  const ids = mine.map((e) => e.id);
-  for (const id of await page
-    .locator(".px-card")
-    .evaluateAll((cs) => cs.map((c) => c.getAttribute("data-id"))))
-    expect(ids).toContain(id);
-  const f = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "{}"), FILTERS);
-  expect(f).toMatchObject({ projects: [projectRow.name] });
+  await page.getByRole("link", { name: "Open on the board" }).click();
+  await expect(page).toHaveURL(new RegExp(`/board\\?project=${PROJECT_KEY}$`));
 });
 
 test("rename limit shown in help text", async ({ fake, page }) => {
@@ -281,7 +270,7 @@ test("11 Loading: skeleton cards, no spinner", async ({ fake, page }) => {
   fake.setSystem(sys);
   const release = fake.hold("/api/system");
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
-  await page.goto("/project");
+  await page.goto("/projects/alpha");
   await expect(page.locator(".px-proj__card .px-skel").first()).toBeVisible();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
   await expect(card(page, "Repos")).toHaveCount(0);
@@ -290,7 +279,7 @@ test("11 Loading: skeleton cards, no spinner", async ({ fake, page }) => {
 });
 
 test("no items: CL41 and zero counts", async ({ fake, page }) => {
-  await open(page, fake, "/project?p=delta");
+  await open(page, fake, "/projects/delta");
   await expect(title(page)).toHaveText("Delta Project");
   await expect(meta(page)).toHaveText("Orca project · 0 repos · 0 items");
   await expect(card(page, "Items by status")).toContainText("No items in this project yet.");
@@ -298,7 +287,7 @@ test("no items: CL41 and zero counts", async ({ fake, page }) => {
 });
 
 test("no projects: CL42", async ({ fake, page }) => {
-  await open(page, fake, "/project", { ...systemHealthy, projects: [] });
+  await open(page, fake, "/projects", { ...systemHealthy, projects: [] });
   await expect(page.getByRole("heading", { level: 2, name: "No Orca projects yet" })).toBeVisible();
   await expect(
     page.getByText("Projects you add in Orca show here with their repos and items."),
@@ -315,16 +304,13 @@ test("offline: readable, every write control disabled", async ({ fake, page, isM
   await expect(title(page)).toHaveText("Alpha Project");
   await expect(card(page, "Repos").locator("li")).toHaveCount(2);
   await expect(card(page, "Items by status").locator("li")).toHaveCount(7);
-  await expect(page.locator("main").getByRole("button")).toHaveText([
-    "Alpha Project",
-    "Open on the board",
-  ]);
+  await expect(page.locator("main").getByRole("button")).toHaveText(["Alpha Project"]);
   fake.down(false);
   await expect(page.locator(".px-conn--connected")).toBeVisible({ timeout: 15_000 });
   fake.setProject(projectRow.name, projectView({ rulings: [rulingView(1)] }));
   fake.setSystem(withSample);
   for (const t of isMobile ? ["charter", "rulings", "context"] : ["charter"]) {
-    await page.goto(`${SAMPLE}&t=${t}`);
+    await page.goto(`${SAMPLE}?t=${t}`);
     await expect(page.locator(".px-proj__row, .px-proj__charter").first()).toBeVisible();
     fake.down(true);
     await expect(page.locator(".px-conn--connected")).toHaveCount(0, { timeout: 15_000 });
@@ -339,13 +325,13 @@ test("Synced <age> follows the clock with no poll (F5)", async ({ fake, page }) 
   fake.setSystem(sys);
   await page.clock.install({ time: SYS_NOW });
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
-  await page.goto("/project");
+  await page.goto("/projects/alpha");
   await expect(card(page, "Repos").locator("li").first()).toHaveText("repo-a1Synced 40 s ago");
   await advance(page, fake, 60_000);
   await expect(card(page, "Repos").locator("li").first()).toHaveText("repo-a1Synced 1 min ago");
 });
 
-const SAMPLE = `/project?p=${PROJECT_KEY}`;
+const SAMPLE = `/projects/${PROJECT_KEY}`;
 const withSample = {
   ...sys,
   repos: [
@@ -363,7 +349,7 @@ const day = (ms: number) =>
 const FOREMAN = { agent: { handle: "fm-1", agent: "claude", model: "opus", foreman: true } };
 
 async function openSample(page: Page, fake: Fake, tab?: string) {
-  await open(page, fake, tab ? `${SAMPLE}&t=${tab}` : SAMPLE, withSample);
+  await open(page, fake, tab ? `${SAMPLE}?t=${tab}` : SAMPLE, withSample);
 }
 const tabs = (page: Page) => page.getByRole("navigation", { name: "Project data" });
 
@@ -406,7 +392,7 @@ test("project page reads by stored name; desktop columns; mobile tabs with count
   await tabs(page)
     .getByRole("link", { name: /Rulings/ })
     .click();
-  await expect(page).toHaveURL(new RegExp(`\\?p=${PROJECT_KEY}&t=rulings$`));
+  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_KEY}\\?t=rulings$`));
   await expect(card(page, "Standing rulings")).toBeVisible();
   await expect(card(page, "Charter")).toHaveCount(0);
   await tabs(page)
@@ -546,7 +532,7 @@ test("unreadable repos named", async ({ fake, page }) => {
 });
 
 test("name outside key shape: note, repos and items shown", async ({ fake, page }) => {
-  await open(page, fake, "/project?p=alpha");
+  await open(page, fake, "/projects/alpha");
   await expect(page.getByText("This project's name can't hold project data.")).toBeVisible();
   expect(fake.requests).toContain("GET /api/project?project=Alpha+Project");
   await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
@@ -714,7 +700,7 @@ test.describe("project writes", () => {
     await r.getByRole("button", { name: "Save" }).click();
     await expect(r.getByRole("alert")).toContainText("may not add a ruling.");
     await r.getByRole("button", { name: "Cancel" }).click();
-    if (isMobile) await page.goto(`${SAMPLE}&t=context`);
+    if (isMobile) await page.goto(`${SAMPLE}?t=context`);
     await page.getByRole("button", { name: "Add context" }).click();
     const c = dialog(page, "Add context");
     await c.getByRole("textbox", { name: "Path" }).fill("docs/a.md");

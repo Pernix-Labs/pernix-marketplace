@@ -38,7 +38,7 @@ async function open(page: Page, fake: Fake) {
   fake.setSystem(sys);
   await page.clock.setFixedTime(SYS_NOW);
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
-  await page.goto(`/project?p=${PROJECT_KEY}`);
+  await page.goto(`/projects/${PROJECT_KEY}`);
   await expect(page.locator(".px-conn--connected")).toBeVisible();
   await expect(card(page, "Charter").locator(".px-proj__meta").first()).toBeVisible();
 }

@@ -42,7 +42,7 @@ async function project(page: Page, fake: Fake, tab?: string) {
   fake.setBoard(boardOf(4));
   fake.setSystem(systemSample);
   await page.clock.setFixedTime(SYS_NOW);
-  await signIn(page, fake, `/project?p=${PROJECT_KEY}${tab ? `&t=${tab}` : ""}`);
+  await signIn(page, fake, `/projects/${PROJECT_KEY}${tab ? `?t=${tab}` : ""}`);
   await expect(page.locator(".px-conn--connected")).toBeVisible();
   await expect(page.locator(".px-proj__meta").first()).toBeVisible();
 }
@@ -128,7 +128,7 @@ const GESTURES: Gesture[] = [
   },
 ];
 
-test("/project fetches no editor, dialogs, confirm or history chunk until the gesture", async ({
+test("/projects/:key fetches no editor, dialogs, confirm or history chunk until the gesture", async ({
   fake,
   page,
   isMobile,

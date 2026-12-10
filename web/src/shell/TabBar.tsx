@@ -9,7 +9,7 @@ type Dest = { nav: NonNullable<Route["nav"]>; href: string; label: string; icon:
 export const DESTS: Dest[] = [
   { nav: "board", href: "/board", label: "Board", icon: "board" },
   { nav: "needs-you", href: "/needs-you", label: "Needs you", icon: "inbox" },
-  { nav: "project", href: "/project", label: "Project", icon: "folder" },
+  { nav: "projects", href: "/projects", label: "Projects", icon: "folder" },
   { nav: "system", href: "/system", label: "System", icon: "pulse" },
 ];
 

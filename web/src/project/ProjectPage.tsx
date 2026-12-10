@@ -1,19 +1,12 @@
 import "./project.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type {
-  ActorView,
-  ContextView,
-  ProjectCommand,
-  ProjectRow,
-  ProjectView,
-  RulingView,
-} from "../api";
-import { EMPTY, save } from "../board/filters";
+import type { ActorView, ContextView, ProjectCommand, ProjectView, RulingView } from "../api";
 import { STATUSES } from "../board/order";
 import { useLive } from "../live";
 import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { Link, navigate, setLeaveGuard, useRoute } from "../router";
+import type { Params } from "../routes";
 import { plural, projectOf, syncWord } from "../system/model";
 import { projectLabel, statusLabel } from "../text/labels";
 import { RECONNECT } from "../threads/title";
@@ -78,10 +71,18 @@ type Mods = {
   history?: typeof import("./History");
 };
 
+import { LegacyProject } from "./LegacyProject";
+import { ProjectsList } from "./ProjectsList";
+
 const targetOf = (c: ContextView) => c.path ?? c.link ?? "";
-// Bare `/project` shows the first project by name until P2 redirects it to `/projects`.
-const first = (ps: ProjectRow[]) =>
-  [...ps].sort((a, b) => a.name.localeCompare(b.name))[0]?.key ?? null;
+const hrefOf = (k: string) => `/projects/${encodeURIComponent(k)}`;
+const decode = (seg: string) => {
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return null;
+  }
+};
 
 function Note({ text, children }: { text: string; children?: ComponentChildren }) {
   return (
@@ -121,7 +122,7 @@ function DataState(p: {
 }
 
 /** DS11 + D8: live board and system for Repos and Items; `GET /api/project` for the project cards. */
-export function ProjectPage() {
+export function ProjectPage({ params }: { params: Params }) {
   const { board, system, writable } = useLive();
   const [open, setOpen] = useState<Open | null>(null);
   // F1: the editor is apart from `open`, so a dialog never unmounts it or its draft.
@@ -140,7 +141,8 @@ export function ProjectPage() {
   }, []);
   const projects = system?.projects ?? [];
   const q = new URLSearchParams(url.split("?")[1]);
-  const p = projectOf(projects, q.get("p") ?? first(projects));
+  const key = decode(params.key);
+  const p = projectOf(projects, key);
   const tab: TabKey = TABS.find(([k]) => k === q.get("t"))?.[0] ?? "charter";
   useNow(); // re-renders every minute: Project has no poll (F5)
   const now = Date.now();
@@ -148,6 +150,10 @@ export function ProjectPage() {
   // R2.3: items, repos, filters and project data carry the stored name; `key` is the Orca id, for `?p=` only.
   const name = p?.name ?? "";
   const pd = useProject(name);
+  useEffect(() => {
+    // R2.6. A microtask: the shell's route effect runs after this one on a URL change and sets the route title.
+    if (name) queueMicrotask(() => (document.title = `${name} · Pernix`));
+  }, [name, url]);
   const count = (n: string) => entries.filter((e) => e.project === n).length;
   const items = p ? entries.filter((e) => e.project === name) : [];
   const repos = p ? (system?.repos ?? []).filter((r) => r.project === name) : [];
@@ -189,9 +195,8 @@ export function ProjectPage() {
     if (!editing) return;
     setLeaveGuard((to) => {
       const u = new URL(to, location.href);
-      const stay =
-        u.pathname === "/project" &&
-        projectOf(rows.current, u.searchParams.get("p") ?? first(rows.current))?.key === editing;
+      const seg = u.pathname.match(/^\/projects\/([^/]+)$/)?.[1];
+      const stay = !!seg && projectOf(rows.current, decode(seg))?.key === editing;
       if (!stay) go({ kind: "switch", to });
       return stay;
     });
@@ -226,26 +231,20 @@ export function ProjectPage() {
     return (
       <div class="px-proj">
         {head}
-        {projects.length ? (
-          <EmptyState
-            title="Project not found"
-            size={mobile ? "mobile" : "page"}
-            action={
-              <Link
-                href="/project"
-                class={`px-btn px-btn--secondary px-btn--${mobile ? "touch" : "md"}`}
-              >
-                Go to projects
-              </Link>
-            }
-          >
-            There is no Orca project {q.get("p")}.
-          </EmptyState>
-        ) : (
-          <EmptyState title="No Orca projects yet" size={mobile ? "mobile" : "page"}>
-            Projects you add in Orca show here with their repos and items.
-          </EmptyState>
-        )}
+        <EmptyState
+          title="Project not found"
+          size={mobile ? "mobile" : "page"}
+          action={
+            <Link
+              href="/projects"
+              class={`px-btn px-btn--secondary px-btn--${mobile ? "touch" : "md"}`}
+            >
+              Go to projects
+            </Link>
+          }
+        >
+          There is no Orca project {key ?? params.key}.
+        </EmptyState>
       </div>
     );
   // F2: a failed reread keeps the last view while the editor is open, so its draft stays.
@@ -271,7 +270,7 @@ export function ProjectPage() {
     if (x.gone || x.stale) void pd.reread();
     return x;
   };
-  const pick = (k: string) => navigate(`/project?p=${encodeURIComponent(k)}`, { replace: true });
+  const pick = (k: string) => navigate(hrefOf(k));
   const confirmWrite = async (cmd: ProjectCommand) => {
     setAsk((a) => ({ ...a, busy: true, error: null }));
     const x = await write(cmd, ask.key);
@@ -468,16 +467,14 @@ export function ProjectPage() {
         ) : (
           <p class="px-proj__meta">No items in this project yet.</p>
         )}
-        <Button
-          variant="ghost"
-          size={mobile ? "touch" : "md"}
-          onClick={() => {
-            save({ ...EMPTY, projects: [name] });
-            navigate("/board");
-          }}
-        >
-          Open on the board
-        </Button>
+        {items.length > 0 && (
+          <Link
+            href={`/board?project=${encodeURIComponent(p.key)}`}
+            class={`px-btn px-btn--ghost px-btn--${size}`}
+          >
+            Open on the board
+          </Link>
+        )}
       </section>
     </>
   );
@@ -494,12 +491,9 @@ export function ProjectPage() {
           label: projectLabel(x.key, system),
           helper: plural(count(x.name), "item"),
         }))}
-        onChange={(k) =>
-          editing
-            ? go({ kind: "switch", to: `/project?p=${encodeURIComponent(k)}`, replace: true })
-            : pick(k)
-        }
+        onChange={(k) => (editing ? go({ kind: "switch", to: hrefOf(k) }) : pick(k))}
       />
+      {why && <p class="px-proj__meta">{why}</p>}
       {mobile ? (
         <>
           {view && (
@@ -507,7 +501,7 @@ export function ProjectPage() {
               label="Project data"
               size="touch"
               tabs={TABS.map(([k, label]) => ({
-                href: `/project?p=${encodeURIComponent(p.key)}&t=${k}`,
+                href: `${hrefOf(p.key)}?t=${k}`,
                 label,
                 count: k === "charter" || k === "history" ? undefined : view[k].length,
                 active: k === tab,
@@ -548,5 +542,17 @@ export function ProjectPage() {
         </div>
       )}
     </div>
+  );
+}
+
+/** The page of `/projects`, `/projects/:key` or `/project`, so the three routes share one lazy entry. */
+export function ProjectRoute({ params }: { params: Params }) {
+  const k = useRoute().route.key;
+  return k === "projects" ? (
+    <ProjectsList />
+  ) : k === "project-legacy" ? (
+    <LegacyProject />
+  ) : (
+    <ProjectPage params={params} />
   );
 }

@@ -17,6 +17,7 @@ import {
   systemFields,
   systemFootprint,
   systemSample,
+  withProjects,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
@@ -34,7 +35,9 @@ const PAGES: [string, string][] = [
   ["/items/new", "New item"],
   [`/items/${ID}/edit`, `Edit ${ID}`],
   ["/needs-you", "Needs you"],
-  ["/project", "Project"],
+  ["/projects", "Projects"],
+  ["/projects/orca-1", "pernix-e2e-sandbox"],
+  ["/projects/nope", "Project"],
   ["/system", "pernixd"],
 ];
 
@@ -61,6 +64,7 @@ for (const scheme of ["light", "dark"] as const) {
   for (const [path, heading] of PAGES) {
     test(`axe: ${path} ${scheme} has no WCAG 2.1 A/AA violations`, async ({ fake, page }) => {
       await page.emulateMedia({ colorScheme: scheme });
+      if (path.startsWith("/projects")) fake.setSystem(withProjects());
       await signIn(page, fake, path);
       await expect(page.locator("main h1")).toHaveText(heading);
       await scan(page, path);
@@ -159,7 +163,7 @@ async function project(page: Page, fake: Fake, tab?: string) {
   fake.setBoard(boardOf(4));
   fake.setSystem(systemSample);
   await page.clock.setFixedTime(SYS_NOW);
-  await signIn(page, fake, `/project?p=${PROJECT_KEY}${tab ? `&t=${tab}` : ""}`);
+  await signIn(page, fake, `/projects/${PROJECT_KEY}${tab ? `?t=${tab}` : ""}`);
   await expect(page.locator(".px-conn--connected")).toBeVisible();
   await expect(page.locator(".px-proj__meta").first()).toBeVisible();
 }

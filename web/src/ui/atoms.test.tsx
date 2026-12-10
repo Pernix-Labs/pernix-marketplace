@@ -179,13 +179,13 @@ test("Breadcrumb links each step and ends on the current id", () => {
     <Breadcrumb
       items={[
         { label: "Board", href: "/board" },
-        { label: "pernix", href: "/project?p=pernix" },
+        { label: "pernix", href: "/projects/pernix" },
         { label: "it_3f9a01c2d4" },
       ]}
     />,
   );
   expect(html).toContain('<a href="/board">Board</a>');
-  expect(html).toContain('<a href="/project?p=pernix">pernix</a>');
+  expect(html).toContain('<a href="/projects/pernix">pernix</a>');
   expect(html).toContain(
     '<span class="px-crumbs__current" aria-current="page">it_3f9a01c2d4</span>',
   );

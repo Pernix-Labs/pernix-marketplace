@@ -40,7 +40,7 @@ const POST = mdAll.threads[0].id;
 const PAGES = [
   ["docs", `/items/${MD_ALL}/docs?doc=design`, ".px-docs__body .px-md"],
   ["post", `/items/${MD_ALL}/threads?thread=${POST}`, ".px-post .px-md"],
-  ["charter", `/project?p=${PROJECT_KEY}`, ".px-proj__charter.px-md"],
+  ["charter", `/projects/${PROJECT_KEY}`, ".px-proj__charter.px-md"],
 ] as const;
 
 async function signIn(page: Page, fake: Fake) {

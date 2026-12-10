@@ -413,7 +413,7 @@ export function Header({
             { label: "Board", href: "/board" },
             {
               label: projectLabel(v.project, system),
-              href: pkey === null ? undefined : `/project?p=${encodeURIComponent(pkey)}`,
+              href: pkey === null ? undefined : `/projects/${encodeURIComponent(pkey)}`,
             },
             { label: v.id },
           ]}
