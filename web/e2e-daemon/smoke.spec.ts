@@ -44,6 +44,9 @@ test("deep links render after reload", async ({ page, isMobile }) => {
   await page.goto(`/items/${item()}/history`);
   await page.reload();
   await expect(tabs.locator('[aria-current="page"]')).toHaveText("History");
+  await page.goto(`/items/${item()}/assignments`);
+  await page.reload();
+  await expect(tabs.locator('[aria-current="page"]')).toHaveText(/^Assignments/);
   await page.goto("/board");
   await page.reload();
   await expect(page).toHaveURL(`${ui()}/board`);
