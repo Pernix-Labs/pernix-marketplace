@@ -82,7 +82,11 @@ const SEAMS: Seam[] = [
     name: "system projects lookup",
     re: /\bsystem\b[^\n]*\.projects\b/,
     home: "text/labels.ts",
-    allow: { "project/ProjectPage.tsx": "DS11 project switcher lists Orca projects" },
+    allow: {
+      "project/ProjectPage.tsx": "DS11 project switcher lists Orca projects",
+      "project/ProjectsList.tsx": "web-nav R2.3 lists Orca projects",
+      "project/LegacyProject.tsx": "web-nav R2.4 redirects a key or name to its key",
+    },
   },
   {
     name: "boardSearch",

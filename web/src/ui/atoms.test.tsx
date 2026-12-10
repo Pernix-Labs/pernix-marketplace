@@ -179,13 +179,13 @@ test("Breadcrumb links each step and ends on the current id", () => {
     <Breadcrumb
       items={[
         { label: "Board", href: "/board" },
-        { label: "pernix", href: "/project?p=pernix" },
+        { label: "pernix", href: "/projects/pernix" },
         { label: "it_3f9a01c2d4" },
       ]}
     />,
   );
   expect(html).toContain('<a href="/board">Board</a>');
-  expect(html).toContain('<a href="/project?p=pernix">pernix</a>');
+  expect(html).toContain('<a href="/projects/pernix">pernix</a>');
   expect(html).toContain(
     '<span class="px-crumbs__current" aria-current="page">it_3f9a01c2d4</span>',
   );
@@ -200,6 +200,14 @@ test("Breadcrumb step without href is plain text, not a link", () => {
   );
   expect(html).toContain('<span class="px-crumbs__step">twin<svg');
   expect(html.match(/<a /g)).toHaveLength(1);
+});
+
+test("Breadcrumb keys stay unique when labels repeat", () => {
+  const nav = Breadcrumb({
+    items: [{ label: "Projects", href: "/projects" }, { label: "Projects" }],
+  }) as { props: { children: { key: unknown }[] } };
+  const keys = nav.props.children.map((c) => c.key);
+  expect(new Set(keys).size).toBe(keys.length);
 });
 
 test("Checkbox wraps a native input with its label", () => {

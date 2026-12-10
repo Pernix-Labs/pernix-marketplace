@@ -19,7 +19,15 @@ import { announcement, beginMove, choose, current, type Gesture, targetsOf } fro
 import { dialogFor } from "../move/needs";
 import { Link } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
-import { docLabel, flagLabel, gateLabel, projectKey, statusLabel, typeLabel } from "../text/labels";
+import {
+  docLabel,
+  flagLabel,
+  gateLabel,
+  projectHref,
+  projectKey,
+  statusLabel,
+  typeLabel,
+} from "../text/labels";
 import { assertNever } from "../text/never";
 import { age } from "../time";
 import { Banner } from "../ui/Banner";
@@ -405,7 +413,7 @@ export function Header({
             { label: "Board", href: "/board" },
             {
               label: v.project,
-              href: pkey === null ? undefined : `/project?p=${encodeURIComponent(pkey)}`,
+              href: pkey === null ? undefined : projectHref(pkey),
             },
             { label: v.id },
           ]}

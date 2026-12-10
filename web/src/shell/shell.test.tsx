@@ -80,7 +80,7 @@ describe("desktop", () => {
   test("ready: destinations, badge folded into link name, New item enabled, avatar", () => {
     const html = render({});
     expect(html).toContain('aria-label="Main"');
-    for (const w of ["Pernix", "Mission Control", "Board", "Needs you", "Project", "System"])
+    for (const w of ["Pernix", "Mission Control", "Board", "Needs you", "Projects", "System"])
       expect(html).toContain(w);
     expect(html).toContain('aria-label="Needs you, 7 waiting"');
     expect(html).toContain('aria-current="page"');
@@ -296,7 +296,7 @@ describe("Nav prefetch on intent (R1.4)", () => {
     } finally {
       options.vnode = prev;
     }
-    for (const nav of ["board", "needs-you", "project", "system"] as const) {
+    for (const nav of ["board", "needs-you", "projects", "system"] as const) {
       const link = seen.find((p) => p.href === `/${nav}`);
       if (mobile) {
         expect(link?.onPointerEnter).toBe(PREFETCH[nav]);

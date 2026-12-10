@@ -5,6 +5,7 @@ import { FormRoute } from "./form/lazy";
 import { ItemRoute } from "./item/lazy";
 import { canon, match, navigate, setLeaveGuard } from "./router";
 import { type Params, routes } from "./routes";
+import { keyOf, projectHref } from "./text/labels";
 
 const ID = "it_0123456789";
 const AT = "at_abcdef0123";
@@ -62,7 +63,10 @@ describe("match", () => {
     ["/open", "open", {}],
     ["/board", "board", {}],
     ["/needs-you", "needs-you", {}],
-    ["/project", "project", {}],
+    ["/projects", "projects", {}],
+    ["/projects/orca-1", "project", { key: "orca-1" }],
+    ["/projects/a%2Fb", "project", { key: "a%2Fb" }],
+    ["/project", "project-legacy", {}],
     ["/system", "system", {}],
     ["/items/new", "item-new", {}],
     [`/items/${ID}`, "item", { id: ID }],
@@ -92,9 +96,22 @@ describe("match", () => {
     `/items/${ID}/attachments`,
     `/items/${ID}/edit/x`,
     "/board/x",
+    "/projects/a b",
+    "/projects/a/b",
+    `/projects/${"k".repeat(257)}`,
   ])("%s -> not-found", (path) => {
     expect(match(path).route.key).toBe("not-found");
   });
+
+  test.each(["foo(1)", "a!b*'c", ".", "..", "a/b", "x.y", "é"])(
+    "projectHref(%j) matches /projects/:key and reads back",
+    (key) => {
+      const path = new URL(projectHref(key), "http://x/").pathname;
+      const m = match(path);
+      expect(m.route.key).toBe("project");
+      expect(keyOf(m.params.key)).toBe(key);
+    },
+  );
 
   test("new and edit match before :id", () => {
     const keys = routes.map((r) => r.key);
@@ -107,7 +124,9 @@ describe("match", () => {
     const by = (p: string) => match(p).route;
     expect(by("/board")).toMatchObject({ nav: "board", header: "root" });
     expect(by("/needs-you")).toMatchObject({ nav: "needs-you", header: "root" });
-    expect(by("/project")).toMatchObject({ nav: "project", header: "root" });
+    expect(by("/projects")).toMatchObject({ nav: "projects", header: "root" });
+    expect(by("/projects/orca-1")).toMatchObject({ nav: "projects", header: "root" });
+    expect(by("/project")).toMatchObject({ nav: "projects", header: "root" });
     expect(by("/system")).toMatchObject({ nav: "system", header: "root" });
     expect(by("/open")).toMatchObject({ nav: null, header: "none" });
     expect(by("/items/new")).toMatchObject({ nav: "board", header: "form" });
@@ -122,7 +141,8 @@ describe("titles", () => {
   test.each([
     ["/board", "Board · Pernix"],
     ["/needs-you", "Needs you · Pernix"],
-    ["/project", "Project · Pernix"],
+    ["/projects", "Projects · Pernix"],
+    ["/projects/orca-1", "Project · Pernix"],
     ["/system", "System status · Pernix"],
     ["/items/new", "New item · Pernix"],
     [`/items/${ID}`, `${ID} · Pernix`],
@@ -167,8 +187,12 @@ describe("navigate", () => {
 
   test("push stamps px and the entry it came from, and scrolls to top", () => {
     const { h, scroll } = stub();
-    navigate("/project?p=a");
-    expect(h.pushState).toHaveBeenCalledWith({ px: true, from: "/board?x=1" }, "", "/project?p=a");
+    navigate("/projects/a?t=rulings");
+    expect(h.pushState).toHaveBeenCalledWith(
+      { px: true, from: "/board?x=1" },
+      "",
+      "/projects/a?t=rulings",
+    );
     expect(h.replaceState).not.toHaveBeenCalled();
     expect(scroll).toHaveBeenCalledWith(0, 0);
   });

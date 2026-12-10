@@ -12,7 +12,9 @@ export type RouteKey =
   | "open"
   | "board"
   | "needs-you"
+  | "projects"
   | "project"
+  | "project-legacy"
   | "system"
   | "item-new"
   | "item"
@@ -24,7 +26,7 @@ export type Route = {
   key: RouteKey;
   path: string;
   title: (p: Params) => string;
-  nav: "board" | "needs-you" | "project" | "system" | null;
+  nav: "board" | "needs-you" | "projects" | "system" | null;
   header: "root" | "detail" | "form" | "none";
   page: ComponentType<{ params: Params }>;
   /** Page renders its own loading state while `starting` (DS11). */
@@ -36,6 +38,7 @@ export const PARAM: Record<string, RegExp> = {
   id: /^it_[0-9a-f]{10}$/,
   at: /^at_[0-9a-f]{10}$/,
   tab: /^(docs|threads|reports|history|assignments)$/,
+  key: /^[A-Za-z0-9._~%-]{1,256}$/,
 };
 
 const named = (name: string) => () => `${name} · Pernix`;
@@ -46,9 +49,10 @@ const needs = lazyPage(
   (m) => m.NeedsPage,
   { skeleton: "Needs you" },
 );
+// One chunk for `/projects`, `/projects/:key` and `/project`; ProjectRoute picks the page by route key.
 const project = lazyPage(
   () => import("./project/ProjectPage"),
-  (m) => m.ProjectPage,
+  (m) => m.ProjectRoute,
   { skeleton: "Project" },
 );
 const system = lazyPage(
@@ -60,7 +64,7 @@ const system = lazyPage(
 export const PREFETCH: Record<NonNullable<Route["nav"]>, () => void> = {
   board: () => {},
   "needs-you": needs.prefetch,
-  project: project.prefetch,
+  projects: project.prefetch,
   system: system.prefetch,
 };
 
@@ -86,10 +90,26 @@ export const routes: Route[] = [
     page: needs.Route,
   },
   {
+    key: "projects",
+    path: "/projects",
+    title: named("Projects"),
+    nav: "projects",
+    header: "root",
+    page: project.Route,
+  },
+  {
     key: "project",
-    path: "/project",
+    path: "/projects/:key",
     title: named("Project"),
-    nav: "project",
+    nav: "projects",
+    header: "root",
+    page: project.Route,
+  },
+  {
+    key: "project-legacy",
+    path: "/project",
+    title: named("Projects"),
+    nav: "projects",
     header: "root",
     page: project.Route,
   },

@@ -11,6 +11,8 @@ const noop = () => {};
 test("no route renders placeholder text; root pages start as their skeleton (R1.2)", () => {
   for (const [path, title] of [
     ["/needs-you", "Needs you"],
+    ["/projects", "Project"],
+    ["/projects/orca-1", "Project"],
     ["/project", "Project"],
     ["/system", "System status"],
   ]) {
@@ -26,10 +28,11 @@ test("root page shells show their title and no placeholder text", async () => {
   for (const [load, name, title] of [
     [() => import("../needs/NeedsPage"), "NeedsPage", "Needs you"],
     [() => import("../project/ProjectPage"), "ProjectPage", "Project"],
+    [() => import("../project/ProjectsList"), "ProjectsList", "Projects"],
     [() => import("../system/SystemPage"), "SystemPage", "pernixd"],
   ] as const) {
-    const P = ((await load()) as Record<string, () => preact.VNode>)[name];
-    const html = renderToString(<P />);
+    const P = ((await load()) as Record<string, (p: { params: object }) => preact.VNode>)[name];
+    const html = renderToString(<P params={{ key: "orca-1" }} />);
     expect(html).toContain(`<h1 class="px-page__title" tabindex="-1">${title}</h1>`);
     expect(html).not.toContain("not available yet");
   }

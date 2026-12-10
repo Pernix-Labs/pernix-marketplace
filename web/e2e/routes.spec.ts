@@ -9,7 +9,8 @@ async function session(page: Page, fake: Fake) {
 const ID = "it_0123456789";
 const ROUTES: [string, string, string, string][] = [
   ["/needs-you", "Needs you", "Needs you · Pernix", "Needs you"],
-  ["/project", "Project", "Project · Pernix", "Project"],
+  ["/projects", "Projects", "Projects · Pernix", "Projects"],
+  ["/projects/nope", "Project", "Project · Pernix", "Projects"],
   ["/system", "pernixd", "System status · Pernix", "System"],
   [`/items/${ID}/assignments`, `Fixture ${ID}`, `${ID} · Pernix`, "Board"],
 ];

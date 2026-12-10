@@ -167,8 +167,8 @@ for (const [name, path, shown] of [
 for (const [name, path, shown, setup] of [
   ["/needs-you", "/needs-you", ".px-needs__group", (f: Fake) => f.setBoard(needsBoard)],
   [
-    "/project",
-    `/project?p=${PROJECT_KEY}`,
+    "/projects/:key",
+    `/projects/${PROJECT_KEY}`,
     ".px-proj__card",
     (f: Fake) => {
       f.setBoard(boardOf(24));
@@ -197,7 +197,7 @@ for (const [name, path, shown, setup] of [
     await expect(page.locator(".px-conn--connected")).toBeVisible();
     await expect(page.locator(shown).first()).toBeVisible();
     await expect.poll(() => fake.requests).toContain("GET /api/system");
-    if (name === "/project") {
+    if (name === "/projects/:key") {
       await expect(page.getByRole("region", { name: "Charter", exact: true })).toBeVisible();
       expect(fake.requests.filter((r) => r.startsWith("GET /api/project?"))).toEqual([
         `GET /api/project?project=${projectRow.name}`,

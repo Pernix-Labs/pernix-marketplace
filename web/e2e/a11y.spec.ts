@@ -61,8 +61,8 @@ test("Tab order through the header and navigation", async ({ fake, page }, info)
   await ready(page, fake);
   const order =
     info.project.name === "mobile"
-      ? ["Skip to content", "New item", "Board", "Needs you", "Project", "System"]
-      : ["Skip to content", "Board", "Needs you", "Project", "System", "New item", "Account menu"];
+      ? ["Skip to content", "New item", "Board", "Needs you", "Projects", "System"]
+      : ["Skip to content", "Board", "Needs you", "Projects", "System", "New item", "Account menu"];
   const inMain = () => page.evaluate(() => document.activeElement?.closest("main") != null);
   for (const name of order) {
     await page.keyboard.press("Tab");
@@ -908,14 +908,14 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
       },
     },
     {
-      name: "/project",
+      name: "/projects/:key",
       card: ".px-proj__card",
       async go(page, fake) {
         fake.setBoard(boardOf(24));
         fake.setSystem({ ...systemProjects, projects: [...systemProjects.projects, projectRow] });
         await page.clock.setFixedTime(SYS_NOW);
         await session(page, fake);
-        await page.goto(`/project?p=${PROJECT_KEY}`);
+        await page.goto(`/projects/${PROJECT_KEY}`);
         await expect(page.getByRole("button", { name: "Project" })).toBeVisible();
         await expect(page.getByRole("region", { name: "Charter", exact: true })).toBeVisible();
       },

@@ -27,10 +27,10 @@ const PAGES = [
     chunk: chunk("NeedsPage"),
   },
   {
-    path: "/project",
-    nav: /^Project/,
+    path: "/projects",
+    nav: /^Projects/,
     h1: "Project",
-    title: "Project",
+    title: "Projects",
     chunk: chunk("ProjectPage"),
   },
   {

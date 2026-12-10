@@ -265,7 +265,7 @@ describe("header actions per status", () => {
       />,
     );
     expect(s).toContain('<h1 class="px-ihead__h1" tabindex="-1">Watch command</h1>');
-    expect(s).not.toContain("/project?p="); // F1: no project rows, no key, no project link
+    expect(s).not.toContain("/projects/"); // F1: no project rows, no key, no project link
     expect(s).toContain("Move to…");
     expect(s).toContain(">Edit<");
     for (const no of ["Start", "Approve merge", "Review", "Open PR", "Restore"])
@@ -284,13 +284,13 @@ describe("header actions per status", () => {
           fresh={async () => null}
         />,
       );
-    expect(crumb([{ key: "orca-1", name: "sandbox" }])).toContain('href="/project?p=orca-1"');
-    expect(crumb([{ key: "sandbox", name: "other" }])).not.toContain("/project?p=");
+    expect(crumb([{ key: "orca-1", name: "sandbox" }])).toContain('href="/projects/orca-1"');
+    expect(crumb([{ key: "sandbox", name: "other" }])).not.toContain("/projects/");
     const both = crumb([
       { key: "sandbox", name: "other" },
       { key: "orca-1", name: "sandbox" },
     ]);
-    expect(both).toContain('href="/project?p=orca-1">sandbox<');
+    expect(both).toContain('href="/projects/orca-1">sandbox<');
     expect(both).not.toContain(">other<");
   });
   test("Draft: Move to Planned from targetsOf(view) when planned is allowed", () => {
