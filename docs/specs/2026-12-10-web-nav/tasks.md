@@ -29,7 +29,7 @@ Serial chain 1 → 2 → 3 → 4 → 5 → 6 → 7. Every PR writes `web/scripts
 
 `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` (runs the size check), and headless `pnpm e2e` for the specs named in the coord against the fake daemon (`web/e2e/fake`). Tests and fakes only, never the live daemon or Orca (RL1).
 
-- [ ] 1 P1: F1 project key fix, projectKey, fake key≠name projects
+- [x] 1 P1: F1 project key fix, projectKey, fake key≠name projects
   - Files: web/src/system/model.ts, web/src/system/model.test.ts, web/src/text/labels.ts, web/src/text/labels.test.ts, web/src/project/ProjectPage.tsx, web/src/item/Header.tsx, web/src/item/item.test.tsx, web/src/form/FormPage.tsx, web/src/form/page.test.tsx, web/e2e/fake/fixtures.ts, web/e2e/fake/server.ts, web/e2e/fake.spec.ts, web/e2e/nav.spec.ts, web/scripts/check-size.mjs
   - Agent: any
   - Verify: standard
@@ -42,7 +42,7 @@ Serial chain 1 → 2 → 3 → 4 → 5 → 6 → 7. Every PR writes `web/scripts
   - Tests: vitest for `projectOf` (no fallback) and `projectKey` (unique, ambiguous, missing). New `web/e2e/nav.spec.ts` with the F1 case at 1440x900: open a `pernix-e2e-sandbox` item, click the project crumb, assert heading `pernix-e2e-sandbox` and absence of `Claude-Forvox-PA`. It must fail on `b58bd25d` behaviour.
   - Acceptance: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` (size check) in `web/`, each under a hard timeout; headless `pnpm e2e` against fake daemon `web/e2e/fake` (never live daemon or Orca) for `nav.spec.ts`, `project.spec.ts`, `project-charter.spec.ts`, `project-history.spec.ts`, `fake.spec.ts`, `item.spec.ts`, `form-create.spec.ts`, `form-edit.spec.ts`. `labels.ts` and `model.ts` are entry modules: no new import in them. Size: caps raise only to measured size, logged in `web/scripts/check-size.mjs` header, old and new bytes in the PR body; any raise beyond measured → ask coordinator (foreman call). Ask with numbers before any entry raise.
 
-- [ ] 2 P2: project routes /projects, /projects/:key, redirects, Projects nav
+- [x] 2 P2: project routes /projects, /projects/:key, redirects, Projects nav
   - Deps: 1
   - Files: web/src/routes.ts, web/src/router.test.ts, web/src/pages/pages.test.tsx, web/src/project/ProjectPage.tsx, web/src/project/ProjectsList.tsx, web/src/project/LegacyProject.tsx, web/src/project/project.css, web/src/shell/TabBar.tsx, web/src/shell/TopBar.tsx, web/src/shell/shell.test.tsx, web/src/item/Header.tsx, web/src/item/item.test.tsx, web/src/form/FormPage.tsx, web/src/form/page.test.tsx, web/src/ui/atoms.test.tsx, web/e2e/nav.spec.ts, web/e2e/project.spec.ts, web/e2e/project-charter.spec.ts, web/e2e/project-history.spec.ts, web/e2e/routes.spec.ts, web/e2e/a11y.spec.ts, web/e2e/axe.spec.ts, web/e2e/budget.spec.ts, web/e2e/fake.spec.ts, web/e2e/markdown.spec.ts, web/e2e/w4-lazy.spec.ts, web/e2e/w5-lazy.spec.ts, web/scripts/check-size.mjs
   - Agent: any
@@ -59,7 +59,7 @@ Serial chain 1 → 2 → 3 → 4 → 5 → 6 → 7. Every PR writes `web/scripts
   - Tests: update unit and e2e specs in Files that hit `/project` or the Project nav label. Add to `nav.spec.ts`: F1 retargeted to `/projects/orca-1`, F4 (project), F6 (`/projects/nope` not found, `/project?p=` redirects), F7 (project disabled reason visible on `orca-2`, `zeta-empty` empty text), F11 (title). `axe.spec.ts`: add `/projects`, `/projects/orca-1`, `/projects/nope`. Each new case fails on `b58bd25d` behaviour.
   - Acceptance: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` (size check) in `web/`, each under a hard timeout; headless `pnpm e2e` against fake daemon `web/e2e/fake` (never live daemon or Orca) for every e2e spec in Files.
 
-- [ ] 3 P3: board state in the URL, Back restores scroll and view
+- [x] 3 P3: board state in the URL, Back restores scroll and view
   - Deps: 2
   - Files: web/src/router.ts, web/src/router.test.ts, web/src/board/query.ts, web/src/board/query.test.ts, web/src/board/filters.ts, web/src/board/filters.test.ts, web/src/board/BoardPage.tsx, web/src/board/Column.tsx, web/src/board/FilterMenu.tsx, web/src/board/FilterSheet.tsx, web/src/board/FilterBar.tsx, web/src/board/board.test.tsx, web/src/board/filterbar.test.tsx, web/src/form/FormPage.tsx, web/src/form/page.test.tsx, web/e2e/nav.spec.ts, web/e2e/filters.spec.ts, web/e2e/board.spec.ts, web/scripts/check-size.mjs
   - Agent: any
@@ -73,7 +73,7 @@ Serial chain 1 → 2 → 3 → 4 → 5 → 6 → 7. Every PR writes `web/scripts
   - Size: `router.ts` and board modules are entry. No new static import into the entry graph (`query.ts` is new: ask the coordinator with numbers before adding it to the entry graph, or before any entry raise). Removal of `load`/`save`/`prune` offsets part. Size: caps raise only to measured size, logged in `web/scripts/check-size.mjs` header, old and new bytes in the PR body; any raise beyond measured → ask coordinator (foreman call).
   - Acceptance: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` (size check) in `web/`, each under a hard timeout; headless `pnpm e2e` against fake daemon `web/e2e/fake` (never live daemon or Orca) for `nav.spec.ts`, `filters.spec.ts`, `board.spec.ts`, `board-height.spec.ts`, `drag.spec.ts`, `form-create.spec.ts`.
 
-- [ ] 4 P4: active nav by origin, breadcrumb hierarchy, Back control
+- [x] 4 P4: active nav by origin, breadcrumb hierarchy, Back control
   - Deps: 3
   - Files: web/src/router.ts, web/src/router.test.ts, web/src/routes.ts, web/src/shell/Shell.tsx, web/src/shell/TabBar.tsx, web/src/shell/TopBar.tsx, web/src/shell/MobileHeader.tsx, web/src/shell/shell.test.tsx, web/src/item/Header.tsx, web/src/item/item.test.tsx, web/src/form/FormPage.tsx, web/src/form/page.test.tsx, web/e2e/nav.spec.ts, web/scripts/check-size.mjs
   - Agent: any
@@ -88,7 +88,7 @@ Serial chain 1 → 2 → 3 → 4 → 5 → 6 → 7. Every PR writes `web/scripts
   - Size: router, routes, shell, `Header.tsx` are entry or item-route modules. No new static import. Size: caps raise only to measured size, logged in `web/scripts/check-size.mjs` header, old and new bytes in the PR body; any raise beyond measured → ask coordinator (foreman call). Ask with numbers before an entry raise.
   - Acceptance: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` (size check) in `web/`, each under a hard timeout; headless `pnpm e2e` against fake daemon `web/e2e/fake` (never live daemon or Orca) for `nav.spec.ts`, `item.spec.ts`, `needs.spec.ts`, `form-create.spec.ts`, `form-edit.spec.ts`, `form-guard.spec.ts`, `a11y.spec.ts`, `axe.spec.ts`.
 
-- [ ] 5 P5: Settings page, avatar Settings, System health only
+- [x] 5 P5: Settings page, avatar Settings, System health only
   - Deps: 4
   - Files: web/src/system/SettingsPage.tsx, web/src/system/poll.ts, web/src/system/SystemPage.tsx, web/src/system/Limit.tsx, web/src/system/Limit.test.tsx, web/src/system/system.css, web/src/routes.ts, web/src/router.test.ts, web/src/pages/pages.test.tsx, web/src/shell/AvatarMenu.tsx, web/src/shell/shell.test.tsx, web/e2e/nav.spec.ts, web/e2e/settings.spec.ts, web/e2e/limit.spec.ts, web/e2e/system.spec.ts, web/e2e/a11y.spec.ts, web/e2e/axe.spec.ts, web/e2e/budget.spec.ts, web/e2e/fake.spec.ts, web/e2e/form-create.spec.ts, web/scripts/check-size.mjs
   - Agent: any
@@ -102,7 +102,7 @@ Serial chain 1 → 2 → 3 → 4 → 5 → 6 → 7. Every PR writes `web/scripts
   - Tests: `Limit.test.tsx` hint, shell avatar test, route/page tests. Move setting cases in e2e specs from `/system` to `/settings`. F8 cases in `settings.spec.ts`, F7 limit and F11 title cases in `nav.spec.ts`. `axe.spec.ts`: add `/settings`. Each new case fails on `b58bd25d` behaviour.
   - Acceptance: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` (size check) in `web/`, each under a hard timeout; headless `pnpm e2e` against fake daemon `web/e2e/fake` (never live daemon or Orca) for every e2e spec in Files plus `theme.spec.ts`.
 
-- [ ] 6 P6: mobile item tabs History and Assignments
+- [x] 6 P6: mobile item tabs History and Assignments
   - Deps: 5
   - Files: web/src/item/ItemPage.tsx, web/src/item/item.test.tsx, web/e2e/nav.spec.ts, web/scripts/check-size.mjs
   - Agent: any
@@ -114,7 +114,7 @@ Serial chain 1 → 2 → 3 → 4 → 5 → 6 → 7. Every PR writes `web/scripts
   - Size: `ItemPage.tsx` is entry-loaded (standards). No new static import. Size: caps raise only to measured size, logged in `web/scripts/check-size.mjs` header, old and new bytes in the PR body; any raise beyond measured → ask coordinator (foreman call). Ask with numbers before an entry raise.
   - Acceptance: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` (size check) in `web/`, each under a hard timeout; headless `pnpm e2e` against fake daemon `web/e2e/fake` (never live daemon or Orca) for `nav.spec.ts`, `item.spec.ts`, `assign.spec.ts`, `move-mobile.spec.ts`.
 
-- [ ] 7 P7: Details Project link (GATED: external, Details.tsx PR #P146)
+- [x] 7 P7: Details Project link (GATED: external, Details.tsx PR #P146)
   - Deps: 6
   - Files: web/src/item/Details.tsx, web/src/item/item.test.tsx, web/e2e/nav.spec.ts, web/scripts/check-size.mjs
   - Agent: any
