@@ -57,14 +57,14 @@ test("item set to Use default shows the new default after the card change and a 
     .locator(".px-kv")
     .filter({ has: page.locator("dt", { hasText: /^Auto Merge$/ }) })
     .getByRole("button");
-  await expect(merge).toHaveText("Use default (currently Off)");
+  await expect(merge).toHaveText("Default (Off)");
   const sys = await context.newPage();
   await sys.goto("/system");
   await radio(sys, "On").check();
   await expect(card(sys)).toContainText("in the web app");
   await sys.close();
   fake.resync();
-  await expect(merge).toHaveText("Use default (currently On)");
+  await expect(merge).toHaveText("Default (On)");
 });
 
 test.describe(() => {
@@ -113,7 +113,7 @@ test.describe(() => {
       .locator(".px-kv")
       .filter({ has: page.locator("dt", { hasText: /^Auto Approve$/ }) })
       .getByRole("button");
-    await expect(approve).toHaveText("Use default (currently On)");
+    await expect(approve).toHaveText("Default (On)");
 
     const sys = await context.newPage();
     await sys.goto("/system");
@@ -137,7 +137,7 @@ test.describe(() => {
     expect(sentPuts()).toEqual([{ on: false }]);
 
     fake.resync();
-    await expect(approve).toHaveText("Use default (currently Off)");
+    await expect(approve).toHaveText("Default (Off)");
 
     await pick("On").check();
     await expect(sys.locator(".px-toasts")).toContainText("Auto Approve default set to On.");
