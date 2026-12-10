@@ -355,6 +355,13 @@ test("F1: the edit breadcrumb links the project by its Orca key, else no project
   expect(edit()).toContain('href="/project?p=orca-1"');
   live = { writable: true, system: mixed };
   expect(edit()).not.toContain("/project?p=");
+  const projects = [
+    { key: "pernix", name: "other" },
+    { key: "orca-1", name: "pernix" },
+  ];
+  live = { writable: true, system: { ...mixed, projects } };
+  expect(edit()).toContain('href="/project?p=orca-1">pernix<');
+  expect(edit()).not.toContain(">other<");
 });
 
 describe("failure banner", () => {

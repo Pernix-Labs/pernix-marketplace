@@ -105,6 +105,7 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-10-web-nav task 1 rework (plain-text crumb uses --ink-2 for WCAG AA, chevron stays --ink-3; CSS on the entry): entry 41767 -> 41772, /board 42097 -> 42100, /needs-you 48072 -> 48075.
  * fix-qa-card (Task QA row without Undeclared, sr-only Radio legend, one-line Approvals triggers; no new imports; the rest is chunk-hash churn; foreman approved exact measured raises): /items/:id 67407 -> 67570, /items/:id/threads 73395 -> 73561, /items/:id/threads+compose 78252 -> 78426, /items/:id+stage 72339 -> 72509, /items/:id/docs 71004 -> 71166, /items/:id/reports 70278 -> 70443, /items/:id/attachments/:at 77690 -> 77854, /items/:id/attachments/:at+note 82757 -> 82917, /items/new 68598 -> 68618, /items/:id/edit 68598 -> 68618, /system 53011 -> 53027, /items/:id/assignments 70961 -> 71113.
  * Merge of main #125 into docs/specs/2026-12-10-web-nav P1 (caps were the max of both sides; raised to the measured merged build, no new code): src/form/FormPage.tsx 26890 -> 26923, src/item/ItemPage.tsx 22678 -> 22709, src/item/stages.tsx 4941 -> 4942, src/item/confirm.tsx 5018 -> 5027, src/needs/NeedsPage.tsx 6307 -> 6308, src/project/dialogs.tsx 3525 -> 3528, src/assign/AssignTab.tsx 13442 -> 13453, /board 42100 -> 42102, /items/:id 67570 -> 67637, /items/:id/threads 73561 -> 73642, /items/:id/threads+compose 78426 -> 78497, /items/:id+stage 72509 -> 72579, /items/:id/docs 71166 -> 71232, /items/:id/reports 70443 -> 70497, /items/:id/attachments/:at 77854 -> 77910, /items/:id/attachments/:at+note 82917 -> 82973, /items/new 68657 -> 68694, /items/:id/edit 68657 -> 68694, /needs-you 48075 -> 48079, /project 57415 -> 57416, /system 53027 -> 53036, /items/:id/assignments 71113 -> 71188.
+ * docs/specs/2026-12-10-web-nav P1 review nit (item and form crumb label is the project name itself, projectLabel import dropped; the raise is chunk-hash churn): src/item/ItemPage.tsx 22709 -> 22713.
  */
 export const ROUTE_CAPS = {
   "/board": 42102,
@@ -166,7 +167,7 @@ export const CAPS = {
   // docs/specs/2026-12-06-p110-web-ui P1 review rework (chunk-hash churn from the entry board.css line, no new imports): item/ItemPage.tsx 20437 -> 20438, attach/AttachmentsCard.tsx 3454 -> 3456, needs/NeedsPage.tsx 6300 -> 6301.
   // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
   "src/form/FormPage.tsx": 26923,
-  "src/item/ItemPage.tsx": 22709,
+  "src/item/ItemPage.tsx": 22713,
   "src/move/MoveTo.tsx": 6651,
   "src/move/dialogs.tsx": 4015,
   "src/threads/ThreadsTab.tsx": 12186,

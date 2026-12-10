@@ -406,7 +406,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
   const STAGES = "src/item/stages.tsx";
   const CARD = "src/attach/AttachmentsCard.tsx";
   expect(CAPS).toMatchObject({
-    [ITEM]: 22709,
+    [ITEM]: 22713,
     [DOCS]: 9331,
     [REPORTS]: 8310,
     [ANNOTATE]: 16776,
@@ -580,7 +580,7 @@ test("assignee-ui task 2 caps: FormPage with the matrix pickers, form routes, ch
 test("assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the shared pickers chunk", () => {
   expect(CAPS).toMatchObject({
     [FORM]: 26923,
-    [ITEM]: 22709,
+    [ITEM]: 22713,
     "src/assign/AssignTab.tsx": 13453,
   });
   expect(ROUTE_CAPS).toMatchObject({
@@ -625,7 +625,7 @@ test("assignee-ui rework of task 5: Needs you loads the confirm on the gesture, 
   expect(CAPS).toMatchObject({
     "src/needs/NeedsPage.tsx": 6308,
     "src/form/FormPage.tsx": 26923,
-    "src/item/ItemPage.tsx": 22709,
+    "src/item/ItemPage.tsx": 22713,
     "src/system/SystemPage.tsx": 11293,
   });
   expect(ROUTE_CAPS["/needs-you"]).toBe(48079);
@@ -637,7 +637,7 @@ test("assignee-ui task 7 caps: Project page with the shared Select, system model
     "src/project/ProjectPage.tsx": 15648,
     "src/system/SystemPage.tsx": 11293,
     "src/form/FormPage.tsx": 26923,
-    "src/item/ItemPage.tsx": 22709,
+    "src/item/ItemPage.tsx": 22713,
     "src/assign/AssignTab.tsx": 13453,
   });
   expect(ROUTE_CAPS).toMatchObject({ "/project": 57416, "/system": 53036, "/board": 42102 });
@@ -657,7 +657,7 @@ test("assignee-ui task 9 caps: Needs you lowered to measured, gone Heartbeat in 
 test("assignee-ui review rounds 1-2 caps: shared assign/model chunk (sendCommand in Needs you), round 1 F1-F26, round 2 F1-F15 (Keys in client/assign, Updated column)", () => {
   expect({ ...CAPS, ...ROUTE_CAPS }).toMatchObject({
     "src/form/FormPage.tsx": 26923,
-    "src/item/ItemPage.tsx": 22709,
+    "src/item/ItemPage.tsx": 22713,
     "src/needs/NeedsPage.tsx": 6308,
     "src/system/SystemPage.tsx": 11293,
     "src/assign/AssignTab.tsx": 13453,
@@ -681,7 +681,7 @@ test("assignee-ui review rounds 1-2 caps: shared assign/model chunk (sendCommand
 
 test("assignee-ui fix r2 caps: own-event key filter in the shared assign/model chunk, chunk-hash noise raises", () => {
   expect({ ...CAPS, ...ROUTE_CAPS }).toMatchObject({
-    "src/item/ItemPage.tsx": 22709,
+    "src/item/ItemPage.tsx": 22713,
     "src/needs/NeedsPage.tsx": 6308,
     "src/system/SystemPage.tsx": 11293,
     "src/assign/AssignTab.tsx": 13453,
