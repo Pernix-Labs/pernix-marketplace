@@ -204,3 +204,7 @@
     align-items: flex-start;
   }
 }
+/* Only /settings marks the avatar active, and that page loads this file. */
+.px-avatarmenu__btn--active {
+  box-shadow: 0 0 0 2px var(--accent-ink);
+}

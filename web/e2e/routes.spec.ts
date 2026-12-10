@@ -11,7 +11,7 @@ const ROUTES: [string, string, string, string | null][] = [
   ["/needs-you", "Needs you", "Needs you · Pernix", "Needs you"],
   ["/projects", "Projects", "Projects · Pernix", "Projects"],
   ["/projects/nope", "Project", "Project · Pernix", "Projects"],
-  ["/system", "pernixd", "System status · Pernix", "System"],
+  ["/system", "pernixd", "System · Pernix", "System"],
   [`/items/${ID}/assignments`, `Fixture ${ID}`, `${ID} · Pernix`, null], // deep load: no origin, no active nav (R5.4)
 ];
 
@@ -132,7 +132,7 @@ test("title follows the route while the session has ended", async ({ fake, page 
   await expect(page).toHaveTitle("Board · Pernix");
   await page.goto("/system");
   await expect(page.getByRole("heading", { name: "Your session ended" })).toBeVisible();
-  await expect(page).toHaveTitle("System status · Pernix");
+  await expect(page).toHaveTitle("System · Pernix");
   await page.goBack();
   await expect(page).toHaveURL(`${fake.url}/board`);
   await expect(page).toHaveTitle("Board · Pernix");

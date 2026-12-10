@@ -160,8 +160,8 @@ describe("create", () => {
     const html = side(mixed, "spec");
     expect(html).toContain("Approvals");
     expect(html).toContain("Only you change these");
-    expect(html).toContain("Follows the Auto Approve default on the System page.");
-    expect(html).toContain("Follows the Auto Merge default on the System page.");
+    expect(html).toContain("Follows the Auto Approve default on the Settings page.");
+    expect(html).toContain("Follows the Auto Merge default on the Settings page.");
     expect(html).toMatch(/value="default" checked\/>Use default</);
     expect(html).toContain(">Choose documents<");
     expect(html).not.toContain(">Documents<");

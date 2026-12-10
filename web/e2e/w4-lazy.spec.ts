@@ -36,7 +36,7 @@ const PAGES = [
   {
     path: "/system",
     nav: /^System/,
-    h1: "System status",
+    h1: "System",
     title: "pernixd",
     chunk: chunk("SystemPage"),
   },

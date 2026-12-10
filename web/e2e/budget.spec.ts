@@ -163,7 +163,7 @@ for (const [name, path, shown] of [
     await expect(page.locator(".px-conn--connected")).toBeVisible();
   });
 
-// /system polls by design (D9); its cadence is covered in system.spec.ts.
+// /system and /settings poll by design (D9); the cadence is covered in system.spec.ts.
 for (const [name, path, shown, setup] of [
   ["/needs-you", "/needs-you", ".px-needs__group", (f: Fake) => f.setBoard(needsBoard)],
   [

@@ -1,5 +1,13 @@
 import type { Page } from "@playwright/test";
-import { board, boardOf, item, NEEDS, needsBoard, withProjects } from "./fake/fixtures";
+import {
+  board,
+  boardOf,
+  item,
+  NEEDS,
+  needsBoard,
+  systemHealthy,
+  withProjects,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -191,6 +199,38 @@ test("F2: reload on an item, then Back restores the board's window scroll once i
   await expect.poll(b.pos).toBe(120);
 });
 
+test("F1: Back to /system restores its window scroll when its data lands after the first frame (R4.2)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "mobile /system scrolls the window");
+  await page.setViewportSize({ width: 390, height: 844 });
+  fake.setSystem(systemHealthy);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/system");
+  await expect(page.getByRole("region", { name: "Daemon", exact: true })).toBeVisible();
+  await page.evaluate(() => scrollTo({ top: 300, behavior: "instant" }));
+  await expect.poll(() => scrollY(page)).toBe(300);
+  // Two frames, so the router has seen the scroll event before leaving.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(0)))),
+  );
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Board", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/board/);
+  await page.route("**/api/system", async (r) => {
+    await new Promise((d) => setTimeout(d, 800));
+    await r.continue();
+  });
+  await page.goBack();
+  await expect(page).toHaveURL(/\/system$/);
+  await expect(page.getByRole("region", { name: "Daemon", exact: true })).toBeVisible();
+  await expect.poll(() => scrollY(page)).toBe(300);
+});
+
 test("F2 mobile: the status column is in the URL; Back restores it, Show more and window scroll", async ({
   fake,
   page,
@@ -353,4 +393,61 @@ test("F10 mobile: the project is a link under the title; Back on a deep load goe
   await link.click();
   await expect(page).toHaveURL(/\/projects\/orca-1$/);
   await expect(h1(page)).toHaveText(SANDBOX);
+});
+
+test("F7: an unchanged limit says why Set limit is disabled", async ({ fake, page }) => {
+  fake.setSystem(systemHealthy);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/settings");
+  const card = page.getByRole("region", { name: "In-progress item limit" });
+  const set = card.getByRole("button", { name: "Set limit" });
+  const field = card.getByRole("textbox", { name: "Limit" });
+  await expect(field).toHaveValue("5");
+  await expect(page.locator(".px-conn--connected").first()).toBeAttached();
+  await expect(set).toBeDisabled();
+  await expect(card.getByText("Change the value to save")).toBeVisible();
+  await expect(async () => {
+    await field.fill("7");
+    await expect(set).toBeEnabled({ timeout: 500 });
+  }).toPass();
+  await expect(card.getByText("Change the value to save")).toHaveCount(0);
+  await field.fill("5");
+  await expect(card.getByText("Change the value to save")).toBeVisible();
+});
+
+test("F11: the System page title matches its nav label", async ({ fake, page }) => {
+  fake.setSystem(systemHealthy);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/system");
+  await expect(h1(page)).toHaveText("pernixd");
+  await expect(page).toHaveTitle("System · Pernix");
+  await expect(
+    page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]'),
+  ).toHaveAccessibleName("System");
+});
+
+test.describe("390x844", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test("F8 mobile: the account menu opens Settings and marks the avatar current", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, "mobile header only");
+    fake.setSystem(systemHealthy);
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto("/board");
+    const avatar = page.getByRole("button", { name: "Account menu" });
+    await avatar.click();
+    await page
+      .getByRole("menu", { name: "Account menu" })
+      .getByRole("menuitem", { name: "Settings" })
+      .click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(h1(page)).toHaveText("Settings");
+    await expect(avatar).toHaveAttribute("aria-current", "page");
+    await expect(
+      page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]'),
+    ).toHaveCount(0);
+  });
 });

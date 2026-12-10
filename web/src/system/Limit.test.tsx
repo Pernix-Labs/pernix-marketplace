@@ -96,3 +96,13 @@ test("a new view.limit resets the field", () => {
   expect(fieldValue()).toBe("9");
   expect(setDisabled()).toBe(true);
 });
+
+test("an unchanged value says why Set limit is disabled (R7.3)", () => {
+  const hint = "Change the value to save";
+  const has = () => JSON.stringify(render()).includes(hint);
+  expect(has()).toBe(true);
+  type("7");
+  expect(has()).toBe(false);
+  type("5");
+  expect(has()).toBe(true);
+});

@@ -1,7 +1,9 @@
 import { prefetchForm } from "../form/lazy";
+import { useLive } from "../live";
 import { goBack, navigate } from "../router";
 import { Connection, type ConnectionState } from "../ui/Connection";
 import { IconButton } from "../ui/IconButton";
+import { AvatarMenu } from "./AvatarMenu";
 import { HeaderSlot } from "./HeaderSlot";
 import { Brand } from "./TopBar";
 
@@ -16,6 +18,7 @@ const Back = ({ to }: { to: string }) => (
 );
 
 export function MobileHeader(props: MobileHeaderProps) {
+  const { login } = useLive();
   switch (props.variant) {
     case "none":
       return (
@@ -38,6 +41,7 @@ export function MobileHeader(props: MobileHeaderProps) {
               onPointerEnter={prefetchForm}
               onFocus={prefetchForm}
             />
+            <AvatarMenu login={login} />
           </div>
         </div>
       );

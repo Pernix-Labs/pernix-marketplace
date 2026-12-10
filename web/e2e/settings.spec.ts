@@ -5,6 +5,7 @@ import {
   autoMergeHumanOnly,
   SPEC,
   spec,
+  systemHealthy,
 } from "./fake/fixtures";
 import type { CommandReply, Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
@@ -29,7 +30,7 @@ const radio = (page: Page, name: "On" | "Off") =>
 const puts = (fake: Fake) => fake.mutations().filter((m) => m.path === "/api/settings/auto-merge");
 const OFF_TEXT = "Items set to Use default wait for your merge grant.";
 
-async function open(page: Page, fake: Fake, path = "/system") {
+async function open(page: Page, fake: Fake, path = "/settings") {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto(path);
 }
@@ -59,7 +60,7 @@ test("item set to Use default shows the new default after the card change and a 
     .getByRole("button");
   await expect(merge).toHaveText("Default (Off)");
   const sys = await context.newPage();
-  await sys.goto("/system");
+  await sys.goto("/settings");
   await radio(sys, "On").check();
   await expect(card(sys)).toContainText("in the web app");
   await sys.close();
@@ -116,7 +117,7 @@ test.describe(() => {
     await expect(approve).toHaveText("Default (On)");
 
     const sys = await context.newPage();
-    await sys.goto("/system");
+    await sys.goto("/settings");
     const box = sys.getByRole("region", { name: "Auto Approve default" });
     const pick = (name: "On" | "Off") => box.getByRole("radio", { name, exact: true });
     const sentPuts = () =>
@@ -157,4 +158,44 @@ test.describe(() => {
     await expect(pick("On")).toBeChecked();
     await sys.close();
   });
+});
+
+const SETTINGS = ["In-progress item limit", "Auto Merge default", "Auto Approve default"];
+
+test("F8: /settings holds the three settings and /system none (R6.1, R6.2)", async ({
+  fake,
+  page,
+}) => {
+  fake.setSystem(systemHealthy);
+  await open(page, fake);
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await expect(page).toHaveTitle("Settings · Pernix");
+  for (const name of SETTINGS) await expect(page.getByRole("region", { name })).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]'),
+  ).toHaveCount(0);
+  await page.goto("/system");
+  await expect(page.getByRole("region", { name: "Daemon", exact: true })).toBeVisible();
+  for (const name of SETTINGS) await expect(page.getByRole("region", { name })).toHaveCount(0);
+});
+
+test("F8: the account menu opens Settings and marks the avatar current (R5.2, R6.3)", async ({
+  fake,
+  page,
+}) => {
+  fake.setSystem(systemHealthy);
+  await open(page, fake, "/system");
+  const avatar = page.getByRole("button", { name: "Account menu" });
+  await expect(avatar).not.toHaveAttribute("aria-current", "page");
+  await avatar.click();
+  await page
+    .getByRole("menu", { name: "Account menu" })
+    .getByRole("menuitem", { name: "Settings" })
+    .click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("region", { name: SETTINGS[0] })).toBeVisible();
+  await expect(avatar).toHaveAttribute("aria-current", "page");
+  await expect(
+    page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]'),
+  ).toHaveCount(0);
 });

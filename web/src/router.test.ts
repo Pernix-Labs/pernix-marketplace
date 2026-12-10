@@ -69,6 +69,7 @@ describe("match", () => {
     ["/projects/a%2Fb", "project", { key: "a%2Fb" }],
     ["/project", "project-legacy", {}],
     ["/system", "system", {}],
+    ["/settings", "settings", {}],
     ["/items/new", "item-new", {}],
     [`/items/${ID}`, "item", { id: ID }],
     [`/items/${ID}/edit`, "item-edit", { id: ID }],
@@ -132,6 +133,7 @@ describe("match", () => {
     expect(by("/projects/orca-1")).toMatchObject({ nav: "projects", header: "root" });
     expect(by("/project")).toMatchObject({ nav: "projects", header: "root" });
     expect(by("/system")).toMatchObject({ nav: "system", header: "root" });
+    expect(by("/settings")).toMatchObject({ nav: null, header: "root" });
     expect(by("/open")).toMatchObject({ nav: null, header: "none" });
     expect(by("/items/new")).toMatchObject({ nav: "origin", header: "form" });
     expect(by(`/items/${ID}/edit`)).toMatchObject({ nav: "origin", header: "form" });
@@ -147,7 +149,8 @@ describe("titles", () => {
     ["/needs-you", "Needs you · Pernix"],
     ["/projects", "Projects · Pernix"],
     ["/projects/orca-1", "Project · Pernix"],
-    ["/system", "System status · Pernix"],
+    ["/system", "System · Pernix"],
+    ["/settings", "Settings · Pernix"],
     ["/items/new", "New item · Pernix"],
     [`/items/${ID}`, `${ID} · Pernix`],
     [`/items/${ID}/history`, `${ID} · Pernix`],
@@ -457,23 +460,69 @@ describe("view state (C1)", () => {
     w.h.state = board;
     w.pop();
     w.root.scrollHeight = 1000;
-    vi.stubGlobal("scrollY", 200);
+    vi.stubGlobal("scrollY", 0);
     w.effects("/board");
     w.frames[0]();
     expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
     expect(w.frames).toHaveLength(2);
-    for (const t of ["wheel", "touchstart", "keydown"]) {
+    for (const t of ["wheel", "touchstart", "keydown", "pointerdown"]) {
       vi.mocked(scrollTo).mockClear();
       w.on[t]();
       w.frames.at(-1)?.();
       expect(scrollTo).not.toHaveBeenCalled();
+      vi.stubGlobal("scrollY", 640);
       w.r.navigate(`/items/${ID}`);
       w.h.state = board;
       w.pop();
+      vi.stubGlobal("scrollY", 0);
       w.effects("/board");
       w.frames.at(-1)?.();
       expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
     }
+  });
+
+  test("late data: a restore at the clamped bottom keeps retrying, so the grown page reaches the saved scroll (R4.2)", async () => {
+    const w = await windowed("/board", { px: true });
+    w.r.navigate(`/items/${ID}`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    w.root.scrollHeight = 1000;
+    vi.stubGlobal("scrollY", 0);
+    w.effects("/board");
+    w.frames[0]();
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
+    vi.stubGlobal("scrollY", 200);
+    w.frames[1]();
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
+    expect(w.frames).toHaveLength(3);
+    w.root.scrollHeight = 10000;
+    w.frames[2]();
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
+    vi.stubGlobal("scrollY", 640);
+    w.frames[3]();
+    expect(w.frames).toHaveLength(4);
+  });
+
+  test("a page shorter than the viewport restores to the top, retries until the 5 s deadline, then stops", async () => {
+    const w = await windowed("/board", { px: true });
+    w.r.navigate(`/items/${ID}`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    w.root.scrollHeight = 500;
+    vi.stubGlobal("scrollY", 0);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    w.effects("/board");
+    w.frames[0]();
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
+    expect(w.frames).toHaveLength(2);
+    now.mockReturnValue(6001);
+    w.frames[1]();
+    expect(w.frames).toHaveLength(2);
+    now.mockRestore();
   });
 
   test("a push lands without saved views", async () => {

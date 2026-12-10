@@ -14,7 +14,8 @@ test("no route renders placeholder text; root pages start as their skeleton (R1.
     ["/projects", "Project"],
     ["/projects/orca-1", "Project"],
     ["/project", "Project"],
-    ["/system", "System status"],
+    ["/system", "System"],
+    ["/settings", "Settings"],
   ]) {
     const m = match(path);
     const Page = m.route.page;
@@ -30,6 +31,7 @@ test("root page shells show their title and no placeholder text", async () => {
     [() => import("../project/ProjectPage"), "ProjectPage", "Project"],
     [() => import("../project/ProjectsList"), "ProjectsList", "Projects"],
     [() => import("../system/SystemPage"), "SystemPage", "pernixd"],
+    [() => import("../system/SettingsPage"), "SettingsPage", "Settings"],
   ] as const) {
     const P = ((await load()) as Record<string, (p: { params: object }) => preact.VNode>)[name];
     const html = renderToString(<P params={{ key: "orca-1" }} />);
