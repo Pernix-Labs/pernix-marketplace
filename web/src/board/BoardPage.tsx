@@ -38,7 +38,7 @@ import {
   TYPES,
 } from "./filters";
 import { columns, STATUSES } from "./order";
-import { decode, encode, lastQuery, migrate, remember } from "./query";
+import { decode, encode, lastQuery, remember } from "./query";
 import { Rail } from "./Rail";
 import { StatusSwitcher } from "./StatusSwitcher";
 
@@ -121,11 +121,18 @@ export function BoardPage() {
   useLayoutEffect(() => {
     if (stored) replaceQuery(stored);
   }, [stored]);
-  useEffect(() => remember(search), [search]);
+  // At commit: a deferred store would land after a later clear and undo it via the restore above.
+  useLayoutEffect(() => remember(search), [search]);
+  // Only a bare /board with nothing stored at mount takes the legacy filters (R3.2, D6).
+  const blank = useRef(at < 0 && stored === null).current;
   useEffect(() => {
-    if (!system) return;
-    const m = migrate(system.projects ?? []);
-    if (m && !lastQuery()) set(m);
+    if (!system || !blank || search !== "") return;
+    const rows = system.projects ?? [];
+    void import("./legacy").then(({ migrate, forgetLegacy }) => {
+      const m = migrate(rows);
+      if (m) set(m);
+      forgetLegacy();
+    });
   }, [system]);
   const badStatus = status === null && new URLSearchParams(search).has("status");
   useEffect(() => {

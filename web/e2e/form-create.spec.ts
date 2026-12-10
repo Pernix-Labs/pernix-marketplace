@@ -400,7 +400,7 @@ test.describe("07 states", () => {
         .locator(".px-kv")
         .filter({ has: page.locator("dt", { hasText: /^Auto Approve$/ }) })
         .getByRole("button"),
-    ).toHaveText("Use default (currently On)");
+    ).toHaveText("Default (On)");
   });
 
   test("Create Spec: Choose documents starts from the default and sends the chosen set", async ({

@@ -286,6 +286,12 @@ describe("header actions per status", () => {
       );
     expect(crumb([{ key: "orca-1", name: "sandbox" }])).toContain('href="/projects/orca-1"');
     expect(crumb([{ key: "sandbox", name: "other" }])).not.toContain("/projects/");
+    const both = crumb([
+      { key: "sandbox", name: "other" },
+      { key: "orca-1", name: "sandbox" },
+    ]);
+    expect(both).toContain('href="/projects/orca-1">sandbox<');
+    expect(both).not.toContain(">other<");
   });
   test("F10: crumbs are Projects > project > id after a labelled Back; mobile links the project under the title", () => {
     const head = (mobile: boolean, projects: { key: string; name: string }[]) =>
