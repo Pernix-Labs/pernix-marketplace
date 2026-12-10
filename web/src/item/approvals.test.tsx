@@ -103,31 +103,51 @@ describe("rows per type and state", () => {
   test("Spec, writable: Auto Approve and Auto Merge menu buttons", () => {
     const s = html(<Details view={v()} system={null} />);
     expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(2);
-    expect(s).toContain(">Requirements, Design</button>");
-    expect(s).toContain(">Off</button>");
+    expect(s).toContain(">Requirements, Design</span></button>");
+    expect(s).toContain(">Off</span></button>");
   });
-  test("Spec set to Use default: button names what the default resolves to", () => {
+  test("Spec set to Use default: one-line button names what the default resolves to, title has it in full", () => {
     const view = v({ autoMerge: true, autoMergeSetting: { own: null, default: true } });
-    expect(html(<Details view={view} system={null} />)).toContain(
-      ">Use default (currently On)</button>",
+    expect(html(<Details view={view} system={null} />)).toMatch(
+      /title="Use default \(currently On\)"[^>]*><span class="px-kv__btn">Default \(On\)<\/span><\/button>/,
     );
   });
   test("Spec, empty set: None", () => {
     expect(html(<Details view={v({ autoApprove: [] })} system={null} />)).toContain(
-      ">None</button>",
+      ">None</span></button>",
     );
   });
-  test("Task: QA tri-state shows the declaration, Undeclared is never sendable (R4.6)", () => {
-    const un = html(<Details view={v({ type: "task" })} system={null} />);
-    expect(un).toMatch(/value checked disabled\/>Undeclared/);
-    const yes = html(<Details view={v({ type: "task", needsQa: true })} system={null} />);
-    expect(yes).toContain("Needs QA");
+  test("Task: one QA row, no Undeclared option, no repeated QA heading (R4.6)", () => {
+    const qa = (h: string) =>
+      h.match(/<dt class="px-kv__key">QA<\/dt><dd[^>]*>(.*?)<\/dd>/)?.[1] ?? "";
+    const un = qa(html(<Details view={v({ type: "task" })} system={null} />));
+    expect(un).toContain("Not declared yet (required before start)");
+    expect(un).toMatch(/value="yes"\/>Needs QA.*value="no"\/>No QA/);
+    expect(un).not.toContain("Undeclared");
+    expect(un).toContain('<legend class="px-sr-only">QA</legend>');
+    const yes = qa(html(<Details view={v({ type: "task", needsQa: true })} system={null} />));
     expect(yes).toMatch(/value="yes" checked/);
-    const locked = html(
-      <Details view={v({ type: "task", needsQa: false, locks: ["needs-qa"] })} system={null} />,
+    expect(yes).not.toContain("Undeclared");
+    expect(yes).not.toContain("Not declared yet");
+    // Read-only viewers (a lock, a sealed or another login's item) see plain text.
+    const locked = v({ type: "task", needsQa: false, locks: ["needs-qa"] });
+    expect(qa(html(<Details view={locked} system={null} />))).toBe("No QA");
+    const other = v({ type: "task", writable: false });
+    expect(qa(html(<Details view={other} system={null} />))).toBe(
+      "Not declared yet (required before start)",
     );
-    expect(locked).toContain('aria-readonly="true"');
     expect(html(<Details view={v()} system={null} />)).not.toContain("Needs QA");
+  });
+  test("Skips: a Task's No QA shows only in its QA row; a Spec still lists QA (R4.6)", () => {
+    const skips = (o: Partial<ItemView>) =>
+      html(<Details view={v(o)} system={null} />).match(
+        /<dt class="px-kv__key">Skips<\/dt><dd[^>]*>(.*?)<\/dd>/,
+      )?.[1];
+    expect(skips({ type: "task", needsQa: false, skips: ["qa"] })).toBe("None");
+    expect(skips({ type: "task", needsQa: false, skips: ["code-review", "qa"] })).toBe(
+      "Code Review",
+    );
+    expect(skips({ type: "spec", skips: ["qa"] })).toBe("QA");
   });
   const spike = (o: Partial<ItemView> = {}) =>
     v({ type: "spike", status: "in-progress", autoMerge: false, ...o });
@@ -168,7 +188,7 @@ describe("rows per type and state", () => {
     expect(s).toContain("Approvals");
     expect(s).toContain("Auto Approve");
     expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(2);
-    expect(s).toContain(">Off</button>");
+    expect(s).toContain(">Off</span></button>");
   });
   for (const [name, o] of [
     ["Done", { status: "done" }],
@@ -487,8 +507,8 @@ describe("sends", () => {
     H.busy = { approve: true, merge: true };
     const s = html(<Details view={v()} system={null} />);
     expect(s.match(/aria-busy="true"/g)?.length).toBe(2);
-    expect(s).toContain(">Off</button>");
-    expect(s).toContain(">Requirements, Design</button>");
+    expect(s).toContain(">Off</span></button>");
+    expect(s).toContain(">Requirements, Design</span></button>");
     // Focusable while busy so overlay focus restore lands on the trigger (R14.4).
     expect(s).not.toMatch(/ disabled/);
     expect(s.match(/aria-disabled="true"/g)?.length).toBe(2);
