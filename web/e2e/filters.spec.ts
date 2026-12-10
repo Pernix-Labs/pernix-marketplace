@@ -227,6 +227,137 @@ test("filters live in the URL across reload; bare /board restores the last query
   await expectShown(page, count(isMine));
 });
 
+test("clearing the last filter sticks even within one frame of setting it (R3.3)", async ({
+  fake,
+  page,
+}) => {
+  test.skip(isMobile(page), "the Mine chip is desktop only");
+  await ready(page, fake);
+  // Two clicks a render apart but before the next paint: no deferred store may undo the clear.
+  await page.evaluate(async () => {
+    const chip = () =>
+      [...document.querySelectorAll<HTMLButtonElement>(".px-fb-chip--toggle")].find(
+        (b) => b.textContent?.trim() === "Mine",
+      );
+    chip()?.click();
+    await new Promise((r) => setTimeout(r, 0));
+    chip()?.click();
+  });
+  await expect(page).toHaveURL(/\/board$/);
+  await expectShown(page, TOTAL);
+  expect(await page.evaluate(() => localStorage.getItem("pernix.board.query"))).toBe("");
+});
+
+test("Board in the nav while on the filtered board adds no history entry (D6)", async ({
+  fake,
+  page,
+}) => {
+  await ready(page, fake);
+  await page.goto("/board?mine=1");
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("link", { name: "System", exact: true }).click();
+  await expect(page).toHaveURL(/\/system$/);
+  await nav.getByRole("link", { name: "Board", exact: true }).click();
+  await expect(page).toHaveURL(/\/board\?mine=1$/);
+  await nav.getByRole("link", { name: "Board", exact: true }).click();
+  await expect(page).toHaveURL(/\/board\?mine=1$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/system$/);
+});
+
+const LEGACY = JSON.stringify({
+  v: 1,
+  projects: ["alpha"],
+  repos: [],
+  mine: false,
+  types: [],
+  flags: [],
+  text: "",
+});
+
+test("legacy filters apply only to a bare /board with nothing stored, then are removed (R3.6, D6)", async ({
+  fake,
+  page,
+}) => {
+  await ready(page, fake);
+  // Seed off the board: ready()'s bare /board migrates whenever its /api/system lands, maybe after a seed.
+  await page.goto("/system");
+  const seed = (query: string | null) =>
+    page.evaluate(
+      ([legacy, q]) => {
+        localStorage.setItem("pernix.board.filters", legacy);
+        if (q === null) localStorage.removeItem("pernix.board.query");
+        else localStorage.setItem("pernix.board.query", q);
+      },
+      [LEGACY, query] as const,
+    );
+  const legacy = () => page.evaluate(() => localStorage.getItem("pernix.board.filters"));
+  await seed(null);
+  await page.goto("/board?mine=1");
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await expectShown(page, count(isMine));
+  await expect(page).toHaveURL(/\/board\?mine=1$/);
+  expect(await legacy()).toBe(LEGACY);
+  await seed("");
+  await page.goto("/board");
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await expectShown(page, TOTAL);
+  await expect(page).toHaveURL(/\/board$/);
+  expect(await legacy()).toBe(LEGACY);
+  await seed(null);
+  await page.goto("/board");
+  await expect(page).toHaveURL(/\/board\?project=k-alpha$/);
+  await expect.poll(legacy).toBeNull();
+});
+
+test("a legacy migration that lands after leaving /board writes nothing onto the new page and keeps the filters as the last board query (R3.6)", async ({
+  fake,
+  page,
+}) => {
+  await ready(page, fake);
+  await page.goto("/system");
+  await page.evaluate((legacy) => {
+    localStorage.setItem("pernix.board.filters", legacy);
+    localStorage.removeItem("pernix.board.query");
+  }, LEGACY);
+  let release = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  let chunk = "";
+  const requested = new Promise<void>((r) =>
+    page.route(/\/assets\/legacy-[^/]+\.js$/, async (route) => {
+      chunk = route.request().url();
+      r();
+      await held;
+      await route.continue();
+    }),
+  );
+  await page.goto("/board");
+  await requested;
+  await page
+    .getByRole("link", { name: /^Needs you/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/needs-you$/);
+  release();
+  // The board's import() shares this module; one task after it resolves, its then has run.
+  await page.evaluate(async (u) => {
+    await import(u);
+    await new Promise((r) => setTimeout(r));
+  }, chunk);
+  await expect(page).toHaveURL(/\/needs-you$/);
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("pernix.board.query")))
+    .toBe("project=k-alpha");
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Board", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/board\?project=k-alpha$/);
+});
+
 test("/ focuses search on desktop", async ({ fake, page }) => {
   test.skip(isMobile(page), "keyboard shortcut is desktop only");
   await ready(page, fake);

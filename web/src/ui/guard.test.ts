@@ -33,9 +33,9 @@ vi.mock("preact/hooks", () => ({
   useId: () => "keep",
 }));
 
-vi.mock("../router", () => ({ setLeaveGuard: vi.fn(), navigate: vi.fn() }));
+vi.mock("../router", () => ({ setLeaveGuard: vi.fn(), leave: vi.fn() }));
 
-const { navigate, setLeaveGuard } = await import("../router");
+const { leave, setLeaveGuard } = await import("../router");
 const { Discard, useLeaveGuard } = await import("./guard");
 
 const add = vi.fn();
@@ -95,14 +95,15 @@ test("blocked navigation keeps the target and opens the dialog; Keep editing clo
   expect(dialog).not.toBeNull();
   (dialog as VNode<{ onKeep(): void }>).props.onKeep();
   expect(render(true).dialog).toBeNull();
-  expect(navigate).not.toHaveBeenCalled();
+  expect(leave).not.toHaveBeenCalled();
 });
 
-test("Discard navigates to the kept target with force", () => {
+test("Discard disarms the guard, then leaves for the kept target", () => {
   render(true);
   guardFn()("/items/it_0123456789");
+  vi.mocked(leave).mockImplementation(() => expect(setLeaveGuard).toHaveBeenLastCalledWith(null));
   (render(true).dialog as VNode<{ onDiscard(): void }>).props.onDiscard();
-  expect(navigate).toHaveBeenCalledWith("/items/it_0123456789", { force: true });
+  expect(leave).toHaveBeenCalledWith("/items/it_0123456789");
 });
 
 test("clear() removes the guard and the listener once", () => {

@@ -431,6 +431,23 @@ test("in-progress limit card absent without inProgress", async ({ fake, page }) 
   await expect(page.locator('.px-sys__card[aria-hidden="true"]')).toHaveCount(0);
 });
 
+test("F5: a Settings read failure after a good read shows the check age, not a load error (R6)", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, systemHealthy, "installed", "/settings");
+  await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("3 of 5 items");
+  await page.route("**/api/system", (r) => r.abort());
+  await advance(page, fake, 5_000);
+  const b = page.getByRole("alert").filter({ hasText: "Retry" });
+  await expect(b).toContainText("Showing the check from 5 s ago.");
+  await expect(b).not.toContainText("Can't load the settings");
+  await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("3 of 5 items");
+  await page.unroute("**/api/system");
+  await b.getByRole("button", { name: "Retry" }).click();
+  await expect(b).toHaveCount(0);
+});
+
 test("R7.5: the limit card shows each read's count and limit (F11)", async ({ fake, page }) => {
   await open(page, fake, systemHealthy, "installed", "/settings");
   await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("3 of 5 items");

@@ -25,7 +25,15 @@ async function walk(page: Page): Promise<void> {
     await nav.getByRole("link", { name, exact: true }).click();
     await expect(page).toHaveTitle(`${title} · Pernix`);
   }
-  for (const path of [`/items/${item()}`, `/items/${item()}/threads`, "/system", "/board"]) {
+  // Settings lives in the account menu, on desktop and in the mobile header.
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page
+    .getByRole("menu", { name: "Account menu" })
+    .getByRole("menuitem", { name: "Settings" })
+    .click();
+  await expect(page).toHaveTitle("Settings · Pernix");
+  const paths = [`/items/${item()}`, `/items/${item()}/threads`, "/system", "/settings", "/board"];
+  for (const path of paths) {
     await load(page, () => page.goto(path));
     await load(page, () => page.reload());
   }
