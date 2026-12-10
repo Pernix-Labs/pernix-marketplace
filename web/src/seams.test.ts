@@ -86,6 +86,9 @@ const SEAMS: Seam[] = [
       "project/ProjectPage.tsx": "DS11 project switcher lists Orca projects",
       "project/ProjectsList.tsx": "web-nav R2.3 lists Orca projects",
       "project/LegacyProject.tsx": "web-nav R2.4 redirects a key or name to its key",
+      "board/filters.ts": "web-nav C3 board filters hold keys, entries carry names",
+      "board/FilterMenu.tsx": "web-nav C4 project filter options are Orca projects",
+      "board/BoardPage.tsx": "web-nav R3.6 legacy board filters map names to keys",
     },
   },
   {

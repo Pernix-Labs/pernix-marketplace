@@ -147,7 +147,7 @@ export function projectKey(name: string, system: SystemStatus | null): string | 
   return ps.length === 1 ? ps[0].key : null;
 }
 
-// "." and ".." collapse even as %2E (WHATWG URL), so they are escaped twice and keyOf undoes it.
+// "." and ".." collapse even as %2E (WHATWG URL), so they are escaped twice and project/text keyOf undoes it.
 // shortcut: a literal key "%2E" or "%2E%2E" reads back as a dot key, fine while keys hold no "%".
 const DOTS = /^\.\.?$/;
 
@@ -160,16 +160,6 @@ export function projectHref(key: string): string {
         (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
       );
   return `/projects/${seg}`;
-}
-
-/** The Orca key a `/projects/:key` segment names, or null when it does not decode. */
-export function keyOf(seg: string): string | null {
-  try {
-    const k = decodeURIComponent(seg);
-    return k === "%2E" ? "." : k === "%2E%2E" ? ".." : k;
-  } catch {
-    return null;
-  }
 }
 
 export function repoLabel(id: string, system: SystemStatus | null): string {

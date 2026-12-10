@@ -34,7 +34,14 @@ const es = [
   entry("A-2", { project: "p1", repo: "r2", flags: [flag("blocked")] }),
   entry("B-1", { project: "p2", repo: "r3", flags: [flag("blocked"), flag("waiting-human")] }),
 ];
-const system = { repos: [{ repo: "r1", name: "Org/one" }] } as unknown as SystemStatus;
+const system = {
+  repos: [{ repo: "r1", name: "Org/one" }],
+  projects: [
+    { key: "k1", name: "p1" },
+    { key: "k2", name: "p2" },
+    { key: "k3", name: "p3" },
+  ],
+} as unknown as SystemStatus;
 
 const props = (f: Partial<Filters> = {}, o: Partial<FilterBarProps> = {}): FilterBarProps => ({
   filters: { ...EMPTY, ...f },
@@ -57,7 +64,10 @@ test("chip summaries: All, one value, first +n, labels via labels.ts", () => {
   expect(chipValue(f, "repo", system)).toBe("Org/one +1");
   expect(chipValue(f, "flag", system)).toBe("Waiting on you");
   expect(chipValue(f, "project", system)).toBe("All");
-  expect(desk({ projects: ["p2"] })).toContain('<span class="px-fb-chip__label">Project</span> p2');
+  expect(desk({ projects: ["k2"] })).toContain('<span class="px-fb-chip__label">Project</span> p2');
+  expect(desk({ projects: ["nope"] })).toContain(
+    '<span class="px-fb-chip__label">Project</span> nope',
+  );
 });
 
 test("count prop replaces the item count, e.g. Loading items", () => {
@@ -84,22 +94,27 @@ test("search input accepts at most 200 characters (R2.5)", () => {
   expect(desk()).toMatch(/<input[^>]*aria-label="Search items"[^>]*maxLength="200"/i);
 });
 
-test("menu rows: counts, repos of chosen projects, zero-count flags disabled", () => {
+test("menu rows: projects by key from system.projects, counts, repos of chosen projects, zero-count flags disabled", () => {
   const more = [
     ...es,
     entry("B-2", { project: "p2", repo: "r3" }),
     entry("B-3", { project: "p2" }),
   ];
   expect(rows("project", more, EMPTY, system)).toEqual([
-    { key: "p2", label: "p2", count: 3 },
-    { key: "p1", label: "p1", count: 2 },
+    { key: "k2", label: "p2", count: 3 },
+    { key: "k1", label: "p1", count: 2 },
   ]);
+  expect(rows("project", more, { ...EMPTY, projects: ["k3"] }, system).at(-1)).toEqual({
+    key: "k3",
+    label: "p3",
+    count: 0,
+  });
   expect(rows("repo", more, EMPTY, system).map((r) => [r.label, r.count])).toEqual([
     ["Org/one", 2],
     ["r3", 2],
     ["r2", 1],
   ]);
-  expect(rows("repo", es, { ...EMPTY, projects: ["p1"] }, system)).toEqual([
+  expect(rows("repo", es, { ...EMPTY, projects: ["k1"] }, system)).toEqual([
     { key: "r1", label: "Org/one", count: 1 },
     { key: "r2", label: "r2", count: 1 },
   ]);
@@ -142,9 +157,14 @@ test("menu rows: counts, repos of chosen projects, zero-count flags disabled", (
 });
 
 test("unchoosing a project drops its repos", () => {
-  const f = { ...EMPTY, projects: ["p1", "p2"], repos: ["r1", "r3"] };
-  expect(withDim(f, "project", ["p1"], es).repos).toEqual(["r1"]);
-  expect(withDim(f, "flag", ["paused"], es).repos).toEqual(["r1", "r3"]);
+  const f = { ...EMPTY, projects: ["k1", "k2"], repos: ["r1", "r3"] };
+  expect(withDim(f, "project", ["k1"], es, system)).toEqual({
+    ...f,
+    projects: ["k1"],
+    repos: ["r1"],
+  });
+  expect(withDim(f, "flag", ["paused"], es, system).repos).toEqual(["r1", "r3"]);
+  expect(withDim(f, "project", ["nope"], es, system).projects).toEqual(["nope"]);
 });
 
 type Node = VNode<{
@@ -168,13 +188,13 @@ function find(v: ComponentChildren, text: string, clickable = true): Node | unde
 test("mobile sheet swap: one sheet at a time, Done returns to Filters", () => {
   const set = vi.fn<(v: SheetView) => void>();
   const onChange = vi.fn();
-  const p = props({ projects: ["p1", "p2"] }, { onChange, shown: 2, mobile: true });
+  const p = props({ projects: ["k1", "k2"] }, { onChange, shown: 2, mobile: true });
 
   const filters = sheet("filters", set, p);
   expect(filters.props.title).toBe("Filters");
   expect(find(filters, "+1", false)).toBeDefined();
   find(filters, "Remove p1")?.props.onClick?.();
-  expect(onChange).toHaveBeenLastCalledWith({ ...p.filters, projects: ["p2"] });
+  expect(onChange).toHaveBeenLastCalledWith({ ...p.filters, projects: ["k2"] });
   find(filters, "Project")?.props.onClick?.();
   expect(set).toHaveBeenLastCalledWith("project");
   find(filters, "Flag")?.props.onClick?.();
@@ -201,7 +221,7 @@ test("badge counts sheet dimensions, not search text; active() still counts text
   const f = {
     ...EMPTY,
     text: "watch",
-    projects: ["p1"],
+    projects: ["k1"],
     flags: ["waiting-human" as const],
     mine: true,
   };

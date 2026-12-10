@@ -38,7 +38,8 @@ export const PARAM: Record<string, RegExp> = {
   id: /^it_[0-9a-f]{10}$/,
   at: /^at_[0-9a-f]{10}$/,
   tab: /^(docs|threads|reports|history|assignments)$/,
-  key: /^[A-Za-z0-9._~%-]{1,256}$/,
+  // One decoded byte per char or %XX; the daemon caps an Orca project id at 256 bytes.
+  key: /^(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2}){1,256}$/,
 };
 
 const named = (name: string) => () => `${name} · Pernix`;

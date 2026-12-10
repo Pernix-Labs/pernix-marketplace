@@ -1,5 +1,4 @@
 import type { Ref } from "preact";
-import { useState } from "preact/hooks";
 import type { BoardEntry, Status } from "../api";
 import { useStore } from "../store";
 import { statusLabel } from "../text/labels";
@@ -17,10 +16,12 @@ export type ColumnProps = {
   filtered: boolean;
   mobile?: boolean;
   colRef?: Ref<HTMLElement>;
+  all?: boolean;
+  onMore?: () => void;
 };
 
-export function Column({ status, ids, byId, now, filtered, mobile, colRef }: ColumnProps) {
-  const [all, setAll] = useState(false);
+export function Column(p: ColumnProps) {
+  const { status, ids, byId, now, filtered, mobile, colRef, all } = p;
   const label = statusLabel(status);
   const shown = all ? ids : ids.slice(0, FIRST_PAGE);
   const more = ids.length - shown.length;
@@ -59,7 +60,7 @@ export function Column({ status, ids, byId, now, filtered, mobile, colRef }: Col
           variant="ghost"
           size={mobile ? "touch" : "sm"}
           class="px-col__more"
-          onClick={() => setAll(true)}
+          onClick={p.onMore}
         >
           Show {more} more
         </Button>

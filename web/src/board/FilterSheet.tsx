@@ -63,7 +63,7 @@ export function FilterSheet(p: FilterBarProps) {
               value={chipValue(f, d, system)}
               applied
               onOpen={() => setView(d === "type" ? "filters" : d)}
-              onClear={() => onChange(withDim(f, d, [], entries))}
+              onClear={() => onChange(withDim(f, d, [], entries, system))}
             />
           ))}
           {f.mine && <MineChip on onChange={(mine) => onChange({ ...f, mine })} />}
@@ -89,7 +89,11 @@ export function sheet(
         title={DIM_LABEL[view]}
         onClose={() => setView("filters")}
         footer={[
-          <Button key="c" size="touch" onClick={() => onChange(withDim(f, view, [], entries))}>
+          <Button
+            key="c"
+            size="touch"
+            onClick={() => onChange(withDim(f, view, [], entries, system))}
+          >
             Clear
           </Button>,
           <Button key="d" variant="primary" size="touch" onClick={() => setView("filters")}>
@@ -103,7 +107,7 @@ export function sheet(
         <CheckRows
           rows={rows(view, entries, f, system)}
           selected={sel}
-          onChange={(vs) => onChange(withDim(f, view, vs, entries))}
+          onChange={(vs) => onChange(withDim(f, view, vs, entries, system))}
           touch
         />
       </BottomSheet>
@@ -123,7 +127,7 @@ export function sheet(
                 type="button"
                 class="px-fb-tag__clear"
                 aria-label={`Remove ${labelOf(d, sel[0], system)}`}
-                onClick={() => onChange(withDim(f, d, sel.slice(1), entries))}
+                onClick={() => onChange(withDim(f, d, sel.slice(1), entries, system))}
               >
                 <Icon name="close" />
               </button>

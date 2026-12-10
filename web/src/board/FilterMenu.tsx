@@ -6,7 +6,7 @@ import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
 import { Icon } from "../ui/Icon";
 import { Popover } from "../ui/Popover";
-import { type Filters, projectsOf, prune, reposOf, TYPES } from "./filters";
+import { type Filters, projectNames, reposOf, TYPES } from "./filters";
 
 export type Dim = "project" | "repo" | "type" | "flag";
 export type Row = { key: string; label: string; count: number };
@@ -17,7 +17,7 @@ export const DIM_LABEL: Record<Dim, string> = {
   type: "Type",
   flag: "Flag",
 };
-const FLAGS = Object.keys({
+export const FLAGS = Object.keys({
   blocked: 0,
   "waiting-human": 1,
   "waiting-foreman": 2,
@@ -41,12 +41,14 @@ export function rows(d: Dim, es: BoardEntry[], f: Filters, system: SystemStatus 
   const row = (key: string, count: number) => ({ key, label: labelOf(d, key, system), count });
   const byCount = (a: Row, b: Row) => b.count - a.count || a.label.localeCompare(b.label);
   if (d === "project")
-    return projectsOf(es)
-      .map((p) => row(p.key, p.count))
+    return (system?.projects ?? [])
+      .map((p) => row(p.key, es.filter((e) => e.project === p.name).length))
+      .filter((r) => r.count > 0 || f.projects.includes(r.key))
       .sort(byCount);
   if (d === "repo") {
-    const inScope = es.filter((e) => f.projects.length === 0 || f.projects.includes(e.project));
-    return reposOf(es, f.projects)
+    const names = projectNames(f.projects, system);
+    const inScope = es.filter((e) => f.projects.length === 0 || names.includes(e.project));
+    return reposOf(es, names)
       .map((r) => row(r, inScope.filter((e) => e.repo === r).length))
       .sort(byCount);
   }
@@ -55,9 +57,17 @@ export function rows(d: Dim, es: BoardEntry[], f: Filters, system: SystemStatus 
 }
 
 /** A new selection for one dimension; a project change drops repos of unchosen projects. */
-export function withDim(f: Filters, d: Dim, values: string[], es: BoardEntry[]): Filters {
+export function withDim(
+  f: Filters,
+  d: Dim,
+  values: string[],
+  es: BoardEntry[],
+  system: SystemStatus | null,
+): Filters {
   const next = { ...f, [field[d]]: values };
-  return d === "project" ? prune(next, es) : next;
+  if (d !== "project") return next;
+  const repos = reposOf(es, projectNames(values, system));
+  return { ...next, repos: next.repos.filter((r) => repos.includes(r)) };
 }
 
 export const toggle = (vs: string[], v: string, on: boolean) =>

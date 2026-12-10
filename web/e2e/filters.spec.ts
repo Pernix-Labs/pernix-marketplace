@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { BoardEntry } from "../src/api";
-import { boardOf, item, PROJECT_ROWS, SEARCH_MAX, system, withProjects } from "./fake/fixtures";
+import { boardOf, item, SEARCH_MAX, system, withProjects } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -26,7 +26,10 @@ const TOTAL = b.entries.length;
 const isMobile = (page: Page) => (page.viewportSize()?.width ?? 0) < 640;
 const count = (pred: (e: BoardEntry) => boolean) => b.entries.filter(pred).length;
 
-async function ready(page: Page, fake: Fake) {
+const ROWS = ["alpha", "beta", "gamma"].map((name) => ({ key: `k-${name}`, name }));
+
+async function ready(page: Page, fake: Fake, s = withProjects(system, ROWS)) {
+  fake.setSystem(s);
   fake.setBoard(b);
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/board");
@@ -127,8 +130,12 @@ test("each dimension filters on its own", async ({ fake, page }) => {
       expect(n).toBeLessThan(TOTAL);
       await apply();
       await expectShown(page, n);
+      // The board stores its query in an effect: clear only once it has.
+      await expect
+        .poll(() => page.evaluate(() => localStorage.getItem("pernix.board.query")))
+        .toBe(new URL(page.url()).search.slice(1));
       await page.evaluate(() => localStorage.clear());
-      await page.reload();
+      await page.goto("/board");
       await expectShown(page, TOTAL);
     });
   }
@@ -189,28 +196,119 @@ test("No match shows the empty state and Clear filters restores the board", asyn
   await expectShown(page, TOTAL);
 });
 
-test("filters persist across reload", async ({ fake, page }) => {
+test("filters live in the URL across reload; bare /board restores the last query (R3.1-R3.3)", async ({
+  fake,
+  page,
+}) => {
   await ready(page, fake);
+  await pick(page, "Project", ["alpha"]);
   await pickType(page, "Spec");
   await page.getByRole("textbox", { name: "Search items" }).fill("item");
-  await page.reload();
-  await expect(page.locator(".px-conn--connected")).toBeVisible();
-  expect(
-    JSON.parse((await page.evaluate(() => localStorage.getItem("pernix.board.filters"))) ?? ""),
-  ).toEqual({
-    v: 1,
-    projects: [],
-    repos: [],
-    mine: false,
-    types: ["spec"],
-    flags: [],
-    text: "item",
+  const query = "project=k-alpha&type=spec&q=item";
+  await expect(page).toHaveURL(new RegExp(`/board\\?${query}$`));
+  const n = count((e) => inAlpha(e) && e.type === "spec");
+  for (const go of [() => page.reload(), () => page.goto("/board")]) {
+    await go();
+    await expect(page.locator(".px-conn--connected")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/board\\?${query}$`));
+    await expect(page.getByRole("textbox", { name: "Search items" })).toHaveValue("item");
+    await expectShown(page, n);
+  }
+  expect(await page.evaluate(() => localStorage.getItem("pernix.board.query"))).toBe(query);
+  expect(await page.evaluate(() => localStorage.getItem("pernix.board.filters"))).toBeNull();
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Board", exact: true })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/board\\?${query}$`));
+  await expectShown(page, n);
+  await page.goto("/board?mine=1");
+  await expect(page.getByRole("textbox", { name: "Search items" })).toHaveValue("");
+  await expectShown(page, count(isMine));
+});
+
+test("clearing the last filter sticks even within one frame of setting it (R3.3)", async ({
+  fake,
+  page,
+}) => {
+  test.skip(isMobile(page), "the Mine chip is desktop only");
+  await ready(page, fake);
+  // Two clicks a render apart but before the next paint: no deferred store may undo the clear.
+  await page.evaluate(async () => {
+    const chip = () =>
+      [...document.querySelectorAll<HTMLButtonElement>(".px-fb-chip--toggle")].find(
+        (b) => b.textContent?.trim() === "Mine",
+      );
+    chip()?.click();
+    await new Promise((r) => setTimeout(r, 0));
+    chip()?.click();
   });
-  await expect(page.getByRole("textbox", { name: "Search items" })).toHaveValue("item");
-  await expectShown(
-    page,
-    count((e) => e.type === "spec"),
-  );
+  await expect(page).toHaveURL(/\/board$/);
+  await expectShown(page, TOTAL);
+  expect(await page.evaluate(() => localStorage.getItem("pernix.board.query"))).toBe("");
+});
+
+test("Board in the nav while on the filtered board adds no history entry (D6)", async ({
+  fake,
+  page,
+}) => {
+  await ready(page, fake);
+  await page.goto("/board?mine=1");
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("link", { name: "System", exact: true }).click();
+  await expect(page).toHaveURL(/\/system$/);
+  await nav.getByRole("link", { name: "Board", exact: true }).click();
+  await expect(page).toHaveURL(/\/board\?mine=1$/);
+  await nav.getByRole("link", { name: "Board", exact: true }).click();
+  await expect(page).toHaveURL(/\/board\?mine=1$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/system$/);
+});
+
+const LEGACY = JSON.stringify({
+  v: 1,
+  projects: ["alpha"],
+  repos: [],
+  mine: false,
+  types: [],
+  flags: [],
+  text: "",
+});
+
+test("legacy filters apply only to a bare /board with nothing stored, then are removed (R3.6, D6)", async ({
+  fake,
+  page,
+}) => {
+  await ready(page, fake);
+  // Seed off the board: ready()'s bare /board migrates whenever its /api/system lands, maybe after a seed.
+  await page.goto("/system");
+  const seed = (query: string | null) =>
+    page.evaluate(
+      ([legacy, q]) => {
+        localStorage.setItem("pernix.board.filters", legacy);
+        if (q === null) localStorage.removeItem("pernix.board.query");
+        else localStorage.setItem("pernix.board.query", q);
+      },
+      [LEGACY, query] as const,
+    );
+  const legacy = () => page.evaluate(() => localStorage.getItem("pernix.board.filters"));
+  await seed(null);
+  await page.goto("/board?mine=1");
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await expectShown(page, count(isMine));
+  await expect(page).toHaveURL(/\/board\?mine=1$/);
+  expect(await legacy()).toBe(LEGACY);
+  await seed("");
+  await page.goto("/board");
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await expectShown(page, TOTAL);
+  await expect(page).toHaveURL(/\/board$/);
+  expect(await legacy()).toBe(LEGACY);
+  await seed(null);
+  await page.goto("/board");
+  await expect(page).toHaveURL(/\/board\?project=k-alpha$/);
+  await expect.poll(legacy).toBeNull();
 });
 
 test("/ focuses search on desktop", async ({ fake, page }) => {
@@ -316,24 +414,34 @@ const answered = (page: Page, text: string) =>
       new URL(r.url()).searchParams.get("text") === text,
   );
 
-test("project menu and chip show Orca names", async ({ fake, page }) => {
-  fake.setSystem(withProjects(system, [...PROJECT_ROWS, { key: "beta", name: "Beta Works" }]));
-  await ready(page, fake);
+test("project menu lists Orca projects with items; URL holds the key, chip the name", async ({
+  fake,
+  page,
+}) => {
+  const rows = [
+    { key: "k-beta", name: "beta" },
+    { key: "k-alpha", name: "alpha" },
+    { key: "k-delta", name: "delta" },
+  ];
+  await ready(page, fake, withProjects(system, rows));
+  const by = (n: string) => count((e) => e.project === n);
   const menu = await openDim(page, "Project");
-  await expect(menu.locator("label.px-check")).toHaveText(["Alpha Project", "Beta Works", "gamma"]);
+  await expect(menu.locator("label.px-check")).toHaveText(
+    ["alpha", "beta"].sort((x, y) => by(y) - by(x) || x.localeCompare(y)),
+  );
   await menu.getByRole("button", { name: "Done" }).click();
   if (isMobile(page)) await closeSheet(page);
-  await pick(page, "Project", ["Alpha Project"]);
+  await pick(page, "Project", ["alpha"]);
   await expectShown(page, count(inAlpha));
   const chip = isMobile(page) ? page.locator(".px-fb-applied") : page.locator(".px-fb-bar");
   await expect(chip.locator(".px-fb-chip__main").filter({ hasText: "Project" })).toHaveText(
-    /Alpha Project/,
+    /alpha/,
   );
-  await expect(page).toHaveURL(/\/board$/);
-  const saved = await page.evaluate(() => localStorage.getItem("pernix.board.filters"));
-  expect(JSON.parse(saved ?? "").projects).toEqual(["alpha"]);
+  await expect(page).toHaveURL(/\/board\?project=k-alpha$/);
+  expect(await page.evaluate(() => localStorage.getItem("pernix.board.query"))).toBe(
+    "project=k-alpha",
+  );
 });
-
 test("text filter matches description through search", async ({ fake, page }) => {
   describeItems(fake);
   await ready(page, fake);

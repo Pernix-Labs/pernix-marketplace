@@ -34,10 +34,10 @@ vi.mock("../router", async (orig) => ({
   ...(await orig<typeof import("../router")>()),
   useRoute: () => ({ url }),
 }));
-vi.mock("../board/filters", async (orig) => ({
-  ...(await orig<typeof import("../board/filters")>()),
-  load: () => filters,
-}));
+vi.mock("../board/query", async (orig) => {
+  const m = await orig<typeof import("../board/query")>();
+  return { ...m, lastQuery: () => m.encode(filters, null) };
+});
 // R8: capture the editor's props; fake the daemon's upload and command routes.
 const net = vi.hoisted(() => ({
   props: null as
@@ -223,7 +223,8 @@ describe("create", () => {
   });
 
   test("prefill from the board filter", () => {
-    filters = { ...EMPTY, projects: ["pernix"], repos: ["repo-1"] };
+    live = { ...live, system: { ...mixed, projects: [{ key: "pk", name: "pernix" }] } };
+    filters = { ...EMPTY, projects: ["pk"], repos: ["repo-1"] };
     const html = create();
     expect(html).toContain('px-select__value">pernix<');
     expect(html).toContain('px-select__value">web-repo<');

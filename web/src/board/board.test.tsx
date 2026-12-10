@@ -1,14 +1,23 @@
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { BoardEntry, Flag, Needs } from "../api";
+import { system } from "../../e2e/fake/fixtures";
+import type { BoardEntry, Flag, Needs, SystemStatus } from "../api";
 import type { Result } from "../client/http";
 import { type Conn, live } from "../live";
 import { beginMove, type Target } from "../move/flow";
 import { needItem } from "../move/MoveTo";
+import { replaceQuery } from "../router";
 import { BoardPage, initialStatus, noMatchText } from "./BoardPage";
 import { Card, cardName } from "./Card";
 import { Column } from "./Column";
 import { highlight } from "./drag";
+
+// The board reads its query from the router's url store; routes.ts imports BoardPage, so it can't be mocked.
+function go(search: string) {
+  vi.stubGlobal("location", { pathname: "/board", hash: "" });
+  vi.stubGlobal("history", { state: null, replaceState() {} });
+  replaceQuery(search);
+}
 
 const reads = vi.hoisted(() => [] as Array<(r: Result<unknown>) => void>);
 vi.mock("../client/routes", async (orig) => ({
@@ -206,6 +215,11 @@ describe("Column", () => {
     expect(h).toContain('aria-label="QA, 6 items"');
     expect(h.match(/class="px-card[ "]/g)).toHaveLength(4);
     expect(h).toContain("Show 2 more");
+    const all = renderToString(
+      <Column status="qa" ids={es.map((e) => e.id)} byId={byId} now={NOW} filtered={false} all />,
+    );
+    expect(all.match(/class="px-card[ "]/g)).toHaveLength(6);
+    expect(all).not.toContain("Show");
   });
 
   test("empty with no filter shows No items; filtered stays blank", () => {
@@ -237,10 +251,20 @@ describe("BoardPage", () => {
   const base = live.state.get();
   afterEach(() => {
     live.state.set(base);
+    go("");
     vi.unstubAllGlobals();
   });
-  const page = (entries: BoardEntry[] | null, conn: Conn = "ready") => {
-    live.state.set({ ...base, conn, board: entries && { entries, at: 0 } });
+  const rows = [
+    { key: "k1", name: "p1" },
+    { key: "k3", name: "empty" },
+  ];
+  const sys = { ...system, projects: rows };
+  const page = (
+    entries: BoardEntry[] | null,
+    conn: Conn = "ready",
+    s: SystemStatus | null = sys,
+  ) => {
+    live.state.set({ ...base, conn, system: s, board: entries && { entries, at: 0 } });
     return renderToString(<BoardPage />);
   };
 
@@ -277,22 +301,54 @@ describe("BoardPage", () => {
     expect(h).not.toContain("px-board--dim");
   });
 
-  test("No match names filters and hidden items", () => {
-    const raw = JSON.stringify({
-      v: 1,
-      projects: [],
-      repos: [],
-      mine: true,
-      types: [],
-      flags: [],
-      text: "zz",
-    });
-    vi.stubGlobal("localStorage", { getItem: () => raw, setItem() {} });
+  test("No match names filters and hidden items; filters come from the URL, not storage (R3.2)", () => {
+    vi.stubGlobal("localStorage", { getItem: () => "type=spike", setItem() {} });
+    go("mine=1&q=zz");
     const h = page([entry("it_0000000001"), entry("it_0000000002")]);
     expect(h).toContain("No items match");
     expect(h).toContain("2 filters hide all 2 items.");
     expect(h).toContain("Clear filters");
     expect(noMatchText(1, 3, 5)).toBe("1 filter hides 3 of 5 items.");
+  });
+
+  test("bare /board renders the stored query (R3.3)", () => {
+    vi.stubGlobal("localStorage", { getItem: () => "mine=1", setItem() {} });
+    const h = page([entry("it_0000000001")]);
+    expect(h).toContain("1 filter hides all 1 items.");
+    expect(h).toContain('aria-pressed="true"');
+  });
+
+  test("an unknown project key stays applied and is named, with Clear filters (R3.4)", () => {
+    go("project=nope");
+    const h = page([entry("it_0000000001")]);
+    expect(h).toContain("No items match");
+    expect(h).toContain("No items match: unknown project nope. ");
+    expect(h).toContain("Clear filters");
+    go("type=epic");
+    expect(page([entry("it_0000000001")])).toContain("unknown type epic");
+  });
+
+  test("a known project with no items says so, with Clear filter (R3.5)", () => {
+    go("project=k3");
+    const h = page([entry("it_0000000001")]);
+    expect(h).toContain("No items in empty");
+    expect(h).toContain(">Clear filter<");
+    expect(h).not.toContain("unknown");
+  });
+
+  test("a project key filters by its name", () => {
+    go("project=k1");
+    const h = page([entry("it_0000000001"), entry("it_0000000002", { project: "p2" })]);
+    expect(h).toContain("1 of 2 items");
+    expect(h).toContain("it_0000000001");
+    expect(h).not.toContain("it_0000000002");
+  });
+
+  test("loading while system is null and a project filter is set, no flash of no-match", () => {
+    go("project=k1");
+    const h = page([entry("it_0000000001")], "ready", null);
+    expect(h).toContain("px-skelcard");
+    expect(h).not.toContain("No items match");
   });
 
   test("offline with data dims the board", () => {
@@ -314,6 +370,10 @@ describe("BoardPage", () => {
     expect(h).toContain('class="px-switch__name">QA<');
     expect(h.match(/<ol class="px-col__cards"/g)).toHaveLength(1);
     expect(h).not.toContain("Shift + scroll");
+    go("status=draft");
+    expect(page(es)).toContain('class="px-switch__name">Draft<');
+    go("status=limbo");
+    expect(page(es)).toContain('class="px-switch__name">QA<');
   });
 });
 

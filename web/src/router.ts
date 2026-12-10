@@ -1,5 +1,6 @@
 import { type AnchorHTMLAttributes, h } from "preact";
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { lastQuery } from "./board/query";
 import { notFound, PARAM, type Params, type Route, routes } from "./routes";
 import { store, useStore } from "./store";
 
@@ -43,6 +44,21 @@ function sync(): void {
   url.set(path + location.search);
 }
 
+const views = new Map<string, () => unknown>();
+type Saved = { scroll?: [number, number]; view?: Record<string, unknown> };
+// Entries left by popstate can no longer be written, so their state lives here, by entry key (R4.1).
+const saved = new Map<string, Saved>();
+const newKey = () => Math.random().toString(36).slice(2);
+// By popstate the browser has already moved the window, so popstate saves the last scroll seen.
+let seen: [number, number] = [0, 0];
+const snapshot = (scroll: [number, number] = [scrollX, scrollY]): Saved => ({
+  scroll,
+  view: Object.fromEntries([...views].map(([k, get]) => [k, get()])),
+});
+let back: Saved | null = null;
+let restore: [number, number] | null = null;
+let seq = 0;
+
 let guard: ((to: string) => boolean) | null = null;
 /** DS8: while set, `navigate` and back/forward ask it first; false keeps the page. */
 export function setLeaveGuard(g: ((to: string) => boolean) | null): void {
@@ -52,11 +68,29 @@ export function setLeaveGuard(g: ((to: string) => boolean) | null): void {
 export function navigate(to: string, opts: { replace?: boolean; force?: boolean } = {}): void {
   if (!opts.force && guard && !guard(to)) return;
   const u = new URL(to, location.href);
-  const next = canon(u.pathname) + u.search;
-  if (opts.replace) history.replaceState({ ...history.state, px: true }, "", next + u.hash);
-  else
-    history.pushState({ px: true, from: location.pathname + location.search }, "", next + u.hash);
+  let next = canon(u.pathname) + u.search;
+  // Bare /board resolves to the stored query (D6), so Board while on that board adds no entry.
+  if (next === "/board" && lastQuery()) next += `?${lastQuery()}`;
+  if (opts.replace || next === location.pathname + location.search) {
+    const st = { ...history.state, px: true };
+    // Another page on this entry: its saved scroll and view are not this page's (R4.2).
+    if (canon(u.pathname) !== location.pathname) {
+      delete st.scroll;
+      delete st.view;
+    }
+    history.replaceState(st, "", next + u.hash);
+  } else {
+    const s = snapshot();
+    const k = history.state?.key ?? newKey();
+    saved.set(k, s);
+    history.replaceState({ ...history.state, ...s, key: k }, "");
+    const from = location.pathname + location.search;
+    history.pushState({ px: true, from, key: newKey() }, "", next + u.hash);
+  }
   here = history.state;
+  seq++;
+  back = null;
+  restore = null;
   focusNext = true;
   url.set(next);
   scrollTo(0, 0);
@@ -64,16 +98,39 @@ export function navigate(to: string, opts: { replace?: boolean; force?: boolean 
 
 if (hasWindow) {
   sync();
+  addEventListener("scroll", () => (seen = [scrollX, scrollY]), { passive: true });
   addEventListener("popstate", () => {
     // The browser already moved: put the current url back; the guard opens its dialog with the target.
     if (guard && !guard(location.pathname + location.search + location.hash)) {
       history.pushState({ ...here, px: true }, "", url.get());
       return;
     }
+    const left = (here as { key?: string } | null)?.key;
+    if (left) saved.set(left, snapshot(seen));
     focusNext = true;
+    seq++;
+    back = saved.get(history.state?.key) ?? history.state ?? {};
+    restore = back?.scroll ?? null;
     sync();
     here = history.state;
   });
+}
+
+export function replaceQuery(search: string): void {
+  const next = location.pathname + (search ? `?${search}` : "");
+  history.replaceState(history.state, "", next + location.hash);
+  url.set(next);
+}
+
+export function useRemembered<T>(name: string, get: () => T): T | undefined {
+  const ref = useRef(get);
+  ref.current = get;
+  useEffect(() => {
+    views.set(name, () => ref.current());
+    return () => views.delete(name);
+  }, [name]);
+  const [v] = useState(() => back?.view?.[name] as T | undefined);
+  return v;
 }
 
 export function useRoute(): Match & { url: string } {
@@ -88,6 +145,20 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
     const p = u.split("?")[0];
     const was = last;
     last = p;
+    if (restore) {
+      const [x, y] = restore;
+      restore = null;
+      const gen = seq;
+      const end = Date.now() + 5000;
+      // After the page's effects (R4.2); a loading page may be too short, so retry up to 5 s.
+      const go = () => {
+        if (gen !== seq) return;
+        scrollTo(x, y);
+        if (Math.abs(scrollX - x) + Math.abs(scrollY - y) > 1 && Date.now() < end)
+          requestAnimationFrame(go);
+      };
+      requestAnimationFrame(go);
+    }
     if (!focusNext) return;
     focusNext = false;
     // Opening, switching or closing the Docs dialog: the dialog moves focus and restores its opener (R4.3).
