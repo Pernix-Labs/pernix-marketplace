@@ -281,6 +281,8 @@ test("legacy filters apply only to a bare /board with nothing stored, then are r
   page,
 }) => {
   await ready(page, fake);
+  // Seed off the board: ready()'s bare /board migrates whenever its /api/system lands, maybe after a seed.
+  await page.goto("/system");
   const seed = (query: string | null) =>
     page.evaluate(
       ([legacy, q]) => {
