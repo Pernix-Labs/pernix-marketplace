@@ -25,3 +25,5 @@ run: run_d75bdb53032a
 - 2026-12-10T06:34:19Z note — coord 1 merged into spec-nav, verify dispatched; sizes in run dir p1-sizes.md
 - 2026-12-10T06:36:41Z verdict — coord 1 APPROVE
 - 2026-12-10T06:37:03Z note — coord 2 dispatched ctx_66add5380ebb worktree spec-2; opening P1 PR
+- 2026-12-10T06:51:21Z note — PR #126 CI web fails: axe color-contrast on plain-text crumb (P1 Breadcrumb.tsx); P1 fix worker dispatched on spec-nav. Coord 2 done c2684174 on avataraps/spec-2, kept off spec-nav until #126 merges; verify after merging the fix into spec-2
+- 2026-12-10T06:55:03Z note — P1 contrast fix 90a2559c (crumb --ink-2; entry 41767->41772, /board 42097->42100, /needs-you 48072->48075); full e2e 1444 passed 0 failed
