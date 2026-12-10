@@ -10,3 +10,6 @@ run: run_d75bdb53032a
 - 2026-12-10T06:15:20Z gate — requirements.md approve (foreman, with rulings Q1 IA O2 no global switcher; Q2 Settings only in avatar menu, nav Board/Needs you/Projects/System)
 - 2026-12-10T06:15:36Z note — architect A now terminal term_ffee41a9-6c34-48d6-8ee0-5b117b1332aa (old one closed on dispose); requirements ruling revision task_9b65ccf98d60 dispatch ctx_3346cb2b5445
 - 2026-12-10T06:16:06Z note — requirements.md approved, flipped
+- 2026-12-10T06:16:14Z note — design task task_452fab44e62e dispatch ctx_4f66a6eade56 terminal term_286a156c-2a16-42ba-90ae-63f93763f2ad
+- 2026-12-10T06:19:43Z gate — ask gate_810281fd3539 on task_452fab44e62e (status completed): approve design.md
+- 2026-12-10T06:20:18Z gate — design.md approve (foreman: Q1 caps raise only to measured with numbers in PR body, beyond measured to foreman; Q2 P1 and P2 separate; P1-P6 two at a time where files disjoint; P7 after Details.tsx PR #P146 merges on foreman word)
