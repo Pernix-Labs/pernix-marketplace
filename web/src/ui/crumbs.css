@@ -9,6 +9,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  color: var(--ink-2);
+}
+.px-crumbs__step svg {
   color: var(--ink-3);
 }
 .px-crumbs__step a {

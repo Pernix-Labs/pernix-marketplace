@@ -20,6 +20,7 @@ import {
   effortLabel,
   flagLabel,
   gateLabel,
+  projectKey,
   projectLabel,
   repoLabel,
   stageLabel,
@@ -150,6 +151,23 @@ test("projectLabel uses the Orca project name", () => {
   expect(projectLabel("proj-b", s)).toBe("proj-b");
   expect(projectLabel("proj-a", { ...system, projects: undefined })).toBe("proj-a");
   expect(projectLabel("proj-a", null)).toBe("proj-a");
+});
+
+test("projectKey: key of the only project with that exact name, else null", () => {
+  const s = {
+    ...system,
+    projects: [
+      { key: "orca-1", name: "sandbox" },
+      { key: "orca-2", name: "twin" },
+      { key: "orca-3", name: "twin" },
+    ],
+  };
+  expect(projectKey("sandbox", s)).toBe("orca-1");
+  expect(projectKey("twin", s)).toBeNull();
+  expect(projectKey("Sandbox", s)).toBeNull();
+  expect(projectKey("orca-1", s)).toBeNull();
+  expect(projectKey("sandbox", { ...system, projects: undefined })).toBeNull();
+  expect(projectKey("sandbox", null)).toBeNull();
 });
 
 test("repoLabel uses the Orca name, else the id", () => {

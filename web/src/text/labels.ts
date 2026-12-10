@@ -141,6 +141,12 @@ export function projectLabel(key: string, system: SystemStatus | null): string {
   return system?.projects?.find((p) => p.key === key)?.name ?? key;
 }
 
+/** F1: the Orca key of the only project named exactly `name`, else null. */
+export function projectKey(name: string, system: SystemStatus | null): string | null {
+  const ps = system?.projects?.filter((p) => p.name === name) ?? [];
+  return ps.length === 1 ? ps[0].key : null;
+}
+
 export function repoLabel(id: string, system: SystemStatus | null): string {
   return system?.repos.find((r) => r.repo === id)?.name ?? id;
 }

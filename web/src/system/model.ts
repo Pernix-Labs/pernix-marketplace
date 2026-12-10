@@ -85,9 +85,9 @@ export function repoText(s: RepoState, repo: string): Word {
   return { word: assertNever(s, "Unknown state"), tone: "muted" };
 }
 
-/** DS11: `?p=` when it names a project, else the first project by name. */
+/** DS11, F1: the project whose Orca key is exactly `p`, else null (never another project). */
 export const projectOf = (ps: ProjectRow[], p: string | null): ProjectRow | null =>
-  ps.find((x) => x.key === p) ?? [...ps].sort((a, b) => a.name.localeCompare(b.name))[0] ?? null;
+  ps.find((x) => x.key === p) ?? null;
 
 /** DS11 repo state: `in-sync` reads "Synced <age> ago" from the newer of the last push and fetch. */
 export function syncWord(r: RepoRow, now: number): Word {

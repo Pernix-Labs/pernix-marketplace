@@ -1076,9 +1076,16 @@ export const tamperedItem = (id = "it_7a3e000001", paths: SealPathView[] = TAMPE
     flags: [{ kind: "tampered", reason: "seal-mismatch", raisedAt: T0 }],
   });
 
+/** web-nav F1: the last three keys differ from their names; `Claude-Forvox-PA` sorts before `pernix-e2e-sandbox`. */
+export const NAV_PROJECTS = [
+  { key: "orca-1", name: "pernix-e2e-sandbox" },
+  { key: "orca-2", name: "Claude-Forvox-PA" },
+  { key: "orca-3", name: "zeta-empty" },
+];
 export const PROJECT_ROWS = [
   { key: "pernix", name: "Core Platform" },
   { key: "alpha", name: "Alpha Project" },
+  ...NAV_PROJECTS,
 ];
 
 export const withProjects = (s: SystemStatus = system, projects = PROJECT_ROWS) =>

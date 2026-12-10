@@ -359,15 +359,15 @@ describe("reportText", () => {
   });
 });
 
-describe("projectOf (DS11)", () => {
+describe("projectOf (DS11, F1)", () => {
   const ps = systemProjects.projects;
-  test("defaults to the first project by name", () => {
-    expect(projectOf(ps, null)?.key).toBe("alpha");
-    expect(projectOf([], null)).toBeNull();
-  });
   test("?p= picks that project", () => expect(projectOf(ps, "delta")?.name).toBe("Delta Project"));
-  test("an unknown key falls back to the default", () =>
-    expect(projectOf(ps, "nope")?.key).toBe("alpha"));
+  test("no key, an unknown key or a name is null, never another project", () => {
+    expect(projectOf(ps, null)).toBeNull();
+    expect(projectOf([], null)).toBeNull();
+    expect(projectOf(ps, "nope")).toBeNull();
+    expect(projectOf(ps, "Alpha Project")).toBeNull();
+  });
 });
 
 test("syncWord: in-sync reads Synced from the newer of push and fetch, else repoText", () => {
