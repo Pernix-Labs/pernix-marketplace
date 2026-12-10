@@ -326,6 +326,13 @@ describe("edit", () => {
   });
 });
 
+test("F1: the edit breadcrumb links the project by its Orca key, else no project link", () => {
+  live = { writable: true, system: { ...mixed, projects: [{ key: "orca-1", name: "pernix" }] } };
+  expect(edit()).toContain('href="/project?p=orca-1"');
+  live = { writable: true, system: mixed };
+  expect(edit()).not.toContain("/project?p=");
+});
+
 describe("failure banner", () => {
   const errors = {
     fields: { title: "A title is required.", model: "Choose a model." },

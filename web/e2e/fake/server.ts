@@ -566,6 +566,14 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   };
   const projects = new Map<string, { view: ProjectView; events: ProjectEventView[] }>([
     [fx.projectRow.name, { view: fx.projectView(), events: fx.projectEvents(3) }],
+    // Claude-Forvox-PA's only repo is not git, so it has no readable repo.
+    ...fx.NAV_PROJECTS.map(({ name }): [string, { view: ProjectView; events: [] }] => [
+      name,
+      {
+        view: fx.projectView({ project: name, repos: name === "Claude-Forvox-PA" ? 0 : 1 }),
+        events: [],
+      },
+    ]),
   ]);
   const projectDone = new Map<string, { body: unknown; result: ProjectWriteResult }>();
   let onProjectCommand = (_name: string, _body: unknown): CommandReply | undefined => undefined;

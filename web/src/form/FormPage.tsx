@@ -10,7 +10,7 @@ import { useBoard, useLive } from "../live";
 import { beginMove, choose } from "../move/flow";
 import { Link, navigate, useRoute } from "../router";
 import { PARAM, type Params } from "../routes";
-import { effortLabel, projectLabel, statusLabel, typeLabel } from "../text/labels";
+import { effortLabel, projectKey, projectLabel, statusLabel, typeLabel } from "../text/labels";
 import { Banner } from "../ui/Banner";
 import { Breadcrumb } from "../ui/Breadcrumb";
 import { Button } from "../ui/Button";
@@ -270,6 +270,7 @@ function Form({
   const project = view?.project ?? values.project;
   const assignee = view?.assignee;
   const tone = mobile ? "mobile" : "desktop";
+  const pkey = project ? projectKey(project, system) : null;
 
   return (
     <div class="px-form">
@@ -282,7 +283,7 @@ function Form({
                 ? [
                     {
                       label: projectLabel(project, system),
-                      href: `/project?p=${encodeURIComponent(project)}`,
+                      href: pkey === null ? undefined : `/project?p=${encodeURIComponent(pkey)}`,
                     },
                   ]
                 : []),

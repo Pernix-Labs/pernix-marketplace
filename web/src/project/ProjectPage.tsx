@@ -1,12 +1,19 @@
 import "./project.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ActorView, ContextView, ProjectCommand, ProjectView, RulingView } from "../api";
+import type {
+  ActorView,
+  ContextView,
+  ProjectCommand,
+  ProjectRow,
+  ProjectView,
+  RulingView,
+} from "../api";
 import { EMPTY, save } from "../board/filters";
 import { STATUSES } from "../board/order";
 import { useLive } from "../live";
 import { loader, takeSkeletonFocus } from "../pages/lazy";
-import { navigate, setLeaveGuard, useRoute } from "../router";
+import { Link, navigate, setLeaveGuard, useRoute } from "../router";
 import { plural, projectOf, syncWord } from "../system/model";
 import { projectLabel, statusLabel } from "../text/labels";
 import { RECONNECT } from "../threads/title";
@@ -72,6 +79,9 @@ type Mods = {
 };
 
 const targetOf = (c: ContextView) => c.path ?? c.link ?? "";
+// Bare `/project` shows the first project by name until P2 redirects it to `/projects`.
+const first = (ps: ProjectRow[]) =>
+  [...ps].sort((a, b) => a.name.localeCompare(b.name))[0]?.key ?? null;
 
 function Note({ text, children }: { text: string; children?: ComponentChildren }) {
   return (
@@ -130,7 +140,7 @@ export function ProjectPage() {
   }, []);
   const projects = system?.projects ?? [];
   const q = new URLSearchParams(url.split("?")[1]);
-  const p = projectOf(projects, q.get("p"));
+  const p = projectOf(projects, q.get("p") ?? first(projects));
   const tab: TabKey = TABS.find(([k]) => k === q.get("t"))?.[0] ?? "charter";
   useNow(); // re-renders every minute: Project has no poll (F5)
   const now = Date.now();
@@ -181,7 +191,7 @@ export function ProjectPage() {
       const u = new URL(to, location.href);
       const stay =
         u.pathname === "/project" &&
-        projectOf(rows.current, u.searchParams.get("p"))?.key === editing;
+        projectOf(rows.current, u.searchParams.get("p") ?? first(rows.current))?.key === editing;
       if (!stay) go({ kind: "switch", to });
       return stay;
     });
@@ -216,9 +226,26 @@ export function ProjectPage() {
     return (
       <div class="px-proj">
         {head}
-        <EmptyState title="No Orca projects yet" size={mobile ? "mobile" : "page"}>
-          Projects you add in Orca show here with their repos and items.
-        </EmptyState>
+        {projects.length ? (
+          <EmptyState
+            title="Project not found"
+            size={mobile ? "mobile" : "page"}
+            action={
+              <Link
+                href="/project"
+                class={`px-btn px-btn--secondary px-btn--${mobile ? "touch" : "md"}`}
+              >
+                Go to projects
+              </Link>
+            }
+          >
+            There is no Orca project {q.get("p")}.
+          </EmptyState>
+        ) : (
+          <EmptyState title="No Orca projects yet" size={mobile ? "mobile" : "page"}>
+            Projects you add in Orca show here with their repos and items.
+          </EmptyState>
+        )}
       </div>
     );
   // F2: a failed reread keeps the last view while the editor is open, so its draft stays.
