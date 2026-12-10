@@ -11,7 +11,7 @@ import { useBoard, useLive } from "../live";
 import { beginMove, choose } from "../move/flow";
 import { goBack, Link, navigate, useRoute } from "../router";
 import { PARAM, type Params } from "../routes";
-import { effortLabel, projectKey, projectLabel, statusLabel, typeLabel } from "../text/labels";
+import { effortLabel, projectHref, projectKey, statusLabel, typeLabel } from "../text/labels";
 import { Banner } from "../ui/Banner";
 import { Breadcrumb } from "../ui/Breadcrumb";
 import { Button } from "../ui/Button";
@@ -303,8 +303,8 @@ function Form({
                 ...(project
                   ? [
                       {
-                        label: projectLabel(project, system),
-                        href: pkey === null ? undefined : `/projects/${encodeURIComponent(pkey)}`,
+                        label: project,
+                        href: pkey === null ? undefined : projectHref(pkey),
                       },
                     ]
                   : []),

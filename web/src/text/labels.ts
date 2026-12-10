@@ -147,6 +147,21 @@ export function projectKey(name: string, system: SystemStatus | null): string | 
   return ps.length === 1 ? ps[0].key : null;
 }
 
+// "." and ".." collapse even as %2E (WHATWG URL), so they are escaped twice and project/text keyOf undoes it.
+// shortcut: a literal key "%2E" or "%2E%2E" reads back as a dot key, fine while keys hold no "%".
+const DOTS = /^\.\.?$/;
+
+/** R1.1: the path of the project page for Orca key `key`. Every char outside PARAM.key is %-escaped. */
+export function projectHref(key: string): string {
+  const seg = DOTS.test(key)
+    ? key.replaceAll(".", "%252E")
+    : encodeURIComponent(key).replace(
+        /[!'()*]/g,
+        (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+      );
+  return `/projects/${seg}`;
+}
+
 export function repoLabel(id: string, system: SystemStatus | null): string {
   return system?.repos.find((r) => r.repo === id)?.name ?? id;
 }

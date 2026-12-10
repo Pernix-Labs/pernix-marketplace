@@ -170,7 +170,7 @@ test.describe("Auto Approve Use default (D15)", () => {
     test.skip(isMobile, "desktop Menu");
     fake.setItem(unset);
     await signIn(page, fake);
-    await expect(trigger(page)).toHaveText("Use default (currently On)");
+    await expect(trigger(page)).toHaveText("Default (On)");
     await trigger(page).click();
     const menu = page.getByRole("menu", { name: "Auto Approve" });
     await expect(
@@ -195,7 +195,7 @@ test.describe("Auto Approve Use default (D15)", () => {
     await trigger(page).click();
     await page.getByRole("menuitemradio", { name: "Use default (currently On)" }).click();
     await expect(page.getByRole("menu")).toHaveCount(0);
-    await expect(trigger(page)).toHaveText("Use default (currently On)");
+    await expect(trigger(page)).toHaveText("Default (On)");
     expect(sent(fake, "set-auto-approve")).toEqual([{ kind: "set-auto-approve", set: null }]);
   });
 
@@ -212,7 +212,7 @@ test.describe("Auto Approve Use default (D15)", () => {
     await sheet.locator("label.px-radio", { hasText: "Use default (currently On)" }).click();
     await sheet.getByRole("button", { name: "Save" }).click();
     await expect(sheet).toHaveCount(0);
-    await expect(trigger(page)).toHaveText("Use default (currently On)");
+    await expect(trigger(page)).toHaveText("Default (On)");
     expect(sent(fake, "set-auto-approve")).toEqual([{ kind: "set-auto-approve", set: null }]);
   });
 
@@ -230,20 +230,63 @@ test.describe("Auto Approve Use default (D15)", () => {
   });
 });
 
+test("Approvals triggers fit their value on one line, centred, at normal and narrow widths", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  fake.setItem({
+    ...spec,
+    autoApproveSetting: { own: null, default: true },
+    autoMergeSetting: { own: null, default: true },
+  });
+  await signIn(page, fake);
+  for (const width of isMobile ? [393, 320] : [1440, 1024, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const b of [trigger(page), autoMerge(page)]) {
+      const m = await b.evaluate((el) => {
+        // The text node's line boxes: one per line it wraps onto.
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+        const r = document.createRange();
+        r.selectNodeContents(text ?? el);
+        const lines = new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+        const t = r.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        return {
+          lines,
+          overflowY: el.scrollHeight - el.clientHeight,
+          overflowX: el.scrollWidth - el.clientWidth,
+          offCentre: Math.abs(t.top + t.height / 2 - (box.top + box.height / 2)),
+        };
+      });
+      expect(m, `${width}px`).toEqual({
+        lines: 1,
+        overflowY: 0,
+        overflowX: 0,
+        offCentre: m.offCentre,
+      });
+      expect(m.offCentre, `${width}px centred`).toBeLessThanOrEqual(2);
+    }
+  }
+  await expect(trigger(page)).toHaveText("Default (On)");
+  await expect(trigger(page)).toHaveAttribute("title", "Use default (currently On)");
+  await expect(autoMerge(page)).toHaveText("Default (Off)");
+});
+
 test("Auto Merge menu sends On, Off and Use default and shows the daemon value", async ({
   fake,
   page,
   isMobile,
 }) => {
   await signIn(page, fake);
-  await expect(autoMerge(page)).toHaveText("Use default (currently Off)");
+  await expect(autoMerge(page)).toHaveText("Default (Off)");
   await expect(autoMerge(page)).toHaveAttribute("aria-haspopup", isMobile ? "dialog" : "menu");
   await chooseMerge(page, isMobile, "On");
   await expect(autoMerge(page)).toHaveText("On");
   await chooseMerge(page, isMobile, "Off");
   await expect(autoMerge(page)).toHaveText("Off");
   await chooseMerge(page, isMobile, "Use default (currently Off)");
-  await expect(autoMerge(page)).toHaveText("Use default (currently Off)");
+  await expect(autoMerge(page)).toHaveText("Default (Off)");
   await expect(autoMerge(page)).toBeFocused();
   expect(sent(fake, "set-auto-merge")).toEqual([
     { kind: "set-auto-merge", on: true },
@@ -255,7 +298,7 @@ test("Auto Merge menu sends On, Off and Use default and shows the daemon value",
 test("Auto Merge: choosing the current value sends nothing", async ({ fake, page, isMobile }) => {
   await signIn(page, fake);
   await chooseMerge(page, isMobile, "Use default (currently Off)");
-  await expect(autoMerge(page)).toHaveText("Use default (currently Off)");
+  await expect(autoMerge(page)).toHaveText("Default (Off)");
   expect(sent(fake, "set-auto-merge")).toEqual([]);
 });
 
@@ -270,7 +313,7 @@ test.describe(() => {
     await signIn(page, fake);
     await chooseMerge(page, isMobile, "On");
     await expect(page.locator(".px-toasts")).toContainText("Nothing is held.");
-    await expect(autoMerge(page)).toHaveText("Use default (currently Off)");
+    await expect(autoMerge(page)).toHaveText("Default (Off)");
     expect(sent(fake, "set-auto-merge")).toHaveLength(1);
   });
 });

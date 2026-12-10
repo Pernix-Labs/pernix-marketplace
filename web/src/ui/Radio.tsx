@@ -11,9 +11,12 @@ export function Radio({
   disabled,
   invalid,
   readOnly,
+  hideLabel,
   onChange,
 }: {
   label: string;
+  /** The label stays the group's accessible name but is not shown: a heading next to it already says it. */
+  hideLabel?: boolean;
   helper?: string;
   options: RadioOption[];
   value: string | null;
@@ -33,7 +36,7 @@ export function Radio({
       aria-invalid={invalid || undefined}
       aria-readonly={readOnly || undefined}
     >
-      <legend class="px-field__label">{label}</legend>
+      <legend class={hideLabel ? "px-sr-only" : "px-field__label"}>{label}</legend>
       <div class="px-radios__row">
         {options.map((o) => (
           <label key={o.value} class="px-radio">

@@ -23,8 +23,8 @@ import {
   docLabel,
   flagLabel,
   gateLabel,
+  projectHref,
   projectKey,
-  projectLabel,
   statusLabel,
   typeLabel,
 } from "../text/labels";
@@ -405,8 +405,8 @@ export function Header({
     actions.push(askButton("restore", "danger", "Restore sealed version", !writable));
 
   const pkey = projectKey(v.project, system);
-  const phref = pkey === null ? undefined : `/projects/${encodeURIComponent(pkey)}`;
-  const pname = projectLabel(v.project, system);
+  const phref = pkey === null ? undefined : projectHref(pkey);
+  const pname = v.project;
   return (
     <div class="px-ihead">
       {!mobile && (
