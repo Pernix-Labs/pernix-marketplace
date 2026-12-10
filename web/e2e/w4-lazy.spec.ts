@@ -82,7 +82,9 @@ for (const p of PAGES) {
     await signIn(page, fake);
     await page.goto(p.path);
     const skeleton = page.locator('main [aria-busy="true"]');
-    await expect(skeleton.getByRole("heading", { level: 1, name: p.h1 })).toBeAttached();
+    await expect(
+      skeleton.getByRole("heading", { level: 1, name: p.h1, exact: true }),
+    ).toBeAttached();
     open();
     await expect(skeleton).toHaveCount(0);
     await expect(page.locator("main h1")).toHaveText(p.title);

@@ -35,6 +35,15 @@ test("deep links render after reload", async ({ page, isMobile }) => {
     );
     await expect(crumbs.getByRole("link", { name: "Board", exact: true })).toHaveCount(0);
   }
+  // web-nav P6: one item tab list on both platforms; the History route deep-loads with its tab current.
+  const tabs = page.getByRole("navigation", { name: "Item" });
+  await expect(tabs.getByRole("link", { name: /^Assignments/ })).toHaveAttribute(
+    "href",
+    `/items/${item()}/assignments`,
+  );
+  await page.goto(`/items/${item()}/history`);
+  await page.reload();
+  await expect(tabs.locator('[aria-current="page"]')).toHaveText("History");
   await page.goto("/board");
   await page.reload();
   await expect(page).toHaveURL(`${ui()}/board`);

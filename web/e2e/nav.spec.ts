@@ -451,3 +451,25 @@ test.describe("390x844", () => {
     ).toHaveCount(0);
   });
 });
+
+test("F9 mobile: History and Assignments are tabs; their routes mark the tab and show its panel", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "mobile item tabs (390x844)");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openItem(page, fake);
+  const tabs = page.getByRole("navigation", { name: "Item" });
+  const current = tabs.locator('[aria-current="page"]');
+  await tabs.getByRole("link", { name: "History", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/items/${ITEM}/history$`));
+  await expect(current).toHaveText("History");
+  const panels = page.locator(".px-item__main > .px-panel");
+  await expect(panels).toHaveCount(1);
+  await expect(panels.getByRole("heading")).toHaveText("History");
+  await page.goto(`/items/${ITEM}/assignments`);
+  await expect(current).toHaveText(/^Assignments/);
+  await expect(page.getByRole("region", { name: "Assignments" })).toBeVisible();
+  await expect(page.locator(".px-item__main").getByText("Recent history")).toHaveCount(0);
+});

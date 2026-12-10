@@ -120,16 +120,14 @@ test("an aborted attachments chunk shows the card error; Retry renders the card"
   expect(seen.length, "Retry fetches the chunk again").toBe(failed + 1);
 });
 
-test("tab row: Docs only for Spec, Reports always; mobile has no History or Assignments tab, History ends Overview", async ({
+test("tab row: Docs only for Spec, Reports always; one list on both platforms, History ends Overview on mobile", async ({
   fake,
   page,
   isMobile,
 }) => {
   await open(page, fake);
   await expect(page.locator("main h1")).toHaveText("Lazy tabs");
-  const names = isMobile
-    ? ["Overview", "Threads", "Reports"]
-    : ["Overview", "Threads", "Reports", "History", "Assignments"];
+  const names = ["Overview", "Threads", "Reports", "History", "Assignments"];
   const row = async (want: string[]) => {
     const links = tabs(page).getByRole("link");
     await expect(links).toHaveCount(want.length);
