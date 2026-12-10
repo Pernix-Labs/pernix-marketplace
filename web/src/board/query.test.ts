@@ -1,6 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { EMPTY, type Filters } from "./filters";
-import { decode, encode, forgetLegacy, lastQuery, migrate, remember } from "./query";
+import { forgetLegacy, migrate } from "./legacy";
+import * as query from "./query";
+import { decode, encode, lastQuery, remember } from "./query";
 
 const full: Filters = {
   projects: ["orca-1", "a/b c"],
@@ -72,6 +74,11 @@ const rows = [
   { key: "orca-2", name: "twin" },
   { key: "orca-3", name: "twin" },
 ];
+
+test("the legacy migration is not in query.ts, which is on the entry chunk", () => {
+  expect(query).not.toHaveProperty("migrate");
+  expect(query).not.toHaveProperty("forgetLegacy");
+});
 
 test("migrate maps legacy project names to keys and keeps the value until forgetLegacy", () => {
   const m = memory({ "pernix.board.filters": legacy(["pernix-e2e-sandbox"]) });

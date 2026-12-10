@@ -330,8 +330,16 @@ async function windowed(path: string, state: object | null) {
   vi.stubGlobal("scrollY", 640);
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("requestAnimationFrame", (f: () => void) => frames.push(f));
-  vi.stubGlobal("document", { title: "", querySelector: () => ({ focus }) });
+  const root = { scrollHeight: 10000 };
+  const on: Record<string, () => void> = {};
+  vi.stubGlobal("innerHeight", 800);
+  vi.stubGlobal("document", {
+    title: "",
+    documentElement: root,
+    querySelector: () => ({ focus }),
+  });
   vi.stubGlobal("addEventListener", (t: string, fn: () => void) => {
+    on[t] = fn;
     if (t === "popstate") pop = fn;
     if (t === "scroll") scroll = fn;
   });
@@ -344,7 +352,7 @@ async function windowed(path: string, state: object | null) {
   }));
   const r = await import("./router");
   const effects = (u: string) => r.useRouteEffects({ ...r.match(u.split("?")[0]), url: u });
-  return { r, loc, h, frames, focus, pop: () => pop(), scroll: () => scroll(), effects };
+  return { r, loc, h, frames, focus, root, on, pop: () => pop(), scroll: () => scroll(), effects };
 }
 
 describe("view state (C1)", () => {
@@ -441,6 +449,33 @@ describe("view state (C1)", () => {
     expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
   });
 
+  test("a page that got shorter clamps the restore to its bottom, and user input stops the retry (R4.2)", async () => {
+    const w = await windowed("/board", { px: true });
+    w.r.navigate(`/items/${ID}`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    w.root.scrollHeight = 1000;
+    vi.stubGlobal("scrollY", 200);
+    w.effects("/board");
+    w.frames[0]();
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
+    expect(w.frames).toHaveLength(2);
+    for (const t of ["wheel", "touchstart", "keydown"]) {
+      vi.mocked(scrollTo).mockClear();
+      w.on[t]();
+      w.frames.at(-1)?.();
+      expect(scrollTo).not.toHaveBeenCalled();
+      w.r.navigate(`/items/${ID}`);
+      w.h.state = board;
+      w.pop();
+      w.effects("/board");
+      w.frames.at(-1)?.();
+      expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
+    }
+  });
+
   test("a push lands without saved views", async () => {
     const w = await windowed("/board", { px: true, view: { board: { left: 9 } } });
     w.r.navigate("/needs-you");
@@ -459,6 +494,44 @@ describe("view state (C1)", () => {
     expect(w.focus).not.toHaveBeenCalled();
     expect(scrollTo).not.toHaveBeenCalled();
     expect(w.frames).toHaveLength(0);
+  });
+});
+
+describe("Discard after a guarded Back", () => {
+  afterEach(() => {
+    vi.doUnmock("preact/hooks");
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  test("a refused Back is finished with history.back, keeping the board entry's restore; a refused link pushes", async () => {
+    const w = await windowed("/board", { px: true });
+    w.r.useRemembered("board", () => ({ more: 2 }));
+    w.r.navigate(`/items/${ID}/edit`);
+    const board = w.h.replaceState.mock.calls[0][0];
+    const back = vi.fn();
+    Object.assign(w.h, { back });
+    const asked: string[] = [];
+    w.r.setLeaveGuard((to) => !asked.push(to));
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    expect(asked).toEqual(["/board"]);
+    expect(w.h.pushState).toHaveBeenCalledTimes(2);
+    w.loc.pathname = `/items/${ID}/edit`;
+    w.r.setLeaveGuard(null);
+    w.r.leave("/board");
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(w.h.pushState).toHaveBeenCalledTimes(2);
+    w.loc.pathname = "/board";
+    w.h.state = board;
+    w.pop();
+    expect(w.r.useRemembered("board", () => null)).toEqual({ more: 2 });
+
+    w.r.navigate(`/items/${ID}/edit`);
+    w.r.leave("/needs-you");
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(w.h.pushState).toHaveBeenLastCalledWith(expect.anything(), "", "/needs-you");
   });
 });
 

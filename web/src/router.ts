@@ -60,6 +60,8 @@ let restore: [number, number] | null = null;
 let seq = 0;
 
 let guard: ((to: string) => boolean) | null = null;
+// The target of a Back the guard refused, so its Discard can finish it in history.
+let undone: string | null = null;
 /** DS8: while set, `navigate` and back/forward ask it first; false keeps the page. */
 export function setLeaveGuard(g: ((to: string) => boolean) | null): void {
   guard = g;
@@ -67,6 +69,7 @@ export function setLeaveGuard(g: ((to: string) => boolean) | null): void {
 
 export function navigate(to: string, opts: { replace?: boolean; force?: boolean } = {}): void {
   if (!opts.force && guard && !guard(to)) return;
+  undone = null;
   const u = new URL(to, location.href);
   let next = canon(u.pathname) + u.search;
   // Bare /board resolves to the stored query (D6), so Board while on that board adds no entry.
@@ -101,9 +104,15 @@ export function navigate(to: string, opts: { replace?: boolean; force?: boolean 
 if (hasWindow) {
   sync();
   addEventListener("scroll", () => (seen = [scrollX, scrollY]), { passive: true });
+  // User input ends a pending scroll restore, so it never pulls them back (R4.2).
+  for (const t of ["wheel", "touchstart", "keydown"])
+    addEventListener(t, () => seq++, { passive: true });
   addEventListener("popstate", () => {
     // The browser already moved: put the current url back; the guard opens its dialog with the target.
-    if (guard && !guard(location.pathname + location.search + location.hash)) {
+    const to = location.pathname + location.search + location.hash;
+    if (guard && !guard(to)) {
+      const from = (here as { from?: string } | null)?.from;
+      undone = from === location.pathname + location.search ? to : null;
       history.pushState({ ...here, px: true }, "", url.get());
       return;
     }
@@ -127,6 +136,12 @@ export function useNav(route: Route): Nav | null {
 export function goBack(fallback: string): void {
   if (history.state?.px) history.back();
   else navigate(fallback);
+}
+
+/** Discard on a guarded page: a refused Back goes back in history (keeping that entry's scroll and view), else `to` is pushed. */
+export function leave(to: string): void {
+  if (to === undone) history.back();
+  else navigate(to, { force: true });
 }
 
 export function replaceQuery(search: string): void {
@@ -166,7 +181,8 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
       // After the page's effects (R4.2); a loading page may be too short, so retry up to 5 s.
       const go = () => {
         if (gen !== seq) return;
-        scrollTo(x, y);
+        // Clamped: a page that got shorter than the saved scroll cannot reach it.
+        scrollTo(x, Math.min(y, document.documentElement.scrollHeight - innerHeight));
         if (Math.abs(scrollX - x) + Math.abs(scrollY - y) > 1 && Date.now() < end)
           requestAnimationFrame(go);
       };
