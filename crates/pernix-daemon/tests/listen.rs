@@ -721,6 +721,20 @@ async fn kept(to: SocketAddr, host: &str) -> tokio::net::TcpStream {
     s
 }
 
+/// One `GET /healthz` on a fresh raw connection: `true` when it answers 200.
+async fn served(to: SocketAddr, host: &str) -> bool {
+    let Ok(mut s) = tokio::net::TcpStream::connect(to).await else {
+        return false;
+    };
+    let req = format!("GET /healthz HTTP/1.1\r\nhost: {host}\r\n\r\n");
+    if s.write_all(req.as_bytes()).await.is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 64];
+    let read = tokio::time::timeout(Duration::from_secs(2), s.read(&mut buf)).await;
+    matches!(read, Ok(Ok(n)) if buf[..n].starts_with(b"HTTP/1.1 200"))
+}
+
 /// Review F1: one cap across every added listener; a socket past it is closed unanswered while
 /// loopback and the CLI socket keep answering; a freed slot serves again.
 #[tokio::test(flavor = "current_thread")]
@@ -763,7 +777,7 @@ async fn added_listeners_share_one_connection_cap() {
     drop(held.pop());
     let end = Instant::now() + Duration::from_secs(5);
     loop {
-        if at(&d, &net, TS).get("/healthz").await.status == 200 {
+        if served(ts, &ts_host).await {
             break;
         }
         assert!(Instant::now() < end, "slot not freed");
