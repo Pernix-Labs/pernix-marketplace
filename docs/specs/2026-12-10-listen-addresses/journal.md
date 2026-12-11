@@ -20,3 +20,5 @@ run: run_60f72859b444
 - 2026-12-11T06:50:57Z dispatch — dag rev1 task_87d14e420dd5 A ctx_d23ddc6aab3f (objections: one PR per coord with Isolation worktree per web-nav TR3, check-size.mjs in coords 1 and 6, standalone acceptance)
 - 2026-12-11T06:51:44Z gate — ask gate_60d323951c9d on task_651e26187a3c (status completed): tasks gate
 - 2026-12-11T06:52:11Z gate — tasks approve (foreman msg_d2ab9a414f65: Q-D1 O1; 3 and 5 build in parallel, foreman merges 3 before 5, open 5 PR when ready, verdict held until 3 merged)
+- 2026-12-11T06:52:16Z dag-materialized — 5 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_60f72859b444/dag-map.json)
+- 2026-12-11T06:52:48Z note — standards.md: build caches in scratch + pnpm shim rule + read tasks.md rules blocks
