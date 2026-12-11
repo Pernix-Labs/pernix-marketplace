@@ -212,3 +212,26 @@ fn open_addr_prints_the_pairing_link_without_a_browser() {
     std::thread::sleep(Duration::from_millis(300));
     assert!(calls(&fakes).is_empty(), "open --addr ran a browser opener");
 }
+
+/// Foreman #139 F3: an agent can neither add an address nor mint a pairing link: human-only,
+/// exit 10, nothing changes.
+#[test]
+fn listen_add_and_open_addr_refuse_an_agent() {
+    let (d, fakes) = listen_world("cli-listen-agent");
+    let ag = claim_env("a1");
+    let ag = env_ref(&ag);
+    let refused = |args: &[&str]| {
+        let o = pernix(&d, &fakes, args, &ag);
+        assert_eq!(o.status.code(), Some(10), "agent pernix {args:?}");
+        let err = String::from_utf8(o.stderr).expect("utf-8 stderr");
+        assert!(err.contains("only the human may perform"), "{err}");
+        assert!(o.stdout.is_empty(), "{args:?}");
+    };
+    refused(&["settings", "listen", "add", TS]);
+    let none = expect(&d, &fakes, &[], &["settings", "listen"], 0);
+    assert!(none.contains(&format!("utun4 Tailscale  {TS}\n")), "{none}");
+    // Serving, so only the actor stops the link.
+    expect(&d, &fakes, &[], &["settings", "listen", "add", TS], 0);
+    refused(&["open", "--addr", TS]);
+    assert!(calls(&fakes).is_empty(), "open --addr ran a browser opener");
+}
