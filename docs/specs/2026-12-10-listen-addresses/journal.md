@@ -103,3 +103,10 @@ run: run_60f72859b444
 - 2026-12-11T13:04:51Z ruling — foreman msg_b6a3017077b5: foreman reruns CI itself (never workers/C); foreman re-reviews f61c27ca now; do not push unless asked
 - 2026-12-11T13:32:00Z gate — ask gate_f63eaeaca849 on task_2312f33aa95c (status completed): PR #137 verdict round 3 + docs re-approval
 - 2026-12-11T13:32:50Z gate — PR #137 merged ae45dadc; security review 3 PASS; requirements+design re-approved (foreman msg_898f0f4a7092). Rulings for coord 4 PR: F1 shared cap 48 across non-Tailscale addresses (16 of 64 reserved for Tailscale), F2 macOS IP_BOUND_IF to utun index (Linux SO_BINDTODEVICE if cheap), F3 10 s window accepted. Order: #138, coord 4, coord 6, docs PR
+- 2026-12-11T13:33:26Z note — spec-listen-3 removed; #138 merged main (418efd64), pushed, body updated; waiting CI
+- 2026-12-11T13:33:58Z dispatch — coord 4 branch merged main (conflicts taken from main, crates/pernix-cli only differs); worker for PENDING_CLI removal + foreman F1 (non-TS cap 48) + F2 (IP_BOUND_IF)
+- 2026-12-11T13:58:26Z note — coord 4 rulings done a640240c a3407701 e511329f (non-TS pool 48, IP_BOUND_IF/SO_BINDTODEVICE, CLI NotTailscale arm); UNVERIFIED Linux run, Windows no iface bind; verify dispatched
+- 2026-12-11T14:15:22Z note — coord 4 verify APPROVE (nits: addr-in-use flicker on rebind, no CLI not-tailscale test; DR4/C5 docs pending)
+- 2026-12-11T14:15:41Z note — PR #139 opened (coord 4 + review-3 F1/F2). Spec branch merged spec-listen-4 (crates == spec-listen-4). Docs worker ctx_0667ae04eb03 (DR4 pool 48, DR5 iface bind). #138 CI waiting on windows cargo
+- 2026-12-11T14:16:00Z gate — ask gate_69ef32bede7e on task_569c27d28498 (status completed): PR #138 verdict
+- 2026-12-11T14:17:02Z note — docs 19efb7f3 (DR4 non-TS pool 48, DR5 iface bind, F3 accepted)
