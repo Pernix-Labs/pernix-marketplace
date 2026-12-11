@@ -13,9 +13,9 @@ use pernix_model::text::{
     check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
-    LoginRequest, LoginsRequest, MarkRead, PushPolicyRequest, RenderRequest, RepoRequest,
-    SetAutoApproveDefault, SetAutoMergeDefault, SetLimit, StartFlowRequest, StartPhase,
-    StartReceipt,
+    AddListenAddr, LoginRequest, LoginsRequest, MarkRead, PairRequest, PushPolicyRequest,
+    RenderRequest, RepoRequest, SetAutoApproveDefault, SetAutoMergeDefault, SetLimit,
+    StartFlowRequest, StartPhase, StartReceipt,
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
@@ -296,9 +296,50 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
             });
             p.shape = Shape::AutoApproveDefault;
         }
+        Cmd::Settings(cli::Settings::Listen(l)) => {
+            // No client-side address check: the daemon validates (listen-addresses R1.11).
+            p.steps.push(match &l.op {
+                None => Step::Read(Route::new(forms::LISTEN, None)),
+                Some(cli::ListenOp::Add {
+                    addr,
+                    allow_unencrypted,
+                }) => mutate(
+                    forms::LISTEN_ADD,
+                    None,
+                    &AddListenAddr {
+                        addr: addr.as_str().into(),
+                        allow_unencrypted: *allow_unencrypted,
+                    },
+                    vec![],
+                ),
+                Some(cli::ListenOp::Remove { addr }) => Step::Mutate {
+                    route: Route {
+                        query: Some(format!("addr={}", pct(addr)).into()),
+                        ..Route::new(forms::LISTEN_REMOVE, None)
+                    },
+                    body: BodyT {
+                        json: Vec::new(),
+                        holes: Vec::new(),
+                    },
+                },
+            });
+            p.shape = Shape::Listen;
+        }
         Cmd::Open(o) => {
-            p.steps.push(empty(forms::TOKEN));
-            p.browser = !o.no_browser;
+            match &o.addr {
+                Some(addr) => p.steps.push(mutate(
+                    forms::LISTEN_PAIR,
+                    None,
+                    &PairRequest {
+                        addr: addr.as_str().into(),
+                    },
+                    vec![],
+                )),
+                None => {
+                    p.steps.push(empty(forms::TOKEN));
+                    p.browser = !o.no_browser;
+                }
+            }
             p.shape = Shape::Other;
         }
         Cmd::Render(r) => {

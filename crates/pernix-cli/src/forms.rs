@@ -31,6 +31,10 @@ pub const AUTO_MERGE_DEFAULT: (&str, &str) = ("GET", "/api/settings/auto-merge")
 pub const AUTO_MERGE_DEFAULT_SET: (&str, &str) = ("PUT", "/api/settings/auto-merge");
 pub const AUTO_APPROVE_DEFAULT: (&str, &str) = ("GET", "/api/settings/auto-approve");
 pub const AUTO_APPROVE_DEFAULT_SET: (&str, &str) = ("PUT", "/api/settings/auto-approve");
+pub const LISTEN: (&str, &str) = ("GET", "/api/settings/listen");
+pub const LISTEN_ADD: (&str, &str) = ("POST", "/api/settings/listen");
+pub const LISTEN_REMOVE: (&str, &str) = ("DELETE", "/api/settings/listen");
+pub const LISTEN_PAIR: (&str, &str) = ("POST", "/api/settings/listen/pair");
 pub const READ: (&str, &str) = ("POST", "/api/items/{id}/threads/{th}/read");
 pub const SEAL: (&str, &str) = ("GET", "/api/items/{id}/seal");
 pub const RESTORE: (&str, &str) = ("POST", "/api/items/{id}/seal/restore");
@@ -146,6 +150,13 @@ pub const FORMS: &[Form] = &[
     svc(&["daemon", "stop"], Some(DAEMON_STOP)),
     svc(&["daemon", "restart"], None),
     f(&["open"], TOKEN),
+    Form {
+        words: &["open"],
+        route: Some(LISTEN_PAIR),
+        tag: None,
+        group: Some("addr"),
+        svc: false,
+    },
     f(&["session", "revoke"], SESSION),
     f(&["item", "list"], BOARD),
     Form {
@@ -191,6 +202,9 @@ pub const FORMS: &[Form] = &[
         group: Some("set"),
         svc: false,
     },
+    f(&["settings", "listen"], LISTEN),
+    f(&["settings", "listen", "add"], LISTEN_ADD),
+    f(&["settings", "listen", "remove"], LISTEN_REMOVE),
     f(&["repo", "push"], PUSH_POLICY),
     f(&["repo", "sync"], SYNC),
     // migrate R11.2: `Cmd::Migrate`, no `CmdTag` (its own route).

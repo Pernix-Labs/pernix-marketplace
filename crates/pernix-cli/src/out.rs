@@ -8,10 +8,10 @@ use std::io::{self, Write};
 use pernix_model::error::PreFailure;
 use pernix_model::wire::{
     ActorView, AgentMatrixView, Applied, AssigneeView, AutoApproveDefault, AutoMergeDefault, Board,
-    Error, ErrorDetail, EventDetail, Health, InProgressView, ItemPath, ItemView, LoginBound,
-    MatrixSource, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered, RepoState,
-    RepoSynced, Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken, Staged,
-    SystemStatus, ThreadStateView, VerifyReason,
+    Error, ErrorDetail, EventDetail, Health, InProgressView, ItemPath, ItemView, ListenState,
+    ListenView, LoginBound, MatrixSource, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark,
+    Rendered, RepoState, RepoSynced, Restored, Revoked, SealChanges, SealPathView, SearchHits,
+    SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
 use pernix_model::{Channel, Effort, FlagSet, ItemId, Millis, Op, RuleError};
 use serde::{Deserialize, Serialize};
@@ -47,6 +47,8 @@ pub enum Shape {
     AutoMergeDefault,
     /// `settings auto-approve`: `Auto Approve default: <on|off> (changed <time> ...)`.
     AutoApproveDefault,
+    /// `settings listen`: loopback, each added address with its state, then candidates.
+    Listen,
     /// `pr merge`: one fixed line; the board flags show what blocks the merge.
     MergeRequested,
     /// `item move`: applied; a T7 `dag-incomplete` refusal names the open coords (RG2).
@@ -167,8 +169,63 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             let d: AutoApproveDefault = decode(&v)?;
             default_line(out, "Auto Approve", d.on, d.changed_at, d.changed_by)
         }
+        Shape::Listen => listen(out, &decode(&v)?),
         Shape::Other => other(out, &v),
     }
+}
+
+/// One row per address (`<addr>:<port>  <iface>  <state>  [unencrypted allowed]`), loopback
+/// first, then `candidates:` (listen-addresses C11).
+fn listen(out: &mut dyn Write, l: &ListenView) -> Result<(), Local> {
+    let mut rows = vec![[
+        l.loopback.to_string(),
+        "loopback".into(),
+        "always on".into(),
+    ]];
+    for e in &l.addrs {
+        let host = if e.addr.contains(':') {
+            format!("[{}]:{}", e.addr, l.port)
+        } else {
+            format!("{}:{}", e.addr, l.port)
+        };
+        let state = match e.state {
+            ListenState::Serving => "serving",
+            ListenState::Absent => "absent",
+            ListenState::AddrInUse => "addr-in-use",
+            ListenState::PermissionDenied => "permission-denied",
+            ListenState::BindFailed => "bind-failed",
+        };
+        rows.push([host, e.iface.as_deref().unwrap_or("").into(), state.into()]);
+    }
+    let w0 = rows.iter().map(|r| r[0].len()).max().unwrap_or(0) + 2;
+    let w1 = rows.iter().map(|r| r[1].len()).max().unwrap_or(0) + 2;
+    // The state column pads to entry states only; the loopback row ends there.
+    let w2 = rows[1..].iter().map(|r| r[2].len()).max().unwrap_or(0) + 2;
+    let mut s = String::new();
+    for (i, r) in rows.iter().enumerate() {
+        let extra = i > 0 && l.addrs[i - 1].allow_unencrypted;
+        let mut line = format!("{:w0$}{:w1$}", r[0], r[1]);
+        if extra {
+            let _ = write!(line, "{:w2$}unencrypted allowed", r[2]);
+        } else {
+            line.push_str(&r[2]);
+        }
+        let _ = writeln!(s, "{}", line.trim_end());
+    }
+    if !l.candidates.is_empty() {
+        s.push_str("candidates:\n");
+        let wc = l
+            .candidates
+            .iter()
+            .map(|c| c.iface.len())
+            .max()
+            .unwrap_or(0)
+            + 2;
+        for c in &l.candidates {
+            let _ = writeln!(s, "  {:wc$}{}", c.iface, c.addr);
+        }
+    }
+    w(out.write_all(s.as_bytes()))
 }
 
 /// `<name> default: <on|off> (changed <time> in the web app|from the CLI)`.
@@ -1153,6 +1210,34 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
+    }
+
+    /// `settings listen` text is the design C11 sample.
+    #[test]
+    fn listen_text() {
+        let body = serde_json::json!({
+            "port": 4417,
+            "loopback": "127.0.0.1:4417",
+            "addrs": [
+                {"addr": "100.101.102.103", "url": "http://100.101.102.103:4417",
+                 "iface": "utun4 Tailscale", "tailscale": true, "allowUnencrypted": false,
+                 "state": "serving"},
+                {"addr": "192.168.1.20", "url": "http://192.168.1.20:4417", "iface": "en0",
+                 "tailscale": false, "allowUnencrypted": true, "state": "absent"},
+            ],
+            "candidates": [{"addr": "192.168.1.31", "iface": "en1", "tailscale": false}],
+            "desk": true,
+        });
+        let mut o = Vec::new();
+        let body = serde_json::to_vec(&body).expect("json");
+        human(&mut o, Shape::Listen, &body, Opts::default()).expect("prints");
+        assert_eq!(
+            String::from_utf8(o).expect("utf-8"),
+            "127.0.0.1:4417        loopback         always on\n\
+             100.101.102.103:4417  utun4 Tailscale  serving\n\
+             192.168.1.20:4417     en0              absent   unencrypted allowed\n\
+             candidates:\n  en1  192.168.1.31\n"
+        );
     }
 
     /// R2-1: a broken stdout pipe after a successful command is a quiet success, any other
