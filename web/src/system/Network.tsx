@@ -40,6 +40,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   const expiry = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const minted = useRef(0);
   // The pair panel lives only while its row is serving.
   const show = (v: ListenView) => {
     setView(v);
@@ -91,7 +92,9 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   };
   const mint = async (a: string) => {
     setPanel({ addr: a, link: null, error: null });
+    const n = ++minted.current;
     const r = await pair(a, newKey());
+    if (n !== minted.current) return; // a newer Pair or New link owns the panel
     const next = r.ok
       ? { addr: a, link: r.value, error: null }
       : { addr: a, link: null, error: failText(r.fail) };
