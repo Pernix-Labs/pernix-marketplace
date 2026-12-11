@@ -57,7 +57,9 @@ vi.mock("../client/listen", () => ({
   pair: async () => H.reply,
 }));
 
-const { Network, ALLOW, FROM_DESK, NEED_ADDR, NEED_TICK, WARNING } = await import("./Network");
+const { Network, ALLOW, FROM_DESK, NEED_ADDR, NEED_TICK, OLD_DAEMON, WARNING } = await import(
+  "./Network"
+);
 
 const ok = (body: unknown) => ({ ok: true, status: 200, value: body });
 const render = () => {
@@ -201,6 +203,20 @@ describe("Network access card", () => {
     H.reply = ok(v);
     await button("Remove 192.168.1.40")?.props.onClick();
     expect(H.sent).toEqual([{ remove: "192.168.1.40" }]);
+  });
+  test("a failed read then a good one clears the alert", async () => {
+    H.slots = [];
+    H.mounted = false;
+    H.get = { ok: false, status: 0, fail: { type: "http" } };
+    render();
+    await flush();
+    expect(html()).toContain(OLD_DAEMON);
+    H.mounted = false;
+    H.get = ok(listenView());
+    render();
+    await flush();
+    expect(html()).not.toContain(OLD_DAEMON);
+    expect(html()).not.toContain('role="alert"');
   });
   test("desk false: read-only, no add, remove or pair", async () => {
     await mount({

@@ -39,8 +39,10 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const [panel, setPanel] = useState<Panel | null>(null);
   useEffect(() => {
     void listen().then((r) => {
-      if (r.ok) setView(r.value);
-      else
+      if (r.ok) {
+        setView(r.value);
+        setNote(null);
+      } else
         setNote(
           r.fail.type === "http" || (r.fail.type === "api" && r.fail.status === 404)
             ? OLD_DAEMON
