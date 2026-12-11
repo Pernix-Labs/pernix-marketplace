@@ -508,6 +508,16 @@ export const listenView = (): ListenView => ({
   desk: true,
 });
 
+/** An address held by a network that isn't Tailscale, added without the unencrypted permission (RL15). */
+export const notTailscaleEntry: ListenEntry = {
+  addr: "100.101.102.103",
+  url: "http://100.101.102.103:4417",
+  iface: "en0",
+  tailscale: false,
+  allowUnencrypted: false,
+  state: "not-tailscale",
+};
+
 export const LISTEN_REFUSALS: Record<ListenRefusal, [number, string]> = {
   "already-on": [409, "Loopback is always on."],
   "loopback-fixed": [409, "Loopback can't be removed."],

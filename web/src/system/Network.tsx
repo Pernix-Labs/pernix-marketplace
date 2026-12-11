@@ -111,7 +111,9 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
               <li key={e.addr}>
                 <span class="px-sys__mono">{e.iface ? `${e.iface} — ${host(e)}` : host(e)}</span>
                 {e.state !== "serving" && <span class="px-sys__sub">{STATE_TEXT[e.state]}</span>}
-                {!e.tailscale && <span class="px-sys__sub">Unencrypted connections allowed</span>}
+                {e.allowUnencrypted && (
+                  <span class="px-sys__sub">Unencrypted connections allowed</span>
+                )}
                 {desk && (
                   <span class="px-sys__netact">
                     {e.state === "serving" && (

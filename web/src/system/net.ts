@@ -10,4 +10,5 @@ export const STATE_TEXT: Record<ListenState, string> = {
   "addr-in-use": "Port in use, retrying",
   "permission-denied": "Not permitted to listen here, retrying",
   "bind-failed": "Couldn't listen here, retrying",
+  "not-tailscale": "Not on Tailscale now. Allow unencrypted connections to use it on this network.",
 };

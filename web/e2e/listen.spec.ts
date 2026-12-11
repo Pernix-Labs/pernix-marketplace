@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { LISTEN_REFUSALS, listenRefusal, listenView } from "./fake/fixtures";
+import { LISTEN_REFUSALS, listenRefusal, listenView, notTailscaleEntry } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -20,6 +20,8 @@ const test = shared.extend<{ allowed: RegExp[] }>({
 const WARNING =
   "Traffic on this network is not encrypted. Anyone on the same Wi-Fi could read it and take over your session.";
 const ALLOW = "Allow unencrypted connections on this address";
+const NOT_TAILSCALE =
+  "Not on Tailscale now. Allow unencrypted connections to use it on this network.";
 
 const card = (page: Page) => page.getByRole("region", { name: "Network access", exact: true });
 const addBtn = (page: Page) => card(page).getByRole("button", { name: "Add", exact: true });
@@ -151,4 +153,18 @@ test("read-only card when desk is false (R6.7)", async ({ fake, page }) => {
   await expect(card(page)).toContainText("utun4 Tailscale — 100.101.102.103:4417");
   await expect(card(page)).toContainText("Change network access from the computer running Pernix.");
   await expect(card(page).getByRole("button")).toHaveCount(0);
+});
+
+test("not-tailscale entry: state text, no pair control (RL15, R6.5)", async ({ fake, page }) => {
+  fake.onListen((m) =>
+    m === "GET"
+      ? { status: 200, body: { ...listenView(), addrs: [notTailscaleEntry] } }
+      : undefined,
+  );
+  await open(page, fake);
+  await expect(card(page)).toContainText("en0 — 100.101.102.103:4417");
+  await expect(card(page)).toContainText(NOT_TAILSCALE);
+  await expect(card(page)).not.toContainText("Unencrypted connections allowed");
+  await expect(card(page).getByRole("button", { name: "Remove 100.101.102.103" })).toBeVisible();
+  await expect(card(page).getByRole("button", { name: "Pair a device" })).toHaveCount(0);
 });

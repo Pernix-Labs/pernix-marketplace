@@ -3,4 +3,4 @@
 /**
  * An added address's listener state (listen-addresses D3).
  */
-export type ListenState = "serving" | "absent" | "addr-in-use" | "permission-denied" | "bind-failed";
+export type ListenState = "serving" | "absent" | "addr-in-use" | "permission-denied" | "bind-failed" | "not-tailscale";
