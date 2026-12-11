@@ -1,7 +1,7 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-12-10T21:40:00Z
-updatedAt: 2026-12-11T06:38:42Z
+updatedAt: 2026-12-11T09:40:53Z
 approvedAt: 2026-12-11T06:38:42Z
 ---
 
@@ -12,7 +12,7 @@ approvedAt: 2026-12-11T06:38:42Z
 
 ## Introduction
 
-Human adds network addresses pernixd's UI listener also binds and accepts, beyond loopback, so web UI works from their phone over Wi-Fi LAN and Tailscale. Control on `/settings` and same command in `pernix` CLI. Loopback stays on always. Setting persists, survives a vanished address. A non-loopback listener exposes write actions, approvals and merges to the network, so every security choice was an open question (Q1-Q7). All are ruled (RL8-RL14). A phone pairs by a one-use link or QR code minted from the desk (RL12). Remote sessions can do everything except widen exposure or lock the human out (RL13). Tailscale addresses are added directly, and any other address needs an explicit per-address permission for unencrypted traffic (RL14).
+Human adds network addresses pernixd's UI listener also binds and accepts, beyond loopback, so web UI works from their phone over Wi-Fi LAN and Tailscale. Control on `/settings` and same command in `pernix` CLI. Loopback stays on always. Setting persists, survives a vanished address. A non-loopback listener exposes write actions, approvals and merges to the network, so every security choice was an open question (Q1-Q7). All are ruled (RL8-RL15). A phone pairs by a one-use link or QR code minted from the desk (RL12). Remote sessions can do everything except widen exposure or lock the human out (RL13). Tailscale addresses are added directly, and any other address needs an explicit per-address permission for unencrypted traffic (RL14). An address counts as Tailscale only when it is in the Tailscale range and held by a Tailscale-named interface, because `100.64.0.0/10` is also carrier-grade NAT (RL15).
 
 ### Facts
 
@@ -55,6 +55,12 @@ Code read at `33412bad`.
   - CLI `pernix settings listen add <addr>` refuses with that same warning text unless `--allow-unencrypted` is given.
   - The permission is stored with the address in `listenAddrs` and removed with it. The daemon enforces it (an add without the permission for a non-Tailscale address is refused by the API with a stable code, `unencrypted-not-allowed`), so UI and CLI share one validation.
   - Origin scheme on added listeners is `http`.
+  - "Tailscale range" and "Tailscale address" in this ruling mean a Tailscale address as RL15 defines it.
+- **RL15 (foreman, tightens RL14):** "100.64.0.0/10 is also CGNAT used by ISPs and hotspots. Treat an address as Tailscale only when it is in the Tailscale range AND currently assigned to an interface whose name looks like Tailscale (macOS utun*, Linux tailscale*, Windows adapter named Tailscale); otherwise it needs allowUnencrypted. Label it Tailscale only in that case."
+  - Tailscale range = `100.64.0.0/10` or `fd7a:115c:a1e0::/48`.
+  - The daemon decides at add time, from the interfaces enumerated then. An address in the range that no interface holds, or that a non-Tailscale-named interface holds, needs `allowUnencrypted`.
+  - A stored entry is never dropped on load because its interface is down or renamed (RL4). It keeps its stored permission and waits as `absent`.
+  - The web UI shows the unencrypted warning for a typed address unless it equals a candidate the daemon marks Tailscale.
 
 ## Decisions
 
@@ -64,7 +70,7 @@ Non-security scope choices. Security choices are RL8-RL14.
 - **D2. Same router.** Added listeners serve the same UI router as loopback, gated per RL8 and RL13.
 - **D3. Stored, not bound, = configured.** Configured list = addresses in `settings.json` key `listenAddrs`. Address state per entry: `serving | absent | addr-in-use | permission-denied | bind-failed`. `absent` = no local interface holds it now.
 - **D4. Live apply.** Add/remove takes effect without daemon restart.
-- **D5. Candidates.** Picker lists addresses from OS interface enumeration, excluding loopback, link-local IPv6 (`fe80::/10`) and already-configured entries. Label = interface name, plus `Tailscale` when address in `100.64.0.0/10` or `fd7a:115c:a1e0::/48`. No OS Wi-Fi/Ethernet naming (needs platform frameworks); shortcut noted for design.
+- **D5. Candidates.** Picker lists addresses from OS interface enumeration, excluding loopback, link-local IPv6 (`fe80::/10`) and already-configured entries. Label = interface name, plus `Tailscale` only when the address is Tailscale per RL15 (in the range and on a Tailscale-named interface). No OS Wi-Fi/Ethernet naming (needs platform frameworks); shortcut noted for design.
 - **D6. Test seam.** Tests never bind a non-loopback address (standards: loopback ephemeral ports only). Design provides a seam that maps a configured address to a `127.0.0.1:0` bind while Host/Origin checks use the configured address.
 
 ## Goals
@@ -105,7 +111,7 @@ Non-security scope choices. Security choices are RL8-RL14.
 9. IF `listenAddrs` count would exceed 16 THEN add SHALL refuse (`too-many`).
 10. WHEN the `settings.json` write fails THEN pernixd SHALL change nothing (no bind, no unbind) and return the error.
 11. Validation SHALL live in one Rust function used by the API; CLI SHALL get every refusal from the daemon response, never re-validate client-side differently.
-12. IF the address is outside the Tailscale ranges (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and the request does not carry the unencrypted permission THEN add SHALL refuse (`unencrypted-not-allowed`) with message "Traffic on this network is not encrypted. Anyone on the same Wi-Fi could read it and take over your session." (RL14). Tailscale-range addresses SHALL be added without it.
+12. IF the address is not Tailscale per RL15 (in `100.64.0.0/10` or `fd7a:115c:a1e0::/48` AND held now by a Tailscale-named interface) and the request does not carry the unencrypted permission THEN add SHALL refuse (`unencrypted-not-allowed`) with message "Traffic on this network is not encrypted. Anyone on the same Wi-Fi could read it and take over your session." (RL14, RL15). Tailscale addresses SHALL be added without it. The check SHALL use the interfaces enumerated at add time.
 13. IF the request comes from a session created on an added listener, or arrives on an added listener, THEN add and remove SHALL refuse (`loopback-only`) (RL13).
 
 ### Requirement 2: Persistence and resilience
@@ -121,6 +127,7 @@ Non-security scope choices. Security choices are RL8-RL14.
 5. IF `listenAddrs` is unreadable or holds an invalid entry THEN pernixd SHALL drop that entry from the effective list, log one line, keep the file as is (FA6 pattern), and never fall back to a wider bind.
 6. WHEN a newer or older daemon reads `settings.json` THEN unknown keys SHALL survive save (FA6). Upgrade SHALL keep `listenAddrs` untouched.
 7. IF `--ui-addr` port changes THEN added addresses SHALL bind the new port (D1).
+8. Loading `listenAddrs` SHALL NOT drop an entry because its interface is down or not Tailscale-named now. The add-time decision (RL15) and the stored permission stand (RL4).
 
 ### Requirement 3: Host and Origin checks
 
@@ -159,7 +166,7 @@ Non-security scope choices. Security choices are RL8-RL14.
 
 1. `pernix settings listen` SHALL print loopback, each configured address with state, and candidate interface addresses (D5). `--json` per CLI convention.
 2. `pernix settings listen add <addr> [--allow-unencrypted]` and `pernix settings listen remove <addr>` SHALL call the same API routes as the UI and print the daemon's refusal code and message verbatim.
-3. WHEN `add` names a non-Tailscale address without `--allow-unencrypted` THEN the daemon refusal (`unencrypted-not-allowed`) SHALL print the warning "Traffic on this network is not encrypted. Anyone on the same Wi-Fi could read it and take over your session." (RL14).
+3. WHEN `add` names a non-Tailscale address (RL15) without `--allow-unencrypted` THEN the daemon refusal (`unencrypted-not-allowed`) SHALL print the warning "Traffic on this network is not encrypted. Anyone on the same Wi-Fi could read it and take over your session." (RL14).
 4. `pernix open --addr <addr>` SHALL print the pairing link for that address (R4.2) and not launch a browser.
 5. Exit code SHALL be non-zero on any refusal.
 
@@ -171,12 +178,12 @@ Non-security scope choices. Security choices are RL8-RL14.
 
 1. `/settings` SHALL show a "Network access" section: loopback row (no remove control, text "always on"), each configured address with interface label and state, and a remove control per row.
 2. Add control SHALL offer candidates (D5) as `<label> — <addr>` and a custom address field. Add disabled with visible reason when input is empty.
-3. WHEN the selected or typed address is outside the Tailscale ranges THEN the section SHALL show the warning "Traffic on this network is not encrypted. Anyone on the same Wi-Fi could read it and take over your session." and a per-address checkbox "Allow unencrypted connections on this address", and Add SHALL stay disabled until it is ticked (RL14). Tailscale-range addresses SHALL show neither.
+3. WHEN the selected candidate is not marked Tailscale by the daemon, or the typed address does not equal a candidate the daemon marks Tailscale (RL15), THEN the section SHALL show the warning "Traffic on this network is not encrypted. Anyone on the same Wi-Fi could read it and take over your session." and a per-address checkbox "Allow unencrypted connections on this address", and Add SHALL stay disabled until it is ticked (RL14). A candidate the daemon marks Tailscale SHALL show neither.
 4. WHEN the daemon refuses THEN the section SHALL show the refusal message inline next to the input.
 5. WHEN an address state is not `serving` THEN its row SHALL show the state in text.
 6. In a loopback session, each serving address row SHALL offer "Pair a device", which shows the pairing link (R4.2) and its QR code (RL12).
 7. In a session created on an added listener, the section SHALL show addresses read-only, with no add, remove or pairing controls, and say they are changed from the desk (RL13).
-8. Each non-Tailscale row SHALL show that unencrypted connections are allowed on it.
+8. Each row stored with the unencrypted permission SHALL show that unencrypted connections are allowed on it.
 9. Section SHALL meet existing a11y checks (`web/e2e/axe.spec.ts`) at desktop and 390×844.
 
 ### Requirement 7: System page
@@ -209,12 +216,13 @@ Non-security scope choices. Security choices are RL8-RL14.
 - Interface poll ≤ 1 per 10 s, no allocation growth while idle (existing idle-alloc check holds).
 
 ### Security
-- Default exposure unchanged (G5, RL10). Everything else per RL8-RL14.
+- Default exposure unchanged (G5, RL10). Everything else per RL8-RL15.
 - No new dependency without asking (standards). The QR encoder is a design choice: a new dependency for it needs a foreman ask (RL12).
 - Exposure changes (listen addresses, pairing, revoke-all) only from the CLI or a loopback session (RL13).
 
 ### Reliability
 - No added-address failure path may panic, exit, or stop the loopback or CLI listener.
+- An unauthenticated client on an added address SHALL NOT be able to exhaust file descriptors or starve the loopback listener and the CLI socket (design DR4).
 
 ### Usability
 - Every disabled control and non-`serving` state carries visible text.
@@ -227,7 +235,7 @@ Non-security scope choices. Security choices are RL8-RL14.
 
 ## Open questions
 
-Security posture. All ruled: Q2, Q5, Q6, Q7 by foreman (RL8-RL11), Q1, Q3, Q4 by human (RL12-RL14). None open.
+Security posture. All ruled: Q2, Q5, Q6, Q7 by foreman (RL8-RL11), Q1, Q3, Q4 by human (RL12-RL14). RL15 tightens RL14 after the PR #137 security review. None open.
 
 1. [x] **Q1. How a remote browser signs in.** Ruled O2 (RL12).
    - O1. Pairing link only from CLI: `pernix open --addr <addr>` prints link; human sends it to phone. No new dependency.
