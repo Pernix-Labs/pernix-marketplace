@@ -57,9 +57,8 @@ vi.mock("../client/listen", () => ({
   pair: async () => H.reply,
 }));
 
-const { Network, ALLOW, FROM_DESK, NEED_ADDR, NEED_TICK, OLD_DAEMON, WARNING } = await import(
-  "./Network"
-);
+const { Network, ALLOW, FAILED, FROM_DESK, NEED_ADDR, NEED_TICK, OLD_DAEMON, WARNING } =
+  await import("./Network");
 
 const ok = (body: unknown) => ({ ok: true, status: 200, value: body });
 const render = () => {
@@ -109,6 +108,15 @@ const mount = async (v: ListenView) => {
   H.get = ok(v);
   render();
   await flush();
+};
+
+const serving = {
+  addr: "100.101.102.103",
+  url: "http://100.101.102.103:4417",
+  iface: "utun4",
+  tailscale: true,
+  allowUnencrypted: false,
+  state: "serving" as const,
 };
 
 beforeEach(() => mount(listenView()));
@@ -223,7 +231,7 @@ describe("Network access card", () => {
     await mount({ ...listenView(), addrs: [notTailscaleEntry] });
     const s = html();
     expect(s).toContain(
-      "Not on Tailscale now. Allow unencrypted connections to use it on this network.",
+      "Not on Tailscale now. To use it on this network, remove it and add it again with unencrypted connections allowed.",
     );
     expect(s).not.toContain("Unencrypted connections allowed");
     expect(all(render(), Button).filter((b) => b.props.children === "Pair a device")).toHaveLength(
@@ -243,6 +251,55 @@ describe("Network access card", () => {
     await flush();
     expect(html()).not.toContain(OLD_DAEMON);
     expect(html()).not.toContain('role="alert"');
+  });
+  test("pair link turns into Link expired at expiresAt, New link stays", async () => {
+    await mount({ ...listenView(), addrs: [serving] });
+    vi.useFakeTimers();
+    try {
+      const url = "http://100.101.102.103:4417/open#t";
+      H.reply = ok({ url, expiresAt: Date.now() + 60_000, qr: ["#"] });
+      button("Pair a device")?.props.onClick();
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(html()).toContain(url);
+      expect(html()).not.toContain("Link expired");
+      await vi.advanceTimersByTimeAsync(1);
+      const s = html();
+      expect(s).toContain("Link expired");
+      expect(s).not.toContain(url);
+      expect(button("Copy link")).toBeUndefined();
+      expect(button("New link")).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  test("pair panel closes when its row leaves serving", async () => {
+    await mount({ ...listenView(), addrs: [serving] });
+    H.reply = ok({
+      url: "http://100.101.102.103:4417/open#t",
+      expiresAt: Date.now() + 60_000,
+      qr: [],
+    });
+    button("Pair a device")?.props.onClick();
+    await flush();
+    expect(button("New link")).toBeDefined();
+    const reread = async (state: "serving" | "absent") => {
+      H.mounted = false;
+      H.get = ok({ ...listenView(), addrs: [{ ...serving, state }] });
+      render();
+      await flush();
+    };
+    await reread("absent");
+    expect(button("New link")).toBeUndefined();
+    await reread("serving");
+    expect(button("New link")).toBeUndefined();
+  });
+  test("a refused Remove shows on its own row", async () => {
+    await mount({ ...listenView(), addrs: [serving] });
+    H.reply = { ok: false, fail: { type: "http" } };
+    await button(`Remove ${serving.addr}`)?.props.onClick();
+    const row = all(render(), "li").find((l) => l.key === serving.addr);
+    expect(renderToString(row as VNode)).toContain(`role="alert">${FAILED}`);
+    expect(html().match(new RegExp(FAILED, "g"))).toHaveLength(1);
   });
   test("desk false: read-only, no add, remove or pair", async () => {
     await mount({

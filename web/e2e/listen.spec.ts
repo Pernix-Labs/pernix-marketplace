@@ -21,7 +21,7 @@ const WARNING =
   "Traffic on this network is not encrypted. Anyone on the same Wi-Fi could read it and take over your session.";
 const ALLOW = "Allow unencrypted connections on this address";
 const NOT_TAILSCALE =
-  "Not on Tailscale now. Allow unencrypted connections to use it on this network.";
+  "Not on Tailscale now. To use it on this network, remove it and add it again with unencrypted connections allowed.";
 
 const card = (page: Page) => page.getByRole("region", { name: "Network access", exact: true });
 const addBtn = (page: Page) => card(page).getByRole("button", { name: "Add", exact: true });

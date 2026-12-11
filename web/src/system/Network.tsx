@@ -26,7 +26,7 @@ const CUSTOM = "custom";
 const host = (e: ListenEntry) => e.url.replace(/^http:\/\//, "");
 const failText = (f: Fail) => (f.type === "api" ? f.error.message : FAILED);
 
-type Panel = { addr: string; link: PairLink | null; error: string | null };
+type Panel = { addr: string; link: PairLink | null; error: string | null; expired?: boolean };
 
 export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const { writable } = useLive();
@@ -35,13 +35,21 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const [pick, setPick] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [ticked, setTicked] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  // `at` is the row a refused Remove belongs to, "" for the add form.
+  const [refusal, setRefusal] = useState<{ at: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
+  // The pair panel lives only while its row is serving.
+  const show = (v: ListenView) => {
+    setView(v);
+    setPanel((p) =>
+      p && v.addrs.some((e) => e.addr === p.addr && e.state === "serving") ? p : null,
+    );
+  };
   useEffect(() => {
     void listen().then((r) => {
       if (r.ok) {
-        setView(r.value);
+        show(r.value);
         setNote(null);
       } else
         setNote(
@@ -59,16 +67,16 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const allow = warn && ticked === addr;
   const reason = !addr ? NEED_ADDR : warn && !allow ? NEED_TICK : null;
 
-  const write = async (send: (key: string) => Promise<Result<ListenView>>) => {
+  const write = async (send: (key: string) => Promise<Result<ListenView>>, at = "") => {
     setBusy(true);
     setRefusal(null);
     const r = await send(newKey());
     setBusy(false);
     if (!r.ok) {
-      setRefusal(failText(r.fail));
+      setRefusal({ at, text: failText(r.fail) });
       return false;
     }
-    setView(r.value);
+    show(r.value);
     return true;
   };
   const add = async () => {
@@ -87,6 +95,11 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
         ? { addr: a, link: r.value, error: null }
         : { addr: a, link: null, error: failText(r.fail) },
     );
+    if (r.ok)
+      setTimeout(
+        () => setPanel((p) => (p?.link === r.value ? { ...p, expired: true } : p)),
+        r.value.expiresAt - Date.now(),
+      );
   };
   const choose = (v: string) => {
     setPick(v);
@@ -126,14 +139,16 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                       size={bsize}
                       aria-label={`Remove ${e.addr}`}
                       disabled={!writable || busy}
-                      onClick={() => {
-                        if (panel?.addr === e.addr) setPanel(null);
-                        void write((k) => removeListen(e.addr, k));
-                      }}
+                      onClick={() => write((k) => removeListen(e.addr, k), e.addr)}
                     >
                       Remove
                     </Button>
                   </span>
+                )}
+                {refusal?.at === e.addr && (
+                  <p class="px-sys__hint" role="alert">
+                    {refusal.text}
+                  </p>
                 )}
                 {desk && panel?.addr === e.addr && (
                   <div class="px-sys__pair">
@@ -142,7 +157,8 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                         {panel.error}
                       </p>
                     )}
-                    {panel.link && (
+                    {panel.expired && <p class="px-sys__caption">Link expired</p>}
+                    {panel.link && !panel.expired && (
                       <>
                         <CodeBlock>{panel.link.url}</CodeBlock>
                         <Qr rows={panel.link.qr} />
@@ -150,7 +166,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                       </>
                     )}
                     <span class="px-sys__netact">
-                      {panel.link && (
+                      {panel.link && !panel.expired && (
                         <Button
                           size={bsize}
                           onClick={() =>
@@ -216,9 +232,9 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                   />
                 </>
               )}
-              {refusal && (
+              {refusal?.at === "" && (
                 <p class="px-sys__hint" role="alert">
-                  {refusal}
+                  {refusal.text}
                 </p>
               )}
               <div class="px-sys__limitact">
