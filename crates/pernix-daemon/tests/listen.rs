@@ -706,6 +706,31 @@ async fn cgnat_on_other_interface_is_not_tailscale() {
     assert_eq!(e["allowUnencrypted"], false);
 }
 
+/// RL4, R2.8: a restart with `utun4` gone keeps the Tailscale entry, stored and shown `absent`
+/// without the permission, and it serves when `utun4` returns.
+#[tokio::test(flavor = "current_thread")]
+async fn restart_without_utun4_keeps_entry_absent() {
+    let (mut d, net, session) = world("listen-restart-absent");
+    ok(&add(&human(&d, &session), TS, false).await);
+    d.stop();
+    net.set_ifaces(vec![iface("lo0", "127.0.0.1"), iface("en0", LAN)]);
+    d.start();
+    let file: Value = serde_json::from_slice(
+        &std::fs::read(d.data.join("settings.json")).expect("settings.json"),
+    )
+    .expect("json");
+    assert_eq!(file["listenAddrs"], json!([{"addr": TS}]), "{file}");
+    let v = ok(&human(&d, &session).get("/api/settings/listen").await);
+    let e = entry(&v, TS);
+    assert_eq!(e["state"], "absent", "{v}");
+    assert_eq!(e["allowUnencrypted"], false);
+
+    net.set_ifaces(all_ifaces());
+    running(&d).listen_kick();
+    assert_eq!(state(&d, TS), "serving");
+    assert_eq!(at(&d, &net, TS).get("/healthz").await.status, 200);
+}
+
 /// A raw connection to `to` that sent one keep-alive `GET /healthz` and read its 200.
 async fn kept(to: SocketAddr, host: &str) -> tokio::net::TcpStream {
     let mut s = tokio::net::TcpStream::connect(to).await.expect("connect");
