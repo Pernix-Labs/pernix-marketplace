@@ -3,6 +3,7 @@ import type { MatrixSource, SystemStatus } from "../src/api";
 import { advance } from "./clock";
 import {
   MATRIX_REASON,
+  notTailscaleEntry,
   ORCA_SOCKET,
   ORCA_STATES,
   PUSH_COMMAND,
@@ -16,6 +17,9 @@ import {
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
+
+const NOT_TAILSCALE =
+  "Not on Tailscale now. Allow unencrypted connections to use it on this network.";
 
 const SYSTEM = "GET /api/system";
 
@@ -543,7 +547,7 @@ test("Listening on: added addresses read-only with states, no controls (R7.2)", 
         {
           addr: "100.101.102.103",
           url: "http://100.101.102.103:4417",
-          iface: "utun4",
+          iface: "utun4 Tailscale",
           tailscale: true,
           allowUnencrypted: false,
           state: "serving",
@@ -556,13 +560,15 @@ test("Listening on: added addresses read-only with states, no controls (R7.2)", 
           allowUnencrypted: true,
           state: "addr-in-use",
         },
+        notTailscaleEntry,
       ],
     },
   });
   const list = card(page, "Listening on");
   await expect(list.locator("li")).toHaveText([
-    "100.101.102.103:4417utun4 · Tailscale · Serving",
+    "100.101.102.103:4417utun4 Tailscale · Serving",
     "192.168.1.20:4417en0 · Port in use, retrying",
+    `100.101.102.103:4417en0 · ${NOT_TAILSCALE}`,
   ]);
   await expect(list.getByRole("button")).toHaveCount(0);
   await expect(list.getByRole("textbox")).toHaveCount(0);

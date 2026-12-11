@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, isIP } from "node:net";
 import { extname, join, normalize, sep } from "node:path";
 import type {
   AgentMatrixView,
@@ -38,7 +38,6 @@ import type {
   Status,
   SystemStatus,
 } from "../../src/api";
-import { isTailscale } from "../../src/system/net";
 import * as fx from "./fixtures";
 
 /** "destroy" drops the socket without a reply (network failure). */
@@ -787,12 +786,13 @@ export async function startFake(opts: {
       listenAddrs = listenAddrs.filter((a) => a !== have);
       return { status: 200, body: listenView() };
     }
-    const tailscale = isTailscale(addr);
-    if (tailscale === null) return fx.listenRefusal("invalid-address");
+    if (!isIP(addr) || addr.includes("%")) return fx.listenRefusal("invalid-address");
     if (have) return fx.listenRefusal("duplicate");
     const allow = b.allowUnencrypted === true;
-    if (!tailscale && !allow) return fx.listenRefusal("unencrypted-not-allowed");
     const cand = base.candidates.find((c) => c.addr === addr);
+    // RL15: Tailscale only when the daemon marks the candidate, never by range alone.
+    const tailscale = cand?.tailscale === true;
+    if (!tailscale && !allow) return fx.listenRefusal("unencrypted-not-allowed");
     listenAddrs = [
       ...listenAddrs,
       {
@@ -801,7 +801,7 @@ export async function startFake(opts: {
         iface: cand?.iface ?? null,
         tailscale,
         allowUnencrypted: allow && !tailscale,
-        state: cand || tailscale ? "serving" : "absent",
+        state: cand ? "serving" : "absent",
       },
     ];
     return { status: 200, body: listenView() };

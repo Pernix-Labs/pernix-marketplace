@@ -1401,7 +1401,7 @@ fn add(core: &mut Core, addr: &str, allow: bool) -> Result<ListenAddr, CoreError
         addr: addr.into(),
         allow_unencrypted: allow,
     };
-    core.add_listen_addr(&req, &Actor::Human, Channel::Ui)
+    core.add_listen_addr(&req, true, &Actor::Human, Channel::Ui)
 }
 
 fn listen_err(code: ListenRefusal) -> RuleError {
@@ -1524,7 +1524,10 @@ fn bad_listen_entry_dropped_others_kept() {
     want.extend((1..=12).map(|i| format!("100.64.1.{i}")));
     assert_eq!(kept, want);
     assert!(core.listen_addrs()[2].allow_unencrypted);
-    assert!(!core.listen_addrs()[3].allow_unencrypted, "Tailscale entry");
+    assert!(
+        core.listen_addrs()[3].allow_unencrypted,
+        "stored permission kept: CGNAT off Tailscale needs it (RL14)"
+    );
     assert_eq!(env.settings().as_deref(), Some(text.as_str()), "file kept");
     assert_eq!(env.bad_files(), 0);
 
@@ -1572,7 +1575,7 @@ fn listen_addrs_human_only() {
         action: Action::SetListenAddrs,
     };
     for actor in [agent(), Actor::System] {
-        let e = core.add_listen_addr(&req, &actor, Channel::CliTerminal);
+        let e = core.add_listen_addr(&req, true, &actor, Channel::CliTerminal);
         assert!(
             matches!(e, Err(CoreError::Rule(ref r)) if *r == want),
             "{e:?}"

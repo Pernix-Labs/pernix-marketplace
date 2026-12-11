@@ -166,6 +166,9 @@ fn serve(f: Flags, data: DataDir, logger: Option<&Logger>) -> Result<(), String>
         starts_at_login: starts_at_login(record, f.service),
         web: &pernix_api::web::EMBEDDED,
         host: read_host(),
+        net: None,
+        listen_every: None,
+        listen_limits: None,
     };
     let running = pernix_api::start(opts).map_err(|e| e.to_string())?;
     if let Err(e) = instance.publish(running.boot) {

@@ -168,7 +168,7 @@ for (const scheme of ["light", "dark"] as const) {
       await net.getByRole("button", { name: "Address" }).click();
       await page.getByRole("menuitemradio", { name: label, exact: true }).click();
     };
-    await choose("utun4 — 100.101.102.103");
+    await choose("utun4 Tailscale — 100.101.102.103");
     await net.getByRole("button", { name: "Add", exact: true }).click();
     await net.getByRole("button", { name: "Pair a device" }).click();
     await expect(net.getByRole("img", { name: "QR code for the pairing link" })).toBeVisible();
