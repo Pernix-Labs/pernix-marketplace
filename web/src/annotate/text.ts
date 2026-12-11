@@ -41,4 +41,3 @@ export const countsText = (n: Record<NoteState, number>) =>
     )
     .join(" · ");
 export const COPY = "Copy";
-export const COPIED = "Copied";

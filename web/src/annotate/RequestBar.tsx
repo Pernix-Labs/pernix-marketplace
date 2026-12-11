@@ -8,9 +8,9 @@ import { RECONNECT } from "../threads/title";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { CodeBlock } from "../ui/CodeBlock";
+import { copyWithTip } from "../ui/copy";
 import { flush } from "./deletes";
 import {
-  COPIED,
   COPY,
   cliLine,
   notesText,
@@ -43,7 +43,6 @@ export function RequestBar(p: {
 }) {
   const { writable } = useLive();
   const [st, setSt] = useState<State>({ s: "idle" });
-  const [copied, setCopied] = useState(false);
   const size = p.mobile ? "touch" : "sm";
   const id = p.view.id;
   const go = async (send: Send) => {
@@ -54,7 +53,6 @@ export function RequestBar(p: {
       const { itemView, events } = r.value;
       if (itemView) p.set(itemView, events);
       else void p.fresh();
-      setCopied(false);
       return setSt({ s: "sent" });
     }
     const f = r.fail;
@@ -75,18 +73,8 @@ export function RequestBar(p: {
         <div class="px-reqsent" role="status">
           <p class="px-reqsent__text">{sentText(id)}</p>
           <CodeBlock>{line}</CodeBlock>
-          <Button
-            size={size}
-            onClick={() =>
-              Promise.resolve()
-                .then(() => navigator.clipboard.writeText(line))
-                .then(
-                  () => setCopied(true),
-                  () => {},
-                )
-            }
-          >
-            {copied ? COPIED : COPY}
+          <Button size={size} onClick={(e) => copyWithTip(e.currentTarget, line)}>
+            {COPY}
           </Button>
         </div>
       )}

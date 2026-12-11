@@ -164,7 +164,7 @@ test.describe("14 states", () => {
     const line = `pernix item notes ${SPEC} design.md`;
     await expect(sent).toContainText(line);
     await sent.getByRole("button", { name: "Copy" }).click();
-    await expect(sent.getByRole("button", { name: "Copied" })).toBeVisible();
+    await expect(page.locator(".px-tip")).toHaveText("Copied");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(line);
     expect(fake.commands().map((c) => c.body)).toEqual([
       { kind: "request-changes", target: AT.design },
