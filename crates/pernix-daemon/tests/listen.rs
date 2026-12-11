@@ -766,7 +766,7 @@ async fn served(to: SocketAddr, host: &str) -> bool {
 async fn added_listeners_share_one_connection_cap() {
     let limits = Limits {
         conns: 4,
-        per_addr: 4,
+        non_tailscale: 4,
         header_read: Duration::from_secs(60),
     };
     let (d, net, session) = world_with("listen-cap", Some(limits));
@@ -818,7 +818,7 @@ async fn added_listeners_share_one_connection_cap() {
 async fn added_listener_closes_idle_and_slow_sockets() {
     let limits = Limits {
         conns: 64,
-        per_addr: 64,
+        non_tailscale: 64,
         header_read: Duration::from_millis(300),
     };
     let (d, net, session) = world_with("listen-idle", Some(limits));
@@ -1009,37 +1009,76 @@ async fn tailscale_address_also_on_en0_is_not_tailscale() {
     }
 }
 
-/// Re-review F2: under the shared cap one address takes at most its sub-cap, so a full LAN
-/// address leaves room for the Tailscale phone; loopback and the CLI keep answering.
+/// Security review 3 F1: every non-Tailscale address shares one cap under the total, so LAN
+/// addresses together cannot take the slots left for Tailscale; loopback and the CLI keep
+/// answering.
 #[tokio::test(flavor = "current_thread")]
-async fn one_address_cannot_take_the_whole_cap() {
+async fn lan_addresses_share_one_cap_below_tailscale() {
+    const LAN2: &str = "10.0.0.5";
     let limits = Limits {
         conns: 4,
-        per_addr: 3,
+        non_tailscale: 2,
         header_read: Duration::from_secs(60),
     };
-    let (d, net, session) = world_with("listen-subcap", Some(limits));
+    let (d, net, session) = world_with("listen-lancap", Some(limits));
+    let mut ifaces = all_ifaces();
+    ifaces.push(iface("en1", LAN2));
+    net.set_ifaces(ifaces);
     let h = human(&d, &session);
     ok(&add(&h, TS, false).await);
     ok(&add(&h, LAN, true).await);
-    let (ts, lan) = (
+    ok(&add(&h, LAN2, true).await);
+    let (ts, lan, lan2) = (
         net.bound(ip(TS)).expect("ts"),
         net.bound(ip(LAN)).expect("lan"),
+        net.bound(ip(LAN2)).expect("lan2"),
     );
-    let (ts_host, lan_host) = (format!("{TS}:{}", port(&d)), format!("{LAN}:{}", port(&d)));
-    let _held = [
-        kept(lan, &lan_host).await,
-        kept(lan, &lan_host).await,
-        kept(lan, &lan_host).await,
-    ];
-    let mut s = tokio::net::TcpStream::connect(lan).await.expect("connect");
-    let req = format!("GET /healthz HTTP/1.1\r\nhost: {lan_host}\r\n\r\n");
-    let _ = s.write_all(req.as_bytes()).await;
-    assert!(
-        closes(&mut s, Duration::from_secs(2)).await,
-        "LAN served past its sub-cap"
+    let ts_host = format!("{TS}:{}", port(&d));
+    let (lan_host, lan2_host) = (
+        format!("{LAN}:{}", port(&d)),
+        format!("{LAN2}:{}", port(&d)),
     );
+    let _held = [kept(lan, &lan_host).await, kept(lan2, &lan2_host).await];
+    for (to, host) in [(lan, &lan_host), (lan2, &lan2_host)] {
+        let mut s = tokio::net::TcpStream::connect(to).await.expect("connect");
+        let req = format!("GET /healthz HTTP/1.1\r\nhost: {host}\r\n\r\n");
+        let _ = s.write_all(req.as_bytes()).await;
+        assert!(
+            closes(&mut s, Duration::from_secs(2)).await,
+            "{host}: served past the non-Tailscale cap"
+        );
+    }
     assert!(served(ts, &ts_host).await, "Tailscale locked out");
     assert_eq!(d.ui().get("/healthz").await.status, 200);
     assert_eq!(d.cli().get("/healthz").await.status, 200);
+}
+
+/// Security review 3 F2: a Tailscale address binds to its interface, a LAN address to none; an
+/// address that moves between them is rebound with the new interface.
+#[tokio::test(flavor = "current_thread")]
+async fn tailscale_bind_names_its_interface() {
+    let (d, net, session) = world("listen-boundif");
+    let h = human(&d, &session);
+    ok(&add(&h, TS, false).await);
+    ok(&add(&h, LAN, true).await);
+    assert_eq!(net.bound_iface(ip(TS)).as_deref(), Some("utun4"));
+    assert_eq!(net.bound_iface(ip(LAN)), None);
+
+    // TS's range on en0, with the permission: served there, bound to no interface.
+    ok(&remove(&h, TS).await);
+    net.set_ifaces(ts_on_en0());
+    running(&d).listen_kick();
+    ok(&add(&h, TS, true).await);
+    assert_eq!(state(&d, TS), "serving");
+    assert_eq!(net.bound_iface(ip(TS)), None);
+
+    net.set_ifaces(all_ifaces());
+    running(&d).listen_kick();
+    assert_eq!(state(&d, TS), "serving");
+    assert_eq!(
+        net.bound_iface(ip(TS)).as_deref(),
+        Some("utun4"),
+        "moved to utun4, still unbound"
+    );
+    assert_eq!(at(&d, &net, TS).get("/healthz").await.status, 200);
 }

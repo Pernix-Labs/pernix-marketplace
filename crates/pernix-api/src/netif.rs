@@ -16,8 +16,9 @@ pub struct Iface {
 pub trait Net: Send + Sync {
     /// Every interface address now, appended to `out`. Err = enumeration failed.
     fn addrs(&self, out: &mut Vec<Iface>) -> io::Result<()>;
-    /// Nonblocking listener for a configured address.
-    fn bind(&self, addr: SocketAddr) -> io::Result<std::net::TcpListener>;
+    /// Nonblocking listener for a configured address; `iface`: bound to that interface only, so
+    /// a peer routing the address through another interface cannot reach it (review 3 F2).
+    fn bind(&self, addr: SocketAddr, iface: Option<&str>) -> io::Result<std::net::TcpListener>;
 }
 
 /// The OS: `getifaddrs` on unix, `GetAdaptersAddresses` on Windows.
@@ -29,21 +30,80 @@ impl Net for OsNet {
         os::addrs(out)
     }
 
-    fn bind(&self, addr: SocketAddr) -> io::Result<std::net::TcpListener> {
-        let l = std::net::TcpListener::bind(addr)?;
+    fn bind(&self, addr: SocketAddr, iface: Option<&str>) -> io::Result<std::net::TcpListener> {
+        let l = match iface {
+            Some(name) => os::bind_iface(addr, name)?,
+            None => std::net::TcpListener::bind(addr)?,
+        };
         l.set_nonblocking(true)?;
         Ok(l)
     }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-#[allow(unsafe_code, reason = "libc FFI: getifaddrs, freeifaddrs")]
+#[allow(
+    unsafe_code,
+    reason = "libc FFI: getifaddrs, freeifaddrs, listen, if_nametoindex, setsockopt"
+)]
 mod os {
     use std::ffi::CStr;
     use std::io;
-    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+    use std::os::fd::{AsRawFd as _, FromRawFd as _, IntoRawFd as _, OwnedFd};
+
+    use tokio::net::TcpSocket;
 
     use super::Iface;
+
+    /// Listener on `addr` that takes packets only from interface `name` (review 3 F2).
+    pub(super) fn bind_iface(addr: SocketAddr, name: &str) -> io::Result<std::net::TcpListener> {
+        let s = if addr.is_ipv4() {
+            TcpSocket::new_v4()?
+        } else {
+            TcpSocket::new_v6()?
+        };
+        s.set_reuseaddr(true)?;
+        bind_device(&s, addr, name)?;
+        s.bind(addr)?;
+        // SAFETY: `into_raw_fd` hands over sole ownership of an open socket.
+        let fd = unsafe { OwnedFd::from_raw_fd(s.into_raw_fd()) };
+        // SAFETY: `fd` is a bound TCP socket.
+        if unsafe { libc::listen(fd.as_raw_fd(), 128) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(fd.into())
+    }
+
+    /// macOS: `IP_BOUND_IF` / `IPV6_BOUND_IF` to the interface index.
+    #[cfg(target_os = "macos")]
+    fn bind_device(s: &TcpSocket, addr: SocketAddr, name: &str) -> io::Result<()> {
+        let c = std::ffi::CString::new(name).map_err(|_| io::ErrorKind::InvalidInput)?;
+        // SAFETY: `c` is NUL-terminated.
+        let ix: libc::c_uint = unsafe { libc::if_nametoindex(c.as_ptr()) };
+        if ix == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let (level, opt) = if addr.is_ipv4() {
+            (libc::IPPROTO_IP, libc::IP_BOUND_IF)
+        } else {
+            (libc::IPPROTO_IPV6, libc::IPV6_BOUND_IF)
+        };
+        #[allow(clippy::cast_possible_truncation, reason = "size of a c_uint")]
+        let len = size_of::<libc::c_uint>() as libc::socklen_t;
+        // SAFETY: `ix` is a readable `c_uint` of `len` bytes, as both options take.
+        if unsafe { libc::setsockopt(s.as_raw_fd(), level, opt, (&raw const ix).cast(), len) } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    /// Linux: `SO_BINDTODEVICE`, unprivileged on a socket not yet bound to a device since 5.7;
+    /// an older kernel refuses it and the address shows `permission-denied`.
+    #[cfg(target_os = "linux")]
+    fn bind_device(s: &TcpSocket, _addr: SocketAddr, name: &str) -> io::Result<()> {
+        s.bind_device(Some(name.as_bytes()))
+    }
 
     pub(super) fn addrs(out: &mut Vec<Iface>) -> io::Result<()> {
         let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
@@ -104,6 +164,15 @@ mod os {
     use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6, AF_UNSPEC};
 
     use super::Iface;
+
+    /// shortcut: Windows does not bind to the interface (review 3 F2); IP_UNICAST_IF covers
+    /// only sends, so a listener has no cheap equivalent.
+    pub(super) fn bind_iface(
+        addr: std::net::SocketAddr,
+        _name: &str,
+    ) -> io::Result<std::net::TcpListener> {
+        std::net::TcpListener::bind(addr)
+    }
 
     pub(super) fn addrs(out: &mut Vec<Iface>) -> io::Result<()> {
         let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
@@ -187,6 +256,13 @@ mod os {
     pub(super) fn addrs(_out: &mut Vec<Iface>) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
+
+    pub(super) fn bind_iface(
+        _addr: std::net::SocketAddr,
+        _name: &str,
+    ) -> io::Result<std::net::TcpListener> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }
 
 /// Test net: scripted interfaces; `bind` binds `127.0.0.1:0` and records `ip -> local_addr`,
@@ -195,9 +271,12 @@ mod os {
 #[derive(Debug, Default)]
 pub struct FakeNet {
     ifaces: Mutex<Vec<Iface>>,
-    bound: Mutex<HashMap<IpAddr, SocketAddr>>,
+    bound: Mutex<HashMap<IpAddr, Bound>>,
     fail: Mutex<HashMap<IpAddr, io::ErrorKind>>,
 }
+
+/// A fake bind: the real loopback address and the interface asked for.
+type Bound = (SocketAddr, Option<Box<str>>);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -220,7 +299,12 @@ impl FakeNet {
 
     /// The real `127.0.0.1:<eph>` of the last bind for `ip`.
     pub fn bound(&self, ip: IpAddr) -> Option<SocketAddr> {
-        lock(&self.bound).get(&ip).copied()
+        lock(&self.bound).get(&ip).map(|b| b.0)
+    }
+
+    /// The interface the last bind for `ip` was asked to bind to.
+    pub fn bound_iface(&self, ip: IpAddr) -> Option<Box<str>> {
+        lock(&self.bound).get(&ip).and_then(|b| b.1.clone())
     }
 }
 
@@ -230,13 +314,13 @@ impl Net for FakeNet {
         Ok(())
     }
 
-    fn bind(&self, addr: SocketAddr) -> io::Result<std::net::TcpListener> {
+    fn bind(&self, addr: SocketAddr, iface: Option<&str>) -> io::Result<std::net::TcpListener> {
         if let Some(&k) = lock(&self.fail).get(&addr.ip()) {
             return Err(k.into());
         }
         let l = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         l.set_nonblocking(true)?;
-        lock(&self.bound).insert(addr.ip(), l.local_addr()?);
+        lock(&self.bound).insert(addr.ip(), (l.local_addr()?, iface.map(Into::into)));
         Ok(l)
     }
 }
@@ -255,18 +339,51 @@ mod tests {
         assert!(v.iter().all(|i| !i.name.is_empty()), "{v:?}");
     }
 
+    /// Review 3 F2: `IP_BOUND_IF` set before bind, on loopback only; an unknown name fails.
+    #[cfg(target_os = "macos")]
+    #[allow(unsafe_code, reason = "getsockopt to read IP_BOUND_IF back")]
+    #[test]
+    fn os_bind_iface_sets_ip_bound_if() {
+        use std::os::fd::AsRawFd as _;
+        let l = OsNet
+            .bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Some("lo0"))
+            .expect("bind lo0");
+        // SAFETY: a NUL-terminated name.
+        let want = unsafe { libc::if_nametoindex(c"lo0".as_ptr()) };
+        let (mut got, mut len): (libc::c_uint, libc::socklen_t) = (0, 4);
+        // SAFETY: `got` is a writable `c_uint` of `len` bytes.
+        let rc = unsafe {
+            libc::getsockopt(
+                l.as_raw_fd(),
+                libc::IPPROTO_IP,
+                libc::IP_BOUND_IF,
+                (&raw mut got).cast(),
+                &raw mut len,
+            )
+        };
+        assert_eq!(rc, 0, "{}", io::Error::last_os_error());
+        assert_ne!(want, 0);
+        assert_eq!(got, want);
+        assert!(
+            OsNet
+                .bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Some("nope9"))
+                .is_err()
+        );
+    }
+
     #[test]
     fn fake_binds_loopback_and_records() {
         let f = FakeNet::default();
         let ip: IpAddr = "100.101.102.103".parse().unwrap();
-        let l = f.bind(SocketAddr::new(ip, 4417)).unwrap();
+        let l = f.bind(SocketAddr::new(ip, 4417), None).unwrap();
         let at = f.bound(ip).unwrap();
+        assert_eq!(f.bound_iface(ip), None);
         assert_eq!(l.local_addr().unwrap(), at);
         assert!(at.ip().is_loopback());
         f.fail_bind(ip, Some(io::ErrorKind::AddrInUse));
-        let e = f.bind(SocketAddr::new(ip, 4417)).unwrap_err();
+        let e = f.bind(SocketAddr::new(ip, 4417), None).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::AddrInUse);
         f.fail_bind(ip, None);
-        assert!(f.bind(SocketAddr::new(ip, 4417)).is_ok());
+        assert!(f.bind(SocketAddr::new(ip, 4417), None).is_ok());
     }
 }
