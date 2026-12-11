@@ -13,6 +13,7 @@ const H = vi.hoisted(() => ({
   sent: [] as { body: unknown; key: string }[],
   pending: [] as ((r: unknown) => void)[],
   flushed: [] as (() => void)[],
+  copies: [] as unknown[][],
 }));
 
 // RequestBar is called as a plain function, so its state lives in these slots between calls.
@@ -51,6 +52,12 @@ vi.mock("../client/routes", async (orig) => ({
     H.log.push("command");
     H.sent.push({ body, key });
     return new Promise((r) => H.pending.push(r));
+  },
+}));
+
+vi.mock("../ui/copy", () => ({
+  copyWithTip: async (...a: unknown[]) => {
+    H.copies.push(a);
   },
 }));
 
@@ -131,8 +138,6 @@ describe("Request changes", () => {
   });
 
   test("200: set(itemView), Sent copy with the CLI line and Copy", async () => {
-    const write = vi.fn(async () => {});
-    vi.stubGlobal("navigator", { clipboard: { writeText: write } });
     const done = btn("Request changes").onClick();
     H.flushed[0]();
     await tick();
@@ -143,11 +148,11 @@ describe("Request changes", () => {
     const t = text(render(0));
     expect(t).toContain(`Changes requested. Agents watching ${ID} were notified.`);
     expect(t).toContain(`pernix item notes ${ID} design.md`);
-    btn("Copy").onClick();
-    await tick();
-    expect(write).toHaveBeenCalledWith(`pernix item notes ${ID} design.md`);
-    expect(text(render(0))).toContain("Copied");
-    vi.unstubAllGlobals();
+    // copyWithTip shows Copied or Copy failed (plain HTTP has no clipboard) (#140 review F2).
+    const anchor = {};
+    H.copies = [];
+    (btn("Copy").onClick as (e: unknown) => void)({ currentTarget: anchor });
+    expect(H.copies).toEqual([[anchor, `pernix item notes ${ID} design.md`]]);
   });
 
   test("refusal: Error banner with rule text, nothing applied", async () => {

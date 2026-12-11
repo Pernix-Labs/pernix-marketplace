@@ -55,6 +55,8 @@ struct Slot {
     want: ListenAddr,
     state: ListenState,
     iface: Option<Box<str>>,
+    /// Index of the bound Tailscale interface, 0 when not bound to one (foreman #139 F1).
+    ix: u32,
     /// Last seen on a Tailscale-named interface (RL14 ruling).
     tailscale: bool,
     run: Option<Run>,
@@ -140,6 +142,7 @@ impl Listen {
                     want: *w,
                     state: ListenState::Absent,
                     iface: None,
+                    ix: 0,
                     tailscale: false,
                     run: None,
                 },
@@ -209,13 +212,20 @@ impl Listen {
         };
         s.tailscale = tailscale(ifaces, ip);
         let iface = Some(label(&i.name, s.tailscale));
+        // A Tailscale restart recreates utunN under a new index: the old bind is dead.
+        let ix = if s.tailscale {
+            self.net.index(&i.name)
+        } else {
+            0
+        };
         // Pool and interface bind follow the interface at bind time: a move rebinds.
-        if s.iface != iface
+        if (s.iface != iface || s.ix != ix)
             && let Some(r) = s.run.take()
         {
             r.close();
         }
         s.iface = iface;
+        s.ix = ix;
         // RL15 at bind time: plain HTTP off Tailscale needs the stored permission (re-review F1).
         if !s.want.allow_unencrypted && !s.tailscale {
             if let Some(r) = s.run.take() {

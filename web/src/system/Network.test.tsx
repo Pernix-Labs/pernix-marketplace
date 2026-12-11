@@ -302,6 +302,31 @@ describe("Network access card", () => {
       vi.useRealTimers();
     }
   });
+  test("a stale pair reply does not replace the newer link or its expiry (#140 review F1)", async () => {
+    await mount({ ...listenView(), addrs: [serving] });
+    vi.useFakeTimers();
+    try {
+      const answers: ((v: unknown) => void)[] = [];
+      const next = () => {
+        H.reply = new Promise((r) => answers.push(r));
+      };
+      next();
+      button("Pair a device")?.props.onClick();
+      next();
+      button("New link")?.props.onClick();
+      answers[1](ok({ url: "http://x/open#new", expiresAt: Date.now() + 60_000, qr: [] }));
+      await vi.advanceTimersByTimeAsync(0);
+      answers[0](ok({ url: "http://x/open#old", expiresAt: Date.now() + 5_000, qr: [] }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(html()).toContain("open#new");
+      expect(html()).not.toContain("open#old");
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(html()).not.toContain("Link expired");
+      expect(vi.getTimerCount()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   test("a pair reply after its row left serving does not reopen the panel", async () => {
     await mount({ ...listenView(), addrs: [serving] });
     let answer = (_: unknown) => {};

@@ -1082,3 +1082,23 @@ async fn tailscale_bind_names_its_interface() {
     );
     assert_eq!(at(&d, &net, TS).get("/healthz").await.status, 200);
 }
+
+/// Foreman #139 F1: a Tailscale restart recreates utunN under a new index with the same name and
+/// address; the interface-bound listener is rebound, a pass with no change keeps it.
+#[tokio::test(flavor = "current_thread")]
+async fn tailscale_rebinds_when_interface_index_changes() {
+    let (d, net, session) = world("listen-ifindex");
+    let h = human(&d, &session);
+    net.set_index("utun4", 7);
+    ok(&add(&h, TS, false).await);
+    let first = net.bound(ip(TS)).expect("bound");
+    running(&d).listen_kick();
+    assert_eq!(net.bound(ip(TS)), Some(first), "same index, rebound");
+
+    net.set_index("utun4", 9);
+    running(&d).listen_kick();
+    assert_eq!(state(&d, TS), "serving");
+    assert_ne!(net.bound(ip(TS)), Some(first), "new index, not rebound");
+    assert_eq!(net.bound_iface(ip(TS)).as_deref(), Some("utun4"));
+    assert_eq!(at(&d, &net, TS).get("/healthz").await.status, 200);
+}

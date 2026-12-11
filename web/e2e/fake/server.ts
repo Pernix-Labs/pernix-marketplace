@@ -43,7 +43,14 @@ import * as fx from "./fixtures";
 /** "destroy" drops the socket without a reply (network failure). */
 export type CommandReply = { status: number; body?: unknown } | "destroy";
 
-export type Mutation = { method: string; path: string; key: string | null; body: unknown };
+export type Mutation = {
+  method: string;
+  path: string;
+  key: string | null;
+  body: unknown;
+  /** Only on an added listener. */
+  origin?: string;
+};
 
 type Refused = { status: number; body: ApiError };
 
@@ -983,6 +990,17 @@ export async function startFake(opts: {
     const method = req.method ?? "GET";
     const raw = method === "GET" ? Buffer.alloc(0) : await readBody(req);
     const body = raw.toString("utf8");
+    // Like pernixd gate_check: on an added listener a write needs Origin absent or its own page;
+    // GET, HEAD and OPTIONS are exempt (#140 review F4, #141 review F3).
+    const from = req.headers.origin;
+    const safe = method === "GET" || method === "HEAD" || method === "OPTIONS";
+    if (isAdded(req) && !safe && from !== undefined && from !== `http://${req.headers.host}`) {
+      return send(res, 403, {
+        kind: "auth",
+        detail: { auth: "bad-origin" },
+        message: "not authorized",
+      });
+    }
     if (method === "GET" && p === "/healthz") return send(res, 200, fx.health(boot));
     if (method === "POST" && p === "/api/session") {
       let token: unknown;
@@ -1012,7 +1030,8 @@ export async function startFake(opts: {
     const key = req.headers["idempotency-key"];
     const k = typeof key === "string" ? key : null;
     if (method !== "GET" && r !== "POST /api/render") {
-      mutations.push({ method, path: p, key: k, body: parsed });
+      const origin = isAdded(req) ? { origin: req.headers.origin } : {};
+      mutations.push({ method, path: p, key: k, body: parsed, ...origin });
     }
     const reply = (x: CommandReply) =>
       x === "destroy" ? req.socket.destroy() : send(res, x.status, x.body);

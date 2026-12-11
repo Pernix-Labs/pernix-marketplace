@@ -1,0 +1,132 @@
+# Journal: 2026-12-10-listen-addresses
+run: run_60f72859b444
+
+- 2026-12-10T21:37:17Z run-created — run_60f72859b444
+- 2026-12-10T21:37:17Z supervised — task task_6f311d1f717e dispatch ctx_ba60ae6447f3
+- 2026-12-10T21:37:43Z dispatch — requirements task_a6c90099e6e1 A ctx_4f0f2b550f99 term_ffe4f895-ae89-4f77-8151-f0fea9c70e6c
+- 2026-12-10T21:40:38Z gate — ask gate_b84a716607ca on task_a6c90099e6e1 (status completed): requirements gate
+- 2026-12-10T21:41:14Z ruling — foreman partial (msg_1c7a6248e2dd): Q2 O1, Q5 O1, Q6 accepted, Q7 O1; Q1/Q3/Q4 with human on thread th_4ad764dd6e (foreman rec Q1 O2, Q3 O2, Q4 O2); gate_b84a716607ca stays pending; no design yet
+- 2026-12-10T21:41:27Z dispatch — requirements rev1 task_38ea58b41fd6 A ctx_ae0b6da4e439 term_525673f1-1eef-4076-b7ba-898fb09672b1
+- 2026-12-10T21:42:06Z note — rev1 done (RL8-RL11 recorded); waiting for foreman message with human's Q1/Q3/Q4
+- 2026-12-11T06:37:25Z ruling — foreman msg_0252fbbc04ed: human picks Q1 O2 (link+UI link+QR, pairing only from loopback session), Q3 O2, Q4 O2 with exact UX (warning text, per-address 'Allow unencrypted connections on this address' box, CLI --allow-unencrypted, stored with address); requirements approved; web/ may start once DAG approved
+- 2026-12-11T06:37:41Z dispatch — requirements rev2 task_f75731de7cff A ctx_a0b98bd84002 term_32a947cc-0e9d-4572-a44a-f81d4d9176b1
+- 2026-12-11T06:38:43Z gate — requirements approve (foreman msg_0252fbbc04ed, human picks Q1/Q3/Q4)
+- 2026-12-11T06:39:00Z dispatch — design task_f4875d68ffff A ctx_f2d3cc7b1fc2 term_eb8a147b-4ac5-497c-a839-6dbb30681226
+- 2026-12-11T06:46:17Z gate — ask gate_3059f495b0f3 on task_f4875d68ffff (status completed): design gate
+- 2026-12-11T06:46:41Z ruling — foreman msg_3e85bfc6cefd: design approve; QD1 O2 (qrcodegen crate), QD2 O1, QD3 O1; not-configured and revoke-all loopback-only accepted
+- 2026-12-11T06:46:56Z dispatch — design rev1 task_88341e4b1229 A ctx_5d64f9411266 term_80524c73-2da8-44a1-ad63-e2fb00a86e8a
+- 2026-12-11T06:47:58Z gate — design approve (foreman msg_3e85bfc6cefd, DR1-DR3)
+- 2026-12-11T06:48:19Z dispatch — dag task_651e26187a3c A ctx_3d734afa3eaa term_0704fb11-38ec-49dc-98d7-eb2b17ccf456
+- 2026-12-11T06:50:57Z dispatch — dag rev1 task_87d14e420dd5 A ctx_d23ddc6aab3f (objections: one PR per coord with Isolation worktree per web-nav TR3, check-size.mjs in coords 1 and 6, standalone acceptance)
+- 2026-12-11T06:51:44Z gate — ask gate_60d323951c9d on task_651e26187a3c (status completed): tasks gate
+- 2026-12-11T06:52:11Z gate — tasks approve (foreman msg_d2ab9a414f65: Q-D1 O1; 3 and 5 build in parallel, foreman merges 3 before 5, open 5 PR when ready, verdict held until 3 merged)
+- 2026-12-11T06:52:16Z dag-materialized — 5 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_60f72859b444/dag-map.json)
+- 2026-12-11T06:52:48Z note — standards.md: build caches in scratch + pnpm shim rule + read tasks.md rules blocks
+- 2026-12-11T06:53:09Z dag-materialized — 0 created, 5 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_60f72859b444/dag-map.json)
+- 2026-12-11T06:53:27Z dispatch — coord 1 task_588b959a6d0b ctx_d8af67c62cee worktree spec-listen-1 (first start ctx_20d81d5bd16b stopped before work to fold standards, worktree removed)
+- 2026-12-11T07:02:45Z note — coord 1 ruling (C): entry 43290->43299 to measured; listen: Vec::new() at routes.rs:1366, daemon tests/alloc.rs:717, cli out.rs:1401,1493
+- 2026-12-11T07:03:27Z note — coord 1 ruling (C): may update pinned cap literals in web/scripts/check-size.test.mjs (precedent afc034b4)
+- 2026-12-11T07:21:26Z worker_done — coord 1, sha 11a8b59d, branch avataraps/spec-listen-1 (base main 32e0bd93), merged into spec branch 7ab9de08; caps to measured; 5 out-of-Files edits per C rulings
+- 2026-12-11T07:21:27Z verify-minted — coord 1 round 1, task task_ff1903ecfa32
+- 2026-12-11T07:21:47Z dispatch — verify 1 task_ff1903ecfa32 ctx_3bb56ff8c8bb in spec-listen-1; coord 3 task_2312f33aa95c ctx_b25e0f75e201 worktree spec-listen-3 base avataraps/spec-listen-1
+- 2026-12-11T07:36:53Z note — coord 3 ruling (C): main.rs Opts fields, world.rs/soak.rs SessionKind::Loopback, windows-sys +Win32_NetworkManagement_Ndis, R4.9 in tests/listen.rs in process (logs.rs needs non-loopback bind)
+- 2026-12-11T07:40:07Z verdict — coord 1 APPROVE
+- 2026-12-11T07:40:15Z dispatch — coord 5 task_569c27d28498 worktree spec-listen-5 base avataraps/spec-listen-1
+- 2026-12-11T07:40:44Z note — PR #136 opened for coord 1 (avataraps/spec-listen-1 @ 11a8b59d); waiting for Build pipeline
+- 2026-12-11T07:41:57Z note — coord 5 ruling (C): DELETE added to call() method union in web/src/client/http.ts
+- 2026-12-11T07:46:59Z note — coord 5 ruling (C): O1 entry 43299->43309 (+10 B preload map), routes to measured
+- 2026-12-11T07:56:07Z note — coord 5 ruling (C): caps to measured ok (entry <=43315 hash churn); no hex colour in Qr.tsx, use currentColor + theme token
+- 2026-12-11T08:02:22Z worker_done — coord 5, sha 6082b211, branch avataraps/spec-listen-5 on spec-listen-1; QR accent-solid on on-solid; DELETE in http.ts; caps to measured
+- 2026-12-11T08:02:23Z verify-minted — coord 5 round 1, task task_5a54b1788e5e
+- 2026-12-11T08:02:29Z dispatch — verify 5 task_5a54b1788e5e in spec-listen-5
+- 2026-12-11T08:03:35Z worker_done — coord 3, sha 15b873c2, branch avataraps/spec-listen-3 on spec-listen-1; qrcodegen =1.8.0; +Ndis feature; R4.9 no log sink (eprintln) -> logs UNVERIFIED; cargo deny advisories fail on pre-existing yanked serde
+- 2026-12-11T08:03:36Z verify-minted — coord 3 round 1, task task_64ca76014849
+- 2026-12-11T08:03:42Z dispatch — verify 3 task_64ca76014849 in spec-listen-3
+- 2026-12-11T08:07:16Z rework-minted — coord 5 round 1, task task_7c0a5aec8d15
+- 2026-12-11T08:07:24Z dispatch — rework 5 task_7c0a5aec8d15 in spec-listen-5 (note clear + fake Tailscale serving)
+- 2026-12-11T08:08:35Z note — rework 5 ruling (C): entry 43312->43318, /board 43643->43647 hash churn
+- 2026-12-11T08:12:28Z worker_done — coord 5, sha 0e39dbef, rework 1: note clear + fake Tailscale serving; entry 43318
+- 2026-12-11T08:12:28Z verify-minted — coord 5 round 2, task task_ddead61718ef
+- 2026-12-11T08:12:35Z dispatch — verify 5 round 2 task_ddead61718ef in spec-listen-5
+- 2026-12-11T08:16:30Z verdict — coord 5 APPROVE
+- 2026-12-11T08:16:47Z dispatch — coord 6 task_f62de89bb3c4 worktree spec-listen-6 base avataraps/spec-listen-5
+- 2026-12-11T08:16:48Z gate — ask gate_a5bb07fcc76e on task_588b959a6d0b (status completed): PR #136 verdict
+- 2026-12-11T08:21:01Z note — coord 6 finding (C ruling O1): crypto.randomUUID undefined over plain-http added address (insecure context), 20 sites in 14 files; fix in coord 6 with getRandomValues helper + clipboard guard; remote.spec is the regression test
+- 2026-12-11T08:22:40Z note — coord 6 ruling (C): entry 43318->43380 (+62 B, key.ts enters entry via http.ts default Idempotency-Key), routes to measured
+- 2026-12-11T08:23:48Z verdict — coord 3 APPROVE
+- 2026-12-11T08:23:56Z dispatch — coord 4 task_ed907954463f worktree spec-listen-4 base avataraps/spec-listen-3
+- 2026-12-11T08:30:17Z worker_done — coord 6, sha 8935e03a, remote.spec + insecure-context fix (key.ts, 20 sites, clipboard guards); entry 43380; fake 403 loopback-only path untested in-browser
+- 2026-12-11T08:30:17Z verify-minted — coord 6 round 1, task task_99249d043dfe
+- 2026-12-11T08:30:25Z dispatch — verify 6 task_99249d043dfe in spec-listen-6
+- 2026-12-11T08:39:53Z verdict — coord 6 APPROVE
+- 2026-12-11T08:39:53Z note — verify 6 APPROVE; PR6 body must say it carries insecure-context fix; fake 403 path untested; verifier used a Playwright cache in spec-listen-5 (clean at worktree removal)
+- 2026-12-11T08:41:16Z gate — PR #136 merged (d9b8897e); foreman: fold check-size.mjs:131 header fix (list every cap old->new, entry delta +9) into next PR; pnpm_config_* tip
+- 2026-12-11T08:41:56Z note — PR #137 opened for coord 3 (avataraps/spec-listen-3 merge cd461593, tree == 15b873c2); coord 5 branch merged origin/main
+- 2026-12-11T08:42:19Z dispatch — one-off header fix task_1c3b90232d20 ctx_352baff1efb9 in spec-listen-5 (foreman #136 comment)
+- 2026-12-11T08:43:33Z note — PR #138 opened for coord 5 (avataraps/spec-listen-5 @ 494d2686, incl #136 header fix +9 B)
+- 2026-12-11T08:47:19Z worker_done — coord 4, sha af5236fc, branch avataraps/spec-listen-4 on spec-listen-3
+- 2026-12-11T08:47:19Z verify-minted — coord 4 round 1, task task_780e2f7e3703
+- 2026-12-11T08:47:26Z dispatch — verify 4 task_780e2f7e3703 in spec-listen-4
+- 2026-12-11T08:58:39Z ruling — foreman msg_0f373620e0b3: remove each coord worktree + temp dir as soon as its PR merges; spec-listen-1 removed
+- 2026-12-11T09:06:44Z note — PR #138 embed (3 OS) red: e2e-daemon/session.spec.ts:43 console 404 because the real daemon on main lacks /api/settings/listen until #137 merges; fix = merge origin/main into spec-listen-5 after #137 merges. Gap: workers ran web e2e (fake) but not e2e-daemon
+- 2026-12-11T09:12:54Z verdict — coord 4 APPROVE
+- 2026-12-11T09:13:23Z note — all coords approved; closeout docs worker ctx_57e218abb5e7 and e2e:daemon verifier ctx_21aa2665ceb1 on spec branch
+- 2026-12-11T09:14:49Z closeout — all coords approved; architecture doc 58494a79; PRs per coord (#136 merged, #137, #138 open; 4, 6 and docs pending)
+- 2026-12-11T09:15:10Z note — closeout step 3: independent whole-branch review dispatched
+- 2026-12-11T09:18:09Z note — review: 1 should-fix (SystemPage.tsx:228 doubled Tailscale label, fake iface drift); fix worker in spec-listen-5 for PR #138
+- 2026-12-11T09:20:11Z note — e2e:daemon on spec branch PASS 16/1 skip/0 fail (session.spec:43 fixed by coord 3 routes). Deviation: verifier ran pnpm 12.18.0 via npx (npm cache in scratch) instead of corepack pnpm.mjs. key.ts fallback not reached by daemon suite (127.0.0.1 is secure) - covered only by fake remote.spec
+- 2026-12-11T09:20:26Z gate — ask gate_6996891b315a on task_2312f33aa95c (status completed): PR #137 verdict
+- 2026-12-11T09:23:45Z note — review fix 4148d573 on spec-listen-5 (SystemPage doubled Tailscale label; red-before system.spec desktop+mobile); push to #138 after #137 merges
+- 2026-12-11T09:40:05Z gate — PR #137 review-comments (foreman msg_9c3ef4cbea76): F1 conn cap + header/idle timeouts on added listeners; F2 tests remote cookie on loopback; F3 ruling Tailscale = range AND tailscale-named iface; F4 note Ndis in design DR2
+- 2026-12-11T09:40:27Z dispatch — PR137 rework ctx_b53b05350bfa in spec-listen-3 (F1-F3 code); docs revision (RL15, DR2 Ndis, DR4) on spec branch
+- 2026-12-11T09:43:01Z note — docs revision 6ced5a71 (RL15, R2.8, DR2 Ndis, DR4) pending-review; told PR137 rework: one shared cap of 64 across added listeners (16x64 > macOS fd 256)
+- 2026-12-11T09:43:19Z dispatch — PR138 RL15 web worker in spec-listen-5
+- 2026-12-11T09:49:07Z note — PR138 RL15 web ccb29bef (red-before vitest+e2e desktop/mobile); 5 lazy caps +1..+2 to measured
+- 2026-12-11T09:49:13Z note — PR138 RL15 web ccb29bef (red-before vitest+e2e desktop/mobile); 5 lazy caps +1..+2 to measured. Spec-branch merge of spec-listen-5 aborted (check-size.mjs cap conflict with coord 6); integration happens when coord 6 merges 5 before its PR
+- 2026-12-11T10:04:33Z note — PR137 rework done: F2 85a125c4, F3 3887f375, F1 4933b489+756c60d4 (shared Semaphore 64, TokioTimer header_read_timeout 10 s covers idle keep-alive); red-before for each; 2459 tests pass; UNVERIFIED Windows/Linux iface names on real OS
+- 2026-12-11T10:04:59Z dispatch — verify PR137 rework ctx_e47a368186fe; docs DR4 shared-cap correction
+- 2026-12-11T10:06:16Z note — docs b1859b93: DR4 shared cap, RL15 mechanics match PR137
+- 2026-12-11T10:21:16Z note — verify PR137 rework APPROVE; item 2 already fixed by b1859b93; R2.8 restart test worker dispatched
+- 2026-12-11T10:24:06Z note — PR137 pushed 6840fa56 (F1-F3 + R2.8 test), body updated; waiting CI
+- 2026-12-11T10:40:16Z note — PR137 embed (macos-15) cancelled: no hosted runner acquired (capacity); rerun 1/3 once run 48763255579 completes
+- 2026-12-11T11:10:09Z gate — ask gate_d53096021844 on task_2312f33aa95c (status completed): PR #137 verdict after rework + requirements/design re-approval
+- 2026-12-11T11:19:49Z gate — PR #137 review-comments round 2 (msg_acebd1f68105): F1 RL15 must hold at bind time (place()), new non-serving state, keep entry; F2 per-address sub-cap 48 under shared 64; docs re-approval waits
+- 2026-12-11T11:20:05Z dispatch — PR137 rework round 2 ctx_89c16254f9ac (F1 bind-time RL15 not-tailscale state, F2 sub-cap 48); docs round 2
+- 2026-12-11T11:21:31Z note — docs round 2 b1cc5906 (RL15 bind-time, R2.9, not-tailscale state, DR4 sub-cap 48); web not-tailscale text waits for PR137 generated ListenState.ts
+- 2026-12-11T11:39:48Z note — PR137 round 2 done 53c285b1 77109230 3f7e03fb (not-tailscale at bind, sub-cap 48; red-before); verify round 2 + PR138 not-tailscale web text dispatched
+- 2026-12-11T11:46:15Z note — PR138 not-tailscale web 3ad9bff2 (also R6.8 note keys on allowUnencrypted); found 6 red check-size.test pins from ccb29bef; pin fix worker
+- 2026-12-11T11:47:23Z note — PR138 cap pins fixed 0b4d3a8f; vitest 1563/1563, build ok
+- 2026-12-11T12:08:13Z note — verify PR137 round 2 REJECT: IP on utun4+en0 serves on en0 (find/any); missing positive hand-edited test; rework 3 dispatched
+- 2026-12-11T12:26:13Z note — PR137 rework 3 f61c27ca (tailscale() all-interfaces helper; red-before both orders); verify round 3 dispatched
+- 2026-12-11T12:42:19Z note — verify round 3 APPROVE; PR137 pushed f61c27ca, body updated; waiting CI
+- 2026-12-11T13:04:28Z note — PR137 run 48784847320 cargo ubuntu FAIL: crates/pernix-cli/tests/login.rs:441 machine_default_set_and_refused, 'repo login --machine' exit 18 unavailable (daemon request); PR diff touches no login code; passed in 2 prior runs of this PR; asking foreman to allow one rerun
+- 2026-12-11T13:04:51Z ruling — foreman msg_b6a3017077b5: foreman reruns CI itself (never workers/C); foreman re-reviews f61c27ca now; do not push unless asked
+- 2026-12-11T13:32:00Z gate — ask gate_f63eaeaca849 on task_2312f33aa95c (status completed): PR #137 verdict round 3 + docs re-approval
+- 2026-12-11T13:32:50Z gate — PR #137 merged ae45dadc; security review 3 PASS; requirements+design re-approved (foreman msg_898f0f4a7092). Rulings for coord 4 PR: F1 shared cap 48 across non-Tailscale addresses (16 of 64 reserved for Tailscale), F2 macOS IP_BOUND_IF to utun index (Linux SO_BINDTODEVICE if cheap), F3 10 s window accepted. Order: #138, coord 4, coord 6, docs PR
+- 2026-12-11T13:33:26Z note — spec-listen-3 removed; #138 merged main (418efd64), pushed, body updated; waiting CI
+- 2026-12-11T13:33:58Z dispatch — coord 4 branch merged main (conflicts taken from main, crates/pernix-cli only differs); worker for PENDING_CLI removal + foreman F1 (non-TS cap 48) + F2 (IP_BOUND_IF)
+- 2026-12-11T13:58:26Z note — coord 4 rulings done a640240c a3407701 e511329f (non-TS pool 48, IP_BOUND_IF/SO_BINDTODEVICE, CLI NotTailscale arm); UNVERIFIED Linux run, Windows no iface bind; verify dispatched
+- 2026-12-11T14:15:22Z note — coord 4 verify APPROVE (nits: addr-in-use flicker on rebind, no CLI not-tailscale test; DR4/C5 docs pending)
+- 2026-12-11T14:15:41Z note — PR #139 opened (coord 4 + review-3 F1/F2). Spec branch merged spec-listen-4 (crates == spec-listen-4). Docs worker ctx_0667ae04eb03 (DR4 pool 48, DR5 iface bind). #138 CI waiting on windows cargo
+- 2026-12-11T14:16:00Z gate — ask gate_69ef32bede7e on task_569c27d28498 (status completed): PR #138 verdict
+- 2026-12-11T14:17:02Z note — docs 19efb7f3 (DR4 non-TS pool 48, DR5 iface bind, F3 accepted)
+- 2026-12-11T14:27:14Z gate — PR #138 merged 914549cf (foreman msg_8a4e4f7daa0d); fold web F1 link expiry, F2 pair panel only while serving, F3 not-tailscale text, F4 refused Remove on its row into coord 6 PR
+- 2026-12-11T14:27:22Z dispatch — coord 6 prep worker: merge main, re-measure caps, #138 review F1-F4, e2e:daemon
+- 2026-12-11T14:36:40Z note — coord 6 prep done a102ccd2 89a8f993 e52d8276 (main merged, F1-F4 red-first, entry 43376, e2e:daemon 16/1/0); verify dispatched
+- 2026-12-11T14:36:53Z note — PR139 run 48800397514: 3 macOS jobs not acquired by runner; asked foreman to rerun
+- 2026-12-11T14:42:42Z note — verify coord 6 REJECT: F1 timer not cleared on unmount, mint setPanel race (F2 gap); rework dispatched
+- 2026-12-11T14:44:34Z note — coord 6 rework ruling (C): entry 43376->43381 hash churn, routes to measured
+- 2026-12-11T14:53:57Z note — coord 6 rework 3d5b98ce reviewed by C (diff matches requests, red-first, gates green); PR opened
+- 2026-12-11T15:08:33Z note — PR140 web windows: annotate.spec.ts:344 mobile Tab timeout 30 s (unrelated area); asked foreman to rerun
+- 2026-12-11T15:16:18Z gate — ask gate_b194ea2fdb3b on task_ed907954463f (status completed): PR #139 verdict
+- 2026-12-11T15:34:36Z gate — PR #139 merged b770dcd9 (foreman msg_853054bc2fc4); fold into docs PR: F1 rebind on if_nametoindex change, F2 linux SO_BINDTODEVICE readback test (skip EPERM), F3 CLI agent identity exit 10 test
+- 2026-12-11T15:43:21Z note — PR140: windows web rerun pass; embed+web macos not acquired by runner, asked foreman to rerun
+- 2026-12-11T15:54:23Z note — final fixes 33fba51e (F1 iface index rebind), c4411d48 (F2 linux SO_BINDTODEVICE readback, skip EPERM), fee4f550 (F3 CLI agent exit 10, red by mutation); main merged, diff vs main = docs + 4 Rust files
+- 2026-12-11T16:04:02Z note — PR141 opened; windows cargo flake item_start.rs:204 (unrelated, timeout); asked foreman to rerun
+- 2026-12-11T16:04:58Z gate — ask gate_2e46c392b9a3 on task_f62de89bb3c4 (status completed): PR #140 verdict
+- 2026-12-11T16:09:31Z gate — PR #140 merged ddb74c2c (foreman msg_6afa105ad5ae); fold into #141: F1 stale mint reply, F2 copyWithTip in RequestBar, F3 remote thread reply e2e, F4 fake Origin check on added Host
+- 2026-12-11T16:09:45Z dispatch — spec-listen-6 removed (squash-merged as #140); final web worker ctx_8173a272e581 for #140 review F1-F4 on spec branch
+- 2026-12-11T16:37:17Z note — #140 review F1-F4 on spec branch: f465fb8d, 71ad857f, 8b9c1b3c, c1894f36, 4bcea699 (red-first; entry 43379/43381); pushing #141
+- 2026-12-11T17:12:56Z gate — ask gate_e1c86db3af23 on task_dc303aab87fe (status completed): PR #141 verdict
+- 2026-12-11T17:18:26Z gate — PR #141 review-comments (foreman msg_f3b7b8323ccd): F1/F2 doc test names + Net::index, F3 fake Origin check matches gate_check; worker dispatched
+- 2026-12-11T17:23:30Z note — #141 review fixes f6dfd687 (docs F1/F2), de0d013f (fake Origin gate F3, red-before); pushing
