@@ -16,7 +16,6 @@ import type {
   SystemStatus,
 } from "../api";
 import { call } from "./http";
-import { newKey } from "./key";
 
 export const itemPath = (id: string) => `/api/items/${encodeURIComponent(id)}`;
 
@@ -42,6 +41,6 @@ export const logins = (b: LoginsRequest, key?: string) =>
 export function action<A extends unknown[], R>(
   f: (...a: [...A, string]) => Promise<R>,
 ): (...a: A) => Promise<R> {
-  const key = newKey();
+  const key = crypto.randomUUID();
   return (...a: A) => f(...a, key);
 }

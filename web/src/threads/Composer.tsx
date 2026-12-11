@@ -1,7 +1,6 @@
 import { useId, useLayoutEffect, useRef } from "preact/hooks";
 import { COULDNT_UPLOAD } from "../attach/text";
 import type { Upload } from "../attach/upload";
-import { newKey } from "../client/key";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
 import { useStore } from "../store";
 import { Button } from "../ui/Button";
@@ -37,7 +36,7 @@ export function putUpload(k: string, u: Upload): void {
 /** Uploads `fs` into draft `k`; also takes files the stub caught before the editor loaded (F4). */
 export const files = (item: string, k: string, fs: File[]) => {
   // Rows at once: Reply waits while the upload code loads too (B1).
-  const us: Upload[] = fs.map((file) => ({ id: newKey(), file, state: "uploading" }));
+  const us: Upload[] = fs.map((file) => ({ id: crypto.randomUUID(), file, state: "uploading" }));
   edit(k, { uploads: [...draftOf(k).uploads, ...us] });
   return loadUpload().then(
     (m) => {
@@ -59,7 +58,7 @@ export async function submit(item: string, thread: string, io: Io): Promise<Sent
   const images = up ? d.uploads.filter((u) => u.state === "done").map(up.toNew) : [];
   edit(k, isNew ? { error: undefined, titleError: undefined } : { ...EMPTY, error: undefined });
   const p: Pending = {
-    key: newKey(),
+    key: crypto.randomUUID(),
     thread,
     body: d.body,
     needsReply: d.needsReply,

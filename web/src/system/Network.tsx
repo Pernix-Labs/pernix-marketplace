@@ -1,7 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import type { ListenEntry, ListenView, PairLink } from "../api";
 import type { Fail, Result } from "../client/http";
-import { newKey } from "../client/key";
 import { addListen, listen, pair, removeListen } from "../client/listen";
 import { useLive } from "../live";
 import { Button } from "../ui/Button";
@@ -10,7 +9,7 @@ import { CodeBlock } from "../ui/CodeBlock";
 import { Select } from "../ui/Select";
 import { TextField } from "../ui/TextField";
 import { toast } from "../ui/toasts";
-import { isTailscale, STATE_TEXT } from "./net";
+import { STATE_TEXT, tailscaleCandidate } from "./net";
 import { Qr } from "./Qr";
 
 export const WARNING =
@@ -55,14 +54,14 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const size = mobile ? "touch" : "md";
   const bsize = mobile ? "touch" : "sm";
   const addr = (pick === CUSTOM ? text : (pick ?? "")).trim();
-  const warn = addr !== "" && isTailscale(addr) !== true;
+  const warn = addr !== "" && !tailscaleCandidate(addr, view?.candidates ?? []);
   const allow = warn && ticked === addr;
   const reason = !addr ? NEED_ADDR : warn && !allow ? NEED_TICK : null;
 
   const write = async (send: (key: string) => Promise<Result<ListenView>>) => {
     setBusy(true);
     setRefusal(null);
-    const r = await send(newKey());
+    const r = await send(crypto.randomUUID());
     setBusy(false);
     if (!r.ok) {
       setRefusal(failText(r.fail));
@@ -81,7 +80,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   };
   const mint = async (a: string) => {
     setPanel({ addr: a, link: null, error: null });
-    const r = await pair(a, newKey());
+    const r = await pair(a, crypto.randomUUID());
     setPanel(
       r.ok
         ? { addr: a, link: r.value, error: null }
@@ -112,7 +111,9 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
               <li key={e.addr}>
                 <span class="px-sys__mono">{e.iface ? `${e.iface} — ${host(e)}` : host(e)}</span>
                 {e.state !== "serving" && <span class="px-sys__sub">{STATE_TEXT[e.state]}</span>}
-                {!e.tailscale && <span class="px-sys__sub">Unencrypted connections allowed</span>}
+                {e.allowUnencrypted && (
+                  <span class="px-sys__sub">Unencrypted connections allowed</span>
+                )}
                 {desk && (
                   <span class="px-sys__netact">
                     {e.state === "serving" && (
@@ -153,12 +154,10 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                           size={bsize}
                           onClick={() =>
                             panel.link &&
-                            Promise.resolve()
-                              .then(() => navigator.clipboard.writeText(panel.link?.url ?? ""))
-                              .then(
-                                () => toast("success", "Link copied."),
-                                () => toast("error", "Couldn't copy the link."),
-                              )
+                            navigator.clipboard.writeText(panel.link.url).then(
+                              () => toast("success", "Link copied."),
+                              () => toast("error", "Couldn't copy the link."),
+                            )
                           }
                         >
                           Copy link

@@ -1,7 +1,7 @@
 import { toChildArray, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { LISTEN_REFUSALS, listenView } from "../../e2e/fake/fixtures";
+import { LISTEN_REFUSALS, listenView, notTailscaleEntry } from "../../e2e/fake/fixtures";
 import type { ListenView } from "../api";
 import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
@@ -142,6 +142,21 @@ describe("Network access card", () => {
     await button("Add")?.props.onClick();
     expect(H.sent).toEqual([{ addr: "192.168.1.20", allowUnencrypted: true }]);
   });
+  test("CGNAT candidate and a typed range address that is not a candidate warn (RL15)", async () => {
+    await select("100.100.1.2");
+    let r = reason();
+    expect(r.s).toContain(WARNING);
+    expect(r.disabled).toBe(true);
+    one(Checkbox).props.onChange(true);
+    expect(reason().disabled).toBe(false);
+    await select("custom");
+    await type("100.101.102.104");
+    r = reason();
+    expect(r.s).toContain(WARNING);
+    expect(r.disabled).toBe(true);
+    await type("100.101.102.103");
+    expect(html()).not.toContain(WARNING);
+  });
   test("changing the address resets the checkbox", async () => {
     await select("custom");
     await type("192.168.1.30");
@@ -203,6 +218,17 @@ describe("Network access card", () => {
     H.reply = ok(v);
     await button("Remove 192.168.1.40")?.props.onClick();
     expect(H.sent).toEqual([{ remove: "192.168.1.40" }]);
+  });
+  test("not-tailscale row: state text, no unencrypted note, no pair (RL15)", async () => {
+    await mount({ ...listenView(), addrs: [notTailscaleEntry] });
+    const s = html();
+    expect(s).toContain(
+      "Not on Tailscale now. Allow unencrypted connections to use it on this network.",
+    );
+    expect(s).not.toContain("Unencrypted connections allowed");
+    expect(all(render(), Button).filter((b) => b.props.children === "Pair a device")).toHaveLength(
+      0,
+    );
   });
   test("a failed read then a good one clears the alert", async () => {
     H.slots = [];

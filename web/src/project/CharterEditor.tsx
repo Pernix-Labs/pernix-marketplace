@@ -1,7 +1,6 @@
 import type { FunctionComponent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CharterView, ProjectCommand, ProjectView } from "../api";
-import { newKey } from "../client/key";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
 import { useLive } from "../live";
 import { RECONNECT } from "../threads/title";
@@ -25,7 +24,7 @@ const revs = (v: ProjectView) => v.conflicts.map((c) => c.rev);
 export const opened = (v: ProjectView): Open => ({
   base: v.charter?.rev ?? null,
   seen: revs(v),
-  key: newKey(),
+  key: crypto.randomUUID(),
   state: "editing",
   error: null,
 });

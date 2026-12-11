@@ -1,7 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { ProjectCommand } from "../api";
-import { newKey } from "../client/key";
 import { useLive } from "../live";
 import { RECONNECT } from "../threads/title";
 import { Button } from "../ui/Button";
@@ -16,7 +15,7 @@ import type { Refusal } from "./text";
 type Props = { write: Write; onClose(): void };
 
 function useSend(write: Write, fields: string[]) {
-  const [key] = useState(() => newKey());
+  const [key] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Refusal | null>(null);
   const send = async (cmd: ProjectCommand) => {

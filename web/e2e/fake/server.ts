@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, isIP } from "node:net";
 import { extname, join, normalize, sep } from "node:path";
 import type {
   AgentMatrixView,
@@ -38,7 +38,6 @@ import type {
   Status,
   SystemStatus,
 } from "../../src/api";
-import { isTailscale } from "../../src/system/net";
 import * as fx from "./fixtures";
 
 /** "destroy" drops the socket without a reply (network failure). */
@@ -54,10 +53,6 @@ export type MarkLog = { item: string; thread: string; upTo: string | null };
 
 export type Fake = {
   url: string;
-  /** `proxy.server` for a context that reaches `addedUrl` through this fake. */
-  proxy: string;
-  /** `http://<addr>:4417`, an added listener when `addr` is in `startFake`'s `added`. */
-  addedUrl(addr: string): string;
   requests: string[];
   issueToken(): string;
   endSessions(): void;
@@ -195,11 +190,7 @@ const staleCharter = (c: CharterView | undefined): Refused => ({
   },
 });
 
-export async function startFake(opts: {
-  dist: string;
-  keepaliveMs?: number;
-  added?: string[];
-}): Promise<Fake> {
+export async function startFake(opts: { dist: string; keepaliveMs?: number }): Promise<Fake> {
   const dist = normalize(opts.dist);
   const tokens = new Set<string>();
   const issue = () => {
@@ -208,7 +199,6 @@ export async function startFake(opts: {
     return t;
   };
   const sessions = new Set<string>();
-  const remote = new Set<string>();
   const open = new Set<ServerResponse>();
   const requests: string[] = [];
   let board: Board = fx.board;
@@ -762,10 +752,6 @@ export async function startFake(opts: {
     candidates: base.candidates.filter((c) => !listenAddrs.some((a) => a.addr === c.addr)),
   });
   let onListen = (_m: string, _p: string, _b: unknown): CommandReply | undefined => undefined;
-  const hostOf = (addr: string) => `${addr.includes(":") ? `[${addr}]` : addr}:${base.port}`;
-  // An added listener: the browser reaches it through `proxy`, so only `Host` names the address.
-  const isAdded = (req: IncomingMessage) =>
-    (opts.added ?? []).some((a) => req.headers.host === hostOf(a));
   const listenDefault = (method: string, path: string, body: unknown): CommandReply => {
     const b = (body ?? {}) as { addr?: unknown; allowUnencrypted?: unknown };
     const addr = typeof b.addr === "string" ? b.addr : "";
@@ -787,21 +773,22 @@ export async function startFake(opts: {
       listenAddrs = listenAddrs.filter((a) => a !== have);
       return { status: 200, body: listenView() };
     }
-    const tailscale = isTailscale(addr);
-    if (tailscale === null) return fx.listenRefusal("invalid-address");
+    if (!isIP(addr) || addr.includes("%")) return fx.listenRefusal("invalid-address");
     if (have) return fx.listenRefusal("duplicate");
     const allow = b.allowUnencrypted === true;
-    if (!tailscale && !allow) return fx.listenRefusal("unencrypted-not-allowed");
     const cand = base.candidates.find((c) => c.addr === addr);
+    // RL15: Tailscale only when the daemon marks the candidate, never by range alone.
+    const tailscale = cand?.tailscale === true;
+    if (!tailscale && !allow) return fx.listenRefusal("unencrypted-not-allowed");
     listenAddrs = [
       ...listenAddrs,
       {
         addr,
-        url: `http://${hostOf(addr)}`,
+        url: `http://${addr.includes(":") ? `[${addr}]` : addr}:${base.port}`,
         iface: cand?.iface ?? null,
         tailscale,
         allowUnencrypted: allow && !tailscale,
-        state: cand || tailscale ? "serving" : "absent",
+        state: cand ? "serving" : "absent",
       },
     ];
     return { status: 200, body: listenView() };
@@ -918,8 +905,7 @@ export async function startFake(opts: {
   });
 
   // Named per port like pernixd: browsers share cookies across ports.
-  const cookieName = (req: IncomingMessage) =>
-    `pernix_session_${isAdded(req) ? base.port : req.socket.localPort}`;
+  const cookieName = (req: IncomingMessage) => `pernix_session_${req.socket.localPort}`;
   const cookie = (req: IncomingMessage) =>
     (req.headers.cookie ?? "")
       .split(";")
@@ -994,7 +980,6 @@ export async function startFake(opts: {
       }
       const id = hex();
       sessions.add(id);
-      if (isAdded(req)) remote.add(id);
       return send(res, 204, undefined, {
         "Set-Cookie": `${cookieName(req)}=${id}; HttpOnly; SameSite=Strict; Path=/`,
       });
@@ -1043,12 +1028,7 @@ export async function startFake(opts: {
       /^(GET|POST|DELETE) \/api\/settings\/listen$|^POST \/api\/settings\/listen\/pair$/.test(r)
     ) {
       const b = method === "DELETE" ? { addr: url.searchParams.get("addr") } : parsed;
-      const desk = !isAdded(req) && !remote.has(session);
-      const deskless = (): CommandReply =>
-        method === "GET"
-          ? { status: 200, body: { ...listenView(), desk: false } }
-          : fx.listenRefusal("loopback-only");
-      return reply(onListen(method, p, b) ?? (desk ? listenDefault(method, p, b) : deskless()));
+      return reply(onListen(method, p, b) ?? listenDefault(method, p, b));
     }
     if (r === "GET /api/agents") return reply(onAgents());
     if (r === "POST /api/terminal/focus")
@@ -1172,8 +1152,6 @@ export async function startFake(opts: {
 
   return {
     url: `http://127.0.0.1:${port}`,
-    proxy: `http://127.0.0.1:${port}`,
-    addedUrl: (addr) => `http://${hostOf(addr)}`,
     requests,
     issueToken: issue,
     endSessions() {

@@ -1,5 +1,4 @@
 import type { ItemView } from "../api";
-import { newKey } from "../client/key";
 import { command } from "../client/routes";
 import { ruleText } from "../text/rules";
 import { DELETE_FAILED } from "./text";
@@ -34,7 +33,7 @@ export function hide(item: string, note: string, done: (o: Deleted) => void): vo
     cur.done = done;
     return;
   }
-  const e: Entry = { key: newKey(), timer: null, sending: null, done };
+  const e: Entry = { key: crypto.randomUUID(), timer: null, sending: null, done };
   e.timer = setTimeout(() => void flush(item, [note]), WINDOW_MS);
   of(item).set(note, e);
 }

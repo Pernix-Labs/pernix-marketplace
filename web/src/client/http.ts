@@ -1,5 +1,4 @@
 import type { Error as ApiError } from "../api";
-import { newKey } from "./key";
 
 export type Fail =
   | { type: "api"; status: number; error: ApiError }
@@ -51,7 +50,7 @@ export async function call<T>(
     body = JSON.stringify(opts.json);
     headers["Content-Type"] = "application/json";
   }
-  if (opts.mutate) headers["Idempotency-Key"] = opts.key ?? newKey();
+  if (opts.mutate) headers["Idempotency-Key"] = opts.key ?? crypto.randomUUID();
   let url = path;
   if (opts.query) {
     const q = new URLSearchParams();

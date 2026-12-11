@@ -78,12 +78,10 @@ export function RequestBar(p: {
           <Button
             size={size}
             onClick={() =>
-              Promise.resolve()
-                .then(() => navigator.clipboard.writeText(line))
-                .then(
-                  () => setCopied(true),
-                  () => {},
-                )
+              navigator.clipboard.writeText(line).then(
+                () => setCopied(true),
+                () => {},
+              )
             }
           >
             {copied ? COPIED : COPY}

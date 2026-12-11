@@ -1,7 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import type { AutoMergeDefault as View } from "../api";
 import type { Fail, Result } from "../client/http";
-import { newKey } from "../client/key";
 import {
   autoApproveDefault,
   autoMergeDefault,
@@ -68,7 +67,7 @@ function DefaultCard({ c, now }: { c: Card; now: number }) {
     if (!view || pending !== null || on === view.on) return;
     setPending(on);
     setNote(null);
-    const key = newKey();
+    const key = crypto.randomUUID();
     const r = await retryOnce(() => c.write(on, key));
     setPending(null);
     if (r.ok) {

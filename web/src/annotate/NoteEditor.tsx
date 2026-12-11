@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { CommandKind, ItemView, LineRange, NoteView } from "../api";
-import { newKey } from "../client/key";
 import { command } from "../client/routes";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
 import { useLive } from "../live";
@@ -32,7 +31,7 @@ export function sender() {
   let held: { body: string; key: string } | null = null;
   return async (item: string, cmd: CommandKind): Promise<Saved> => {
     const body = JSON.stringify([item, cmd]);
-    if (held?.body !== body) held = { body, key: newKey() };
+    if (held?.body !== body) held = { body, key: crypto.randomUUID() };
     const r = await save(item, cmd, held.key);
     if (r.ok || r.text) held = null;
     return r;
