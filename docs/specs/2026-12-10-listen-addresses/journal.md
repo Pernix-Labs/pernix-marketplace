@@ -22,3 +22,53 @@ run: run_60f72859b444
 - 2026-12-11T06:52:11Z gate — tasks approve (foreman msg_d2ab9a414f65: Q-D1 O1; 3 and 5 build in parallel, foreman merges 3 before 5, open 5 PR when ready, verdict held until 3 merged)
 - 2026-12-11T06:52:16Z dag-materialized — 5 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_60f72859b444/dag-map.json)
 - 2026-12-11T06:52:48Z note — standards.md: build caches in scratch + pnpm shim rule + read tasks.md rules blocks
+- 2026-12-11T06:53:09Z dag-materialized — 0 created, 5 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_60f72859b444/dag-map.json)
+- 2026-12-11T06:53:27Z dispatch — coord 1 task_588b959a6d0b ctx_d8af67c62cee worktree spec-listen-1 (first start ctx_20d81d5bd16b stopped before work to fold standards, worktree removed)
+- 2026-12-11T07:02:45Z note — coord 1 ruling (C): entry 43290->43299 to measured; listen: Vec::new() at routes.rs:1366, daemon tests/alloc.rs:717, cli out.rs:1401,1493
+- 2026-12-11T07:03:27Z note — coord 1 ruling (C): may update pinned cap literals in web/scripts/check-size.test.mjs (precedent afc034b4)
+- 2026-12-11T07:21:26Z worker_done — coord 1, sha 11a8b59d, branch avataraps/spec-listen-1 (base main 32e0bd93), merged into spec branch 7ab9de08; caps to measured; 5 out-of-Files edits per C rulings
+- 2026-12-11T07:21:27Z verify-minted — coord 1 round 1, task task_ff1903ecfa32
+- 2026-12-11T07:21:47Z dispatch — verify 1 task_ff1903ecfa32 ctx_3bb56ff8c8bb in spec-listen-1; coord 3 task_2312f33aa95c ctx_b25e0f75e201 worktree spec-listen-3 base avataraps/spec-listen-1
+- 2026-12-11T07:36:53Z note — coord 3 ruling (C): main.rs Opts fields, world.rs/soak.rs SessionKind::Loopback, windows-sys +Win32_NetworkManagement_Ndis, R4.9 in tests/listen.rs in process (logs.rs needs non-loopback bind)
+- 2026-12-11T07:40:07Z verdict — coord 1 APPROVE
+- 2026-12-11T07:40:15Z dispatch — coord 5 task_569c27d28498 worktree spec-listen-5 base avataraps/spec-listen-1
+- 2026-12-11T07:40:44Z note — PR #136 opened for coord 1 (avataraps/spec-listen-1 @ 11a8b59d); waiting for Build pipeline
+- 2026-12-11T07:41:57Z note — coord 5 ruling (C): DELETE added to call() method union in web/src/client/http.ts
+- 2026-12-11T07:46:59Z note — coord 5 ruling (C): O1 entry 43299->43309 (+10 B preload map), routes to measured
+- 2026-12-11T07:56:07Z note — coord 5 ruling (C): caps to measured ok (entry <=43315 hash churn); no hex colour in Qr.tsx, use currentColor + theme token
+- 2026-12-11T08:02:22Z worker_done — coord 5, sha 6082b211, branch avataraps/spec-listen-5 on spec-listen-1; QR accent-solid on on-solid; DELETE in http.ts; caps to measured
+- 2026-12-11T08:02:23Z verify-minted — coord 5 round 1, task task_5a54b1788e5e
+- 2026-12-11T08:02:29Z dispatch — verify 5 task_5a54b1788e5e in spec-listen-5
+- 2026-12-11T08:03:35Z worker_done — coord 3, sha 15b873c2, branch avataraps/spec-listen-3 on spec-listen-1; qrcodegen =1.8.0; +Ndis feature; R4.9 no log sink (eprintln) -> logs UNVERIFIED; cargo deny advisories fail on pre-existing yanked serde
+- 2026-12-11T08:03:36Z verify-minted — coord 3 round 1, task task_64ca76014849
+- 2026-12-11T08:03:42Z dispatch — verify 3 task_64ca76014849 in spec-listen-3
+- 2026-12-11T08:07:16Z rework-minted — coord 5 round 1, task task_7c0a5aec8d15
+- 2026-12-11T08:07:24Z dispatch — rework 5 task_7c0a5aec8d15 in spec-listen-5 (note clear + fake Tailscale serving)
+- 2026-12-11T08:08:35Z note — rework 5 ruling (C): entry 43312->43318, /board 43643->43647 hash churn
+- 2026-12-11T08:12:28Z worker_done — coord 5, sha 0e39dbef, rework 1: note clear + fake Tailscale serving; entry 43318
+- 2026-12-11T08:12:28Z verify-minted — coord 5 round 2, task task_ddead61718ef
+- 2026-12-11T08:12:35Z dispatch — verify 5 round 2 task_ddead61718ef in spec-listen-5
+- 2026-12-11T08:16:30Z verdict — coord 5 APPROVE
+- 2026-12-11T08:16:47Z dispatch — coord 6 task_f62de89bb3c4 worktree spec-listen-6 base avataraps/spec-listen-5
+- 2026-12-11T08:16:48Z gate — ask gate_a5bb07fcc76e on task_588b959a6d0b (status completed): PR #136 verdict
+- 2026-12-11T08:21:01Z note — coord 6 finding (C ruling O1): crypto.randomUUID undefined over plain-http added address (insecure context), 20 sites in 14 files; fix in coord 6 with getRandomValues helper + clipboard guard; remote.spec is the regression test
+- 2026-12-11T08:22:40Z note — coord 6 ruling (C): entry 43318->43380 (+62 B, key.ts enters entry via http.ts default Idempotency-Key), routes to measured
+- 2026-12-11T08:23:48Z verdict — coord 3 APPROVE
+- 2026-12-11T08:23:56Z dispatch — coord 4 task_ed907954463f worktree spec-listen-4 base avataraps/spec-listen-3
+- 2026-12-11T08:30:17Z worker_done — coord 6, sha 8935e03a, remote.spec + insecure-context fix (key.ts, 20 sites, clipboard guards); entry 43380; fake 403 loopback-only path untested in-browser
+- 2026-12-11T08:30:17Z verify-minted — coord 6 round 1, task task_99249d043dfe
+- 2026-12-11T08:30:25Z dispatch — verify 6 task_99249d043dfe in spec-listen-6
+- 2026-12-11T08:39:53Z verdict — coord 6 APPROVE
+- 2026-12-11T08:39:53Z note — verify 6 APPROVE; PR6 body must say it carries insecure-context fix; fake 403 path untested; verifier used a Playwright cache in spec-listen-5 (clean at worktree removal)
+- 2026-12-11T08:41:16Z gate — PR #136 merged (d9b8897e); foreman: fold check-size.mjs:131 header fix (list every cap old->new, entry delta +9) into next PR; pnpm_config_* tip
+- 2026-12-11T08:41:56Z note — PR #137 opened for coord 3 (avataraps/spec-listen-3 merge cd461593, tree == 15b873c2); coord 5 branch merged origin/main
+- 2026-12-11T08:42:19Z dispatch — one-off header fix task_1c3b90232d20 ctx_352baff1efb9 in spec-listen-5 (foreman #136 comment)
+- 2026-12-11T08:43:33Z note — PR #138 opened for coord 5 (avataraps/spec-listen-5 @ 494d2686, incl #136 header fix +9 B)
+- 2026-12-11T08:47:19Z worker_done — coord 4, sha af5236fc, branch avataraps/spec-listen-4 on spec-listen-3
+- 2026-12-11T08:47:19Z verify-minted — coord 4 round 1, task task_780e2f7e3703
+- 2026-12-11T08:47:26Z dispatch — verify 4 task_780e2f7e3703 in spec-listen-4
+- 2026-12-11T08:58:39Z ruling — foreman msg_0f373620e0b3: remove each coord worktree + temp dir as soon as its PR merges; spec-listen-1 removed
+- 2026-12-11T09:06:44Z note — PR #138 embed (3 OS) red: e2e-daemon/session.spec.ts:43 console 404 because the real daemon on main lacks /api/settings/listen until #137 merges; fix = merge origin/main into spec-listen-5 after #137 merges. Gap: workers ran web e2e (fake) but not e2e-daemon
+- 2026-12-11T09:12:54Z verdict — coord 4 APPROVE
+- 2026-12-11T09:13:23Z note — all coords approved; closeout docs worker ctx_57e218abb5e7 and e2e:daemon verifier ctx_21aa2665ceb1 on spec branch
+- 2026-12-11T09:14:49Z closeout — all coords approved; architecture doc 58494a79; PRs per coord (#136 merged, #137, #138 open; 4, 6 and docs pending)
