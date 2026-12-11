@@ -72,3 +72,9 @@ run: run_60f72859b444
 - 2026-12-11T09:12:54Z verdict — coord 4 APPROVE
 - 2026-12-11T09:13:23Z note — all coords approved; closeout docs worker ctx_57e218abb5e7 and e2e:daemon verifier ctx_21aa2665ceb1 on spec branch
 - 2026-12-11T09:14:49Z closeout — all coords approved; architecture doc 58494a79; PRs per coord (#136 merged, #137, #138 open; 4, 6 and docs pending)
+- 2026-12-11T09:15:10Z note — closeout step 3: independent whole-branch review dispatched
+- 2026-12-11T09:18:09Z note — review: 1 should-fix (SystemPage.tsx:228 doubled Tailscale label, fake iface drift); fix worker in spec-listen-5 for PR #138
+- 2026-12-11T09:20:11Z note — e2e:daemon on spec branch PASS 16/1 skip/0 fail (session.spec:43 fixed by coord 3 routes). Deviation: verifier ran pnpm 12.18.0 via npx (npm cache in scratch) instead of corepack pnpm.mjs. key.ts fallback not reached by daemon suite (127.0.0.1 is secure) - covered only by fake remote.spec
+- 2026-12-11T09:20:26Z gate — ask gate_6996891b315a on task_2312f33aa95c (status completed): PR #137 verdict
+- 2026-12-11T09:23:45Z note — review fix 4148d573 on spec-listen-5 (SystemPage doubled Tailscale label; red-before system.spec desktop+mobile); push to #138 after #137 merges
+- 2026-12-11T09:40:05Z gate — PR #137 review-comments (foreman msg_9c3ef4cbea76): F1 conn cap + header/idle timeouts on added listeners; F2 tests remote cookie on loopback; F3 ruling Tailscale = range AND tailscale-named iface; F4 note Ndis in design DR2
