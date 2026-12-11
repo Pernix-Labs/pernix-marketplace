@@ -1578,8 +1578,9 @@ async fn listen_add(
 ) -> Result<Response, ApiError> {
     who.human_only(Action::SetListenAddrs)?;
     let req: wire::AddListenAddr = parse(body, JSON_MAX)?;
+    let on_tailscale = c.app.listen.on_tailscale(&req.addr);
     with_core(&c.app, move |core, _| {
-        core.add_listen_addr(&req, &who.actor, who.channel)?;
+        core.add_listen_addr(&req, on_tailscale, &who.actor, who.channel)?;
         Ok(())
     })
     .await?;

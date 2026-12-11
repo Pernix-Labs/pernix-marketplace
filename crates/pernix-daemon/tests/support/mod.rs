@@ -450,6 +450,8 @@ pub struct Daemon {
     pub host: Option<Box<str>>,
     /// `Opts::net`: `None` reads the OS; listen tests set a `FakeNet` (listen-addresses D6).
     pub net: Option<Arc<dyn pernix_api::netif::Net>>,
+    /// `Opts::listen_limits`: `None` is the production cap and timeout.
+    pub listen_limits: Option<pernix_api::listen::Limits>,
     /// `Opts.engine.orca_install_dir`: an empty scratch dir, so Windows classifies the root-reached test peer `Outside`.
     pub orca_install_dir: Option<PathBuf>,
     /// Last field: removed after the fake runtime and daemon are gone.
@@ -492,6 +494,7 @@ impl Daemon {
             gh_allowed: false,
             host: None,
             net: None,
+            listen_limits: None,
             orca_install_dir: Some(orca_install_dir),
             scratch,
         }
@@ -577,6 +580,7 @@ impl Daemon {
             host: self.host.clone(),
             net: self.net.clone(),
             listen_every: None,
+            listen_limits: self.listen_limits,
         };
         assert_scratch_orca(&opts, &self.scratch.root);
         opts

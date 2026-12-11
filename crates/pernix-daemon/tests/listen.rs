@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use pernix_api::listen::Limits;
 use pernix_api::netif::{FakeNet, Iface};
 use pernix_engine::Clock as _;
 use serde_json::{Value, json};
@@ -46,7 +47,13 @@ fn all_ifaces() -> Vec<Iface> {
 
 /// Daemon with repo `r1`, agent terminal `a1`, a loopback session and a `FakeNet`.
 fn world(tag: &str) -> (Daemon, Arc<FakeNet>, String) {
+    world_with(tag, None)
+}
+
+/// `world` with added-listener limits.
+fn world_with(tag: &str, limits: Option<Limits>) -> (Daemon, Arc<FakeNet>, String) {
     let mut d = Daemon::new(tag);
+    d.listen_limits = limits;
     d.procs = Some(support::outside_peer());
     one_repo(&d, "alice", &[A]);
     let session = seed_session(&d);
@@ -270,7 +277,7 @@ async fn refusals_permission_and_absent() {
     );
 
     // R1.7: valid but on no interface.
-    let v = ok(&add(&h, "100.100.1.1", false).await);
+    let v = ok(&add(&h, "100.100.1.1", true).await);
     assert_eq!(entry(&v, "100.100.1.1")["state"], "absent");
     assert!(net.bound(ip("100.100.1.1")).is_none());
 
@@ -311,9 +318,9 @@ async fn refusals_permission_and_absent() {
 
     // R1.9: 16 at most.
     for i in 0..14 {
-        ok(&add(&h, &format!("100.100.2.{i}"), false).await);
+        ok(&add(&h, &format!("100.100.2.{i}"), true).await);
     }
-    let (status, code, _) = refusal(&add(&h, "100.100.3.1", false).await);
+    let (status, code, _) = refusal(&add(&h, "100.100.3.1", true).await);
     assert_eq!((status, code.as_str()), (409, "too-many"));
 }
 
@@ -635,4 +642,404 @@ async fn ipv6_tailscale_address() {
     );
     redeem(&c, &d, token_of(url)).await;
     ok(&remove(&h, "FD7A:115C:A1E0::1").await);
+}
+
+/// RL13: a phone's remote session taken to the loopback listener still may not change
+/// exposure, and `desk` is false there.
+#[tokio::test(flavor = "current_thread")]
+async fn remote_session_on_loopback_is_loopback_only() {
+    let (d, net, session) = world("listen-remote-lo");
+    let h = human(&d, &session);
+    ok(&add(&h, TS, false).await);
+    let (_phone, sid) = remote(&d, &net, &h, TS).await;
+    let lo = d
+        .ui()
+        .header("cookie", &format!("pernix_session_{}={sid}", port(&d)));
+    let v = ok(&lo.get("/api/settings/listen").await);
+    assert_eq!(v["desk"], false, "{v}");
+    for r in [
+        add(&lo, LAN, true).await,
+        remove(&lo, TS).await,
+        pair(&lo, TS).await,
+    ] {
+        let (status, code, _) = refusal(&r);
+        assert_eq!((status, code.as_str()), (403, "loopback-only"));
+    }
+    assert_eq!(running(&d).listen_view().len(), 1);
+}
+
+/// RL14 ruling (review F3): a Tailscale-range address is Tailscale only while a Tailscale-named
+/// interface holds it. CGNAT on `en0`, or an address no interface holds, needs the permission
+/// and is never labeled Tailscale.
+#[tokio::test(flavor = "current_thread")]
+async fn cgnat_on_other_interface_is_not_tailscale() {
+    const CG: &str = "100.70.0.5";
+    let (d, net, session) = world("listen-cgnat");
+    net.set_ifaces(vec![iface("en0", CG), iface("tailscale0", TS)]);
+    let h = human(&d, &session);
+    let v = ok(&h.get("/api/settings/listen").await);
+    assert_eq!(
+        v["candidates"],
+        json!([
+            {"addr": CG, "iface": "en0", "tailscale": false},
+            {"addr": TS, "iface": "tailscale0 Tailscale", "tailscale": true},
+        ])
+    );
+    for a in [CG, "100.100.1.1"] {
+        let r = add(&h, a, false).await;
+        assert_eq!(
+            refusal(&r),
+            (409, "unencrypted-not-allowed".into(), UNENCRYPTED.into()),
+            "{a}"
+        );
+    }
+    let v = ok(&add(&h, CG, true).await);
+    let e = entry(&v, CG);
+    assert_eq!(e["state"], "serving", "{v}");
+    assert_eq!(e["iface"], "en0");
+    assert_eq!(e["tailscale"], false);
+    assert_eq!(e["allowUnencrypted"], true);
+    let v = ok(&add(&h, TS, false).await);
+    let e = entry(&v, TS);
+    assert_eq!(e["iface"], "tailscale0 Tailscale");
+    assert_eq!(e["tailscale"], true);
+    assert_eq!(e["allowUnencrypted"], false);
+}
+
+/// RL4, R2.8: a restart with `utun4` gone keeps the Tailscale entry, stored and shown `absent`
+/// without the permission, and it serves when `utun4` returns.
+#[tokio::test(flavor = "current_thread")]
+async fn restart_without_utun4_keeps_entry_absent() {
+    let (mut d, net, session) = world("listen-restart-absent");
+    ok(&add(&human(&d, &session), TS, false).await);
+    d.stop();
+    net.set_ifaces(vec![iface("lo0", "127.0.0.1"), iface("en0", LAN)]);
+    d.start();
+    let file: Value = serde_json::from_slice(
+        &std::fs::read(d.data.join("settings.json")).expect("settings.json"),
+    )
+    .expect("json");
+    assert_eq!(file["listenAddrs"], json!([{"addr": TS}]), "{file}");
+    let v = ok(&human(&d, &session).get("/api/settings/listen").await);
+    let e = entry(&v, TS);
+    assert_eq!(e["state"], "absent", "{v}");
+    assert_eq!(e["allowUnencrypted"], false);
+
+    net.set_ifaces(all_ifaces());
+    running(&d).listen_kick();
+    assert_eq!(state(&d, TS), "serving");
+    assert_eq!(at(&d, &net, TS).get("/healthz").await.status, 200);
+}
+
+/// A raw connection to `to` that sent one keep-alive `GET /healthz` and read its 200.
+async fn kept(to: SocketAddr, host: &str) -> tokio::net::TcpStream {
+    let mut s = tokio::net::TcpStream::connect(to).await.expect("connect");
+    let req = format!("GET /healthz HTTP/1.1\r\nhost: {host}\r\n\r\n");
+    s.write_all(req.as_bytes()).await.expect("write");
+    let mut buf = [0u8; 1024];
+    let n = tokio::time::timeout(Duration::from_secs(5), s.read(&mut buf))
+        .await
+        .expect("answer in time")
+        .expect("read");
+    let head = String::from_utf8_lossy(&buf[..n]);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    s
+}
+
+/// One `GET /healthz` on a fresh raw connection: `true` when it answers 200.
+async fn served(to: SocketAddr, host: &str) -> bool {
+    let Ok(mut s) = tokio::net::TcpStream::connect(to).await else {
+        return false;
+    };
+    let req = format!("GET /healthz HTTP/1.1\r\nhost: {host}\r\n\r\n");
+    if s.write_all(req.as_bytes()).await.is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 64];
+    let read = tokio::time::timeout(Duration::from_secs(2), s.read(&mut buf)).await;
+    matches!(read, Ok(Ok(n)) if buf[..n].starts_with(b"HTTP/1.1 200"))
+}
+
+/// Review F1: one cap across every added listener; a socket past it is closed unanswered while
+/// loopback and the CLI socket keep answering; a freed slot serves again.
+#[tokio::test(flavor = "current_thread")]
+async fn added_listeners_share_one_connection_cap() {
+    let limits = Limits {
+        conns: 4,
+        per_addr: 4,
+        header_read: Duration::from_secs(60),
+    };
+    let (d, net, session) = world_with("listen-cap", Some(limits));
+    let h = human(&d, &session);
+    ok(&add(&h, TS, false).await);
+    ok(&add(&h, LAN, true).await);
+    let (_phone, sid) = remote(&d, &net, &h, TS).await;
+    let (ts, lan) = (
+        net.bound(ip(TS)).expect("ts"),
+        net.bound(ip(LAN)).expect("lan"),
+    );
+    let (ts_host, lan_host) = (format!("{TS}:{}", port(&d)), format!("{LAN}:{}", port(&d)));
+    // The pairing client's connections are gone before the cap fills.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let cookie = format!("pernix_session_{}={sid}", port(&d));
+    let _sse = sse(ts, &ts_host, &cookie).await;
+    let mut held = vec![
+        kept(lan, &lan_host).await,
+        kept(lan, &lan_host).await,
+        kept(ts, &ts_host).await,
+    ];
+    for (to, host) in [(lan, &lan_host), (ts, &ts_host)] {
+        let mut s = tokio::net::TcpStream::connect(to).await.expect("connect");
+        let req = format!("GET /healthz HTTP/1.1\r\nhost: {host}\r\n\r\n");
+        let _ = s.write_all(req.as_bytes()).await;
+        assert!(
+            closes(&mut s, Duration::from_secs(2)).await,
+            "{host}: served past the cap"
+        );
+    }
+    assert_eq!(d.ui().get("/healthz").await.status, 200);
+    assert_eq!(d.cli().get("/healthz").await.status, 200);
+
+    drop(held.pop());
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        if served(ts, &ts_host).await {
+            break;
+        }
+        assert!(Instant::now() < end, "slot not freed");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Review F1: on an added listener a socket that sends nothing, a partial request head, or
+/// idles after a keep-alive response is closed after `header_read`; an SSE stream and an idle
+/// loopback socket stay open.
+#[tokio::test(flavor = "current_thread")]
+async fn added_listener_closes_idle_and_slow_sockets() {
+    let limits = Limits {
+        conns: 64,
+        per_addr: 64,
+        header_read: Duration::from_millis(300),
+    };
+    let (d, net, session) = world_with("listen-idle", Some(limits));
+    let h = human(&d, &session);
+    ok(&add(&h, TS, false).await);
+    let (_phone, sid) = remote(&d, &net, &h, TS).await;
+    let to = net.bound(ip(TS)).expect("bound");
+    let host = format!("{TS}:{}", port(&d));
+    let cookie = format!("pernix_session_{}={sid}", port(&d));
+    let mut stream = sse(to, &host, &cookie).await;
+    let mut loopback = tokio::net::TcpStream::connect(running(&d).ui_addr)
+        .await
+        .expect("loopback");
+
+    let mut silent = tokio::net::TcpStream::connect(to).await.expect("connect");
+    let mut partial = tokio::net::TcpStream::connect(to).await.expect("connect");
+    partial
+        .write_all(format!("GET /healthz HTTP/1.1\r\nhost: {host}\r\n").as_bytes())
+        .await
+        .expect("write");
+    let mut idle = kept(to, &host).await;
+    for (name, s) in [
+        ("silent", &mut silent),
+        ("partial", &mut partial),
+        ("keep-alive", &mut idle),
+    ] {
+        assert!(closes(s, Duration::from_secs(5)).await, "{name} left open");
+    }
+    assert!(
+        !closes(&mut stream, Duration::from_millis(1500)).await,
+        "SSE stream closed"
+    );
+    assert!(
+        !closes(&mut loopback, Duration::from_millis(100)).await,
+        "loopback idle socket closed"
+    );
+}
+
+/// TS's Tailscale range held by `en0`, not `utun4`.
+fn ts_on_en0() -> Vec<Iface> {
+    vec![
+        iface("lo0", "127.0.0.1"),
+        iface("en0", LAN),
+        iface("en0", TS),
+    ]
+}
+
+/// Re-review F1 (RL15 at bind time): an entry without the permission whose address moves to a
+/// non-Tailscale interface stops serving, closes its connections and shows `not-tailscale`;
+/// the entry is kept and serves again back on `utun4`.
+#[tokio::test(flavor = "current_thread")]
+async fn tailscale_entry_moved_off_tailscale_stops_serving() {
+    let (d, net, session) = world("listen-not-ts");
+    let h = human(&d, &session);
+    ok(&add(&h, TS, false).await);
+    assert_eq!(state(&d, TS), "serving");
+    let (_phone, sid) = remote(&d, &net, &h, TS).await;
+    let cookie = format!("pernix_session_{}={sid}", port(&d));
+    let to = net.bound(ip(TS)).expect("bound");
+    let ts_host = format!("{TS}:{}", port(&d));
+    let mut s = sse(to, &ts_host, &cookie).await;
+
+    net.set_ifaces(ts_on_en0());
+    running(&d).listen_kick();
+    assert_eq!(state(&d, TS), "not-tailscale");
+    assert!(
+        closes(&mut s, Duration::from_secs(2)).await,
+        "stream left open"
+    );
+    assert!(
+        !served(to, &ts_host).await,
+        "served on en0 without permission"
+    );
+    let v = ok(&h.get("/api/settings/listen").await);
+    let e = entry(&v, TS);
+    assert_eq!(e["state"], "not-tailscale", "{v}");
+    assert_eq!(e["iface"], "en0");
+    assert_eq!(e["tailscale"], false);
+    assert_eq!(e["allowUnencrypted"], false);
+    let (status, code, _) = refusal(&pair(&h, TS).await);
+    assert_eq!((status, code.as_str()), (409, "not-serving"));
+    // A second pass on en0 still does not bind.
+    running(&d).listen_kick();
+    assert_eq!(state(&d, TS), "not-tailscale");
+    assert_eq!(net.bound(ip(TS)), Some(to), "rebound on en0");
+
+    net.set_ifaces(all_ifaces());
+    running(&d).listen_kick();
+    assert_eq!(state(&d, TS), "serving");
+    assert_eq!(at(&d, &net, TS).get("/healthz").await.status, 200);
+}
+
+/// Re-review F1: a restart with the stored Tailscale entry's address on `en0` never binds it.
+#[tokio::test(flavor = "current_thread")]
+async fn restart_with_tailscale_entry_on_en0_never_binds() {
+    let (mut d, net, session) = world("listen-not-ts-restart");
+    ok(&add(&human(&d, &session), TS, false).await);
+    let before = net.bound(ip(TS)).expect("bound");
+    d.stop();
+    net.set_ifaces(ts_on_en0());
+    d.start();
+    assert_eq!(state(&d, TS), "not-tailscale");
+    assert_eq!(net.bound(ip(TS)), Some(before), "bound on en0 at start");
+    let file: Value = serde_json::from_slice(
+        &std::fs::read(d.data.join("settings.json")).expect("settings.json"),
+    )
+    .expect("json");
+    assert_eq!(file["listenAddrs"], json!([{"addr": TS}]), "{file}");
+}
+
+/// Daemon started with `settings.json` holding `listen` (a hand edit) and `ifaces` present.
+fn hand_edited(tag: &str, listen: &Value, ifaces: Vec<Iface>) -> (Daemon, Arc<FakeNet>, String) {
+    let mut d = Daemon::new(tag);
+    d.procs = Some(support::outside_peer());
+    one_repo(&d, "alice", &[A]);
+    let session = seed_session(&d);
+    std::fs::write(
+        d.data.join("settings.json"),
+        json!({ "listenAddrs": [listen] }).to_string(),
+    )
+    .expect("settings.json");
+    let net = Arc::new(FakeNet::default());
+    net.set_ifaces(ifaces);
+    d.net = Some(Arc::clone(&net) as Arc<dyn pernix_api::netif::Net>);
+    d.start();
+    (d, net, session)
+}
+
+/// Re-review F1: a hand-edited entry without the permission, its address on `en0` at start,
+/// is kept and shown `not-tailscale`, never bound; with the permission it serves (design (c)).
+#[tokio::test(flavor = "current_thread")]
+async fn hand_edited_tailscale_entry_on_en0_never_binds() {
+    let (d, net, session) = hand_edited("listen-not-ts-hand", &json!({"addr": TS}), ts_on_en0());
+    assert_eq!(state(&d, TS), "not-tailscale");
+    assert!(net.bound(ip(TS)).is_none(), "bound on en0");
+    let v = ok(&human(&d, &session).get("/api/settings/listen").await);
+    assert_eq!(entry(&v, TS)["state"], "not-tailscale", "{v}");
+
+    let (d, net, session) = hand_edited(
+        "listen-not-ts-hand-allow",
+        &json!({"addr": TS, "allowUnencrypted": true}),
+        ts_on_en0(),
+    );
+    assert_eq!(state(&d, TS), "serving");
+    let v = ok(&human(&d, &session).get("/api/settings/listen").await);
+    let e = entry(&v, TS);
+    assert_eq!(e["state"], "serving", "{v}");
+    assert_eq!(e["iface"], "en0");
+    assert_eq!(e["tailscale"], false);
+    assert_eq!(at(&d, &net, TS).get("/healthz").await.status, 200);
+}
+
+/// Re-review 3 F1: an address held by `utun4` and `en0` at once is not Tailscale, whichever
+/// interface is listed first: the add without the permission is refused and a stored entry
+/// without it never binds.
+#[tokio::test(flavor = "current_thread")]
+async fn tailscale_address_also_on_en0_is_not_tailscale() {
+    let both = |ts_first: bool| {
+        let (ts, en) = (iface("utun4", TS), iface("en0", TS));
+        let pair = if ts_first { [ts, en] } else { [en, ts] };
+        let mut v = vec![iface("lo0", "127.0.0.1"), iface("en0", LAN)];
+        v.extend(pair);
+        v
+    };
+    for ts_first in [true, false] {
+        let (d, net, session) = world(&format!("listen-both-add-{ts_first}"));
+        net.set_ifaces(both(ts_first));
+        let h = human(&d, &session);
+        let (status, code, _) = refusal(&add(&h, TS, false).await);
+        assert_eq!(
+            (status, code.as_str()),
+            (409, "unencrypted-not-allowed"),
+            "{ts_first}"
+        );
+        assert!(net.bound(ip(TS)).is_none(), "bound at add, {ts_first}");
+
+        let (d, net, session) = hand_edited(
+            &format!("listen-both-bind-{ts_first}"),
+            &json!({"addr": TS}),
+            both(ts_first),
+        );
+        assert_eq!(state(&d, TS), "not-tailscale", "{ts_first}");
+        assert!(net.bound(ip(TS)).is_none(), "bound at start, {ts_first}");
+        let v = ok(&human(&d, &session).get("/api/settings/listen").await);
+        let e = entry(&v, TS);
+        assert_eq!(e["tailscale"], false, "{v}");
+        assert_eq!(e["state"], "not-tailscale", "{v}");
+    }
+}
+
+/// Re-review F2: under the shared cap one address takes at most its sub-cap, so a full LAN
+/// address leaves room for the Tailscale phone; loopback and the CLI keep answering.
+#[tokio::test(flavor = "current_thread")]
+async fn one_address_cannot_take_the_whole_cap() {
+    let limits = Limits {
+        conns: 4,
+        per_addr: 3,
+        header_read: Duration::from_secs(60),
+    };
+    let (d, net, session) = world_with("listen-subcap", Some(limits));
+    let h = human(&d, &session);
+    ok(&add(&h, TS, false).await);
+    ok(&add(&h, LAN, true).await);
+    let (ts, lan) = (
+        net.bound(ip(TS)).expect("ts"),
+        net.bound(ip(LAN)).expect("lan"),
+    );
+    let (ts_host, lan_host) = (format!("{TS}:{}", port(&d)), format!("{LAN}:{}", port(&d)));
+    let _held = [
+        kept(lan, &lan_host).await,
+        kept(lan, &lan_host).await,
+        kept(lan, &lan_host).await,
+    ];
+    let mut s = tokio::net::TcpStream::connect(lan).await.expect("connect");
+    let req = format!("GET /healthz HTTP/1.1\r\nhost: {lan_host}\r\n\r\n");
+    let _ = s.write_all(req.as_bytes()).await;
+    assert!(
+        closes(&mut s, Duration::from_secs(2)).await,
+        "LAN served past its sub-cap"
+    );
+    assert!(served(ts, &ts_host).await, "Tailscale locked out");
+    assert_eq!(d.ui().get("/healthz").await.status, 200);
+    assert_eq!(d.cli().get("/healthz").await.status, 200);
 }
