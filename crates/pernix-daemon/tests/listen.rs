@@ -1052,3 +1052,33 @@ async fn lan_addresses_share_one_cap_below_tailscale() {
     assert_eq!(d.ui().get("/healthz").await.status, 200);
     assert_eq!(d.cli().get("/healthz").await.status, 200);
 }
+
+/// Security review 3 F2: a Tailscale address binds to its interface, a LAN address to none; an
+/// address that moves between them is rebound with the new interface.
+#[tokio::test(flavor = "current_thread")]
+async fn tailscale_bind_names_its_interface() {
+    let (d, net, session) = world("listen-boundif");
+    let h = human(&d, &session);
+    ok(&add(&h, TS, false).await);
+    ok(&add(&h, LAN, true).await);
+    assert_eq!(net.bound_iface(ip(TS)).as_deref(), Some("utun4"));
+    assert_eq!(net.bound_iface(ip(LAN)), None);
+
+    // TS's range on en0, with the permission: served there, bound to no interface.
+    ok(&remove(&h, TS).await);
+    net.set_ifaces(ts_on_en0());
+    running(&d).listen_kick();
+    ok(&add(&h, TS, true).await);
+    assert_eq!(state(&d, TS), "serving");
+    assert_eq!(net.bound_iface(ip(TS)), None);
+
+    net.set_ifaces(all_ifaces());
+    running(&d).listen_kick();
+    assert_eq!(state(&d, TS), "serving");
+    assert_eq!(
+        net.bound_iface(ip(TS)).as_deref(),
+        Some("utun4"),
+        "moved to utun4, still unbound"
+    );
+    assert_eq!(at(&d, &net, TS).get("/healthz").await.status, 200);
+}

@@ -336,16 +336,16 @@ async fn serve_local(l: CliListener, make: impl Fn(ConnInfo) -> Router) -> io::R
     }
 }
 
+/// The shared permit and, on a non-Tailscale listener, the non-Tailscale one.
+type Permits = (OwnedSemaphorePermit, Option<OwnedSemaphorePermit>);
+
 /// `limit`: the shared and non-Tailscale permits held while the connection lives, and its head
 /// timeout.
 fn spawn_conn<I>(
     io: I,
     router: Router,
     shut: Option<watch::Receiver<bool>>,
-    limit: Option<(
-        (OwnedSemaphorePermit, Option<OwnedSemaphorePermit>),
-        Duration,
-    )>,
+    limit: Option<(Permits, Duration)>,
 ) where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {

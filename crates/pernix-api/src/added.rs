@@ -210,10 +210,10 @@ impl Listen {
         s.tailscale = tailscale(ifaces, ip);
         let iface = Some(label(&i.name, s.tailscale));
         // Pool and interface bind follow the interface at bind time: a move rebinds.
-        if s.iface != iface {
-            if let Some(r) = s.run.take() {
-                r.close();
-            }
+        if s.iface != iface
+            && let Some(r) = s.run.take()
+        {
+            r.close();
         }
         s.iface = iface;
         // RL15 at bind time: plain HTTP off Tailscale needs the stored permission (re-review F1).
@@ -234,7 +234,10 @@ impl Listen {
         };
         let bound = self
             .net
-            .bind(SocketAddr::new(ip, app.ui_port))
+            .bind(
+                SocketAddr::new(ip, app.ui_port),
+                s.tailscale.then_some(&*i.name),
+            )
             .and_then(tokio::net::TcpListener::from_std);
         match bound {
             Ok(l) => {
