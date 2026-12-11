@@ -340,7 +340,13 @@ mod run {
         let data = pernix_engine::DataDir(d.data.clone());
         let mut s =
             pernix_api::auth::Sessions::load(&data, &*d.entropy, clock.now()).expect("sessions");
-        s.create(clock.now(), &*d.entropy).expect("session").into()
+        s.create(
+            clock.now(),
+            &*d.entropy,
+            pernix_api::auth::SessionKind::Loopback,
+        )
+        .expect("session")
+        .into()
     }
 
     /// Terminal rows change every 10 s: `lastOutputAt` moves to now.
