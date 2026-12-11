@@ -127,3 +127,4 @@ run: run_60f72859b444
 - 2026-12-11T16:09:31Z gate — PR #140 merged ddb74c2c (foreman msg_6afa105ad5ae); fold into #141: F1 stale mint reply, F2 copyWithTip in RequestBar, F3 remote thread reply e2e, F4 fake Origin check on added Host
 - 2026-12-11T16:09:45Z dispatch — spec-listen-6 removed (squash-merged as #140); final web worker ctx_8173a272e581 for #140 review F1-F4 on spec branch
 - 2026-12-11T16:37:17Z note — #140 review F1-F4 on spec branch: f465fb8d, 71ad857f, 8b9c1b3c, c1894f36, 4bcea699 (red-first; entry 43379/43381); pushing #141
+- 2026-12-11T17:12:56Z gate — ask gate_e1c86db3af23 on task_dc303aab87fe (status completed): PR #141 verdict
