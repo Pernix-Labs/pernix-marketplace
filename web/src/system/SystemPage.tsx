@@ -225,9 +225,7 @@ export function SystemPage() {
                   <li key={e.addr}>
                     <span class="px-sys__mono">{e.url.replace(/^http:\/\//, "")}</span>
                     <span class="px-sys__sub">
-                      {[e.iface, e.tailscale && "Tailscale", STATE_TEXT[e.state]]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      {[e.iface, STATE_TEXT[e.state]].filter(Boolean).join(" · ")}
                     </span>
                   </li>
                 ))}
