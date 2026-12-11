@@ -1054,6 +1054,7 @@ fn status_counts_commits_waiting_and_reads_fresh_ages() {
             read_marks: None,
             web: None,
             host: None,
+            listen: Vec::new(),
         };
         let mut buf = String::new();
         serde_json::to_value(pernix_engine::status::build(
@@ -1552,6 +1553,7 @@ fn status_orca_times_are_epoch_ms() {
         read_marks: None,
         web: None,
         host: None,
+        listen: Vec::new(),
     };
     let mut buf = String::new();
     let v = serde_json::to_value(pernix_engine::status::build(
@@ -1608,6 +1610,7 @@ fn status_orca_last_read_is_the_newest_section_read() {
         read_marks: None,
         web: None,
         host: None,
+        listen: Vec::new(),
     };
     let mut buf = String::new();
     let v = serde_json::to_value(pernix_engine::status::build(
@@ -2230,6 +2233,7 @@ fn status_json(core: &Core, orca: &pernix_engine::orca::Published) -> Value {
         read_marks: None,
         web: None,
         host: None,
+        listen: Vec::new(),
     };
     let mut buf = String::new();
     serde_json::to_value(pernix_engine::status::build(

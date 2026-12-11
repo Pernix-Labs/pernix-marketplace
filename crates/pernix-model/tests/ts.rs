@@ -11,13 +11,14 @@ use pernix_model::command::{CommandKind, CreateItem, MoveArgs};
 use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
 use pernix_model::wire::{
-    AgentMatrixView, Applied, AutoApproveDefault, AutoMergeDefault, Board, BoardEntry, BoardQuery,
-    CmdTag, Error, ErrorDetail, EventView, EventsQuery, FocusTerminal, Health, ItemPath, ItemView,
-    LoginBound, LoginRequest, LoginsRequest, MarkRead, Notes, OwnLogins, ProjectCommand,
-    ProjectEventView, ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark,
-    RenderRequest, Rendered, RepoRequest, RepoSynced, Restored, Revoked, SealChanges, SearchHits,
-    SessionExchange, SessionToken, SetAutoApproveDefault, SetAutoMergeDefault, SetLimit, Staged,
-    SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
+    AddListenAddr, AgentMatrixView, Applied, AutoApproveDefault, AutoMergeDefault, Board,
+    BoardEntry, BoardQuery, CmdTag, Error, ErrorDetail, EventView, EventsQuery, FocusTerminal,
+    Health, ItemPath, ItemView, ListenView, LoginBound, LoginRequest, LoginsRequest, MarkRead,
+    Notes, OwnLogins, PairLink, PairRequest, ProjectCommand, ProjectEventView, ProjectView,
+    ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered,
+    RepoRequest, RepoSynced, Restored, Revoked, SealChanges, SearchHits, SessionExchange,
+    SessionToken, SetAutoApproveDefault, SetAutoMergeDefault, SetLimit, Staged, SystemStatus,
+    TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -81,6 +82,10 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         ProjectEventView<'static>,
         ProjectCommand,
         ProjectWriteResult,
+        ListenView,
+        AddListenAddr,
+        PairRequest,
+        PairLink,
     );
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)
@@ -551,6 +556,19 @@ fn generated_types_additive() {
     ] {
         assert!(new.contains_key(name), "{name} missing");
     }
+    // listen-addresses Data Models: the eight new files.
+    for name in [
+        "ListenState.ts",
+        "ListenEntry.ts",
+        "ListenCandidate.ts",
+        "ListenView.ts",
+        "AddListenAddr.ts",
+        "PairRequest.ts",
+        "PairLink.ts",
+        "ListenRefusal.ts",
+    ] {
+        assert!(new.contains_key(name), "{name} missing");
+    }
     for name in [
         "DagView.ts",
         "DagCoordView.ts",
@@ -573,11 +591,11 @@ fn generated_types_additive() {
         ),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required";"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } };"#,
         ),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike";"#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs";"#,
         ),
         (
             "Pre.ts",
@@ -608,8 +626,8 @@ fn generated_types_additive() {
 }
 
 /// R7.2: the refusal unions and the action list equal the main-era lines, plus only the
-/// members spec-engine (D6), project-store (D7) and p119 P1 append: (file, appended members,
-/// added import).
+/// members spec-engine (D6), project-store (D7), p119 P1 and listen-addresses (DD7) append:
+/// (file, appended members, added imports).
 #[test]
 fn refusal_unions_unchanged() {
     let old = fixture();
@@ -617,17 +635,20 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required""#,
-            r#"import type { DagRefusal } from "./DagRefusal";"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } }"#,
+            &[
+                r#"import type { DagRefusal } from "./DagRefusal";"#,
+                r#"import type { ListenRefusal } from "./ListenRefusal";"#,
+            ][..],
         ),
-        ("TextError.ts", "", ""),
-        ("TextField.ts", "", ""),
-        ("ErrorDetail.ts", "", ""),
-        ("ErrorKind.ts", "", ""),
+        ("TextError.ts", "", &[]),
+        ("TextField.ts", "", &[]),
+        ("ErrorDetail.ts", "", &[]),
+        ("ErrorKind.ts", "", &[]),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike""#,
-            "",
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs""#,
+            &[],
         ),
     ] {
         // Whole-line removals (p119 R5.7) apply before the appended members.
@@ -647,13 +668,12 @@ fn refusal_unions_unchanged() {
             })
             .collect();
         let got = &new[name];
-        assert!(
-            import.is_empty() || got.iter().any(|l| l == import),
-            "{name}: no `{import}`"
-        );
+        for import in import {
+            assert!(got.iter().any(|l| l == import), "{name}: no `{import}`");
+        }
         let got: Vec<_> = got
             .iter()
-            .filter(|l| import.is_empty() || *l != import)
+            .filter(|l| !import.contains(&l.as_str()))
             .cloned()
             .collect();
         assert_eq!(got, want, "{name} changed");

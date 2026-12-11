@@ -705,6 +705,7 @@ fn system_status() {
             }),
             web: Some(WebState::Embedded),
             host: None,
+            listen: Vec::new(),
         },
         orca: OrcaView {
             state,
@@ -1495,6 +1496,7 @@ fn daemon_info_web_round_trip() {
         read_marks: None,
         web: None,
         host: None,
+        listen: Vec::new(),
     };
     absent(&base, &["web"]);
     roundtrip!(DaemonInfo, base.clone());
@@ -2517,4 +2519,133 @@ fn types_spike_qa_wire() {
     };
     has(&spiked, &[r#""spike":{"report":"#, r#""accepted":{"by":"#]);
     roundtrip!(ItemView, spiked);
+}
+
+/// listen-addresses DD7, Data Models: refusal codes, the new action, the settings entry, the
+/// views and `DaemonInfo.listen` (absent when empty, so older bodies are unchanged).
+#[test]
+fn listen_addresses_wire() {
+    use ListenRefusal as L;
+    for (code, tag) in [
+        (L::AlreadyOn, "already-on"),
+        (L::LoopbackFixed, "loopback-fixed"),
+        (L::InvalidAddress, "invalid-address"),
+        (L::AddressNotAllowed, "address-not-allowed"),
+        (L::Duplicate, "duplicate"),
+        (L::TooMany, "too-many"),
+        (L::UnencryptedNotAllowed, "unencrypted-not-allowed"),
+        (L::LoopbackOnly, "loopback-only"),
+        (L::NotServing, "not-serving"),
+        (L::NotConfigured, "not-configured"),
+    ] {
+        let e = RuleError::Listen { code };
+        assert_eq!(
+            serde_json::to_string(&e).unwrap(),
+            format!(r#"{{"listen":{{"code":"{tag}"}}}}"#)
+        );
+        assert_eq!(e.to_string(), code.to_string());
+        roundtrip!(RuleError, e);
+    }
+    assert_eq!(
+        L::UnencryptedNotAllowed.to_string(),
+        "Traffic on this network is not encrypted. Anyone on the same Wi-Fi could read it and take over your session."
+    );
+    assert_eq!(
+        serde_json::to_value(Action::SetListenAddrs).unwrap(),
+        "set-listen-addrs"
+    );
+    roundtrip!(
+        RuleError,
+        RuleError::HumanOnly {
+            action: Action::SetListenAddrs
+        }
+    );
+
+    let a: ListenAddr = serde_json::from_str(r#"{"addr":"fd7a:115c:a1e0:0:0:0:0:1"}"#).unwrap();
+    assert!(!a.allow_unencrypted);
+    assert_eq!(
+        serde_json::to_string(&a).unwrap(),
+        r#"{"addr":"fd7a:115c:a1e0::1"}"#
+    );
+    roundtrip!(
+        ListenAddr,
+        ListenAddr {
+            addr: "192.168.1.20".parse().unwrap(),
+            allow_unencrypted: true,
+        }
+    );
+    let req: AddListenAddr = serde_json::from_str(r#"{"addr":"not an ip"}"#).unwrap();
+    assert_eq!((&*req.addr, req.allow_unencrypted), ("not an ip", false));
+    assert!(serde_json::from_str::<AddListenAddr>(r#"{"addr":"x","port":1}"#).is_err());
+    roundtrip!(
+        PairRequest,
+        PairRequest {
+            addr: TRICKY.into()
+        }
+    );
+
+    let entry = ListenEntry {
+        addr: "fd7a:115c:a1e0::1".into(),
+        url: "http://[fd7a:115c:a1e0::1]:4417".into(),
+        iface: Some("utun4 Tailscale".into()),
+        tailscale: true,
+        allow_unencrypted: false,
+        state: ListenState::AddrInUse,
+    };
+    let json = serde_json::to_string(&entry).unwrap();
+    assert!(
+        json.ends_with(r#""tailscale":true,"allowUnencrypted":false,"state":"addr-in-use"}"#),
+        "{json}"
+    );
+    roundtrip!(
+        ListenView,
+        ListenView {
+            port: 4417,
+            loopback: "127.0.0.1:4417".into(),
+            addrs: vec![entry.clone()],
+            candidates: vec![ListenCandidate {
+                addr: "192.168.1.31".into(),
+                iface: "en1".into(),
+                tailscale: false,
+            }],
+            desk: true,
+        }
+    );
+    let link = PairLink {
+        url: "http://100.101.102.103:4417/open#t=secret-token".into(),
+        expires_at: Millis(60_000),
+        qr: vec!["101".into(), "010".into(), "101".into()],
+    };
+    assert!(
+        serde_json::to_string(&link)
+            .unwrap()
+            .contains(r#""expiresAt":60000"#)
+    );
+    let dbg = format!("{link:?}");
+    assert!(!dbg.contains("secret") && !dbg.contains("101"), "{dbg}");
+    roundtrip!(PairLink, link);
+
+    let base = DaemonInfo {
+        version: "0.0.1",
+        build: "b",
+        uptime_ms: 1,
+        ui_addr: "127.0.0.1:1",
+        ui: UiState::Ok,
+        cli_socket: "/scratch/sock",
+        starts_at_login: None,
+        orca_install_dir: None,
+        watch_journal: None,
+        read_marks: None,
+        web: None,
+        host: None,
+        listen: Vec::new(),
+    };
+    absent(&base, &["listen"]);
+    let d = DaemonInfo {
+        listen: vec![entry],
+        ..base
+    };
+    let json = serde_json::to_string(&d).unwrap();
+    assert!(json.ends_with(r#""state":"addr-in-use"}]}"#), "{json}");
+    roundtrip!(DaemonInfo, d);
 }

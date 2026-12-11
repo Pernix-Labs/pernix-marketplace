@@ -2015,6 +2015,75 @@ impl Core {
         Ok(d)
     }
 
+    /// Configured listen addresses (listen-addresses C2), bad stored entries already dropped.
+    pub fn listen_addrs(&self) -> &[wire::ListenAddr] {
+        self.settings.listen.as_deref().unwrap_or_default()
+    }
+
+    /// Adds a listen address (listen-addresses C3): H only, validated by `listen::check_add`,
+    /// written before it applies; a failed write changes nothing (R1.10).
+    pub fn add_listen_addr(
+        &mut self,
+        req: &wire::AddListenAddr,
+        actor: &Actor,
+        channel: Channel,
+    ) -> Result<wire::ListenAddr, CoreError> {
+        if *actor != Actor::Human {
+            return Err(CoreError::Rule(RuleError::HumanOnly {
+                action: pernix_model::Action::SetListenAddrs,
+            }));
+        }
+        let have = self.listen_addrs();
+        let a = crate::listen::check_add(&req.addr, req.allow_unencrypted, have)
+            .map_err(|code| CoreError::Rule(RuleError::Listen { code }))?;
+        let mut next = have.to_vec();
+        next.push(a);
+        self.save_settings(Settings {
+            listen: Some(next),
+            ..self.settings.clone()
+        })?;
+        let ch = serde_json::to_value(channel).unwrap_or_default();
+        eprintln!(
+            "pernixd: settings listen add {}{} by human ({})",
+            a.addr,
+            if a.allow_unencrypted {
+                " (unencrypted allowed)"
+            } else {
+                ""
+            },
+            ch.as_str().unwrap_or("?")
+        );
+        Ok(a)
+    }
+
+    /// Removes a listen address, as `add_listen_addr` (listen-addresses C3).
+    pub fn remove_listen_addr(
+        &mut self,
+        text: &str,
+        actor: &Actor,
+        channel: Channel,
+    ) -> Result<std::net::IpAddr, CoreError> {
+        if *actor != Actor::Human {
+            return Err(CoreError::Rule(RuleError::HumanOnly {
+                action: pernix_model::Action::SetListenAddrs,
+            }));
+        }
+        let have = self.listen_addrs();
+        let ip = crate::listen::check_remove(text, have)
+            .map_err(|code| CoreError::Rule(RuleError::Listen { code }))?;
+        let next = have.iter().filter(|a| a.addr != ip).copied().collect();
+        self.save_settings(Settings {
+            listen: Some(next),
+            ..self.settings.clone()
+        })?;
+        let ch = serde_json::to_value(channel).unwrap_or_default();
+        eprintln!(
+            "pernixd: settings listen remove {ip} by human ({})",
+            ch.as_str().unwrap_or("?")
+        );
+        Ok(ip)
+    }
+
     /// Writes `next` to `settings.json`, then swaps it in; a failed write changes nothing.
     fn save_settings(&mut self, next: Settings) -> Result<(), CoreError> {
         settings::save(&self.cfg.data, &next).map_err(|e| {

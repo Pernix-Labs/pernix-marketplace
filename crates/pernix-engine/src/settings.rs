@@ -1,5 +1,6 @@
 //! Daemon settings in `<data>/settings.json` (FD10, auto-merge-default D7):
-//! `{"inProgressLimit":n,"autoMergeDefault":{..},"autoApproveDefault":{..}}`, machine-local, never committed.
+//! `{"inProgressLimit":n,"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..]}`,
+//! machine-local, never committed.
 //! Keys parse independently; save overwrites the keys this daemon owns and keeps every other
 //! key as read (an unreadable `autoMergeDefault`, a newer daemon's key).
 
@@ -7,10 +8,11 @@ use std::fs;
 use std::io;
 
 use pernix_model::Millis;
-use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault};
+use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault, ListenAddr};
 use serde_json::{Map, Value};
 
 use crate::core::DataDir;
+use crate::listen;
 use crate::roots::write_atomic;
 
 const FILE: &str = "settings.json";
@@ -26,6 +28,9 @@ pub struct Settings {
     pub auto_approve: Option<AutoApproveDefault>,
     /// `autoApproveDefault` present but unreadable: the effective default is off (D8, R2.5).
     pub auto_approve_bad: bool,
+    /// Effective `listenAddrs` (listen-addresses C2): bad entries dropped; `None` = key absent
+    /// or not an array (never a wider bind, R2.5).
+    pub listen: Option<Vec<ListenAddr>>,
     /// The file's object as read; `save` writes it back with the stored keys overwritten.
     pub file: Map<String, Value>,
 }
@@ -101,11 +106,32 @@ fn parse(b: &[u8]) -> Option<Settings> {
     if approve == Some(None) {
         eprintln!("pernixd: settings.json autoApproveDefault unreadable, using off");
     }
+    let listen = m.get("listenAddrs").and_then(|v| {
+        let Value::Array(entries) = v else {
+            eprintln!("pernixd: settings.json listenAddrs unreadable, using none");
+            return None;
+        };
+        let mut out = Vec::new();
+        for e in entries {
+            // Each entry passes the add check against the ones kept before it (R2.5).
+            let ok = serde_json::from_value::<ListenAddr>(e.clone())
+                .ok()
+                .and_then(|a| {
+                    listen::check_add(&a.addr.to_string(), a.allow_unencrypted, &out).ok()
+                });
+            match ok {
+                Some(a) => out.push(a),
+                None => eprintln!("pernixd: settings.json listenAddrs entry {e} dropped"),
+            }
+        }
+        Some(out)
+    });
     Some(Settings {
         in_progress,
         auto_merge,
         auto_approve: approve.flatten(),
         auto_approve_bad: approve == Some(None),
+        listen,
         file: m,
     })
 }
@@ -126,6 +152,12 @@ pub fn save(data: &DataDir, s: &Settings) -> io::Result<()> {
         m.insert(
             "autoApproveDefault".into(),
             serde_json::to_value(d).map_err(io::Error::other)?,
+        );
+    }
+    if let Some(l) = &s.listen {
+        m.insert(
+            "listenAddrs".into(),
+            serde_json::to_value(l).map_err(io::Error::other)?,
         );
     }
     write_atomic(data, FILE, &Value::Object(m).to_string())

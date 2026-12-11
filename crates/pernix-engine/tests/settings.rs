@@ -3,6 +3,7 @@
 //! and no stale derive when the default flips during a command.
 //! Auto Approve default (auto-approve-default R2, R3.1, R3.2, R3.5-R3.7, R5.2; D7, D8, D10):
 //! the same, plus both defaults flipping over the four precomputed flag sets.
+//! Listen addresses (listen-addresses C2, C3; R1.8, R1.10, R2.5, R2.6): `listenAddrs` key, H only.
 
 #[path = "../../pernix-store/src/testutil.rs"]
 mod testutil;
@@ -18,6 +19,7 @@ use pernix_model::text::{
     parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
     parse_repo_key,
 };
+use pernix_model::wire::{AddListenAddr, ListenAddr, ListenRefusal};
 use pernix_model::{
     Action, Actor, AgentActor, Channel, Ci, Command, CommandKind, CreateItem, DocGate, DocKind,
     DocSet, FlagKind, FlagReason, GitSha, ItemId, ItemType, MediaType, Millis, MoveArgs,
@@ -1390,4 +1392,218 @@ fn approve_default_flip_during_command_never_stale() {
     );
     assert_eq!(doc_flag(&core, id), Some(false));
     assert_sets_fresh(&env, &core, id, "flip then command");
+}
+
+// ---- Listen addresses (listen-addresses C2, C3) ----
+
+fn add(core: &mut Core, addr: &str, allow: bool) -> Result<ListenAddr, CoreError> {
+    let req = AddListenAddr {
+        addr: addr.into(),
+        allow_unencrypted: allow,
+    };
+    core.add_listen_addr(&req, &Actor::Human, Channel::Ui)
+}
+
+fn listen_err(code: ListenRefusal) -> RuleError {
+    RuleError::Listen { code }
+}
+
+fn file(env: &Env) -> serde_json::Value {
+    serde_json::from_str(&env.settings().unwrap()).unwrap()
+}
+
+/// R1.1, R1.2, R2.6: add and remove write `listenAddrs`, unknown keys survive, a restart reads
+/// the list back, a refusal writes nothing.
+#[test]
+fn listen_addrs_round_trip_keeps_unknown_keys() {
+    let env = Env::new();
+    env.write_settings(r#"{"inProgressLimit":5,"later":[1]}"#);
+    let mut core = env.core();
+    assert!(core.listen_addrs().is_empty());
+    let a = add(&mut core, "100.101.102.103", true).unwrap();
+    assert!(
+        !a.allow_unencrypted,
+        "Tailscale never stores the permission"
+    );
+    add(&mut core, "192.168.1.20", true).unwrap();
+    let want = serde_json::json!({
+        "inProgressLimit": 5,
+        "later": [1],
+        "listenAddrs": [
+            {"addr": "100.101.102.103"},
+            {"addr": "192.168.1.20", "allowUnencrypted": true}
+        ]
+    });
+    assert_eq!(file(&env), want);
+    let before = env.settings();
+    for (text, allow, code) in [
+        ("10.0.0.5", false, ListenRefusal::UnencryptedNotAllowed),
+        ("192.168.1.20", true, ListenRefusal::Duplicate),
+        ("localhost", true, ListenRefusal::AlreadyOn),
+    ] {
+        let e = add(&mut core, text, allow).unwrap_err();
+        assert!(
+            matches!(e, CoreError::Rule(ref r) if *r == listen_err(code)),
+            "{e:?}"
+        );
+    }
+    assert_eq!(env.settings(), before, "refusals write nothing");
+    drop(core);
+
+    let mut core = env.core();
+    assert_eq!(core.limit(), 5);
+    let kept: Vec<_> = core
+        .listen_addrs()
+        .iter()
+        .map(|a| a.addr.to_string())
+        .collect();
+    assert_eq!(kept, ["100.101.102.103", "192.168.1.20"]);
+    let ip = core
+        .remove_listen_addr("100.101.102.103", &Actor::Human, Channel::CliHuman)
+        .unwrap();
+    assert_eq!(ip.to_string(), "100.101.102.103");
+    let e = core
+        .remove_listen_addr("100.101.102.103", &Actor::Human, Channel::CliHuman)
+        .unwrap_err();
+    assert!(
+        matches!(e, CoreError::Rule(ref r) if *r == listen_err(ListenRefusal::NotConfigured)),
+        "{e:?}"
+    );
+    let e = core
+        .remove_listen_addr("127.0.0.1", &Actor::Human, Channel::CliHuman)
+        .unwrap_err();
+    assert!(
+        matches!(e, CoreError::Rule(ref r) if *r == listen_err(ListenRefusal::LoopbackFixed)),
+        "{e:?}"
+    );
+    core.remove_listen_addr("192.168.1.20", &Actor::Human, Channel::Ui)
+        .unwrap();
+    assert_eq!(
+        file(&env),
+        serde_json::json!({"inProgressLimit": 5, "later": [1], "listenAddrs": []})
+    );
+}
+
+/// R2.5: each stored entry is checked alone; bad ones are dropped from the effective list and
+/// the file stays until the next listen write, which writes the effective list.
+#[test]
+fn bad_listen_entry_dropped_others_kept() {
+    let env = Env::new();
+    let mut entries = vec![
+        serde_json::json!({"addr": "100.101.102.103"}),
+        serde_json::json!({"addr": "nope"}),
+        serde_json::json!({"addr": "0.0.0.0", "allowUnencrypted": true}),
+        serde_json::json!({"addr": "127.0.0.1", "allowUnencrypted": true}),
+        serde_json::json!({"addr": "192.168.1.30"}),
+        serde_json::json!({"addr": "fd7a:115c:a1e0::1"}),
+        serde_json::json!({"addr": "fd7a:115c:a1e0:0:0:0:0:1"}),
+        serde_json::json!({"addr": "192.168.1.20", "allowUnencrypted": true}),
+        serde_json::json!({"addr": "100.64.0.9", "allowUnencrypted": true}),
+        serde_json::json!({"x": 1}),
+        serde_json::json!(7),
+    ];
+    // 4 good so far; 12 more fill to 16, the last two are dropped (`too-many`).
+    entries.extend((1..=14).map(|i| serde_json::json!({"addr": format!("100.64.1.{i}")})));
+    let text = serde_json::json!({"listenAddrs": entries, "later": true}).to_string();
+    env.write_settings(&text);
+    let mut core = env.core();
+    let kept: Vec<_> = core
+        .listen_addrs()
+        .iter()
+        .map(|a| a.addr.to_string())
+        .collect();
+    let mut want = vec![
+        "100.101.102.103",
+        "fd7a:115c:a1e0::1",
+        "192.168.1.20",
+        "100.64.0.9",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect::<Vec<_>>();
+    want.extend((1..=12).map(|i| format!("100.64.1.{i}")));
+    assert_eq!(kept, want);
+    assert!(core.listen_addrs()[2].allow_unencrypted);
+    assert!(!core.listen_addrs()[3].allow_unencrypted, "Tailscale entry");
+    assert_eq!(env.settings().as_deref(), Some(text.as_str()), "file kept");
+    assert_eq!(env.bad_files(), 0);
+
+    core.remove_listen_addr("100.64.1.12", &Actor::Human, Channel::Ui)
+        .unwrap();
+    let f = file(&env);
+    assert_eq!(f["later"], true);
+    assert_eq!(f["listenAddrs"].as_array().unwrap().len(), 15);
+    assert_eq!(
+        f["listenAddrs"][1],
+        serde_json::json!({"addr": "fd7a:115c:a1e0::1"})
+    );
+}
+
+/// R2.5, R2.6: a `listenAddrs` that is not an array reads as none and survives other saves;
+/// a listen write replaces it.
+#[test]
+fn non_array_listen_key_kept_on_other_save() {
+    let env = Env::new();
+    env.write_settings(r#"{"listenAddrs":{"addr":"100.101.102.103"}}"#);
+    let mut core = env.core();
+    assert!(core.listen_addrs().is_empty());
+    core.set_limit(4, &Actor::Human).unwrap();
+    assert_eq!(
+        file(&env),
+        serde_json::json!({"inProgressLimit": 4, "listenAddrs": {"addr": "100.101.102.103"}})
+    );
+    add(&mut core, "100.101.102.103", false).unwrap();
+    assert_eq!(
+        file(&env),
+        serde_json::json!({"inProgressLimit": 4, "listenAddrs": [{"addr": "100.101.102.103"}]})
+    );
+}
+
+/// R1.8: only the human adds or removes, as `SetAutoMerge`; nothing is written.
+#[test]
+fn listen_addrs_human_only() {
+    let env = Env::new();
+    let mut core = env.core();
+    let req = AddListenAddr {
+        addr: "100.101.102.103".into(),
+        allow_unencrypted: false,
+    };
+    let want = RuleError::HumanOnly {
+        action: Action::SetListenAddrs,
+    };
+    for actor in [agent(), Actor::System] {
+        let e = core.add_listen_addr(&req, &actor, Channel::CliTerminal);
+        assert!(
+            matches!(e, Err(CoreError::Rule(ref r)) if *r == want),
+            "{e:?}"
+        );
+        let e = core.remove_listen_addr("100.101.102.103", &actor, Channel::CliTerminal);
+        assert!(
+            matches!(e, Err(CoreError::Rule(ref r)) if *r == want),
+            "{e:?}"
+        );
+    }
+    assert_eq!(env.settings(), None);
+    assert!(core.listen_addrs().is_empty());
+}
+
+/// R1.10: a failed `settings.json` write changes nothing.
+#[test]
+fn listen_save_failure_changes_nothing() {
+    let env = Env::new();
+    let mut core = env.core();
+    add(&mut core, "100.101.102.103", false).unwrap();
+    let path = env.data().join("settings.json");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let e = add(&mut core, "100.101.102.104", false);
+    assert!(matches!(e, Err(CoreError::Store(_))), "{e:?}");
+    let e = core.remove_listen_addr("100.101.102.103", &Actor::Human, Channel::Ui);
+    assert!(matches!(e, Err(CoreError::Store(_))), "{e:?}");
+    let kept: Vec<_> = core
+        .listen_addrs()
+        .iter()
+        .map(|a| a.addr.to_string())
+        .collect();
+    assert_eq!(kept, ["100.101.102.103"]);
 }
