@@ -1,7 +1,7 @@
 ---
 status: pending-review
 createdAt: 2026-12-11T06:43:41Z
-updatedAt: 2026-12-11T09:40:53Z
+updatedAt: 2026-12-11T10:05:56Z
 approvedAt: 2026-12-11T06:47:58Z
 ---
 
@@ -12,7 +12,7 @@ approvedAt: 2026-12-11T06:47:58Z
 
 ## Overview
 
-pernixd keeps its loopback UI listener unchanged and runs a second, dynamic set of TCP listeners, one per configured address, on the loopback listener's port (D1). The set lives in `pernix-api` (`App.listen`), is driven by `settings.json` `listenAddrs` (engine), and is reconciled on every add/remove, at start, and on a 10 s poll of the OS interfaces. Each added listener serves the same router (D2). Its connections carry the configured address, so `gate_check` applies the per-listener Host/Origin rule (RL8) and sessions created there are marked remote (RL13). Pairing mints today's one-use open token bound to one address and returns the link plus a QR matrix (RL12). An address is Tailscale only when it is in the Tailscale range and held by a Tailscale-named interface at add time (RL15). Added listeners cap connections and time out slow or idle clients (DR4). CLI and UI call the same four routes. All validation runs in one engine function.
+pernixd keeps its loopback UI listener unchanged and runs a second, dynamic set of TCP listeners, one per configured address, on the loopback listener's port (D1). The set lives in `pernix-api` (`App.listen`), is driven by `settings.json` `listenAddrs` (engine), and is reconciled on every add/remove, at start, and on a 10 s poll of the OS interfaces. Each added listener serves the same router (D2). Its connections carry the configured address, so `gate_check` applies the per-listener Host/Origin rule (RL8) and sessions created there are marked remote (RL13). Pairing mints today's one-use open token bound to one address and returns the link plus a QR matrix (RL12). An address is Tailscale only when it is in the Tailscale range and held by a Tailscale-named interface at add time (RL15). Added listeners share one connection cap and time out slow or idle clients (DR4). CLI and UI call the same four routes. All validation runs in one engine function.
 
 Code read at `7481404c`.
 
@@ -100,7 +100,7 @@ stateDiagram-v2
 - **DR2 (QD2 O1, amended after PR #137 review F4).** `windows-sys` gains `Win32_NetworkManagement_IpHelper`, `Win32_NetworkManagement_Ndis` and `Win32_Networking_WinSock`. `GetAdaptersAddresses` and `IP_ADAPTER_ADDRESSES_LH` are cfg-gated on `Win32_NetworkManagement_Ndis` in 0.61.2, so the first two alone do not compile them. `OsNet` on Windows enumerates with `GetAdaptersAddresses` and reports the adapter's `FriendlyName` as the interface name (RL15 matches "Tailscale" on it).
 - **DR3 (QD3 O1).** Pairing tokens redeem only on the address they were minted for. `pernix open` tokens redeem only on loopback (DD6 stands).
 - The two extra refusal codes, `not-configured` (DD8) and `loopback-only` for revoke-all on an added listener (DD9), are accepted.
-- **DR4 (foreman, PR #137 review F1).** Added listeners get a header-read timeout (~10 s), an idle keep-alive timeout, and a per-listener connection cap (~64; a new socket is closed when the cap is full), through a hyper timer. Loopback and the CLI socket are unchanged. Meets NFR Reliability: an unauthenticated client on an added address cannot exhaust file descriptors or starve loopback and the CLI socket. Mechanism in C5.
+- **DR4 (foreman, PR #137 review F1).** Added listeners share one connection cap of 64 across all of them, not one per listener: 16 listeners at 64 each would pass macOS's default soft limit of 256 file descriptors. A socket accepted when the cap is full is dropped unanswered. Each added connection gets a 10 s hyper header-read timeout, which hyper also arms while waiting for the next keep-alive request, so it is the idle timeout too. An SSE stream holds a permit and is not idle-closed. Loopback and the CLI socket are unchanged. Meets NFR Reliability: an unauthenticated client on an added address cannot exhaust file descriptors or starve loopback and the CLI socket. Mechanism in C5.
 
 ## Components and Interfaces
 
@@ -109,27 +109,26 @@ stateDiagram-v2
 - **Interfaces:**
   ```rust
   pub const MAX: usize = 16;
-  pub fn in_tailscale_range(ip: IpAddr) -> bool;    // 100.64.0.0/10, fd7a:115c:a1e0::/48
-  pub fn tailscale_iface(name: &str) -> bool;       // utun* (macOS), tailscale* (Linux), "Tailscale" (Windows FriendlyName, any case)
-  /// RL15: in the range AND held now by a Tailscale-named interface. `held_by` = name of the interface holding `ip` now.
-  pub fn is_tailscale(ip: IpAddr, held_by: Option<&str>) -> bool;
+  pub fn is_tailscale(ip: IpAddr) -> bool;          // range only: 100.64.0.0/10, fd7a:115c:a1e0::/48
+  pub fn tailscale_iface(name: &str) -> bool;       // utun*, or tailscale* in any case (Linux tailscale0, Windows FriendlyName "Tailscale")
   pub fn refused(ip: IpAddr) -> Option<ListenRefusal>; // loopback -> AlreadyOn; unspecified, multicast,
                                                        // 255.255.255.255, fe80::/10, v4-mapped/compatible v6 -> AddressNotAllowed
-  pub fn check_add(text: &str, allow_unencrypted: bool, held_by: Option<&str>, have: &[ListenAddr])
+  /// `on_tailscale`: a Tailscale-named interface holds the address now (decided by the caller).
+  pub fn check_add(text: &str, allow_unencrypted: bool, on_tailscale: bool, have: &[ListenAddr])
       -> Result<ListenAddr, ListenRefusal>;
   pub fn check_remove(text: &str, have: &[ListenAddr]) -> Result<IpAddr, ListenRefusal>;
   ```
-  `check_add` order: `localhost` (any case) → `already-on` (R1.3) → parse (`IpAddr::from_str`, so hostnames, zone ids, ports and brackets are `invalid-address`) → `refused` → `duplicate` (compare `IpAddr`, canonical by construction) → `too-many` → `unencrypted-not-allowed` (`!is_tailscale(ip, held_by)` and `!allow`). Stored `allow_unencrypted` is `allow && !is_tailscale(ip, held_by)`. The decision is made once, at add time, from the interfaces enumerated then (RL15): a range address no interface holds, or one held by `en0` (CGNAT from an ISP or hotspot), needs the permission. The predicates apply on every OS; `utun*` also matches other macOS VPNs, which RL15 accepts.
+  `check_add` order: `localhost` (any case) → `already-on` (R1.3) → parse (`IpAddr::from_str`, so hostnames, zone ids, ports and brackets are `invalid-address`) → `refused` → `duplicate` (compare `IpAddr`, canonical by construction) → `too-many` → `unencrypted-not-allowed` (`!(on_tailscale && is_tailscale(ip))` and `!allow`). Stored `allow_unencrypted` is `allow && !(on_tailscale && is_tailscale(ip))`. The API decides `on_tailscale` once, at add time, from `Net::addrs` (RL15): a range address no interface holds, or one held by `en0` (CGNAT from an ISP or hotspot), needs the permission. The predicates apply on every OS; `utun*` also matches other macOS VPNs, which RL15 accepts.
   `check_remove`: parse → loopback `loopback-fixed` → `not-configured`.
 - **Reuses:** std `IpAddr` predicates (`is_loopback`, `is_unspecified`, `is_multicast`, `is_unicast_link_local`, `to_ipv4_mapped`).
 
 ### C2. Settings key (`crates/pernix-engine/src/settings.rs`)
-- `Settings.listen: Option<Vec<ListenAddr>>`. Parse: key absent → `None`; not an array → `None` + one log line (file kept). Each entry parsed alone: bad entry (parse error, `refused`, outside the Tailscale range without `allowUnencrypted`, duplicate, past 16) dropped from the effective list with one log line (R2.5). Load never enumerates interfaces: a range entry stored without the permission (Tailscale at add time) is kept even when its interface is down or renamed, and waits as `absent` (RL4, RL15, R2.8). `save` writes `listenAddrs` only when `Some` (unknown and unreadable keys survive, R2.6). A later add/remove rewrites the key from the effective list.
+- `Settings.listen: Option<Vec<ListenAddr>>`. Parse: key absent → `None`; not an array → `None` + one log line (file kept). Each entry parsed alone: bad entry (parse error, `refused`, outside the Tailscale range without `allowUnencrypted`, duplicate, past 16) dropped from the effective list with one log line (R2.5). Load never enumerates interfaces. It runs `check_add(text, allow, !allow, kept)`: an entry without the permission keeps the range-only check, so a range entry (Tailscale at add time) is kept even when its interface is down or renamed and waits as `absent` (RL4, RL15, R2.8); an entry with the permission is kept as stored. `save` writes `listenAddrs` only when `Some` (unknown and unreadable keys survive, R2.6). A later add/remove rewrites the key from the effective list.
 
 ### C3. Core methods (`crates/pernix-engine/src/core.rs`)
   ```rust
   pub fn listen_addrs(&self) -> &[ListenAddr];
-  pub fn add_listen_addr(&mut self, req: &AddListenAddr, held_by: Option<&str>, actor: &Actor, ch: Channel)
+  pub fn add_listen_addr(&mut self, req: &AddListenAddr, on_tailscale: bool, actor: &Actor, ch: Channel)
       -> Result<ListenAddr, CoreError>;  // HumanOnly{SetListenAddrs}, check_add, save_settings, log line
   pub fn remove_listen_addr(&mut self, text: &str, actor: &Actor, ch: Channel)
       -> Result<IpAddr, CoreError>;
@@ -170,7 +169,7 @@ stateDiagram-v2
       async fn pass(&self, app: &Arc<App>);   // enumerate, close vanished, bind present non-serving
       pub fn view(&self) -> Vec<wire::ListenEntry>;       // try_lock snapshot for /api/system
       pub fn candidates(&self, have: &[ListenAddr]) -> Vec<wire::ListenCandidate>;
-      pub fn held_by(&self, ip: IpAddr) -> Option<Box<str>>;  // fresh enumeration: name of the interface holding ip now (RL15)
+      pub fn on_tailscale(&self, addr: &str) -> bool;  // fresh Net::addrs: a Tailscale-named interface holds addr now (RL15)
       pub fn start(app: &Arc<App>, router: Router<Conn>, want: Vec<ListenAddr>); // first pass, then loop
       pub fn kick(&self);                                 // test seam: run a pass now
       pub fn stop_all(&self);                             // shutdown
@@ -178,8 +177,8 @@ stateDiagram-v2
   ```
   - Close = abort the accept task, then `shut.send(true)`. `spawn_conn` gets `Option<watch::Receiver<bool>>` and adds `rx.wait_for(|s| *s)` to its existing `select!`, so open connections and SSE streams on that address drop (R1.2). Loopback and CLI pass `None` (unchanged).
   - Loop: `select!{ sleep(every), kick.notified() }` then `pass`. `every` = `Opts::listen_every` (`#[doc(hidden)]`, default 10 s). The task exists only while the list is non-empty (DD5).
-  - `iface` label: interface name, plus ` Tailscale` only when `is_tailscale(ip, Some(name))` (D5, RL15). `ListenEntry.tailscale` and `ListenCandidate.tailscale` use the same test on the current enumeration, so a CGNAT address on `en0` is never labelled Tailscale. Candidates: every enumerated address minus loopback, `fe80::/10`, configured ones, sorted by name then address.
-  - Limits (DR4), added listeners only. Each `Run` owns an `Arc<tokio::sync::Semaphore>` of `CONN_CAP` (64, `Opts::listen_conn_cap` `#[doc(hidden)]` for tests). Accept does `try_acquire_owned`; on failure it drops the stream at once (closed, nothing read). The permit moves into the connection task and frees on close. Added connections build `http1::Builder` with `.timer(hyper_util::rt::TokioTimer::new())` and `.header_read_timeout(10 s)`, and close after 30 s idle with no request in flight. If hyper 1.12's `header_read_timeout` already covers the wait for the next keep-alive request, that one timer is the idle timeout; else `spawn_conn` adds an idle timer to its `select!`. The worker confirms which with a test. An open SSE response is a request in flight and is not idle-closed. `serve_tcp` / `spawn_conn` take these limits only for added listeners; loopback and CLI pass none and stay byte-for-byte unchanged.
+  - `iface` label: interface name, plus ` Tailscale` only when `is_tailscale(ip) && tailscale_iface(name)` (D5, RL15). `ListenEntry.tailscale` and `ListenCandidate.tailscale` use the same test on the current enumeration, so a CGNAT address on `en0` is never labelled Tailscale. Candidates: every enumerated address minus loopback, `fe80::/10`, configured ones, sorted by name then address.
+  - Limits (DR4), added listeners only. `Listen` owns one `Capped { permits: Arc<Semaphore>, header_read }` shared by every `Run`, built from `listen::Limits` (`ADDED_LIMITS`: 64 connections, 10 s; `Opts::listen_limits` `#[doc(hidden)]` for tests). The cap is shared, not per listener, because 16 listeners at 64 each would pass macOS's default soft limit of 256 file descriptors. Accept does `try_acquire_owned`; on failure the accepted socket is dropped unanswered. The permit moves into the connection task and frees on close. Added connections build `http1::Builder` with `.timer(TokioTimer::new())` and `.header_read_timeout(10 s)`. hyper also arms that timeout while waiting for the next keep-alive request head, so it is the idle timeout too; there is no separate idle timer. An SSE stream holds its permit and is not idle-closed. `serve_tcp` / `spawn_conn` take these limits only for added listeners; loopback and CLI pass none and keep hyper's default builder.
   - No path here returns an error to the caller or panics; every failure becomes a `ListenState` (NFR Reliability).
 - `Running::listen_kick()` and `Running::listen_view()` (`#[doc(hidden)]`) let daemon tests run a pass and read states without sleeping.
 
@@ -222,7 +221,7 @@ stateDiagram-v2
 | DELETE | `/api/settings/listen` | Both | `Desk` + `human_only(SetListenAddrs)` | query `?addr=<ip>` | `ListenView` |
 | POST | `/api/settings/listen/pair` | Both | `Desk` + `human_only(MintSession)` | `PairRequest` | `PairLink` |
 
-- POST: `app.listen.held_by(ip)` (fresh enumeration, RL15) → `with_core(add_listen_addr)` (saves) → `app.listen.sync(...)` (binds, ≤ one pass) → view. The new entry's `state` says `absent` when no interface holds it (R1.7). Bind runs inline, well within 2 s (R1.1).
+- POST: `app.listen.on_tailscale(addr)` (fresh `Net::addrs`, RL15) → `with_core(add_listen_addr)` (saves) → `app.listen.sync(...)` (binds, ≤ one pass) → view. The new entry's `state` says `absent` when no interface holds it (R1.7). Bind runs inline, well within 2 s (R1.1).
 - DELETE: `with_core(remove_listen_addr)` → `sync` closes it (R1.2).
 - Pair: parse addr; must be configured and `serving` else `not-serving` (R4.3); `open.issue(.., Some(ip))`; URL `http://<ip>:<port>/open#t=<token>`, IPv6 as `http://[<ip>]:<port>/...`; `qr` = C10 rows; `expiresAt` as `SessionToken`.
 - Every other `/api` route on an added listener needs a session through the unchanged `Who` path; unauthenticated stay `/healthz`, `POST /api/session` and the SPA (R4.1, FA5).
@@ -333,7 +332,7 @@ Messages (`Display`, shown by CLI and UI):
 9. **Pairing token used on another listener.** `link-invalid`, same as an expired token (DD6).
 10. **Loopback port unknown (0).** Added entries `bind-failed` (DD12).
 11. **Connection cap full on an added listener.** New socket closed at accept, no response; loopback and CLI unaffected (DR4).
-12. **Slow or idle client on an added listener.** Headers not complete in 10 s, or 30 s idle between requests: connection closed (DR4).
+12. **Slow or idle client on an added listener.** Request head not complete in 10 s, or 10 s idle between requests: connection closed (DR4).
 13. **Range address on a non-Tailscale interface, or on none, at add.** `unencrypted-not-allowed` without the permission (RL15).
 14. **Not a secure context.** Plain `http` to an added address is not a secure context, so the web app SHALL NOT use secure-context-only APIs: no `crypto.randomUUID`, no unguarded `navigator.clipboard`. Ids come from `web/src/client/key.ts` (`crypto.getRandomValues`); copy buttons check `navigator.clipboard` and fall back to selecting the text.
 
@@ -342,8 +341,8 @@ Messages (`Display`, shown by CLI and UI):
 All Rust tests use `FakeNet` and loopback ephemeral ports (D6). No test sleeps for the 10 s period: `Running::listen_kick()` runs a pass.
 
 ### Unit Testing
-- `engine::listen`: table over `check_add`/`check_remove`: every code, ordering, IPv6 canonical duplicate (`fd7a:115c:a1e0::1` vs `fd7a:115c:a1e0:0:0:0:0:1`), Tailscale range edges (`100.63.255.255`, `100.64.0.0`, `100.127.255.255`, `100.128.0.0`, `fd7a:115c:a1e0::`, `fd7a:115c:a1e1::`), each crossed with `held_by` `utun4`, `tailscale0`, `Tailscale`, `en0`, `None` (only range plus Tailscale name skips the permission, RL15), v4-mapped refused, zone id and hostname `invalid-address`, 17th entry `too-many`.
-- `settings.rs`: round trip with unknown keys; bad entry dropped, others kept; non-array key kept on another key's save; range entry without `allowUnencrypted` kept on load (R2.8).
+- `engine::listen`: table over `check_add`/`check_remove`: every code, ordering, IPv6 canonical duplicate (`fd7a:115c:a1e0::1` vs `fd7a:115c:a1e0:0:0:0:0:1`), Tailscale range edges (`100.63.255.255`, `100.64.0.0`, `100.127.255.255`, `100.128.0.0`, `fd7a:115c:a1e0::`, `fd7a:115c:a1e1::`), each crossed with `on_tailscale` true and false (only range plus `on_tailscale` skips the permission, RL15); `tailscale_iface` table (`utun4`, `tailscale0`, `Tailscale` true; `en0`, `wg0`, `eth0`, empty false), v4-mapped refused, zone id and hostname `invalid-address`, 17th entry `too-many`.
+- `settings.rs`: round trip with unknown keys; bad entry dropped, others kept; non-array key kept on another key's save; range entry without `allowUnencrypted` kept on load (R2.8); entry with `allowUnencrypted` kept as stored.
 - `net.ts`: `tailscaleCandidate` true only for an exact match of a `tailscale: true` candidate; a typed range address with no candidate is false.
 - `auth.rs`: `host_is`/`origin_is` tables per R3.6 (own Host ok; other configured address's Host on this listener 421; hostname; bare IPv6; wrong port; `https://` origin); `host_ok`/`origin_ok` tables unchanged; `SessionKind` row round trip and old-row compatibility; token `at` mismatch refused.
 - `qr.rs`: encode the longest pairing URL (126 B, IPv6, port 65535); result is `Some`, row count equals `17 + 4v` for some version, and every row has that length (square).
@@ -353,11 +352,12 @@ All Rust tests use `FakeNet` and loopback ephemeral ports (D6). No test sleeps f
 - `pernix-api` / `pernix-daemon` tests with `Opts::net = FakeNet`:
   - Add Tailscale address → `serving`; GET through `FakeNet::bound` with `Host: 100.101.102.103:<port>` serves SPA and `/healthz`; wrong Host 421.
   - Add LAN address without permission → `unencrypted-not-allowed`; with → serving; `settings.json` holds `allowUnencrypted`.
-  - RL15: `100.100.1.2` on `en0` without permission → `unencrypted-not-allowed`, label has no `Tailscale`; a range address no interface holds → `unencrypted-not-allowed`; on `utun4` → added without permission, label `utun4 Tailscale`. Then drop `utun4`, restart → entry kept, `absent` (R2.8).
-  - DR4, with `Opts::listen_conn_cap` small: fill the cap on an added listener, next connect is closed, loopback `/healthz` and a CLI request still answer; free one, next connect serves. A client that sends half a header is closed after the header timeout; an idle keep-alive connection closes; an open SSE stream does not. Loopback keeps no cap and no timeout.
+  - RL15 (`cgnat_on_other_interface_is_not_tailscale`): `100.100.1.2` on `en0` without permission → `unencrypted-not-allowed`, label has no `Tailscale`; a range address no interface holds → `unencrypted-not-allowed`; on `utun4` → added without permission, label `utun4 Tailscale`. Then drop `utun4`, restart → entry kept, `absent` (R2.8).
+  - DR4 cap (`added_listeners_share_one_connection_cap`), with `Opts::listen_limits` small: fill the cap across two added listeners, the next socket is closed unanswered, loopback `/healthz` and a CLI request still answer; free one, the next connect serves.
+  - DR4 timeout (`added_listener_closes_idle_and_slow_sockets`), with a short `header_read`: on an added listener a socket that sends nothing, one with a partial request head, and one idle after a keep-alive response are closed; an SSE stream and an idle loopback socket stay open.
   - Remove closes an open SSE stream on that address within one pass (R1.2).
   - Pairing from CLI and loopback session; token redeemed on the added listener yields a `Remote` session; that session can approve (parity) and gets `loopback-only` on add, remove, pair, revoke-all.
-  - Remote cookie on loopback (review F2): the same `Remote` session cookie sent to the loopback listener gets `loopback-only` on add, remove and pair, and `GET /api/settings/listen` answers `desk: false`. The refusal follows the session kind, not only the listener.
+  - Remote cookie on loopback (review F2, `remote_session_on_loopback_is_loopback_only`): the same `Remote` session cookie sent to the loopback listener gets `loopback-only` on add, remove and pair, and `GET /api/settings/listen` answers `desk: false`. The refusal follows the session kind, not only the listener.
   - `FakeNet::set_ifaces` drop → kick → `absent`, other addresses still serve, loopback serves; restore → kick → `serving` (R2.3, R2.4, G3).
   - `fail_bind(AddrInUse)` → `addr-in-use` → clear → kick → `serving`.
   - Restart with stored list binds loopback then entries (R2.1); new `--ui-addr` port used (R2.7).
