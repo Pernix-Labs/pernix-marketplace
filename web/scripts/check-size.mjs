@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 43376;
+export const ENTRY_BUDGET = 43381;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -133,25 +133,26 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-10-listen-addresses task 5 rework 1 (Network.tsx clears the read alert on a good read; chunk-hash churn only, no new import; coordinator ruling msg_f02d7763c480): entry 43312 -> 43318, /board 43643 -> 43647.
  * docs/specs/2026-12-10-listen-addresses RL15 web (net.ts tailscaleCandidate replaces the range test, SystemPage chunk -207 B; the rest is chunk-hash churn from the entry hash, no new import; caps at measured size): src/move/dialogs.tsx 4026 -> 4027, src/item/approvals.tsx 3309 -> 3310, src/board/legacy.ts 391 -> 392, src/project/ProjectPage.tsx 16056 -> 16058, src/project/dialogs.tsx 3532 -> 3534.
  * docs/specs/2026-12-10-listen-addresses task 6 (merge of main #136-#138, then the insecure-context fix: client/key.ts newKey replaces crypto.randomUUID, on the entry via client/http.ts; clipboard guards; #138 review F1-F4 in Network.tsx and net.ts; coordinator ruling msg_f4a18b6b8eb2; caps at measured size): entry 43318 -> 43376, src/move/MoveTo.tsx 6657 -> 6661, src/item/approvals.tsx 3310 -> 3311, /board 43647 -> 43706, /items/:id 69342 -> 69390, /items/:id/threads 75338 -> 75351, /items/:id+stage 74277 -> 74323, /items/:id/docs 72936 -> 72984, /items/:id/reports 72203 -> 72244, /items/:id/attachments/:at 79612 -> 79662, /items/:id/attachments/:at+note 84674 -> 84711, /items/new 70368 -> 70416, /items/:id/edit 70368 -> 70416, /needs-you 49631 -> 49675, /projects 59368 -> 59422, /projects/:key 59368 -> 59422, /items/:id/assignments 72895 -> 72944.
+ * docs/specs/2026-12-10-listen-addresses task 6 verifier fixes (Network.tsx pair-link expiry timer kept in a ref and cleared on unmount and on a new link; pair reply sets the panel only if it is still that row's; in the System chunk, the rest is chunk-hash churn; coordinator ruling msg_87867141c6b0; caps at measured size): entry 43376 -> 43381, /board 43706 -> 43712, /items/:id 69390 -> 69400, /items/:id/threads 75351 -> 75365, /items/:id/threads+compose 80201 -> 80211, /items/:id+stage 74323 -> 74335, /items/:id/docs 72984 -> 72990, /items/:id/reports 72244 -> 72256, /items/:id/attachments/:at 79662 -> 79671, /items/:id/attachments/:at+note 84711 -> 84724, /needs-you 49675 -> 49679, /projects 59422 -> 59432, /projects/:key 59422 -> 59432, /system 57633 -> 57672, /settings 57633 -> 57672, /items/:id/assignments 72944 -> 72958.
  */
 export const ROUTE_CAPS = {
-  "/board": 43706,
-  "/items/:id": 69390,
+  "/board": 43712,
+  "/items/:id": 69400,
   "/items/new": 70416,
   "/items/:id/edit": 70416,
-  "/items/:id/threads": 75351,
-  "/items/:id/threads+compose": 80201,
-  "/items/:id+stage": 74323,
-  "/items/:id/docs": 72984,
-  "/items/:id/reports": 72244,
-  "/items/:id/attachments/:at": 79662,
-  "/items/:id/attachments/:at+note": 84711,
-  "/needs-you": 49675,
-  "/projects": 59422,
-  "/projects/:key": 59422,
-  "/system": 57633,
-  "/items/:id/assignments": 72944,
-  "/settings": 57633,
+  "/items/:id/threads": 75365,
+  "/items/:id/threads+compose": 80211,
+  "/items/:id+stage": 74335,
+  "/items/:id/docs": 72990,
+  "/items/:id/reports": 72256,
+  "/items/:id/attachments/:at": 79671,
+  "/items/:id/attachments/:at+note": 84724,
+  "/needs-you": 49679,
+  "/projects": 59432,
+  "/projects/:key": 59432,
+  "/system": 57672,
+  "/items/:id/assignments": 72958,
+  "/settings": 57672,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.

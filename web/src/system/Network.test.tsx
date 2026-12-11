@@ -15,6 +15,7 @@ const H = vi.hoisted(() => ({
   get: null as unknown,
   sent: [] as unknown[],
   reply: null as unknown,
+  cleanups: [] as (() => void)[],
 }));
 
 vi.mock("preact/hooks", async (orig) => {
@@ -31,10 +32,16 @@ vi.mock("preact/hooks", async (orig) => {
         },
       ];
     },
-    useEffect: (fn: () => void) => {
+    useRef: (init: unknown) => {
+      const i = H.i++;
+      if (!(i in H.slots)) H.slots[i] = { current: init };
+      return H.slots[i];
+    },
+    // Every effect runs on a mount render, the first or one after H.mounted is reset.
+    useEffect: (fn: () => unknown) => {
       if (!H.mounted) {
-        H.mounted = true;
-        fn();
+        const c = fn();
+        if (typeof c === "function") H.cleanups.push(c as () => void);
       }
     },
     useId: () => "id",
@@ -63,7 +70,12 @@ const { Network, ALLOW, FAILED, FROM_DESK, NEED_ADDR, NEED_TICK, OLD_DAEMON, WAR
 const ok = (body: unknown) => ({ ok: true, status: 200, value: body });
 const render = () => {
   H.i = 0;
-  return Network({ mobile: false, tick: 0 }) as VNode;
+  const v = Network({ mobile: false, tick: 0 }) as VNode;
+  H.mounted = true;
+  return v;
+};
+const unmount = () => {
+  for (const c of H.cleanups.splice(0)) c();
 };
 const html = () => renderToString(render());
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -105,6 +117,7 @@ const mount = async (v: ListenView) => {
   H.mounted = false;
   H.sent = [];
   H.reply = null;
+  H.cleanups = [];
   H.get = ok(v);
   render();
   await flush();
@@ -271,6 +284,38 @@ describe("Network access card", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+  test("the expiry timer is cleared on unmount and when a new link is minted", async () => {
+    await mount({ ...listenView(), addrs: [serving] });
+    vi.useFakeTimers();
+    try {
+      H.reply = ok({ url: "http://x/open#t", expiresAt: Date.now() + 60_000, qr: [] });
+      button("Pair a device")?.props.onClick();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(1);
+      button("New link")?.props.onClick();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(1);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  test("a pair reply after its row left serving does not reopen the panel", async () => {
+    await mount({ ...listenView(), addrs: [serving] });
+    let answer = (_: unknown) => {};
+    H.reply = new Promise((r) => {
+      answer = r;
+    });
+    button("Pair a device")?.props.onClick();
+    H.mounted = false;
+    H.get = ok({ ...listenView(), addrs: [{ ...serving, state: "absent" }] });
+    render();
+    await flush();
+    answer(ok({ url: "http://x/open#t", expiresAt: Date.now() + 60_000, qr: [] }));
+    await flush();
+    expect(button("New link")).toBeUndefined();
   });
   test("pair panel closes when its row leaves serving", async () => {
     await mount({ ...listenView(), addrs: [serving] });

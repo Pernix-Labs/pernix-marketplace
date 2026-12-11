@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ListenEntry, ListenView, PairLink } from "../api";
 import type { Fail, Result } from "../client/http";
 import { newKey } from "../client/key";
@@ -39,6 +39,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const [refusal, setRefusal] = useState<{ at: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const expiry = useRef<ReturnType<typeof setTimeout>>(undefined);
   // The pair panel lives only while its row is serving.
   const show = (v: ListenView) => {
     setView(v);
@@ -59,6 +60,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
         );
     });
   }, [tick]);
+  useEffect(() => () => clearTimeout(expiry.current), []);
 
   const size = mobile ? "touch" : "md";
   const bsize = mobile ? "touch" : "sm";
@@ -90,13 +92,14 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const mint = async (a: string) => {
     setPanel({ addr: a, link: null, error: null });
     const r = await pair(a, newKey());
-    setPanel(
-      r.ok
-        ? { addr: a, link: r.value, error: null }
-        : { addr: a, link: null, error: failText(r.fail) },
-    );
+    const next = r.ok
+      ? { addr: a, link: r.value, error: null }
+      : { addr: a, link: null, error: failText(r.fail) };
+    // The row may have left serving while pair() was in flight.
+    setPanel((p) => (p?.addr === a ? next : p));
+    clearTimeout(expiry.current);
     if (r.ok)
-      setTimeout(
+      expiry.current = setTimeout(
         () => setPanel((p) => (p?.link === r.value ? { ...p, expired: true } : p)),
         r.value.expiresAt - Date.now(),
       );
