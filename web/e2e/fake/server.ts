@@ -788,7 +788,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         iface: cand?.iface ?? null,
         tailscale,
         allowUnencrypted: allow && !tailscale,
-        state: cand ? "serving" : "absent",
+        state: cand || tailscale ? "serving" : "absent",
       },
     ];
     return { status: 200, body: listenView() };
