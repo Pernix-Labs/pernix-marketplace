@@ -36,7 +36,7 @@ function isError(v: unknown): v is ApiError {
 }
 
 export async function call<T>(
-  method: "GET" | "POST" | "PUT",
+  method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
   opts: CallOpts = {},
 ): Promise<Result<T>> {
