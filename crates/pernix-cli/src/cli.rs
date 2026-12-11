@@ -538,6 +538,27 @@ pub enum Settings {
         #[arg(value_parser = on_off)]
         on: Option<bool>,
     },
+    /// Addresses the web UI also listens on, beyond loopback. GET /api/settings/listen
+    Listen(ListenArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct ListenArgs {
+    #[command(subcommand)]
+    pub op: Option<ListenOp>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ListenOp {
+    /// Listen on an address too (human only). POST /api/settings/listen
+    Add {
+        addr: String,
+        /// Allow unencrypted connections on a non-Tailscale address.
+        #[arg(long)]
+        allow_unencrypted: bool,
+    },
+    /// Stop listening on an address (human only). DELETE /api/settings/listen?addr=
+    Remove { addr: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1363,6 +1384,10 @@ pub struct OpenArgs {
     /// Print the URL only.
     #[arg(long)]
     pub no_browser: bool,
+    /// Print a one-use pairing link for an added address, no browser.
+    /// POST /api/settings/listen/pair
+    #[arg(long, value_name = "addr")]
+    pub addr: Option<String>,
 }
 
 /// `pernix watch` flags as given; every rule is checked by `watch::WatchOpts::validate`.

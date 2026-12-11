@@ -29,7 +29,8 @@ pub struct Listen {
     /// Entries as of the last pass, for `/api/system` and pairing.
     snap: Mutex<Vec<ListenEntry>>,
     passes: AtomicU64,
-    /// One permit pool for every added listener (review F1).
+    /// One permit pool for every added listener (review F1), and one for every non-Tailscale
+    /// listener (security review 3 F1).
     capped: Capped,
 }
 
@@ -112,7 +113,7 @@ impl Listen {
             passes: AtomicU64::new(0),
             capped: Capped {
                 permits: Arc::new(tokio::sync::Semaphore::new(limits.conns)),
-                per_addr: limits.per_addr,
+                lan: Some(Arc::new(tokio::sync::Semaphore::new(limits.non_tailscale))),
                 header_read: limits.header_read,
             },
         }
@@ -207,7 +208,14 @@ impl Listen {
             return;
         };
         s.tailscale = tailscale(ifaces, ip);
-        s.iface = Some(label(&i.name, s.tailscale));
+        let iface = Some(label(&i.name, s.tailscale));
+        // Pool and interface bind follow the interface at bind time: a move rebinds.
+        if s.iface != iface
+            && let Some(r) = s.run.take()
+        {
+            r.close();
+        }
+        s.iface = iface;
         // RL15 at bind time: plain HTTP off Tailscale needs the stored permission (re-review F1).
         if !s.want.allow_unencrypted && !s.tailscale {
             if let Some(r) = s.run.take() {
@@ -226,11 +234,18 @@ impl Listen {
         };
         let bound = self
             .net
-            .bind(SocketAddr::new(ip, app.ui_port))
+            .bind(
+                SocketAddr::new(ip, app.ui_port),
+                s.tailscale.then_some(&*i.name),
+            )
             .and_then(tokio::net::TcpListener::from_std);
         match bound {
             Ok(l) => {
-                s.run = Some(open(app, router, l, ip, self.capped.clone()));
+                let mut capped = self.capped.clone();
+                if s.tailscale {
+                    capped.lan = None;
+                }
+                s.run = Some(open(app, router, l, ip, capped));
                 s.state = ListenState::Serving;
             }
             Err(e) => s.state = state_of(&e),
