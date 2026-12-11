@@ -929,27 +929,84 @@ async fn restart_with_tailscale_entry_on_en0_never_binds() {
     assert_eq!(file["listenAddrs"], json!([{"addr": TS}]), "{file}");
 }
 
-/// Re-review F1: a hand-edited entry without the permission, its address on `en0` at start,
-/// is kept and shown `not-tailscale`, never bound.
-#[tokio::test(flavor = "current_thread")]
-async fn hand_edited_tailscale_entry_on_en0_never_binds() {
-    let mut d = Daemon::new("listen-not-ts-hand");
+/// Daemon started with `settings.json` holding `listen` (a hand edit) and `ifaces` present.
+fn hand_edited(tag: &str, listen: &Value, ifaces: Vec<Iface>) -> (Daemon, Arc<FakeNet>, String) {
+    let mut d = Daemon::new(tag);
     d.procs = Some(support::outside_peer());
     one_repo(&d, "alice", &[A]);
     let session = seed_session(&d);
     std::fs::write(
         d.data.join("settings.json"),
-        json!({"listenAddrs": [{"addr": TS}]}).to_string(),
+        json!({ "listenAddrs": [listen] }).to_string(),
     )
     .expect("settings.json");
     let net = Arc::new(FakeNet::default());
-    net.set_ifaces(ts_on_en0());
+    net.set_ifaces(ifaces);
     d.net = Some(Arc::clone(&net) as Arc<dyn pernix_api::netif::Net>);
     d.start();
+    (d, net, session)
+}
+
+/// Re-review F1: a hand-edited entry without the permission, its address on `en0` at start,
+/// is kept and shown `not-tailscale`, never bound; with the permission it serves (design (c)).
+#[tokio::test(flavor = "current_thread")]
+async fn hand_edited_tailscale_entry_on_en0_never_binds() {
+    let (d, net, session) = hand_edited("listen-not-ts-hand", &json!({"addr": TS}), ts_on_en0());
     assert_eq!(state(&d, TS), "not-tailscale");
     assert!(net.bound(ip(TS)).is_none(), "bound on en0");
     let v = ok(&human(&d, &session).get("/api/settings/listen").await);
     assert_eq!(entry(&v, TS)["state"], "not-tailscale", "{v}");
+
+    let (d, net, session) = hand_edited(
+        "listen-not-ts-hand-allow",
+        &json!({"addr": TS, "allowUnencrypted": true}),
+        ts_on_en0(),
+    );
+    assert_eq!(state(&d, TS), "serving");
+    let v = ok(&human(&d, &session).get("/api/settings/listen").await);
+    let e = entry(&v, TS);
+    assert_eq!(e["state"], "serving", "{v}");
+    assert_eq!(e["iface"], "en0");
+    assert_eq!(e["tailscale"], false);
+    assert_eq!(at(&d, &net, TS).get("/healthz").await.status, 200);
+}
+
+/// Re-review 3 F1: an address held by `utun4` and `en0` at once is not Tailscale, whichever
+/// interface is listed first: the add without the permission is refused and a stored entry
+/// without it never binds.
+#[tokio::test(flavor = "current_thread")]
+async fn tailscale_address_also_on_en0_is_not_tailscale() {
+    let both = |ts_first: bool| {
+        let (ts, en) = (iface("utun4", TS), iface("en0", TS));
+        let pair = if ts_first { [ts, en] } else { [en, ts] };
+        let mut v = vec![iface("lo0", "127.0.0.1"), iface("en0", LAN)];
+        v.extend(pair);
+        v
+    };
+    for ts_first in [true, false] {
+        let (d, net, session) = world(&format!("listen-both-add-{ts_first}"));
+        net.set_ifaces(both(ts_first));
+        let h = human(&d, &session);
+        let (status, code, _) = refusal(&add(&h, TS, false).await);
+        assert_eq!(
+            (status, code.as_str()),
+            (409, "unencrypted-not-allowed"),
+            "{ts_first}"
+        );
+        assert!(net.bound(ip(TS)).is_none(), "bound at add, {ts_first}");
+
+        let (d, net, session) = hand_edited(
+            &format!("listen-both-bind-{ts_first}"),
+            &json!({"addr": TS}),
+            both(ts_first),
+        );
+        assert_eq!(state(&d, TS), "not-tailscale", "{ts_first}");
+        assert!(net.bound(ip(TS)).is_none(), "bound at start, {ts_first}");
+        let v = ok(&human(&d, &session).get("/api/settings/listen").await);
+        let e = entry(&v, TS);
+        assert_eq!(e["tailscale"], false, "{v}");
+        assert_eq!(e["state"], "not-tailscale", "{v}");
+    }
 }
 
 /// Re-review F2: under the shared cap one address takes at most its sub-cap, so a full LAN

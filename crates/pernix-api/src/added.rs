@@ -76,14 +76,16 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Tailscale: a Tailscale range on a Tailscale-named interface (RL14 ruling).
-fn tailscale(name: &str, ip: IpAddr) -> bool {
-    is_tailscale(ip) && tailscale_iface(name)
+/// Tailscale: a Tailscale range held only by Tailscale-named interfaces (RL14 ruling); `false`
+/// when no interface holds `ip`. One rule for add, bind and display.
+fn tailscale(ifaces: &[Iface], ip: IpAddr) -> bool {
+    let mut on = ifaces.iter().filter(|i| i.ip == ip).peekable();
+    is_tailscale(ip) && on.peek().is_some() && on.all(|i| tailscale_iface(&i.name))
 }
 
 /// Interface name, plus ` Tailscale` when `tailscale` (D5).
-fn label(name: &str, ip: IpAddr) -> Box<str> {
-    if tailscale(name, ip) {
+fn label(name: &str, tailscale: bool) -> Box<str> {
+    if tailscale {
         format!("{name} Tailscale").into()
     } else {
         name.into()
@@ -204,8 +206,8 @@ impl Listen {
             s.state = ListenState::Absent;
             return;
         };
-        s.iface = Some(label(&i.name, ip));
-        s.tailscale = tailscale(&i.name, ip);
+        s.tailscale = tailscale(ifaces, ip);
+        s.iface = Some(label(&i.name, s.tailscale));
         // RL15 at bind time: plain HTTP off Tailscale needs the stored permission (re-review F1).
         if !s.want.allow_unencrypted && !s.tailscale {
             if let Some(r) = s.run.take() {
@@ -254,26 +256,30 @@ impl Listen {
         if self.net.addrs(&mut v).is_err() {
             return Vec::new();
         }
+        let all = v.clone();
         v.retain(|i| refused(i.ip).is_none() && !have.iter().any(|h| h.addr == i.ip));
         v.sort_by(|a, b| (&a.name, a.ip).cmp(&(&b.name, b.ip)));
         v.dedup();
         v.into_iter()
-            .map(|i| ListenCandidate {
-                addr: i.ip.to_string().into(),
-                iface: label(&i.name, i.ip),
-                tailscale: tailscale(&i.name, i.ip),
+            .map(|i| {
+                let ts = tailscale(&all, i.ip);
+                ListenCandidate {
+                    addr: i.ip.to_string().into(),
+                    iface: label(&i.name, ts),
+                    tailscale: ts,
+                }
             })
             .collect()
     }
 
-    /// A Tailscale-named interface holds `addr` now (RL14 ruling); `false` when `addr` does not
-    /// parse or enumeration fails.
+    /// `addr` is Tailscale now, as `tailscale` decides (RL14 ruling); `false` when `addr` does
+    /// not parse or enumeration fails.
     pub fn on_tailscale(&self, addr: &str) -> bool {
         let Ok(ip) = addr.parse::<IpAddr>() else {
             return false;
         };
         let mut v = Vec::new();
-        self.net.addrs(&mut v).is_ok() && v.iter().any(|i| i.ip == ip && tailscale(&i.name, ip))
+        self.net.addrs(&mut v).is_ok() && tailscale(&v, ip)
     }
 
     /// Test seam: the poll task runs a pass now.
