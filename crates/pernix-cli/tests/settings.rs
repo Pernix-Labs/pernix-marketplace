@@ -1,11 +1,18 @@
 //! `pernix settings auto-merge [on|off]` (auto-merge-default C6, R7.1): reads the default,
 //! the human sets it, an agent is refused. The same for `pernix settings auto-approve
-//! [on|off]` (auto-approve-default C6, R8.1).
+//! [on|off]` (auto-approve-default C6, R8.1). `pernix settings listen` and `pernix open --addr`
+//! against a daemon whose binds go through `FakeNet` (listen-addresses C11, R5).
 
 mod common;
 
-use common::{WORKER, WORKTREE, claim_env, env_ref, expect, start_world};
-use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use common::support::{Daemon, outside_peer, world::one_repo};
+use common::{WORKER, WORKTREE, calls, claim_env, env_ref, expect, pernix, start_world};
+use pernix_api::netif::{FakeNet, Iface};
+use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault, ListenView};
 
 #[test]
 fn settings_auto_merge_read_and_set() {
@@ -100,4 +107,108 @@ fn settings_auto_approve_read_and_set() {
     assert!(on.starts_with("Auto Approve default: on (changed "), "{on}");
     let merge = expect(&d, &fakes, &[], &["settings", "auto-merge"], 0);
     assert_eq!(merge, "Auto Merge default: off\n", "Auto Merge untouched");
+}
+
+const TS: &str = "100.101.102.103";
+const LAN: &str = "192.168.1.20";
+
+/// Daemon whose interfaces are `en0` LAN and `utun4` Tailscale, every bind on loopback
+/// (`FakeNet`), plus a fakes dir holding the browser openers.
+fn listen_world(tag: &str) -> (Daemon, PathBuf) {
+    let mut d = Daemon::new(tag);
+    d.procs = Some(outside_peer());
+    one_repo(&d, "alice", &["a1"]);
+    let net = Arc::new(FakeNet::default());
+    net.set_ifaces(
+        [("en0", LAN), ("utun4", TS)]
+            .map(|(n, ip)| Iface {
+                name: n.into(),
+                ip: ip.parse().expect("ip"),
+            })
+            .to_vec(),
+    );
+    d.net = Some(net);
+    d.start();
+    let fakes = d.scratch.root.join("fakes");
+    common::fakes(&fakes, &["open", "xdg-open", "rundll32"]);
+    (d, fakes)
+}
+
+/// Runs `pernix`, asserts exit `code`, returns stderr.
+fn stderr(d: &Daemon, fakes: &Path, args: &[&str], code: i32) -> String {
+    let o = pernix(d, fakes, args, &[]);
+    assert_eq!(o.status.code(), Some(code), "pernix {args:?}");
+    String::from_utf8(o.stderr).expect("utf-8 stderr")
+}
+
+#[test]
+fn settings_listen_show_add_remove() {
+    let (d, fakes) = listen_world("cli-listen");
+    let port = d.running.as_ref().expect("running").ui_addr.port();
+    let lo = format!("127.0.0.1:{port}");
+    let none = expect(&d, &fakes, &[], &["settings", "listen"], 0);
+    assert_eq!(
+        none,
+        format!(
+            "{lo}  loopback  always on\ncandidates:\n  en0              {LAN}\n  utun4 Tailscale  {TS}\n"
+        )
+    );
+
+    // Refusals print the daemon's message verbatim, exit 10, and change nothing.
+    let err = stderr(&d, &fakes, &["settings", "listen", "add", LAN], 10);
+    assert_eq!(
+        err,
+        "rule: Traffic on this network is not encrypted. Anyone on the same Wi-Fi could read \
+         it and take over your session.\n"
+    );
+    let err = stderr(&d, &fakes, &["settings", "listen", "remove", LAN], 10);
+    assert_eq!(err, "rule: This address isn't added.\n");
+
+    expect(&d, &fakes, &[], &["settings", "listen", "add", TS], 0);
+    let lan = ["settings", "listen", "add", LAN, "--allow-unencrypted"];
+    let added = expect(&d, &fakes, &[], &lan, 0);
+    let ts_host = format!("{TS}:{port}");
+    let lan_host = format!("{LAN}:{port}");
+    let w = ts_host.len().max(lan_host.len()) + 2;
+    assert_eq!(
+        added,
+        format!(
+            "{lo:w$}loopback         always on\n\
+             {ts_host:w$}utun4 Tailscale  serving\n\
+             {lan_host:w$}en0              serving  unencrypted allowed\n"
+        )
+    );
+    assert_eq!(expect(&d, &fakes, &[], &["settings", "listen"], 0), added);
+
+    let out = expect(&d, &fakes, &[], &["--json", "settings", "listen"], 0);
+    let v = roundtrip!(ListenView, out);
+    assert_eq!(v["loopback"], lo.as_str());
+    assert_eq!(v["addrs"][1]["addr"], LAN);
+    assert_eq!(v["addrs"][1]["allowUnencrypted"], true);
+    assert_eq!(v["candidates"], serde_json::json!([]));
+
+    let left = expect(&d, &fakes, &[], &["settings", "listen", "remove", LAN], 0);
+    assert!(!left.contains(&lan_host), "{left}");
+    assert!(
+        left.ends_with(&format!("candidates:\n  en0  {LAN}\n")),
+        "{left}"
+    );
+}
+
+#[test]
+fn open_addr_prints_the_pairing_link_without_a_browser() {
+    let (d, fakes) = listen_world("cli-pair");
+    let port = d.running.as_ref().expect("running").ui_addr.port();
+    let err = stderr(&d, &fakes, &["open", "--addr", TS], 10);
+    assert_eq!(
+        err,
+        "rule: This address isn't serving now, so a phone can't reach it.\n"
+    );
+    expect(&d, &fakes, &[], &["settings", "listen", "add", TS], 0);
+    let out = expect(&d, &fakes, &[], &["open", "--addr", TS], 0);
+    let url = out.strip_suffix('\n').expect("one line");
+    let link = format!("http://{TS}:{port}/open#t=");
+    assert!(url.starts_with(&link) && url.len() > link.len(), "{out}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(calls(&fakes).is_empty(), "open --addr ran a browser opener");
 }
