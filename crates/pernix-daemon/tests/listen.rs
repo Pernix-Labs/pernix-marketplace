@@ -636,3 +636,27 @@ async fn ipv6_tailscale_address() {
     redeem(&c, &d, token_of(url)).await;
     ok(&remove(&h, "FD7A:115C:A1E0::1").await);
 }
+
+/// RL13: a phone's remote session taken to the loopback listener still may not change
+/// exposure, and `desk` is false there.
+#[tokio::test(flavor = "current_thread")]
+async fn remote_session_on_loopback_is_loopback_only() {
+    let (d, net, session) = world("listen-remote-lo");
+    let h = human(&d, &session);
+    ok(&add(&h, TS, false).await);
+    let (_phone, sid) = remote(&d, &net, &h, TS).await;
+    let lo = d
+        .ui()
+        .header("cookie", &format!("pernix_session_{}={sid}", port(&d)));
+    let v = ok(&lo.get("/api/settings/listen").await);
+    assert_eq!(v["desk"], false, "{v}");
+    for r in [
+        add(&lo, LAN, true).await,
+        remove(&lo, TS).await,
+        pair(&lo, TS).await,
+    ] {
+        let (status, code, _) = refusal(&r);
+        assert_eq!((status, code.as_str()), (403, "loopback-only"));
+    }
+    assert_eq!(running(&d).listen_view().len(), 1);
+}
