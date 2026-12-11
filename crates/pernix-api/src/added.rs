@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use axum::Router;
-use pernix_engine::listen::{is_tailscale, refused};
+use pernix_engine::listen::{is_tailscale, refused, tailscale_iface};
 use pernix_model::wire::{ListenAddr, ListenCandidate, ListenEntry, ListenState, UiState};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
-use crate::listen::{ConnInfo, Listener, serve_tcp};
+use crate::listen::{Capped, ConnInfo, Limits, Listener, serve_tcp};
 use crate::netif::{Iface, Net};
 use crate::routes::{App, Conn, with_core};
 
@@ -29,6 +29,8 @@ pub struct Listen {
     /// Entries as of the last pass, for `/api/system` and pairing.
     snap: Mutex<Vec<ListenEntry>>,
     passes: AtomicU64,
+    /// One permit pool for every added listener (review F1).
+    capped: Capped,
 }
 
 impl std::fmt::Debug for Listen {
@@ -52,6 +54,8 @@ struct Slot {
     want: ListenAddr,
     state: ListenState,
     iface: Option<Box<str>>,
+    /// Last seen on a Tailscale-named interface (RL14 ruling).
+    tailscale: bool,
     run: Option<Run>,
 }
 
@@ -72,9 +76,16 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Interface name, plus ` Tailscale` in a Tailscale range (D5).
-fn label(name: &str, ip: IpAddr) -> Box<str> {
-    if is_tailscale(ip) {
+/// Tailscale: a Tailscale range held only by Tailscale-named interfaces (RL14 ruling); `false`
+/// when no interface holds `ip`. One rule for add, bind and display.
+fn tailscale(ifaces: &[Iface], ip: IpAddr) -> bool {
+    let mut on = ifaces.iter().filter(|i| i.ip == ip).peekable();
+    is_tailscale(ip) && on.peek().is_some() && on.all(|i| tailscale_iface(&i.name))
+}
+
+/// Interface name, plus ` Tailscale` when `tailscale` (D5).
+fn label(name: &str, tailscale: bool) -> Box<str> {
+    if tailscale {
         format!("{name} Tailscale").into()
     } else {
         name.into()
@@ -90,7 +101,7 @@ fn state_of(e: &std::io::Error) -> ListenState {
 }
 
 impl Listen {
-    pub fn new(net: Arc<dyn Net>, every: Duration) -> Listen {
+    pub fn new(net: Arc<dyn Net>, every: Duration, limits: Limits) -> Listen {
         Listen {
             net,
             every,
@@ -99,6 +110,11 @@ impl Listen {
             inner: tokio::sync::Mutex::new(Inner::default()),
             snap: Mutex::new(Vec::new()),
             passes: AtomicU64::new(0),
+            capped: Capped {
+                permits: Arc::new(tokio::sync::Semaphore::new(limits.conns)),
+                per_addr: limits.per_addr,
+                header_read: limits.header_read,
+            },
         }
     }
 
@@ -123,6 +139,7 @@ impl Listen {
                     want: *w,
                     state: ListenState::Absent,
                     iface: None,
+                    tailscale: false,
                     run: None,
                 },
             };
@@ -189,7 +206,16 @@ impl Listen {
             s.state = ListenState::Absent;
             return;
         };
-        s.iface = Some(label(&i.name, ip));
+        s.tailscale = tailscale(ifaces, ip);
+        s.iface = Some(label(&i.name, s.tailscale));
+        // RL15 at bind time: plain HTTP off Tailscale needs the stored permission (re-review F1).
+        if !s.want.allow_unencrypted && !s.tailscale {
+            if let Some(r) = s.run.take() {
+                r.close();
+            }
+            s.state = ListenState::NotTailscale;
+            return;
+        }
         if s.run.is_some() {
             return;
         }
@@ -204,7 +230,7 @@ impl Listen {
             .and_then(tokio::net::TcpListener::from_std);
         match bound {
             Ok(l) => {
-                s.run = Some(open(app, router, l, ip));
+                s.run = Some(open(app, router, l, ip, self.capped.clone()));
                 s.state = ListenState::Serving;
             }
             Err(e) => s.state = state_of(&e),
@@ -230,16 +256,30 @@ impl Listen {
         if self.net.addrs(&mut v).is_err() {
             return Vec::new();
         }
+        let all = v.clone();
         v.retain(|i| refused(i.ip).is_none() && !have.iter().any(|h| h.addr == i.ip));
         v.sort_by(|a, b| (&a.name, a.ip).cmp(&(&b.name, b.ip)));
         v.dedup();
         v.into_iter()
-            .map(|i| ListenCandidate {
-                addr: i.ip.to_string().into(),
-                iface: label(&i.name, i.ip),
-                tailscale: is_tailscale(i.ip),
+            .map(|i| {
+                let ts = tailscale(&all, i.ip);
+                ListenCandidate {
+                    addr: i.ip.to_string().into(),
+                    iface: label(&i.name, ts),
+                    tailscale: ts,
+                }
             })
             .collect()
+    }
+
+    /// `addr` is Tailscale now, as `tailscale` decides (RL14 ruling); `false` when `addr` does
+    /// not parse or enumeration fails.
+    pub fn on_tailscale(&self, addr: &str) -> bool {
+        let Ok(ip) = addr.parse::<IpAddr>() else {
+            return false;
+        };
+        let mut v = Vec::new();
+        self.net.addrs(&mut v).is_ok() && tailscale(&v, ip)
     }
 
     /// Test seam: the poll task runs a pass now.
@@ -272,14 +312,20 @@ fn entry(s: &Slot, port: u16) -> ListenEntry {
         addr: ip.to_string().into(),
         url: format!("http://{}", SocketAddr::new(ip, port)).into(),
         iface: s.iface.clone(),
-        tailscale: is_tailscale(ip),
+        tailscale: s.tailscale,
         allow_unencrypted: s.want.allow_unencrypted,
         state: s.state,
     }
 }
 
 /// Accept loop for one address; its connections carry `added: Some(ip)`.
-fn open(app: &Arc<App>, router: &Router<Conn>, l: tokio::net::TcpListener, ip: IpAddr) -> Run {
+fn open(
+    app: &Arc<App>,
+    router: &Router<Conn>,
+    l: tokio::net::TcpListener,
+    ip: IpAddr,
+    capped: Capped,
+) -> Run {
     let (shut, rx) = watch::channel(false);
     let info = ConnInfo {
         listener: Listener::Ui,
@@ -288,7 +334,7 @@ fn open(app: &Arc<App>, router: &Router<Conn>, l: tokio::net::TcpListener, ip: I
     };
     let (app, router) = (Arc::clone(app), router.clone());
     let accept = tokio::spawn(async move {
-        let _ = serve_tcp(l, info, Some(rx), move |info| {
+        let _ = serve_tcp(l, info, Some(rx), Some(capped), move |info| {
             router.clone().with_state(Conn {
                 app: Arc::clone(&app),
                 info,

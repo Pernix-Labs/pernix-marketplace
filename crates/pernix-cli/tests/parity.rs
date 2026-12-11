@@ -26,11 +26,20 @@ const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [
 /// Forms that never reach the daemon (R4.4).
 const LOCAL_ONLY: [&str; 2] = ["help", "--version"];
 
+/// Routes whose CLI forms land later; listen-addresses coord 4 removes this.
+const PENDING_CLI: [(&str, &str); 4] = [
+    ("GET", "/api/settings/listen"),
+    ("POST", "/api/settings/listen"),
+    ("DELETE", "/api/settings/listen"),
+    ("POST", "/api/settings/listen/pair"),
+];
+
 #[test]
 fn every_cli_route_has_a_form() {
     let missing: Vec<_> = ROUTES
         .iter()
         .filter(|r| r.on != On::Ui)
+        .filter(|r| !PENDING_CLI.contains(&(r.method, r.path)))
         .filter(|r| !FORMS.iter().any(|f| f.route == Some((r.method, r.path))))
         .map(|r| format!("{} {}", r.method, r.path))
         .collect();

@@ -89,6 +89,9 @@ pub struct Opts {
     /// Test seam: added-listener poll period; `None` = `added::EVERY` (10 s).
     #[doc(hidden)]
     pub listen_every: Option<Duration>,
+    /// Test seam: added-listener limits; `None` = `listen::ADDED_LIMITS`.
+    #[doc(hidden)]
+    pub listen_limits: Option<listen::Limits>,
 }
 
 /// Sample source: `(mono_ms, wall) -> Sample`.
@@ -138,6 +141,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         host,
         net,
         listen_every,
+        listen_limits,
     } = opts;
     let data = cfg.data.clone();
     data.create()?;
@@ -179,6 +183,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
     let listen = Arc::new(added::Listen::new(
         net.unwrap_or_else(|| Arc::new(netif::OsNet)),
         listen_every.unwrap_or(added::EVERY),
+        listen_limits.unwrap_or(listen::ADDED_LIMITS),
     ));
     let roots = first_roots(&shared, &data);
     let core = Core::open(cfg, &roots, boot);

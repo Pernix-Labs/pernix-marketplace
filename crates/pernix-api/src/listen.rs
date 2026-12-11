@@ -12,16 +12,45 @@ use axum::Router;
 use axum::extract::Request;
 use axum::response::Response;
 use hyper::body::Incoming;
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use pernix_engine::DataDir;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 use crate::routes::{App, Conn};
 
 /// UI rebind period on `AddrInUse` (R5.2).
 pub const REBIND_EVERY: Duration = Duration::from_secs(10);
+
+/// Connection limits shared by every added listener (review F1); loopback and CLI have none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Open connections across all added listeners; a socket accepted past it is closed.
+    pub conns: usize,
+    /// Open connections on one added address, under `conns`: a busy address leaves room for
+    /// the others (re-review F2).
+    pub per_addr: usize,
+    /// hyper `header_read_timeout`. hyper arms it whenever it waits for a request head, so it
+    /// also closes a keep-alive connection idle that long; a streaming response is exempt.
+    pub header_read: Duration,
+}
+
+/// What an added listener's connections share: the one permit pool and the head timeout.
+#[derive(Clone, Debug)]
+pub(crate) struct Capped {
+    pub(crate) permits: Arc<Semaphore>,
+    /// Each `serve_tcp` call (one address) gets its own pool of this size.
+    pub(crate) per_addr: usize,
+    pub(crate) header_read: Duration,
+}
+
+/// 64 connections in all, 48 on one address, 10 s to send a request head.
+pub const ADDED_LIMITS: Limits = Limits {
+    conns: 64,
+    per_addr: 48,
+    header_read: Duration::from_secs(10),
+};
 
 /// Pause after a failed `accept` (fd exhaustion) so the loop does not spin.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(50);
@@ -217,7 +246,7 @@ pub async fn serve_ui(l: TcpListener, router: Router<Conn>, app: Arc<App>) -> io
         peer: None,
         added: None,
     };
-    serve_tcp(l, info, None, move |info| {
+    serve_tcp(l, info, None, None, move |info| {
         router.clone().with_state(Conn {
             app: Arc::clone(&app),
             info,
@@ -238,19 +267,36 @@ pub async fn serve_cli(l: CliListener, router: Router<Conn>, app: Arc<App>) -> i
 }
 
 /// TCP accept loop; `shut` set to `true` closes every connection it accepted (an added
-/// address removed or gone, R1.2).
+/// address removed or gone, R1.2). `capped`: a socket accepted with no permit left, on this
+/// address or in the shared pool, is closed.
 pub(crate) async fn serve_tcp(
     l: TcpListener,
     info: ConnInfo,
     shut: Option<watch::Receiver<bool>>,
+    capped: Option<Capped>,
     make: impl Fn(ConnInfo) -> Router,
 ) -> io::Result<()> {
+    let mine = capped
+        .as_ref()
+        .map(|c| Arc::new(Semaphore::new(c.per_addr)));
     loop {
         let Ok((io, _)) = l.accept().await else {
             tokio::time::sleep(ACCEPT_BACKOFF).await;
             continue;
         };
-        spawn_conn(io, make(info), shut.clone());
+        let limit = match (&capped, &mine) {
+            (Some(c), Some(m)) => {
+                let permits = Arc::clone(m)
+                    .try_acquire_owned()
+                    .and_then(|a| Ok([a, Arc::clone(&c.permits).try_acquire_owned()?]));
+                match permits {
+                    Ok(p) => Some((p, c.header_read)),
+                    Err(_) => continue, // Full: `io` drops, the socket closes.
+                }
+            }
+            _ => None,
+        };
+        spawn_conn(io, make(info), shut.clone(), limit);
     }
 }
 
@@ -272,7 +318,7 @@ async fn serve_local(l: CliListener, make: impl Fn(ConnInfo) -> Router) -> io::R
             peer,
             added: None,
         };
-        spawn_conn(io, make(info), None);
+        spawn_conn(io, make(info), None, None);
     }
 }
 
@@ -288,12 +334,18 @@ async fn serve_local(l: CliListener, make: impl Fn(ConnInfo) -> Router) -> io::R
             peer: win::client_pid(&io),
             added: None,
         };
-        spawn_conn(io, make(info), None);
+        spawn_conn(io, make(info), None, None);
     }
 }
 
-fn spawn_conn<I>(io: I, router: Router, shut: Option<watch::Receiver<bool>>)
-where
+/// `limit`: the address and shared permits held while the connection lives, and its head
+/// timeout.
+fn spawn_conn<I>(
+    io: I,
+    router: Router,
+    shut: Option<watch::Receiver<bool>>,
+    limit: Option<([OwnedSemaphorePermit; 2], Duration)>,
+) where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let abort = Arc::new(tokio::sync::Notify::new());
@@ -303,8 +355,13 @@ where
         call(&router, req)
     });
     tokio::spawn(async move {
-        let conn =
-            hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(io), svc);
+        let mut b = hyper::server::conn::http1::Builder::new();
+        // Without a timer hyper drops its default head timeout; loopback and CLI keep that.
+        let _permit = limit.map(|(p, t)| {
+            b.timer(TokioTimer::new()).header_read_timeout(t);
+            p
+        });
+        let conn = b.serve_connection(TokioIo::new(io), svc);
         // A client that hangs up mid-request is not a daemon error. Abort drops the socket.
         tokio::select! {
             _ = conn => {}
@@ -846,7 +903,7 @@ mod tests {
             peer: None,
             added: None,
         };
-        tokio::spawn(serve_tcp(l, info, None, echo));
+        tokio::spawn(serve_tcp(l, info, None, None, echo));
         let io = tokio::net::TcpStream::connect(addr).await.unwrap();
         assert_eq!(get_body(io).await, "Ui None");
     }
@@ -864,7 +921,7 @@ mod tests {
             peer: None,
             added: Some("100.101.102.103".parse().unwrap()),
         };
-        tokio::spawn(serve_tcp(l, info, Some(rx), echo));
+        tokio::spawn(serve_tcp(l, info, Some(rx), None, echo));
         let mut io = tokio::net::TcpStream::connect(addr).await.unwrap();
         io.write_all(b"GET / HTTP/1.1\r\nhost: x\r\n\r\n")
             .await
