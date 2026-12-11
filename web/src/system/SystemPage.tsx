@@ -113,10 +113,12 @@ export function SystemPage() {
   };
   const copy = () => {
     if (!s) return;
-    navigator.clipboard.writeText(reportText(s, now) + footprintReport(s.footprint)).then(
-      () => toast("success", "Report copied."),
-      () => toast("error", "Couldn't copy the report."),
-    );
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(reportText(s, now) + footprintReport(s.footprint)))
+      .then(
+        () => toast("success", "Report copied."),
+        () => toast("error", "Couldn't copy the report."),
+      );
   };
   const retryBtn = (label: string, onClick: () => void) => (
     <Button size={size} disabled={!writable} onClick={onClick}>

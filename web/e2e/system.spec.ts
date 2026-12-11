@@ -19,7 +19,7 @@ import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
 const NOT_TAILSCALE =
-  "Not on Tailscale now. Allow unencrypted connections to use it on this network.";
+  "Not on Tailscale now. To use it on this network, remove it and add it again with unencrypted connections allowed.";
 
 const SYSTEM = "GET /api/system";
 
