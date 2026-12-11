@@ -502,7 +502,7 @@ export const listenView = (): ListenView => ({
   addrs: [],
   candidates: [
     { addr: "192.168.1.20", iface: "en0", tailscale: false },
-    { addr: "100.101.102.103", iface: "utun4", tailscale: true },
+    { addr: "100.101.102.103", iface: "utun4 Tailscale", tailscale: true },
   ],
   desk: true,
 });

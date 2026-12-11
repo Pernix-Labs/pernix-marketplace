@@ -45,11 +45,11 @@ test("add from the picker: Tailscale, no warning (R6.2, R6.3)", async ({ fake, p
   await expect(card(page)).toContainText("always on");
   await expect(addBtn(page)).toBeDisabled();
   await expect(card(page)).toContainText("Pick or type an address");
-  await choose(page, "utun4 — 100.101.102.103");
+  await choose(page, "utun4 Tailscale — 100.101.102.103");
   await expect(card(page)).not.toContainText(WARNING);
   await expect(card(page).getByText(ALLOW)).toHaveCount(0);
   await addBtn(page).click();
-  await expect(card(page)).toContainText("utun4 — 100.101.102.103:4417");
+  await expect(card(page)).toContainText("utun4 Tailscale — 100.101.102.103:4417");
   await expect(card(page)).not.toContainText("Unencrypted connections allowed");
   expect(posts(fake).map((m) => [m.method, m.body])).toEqual([
     ["POST", { addr: "100.101.102.103", allowUnencrypted: false }],
@@ -82,7 +82,7 @@ test.describe(() => {
   test("refusal shows inline next to the input (R6.4)", async ({ fake, page }) => {
     fake.onListen((m) => (m === "POST" ? listenRefusal("too-many") : undefined));
     await open(page, fake);
-    await choose(page, "utun4 — 100.101.102.103");
+    await choose(page, "utun4 Tailscale — 100.101.102.103");
     await addBtn(page).click();
     await expect(card(page).getByRole("alert")).toHaveText(LISTEN_REFUSALS["too-many"][1]);
   });
@@ -90,7 +90,7 @@ test.describe(() => {
 
 test("pair a device shows the link and QR (R6.6)", async ({ fake, page }) => {
   await open(page, fake);
-  await choose(page, "utun4 — 100.101.102.103");
+  await choose(page, "utun4 Tailscale — 100.101.102.103");
   await addBtn(page).click();
   await card(page).getByRole("button", { name: "Pair a device" }).click();
   await expect(card(page).locator(".px-code")).toHaveText(
@@ -115,7 +115,7 @@ test("read-only card when desk is false (R6.7)", async ({ fake, page }) => {
               {
                 addr: "100.101.102.103",
                 url: "http://100.101.102.103:4417",
-                iface: "utun4",
+                iface: "utun4 Tailscale",
                 tailscale: true,
                 allowUnencrypted: false,
                 state: "serving",
@@ -126,7 +126,7 @@ test("read-only card when desk is false (R6.7)", async ({ fake, page }) => {
       : undefined,
   );
   await open(page, fake);
-  await expect(card(page)).toContainText("utun4 — 100.101.102.103:4417");
+  await expect(card(page)).toContainText("utun4 Tailscale — 100.101.102.103:4417");
   await expect(card(page)).toContainText("Change network access from the computer running Pernix.");
   await expect(card(page).getByRole("button")).toHaveCount(0);
 });

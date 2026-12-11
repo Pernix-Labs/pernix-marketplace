@@ -543,7 +543,7 @@ test("Listening on: added addresses read-only with states, no controls (R7.2)", 
         {
           addr: "100.101.102.103",
           url: "http://100.101.102.103:4417",
-          iface: "utun4",
+          iface: "utun4 Tailscale",
           tailscale: true,
           allowUnencrypted: false,
           state: "serving",
@@ -561,7 +561,7 @@ test("Listening on: added addresses read-only with states, no controls (R7.2)", 
   });
   const list = card(page, "Listening on");
   await expect(list.locator("li")).toHaveText([
-    "100.101.102.103:4417utun4 · Tailscale · Serving",
+    "100.101.102.103:4417utun4 Tailscale · Serving",
     "192.168.1.20:4417en0 · Port in use, retrying",
   ]);
   await expect(list.getByRole("button")).toHaveCount(0);
