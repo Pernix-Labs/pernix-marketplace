@@ -77,6 +77,28 @@ test("custom LAN address: warning, Add disabled until ticked, absent state, remo
   expect(posts(fake).map((m) => m.method)).toEqual(["POST", "DELETE"]);
 });
 
+test("CGNAT candidate and a typed range address that is not a candidate warn (RL15)", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake);
+  await choose(page, "en5 — 100.100.1.2");
+  await expect(card(page)).toContainText(WARNING);
+  await expect(addBtn(page)).toBeDisabled();
+  await card(page).getByText(ALLOW).click();
+  await addBtn(page).click();
+  await expect(card(page)).toContainText("en5 — 100.100.1.2:4417");
+  await expect(card(page)).toContainText("Unencrypted connections allowed");
+  await custom(page, "100.101.102.104");
+  await expect(card(page)).toContainText(WARNING);
+  await expect(addBtn(page)).toBeDisabled();
+  await card(page).getByRole("textbox", { name: "Custom address" }).fill("100.101.102.103");
+  await expect(card(page)).not.toContainText(WARNING);
+  expect(posts(fake).map((m) => [m.method, m.body])).toEqual([
+    ["POST", { addr: "100.100.1.2", allowUnencrypted: true }],
+  ]);
+});
+
 test.describe(() => {
   test.use({ allowed: [/status of 409 /] });
   test("refusal shows inline next to the input (R6.4)", async ({ fake, page }) => {

@@ -142,6 +142,21 @@ describe("Network access card", () => {
     await button("Add")?.props.onClick();
     expect(H.sent).toEqual([{ addr: "192.168.1.20", allowUnencrypted: true }]);
   });
+  test("CGNAT candidate and a typed range address that is not a candidate warn (RL15)", async () => {
+    await select("100.100.1.2");
+    let r = reason();
+    expect(r.s).toContain(WARNING);
+    expect(r.disabled).toBe(true);
+    one(Checkbox).props.onChange(true);
+    expect(reason().disabled).toBe(false);
+    await select("custom");
+    await type("100.101.102.104");
+    r = reason();
+    expect(r.s).toContain(WARNING);
+    expect(r.disabled).toBe(true);
+    await type("100.101.102.103");
+    expect(html()).not.toContain(WARNING);
+  });
   test("changing the address resets the checkbox", async () => {
     await select("custom");
     await type("192.168.1.30");

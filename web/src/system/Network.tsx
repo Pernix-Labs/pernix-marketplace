@@ -9,7 +9,7 @@ import { CodeBlock } from "../ui/CodeBlock";
 import { Select } from "../ui/Select";
 import { TextField } from "../ui/TextField";
 import { toast } from "../ui/toasts";
-import { isTailscale, STATE_TEXT } from "./net";
+import { STATE_TEXT, tailscaleCandidate } from "./net";
 import { Qr } from "./Qr";
 
 export const WARNING =
@@ -54,7 +54,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const size = mobile ? "touch" : "md";
   const bsize = mobile ? "touch" : "sm";
   const addr = (pick === CUSTOM ? text : (pick ?? "")).trim();
-  const warn = addr !== "" && isTailscale(addr) !== true;
+  const warn = addr !== "" && !tailscaleCandidate(addr, view?.candidates ?? []);
   const allow = warn && ticked === addr;
   const reason = !addr ? NEED_ADDR : warn && !allow ? NEED_TICK : null;
 
