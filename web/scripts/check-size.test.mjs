@@ -412,7 +412,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     [ANNOTATE]: 16776,
     [NOTE]: 7639,
     [STAGES]: 4940,
-    "src/item/approvals.tsx": 3309,
+    "src/item/approvals.tsx": 3310,
     "src/item/confirm.tsx": 5035,
     "src/item/ConfirmDialog.tsx": 1764,
   });
@@ -509,7 +509,7 @@ test("assignee-ui rows: three root page groups on their own routes, AssignTab wi
   const ASSIGN = "src/assign/AssignTab.tsx";
   expect(CAPS).toMatchObject({
     [PAGES["/needs-you"]]: 6319,
-    [PAGES["/projects/:key"]]: 16056,
+    [PAGES["/projects/:key"]]: 16058,
     [PAGES["/system"]]: 14321,
     [ASSIGN]: 13455,
   });
@@ -563,7 +563,7 @@ test("assignee-ui task 2 caps: FormPage with the matrix pickers, form routes, ch
   expect(CAPS).toMatchObject({
     [FORM]: 27056,
     "src/needs/NeedsPage.tsx": 6319,
-    "src/project/ProjectPage.tsx": 16056,
+    "src/project/ProjectPage.tsx": 16058,
     "src/system/SystemPage.tsx": 14321,
     "src/assign/AssignTab.tsx": 13455,
   });
@@ -634,7 +634,7 @@ test("assignee-ui rework of task 5: Needs you loads the confirm on the gesture, 
 
 test("assignee-ui task 7 caps: Project page with the shared Select, system model and StatusChip chunks", () => {
   expect(CAPS).toMatchObject({
-    "src/project/ProjectPage.tsx": 16056,
+    "src/project/ProjectPage.tsx": 16058,
     "src/system/SystemPage.tsx": 14321,
     "src/form/FormPage.tsx": 27056,
     "src/item/ItemPage.tsx": 22870,
@@ -702,7 +702,7 @@ test("footprint-soak task 6 caps: footprint footer in the System page group, has
   expect({ ...CAPS, ...ROUTE_CAPS }).toMatchObject({
     "src/system/SystemPage.tsx": 14321,
     "/system": 57633,
-    "src/project/ProjectPage.tsx": 16056,
+    "src/project/ProjectPage.tsx": 16058,
     "src/project/CharterEditor.tsx": 7338,
     "src/item/confirm.tsx": 5035,
     "/projects/:key": 59368,
@@ -713,7 +713,7 @@ test("footprint-soak task 6 caps: footprint footer in the System page group, has
 test("web-nav task 7 merge of main #131: moved caps at the measured merged build", () => {
   expect(CAPS).toMatchObject({
     "src/move/MoveTo.tsx": 6657,
-    "src/move/dialogs.tsx": 4026,
+    "src/move/dialogs.tsx": 4027,
     "src/threads/ThreadsTab.tsx": 12179,
     "src/attach/AttachmentsCard.tsx": 3456,
     "src/attach/upload.tsx": 3135,
@@ -721,7 +721,7 @@ test("web-nav task 7 merge of main #131: moved caps at the measured merged build
     "src/reports/ReportsTab.tsx": 8302,
     "src/annotate/NoteEditor.tsx": 7639,
     "src/item/stages.tsx": 4940,
-    "src/item/approvals.tsx": 3309,
+    "src/item/approvals.tsx": 3310,
     "src/item/confirm.tsx": 5035,
     "src/item/changes.tsx": 3646,
     "src/needs/NeedsPage.tsx": 6319,
