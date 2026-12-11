@@ -19,6 +19,8 @@ pub trait Net: Send + Sync {
     /// Nonblocking listener for a configured address; `iface`: bound to that interface only, so
     /// a peer routing the address through another interface cannot reach it (review 3 F2).
     fn bind(&self, addr: SocketAddr, iface: Option<&str>) -> io::Result<std::net::TcpListener>;
+    /// Interface index of `name`, 0 = unknown; a change means the interface was recreated.
+    fn index(&self, name: &str) -> u32;
 }
 
 /// The OS: `getifaddrs` on unix, `GetAdaptersAddresses` on Windows.
@@ -38,6 +40,10 @@ impl Net for OsNet {
         l.set_nonblocking(true)?;
         Ok(l)
     }
+
+    fn index(&self, name: &str) -> u32 {
+        os::index(name)
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -54,6 +60,14 @@ mod os {
     use tokio::net::TcpSocket;
 
     use super::Iface;
+
+    pub(super) fn index(name: &str) -> u32 {
+        let Ok(c) = std::ffi::CString::new(name) else {
+            return 0;
+        };
+        // SAFETY: `c` is NUL-terminated.
+        unsafe { libc::if_nametoindex(c.as_ptr()) }
+    }
 
     /// Listener on `addr` that takes packets only from interface `name` (review 3 F2).
     pub(super) fn bind_iface(addr: SocketAddr, name: &str) -> io::Result<std::net::TcpListener> {
@@ -174,6 +188,11 @@ mod os {
         std::net::TcpListener::bind(addr)
     }
 
+    /// No interface bind on Windows, so no index to follow.
+    pub(super) fn index(_name: &str) -> u32 {
+        0
+    }
+
     pub(super) fn addrs(out: &mut Vec<Iface>) -> io::Result<()> {
         let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
         let mut len: u32 = 16 << 10;
@@ -263,6 +282,10 @@ mod os {
     ) -> io::Result<std::net::TcpListener> {
         Err(io::ErrorKind::Unsupported.into())
     }
+
+    pub(super) fn index(_name: &str) -> u32 {
+        0
+    }
 }
 
 /// Test net: scripted interfaces; `bind` binds `127.0.0.1:0` and records `ip -> local_addr`,
@@ -273,6 +296,7 @@ pub struct FakeNet {
     ifaces: Mutex<Vec<Iface>>,
     bound: Mutex<HashMap<IpAddr, Bound>>,
     fail: Mutex<HashMap<IpAddr, io::ErrorKind>>,
+    index: Mutex<HashMap<Box<str>, u32>>,
 }
 
 /// A fake bind: the real loopback address and the interface asked for.
@@ -286,6 +310,11 @@ impl FakeNet {
     /// Interfaces the next enumeration returns.
     pub fn set_ifaces(&self, v: Vec<Iface>) {
         *lock(&self.ifaces) = v;
+    }
+
+    /// Interface index `index` reports for `name` (default 0).
+    pub fn set_index(&self, name: &str, ix: u32) {
+        lock(&self.index).insert(name.into(), ix);
     }
 
     /// `Some(kind)`: binds of `ip` fail with `kind`; `None` clears.
@@ -322,6 +351,10 @@ impl Net for FakeNet {
         l.set_nonblocking(true)?;
         lock(&self.bound).insert(addr.ip(), (l.local_addr()?, iface.map(Into::into)));
         Ok(l)
+    }
+
+    fn index(&self, name: &str) -> u32 {
+        lock(&self.index).get(name).copied().unwrap_or(0)
     }
 }
 
