@@ -48,6 +48,7 @@ export type Mutation = {
   path: string;
   key: string | null;
   body: unknown;
+  /** Only on an added listener. */
   origin?: string;
 };
 
@@ -1026,7 +1027,8 @@ export async function startFake(opts: {
     const key = req.headers["idempotency-key"];
     const k = typeof key === "string" ? key : null;
     if (method !== "GET" && r !== "POST /api/render") {
-      mutations.push({ method, path: p, key: k, body: parsed, origin: req.headers.origin });
+      const origin = isAdded(req) ? { origin: req.headers.origin } : {};
+      mutations.push({ method, path: p, key: k, body: parsed, ...origin });
     }
     const reply = (x: CommandReply) =>
       x === "destroy" ? req.socket.destroy() : send(res, x.status, x.body);
