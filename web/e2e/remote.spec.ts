@@ -1,6 +1,7 @@
+import { request } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
-import { NEEDS, needsBoard } from "./fake/fixtures";
+import { itemFor, NEEDS, needsBoard, post, thread } from "./fake/fixtures";
 import { startFake } from "./fake/server";
 import { expect, test as shared } from "./test";
 
@@ -72,4 +73,52 @@ test("open link lands a remote session; main screens fit and work (R8.1, R8.2)",
   await expect(card).toContainText("Change network access from the computer running Pernix.");
   await expect(card.getByRole("button")).toHaveCount(0);
   await fits(page);
+});
+
+test("a thread reply over the added address sends the reply command from its own Origin (#140 review F3, F4)", async ({
+  fake,
+  page,
+}) => {
+  const id = "it_0000000001";
+  const th = "th_000000000a";
+  fake.setItem(
+    itemFor("in-progress", {
+      id,
+      threads: [thread({ id: th, posts: [post({ body: "Ship it?", needsReply: true })] })],
+    }),
+  );
+  await page.goto(`/open#t=${fake.issueToken()}`);
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await page.goto(`/items/${id}/threads?thread=${th}`);
+  const reply = page.getByLabel("Reply", { exact: true });
+  await reply.click();
+  await expect(page.locator(".px-ed")).toBeVisible();
+  await reply.fill("Yes, ship it.");
+  await page.getByRole("button", { name: "Reply", exact: true }).click();
+  const sent = () =>
+    fake.mutations().filter((m) => (m.body as { kind?: string } | null)?.kind === "reply");
+  await expect.poll(() => sent().length).toBe(1);
+  const [m] = sent();
+  expect(m.path).toBe(`/api/items/${id}/commands`);
+  expect(m.body).toMatchObject({ kind: "reply", thread: th, post: { body: "Yes, ship it." } });
+  expect(m.origin).toBe(fake.addedUrl(ADDR));
+
+  // Node, not the page: a browser cannot forge Origin, and the fake proxy takes no CONNECT.
+  const [c] = await page.context().cookies(fake.addedUrl(ADDR));
+  const write = (origin: string) =>
+    new Promise<number | undefined>((done, fail) => {
+      const r = request(`${fake.proxy}/api/items/${id}/commands`, {
+        method: "POST",
+        headers: {
+          host: new URL(fake.addedUrl(ADDR)).host,
+          origin,
+          cookie: `${c.name}=${c.value}`,
+          "idempotency-key": origin,
+        },
+      });
+      r.on("response", (x) => done(x.resume().statusCode)).on("error", fail);
+      r.end("{}");
+    });
+  expect(await write("http://127.0.0.1:4417")).toBe(403);
+  expect(await write(fake.addedUrl(ADDR))).toBe(200);
 });
