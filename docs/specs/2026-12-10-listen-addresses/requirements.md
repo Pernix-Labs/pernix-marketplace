@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-12-10T21:40:00Z
-updatedAt: 2026-12-11T11:20:30Z
-approvedAt: 2026-12-11T06:38:42Z
+updatedAt: 2026-12-11T13:32:50Z
+approvedAt: 2026-12-11T13:32:50Z
 ---
 
 # Requirements: Additional listen addresses for pernixd

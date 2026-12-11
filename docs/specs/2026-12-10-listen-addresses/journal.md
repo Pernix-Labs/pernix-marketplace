@@ -78,3 +78,28 @@ run: run_60f72859b444
 - 2026-12-11T09:20:26Z gate — ask gate_6996891b315a on task_2312f33aa95c (status completed): PR #137 verdict
 - 2026-12-11T09:23:45Z note — review fix 4148d573 on spec-listen-5 (SystemPage doubled Tailscale label; red-before system.spec desktop+mobile); push to #138 after #137 merges
 - 2026-12-11T09:40:05Z gate — PR #137 review-comments (foreman msg_9c3ef4cbea76): F1 conn cap + header/idle timeouts on added listeners; F2 tests remote cookie on loopback; F3 ruling Tailscale = range AND tailscale-named iface; F4 note Ndis in design DR2
+- 2026-12-11T09:40:27Z dispatch — PR137 rework ctx_b53b05350bfa in spec-listen-3 (F1-F3 code); docs revision (RL15, DR2 Ndis, DR4) on spec branch
+- 2026-12-11T09:43:01Z note — docs revision 6ced5a71 (RL15, R2.8, DR2 Ndis, DR4) pending-review; told PR137 rework: one shared cap of 64 across added listeners (16x64 > macOS fd 256)
+- 2026-12-11T09:43:19Z dispatch — PR138 RL15 web worker in spec-listen-5
+- 2026-12-11T09:49:07Z note — PR138 RL15 web ccb29bef (red-before vitest+e2e desktop/mobile); 5 lazy caps +1..+2 to measured
+- 2026-12-11T09:49:13Z note — PR138 RL15 web ccb29bef (red-before vitest+e2e desktop/mobile); 5 lazy caps +1..+2 to measured. Spec-branch merge of spec-listen-5 aborted (check-size.mjs cap conflict with coord 6); integration happens when coord 6 merges 5 before its PR
+- 2026-12-11T10:04:33Z note — PR137 rework done: F2 85a125c4, F3 3887f375, F1 4933b489+756c60d4 (shared Semaphore 64, TokioTimer header_read_timeout 10 s covers idle keep-alive); red-before for each; 2459 tests pass; UNVERIFIED Windows/Linux iface names on real OS
+- 2026-12-11T10:04:59Z dispatch — verify PR137 rework ctx_e47a368186fe; docs DR4 shared-cap correction
+- 2026-12-11T10:06:16Z note — docs b1859b93: DR4 shared cap, RL15 mechanics match PR137
+- 2026-12-11T10:21:16Z note — verify PR137 rework APPROVE; item 2 already fixed by b1859b93; R2.8 restart test worker dispatched
+- 2026-12-11T10:24:06Z note — PR137 pushed 6840fa56 (F1-F3 + R2.8 test), body updated; waiting CI
+- 2026-12-11T10:40:16Z note — PR137 embed (macos-15) cancelled: no hosted runner acquired (capacity); rerun 1/3 once run 48763255579 completes
+- 2026-12-11T11:10:09Z gate — ask gate_d53096021844 on task_2312f33aa95c (status completed): PR #137 verdict after rework + requirements/design re-approval
+- 2026-12-11T11:19:49Z gate — PR #137 review-comments round 2 (msg_acebd1f68105): F1 RL15 must hold at bind time (place()), new non-serving state, keep entry; F2 per-address sub-cap 48 under shared 64; docs re-approval waits
+- 2026-12-11T11:20:05Z dispatch — PR137 rework round 2 ctx_89c16254f9ac (F1 bind-time RL15 not-tailscale state, F2 sub-cap 48); docs round 2
+- 2026-12-11T11:21:31Z note — docs round 2 b1cc5906 (RL15 bind-time, R2.9, not-tailscale state, DR4 sub-cap 48); web not-tailscale text waits for PR137 generated ListenState.ts
+- 2026-12-11T11:39:48Z note — PR137 round 2 done 53c285b1 77109230 3f7e03fb (not-tailscale at bind, sub-cap 48; red-before); verify round 2 + PR138 not-tailscale web text dispatched
+- 2026-12-11T11:46:15Z note — PR138 not-tailscale web 3ad9bff2 (also R6.8 note keys on allowUnencrypted); found 6 red check-size.test pins from ccb29bef; pin fix worker
+- 2026-12-11T11:47:23Z note — PR138 cap pins fixed 0b4d3a8f; vitest 1563/1563, build ok
+- 2026-12-11T12:08:13Z note — verify PR137 round 2 REJECT: IP on utun4+en0 serves on en0 (find/any); missing positive hand-edited test; rework 3 dispatched
+- 2026-12-11T12:26:13Z note — PR137 rework 3 f61c27ca (tailscale() all-interfaces helper; red-before both orders); verify round 3 dispatched
+- 2026-12-11T12:42:19Z note — verify round 3 APPROVE; PR137 pushed f61c27ca, body updated; waiting CI
+- 2026-12-11T13:04:28Z note — PR137 run 48784847320 cargo ubuntu FAIL: crates/pernix-cli/tests/login.rs:441 machine_default_set_and_refused, 'repo login --machine' exit 18 unavailable (daemon request); PR diff touches no login code; passed in 2 prior runs of this PR; asking foreman to allow one rerun
+- 2026-12-11T13:04:51Z ruling — foreman msg_b6a3017077b5: foreman reruns CI itself (never workers/C); foreman re-reviews f61c27ca now; do not push unless asked
+- 2026-12-11T13:32:00Z gate — ask gate_f63eaeaca849 on task_2312f33aa95c (status completed): PR #137 verdict round 3 + docs re-approval
+- 2026-12-11T13:32:50Z gate — PR #137 merged ae45dadc; security review 3 PASS; requirements+design re-approved (foreman msg_898f0f4a7092). Rulings for coord 4 PR: F1 shared cap 48 across non-Tailscale addresses (16 of 64 reserved for Tailscale), F2 macOS IP_BOUND_IF to utun index (Linux SO_BINDTODEVICE if cheap), F3 10 s window accepted. Order: #138, coord 4, coord 6, docs PR
