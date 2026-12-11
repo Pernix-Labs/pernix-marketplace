@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use pernix_api::listen::Limits;
 use pernix_api::netif::{FakeNet, Iface};
 use pernix_engine::Clock as _;
 use serde_json::{Value, json};
@@ -46,7 +47,13 @@ fn all_ifaces() -> Vec<Iface> {
 
 /// Daemon with repo `r1`, agent terminal `a1`, a loopback session and a `FakeNet`.
 fn world(tag: &str) -> (Daemon, Arc<FakeNet>, String) {
+    world_with(tag, None)
+}
+
+/// `world` with added-listener limits.
+fn world_with(tag: &str, limits: Option<Limits>) -> (Daemon, Arc<FakeNet>, String) {
     let mut d = Daemon::new(tag);
+    d.listen_limits = limits;
     d.procs = Some(support::outside_peer());
     one_repo(&d, "alice", &[A]);
     let session = seed_session(&d);
@@ -697,4 +704,114 @@ async fn cgnat_on_other_interface_is_not_tailscale() {
     assert_eq!(e["iface"], "tailscale0 Tailscale");
     assert_eq!(e["tailscale"], true);
     assert_eq!(e["allowUnencrypted"], false);
+}
+
+/// A raw connection to `to` that sent one keep-alive `GET /healthz` and read its 200.
+async fn kept(to: SocketAddr, host: &str) -> tokio::net::TcpStream {
+    let mut s = tokio::net::TcpStream::connect(to).await.expect("connect");
+    let req = format!("GET /healthz HTTP/1.1\r\nhost: {host}\r\n\r\n");
+    s.write_all(req.as_bytes()).await.expect("write");
+    let mut buf = [0u8; 1024];
+    let n = tokio::time::timeout(Duration::from_secs(5), s.read(&mut buf))
+        .await
+        .expect("answer in time")
+        .expect("read");
+    let head = String::from_utf8_lossy(&buf[..n]);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    s
+}
+
+/// Review F1: one cap across every added listener; a socket past it is closed unanswered while
+/// loopback and the CLI socket keep answering; a freed slot serves again.
+#[tokio::test(flavor = "current_thread")]
+async fn added_listeners_share_one_connection_cap() {
+    let limits = Limits {
+        conns: 4,
+        header_read: Duration::from_secs(60),
+    };
+    let (d, net, session) = world_with("listen-cap", Some(limits));
+    let h = human(&d, &session);
+    ok(&add(&h, TS, false).await);
+    ok(&add(&h, LAN, true).await);
+    let (_phone, sid) = remote(&d, &net, &h, TS).await;
+    let (ts, lan) = (
+        net.bound(ip(TS)).expect("ts"),
+        net.bound(ip(LAN)).expect("lan"),
+    );
+    let (ts_host, lan_host) = (format!("{TS}:{}", port(&d)), format!("{LAN}:{}", port(&d)));
+    // The pairing client's connections are gone before the cap fills.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let cookie = format!("pernix_session_{}={sid}", port(&d));
+    let _sse = sse(ts, &ts_host, &cookie).await;
+    let mut held = vec![
+        kept(lan, &lan_host).await,
+        kept(lan, &lan_host).await,
+        kept(ts, &ts_host).await,
+    ];
+    for (to, host) in [(lan, &lan_host), (ts, &ts_host)] {
+        let mut s = tokio::net::TcpStream::connect(to).await.expect("connect");
+        let req = format!("GET /healthz HTTP/1.1\r\nhost: {host}\r\n\r\n");
+        let _ = s.write_all(req.as_bytes()).await;
+        assert!(
+            closes(&mut s, Duration::from_secs(2)).await,
+            "{host}: served past the cap"
+        );
+    }
+    assert_eq!(d.ui().get("/healthz").await.status, 200);
+    assert_eq!(d.cli().get("/healthz").await.status, 200);
+
+    drop(held.pop());
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        if at(&d, &net, TS).get("/healthz").await.status == 200 {
+            break;
+        }
+        assert!(Instant::now() < end, "slot not freed");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Review F1: on an added listener a socket that sends nothing, a partial request head, or
+/// idles after a keep-alive response is closed after `header_read`; an SSE stream and an idle
+/// loopback socket stay open.
+#[tokio::test(flavor = "current_thread")]
+async fn added_listener_closes_idle_and_slow_sockets() {
+    let limits = Limits {
+        conns: 64,
+        header_read: Duration::from_millis(300),
+    };
+    let (d, net, session) = world_with("listen-idle", Some(limits));
+    let h = human(&d, &session);
+    ok(&add(&h, TS, false).await);
+    let (_phone, sid) = remote(&d, &net, &h, TS).await;
+    let to = net.bound(ip(TS)).expect("bound");
+    let host = format!("{TS}:{}", port(&d));
+    let cookie = format!("pernix_session_{}={sid}", port(&d));
+    let mut stream = sse(to, &host, &cookie).await;
+    let mut loopback = tokio::net::TcpStream::connect(running(&d).ui_addr)
+        .await
+        .expect("loopback");
+
+    let mut silent = tokio::net::TcpStream::connect(to).await.expect("connect");
+    let mut partial = tokio::net::TcpStream::connect(to).await.expect("connect");
+    partial
+        .write_all(format!("GET /healthz HTTP/1.1\r\nhost: {host}\r\n").as_bytes())
+        .await
+        .expect("write");
+    let mut idle = kept(to, &host).await;
+    for (name, s) in [
+        ("silent", &mut silent),
+        ("partial", &mut partial),
+        ("keep-alive", &mut idle),
+    ] {
+        assert!(closes(s, Duration::from_secs(5)).await, "{name} left open");
+    }
+    assert!(
+        !closes(&mut stream, Duration::from_millis(1500)).await,
+        "SSE stream closed"
+    );
+    assert!(
+        !closes(&mut loopback, Duration::from_millis(100)).await,
+        "loopback idle socket closed"
+    );
 }

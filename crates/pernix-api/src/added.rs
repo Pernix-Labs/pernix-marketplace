@@ -12,7 +12,7 @@ use pernix_model::wire::{ListenAddr, ListenCandidate, ListenEntry, ListenState, 
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
-use crate::listen::{ConnInfo, Listener, serve_tcp};
+use crate::listen::{Capped, ConnInfo, Limits, Listener, serve_tcp};
 use crate::netif::{Iface, Net};
 use crate::routes::{App, Conn, with_core};
 
@@ -29,6 +29,8 @@ pub struct Listen {
     /// Entries as of the last pass, for `/api/system` and pairing.
     snap: Mutex<Vec<ListenEntry>>,
     passes: AtomicU64,
+    /// One permit pool for every added listener (review F1).
+    capped: Capped,
 }
 
 impl std::fmt::Debug for Listen {
@@ -97,7 +99,7 @@ fn state_of(e: &std::io::Error) -> ListenState {
 }
 
 impl Listen {
-    pub fn new(net: Arc<dyn Net>, every: Duration) -> Listen {
+    pub fn new(net: Arc<dyn Net>, every: Duration, limits: Limits) -> Listen {
         Listen {
             net,
             every,
@@ -106,6 +108,10 @@ impl Listen {
             inner: tokio::sync::Mutex::new(Inner::default()),
             snap: Mutex::new(Vec::new()),
             passes: AtomicU64::new(0),
+            capped: Capped {
+                permits: Arc::new(tokio::sync::Semaphore::new(limits.conns)),
+                header_read: limits.header_read,
+            },
         }
     }
 
@@ -213,7 +219,7 @@ impl Listen {
             .and_then(tokio::net::TcpListener::from_std);
         match bound {
             Ok(l) => {
-                s.run = Some(open(app, router, l, ip));
+                s.run = Some(open(app, router, l, ip, self.capped.clone()));
                 s.state = ListenState::Serving;
             }
             Err(e) => s.state = state_of(&e),
@@ -298,7 +304,13 @@ fn entry(s: &Slot, port: u16) -> ListenEntry {
 }
 
 /// Accept loop for one address; its connections carry `added: Some(ip)`.
-fn open(app: &Arc<App>, router: &Router<Conn>, l: tokio::net::TcpListener, ip: IpAddr) -> Run {
+fn open(
+    app: &Arc<App>,
+    router: &Router<Conn>,
+    l: tokio::net::TcpListener,
+    ip: IpAddr,
+    capped: Capped,
+) -> Run {
     let (shut, rx) = watch::channel(false);
     let info = ConnInfo {
         listener: Listener::Ui,
@@ -307,7 +319,7 @@ fn open(app: &Arc<App>, router: &Router<Conn>, l: tokio::net::TcpListener, ip: I
     };
     let (app, router) = (Arc::clone(app), router.clone());
     let accept = tokio::spawn(async move {
-        let _ = serve_tcp(l, info, Some(rx), move |info| {
+        let _ = serve_tcp(l, info, Some(rx), Some(capped), move |info| {
             router.clone().with_state(Conn {
                 app: Arc::clone(&app),
                 info,
