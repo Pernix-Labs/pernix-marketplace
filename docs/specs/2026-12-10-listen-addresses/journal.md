@@ -16,3 +16,7 @@ run: run_60f72859b444
 - 2026-12-11T06:46:41Z ruling — foreman msg_3e85bfc6cefd: design approve; QD1 O2 (qrcodegen crate), QD2 O1, QD3 O1; not-configured and revoke-all loopback-only accepted
 - 2026-12-11T06:46:56Z dispatch — design rev1 task_88341e4b1229 A ctx_5d64f9411266 term_80524c73-2da8-44a1-ad63-e2fb00a86e8a
 - 2026-12-11T06:47:58Z gate — design approve (foreman msg_3e85bfc6cefd, DR1-DR3)
+- 2026-12-11T06:48:19Z dispatch — dag task_651e26187a3c A ctx_3d734afa3eaa term_0704fb11-38ec-49dc-98d7-eb2b17ccf456
+- 2026-12-11T06:50:57Z dispatch — dag rev1 task_87d14e420dd5 A ctx_d23ddc6aab3f (objections: one PR per coord with Isolation worktree per web-nav TR3, check-size.mjs in coords 1 and 6, standalone acceptance)
+- 2026-12-11T06:51:44Z gate — ask gate_60d323951c9d on task_651e26187a3c (status completed): tasks gate
+- 2026-12-11T06:52:11Z gate — tasks approve (foreman msg_d2ab9a414f65: Q-D1 O1; 3 and 5 build in parallel, foreman merges 3 before 5, open 5 PR when ready, verdict held until 3 merged)
