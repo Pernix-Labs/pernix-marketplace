@@ -1,6 +1,7 @@
 //! The axum `Router` (design "Routes") and the `Gate` / `Who` / `Idem` extractors.
 
 use std::borrow::Cow;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
@@ -12,7 +13,7 @@ use axum::extract::rejection::{BytesRejection, QueryRejection};
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, RawQuery, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
+use axum::http::{Extensions, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use bytes::Bytes;
@@ -23,9 +24,9 @@ use pernix_engine::verify::{Claim, NotVerified, Pane, pane_state, rows_fresh, ve
 use pernix_engine::{Clock, Core, CoreError, Entropy};
 use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_model_name};
 use pernix_model::wire::{
-    self, AuthReason, BoardQuery, EventsQuery, LoginRequest, LoginsRequest, MarkRead,
-    PushPolicyRequest, RenderRequest, RepoRequest, SessionExchange, StartsAtLogin, UiState,
-    VerifyReason,
+    self, AuthReason, BoardQuery, EventsQuery, ListenRefusal, LoginRequest, LoginsRequest,
+    MarkRead, PushPolicyRequest, RenderRequest, RepoRequest, SessionExchange, StartsAtLogin,
+    UiState, VerifyReason,
 };
 use pernix_model::{
     Action, Actor, AttachmentId, Channel, Command, CommandKind, CreateItem, Handle, IdemKey,
@@ -34,8 +35,9 @@ use pernix_model::{
 use serde::de::DeserializeOwned;
 use tokio::sync::{Notify, mpsc};
 
-use crate::auth::{CliToken, OPEN_TTL_MS, OpenTokens, Sessions, cookie_name};
-use crate::auth::{host_ok, origin_ok};
+use crate::added::Listen;
+use crate::auth::{CliToken, OPEN_TTL_MS, OpenTokens, SessionKind, Sessions, cookie_name};
+use crate::auth::{host_is, host_ok, origin_is, origin_ok};
 use crate::errors::ApiError;
 use crate::listen::{ConnInfo, Listener};
 use crate::markdown::{Cache, Mode};
@@ -94,6 +96,8 @@ pub struct App {
     pub stop: Notify,
     /// `terminal.focus` writer (p110 C3); one focus at a time, a click meanwhile is 503.
     pub focus: Arc<Mutex<pernix_engine::pernix_orca::Focus>>,
+    /// Added listeners (listen-addresses C5).
+    pub listen: Arc<Listen>,
 }
 
 /// Open-token issuer shared by the mint route and `Running::issue_open_token`.
@@ -111,8 +115,14 @@ impl std::fmt::Debug for Minter {
 }
 
 impl Minter {
+    /// A loopback open token (`pernix open`).
     pub fn issue(&self) -> Box<str> {
-        lock(&self.tokens).issue(self.clock.mono_ms(), &*self.entropy)
+        self.issue_at(None)
+    }
+
+    /// An open token that redeems only on listener `at` (DD6).
+    pub fn issue_at(&self, at: Option<IpAddr>) -> Box<str> {
+        lock(&self.tokens).issue(self.clock.mono_ms(), &*self.entropy, at)
     }
 }
 
@@ -216,6 +226,10 @@ pub const ROUTES: &[RouteSpec] = &[
     r("GET", "/api/project/history", On::Both),
     r("POST", "/api/project/commands", On::Both),
     r("POST", "/api/project/migrate", On::Cli),
+    r("GET", "/api/settings/listen", On::Both),
+    r("POST", "/api/settings/listen", On::Both),
+    r("DELETE", "/api/settings/listen", On::Both),
+    r("POST", "/api/settings/listen/pair", On::Both),
     // Last: the listener test walks the table in order and this stops the daemon.
     r("POST", "/api/daemon/stop", On::Cli),
 ];
@@ -277,6 +291,11 @@ pub fn router() -> Router<Conn> {
         .route("/api/project/history", get(crate::project::history))
         .route("/api/project/commands", post(crate::project::commands))
         .route("/api/project/migrate", post(crate::project::migrate))
+        .route(
+            "/api/settings/listen",
+            get(listen_view).post(listen_add).delete(listen_remove),
+        )
+        .route("/api/settings/listen/pair", post(listen_pair))
         .fallback(fallback)
         // Refuse past the cap from `Content-Length` instead of buffering axum's 2 MiB default
         // (R5.11); `uploads` reads a raw `Body`, which this does not limit.
@@ -309,11 +328,21 @@ fn gate_check(parts: &Parts, c: &Conn) -> Result<(), ApiError> {
         return Ok(());
     }
     let h = |n| parts.headers.get(n).map(HeaderValue::as_bytes);
-    if !host_ok(h(HOST), c.app.ui_port) {
+    let port = c.app.ui_port;
+    // An added listener accepts only its own address (RL8); loopback keeps `host_ok` (R3.1).
+    let host = match c.info.added {
+        None => host_ok(h(HOST), port),
+        Some(ip) => host_is(h(HOST), ip, port),
+    };
+    if !host {
         return Err(ApiError::Misdirected);
     }
     let safe = matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS);
-    if !safe && !origin_ok(h(ORIGIN), c.app.ui_port) {
+    let origin = || match c.info.added {
+        None => origin_ok(h(ORIGIN), port),
+        Some(ip) => origin_is(h(ORIGIN), ip, port),
+    };
+    if !safe && !origin() {
         return Err(ApiError::Auth(AuthReason::BadOrigin));
     }
     Ok(())
@@ -367,14 +396,15 @@ impl FromRequestParts<Conn> for Who {
             Listener::Ui => {
                 let id = session_cookie(&parts.headers, app.ui_port)
                     .ok_or(ApiError::Auth(AuthReason::NoSession))?;
-                if lock(&app.sessions).check(id, app.clock.now()) {
-                    Ok(Who {
-                        actor: Actor::Human,
-                        channel: Channel::Ui,
-                    })
-                } else {
-                    Err(ApiError::Auth(AuthReason::NoSession))
-                }
+                let kind = lock(&app.sessions)
+                    .check(id, app.clock.now())
+                    .ok_or(ApiError::Auth(AuthReason::NoSession))?;
+                // For `Desk` and `desk()` (RL13).
+                parts.extensions.insert(kind);
+                Ok(Who {
+                    actor: Actor::Human,
+                    channel: Channel::Ui,
+                })
             }
             Listener::Cli => {
                 cli_token(parts, app)?;
@@ -408,6 +438,31 @@ impl FromRequestParts<Conn> for Who {
             }
         }
     }
+}
+
+/// Exposure-changing routes (RL13): refused `loopback-only` on an added listener or for a
+/// `Remote` session. Order: gate, session, loopback-only; the handler then checks human-only.
+pub struct Desk(pub Who);
+
+impl FromRequestParts<Conn> for Desk {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &Conn) -> Result<Desk, ApiError> {
+        let who = Who::from_request_parts(parts, state).await?;
+        if !desk(&parts.extensions, state) {
+            return Err(listen_refused(ListenRefusal::LoopbackOnly));
+        }
+        Ok(Desk(who))
+    }
+}
+
+/// The request may change exposure: not an added listener, not a `Remote` session. Run after `Who`.
+fn desk(ext: &Extensions, c: &Conn) -> bool {
+    c.info.added.is_none() && ext.get::<SessionKind>() != Some(&SessionKind::Remote)
+}
+
+fn listen_refused(code: ListenRefusal) -> ApiError {
+    ApiError::Core(CoreError::Rule(RuleError::Listen { code }))
 }
 
 fn cli_token(parts: &Parts, app: &App) -> Result<(), ApiError> {
@@ -868,11 +923,18 @@ async fn session_exchange(
     let req: SessionExchange =
         parse(body, JSON_MAX).map_err(|_| ApiError::Auth(AuthReason::LinkInvalid))?;
     let app = &c.app;
-    if !lock(&app.open.tokens).redeem(&req.token, app.clock.mono_ms()) {
+    // A token redeems only on the listener it was minted for (DD6).
+    let at = c.info.added;
+    if !lock(&app.open.tokens).redeem(&req.token, app.clock.mono_ms(), at) {
         return Err(invalid);
     }
+    let kind = if at.is_some() {
+        SessionKind::Remote
+    } else {
+        SessionKind::Loopback
+    };
     let id = lock(&app.sessions)
-        .create(app.clock.now(), &*app.entropy)
+        .create(app.clock.now(), &*app.entropy, kind)
         .map_err(|_| ApiError::Unavailable("sessions"))?;
     let cookie = format!(
         "{}={id}; HttpOnly; SameSite=Strict; Path=/",
@@ -886,12 +948,15 @@ async fn session_exchange(
     Ok(r)
 }
 
-/// CLI only, revokes all (R5.8).
+/// CLI only, revokes all (R5.8); on an added listener `loopback-only` first (DD9, R4.7).
 async fn session_revoke(
     _g: Gate,
     State(c): State<Conn>,
     who: Result<Who, ApiError>,
 ) -> Result<Response, ApiError> {
+    if c.info.added.is_some() {
+        return Err(listen_refused(ListenRefusal::LoopbackOnly));
+    }
     only(&c, Listener::Cli)?;
     who?.human_only(Action::RevokeSession)?;
     let n = lock(&c.app.sessions)
@@ -1332,7 +1397,11 @@ async fn events(
         .unwrap_or_default()
         .to_owned();
     let app = Arc::clone(&c.app);
-    let alive = move || lock(&app.sessions).check(&cookie, app.clock.now());
+    let alive = move || {
+        lock(&app.sessions)
+            .check(&cookie, app.clock.now())
+            .is_some()
+    };
     let mut r = sse::body(replay, rx, Watch::new(&c.app), alive).into_response();
     r.headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
@@ -1380,7 +1449,7 @@ async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, 
                 .map(|(at, bytes)| wire::JournalDamage { at, bytes }),
             web: Some(app.web.state()),
             host: app.host.as_deref(),
-            listen: Vec::new(),
+            listen: app.listen.view(),
         };
         let view = *lock(&app.orca.meter);
         let footprint = footprint(&view, core, app.clock.mono_ms());
@@ -1467,6 +1536,110 @@ async fn set_auto_merge_default(
     // MergePermission flags follow the new default: wake the loop as `limit::put` does.
     c.app.wake.notify_one();
     r
+}
+
+/// `ListenView` (listen-addresses C9): the loopback row, entries, candidates, `desk`.
+fn listen_reply(
+    c: &Conn,
+    addrs: Vec<wire::ListenEntry>,
+    have: &[wire::ListenAddr],
+    desk: bool,
+) -> Response {
+    to_json(&wire::ListenView {
+        port: c.app.ui_port,
+        loopback: c.app.ui_addr.clone(),
+        addrs,
+        candidates: c.app.listen.candidates(have),
+        desk,
+    })
+}
+
+async fn stored_listen(app: &Arc<App>) -> Result<Vec<wire::ListenAddr>, ApiError> {
+    with_core(app, |core, _| Ok(core.listen_addrs().to_vec())).await
+}
+
+/// Any session reads the list; `desk` says whether this request may change it (R6.7).
+async fn listen_view(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    ext: Extensions,
+) -> Result<Response, ApiError> {
+    let have = stored_listen(&c.app).await?;
+    Ok(listen_reply(&c, c.app.listen.view(), &have, desk(&ext, &c)))
+}
+
+/// Adds an address: saved first (R1.10), then bound within one pass (R1.1, R1.7).
+async fn listen_add(
+    _g: Gate,
+    State(c): State<Conn>,
+    Desk(who): Desk,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    who.human_only(Action::SetListenAddrs)?;
+    let req: wire::AddListenAddr = parse(body, JSON_MAX)?;
+    let on_tailscale = c.app.listen.on_tailscale(&req.addr);
+    with_core(&c.app, move |core, _| {
+        core.add_listen_addr(&req, on_tailscale, &who.actor, who.channel)?;
+        Ok(())
+    })
+    .await?;
+    let addrs = c.app.listen.sync(&c.app).await;
+    let have = stored_listen(&c.app).await?;
+    Ok(listen_reply(&c, addrs, &have, true))
+}
+
+#[derive(serde::Deserialize)]
+struct AddrQuery {
+    addr: String,
+}
+
+/// Removes an address: saved first, then its listener and connections close (R1.2).
+async fn listen_remove(
+    _g: Gate,
+    State(c): State<Conn>,
+    Desk(who): Desk,
+    q: Result<Query<AddrQuery>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    who.human_only(Action::SetListenAddrs)?;
+    let Query(q) = q.map_err(|_| ApiError::BadRequest("addr"))?;
+    with_core(&c.app, move |core, _| {
+        core.remove_listen_addr(&q.addr, &who.actor, who.channel)?;
+        Ok(())
+    })
+    .await?;
+    let addrs = c.app.listen.sync(&c.app).await;
+    let have = stored_listen(&c.app).await?;
+    Ok(listen_reply(&c, addrs, &have, true))
+}
+
+/// Pairing link for a serving address (RL12): an open token bound to it, the URL and its QR.
+async fn listen_pair(
+    _g: Gate,
+    State(c): State<Conn>,
+    Desk(who): Desk,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    who.human_only(Action::MintSession)?;
+    let req: wire::PairRequest = parse(body, JSON_MAX)?;
+    let ip: IpAddr = req
+        .addr
+        .parse()
+        .map_err(|_| listen_refused(ListenRefusal::InvalidAddress))?;
+    let app = &c.app;
+    if !app.listen.serving(ip) {
+        return Err(listen_refused(ListenRefusal::NotServing));
+    }
+    let token = app.open.issue_at(Some(ip));
+    // `SocketAddr` display brackets IPv6.
+    let url = format!("http://{}/open#t={token}", SocketAddr::new(ip, app.ui_port));
+    let qr = crate::qr::encode(&url).unwrap_or_default();
+    let ttl = i64::try_from(OPEN_TTL_MS).unwrap_or(i64::MAX);
+    Ok(to_json(&wire::PairLink {
+        url: url.into(),
+        expires_at: Millis(app.clock.now().0.saturating_add(ttl)),
+        qr,
+    }))
 }
 
 /// The Auto Approve default (auto-approve-default C5): any actor reads it.
@@ -1662,7 +1835,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 43);
+        assert_eq!(ROUTES.len(), 47);
     }
 
     #[test]

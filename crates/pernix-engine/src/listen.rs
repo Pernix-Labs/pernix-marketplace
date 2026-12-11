@@ -18,6 +18,15 @@ pub fn is_tailscale(ip: IpAddr) -> bool {
     }
 }
 
+/// An interface name Tailscale uses: macOS `utun*`, Linux `tailscale*`, the Windows adapter
+/// `Tailscale` (RL14 ruling: the range alone is also ISP and hotspot CGNAT).
+pub fn tailscale_iface(name: &str) -> bool {
+    name.starts_with("utun")
+        || name
+            .get(..9)
+            .is_some_and(|p| p.eq_ignore_ascii_case("tailscale"))
+}
+
 /// Why `ip` can never be a listen address: loopback is `already-on`; unspecified, multicast,
 /// broadcast, IPv6 link-local and v4-mapped or v4-compatible IPv6 are `address-not-allowed`.
 pub fn refused(ip: IpAddr) -> Option<ListenRefusal> {
@@ -34,10 +43,13 @@ pub fn refused(ip: IpAddr) -> Option<ListenRefusal> {
     bad.then_some(ListenRefusal::AddressNotAllowed)
 }
 
-/// Validates an add, in the design's order. Stored `allow_unencrypted` is `allow && !tailscale`.
+/// Validates an add, in the design's order. `on_tailscale`: a Tailscale-named interface holds
+/// the address now (`tailscale_iface`); only then is a Tailscale-range address exempt from the
+/// permission. Stored `allow_unencrypted` is `allow && !tailscale`.
 pub fn check_add(
     text: &str,
     allow_unencrypted: bool,
+    on_tailscale: bool,
     have: &[ListenAddr],
 ) -> Result<ListenAddr, ListenRefusal> {
     if text.eq_ignore_ascii_case("localhost") {
@@ -53,7 +65,7 @@ pub fn check_add(
     if have.len() >= MAX {
         return Err(ListenRefusal::TooMany);
     }
-    let tailscale = is_tailscale(addr);
+    let tailscale = on_tailscale && is_tailscale(addr);
     if !tailscale && !allow_unencrypted {
         return Err(ListenRefusal::UnencryptedNotAllowed);
     }
@@ -169,11 +181,11 @@ mod tests {
                 Ok(at("fd7a:115c:a1e0::9", false)),
             ),
         ] {
-            assert_eq!(check_add(text, allow, have), want, "{text:?} {allow}");
+            assert_eq!(check_add(text, allow, true, have), want, "{text:?} {allow}");
         }
         let v6 = [at("fd7a:115c:a1e0::1", false)];
         assert_eq!(
-            check_add("fd7a:115c:a1e0:0:0:0:0:1", false, &v6),
+            check_add("fd7a:115c:a1e0:0:0:0:0:1", false, true, &v6),
             Err(R::Duplicate)
         );
     }
@@ -184,16 +196,61 @@ mod tests {
             .map(|i| at(&format!("100.64.0.{i}"), false))
             .collect();
         // The 17th is too-many; a duplicate is refused before it, unencrypted after it.
-        assert_eq!(check_add("100.64.0.17", false, &full), Err(R::TooMany));
-        assert_eq!(check_add("100.64.0.1", false, &full), Err(R::Duplicate));
-        assert_eq!(check_add("192.168.1.20", false, &full), Err(R::TooMany));
         assert_eq!(
-            check_add("0.0.0.0", false, &full),
+            check_add("100.64.0.17", false, true, &full),
+            Err(R::TooMany)
+        );
+        assert_eq!(
+            check_add("100.64.0.1", false, true, &full),
+            Err(R::Duplicate)
+        );
+        assert_eq!(
+            check_add("192.168.1.20", false, true, &full),
+            Err(R::TooMany)
+        );
+        assert_eq!(
+            check_add("0.0.0.0", false, true, &full),
             Err(R::AddressNotAllowed)
         );
-        assert_eq!(check_add("localhost", false, &full), Err(R::AlreadyOn));
-        assert_eq!(check_add("nope", false, &full), Err(R::InvalidAddress));
-        assert!(check_add("100.64.0.17", false, &full[..15]).is_ok());
+        assert_eq!(
+            check_add("localhost", false, true, &full),
+            Err(R::AlreadyOn)
+        );
+        assert_eq!(
+            check_add("nope", false, true, &full),
+            Err(R::InvalidAddress)
+        );
+        assert!(check_add("100.64.0.17", false, true, &full[..15]).is_ok());
+    }
+
+    #[test]
+    fn tailscale_iface_names() {
+        for (name, want) in [
+            ("utun4", true),
+            ("tailscale0", true),
+            ("Tailscale", true),
+            ("en0", false),
+            ("wg0", false),
+            ("eth0", false),
+            ("", false),
+        ] {
+            assert_eq!(tailscale_iface(name), want, "{name}");
+        }
+    }
+
+    /// A Tailscale-range address off a Tailscale interface (CGNAT on `en0`, or held by none)
+    /// needs the permission and stores it.
+    #[test]
+    fn tailscale_range_off_tailscale_iface_needs_permission() {
+        for text in ["100.101.102.103", "fd7a:115c:a1e0::1"] {
+            assert_eq!(
+                check_add(text, false, false, &[]),
+                Err(R::UnencryptedNotAllowed),
+                "{text}"
+            );
+            assert_eq!(check_add(text, true, false, &[]), Ok(at(text, true)));
+            assert_eq!(check_add(text, true, true, &[]), Ok(at(text, false)));
+        }
     }
 
     #[test]

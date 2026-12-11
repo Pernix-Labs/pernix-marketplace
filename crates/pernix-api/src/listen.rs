@@ -3,7 +3,7 @@
 use std::convert::Infallible;
 use std::fmt;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,15 +12,45 @@ use axum::Router;
 use axum::extract::Request;
 use axum::response::Response;
 use hyper::body::Incoming;
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use pernix_engine::DataDir;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 use crate::routes::{App, Conn};
 
 /// UI rebind period on `AddrInUse` (R5.2).
 pub const REBIND_EVERY: Duration = Duration::from_secs(10);
+
+/// Connection limits shared by every added listener (review F1); loopback and CLI have none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Open connections across all added listeners; a socket accepted past it is closed.
+    pub conns: usize,
+    /// Open connections on one added address, under `conns`: a busy address leaves room for
+    /// the others (re-review F2).
+    pub per_addr: usize,
+    /// hyper `header_read_timeout`. hyper arms it whenever it waits for a request head, so it
+    /// also closes a keep-alive connection idle that long; a streaming response is exempt.
+    pub header_read: Duration,
+}
+
+/// What an added listener's connections share: the one permit pool and the head timeout.
+#[derive(Clone, Debug)]
+pub(crate) struct Capped {
+    pub(crate) permits: Arc<Semaphore>,
+    /// Each `serve_tcp` call (one address) gets its own pool of this size.
+    pub(crate) per_addr: usize,
+    pub(crate) header_read: Duration,
+}
+
+/// 64 connections in all, 48 on one address, 10 s to send a request head.
+pub const ADDED_LIMITS: Limits = Limits {
+    conns: 64,
+    per_addr: 48,
+    header_read: Duration::from_secs(10),
+};
 
 /// Pause after a failed `accept` (fd exhaustion) so the loop does not spin.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(50);
@@ -41,6 +71,9 @@ pub struct ConnInfo {
     pub listener: Listener,
     /// CLI peer pid; `None` = unknown (refused for claim-less requests).
     pub peer: Option<u32>,
+    /// The configured address of an added listener (listen-addresses DD2); `None` = loopback
+    /// or CLI.
+    pub added: Option<IpAddr>,
 }
 
 /// The CLI socket path does not fit `sockaddr_un.sun_path`; `bind_cli` returns it inside
@@ -208,7 +241,12 @@ async fn rebind_every(addr: SocketAddr, every: Duration) -> io::Result<TcpListen
 
 /// Accept loop: one hyper `http1` connection per stream, router state `Conn` per connection.
 pub async fn serve_ui(l: TcpListener, router: Router<Conn>, app: Arc<App>) -> io::Result<()> {
-    serve_tcp(l, move |info| {
+    let info = ConnInfo {
+        listener: Listener::Ui,
+        peer: None,
+        added: None,
+    };
+    serve_tcp(l, info, None, None, move |info| {
         router.clone().with_state(Conn {
             app: Arc::clone(&app),
             info,
@@ -228,17 +266,37 @@ pub async fn serve_cli(l: CliListener, router: Router<Conn>, app: Arc<App>) -> i
     .await
 }
 
-async fn serve_tcp(l: TcpListener, make: impl Fn(ConnInfo) -> Router) -> io::Result<()> {
+/// TCP accept loop; `shut` set to `true` closes every connection it accepted (an added
+/// address removed or gone, R1.2). `capped`: a socket accepted with no permit left, on this
+/// address or in the shared pool, is closed.
+pub(crate) async fn serve_tcp(
+    l: TcpListener,
+    info: ConnInfo,
+    shut: Option<watch::Receiver<bool>>,
+    capped: Option<Capped>,
+    make: impl Fn(ConnInfo) -> Router,
+) -> io::Result<()> {
+    let mine = capped
+        .as_ref()
+        .map(|c| Arc::new(Semaphore::new(c.per_addr)));
     loop {
         let Ok((io, _)) = l.accept().await else {
             tokio::time::sleep(ACCEPT_BACKOFF).await;
             continue;
         };
-        let info = ConnInfo {
-            listener: Listener::Ui,
-            peer: None,
+        let limit = match (&capped, &mine) {
+            (Some(c), Some(m)) => {
+                let permits = Arc::clone(m)
+                    .try_acquire_owned()
+                    .and_then(|a| Ok([a, Arc::clone(&c.permits).try_acquire_owned()?]));
+                match permits {
+                    Ok(p) => Some((p, c.header_read)),
+                    Err(_) => continue, // Full: `io` drops, the socket closes.
+                }
+            }
+            _ => None,
         };
-        spawn_conn(io, make(info));
+        spawn_conn(io, make(info), shut.clone(), limit);
     }
 }
 
@@ -258,8 +316,9 @@ async fn serve_local(l: CliListener, make: impl Fn(ConnInfo) -> Router) -> io::R
         let info = ConnInfo {
             listener: Listener::Cli,
             peer,
+            added: None,
         };
-        spawn_conn(io, make(info));
+        spawn_conn(io, make(info), None, None);
     }
 }
 
@@ -273,13 +332,20 @@ async fn serve_local(l: CliListener, make: impl Fn(ConnInfo) -> Router) -> io::R
         let info = ConnInfo {
             listener: Listener::Cli,
             peer: win::client_pid(&io),
+            added: None,
         };
-        spawn_conn(io, make(info));
+        spawn_conn(io, make(info), None, None);
     }
 }
 
-fn spawn_conn<I>(io: I, router: Router)
-where
+/// `limit`: the address and shared permits held while the connection lives, and its head
+/// timeout.
+fn spawn_conn<I>(
+    io: I,
+    router: Router,
+    shut: Option<watch::Receiver<bool>>,
+    limit: Option<([OwnedSemaphorePermit; 2], Duration)>,
+) where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let abort = Arc::new(tokio::sync::Notify::new());
@@ -289,14 +355,30 @@ where
         call(&router, req)
     });
     tokio::spawn(async move {
-        let conn =
-            hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(io), svc);
+        let mut b = hyper::server::conn::http1::Builder::new();
+        // Without a timer hyper drops its default head timeout; loopback and CLI keep that.
+        let _permit = limit.map(|(p, t)| {
+            b.timer(TokioTimer::new()).header_read_timeout(t);
+            p
+        });
+        let conn = b.serve_connection(TokioIo::new(io), svc);
         // A client that hangs up mid-request is not a daemon error. Abort drops the socket.
         tokio::select! {
             _ = conn => {}
             () = abort.notified() => {}
+            () = closed(shut) => {}
         }
     });
+}
+
+/// Resolves when `shut` turns `true` or its sender is gone; never for `None`.
+async fn closed(shut: Option<watch::Receiver<bool>>) {
+    match shut {
+        Some(mut rx) => {
+            let _ = rx.wait_for(|s| *s).await;
+        }
+        None => std::future::pending().await,
+    }
 }
 
 /// `Router` is always ready; the bound brings `tower::Service::call` into scope.
@@ -816,9 +898,40 @@ mod tests {
     async fn ui_serves_with_conn_info() {
         let l = bind_ui("127.0.0.1:0".parse().unwrap()).unwrap();
         let addr = l.local_addr().unwrap();
-        tokio::spawn(serve_tcp(l, echo));
+        let info = ConnInfo {
+            listener: Listener::Ui,
+            peer: None,
+            added: None,
+        };
+        tokio::spawn(serve_tcp(l, info, None, None, echo));
         let io = tokio::net::TcpStream::connect(addr).await.unwrap();
         assert_eq!(get_body(io).await, "Ui None");
+    }
+
+    /// R1.2: `shut` closes a connection the loop accepted, mid-keepalive.
+    #[tokio::test]
+    async fn shut_closes_open_connections() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let l = bind_ui("127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = l.local_addr().unwrap();
+        let (tx, rx) = watch::channel(false);
+        let info = ConnInfo {
+            listener: Listener::Ui,
+            peer: None,
+            added: Some("100.101.102.103".parse().unwrap()),
+        };
+        tokio::spawn(serve_tcp(l, info, Some(rx), None, echo));
+        let mut io = tokio::net::TcpStream::connect(addr).await.unwrap();
+        io.write_all(b"GET / HTTP/1.1\r\nhost: x\r\n\r\n")
+            .await
+            .unwrap();
+        let mut buf = [0u8; 512];
+        let n = io.read(&mut buf).await.unwrap();
+        assert!(String::from_utf8_lossy(&buf[..n]).ends_with("Ui None"));
+        tx.send_replace(true);
+        let end = tokio::time::timeout(Duration::from_secs(2), io.read(&mut buf)).await;
+        assert!(matches!(end, Ok(Ok(0) | Err(_))), "{end:?}");
     }
 
     #[tokio::test]
