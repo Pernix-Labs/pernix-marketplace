@@ -113,11 +113,14 @@ fn parse(b: &[u8]) -> Option<Settings> {
         };
         let mut out = Vec::new();
         for e in entries {
-            // Each entry passes the add check against the ones kept before it (R2.5).
+            // Each entry passes the add check against the ones kept before it (R2.5). The stored
+            // permission is the rule: without it, range-only (an absent Tailscale address
+            // survives restarts, RL4); with it, kept as stored.
             let ok = serde_json::from_value::<ListenAddr>(e.clone())
                 .ok()
                 .and_then(|a| {
-                    listen::check_add(&a.addr.to_string(), a.allow_unencrypted, &out).ok()
+                    let (text, allow) = (a.addr.to_string(), a.allow_unencrypted);
+                    listen::check_add(&text, allow, !allow, &out).ok()
                 });
             match ok {
                 Some(a) => out.push(a),

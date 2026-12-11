@@ -1,5 +1,6 @@
 //! Pernix HTTP API: server, auth, SSE, embedded SPA.
 
+pub mod added;
 pub mod alloc_count;
 pub mod auth;
 mod bell;
@@ -11,8 +12,10 @@ pub mod listen;
 pub mod markdown;
 pub mod meter_os;
 mod migrate;
+pub mod netif;
 pub mod peer;
 mod project;
+pub mod qr;
 pub mod routes;
 pub mod sse;
 pub mod start;
@@ -80,6 +83,15 @@ pub struct Opts {
     pub web: &'static web::Site,
     /// Machine host name, read once by the daemon at start (project-store D12).
     pub host: Option<Box<str>>,
+    /// Test seam: interface list and binds for added listeners (`netif::FakeNet`); `None` = OS.
+    #[doc(hidden)]
+    pub net: Option<Arc<dyn netif::Net>>,
+    /// Test seam: added-listener poll period; `None` = `added::EVERY` (10 s).
+    #[doc(hidden)]
+    pub listen_every: Option<Duration>,
+    /// Test seam: added-listener limits; `None` = `listen::ADDED_LIMITS`.
+    #[doc(hidden)]
+    pub listen_limits: Option<listen::Limits>,
 }
 
 /// Sample source: `(mono_ms, wall) -> Sample`.
@@ -94,6 +106,7 @@ pub struct Running {
     pub cli: PathBuf,
     pub boot: u64,
     minter: routes::Minter,
+    listen: Arc<added::Listen>,
     core: std::sync::Weak<Mutex<Core>>,
     orca: Arc<Shared>,
     stop: Option<oneshot::Sender<()>>,
@@ -126,6 +139,9 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         starts_at_login,
         web,
         host,
+        net,
+        listen_every,
+        listen_limits,
     } = opts;
     let data = cfg.data.clone();
     data.create()?;
@@ -164,6 +180,11 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         clock: Arc::clone(&clock),
         entropy: Arc::clone(&entropy),
     };
+    let listen = Arc::new(added::Listen::new(
+        net.unwrap_or_else(|| Arc::new(netif::OsNet)),
+        listen_every.unwrap_or(added::EVERY),
+        listen_limits.unwrap_or(listen::ADDED_LIMITS),
+    ));
     let roots = first_roots(&shared, &data);
     let core = Core::open(cfg, &roots, boot);
     let _ = shared.scans.set(core.scans());
@@ -188,6 +209,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         starts_at_login,
         web,
         host,
+        listen: Arc::clone(&listen),
     };
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let (stop_tx, stop_rx) = oneshot::channel();
@@ -214,6 +236,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
             cli,
             boot,
             minter,
+            listen,
             core: Arc::downgrade(&core),
             orca: shared,
             stop: Some(stop_tx),
@@ -235,6 +258,27 @@ impl Running {
     #[doc(hidden)]
     pub fn issue_open_token(&self) -> Box<str> {
         self.minter.issue()
+    }
+
+    /// Test hook: runs one added-listener pass now and waits for it (5 s cap); no-op while no
+    /// address is configured.
+    #[doc(hidden)]
+    pub fn listen_kick(&self) {
+        if self.listen.view().is_empty() {
+            return;
+        }
+        let n = self.listen.passes();
+        self.listen.kick();
+        let t0 = Instant::now();
+        while self.listen.passes() == n && t0.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Test hook: added-listener entries as of the last pass.
+    #[doc(hidden)]
+    pub fn listen_view(&self) -> Vec<pernix_model::wire::ListenEntry> {
+        self.listen.view()
     }
 
     /// Test hook: the daemon's core, for engine `seams` (doorbell DA2 injected panics).
@@ -291,6 +335,7 @@ struct Parts {
     starts_at_login: Option<StartsAtLogin>,
     web: &'static web::Site,
     host: Option<Box<str>>,
+    listen: Arc<added::Listen>,
 }
 
 /// Owns the `Reader`: `park_timeout(next_due - now) -> step`, publishes only on change (R14.1).
@@ -448,7 +493,7 @@ fn first_roots(shared: &Shared, data: &DataDir) -> Vec<Root> {
     }
 }
 
-fn ui_state(e: &io::Error) -> UiState {
+pub(crate) fn ui_state(e: &io::Error) -> UiState {
     match e.kind() {
         io::ErrorKind::AddrInUse => UiState::AddrInUse,
         io::ErrorKind::PermissionDenied => UiState::PermissionDenied,
@@ -614,8 +659,11 @@ async fn serve(
         host: p.host,
         stop: Notify::new(),
         focus: Arc::new(Mutex::new(pernix_engine::pernix_orca::Focus::new(&p.orca))),
+        listen: p.listen,
     });
     let router = routes::router();
+    // Loopback first, then the stored addresses, before `ready` (R2.1).
+    added::Listen::start(&app, router.clone()).await;
 
     let ui_task = tokio::spawn({
         let (app, router) = (Arc::clone(&app), router.clone());
@@ -667,6 +715,7 @@ async fn serve(
     // Stop accept: dropping the accept futures closes both listeners.
     ui_task.abort();
     cli_task.abort();
+    app.listen.stop_all().await;
     sched.abort();
     orca_task.abort();
     bell_task.abort();

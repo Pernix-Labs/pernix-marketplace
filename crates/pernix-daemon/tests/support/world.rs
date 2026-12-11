@@ -105,9 +105,13 @@ pub fn seed_session(d: &Daemon) -> String {
     pernix_api::listen::owner_only_dir(&d.data).expect("data dir");
     let data = DataDir(d.data.clone());
     let mut s = Sessions::load(&data, &*d.entropy, d.clock.now()).expect("sessions");
-    s.create(d.clock.now(), &*d.entropy)
-        .expect("session")
-        .into()
+    s.create(
+        d.clock.now(),
+        &*d.entropy,
+        pernix_api::auth::SessionKind::Loopback,
+    )
+    .expect("session")
+    .into()
 }
 
 /// UI client carrying a session cookie (`Human`, channel `ui`).
