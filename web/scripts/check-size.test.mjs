@@ -412,7 +412,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     [ANNOTATE]: 16776,
     [NOTE]: 7639,
     [STAGES]: 4940,
-    "src/item/approvals.tsx": 3311,
+    "src/item/approvals.tsx": 3314,
     "src/item/confirm.tsx": 5035,
     "src/item/ConfirmDialog.tsx": 1764,
   });
@@ -467,7 +467,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
 test("api-switch task 1 rows: search on /board, changes capped on no route", () => {
   const SEARCH = "src/board/search.ts";
   const CHANGES = "src/item/changes.tsx";
-  expect(CAPS).toMatchObject({ [SEARCH]: 440, [CHANGES]: 3646 });
+  expect(CAPS).toMatchObject({ [SEARCH]: 440, [CHANGES]: 3647 });
   expect(ROUTE_CAPS["/board"]).toBe(43712);
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(SEARCH, CHANGES);
@@ -493,7 +493,7 @@ test("api-switch task 1 rows: search on /board, changes capped on no route", () 
     const { lines, errors } = check(dir);
     expect(errors).toEqual([]);
     expect(lines).toContain(`${String(gz("search")).padStart(8)}  group ${SEARCH} (cap 440)`);
-    expect(lines).toContain(`${String(gz("changes")).padStart(8)}  group ${CHANGES} (cap 3646)`);
+    expect(lines).toContain(`${String(gz("changes")).padStart(8)}  group ${CHANGES} (cap 3647)`);
     expect(lines).toContain(
       `${String(gz("x") + gz("search")).padStart(8)}  route /board (cap 43712)`,
     );
@@ -516,7 +516,7 @@ test("assignee-ui rows: three root page groups on their own routes, AssignTab wi
   expect(ROUTE_CAPS).toMatchObject({
     "/needs-you": 49679,
     "/projects/:key": 59432,
-    "/system": 57672,
+    "/system": 57689,
     "/items/:id/assignments": 72958,
   });
   const m = JSON.parse(manifest());
@@ -597,7 +597,7 @@ test("assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the sh
     "/items/:id/assignments": 72958,
     "/needs-you": 49679,
     "/projects/:key": 59432,
-    "/system": 57672,
+    "/system": 57689,
     "/board": 43712,
   });
   expect(ROUTES["/items/:id/assignments"]).toEqual([ITEM, "src/assign/AssignTab.tsx"]);
@@ -617,7 +617,7 @@ test("assignee-ui task 6 caps: System status page with the limit card, confirm l
     "src/system/SystemPage.tsx": 14321,
     "src/item/ConfirmDialog.tsx": 1764,
   });
-  expect(ROUTE_CAPS["/system"]).toBe(57672);
+  expect(ROUTE_CAPS["/system"]).toBe(57689);
   expect(ROUTES["/system"]).toEqual(["src/system/SystemPage.tsx"]);
 });
 
@@ -640,7 +640,7 @@ test("assignee-ui task 7 caps: Project page with the shared Select, system model
     "src/item/ItemPage.tsx": 22870,
     "src/assign/AssignTab.tsx": 13455,
   });
-  expect(ROUTE_CAPS).toMatchObject({ "/projects/:key": 59432, "/system": 57672, "/board": 43712 });
+  expect(ROUTE_CAPS).toMatchObject({ "/projects/:key": 59432, "/system": 57689, "/board": 43712 });
   expect(ROUTES["/projects/:key"]).toEqual(["src/project/ProjectPage.tsx"]);
 });
 
@@ -674,7 +674,7 @@ test("assignee-ui review rounds 1-2 caps: shared assign/model chunk (sendCommand
     "/items/:id/edit": 70416,
     "/needs-you": 49679,
     "/projects/:key": 59432,
-    "/system": 57672,
+    "/system": 57689,
     "/items/:id/assignments": 72958,
   });
 });
@@ -701,7 +701,7 @@ test("assignee-ui fix r2 caps: own-event key filter in the shared assign/model c
 test("footprint-soak task 6 caps: footprint footer in the System page group, hash churn on the project page", () => {
   expect({ ...CAPS, ...ROUTE_CAPS }).toMatchObject({
     "src/system/SystemPage.tsx": 14321,
-    "/system": 57672,
+    "/system": 57689,
     "src/project/ProjectPage.tsx": 16058,
     "src/project/CharterEditor.tsx": 7338,
     "src/item/confirm.tsx": 5035,
@@ -721,9 +721,9 @@ test("web-nav task 7 merge of main #131: moved caps at the measured merged build
     "src/reports/ReportsTab.tsx": 8302,
     "src/annotate/NoteEditor.tsx": 7639,
     "src/item/stages.tsx": 4940,
-    "src/item/approvals.tsx": 3311,
+    "src/item/approvals.tsx": 3314,
     "src/item/confirm.tsx": 5035,
-    "src/item/changes.tsx": 3646,
+    "src/item/changes.tsx": 3647,
     "src/needs/NeedsPage.tsx": 6319,
     "src/project/CharterEditor.tsx": 7338,
     "src/project/History.tsx": 901,
