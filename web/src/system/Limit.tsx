@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { InProgressView } from "../api";
 import { setLimit } from "../client/assign";
+import { newKey } from "../client/key";
 import { useLive } from "../live";
 import { loader } from "../pages/lazy";
 import { ruleText } from "../text/rules";
@@ -54,7 +55,7 @@ export function Limit({
     dialog.load().then(
       (m) => {
         setMod(m);
-        setAsk({ n, key: crypto.randomUUID(), busy: false, error: null });
+        setAsk({ n, key: newKey(), busy: false, error: null });
       },
       () => setLost(true),
     );

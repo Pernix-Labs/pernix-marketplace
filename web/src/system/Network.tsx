@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import type { ListenEntry, ListenView, PairLink } from "../api";
 import type { Fail, Result } from "../client/http";
+import { newKey } from "../client/key";
 import { addListen, listen, pair, removeListen } from "../client/listen";
 import { useLive } from "../live";
 import { Button } from "../ui/Button";
@@ -61,7 +62,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const write = async (send: (key: string) => Promise<Result<ListenView>>) => {
     setBusy(true);
     setRefusal(null);
-    const r = await send(crypto.randomUUID());
+    const r = await send(newKey());
     setBusy(false);
     if (!r.ok) {
       setRefusal(failText(r.fail));
@@ -80,7 +81,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   };
   const mint = async (a: string) => {
     setPanel({ addr: a, link: null, error: null });
-    const r = await pair(a, crypto.randomUUID());
+    const r = await pair(a, newKey());
     setPanel(
       r.ok
         ? { addr: a, link: r.value, error: null }
@@ -152,10 +153,12 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                           size={bsize}
                           onClick={() =>
                             panel.link &&
-                            navigator.clipboard.writeText(panel.link.url).then(
-                              () => toast("success", "Link copied."),
-                              () => toast("error", "Couldn't copy the link."),
-                            )
+                            Promise.resolve()
+                              .then(() => navigator.clipboard.writeText(panel.link?.url ?? ""))
+                              .then(
+                                () => toast("success", "Link copied."),
+                                () => toast("error", "Couldn't copy the link."),
+                              )
                           }
                         >
                           Copy link
