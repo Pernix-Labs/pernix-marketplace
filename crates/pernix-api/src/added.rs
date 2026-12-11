@@ -205,6 +205,14 @@ impl Listen {
         };
         s.iface = Some(label(&i.name, ip));
         s.tailscale = tailscale(&i.name, ip);
+        // RL15 at bind time: plain HTTP off Tailscale needs the stored permission (re-review F1).
+        if !s.want.allow_unencrypted && !s.tailscale {
+            if let Some(r) = s.run.take() {
+                r.close();
+            }
+            s.state = ListenState::NotTailscale;
+            return;
+        }
         if s.run.is_some() {
             return;
         }

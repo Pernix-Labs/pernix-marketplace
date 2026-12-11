@@ -216,6 +216,9 @@ pub enum ListenState {
     AddrInUse,
     PermissionDenied,
     BindFailed,
+    /// No `allowUnencrypted`, and the interface holding the address is not Tailscale-named:
+    /// not bound, entry kept (re-review F1, RL15).
+    NotTailscale,
 }
 
 /// A configured address as `GET /api/settings/listen` and `/api/system` serve it.

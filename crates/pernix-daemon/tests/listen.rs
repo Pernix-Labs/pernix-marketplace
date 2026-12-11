@@ -854,3 +854,98 @@ async fn added_listener_closes_idle_and_slow_sockets() {
         "loopback idle socket closed"
     );
 }
+
+/// TS's Tailscale range held by `en0`, not `utun4`.
+fn ts_on_en0() -> Vec<Iface> {
+    vec![
+        iface("lo0", "127.0.0.1"),
+        iface("en0", LAN),
+        iface("en0", TS),
+    ]
+}
+
+/// Re-review F1 (RL15 at bind time): an entry without the permission whose address moves to a
+/// non-Tailscale interface stops serving, closes its connections and shows `not-tailscale`;
+/// the entry is kept and serves again back on `utun4`.
+#[tokio::test(flavor = "current_thread")]
+async fn tailscale_entry_moved_off_tailscale_stops_serving() {
+    let (d, net, session) = world("listen-not-ts");
+    let h = human(&d, &session);
+    ok(&add(&h, TS, false).await);
+    assert_eq!(state(&d, TS), "serving");
+    let (_phone, sid) = remote(&d, &net, &h, TS).await;
+    let cookie = format!("pernix_session_{}={sid}", port(&d));
+    let to = net.bound(ip(TS)).expect("bound");
+    let ts_host = format!("{TS}:{}", port(&d));
+    let mut s = sse(to, &ts_host, &cookie).await;
+
+    net.set_ifaces(ts_on_en0());
+    running(&d).listen_kick();
+    assert_eq!(state(&d, TS), "not-tailscale");
+    assert!(
+        closes(&mut s, Duration::from_secs(2)).await,
+        "stream left open"
+    );
+    assert!(
+        !served(to, &ts_host).await,
+        "served on en0 without permission"
+    );
+    let v = ok(&h.get("/api/settings/listen").await);
+    let e = entry(&v, TS);
+    assert_eq!(e["state"], "not-tailscale", "{v}");
+    assert_eq!(e["iface"], "en0");
+    assert_eq!(e["tailscale"], false);
+    assert_eq!(e["allowUnencrypted"], false);
+    let (status, code, _) = refusal(&pair(&h, TS).await);
+    assert_eq!((status, code.as_str()), (409, "not-serving"));
+    // A second pass on en0 still does not bind.
+    running(&d).listen_kick();
+    assert_eq!(state(&d, TS), "not-tailscale");
+    assert_eq!(net.bound(ip(TS)), Some(to), "rebound on en0");
+
+    net.set_ifaces(all_ifaces());
+    running(&d).listen_kick();
+    assert_eq!(state(&d, TS), "serving");
+    assert_eq!(at(&d, &net, TS).get("/healthz").await.status, 200);
+}
+
+/// Re-review F1: a restart with the stored Tailscale entry's address on `en0` never binds it.
+#[tokio::test(flavor = "current_thread")]
+async fn restart_with_tailscale_entry_on_en0_never_binds() {
+    let (mut d, net, session) = world("listen-not-ts-restart");
+    ok(&add(&human(&d, &session), TS, false).await);
+    let before = net.bound(ip(TS)).expect("bound");
+    d.stop();
+    net.set_ifaces(ts_on_en0());
+    d.start();
+    assert_eq!(state(&d, TS), "not-tailscale");
+    assert_eq!(net.bound(ip(TS)), Some(before), "bound on en0 at start");
+    let file: Value = serde_json::from_slice(
+        &std::fs::read(d.data.join("settings.json")).expect("settings.json"),
+    )
+    .expect("json");
+    assert_eq!(file["listenAddrs"], json!([{"addr": TS}]), "{file}");
+}
+
+/// Re-review F1: a hand-edited entry without the permission, its address on `en0` at start,
+/// is kept and shown `not-tailscale`, never bound.
+#[tokio::test(flavor = "current_thread")]
+async fn hand_edited_tailscale_entry_on_en0_never_binds() {
+    let mut d = Daemon::new("listen-not-ts-hand");
+    d.procs = Some(support::outside_peer());
+    one_repo(&d, "alice", &[A]);
+    let session = seed_session(&d);
+    std::fs::write(
+        d.data.join("settings.json"),
+        json!({"listenAddrs": [{"addr": TS}]}).to_string(),
+    )
+    .expect("settings.json");
+    let net = Arc::new(FakeNet::default());
+    net.set_ifaces(ts_on_en0());
+    d.net = Some(Arc::clone(&net) as Arc<dyn pernix_api::netif::Net>);
+    d.start();
+    assert_eq!(state(&d, TS), "not-tailscale");
+    assert!(net.bound(ip(TS)).is_none(), "bound on en0");
+    let v = ok(&human(&d, &session).get("/api/settings/listen").await);
+    assert_eq!(entry(&v, TS)["state"], "not-tailscale", "{v}");
+}
