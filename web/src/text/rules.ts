@@ -154,6 +154,8 @@ export function actionText(a: Action): string {
       return "record the Spike report";
     case "accept-spike":
       return "accept the Spike report";
+    case "set-listen-addrs":
+      return "change network access";
     default:
       return assertNever(a, "do that");
   }
@@ -436,7 +438,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
     return `${e["case-mismatch"].case} is unknown, repeated or missing in this run.`;
   if ("doc-not-allowed" in e)
     return `${docLabel(e["doc-not-allowed"].doc)} does not apply to this item type.`;
-  if ("dag" in e) return fallback;
+  // A listen refusal's daemon message is its text (listen-addresses DD7).
+  if ("dag" in e || "listen" in e) return fallback;
   return assertNever(e, fallback);
 }
 

@@ -384,13 +384,25 @@ test("F10 mobile: the project is a link under the title; Back on a deep load goe
   test.skip(!isMobile, "mobile item header (390x844)");
   await page.setViewportSize({ width: 390, height: 844 });
   await openItem(page, fake);
-  const link = page.getByRole("main").getByRole("link", { name: SANDBOX });
+  const link = page.locator(".px-ihead").getByRole("link", { name: SANDBOX });
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute("href", "/projects/orca-1");
   await page.getByRole("button", { name: "Back" }).click();
   await expect(page).toHaveURL(/\/board\?project=orca-1$/);
   await page.goto(`/items/${ITEM}`);
   await link.click();
+  await expect(page).toHaveURL(/\/projects\/orca-1$/);
+  await expect(h1(page)).toHaveText(SANDBOX);
+});
+
+test("F10 Details: the Project value opens the project", async ({ fake, page, isMobile }) => {
+  test.skip(isMobile, "desktop Details panel (1440x900)");
+  await openItem(page, fake);
+  await page
+    .locator(".px-panel")
+    .filter({ has: page.getByRole("heading", { name: "Details", exact: true }) })
+    .getByRole("link", { name: SANDBOX })
+    .click();
   await expect(page).toHaveURL(/\/projects\/orca-1$/);
   await expect(h1(page)).toHaveText(SANDBOX);
 });
@@ -450,4 +462,26 @@ test.describe("390x844", () => {
       page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]'),
     ).toHaveCount(0);
   });
+});
+
+test("F9 mobile: History and Assignments are tabs; their routes mark the tab and show its panel", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "mobile item tabs (390x844)");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openItem(page, fake);
+  const tabs = page.getByRole("navigation", { name: "Item" });
+  const current = tabs.locator('[aria-current="page"]');
+  await tabs.getByRole("link", { name: "History", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/items/${ITEM}/history$`));
+  await expect(current).toHaveText("History");
+  const panels = page.locator(".px-item__main > .px-panel");
+  await expect(panels).toHaveCount(1);
+  await expect(panels.getByRole("heading")).toHaveText("History");
+  await page.goto(`/items/${ITEM}/assignments`);
+  await expect(current).toHaveText(/^Assignments/);
+  await expect(page.getByRole("region", { name: "Assignments" })).toBeVisible();
+  await expect(page.locator(".px-item__main").getByText("Recent history")).toHaveCount(0);
 });

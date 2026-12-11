@@ -1411,6 +1411,7 @@ mod tests {
                 read_marks: None,
                 web: None,
                 host: None,
+                listen: Vec::new(),
             },
             orca: OrcaView {
                 state: OrcaStateView::Unavailable {
@@ -1503,6 +1504,7 @@ mod tests {
                 read_marks: None,
                 web: Some(WebState::Embedded),
                 host: None,
+                listen: Vec::new(),
             },
             orca: OrcaView {
                 state: OrcaStateView::Unavailable {

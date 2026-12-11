@@ -11,6 +11,7 @@ use crate::id::{AttachmentId, IdError, ItemId, NoteId, ThreadId};
 use crate::item::Until;
 use crate::status::{ItemType, Stage, Status};
 use crate::text::{DispatchId, GitSha, TextError};
+use crate::wire::ListenRefusal;
 
 /// Every rule failure. Data only; `Display` renders one English line.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -158,6 +159,10 @@ pub enum RuleError {
     },
     /// A review verdict without the head it was recorded for (R4-7).
     HeadRequired,
+    /// Listen-address add, remove or pair refused (listen-addresses DD7).
+    Listen {
+        code: ListenRefusal,
+    },
 }
 
 impl From<TextError> for RuleError {
@@ -286,6 +291,7 @@ impl fmt::Display for RuleError {
             }
             Self::DocNotAllowed { doc } => write!(f, "{doc:?} does not apply to this item type"),
             Self::HeadRequired => f.write_str("a review verdict needs the head it reviewed"),
+            Self::Listen { code } => fmt::Display::fmt(code, f),
         }
     }
 }
@@ -361,6 +367,8 @@ pub enum Action {
     DeclareQa,
     RecordSpikeReport,
     AcceptSpike,
+    /// Listen addresses (listen-addresses C3).
+    SetListenAddrs,
 }
 
 /// Field named by the lock table (R2.3).

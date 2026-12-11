@@ -29,7 +29,7 @@ export function canon(path: string): string {
 }
 
 const hasWindow = typeof window !== "undefined";
-// Holds pathname + search so a query change (e.g. `/project?p=`) re-renders.
+// Holds pathname + search so a query change (e.g. `/board?project=`) re-renders.
 const url = store(hasWindow ? location.pathname + location.search : "/board");
 let focusNext = false;
 let last = url.get().split("?")[0];

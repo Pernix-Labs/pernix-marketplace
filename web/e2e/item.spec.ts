@@ -263,7 +263,10 @@ test("History shows newest first; mobile puts it at the end of Overview", async 
     const last = page.locator(".px-item__main > .px-panel").last();
     await expect(last.getByRole("heading")).toHaveText("History");
     await expect(last.locator(".px-hist__op")).toHaveText(order);
-    await expect(page.getByRole("link", { name: "History" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "History", exact: true })).toHaveAttribute(
+      "href",
+      "/items/it_0000000001/history",
+    );
   } else {
     await ready(page, fake, "/items/it_0000000001/history");
     await expect(page.locator(".px-hist__op")).toHaveText(order);

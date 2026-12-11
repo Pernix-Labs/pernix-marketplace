@@ -12,6 +12,7 @@ pub mod events;
 pub mod journal;
 pub mod kind;
 pub mod lease;
+pub mod listen;
 pub mod liveness;
 pub mod logins;
 pub mod meter;

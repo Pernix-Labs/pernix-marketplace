@@ -75,6 +75,26 @@ test("Many items: Show n more reveals the rest of the column", async ({ fake, pa
   await expect(draft.getByRole("button", { name: /^Show \d+ more$/ })).toHaveCount(0);
 });
 
+test("Show more clicked on every column in one task: all stay expanded, and Back restores them", async ({
+  fake,
+  page,
+}) => {
+  test.skip(isMobile(page), "desktop shows every column");
+  fake.setBoard(boardOf(72)); // 8 per column: 4 shown + 4 more
+  await ready(page, fake);
+  await expect(page.locator(".px-col__more")).toHaveCount(STATUSES.length);
+  // Clicks before the next render must not drop each other's expansion.
+  await page.evaluate(() => {
+    for (const b of document.querySelectorAll<HTMLElement>(".px-col__more")) b.click();
+  });
+  await expect(page.locator(".px-col__more")).toHaveCount(0);
+  await col(page, "draft").locator(".px-card").last().click();
+  await expect(page).toHaveURL(/\/items\/it_/);
+  await page.goBack();
+  await expect(col(page, "abandoned").locator(".px-card")).toHaveCount(8);
+  await expect(page.locator(".px-col__more")).toHaveCount(0);
+});
+
 test("Empty: No items yet, New item opens /items/new", async ({ fake, page }) => {
   fake.setBoard({ entries: [], at: 0 });
   await ready(page, fake);

@@ -8,7 +8,9 @@ use axum::response::{IntoResponse, Response};
 use pernix_engine::CoreError;
 use pernix_engine::events::store_code;
 use pernix_engine::verify::NotVerified;
-use pernix_model::wire::{AuthReason, Error, ErrorDetail, ErrorKind, StoreErrorView};
+use pernix_model::wire::{
+    AuthReason, Error, ErrorDetail, ErrorKind, ListenRefusal, StoreErrorView,
+};
 use pernix_model::{DagRefusal, ImageReject, RuleError};
 
 #[derive(Debug)]
@@ -52,6 +54,19 @@ fn rule_status(e: &RuleError) -> StatusCode {
         RuleError::Dag(r) if matches!(**r, DagRefusal::TasksInvalid { .. }) => {
             StatusCode::UNPROCESSABLE_ENTITY
         }
+        RuleError::Listen { code } => match code {
+            ListenRefusal::InvalidAddress | ListenRefusal::AddressNotAllowed => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
+            ListenRefusal::LoopbackOnly => StatusCode::FORBIDDEN,
+            ListenRefusal::NotConfigured => StatusCode::NOT_FOUND,
+            ListenRefusal::AlreadyOn
+            | ListenRefusal::LoopbackFixed
+            | ListenRefusal::Duplicate
+            | ListenRefusal::TooMany
+            | ListenRefusal::UnencryptedNotAllowed
+            | ListenRefusal::NotServing => StatusCode::CONFLICT,
+        },
         _ if unknown_id(e).is_some() => StatusCode::NOT_FOUND,
         _ => StatusCode::CONFLICT,
     }
@@ -299,6 +314,29 @@ mod tests {
 
     fn json(e: &ApiError) -> serde_json::Value {
         serde_json::from_slice(&e.body().unwrap()).unwrap()
+    }
+
+    /// listen-addresses design "Messages": each code's HTTP status, kind `rule`, its text.
+    #[test]
+    fn listen_status_table() {
+        use ListenRefusal as L;
+        for (code, status) in [
+            (L::AlreadyOn, 409),
+            (L::LoopbackFixed, 409),
+            (L::InvalidAddress, 422),
+            (L::AddressNotAllowed, 422),
+            (L::Duplicate, 409),
+            (L::TooMany, 409),
+            (L::UnencryptedNotAllowed, 409),
+            (L::LoopbackOnly, 403),
+            (L::NotServing, 409),
+            (L::NotConfigured, 404),
+        ] {
+            let e = ApiError::Core(CoreError::Rule(RuleError::Listen { code }));
+            assert_eq!(e.status().as_u16(), status, "{code:?}");
+            assert_eq!(json(&e)["kind"], "rule", "{code:?}");
+            assert_eq!(json(&e)["message"], code.to_string(), "{code:?}");
+        }
     }
 
     #[test]
