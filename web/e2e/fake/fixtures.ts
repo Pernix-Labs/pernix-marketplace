@@ -32,6 +32,9 @@ import type {
   HistoryView,
   ImageReject,
   ItemView,
+  ListenEntry,
+  ListenRefusal,
+  ListenView,
   LivenessState,
   LoginBound,
   LwwLoss,
@@ -160,6 +163,7 @@ export const system = {
     cliSocket: "/tmp/pernix-fake.sock",
     startsAtLogin: null,
     orcaInstallDir: null,
+    listen: [] as ListenEntry[],
   },
   orca: {
     state: { connected: { appVersion: "1.0.0", runtimeId: "rt-1", protocol: 1, lastRead: T0 } },
@@ -491,6 +495,64 @@ const NO_NEEDS = {
   supersededBy: false,
   prRef: false,
 } satisfies Needs;
+
+export const listenView = (): ListenView => ({
+  port: 4417,
+  loopback: "127.0.0.1:4417",
+  addrs: [],
+  candidates: [
+    { addr: "192.168.1.20", iface: "en0", tailscale: false },
+    { addr: "100.100.1.2", iface: "en5", tailscale: false },
+    { addr: "100.101.102.103", iface: "utun4 Tailscale", tailscale: true },
+  ],
+  desk: true,
+});
+
+/** An address held by a network that isn't Tailscale, added without the unencrypted permission (RL15). */
+export const notTailscaleEntry: ListenEntry = {
+  addr: "100.101.102.103",
+  url: "http://100.101.102.103:4417",
+  iface: "en0",
+  tailscale: false,
+  allowUnencrypted: false,
+  state: "not-tailscale",
+};
+
+export const LISTEN_REFUSALS: Record<ListenRefusal, [number, string]> = {
+  "already-on": [409, "Loopback is always on."],
+  "loopback-fixed": [409, "Loopback can't be removed."],
+  "invalid-address": [422, "Enter an IPv4 or IPv6 address, like 192.168.1.20."],
+  "address-not-allowed": [422, "This address can't be used for listening."],
+  duplicate: [409, "This address is already added."],
+  "too-many": [409, "At most 16 addresses. Remove one first."],
+  "unencrypted-not-allowed": [
+    409,
+    "Traffic on this network is not encrypted. Anyone on the same Wi-Fi could read it and take over your session.",
+  ],
+  "loopback-only": [403, "Change network access from the computer running Pernix."],
+  "not-serving": [409, "This address isn't serving now, so a phone can't reach it."],
+  "not-configured": [404, "This address isn't added."],
+};
+export const listenRefusal = (code: ListenRefusal) => {
+  const [status, message] = LISTEN_REFUSALS[code];
+  return {
+    status,
+    body: { kind: "rule", detail: { rule: { listen: { code } } }, message } satisfies ApiError,
+  };
+};
+
+/** Fixed 21×21 pairing QR rows (version 1 finder patterns); the fake never encodes. */
+export const qrRows: string[] = Array.from({ length: 21 }, (_, y) =>
+  Array.from({ length: 21 }, (_, x) => {
+    const f = (a: number, b: number) =>
+      a < 7 &&
+      b < 7 &&
+      (a === 0 || a === 6 || b === 0 || b === 6 || (a > 1 && a < 5 && b > 1 && b < 5));
+    return f(x, y) || f(20 - x, y) || f(x, 20 - y) || (x > 7 && y > 7 && (x * y) % 3 === 0)
+      ? "1"
+      : "0";
+  }).join(""),
+);
 
 export const ruleError = (rule: RuleError) =>
   ({ kind: "rule", detail: { rule }, message: "rule" }) satisfies ApiError;

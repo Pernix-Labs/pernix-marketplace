@@ -27,6 +27,7 @@ import {
   sections,
   type Word,
 } from "./model";
+import { STATE_TEXT } from "./net";
 import { usePoll } from "./poll";
 
 export { SettingsPage } from "./SettingsPage";
@@ -212,6 +213,23 @@ export function SystemPage() {
               <Card key={c.title} c={c} />
             ))}
           </div>
+          {!!s.daemon.listen?.length && (
+            <section class="px-sys__repos" aria-labelledby="px-sys-listen">
+              <h2 id="px-sys-listen" class="px-sys__ctitle">
+                Listening on
+              </h2>
+              <ul class="px-sys__list">
+                {s.daemon.listen.map((e) => (
+                  <li key={e.addr}>
+                    <span class="px-sys__mono">{e.url.replace(/^http:\/\//, "")}</span>
+                    <span class="px-sys__sub">
+                      {[e.iface, STATE_TEXT[e.state]].filter(Boolean).join(" · ")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <section class="px-sys__repos" aria-labelledby="px-sys-repos">
             <header class="px-sys__rhead">
               <h2 id="px-sys-repos" class="px-sys__ctitle">

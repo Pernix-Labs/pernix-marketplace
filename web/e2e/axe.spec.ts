@@ -154,6 +154,30 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
+for (const scheme of ["light", "dark"] as const) {
+  test(`axe: Settings Network access with entries, warning and pair panel open ${scheme} (R6.9)`, async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, "/settings");
+    const net = page.getByRole("region", { name: "Network access", exact: true });
+    const choose = async (label: string) => {
+      await net.getByRole("button", { name: "Address" }).click();
+      await page.getByRole("menuitemradio", { name: label, exact: true }).click();
+    };
+    await choose("utun4 Tailscale — 100.101.102.103");
+    await net.getByRole("button", { name: "Add", exact: true }).click();
+    await net.getByRole("button", { name: "Pair a device" }).click();
+    await expect(net.getByRole("img", { name: "QR code for the pairing link" })).toBeVisible();
+    await choose("en0 — 192.168.1.20");
+    await expect(net.getByText("Allow unencrypted connections on this address")).toBeVisible();
+    await scan(page, "/settings");
+  });
+}
+
 const NAME = projectRow.name;
 const region = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const charter = (page: Page) => region(page, "Charter");

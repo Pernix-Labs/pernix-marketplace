@@ -8,6 +8,7 @@ import { notes } from "./attachments";
 import * as create from "./create";
 import { createItem } from "./create";
 import { call, configureClient } from "./http";
+import * as listen from "./listen";
 import * as render from "./render";
 import * as routes from "./routes";
 import { action, board, command, exchange, item } from "./routes";
@@ -183,6 +184,20 @@ const PINS: Record<string, Pin> = {
     "/api/settings/auto-approve",
     k,
   ],
+  "listen.listen": [() => listen.listen(), "GET", "/api/settings/listen"],
+  "listen.addListen": [
+    () => listen.addListen("100.101.102.103", false, k),
+    "POST",
+    "/api/settings/listen",
+    k,
+  ],
+  "listen.removeListen": [
+    () => listen.removeListen("fd7a:115c:a1e0::1", k),
+    "DELETE",
+    "/api/settings/listen?addr=fd7a%3A115c%3Aa1e0%3A%3A1",
+    k,
+  ],
+  "listen.pair": [() => listen.pair("100.101.102.103", k), "POST", "/api/settings/listen/pair", k],
   "routes.system": [() => routes.system(), "GET", "/api/system"],
   "routes.pushPolicy": [() => routes.pushPolicy(b, k), "POST", "/api/repos/push-policy", k],
   "routes.sync": [() => routes.sync(b, k), "POST", "/api/repos/sync", k],
