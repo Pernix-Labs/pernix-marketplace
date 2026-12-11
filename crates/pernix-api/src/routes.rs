@@ -1380,6 +1380,7 @@ async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, 
                 .map(|(at, bytes)| wire::JournalDamage { at, bytes }),
             web: Some(app.web.state()),
             host: app.host.as_deref(),
+            listen: Vec::new(),
         };
         let view = *lock(&app.orca.meter);
         let footprint = footprint(&view, core, app.clock.mono_ms());

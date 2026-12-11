@@ -197,6 +197,142 @@ pub struct AutoApproveDefault {
     pub changed_by: Option<Channel>,
 }
 
+/// One `settings.json` `listenAddrs` entry (listen-addresses C2). Not sent to the web.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListenAddr {
+    pub addr: std::net::IpAddr,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_unencrypted: bool,
+}
+
+/// An added address's listener state (listen-addresses D3).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ListenState {
+    Serving,
+    Absent,
+    AddrInUse,
+    PermissionDenied,
+    BindFailed,
+}
+
+/// A configured address as `GET /api/settings/listen` and `/api/system` serve it.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListenEntry {
+    /// Canonical `IpAddr` text.
+    pub addr: Box<str>,
+    /// `http://<addr>:<port>`, IPv6 bracketed.
+    pub url: Box<str>,
+    pub iface: Option<Box<str>>,
+    pub tailscale: bool,
+    pub allow_unencrypted: bool,
+    pub state: ListenState,
+}
+
+/// An interface address not yet configured.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListenCandidate {
+    pub addr: Box<str>,
+    pub iface: Box<str>,
+    pub tailscale: bool,
+}
+
+/// `GET /api/settings/listen` and the add and remove replies.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListenView {
+    pub port: u16,
+    pub loopback: Box<str>,
+    pub addrs: Vec<ListenEntry>,
+    pub candidates: Vec<ListenCandidate>,
+    /// The request may change addresses: not an added listener, not a remote session.
+    pub desk: bool,
+}
+
+/// `POST /api/settings/listen`. `addr` is text so a bad address is `invalid-address` (DD11).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AddListenAddr {
+    pub addr: Box<str>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    pub allow_unencrypted: bool,
+}
+
+/// `POST /api/settings/listen/pair`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PairRequest {
+    pub addr: Box<str>,
+}
+
+/// Pairing link: one-use open token bound to one address, and its QR rows (`'1'` = dark).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairLink {
+    pub url: Box<str>,
+    pub expires_at: Millis,
+    pub qr: Vec<Box<str>>,
+}
+
+/// Redacted: `url` and `qr` carry the live open token (R4.9).
+impl std::fmt::Debug for PairLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PairLink")
+            .field("url", &"..")
+            .field("expires_at", &self.expires_at)
+            .field("qr", &"..")
+            .finish()
+    }
+}
+
+/// Listen-address refusals, carried by `RuleError::Listen` (DD7).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ListenRefusal {
+    AlreadyOn,
+    LoopbackFixed,
+    InvalidAddress,
+    AddressNotAllowed,
+    Duplicate,
+    TooMany,
+    UnencryptedNotAllowed,
+    LoopbackOnly,
+    NotServing,
+    NotConfigured,
+}
+
+/// The user text, shown alike by CLI and UI (G6).
+impl std::fmt::Display for ListenRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::AlreadyOn => "Loopback is always on.",
+            Self::LoopbackFixed => "Loopback can't be removed.",
+            Self::InvalidAddress => "Enter an IPv4 or IPv6 address, like 192.168.1.20.",
+            Self::AddressNotAllowed => "This address can't be used for listening.",
+            Self::Duplicate => "This address is already added.",
+            Self::TooMany => "At most 16 addresses. Remove one first.",
+            Self::UnencryptedNotAllowed => {
+                "Traffic on this network is not encrypted. Anyone on the same Wi-Fi could read it and take over your session."
+            }
+            Self::LoopbackOnly => "Change network access from the computer running Pernix.",
+            Self::NotServing => "This address isn't serving now, so a phone can't reach it.",
+            Self::NotConfigured => "This address isn't added.",
+        })
+    }
+}
+
 /// UI listener only, Spec only (D9): the item's own set (`None` = Use default) and the default.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1770,6 +1906,10 @@ pub struct DaemonInfo<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub host: Option<&'a str>,
+    /// Added listen addresses and their states (listen-addresses C9); absent from older daemons.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<ListenEntry>>", optional))]
+    pub listen: Vec<ListenEntry>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

@@ -727,6 +727,7 @@ fn meter_and_footprint_allocate_nothing() {
             read_marks: None,
             web: None,
             host: None,
+            listen: Vec::new(),
         };
         let st = pernix_engine::status::build(&core, &p, daemon, fp, &mut buf);
         serde_json::to_vec(&st).expect("encode").len()

@@ -102,6 +102,7 @@ const errors = variants<RuleError>()(
   { "cases-invalid": { line: 4 } },
   { "case-mismatch": { case: "TC3" } },
   { "doc-not-allowed": { doc: "design" } },
+  { listen: { code: "unencrypted-not-allowed" } },
 );
 true satisfies Covers<RuleError, typeof errors>;
 
@@ -386,6 +387,7 @@ const actions = variants<Action>()(
   "declare-qa",
   "record-spike-report",
   "accept-spike",
+  "set-listen-addrs",
 );
 true satisfies Covers<Action, typeof actions>;
 const textFields = variants<TextField>()(
@@ -452,6 +454,15 @@ test("project store actions read as plain words (project-store DQ1)", () => {
   expect(actionText("retire-ruling")).toBe("retire a ruling");
   expect(ruleText({ "actor-not-allowed": { role: "AG", action: "edit-context" } })).toBe(
     "An agent may not change context.",
+  );
+});
+
+test("listen refusals show the daemon's message (listen-addresses DD7)", () => {
+  const msg = "This address is already added.";
+  expect(ruleText({ listen: { code: "duplicate" } }, {}, msg)).toBe(msg);
+  expect(actionText("set-listen-addrs")).toBe("change network access");
+  expect(ruleText({ "human-only": { action: "set-listen-addrs" } })).toBe(
+    "Only you may change network access.",
   );
 });
 
