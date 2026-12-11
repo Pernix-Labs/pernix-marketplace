@@ -1,0 +1,65 @@
+# Listen addresses
+
+How `pernixd` serves the web UI on network addresses beyond loopback, so a phone reaches it over Wi-Fi or Tailscale. The loopback UI listener (`127.0.0.1:<port>`, `bind_ui`) and the CLI socket are unchanged and always on. A second, dynamic set of TCP listeners binds each configured address on the loopback listener's port and serves the same router. A fresh install has no added address.
+
+Spec: [2026-12-10-listen-addresses](../specs/2026-12-10-listen-addresses/requirements.md) (RL8-RL14, design DR1-DR3).
+
+## Components
+
+| Component | Where | Role |
+|---|---|---|
+| Validation | `crates/pernix-engine/src/listen.rs` | The one validation function for CLI and UI. `check_add` order: `localhost` and loopback `already-on`, parse (`IpAddr::from_str`, so hostnames, zone ids, ports, brackets are `invalid-address`), `refused` (unspecified, multicast, broadcast, `fe80::/10`, v4-mapped/compatible v6), `duplicate`, `too-many` (`MAX` 16), `unencrypted-not-allowed`. `check_remove`: `loopback-fixed`, `not-configured`. `is_tailscale`: `100.64.0.0/10`, `fd7a:115c:a1e0::/48`. |
+| Stored list | `crates/pernix-engine/src/settings.rs`, `crates/pernix-engine/src/core.rs` | `settings.json` key `listenAddrs` (`[{"addr":"100.101.102.103"},{"addr":"192.168.1.20","allowUnencrypted":true}]`). Each entry parsed alone; a bad entry is dropped from the effective list with one log line, the file is kept until the next listen write. `Core::add_listen_addr` / `remove_listen_addr`: human only (`Action::SetListenAddrs`), validate, save, one log line. A failed save binds or closes nothing. |
+| Net seam | `crates/pernix-api/src/netif.rs` | `Net` trait: `addrs` (interface enumeration) and `bind`. `OsNet`: `getifaddrs` on unix, `GetAdaptersAddresses` on Windows. `FakeNet` (tests): scripted interfaces and bind failures, binds `127.0.0.1:0` for any address. `Opts::net`. |
+| Listener set | `crates/pernix-api/src/added.rs` | `Listen` in `App.listen`. `sync` diffs the stored list against its slots and runs one pass. A pass is the only code that binds or unbinds: enumerate, close addresses gone from every interface (`absent`), bind present non-serving ones. Bind errors map through `ui_state()` to `addr-in-use`, `permission-denied`, `bind-failed`. Poll every `EVERY` (10 s, `Opts::listen_every`) only while the list is non-empty. Closing aborts accept and signals `spawn_conn` to drop open connections and SSE streams. `Running::listen_kick` / `listen_view` are test hooks. |
+| Connection info | `crates/pernix-api/src/listen.rs` | `ConnInfo.added: Option<IpAddr>`, `None` for loopback and CLI. Added connections keep `Listener::Ui`, so every UI-only route works on them. |
+| Host/Origin | `crates/pernix-api/src/auth.rs`, `gate_check` in `crates/pernix-api/src/routes.rs` | Loopback keeps `host_ok` / `origin_ok`. An added listener uses `host_is` / `origin_is`: `Host` exactly `<ip>:<port>` of that listener (IPv6 as `[ip]:port`), compared as parsed `IpAddr`; a mutating request needs `Origin` absent or `http://` plus that host. Hostnames never pass (DNS-rebinding defence). 421 / 403 `bad-origin` as on loopback. |
+| Sessions | `crates/pernix-api/src/auth.rs` | `SessionKind { Loopback, Remote }`. `POST /api/session` on an added listener creates `Remote`. `<data>/sessions` row `<hash> <day>` (loopback) or `<hash> <day> r` (remote); an older daemon drops `r` rows. Cookie unchanged, no `Secure`. |
+| Pairing tokens | `crates/pernix-api/src/auth.rs` | `OpenTokens::issue` / `redeem` take `at: Option<IpAddr>`. A pairing token redeems only on the listener of its address; a `pernix open` token (`None`) only on loopback. A mismatch is `link-invalid`. |
+| `Desk` extractor | `crates/pernix-api/src/routes.rs` | Exposure-changing routes refuse `loopback-only` (403) on an added listener or for a `Remote` session. Order: gate, session, loopback-only, human-only, validation. `DELETE /api/session` (revoke all) on an added listener refuses `loopback-only` before its CLI-only 404. |
+| QR | `crates/pernix-api/src/qr.rs` | `encode(text)` over the `qrcodegen` crate: module rows, `'1'` = dark, no quiet zone. |
+| CLI | `crates/pernix-cli/src/{cli,forms,build,out}.rs` | `pernix settings listen [--json]`, `settings listen add <addr> [--allow-unencrypted]`, `settings listen remove <addr>`, `pernix open --addr <addr>` (prints the pairing URL, no browser). No client-side validation; refusals print `rule: <message>`, exit 10. |
+| Web | `web/src/system/{Network,Qr}.tsx`, `web/src/system/net.ts`, `web/src/client/listen.ts` | "Network access" card on `/settings`: loopback row, entries with state text, candidate picker or custom address, unencrypted warning and per-address checkbox, "Pair a device" (link, QR, 60 s). Read-only when `ListenView.desk` is false. `/system` shows a read-only "Listening on" list from `DaemonInfo.listen`. Lazy chunk only. |
+
+## Routes
+
+| Method | Path | Access | Body / query | 200 |
+|---|---|---|---|---|
+| GET | `/api/settings/listen` | both listeners, any session | — | `ListenView` |
+| POST | `/api/settings/listen` | `Desk`, human | `AddListenAddr` | `ListenView` |
+| DELETE | `/api/settings/listen` | `Desk`, human | `?addr=<ip>` | `ListenView` |
+| POST | `/api/settings/listen/pair` | `Desk`, human | `PairRequest` | `PairLink` |
+
+Pair requires a configured, `serving` address, else `not-serving`. URL `http://<ip>:<port>/open#t=<token>`, IPv6 bracketed. `ListenView.desk` = the request may change exposure. `/api/system` `DaemonInfo.listen` lists entries (additive, `PROTOCOL` stays 8). Every other `/api` route on an added listener needs a session through the unchanged `Who` path; `/healthz`, `POST /api/session` and the SPA stay unauthenticated.
+
+Refusals ride `RuleError::Listen { code: ListenRefusal }`, so CLI and UI show the same `Display` text: `already-on`, `loopback-fixed`, `invalid-address`, `address-not-allowed`, `duplicate`, `too-many`, `unencrypted-not-allowed`, `loopback-only`, `not-serving`, `not-configured`.
+
+## Address states
+
+```mermaid
+stateDiagram-v2
+  [*] --> absent: not on any interface
+  [*] --> serving: bind ok
+  [*] --> addr_in_use
+  [*] --> permission_denied
+  [*] --> bind_failed
+  serving --> absent: pass, address gone (listener and connections closed)
+  absent --> serving: pass, address back, bind ok
+  addr_in_use --> serving: pass retry
+  permission_denied --> serving: pass retry
+  bind_failed --> serving: pass retry
+```
+
+At start the stored list binds after loopback and before ready. An add or remove applies within one pass. Enumeration failure keeps states and logs once per streak. A loopback port of 0 leaves entries `bind-failed`; they never bind a random port.
+
+## Security posture
+
+- Plain HTTP on every added address, no TLS (RL14). Tailscale addresses are added directly (the tunnel encrypts). Any other address needs an explicit per-address `allowUnencrypted`, stored with the entry, after the UI warning or `--allow-unencrypted`.
+- A phone gets in only by a one-use, 60 s pairing link or QR minted from the desk (CLI or a loopback session) and bound to that address.
+- Remote sessions have full parity except changing addresses, minting pairing links and revoke-all (RL13). Revoke-all clears remote sessions too.
+- Logs, `Debug` and `/api/system` carry no token or session id (`PairLink` is redacted).
+- The web app works outside a secure context: `web/src/client/key.ts` `newKey` replaces `crypto.randomUUID` for idempotency keys, and clipboard copies are guarded.
+
+## Tests
+
+Rust tests use `FakeNet` and loopback ephemeral ports only; no test binds a non-loopback address. `crates/pernix-daemon/tests/listen.rs` (states, Host/Origin, pairing, remote parity and refusals, restart, write failure), `crates/pernix-engine/tests/settings.rs`, `crates/pernix-cli/tests/settings.rs`. Web: `web/e2e/listen.spec.ts`, `web/e2e/remote.spec.ts` (phone viewport through a proxy to the fake daemon with a real added-address `Host`), `web/e2e/axe.spec.ts`, `web/e2e/system.spec.ts`. A real phone QR scan is a manual acceptance check.
