@@ -1,0 +1,224 @@
+import { toChildArray, type VNode } from "preact";
+import { renderToString } from "preact-render-to-string";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { LISTEN_REFUSALS, listenView } from "../../e2e/fake/fixtures";
+import type { ListenView } from "../api";
+import { Button } from "../ui/Button";
+import { Checkbox } from "../ui/Checkbox";
+import { Select } from "../ui/Select";
+import { TextField } from "../ui/TextField";
+
+const H = vi.hoisted(() => ({
+  slots: [] as unknown[],
+  i: 0,
+  mounted: false,
+  get: null as unknown,
+  sent: [] as unknown[],
+  reply: null as unknown,
+}));
+
+vi.mock("preact/hooks", async (orig) => {
+  const real = await orig<typeof import("preact/hooks")>();
+  return {
+    ...real,
+    useState: (init: unknown) => {
+      const i = H.i++;
+      if (!(i in H.slots)) H.slots[i] = typeof init === "function" ? init() : init;
+      return [
+        H.slots[i],
+        (x: unknown) => {
+          H.slots[i] = typeof x === "function" ? x(H.slots[i]) : x;
+        },
+      ];
+    },
+    useEffect: (fn: () => void) => {
+      if (!H.mounted) {
+        H.mounted = true;
+        fn();
+      }
+    },
+    useId: () => "id",
+  };
+});
+vi.mock("../live", async (orig) => ({
+  ...(await orig<typeof import("../live")>()),
+  useLive: () => ({ writable: true }),
+}));
+vi.mock("../client/listen", () => ({
+  listen: async () => H.get,
+  addListen: async (addr: string, allowUnencrypted: boolean) => {
+    H.sent.push({ addr, allowUnencrypted });
+    return H.reply;
+  },
+  removeListen: async (addr: string) => {
+    H.sent.push({ remove: addr });
+    return H.reply;
+  },
+  pair: async () => H.reply,
+}));
+
+const { Network, ALLOW, FROM_DESK, NEED_ADDR, NEED_TICK, WARNING } = await import("./Network");
+
+const ok = (body: unknown) => ({ ok: true, status: 200, value: body });
+const render = () => {
+  H.i = 0;
+  return Network({ mobile: false, tick: 0 }) as VNode;
+};
+const html = () => renderToString(render());
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+type Props = {
+  children?: unknown;
+  disabled?: boolean;
+  checked?: boolean;
+  "aria-label"?: string;
+  onChange(v: unknown): void;
+  onInput(e: unknown): void;
+  onClick(): Promise<void> | void;
+};
+function all(n: unknown, type: unknown, out: VNode<Props>[] = []): VNode<Props>[] {
+  if (!n || typeof n !== "object") return out;
+  const node = n as VNode<Props>;
+  if (node.type === type) out.push(node);
+  for (const c of toChildArray(node.props?.children as never)) all(c, type, out);
+  return out;
+}
+const one = (type: unknown) => all(render(), type)[0];
+const button = (text: string) =>
+  all(render(), Button).find((b) => b.props.children === text || b.props["aria-label"] === text);
+const select = async (v: string) => {
+  one(Select).props.onChange(v);
+  await flush();
+};
+const type = async (v: string) => {
+  one(TextField).props.onInput({ currentTarget: { value: v } });
+  await flush();
+};
+const reason = () => {
+  const add = button("Add");
+  return { disabled: add?.props.disabled, s: html() };
+};
+
+const mount = async (v: ListenView) => {
+  H.slots = [];
+  H.mounted = false;
+  H.sent = [];
+  H.reply = null;
+  H.get = ok(v);
+  render();
+  await flush();
+};
+
+beforeEach(() => mount(listenView()));
+
+describe("Network access card", () => {
+  test("loopback row is always on, add needs an address", () => {
+    const { disabled, s } = reason();
+    expect(s).toContain("127.0.0.1:4417");
+    expect(s).toContain("always on");
+    expect(disabled).toBe(true);
+    expect(s).toContain(NEED_ADDR);
+  });
+  test("Tailscale candidate: no warning, Add enabled", async () => {
+    await select("100.101.102.103");
+    const { disabled, s } = reason();
+    expect(disabled).toBe(false);
+    expect(s).not.toContain(WARNING);
+    expect(s).not.toContain(ALLOW);
+  });
+  test("LAN address: warning, Add disabled until ticked, sends the permission", async () => {
+    await select("192.168.1.20");
+    let r = reason();
+    expect(r.s).toContain(WARNING);
+    expect(r.disabled).toBe(true);
+    expect(r.s).toContain(NEED_TICK);
+    one(Checkbox).props.onChange(true);
+    r = reason();
+    expect(r.disabled).toBe(false);
+    expect(r.s).not.toContain(NEED_TICK);
+    H.reply = ok(listenView());
+    await button("Add")?.props.onClick();
+    expect(H.sent).toEqual([{ addr: "192.168.1.20", allowUnencrypted: true }]);
+  });
+  test("changing the address resets the checkbox", async () => {
+    await select("custom");
+    await type("192.168.1.30");
+    one(Checkbox).props.onChange(true);
+    expect(one(Checkbox).props.checked).toBe(true);
+    await type("192.168.1.31");
+    expect(one(Checkbox).props.checked).toBe(false);
+    expect(reason().disabled).toBe(true);
+    await select("192.168.1.20");
+    expect(one(Checkbox).props.checked).toBe(false);
+  });
+  test("unparseable custom text warns too; refusal shows inline as an alert", async () => {
+    await select("custom");
+    await type("my-laptop");
+    expect(html()).toContain(WARNING);
+    one(Checkbox).props.onChange(true);
+    const [status, message] = LISTEN_REFUSALS["invalid-address"];
+    H.reply = {
+      ok: false,
+      fail: {
+        type: "api",
+        status,
+        error: { kind: "rule", detail: { rule: { listen: { code: "invalid-address" } } }, message },
+      },
+    };
+    await button("Add")?.props.onClick();
+    expect(html()).toMatch(new RegExp(`role="alert">${message}`));
+  });
+  test("rows: state text, unencrypted note, pair only when serving, remove", async () => {
+    const v = listenView();
+    await mount({
+      ...v,
+      addrs: [
+        {
+          addr: "100.101.102.103",
+          url: "http://100.101.102.103:4417",
+          iface: "utun4",
+          tailscale: true,
+          allowUnencrypted: false,
+          state: "serving",
+        },
+        {
+          addr: "192.168.1.40",
+          url: "http://192.168.1.40:4417",
+          iface: null,
+          tailscale: false,
+          allowUnencrypted: true,
+          state: "absent",
+        },
+      ],
+    });
+    const s = html();
+    expect(s).toContain("utun4 — 100.101.102.103:4417");
+    expect(s).toContain("No network on this computer has this address now");
+    expect(s.match(/Unencrypted connections allowed/g)).toHaveLength(1);
+    expect(all(render(), Button).filter((b) => b.props.children === "Pair a device")).toHaveLength(
+      1,
+    );
+    H.reply = ok(v);
+    await button("Remove 192.168.1.40")?.props.onClick();
+    expect(H.sent).toEqual([{ remove: "192.168.1.40" }]);
+  });
+  test("desk false: read-only, no add, remove or pair", async () => {
+    await mount({
+      ...listenView(),
+      desk: false,
+      addrs: [
+        {
+          addr: "100.101.102.103",
+          url: "http://100.101.102.103:4417",
+          iface: "utun4",
+          tailscale: true,
+          allowUnencrypted: false,
+          state: "serving",
+        },
+      ],
+    });
+    expect(html()).toContain(FROM_DESK);
+    expect(all(render(), Button)).toHaveLength(0);
+    expect(all(render(), Select)).toHaveLength(0);
+  });
+});

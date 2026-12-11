@@ -19,9 +19,12 @@ import type {
   EventView,
   FlagReason,
   ItemView,
+  ListenEntry,
+  ListenView,
   MarkRead,
   MediaType,
   NoteView,
+  PairLink,
   Pre,
   ProjectCommand,
   ProjectEventView,
@@ -35,6 +38,7 @@ import type {
   Status,
   SystemStatus,
 } from "../../src/api";
+import { isTailscale } from "../../src/system/net";
 import * as fx from "./fixtures";
 
 /** "destroy" drops the socket without a reply (network failure). */
@@ -71,6 +75,7 @@ export type Fake = {
   onLimit(fn: (method: string, body: unknown) => CommandReply): void;
   onAutoMergeDefault(fn: (method: string, body: unknown) => CommandReply): void;
   onAutoApproveDefault(fn: (method: string, body: unknown) => CommandReply): void;
+  onListen(fn: (method: string, path: string, body: unknown) => CommandReply | undefined): void;
   /** `POST /api/terminal/focus`: 204, or the daemon's 503 `unavailable` when `ok` is false. */
   focusTerminal(ok: boolean): void;
   /** The next `"METHOD /path"` request is recorded, then answered with two Content-Length headers: a fetch error Chromium does not resend, as it does a reused socket closed before any byte. */
@@ -189,6 +194,11 @@ const staleCharter = (c: CharterView | undefined): Refused => ({
 export async function startFake(opts: { dist: string; keepaliveMs?: number }): Promise<Fake> {
   const dist = normalize(opts.dist);
   const tokens = new Set<string>();
+  const issue = () => {
+    const t = hex();
+    tokens.add(t);
+    return t;
+  };
   const sessions = new Set<string>();
   const open = new Set<ServerResponse>();
   const requests: string[] = [];
@@ -735,6 +745,54 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     return { status: 200, body: amDefault };
   };
   let focusOk = true;
+  const base = fx.listenView();
+  let listenAddrs: ListenEntry[] = [];
+  const listenView = (): ListenView => ({
+    ...base,
+    addrs: listenAddrs,
+    candidates: base.candidates.filter((c) => !listenAddrs.some((a) => a.addr === c.addr)),
+  });
+  let onListen = (_m: string, _p: string, _b: unknown): CommandReply | undefined => undefined;
+  const listenDefault = (method: string, path: string, body: unknown): CommandReply => {
+    const b = (body ?? {}) as { addr?: unknown; allowUnencrypted?: unknown };
+    const addr = typeof b.addr === "string" ? b.addr : "";
+    const have = listenAddrs.find((a) => a.addr === addr);
+    if (path.endsWith("/pair")) {
+      if (have?.state !== "serving") return fx.listenRefusal("not-serving");
+      return {
+        status: 200,
+        body: {
+          url: `${have.url}/open#t=${issue()}`,
+          expiresAt: Date.now() + 60_000,
+          qr: fx.qrRows,
+        } satisfies PairLink,
+      };
+    }
+    if (method === "GET") return { status: 200, body: listenView() };
+    if (method === "DELETE") {
+      if (!have) return fx.listenRefusal("not-configured");
+      listenAddrs = listenAddrs.filter((a) => a !== have);
+      return { status: 200, body: listenView() };
+    }
+    const tailscale = isTailscale(addr);
+    if (tailscale === null) return fx.listenRefusal("invalid-address");
+    if (have) return fx.listenRefusal("duplicate");
+    const allow = b.allowUnencrypted === true;
+    if (!tailscale && !allow) return fx.listenRefusal("unencrypted-not-allowed");
+    const cand = base.candidates.find((c) => c.addr === addr);
+    listenAddrs = [
+      ...listenAddrs,
+      {
+        addr,
+        url: `http://${addr.includes(":") ? `[${addr}]` : addr}:${base.port}`,
+        iface: cand?.iface ?? null,
+        tailscale,
+        allowUnencrypted: allow && !tailscale,
+        state: cand ? "serving" : "absent",
+      },
+    ];
+    return { status: 200, body: listenView() };
+  };
   let onAutoApproveDefault = (method: string, body: unknown): CommandReply => {
     if (method === "GET") return { status: 200, body: aaDefault };
     const on = (body as { on?: unknown } | null)?.on;
@@ -966,6 +1024,12 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       return reply(onAutoMergeDefault(method, parsed));
     if (r === "GET /api/settings/auto-approve" || r === "PUT /api/settings/auto-approve")
       return reply(onAutoApproveDefault(method, parsed));
+    if (
+      /^(GET|POST|DELETE) \/api\/settings\/listen$|^POST \/api\/settings\/listen\/pair$/.test(r)
+    ) {
+      const b = method === "DELETE" ? { addr: url.searchParams.get("addr") } : parsed;
+      return reply(onListen(method, p, b) ?? listenDefault(method, p, b));
+    }
     if (r === "GET /api/agents") return reply(onAgents());
     if (r === "POST /api/terminal/focus")
       return focusOk
@@ -1089,11 +1153,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   return {
     url: `http://127.0.0.1:${port}`,
     requests,
-    issueToken() {
-      const t = hex();
-      tokens.add(t);
-      return t;
-    },
+    issueToken: issue,
     endSessions() {
       sessions.clear();
       dropStreams();
@@ -1131,6 +1191,9 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     },
     onAutoApproveDefault(fn) {
       onAutoApproveDefault = fn;
+    },
+    onListen(fn) {
+      onListen = fn;
     },
     onAutoMergeDefault(fn) {
       onAutoMergeDefault = fn;

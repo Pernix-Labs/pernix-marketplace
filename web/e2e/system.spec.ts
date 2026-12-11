@@ -530,3 +530,45 @@ test("footprint footer restored: normal rate line, no slowed line", async ({ fak
   await expect(footer(page).getByText(SLOWED)).toHaveCount(0);
   await expect(footer(page).locator(".px-sys__v--warn")).toHaveCount(0);
 });
+
+test("Listening on: added addresses read-only with states, no controls (R7.2)", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, {
+    ...systemHealthy,
+    daemon: {
+      ...systemHealthy.daemon,
+      listen: [
+        {
+          addr: "100.101.102.103",
+          url: "http://100.101.102.103:4417",
+          iface: "utun4",
+          tailscale: true,
+          allowUnencrypted: false,
+          state: "serving",
+        },
+        {
+          addr: "192.168.1.20",
+          url: "http://192.168.1.20:4417",
+          iface: "en0",
+          tailscale: false,
+          allowUnencrypted: true,
+          state: "addr-in-use",
+        },
+      ],
+    },
+  });
+  const list = card(page, "Listening on");
+  await expect(list.locator("li")).toHaveText([
+    "100.101.102.103:4417utun4 · Tailscale · Serving",
+    "192.168.1.20:4417en0 · Port in use, retrying",
+  ]);
+  await expect(list.getByRole("button")).toHaveCount(0);
+  await expect(list.getByRole("textbox")).toHaveCount(0);
+});
+
+test("Listening on is absent when no address is added", async ({ fake, page }) => {
+  await open(page, fake, systemHealthy);
+  await expect(card(page, "Listening on")).toHaveCount(0);
+});

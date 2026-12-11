@@ -12,6 +12,7 @@ import { Skeleton } from "../ui/Skeleton";
 import { AutoApproveDefault, AutoMergeDefault } from "./AutoMergeDefault";
 import { Limit } from "./Limit";
 import { ago } from "./model";
+import { Network } from "./Network";
 import { type Got, usePoll } from "./poll";
 
 export function SettingsPage() {
@@ -70,6 +71,7 @@ export function SettingsPage() {
         )}
         <AutoMergeDefault now={now} />
         <AutoApproveDefault now={now} />
+        <Network mobile={mobile} tick={got} />
       </div>
     </div>
   );
