@@ -11,3 +11,8 @@ run: run_60f72859b444
 - 2026-12-11T06:37:25Z ruling — foreman msg_0252fbbc04ed: human picks Q1 O2 (link+UI link+QR, pairing only from loopback session), Q3 O2, Q4 O2 with exact UX (warning text, per-address 'Allow unencrypted connections on this address' box, CLI --allow-unencrypted, stored with address); requirements approved; web/ may start once DAG approved
 - 2026-12-11T06:37:41Z dispatch — requirements rev2 task_f75731de7cff A ctx_a0b98bd84002 term_32a947cc-0e9d-4572-a44a-f81d4d9176b1
 - 2026-12-11T06:38:43Z gate — requirements approve (foreman msg_0252fbbc04ed, human picks Q1/Q3/Q4)
+- 2026-12-11T06:39:00Z dispatch — design task_f4875d68ffff A ctx_f2d3cc7b1fc2 term_eb8a147b-4ac5-497c-a839-6dbb30681226
+- 2026-12-11T06:46:17Z gate — ask gate_3059f495b0f3 on task_f4875d68ffff (status completed): design gate
+- 2026-12-11T06:46:41Z ruling — foreman msg_3e85bfc6cefd: design approve; QD1 O2 (qrcodegen crate), QD2 O1, QD3 O1; not-configured and revoke-all loopback-only accepted
+- 2026-12-11T06:46:56Z dispatch — design rev1 task_88341e4b1229 A ctx_5d64f9411266 term_80524c73-2da8-44a1-ad63-e2fb00a86e8a
+- 2026-12-11T06:47:58Z gate — design approve (foreman msg_3e85bfc6cefd, DR1-DR3)
