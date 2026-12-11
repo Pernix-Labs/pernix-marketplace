@@ -110,3 +110,13 @@ run: run_60f72859b444
 - 2026-12-11T14:15:41Z note — PR #139 opened (coord 4 + review-3 F1/F2). Spec branch merged spec-listen-4 (crates == spec-listen-4). Docs worker ctx_0667ae04eb03 (DR4 pool 48, DR5 iface bind). #138 CI waiting on windows cargo
 - 2026-12-11T14:16:00Z gate — ask gate_69ef32bede7e on task_569c27d28498 (status completed): PR #138 verdict
 - 2026-12-11T14:17:02Z note — docs 19efb7f3 (DR4 non-TS pool 48, DR5 iface bind, F3 accepted)
+- 2026-12-11T14:27:14Z gate — PR #138 merged 914549cf (foreman msg_8a4e4f7daa0d); fold web F1 link expiry, F2 pair panel only while serving, F3 not-tailscale text, F4 refused Remove on its row into coord 6 PR
+- 2026-12-11T14:27:22Z dispatch — coord 6 prep worker: merge main, re-measure caps, #138 review F1-F4, e2e:daemon
+- 2026-12-11T14:36:40Z note — coord 6 prep done a102ccd2 89a8f993 e52d8276 (main merged, F1-F4 red-first, entry 43376, e2e:daemon 16/1/0); verify dispatched
+- 2026-12-11T14:36:53Z note — PR139 run 48800397514: 3 macOS jobs not acquired by runner; asked foreman to rerun
+- 2026-12-11T14:42:42Z note — verify coord 6 REJECT: F1 timer not cleared on unmount, mint setPanel race (F2 gap); rework dispatched
+- 2026-12-11T14:44:34Z note — coord 6 rework ruling (C): entry 43376->43381 hash churn, routes to measured
+- 2026-12-11T14:53:57Z note — coord 6 rework 3d5b98ce reviewed by C (diff matches requests, red-first, gates green); PR opened
+- 2026-12-11T15:08:33Z note — PR140 web windows: annotate.spec.ts:344 mobile Tab timeout 30 s (unrelated area); asked foreman to rerun
+- 2026-12-11T15:16:18Z gate — ask gate_b194ea2fdb3b on task_ed907954463f (status completed): PR #139 verdict
+- 2026-12-11T15:34:36Z gate — PR #139 merged b770dcd9 (foreman msg_853054bc2fc4); fold into docs PR: F1 rebind on if_nametoindex change, F2 linux SO_BINDTODEVICE readback test (skip EPERM), F3 CLI agent identity exit 10 test
