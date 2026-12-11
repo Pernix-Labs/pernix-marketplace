@@ -384,7 +384,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pernix-api"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "axum",
  "bytes",
@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "pernix-cli"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "bytes",
  "clap",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "pernix-daemon"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "bytes",
  "http-body-util",
@@ -449,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "pernix-engine"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "bytes",
  "getrandom",
@@ -465,7 +465,7 @@ dependencies = [
 
 [[package]]
 name = "pernix-model"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "serde",
  "serde_json",
@@ -474,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "pernix-orca"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "pernix-orca",
  "proptest",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "pernix-rules"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "pernix-model",
  "proptest",
@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "pernix-store"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "pernix-model",
  "pernix-rules",
@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "pernix-svc"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "libc",
  "serde",
@@ -927,7 +927,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "sha2",
 ]
