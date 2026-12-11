@@ -194,6 +194,7 @@ fn listen(out: &mut dyn Write, l: &ListenView) -> Result<(), Local> {
             ListenState::AddrInUse => "addr-in-use",
             ListenState::PermissionDenied => "permission-denied",
             ListenState::BindFailed => "bind-failed",
+            ListenState::NotTailscale => "not-tailscale",
         };
         rows.push([host, e.iface.as_deref().unwrap_or("").into(), state.into()]);
     }
