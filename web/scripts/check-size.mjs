@@ -127,24 +127,25 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-10-web-nav task 6 merge of origin/main #130 (P6 mobile item tabs History and Assignments in ItemPage.tsx on top of P1-P5 with review fixes; no new import, chunk-hash churn; larger cap of each side, raised to measured on the merged tree): src/threads/ThreadsTab.tsx 12168 -> 12170, src/threads/Composer.tsx 7965 -> 7966, src/docs/DocsTab.tsx 9322 -> 9324, src/annotate/NoteEditor.tsx 7633 -> 7634, src/item/approvals.tsx 3307 -> 3308, src/needs/NeedsPage.tsx 6309 -> 6313, src/project/ProjectPage.tsx 16047 -> 16054, src/project/CharterEditor.tsx 7332 -> 7333, src/project/dialogs.tsx 3524 -> 3528, src/system/SystemPage.tsx 11427 -> 11444, /board 43613 -> 43620, /items/:id/threads 75269 -> 75270, /items/:id/threads+compose 80128 -> 80131, /items/:id/docs 72869 -> 72870, /items/:id/attachments/:at 79541 -> 79546, /items/:id/attachments/:at+note 84598 -> 84605, /items/new 70320 -> 70327, /items/:id/edit 70320 -> 70327, /needs-you 49588 -> 49603, /projects 59326 -> 59344, /projects/:key 59326 -> 59344, /system 54711 -> 54734, /settings 54711 -> 54734, entry 43284 -> 43290.
  * docs/specs/2026-12-10-web-nav task 7 merge of origin/main #131 (P7 Details Project value Link in Details.tsx on top of P1-P6 with review fixes; no new import; caps were the larger of each side, moved caps set to the measured merged build; values versus main): src/move/MoveTo.tsx 6649 -> 6647, src/move/dialogs.tsx 4019 -> 4015, src/threads/ThreadsTab.tsx 12170 -> 12163, src/attach/AttachmentsCard.tsx 3450 -> 3445, src/attach/upload.tsx 3128 -> 3122, src/docs/DocsTab.tsx 9324 -> 9319, src/reports/ReportsTab.tsx 8294 -> 8290, src/annotate/NoteEditor.tsx 7634 -> 7633, src/item/stages.tsx 4937 -> 4932, src/item/approvals.tsx 3308 -> 3306, src/item/confirm.tsx 5024 -> 5018, src/item/changes.tsx 3640 -> 3639, src/needs/NeedsPage.tsx 6313 -> 6310, src/project/CharterEditor.tsx 7333 -> 7331, src/project/History.tsx 900 -> 898, src/assign/AssignTab.tsx 13442 -> 13430.
  * docs/specs/2026-12-10-web-nav task 7 #132 review F1 (Details Project link uses projectHref from text/labels.ts on the entry; one more import name, chunk-hash churn; caps at measured size): src/form/FormPage.tsx 27041 -> 27042, src/item/ItemPage.tsx 22844 -> 22854, src/move/MoveTo.tsx 6647 -> 6651, src/move/dialogs.tsx 4015 -> 4020, src/threads/ThreadsTab.tsx 12163 -> 12175, src/attach/AttachmentsCard.tsx 3445 -> 3449, src/attach/upload.tsx 3122 -> 3128, src/docs/DocsTab.tsx 9319 -> 9328, src/reports/ReportsTab.tsx 8290 -> 8297, src/annotate/NoteEditor.tsx 7633 -> 7638, src/item/approvals.tsx 3306 -> 3309, src/item/confirm.tsx 5018 -> 5028, src/board/legacy.ts 389 -> 390, src/item/changes.tsx 3639 -> 3642, src/needs/NeedsPage.tsx 6310 -> 6312, src/project/CharterEditor.tsx 7331 -> 7337, src/project/History.tsx 898 -> 899, src/assign/AssignTab.tsx 13430 -> 13446, /items/:id 69277 -> 69290, /items/:id/threads 75270 -> 75290, /items/:id/threads+compose 80131 -> 80150, /items/:id+stage 74214 -> 74222, /items/:id/docs 72870 -> 72889, /items/:id/reports 72137 -> 72154, /items/:id/attachments/:at 79546 -> 79554, /items/:id/attachments/:at+note 84605 -> 84616, /items/:id/assignments 72829 -> 72846.
+ * fix(web) board Show more updater (setExpanded takes the updater form in BoardPage.tsx; no new import, chunk-hash churn; caps at measured size): src/item/stages.tsx 4932 -> 4933, /items/:id 69290 -> 69291, /items/:id+stage 74222 -> 74224, /items/:id/attachments/:at 79554 -> 79559, /items/:id/assignments 72846 -> 72848.
  */
 export const ROUTE_CAPS = {
   "/board": 43620,
-  "/items/:id": 69290,
+  "/items/:id": 69291,
   "/items/new": 70327,
   "/items/:id/edit": 70327,
   "/items/:id/threads": 75290,
   "/items/:id/threads+compose": 80150,
-  "/items/:id+stage": 74222,
+  "/items/:id+stage": 74224,
   "/items/:id/docs": 72889,
   "/items/:id/reports": 72154,
-  "/items/:id/attachments/:at": 79554,
+  "/items/:id/attachments/:at": 79559,
   "/items/:id/attachments/:at+note": 84616,
   "/needs-you": 49603,
   "/projects": 59344,
   "/projects/:key": 59344,
   "/system": 54734,
-  "/items/:id/assignments": 72846,
+  "/items/:id/assignments": 72848,
   "/settings": 54734,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
@@ -201,7 +202,7 @@ export const CAPS = {
   "src/reports/ReportsTab.tsx": 8297,
   "src/annotate/AnnotateView.tsx": 16776,
   "src/annotate/NoteEditor.tsx": 7638,
-  "src/item/stages.tsx": 4932,
+  "src/item/stages.tsx": 4933,
   "src/item/approvals.tsx": 3309,
   "src/item/confirm.tsx": 5028,
   "src/item/ConfirmDialog.tsx": 1764,
