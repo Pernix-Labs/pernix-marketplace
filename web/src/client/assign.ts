@@ -1,5 +1,6 @@
 import type { AgentMatrixView, InProgressView, SetLimit } from "../api";
 import { call } from "./http";
+import { newKey } from "./key";
 
 export const agents = () => call<AgentMatrixView>("GET", "/api/agents");
 export const setLimit = (body: SetLimit, key: string) =>
@@ -12,7 +13,7 @@ export class Keys {
     const k = JSON.stringify(cmd);
     let v = this.m.get(k);
     if (v === undefined) {
-      v = crypto.randomUUID();
+      v = newKey();
       this.m.set(k, v);
     }
     return v;

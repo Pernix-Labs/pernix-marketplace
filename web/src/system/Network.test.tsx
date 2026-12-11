@@ -15,6 +15,7 @@ const H = vi.hoisted(() => ({
   get: null as unknown,
   sent: [] as unknown[],
   reply: null as unknown,
+  cleanups: [] as (() => void)[],
 }));
 
 vi.mock("preact/hooks", async (orig) => {
@@ -31,10 +32,16 @@ vi.mock("preact/hooks", async (orig) => {
         },
       ];
     },
-    useEffect: (fn: () => void) => {
+    useRef: (init: unknown) => {
+      const i = H.i++;
+      if (!(i in H.slots)) H.slots[i] = { current: init };
+      return H.slots[i];
+    },
+    // Every effect runs on a mount render, the first or one after H.mounted is reset.
+    useEffect: (fn: () => unknown) => {
       if (!H.mounted) {
-        H.mounted = true;
-        fn();
+        const c = fn();
+        if (typeof c === "function") H.cleanups.push(c as () => void);
       }
     },
     useId: () => "id",
@@ -57,14 +64,18 @@ vi.mock("../client/listen", () => ({
   pair: async () => H.reply,
 }));
 
-const { Network, ALLOW, FROM_DESK, NEED_ADDR, NEED_TICK, OLD_DAEMON, WARNING } = await import(
-  "./Network"
-);
+const { Network, ALLOW, FAILED, FROM_DESK, NEED_ADDR, NEED_TICK, OLD_DAEMON, WARNING } =
+  await import("./Network");
 
 const ok = (body: unknown) => ({ ok: true, status: 200, value: body });
 const render = () => {
   H.i = 0;
-  return Network({ mobile: false, tick: 0 }) as VNode;
+  const v = Network({ mobile: false, tick: 0 }) as VNode;
+  H.mounted = true;
+  return v;
+};
+const unmount = () => {
+  for (const c of H.cleanups.splice(0)) c();
 };
 const html = () => renderToString(render());
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -106,9 +117,19 @@ const mount = async (v: ListenView) => {
   H.mounted = false;
   H.sent = [];
   H.reply = null;
+  H.cleanups = [];
   H.get = ok(v);
   render();
   await flush();
+};
+
+const serving = {
+  addr: "100.101.102.103",
+  url: "http://100.101.102.103:4417",
+  iface: "utun4",
+  tailscale: true,
+  allowUnencrypted: false,
+  state: "serving" as const,
 };
 
 beforeEach(() => mount(listenView()));
@@ -223,7 +244,7 @@ describe("Network access card", () => {
     await mount({ ...listenView(), addrs: [notTailscaleEntry] });
     const s = html();
     expect(s).toContain(
-      "Not on Tailscale now. Allow unencrypted connections to use it on this network.",
+      "Not on Tailscale now. To use it on this network, remove it and add it again with unencrypted connections allowed.",
     );
     expect(s).not.toContain("Unencrypted connections allowed");
     expect(all(render(), Button).filter((b) => b.props.children === "Pair a device")).toHaveLength(
@@ -243,6 +264,87 @@ describe("Network access card", () => {
     await flush();
     expect(html()).not.toContain(OLD_DAEMON);
     expect(html()).not.toContain('role="alert"');
+  });
+  test("pair link turns into Link expired at expiresAt, New link stays", async () => {
+    await mount({ ...listenView(), addrs: [serving] });
+    vi.useFakeTimers();
+    try {
+      const url = "http://100.101.102.103:4417/open#t";
+      H.reply = ok({ url, expiresAt: Date.now() + 60_000, qr: ["#"] });
+      button("Pair a device")?.props.onClick();
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(html()).toContain(url);
+      expect(html()).not.toContain("Link expired");
+      await vi.advanceTimersByTimeAsync(1);
+      const s = html();
+      expect(s).toContain("Link expired");
+      expect(s).not.toContain(url);
+      expect(button("Copy link")).toBeUndefined();
+      expect(button("New link")).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  test("the expiry timer is cleared on unmount and when a new link is minted", async () => {
+    await mount({ ...listenView(), addrs: [serving] });
+    vi.useFakeTimers();
+    try {
+      H.reply = ok({ url: "http://x/open#t", expiresAt: Date.now() + 60_000, qr: [] });
+      button("Pair a device")?.props.onClick();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(1);
+      button("New link")?.props.onClick();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(1);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  test("a pair reply after its row left serving does not reopen the panel", async () => {
+    await mount({ ...listenView(), addrs: [serving] });
+    let answer = (_: unknown) => {};
+    H.reply = new Promise((r) => {
+      answer = r;
+    });
+    button("Pair a device")?.props.onClick();
+    H.mounted = false;
+    H.get = ok({ ...listenView(), addrs: [{ ...serving, state: "absent" }] });
+    render();
+    await flush();
+    answer(ok({ url: "http://x/open#t", expiresAt: Date.now() + 60_000, qr: [] }));
+    await flush();
+    expect(button("New link")).toBeUndefined();
+  });
+  test("pair panel closes when its row leaves serving", async () => {
+    await mount({ ...listenView(), addrs: [serving] });
+    H.reply = ok({
+      url: "http://100.101.102.103:4417/open#t",
+      expiresAt: Date.now() + 60_000,
+      qr: [],
+    });
+    button("Pair a device")?.props.onClick();
+    await flush();
+    expect(button("New link")).toBeDefined();
+    const reread = async (state: "serving" | "absent") => {
+      H.mounted = false;
+      H.get = ok({ ...listenView(), addrs: [{ ...serving, state }] });
+      render();
+      await flush();
+    };
+    await reread("absent");
+    expect(button("New link")).toBeUndefined();
+    await reread("serving");
+    expect(button("New link")).toBeUndefined();
+  });
+  test("a refused Remove shows on its own row", async () => {
+    await mount({ ...listenView(), addrs: [serving] });
+    H.reply = { ok: false, fail: { type: "http" } };
+    await button(`Remove ${serving.addr}`)?.props.onClick();
+    const row = all(render(), "li").find((l) => l.key === serving.addr);
+    expect(renderToString(row as VNode)).toContain(`role="alert">${FAILED}`);
+    expect(html().match(new RegExp(FAILED, "g"))).toHaveLength(1);
   });
   test("desk false: read-only, no add, remove or pair", async () => {
     await mount({

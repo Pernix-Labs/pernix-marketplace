@@ -1,6 +1,7 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ListenEntry, ListenView, PairLink } from "../api";
 import type { Fail, Result } from "../client/http";
+import { newKey } from "../client/key";
 import { addListen, listen, pair, removeListen } from "../client/listen";
 import { useLive } from "../live";
 import { Button } from "../ui/Button";
@@ -25,7 +26,7 @@ const CUSTOM = "custom";
 const host = (e: ListenEntry) => e.url.replace(/^http:\/\//, "");
 const failText = (f: Fail) => (f.type === "api" ? f.error.message : FAILED);
 
-type Panel = { addr: string; link: PairLink | null; error: string | null };
+type Panel = { addr: string; link: PairLink | null; error: string | null; expired?: boolean };
 
 export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const { writable } = useLive();
@@ -34,13 +35,22 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const [pick, setPick] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [ticked, setTicked] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  // `at` is the row a refused Remove belongs to, "" for the add form.
+  const [refusal, setRefusal] = useState<{ at: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const expiry = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // The pair panel lives only while its row is serving.
+  const show = (v: ListenView) => {
+    setView(v);
+    setPanel((p) =>
+      p && v.addrs.some((e) => e.addr === p.addr && e.state === "serving") ? p : null,
+    );
+  };
   useEffect(() => {
     void listen().then((r) => {
       if (r.ok) {
-        setView(r.value);
+        show(r.value);
         setNote(null);
       } else
         setNote(
@@ -50,6 +60,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
         );
     });
   }, [tick]);
+  useEffect(() => () => clearTimeout(expiry.current), []);
 
   const size = mobile ? "touch" : "md";
   const bsize = mobile ? "touch" : "sm";
@@ -58,16 +69,16 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const allow = warn && ticked === addr;
   const reason = !addr ? NEED_ADDR : warn && !allow ? NEED_TICK : null;
 
-  const write = async (send: (key: string) => Promise<Result<ListenView>>) => {
+  const write = async (send: (key: string) => Promise<Result<ListenView>>, at = "") => {
     setBusy(true);
     setRefusal(null);
-    const r = await send(crypto.randomUUID());
+    const r = await send(newKey());
     setBusy(false);
     if (!r.ok) {
-      setRefusal(failText(r.fail));
+      setRefusal({ at, text: failText(r.fail) });
       return false;
     }
-    setView(r.value);
+    show(r.value);
     return true;
   };
   const add = async () => {
@@ -80,12 +91,18 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   };
   const mint = async (a: string) => {
     setPanel({ addr: a, link: null, error: null });
-    const r = await pair(a, crypto.randomUUID());
-    setPanel(
-      r.ok
-        ? { addr: a, link: r.value, error: null }
-        : { addr: a, link: null, error: failText(r.fail) },
-    );
+    const r = await pair(a, newKey());
+    const next = r.ok
+      ? { addr: a, link: r.value, error: null }
+      : { addr: a, link: null, error: failText(r.fail) };
+    // The row may have left serving while pair() was in flight.
+    setPanel((p) => (p?.addr === a ? next : p));
+    clearTimeout(expiry.current);
+    if (r.ok)
+      expiry.current = setTimeout(
+        () => setPanel((p) => (p?.link === r.value ? { ...p, expired: true } : p)),
+        r.value.expiresAt - Date.now(),
+      );
   };
   const choose = (v: string) => {
     setPick(v);
@@ -125,14 +142,16 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                       size={bsize}
                       aria-label={`Remove ${e.addr}`}
                       disabled={!writable || busy}
-                      onClick={() => {
-                        if (panel?.addr === e.addr) setPanel(null);
-                        void write((k) => removeListen(e.addr, k));
-                      }}
+                      onClick={() => write((k) => removeListen(e.addr, k), e.addr)}
                     >
                       Remove
                     </Button>
                   </span>
+                )}
+                {refusal?.at === e.addr && (
+                  <p class="px-sys__hint" role="alert">
+                    {refusal.text}
+                  </p>
                 )}
                 {desk && panel?.addr === e.addr && (
                   <div class="px-sys__pair">
@@ -141,7 +160,8 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                         {panel.error}
                       </p>
                     )}
-                    {panel.link && (
+                    {panel.expired && <p class="px-sys__caption">Link expired</p>}
+                    {panel.link && !panel.expired && (
                       <>
                         <CodeBlock>{panel.link.url}</CodeBlock>
                         <Qr rows={panel.link.qr} />
@@ -149,15 +169,17 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                       </>
                     )}
                     <span class="px-sys__netact">
-                      {panel.link && (
+                      {panel.link && !panel.expired && (
                         <Button
                           size={bsize}
                           onClick={() =>
                             panel.link &&
-                            navigator.clipboard.writeText(panel.link.url).then(
-                              () => toast("success", "Link copied."),
-                              () => toast("error", "Couldn't copy the link."),
-                            )
+                            Promise.resolve()
+                              .then(() => navigator.clipboard.writeText(panel.link?.url ?? ""))
+                              .then(
+                                () => toast("success", "Link copied."),
+                                () => toast("error", "Couldn't copy the link."),
+                              )
                           }
                         >
                           Copy link
@@ -213,9 +235,9 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                   />
                 </>
               )}
-              {refusal && (
+              {refusal?.at === "" && (
                 <p class="px-sys__hint" role="alert">
-                  {refusal}
+                  {refusal.text}
                 </p>
               )}
               <div class="px-sys__limitact">
