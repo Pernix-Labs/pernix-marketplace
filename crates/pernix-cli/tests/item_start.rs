@@ -6,8 +6,8 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::support::Daemon;
-use common::support::serve_catalog;
 use common::support::world::handle;
+use common::support::{fake_orca, serve_catalog};
 use common::{
     FM, WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, orca_rule, orca_starts,
     pernix, planned, planned_with, prompt_files, receipt_fixture, refuse_catalog, show,
@@ -185,14 +185,16 @@ fn child_env_inherited_and_timeout() {
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
     assert!(prompt_files(&d).is_empty());
     // Lease released by the abort: the next start runs at once. The env check rides on this
-    // run: the killed child may die before it logs.
+    // run, with its own fake and log: the killed child may die before, or while, it logs.
+    let orca = fake_orca(&d.scratch.root.join("worker2"));
     orca_rule(&orca, &argv, &fixture, 0, "");
     let mut env = fm_env(&d, Some(&orca));
     env.push(("PERNIX_INHERIT_MARK", "1".into()));
     let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
     assert_eq!(code, 0, "{err}");
     let starts = orca_starts(&orca);
-    let names: Vec<&str> = starts.last().expect("logged start").1.split(' ').collect();
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    let names: Vec<&str> = starts[0].1.split(' ').collect();
     for n in [
         "PERNIX_INHERIT_MARK",
         "ORCA_TERMINAL_HANDLE",

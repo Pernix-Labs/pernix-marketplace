@@ -68,7 +68,10 @@ fn main() -> ExitCode {
         let cwd = env::current_dir()
             .map(|d| d.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let _ = writeln!(log, "{argv}\t{}{udp}{mode}\tcwd={cwd}", names.join(" "));
+        // One write: `writeln!` on a `File` writes per fragment, so a killed run could leave a
+        // torn line that the next run's line is glued to.
+        let line = format!("{argv}\t{}{udp}{mode}\tcwd={cwd}\n", names.join(" "));
+        let _ = log.write_all(line.as_bytes());
     }
 
     let cfg = fs::read_to_string(dir.join("fake-orca.cfg")).unwrap_or_default();
