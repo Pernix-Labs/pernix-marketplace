@@ -128,3 +128,5 @@ run: run_60f72859b444
 - 2026-12-11T16:09:45Z dispatch — spec-listen-6 removed (squash-merged as #140); final web worker ctx_8173a272e581 for #140 review F1-F4 on spec branch
 - 2026-12-11T16:37:17Z note — #140 review F1-F4 on spec branch: f465fb8d, 71ad857f, 8b9c1b3c, c1894f36, 4bcea699 (red-first; entry 43379/43381); pushing #141
 - 2026-12-11T17:12:56Z gate — ask gate_e1c86db3af23 on task_dc303aab87fe (status completed): PR #141 verdict
+- 2026-12-11T17:18:26Z gate — PR #141 review-comments (foreman msg_f3b7b8323ccd): F1/F2 doc test names + Net::index, F3 fake Origin check matches gate_check; worker dispatched
+- 2026-12-11T17:23:30Z note — #141 review fixes f6dfd687 (docs F1/F2), de0d013f (fake Origin gate F3, red-before); pushing
