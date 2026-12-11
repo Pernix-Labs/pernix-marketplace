@@ -59,7 +59,7 @@ Coords follow design "Task boundaries". T2 (QR) is folded into 3. Number 2 is un
 
 In `web/`: `pnpm run typecheck`, `pnpm run lint`, `pnpm test`, `pnpm run build` (size check), headless `pnpm run e2e` (full suite, fake daemon).
 
-- [ ] 1 Model + engine: wire types, validation, settings key, Core methods, generated types
+- [x] 1 Model + engine: wire types, validation, settings key, Core methods, generated types
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/src/error.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/listen.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/src/settings.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/settings.rs, crates/pernix-engine/tests/core.rs, crates/pernix-api/src/errors.rs, web/src/api/ListenState.ts, web/src/api/ListenEntry.ts, web/src/api/ListenCandidate.ts, web/src/api/ListenView.ts, web/src/api/AddListenAddr.ts, web/src/api/PairRequest.ts, web/src/api/PairLink.ts, web/src/api/ListenRefusal.ts, web/src/api/RuleError.ts, web/src/api/Action.ts, web/src/api/DaemonInfo.ts, web/src/api/index.ts, web/src/text/rules.ts, web/src/text/rules.test.ts, web/scripts/check-size.mjs
   - Agent: any
   - Verify: standard
@@ -77,7 +77,7 @@ In `web/`: `pnpm run typecheck`, `pnpm run lint`, `pnpm test`, `pnpm run build` 
   - PR body: model, validation, settings key, Core methods and generated types only. No route, CLI or UI yet, nothing user-visible.
   - Acceptance: Rust gates and web gates green. The branch builds and passes its gates on its own, without later coords.
 
-- [ ] 3 API: listener set, Host/Origin per listener, sessions, pairing, QR, routes
+- [x] 3 API: listener set, Host/Origin per listener, sessions, pairing, QR, routes
   - Deps: 1
   - Files: Cargo.toml, Cargo.lock, crates/pernix-api/Cargo.toml, crates/pernix-api/src/lib.rs, crates/pernix-api/src/listen.rs, crates/pernix-api/src/auth.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/netif.rs, crates/pernix-api/src/added.rs, crates/pernix-api/src/qr.rs, crates/pernix-daemon/tests/listen.rs, crates/pernix-daemon/tests/logs.rs, crates/pernix-daemon/tests/support/mod.rs, crates/pernix-cli/tests/parity.rs
   - Agent: any
@@ -97,7 +97,7 @@ In `web/`: `pnpm run typecheck`, `pnpm run lint`, `pnpm test`, `pnpm run build` 
   - PR body: pernixd serves the configured addresses with the four listen routes, sessions, pairing and QR. No CLI or UI yet. `crates/pernix-cli/tests/parity.rs` holds a `PENDING_CLI` list of the four routes that coord 4 removes.
   - Acceptance: Rust gates green. The branch builds and passes its gates on its own, without later coords. `git diff` shows no change to `host_ok`/`origin_ok` bodies.
 
-- [ ] 4 CLI: `pernix settings listen` and `pernix open --addr`
+- [x] 4 CLI: `pernix settings listen` and `pernix open --addr`
   - Deps: 3
   - Files: crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/build.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/tests/settings.rs, crates/pernix-cli/tests/parity.rs
   - Agent: any
@@ -112,7 +112,7 @@ In `web/`: `pnpm run typecheck`, `pnpm run lint`, `pnpm test`, `pnpm run build` 
   - PR body: `pernix settings listen` and `pernix open --addr`. Removes the `PENDING_CLI` list coord 3 added.
   - Acceptance: Rust gates green. The branch builds and passes its gates on its own, without later coords.
 
-- [ ] 5 Web: Network access card, System list, fake daemon routes, e2e and axe
+- [x] 5 Web: Network access card, System list, fake daemon routes, e2e and axe
   - Deps: 1
   - Files: web/src/client/listen.ts, web/src/system/net.ts, web/src/system/net.test.ts, web/src/system/Network.tsx, web/src/system/Network.test.tsx, web/src/system/Qr.tsx, web/src/system/SettingsPage.tsx, web/src/system/SystemPage.tsx, web/src/system/system.css, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/listen.spec.ts, web/e2e/system.spec.ts, web/e2e/axe.spec.ts, web/scripts/check-size.mjs
   - Agent: any
@@ -129,7 +129,7 @@ In `web/`: `pnpm run typecheck`, `pnpm run lint`, `pnpm test`, `pnpm run build` 
   - PR body: the Network access card on `/settings` and the read-only list on System, tested against the fake daemon. The card calls the routes coord 3 ships. If coord 3 has not merged, say so: against a real daemon the card's requests fail until it does.
   - Acceptance: web gates green. The branch builds and passes its gates on its own, without later coords.
 
-- [ ] 6 Web: remote mobile e2e over an added address
+- [x] 6 Web: remote mobile e2e over an added address
   - Deps: 5
   - Files: web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/remote.spec.ts, web/scripts/check-size.mjs
   - Agent: any
