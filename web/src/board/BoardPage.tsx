@@ -316,7 +316,8 @@ function Loaded({
     expanded: [...expanded],
   }));
   const [expanded, setExpanded] = useState(() => new Set<Status>(saved?.expanded));
-  const more = (s: Status) => setExpanded(new Set(expanded).add(s));
+  // Updater form: clicks before the next render must not overwrite each other.
+  const more = (s: Status) => setExpanded((e) => new Set(e).add(s));
   const left = useRef(saved?.left ?? 0);
   useLayoutEffect(() => {
     if (!left.current || !scroller.current) return;
