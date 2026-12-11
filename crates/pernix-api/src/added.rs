@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use axum::Router;
-use pernix_engine::listen::{is_tailscale, refused};
+use pernix_engine::listen::{is_tailscale, refused, tailscale_iface};
 use pernix_model::wire::{ListenAddr, ListenCandidate, ListenEntry, ListenState, UiState};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
@@ -52,6 +52,8 @@ struct Slot {
     want: ListenAddr,
     state: ListenState,
     iface: Option<Box<str>>,
+    /// Last seen on a Tailscale-named interface (RL14 ruling).
+    tailscale: bool,
     run: Option<Run>,
 }
 
@@ -72,9 +74,14 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Interface name, plus ` Tailscale` in a Tailscale range (D5).
+/// Tailscale: a Tailscale range on a Tailscale-named interface (RL14 ruling).
+fn tailscale(name: &str, ip: IpAddr) -> bool {
+    is_tailscale(ip) && tailscale_iface(name)
+}
+
+/// Interface name, plus ` Tailscale` when `tailscale` (D5).
 fn label(name: &str, ip: IpAddr) -> Box<str> {
-    if is_tailscale(ip) {
+    if tailscale(name, ip) {
         format!("{name} Tailscale").into()
     } else {
         name.into()
@@ -123,6 +130,7 @@ impl Listen {
                     want: *w,
                     state: ListenState::Absent,
                     iface: None,
+                    tailscale: false,
                     run: None,
                 },
             };
@@ -190,6 +198,7 @@ impl Listen {
             return;
         };
         s.iface = Some(label(&i.name, ip));
+        s.tailscale = tailscale(&i.name, ip);
         if s.run.is_some() {
             return;
         }
@@ -237,9 +246,19 @@ impl Listen {
             .map(|i| ListenCandidate {
                 addr: i.ip.to_string().into(),
                 iface: label(&i.name, i.ip),
-                tailscale: is_tailscale(i.ip),
+                tailscale: tailscale(&i.name, i.ip),
             })
             .collect()
+    }
+
+    /// A Tailscale-named interface holds `addr` now (RL14 ruling); `false` when `addr` does not
+    /// parse or enumeration fails.
+    pub fn on_tailscale(&self, addr: &str) -> bool {
+        let Ok(ip) = addr.parse::<IpAddr>() else {
+            return false;
+        };
+        let mut v = Vec::new();
+        self.net.addrs(&mut v).is_ok() && v.iter().any(|i| i.ip == ip && tailscale(&i.name, ip))
     }
 
     /// Test seam: the poll task runs a pass now.
@@ -272,7 +291,7 @@ fn entry(s: &Slot, port: u16) -> ListenEntry {
         addr: ip.to_string().into(),
         url: format!("http://{}", SocketAddr::new(ip, port)).into(),
         iface: s.iface.clone(),
-        tailscale: is_tailscale(ip),
+        tailscale: s.tailscale,
         allow_unencrypted: s.want.allow_unencrypted,
         state: s.state,
     }

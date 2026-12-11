@@ -2021,10 +2021,12 @@ impl Core {
     }
 
     /// Adds a listen address (listen-addresses C3): H only, validated by `listen::check_add`,
-    /// written before it applies; a failed write changes nothing (R1.10).
+    /// written before it applies; a failed write changes nothing (R1.10). `on_tailscale`: a
+    /// Tailscale-named interface holds the address now, decided by the caller.
     pub fn add_listen_addr(
         &mut self,
         req: &wire::AddListenAddr,
+        on_tailscale: bool,
         actor: &Actor,
         channel: Channel,
     ) -> Result<wire::ListenAddr, CoreError> {
@@ -2034,7 +2036,7 @@ impl Core {
             }));
         }
         let have = self.listen_addrs();
-        let a = crate::listen::check_add(&req.addr, req.allow_unencrypted, have)
+        let a = crate::listen::check_add(&req.addr, req.allow_unencrypted, on_tailscale, have)
             .map_err(|code| CoreError::Rule(RuleError::Listen { code }))?;
         let mut next = have.to_vec();
         next.push(a);

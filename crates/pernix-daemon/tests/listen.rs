@@ -270,7 +270,7 @@ async fn refusals_permission_and_absent() {
     );
 
     // R1.7: valid but on no interface.
-    let v = ok(&add(&h, "100.100.1.1", false).await);
+    let v = ok(&add(&h, "100.100.1.1", true).await);
     assert_eq!(entry(&v, "100.100.1.1")["state"], "absent");
     assert!(net.bound(ip("100.100.1.1")).is_none());
 
@@ -311,9 +311,9 @@ async fn refusals_permission_and_absent() {
 
     // R1.9: 16 at most.
     for i in 0..14 {
-        ok(&add(&h, &format!("100.100.2.{i}"), false).await);
+        ok(&add(&h, &format!("100.100.2.{i}"), true).await);
     }
-    let (status, code, _) = refusal(&add(&h, "100.100.3.1", false).await);
+    let (status, code, _) = refusal(&add(&h, "100.100.3.1", true).await);
     assert_eq!((status, code.as_str()), (409, "too-many"));
 }
 
@@ -659,4 +659,42 @@ async fn remote_session_on_loopback_is_loopback_only() {
         assert_eq!((status, code.as_str()), (403, "loopback-only"));
     }
     assert_eq!(running(&d).listen_view().len(), 1);
+}
+
+/// RL14 ruling (review F3): a Tailscale-range address is Tailscale only while a Tailscale-named
+/// interface holds it. CGNAT on `en0`, or an address no interface holds, needs the permission
+/// and is never labeled Tailscale.
+#[tokio::test(flavor = "current_thread")]
+async fn cgnat_on_other_interface_is_not_tailscale() {
+    const CG: &str = "100.70.0.5";
+    let (d, net, session) = world("listen-cgnat");
+    net.set_ifaces(vec![iface("en0", CG), iface("tailscale0", TS)]);
+    let h = human(&d, &session);
+    let v = ok(&h.get("/api/settings/listen").await);
+    assert_eq!(
+        v["candidates"],
+        json!([
+            {"addr": CG, "iface": "en0", "tailscale": false},
+            {"addr": TS, "iface": "tailscale0 Tailscale", "tailscale": true},
+        ])
+    );
+    for a in [CG, "100.100.1.1"] {
+        let r = add(&h, a, false).await;
+        assert_eq!(
+            refusal(&r),
+            (409, "unencrypted-not-allowed".into(), UNENCRYPTED.into()),
+            "{a}"
+        );
+    }
+    let v = ok(&add(&h, CG, true).await);
+    let e = entry(&v, CG);
+    assert_eq!(e["state"], "serving", "{v}");
+    assert_eq!(e["iface"], "en0");
+    assert_eq!(e["tailscale"], false);
+    assert_eq!(e["allowUnencrypted"], true);
+    let v = ok(&add(&h, TS, false).await);
+    let e = entry(&v, TS);
+    assert_eq!(e["iface"], "tailscale0 Tailscale");
+    assert_eq!(e["tailscale"], true);
+    assert_eq!(e["allowUnencrypted"], false);
 }
