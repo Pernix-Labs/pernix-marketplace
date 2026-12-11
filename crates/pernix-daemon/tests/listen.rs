@@ -970,7 +970,7 @@ async fn one_address_cannot_take_the_whole_cap() {
         net.bound(ip(LAN)).expect("lan"),
     );
     let (ts_host, lan_host) = (format!("{TS}:{}", port(&d)), format!("{LAN}:{}", port(&d)));
-    let _held = vec![
+    let _held = [
         kept(lan, &lan_host).await,
         kept(lan, &lan_host).await,
         kept(lan, &lan_host).await,
