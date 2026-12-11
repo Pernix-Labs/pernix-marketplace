@@ -120,3 +120,5 @@ run: run_60f72859b444
 - 2026-12-11T15:08:33Z note — PR140 web windows: annotate.spec.ts:344 mobile Tab timeout 30 s (unrelated area); asked foreman to rerun
 - 2026-12-11T15:16:18Z gate — ask gate_b194ea2fdb3b on task_ed907954463f (status completed): PR #139 verdict
 - 2026-12-11T15:34:36Z gate — PR #139 merged b770dcd9 (foreman msg_853054bc2fc4); fold into docs PR: F1 rebind on if_nametoindex change, F2 linux SO_BINDTODEVICE readback test (skip EPERM), F3 CLI agent identity exit 10 test
+- 2026-12-11T15:43:21Z note — PR140: windows web rerun pass; embed+web macos not acquired by runner, asked foreman to rerun
+- 2026-12-11T15:54:23Z note — final fixes 33fba51e (F1 iface index rebind), c4411d48 (F2 linux SO_BINDTODEVICE readback, skip EPERM), fee4f550 (F3 CLI agent exit 10, red by mutation); main merged, diff vs main = docs + 4 Rust files
