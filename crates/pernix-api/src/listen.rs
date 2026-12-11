@@ -3,7 +3,7 @@
 use std::convert::Infallible;
 use std::fmt;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,6 +16,7 @@ use hyper_util::rt::TokioIo;
 use pernix_engine::DataDir;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 
 use crate::routes::{App, Conn};
 
@@ -41,6 +42,9 @@ pub struct ConnInfo {
     pub listener: Listener,
     /// CLI peer pid; `None` = unknown (refused for claim-less requests).
     pub peer: Option<u32>,
+    /// The configured address of an added listener (listen-addresses DD2); `None` = loopback
+    /// or CLI.
+    pub added: Option<IpAddr>,
 }
 
 /// The CLI socket path does not fit `sockaddr_un.sun_path`; `bind_cli` returns it inside
@@ -208,7 +212,12 @@ async fn rebind_every(addr: SocketAddr, every: Duration) -> io::Result<TcpListen
 
 /// Accept loop: one hyper `http1` connection per stream, router state `Conn` per connection.
 pub async fn serve_ui(l: TcpListener, router: Router<Conn>, app: Arc<App>) -> io::Result<()> {
-    serve_tcp(l, move |info| {
+    let info = ConnInfo {
+        listener: Listener::Ui,
+        peer: None,
+        added: None,
+    };
+    serve_tcp(l, info, None, move |info| {
         router.clone().with_state(Conn {
             app: Arc::clone(&app),
             info,
@@ -228,17 +237,20 @@ pub async fn serve_cli(l: CliListener, router: Router<Conn>, app: Arc<App>) -> i
     .await
 }
 
-async fn serve_tcp(l: TcpListener, make: impl Fn(ConnInfo) -> Router) -> io::Result<()> {
+/// TCP accept loop; `shut` set to `true` closes every connection it accepted (an added
+/// address removed or gone, R1.2).
+pub(crate) async fn serve_tcp(
+    l: TcpListener,
+    info: ConnInfo,
+    shut: Option<watch::Receiver<bool>>,
+    make: impl Fn(ConnInfo) -> Router,
+) -> io::Result<()> {
     loop {
         let Ok((io, _)) = l.accept().await else {
             tokio::time::sleep(ACCEPT_BACKOFF).await;
             continue;
         };
-        let info = ConnInfo {
-            listener: Listener::Ui,
-            peer: None,
-        };
-        spawn_conn(io, make(info));
+        spawn_conn(io, make(info), shut.clone());
     }
 }
 
@@ -258,8 +270,9 @@ async fn serve_local(l: CliListener, make: impl Fn(ConnInfo) -> Router) -> io::R
         let info = ConnInfo {
             listener: Listener::Cli,
             peer,
+            added: None,
         };
-        spawn_conn(io, make(info));
+        spawn_conn(io, make(info), None);
     }
 }
 
@@ -273,12 +286,13 @@ async fn serve_local(l: CliListener, make: impl Fn(ConnInfo) -> Router) -> io::R
         let info = ConnInfo {
             listener: Listener::Cli,
             peer: win::client_pid(&io),
+            added: None,
         };
-        spawn_conn(io, make(info));
+        spawn_conn(io, make(info), None);
     }
 }
 
-fn spawn_conn<I>(io: I, router: Router)
+fn spawn_conn<I>(io: I, router: Router, shut: Option<watch::Receiver<bool>>)
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -295,8 +309,19 @@ where
         tokio::select! {
             _ = conn => {}
             () = abort.notified() => {}
+            () = closed(shut) => {}
         }
     });
+}
+
+/// Resolves when `shut` turns `true` or its sender is gone; never for `None`.
+async fn closed(shut: Option<watch::Receiver<bool>>) {
+    match shut {
+        Some(mut rx) => {
+            let _ = rx.wait_for(|s| *s).await;
+        }
+        None => std::future::pending().await,
+    }
 }
 
 /// `Router` is always ready; the bound brings `tower::Service::call` into scope.
@@ -816,9 +841,40 @@ mod tests {
     async fn ui_serves_with_conn_info() {
         let l = bind_ui("127.0.0.1:0".parse().unwrap()).unwrap();
         let addr = l.local_addr().unwrap();
-        tokio::spawn(serve_tcp(l, echo));
+        let info = ConnInfo {
+            listener: Listener::Ui,
+            peer: None,
+            added: None,
+        };
+        tokio::spawn(serve_tcp(l, info, None, echo));
         let io = tokio::net::TcpStream::connect(addr).await.unwrap();
         assert_eq!(get_body(io).await, "Ui None");
+    }
+
+    /// R1.2: `shut` closes a connection the loop accepted, mid-keepalive.
+    #[tokio::test]
+    async fn shut_closes_open_connections() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let l = bind_ui("127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = l.local_addr().unwrap();
+        let (tx, rx) = watch::channel(false);
+        let info = ConnInfo {
+            listener: Listener::Ui,
+            peer: None,
+            added: Some("100.101.102.103".parse().unwrap()),
+        };
+        tokio::spawn(serve_tcp(l, info, Some(rx), echo));
+        let mut io = tokio::net::TcpStream::connect(addr).await.unwrap();
+        io.write_all(b"GET / HTTP/1.1\r\nhost: x\r\n\r\n")
+            .await
+            .unwrap();
+        let mut buf = [0u8; 512];
+        let n = io.read(&mut buf).await.unwrap();
+        assert!(String::from_utf8_lossy(&buf[..n]).ends_with("Ui None"));
+        tx.send_replace(true);
+        let end = tokio::time::timeout(Duration::from_secs(2), io.read(&mut buf)).await;
+        assert!(matches!(end, Ok(Ok(0) | Err(_))), "{end:?}");
     }
 
     #[tokio::test]
