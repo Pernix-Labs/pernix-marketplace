@@ -105,20 +105,25 @@ test("a thread reply over the added address sends the reply command from its own
 
   // Node, not the page: a browser cannot forge Origin, and the fake proxy takes no CONNECT.
   const [c] = await page.context().cookies(fake.addedUrl(ADDR));
-  const write = (origin: string) =>
+  const write = (origin?: string, method = "POST", path = "/commands") =>
     new Promise<number | undefined>((done, fail) => {
-      const r = request(`${fake.proxy}/api/items/${id}/commands`, {
-        method: "POST",
+      const r = request(`${fake.proxy}/api/items/${id}${path}`, {
+        method,
         headers: {
           host: new URL(fake.addedUrl(ADDR)).host,
-          origin,
+          ...(origin === undefined ? {} : { origin }),
           cookie: `${c.name}=${c.value}`,
-          "idempotency-key": origin,
+          "idempotency-key": `${method} ${origin}`,
         },
       });
       r.on("response", (x) => done(x.resume().statusCode)).on("error", fail);
-      r.end("{}");
+      r.end(method === "POST" ? "{}" : undefined);
     });
   expect(await write("http://127.0.0.1:4417")).toBe(403);
   expect(await write(fake.addedUrl(ADDR))).toBe(200);
+  // As gate_check: an absent Origin passes, and GET, HEAD and OPTIONS are exempt (#141 review F3).
+  expect(await write()).toBe(200);
+  expect(await write("http://127.0.0.1:4417", "GET", "")).toBe(200);
+  expect(await write("http://127.0.0.1:4417", "HEAD", "")).toBe(404);
+  expect(await write("http://127.0.0.1:4417", "OPTIONS", "")).toBe(404);
 });

@@ -990,8 +990,11 @@ export async function startFake(opts: {
     const method = req.method ?? "GET";
     const raw = method === "GET" ? Buffer.alloc(0) : await readBody(req);
     const body = raw.toString("utf8");
-    // Like pernixd gate_check: an added listener takes a write only from its own page (#140 review F4).
-    if (isAdded(req) && method !== "GET" && req.headers.origin !== `http://${req.headers.host}`) {
+    // Like pernixd gate_check: on an added listener a write needs Origin absent or its own page;
+    // GET, HEAD and OPTIONS are exempt (#140 review F4, #141 review F3).
+    const from = req.headers.origin;
+    const safe = method === "GET" || method === "HEAD" || method === "OPTIONS";
+    if (isAdded(req) && !safe && from !== undefined && from !== `http://${req.headers.host}`) {
       return send(res, 403, {
         kind: "auth",
         detail: { auth: "bad-origin" },
