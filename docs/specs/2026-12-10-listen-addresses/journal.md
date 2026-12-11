@@ -123,3 +123,7 @@ run: run_60f72859b444
 - 2026-12-11T15:43:21Z note — PR140: windows web rerun pass; embed+web macos not acquired by runner, asked foreman to rerun
 - 2026-12-11T15:54:23Z note — final fixes 33fba51e (F1 iface index rebind), c4411d48 (F2 linux SO_BINDTODEVICE readback, skip EPERM), fee4f550 (F3 CLI agent exit 10, red by mutation); main merged, diff vs main = docs + 4 Rust files
 - 2026-12-11T16:04:02Z note — PR141 opened; windows cargo flake item_start.rs:204 (unrelated, timeout); asked foreman to rerun
+- 2026-12-11T16:04:58Z gate — ask gate_2e46c392b9a3 on task_f62de89bb3c4 (status completed): PR #140 verdict
+- 2026-12-11T16:09:31Z gate — PR #140 merged ddb74c2c (foreman msg_6afa105ad5ae); fold into #141: F1 stale mint reply, F2 copyWithTip in RequestBar, F3 remote thread reply e2e, F4 fake Origin check on added Host
+- 2026-12-11T16:09:45Z dispatch — spec-listen-6 removed (squash-merged as #140); final web worker ctx_8173a272e581 for #140 review F1-F4 on spec branch
+- 2026-12-11T16:37:17Z note — #140 review F1-F4 on spec branch: f465fb8d, 71ad857f, 8b9c1b3c, c1894f36, 4bcea699 (red-first; entry 43379/43381); pushing #141
