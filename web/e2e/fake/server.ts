@@ -54,6 +54,10 @@ export type MarkLog = { item: string; thread: string; upTo: string | null };
 
 export type Fake = {
   url: string;
+  /** `proxy.server` for a context that reaches `addedUrl` through this fake. */
+  proxy: string;
+  /** `http://<addr>:4417`, an added listener when `addr` is in `startFake`'s `added`. */
+  addedUrl(addr: string): string;
   requests: string[];
   issueToken(): string;
   endSessions(): void;
@@ -191,7 +195,11 @@ const staleCharter = (c: CharterView | undefined): Refused => ({
   },
 });
 
-export async function startFake(opts: { dist: string; keepaliveMs?: number }): Promise<Fake> {
+export async function startFake(opts: {
+  dist: string;
+  keepaliveMs?: number;
+  added?: string[];
+}): Promise<Fake> {
   const dist = normalize(opts.dist);
   const tokens = new Set<string>();
   const issue = () => {
@@ -200,6 +208,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     return t;
   };
   const sessions = new Set<string>();
+  const remote = new Set<string>();
   const open = new Set<ServerResponse>();
   const requests: string[] = [];
   let board: Board = fx.board;
@@ -753,6 +762,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     candidates: base.candidates.filter((c) => !listenAddrs.some((a) => a.addr === c.addr)),
   });
   let onListen = (_m: string, _p: string, _b: unknown): CommandReply | undefined => undefined;
+  const hostOf = (addr: string) => `${addr.includes(":") ? `[${addr}]` : addr}:${base.port}`;
+  // An added listener: the browser reaches it through `proxy`, so only `Host` names the address.
+  const isAdded = (req: IncomingMessage) =>
+    (opts.added ?? []).some((a) => req.headers.host === hostOf(a));
   const listenDefault = (method: string, path: string, body: unknown): CommandReply => {
     const b = (body ?? {}) as { addr?: unknown; allowUnencrypted?: unknown };
     const addr = typeof b.addr === "string" ? b.addr : "";
@@ -784,7 +797,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       ...listenAddrs,
       {
         addr,
-        url: `http://${addr.includes(":") ? `[${addr}]` : addr}:${base.port}`,
+        url: `http://${hostOf(addr)}`,
         iface: cand?.iface ?? null,
         tailscale,
         allowUnencrypted: allow && !tailscale,
@@ -905,7 +918,8 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   });
 
   // Named per port like pernixd: browsers share cookies across ports.
-  const cookieName = (req: IncomingMessage) => `pernix_session_${req.socket.localPort}`;
+  const cookieName = (req: IncomingMessage) =>
+    `pernix_session_${isAdded(req) ? base.port : req.socket.localPort}`;
   const cookie = (req: IncomingMessage) =>
     (req.headers.cookie ?? "")
       .split(";")
@@ -980,6 +994,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       }
       const id = hex();
       sessions.add(id);
+      if (isAdded(req)) remote.add(id);
       return send(res, 204, undefined, {
         "Set-Cookie": `${cookieName(req)}=${id}; HttpOnly; SameSite=Strict; Path=/`,
       });
@@ -1028,7 +1043,12 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       /^(GET|POST|DELETE) \/api\/settings\/listen$|^POST \/api\/settings\/listen\/pair$/.test(r)
     ) {
       const b = method === "DELETE" ? { addr: url.searchParams.get("addr") } : parsed;
-      return reply(onListen(method, p, b) ?? listenDefault(method, p, b));
+      const desk = !isAdded(req) && !remote.has(session);
+      const deskless = (): CommandReply =>
+        method === "GET"
+          ? { status: 200, body: { ...listenView(), desk: false } }
+          : fx.listenRefusal("loopback-only");
+      return reply(onListen(method, p, b) ?? (desk ? listenDefault(method, p, b) : deskless()));
     }
     if (r === "GET /api/agents") return reply(onAgents());
     if (r === "POST /api/terminal/focus")
@@ -1152,6 +1172,8 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
 
   return {
     url: `http://127.0.0.1:${port}`,
+    proxy: `http://127.0.0.1:${port}`,
+    addedUrl: (addr) => `http://${hostOf(addr)}`,
     requests,
     issueToken: issue,
     endSessions() {

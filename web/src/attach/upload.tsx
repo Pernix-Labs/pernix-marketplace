@@ -3,6 +3,7 @@ import { useEffect, useId } from "preact/hooks";
 import type { Applied, EventView, ItemView, NewAttachment, Staged } from "../api";
 import { upload } from "../client/attachments";
 import type { Fail, Result } from "../client/http";
+import { newKey } from "../client/key";
 import { command } from "../client/routes";
 import type { EditorApi, Spot } from "../editor/MarkdownEditor";
 import { useLive } from "../live";
@@ -46,7 +47,7 @@ export async function start(
   item: string,
   file: File,
   on: (u: Upload) => void,
-  id: string = crypto.randomUUID(),
+  id: string = newKey(),
 ): Promise<Upload> {
   on({ id, file, state: "uploading" });
   const r = await upload(item, file, file.type, id);
@@ -155,8 +156,8 @@ const drop = (keep: (r: Row) => boolean) =>
 export function addImages(item: string, files: File[], spot: Spot, api: Row["api"]) {
   for (const file of files) {
     // The add key is the row's own: the upload's id keys a different route, Retry reuses both.
-    const id = crypto.randomUUID();
-    addImage({ item, spot, api, file, id, key: crypto.randomUUID(), state: "uploading" });
+    const id = newKey();
+    addImage({ item, spot, api, file, id, key: newKey(), state: "uploading" });
   }
 }
 
@@ -194,8 +195,8 @@ export function addFiles(item: string, files: File[], set?: SetView) {
     addImage({
       item,
       file,
-      id: crypto.randomUUID(),
-      key: crypto.randomUUID(),
+      id: newKey(),
+      key: newKey(),
       state: "uploading",
       set,
     });

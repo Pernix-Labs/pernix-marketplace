@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ItemView, ThreadView } from "../api";
+import { newKey } from "../client/key";
 import { command } from "../client/routes";
 import { useStore } from "../store";
 import { actorText } from "../text/history";
@@ -30,7 +31,7 @@ export async function toggle(t: ThreadView, io: Io): Promise<void> {
     resolved
       ? { kind: "reopen-thread", thread: t.id }
       : { kind: "resolve-thread", thread: t.id, note: null },
-    crypto.randomUUID(),
+    newKey(),
   );
   if (r.ok) {
     if (r.value.itemView) io.set(r.value.itemView, r.value.events);

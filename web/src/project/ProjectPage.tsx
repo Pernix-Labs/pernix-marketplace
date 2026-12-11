@@ -3,6 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ActorView, ContextView, ProjectCommand, ProjectView, RulingView } from "../api";
 import { STATUSES } from "../board/order";
+import { newKey } from "../client/key";
 import { useLive } from "../live";
 import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { Link, navigate, setLeaveGuard, useRoute } from "../router";
@@ -170,7 +171,7 @@ export function ProjectPage({ params }: { params: Params }) {
     (l.load() as Promise<unknown>).then(
       (m) => {
         setMods((x) => ({ ...x, [slot]: m }));
-        setAsk({ key: crypto.randomUUID(), busy: false, error: null });
+        setAsk({ key: newKey(), busy: false, error: null });
         o.kind === "charter" ? setEditing(p?.key ?? null) : setOpen(o);
       },
       () => setLost(o),
