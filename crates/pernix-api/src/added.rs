@@ -110,6 +110,7 @@ impl Listen {
             passes: AtomicU64::new(0),
             capped: Capped {
                 permits: Arc::new(tokio::sync::Semaphore::new(limits.conns)),
+                per_addr: limits.per_addr,
                 header_read: limits.header_read,
             },
         }

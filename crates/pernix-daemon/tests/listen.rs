@@ -766,6 +766,7 @@ async fn served(to: SocketAddr, host: &str) -> bool {
 async fn added_listeners_share_one_connection_cap() {
     let limits = Limits {
         conns: 4,
+        per_addr: 4,
         header_read: Duration::from_secs(60),
     };
     let (d, net, session) = world_with("listen-cap", Some(limits));
@@ -817,6 +818,7 @@ async fn added_listeners_share_one_connection_cap() {
 async fn added_listener_closes_idle_and_slow_sockets() {
     let limits = Limits {
         conns: 64,
+        per_addr: 64,
         header_read: Duration::from_millis(300),
     };
     let (d, net, session) = world_with("listen-idle", Some(limits));
@@ -948,4 +950,39 @@ async fn hand_edited_tailscale_entry_on_en0_never_binds() {
     assert!(net.bound(ip(TS)).is_none(), "bound on en0");
     let v = ok(&human(&d, &session).get("/api/settings/listen").await);
     assert_eq!(entry(&v, TS)["state"], "not-tailscale", "{v}");
+}
+
+/// Re-review F2: under the shared cap one address takes at most its sub-cap, so a full LAN
+/// address leaves room for the Tailscale phone; loopback and the CLI keep answering.
+#[tokio::test(flavor = "current_thread")]
+async fn one_address_cannot_take_the_whole_cap() {
+    let limits = Limits {
+        conns: 4,
+        per_addr: 3,
+        header_read: Duration::from_secs(60),
+    };
+    let (d, net, session) = world_with("listen-subcap", Some(limits));
+    let h = human(&d, &session);
+    ok(&add(&h, TS, false).await);
+    ok(&add(&h, LAN, true).await);
+    let (ts, lan) = (
+        net.bound(ip(TS)).expect("ts"),
+        net.bound(ip(LAN)).expect("lan"),
+    );
+    let (ts_host, lan_host) = (format!("{TS}:{}", port(&d)), format!("{LAN}:{}", port(&d)));
+    let _held = vec![
+        kept(lan, &lan_host).await,
+        kept(lan, &lan_host).await,
+        kept(lan, &lan_host).await,
+    ];
+    let mut s = tokio::net::TcpStream::connect(lan).await.expect("connect");
+    let req = format!("GET /healthz HTTP/1.1\r\nhost: {lan_host}\r\n\r\n");
+    let _ = s.write_all(req.as_bytes()).await;
+    assert!(
+        closes(&mut s, Duration::from_secs(2)).await,
+        "LAN served past its sub-cap"
+    );
+    assert!(served(ts, &ts_host).await, "Tailscale locked out");
+    assert_eq!(d.ui().get("/healthz").await.status, 200);
+    assert_eq!(d.cli().get("/healthz").await.status, 200);
 }

@@ -28,6 +28,9 @@ pub const REBIND_EVERY: Duration = Duration::from_secs(10);
 pub struct Limits {
     /// Open connections across all added listeners; a socket accepted past it is closed.
     pub conns: usize,
+    /// Open connections on one added address, under `conns`: a busy address leaves room for
+    /// the others (re-review F2).
+    pub per_addr: usize,
     /// hyper `header_read_timeout`. hyper arms it whenever it waits for a request head, so it
     /// also closes a keep-alive connection idle that long; a streaming response is exempt.
     pub header_read: Duration,
@@ -37,12 +40,15 @@ pub struct Limits {
 #[derive(Clone, Debug)]
 pub(crate) struct Capped {
     pub(crate) permits: Arc<Semaphore>,
+    /// Each `serve_tcp` call (one address) gets its own pool of this size.
+    pub(crate) per_addr: usize,
     pub(crate) header_read: Duration,
 }
 
-/// 64 connections in all, 10 s to send a request head.
+/// 64 connections in all, 48 on one address, 10 s to send a request head.
 pub const ADDED_LIMITS: Limits = Limits {
     conns: 64,
+    per_addr: 48,
     header_read: Duration::from_secs(10),
 };
 
@@ -261,7 +267,8 @@ pub async fn serve_cli(l: CliListener, router: Router<Conn>, app: Arc<App>) -> i
 }
 
 /// TCP accept loop; `shut` set to `true` closes every connection it accepted (an added
-/// address removed or gone, R1.2). `capped`: a socket accepted with no permit left is closed.
+/// address removed or gone, R1.2). `capped`: a socket accepted with no permit left, on this
+/// address or in the shared pool, is closed.
 pub(crate) async fn serve_tcp(
     l: TcpListener,
     info: ConnInfo,
@@ -269,17 +276,25 @@ pub(crate) async fn serve_tcp(
     capped: Option<Capped>,
     make: impl Fn(ConnInfo) -> Router,
 ) -> io::Result<()> {
+    let mine = capped
+        .as_ref()
+        .map(|c| Arc::new(Semaphore::new(c.per_addr)));
     loop {
         let Ok((io, _)) = l.accept().await else {
             tokio::time::sleep(ACCEPT_BACKOFF).await;
             continue;
         };
-        let limit = match &capped {
-            None => None,
-            Some(c) => match Arc::clone(&c.permits).try_acquire_owned() {
-                Ok(p) => Some((p, c.header_read)),
-                Err(_) => continue, // Full: `io` drops, the socket closes.
-            },
+        let limit = match (&capped, &mine) {
+            (Some(c), Some(m)) => {
+                let permits = Arc::clone(m)
+                    .try_acquire_owned()
+                    .and_then(|a| Ok([a, Arc::clone(&c.permits).try_acquire_owned()?]));
+                match permits {
+                    Ok(p) => Some((p, c.header_read)),
+                    Err(_) => continue, // Full: `io` drops, the socket closes.
+                }
+            }
+            _ => None,
         };
         spawn_conn(io, make(info), shut.clone(), limit);
     }
@@ -323,12 +338,13 @@ async fn serve_local(l: CliListener, make: impl Fn(ConnInfo) -> Router) -> io::R
     }
 }
 
-/// `limit`: the permit held while the connection lives, and its head timeout.
+/// `limit`: the address and shared permits held while the connection lives, and its head
+/// timeout.
 fn spawn_conn<I>(
     io: I,
     router: Router,
     shut: Option<watch::Receiver<bool>>,
-    limit: Option<(OwnedSemaphorePermit, Duration)>,
+    limit: Option<([OwnedSemaphorePermit; 2], Duration)>,
 ) where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
