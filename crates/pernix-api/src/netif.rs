@@ -404,6 +404,41 @@ mod tests {
         );
     }
 
+    /// Foreman #139 F2: `SO_BINDTODEVICE` set before bind, on loopback only; skipped where the
+    /// kernel refuses it unprivileged (EPERM, before 5.7). An unknown name fails.
+    #[cfg(target_os = "linux")]
+    #[allow(unsafe_code, reason = "getsockopt to read SO_BINDTODEVICE back")]
+    #[test]
+    fn os_bind_iface_sets_so_bindtodevice() {
+        use std::os::fd::AsRawFd as _;
+        let l = match OsNet.bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Some("lo")) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                eprintln!("skipped: SO_BINDTODEVICE refused: {e}");
+                return;
+            }
+            r => r.expect("bind lo"),
+        };
+        let (mut got, mut len): ([u8; 16], libc::socklen_t) = ([0; 16], 16);
+        // SAFETY: `got` is writable for `len` bytes.
+        let rc = unsafe {
+            libc::getsockopt(
+                l.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_BINDTODEVICE,
+                got.as_mut_ptr().cast(),
+                &raw mut len,
+            )
+        };
+        assert_eq!(rc, 0, "{}", io::Error::last_os_error());
+        let name = std::ffi::CStr::from_bytes_until_nul(&got).expect("NUL");
+        assert_eq!(name.to_bytes(), b"lo");
+        assert!(
+            OsNet
+                .bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Some("nope9"))
+                .is_err()
+        );
+    }
+
     #[test]
     fn fake_binds_loopback_and_records() {
         let f = FakeNet::default();
