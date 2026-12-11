@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-11T06:43:41Z
-updatedAt: 2026-12-11T13:32:50Z
+updatedAt: 2026-12-11T14:16:29Z
 approvedAt: 2026-12-11T13:32:50Z
 ---
 
@@ -104,7 +104,8 @@ stateDiagram-v2
 - **DR2 (QD2 O1, amended after PR #137 review F4).** `windows-sys` gains `Win32_NetworkManagement_IpHelper`, `Win32_NetworkManagement_Ndis` and `Win32_Networking_WinSock`. `GetAdaptersAddresses` and `IP_ADAPTER_ADDRESSES_LH` are cfg-gated on `Win32_NetworkManagement_Ndis` in 0.61.2, so the first two alone do not compile them. `OsNet` on Windows enumerates with `GetAdaptersAddresses` and reports the adapter's `FriendlyName` as the interface name (RL15 matches "Tailscale" on it).
 - **DR3 (QD3 O1).** Pairing tokens redeem only on the address they were minted for. `pernix open` tokens redeem only on loopback (DD6 stands).
 - The two extra refusal codes, `not-configured` (DD8) and `loopback-only` for revoke-all on an added listener (DD9), are accepted.
-- **DR4 (foreman, PR #137 review F1, amended after the second review).** Added listeners share one connection cap of 64 across all of them, not one per listener: 16 listeners at 64 each would pass macOS's default soft limit of 256 file descriptors. Foreman: "keep the shared 64 cap and add a per-address sub-cap of 48, so a LAN client cannot lock the Tailscale phone out". Both come from `listen::Limits`. A socket accepted when the cap is full is dropped unanswered. Each added connection gets a 10 s hyper header-read timeout, which hyper also arms while waiting for the next keep-alive request, so it is the idle timeout too. An SSE stream holds a permit and is not idle-closed. Loopback and the CLI socket are unchanged. Meets NFR Reliability: an unauthenticated client on an added address cannot exhaust file descriptors or starve loopback and the CLI socket. Mechanism in C5.
+- **DR4 (foreman, PR #137 review F1, amended after the second review and security review 3 F1).** Added listeners share one connection cap of 64 across all of them, not one per listener: 16 listeners at 64 each would pass macOS's default soft limit of 256 file descriptors. Under it, every non-Tailscale address shares one pool of 48, replacing the per-address sub-cap of 48. Foreman: "replace the per-address sub-cap with one shared cap of 48 across all non-Tailscale addresses, so 16 of the 64 slots stay for Tailscale-named addresses". Both come from `listen::Limits` (`conns`, `non_tailscale`). A socket accepted when either applicable pool is full is dropped unanswered. A listener whose interface kind changes is closed and rebound, so its pool follows the interface. Each added connection gets a 10 s hyper header-read timeout, which hyper also arms while waiting for the next keep-alive request, so it is the idle timeout too. An SSE stream holds a permit and is not idle-closed. Loopback and the CLI socket are unchanged. Meets NFR Reliability: an unauthenticated client on an added address cannot exhaust file descriptors or starve loopback and the CLI socket. Mechanism in C5.
+- **DR5 (foreman, security review 3 F2, F3).** A Tailscale address is bound to its interface, so a LAN peer that routes `100.x` via `en0` cannot reach it. `Net::bind` takes `iface: Option<&str>`, `Some(name)` only for a Tailscale listener. macOS: `IP_BOUND_IF` / `IPV6_BOUND_IF` set to `if_nametoindex(name)` before bind. Linux: `SO_BINDTODEVICE`, unprivileged since kernel 5.7; an older kernel refuses it and the address shows `permission-denied`. Windows: bound to no interface (`shortcut:` in `netif.rs`, `IP_UNICAST_IF` covers only sends). Between an address moving to another interface and the next pass, up to 10 s, its listener keeps the old interface bind and pool; the foreman accepted this window (F3).
 
 ## Components and Interfaces
 
@@ -145,22 +146,23 @@ stateDiagram-v2
   pub trait Net: Send + Sync {
       /// Every interface address now. Err = enumeration failed (states kept, one log line).
       fn addrs(&self, out: &mut Vec<Iface>) -> io::Result<()>;
-      /// Nonblocking listener for a configured address.
-      fn bind(&self, addr: SocketAddr) -> io::Result<std::net::TcpListener>;
+      /// Nonblocking listener for a configured address; `iface`: bound to that interface only (DR5).
+      fn bind(&self, addr: SocketAddr, iface: Option<&str>) -> io::Result<std::net::TcpListener>;
   }
-  pub struct OsNet;   // unix: libc::getifaddrs (ifa_name); windows: GetAdaptersAddresses, name = FriendlyName (DR2); bind = std bind + set_nonblocking
+  pub struct OsNet;   // unix: libc::getifaddrs (ifa_name); windows: GetAdaptersAddresses, name = FriendlyName (DR2); bind = std bind, or os::bind_iface with iface (DR5), + set_nonblocking
   ```
   `Opts::net: Option<Arc<dyn Net>>` (`#[doc(hidden)]`, `None` = `OsNet`), as `Opts::procs`.
   **`FakeNet`** (`crates/pernix-api/src/netif.rs`, `#[doc(hidden)] pub`, used by `pernix-api` and `pernix-daemon` tests):
   ```rust
-  pub struct FakeNet { /* Mutex<Vec<Iface>>, Mutex<HashMap<IpAddr, SocketAddr>>, Mutex<HashMap<IpAddr, io::ErrorKind>> */ }
+  pub struct FakeNet { /* Mutex<Vec<Iface>>, Mutex<HashMap<IpAddr, (SocketAddr, Option<Box<str>>)>>, Mutex<HashMap<IpAddr, io::ErrorKind>> */ }
   impl FakeNet {
       pub fn set_ifaces(&self, v: Vec<Iface>);          // script interfaces (appear/vanish)
       pub fn fail_bind(&self, ip: IpAddr, k: Option<io::ErrorKind>);
       pub fn bound(&self, ip: IpAddr) -> Option<SocketAddr>; // real 127.0.0.1:<eph> for that address
+      pub fn bound_iface(&self, ip: IpAddr) -> Option<Box<str>>; // interface the last bind asked for (DR5)
   }
   ```
-  `FakeNet::bind(addr)` binds `127.0.0.1:0` and records `addr.ip() -> local_addr`. Connections still carry the configured `ip` in `ConnInfo.added`, so Host/Origin and session kind behave as on a real address. Tests send `Host: 100.101.102.103:<ui_port>` to the recorded ephemeral port. No test binds a non-loopback address.
+  `FakeNet::bind(addr, iface)` binds `127.0.0.1:0` and records `addr.ip() -> (local_addr, iface)`. Connections still carry the configured `ip` in `ConnInfo.added`, so Host/Origin and session kind behave as on a real address. Tests send `Host: 100.101.102.103:<ui_port>` to the recorded ephemeral port. No test binds a non-loopback address.
 
 ### C5. Listener set (`crates/pernix-api/src/added.rs`, new)
   ```rust
@@ -183,7 +185,7 @@ stateDiagram-v2
   - Close = abort the accept task, then `shut.send(true)`. `spawn_conn` gets `Option<watch::Receiver<bool>>` and adds `rx.wait_for(|s| *s)` to its existing `select!`, so open connections and SSE streams on that address drop (R1.2). Loopback and CLI pass `None` (unchanged).
   - Loop: `select!{ sleep(every), kick.notified() }` then `pass`. `every` = `Opts::listen_every` (`#[doc(hidden)]`, default 10 s). The task exists only while the list is non-empty (DD5).
   - `iface` label: interface name, plus ` Tailscale` only when `is_tailscale(ip) && tailscale_iface(name)` (D5, RL15). `ListenEntry.tailscale` and `ListenCandidate.tailscale` use the same test on the current enumeration, so a CGNAT address on `en0` is never labelled Tailscale. Candidates: every enumerated address minus loopback, `fe80::/10`, configured ones, sorted by name then address.
-  - Limits (DR4), added listeners only. `Listen` owns one `Capped { permits: Arc<Semaphore>, header_read }` shared by every `Run`, built from `listen::Limits` (`ADDED_LIMITS`: 64 connections, 48 per address, 10 s; `Opts::listen_limits` `#[doc(hidden)]` for tests). The cap is shared, not per listener, because 16 listeners at 64 each would pass macOS's default soft limit of 256 file descriptors. Each `Run` also owns its own `Arc<Semaphore>` of `per_addr` (48) permits, so one address can hold at most 48 and at least 16 stay for the others. Accept does `try_acquire_owned` on the address semaphore, then on the shared one; if either fails the accepted socket is dropped unanswered. Both permits move into the connection task and free on close. Added connections build `http1::Builder` with `.timer(TokioTimer::new())` and `.header_read_timeout(10 s)`. hyper also arms that timeout while waiting for the next keep-alive request head, so it is the idle timeout too; there is no separate idle timer. An SSE stream holds its permit and is not idle-closed. `serve_tcp` / `spawn_conn` take these limits only for added listeners; loopback and CLI pass none and keep hyper's default builder.
+  - Limits (DR4), added listeners only. `Listen` owns one `Capped { permits: Arc<Semaphore>, lan: Option<Arc<Semaphore>>, header_read }` built from `listen::Limits` (`ADDED_LIMITS`: 64 connections, 48 of them non-Tailscale, 10 s; `Opts::listen_limits` `#[doc(hidden)]` for tests). The cap is shared, not per listener, because 16 listeners at 64 each would pass macOS's default soft limit of 256 file descriptors. Every non-Tailscale `Run` gets the same `lan` pool of `non_tailscale` (48) permits; a Tailscale `Run` gets `lan: None`. So all LAN addresses together hold at most 48 and at least 16 stay for Tailscale addresses. Accept does `try_acquire_owned` on `lan` when present, then on the shared pool; if either fails the accepted socket is dropped unanswered. Both permits move into the connection task and free on close. The pool and the interface bind (DR5) are fixed at bind time: when a pass finds the address's interface label changed, `place()` closes the running `Run` and binds again, into the right pool and with the right interface. Added connections build `http1::Builder` with `.timer(TokioTimer::new())` and `.header_read_timeout(10 s)`. hyper also arms that timeout while waiting for the next keep-alive request head, so it is the idle timeout too; there is no separate idle timer. An SSE stream holds its permit and is not idle-closed. `serve_tcp` / `spawn_conn` take these limits only for added listeners; loopback and CLI pass none and keep hyper's default builder.
   - No path here returns an error to the caller or panics; every failure becomes a `ListenState` (NFR Reliability).
 - `Running::listen_kick()` and `Running::listen_view()` (`#[doc(hidden)]`) let daemon tests run a pass and read states without sleeping.
 
@@ -338,7 +340,8 @@ Messages (`Display`, shown by CLI and UI):
 8. **Host/Origin mismatch on an added listener.** 421 no body / 403 `bad-origin`, as loopback (R3.2, R3.3).
 9. **Pairing token used on another listener.** `link-invalid`, same as an expired token (DD6).
 10. **Loopback port unknown (0).** Added entries `bind-failed` (DD12).
-11. **Connection cap or address sub-cap full on an added listener.** New socket closed at accept, no response; other addresses below their sub-cap, loopback and CLI unaffected (DR4).
+11. **Connection cap or non-Tailscale pool full on an added listener.** New socket closed at accept, no response; Tailscale addresses keep 16 slots, loopback and CLI unaffected (DR4).
+16. **Interface bind refused (DR5).** `if_nametoindex` fails or the kernel refuses `SO_BINDTODEVICE` (Linux before 5.7): state from `ui_state()` (`permission-denied` for `EPERM`), retried each pass.
 12. **Slow or idle client on an added listener.** Request head not complete in 10 s, or 10 s idle between requests: connection closed (DR4).
 13. **Range address on a non-Tailscale interface, or on none, at add.** `unencrypted-not-allowed` without the permission (RL15).
 15. **Entry without the permission on a non-Tailscale interface at bind.** Not bound, running listener and connections closed, state `not-tailscale`, entry kept; pair answers `not-serving`; back to `serving` when a Tailscale-named interface holds it (RL15, R2.9).
@@ -354,7 +357,7 @@ All Rust tests use `FakeNet` and loopback ephemeral ports (D6). No test sleeps f
 - `net.ts`: `tailscaleCandidate` true only for an exact match of a `tailscale: true` candidate; a typed range address with no candidate is false.
 - `auth.rs`: `host_is`/`origin_is` tables per R3.6 (own Host ok; other configured address's Host on this listener 421; hostname; bare IPv6; wrong port; `https://` origin); `host_ok`/`origin_ok` tables unchanged; `SessionKind` row round trip and old-row compatibility; token `at` mismatch refused.
 - `qr.rs`: encode the longest pairing URL (126 B, IPv6, port 65535); result is `Some`, row count equals `17 + 4v` for some version, and every row has that length (square).
-- `netif.rs`: `OsNet::addrs` returns at least one loopback entry on the CI host (reads only, binds nothing).
+- `netif.rs`: `OsNet::addrs` returns at least one loopback entry on the CI host (reads only, binds nothing). macOS `os_bind_iface_sets_ip_bound_if`: `OsNet::bind(127.0.0.1:0, Some("lo0"))` reads back `IP_BOUND_IF` equal to `if_nametoindex("lo0")`; an unknown name fails (DR5).
 
 ### Integration Testing
 - `pernix-api` / `pernix-daemon` tests with `Opts::net = FakeNet`:
@@ -362,7 +365,8 @@ All Rust tests use `FakeNet` and loopback ephemeral ports (D6). No test sleeps f
   - Add LAN address without permission → `unencrypted-not-allowed`; with → serving; `settings.json` holds `allowUnencrypted`.
   - RL15 (`cgnat_on_other_interface_is_not_tailscale`): `100.100.1.2` on `en0` without permission → `unencrypted-not-allowed`, label has no `Tailscale`; a range address no interface holds → `unencrypted-not-allowed`; on `utun4` → added without permission, label `utun4 Tailscale`. Then drop `utun4`, restart → entry kept, `absent` (R2.8).
   - RL15 at bind time (`entry_off_tailscale_iface_does_not_bind`): (a) live move: `100.101.102.103` serving on `utun4` with an open SSE stream; move it to `en0`, kick → `not-tailscale`, listener and stream closed, entry still in `settings.json`, pair → `not-serving`; move it back to `utun4`, kick → `serving`. (b) restart with the address on `en0` → `not-tailscale`, nothing bound. (c) hand-edited `listenAddrs` entry `100.100.1.2` without `allowUnencrypted` while `en0` holds it → kept on load, `not-tailscale`, nothing bound. The same address with `allowUnencrypted` on `en0` → `serving`.
-  - DR4 sub-cap (`one_address_at_sub_cap_leaves_other_served`), with small `Opts::listen_limits` (sub-cap below the shared cap): fill one added address to its sub-cap, its next socket is closed unanswered, a second added address still serves `/healthz`.
+  - DR4 non-Tailscale pool (`lan_addresses_share_one_cap_below_tailscale`), with small `Opts::listen_limits` (`conns` 4, `non_tailscale` 2): fill the pool across two LAN addresses, the next socket on each is closed unanswered, the Tailscale address still serves, loopback and CLI answer.
+  - DR5 (`tailscale_bind_names_its_interface`): a Tailscale address is bound with `utun4`, a LAN address with none; the range address on `en0` with the permission binds with none, and after it moves to `utun4` a kick rebinds it with `utun4` and it serves.
   - DR4 cap (`added_listeners_share_one_connection_cap`), with `Opts::listen_limits` small: fill the cap across two added listeners, the next socket is closed unanswered, loopback `/healthz` and a CLI request still answer; free one, the next connect serves.
   - DR4 timeout (`added_listener_closes_idle_and_slow_sockets`), with a short `header_read`: on an added listener a socket that sends nothing, one with a partial request head, and one idle after a keep-alive response are closed; an SSE stream and an idle loopback socket stay open.
   - Remove closes an open SSE stream on that address within one pass (R1.2).
