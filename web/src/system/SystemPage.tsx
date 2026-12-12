@@ -19,22 +19,17 @@ import {
   ago,
   ciBanners,
   POLL_MS,
-  type RepoCells,
   repoCells,
   reportText,
   retryOnce,
   type Section,
   sections,
-  type Word,
 } from "./model";
 import { STATE_TEXT } from "./net";
 import { usePoll } from "./poll";
+import { RepoState, State } from "./RepoState";
 
 export { SettingsPage } from "./SettingsPage";
-
-const State = ({ w }: { w: Word }) => (
-  <span class={`px-sys__word px-sys__word--${w.tone}`}>{w.word}</span>
-);
 
 function Card({ c }: { c: Section }) {
   return (
@@ -56,17 +51,6 @@ function Card({ c }: { c: Section }) {
         ))}
       </dl>
     </section>
-  );
-}
-
-function Detail({ c }: { c: RepoCells }) {
-  return (
-    <>
-      <State w={c.state} />
-      {c.state.detail && <span class="px-sys__sub">{c.state.detail}</span>}
-      {c.state.command && <code class="px-sys__mono px-sys__sub">{c.state.command}</code>}
-      {c.ci && <span class="px-sys__sub">{c.ci}</span>}
-    </>
   );
 }
 
@@ -246,7 +230,7 @@ export function SystemPage() {
                   return (
                     <li key={r.repo}>
                       <span class="px-sys__mono">{c.name}</span>
-                      <Detail c={c} />
+                      <RepoState r={r} c={c} logins={s.sync.ownLogins} onDone={retry} />
                       <span class="px-sys__sub">{`${c.project} · ${c.items} items · data user ${c.user}`}</span>
                       <span class="px-sys__sub">{`${c.pushed} · fetched ${c.fetch}`}</span>
                     </li>
@@ -283,7 +267,7 @@ export function SystemPage() {
                           <td>{c.fetch}</td>
                           <td>{c.items}</td>
                           <td class="px-sys__state">
-                            <Detail c={c} />
+                            <RepoState r={r} c={c} logins={s.sync.ownLogins} onDone={retry} />
                           </td>
                         </tr>
                       );

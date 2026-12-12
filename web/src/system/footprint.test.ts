@@ -6,30 +6,37 @@ import { footprintReport, footprintRows, rateText, slowedText } from "./footprin
 const { normal, slowed, restored } = FOOTPRINTS;
 const SLOWED = "Reading Orca less often since 14:31 to stay under target";
 const RESTORED = "Reading Orca at the normal rate again since 15:02";
-const text = (f: Footprint) => footprintRows(f).map((r) => `${r.k}: ${r.v} ${r.over ?? ""}`);
-const all = (f: Footprint) => [...text(f), footprintReport(f)].join("\n");
+const all = (f: Footprint) => [...shown(f), footprintReport(f)].join("\n");
+/** What the page shows: `report` is left out. */
+const shown = (f: Footprint) => footprintRows(f).map((r) => `${r.k}: ${r.v}`);
 
 describe("footprintRows", () => {
-  test("normal: the DS12 rows, no over text", () => {
-    expect(footprintRows(normal)).toEqual([
-      { k: "CPU", v: "0.04 % of a core · target under 0.20 %", over: null },
-      { k: "Memory", v: "21 MB · target under 40 MB", over: null },
-      { k: "Idle tick", v: "0 allocations", over: null },
-      { k: "In memory", v: "174 items · cold scan 38 ms", over: null },
-    ]);
+  test("measurements only, also over target, slowed and restored", () => {
+    const rows = (cpu: string) => [
+      `CPU: ${cpu} % of a core`,
+      "Memory: 21 MB",
+      "Idle tick: 0 allocations",
+      "In memory: 174 items · cold scan 38 ms",
+    ];
+    expect(shown(normal)).toEqual(rows("0.04"));
+    expect(shown(slowed)).toEqual(rows("0.21"));
+    expect(shown(restored)).toEqual(rows("0.04"));
   });
 
-  test("targets come from the served limits", () => {
-    const rows = footprintRows({ ...normal, limits: { cpuPpm: 2500, rssBytes: 64 * 2 ** 20 } });
-    expect(rows[0].v).toBe("0.04 % of a core · target under 0.25 %");
-    expect(rows[1].v).toBe("21 MB · target under 64 MB");
+  test("report targets come from the served limits", () => {
+    const t = footprintReport({ ...normal, limits: { cpuPpm: 2500, rssBytes: 64 * 2 ** 20 } });
+    expect(t).toContain("CPU: 0.04 % of a core · target under 0.25 %\n");
+    expect(t).toContain("Memory: 21 MB · target under 64 MB\n");
   });
 
   test("measuring: no samples yet", () => {
     const { cpuPpm15, cpuSpanMs, cpuPpm1, rssBytes, rssPeakBytes, sampleAgeMs, ...rest } = normal;
     const rows = footprintRows(rest);
-    expect(rows[0]).toEqual({ k: "CPU", v: "Still measuring", over: null });
-    expect(rows[1]).toEqual({ k: "Memory", v: "Still measuring", over: null });
+    expect(rows[0].v).toBe("Still measuring");
+    expect(rows[1].v).toBe("Still measuring");
+    expect(footprintReport({ ...rest, cpu: { overSince: FP_SLOWED_AT } })).toContain(
+      "CPU: Still measuring. Over target since 14:31\nMemory: Still measuring\n",
+    );
   });
 
   test("memory unavailable when sampled but the source failed", () => {
@@ -38,19 +45,15 @@ describe("footprintRows", () => {
   });
 
   test("since start when the CPU span is under 15 min", () => {
-    expect(footprintRows({ ...normal, cpuSpanMs: 120_000 })[0].v).toBe(
-      "0.04 % of a core since start · target under 0.20 %",
-    );
+    const f = { ...normal, cpuSpanMs: 120_000 };
+    expect(footprintRows(f)[0].v).toBe("0.04 % of a core since start");
+    expect(footprintReport(f)).toContain("0.04 % of a core since start · target under 0.20 %\n");
   });
 
-  test("over: breach gives the time, a single over sample says over target", () => {
-    expect(footprintRows(slowed)[0]).toEqual({
-      k: "CPU",
-      v: "0.21 % of a core · target under 0.20 %",
-      over: "Over target since 14:31",
-    });
-    const rss = footprintRows({ ...normal, rssBytes: 41 * 2 ** 20 })[1];
-    expect(rss).toEqual({ k: "Memory", v: "41 MB · target under 40 MB", over: "Over target" });
+  test("report over text: a single over sample has no time", () => {
+    expect(footprintReport({ ...normal, rssBytes: 41 * 2 ** 20 })).toContain(
+      "Memory: 41 MB · target under 40 MB. Over target\n",
+    );
   });
 
   test("Idle tick row absent without idleTickAllocs; In memory without cold scan", () => {

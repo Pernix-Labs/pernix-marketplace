@@ -21,6 +21,7 @@ import type {
   ItemView,
   ListenEntry,
   ListenView,
+  LoginRequest,
   MarkRead,
   MediaType,
   NoteView,
@@ -83,6 +84,7 @@ export type Fake = {
   /** `GET /api/agents`; default `fx.agentMatrix()` (read from Orca normally). */
   onAgents(fn: () => CommandReply): void;
   onLimit(fn: (method: string, body: unknown) => CommandReply): void;
+  onLogin(fn: (body: LoginRequest) => CommandReply): void;
   onAutoMergeDefault(fn: (method: string, body: unknown) => CommandReply): void;
   onAutoApproveDefault(fn: (method: string, body: unknown) => CommandReply): void;
   onListen(fn: (method: string, path: string, body: unknown) => CommandReply | undefined): void;
@@ -744,6 +746,7 @@ export async function startFake(opts: {
     return { status: 200, body: next };
   };
   let onLimit = defaultLimit;
+  let onLogin = (b: LoginRequest): CommandReply => ({ status: 200, body: fx.loginBound(b.repo) });
   let onAutoMergeDefault = (method: string, body: unknown): CommandReply => {
     if (method === "GET") return { status: 200, body: amDefault };
     const on = (body as { on?: unknown } | null)?.on;
@@ -1109,7 +1112,7 @@ export async function startFake(opts: {
     if (r === "POST /api/repos/push-policy")
       return send(res, 200, fx.pushPolicy(json().repo ?? ""));
     if (r === "POST /api/repos/sync" || r === "POST /api/orca/read-now") return send(res, 202);
-    if (r === "POST /api/repos/login") return send(res, 200, fx.loginBound(json().repo ?? ""));
+    if (r === "POST /api/repos/login") return reply(onLogin(parsed as LoginRequest));
     if (r === "PUT /api/logins") return send(res, 200, fx.ownLogins);
     const seg = p.split("/").slice(1).map(decodeURIComponent); // api, items, id, ...
     if (seg[0] === "api" && seg[1] === "items" && seg[2]) {
@@ -1241,6 +1244,9 @@ export async function startFake(opts: {
     },
     onLimit(fn) {
       onLimit = fn;
+    },
+    onLogin(fn) {
+      onLogin = fn;
     },
     dropNext(route) {
       drops.add(route);
