@@ -221,6 +221,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("PUT", "/api/settings/auto-merge", On::Both),
     r("GET", "/api/settings/auto-approve", On::Both),
     r("PUT", "/api/settings/auto-approve", On::Both),
+    r("GET", "/api/settings/cards-per-column", On::Both),
+    r("PUT", "/api/settings/cards-per-column", On::Both),
     r("POST", "/api/terminal/focus", On::Ui),
     r("GET", "/api/project", On::Both),
     r("GET", "/api/project/history", On::Both),
@@ -285,6 +287,10 @@ pub fn router() -> Router<Conn> {
         .route(
             "/api/settings/auto-approve",
             get(auto_approve_default).put(set_auto_approve_default),
+        )
+        .route(
+            "/api/settings/cards-per-column",
+            get(cards_per_column).put(set_cards_per_column),
         )
         .route("/api/terminal/focus", post(focus_terminal))
         .route("/api/project", get(crate::project::view))
@@ -1536,6 +1542,40 @@ async fn set_auto_merge_default(
     // MergePermission flags follow the new default: wake the loop as `limit::put` does.
     c.app.wake.notify_one();
     r
+}
+
+/// Cards per board column (cards-per-column C3): any actor reads it.
+async fn cards_per_column(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+) -> Result<Response, ApiError> {
+    with_core(&c.app, |core, _| {
+        Ok(to_json(&wire::CardsPerColumn {
+            cards_per_column: core.cards_per_column(),
+        }))
+    })
+    .await
+}
+
+/// Sets the cards per column: H only (cards-per-column C3). Body `{"cardsPerColumn": n}`, n in
+/// `1..=99`, else `BadRequest("cardsPerColumn")`. Open boards read again (`resync`); no item changes.
+async fn set_cards_per_column(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    who.human_only(Action::SetCardsPerColumn)?;
+    let req: wire::CardsPerColumn = serde_json::from_slice(&json_body(body, JSON_MAX)?)
+        .map_err(|_| ApiError::BadRequest("cardsPerColumn"))?;
+    with_core(&c.app, move |core, _| {
+        let n = core.set_cards_per_column(req.cards_per_column, &who.actor)?;
+        Ok(to_json(&wire::CardsPerColumn {
+            cards_per_column: n,
+        }))
+    })
+    .await
 }
 
 /// `ListenView` (listen-addresses C9): the loopback row, entries, candidates, `desk`.

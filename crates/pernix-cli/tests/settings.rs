@@ -12,7 +12,7 @@ use std::time::Duration;
 use common::support::{Daemon, outside_peer, world::one_repo};
 use common::{WORKER, WORKTREE, calls, claim_env, env_ref, expect, pernix, start_world};
 use pernix_api::netif::{FakeNet, Iface};
-use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault, ListenView};
+use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault, CardsPerColumn, ListenView};
 
 #[test]
 fn settings_auto_merge_read_and_set() {
@@ -234,4 +234,59 @@ fn listen_add_and_open_addr_refuse_an_agent() {
     expect(&d, &fakes, &[], &["settings", "listen", "add", TS], 0);
     refused(&["open", "--addr", TS]);
     assert!(calls(&fakes).is_empty(), "open --addr ran a browser opener");
+}
+
+/// `pernix settings cards-per-column [n]` (cards-per-column C6): reads the count, the human sets
+/// it, an agent is refused (exit 10), a value outside 1..=99 is a bad request (exit 15).
+#[test]
+fn settings_cards_per_column_read_and_set() {
+    let (d, fakes, _orca, _) = start_world("cli-cpc");
+    let read = ["settings", "cards-per-column"];
+    assert_eq!(expect(&d, &fakes, &[], &read, 0), "Cards per column: 7\n");
+    let out = expect(
+        &d,
+        &fakes,
+        &[],
+        &["--json", "settings", "cards-per-column"],
+        0,
+    );
+    let v = roundtrip!(CardsPerColumn, out);
+    assert_eq!(v, serde_json::json!({"cardsPerColumn": 7}));
+
+    assert_eq!(
+        expect(&d, &fakes, &[], &["settings", "cards-per-column", "30"], 0),
+        "Cards per column: 30\n"
+    );
+    let out = expect(
+        &d,
+        &fakes,
+        &[],
+        &["--json", "settings", "cards-per-column", "6"],
+        0,
+    );
+    assert_eq!(roundtrip!(CardsPerColumn, out)["cardsPerColumn"], 6);
+
+    let mut ag = claim_env(WORKER);
+    ag[2].1 = format!("r1::{WORKTREE}");
+    expect(
+        &d,
+        &fakes,
+        &env_ref(&ag),
+        &["settings", "cards-per-column", "9"],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["settings", "cards-per-column", "100"],
+        15,
+    );
+    expect(&d, &fakes, &[], &["settings", "cards-per-column", "0"], 15);
+    expect(&d, &fakes, &[], &["settings", "cards-per-column", "x"], 2);
+    assert_eq!(
+        expect(&d, &fakes, &env_ref(&ag), &read, 0),
+        "Cards per column: 6\n",
+        "refusals changed nothing"
+    );
 }

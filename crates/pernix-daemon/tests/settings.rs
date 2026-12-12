@@ -551,3 +551,87 @@ async fn approve_default_change_swaps_flags_and_resyncs_ui_only() {
         "still no watch line"
     );
 }
+
+async fn put_cards(c: &Client, body: &Value) -> Reply {
+    c.put_json("/api/settings/cards-per-column", body).await
+}
+
+async fn get_cards(c: &Client) -> Value {
+    ok(&c.get("/api/settings/cards-per-column").await)
+}
+
+/// Cards per column (cards-per-column C3, R2.2, R2.3): every actor reads; H sets from the UI and
+/// the CLI; an assignee and the foreman are refused `HumanOnly`; a body other than
+/// `{"cardsPerColumn": n}` with n in 1..=99 is `BadRequest("cardsPerColumn")`; refusals change nothing.
+#[tokio::test(flavor = "current_thread")]
+async fn cards_per_column_route_actors_and_body() {
+    let (d, session) = world("cpc-route");
+    let (ui, cli, ag) = (human(&d, &session), d.cli(), agent(&d, A));
+    for c in [&ui, &cli, &ag] {
+        assert_eq!(get_cards(c).await, json!({"cardsPerColumn": 7}));
+    }
+    let set = ok(&put_cards(&ui, &json!({"cardsPerColumn": 30})).await);
+    assert_eq!(set, json!({"cardsPerColumn": 30}));
+    assert_eq!(get_cards(&cli).await, set);
+    ok(&cli
+        .put_json(
+            "/api/settings/cards-per-column",
+            &json!({"cardsPerColumn": 6}),
+        )
+        .await);
+    assert_eq!(get_cards(&ag).await, json!({"cardsPerColumn": 6}));
+
+    let e = err(&put_cards(&ag, &json!({"cardsPerColumn": 9})).await, 403);
+    assert_eq!(e["kind"], "rule", "{e}");
+    assert_eq!(
+        e["detail"]["rule"]["human-only"]["action"], "set-cards-per-column",
+        "{e}"
+    );
+    for bad in [
+        json!({"cardsPerColumn": 0}),
+        json!({"cardsPerColumn": 100}),
+        json!({"cardsPerColumn": 7.5}),
+        json!({"cardsPerColumn": "7"}),
+        json!({}),
+        json!({"cardsPerColumn": 7, "x": 1}),
+        Value::Null,
+    ] {
+        let e = err(&put_cards(&ui, &bad).await, 400);
+        assert_eq!(e["kind"], "bad-request", "{bad}: {e}");
+        assert_eq!(
+            e["detail"]["bad-request"]["field"], "cardsPerColumn",
+            "{bad}: {e}"
+        );
+    }
+    assert_eq!(
+        get_cards(&ui).await,
+        json!({"cardsPerColumn": 6}),
+        "refusals changed nothing"
+    );
+}
+
+/// Cards per column (cards-per-column C4, R3.1): a change reaches every open board without a
+/// reload. Each UI stream gets one `resync`, so the board reads again and carries the new value;
+/// CLI watch streams get nothing (no item changed).
+#[tokio::test(flavor = "current_thread")]
+async fn cards_per_column_change_resyncs_every_ui_stream() {
+    let (d, session) = world("cpc-live");
+    let h = human(&d, &session);
+    let mut first = Sse::open(&d, &session, None).await;
+    assert_eq!(first.event(SHORT).await.expect("resync").0, "resync");
+    let mut second = Sse::open(&d, &session, None).await;
+    assert_eq!(second.event(SHORT).await.expect("resync").0, "resync");
+    assert!(first.drain(SHORT).await.is_empty());
+    assert_eq!(get_cards(&h).await, json!({"cardsPerColumn": 7}));
+    watch_drain(&d).await;
+
+    ok(&put_cards(&h, &json!({"cardsPerColumn": 6})).await);
+    for s in [&mut first, &mut second] {
+        let frames = s.drain(SHORT).await;
+        assert_eq!(frames.len(), 1, "{frames:?}");
+        assert_eq!(frames[0].0, "resync");
+    }
+    assert_eq!(watch_drain(&d).await, Vec::<Value>::new(), "no watch line");
+    let board = ok(&h.get("/api/board").await);
+    assert_eq!(board["cardsPerColumn"], 6, "{board}");
+}

@@ -369,6 +369,8 @@ pub enum Action {
     AcceptSpike,
     /// Listen addresses (listen-addresses C3).
     SetListenAddrs,
+    /// Cards per column (cards-per-column C2).
+    SetCardsPerColumn,
 }
 
 /// Field named by the lock table (R2.3).

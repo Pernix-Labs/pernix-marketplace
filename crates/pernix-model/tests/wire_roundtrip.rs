@@ -636,6 +636,7 @@ fn item_board_events() {
             ],
             at: Millis(2),
             in_progress: Some(InProgressView { count: 2, limit: 3 }),
+            cards_per_column: Some(7),
         }
     );
     roundtrip!(
@@ -644,6 +645,7 @@ fn item_board_events() {
             entries: vec![],
             at: Millis(2),
             in_progress: None,
+            cards_per_column: None,
         }
     );
     roundtrip!(InProgressView, InProgressView { count: 4, limit: 3 });
@@ -1911,6 +1913,14 @@ fn auto_approve_default_wire() {
     assert!(serde_json::from_str::<SetAutoApproveDefault>(r#"{"on":true,"x":1}"#).is_err());
     assert!(serde_json::from_str::<SetAutoApproveDefault>(r#"{"on":"yes"}"#).is_err());
     roundtrip!(
+        CardsPerColumn,
+        CardsPerColumn {
+            cards_per_column: 7
+        }
+    );
+    assert!(serde_json::from_str::<CardsPerColumn>(r#"{"cardsPerColumn":7,"x":1}"#).is_err());
+    assert!(serde_json::from_str::<CardsPerColumn>(r#"{"cardsPerColumn":7.5}"#).is_err());
+    roundtrip!(
         AutoApproveDefault,
         AutoApproveDefault {
             on: true,
@@ -2559,6 +2569,10 @@ fn listen_addresses_wire() {
         RuleError::HumanOnly {
             action: Action::SetListenAddrs
         }
+    );
+    assert_eq!(
+        serde_json::to_value(Action::SetCardsPerColumn).unwrap(),
+        "set-cards-per-column"
     );
 
     let a: ListenAddr = serde_json::from_str(r#"{"addr":"fd7a:115c:a1e0:0:0:0:0:1"}"#).unwrap();

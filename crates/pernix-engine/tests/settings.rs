@@ -1610,3 +1610,86 @@ fn listen_save_failure_changes_nothing() {
         .collect();
     assert_eq!(kept, ["100.101.102.103"]);
 }
+
+/// Cards per column (cards-per-column C2, R2.1-R2.4): unset reads 7; a whole number 1..=99 is
+/// stored in `settings.json` and survives a restart; a value outside the range changes nothing.
+#[test]
+fn cards_per_column_default_set_and_restart() {
+    let env = Env::new();
+    let mut core = env.core();
+    assert_eq!(core.cards_per_column(), 7);
+    assert_eq!(env.settings(), None);
+    assert_eq!(core.set_cards_per_column(30, &Actor::Human).unwrap(), 30);
+    assert_eq!(file(&env)["cardsPerColumn"], 30);
+    drop(core);
+    let mut core = env.core();
+    assert_eq!(core.cards_per_column(), 30);
+    for n in [0, 100] {
+        let e = core.set_cards_per_column(n, &Actor::Human);
+        assert!(
+            matches!(e, Err(CoreError::BadRequest("cardsPerColumn"))),
+            "{e:?}"
+        );
+    }
+    assert_eq!(core.cards_per_column(), 30);
+    assert_eq!(file(&env)["cardsPerColumn"], 30);
+    assert_eq!(core.set_cards_per_column(1, &Actor::Human).unwrap(), 1);
+    assert_eq!(core.set_cards_per_column(99, &Actor::Human).unwrap(), 99);
+}
+
+/// Cards per column (R2.5): a damaged stored value reads as 7 and the daemon opens; saving another
+/// setting keeps the damaged key as read.
+#[test]
+fn cards_per_column_damaged_reads_seven_file_kept() {
+    for bad in [
+        r#"{"cardsPerColumn":0}"#,
+        r#"{"cardsPerColumn":100}"#,
+        r#"{"cardsPerColumn":7.5}"#,
+        r#"{"cardsPerColumn":"7"}"#,
+        r#"{"cardsPerColumn":true}"#,
+        r#"{"cardsPerColumn":-1}"#,
+        r#"{"cardsPerColumn":null}"#,
+    ] {
+        let env = Env::new();
+        env.write_settings(bad);
+        let mut core = env.core();
+        assert_eq!(core.cards_per_column(), 7, "{bad}");
+        core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
+            .unwrap();
+        let want: serde_json::Value = serde_json::from_str(bad).unwrap();
+        assert_eq!(
+            file(&env)["cardsPerColumn"],
+            want["cardsPerColumn"],
+            "{bad}"
+        );
+    }
+}
+
+/// Cards per column (R2.2): H only. An agent, the foreman included, and the system are refused
+/// `HumanOnly { action: SetCardsPerColumn }`, and nothing is written.
+#[test]
+fn cards_per_column_human_only() {
+    let env = Env::new();
+    let mut core = env.core();
+    let worker = match agent() {
+        Actor::Agent(a) => Actor::Agent(AgentActor {
+            foreman: false,
+            ..a
+        }),
+        _ => unreachable!(),
+    };
+    for actor in [agent(), worker, Actor::System] {
+        let e = core.set_cards_per_column(9, &actor);
+        assert!(
+            matches!(
+                e,
+                Err(CoreError::Rule(RuleError::HumanOnly {
+                    action: Action::SetCardsPerColumn
+                }))
+            ),
+            "{e:?}"
+        );
+    }
+    assert_eq!(env.settings(), None);
+    assert_eq!(core.cards_per_column(), 7);
+}

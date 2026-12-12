@@ -8,10 +8,10 @@ use std::io::{self, Write};
 use pernix_model::error::PreFailure;
 use pernix_model::wire::{
     ActorView, AgentMatrixView, Applied, AssigneeView, AutoApproveDefault, AutoMergeDefault, Board,
-    Error, ErrorDetail, EventDetail, Health, InProgressView, ItemPath, ItemView, ListenState,
-    ListenView, LoginBound, MatrixSource, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark,
-    Rendered, RepoState, RepoSynced, Restored, Revoked, SealChanges, SealPathView, SearchHits,
-    SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
+    CardsPerColumn, Error, ErrorDetail, EventDetail, Health, InProgressView, ItemPath, ItemView,
+    ListenState, ListenView, LoginBound, MatrixSource, MoveVerdictView, Notes, OwnLogins,
+    PushPolicy, ReadMark, Rendered, RepoState, RepoSynced, Restored, Revoked, SealChanges,
+    SealPathView, SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
 use pernix_model::{Channel, Effort, FlagSet, ItemId, Millis, Op, RuleError};
 use serde::{Deserialize, Serialize};
@@ -47,6 +47,8 @@ pub enum Shape {
     AutoMergeDefault,
     /// `settings auto-approve`: `Auto Approve default: <on|off> (changed <time> ...)`.
     AutoApproveDefault,
+    /// `settings cards-per-column`: `Cards per column: <n>`.
+    CardsPerColumn,
     /// `settings listen`: loopback, each added address with its state, then candidates.
     Listen,
     /// `pr merge`: one fixed line; the board flags show what blocks the merge.
@@ -168,6 +170,10 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
         Shape::AutoApproveDefault => {
             let d: AutoApproveDefault = decode(&v)?;
             default_line(out, "Auto Approve", d.on, d.changed_at, d.changed_by)
+        }
+        Shape::CardsPerColumn => {
+            let c: CardsPerColumn = decode(&v)?;
+            w(writeln!(out, "Cards per column: {}", c.cards_per_column))
         }
         Shape::Listen => listen(out, &decode(&v)?),
         Shape::Other => other(out, &v),

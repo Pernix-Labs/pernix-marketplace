@@ -1629,6 +1629,7 @@ impl Core {
                 entries,
                 at: self.cfg.clock.now(),
                 in_progress: Some(self.in_progress_view()),
+                cards_per_column: Some(self.cards_per_column()),
             },
             out,
         );
@@ -3280,6 +3281,34 @@ impl Core {
         self.planned_ixs(&mut ixs);
         let ids: Vec<ItemId> = ixs.into_iter().map(|ix| self.index.get(ix).id).collect();
         self.rederive(&ids, false);
+        Ok(n)
+    }
+
+    /// Cards per board column before "Show n more" (cards-per-column C2): stored, else 7.
+    pub fn cards_per_column(&self) -> u16 {
+        self.settings
+            .cards_per_column
+            .unwrap_or(settings::DEFAULT_CARDS_PER_COLUMN)
+    }
+
+    /// Sets the cards per column (cards-per-column C2): H only, `1..=99`, written before it applies.
+    /// No item changes; UI streams get one `resync`, so every open board reads again.
+    pub fn set_cards_per_column(&mut self, n: u16, actor: &Actor) -> Result<u16, CoreError> {
+        if *actor != Actor::Human {
+            return Err(CoreError::Rule(RuleError::HumanOnly {
+                action: pernix_model::Action::SetCardsPerColumn,
+            }));
+        }
+        if !settings::CARDS_RANGE.contains(&n) {
+            return Err(CoreError::BadRequest("cardsPerColumn"));
+        }
+        let old = self.cards_per_column();
+        self.save_settings(Settings {
+            cards_per_column: Some(n),
+            ..self.settings.clone()
+        })?;
+        eprintln!("pernixd: settings cards-per-column {old} -> {n} by human");
+        self.log.resync();
         Ok(n)
     }
 
