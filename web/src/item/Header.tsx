@@ -138,12 +138,10 @@ function waitSentence(r: FlagReason): string | null {
   }
 }
 
-/** Every precondition a refused Move to Planned lists as failed, from the item's own moves. */
-function failedFor(v: ItemView): Pre[] {
-  const verdict = v.moves.find((m) => m.to === "planned")?.verdict;
-  if (typeof verdict !== "object" || !("rejected" in verdict)) return [];
-  const { error } = verdict.rejected;
-  return typeof error === "object" && "preconditions" in error ? error.preconditions.failed : [];
+/** Every precondition a refused Move to Planned lists as failed. */
+function failedFor(v: ItemView): readonly Pre[] {
+  const t = v.status === "draft" ? targetsOf(v).find((t) => t.to === "planned") : undefined;
+  return t?.kind === "rejected" ? (t.missing ?? []) : [];
 }
 
 /** The line under the title that says what a Draft still needs before Move to Planned. */
@@ -356,7 +354,7 @@ export function Header({
 
   const size = mobile ? "touch" : "sm";
   const pr = prView(v);
-  const missing = v.status === "draft" ? failedFor(v) : [];
+  const missing = failedFor(v);
   const has = actionsFor(v, canMove, planned?.kind === "allowed", missing);
   const need = needLine(missing);
   const sa = startAction(v);
