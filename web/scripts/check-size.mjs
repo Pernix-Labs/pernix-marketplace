@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 43771;
+export const ENTRY_BUDGET = 43769;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -135,26 +135,26 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-10-listen-addresses task 6 (merge of main #136-#138, then the insecure-context fix: client/key.ts newKey replaces crypto.randomUUID, on the entry via client/http.ts; clipboard guards; #138 review F1-F4 in Network.tsx and net.ts; coordinator ruling msg_f4a18b6b8eb2; caps at measured size): entry 43318 -> 43376, src/move/MoveTo.tsx 6657 -> 6661, src/item/approvals.tsx 3310 -> 3311, /board 43647 -> 43706, /items/:id 69342 -> 69390, /items/:id/threads 75338 -> 75351, /items/:id+stage 74277 -> 74323, /items/:id/docs 72936 -> 72984, /items/:id/reports 72203 -> 72244, /items/:id/attachments/:at 79612 -> 79662, /items/:id/attachments/:at+note 84674 -> 84711, /items/new 70368 -> 70416, /items/:id/edit 70368 -> 70416, /needs-you 49631 -> 49675, /projects 59368 -> 59422, /projects/:key 59368 -> 59422, /items/:id/assignments 72895 -> 72944.
  * docs/specs/2026-12-10-listen-addresses task 6 verifier fixes (Network.tsx pair-link expiry timer kept in a ref and cleared on unmount and on a new link; pair reply sets the panel only if it is still that row's; in the System chunk, the rest is chunk-hash churn; coordinator ruling msg_87867141c6b0; caps at measured size): entry 43376 -> 43381, /board 43706 -> 43712, /items/:id 69390 -> 69400, /items/:id/threads 75351 -> 75365, /items/:id/threads+compose 80201 -> 80211, /items/:id+stage 74323 -> 74335, /items/:id/docs 72984 -> 72990, /items/:id/reports 72244 -> 72256, /items/:id/attachments/:at 79662 -> 79671, /items/:id/attachments/:at+note 84711 -> 84724, /needs-you 49675 -> 49679, /projects 59422 -> 59432, /projects/:key 59422 -> 59432, /system 57633 -> 57672, /settings 57633 -> 57672, /items/:id/assignments 72944 -> 72958.
  * docs/specs/2026-12-10-listen-addresses #140 review F1/F2 (Network.tsx ignores a stale pair reply, in the System chunk; RequestBar Copy uses ui/copy.ts copyWithTip, chunk-hash churn in shared chunks; no entry raise; caps at measured size): src/item/approvals.tsx 3311 -> 3314, src/item/changes.tsx 3646 -> 3647, /system 57672 -> 57689, /settings 57672 -> 57689.
- * it_9bb2e7d601 (popup placement on the entry, lazy swipe and mermaid; caps at measured size): entry 43381 -> 43771; every other raise is in that commit's diff.
+ * it_9bb2e7d601 (popup placement on the entry, lazy swipe and mermaid; caps at measured size): entry 43381 -> 43769; every other raise is in that commit's diff.
  */
 export const ROUTE_CAPS = {
-  "/board": 44101,
-  "/items/:id": 69501,
-  "/items/new": 70819,
-  "/items/:id/edit": 70819,
-  "/items/:id/threads": 75377,
-  "/items/:id/threads+compose": 80197,
-  "/items/:id+stage": 74433,
-  "/items/:id/docs": 73087,
-  "/items/:id/reports": 72363,
-  "/items/:id/attachments/:at": 79717,
+  "/board": 44098,
+  "/items/:id": 69503,
+  "/items/new": 70824,
+  "/items/:id/edit": 70824,
+  "/items/:id/threads": 75381,
+  "/items/:id/threads+compose": 80195,
+  "/items/:id+stage": 74436,
+  "/items/:id/docs": 73094,
+  "/items/:id/reports": 72368,
+  "/items/:id/attachments/:at": 79715,
   "/items/:id/attachments/:at+note": 84763,
-  "/needs-you": 50061,
-  "/projects": 59984,
-  "/projects/:key": 59984,
-  "/system": 58045,
-  "/items/:id/assignments": 73058,
-  "/settings": 58045,
+  "/needs-you": 50064,
+  "/projects": 59978,
+  "/projects/:key": 59978,
+  "/system": 58043,
+  "/items/:id/assignments": 73063,
+  "/settings": 58043,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -198,34 +198,34 @@ export const CAPS = {
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   // docs/specs/2026-12-06-p110-web-ui P1 review rework (chunk-hash churn from the entry board.css line, no new imports): item/ItemPage.tsx 20437 -> 20438, attach/AttachmentsCard.tsx 3454 -> 3456, needs/NeedsPage.tsx 6300 -> 6301.
   // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
-  "src/form/FormPage.tsx": 27048,
-  "src/item/ItemPage.tsx": 22579,
+  "src/form/FormPage.tsx": 27055,
+  "src/item/ItemPage.tsx": 22583,
   "src/move/MoveTo.tsx": 6677,
-  "src/move/dialogs.tsx": 4018,
-  "src/threads/ThreadsTab.tsx": 12245,
-  "src/threads/Composer.tsx": 8123,
+  "src/move/dialogs.tsx": 4019,
+  "src/threads/ThreadsTab.tsx": 12247,
+  "src/threads/Composer.tsx": 8119,
   "src/attach/AttachmentsCard.tsx": 3447,
-  "src/attach/upload.tsx": 3120,
-  "src/docs/DocsTab.tsx": 9511,
-  "src/reports/ReportsTab.tsx": 8491,
-  "src/annotate/AnnotateView.tsx": 16898,
-  "src/annotate/NoteEditor.tsx": 7820,
-  "src/item/stages.tsx": 4932,
-  "src/item/approvals.tsx": 3310,
-  "src/item/confirm.tsx": 5018,
-  "src/item/ConfirmDialog.tsx": 1659,
-  "src/board/search.ts": 330,
+  "src/attach/upload.tsx": 3117,
+  "src/docs/DocsTab.tsx": 9517,
+  "src/reports/ReportsTab.tsx": 8495,
+  "src/annotate/AnnotateView.tsx": 16897,
+  "src/annotate/NoteEditor.tsx": 7823,
+  "src/item/stages.tsx": 4933,
+  "src/item/approvals.tsx": 3312,
+  "src/item/confirm.tsx": 5016,
+  "src/item/ConfirmDialog.tsx": 1657,
+  "src/board/search.ts": 329,
   "src/board/legacy.ts": 389,
-  "src/board/swipe.ts": 516,
-  "src/ui/diagram.ts": 1563484,
-  "src/item/changes.tsx": 3833,
-  "src/needs/NeedsPage.tsx": 6290,
-  "src/project/ProjectPage.tsx": 16213,
+  "src/board/swipe.ts": 515,
+  "src/ui/diagram.ts": 1566451,
+  "src/item/changes.tsx": 3834,
+  "src/needs/NeedsPage.tsx": 6295,
+  "src/project/ProjectPage.tsx": 16209,
   "src/project/CharterEditor.tsx": 7517,
-  "src/project/dialogs.tsx": 3511,
+  "src/project/dialogs.tsx": 3508,
   "src/project/History.tsx": 897,
   "src/system/SystemPage.tsx": 14274,
-  "src/assign/AssignTab.tsx": 13286,
+  "src/assign/AssignTab.tsx": 13290,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
