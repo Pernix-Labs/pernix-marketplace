@@ -39,6 +39,12 @@ From [auto-merge-default](../specs/2026-11-28-auto-merge-default/design.md) (D1-
 - **Limit (SL-D1):** the legacy rule depends on `history.jsonl` being append-only and union-merged. A tool that rewrites or truncates history can turn an Off item into Use default.
 - **Routes:** `GET`/`PUT /api/limit` (in-progress limit) and `GET`/`PUT /api/settings/auto-merge` (Auto Merge default, set by the human only). Both values live in `<data>/settings.json`. No item file is written when the default changes.
 
+## Human go
+
+- **Stored in `item.md`:** key `humanGo`. `true` from creation in Planned or a move Draft -> Planned, `false` again after a move back to Draft (T17). A Draft written up to v0.0.16 can still carry `true`. It loads unchanged.
+- **Ever approved:** `ever_go` (`crates/pernix-rules/src/table.rs`) is true when `humanGo` is `true`, or `history.jsonl` has a `created` line with status `planned` or a `status` line with `to` `planned`. Two rules ask it: the waiting-for-human marker on a Draft the human created, and T18, where the foreman may abandon only an item it created that was never approved.
+- **Limit:** both rules depend on the item's full history. History cleanup must keep the `created` line and every `status` line to `planned`. Without them a human-created Draft that was moved back loses its marker, and the foreman can abandon a Draft the human approved before.
+
 ## Auto Approve
 
 From [auto-approve-default](../specs/2026-11-29-auto-approve-default/design.md) (D1-D3, D7, D8).

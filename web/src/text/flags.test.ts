@@ -44,7 +44,7 @@ test("every reason maps to non-empty text", () => {
 
 test("design strings", () => {
   expect(flagReasonText("seal-mismatch")).toBe("This item's files no longer match its seal.");
-  expect(flagReasonText("proposal")).toBe("Not approved yet. Planned once you say go.");
+  expect(flagReasonText("proposal")).toBe("Planned once you say go.");
   expect(flagReasonText(reasons[0])).toBe("Waits until it_e2d94a0c6b is implemented.");
 });
 
