@@ -11,22 +11,17 @@ import {
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
-// web-nav F1: the item's project crumb opens the project by its Orca key, never the first by name.
-test("F1: the project crumb of a pernix-e2e-sandbox item opens pernix-e2e-sandbox", async ({
+// web-nav F1: the item's project link opens the project by its Orca key, never the first by name.
+test("F1: the header project link of a pernix-e2e-sandbox item opens pernix-e2e-sandbox", async ({
   fake,
   page,
-  isMobile,
 }) => {
-  test.skip(isMobile, "the breadcrumb is desktop only (1440x900)");
   fake.setSystem(withProjects());
   fake.setItem({ ...item("it_00000000f1"), title: "Sandbox item", project: "pernix-e2e-sandbox" });
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/items/it_00000000f1");
   await expect(page.getByRole("heading", { level: 1, name: "Sandbox item" })).toBeVisible();
-  await page
-    .getByRole("navigation", { name: "Breadcrumb" })
-    .getByRole("link", { name: "pernix-e2e-sandbox" })
-    .click();
+  await page.locator(".px-ihead").getByRole("link", { name: "pernix-e2e-sandbox" }).click();
   await expect(page).toHaveURL(/\/projects\/orca-1$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("pernix-e2e-sandbox");
   await expect(page.getByRole("heading", { name: "Claude-Forvox-PA" })).toHaveCount(0);
@@ -351,22 +346,22 @@ async function openItem(page: Page, fake: Fake) {
   await expect(h1(page)).toHaveText("Sandbox item");
 }
 
-test("F10 desktop: crumbs are Projects > project > id; Back goes back in-app, else to the project board", async ({
+test("P157 desktop: no breadcrumb, one Back that goes back in-app, else to the project board", async ({
   fake,
   page,
   isMobile,
 }) => {
-  test.skip(isMobile, "desktop breadcrumb (1440x900)");
+  test.skip(isMobile, "desktop item header (1440x900)");
   await openItem(page, fake);
-  const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
-  await expect(crumbs).toHaveText(new RegExp(`^Projects\\s*${SANDBOX}\\s*${ITEM}$`));
-  await expect(crumbs.getByRole("link", { name: "Projects" })).toHaveAttribute("href", "/projects");
-  await expect(crumbs.getByRole("link", { name: SANDBOX })).toHaveAttribute(
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
+  const head = page.locator(".px-ihead");
+  await expect(head.getByRole("link", { name: SANDBOX })).toHaveAttribute(
     "href",
     "/projects/orca-1",
   );
-  await expect(crumbs.getByRole("link", { name: "Board" })).toHaveCount(0);
+  await expect(head.getByText(ITEM)).toHaveCount(1);
   const back = page.getByRole("button", { name: "Back" });
+  await expect(back).toHaveCount(1);
   await back.click();
   await expect(page).toHaveURL(/\/board\?project=orca-1$/);
   // In-app: the card opens the item, and Back returns to the filtered board it came from.

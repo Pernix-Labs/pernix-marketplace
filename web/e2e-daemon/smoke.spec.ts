@@ -23,17 +23,12 @@ test("deep links render after reload", async ({ page, isMobile }) => {
   await expect(page.locator("main h1")).toHaveText("Smoke item");
   await page.reload();
   await expect(page.locator("main h1")).toHaveText("Smoke item");
-  // web-nav P4 (desktop; mobile item pages have no tab bar): a deep-loaded item marks no nav entry, crumbs start at Projects.
+  // web-nav P4 (desktop; mobile item pages have no tab bar): a deep-loaded item marks no nav entry and has no breadcrumb (P157).
   if (!isMobile) {
     const nav = page.getByRole("navigation", { name: "Main" });
     await expect(nav.getByRole("link", { name: "Board", exact: true })).toBeVisible();
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
-    const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
-    await expect(crumbs.getByRole("link", { name: "Projects", exact: true })).toHaveAttribute(
-      "href",
-      "/projects",
-    );
-    await expect(crumbs.getByRole("link", { name: "Board", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
   }
   // web-nav P6: one item tab list on both platforms; the History route deep-loads with its tab current.
   const tabs = page.getByRole("navigation", { name: "Item" });

@@ -31,7 +31,6 @@ import {
 import { assertNever } from "../text/never";
 import { age } from "../time";
 import { Banner } from "../ui/Banner";
-import { Breadcrumb } from "../ui/Breadcrumb";
 import { Button } from "../ui/Button";
 import { DocPips } from "../ui/DocPips";
 import { FlagChip } from "../ui/FlagChip";
@@ -410,7 +409,7 @@ export function Header({
   return (
     <div class="px-ihead">
       {!mobile && (
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+        <div>
           <IconButton
             icon="chevron-left"
             label="Back"
@@ -418,13 +417,6 @@ export function Header({
             onClick={() =>
               goBack(pkey === null ? "/board" : `/board?project=${encodeURIComponent(pkey)}`)
             }
-          />
-          <Breadcrumb
-            items={[
-              { label: "Projects", href: "/projects" },
-              { label: pname, href: phref },
-              { label: v.id },
-            ]}
           />
         </div>
       )}
@@ -454,8 +446,7 @@ export function Header({
           <h1 class="px-ihead__h1" tabindex={-1}>
             {v.title}
           </h1>
-          {mobile &&
-            (phref === undefined ? <span>{pname}</span> : <Link href={phref}>{pname}</Link>)}
+          {phref === undefined ? <span>{pname}</span> : <Link href={phref}>{pname}</Link>}
         </div>
         {actions.length > 0 && <div class="px-ihead__actions">{actions}</div>}
       </div>

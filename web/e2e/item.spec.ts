@@ -16,6 +16,7 @@ import {
   TAMPERED,
   tamperedItem,
   withEvents,
+  withProjects,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
@@ -534,19 +535,16 @@ test("item -> item: focus lands on the next item's h1, not body", async ({ fake,
   await expect(h1(page)).toBeFocused();
 });
 
-test("breadcrumb links navigate in place, no page reload", async ({ fake, page, isMobile }) => {
-  test.skip(isMobile, "the breadcrumb is desktop only");
-  fake.setItem(view({}));
+test("the header project link navigates in place, no page reload", async ({ fake, page }) => {
+  fake.setSystem(withProjects());
+  fake.setItem(view({ project: "pernix-e2e-sandbox" }));
   await ready(page, fake, "/items/it_0000000001");
   await expect(h1(page)).toHaveText("State item");
   await page.evaluate(() => {
     (window as unknown as { kept: boolean }).kept = true;
   });
-  await page
-    .getByRole("navigation", { name: "Breadcrumb" })
-    .getByRole("link", { name: "Projects" })
-    .click();
-  await expect(page).toHaveURL(/\/projects$/);
+  await page.locator(".px-ihead").getByRole("link", { name: "pernix-e2e-sandbox" }).click();
+  await expect(page).toHaveURL(/\/projects\/orca-1$/);
   expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
 });
 
