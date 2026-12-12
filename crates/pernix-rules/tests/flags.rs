@@ -205,18 +205,26 @@ fn merge_refused_needs_attention() {
 }
 
 #[test]
-fn proposal_for_fm_draft_without_human_go() {
+fn proposal_for_every_draft_the_human_did_not_create() {
     let mut item = fixture(ItemType::Task, Status::Draft);
     item.actors.push(fm_agent());
-    item.created_by = ActorRef::Agent(3);
-    assert_eq!(
-        get(&item, FlagKind::WaitingHuman),
-        Some((FlagReason::Proposal, Millis(100)))
-    );
-    item.human_go = true;
-    assert_eq!(get(&item, FlagKind::WaitingHuman), None);
-    item.human_go = false;
+    let want = Some((FlagReason::Proposal, Millis(100)));
+    // Foreman, another agent, `pernix migrate`.
+    for by in [ActorRef::Agent(3), ActorRef::Agent(0), ActorRef::System] {
+        item.created_by = by;
+        for stale_go in [false, true] {
+            // true: stored by a version that kept the go on a move back to Draft.
+            item.human_go = stale_go;
+            assert_eq!(get(&item, FlagKind::WaitingHuman), want, "{by:?}");
+        }
+    }
     item.created_by = ActorRef::Human;
+    for go in [false, true] {
+        item.human_go = go;
+        assert_eq!(get(&item, FlagKind::WaitingHuman), None);
+    }
+    item.created_by = ActorRef::System;
+    item.status = Status::Planned;
     assert_eq!(get(&item, FlagKind::WaitingHuman), None);
 }
 

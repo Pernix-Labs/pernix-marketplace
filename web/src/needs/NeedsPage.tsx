@@ -23,7 +23,7 @@ import { type Group, needsGroups, type Row } from "./model";
 const TITLES: Record<Group, [string, string]> = {
   merge: ["Merge permission", "CI is green and QA passed. The foreman merges once you approve."],
   doc: ["Doc approval", "A Spec doc outside Auto Approve waits for your review."],
-  proposal: ["Proposal waiting for your go", "The foreman proposed it. Planned once you say go."],
+  proposal: ["Proposal waiting for your go", "Not approved yet. Planned once you say go."],
   thread: ["Your turn in a thread", "The last post asks you."],
   blocked: ["Agent blocked on you", "The agent waits for your input in its terminal."],
 };

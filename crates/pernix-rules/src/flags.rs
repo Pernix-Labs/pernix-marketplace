@@ -152,12 +152,9 @@ pub fn flags<B: Board>(
         }
     }
 
-    // FM-created Draft without a human go; Draft is never re-entered, so status_since = creation.
-    if item.status == Status::Draft
-        && !item.human_go
-        && let ActorRef::Agent(i) = item.created_by
-        && item.actors.get(usize::from(i)).is_some_and(|a| a.foreman)
-    {
+    // Draft the human did not create. `human_go` is not read: a go ends Draft, so one stored on a
+    // Draft is left from a version that kept it on T17. `status_since` = creation or the last T17.
+    if item.status == Status::Draft && item.created_by != ActorRef::Human {
         raise(K::WaitingHuman, R::Proposal, item.status_since);
     }
 

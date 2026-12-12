@@ -4,7 +4,7 @@
 mod support;
 
 use pernix_model::*;
-use pernix_rules::{Applied, apply, create};
+use pernix_rules::{Applied, apply, create, flags};
 use support::*;
 
 /// Applies `kind` and asserts a precondition failure of `row` with only `pre` failed.
@@ -1166,6 +1166,41 @@ fn t18_fm_only_for_own_items_without_human_go() {
             "{got:?}"
         );
         assert_eq!(i, before);
+    }
+}
+
+/// A move back to Draft takes the go away and marks the Draft, but the foreman still cannot
+/// abandon what the human approved once, whether by T3 or by creating it Planned (T2).
+#[test]
+fn t17_clears_the_go_and_t18_stays_closed() {
+    let b = no_board();
+    for first in [Status::Draft, Status::Planned] {
+        let mut args = create_args(ItemType::Task, first);
+        args.quote = Some("go".into());
+        let mut i = create(args, key("c1"), &fm(), &ctx(&b)).unwrap();
+        if first == Status::Draft {
+            apply(&mut i, cmd("k1", mv(Status::Planned)), &fm(), &ctx(&b)).unwrap();
+        }
+        assert!(i.human_go);
+        apply(&mut i, cmd("k2", mv(Status::Draft)), &fm(), &ctx(&b)).unwrap();
+        assert!(!i.human_go);
+        let f = flags(&i, &b, &Observations::default(), 2, NOW);
+        assert!(
+            f.iter()
+                .any(|f| f.reason == FlagReason::Proposal && f.raised_at == i.status_since)
+        );
+        let before = i.clone();
+        let got = apply(&mut i, cmd("k3", mv(Status::Abandoned)), &fm(), &ctx(&b));
+        assert!(
+            matches!(got, Err(RuleError::ActorNotAllowed { role: Role::FM, .. })),
+            "{got:?}"
+        );
+        assert_eq!(i, before);
+        // Approved again as any Draft, and the human can still drop it.
+        let mut again = i.clone();
+        apply(&mut again, cmd("k4", mv(Status::Planned)), &fm(), &ctx(&b)).unwrap();
+        assert!(again.human_go);
+        apply(&mut i, cmd("k5", mv(Status::Abandoned)), &H, &ctx(&b)).unwrap();
     }
 }
 
