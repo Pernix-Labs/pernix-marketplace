@@ -1194,6 +1194,51 @@ fn item_show_prints_cap() {
     }
 }
 
+/// Each Docs row pairs a doc name with that doc's own gate and current attachment. Four docs in
+/// four distinct states, so a name shifted onto a neighbour's row fails.
+#[test]
+fn item_show_docs_pair_each_name_with_its_own_state() {
+    let (d, fakes) = world("cli-docs", &[]);
+    let mut w = walk(&d, &fakes);
+    let x = w.create("spec", "Spec with four docs");
+    let upload = |w: &mut Walk<'_>, doc: &str, text: &str| {
+        let f = w.file(&format!("{doc}.md"), text.as_bytes());
+        w.ok(None, &["doc", "upload", &x, doc, &f]);
+    };
+    upload(&mut w, "requirements", "# R\n");
+    w.ok(None, &["doc", "submit", &x, "requirements"]);
+    w.ok(None, &["doc", "approve", &x, "requirements"]);
+    upload(&mut w, "design", "# D\n");
+    w.ok(None, &["doc", "submit", &x, "design"]);
+    upload(&mut w, "test-cases", common::TEST_CASES);
+    // tasks: no upload, so it stays missing.
+
+    let json: Value =
+        serde_json::from_str(&expect(&d, &fakes, &[], &["--json", "item", "show", &x], 0))
+            .expect("json");
+    let docs = json["docs"].as_array().expect("docs");
+    let gates: Vec<&str> = docs.iter().map(|g| g["gate"].as_str().unwrap()).collect();
+    assert_eq!(gates, ["approved", "pending-review", "draft", "missing"]);
+
+    let text = expect(&d, &fakes, &[], &["item", "show", &x], 0);
+    let lines: Vec<&str> = text.lines().collect();
+    let head = lines.iter().position(|l| *l == "Docs").expect(&text);
+    let rows = &lines[head + 1..head + 1 + docs.len()];
+    let names = ["requirements", "design", "test-cases", "tasks"];
+    let want: Vec<String> = names
+        .iter()
+        .zip(docs)
+        .map(|(n, g)| {
+            format!(
+                "{n}  {}  {}",
+                g["gate"].as_str().unwrap(),
+                g["current"].as_str().unwrap_or("-")
+            )
+        })
+        .collect();
+    assert_eq!(rows, want.as_slice(), "{text}");
+}
+
 /// R5.8: repeatable `--case PATH=VERDICT[:NOTE]` reaches the request in order (note split at
 /// the first `:` after the verdict); a bad flag is a usage error.
 /// R5.7: `qa cases` and `qa case-review` are gone (unknown verb, exit 2); `qa run` names the
