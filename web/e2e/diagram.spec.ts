@@ -110,6 +110,45 @@ test("annotations: the source stays under the diagram and a note anchors to its 
   expect(await sideways(page)).toBe(0);
 });
 
+test("the app updates normally while a diagram is being drawn", async ({ fake, page }) => {
+  let release = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  const asked = page.waitForRequest(/\/assets\/flowDiagram-/);
+  await page.route(/\/assets\/flowDiagram-/, async (r) => {
+    await held;
+    await r.continue();
+  });
+  await open(page, fake, DOCS, `${fence(1, "flowchart LR\n  A --> B")}${AFTER}`);
+  await asked;
+  await expect(page.locator(".px-md__stage")).toBeAttached();
+  const app = await page.evaluate(() => {
+    const own = [
+      Element.prototype.setAttribute,
+      Node.prototype.insertBefore,
+      Node.prototype.appendChild,
+      CSSStyleDeclaration.prototype.setProperty,
+    ];
+    const main = document.querySelector(".px-docs__body") as HTMLElement;
+    main.style.setProperty("mask-image", "url(#app)");
+    main.style.setProperty("--app", "url(/app)");
+    const set = [main.style.maskImage, main.style.getPropertyValue("--app")];
+    main.removeAttribute("style");
+    return { native: own.every((f) => String(f).includes("[native code]")), set };
+  });
+  expect(app).toEqual({ native: true, set: ['url("#app")', "url(/app)"] });
+  const tab = (name: RegExp) =>
+    page.getByRole("navigation", { name: "Spec docs" }).getByRole("link", { name });
+  await tab(/Requirements/).click();
+  await expect(tab(/Requirements/)).toHaveAttribute("aria-current", "page");
+  await tab(/Design/).click();
+  await expect(tab(/Design/)).toHaveAttribute("aria-current", "page");
+  await expect(diagrams(page)).toHaveCount(0);
+  release();
+  await expect(diagrams(page)).toHaveCount(1);
+});
+
 test("a thread post renders its diagram", async ({ fake, page }) => {
   const t = thread({ posts: [post({ bodyHtml: fence(1, "flowchart TD\n  A --> B") })] });
   fake.setItem({ ...mdAll, threads: [t] });

@@ -36,35 +36,59 @@ function setStyle(e: HTMLElement | SVGElement, text: string): void {
 }
 
 // The CSP blocks the `<style>` element and `style` attributes mermaid writes, but allows the CSSOM.
-async function styled<T>(stage: HTMLElement, css: CSSStyleSheet, render: () => Promise<T>) {
-  const { setAttribute } = Element.prototype;
-  const { insertBefore } = Node.prototype;
-  const { setProperty } = CSSStyleDeclaration.prototype;
-  Element.prototype.setAttribute = function (this: HTMLElement, name, value) {
-    if (name === "style") setStyle(this, value);
-    else if (!LOADS.test(value) || !stage.contains(this)) setAttribute.call(this, name, value);
+// Own methods on the stage's elements only: the prototypes, so the app's elements, stay native.
+function tame(root: Element, css: CSSStyleSheet, staged: CSSStyleSheet): void {
+  const native = Element.prototype;
+  const tree = (n: Node) => {
+    if (n instanceof HTMLElement || n instanceof SVGElement) one(n);
+    for (const c of n.childNodes) tree(c);
   };
-  CSSStyleDeclaration.prototype.setProperty = function (name, value, priority) {
-    if (!LOADS.test(value ?? "")) setProperty.call(this, name, value, priority);
-  };
-  Node.prototype.insertBefore = function <N extends Node>(this: Node, node: N, ref: Node | null) {
-    if (!(node instanceof HTMLStyleElement)) return insertBefore.call(this, node, ref) as N;
-    if (stage.contains(this)) {
+  const add = (n: Node, put: () => Node) => {
+    if (n instanceof HTMLStyleElement) {
       const sheet = new CSSStyleSheet();
-      sheet.replaceSync(node.textContent ?? "");
-      css.replaceSync(cleanRules(sheet.cssRules));
+      sheet.replaceSync(n.textContent ?? "");
+      const text = cleanRules(sheet.cssRules);
+      css.replaceSync(text);
+      staged.replaceSync(`@scope (.px-md__stage) {${text}}`);
+      return n;
     }
-    return node;
+    tree(n);
+    return put();
   };
-  document.adoptedStyleSheets.push(css);
-  try {
-    return await render();
-  } finally {
-    Element.prototype.setAttribute = setAttribute;
-    Node.prototype.insertBefore = insertBefore;
-    CSSStyleDeclaration.prototype.setProperty = setProperty;
-    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== css);
-  }
+  const one = (e: HTMLElement | SVGElement) => {
+    if (Object.hasOwn(e, "setAttribute")) return;
+    const set = (name: string, value: string) => {
+      if (name === "style") setStyle(e, value);
+      else if (!LOADS.test(value)) native.setAttribute.call(e, name, value);
+    };
+    localOnly(e.style);
+    for (const { name, value } of [...e.attributes]) {
+      if (name === "style") setStyle(e, value);
+      else if (LOADS.test(value)) e.removeAttribute(name);
+    }
+    const { style } = e;
+    Object.assign(style, {
+      setProperty(name: string, value: string | null, priority?: string) {
+        if (!LOADS.test(value ?? ""))
+          CSSStyleDeclaration.prototype.setProperty.call(style, name, value, priority);
+      },
+    });
+    Object.assign(e, {
+      setAttribute: set,
+      appendChild: (n: Node) => add(n, () => native.appendChild.call(e, n)),
+      insertBefore: (n: Node, ref: Node | null) =>
+        add(n, () => native.insertBefore.call(e, n, ref)),
+    });
+    const html = Object.getOwnPropertyDescriptor(native, "innerHTML") as PropertyDescriptor;
+    Object.defineProperty(e, "innerHTML", {
+      get: () => html.get?.call(e),
+      set(v) {
+        html.set?.call(e, v);
+        for (const c of e.childNodes) tree(c);
+      },
+    });
+  };
+  tree(root);
 }
 
 async function render(src: string, dark: boolean): Promise<Drawn> {
@@ -96,12 +120,14 @@ async function render(src: string, dark: boolean): Promise<Drawn> {
   stage.inert = true;
   document.body.append(stage);
   const css = new CSSStyleSheet();
+  const staged = new CSSStyleSheet();
   try {
-    const { svg } = await styled(stage, css, () =>
-      mermaid.render(`px-mermaid-${ids++}`, src, stage),
-    );
+    tame(stage, css, staged);
+    document.adoptedStyleSheets.push(staged);
+    const { svg } = await mermaid.render(`px-mermaid-${ids++}`, src, stage);
     return { svg, css };
   } finally {
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== staged);
     stage.remove();
   }
 }

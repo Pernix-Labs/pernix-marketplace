@@ -133,6 +133,10 @@
 .px-md__diagram + pre {
   margin-top: var(--space-2);
 }
+/* Mermaid's cytoscape helper; the CSP blocks its own inline display: none. */
+body > #cy {
+  display: none;
+}
 .px-md__stage {
   position: fixed;
   top: 0;
