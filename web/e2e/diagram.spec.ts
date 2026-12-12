@@ -1,10 +1,14 @@
+import { createServer } from "node:http";
+import { type AddressInfo, connect, createServer as createTcpServer } from "node:net";
+import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { AT, boardOf, MD_ALL, mdAll, post, thread } from "./fake/fixtures";
-import type { Fake } from "./fake/server";
+import { type Fake, startFake } from "./fake/server";
 import { expect, test } from "./test";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const dist = fileURLToPath(new URL("../dist", import.meta.url));
 const fence = (from: number, src: string) => {
   const lines = src.split("\n").map((l, i) => {
     const n = from + i + 1;
@@ -342,6 +346,62 @@ test.describe("HTML in doc text", () => {
       );
       expect({ hit, kept }).toEqual({ hit: false, kept: 0 });
     });
+});
+
+test("draws on an IPv6 address", async ({ page }) => {
+  const fake = await startFake({ dist });
+  const { port } = new URL(fake.url);
+  const ipv6 = createTcpServer((from) => {
+    const to = connect(Number(port), "127.0.0.1");
+    for (const s of [from, to]) s.on("error", () => {});
+    from.pipe(to).pipe(from);
+  });
+  await new Promise<void>((ok) => ipv6.listen(Number(port), "::1", ok));
+  try {
+    const base = `http://[::1]:${port}`;
+    fake.setItem({ ...mdAll, notes: [] });
+    fake.setRendered(MD_ALL, AT.design, { html: DOC, lines: 20 });
+    await page.request.post(`${base}/api/session`, { data: { token: fake.issueToken() } });
+    await page.goto(`${base}${DOCS}`);
+    expect(await page.evaluate(() => location.hostname)).toBe("[::1]");
+    await expect(diagrams(page)).toHaveCount(2);
+  } finally {
+    await page.goto("about:blank");
+    ipv6.close();
+    await fake.close();
+  }
+});
+
+test.describe(() => {
+  test.use({ noise: /Content Security Policy|CSP violation/ });
+  test("the frame runs no script from another origin", async ({ fake, page }) => {
+    const asked: string[] = [];
+    const other = createServer((q, r) => {
+      asked.push(q.url ?? "");
+      r.setHeader("content-type", "text/javascript");
+      r.end("window.other = 1;");
+    });
+    await new Promise<void>((ok) => other.listen(0, "127.0.0.1", ok));
+    try {
+      await open(page, fake, DOCS);
+      await expect(diagrams(page)).toHaveCount(2);
+      const frame = page.frames().find((f) => f.parentFrame());
+      const { port } = other.address() as AddressInfo;
+      const ran = await frame?.evaluate(async (src) => {
+        const script = document.createElement("script");
+        script.src = src;
+        await new Promise((done) => {
+          script.onload = done;
+          script.onerror = done;
+          document.head.append(script);
+        });
+        return "other" in window;
+      }, `http://127.0.0.1:${port}/other.js`);
+      expect({ ran, asked }).toEqual({ ran: false, asked: [] });
+    } finally {
+      other.close();
+    }
+  });
 });
 
 test.describe(() => {

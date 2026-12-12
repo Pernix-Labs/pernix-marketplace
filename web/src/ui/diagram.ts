@@ -9,14 +9,15 @@ let last: Promise<unknown> = Promise.resolve();
 const done = new Map<string, Promise<Drawn>>();
 
 // Doc text must not make the browser request anything, and the app's CSP allows the daemon's own URLs.
-// So mermaid runs in a frame whose own policy allows its scripts only.
+// So mermaid runs in a frame whose own policy allows scripts only. It also inherits the app's policy, which keeps
+// `http:` to the app's origin. Firefox rejects 'self' here, and no browser takes an IPv6 host.
 function openFrame(): Promise<Draw> {
   return new Promise((resolve, reject) => {
     const el = document.createElement("iframe");
     el.className = "px-md__stage";
     el.inert = true;
     el.setAttribute("aria-hidden", "true");
-    el.srcdoc = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${location.origin}; style-src 'unsafe-inline'"><script type="module" src="${frameUrl}"></script>`;
+    el.srcdoc = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src http:; style-src 'unsafe-inline'"><script type="module" src="${frameUrl}"></script>`;
     el.onload = () => {
       const { draw, document: doc } = el.contentWindow as Window & { draw?: Draw };
       if (draw) {
