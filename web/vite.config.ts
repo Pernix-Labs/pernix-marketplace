@@ -1,6 +1,7 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  worker: { format: "es" },
   build: {
     outDir: "dist",
     manifest: true,

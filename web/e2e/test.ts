@@ -44,7 +44,8 @@ export async function collectErrors(page: Page): Promise<string[]> {
   return errors;
 }
 
-export const test = base.extend<{ fake: Fake }>({
+export const test = base.extend<{ fake: Fake; noise: RegExp | null }>({
+  noise: [null, { option: true }],
   // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
   fake: async ({}, use) => {
     const fake = await startFake({ dist });
@@ -52,10 +53,11 @@ export const test = base.extend<{ fake: Fake }>({
     await fake.close();
   },
   baseURL: async ({ fake }, use) => use(fake.url),
-  page: async ({ page }, use) => {
+  page: async ({ page, noise }, use) => {
     const errors = await collectErrors(page);
     await use(page);
-    expect(errors, "console errors, page errors or CSP violations").toEqual([]);
+    const left = errors.filter((e) => !noise?.test(e));
+    expect(left, "console errors, page errors or CSP violations").toEqual([]);
   },
 });
 

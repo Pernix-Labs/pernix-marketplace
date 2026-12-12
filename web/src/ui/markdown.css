@@ -133,18 +133,15 @@
 .px-md__diagram + pre {
   margin-top: var(--space-2);
 }
-/* Mermaid's cytoscape helper; the CSP blocks its own inline display: none. */
-body > #cy {
-  display: none;
-}
 .px-md__stage {
   position: fixed;
   top: 0;
   left: 0;
-  z-index: -1;
   width: 800px;
-  contain: paint;
-  opacity: 0;
+  height: 600px;
+  border: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 .px-md__diagram:focus-visible,
 .px-md__table:focus-visible {

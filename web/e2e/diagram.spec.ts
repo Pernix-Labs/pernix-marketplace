@@ -35,7 +35,7 @@ test("docs: valid blocks are diagrams, an invalid one stays a code block, the re
   await open(page, fake, DOCS);
   const md = page.locator(".px-docs__body .px-md");
   await expect(diagrams(page)).toHaveCount(2);
-  await expect(diagrams(page).first().locator("svg")).toContainText("Step number 13");
+  await expect(diagrams(page).first().locator("g.node")).toHaveCount(14);
   await expect(md.locator("pre")).toHaveCount(1);
   await expect(md.locator("pre")).toHaveText(BAD);
   await expect(md).toContainText("After the diagrams.");
@@ -214,14 +214,70 @@ for (const [name, src] of Object.entries(HOSTILE))
     expect(asked).not.toContain("/x-css");
   });
 
-test("a node with a picture is not drawn and asks for nothing", async ({ fake, page }) => {
-  const asked: string[] = [];
-  page.on("request", (r) => asked.push(new URL(r.url()).pathname));
-  const pic = 'flowchart LR\n  A@{ img: "/x-css", w: 60, h: 60 } --> B';
-  await open(page, fake, DOCS, `${fence(1, pic)}${fence(6, "flowchart LR\n  C --> D")}`);
-  await expect(diagrams(page)).toHaveCount(1);
-  await expect(page.locator(".px-docs__body pre")).toHaveText(pic);
-  expect(asked).not.toContain("/x-css");
+const VAR = "--c:red,background:url(/x-css) var(--c)";
+const IMG = "<img src='/x-css'>";
+const icon = (a: string) =>
+  `sequenceDiagram\n  ${a} A\n  properties A: {"class": "x", "icon": "/x-css"}\n  A->>A: hi`;
+const picture = (a: string) => `flowchart LR\n  A@{ ${a}: "/x-css", w: 60, h: 60 } --> B`;
+const LOADING: [name: string, src: string, drawn: boolean][] = [
+  ["block var()", `block-beta\n  a b\n  style a ${VAR}`, true],
+  [
+    "block mask var()",
+    "block-beta\n  a b\n  style a --c:luminance,mask:url(/x-css) var(--c)",
+    true,
+  ],
+  ["state var()", `stateDiagram-v2\n  a --> b\n  classDef x ${VAR}\n  class a x`, true],
+  [
+    "state image-set",
+    'stateDiagram-v2\n  a --> b\n  classDef x --c:red,background:image-set("/x-css" 1x) var(--c)\n  class a x',
+    true,
+  ],
+  ["class var()", `classDiagram\n  class A\n  style A fill:red,${VAR}`, true],
+  ["sequence participant icon", icon("participant"), true],
+  ["sequence actor icon", icon("actor"), true],
+  ["sequence KaTeX label", `sequenceDiagram\n  A->>A: ${IMG} $$x^2$$`, true],
+  ["architecture icon text", `architecture-beta\n  service s "${IMG}"["x"]`, true],
+  ["flowchart picture", picture("img"), false],
+  ["flowchart picture after a brace", picture('label: "}", img'), false],
+  ["flowchart picture with an escaped key", picture('"\\u0069mg"'), false],
+  ["C4 sprite", `C4Context\n  Person(a, "${IMG}", "b", $sprite="/x-css")`, true],
+];
+test.describe("a URL in doc text is never requested", () => {
+  // Mermaid's sanitizer parses its own markup in inert documents, and the CSP reports that.
+  test.use({ noise: /inline style|style-src/ });
+  for (const [name, src, drawn] of LOADING)
+    test(name, async ({ fake, page }) => {
+      const asked: string[] = [];
+      page.on("request", (r) => asked.push(new URL(r.url()).pathname));
+      await open(page, fake, DOCS, `${fence(1, src)}${fence(12, "flowchart LR\n  C --> D")}`);
+      await expect(diagrams(page).last().locator("g.node")).toHaveCount(2);
+      await expect(diagrams(page)).toHaveCount(drawn ? 2 : 1);
+      await page.screenshot();
+      expect(asked).not.toContain("/x-css");
+    });
+});
+
+test.describe(() => {
+  test.use({ noise: /\/x-css/ });
+  test("the frame's own policy blocks a load that the filter misses", async ({ fake, page }) => {
+    const got: string[] = [];
+    page.on("response", (r) => got.push(new URL(r.url()).pathname));
+    await open(page, fake, DOCS);
+    await expect(diagrams(page)).toHaveCount(2);
+    const frame = page.frames().find((f) => f.parentFrame());
+    const blocked = await frame?.evaluate(() => {
+      const seen = new Promise((done) =>
+        document.addEventListener("securitypolicyviolation", (e) => done(e.effectiveDirective)),
+      );
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync("body { background: url(/x-css) }");
+      document.adoptedStyleSheets = [sheet];
+      getComputedStyle(document.body).backgroundImage;
+      return seen;
+    });
+    expect(blocked).toBe("img-src");
+    expect(got).not.toContain("/x-css");
+  });
 });
 
 test("mermaid loads only for a page with a diagram, and only from the daemon", async ({
