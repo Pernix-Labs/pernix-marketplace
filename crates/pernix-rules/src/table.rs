@@ -396,7 +396,7 @@ pub fn actor_allowed(
 }
 
 /// The human approved the item at some time: T17 clears `human_go`, history keeps the approval.
-fn ever_go(item: &Item) -> bool {
+pub(crate) fn ever_go(item: &Item) -> bool {
     item.human_go
         || item.history.as_slice().iter().any(|e| {
             matches!(

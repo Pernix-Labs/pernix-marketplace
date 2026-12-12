@@ -8,7 +8,7 @@ use pernix_model::{
 
 use crate::board::Board;
 use crate::deps::{EdgeState, edge_state};
-use crate::table::{linked_pr, live_pr, open_assignment};
+use crate::table::{ever_go, linked_pr, live_pr, open_assignment};
 use crate::threads::{Turn, turn};
 
 /// R7-1: time of the first conflict record since the last clear or PR link; entering PR if none.
@@ -152,9 +152,9 @@ pub fn flags<B: Board>(
         }
     }
 
-    // Draft the human did not create. `human_go` is not read: a go ends Draft, so one stored on a
-    // Draft is left from a version that kept it on T17. `status_since` = creation or the last T17.
-    if item.status == Status::Draft && item.created_by != ActorRef::Human {
+    // The human's own new Draft needs no go; one approved before was moved back (T17), so it does.
+    // `status_since` = creation or the last T17.
+    if item.status == Status::Draft && (item.created_by != ActorRef::Human || ever_go(item)) {
         raise(K::WaitingHuman, R::Proposal, item.status_since);
     }
 

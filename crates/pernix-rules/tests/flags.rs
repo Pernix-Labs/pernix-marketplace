@@ -205,7 +205,7 @@ fn merge_refused_needs_attention() {
 }
 
 #[test]
-fn proposal_for_every_draft_the_human_did_not_create() {
+fn proposal_for_every_draft_but_a_never_approved_human_one() {
     let mut item = fixture(ItemType::Task, Status::Draft);
     item.actors.push(fm_agent());
     let want = Some((FlagReason::Proposal, Millis(100)));
@@ -219,10 +219,9 @@ fn proposal_for_every_draft_the_human_did_not_create() {
         }
     }
     item.created_by = ActorRef::Human;
-    for go in [false, true] {
-        item.human_go = go;
-        assert_eq!(get(&item, FlagKind::WaitingHuman), None);
-    }
+    assert_eq!(get(&item, FlagKind::WaitingHuman), want, "stale go");
+    item.human_go = false;
+    assert_eq!(get(&item, FlagKind::WaitingHuman), None);
     item.created_by = ActorRef::System;
     item.status = Status::Planned;
     assert_eq!(get(&item, FlagKind::WaitingHuman), None);
