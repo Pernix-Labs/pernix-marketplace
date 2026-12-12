@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 43802;
+export const ENTRY_BUDGET = 43771;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -135,26 +135,26 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-10-listen-addresses task 6 (merge of main #136-#138, then the insecure-context fix: client/key.ts newKey replaces crypto.randomUUID, on the entry via client/http.ts; clipboard guards; #138 review F1-F4 in Network.tsx and net.ts; coordinator ruling msg_f4a18b6b8eb2; caps at measured size): entry 43318 -> 43376, src/move/MoveTo.tsx 6657 -> 6661, src/item/approvals.tsx 3310 -> 3311, /board 43647 -> 43706, /items/:id 69342 -> 69390, /items/:id/threads 75338 -> 75351, /items/:id+stage 74277 -> 74323, /items/:id/docs 72936 -> 72984, /items/:id/reports 72203 -> 72244, /items/:id/attachments/:at 79612 -> 79662, /items/:id/attachments/:at+note 84674 -> 84711, /items/new 70368 -> 70416, /items/:id/edit 70368 -> 70416, /needs-you 49631 -> 49675, /projects 59368 -> 59422, /projects/:key 59368 -> 59422, /items/:id/assignments 72895 -> 72944.
  * docs/specs/2026-12-10-listen-addresses task 6 verifier fixes (Network.tsx pair-link expiry timer kept in a ref and cleared on unmount and on a new link; pair reply sets the panel only if it is still that row's; in the System chunk, the rest is chunk-hash churn; coordinator ruling msg_87867141c6b0; caps at measured size): entry 43376 -> 43381, /board 43706 -> 43712, /items/:id 69390 -> 69400, /items/:id/threads 75351 -> 75365, /items/:id/threads+compose 80201 -> 80211, /items/:id+stage 74323 -> 74335, /items/:id/docs 72984 -> 72990, /items/:id/reports 72244 -> 72256, /items/:id/attachments/:at 79662 -> 79671, /items/:id/attachments/:at+note 84711 -> 84724, /needs-you 49675 -> 49679, /projects 59422 -> 59432, /projects/:key 59422 -> 59432, /system 57633 -> 57672, /settings 57633 -> 57672, /items/:id/assignments 72944 -> 72958.
  * docs/specs/2026-12-10-listen-addresses #140 review F1/F2 (Network.tsx ignores a stale pair reply, in the System chunk; RequestBar Copy uses ui/copy.ts copyWithTip, chunk-hash churn in shared chunks; no entry raise; caps at measured size): src/item/approvals.tsx 3311 -> 3314, src/item/changes.tsx 3646 -> 3647, /system 57672 -> 57689, /settings 57672 -> 57689.
- * it_9bb2e7d601 (popup placement on the entry, lazy swipe and mermaid; caps at measured size): entry 43381 -> 43802; every other raise is in that commit's diff.
+ * it_9bb2e7d601 (popup placement on the entry, lazy swipe and mermaid; caps at measured size): entry 43381 -> 43771; every other raise is in that commit's diff.
  */
 export const ROUTE_CAPS = {
-  "/board": 44131,
-  "/items/:id": 70490,
-  "/items/new": 71268,
-  "/items/:id/edit": 71268,
-  "/items/:id/threads": 76396,
-  "/items/:id/threads+compose": 81215,
-  "/items/:id+stage": 75419,
-  "/items/:id/docs": 74074,
-  "/items/:id/reports": 73351,
-  "/items/:id/attachments/:at": 80722,
-  "/items/:id/attachments/:at+note": 85767,
-  "/needs-you": 50095,
-  "/projects": 60434,
-  "/projects/:key": 60434,
-  "/system": 58080,
-  "/items/:id/assignments": 74049,
-  "/settings": 58080,
+  "/board": 44101,
+  "/items/:id": 69501,
+  "/items/new": 70819,
+  "/items/:id/edit": 70819,
+  "/items/:id/threads": 75377,
+  "/items/:id/threads+compose": 80197,
+  "/items/:id+stage": 74433,
+  "/items/:id/docs": 73087,
+  "/items/:id/reports": 72363,
+  "/items/:id/attachments/:at": 79717,
+  "/items/:id/attachments/:at+note": 84763,
+  "/needs-you": 50061,
+  "/projects": 59984,
+  "/projects/:key": 59984,
+  "/system": 58045,
+  "/items/:id/assignments": 73058,
+  "/settings": 58045,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -198,34 +198,34 @@ export const CAPS = {
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   // docs/specs/2026-12-06-p110-web-ui P1 review rework (chunk-hash churn from the entry board.css line, no new imports): item/ItemPage.tsx 20437 -> 20438, attach/AttachmentsCard.tsx 3454 -> 3456, needs/NeedsPage.tsx 6300 -> 6301.
   // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
-  "src/form/FormPage.tsx": 27466,
-  "src/item/ItemPage.tsx": 23538,
-  "src/move/MoveTo.tsx": 6675,
-  "src/move/dialogs.tsx": 4027,
-  "src/threads/ThreadsTab.tsx": 13316,
-  "src/threads/Composer.tsx": 8538,
-  "src/attach/AttachmentsCard.tsx": 3456,
-  "src/attach/upload.tsx": 3135,
-  "src/docs/DocsTab.tsx": 9925,
-  "src/reports/ReportsTab.tsx": 8906,
-  "src/annotate/AnnotateView.tsx": 17960,
-  "src/annotate/NoteEditor.tsx": 8236,
-  "src/item/stages.tsx": 4940,
-  "src/item/approvals.tsx": 3314,
-  "src/item/confirm.tsx": 5035,
-  "src/item/ConfirmDialog.tsx": 1764,
-  "src/board/search.ts": 440,
-  "src/board/legacy.ts": 392,
-  "src/board/swipe.ts": 513,
-  "src/ui/diagram.ts": 1561506,
-  "src/item/changes.tsx": 4252,
-  "src/needs/NeedsPage.tsx": 6319,
-  "src/project/ProjectPage.tsx": 16632,
-  "src/project/CharterEditor.tsx": 7933,
-  "src/project/dialogs.tsx": 3534,
-  "src/project/History.tsx": 901,
-  "src/system/SystemPage.tsx": 14321,
-  "src/assign/AssignTab.tsx": 13698,
+  "src/form/FormPage.tsx": 27048,
+  "src/item/ItemPage.tsx": 22579,
+  "src/move/MoveTo.tsx": 6677,
+  "src/move/dialogs.tsx": 4018,
+  "src/threads/ThreadsTab.tsx": 12245,
+  "src/threads/Composer.tsx": 8123,
+  "src/attach/AttachmentsCard.tsx": 3447,
+  "src/attach/upload.tsx": 3120,
+  "src/docs/DocsTab.tsx": 9511,
+  "src/reports/ReportsTab.tsx": 8491,
+  "src/annotate/AnnotateView.tsx": 16898,
+  "src/annotate/NoteEditor.tsx": 7820,
+  "src/item/stages.tsx": 4932,
+  "src/item/approvals.tsx": 3310,
+  "src/item/confirm.tsx": 5018,
+  "src/item/ConfirmDialog.tsx": 1659,
+  "src/board/search.ts": 330,
+  "src/board/legacy.ts": 389,
+  "src/board/swipe.ts": 516,
+  "src/ui/diagram.ts": 1563484,
+  "src/item/changes.tsx": 3833,
+  "src/needs/NeedsPage.tsx": 6290,
+  "src/project/ProjectPage.tsx": 16213,
+  "src/project/CharterEditor.tsx": 7517,
+  "src/project/dialogs.tsx": 3511,
+  "src/project/History.tsx": 897,
+  "src/system/SystemPage.tsx": 14274,
+  "src/assign/AssignTab.tsx": 13286,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
@@ -302,7 +302,7 @@ export function entryFiles(dir) {
 
 /**
  * @typedef {{ file: string, src?: string, name?: string, isEntry?: boolean, isDynamicEntry?: boolean,
- *   imports?: string[], dynamicImports?: string[], css?: string[] }} Chunk
+ *   imports?: string[], dynamicImports?: string[], css?: string[], assets?: string[] }} Chunk
  */
 
 /**
@@ -312,11 +312,12 @@ export function entryFiles(dir) {
  * A static import of another dynamic entry with its own cap is not walked when the importing group is on a route:
  * it is listed in `skips`, and `check` fails any route that has the importing group without the imported one
  * (foreman msg_663362afa283). A group on no route walks it, so its cap counts the imported bytes (foreman msg_e01fca2417da).
- * A package's own dynamic chunks (mermaid loads one per diagram type) are no groups: they count in the group that imports the package.
+ * A `?worker&url` bundle (mermaid's frame) has no chunks in the manifest, only an asset: all of `loose` counts in the group with that asset.
  * @param {Record<string, Chunk>} manifest
  * @param {Set<string>} entry dist-relative files index.html loads
+ * @param {string[]} loose .js files in dist that are no chunk of the manifest
  */
-export function groups(manifest, entry) {
+export function groups(manifest, entry, loose = []) {
   const dynamic = new Set(Object.values(manifest).flatMap((c) => c.dynamicImports ?? []));
   for (const [key, c] of Object.entries(manifest)) if (c.isDynamicEntry) dynamic.add(key);
   const isEntry = (/** @type {string} */ key) => entry.has(normalize(manifest[key].file));
@@ -325,13 +326,11 @@ export function groups(manifest, entry) {
     return c.src ?? Object.keys(CAPS).find((k) => basename(k, extname(k)) === c.name) ?? key;
   };
   const capped = (/** @type {string} */ key) => dynamic.has(key) && srcOf(key) in CAPS;
-  const vendor = (/** @type {string} */ key) => srcOf(key).includes("node_modules/");
   /** @type {Map<string, Set<string>>} */
   const out = new Map();
   /** @type {Map<string, Set<string>>} */
   const skips = new Map();
   for (const key of dynamic) {
-    if (vendor(key)) continue;
     const src = srcOf(key);
     const onRoute = Object.values(ROUTES).some((srcs) => srcs.includes(src));
     const files = new Set();
@@ -347,16 +346,16 @@ export function groups(manifest, entry) {
         if (onRoute && i !== key && capped(i)) skipped.add(srcOf(i));
         else walk(i);
       }
-      for (const i of chunk.dynamicImports ?? []) if (vendor(i)) walk(i);
+      if (chunk.assets?.some((f) => f.endsWith(".js"))) for (const f of loose) files.add(f);
     };
     walk(key);
     out.set(src, files);
     if (skipped.size) skips.set(src, skipped);
   }
   const grouped = new Set([...out.values()].flatMap((s) => [...s]));
-  const orphans = Object.values(manifest)
-    .map((c) => normalize(c.file))
-    .filter((f) => f.endsWith(".js") && !entry.has(f) && !grouped.has(f));
+  const orphans = [...Object.values(manifest).map((c) => normalize(c.file)), ...loose].filter(
+    (f) => f.endsWith(".js") && !entry.has(f) && !grouped.has(f),
+  );
   return { groups: out, orphans, skips };
 }
 
@@ -392,7 +391,11 @@ export function check(dir) {
       `${String(f.gzip).padStart(8)}  ${entry.has(f.file) ? "entry" : "lazy "}  ${f.file}`,
     );
   }
-  const { groups: built, orphans, skips } = groups(manifest, entry);
+  const chunks = new Set(Object.values(manifest).map((c) => normalize(c.file)));
+  const loose = files
+    .map((f) => f.file)
+    .filter((f) => f.endsWith(".js") && !entry.has(f) && !chunks.has(f));
+  const { groups: built, orphans, skips } = groups(manifest, entry, loose);
   const pad = (/** @type {number} */ n) => String(n).padStart(8);
   for (const src of new Set([...Object.keys(CAPS), ...built.keys()])) {
     const cap = CAPS[/** @type {keyof typeof CAPS} */ (src)];
