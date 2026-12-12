@@ -1,10 +1,11 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useRef } from "preact/hooks";
+import { useOnScreen } from "./onScreen";
 
 const FOCUSABLE =
   'a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
-/** Anchored desktop popover (07.3): the caller positions `.px-popover` and unmounts it in `onClose`. */
+/** Anchored desktop popover (07.3): the caller positions `.px-popover` (moved only to stay on screen) and unmounts it in `onClose`. */
 export function Popover({
   label,
   onClose,
@@ -18,6 +19,7 @@ export function Popover({
   children: ComponentChildren;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  useOnScreen(ref, opener);
   const close = useRef(onClose);
   close.current = onClose;
 

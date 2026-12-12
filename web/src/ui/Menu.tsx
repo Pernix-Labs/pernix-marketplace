@@ -1,6 +1,7 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { Icon } from "./Icon";
+import { useOnScreen } from "./onScreen";
 
 export type MenuItem = {
   label: string;
@@ -15,7 +16,7 @@ export type MenuItem = {
 
 export type MenuGroup = { label?: string; items: MenuItem[] };
 
-/** The caller positions it (`.px-menu` is absolute) and unmounts it in `onClose`. */
+/** The caller positions it (`.px-menu` is absolute, moved only to stay on screen) and unmounts it in `onClose`. */
 export function Menu({
   label,
   groups,
@@ -29,6 +30,7 @@ export function Menu({
   opener: RefObject<HTMLElement | null>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  useOnScreen(ref, button);
 
   // Layout, not passive: Preact defers passive unmount cleanups past paint, so a late focus
   // restore would pull focus back from wherever the user moved after the menu closed.
