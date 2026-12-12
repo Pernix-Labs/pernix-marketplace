@@ -490,6 +490,35 @@ fn queue_hold_folded_into_unfinished_spec_dir_is_draft() {
     assert_eq!((done.status, done.human_go), (Status::Done, true));
 }
 
+/// R5.2 amendment: a DISPATCHED entry on the same spec dir wins over HOLD.
+#[test]
+fn queue_hold_and_dispatched_folded_into_spec_dir_stays_active() {
+    let s = scratch("r52both");
+    let plan = s.path("foreman/plan.md");
+    let text = fs::read_to_string(&plan).unwrap();
+    fs::write(
+        &plan,
+        text.replace(
+            "### P8 ",
+            "### P9 Held work — HOLD\n- vehicle: spec, alpha\n\n### P8 ",
+        ),
+    )
+    .unwrap();
+    let reg = s.path("foreman/registry.md");
+    let rows = fs::read_to_string(&reg).unwrap();
+    let row = "| alpha | spec-live | task_1014 | P9 | dispatched |";
+    fs::write(&reg, format!("{}\n{row}\n", rows.trim_end())).unwrap();
+    let g = s.run(&outside());
+    let live = record(&g, "spec:2026-01-21-live");
+    for k in ["— HOLD", "— DISPATCHED"] {
+        assert!(live.item.description.contains(k), "{k}");
+    }
+    assert_eq!(
+        (live.item.status, live.item.human_go, live.active),
+        (Status::Planned, true, true)
+    );
+}
+
 #[test]
 fn queue_entry_stray_lines_reported() {
     let s = scratch("r63stray");
