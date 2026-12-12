@@ -1,45 +1,10 @@
 import type { BoardEntry, Flag, FlagReason } from "../api";
+import { type Group, group } from "./waits";
 
-export type Group = "merge" | "doc" | "proposal" | "thread" | "blocked";
+export { type Group, group, TITLES } from "./waits";
+
 export type Row = { entry: BoardEntry; flag: Flag; href: string };
 export type NeedsGroup = { group: Group; rows: Row[] };
-
-export function group(r: FlagReason): Group | null {
-  if (typeof r === "object") {
-    if ("doc-approval" in r) return "doc";
-    if ("thread-turn" in r) return "thread";
-    if ("dependency" in r || "round-cap" in r) return null;
-    r satisfies never;
-    return null;
-  }
-  switch (r) {
-    case "merge-permission":
-      return "merge";
-    case "proposal":
-      return "proposal";
-    case "agent-blocked":
-      return "blocked";
-    case "capacity":
-    case "pr-verdict":
-    case "qa-env":
-    case "dispatch-failed":
-    case "dispatch-lost":
-    case "terminal-gone":
-    case "no-heartbeat":
-    case "paused":
-    case "seal-mismatch":
-    case "start-requested":
-    case "dag-cap":
-    case "pr-conflict":
-    case "merge-refused":
-    case "spike-review":
-    case "ci-auth":
-      return null;
-    default:
-      r satisfies never;
-      return null;
-  }
-}
 
 function href(id: string, r: FlagReason, g: Group): string {
   const base = `/items/${id}`;

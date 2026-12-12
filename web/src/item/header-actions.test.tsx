@@ -1,7 +1,7 @@
 import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { assignment, item, restoreRefusal, tamperedItem } from "../../e2e/fake/fixtures";
+import { assignment, item, movesFor, restoreRefusal, tamperedItem } from "../../e2e/fake/fixtures";
 import type { Flag, ItemView } from "../api";
 
 const H = vi.hoisted(() => ({
@@ -64,7 +64,7 @@ vi.mock("../client/seal", () => ({
   },
 }));
 
-const { Header, humanActions, startAction } = await import("./Header");
+const { actionsFor, Header, humanActions, startAction } = await import("./Header");
 const { announcement } = await import("../move/flow");
 const { toastStore } = await import("../ui/toasts");
 const confirm = await import("./confirm");
@@ -127,6 +127,8 @@ describe("flags -> header actions", () => {
       dag: false,
       revoke: false,
       restore: false,
+      threads: [],
+      blocked: false,
     });
     const s = html(all);
     expect(s).toContain(`href="/items/${ID}/docs?doc=design"`);
@@ -520,5 +522,118 @@ describe("Start controls (DS3)", () => {
     expect(set).not.toHaveBeenCalled();
     expect(fresh).toHaveBeenCalledTimes(1);
     expect(announcement.get()).toBe("Start requested.");
+  });
+});
+
+describe("waiting on you: what it waits for, and the action", () => {
+  const THREAD = "th_0123456789";
+  const waiting = (reason: Flag["reason"]): Flag => ({
+    kind: "waiting-human",
+    reason,
+    raisedAt: 0,
+  });
+  const shown = (view: ItemView) => renderToString(<Header {...props(view)} canMove />);
+  const refusedAt = (primary: string) =>
+    movesFor("draft", "preconditions").map((m) => {
+      if (m.to !== "planned" || typeof m.verdict !== "object" || !("rejected" in m.verdict))
+        return m;
+      const { needs } = m.verdict.rejected;
+      return {
+        ...m,
+        verdict: {
+          rejected: {
+            error: { preconditions: { row: "T4", checked: [], failed: [], primary } },
+            needs,
+          },
+        },
+      };
+    }) as unknown as ItemView["moves"];
+
+  test("Draft without an agent: Choose agent before Edit, Move to… after Edit", () => {
+    const d = v({
+      status: "draft",
+      moves: refusedAt("agent-missing"),
+      flags: [waiting("proposal")],
+    });
+    expect(actionsFor(d, true, false, "agent-missing")).toEqual(["agent", "edit", "move"]);
+    const s = shown(d);
+    expect(s).toMatch(new RegExp(`<a [^>]*href="/items/${ID}/edit"[^>]*>Choose agent<`));
+    expect(s).not.toContain(">Move to Planned<");
+    expect(s.indexOf(">Choose agent<")).toBeLessThan(s.indexOf(">Edit<"));
+    expect(s.indexOf(">Edit<")).toBeLessThan(s.indexOf(">Move to…<"));
+    expect(s).toContain("Choose an agent before it can move to Planned.");
+  });
+  test("Draft without a model: Choose agent, and the line says choose a model", () => {
+    const d = v({ status: "draft", agent: "claude", moves: refusedAt("model-missing") });
+    expect(actionsFor(d, true, false, "model-missing")).toEqual(["agent", "edit", "move"]);
+    const s = shown(d);
+    expect(s).toContain(">Choose agent<");
+    expect(s).not.toContain(">Move to Planned<");
+    expect(s).toContain("Choose a model before it can move to Planned.");
+  });
+  test("Draft without a description: no Choose agent, Edit is the action", () => {
+    const d = v({
+      status: "draft",
+      agent: "claude",
+      model: "m",
+      moves: refusedAt("description-missing"),
+    });
+    expect(actionsFor(d, true, false, "description-missing")).toEqual(["edit", "move"]);
+    const s = shown(d);
+    expect(s).not.toContain(">Choose agent<");
+    expect(s).not.toContain(">Move to Planned<");
+    expect(s).toContain(">Edit<");
+    expect(s).toContain("Add a description before it can move to Planned.");
+  });
+  test("Draft allowed to Planned: Move to Planned, Edit, Move to…", () => {
+    const d = v({ status: "draft", agent: "claude", model: "m", moves: movesFor("draft") });
+    expect(actionsFor(d, true, true)).toEqual(["planned", "edit", "move"]);
+    const s = shown(d);
+    expect(s.indexOf(">Move to Planned<")).toBeLessThan(s.indexOf(">Edit<"));
+    expect(s.indexOf(">Edit<")).toBeLessThan(s.indexOf(">Move to…<"));
+    expect(s).not.toContain(">Choose agent<");
+  });
+  test("Draft: Move to… closes it from the page, on desktop and phone", () => {
+    expect(actionsFor(v({ status: "draft" }), true, false)).toContain("move");
+    expect(actionsFor(v({ status: "draft" }), true, false, "agent-missing")).toContain("move");
+  });
+  test("no Choose agent outside a refused Draft or without the edit", () => {
+    expect(shown(v({ status: "in-progress" }))).not.toContain(">Choose agent<");
+    expect(
+      shown(v({ status: "draft", writable: false, moves: refusedAt("agent-missing") })),
+    ).not.toContain(">Choose agent<");
+  });
+  test.each<[string, Flag["reason"], string]>([
+    ["proposal", "proposal", "Proposal waiting for your go"],
+    ["doc-approval", { "doc-approval": "design" }, "The Design doc waits for your approval."],
+    [
+      "merge-permission",
+      "merge-permission",
+      "The pull request waits for your permission to merge.",
+    ],
+    ["thread-turn", { "thread-turn": THREAD }, "A thread waits for your reply."],
+    ["agent-blocked", "agent-blocked", "The agent waits for your input in its terminal."],
+  ])("%s shows its sentence", (_, reason, text) => {
+    expect(shown(v({ status: "in-progress", flags: [waiting(reason)] }))).toContain(text);
+  });
+  test("no sentence without a waiting-human flag", () => {
+    const s = shown(v({ status: "in-progress" }));
+    expect(s).not.toContain("waits for");
+  });
+  test("agent-blocked on a Spec in progress: Open assignments, never Override", () => {
+    const blocked = {
+      ...v({ type: "spec", status: "in-progress" }),
+      flags: [waiting("agent-blocked")],
+    };
+    const s = shown(blocked);
+    expect(s).not.toContain(">Override<");
+    expect(s).toMatch(new RegExp(`<a [^>]*href="/items/${ID}/assignments"[^>]*>Open assignments<`));
+    expect(humanActions(blocked).dag).toBe(false);
+  });
+  test("thread-turn: Open thread links to that thread", () => {
+    const s = shown(v({ status: "in-progress", flags: [waiting({ "thread-turn": THREAD })] }));
+    expect(s).toMatch(
+      new RegExp(`<a [^>]*href="/items/${ID}/threads\\?thread=${THREAD}"[^>]*>Open thread<`),
+    );
   });
 });

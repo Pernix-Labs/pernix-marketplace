@@ -4,8 +4,10 @@ import type {
   DocGate,
   DocKind,
   EventView,
+  FlagReason,
   ItemView,
   PreconditionReport,
+  PreFailure,
   Stage,
   Status,
   SystemStatus,
@@ -17,6 +19,7 @@ import { prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
 import { announcement, beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
 import { dialogFor } from "../move/needs";
+import { group, TITLES } from "../needs/waits";
 import { goBack, Link } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
 import {
@@ -65,20 +68,25 @@ export function humanActions(v: ItemView) {
   let merge = false;
   let cap: Stage | null = null;
   let dag = false;
+  const threads: string[] = [];
+  let blocked = false;
   for (const { reason: r } of v.flags) {
     if (typeof r === "object") {
       if ("doc-approval" in r) review.push(r["doc-approval"]);
       else if ("round-cap" in r) cap = ro ? cap : r["round-cap"];
-      else if (!("dependency" in r || "thread-turn" in r)) assertNever(r, "");
+      else if ("thread-turn" in r) threads.push(r["thread-turn"]);
+      else if (!("dependency" in r)) assertNever(r, "");
       continue;
     }
     switch (r) {
       case "merge-permission":
         merge = !ro;
         break;
+      case "agent-blocked":
+        blocked = true;
+        break;
       case "capacity":
       case "proposal":
-      case "agent-blocked":
       case "pr-verdict":
       case "qa-env":
       case "dispatch-failed":
@@ -101,7 +109,42 @@ export function humanActions(v: ItemView) {
     }
   }
   const revoke = !ro && v.pr?.permission != null && v.pr.merged === null;
-  return { review, merge, cap, dag, revoke, restore: sealView(v)?.restore === true };
+  return {
+    review,
+    merge,
+    cap,
+    dag,
+    revoke,
+    restore: sealView(v)?.restore === true,
+    threads,
+    blocked,
+  };
+}
+/** The item page's sentence for a waiting-human reason; null when the reason does not wait on the human. */
+function waitSentence(r: FlagReason): string | null {
+  if (typeof r === "object" && "doc-approval" in r)
+    return `The ${docLabel(r["doc-approval"])} doc waits for your approval.`;
+  switch (group(r)) {
+    case "merge":
+      return "The pull request waits for your permission to merge.";
+    case "proposal":
+      return TITLES.proposal[0];
+    case "thread":
+      return "A thread waits for your reply.";
+    case "blocked":
+      return "The agent waits for your input in its terminal.";
+    default:
+      return null;
+  }
+}
+
+/** The refusal behind a Draft's Move to Planned, from its own moves: agent, model or description. */
+function refusedBy(v: ItemView): PreFailure | null {
+  const verdict = v.moves.find((m) => m.to === "planned")?.verdict;
+  if (typeof verdict !== "object" || !("rejected" in verdict)) return null;
+  const { error } = verdict.rejected;
+  const p = typeof error === "object" && "preconditions" in error && error.preconditions.primary;
+  return typeof p === "string" ? p : null;
 }
 export type StartAction = "start" | "restart" | null;
 
@@ -115,14 +158,33 @@ export function startAction(v: ItemView): StartAction {
 const START_DONE = { start: "Start requested.", restart: "Restart requested." };
 const START_FAILED = "Couldn't send the start request. Try again.";
 
-export type HeaderAction = "planned" | "move" | "edit" | "pr";
+export type HeaderAction = "agent" | "planned" | "move" | "edit" | "pr";
 
-export function actionsFor(v: ItemView, canMove: boolean, plannedAllowed: boolean): HeaderAction[] {
+/** The line under the title for a Draft whose Move to Planned is refused, by its primary failure. */
+const NEEDS: Partial<Record<string, string>> = {
+  "agent-missing": "Choose an agent before it can move to Planned.",
+  "model-missing": "Choose a model before it can move to Planned.",
+  "description-missing": "Add a description before it can move to Planned.",
+};
+
+export function actionsFor(
+  v: ItemView,
+  canMove: boolean,
+  plannedAllowed: boolean,
+  refused: PreFailure | null = null,
+): HeaderAction[] {
   const move = canMove && !terminal(v);
+  const edit = !terminal(v) && v.writable;
   const out: HeaderAction[] = [];
-  if (move && v.status === "draft" && plannedAllowed) out.push("planned");
-  if (move && v.status !== "draft") out.push("move");
-  if (!terminal(v) && v.writable) out.push("edit");
+  if (v.status === "draft") {
+    if (edit && (refused === "agent-missing" || refused === "model-missing")) out.push("agent");
+    else if (move && plannedAllowed) out.push("planned");
+    if (edit) out.push("edit");
+    if (move) out.push("move");
+  } else {
+    if (move) out.push("move");
+    if (edit) out.push("edit");
+  }
   if (prView(v)?.prHref) out.push("pr");
   return out;
 }
@@ -289,10 +351,35 @@ export function Header({
 
   const size = mobile ? "touch" : "sm";
   const pr = prView(v);
-  const has = actionsFor(v, canMove, planned?.kind === "allowed");
+  const refused = v.status === "draft" ? refusedBy(v) : null;
+  const has = actionsFor(v, canMove, planned?.kind === "allowed", refused);
+  const need = typeof refused === "string" ? NEEDS[refused] : undefined;
   const sa = startAction(v);
   const off = offReason(v, writable);
   const human = humanActions(v);
+  const moveEl = has.includes("move") && (
+    <Button
+      key="move"
+      variant="secondary"
+      size={size}
+      onClick={moveTo}
+      onPointerEnter={prefetch}
+      onFocus={prefetch}
+    >
+      Move to…
+    </Button>
+  );
+  const editEl = has.includes("edit") && (
+    <Link
+      key="edit"
+      class={`px-btn px-btn--secondary px-btn--${size}`}
+      href={`/items/${v.id}/edit`}
+      onPointerEnter={prefetchForm}
+      onFocus={prefetchForm}
+    >
+      Edit
+    </Link>
+  );
   const actions = [
     sa && (
       <Button
@@ -321,6 +408,17 @@ export function Header({
         Drop assignment
       </Button>
     ),
+    has.includes("agent") && (
+      <Link
+        key="agent"
+        class={`px-btn px-btn--primary px-btn--${size}`}
+        href={`/items/${v.id}/edit`}
+        onPointerEnter={prefetchForm}
+        onFocus={prefetchForm}
+      >
+        Choose agent
+      </Link>
+    ),
     has.includes("planned") && (
       <Button
         key="planned"
@@ -333,29 +431,7 @@ export function Header({
         Move to Planned
       </Button>
     ),
-    has.includes("move") && (
-      <Button
-        key="move"
-        variant="secondary"
-        size={size}
-        onClick={moveTo}
-        onPointerEnter={prefetch}
-        onFocus={prefetch}
-      >
-        Move to…
-      </Button>
-    ),
-    has.includes("edit") && (
-      <Link
-        key="edit"
-        class={`px-btn px-btn--secondary px-btn--${size}`}
-        href={`/items/${v.id}/edit`}
-        onPointerEnter={prefetchForm}
-        onFocus={prefetchForm}
-      >
-        Edit
-      </Link>
-    ),
+    ...(v.status === "draft" ? [editEl, moveEl] : [moveEl, editEl]),
     has.includes("pr") && pr?.prHref && (
       <a
         key="pr"
@@ -379,6 +455,34 @@ export function Header({
         Review {docLabel(d)}
       </Link>,
     );
+  for (const t of human.threads)
+    actions.push(
+      <Link
+        key={`thread-${t}`}
+        class={`px-btn px-btn--primary px-btn--${size}`}
+        href={`/items/${v.id}/threads?thread=${t}`}
+      >
+        Open thread
+      </Link>,
+    );
+  if (human.blocked)
+    actions.push(
+      <Link
+        key="blocked"
+        class={`px-btn px-btn--primary px-btn--${size}`}
+        href={`/items/${v.id}/assignments`}
+      >
+        Open assignments
+      </Link>,
+    );
+  const waits = [
+    ...new Set(
+      v.flags.flatMap((f) => {
+        const s = f.kind === "waiting-human" ? waitSentence(f.reason) : null;
+        return s ? [s] : [];
+      }),
+    ),
+  ];
   const askButton = (
     kind: Kind,
     variant: "primary" | "secondary" | "danger",
@@ -454,6 +558,12 @@ export function Header({
           <h1 class="px-ihead__h1" tabindex={-1}>
             {v.title}
           </h1>
+          {waits.map((t) => (
+            <p key={t} class="px-ihead__waits">
+              {t}
+            </p>
+          ))}
+          {need && <p class="px-ihead__waits">{need}</p>}
           {mobile &&
             (phref === undefined ? <span>{pname}</span> : <Link href={phref}>{pname}</Link>)}
         </div>

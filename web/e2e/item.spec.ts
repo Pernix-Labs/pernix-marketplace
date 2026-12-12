@@ -75,13 +75,86 @@ const pr = (p: Partial<NonNullable<ItemView["pr"]>> = {}): ItemView["pr"] => ({
   ...p,
 });
 
+const refusedPlanned = (primary: string) =>
+  movesFor("draft", "preconditions").map((m) =>
+    m.to === "planned" && typeof m.verdict === "object" && "rejected" in m.verdict
+      ? {
+          ...m,
+          verdict: {
+            rejected: {
+              error: { preconditions: { row: "T4", checked: [], failed: [], primary } },
+              needs: m.verdict.rejected.needs,
+            },
+          },
+        }
+      : m,
+  ) as unknown as ItemView["moves"];
+
 const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] = [
   {
     name: "Draft",
-    v: view({ status: "draft", moves: movesFor("draft") }),
+    v: view({
+      status: "draft",
+      agent: "claude",
+      model: "claude-opus-5-5",
+      moves: movesFor("draft"),
+    }),
     async check(page) {
+      const narrow = (page.viewportSize()?.width ?? 0) < 640;
       await expect(page.getByRole("button", { name: "Move to Planned" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Move to…" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: narrow ? "More" : "Move to…" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Choose agent" })).toHaveCount(0);
+    },
+  },
+  {
+    name: "Draft without agent",
+    v: view({
+      status: "draft",
+      moves: refusedPlanned("agent-missing"),
+      flags: [{ kind: "waiting-human", reason: "proposal", raisedAt: T0 }],
+    }),
+    async check(page) {
+      await expect(page.getByRole("link", { name: "Choose agent" })).toHaveAttribute(
+        "href",
+        "/items/it_0000000001/edit",
+      );
+      await expect(page.getByRole("button", { name: "Move to Planned" })).toHaveCount(0);
+      await expect(page.getByText("Proposal waiting for your go")).toBeVisible();
+      await expect(page.getByText("Choose an agent before it can move to Planned.")).toBeVisible();
+    },
+  },
+  {
+    name: "Draft without description",
+    v: view({
+      status: "draft",
+      agent: "claude",
+      model: "claude-opus-5-5",
+      moves: refusedPlanned("description-missing"),
+    }),
+    async check(page) {
+      await expect(page.getByRole("link", { name: "Edit" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Choose agent" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Move to Planned" })).toHaveCount(0);
+      await expect(
+        page.getByText("Add a description before it can move to Planned."),
+      ).toBeVisible();
+    },
+  },
+  {
+    name: "Spec blocked on you",
+    v: view({
+      type: "spec",
+      status: "in-progress",
+      moves: movesFor("in-progress"),
+      flags: [{ kind: "waiting-human", reason: "agent-blocked", raisedAt: T0 }],
+    }),
+    async check(page) {
+      await expect(page.getByText("The agent waits for your input in its terminal.")).toBeVisible();
+      await expect(page.getByRole("link", { name: "Open assignments" })).toHaveAttribute(
+        "href",
+        "/items/it_0000000001/assignments",
+      );
+      await expect(page.getByRole("button", { name: "Override" })).toHaveCount(0);
     },
   },
   {
@@ -480,7 +553,7 @@ test("Move to Planned that needs input opens its dialog directly", async ({ fake
         }
       : m,
   ) as ItemView["moves"];
-  fake.setItem(view({ status: "draft", moves }));
+  fake.setItem(view({ status: "draft", agent: "claude", moves }));
   await ready(page, fake, "/items/it_0000000001");
   await page.getByRole("button", { name: "Move to Planned" }).click();
   await expect(page.getByRole("dialog", { name: "Move it_0000000001 to Planned?" })).toBeVisible();
@@ -574,12 +647,12 @@ test("Move to Planned decides its dialog from the settled view, not the rendered
           }
         : m,
     ) as ItemView["moves"];
-  fake.setItem(view({ status: "draft", moves: planned(false) }));
+  fake.setItem(view({ status: "draft", agent: "claude", moves: planned(false) }));
   await ready(page, fake, "/items/it_0000000001");
   await expect(h1(page)).toHaveText("State item");
   const get = "GET /api/items/it_0000000001";
   const n = reads(fake, get);
-  fake.setItem(view({ status: "draft", moves: planned(true) }));
+  fake.setItem(view({ status: "draft", agent: "claude", moves: planned(true) }));
   const release = fake.hold(get.slice(4));
   fake.emit({ ...event("it_0000000001"), id: { item: "it_0000000001", key: "other", group: 0 } });
   await expect.poll(() => reads(fake, get)).toBe(n + 1);

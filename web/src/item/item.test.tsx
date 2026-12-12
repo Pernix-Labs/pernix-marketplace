@@ -199,8 +199,8 @@ describe("notice precedence", () => {
 
 describe("header actions per status", () => {
   test.each<[ItemView["status"], boolean, string[]]>([
-    ["draft", true, ["planned", "edit"]],
-    ["draft", false, ["edit"]],
+    ["draft", true, ["planned", "edit", "move"]],
+    ["draft", false, ["edit", "move"]],
     ["planned", false, ["move", "edit"]],
     ["in-progress", false, ["move", "edit"]],
     ["specifying", false, ["move", "edit"]],
@@ -210,8 +210,14 @@ describe("header actions per status", () => {
     ["done", true, []],
     ["abandoned", true, []],
   ])("%s (planned allowed %s) -> %j", (status, allowed, want) =>
-    expect(actionsFor(v({ status }), true, allowed)).toEqual(want),
+    expect(actionsFor(v({ status, agent: "claude" }), true, allowed)).toEqual(want),
   );
+  test("Draft without an agent: Choose agent, Edit, Move to…", () =>
+    expect(actionsFor(v({ status: "draft" }), true, false, "agent-missing")).toEqual([
+      "agent",
+      "edit",
+      "move",
+    ]));
   test("Open PR only for an https prUrl", () => {
     const at = (prUrl?: string) => actionsFor(v({ status: "pr", pr: pr(), prUrl }), false, false);
     expect(at("https://git.example.test/o/r/pull/41")).toEqual(["edit", "pr"]);
@@ -323,7 +329,7 @@ describe("header actions per status", () => {
     const draft = (moves: ItemView["moves"]) =>
       html(
         <Header
-          view={v({ status: "draft", moves })}
+          view={v({ status: "draft", agent: "claude", moves })}
           mobile={false}
           canMove
           system={null}
