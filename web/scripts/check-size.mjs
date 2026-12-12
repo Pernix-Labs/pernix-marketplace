@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 43385;
+export const ENTRY_BUDGET = 43400;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -138,23 +138,23 @@ export const ROUTE_BUDGET = 53248;
  * PR #148 Draft go text (the "proposal" reason in text/flags.ts is shorter; gzip and chunk-hash churn, no new import; caps at measured size; foreman ruling msg_58a7f6d7ed25): entry 43381 -> 43385, /board 43712 -> 43714.
  */
 export const ROUTE_CAPS = {
-  "/board": 43714,
-  "/items/:id": 69400,
-  "/items/new": 70416,
-  "/items/:id/edit": 70416,
-  "/items/:id/threads": 75365,
-  "/items/:id/threads+compose": 80211,
-  "/items/:id+stage": 74335,
-  "/items/:id/docs": 72990,
-  "/items/:id/reports": 72256,
-  "/items/:id/attachments/:at": 79671,
-  "/items/:id/attachments/:at+note": 84724,
-  "/needs-you": 49679,
-  "/projects": 59432,
-  "/projects/:key": 59432,
-  "/system": 57689,
-  "/items/:id/assignments": 72958,
-  "/settings": 57689,
+  "/board": 43730,
+  "/items/:id": 70293,
+  "/items/new": 70429,
+  "/items/:id/edit": 70429,
+  "/items/:id/threads": 76257,
+  "/items/:id/threads+compose": 81108,
+  "/items/:id+stage": 75227,
+  "/items/:id/docs": 73880,
+  "/items/:id/reports": 73143,
+  "/items/:id/attachments/:at": 80518,
+  "/items/:id/attachments/:at+note": 85570,
+  "/needs-you": 49711,
+  "/projects": 59446,
+  "/projects/:key": 59446,
+  "/system": 57703,
+  "/items/:id/assignments": 73849,
+  "/settings": 57703,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -175,6 +175,7 @@ export const ROUTE_CAPS = {
 // P119 P1 task 8 merge of main #81 (chunk-hash churn, no new imports; coordinator ruling msg_da9c5c6f73eb O1, 2026-12-06): FormPage.tsx 24494 -> 24506, AttachmentsCard.tsx 3446 -> 3448, NeedsPage.tsx 6290 -> 6296.
 // P119 P1 merge of main #84 and #86 (foreman ruling msg_8b9808f79e1c, 2026-12-06): FormPage.tsx 24506 -> 24510, ItemPage.tsx 20308 -> 20378, NeedsPage.tsx 6296 -> 6298.
 // docs/specs/2026-12-06-p110-web-ui P1 CI fix (chunk-hash churn, pre-approved raise): CharterEditor.tsx 5215 -> 5216.
+// fix/waiting-item-actions (Choose agent, Move to on Drafts, item page waiting sentences; merge of origin/main #148 and #149; measured on the merged build): entry 43385 -> 43400, item/ItemPage.tsx 22870 -> 23735, assign/AssignTab.tsx 13455 -> 13862, route /board 43714 -> 43730, /items/:id 69400 -> 70293, /items/:id/threads 75365 -> 76257, /items/:id/threads+compose 80211 -> 81108, /items/:id+stage 74335 -> 75227, /items/:id/docs 72990 -> 73880, /items/:id/reports 72256 -> 73143, /items/:id/attachments/:at 79671 -> 80518, /items/:id/attachments/:at+note 84724 -> 85570, /items/new and /items/:id/edit 70416 -> 70429, /needs-you 49679 -> 49711, /projects and /projects/:key 59432 -> 59446, /system and /settings 57689 -> 57703, /items/:id/assignments 72958 -> 73849.
 export const CAPS = {
   // fix-qa-card (Task QA row without Undeclared, sr-only Radio legend, one-line Approvals triggers; no new imports; the rest is chunk-hash churn; foreman approved exact measured raises): src/form/FormPage.tsx 26864 -> 26884, src/item/ItemPage.tsx 22525 -> 22678, src/move/dialogs.tsx 4014 -> 4015, src/threads/ThreadsTab.tsx 12164 -> 12166, src/threads/Composer.tsx 7962 -> 7969, src/reports/ReportsTab.tsx 8308 -> 8310, src/item/stages.tsx 4937 -> 4939, src/item/approvals.tsx 3303 -> 3314, src/item/confirm.tsx 5009 -> 5018, src/project/dialogs.tsx 3512 -> 3525, src/system/SystemPage.tsx 11284 -> 11293.
   // e2e round 8 R8-1 (QaPhase "skipped" and its "Skipped" phase text in text/review.ts, chunk-hash churn; no new imports): form/FormPage.tsx 26855 -> 26864, docs/DocsTab.tsx 9319 -> 9330, reports/ReportsTab.tsx 8300 -> 8308, annotate/AnnotateView.tsx 16770 -> 16776, annotate/NoteEditor.tsx 7638 -> 7644, item/changes.tsx 3637 -> 3645, needs/NeedsPage.tsx 6306 -> 6307, project/ProjectPage.tsx 15552 -> 15558, project/CharterEditor.tsx 7331 -> 7334, assign/AssignTab.tsx 13433 -> 13441; routes /items/:id/threads 73185 -> 73186, /items/:id+stage 72338 -> 72339, /items/:id/docs 70992 -> 71004, /items/:id/reports 70269 -> 70278, /items/:id/attachments/:at 77685 -> 77690, /items/:id/attachments/:at+note 82747 -> 82757, /items/new 68579 -> 68598, /items/:id/edit 68579 -> 68598, /needs-you 48030 -> 48041, /project 57276 -> 57292, /system 53004 -> 53011, /items/:id/assignments 70950 -> 70961.
@@ -199,7 +200,7 @@ export const CAPS = {
   // docs/specs/2026-12-06-p110-web-ui P1 review rework (chunk-hash churn from the entry board.css line, no new imports): item/ItemPage.tsx 20437 -> 20438, attach/AttachmentsCard.tsx 3454 -> 3456, needs/NeedsPage.tsx 6300 -> 6301.
   // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
   "src/form/FormPage.tsx": 27056,
-  "src/item/ItemPage.tsx": 22870,
+  "src/item/ItemPage.tsx": 23735,
   "src/move/MoveTo.tsx": 6661,
   "src/move/dialogs.tsx": 4027,
   "src/threads/ThreadsTab.tsx": 12179,
@@ -223,7 +224,7 @@ export const CAPS = {
   "src/project/dialogs.tsx": 3534,
   "src/project/History.tsx": 901,
   "src/system/SystemPage.tsx": 14321,
-  "src/assign/AssignTab.tsx": 13455,
+  "src/assign/AssignTab.tsx": 13862,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
