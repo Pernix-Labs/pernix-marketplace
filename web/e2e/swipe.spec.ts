@@ -13,7 +13,7 @@ async function open(page: Page, fake: Fake, status: string) {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   const chunk = page.waitForResponse(/\/assets\/swipe-/);
   await page.goto(`/board?status=${status}`);
-  await (await chunk).finished();
+  await page.evaluate((u) => import(u), (await chunk).url());
   await expect(page.locator(".px-switch")).toBeVisible();
 }
 
@@ -96,15 +96,19 @@ test("short, mostly vertical, returned, two-finger and edge swipes change nothin
   await expectStatus(page, "Specifying", "specifying");
 });
 
-test("vertical scroll and tapping a card keep working", async ({ fake, page }) => {
+test("vertical scroll keeps working and changes no status", async ({ fake, page }) => {
   await open(page, fake, "planned");
   await page.getByRole("button", { name: /^Show \d+ more$/ }).click();
-  const { send, swipe } = await touch(page);
+  const { swipe } = await touch(page);
   await page.evaluate(() => scrollTo(0, 0));
   await swipe([200, 700], [190, 300], 12);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100);
   await expectStatus(page, "Planned", "planned");
-  await page.evaluate(() => scrollTo(0, 0));
+});
+
+test("tapping a card opens it", async ({ fake, page }) => {
+  await open(page, fake, "planned");
+  const { send } = await touch(page);
   const card = page.locator(".px-card").first();
   const id = await card.getAttribute("data-id");
   const box = await card.boundingBox();
