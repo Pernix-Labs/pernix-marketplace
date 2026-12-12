@@ -88,8 +88,9 @@ export function ThreadsTab({ view, set, fresh }: TabProps) {
   const list = (
     <section class="px-panel px-threads__list" aria-label="Thread list">
       <header class="px-panel__head">
-        <h2 class="px-panel__title">Threads</h2>
-        <span class="px-panel__meta">{view.threads.length} threads</span>
+        <h2 class="px-panel__title">
+          Threads <span class="px-panel__meta">({view.threads.length})</span>
+        </h2>
         {!ro && (
           <Link
             href={startHref}

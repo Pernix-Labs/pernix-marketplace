@@ -198,7 +198,8 @@ test.describe("05 states", () => {
     await expect(rows.nth(1)).toContainText("Which database should we use?");
     await expect(rows.nth(1)).toContainText("Waiting on you");
     await expect(rows.nth(2)).toContainText("Resolved");
-    await expect(list(page)).toContainText("3 threads");
+    await expect(list(page).getByRole("heading")).toHaveText("Threads (3)");
+    await expect(list(page)).not.toContainText("3 threads");
     if (isMobile) await expect(page.getByText("Pick a thread")).toHaveCount(0);
     else await expect(page.getByText("Pick a thread")).toBeVisible();
   });
