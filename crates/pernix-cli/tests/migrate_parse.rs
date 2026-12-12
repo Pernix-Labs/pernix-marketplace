@@ -425,8 +425,9 @@ fn queue_states_map_to_status() {
     let p5 = record(&g, "plan:P5");
     assert_eq!(
         (p5.item.status, p5.item.human_go, p5.active),
-        (Status::Planned, true, false)
+        (Status::Draft, false, false)
     );
+    assert!(p5.item.description.contains("### P5 Unscoped work — HOLD"));
     let p3 = record(&g, "plan:P3");
     assert_eq!(
         (p3.item.status, p3.item.human_go, p3.active),
@@ -461,6 +462,32 @@ fn queue_dispatched_folded_into_spec_dir_stays_active() {
     );
     assert!(!g.records.iter().any(|r| &*r.item.source == "plan:P8"));
     assert!(!record(&g, "spec:2026-01-05-done-spec").active);
+}
+
+/// R5.2 amendment: HOLD withholds the human go of an unfinished spec dir and keeps its docs;
+/// a done one stays Done.
+#[test]
+fn queue_hold_folded_into_unfinished_spec_dir_is_draft() {
+    let s = scratch("r52hold");
+    let before = s.run(&outside());
+    let plan = s.path("foreman/plan.md");
+    let text = fs::read_to_string(&plan).unwrap();
+    fs::write(
+        &plan,
+        text.replace("Live spec work — DISPATCHED", "Live spec work — HOLD"),
+    )
+    .unwrap();
+    let g = s.run(&outside());
+    let live = record(&g, "spec:2026-01-21-live");
+    assert_eq!(
+        (live.item.created_status, live.item.status),
+        (Status::Draft, Status::Draft)
+    );
+    assert!(!live.item.human_go && !live.active);
+    assert_eq!(live.item.docs, rec(&before, "spec:2026-01-21-live").docs);
+    let done = rec(&g, "spec:2026-01-05-done-spec");
+    assert!(done.description.contains("— HOLD"));
+    assert_eq!((done.status, done.human_go), (Status::Done, true));
 }
 
 #[test]

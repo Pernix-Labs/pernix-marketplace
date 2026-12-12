@@ -130,7 +130,7 @@ Spec dir (R4):
 | missing or unknown `status`, no frontmatter | gate `draft`, warning |
 | doc file missing | gate `missing` |
 | tasks `completedAt` non-null | Done, outcome `merged` |
-| else any doc file | Planned, `humanGo` true |
+| else any doc file | Planned, `humanGo` true (Draft, `humanGo` false with a joined `HOLD` entry, amended 2026-12-12, R5.2) |
 | else | Draft |
 | `journal.md` | markdown attachment `journal.md`, kind `file` |
 | other files | attachment under own name (`sniff`): `.md` markdown, else `application/octet-stream` |
@@ -143,7 +143,7 @@ Plan Queue (R5): `### <PlanId> <name> — <STATE>` under `## Queue`.
 | STATE | Status | humanGo | Report |
 |---|---|---|---|
 | `NEEDS-GO` | Draft | false | |
-| `HOLD` | Planned | true | |
+| `HOLD` | Draft (amended 2026-12-12, R5.2) | false | |
 | `DISPATCHED` | Planned | true | `active` |
 | other | skip `unknown state <s>` | | |
 
