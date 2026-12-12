@@ -1875,7 +1875,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 47);
+        assert_eq!(ROUTES.len(), 49);
     }
 
     #[test]
