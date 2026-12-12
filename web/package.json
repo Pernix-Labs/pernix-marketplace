@@ -13,6 +13,7 @@
     "e2e:daemon": "node scripts/e2e.mjs --config=playwright.daemon.config.ts"
   },
   "dependencies": {
+    "mermaid": "12.4.1",
     "preact": "11.2.0"
   },
   "devDependencies": {

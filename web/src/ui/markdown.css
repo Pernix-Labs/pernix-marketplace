@@ -122,6 +122,27 @@
   max-width: 100%;
   overflow-x: auto;
 }
+.px-md__diagram {
+  /* Doc text styles the diagram: nothing it draws leaves the box. */
+  contain: paint;
+  overflow-x: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.px-md__diagram + pre {
+  margin-top: var(--space-2);
+}
+.px-md__stage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  width: 800px;
+  contain: paint;
+  opacity: 0;
+}
+.px-md__diagram:focus-visible,
 .px-md__table:focus-visible {
   outline: 1px solid var(--accent-solid);
   box-shadow: 0 0 0 3px var(--accent-ring);
