@@ -1,21 +1,64 @@
 import { expect, test } from "vitest";
-import { loads } from "./localOnly";
+import { keepAttribute, keepElement, keepProperty } from "./localOnly";
 
-test.each([
-  "url(/x)",
-  'URL( "/x" )',
-  "url(/x) var(--c)",
-  "url(#a), url(/x)",
-  'image-set("#a" 1x, "/x" 1x)',
-  '-webkit-image-set("/x" 1x)',
-  "cross-fade(url(#a), red)",
-  'src("/x")',
-  "u\\72l(/x)",
-  "url(#a\\)/x)",
-  '@import "/x"',
-])("loads: %s", (css) => expect(loads(css)).toBe(true));
+const SVG = "http://www.w3.org/2000/svg";
+const HTML = "http://www.w3.org/1999/xhtml";
+const ids = new Set(["arrow"]);
 
-test.each(["red", "url(#arrow)", "url( '#arrow' )", "translate(3, 4)", "var(--c)", "#a1b2c3"])(
-  "stays: %s",
-  (css) => expect(loads(css)).toBe(false),
-);
+test("an unknown element is dropped", () => {
+  expect(keepElement(SVG, "path")).toBe(true);
+  expect(keepElement(HTML, "span")).toBe(true);
+  for (const [ns, name] of [
+    [SVG, "brand-new"],
+    [SVG, "image"],
+    [SVG, "feImage"],
+    [SVG, "set"],
+    [SVG, "style"],
+    [HTML, "path"],
+    [HTML, "button"],
+    [HTML, "img"],
+    ["urn:other", "path"],
+    [null, "path"],
+  ] as const)
+    expect(keepElement(ns, name), name).toBe(false);
+});
+
+test("an unknown attribute is dropped", () => {
+  expect(keepAttribute("path", "d", "M0 0", ids)).toBe(true);
+  for (const name of ["brand-new", "popover", "popovertarget", "commandfor", "onclick", "src"])
+    expect(keepAttribute("path", name, "x", ids), name).toBe(false);
+});
+
+test("an unknown property is dropped", () => {
+  expect(keepProperty("stroke-width", "4px", ids)).toBe(true);
+  expect(keepProperty("--mermaid-usecase-font-size", "14px", ids)).toBe(true);
+  for (const name of ["brand-new", "position", "background-image", "mask-image", "--c"])
+    expect(keepProperty(name, "0", ids), name).toBe(false);
+});
+
+test("a reference stays only where SVG needs it and only to an element of the drawing", () => {
+  expect(keepProperty("fill", "url(#arrow)", ids)).toBe(true);
+  expect(keepProperty("marker-end", 'url("#arrow")', ids)).toBe(true);
+  expect(keepAttribute("path", "marker-end", "url(#arrow)", ids)).toBe(true);
+  expect(keepAttribute("use", "href", "#arrow", ids)).toBe(true);
+  for (const [name, value] of [
+    ["fill", "url(#zz)"],
+    ["fill", "url(/x)"],
+    ["fill", "url(#arrow) url(/x)"],
+    ["fill", "u\\72l(/x)"],
+    ["color", "url(#arrow)"],
+    ["cursor", "url(#arrow), auto"],
+    ["--mermaid-x", "url(#arrow)"],
+    ["filter", 'image-set("#arrow" 1x)'],
+  ])
+    expect(keepProperty(name, value, ids), `${name}: ${value}`).toBe(false);
+  expect(keepAttribute("use", "href", "#zz", ids)).toBe(false);
+  expect(keepAttribute("use", "xlink:href", "/x#arrow", ids)).toBe(false);
+});
+
+test("a link keeps web, mail and page addresses only", () => {
+  for (const href of ["https://example.com", "mailto:a@example.com", "/board", "#a", "a/b.md"])
+    expect(keepAttribute("a", "xlink:href", href, ids), href).toBe(true);
+  for (const href of ["javascript:alert(1)", " javascript:alert(1)", "data:text/html,x"])
+    expect(keepAttribute("a", "xlink:href", href, ids), href).toBe(false);
+});

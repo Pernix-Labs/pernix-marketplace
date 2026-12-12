@@ -1,4 +1,4 @@
-import { cleanRules, cleanTree } from "./localOnly";
+import { cleanCss, cleanTree } from "./localOnly";
 import type { Draw, Drawn } from "./mermaidFrame";
 import frameUrl from "./mermaidFrame?worker&url";
 
@@ -16,7 +16,7 @@ function openFrame(): Promise<Draw> {
     el.className = "px-md__stage";
     el.inert = true;
     el.setAttribute("aria-hidden", "true");
-    el.srcdoc = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'"><script type="module" src="${frameUrl}"></script>`;
+    el.srcdoc = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${location.origin}; style-src 'unsafe-inline'"><script type="module" src="${frameUrl}"></script>`;
     el.onload = () => {
       const { draw, document: doc } = el.contentWindow as Window & { draw?: Draw };
       if (draw) {
@@ -32,9 +32,9 @@ function openFrame(): Promise<Draw> {
   });
 }
 
-function svgOf(text: string): SVGElement {
+function show(shadow: ShadowRoot, text: string, css: string): void {
   const { body } = new DOMParser().parseFromString(text, "text/html");
-  cleanTree(body);
+  const ids = cleanTree(body);
   const svg = body.firstElementChild as SVGElement | null;
   if (!svg) throw new Error("no diagram");
   const [, , w, h] = (svg.getAttribute("viewBox") ?? "").split(/[\s,]+/).map(Number);
@@ -43,15 +43,10 @@ function svgOf(text: string): SVGElement {
     svg.setAttribute("height", String(h));
     svg.style.maxWidth = "none";
   }
-  return svg;
-}
-
-function cssOf(text: string): CSSStyleSheet {
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync(text);
-  const clean = new CSSStyleSheet();
-  clean.replaceSync(cleanRules(sheet.cssRules));
-  return clean;
+  sheet.replaceSync(cleanCss(css, svg.id, ids));
+  shadow.adoptedStyleSheets = [sheet];
+  shadow.append(svg);
 }
 
 async function render(src: string, dark: boolean): Promise<Drawn> {
@@ -93,9 +88,7 @@ export function drawDiagrams(root: Element, signal: AbortSignal): void {
           box.tabIndex = 0;
           box.setAttribute("role", "region");
           box.setAttribute("aria-label", "Diagram, scrolls sideways");
-          const shadow = box.attachShadow({ mode: "open" });
-          shadow.adoptedStyleSheets = [cssOf(css)];
-          shadow.append(svgOf(svg));
+          show(box.attachShadow({ mode: "open" }), svg, css);
           if (b.box) b.box.replaceWith(box);
           // Annotations anchor to source lines, so there the source stays under the diagram.
           else if (b.pre.querySelector("[data-row]")) b.pre.before(box);

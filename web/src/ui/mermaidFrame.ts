@@ -1,5 +1,5 @@
 import mermaid from "mermaid";
-import { cleanRules, cleanTree, loads, localOnly } from "./localOnly";
+import { cleanCss, cleanStyle, cleanTree, safeValue } from "./localOnly";
 
 const MAX_TEXT = 50_000;
 
@@ -8,6 +8,7 @@ export type Draw = (src: string, dark: boolean, fontFamily: string) => Promise<D
 
 let css = "";
 let ids = 0;
+let svgId = "";
 
 // This is the hidden frame's own realm, not the app's. The CSP blocks the styles mermaid writes but allows the
 // CSSOM. What loads a URL is dropped here, and the frame's policy blocks what this misses.
@@ -17,9 +18,8 @@ Element.prototype.setAttribute = function (this: HTMLElement, name, value) {
   if (name === "style") {
     const i = inert.createElement("i");
     i.style.cssText = value;
-    localOnly(i.style);
-    this.style.cssText = i.style.cssText;
-  } else if (!loads(String(value))) setAttribute.call(this, name, value);
+    this.style.cssText = cleanStyle(i.style, null);
+  } else if (safeValue(name, String(value), null)) setAttribute.call(this, name, value);
 };
 Element.prototype.setAttributeNS = function (ns, name, value) {
   if (/href$/.test(name) && this.localName !== "a" && !/^#/.test(value)) return;
@@ -27,7 +27,7 @@ Element.prototype.setAttributeNS = function (ns, name, value) {
 };
 const { setProperty } = CSSStyleDeclaration.prototype;
 CSSStyleDeclaration.prototype.setProperty = function (name, value, priority) {
-  if (!loads(String(value))) setProperty.call(this, name, value, priority);
+  if (safeValue(name, String(value), null)) setProperty.call(this, name, value, priority);
 };
 Object.defineProperty(HTMLImageElement.prototype, "src", {
   set() {
@@ -40,7 +40,7 @@ Object.defineProperty(Element.prototype, "innerHTML", {
   set(this: Element, text: string) {
     const e = inert.createElementNS(this.namespaceURI, this.localName);
     html.set?.call(e, text);
-    cleanTree(e);
+    cleanTree(e, true);
     this.replaceChildren(...e.childNodes);
   },
 });
@@ -48,9 +48,8 @@ const { insertBefore } = Node.prototype;
 Node.prototype.insertBefore = function <T extends Node>(this: Node, node: T, ref: Node | null) {
   if (!(node instanceof HTMLStyleElement)) return insertBefore.call(this, node, ref) as T;
   if (document.body.contains(this)) {
+    css = cleanCss(node.textContent ?? "", svgId, null);
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(node.textContent ?? "");
-    css = cleanRules(sheet.cssRules);
     sheet.replaceSync(css);
     document.adoptedStyleSheets = [sheet];
   }
@@ -82,10 +81,11 @@ const draw: Draw = async (src, dark, fontFamily) => {
     ],
   });
   css = "";
+  svgId = `px-mermaid-${ids++}`;
   const stage = document.createElement("div");
   document.body.append(stage);
   try {
-    const { svg } = await mermaid.render(`px-mermaid-${ids++}`, src, stage);
+    const { svg } = await mermaid.render(svgId, src, stage);
     return { svg, css };
   } finally {
     document.body.replaceChildren();

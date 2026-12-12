@@ -123,6 +123,22 @@ test("the app updates normally while a diagram is being drawn", async ({ fake, p
   await open(page, fake, DOCS, `${fence(1, "flowchart LR\n  A --> B")}${AFTER}`);
   await asked;
   await expect(page.locator(".px-md__stage")).toBeAttached();
+  const styles = () =>
+    page.evaluate(() => {
+      const text = (s: CSSStyleSheet) => [...s.cssRules].map((r) => r.cssText).join();
+      return [...document.styleSheets, ...document.adoptedStyleSheets].map(text);
+    });
+  const before = await styles();
+  await page.evaluate(() => {
+    const w = window as unknown as { sheets: Set<number> };
+    w.sheets = new Set();
+    const look = () => {
+      w.sheets.add(document.styleSheets.length * 1000 + document.adoptedStyleSheets.length);
+      requestAnimationFrame(look);
+    };
+    look();
+    new MutationObserver(look).observe(document, { childList: true, subtree: true });
+  });
   const app = await page.evaluate(() => {
     const own = [
       Element.prototype.setAttribute,
@@ -147,6 +163,10 @@ test("the app updates normally while a diagram is being drawn", async ({ fake, p
   await expect(diagrams(page)).toHaveCount(0);
   release();
   await expect(diagrams(page)).toHaveCount(1);
+  expect(await styles()).toEqual(before);
+  expect(
+    await page.evaluate(() => (window as unknown as { sheets: Set<number> }).sheets.size),
+  ).toBe(1);
 });
 
 test("a thread post renders its diagram", async ({ fake, page }) => {
@@ -219,6 +239,9 @@ const IMG = "<img src='/x-css'>";
 const icon = (a: string) =>
   `sequenceDiagram\n  ${a} A\n  properties A: {"class": "x", "icon": "/x-css"}\n  A->>A: hi`;
 const picture = (a: string) => `flowchart LR\n  A@{ ${a}: "/x-css", w: 60, h: 60 } --> B`;
+const html = (text: string) => `architecture-beta\n  service s "${text}"["x"]`;
+const FIXED = "position:fixed,top:0,left:0,width:100vw,height:100vh";
+const USECASE = "usecase-beta\n  actor User\n  User --> Login";
 const LOADING: [name: string, src: string, drawn: boolean][] = [
   ["block var()", `block-beta\n  a b\n  style a ${VAR}`, true],
   [
@@ -240,6 +263,29 @@ const LOADING: [name: string, src: string, drawn: boolean][] = [
   ["flowchart picture", picture("img"), false],
   ["flowchart picture after a brace", picture('label: "}", img'), false],
   ["flowchart picture with an escaped key", picture('"\\u0069mg"'), false],
+  ["block page URL", "block-beta\n  a b\n  style a background:url(#zz)", true],
+  [
+    "state page URL in a custom property",
+    "stateDiagram-v2\n  a --> b\n  classDef x --u:url(#zz),background:var(--u)\n  class a x",
+    true,
+  ],
+  ["class page URL", "classDiagram\n  class A\n  style A background:url(#zz),fill:red", true],
+  ["architecture svg image", html("<svg><image href='#zz' width='9' height='9'/></svg>"), true],
+  [
+    "architecture feImage",
+    html("<svg><filter id='f'><feImage href='#zz'/></filter><rect filter='url(#f)'/></svg>"),
+    true,
+  ],
+  ["er style", `erDiagram\n  A ||--o{ B : "${IMG}"\n  style A fill:red,${FIXED}`, true],
+  [
+    "requirement label",
+    `requirementDiagram\n  requirement r {\n  id: 1\n  text: "${IMG}"\n  }`,
+    true,
+  ],
+  ["mindmap label", `mindmap\n  root(("${IMG}"))\n    a`, true],
+  ["treemap label", `treemap-beta\n"${IMG}"\n    "${IMG}": 10`, true],
+  ["venn label", `venn-beta\n  set A["${IMG}"]:20`, true],
+  ["use case page URL", `${USECASE}\n  style User fill:url(#zz),background:url(#zz)`, true],
   ["C4 sprite", `C4Context\n  Person(a, "${IMG}", "b", $sprite="/x-css")`, true],
 ];
 test.describe("a URL in doc text is never requested", () => {
@@ -248,12 +294,53 @@ test.describe("a URL in doc text is never requested", () => {
   for (const [name, src, drawn] of LOADING)
     test(name, async ({ fake, page }) => {
       const asked: string[] = [];
-      page.on("request", (r) => asked.push(new URL(r.url()).pathname));
+      // From the first load of the frame on, only its scripts, the API and nothing else, the page's own URL included.
+      page.on("request", (r) => {
+        const path = new URL(r.url()).pathname;
+        if (r.frame().parentFrame() || asked.length || path.includes("mermaidFrame"))
+          asked.push(path);
+      });
       await open(page, fake, DOCS, `${fence(1, src)}${fence(12, "flowchart LR\n  C --> D")}`);
       await expect(diagrams(page).last().locator("g.node")).toHaveCount(2);
       await expect(diagrams(page)).toHaveCount(drawn ? 2 : 1);
       await page.screenshot();
-      expect(asked).not.toContain("/x-css");
+      expect(asked).not.toEqual([]);
+      expect(asked.filter((p) => !/^\/(?:assets\/[\w.-]+\.js$|api\/)/.test(p))).toEqual([]);
+    });
+});
+
+test.describe("HTML in doc text", () => {
+  test.use({ noise: /inline style|style-src/ });
+  const ALL = "position:fixed;inset:0;width:100vw;height:100vh;background:red";
+  const POPOVER = `<button popovertarget='p' style='${ALL}'>go</button><div popover id='p' style='${ALL}'>COVER</div>`;
+  for (const path of [DOCS, `/items/${MD_ALL}/attachments/${AT.design}`])
+    test(`a click on a drawn popover button covers nothing: ${path.split("/")[3]}`, async ({
+      fake,
+      page,
+    }) => {
+      await open(page, fake, path, `${fence(1, html(POPOVER))}${AFTER}`);
+      const box = diagrams(page);
+      await expect(box.locator("svg").first()).toBeVisible();
+      const kept = await box.evaluate(
+        (e) =>
+          [...(e.shadowRoot as ShadowRoot).querySelectorAll("*")].filter((x) =>
+            x.matches("button, [popover], [popovertarget], [command], [commandfor]"),
+          ).length,
+      );
+      const at = await box.evaluate((e) => {
+        e.scrollIntoView({ block: "center" });
+        const b = e.getBoundingClientRect();
+        const root = e.shadowRoot as ShadowRoot;
+        for (let x = b.x + 4; x < b.right; x += 8)
+          for (let y = b.y + 4; y < b.bottom; y += 8)
+            if (root.elementFromPoint(x, y)?.localName === "button") return [x, y];
+        return [b.x + b.width / 2, b.y + b.height / 2];
+      });
+      await page.mouse.click(at[0], at[1]);
+      const hit = await page.evaluate(
+        () => !!document.elementFromPoint(5, 5)?.closest(".px-md__diagram"),
+      );
+      expect({ hit, kept }).toEqual({ hit: false, kept: 0 });
     });
 });
 
