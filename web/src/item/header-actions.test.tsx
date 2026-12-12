@@ -631,12 +631,12 @@ describe("waiting on you: what it waits for, and the action", () => {
   });
   test("no Choose agent outside a refused Draft or without the edit", () => {
     expect(shown(v({ status: "in-progress" }))).not.toContain(">Choose agent<");
-    expect(
-      shown(v({ status: "draft", writable: false, moves: refusedAt(["agent-set"]) })),
-    ).not.toContain(">Choose agent<");
+    const ro = shown(v({ status: "draft", writable: false, moves: refusedAt(["agent-set"]) }));
+    expect(ro).not.toContain(">Choose agent<");
+    expect(ro).not.toContain("Before it can move to Planned");
   });
   test.each<[string, Flag["reason"], string]>([
-    ["proposal", "proposal", "This proposal is waiting for your go."],
+    ["proposal", "proposal", "This Draft waits for your go."],
     ["doc-approval", { "doc-approval": "design" }, "The Design doc waits for your approval."],
     [
       "merge-permission",

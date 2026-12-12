@@ -128,7 +128,7 @@ function waitSentence(r: FlagReason): string | null {
     case "merge":
       return "The pull request waits for your permission to merge.";
     case "proposal":
-      return "This proposal is waiting for your go.";
+      return "This Draft waits for your go.";
     case "thread":
       return "A thread waits for your reply.";
     case "blocked":
@@ -140,7 +140,8 @@ function waitSentence(r: FlagReason): string | null {
 
 /** Every precondition a refused Move to Planned lists as failed. */
 function failedFor(v: ItemView): readonly Pre[] {
-  const t = v.status === "draft" ? targetsOf(v).find((t) => t.to === "planned") : undefined;
+  const t =
+    v.status === "draft" && v.writable ? targetsOf(v).find((t) => t.to === "planned") : undefined;
   return t?.kind === "rejected" ? (t.missing ?? []) : [];
 }
 

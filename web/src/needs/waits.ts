@@ -2,7 +2,7 @@ import type { FlagReason } from "../api";
 
 export type Group = "merge" | "doc" | "proposal" | "thread" | "blocked";
 
-/** Each group's sentence and note; the Needs page and the item page show the sentence. */
+/** Each group's sentence and note; the Needs page shows them. The item page has its own sentences (waitSentence in item/Header.tsx). */
 export const TITLES: Record<Group, [string, string]> = {
   merge: ["Merge permission", "CI is green and QA passed. The foreman merges once you approve."],
   doc: ["Doc approval", "A Spec doc outside Auto Approve waits for your review."],
