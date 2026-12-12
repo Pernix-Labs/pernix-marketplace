@@ -1432,6 +1432,57 @@ fn pending_slot_queues_once_and_refuses_writes() {
     assert_eq!(&*reason, "repo pernix: first fetch pending");
 }
 
+/// Project writes to a repo still opening name the pending first fetch, as item writes do.
+#[test]
+fn pending_slot_refuses_project_writes_as_pending() {
+    use pernix_model::wire::{ProjectCommand, ProjectMigratePart, ProjectMigrateRequest};
+    let env = Env::new();
+    let bare = seeded_remote(&env);
+    let root = pending_root(&env, &bare, REPO);
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &[root], 7);
+    let mut snap = pernix_orca::Snapshot::empty();
+    snap.projects.rows = vec![pernix_orca::Project {
+        id: "p1".into(),
+        name: "proj".into(),
+        repo_ids: Box::new([REPO.into()]),
+    }]
+    .into();
+    core.observe_projects(&Arc::new(snap));
+    let proj = parse_project_key("proj").unwrap();
+    let migrate = core
+        .project_migrate(
+            &proj,
+            &ProjectMigrateRequest {
+                repo: parse_repo_key(REPO).unwrap(),
+                dry_run: true,
+                part: ProjectMigratePart::Charter {
+                    text: "# C".into(),
+                    origin: "plan.md:1-1".into(),
+                },
+            },
+        )
+        .unwrap_err();
+    let command = core
+        .project_command(
+            &proj,
+            &ProjectCommand::SaveCharter {
+                base: None,
+                text: "# C".into(),
+                resolves: None,
+            },
+            key("p1"),
+            &Actor::Human,
+            Channel::Ui,
+        )
+        .unwrap_err();
+    for e in [migrate, command] {
+        assert!(
+            matches!(&e, CoreError::Pending(r) if **r == *"repo pernix: first fetch pending"),
+            "{e:?}"
+        );
+    }
+}
+
 /// R4.1: a failed first fetch opens the repo as `fetch-failing`.
 #[test]
 fn failed_first_fetch_opens_fetch_failing() {

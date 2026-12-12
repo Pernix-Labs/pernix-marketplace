@@ -55,6 +55,18 @@ Dry run sends the same records with `dryRun: true`. The daemon measures each fil
 - Source hash = `Fnv` over the tag `pernix-migrate-src/1\0` and a fixed, length-prefixed field list (every attached file, gate, time, title, description). `origin` is not hashed, so a moved source line stays `existing`.
 - Every migrated event: actor and channel `system`, idempotency key `mig-<id hex>`, fingerprint = source hash.
 
+## Plan Queue states
+
+| State in plan.md | Imported as | `humanGo` |
+|---|---|---|
+| `NEEDS-GO`, `HOLD` | Draft | false |
+| `DISPATCHED` | Planned, `active` in the report | true |
+| anything else | skipped, `unknown state <s>` | |
+
+An entry joined to a spec dir takes the spec dir's state, except that `HOLD` makes an unfinished spec dir without a `DISPATCHED` entry Draft with `humanGo` false, docs and gates kept.
+
+The human approves a Draft by moving it to Planned, which needs an agent and a model on the item. The start condition of a `HOLD` entry stays in the description. Before 2026-12-12 `HOLD` was imported as Planned with `humanGo` true. The state is part of the source hash, so a rerun reports such an item `changed` and leaves it as it is.
+
 ## Idempotency and partly migrated repos
 
 A held id answers without a write. `existing`: the first event has the `mig-` key and the same fingerprint. `changed`: same key, other fingerprint, or the id is held by a native item (warning). `collision`: the held item's Created quote names another source key. Migrate only creates and never updates an item. One item per request is one store save, so an interrupted or failed run leaves whole items only. Rerunning the same command finishes it, and created items report `existing`. An absorbed key whose id is already held warns `already migrated as <id>, not merged`.

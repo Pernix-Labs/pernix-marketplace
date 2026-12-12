@@ -19,7 +19,7 @@ import { prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
 import { announcement, beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
 import { dialogFor } from "../move/needs";
-import { group, TITLES } from "../needs/waits";
+import { group } from "../needs/waits";
 import { goBack, Link } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
 import {
@@ -128,7 +128,7 @@ function waitSentence(r: FlagReason): string | null {
     case "merge":
       return "The pull request waits for your permission to merge.";
     case "proposal":
-      return TITLES.proposal[0];
+      return "This proposal is waiting for your go.";
     case "thread":
       return "A thread waits for your reply.";
     case "blocked":

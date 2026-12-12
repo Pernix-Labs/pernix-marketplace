@@ -5,6 +5,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
+use common::support::held::{HeldRemote, uploadpack};
 use common::support::world::{REPO, RepoRow, orca_world};
 use common::support::{Daemon, outside_peer};
 use common::{calls, expect, pernix, world};
@@ -518,4 +519,54 @@ fn machine_default_set_and_refused() {
             .trim(),
         "mac-7f3a"
     );
+}
+
+/// it_3dbec91758: `repo login` answers while the first fetch runs; the next commands on that repo
+/// say it is still opening (exit 18), and work once the fetch folded.
+#[tokio::test(flavor = "current_thread")]
+async fn commands_right_after_login_say_the_repo_is_opening() {
+    let mut d = Daemon::new("login-opening");
+    d.procs = Some(outside_peer());
+    let bare = d.scratch.bare("remote.git");
+    let main = d.scratch.clone(&bare, "main");
+    let docs = common::migrate_fixtures().join("beta/docs");
+    common::copy_tree(&docs, &main.join("docs"), &d.scratch.root);
+    uploadpack(&main);
+    let row = RepoRow {
+        id: REPO,
+        path: &main,
+        kind: "git",
+    };
+    orca_world(&d, &[], &[row]);
+    let remote = HeldRemote::new(&bare).await;
+    d.start();
+    let fakes = d.scratch.root.join("fakes");
+    common::fakes(&fakes, &["gh", "git"]);
+    common::wait_repo(&d, &fakes, REPO);
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["repo", "login", REPO, "--login", "alice"],
+        0,
+    );
+    let held = remote.started().await;
+
+    let push = ["repo", "push", REPO, "off"];
+    let migrate = ["migrate", main.to_str().unwrap(), "--dry-run"];
+    for args in [&push[..], &migrate, &["repo", "sync", REPO]] {
+        let o = pernix(&d, &fakes, args, &[]);
+        assert_eq!(o.status.code(), Some(18), "{args:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&o.stderr),
+            format!(
+                "unavailable: repo {REPO}: first fetch pending (still opening, retry in a moment)\n"
+            ),
+            "{args:?}"
+        );
+    }
+
+    held.release();
+    common::expect_fetched(&d, &fakes, &push);
+    expect(&d, &fakes, &[], &migrate, 0);
 }

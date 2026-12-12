@@ -130,7 +130,7 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
         "/items/it_0000000001/edit",
       );
       await expect(page.getByRole("button", { name: "Move to Planned" })).toHaveCount(0);
-      await expect(page.getByText("Proposal waiting for your go")).toBeVisible();
+      await expect(page.getByText("This proposal is waiting for your go.")).toBeVisible();
       await expect(page.getByText("Before it can move to Planned, choose an agent.")).toBeVisible();
     },
   },

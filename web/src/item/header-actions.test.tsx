@@ -636,7 +636,7 @@ describe("waiting on you: what it waits for, and the action", () => {
     ).not.toContain(">Choose agent<");
   });
   test.each<[string, Flag["reason"], string]>([
-    ["proposal", "proposal", "Proposal waiting for your go"],
+    ["proposal", "proposal", "This proposal is waiting for your go."],
     ["doc-approval", { "doc-approval": "design" }, "The Design doc waits for your approval."],
     [
       "merge-permission",
