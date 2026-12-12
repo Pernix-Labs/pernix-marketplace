@@ -392,6 +392,12 @@ pub fn group(
             it.description = join(&[&it.description, &queued.join("\n\n")]).into();
             // K1: a finished spec dir is never active, whatever its Queue entry says.
             let active = !it.status.is_terminal() && g.queue.iter().any(|&q| plan.queue[q].active);
+            // R5.2 amendment: HOLD withholds the go of an unfinished, not running spec dir.
+            if !it.status.is_terminal() && !active && g.queue.iter().any(|&q| plan.queue[q].hold) {
+                it.created_status = Status::Draft;
+                it.status = Status::Draft;
+                it.human_go = false;
+            }
             (it, active)
         } else if let Some(&q) = g.queue.first() {
             (plan.queue[q].item.clone(), plan.queue[q].active)
