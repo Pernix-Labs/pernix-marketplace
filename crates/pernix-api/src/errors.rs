@@ -253,11 +253,14 @@ impl ApiError {
                 ErrorDetail::Unavailable { reason: r },
                 "unavailable",
             ),
-            ApiError::Core(CoreError::Pending(r)) => (
-                ErrorKind::Unavailable,
-                ErrorDetail::Unavailable { reason: r },
-                "unavailable",
-            ),
+            ApiError::Core(CoreError::Pending(r)) => {
+                msg = format!("{r} (still opening, retry in a moment)");
+                (
+                    ErrorKind::Unavailable,
+                    ErrorDetail::Unavailable { reason: r },
+                    &msg,
+                )
+            }
             ApiError::Auth(r) => (
                 ErrorKind::Auth,
                 ErrorDetail::Auth(*r),

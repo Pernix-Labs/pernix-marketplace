@@ -122,7 +122,7 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 | 15 | bad-request | the daemon rejected the request |
 | 16 | not-found | no such item, thread, file, project, ruling or context entry |
 | 17 | too-large | body or file too large |
-| 18 | unavailable | the daemon cannot serve it now, for example the repo is not open |
+| 18 | unavailable | the daemon cannot serve it now, for example the repo is not open, or is still opening after `repo login` (the message says so: retry) |
 | 75 | locked | install lock held by another process |
 
 ## Never
