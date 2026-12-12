@@ -328,13 +328,19 @@ impl Core {
             || all(&self.projects).any(|e| e.project == *key)
     }
 
-    /// Write members of `key`: `NoEntry("project")` when unknown, `Unavailable` when none (R4.1, R4.2).
+    /// Write members of `key`: `NoEntry("project")` when unknown, `Unavailable` when none (R4.1,
+    /// R4.2), `Pending` when none because one is still opening.
     fn write_members(&self, key: &ProjectKey) -> Result<Vec<usize>, CoreError> {
         if !self.project_known(key) {
             return Err(CoreError::NoEntry("project"));
         }
         let m = self.members(key);
         if m.is_empty() {
+            for (i, s) in self.repos.iter().enumerate() {
+                if project_of(&self.orca_projects, &s.orca_id) == Some(key.as_str()) {
+                    self.pending(i)?;
+                }
+            }
             return Err(CoreError::Unavailable("project repo"));
         }
         Ok(m)
@@ -493,6 +499,7 @@ impl Core {
         {
             return Err(CoreError::BadRequest("project"));
         }
+        self.pending(slot)?;
         // The `members` predicate: open, writable, readable (D1, D16).
         if !self.repos[slot]
             .repo

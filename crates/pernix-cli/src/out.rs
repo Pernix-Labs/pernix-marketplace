@@ -13,7 +13,7 @@ use pernix_model::wire::{
     PushPolicy, ReadMark, Rendered, RepoState, RepoSynced, Restored, Revoked, SealChanges,
     SealPathView, SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
-use pernix_model::{Channel, Effort, FlagSet, ItemId, Millis, Op, RuleError};
+use pernix_model::{Channel, DocKind, Effort, FlagSet, ItemId, Millis, Op, RuleError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -575,8 +575,8 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
     }
     if let Some(docs) = &v.docs {
         s.push_str("\nDocs\n");
-        for (kind, d) in ["requirements", "design", "tasks"].iter().zip(docs.iter()) {
-            let _ = writeln!(s, "{kind}  {}  {}", name(&d.gate), opt(d.current));
+        for (kind, d) in DocKind::ALL.iter().zip(docs.iter()) {
+            let _ = writeln!(s, "{}  {}  {}", name(kind), name(&d.gate), opt(d.current));
         }
     }
     let _ = writeln!(
