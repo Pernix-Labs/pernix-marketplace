@@ -199,3 +199,25 @@ test("F8: the account menu opens Settings and marks the avatar current (R5.2, R6
     page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]'),
   ).toHaveCount(0);
 });
+
+const cards = (page: Page) => page.getByRole("region", { name: "Cards per column" });
+const cardsPuts = (fake: Fake) =>
+  fake.mutations().filter((m) => m.path === "/api/settings/cards-per-column");
+
+test("cards per column: reads 7, a whole number 1 to 99 sets it through the dialog (cards-per-column C6)", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake);
+  const field = cards(page).getByRole("textbox", { name: "Cards per column" });
+  await expect(field).toHaveValue("7");
+  await field.fill("100");
+  await expect(cards(page)).toContainText("Enter a whole number from 1 to 99.");
+  await expect(cards(page).getByRole("button", { name: "Set cards per column" })).toBeDisabled();
+  await field.fill("9");
+  await cards(page).getByRole("button", { name: "Set cards per column" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Set", exact: true }).click();
+  await expect(page.locator(".px-toasts")).toContainText("Cards per column set to 9.");
+  await expect(field).toHaveValue("9");
+  expect(cardsPuts(fake).map((m) => m.body)).toEqual([{ cardsPerColumn: 9 }]);
+});

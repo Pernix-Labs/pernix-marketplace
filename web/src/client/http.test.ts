@@ -184,6 +184,17 @@ const PINS: Record<string, Pin> = {
     "/api/settings/auto-approve",
     k,
   ],
+  "settings.cardsPerColumn": [
+    () => settings.cardsPerColumn(),
+    "GET",
+    "/api/settings/cards-per-column",
+  ],
+  "settings.setCardsPerColumn": [
+    () => settings.setCardsPerColumn(9, k),
+    "PUT",
+    "/api/settings/cards-per-column",
+    k,
+  ],
   "listen.listen": [() => listen.listen(), "GET", "/api/settings/listen"],
   "listen.addListen": [
     () => listen.addListen("100.101.102.103", false, k),

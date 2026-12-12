@@ -203,23 +203,69 @@ describe("Card", () => {
 });
 
 describe("Column", () => {
-  const es = Array.from({ length: 6 }, (_, i) => entry(`it_000000000${i}`, { status: "qa" }));
+  const hex = (i: number) => i.toString(16).padStart(10, "0");
+  const es = Array.from({ length: 30 }, (_, i) => entry(`it_${hex(i)}`, { status: "qa" }));
   const byId = new Map(es.map((e) => [e.id, { entry: e, sig: JSON.stringify(e) }]));
-  const col = (ids: string[], filtered = false) =>
-    renderToString(<Column status="qa" ids={ids} byId={byId} now={NOW} filtered={filtered} />);
+  const col = (ids: string[], filtered = false, perColumn = 7) =>
+    renderToString(
+      <Column
+        status="qa"
+        ids={ids}
+        byId={byId}
+        now={NOW}
+        filtered={filtered}
+        perColumn={perColumn}
+      />,
+    );
+  const cards = (h: string) => h.match(/class="px-card[ "]/g)?.length ?? 0;
 
-  test("header, labelled list, first 4 cards and Show n more", () => {
+  test("header, labelled list, first 7 cards and Show n more", () => {
     const h = col(es.map((e) => e.id));
     expect(h).toContain('class="px-col__name">QA<');
-    expect(h).toContain('class="px-col__count">6<');
-    expect(h).toContain('aria-label="QA, 6 items"');
-    expect(h.match(/class="px-card[ "]/g)).toHaveLength(4);
-    expect(h).toContain("Show 2 more");
+    expect(h).toContain('class="px-col__count">30<');
+    expect(h).toContain('aria-label="QA, 30 items"');
+    expect(cards(h)).toBe(7);
+    expect(h).toContain("Show 23 more");
     const all = renderToString(
-      <Column status="qa" ids={es.map((e) => e.id)} byId={byId} now={NOW} filtered={false} all />,
+      <Column
+        status="qa"
+        ids={es.map((e) => e.id)}
+        byId={byId}
+        now={NOW}
+        filtered={false}
+        perColumn={7}
+        all
+      />,
     );
-    expect(all.match(/class="px-card[ "]/g)).toHaveLength(6);
+    expect(cards(all)).toBe(30);
     expect(all).not.toContain("Show");
+  });
+
+  test.each([
+    [6, 6, null],
+    [7, 7, null],
+    [8, 7, "Show 1 more"],
+    [30, 7, "Show 23 more"],
+  ])("%i items: %i cards, then %s", (n, shown, more) => {
+    const h = col(es.slice(0, n).map((e) => e.id));
+    expect(cards(h)).toBe(shown);
+    if (more) expect(h).toContain(more);
+    else expect(h).not.toContain("Show");
+  });
+
+  test("the count follows the stored value, Show n more counts what is hidden", () => {
+    const ids = es.map((e) => e.id);
+    expect(cards(col(ids, false, 4))).toBe(4);
+    expect(col(ids, false, 4)).toContain("Show 26 more");
+    expect(cards(col(ids, false, 30))).toBe(30);
+    expect(col(ids, false, 30)).not.toContain("Show");
+  });
+
+  test("no value from an older daemon shows 7", () => {
+    const h = renderToString(
+      <Column status="qa" ids={es.map((e) => e.id)} byId={byId} now={NOW} filtered={false} />,
+    );
+    expect(cards(h)).toBe(7);
   });
 
   test("empty with no filter shows No items; filtered stays blank", () => {

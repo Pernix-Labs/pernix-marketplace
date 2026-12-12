@@ -744,6 +744,23 @@ export async function startFake(opts: {
     return { status: 200, body: next };
   };
   let onLimit = defaultLimit;
+  let cards = 7;
+  const cardsRoute = (method: string, body: unknown): CommandReply => {
+    if (method === "GET") return { status: 200, body: { cardsPerColumn: cards } };
+    const n = (body as { cardsPerColumn?: unknown } | null)?.cardsPerColumn;
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 99)
+      return {
+        status: 400,
+        body: {
+          kind: "bad-request",
+          detail: { "bad-request": { field: "cardsPerColumn" } },
+          message: "bad request",
+        } satisfies ApiError,
+      };
+    cards = n;
+    for (const res of open) res.write("event: resync\ndata: {}\n\n");
+    return { status: 200, body: { cardsPerColumn: n } };
+  };
   let onAutoMergeDefault = (method: string, body: unknown): CommandReply => {
     if (method === "GET") return { status: 200, body: amDefault };
     const on = (body as { on?: unknown } | null)?.on;
@@ -1049,7 +1066,7 @@ export async function startFake(opts: {
     if (drops.delete(r))
       return req.socket.end("HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n");
     if (r === "GET /api/events") return events(url, res);
-    if (r === "GET /api/board") return send(res, 200, board);
+    if (r === "GET /api/board") return send(res, 200, { ...board, cardsPerColumn: cards });
     if (r === "GET /api/board/search") return reply(onSearch(url.searchParams.get("text") ?? ""));
     replied.set(r, (replied.get(r) ?? 0) + 1);
     if (r === "GET /api/system") return send(res, 200, system);
@@ -1058,6 +1075,8 @@ export async function startFake(opts: {
       return reply(onAutoMergeDefault(method, parsed));
     if (r === "GET /api/settings/auto-approve" || r === "PUT /api/settings/auto-approve")
       return reply(onAutoApproveDefault(method, parsed));
+    if (r === "GET /api/settings/cards-per-column" || r === "PUT /api/settings/cards-per-column")
+      return reply(cardsRoute(method, parsed));
     if (
       /^(GET|POST|DELETE) \/api\/settings\/listen$|^POST \/api\/settings\/listen\/pair$/.test(r)
     ) {
