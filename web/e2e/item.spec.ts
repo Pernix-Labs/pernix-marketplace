@@ -75,14 +75,25 @@ const pr = (p: Partial<NonNullable<ItemView["pr"]>> = {}): ItemView["pr"] => ({
   ...p,
 });
 
-const refusedPlanned = (primary: string) =>
+const refusedPlanned = (failed: string[]) =>
   movesFor("draft", "preconditions").map((m) =>
     m.to === "planned" && typeof m.verdict === "object" && "rejected" in m.verdict
       ? {
           ...m,
           verdict: {
             rejected: {
-              error: { preconditions: { row: "T4", checked: [], failed: [], primary } },
+              error: {
+                preconditions: {
+                  row: "T3",
+                  checked: ["title-valid", "description-set", "agent-set", "model-set"],
+                  failed,
+                  primary: {
+                    "description-set": "description-missing",
+                    "agent-set": "agent-missing",
+                    "model-set": "model-missing",
+                  }[failed[0]],
+                },
+              },
               needs: m.verdict.rejected.needs,
             },
           },
@@ -110,7 +121,7 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
     name: "Draft without agent",
     v: view({
       status: "draft",
-      moves: refusedPlanned("agent-missing"),
+      moves: refusedPlanned(["agent-set"]),
       flags: [{ kind: "waiting-human", reason: "proposal", raisedAt: T0 }],
     }),
     async check(page) {
@@ -120,7 +131,7 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
       );
       await expect(page.getByRole("button", { name: "Move to Planned" })).toHaveCount(0);
       await expect(page.getByText("Proposal waiting for your go")).toBeVisible();
-      await expect(page.getByText("Choose an agent before it can move to Planned.")).toBeVisible();
+      await expect(page.getByText("Before it can move to Planned, choose an agent.")).toBeVisible();
     },
   },
   {
@@ -129,14 +140,14 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
       status: "draft",
       agent: "claude",
       model: "claude-opus-5-5",
-      moves: refusedPlanned("description-missing"),
+      moves: refusedPlanned(["description-set"]),
     }),
     async check(page) {
       await expect(page.getByRole("link", { name: "Edit" })).toBeVisible();
       await expect(page.getByRole("link", { name: "Choose agent" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Move to Planned" })).toHaveCount(0);
       await expect(
-        page.getByText("Add a description before it can move to Planned."),
+        page.getByText("Before it can move to Planned, add a description."),
       ).toBeVisible();
     },
   },
@@ -292,19 +303,21 @@ for (const s of STATES)
     await s.check(page);
   });
 
+const DARK_STATE = STATES.find((s) => s.name === "In Progress") as (typeof STATES)[number];
+
 test("state: dark", async ({ fake, page }) => {
   const canvas = () =>
     page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue("--canvas").trim(),
     );
-  fake.setItem(STATES[2].v);
+  fake.setItem(DARK_STATE.v);
   await page.emulateMedia({ colorScheme: "light" });
   await ready(page, fake, "/items/it_0000000001");
   await expect(h1(page)).toHaveText("State item");
   const light = await canvas();
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await canvas()).not.toBe(light);
-  await STATES[2].check(page);
+  await DARK_STATE.check(page);
 });
 
 test("Edit opens /items/<id>/edit", async ({ fake, page }) => {

@@ -533,16 +533,30 @@ describe("waiting on you: what it waits for, and the action", () => {
     raisedAt: 0,
   });
   const shown = (view: ItemView) => renderToString(<Header {...props(view)} canMove />);
-  const refusedAt = (primary: string) =>
+  // Shaped as crates/pernix-rules: T3 checks title, description, agent, model; primary is the first failure.
+  const PRIMARY: Record<string, string> = {
+    "description-set": "description-missing",
+    "agent-set": "agent-missing",
+    "model-set": "model-missing",
+  };
+  const refusedAt = (failed: string[]) =>
     movesFor("draft", "preconditions").map((m) => {
       if (m.to !== "planned" || typeof m.verdict !== "object" || !("rejected" in m.verdict))
         return m;
       const { needs } = m.verdict.rejected;
+      const checked = ["title-valid", "description-set", "agent-set", "model-set"];
       return {
         ...m,
         verdict: {
           rejected: {
-            error: { preconditions: { row: "T4", checked: [], failed: [], primary } },
+            error: {
+              preconditions: {
+                row: "T3",
+                checked,
+                failed,
+                primary: PRIMARY[failed[0]],
+              },
+            },
             needs,
           },
         },
@@ -552,38 +566,56 @@ describe("waiting on you: what it waits for, and the action", () => {
   test("Draft without an agent: Choose agent before Edit, Move to… after Edit", () => {
     const d = v({
       status: "draft",
-      moves: refusedAt("agent-missing"),
+      moves: refusedAt(["agent-set"]),
       flags: [waiting("proposal")],
     });
-    expect(actionsFor(d, true, false, "agent-missing")).toEqual(["agent", "edit", "move"]);
+    expect(actionsFor(d, true, false, ["agent-set"])).toEqual(["agent", "edit", "move"]);
     const s = shown(d);
     expect(s).toMatch(new RegExp(`<a [^>]*href="/items/${ID}/edit"[^>]*>Choose agent<`));
     expect(s).not.toContain(">Move to Planned<");
     expect(s.indexOf(">Choose agent<")).toBeLessThan(s.indexOf(">Edit<"));
     expect(s.indexOf(">Edit<")).toBeLessThan(s.indexOf(">Move to…<"));
-    expect(s).toContain("Choose an agent before it can move to Planned.");
+    expect(s).toContain("Before it can move to Planned, choose an agent.");
   });
   test("Draft without a model: Choose agent, and the line says choose a model", () => {
-    const d = v({ status: "draft", agent: "claude", moves: refusedAt("model-missing") });
-    expect(actionsFor(d, true, false, "model-missing")).toEqual(["agent", "edit", "move"]);
+    const d = v({ status: "draft", agent: "claude", moves: refusedAt(["model-set"]) });
+    expect(actionsFor(d, true, false, ["model-set"])).toEqual(["agent", "edit", "move"]);
     const s = shown(d);
     expect(s).toContain(">Choose agent<");
     expect(s).not.toContain(">Move to Planned<");
-    expect(s).toContain("Choose a model before it can move to Planned.");
+    expect(s).toContain("Before it can move to Planned, choose a model.");
   });
   test("Draft without a description: no Choose agent, Edit is the action", () => {
     const d = v({
       status: "draft",
       agent: "claude",
       model: "m",
-      moves: refusedAt("description-missing"),
+      moves: refusedAt(["description-set"]),
     });
-    expect(actionsFor(d, true, false, "description-missing")).toEqual(["edit", "move"]);
+    expect(actionsFor(d, true, false, ["description-set"])).toEqual(["edit", "move"]);
     const s = shown(d);
     expect(s).not.toContain(">Choose agent<");
     expect(s).not.toContain(">Move to Planned<");
     expect(s).toContain(">Edit<");
-    expect(s).toContain("Add a description before it can move to Planned.");
+    expect(s).toContain("Before it can move to Planned, add a description.");
+  });
+  test("Draft missing a description and an agent: Choose agent and both needs in one line", () => {
+    const d = v({ status: "draft", moves: refusedAt(["description-set", "agent-set"]) });
+    expect(actionsFor(d, true, false, ["description-set", "agent-set"])).toEqual([
+      "agent",
+      "edit",
+      "move",
+    ]);
+    const s = shown(d);
+    expect(s).toContain(">Choose agent<");
+    expect(s).toContain("Before it can move to Planned, add a description and choose an agent.");
+  });
+  test("Draft missing all three: one line lists every need", () => {
+    const failed = ["description-set", "agent-set", "model-set"];
+    const d = v({ status: "draft", moves: refusedAt(failed) });
+    expect(shown(d)).toContain(
+      "Before it can move to Planned, add a description, choose an agent and choose a model.",
+    );
   });
   test("Draft allowed to Planned: Move to Planned, Edit, Move to…", () => {
     const d = v({ status: "draft", agent: "claude", model: "m", moves: movesFor("draft") });
@@ -595,12 +627,12 @@ describe("waiting on you: what it waits for, and the action", () => {
   });
   test("Draft: Move to… closes it from the page, on desktop and phone", () => {
     expect(actionsFor(v({ status: "draft" }), true, false)).toContain("move");
-    expect(actionsFor(v({ status: "draft" }), true, false, "agent-missing")).toContain("move");
+    expect(actionsFor(v({ status: "draft" }), true, false, ["agent-set"])).toContain("move");
   });
   test("no Choose agent outside a refused Draft or without the edit", () => {
     expect(shown(v({ status: "in-progress" }))).not.toContain(">Choose agent<");
     expect(
-      shown(v({ status: "draft", writable: false, moves: refusedAt("agent-missing") })),
+      shown(v({ status: "draft", writable: false, moves: refusedAt(["agent-set"]) })),
     ).not.toContain(">Choose agent<");
   });
   test.each<[string, Flag["reason"], string]>([

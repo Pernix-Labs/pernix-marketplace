@@ -213,7 +213,7 @@ describe("header actions per status", () => {
     expect(actionsFor(v({ status, agent: "claude" }), true, allowed)).toEqual(want),
   );
   test("Draft without an agent: Choose agent, Edit, Move to…", () =>
-    expect(actionsFor(v({ status: "draft" }), true, false, "agent-missing")).toEqual([
+    expect(actionsFor(v({ status: "draft" }), true, false, ["agent-set"])).toEqual([
       "agent",
       "edit",
       "move",

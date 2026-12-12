@@ -6,8 +6,8 @@ import type {
   EventView,
   FlagReason,
   ItemView,
+  Pre,
   PreconditionReport,
-  PreFailure,
   Stage,
   Status,
   SystemStatus,
@@ -138,13 +138,25 @@ function waitSentence(r: FlagReason): string | null {
   }
 }
 
-/** The refusal behind a Draft's Move to Planned, from its own moves: agent, model or description. */
-function refusedBy(v: ItemView): PreFailure | null {
+/** Every precondition a refused Move to Planned lists as failed, from the item's own moves. */
+function failedFor(v: ItemView): Pre[] {
   const verdict = v.moves.find((m) => m.to === "planned")?.verdict;
-  if (typeof verdict !== "object" || !("rejected" in verdict)) return null;
+  if (typeof verdict !== "object" || !("rejected" in verdict)) return [];
   const { error } = verdict.rejected;
-  const p = typeof error === "object" && "preconditions" in error && error.preconditions.primary;
-  return typeof p === "string" ? p : null;
+  return typeof error === "object" && "preconditions" in error ? error.preconditions.failed : [];
+}
+
+/** The line under the title that says what a Draft still needs before Move to Planned. */
+function needLine(failed: readonly Pre[]): string | null {
+  const parts = [
+    failed.includes("description-set") && "add a description",
+    failed.includes("agent-set") && "choose an agent",
+    failed.includes("model-set") && "choose a model",
+  ].filter((x): x is string => typeof x === "string");
+  if (parts.length === 0) return null;
+  const list =
+    parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  return `Before it can move to Planned, ${list}.`;
 }
 export type StartAction = "start" | "restart" | null;
 
@@ -160,24 +172,17 @@ const START_FAILED = "Couldn't send the start request. Try again.";
 
 export type HeaderAction = "agent" | "planned" | "move" | "edit" | "pr";
 
-/** The line under the title for a Draft whose Move to Planned is refused, by its primary failure. */
-const NEEDS: Partial<Record<string, string>> = {
-  "agent-missing": "Choose an agent before it can move to Planned.",
-  "model-missing": "Choose a model before it can move to Planned.",
-  "description-missing": "Add a description before it can move to Planned.",
-};
-
 export function actionsFor(
   v: ItemView,
   canMove: boolean,
   plannedAllowed: boolean,
-  refused: PreFailure | null = null,
+  failed: readonly Pre[] = [],
 ): HeaderAction[] {
   const move = canMove && !terminal(v);
   const edit = !terminal(v) && v.writable;
   const out: HeaderAction[] = [];
   if (v.status === "draft") {
-    if (edit && (refused === "agent-missing" || refused === "model-missing")) out.push("agent");
+    if (edit && (failed.includes("agent-set") || failed.includes("model-set"))) out.push("agent");
     else if (move && plannedAllowed) out.push("planned");
     if (edit) out.push("edit");
     if (move) out.push("move");
@@ -351,9 +356,9 @@ export function Header({
 
   const size = mobile ? "touch" : "sm";
   const pr = prView(v);
-  const refused = v.status === "draft" ? refusedBy(v) : null;
-  const has = actionsFor(v, canMove, planned?.kind === "allowed", refused);
-  const need = typeof refused === "string" ? NEEDS[refused] : undefined;
+  const missing = v.status === "draft" ? failedFor(v) : [];
+  const has = actionsFor(v, canMove, planned?.kind === "allowed", missing);
+  const need = needLine(missing);
   const sa = startAction(v);
   const off = offReason(v, writable);
   const human = humanActions(v);
