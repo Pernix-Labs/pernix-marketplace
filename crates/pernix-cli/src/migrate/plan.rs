@@ -21,6 +21,8 @@ pub struct Entry {
     pub line: u32,
     /// DISPATCHED.
     pub active: bool,
+    /// HOLD.
+    pub hold: bool,
     pub item: MigrateItem,
 }
 
@@ -372,8 +374,7 @@ fn entry(no: u32, h: &str, lines: &[&str], out: &mut Plan) {
         return;
     };
     let (status, human_go, active) = match state {
-        "NEEDS-GO" => (Status::Draft, false, false),
-        "HOLD" => (Status::Planned, true, false),
+        "NEEDS-GO" | "HOLD" => (Status::Draft, false, false),
         "DISPATCHED" => (Status::Planned, true, true),
         s => {
             out.skips.push(Skip::new(
@@ -404,6 +405,7 @@ fn entry(no: u32, h: &str, lines: &[&str], out: &mut Plan) {
         vehicle: vehicle.map(Into::into),
         line: no,
         active,
+        hold: state == "HOLD",
         item: item(
             format!("plan:{id}"),
             no,

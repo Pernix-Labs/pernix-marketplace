@@ -916,6 +916,61 @@ fn board_shows_items_without_restart() {
     assert!(system(&m)["sync"]["commitsWaiting"].as_u64() > Some(0));
 }
 
+/// Human ruling 2026-12-12 (R5.2): a HOLD entry lands as Draft without a human go, its start
+/// condition kept, and the human approves it by moving it to Planned.
+#[test]
+fn hold_entry_waits_for_human_go() {
+    let m = migrate_world("mig-hold");
+    std::fs::write(
+        m.foreman.join("plan.md"),
+        "## Queue\n\n### P20 Held work — HOLD\n- vehicle: one-off, alpha\n- start: after P19 lands\n",
+    )
+    .expect("plan.md");
+    let fm = s(&m.foreman).to_owned();
+    let dry = m.run(&[s(&m.alpha), "--foreman", &fm, "--dry-run"], &[]);
+    code(&dry, 0);
+    assert!(board(&m).is_empty());
+    let real = m.run(&full(&m, &fm), &[]);
+    code(&real, 0);
+    let row = |o: &Output| {
+        items(&out(o))
+            .into_iter()
+            .find(|r| r[1] == "plan:P20")
+            .expect("P20 line")
+    };
+    let held = row(&real);
+    assert_eq!(held[3..], ["draft", "created"]);
+    assert_eq!(row(&dry), held);
+
+    let show = || -> Value {
+        let o = expect(
+            &m.d,
+            &m.fakes,
+            &[],
+            &["--json", "item", "show", &held[0]],
+            0,
+        );
+        serde_json::from_str(&o).expect("item json")
+    };
+    let v = show();
+    assert_eq!(v["status"], "draft");
+    assert_eq!(v["humanGo"], false);
+    let text = v["description"].as_str().expect("description");
+    assert!(text.contains("- start: after P19 lands"), "{text}");
+
+    for args in [
+        &[
+            "item", "edit", &held[0], "--agent", "claude", "--model", "opus-5.5",
+        ][..],
+        &["item", "move", &held[0], "--to", "planned"],
+    ] {
+        expect(&m.d, &m.fakes, &[], args, 0);
+    }
+    let v = show();
+    assert_eq!(v["status"], "planned");
+    assert_eq!(v["humanGo"], true);
+}
+
 #[test]
 fn dry_run_reports_existing_and_changed() {
     let m = migrate_world("mig-dry-existing");
