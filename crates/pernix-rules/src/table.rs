@@ -2,7 +2,7 @@
 //! (R5.7) and the move query (R19.4).
 
 use pernix_model::{
-    Action, Actor, ActorRef, CaseOutcome, DocGate, DocKind, FailClass, Item, ItemId, ItemType,
+    Action, Actor, ActorRef, CaseOutcome, DocGate, DocKind, FailClass, Item, ItemId, ItemType, Op,
     PrState, Pre, PreFailure, PreSet, PreconditionReport, Role, RoleSet, RowId, RuleError, Skips,
     Stage, Status, StatusSet, Until, Verdict, text::check_title,
 };
@@ -381,7 +381,7 @@ pub fn actor_allowed(
     action: Action,
 ) -> Result<(), RuleError> {
     let ok = if row.id == RowId::T18 {
-        roles.contains(H) || (roles.contains(FM) && fm_created(item) && !item.human_go)
+        roles.contains(H) || (roles.contains(FM) && fm_created(item) && !ever_go(item))
     } else {
         row.actors.intersects(roles)
     };
@@ -393,6 +393,20 @@ pub fn actor_allowed(
             action,
         })
     }
+}
+
+/// The human approved the item at some time: T17 clears `human_go`, history keeps the approval.
+pub(crate) fn ever_go(item: &Item) -> bool {
+    item.human_go
+        || item.history.as_slice().iter().any(|e| {
+            matches!(
+                e.op,
+                Op::Created {
+                    status: Planned,
+                    ..
+                } | Op::Status { to: Planned, .. }
+            )
+        })
 }
 
 fn fm_created(item: &Item) -> bool {

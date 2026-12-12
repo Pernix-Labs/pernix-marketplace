@@ -83,7 +83,7 @@ R12.6 — pernix-rules/tests/assignment.rs::pause_and_resume
 R12.7 — pernix-rules/tests/assignment.rs::branch_and_push
 R13.1 — pernix-rules/tests/flags.rs::oldest_reason_wins, pernix-rules/tests/flags.rs::deterministic
 R13.2 — pernix-rules/tests/flags.rs::blocked_dependency_only_on_next_gated_move, pernix-rules/tests/flags.rs::blocked_capacity_at_planned
-R13.3 — pernix-rules/tests/flags.rs::doc_approval_routes_by_auto_approve, pernix-rules/tests/flags.rs::thread_turn_human_on_open_threads_only, pernix-rules/tests/flags.rs::merge_permission_waits_on_human, pernix-rules/tests/flags.rs::proposal_for_fm_draft_without_human_go, pernix-rules/tests/flags.rs::agent_blocked_from_liveness
+R13.3 — pernix-rules/tests/flags.rs::doc_approval_routes_by_auto_approve, pernix-rules/tests/flags.rs::thread_turn_human_on_open_threads_only, pernix-rules/tests/flags.rs::merge_permission_waits_on_human, pernix-rules/tests/flags.rs::proposal_for_every_draft_but_a_never_approved_human_one, pernix-rules/tests/preconditions.rs::human_draft_is_marked_only_after_a_move_back, pernix-rules/tests/preconditions.rs::t17_clears_the_go_and_t18_stays_closed, pernix-rules/tests/flags.rs::agent_blocked_from_liveness
 R13.4 — pernix-rules/tests/flags.rs::doc_approval_routes_by_auto_approve, pernix-rules/tests/flags.rs::pr_verdict_pending_waits_on_foreman, pernix-rules/tests/flags.rs::round_cap_held, pernix-rules/tests/flags.rs::qa_env_fail_on_current_run
 R13.5 — pernix-rules/tests/flags.rs::attention_from_observations, pernix-rules/tests/flags.rs::no_heartbeat_boundary
 R13.6 — pernix-rules/tests/flags.rs::attention_from_observations

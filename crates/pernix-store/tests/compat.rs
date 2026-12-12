@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 
 use pernix_model::text::{parse_agent_name, parse_idem_key, parse_machine_name, parse_model_name};
 use pernix_model::{
-    ActorRef, CaseReview, Channel, Check, CheckState, Ci, Effort, Field, Id, ItemType, LwwLoss,
-    Millis, Op, Post, SealCheck, Stage, StartRequest, Status, Thread, ThreadState, Verdict,
+    ActorRef, CaseReview, Channel, Check, CheckState, Ci, Effort, Field, FlagReason, Id, ItemType,
+    LwwLoss, Millis, Observations, Op, Post, RuleError, SealCheck, Stage, StartRequest, Status,
+    Thread, ThreadState, Verdict,
 };
 use pernix_store::testing::{load_dir, save_dir};
 use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts};
@@ -324,6 +325,37 @@ fn pre_matrix_items_load_unchanged() {
     let t = save_dir(&dir, &item, &mut p, &staging, Millis(9), &mut buf, None).unwrap();
     assert!(t.paths.is_empty(), "re-save wrote {:?}", t.paths);
     assert_eq!(files(&dir), want);
+}
+
+/// `item-draft-go` was written by v0.0.16: approved, then moved back to Draft with `humanGo`
+/// kept. It loads and re-saves unchanged, waits for the human, and stays closed to T18.
+#[test]
+fn old_draft_with_kept_go_loads_and_waits_for_the_human() {
+    let s = Scratch::new();
+    let staging = s.root.join("staging");
+    let fixture = Path::new(FIXTURES).join("item-draft-go");
+    let dir = s.root.join("item");
+    copy_dir(&fixture, &dir);
+    let mut buf = Vec::new();
+    let (mut item, mut p) = load_dir(&dir, &mut buf).unwrap();
+    assert_eq!((item.status, item.human_go), (Status::Draft, true));
+    let t = save_dir(&dir, &item, &mut p, &staging, Millis(9), &mut buf, None).unwrap();
+    assert!(t.paths.is_empty(), "re-save wrote {:?}", t.paths);
+    assert_eq!(files(&dir), files(&fixture));
+
+    let board = rules::VecBoard::default();
+    let f = pernix_rules::flags(&item, &board, &Observations::default(), 2, rules::NOW);
+    assert!(f.iter().any(|f| f.reason == FlagReason::Proposal), "{f:?}");
+    // Closed by the stored flag and, once that is cleared, by history alone.
+    for go in [true, false] {
+        item.human_go = go;
+        let cmd = rules::cmd("k1", rules::mv(Status::Abandoned));
+        let got = pernix_rules::apply(&mut item, cmd, &rules::fm(), &rules::ctx(&board));
+        assert!(
+            matches!(got, Err(RuleError::ActorNotAllowed { .. })),
+            "{got:?}"
+        );
+    }
 }
 
 /// R9.4: `startRequest` is absent unless pending; set, it and both ops round-trip byte-identical.
