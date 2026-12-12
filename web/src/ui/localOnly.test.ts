@@ -62,3 +62,9 @@ test("a link keeps web, mail and page addresses only", () => {
   for (const href of ["javascript:alert(1)", " javascript:alert(1)", "data:text/html,x"])
     expect(keepAttribute("a", "xlink:href", href, ids), href).toBe(false);
 });
+
+test("an animation may change nothing but the transform", () => {
+  expect(keepAttribute("animateTransform", "attributeName", "transform", ids)).toBe(true);
+  for (const value of ["href", "xlink:href", "Transform", " transform", "fill"])
+    expect(keepAttribute("animateTransform", "attributeName", value, ids), value).toBe(false);
+});

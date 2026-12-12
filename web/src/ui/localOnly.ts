@@ -71,6 +71,7 @@ export const keepProperty = (name: string, value: string, ids: Ids) =>
 
 export function keepAttribute(element: string, name: string, value: string, ids: Ids): boolean {
   if (!ATTRS.has(name)) return false;
+  if (name === "attributeName") return value === "transform";
   if (name !== "href" && name !== "xlink:href") return safeValue(name, value, ids);
   if (element === "use") return value.startsWith("#") && (!ids || ids.has(value.slice(1)));
   return element === "a" && /^(?:https?:|mailto:|[/#]|[^:]*$)/i.test(value);
