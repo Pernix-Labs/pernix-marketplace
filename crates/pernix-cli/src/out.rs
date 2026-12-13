@@ -8,8 +8,8 @@ use std::io::{self, Write};
 use pernix_model::error::PreFailure;
 use pernix_model::wire::{
     ActorView, AgentMatrixView, Applied, AssigneeView, AutoApproveDefault, AutoMergeDefault, Board,
-    CardsPerColumn, Error, ErrorDetail, EventDetail, Health, InProgressView, ItemPath, ItemView,
-    ListenState, ListenView, LoginBound, MatrixSource, MoveVerdictView, Notes, OwnLogins,
+    CardsPerColumn, CiWait, Error, ErrorDetail, EventDetail, Health, InProgressView, ItemPath,
+    ItemView, ListenState, ListenView, LoginBound, MatrixSource, MoveVerdictView, Notes, OwnLogins,
     PushPolicy, ReadMark, Rendered, RepoState, RepoSynced, Restored, Revoked, SealChanges,
     SealPathView, SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
@@ -178,7 +178,7 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             w(writeln!(out, "Cards per column: {}", c.cards_per_column))
         }
         Shape::Listen => listen(out, &decode(&v)?),
-        Shape::Other => other(out, &v),
+        Shape::Other => other(out, &v, o.now),
     }
 }
 
@@ -356,7 +356,7 @@ fn seal(out: &mut dyn Write, c: &SealChanges) -> Result<(), Local> {
 }
 
 /// One line from the fields of the small responses.
-fn other(out: &mut dyn Write, v: &Value) -> Result<(), Local> {
+fn other(out: &mut dyn Write, v: &Value, now: i64) -> Result<(), Local> {
     let line = if v.get("path").is_some() {
         decode::<ItemPath<'_>>(v)?.path.to_owned()
     } else if v.get("url").is_some() {
@@ -385,9 +385,21 @@ fn other(out: &mut dyn Write, v: &Value) -> Result<(), Local> {
         l
     } else if v.get("synced").is_some() {
         let r: RepoSynced<'_> = decode(v)?;
-        let ci = match r.ci_reads {
-            0 => "no open PR to read".to_owned(),
-            n => format!("PR/CI read queued for {n} item(s)"),
+        let ci = match (r.ci_reads, r.ci_wait) {
+            (0, _) => "no open PR to read".to_owned(),
+            (n, None) => format!("PR/CI read queued for {n} item(s)"),
+            (n, Some(CiWait { rate_limited, next })) => next.map_or_else(
+                || "PR/CI not read: the daemon's CI reader has stopped".to_owned(),
+                |t| {
+                    let why = if rate_limited {
+                        "GitHub rate limit"
+                    } else {
+                        "the last forced read was under 30s ago"
+                    };
+                    let wait = age(t.0 - now);
+                    format!("PR/CI not read yet for {n} item(s), next read in {wait}: {why}")
+                },
+            ),
         };
         format!("{}: fetch queued; {ci}", r.synced)
     } else if v.get("ownLogins").is_some() {
@@ -1421,6 +1433,37 @@ mod tests {
         assert_eq!(
             String::from_utf8(e).unwrap(),
             "rule: only the human may override\n"
+        );
+    }
+
+    /// A sync says when its PR/CI reads do not start now, and why.
+    #[test]
+    fn sync_says_when_ci_is_not_read_now() {
+        let line = |reads: u32, wait: Value| {
+            let mut v = serde_json::json!({"synced": "r1", "ciReads": reads});
+            if !wait.is_null() {
+                v["ciWait"] = wait;
+            }
+            let mut out = Vec::new();
+            other(&mut out, &v, 1_000).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let wait = |limited: bool, next: Option<i64>| serde_json::json!({"rateLimited": limited, "next": next});
+        assert_eq!(
+            line(2, Value::Null),
+            "r1: fetch queued; PR/CI read queued for 2 item(s)\n"
+        );
+        assert_eq!(
+            line(2, wait(false, Some(26_000))),
+            "r1: fetch queued; PR/CI not read yet for 2 item(s), next read in 25s: the last forced read was under 30s ago\n"
+        );
+        assert_eq!(
+            line(2, wait(true, Some(1_201_000))),
+            "r1: fetch queued; PR/CI not read yet for 2 item(s), next read in 20m: GitHub rate limit\n"
+        );
+        assert_eq!(
+            line(2, wait(false, None)),
+            "r1: fetch queued; PR/CI not read: the daemon's CI reader has stopped\n"
         );
     }
 

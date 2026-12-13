@@ -96,6 +96,7 @@ impl Track {
             last_heartbeat: self.heartbeat,
             seal: None,
             ci_auth: None,
+            ci_stalled: None,
         }
     }
 

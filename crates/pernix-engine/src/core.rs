@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use pernix_model::text::{parse_machine_name, parse_repo_key};
 use pernix_model::wire::{
-    self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, EventView,
+    self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, CiWait, EventView,
     HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView, PostView, QaView,
     ReadMark, ReviewView, RoundView, RunView, SealView, Staged, SubmissionView, ThreadStateView,
     ThreadView,
@@ -425,6 +425,7 @@ fn obs(e: &Entry, live: &LiveTracker, ci: &Recorder, item: &Item) -> Observation
             SealState::Open | SealState::Unchecked => None,
         },
         ci_auth: ci.auth_since(item.id),
+        ci_stalled: ci.stalled_since(item.id),
         ..o
     }
 }
@@ -1274,15 +1275,16 @@ impl Core {
         self.after_write(&item, status, counted, now);
         self.note_merge(&item, now);
         // R6-4: a merge moved the base: GitHub recomputes the other open PRs' mergeability, so
-        // read them a minute later, once it has (one forced slot per login, F10), and a conflict
+        // read them a minute later, once it has, also when a sync reads before that, and a conflict
         // shows without a sync. At the merge instant GitHub may still serve a cached `MERGEABLE`.
         if item.history.as_slice()[before..]
             .iter()
             .any(|e| matches!(e.op, Op::Merged(_)))
         {
-            self.ci.poke(Millis(now.0.saturating_add(60_000)), |i, t| {
-                i != id && usize::from(t.slot) == slot && t.branch.is_none()
-            });
+            self.ci
+                .recheck(Millis(now.0.saturating_add(60_000)), |i, t| {
+                    i != id && usize::from(t.slot) == slot && t.branch.is_none()
+                });
         }
         // An edge resolves when its target reaches Done (model-rules D1): merge edges on it clear.
         let done = pernix_model::Status::Done;
@@ -3389,13 +3391,14 @@ impl Core {
         let mut e = [0u8; 2];
         self.cfg.entropy.fill(&mut e);
         let res = res.as_deref().map_err(|f| *f);
-        let was = self.ci.login_auth(&round.login);
+        let raised = |ci: &Recorder| (ci.login_auth(&round.login), ci.login_stalled(&round.login));
+        let was = raised(&self.ci);
         let decisions = self
             .ci
             .fold(&round, res, now, u16::from_le_bytes(e), |id| prs.get(&id));
-        // R5-1, F1: the flag is per login: raised or cleared, it changes the flags of every
+        // R5-1, F1: the CI flags are per login: raised or cleared, it changes the flags of every
         // live item of the login, not only those in this round.
-        if self.ci.login_auth(&round.login) != was {
+        if raised(&self.ci) != was {
             for id in self.ci.live_of(&round.login) {
                 self.reflag(id, now);
             }
@@ -3563,8 +3566,12 @@ impl Core {
             }
             Ok(Outcome::Refused(m)) => return self.refuse_merge(id, head, &m),
             Ok(Outcome::HeadMoved) => return self.refuse_merge(id, head, "head moved"),
-            Ok(Outcome::Bad) | Err(Fail::BadOutput) => {
+            Ok(Outcome::Bad) => {
                 return self.refuse_merge(id, head, "unexpected answer from GitHub");
+            }
+            // Also a failed token read, before GitHub was asked.
+            Err(Fail::BadOutput) => {
+                return self.refuse_merge(id, head, "gh failed without a usable answer");
             }
             Err(Fail::Auth) => {
                 return self.refuse_merge(id, head, "gh could not read a token for the login");
@@ -3631,10 +3638,14 @@ impl Core {
         self.merges.clear();
     }
 
-    /// `repo sync` (PF26): every PR/CI poll of slot `ix` is due now; how many.
-    pub fn ci_read_now(&mut self, ix: SlotIx) -> u32 {
+    /// `repo sync` (PF26): every PR/CI poll of slot `ix` is due now; how many, and the wait when
+    /// some do not start now.
+    pub fn ci_read_now(&mut self, ix: SlotIx) -> (u32, Option<CiWait>) {
         let now = self.cfg.clock.now();
-        self.ci.poke(now, |_, t| t.slot == ix)
+        match self.ci.poke(now, |_, t| t.slot == ix) {
+            0 => (0, None),
+            n => (n, self.ci.late(ix, now)),
+        }
     }
 
     /// Recorder status of slot `ix`; `None` when it has no eligible item (R5.2).

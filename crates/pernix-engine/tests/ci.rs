@@ -1116,6 +1116,11 @@ fn head_moved_auth_gh_missing_refuse() {
         ),
         ("g", Err(Fail::GhMissing), "gh not found"),
         (
+            "o",
+            Err(Fail::BadOutput),
+            "gh failed without a usable answer",
+        ),
+        (
             "b",
             Ok(b"not json".to_vec()),
             "unexpected answer from GitHub",
@@ -1272,7 +1277,7 @@ fn repo_sync_reads_ci_now() {
     let w = World::new();
     let (mut core, _) = w.pr(Some("github.com/o/r"));
     assert!(core.ci_due() > Some(w.now()));
-    assert_eq!(core.ci_read_now(0), 1);
+    assert_eq!(core.ci_read_now(0), (1, None));
     assert_eq!(core.ci_due(), Some(w.now()));
 }
 
@@ -1366,27 +1371,29 @@ fn stale_verdict_no_merge() {
     assert!(core.merge_job(w.now()).is_none(), "verdict on H1, head H2");
 }
 
-/// R5-1: one auth failure retries on the short ladder (~1 min), not 30 min; `repo sync` reads
-/// now even while the login backs off.
+/// R5-1: one auth failure or killed token read retries on the short ladder (~1 min), not 30 min;
+/// `repo sync` reads now even while the login backs off.
 #[test]
 fn auth_failure_retries_soon_and_sync_overrides_backoff() {
-    let w = World::new();
-    let (mut core, _) = w.pr(Some("github.com/o/r"));
-    let now = w.poll(&mut core, Err(Fail::Auth));
-    let wait = core.ci_due().unwrap().0 - now.0;
-    assert!(
-        (54 * SEC..=66 * SEC).contains(&wait),
-        "first retry ~1 min: {wait}"
-    );
-    w.poll(&mut core, Err(Fail::Auth));
-    let t = w.advance(SEC);
-    assert!(core.ci_due() > Some(t), "backing off");
-    assert_eq!(core.ci_read_now(0), 1);
-    assert!(
-        core.ci_due() <= Some(t),
-        "repo sync reads now despite the backoff"
-    );
-    assert!(core.ci_job(t).is_some());
+    for fail in [Fail::Auth, Fail::TokenStall] {
+        let w = World::new();
+        let (mut core, _) = w.pr(Some("github.com/o/r"));
+        let now = w.poll(&mut core, Err(fail));
+        let wait = core.ci_due().unwrap().0 - now.0;
+        assert!(
+            (54 * SEC..=66 * SEC).contains(&wait),
+            "{fail:?}: first retry ~1 min: {wait}"
+        );
+        w.poll(&mut core, Err(fail));
+        let t = w.advance(SEC);
+        assert!(core.ci_due() > Some(t), "{fail:?}: backing off");
+        assert_eq!(core.ci_read_now(0), (1, None), "{fail:?}");
+        assert!(
+            core.ci_due() <= Some(t),
+            "{fail:?}: repo sync reads now despite the backoff"
+        );
+        assert!(core.ci_job(t).is_some());
+    }
 }
 
 /// R5-1: auth failing on three rounds in a row raises Attention `ci-auth` from the first
@@ -1404,12 +1411,39 @@ fn persistent_auth_failure_flags_until_good_read() {
     };
     let first = w.poll(&mut core, Err(Fail::Auth));
     w.poll(&mut core, Err(Fail::TokenStall));
-    assert_eq!(flag(&core), None, "two failures: transient");
+    w.poll(&mut core, Err(Fail::Auth));
+    assert_eq!(flag(&core), None, "two sign-in failures: transient");
     w.poll(&mut core, Err(Fail::Auth));
     let f = flag(&core).expect("ci-auth flag");
     assert_eq!((f.kind, f.raised_at), (FlagKind::Attention, first));
     w.poll(&mut core, Ok(body(HEAD, &[PASS])));
     assert_eq!(flag(&core), None, "a good read clears it");
+}
+
+/// O3: three killed token reads in a row raise the flag too, from the first one, without the
+/// sign-in advice. It clears once `gh` answers the token read, also when GitHub then fails.
+#[test]
+fn repeated_stalls_flag_until_gh_answers() {
+    for answer in [Ok(body(HEAD, &[PASS])), Err(Fail::Offline)] {
+        let w = World::new();
+        let (mut core, id) = w.pr(Some("github.com/o/r"));
+        let flag = |core: &Core| {
+            core.derived(id)
+                .unwrap()
+                .flags
+                .iter()
+                .find(|f| f.reason == FlagReason::CiStalled)
+        };
+        let first = w.poll(&mut core, Err(Fail::TokenStall));
+        w.poll(&mut core, Err(Fail::TokenStall));
+        assert_eq!(flag(&core), None, "two stalls: a busy machine");
+        w.poll(&mut core, Err(Fail::TokenStall));
+        let f = flag(&core).expect("flag after three stalls");
+        assert_eq!((f.kind, f.raised_at), (FlagKind::Attention, first));
+        assert!(!core.ci_status(0).unwrap().sign_in, "no sign-in advice");
+        w.poll(&mut core, answer);
+        assert_eq!(flag(&core), None, "gh answered");
+    }
 }
 
 /// F1: the ci-auth flag is per login: an item of the login not in the failing rounds (B, slow
@@ -1555,12 +1589,9 @@ fn poll_each(
     read
 }
 
-/// R6-4: a daemon merge into the base re-reads the repo's other open PRs a minute later (GitHub
-/// has recomputed mergeability by then), so `CONFLICTING` raises `pr.conflict` without a `repo sync`.
-#[test]
-fn merge_rereads_other_open_prs() {
-    let w = World::new();
-    let (mut core, a) = ready(&w, Some("github.com/o/r"), true);
+/// `a` ready to merge and another open PR `b`, both read once: the next read is far off.
+fn merge_beside_open_pr(w: &World) -> (Core, ItemId, ItemId) {
+    let (mut core, a) = ready(w, Some("github.com/o/r"), true);
     let b = create(&mut core, "c2");
     let mut steps = to_pr();
     steps[3] = human(
@@ -1577,9 +1608,18 @@ fn merge_rereads_other_open_prs() {
     // Both PRs read once: mergeable, next read in the slow cadence.
     let mut read = Vec::new();
     while read.len() < 2 {
-        read.extend(poll_each(&w, &mut core, |_| "MERGEABLE"));
+        read.extend(poll_each(w, &mut core, |_| "MERGEABLE"));
     }
     assert!(core.ci_due().unwrap().0 - w.now().0 >= 5 * MIN);
+    (core, a, b)
+}
+
+/// R6-4: a daemon merge into the base re-reads the repo's other open PRs a minute later (GitHub
+/// has recomputed mergeability by then), so `CONFLICTING` raises `pr.conflict` without a `repo sync`.
+#[test]
+fn merge_rereads_other_open_prs() {
+    let w = World::new();
+    let (mut core, a, b) = merge_beside_open_pr(&w);
     request(&mut core, a, "m3");
     let ok = Ok(pr_round("OPEN", HEAD));
     assert!(run_merge(&w, &mut core, vec![ok, Ok(merged_round(MERGE))]));
@@ -1602,4 +1642,24 @@ fn merge_rereads_other_open_prs() {
             .iter()
             .any(|f| f.reason == FlagReason::PrConflict)
     );
+}
+
+/// F1: a sync within the minute after a merge reads at once; the read a minute after the merge
+/// still comes, since the first may see GitHub's cached `MERGEABLE`.
+#[test]
+fn sync_after_merge_reads_now_and_again_a_minute_after_it() {
+    let w = World::new();
+    let (mut core, a, b) = merge_beside_open_pr(&w);
+    request(&mut core, a, "m3");
+    let merged = w.now();
+    let ok = Ok(pr_round("OPEN", HEAD));
+    assert!(run_merge(&w, &mut core, vec![ok, Ok(merged_round(MERGE))]));
+    let synced = w.advance(5 * SEC);
+    assert_eq!(core.ci_read_now(0), (1, None), "the sync reads at once");
+    assert_eq!(core.ci_due(), Some(synced));
+    assert_eq!(poll_each(&w, &mut core, |_| "MERGEABLE"), [b]);
+    assert!(!load(&core, b).pr.unwrap().conflict);
+    assert_eq!(core.ci_due(), Some(Millis(merged.0 + MIN)), "read again");
+    assert_eq!(poll_each(&w, &mut core, |_| "CONFLICTING"), [b]);
+    assert!(load(&core, b).pr.unwrap().conflict);
 }

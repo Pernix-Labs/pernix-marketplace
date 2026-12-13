@@ -139,6 +139,8 @@ export function flagReasonText(r: FlagReason, ctx: Ctx = {}): string {
       return `${deciders(ctx)} can accept the Spike report.${own ? " Accept report is under Details on the Overview tab." : ""}`;
     case "ci-auth":
       return "GitHub sign-in fails, so CI results are not read.";
+    case "ci-stalled":
+      return "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.";
     case "dag-cap": {
       const c = escalated(ctx).map((d) => d.coord);
       if (c.length === 0) return "A DAG task hit its rework cap.";

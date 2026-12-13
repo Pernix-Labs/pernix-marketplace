@@ -58,6 +58,8 @@ pub enum FlagReason {
     SpikeReview,
     /// `attention` while `gh` auth keeps failing for the login that reads this item's PR (R5-1).
     CiAuth,
+    /// `attention` while `gh` keeps not answering the token read for that login. `CiAuth` wins.
+    CiStalled,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -108,6 +110,8 @@ pub struct Observations {
     pub seal: Option<(SealCheck, Millis)>,
     /// First of the consecutive CI auth failures, once they persist (R5-1).
     pub ci_auth: Option<Millis>,
+    /// First of the stalled CI token reads in a row, once they repeat.
+    pub ci_stalled: Option<Millis>,
 }
 
 /// Assignee terminal state.

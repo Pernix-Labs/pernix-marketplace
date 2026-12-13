@@ -80,6 +80,7 @@ describe("ciText", () => {
       offline: "GitHub not reachable",
       "rate-limited": "paused by GitHub until 14:55",
       "auth-failed": "can't sign in",
+      "gh-stalled": "GitHub CLI did not answer",
       "gh-missing": "GitHub CLI missing",
       "no-access": "some PRs not visible",
       "bad-output": "unreadable answer from GitHub",
@@ -305,6 +306,8 @@ test("ciBanners: one per command for auth-failed / gh-missing, repos listed (CL2
     "brew install gh",
   ]);
   expect(ciBanners(systemHealthy.repos)).toEqual([]);
+  // One sign-in failure carries no command: nothing for the human to do yet.
+  expect(ciBanners([{ ...other, ci: ciView("auth-failed") }])).toEqual([]);
 });
 
 test("limitValue: 1..=99 whole numbers only (R7.2, CL17)", () => {

@@ -160,7 +160,7 @@ describe("flags -> header actions", () => {
       restore: false,
       threads: [],
       blocked: false,
-      signIn: false,
+      openSystem: false,
     });
     const s = html(all);
     expect(s).toContain(`href="/items/${ID}/docs?doc=design"`);
@@ -883,6 +883,11 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     "ci-auth": {
       kind: "attention",
       text: "GitHub sign-in fails, so CI results are not read.",
+      action: "Open System",
+    },
+    "ci-stalled": {
+      kind: "attention",
+      text: "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.",
       action: "Open System",
     },
   };

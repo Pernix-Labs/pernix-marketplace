@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use pernix_model::wire::CiRecState;
+use pernix_model::wire::{CiRecState, CiWait};
 use pernix_model::{Ci, CommandKind, GitSha, ItemId, Millis, PrState};
 
 use super::github_slug;
@@ -22,9 +22,13 @@ const FIND: i64 = 2 * MIN;
 const NO_ACCESS: i64 = 30 * MIN;
 const LADDER: [i64; 6] = [MIN, 2 * MIN, 4 * MIN, 8 * MIN, 16 * MIN, 30 * MIN];
 const AUTH_WAIT: i64 = 30 * MIN;
-/// Auth failures in a row that make it persistent: an attention flag (R5-1).
+/// Auth failures that make it persistent: an attention flag and the sign-in advice (R5-1).
 const AUTH_PERSIST: u8 = 3;
-const STALL_BASE: i64 = 30 * MIN;
+/// Stalled token reads in a row that raise the `ci-stalled` flag.
+const STALL_PERSIST: u8 = 3;
+/// Doubles per stalled token read: a busy machine is read again soon, while a locked keychain
+/// still gets few unlock dialogs (RK1).
+const STALL_BASE: i64 = MIN;
 /// Least time between two forced reads (`poke`) of one login (F5).
 const FORCE_GAP: i64 = 30 * SEC;
 const STALL_CAP: i64 = 360 * MIN;
@@ -66,6 +70,10 @@ struct Poll {
     no_access: bool,
     /// Last observed "any check running"; `None` = not observed since note.
     running: Option<bool>,
+    /// Read forced while a round of the login ran: still owed when that round folds.
+    forced: Option<Millis>,
+    /// Read owed a minute after a merge moved the base: a round that starts earlier leaves it.
+    recheck: Option<Millis>,
 }
 
 impl Poll {
@@ -83,9 +91,12 @@ struct LoginState {
     wait_until: Option<Millis>,
     last_ok: Option<Millis>,
     slow_until: Option<Millis>,
-    /// Consecutive `Auth`/`TokenStall` rounds and when the first failed (R5-1).
+    /// `Auth` rounds since the last good read and when the first failed (R5-1).
     auth_fails: u8,
     auth_since: Option<Millis>,
+    /// `TokenStall` rounds in a row and when the first failed; any answer of `gh` ends the run.
+    stall_run: u8,
+    stall_since: Option<Millis>,
     /// Earliest next forced read (F5).
     force_at: Option<Millis>,
 }
@@ -105,6 +116,8 @@ pub struct CiStatus {
     pub last_ok: Option<Millis>,
     pub next: Option<Millis>,
     pub until: Option<Millis>,
+    /// A login fails to sign in persistently: the human has to sign in.
+    pub sign_in: bool,
 }
 
 #[derive(Default)]
@@ -112,7 +125,8 @@ pub struct Recorder {
     polls: HashMap<ItemId, Poll>,
     logins: Vec<LoginState>,
     next: Option<Millis>,
-    flight: bool,
+    /// Login of the round in flight.
+    flight: Option<Box<str>>,
     /// The CI lane is gone: nothing is planned again (see `off`).
     off: bool,
 }
@@ -126,6 +140,14 @@ fn effective(logins: &[LoginState], p: &Poll) -> Millis {
     login(logins, &p.t.login)
         .and_then(|l| l.wait_until)
         .map_or(p.due, |w| w.max(p.due))
+}
+
+/// Makes `p` due at `t` and lifts its login's wait, except a rate limit GitHub set.
+fn force(p: &mut Poll, l: &mut LoginState, t: Millis) {
+    p.due = p.due.min(t);
+    if !matches!(l.fail, Some(Fail::RateLimited { .. })) {
+        l.wait_until = l.wait_until.map(|w| w.min(t));
+    }
 }
 
 impl Recorder {
@@ -150,6 +172,8 @@ impl Recorder {
                         slow_until: None,
                         auth_fails: 0,
                         auth_since: None,
+                        stall_run: 0,
+                        stall_since: None,
                         force_at: None,
                     });
                 }
@@ -172,6 +196,8 @@ impl Recorder {
                             mismatch: false,
                             no_access: false,
                             running: None,
+                            forced: None,
+                            recheck: None,
                         };
                         self.polls.insert(id, poll);
                     }
@@ -183,8 +209,8 @@ impl Recorder {
 
     /// Live polls `pick` selects are due now: an on-demand read (`repo sync`, PF26; an approval
     /// refused for CI not green, R2-12), also while their login backs off (R5-1), except for a
-    /// rate limit GitHub set or a token stall (a locked keychain dialog, RK1). Forced reads of one
-    /// login are `FORCE_GAP` apart (F5). Returns how many.
+    /// rate limit GitHub set. Forced reads of one login are `FORCE_GAP` apart (F5). A poke during
+    /// a round of the login reads again after it: that round began earlier. Returns how many.
     pub fn poke(&mut self, now: Millis, pick: impl Fn(ItemId, &Target) -> bool) -> u32 {
         let mut n = 0;
         let mut forced: Vec<(Box<str>, Millis)> = Vec::new();
@@ -200,11 +226,12 @@ impl Recorder {
             let slot = l.force_at.map(|f| at(f, -FORCE_GAP)).filter(|s| *s > now);
             let t = slot.unwrap_or_else(|| l.force_at.map_or(now, |f| f.max(now)));
             let before = l.wait_until.map_or(p.due, |w| w.max(p.due));
-            p.due = p.due.min(t);
-            if !matches!(l.fail, Some(Fail::RateLimited { .. } | Fail::TokenStall)) {
-                l.wait_until = l.wait_until.map(|w| w.min(t));
+            force(p, l, t);
+            let flying = self.flight.as_ref() == Some(&l.login);
+            if flying {
+                p.forced = Some(p.forced.map_or(t, |f| f.min(t)));
             }
-            let moved = l.wait_until.map_or(p.due, |w| w.max(p.due)) < before;
+            let moved = flying || l.wait_until.map_or(p.due, |w| w.max(p.due)) < before;
             // Only a poke that moves a read earlier reserves the next gap (F10).
             if moved && slot.is_none() && !forced.iter().any(|(who, _)| *who == l.login) {
                 forced.push((l.login.clone(), t));
@@ -219,6 +246,45 @@ impl Recorder {
             self.plan();
         }
         n
+    }
+
+    /// Reads the live polls `pick` selects at `t`, a minute after a merge (R6-4), also while their
+    /// login backs off. No forced read: a `poke` before `t` neither waits for it nor replaces it.
+    pub fn recheck(&mut self, t: Millis, pick: impl Fn(ItemId, &Target) -> bool) {
+        for (id, p) in &mut self.polls {
+            if p.live()
+                && pick(*id, &p.t)
+                && let Some(l) = self.logins.iter_mut().find(|l| l.login == p.t.login)
+            {
+                p.recheck = Some(t);
+                force(p, l, t);
+            }
+        }
+        self.plan();
+    }
+
+    /// After a `poke` of `slot`: set when some of its reads do not start by `now`.
+    pub fn late(&self, slot: SlotIx, now: Millis) -> Option<CiWait> {
+        if self.off {
+            return Some(CiWait {
+                rate_limited: false,
+                next: None,
+            });
+        }
+        let (next, p) = self
+            .polls
+            .values()
+            .filter(|p| p.t.slot == slot && p.live())
+            .map(|p| (p.forced.unwrap_or_else(|| effective(&self.logins, p)), p))
+            .max_by_key(|(t, _)| *t)
+            .filter(|(t, _)| *t > now)?;
+        let limited = |l: &LoginState| {
+            matches!(l.fail, Some(Fail::RateLimited { .. })) && l.wait_until > Some(now)
+        };
+        Some(CiWait {
+            rate_limited: login(&self.logins, &p.t.login).is_some_and(limited),
+            next: Some(next),
+        })
     }
 
     /// Roots changed: a remote may now be GitHub.
@@ -240,7 +306,7 @@ impl Recorder {
 
     fn plan(&mut self) {
         let logins = &self.logins;
-        self.next = if self.flight || self.off {
+        self.next = if self.flight.is_some() || self.off {
             None
         } else {
             self.polls
@@ -258,7 +324,7 @@ impl Recorder {
         now: Millis,
         remote: impl Fn(SlotIx) -> Option<&'r str>,
     ) -> Option<Round> {
-        if self.flight || self.off {
+        if self.flight.is_some() || self.off {
             return None;
         }
         loop {
@@ -315,7 +381,10 @@ impl Recorder {
                         l.force_at = Some(at(now, FORCE_GAP));
                     }
                 }
-                self.flight = true;
+                for p in self.polls.values_mut().filter(|p| p.t.login == who) {
+                    p.recheck = p.recheck.filter(|t| *t > now);
+                }
+                self.flight = Some(who.clone());
                 self.next = None;
                 return Some(Round { login: who, asks });
             }
@@ -332,7 +401,7 @@ impl Recorder {
         entropy: u16,
         pr_of: impl Fn(ItemId) -> Option<&'p PrState>,
     ) -> Vec<(ItemId, Decision)> {
-        self.flight = false;
+        self.flight = None;
         let out = match res.and_then(|b| parse(b, round.asks.len())) {
             Err(Fail::Cancelled) => Vec::new(),
             Err(f) => {
@@ -348,6 +417,8 @@ impl Recorder {
                     l.wait_until = None;
                     l.auth_fails = 0;
                     l.auth_since = None;
+                    l.stall_run = 0;
+                    l.stall_since = None;
                     l.last_ok = Some(now);
                     if let Some(r) = parsed.rate {
                         l.slow_until = r.reset_at.filter(|_| r.remaining * 10 < r.limit);
@@ -460,6 +531,14 @@ impl Recorder {
                 out
             }
         };
+        for p in self.polls.values_mut() {
+            if let Some(t) = p.forced.take()
+                && let Some(l) = self.logins.iter_mut().find(|l| l.login == p.t.login)
+            {
+                force(p, l, t);
+            }
+            p.due = p.recheck.map_or(p.due, |t| t.min(p.due));
+        }
         self.plan();
         out
     }
@@ -482,7 +561,7 @@ impl Recorder {
             Fail::Auth => rung,
             Fail::TokenStall => {
                 l.stalls = l.stalls.saturating_add(1);
-                (STALL_BASE << u32::from(l.stalls - 1).min(4)).min(STALL_CAP)
+                (STALL_BASE << u32::from(l.stalls - 1).min(9)).min(STALL_CAP)
             }
             // A reset at or before our clock (clock skew) must not re-poll at once (D7).
             Fail::RateLimited { until: Some(u) } => (u.0 - now.0).max(rung).min(RATE_CAP),
@@ -492,11 +571,25 @@ impl Recorder {
             | Fail::Cancelled => rung,
         };
         // F4: only a good read resets the count (in `fold`), not an Offline round between.
-        if matches!(f, Fail::Auth | Fail::TokenStall) {
+        if f == Fail::Auth {
             l.auth_since = l.auth_since.or(Some(now));
             l.auth_fails = l.auth_fails.saturating_add(1);
         }
-        l.streak = l.streak.saturating_add(1);
+        match f {
+            Fail::TokenStall => {
+                l.stall_since = l.stall_since.or(Some(now));
+                l.stall_run = l.stall_run.saturating_add(1);
+            }
+            Fail::GhMissing | Fail::Cancelled => {}
+            _ => {
+                l.stall_run = 0;
+                l.stall_since = None;
+            }
+        }
+        // Stalls have their own ladder: they do not lengthen the wait of another failure.
+        if f != Fail::TokenStall {
+            l.streak = l.streak.saturating_add(1);
+        }
         l.fail = Some(f);
         l.wait_until = Some(at(now, wait));
     }
@@ -505,6 +598,19 @@ impl Recorder {
     pub fn auth_since(&self, id: ItemId) -> Option<Millis> {
         let p = self.polls.get(&id).filter(|p| p.live())?;
         self.login_auth(&p.t.login)
+    }
+
+    /// First of the repeated stalled token reads of the login polling `id`.
+    pub fn stalled_since(&self, id: ItemId) -> Option<Millis> {
+        let p = self.polls.get(&id).filter(|p| p.live())?;
+        self.login_stalled(&p.t.login)
+    }
+
+    /// First of the repeated stalled token reads of `who`.
+    pub fn login_stalled(&self, who: &str) -> Option<Millis> {
+        login(&self.logins, who)
+            .filter(|l| l.stall_run >= STALL_PERSIST)
+            .and_then(|l| l.stall_since)
     }
 
     /// First failure of a persistent auth failure of `who`.
@@ -538,6 +644,7 @@ impl Recorder {
             last_ok: None,
             next: None,
             until: None,
+            sign_in: false,
         };
         for p in self.polls.values().filter(|p| p.t.slot == slot && p.live()) {
             s.items += 1;
@@ -549,7 +656,11 @@ impl Recorder {
             let state = match l.and_then(|l| l.fail) {
                 _ if self.off => CiRecState::BadOutput,
                 Some(Fail::GhMissing) => CiRecState::GhMissing,
-                Some(Fail::Auth | Fail::TokenStall) => CiRecState::AuthFailed,
+                Some(Fail::Auth) => {
+                    s.sign_in |= self.login_auth(&p.t.login).is_some();
+                    CiRecState::AuthFailed
+                }
+                Some(Fail::TokenStall) => CiRecState::GhStalled,
                 Some(Fail::Offline) => CiRecState::Offline,
                 Some(Fail::RateLimited { .. }) => CiRecState::RateLimited,
                 Some(Fail::BadOutput) => CiRecState::BadOutput,
@@ -808,15 +919,148 @@ mod tests {
         assert_eq!(s.state, CiRecState::GhMissing);
     }
 
-    /// F2: sync never clears a token stall (locked keychain dialog, RK1).
+    /// O1: a first sign-in failure waits as one, however many stalls came before.
     #[test]
-    fn poke_keeps_token_stall_wait() {
+    fn stalls_do_not_lengthen_the_first_auth_wait() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let mut now = at(T0, FIRST);
+        for _ in 0..5 {
+            cycle(&mut r, now, Err(Fail::TokenStall), MID);
+            now = r.due().unwrap();
+        }
+        for m in [1, 2] {
+            cycle(&mut r, now, Err(Fail::Auth), MID);
+            assert_eq!(r.due(), Some(at(now, m * MIN)), "{m} min");
+            now = at(now, m * MIN);
+        }
+    }
+
+    /// F1: a merge read ahead holds no sync back, also while the login stalls; a read before it
+    /// leaves it owed, and its failure still waits.
+    #[test]
+    fn recheck_neither_delays_nor_is_replaced_by_a_sync() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let t0 = at(T0, FIRST);
+        cycle(&mut r, t0, Err(Fail::TokenStall), MID);
+        r.recheck(at(t0, MIN), |_, _| true);
+        let synced = at(t0, SEC);
+        r.poke(synced, |_, _| true);
+        assert_eq!((r.due(), r.late(0, synced)), (Some(synced), None));
+        let ok = body(&[&[PASS]], None);
+        cycle(&mut r, synced, Ok(&ok), MID);
+        assert_eq!(r.due(), Some(at(t0, MIN)), "still owed");
+        cycle(&mut r, at(t0, MIN), Ok(&ok), MID);
+        assert_eq!(r.due(), Some(at(t0, MIN + SLOW)), "once");
+
+        r.recheck(at(t0, 3 * MIN), |_, _| true);
+        let synced = at(t0, 2 * MIN);
+        r.poke(synced, |_, _| true);
+        cycle(
+            &mut r,
+            synced,
+            Err(Fail::RateLimited {
+                until: Some(at(t0, 9 * MIN)),
+            }),
+            MID,
+        );
+        assert_eq!(r.due(), Some(at(t0, 9 * MIN)), "a backoff holds it");
+    }
+
+    /// A sync lifts the wait after a killed token read.
+    #[test]
+    fn poke_lifts_token_stall_wait() {
         let mut r = Recorder::default();
         r.note(id(1), Some(target("alpha")), T0, 0);
         let now = at(T0, FIRST);
         cycle(&mut r, now, Err(Fail::TokenStall), MID);
+        assert_eq!(r.due(), Some(at(now, MIN)), "one killed read: soon");
         assert_eq!(r.poke(now, |_, _| true), 1);
-        assert_eq!(r.due(), Some(at(now, 30 * MIN)), "stall wait kept");
+        assert_eq!(r.due(), Some(now), "a stall wait is lifted");
+        assert_eq!(r.late(0, now), None);
+    }
+
+    /// A sync while a round runs reads again after it, also when that round fails.
+    #[test]
+    fn poke_during_a_round_reads_after_it() {
+        let ok = body(&[&[PASS]], None);
+        for res in [Ok(&ok[..]), Err(Fail::TokenStall), Err(Fail::Auth)] {
+            let mut r = Recorder::default();
+            r.note(id(1), Some(target("alpha")), T0, 0);
+            let t0 = at(T0, FIRST);
+            let round = r.round(t0, gh).expect("a round is due");
+            let synced = at(t0, 5 * SEC);
+            assert_eq!(r.poke(synced, |_, _| true), 1);
+            assert_eq!(r.late(0, synced), None, "read as soon as the round ends");
+            let end = at(t0, 10 * SEC);
+            let st = pending();
+            r.fold(&round, res, end, MID, |_| Some(&st));
+            assert!(r.due() <= Some(end), "{res:?}");
+            cycle(&mut r, end, Ok(&ok), MID);
+            assert_eq!(r.due(), Some(at(end, SLOW)), "once");
+        }
+    }
+
+    /// A sync says when its reads start later: the gap, a rate limit, a stopped recorder.
+    #[test]
+    fn late_reads_are_reported() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let now = at(T0, FIRST);
+        cycle(&mut r, now, Ok(&body(&[&[PASS]], None)), MID);
+        r.poke(now, |_, _| true);
+        assert_eq!(r.late(0, now), None);
+        let until = at(now, 20 * MIN);
+        let limit = Fail::RateLimited { until: Some(until) };
+        cycle(&mut r, now, Ok(&body(&[&[PASS]], None)), MID);
+        let soon = at(now, SEC);
+        r.poke(soon, |_, _| true);
+        let wait = |rate_limited, next| Some(CiWait { rate_limited, next });
+        let gap = at(now, FORCE_GAP);
+        assert_eq!(r.late(0, soon), wait(false, Some(gap)));
+        assert_eq!(r.late(1, soon), None, "no poll in that slot");
+        cycle(&mut r, gap, Err(limit), MID);
+        r.poke(gap, |_, _| true);
+        assert_eq!(r.late(0, gap), wait(true, Some(until)));
+        r.off();
+        assert_eq!(r.late(0, gap), wait(false, None));
+    }
+
+    /// The sign-in advice needs sign-in failures in a row; killed reads never give it.
+    #[test]
+    fn sign_in_advised_only_after_persistent_auth_failure() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let mut now = at(T0, FIRST);
+        let mut seen = Vec::new();
+        for f in [
+            Fail::TokenStall,
+            Fail::TokenStall,
+            Fail::TokenStall,
+            Fail::Auth,
+            Fail::Auth,
+            Fail::Auth,
+            Fail::TokenStall,
+        ] {
+            cycle(&mut r, now, Err(f), MID);
+            now = r.due().unwrap();
+            let s = r.status(0).unwrap();
+            seen.push((s.state, s.sign_in));
+        }
+        use CiRecState::{AuthFailed, GhStalled};
+        assert_eq!(
+            seen,
+            [
+                (GhStalled, false),
+                (GhStalled, false),
+                (GhStalled, false),
+                (AuthFailed, false),
+                (AuthFailed, false),
+                (AuthFailed, true),
+                (GhStalled, false),
+            ]
+        );
     }
 
     /// F5: forced reads of one login are at least `FORCE_GAP` apart.
@@ -998,30 +1242,34 @@ mod tests {
             *now = Millis(now.0 + w);
             w / MIN
         };
-        let waits: Vec<_> = (0..7)
+        let waits: Vec<_> = (0..11)
             .map(|_| stall(&mut r, &mut now, Fail::TokenStall))
             .collect();
-        assert_eq!(waits, [30, 60, 120, 240, 360, 360, 360]);
-        assert_eq!(r.status(0).unwrap().state, CiRecState::AuthFailed);
+        assert_eq!(waits, [1, 2, 4, 8, 16, 32, 64, 128, 256, 360, 360]);
+        assert_eq!(r.status(0).unwrap().state, CiRecState::GhStalled);
 
         // Auth / GhMissing rounds read no token: the streak continues.
         let mut r = Recorder::default();
         r.note(id(1), Some(target("alpha")), T0, 0);
         let mut now = at(T0, FIRST);
-        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 30);
-        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 60);
-        assert_eq!(stall(&mut r, &mut now, Fail::Auth), 4, "ladder rung 3");
-        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 120);
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 1);
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 2);
+        assert_eq!(
+            stall(&mut r, &mut now, Fail::Auth),
+            1,
+            "stalls do not count"
+        );
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 4);
         assert_eq!(stall(&mut r, &mut now, Fail::GhMissing), 30);
-        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 240);
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 8);
         // A stage-2 failure means the token was read: reset.
         stall(&mut r, &mut now, Fail::Offline);
-        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 30);
-        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 60);
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 1);
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 2);
         // Success too.
         cycle(&mut r, now, Ok(&body(&[&[PASS]], None)), MID);
         now = at(now, SLOW);
-        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 30);
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 1);
     }
 
     #[test]

@@ -106,6 +106,8 @@ const ciWord = (ci: CiStatusView): string => {
       return ci.until === null ? "paused by GitHub" : `paused by GitHub until ${hhmm(ci.until)}`;
     case "auth-failed":
       return "can't sign in";
+    case "gh-stalled":
+      return "GitHub CLI did not answer";
     case "gh-missing":
       return "GitHub CLI missing";
     case "no-access":
@@ -341,8 +343,7 @@ export function repoCells(r: RepoRow, s: SystemStatus, now: number): RepoCells {
 export function ciBanners(repos: RepoRow[]): { title: string; command: string | null }[] {
   const by = new Map<string | null, string[]>();
   for (const r of repos)
-    if (r.ci?.state === "auth-failed" || r.ci?.state === "gh-missing")
-      by.set(r.ci.command, [...(by.get(r.ci.command) ?? []), r.name]);
+    if (r.ci?.command) by.set(r.ci.command, [...(by.get(r.ci.command) ?? []), r.name]);
   return [...by].map(([command, names]) => ({
     title: `CI checks can't be read for ${names.join(", ")}`,
     command,

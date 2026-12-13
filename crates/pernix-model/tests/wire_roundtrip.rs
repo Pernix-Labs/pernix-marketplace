@@ -1454,6 +1454,7 @@ fn ci_status_wire_additive() {
         (CiRecState::Polling, "polling"),
         (CiRecState::Offline, "offline"),
         (CiRecState::AuthFailed, "auth-failed"),
+        (CiRecState::GhStalled, "gh-stalled"),
         (CiRecState::GhMissing, "gh-missing"),
         (CiRecState::RateLimited, "rate-limited"),
         (CiRecState::NoAccess, "no-access"),
@@ -2491,6 +2492,7 @@ fn types_spike_qa_wire() {
     assert_eq!(serde_json::to_value(Field::NeedsQa).unwrap(), "needs-qa");
     roundtrip!(FlagReason, FlagReason::SpikeReview);
     roundtrip!(FlagReason, FlagReason::CiAuth);
+    roundtrip!(FlagReason, FlagReason::CiStalled);
     for (p, f) in [
         (Pre::QaDeclared, PreFailure::QaUndeclared),
         (Pre::SpikeReport, PreFailure::SpikeReportMissing),

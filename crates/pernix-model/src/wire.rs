@@ -446,7 +446,7 @@ pub struct PushPolicy<'a> {
 }
 
 /// `POST /api/repos/sync` response (202): the fetch is queued and `ciReads` PR/CI reads of the
-/// repo's open PRs are due now (PF26).
+/// repo's open PRs are due now (PF26), or later when `ciWait` is set.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -454,6 +454,19 @@ pub struct PushPolicy<'a> {
 pub struct RepoSynced<'a> {
     pub synced: &'a str,
     pub ci_reads: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub ci_wait: Option<CiWait>,
+}
+
+/// Why a sync does not start every PR/CI read at once: a GitHub rate limit, else a forced read
+/// less than 30 s ago. `next` is when the last one starts; `null`: the recorder has stopped.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CiWait {
+    pub rate_limited: bool,
+    pub next: Option<Millis>,
 }
 
 /// `POST /api/repos/login` response.
@@ -2120,7 +2133,7 @@ pub struct CiStatusView<'a> {
     pub next: Option<Millis>,
     // rate-limited only
     pub until: Option<Millis>,
-    // auth-failed / gh-missing only
+    // gh-missing, and auth-failed once signing in is needed
     pub command: Option<&'a str>,
 }
 
@@ -2131,6 +2144,8 @@ pub enum CiRecState {
     Polling,
     Offline,
     AuthFailed,
+    /// `gh` did not answer the token read in time, or was killed.
+    GhStalled,
     GhMissing,
     RateLimited,
     NoAccess,

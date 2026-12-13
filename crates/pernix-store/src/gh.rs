@@ -48,6 +48,8 @@ const FIXED: [(&str, &str); 8] = [
     ("GIT_TERMINAL_PROMPT", "0"),
 ];
 const STDERR_MAX: usize = 512;
+/// `gh auth token` for a login with no stored token; any other failure is no sign-in failure.
+const NO_TOKEN: &str = "no oauth token";
 /// Lower-case stderr text of connect, DNS and TLS failures.
 const OFFLINE: [&str; 7] = [
     "error connecting",
@@ -158,14 +160,17 @@ impl Gh {
             .ok_or(Fail::TokenStall)?;
         // Zeroed on drop, so an unwind out of the query spawn also clears it (R2.2).
         let tok = Buf(out.stdout);
-        let old_gh = head(&out.stderr).contains("unknown flag: --user");
+        let err = head(&out.stderr);
         let token = std::str::from_utf8(&tok.0)
             .map(str::trim)
             .ok()
             .filter(|t| out.code == Some(0) && !t.is_empty());
         match token {
-            _ if old_gh => Err(Fail::GhMissing),
-            None => Err(Fail::Auth),
+            _ if err.contains("unknown flag: --user") => Err(Fail::GhMissing),
+            None if err.contains(NO_TOKEN) => Err(Fail::Auth),
+            // Killed by a signal from outside, like a read killed at the limit.
+            None if out.code.is_none() => Err(Fail::TokenStall),
+            None => Err(Fail::BadOutput),
             Some(t) => {
                 let query = ["api", "graphql", "--hostname", "github.com", "--input", "-"];
                 self.spawn(&bin, &query, Some(t), Some(body), self.query_limit, cancel)

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 #[cfg(unix)]
 use support::Scratch;
 use support::world::*;
-use support::{CI_FIRST, Client, Daemon, GH_MARKER, GH_NO_LOGIN, ci_item, gh_ok};
+use support::{CI_FIRST, Client, Daemon, GH_NO_LOGIN, ci_item, gh_ok};
 
 const MIN: u64 = 60_000;
 const TOKEN: &str = "fake-token-1";
@@ -231,8 +231,7 @@ async fn system_status_ci_rows() {
 async fn auth_failed_status() {
     let mut d = Daemon::new("ci-auth");
     let session = d.ci_world();
-    // Support default: fake-gh fail mode, any call exits 1 (token read fails).
-    d.allow_gh();
+    d.gh(GH_NO_LOGIN);
     d.start();
     let (h, a) = (human(&d, &session), agent(&d, "a1"));
     let id = ci_item(&h, &a).await;
@@ -240,9 +239,21 @@ async fn auth_failed_status() {
     d.ci_advance(&h, CI_FIRST).await;
     until("auth-failed", async || ci_state_is(&h, "auth-failed").await).await;
     let ci = ci_row(&h).await;
-    assert_eq!(ci["command"], "gh auth login --hostname github.com", "{ci}");
+    assert!(ci["command"].is_null(), "one failure may pass: {ci}");
     assert!(ci["lastOk"].is_null(), "{ci}");
-    assert!(d.gh_dir.join(GH_MARKER).exists());
+    for _ in 0..2 {
+        let calls = d.gh_calls().len();
+        d.ci_advance(&h, MIN).await;
+        until("next failed round", async || d.gh_calls().len() > calls).await;
+        // The next advance is a sync: it waits for the round this one started.
+        until("round folded", async || {
+            ci_row(&h).await["next"].as_i64() > Some(d.clock.now().0)
+        })
+        .await;
+    }
+    let ci = ci_row(&h).await;
+    assert_eq!(ci["state"], "auth-failed", "{ci}");
+    assert_eq!(ci["command"], "gh auth login --hostname github.com", "{ci}");
     assert_eq!(item(&h, &id).await["pr"], before, "R5.6");
 }
 

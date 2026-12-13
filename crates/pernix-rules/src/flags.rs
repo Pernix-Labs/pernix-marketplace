@@ -121,6 +121,8 @@ pub fn flags<B: Board>(
     }
     if let Some(at) = obs.ci_auth {
         raise(K::Attention, R::CiAuth, at);
+    } else if let Some(at) = obs.ci_stalled {
+        raise(K::Attention, R::CiStalled, at);
     }
     if let Some(pr) = live_pr(item)
         && pr.ci == Ci::Green

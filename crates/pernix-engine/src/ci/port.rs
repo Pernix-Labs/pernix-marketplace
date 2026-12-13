@@ -21,7 +21,7 @@ pub enum Fail {
 }
 
 impl Fail {
-    /// The round's token read succeeded: only stage-2 failures (DS2, A2).
+    /// `gh` answered the token read: stage-2 failures, or an answer that is no token (DS2, A2).
     /// `Auth` counts as not read: one variant covers both stages, so a stall streak is never reset by it.
     pub fn token_ok(self) -> bool {
         matches!(

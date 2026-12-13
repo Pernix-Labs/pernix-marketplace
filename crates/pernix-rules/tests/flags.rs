@@ -387,6 +387,7 @@ fn terminal_item_yields_only_tampered() {
         last_heartbeat: None,
         seal: Some((SealCheck::Mismatch, Millis(900))),
         ci_auth: Some(Millis(850)),
+        ci_stalled: Some(Millis(840)),
     };
     let board = VecBoard::of(&[&item]);
     let got: Vec<_> = run(&item, &board, &obs).iter().collect();
@@ -577,5 +578,26 @@ fn pr_conflict_at_any_stage_with_a_linked_pr() {
             Some((FlagReason::PrConflict, item.status_since)),
             "{status:?}"
         );
+    }
+}
+
+/// `ci-stalled` is raised from its own time; `ci-auth` wins when both hold, also when it is newer.
+#[test]
+fn ci_auth_wins_over_ci_stalled() {
+    let item = fixture(ItemType::Task, Status::InProgress);
+    let board = VecBoard::of(&[&item]);
+    for (auth, want) in [
+        (None, (FlagReason::CiStalled, 100)),
+        (Some(Millis(200)), (FlagReason::CiAuth, 200)),
+    ] {
+        let obs = Observations {
+            ci_auth: auth,
+            ci_stalled: Some(Millis(100)),
+            ..quiet()
+        };
+        let f = run(&item, &board, &obs)
+            .get(FlagKind::Attention)
+            .expect("an attention flag");
+        assert_eq!((f.reason, f.raised_at.0), want);
     }
 }
