@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { RepoRow, SystemStatus } from "../src/api";
-import { advance } from "./clock";
+import { land } from "./clock";
 import { SYS_NOW, systemAll } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
@@ -46,22 +46,6 @@ async function open(page: Page, fake: Fake, s: SystemStatus) {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/system");
   await expect(row(page)).toBeVisible();
-}
-
-/** Lands `s` by one poll. The page arms its 5 s timer only when a read ends, so a clock step during a read polls nothing: step until a read is answered. */
-async function land(page: Page, fake: Fake, s: SystemStatus) {
-  fake.setSystem(s);
-  const reads = () => fake.replies("GET /api/system");
-  const before = reads();
-  await expect
-    .poll(
-      async () => {
-        await advance(page, fake, 5_000);
-        return reads();
-      },
-      { intervals: [10] },
-    )
-    .toBeGreaterThan(before);
 }
 
 test("only a repo without a login gets Log in, and it replaces the command text", async ({
@@ -242,13 +226,11 @@ test.describe("a status with the login that lands before the login's own answer"
     await expect.poll(() => sent(fake).length).toBe(1);
     await next(page, fake, IN_SYNC);
     await expect(word(page)).toHaveText("In sync");
-    const reads: (() => void)[] = [];
-    await page.route("**/api/system", async (r) => {
-      const response = await r.fetch();
-      await new Promise<void>((go) => reads.push(go));
-      await r.fulfill({ response });
-    });
-    return { release, reads };
+    // Held in the fake: with `page.route`, a read the page starts after the test body fails the test as `route.fetch: Test ended`.
+    const before = fake.requests.length;
+    const releaseReads = fake.hold("/api/system");
+    const asked = () => fake.requests.slice(before).includes("GET /api/system");
+    return { release, asked, releaseReads };
   }
 
   test("the row keeps In sync when the login worked", async ({ fake, page }) => {
@@ -264,12 +246,12 @@ test.describe("a status with the login that lands before the login's own answer"
     page,
   }) => {
     fake.onLogin(() => ({ status: 503, body: { kind: "store", detail: {}, message: "corrupt" } }));
-    const { release, reads } = await early(page, fake);
+    const { release, asked, releaseReads } = await early(page, fake);
     fake.setSystem(status(["octo"], UNREADABLE));
     release();
     await expect(dialog(page)).toHaveCount(0);
-    await expect.poll(() => reads.length).toBeGreaterThan(0);
-    for (const go of reads) go();
+    await expect.poll(asked).toBe(true);
+    releaseReads();
     await expect(word(page)).toHaveText("Can't read this repo");
     await expect(row(page).getByRole("alert")).toHaveText("Couldn't log in. Try again.");
     await expect(logIn(page)).toBeVisible();

@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import type { SystemStatus } from "../src/api";
 import type { Fake } from "./fake/server";
 
 const reads = (page: Page) =>
@@ -15,4 +16,25 @@ export async function advance(page: Page, fake: Fake, ms: number) {
     step = Math.min(10_000, left);
     await page.clock.runFor(step);
   }
+}
+
+/** Lands `s` by one poll of /api/system. The page arms its 5 s timer only when a read ends, so step the clock only while no read is open, and return only then: no read of this helper outlives it. */
+export async function land(page: Page, fake: Fake, s: SystemStatus) {
+  fake.setSystem(s);
+  const replies = () => fake.replies("GET /api/system");
+  const before = replies();
+  await expect
+    .poll(
+      async () => {
+        const open = await page.evaluate(
+          () => (window as unknown as { pxSystemOpen: number }).pxSystemOpen,
+        );
+        if (open > 0) return false;
+        if (replies() > before) return true;
+        await advance(page, fake, 5_000);
+        return false;
+      },
+      { intervals: [10] },
+    )
+    .toBe(true);
 }
