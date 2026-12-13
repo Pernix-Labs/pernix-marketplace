@@ -570,3 +570,18 @@ async fn commands_right_after_login_say_the_repo_is_opening() {
     common::expect_fetched(&d, &fakes, &push);
     expect(&d, &fakes, &[], &migrate, 0);
 }
+
+/// it_dd45ee26dc: a repo closed for another reason names it and the next step, not
+/// `unavailable: unavailable`; the exit code stays 18.
+#[test]
+fn closed_repo_names_why_and_the_next_step() {
+    let (d, fakes, _main) = unbound("cli-closed-reason");
+    let o = pernix(&d, &fakes, &["repo", "push", REPO, "off"], &[]);
+    assert_eq!(o.status.code(), Some(18));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        format!(
+            "unavailable: repo {REPO}: needs a login: run `pernix repo login {REPO} --login <login>`\n"
+        )
+    );
+}

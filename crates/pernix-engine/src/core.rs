@@ -130,7 +130,7 @@ pub enum RepoState {
     FetchNeedsCredentials { command: Box<str> },
     NeedsLogin,
     SkippedNotGit,
-    Unreadable { reason: Box<str> },
+    Unreadable { reason: Box<str>, error: StoreError },
 }
 
 /// Last successful network operations of a slot, and the last staging sweep.
@@ -189,6 +189,48 @@ impl Slot {
             remote: self.remote.clone(),
         }
     }
+
+    /// Why this slot has no open repo (see `refusal`).
+    pub fn refusal(&self) -> CoreError {
+        refusal(&self.orca_id, self.opening.is_some(), &self.state)
+    }
+}
+
+/// Why a slot has no open repo: `Pending` while its first fetch runs, else the closed reason with
+/// the next step (it_dd45ee26dc).
+fn refusal(orca_id: &str, opening: bool, state: &RepoState) -> CoreError {
+    if opening {
+        return CoreError::Pending(format!("repo {orca_id}: first fetch pending").into());
+    }
+    let why = match state {
+        RepoState::NeedsLogin => {
+            format!("needs a login: run `pernix repo login {orca_id} --login <login>`")
+        }
+        RepoState::SkippedNotGit => "is not a git checkout, so pernix does not open it".to_owned(),
+        RepoState::Unreadable { error, .. } => format!("cannot be read: {error}"),
+        _ => "is not open".to_owned(),
+    };
+    CoreError::Closed(format!("repo {orca_id}: {why}").into())
+}
+
+/// The open repo of a slot, else why it is closed.
+fn open_repo(s: &Slot) -> Result<&Repo, CoreError> {
+    s.repo.as_ref().ok_or_else(|| s.refusal())
+}
+
+/// The open repo of a slot, else why it is closed.
+fn open_repo_mut(s: &mut Slot) -> Result<&mut Repo, CoreError> {
+    let Slot {
+        repo,
+        orca_id,
+        opening,
+        state,
+        ..
+    } = s;
+    match repo.as_mut() {
+        Some(r) => Ok(r),
+        None => Err(refusal(orca_id, opening.is_some(), state)),
+    }
 }
 
 /// A slot's repo (`orca_id`, path): net folds find their slot by it, not by position.
@@ -210,6 +252,8 @@ pub enum CoreError {
     Unavailable(&'static str),
     /// Write to a repo whose first fetch is pending; preformatted reason (D5).
     Pending(Box<str>),
+    /// Use of a repo closed for another reason; preformatted reason and next step.
+    Closed(Box<str>),
     /// Unknown watch stream id (`not-found`, id `watch`).
     NoWatch,
     /// Unknown `ruling`, `context` or `project` (project-store D7, DV5): `not-found` with this id.
@@ -518,6 +562,7 @@ fn open_state(e: &StoreError) -> RepoState {
         StoreError::NotARepo { .. } | StoreError::BareRepo { .. } => RepoState::SkippedNotGit,
         e => RepoState::Unreadable {
             reason: store_code(e).into(),
+            error: e.clone(),
         },
     }
 }
@@ -857,7 +902,7 @@ impl Core {
         let ix = self.index.index(id).ok_or(CoreError::NotFound(id))?;
         let slot = self.src[usize::from(self.index.source(ix))];
         if self.repos[slot].repo.is_none() {
-            return Err(CoreError::Unavailable("repo"));
+            return Err(self.repos[slot].refusal());
         }
         Ok(slot)
     }
@@ -1182,10 +1227,7 @@ impl Core {
             self.write_applied(slot, &item, range, None, true, actor, channel, render, out);
             return Ok(());
         }
-        let repo = self.repos[slot]
-            .repo
-            .as_mut()
-            .ok_or(CoreError::Unavailable("repo"))?;
+        let repo = open_repo_mut(&mut self.repos[slot])?;
         // R2-10: a round opened after a rebase starts at the merge-base, not the old head.
         let opened = item.history.as_slice()[before..]
             .iter()
@@ -1389,7 +1431,7 @@ impl Core {
         let slot = self.repo_slot(cmd.repo.as_str())?;
         self.pending(slot)?;
         if self.repos[slot].repo.is_none() {
-            return Err(CoreError::Unavailable("repo"));
+            return Err(self.repos[slot].refusal());
         }
         let now = self.cfg.clock.now();
         let mut entropy = [0u8; ENTROPY];
@@ -1418,10 +1460,7 @@ impl Core {
             }
         }
         let item = result.map_err(CoreError::Rule)?;
-        let repo = self.repos[slot]
-            .repo
-            .as_mut()
-            .ok_or(CoreError::Unavailable("repo"))?;
+        let repo = open_repo_mut(&mut self.repos[slot])?;
         repo.create(&item, now).map_err(CoreError::Store)?;
         // The first item created releases an automatic bind's push hold (2026-12-05 ruling).
         if repo.push_held()
@@ -1429,10 +1468,7 @@ impl Core {
         {
             self.repos[slot].reports.push(e);
         }
-        let repo = self.repos[slot]
-            .repo
-            .as_ref()
-            .ok_or(CoreError::Unavailable("repo"))?;
+        let repo = open_repo(&self.repos[slot])?;
         self.index.put(repo, &item);
         self.creates.insert(key, item.id);
         self.after_write(&item, item.status, false, now);
@@ -1501,7 +1537,7 @@ impl Core {
             .ok_or_else(|| CoreError::NoRepo(req.repo.as_str().into()))?;
         self.pending(slot)?;
         if self.repos[slot].repo.is_none() {
-            return Err(CoreError::Unavailable("repo"));
+            return Err(self.repos[slot].refusal());
         }
         Ok(slot)
     }
@@ -1566,10 +1602,7 @@ impl Core {
             Some(wire::MigrateOutcome::Superseded(src)) => Some(self.migrate_id(slot, src)),
             _ => None,
         };
-        let repo = self.repos[slot]
-            .repo
-            .as_mut()
-            .ok_or(CoreError::Unavailable("repo"))?;
+        let repo = open_repo_mut(&mut self.repos[slot])?;
         if req.dry_run {
             // The real run's refusals (size limit, `writable`, `check_md`), nothing written.
             let staged = m::attached(rec)
@@ -2386,10 +2419,7 @@ impl Core {
     /// DS8 show changes of a sealed item.
     pub fn seal_changes(&self, id: ItemId) -> Result<wire::SealChanges, CoreError> {
         let slot = self.slot_of(id)?;
-        let repo = self.repos[slot]
-            .repo
-            .as_ref()
-            .ok_or(CoreError::Unavailable("repo"))?;
+        let repo = open_repo(&self.repos[slot])?;
         repo.seal_changes(id).map_err(CoreError::Store)
     }
 
@@ -2398,10 +2428,7 @@ impl Core {
     pub fn restore(&mut self, id: ItemId) -> Result<wire::Restored, CoreError> {
         let slot = self.slot_of(id)?;
         let now = self.cfg.clock.now();
-        let repo = self.repos[slot]
-            .repo
-            .as_mut()
-            .ok_or(CoreError::Unavailable("repo"))?;
+        let repo = open_repo_mut(&mut self.repos[slot])?;
         let paths = repo.restore_sealed(id, now).map_err(CoreError::Store)?;
         // Tampered (status, counted), so a restored status refreshes dependents and capacity.
         let prev = [self.index.index(id).map(|ix| {
@@ -2448,10 +2475,7 @@ impl Core {
             return Ok(());
         };
         *cases = None;
-        let repo = self.repos[slot]
-            .repo
-            .as_ref()
-            .ok_or(CoreError::Unavailable("repo"))?;
+        let repo = open_repo(&self.repos[slot])?;
         let Ok(bytes) = repo.staged_bytes(&file.hash) else {
             let replay = item.history.as_slice().iter().any(|e| e.key == cmd.key);
             return if replay {
@@ -2475,10 +2499,7 @@ impl Core {
         media: &MediaType,
     ) -> Result<Staged, CoreError> {
         let slot = self.slot_of(id)?;
-        let repo = self.repos[slot]
-            .repo
-            .as_mut()
-            .ok_or(CoreError::Unavailable("repo"))?;
+        let repo = open_repo_mut(&mut self.repos[slot])?;
         let s = repo.stage(bytes, media).map_err(CoreError::Store)?;
         Ok(Staged {
             hash: s.hash,
@@ -2501,10 +2522,7 @@ impl Core {
             .find(|a| a.id == at)
             .ok_or(CoreError::Rule(RuleError::UnknownAttachment(at)))?
             .media;
-        let repo = self.repos[slot]
-            .repo
-            .as_ref()
-            .ok_or(CoreError::Unavailable("repo"))?;
+        let repo = open_repo(&self.repos[slot])?;
         let f = repo.open_attachment(id, at).map_err(CoreError::Store)?;
         Ok((f, media))
     }
@@ -2625,10 +2643,7 @@ impl Core {
     pub fn set_push(&mut self, repo: &str, on: bool) -> Result<bool, CoreError> {
         let ix = self.repo_slot(repo)?;
         self.pending(ix)?;
-        let r = self.repos[ix]
-            .repo
-            .as_mut()
-            .ok_or(CoreError::Unavailable("repo"))?;
+        let r = open_repo_mut(&mut self.repos[ix])?;
         r.set_push(on).map_err(CoreError::Store)?;
         Ok(r.push_ok())
     }
@@ -3717,10 +3732,7 @@ fn load_from(
 ) -> Result<(usize, Item), CoreError> {
     let ix = index.index(id).ok_or(CoreError::NotFound(id))?;
     let slot = src[usize::from(index.source(ix))];
-    let repo = repos[slot]
-        .repo
-        .as_mut()
-        .ok_or(CoreError::Unavailable("repo"))?;
+    let repo = open_repo_mut(&mut repos[slot])?;
     Ok((slot, repo.load(id).map_err(CoreError::Store)?))
 }
 

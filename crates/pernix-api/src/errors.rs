@@ -128,7 +128,9 @@ impl ApiError {
                 | CoreError::NoEntry(_),
             )
             | ApiError::NotFound(_) => StatusCode::NOT_FOUND,
-            ApiError::Core(CoreError::Unavailable(_) | CoreError::Pending(_))
+            ApiError::Core(
+                CoreError::Unavailable(_) | CoreError::Pending(_) | CoreError::Closed(_),
+            )
             | ApiError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             ApiError::Auth(AuthReason::BadOrigin) => StatusCode::FORBIDDEN,
             ApiError::Auth(_) => StatusCode::UNAUTHORIZED,
@@ -180,7 +182,8 @@ impl ApiError {
                     | "unclean"
                     | "seal-source-missing"
                     | "restore-incomplete"
-                    | "stale-charter" => e.to_string(),
+                    | "stale-charter"
+                    | "schema-too-new" => e.to_string(),
                     _ => code.clone(),
                 };
                 (ErrorKind::Store, ErrorDetail::Store(view), &msg)
@@ -261,6 +264,12 @@ impl ApiError {
                     &msg,
                 )
             }
+            // The reason and the next step are the message (it_dd45ee26dc).
+            ApiError::Core(CoreError::Closed(r)) => (
+                ErrorKind::Unavailable,
+                ErrorDetail::Unavailable { reason: r },
+                &**r,
+            ),
             ApiError::Auth(r) => (
                 ErrorKind::Auth,
                 ErrorDetail::Auth(*r),

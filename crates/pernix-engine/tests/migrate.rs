@@ -1456,7 +1456,10 @@ fn project_migrate_schema_too_new_repo_refused() {
     let mut core = open(&w.s, &w.main);
     for dry in [true, false] {
         let e = migrate_as(&mut core, "alpha", dry).unwrap_err();
-        assert!(matches!(e, CoreError::Unavailable("repo")), "{e:?}");
+        assert!(
+            matches!(&e, CoreError::Closed(r) if r.contains("newer than supported")),
+            "{e:?}"
+        );
     }
     assert!(!data.join("alice/project/events.jsonl").exists());
 }

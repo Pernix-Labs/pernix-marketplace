@@ -32,7 +32,7 @@ const TRIES: usize = 4;
 pub struct SlotProject {
     pub events: Vec<ProjectEvent>,
     pub ids: HashSet<ProjectEventId>,
-    /// Store code of a parse failure: the slot is out of the read set and members (D16).
+    /// Store error text of a parse failure: the slot is out of the read set and members (D16).
     pub unreadable: Option<Box<str>>,
 }
 
@@ -59,7 +59,7 @@ fn load(s: &Slot) -> SlotProject {
             let code = store_code(&e);
             eprintln!("pernixd: project data of {} unreadable: {code}", s.orca_id);
             SlotProject {
-                unreadable: Some(code.into()),
+                unreadable: Some(e.to_string().into()),
                 ..SlotProject::default()
             }
         }
@@ -337,13 +337,32 @@ impl Core {
         let m = self.members(key);
         if m.is_empty() {
             for (i, s) in self.repos.iter().enumerate() {
-                if project_of(&self.orca_projects, &s.orca_id) == Some(key.as_str()) {
-                    self.pending(i)?;
+                if project_of(&self.orca_projects, &s.orca_id) == Some(key.as_str())
+                    && let Some(e) = self.write_refusal(i)
+                {
+                    return Err(e);
                 }
             }
             return Err(CoreError::Unavailable("project repo"));
         }
         Ok(m)
+    }
+
+    /// Why slot `i` cannot take project writes (not open, not writable, unreadable project data),
+    /// with the reason and next step; `None` when it can (it_dd45ee26dc).
+    fn write_refusal(&self, i: usize) -> Option<CoreError> {
+        let s = &self.repos[i];
+        let Some(repo) = s.repo.as_ref() else {
+            return Some(s.refusal());
+        };
+        if let Err(e) = repo.writable() {
+            return Some(CoreError::Closed(format!("repo {}: {e}", s.orca_id).into()));
+        }
+        self.projects[i].unreadable.as_ref().map(|t| {
+            CoreError::Closed(
+                format!("repo {}: project data cannot be read: {t}", s.orca_id).into(),
+            )
+        })
     }
 
     /// Appends each event of `key`'s read set a member lacks, unchanged, in one append per
@@ -501,13 +520,8 @@ impl Core {
         }
         self.pending(slot)?;
         // The `members` predicate: open, writable, readable (D1, D16).
-        if !self.repos[slot]
-            .repo
-            .as_ref()
-            .is_some_and(Repo::is_writable)
-            || self.projects[slot].unreadable.is_some()
-        {
-            return Err(CoreError::Unavailable("repo"));
+        if let Some(e) = self.write_refusal(slot) {
+            return Err(e);
         }
         let mut members = self.members(key);
         if !members.contains(&slot) {
