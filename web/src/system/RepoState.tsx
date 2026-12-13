@@ -33,7 +33,8 @@ export function loginError(f: Fail): string {
   if ("bad-request" in d && d["bad-request"].field === "login")
     return "That is not a valid GitHub account name.";
   if ("unavailable" in d) return "This repo is still opening. Try again in a moment.";
-  if ("store" in d) return `Couldn't open this repo (${d.store.code}). Try to log in again.`;
+  if ("store" in d)
+    return "Couldn't open this repo. Check it on the computer that runs Pernix, then try to log in again.";
   return "Couldn't log in. Try again.";
 }
 
@@ -51,13 +52,18 @@ export function RepoState({
   const { writable } = useLive();
   const mobile = useMobile();
   const [mod, setMod] = useState<typeof import("../item/ConfirmDialog") | null>(null);
+  // The accounts as the dialog opened: a later status must not change what it shows or sends.
+  const [offer, setOffer] = useState<string[]>([]);
   // null: nothing chosen yet. One known account is shown preselected; several are never guessed.
   const [pick, setPick] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
-  const [sent, setSent] = useState(false);
+  // The row a login succeeded from, until a newer status has the login.
+  const [sent, setSent] = useState<RepoRow | null>(null);
+  const last = useRef(r);
+  last.current = r;
   const [error, setError] = useState<string | null>(null);
   const word = useRef<HTMLDivElement>(null);
   const focusWord = useRef(false);
@@ -69,9 +75,12 @@ export function RepoState({
 
   const needs = r.state === "needs-login";
   const unreadable = typeof r.state === "object" && "unreadable" in r.state;
+  const waits = sent !== null && (needs || r === sent);
+  // Cleared, or a repo that needs a login again later would read "Opening…" with no action.
+  if (sent && !waits) setSent(null);
   // A failed login can leave the repo unreadable; the action stays so it can be used again.
-  const action = needs ? !sent : tried && unreadable;
-  const choice = pick ?? (logins.length > 1 ? null : (logins[0] ?? OTHER));
+  const action = !waits && (needs || (tried && unreadable));
+  const choice = pick ?? (offer.length > 1 ? null : (offer[0] ?? OTHER));
   const login = (choice === OTHER ? text : (choice ?? "")).trim();
   const size = mobile ? "touch" : "md";
 
@@ -80,6 +89,8 @@ export function RepoState({
     dialog.load().then(
       (m) => {
         setMod(m);
+        setOffer(logins);
+        if (pick && !logins.includes(pick)) setPick(null);
         setAsking(true);
       },
       () => setError("Couldn't open."),
@@ -94,7 +105,7 @@ export function RepoState({
     setTried(true);
     if (res.ok) {
       focusWord.current = true;
-      setSent(true);
+      setSent(last.current);
     } else setError(loginError(res.fail));
     setAsking(false);
     onDone();
@@ -103,9 +114,9 @@ export function RepoState({
   return (
     <>
       <div ref={word} tabindex={-1}>
-        <State w={(sent && needs) || opening(r) ? OPENING : c.state} />
+        <State w={waits || opening(r) ? OPENING : c.state} />
       </div>
-      {c.state.detail && !needs && <span class="px-sys__sub">{c.state.detail}</span>}
+      {c.state.detail && !needs && !waits && <span class="px-sys__sub">{c.state.detail}</span>}
       {c.state.command && <code class="px-sys__mono px-sys__sub">{c.state.command}</code>}
       {action && (
         <div class="px-sys__login">
@@ -141,7 +152,7 @@ export function RepoState({
           <Radio
             label="GitHub account"
             options={[
-              ...logins.map((l) => ({ value: l, label: l })),
+              ...offer.map((l) => ({ value: l, label: l })),
               { value: OTHER, label: "Another account" },
             ]}
             value={choice}

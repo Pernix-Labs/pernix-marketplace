@@ -28,10 +28,11 @@ export function usePoll(): [Got | null, boolean, () => void] {
       const r = await client.system();
       busy = false;
       if (!alive) return;
+      // Asked for again meanwhile: this answer may be older than the change the caller made.
+      if (again) return void run();
       if (r.ok) setGot({ s: r.value, at: Date.now() });
       setFailed(!r.ok);
-      if (again) void run();
-      else if (active) timer = setTimeout(run, POLL_MS);
+      if (active) timer = setTimeout(run, POLL_MS);
     };
     const resume = () => {
       active = shown();
@@ -42,7 +43,6 @@ export function usePoll(): [Got | null, boolean, () => void] {
       stop();
     };
     const vis = () => (document.visibilityState === "visible" ? resume() : pause());
-    // The read under way may have been answered before the change the caller wants to see.
     now.current = () => {
       if (busy) again = true;
       else void run();

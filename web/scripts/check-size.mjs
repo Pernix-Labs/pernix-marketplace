@@ -137,6 +137,7 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-10-listen-addresses #140 review F1/F2 (Network.tsx ignores a stale pair reply, in the System chunk; RequestBar Copy uses ui/copy.ts copyWithTip, chunk-hash churn in shared chunks; no entry raise; caps at measured size): src/item/approvals.tsx 3311 -> 3314, src/item/changes.tsx 3646 -> 3647, /system 57672 -> 57689, /settings 57672 -> 57689.
  * PR #148 Draft go text (the "proposal" reason in text/flags.ts is shorter; gzip and chunk-hash churn, no new import; caps at measured size; foreman ruling msg_58a7f6d7ed25): entry 43381 -> 43385, /board 43712 -> 43714.
  * System page Log in action (system/RepoState.tsx and client/login.ts in the System chunk; system/poll.ts reads again when a refresh is asked for during a read; no new static import or preload path on the entry, no entry raise; foreman ruling msg_713b369213f7; caps at measured size): src/system/SystemPage.tsx 14321 -> 15077, /system 57689 -> 58461, /settings 57689 -> 58461.
+ * System page Log in action, review round 1 (system/RepoState.tsx keeps the accounts as the dialog opened and clears the sent login; system/poll.ts drops a read that a refresh overtook; no new import, no entry raise; foreman ruling msg_713b369213f7; caps at measured size): src/system/SystemPage.tsx 15077 -> 15182, /system 58461 -> 58564, /settings 58461 -> 58564.
  */
 export const ROUTE_CAPS = {
   "/board": 43714,
@@ -153,9 +154,9 @@ export const ROUTE_CAPS = {
   "/needs-you": 49679,
   "/projects": 59432,
   "/projects/:key": 59432,
-  "/system": 58461,
+  "/system": 58564,
   "/items/:id/assignments": 72958,
-  "/settings": 58461,
+  "/settings": 58564,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -223,7 +224,7 @@ export const CAPS = {
   "src/project/CharterEditor.tsx": 7338,
   "src/project/dialogs.tsx": 3534,
   "src/project/History.tsx": 901,
-  "src/system/SystemPage.tsx": 15077,
+  "src/system/SystemPage.tsx": 15182,
   "src/assign/AssignTab.tsx": 13455,
 };
 /** @type {Record<string, string[]>} */

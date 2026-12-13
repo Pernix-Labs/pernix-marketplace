@@ -32,7 +32,7 @@ test("loginError is plain words for every kind of failure", () => {
     "This repo is still opening. Try again in a moment.",
   );
   expect(api({ store: { code: "locked" } })).toBe(
-    "Couldn't open this repo (locked). Try to log in again.",
+    "Couldn't open this repo. Check it on the computer that runs Pernix, then try to log in again.",
   );
   expect(api({ "not-found": { id: "x" } })).toBe("Couldn't log in. Try again.");
   expect(loginError({ type: "http", status: 500 })).toBe("Couldn't log in. Try again.");

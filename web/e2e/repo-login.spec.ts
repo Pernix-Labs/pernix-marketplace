@@ -109,6 +109,88 @@ test("no known account: the name is typed; Cancel sends nothing", async ({ fake,
   expect(sent(fake)).toEqual([]);
 });
 
+/** One poll that lands while the dialog is open; the row behind it shows the new item count. */
+async function poll(page: Page, fake: Fake, ownLogins: string[]) {
+  fake.setSystem(status(ownLogins, { items: 77 }));
+  await page.clock.runFor(5_000);
+  await expect(row(page)).toContainText("77");
+}
+
+test.describe("a status read while the dialog is open changes neither the accounts nor the choice", () => {
+  test("a typed name stays when the daemon learns an account", async ({ fake, page }) => {
+    await open(page, fake, status([]));
+    await logIn(page).click();
+    const name = dialog(page).getByRole("textbox", { name: "GitHub account name" });
+    await name.fill("typed-user");
+    await poll(page, fake, ["octo"]);
+    await expect(dialog(page).getByRole("radio")).toHaveCount(1);
+    await expect(account(page, "Another account")).toBeChecked();
+    await expect(name).toHaveValue("typed-user");
+    await confirm(page).click();
+    await expect.poll(() => sent(fake)).toEqual([{ repo: REPO, login: "typed-user" }]);
+  });
+
+  test("the preselected account stays when the daemon knows another one", async ({
+    fake,
+    page,
+  }) => {
+    await open(page, fake, status(["octo"]));
+    await logIn(page).click();
+    await poll(page, fake, ["zed"]);
+    await expect(account(page, "octo")).toBeChecked();
+    await expect(account(page, "zed")).toHaveCount(0);
+    await confirm(page).click();
+    await expect.poll(() => sent(fake)).toEqual([{ repo: REPO, login: "octo" }]);
+  });
+
+  test("the picked account stays shown and is sent when it leaves the list", async ({
+    fake,
+    page,
+  }) => {
+    await open(page, fake, status(["octo", "work"]));
+    await logIn(page).click();
+    await account(page, "work").check();
+    await poll(page, fake, ["octo"]);
+    await expect(account(page, "work")).toBeChecked();
+    await confirm(page).click();
+    await expect.poll(() => sent(fake)).toEqual([{ repo: REPO, login: "work" }]);
+  });
+
+  test("the next open starts from the new list", async ({ fake, page }) => {
+    await open(page, fake, status(["octo", "work"]));
+    await logIn(page).click();
+    await account(page, "work").check();
+    await poll(page, fake, ["octo"]);
+    await dialog(page).getByRole("button", { name: "Cancel" }).click();
+    await logIn(page).click();
+    await expect(account(page, "work")).toHaveCount(0);
+    await expect(account(page, "octo")).toBeChecked();
+    await confirm(page).click();
+    await expect.poll(() => sent(fake)).toEqual([{ repo: REPO, login: "octo" }]);
+  });
+});
+
+test("a repo that loses its login after a login from this page gets Log in again", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, status(["octo"]));
+  await logIn(page).click();
+  await confirm(page).click();
+  // The status does not have the login yet, also after one more read.
+  await expect(word(page)).toHaveText("Opening…");
+  await poll(page, fake, ["octo"]);
+  await expect(word(page)).toHaveText("Opening…");
+  await expect(logIn(page)).toHaveCount(0);
+  fake.setSystem(status(["octo"], { login: "octo", state: "in-sync" }));
+  await page.clock.runFor(5_000);
+  await expect(word(page)).toHaveText("In sync");
+  fake.setSystem(status(["octo"]));
+  await page.clock.runFor(5_000);
+  await expect(word(page)).toHaveText("Not on the board");
+  await expect(logIn(page)).toBeVisible();
+});
+
 test.describe("a failed login", () => {
   test.use({ allowed: [/status of (400|503) /] });
   test("shows in the row and the action works again, also once the repo reads unreadable", async ({
@@ -142,7 +224,9 @@ test.describe("a failed login", () => {
     });
     await logIn(page).click();
     await confirm(page).click();
-    await expect(row(page).getByRole("alert")).toContainText("Couldn't open this repo (locked).");
+    await expect(row(page).getByRole("alert")).toHaveText(
+      "Couldn't open this repo. Check it on the computer that runs Pernix, then try to log in again.",
+    );
     await expect(word(page)).toHaveText("Can't read this repo");
     fake.onLogin((b) => {
       fake.setSystem(status(["octo"], { login: "octo", state: "in-sync" }));
@@ -192,6 +276,48 @@ test.describe("a failed login", () => {
     await confirm(page).click();
     await expect(word(page)).toHaveText("Opening…");
     release();
+    await expect(word(page)).toHaveText("In sync");
+  });
+
+  test("a login from an unreadable row reads Opening, without a second Log in, until a newer status", async ({
+    fake,
+    page,
+  }) => {
+    const unreadable = status(["octo"], {
+      login: null,
+      state: { unreadable: { reason: "locked" } },
+    });
+    await open(page, fake, status(["octo"]));
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+    fake.onLogin(() => {
+      fake.setSystem(unreadable);
+      return { status: 503, body: { kind: "store", detail: {}, message: "locked" } };
+    });
+    await logIn(page).click();
+    await confirm(page).click();
+    await expect(word(page)).toHaveText("Can't read this repo");
+    // A poll answered before the login, then the read the login asks for; both held.
+    const reads: (() => void)[] = [];
+    await page.route("**/api/system", async (r) => {
+      const response = await r.fetch();
+      await new Promise<void>((go) => reads.push(go));
+      await r.fulfill({ response });
+    });
+    await page.clock.runFor(5_000);
+    await expect.poll(() => reads.length).toBe(1);
+    fake.onLogin((b) => {
+      fake.setSystem(status(["octo"], { login: "octo", state: "in-sync" }));
+      return { status: 200, body: { repo: b.repo, login: b.login, ownLogins: ["octo"] } };
+    });
+    await logIn(page).click();
+    await confirm(page).click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(word(page)).toHaveText("Opening…");
+    reads[0]();
+    await expect.poll(() => reads.length).toBe(2);
+    await expect(word(page)).toHaveText("Opening…");
+    await expect(logIn(page)).toHaveCount(0);
+    reads[1]();
     await expect(word(page)).toHaveText("In sync");
   });
 });
