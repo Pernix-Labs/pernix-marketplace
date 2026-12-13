@@ -160,7 +160,7 @@ describe("flags -> header actions", () => {
       restore: false,
       threads: [],
       blocked: false,
-      signIn: false,
+      openSystem: false,
     });
     const s = html(all);
     expect(s).toContain(`href="/items/${ID}/docs?doc=design"`);
