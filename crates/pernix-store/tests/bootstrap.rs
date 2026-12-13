@@ -167,7 +167,7 @@ fn foreign_branch_is_refused() {
     let tip = s.ok(&main, &["rev-parse", "pernix"]);
     assert!(matches!(
         open(&s, &main, Some("alice")),
-        Err(StoreError::ForeignBranch)
+        Err(StoreError::ForeignBranch { origin: false })
     ));
     assert_eq!(s.ok(&main, &["rev-parse", "pernix"]), tip);
     assert!(!main.join(".pernix").exists());

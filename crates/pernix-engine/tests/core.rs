@@ -1579,6 +1579,237 @@ fn folder_not_git_does_not_hide_a_closed_repo_with_a_next_step() {
     );
 }
 
+/// it_dd45ee26dc: the step a closed repo names works. Per cause: the text ends with the step and
+/// the login, the login alone leaves the repo closed, and the step plus the login open it, also
+/// after a restart.
+#[test]
+fn closed_repo_step_then_login_reopens_it() {
+    type Act = fn(&Env, &Path, &Path);
+    const USER: &str = "run `git config --local --replace-all pernix.user <login>` in this repo";
+    const MARKER: &str =
+        "restore its last good version from the pernix branch history and commit it in .pernix";
+    let set_user: Act = |env, main, _| {
+        let args = ["config", "--local", "--replace-all", "pernix.user", "alice"];
+        env.s.ok(main, &args);
+    };
+    // (cause, opened once before, cause it, step in the text, follow it)
+    let cases: [(&str, bool, Act, &str, Act); 11] = [
+        (
+            "bad pernix.user",
+            false,
+            |env, main, _| {
+                let args = ["config", "--local", "pernix.user", "bad user"];
+                env.s.ok(main, &args);
+            },
+            USER,
+            set_user,
+        ),
+        (
+            "two pernix.user values, the last one bad",
+            true,
+            |env, main, _| {
+                let args = ["config", "--local", "--add", "pernix.user", "bad user"];
+                env.s.ok(main, &args);
+            },
+            USER,
+            set_user,
+        ),
+        (
+            "git busy",
+            false,
+            |_, main, _| {
+                let f = std::fs::File::create(main.join(".git/refs/heads/pernix.lock")).unwrap();
+                // Never old enough for the store to delete it as stale.
+                let later = std::time::SystemTime::now() + std::time::Duration::from_secs(86_400);
+                f.set_modified(later).unwrap();
+            },
+            "wait for that process to end, or delete the lock file it left behind",
+            |_, main, _| {
+                std::fs::remove_file(main.join(".git/refs/heads/pernix.lock")).unwrap();
+            },
+        ),
+        (
+            "git fails",
+            true,
+            |_, main, _| {
+                let cfg = main.join(".git/config");
+                let text = std::fs::read_to_string(&cfg).unwrap();
+                std::fs::write(&cfg, text + "[bad\n").unwrap();
+            },
+            "fix what git reports",
+            |_, main, _| {
+                let cfg = main.join(".git/config");
+                let text = std::fs::read_to_string(&cfg).unwrap();
+                std::fs::write(&cfg, text.replace("[bad\n", "")).unwrap();
+            },
+        ),
+        (
+            "data folder on another branch",
+            true,
+            |env, main, _| {
+                let dir = main.join(".pernix");
+                env.s.ok(&dir, &["switch", "-q", "-c", "other"]);
+            },
+            "move it away and run `git worktree prune` in this repo",
+            |env, main, _| {
+                std::fs::rename(main.join(".pernix"), main.join("moved")).unwrap();
+                env.s.ok(main, &["worktree", "prune"]);
+            },
+        ),
+        (
+            "foreign local branch",
+            false,
+            |env, main, _| {
+                env.s.ok(main, &["branch", "pernix"]);
+            },
+            "rename that branch",
+            |env, main, _| {
+                env.s.ok(main, &["branch", "-m", "pernix", "moved"]);
+            },
+        ),
+        (
+            "foreign branch on origin",
+            false,
+            |env, _, bare| {
+                env.s.ok(bare, &["branch", "pernix", "main"]);
+            },
+            "rename it on origin and run `git branch -dr origin/pernix` in this repo",
+            |env, main, bare| {
+                env.s.ok(bare, &["branch", "-m", "pernix", "moved"]);
+                env.s.ok(main, &["branch", "-dr", "origin/pernix"]);
+            },
+        ),
+        (
+            "checked out elsewhere",
+            true,
+            |env, main, _| {
+                let dir = main.join(".pernix");
+                let args = ["worktree", "remove", "--force", dir.to_str().unwrap()];
+                env.s.ok(main, &args);
+                let args = ["worktree", "add", "-q", "../other", "pernix"];
+                env.s.ok(main, &args);
+            },
+            "switch that worktree to another branch or remove it",
+            |env, main, _| {
+                let args = ["worktree", "remove", "--force", "../other"];
+                env.s.ok(main, &args);
+            },
+        ),
+        (
+            "no identity",
+            false,
+            |env, main, _| {
+                env.s
+                    .ok(main, &["config", "--local", "--unset", "user.name"]);
+            },
+            "set both, pending writes are kept",
+            |env, main, _| {
+                env.s.ok(main, &["config", "--local", "user.name", "S"]);
+                let args = ["config", "--local", "user.email", "s@example.invalid"];
+                env.s.ok(main, &args);
+            },
+        ),
+        (
+            "bad schema marker, committed",
+            true,
+            |env, main, _| {
+                let dir = main.join(".pernix");
+                std::fs::write(dir.join("pernix.toml"), "junk\n").unwrap();
+                env.s.ok(&dir, &["commit", "-qam", "junk"]);
+            },
+            MARKER,
+            |env, main, _| {
+                let dir = main.join(".pernix");
+                let args = ["checkout", "pernix~1", "--", "pernix.toml"];
+                env.s.ok(&dir, &args);
+                env.s.ok(&dir, &["commit", "-qm", "good marker"]);
+            },
+        ),
+        (
+            "schema marker gone",
+            true,
+            |_, main, _| std::fs::remove_file(main.join(".pernix/pernix.toml")).unwrap(),
+            "restore it from the pernix branch",
+            |env, main, _| {
+                let args = ["checkout", "pernix", "--", "pernix.toml"];
+                env.s.ok(&main.join(".pernix"), &args);
+            },
+        ),
+    ];
+    for (cause, opened, break_it, step, follow) in cases {
+        let env = Env::new();
+        let bare = env.s.bare("remote.git");
+        let seed = env.s.repo("seed");
+        let url = bare.to_str().unwrap();
+        env.s.ok(&seed, &["remote", "add", "origin", url]);
+        env.s.ok(&seed, &["push", "-q", "origin", "main"]);
+        let root = pending_root(&env, &bare, REPO);
+        let main = root.path.clone();
+        if opened {
+            drop(env.core(&main, "data", "alice"));
+        }
+        let open = || {
+            let cfg = env.config(&env.s.root.join("data"));
+            let mut core = Core::open(cfg, std::slice::from_ref(&root), 7);
+            first_fetches(&mut core, env.clock.now());
+            core
+        };
+        break_it(&env, &main, &bare);
+        let end = format!(" — {step}, then run `pernix repo login {REPO} --login <login>`");
+        let mut core = open();
+        let closed = |core: &Core| match core.slots()[0].refusal() {
+            CoreError::Closed(t) => t,
+            e => panic!("{cause}: {e:?}"),
+        };
+        let why = closed(&core);
+        assert!(
+            why.ends_with(&end) && !why.contains("retry"),
+            "{cause}: {why}"
+        );
+        // The login alone changes nothing, and answers with the same text when it fails at once.
+        if let Err(e) = core.bind_login(REPO, "alice", None) {
+            assert!(
+                matches!(&e, CoreError::StillClosed(_, t) if *t == why),
+                "{cause}: {e:?}"
+            );
+        }
+        first_fetches(&mut core, env.clock.now());
+        assert_eq!(closed(&core), why, "{cause}");
+        follow(&env, &main, &bare);
+        core.bind_login(REPO, "alice", None)
+            .unwrap_or_else(|e| panic!("{cause}: {e:?}"));
+        first_fetches(&mut core, env.clock.now());
+        let s = &core.slots()[0];
+        assert!(s.repo.is_some(), "{cause}: {:?}", s.state);
+        drop(core);
+        let core = open();
+        let s = &core.slots()[0];
+        assert!(s.repo.is_some(), "{cause}, restarted: {:?}", s.state);
+    }
+}
+
+/// it_dd45ee26dc: `repo login` on a folder says it is not a git checkout, not that a login is
+/// missing.
+#[test]
+fn login_on_a_folder_says_it_is_not_git() {
+    let env = Env::new();
+    let root = Root {
+        orca_id: "notes".into(),
+        name: "".into(),
+        path: env.s.root.join("notes"),
+        folder: true,
+        remote: None,
+    };
+    std::fs::create_dir_all(&root.path).unwrap();
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &[root], 7);
+    let e = core.bind_login("notes", "alice", None).unwrap_err();
+    assert!(
+        matches!(&e, CoreError::StillClosed(StoreError::NotARepo { .. }, t)
+            if **t == *"repo notes: is not a git checkout, so pernix does not open it"),
+        "{e:?}"
+    );
+}
+
 /// R4.1: a failed first fetch opens the repo as `fetch-failing`.
 #[test]
 fn failed_first_fetch_opens_fetch_failing() {

@@ -202,17 +202,20 @@ fn refusal(orca_id: &str, opening: bool, state: &RepoState) -> CoreError {
     if opening {
         return CoreError::Pending(format!("repo {orca_id}: first fetch pending").into());
     }
+    CoreError::Closed(closed_text(orca_id, state))
+}
+
+/// The reason and next step of a closed slot.
+fn closed_text(orca_id: &str, state: &RepoState) -> Box<str> {
     let why = match state {
         RepoState::NeedsLogin => {
             format!("needs a login: run `pernix repo login {orca_id} --login <login>`")
         }
         RepoState::SkippedNotGit => "is not a git checkout, so pernix does not open it".to_owned(),
-        RepoState::Unreadable { reason } => format!(
-            "cannot be read: {reason}, then run `pernix repo login {orca_id} --login <login>`"
-        ),
+        RepoState::Unreadable { reason } => format!("cannot be read: {reason}"),
         _ => "is not open".to_owned(),
     };
-    CoreError::Closed(format!("repo {orca_id}: {why}").into())
+    format!("repo {orca_id}: {why}").into()
 }
 
 /// The open repo of a slot, else why it is closed.
@@ -256,8 +259,9 @@ pub enum CoreError {
     Pending(Box<str>),
     /// Use of a repo closed for another reason; preformatted reason and next step.
     Closed(Box<str>),
-    /// `repo login` left the repo closed: the open error, printed with its text (it_dd45ee26dc).
-    StillClosed(StoreError),
+    /// `repo login` left the repo closed: the open error, and the slot's reason and next step
+    /// as its text (it_dd45ee26dc).
+    StillClosed(StoreError, Box<str>),
     /// Unknown watch stream id (`not-found`, id `watch`).
     NoWatch,
     /// Unknown `ruling`, `context` or `project` (project-store D7, DV5): `not-found` with this id.
@@ -523,7 +527,7 @@ fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -
             slot.state = RepoState::LocalCommitsOnly;
         }
         Err(e) => {
-            slot.state = open_state(&e);
+            slot.state = open_state(&slot.orca_id, &e);
             slot.reports.push(e);
         }
     }
@@ -559,13 +563,18 @@ fn seed(cfg: &Config) -> [u8; 2] {
     seed
 }
 
-/// Slot state of an open error (R12, R15.2).
-fn open_state(e: &StoreError) -> RepoState {
+/// Slot state of an open error (R12, R15.2). An unreadable reason ends with the login, the one
+/// command that opens the repo again.
+fn open_state(orca_id: &str, e: &StoreError) -> RepoState {
     match e {
         StoreError::UserUnset => RepoState::NeedsLogin,
         StoreError::NotARepo { .. } | StoreError::BareRepo { .. } => RepoState::SkippedNotGit,
         e => RepoState::Unreadable {
-            reason: e.to_string().into(),
+            reason: format!(
+                "{}, then run `pernix repo login {orca_id} --login <login>`",
+                e.closed_text()
+            )
+            .into(),
         },
     }
 }
@@ -2574,7 +2583,10 @@ impl Core {
             self.repos[ix].reports.push(e.clone());
         }
         if let Some(e) = err {
-            return Err(CoreError::StillClosed(e.unwrap_or(StoreError::UserUnset)));
+            let s = &self.repos[ix];
+            // A folder slot is never opened, so it has no report.
+            let e = e.unwrap_or(StoreError::NotARepo { path });
+            return Err(CoreError::StillClosed(e, closed_text(&s.orca_id, &s.state)));
         }
         // Pending: no items until the first fold, so no rescan (R5.3).
         if self.repos[ix].opening.is_some() {
@@ -2777,7 +2789,7 @@ impl Core {
                 self.rescan();
             }
             Err((e, fetch_err)) => {
-                s.state = open_state(&e);
+                s.state = open_state(&s.orca_id, &e);
                 if let Some(f) = fetch_err {
                     s.reports.push(f);
                 }

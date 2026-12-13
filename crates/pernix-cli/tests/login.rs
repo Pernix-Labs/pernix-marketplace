@@ -636,8 +636,8 @@ fn unreadable_repo_names_why_and_the_next_step() {
         format!("unavailable: repo {p}: {why}\n")
     );
     assert_eq!(o.status.code(), Some(18));
-    // The login is the step that reopens it: it answers with the store error while the branch
-    // is still foreign, and a repo still closed after the rename answers the same way.
+    // The login is the step that reopens it: it answers with the same text while the branch is
+    // still foreign, and the rename alone leaves the repo closed.
     let o = pernix(
         &d,
         &fakes,
@@ -647,7 +647,7 @@ fn unreadable_repo_names_why_and_the_next_step() {
     assert_eq!(o.status.code(), Some(11));
     assert_eq!(
         String::from_utf8_lossy(&o.stderr),
-        "store: branch pernix has no pernix.toml at its root — rename that branch\n"
+        format!("store: repo {REPO}: {why}\n")
     );
     d.scratch.ok(&main, &["branch", "-m", "pernix", "moved"]);
     let o = pernix(&d, &fakes, &["repo", "push", REPO, "off"], &[]);
@@ -661,6 +661,30 @@ fn unreadable_repo_names_why_and_the_next_step() {
         0,
     );
     common::expect_fetched(&d, &fakes, &["repo", "push", REPO, "off"]);
+}
+
+/// it_dd45ee26dc: a bad `pernix.user` in the clone outlives any `repo login`, so the text names
+/// the git config step first; following it opens the repo.
+#[test]
+fn bad_pernix_user_names_the_config_step() {
+    let (d, fakes, main) = unbound_with("cli-bad-user", |d, main| {
+        d.scratch
+            .ok(main, &["config", "--local", "pernix.user", "bad user"]);
+    });
+    let why = format!(
+        "repo {REPO}: cannot be read: invalid GitHub login \"bad user\" — run `git config --local --replace-all pernix.user <login>` in this repo, then run `pernix repo login {REPO} --login <login>`\n"
+    );
+    let push = ["repo", "push", REPO, "off"];
+    let login = ["repo", "login", REPO, "--login", "alice"];
+    for (args, code, kind) in [(&push[..], 18, "unavailable"), (&login, 11, "store")] {
+        let o = pernix(&d, &fakes, args, &[]);
+        assert_eq!(o.status.code(), Some(code));
+        assert_eq!(String::from_utf8_lossy(&o.stderr), format!("{kind}: {why}"));
+    }
+    let fix = ["config", "--local", "--replace-all", "pernix.user", "alice"];
+    d.scratch.ok(&main, &fix);
+    expect(&d, &fakes, &[], &login, 0);
+    common::expect_fetched(&d, &fakes, &push);
 }
 
 /// The data worktree of the clone at `main`: the checkout of branch `pernix`.

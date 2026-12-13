@@ -184,7 +184,7 @@ pub(crate) fn prepare(git: &Git, paths: &Paths, login: Option<&str>) -> Result<P
 
     let local = rev(git, main, BRANCH)?;
     if let Some(tip) = &local {
-        marker(git, main, tip)?;
+        marker(git, main, tip, false)?;
     }
     Ok(Prep {
         config,
@@ -220,7 +220,7 @@ pub(crate) fn complete(
             None => rev(git, &main, REMOTE_BRANCH)?,
         };
         let tip = if let Some(tip) = remote {
-            marker(git, &main, &tip)?;
+            marker(git, &main, &tip, true)?;
             how = How::Adopted;
             tip
         } else {
@@ -385,11 +385,14 @@ fn rev(git: &Git, dir: &Path, r: &str) -> Result<Option<String>, StoreError> {
 }
 
 /// A `pernix` branch without `pernix.toml` at its root is not ours (R6.7).
-fn marker(git: &Git, dir: &Path, tip: &str) -> Result<(), StoreError> {
+fn marker(git: &Git, dir: &Path, tip: &str, origin: bool) -> Result<(), StoreError> {
     let spec = format!("{tip}:{SCHEMA_FILE}");
     git.run(GitOp::Bootstrap, dir, &["cat-file", "-e", &spec])
         .map(drop)
-        .map_err(|_| StoreError::ForeignBranch)
+        .map_err(|e| match e {
+            StoreError::Git { .. } => StoreError::ForeignBranch { origin },
+            e => e, // a timeout or a lock says nothing about the branch
+        })
 }
 
 /// `pernix.toml` must be exactly `schema = <u32>\n` (design "Branch layout").
@@ -819,7 +822,7 @@ mod tests {
         let tip = sh(&s, &repo, &["rev-parse", "pernix"]);
         assert_eq!(
             boot(&s, &repo, Some("u")).unwrap_err(),
-            StoreError::ForeignBranch
+            StoreError::ForeignBranch { origin: false }
         );
         assert_eq!(sh(&s, &repo, &["rev-parse", "pernix"]), tip);
         assert!(!repo.join(DATA_DIR).exists());
@@ -834,7 +837,7 @@ mod tests {
         sh(&s, &repo, &["branch", "-D", "pernix"]);
         assert_eq!(
             boot(&s, &repo, Some("u")).unwrap_err(),
-            StoreError::ForeignBranch
+            StoreError::ForeignBranch { origin: true }
         );
         assert!(
             !s.git(&repo, &["rev-parse", "-q", "--verify", BRANCH])
