@@ -9,9 +9,9 @@ use common::support::Daemon;
 use common::support::world::handle;
 use common::support::{fake_orca, serve_catalog};
 use common::{
-    FM, WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, orca_rule, orca_starts,
-    pernix, planned, planned_with, prompt_files, receipt_fixture, refuse_catalog, show,
-    start_world, start_world_with, worker_argv, worker_argv_with,
+    FM, Hold, WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, orca_rule,
+    orca_starts, pernix, planned, planned_with, prompt_files, receipt_fixture, refuse_catalog,
+    show, start_world, start_world_with, until, while_held, worker_argv, worker_argv_with,
 };
 use pernix_cli::start::Started;
 use serde_json::Value;
@@ -458,17 +458,15 @@ fn concurrent_starts_one_worker_start() {
     let (d, fakes, orca, main) = start_world("start-race");
     let id = planned(&d, &fakes, "Race");
     let argv = worker_argv(&id, "Race", &main, 1);
-    orca_rule(
-        &orca,
-        &argv,
-        &receipt_fixture("ready.json"),
-        0,
-        "sleep-ms 3000\n",
-    );
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
     let env = fm_env(&d, Some(&orca));
+    let hold = Hold::new(&orca);
     let (a, b) = std::thread::scope(|s| {
         let one = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &id]));
         let two = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &id]));
+        // The winner waits in `worker-start`, so the first to end is the refused one.
+        until("a refused start", || one.is_finished() || two.is_finished());
+        drop(hold);
         (one.join().unwrap(), two.join().unwrap())
     });
     let mut codes = [a.0, b.0];
@@ -978,16 +976,20 @@ fn concurrent_starts_respect_limit() {
     let (a, b) = (planned(&d, &fakes, "One"), planned(&d, &fakes, "Two"));
     let fixture = receipt_fixture("ready.json");
     let cfg = format!(
-        "sleep-ms 3000\n{}\t{f}\t0\n{}\t{f}\t0\n",
+        "{}\t{f}\t0\n{}\t{f}\t0\n",
         worker_argv(&a, "One", &main, 1),
         worker_argv(&b, "Two", &main, 1),
         f = fixture.display()
     );
     std::fs::write(orca.parent().unwrap().join("fake-orca.cfg"), cfg).unwrap();
     let env = fm_env(&d, Some(&orca));
+    let hold = Hold::new(&orca);
     let (x, y) = std::thread::scope(|s| {
         let one = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &a]));
         let two = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &b]));
+        // The winner waits in `worker-start`, so the first to end is the refused one.
+        until("a refused start", || one.is_finished() || two.is_finished());
+        drop(hold);
         (one.join().unwrap(), two.join().unwrap())
     });
     let mut codes = [x.0, y.0];
@@ -1014,21 +1016,21 @@ fn record_phase_capacity_full_exits_21_with_force_hint() {
     assert_eq!(code, 0, "{err}");
     let id = planned(&d, &fakes, "Late");
     let cfg = format!(
-        "sleep-ms 3000\n{}\t{}\t0\n",
+        "{}\t{}\t0\n",
         worker_argv(&id, "Late", &main, 1),
         receipt_fixture("ready.json").display()
     );
     std::fs::write(orca.parent().unwrap().join("fake-orca.cfg"), cfg).unwrap();
-    let (code, out, err) = std::thread::scope(|s| {
-        let start = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &id]));
-        // The check passed once its lease counts; lower the limit while `worker-start` sleeps.
-        while expect(&d, &fakes, &[], &["limit"], 0) != "in-progress: 2/2\n" {
-            assert!(!start.is_finished(), "start ended before its lease showed");
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        expect(&d, &fakes, &[], &["limit", "set", "1"], 0);
-        start.join().unwrap()
-    });
+    // The check passed once `worker-start` runs: its lease counts, then the limit drops.
+    let ((code, out, err), ()) = while_held(
+        &orca,
+        || run(&d, &fakes, &env, &["item", "start", &id]),
+        || {
+            let limit = expect(&d, &fakes, &[], &["limit"], 0);
+            assert_eq!(limit, "in-progress: 2/2\n");
+            expect(&d, &fakes, &[], &["limit", "set", "1"], 0);
+        },
+    );
     assert_eq!(code, 21, "{out}{err}");
     assert_eq!(orca_starts(&orca).len(), 1);
     let rec: Value =

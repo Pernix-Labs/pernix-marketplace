@@ -731,6 +731,55 @@ pub fn orca_cfg(orca: &Path, cfg: &str) {
     std::fs::write(dir.join("fake-orca.cfg"), cfg).expect("fake-orca.cfg");
 }
 
+/// Holds every fake `orca` call after it is logged, until dropped (a panic drops it too).
+pub struct Hold(PathBuf);
+
+impl Hold {
+    pub fn new(orca: &Path) -> Hold {
+        let file = orca.with_file_name("fake-orca.hold");
+        std::fs::write(&file, "").expect("fake-orca.hold");
+        Hold(file)
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Polls `f`; panics with `what` after 60 s.
+pub fn until(what: &str, mut f: impl FnMut() -> bool) {
+    let t0 = Instant::now();
+    while !f() {
+        assert!(t0.elapsed() < Duration::from_secs(60), "never: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Runs `second` while `first` waits in its first fake `orca` call; returns both results.
+pub fn while_held<A: Send, B>(
+    orca: &Path,
+    first: impl FnOnce() -> A + Send,
+    second: impl FnOnce() -> B,
+) -> (A, B) {
+    let before = orca_calls(orca).len();
+    let hold = Hold::new(orca);
+    std::thread::scope(|s| {
+        let h = s.spawn(first);
+        until("the first command's orca call", || {
+            assert!(
+                !h.is_finished(),
+                "the first command ended without an orca call"
+            );
+            orca_calls(orca).len() > before
+        });
+        let b = second();
+        drop(hold);
+        (h.join().unwrap(), b)
+    })
+}
+
 /// `<key>\t<fixture>\t<code>` cfg line.
 pub fn rule(key: &str, fixture: &Path, code: u8) -> String {
     format!("{key}\t{}\t{code}\n", fixture.display())

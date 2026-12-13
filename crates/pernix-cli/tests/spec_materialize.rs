@@ -10,7 +10,7 @@ use common::support::Daemon;
 use common::{
     LIST_KEY, SPEC_TASKS, as_env, block_key, create_key, dag_fixture, env_ref, first_creates,
     fm_env, fm_run, lww_lose, materialized, orca_calls, orca_cfg, orca_spec, pernix, receipt, rule,
-    run_pernix, seq, show, spec_doc, spec_files, spec_item, start_world, task_list,
+    run_pernix, seq, show, spec_doc, spec_files, spec_item, start_world, task_list, while_held,
 };
 
 const T1: &str = "task_000000000101";
@@ -108,7 +108,7 @@ fn new_coords_created_in_topo_order() {
 fn concurrent_materialize_one_writer() {
     let (d, fakes, orca, _) = start_world("spec-mat-race");
     let id = spec_item(&d, &fakes, SPEC_TASKS);
-    orca_cfg(&orca, &format!("sleep-ms 700\n{}", first_creates()));
+    orca_cfg(&orca, &first_creates());
     let env = fm_env(&d, Some(&orca));
     let home = d.scratch.root.join("home");
     let (data, f, args) = (
@@ -116,30 +116,24 @@ fn concurrent_materialize_one_writer() {
         fakes.clone(),
         ["spec", "materialize", id.as_str()],
     );
-    let first = std::thread::scope(|s| {
-        let h = s.spawn(|| run_pernix(&data, &home, &f, &args, &env_ref(&env), b""));
-        std::thread::sleep(Duration::from_millis(400));
-        // The assignee, another terminal: the foreman's run holds the lease.
-        let o = pernix(
-            &d,
-            &fakes,
-            &["spec", "materialize", &id],
-            &env_ref(&as_env(&d, &orca)),
-        );
-        let (out, err) = (
-            String::from_utf8_lossy(&o.stdout),
-            String::from_utf8_lossy(&o.stderr),
-        );
-        assert_eq!(o.status.code(), Some(10), "{out}{err}");
-        assert!(out.is_empty(), "{out}");
-        assert!(
-            err.starts_with(&format!(
-                "rule: DAG of {id} busy: another pernix spec command holds it (retry after it finishes or after "
-            )),
-            "{err}"
-        );
-        h.join().unwrap()
-    });
+    // The second is the assignee, another terminal: the foreman's run holds the lease.
+    let (first, o) = while_held(
+        &orca,
+        || run_pernix(&data, &home, &f, &args, &env_ref(&env), b""),
+        || pernix(&d, &fakes, &args, &env_ref(&as_env(&d, &orca))),
+    );
+    let (out, err) = (
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr),
+    );
+    assert_eq!(o.status.code(), Some(10), "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(
+        err.starts_with(&format!(
+            "rule: DAG of {id} busy: another pernix spec command holds it (retry after it finishes or after "
+        )),
+        "{err}"
+    );
     assert_eq!(first.status.code(), Some(0), "{first:?}");
     let creates = orca_calls(&orca)
         .iter()
@@ -376,19 +370,19 @@ fn partial_failure_records_created() {
 fn created_not_recorded_exit() {
     let (mut d, fakes, orca, _) = start_world("spec-mat-unrecorded");
     let id = spec_item(&d, &fakes, SPEC_TASKS);
-    orca_cfg(&orca, &format!("sleep-ms 600\n{}", first_creates()));
+    orca_cfg(&orca, &first_creates());
     let env = fm_env(&d, Some(&orca));
     let home = d.scratch.root.join("home");
     let (data, f) = (d.data.clone(), fakes.clone());
-    let args: Vec<String> = ["spec", "materialize", &id].map(String::from).into();
-    let h = std::thread::spawn(move || {
-        let a: Vec<&str> = args.iter().map(String::as_str).collect();
-        run_pernix(&data, &home, &f, &a, &env_ref(&env), b"")
-    });
-    std::thread::sleep(Duration::from_millis(300));
-    d.stop(); // memory-only leases: the run's lease is gone
-    d.start();
-    let o = h.join().unwrap();
+    let args = ["spec", "materialize", id.as_str()];
+    let (o, ()) = while_held(
+        &orca,
+        || run_pernix(&data, &home, &f, &args, &env_ref(&env), b""),
+        || {
+            d.stop(); // memory-only leases: the run's lease is gone
+            d.start();
+        },
+    );
     let err = String::from_utf8_lossy(&o.stderr);
     assert_eq!(o.status.code(), Some(33), "{err}");
     assert!(
