@@ -520,6 +520,19 @@ describe("details", () => {
     ])
       expect(s).toContain(want);
   });
+  test("Type is the first row, above Assignee, on desktop and phone", () => {
+    for (const mobile of [false, true])
+      for (const [type, label] of [
+        ["task", "Task"],
+        ["spec", "Spec"],
+        ["spike", "Spike"],
+      ] as const) {
+        const s = html(<Details view={v({ type })} system={null} mobile={mobile} />);
+        expect(s).toContain(
+          `<dl class="px-kvs"><div class="px-kv"><dt class="px-kv__key">Type</dt><dd class="px-kv__val">${label}</dd></div><div class="px-kv"><dt class="px-kv__key">Assignee</dt>`,
+        );
+      }
+  });
   test("defaults: None, Created on start, Task Approvals has Auto Merge and Auto Approve", () => {
     const s = html(<Details view={v()} system={null} />);
     expect(s).toContain(">None<");
