@@ -101,6 +101,7 @@ fn read_line(
 #[cfg(all(test, any(unix, all(windows, feature = "fake"))))]
 mod tests {
     use super::*;
+    use crate::discovery::tests::Scratch;
     use std::thread::{self, JoinHandle};
 
     const KEEPALIVE: &[u8] = br#"{"_keepalive":true}"#;
@@ -114,10 +115,10 @@ mod tests {
     /// Serves one connection: reads the request line, runs `reply` with a writer, closes.
     /// Returns the endpoint and the request line received (without `\n`).
     #[cfg(unix)]
-    fn serve(reply: Reply) -> (Endpoint, JoinHandle<Vec<u8>>) {
+    fn serve(dir: &Scratch, reply: Reply) -> (Endpoint, JoinHandle<Vec<u8>>) {
         use std::io::{BufRead, BufReader, Write};
         use std::os::unix::net::UnixListener;
-        let path = crate::discovery::tests::scratch("tr").join("s.sock");
+        let path = dir.path().join("s.sock");
         let listener = UnixListener::bind(&path).unwrap();
         let server = thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
@@ -135,7 +136,7 @@ mod tests {
     }
 
     #[cfg(windows)]
-    fn serve(reply: Reply) -> (Endpoint, JoinHandle<Vec<u8>>) {
+    fn serve(_dir: &Scratch, reply: Reply) -> (Endpoint, JoinHandle<Vec<u8>>) {
         use crate::fake::pipe_server::PipeServer;
         use std::sync::atomic::{AtomicU32, Ordering};
         static N: AtomicU32 = AtomicU32::new(0);
@@ -167,17 +168,21 @@ mod tests {
 
     #[test]
     fn keepalives_and_multi_chunk_line() {
-        let (endpoint, server) = serve(Box::new(|w| {
-            // Over 4 KiB of keepalives forces compaction in the small buffer below.
-            for _ in 0..300 {
-                w(KEEPALIVE);
-                w(b"\n");
-            }
-            w(br#"{"id":"p1","#);
-            thread::sleep(Duration::from_millis(30));
-            w(br#""ok":true}"#);
-            w(b"\n{\"trailing\":1}\n");
-        }));
+        let dir = Scratch::new("tr");
+        let (endpoint, server) = serve(
+            &dir,
+            Box::new(|w| {
+                // Over 4 KiB of keepalives forces compaction in the small buffer below.
+                for _ in 0..300 {
+                    w(KEEPALIVE);
+                    w(b"\n");
+                }
+                w(br#"{"id":"p1","#);
+                thread::sleep(Duration::from_millis(30));
+                w(br#""ok":true}"#);
+                w(b"\n{\"trailing\":1}\n");
+            }),
+        );
         let mut buf = Vec::with_capacity(4096);
         let line = call(&endpoint, &mut buf, 5000).unwrap();
         assert_eq!(&buf[line], br#"{"id":"p1","ok":true}"#);
@@ -189,10 +194,14 @@ mod tests {
     fn line_longer_than_buffer_grows_it() {
         let body = vec![b'x'; 10_000];
         let sent = body.clone();
-        let (endpoint, server) = serve(Box::new(move |w| {
-            w(&sent);
-            w(b"\n");
-        }));
+        let dir = Scratch::new("tr");
+        let (endpoint, server) = serve(
+            &dir,
+            Box::new(move |w| {
+                w(&sent);
+                w(b"\n");
+            }),
+        );
         let mut buf = Vec::with_capacity(4096);
         let line = call(&endpoint, &mut buf, 5000).unwrap();
         assert_eq!(&buf[line], &body[..]);
@@ -201,11 +210,15 @@ mod tests {
 
     #[test]
     fn timeout() {
-        let (endpoint, server) = serve(Box::new(|w| {
-            w(KEEPALIVE);
-            w(b"\n");
-            thread::sleep(Duration::from_millis(600));
-        }));
+        let dir = Scratch::new("tr");
+        let (endpoint, server) = serve(
+            &dir,
+            Box::new(|w| {
+                w(KEEPALIVE);
+                w(b"\n");
+                thread::sleep(Duration::from_millis(600));
+            }),
+        );
         let start = Instant::now();
         assert_eq!(
             call(&endpoint, &mut Vec::new(), 150),
@@ -217,7 +230,8 @@ mod tests {
 
     #[test]
     fn close_mid_line() {
-        let (endpoint, server) = serve(Box::new(|w| w(br#"{"id":"p1","ok""#)));
+        let dir = Scratch::new("tr");
+        let (endpoint, server) = serve(&dir, Box::new(|w| w(br#"{"id":"p1","ok""#)));
         assert_eq!(
             call(&endpoint, &mut Vec::new(), 5000),
             Err(TransportError::Eof)
@@ -227,12 +241,16 @@ mod tests {
 
     #[test]
     fn cap_is_too_large_and_shrinks() {
-        let (endpoint, server) = serve(Box::new(|w| {
-            let chunk = vec![b'x'; 1 << 20];
-            for _ in 0..=MAX_LINE >> 20 {
-                w(&chunk);
-            }
-        }));
+        let dir = Scratch::new("tr");
+        let (endpoint, server) = serve(
+            &dir,
+            Box::new(|w| {
+                let chunk = vec![b'x'; 1 << 20];
+                for _ in 0..=MAX_LINE >> 20 {
+                    w(&chunk);
+                }
+            }),
+        );
         let mut buf = Vec::with_capacity(INITIAL_BUF);
         assert_eq!(
             call(&endpoint, &mut buf, 20_000),
@@ -245,7 +263,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn connect_refused() {
-        let path = crate::discovery::tests::scratch("tr").join("none.sock");
+        let dir = Scratch::new("tr");
+        let path = dir.path().join("none.sock");
         let got = call(&Endpoint::Unix(path), &mut Vec::new(), 1000);
         assert!(matches!(got, Err(TransportError::Connect(_))), "{got:?}");
     }

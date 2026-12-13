@@ -358,12 +358,7 @@ mod tests {
 
     #[test]
     fn token_is_64_hex_trimmed() {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let d = std::env::temp_dir().join(format!("pernix-cli-token-{nanos}"));
-        std::fs::create_dir_all(&d).unwrap();
+        let d = crate::testutil::Scratch::new("token");
         let hex = "0123456789abcdef".repeat(4);
         std::fs::write(d.join("cli.token"), format!("{hex}\n")).unwrap();
         assert_eq!(&token(&d).unwrap()[..], hex.as_bytes());
@@ -376,7 +371,7 @@ mod tests {
             std::fs::write(d.join("cli.token"), bad).unwrap();
             assert!(token(&d).is_err(), "{bad}");
         }
-        std::fs::remove_dir_all(&d).unwrap();
+        std::fs::remove_dir_all(&*d).unwrap();
         assert!(token(&d).is_err());
     }
 

@@ -8,14 +8,31 @@ use std::path::{Path, PathBuf};
 use pernix_cli::Env;
 use pernix_cli::orca_write::orca_source;
 
+/// Scratch dir removed on drop, also after a panic.
+struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 const EXE: &str = if cfg!(windows) { "orca.exe" } else { "orca" };
 const APP: &str = "Applications/Orca.app/Contents/Resources/bin";
 
-fn scratch(name: &str) -> PathBuf {
+fn scratch(name: &str) -> Scratch {
     let dir = std::env::temp_dir().join(format!("pernix-tripwire-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    dir
+    Scratch(dir)
 }
 
 /// A `PATH` dir and a scratch `HOME` that both hold an `orca` the normal build would find.
@@ -48,7 +65,6 @@ fn orca_source_needs_fake_feature() {
     // A relative injection is refused.
     env.pernix_test_orca = Some(OsString::from("fake-orca"));
     assert_eq!(orca_source(true, &env), None);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -104,5 +120,4 @@ fn test_env_resolves_no_orca() {
     let dir = scratch("resolve");
     let env = planted(&dir);
     assert_eq!(orca_source(true, &env), None);
-    std::fs::remove_dir_all(&dir).unwrap();
 }

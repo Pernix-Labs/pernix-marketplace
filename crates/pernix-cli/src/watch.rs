@@ -1108,13 +1108,7 @@ mod tests {
     fn drain_caught_up_ack_batched() {
         use std::io::{BufRead as _, BufReader};
         use std::sync::{Arc, Mutex};
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!("pxack-{nanos}"));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testutil::Scratch::new("ack");
         let sock = dir.join("s");
         let l = std::os::unix::net::UnixListener::bind(&sock).unwrap();
         let bodies = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
@@ -1205,6 +1199,5 @@ mod tests {
             .map(|a| a["events"].as_array().unwrap().len())
             .sum();
         assert_eq!(acked, N);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

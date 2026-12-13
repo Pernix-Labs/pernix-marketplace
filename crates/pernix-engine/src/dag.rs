@@ -922,7 +922,7 @@ mod tests {
 
     #[test]
     fn standards_rules() {
-        let d = std::env::temp_dir().join(format!("pernix-std-{}", std::process::id()));
+        let d = crate::testutil::Scratch::new("std");
         let f = d.join(STANDARDS);
         std::fs::create_dir_all(f.parent().unwrap()).unwrap();
         assert_eq!(standards(&d), None);
@@ -934,6 +934,5 @@ mod tests {
         assert_eq!(standards(&d), None);
         std::fs::write(&f, "- be terse\n").unwrap();
         assert_eq!(standards(&d).as_deref(), Some("- be terse\n"));
-        std::fs::remove_dir_all(&d).unwrap();
     }
 }

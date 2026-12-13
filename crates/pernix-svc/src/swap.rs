@@ -1852,7 +1852,6 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(Faults::read(Some(&d)).fail, [Step::Replace]);
         assert!(Faults::read(None).fail.is_empty());
-        let _ = std::fs::remove_dir_all(&d);
         let _ = OsStr::new("");
     }
 }

@@ -112,10 +112,27 @@ fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn scratch(tag: &str) -> PathBuf {
+/// Scratch dir removed on drop, also after a panic.
+struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn scratch(tag: &str) -> Scratch {
     let d = std::env::temp_dir().join(format!("pernix-ts-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
-    d
+    Scratch(d)
 }
 
 /// Committed files, `.ts` only (the folder may hold tool config).
@@ -137,7 +154,6 @@ fn committed() -> BTreeMap<String, String> {
 fn no_drift() {
     let tmp = scratch("drift");
     let fresh = export(&tmp);
-    let _ = fs::remove_dir_all(&tmp);
     let old = committed();
     for (name, body) in &fresh {
         match old.get(name) {
@@ -156,7 +172,6 @@ fn no_drift() {
 fn write_ts() {
     let tmp = scratch("write");
     let fresh = export(&tmp);
-    let _ = fs::remove_dir_all(&tmp);
     let dir = workspace().join(API);
     fs::create_dir_all(&dir).unwrap();
     for name in committed().keys() {
@@ -172,7 +187,6 @@ fn write_ts() {
 fn tags_match_serde() {
     let tmp = scratch("tags");
     let files = export(&tmp);
-    let _ = fs::remove_dir_all(&tmp);
     let ts = |name: &str| files.get(&format!("{name}.ts")).unwrap().clone();
 
     // Internally tagged: `{"kind":"move", ...}`.
@@ -269,7 +283,6 @@ fn fixture() -> BTreeMap<String, Vec<String>> {
 fn fresh_lines(tag: &str) -> BTreeMap<String, Vec<String>> {
     let tmp = scratch(tag);
     let files = export(&tmp);
-    let _ = fs::remove_dir_all(&tmp);
     parse_fixture(&render_fixture(&files))
 }
 
@@ -292,7 +305,6 @@ fn fields(lines: &[String]) -> Vec<&str> {
 fn write_main_era_fixture() {
     let tmp = scratch("fixture");
     let files = export(&tmp);
-    let _ = fs::remove_dir_all(&tmp);
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(FIXTURE);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, render_fixture(&files)).unwrap();
@@ -687,7 +699,6 @@ fn refusal_unions_unchanged() {
 fn dag_command_override_only() {
     let tmp = scratch("dag");
     let files = export(&tmp);
-    let _ = fs::remove_dir_all(&tmp);
     let dag = &files["DagCommand.ts"];
     let decl: Vec<_> = dag
         .lines()
@@ -720,7 +731,6 @@ fn dag_command_override_only() {
 fn add_ruling_ts_has_no_source() {
     let tmp = scratch("ruling");
     let files = export(&tmp);
-    let _ = fs::remove_dir_all(&tmp);
     let cmd = &files["ProjectCommand.ts"];
     let add = cmd
         .split(r#""kind": "add-ruling""#)

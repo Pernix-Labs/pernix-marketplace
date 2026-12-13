@@ -257,6 +257,7 @@ pub fn utc(t: SystemTime, out: &mut [u8; 24]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::Scratch;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
@@ -285,11 +286,8 @@ mod tests {
         );
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("pernix-svc-log-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn scratch(name: &str) -> Scratch {
+        Scratch::new(&format!("log-{name}"))
     }
 
     #[test]
@@ -309,7 +307,6 @@ mod tests {
         drain(&long[..], &sink);
         let text = std::fs::read_to_string(&f).unwrap();
         assert_eq!(text.lines().count(), 5, "long line split at 8 KiB");
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -336,7 +333,6 @@ mod tests {
         assert_eq!(cur.lines().count(), 2);
         assert_eq!(old.lines().count(), 2);
         assert!(sink.size <= 2 * 66);
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     struct Flaky {

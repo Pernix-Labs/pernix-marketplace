@@ -222,7 +222,8 @@ mod tests {
     /// A client that connects and never sends cannot hold up the next call.
     #[test]
     fn silent_client_does_not_pin_server() {
-        let dir = crate::discovery::tests::scratch("fk-silent");
+        let scratch = crate::discovery::tests::Scratch::new("fk-silent");
+        let dir = scratch.path().to_path_buf();
         std::fs::write(dir.join("status.get.json"), r#"{"runtimeId":"x"}"#).unwrap();
         let fake = FakeRuntime::start(&dir);
         #[cfg(unix)]

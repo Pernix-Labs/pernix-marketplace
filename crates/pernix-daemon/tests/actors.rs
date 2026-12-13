@@ -357,10 +357,10 @@ async fn unreadable_peer_is_not_verified() {
 fn real_readers_consistent_for_own_pid() {
     use std::os::unix::fs::MetadataExt as _;
     let me = std::process::id();
-    let probe = std::env::temp_dir().join(format!("pnx-uid-{me}"));
+    let scratch = support::Scratch::new("uid");
+    let probe = scratch.root.join("probe");
     std::fs::write(&probe, b"").expect("probe");
     let file_uid = std::fs::metadata(&probe).expect("meta").uid();
-    let _ = std::fs::remove_file(&probe);
     assert_eq!(Os.uid(me).expect("uid"), file_uid);
     assert_eq!(
         Os.parent(me).expect("parent"),

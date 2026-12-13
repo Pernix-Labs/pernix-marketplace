@@ -522,6 +522,8 @@ pub(crate) mod tests {
         pub(crate) endpoint_json: String,
         pub(crate) requests: Arc<Mutex<Vec<String>>>,
         pub(crate) thread: JoinHandle<()>,
+        // Removes the dir on drop: held here so it outlives `dir` and the server thread.
+        pub(crate) _scratch: discovery::tests::Scratch,
     }
 
     pub(crate) fn write_disc(dir: &FsPath, endpoint_json: &str, runtime: &str, token: &str) {
@@ -549,7 +551,8 @@ pub(crate) mod tests {
 
     /// Serves `replies.len()` connections in order; discovery file says runtime `rt1`, `TOKEN`.
     pub(crate) fn serve(replies: Vec<Reply>) -> Server {
-        let dir = discovery::tests::scratch("cl");
+        let scratch = discovery::tests::Scratch::new("cl");
+        let dir = scratch.path().to_path_buf();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&requests);
         #[cfg(unix)]
@@ -611,6 +614,7 @@ pub(crate) mod tests {
             endpoint_json,
             requests,
             thread,
+            _scratch: scratch,
         }
     }
 

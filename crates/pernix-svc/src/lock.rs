@@ -342,13 +342,11 @@ pub fn instance_held(data: &Path) -> io::Result<bool> {
 #[cfg(all(test, unix))]
 pub(crate) mod tests {
     use super::*;
+    use crate::testutil::Scratch;
     use std::process::{Child, Command, Stdio};
 
-    pub(crate) fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("pernix-svc-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    pub(crate) fn scratch(name: &str) -> Scratch {
+        Scratch::new(name)
     }
 
     const HOLD: &str = "PERNIX_SVC_TEST_HOLD";
@@ -435,7 +433,6 @@ pub(crate) mod tests {
         drop(l);
         assert!(!d.join(INSTALL_SIDECAR).exists());
         InstallLock::acquire(&d, "x").unwrap();
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -467,7 +464,6 @@ pub(crate) mod tests {
         holder.0.kill().unwrap();
         holder.0.wait().unwrap();
         InstallLock::acquire(&d, "x").unwrap();
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -546,6 +542,5 @@ pub(crate) mod tests {
         drop(i);
         assert!(InstanceRec::read(&d).is_none(), "removed on drop");
         assert!(!instance_held(&d).unwrap());
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -184,11 +184,11 @@ mod tests {
     #[test]
     fn own_files_are_owned() {
         let me = euid();
-        let tmp = std::env::temp_dir().join(format!("pernix-svc-owner-{}", std::process::id()));
+        let dir = crate::testutil::Scratch::new("owner");
+        let tmp = dir.join("f");
         std::fs::write(&tmp, b"x").unwrap();
         assert!(owned_by(&tmp, me).unwrap());
         assert!(!owned_by(&tmp, me.wrapping_add(1)).unwrap());
-        let _ = std::fs::remove_file(&tmp);
     }
 
     /// F1, round 2: the service paths must resolve under the canonical account home; a scratch
@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn paths_outside_account_home_refused() {
         use std::path::Path;
-        let root = std::env::temp_dir().join(format!("pnx-uh-{}", std::process::id()));
+        let root = crate::testutil::Scratch::new("uh");
         let real = root.join("real");
         std::fs::create_dir_all(real.join("Library")).unwrap();
         let link = root.join("link");
@@ -217,6 +217,5 @@ mod tests {
         assert!(under_home([exe.as_path()], None).is_err());
         let account = account_home().expect("account home");
         assert!(account.is_absolute());
-        let _ = std::fs::remove_dir_all(&root);
     }
 }
