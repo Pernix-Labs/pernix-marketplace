@@ -1071,12 +1071,8 @@ pub(crate) mod tests {
         pub(crate) bin: BinDir,
         pub(crate) def: Def,
         pub(crate) world: Rc<RefCell<World>>,
-    }
-
-    impl Drop for Env {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
+        /// Removes `root` on drop.
+        _scratch: crate::testutil::Scratch,
     }
 
     pub(crate) fn env(name: &str) -> Env {
@@ -1086,10 +1082,9 @@ pub(crate) mod tests {
     /// `kind` definition paths on a Linux base (Windows kinds: text paths only).
     pub(crate) fn env_kind(name: &str, kind: Kind) -> Env {
         // Short root: the socket path must fit `sun_path` (`sun_len_ok`).
-        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let root = std::env::temp_dir().join(format!("psw{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        // First, so the guard removes the dir when a later step panics.
+        let scratch = crate::testutil::Scratch::new("swap");
+        let root = scratch.to_path_buf();
         let _ = name;
         let home = root.join("home");
         std::fs::create_dir_all(&home).unwrap();
@@ -1112,6 +1107,7 @@ pub(crate) mod tests {
         Env {
             data: home.join(".pernix"),
             root,
+            _scratch: scratch,
             home,
             from,
             bin,

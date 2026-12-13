@@ -45,11 +45,13 @@ impl Scratch {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!("pnx-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("home")).expect("scratch home");
-        std::fs::write(root.join("tag"), tag).expect("scratch tag");
-        std::fs::write(root.join("gitconfig-global"), "").expect("scratch global config");
-        std::fs::write(root.join("gitconfig-system"), "").expect("scratch system config");
-        Scratch { root }
+        // The guard owns `root` before the steps below, which can panic.
+        let s = Scratch { root };
+        std::fs::create_dir_all(s.root.join("home")).expect("scratch home");
+        std::fs::write(s.root.join("tag"), tag).expect("scratch tag");
+        std::fs::write(s.root.join("gitconfig-global"), "").expect("scratch global config");
+        std::fs::write(s.root.join("gitconfig-system"), "").expect("scratch system config");
+        s
     }
 
     /// The only vars a child sees: PATH (plus Windows basics), scratch HOME, scratch git config.
