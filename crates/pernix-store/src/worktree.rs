@@ -169,9 +169,10 @@ pub(crate) fn prepare(git: &Git, paths: &Paths, login: Option<&str>) -> Result<P
     // Refusals first, so a refused bootstrap writes nothing.
     let list = worktrees(git, main)?;
     let live = list.iter().position(|w| w.pernix && !w.prunable);
-    if let Some(w) = live.map(|i| &list[i]).filter(|w| w.path != paths.data) {
+    if let Some(i) = live.filter(|&i| list[i].path != paths.data) {
         return Err(StoreError::BranchCheckedOutElsewhere {
-            path: w.path.clone(),
+            path: list[i].path.clone(),
+            main: i == 0, // git lists the main checkout first
         });
     }
     let exists = paths.data.symlink_metadata().is_ok();
@@ -179,6 +180,7 @@ pub(crate) fn prepare(git: &Git, paths: &Paths, login: Option<&str>) -> Result<P
     if exists && live.is_none() && !ours {
         return Err(StoreError::PathOccupied {
             path: paths.data.clone(),
+            worktree: list.iter().any(|w| w.path == paths.data && !w.prunable),
         });
     }
 
@@ -384,15 +386,24 @@ fn rev(git: &Git, dir: &Path, r: &str) -> Result<Option<String>, StoreError> {
     }
 }
 
-/// A `pernix` branch without `pernix.toml` at its root is not ours (R6.7).
+/// A `pernix` branch without `pernix.toml` at its root is not ours (R6.7). Only a root tree that
+/// git could read says so: an unreadable branch can be a real board.
 fn marker(git: &Git, dir: &Path, tip: &str, origin: bool) -> Result<(), StoreError> {
-    let spec = format!("{tip}:{SCHEMA_FILE}");
-    git.run(GitOp::Bootstrap, dir, &["cat-file", "-e", &spec])
-        .map(drop)
-        .map_err(|e| match e {
-            StoreError::Git { .. } => StoreError::ForeignBranch { origin },
-            e => e, // a timeout or a lock says nothing about the branch
-        })
+    let args = ["ls-tree", "--name-only", tip, SCHEMA_FILE];
+    match git.run(GitOp::Bootstrap, dir, &args) {
+        Ok(out) if out.is_empty() => Err(StoreError::ForeignBranch { origin }),
+        Ok(_) => Ok(()),
+        // git can say only "not a tree object", so name the branch.
+        Err(StoreError::Git { op, code, stderr }) => {
+            let branch = if origin { "origin/pernix" } else { "pernix" };
+            Err(StoreError::Git {
+                op,
+                code,
+                stderr: format!("branch {branch} at {tip}: {stderr}").into(),
+            })
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// `pernix.toml` must be exactly `schema = <u32>\n` (design "Branch layout").
@@ -846,6 +857,34 @@ mod tests {
         );
     }
 
+    /// it_dd45ee26dc: only a root tree git could read makes a branch foreign.
+    #[test]
+    fn unreadable_branch_is_not_foreign() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let g = git(&s);
+        let tip = branch_with(&s, &repo, &[(SCHEMA_FILE, SCHEMA_TOML)]);
+        let lose = |spec: &str| {
+            let oid = sh(&s, &repo, &["rev-parse", spec]);
+            let (dir, file) = oid.trim_end().split_at(2);
+            fs::remove_file(repo.join(".git/objects").join(dir).join(file)).expect("rm object");
+        };
+        lose("pernix:pernix.toml"); // the tree still names it
+        assert_eq!(marker(&g, &repo, &tip, false), Ok(()));
+        for (spec, origin, name) in [
+            ("pernix^{tree}", false, "pernix"),
+            ("pernix", true, "origin/pernix"),
+        ] {
+            lose(spec);
+            let e = marker(&g, &repo, &tip, origin).unwrap_err();
+            let want = format!("branch {name} at {tip}: fatal: ");
+            assert!(
+                matches!(&e, StoreError::Git { stderr, .. } if stderr.starts_with(&want)),
+                "{e:?}"
+            );
+        }
+    }
+
     #[test]
     fn branch_without_worktree_is_re_added() {
         let s = Scratch::new();
@@ -1010,7 +1049,8 @@ mod tests {
         assert_eq!(
             boot(&s, &repo, Some("u")).unwrap_err(),
             StoreError::PathOccupied {
-                path: real(&repo).join(DATA_DIR)
+                path: real(&repo).join(DATA_DIR),
+                worktree: false,
             }
         );
         assert_eq!(
@@ -1038,9 +1078,31 @@ mod tests {
         );
         assert_eq!(
             boot(&s, &repo, None).unwrap_err(),
-            StoreError::BranchCheckedOutElsewhere { path: real(&other) }
+            StoreError::BranchCheckedOutElsewhere {
+                path: real(&other),
+                main: false
+            }
         );
         assert!(!repo.join(DATA_DIR).exists());
+        // it_dd45ee26dc: the main checkout itself is never offered for removal.
+        sh(
+            &s,
+            &repo,
+            &["worktree", "remove", "--force", &other.to_string_lossy()],
+        );
+        sh(&s, &repo, &["switch", "-q", "pernix"]);
+        let e = boot(&s, &repo, None).unwrap_err();
+        assert_eq!(
+            e,
+            StoreError::BranchCheckedOutElsewhere {
+                path: real(&repo),
+                main: true
+            }
+        );
+        assert!(
+            e.to_string().ends_with(" — switch it to another branch"),
+            "{e}"
+        );
     }
 
     #[test]

@@ -23,15 +23,19 @@ pub enum StoreError {
         found: Box<str>,
         need: &'static str,
     },
+    /// `worktree`: `path` is a worktree of this repo on another branch.
     PathOccupied {
         path: PathBuf,
+        worktree: bool,
     },
     /// `origin`: the branch is the remote's, there is no local one.
     ForeignBranch {
         origin: bool,
     },
+    /// `main`: `path` is the main checkout, not a linked worktree.
     BranchCheckedOutElsewhere {
         path: PathBuf,
+        main: bool,
     },
     SchemaTooNew {
         found: u32,
@@ -289,22 +293,31 @@ impl fmt::Display for StoreError {
                 "git {} is too old — install git {need} or newer",
                 OneLine(found)
             ),
-            Self::PathOccupied { path } => {
+            // Its index can hold writes not committed yet: a switch keeps them, a prune does not.
+            Self::PathOccupied { path, worktree: true } => {
                 show(f, path)?;
-                // It can be a registered worktree on another branch: prune lets pernix add its own.
-                f.write_str(" exists and is not the pernix data worktree — move it away and run `git worktree prune` in this repo")
+                f.write_str(" is not on branch pernix — run `git switch pernix` in it, and if that branch was renamed, rename it back first")
             }
+            Self::PathOccupied { path, worktree: false } => {
+                show(f, path)?;
+                f.write_str(" exists and is not the pernix data worktree — move it away")
+            }
+            // A board whose marker was deleted looks the same: a rename takes its items away.
             Self::ForeignBranch { origin: false } => f.write_str(
-                "branch pernix has no pernix.toml at its root — rename that branch",
+                "branch pernix has no pernix.toml at its root — if it holds a board, restore pernix.toml from its history and commit it there, else rename that branch",
             ),
             // The fetch leaves a stale `origin/pernix` behind, and an open adopts it.
             Self::ForeignBranch { origin: true } => f.write_str(
-                "branch pernix on origin has no pernix.toml at its root — rename it on origin and run `git branch -dr origin/pernix` in this repo",
+                "branch pernix on origin has no pernix.toml at its root — if it holds a board, restore pernix.toml from its history and push it, else rename it on origin and run `git branch -dr origin/pernix` in this repo",
             ),
-            Self::BranchCheckedOutElsewhere { path } => {
+            Self::BranchCheckedOutElsewhere { path, main } => {
                 f.write_str("branch pernix is checked out at ")?;
                 show(f, path)?;
-                f.write_str(" — switch that worktree to another branch or remove it")
+                f.write_str(if *main {
+                    " — switch it to another branch"
+                } else {
+                    " — commit its changes, then switch that worktree to another branch or remove it"
+                })
             }
             Self::SchemaTooNew { found, supported } => write!(
                 f,
@@ -505,14 +518,30 @@ impl StoreError {
                 "run `git config --local --replace-all pernix.user <login>` in this repo"
             }
             Self::GitBusy { .. } => {
-                "wait for that process to end, or delete the lock file it left behind"
+                "wait for that process to end, and delete the lock file only if no git process runs in this repo"
             }
             Self::GitTimeout { .. } => "check that git answers in this repo",
-            Self::Git { .. } => "fix what git reports",
+            // Without its index every item reads as deleted, and writes not committed yet are only
+            // in the files.
+            Self::Git {
+                op: GitOp::Commit,
+                stderr,
+                ..
+            } if stderr.contains("index file") && !stderr.contains("Permission denied") => {
+                "copy .pernix, delete that index file, then run `git reset` and `git add -A` in .pernix"
+            }
+            Self::Git { .. } => {
+                "copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports"
+            }
             Self::Corrupt { .. } => {
                 "restore its last good version from the pernix branch history and commit it in .pernix"
             }
-            Self::Io { kind, .. } => match kind {
+            Self::Io { path, kind } => match kind {
+                // The branch may have moved without the index: the next commit would then delete
+                // the items of the interrupted merge.
+                K::InvalidData | K::IsADirectory if path.ends_with("merge-intent") => {
+                    "copy .pernix, move this file away, then run `git reset --hard` in .pernix (writes not committed yet stay only in the copy)"
+                }
                 K::NotFound => "restore it from the pernix branch",
                 K::InvalidData | K::AlreadyExists | K::IsADirectory | K::NotADirectory => {
                     "move it away"
@@ -580,12 +609,20 @@ mod tests {
             ),
             (
                 StoreError::GitBusy { op },
-                "git bootstrap busy: another git process holds a lock — wait for that process to end, or delete the lock file it left behind",
+                "git bootstrap busy: another git process holds a lock — wait for that process to end, and delete the lock file only if no git process runs in this repo",
             ),
             // The reason keeps a dash of its own.
             (
                 git,
-                "git bootstrap failed (exit 1): a — b — fix what git reports",
+                "git bootstrap failed (exit 1): a — b — copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports",
+            ),
+            (
+                StoreError::Git {
+                    op: GitOp::Commit,
+                    code: Some(128),
+                    stderr: "fatal: i: index file open failed: Permission denied".into(),
+                },
+                "git commit failed (exit 128): fatal: i: index file open failed: Permission denied — copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports",
             ),
             (io(K::InvalidData), "p: invalid data — move it away"),
             (

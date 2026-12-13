@@ -621,7 +621,7 @@ fn unreadable_repo_names_why_and_the_next_step() {
         std::fs::create_dir_all(main.join("docs/specs")).unwrap();
     });
     let why = format!(
-        "cannot be read: branch pernix has no pernix.toml at its root — rename that branch, then run `pernix repo login {REPO} --login <login>`"
+        "cannot be read: branch pernix has no pernix.toml at its root — if it holds a board, restore pernix.toml from its history and commit it there, else rename that branch, then run `pernix repo login {REPO} --login <login>`"
     );
     let o = pernix(&d, &fakes, &["repo", "push", REPO, "off"], &[]);
     assert_eq!(o.status.code(), Some(18));
