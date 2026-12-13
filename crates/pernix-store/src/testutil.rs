@@ -23,10 +23,12 @@ impl Scratch {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!("pernix-store-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("home")).expect("scratch home");
-        std::fs::write(root.join("gitconfig-global"), "").expect("scratch global config");
-        std::fs::write(root.join("gitconfig-system"), "").expect("scratch system config");
-        Self { root }
+        // The guard owns `root` before the steps below, which can panic.
+        let s = Self { root };
+        std::fs::create_dir_all(s.root.join("home")).expect("scratch home");
+        std::fs::write(s.root.join("gitconfig-global"), "").expect("scratch global config");
+        std::fs::write(s.root.join("gitconfig-system"), "").expect("scratch system config");
+        s
     }
 
     /// Child env: clear flag `true` plus the only vars a git child sees (callers wrap it in `GitEnv`).

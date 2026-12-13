@@ -86,8 +86,7 @@ mod tests {
 
     #[test]
     fn probe_cases() {
-        let dir = std::env::temp_dir().join(format!("pernix-svc-version-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testutil::Scratch::new("version");
         let ok = script(&dir, "ok", "echo 'pernixd 0.0.1'");
         assert_eq!(probe(&ok).unwrap(), "0.0.1");
         let other = script(&dir, "other", "echo 'pernix 0.0.1'");
@@ -100,6 +99,5 @@ mod tests {
         assert!(t.elapsed() < Duration::from_secs(5), "{e}");
         assert!(e.to_string().contains("no exit within"), "{e}");
         assert!(probe(&dir.join("missing")).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

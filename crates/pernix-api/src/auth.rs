@@ -383,11 +383,10 @@ mod tests {
         Seq(AtomicU8::new(1))
     }
 
-    fn scratch(name: &str) -> DataDir {
-        let d = std::env::temp_dir().join(format!("pernix-auth-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        DataDir(d)
+    fn scratch(name: &str) -> crate::testutil::Scratch {
+        let d = crate::testutil::Scratch::new(&format!("a-{name}"));
+        std::fs::create_dir_all(&d.0).unwrap();
+        d
     }
 
     const DAY: i64 = DAY_MS;
@@ -480,7 +479,6 @@ mod tests {
                 .mode();
             assert_eq!(m & 0o777, 0o600);
         }
-        let _ = std::fs::remove_dir_all(&d.0);
     }
 
     #[test]
@@ -501,7 +499,6 @@ mod tests {
         assert!(s.check(&id, Millis(t0.0 + 91 * DAY)).is_none(), "removed");
         assert!(s.check("nothex", t0).is_none());
         assert!(format!("{s:?}").starts_with("Sessions("));
-        let _ = std::fs::remove_dir_all(&d.0);
     }
 
     #[test]
@@ -515,7 +512,6 @@ mod tests {
         let mut s = Sessions::load(&d, &e, now).unwrap();
         assert!(s.check(&id, now).is_none());
         assert!(s.rows.is_empty());
-        let _ = std::fs::remove_dir_all(&d.0);
     }
 
     #[test]
@@ -530,7 +526,6 @@ mod tests {
         let mut s = Sessions::load(&d, &e, now).unwrap();
         assert!(s.check(&a, now).is_none());
         assert!(s.check(&b, now).is_none(), "remote revoked too (R4.8)");
-        let _ = std::fs::remove_dir_all(&d.0);
     }
 
     /// R4.6: the kind survives a restart; old two-field rows read as Loopback; an unknown
@@ -558,7 +553,6 @@ mod tests {
         let mut s = Sessions::load(&d, &e, now).unwrap();
         assert_eq!(s.check(&desk, now), Some(SessionKind::Loopback), "old row");
         assert_eq!(s.check(&phone, now), None, "unknown markers dropped");
-        let _ = std::fs::remove_dir_all(&d.0);
     }
 
     #[test]

@@ -81,9 +81,8 @@ mod tests {
 
     #[test]
     fn file_and_union() {
-        let dir = std::env::temp_dir().join(format!("pernix-logins-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let data = DataDir(dir.clone());
+        let dir = crate::testutil::Scratch::new("logins");
+        let data = DataDir(dir.to_path_buf());
         let mut l = Logins::load(&data).unwrap();
         assert!(l.own().is_empty());
         l.set(
@@ -101,6 +100,5 @@ mod tests {
         assert_eq!(again.own(), [Box::from("bob")]);
         again.union(&["carol", "bob"]);
         assert_eq!(again.own(), [Box::from("bob"), Box::from("carol")]);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

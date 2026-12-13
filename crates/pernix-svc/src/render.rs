@@ -387,8 +387,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn plutil_lint() {
-        let dir = std::env::temp_dir().join(format!("pernix-svc-plutil-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testutil::Scratch::new("plutil");
         let file = dir.join("io.github.pernix-labs.pernixd.plist");
         let d = def(Os::Macos, Kind::Launchd);
         std::fs::write(
@@ -403,7 +402,6 @@ mod tests {
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(
             out.status.success(),
             "{}",

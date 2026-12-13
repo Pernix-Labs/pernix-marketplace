@@ -21,6 +21,8 @@ pub mod render;
 pub mod selfdel;
 pub mod stop;
 pub mod swap;
+#[cfg(test)]
+mod testutil;
 pub mod version;
 
 pub use fake::Fake;

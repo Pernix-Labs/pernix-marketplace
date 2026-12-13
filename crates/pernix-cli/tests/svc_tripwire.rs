@@ -6,6 +6,23 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::process::Command;
 
+/// Scratch root removed on drop, also after a panic.
+struct Scratch(std::path::PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn binary_refuses_real_managers() {
     // A live build would reach the real launchctl (absolute paths bypass the scratch PATH):
@@ -20,7 +37,8 @@ fn binary_refuses_real_managers() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("pnx-trip-{}-{nanos}", std::process::id()));
+    let root =
+        Scratch(std::env::temp_dir().join(format!("pnx-trip-{}-{nanos}", std::process::id())));
     let home = root.join("home");
     let path = root.join("path");
     let src = root.join("src");
@@ -115,5 +133,4 @@ fn binary_refuses_real_managers() {
     for p in ["Library/LaunchAgents", ".config/systemd", ".local/bin"] {
         assert!(!home.join(p).exists(), "{p} created");
     }
-    std::fs::remove_dir_all(&root).unwrap();
 }

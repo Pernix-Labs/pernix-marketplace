@@ -322,30 +322,22 @@ pub fn task_list(exe: &Path, timeout: Duration) -> Result<HashMap<TaskId, Box<st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::Scratch;
     use std::fs;
     use std::time::Instant;
 
     const TERM: &str = "term_00000000-0000-4000-8000-000000000001";
 
     struct Fake {
-        dir: PathBuf,
+        dir: Scratch,
         exe: PathBuf,
         spec: PathBuf,
     }
 
-    impl Drop for Fake {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.dir);
-        }
-    }
-
     /// `fake-orca` linked (or copied) to a scratch dir as `orca`, answering `key` with `fixture` / `code`.
     fn fake(fixture: &str, code: u8, extra: &str) -> Fake {
-        let mut r = [0u8; 8];
-        getrandom::fill(&mut r).unwrap();
-        let tag = u64::from_le_bytes(r);
-        let dir = std::env::temp_dir().join(format!("pernix-orca-write-{tag:016x}"));
-        fs::create_dir_all(&dir).unwrap();
+        // First, so the guard removes the dir when a later step panics.
+        let dir = Scratch::new("orca-write");
         let name = format!("fake-orca{}", std::env::consts::EXE_SUFFIX);
         let built = std::env::current_exe()
             .unwrap()

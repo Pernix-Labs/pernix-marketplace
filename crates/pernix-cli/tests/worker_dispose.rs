@@ -59,24 +59,26 @@ fn world(tag: &str) -> W {
     let root = std::env::temp_dir().join(format!("pnx-wd-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (home, bin, odir) = (root.join("home"), root.join("bin"), root.join("orca"));
-    for d in [&home, &bin, &odir] {
-        std::fs::create_dir_all(d).unwrap();
-    }
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(real_git(), bin.join("git")).unwrap();
     let orca = odir.join(format!("orca{}", std::env::consts::EXE_SUFFIX));
-    // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
-    std::fs::hard_link(built("fake-orca"), &orca)
-        .or_else(|_| std::fs::copy(built("fake-orca"), &orca).map(drop))
-        .unwrap();
-    W {
+    // The guard owns `root` before the steps below, which can panic.
+    let w = W {
         data: root.join("data"),
         cwd: root.clone(),
         root,
         home,
         bin,
         orca,
+    };
+    for d in [&w.home, &w.bin, &odir] {
+        std::fs::create_dir_all(d).unwrap();
     }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(real_git(), w.bin.join("git")).unwrap();
+    // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
+    std::fs::hard_link(built("fake-orca"), &w.orca)
+        .or_else(|_| std::fs::copy(built("fake-orca"), &w.orca).map(drop))
+        .unwrap();
+    w
 }
 
 /// A committed `fixtures/dag` file as text.

@@ -228,14 +228,48 @@ pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// Fresh empty dir under the temp dir (short, for unix socket paths).
-    pub(crate) fn scratch(tag: &str) -> PathBuf {
-        static N: AtomicU32 = AtomicU32::new(0);
-        let n = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("po-{tag}-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    /// Fresh empty dir `po-<tag>-<pid>-<n>` under the temp dir (short, for unix socket paths),
+    /// removed on drop. Keep it alive until every use of `path()` and every thread or process
+    /// that uses it has ended.
+    pub(crate) struct Scratch(PathBuf);
+
+    impl Scratch {
+        pub(crate) fn new(tag: &str) -> Scratch {
+            static N: AtomicU32 = AtomicU32::new(0);
+            let n = N.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!("po-{tag}-{}-{n}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Scratch(dir)
+        }
+
+        pub(crate) fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn scratch_removed_on_drop_and_panic() {
+        let s = Scratch::new("drop");
+        let dir = s.path().to_path_buf();
+        assert!(dir.is_dir());
+        drop(s);
+        assert!(!dir.exists());
+
+        let mut seen = None;
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let s = Scratch::new("panic");
+            seen = Some(s.path().to_path_buf());
+            panic!("boom");
+        }));
+        assert!(caught.is_err());
+        assert!(!seen.expect("path recorded").exists());
     }
 
     fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
@@ -316,17 +350,15 @@ pub(crate) mod tests {
     }
 
     fn read_json(json: &str) -> Result<Discovery, Reason> {
-        let dir = scratch("disc");
-        std::fs::write(dir.join(FILE), json).unwrap();
-        read(&dir)
+        let s = Scratch::new("disc");
+        std::fs::write(s.path().join(FILE), json).unwrap();
+        read(s.path())
     }
 
     #[test]
     fn read_reasons() {
-        assert_eq!(
-            read(&scratch("none")).unwrap_err(),
-            Reason::DiscoveryMissing
-        );
+        let s = Scratch::new("none");
+        assert_eq!(read(s.path()).unwrap_err(), Reason::DiscoveryMissing);
         // This platform's transport kind.
         let unix = if cfg!(windows) {
             r#"{"kind":"named-pipe","endpoint":"/s.sock"}"#
@@ -414,7 +446,8 @@ pub(crate) mod tests {
     #[test]
     fn untrusted_socket_dir() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = scratch("trust");
+        let s = Scratch::new("trust");
+        let dir = s.path().to_path_buf();
         let daemon = dir.join(".orca-daemon-1");
         let rt = daemon.join("rt");
         std::fs::create_dir_all(&rt).unwrap();

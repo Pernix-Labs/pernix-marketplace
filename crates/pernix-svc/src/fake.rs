@@ -365,12 +365,10 @@ impl Manager for Fake {
 mod tests {
     use super::*;
     use crate::paths::{Os, definition, test_base};
+    use crate::testutil::Scratch;
 
-    fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("pernix-svc-fake-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn scratch(name: &str) -> Scratch {
+        Scratch::new(&format!("fake-{name}"))
     }
 
     /// A def whose exe is `/bin/sh` so `start` spawns something harmless.
@@ -424,7 +422,6 @@ mod tests {
         let reg = f.state().registered.unwrap();
         assert_eq!(reg.argv, ["/bin/sh", "run", "--service", "launchd"]);
         assert_eq!((reg.hash, reg.len), (fnv(b"<plist/>"), 8));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -472,7 +469,6 @@ mod tests {
         assert_eq!(f.state().child, None);
         assert!(!alive(pid));
         assert_eq!(f.query(&d).unwrap().running, None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -500,7 +496,6 @@ mod tests {
             calls(&dir),
             ["register:true", "enable:false", "enable:true", "start:true"]
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -538,7 +533,6 @@ mod tests {
                 "register:true"
             ]
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -548,6 +542,5 @@ mod tests {
         let mut f = Fake::new(&dir, Kind::Launchd);
         assert!(f.start(&def).is_err());
         f.stop(&def).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

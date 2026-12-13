@@ -307,8 +307,7 @@ mod tests {
 
     #[test]
     fn which_skips_relative_and_missing_entries() {
-        let dir = std::env::temp_dir().join(format!("pernix-which-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testutil::Scratch::new("which");
         let file = if cfg!(windows) { "git.exe" } else { "git" };
         fs::write(dir.join(file), b"").unwrap();
         let path = std::env::join_paths([Path::new("rel"), &dir.join("none"), &dir]).unwrap();
@@ -318,6 +317,5 @@ mod tests {
         };
         assert_eq!(which(Prog::Git, &env), Some(dir.join(file)));
         assert_eq!(which(Prog::Gh, &env), None);
-        fs::remove_dir_all(&dir).unwrap();
     }
 }

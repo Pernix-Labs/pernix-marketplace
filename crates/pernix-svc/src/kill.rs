@@ -185,7 +185,7 @@ mod tests {
 
     /// Scratch data dir with the instance lock held by this test and a record for a
     /// `/bin/sleep` child.
-    fn setup(name: &str) -> (std::path::PathBuf, Instance, Sleeper, InstanceRec) {
+    fn setup(name: &str) -> (crate::testutil::Scratch, Instance, Sleeper, InstanceRec) {
         let d = scratch(name);
         let inst = Instance::acquire(&d).unwrap();
         let child = Sleeper(Command::new("/bin/sleep").arg("30").spawn().unwrap());
@@ -219,7 +219,6 @@ mod tests {
             )
         );
         assert!(alive(&mut c));
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -232,7 +231,6 @@ mod tests {
             Reason::Exe
         );
         assert!(alive(&mut c));
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -248,7 +246,6 @@ mod tests {
             }
         );
         assert!(alive(&mut c));
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -260,7 +257,6 @@ mod tests {
             Reason::LockFree
         );
         assert!(alive(&mut c));
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -271,7 +267,6 @@ mod tests {
         let e = kill_proven(&d, &Health(Some((rec.pid + 1, rec.boot)))).unwrap_err();
         assert_eq!(e.reason, Reason::Boot);
         assert!(alive(&mut c));
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// F6: pid 0 (the process group) and our own pid are never signalled.
@@ -287,7 +282,6 @@ mod tests {
             assert_eq!(e.reason, Reason::Pid, "{pid}");
         }
         assert!(alive(&mut c));
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -299,6 +293,5 @@ mod tests {
         );
         use std::os::unix::process::ExitStatusExt as _;
         assert_eq!(c.0.wait().unwrap().signal(), Some(libc::SIGKILL));
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

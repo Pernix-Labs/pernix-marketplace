@@ -84,9 +84,8 @@ mod tests {
 
     #[test]
     fn round_trip_and_missing() {
-        let dir = std::env::temp_dir().join(format!("pernix-roots-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let data = DataDir(dir.clone());
+        let dir = crate::testutil::Scratch::new("roots");
+        let data = DataDir(dir.to_path_buf());
         assert_eq!(load(&data).unwrap(), []);
         let roots = vec![
             Root {
@@ -114,6 +113,5 @@ mod tests {
         std::fs::write(dir.join(FILE), "r3\t/x\n").unwrap();
         assert!(!load(&data).unwrap()[0].folder);
         assert!(!dir.join("repos.tmp").exists());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
