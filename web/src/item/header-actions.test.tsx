@@ -80,8 +80,31 @@ const { Notice } = await import("./Notice");
 const ID = "it_0123456789";
 const flag = (reason: Flag["reason"]): Flag => ({ kind: "waiting-human", reason, raisedAt: 0 });
 const v = (o: Partial<ItemView> = {}): ItemView => ({ ...item(ID), ...o });
+const held = { ...item(ID).review, rejections: 3, heldSince: 0 };
+const dag = {
+  from: null,
+  at: null,
+  approved: 0,
+  total: 1,
+  lost: [],
+  coords: [
+    {
+      coord: "2",
+      title: "T",
+      state: "escalated",
+      round: 3,
+      verdict: null,
+      rework: 3,
+      task: "task_2",
+      reworkTask: null,
+      removed: false,
+      escalatedAt: 5,
+    },
+  ],
+} satisfies ItemView["dag"];
 const all = v({
   status: "code-review",
+  review: held,
   pr: { number: 41 } as ItemView["pr"],
   flags: [
     flag({ "doc-approval": "design" }),
@@ -163,7 +186,7 @@ describe("flags -> header actions", () => {
 
 describe("DAG Override and Take back merge approval (D9, D10)", () => {
   const dagCap: Flag = { kind: "waiting-foreman", reason: "dag-cap", raisedAt: 0 };
-  const capped = v({ type: "spec", status: "in-progress", flags: [dagCap] });
+  const capped = v({ type: "spec", status: "in-progress", dag, flags: [dagCap] });
   const pr = (permission: number | null, merged: string | null) =>
     v({ status: "pr", pr: { number: 7, permission, merged } as ItemView["pr"] });
   test("dag truth table", () => {
@@ -173,7 +196,7 @@ describe("DAG Override and Take back merge approval (D9, D10)", () => {
       { ...capped, writable: false },
       { ...capped, status: "code-review" as const },
       { ...capped, type: "task" as const },
-      { ...capped, flags: [] },
+      { ...capped, dag: undefined },
     ])
       expect(humanActions(off).dag).toBe(false);
   });
@@ -354,12 +377,20 @@ describe("send owned by Header", () => {
   });
 
   test("Override keeps the stage captured at open when the round-cap flag clears", async () => {
-    const qa = { ...all, status: "qa" as const, flags: [flag({ "round-cap": "qa" })] };
+    const qa = {
+      ...all,
+      status: "qa" as const,
+      qa: { ...item(ID).qa, rejections: 3, heldSince: 0 },
+      flags: [flag({ "round-cap": "qa" })],
+    };
     const btn = find(render(qa), (n) => n.props?.children === "Override");
     if (!btn) throw new Error("no button");
     (btn.props.onClick as () => void)();
     await tick();
-    const d = find(render({ ...qa, flags: [] }), (n) => n.type === confirm.ConfirmAction);
+    const d = find(
+      render({ ...qa, qa: item(ID).qa, flags: [] }),
+      (n) => n.type === confirm.ConfirmAction,
+    );
     expect(d?.props.stage).toBe("qa");
   });
 
@@ -782,7 +813,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     "round-cap": {
       kind: "waiting-foreman",
       reason: { "round-cap": "code-review" },
-      at: { status: "code-review" },
+      at: { status: "code-review", review: held },
       text: "You or the foreman can override it with a reason.",
       action: "Override",
     },
@@ -826,7 +857,8 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     },
     "dag-cap": {
       kind: "waiting-foreman",
-      text: "A DAG task hit its rework cap.",
+      at: { dag },
+      text: "DAG task 2 hit its rework cap.",
       action: "Override",
     },
     "pr-conflict": {
@@ -863,7 +895,8 @@ describe("every flag reason: its sentence, its action, and Override only for a l
 
   test.each(all)("$tag on a Spec in progress: Override only for a limit", (r) => {
     const cap = r.tag === "round-cap" || r.tag === "dag-cap";
-    expect(count(page(spec([raised(r)])), ">Override<")).toBe(cap ? 1 : 0);
+    const at = r.tag === "round-cap" ? { review: held } : r.tag === "dag-cap" ? { dag } : {};
+    expect(count(page(spec([raised(r)], at)), ">Override<")).toBe(cap ? 1 : 0);
   });
   test.each(all)("$tag: its sentence once, and its action", (r) => {
     const s = page(spec([raised(r)], r.at));
@@ -884,8 +917,8 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     const at = { startRequest: { by: "human" as const, at: 0, restart: true } };
     const on = all.filter((r) => ["dispatch-lost", "start-requested"].includes(r.tag));
     const s = page(spec(on.map(raised), at));
-    expect(count(s, "Waits for the foreman to start the agent.")).toBe(1);
-    expect(s).toMatch(/disabled[^>]*>Request restart</);
+    expect(count(s, ">Waits for the foreman to start the agent.<")).toBe(1);
+    expect(s).toMatch(/disabled[^>]*title="Waits for the foreman[^>]*>Request restart</);
   });
   const restarts = ["dispatch-failed", "dispatch-lost", "no-heartbeat", "terminal-gone"] as const;
   const stages = ["specifying", "in-progress", "code-review", "qa", "pr"] as const;

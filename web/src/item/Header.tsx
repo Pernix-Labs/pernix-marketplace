@@ -4,6 +4,7 @@ import type {
   DocGate,
   DocKind,
   EventView,
+  FlagKind,
   FlagReason,
   ItemView,
   Pre,
@@ -21,7 +22,7 @@ import { announcement, beginMove, choose, current, type Gesture, targetsOf } fro
 import { dialogFor } from "../move/needs";
 import { goBack, Link } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
-import { canRestart, capHolds, docNeeded, flagReasonText } from "../text/flags";
+import { canRestart, docNeeded, flagReasonText, limitsOf } from "../text/flags";
 import {
   docLabel,
   flagLabel,
@@ -42,7 +43,7 @@ import { StatusChip } from "../ui/StatusChip";
 import { TypeChip } from "../ui/TypeChip";
 import { toast } from "../ui/toasts";
 import type { Answer, Kind } from "./confirm";
-import { capStage, noticed } from "./Notice";
+import { noticed } from "./Notice";
 import { part } from "./panels";
 import { prView } from "./pr";
 import { sealView } from "./seal";
@@ -66,8 +67,7 @@ export function humanActions(v: ItemView) {
   const ro = terminal(v) || !v.writable;
   const review: DocKind[] = [];
   let merge = false;
-  let cap: Stage | null = null;
-  let dag = false;
+  const limits = limitsOf(v);
   const threads: string[] = [];
   let blocked = false;
   let signIn = false;
@@ -75,10 +75,8 @@ export function humanActions(v: ItemView) {
     if (typeof r === "object") {
       if ("doc-approval" in r) {
         if (docNeeded(r["doc-approval"], v)) review.push(r["doc-approval"]);
-      } else if ("round-cap" in r)
-        cap = ro || !capHolds(r["round-cap"], v) ? cap : capStage(v, r["round-cap"]);
-      else if ("thread-turn" in r) threads.push(r["thread-turn"]);
-      else if (!("dependency" in r)) assertNever(r, "");
+      } else if ("thread-turn" in r) threads.push(r["thread-turn"]);
+      else if (!("dependency" in r || "round-cap" in r)) assertNever(r, "");
       continue;
     }
     switch (r) {
@@ -92,8 +90,6 @@ export function humanActions(v: ItemView) {
         signIn = true;
         break;
       case "dag-cap":
-        dag = !ro && v.type === "spec" && v.status === "in-progress";
-        break;
       case "capacity":
       case "proposal":
       case "pr-verdict":
@@ -117,8 +113,8 @@ export function humanActions(v: ItemView) {
   return {
     review,
     merge,
-    cap,
-    dag,
+    cap: ro ? null : limits.round,
+    dag: !ro && limits.dag,
     revoke,
     restore: sealView(v)?.restore === true,
     threads,
@@ -155,9 +151,12 @@ const RESTART = new Set<FlagReason>(["dispatch-failed", "dispatch-lost", "no-hea
 const stuck = (v: ItemView) =>
   !terminal(v) && (isGone(v) || v.flags.some((f) => RESTART.has(f.reason)));
 
-const waitsOnDeps = (v: ItemView) =>
-  v.status === "planned" &&
-  targetsOf(v).some((t) => t.kind === "rejected" && t.missing?.some((p) => p.endsWith("-edges")));
+/** The daemon refuses a start request on this, but not on the item limit. */
+function waitsOnDeps(v: ItemView): string | undefined {
+  if (v.status !== "planned") return;
+  for (const t of targetsOf(v))
+    if (t.kind === "rejected" && t.missing?.some((p) => p.endsWith("-edges"))) return t.text;
+}
 
 export function startAction(v: ItemView): StartAction {
   if (canRestart(v.status) && stuck(v)) return "restart";
@@ -359,6 +358,7 @@ export function Header({
   const need = needLine(missing);
   const sa = startAction(v);
   const off = offReason(v, writable, system);
+  const held = waitsOnDeps(v) ?? (v.startRequest && flagReasonText("start-requested"));
   const human = humanActions(v);
   const moveEl = has.includes("move") && (
     <Button
@@ -444,8 +444,8 @@ export function Header({
         variant={sa === "restart" && human.review.length ? "secondary" : "primary"}
         size={size}
         aria-busy={starting || !!v.startRequest}
-        disabled={!!off || starting || !!v.startRequest || waitsOnDeps(v)}
-        title={off}
+        disabled={!!off || starting || !!held}
+        title={off ?? held}
         onClick={() => start(sa)}
       >
         {sa === "start" ? "Start" : "Request restart"}
@@ -507,16 +507,14 @@ export function Header({
   ].filter(Boolean);
   const flags = sortedFlags(v);
   const inNotice = noticed(v);
-  const waits = v.flags
-    .filter((f) => f.reason !== inNotice)
-    .map((f) =>
-      flagReasonText(f.reason, {
-        ...v,
-        kind: f.kind,
-        inProgress: board?.inProgress ?? system?.inProgress,
-      }),
-    )
-    .filter(Boolean);
+  const say = (reason: FlagReason, kind?: FlagKind) =>
+    flagReasonText(reason, { ...v, kind, inProgress: board?.inProgress ?? system?.inProgress });
+  const said = new Set([
+    ...v.flags.map((f) => say(f.reason, f.kind)),
+    ...limitsOf(v).reasons.map((r) => say(r)),
+  ]);
+  if (inNotice) said.delete(say(inNotice));
+  const waits = [...said];
 
   const pkey = projectKey(v.project, system);
   const phref = pkey === null ? undefined : projectHref(pkey);

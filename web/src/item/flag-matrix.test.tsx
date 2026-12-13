@@ -80,10 +80,10 @@ const RAISED: Record<Name, Raise[]> = {
     ...one("waiting-foreman", [...IDLE, "specifying", "in-progress"], ["spec"]),
     ...one("waiting-foreman", OPEN, ["task", "spike"]),
   ],
-  "pr-conflict": one("attention", WORK, ST, { live: true }),
+  "pr-conflict": one("attention", WORK, ALL, { live: true }),
   "merge-refused": one("attention", PR, ST, { live: true }),
   "spike-review": one("waiting-foreman", [...IDLE, "in-progress"], ["spike"]),
-  "ci-auth": one("attention", WORK, ST, { live: true }),
+  "ci-auth": one("attention", WORK, ALL, { live: true }),
 };
 
 type Cell = { name: Name; kind: Flag["kind"]; type: ItemType; status: Status; cond: Cond };
@@ -120,8 +120,10 @@ type Act =
   | "Open assignments"
   | "Open System";
 const ACCEPTS: Record<Act, (c: Cell) => boolean> = {
-  Start: (c) => c.status === "planned" && !c.name.startsWith("dependency"),
-  "Request restart": (c) => c.status === "specifying" || c.status === "in-progress",
+  Start: (c) =>
+    c.status === "planned" && !c.name.startsWith("dependency") && c.name !== "start-requested",
+  "Request restart": (c) =>
+    (c.status === "specifying" || c.status === "in-progress") && c.name !== "start-requested",
   // T16 also accepts it after a merge, where it sends merged work back: never offered there.
   "Drop assignment": (c) => ACTIVE.includes(c.status) && c.cond !== "merged",
   "Approve merge": (c) => c.status === "pr" && c.cond !== "merged",
@@ -156,7 +158,7 @@ const run = (what: string, restart: string) => (c: Cell) => {
     : closed(c)
       ? CLOSING
       : c.cond === "merged"
-        ? "The foreman can start a new run."
+        ? "The foreman has to decide how it continues."
         : DROP;
   const acts: Act[] = canRestart(c) ? ["Request restart"] : [];
   if (c.cond !== "merged") acts.push("Drop assignment");
@@ -178,16 +180,9 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
   "dependency start abandoned": gone,
   "dependency implement": gate("In Progress"),
   "dependency implement abandoned": gone,
-  "dependency merge": (c) =>
-    idleMerge(c) ? { text: `${X} is not Done, but it doesn't hold this item.` } : gate("Merge")(),
+  "dependency merge": (c) => (idleMerge(c) ? { text: `${X} is not Done.` } : gate("Merge")()),
   "dependency merge abandoned": (c) =>
-    idleMerge(c)
-      ? { text: `${X} was abandoned, but it doesn't hold this item.` }
-      : c.cond === "merged"
-        ? {
-            text: `${X} was abandoned. You can remove or replace this dependency once the item is in PR again.`,
-          }
-        : gone(),
+    c.cond === "merged" ? { text: `${X} was abandoned.` } : gone(),
   capacity: () => ({ text: "In-progress item limit reached.", acts: ["Start"] }),
   "doc-approval design": () => ({
     text: "The Design doc waits for your approval.",
@@ -200,7 +195,7 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
   "thread-turn": () => ({ text: "A thread waits for your reply.", acts: ["Open thread"] }),
   "merge-permission": (c) =>
     closed(c)
-      ? { text: "The pull request is merged, so it needs no permission." }
+      ? { text: "The pull request is merged." }
       : {
           text: "The pull request waits for your permission to merge.",
           acts: ["Approve merge"],
@@ -212,7 +207,7 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
   }),
   "pr-verdict": (c) => ({
     text: closed(c)
-      ? "The pull request is merged, so it needs no verdict."
+      ? "The pull request is merged."
       : "The pull request waits for the foreman's verdict.",
   }),
   "round-cap code-review": round("Third rejection from Code Review"),
@@ -262,7 +257,7 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
           text: "You or the foreman can accept the Spike report. Accept report is under Details on the Overview tab.",
           acts: ["Accept report"],
         }
-      : { text: "" },
+      : { text: "The Spike report can be accepted once the Spike is In Progress." },
   "ci-auth": () => ({
     text: "GitHub sign-in fails, so CI results are not read.",
     acts: ["Open System"],
@@ -419,14 +414,14 @@ describe("flag matrix: every reason in every status and type the rules raise it 
   test.each(cells.map((c) => [label(c), c] as const))("%s", (_, c) => {
     const want = SAYS[c.name](c);
     const got = page(viewOf(c));
-    if (want.text === "") expect(got.waits).toEqual([]);
-    for (const part of want.text.split("|").filter(Boolean)) expect(count(got.text, part)).toBe(1);
-    const always: Act[] =
-      c.status === "planned" && ACCEPTS.Start(c) && c.name !== "start-requested"
-        ? ["Start"]
-        : c.status === "draft"
-          ? ["Move to Planned"]
-          : [];
+    for (const part of want.text.split("|")) expect(count(got.text, part)).toBe(1);
+    if (c.name === "dependency merge abandoned" && c.cond === "merged")
+      expect(got.text).not.toContain("Remove or replace");
+    const always: Act[] = ACCEPTS.Start(c)
+      ? ["Start"]
+      : c.status === "draft"
+        ? ["Move to Planned"]
+        : [];
     expect([...got.acts].sort()).toEqual([...new Set([...(want.acts ?? []), ...always])].sort());
     for (const a of got.acts) expect(ACCEPTS[a](c), a).toBe(true);
     if (c.cond === "merged") expect(got.text).not.toMatch(/Drop (the )?assignment/);
@@ -477,23 +472,106 @@ describe("flag matrix: every reason in every status and type the rules raise it 
     expect([off("octo"), off("other")]).toEqual([false, true]);
   });
 
-  test("both round limits held: the notice names the one the daemon overrides", () => {
+  const SKIPS: Stage[][] = [[], ["code-review"], ["qa"], ["code-review", "qa"]];
+  const twoLimits = ST.flatMap((type) =>
+    OPEN.filter((s) => has(type, s)).flatMap((status) =>
+      (["", "merged"] as const).flatMap((cond) =>
+        SKIPS.flatMap((skips) =>
+          (["code-review", "qa"] as const).map((older) => ({ type, status, cond, skips, older })),
+        ),
+      ),
+    ),
+  );
+  test.each(twoLimits)(
+    "both round limits held: $type · $status · $cond · skips $skips · older $older",
+    ({ type, status, cond, skips, older }) => {
+      const c: Cell = { name: `round-cap ${older}`, kind: "waiting-foreman", type, status, cond };
+      const one = viewOf(c);
+      const at = (s: Stage) => ({ rejections: 3, heldSince: s === older ? 0 : 1 });
+      const v: ItemView = {
+        ...one,
+        skips,
+        review: { ...one.review, ...at("code-review") },
+        qa: { ...one.qa, ...at("qa") },
+      };
+      // `check_override`: the current stage's hold in QA, else Code Review first.
+      const [acts, other] =
+        status === "qa" ? (["QA", "Code Review"] as const) : (["Code Review", "QA"] as const);
+      const holds = (s: string) => !closed(c) && !skips.includes(s === "QA" ? "qa" : "code-review");
+      const held = holds(acts) || holds(other);
+      const line = (s: string) => `${s} reached its round cap.${holds(s) ? "" : ` ${NO_HOLD}`}`;
+
+      const got = page(v);
+      expect(got.notice).toBe(
+        `Third rejection from ${acts}${held ? "You or the foreman can override it with a reason." : NO_HOLD}`,
+      );
+      expect(got.waits).toEqual([line(other)]);
+      expect(got.acts.filter((a) => a === "Override")).toEqual(held ? ["Override"] : []);
+
+      if (!ACTIVE.includes(status)) return;
+      const paused = page({
+        ...v,
+        flags: [...v.flags, { kind: "paused", reason: "paused", raisedAt: 0 }],
+      });
+      expect([...paused.waits].sort()).toEqual([line(acts), line(other)].sort());
+      expect(paused.acts.filter((a) => a === "Override")).toEqual(held ? ["Override"] : []);
+    },
+  );
+
+  test("a skipped stage's older limit does not hide the task graph limit, and a round limit goes first", () => {
     const c: Cell = {
-      name: "round-cap qa",
+      name: "dag-cap",
       kind: "waiting-foreman",
-      type: "task",
-      status: "code-review",
+      type: "spec",
+      status: "in-progress",
       cond: "",
     };
-    const both = (status: Status, raised: "code-review" | "qa") => {
-      const v = viewOf({ ...c, status, name: `round-cap ${raised}` });
-      return page({
+    const v = viewOf(c);
+    const both = (skips: Stage[], raised: FlagReason) =>
+      page({
         ...v,
-        review: { ...v.review, heldSince: 1 },
-        qa: { ...v.qa, heldSince: 1 },
-      }).text;
+        skips,
+        review: { ...v.review, rejections: 3, heldSince: 0 },
+        flags: [{ kind: "waiting-foreman", reason: raised, raisedAt: 0 }],
+      });
+    for (const raised of ["dag-cap", { "round-cap": "code-review" }] as FlagReason[]) {
+      const dag = both(["code-review"], raised);
+      expect(dag.notice).toContain("DAG task 2 hit its rework cap.You or the foreman can override");
+      expect(dag.waits).toEqual([`Code Review reached its round cap. ${NO_HOLD}`]);
+      const round = both([], raised);
+      expect(round.notice).toContain("Third rejection from Code Review");
+      expect(round.waits).toEqual(["DAG task 2 hit its rework cap."]);
+      for (const p of [dag, round]) expect(count(p.acts.join(), "Override")).toBe(1);
+    }
+  });
+
+  test("Start waits on a dependency behind an older item limit: the tooltip is the daemon's refusal", () => {
+    const c: Cell = {
+      name: "dependency start",
+      kind: "blocked",
+      type: "task",
+      status: "planned",
+      cond: "",
     };
-    expect(both("code-review", "qa")).toContain("Third rejection from Code Review");
-    expect(both("qa", "code-review")).toContain("Third rejection from QA");
+    const flags: Flag[] = [{ kind: "blocked", reason: "capacity", raisedAt: 0 }];
+    const start = (v: ItemView) =>
+      renderToString(
+        <Header
+          view={v}
+          mobile={false}
+          canMove
+          system={null}
+          now={0}
+          set={() => {}}
+          fresh={async () => null}
+        />,
+      ).match(/<button[^>]*>Start</)?.[0];
+    expect(start(viewOf(c, { flags }))).toMatch(
+      new RegExp(`disabled[^>]*title="Waits until ${X} is Done."`),
+    );
+    const requested = viewOf({ ...c, name: "start-requested" });
+    expect(start(requested)).toMatch(
+      /disabled[^>]*title="Waits for the foreman to start the agent."/,
+    );
   });
 });

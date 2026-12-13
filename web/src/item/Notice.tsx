@@ -6,7 +6,7 @@ import { useBoard, useLive } from "../live";
 import { announcement } from "../move/flow";
 import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
-import { CLOSING, capHolds, closing, deciders, flagReasonText } from "../text/flags";
+import { CLOSING, closing, deciders, flagReasonText, limitsOf, OVER } from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
 import { hhmm } from "../time";
 import { Banner, type BannerTone } from "../ui/Banner";
@@ -33,24 +33,15 @@ function lastStatusTo(v: ItemView, to: string) {
   return undefined;
 }
 
-const OVER = "This limit no longer holds the item.";
-
-/** The stage an override applies to when both are held (`check_override` in pernix-rules transition.rs). */
-export function capStage(v: ItemView, raised: Stage): Stage {
-  const qa = v.status === "qa";
-  return (qa ? v.qa : v.review).heldSince === null ? raised : qa ? "qa" : "code-review";
-}
-
 const ofStage = (s: Stage) => (a: AttachmentView) => reportOf(a) === (s === "qa" ? "qa" : "review");
 
 /** DS7: ordinal from the stage's rejections (no cap: design 06 shows none), link to that stage's latest report. */
-function capNotice(v: ItemView, raised: Stage): NoticeData {
-  const s = capStage(v, raised);
+function capNotice(v: ItemView, s: Stage): NoticeData {
   const last = v.attachments.filter(ofStage(s)).sort((a, b) => b.at - a.at)[0];
   return {
     tone: "warning",
     title: capTitle(s === "qa" ? v.qa.rejections : v.review.rejections, s),
-    body: capHolds(raised, v) ? `${deciders(v)} can override it with a reason.` : OVER,
+    body: limitsOf(v).round ? `${deciders(v)} can override it with a reason.` : OVER,
     action: last && {
       label: openReport(last.name),
       href: `/items/${v.id}/reports?report=${encodeURIComponent(last.id)}`,
@@ -78,11 +69,8 @@ export function noticed(v: ItemView): FlagReason | null {
   if (sealView(v)) return "seal-mismatch";
   if (isGone(v)) return "terminal-gone";
   const flag =
-    v.flags.find((f) => f.kind === "attention") ??
-    v.flags.find((f) => f.kind === "paused") ??
-    v.flags.find((f) => typeof f.reason === "object" && "round-cap" in f.reason) ??
-    v.flags.find((f) => f.reason === "dag-cap");
-  return flag?.reason ?? (v.startRequest ? "start-requested" : null);
+    v.flags.find((f) => f.kind === "attention") ?? v.flags.find((f) => f.kind === "paused");
+  return flag?.reason ?? limitsOf(v).reasons[0] ?? (v.startRequest ? "start-requested" : null);
 }
 
 export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | null {
@@ -108,7 +96,7 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
   if (r === "dag-cap")
     return {
       tone: "warning",
-      title: flagReasonText(r, { dag: v.dag }),
+      title: flagReasonText(r, v),
       body:
         v.type === "spec"
           ? `${deciders(v)} can override the limit${v.status === "in-progress" ? "" : " once the item is In Progress again"}.`
