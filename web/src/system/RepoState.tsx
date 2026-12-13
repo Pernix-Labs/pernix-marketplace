@@ -75,9 +75,15 @@ export function RepoState({
 
   const needs = r.state === "needs-login";
   const unreadable = typeof r.state === "object" && "unreadable" in r.state;
-  const waits = sent !== null && (needs || r === sent);
+  const waits = sent !== null && (needs || (unreadable && r === sent));
   // Cleared, or a repo that needs a login again later would read "Opening…" with no action.
   if (sent && !waits) setSent(null);
+  // Only when the row changes: a login can fail before the status that shows what it left.
+  useLayoutEffect(() => {
+    if (needs || unreadable) return;
+    setTried(false);
+    setError(null);
+  }, [r]);
   // A failed login can leave the repo unreadable; the action stays so it can be used again.
   const action = !waits && (needs || (tried && unreadable));
   const choice = pick ?? (offer.length > 1 ? null : (offer[0] ?? OTHER));
@@ -102,7 +108,7 @@ export function RepoState({
     const key = newKey();
     const res = await retryOnce(() => bindLogin({ repo: r.repo, login }, key));
     setBusy(false);
-    setTried(true);
+    setTried(!res.ok);
     if (res.ok) {
       focusWord.current = true;
       setSent(last.current);

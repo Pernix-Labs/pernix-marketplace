@@ -199,3 +199,30 @@ test("F8: the account menu opens Settings and marks the avatar current (R5.2, R6
     page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]'),
   ).toHaveCount(0);
 });
+
+test.describe("a failed status read", () => {
+  test.use({ allowed: [/status of 500 /] });
+  test("Retry pressed again during a slow read still shows its answer", async ({ fake, page }) => {
+    await page.clock.install();
+    const reads: (() => void)[] = [];
+    let fails = true;
+    await page.route("**/api/system", async (r) => {
+      if (fails) return r.fulfill({ status: 500 });
+      const response = await r.fetch();
+      await new Promise<void>((go) => reads.push(go));
+      await r.fulfill({ response });
+    });
+    await open(page, fake);
+    const alert = page.getByRole("alert").filter({ hasText: "Can't load the settings" });
+    await expect(alert).toBeVisible();
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+    fails = false;
+    const retry = alert.getByRole("button", { name: "Retry" });
+    await retry.click();
+    await expect.poll(() => reads.length).toBe(1);
+    await retry.click();
+    reads[0]();
+    await expect(alert).toHaveCount(0);
+    expect(reads.length).toBe(1);
+  });
+});

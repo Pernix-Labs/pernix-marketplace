@@ -191,7 +191,106 @@ test("a repo that loses its login after a login from this page gets Log in again
   await expect(logIn(page)).toBeVisible();
 });
 
+const UNREADABLE: Partial<RepoRow> = { state: { unreadable: { reason: "corrupt" } } };
+const IN_SYNC: Partial<RepoRow> = { login: "octo", state: "in-sync" };
+async function next(page: Page, fake: Fake, o: Partial<RepoRow>) {
+  fake.setSystem(status(["octo"], o));
+  await page.clock.runFor(5_000);
+}
+
+test("after a login that worked, a repo that later reads unreadable gets no Log in", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, status(["octo"]));
+  await logIn(page).click();
+  await confirm(page).click();
+  await expect(word(page)).toHaveText("Opening…");
+  await next(page, fake, IN_SYNC);
+  await expect(word(page)).toHaveText("In sync");
+  await next(page, fake, UNREADABLE);
+  await expect(word(page)).toHaveText("Can't read this repo");
+  await expect(logIn(page)).toHaveCount(0);
+});
+
+test.describe("a status with the login that lands before the login's own answer", () => {
+  test.use({ allowed: [/status of 503 /] });
+  /** Confirms a login whose answer is held, lands `IN_SYNC`, then holds every later status read. */
+  async function early(page: Page, fake: Fake) {
+    await open(page, fake, status(["octo"]));
+    let release = () => {};
+    const released = new Promise<void>((r) => {
+      release = r;
+    });
+    await page.route("**/api/repos/login", async (r) => {
+      const response = await r.fetch();
+      await released;
+      await r.fulfill({ response });
+    });
+    await logIn(page).click();
+    await confirm(page).click();
+    await expect.poll(() => sent(fake).length).toBe(1);
+    await next(page, fake, IN_SYNC);
+    await expect(word(page)).toHaveText("In sync");
+    const reads: (() => void)[] = [];
+    await page.route("**/api/system", async (r) => {
+      const response = await r.fetch();
+      await new Promise<void>((go) => reads.push(go));
+      await r.fulfill({ response });
+    });
+    return { release, reads };
+  }
+
+  test("the row keeps In sync when the login worked", async ({ fake, page }) => {
+    const { release } = await early(page, fake);
+    release();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(word(page)).toHaveText("In sync");
+    await expect(logIn(page)).toHaveCount(0);
+  });
+
+  test("the row shows the error when the login failed and left the repo unreadable", async ({
+    fake,
+    page,
+  }) => {
+    fake.onLogin(() => ({ status: 503, body: { kind: "store", detail: {}, message: "corrupt" } }));
+    const { release, reads } = await early(page, fake);
+    fake.setSystem(status(["octo"], UNREADABLE));
+    release();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect.poll(() => reads.length).toBeGreaterThan(0);
+    for (const go of reads) go();
+    await expect(word(page)).toHaveText("Can't read this repo");
+    await expect(row(page).getByRole("alert")).toHaveText("Couldn't log in. Try again.");
+    await expect(logIn(page)).toBeVisible();
+  });
+});
+
 test.describe("a failed login", () => {
+  test("is forgotten once the repo has a login: no later Log in on unreadable, no old error", async ({
+    fake,
+    page,
+  }) => {
+    await open(page, fake, status(["octo"]));
+    fake.onLogin(() => {
+      fake.setSystem(status(["octo"], UNREADABLE));
+      return { status: 503, body: { kind: "store", detail: {}, message: "corrupt" } };
+    });
+    await logIn(page).click();
+    await confirm(page).click();
+    await expect(word(page)).toHaveText("Can't read this repo");
+    await expect(logIn(page)).toBeVisible();
+    await next(page, fake, IN_SYNC);
+    await expect(word(page)).toHaveText("In sync");
+    await next(page, fake, UNREADABLE);
+    await expect(word(page)).toHaveText("Can't read this repo");
+    await expect(logIn(page)).toHaveCount(0);
+    await next(page, fake, {});
+    await expect(word(page)).toHaveText("Not on the board");
+    await expect(logIn(page)).toBeVisible();
+    await expect(row(page).getByRole("alert")).toHaveCount(0);
+  });
+
   test.use({ allowed: [/status of (400|503) /] });
   test("shows in the row and the action works again, also once the repo reads unreadable", async ({
     fake,

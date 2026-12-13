@@ -73,7 +73,7 @@ export function SystemPage() {
   const { writable } = useLive();
   const mobile = useMobile();
   const h1 = useRef<HTMLHeadingElement>(null);
-  const [got, failed, retry] = usePoll();
+  const [got, failed, retry, reread] = usePoll();
   const keys = useRef(new Keys());
   useLayoutEffect(() => {
     if (takeSkeletonFocus()) h1.current?.focus();
@@ -230,7 +230,7 @@ export function SystemPage() {
                   return (
                     <li key={r.repo}>
                       <span class="px-sys__mono">{c.name}</span>
-                      <RepoState r={r} c={c} logins={s.sync.ownLogins} onDone={retry} />
+                      <RepoState r={r} c={c} logins={s.sync.ownLogins} onDone={reread} />
                       <span class="px-sys__sub">{`${c.project} · ${c.items} items · data user ${c.user}`}</span>
                       <span class="px-sys__sub">{`${c.pushed} · fetched ${c.fetch}`}</span>
                     </li>
@@ -267,7 +267,7 @@ export function SystemPage() {
                           <td>{c.fetch}</td>
                           <td>{c.items}</td>
                           <td class="px-sys__state">
-                            <RepoState r={r} c={c} logins={s.sync.ownLogins} onDone={retry} />
+                            <RepoState r={r} c={c} logins={s.sync.ownLogins} onDone={reread} />
                           </td>
                         </tr>
                       );

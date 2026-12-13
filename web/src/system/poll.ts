@@ -6,10 +6,10 @@ import { POLL_MS } from "./model";
 export type Got = { s: SystemStatus; at: number };
 
 /** D9 + design gate ruling: read every 5 s only while mounted, visible and focused; never in the background. */
-export function usePoll(): [Got | null, boolean, () => void] {
+export function usePoll(): [Got | null, boolean, () => void, () => void] {
   const [got, setGot] = useState<Got | null>(null);
   const [failed, setFailed] = useState(false);
-  const now = useRef<() => void>(() => {});
+  const now = useRef<(changed: boolean) => void>(() => {});
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let busy = false;
@@ -28,7 +28,7 @@ export function usePoll(): [Got | null, boolean, () => void] {
       const r = await client.system();
       busy = false;
       if (!alive) return;
-      // Asked for again meanwhile: this answer may be older than the change the caller made.
+      // This answer may be older than the change the caller made.
       if (again) return void run();
       if (r.ok) setGot({ s: r.value, at: Date.now() });
       setFailed(!r.ok);
@@ -43,9 +43,9 @@ export function usePoll(): [Got | null, boolean, () => void] {
       stop();
     };
     const vis = () => (document.visibilityState === "visible" ? resume() : pause());
-    now.current = () => {
-      if (busy) again = true;
-      else void run();
+    now.current = (changed) => {
+      if (!busy) void run();
+      else if (changed) again = true;
     };
     document.addEventListener("visibilitychange", vis);
     addEventListener("focus", resume);
@@ -59,5 +59,5 @@ export function usePoll(): [Got | null, boolean, () => void] {
       removeEventListener("blur", pause);
     };
   }, []);
-  return [got, failed, () => now.current()];
+  return [got, failed, () => now.current(false), () => now.current(true)];
 }
