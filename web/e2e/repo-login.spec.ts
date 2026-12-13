@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { RepoRow, SystemStatus } from "../src/api";
+import { land } from "./clock";
 import { SYS_NOW, systemAll } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
@@ -77,8 +78,7 @@ test("the one known account is shown; the row goes Opening, then its new state",
   await expect(word(page)).toHaveText("Opening…");
   await expect(logIn(page)).toHaveCount(0);
   expect(sent(fake)).toEqual([{ repo: REPO, login: "octo" }]);
-  fake.setSystem(status(["octo"], { login: "octo", state: "in-sync", items: 3 }));
-  await page.clock.runFor(5_000);
+  await land(page, fake, status(["octo"], { login: "octo", state: "in-sync", items: 3 }));
   await expect(word(page)).toHaveText("In sync");
 });
 
@@ -111,8 +111,7 @@ test("no known account: the name is typed; Cancel sends nothing", async ({ fake,
 
 /** One poll that lands while the dialog is open; the row behind it shows the new item count. */
 async function poll(page: Page, fake: Fake, ownLogins: string[]) {
-  fake.setSystem(status(ownLogins, { items: 77 }));
-  await page.clock.runFor(5_000);
+  await land(page, fake, status(ownLogins, { items: 77 }));
   await expect(row(page)).toContainText("77");
 }
 
@@ -182,21 +181,16 @@ test("a repo that loses its login after a login from this page gets Log in again
   await poll(page, fake, ["octo"]);
   await expect(word(page)).toHaveText("Opening…");
   await expect(logIn(page)).toHaveCount(0);
-  fake.setSystem(status(["octo"], { login: "octo", state: "in-sync" }));
-  await page.clock.runFor(5_000);
+  await next(page, fake, IN_SYNC);
   await expect(word(page)).toHaveText("In sync");
-  fake.setSystem(status(["octo"]));
-  await page.clock.runFor(5_000);
+  await next(page, fake, {});
   await expect(word(page)).toHaveText("Not on the board");
   await expect(logIn(page)).toBeVisible();
 });
 
 const UNREADABLE: Partial<RepoRow> = { state: { unreadable: { reason: "corrupt" } } };
 const IN_SYNC: Partial<RepoRow> = { login: "octo", state: "in-sync" };
-async function next(page: Page, fake: Fake, o: Partial<RepoRow>) {
-  fake.setSystem(status(["octo"], o));
-  await page.clock.runFor(5_000);
-}
+const next = (page: Page, fake: Fake, o: Partial<RepoRow>) => land(page, fake, status(["octo"], o));
 
 test("after a login that worked, a repo that later reads unreadable gets no Log in", async ({
   fake,
@@ -232,13 +226,11 @@ test.describe("a status with the login that lands before the login's own answer"
     await expect.poll(() => sent(fake).length).toBe(1);
     await next(page, fake, IN_SYNC);
     await expect(word(page)).toHaveText("In sync");
-    const reads: (() => void)[] = [];
-    await page.route("**/api/system", async (r) => {
-      const response = await r.fetch();
-      await new Promise<void>((go) => reads.push(go));
-      await r.fulfill({ response });
-    });
-    return { release, reads };
+    // Held in the fake: with `page.route`, a read the page starts after the test body fails the test as `route.fetch: Test ended`.
+    const before = fake.requests.length;
+    const releaseReads = fake.hold("/api/system");
+    const asked = () => fake.requests.slice(before).includes("GET /api/system");
+    return { release, asked, releaseReads };
   }
 
   test("the row keeps In sync when the login worked", async ({ fake, page }) => {
@@ -254,12 +246,12 @@ test.describe("a status with the login that lands before the login's own answer"
     page,
   }) => {
     fake.onLogin(() => ({ status: 503, body: { kind: "store", detail: {}, message: "corrupt" } }));
-    const { release, reads } = await early(page, fake);
+    const { release, asked, releaseReads } = await early(page, fake);
     fake.setSystem(status(["octo"], UNREADABLE));
     release();
     await expect(dialog(page)).toHaveCount(0);
-    await expect.poll(() => reads.length).toBeGreaterThan(0);
-    for (const go of reads) go();
+    await expect.poll(asked).toBe(true);
+    releaseReads();
     await expect(word(page)).toHaveText("Can't read this repo");
     await expect(row(page).getByRole("alert")).toHaveText("Couldn't log in. Try again.");
     await expect(logIn(page)).toBeVisible();

@@ -731,6 +731,77 @@ pub fn orca_cfg(orca: &Path, cfg: &str) {
     std::fs::write(dir.join("fake-orca.cfg"), cfg).expect("fake-orca.cfg");
 }
 
+/// Holds the first fake `orca` call from now on, until dropped (a panic drops it too).
+struct Hold(PathBuf);
+
+impl Hold {
+    fn new(orca: &Path) -> Hold {
+        let file = orca.with_file_name("fake-orca.hold");
+        std::fs::write(&file, "").expect("fake-orca.hold");
+        Hold(file)
+    }
+
+    /// A call is waiting.
+    fn taken(&self) -> bool {
+        self.0.with_extension("held").exists()
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_file(self.0.with_extension("held"));
+    }
+}
+
+/// Polls `f`; panics with `what` after 60 s.
+pub fn until(what: &str, mut f: impl FnMut() -> bool) {
+    let t0 = Instant::now();
+    while !f() {
+        assert!(t0.elapsed() < Duration::from_secs(60), "never: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Runs `second` while `first` waits in its first fake `orca` call; returns both results.
+pub fn while_orca_call_held<A: Send, B>(
+    orca: &Path,
+    first: impl FnOnce() -> A + Send,
+    second: impl FnOnce() -> B,
+) -> (A, B) {
+    let hold = Hold::new(orca);
+    std::thread::scope(|s| {
+        let h = s.spawn(first);
+        until("the first command's orca call", || {
+            assert!(
+                !h.is_finished(),
+                "the first command ended without an orca call"
+            );
+            hold.taken()
+        });
+        let b = second();
+        drop(hold);
+        (h.join().unwrap(), b)
+    })
+}
+
+/// Runs both at once; the first to call the fake `orca` waits there until the other has ended.
+pub fn race<A: Send>(
+    orca: &Path,
+    one: impl FnOnce() -> A + Send,
+    two: impl FnOnce() -> A + Send,
+) -> (A, A) {
+    let hold = Hold::new(orca);
+    std::thread::scope(|s| {
+        let (one, two) = (s.spawn(one), s.spawn(two));
+        until("one of two commands ended", || {
+            one.is_finished() || two.is_finished()
+        });
+        drop(hold);
+        (one.join().unwrap(), two.join().unwrap())
+    })
+}
+
 /// `<key>\t<fixture>\t<code>` cfg line.
 pub fn rule(key: &str, fixture: &Path, code: u8) -> String {
     format!("{key}\t{}\t{code}\n", fixture.display())

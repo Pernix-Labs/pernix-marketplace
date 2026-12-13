@@ -41,6 +41,23 @@ export async function collectErrors(page: Page): Promise<string[]> {
       return p;
     } as typeof read;
   });
+  // Counts the page's unanswered /api/system reads, so land() never steps the clock during one.
+  await page.addInitScript(() => {
+    const w = window as unknown as { pxSystemOpen: number };
+    const fetch = window.fetch;
+    w.pxSystemOpen = 0;
+    window.fetch = (input, init) => {
+      const p = fetch(input, init);
+      if (input === "/api/system") {
+        w.pxSystemOpen++;
+        const end = () => {
+          w.pxSystemOpen--;
+        };
+        p.then(end, end);
+      }
+      return p;
+    };
+  });
   return errors;
 }
 

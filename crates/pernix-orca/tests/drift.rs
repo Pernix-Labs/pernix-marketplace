@@ -61,12 +61,16 @@ impl Env {
     }
 
     fn reader(&self) -> Reader {
+        self.reader_within(Duration::from_secs(1))
+    }
+
+    fn reader_within(&self, socket: Duration) -> Reader {
         Reader::new(Config {
             user_data_dir: Some(self.fake.user_data_dir().to_owned()),
             orca_cli: Some(self.scratch.path().join("no-orca")),
             cli_env: CliEnv::default(),
             timeouts: Timeouts {
-                socket: Duration::from_secs(1),
+                socket,
                 worker_list: Duration::from_secs(1),
                 cli: Duration::from_secs(5),
             },
@@ -681,7 +685,8 @@ fn timeout_is_typed() {
 #[test]
 fn too_large_line_fails_typed_and_the_next_read_works() {
     let env = Env::new("dr-large");
-    let mut r = env.reader();
+    // Not a timeout test: a loaded host needs over 1 s to pass 17 MiB through the socket.
+    let mut r = env.reader_within(Duration::from_secs(60));
     r.tick(0);
     let mut line = br#"{"id":"x","ok":true,"result":{"repos":[],"pad":""#.to_vec();
     line.resize(line.len() + (17 << 20), b'a');

@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { CommandKind, ItemView } from "../src/api";
 import { event, itemFor, ruleError } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { picker } from "./picker";
 import { collectErrors, expect, test as shared } from "./test";
 
 const test = shared.extend<{ allowed: string[] }>({
@@ -105,7 +106,7 @@ const live = (fake: Fake, key: string) =>
   fake.emit({ ...event(ID), id: { item: ID, key, group: 0 } });
 
 async function pick(page: Page, label: string, option: string) {
-  await field(page, label).click();
+  await picker(page, label).click();
   await page.getByRole("menuitemradio", { name: option, exact: true }).click();
 }
 

@@ -4,12 +4,11 @@
 mod common;
 
 use std::path::Path;
-use std::time::Duration;
 
 use common::support::Daemon;
 use common::{
     as_env, create_key, env_ref, fm_env, fm_run, materialized, orca_calls, orca_cfg, pernix,
-    receipt, run_pernix, seq, show,
+    receipt, run_pernix, seq, show, while_orca_call_held,
 };
 
 /// A 40-hex sha of byte `n`.
@@ -219,15 +218,12 @@ fn one_task_per_round_under_race() {
     let (d, fakes, orca, _, id) = materialized("spec-ev-race");
     orca_cfg(
         &orca,
-        &format!(
-            "sleep-ms 700\n{}",
-            seq(
-                &create_key(&[]),
-                &[
-                    receipt(&d, "task_000000000301"),
-                    receipt(&d, "task_000000000302")
-                ]
-            )
+        &seq(
+            &create_key(&[]),
+            &[
+                receipt(&d, "task_000000000301"),
+                receipt(&d, "task_000000000302"),
+            ],
         ),
     );
     let s = sha(0xb2);
@@ -244,14 +240,13 @@ fn one_task_per_round_under_race() {
     let env = fm_env(&d, Some(&orca));
     let home = d.scratch.root.join("home");
     let (data, f) = (d.data.clone(), fakes.clone());
-    let (first, second) = std::thread::scope(|sc| {
-        let h = sc.spawn(|| run_pernix(&data, &home, &f, &args, &env_ref(&env), b""));
-        std::thread::sleep(Duration::from_millis(400));
-        let o = pernix(&d, &fakes, &args, &env_ref(&as_env(&d, &orca)));
-        (h.join().unwrap(), o)
-    });
+    let (first, second) = while_orca_call_held(
+        &orca,
+        || run_pernix(&data, &home, &f, &args, &env_ref(&env), b""),
+        || pernix(&d, &fakes, &args, &env_ref(&as_env(&d, &orca))),
+    );
+    assert_eq!(second.status.code(), Some(10), "not refused: {second:?}");
     assert_eq!(first.status.code(), Some(0), "{first:?}");
-    assert_eq!(second.status.code(), Some(10), "{second:?}");
     assert!(
         String::from_utf8_lossy(&second.stderr).contains("busy"),
         "{second:?}"
@@ -281,15 +276,12 @@ fn same_holder_impl_done_race_one_create() {
     let (d, fakes, orca, _, id) = materialized("spec-ev-self-race");
     orca_cfg(
         &orca,
-        &format!(
-            "sleep-ms 700\n{}",
-            seq(
-                &create_key(&[]),
-                &[
-                    receipt(&d, "task_000000000301"),
-                    receipt(&d, "task_000000000302")
-                ]
-            )
+        &seq(
+            &create_key(&[]),
+            &[
+                receipt(&d, "task_000000000301"),
+                receipt(&d, "task_000000000302"),
+            ],
         ),
     );
     let (s1, s2) = (sha(0xc1), sha(0xc2));
@@ -316,19 +308,25 @@ fn same_holder_impl_done_race_one_create() {
     let env = fm_env(&d, Some(&orca));
     let home = d.scratch.root.join("home");
     let (data, f) = (d.data.clone(), fakes.clone());
-    let (first, second) = std::thread::scope(|sc| {
-        let h = sc.spawn(|| run_pernix(&data, &home, &f, &one, &env_ref(&env), b""));
-        std::thread::sleep(Duration::from_millis(400));
-        let o = pernix(&d, &fakes, &two, &env_ref(&env));
-        (h.join().unwrap(), o)
-    });
+    let (first, second) = while_orca_call_held(
+        &orca,
+        || run_pernix(&data, &home, &f, &one, &env_ref(&env), b""),
+        || pernix(&d, &fakes, &two, &env_ref(&env)),
+    );
+    assert_eq!(second.status.code(), Some(10), "not refused: {second:?}");
     assert_eq!(first.status.code(), Some(0), "{first:?}");
-    assert_eq!(second.status.code(), Some(10), "{second:?}");
     assert!(
         String::from_utf8_lossy(&second.stderr).contains("busy"),
         "{second:?}"
     );
     assert_eq!(orca_calls(&orca), [create_key(&[])]);
+    // The first is over and its lease free: the same event on the other coord goes through.
+    let (code, out, err) = fm_run(&d, &fakes, &orca, &two);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.starts_with("2 verify round 1: task task_000000000302\n"),
+        "{out}"
+    );
 }
 
 /// G3: Ctrl-C (SIGINT to the whole process group) during an event's `task-create`: pernix
@@ -339,7 +337,7 @@ fn same_holder_impl_done_race_one_create() {
 fn ctrl_c_during_create_outcome_unknown() {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
     let (d, fakes, orca, _, id) = materialized("spec-ev-ctrl-c");
     orca_cfg(
         &orca,

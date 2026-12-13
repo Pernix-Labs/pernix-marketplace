@@ -11,6 +11,10 @@
 //!   git admin dir its `.git` file names, as `git worktree remove` does.
 //! - `signal <argv>`: a matching call kills itself with SIGTERM (unix) before answering.
 //!
+//! A file `fake-orca.hold` beside the executable holds one run: the first to come renames it to
+//! `fake-orca.held` after it logged its call, and answers once a test removes that file. Other
+//! runs are not held.
+//!
 //! Every run first appends `<argv joined by spaces>\t<env var names, sorted, space-joined>` to
 //! `fake-orca.log`, plus `\t<ORCA_USER_DATA_PATH value>` when it is set, then `\tcwd=<current
 //! dir>` last. Unknown argv exits 2.
@@ -74,6 +78,12 @@ fn main() -> ExitCode {
         let _ = log.write_all(line.as_bytes());
     }
 
+    let held = dir.join("fake-orca.held");
+    if fs::rename(dir.join("fake-orca.hold"), &held).is_ok() {
+        while held.exists() {
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
     let cfg = fs::read_to_string(dir.join("fake-orca.cfg")).unwrap_or_default();
     let (mut reject_full, mut sleep_ms, mut rule, mut seq, mut rm) = (false, 0, None, None, false);
     for line in cfg.lines() {

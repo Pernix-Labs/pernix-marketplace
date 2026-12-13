@@ -44,6 +44,7 @@ Binding, from foreman msg_2fd92bf600ec (requirements gate, 2026-11-27):
 - **RG7 (Q7 O1).** Override only by FM or H, reason mandatory, recorded in item history, one extra round per override.
 - **RG8 (Q8 O1).** CLI names as proposed (`pernix spec …`, `pernix worker …`).
 - **RG9 (R2.7).** The test keeps a real bound, generous enough that it cannot flake under load.
+  - Amended 2026-12-13: `pure_and_fast` asserts a median of 5 runs under 2 s in every build, not 100 ms (debug median on a 10-core Mac: 20 ms idle, 478 ms highest with 200 busy processes); the 5 ms release target was measured at closeout and is not asserted.
 - **RG10.** Design states: exact refusal variants and exit codes per new command (section "Refusals and exit codes"); materialize lease vs start lease (assignee-start L19) and lease expiry (section "Leases"); proof that no `pernixd` path writes to Orca (section "No Orca write from pernixd"). Any command, flag or rule beyond R1-R16 goes to the coordinator first (DQ1-DQ4).
 - **RG11.** Orca facts: read only `orca skills get orchestration` (read 2026-11-27; it names `--spec-file` for multiline text in general and `task-create` / `task-list` but gives no receipt fields or task status names). Unknowns stay manual cases (MT-DAG-1..3).
 
