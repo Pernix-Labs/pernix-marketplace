@@ -105,7 +105,8 @@ const live = (fake: Fake, key: string) =>
   fake.emit({ ...event(ID), id: { item: ID, key, group: 0 } });
 
 async function pick(page: Page, label: string, option: string) {
-  await field(page, label).click();
+  // By role: until /api/agents is read the field is a read-only input, and a click there opens nothing.
+  await page.getByRole("button", { name: label, exact: true }).click();
   await page.getByRole("menuitemradio", { name: option, exact: true }).click();
 }
 

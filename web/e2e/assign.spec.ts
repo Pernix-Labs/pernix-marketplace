@@ -332,7 +332,8 @@ test("SSE updates banner, buttons and cards without reload", async ({ fake, page
 });
 
 async function pick(page: Page, label: string, option: string) {
-  await card(page, "Start").getByLabel(label, { exact: true }).click();
+  // By role: until /api/agents is read the field is a read-only input, and a click there opens nothing.
+  await card(page, "Start").getByRole("button", { name: label, exact: true }).click();
   await page
     .getByRole("menuitemradio")
     .filter({ hasText: new RegExp(`^${option}`) })

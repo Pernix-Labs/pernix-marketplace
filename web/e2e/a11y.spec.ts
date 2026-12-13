@@ -1166,7 +1166,8 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     await expect(action(page, "Drop assignment")).toBeFocused();
 
     await VIEWS[3].go(page, fake, isMobile);
-    const agent = startCard(page).getByLabel("Agent", { exact: true });
+    // By role: until /api/agents is read the field is a read-only input, and a click there opens nothing.
+    const agent = startCard(page).getByRole("button", { name: "Agent", exact: true });
     await agent.click();
     await expect(page.getByRole("menuitemradio").first()).toBeVisible();
     if (isMobile) await expect(page.locator(".px-sheet")).toBeVisible();
