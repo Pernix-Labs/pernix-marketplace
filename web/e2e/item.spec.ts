@@ -178,7 +178,9 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
     }),
     async check(page) {
       await expect(page.getByText(/^Replaced by it_0000000002 · /)).toBeVisible();
-      await expect(page.getByText("Closed by you. “Not needed” This item is read-only.")).toBeVisible();
+      await expect(
+        page.getByText("Closed by you. “Not needed” This item is read-only."),
+      ).toBeVisible();
       await expect(page.getByRole("link", { name: "Open it_0000000002" })).toBeVisible();
       await expect(page.getByRole("button", { name: /^Move to/ })).toHaveCount(0);
     },

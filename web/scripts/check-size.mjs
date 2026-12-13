@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 43385;
+export const ENTRY_BUDGET = 43547;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -136,9 +136,10 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-10-listen-addresses task 6 verifier fixes (Network.tsx pair-link expiry timer kept in a ref and cleared on unmount and on a new link; pair reply sets the panel only if it is still that row's; in the System chunk, the rest is chunk-hash churn; coordinator ruling msg_87867141c6b0; caps at measured size): entry 43376 -> 43381, /board 43706 -> 43712, /items/:id 69390 -> 69400, /items/:id/threads 75351 -> 75365, /items/:id/threads+compose 80201 -> 80211, /items/:id+stage 74323 -> 74335, /items/:id/docs 72984 -> 72990, /items/:id/reports 72244 -> 72256, /items/:id/attachments/:at 79662 -> 79671, /items/:id/attachments/:at+note 84711 -> 84724, /needs-you 49675 -> 49679, /projects 59422 -> 59432, /projects/:key 59422 -> 59432, /system 57633 -> 57672, /settings 57633 -> 57672, /items/:id/assignments 72944 -> 72958.
  * docs/specs/2026-12-10-listen-addresses #140 review F1/F2 (Network.tsx ignores a stale pair reply, in the System chunk; RequestBar Copy uses ui/copy.ts copyWithTip, chunk-hash churn in shared chunks; no entry raise; caps at measured size): src/item/approvals.tsx 3311 -> 3314, src/item/changes.tsx 3646 -> 3647, /system 57672 -> 57689, /settings 57672 -> 57689.
  * PR #148 Draft go text (the "proposal" reason in text/flags.ts is shorter; gzip and chunk-hash churn, no new import; caps at measured size; foreman ruling msg_58a7f6d7ed25): entry 43381 -> 43385, /board 43712 -> 43714.
+ * Replaced items (it_572b2bb6ac: Replaced chip on the board card, which brings StatusChip and status.css into the entry; foreman ruling msg_320b935bcb70, Option 1): entry 43385 -> 43547, /board 43714 -> 43876, /system 57689 -> 57821, /settings 57689 -> 57821, src/move/MoveTo.tsx 6661 -> 6669, src/item/approvals.tsx 3314 -> 3315. /system and /settings are the entry plus SystemPage.tsx: entry +162 B, SystemPage.js -29 B (same files), so +133 B measured against the base route of 57688.
  */
 export const ROUTE_CAPS = {
-  "/board": 43714,
+  "/board": 43876,
   "/items/:id": 69400,
   "/items/new": 70416,
   "/items/:id/edit": 70416,
@@ -152,9 +153,9 @@ export const ROUTE_CAPS = {
   "/needs-you": 49679,
   "/projects": 59432,
   "/projects/:key": 59432,
-  "/system": 57689,
+  "/system": 57821,
   "/items/:id/assignments": 72958,
-  "/settings": 57689,
+  "/settings": 57821,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -200,7 +201,7 @@ export const CAPS = {
   // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
   "src/form/FormPage.tsx": 27056,
   "src/item/ItemPage.tsx": 22870,
-  "src/move/MoveTo.tsx": 6661,
+  "src/move/MoveTo.tsx": 6669,
   "src/move/dialogs.tsx": 4027,
   "src/threads/ThreadsTab.tsx": 12179,
   "src/threads/Composer.tsx": 7971,
@@ -211,7 +212,7 @@ export const CAPS = {
   "src/annotate/AnnotateView.tsx": 16776,
   "src/annotate/NoteEditor.tsx": 7639,
   "src/item/stages.tsx": 4940,
-  "src/item/approvals.tsx": 3314,
+  "src/item/approvals.tsx": 3315,
   "src/item/confirm.tsx": 5035,
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
