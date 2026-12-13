@@ -181,7 +181,7 @@ export function Notice({
 }) {
   const [m, show, hide] = useGesture(changes);
   const [busy, setBusy] = useState(false);
-  const { writable } = useLive();
+  const { writable, system } = useLive();
   const n = noticeFor(view);
   if (!n) return null;
   const size = mobile ? "mobile" : "desktop";
@@ -200,7 +200,7 @@ export function Notice({
     );
     setBusy(false);
   };
-  const off = offReason(view, writable);
+  const off = offReason(view, writable, system);
   return (
     <>
       <Banner

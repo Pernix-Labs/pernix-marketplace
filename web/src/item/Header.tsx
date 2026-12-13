@@ -359,7 +359,7 @@ export function Header({
   const has = actionsFor(v, canMove, planned?.kind === "allowed", missing);
   const need = needLine(missing);
   const sa = startAction(v);
-  const off = offReason(v, writable);
+  const off = offReason(v, writable, system);
   const human = humanActions(v);
   const moveEl = has.includes("move") && (
     <Button
@@ -384,7 +384,56 @@ export function Header({
       Edit
     </Link>
   );
+  const askButton = (
+    kind: Kind,
+    variant: "primary" | "secondary" | "danger",
+    label: string,
+    disabled?: boolean,
+  ) => (
+    <Button
+      key={kind}
+      variant={variant}
+      size={size}
+      disabled={disabled}
+      onClick={() => openAsk(kind)}
+      onPointerEnter={confirm.prefetch}
+      onFocus={confirm.prefetch}
+    >
+      {label}
+    </Button>
+  );
+  const resolving = [
+    ...human.review.map((d) => (
+      <Link
+        key={`review-${d}`}
+        class={`px-btn px-btn--primary px-btn--${size}`}
+        href={`/items/${v.id}/docs?doc=${d}`}
+      >
+        Review {docLabel(d)}
+      </Link>
+    )),
+    human.merge && askButton("merge", "primary", "Approve merge"),
+    ...human.threads.map((t) => (
+      <Link
+        key={`thread-${t}`}
+        class={`px-btn px-btn--primary px-btn--${size}`}
+        href={`/items/${v.id}/threads?thread=${t}`}
+      >
+        Open thread
+      </Link>
+    )),
+    human.blocked && (
+      <Link
+        key="blocked"
+        class={`px-btn px-btn--primary px-btn--${size}`}
+        href={`/items/${v.id}/assignments`}
+      >
+        Open assignments
+      </Link>
+    ),
+  ];
   const actions = [
+    ...resolving,
     sa && (
       <Button
         key="start"
@@ -416,7 +465,7 @@ export function Header({
       <Link
         key="agent"
         class={`px-btn px-btn--primary px-btn--${size}`}
-        href={`/items/${v.id}/edit`}
+        href={`/items/${v.id}/edit#agent`}
         onPointerEnter={prefetchForm}
         onFocus={prefetchForm}
       >
@@ -447,38 +496,12 @@ export function Header({
         Open PR
       </a>
     ),
+    human.revoke && askButton("revoke", "secondary", "Take back merge approval"),
+    human.cap && askButton("override", "danger", "Override"),
+    human.dag && askButton("dag", "danger", "Override"),
+    human.restore && askButton("restore", "danger", "Restore sealed version", !writable),
   ].filter(Boolean);
   const flags = sortedFlags({ ...v, gates: null, error: null });
-  for (const d of human.review)
-    actions.push(
-      <Link
-        key={`review-${d}`}
-        class={`px-btn px-btn--primary px-btn--${size}`}
-        href={`/items/${v.id}/docs?doc=${d}`}
-      >
-        Review {docLabel(d)}
-      </Link>,
-    );
-  for (const t of human.threads)
-    actions.push(
-      <Link
-        key={`thread-${t}`}
-        class={`px-btn px-btn--primary px-btn--${size}`}
-        href={`/items/${v.id}/threads?thread=${t}`}
-      >
-        Open thread
-      </Link>,
-    );
-  if (human.blocked)
-    actions.push(
-      <Link
-        key="blocked"
-        class={`px-btn px-btn--primary px-btn--${size}`}
-        href={`/items/${v.id}/assignments`}
-      >
-        Open assignments
-      </Link>,
-    );
   const waits = [
     ...new Set(
       v.flags.flatMap((f) => {
@@ -487,30 +510,6 @@ export function Header({
       }),
     ),
   ];
-  const askButton = (
-    kind: Kind,
-    variant: "primary" | "secondary" | "danger",
-    label: string,
-    disabled?: boolean,
-  ) => (
-    <Button
-      key={kind}
-      variant={variant}
-      size={size}
-      disabled={disabled}
-      onClick={() => openAsk(kind)}
-      onPointerEnter={confirm.prefetch}
-      onFocus={confirm.prefetch}
-    >
-      {label}
-    </Button>
-  );
-  if (human.merge) actions.push(askButton("merge", "primary", "Approve merge"));
-  if (human.revoke) actions.push(askButton("revoke", "secondary", "Take back merge approval"));
-  if (human.cap) actions.push(askButton("override", "danger", "Override"));
-  if (human.dag) actions.push(askButton("dag", "danger", "Override"));
-  if (human.restore)
-    actions.push(askButton("restore", "danger", "Restore sealed version", !writable));
 
   const pkey = projectKey(v.project, system);
   const phref = pkey === null ? undefined : projectHref(pkey);

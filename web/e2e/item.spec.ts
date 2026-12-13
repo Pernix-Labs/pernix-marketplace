@@ -127,7 +127,7 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
     async check(page) {
       await expect(page.getByRole("link", { name: "Choose agent" })).toHaveAttribute(
         "href",
-        "/items/it_0000000001/edit",
+        "/items/it_0000000001/edit#agent",
       );
       await expect(page.getByRole("button", { name: "Move to Planned" })).toHaveCount(0);
       await expect(page.getByText("This Draft waits for your go.")).toBeVisible();

@@ -40,7 +40,7 @@ function StartCard({ view: v, set, fresh }: PartProps) {
   const mobile = useMobile();
   const [busy, setBusy] = useState(false);
   const saved = savedOf(v);
-  const off = offReason(v, writable);
+  const off = offReason(v, writable, system);
   const locked = locksOf(v);
   const ro = (f: "agent" | "model" | "effort") => ({
     readOnly: busy || !!off || !!v.startRequest || locked.has(f),

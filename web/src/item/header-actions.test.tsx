@@ -571,7 +571,7 @@ describe("waiting on you: what it waits for, and the action", () => {
     });
     expect(actionsFor(d, true, false, ["agent-set"])).toEqual(["agent", "edit", "move"]);
     const s = shown(d);
-    expect(s).toMatch(new RegExp(`<a [^>]*href="/items/${ID}/edit"[^>]*>Choose agent<`));
+    expect(s).toMatch(new RegExp(`<a [^>]*href="/items/${ID}/edit#agent"[^>]*>Choose agent<`));
     expect(s).not.toContain(">Move to Planned<");
     expect(s.indexOf(">Choose agent<")).toBeLessThan(s.indexOf(">Edit<"));
     expect(s.indexOf(">Edit<")).toBeLessThan(s.indexOf(">Move to…<"));
@@ -667,5 +667,29 @@ describe("waiting on you: what it waits for, and the action", () => {
     expect(s).toMatch(
       new RegExp(`<a [^>]*href="/items/${ID}/threads\\?thread=${THREAD}"[^>]*>Open thread<`),
     );
+  });
+});
+
+describe("L3: the action that resolves the wait comes first", () => {
+  const labels = (view: ItemView) => {
+    const s = renderToString(<Header {...props(view)} canMove />);
+    const actions = s.slice(s.indexOf("px-ihead__actions"));
+    return [...actions.matchAll(/>([^<]+)<\/(?:a|button)>/g)].map((m) => m[1]);
+  };
+  test("Review, Approve merge, then Move to… and Edit, then Override", () => {
+    const got = labels(all);
+    expect(got.indexOf("Review Design")).toBe(0);
+    expect(got.indexOf("Approve merge")).toBe(1);
+    expect(got.indexOf("Move to…")).toBeGreaterThan(1);
+    expect(got.indexOf("Edit")).toBeGreaterThan(1);
+    expect(got.at(-1)).toBe("Override");
+  });
+  test("Open thread comes before Move to… and Edit", () => {
+    const got = labels(
+      v({ status: "in-progress", flags: [flag({ "thread-turn": "th_0123456789" })] }),
+    );
+    expect(got[0]).toBe("Open thread");
+    expect(got.indexOf("Move to…")).toBeGreaterThan(0);
+    expect(got.indexOf("Edit")).toBeGreaterThan(0);
   });
 });
