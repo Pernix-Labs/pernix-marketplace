@@ -6,14 +6,13 @@ import { Button } from "../ui/Button";
 import { Card } from "./Card";
 import { columnState, highlight } from "./drag";
 
-export const FIRST_PAGE = 4;
-
 export type ColumnProps = {
   status: Status;
   ids: string[];
   byId: Map<string, { entry: BoardEntry; sig: string }>;
   now: number;
   filtered: boolean;
+  perColumn?: number;
   mobile?: boolean;
   colRef?: Ref<HTMLElement>;
   all?: boolean;
@@ -21,9 +20,9 @@ export type ColumnProps = {
 };
 
 export function Column(p: ColumnProps) {
-  const { status, ids, byId, now, filtered, mobile, colRef, all } = p;
+  const { status, ids, byId, now, filtered, perColumn, mobile, colRef, all } = p;
   const label = statusLabel(status);
-  const shown = all ? ids : ids.slice(0, FIRST_PAGE);
+  const shown = all ? ids : ids.slice(0, perColumn ?? 7);
   const more = ids.length - shown.length;
   const drop = columnState(useStore(highlight), status);
   const cls = !drop ? "px-col" : `px-col px-col--${drop.kind === "allowed" ? "accept" : "reject"}`;

@@ -160,7 +160,6 @@ test("12 Degraded: push banner + Retry push, every repo state, CI rows and one C
     "CI GitHub CLI missing · 4 items · last read never",
     "CI some PRs not visible",
     "CI unreadable answer from GitHub",
-    "Bind a GitHub login: pernix repo login acme/nologin",
     PUSH_COMMAND,
     "network unreachable. You don't see changes from your other machine.",
   ])
@@ -496,13 +495,11 @@ test("footprint footer: DS12 rows below the repos, in the copy report", async ({
   const f = footer(page);
   await expect(f.locator("dt")).toHaveText(["CPU", "Memory", "Idle tick", "In memory"]);
   await expect(f.locator("dd")).toHaveText([
-    "0.04 % of a core · target under 0.20 %",
-    "21 MB · target under 40 MB",
+    "0.04 % of a core",
+    "21 MB",
     "0 allocations",
     "174 items · cold scan 38 ms",
   ]);
-  await expect(f.locator(".px-sys__v--warn")).toHaveCount(0);
-  await expect(f.locator(".px-sys__fprate")).toHaveCount(0);
   const repos = await page.getByRole("region", { name: /^Repos/ }).boundingBox();
   const box = await f.boundingBox();
   expect(box && repos && box.y >= repos.y + repos.height).toBe(true);
@@ -519,21 +516,25 @@ test("footprint footer absent for a daemon that does not send it", async ({ fake
   await expect(footer(page)).toHaveCount(0);
 });
 
-test("footprint footer slowed: caution value with text, slowed line", async ({ fake, page }) => {
-  await open(page, fake, systemFootprint("slowed"));
-  const cpu = footer(page).locator("dd").first();
-  await expect(cpu).toHaveText("0.21 % of a core · target under 0.20 % · Over target since 14:31");
-  await expect(cpu).toHaveClass(/px-sys__v--warn/);
-  await expect(footer(page).locator(".px-sys__fprate")).toHaveText(SLOWED);
-  await expect(page.locator(".px-banner")).toHaveCount(0);
-});
-
-test("footprint footer restored: normal rate line, no slowed line", async ({ fake, page }) => {
-  await open(page, fake, systemFootprint("restored"));
-  await expect(footer(page).locator(".px-sys__fprate")).toHaveText(RESTORED);
-  await expect(footer(page).getByText(SLOWED)).toHaveCount(0);
-  await expect(footer(page).locator(".px-sys__v--warn")).toHaveCount(0);
-});
+for (const [fp, cpu, rate] of [
+  ["slowed", "0.21", SLOWED],
+  ["restored", "0.04", RESTORED],
+] as const)
+  test(`footprint footer ${fp}: measurements only, the copy report keeps targets and rate`, async ({
+    fake,
+    page,
+  }) => {
+    await open(page, fake, systemFootprint(fp));
+    await expect(footer(page)).toHaveText(
+      `FootprintCPU${cpu} % of a coreMemory21 MBIdle tick0 allocationsIn memory174 items · cold scan 38 ms`,
+    );
+    await expect(page.locator(".px-banner")).toHaveCount(0);
+    await page.getByRole("button", { name: "Copy report" }).click();
+    await expect(toast(page)).toContainText("Report copied.");
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    expect(text).toContain(`CPU: ${cpu} % of a core · target under 0.20 %`);
+    expect(text).toContain(rate);
+  });
 
 test("Listening on: added addresses read-only with states, no controls (R7.2)", async ({
   fake,

@@ -5,8 +5,6 @@ import type {
   CommandKind,
   Health,
   ItemView,
-  LoginBound,
-  LoginRequest,
   LoginsRequest,
   OwnLogins,
   PushPolicy,
@@ -33,8 +31,6 @@ export const sync = (b: RepoRequest, key?: string) =>
   call<void>("POST", "/api/repos/sync", { json: b, key, mutate: true });
 export const readNow = (key?: string) =>
   call<void>("POST", "/api/orca/read-now", { key, mutate: true });
-export const login = (b: LoginRequest, key?: string) =>
-  call<LoginBound>("POST", "/api/repos/login", { json: b, key, mutate: true });
 export const logins = (b: LoginsRequest, key?: string) =>
   call<OwnLogins>("PUT", "/api/logins", { json: b, key, mutate: true });
 

@@ -6,9 +6,10 @@ import { attachmentUrl } from "../client/attachments";
 import { DocHead } from "../docs/DocHead";
 import { useRendered } from "../docs/rendered";
 import { type PartProps, part, useGesture } from "../item/panels";
+import { useLive } from "../live";
 import { Link } from "../router";
 import { actorText } from "../text/history";
-import { READ_ONLY } from "../threads/title";
+import { readOnlyText } from "../threads/title";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
@@ -79,6 +80,8 @@ const meets = (n: NoteView, u: Unit) => n.lines.start <= u.to && n.lines.end >= 
 export function AnnotateView(props: PartProps) {
   const { view, at, set, fresh } = props;
   const mobile = useMobile();
+  const { system } = useLive();
+  const roText = readOnlyText(view, system);
   const [ed, setEd] = useState<Target | null>(null);
   // The move waiting on the Discard answer.
   const [asking, setAsking] = useState<{ run(): void } | null>(null);
@@ -269,9 +272,7 @@ export function AnnotateView(props: PartProps) {
         <DocHead view={view} doc={spec} mobile={mobile} at={a.id} set={set} fresh={fresh} />
       ) : (
         <>
-          {!view.writable && (
-            <Banner tone="info" title={READ_ONLY} size={mobile ? "mobile" : "desktop"} />
-          )}
+          {roText && <Banner tone="info" title={roText} size={mobile ? "mobile" : "desktop"} />}
           <header class="px-annotate__file">
             <div class="px-annotate__text">
               <h2 class="px-annotate__name">{a.name}</h2>

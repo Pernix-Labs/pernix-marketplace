@@ -199,3 +199,71 @@ test("F8: the account menu opens Settings and marks the avatar current (R5.2, R6
     page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]'),
   ).toHaveCount(0);
 });
+
+const cards = (page: Page) => page.getByRole("region", { name: "Cards per column" });
+const cardsPuts = (fake: Fake) =>
+  fake.mutations().filter((m) => m.path === "/api/settings/cards-per-column");
+
+test("cards per column: shows 7, a whole number 1 to 99 sets it through the dialog (cards-per-column C6)", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake);
+  const field = cards(page).getByRole("textbox", { name: "Cards per column" });
+  await expect(field).toHaveValue("7");
+  await field.fill("100");
+  await expect(cards(page)).toContainText("Enter a whole number from 1 to 99.");
+  await expect(cards(page).getByRole("button", { name: "Set cards per column" })).toBeDisabled();
+  await field.fill("9");
+  await cards(page).getByRole("button", { name: "Set cards per column" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Set", exact: true }).click();
+  await expect(page.locator(".px-toasts")).toContainText("Cards per column set to 9.");
+  await expect(field).toHaveValue("9");
+  expect(cardsPuts(fake).map((m) => m.body)).toEqual([{ cardsPerColumn: 9 }]);
+});
+
+test("cards per column: a change made elsewhere reaches the open card without a reload (cards-per-column C4)", async ({
+  fake,
+  page,
+  context,
+}) => {
+  await open(page, fake);
+  const field = cards(page).getByRole("textbox", { name: "Cards per column" });
+  await expect(field).toHaveValue("7");
+  const sys = await context.newPage();
+  await sys.goto("/settings");
+  const elsewhere = cards(sys).getByRole("textbox", { name: "Cards per column" });
+  await elsewhere.fill("9");
+  await cards(sys).getByRole("button", { name: "Set cards per column" }).click();
+  await sys.getByRole("dialog").getByRole("button", { name: "Set", exact: true }).click();
+  await expect(sys.locator(".px-toasts")).toContainText("Cards per column set to 9.");
+  await expect(field).toHaveValue("9");
+  await sys.close();
+});
+
+test.describe("a failed status read", () => {
+  test.use({ allowed: [/status of 500 /] });
+  test("Retry pressed again during a slow read still shows its answer", async ({ fake, page }) => {
+    await page.clock.install();
+    const reads: (() => void)[] = [];
+    let fails = true;
+    await page.route("**/api/system", async (r) => {
+      if (fails) return r.fulfill({ status: 500 });
+      const response = await r.fetch();
+      await new Promise<void>((go) => reads.push(go));
+      await r.fulfill({ response });
+    });
+    await open(page, fake);
+    const alert = page.getByRole("alert").filter({ hasText: "Can't load the settings" });
+    await expect(alert).toBeVisible();
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+    fails = false;
+    const retry = alert.getByRole("button", { name: "Retry" });
+    await retry.click();
+    await expect.poll(() => reads.length).toBe(1);
+    await retry.click();
+    reads[0]();
+    await expect(alert).toHaveCount(0);
+    expect(reads.length).toBe(1);
+  });
+});

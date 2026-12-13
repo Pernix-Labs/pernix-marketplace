@@ -26,6 +26,7 @@ export type * from "./BlobInfo";
 export type * from "./Board";
 export type * from "./BoardEntry";
 export type * from "./BoardQuery";
+export type * from "./CardsPerColumn";
 export type * from "./CaseOutcome";
 export type * from "./CaseResult";
 export type * from "./CaseReview";

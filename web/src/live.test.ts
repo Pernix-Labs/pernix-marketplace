@@ -506,3 +506,11 @@ test("stream timer deps work as method calls and unbound under a window receiver
     vi.unstubAllGlobals();
   }
 });
+
+test("a resync reads the board again, so a new cards-per-column value reaches state", async () => {
+  await toReady(boardOf(true, false));
+  expect(s().board?.cardsPerColumn).toBeUndefined();
+  last().h.onResync();
+  await answerBoard(ok({ ...boardOf(true, false), cardsPerColumn: 6 } as Board));
+  expect(s().board?.cardsPerColumn).toBe(6);
+});

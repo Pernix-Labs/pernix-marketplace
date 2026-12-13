@@ -6,4 +6,8 @@ import type { Millis } from "./Millis";
 /**
  * `GET /api/board`.
  */
-export type Board = { entries: Array<BoardEntry>, at: Millis, inProgress?: InProgressView, };
+export type Board = { entries: Array<BoardEntry>, at: Millis, inProgress?: InProgressView, 
+/**
+ * Absent from an older daemon: the UI reads 7 (cards-per-column C4).
+ */
+cardsPerColumn?: number, };

@@ -6,13 +6,14 @@ import type {
   CommandKind,
   EventView,
   ItemView,
+  SystemStatus,
 } from "../api";
 import { Keys } from "../client/assign";
 import { command } from "../client/routes";
 import { onResync, subscribe } from "../live";
 import { assertNever } from "../text/never";
 import { type RuleCtx, ruleText } from "../text/rules";
-import { READ_ONLY, RECONNECT } from "../threads/title";
+import { RECONNECT, readOnlyText } from "../threads/title";
 import { age, hhmm } from "../time";
 import { toast } from "../ui/toasts";
 
@@ -74,8 +75,8 @@ export const isGone = (v: ItemView) =>
   openAssignment(v)?.liveness?.state === "gone" ||
   v.flags.some((f) => f.kind === "attention" && f.reason === "terminal-gone");
 
-export const offReason = (v: ItemView, writable: boolean) =>
-  !v.writable ? READ_ONLY : writable ? undefined : RECONNECT;
+export const offReason = (v: ItemView, writable: boolean, system: SystemStatus | null) =>
+  readOnlyText(v, system) ?? (writable ? undefined : RECONNECT);
 
 export type Sent = { ok: true; applied: Applied } | { ok: false; error: string };
 
