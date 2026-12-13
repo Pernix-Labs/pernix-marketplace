@@ -4,7 +4,7 @@ import { ago } from "../assign/model";
 import { useLive } from "../live";
 import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { Link } from "../router";
-import { flagLabel, statusText } from "../text/labels";
+import { flagLabel, repoLabel, statusText } from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { age, useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
@@ -56,7 +56,7 @@ function Check(p: {
 }
 
 export function NeedsPage() {
-  const { board, writable } = useLive();
+  const { board, writable, system } = useLive();
   const mobile = useMobile();
   const now = useNow();
   const h1 = useRef<HTMLHeadingElement>(null);
@@ -290,6 +290,7 @@ export function NeedsPage() {
                       )}
                       <th>Id</th>
                       <th>Title</th>
+                      <th>Repo</th>
                       <th>Status</th>
                       <th>Assignee</th>
                       <th>Flags</th>
@@ -299,6 +300,7 @@ export function NeedsPage() {
                   <tbody>
                     {rows.map((r) => {
                       const [s, a, f] = meta(r);
+                      const repo = repoLabel(r.entry.repo, system);
                       return (
                         <tr key={r.entry.id}>
                           {merge && <td class="px-needs__sel">{rowCheck(r)}</td>}
@@ -307,6 +309,11 @@ export function NeedsPage() {
                             <Link class="px-needs__item" href={r.href}>
                               <span class="px-needs__title">{r.entry.title}</span>
                             </Link>
+                          </td>
+                          <td class="px-needs__rcell">
+                            <span class="px-needs__repo" title={repo}>
+                              {repo}
+                            </span>
                           </td>
                           <td>{s}</td>
                           <td>{a}</td>
