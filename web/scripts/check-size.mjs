@@ -136,6 +136,10 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-10-listen-addresses task 6 verifier fixes (Network.tsx pair-link expiry timer kept in a ref and cleared on unmount and on a new link; pair reply sets the panel only if it is still that row's; in the System chunk, the rest is chunk-hash churn; coordinator ruling msg_87867141c6b0; caps at measured size): entry 43376 -> 43381, /board 43706 -> 43712, /items/:id 69390 -> 69400, /items/:id/threads 75351 -> 75365, /items/:id/threads+compose 80201 -> 80211, /items/:id+stage 74323 -> 74335, /items/:id/docs 72984 -> 72990, /items/:id/reports 72244 -> 72256, /items/:id/attachments/:at 79662 -> 79671, /items/:id/attachments/:at+note 84711 -> 84724, /needs-you 49675 -> 49679, /projects 59422 -> 59432, /projects/:key 59422 -> 59432, /system 57633 -> 57672, /settings 57633 -> 57672, /items/:id/assignments 72944 -> 72958.
  * docs/specs/2026-12-10-listen-addresses #140 review F1/F2 (Network.tsx ignores a stale pair reply, in the System chunk; RequestBar Copy uses ui/copy.ts copyWithTip, chunk-hash churn in shared chunks; no entry raise; caps at measured size): src/item/approvals.tsx 3311 -> 3314, src/item/changes.tsx 3646 -> 3647, /system 57672 -> 57689, /settings 57672 -> 57689.
  * PR #148 Draft go text (the "proposal" reason in text/flags.ts is shorter; gzip and chunk-hash churn, no new import; caps at measured size; foreman ruling msg_58a7f6d7ed25): entry 43381 -> 43385, /board 43712 -> 43714.
+ * System page Log in action (system/RepoState.tsx and client/login.ts in the System chunk; system/poll.ts reads again when a refresh is asked for during a read; no new static import or preload path on the entry, no entry raise; foreman ruling msg_713b369213f7; caps at measured size): src/system/SystemPage.tsx 14321 -> 15077, /system 57689 -> 58461, /settings 57689 -> 58461.
+ * System page Log in action, review round 1 (system/RepoState.tsx keeps the accounts as the dialog opened and clears the sent login; system/poll.ts drops a read that a refresh overtook; no new import, no entry raise; foreman ruling msg_713b369213f7; caps at measured size): src/system/SystemPage.tsx 15077 -> 15182, /system 58461 -> 58564, /settings 58461 -> 58564.
+ * System page Log in action, review round 2 (system/poll.ts drops a read only for a login, not for Retry; system/RepoState.tsx forgets a failed login once the repo has a login; no new import, no entry raise; foreman ruling msg_713b369213f7; caps at measured size): src/system/SystemPage.tsx 15182 -> 15201, /system 58564 -> 58581, /settings 58564 -> 58581.
+ * System page Log in action, merge of main #150 (both sides' System chunk changes together; no new import, no entry raise, entry 43398 under main's 43401; foreman ruling msg_828ed9bb7459; main's cap to the size measured on the merged build): src/system/SystemPage.tsx 14382 -> 15269, /system 57783 -> 58667, /settings 57783 -> 58667.
  */
 export const ROUTE_CAPS = {
   "/board": 43731,
@@ -152,9 +156,9 @@ export const ROUTE_CAPS = {
   "/needs-you": 49796,
   "/projects": 59522,
   "/projects/:key": 59522,
-  "/system": 57783,
+  "/system": 58667,
   "/items/:id/assignments": 74119,
-  "/settings": 57783,
+  "/settings": 58667,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -226,7 +230,7 @@ export const CAPS = {
   "src/project/CharterEditor.tsx": 7395,
   "src/project/dialogs.tsx": 3592,
   "src/project/History.tsx": 901,
-  "src/system/SystemPage.tsx": 14382,
+  "src/system/SystemPage.tsx": 15269,
   "src/assign/AssignTab.tsx": 14128,
 };
 /** @type {Record<string, string[]>} */

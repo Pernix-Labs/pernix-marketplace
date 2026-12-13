@@ -166,7 +166,7 @@ Rule applied to every line: says what the user can see or do; never names an int
 | CL23 | Repo `push-needs-credentials` | "Push needs your login" + detail "Run this in a terminal:" + command |
 | CL24 | Repo `fetch-failing` | "Fetch failing" + detail "<reason>. You don't see changes from your other machine." |
 | CL25 | Repo `fetch-needs-credentials` | "Fetch needs your login" + detail "Run this in a terminal:" + command |
-| CL26 | Repo `needs-login` | "Not on the board" + detail "Bind a GitHub login: pernix repo login <repo>" |
+| CL26 | Repo `needs-login` | "Not on the board" + detail "Bind a GitHub login: pernix repo login <repo>" (amended 2026-12-12: on the System page a Log in action replaces the detail; Copy report and the project page keep it) |
 | CL27 | Repo `unreadable` | "Can't read this repo" + detail "<reason>" |
 | CL28 | Repo row CI line | "CI <word> · <n> items · last read <age ago\|never> · next <in>"; word: checking · GitHub not reachable · paused by GitHub until <HH:MM> · can't sign in · GitHub CLI missing · some PRs not visible · unreadable answer from GitHub |
 | CL29 | CI banner (`auth-failed` / `gh-missing`), one per command, repos listed | "CI checks can't be read for <repo>[, <repo>]" / "Items keep their last CI result. To fix it:" + `command` (CodeBlock) |

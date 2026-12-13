@@ -192,11 +192,6 @@
   margin: 0;
   font: var(--type-mono-12);
 }
-.px-sys__fprate {
-  flex-basis: 100%;
-  margin: 0;
-  font: var(--type-caption-12);
-}
 @media (max-width: 639.98px) {
   .px-sys__fp,
   .px-sys__fprows {
@@ -245,4 +240,11 @@
 }
 .px-sys__qrbg {
   fill: var(--on-solid);
+}
+.px-sys__login {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-1) 0;
 }
