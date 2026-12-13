@@ -4,7 +4,7 @@ import { ago } from "../assign/model";
 import { useLive } from "../live";
 import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { Link } from "../router";
-import { flagLabel, statusLabel } from "../text/labels";
+import { flagLabel, statusText } from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { age, useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
@@ -181,7 +181,11 @@ export function NeedsPage() {
     />
   );
   const meta = (r: Row) => [
-    <StatusChip key="s" status={r.entry.status} label={statusLabel(r.entry.status)} />,
+    <StatusChip
+      key="s"
+      status={r.entry.status}
+      label={statusText(r.entry.status, r.entry.outcome)}
+    />,
     <Assignee key="a" assignee={r.entry.assignee} live={r.entry.liveness} />,
     <FlagChip
       key="f"

@@ -19,6 +19,13 @@ const board = {
   entries: [
     { id: "it_aaaaaaaaaa", title: "Store bootstrap", status: "done" },
     { id: "it_bbbbbbbbbb", title: "Engine API", status: "qa" },
+    {
+      id: "it_dddddddddd",
+      title: "Replacing item",
+      status: "abandoned",
+      outcome: { superseded: "it_ffffffffff" },
+    },
+    { id: "it_eeeeeeeeee", title: "Dropped item", status: "abandoned", outcome: "dropped" },
   ],
 };
 vi.mock("../live", async (orig) => ({
@@ -462,6 +469,21 @@ describe("dependencies", () => {
     expect(c).toContain('href="/items/it_cccccccccc"');
     expect(c).not.toContain("px-status");
     expect(c).not.toContain("aria-label");
+  });
+  test("replaced dependency reads Replaced, dropped one reads Abandoned", () => {
+    const [r, d] = rows(
+      html(
+        <Dependencies
+          deps={[
+            { target: "it_dddddddddd", until: "start", addedAt: 0 },
+            { target: "it_eeeeeeeeee", until: "start", addedAt: 0 },
+          ]}
+          flags={[]}
+        />,
+      ),
+    );
+    expect(r).toContain('<span class="px-status px-status--abandoned">Replaced</span>');
+    expect(d).toContain('<span class="px-status px-status--abandoned">Abandoned</span>');
   });
   test("no card without deps", () => expect(html(<Dependencies deps={[]} flags={[]} />)).toBe(""));
 });

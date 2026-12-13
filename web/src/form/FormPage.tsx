@@ -11,7 +11,7 @@ import { useBoard, useLive } from "../live";
 import { beginMove, choose } from "../move/flow";
 import { goBack, Link, navigate, useRoute } from "../router";
 import { PARAM, type Params } from "../routes";
-import { effortLabel, projectHref, projectKey, statusLabel, typeLabel } from "../text/labels";
+import { effortLabel, projectHref, projectKey, statusText, typeLabel } from "../text/labels";
 import { Banner } from "../ui/Banner";
 import { Breadcrumb } from "../ui/Breadcrumb";
 import { Button } from "../ui/Button";
@@ -318,7 +318,9 @@ function Form({
             {head}
           </h1>
           {mobile && id && <span class="px-form__id">{id}</span>}
-          {view && <StatusChip status={view.status} label={statusLabel(view.status)} />}
+          {view && (
+            <StatusChip status={view.status} label={statusText(view.status, view.outcome)} />
+          )}
           {!mobile && (
             <div class="px-form__actions">
               {reconnect}
@@ -384,7 +386,13 @@ function Form({
           item={id}
           followUp={from}
           onUploading={setUploading}
-          roHelp={view && sealed ? sealedReadOnly(statusLabel(view.status)) : ro ? READ_ONLY : null}
+          roHelp={
+            view && sealed
+              ? sealedReadOnly(statusText(view.status, view.outcome))
+              : ro
+                ? READ_ONLY
+                : null
+          }
         />
         <SidePanels
           values={values}

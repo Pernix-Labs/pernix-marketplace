@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { Board, BoardEntry, ItemView, Until } from "../api";
 import { matchesText } from "../board/filters";
 import { Link } from "../router";
-import { statusLabel } from "../text/labels";
+import { statusText } from "../text/labels";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -252,7 +252,7 @@ export function Picker({
             >
               <span class="px-deps-pick__id">{e.id}</span>
               <span class="px-deps-pick__title">{e.title}</span>
-              <StatusChip status={e.status} label={statusLabel(e.status)} />
+              <StatusChip status={e.status} label={statusText(e.status, e.outcome)} />
             </div>
           ))}
         </div>
