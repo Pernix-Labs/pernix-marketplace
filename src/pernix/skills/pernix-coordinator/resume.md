@@ -81,10 +81,12 @@ gh pr view <branch> --json state,url
 
 Orca can run a worker without showing its terminal: the handle's row in `orca terminal list --json` has `orphaned: true` and a `tabId` that starts `pty:`. The worker runs, but every `pernix` command there is refused with `tab-not-open`. The state can start after your check and can clear by itself.
 
-1. Right after each `worker-start`, read the row of the new handle. Normal tab -> go on.
+1. Right after each `worker-start`, read the row of its handle. Normal tab -> go on.
 2. No tab, and the worker's brief has no `pernix` command -> go on.
-3. No tab, and the worker must run `pernix` (reviewer, QA agent) -> start another one now: `orca orchestration worker-stop`, `pernix worker dispose <dispatch>`, then a new task and `worker-start` with `--worktree new-child --name <name>`. Its brief also says: `git switch --detach <head sha>` first. After its dispose: `pernix worker rm-worktree <dispatch>`.
-4. A worker reports `tab-not-open` later -> read its row again. Normal tab -> reply that it runs the command again. No tab -> step 3; the new brief names the report file the first one kept, as input to check, never to record unread.
+3. No tab, and the worker must run `pernix` -> replace it now: `orca orchestration worker-stop --dispatch <dispatch> --json`, `pernix worker dispose <dispatch>`, `orca orchestration task-create --spec "<brief>" --json` with the same brief, then by its role:
+   - Reviewer or QA agent: `orca orchestration worker-start --task <t> <agent flags> --worktree new-child --name <name> --json`. Its brief also says: first run `git reset --keep <head sha>` in your new worktree and stay on its branch, never detach. After its own dispose, from your worktree: `pernix worker rm-worktree <dispatch>`. It deletes that branch too, and only when the worktree is on it.
+   - A worker that writes files in your worktree (architect, case author): `orca orchestration worker-start --task <t> <agent flags> --worktree current --keep-open --json`. The new handle replaces `<a_handle>` or `<ca_handle>`. Its brief also names the files the first one wrote, to continue from. They stay where they are: never a new worktree, never `pernix worker rm-worktree`.
+4. A worker reports `tab-not-open` later -> read its row again. Normal tab -> reply that it runs the command again. No tab -> step 3; a reviewer's new brief names the report file the first one kept, as input to check, never to record unread.
 5. The second terminal has no tab either -> ask the foreman, naming both handles.
 
 Never make Orca open the tab yourself: that is for the human's request only. Never record for the worker.

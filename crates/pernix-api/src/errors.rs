@@ -13,13 +13,14 @@ use pernix_model::wire::{
 };
 use pernix_model::{DagRefusal, ImageReject, RuleError};
 
-/// `tab-not-open`: an unattended agent may not open the tab itself, so it reads its way out here
-/// (CLI text, `--json` and the watch state line all print the message).
-const NO_TAB: &str = "actor not verified: this terminal has no open tab in Orca, so Pernix \
-    cannot check who is calling. An agent may run it once more. Refused again: keep your files \
-    and tell whoever started you with orca orchestration send (type escalation, naming \
-    tab-not-open and your terminal handle), so they start another terminal. An agent must \
-    never run orca terminal switch: it is for the human's request only";
+/// `tab-not-open`: an unattended agent may not open the tab itself, so it reads its way out here.
+/// CLI text and `--json` print it whole. The watch state line cuts it at 200 chars, so what the
+/// agent must do comes first.
+const NO_TAB: &str = "actor not verified: this terminal has no open tab in Orca. Agent: run it \
+    once more, then tell whoever started you (orca orchestration send; a human: in your \
+    terminal). Never run orca terminal switch. Without a tab Pernix cannot check who is calling. \
+    Keep your files. Send type escalation, naming tab-not-open and your terminal handle, so they \
+    start another terminal. orca terminal switch is for the human's request only";
 
 #[derive(Debug)]
 pub enum ApiError {

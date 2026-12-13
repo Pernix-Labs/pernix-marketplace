@@ -127,7 +127,8 @@ fn unreadable_peer_is_peer_unknown() {
 
 /// Orca lists a live worker whose pane is missing from its window graph with a `pty:` tab id and
 /// keeps the pane it was started in as `recordedPaneKey`, the worker's own `ORCA_PANE_KEY`. The
-/// refusal names the cause and the agent's way out on text and `--json`; its neighbour passes.
+/// refusal names the cause and the agent's way out on text, `--json` and the watch state line; its
+/// neighbour passes.
 #[test]
 fn worker_without_a_tab_is_told_what_to_do() {
     let (d, fakes) = common::world_with("cli-no-tab", &[A, "b2"], |d| {
@@ -165,10 +166,30 @@ fn worker_without_a_tab_is_told_what_to_do() {
             "no open tab in Orca",
             "run it once more",
             "orca orchestration send",
+            "a human: in your terminal",
             "start another terminal",
-            "never run orca terminal switch",
+            "Never run orca terminal switch",
         ] {
             assert!(text.contains(want), "{want}: {text}");
         }
+    }
+
+    // The state line cuts its reason at 200 chars: what the agent must do is before the cut.
+    let o = pernix(&d, &fakes, &["watch", "--drain"], &reviewer);
+    let out = String::from_utf8_lossy(&o.stdout);
+    println!("exit {:?}\n{out}", o.status.code());
+    assert_eq!(o.status.code(), Some(13), "{out}");
+    let line = out
+        .lines()
+        .find(|l| l.starts_with("pernix: not verified: "))
+        .unwrap_or_else(|| panic!("no state line: {out}"));
+    for want in [
+        "no open tab in Orca",
+        "run it once more",
+        "orca orchestration send",
+        "a human: in your terminal",
+        "Never run orca terminal switch.",
+    ] {
+        assert!(line.contains(want), "{want}: {line}");
     }
 }

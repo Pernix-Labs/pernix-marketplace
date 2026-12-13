@@ -262,7 +262,13 @@ test('human-started turn answered in the terminal', () => {
 
 test('coordinator checks a new terminal and replaces one without a tab', () => {
   has(section(C, 'Hard rules'), 'Right after each `worker-start`, and on `tab-not-open`: `## Terminal check` in `resume.md`.')
-  has(section(R, 'Terminal check'), '`orca terminal list --json`', '`orphaned: true`', '`pty:`', 'start another one now', '`--worktree new-child --name <name>`', 'Never make Orca open the tab yourself', 'Never record for the worker.')
+  const check = section(R, 'Terminal check')
+  has(check, '`orca terminal list --json`', '`orphaned: true`', '`pty:`', 'replace it now', '`orca orchestration worker-stop --dispatch <dispatch> --json`', 'Never make Orca open the tab yourself', 'Never record for the worker.')
+  const role = (name) => check.split('\n').find((l) => l.startsWith(`   - ${name}`)) ?? ''
+  // On a detached HEAD rm-worktree sees no branch and leaves it behind.
+  has(role('Reviewer or QA agent'), '`orca orchestration worker-start --task <t> <agent flags> --worktree new-child --name <name> --json`', '`git reset --keep <head sha>`', 'never detach', '`pernix worker rm-worktree <dispatch>`')
+  assert.doesNotMatch(check, /--detach/)
+  has(role('A worker that writes files in your worktree (architect, case author)'), '`orca orchestration worker-start --task <t> <agent flags> --worktree current --keep-open --json`', 'never `pernix worker rm-worktree`')
 })
 
 test('turn-end wake and codex stated', () => {
