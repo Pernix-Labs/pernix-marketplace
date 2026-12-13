@@ -637,6 +637,26 @@ test("no skips keeps Not from", () => {
   ]);
 });
 
+test("a precondition refusal keeps the failed list; other refusals have none", () => {
+  const failed = ["description-set", "agent-set"];
+  const pre = {
+    preconditions: { row: "T3", checked: ["title-valid", ...failed], failed, primary: failed[0] },
+  } as unknown as RuleError;
+  const m = moves({
+    planned: { rejected: { error: pre, needs: none } },
+    qa: {
+      rejected: {
+        error: { "invalid-transition": { ty: "task", from: "draft", to: "qa" } },
+        needs: none,
+      },
+    },
+  });
+  const [planned, qa] = targetsOf(item(undefined, { status: "draft", moves: m }));
+  expect(planned).toMatchObject({ kind: "rejected", missing: failed });
+  expect(qa).toMatchObject({ kind: "rejected" });
+  expect(qa?.kind === "rejected" && qa.missing).toBeUndefined();
+});
+
 test("entry status behind the gesture's from (optimistic drop): item read, not stale moves", async () => {
   boardWith(moves({ qa: { allowed: { needs: none } } }));
   const g = beginMove("it_1", "in-progress");

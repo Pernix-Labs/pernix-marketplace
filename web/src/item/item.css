@@ -41,6 +41,11 @@
   font: var(--type-heading-16);
   overflow-wrap: anywhere;
 }
+.px-ihead__waits {
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--type-body-14);
+}
 .px-ihead__actions {
   display: flex;
   flex-direction: column;

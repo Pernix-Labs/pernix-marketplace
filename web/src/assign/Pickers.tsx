@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import { useEffect, useRef } from "preact/hooks";
 import type { FieldState } from "../form/MainPanel";
 import { fieldKeyLabel, NO_EFFORT, RETRY } from "../form/text";
 import { Banner } from "../ui/Banner";
@@ -29,6 +30,7 @@ export function MatrixPickers({
   size,
   onChange,
   children,
+  aim = false,
 }: {
   values: Saved;
   saved: Saved;
@@ -36,8 +38,21 @@ export function MatrixPickers({
   size: "md" | "touch";
   onChange: (patch: Partial<Saved>) => void;
   children?: ComponentChildren;
+  /** Focus the Agent field once its list is read, and keep it in view above the Save bar. */
+  aim?: boolean;
 }) {
   const { m, failed, retry } = useMatrix();
+  const agentField = useRef<HTMLDivElement>(null);
+  const aimed = useRef(false);
+  useEffect(() => {
+    if (!aim || aimed.current || !(m || failed)) return;
+    aimed.current = true;
+    // The user has moved into another field since the page opened: leave focus and scroll alone.
+    const active = document.activeElement;
+    if (active?.matches("input, textarea, select") && !agentField.current?.contains(active)) return;
+    agentField.current?.querySelector<HTMLElement>(".px-select")?.focus({ preventScroll: true });
+    agentField.current?.scrollIntoView({ block: "center" });
+  }, [aim, m, failed]);
   const l = m && lists(m, v.agent, v.model, saved);
   const banner = size === "touch" ? "mobile" : "desktop";
   const label = (os: SelectOption[], x: string) => os.find((o) => o.value === x)?.label ?? x;
@@ -81,7 +96,7 @@ export function MatrixPickers({
           </Banner>
         </div>
       )}
-      <div data-field="agent">
+      <div data-field="agent" ref={agentField}>
         <Select
           label={fieldKeyLabel("agent")}
           options={l ? l.agents : one(v.agent)}
