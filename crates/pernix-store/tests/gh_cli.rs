@@ -211,6 +211,20 @@ fn token_read_timeout_is_token_stall() {
     assert_eq!(s.log().len(), 1, "no query after a stalled read");
 }
 
+/// A read killed by a signal from outside is no sign-in failure.
+#[cfg(unix)]
+#[test]
+fn token_read_killed_by_signal_is_token_stall() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new();
+    let bin = s.0.join("gh-killed");
+    std::fs::write(&bin, "#!/bin/sh\nkill -9 $$\n").expect("stub");
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let gh = Gh::new(Some(bin), &s.env());
+    let never = AtomicBool::new(false);
+    assert_eq!(gh.round("alpha", &body(), &never), Err(Fail::TokenStall));
+}
+
 #[test]
 fn gh_cli_classification_table() {
     let reset = parse_utc_seconds("2026-01-01T00:00:00Z");
@@ -235,7 +249,12 @@ fn gh_cli_classification_table() {
         (
             "empty token",
             vec![("auth token", 0, Some("\n"), "", 0)],
-            Err(Fail::Auth),
+            Err(Fail::BadOutput),
+        ),
+        (
+            "read fails for another reason",
+            vec![("auth token", 1, None, "fork/exec: too many open files", 0)],
+            Err(Fail::BadOutput),
         ),
         (
             "401",

@@ -1272,7 +1272,7 @@ fn repo_sync_reads_ci_now() {
     let w = World::new();
     let (mut core, _) = w.pr(Some("github.com/o/r"));
     assert!(core.ci_due() > Some(w.now()));
-    assert_eq!(core.ci_read_now(0), 1);
+    assert_eq!(core.ci_read_now(0), (1, None));
     assert_eq!(core.ci_due(), Some(w.now()));
 }
 
@@ -1366,27 +1366,29 @@ fn stale_verdict_no_merge() {
     assert!(core.merge_job(w.now()).is_none(), "verdict on H1, head H2");
 }
 
-/// R5-1: one auth failure retries on the short ladder (~1 min), not 30 min; `repo sync` reads
-/// now even while the login backs off.
+/// R5-1: one auth failure or killed token read retries on the short ladder (~1 min), not 30 min;
+/// `repo sync` reads now even while the login backs off.
 #[test]
 fn auth_failure_retries_soon_and_sync_overrides_backoff() {
-    let w = World::new();
-    let (mut core, _) = w.pr(Some("github.com/o/r"));
-    let now = w.poll(&mut core, Err(Fail::Auth));
-    let wait = core.ci_due().unwrap().0 - now.0;
-    assert!(
-        (54 * SEC..=66 * SEC).contains(&wait),
-        "first retry ~1 min: {wait}"
-    );
-    w.poll(&mut core, Err(Fail::Auth));
-    let t = w.advance(SEC);
-    assert!(core.ci_due() > Some(t), "backing off");
-    assert_eq!(core.ci_read_now(0), 1);
-    assert!(
-        core.ci_due() <= Some(t),
-        "repo sync reads now despite the backoff"
-    );
-    assert!(core.ci_job(t).is_some());
+    for fail in [Fail::Auth, Fail::TokenStall] {
+        let w = World::new();
+        let (mut core, _) = w.pr(Some("github.com/o/r"));
+        let now = w.poll(&mut core, Err(fail));
+        let wait = core.ci_due().unwrap().0 - now.0;
+        assert!(
+            (54 * SEC..=66 * SEC).contains(&wait),
+            "{fail:?}: first retry ~1 min: {wait}"
+        );
+        w.poll(&mut core, Err(fail));
+        let t = w.advance(SEC);
+        assert!(core.ci_due() > Some(t), "{fail:?}: backing off");
+        assert_eq!(core.ci_read_now(0), (1, None), "{fail:?}");
+        assert!(
+            core.ci_due() <= Some(t),
+            "{fail:?}: repo sync reads now despite the backoff"
+        );
+        assert!(core.ci_job(t).is_some());
+    }
 }
 
 /// R5-1: auth failing on three rounds in a row raises Attention `ci-auth` from the first
@@ -1404,7 +1406,8 @@ fn persistent_auth_failure_flags_until_good_read() {
     };
     let first = w.poll(&mut core, Err(Fail::Auth));
     w.poll(&mut core, Err(Fail::TokenStall));
-    assert_eq!(flag(&core), None, "two failures: transient");
+    w.poll(&mut core, Err(Fail::Auth));
+    assert_eq!(flag(&core), None, "two sign-in failures: transient");
     w.poll(&mut core, Err(Fail::Auth));
     let f = flag(&core).expect("ci-auth flag");
     assert_eq!((f.kind, f.raised_at), (FlagKind::Attention, first));

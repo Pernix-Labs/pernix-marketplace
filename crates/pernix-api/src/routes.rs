@@ -1753,17 +1753,18 @@ async fn repo_sync(
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
     let req: RepoRequest = parse(body, JSON_MAX)?;
-    let (repo, ci_reads): (Box<str>, u32) = with_core(&c.app, move |core, _| {
+    let (repo, (ci_reads, ci_wait)) = with_core(&c.app, move |core, _| {
         let ix = core.repo_slot(req.repo.as_str())?;
         core.pending(ix)?;
         // PF26: the repo's PR/CI reads run with the fetch, not one poll later.
-        let reads = u16::try_from(ix).map_or(0, |s| core.ci_read_now(s));
+        let reads = u16::try_from(ix).map_or((0, None), |s| core.ci_read_now(s));
         Ok((core.slots()[ix].orca_id.clone(), reads))
     })
     .await?;
     let body = to_json(&pernix_model::wire::RepoSynced {
         synced: &repo,
         ci_reads,
+        ci_wait,
     });
     // The repo id, not its position: the scheduler resolves it when it handles the message.
     c.app

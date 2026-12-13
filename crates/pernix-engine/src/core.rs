@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use pernix_model::text::{parse_machine_name, parse_repo_key};
 use pernix_model::wire::{
-    self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, EventView,
+    self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, CiWait, EventView,
     HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView, PostView, QaView,
     ReadMark, ReviewView, RoundView, RunView, SealView, Staged, SubmissionView, ThreadStateView,
     ThreadView,
@@ -3631,10 +3631,14 @@ impl Core {
         self.merges.clear();
     }
 
-    /// `repo sync` (PF26): every PR/CI poll of slot `ix` is due now; how many.
-    pub fn ci_read_now(&mut self, ix: SlotIx) -> u32 {
+    /// `repo sync` (PF26): every PR/CI poll of slot `ix` is due now; how many, and the wait when
+    /// some do not start now.
+    pub fn ci_read_now(&mut self, ix: SlotIx) -> (u32, Option<CiWait>) {
         let now = self.cfg.clock.now();
-        self.ci.poke(now, |_, t| t.slot == ix)
+        match self.ci.poke(now, |_, t| t.slot == ix) {
+            0 => (0, None),
+            n => (n, self.ci.late(ix, now)),
+        }
     }
 
     /// Recorder status of slot `ix`; `None` when it has no eligible item (R5.2).

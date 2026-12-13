@@ -142,19 +142,26 @@ fn degraded_orca_lists_cli_routed_methods() {
 }
 
 /// R5.3: recorder status on the repo line (`ci ...` suffix, then the command to run) and in
-/// `--json` exactly as the wire. Support default `fake-gh` fail mode makes the token read fail.
+/// `--json` exactly as the wire. The sign-in command shows once the token read keeps failing.
 #[tokio::test(flavor = "current_thread")]
 async fn system_ci_suffix_and_json() {
     use common::support::world::{agent, human};
-    use common::support::{CI_FIRST, ci_item};
+    use common::support::{CI_FIRST, GH_NO_LOGIN, ci_item};
     let mut d = Daemon::new("cli-ci");
     d.procs = Some(common::support::outside_peer());
     let session = d.ci_world();
-    d.allow_gh();
+    d.gh(GH_NO_LOGIN);
     d.start();
     let (h, a) = (human(&d, &session), agent(&d, "a1"));
     ci_item(&h, &a).await;
-    d.ci_advance(&h, CI_FIRST).await;
+    for calls in 1..=3 {
+        d.ci_advance(&h, CI_FIRST.max(60_000)).await;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while d.gh_calls().len() < calls {
+            assert!(Instant::now() < deadline, "gh call {calls} never ran");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
     let fakes = d.scratch.root.join("fakes");
     std::fs::create_dir_all(&fakes).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -163,13 +170,14 @@ async fn system_ci_suffix_and_json() {
             SystemStatus<'_>,
             expect(&d, &fakes, &[], &["--json", "system"], 0)
         );
-        if v["repos"][0]["ci"]["state"] == "auth-failed" {
+        if v["repos"][0]["ci"]["command"].is_string() {
             break v;
         }
-        assert!(Instant::now() < deadline, "never auth-failed: {v}");
+        assert!(Instant::now() < deadline, "never told to sign in: {v}");
         std::thread::sleep(Duration::from_millis(100));
     };
     let ci = &v["repos"][0]["ci"];
+    assert_eq!(ci["state"], "auth-failed", "{ci}");
     assert_eq!(ci["items"], 1, "{ci}");
     assert_eq!(ci["command"], "gh auth login --hostname github.com", "{ci}");
     let text = expect(&d, &fakes, &[], &["system"], 0);
@@ -233,6 +241,8 @@ async fn system_ci_suffix_and_json() {
     assert!(line.contains("  ci rate-limited items 1 "), "{text}");
     assert!(line.contains(" mismatch 1"), "{text}");
     assert!(line.contains(" until "), "{text}");
+    let text = expect(&d, &fakes, &[], &["repo", "sync", "r1"], 0);
+    assert!(text.ends_with(": GitHub rate limit\n"), "{text}");
 }
 
 #[test]

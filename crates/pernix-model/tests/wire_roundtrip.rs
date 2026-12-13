@@ -1454,6 +1454,7 @@ fn ci_status_wire_additive() {
         (CiRecState::Polling, "polling"),
         (CiRecState::Offline, "offline"),
         (CiRecState::AuthFailed, "auth-failed"),
+        (CiRecState::GhStalled, "gh-stalled"),
         (CiRecState::GhMissing, "gh-missing"),
         (CiRecState::RateLimited, "rate-limited"),
         (CiRecState::NoAccess, "no-access"),

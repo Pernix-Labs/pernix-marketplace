@@ -89,7 +89,9 @@ pub fn build<'a>(
                     next: c.next,
                     until: c.until,
                     command: match c.state {
-                        CiRecState::AuthFailed => Some("gh auth login --hostname github.com"),
+                        CiRecState::AuthFailed if c.sign_in => {
+                            Some("gh auth login --hostname github.com")
+                        }
                         CiRecState::GhMissing => Some("install gh 2.40 or later"),
                         _ => None,
                     },

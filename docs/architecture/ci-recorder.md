@@ -82,20 +82,20 @@ Per login:
 
 | Failure | Wait |
 |---|---|
-| Offline, 5xx, timeout, bad output | 1, 2, 4, 8, 16, 30 min (cap), +-10 % jitter. Reset on success. |
-| Auth failure | 1, 2, 4, 8, 16, 30 min (cap), +-10 % jitter. Reset on success. Three in a row (auth or token stall) raise `attention` `ci-auth` on every live item of the login, also those not in the failing rounds, from the first failure; other failures between them do not reset the count; the next good read clears it on every item. |
+| Offline, 5xx, query timeout, bad output (also a token read that fails for any other reason) | 1, 2, 4, 8, 16, 30 min (cap), +-10 % jitter. Reset on success. |
+| Auth failure: `gh` has no token for the login (`no oauth token`), or GitHub answers 401 | 1, 2, 4, 8, 16, 30 min (cap), +-10 % jitter. Reset on success. Three without a good read between them raise `attention` `ci-auth` on every live item of the login, also those not in the failing rounds, from the first failure; other failures between them do not reset the count; the next good read clears it on every item. |
 | `gh` missing or older than 2.40 | 30 min |
-| Token read stalled (killed at 10 s) | 30 min doubling to 6 h. Reset only by a successful token read. |
+| Token read stalled (killed at 10 s, or killed by a signal) | 1 min doubling to 6 h. Reset once `gh` answers the token read. Never counts as an auth failure. |
 | Rate limited (GraphQL `RATE_LIMITED`) | until GitHub's reset time, at most 1 h |
 | `rateLimit.remaining` under 10 % of limit | cadence x4 until reset |
 
-`pernix repo sync` and an approval refused for CI not green make the polls due now and drop the login's wait, unless GitHub set a rate limit or the token read stalled (a locked keychain dialog, RK1). Forced reads of one login are at least 30 s apart.
+`pernix repo sync` and an approval refused for CI not green make the polls due now and drop the login's wait, unless GitHub set a rate limit. Forced reads of one login are at least 30 s apart. A sync during a round of the login reads again when that round ends. When the reads do not start at once, the sync answer carries `ciWait` (`rateLimited`, `next`) and `pernix repo sync` prints the wait and the reason.
 
 Time comes from the engine `Clock`. No state is persisted, so a restart re-polls.
 
 ## Failure states
 
-`CiStatusView.state` per repo with eligible items: `polling`, `offline`, `auth-failed`, `gh-missing`, `rate-limited` (with `until`), `no-access`, `bad-output`. It also carries `items`, `headMismatch`, `lastOk`, `next`, and for `auth-failed` / `gh-missing` the command the human runs (`gh auth login --hostname github.com`, or install gh 2.40 or later). Repos with no eligible item carry no `ci` field.
+`CiStatusView.state` per repo with eligible items: `polling`, `offline`, `auth-failed`, `gh-stalled` (`gh` did not answer the token read), `gh-missing`, `rate-limited` (with `until`), `no-access`, `bad-output`. It also carries `items`, `headMismatch`, `lastOk`, `next`, and the command the human runs: install gh 2.40 or later for `gh-missing`, `gh auth login --hostname github.com` for `auth-failed` after three auth failures without a good read between them. One failure may pass: `gh` also prints `no oauth token` when its own keyring read times out. Repos with no eligible item carry no `ci` field.
 
 A failure never writes history, raises a flag, commits or emits an item event. Stored `PrState` stays as last recorded. The daemon log gets one line per state change, `pernixd: ci <repo-id> <state>`, never the token, body, stderr or query.
 
@@ -108,5 +108,5 @@ On stop the shared cancel flag is set. `child::run` kills and reaps the `gh` chi
 - Only own-login items are polled. The store refuses writes to foreign items.
 - GitHub sees only owner, repo name, PR number and commit oid per item, plus the token.
 - `gh` children get no TTY, stdin is the body or null, `GH_PROMPT_DISABLED=1`, no pager, no update check, and inherited token vars removed. The daemon never runs `gh auth login/refresh/switch` or touches the keychain itself.
-- Residual: when the OS keyring is locked, the token read may raise an OS unlock dialog. The stalled-read backoff bounds it (at most 7 attempts in the first 24 h, 4 per day after). The store's push and fetch have the same exposure.
+- Residual: when the OS keyring is locked, the token read may raise an OS unlock dialog. The stalled-read backoff bounds it (at most 12 scheduled attempts in the first 24 h, 4 per day after). Each `pernix repo sync` or refused approval can add one, at most one per 30 s. The store's push and fetch have the same exposure.
 - Tests inject `gh` (the `Scripted` port, or the cargo-built `fake-gh` by absolute path, fail mode by default) and never resolve it from `PATH`.
