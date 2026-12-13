@@ -1892,6 +1892,8 @@ fn closed_repo_step_then_login_reopens_it() {
             },
         ),
     ];
+    #[cfg(not(unix))]
+    let _ = &mut cases; // only unix adds a case
     // File modes stop neither Windows nor root.
     #[cfg(unix)]
     {
