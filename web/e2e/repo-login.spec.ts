@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { RepoRow, SystemStatus } from "../src/api";
+import { advance } from "./clock";
 import { SYS_NOW, systemAll } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
@@ -47,6 +48,22 @@ async function open(page: Page, fake: Fake, s: SystemStatus) {
   await expect(row(page)).toBeVisible();
 }
 
+/** Lands `s` by one poll. The page arms its 5 s timer only when a read ends, so a clock step during a read polls nothing: step until a read is answered. */
+async function land(page: Page, fake: Fake, s: SystemStatus) {
+  fake.setSystem(s);
+  const reads = () => fake.replies("GET /api/system");
+  const before = reads();
+  await expect
+    .poll(
+      async () => {
+        await advance(page, fake, 5_000);
+        return reads();
+      },
+      { intervals: [10] },
+    )
+    .toBeGreaterThan(before);
+}
+
 test("only a repo without a login gets Log in, and it replaces the command text", async ({
   fake,
   page,
@@ -77,8 +94,7 @@ test("the one known account is shown; the row goes Opening, then its new state",
   await expect(word(page)).toHaveText("Opening…");
   await expect(logIn(page)).toHaveCount(0);
   expect(sent(fake)).toEqual([{ repo: REPO, login: "octo" }]);
-  fake.setSystem(status(["octo"], { login: "octo", state: "in-sync", items: 3 }));
-  await page.clock.runFor(5_000);
+  await land(page, fake, status(["octo"], { login: "octo", state: "in-sync", items: 3 }));
   await expect(word(page)).toHaveText("In sync");
 });
 
@@ -111,8 +127,7 @@ test("no known account: the name is typed; Cancel sends nothing", async ({ fake,
 
 /** One poll that lands while the dialog is open; the row behind it shows the new item count. */
 async function poll(page: Page, fake: Fake, ownLogins: string[]) {
-  fake.setSystem(status(ownLogins, { items: 77 }));
-  await page.clock.runFor(5_000);
+  await land(page, fake, status(ownLogins, { items: 77 }));
   await expect(row(page)).toContainText("77");
 }
 
@@ -182,21 +197,16 @@ test("a repo that loses its login after a login from this page gets Log in again
   await poll(page, fake, ["octo"]);
   await expect(word(page)).toHaveText("Opening…");
   await expect(logIn(page)).toHaveCount(0);
-  fake.setSystem(status(["octo"], { login: "octo", state: "in-sync" }));
-  await page.clock.runFor(5_000);
+  await next(page, fake, IN_SYNC);
   await expect(word(page)).toHaveText("In sync");
-  fake.setSystem(status(["octo"]));
-  await page.clock.runFor(5_000);
+  await next(page, fake, {});
   await expect(word(page)).toHaveText("Not on the board");
   await expect(logIn(page)).toBeVisible();
 });
 
 const UNREADABLE: Partial<RepoRow> = { state: { unreadable: { reason: "corrupt" } } };
 const IN_SYNC: Partial<RepoRow> = { login: "octo", state: "in-sync" };
-async function next(page: Page, fake: Fake, o: Partial<RepoRow>) {
-  fake.setSystem(status(["octo"], o));
-  await page.clock.runFor(5_000);
-}
+const next = (page: Page, fake: Fake, o: Partial<RepoRow>) => land(page, fake, status(["octo"], o));
 
 test("after a login that worked, a repo that later reads unreadable gets no Log in", async ({
   fake,
