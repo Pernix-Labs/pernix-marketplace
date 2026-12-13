@@ -8,7 +8,7 @@ import { ruleText } from "../text/rules";
 import { age } from "../time";
 import { Button } from "../ui/Button";
 import { toast } from "../ui/toasts";
-import { ComposerStub, draftKey, draftOf, settleReply } from "./ComposerStub";
+import { ComposerStub, settleReply } from "./ComposerStub";
 import { titleOf, turnOf } from "./model";
 import { Post } from "./Post";
 import { type Io, type Pending, queue, send, shownPending } from "./send";
@@ -186,14 +186,8 @@ export function Thread({
           </li>
         ))}
       </ol>
-      <ComposerStub
-        io={io}
-        thread={t.id}
-        ro={ro || (!!resolved && !draftOf(draftKey(view.id, t.id)).body)}
-        closed={!!resolved && !ro}
-        online={online}
-        mobile={mobile}
-      />
+      {/* An unsent reply stays in `drafts` while the thread is resolved, so Reopen shows it again. */}
+      {!resolved && <ComposerStub io={io} thread={t.id} ro={ro} online={online} mobile={mobile} />}
       <div class="px-sr-only" role="status" aria-live="polite">
         {said}
       </div>

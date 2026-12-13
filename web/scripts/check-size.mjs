@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 43445;
+export const ENTRY_BUDGET = 43832;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -143,25 +143,26 @@ export const ROUTE_BUDGET = 53248;
  * System page Log in action, review round 2 (system/poll.ts drops a read only for a login, not for Retry; system/RepoState.tsx forgets a failed login once the repo has a login; no new import, no entry raise; foreman ruling msg_713b369213f7; caps at measured size): src/system/SystemPage.tsx 15182 -> 15201, /system 58564 -> 58581, /settings 58564 -> 58581.
  * System page Log in action, merge of main #150 (both sides' System chunk changes together; no new import, no entry raise, entry 43398 under main's 43401; foreman ruling msg_828ed9bb7459; main's cap to the size measured on the merged build): src/system/SystemPage.tsx 14382 -> 15269, /system 57783 -> 58667, /settings 57783 -> 58667.
  * PR 152 cards per column, merge of main #150, #151 and #154 (both sides' changes together, plus the dialog text for 1 card; no new import; main's cap to the size measured on the merged build): entry 43401 -> 43445, src/form/FormPage.tsx 27252 -> 27271, src/system/SystemPage.tsx 15269 -> 15686, /board 43731 -> 43776, /items/:id 70354 -> 70372, /items/:id/threads 76328 -> 76344, /items/:id/threads+compose 81173 -> 81188, /items/:id+stage 75288 -> 75303, /items/:id/docs 73942 -> 73958, /items/:id/reports 73233 -> 73250, /items/:id/attachments/:at 80561 -> 80579, /items/:id/attachments/:at+note 85610 -> 85626, /items/new 70653 -> 70716, /items/:id/edit 70653 -> 70716, /needs-you 49796 -> 49833, /projects 59522 -> 59547, /projects/:key 59522 -> 59547, /system 58667 -> 59131, /settings 58667 -> 59131, /items/:id/assignments 74119 -> 74128.
+ * it_9bb2e7d601 (popup placement on the entry, lazy swipe and mermaid; caps at measured size): entry 43445 -> 43832; every other raise is in that commit's diff.
  */
 export const ROUTE_CAPS = {
-  "/board": 43776,
-  "/items/:id": 70372,
-  "/items/new": 70716,
-  "/items/:id/edit": 70716,
-  "/items/:id/threads": 76344,
-  "/items/:id/threads+compose": 81188,
-  "/items/:id+stage": 75303,
-  "/items/:id/docs": 73958,
-  "/items/:id/reports": 73250,
-  "/items/:id/attachments/:at": 80579,
-  "/items/:id/attachments/:at+note": 85626,
-  "/needs-you": 49833,
-  "/projects": 59547,
-  "/projects/:key": 59547,
-  "/system": 59131,
-  "/items/:id/assignments": 74128,
-  "/settings": 59131,
+  "/board": 44162,
+  "/items/:id": 70507,
+  "/items/new": 71171,
+  "/items/:id/edit": 71171,
+  "/items/:id/threads": 76391,
+  "/items/:id/threads+compose": 81212,
+  "/items/:id+stage": 75445,
+  "/items/:id/docs": 74100,
+  "/items/:id/reports": 73400,
+  "/items/:id/attachments/:at": 80710,
+  "/items/:id/attachments/:at+note": 85760,
+  "/needs-you": 50226,
+  "/projects": 60135,
+  "/projects/:key": 60135,
+  "/system": 59510,
+  "/items/:id/assignments": 74278,
+  "/settings": 59510,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -210,32 +211,34 @@ export const CAPS = {
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   // docs/specs/2026-12-06-p110-web-ui P1 review rework (chunk-hash churn from the entry board.css line, no new imports): item/ItemPage.tsx 20437 -> 20438, attach/AttachmentsCard.tsx 3454 -> 3456, needs/NeedsPage.tsx 6300 -> 6301.
   // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
-  "src/form/FormPage.tsx": 27271,
-  "src/item/ItemPage.tsx": 23824,
-  "src/move/MoveTo.tsx": 6663,
-  "src/move/dialogs.tsx": 4027,
-  "src/threads/ThreadsTab.tsx": 12201,
-  "src/threads/Composer.tsx": 8027,
-  "src/attach/AttachmentsCard.tsx": 3500,
-  "src/attach/upload.tsx": 3188,
-  "src/docs/DocsTab.tsx": 9369,
-  "src/reports/ReportsTab.tsx": 8302,
-  "src/annotate/AnnotateView.tsx": 16776,
-  "src/annotate/NoteEditor.tsx": 7701,
-  "src/item/stages.tsx": 4940,
-  "src/item/approvals.tsx": 3379,
-  "src/item/confirm.tsx": 5100,
-  "src/item/ConfirmDialog.tsx": 1764,
-  "src/board/search.ts": 440,
-  "src/board/legacy.ts": 392,
-  "src/item/changes.tsx": 3647,
-  "src/needs/NeedsPage.tsx": 6395,
-  "src/project/ProjectPage.tsx": 16121,
-  "src/project/CharterEditor.tsx": 7395,
-  "src/project/dialogs.tsx": 3592,
-  "src/project/History.tsx": 901,
-  "src/system/SystemPage.tsx": 15686,
-  "src/assign/AssignTab.tsx": 14128,
+  "src/form/FormPage.tsx": 27339,
+  "src/item/ItemPage.tsx": 23550,
+  "src/move/MoveTo.tsx": 6680,
+  "src/move/dialogs.tsx": 4023,
+  "src/threads/ThreadsTab.tsx": 12306,
+  "src/threads/Composer.tsx": 8201,
+  "src/attach/AttachmentsCard.tsx": 3496,
+  "src/attach/upload.tsx": 3192,
+  "src/docs/DocsTab.tsx": 9569,
+  "src/reports/ReportsTab.tsx": 8498,
+  "src/annotate/AnnotateView.tsx": 16938,
+  "src/annotate/NoteEditor.tsx": 7901,
+  "src/item/stages.tsx": 4938,
+  "src/item/approvals.tsx": 3382,
+  "src/item/confirm.tsx": 5102,
+  "src/item/ConfirmDialog.tsx": 1737,
+  "src/board/search.ts": 330,
+  "src/board/legacy.ts": 389,
+  "src/board/swipe.ts": 516,
+  "src/ui/diagram.ts": 1566466,
+  "src/item/changes.tsx": 3839,
+  "src/needs/NeedsPage.tsx": 6394,
+  "src/project/ProjectPage.tsx": 16303,
+  "src/project/CharterEditor.tsx": 7596,
+  "src/project/dialogs.tsx": 3590,
+  "src/project/History.tsx": 898,
+  "src/system/SystemPage.tsx": 15678,
+  "src/assign/AssignTab.tsx": 13986,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
@@ -312,7 +315,7 @@ export function entryFiles(dir) {
 
 /**
  * @typedef {{ file: string, src?: string, name?: string, isEntry?: boolean, isDynamicEntry?: boolean,
- *   imports?: string[], dynamicImports?: string[], css?: string[] }} Chunk
+ *   imports?: string[], dynamicImports?: string[], css?: string[], assets?: string[] }} Chunk
  */
 
 /**
@@ -322,10 +325,12 @@ export function entryFiles(dir) {
  * A static import of another dynamic entry with its own cap is not walked when the importing group is on a route:
  * it is listed in `skips`, and `check` fails any route that has the importing group without the imported one
  * (foreman msg_663362afa283). A group on no route walks it, so its cap counts the imported bytes (foreman msg_e01fca2417da).
+ * A `?worker&url` bundle (mermaid's frame) has no chunks in the manifest, only an asset: all of `loose` counts in the group with that asset.
  * @param {Record<string, Chunk>} manifest
  * @param {Set<string>} entry dist-relative files index.html loads
+ * @param {string[]} loose .js files in dist that are no chunk of the manifest
  */
-export function groups(manifest, entry) {
+export function groups(manifest, entry, loose = []) {
   const dynamic = new Set(Object.values(manifest).flatMap((c) => c.dynamicImports ?? []));
   for (const [key, c] of Object.entries(manifest)) if (c.isDynamicEntry) dynamic.add(key);
   const isEntry = (/** @type {string} */ key) => entry.has(normalize(manifest[key].file));
@@ -354,15 +359,16 @@ export function groups(manifest, entry) {
         if (onRoute && i !== key && capped(i)) skipped.add(srcOf(i));
         else walk(i);
       }
+      if (chunk.assets?.some((f) => f.endsWith(".js"))) for (const f of loose) files.add(f);
     };
     walk(key);
     out.set(src, files);
     if (skipped.size) skips.set(src, skipped);
   }
   const grouped = new Set([...out.values()].flatMap((s) => [...s]));
-  const orphans = Object.values(manifest)
-    .map((c) => normalize(c.file))
-    .filter((f) => f.endsWith(".js") && !entry.has(f) && !grouped.has(f));
+  const orphans = [...Object.values(manifest).map((c) => normalize(c.file)), ...loose].filter(
+    (f) => f.endsWith(".js") && !entry.has(f) && !grouped.has(f),
+  );
   return { groups: out, orphans, skips };
 }
 
@@ -398,7 +404,11 @@ export function check(dir) {
       `${String(f.gzip).padStart(8)}  ${entry.has(f.file) ? "entry" : "lazy "}  ${f.file}`,
     );
   }
-  const { groups: built, orphans, skips } = groups(manifest, entry);
+  const chunks = new Set(Object.values(manifest).map((c) => normalize(c.file)));
+  const loose = files
+    .map((f) => f.file)
+    .filter((f) => f.endsWith(".js") && !entry.has(f) && !chunks.has(f));
+  const { groups: built, orphans, skips } = groups(manifest, entry, loose);
   const pad = (/** @type {number} */ n) => String(n).padStart(8);
   for (const src of new Set([...Object.keys(CAPS), ...built.keys()])) {
     const cap = CAPS[/** @type {keyof typeof CAPS} */ (src)];

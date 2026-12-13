@@ -203,6 +203,17 @@ export function BoardPage() {
       offReq();
     };
   }, [mobile]);
+  useEffect(() => {
+    // `main` reaches down to the tab bar, so a short column can be swiped below its last card.
+    const el = root.current?.parentElement;
+    if (!mobile || !el) return;
+    const stop = new AbortController();
+    import("./swipe").then(
+      (m) => m.attachSwipe(el, stop.signal),
+      () => {},
+    );
+    return () => stop.abort();
+  }, [mobile]);
   useEffect(() => () => menuRef.current?.g.close(), []);
   useEffect(() => {
     if (writable) return;

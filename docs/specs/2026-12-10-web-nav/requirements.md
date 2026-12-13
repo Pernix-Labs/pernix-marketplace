@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-10T06:20:00Z
-updatedAt: 2026-12-10T06:16:06Z
+updatedAt: 2026-12-12T20:30:00Z
 approvedAt: 2026-12-10T06:16:06Z
 ---
 
@@ -45,10 +45,14 @@ Code read at `b58bd25d`.
 
 - **D1. IA is audit O2.** Project scope lives in Board URL filters and in the Project page route, both by Orca key. No global project switcher (O3), no project-prefixed board routes (O1).
 - **D2. Routes.** `/projects` (list), `/projects/:key` (Project page, tab in `?t=`), `/settings`. `/project` and `/project?p=` stay as redirects (R2.4).
-- **D3. Breadcrumb is hierarchy, Back is history.** Breadcrumb `Projects > <project name> > <item id>`. A Back control returns to the previous in-app entry.
+- **D3. Breadcrumb is hierarchy, Back is history.** (Item page: replaced by AM1.) Breadcrumb `Projects > <project name> > <item id>`. A Back control returns to the previous in-app entry.
 - **D4. Theme stays in the avatar menu** (FA5): a per-browser preference, not a daemon setting. Settings page holds daemon settings only.
 - **D5. Filter changes `replace`, page and project changes `push`** (audit 4.4.3).
 - **D6. Last-used board query.** localStorage may hold only the last board query. Landing on bare `/board` with a stored query replaces the URL with `/board?<stored query>`; the URL stays the source of truth.
+
+## Amendments
+
+- **AM1 (2026-12-12, it_9bb2e7d601, P157). Replaces D3 and R5.5 for the item page.** The item page has no breadcrumb. It keeps one Back control with the R5.6 behaviour, on desktop and mobile. The project name shows under the title on both (link rule R1.2, R1.3), and the item id stays in the header. The new-item and edit forms keep the D3 breadcrumb. Human: "The breadcrumbs here make no sense because you can only come to this screen from the "Board" and clicking any of the links in the breadcrumbs loses the breadcrumbs so it's actually confusing to navigate."
 
 ## Goals
 
@@ -132,7 +136,7 @@ Code read at `b58bd25d`.
 2. WHEN the route is `/board*`, `/needs-you`, `/projects*` or `/system` THEN exactly the matching nav item SHALL be active (`aria-current="page"`). WHEN the route is `/settings` THEN no nav item SHALL be active and the avatar button SHALL show `aria-current` or an active style.
 3. WHEN an item, annotate or form route was reached by in-app navigation THEN the active nav SHALL be the nav of the origin entry (`history.state.from`).
 4. IF an item, annotate or form route is a deep load (no in-app origin) THEN no nav item SHALL be active.
-5. WHEN an item or form page renders THEN the breadcrumb SHALL be `Projects > <project name> > <item id | New item>`, each crumb linked by key (R1.1). Board SHALL NOT be a crumb.
+5. (Item page: replaced by AM1.) WHEN an item or form page renders THEN the breadcrumb SHALL be `Projects > <project name> > <item id | New item>`, each crumb linked by key (R1.1). Board SHALL NOT be a crumb.
 6. WHEN an item or form page renders on desktop THEN a Back control SHALL be shown. WHEN activated with an in-app previous entry THEN it SHALL call `history.back()`, else go to `/board?project=<key>`. Mobile Back SHALL follow the same rule.
 7. WHEN an item page renders on mobile THEN the project name SHALL be a visible link to `/projects/<key>`.
 8. WHEN the item Details panel shows the Project value THEN it SHALL link to `/projects/<key>`. Gated by RL3.

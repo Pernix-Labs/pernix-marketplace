@@ -49,7 +49,6 @@ export const TITLE_LONG = ruleText({ text: { "too-long": { field: "title", max: 
 export const EDITOR_FAILED = "Can't load the editor";
 export const EDITOR_OFFLINE = "Can't load the editor. The connection is down.";
 export const EDITOR_UPDATED = "Pernix was updated. Copy your reply, then reload the page.";
-export const RESOLVED_HINT = "This thread is resolved. Reopen it to reply.";
 export const NO_REPLY = "No reply needed";
 export const RESOLVE_FAILED = "Couldn't resolve. Try again.";
 export const REOPEN_FAILED = "Couldn't reopen. Try again.";

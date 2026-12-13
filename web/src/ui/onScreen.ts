@@ -1,0 +1,49 @@
+import type { RefObject } from "preact";
+import { useLayoutEffect } from "preact/hooks";
+
+const EDGE = 8;
+
+type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom" | "height">;
+
+export function inside(r: Box, o: Pick<DOMRect, "top" | "bottom">, w: number, h: number) {
+  const gap = r.top - o.bottom;
+  const below = h - EDGE - r.top;
+  const above = o.top - gap - EDGE;
+  const up = r.height > below && above > below;
+  const room = up ? above : below;
+  return {
+    x: Math.max(EDGE - r.left, Math.min(0, w - EDGE - r.right)),
+    y: up ? o.top - gap - Math.min(r.height, room) - r.top : 0,
+    max: r.height > room ? room : null,
+  };
+}
+
+/** Keeps the absolutely placed popup `ref` on screen. Call it before any effect that moves focus into the popup. */
+export function useOnScreen(
+  ref: RefObject<HTMLElement | null>,
+  opener: RefObject<HTMLElement | null>,
+): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || getComputedStyle(el).position !== "absolute") return;
+    const place = () => {
+      const at = el.scrollTop;
+      el.style.margin = el.style.maxHeight = "";
+      const r = el.getBoundingClientRect();
+      const o = opener.current?.getBoundingClientRect() ?? { top: r.top, bottom: r.top };
+      const p = inside(r, o, document.documentElement.clientWidth, innerHeight);
+      // Margins, not a transform: a transformed popup still widens the page's scroll area.
+      el.style.margin = `${p.y}px ${-p.x}px 0 ${p.x}px`;
+      if (p.max !== null) el.style.maxHeight = `${p.max}px`;
+      el.scrollTop = at;
+    };
+    place();
+    const size = new ResizeObserver(place);
+    size.observe(el);
+    addEventListener("resize", place);
+    return () => {
+      size.disconnect();
+      removeEventListener("resize", place);
+    };
+  }, []);
+}

@@ -258,7 +258,7 @@ describe("header actions per status", () => {
     expect(edit?.onPointerEnter).toBe(prefetchForm);
     expect(edit?.onFocus).toBe(prefetchForm);
   });
-  test("renders breadcrumb, chips, h1 and Move to…; W3/W4 actions absent", () => {
+  test("renders chips, h1 and Move to…; W3/W4 actions absent", () => {
     const s = html(
       <Header
         view={v({ title: "Watch command" })}
@@ -277,8 +277,8 @@ describe("header actions per status", () => {
     for (const no of ["Start", "Approve merge", "Review", "Open PR", "Restore"])
       expect(s).not.toContain(`>${no}<`);
   });
-  test("F1: the project crumb links by the Orca key of the item's project name", () => {
-    const crumb = (projects: { key: string; name: string }[]) =>
+  test("F1: the project link goes by the Orca key of the item's project name", () => {
+    const link = (projects: { key: string; name: string }[]) =>
       html(
         <Header
           view={v({ project: "sandbox" })}
@@ -290,16 +290,16 @@ describe("header actions per status", () => {
           fresh={async () => null}
         />,
       );
-    expect(crumb([{ key: "orca-1", name: "sandbox" }])).toContain('href="/projects/orca-1"');
-    expect(crumb([{ key: "sandbox", name: "other" }])).not.toContain("/projects/");
-    const both = crumb([
+    expect(link([{ key: "orca-1", name: "sandbox" }])).toContain('href="/projects/orca-1"');
+    expect(link([{ key: "sandbox", name: "other" }])).not.toContain("/projects/");
+    const both = link([
       { key: "sandbox", name: "other" },
       { key: "orca-1", name: "sandbox" },
     ]);
     expect(both).toContain('href="/projects/orca-1">sandbox<');
     expect(both).not.toContain(">other<");
   });
-  test("F10: crumbs are Projects > project > id after a labelled Back; mobile links the project under the title", () => {
+  test("P157: one labelled Back, no breadcrumb, the project linked under the title, desktop and mobile", () => {
     const head = (mobile: boolean, projects: { key: string; name: string }[]) =>
       html(
         <Header
@@ -312,18 +312,15 @@ describe("header actions per status", () => {
           fresh={async () => null}
         />,
       );
-    const s = head(false, [{ key: "orca-1", name: "sandbox" }]);
-    const crumbs = s.slice(s.indexOf('aria-label="Breadcrumb">') + 24);
-    expect(s.indexOf('aria-label="Back"')).toBeLessThan(s.indexOf('aria-label="Breadcrumb"'));
-    expect(crumbs.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")).toMatch(
-      new RegExp(`^ ?Projects sandbox ${ID} `),
-    );
-    expect(crumbs).toContain('href="/projects"');
-    expect(crumbs).not.toContain('href="/board"');
-    const m = head(true, [{ key: "orca-1", name: "sandbox" }]);
-    expect(m).not.toContain('aria-label="Breadcrumb"');
-    expect(m).toMatch(/<\/h1><a href="\/projects\/orca-1"[^>]*>sandbox<\/a>/);
-    expect(head(true, [])).toMatch(/<\/h1><span>sandbox<\/span>/);
+    for (const mobile of [false, true]) {
+      const s = head(mobile, [{ key: "orca-1", name: "sandbox" }]);
+      expect(s).not.toContain('aria-label="Breadcrumb"');
+      // Mobile Back is in MobileHeader.
+      expect(s.split('aria-label="Back"')).toHaveLength(mobile ? 1 : 2);
+      expect(s).toContain(`<span class="px-ihead__id">${ID}</span>`);
+      expect(s).toMatch(/<\/h1><a href="\/projects\/orca-1"[^>]*>sandbox<\/a>/);
+      expect(head(mobile, [])).toMatch(/<\/h1><span>sandbox<\/span>/);
+    }
   });
   test("Draft: Move to Planned from targetsOf(view) when planned is allowed", () => {
     const draft = (moves: ItemView["moves"]) =>

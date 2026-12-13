@@ -165,7 +165,6 @@ async function signIn(page: Page, fake: Fake, path = BASE) {
 
 const opened = (page: Page, title: string) => page.getByRole("region", { name: title });
 const list = (page: Page) => page.getByRole("region", { name: "Thread list" });
-const RESOLVED_HINT = "This thread is resolved. Reopen it to reply.";
 const reply = (page: Page) => page.getByLabel("Reply", { exact: true });
 const replyButton = (page: Page) => page.getByRole("button", { name: "Reply", exact: true });
 const replies = (fake: Fake) =>
@@ -198,7 +197,8 @@ test.describe("05 states", () => {
     await expect(rows.nth(1)).toContainText("Which database should we use?");
     await expect(rows.nth(1)).toContainText("Waiting on you");
     await expect(rows.nth(2)).toContainText("Resolved");
-    await expect(list(page)).toContainText("3 threads");
+    await expect(list(page).getByRole("heading")).toHaveText("Threads (3)");
+    await expect(list(page)).not.toContainText("3 threads");
     if (isMobile) await expect(page.getByText("Pick a thread")).toHaveCount(0);
     else await expect(page.getByText("Pick a thread")).toBeVisible();
   });
@@ -244,25 +244,28 @@ test.describe("05 states", () => {
     const t = opened(page, "Which database should we use?");
     await t.getByRole("button", { name: "Resolve" }).click();
     await expect(t).toContainText("Resolved by you");
-    await expect(reply(page)).toHaveAttribute("readonly", "");
-    // A dead read-only box confused people: it says why and what to do.
-    await expect(reply(page)).toHaveAccessibleDescription(RESOLVED_HINT);
-    await expect(reply(page)).not.toHaveAttribute("placeholder", /./);
+    await expect(reply(page)).toHaveCount(0);
+    await expect(t.getByText("Reply", { exact: true })).toHaveCount(0);
+    await expect(t).not.toContainText("Reopen it to reply");
     await t.getByRole("button", { name: "Reopen" }).click();
     await expect(t.getByRole("button", { name: "Resolve" })).toBeVisible();
-    await expect(page.getByText(RESOLVED_HINT)).toHaveCount(0);
+    await expect(reply(page)).toBeVisible();
   });
 
-  test("Resolve after the editor loaded: same hint, no placeholder", async ({ fake, page }) => {
+  test("Resolve hides a loaded editor; Reopen gives the unsent reply back (P156)", async ({
+    fake,
+    page,
+  }) => {
     world(fake);
     await signIn(page, fake, `${BASE}?thread=${YOURS}`);
     const t = opened(page, "Which database should we use?");
-    await reply(page).click();
-    await expect(page.locator(".px-ed")).toBeVisible();
+    await compose(page, "Not sent yet");
     await t.getByRole("button", { name: "Resolve" }).click();
     await expect(t).toContainText("Resolved by you");
-    await expect(reply(page)).toHaveAccessibleDescription(RESOLVED_HINT);
-    await expect(reply(page)).not.toHaveAttribute("placeholder", /./);
+    await expect(reply(page)).toHaveCount(0);
+    await expect(page.locator(".px-ed")).toHaveCount(0);
+    await t.getByRole("button", { name: "Reopen" }).click();
+    await expect(reply(page)).toHaveValue("Not sent yet");
   });
 
   test("New thread", async ({ fake, page }) => {
@@ -338,9 +341,7 @@ test.describe("05 states", () => {
     await expect(t).toContainText("Resolved by you");
     await expect(t.getByRole("button", { name: /Resolve|Reopen/ })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "New thread" })).toHaveCount(0);
-    await expect(reply(page)).toHaveAttribute("readonly", "");
-    await reply(page).click();
-    await expect(page.locator(".px-ed")).toHaveCount(0);
+    await expect(reply(page)).toHaveCount(0);
   });
 
   test("No threads yet", async ({ fake, page, isMobile }) => {
@@ -456,7 +457,7 @@ test("a refusal after Retry restores the text and the image rows", async ({
   await expect(page.locator(".px-composer__err[role=alert]")).not.toBeEmpty();
 });
 
-test("thread-resolved refusal gives the text back; Reply stays off until Reopen (F1)", async ({
+test("thread-resolved refusal gives the text back; it waits for Reopen (F1, P156)", async ({
   fake,
   page,
   allowed,
@@ -479,10 +480,10 @@ test("thread-resolved refusal gives the text back; Reply stays off until Reopen 
   fake.emit({ ...event(ID, "thread-state"), id: { item: ID, key: "live-r", group: 0 } });
   const t = opened(page, "Which database should we use?");
   await expect(t.getByRole("button", { name: "Reopen" })).toBeVisible();
-  await expect(reply(page)).not.toHaveAttribute("readonly", "");
-  await expect(replyButton(page)).toBeDisabled();
-  await reply(page).fill("Too late? Reopening.");
+  await expect(reply(page)).toHaveCount(0);
   await t.getByRole("button", { name: "Reopen" }).click();
+  await expect(reply(page)).toHaveValue("Too late?");
+  await compose(page, "Too late? Reopening.");
   await expect(replyButton(page)).toBeEnabled();
   await reply(page).fill("");
   await page.getByRole("link", { name: "Overview" }).click();
