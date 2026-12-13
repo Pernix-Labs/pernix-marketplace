@@ -5,6 +5,7 @@ import type {
   ItemView,
   MoveView,
   Needs,
+  Pre,
   PreconditionReport,
   Stage,
   Status,
@@ -20,7 +21,7 @@ import * as optimistic from "./optimistic";
 
 export type Target =
   | { to: Status; kind: "allowed"; needs: Needs; hint: string; hold?: Stage }
-  | { to: Status; kind: "rejected"; text: string };
+  | { to: Status; kind: "rejected"; text: string; missing?: readonly Pre[] };
 export type Gesture = {
   id: string;
   from: Status;
@@ -63,7 +64,11 @@ function fromMoves(moves: MoveView[], item: ItemView | null, skips?: Stage[]): T
           hold: p["round-cap-reached"].stage,
         },
       ];
-    return [{ to: m.to, kind: "rejected", text: ruleText(error, { item, skips }) }];
+    const missing =
+      typeof error === "object" && "preconditions" in error
+        ? error.preconditions.failed
+        : undefined;
+    return [{ to: m.to, kind: "rejected", text: ruleText(error, { item, skips }), missing }];
   });
 }
 

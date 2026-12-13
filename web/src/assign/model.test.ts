@@ -191,9 +191,9 @@ describe("open assignment, gone and off reason (F26)", () => {
   });
   test("offReason: read-only item first, then reconnect", () => {
     const v = item("it_1");
-    expect(offReason({ ...v, writable: false }, true)).toBe(READ_ONLY);
-    expect(offReason({ ...v, writable: true }, false)).toBe(RECONNECT);
-    expect(offReason({ ...v, writable: true }, true)).toBeUndefined();
+    expect(offReason({ ...v, writable: false }, true, null)).toBe(READ_ONLY);
+    expect(offReason({ ...v, writable: true }, false, null)).toBe(RECONNECT);
+    expect(offReason({ ...v, writable: true }, true, null)).toBeUndefined();
   });
 });
 

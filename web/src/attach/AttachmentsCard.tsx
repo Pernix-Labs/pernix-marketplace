@@ -6,7 +6,7 @@ import { useLive } from "../live";
 import { Link } from "../router";
 import { actorText } from "../text/history";
 import type { TabProps } from "../threads/ThreadsTab";
-import { READ_ONLY, RECONNECT, titleOf } from "../threads/title";
+import { RECONNECT, readOnlyText, titleOf } from "../threads/title";
 import { age, useNow } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -108,7 +108,7 @@ function History({ view, old }: { view: ItemView; old: { a: AttachmentView; n: n
 
 /** DS9 / R7: the card group renders the list only; upload code and ImageView load on first gesture. */
 export function AttachmentsCard({ view, set }: TabProps) {
-  const { writable: online } = useLive();
+  const { writable: online, system } = useLive();
   const mobile = useMobile();
   const now = useNow();
   const input = useRef<HTMLInputElement>(null);
@@ -124,13 +124,12 @@ export function AttachmentsCard({ view, set }: TabProps) {
     );
 
   const ro = view.status === "done" || view.status === "abandoned" || !view.writable;
+  const roText = readOnlyText(view, system);
   const { rows: list, older } = rowsOf(view);
   const n = list.length;
   return (
     <section class="px-panel px-att" aria-label={ATTACHMENTS}>
-      {!view.writable && (
-        <Banner tone="info" title={READ_ONLY} size={mobile ? "mobile" : "desktop"} />
-      )}
+      {roText && <Banner tone="info" title={roText} size={mobile ? "mobile" : "desktop"} />}
       <header class="px-panel__head">
         <h2 class="px-panel__title">{ATTACHMENTS}</h2>
         <span class="px-panel__meta">{n === 1 ? "1 file" : `${n} files`}</span>
