@@ -56,7 +56,7 @@ test("10 Normal: groups oldest first, merges all selected, ages, links, no comma
   await expect(titles).toHaveText([
     "Merge permission 3",
     "Doc approval 2",
-    "Proposal waiting for your go 1",
+    "Waiting for your go 1",
     "Agent blocked on you 1",
     "Your turn in a thread 1",
   ]);

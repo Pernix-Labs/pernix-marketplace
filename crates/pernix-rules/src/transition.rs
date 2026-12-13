@@ -566,8 +566,10 @@ fn enter(
             quote,
         },
     );
-    if row == RowId::T3 {
-        item.human_go = true;
+    match row {
+        RowId::T3 => item.human_go = true,
+        RowId::T17 => item.human_go = false,
+        _ => {}
     }
     if matches!(row, RowId::T16 | RowId::T17 | RowId::T18)
         && let Some(i) = open_assignment(item)

@@ -28,7 +28,7 @@ export function flagReasonText(
     case "merge-refused":
       return "GitHub refused the merge.";
     case "proposal":
-      return "The foreman proposed it. Planned once you say go.";
+      return "Planned once you say go.";
     case "agent-blocked":
       return "The agent reported it is blocked.";
     case "pr-verdict":

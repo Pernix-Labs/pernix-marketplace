@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 43382;
+export const ENTRY_BUDGET = 43385;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -135,10 +135,11 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-10-listen-addresses task 6 (merge of main #136-#138, then the insecure-context fix: client/key.ts newKey replaces crypto.randomUUID, on the entry via client/http.ts; clipboard guards; #138 review F1-F4 in Network.tsx and net.ts; coordinator ruling msg_f4a18b6b8eb2; caps at measured size): entry 43318 -> 43376, src/move/MoveTo.tsx 6657 -> 6661, src/item/approvals.tsx 3310 -> 3311, /board 43647 -> 43706, /items/:id 69342 -> 69390, /items/:id/threads 75338 -> 75351, /items/:id+stage 74277 -> 74323, /items/:id/docs 72936 -> 72984, /items/:id/reports 72203 -> 72244, /items/:id/attachments/:at 79612 -> 79662, /items/:id/attachments/:at+note 84674 -> 84711, /items/new 70368 -> 70416, /items/:id/edit 70368 -> 70416, /needs-you 49631 -> 49675, /projects 59368 -> 59422, /projects/:key 59368 -> 59422, /items/:id/assignments 72895 -> 72944.
  * docs/specs/2026-12-10-listen-addresses task 6 verifier fixes (Network.tsx pair-link expiry timer kept in a ref and cleared on unmount and on a new link; pair reply sets the panel only if it is still that row's; in the System chunk, the rest is chunk-hash churn; coordinator ruling msg_87867141c6b0; caps at measured size): entry 43376 -> 43381, /board 43706 -> 43712, /items/:id 69390 -> 69400, /items/:id/threads 75351 -> 75365, /items/:id/threads+compose 80201 -> 80211, /items/:id+stage 74323 -> 74335, /items/:id/docs 72984 -> 72990, /items/:id/reports 72244 -> 72256, /items/:id/attachments/:at 79662 -> 79671, /items/:id/attachments/:at+note 84711 -> 84724, /needs-you 49675 -> 49679, /projects 59422 -> 59432, /projects/:key 59422 -> 59432, /system 57633 -> 57672, /settings 57633 -> 57672, /items/:id/assignments 72944 -> 72958.
  * docs/specs/2026-12-10-listen-addresses #140 review F1/F2 (Network.tsx ignores a stale pair reply, in the System chunk; RequestBar Copy uses ui/copy.ts copyWithTip, chunk-hash churn in shared chunks; no entry raise; caps at measured size): src/item/approvals.tsx 3311 -> 3314, src/item/changes.tsx 3646 -> 3647, /system 57672 -> 57689, /settings 57672 -> 57689.
- * System page Log in action (system/RepoState.tsx and client/login.ts in the System chunk, no new static import or preload path on the entry; entry is chunk-hash churn; caps at measured size): entry 43381 -> 43382, src/system/SystemPage.tsx 14321 -> 15069, /system 57689 -> 58451, /settings 57689 -> 58451.
+ * PR #148 Draft go text (the "proposal" reason in text/flags.ts is shorter; gzip and chunk-hash churn, no new import; caps at measured size; foreman ruling msg_58a7f6d7ed25): entry 43381 -> 43385, /board 43712 -> 43714.
+ * System page Log in action (system/RepoState.tsx and client/login.ts in the System chunk; system/poll.ts reads again when a refresh is asked for during a read; no new static import or preload path on the entry, no entry raise; foreman ruling msg_713b369213f7; caps at measured size): src/system/SystemPage.tsx 14321 -> 15077, /system 57689 -> 58461, /settings 57689 -> 58461.
  */
 export const ROUTE_CAPS = {
-  "/board": 43712,
+  "/board": 43714,
   "/items/:id": 69400,
   "/items/new": 70416,
   "/items/:id/edit": 70416,
@@ -152,9 +153,9 @@ export const ROUTE_CAPS = {
   "/needs-you": 49679,
   "/projects": 59432,
   "/projects/:key": 59432,
-  "/system": 58451,
+  "/system": 58461,
   "/items/:id/assignments": 72958,
-  "/settings": 58451,
+  "/settings": 58461,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -222,7 +223,7 @@ export const CAPS = {
   "src/project/CharterEditor.tsx": 7338,
   "src/project/dialogs.tsx": 3534,
   "src/project/History.tsx": 901,
-  "src/system/SystemPage.tsx": 15069,
+  "src/system/SystemPage.tsx": 15077,
   "src/assign/AssignTab.tsx": 13455,
 };
 /** @type {Record<string, string[]>} */
