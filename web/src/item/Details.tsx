@@ -13,6 +13,7 @@ import {
   projectLabel,
   repoLabel,
   stageLabel,
+  typeLabel,
 } from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { Assignee } from "../ui/Assignee";
@@ -314,6 +315,7 @@ export function Details({
     <>
       <Panel title="Details">
         <dl class="px-kvs">
+          <Kv k="Type">{typeLabel(v.type)}</Kv>
           <Kv k="Assignee">
             <Assignee assignee={v.assignee} full live={open?.liveness?.state} />
             {open && <span class="px-kv__detail">{livenessLine(open, now)}</span>}
