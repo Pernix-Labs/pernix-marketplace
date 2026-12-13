@@ -25,7 +25,7 @@ import {
   gateLabel,
   projectHref,
   projectKey,
-  statusLabel,
+  statusText,
   typeLabel,
 } from "../text/labels";
 import { assertNever } from "../text/never";
@@ -368,7 +368,7 @@ export function Header({
       </a>
     ),
   ].filter(Boolean);
-  const flags = sortedFlags({ ...v, gates: null, error: null });
+  const flags = sortedFlags(v);
   for (const d of human.review)
     actions.push(
       <Link
@@ -433,7 +433,7 @@ export function Header({
           <div class="px-ihead__meta">
             <TypeChip type={v.type} label={typeLabel(v.type)} />
             <span class="px-ihead__id">{v.id}</span>
-            <StatusChip status={v.status} label={statusLabel(v.status)} />
+            <StatusChip status={v.status} label={statusText(v.status, v.outcome)} />
             {v.type === "spec" && v.docs && (
               <DocPips
                 gates={v.docs.map((d) => d.gate) as [DocGate, DocGate, DocGate]}

@@ -13,7 +13,9 @@ use pernix_model::wire::{
     Rendered, RepoState, RepoSynced, Restored, Revoked, SealChanges, SealPathView, SearchHits,
     SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
-use pernix_model::{Channel, DocKind, Effort, FlagSet, ItemId, Millis, Op, RuleError};
+use pernix_model::{
+    Channel, DocKind, Effort, FlagSet, ItemId, Millis, Op, Outcome, RuleError, Status,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -485,6 +487,13 @@ fn opt<T: std::fmt::Display>(v: Option<T>) -> String {
 
 // ---- formatters ----
 
+fn status_text(status: Status, outcome: Option<Outcome>) -> String {
+    match outcome {
+        Some(Outcome::Superseded(id)) if status == Status::Abandoned => format!("replaced by {id}"),
+        _ => name(&status),
+    }
+}
+
 fn board(out: &mut dyn Write, b: &Board<'_>) -> Result<(), Local> {
     for e in &b.entries {
         let model = e.model.unwrap_or("-");
@@ -495,7 +504,7 @@ fn board(out: &mut dyn Write, b: &Board<'_>) -> Result<(), Local> {
             "{}  {}  {}  {}  {}  [{} · {model}]{}{ro}{err}",
             e.id,
             name(&e.ty),
-            name(&e.status),
+            status_text(e.status, e.outcome),
             since(b.at.0, e.status_since),
             e.title,
             assignee(&e.assignee),
@@ -513,7 +522,7 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
         "{}  {}  {} {}\n{}",
         v.id,
         name(&v.ty),
-        name(&v.status),
+        status_text(v.status, v.outcome),
         since(n, v.status_since),
         v.title
     );

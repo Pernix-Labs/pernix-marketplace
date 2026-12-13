@@ -6,6 +6,7 @@ import type { ItemType } from "./ItemType";
 import type { LivenessState } from "./LivenessState";
 import type { Millis } from "./Millis";
 import type { MoveView } from "./MoveView";
+import type { Outcome } from "./Outcome";
 import type { SealView } from "./SealView";
 import type { Stage } from "./Stage";
 import type { Status } from "./Status";
@@ -13,4 +14,4 @@ import type { Status } from "./Status";
 /**
  * One board card (R2.5).
  */
-export type BoardEntry = { id: string, type: ItemType, title: string, status: Status, statusSince: Millis, assignee: AssigneeView, agent: string | null, model: string | null, repo: string, project: string, login: string, gates: [DocGate, DocGate, DocGate, DocGate] | null, seal: SealView, flags: Array<Flag>, writable: boolean, error: string | null, moves?: [MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView], skips?: Array<Stage>, liveness?: LivenessState, };
+export type BoardEntry = { id: string, type: ItemType, title: string, status: Status, statusSince: Millis, assignee: AssigneeView, agent: string | null, model: string | null, repo: string, project: string, login: string, gates: [DocGate, DocGate, DocGate, DocGate] | null, seal: SealView, flags: Array<Flag>, writable: boolean, error: string | null, moves?: [MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView], skips?: Array<Stage>, liveness?: LivenessState, outcome?: Outcome, };

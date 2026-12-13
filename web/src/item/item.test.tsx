@@ -180,7 +180,7 @@ describe("notice precedence", () => {
       body: "This item is read-only. Start a follow-up item to continue.",
       action: { label: "New follow-up", href: `/items/new?from=${ID}` },
     }));
-  test("abandoned: actor, date, quoted reason, Open superseding item", () =>
+  test("replaced: Replaced by the replacing item's title, actor, date, quoted reason, Open link", () =>
     expect(
       noticeFor(
         v({
@@ -188,12 +188,32 @@ describe("notice precedence", () => {
           outcome: { superseded: "it_c41d9e2b07" },
           history: [ev(abandon, 7, 0)],
         }),
+        "Replacement item",
       ),
+    ).toEqual({
+      tone: "sealed",
+      title: `Replaced by Replacement item · ${dayText(7)}`,
+      body: "Closed by you. “Superseded by it_c41d9e2b07.” This item is read-only.",
+      action: { label: "Open it_c41d9e2b07", href: "/items/it_c41d9e2b07" },
+    }));
+  test("replaced by an item not on the board: its id, never an empty title", () =>
+    expect(
+      noticeFor(
+        v({
+          status: "abandoned",
+          outcome: { superseded: "it_c41d9e2b07" },
+          history: [ev(abandon, 7, 0)],
+        }),
+      )?.title,
+    ).toBe(`Replaced by it_c41d9e2b07 · ${dayText(7)}`));
+  test("dropped: Abandoned by, the date and the quoted reason stay", () =>
+    expect(
+      noticeFor(v({ status: "abandoned", outcome: "dropped", history: [ev(abandon, 7, 0)] })),
     ).toEqual({
       tone: "sealed",
       title: `Abandoned by you · ${dayText(7)}`,
       body: "“Superseded by it_c41d9e2b07.” This item is read-only.",
-      action: { label: "Open it_c41d9e2b07", href: "/items/it_c41d9e2b07" },
+      action: undefined,
     }));
 });
 
@@ -270,6 +290,26 @@ describe("header actions per status", () => {
     expect(s).toContain(">Edit<");
     for (const no of ["Start", "Approve merge", "Review", "Open PR", "Restore"])
       expect(s).not.toContain(`>${no}<`);
+  });
+  test("header chip: Replaced for an item another item replaced, Abandoned for a dropped one", () => {
+    const chip = (o: Partial<ItemView>) =>
+      html(
+        <Header
+          view={v({ status: "abandoned", ...o })}
+          mobile={false}
+          canMove={false}
+          system={null}
+          now={0}
+          set={() => {}}
+          fresh={async () => null}
+        />,
+      );
+    expect(chip({ outcome: { superseded: "it_c41d9e2b07" } })).toContain(
+      '<span class="px-status px-status--abandoned">Replaced</span>',
+    );
+    expect(chip({ outcome: "dropped" })).toContain(
+      '<span class="px-status px-status--abandoned">Abandoned</span>',
+    );
   });
   test("F1: the project crumb links by the Orca key of the item's project name", () => {
     const crumb = (projects: { key: string; name: string }[]) =>

@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import type { AttachmentView, EventView, ItemView, Op, Stage } from "../api";
 import { isGone, offReason, openAssignment, sendApplied } from "../assign/model";
 import { prefetchForm } from "../form/lazy";
-import { useLive } from "../live";
+import { useBoard, useLive } from "../live";
 import { announcement } from "../move/flow";
 import { CAP_BODY, capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
@@ -64,7 +64,7 @@ function goneNotice(v: ItemView): NoticeData | null {
   };
 }
 
-export function noticeFor(v: ItemView): NoticeData | null {
+export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | null {
   const seal = sealView(v);
   if (seal)
     return {
@@ -139,12 +139,19 @@ export function noticeFor(v: ItemView): NoticeData | null {
     const h = lastStatusTo(v, "abandoned");
     const reason = h && typeof h.op === "object" && "status" in h.op ? h.op.status.reason : null;
     const by = actorText(h?.actor ?? v.createdBy);
+    const when = dayText(h?.at ?? v.statusSince);
     const sup = typeof v.outcome === "object" && v.outcome ? v.outcome.superseded : null;
+    if (sup)
+      return {
+        tone: "sealed",
+        title: `Replaced by ${replacedTitle || sup} · ${when}`,
+        body: `Closed by ${by}. ${reason ? `“${reason}” ` : ""}This item is read-only.`,
+        action: { label: `Open ${sup}`, href: `/items/${sup}` },
+      };
     return {
       tone: "sealed",
-      title: `Abandoned by ${by} · ${dayText(h?.at ?? v.statusSince)}`,
+      title: `Abandoned by ${by} · ${when}`,
       body: reason ? `“${reason}” This item is read-only.` : "This item is read-only.",
-      action: sup ? { label: `Open ${sup}`, href: `/items/${sup}` } : undefined,
     };
   }
   return null;
@@ -182,7 +189,9 @@ export function Notice({
   const [m, show, hide] = useGesture(changes);
   const [busy, setBusy] = useState(false);
   const { writable } = useLive();
-  const n = noticeFor(view);
+  const board = useBoard();
+  const sup = typeof view.outcome === "object" && view.outcome ? view.outcome.superseded : null;
+  const n = noticeFor(view, board?.entries.find((e) => e.id === sup)?.title);
   if (!n) return null;
   const size = mobile ? "mobile" : "desktop";
   const a = n.action;

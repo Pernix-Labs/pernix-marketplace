@@ -1,6 +1,6 @@
 //! Per-item derived data (DE3, DE4) and the merge event diff (DE5).
 
-use pernix_model::{DocGate, FlagSet, IdemKey, Item, ItemId, Observations};
+use pernix_model::{DocGate, FlagSet, IdemKey, Item, ItemId, Observations, Outcome};
 use pernix_rules::{Fnv, MoveOption, flags, moves};
 use pernix_store::Index;
 
@@ -24,6 +24,7 @@ pub struct Derived {
     pub text: Box<str>,
     /// `moves` for the Human viewer (R6, DS13); the board borrows it.
     pub moves_h: [MoveOption; 9],
+    pub outcome: Option<Outcome>,
 }
 
 /// `fnv64(item id ‖ key ‖ group index)` (DE5).
@@ -68,6 +69,7 @@ pub fn derive(
             .collect::<String>()
             .into(),
         moves_h: moves(item, &pernix_model::Actor::Human, board, cap),
+        outcome: item.outcome,
     }
 }
 

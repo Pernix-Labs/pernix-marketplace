@@ -4,12 +4,19 @@ import type {
   Effort,
   FlagKind,
   ItemType,
+  Outcome,
   Stage,
   Status,
   SystemStatus,
   Until,
 } from "../api";
 import { assertNever } from "./never";
+
+export const isReplaced = (s: Status, o: Outcome | null | undefined) =>
+  s === "abandoned" && !!o && typeof o === "object";
+
+export const statusText = (s: Status, o: Outcome | null | undefined) =>
+  isReplaced(s, o) ? "Replaced" : statusLabel(s);
 
 export function statusLabel(s: Status): string {
   switch (s) {
