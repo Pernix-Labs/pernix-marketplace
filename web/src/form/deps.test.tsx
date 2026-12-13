@@ -124,6 +124,22 @@ describe("Picker", () => {
     expect(s).toContain("px-status--in-progress");
   });
 
+  test("replaced item chip reads Replaced, dropped item chip reads Abandoned", () => {
+    const s = renderToString(
+      <Picker
+        entries={[
+          { ...entry(4), status: "abandoned", outcome: { superseded: "it_c41d9e2b07" } },
+          { ...entry(5), status: "abandoned", outcome: "dropped" },
+        ]}
+        opener={opener}
+        onPick={noop}
+        onClose={noop}
+      />,
+    );
+    expect(s).toContain('<span class="px-status px-status--abandoned">Replaced</span>');
+    expect(s).toContain('<span class="px-status px-status--abandoned">Abandoned</span>');
+  });
+
   test("empty board: No items to add", () => {
     const s = renderToString(<Picker entries={[]} opener={opener} onPick={noop} onClose={noop} />);
     expect(s).toContain("No items to add");

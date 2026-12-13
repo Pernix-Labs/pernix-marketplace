@@ -773,6 +773,9 @@ pub struct BoardEntry<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub liveness: Option<LivenessState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub outcome: Option<Outcome>,
 }
 
 /// Seal state of the item's committed files (P3 seals).

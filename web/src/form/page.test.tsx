@@ -309,6 +309,16 @@ describe("edit", () => {
     expect(edit({ status: "abandoned" })).toContain("Abandoned items are read-only.");
   });
 
+  test("F1: a replaced item's header chip and read-only note say Replaced; a dropped one keeps Abandoned", () => {
+    const replaced = edit({ status: "abandoned", outcome: { superseded: "it_0000000002" } });
+    expect(replaced).toContain('<span class="px-status px-status--abandoned">Replaced</span>');
+    expect(replaced).toContain("Replaced items are read-only.");
+    expect(replaced).not.toContain("Abandoned items are read-only.");
+    const dropped = edit({ status: "abandoned", outcome: "dropped" });
+    expect(dropped).toContain('<span class="px-status px-status--abandoned">Abandoned</span>');
+    expect(dropped).toContain("Abandoned items are read-only.");
+  });
+
   test("other login: Info banner, no Save, fields read-only", () => {
     const html = edit({ writable: false });
     expect(html).toContain("This item is on another login's board. It can't be edited here.");

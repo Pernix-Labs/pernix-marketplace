@@ -172,6 +172,18 @@ describe("Card", () => {
     expect(card(entry("d", { status: "done" }))).toContain("px-card--readonly");
   });
 
+  test("a replaced item reads Replaced on the card and in its name; a dropped one keeps Abandoned", () => {
+    const r = entry("it_0000000006", {
+      status: "abandoned",
+      outcome: { superseded: "it_0000000007" },
+    });
+    expect(card(r)).toContain(">Replaced<");
+    expect(cardName(r, NOW)).toBe("it_0000000006, Task, Title it_0000000006, Unassigned, Replaced");
+    const d = entry("it_0000000008", { status: "abandoned", outcome: "dropped" });
+    expect(cardName(d, NOW)).toMatch(/, Abandoned$/);
+    expect(card(d)).not.toContain("Replaced");
+  });
+
   test("writable, non-terminal cards are movable and announce Press M to move", () => {
     const movable = (o: Partial<BoardEntry>) => {
       const h = card(entry("m", o));

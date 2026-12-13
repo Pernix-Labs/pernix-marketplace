@@ -622,6 +622,7 @@ fn item_board_events() {
         moves: None,
         skips: Some(Skips::NONE.with(Stage::Qa)),
         liveness: Some(LivenessState::Idle),
+        outcome: Some(Outcome::Superseded(item())),
     };
     let moves = item_view(&op, &err, &docs, &cases).moves;
     roundtrip!(

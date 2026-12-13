@@ -1,12 +1,13 @@
 import { Component } from "preact";
 import type { BoardEntry, DocKind, FlagKind } from "../api";
 import { Link } from "../router";
-import { docLabel, flagLabel, gateLabel, statusLabel, typeLabel } from "../text/labels";
+import { docLabel, flagLabel, gateLabel, isReplaced, statusText, typeLabel } from "../text/labels";
 import { age } from "../time";
 import { Assignee, assigneeName } from "../ui/Assignee";
 import { DocPips } from "../ui/DocPips";
 import { FlagChip } from "../ui/FlagChip";
 import { Icon } from "../ui/Icon";
+import { StatusChip } from "../ui/StatusChip";
 import { TypeChip } from "../ui/TypeChip";
 import { cardKeyDown, prefetch } from "./drag";
 
@@ -36,7 +37,7 @@ export type CardProps = {
   now: number;
 };
 
-export const sortedFlags = (e: BoardEntry) =>
+export const sortedFlags = (e: Pick<BoardEntry, "flags">) =>
   [...e.flags].sort((a, b) => SEVERITY.indexOf(a.kind) - SEVERITY.indexOf(b.kind));
 
 const pips = (e: BoardEntry) =>
@@ -54,7 +55,7 @@ export function cardName(e: BoardEntry, now: number): string {
     ...sortedFlags(e).map((f) => `${flagLabel(f.kind)} ${age(f.raisedAt, now)}`),
     assigneeName(e.assignee),
     pips(e),
-    statusLabel(e.status),
+    statusText(e.status, e.outcome),
     // The Link's aria-label hides the Assignee's sr-only state word (R14.1, DV11).
     e.liveness !== "unknown" && e.liveness,
   ]
@@ -82,6 +83,7 @@ function CardView({ entry: e, now }: CardProps) {
       </Link>
     );
   const terminal = e.status === "done" || e.status === "abandoned";
+  const replaced = isReplaced(e.status, e.outcome);
   const flags = sortedFlags(e);
   const movable = e.writable && !terminal;
   return (
@@ -104,6 +106,7 @@ function CardView({ entry: e, now }: CardProps) {
         <span class="px-card__id">{e.id}</span>{" "}
         {terminal && e.seal === "match" && <Icon name="seal" />}
         <TypeChip type={e.type} label={typeLabel(e.type)} />
+        {replaced && <StatusChip status={e.status} label="Replaced" />}
       </span>{" "}
       <span class="px-card__title">{e.title}</span>{" "}
       {flags.length > 0 && (

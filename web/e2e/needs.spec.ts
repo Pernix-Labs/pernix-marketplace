@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { Board, Flag, Outcome } from "../src/api";
 import { advance } from "./clock";
 import { entry, event, NEEDS, NEEDS_NOW, needsBoard, ruleError } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
@@ -20,8 +21,13 @@ const test = shared.extend<{ allowed: RegExp[] }>({
 
 const [M1, M2, M3] = NEEDS.merges;
 
-async function open(page: Page, fake: Fake, clock: "fixed" | "installed" = "fixed") {
-  fake.setBoard(needsBoard);
+async function open(
+  page: Page,
+  fake: Fake,
+  clock: "fixed" | "installed" = "fixed",
+  board: Board = needsBoard,
+) {
+  fake.setBoard(board);
   if (clock === "fixed") await page.clock.setFixedTime(NEEDS_NOW);
   else await page.clock.install({ time: NEEDS_NOW });
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
@@ -355,4 +361,40 @@ test.describe("confirm chunk fails to load", () => {
     expect(seen.length, "Retry fetches the chunk again").toBe(failed + 1);
     expect(fake.commands()).toEqual([]);
   });
+});
+
+test("F1: a replaced row's status reads Replaced, a dropped row's reads Abandoned", async ({
+  fake,
+  page,
+}) => {
+  const flag = {
+    kind: "waiting-human",
+    reason: { "doc-approval": "design" },
+    raisedAt: NEEDS_NOW - 86_400_000,
+  } satisfies Flag;
+  const closed = (id: string, outcome: Outcome) => ({
+    ...entry(0, [flag]),
+    id,
+    title: `Closed ${id}`,
+    status: "abandoned" as const,
+    statusSince: NEEDS_NOW - 86_400_000,
+    outcome,
+  });
+  const replaced = "it_6b2e41d9c0";
+  const dropped = "it_9d17a3f5e8";
+  await open(page, fake, "fixed", {
+    ...needsBoard,
+    entries: [
+      ...needsBoard.entries,
+      closed(replaced, { superseded: NEEDS.doc }),
+      closed(dropped, "dropped"),
+    ],
+  });
+  const status = (id: string) =>
+    group(page, "Doc approval")
+      .locator("tr, li")
+      .filter({ has: page.locator(".px-needs__id", { hasText: id }) })
+      .locator(".px-status");
+  await expect(status(replaced)).toHaveText("Replaced");
+  await expect(status(dropped)).toHaveText("Abandoned");
 });

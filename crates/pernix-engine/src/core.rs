@@ -1678,6 +1678,7 @@ impl Core {
                 let mono = self.cfg.clock.mono_ms();
                 self.live.view(&o.dispatch, o.started, now, mono).state
             }),
+            outcome: d.and_then(|d| d.outcome),
         }
     }
 

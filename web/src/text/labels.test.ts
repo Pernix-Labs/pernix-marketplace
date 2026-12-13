@@ -25,6 +25,7 @@ import {
   repoLabel,
   stageLabel,
   statusLabel,
+  statusText,
   typeLabel,
   untilLabel,
 } from "./labels";
@@ -108,6 +109,13 @@ test("every variant maps to non-empty text", () => {
 
 test("effort label is the raw value (R-3b open set)", () => {
   expect(effortLabel("xhigh")).toBe("xhigh");
+});
+
+test("an abandoned item another item replaced reads Replaced; other outcomes keep the status label", () => {
+  expect(statusText("abandoned", { superseded: "it_c41d9e2b07" })).toBe("Replaced");
+  expect(statusText("abandoned", "dropped")).toBe("Abandoned");
+  expect(statusText("abandoned", null)).toBe("Abandoned");
+  expect(statusText("done", "merged")).toBe("Done");
 });
 
 test("design strings", () => {

@@ -1,7 +1,7 @@
 import type { Dependency, Flag } from "../api";
 import { useBoard } from "../live";
 import { Link } from "../router";
-import { statusLabel } from "../text/labels";
+import { statusText } from "../text/labels";
 import { Icon } from "../ui/Icon";
 import { StatusChip } from "../ui/StatusChip";
 import { Panel } from "./HistoryList";
@@ -42,7 +42,7 @@ export function Dependencies({
                 {e && <span class="px-dep__title">{e.title}</span>}
                 <span class="px-dep__gate">until {d.until}</span>
               </span>
-              {e && <StatusChip status={e.status} label={statusLabel(e.status)} />}
+              {e && <StatusChip status={e.status} label={statusText(e.status, e.outcome)} />}
               {lock ? (
                 <span class="px-dep__mark" role="img" aria-label="Still holds">
                   <Icon name="lock" />

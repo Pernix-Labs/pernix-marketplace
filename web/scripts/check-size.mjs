@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 43832;
+export const ENTRY_BUDGET = 43991;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -144,9 +144,10 @@ export const ROUTE_BUDGET = 53248;
  * System page Log in action, merge of main #150 (both sides' System chunk changes together; no new import, no entry raise, entry 43398 under main's 43401; foreman ruling msg_828ed9bb7459; main's cap to the size measured on the merged build): src/system/SystemPage.tsx 14382 -> 15269, /system 57783 -> 58667, /settings 57783 -> 58667.
  * PR 152 cards per column, merge of main #150, #151 and #154 (both sides' changes together, plus the dialog text for 1 card; no new import; main's cap to the size measured on the merged build): entry 43401 -> 43445, src/form/FormPage.tsx 27252 -> 27271, src/system/SystemPage.tsx 15269 -> 15686, /board 43731 -> 43776, /items/:id 70354 -> 70372, /items/:id/threads 76328 -> 76344, /items/:id/threads+compose 81173 -> 81188, /items/:id+stage 75288 -> 75303, /items/:id/docs 73942 -> 73958, /items/:id/reports 73233 -> 73250, /items/:id/attachments/:at 80561 -> 80579, /items/:id/attachments/:at+note 85610 -> 85626, /items/new 70653 -> 70716, /items/:id/edit 70653 -> 70716, /needs-you 49796 -> 49833, /projects 59522 -> 59547, /projects/:key 59522 -> 59547, /system 58667 -> 59131, /settings 58667 -> 59131, /items/:id/assignments 74119 -> 74128.
  * it_9bb2e7d601 (popup placement on the entry, lazy swipe and mermaid; caps at measured size): entry 43445 -> 43832; every other raise is in that commit's diff.
+ * it_572b2bb6ac (Replaced items: a Replaced chip on the board card brings StatusChip and status.css into the entry; the Replaced notice and its link; the merge of main fc1d11b with #147, #150-#154; foreman ruling msg_320b935bcb70, measured on the merged tree): entry 43832 -> 43991; routes /board 44162 -> 44323, /system 59510 -> 59728, /settings 59510 -> 59728 (the entry plus SystemPage.tsx); groups src/move/MoveTo.tsx 6680 -> 6683, src/move/dialogs.tsx 4023 -> 4026, src/threads/ThreadsTab.tsx 12306 -> 12349, src/threads/Composer.tsx 8201 -> 8205, src/attach/AttachmentsCard.tsx 3496 -> 3506, src/attach/upload.tsx 3192 -> 3199, src/docs/DocsTab.tsx 9569 -> 9582, src/reports/ReportsTab.tsx 8498 -> 8513, src/annotate/AnnotateView.tsx 16938 -> 16949, src/annotate/NoteEditor.tsx 7901 -> 7904, src/item/stages.tsx 4938 -> 4945, src/item/approvals.tsx 3382 -> 3394, src/item/confirm.tsx 5102 -> 5107, src/item/ConfirmDialog.tsx 1737 -> 1738, src/board/search.ts 330 -> 332, src/board/legacy.ts 389 -> 391, src/item/changes.tsx 3839 -> 3843, src/project/CharterEditor.tsx 7596 -> 7601, src/project/dialogs.tsx 3590 -> 3592, src/project/History.tsx 898 -> 902, src/system/SystemPage.tsx 15678 -> 15737, src/assign/AssignTab.tsx 13986 -> 13996.
  */
 export const ROUTE_CAPS = {
-  "/board": 44162,
+  "/board": 44323,
   "/items/:id": 70507,
   "/items/new": 71171,
   "/items/:id/edit": 71171,
@@ -160,9 +161,9 @@ export const ROUTE_CAPS = {
   "/needs-you": 50226,
   "/projects": 60135,
   "/projects/:key": 60135,
-  "/system": 59510,
+  "/system": 59728,
   "/items/:id/assignments": 74278,
-  "/settings": 59510,
+  "/settings": 59728,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -213,32 +214,32 @@ export const CAPS = {
   // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
   "src/form/FormPage.tsx": 27339,
   "src/item/ItemPage.tsx": 23550,
-  "src/move/MoveTo.tsx": 6680,
-  "src/move/dialogs.tsx": 4023,
-  "src/threads/ThreadsTab.tsx": 12306,
-  "src/threads/Composer.tsx": 8201,
-  "src/attach/AttachmentsCard.tsx": 3496,
-  "src/attach/upload.tsx": 3192,
-  "src/docs/DocsTab.tsx": 9569,
-  "src/reports/ReportsTab.tsx": 8498,
-  "src/annotate/AnnotateView.tsx": 16938,
-  "src/annotate/NoteEditor.tsx": 7901,
-  "src/item/stages.tsx": 4938,
-  "src/item/approvals.tsx": 3382,
-  "src/item/confirm.tsx": 5102,
-  "src/item/ConfirmDialog.tsx": 1737,
-  "src/board/search.ts": 330,
-  "src/board/legacy.ts": 389,
+  "src/move/MoveTo.tsx": 6683,
+  "src/move/dialogs.tsx": 4026,
+  "src/threads/ThreadsTab.tsx": 12349,
+  "src/threads/Composer.tsx": 8205,
+  "src/attach/AttachmentsCard.tsx": 3506,
+  "src/attach/upload.tsx": 3199,
+  "src/docs/DocsTab.tsx": 9582,
+  "src/reports/ReportsTab.tsx": 8513,
+  "src/annotate/AnnotateView.tsx": 16949,
+  "src/annotate/NoteEditor.tsx": 7904,
+  "src/item/stages.tsx": 4945,
+  "src/item/approvals.tsx": 3394,
+  "src/item/confirm.tsx": 5107,
+  "src/item/ConfirmDialog.tsx": 1738,
+  "src/board/search.ts": 332,
+  "src/board/legacy.ts": 391,
   "src/board/swipe.ts": 516,
   "src/ui/diagram.ts": 1566466,
-  "src/item/changes.tsx": 3839,
+  "src/item/changes.tsx": 3843,
   "src/needs/NeedsPage.tsx": 6394,
   "src/project/ProjectPage.tsx": 16303,
-  "src/project/CharterEditor.tsx": 7596,
-  "src/project/dialogs.tsx": 3590,
-  "src/project/History.tsx": 898,
-  "src/system/SystemPage.tsx": 15678,
-  "src/assign/AssignTab.tsx": 13986,
+  "src/project/CharterEditor.tsx": 7601,
+  "src/project/dialogs.tsx": 3592,
+  "src/project/History.tsx": 902,
+  "src/system/SystemPage.tsx": 15737,
+  "src/assign/AssignTab.tsx": 13996,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
