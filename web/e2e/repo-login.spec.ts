@@ -154,4 +154,44 @@ test.describe("a failed login", () => {
     await expect(row(page).getByRole("alert")).toHaveCount(0);
     await expect(logIn(page)).toHaveCount(0);
   });
+
+  test("a login that ends while a status read is under way is read again at once", async ({
+    fake,
+    page,
+  }) => {
+    await open(page, fake, status(["octo"]));
+    // Paused, so the 5 s poll cannot bring the new state.
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+    let answer = () => {};
+    let release = () => {};
+    const answered = new Promise<void>((r) => {
+      answer = r;
+    });
+    const released = new Promise<void>((r) => {
+      release = r;
+    });
+    await page.route(
+      "**/api/system",
+      async (r) => {
+        const before = await r.fetch();
+        answer();
+        await released;
+        await r.fulfill({ response: before });
+      },
+      { times: 1 },
+    );
+    fake.onLogin(() => ({ status: 503, body: { kind: "store", detail: {}, message: "locked" } }));
+    await logIn(page).click();
+    await confirm(page).click();
+    await answered;
+    fake.onLogin((b) => {
+      fake.setSystem(status(["octo"], { login: "octo", state: "in-sync" }));
+      return { status: 200, body: { repo: b.repo, login: b.login, ownLogins: ["octo"] } };
+    });
+    await logIn(page).click();
+    await confirm(page).click();
+    await expect(word(page)).toHaveText("Opening…");
+    release();
+    await expect(word(page)).toHaveText("In sync");
+  });
 });

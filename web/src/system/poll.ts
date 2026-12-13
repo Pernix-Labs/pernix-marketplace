@@ -13,6 +13,7 @@ export function usePoll(): [Got | null, boolean, () => void] {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let busy = false;
+    let again = false;
     let alive = true;
     const shown = () => document.visibilityState === "visible" && document.hasFocus();
     let active = shown();
@@ -23,12 +24,14 @@ export function usePoll(): [Got | null, boolean, () => void] {
     const run = async () => {
       stop();
       busy = true;
+      again = false;
       const r = await client.system();
       busy = false;
       if (!alive) return;
       if (r.ok) setGot({ s: r.value, at: Date.now() });
       setFailed(!r.ok);
-      if (active) timer = setTimeout(run, POLL_MS);
+      if (again) void run();
+      else if (active) timer = setTimeout(run, POLL_MS);
     };
     const resume = () => {
       active = shown();
@@ -39,7 +42,11 @@ export function usePoll(): [Got | null, boolean, () => void] {
       stop();
     };
     const vis = () => (document.visibilityState === "visible" ? resume() : pause());
-    now.current = () => !busy && void run();
+    // The read under way may have been answered before the change the caller wants to see.
+    now.current = () => {
+      if (busy) again = true;
+      else void run();
+    };
     document.addEventListener("visibilitychange", vis);
     addEventListener("focus", resume);
     addEventListener("blur", pause);
