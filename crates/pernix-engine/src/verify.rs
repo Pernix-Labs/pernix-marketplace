@@ -458,6 +458,23 @@ mod tests {
         );
     }
 
+    /// Orca's row of a live worker without a tab: handle, recorded pane key and worktree match
+    /// and an open dispatch names the terminal. Any local process can read all four, so none
+    /// proves the caller: still refused.
+    #[test]
+    fn placeholder_tab_refused_despite_recorded_key_and_dispatch() {
+        let mut row = term(H1, "pty:7:pty:7", Some("t1:l1"), "w1");
+        row.orphaned = true;
+        let mut w = worker(H1);
+        w.worktree_id = Some("w1".into());
+        w.dispatch_status = Some("dispatched".into());
+        let p = published(vec![row], &[], &[w], Path::Socket);
+        assert_eq!(
+            reason(verify_claim(&claim(H1, "t1:l1", "w1"), &p, NOW)),
+            VerifyReason::TabNotOpen
+        );
+    }
+
     #[test]
     fn worktree_mismatch() {
         let p = published(vec![term(H1, "t1:l1", None, "w1")], &[], &[], Path::Socket);

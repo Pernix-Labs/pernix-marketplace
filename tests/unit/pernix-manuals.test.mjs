@@ -260,6 +260,11 @@ test('human-started turn answered in the terminal', () => {
   for (const md of [F, C]) has(section(md, 'Human-started turn', '###'), 'Answer it in the terminal in plain full sentences.', 'Later news goes to an item thread.')
 })
 
+test('coordinator checks a new terminal and replaces one without a tab', () => {
+  has(section(C, 'Hard rules'), 'Right after each `worker-start`, and on `tab-not-open`: `## Terminal check` in `resume.md`.')
+  has(section(R, 'Terminal check'), '`orca terminal list --json`', '`orphaned: true`', '`pty:`', 'start another one now', '`--worktree new-child --name <name>`', 'Never make Orca open the tab yourself', 'Never record for the worker.')
+})
+
 test('turn-end wake and codex stated', () => {
   for (const md of [F, C]) has(section(md, 'Wakes'), HARNESS, AGY)
 })

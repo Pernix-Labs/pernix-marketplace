@@ -76,3 +76,15 @@ gh pr view <branch> --json state,url
 ```
 
 `MERGED` -> run `## Closeout` step 10 in `SKILL.md`: the final `worker_done`. A settled-dispatch error means it was already sent. `OPEN` -> the verdict question stands, continue with the matching section above.
+
+## Terminal check
+
+Orca can run a worker without showing its terminal: the handle's row in `orca terminal list --json` has `orphaned: true` and a `tabId` that starts `pty:`. The worker runs, but every `pernix` command there is refused with `tab-not-open`. The state can start after your check and can clear by itself.
+
+1. Right after each `worker-start`, read the row of the new handle. Normal tab -> go on.
+2. No tab, and the worker's brief has no `pernix` command -> go on.
+3. No tab, and the worker must run `pernix` (reviewer, QA agent) -> start another one now: `orca orchestration worker-stop`, `pernix worker dispose <dispatch>`, then a new task and `worker-start` with `--worktree new-child --name <name>`. Its brief also says: `git switch --detach <head sha>` first. After its dispose: `pernix worker rm-worktree <dispatch>`.
+4. A worker reports `tab-not-open` later -> read its row again. Normal tab -> reply that it runs the command again. No tab -> step 3; the new brief names the report file the first one kept, as input to check, never to record unread.
+5. The second terminal has no tab either -> ask the foreman, naming both handles.
+
+Never make Orca open the tab yourself: that is for the human's request only. Never record for the worker.

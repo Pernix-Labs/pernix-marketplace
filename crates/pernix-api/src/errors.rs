@@ -9,9 +9,17 @@ use pernix_engine::CoreError;
 use pernix_engine::events::store_code;
 use pernix_engine::verify::NotVerified;
 use pernix_model::wire::{
-    AuthReason, Error, ErrorDetail, ErrorKind, ListenRefusal, StoreErrorView,
+    AuthReason, Error, ErrorDetail, ErrorKind, ListenRefusal, StoreErrorView, VerifyReason,
 };
 use pernix_model::{DagRefusal, ImageReject, RuleError};
+
+/// `tab-not-open`: an unattended agent may not open the tab itself, so it reads its way out here
+/// (CLI text, `--json` and the watch state line all print the message).
+const NO_TAB: &str = "actor not verified: this terminal has no open tab in Orca, so Pernix \
+    cannot check who is calling. An agent may run it once more. Refused again: keep your files \
+    and tell whoever started you with orca orchestration send (type escalation, naming \
+    tab-not-open and your terminal handle), so they start another terminal. An agent must \
+    never run orca terminal switch: it is for the human's request only";
 
 #[derive(Debug)]
 pub enum ApiError {
@@ -199,7 +207,11 @@ impl ApiError {
                     reason: n.reason,
                     data_age_ms: n.data_age_ms,
                 },
-                "actor not verified",
+                if n.reason == VerifyReason::TabNotOpen {
+                    NO_TAB
+                } else {
+                    "actor not verified"
+                },
             ),
             ApiError::Core(CoreError::BadRequest(f)) | ApiError::BadRequest(f) => (
                 ErrorKind::BadRequest,
