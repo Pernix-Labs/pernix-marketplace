@@ -124,3 +124,72 @@ fn unreadable_peer_is_peer_unknown() {
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("reason: peer-unknown"), "{err}");
 }
+
+/// Orca lists a live worker whose pane is missing from its window graph with a `pty:` tab id and
+/// keeps the pane it was started in as `recordedPaneKey`, the worker's own `ORCA_PANE_KEY`. The
+/// refusal names the cause and the agent's way out on text, `--json` and the watch state line; its
+/// neighbour passes.
+#[test]
+fn worker_without_a_tab_is_told_what_to_do() {
+    let (d, fakes) = common::world_with("cli-no-tab", &[A, "b2"], |d| {
+        let path = d.fixtures.join("terminal.list.json");
+        let mut v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for row in v["terminals"].as_array_mut().unwrap() {
+            if row["handle"] == handle("b2") {
+                row["orphaned"] = true.into();
+                row["recordedPaneKey"] = "tab-b2:leaf-b2".into();
+                row["ptyId"] = "wt-a1@@1".into();
+                row["tabId"] = "pty:wt-a1@@1".into();
+                row["leafId"] = "pty:wt-a1@@1".into();
+                row["worktreeId"] = "wt-a1".into();
+            }
+        }
+        std::fs::write(&path, v.to_string()).unwrap();
+    });
+    let list = ["item", "list"];
+    expect(&d, &fakes, &env_ref(&claim_env(A)), &list, 0);
+    let mut reviewer = claim_env("b2");
+    reviewer[2].1 = "wt-a1".into();
+    let reviewer = env_ref(&reviewer);
+
+    let o = pernix(&d, &fakes, &list, &reviewer);
+    let err = String::from_utf8_lossy(&o.stderr);
+    println!("exit {:?}\n{err}", o.status.code());
+    assert_eq!(o.status.code(), Some(13), "{err}");
+    assert!(err.contains("  reason: tab-not-open"), "{err}");
+    let o = pernix(&d, &fakes, &["--json", "item", "list"], &reviewer);
+    let json = String::from_utf8_lossy(&o.stdout);
+    println!("exit {:?}\n{json}", o.status.code());
+    assert_eq!(o.status.code(), Some(13), "{json}");
+    for text in [&err, &json] {
+        for want in [
+            "no open tab in Orca",
+            "run it once more",
+            "orca orchestration send",
+            "a human: in your terminal",
+            "start another terminal",
+            "Never run orca terminal switch",
+        ] {
+            assert!(text.contains(want), "{want}: {text}");
+        }
+    }
+
+    // The state line cuts its reason at 200 chars: what the agent must do is before the cut.
+    let o = pernix(&d, &fakes, &["watch", "--drain"], &reviewer);
+    let out = String::from_utf8_lossy(&o.stdout);
+    println!("exit {:?}\n{out}", o.status.code());
+    assert_eq!(o.status.code(), Some(13), "{out}");
+    let line = out
+        .lines()
+        .find(|l| l.starts_with("pernix: not verified: "))
+        .unwrap_or_else(|| panic!("no state line: {out}"));
+    for want in [
+        "no open tab in Orca",
+        "run it once more",
+        "orca orchestration send",
+        "a human: in your terminal",
+        "Never run orca terminal switch.",
+    ] {
+        assert!(line.contains(want), "{want}: {line}");
+    }
+}

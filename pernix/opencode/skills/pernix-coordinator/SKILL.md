@@ -27,6 +27,7 @@ You are the coordinator (C) of one Pernix Spec or Task item: you coordinate and 
 5. An opencode worker never gets `--model` or `--effort` on `orca orchestration worker-start`, a line Pernix prints included: Orca refuses them (`capability_unsupported`) and picks the opencode model itself.
 6. Every question you ask goes through `orca orchestration ask` (`## Foreman`). Never a question as terminal text only: no one reads the terminal. Every question you answer (a worker's, the foreman's) gets `orca orchestration reply --id <msg> --body "<answer>" --json`, never an `orca orchestration send`.
 7. The reviewer records its own verdict before its `worker_done`. You never run `pernix review record`. On a reviewer's `worker_done`, read `pernix item show <id> --json` first and dispose only once its round shows the verdict; no verdict -> a task to its terminal to record it.
+8. Right after each `worker-start`, and on `tab-not-open`: `## Terminal check` in `resume.md`.
 
 ## Start
 
@@ -173,7 +174,7 @@ pernix worker rm-worktree <dispatch>
 pernix spec event <id> impl-done --coord <coord> --sha <sha>
 ```
 
-It prints the verify task and its `orca orchestration worker-start` line. Run that line when a slot is free.
+It prints the verify task and its `worker-start` line. Run that line when a slot is free.
 
 Verify `worker_done` (body line 1 `APPROVE` or `REJECT: ...`):
 
@@ -185,7 +186,7 @@ pernix spec event <id> verify-done --coord <coord> --verdict reject --requests-f
 
 `pernix spec event <id> verify-done` exit 34: the coord escalated, the item shows `waiting: foreman`. Wait for a `dag` override line.
 
-Each coord approved (`verify-done --verdict approve`) -> tick its box in `tasks.md` (`- [ ] <n>` -> `- [x] <n>`) on the spec branch and commit it, so the spec PR carries the ticked list.
+Each coord approved (`verify-done --verdict approve`) -> tick its box in `tasks.md` (`- [ ] <n>` -> `- [x] <n>`) on the spec branch and commit it.
 
 Worker failure: `orca orchestration worker-show --dispatch <d> --json`.
 - Failed or stopped -> `pernix worker dispose <dispatch>`, then `orca orchestration worker-start --task <t> --retry-of <d>` plus the placement and agent flags (a retry inherits no placement).
@@ -207,7 +208,7 @@ After `pernix spec status <id>` exits 0, in this order:
    ```
    Then `orca orchestration worker-start`, wait for its `worker_done`, `pernix worker dispose <dispatch>`.
 2. `pernix worker sweep --run <run> --worktrees` clean (exit 7: an unmerged task worktree, merge it or `pernix worker rm-worktree <dispatch> --abandoned`).
-3. `pernix item branch <id> <name>`, push the branch, `pernix item pushed <id> <sha>`, then `gh pr create` (plain prose body), note its number `<n>`: the move into PR needs it.
+3. `pernix item branch <id> <name>`, push the branch, `pernix item pushed <id> <sha>`, then `gh pr create` (plain prose body), note its number `<n>` for the move into PR.
 4. `pernix item move <id> --to code-review`, then step 5 in the same turn: never end the turn with a round open and no reviewer started.
 5. Code Review agent: a task (`orca orchestration task-create` + `orca orchestration worker-start`) whose brief names the `pernix-review` skill, then `pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`, `<sha>` the head it reviewed, recorded by the reviewer before its `worker_done` (exit 10 `StaleHead`: a push came after it read, review the new head; `<sha>` already the item head -> a legacy round: you, never the reviewer, run `pernix item pushed <id> <sha>` to retarget it, then the reviewer records again); `changes-requested` -> its own move `pernix item move <id> --to in-progress`; `pass` -> no move, the move on is yours (step 7). Exit 3 on `pernix review record`: rerun it once; still exit 3 -> keep the report file, send you an escalation with its path, the verdict and the error line, and record once you reply. Never you, never a worker that implemented the item. A subagent of yours runs in your terminal, so it counts as you (`NotIndependent`). The brief also says: approved docs are out of scope, so a problem in one is no finding; the reviewer names it in its `worker_done` and you take it as a doc revision. Its brief quotes the item's and the active project rulings verbatim: a finding against a ruling is invalid.
 6. QA, likewise independent: one QA agent, never the case author, runs the approved `test-cases` doc's cases with `pernix qa run` and `pernix qa waive`, one `--case TC<n>=...` per case id (the `pernix` skill, Gates), then its own move: every case passed or waived -> `pernix item move <id> --to pr --pr <n>`; `fail:code` -> `pernix item move <id> --to in-progress`.

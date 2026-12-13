@@ -1,7 +1,7 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { Board, Flag, Outcome } from "../src/api";
 import { advance } from "./clock";
-import { entry, event, NEEDS, NEEDS_NOW, needsBoard, ruleError } from "./fake/fixtures";
+import { entry, event, NEEDS, NEEDS_NOW, needsBoard, ruleError, system } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -226,6 +226,7 @@ test("10 desktop table header is the shared Table header (F8)", async ({
   await expect(group(page, "Doc approval").getByRole("columnheader")).toHaveText([
     "Id",
     "Title",
+    "Repo",
     "Status",
     "Assignee",
     "Flags",
@@ -236,6 +237,7 @@ test("10 desktop table header is the shared Table header (F8)", async ({
     "Select all merges",
     "Id",
     "Title",
+    "Repo",
     "Status",
     "Assignee",
     "Flags",
@@ -397,4 +399,104 @@ test("F1: a replaced row's status reads Replaced, a dropped row's reads Abandone
       .locator(".px-status");
   await expect(status(replaced)).toHaveText("Replaced");
   await expect(status(dropped)).toHaveText("Abandoned");
+});
+
+const REPO_LONG = "repo-long";
+const LONG_REPO = "platform-observability-exporter-internal-service-edition-2026-nospaces";
+const LONG_TITLE =
+  "Embed the web app with ETag, CSP, long-running cache revalidation and a very long title that wraps";
+// Row 0 (merge) has the long repo and title; row 3 (doc) names a repo the system does not know.
+const repoBoard: Board = {
+  ...needsBoard,
+  entries: needsBoard.entries.map((e, i) =>
+    i === 0
+      ? { ...e, title: LONG_TITLE, repo: REPO_LONG }
+      : i === 3
+        ? { ...e, repo: "repo-gone" }
+        : e,
+  ),
+};
+const addLongRepo = (fake: Fake) =>
+  fake.setSystem({
+    ...system,
+    repos: [...system.repos, { ...system.repos[0], repo: REPO_LONG, name: LONG_REPO }],
+  });
+const repoCells = (page: Page, title: string) => group(page, title).locator("td .px-needs__repo");
+// Ems, not pixels: text widths differ by OS font.
+const em = (el: Locator) =>
+  el.evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize));
+const widthOf = async (el: Locator) => (await el.boundingBox())?.width ?? 0;
+const modelBoard: Board = {
+  ...repoBoard,
+  entries: repoBoard.entries.map((e) => ({
+    ...e,
+    repo: REPO_LONG,
+    assignee: { agent: { handle: "claude-1", agent: "claude", model: "claude-opus-5-5" } },
+  })),
+};
+// Old layout: Repo hidden, 12 px cell padding, set in the same run as the measurement.
+const setOldLayout = (page: Page, old: boolean) =>
+  page.evaluate((old) => {
+    for (const cell of document.querySelectorAll<HTMLElement>(
+      ".px-needs__table th, .px-needs__table td",
+    )) {
+      const repo =
+        cell.classList.contains("px-needs__rcell") ||
+        (cell.tagName === "TH" && cell.textContent === "Repo");
+      cell.style.display = old && repo ? "none" : "";
+      cell.style.paddingLeft = old ? "12px" : "";
+      cell.style.paddingRight = old ? "12px" : "";
+    }
+  }, old);
+const overflow = (page: Page) =>
+  page.evaluate(() => ({
+    doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    tables: [...document.querySelectorAll<HTMLElement>(".px-needs__scroll")].map(
+      (el) => el.scrollWidth - el.clientWidth,
+    ),
+  }));
+
+test("11 Repo column: system name, id fallback, full name in the tooltip, cut with an ellipsis", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "desktop table only");
+  addLongRepo(fake);
+  await open(page, fake, "fixed", repoBoard);
+  await expect(repoCells(page, "Merge permission")).toHaveText([LONG_REPO, "pernix", "pernix"]);
+  await expect(repoCells(page, "Doc approval")).toHaveText(["repo-gone", "pernix"]);
+  const long = repoCells(page, "Merge permission").first();
+  await expect(long).toHaveAttribute("title", LONG_REPO);
+  expect(await long.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await widthOf(long), "repo name at 1440 px").toBeGreaterThan(6 * (await em(long)));
+});
+
+test("11 Repo column: no more sideways scroll than before at 1440, 1000, 999 and 700 px", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "desktop table only");
+  addLongRepo(fake);
+  for (const board of [repoBoard, modelBoard]) {
+    await open(page, fake, "fixed", board);
+    for (const width of [1440, 1000, 999, 700]) {
+      await page.setViewportSize({ width, height: 900 });
+      await setOldLayout(page, true);
+      const before = await overflow(page);
+      await setOldLayout(page, false);
+      const now = await overflow(page);
+      expect(now.doc, `document at ${width} px`).toBe(0);
+      for (const [i, px] of now.tables.entries()) {
+        expect(px, `table ${i} at ${width} px, ${before.tables[i]} px before`).toBeLessThanOrEqual(
+          before.tables[i] ?? 0,
+        );
+      }
+      if (width === 700) {
+        const name = repoCells(page, "Merge permission").first();
+        expect(await widthOf(name), "repo name at 700 px").toBeGreaterThan(4 * (await em(name)));
+      }
+    }
+  }
 });
