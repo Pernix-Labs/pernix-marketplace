@@ -84,11 +84,11 @@
   width: 16px;
 }
 /* Cut with an ellipsis; the tooltip has the full name. Below 1000 px the cells pad 6 px and the name
-   is capped at 5em, the widest that keeps the merge table within today's 700 px scroll. */
+   is capped at 4.5em, the cap at which every table scrolls no more than before at 700 px (5em does not). */
 .px-needs__repo {
   display: block;
   min-width: 100%;
-  max-width: 5em;
+  max-width: 4.5em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
