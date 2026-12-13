@@ -1195,7 +1195,8 @@ impl Repo {
         self.writable().is_ok()
     }
 
-    fn writable(&self) -> Result<(), StoreError> {
+    /// `SchemaTooNew` (or a broken marker) when writes are refused.
+    pub fn writable(&self) -> Result<(), StoreError> {
         self.too_new.clone().map_or(Ok(()), Err)
     }
 

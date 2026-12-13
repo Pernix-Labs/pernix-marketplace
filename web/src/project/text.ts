@@ -88,6 +88,8 @@ export const NO_REPO = "No repo of this project is open on this machine.";
 export const STALE = "The charter changed since you opened it.";
 export const GONE = "Already gone.";
 export const SAVE_FAILED = "Couldn't save. Try again.";
+export const NO_REPO_NOW = "No repo of this project can take changes right now.";
+export const OPENING = "A repo of this project is still opening. Try again in a moment.";
 
 export type Refusal = { field?: string; text: string; stale?: true; gone?: true };
 
@@ -98,7 +100,9 @@ export function refusal(f: Fail): Refusal {
   if ("store" in d && d.store.code === "stale-charter") return { text: STALE, stale: true };
   if ("not-found" in d && ["ruling", "context"].includes(d["not-found"].id))
     return { text: GONE, gone: true };
-  if ("unavailable" in d) return { text: "No repo of this project can take changes right now." };
+  // Only a repo still opening says to try again; the daemon's reason names its first fetch.
+  if ("unavailable" in d)
+    return { text: d.unavailable.reason.includes("first fetch pending") ? OPENING : NO_REPO_NOW };
   if ("bad-request" in d)
     return { field: d["bad-request"].field, text: "This can't be saved as written. Check it." };
   return { text: SAVE_FAILED };

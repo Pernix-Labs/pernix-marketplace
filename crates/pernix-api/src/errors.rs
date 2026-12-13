@@ -123,7 +123,9 @@ impl ApiError {
     pub fn status(&self) -> StatusCode {
         match self {
             ApiError::Core(CoreError::Rule(e)) => rule_status(e),
-            ApiError::Core(CoreError::Store(e)) => store_status(&store_code(e)),
+            ApiError::Core(CoreError::Store(e) | CoreError::StillClosed(e, _)) => {
+                store_status(&store_code(e))
+            }
             ApiError::Core(CoreError::ChannelNotAllowed(_)) | ApiError::NotVerified(_) => {
                 StatusCode::FORBIDDEN
             }
@@ -137,7 +139,9 @@ impl ApiError {
                 | CoreError::NoEntry(_),
             )
             | ApiError::NotFound(_) => StatusCode::NOT_FOUND,
-            ApiError::Core(CoreError::Unavailable(_) | CoreError::Pending(_))
+            ApiError::Core(
+                CoreError::Unavailable(_) | CoreError::Pending(_) | CoreError::Closed(_),
+            )
             | ApiError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             ApiError::Auth(AuthReason::BadOrigin) => StatusCode::FORBIDDEN,
             ApiError::Auth(_) => StatusCode::UNAUTHORIZED,
@@ -174,7 +178,7 @@ impl ApiError {
                     &msg,
                 )
             }
-            ApiError::Core(CoreError::Store(e)) => {
+            ApiError::Core(CoreError::Store(e) | CoreError::StillClosed(e, _)) => {
                 code = store_code(e);
                 let (item, path) = pernix_engine::store_error_at(e);
                 let view = StoreErrorView {
@@ -183,13 +187,16 @@ impl ApiError {
                     path: path.and_then(std::path::Path::to_str).map(Into::into),
                 };
                 // R4.6: restore refusals carry their text (item-relative paths, next step);
-                // a stale charter save names the current version (project-store D4).
+                // a stale charter save names the current version (project-store D4); a repo that
+                // `repo login` leaves closed names its reason and next step (it_dd45ee26dc).
                 msg = match code.as_str() {
+                    _ if let ApiError::Core(CoreError::StillClosed(_, t)) = self => t.to_string(),
                     "not-tampered"
                     | "unclean"
                     | "seal-source-missing"
                     | "restore-incomplete"
-                    | "stale-charter" => e.to_string(),
+                    | "stale-charter"
+                    | "schema-too-new" => e.to_string(),
                     _ => code.clone(),
                 };
                 (ErrorKind::Store, ErrorDetail::Store(view), &msg)
@@ -274,6 +281,12 @@ impl ApiError {
                     &msg,
                 )
             }
+            // The reason and the next step are the message (it_dd45ee26dc).
+            ApiError::Core(CoreError::Closed(r)) => (
+                ErrorKind::Unavailable,
+                ErrorDetail::Unavailable { reason: r },
+                &**r,
+            ),
             ApiError::Auth(r) => (
                 ErrorKind::Auth,
                 ErrorDetail::Auth(*r),
@@ -454,6 +467,17 @@ mod tests {
         let e = ApiError::Core(CoreError::NoWatch);
         assert_eq!(e.status(), StatusCode::NOT_FOUND);
         assert_eq!(json(&e)["detail"]["not-found"]["id"], "watch");
+    }
+
+    #[test]
+    fn closed_repo_says_why_and_the_next_step() {
+        let why = "repo r1: needs a login: run `pernix repo login r1 --login <login>`";
+        let e = ApiError::Core(CoreError::Closed(why.into()));
+        assert_eq!(e.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let v = json(&e);
+        assert_eq!(v["kind"], "unavailable");
+        assert_eq!(v["message"], why);
+        assert_eq!(v["detail"]["unavailable"]["reason"], why);
     }
 
     #[test]

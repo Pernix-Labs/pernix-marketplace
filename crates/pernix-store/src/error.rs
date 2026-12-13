@@ -23,12 +23,21 @@ pub enum StoreError {
         found: Box<str>,
         need: &'static str,
     },
+    /// `worktree`: `path` is a worktree of this repo on another branch.
     PathOccupied {
         path: PathBuf,
+        worktree: bool,
     },
-    ForeignBranch,
+    /// `origin`: the branch is the remote's, there is no local one.
+    ForeignBranch {
+        origin: bool,
+    },
+    /// `main`: `path` is the main checkout, not a linked worktree. `gone`: `path` is missing, and
+    /// git still lists it because the worktree is locked.
     BranchCheckedOutElsewhere {
         path: PathBuf,
+        main: bool,
+        gone: bool,
     },
     SchemaTooNew {
         found: u32,
@@ -286,17 +295,38 @@ impl fmt::Display for StoreError {
                 "git {} is too old — install git {need} or newer",
                 OneLine(found)
             ),
-            Self::PathOccupied { path } => {
+            // Its index can hold writes not committed yet: a switch keeps them, a prune does not.
+            Self::PathOccupied { path, worktree: true } => {
                 show(f, path)?;
-                f.write_str(" exists and is not the pernix data worktree — move it away and retry")
+                f.write_str(" is not on branch pernix — run `git switch pernix` in it, and if that branch was renamed, rename it back first")
             }
-            Self::ForeignBranch => f.write_str(
-                "branch pernix has no pernix.toml at its root — rename that branch and retry",
+            Self::PathOccupied { path, worktree: false } => {
+                show(f, path)?;
+                f.write_str(" exists and is not the pernix data worktree — move it away")
+            }
+            // A board whose marker was deleted looks the same: a rename takes its items away.
+            Self::ForeignBranch { origin: false } => f.write_str(
+                "branch pernix has no pernix.toml at its root — if it holds a board, restore pernix.toml from its history and commit it there, else rename that branch",
             ),
-            Self::BranchCheckedOutElsewhere { path } => {
+            // The fetch leaves a stale `origin/pernix` behind, and an open adopts it.
+            Self::ForeignBranch { origin: true } => f.write_str(
+                "branch pernix on origin has no pernix.toml at its root — if it holds a board, restore pernix.toml from its history and push it, else rename it on origin and run `git branch -dr origin/pernix` in this repo",
+            ),
+            Self::BranchCheckedOutElsewhere { path, main, gone } => {
                 f.write_str("branch pernix is checked out at ")?;
                 show(f, path)?;
-                f.write_str(" — switch that worktree to another branch and retry")
+                // Its index holds the writes not committed yet: a remove drops them, an unlock
+                // lets the next open recover them.
+                if *gone {
+                    f.write_str(" — run `git worktree unlock \"")?;
+                    show(f, path)?;
+                    return f.write_str("\"` in this repo");
+                }
+                f.write_str(if *main {
+                    " — switch it to another branch"
+                } else {
+                    " — commit its changes, then switch that worktree to another branch or remove it"
+                })
             }
             Self::SchemaTooNew { found, supported } => write!(
                 f,
@@ -486,6 +516,46 @@ impl fmt::Display for StoreError {
 
 impl std::error::Error for StoreError {}
 
+impl StoreError {
+    /// `Display` for an error that left a repo closed at open: same reason, but the step fixes
+    /// the cause, because pernix never retries that open (it_dd45ee26dc).
+    pub fn closed_text(&self) -> String {
+        use std::io::ErrorKind as K;
+        let step = match self {
+            // The bind keeps a set `pernix.user`, so a login alone never replaces it.
+            Self::BadLogin { .. } => {
+                "run `git config --local --replace-all pernix.user <login>` in this repo"
+            }
+            Self::GitBusy { .. } => {
+                "wait for that process to end, and delete the lock file only if no git process runs in this repo"
+            }
+            Self::GitTimeout { .. } => "check that git answers in this repo",
+            Self::Git { .. } => {
+                "copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports"
+            }
+            Self::Corrupt { .. } => {
+                "restore its last good version from the pernix branch history and commit it in .pernix"
+            }
+            Self::Io { path, kind } => match kind {
+                // The branch may have moved without the index: the next commit would then delete
+                // the items of the interrupted merge.
+                K::InvalidData | K::IsADirectory if path.ends_with("merge-intent") => {
+                    "copy .pernix, move this file away, then run `git reset --hard` in .pernix (writes not committed yet stay only in the copy)"
+                }
+                K::NotFound => "restore it from the pernix branch",
+                K::InvalidData | K::AlreadyExists | K::IsADirectory | K::NotADirectory => {
+                    "move it away"
+                }
+                _ => return self.to_string(),
+            },
+            _ => return self.to_string(),
+        };
+        let text = self.to_string();
+        let reason = text.rsplit_once(" — ").map_or(&*text, |(r, _)| r);
+        format!("{reason} — {step}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -515,5 +585,65 @@ mod tests {
             reason: Corruption::Json,
         };
         assert!(!e.to_string().contains('\n'));
+    }
+
+    /// it_dd45ee26dc: a closed repo is not retried, so its text never says so; `Display` keeps
+    /// the words where the same error is retried.
+    #[test]
+    fn closed_text_names_a_step_not_a_retry() {
+        use std::io::ErrorKind as K;
+        let op = GitOp::Bootstrap;
+        let io = |kind| StoreError::Io {
+            path: "p".into(),
+            kind,
+        };
+        let git = StoreError::Git {
+            op,
+            code: Some(1),
+            stderr: "a — b".into(),
+        };
+        let commit = |stderr: &str| StoreError::Git {
+            op: GitOp::Commit,
+            code: Some(128),
+            stderr: stderr.into(),
+        };
+        for (e, want) in [
+            (
+                StoreError::GitTimeout { op },
+                "git bootstrap timed out — check that git answers in this repo",
+            ),
+            (
+                StoreError::GitBusy { op },
+                "git bootstrap busy: another git process holds a lock — wait for that process to end, and delete the lock file only if no git process runs in this repo",
+            ),
+            // The reason keeps a dash of its own.
+            (
+                git,
+                "git bootstrap failed (exit 1): a — b — copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports",
+            ),
+            // A broken index, then a broken pack index.
+            (
+                commit("fatal: index file corrupt"),
+                "git commit failed (exit 128): fatal: index file corrupt — copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports",
+            ),
+            (
+                commit("error: index file p.idx is too small"),
+                "git commit failed (exit 128): error: index file p.idx is too small — copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports",
+            ),
+            (io(K::InvalidData), "p: invalid data — move it away"),
+            (
+                io(K::PermissionDenied),
+                "p: permission denied — check permissions and free disk space",
+            ),
+            (
+                StoreError::GitMissing,
+                "git not found — install git 2.31 or newer on PATH",
+            ),
+        ] {
+            assert_eq!(e.closed_text(), want);
+        }
+        for e in [StoreError::GitBusy { op }, StoreError::GitTimeout { op }] {
+            assert!(e.to_string().contains("retry"), "{e}");
+        }
     }
 }

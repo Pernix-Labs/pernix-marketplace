@@ -1,5 +1,5 @@
 //! Integration-test support (design "Testing Strategy"): one in-process daemon on scratch
-//! state. Scratch HOME and empty git config, env scrubbed of `CLAUDE_CONFIG_DIR` and `ORCA_*`,
+//! state. Scratch HOME and git config, env scrubbed of `CLAUDE_CONFIG_DIR` and `ORCA_*`,
 //! fake Orca runtime and fake `orca` CLI, UI on `127.0.0.1:0`, CLI socket/pipe under the
 //! scratch dir, local bare remotes, injected clock and entropy, hyper client over TCP,
 //! unix socket or named pipe. Never the real orca, gh, claude, agy or opencode.
@@ -33,7 +33,7 @@ use pernix_store::GitEnv;
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
-/// Temp dir `pnx-<pid>-<n>` with a scratch HOME and empty git config files; removed on drop.
+/// Temp dir `pnx-<pid>-<n>` with a scratch HOME and scratch git config files; removed on drop.
 /// The tag stays out of the path: `<root>/data/run/pernixd.sock` must fit macOS `sun_path`
 /// (103 B) under a default `TMPDIR`; it is written to `<root>/tag` instead.
 pub struct Scratch {
@@ -49,7 +49,13 @@ impl Scratch {
         let s = Scratch { root };
         std::fs::create_dir_all(s.root.join("home")).expect("scratch home");
         std::fs::write(s.root.join("tag"), tag).expect("scratch tag");
-        std::fs::write(s.root.join("gitconfig-global"), "").expect("scratch global config");
+        // A push starts `git maintenance` in the receiving repo, which drops loose objects under a
+        // running clone. Git clears `-c` and repo env for the receiver, global config reaches it.
+        std::fs::write(
+            s.root.join("gitconfig-global"),
+            "[maintenance]\n\tauto = false\n",
+        )
+        .expect("scratch global config");
         std::fs::write(s.root.join("gitconfig-system"), "").expect("scratch system config");
         s
     }

@@ -13,7 +13,7 @@ use pernix_model::Millis;
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
-/// Temp dir `pernix-store-<pid>-<n>` with a scratch HOME and empty git config files; removed on drop.
+/// Temp dir `pernix-store-<pid>-<n>` with a scratch HOME and scratch git config files; removed on drop.
 pub struct Scratch {
     pub root: PathBuf,
 }
@@ -26,7 +26,13 @@ impl Scratch {
         // The guard owns `root` before the steps below, which can panic.
         let s = Self { root };
         std::fs::create_dir_all(s.root.join("home")).expect("scratch home");
-        std::fs::write(s.root.join("gitconfig-global"), "").expect("scratch global config");
+        // A push starts `git maintenance` in the receiving repo, which drops loose objects under a
+        // running clone. Git clears `-c` and repo env for the receiver, global config reaches it.
+        std::fs::write(
+            s.root.join("gitconfig-global"),
+            "[maintenance]\n\tauto = false\n",
+        )
+        .expect("scratch global config");
         std::fs::write(s.root.join("gitconfig-system"), "").expect("scratch system config");
         s
     }

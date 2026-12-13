@@ -72,6 +72,15 @@ test("refusal per code, in plain words", () => {
   expect(refusal(api(503, { unavailable: { reason: "project repo" } }))).toEqual({
     text: "No repo of this project can take changes right now.",
   });
+  expect(refusal(api(503, { unavailable: { reason: "repo r1: first fetch pending" } }))).toEqual({
+    text: "A repo of this project is still opening. Try again in a moment.",
+  });
+  const closed = refusal(
+    api(503, {
+      unavailable: { reason: "repo r1: needs a login: run `pernix repo login r1 --login <login>`" },
+    }),
+  );
+  expect(closed.text).toBe("No repo of this project can take changes right now.");
   const bad = refusal(api(400, { "bad-request": { field: "quote" } }));
   expect(bad.field).toBe("quote");
   expect(bad.text).not.toMatch(/quote|bad-request/);

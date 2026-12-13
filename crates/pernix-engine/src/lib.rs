@@ -61,8 +61,8 @@ pub fn store_error_at(e: &StoreError) -> (Option<ItemId>, Option<&Path>) {
         StoreError::ForeignEdit { item, .. } => (*item, None),
         StoreError::NotARepo { path }
         | StoreError::BareRepo { path }
-        | StoreError::PathOccupied { path }
-        | StoreError::BranchCheckedOutElsewhere { path }
+        | StoreError::PathOccupied { path, .. }
+        | StoreError::BranchCheckedOutElsewhere { path, .. }
         | StoreError::Corrupt { path, .. }
         | StoreError::MergeKeptBoth { path }
         | StoreError::Io { path, .. } => (None, Some(path)),
