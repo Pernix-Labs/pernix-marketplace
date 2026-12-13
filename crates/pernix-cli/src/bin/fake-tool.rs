@@ -45,7 +45,10 @@ fn main() -> ExitCode {
         .append(true)
         .open(dir.join("calls.jsonl"))
     {
-        let _ = writeln!(log, "{call}");
+        // One write: `writeln!` on a `File` writes per fragment, so a killed or concurrent run
+        // could leave a torn line.
+        let line = format!("{call}\n");
+        let _ = log.write_all(line.as_bytes());
     }
 
     if !PERSONAS.contains(&prog.as_str()) {

@@ -136,7 +136,9 @@ function Form({
     const from = id === null && q && PARAM.id.test(q) ? q : null;
     const entry = board?.entries.find((e) => e.id === from) ?? null;
     const base = view ? fromView(view) : defaults(boardFilters(system), entry, from, system);
-    return { from, base, keys: new Keys() };
+    // Choose agent links here with #agent: the Agent field takes focus once its list is read.
+    const aim = id !== null && globalThis.location?.hash === "#agent";
+    return { from, base, keys: new Keys(), aim };
   });
   const from = init.from;
   const [values, setValues] = useState(init.base);
@@ -404,6 +406,7 @@ function Form({
           view={view}
           baseSkips={baseline.skips}
           depErrors={errors?.deps ?? {}}
+          aim={init.aim}
         />
       </div>
       {mobile && (

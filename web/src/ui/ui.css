@@ -210,6 +210,7 @@
   flex-direction: column;
   gap: 2px;
   width: 264px;
+  overflow-y: auto;
   padding: 6px;
   background: var(--surface);
   border: 1px solid var(--border);

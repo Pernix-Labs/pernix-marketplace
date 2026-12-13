@@ -8,7 +8,7 @@ import { announcement } from "../move/flow";
 import { Link } from "../router";
 import { docLabel } from "../text/labels";
 import { ruleText } from "../text/rules";
-import { READ_ONLY, RECONNECT } from "../threads/title";
+import { RECONNECT, readOnlyText } from "../threads/title";
 import { useNow } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -100,7 +100,8 @@ export function DocHead({
   const dag = head && doc === "tasks" && view.dag;
   const count = dag ? `${rec ? " · " : ""}${dag.approved} of ${dag.total} done` : "";
   const current = view.docs?.[KINDS.indexOf(doc)].current;
-  const { writable } = useLive();
+  const { writable, system } = useLive();
+  const roText = readOnlyText(view, system);
   const [ask, setAskState] = useState<Ask | null>(null);
   const [banner, setBanner] = useState<{ doc: DocKind; text: string } | null>(null);
   const [mod, setMod] = useState<typeof import("../item/ConfirmDialog") | null>(null);
@@ -166,9 +167,7 @@ export function DocHead({
   };
   return (
     <div class="px-dochead">
-      {!view.writable && (
-        <Banner tone="info" title={READ_ONLY} size={mobile ? "mobile" : "desktop"} />
-      )}
+      {roText && <Banner tone="info" title={roText} size={mobile ? "mobile" : "desktop"} />}
       <nav class="px-docswitch" aria-label="Spec docs">
         {kindsOf(view).map((d) => (
           <Link

@@ -13,9 +13,9 @@ use pernix_model::text::{
     check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
-    AddListenAddr, LoginRequest, LoginsRequest, MarkRead, PairRequest, PushPolicyRequest,
-    RenderRequest, RepoRequest, SetAutoApproveDefault, SetAutoMergeDefault, SetLimit,
-    StartFlowRequest, StartPhase, StartReceipt,
+    AddListenAddr, CardsPerColumn, LoginRequest, LoginsRequest, MarkRead, PairRequest,
+    PushPolicyRequest, RenderRequest, RepoRequest, SetAutoApproveDefault, SetAutoMergeDefault,
+    SetLimit, StartFlowRequest, StartPhase, StartReceipt,
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
@@ -283,6 +283,20 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
                 ),
             });
             p.shape = Shape::AutoMergeDefault;
+        }
+        Cmd::Settings(cli::Settings::CardsPerColumn { n }) => {
+            p.steps.push(match n {
+                None => Step::Read(Route::new(forms::CARDS_PER_COLUMN, None)),
+                Some(n) => mutate(
+                    forms::CARDS_PER_COLUMN_SET,
+                    None,
+                    &CardsPerColumn {
+                        cards_per_column: *n,
+                    },
+                    vec![],
+                ),
+            });
+            p.shape = Shape::CardsPerColumn;
         }
         Cmd::Settings(cli::Settings::AutoApprove { on }) => {
             p.steps.push(match on {

@@ -6,13 +6,14 @@ import { POLL_MS } from "./model";
 export type Got = { s: SystemStatus; at: number };
 
 /** D9 + design gate ruling: read every 5 s only while mounted, visible and focused; never in the background. */
-export function usePoll(): [Got | null, boolean, () => void] {
+export function usePoll(): [Got | null, boolean, () => void, () => void] {
   const [got, setGot] = useState<Got | null>(null);
   const [failed, setFailed] = useState(false);
-  const now = useRef<() => void>(() => {});
+  const now = useRef<(changed: boolean) => void>(() => {});
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let busy = false;
+    let again = false;
     let alive = true;
     const shown = () => document.visibilityState === "visible" && document.hasFocus();
     let active = shown();
@@ -23,9 +24,12 @@ export function usePoll(): [Got | null, boolean, () => void] {
     const run = async () => {
       stop();
       busy = true;
+      again = false;
       const r = await client.system();
       busy = false;
       if (!alive) return;
+      // This answer may be older than the change the caller made.
+      if (again) return void run();
       if (r.ok) setGot({ s: r.value, at: Date.now() });
       setFailed(!r.ok);
       if (active) timer = setTimeout(run, POLL_MS);
@@ -39,7 +43,10 @@ export function usePoll(): [Got | null, boolean, () => void] {
       stop();
     };
     const vis = () => (document.visibilityState === "visible" ? resume() : pause());
-    now.current = () => !busy && void run();
+    now.current = (changed) => {
+      if (!busy) void run();
+      else if (changed) again = true;
+    };
     document.addEventListener("visibilitychange", vis);
     addEventListener("focus", resume);
     addEventListener("blur", pause);
@@ -52,5 +59,5 @@ export function usePoll(): [Got | null, boolean, () => void] {
       removeEventListener("blur", pause);
     };
   }, []);
-  return [got, failed, () => now.current()];
+  return [got, failed, () => now.current(false), () => now.current(true)];
 }

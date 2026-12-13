@@ -6,13 +6,7 @@ import { part } from "../item/panels";
 import { store, useStore } from "../store";
 import { Button } from "../ui/Button";
 import { type Io, type Pending, queue, type Sent, dirty as unsent } from "./send";
-import {
-  EDITOR_FAILED,
-  EDITOR_OFFLINE,
-  EDITOR_UPDATED,
-  REPLY_PLACEHOLDER,
-  RESOLVED_HINT,
-} from "./text";
+import { EDITOR_FAILED, EDITOR_OFFLINE, EDITOR_UPDATED, REPLY_PLACEHOLDER } from "./text";
 
 export type Draft = {
   body: string;
@@ -30,8 +24,6 @@ export type StubProps = {
   online: boolean;
   mobile: boolean;
   eager?: boolean;
-  /** R3.6: the thread is resolved and writable; text a refusal gave back stays editable, but nothing sends. */
-  closed?: boolean;
   onSent?: (r: Sent) => void;
 };
 export type ComposerProps = StubProps & { sel?: Sel };
@@ -93,7 +85,7 @@ export function dirty(item: string): boolean {
 export const composer = part("Composer", () => import("./Composer"));
 
 export function ComposerStub(props: StubProps) {
-  const { io, thread, ro, eager, closed } = props;
+  const { io, thread, ro, eager } = props;
   const k = draftKey(io.view.id, thread);
   const d = useStore(drafts)[k] ?? EMPTY;
   const id = useId();
@@ -171,8 +163,7 @@ export function ComposerStub(props: StubProps) {
           class="px-field__input"
           rows={3}
           value={d.body}
-          placeholder={isNew || closed ? undefined : REPLY_PLACEHOLDER}
-          aria-describedby={closed ? `${id}-hint` : undefined}
+          placeholder={isNew ? undefined : REPLY_PLACEHOLDER}
           readOnly={ro}
           onPointerEnter={() => ro || composer.prefetch()}
           onFocus={load}
@@ -193,11 +184,6 @@ export function ComposerStub(props: StubProps) {
           }}
         />
       </div>
-      {closed && (
-        <p id={`${id}-hint`} class="px-composer__hint">
-          {RESOLVED_HINT}
-        </p>
-      )}
       {(s === "failed" || s === "offline") && (
         <p class="px-composer__err" role="alert">
           {s === "offline" ? EDITOR_OFFLINE : EDITOR_FAILED}{" "}

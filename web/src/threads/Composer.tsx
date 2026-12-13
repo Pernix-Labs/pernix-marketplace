@@ -19,7 +19,7 @@ import {
   settleReply,
 } from "./ComposerStub";
 import { type Io, type Pending, queue, type Sent, send } from "./send";
-import { NO_REPLY, RECONNECT, REPLY_PLACEHOLDER, RESOLVED_HINT, titleLong } from "./text";
+import { NO_REPLY, RECONNECT, REPLY_PLACEHOLDER, titleLong } from "./text";
 
 type UploadMod = typeof import("../attach/upload");
 let up: UploadMod | null = null;
@@ -75,7 +75,7 @@ export async function submit(item: string, thread: string, io: Io): Promise<Sent
   return r;
 }
 
-export function Composer({ io, thread, ro, online, mobile, sel, closed, onSent }: ComposerProps) {
+export function Composer({ io, thread, ro, online, mobile, sel, onSent }: ComposerProps) {
   const item = io.view.id;
   const k = draftKey(item, thread);
   const d = useStore(drafts)[k] ?? EMPTY;
@@ -94,7 +94,6 @@ export function Composer({ io, thread, ro, online, mobile, sel, closed, onSent }
     !d.body.trim() ||
     d.uploads.some((u) => u.state !== "done") ||
     ro ||
-    closed ||
     !online ||
     posting ||
     (isNew && titleLong(d.title));
@@ -110,8 +109,7 @@ export function Composer({ io, thread, ro, online, mobile, sel, closed, onSent }
         onInput={(body) => edit(k, { body })}
         item={item}
         label={isNew ? "Message" : "Reply"}
-        placeholder={isNew || closed ? undefined : REPLY_PLACEHOLDER}
-        helper={closed ? RESOLVED_HINT : undefined}
+        placeholder={isNew ? undefined : REPLY_PLACEHOLDER}
         readOnly={ro}
         onFiles={ro ? undefined : (fs) => void files(item, k, fs)}
       />

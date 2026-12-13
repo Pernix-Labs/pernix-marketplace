@@ -538,6 +538,9 @@ pub enum Settings {
         #[arg(value_parser = on_off)]
         on: Option<bool>,
     },
+    /// Cards per board column before "Show n more", 1-99; a number sets it (human only).
+    /// GET|PUT /api/settings/cards-per-column
+    CardsPerColumn { n: Option<u16> },
     /// Addresses the web UI also listens on, beyond loopback. GET /api/settings/listen
     Listen(ListenArgs),
 }

@@ -427,38 +427,24 @@ describe("Composer", () => {
     expect(S.draftOf(K).body).toBe("hi");
   });
 
-  test("closed (resolved) thread with text: editable, Reply disabled (F1)", () => {
-    S.setDraft(K, {
-      body: "hi",
-      needsReply: true,
-      uploads: [],
-      title: "",
-      error: "That thread is resolved.",
-    });
-    const { out, b } = button({ closed: true });
-    expect(b.disabled).toBe(true);
-    expect((pr(find(out, (n) => "onFiles" in pr(n))) as P & { readOnly?: boolean }).readOnly).toBe(
-      false,
-    );
-    expect(text(find(out, (n) => pr(n).role === "alert"))).toBe("That thread is resolved.");
-  });
-
-  test("resolved Thread: composer editable while it holds text, read-only once cleared (F1)", () => {
-    const t = {
-      ...thread({ id: "th_1" }),
-      state: { resolved: { by: "human" as const, at: 1, note: null } },
+  test("resolved Thread has no composer; its unsent draft is there again after Reopen (P156)", () => {
+    const open = thread({ id: "th_1" });
+    const resolved = { ...open, state: { resolved: { by: "human" as const, at: 1, note: null } } };
+    const stub = (t: typeof open) => {
+      const { out } = mount(Thread)({
+        t,
+        io: io(),
+        ro: false,
+        online: true,
+        now: 1,
+        mobile: false,
+      });
+      return find(out, (n) => n.type === S.ComposerStub);
     };
-    const stub = () =>
-      pr(
-        find(
-          mount(Thread)({ t, io: io(), ro: false, online: true, now: 1, mobile: false }).out,
-          (n) => n.type === S.ComposerStub,
-        ),
-      ) as unknown as { ro: boolean; closed: boolean };
     S.setDraft(K, { ...S.EMPTY, body: "hi" });
-    expect(stub()).toMatchObject({ ro: false, closed: true });
-    S.setDraft(K, S.EMPTY);
-    expect(stub()).toMatchObject({ ro: true, closed: true });
+    expect(stub(resolved)).toBeUndefined();
+    expect(S.draftOf(K).body).toBe("hi");
+    expect(stub(open)).toBeDefined();
   });
 
   test("refusal on Retry of a failed reply restores text and image rows", async () => {

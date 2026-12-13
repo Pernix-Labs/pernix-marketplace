@@ -127,7 +127,7 @@ Design inputs: `design/INDEX.md` 03 (Attachments), 05 (all states), 07 (Descript
 #### Acceptance Criteria
 
 1. WHEN an open thread renders AND the page is writable (R9) THEN header SHALL show "Resolve"; activation SHALL send `resolve-thread { thread, note: null }`.
-2. WHEN a thread is resolved THEN header SHALL show Resolved with "Resolved by <actor> · <time>" and the composer SHALL be read-only; WHEN writable THEN "Reopen" SHALL send `reopen-thread`.
+2. WHEN a thread is resolved THEN header SHALL show Resolved with "Resolved by <actor> · <time>" and the composer SHALL be read-only (amended 2026-12-12, it_9bb2e7d601, P156: a resolved thread shows no composer; an unsent reply is kept and shown again after Reopen); WHEN writable THEN "Reopen" SHALL send `reopen-thread`.
 3. IF resolve or reopen is refused (e.g. `actor-not-allowed`, `thread-resolved`) THEN an Error toast SHALL show the rule text; the thread SHALL stay as the daemon reports.
 
 ### Requirement 6: Uploads in the composer (05 Image pasted, upload failed, posted with an image)

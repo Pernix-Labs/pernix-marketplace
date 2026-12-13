@@ -14,20 +14,14 @@ import { NewThread } from "./NewThread";
 import { type Io, landed, queue } from "./send";
 import { Thread } from "./Thread";
 import { ThreadList } from "./ThreadList";
-import {
-  EMPTY_BODY,
-  EMPTY_BODY_MOBILE,
-  EMPTY_TITLE,
-  PICK_BODY,
-  PICK_TITLE,
-  READ_ONLY,
-} from "./text";
+import { EMPTY_BODY, EMPTY_BODY_MOBILE, EMPTY_TITLE, PICK_BODY, PICK_TITLE } from "./text";
+import { readOnlyText } from "./title";
 
 export type TabProps = PartProps;
 
 export function ThreadsTab({ view, set, fresh }: TabProps) {
   const { url } = useRoute();
-  const { writable: online } = useLive();
+  const { writable: online, system } = useLive();
   const mobile = useMobile();
   const now = useNow();
   const base = `/items/${view.id}/threads`;
@@ -56,8 +50,9 @@ export function ThreadsTab({ view, set, fresh }: TabProps) {
   const { dialog } = useLeaveGuard(dirty(view.id), false, (to) => to.split(/[?#]/)[0] === base);
   const size = mobile ? "touch" : "sm";
   const startHref = `${base}?thread=new`;
-  const banner = !view.writable && (
-    <Banner tone="info" title={READ_ONLY} size={mobile ? "mobile" : "desktop"} />
+  const roText = readOnlyText(view, system);
+  const banner = roText && (
+    <Banner tone="info" title={roText} size={mobile ? "mobile" : "desktop"} />
   );
 
   if (view.threads.length === 0 && q !== "new")
@@ -88,8 +83,9 @@ export function ThreadsTab({ view, set, fresh }: TabProps) {
   const list = (
     <section class="px-panel px-threads__list" aria-label="Thread list">
       <header class="px-panel__head">
-        <h2 class="px-panel__title">Threads</h2>
-        <span class="px-panel__meta">{view.threads.length} threads</span>
+        <h2 class="px-panel__title">
+          Threads <span class="px-panel__meta">({view.threads.length})</span>
+        </h2>
         {!ro && (
           <Link
             href={startHref}

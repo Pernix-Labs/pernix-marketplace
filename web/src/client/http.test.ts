@@ -9,6 +9,7 @@ import * as create from "./create";
 import { createItem } from "./create";
 import { call, configureClient } from "./http";
 import * as listen from "./listen";
+import * as loginApi from "./login";
 import * as render from "./render";
 import * as routes from "./routes";
 import { action, board, command, exchange, item } from "./routes";
@@ -184,6 +185,12 @@ const PINS: Record<string, Pin> = {
     "/api/settings/auto-approve",
     k,
   ],
+  "settings.setCardsPerColumn": [
+    () => settings.setCardsPerColumn(9, k),
+    "PUT",
+    "/api/settings/cards-per-column",
+    k,
+  ],
   "listen.listen": [() => listen.listen(), "GET", "/api/settings/listen"],
   "listen.addListen": [
     () => listen.addListen("100.101.102.103", false, k),
@@ -202,7 +209,7 @@ const PINS: Record<string, Pin> = {
   "routes.pushPolicy": [() => routes.pushPolicy(b, k), "POST", "/api/repos/push-policy", k],
   "routes.sync": [() => routes.sync(b, k), "POST", "/api/repos/sync", k],
   "routes.readNow": [() => routes.readNow(k), "POST", "/api/orca/read-now", k],
-  "routes.login": [() => routes.login(b, k), "POST", "/api/repos/login", k],
+  "login.login": [() => loginApi.login(b, k), "POST", "/api/repos/login", k],
   "routes.logins": [() => routes.logins(b, k), "PUT", "/api/logins", k],
   "search.boardSearch": [
     () => search.boardSearch("a b&c"),

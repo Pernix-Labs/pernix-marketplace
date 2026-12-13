@@ -41,12 +41,14 @@ fn main() -> ExitCode {
         .append(true)
         .open(dir.join("fake-gh.log"))
     {
-        let _ = writeln!(
-            log,
-            "{argv}\t{}\tGH_TOKEN={token}\tstdin={}",
+        // One write: `writeln!` on a `File` writes per fragment, so a killed or concurrent run
+        // could leave a torn line.
+        let line = format!(
+            "{argv}\t{}\tGH_TOKEN={token}\tstdin={}\n",
             names.join(" "),
             stdin.len()
         );
+        let _ = log.write_all(line.as_bytes());
     }
 
     let text = fs::read_to_string(&cfg).unwrap_or_default();

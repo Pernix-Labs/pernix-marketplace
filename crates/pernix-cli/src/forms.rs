@@ -31,6 +31,8 @@ pub const AUTO_MERGE_DEFAULT: (&str, &str) = ("GET", "/api/settings/auto-merge")
 pub const AUTO_MERGE_DEFAULT_SET: (&str, &str) = ("PUT", "/api/settings/auto-merge");
 pub const AUTO_APPROVE_DEFAULT: (&str, &str) = ("GET", "/api/settings/auto-approve");
 pub const AUTO_APPROVE_DEFAULT_SET: (&str, &str) = ("PUT", "/api/settings/auto-approve");
+pub const CARDS_PER_COLUMN: (&str, &str) = ("GET", "/api/settings/cards-per-column");
+pub const CARDS_PER_COLUMN_SET: (&str, &str) = ("PUT", "/api/settings/cards-per-column");
 pub const LISTEN: (&str, &str) = ("GET", "/api/settings/listen");
 pub const LISTEN_ADD: (&str, &str) = ("POST", "/api/settings/listen");
 pub const LISTEN_REMOVE: (&str, &str) = ("DELETE", "/api/settings/listen");
@@ -198,6 +200,14 @@ pub const FORMS: &[Form] = &[
     Form {
         words: &["settings", "auto-approve"],
         route: Some(AUTO_APPROVE_DEFAULT_SET),
+        tag: None,
+        group: Some("set"),
+        svc: false,
+    },
+    f(&["settings", "cards-per-column"], CARDS_PER_COLUMN),
+    Form {
+        words: &["settings", "cards-per-column"],
+        route: Some(CARDS_PER_COLUMN_SET),
         tag: None,
         group: Some("set"),
         svc: false,

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import "./markdown.css";
 import { label, onTermClick, TERM_RE } from "./TermLink";
 
@@ -43,6 +43,16 @@ export function MarkdownHtml({ html, class: cls }: { html: string; class?: strin
     wrapTables(root);
     upgradeHandles(root);
     return onTermClick(root);
+  }, [html]);
+  useEffect(() => {
+    const root = ref.current;
+    if (!root?.querySelector("code.language-mermaid")) return;
+    const stop = new AbortController();
+    import("./diagram").then(
+      (m) => stop.signal.aborted || m.drawDiagrams(root, stop.signal),
+      () => {},
+    );
+    return () => stop.abort();
   }, [html]);
   return (
     <div

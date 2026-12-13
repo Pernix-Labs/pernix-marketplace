@@ -37,7 +37,7 @@ From [auto-merge-default](../specs/2026-11-28-auto-merge-default/design.md) (D1-
 - **History:** `auto-merge` lines carry `from` and `to` as `true`, `false` or `null` (`null` = Use default). Older lines with `bool` values parse unchanged.
 - **Legacy rule (D3):** a stored `false` on a non-terminal item, Spec or Task, with no `auto-merge` history event loads as Use default. Every other stored `false` is Off, including sealed or terminal items. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
 - **Limit (SL-D1):** the legacy rule depends on `history.jsonl` being append-only and union-merged. A tool that rewrites or truncates history can turn an Off item into Use default.
-- **Routes:** `GET`/`PUT /api/limit` (in-progress limit) and `GET`/`PUT /api/settings/auto-merge` (Auto Merge default, set by the human only). Both values live in `<data>/settings.json`. No item file is written when the default changes.
+- **Routes:** `GET`/`PUT /api/limit` (in-progress limit), `GET`/`PUT /api/settings/auto-merge` (Auto Merge default, set by the human only) and `GET`/`PUT /api/settings/cards-per-column` (cards per column, set by the human only). These values live in `<data>/settings.json`. No item file is written when the default changes.
 
 ## Human go
 

@@ -1,5 +1,5 @@
 //! Daemon settings in `<data>/settings.json` (FD10, auto-merge-default D7):
-//! `{"inProgressLimit":n,"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..]}`,
+//! `{"inProgressLimit":n,"cardsPerColumn":n,"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..]}`,
 //! machine-local, never committed.
 //! Keys parse independently; save overwrites the keys this daemon owns and keeps every other
 //! key as read (an unreadable `autoMergeDefault`, a newer daemon's key).
@@ -20,10 +20,16 @@ const FILE: &str = "settings.json";
 /// Values `set_limit` accepts and `load` keeps (R13.2).
 pub const LIMIT_RANGE: std::ops::RangeInclusive<u16> = 1..=99;
 
+/// Cards shown per board column before "Show n more" when unset or damaged (cards-per-column C1).
+pub const DEFAULT_CARDS_PER_COLUMN: u16 = 7;
+/// Values `set_cards_per_column` accepts and `load` keeps.
+pub const CARDS_RANGE: std::ops::RangeInclusive<u16> = 1..=99;
+
 /// Stored values; `None` = key absent or unreadable (daemon default applies).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
     pub in_progress: Option<u16>,
+    pub cards_per_column: Option<u16>,
     pub auto_merge: Option<AutoMergeDefault>,
     pub auto_approve: Option<AutoApproveDefault>,
     /// `autoApproveDefault` present but unreadable: the effective default is off (D8, R2.5).
@@ -93,6 +99,16 @@ fn parse(b: &[u8]) -> Option<Settings> {
         }
         n
     });
+    let cards_per_column = m.get("cardsPerColumn").and_then(|n| {
+        let n = n.as_u64().and_then(|n| u16::try_from(n).ok());
+        let n = n.filter(|n| CARDS_RANGE.contains(n));
+        if n.is_none() {
+            eprintln!(
+                "pernixd: settings.json cardsPerColumn unreadable, using {DEFAULT_CARDS_PER_COLUMN}"
+            );
+        }
+        n
+    });
     let auto_merge = m.get("autoMergeDefault").and_then(|d| {
         serde_json::from_value(d.clone())
             .inspect_err(|_| {
@@ -131,6 +147,7 @@ fn parse(b: &[u8]) -> Option<Settings> {
     });
     Some(Settings {
         in_progress,
+        cards_per_column,
         auto_merge,
         auto_approve: approve.flatten(),
         auto_approve_bad: approve == Some(None),
@@ -144,6 +161,9 @@ pub fn save(data: &DataDir, s: &Settings) -> io::Result<()> {
     let mut m = s.file.clone();
     if let Some(n) = s.in_progress {
         m.insert("inProgressLimit".into(), n.into());
+    }
+    if let Some(n) = s.cards_per_column {
+        m.insert("cardsPerColumn".into(), n.into());
     }
     if let Some(d) = &s.auto_merge {
         m.insert(

@@ -432,6 +432,8 @@ pub fn parse_frame(f: &str) -> (String, Value) {
 }
 
 pub const SHORT: Duration = Duration::from_millis(400);
+/// Failure bound only: a check that passes never waits this long.
+pub const LONG: Duration = Duration::from_secs(10);
 
 /// `<root>/**/items/<id>` (the item dir in the data worktree).
 pub fn find_dir(root: &std::path::Path, id: &str) -> Option<std::path::PathBuf> {

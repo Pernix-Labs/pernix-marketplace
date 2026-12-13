@@ -188,7 +188,7 @@ export function Notice({
 }) {
   const [m, show, hide] = useGesture(changes);
   const [busy, setBusy] = useState(false);
-  const { writable } = useLive();
+  const { writable, system } = useLive();
   const board = useBoard();
   const sup = typeof view.outcome === "object" && view.outcome ? view.outcome.superseded : null;
   const n = noticeFor(view, board?.entries.find((e) => e.id === sup)?.title);
@@ -209,7 +209,7 @@ export function Notice({
     );
     setBusy(false);
   };
-  const off = offReason(view, writable);
+  const off = offReason(view, writable, system);
   return (
     <>
       <Banner
