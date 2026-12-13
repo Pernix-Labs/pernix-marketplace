@@ -314,14 +314,16 @@ test.describe("per-source-line gutter (R6)", () => {
 });
 
 test.describe("lazy gutter: buttons only near the viewport (B14 ruling)", () => {
-  const LAST = 599;
+  // One key press per unit: the count must pass the placed area (3 screens, about 60 blocks) and no more.
+  const BLOCKS = 100;
+  const LAST = 2 * BLOCKS - 1;
   async function openBig(page: Page, fake: Fake, notes = spec.notes) {
     fake.setItem({
       ...spec,
       notes,
       attachments: spec.attachments.map((a) => (a.id === AT.design ? { ...a, lines: LAST } : a)),
     });
-    fake.setRendered(SPEC, AT.design, { html: blocksDoc(300), lines: LAST });
+    fake.setRendered(SPEC, AT.design, { html: blocksDoc(BLOCKS), lines: LAST });
     await page.request.post("/api/session", { data: { token: fake.issueToken() } });
     await page.goto(DESIGN);
     await expect(line(page, 1)).toBeVisible();
@@ -333,12 +335,12 @@ test.describe("lazy gutter: buttons only near the viewport (B14 ruling)", () => 
     await openBig(page, fake);
     await line(page, 1).focus();
     await page.keyboard.press("Enter");
-    for (let i = 0; i < 299; i++) await page.keyboard.press("Shift+ArrowDown");
+    for (let i = 1; i < BLOCKS; i++) await page.keyboard.press("Shift+ArrowDown");
     await expect(plus(page)).toHaveAccessibleName(`Add note on lines 1–${LAST}`);
     await expect(line(page, LAST)).toBeInViewport();
     await expect(line(page, LAST)).toHaveAttribute("aria-pressed", "true");
     await expect(line(page, 1)).toBeFocused();
-    expect(await page.locator(".px-annotate__unit").count()).toBeLessThan(300);
+    expect(await page.locator(".px-annotate__unit").count()).toBeLessThan(BLOCKS);
   });
 
   test("Tab moves unit to unit into blocks not yet placed, without skipping", async ({
@@ -361,7 +363,7 @@ test.describe("lazy gutter: buttons only near the viewport (B14 ruling)", () => 
     await expect(line(page, LAST)).toBeFocused();
     for (let n = LAST - 2; n >= 1; n -= 2) await page.keyboard.press("Shift+Tab");
     await expect(line(page, 1)).toBeFocused();
-    expect(await page.locator(".px-annotate__unit").count()).toBeLessThan(300);
+    expect(await page.locator(".px-annotate__unit").count()).toBeLessThan(BLOCKS);
   });
 
   test("a note on an off-screen line shows its marker when scrolled to", async ({ page, fake }) => {
