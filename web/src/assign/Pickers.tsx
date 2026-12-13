@@ -47,6 +47,9 @@ export function MatrixPickers({
   useEffect(() => {
     if (!aim || aimed.current || !(m || failed)) return;
     aimed.current = true;
+    // The user has moved into another field since the page opened: leave focus and scroll alone.
+    const active = document.activeElement;
+    if (active?.matches("input, textarea, select") && !agentField.current?.contains(active)) return;
     agentField.current?.querySelector<HTMLElement>(".px-select")?.focus({ preventScroll: true });
     agentField.current?.scrollIntoView({ block: "center" });
   }, [aim, m, failed]);

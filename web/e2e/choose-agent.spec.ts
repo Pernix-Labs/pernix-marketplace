@@ -127,3 +127,25 @@ test("open item of another login: the another-login text stays", async ({ fake, 
   await expect(page.getByRole("heading", { level: 1, name: "Theirs" })).toBeVisible();
   await expect(page.getByText(ANOTHER).first()).toBeVisible();
 });
+
+test("a late agent list does not take focus from a field the user is typing in", async ({
+  fake,
+  page,
+}) => {
+  fake.setItem(draft());
+  const release = fake.hold("/api/agents");
+  await ready(page, fake, `${EDIT}#agent`);
+  const title = page.getByLabel("Title", { exact: true });
+  await title.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("one");
+  await expect(title).toHaveValue("one");
+  const scrollBefore = await page.evaluate(() => scrollY);
+  release();
+  await expect(page.locator('[data-field="agent"] button.px-select')).toBeVisible();
+  await expect(title).toBeFocused();
+  await page.keyboard.type(" two");
+  await expect(title).toHaveValue("one two");
+  await expect(title).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(scrollBefore);
+});
