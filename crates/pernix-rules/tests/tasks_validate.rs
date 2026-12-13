@@ -308,6 +308,8 @@ fn pure_and_fast() {
         .collect();
     runs.sort();
     let median = runs[2];
-    // Printed, not asserted: a loaded machine went over a 100 ms limit. The 5 ms target is measured in release.
     println!("parse + validate 200 tasks: median {median:?} of {runs:?}");
+    // RG9: fails only on a gross slowdown. Debug median: 20 ms idle, 478 ms with 200 busy processes on 10 cores.
+    // The 5 ms release target (R2.7) is not asserted.
+    assert!(median < Duration::from_secs(2), "{median:?}");
 }
