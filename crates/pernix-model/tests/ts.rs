@@ -620,7 +620,7 @@ fn generated_types_additive() {
         ),
         (
             "FlagReason.ts",
-            r#" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review" | "ci-auth";"#,
+            r#" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review" | "ci-auth" | "ci-stalled";"#,
         ),
         ("EventKind.ts", r#" | "dag";"#),
         (

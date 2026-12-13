@@ -84,6 +84,7 @@ const RAISED: Record<Name, Raise[]> = {
   "merge-refused": one("attention", PR, ST, { live: true }),
   "spike-review": one("waiting-foreman", [...IDLE, "in-progress"], ["spike"]),
   "ci-auth": one("attention", WORK, ALL, { live: true }),
+  "ci-stalled": one("attention", WORK, ALL, { live: true }),
 };
 
 type Cell = { name: Name; kind: Flag["kind"]; type: ItemType; status: Status; cond: Cond };
@@ -260,6 +261,10 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
       : { text: "The Spike report can be accepted once the Spike is In Progress." },
   "ci-auth": () => ({
     text: "GitHub sign-in fails, so CI results are not read.",
+    acts: ["Open System"],
+  }),
+  "ci-stalled": () => ({
+    text: "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.",
     acts: ["Open System"],
   }),
 };

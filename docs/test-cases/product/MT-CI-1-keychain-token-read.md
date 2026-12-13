@@ -30,8 +30,8 @@ The recorder reads the token with `gh auth token --hostname github.com --user <l
 
 - Steps 1-3: no dialog. The recorder state is `polling`, last good poll is recent, and the item shows CI from GitHub recorded by `system`.
 - Step 5: at most one dialog per token read. Gaps between dialogs grow as 1, 2, 4, 8, 16, 32 ... min after the first stalled read (A2). A dialog that sits unanswered for 10 s is followed by no further dialog until the next wait ends. A dialog cancelled within 10 s makes `gh` exit with an error instead, which gives gaps of 1, 2, 4, 8, 16, 30 min (a failed read, not a stalled read); redo the step if that happens.
-- Step 6: the recorder state is `gh-stalled` and names no command. Item CI is unchanged (no history line, no flag).
-- Step 7: the next read succeeds without a dialog, the state returns to `polling` and last good poll updates.
+- Step 6: the recorder state is `gh-stalled` and names no command. Item CI is unchanged (no history line). After the third stalled read in a row the item shows the attention flag "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read." It does not advise signing in.
+- Step 7: the next read succeeds without a dialog, the state returns to `polling`, last good poll updates and the flag is gone.
 
 A dialog on an unlocked keychain, dialogs closer together than the A2 waits, or a daemon crash or hang fails the case.
 

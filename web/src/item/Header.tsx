@@ -70,7 +70,7 @@ export function humanActions(v: ItemView) {
   const limits = limitsOf(v);
   const threads: string[] = [];
   let blocked = false;
-  let signIn = false;
+  let openSystem = false;
   for (const { reason: r } of v.flags) {
     if (typeof r === "object") {
       if ("doc-approval" in r) {
@@ -87,7 +87,8 @@ export function humanActions(v: ItemView) {
         blocked = true;
         break;
       case "ci-auth":
-        signIn = true;
+      case "ci-stalled":
+        openSystem = true;
         break;
       case "dag-cap":
       case "capacity":
@@ -119,7 +120,7 @@ export function humanActions(v: ItemView) {
     restore: sealView(v)?.restore === true,
     threads,
     blocked,
-    signIn,
+    openSystem,
   };
 }
 
@@ -430,7 +431,7 @@ export function Header({
         Open assignments
       </Link>
     ),
-    human.signIn && (
+    human.openSystem && (
       <Link key="system" class={`px-btn px-btn--primary px-btn--${size}`} href="/system">
         Open System
       </Link>

@@ -885,6 +885,11 @@ describe("every flag reason: its sentence, its action, and Override only for a l
       text: "GitHub sign-in fails, so CI results are not read.",
       action: "Open System",
     },
+    "ci-stalled": {
+      kind: "attention",
+      text: "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.",
+      action: "Open System",
+    },
   };
   const all = Object.entries(rows).map(([tag, r]) => ({ ...r, tag }));
   const raised = (r: Row & { tag: string }): Flag => ({
