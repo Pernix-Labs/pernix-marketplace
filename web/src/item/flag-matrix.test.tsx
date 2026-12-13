@@ -1,0 +1,601 @@
+import { renderToString } from "preact-render-to-string";
+import { describe, expect, test, vi } from "vitest";
+import { assignment, item, merging, movesFor, tamperedItem } from "../../e2e/fake/fixtures";
+import type {
+  DagCoordView,
+  Flag,
+  FlagReason,
+  ItemType,
+  ItemView,
+  PrState,
+  Stage,
+  Status,
+} from "../api";
+
+vi.mock("../live", async (orig) => ({
+  ...(await orig<typeof import("../live")>()),
+  useLive: () => ({ writable: true, system: null }),
+  useBoard: () => null,
+}));
+const { Header } = await import("./Header");
+const { Notice } = await import("./Notice");
+const { Details } = await import("./Details");
+
+/** `merged` stays on an item moved back; `skipped`: the stage the reason is about is skipped. */
+type Cond = "" | "merged" | "skipped";
+type Tag<T> = T extends string ? T : keyof T;
+type Name =
+  | Exclude<Tag<FlagReason>, "dependency" | "doc-approval" | "round-cap">
+  | `dependency ${"start" | "implement" | "merge"}${"" | " abandoned"}`
+  | `doc-approval ${"design" | "test-cases"}`
+  | `round-cap ${"code-review" | "qa"}`;
+
+const ST: ItemType[] = ["spec", "task"];
+const ALL: ItemType[] = ["spec", "task", "spike"];
+const IDLE: Status[] = ["draft", "planned"];
+const WORK: Status[] = ["in-progress", "code-review", "qa", "pr"];
+const OPEN: Status[] = [...IDLE, "specifying", ...WORK];
+const ACTIVE: Status[] = ["specifying", ...WORK];
+const PR: Status[] = ["pr"];
+
+const has = (t: ItemType, s: Status) =>
+  t === "spec" || (s !== "specifying" && (t === "task" || IDLE.includes(s) || s === "in-progress"));
+
+/** Where flags.rs or the engine raises each reason. `live`: only while the linked pull request is unmerged. */
+type Raise = { kind: Flag["kind"]; on: Status[]; types: ItemType[]; live?: true; skip?: true };
+const dep = (on: (t: ItemType) => Status[], skip?: true): Raise[] =>
+  ALL.map((t) => ({ kind: "blocked", on: on(t), types: [t], skip }));
+const startDep = dep(() => IDLE);
+const implementDep = dep((t) => (t === "spec" ? ["specifying"] : IDLE));
+const mergeDep = dep(() => WORK, true);
+const one = (kind: Flag["kind"], on: Status[], types: ItemType[], o: Partial<Raise> = {}) => [
+  { kind, on, types, ...o },
+];
+const RAISED: Record<Name, Raise[]> = {
+  "dependency start": startDep,
+  "dependency start abandoned": startDep,
+  "dependency implement": implementDep,
+  "dependency implement abandoned": implementDep,
+  "dependency merge": mergeDep,
+  "dependency merge abandoned": mergeDep,
+  capacity: one("blocked", ["planned"], ALL),
+  "doc-approval design": one("waiting-human", OPEN, ["spec"]),
+  "doc-approval test-cases": one("waiting-human", OPEN, ST, { skip: true }),
+  "thread-turn": one("waiting-human", OPEN, ALL),
+  "merge-permission": one("waiting-human", PR, ST),
+  proposal: one("waiting-human", ["draft"], ALL),
+  "agent-blocked": one("waiting-human", ACTIVE, ALL),
+  "pr-verdict": one("waiting-foreman", PR, ST),
+  "round-cap code-review": one("waiting-foreman", OPEN, ALL, { skip: true }),
+  "round-cap qa": one("waiting-foreman", OPEN, ALL, { skip: true }),
+  "qa-env": one("waiting-foreman", ["qa"], ST),
+  "dispatch-failed": one("attention", ACTIVE, ALL),
+  "dispatch-lost": one("attention", ACTIVE, ALL),
+  "terminal-gone": one("attention", ACTIVE, ALL),
+  "no-heartbeat": one("attention", ACTIVE, ALL),
+  paused: one("paused", ACTIVE, ALL),
+  "seal-mismatch": one("tampered", ["done", "abandoned"], ALL),
+  "start-requested": one("waiting-foreman", ["planned", "specifying", "in-progress"], ALL),
+  "dag-cap": [
+    ...one("waiting-foreman", [...IDLE, "specifying", "in-progress"], ["spec"]),
+    ...one("waiting-foreman", OPEN, ["task", "spike"]),
+  ],
+  "pr-conflict": one("attention", WORK, ALL, { live: true }),
+  "merge-refused": one("attention", PR, ST, { live: true }),
+  "spike-review": one("waiting-foreman", [...IDLE, "in-progress"], ["spike"]),
+  "ci-auth": one("attention", WORK, ALL, { live: true }),
+};
+
+type Cell = { name: Name; kind: Flag["kind"]; type: ItemType; status: Status; cond: Cond };
+const cells = (Object.keys(RAISED) as Name[]).flatMap((name) =>
+  RAISED[name].flatMap((r) =>
+    r.types.flatMap((type) =>
+      r.on
+        .filter((s) => s === "done" || s === "abandoned" || has(type, s))
+        .flatMap((status) => {
+          const closed = status === "done" || status === "abandoned";
+          const conds: Cond[] = type === "spike" ? [r.skip ? "skipped" : ""] : [""];
+          if (type !== "spike" && !r.live && !closed) conds.push("merged");
+          if (type !== "spike" && r.skip && !(name.startsWith("dependency") && status === "pr"))
+            conds.push("skipped");
+          return conds.map((cond): Cell => ({ name, kind: r.kind, type, status, cond }));
+        }),
+    ),
+  ),
+);
+
+type Act =
+  | "Start"
+  | "Request restart"
+  | "Drop assignment"
+  | "Approve merge"
+  | "Override"
+  | "Cancel request"
+  | "Accept report"
+  | "Move to Planned"
+  | "Restore sealed version"
+  | "Review Design"
+  | "Review Test cases"
+  | "Open thread"
+  | "Open assignments"
+  | "Open System";
+const ACCEPTS: Record<Act, (c: Cell) => boolean> = {
+  Start: (c) =>
+    c.status === "planned" && !c.name.startsWith("dependency") && c.name !== "start-requested",
+  "Request restart": (c) =>
+    (c.status === "specifying" || c.status === "in-progress") && c.name !== "start-requested",
+  // T16 also accepts it after a merge, where it sends merged work back: never offered there.
+  "Drop assignment": (c) => ACTIVE.includes(c.status) && c.cond !== "merged",
+  "Approve merge": (c) => c.status === "pr" && c.cond !== "merged",
+  Override: (c) =>
+    c.name === "dag-cap"
+      ? c.type === "spec" && c.status === "in-progress"
+      : c.name.startsWith("round-cap") &&
+        c.cond !== "skipped" &&
+        !(c.status === "pr" && c.cond === "merged"),
+  "Cancel request": (c) => c.name === "start-requested",
+  "Accept report": (c) => c.name === "spike-review" && c.status === "in-progress",
+  "Move to Planned": (c) => c.status === "draft",
+  "Restore sealed version": (c) => c.name === "seal-mismatch",
+  "Review Design": () => true,
+  "Review Test cases": (c) => c.cond !== "skipped",
+  "Open thread": () => true,
+  "Open assignments": () => true,
+  "Open System": () => true,
+};
+
+const X = "it_1111111111";
+const CLOSING = "The pull request is merged. The foreman cleans up and moves the item to Done.";
+const DROP =
+  "Drop the assignment to start again from Planned. The branch and any open pull request stay.";
+const NO_HOLD = "This limit no longer holds the item.";
+const canRestart = (c: Cell) => ACCEPTS["Request restart"](c);
+const closed = (c: Cell) => c.status === "pr" && c.cond === "merged";
+type Say = { text: string; acts?: Act[] };
+const run = (what: string, restart: string) => (c: Cell) => {
+  const then = canRestart(c)
+    ? restart
+    : closed(c)
+      ? CLOSING
+      : c.cond === "merged"
+        ? "The foreman has to decide how it continues."
+        : DROP;
+  const acts: Act[] = canRestart(c) ? ["Request restart"] : [];
+  if (c.cond !== "merged") acts.push("Drop assignment");
+  return { text: `${what} ${then}`, acts };
+};
+const gate = (what: string) => () => ({ text: `${what} waits until ${X} is Done.` });
+const gone = () => ({ text: `${X} was abandoned. Remove or replace this dependency.` });
+const idleMerge = (c: Cell) => c.cond === "skipped" || closed(c);
+const round = (title: string) => (c: Cell) =>
+  ACCEPTS.Override(c)
+    ? {
+        text: `${title}|You or the foreman can override it with a reason.`,
+        acts: ["Override" as const],
+      }
+    : { text: `${title}|${NO_HOLD}` };
+
+const SAYS: Record<Name, (c: Cell) => Say> = {
+  "dependency start": gate("Start"),
+  "dependency start abandoned": gone,
+  "dependency implement": gate("In Progress"),
+  "dependency implement abandoned": gone,
+  "dependency merge": (c) => (idleMerge(c) ? { text: `${X} is not Done.` } : gate("Merge")()),
+  "dependency merge abandoned": (c) =>
+    c.cond === "merged" ? { text: `${X} was abandoned.` } : gone(),
+  capacity: () => ({ text: "In-progress item limit reached.", acts: ["Start"] }),
+  "doc-approval design": () => ({
+    text: "The Design doc waits for your approval.",
+    acts: ["Review Design"],
+  }),
+  "doc-approval test-cases": (c) =>
+    c.cond === "skipped"
+      ? { text: "QA is skipped, so the test cases need no approval." }
+      : { text: "The Test cases doc waits for your approval.", acts: ["Review Test cases"] },
+  "thread-turn": () => ({ text: "A thread waits for your reply.", acts: ["Open thread"] }),
+  "merge-permission": (c) =>
+    closed(c)
+      ? { text: "The pull request is merged." }
+      : {
+          text: "The pull request waits for your permission to merge.",
+          acts: ["Approve merge"],
+        },
+  proposal: () => ({ text: "This Draft waits for your go.", acts: ["Move to Planned"] }),
+  "agent-blocked": () => ({
+    text: "The agent waits for your input in its terminal.",
+    acts: ["Open assignments"],
+  }),
+  "pr-verdict": (c) => ({
+    text: closed(c)
+      ? "The pull request is merged."
+      : "The pull request waits for the foreman's verdict.",
+  }),
+  "round-cap code-review": round("Third rejection from Code Review"),
+  "round-cap qa": round("Third rejection from QA"),
+  "qa-env": () => ({ text: "The QA environment is not ready. The foreman has to fix it." }),
+  "dispatch-failed": run("The agent's run failed.", "It needs a restart."),
+  "dispatch-lost": run("The agent's run was lost.", "It needs a restart."),
+  "no-heartbeat": run(
+    "The agent has shown no activity since it started.",
+    "It may need a restart.",
+  ),
+  "terminal-gone": (c) => ({
+    text: `claude's terminal is gone|No heartbeat since 00:00.${
+      closed(c)
+        ? ` ${CLOSING}`
+        : c.type === "spike"
+          ? ""
+          : " The branch and its pushed commits stay."
+    }`,
+    acts: run("", "")(c).acts,
+  }),
+  paused: (c) => ({
+    text: `The agent is paused. ${closed(c) ? CLOSING : "Ask the foreman to resume it."}`,
+  }),
+  "seal-mismatch": () => ({ text: "Tampered after sealing", acts: ["Restore sealed version"] }),
+  "start-requested": () => ({
+    text: "Waiting for the foreman to start claude · opus.",
+    acts: ["Cancel request"],
+  }),
+  "dag-cap": (c) => ({
+    text: `DAG task 2 hit its rework cap.|${
+      c.type !== "spec"
+        ? NO_HOLD
+        : c.status === "in-progress"
+          ? "You or the foreman can override the limit."
+          : "You or the foreman can override the limit once the item is In Progress again."
+    }`,
+    acts: ACCEPTS.Override(c) ? ["Override"] : [],
+  }),
+  "pr-conflict": () => ({
+    text: "The pull request conflicts with its base branch. The agent has to resolve it.",
+  }),
+  "merge-refused": () => ({ text: "GitHub refused the merge." }),
+  "spike-review": (c) =>
+    c.status === "in-progress"
+      ? {
+          text: "You or the foreman can accept the Spike report. Accept report is under Details on the Overview tab.",
+          acts: ["Accept report"],
+        }
+      : { text: "The Spike report can be accepted once the Spike is In Progress." },
+  "ci-auth": () => ({
+    text: "GitHub sign-in fails, so CI results are not read.",
+    acts: ["Open System"],
+  }),
+};
+
+const reasonOf = (name: Name): FlagReason => {
+  const [tag, arg, abandoned] = name.split(" ");
+  if (tag === "dependency")
+    return { dependency: { target: X, until: arg as "start", abandoned: !!abandoned } };
+  if (tag === "doc-approval") return { "doc-approval": arg as "design" };
+  if (tag === "round-cap") return { "round-cap": arg as Stage };
+  if (tag === "thread-turn") return { "thread-turn": "th_0123456789" };
+  return tag as FlagReason;
+};
+const coord = (c: string, removed: boolean): DagCoordView => ({
+  coord: c,
+  title: c,
+  state: "escalated",
+  round: 3,
+  verdict: null,
+  rework: 3,
+  task: `task_${c}`,
+  reworkTask: null,
+  removed,
+  escalatedAt: 5,
+});
+const edges = (type: ItemType): ItemView["moves"] =>
+  movesFor("planned").map((m) =>
+    m.to === (type === "spec" ? "specifying" : "in-progress")
+      ? {
+          ...m,
+          verdict: {
+            rejected: {
+              error: {
+                preconditions: {
+                  row: "T5",
+                  checked: ["start-edges"],
+                  failed: ["start-edges"],
+                  primary: { "dependency-unresolved": { target: X, until: "start" } },
+                },
+              },
+              needs: {
+                reason: false,
+                quote: false,
+                override: false,
+                confirmDrop: false,
+                supersededBy: false,
+                prRef: false,
+              },
+            },
+          },
+        }
+      : m,
+  ) as ItemView["moves"];
+
+function viewOf(c: Cell, o: Partial<ItemView> = {}): ItemView {
+  const base = item("it_0123456789");
+  const skip: Stage = c.name.startsWith("dependency")
+    ? "pr"
+    : c.name === "round-cap code-review"
+      ? "code-review"
+      : "qa";
+  const active = ACTIVE.includes(c.status);
+  const pr = { ...(merging.pr as PrState), merged: c.cond === "merged" ? "fedcba98" : null };
+  const held = (s: Stage) => ({ rejections: 3, heldSince: c.name === `round-cap ${s}` ? 0 : null });
+  return {
+    ...base,
+    ...(c.name === "seal-mismatch" ? tamperedItem(base.id) : {}),
+    type: c.type,
+    status: c.status,
+    agent: "claude",
+    model: "opus",
+    assignee: "none",
+    skips: c.type === "spike" ? ["code-review", "qa", "pr"] : c.cond === "skipped" ? [skip] : [],
+    review: { ...base.review, ...held("code-review") },
+    qa: { ...base.qa, ...held("qa") },
+    pr: c.cond === "merged" || (c.status === "pr" && c.type !== "spike") ? pr : null,
+    moves:
+      c.status === "planned" && c.name.startsWith("dependency")
+        ? edges(c.type)
+        : movesFor(c.status),
+    assignments: active
+      ? [
+          {
+            ...assignment(),
+            liveness: {
+              state: c.name === "terminal-gone" ? "gone" : "working",
+              since: 0,
+              heartbeat: new Date(2026, 0, 1).getTime(),
+              observedAgeMs: null,
+            },
+          },
+        ]
+      : [],
+    spike:
+      c.type === "spike"
+        ? { report: c.name === "spike-review" ? "at_0000000001" : null, accepted: null }
+        : undefined,
+    startRequest:
+      c.name === "start-requested" ? { by: "human", at: 0, restart: active } : undefined,
+    dag:
+      c.name === "dag-cap"
+        ? {
+            from: null,
+            at: null,
+            approved: 0,
+            total: 1,
+            coords: [coord("1", true), coord("2", false)],
+            lost: [],
+          }
+        : undefined,
+    flags: [{ kind: c.kind, reason: reasonOf(c.name), raisedAt: 0 }],
+    ...o,
+  };
+}
+
+const plain = (s: string) =>
+  s
+    .replace(/<[^>]+>/g, "")
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .trim();
+function page(view: ItemView, mobile = false) {
+  const notice = renderToString(<Notice view={view} mobile={mobile} />);
+  const header = renderToString(
+    <Header
+      view={view}
+      mobile={mobile}
+      canMove={view.writable}
+      system={null}
+      now={0}
+      set={() => {}}
+      fresh={async () => null}
+    />,
+  );
+  const s = header + notice + renderToString(<Details view={view} system={null} />);
+  const offered = [...s.matchAll(/<(button|a)\b([^>]*)>(.*?)<\/\1>/gs)]
+    .filter((m) => !/\sdisabled(?=[\s=>]|$)/.test(m[2]))
+    .map((m) => plain(m[3]));
+  return {
+    text: plain(s),
+    notice: plain(notice),
+    waits: [...s.matchAll(/<p class="px-ihead__waits">(.*?)<\/p>/gs)].map((m) => plain(m[1])),
+    acts: offered.filter((a): a is Act => a in ACCEPTS),
+    offered,
+  };
+}
+const count = (s: string, t: string) => s.split(t).length - 1;
+const label = (c: Cell) =>
+  `${c.name} · ${c.type} · ${c.status}${c.cond && ` · ${c.cond}`}` as const;
+
+describe("flag matrix: every reason in every status and type the rules raise it in", () => {
+  test.each(cells.map((c) => [label(c), c] as const))("%s", (_, c) => {
+    const want = SAYS[c.name](c);
+    const got = page(viewOf(c));
+    for (const part of want.text.split("|")) expect(count(got.text, part)).toBe(1);
+    if (c.name === "dependency merge abandoned" && c.cond === "merged")
+      expect(got.text).not.toContain("Remove or replace");
+    const always: Act[] = ACCEPTS.Start(c)
+      ? ["Start"]
+      : c.status === "draft"
+        ? ["Move to Planned"]
+        : [];
+    expect([...got.acts].sort()).toEqual([...new Set([...(want.acts ?? []), ...always])].sort());
+    for (const a of got.acts) expect(ACCEPTS[a](c), a).toBe(true);
+    if (c.cond === "merged") expect(got.text).not.toMatch(/Drop (the )?assignment/);
+    if (want.text.endsWith("Remove or replace this dependency."))
+      expect(got.offered).toContain("Edit");
+  });
+
+  test.each(cells.filter((c) => c.name !== "seal-mismatch").map((c) => [label(c), c] as const))(
+    "read-only: %s: nothing to do here, and no sentence asks for it",
+    (_, c) => {
+      const got = page(viewOf(c, { writable: false }));
+      const links: Act[] = [
+        "Review Design",
+        "Review Test cases",
+        "Open thread",
+        "Open assignments",
+      ];
+      expect(got.acts.filter((a) => !links.includes(a) && a !== "Open System")).toEqual([]);
+      expect([...got.waits, got.notice].join(" ")).not.toMatch(
+        /\b[Yy]ou(r)?\b|Remove or replace|Drop the assignment|Accept report|Ask the foreman/,
+      );
+    },
+  );
+
+  // Any status change ends a request (`enter` in pernix-rules transition.rs), so it is pending only here.
+  const PENDING: Status[] = ["planned", "specifying", "in-progress"];
+  test.each(cells.filter((c) => PENDING.includes(c.status)).map((c) => [label(c), c] as const))(
+    "with a pending request: %s: one Cancel request, next to the reason's own action",
+    (_, c) => {
+      const startRequest = { by: "human" as const, at: 0, restart: c.status !== "planned" };
+      const requested: Flag = { kind: "waiting-foreman", reason: "start-requested", raisedAt: 1 };
+      const v = viewOf(c);
+      const flags = c.name === "start-requested" ? v.flags : [...v.flags, requested];
+      const links = (x: ItemView) => page(x).offered.filter((a) => a.startsWith("Open "));
+      for (const mobile of [false, true]) {
+        const got = page({ ...v, startRequest, flags }, mobile);
+        const others = SAYS[c.name](c).acts ?? [];
+        const want = others.filter(
+          (a) => a !== "Start" && a !== "Request restart" && a !== "Cancel request",
+        );
+        expect([...got.acts].sort()).toEqual([...want, "Cancel request"].sort());
+        const other = page({ ...v, startRequest, flags, writable: false }, mobile);
+        expect(other.acts).not.toContain("Cancel request");
+      }
+      expect(links({ ...v, startRequest, flags })).toEqual(links(v));
+    },
+  );
+
+  test("a sealed item of another login: the daemon refuses its restore", () => {
+    const c: Cell = {
+      name: "seal-mismatch",
+      kind: "tampered",
+      type: "spec",
+      status: "done",
+      cond: "",
+    };
+    const system = { sync: { ownLogins: ["octo"] } } as Parameters<typeof Header>[0]["system"];
+    const off = (login: string) =>
+      /disabled[^>]*>Restore sealed version/.test(
+        renderToString(
+          <Header
+            view={viewOf(c, { login, writable: false })}
+            mobile={false}
+            canMove={false}
+            system={system}
+            now={0}
+            set={() => {}}
+            fresh={async () => null}
+          />,
+        ),
+      );
+    expect([off("octo"), off("other")]).toEqual([false, true]);
+  });
+
+  const SKIPS: Stage[][] = [[], ["code-review"], ["qa"], ["code-review", "qa"]];
+  const twoLimits = ST.flatMap((type) =>
+    OPEN.filter((s) => has(type, s)).flatMap((status) =>
+      (["", "merged"] as const).flatMap((cond) =>
+        SKIPS.flatMap((skips) =>
+          (["code-review", "qa"] as const).map((older) => ({ type, status, cond, skips, older })),
+        ),
+      ),
+    ),
+  );
+  test.each(twoLimits)(
+    "both round limits held: $type · $status · $cond · skips $skips · older $older",
+    ({ type, status, cond, skips, older }) => {
+      const c: Cell = { name: `round-cap ${older}`, kind: "waiting-foreman", type, status, cond };
+      const one = viewOf(c);
+      const at = (s: Stage) => ({ rejections: 3, heldSince: s === older ? 0 : 1 });
+      const v: ItemView = {
+        ...one,
+        skips,
+        review: { ...one.review, ...at("code-review") },
+        qa: { ...one.qa, ...at("qa") },
+      };
+      // `check_override`: the current stage's hold in QA, else Code Review first.
+      const [acts, other] =
+        status === "qa" ? (["QA", "Code Review"] as const) : (["Code Review", "QA"] as const);
+      const holds = (s: string) => !closed(c) && !skips.includes(s === "QA" ? "qa" : "code-review");
+      const held = holds(acts) || holds(other);
+      const line = (s: string) => `${s} reached its round cap.${holds(s) ? "" : ` ${NO_HOLD}`}`;
+
+      const got = page(v);
+      expect(got.notice).toBe(
+        `Third rejection from ${acts}${held ? "You or the foreman can override it with a reason." : NO_HOLD}`,
+      );
+      expect(got.waits).toEqual([line(other)]);
+      expect(got.acts.filter((a) => a === "Override")).toEqual(held ? ["Override"] : []);
+
+      if (!ACTIVE.includes(status)) return;
+      const paused = page({
+        ...v,
+        flags: [...v.flags, { kind: "paused", reason: "paused", raisedAt: 0 }],
+      });
+      expect([...paused.waits].sort()).toEqual([line(acts), line(other)].sort());
+      expect(paused.acts.filter((a) => a === "Override")).toEqual(held ? ["Override"] : []);
+    },
+  );
+
+  test("a skipped stage's older limit does not hide the task graph limit, and a round limit goes first", () => {
+    const c: Cell = {
+      name: "dag-cap",
+      kind: "waiting-foreman",
+      type: "spec",
+      status: "in-progress",
+      cond: "",
+    };
+    const v = viewOf(c);
+    const both = (skips: Stage[], raised: FlagReason) =>
+      page({
+        ...v,
+        skips,
+        review: { ...v.review, rejections: 3, heldSince: 0 },
+        flags: [{ kind: "waiting-foreman", reason: raised, raisedAt: 0 }],
+      });
+    for (const raised of ["dag-cap", { "round-cap": "code-review" }] as FlagReason[]) {
+      const dag = both(["code-review"], raised);
+      expect(dag.notice).toContain("DAG task 2 hit its rework cap.You or the foreman can override");
+      expect(dag.waits).toEqual([`Code Review reached its round cap. ${NO_HOLD}`]);
+      const round = both([], raised);
+      expect(round.notice).toContain("Third rejection from Code Review");
+      expect(round.waits).toEqual(["DAG task 2 hit its rework cap."]);
+      for (const p of [dag, round]) expect(count(p.acts.join(), "Override")).toBe(1);
+    }
+  });
+
+  test("Start waits on a dependency behind an older item limit: the tooltip is the daemon's refusal", () => {
+    const c: Cell = {
+      name: "dependency start",
+      kind: "blocked",
+      type: "task",
+      status: "planned",
+      cond: "",
+    };
+    const flags: Flag[] = [{ kind: "blocked", reason: "capacity", raisedAt: 0 }];
+    const start = (v: ItemView) =>
+      renderToString(
+        <Header
+          view={v}
+          mobile={false}
+          canMove
+          system={null}
+          now={0}
+          set={() => {}}
+          fresh={async () => null}
+        />,
+      ).match(/<button[^>]*>Start</)?.[0];
+    expect(start(viewOf(c, { flags }))).toMatch(
+      new RegExp(`disabled[^>]*title="Waits until ${X} is Done."`),
+    );
+    const requested = viewOf({ ...c, name: "start-requested" });
+    expect(start(requested)).toMatch(
+      /disabled[^>]*title="Waits for the foreman to start the agent."/,
+    );
+  });
+});

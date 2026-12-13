@@ -4,6 +4,7 @@ import type {
   DocGate,
   DocKind,
   EventView,
+  FlagKind,
   FlagReason,
   ItemView,
   Pre,
@@ -19,9 +20,9 @@ import { prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
 import { announcement, beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
 import { dialogFor } from "../move/needs";
-import { group } from "../needs/waits";
 import { goBack, Link } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
+import { canRestart, docNeeded, flagReasonText, limitsOf } from "../text/flags";
 import {
   docLabel,
   flagLabel,
@@ -42,6 +43,7 @@ import { StatusChip } from "../ui/StatusChip";
 import { TypeChip } from "../ui/TypeChip";
 import { toast } from "../ui/toasts";
 import type { Answer, Kind } from "./confirm";
+import { noticed } from "./Notice";
 import { part } from "./panels";
 import { prView } from "./pr";
 import { sealView } from "./seal";
@@ -65,25 +67,29 @@ export function humanActions(v: ItemView) {
   const ro = terminal(v) || !v.writable;
   const review: DocKind[] = [];
   let merge = false;
-  let cap: Stage | null = null;
-  let dag = false;
+  const limits = limitsOf(v);
   const threads: string[] = [];
   let blocked = false;
+  let signIn = false;
   for (const { reason: r } of v.flags) {
     if (typeof r === "object") {
-      if ("doc-approval" in r) review.push(r["doc-approval"]);
-      else if ("round-cap" in r) cap = ro ? cap : r["round-cap"];
-      else if ("thread-turn" in r) threads.push(r["thread-turn"]);
-      else if (!("dependency" in r)) assertNever(r, "");
+      if ("doc-approval" in r) {
+        if (docNeeded(r["doc-approval"], v)) review.push(r["doc-approval"]);
+      } else if ("thread-turn" in r) threads.push(r["thread-turn"]);
+      else if (!("dependency" in r || "round-cap" in r)) assertNever(r, "");
       continue;
     }
     switch (r) {
       case "merge-permission":
-        merge = !ro;
+        merge = !ro && !v.pr?.merged;
         break;
       case "agent-blocked":
         blocked = true;
         break;
+      case "ci-auth":
+        signIn = true;
+        break;
+      case "dag-cap":
       case "capacity":
       case "proposal":
       case "pr-verdict":
@@ -95,13 +101,9 @@ export function humanActions(v: ItemView) {
       case "paused":
       case "seal-mismatch":
       case "merge-refused":
-      case "dag-cap":
-        dag = !ro && v.type === "spec" && v.status === "in-progress";
-        break;
       case "start-requested":
       case "pr-conflict":
       case "spike-review":
-      case "ci-auth":
         break;
       default:
         assertNever(r, "");
@@ -111,30 +113,14 @@ export function humanActions(v: ItemView) {
   return {
     review,
     merge,
-    cap,
-    dag,
+    cap: ro ? null : limits.round,
+    dag: !ro && limits.dag,
     revoke,
     restore: sealView(v)?.restore === true,
     threads,
     blocked,
+    signIn,
   };
-}
-/** The item page's sentence for a waiting-human reason; null when the reason does not wait on the human. */
-function waitSentence(r: FlagReason): string | null {
-  if (typeof r === "object" && "doc-approval" in r)
-    return `The ${docLabel(r["doc-approval"])} doc waits for your approval.`;
-  switch (group(r)) {
-    case "merge":
-      return "The pull request waits for your permission to merge.";
-    case "proposal":
-      return "This Draft waits for your go.";
-    case "thread":
-      return "A thread waits for your reply.";
-    case "blocked":
-      return "The agent waits for your input in its terminal.";
-    default:
-      return null;
-  }
 }
 
 /** Every precondition a refused Move to Planned lists as failed. */
@@ -158,9 +144,22 @@ function needLine(failed: readonly Pre[]): string | null {
 }
 export type StartAction = "start" | "restart" | null;
 
+/** Reasons a restart of the open assignment resolves, besides a gone terminal. */
+const RESTART = new Set<FlagReason>(["dispatch-failed", "dispatch-lost", "no-heartbeat"]);
+
+/** The open assignment's run is dead or silent: a restart or a drop helps. */
+const stuck = (v: ItemView) =>
+  !terminal(v) && (isGone(v) || v.flags.some((f) => RESTART.has(f.reason)));
+
+/** The daemon refuses a start request on this, but not on the item limit. */
+function waitsOnDeps(v: ItemView): string | undefined {
+  if (v.status !== "planned") return;
+  for (const t of targetsOf(v))
+    if (t.kind === "rejected" && t.missing?.some((p) => p.endsWith("-edges"))) return t.text;
+}
+
 export function startAction(v: ItemView): StartAction {
-  const live = v.status === "specifying" || v.status === "in-progress";
-  if (live && isGone(v)) return "restart";
+  if (canRestart(v.status) && stuck(v)) return "restart";
   if (v.writable && canStart(v)) return "start";
   return null;
 }
@@ -210,7 +209,7 @@ export function Header({
   set(v: ItemView, events: EventView[]): void;
   fresh(read?: boolean): Promise<ItemView | null>;
 }) {
-  const { writable } = useLive();
+  const { writable, board } = useLive();
   const move = canMove && !terminal(v);
   const planned =
     move && v.status === "draft" ? targetsOf(v).find((t) => t.to === "planned") : undefined;
@@ -359,6 +358,7 @@ export function Header({
   const need = needLine(missing);
   const sa = startAction(v);
   const off = offReason(v, writable, system);
+  const held = waitsOnDeps(v) ?? (v.startRequest && flagReasonText("start-requested"));
   const human = humanActions(v);
   const moveEl = has.includes("move") && (
     <Button
@@ -430,6 +430,11 @@ export function Header({
         Open assignments
       </Link>
     ),
+    human.signIn && (
+      <Link key="system" class={`px-btn px-btn--primary px-btn--${size}`} href="/system">
+        Open System
+      </Link>
+    ),
   ];
   const actions = [
     ...resolving,
@@ -439,14 +444,14 @@ export function Header({
         variant={sa === "restart" && human.review.length ? "secondary" : "primary"}
         size={size}
         aria-busy={starting || !!v.startRequest}
-        disabled={!!off || starting || !!v.startRequest}
-        title={off}
+        disabled={!!off || starting || !!held}
+        title={off ?? held}
         onClick={() => start(sa)}
       >
         {sa === "start" ? "Start" : "Request restart"}
       </Button>
     ),
-    sa === "restart" && (
+    stuck(v) && !v.pr?.merged && (
       <Button
         key="drop"
         variant="secondary"
@@ -498,17 +503,18 @@ export function Header({
     human.revoke && askButton("revoke", "secondary", "Take back merge approval"),
     human.cap && askButton("override", "danger", "Override"),
     human.dag && askButton("dag", "danger", "Override"),
-    human.restore && askButton("restore", "danger", "Restore sealed version", !writable),
+    human.restore && askButton("restore", "danger", "Restore sealed version", !!off),
   ].filter(Boolean);
   const flags = sortedFlags(v);
-  const waits = [
-    ...new Set(
-      v.flags.flatMap((f) => {
-        const s = f.kind === "waiting-human" ? waitSentence(f.reason) : null;
-        return s ? [s] : [];
-      }),
-    ),
-  ];
+  const inNotice = noticed(v);
+  const say = (reason: FlagReason, kind?: FlagKind) =>
+    flagReasonText(reason, { ...v, kind, inProgress: board?.inProgress ?? system?.inProgress });
+  const said = new Set([
+    ...v.flags.map((f) => say(f.reason, f.kind)),
+    ...limitsOf(v).reasons.map((r) => say(r)),
+  ]);
+  if (inNotice) said.delete(say(inNotice));
+  const waits = [...said];
 
   const pkey = projectKey(v.project, system);
   const phref = pkey === null ? undefined : projectHref(pkey);

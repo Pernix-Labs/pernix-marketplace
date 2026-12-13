@@ -11,15 +11,7 @@ import type {
   Status,
   TextField,
 } from "../api";
-import {
-  docLabel,
-  gateLabel,
-  STAGES,
-  stageLabel,
-  stagesOf,
-  statusLabel,
-  untilLabel,
-} from "./labels";
+import { docLabel, gateLabel, STAGES, stageLabel, stagesOf, statusLabel } from "./labels";
 import { assertNever } from "./never";
 
 /** `item: null`: the item is unknown (entry-moves path); `skips` then come from the board entry. `limit`: a limit write. `cancel`: a cancel-start-request. */
@@ -448,8 +440,7 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
 export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
   if (typeof f === "object") {
     if ("dependency-unresolved" in f) {
-      const { target, until } = f["dependency-unresolved"];
-      return `Waits until ${target} is ${untilLabel(until)}.`;
+      return `Waits until ${f["dependency-unresolved"].target} is Done.`;
     }
     if ("capacity-full" in f) {
       const { running, cap: max } = f["capacity-full"];

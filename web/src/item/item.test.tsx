@@ -117,7 +117,9 @@ describe("notice precedence", () => {
       }),
     );
     expect(n).toMatchObject({ tone: "error", title: "Needs attention" });
-    expect(n?.body).toBe("No heartbeat within 5 min of spawn.");
+    expect(n?.body).toBe(
+      "The agent has shown no activity since it started. It may need a restart.",
+    );
   });
   test("paused beats lww", () =>
     expect(
@@ -562,12 +564,11 @@ describe("details", () => {
 describe("start, terminal gone and dag cap notices (DS4)", () => {
   const req = (restart: boolean) => ({ by: "human" as const, at: 0, restart });
   const title = (x: ItemView) => noticeFor(x)?.title ?? null;
-  test("start request: Info, agent · model, Cancel request", () => {
+  test("start request: Info, agent · model", () => {
     expect(noticeFor(ASSIGN.requested)).toEqual({
       tone: "info",
       title: "Start requested",
       body: "Waiting for the foreman to start claude · opus.",
-      action: { label: "Cancel request", cancel: true },
     });
     expect(title({ ...ASSIGN.requested, startRequest: req(true) })).toBe("Restart requested");
   });
@@ -592,7 +593,7 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
     expect(noticeFor(dagCapped)).toEqual({
       tone: "warning",
       title: "DAG task 2 hit its rework cap.",
-      body: "You or the foreman decide whether it gets another round.",
+      body: "You or the foreman can override the limit.",
     }));
   test("order: seal > gone > attention > paused > round cap > dag cap > start request > lww", () => {
     const f = (kind: Flag["kind"], reason: Flag["reason"]) => flag(kind, reason);
@@ -601,7 +602,11 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
     const paused = f("paused", "paused");
     const cap = f("waiting-foreman", { "round-cap": "code-review" });
     const dag = f("waiting-foreman", "dag-cap");
+    const limits = { review: { ...v().review, rejections: 3, heldSince: 0 }, dag: dagCapped.dag };
+    const none = { review: v().review, dag: undefined };
     const all = v({
+      ...limits,
+      type: "spec",
       seal: "mismatch",
       flags: [paused, cap, dag, other, gone],
       startRequest: req(false),
@@ -613,9 +618,13 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
     expect(title({ ...rest, flags: [paused, cap, dag, other] })).toBe("Needs attention");
     expect(title({ ...rest, flags: [cap, dag, paused] })).toBe("Paused");
     expect(title({ ...rest, flags: [dag, cap] })).toMatch(/rejection from Code Review$/);
-    expect(title({ ...rest, flags: [dag] })).toBe("A DAG task hit its rework cap.");
-    expect(title({ ...rest, flags: [] })).toBe("Start requested");
-    expect(title({ ...rest, flags: [], startRequest: undefined })).toBe("Edited on two machines");
+    expect(title({ ...rest, flags: [dag], review: none.review })).toBe(
+      "DAG task 2 hit its rework cap.",
+    );
+    expect(title({ ...rest, ...none, flags: [] })).toBe("Start requested");
+    expect(title({ ...rest, ...none, flags: [], startRequest: undefined })).toBe(
+      "Edited on two machines",
+    );
   });
 });
 

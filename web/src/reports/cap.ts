@@ -18,6 +18,4 @@ export const reportOf = (a: AttachmentView): "review" | "qa" | null =>
       : null;
 
 export const capTitle = (n: number, s: Stage) => `${ordinal(n)} rejection from ${stageLabel(s)}`;
-export const CAP_BODY =
-  "The foreman decides: override with a reason, or move the item back to Planned.";
 export const openReport = (name: string) => `Open ${name}`;

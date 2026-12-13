@@ -1,21 +1,99 @@
-import type { DagView, FlagReason, InProgressView } from "../api";
-import { docLabel, stageLabel, untilLabel } from "./labels";
+import type {
+  DocKind,
+  FlagKind,
+  FlagReason,
+  InProgressView,
+  ItemView,
+  Stage,
+  Status,
+} from "../api";
+import { docLabel, stageLabel } from "./labels";
 import { assertNever } from "./never";
 
-export function flagReasonText(
-  r: FlagReason,
-  ctx: { dag?: DagView; inProgress?: InProgressView } = {},
-): string {
+/** The stages where the daemon accepts a restart (`check_target` in pernix-rules restart.rs). */
+export const canRestart = (s?: Status) => s === "specifying" || s === "in-progress";
+
+const DROP =
+  "Drop the assignment to start again from Planned. The branch and any open pull request stay.";
+export const CLOSING =
+  "The pull request is merged. The foreman cleans up and moves the item to Done.";
+
+type Ctx = Partial<Pick<ItemView, "dag" | "pr" | "skips" | "status" | "writable">> & {
+  inProgress?: InProgressView;
+  kind?: FlagKind;
+};
+
+/** In PR with the merge recorded. An earlier merged pull request also stays on a reworked item. */
+export const closing = (v: Ctx) => v.status === "pr" && !!v.pr?.merged;
+export const deciders = (v: Ctx) => (v.writable === false ? "The foreman" : "You or the foreman");
+export const OVER = "This limit no longer holds the item.";
+const capHolds = (s: Stage, v: Ctx) => !closing(v) && !v.skips?.includes(s);
+const escalated = (v: Ctx) =>
+  v.dag?.coords.filter((d) => d.escalatedAt !== null && !d.removed) ?? [];
+
+// From the item's own data: the daemon sends one flag per kind, the oldest.
+// `round` is the stage an override clears (`check_override` in pernix-rules transition.rs).
+export function limitsOf(v: ItemView): {
+  round: Stage | null;
+  dag: boolean;
+  reasons: FlagReason[];
+} {
+  if (v.status === "done" || v.status === "abandoned")
+    return { round: null, dag: false, reasons: [] };
+  const order: Stage[] = v.status === "qa" ? ["qa", "code-review"] : ["code-review", "qa"];
+  const held = order.filter((s) => (s === "qa" ? v.qa : v.review).heldSince !== null);
+  const round = held.some((s) => capHolds(s, v)) ? held[0] : null;
+  const reasons: FlagReason[] = held.map((s) => ({ "round-cap": s }));
+  const tasks = escalated(v).length > 0;
+  if (tasks) reasons[round ? "push" : "unshift"]("dag-cap");
+  return {
+    round,
+    dag: tasks && !round && v.type === "spec" && v.status === "in-progress",
+    reasons,
+  };
+}
+
+/** The daemon refuses to approve test cases while QA is skipped (`allowed` in pernix-rules docs.rs). */
+export const docNeeded = (d: DocKind, v: Ctx) => d !== "test-cases" || !v.skips?.includes("qa");
+
+const GATE = { start: "Start", implement: "In Progress", merge: "Merge" };
+
+export function flagReasonText(r: FlagReason, ctx: Ctx = {}): string {
+  const own = ctx.writable !== false;
+  const your = own ? "your" : "the owner's";
+  const done = closing(ctx);
+  const merged = !!ctx.pr?.merged;
+  const next = (restart: string) =>
+    canRestart(ctx.status)
+      ? restart
+      : done
+        ? CLOSING
+        : merged || !own
+          ? "The foreman has to decide how it continues."
+          : DROP;
   if (typeof r === "object") {
     if ("dependency" in r) {
-      const d = r.dependency;
-      return d.abandoned
-        ? `${d.target} was abandoned.`
-        : `Waits until ${d.target} is ${untilLabel(d.until)}.`;
+      const { target, until, abandoned } = r.dependency;
+      const merge = until === "merge";
+      // The daemon locks a merge dependency once a pull request is merged (`gate_passed` in pernix-rules deps.rs).
+      if (abandoned)
+        return `${target} was abandoned.${own && !(merge && merged) ? " Remove or replace this dependency." : ""}`;
+      return merge && (done || ctx.skips?.includes("pr"))
+        ? `${target} is not Done.`
+        : `${GATE[until]} waits until ${target} is Done.`;
     }
-    if ("doc-approval" in r) return `${docLabel(r["doc-approval"])} waits for approval.`;
-    if ("thread-turn" in r) return "Your turn in a thread.";
-    if ("round-cap" in r) return `${stageLabel(r["round-cap"])} reached its round cap.`;
+    if ("doc-approval" in r) {
+      const d = r["doc-approval"];
+      if (!docNeeded(d, ctx)) return "QA is skipped, so the test cases need no approval.";
+      return ctx.kind === "waiting-human"
+        ? `The ${docLabel(d)} doc waits for ${your} approval.`
+        : `${docLabel(d)} waits for approval.`;
+    }
+    if ("thread-turn" in r) return `A thread waits for ${your} reply.`;
+    if ("round-cap" in r) {
+      const s = r["round-cap"];
+      return `${stageLabel(s)} reached its round cap.${capHolds(s, ctx) ? "" : ` ${OVER}`}`;
+    }
     return assertNever(r, "Flagged.");
   }
   switch (r) {
@@ -24,39 +102,45 @@ export function flagReasonText(
         ? `In-progress item limit reached (${ctx.inProgress.count}/${ctx.inProgress.limit}).`
         : "In-progress item limit reached.";
     case "merge-permission":
-      return "Waits for your merge permission.";
+      return merged
+        ? "The pull request is merged."
+        : `The pull request waits for ${your} permission to merge.`;
     case "merge-refused":
       return "GitHub refused the merge.";
     case "proposal":
-      return "Planned once you say go.";
+      return `This Draft waits for ${your} go.`;
     case "agent-blocked":
-      return "The agent reported it is blocked.";
+      return `The agent waits for ${your} input in its terminal.`;
     case "pr-verdict":
-      return "A PR verdict waits to be recorded.";
+      return merged
+        ? "The pull request is merged."
+        : "The pull request waits for the foreman's verdict.";
     case "qa-env":
-      return "The QA environment is not ready.";
+      return "The QA environment is not ready. The foreman has to fix it.";
     case "dispatch-failed":
-      return "The dispatch failed.";
+      return `The agent's run failed. ${next("It needs a restart.")}`;
     case "dispatch-lost":
-      return "The dispatch was lost.";
+      return `The agent's run was lost. ${next("It needs a restart.")}`;
     case "terminal-gone":
       return "The terminal is gone.";
     case "no-heartbeat":
-      return "No heartbeat within 5 min of spawn.";
+      return `The agent has shown no activity since it started. ${next("It may need a restart.")}`;
     case "paused":
-      return "Fleet pause. The last pushed SHA is kept.";
+      return `The agent is paused. ${done ? CLOSING : own ? "Ask the foreman to resume it." : ""}`.trim();
     case "seal-mismatch":
       return "This item's files no longer match its seal.";
     case "start-requested":
-      return "Start requested";
+      return "Waits for the foreman to start the agent.";
     case "pr-conflict":
-      return "The PR conflicts with its base.";
+      return "The pull request conflicts with its base branch. The agent has to resolve it.";
     case "spike-review":
-      return "The Spike report waits for acceptance.";
+      if (ctx.status !== "in-progress")
+        return "The Spike report can be accepted once the Spike is In Progress.";
+      return `${deciders(ctx)} can accept the Spike report.${own ? " Accept report is under Details on the Overview tab." : ""}`;
     case "ci-auth":
-      return "gh auth fails: CI is not read.";
+      return "GitHub sign-in fails, so CI results are not read.";
     case "dag-cap": {
-      const c = ctx.dag?.coords.filter((d) => d.escalatedAt !== null).map((d) => d.coord) ?? [];
+      const c = escalated(ctx).map((d) => d.coord);
       if (c.length === 0) return "A DAG task hit its rework cap.";
       return c.length === 1
         ? `DAG task ${c[0]} hit its rework cap.`
