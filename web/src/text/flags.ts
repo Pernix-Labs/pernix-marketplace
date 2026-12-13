@@ -1,5 +1,13 @@
-import type { DagView, FlagReason, InProgressView, Status } from "../api";
-import { docLabel, stageLabel, untilLabel } from "./labels";
+import type {
+  DocKind,
+  FlagKind,
+  FlagReason,
+  InProgressView,
+  ItemView,
+  Stage,
+  Status,
+} from "../api";
+import { docLabel, stageLabel } from "./labels";
 import { assertNever } from "./never";
 
 /** The stages where the daemon accepts a restart (`check_target` in pernix-rules restart.rs). */
@@ -7,21 +15,56 @@ export const canRestart = (s?: Status) => s === "specifying" || s === "in-progre
 
 const DROP =
   "Drop the assignment to start again from Planned. The branch and any open pull request stay.";
+export const CLOSING =
+  "The pull request is merged. The foreman cleans up and moves the item to Done.";
 
-export function flagReasonText(
-  r: FlagReason,
-  ctx: { dag?: DagView; inProgress?: InProgressView; status?: Status } = {},
-): string {
-  const next = (restart: string) => (canRestart(ctx.status) ? restart : DROP);
+type Ctx = Partial<Pick<ItemView, "dag" | "pr" | "skips" | "status" | "writable">> & {
+  inProgress?: InProgressView;
+  kind?: FlagKind;
+};
+
+/** In PR with the merge recorded. An earlier merged pull request also stays on a reworked item. */
+export const closing = (v: Ctx) => v.status === "pr" && !!v.pr?.merged;
+export const deciders = (v: Ctx) => (v.writable === false ? "The foreman" : "You or the foreman");
+export const capHolds = (s: Stage, v: Ctx) => !closing(v) && !v.skips?.includes(s);
+/** The daemon refuses to approve test cases while QA is skipped (`allowed` in pernix-rules docs.rs). */
+export const docNeeded = (d: DocKind, v: Ctx) => d !== "test-cases" || !v.skips?.includes("qa");
+
+const GATE = { start: "Start", implement: "In Progress", merge: "Merge" };
+
+export function flagReasonText(r: FlagReason, ctx: Ctx = {}): string {
+  const own = ctx.writable !== false;
+  const your = own ? "your" : "the owner's";
+  const done = closing(ctx);
+  const merged = !!ctx.pr?.merged;
+  const next = (restart: string) =>
+    canRestart(ctx.status)
+      ? restart
+      : done
+        ? CLOSING
+        : merged || !own
+          ? "The foreman can start a new run."
+          : DROP;
   if (typeof r === "object") {
     if ("dependency" in r) {
-      const d = r.dependency;
-      return d.abandoned
-        ? `${d.target} was abandoned. Remove or replace this dependency.`
-        : `Waits until ${d.target} is ${untilLabel(d.until)}.`;
+      const { target, until, abandoned } = r.dependency;
+      const gone = `${target} was abandoned`;
+      if (until === "merge" && (done || ctx.skips?.includes("pr")))
+        return `${abandoned ? gone : `${target} is not Done`}, but it doesn't hold this item.`;
+      if (!abandoned) return `${GATE[until]} waits until ${target} is Done.`;
+      if (!own) return `${gone}.`;
+      return merged && until === "merge"
+        ? `${gone}. You can remove or replace this dependency once the item is in PR again.`
+        : `${gone}. Remove or replace this dependency.`;
     }
-    if ("doc-approval" in r) return `${docLabel(r["doc-approval"])} waits for approval.`;
-    if ("thread-turn" in r) return "Your turn in a thread.";
+    if ("doc-approval" in r) {
+      const d = r["doc-approval"];
+      if (!docNeeded(d, ctx)) return "QA is skipped, so the test cases need no approval.";
+      return ctx.kind === "waiting-human"
+        ? `The ${docLabel(d)} doc waits for ${your} approval.`
+        : `${docLabel(d)} waits for approval.`;
+    }
+    if ("thread-turn" in r) return `A thread waits for ${your} reply.`;
     if ("round-cap" in r) return `${stageLabel(r["round-cap"])} reached its round cap.`;
     return assertNever(r, "Flagged.");
   }
@@ -31,15 +74,19 @@ export function flagReasonText(
         ? `In-progress item limit reached (${ctx.inProgress.count}/${ctx.inProgress.limit}).`
         : "In-progress item limit reached.";
     case "merge-permission":
-      return "Waits for your merge permission.";
+      return merged
+        ? "The pull request is merged, so it needs no permission."
+        : `The pull request waits for ${your} permission to merge.`;
     case "merge-refused":
       return "GitHub refused the merge.";
     case "proposal":
-      return "Planned once you say go.";
+      return `This Draft waits for ${your} go.`;
     case "agent-blocked":
-      return "The agent reported it is blocked.";
+      return `The agent waits for ${your} input in its terminal.`;
     case "pr-verdict":
-      return "The pull request waits for the foreman's verdict.";
+      return merged
+        ? "The pull request is merged, so it needs no verdict."
+        : "The pull request waits for the foreman's verdict.";
     case "qa-env":
       return "The QA environment is not ready. The foreman has to fix it.";
     case "dispatch-failed":
@@ -51,7 +98,7 @@ export function flagReasonText(
     case "no-heartbeat":
       return `The agent has shown no activity since it started. ${next("It may need a restart.")}`;
     case "paused":
-      return "The agent is paused. Ask the foreman to resume it.";
+      return `The agent is paused. ${done ? CLOSING : own ? "Ask the foreman to resume it." : ""}`.trim();
     case "seal-mismatch":
       return "This item's files no longer match its seal.";
     case "start-requested":
@@ -59,11 +106,14 @@ export function flagReasonText(
     case "pr-conflict":
       return "The pull request conflicts with its base branch. The agent has to resolve it.";
     case "spike-review":
-      return "The Spike report waits for the foreman to accept it.";
+      if (ctx.status !== "in-progress") return "";
+      return `${deciders(ctx)} can accept the Spike report.${own ? " Accept report is under Details on the Overview tab." : ""}`;
     case "ci-auth":
       return "GitHub sign-in fails, so CI results are not read.";
     case "dag-cap": {
-      const c = ctx.dag?.coords.filter((d) => d.escalatedAt !== null).map((d) => d.coord) ?? [];
+      const c =
+        ctx.dag?.coords.filter((d) => d.escalatedAt !== null && !d.removed).map((d) => d.coord) ??
+        [];
       if (c.length === 0) return "A DAG task hit its rework cap.";
       return c.length === 1
         ? `DAG task ${c[0]} hit its rework cap.`

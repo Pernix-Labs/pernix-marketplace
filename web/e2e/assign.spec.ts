@@ -1,6 +1,14 @@
 import type { Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
-import { ASSIGN, board, event, SYS_NOW, startRefusal, systemHealthy } from "./fake/fixtures";
+import {
+  ASSIGN,
+  board,
+  event,
+  prMerged,
+  SYS_NOW,
+  startRefusal,
+  systemHealthy,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -256,6 +264,54 @@ test("Run failed in QA: no restart, Drop assignment says the cost and sends the 
   await expect
     .poll(() => sent(fake, v.id))
     .toEqual([expect.objectContaining({ kind: "move", to: "planned" })]);
+});
+
+test("Run failed after the merge: no drop on any tab, and who finishes the item", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  const v: ItemView = {
+    ...ASSIGN.working,
+    status: "pr",
+    pr: prMerged.pr,
+    moves: ASSIGN.gone.moves,
+    flags: [{ kind: "attention", reason: "dispatch-failed", raisedAt: SYS_NOW }],
+  };
+  await open(page, fake, v, isMobile);
+  for (const path of ["/assignments", "", "/threads"]) {
+    await page.goto(`/items/${v.id}${path}`);
+    await expect(banner(page)).toContainText(
+      "The agent's run failed. The pull request is merged. The foreman cleans up and moves the item to Done.",
+    );
+    await expect(action(page, "Move to…")).toBeVisible();
+    await expect(action(page, "Drop assignment")).toHaveCount(0);
+    await expect(page.getByText("Drop the assignment")).toHaveCount(0);
+  }
+});
+
+test("Spike report: the sentence on every tab leads to Accept report, which sends accept-spike", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  const v: ItemView = {
+    ...ASSIGN.human,
+    spike: { report: "at_0000000001", accepted: null },
+    flags: [{ kind: "waiting-foreman", reason: "spike-review", raisedAt: SYS_NOW }],
+  };
+  await open(page, fake, v, isMobile);
+  for (const path of ["/history", "/threads"]) {
+    await page.goto(`/items/${v.id}${path}`);
+    await expect(waits(page)).toHaveText(
+      "You or the foreman can accept the Spike report. Accept report is under Details on the Overview tab.",
+    );
+  }
+  await page.getByRole("link", { name: "Overview" }).click();
+  await page.getByRole("button", { name: "Accept report" }).click();
+  await expect
+    .poll(() => sent(fake, v.id))
+    .toEqual([expect.objectContaining({ kind: "accept-spike" })]);
 });
 
 test("You hold this item: card with logins and body, no Start card", async ({

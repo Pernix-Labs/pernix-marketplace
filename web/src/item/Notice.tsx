@@ -4,9 +4,9 @@ import { isGone, offReason, openAssignment, sendApplied } from "../assign/model"
 import { prefetchForm } from "../form/lazy";
 import { useBoard, useLive } from "../live";
 import { announcement } from "../move/flow";
-import { CAP_BODY, capTitle, openReport, reportOf } from "../reports/cap";
+import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
-import { flagReasonText } from "../text/flags";
+import { CLOSING, capHolds, closing, deciders, flagReasonText } from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
 import { hhmm } from "../time";
 import { Banner, type BannerTone } from "../ui/Banner";
@@ -33,15 +33,24 @@ function lastStatusTo(v: ItemView, to: string) {
   return undefined;
 }
 
+const OVER = "This limit no longer holds the item.";
+
+/** The stage an override applies to when both are held (`check_override` in pernix-rules transition.rs). */
+export function capStage(v: ItemView, raised: Stage): Stage {
+  const qa = v.status === "qa";
+  return (qa ? v.qa : v.review).heldSince === null ? raised : qa ? "qa" : "code-review";
+}
+
 const ofStage = (s: Stage) => (a: AttachmentView) => reportOf(a) === (s === "qa" ? "qa" : "review");
 
 /** DS7: ordinal from the stage's rejections (no cap: design 06 shows none), link to that stage's latest report. */
-function capNotice(v: ItemView, s: Stage): NoticeData {
+function capNotice(v: ItemView, raised: Stage): NoticeData {
+  const s = capStage(v, raised);
   const last = v.attachments.filter(ofStage(s)).sort((a, b) => b.at - a.at)[0];
   return {
     tone: "warning",
     title: capTitle(s === "qa" ? v.qa.rejections : v.review.rejections, s),
-    body: CAP_BODY,
+    body: capHolds(raised, v) ? `${deciders(v)} can override it with a reason.` : OVER,
     action: last && {
       label: openReport(last.name),
       href: `/items/${v.id}/reports?report=${encodeURIComponent(last.id)}`,
@@ -55,10 +64,11 @@ function goneNotice(v: ItemView): NoticeData {
   const flag = v.flags.find((f) => f.kind === "attention" && f.reason === "terminal-gone");
   const at = l ? (l.heartbeat ?? l.since) : (flag?.raisedAt ?? v.statusSince);
   const agent = typeof open?.actor === "object" ? open.actor.agent.agent : (v.agent ?? "The agent");
+  const stays = v.type === "spike" ? "" : " The branch and its pushed commits stay.";
   return {
     tone: "error",
     title: `${agent}'s terminal is gone`,
-    body: `No heartbeat since ${hhmm(at)}. The branch and its pushed commits stay.`,
+    body: `No heartbeat since ${hhmm(at)}.${closing(v) ? ` ${CLOSING}` : stays}`,
     action: { label: "Open History", href: `/items/${v.id}/history` },
   };
 }
@@ -88,9 +98,10 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
   if (r === "terminal-gone") return goneNotice(v);
   if (r === "paused") {
     const sha = openAssignment(v)?.pause?.sha;
-    const body = sha
-      ? `Last pushed ${sha.slice(0, 7)}. Resume from the foreman.`
-      : flagReasonText(r);
+    const body =
+      sha && v.writable && !closing(v)
+        ? `Last pushed ${sha.slice(0, 7)}. Resume from the foreman.`
+        : flagReasonText(r, v);
     return { tone: "warning", title: "Paused", body };
   }
   if (r && typeof r === "object" && "round-cap" in r) return capNotice(v, r["round-cap"]);
@@ -98,7 +109,10 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
     return {
       tone: "warning",
       title: flagReasonText(r, { dag: v.dag }),
-      body: "You or the foreman decide whether it gets another round.",
+      body:
+        v.type === "spec"
+          ? `${deciders(v)} can override the limit${v.status === "in-progress" ? "" : " once the item is In Progress again"}.`
+          : OVER,
     };
   const req = v.startRequest;
   if (r === "start-requested" && req) {

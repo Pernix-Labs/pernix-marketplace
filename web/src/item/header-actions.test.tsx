@@ -783,7 +783,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
       kind: "waiting-foreman",
       reason: { "round-cap": "code-review" },
       at: { status: "code-review" },
-      text: "The foreman decides: override with a reason",
+      text: "You or the foreman can override it with a reason.",
       action: "Override",
     },
     "qa-env": {
@@ -846,7 +846,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     "spike-review": {
       kind: "waiting-foreman",
       at: { type: "spike" },
-      text: "The Spike report waits for the foreman to accept it.",
+      text: "You or the foreman can accept the Spike report.",
     },
     "ci-auth": {
       kind: "attention",

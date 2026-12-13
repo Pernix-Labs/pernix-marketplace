@@ -19,10 +19,9 @@ import { prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
 import { announcement, beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
 import { dialogFor } from "../move/needs";
-import { group } from "../needs/waits";
 import { goBack, Link } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
-import { canRestart, flagReasonText } from "../text/flags";
+import { canRestart, capHolds, docNeeded, flagReasonText } from "../text/flags";
 import {
   docLabel,
   flagLabel,
@@ -43,7 +42,7 @@ import { StatusChip } from "../ui/StatusChip";
 import { TypeChip } from "../ui/TypeChip";
 import { toast } from "../ui/toasts";
 import type { Answer, Kind } from "./confirm";
-import { noticed } from "./Notice";
+import { capStage, noticed } from "./Notice";
 import { part } from "./panels";
 import { prView } from "./pr";
 import { sealView } from "./seal";
@@ -74,15 +73,17 @@ export function humanActions(v: ItemView) {
   let signIn = false;
   for (const { reason: r } of v.flags) {
     if (typeof r === "object") {
-      if ("doc-approval" in r) review.push(r["doc-approval"]);
-      else if ("round-cap" in r) cap = ro ? cap : r["round-cap"];
+      if ("doc-approval" in r) {
+        if (docNeeded(r["doc-approval"], v)) review.push(r["doc-approval"]);
+      } else if ("round-cap" in r)
+        cap = ro || !capHolds(r["round-cap"], v) ? cap : capStage(v, r["round-cap"]);
       else if ("thread-turn" in r) threads.push(r["thread-turn"]);
       else if (!("dependency" in r)) assertNever(r, "");
       continue;
     }
     switch (r) {
       case "merge-permission":
-        merge = !ro;
+        merge = !ro && !v.pr?.merged;
         break;
       case "agent-blocked":
         blocked = true;
@@ -125,23 +126,6 @@ export function humanActions(v: ItemView) {
     signIn,
   };
 }
-/** The item page's sentence for a waiting-human reason; null when the reason does not wait on the human. */
-function waitSentence(r: FlagReason): string | null {
-  if (typeof r === "object" && "doc-approval" in r)
-    return `The ${docLabel(r["doc-approval"])} doc waits for your approval.`;
-  switch (group(r)) {
-    case "merge":
-      return "The pull request waits for your permission to merge.";
-    case "proposal":
-      return "This Draft waits for your go.";
-    case "thread":
-      return "A thread waits for your reply.";
-    case "blocked":
-      return "The agent waits for your input in its terminal.";
-    default:
-      return null;
-  }
-}
 
 /** Every precondition a refused Move to Planned lists as failed. */
 function failedFor(v: ItemView): readonly Pre[] {
@@ -170,6 +154,10 @@ const RESTART = new Set<FlagReason>(["dispatch-failed", "dispatch-lost", "no-hea
 /** The open assignment's run is dead or silent: a restart or a drop helps. */
 const stuck = (v: ItemView) =>
   !terminal(v) && (isGone(v) || v.flags.some((f) => RESTART.has(f.reason)));
+
+const waitsOnDeps = (v: ItemView) =>
+  v.status === "planned" &&
+  targetsOf(v).some((t) => t.kind === "rejected" && t.missing?.some((p) => p.endsWith("-edges")));
 
 export function startAction(v: ItemView): StartAction {
   if (canRestart(v.status) && stuck(v)) return "restart";
@@ -456,14 +444,14 @@ export function Header({
         variant={sa === "restart" && human.review.length ? "secondary" : "primary"}
         size={size}
         aria-busy={starting || !!v.startRequest}
-        disabled={!!off || starting || !!v.startRequest}
+        disabled={!!off || starting || !!v.startRequest || waitsOnDeps(v)}
         title={off}
         onClick={() => start(sa)}
       >
         {sa === "start" ? "Start" : "Request restart"}
       </Button>
     ),
-    stuck(v) && (
+    stuck(v) && !v.pr?.merged && (
       <Button
         key="drop"
         variant="secondary"
@@ -515,20 +503,20 @@ export function Header({
     human.revoke && askButton("revoke", "secondary", "Take back merge approval"),
     human.cap && askButton("override", "danger", "Override"),
     human.dag && askButton("dag", "danger", "Override"),
-    human.restore && askButton("restore", "danger", "Restore sealed version", !writable),
+    human.restore && askButton("restore", "danger", "Restore sealed version", !!off),
   ].filter(Boolean);
   const flags = sortedFlags(v);
   const inNotice = noticed(v);
   const waits = v.flags
     .filter((f) => f.reason !== inNotice)
-    .map(
-      (f) =>
-        (f.kind === "waiting-human" && waitSentence(f.reason)) ||
-        flagReasonText(f.reason, {
-          ...v,
-          inProgress: board?.inProgress ?? system?.inProgress,
-        }),
-    );
+    .map((f) =>
+      flagReasonText(f.reason, {
+        ...v,
+        kind: f.kind,
+        inProgress: board?.inProgress ?? system?.inProgress,
+      }),
+    )
+    .filter(Boolean);
 
   const pkey = projectKey(v.project, system);
   const phref = pkey === null ? undefined : projectHref(pkey);

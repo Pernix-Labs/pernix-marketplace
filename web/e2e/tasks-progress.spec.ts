@@ -56,9 +56,7 @@ test("dag-cap banner names the escalated coord with the you-or-foreman body", as
 }) => {
   await open(page, fake, `/items/${dagSpec.id}`);
   await expect(banner(page)).toContainText("DAG task 5 hit its rework cap.");
-  await expect(banner(page)).toContainText(
-    "You or the foreman decide whether it gets another round.",
-  );
+  await expect(banner(page)).toContainText("You or the foreman can override the limit.");
   await expect(banner(page).getByRole("button")).toHaveCount(0);
 });
 

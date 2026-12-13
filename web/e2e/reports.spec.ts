@@ -132,9 +132,7 @@ test.describe("06 states", () => {
   }) => {
     await signIn(page, fake, capped);
     const banner = page.locator(".px-banner", { hasText: "Third rejection from Code Review" });
-    await expect(banner).toContainText(
-      "The foreman decides: override with a reason, or move the item back to Planned.",
-    );
+    await expect(banner).toContainText("You or the foreman can override it with a reason.");
     const box = await banner.boundingBox();
     const cards = await card(page, "Code Review").boundingBox();
     expect(box && cards && box.y < cards.y, "banner above the cards").toBe(true);

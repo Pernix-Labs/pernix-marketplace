@@ -148,21 +148,21 @@ export const ROUTE_BUDGET = 53248;
  */
 export const ROUTE_CAPS = {
   "/board": 44330,
-  "/items/:id": 70596,
+  "/items/:id": 70637,
   "/items/new": 71171,
   "/items/:id/edit": 71171,
-  "/items/:id/threads": 76509,
-  "/items/:id/threads+compose": 81331,
-  "/items/:id+stage": 75536,
-  "/items/:id/docs": 74185,
-  "/items/:id/reports": 73500,
-  "/items/:id/attachments/:at": 80790,
-  "/items/:id/attachments/:at+note": 85836,
+  "/items/:id/threads": 76550,
+  "/items/:id/threads+compose": 81371,
+  "/items/:id+stage": 75576,
+  "/items/:id/docs": 74229,
+  "/items/:id/reports": 73542,
+  "/items/:id/attachments/:at": 80833,
+  "/items/:id/attachments/:at+note": 85884,
   "/needs-you": 50226,
   "/projects": 60135,
   "/projects/:key": 60135,
   "/system": 59728,
-  "/items/:id/assignments": 74335,
+  "/items/:id/assignments": 74374,
   "/settings": 59728,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
@@ -194,6 +194,7 @@ export const ROUTE_CAPS = {
 // fix/override-button-reasons (a sentence for every flag reason, Request restart for a failed, lost or silent run, Open System; no new static import on the entry, which shrinks 43997 -> 43993 under the unchanged budget; caps at measured size): /items/:id 70507 -> 70511, /items/:id/threads 76391 -> 76426, /items/:id/threads+compose 81212 -> 81252, /items/:id+stage 75445 -> 75451, /items/:id/reports 73400 -> 73410, /items/:id/assignments 74278 -> 74283, src/board/legacy.ts 391 -> 392.
 // fix/override-button-reasons rework (Drop assignment and its sentence in Code Review, QA and PR, the count in the header limit sentence; no new import, no entry raise; coordinator ruling msg_f35c2a67640c; caps at measured size): /items/:id 70511 -> 70615, /items/:id/threads 76426 -> 76531, /items/:id/threads+compose 81252 -> 81349, /items/:id+stage 75451 -> 75555, /items/:id/docs 74100 -> 74205, /items/:id/reports 73410 -> 73522, /items/:id/attachments/:at 80710 -> 80809, /items/:id/attachments/:at+note 85760 -> 85858, /items/:id/assignments 74283 -> 74356.
 // fix/override-button-reasons merge of origin/main 7761aebd (#155, #157; no raise, entry 43995 under main's budget 44000; this item's caps lowered to the measured size of the merged build): /items/:id 70615 -> 70596, /items/:id/threads 76531 -> 76509, /items/:id/threads+compose 81349 -> 81331, /items/:id+stage 75555 -> 75536, /items/:id/docs 74205 -> 74185, /items/:id/reports 73522 -> 73500, /items/:id/attachments/:at 80809 -> 80790, /items/:id/attachments/:at+note 85858 -> 85836, /items/:id/assignments 74356 -> 74335, src/board/legacy.ts 392 -> 391 (main's cap, measured 388).
+// fix/override-button-reasons rework 2 (sentences and actions true after a merge, outside In Progress, with a skipped stage and on a read-only item; no new import, one dropped; entry 43995 -> 43986; caps at measured size): /items/:id 70596 -> 70637, /items/:id/threads 76509 -> 76550, /items/:id/threads+compose 81331 -> 81371, /items/:id+stage 75536 -> 75576, /items/:id/docs 74185 -> 74229, /items/:id/reports 73500 -> 73542, /items/:id/attachments/:at 80790 -> 80833, /items/:id/attachments/:at+note 85836 -> 85884, /items/:id/assignments 74335 -> 74374.
 export const CAPS = {
   // fix-qa-card (Task QA row without Undeclared, sr-only Radio legend, one-line Approvals triggers; no new imports; the rest is chunk-hash churn; foreman approved exact measured raises): src/form/FormPage.tsx 26864 -> 26884, src/item/ItemPage.tsx 22525 -> 22678, src/move/dialogs.tsx 4014 -> 4015, src/threads/ThreadsTab.tsx 12164 -> 12166, src/threads/Composer.tsx 7962 -> 7969, src/reports/ReportsTab.tsx 8308 -> 8310, src/item/stages.tsx 4937 -> 4939, src/item/approvals.tsx 3303 -> 3314, src/item/confirm.tsx 5009 -> 5018, src/project/dialogs.tsx 3512 -> 3525, src/system/SystemPage.tsx 11284 -> 11293.
   // e2e round 8 R8-1 (QaPhase "skipped" and its "Skipped" phase text in text/review.ts, chunk-hash churn; no new imports): form/FormPage.tsx 26855 -> 26864, docs/DocsTab.tsx 9319 -> 9330, reports/ReportsTab.tsx 8300 -> 8308, annotate/AnnotateView.tsx 16770 -> 16776, annotate/NoteEditor.tsx 7638 -> 7644, item/changes.tsx 3637 -> 3645, needs/NeedsPage.tsx 6306 -> 6307, project/ProjectPage.tsx 15552 -> 15558, project/CharterEditor.tsx 7331 -> 7334, assign/AssignTab.tsx 13433 -> 13441; routes /items/:id/threads 73185 -> 73186, /items/:id+stage 72338 -> 72339, /items/:id/docs 70992 -> 71004, /items/:id/reports 70269 -> 70278, /items/:id/attachments/:at 77685 -> 77690, /items/:id/attachments/:at+note 82747 -> 82757, /items/new 68579 -> 68598, /items/:id/edit 68579 -> 68598, /needs-you 48030 -> 48041, /project 57276 -> 57292, /system 53004 -> 53011, /items/:id/assignments 70950 -> 70961.
