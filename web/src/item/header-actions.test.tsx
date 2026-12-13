@@ -887,6 +887,32 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     expect(count(s, "Waits for the foreman to start the agent.")).toBe(1);
     expect(s).toMatch(/disabled[^>]*>Request restart</);
   });
+  const restarts = ["dispatch-failed", "dispatch-lost", "no-heartbeat", "terminal-gone"] as const;
+  const stages = ["specifying", "in-progress", "code-review", "qa", "pr"] as const;
+  test.each(stages.flatMap((status) => restarts.map((reason) => ({ status, reason }))))(
+    "$reason in $status: a restart only where the daemon accepts one, a drop everywhere",
+    (r) => {
+      const s = page(spec([{ kind: "attention", reason: r.reason, raisedAt: 0 }], r));
+      const live = r.status === "specifying" || r.status === "in-progress";
+      expect(count(s, ">Request restart<")).toBe(live ? 1 : 0);
+      expect(count(s, ">Drop assignment<")).toBe(1);
+      if (r.reason === "terminal-gone") return expect(s).not.toContain("needs a restart");
+      expect(/It (needs|may need) a restart\./.test(s)).toBe(live);
+      expect(
+        count(
+          s,
+          "Drop the assignment to start again from Planned. The branch and any open pull request stay.",
+        ),
+      ).toBe(live ? 0 : 1);
+    },
+  );
+  test("a restart reason behind another notice: the header sentence follows the stage too", () => {
+    const flags: Flag[] = [{ kind: "attention", reason: "dispatch-failed", raisedAt: 0 }];
+    const at = { ...tamperedItem(ID), type: "spec" as const, flags };
+    const text = (status: ItemView["status"]) => html({ ...at, status });
+    expect(text("in-progress")).toContain("The agent's run failed. It needs a restart.");
+    expect(text("qa")).toContain("The agent's run failed. Drop the assignment");
+  });
   test("no restart where the daemon refuses one", () => {
     for (const reason of ["dispatch-failed", "dispatch-lost", "no-heartbeat"] as const)
       for (const status of ["code-review", "qa", "pr"] as const)

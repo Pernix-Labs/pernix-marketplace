@@ -22,7 +22,7 @@ import { dialogFor } from "../move/needs";
 import { group } from "../needs/waits";
 import { goBack, Link } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
-import { flagReasonText } from "../text/flags";
+import { canRestart, flagReasonText } from "../text/flags";
 import {
   docLabel,
   flagLabel,
@@ -167,9 +167,12 @@ export type StartAction = "start" | "restart" | null;
 /** Reasons a restart of the open assignment resolves, besides a gone terminal. */
 const RESTART = new Set<FlagReason>(["dispatch-failed", "dispatch-lost", "no-heartbeat"]);
 
+/** The open assignment's run is dead or silent: a restart or a drop helps. */
+const stuck = (v: ItemView) =>
+  !terminal(v) && (isGone(v) || v.flags.some((f) => RESTART.has(f.reason)));
+
 export function startAction(v: ItemView): StartAction {
-  const live = v.status === "specifying" || v.status === "in-progress";
-  if (live && (isGone(v) || v.flags.some((f) => RESTART.has(f.reason)))) return "restart";
+  if (canRestart(v.status) && stuck(v)) return "restart";
   if (v.writable && canStart(v)) return "start";
   return null;
 }
@@ -219,7 +222,7 @@ export function Header({
   set(v: ItemView, events: EventView[]): void;
   fresh(read?: boolean): Promise<ItemView | null>;
 }) {
-  const { writable } = useLive();
+  const { writable, board } = useLive();
   const move = canMove && !terminal(v);
   const planned =
     move && v.status === "draft" ? targetsOf(v).find((t) => t.to === "planned") : undefined;
@@ -460,7 +463,7 @@ export function Header({
         {sa === "start" ? "Start" : "Request restart"}
       </Button>
     ),
-    sa === "restart" && (
+    stuck(v) && (
       <Button
         key="drop"
         variant="secondary"
@@ -521,7 +524,10 @@ export function Header({
     .map(
       (f) =>
         (f.kind === "waiting-human" && waitSentence(f.reason)) ||
-        flagReasonText(f.reason, { dag: v.dag }),
+        flagReasonText(f.reason, {
+          ...v,
+          inProgress: board?.inProgress ?? system?.inProgress,
+        }),
     );
 
   const pkey = projectKey(v.project, system);

@@ -110,7 +110,7 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
       action: { label: "Cancel request", cancel: true },
     };
   }
-  if (r) return { tone: "error", title: "Needs attention", body: flagReasonText(r) };
+  if (r) return { tone: "error", title: "Needs attention", body: flagReasonText(r, v) };
   const lww = lwwNotice(v);
   if (lww)
     return {

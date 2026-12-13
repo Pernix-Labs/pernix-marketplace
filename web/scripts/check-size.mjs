@@ -148,21 +148,21 @@ export const ROUTE_BUDGET = 53248;
  */
 export const ROUTE_CAPS = {
   "/board": 44327,
-  "/items/:id": 70511,
+  "/items/:id": 70615,
   "/items/new": 71171,
   "/items/:id/edit": 71171,
-  "/items/:id/threads": 76426,
-  "/items/:id/threads+compose": 81252,
-  "/items/:id+stage": 75451,
-  "/items/:id/docs": 74100,
-  "/items/:id/reports": 73410,
-  "/items/:id/attachments/:at": 80710,
-  "/items/:id/attachments/:at+note": 85760,
+  "/items/:id/threads": 76531,
+  "/items/:id/threads+compose": 81349,
+  "/items/:id+stage": 75555,
+  "/items/:id/docs": 74205,
+  "/items/:id/reports": 73522,
+  "/items/:id/attachments/:at": 80809,
+  "/items/:id/attachments/:at+note": 85858,
   "/needs-you": 50226,
   "/projects": 60135,
   "/projects/:key": 60135,
   "/system": 59728,
-  "/items/:id/assignments": 74283,
+  "/items/:id/assignments": 74356,
   "/settings": 59728,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
@@ -191,6 +191,7 @@ export const ROUTE_CAPS = {
 // fix/waiting-item-actions review F1 (a late agent list no longer takes focus from a field the user is typing in; lazy chunk hash and size churn from the Pickers.tsx effect; measured on the fixed tree): entry 43400 -> 43401, src/form/FormPage.tsx 27165 -> 27252, src/item/ItemPage.tsx 23803 -> 23824, src/threads/ThreadsTab.tsx 12184 -> 12201, src/threads/Composer.tsx 8023 -> 8027, src/attach/AttachmentsCard.tsx 3489 -> 3500, src/attach/upload.tsx 3176 -> 3188, src/docs/DocsTab.tsx 9353 -> 9369, src/annotate/NoteEditor.tsx 7696 -> 7701, src/item/approvals.tsx 3376 -> 3379, src/item/confirm.tsx 5077 -> 5100, src/needs/NeedsPage.tsx 6386 -> 6395, src/project/ProjectPage.tsx 16102 -> 16121, src/project/CharterEditor.tsx 7393 -> 7395, src/project/dialogs.tsx 3576 -> 3592, src/system/SystemPage.tsx 14360 -> 14382, src/assign/AssignTab.tsx 14055 -> 14128, /board 43716 -> 43731, /items/:id 70309 -> 70354, /items/:id/threads 76282 -> 76328, /items/:id/threads+compose 81127 -> 81173, /items/:id+stage 75240 -> 75288, /items/:id/docs 73894 -> 73942, /items/:id/reports 73191 -> 73233, /items/:id/attachments/:at 80514 -> 80561, /items/:id/attachments/:at+note 85560 -> 85610, /items/new 70553 -> 70653, /items/:id/edit 70553 -> 70653, /needs-you 49774 -> 49796, /projects 59490 -> 59522, /projects/:key 59490 -> 59522, /system 57748 -> 57783, /settings 57748 -> 57783, /items/:id/assignments 74023 -> 74119.
 // item-details-type-row (Type row in Details, no new imports; chunk-hash and size churn; caps at measured size on origin/main 6bff631a): entry 43991 -> 43997, route /board 44323 -> 44327.
 // fix/override-button-reasons (a sentence for every flag reason, Request restart for a failed, lost or silent run, Open System; no new static import on the entry, which shrinks 43997 -> 43993 under the unchanged budget; caps at measured size): /items/:id 70507 -> 70511, /items/:id/threads 76391 -> 76426, /items/:id/threads+compose 81212 -> 81252, /items/:id+stage 75445 -> 75451, /items/:id/reports 73400 -> 73410, /items/:id/assignments 74278 -> 74283, src/board/legacy.ts 391 -> 392.
+// fix/override-button-reasons rework (Drop assignment and its sentence in Code Review, QA and PR, the count in the header limit sentence; no new import, no entry raise; coordinator ruling msg_f35c2a67640c; caps at measured size): /items/:id 70511 -> 70615, /items/:id/threads 76426 -> 76531, /items/:id/threads+compose 81252 -> 81349, /items/:id+stage 75451 -> 75555, /items/:id/docs 74100 -> 74205, /items/:id/reports 73410 -> 73522, /items/:id/attachments/:at 80710 -> 80809, /items/:id/attachments/:at+note 85760 -> 85858, /items/:id/assignments 74283 -> 74356.
 export const CAPS = {
   // fix-qa-card (Task QA row without Undeclared, sr-only Radio legend, one-line Approvals triggers; no new imports; the rest is chunk-hash churn; foreman approved exact measured raises): src/form/FormPage.tsx 26864 -> 26884, src/item/ItemPage.tsx 22525 -> 22678, src/move/dialogs.tsx 4014 -> 4015, src/threads/ThreadsTab.tsx 12164 -> 12166, src/threads/Composer.tsx 7962 -> 7969, src/reports/ReportsTab.tsx 8308 -> 8310, src/item/stages.tsx 4937 -> 4939, src/item/approvals.tsx 3303 -> 3314, src/item/confirm.tsx 5009 -> 5018, src/project/dialogs.tsx 3512 -> 3525, src/system/SystemPage.tsx 11284 -> 11293.
   // e2e round 8 R8-1 (QaPhase "skipped" and its "Skipped" phase text in text/review.ts, chunk-hash churn; no new imports): form/FormPage.tsx 26855 -> 26864, docs/DocsTab.tsx 9319 -> 9330, reports/ReportsTab.tsx 8300 -> 8308, annotate/AnnotateView.tsx 16770 -> 16776, annotate/NoteEditor.tsx 7638 -> 7644, item/changes.tsx 3637 -> 3645, needs/NeedsPage.tsx 6306 -> 6307, project/ProjectPage.tsx 15552 -> 15558, project/CharterEditor.tsx 7331 -> 7334, assign/AssignTab.tsx 13433 -> 13441; routes /items/:id/threads 73185 -> 73186, /items/:id+stage 72338 -> 72339, /items/:id/docs 70992 -> 71004, /items/:id/reports 70269 -> 70278, /items/:id/attachments/:at 77685 -> 77690, /items/:id/attachments/:at+note 82747 -> 82757, /items/new 68579 -> 68598, /items/:id/edit 68579 -> 68598, /needs-you 48030 -> 48041, /project 57276 -> 57292, /system 53004 -> 53011, /items/:id/assignments 70950 -> 70961.

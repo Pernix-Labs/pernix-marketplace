@@ -27,6 +27,7 @@ const card = (page: Page, title: string) =>
 const action = (page: Page, name: string) =>
   page.locator(".px-ihead__actions button", { hasText: new RegExp(`^${name}$`) });
 const banner = (page: Page) => page.locator(".px-item > .px-banner");
+const waits = (page: Page) => page.locator(".px-ihead__waits");
 const said = (page: Page) => page.locator('.px-item > [aria-live="polite"]');
 const toasts = (page: Page) => page.locator(".px-toasts");
 const sent = (fake: Fake, id: string) =>
@@ -232,6 +233,31 @@ test("Drop assignment opens the Move back to Planned confirm", async ({ fake, pa
     .toEqual([expect.objectContaining({ kind: "move", to: "planned" })]);
 });
 
+test("Run failed in QA: no restart, Drop assignment says the cost and sends the move", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  const v: ItemView = {
+    ...ASSIGN.working,
+    status: "qa",
+    moves: ASSIGN.gone.moves,
+    flags: [{ kind: "attention", reason: "dispatch-failed", raisedAt: SYS_NOW }],
+  };
+  await open(page, fake, v, isMobile);
+  await expect(banner(page)).toContainText(
+    "The agent's run failed. Drop the assignment to start again from Planned. The branch and any open pull request stay.",
+  );
+  await expect(action(page, "Request restart")).toHaveCount(0);
+  await action(page, "Drop assignment").click();
+  const d = page.getByRole("dialog", { name: `Move ${v.id} back to Planned?` });
+  await expect(d).toContainText("This drops the current assignment.");
+  await d.getByRole("button", { name: "Move to Planned" }).click();
+  await expect
+    .poll(() => sent(fake, v.id))
+    .toEqual([expect.objectContaining({ kind: "move", to: "planned" })]);
+});
+
 test("You hold this item: card with logins and body, no Start card", async ({
   fake,
   page,
@@ -411,7 +437,7 @@ test.describe("start preconditions", () => {
   });
 });
 
-test("CL10: the Start card caption follows each board read's count/limit (R7.5, F2, F11)", async ({
+test("CL10: the header limit sentence follows each board read's count/limit (R7.5, F2, F11)", async ({
   fake,
   page,
   isMobile,
@@ -423,13 +449,13 @@ test("CL10: the Start card caption follows each board read's count/limit (R7.5, 
   };
   fake.setBoard({ ...board, inProgress: { count: 3, limit: 5 } });
   await open(page, fake, v, isMobile);
-  await expect(card(page, "Start")).toContainText("In-progress item limit reached (3/5).");
+  await expect(waits(page)).toHaveText("In-progress item limit reached (3/5).");
   fake.setBoard({ ...board, inProgress: { count: 4, limit: 6 } });
   push(fake, v, "k-ip");
-  await expect(card(page, "Start")).toContainText("In-progress item limit reached (4/6).");
+  await expect(waits(page)).toHaveText("In-progress item limit reached (4/6).");
 });
 
-test("CL10: a capacity-blocked Start card names the in-progress limit (R7.4)", async ({
+test("CL10: a capacity-blocked item names the in-progress limit once on every tab (R7.4)", async ({
   fake,
   page,
   isMobile,
@@ -441,8 +467,14 @@ test("CL10: a capacity-blocked Start card names the in-progress limit (R7.4)", a
   };
   await open(page, fake, v, isMobile);
   await expect(card(page, "Start")).toContainText(
-    "In-progress item limit reached (3/5). Your request waits until an item leaves In Progress.",
+    "Your request waits until an item leaves In Progress.",
   );
+  for (const path of ["/assignments", "", "/threads", "/reports", "/history"]) {
+    await page.goto(`/items/${v.id}${path}`);
+    if (path === "/assignments") await expect(card(page, "Start")).toBeVisible();
+    await expect(page.getByText("In-progress item limit reached")).toHaveCount(1);
+    await expect(waits(page)).toHaveText("In-progress item limit reached (3/5).");
+  }
 });
 
 test("Agent blocked on you: the Waiting on you flag shows its age (R4.3)", async ({

@@ -1,11 +1,18 @@
-import type { DagView, FlagReason, InProgressView } from "../api";
+import type { DagView, FlagReason, InProgressView, Status } from "../api";
 import { docLabel, stageLabel, untilLabel } from "./labels";
 import { assertNever } from "./never";
 
+/** The stages where the daemon accepts a restart (`check_target` in pernix-rules restart.rs). */
+export const canRestart = (s?: Status) => s === "specifying" || s === "in-progress";
+
+const DROP =
+  "Drop the assignment to start again from Planned. The branch and any open pull request stay.";
+
 export function flagReasonText(
   r: FlagReason,
-  ctx: { dag?: DagView; inProgress?: InProgressView } = {},
+  ctx: { dag?: DagView; inProgress?: InProgressView; status?: Status } = {},
 ): string {
+  const next = (restart: string) => (canRestart(ctx.status) ? restart : DROP);
   if (typeof r === "object") {
     if ("dependency" in r) {
       const d = r.dependency;
@@ -36,13 +43,13 @@ export function flagReasonText(
     case "qa-env":
       return "The QA environment is not ready. The foreman has to fix it.";
     case "dispatch-failed":
-      return "The agent's run failed. It needs a restart.";
+      return `The agent's run failed. ${next("It needs a restart.")}`;
     case "dispatch-lost":
-      return "The agent's run was lost. It needs a restart.";
+      return `The agent's run was lost. ${next("It needs a restart.")}`;
     case "terminal-gone":
       return "The terminal is gone.";
     case "no-heartbeat":
-      return "The agent has shown no activity since it started. It may need a restart.";
+      return `The agent has shown no activity since it started. ${next("It may need a restart.")}`;
     case "paused":
       return "The agent is paused. Ask the foreman to resume it.";
     case "seal-mismatch":
