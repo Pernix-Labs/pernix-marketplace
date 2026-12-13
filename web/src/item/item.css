@@ -52,6 +52,11 @@
   gap: var(--space-2);
 }
 
+.px-item > .px-banner .px-banner__action {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .px-panel__head {
   display: flex;
   align-items: baseline;

@@ -5,7 +5,6 @@ import { locksOf } from "../form/locks";
 import { Kv, Panel } from "../item/kv";
 import type { PartProps } from "../item/panels";
 import { useLive } from "../live";
-import { flagReasonText } from "../text/flags";
 import { hhmm, useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
 import { EmptyState } from "../ui/EmptyState";
@@ -36,7 +35,7 @@ const savedOf = (v: ItemView): Saved => ({
 });
 
 function StartCard({ view: v, set, fresh }: PartProps) {
-  const { writable, system, board } = useLive();
+  const { writable, system } = useLive();
   const mobile = useMobile();
   const [busy, setBusy] = useState(false);
   const saved = savedOf(v);
@@ -53,7 +52,6 @@ function StartCard({ view: v, set, fresh }: PartProps) {
     setBusy(false);
   };
   const capacity = v.flags.some((f) => f.kind === "blocked" && f.reason === "capacity");
-  const inProgress = board?.inProgress ?? system?.inProgress;
   return (
     <Panel title="Start">
       <div class="px-assign__pickers">
@@ -70,10 +68,7 @@ function StartCard({ view: v, set, fresh }: PartProps) {
         {v.type === "spec" ? "Specifying" : "In Progress"} once the worker is running.
       </p>
       {capacity && (
-        <p class="px-assign__caption">
-          {flagReasonText("capacity", { inProgress })} Your request waits until an item leaves In
-          Progress.
-        </p>
+        <p class="px-assign__caption">Your request waits until an item leaves In Progress.</p>
       )}
     </Panel>
   );

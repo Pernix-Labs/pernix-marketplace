@@ -292,6 +292,7 @@ test.describe("Override", () => {
     fake.setItem({
       ...v,
       flags: [flag.roundCap("qa")],
+      review: { ...v.review, heldSince: null },
       qa: { ...v.qa, rejections: 2, heldSince: T0 },
     });
     fake.emit({ ...event(CAP, "review"), id: { item: CAP, key: "cap-qa", group: 0 } });

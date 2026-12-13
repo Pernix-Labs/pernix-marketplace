@@ -39,13 +39,13 @@ const reasons = variants<FlagReason>()(
 true satisfies Covers<FlagReason, typeof reasons>;
 
 test("every reason maps to non-empty text", () => {
-  for (const r of reasons) expect(flagReasonText(r)).not.toBe("");
+  for (const r of reasons) expect(flagReasonText(r, { status: "in-progress" })).not.toBe("");
 });
 
 test("design strings", () => {
   expect(flagReasonText("seal-mismatch")).toBe("This item's files no longer match its seal.");
-  expect(flagReasonText("proposal")).toBe("Planned once you say go.");
-  expect(flagReasonText(reasons[0])).toBe("Waits until it_e2d94a0c6b is implemented.");
+  expect(flagReasonText("proposal")).toBe("This Draft waits for your go.");
+  expect(flagReasonText(reasons[0])).toBe("In Progress waits until it_e2d94a0c6b is Done.");
 });
 
 test("capacity names the in-progress limit, with count/limit when known (D5)", () => {

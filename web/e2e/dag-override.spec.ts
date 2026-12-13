@@ -40,13 +40,11 @@ test("dag-cap banner offers Override to H while writable; body says you or the f
 }) => {
   await open(page, fake, dagCapped.id);
   await expect(banner(page)).toContainText("DAG task 2 hit its rework cap.");
-  await expect(banner(page)).toContainText(
-    "You or the foreman decide whether it gets another round.",
-  );
+  await expect(banner(page)).toContainText("You or the foreman can override the limit.");
   await expect(override(page)).toHaveCount(1);
   fake.setItem({ ...dagCapped, writable: false });
   await page.reload();
-  await expect(banner(page)).toContainText("You or the foreman decide");
+  await expect(banner(page)).toContainText("cap.The foreman can override the limit.");
   await expect(override(page)).toHaveCount(0);
 });
 

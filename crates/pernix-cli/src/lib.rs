@@ -21,6 +21,8 @@ pub mod spawn;
 pub mod spec;
 pub mod start;
 mod svc;
+#[cfg(test)]
+mod testutil;
 pub mod watch;
 pub mod worker;
 

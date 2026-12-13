@@ -41,8 +41,10 @@ impl Scratch {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!("pernix-gh-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("home")).expect("scratch home");
-        Self(root)
+        // The guard owns `root` before the step below, which can panic.
+        let s = Self(root);
+        std::fs::create_dir_all(s.0.join("home")).expect("scratch home");
+        s
     }
 
     fn file(&self, name: &str, text: &str) {

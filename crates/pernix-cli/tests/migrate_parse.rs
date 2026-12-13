@@ -42,10 +42,12 @@ fn scratch(name: &str) -> Scratch {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("migrate-parse-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
-    copy(&fixtures(), &root);
+    // The guard owns `root` before the steps below, which can panic.
+    let s = Scratch(root);
+    copy(&fixtures(), &s.0);
     // Git keeps no empty dirs: the fixture's empty spec dir is made here.
-    fs::create_dir_all(root.join("alpha/docs/specs/2026-01-10-empty")).unwrap();
-    Scratch(root)
+    fs::create_dir_all(s.0.join("alpha/docs/specs/2026-01-10-empty")).unwrap();
+    s
 }
 
 impl Scratch {

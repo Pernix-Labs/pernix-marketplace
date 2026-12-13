@@ -1,12 +1,12 @@
 import { useState } from "preact/hooks";
-import type { AttachmentView, EventView, ItemView, Op, Stage } from "../api";
+import type { AttachmentView, EventView, FlagReason, ItemView, Op, Stage } from "../api";
 import { isGone, offReason, openAssignment, sendApplied } from "../assign/model";
 import { prefetchForm } from "../form/lazy";
 import { useBoard, useLive } from "../live";
 import { announcement } from "../move/flow";
-import { CAP_BODY, capTitle, openReport, reportOf } from "../reports/cap";
+import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
-import { flagReasonText } from "../text/flags";
+import { CLOSING, closing, deciders, flagReasonText, limitsOf, OVER } from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
 import { hhmm } from "../time";
 import { Banner, type BannerTone } from "../ui/Banner";
@@ -19,10 +19,7 @@ import { sealView } from "./seal";
 
 export type Tone = BannerTone;
 type LinkAction = { label: string; href: string; external?: boolean };
-export type NoticeAction =
-  | LinkAction
-  | { label: string; changes: true }
-  | { label: string; cancel: true };
+export type NoticeAction = LinkAction | { label: string; changes: true };
 export type NoticeData = { tone: Tone; title: string; body: string; action?: NoticeAction };
 
 function lastStatusTo(v: ItemView, to: string) {
@@ -41,7 +38,7 @@ function capNotice(v: ItemView, s: Stage): NoticeData {
   return {
     tone: "warning",
     title: capTitle(s === "qa" ? v.qa.rejections : v.review.rejections, s),
-    body: CAP_BODY,
+    body: limitsOf(v).round ? `${deciders(v)} can override it with a reason.` : OVER,
     action: last && {
       label: openReport(last.name),
       href: `/items/${v.id}/reports?report=${encodeURIComponent(last.id)}`,
@@ -49,19 +46,28 @@ function capNotice(v: ItemView, s: Stage): NoticeData {
   };
 }
 
-function goneNotice(v: ItemView): NoticeData | null {
-  if (!isGone(v)) return null;
+function goneNotice(v: ItemView): NoticeData {
   const open = openAssignment(v);
   const l = open?.liveness;
   const flag = v.flags.find((f) => f.kind === "attention" && f.reason === "terminal-gone");
   const at = l ? (l.heartbeat ?? l.since) : (flag?.raisedAt ?? v.statusSince);
   const agent = typeof open?.actor === "object" ? open.actor.agent.agent : (v.agent ?? "The agent");
+  const stays = v.type === "spike" ? "" : " The branch and its pushed commits stay.";
   return {
     tone: "error",
     title: `${agent}'s terminal is gone`,
-    body: `No heartbeat since ${hhmm(at)}. The branch and its pushed commits stay.`,
+    body: `No heartbeat since ${hhmm(at)}.${closing(v) ? ` ${CLOSING}` : stays}`,
     action: { label: "Open History", href: `/items/${v.id}/history` },
   };
+}
+
+/** The one reason the notice explains; the header says the others. */
+export function noticed(v: ItemView): FlagReason | null {
+  if (sealView(v)) return "seal-mismatch";
+  if (isGone(v)) return "terminal-gone";
+  const flag =
+    v.flags.find((f) => f.kind === "attention") ?? v.flags.find((f) => f.kind === "paused");
+  return flag?.reason ?? limitsOf(v).reasons[0] ?? (v.startRequest ? "start-requested" : null);
 }
 
 export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | null {
@@ -73,37 +79,36 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
       body: seal.body,
       action: seal.showChanges ? { label: seal.showChanges, changes: true } : undefined,
     };
-  const gone = goneNotice(v);
-  if (gone) return gone;
-  const attention = v.flags.find((f) => f.kind === "attention");
-  if (attention)
-    return { tone: "error", title: "Needs attention", body: flagReasonText(attention.reason) };
-  const paused = v.flags.find((f) => f.kind === "paused");
-  if (paused) {
+  const r = noticed(v);
+  if (r === "terminal-gone") return goneNotice(v);
+  if (r === "paused") {
     const sha = openAssignment(v)?.pause?.sha;
-    const body = sha
-      ? `Last pushed ${sha.slice(0, 7)}. Resume from the foreman.`
-      : flagReasonText(paused.reason);
+    const body =
+      sha && v.writable && !closing(v)
+        ? `Last pushed ${sha.slice(0, 7)}. Resume from the foreman.`
+        : flagReasonText(r, v);
     return { tone: "warning", title: "Paused", body };
   }
-  for (const { reason: r } of v.flags)
-    if (typeof r === "object" && "round-cap" in r) return capNotice(v, r["round-cap"]);
-  if (v.flags.some((f) => f.reason === "dag-cap"))
+  if (r && typeof r === "object" && "round-cap" in r) return capNotice(v, r["round-cap"]);
+  if (r === "dag-cap")
     return {
       tone: "warning",
-      title: flagReasonText("dag-cap", { dag: v.dag }),
-      body: "You or the foreman decide whether it gets another round.",
+      title: flagReasonText(r, v),
+      body:
+        v.type === "spec"
+          ? `${deciders(v)} can override the limit${v.status === "in-progress" ? "" : " once the item is In Progress again"}.`
+          : OVER,
     };
   const req = v.startRequest;
-  if (req) {
+  if (r === "start-requested" && req) {
     const am = [v.agent, v.model].filter(Boolean).join(" · ") || "it";
     return {
       tone: "info",
       title: req.restart ? "Restart requested" : "Start requested",
       body: `Waiting for the foreman to start ${am}.`,
-      action: { label: "Cancel request", cancel: true },
     };
   }
+  if (r) return { tone: "error", title: "Needs attention", body: flagReasonText(r, v) };
   const lww = lwwNotice(v);
   if (lww)
     return {
@@ -210,6 +215,27 @@ export function Notice({
     setBusy(false);
   };
   const off = offReason(view, writable, system);
+  const own =
+    a &&
+    ("changes" in a ? (
+      <Button size="sm" onClick={show} onPointerEnter={changes.prefetch} onFocus={changes.prefetch}>
+        {a.label}
+      </Button>
+    ) : (
+      <ActionLink a={a} />
+    ));
+  // The daemon accepts a cancel while a request is pending, whatever reason the notice explains.
+  const withdraw = view.startRequest && (
+    <Button
+      size={mobile ? "touch" : "sm"}
+      aria-busy={busy}
+      disabled={busy || !!off}
+      title={off}
+      onClick={cancel}
+    >
+      Cancel request
+    </Button>
+  );
   return (
     <>
       <Banner
@@ -218,29 +244,12 @@ export function Notice({
         size={size}
         role={n.tone === "error" ? "alert" : "status"}
         action={
-          a &&
-          ("cancel" in a ? (
-            <Button
-              size={mobile ? "touch" : "sm"}
-              aria-busy={busy}
-              disabled={busy || !!off}
-              title={off}
-              onClick={cancel}
-            >
-              {a.label}
-            </Button>
-          ) : "changes" in a ? (
-            <Button
-              size="sm"
-              onClick={show}
-              onPointerEnter={changes.prefetch}
-              onFocus={changes.prefetch}
-            >
-              {a.label}
-            </Button>
-          ) : (
-            <ActionLink a={a} />
-          ))
+          (own || withdraw) && (
+            <>
+              {own}
+              {withdraw}
+            </>
+          )
         }
       >
         {n.body}

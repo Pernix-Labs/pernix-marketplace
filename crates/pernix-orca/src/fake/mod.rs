@@ -37,7 +37,6 @@ impl FakeRuntime {
         let pid = std::process::id();
         let dir = std::env::temp_dir().join(format!("pernix-fake-{pid}-{n}"));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create fake user-data dir");
         #[cfg(unix)]
         let endpoint = dir.join("o.sock");
         #[cfg(windows)]
@@ -48,16 +47,15 @@ impl FakeRuntime {
             token: random_hex() + &random_hex(),
             ..server::Shared::default()
         }));
-        let thread = {
-            let (state, endpoint) = (Arc::clone(&state), endpoint.clone());
-            thread::spawn(move || server::run(&state, &endpoint))
-        };
-        let fake = FakeRuntime {
+        // The guard owns `dir` before the steps below, which can panic.
+        let mut fake = FakeRuntime {
             dir,
-            endpoint,
-            state,
-            thread: Some(thread),
+            endpoint: endpoint.clone(),
+            state: Arc::clone(&state),
+            thread: None,
         };
+        std::fs::create_dir_all(&fake.dir).expect("create fake user-data dir");
+        fake.thread = Some(thread::spawn(move || server::run(&state, &endpoint)));
         fake.write_discovery(&fake.state.lock());
         fake.settle(|s| s.listening, false);
         fake
@@ -222,7 +220,8 @@ mod tests {
     /// A client that connects and never sends cannot hold up the next call.
     #[test]
     fn silent_client_does_not_pin_server() {
-        let dir = crate::discovery::tests::scratch("fk-silent");
+        let scratch = crate::discovery::tests::Scratch::new("fk-silent");
+        let dir = scratch.path().to_path_buf();
         std::fs::write(dir.join("status.get.json"), r#"{"runtimeId":"x"}"#).unwrap();
         let fake = FakeRuntime::start(&dir);
         #[cfg(unix)]

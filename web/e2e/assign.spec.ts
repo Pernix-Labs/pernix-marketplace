@@ -1,6 +1,14 @@
 import type { Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
-import { ASSIGN, board, event, SYS_NOW, startRefusal, systemHealthy } from "./fake/fixtures";
+import {
+  ASSIGN,
+  board,
+  event,
+  prMerged,
+  SYS_NOW,
+  startRefusal,
+  systemHealthy,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -27,6 +35,7 @@ const card = (page: Page, title: string) =>
 const action = (page: Page, name: string) =>
   page.locator(".px-ihead__actions button", { hasText: new RegExp(`^${name}$`) });
 const banner = (page: Page) => page.locator(".px-item > .px-banner");
+const waits = (page: Page) => page.locator(".px-ihead__waits");
 const said = (page: Page) => page.locator('.px-item > [aria-live="polite"]');
 const toasts = (page: Page) => page.locator(".px-toasts");
 const sent = (fake: Fake, id: string) =>
@@ -217,6 +226,36 @@ test("Terminal gone: Error banner, Request restart sends request-start", async (
   await expect(banner(page)).toContainText("claude's terminal is gone");
 });
 
+test("Run failed: after Request restart, Cancel request is on every tab and sends the cancel", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  const v: ItemView = {
+    ...ASSIGN.working,
+    flags: [{ kind: "attention", reason: "dispatch-failed", raisedAt: SYS_NOW }],
+  };
+  await open(page, fake, v, isMobile);
+  const cancel = page.getByRole("button", { name: "Cancel request" });
+  await expect(action(page, "Request restart")).toBeEnabled();
+  await expect(cancel).toHaveCount(0);
+  await action(page, "Request restart").click();
+  await expect(cancel).toHaveCount(1);
+  for (const path of ["", "/threads", "/reports", "/history", "/assignments"]) {
+    await page.goto(`/items/${v.id}${path}`);
+    await expect(banner(page)).toContainText("The agent's run failed. It needs a restart.");
+    await expect(cancel).toHaveCount(1);
+  }
+  await cancel.click();
+  await expect
+    .poll(() => sent(fake, v.id))
+    .toEqual([{ kind: "request-start" }, { kind: "cancel-start-request", reason: null }]);
+  await expect(said(page)).toHaveText("Start request cancelled.");
+  await expect(cancel).toHaveCount(0);
+  await expect(banner(page)).toContainText("The agent's run failed.");
+  await expect(action(page, "Request restart")).toBeEnabled();
+});
+
 test("Drop assignment opens the Move back to Planned confirm", async ({ fake, page, isMobile }) => {
   await open(page, fake, ASSIGN.gone, isMobile);
   await action(page, "Drop assignment").click();
@@ -230,6 +269,79 @@ test("Drop assignment opens the Move back to Planned confirm", async ({ fake, pa
   await expect
     .poll(() => sent(fake, ASSIGN.gone.id))
     .toEqual([expect.objectContaining({ kind: "move", to: "planned" })]);
+});
+
+test("Run failed in QA: no restart, Drop assignment says the cost and sends the move", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  const v: ItemView = {
+    ...ASSIGN.working,
+    status: "qa",
+    moves: ASSIGN.gone.moves,
+    flags: [{ kind: "attention", reason: "dispatch-failed", raisedAt: SYS_NOW }],
+  };
+  await open(page, fake, v, isMobile);
+  await expect(banner(page)).toContainText(
+    "The agent's run failed. Drop the assignment to start again from Planned. The branch and any open pull request stay.",
+  );
+  await expect(action(page, "Request restart")).toHaveCount(0);
+  await action(page, "Drop assignment").click();
+  const d = page.getByRole("dialog", { name: `Move ${v.id} back to Planned?` });
+  await expect(d).toContainText("This drops the current assignment.");
+  await d.getByRole("button", { name: "Move to Planned" }).click();
+  await expect
+    .poll(() => sent(fake, v.id))
+    .toEqual([expect.objectContaining({ kind: "move", to: "planned" })]);
+});
+
+test("Run failed after the merge: no drop on any tab, and who finishes the item", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  const v: ItemView = {
+    ...ASSIGN.working,
+    status: "pr",
+    pr: prMerged.pr,
+    moves: ASSIGN.gone.moves,
+    flags: [{ kind: "attention", reason: "dispatch-failed", raisedAt: SYS_NOW }],
+  };
+  await open(page, fake, v, isMobile);
+  for (const path of ["/assignments", "", "/threads"]) {
+    await page.goto(`/items/${v.id}${path}`);
+    await expect(banner(page)).toContainText(
+      "The agent's run failed. The pull request is merged. The foreman cleans up and moves the item to Done.",
+    );
+    await expect(action(page, "Move to…")).toBeVisible();
+    await expect(action(page, "Drop assignment")).toHaveCount(0);
+    await expect(page.getByText("Drop the assignment")).toHaveCount(0);
+  }
+});
+
+test("Spike report: the sentence on every tab leads to Accept report, which sends accept-spike", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  const v: ItemView = {
+    ...ASSIGN.human,
+    spike: { report: "at_0000000001", accepted: null },
+    flags: [{ kind: "waiting-foreman", reason: "spike-review", raisedAt: SYS_NOW }],
+  };
+  await open(page, fake, v, isMobile);
+  for (const path of ["/history", "/threads"]) {
+    await page.goto(`/items/${v.id}${path}`);
+    await expect(waits(page)).toHaveText(
+      "You or the foreman can accept the Spike report. Accept report is under Details on the Overview tab.",
+    );
+  }
+  await page.getByRole("link", { name: "Overview" }).click();
+  await page.getByRole("button", { name: "Accept report" }).click();
+  await expect
+    .poll(() => sent(fake, v.id))
+    .toEqual([expect.objectContaining({ kind: "accept-spike" })]);
 });
 
 test("You hold this item: card with logins and body, no Start card", async ({
@@ -411,7 +523,7 @@ test.describe("start preconditions", () => {
   });
 });
 
-test("CL10: the Start card caption follows each board read's count/limit (R7.5, F2, F11)", async ({
+test("CL10: the header limit sentence follows each board read's count/limit (R7.5, F2, F11)", async ({
   fake,
   page,
   isMobile,
@@ -423,13 +535,13 @@ test("CL10: the Start card caption follows each board read's count/limit (R7.5, 
   };
   fake.setBoard({ ...board, inProgress: { count: 3, limit: 5 } });
   await open(page, fake, v, isMobile);
-  await expect(card(page, "Start")).toContainText("In-progress item limit reached (3/5).");
+  await expect(waits(page)).toHaveText("In-progress item limit reached (3/5).");
   fake.setBoard({ ...board, inProgress: { count: 4, limit: 6 } });
   push(fake, v, "k-ip");
-  await expect(card(page, "Start")).toContainText("In-progress item limit reached (4/6).");
+  await expect(waits(page)).toHaveText("In-progress item limit reached (4/6).");
 });
 
-test("CL10: a capacity-blocked Start card names the in-progress limit (R7.4)", async ({
+test("CL10: a capacity-blocked item names the in-progress limit once on every tab (R7.4)", async ({
   fake,
   page,
   isMobile,
@@ -441,8 +553,14 @@ test("CL10: a capacity-blocked Start card names the in-progress limit (R7.4)", a
   };
   await open(page, fake, v, isMobile);
   await expect(card(page, "Start")).toContainText(
-    "In-progress item limit reached (3/5). Your request waits until an item leaves In Progress.",
+    "Your request waits until an item leaves In Progress.",
   );
+  for (const path of ["/assignments", "", "/threads", "/reports", "/history"]) {
+    await page.goto(`/items/${v.id}${path}`);
+    if (path === "/assignments") await expect(card(page, "Start")).toBeVisible();
+    await expect(page.getByText("In-progress item limit reached")).toHaveCount(1);
+    await expect(waits(page)).toHaveText("In-progress item limit reached (3/5).");
+  }
 });
 
 test("Agent blocked on you: the Waiting on you flag shows its age (R4.3)", async ({

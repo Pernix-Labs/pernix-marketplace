@@ -806,8 +806,8 @@ mod win {
 
         #[test]
         fn dir_dacl_is_owner_only_and_inherited() {
-            let d = std::env::temp_dir().join(format!("pernix-dacl-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&d);
+            let guard = crate::testutil::Scratch::new("dacl");
+            let d = guard.0.clone();
             super::super::owner_only_dir(&d).unwrap();
             let dir = dacl_of(&d);
             assert_owner_only("dir", &dir);
@@ -820,7 +820,6 @@ mod win {
             crate::auth::CliToken::load_or_create(&super::super::DataDir(d.clone()), &Fixed)
                 .unwrap();
             assert_user_only("file t", &dacl_of(&d.join("cli.token")));
-            let _ = std::fs::remove_dir_all(&d);
         }
 
         #[test]
@@ -852,10 +851,8 @@ mod tests {
     use super::*;
 
     #[cfg(unix)]
-    fn scratch(name: &str) -> DataDir {
-        let d = std::env::temp_dir().join(format!("pnx-l-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        DataDir(d)
+    fn scratch(name: &str) -> crate::testutil::Scratch {
+        crate::testutil::Scratch::new(&format!("l-{name}"))
     }
 
     /// Echoes the connection's facts.
@@ -992,15 +989,13 @@ mod tests {
         };
         assert_eq!(mode(&path), 0o600);
         drop(l);
-        let _ = std::fs::remove_dir_all(&d.0);
     }
 
     #[cfg(unix)]
     #[test]
     fn cli_socket_path_too_long_is_typed() {
-        let d = DataDir(std::env::temp_dir().join("p".repeat(SUN_PATH_MAX)));
+        let d = crate::testutil::Scratch::new(&"p".repeat(SUN_PATH_MAX));
         let e = bind_cli(&d).unwrap_err();
-        let _ = std::fs::remove_dir_all(&d.0);
         assert_eq!(e.kind(), io::ErrorKind::InvalidInput);
         let t = e
             .get_ref()

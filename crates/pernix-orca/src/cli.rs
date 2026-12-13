@@ -326,13 +326,6 @@ mod tests {
         cmd.get_args().map(|a| a.to_str().unwrap()).collect()
     }
 
-    fn scratch(tag: &str) -> PathBuf {
-        let d = env::temp_dir().join(format!("pernix-orca-cli-{tag}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
-    }
-
     #[test]
     fn argv_per_method() {
         let env = CliEnv(vec![(OsString::from("PATH"), OsString::from("/x"))].into());
@@ -417,7 +410,8 @@ mod tests {
 
     #[test]
     fn path_scan() {
-        let d = scratch("scan");
+        let scratch = crate::discovery::tests::Scratch::new("scan");
+        let d = scratch.path().to_path_buf();
         let (a, b) = (d.join("a"), d.join("b"));
         fs::create_dir_all(&a).unwrap();
         fs::create_dir_all(&b).unwrap();

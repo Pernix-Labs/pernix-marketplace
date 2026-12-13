@@ -1003,3 +1003,6 @@ mod tests {
         assert!(line(Event::BreachEnd(Limit::Rss)).starts_with("pernixd: footprint memory back"));
     }
 }
+
+#[cfg(test)]
+mod testutil;

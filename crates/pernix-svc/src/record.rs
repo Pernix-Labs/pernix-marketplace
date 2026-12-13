@@ -74,13 +74,10 @@ pub fn write(data: &Path, rec: &Record) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::Scratch;
 
-    fn scratch(name: &str) -> PathBuf {
-        let d =
-            std::env::temp_dir().join(format!("pernix-svc-record-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn scratch(name: &str) -> Scratch {
+        Scratch::new(&format!("record-{name}"))
     }
 
     fn sample() -> Record {
@@ -126,7 +123,6 @@ mod tests {
         }
         assert_eq!(v["manager"], "launchd");
         assert!(!d.join("service.json.tmp").exists());
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -144,7 +140,6 @@ mod tests {
             read(&d).unwrap().rest["future"],
             serde_json::json!({"x": [1, 2]})
         );
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -158,7 +153,6 @@ mod tests {
         v["schema"] = 0.into();
         std::fs::write(path(&d), serde_json::to_vec(&v).unwrap()).unwrap();
         assert_eq!(read(&d), None);
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[cfg(unix)]
@@ -175,6 +169,5 @@ mod tests {
         write(&d, &sample()).unwrap();
         let mode = std::fs::metadata(path(&d)).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -1,19 +1,26 @@
+/// Scratch HOME removed on drop, also after a panic.
+struct Home(std::path::PathBuf);
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn run(args: &[&str]) -> std::process::Output {
-    let home = std::env::temp_dir().join(format!(
+    let home = Home(std::env::temp_dir().join(format!(
         "pernix-test-{}-{}",
         std::process::id(),
         args.join("_")
-    ));
-    std::fs::create_dir_all(&home).unwrap();
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_pernixd"))
+    )));
+    std::fs::create_dir_all(&home.0).unwrap();
+    std::process::Command::new(env!("CARGO_BIN_EXE_pernixd"))
         .args(args)
         .env_clear() // no CLAUDE_CONFIG_DIR, no ORCA_*, nothing inherited (R5.3)
-        .env("HOME", &home)
-        .env("USERPROFILE", &home) // harmless off Windows
+        .env("HOME", &home.0)
+        .env("USERPROFILE", &home.0) // harmless off Windows
         .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(&home);
-    out
+        .unwrap()
 }
 
 const VERSION_LINE: &str = concat!("pernixd ", env!("CARGO_PKG_VERSION"), "\n");

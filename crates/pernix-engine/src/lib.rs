@@ -82,6 +82,9 @@ pub fn orca_running(state: &OrcaState) -> bool {
 }
 
 #[cfg(test)]
+mod testutil;
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn crate_name() {

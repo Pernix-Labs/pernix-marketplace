@@ -1,3 +1,12 @@
+/// Scratch HOME removed on drop, also after a panic.
+struct Home(std::path::PathBuf);
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn run(args: &[&str]) -> std::process::Output {
     run_env(args, &[])
 }
@@ -5,24 +14,22 @@ fn run(args: &[&str]) -> std::process::Output {
 fn run_env(args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
     // One dir per call: parallel tests may pass the same args (two run `--help`).
     static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let home = std::env::temp_dir().join(format!(
+    let home = Home(std::env::temp_dir().join(format!(
         "pernix-test-{}-{}-{}",
         std::process::id(),
         CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         args.join("_")
             .replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_")
-    ));
-    std::fs::create_dir_all(&home).unwrap();
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_xtask"))
+    )));
+    std::fs::create_dir_all(&home.0).unwrap();
+    std::process::Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(args)
         .env_clear() // no CLAUDE_CONFIG_DIR, no ORCA_*, nothing inherited (R5.3)
-        .env("HOME", &home)
-        .env("USERPROFILE", &home) // harmless off Windows
+        .env("HOME", &home.0)
+        .env("USERPROFILE", &home.0) // harmless off Windows
         .envs(env.iter().copied())
         .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(&home);
-    out
+        .unwrap()
 }
 
 #[test]
