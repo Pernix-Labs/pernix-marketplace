@@ -5,7 +5,7 @@ mod common;
 
 use common::{
     SPEC_TASKS, env_ref, first_creates, fm_env, orca_calls, orca_cfg, pernix, run_pernix,
-    spec_item, start_world, while_held,
+    spec_item, start_world, while_orca_call_held,
 };
 
 #[test]
@@ -17,13 +17,13 @@ fn same_holder_materialize_race_one_writer() {
     let home = d.scratch.root.join("home");
     let args = ["spec", "materialize", id.as_str()];
     let (data, f) = (d.data.clone(), fakes.clone());
-    let (first, second) = while_held(
+    let (first, second) = while_orca_call_held(
         &orca,
         || run_pernix(&data, &home, &f, &args, &env_ref(&env), b""),
         || pernix(&d, &fakes, &args, &env_ref(&env)),
     );
+    assert_eq!(second.status.code(), Some(10), "not refused: {second:?}");
     assert_eq!(first.status.code(), Some(0), "{first:?}");
-    assert_eq!(second.status.code(), Some(10), "{second:?}");
     assert!(
         String::from_utf8_lossy(&second.stderr).contains("busy"),
         "{second:?}"

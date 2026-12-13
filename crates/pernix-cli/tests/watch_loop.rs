@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use common::support::Scratch;
+use common::until;
 use pernix_cli::Env;
 use pernix_cli::watch::{self, WatchOpts};
 use pernix_model::wire::{ActorView, EventDetail, EventId, EventKind, EventView, Health, UiState};
@@ -336,14 +337,6 @@ fn finish(r: Running, secs: u64) -> (u8, String) {
     r.done.join().unwrap()
 }
 
-fn wait_for(what: &str, f: impl Fn() -> bool) {
-    let until = Instant::now() + Duration::from_secs(10);
-    while !f() {
-        assert!(Instant::now() < until, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
 fn idents(ack: &Value) -> Vec<String> {
     ack["events"]
         .as_array()
@@ -630,7 +623,7 @@ fn sigterm_sends_pending_acks_and_exits_143() {
     stub.serve();
     let out = Out::default();
     let r = start(stub.env(), stub.opts(), &out);
-    wait_for("the failed ack", || stub.acks().len() == 1);
+    until("the failed ack", || stub.acks().len() == 1);
     std::thread::sleep(Duration::from_millis(100)); // back in the blocking read
     let rc = unsafe { libc::pthread_kill(r.tid as libc::pthread_t, libc::SIGTERM) };
     assert_eq!(rc, 0);
@@ -658,7 +651,7 @@ fn sigterm_during_healthz_prints_only_stopped_by() {
     stub.serve();
     let out = Out::default();
     let r = start(stub.env(), stub.opts(), &out);
-    wait_for("the healthz request", || !stub.log().is_empty());
+    until("the healthz request", || !stub.log().is_empty());
     std::thread::sleep(Duration::from_millis(100)); // blocked on the answer
     let rc = unsafe { libc::pthread_kill(r.tid as libc::pthread_t, libc::SIGTERM) };
     assert_eq!(rc, 0);
@@ -771,7 +764,7 @@ fn failed_agy_send_retries_twice_then_acks() {
     };
     let out = Out::default();
     let r = start(env, o, &out);
-    wait_for("the ack", || stub.acks().len() == 1);
+    until("the ack", || stub.acks().len() == 1);
     assert_eq!(idents(&stub.acks()[0]), ["k_a"]);
     assert_eq!(calls(&fakes).len(), 3, "first try + 2 retries");
     assert_eq!(out.text(), line("k_a", "a"));
@@ -937,7 +930,7 @@ fn sigterm_during_agy_flush_exits_143_within_3_s() {
     };
     let out = Out::default();
     let r = start(env, o, &out);
-    wait_for("the first agy call", || !calls(&fakes).is_empty());
+    until("the first agy call", || !calls(&fakes).is_empty());
     let t = Instant::now();
     let rc = unsafe { libc::pthread_kill(r.tid as libc::pthread_t, libc::SIGTERM) };
     assert_eq!(rc, 0);

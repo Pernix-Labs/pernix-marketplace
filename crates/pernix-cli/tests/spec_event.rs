@@ -8,7 +8,7 @@ use std::path::Path;
 use common::support::Daemon;
 use common::{
     as_env, create_key, env_ref, fm_env, fm_run, materialized, orca_calls, orca_cfg, pernix,
-    receipt, run_pernix, seq, show, while_held,
+    receipt, run_pernix, seq, show, while_orca_call_held,
 };
 
 /// A 40-hex sha of byte `n`.
@@ -240,13 +240,13 @@ fn one_task_per_round_under_race() {
     let env = fm_env(&d, Some(&orca));
     let home = d.scratch.root.join("home");
     let (data, f) = (d.data.clone(), fakes.clone());
-    let (first, second) = while_held(
+    let (first, second) = while_orca_call_held(
         &orca,
         || run_pernix(&data, &home, &f, &args, &env_ref(&env), b""),
         || pernix(&d, &fakes, &args, &env_ref(&as_env(&d, &orca))),
     );
+    assert_eq!(second.status.code(), Some(10), "not refused: {second:?}");
     assert_eq!(first.status.code(), Some(0), "{first:?}");
-    assert_eq!(second.status.code(), Some(10), "{second:?}");
     assert!(
         String::from_utf8_lossy(&second.stderr).contains("busy"),
         "{second:?}"
@@ -308,13 +308,13 @@ fn same_holder_impl_done_race_one_create() {
     let env = fm_env(&d, Some(&orca));
     let home = d.scratch.root.join("home");
     let (data, f) = (d.data.clone(), fakes.clone());
-    let (first, second) = while_held(
+    let (first, second) = while_orca_call_held(
         &orca,
         || run_pernix(&data, &home, &f, &one, &env_ref(&env), b""),
         || pernix(&d, &fakes, &two, &env_ref(&env)),
     );
+    assert_eq!(second.status.code(), Some(10), "not refused: {second:?}");
     assert_eq!(first.status.code(), Some(0), "{first:?}");
-    assert_eq!(second.status.code(), Some(10), "{second:?}");
     assert!(
         String::from_utf8_lossy(&second.stderr).contains("busy"),
         "{second:?}"

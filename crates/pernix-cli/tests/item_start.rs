@@ -9,9 +9,9 @@ use common::support::Daemon;
 use common::support::world::handle;
 use common::support::{fake_orca, serve_catalog};
 use common::{
-    FM, Hold, WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, orca_rule,
-    orca_starts, pernix, planned, planned_with, prompt_files, receipt_fixture, refuse_catalog,
-    show, start_world, start_world_with, until, while_held, worker_argv, worker_argv_with,
+    FM, WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, orca_rule, orca_starts,
+    pernix, planned, planned_with, prompt_files, race, receipt_fixture, refuse_catalog, show,
+    start_world, start_world_with, while_orca_call_held, worker_argv, worker_argv_with,
 };
 use pernix_cli::start::Started;
 use serde_json::Value;
@@ -460,18 +460,15 @@ fn concurrent_starts_one_worker_start() {
     let argv = worker_argv(&id, "Race", &main, 1);
     orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
     let env = fm_env(&d, Some(&orca));
-    let hold = Hold::new(&orca);
-    let (a, b) = std::thread::scope(|s| {
-        let one = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &id]));
-        let two = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &id]));
-        // The winner waits in `worker-start`, so the first to end is the refused one.
-        until("a refused start", || one.is_finished() || two.is_finished());
-        drop(hold);
-        (one.join().unwrap(), two.join().unwrap())
-    });
+    // The winner waits in `worker-start`, so the first to end is the refused one.
+    let (a, b) = race(
+        &orca,
+        || run(&d, &fakes, &env, &["item", "start", &id]),
+        || run(&d, &fakes, &env, &["item", "start", &id]),
+    );
     let mut codes = [a.0, b.0];
     codes.sort_unstable();
-    assert_eq!(codes, [0, 10], "{a:?} {b:?}");
+    assert_eq!(codes, [0, 10], "no refusal: {a:?} {b:?}");
     let loser = if a.0 == 10 { &a } else { &b };
     assert!(
         loser
@@ -983,18 +980,15 @@ fn concurrent_starts_respect_limit() {
     );
     std::fs::write(orca.parent().unwrap().join("fake-orca.cfg"), cfg).unwrap();
     let env = fm_env(&d, Some(&orca));
-    let hold = Hold::new(&orca);
-    let (x, y) = std::thread::scope(|s| {
-        let one = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &a]));
-        let two = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &b]));
-        // The winner waits in `worker-start`, so the first to end is the refused one.
-        until("a refused start", || one.is_finished() || two.is_finished());
-        drop(hold);
-        (one.join().unwrap(), two.join().unwrap())
-    });
+    // The winner waits in `worker-start`, so the first to end is the refused one.
+    let (x, y) = race(
+        &orca,
+        || run(&d, &fakes, &env, &["item", "start", &a]),
+        || run(&d, &fakes, &env, &["item", "start", &b]),
+    );
     let mut codes = [x.0, y.0];
     codes.sort_unstable();
-    assert_eq!(codes, [0, 22], "{x:?} {y:?}");
+    assert_eq!(codes, [0, 22], "no refusal: {x:?} {y:?}");
     let loser = if x.0 == 22 { &x } else { &y };
     assert!(
         loser.2.contains("In-progress item limit reached (1/1)"),
@@ -1022,7 +1016,7 @@ fn record_phase_capacity_full_exits_21_with_force_hint() {
     );
     std::fs::write(orca.parent().unwrap().join("fake-orca.cfg"), cfg).unwrap();
     // The check passed once `worker-start` runs: its lease counts, then the limit drops.
-    let ((code, out, err), ()) = while_held(
+    let ((code, out, err), ()) = while_orca_call_held(
         &orca,
         || run(&d, &fakes, &env, &["item", "start", &id]),
         || {

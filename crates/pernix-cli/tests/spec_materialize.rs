@@ -10,7 +10,8 @@ use common::support::Daemon;
 use common::{
     LIST_KEY, SPEC_TASKS, as_env, block_key, create_key, dag_fixture, env_ref, first_creates,
     fm_env, fm_run, lww_lose, materialized, orca_calls, orca_cfg, orca_spec, pernix, receipt, rule,
-    run_pernix, seq, show, spec_doc, spec_files, spec_item, start_world, task_list, while_held,
+    run_pernix, seq, show, spec_doc, spec_files, spec_item, start_world, task_list,
+    while_orca_call_held,
 };
 
 const T1: &str = "task_000000000101";
@@ -117,7 +118,7 @@ fn concurrent_materialize_one_writer() {
         ["spec", "materialize", id.as_str()],
     );
     // The second is the assignee, another terminal: the foreman's run holds the lease.
-    let (first, o) = while_held(
+    let (first, o) = while_orca_call_held(
         &orca,
         || run_pernix(&data, &home, &f, &args, &env_ref(&env), b""),
         || pernix(&d, &fakes, &args, &env_ref(&as_env(&d, &orca))),
@@ -126,7 +127,7 @@ fn concurrent_materialize_one_writer() {
         String::from_utf8_lossy(&o.stdout),
         String::from_utf8_lossy(&o.stderr),
     );
-    assert_eq!(o.status.code(), Some(10), "{out}{err}");
+    assert_eq!(o.status.code(), Some(10), "not refused: {out}{err}");
     assert!(out.is_empty(), "{out}");
     assert!(
         err.starts_with(&format!(
@@ -375,7 +376,7 @@ fn created_not_recorded_exit() {
     let home = d.scratch.root.join("home");
     let (data, f) = (d.data.clone(), fakes.clone());
     let args = ["spec", "materialize", id.as_str()];
-    let (o, ()) = while_held(
+    let (o, ()) = while_orca_call_held(
         &orca,
         || run_pernix(&data, &home, &f, &args, &env_ref(&env), b""),
         || {
