@@ -54,10 +54,16 @@ fn token(login: &str) -> String {
 
 /// Daemon over one unbound clone `r1` (`needs-login`); fakes dir with `gh` and `git`.
 fn unbound(tag: &str) -> (Daemon, PathBuf, PathBuf) {
+    unbound_with(tag, |_, _| {})
+}
+
+/// [`unbound`] with `prep` on the clone before the daemon starts.
+fn unbound_with(tag: &str, prep: impl FnOnce(&Daemon, &Path)) -> (Daemon, PathBuf, PathBuf) {
     let mut d = Daemon::new(tag);
     d.procs = Some(outside_peer());
     let bare = d.scratch.bare("remote.git");
     let main = d.scratch.clone(&bare, "main");
+    prep(&d, &main);
     orca_world(
         &d,
         &["a1"],
@@ -584,4 +590,110 @@ fn closed_repo_names_why_and_the_next_step() {
             "unavailable: repo {REPO}: needs a login: run `pernix repo login {REPO} --login <login>`\n"
         )
     );
+}
+
+/// it_dd45ee26dc: `migrate` on a repo that needs a login names why and the next step; exit 18.
+#[test]
+fn migrate_on_a_closed_repo_names_why_and_the_next_step() {
+    // `migrate` reads `docs/specs` before it asks the daemon; git keeps no empty dir, so `prep` makes it.
+    let (d, fakes, main) = unbound_with("cli-closed-migrate", |_, main| {
+        std::fs::create_dir_all(main.join("docs/specs")).unwrap();
+    });
+    let p = main.display().to_string();
+    let o = pernix(&d, &fakes, &["migrate", &p, "--dry-run"], &[]);
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        format!(
+            "unavailable: repo {p}: needs a login: run `pernix repo login {REPO} --login <login>`\n"
+        )
+    );
+    assert_eq!(o.status.code(), Some(18));
+}
+
+/// it_dd45ee26dc: a repo that cannot be read names the store error and what to do; exit 18.
+/// A `pernix` branch without `pernix.toml` at its root is refused at open (`ForeignBranch`).
+#[test]
+fn unreadable_repo_names_why_and_the_next_step() {
+    let (d, fakes, main) = unbound_with("cli-unreadable", |d, main| {
+        d.scratch
+            .ok(main, &["config", "--local", "pernix.user", "alice"]);
+        d.scratch.ok(main, &["branch", "pernix"]);
+        std::fs::create_dir_all(main.join("docs/specs")).unwrap();
+    });
+    let why = "cannot be read: branch pernix has no pernix.toml at its root — rename that branch and retry";
+    let o = pernix(&d, &fakes, &["repo", "push", REPO, "off"], &[]);
+    assert_eq!(o.status.code(), Some(18));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        format!("unavailable: repo {REPO}: {why}\n")
+    );
+    let p = main.display().to_string();
+    let o = pernix(&d, &fakes, &["migrate", &p, "--dry-run"], &[]);
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        format!("unavailable: repo {p}: {why}\n")
+    );
+    assert_eq!(o.status.code(), Some(18));
+}
+
+/// The data worktree of the clone at `main`: the checkout of branch `pernix`.
+fn data_worktree(d: &Daemon, main: &Path) -> PathBuf {
+    let list = d.scratch.ok(main, &["worktree", "list", "--porcelain"]);
+    let mut path = None;
+    for line in list.lines() {
+        if let Some(p) = line.strip_prefix("worktree ") {
+            path = Some(PathBuf::from(p));
+        } else if line == "branch refs/heads/pernix" {
+            return path.expect("worktree line before branch");
+        }
+    }
+    panic!("no data worktree in {list}");
+}
+
+/// it_dd45ee26dc: a repo whose data is written by a newer pernix (schema 2) is named as such:
+/// `migrate` refuses it with the upgrade, exit 11 as before.
+#[test]
+fn newer_schema_repo_names_the_upgrade() {
+    let (mut d, fakes, main) = unbound_with("cli-newer-schema", |d, main| {
+        d.scratch
+            .ok(main, &["config", "--local", "pernix.user", "alice"]);
+        common::copy_tree(
+            &common::migrate_fixtures().join("alpha/docs"),
+            &main.join("docs"),
+            &d.scratch.root,
+        );
+    });
+    // The first fetch makes the data branch: wait for it with a write, then commit a schema 2
+    // marker while the daemon is down.
+    common::expect_fetched(
+        &d,
+        &fakes,
+        &[
+            "item",
+            "create",
+            "--type",
+            "task",
+            "--title",
+            "Before",
+            "--project",
+            "proj",
+            "--repo",
+            REPO,
+        ],
+    );
+    d.stop();
+    let data = data_worktree(&d, &main);
+    std::fs::write(data.join("pernix.toml"), "schema = 2\n").unwrap();
+    d.scratch.ok(&data, &["commit", "-am", "schema 2"]);
+    d.start();
+    common::wait_repo(&d, &fakes, REPO);
+    let p = main.display().to_string();
+    let o = pernix(&d, &fakes, &["migrate", &p, "--dry-run"], &[]);
+    assert!(
+        String::from_utf8_lossy(&o.stderr).ends_with(
+            "store: pernix.toml schema 2 is newer than supported 1 — upgrade pernix, reads continue\n"
+        ),
+        "{o:?}"
+    );
+    assert_eq!(o.status.code(), Some(11));
 }

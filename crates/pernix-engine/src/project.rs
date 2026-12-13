@@ -336,14 +336,15 @@ impl Core {
         }
         let m = self.members(key);
         if m.is_empty() {
+            // A repo still opening wins over closed ones: its retry is the answer that helps.
+            let mut closed = None;
             for (i, s) in self.repos.iter().enumerate() {
-                if project_of(&self.orca_projects, &s.orca_id) == Some(key.as_str())
-                    && let Some(e) = self.write_refusal(i)
-                {
-                    return Err(e);
+                if project_of(&self.orca_projects, &s.orca_id) == Some(key.as_str()) {
+                    self.pending(i)?;
+                    closed = closed.or_else(|| self.write_refusal(i));
                 }
             }
-            return Err(CoreError::Unavailable("project repo"));
+            return Err(closed.unwrap_or(CoreError::Unavailable("project repo")));
         }
         Ok(m)
     }

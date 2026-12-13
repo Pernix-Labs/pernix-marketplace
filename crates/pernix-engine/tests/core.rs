@@ -1483,6 +1483,50 @@ fn pending_slot_refuses_project_writes_as_pending() {
     }
 }
 
+/// it_dd45ee26dc: a closed repo listed before a still-opening one of the same project does not
+/// hide it; the write is refused as pending, so the caller retries.
+#[test]
+fn pending_repo_wins_over_a_closed_one_of_the_project() {
+    use pernix_model::wire::ProjectCommand;
+    let env = Env::new();
+    let bare = seeded_remote(&env);
+    let closed = Root {
+        orca_id: "closed".into(),
+        name: "".into(),
+        path: env.s.clone(&bare, "closed"),
+        folder: false,
+        remote: None,
+    };
+    let pending = pending_root(&env, &bare, REPO);
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &[closed, pending], 7);
+    assert_eq!(core.slots()[0].state, RepoState::NeedsLogin);
+    let mut snap = pernix_orca::Snapshot::empty();
+    snap.projects.rows = vec![pernix_orca::Project {
+        id: "p1".into(),
+        name: "proj".into(),
+        repo_ids: Box::new(["closed".into(), REPO.into()]),
+    }]
+    .into();
+    core.observe_projects(&Arc::new(snap));
+    let e = core
+        .project_command(
+            &parse_project_key("proj").unwrap(),
+            &ProjectCommand::SaveCharter {
+                base: None,
+                text: "# C".into(),
+                resolves: None,
+            },
+            key("p1"),
+            &Actor::Human,
+            Channel::Ui,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&e, CoreError::Pending(r) if **r == *"repo pernix: first fetch pending"),
+        "{e:?}"
+    );
+}
+
 /// R4.1: a failed first fetch opens the repo as `fetch-failing`.
 #[test]
 fn failed_first_fetch_opens_fetch_failing() {

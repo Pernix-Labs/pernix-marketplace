@@ -192,7 +192,7 @@ fn repo_state(s: &RepoState) -> RepoStateView<'_> {
         }
         RepoState::NeedsLogin => RepoStateView::NeedsLogin,
         RepoState::SkippedNotGit => RepoStateView::SkippedNotGit,
-        RepoState::Unreadable { reason, .. } => RepoStateView::Unreadable { reason },
+        RepoState::Unreadable { reason } => RepoStateView::Unreadable { reason },
     }
 }
 

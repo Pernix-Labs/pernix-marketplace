@@ -130,7 +130,7 @@ pub enum RepoState {
     FetchNeedsCredentials { command: Box<str> },
     NeedsLogin,
     SkippedNotGit,
-    Unreadable { reason: Box<str>, error: StoreError },
+    Unreadable { reason: Box<str> },
 }
 
 /// Last successful network operations of a slot, and the last staging sweep.
@@ -207,7 +207,7 @@ fn refusal(orca_id: &str, opening: bool, state: &RepoState) -> CoreError {
             format!("needs a login: run `pernix repo login {orca_id} --login <login>`")
         }
         RepoState::SkippedNotGit => "is not a git checkout, so pernix does not open it".to_owned(),
-        RepoState::Unreadable { error, .. } => format!("cannot be read: {error}"),
+        RepoState::Unreadable { reason } => format!("cannot be read: {reason}"),
         _ => "is not open".to_owned(),
     };
     CoreError::Closed(format!("repo {orca_id}: {why}").into())
@@ -561,8 +561,7 @@ fn open_state(e: &StoreError) -> RepoState {
         StoreError::UserUnset => RepoState::NeedsLogin,
         StoreError::NotARepo { .. } | StoreError::BareRepo { .. } => RepoState::SkippedNotGit,
         e => RepoState::Unreadable {
-            reason: store_code(e).into(),
-            error: e.clone(),
+            reason: e.to_string().into(),
         },
     }
 }

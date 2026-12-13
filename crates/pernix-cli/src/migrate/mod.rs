@@ -354,12 +354,24 @@ fn target_repo(
         RepoState::NeedsLogin | RepoState::SkippedNotGit | RepoState::Unreadable { .. }
     );
     if row.login.is_none() || closed {
+        // The daemon's words for a closed repo (`Slot::refusal`). A repo still opening keeps its
+        // login, so it passes this check and the daemon answers `first fetch pending`.
+        let why = match row.state {
+            RepoState::NeedsLogin => format!(
+                "needs a login: run `pernix repo login {} --login <login>`",
+                row.repo
+            ),
+            RepoState::SkippedNotGit => {
+                "is not a git checkout, so pernix does not open it".to_owned()
+            }
+            RepoState::Unreadable { reason } => format!("cannot be read: {reason}"),
+            _ => "is not open".to_owned(),
+        };
         let _ = writeln!(
             err,
-            "{}: repo {} is not open in pernixd ({})",
+            "{}: repo {}: {why}",
             out::name(&ErrorKind::Unavailable),
-            shown.display(),
-            out::name(&row.state)
+            shown.display()
         );
         return Err(exit::code(ErrorKind::Unavailable));
     }

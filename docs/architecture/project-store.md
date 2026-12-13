@@ -37,7 +37,7 @@ sequenceDiagram
   E-->>C: {id, held, repos, summary}
 ```
 
-- **Members** of a key: open repos that Orca maps to the key, writable (`Repo::is_writable`), with readable project data. None -> the refusal of the first repo Orca maps to the key that has one: `Pending("repo <id>: first fetch pending")` while it is still opening, `Closed` with the reason and next step when it is closed, not writable or has unreadable project data (it_dd45ee26dc); else `Unavailable("project repo")`.
+- **Members** of a key: open repos that Orca maps to the key, writable (`Repo::is_writable`), with readable project data. None -> `Pending("repo <id>: first fetch pending")` when a repo Orca maps to the key is still opening, whatever closed repos come before it; else the first closed repo's refusal (`Closed`, with the reason and next step) when one is closed, not writable or has unreadable project data (it_dd45ee26dc); else `Unavailable("project repo")`.
 - **Read set**: every event carrying the key in every readable open repo, own logins only. Folded per request from memory.
 - **Partial failure**: success when at least one member holds the event. `summary` says how many in plain words.
 - **Repair** appends each missing event unchanged to each member, checked by id, in one journal append per member. Triggers: before and after every write, after open, after every fetch merge, and on an Orca repo-to-project map change.

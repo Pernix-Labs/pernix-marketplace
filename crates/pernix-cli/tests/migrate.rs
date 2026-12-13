@@ -867,7 +867,11 @@ fn repo_not_open_refused() {
     let gamma = m.d.scratch.root.join("gamma");
     let o = m.run(&[s(&gamma)], &[]);
     code(&o, 18);
-    assert!(errs(&o).contains("is not open in pernixd"), "{}", errs(&o));
+    let why = format!(
+        "repo {}: needs a login: run `pernix repo login rg --login <login>`",
+        s(&gamma)
+    );
+    assert!(errs(&o).contains(&why), "{}", errs(&o));
     assert!(board(&m).is_empty());
 }
 

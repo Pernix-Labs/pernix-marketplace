@@ -453,6 +453,17 @@ mod tests {
     }
 
     #[test]
+    fn closed_repo_says_why_and_the_next_step() {
+        let why = "repo r1: needs a login: run `pernix repo login r1 --login <login>`";
+        let e = ApiError::Core(CoreError::Closed(why.into()));
+        assert_eq!(e.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let v = json(&e);
+        assert_eq!(v["kind"], "unavailable");
+        assert_eq!(v["message"], why);
+        assert_eq!(v["detail"]["unavailable"]["reason"], why);
+    }
+
+    #[test]
     fn store_codes() {
         assert_eq!(store_status("sealed"), StatusCode::CONFLICT);
         assert_eq!(store_status("not-own-item"), StatusCode::CONFLICT);
