@@ -745,8 +745,7 @@ export async function startFake(opts: {
   };
   let onLimit = defaultLimit;
   let cards = 7;
-  const cardsRoute = (method: string, body: unknown): CommandReply => {
-    if (method === "GET") return { status: 200, body: { cardsPerColumn: cards } };
+  const setCards = (body: unknown): CommandReply => {
     const n = (body as { cardsPerColumn?: unknown } | null)?.cardsPerColumn;
     if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 99)
       return {
@@ -1075,8 +1074,7 @@ export async function startFake(opts: {
       return reply(onAutoMergeDefault(method, parsed));
     if (r === "GET /api/settings/auto-approve" || r === "PUT /api/settings/auto-approve")
       return reply(onAutoApproveDefault(method, parsed));
-    if (r === "GET /api/settings/cards-per-column" || r === "PUT /api/settings/cards-per-column")
-      return reply(cardsRoute(method, parsed));
+    if (r === "PUT /api/settings/cards-per-column") return reply(setCards(parsed));
     if (
       /^(GET|POST|DELETE) \/api\/settings\/listen$|^POST \/api\/settings\/listen\/pair$/.test(r)
     ) {

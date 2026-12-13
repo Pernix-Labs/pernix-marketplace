@@ -26,7 +26,6 @@ export const setAutoApproveDefault = (on: boolean, key: string) =>
     key,
     mutate: true,
   });
-export const cardsPerColumn = () => call<CardsPerColumn>("GET", CARDS);
 export const setCardsPerColumn = (n: number, key: string) =>
   call<CardsPerColumn>("PUT", CARDS, {
     json: { cardsPerColumn: n } satisfies CardsPerColumn,

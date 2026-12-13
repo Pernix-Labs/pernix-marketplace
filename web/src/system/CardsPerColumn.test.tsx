@@ -6,9 +6,7 @@ import { TextField } from "../ui/TextField";
 const H = vi.hoisted(() => ({
   slots: [] as unknown[],
   i: 0,
-  effects: [] as (() => void)[],
   layout: [] as (() => void)[],
-  first: true,
 }));
 
 vi.mock("preact/hooks", async (orig) => {
@@ -29,9 +27,6 @@ vi.mock("preact/hooks", async (orig) => {
       const i = H.i++;
       if (!(i in H.slots)) H.slots[i] = { current: v };
       return H.slots[i];
-    },
-    useEffect: (fn: () => void) => {
-      if (H.first) H.effects.push(fn);
     },
     useLayoutEffect: (fn: () => void) => {
       H.layout.push(fn);
@@ -77,15 +72,7 @@ const texts = (n: unknown): string[] => {
 function render(): VNode {
   H.i = 0;
   H.layout = [];
-  const v = CardsPerColumn({ mobile: false }) as VNode;
-  H.first = false;
-  return v;
-}
-async function mount() {
-  render();
-  for (const fn of H.effects.splice(0)) fn();
-  await flush();
-  render();
+  return CardsPerColumn({ mobile: false }) as VNode;
 }
 function find<P>(n: unknown, type: unknown): VNode<P> {
   const walk = (x: unknown): VNode<P> | null => {
@@ -116,17 +103,15 @@ const confirmProps = () => {
 
 beforeEach(() => {
   H.slots = [];
-  H.effects = [];
   H.layout = [];
-  H.first = true;
   SETTINGS.setCardsPerColumn.mockReset();
   TOAST.mockReset();
   setLive(null, "starting");
 });
 
-test("F1 case 1: a value changed elsewhere reaches the card, and the old value can be saved again", async () => {
+test("F1 case 1: a value changed elsewhere reaches the card, and the old value can be saved again", () => {
   setLive({ cardsPerColumn: 7 }, "ready");
-  await mount();
+  render();
   expect(field().props.value).toBe("7");
   setLive({ cardsPerColumn: 9 }, "ready");
   render();
@@ -135,9 +120,9 @@ test("F1 case 1: a value changed elsewhere reaches the card, and the old value c
   expect(find<{ disabled: boolean }>(render(), Button).props.disabled).toBe(false);
 });
 
-test("F1 case 2: a failed read shows the error, and the value and the error clear when the connection is back", async () => {
+test("F1 case 2: a failed board read shows the error, and the board's return brings the value and clears it", () => {
   setLive(null, "no-data");
-  await mount();
+  render();
   expect(texts(render()).join(" ")).toContain("Couldn't read the cards per column.");
   setLive({ cardsPerColumn: 7 }, "ready");
   render();
@@ -148,7 +133,6 @@ test("F1 case 2: a failed read shows the error, and the value and the error clea
 
 test("before the board loads the field is disabled and shows no range error", () => {
   render();
-  for (const fn of H.effects.splice(0)) fn();
   const f = field();
   expect(f.props.disabled).toBe(true);
   expect(f.props.error).toBeUndefined();
@@ -158,9 +142,6 @@ test("before the board loads the field is disabled and shows no range error", ()
 test("a successful save moves focus to the heading", async () => {
   setLive({ cardsPerColumn: 7 }, "ready");
   SETTINGS.setCardsPerColumn.mockResolvedValue(ok({ cardsPerColumn: 9 }));
-  render();
-  for (const fn of H.effects.splice(0)) fn();
-  await flush();
   render();
   typeText("9");
   open();
@@ -181,9 +162,6 @@ test("a daemon refusal shows the range error on the field; a rule shows its text
   SETTINGS.setCardsPerColumn.mockResolvedValueOnce(
     apiFail("bad-request", { "bad-request": { field: "cardsPerColumn" } }),
   );
-  render();
-  for (const fn of H.effects.splice(0)) fn();
-  await flush();
   render();
   typeText("9");
   open();

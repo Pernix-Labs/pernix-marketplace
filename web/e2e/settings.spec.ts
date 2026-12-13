@@ -204,7 +204,7 @@ const cards = (page: Page) => page.getByRole("region", { name: "Cards per column
 const cardsPuts = (fake: Fake) =>
   fake.mutations().filter((m) => m.path === "/api/settings/cards-per-column");
 
-test("cards per column: reads 7, a whole number 1 to 99 sets it through the dialog (cards-per-column C6)", async ({
+test("cards per column: shows 7, a whole number 1 to 99 sets it through the dialog (cards-per-column C6)", async ({
   fake,
   page,
 }) => {
