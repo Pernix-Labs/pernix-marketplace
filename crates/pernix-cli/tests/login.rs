@@ -620,7 +620,9 @@ fn unreadable_repo_names_why_and_the_next_step() {
         d.scratch.ok(main, &["branch", "pernix"]);
         std::fs::create_dir_all(main.join("docs/specs")).unwrap();
     });
-    let why = "cannot be read: branch pernix has no pernix.toml at its root — rename that branch and retry";
+    let why = format!(
+        "cannot be read: branch pernix has no pernix.toml at its root — rename that branch, then run `pernix repo login {REPO} --login <login>`"
+    );
     let o = pernix(&d, &fakes, &["repo", "push", REPO, "off"], &[]);
     assert_eq!(o.status.code(), Some(18));
     assert_eq!(
@@ -634,6 +636,31 @@ fn unreadable_repo_names_why_and_the_next_step() {
         format!("unavailable: repo {p}: {why}\n")
     );
     assert_eq!(o.status.code(), Some(18));
+    // The login is the step that reopens it: it answers with the store error while the branch
+    // is still foreign, and a repo still closed after the rename answers the same way.
+    let o = pernix(
+        &d,
+        &fakes,
+        &["repo", "login", REPO, "--login", "alice"],
+        &[],
+    );
+    assert_eq!(o.status.code(), Some(11));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        "store: branch pernix has no pernix.toml at its root — rename that branch\n"
+    );
+    d.scratch.ok(&main, &["branch", "-m", "pernix", "moved"]);
+    let o = pernix(&d, &fakes, &["repo", "push", REPO, "off"], &[]);
+    assert_eq!(o.status.code(), Some(18));
+    // Following the advice: the login reopens the repo, and the push then works.
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["repo", "login", REPO, "--login", "alice"],
+        0,
+    );
+    common::expect_fetched(&d, &fakes, &["repo", "push", REPO, "off"]);
 }
 
 /// The data worktree of the clone at `main`: the checkout of branch `pernix`.

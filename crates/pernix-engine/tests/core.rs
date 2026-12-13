@@ -1527,6 +1527,58 @@ fn pending_repo_wins_over_a_closed_one_of_the_project() {
     );
 }
 
+/// it_dd45ee26dc: a folder that is not git listed before a repo that needs a login does not hide
+/// the login step.
+#[test]
+fn folder_not_git_does_not_hide_a_closed_repo_with_a_next_step() {
+    use pernix_model::wire::ProjectCommand;
+    let env = Env::new();
+    let bare = seeded_remote(&env);
+    let folder = Root {
+        orca_id: "notes".into(),
+        name: "".into(),
+        path: env.s.root.join("notes"),
+        folder: true,
+        remote: None,
+    };
+    std::fs::create_dir_all(&folder.path).unwrap();
+    let closed = Root {
+        orca_id: "closed".into(),
+        name: "".into(),
+        path: env.s.clone(&bare, "closed"),
+        folder: false,
+        remote: None,
+    };
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &[folder, closed], 7);
+    assert_eq!(core.slots()[0].state, RepoState::SkippedNotGit);
+    assert_eq!(core.slots()[1].state, RepoState::NeedsLogin);
+    let mut snap = pernix_orca::Snapshot::empty();
+    snap.projects.rows = vec![pernix_orca::Project {
+        id: "p1".into(),
+        name: "proj".into(),
+        repo_ids: Box::new(["notes".into(), "closed".into()]),
+    }]
+    .into();
+    core.observe_projects(&Arc::new(snap));
+    let e = core
+        .project_command(
+            &parse_project_key("proj").unwrap(),
+            &ProjectCommand::SaveCharter {
+                base: None,
+                text: "# C".into(),
+                resolves: None,
+            },
+            key("p1"),
+            &Actor::Human,
+            Channel::Ui,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&e, CoreError::Closed(r) if **r == *"repo closed: needs a login: run `pernix repo login closed --login <login>`"),
+        "{e:?}"
+    );
+}
+
 /// R4.1: a failed first fetch opens the repo as `fetch-failing`.
 #[test]
 fn failed_first_fetch_opens_fetch_failing() {

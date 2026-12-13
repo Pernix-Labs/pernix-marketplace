@@ -21,7 +21,7 @@ use pernix_rules::Fnv;
 use pernix_rules::project::{self as rules, Refusal, RulingState};
 use pernix_store::{Repo, StoreError};
 
-use crate::core::{Core, CoreError, Slot};
+use crate::core::{Core, CoreError, RepoState, Slot};
 use crate::events::store_code;
 
 /// `IdCollision` retries with fresh entropy, as for items.
@@ -336,15 +336,21 @@ impl Core {
         }
         let m = self.members(key);
         if m.is_empty() {
-            // A repo still opening wins over closed ones: its retry is the answer that helps.
-            let mut closed = None;
+            // A repo still opening wins over closed ones: its retry is the answer that helps. A
+            // folder that is not git has no next step, so a closed repo that has one wins over it.
+            let mut closed: Option<(bool, CoreError)> = None;
             for (i, s) in self.repos.iter().enumerate() {
                 if project_of(&self.orca_projects, &s.orca_id) == Some(key.as_str()) {
                     self.pending(i)?;
-                    closed = closed.or_else(|| self.write_refusal(i));
+                    if let Some(e) = self.write_refusal(i) {
+                        let no_step = s.state == RepoState::SkippedNotGit;
+                        if closed.as_ref().is_none_or(|(c, _)| *c && !no_step) {
+                            closed = Some((no_step, e));
+                        }
+                    }
                 }
             }
-            return Err(closed.unwrap_or(CoreError::Unavailable("project repo")));
+            return Err(closed.map_or(CoreError::Unavailable("project repo"), |(_, e)| e));
         }
         Ok(m)
     }

@@ -288,15 +288,15 @@ impl fmt::Display for StoreError {
             ),
             Self::PathOccupied { path } => {
                 show(f, path)?;
-                f.write_str(" exists and is not the pernix data worktree — move it away and retry")
+                f.write_str(" exists and is not the pernix data worktree — move it away")
             }
             Self::ForeignBranch => f.write_str(
-                "branch pernix has no pernix.toml at its root — rename that branch and retry",
+                "branch pernix has no pernix.toml at its root — rename that branch",
             ),
             Self::BranchCheckedOutElsewhere { path } => {
                 f.write_str("branch pernix is checked out at ")?;
                 show(f, path)?;
-                f.write_str(" — switch that worktree to another branch and retry")
+                f.write_str(" — switch that worktree to another branch")
             }
             Self::SchemaTooNew { found, supported } => write!(
                 f,

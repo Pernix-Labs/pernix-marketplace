@@ -207,7 +207,9 @@ fn refusal(orca_id: &str, opening: bool, state: &RepoState) -> CoreError {
             format!("needs a login: run `pernix repo login {orca_id} --login <login>`")
         }
         RepoState::SkippedNotGit => "is not a git checkout, so pernix does not open it".to_owned(),
-        RepoState::Unreadable { reason } => format!("cannot be read: {reason}"),
+        RepoState::Unreadable { reason } => format!(
+            "cannot be read: {reason}, then run `pernix repo login {orca_id} --login <login>`"
+        ),
         _ => "is not open".to_owned(),
     };
     CoreError::Closed(format!("repo {orca_id}: {why}").into())
@@ -254,6 +256,8 @@ pub enum CoreError {
     Pending(Box<str>),
     /// Use of a repo closed for another reason; preformatted reason and next step.
     Closed(Box<str>),
+    /// `repo login` left the repo closed: the open error, printed with its text (it_dd45ee26dc).
+    StillClosed(StoreError),
     /// Unknown watch stream id (`not-found`, id `watch`).
     NoWatch,
     /// Unknown `ruling`, `context` or `project` (project-store D7, DV5): `not-found` with this id.
@@ -2570,7 +2574,7 @@ impl Core {
             self.repos[ix].reports.push(e.clone());
         }
         if let Some(e) = err {
-            return Err(CoreError::Store(e.unwrap_or(StoreError::UserUnset)));
+            return Err(CoreError::StillClosed(e.unwrap_or(StoreError::UserUnset)));
         }
         // Pending: no items until the first fold, so no rescan (R5.3).
         if self.repos[ix].opening.is_some() {

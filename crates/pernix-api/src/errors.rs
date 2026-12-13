@@ -114,7 +114,9 @@ impl ApiError {
     pub fn status(&self) -> StatusCode {
         match self {
             ApiError::Core(CoreError::Rule(e)) => rule_status(e),
-            ApiError::Core(CoreError::Store(e)) => store_status(&store_code(e)),
+            ApiError::Core(CoreError::Store(e) | CoreError::StillClosed(e)) => {
+                store_status(&store_code(e))
+            }
             ApiError::Core(CoreError::ChannelNotAllowed(_)) | ApiError::NotVerified(_) => {
                 StatusCode::FORBIDDEN
             }
@@ -167,7 +169,7 @@ impl ApiError {
                     &msg,
                 )
             }
-            ApiError::Core(CoreError::Store(e)) => {
+            ApiError::Core(CoreError::Store(e) | CoreError::StillClosed(e)) => {
                 code = store_code(e);
                 let (item, path) = pernix_engine::store_error_at(e);
                 let view = StoreErrorView {
@@ -176,7 +178,9 @@ impl ApiError {
                     path: path.and_then(std::path::Path::to_str).map(Into::into),
                 };
                 // R4.6: restore refusals carry their text (item-relative paths, next step);
-                // a stale charter save names the current version (project-store D4).
+                // a stale charter save names the current version (project-store D4); a repo that
+                // `repo login` leaves closed names its reason (it_dd45ee26dc).
+                let still_closed = matches!(self, ApiError::Core(CoreError::StillClosed(_)));
                 msg = match code.as_str() {
                     "not-tampered"
                     | "unclean"
@@ -184,6 +188,7 @@ impl ApiError {
                     | "restore-incomplete"
                     | "stale-charter"
                     | "schema-too-new" => e.to_string(),
+                    _ if still_closed => e.to_string(),
                     _ => code.clone(),
                 };
                 (ErrorKind::Store, ErrorDetail::Store(view), &msg)

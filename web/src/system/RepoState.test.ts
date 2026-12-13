@@ -18,6 +18,15 @@ test("Copy report keeps the wire state and the login command", () => {
   expect(t).toContain("\n  Bind a GitHub login: pernix repo login acme/nologin\n");
 });
 
+test("Copy report leaves out an unreadable repo's reason, which can hold a repo path", () => {
+  const reason = "branch pernix is checked out at /Users/me/other — switch that worktree";
+  const unreadable: RepoRow = { ...REPO_STATES[1], state: { unreadable: { reason } } };
+  const t = reportText({ ...systemAll, repos: [unreadable] }, SYS_NOW);
+  expect(t).toContain("Can't read this repo");
+  expect(t).not.toContain("/Users/me/other");
+  expect(t).not.toContain("switch that worktree");
+});
+
 test("loginError is plain words for every kind of failure", () => {
   const api = (detail: object) =>
     loginError({

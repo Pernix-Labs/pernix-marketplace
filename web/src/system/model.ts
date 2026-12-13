@@ -368,7 +368,9 @@ export function reportText(s: SystemStatus, now: number): string {
     const line = [c.name, c.project, `data user ${c.user}`, `push ${c.push}`, `fetch ${c.fetch}`];
     line.push(`${plural(r.items, "item")}`, c.state.word);
     out.push(line.join(" · "));
-    if (c.state.detail && !c.state.command) out.push(`  ${c.state.detail}`);
+    // An unreadable detail is store text and can hold a local repo path: the page only (R11.6).
+    const unreadable = typeof r.state === "object" && "unreadable" in r.state;
+    if (c.state.detail && !c.state.command && !unreadable) out.push(`  ${c.state.detail}`);
     if (c.ci) out.push(`  ${c.ci}`);
   }
   return `${out.join("\n")}\n`;

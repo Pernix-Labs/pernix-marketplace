@@ -364,7 +364,10 @@ fn target_repo(
             RepoState::SkippedNotGit => {
                 "is not a git checkout, so pernix does not open it".to_owned()
             }
-            RepoState::Unreadable { reason } => format!("cannot be read: {reason}"),
+            RepoState::Unreadable { reason } => format!(
+                "cannot be read: {reason}, then run `pernix repo login {} --login <login>`",
+                row.repo
+            ),
             _ => "is not open".to_owned(),
         };
         let _ = writeln!(
