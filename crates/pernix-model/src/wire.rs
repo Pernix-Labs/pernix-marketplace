@@ -159,6 +159,15 @@ pub struct AutoMergeDefault {
     pub changed_by: Option<Channel>,
 }
 
+/// Cards shown per board column before "Show n more": `GET` / `PUT /api/settings/cards-per-column`
+/// (cards-per-column C3). Unset reads 7; the board carries the same value as `cardsPerColumn`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardsPerColumn {
+    pub cards_per_column: u16,
+}
+
 /// UI listener only (D9): the item's own value (`None` = Use default) and the default.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -722,6 +731,14 @@ pub struct Board<'a> {
     )]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub in_progress: Option<InProgressView>,
+    /// Absent from an older daemon: the UI reads 7 (cards-per-column C4).
+    #[serde(
+        rename = "cardsPerColumn",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub cards_per_column: Option<u16>,
 }
 
 /// One board card (R2.5).

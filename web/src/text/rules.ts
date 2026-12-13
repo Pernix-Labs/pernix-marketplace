@@ -156,6 +156,8 @@ export function actionText(a: Action): string {
       return "accept the Spike report";
     case "set-listen-addrs":
       return "change network access";
+    case "set-cards-per-column":
+      return "change cards per column";
     default:
       return assertNever(a, "do that");
   }

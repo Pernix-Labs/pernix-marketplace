@@ -424,6 +424,7 @@ function Loaded({
             byId={byId}
             now={now}
             filtered={k > 0}
+            perColumn={board.cardsPerColumn}
             mobile
             all={expanded.has(status)}
             onMore={() => more(status)}
@@ -445,6 +446,7 @@ function Loaded({
             byId={byId}
             now={now}
             filtered={k > 0}
+            perColumn={board.cardsPerColumn}
             all={expanded.has(s)}
             onMore={() => more(s)}
           />

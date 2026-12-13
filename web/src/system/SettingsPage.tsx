@@ -10,6 +10,7 @@ import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { AutoApproveDefault, AutoMergeDefault } from "./AutoMergeDefault";
+import { CardsPerColumn } from "./CardsPerColumn";
 import { Limit } from "./Limit";
 import { ago } from "./model";
 import { Network } from "./Network";
@@ -69,6 +70,7 @@ export function SettingsPage() {
             </div>
           )
         )}
+        <CardsPerColumn mobile={mobile} />
         <AutoMergeDefault now={now} />
         <AutoApproveDefault now={now} />
         <Network mobile={mobile} tick={got} />

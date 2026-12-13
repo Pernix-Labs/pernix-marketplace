@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import type { Status } from "../src/api";
 import { boardOf, event, LIVENESS, withLiveness } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
@@ -48,14 +48,14 @@ test("Normal: every status column with its count and cards", async ({ fake, page
     const s = latest(b);
     await expect(page.locator(".px-col")).toHaveCount(1);
     await expect(page.getByRole("list", { name: `${LABEL[s]}, ${n(s)} items` })).toBeVisible();
-    await expect(col(page, s).locator(".px-card")).toHaveCount(Math.min(n(s), 4));
+    await expect(col(page, s).locator(".px-card")).toHaveCount(Math.min(n(s), 7));
     return;
   }
   await expect(page.locator(".px-col")).toHaveCount(STATUSES.length);
   for (const s of STATUSES) {
     await expect(col(page, s).locator(".px-col__name")).toHaveText(LABEL[s]);
     await expect(col(page, s).locator(".px-col__count")).toHaveText(String(n(s)));
-    await expect(col(page, s).locator(".px-card")).toHaveCount(Math.min(n(s), 4));
+    await expect(col(page, s).locator(".px-card")).toHaveCount(Math.min(n(s), 7));
   }
   const first = b.entries[0];
   await expect(page.locator(`[data-id="${first.id}"]`)).toHaveAccessibleName(
@@ -65,13 +65,75 @@ test("Normal: every status column with its count and cards", async ({ fake, page
 });
 
 test("Many items: Show n more reveals the rest of the column", async ({ fake, page }) => {
-  fake.setBoard(boardOf(40)); // 5 Draft entries: 4 shown + 1 more
+  fake.setBoard(boardOf(72)); // 8 Draft entries: 7 shown + 1 more
   await ready(page, fake);
   if (isMobile(page)) await showStatus(page, "draft");
   const draft = col(page, "draft");
-  await expect(draft.locator(".px-card")).toHaveCount(4);
+  await expect(draft.locator(".px-card")).toHaveCount(7);
   await draft.getByRole("button", { name: "Show 1 more" }).click();
-  await expect(draft.locator(".px-card")).toHaveCount(5);
+  await expect(draft.locator(".px-card")).toHaveCount(8);
+  await expect(draft.getByRole("button", { name: /^Show \d+ more$/ })).toHaveCount(0);
+});
+for (const n of [6, 7, 8, 30]) {
+  test(`Cards per column: ${n} items in one column show ${Math.min(n, 7)} cards`, async ({
+    fake,
+    page,
+  }) => {
+    fake.setBoard(boardOf(9 * n)); // n per status column
+    await ready(page, fake);
+    if (isMobile(page)) await showStatus(page, "draft");
+    const draft = col(page, "draft");
+    await expect(draft.locator(".px-card")).toHaveCount(Math.min(n, 7));
+    if (n > 7)
+      await expect(draft.getByRole("button", { name: /^Show \d+ more$/ })).toHaveText(
+        `Show ${n - 7} more`,
+      );
+    else await expect(draft.getByRole("button", { name: /^Show \d+ more$/ })).toHaveCount(0);
+  });
+}
+async function setCardsElsewhere(context: BrowserContext, value: string) {
+  const other = await context.newPage();
+  await other.goto("/settings");
+  const card = other.getByRole("region", { name: "Cards per column" });
+  await card.getByRole("textbox", { name: "Cards per column" }).fill(value);
+  await card.getByRole("button", { name: "Set cards per column" }).click();
+  await other.getByRole("dialog").getByRole("button", { name: "Set", exact: true }).click();
+  await expect(other.locator(".px-toasts")).toContainText(`Cards per column set to ${value}.`);
+  await other.close();
+}
+
+test("Cards per column: an open board takes a new value without a reload", async ({
+  context,
+  fake,
+  page,
+}) => {
+  fake.setBoard(boardOf(72)); // 8 per column
+  await ready(page, fake);
+  if (isMobile(page)) await showStatus(page, "draft");
+  const draft = col(page, "draft");
+  await expect(draft.locator(".px-card")).toHaveCount(7);
+  await page.evaluate(() => {
+    (window as unknown as { seen: boolean }).seen = true;
+  });
+  await setCardsElsewhere(context, "6");
+  await expect(draft.locator(".px-card")).toHaveCount(6);
+  await expect(draft.getByRole("button", { name: "Show 2 more" })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { seen?: boolean }).seen)).toBe(true);
+});
+
+test("Cards per column: a column the human expanded stays expanded when the value changes", async ({
+  context,
+  fake,
+  page,
+}) => {
+  fake.setBoard(boardOf(72)); // 8 per column
+  await ready(page, fake);
+  if (isMobile(page)) await showStatus(page, "draft");
+  const draft = col(page, "draft");
+  await draft.getByRole("button", { name: "Show 1 more" }).click();
+  await expect(draft.locator(".px-card")).toHaveCount(8);
+  await setCardsElsewhere(context, "6");
+  await expect(draft.locator(".px-card")).toHaveCount(8);
   await expect(draft.getByRole("button", { name: /^Show \d+ more$/ })).toHaveCount(0);
 });
 
@@ -80,7 +142,7 @@ test("Show more clicked on every column in one task: all stay expanded, and Back
   page,
 }) => {
   test.skip(isMobile(page), "desktop shows every column");
-  fake.setBoard(boardOf(72)); // 8 per column: 4 shown + 4 more
+  fake.setBoard(boardOf(72)); // 8 per column: 7 shown + 1 more
   await ready(page, fake);
   await expect(page.locator(".px-col__more")).toHaveCount(STATUSES.length);
   // Clicks before the next render must not drop each other's expansion.

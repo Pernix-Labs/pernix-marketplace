@@ -77,7 +77,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 47);
+    assert_eq!(ROUTES.len(), 49);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))
@@ -626,4 +626,41 @@ fn project_forms_map_routes() {
     // `--base` is required on `charter edit` (D9).
     let args = ["pernix", "project", "charter", "edit", "--file", "c.md"].map(Into::into);
     assert!(pernix_cli::cli::parse(args).is_err());
+}
+
+/// cards-per-column C6: `settings cards-per-column` reads the cards-per-column route, and
+/// `settings cards-per-column <n>` writes it, one form each.
+#[test]
+fn cards_per_column_forms() {
+    let env = pernix_cli::Env::default();
+    for (route, body) in [
+        (("GET", "/api/settings/cards-per-column"), None),
+        (
+            ("PUT", "/api/settings/cards-per-column"),
+            Some(r#"{"cardsPerColumn":3}"#),
+        ),
+    ] {
+        assert!(
+            ROUTES
+                .iter()
+                .any(|r| r.on == On::Both && (r.method, r.path) == route)
+        );
+        let rows: Vec<_> = FORMS.iter().filter(|f| f.route == Some(route)).collect();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].words, ["settings", "cards-per-column"]);
+        let args = std::iter::once("pernix")
+            .chain(["settings", "cards-per-column"])
+            .chain(body.map(|_| "3"))
+            .map(Into::into);
+        let cli = pernix_cli::cli::parse(args).expect("parses");
+        let plan = pernix_cli::build::plan(&cli.cmd, &cli.global, &env).expect("plans");
+        match (plan.steps.as_slice(), body) {
+            ([pernix_cli::build::Step::Read(r)], None) => assert_eq!((r.method, r.path), route),
+            ([pernix_cli::build::Step::Mutate { route: r, body: b }], Some(want)) => {
+                assert_eq!((r.method, r.path), route);
+                assert_eq!(String::from_utf8_lossy(&b.json), want);
+            }
+            other => panic!("{body:?}: {other:?}"),
+        }
+    }
 }

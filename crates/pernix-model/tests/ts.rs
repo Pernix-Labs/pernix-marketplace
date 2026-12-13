@@ -12,11 +12,11 @@ use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
 use pernix_model::wire::{
     AddListenAddr, AgentMatrixView, Applied, AutoApproveDefault, AutoMergeDefault, Board,
-    BoardEntry, BoardQuery, CmdTag, Error, ErrorDetail, EventView, EventsQuery, FocusTerminal,
-    Health, ItemPath, ItemView, ListenView, LoginBound, LoginRequest, LoginsRequest, MarkRead,
-    Notes, OwnLogins, PairLink, PairRequest, ProjectCommand, ProjectEventView, ProjectView,
-    ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered,
-    RepoRequest, RepoSynced, Restored, Revoked, SealChanges, SearchHits, SessionExchange,
+    BoardEntry, BoardQuery, CardsPerColumn, CmdTag, Error, ErrorDetail, EventView, EventsQuery,
+    FocusTerminal, Health, ItemPath, ItemView, ListenView, LoginBound, LoginRequest, LoginsRequest,
+    MarkRead, Notes, OwnLogins, PairLink, PairRequest, ProjectCommand, ProjectEventView,
+    ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest,
+    Rendered, RepoRequest, RepoSynced, Restored, Revoked, SealChanges, SearchHits, SessionExchange,
     SessionToken, SetAutoApproveDefault, SetAutoMergeDefault, SetLimit, Staged, SystemStatus,
     TasksCheck, WatchAck, WatchHello, WatchLine,
 };
@@ -43,6 +43,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         LoginRequest,
         LoginsRequest,
         SetLimit,
+        CardsPerColumn,
         SetAutoMergeDefault,
         SetAutoApproveDefault,
         FocusTerminal,
@@ -595,7 +596,7 @@ fn generated_types_additive() {
         ),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs";"#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column";"#,
         ),
         (
             "Pre.ts",
@@ -647,7 +648,7 @@ fn refusal_unions_unchanged() {
         ("ErrorKind.ts", "", &[]),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs""#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column""#,
             &[],
         ),
     ] {

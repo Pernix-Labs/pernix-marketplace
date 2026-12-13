@@ -388,6 +388,7 @@ const actions = variants<Action>()(
   "record-spike-report",
   "accept-spike",
   "set-listen-addrs",
+  "set-cards-per-column",
 );
 true satisfies Covers<Action, typeof actions>;
 const textFields = variants<TextField>()(
@@ -461,6 +462,7 @@ test("listen refusals show the daemon's message (listen-addresses DD7)", () => {
   const msg = "This address is already added.";
   expect(ruleText({ listen: { code: "duplicate" } }, {}, msg)).toBe(msg);
   expect(actionText("set-listen-addrs")).toBe("change network access");
+  expect(actionText("set-cards-per-column")).toBe("change cards per column");
   expect(ruleText({ "human-only": { action: "set-listen-addrs" } })).toBe(
     "Only you may change network access.",
   );
