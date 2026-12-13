@@ -188,7 +188,14 @@ function Where({
   );
 }
 
-function Who({ values: v, set, field, mobile, view }: PanelProps & { view: ItemView | null }) {
+function Who({
+  values: v,
+  set,
+  field,
+  mobile,
+  view,
+  aim,
+}: PanelProps & { view: ItemView | null; aim?: boolean }) {
   const size = mobile ? "touch" : "md";
   const id = useId();
   const assignee = view?.assignee;
@@ -204,6 +211,7 @@ function Who({ values: v, set, field, mobile, view }: PanelProps & { view: ItemV
         }}
         size={size}
         onChange={set}
+        aim={aim}
       >
         {assignee && (
           <FieldShell
@@ -230,6 +238,7 @@ export function SidePanels(
     view: ItemView | null;
     baseSkips: Stage[];
     depErrors: Record<string, string>;
+    aim?: boolean;
   },
 ) {
   const { values: v, set, field, mobile, view } = p;
