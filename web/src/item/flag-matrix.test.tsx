@@ -381,12 +381,12 @@ const plain = (s: string) =>
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&amp;/g, "&")
     .trim();
-function page(view: ItemView) {
-  const notice = renderToString(<Notice view={view} mobile={false} />);
+function page(view: ItemView, mobile = false) {
+  const notice = renderToString(<Notice view={view} mobile={mobile} />);
   const header = renderToString(
     <Header
       view={view}
-      mobile={false}
+      mobile={mobile}
       canMove={view.writable}
       system={null}
       now={0}
@@ -443,6 +443,30 @@ describe("flag matrix: every reason in every status and type the rules raise it 
       expect([...got.waits, got.notice].join(" ")).not.toMatch(
         /\b[Yy]ou(r)?\b|Remove or replace|Drop the assignment|Accept report|Ask the foreman/,
       );
+    },
+  );
+
+  // Any status change ends a request (`enter` in pernix-rules transition.rs), so it is pending only here.
+  const PENDING: Status[] = ["planned", "specifying", "in-progress"];
+  test.each(cells.filter((c) => PENDING.includes(c.status)).map((c) => [label(c), c] as const))(
+    "with a pending request: %s: one Cancel request, next to the reason's own action",
+    (_, c) => {
+      const startRequest = { by: "human" as const, at: 0, restart: c.status !== "planned" };
+      const requested: Flag = { kind: "waiting-foreman", reason: "start-requested", raisedAt: 1 };
+      const v = viewOf(c);
+      const flags = c.name === "start-requested" ? v.flags : [...v.flags, requested];
+      const links = (x: ItemView) => page(x).offered.filter((a) => a.startsWith("Open "));
+      for (const mobile of [false, true]) {
+        const got = page({ ...v, startRequest, flags }, mobile);
+        const others = SAYS[c.name](c).acts ?? [];
+        const want = others.filter(
+          (a) => a !== "Start" && a !== "Request restart" && a !== "Cancel request",
+        );
+        expect([...got.acts].sort()).toEqual([...want, "Cancel request"].sort());
+        const other = page({ ...v, startRequest, flags, writable: false }, mobile);
+        expect(other.acts).not.toContain("Cancel request");
+      }
+      expect(links({ ...v, startRequest, flags })).toEqual(links(v));
     },
   );
 

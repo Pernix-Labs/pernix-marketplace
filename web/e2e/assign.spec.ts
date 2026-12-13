@@ -226,6 +226,36 @@ test("Terminal gone: Error banner, Request restart sends request-start", async (
   await expect(banner(page)).toContainText("claude's terminal is gone");
 });
 
+test("Run failed: after Request restart, Cancel request is on every tab and sends the cancel", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  const v: ItemView = {
+    ...ASSIGN.working,
+    flags: [{ kind: "attention", reason: "dispatch-failed", raisedAt: SYS_NOW }],
+  };
+  await open(page, fake, v, isMobile);
+  const cancel = page.getByRole("button", { name: "Cancel request" });
+  await expect(action(page, "Request restart")).toBeEnabled();
+  await expect(cancel).toHaveCount(0);
+  await action(page, "Request restart").click();
+  await expect(cancel).toHaveCount(1);
+  for (const path of ["", "/threads", "/reports", "/history", "/assignments"]) {
+    await page.goto(`/items/${v.id}${path}`);
+    await expect(banner(page)).toContainText("The agent's run failed. It needs a restart.");
+    await expect(cancel).toHaveCount(1);
+  }
+  await cancel.click();
+  await expect
+    .poll(() => sent(fake, v.id))
+    .toEqual([{ kind: "request-start" }, { kind: "cancel-start-request", reason: null }]);
+  await expect(said(page)).toHaveText("Start request cancelled.");
+  await expect(cancel).toHaveCount(0);
+  await expect(banner(page)).toContainText("The agent's run failed.");
+  await expect(action(page, "Request restart")).toBeEnabled();
+});
+
 test("Drop assignment opens the Move back to Planned confirm", async ({ fake, page, isMobile }) => {
   await open(page, fake, ASSIGN.gone, isMobile);
   await action(page, "Drop assignment").click();

@@ -19,10 +19,7 @@ import { sealView } from "./seal";
 
 export type Tone = BannerTone;
 type LinkAction = { label: string; href: string; external?: boolean };
-export type NoticeAction =
-  | LinkAction
-  | { label: string; changes: true }
-  | { label: string; cancel: true };
+export type NoticeAction = LinkAction | { label: string; changes: true };
 export type NoticeData = { tone: Tone; title: string; body: string; action?: NoticeAction };
 
 function lastStatusTo(v: ItemView, to: string) {
@@ -109,7 +106,6 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
       tone: "info",
       title: req.restart ? "Restart requested" : "Start requested",
       body: `Waiting for the foreman to start ${am}.`,
-      action: { label: "Cancel request", cancel: true },
     };
   }
   if (r) return { tone: "error", title: "Needs attention", body: flagReasonText(r, v) };
@@ -219,6 +215,27 @@ export function Notice({
     setBusy(false);
   };
   const off = offReason(view, writable, system);
+  const own =
+    a &&
+    ("changes" in a ? (
+      <Button size="sm" onClick={show} onPointerEnter={changes.prefetch} onFocus={changes.prefetch}>
+        {a.label}
+      </Button>
+    ) : (
+      <ActionLink a={a} />
+    ));
+  // The daemon accepts a cancel while a request is pending, whatever reason the notice explains.
+  const withdraw = view.startRequest && (
+    <Button
+      size={mobile ? "touch" : "sm"}
+      aria-busy={busy}
+      disabled={busy || !!off}
+      title={off}
+      onClick={cancel}
+    >
+      Cancel request
+    </Button>
+  );
   return (
     <>
       <Banner
@@ -227,29 +244,12 @@ export function Notice({
         size={size}
         role={n.tone === "error" ? "alert" : "status"}
         action={
-          a &&
-          ("cancel" in a ? (
-            <Button
-              size={mobile ? "touch" : "sm"}
-              aria-busy={busy}
-              disabled={busy || !!off}
-              title={off}
-              onClick={cancel}
-            >
-              {a.label}
-            </Button>
-          ) : "changes" in a ? (
-            <Button
-              size="sm"
-              onClick={show}
-              onPointerEnter={changes.prefetch}
-              onFocus={changes.prefetch}
-            >
-              {a.label}
-            </Button>
-          ) : (
-            <ActionLink a={a} />
-          ))
+          (own || withdraw) && (
+            <>
+              {own}
+              {withdraw}
+            </>
+          )
         }
       >
         {n.body}

@@ -564,12 +564,11 @@ describe("details", () => {
 describe("start, terminal gone and dag cap notices (DS4)", () => {
   const req = (restart: boolean) => ({ by: "human" as const, at: 0, restart });
   const title = (x: ItemView) => noticeFor(x)?.title ?? null;
-  test("start request: Info, agent · model, Cancel request", () => {
+  test("start request: Info, agent · model", () => {
     expect(noticeFor(ASSIGN.requested)).toEqual({
       tone: "info",
       title: "Start requested",
       body: "Waiting for the foreman to start claude · opus.",
-      action: { label: "Cancel request", cancel: true },
     });
     expect(title({ ...ASSIGN.requested, startRequest: req(true) })).toBe("Restart requested");
   });
