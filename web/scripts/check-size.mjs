@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 43401;
+export const ENTRY_BUDGET = 43445;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -142,25 +142,26 @@ export const ROUTE_BUDGET = 53248;
  * System page Log in action, review round 1 (system/RepoState.tsx keeps the accounts as the dialog opened and clears the sent login; system/poll.ts drops a read that a refresh overtook; no new import, no entry raise; foreman ruling msg_713b369213f7; caps at measured size): src/system/SystemPage.tsx 15077 -> 15182, /system 58461 -> 58564, /settings 58461 -> 58564.
  * System page Log in action, review round 2 (system/poll.ts drops a read only for a login, not for Retry; system/RepoState.tsx forgets a failed login once the repo has a login; no new import, no entry raise; foreman ruling msg_713b369213f7; caps at measured size): src/system/SystemPage.tsx 15182 -> 15201, /system 58564 -> 58581, /settings 58564 -> 58581.
  * System page Log in action, merge of main #150 (both sides' System chunk changes together; no new import, no entry raise, entry 43398 under main's 43401; foreman ruling msg_828ed9bb7459; main's cap to the size measured on the merged build): src/system/SystemPage.tsx 14382 -> 15269, /system 57783 -> 58667, /settings 57783 -> 58667.
+ * PR 152 cards per column, merge of main #150, #151 and #154 (both sides' changes together, plus the dialog text for 1 card; no new import; main's cap to the size measured on the merged build): entry 43401 -> 43445, src/form/FormPage.tsx 27252 -> 27271, src/system/SystemPage.tsx 15269 -> 15686, /board 43731 -> 43776, /items/:id 70354 -> 70372, /items/:id/threads 76328 -> 76344, /items/:id/threads+compose 81173 -> 81188, /items/:id+stage 75288 -> 75303, /items/:id/docs 73942 -> 73958, /items/:id/reports 73233 -> 73250, /items/:id/attachments/:at 80561 -> 80579, /items/:id/attachments/:at+note 85610 -> 85626, /items/new 70653 -> 70716, /items/:id/edit 70653 -> 70716, /needs-you 49796 -> 49833, /projects 59522 -> 59547, /projects/:key 59522 -> 59547, /system 58667 -> 59131, /settings 58667 -> 59131, /items/:id/assignments 74119 -> 74128.
  */
 export const ROUTE_CAPS = {
-  "/board": 43731,
-  "/items/:id": 70354,
-  "/items/new": 70653,
-  "/items/:id/edit": 70653,
-  "/items/:id/threads": 76328,
-  "/items/:id/threads+compose": 81173,
-  "/items/:id+stage": 75288,
-  "/items/:id/docs": 73942,
-  "/items/:id/reports": 73233,
-  "/items/:id/attachments/:at": 80561,
-  "/items/:id/attachments/:at+note": 85610,
-  "/needs-you": 49796,
-  "/projects": 59522,
-  "/projects/:key": 59522,
-  "/system": 58667,
-  "/items/:id/assignments": 74119,
-  "/settings": 58667,
+  "/board": 43776,
+  "/items/:id": 70372,
+  "/items/new": 70716,
+  "/items/:id/edit": 70716,
+  "/items/:id/threads": 76344,
+  "/items/:id/threads+compose": 81188,
+  "/items/:id+stage": 75303,
+  "/items/:id/docs": 73958,
+  "/items/:id/reports": 73250,
+  "/items/:id/attachments/:at": 80579,
+  "/items/:id/attachments/:at+note": 85626,
+  "/needs-you": 49833,
+  "/projects": 59547,
+  "/projects/:key": 59547,
+  "/system": 59131,
+  "/items/:id/assignments": 74128,
+  "/settings": 59131,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
@@ -209,7 +210,7 @@ export const CAPS = {
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   // docs/specs/2026-12-06-p110-web-ui P1 review rework (chunk-hash churn from the entry board.css line, no new imports): item/ItemPage.tsx 20437 -> 20438, attach/AttachmentsCard.tsx 3454 -> 3456, needs/NeedsPage.tsx 6300 -> 6301.
   // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
-  "src/form/FormPage.tsx": 27252,
+  "src/form/FormPage.tsx": 27271,
   "src/item/ItemPage.tsx": 23824,
   "src/move/MoveTo.tsx": 6663,
   "src/move/dialogs.tsx": 4027,
@@ -233,7 +234,7 @@ export const CAPS = {
   "src/project/CharterEditor.tsx": 7395,
   "src/project/dialogs.tsx": 3592,
   "src/project/History.tsx": 901,
-  "src/system/SystemPage.tsx": 15269,
+  "src/system/SystemPage.tsx": 15686,
   "src/assign/AssignTab.tsx": 14128,
 };
 /** @type {Record<string, string[]>} */
