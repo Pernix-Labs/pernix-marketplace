@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { ONE_OFF, SPEC, spec, withProjects } from "./fake/fixtures";
+import { ONE_OFF, oneOff, SPEC, spec, withProjects } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -9,6 +9,8 @@ async function open(page: Page, fake: Fake, path: string) {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto(path);
   await expect(page.locator("main h1").first()).toBeAttached();
+  // A panel that loads later pushes an open popup and its button down the page.
+  await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);
 }
 
 const sideways = (page: Page) =>
@@ -22,6 +24,14 @@ async function expectOnScreen(page: Page, popup: Locator, was = 0) {
   });
   expect(r, "cut off: left, top, right, bottom").toEqual([false, false, false, false]);
   expect(await sideways(page)).toBe(was);
+}
+
+// A popover moves focus after it is painted, on opening and on closing: Escape before that misses it.
+async function closeWithEscape(page: Page, popup: Locator, opener: Locator) {
+  await expect(popup.locator(":focus")).toBeAttached();
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+  await expect(opener).toBeFocused();
 }
 
 const setting = (page: Page, name: string) =>
@@ -48,9 +58,10 @@ test.describe("desktop popups in small windows", () => {
       await page.setViewportSize({ width, height });
       await open(page, fake, `/items/${SPEC}`);
       for (const name of ["Auto Approve", "Auto Merge"]) {
+        const menu = page.getByRole("menu", { name });
         await setting(page, name).click();
-        await expectOnScreen(page, page.getByRole("menu", { name }));
-        await page.keyboard.press("Escape");
+        await expectOnScreen(page, menu);
+        await closeWithEscape(page, menu, setting(page, name));
       }
     });
 
@@ -63,7 +74,7 @@ test.describe("desktop popups in small windows", () => {
       for (let i = 0; i < n; i++) {
         await anchors.nth(i).click();
         await expectOnScreen(page, page.locator(".px-popover"));
-        await page.keyboard.press("Escape");
+        await closeWithEscape(page, page.locator(".px-popover"), anchors.nth(i));
       }
       await page.getByRole("button", { name: "Account menu" }).click();
       await expectOnScreen(page, page.getByRole("menu", { name: "Account menu" }));
@@ -71,19 +82,20 @@ test.describe("desktop popups in small windows", () => {
 
     test(`form selects and dependency popup at ${width}x${height}`, async ({ fake, page }) => {
       await page.setViewportSize({ width, height });
+      fake.setItem({ ...oneOff, agent: "claude", model: "opus" });
       await open(page, fake, `/items/${ONE_OFF}/edit`);
       const add = page.getByRole("button", { name: "Add dependency" });
       await expect(add).toBeVisible();
       const was = await sideways(page);
       await add.click();
       await expectOnScreen(page, page.locator(".px-popover"), was);
-      await page.keyboard.press("Escape");
+      await closeWithEscape(page, page.locator(".px-popover"), add);
       const selects = page.locator("button.px-select:enabled");
       await expect(selects.first()).toBeVisible();
       for (let i = 0; i < (await selects.count()); i++) {
         await selects.nth(i).click();
         await expectOnScreen(page, page.locator(".px-field__box > .px-menu"), was);
-        await page.keyboard.press("Escape");
+        await closeWithEscape(page, page.locator(".px-field__box > .px-menu"), selects.nth(i));
       }
     });
   }
