@@ -91,6 +91,8 @@ fn host_facts() -> Vec<String> {
 #[test]
 fn default_name_is_os_and_seed_hex_in_clone_config_only() {
     let s = Scratch::new();
+    let global = || fs::read_to_string(s.root.join("gitconfig-global")).unwrap();
+    let before = global();
     let main = s.repo("r");
     let (mut repo, reports) = open(&s, &main);
     assert!(!reports.contains(&StoreError::MachineInvalid));
@@ -107,10 +109,7 @@ fn default_name_is_os_and_seed_hex_in_clone_config_only() {
         );
     }
     assert!(config(&main).contains(&format!("machine = {name}")));
-    assert_eq!(
-        fs::read_to_string(s.root.join("gitconfig-global")).unwrap(),
-        ""
-    );
+    assert_eq!(global(), before);
     assert_eq!(
         fs::read_to_string(s.root.join("gitconfig-system")).unwrap(),
         ""
