@@ -1,23 +1,18 @@
-import { useEffect, useState } from "preact/hooks";
 import type { CardsPerColumn as View } from "../api";
-import { cardsPerColumn, setCardsPerColumn } from "../client/settings";
+import { setCardsPerColumn } from "../client/settings";
+import { useLive } from "../live";
 import { NumberSetting } from "./NumberSetting";
 
+// The board carries the value and every resync renews it, so the card follows it.
 export function CardsPerColumn({ mobile }: { mobile: boolean }) {
-  const [saved, setSaved] = useState<number | undefined>(undefined);
-  const [note, setNote] = useState<string | null>(null);
-  useEffect(() => {
-    void cardsPerColumn().then((r) => {
-      if (r.ok) setSaved(r.value.cardsPerColumn);
-      else setNote("Couldn't read the cards per column.");
-    });
-  }, []);
+  const { board, conn } = useLive();
   return NumberSetting<View>({
     id: "px-sys-cards",
     title: "Cards per column",
     label: "Cards per column",
     helper: "1 to 99. Each board column shows this many cards, then Show n more.",
-    current: saved,
+    // Absent from an older daemon: 7 (cards-per-column C4).
+    current: board ? (board.cardsPerColumn ?? 7) : undefined,
     mobile,
     ctx: {},
     setLabel: "Set cards per column",
@@ -29,12 +24,10 @@ export function CardsPerColumn({ mobile }: { mobile: boolean }) {
     }),
     toastText: (v) => `Cards per column set to ${v.cardsPerColumn}.`,
     write: setCardsPerColumn,
-    valueOf: (v) => v.cardsPerColumn,
-    onSaved: (v) => setSaved(v.cardsPerColumn),
     hideReconnect: true,
-    children: note && (
+    children: board === null && conn !== "starting" && (
       <p class="px-sys__hint" role="alert">
-        {note}
+        Couldn't read the cards per column.
       </p>
     ),
   });

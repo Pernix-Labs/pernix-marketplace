@@ -29,8 +29,7 @@ export type NumberSettingProps<T> = {
   confirm: (n: number) => { title: string; body: string; button: string };
   toastText: (v: T) => string;
   write(n: number, key: string): Promise<Result<T>>;
-  valueOf(v: T): number;
-  onSaved(v: T): void;
+  onSaved?(v: T): void;
   children?: ComponentChildren;
   hideReconnect?: boolean;
 };
@@ -44,11 +43,13 @@ export function NumberSetting<T>(p: NumberSettingProps<T>) {
   const [ask, setAsk] = useState<Ask | null>(null);
   const head = useRef<HTMLHeadingElement>(null);
   const focusHead = useRef(false);
+  // Reset the field at render time only when p.current changes: a mount effect ran after paint and wiped early typing.
   const [seen, setSeen] = useState(p.current);
   if (seen !== p.current) {
     setSeen(p.current);
     setText(p.current === undefined ? "" : String(p.current));
   }
+  // R14.3: runs after the dialog's unmount restore; a success leaves the set button disabled.
   useLayoutEffect(() => {
     if (ask || !focusHead.current) return;
     focusHead.current = false;
@@ -77,7 +78,7 @@ export function NumberSetting<T>(p: NumberSettingProps<T>) {
       focusHead.current = true;
       setAsk(null);
       setRefused(false);
-      p.onSaved(r.value);
+      p.onSaved?.(r.value);
       toast("success", p.toastText(r.value));
       return;
     }

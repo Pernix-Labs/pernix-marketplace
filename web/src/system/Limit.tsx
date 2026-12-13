@@ -28,7 +28,6 @@ export function Limit({
     }),
     toastText: (v) => `In-progress item limit set to ${v.limit}.`,
     write: (n, key) => setLimit({ inProgressLimit: n }, key),
-    valueOf: (v) => v.limit,
     onSaved: onSet,
     children: (
       <dl class="px-sys__kvs">

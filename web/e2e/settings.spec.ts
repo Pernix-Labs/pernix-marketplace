@@ -221,3 +221,22 @@ test("cards per column: reads 7, a whole number 1 to 99 sets it through the dial
   await expect(field).toHaveValue("9");
   expect(cardsPuts(fake).map((m) => m.body)).toEqual([{ cardsPerColumn: 9 }]);
 });
+
+test("cards per column: a change made elsewhere reaches the open card without a reload (cards-per-column C4)", async ({
+  fake,
+  page,
+  context,
+}) => {
+  await open(page, fake);
+  const field = cards(page).getByRole("textbox", { name: "Cards per column" });
+  await expect(field).toHaveValue("7");
+  const sys = await context.newPage();
+  await sys.goto("/settings");
+  const elsewhere = cards(sys).getByRole("textbox", { name: "Cards per column" });
+  await elsewhere.fill("9");
+  await cards(sys).getByRole("button", { name: "Set cards per column" }).click();
+  await sys.getByRole("dialog").getByRole("button", { name: "Set", exact: true }).click();
+  await expect(sys.locator(".px-toasts")).toContainText("Cards per column set to 9.");
+  await expect(field).toHaveValue("9");
+  await sys.close();
+});

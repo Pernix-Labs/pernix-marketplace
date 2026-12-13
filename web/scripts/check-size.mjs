@@ -4,7 +4,7 @@ import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-export const ENTRY_BUDGET = 43411;
+export const ENTRY_BUDGET = 43419;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
@@ -137,24 +137,25 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-12-10-listen-addresses #140 review F1/F2 (Network.tsx ignores a stale pair reply, in the System chunk; RequestBar Copy uses ui/copy.ts copyWithTip, chunk-hash churn in shared chunks; no entry raise; caps at measured size): src/item/approvals.tsx 3311 -> 3314, src/item/changes.tsx 3646 -> 3647, /system 57672 -> 57689, /settings 57672 -> 57689.
  * PR #148 Draft go text (the "proposal" reason in text/flags.ts is shorter; gzip and chunk-hash churn, no new import; caps at measured size; foreman ruling msg_58a7f6d7ed25): entry 43381 -> 43385, /board 43712 -> 43714.
  * Cards per column (7 by default, a Settings card; the board reads the stored value): entry 43385 -> 43411, /board 43714 -> 43740, /items/new and /items/:id/edit 70416 -> 70459, /needs-you 49679 -> 49694, /projects and /projects/:key 59432 -> 59441, /system and /settings 57689 -> 58137; system/SystemPage.tsx 14321 -> 14726.
+ * PR 152 review round 1 F1 (the card follows the board value; NumberSetting comments restored, valueOf removed; caps at measured size): entry 43411 -> 43419, /board 43740 -> 43748, /items/:id 69400 -> 69415, /items/:id/threads 75365 -> 75379, /items/:id/threads+compose 80211 -> 80225, /items/:id+stage 74335 -> 74348, /items/:id/docs 72990 -> 73006, /items/:id/reports 72256 -> 72266, /items/new and /items/:id/edit 70459 -> 70478, /needs-you 49694 -> 49698, /projects and /projects/:key 59441 -> 59458, /items/:id/assignments 72958 -> 72969; form/FormPage.tsx 27056 -> 27059.
  */
 export const ROUTE_CAPS = {
-  "/board": 43740,
-  "/items/:id": 69400,
-  "/items/new": 70459,
-  "/items/:id/edit": 70459,
-  "/items/:id/threads": 75365,
-  "/items/:id/threads+compose": 80211,
-  "/items/:id+stage": 74335,
-  "/items/:id/docs": 72990,
-  "/items/:id/reports": 72256,
+  "/board": 43748,
+  "/items/:id": 69415,
+  "/items/new": 70478,
+  "/items/:id/edit": 70478,
+  "/items/:id/threads": 75379,
+  "/items/:id/threads+compose": 80225,
+  "/items/:id+stage": 74348,
+  "/items/:id/docs": 73006,
+  "/items/:id/reports": 72266,
   "/items/:id/attachments/:at": 79671,
   "/items/:id/attachments/:at+note": 84724,
-  "/needs-you": 49694,
-  "/projects": 59441,
-  "/projects/:key": 59441,
+  "/needs-you": 49698,
+  "/projects": 59458,
+  "/projects/:key": 59458,
   "/system": 58137,
-  "/items/:id/assignments": 72958,
+  "/items/:id/assignments": 72969,
   "/settings": 58137,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
@@ -200,7 +201,7 @@ export const CAPS = {
   // upload-safety-flake (useItem.set drops an out-of-order older command view): FormPage.tsx 24118 -> 24168, ItemPage.tsx 17400 -> 17461.
   // docs/specs/2026-12-06-p110-web-ui P1 review rework (chunk-hash churn from the entry board.css line, no new imports): item/ItemPage.tsx 20437 -> 20438, attach/AttachmentsCard.tsx 3454 -> 3456, needs/NeedsPage.tsx 6300 -> 6301.
   // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
-  "src/form/FormPage.tsx": 27056,
+  "src/form/FormPage.tsx": 27059,
   "src/item/ItemPage.tsx": 22870,
   "src/move/MoveTo.tsx": 6661,
   "src/move/dialogs.tsx": 4027,

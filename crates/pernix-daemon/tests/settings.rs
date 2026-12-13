@@ -610,28 +610,47 @@ async fn cards_per_column_route_actors_and_body() {
     );
 }
 
+/// Frames up to and including the next item event on a live stream: the end marker of a check.
+async fn until_item(s: &mut Sse) -> Vec<(String, Value)> {
+    let mut out = Vec::new();
+    loop {
+        let (name, data) = s.event(LONG).await.expect("an item event");
+        let item = data.get("id").is_some_and(|i| i.get("item").is_some());
+        out.push((name, data));
+        if item {
+            return out;
+        }
+    }
+}
+
 /// Cards per column (cards-per-column C4, R3.1): a change reaches every open board without a
 /// reload. Each UI stream gets one `resync`, so the board reads again and carries the new value;
-/// CLI watch streams get nothing (no item changed).
+/// CLI watch streams get nothing (no item changed). Each check ends at a later item event on the
+/// same stream, so no silent period decides it.
 #[tokio::test(flavor = "current_thread")]
 async fn cards_per_column_change_resyncs_every_ui_stream() {
     let (d, session) = world("cpc-live");
     let h = human(&d, &session);
     let mut first = Sse::open(&d, &session, None).await;
-    assert_eq!(first.event(SHORT).await.expect("resync").0, "resync");
+    assert_eq!(first.event(LONG).await.expect("resync").0, "resync");
     let mut second = Sse::open(&d, &session, None).await;
-    assert_eq!(second.event(SHORT).await.expect("resync").0, "resync");
-    assert!(first.drain(SHORT).await.is_empty());
+    assert_eq!(second.event(LONG).await.expect("resync").0, "resync");
+    create(&h, "cpc-before", "spec", "Before").await;
+    for s in [&mut first, &mut second] {
+        let frames = until_item(s).await;
+        assert_eq!(frames.len(), 1, "{frames:?}");
+    }
     assert_eq!(get_cards(&h).await, json!({"cardsPerColumn": 7}));
     watch_drain(&d).await;
 
     ok(&put_cards(&h, &json!({"cardsPerColumn": 6})).await);
+    assert_eq!(watch_drain(&d).await, Vec::<Value>::new(), "no watch line");
+    create(&h, "cpc-after", "spec", "After").await;
     for s in [&mut first, &mut second] {
-        let frames = s.drain(SHORT).await;
-        assert_eq!(frames.len(), 1, "{frames:?}");
+        let frames = until_item(s).await;
+        assert_eq!(frames.len(), 2, "{frames:?}");
         assert_eq!(frames[0].0, "resync");
     }
-    assert_eq!(watch_drain(&d).await, Vec::<Value>::new(), "no watch line");
     let board = ok(&h.get("/api/board").await);
     assert_eq!(board["cardsPerColumn"], 6, "{board}");
 }
