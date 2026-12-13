@@ -1,8 +1,15 @@
 import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { assignment, item, movesFor, restoreRefusal, tamperedItem } from "../../e2e/fake/fixtures";
-import type { Flag, ItemView } from "../api";
+import {
+  assignment,
+  item,
+  merging,
+  movesFor,
+  restoreRefusal,
+  tamperedItem,
+} from "../../e2e/fake/fixtures";
+import type { Flag, FlagReason, ItemView } from "../api";
 
 const H = vi.hoisted(() => ({
   hooks: false,
@@ -68,6 +75,7 @@ const { actionsFor, Header, humanActions, startAction } = await import("./Header
 const { announcement } = await import("../move/flow");
 const { toastStore } = await import("../ui/toasts");
 const confirm = await import("./confirm");
+const { Notice } = await import("./Notice");
 
 const ID = "it_0123456789";
 const flag = (reason: Flag["reason"]): Flag => ({ kind: "waiting-human", reason, raisedAt: 0 });
@@ -129,6 +137,7 @@ describe("flags -> header actions", () => {
       restore: false,
       threads: [],
       blocked: false,
+      signIn: false,
     });
     const s = html(all);
     expect(s).toContain(`href="/items/${ID}/docs?doc=design"`);
@@ -691,5 +700,198 @@ describe("L3: the action that resolves the wait comes first", () => {
     expect(got[0]).toBe("Open thread");
     expect(got.indexOf("Move to…")).toBeGreaterThan(0);
     expect(got.indexOf("Edit")).toBeGreaterThan(0);
+  });
+});
+
+describe("every flag reason: its sentence, its action, and Override only for a limit", () => {
+  const running = {
+    ...assignment(),
+    liveness: { state: "working" as const, since: 0, heartbeat: null, observedAgeMs: null },
+  };
+  const spec = (flags: Flag[], o: Partial<ItemView> = {}) =>
+    v({ type: "spec", status: "in-progress", assignments: [running], flags, ...o });
+  const page = (view: ItemView) =>
+    renderToString(
+      <>
+        <Header {...props(view)} canMove />
+        <Notice view={view} mobile={false} />
+      </>,
+    );
+  const count = (s: string, text: string) => s.split(text).length - 1;
+  type Tag<T> = T extends string ? T : keyof T;
+  type Row = {
+    kind: Flag["kind"];
+    reason?: FlagReason;
+    /** Where the daemon raises it, when that is not a Spec in progress. */
+    at?: Partial<ItemView>;
+    text: string;
+    action?: string;
+  };
+  const abandoned: FlagReason = {
+    dependency: { target: "it_1111111111", until: "merge", abandoned: true },
+  };
+  // A new reason fails typecheck here until it has a row.
+  const rows: Record<Tag<FlagReason> & string, Row> = {
+    dependency: {
+      kind: "blocked",
+      reason: abandoned,
+      text: "it_1111111111 was abandoned. Remove or replace this dependency.",
+      action: "Edit",
+    },
+    capacity: {
+      kind: "blocked",
+      at: { status: "planned", assignee: "none", assignments: [] },
+      text: "In-progress item limit reached.",
+      action: "Start",
+    },
+    "doc-approval": {
+      kind: "waiting-foreman",
+      reason: { "doc-approval": "design" },
+      at: { status: "specifying" },
+      text: "Design waits for approval.",
+      action: "Review Design",
+    },
+    "thread-turn": {
+      kind: "waiting-human",
+      reason: { "thread-turn": "th_0123456789" },
+      text: "A thread waits for your reply.",
+      action: "Open thread",
+    },
+    "merge-permission": {
+      kind: "waiting-human",
+      at: { status: "pr" },
+      text: "The pull request waits for your permission to merge.",
+      action: "Approve merge",
+    },
+    proposal: {
+      kind: "waiting-human",
+      at: { status: "draft", assignments: [], moves: movesFor("draft") },
+      text: "This Draft waits for your go.",
+      action: "Move to Planned",
+    },
+    "agent-blocked": {
+      kind: "waiting-human",
+      text: "The agent waits for your input in its terminal.",
+      action: "Open assignments",
+    },
+    "pr-verdict": {
+      kind: "waiting-foreman",
+      at: { status: "pr" },
+      text: "The pull request waits for the foreman's verdict.",
+    },
+    "round-cap": {
+      kind: "waiting-foreman",
+      reason: { "round-cap": "code-review" },
+      at: { status: "code-review" },
+      text: "The foreman decides: override with a reason",
+      action: "Override",
+    },
+    "qa-env": {
+      kind: "waiting-foreman",
+      at: { status: "qa" },
+      text: "The QA environment is not ready. The foreman has to fix it.",
+    },
+    "dispatch-failed": {
+      kind: "attention",
+      text: "The agent's run failed. It needs a restart.",
+      action: "Request restart",
+    },
+    "dispatch-lost": {
+      kind: "attention",
+      text: "The agent's run was lost. It needs a restart.",
+      action: "Request restart",
+    },
+    "terminal-gone": {
+      kind: "attention",
+      text: "terminal is gone",
+      action: "Request restart",
+    },
+    "no-heartbeat": {
+      kind: "attention",
+      text: "The agent has shown no activity since it started. It may need a restart.",
+      action: "Request restart",
+    },
+    paused: { kind: "paused", text: "The agent is paused. Ask the foreman to resume it." },
+    "seal-mismatch": {
+      kind: "tampered",
+      at: tamperedItem(ID),
+      text: "Tampered after sealing",
+      action: "Restore sealed version",
+    },
+    "start-requested": {
+      kind: "waiting-foreman",
+      at: { startRequest: { by: "human", at: 0, restart: true } },
+      text: "Waiting for the foreman to start",
+      action: "Cancel request",
+    },
+    "dag-cap": {
+      kind: "waiting-foreman",
+      text: "A DAG task hit its rework cap.",
+      action: "Override",
+    },
+    "pr-conflict": {
+      kind: "attention",
+      text: "The pull request conflicts with its base branch. The agent has to resolve it.",
+    },
+    "merge-refused": {
+      kind: "attention",
+      at: {
+        status: "pr",
+        pr: { ...merging.pr, number: 41 } as ItemView["pr"],
+        prUrl: "https://git.example.test/o/r/pull/41",
+      },
+      text: "GitHub refused the merge.",
+      action: "Open PR",
+    },
+    "spike-review": {
+      kind: "waiting-foreman",
+      at: { type: "spike" },
+      text: "The Spike report waits for the foreman to accept it.",
+    },
+    "ci-auth": {
+      kind: "attention",
+      text: "GitHub sign-in fails, so CI results are not read.",
+      action: "Open System",
+    },
+  };
+  const all = Object.entries(rows).map(([tag, r]) => ({ ...r, tag }));
+  const raised = (r: Row & { tag: string }): Flag => ({
+    kind: r.kind,
+    reason: r.reason ?? (r.tag as FlagReason),
+    raisedAt: 0,
+  });
+
+  test.each(all)("$tag on a Spec in progress: Override only for a limit", (r) => {
+    const cap = r.tag === "round-cap" || r.tag === "dag-cap";
+    expect(count(page(spec([raised(r)])), ">Override<")).toBe(cap ? 1 : 0);
+  });
+  test.each(all)("$tag: its sentence once, and its action", (r) => {
+    const s = page(spec([raised(r)], r.at));
+    expect(count(s, r.text)).toBe(1);
+    if (r.action) expect(s).toContain(`>${r.action}<`);
+  });
+  test("several flags: every sentence once, and each action", () => {
+    const tags = ["dispatch-failed", "agent-blocked", "dependency", "paused"];
+    const on = all.filter((r) => tags.includes(r.tag));
+    const s = page(spec(on.map(raised)));
+    for (const r of on) {
+      expect(count(s, r.text)).toBe(1);
+      if (r.action) expect(s).toContain(`>${r.action}<`);
+    }
+    expect(s).not.toContain(">Override<");
+  });
+  test("a start request behind an attention notice is still said", () => {
+    const at = { startRequest: { by: "human" as const, at: 0, restart: true } };
+    const on = all.filter((r) => ["dispatch-lost", "start-requested"].includes(r.tag));
+    const s = page(spec(on.map(raised), at));
+    expect(count(s, "Waits for the foreman to start the agent.")).toBe(1);
+    expect(s).toMatch(/disabled[^>]*>Request restart</);
+  });
+  test("no restart where the daemon refuses one", () => {
+    for (const reason of ["dispatch-failed", "dispatch-lost", "no-heartbeat"] as const)
+      for (const status of ["code-review", "qa", "pr"] as const)
+        expect(
+          startAction(spec([{ kind: "attention", reason, raisedAt: 0 }], { status })),
+        ).toBeNull();
   });
 });

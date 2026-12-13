@@ -117,7 +117,9 @@ describe("notice precedence", () => {
       }),
     );
     expect(n).toMatchObject({ tone: "error", title: "Needs attention" });
-    expect(n?.body).toBe("No heartbeat within 5 min of spawn.");
+    expect(n?.body).toBe(
+      "The agent has shown no activity since it started. It may need a restart.",
+    );
   });
   test("paused beats lww", () =>
     expect(

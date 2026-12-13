@@ -22,6 +22,7 @@ import { dialogFor } from "../move/needs";
 import { group } from "../needs/waits";
 import { goBack, Link } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
+import { flagReasonText } from "../text/flags";
 import {
   docLabel,
   flagLabel,
@@ -42,6 +43,7 @@ import { StatusChip } from "../ui/StatusChip";
 import { TypeChip } from "../ui/TypeChip";
 import { toast } from "../ui/toasts";
 import type { Answer, Kind } from "./confirm";
+import { noticed } from "./Notice";
 import { part } from "./panels";
 import { prView } from "./pr";
 import { sealView } from "./seal";
@@ -69,6 +71,7 @@ export function humanActions(v: ItemView) {
   let dag = false;
   const threads: string[] = [];
   let blocked = false;
+  let signIn = false;
   for (const { reason: r } of v.flags) {
     if (typeof r === "object") {
       if ("doc-approval" in r) review.push(r["doc-approval"]);
@@ -84,6 +87,12 @@ export function humanActions(v: ItemView) {
       case "agent-blocked":
         blocked = true;
         break;
+      case "ci-auth":
+        signIn = true;
+        break;
+      case "dag-cap":
+        dag = !ro && v.type === "spec" && v.status === "in-progress";
+        break;
       case "capacity":
       case "proposal":
       case "pr-verdict":
@@ -95,13 +104,9 @@ export function humanActions(v: ItemView) {
       case "paused":
       case "seal-mismatch":
       case "merge-refused":
-      case "dag-cap":
-        dag = !ro && v.type === "spec" && v.status === "in-progress";
-        break;
       case "start-requested":
       case "pr-conflict":
       case "spike-review":
-      case "ci-auth":
         break;
       default:
         assertNever(r, "");
@@ -117,6 +122,7 @@ export function humanActions(v: ItemView) {
     restore: sealView(v)?.restore === true,
     threads,
     blocked,
+    signIn,
   };
 }
 /** The item page's sentence for a waiting-human reason; null when the reason does not wait on the human. */
@@ -158,9 +164,12 @@ function needLine(failed: readonly Pre[]): string | null {
 }
 export type StartAction = "start" | "restart" | null;
 
+/** Reasons a restart of the open assignment resolves, besides a gone terminal. */
+const RESTART = new Set<FlagReason>(["dispatch-failed", "dispatch-lost", "no-heartbeat"]);
+
 export function startAction(v: ItemView): StartAction {
   const live = v.status === "specifying" || v.status === "in-progress";
-  if (live && isGone(v)) return "restart";
+  if (live && (isGone(v) || v.flags.some((f) => RESTART.has(f.reason)))) return "restart";
   if (v.writable && canStart(v)) return "start";
   return null;
 }
@@ -430,6 +439,11 @@ export function Header({
         Open assignments
       </Link>
     ),
+    human.signIn && (
+      <Link key="system" class={`px-btn px-btn--primary px-btn--${size}`} href="/system">
+        Open System
+      </Link>
+    ),
   ];
   const actions = [
     ...resolving,
@@ -501,14 +515,14 @@ export function Header({
     human.restore && askButton("restore", "danger", "Restore sealed version", !writable),
   ].filter(Boolean);
   const flags = sortedFlags(v);
-  const waits = [
-    ...new Set(
-      v.flags.flatMap((f) => {
-        const s = f.kind === "waiting-human" ? waitSentence(f.reason) : null;
-        return s ? [s] : [];
-      }),
-    ),
-  ];
+  const inNotice = noticed(v);
+  const waits = v.flags
+    .filter((f) => f.reason !== inNotice)
+    .map(
+      (f) =>
+        (f.kind === "waiting-human" && waitSentence(f.reason)) ||
+        flagReasonText(f.reason, { dag: v.dag }),
+    );
 
   const pkey = projectKey(v.project, system);
   const phref = pkey === null ? undefined : projectHref(pkey);

@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import type { AttachmentView, EventView, ItemView, Op, Stage } from "../api";
+import type { AttachmentView, EventView, FlagReason, ItemView, Op, Stage } from "../api";
 import { isGone, offReason, openAssignment, sendApplied } from "../assign/model";
 import { prefetchForm } from "../form/lazy";
 import { useBoard, useLive } from "../live";
@@ -49,8 +49,7 @@ function capNotice(v: ItemView, s: Stage): NoticeData {
   };
 }
 
-function goneNotice(v: ItemView): NoticeData | null {
-  if (!isGone(v)) return null;
+function goneNotice(v: ItemView): NoticeData {
   const open = openAssignment(v);
   const l = open?.liveness;
   const flag = v.flags.find((f) => f.kind === "attention" && f.reason === "terminal-gone");
@@ -64,6 +63,18 @@ function goneNotice(v: ItemView): NoticeData | null {
   };
 }
 
+/** The one reason the notice explains; the header says the others. */
+export function noticed(v: ItemView): FlagReason | null {
+  if (sealView(v)) return "seal-mismatch";
+  if (isGone(v)) return "terminal-gone";
+  const flag =
+    v.flags.find((f) => f.kind === "attention") ??
+    v.flags.find((f) => f.kind === "paused") ??
+    v.flags.find((f) => typeof f.reason === "object" && "round-cap" in f.reason) ??
+    v.flags.find((f) => f.reason === "dag-cap");
+  return flag?.reason ?? (v.startRequest ? "start-requested" : null);
+}
+
 export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | null {
   const seal = sealView(v);
   if (seal)
@@ -73,29 +84,24 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
       body: seal.body,
       action: seal.showChanges ? { label: seal.showChanges, changes: true } : undefined,
     };
-  const gone = goneNotice(v);
-  if (gone) return gone;
-  const attention = v.flags.find((f) => f.kind === "attention");
-  if (attention)
-    return { tone: "error", title: "Needs attention", body: flagReasonText(attention.reason) };
-  const paused = v.flags.find((f) => f.kind === "paused");
-  if (paused) {
+  const r = noticed(v);
+  if (r === "terminal-gone") return goneNotice(v);
+  if (r === "paused") {
     const sha = openAssignment(v)?.pause?.sha;
     const body = sha
       ? `Last pushed ${sha.slice(0, 7)}. Resume from the foreman.`
-      : flagReasonText(paused.reason);
+      : flagReasonText(r);
     return { tone: "warning", title: "Paused", body };
   }
-  for (const { reason: r } of v.flags)
-    if (typeof r === "object" && "round-cap" in r) return capNotice(v, r["round-cap"]);
-  if (v.flags.some((f) => f.reason === "dag-cap"))
+  if (r && typeof r === "object" && "round-cap" in r) return capNotice(v, r["round-cap"]);
+  if (r === "dag-cap")
     return {
       tone: "warning",
-      title: flagReasonText("dag-cap", { dag: v.dag }),
+      title: flagReasonText(r, { dag: v.dag }),
       body: "You or the foreman decide whether it gets another round.",
     };
   const req = v.startRequest;
-  if (req) {
+  if (r === "start-requested" && req) {
     const am = [v.agent, v.model].filter(Boolean).join(" · ") || "it";
     return {
       tone: "info",
@@ -104,6 +110,7 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
       action: { label: "Cancel request", cancel: true },
     };
   }
+  if (r) return { tone: "error", title: "Needs attention", body: flagReasonText(r) };
   const lww = lwwNotice(v);
   if (lww)
     return {

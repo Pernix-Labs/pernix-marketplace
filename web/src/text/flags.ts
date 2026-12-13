@@ -10,7 +10,7 @@ export function flagReasonText(
     if ("dependency" in r) {
       const d = r.dependency;
       return d.abandoned
-        ? `${d.target} was abandoned.`
+        ? `${d.target} was abandoned. Remove or replace this dependency.`
         : `Waits until ${d.target} is ${untilLabel(d.until)}.`;
     }
     if ("doc-approval" in r) return `${docLabel(r["doc-approval"])} waits for approval.`;
@@ -32,29 +32,29 @@ export function flagReasonText(
     case "agent-blocked":
       return "The agent reported it is blocked.";
     case "pr-verdict":
-      return "A PR verdict waits to be recorded.";
+      return "The pull request waits for the foreman's verdict.";
     case "qa-env":
-      return "The QA environment is not ready.";
+      return "The QA environment is not ready. The foreman has to fix it.";
     case "dispatch-failed":
-      return "The dispatch failed.";
+      return "The agent's run failed. It needs a restart.";
     case "dispatch-lost":
-      return "The dispatch was lost.";
+      return "The agent's run was lost. It needs a restart.";
     case "terminal-gone":
       return "The terminal is gone.";
     case "no-heartbeat":
-      return "No heartbeat within 5 min of spawn.";
+      return "The agent has shown no activity since it started. It may need a restart.";
     case "paused":
-      return "Fleet pause. The last pushed SHA is kept.";
+      return "The agent is paused. Ask the foreman to resume it.";
     case "seal-mismatch":
       return "This item's files no longer match its seal.";
     case "start-requested":
-      return "Start requested";
+      return "Waits for the foreman to start the agent.";
     case "pr-conflict":
-      return "The PR conflicts with its base.";
+      return "The pull request conflicts with its base branch. The agent has to resolve it.";
     case "spike-review":
-      return "The Spike report waits for acceptance.";
+      return "The Spike report waits for the foreman to accept it.";
     case "ci-auth":
-      return "gh auth fails: CI is not read.";
+      return "GitHub sign-in fails, so CI results are not read.";
     case "dag-cap": {
       const c = ctx.dag?.coords.filter((d) => d.escalatedAt !== null).map((d) => d.coord) ?? [];
       if (c.length === 0) return "A DAG task hit its rework cap.";
