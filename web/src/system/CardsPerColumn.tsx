@@ -19,7 +19,7 @@ export function CardsPerColumn({ mobile }: { mobile: boolean }) {
     setFailed: "Couldn't set the cards per column. Try again.",
     confirm: (n) => ({
       title: `Set cards per column to ${n}?`,
-      body: `Each board column shows the first ${n} cards. Open boards update now.`,
+      body: `Each board column shows the first ${n === 1 ? "card" : `${n} cards`}. Open boards update now.`,
       button: "Set",
     }),
     toastText: (v) => `Cards per column set to ${v.cardsPerColumn}.`,

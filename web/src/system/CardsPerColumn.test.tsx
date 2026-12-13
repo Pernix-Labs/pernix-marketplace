@@ -97,7 +97,10 @@ const field = () =>
 const typeText = (value: string) => field().props.onInput({ currentTarget: { value } });
 const open = () => find<{ onClick(): void; disabled: boolean }>(render(), Button).props.onClick();
 const confirmProps = () => {
-  const node = find<{ error: string | null; onConfirm(): void }>(render(), MOD.Confirm);
+  const node = find<{ body: string; error: string | null; onConfirm(): void }>(
+    render(),
+    MOD.Confirm,
+  );
   return node.props;
 };
 
@@ -179,4 +182,16 @@ test("a daemon refusal shows the range error on the field; a rule shows its text
   confirmProps().onConfirm();
   await flush();
   expect(confirmProps().error).toBe("Only you may change cards per column.");
+});
+
+test.each([
+  ["1", "Each board column shows the first card. Open boards update now."],
+  ["9", "Each board column shows the first 9 cards. Open boards update now."],
+])("the confirm dialog counts the cards in words that fit %s", async (value, body) => {
+  setLive({ cardsPerColumn: 7 }, "ready");
+  render();
+  typeText(value);
+  open();
+  await flush();
+  expect(confirmProps().body).toBe(body);
 });
