@@ -32,10 +32,12 @@ pub enum StoreError {
     ForeignBranch {
         origin: bool,
     },
-    /// `main`: `path` is the main checkout, not a linked worktree.
+    /// `main`: `path` is the main checkout, not a linked worktree. `gone`: `path` is missing, and
+    /// git still lists it because the worktree is locked.
     BranchCheckedOutElsewhere {
         path: PathBuf,
         main: bool,
+        gone: bool,
     },
     SchemaTooNew {
         found: u32,
@@ -310,9 +312,16 @@ impl fmt::Display for StoreError {
             Self::ForeignBranch { origin: true } => f.write_str(
                 "branch pernix on origin has no pernix.toml at its root — if it holds a board, restore pernix.toml from its history and push it, else rename it on origin and run `git branch -dr origin/pernix` in this repo",
             ),
-            Self::BranchCheckedOutElsewhere { path, main } => {
+            Self::BranchCheckedOutElsewhere { path, main, gone } => {
                 f.write_str("branch pernix is checked out at ")?;
                 show(f, path)?;
+                // Its index holds the writes not committed yet: a remove drops them, an unlock
+                // lets the next open recover them.
+                if *gone {
+                    f.write_str(" — run `git worktree unlock \"")?;
+                    show(f, path)?;
+                    return f.write_str("\"` in this repo");
+                }
                 f.write_str(if *main {
                     " — switch it to another branch"
                 } else {
@@ -521,15 +530,6 @@ impl StoreError {
                 "wait for that process to end, and delete the lock file only if no git process runs in this repo"
             }
             Self::GitTimeout { .. } => "check that git answers in this repo",
-            // Without its index every item reads as deleted, and writes not committed yet are only
-            // in the files.
-            Self::Git {
-                op: GitOp::Commit,
-                stderr,
-                ..
-            } if stderr.contains("index file") && !stderr.contains("Permission denied") => {
-                "copy .pernix, delete that index file, then run `git reset` and `git add -A` in .pernix"
-            }
             Self::Git { .. } => {
                 "copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports"
             }
@@ -602,6 +602,11 @@ mod tests {
             code: Some(1),
             stderr: "a — b".into(),
         };
+        let commit = |stderr: &str| StoreError::Git {
+            op: GitOp::Commit,
+            code: Some(128),
+            stderr: stderr.into(),
+        };
         for (e, want) in [
             (
                 StoreError::GitTimeout { op },
@@ -616,13 +621,14 @@ mod tests {
                 git,
                 "git bootstrap failed (exit 1): a — b — copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports",
             ),
+            // A broken index, then a broken pack index.
             (
-                StoreError::Git {
-                    op: GitOp::Commit,
-                    code: Some(128),
-                    stderr: "fatal: i: index file open failed: Permission denied".into(),
-                },
-                "git commit failed (exit 128): fatal: i: index file open failed: Permission denied — copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports",
+                commit("fatal: index file corrupt"),
+                "git commit failed (exit 128): fatal: index file corrupt — copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports",
+            ),
+            (
+                commit("error: index file p.idx is too small"),
+                "git commit failed (exit 128): error: index file p.idx is too small — copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports",
             ),
             (io(K::InvalidData), "p: invalid data — move it away"),
             (

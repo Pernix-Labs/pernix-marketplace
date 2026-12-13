@@ -173,6 +173,7 @@ pub(crate) fn prepare(git: &Git, paths: &Paths, login: Option<&str>) -> Result<P
         return Err(StoreError::BranchCheckedOutElsewhere {
             path: list[i].path.clone(),
             main: i == 0, // git lists the main checkout first
+            gone: matches!(list[i].path.try_exists(), Ok(false)),
         });
     }
     let exists = paths.data.symlink_metadata().is_ok();
@@ -1080,7 +1081,8 @@ mod tests {
             boot(&s, &repo, None).unwrap_err(),
             StoreError::BranchCheckedOutElsewhere {
                 path: real(&other),
-                main: false
+                main: false,
+                gone: false
             }
         );
         assert!(!repo.join(DATA_DIR).exists());
@@ -1096,7 +1098,8 @@ mod tests {
             e,
             StoreError::BranchCheckedOutElsewhere {
                 path: real(&repo),
-                main: true
+                main: true,
+                gone: false
             }
         );
         assert!(

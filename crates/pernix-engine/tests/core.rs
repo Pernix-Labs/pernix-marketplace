@@ -1787,7 +1787,8 @@ fn closed_repo_step_then_login_reopens_it() {
             "data index broken",
             true,
             |env, main, _| std::fs::write(data_index(env, main), "junk").unwrap(),
-            "copy .pernix, delete that index file, then run `git reset` and `git add -A` in .pernix",
+            GIT,
+            // A repair that loses nothing. The delete alone leaves every item staged as deleted.
             |env, main, _| {
                 let dir = main.join(".pernix");
                 std::fs::remove_file(data_index(env, main)).unwrap();
@@ -1839,6 +1840,19 @@ fn closed_repo_step_then_login_reopens_it() {
                 env.s
                     .ok(&main.join("../other"), &["commit", "-qm", "changes"]);
                 env.s.ok(main, &["worktree", "remove", "../other"]);
+            },
+        ),
+        (
+            "checked out elsewhere, locked, its folder gone",
+            true,
+            |env, main, _| {
+                env.s.ok(main, &["worktree", "move", ".pernix", "../other"]);
+                env.s.ok(main, &["worktree", "lock", "../other"]);
+                std::fs::remove_dir_all(main.join("../other")).unwrap();
+            },
+            "run `git worktree unlock \"<path>\"` in this repo",
+            |env, main, _| {
+                env.s.ok(main, &["worktree", "unlock", "../other"]);
             },
         ),
         (
@@ -1948,13 +1962,19 @@ fn closed_repo_step_then_login_reopens_it() {
         };
         break_it(&env, &main, &bare);
         let tip = branch();
-        let end = format!(" — {step}, then run `pernix repo login {REPO} --login <login>`");
         let mut core = open();
         let closed = |core: &Core| match core.slots()[0].refusal() {
             CoreError::Closed(t) => t,
             e => panic!("{cause}: {e:?}"),
         };
         let why = closed(&core);
+        // `<path>` in a step stands for the path the reason names.
+        let path = why
+            .split_once(" is checked out at ")
+            .and_then(|(_, t)| t.split_once(" — "))
+            .map_or("", |(p, _)| p);
+        let step = step.replace("<path>", path);
+        let end = format!(" — {step}, then run `pernix repo login {REPO} --login <login>`");
         assert!(
             why.ends_with(&end) && !why.contains("retry"),
             "{cause}: {why}"
