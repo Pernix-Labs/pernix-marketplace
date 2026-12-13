@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Board, Flag, Outcome } from "../src/api";
 import { advance } from "./clock";
-import { entry, event, NEEDS, NEEDS_NOW, needsBoard, ruleError } from "./fake/fixtures";
+import { entry, event, NEEDS, NEEDS_NOW, needsBoard, ruleError, system } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -226,6 +226,7 @@ test("10 desktop table header is the shared Table header (F8)", async ({
   await expect(group(page, "Doc approval").getByRole("columnheader")).toHaveText([
     "Id",
     "Title",
+    "Repo",
     "Status",
     "Assignee",
     "Flags",
@@ -236,6 +237,7 @@ test("10 desktop table header is the shared Table header (F8)", async ({
     "Select all merges",
     "Id",
     "Title",
+    "Repo",
     "Status",
     "Assignee",
     "Flags",
@@ -397,4 +399,72 @@ test("F1: a replaced row's status reads Replaced, a dropped row's reads Abandone
       .locator(".px-status");
   await expect(status(replaced)).toHaveText("Replaced");
   await expect(status(dropped)).toHaveText("Abandoned");
+});
+
+const REPO_LONG = "repo-long";
+const LONG_REPO = "platform-observability-exporter-internal-service-edition-2026-nospaces";
+const LONG_TITLE =
+  "Embed the web app with ETag, CSP, long-running cache revalidation and a very long title that wraps";
+// Row 0 (merge) has the long repo and title; row 3 (doc) names a repo the system does not know.
+const repoBoard: Board = {
+  ...needsBoard,
+  entries: needsBoard.entries.map((e, i) =>
+    i === 0
+      ? { ...e, title: LONG_TITLE, repo: REPO_LONG }
+      : i === 3
+        ? { ...e, repo: "repo-gone" }
+        : e,
+  ),
+};
+const addLongRepo = (fake: Fake) =>
+  fake.setSystem({
+    ...system,
+    repos: [...system.repos, { ...system.repos[0], repo: REPO_LONG, name: LONG_REPO }],
+  });
+const repoCells = (page: Page, title: string) => group(page, title).locator("td .px-needs__repo");
+
+test("11 Repo column: system name, id fallback, full name in the tooltip, cut with an ellipsis", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "desktop table only");
+  addLongRepo(fake);
+  await open(page, fake, "fixed", repoBoard);
+  await expect(repoCells(page, "Merge permission")).toHaveText([LONG_REPO, "pernix", "pernix"]);
+  await expect(repoCells(page, "Doc approval")).toHaveText(["repo-gone", "pernix"]);
+  const long = repoCells(page, "Merge permission").first();
+  await expect(long).toHaveAttribute("title", LONG_REPO);
+  expect(await long.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect((await long.boundingBox())?.width ?? 0).toBeGreaterThan(80);
+});
+
+test("11 Repo column: no sideways scroll added at 1440, 1000 and 700 px", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "desktop table only");
+  addLongRepo(fake);
+  await open(page, fake, "fixed", repoBoard);
+  for (const width of [1440, 1000, 999, 700]) {
+    await page.setViewportSize({ width, height: 900 });
+    const over = await page.evaluate(() => ({
+      doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      tables: [...document.querySelectorAll<HTMLElement>(".px-needs__scroll")].map(
+        (el) => el.scrollWidth - el.clientWidth,
+      ),
+    }));
+    expect(over.doc, `document at ${width} px`).toBe(0);
+    // Measured on the unfixed page with this data: every table fits at 1440, 1000 and 999 px; at 700 px
+    // the merge table is 31 px over and the others 0 px.
+    const before = width === 700 ? [31, 0] : [0, 0];
+    for (const [i, px] of over.tables.entries()) {
+      expect(px, `table ${i} at ${width} px`).toBeLessThanOrEqual(before[i] ?? 0);
+    }
+    if (width === 700) {
+      const name = repoCells(page, "Merge permission").first();
+      expect((await name.boundingBox())?.width ?? 0, "repo name at 700 px").toBeGreaterThan(50);
+    }
+  }
 });

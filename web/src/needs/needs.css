@@ -83,6 +83,33 @@
 .px-needs__sel {
   width: 16px;
 }
+/* Cut with an ellipsis; the tooltip has the full name. Below 1000 px the cells pad 6 px and the name
+   is capped at 5em, the widest that keeps the merge table within today's 700 px scroll. */
+.px-needs__repo {
+  display: block;
+  min-width: 100%;
+  max-width: 5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+@media (max-width: 999.98px) {
+  .px-needs__table th,
+  .px-needs__table td {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+}
+@media (min-width: 1000px) {
+  .px-needs__rcell {
+    width: 10em;
+  }
+  .px-needs__repo {
+    min-width: 0;
+    max-width: 10em;
+  }
+}
 .px-needs__li {
   display: flex;
   align-items: flex-start;
