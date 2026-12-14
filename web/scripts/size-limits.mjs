@@ -13,7 +13,7 @@ export const SLACK = 1024;
  * @type {Record<string, number>}
  */
 export const SIZES = {
-  entry: 43989,
+  entry: 45244,
 
   "src/form/FormPage.tsx": 26882,
 
@@ -141,6 +141,8 @@ export const ENTRY_MODULES = [
   "src/ui/Checkbox.tsx",
   "src/ui/CodeBlock.tsx",
   "src/ui/Connection.tsx",
+  "src/ui/copy.ts",
+  "src/ui/Copyable.tsx",
   "src/ui/CountBadge.tsx",
   "src/ui/Dialog.tsx",
   "src/ui/DocPips.tsx",
@@ -149,6 +151,7 @@ export const ENTRY_MODULES = [
   "src/ui/FlagChip.tsx",
   "src/ui/Icon.tsx",
   "src/ui/IconButton.tsx",
+  "src/ui/link.css",
   "src/ui/LogoMark.tsx",
   "src/ui/Menu.tsx",
   "src/ui/NavItem.tsx",
