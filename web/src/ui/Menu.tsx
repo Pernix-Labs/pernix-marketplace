@@ -54,10 +54,7 @@ export function Menu({
     else if (e.key === "ArrowUp") move(Math.max(at, 0) - 1);
     else if (e.key === "Home") move(0);
     else if (e.key === "End") move(items.length - 1);
-    else if (e.key === "Escape" || e.key === "Tab") {
-      if (e.key === "Escape") e.preventDefault();
-      onClose();
-    }
+    else if (e.key === "Tab") onClose();
   };
 
   const select = (item: MenuItem) => {

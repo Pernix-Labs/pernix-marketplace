@@ -220,10 +220,7 @@ function MoveList({
     else if (e.key === "ArrowUp") go(at - 1);
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(items.length - 1);
-    else if ((e.key === "Escape" || e.key === "Tab") && !touch) {
-      if (e.key === "Escape") e.preventDefault();
-      onClose();
-    }
+    else if (e.key === "Tab" && !touch) onClose();
   };
 
   return (

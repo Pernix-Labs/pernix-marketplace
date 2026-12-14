@@ -23,10 +23,7 @@ export function Popover({
   usePopup(ref, onClose, (root) => root.querySelector<HTMLElement>(FOCUSABLE), opener);
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      onClose();
-    } else if (e.key === "Tab") {
+    if (e.key === "Tab") {
       const items = [...(ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
       const edge = e.shiftKey ? items[0] : items[items.length - 1];
       const at = document.activeElement;

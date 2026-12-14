@@ -1,5 +1,5 @@
-import type { Locator, Page } from "@playwright/test";
-import { agentMatrix, boardOf, ONE_OFF, oneOff, withProjects } from "./fake/fixtures";
+import type { Locator, Page, Route } from "@playwright/test";
+import { AT, agentMatrix, boardOf, ONE_OFF, oneOff, SPEC, withProjects } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -133,13 +133,24 @@ test.describe("desktop popups", () => {
       await expect(chip(page, name)).toBeFocused();
     });
 
+  // Holds the page's status read. Its 401 opens the session dialog at once: no dropped stream, no retry timer.
+  async function holdSession(page: Page) {
+    let hold = (_: Route) => {};
+    const held = new Promise<Route>((ok) => {
+      hold = ok;
+    });
+    await page.route("**/api/system", (route) => hold(route));
+    const json = { kind: "auth", detail: { auth: "session-ended" }, message: "Session ended." };
+    return async () => (await held).fulfill({ status: 401, json });
+  }
+
   test("Escape closes only the dialog over a popover", async ({ fake, page }) => {
+    const endSession = await holdSession(page);
     await open(page, fake, "/board", chip(page, "Type"));
     await chip(page, "Type").click();
     const popover = page.locator(".px-popover");
     await expect(popover).toBeVisible();
-    fake.endSessions();
-    await later(page);
+    await endSession();
     const dialog = page.locator(".px-dialog");
     await expect(dialog).toBeVisible();
     await page.evaluate(() => (document.activeElement as HTMLElement).blur());
@@ -149,6 +160,94 @@ test.describe("desktop popups", () => {
     await page.evaluate(() => (document.activeElement as HTMLElement).blur());
     await page.keyboard.press("Escape");
     await expect(popover).toHaveCount(0);
+  });
+
+  test("Escape closes a popover after a dialog over it left the focus on the heading", async ({
+    fake,
+    page,
+  }) => {
+    const endSession = await holdSession(page);
+    await open(page, fake, "/board?type=spike", chip(page, "Type"));
+    await chip(page, "Type").click();
+    const popover = page.locator(".px-popover");
+    await popover.getByRole("checkbox", { name: "Spike", exact: true }).focus();
+    await page.keyboard.press("Space");
+    await expect(popover.locator(":focus")).toHaveCount(0);
+    await endSession();
+    const dialog = page.locator(".px-dialog");
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(popover).toBeVisible();
+    await expect(page.locator("main h1")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(popover).toHaveCount(0);
+    await expect(page.locator("main h1")).toBeFocused();
+  });
+
+  test("Escape in the search box closes an open filter", async ({ fake, page }) => {
+    await open(page, fake, "/board", chip(page, "Type"));
+    await chip(page, "Type").click();
+    const popover = page.locator(".px-popover");
+    await popover.getByRole("button", { name: "Done" }).focus();
+    await page.keyboard.press("/");
+    const search = page.locator(".px-fb-bar > .px-fb-search input");
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(popover).toHaveCount(0);
+    await expect(search).toBeFocused();
+  });
+
+  for (const name of ["Type", "Account menu"])
+    test(`Escape on the ${name} button closes its popup`, async ({ fake, page }) => {
+      const opener = name === "Type" ? chip(page, name) : button(page, name);
+      await open(page, fake, "/board", opener);
+      await opener.click();
+      const popup = page.locator(".px-popover, .px-menu");
+      await expect(popup).toBeVisible();
+      await press(page, opener);
+      await page.mouse.move(700, 600);
+      await page.mouse.up();
+      await expect(opener).toBeFocused();
+      await expect(popup).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(popup).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    });
+
+  test("Escape closes Move to and leaves the filter opened before it", async ({ fake, page }) => {
+    fake.setBoard(boardOf(6));
+    const card = page.locator(".px-col .px-card").first();
+    await open(page, fake, "/board", card);
+    await chip(page, "Type").click();
+    const popover = page.locator(".px-popover");
+    await expect(popover).toBeVisible();
+    await card.press("m");
+    const menu = page.getByRole("menu", { name: "Move to" });
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(popover).toBeVisible();
+    await expect(card).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(popover).toHaveCount(0);
+    await expect(card).toBeFocused();
+  });
+
+  test("Escape closes a menu and keeps the lines chosen for a note", async ({ fake, page }) => {
+    const line = button(page, "Line 3");
+    await open(page, fake, `/items/${SPEC}/attachments/${AT.design}`, line);
+    await line.click();
+    const plus = page.locator('button[aria-label^="Add note on"]');
+    await expect(plus).toHaveCount(1);
+    await button(page, "Account menu").click();
+    const menu = page.getByRole("menu", { name: "Account menu" });
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(plus).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(plus).toHaveCount(0);
   });
 
   test("an empty board filter says why", async ({ fake, page }) => {

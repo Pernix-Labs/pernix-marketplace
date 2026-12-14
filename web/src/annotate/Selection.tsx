@@ -1,5 +1,6 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { open } from "../ui/Dialog";
 import { IconButton } from "../ui/IconButton";
 import type { Doc, Unit } from "./blocks";
 import { extend, type Range, snap } from "./range";
@@ -40,8 +41,9 @@ export function domRange(d: Doc, root: Element, sel: Selection | null) {
   return snap(d.units, Math.min(...a, ...f), Math.max(...a, ...f));
 }
 
-export const onEscape = (set: (r: null) => void) => (e: { key: string }) => {
-  if (e.key !== "Escape") return;
+export const onEscape = (set: (r: null) => void) => (e: Partial<KeyboardEvent>) => {
+  // A popup or dialog over the text answers the Escape first.
+  if (e.key !== "Escape" || e.defaultPrevented || open.length) return;
   set(null);
   getSelection()?.removeAllRanges();
 };
