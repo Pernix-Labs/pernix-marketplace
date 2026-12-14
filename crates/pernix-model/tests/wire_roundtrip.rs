@@ -2493,6 +2493,7 @@ fn types_spike_qa_wire() {
     roundtrip!(FlagReason, FlagReason::SpikeReview);
     roundtrip!(FlagReason, FlagReason::CiAuth);
     roundtrip!(FlagReason, FlagReason::CiStalled);
+    roundtrip!(FlagReason, FlagReason::AgentUnreachable);
     for (p, f) in [
         (Pre::QaDeclared, PreFailure::QaUndeclared),
         (Pre::SpikeReport, PreFailure::SpikeReportMissing),

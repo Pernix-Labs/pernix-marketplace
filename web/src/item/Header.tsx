@@ -105,6 +105,7 @@ export function humanActions(v: ItemView) {
       case "start-requested":
       case "pr-conflict":
       case "spike-review":
+      case "agent-unreachable":
         break;
       default:
         assertNever(r, "");

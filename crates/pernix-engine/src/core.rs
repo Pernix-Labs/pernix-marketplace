@@ -3161,17 +3161,25 @@ impl Core {
         }
     }
 
-    /// Derived flags of `id` plus the no-heartbeat flag due by now (R6.5): the grace crossing
-    /// shows on read even when no Orca change arrives.
+    /// Derived flags of `id` plus those due by now: no-heartbeat (R6.5) and agent-unreachable.
+    /// The crossing shows on read even when no Orca change arrives.
     fn flags(&self, id: ItemId, d: Option<&Derived>) -> FlagSet {
         let Some(d) = d else {
             return FlagSet::default();
         };
         let mut f = d.flags;
-        if let Some(o) = self.open.iter().find(|o| o.item == id)
-            && let Some(nh) = self.live.no_heartbeat(o, self.cfg.clock.now())
-        {
-            f.insert(nh);
+        if let Some(o) = self.open.iter().find(|o| o.item == id) {
+            let now = self.cfg.clock.now();
+            if let Some(nh) = self.live.no_heartbeat(o, now) {
+                f.insert(nh);
+            }
+            if let Some(raised_at) = self.watch.unreached(&o.handle, now) {
+                f.insert(pernix_model::Flag {
+                    kind: pernix_model::FlagKind::Attention,
+                    reason: pernix_model::FlagReason::AgentUnreachable,
+                    raised_at,
+                });
+            }
         }
         f
     }

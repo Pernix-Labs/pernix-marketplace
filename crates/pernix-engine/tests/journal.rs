@@ -812,10 +812,7 @@ fn bell_ops_round_trip() {
         assert_eq!(notes.len(), 2, "{notes:?}");
         let b = &s.keys[&1].bell;
         assert_eq!(b.to.as_ref().map(|m| m.as_str()), Some("term_b"));
-        assert_eq!(
-            (b.sent_at, b.first_at),
-            (Some(Millis(140)), Some(Millis(42)))
-        );
+        assert_eq!((b.sent_at, b.first_at), (Some(Millis(140)), None));
         assert_eq!((b.out, b.rerung), (Some(Out::NotFound), false));
         assert_eq!(s.keys[&2].bell, Default::default());
         assert!(s.keys[&2].notes.values().all(Vec::is_empty));
@@ -827,7 +824,7 @@ fn bell_ops_round_trip() {
     j.rewrite(&s).expect("rewrite");
     let again = load(&d);
     check(&again);
-    // Key 1 rewrites per mailbox: one unknown send to `run_a1`, then the not-found to `term_b`.
+    // The unknown send to `run_a1` used up none of its sends; the not-found one is kept.
     assert_eq!(again.keys[&1].bell.sends, 1);
     let tried: Vec<_> = again.keys[&1]
         .bell
@@ -835,7 +832,7 @@ fn bell_ops_round_trip() {
         .iter()
         .map(|t| (t.0.as_str(), t.1, t.2))
         .collect();
-    assert_eq!(tried, [("run:run_a1", 1, false), ("term_b", 1, true)]);
+    assert_eq!(tried, [("term_b", 1, true)]);
     // An ended cycle keeps only the key's last send (R4.1, R1-F1).
     assert_eq!(again.keys[&2].last_ring, Some(Millis(52)));
     assert_eq!(again.keys[&0].last_ring, Some(Millis(1_822)));
