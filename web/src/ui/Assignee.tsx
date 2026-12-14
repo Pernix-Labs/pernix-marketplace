@@ -1,7 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { AssigneeView, LivenessState } from "../api";
 import { Avatar, LOGOS } from "./Avatar";
-import { TermLink } from "./TermLink";
 
 /** The assignee's visible text; board cards speak it too. */
 export function assigneeName(a: AssigneeView) {
@@ -45,11 +44,7 @@ export function Assignee({
       {full ? (
         <span class="px-assignee__text">
           <span class="px-assignee__name">{name}</span>
-          {detail && (
-            <span class="px-assignee__detail">
-              {term ? term(detail) : <TermLink handle={detail} />}
-            </span>
-          )}
+          {detail && <span class="px-assignee__detail">{term ? term(detail) : detail}</span>}
         </span>
       ) : (
         <span class="px-assignee__name">{name}</span>

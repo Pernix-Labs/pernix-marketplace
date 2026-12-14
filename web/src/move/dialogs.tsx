@@ -13,7 +13,7 @@ import { Icon } from "../ui/Icon";
 import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
 import { Skeleton } from "../ui/Skeleton";
-import { Segs } from "../ui/TermLink";
+import { Segs, TermLink } from "../ui/TermLink";
 import { Textarea } from "../ui/Textarea";
 import { FieldShell, helpAttrs, TextField } from "../ui/TextField";
 import type { DialogKind, MoveInput } from "./needs";
@@ -172,7 +172,7 @@ export function InputDialog({
       onClose={onClose}
     >
       {(a || needs.reason || needs.quote || needs.prRef) && [
-        a && <Assignee key="a" assignee={a} full />,
+        a && <Assignee key="a" assignee={a} full term={(h) => <TermLink handle={h} />} />,
         a && (
           <p key="p" class={mobile ? "px-mv-drop" : "px-mv-drop px-mv-drop--label"}>
             {`${a.agent.agent}'s assignment ends with reason dropped. The branch and its pushed commits stay.`}
