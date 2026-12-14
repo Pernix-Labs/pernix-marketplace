@@ -887,7 +887,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     },
     "agent-unreachable": {
       kind: "attention",
-      text: "Messages from Pernix have not reached the agent for a while. Pernix keeps trying. Check the agent's terminal.",
+      text: "Messages from Pernix have not reached the agent for a while. Check the agent's terminal.",
     },
     "ci-stalled": {
       kind: "attention",

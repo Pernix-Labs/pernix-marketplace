@@ -1405,23 +1405,11 @@ fn unreachable_agent_flags_its_item() {
     for clear in ["accepted", "drain", "stream"] {
         let env = Env::new();
         let mut c = env.core();
-        let mut row = row_a();
-        // Output after the start: no `no-heartbeat` flag in the way.
-        row.last_output_at = Some(T0 + 1);
-        let p = published(true, vec![row], vec![], vec![]);
+        let p = published(true, vec![busy_a()], vec![], vec![]);
         c.sync_matrix(&p);
         c.watch_orca(&p.snap, &p.terms);
         let it = create_as(&mut c, "it", Status::Planned);
-        let start = CommandKind::Start(StartArgs {
-            assignee: StartAssignee::Agent(AssignmentStart {
-                dispatch: parse_dispatch_id("ctx_000000000001").unwrap(),
-                task: parse_task_id("task_000000000001").unwrap(),
-                worktree: "/tmp/wt".into(),
-                actor: agent_actor(A),
-            }),
-            capacity_override: None,
-        });
-        command(&mut c, it, "st", start, &Actor::Human);
+        start(&mut c, it, 1, A);
         c.observe_orca(&p);
         let w = subscribe(&mut c, it);
         env.set(T0 + 5_000);
@@ -1457,4 +1445,165 @@ fn unreachable_agent_flags_its_item() {
         assert_eq!(attention(&mut c, it), None, "{clear}");
         assert!(!c.watch().state().keys[&w].bell.told);
     }
+}
+
+/// Start of `it` by the worker on `handle`, with dispatch number `n`.
+fn start(core: &mut Core, it: ItemId, n: u8, handle: &str) {
+    let start = CommandKind::Start(StartArgs {
+        assignee: StartAssignee::Agent(AssignmentStart {
+            dispatch: parse_dispatch_id(&format!("ctx_00000000000{n}")).unwrap(),
+            task: parse_task_id(&format!("task_00000000000{n}")).unwrap(),
+            worktree: "/tmp/wt".into(),
+            actor: agent_actor(handle),
+        }),
+        capacity_override: None,
+    });
+    command(core, it, &format!("st{n}"), start, &Actor::Human);
+}
+
+/// A's row with output after the start: no `no-heartbeat` flag in the way.
+fn busy_a() -> Terminal {
+    Terminal {
+        last_output_at: Some(T0 + 1),
+        ..row_a()
+    }
+}
+
+/// `setup` with `it` assigned to A, and the time A's first ring for an owed event is due.
+fn assigned() -> (Env, Core, ItemId, u32, i64) {
+    let env = Env::new();
+    let mut c = env.core();
+    let p = published(true, vec![busy_a()], vec![], vec![]);
+    c.sync_matrix(&p);
+    c.watch_orca(&p.snap, &p.terms);
+    let it = create_as(&mut c, "it", Status::Planned);
+    start(&mut c, it, 1, A);
+    c.observe_orca(&p);
+    let w = subscribe(&mut c, it);
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    (env, c, it, w, T0 + 5_000 + SETTLE)
+}
+
+/// When the item page shows `agent-unreachable` as raised, read at `at`.
+fn unreachable(env: &Env, c: &mut Core, it: ItemId, at: i64) -> Option<i64> {
+    env.set(at);
+    let f = attention(c, it).filter(|f| f["reason"] == "agent-unreachable")?;
+    f["raisedAt"].as_i64()
+}
+
+fn timeout() -> Outcome {
+    Outcome::Failed(pernix_orca::bell::Code::Timeout)
+}
+
+/// BELL-1: a not-found answer alone starts the unreachable time. Nothing is sent again (R3.3);
+/// the next Orca change writes the log line, as no later send can.
+#[test]
+fn not_found_flags_without_resend() {
+    let (env, mut c, it, w, s) = assigned();
+    assert!(ring(&mut c, s, Outcome::NotFound).is_some());
+    assert_eq!(unreachable(&env, &mut c, it, s + 15 * MIN - 1), None);
+    let raised = Some(s + 15 * MIN);
+    assert_eq!(unreachable(&env, &mut c, it, s + 15 * MIN), raised);
+    assert_eq!(unreachable(&env, &mut c, it, s + 120 * MIN), raised);
+    assert_eq!(c.bell_due(), None);
+    assert!(job(&mut c, s + 120 * MIN).is_none());
+    assert!(!c.watch().state().keys[&w].bell.told);
+    orca(&mut c, true, vec![row_a()], vec![]);
+    assert!(c.watch().state().keys[&w].bell.told);
+    // A stream clears it. An event owed after that still has no send: the time starts again.
+    drop(arm(&mut c, &[], false));
+    assert_eq!(unreachable(&env, &mut c, it, s + 121 * MIN), None);
+    human_title(&mut c, it, "more");
+    assert!(job(&mut c, s + 136 * MIN).is_none());
+    let raised = Some(s + 136 * MIN);
+    assert_eq!(unreachable(&env, &mut c, it, s + 136 * MIN), raised);
+}
+
+/// BELL-2: after a timeout then not-found nothing more is sent, and the flag counts from the
+/// timeout, also after a restart (the second load reads what the first one rewrote).
+#[test]
+fn timeout_then_not_found_keeps_flag() {
+    let (env, mut c, it, _, s) = assigned();
+    assert!(ring(&mut c, s, timeout()).is_some());
+    assert!(ring(&mut c, s + MIN, Outcome::NotFound).is_some());
+    let raised = Some(s + 15 * MIN);
+    assert_eq!(unreachable(&env, &mut c, it, s + 120 * MIN), raised);
+    assert_eq!(c.bell_due(), None);
+    assert!(job(&mut c, s + 120 * MIN).is_none());
+    for _ in 0..2 {
+        drop(c);
+        c = env.core();
+    }
+    let p = published(true, vec![busy_a()], vec![], vec![]);
+    c.sync_matrix(&p);
+    c.watch_orca(&p.snap, &p.terms);
+    c.observe_orca(&p);
+    assert_eq!(unreachable(&env, &mut c, it, s + 120 * MIN), raised);
+    assert!(job(&mut c, s + 120 * MIN).is_none());
+}
+
+/// BELL-2: a settled worker is never rung, so its still open item is not flagged.
+#[test]
+fn settled_worker_is_not_flagged() {
+    let (env, mut c, it, _, s) = assigned();
+    for m in [0, 1, 3, 7, 15] {
+        assert!(ring(&mut c, s + m * MIN, timeout()).is_some());
+    }
+    let raised = Some(s + 15 * MIN);
+    assert_eq!(unreachable(&env, &mut c, it, s + 16 * MIN), raised);
+    let worker = Worker {
+        dispatch_id: "ctx_000000000001".into(),
+        task_id: Some("task_000000000001".into()),
+        run_id: None,
+        terminal_handle: Some(A.into()),
+        terminal_state: Some("retained".into()),
+        dispatch_status: Some("completed".into()),
+        worktree_id: None,
+        liveness: None,
+        liveness_source: None,
+        observed_at: None,
+        outcome: None,
+        requires_action: None,
+    };
+    let p = published(true, vec![row_a()], vec![], vec![worker]);
+    c.sync_matrix(&p);
+    c.watch_orca(&p.snap, &p.terms);
+    assert_eq!(unreachable(&env, &mut c, it, s + 16 * MIN), None);
+    assert!(job(&mut c, s + 300 * MIN).is_none());
+    assert_eq!(c.bell_due(), None);
+    assert_eq!(unreachable(&env, &mut c, it, s + 300 * MIN), None);
+}
+
+/// BELL-3: the dead-worker notice of another item adds to what A is owed and keeps A's failing
+/// run, so A's own item stays flagged since the same time.
+#[test]
+fn dead_worker_notice_keeps_failing_run() {
+    let (env, mut c, it, w, s) = assigned();
+    let rows = || vec![row_a(), term(W, "tab2:leaf2", "pty2")];
+    orca(&mut c, true, rows(), vec![]);
+    let other = create_as(&mut c, "other", Status::Planned);
+    start(&mut c, other, 2, W);
+    subscribe(&mut c, other);
+    // Whatever that stream delivered, A is owed this one.
+    human_title(&mut c, it, "owed2");
+    // W, started on `other`, is rung too.
+    for m in [0, 1, 3, 7, 15] {
+        while ring(&mut c, s + m * MIN, timeout()).is_some() {}
+    }
+    let raised = Some(s + 15 * MIN);
+    assert_eq!(unreachable(&env, &mut c, it, s + 16 * MIN), raised);
+    let before = c.watch().state().keys[&w].bell.clone();
+    assert!(before.told && !before.owed.is_empty());
+    // W's terminal is gone.
+    let p = published(true, vec![busy_a()], vec![], vec![]);
+    c.sync_matrix(&p);
+    c.watch_orca(&p.snap, &p.terms);
+    c.observe_orca(&p);
+    let key = &c.watch().state().keys[&w];
+    assert_eq!(key.notes.get(&other).map(Vec::len), Some(1));
+    assert_eq!((key.bell.failing, key.bell.told), (before.failing, true));
+    assert!(key.bell.owed.starts_with(&before.owed));
+    assert!(key.bell.owed.len() > before.owed.len());
+    assert_eq!(unreachable(&env, &mut c, it, s + 16 * MIN), raised);
 }

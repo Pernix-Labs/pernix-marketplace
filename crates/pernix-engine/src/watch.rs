@@ -42,7 +42,7 @@ const SETTLE: i64 = 2_000;
 const SPACING: i64 = 60_000;
 /// Re-ring after an outstanding doorbell (R4.2).
 const RERING: i64 = 30 * 60_000;
-/// Failed or timed-out sends in a row for this long: the agent counts as not reached.
+/// No send accepted for this long since the first that was not: the agent counts as not reached.
 const UNREACHED: i64 = 15 * 60_000;
 /// `Bell.owed` cap (DB7): past it the cycle is `blind`.
 const OWED: usize = 64;
@@ -375,6 +375,10 @@ fn rearm(k: &mut Key, w: u32, ops: &mut Vec<Op<'_>>) {
 fn owe(k: &mut Key, w: u32, id: EventIdent, now: Millis, ops: &mut Vec<Op<'_>>) -> bool {
     let b = &mut k.bell;
     let mut opened = start_cycle(b, w, now, ops);
+    // Nothing is sent to a mailbox Orca does not know, so no send restarts the run after an arm.
+    if b.out == Some(Out::NotFound) {
+        b.failing = b.failing.or(Some(now));
+    }
     if b.owed.contains(&id) {
         return opened;
     }
@@ -437,6 +441,14 @@ fn unreached(b: &Bell, now: Millis) -> Option<Millis> {
     b.since?;
     let at = Millis(b.failing?.0.saturating_add(UNREACHED));
     (now >= at).then_some(at)
+}
+
+/// Logs an unreached agent once per failing run: the only trace of one with no open assignment,
+/// as no item can show its flag.
+fn tell(b: &mut Bell, w: u32, now: Millis) {
+    if unreached(b, now).is_some() && !std::mem::replace(&mut b.told, true) {
+        eprintln!("pernixd: doorbell w{w}: no send accepted for 15 min");
+    }
 }
 
 /// Whether `b` may ring `mb` at `now` (design "eligible"; spacing is `due`'s).
@@ -873,12 +885,8 @@ impl Watch {
                 out,
             },
         );
-        // Also the only trace of an agent with no open assignment: no item can show its flag.
-        if let Some(k) = self.state.keys.get_mut(&w)
-            && unreached(&k.bell, now).is_some()
-            && !std::mem::replace(&mut k.bell.told, true)
-        {
-            eprintln!("pernixd: doorbell w{w}: no send accepted for 15 min");
+        if let Some(k) = self.state.keys.get_mut(&w) {
+            tell(&mut k.bell, w, now);
         }
         // An event owed during a send that ended unconfirmed (R3-2, as in `owe`).
         if fresh
@@ -909,14 +917,18 @@ impl Watch {
     }
 
     /// Since when the agent with `handle` counts as not reached: no send to it was accepted for
-    /// `UNREACHED`, and it has no live stream.
+    /// `UNREACHED`, it has no live stream, and it is not a settled worker (never rung).
     pub fn unreached(&self, handle: &Handle, now: Millis) -> Option<Millis> {
         let (w, k) = self
             .state
             .keys
             .iter()
             .find(|(_, k)| k.handles.contains(handle))?;
-        unreached(&k.bell, now).filter(|_| !self.live.iter().any(|l| l.key == *w))
+        let at = unreached(&k.bell, now)?;
+        let snap = self.snap.as_ref()?;
+        let quiet = self.live.iter().any(|l| l.key == *w)
+            || mailbox(k, snap, &self.terms) == Err(NoMail::InactiveWorker);
+        (!quiet).then_some(at)
     }
 
     /// Whether stream `sid` is registered (not replaced, stalled or closed).
@@ -1569,7 +1581,8 @@ impl Watch {
                 opened |= owe(k, w, id, now, &mut ops);
             }
         }
-        for op in &ops {
+        // `owe` has already applied its own ops.
+        for op in ops.iter().filter(|o| matches!(o, Op::Note { .. })) {
             self.state.apply(op);
         }
         self.flush(&ops);
@@ -1642,27 +1655,31 @@ impl Watch {
         self.close_moved(terms, now);
         self.sweep(now);
         let mut open = false;
-        let logged = &mut self.logged;
-        for k in self.state.keys.values_mut() {
+        let (live, logged) = (&self.live, &mut self.logged);
+        for (&w, k) in &mut self.state.keys {
             if k.human || k.bell.since.is_none() {
                 continue;
             }
             open = true;
             k.bell.park = false;
-            if up
-                && let Some(to) = &k.bell.to
-                && let Ok(mb) = mailbox_with(k, snap, terms, &mut |f, v| {
+            if up && let Some(to) = &k.bell.to {
+                let mb = mailbox_with(k, snap, terms, &mut |f, v| {
                     log_unknown(logged, f, v);
-                })
-            {
-                // Back on `to` after a flap: its sends this cycle count again (R2-F3).
-                k.bell.sends = if mb == *to {
-                    k.bell.tried.iter().find(|t| t.0 == mb).map_or(0, |t| t.1)
-                } else {
-                    // A new mailbox is rung after the spacing alone (R3.5).
-                    k.bell.fails = 0;
-                    0
-                };
+                });
+                if let Ok(mb) = &mb {
+                    // Back on `to` after a flap: its sends this cycle count again (R2-F3).
+                    k.bell.sends = if mb == to {
+                        k.bell.tried.iter().find(|t| t.0 == *mb).map_or(0, |t| t.1)
+                    } else {
+                        // A new mailbox is rung after the spacing alone (R3.5).
+                        k.bell.fails = 0;
+                        0
+                    };
+                }
+                // After a not-found answer no later send logs it.
+                if mb != Err(NoMail::InactiveWorker) && !live.iter().any(|l| l.key == w) {
+                    tell(&mut k.bell, w, now);
+                }
             }
         }
         if open {

@@ -90,7 +90,8 @@ pub struct Bell {
     pub sends: u8,
     /// Failed or timed-out sends in a row, at most `RETRIES`: sets the wait before the next.
     pub fails: u8,
-    /// First send of the failing run; `None` once one is accepted or held, or the agent arms.
+    /// First failed or not-found send of the failing run; `None` once one is accepted or held,
+    /// or the agent arms.
     pub failing: Option<Millis>,
     /// In memory: the daemon log has the "not reached" line of this failing run.
     pub told: bool,
@@ -506,7 +507,9 @@ impl State {
                 t.2 |= *out == Out::NotFound;
                 b.sends = t.1;
                 b.to = Some((*to).clone());
-                if *out != Out::NotFound {
+                if *out == Out::NotFound {
+                    b.failing = b.failing.or(Some(*at));
+                } else {
                     (b.failing, b.told) = (None, false);
                     b.rerung |= b.first_at.is_some();
                     b.first_at = b.first_at.or(Some(*at));
@@ -640,7 +643,7 @@ impl State {
                         for i in 1..=*n {
                             let last_nf = *nf && i == *n;
                             let (t, out) = if last_nf {
-                                (at, Out::NotFound)
+                                (b.failing.unwrap_or(at), Out::NotFound)
                             } else {
                                 (early, Out::Accepted)
                             };
@@ -668,6 +671,13 @@ impl State {
                                 out,
                             },
                         );
+                    }
+                    // A not-found answer that did not start the failing run: an unknown one did.
+                    if out == Out::NotFound
+                        && let Some(at) = b.failing.filter(|f| *f != sent)
+                    {
+                        let out = Out::Unknown;
+                        encode(buf, &Op::Rang { w, to, at, out });
                     }
                     for i in 1..=if failed { b.fails.max(1) } else { 1 } {
                         let first = b.failing.filter(|_| failed && i < b.fails);

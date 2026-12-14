@@ -269,7 +269,7 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
     acts: ["Open System"],
   }),
   "agent-unreachable": () => ({
-    text: "Messages from Pernix have not reached the agent for a while. Pernix keeps trying. Check the agent's terminal.",
+    text: "Messages from Pernix have not reached the agent for a while. Check the agent's terminal.",
   }),
 };
 
