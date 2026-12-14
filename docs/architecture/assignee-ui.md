@@ -33,7 +33,15 @@ Spec: [2026-11-28-assignee-ui](../specs/2026-11-28-assignee-ui/requirements.md),
 
 ## Chunks and entry budget
 
-`web/scripts/check-size.mjs` caps gzip size of the entry (`ENTRY_BUDGET`), each lazy group (`CAPS`) and each route (`ROUTE_CAPS`, default `ROUTE_BUDGET` 53248). Each cap sits at its measured size. The comment above `ROUTE_CAPS` logs every raise with its spec and ruling. Steps per commit in the web-w5 [closeout](../specs/2026-11-29-web-w5/closeout.md) section 2 and the footprint-soak [closeout](../specs/2026-11-29-footprint-soak/closeout.md) section 2.
+`web/scripts/check-size.mjs` runs in `pnpm run build`. All its numbers and lists stand in `web/scripts/size-limits.mjs`, their history in `git log -p` of that file (before 2026-12-14: of `check-size.mjs`) and in the PR bodies.
+
+- **Sizes.** `SIZES` records the gzip size of the entry and of each lazy group. A part fails when it is more than `SLACK` (1024 B) over its recorded size. Hash and compression changes move an untouched part by at most 59 B (46 web PRs, 2026-12-05 to 2026-12-13), so they pass without an edit.
+- **Routes.** A route is the entry plus its groups (`ROUTES`). It prints its size and has no limit of its own.
+- **Entry guard.** `ENTRY_MODULES` and `ENTRY_PRELOADS` name the modules bundled into the entry and the lazy files it can load. A new one fails at any size. The Vite plugin `entryModules` in `check-size.mjs` writes the module list and the `import()` list at build time.
+- **`import()` guard.** `LAZY_IMPORTS` names each module that calls `import()` and the module it loads. A new pair fails at any size, because it can load a large part when a page opens. The build cannot tell that from a load on demand, so look once where the call runs, then add the line. It does not see a known pair that moves from a click to page open, or a new caller of a function that already holds the `import()`.
+- **When it fails.** Small growth of several PRs adds up, so the PR that crosses the limit may have added only part of it. Compare with a build of main, look for an import that can be lazy, and never drop a function to save size. If the growth is needed, ask the coordinator with the numbers, change only the lines the message names (and the line of a part that shrank, see below) and give the reason in the PR body. The new recorded size gives that part its full slack back.
+- **When a part shrinks** by more than 1 KB, lower its line in the same PR, or the saved bytes can grow back unseen. The build does not fail for this, its size row shows the difference.
+- **Known gap.** Two PRs that each fit the slack can exceed it together, so main can fail after the second merge. Remedy: the next web PR records the new size. Main is not reverted for it.
 
 - **Entry graph.** `pages/lazy.tsx`, `routes.ts`, `text/rules.ts`, `move/flow.ts`, `client/stream.ts`, `ui/Assignee.tsx` and the nav are on the entry. A new static import from any entry-loaded module grows the entry.
 - **Dep lists.** Each lazy `import()` in an entry module compiles to a `__vite__mapDeps` list of chunk names in the entry. A new shared chunk split under a lazy page adds names to that list and costs entry bytes even though no code moves. This spec paid 329 B this way.

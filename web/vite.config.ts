@@ -1,6 +1,8 @@
 import { defineConfig } from "vitest/config";
+import { entryModules } from "./scripts/check-size.mjs";
 
 export default defineConfig({
+  plugins: [entryModules()],
   worker: { format: "es" },
   build: {
     outDir: "dist",
