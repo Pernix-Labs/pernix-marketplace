@@ -193,7 +193,7 @@ export function NeedsPage() {
   const item = (r: Row) => (
     <>
       <Copyable text={r.entry.id}>
-        <Link class="px-needs__idlink" href={r.href}>
+        <Link class="px-needs__id px-needs__idlink" href={r.href}>
           {r.entry.id}
         </Link>
       </Copyable>

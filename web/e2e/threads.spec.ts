@@ -191,8 +191,8 @@ test.describe("05 states", () => {
   test("Thread list", async ({ fake, page, isMobile }) => {
     world(fake);
     await signIn(page, fake);
-    const rows = list(page).getByRole("listitem").getByRole("link");
-    await expect(rows).toHaveCount(3);
+    const rows = list(page).getByRole("listitem");
+    await expect(list(page).getByRole("listitem").getByRole("link")).toHaveCount(3);
     await expect(rows.nth(0)).toContainText("Check the tests first.");
     await expect(rows.nth(1)).toContainText("Which database should we use?");
     await expect(rows.nth(1)).toContainText("Waiting on you");
@@ -705,7 +705,7 @@ test.describe("api-switch-2 unread (R2)", () => {
   test("unread thread marked read on open", async ({ fake, page, isMobile }) => {
     await signIn(page, fake, UBASE);
     await expect(dot(page)).toHaveCount(1);
-    await expect(dot(page)).toHaveText("Unread");
+    await expect(list(page).getByRole("link", { name: /Unread/ })).toHaveCount(1);
     expect(fake.markReads(), "listing never marks").toEqual([]);
     const release = fake.hold(`/api/items/${UNREAD}/threads/`);
     const sent = page.waitForRequest((r) => r.url().endsWith(`/threads/${T1.id}/read`));
