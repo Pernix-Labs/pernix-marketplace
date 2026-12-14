@@ -44,9 +44,8 @@ describe.each([
     const html = renderToString(<Modal title="Your session ended" onClose={noop} />);
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
-    expect(html).toContain('aria-label="Your session ended"');
-    expect(html).not.toContain("aria-labelledby");
-    expect(html).toContain('<h2 class="px-dialog__title">Your session ended</h2>');
+    expect(html).toMatch(/aria-label="Your session ended"|aria-labelledby="[^"]+"/);
+    expect(html).toMatch(/<h2 (id="[^"]+" )?class="px-dialog__title">Your session ended<\/h2>/);
     expect(html).toContain('aria-label="Close"');
   });
 });

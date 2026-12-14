@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Board, BoardEntry, ItemView, Until } from "../api";
 import { matchesText } from "../board/filters";
 import { Link } from "../router";
@@ -24,6 +24,7 @@ import {
   gateHelper,
   NO_ITEMS,
   NO_MATCH,
+  NOT_LOADED,
   REMOVE_DEP,
   untilLabel,
 } from "./text";
@@ -70,8 +71,8 @@ export function Deps({ deps, onChange, board, view, self, errors, readOnly }: De
   const list = useRef<HTMLDivElement>(null);
   const entries = board?.entries ?? [];
 
-  // Runs after the picker's or menu's own cleanup restored focus, so this target wins.
-  useEffect(() => {
+  // Runs after the picker's or menu's own cleanup, so this target wins, but before a later popup opens.
+  useLayoutEffect(() => {
     if (focusSel === null) return;
     list.current?.querySelector<HTMLElement>(focusSel)?.focus();
     setFocusSel(null);
@@ -121,7 +122,7 @@ export function Deps({ deps, onChange, board, view, self, errors, readOnly }: De
           </Button>
           {picking && (
             <Picker
-              entries={candidates(entries, self, deps)}
+              entries={board && candidates(entries, self, deps)}
               opener={add}
               onPick={pick}
               onClose={() => setPicking(false)}
@@ -206,7 +207,8 @@ export function Picker({
   onPick,
   onClose,
 }: {
-  entries: BoardEntry[];
+  /** null: the board is not read yet. */
+  entries: BoardEntry[] | null;
   opener: { current: HTMLElement | null };
   onPick: (target: string) => void;
   onClose: () => void;
@@ -215,7 +217,7 @@ export function Picker({
   const id = useId();
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
-  const shown = matching(entries, q);
+  const shown = matching(entries ?? [], q);
   const active = Math.min(at, shown.length - 1);
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -263,13 +265,15 @@ export function Picker({
           ))}
         </div>
       ) : (
-        <p class="px-deps-pick__none">{entries.length ? NO_MATCH : NO_ITEMS}</p>
+        <p class="px-deps-pick__none">
+          {!entries ? NOT_LOADED : entries.length ? NO_MATCH : NO_ITEMS}
+        </p>
       )}
     </div>
   );
 
   return mobile ? (
-    <BottomSheet title={ADD_DEP} onClose={onClose}>
+    <BottomSheet title={ADD_DEP} opener={opener.current} onClose={onClose}>
       {body}
     </BottomSheet>
   ) : (

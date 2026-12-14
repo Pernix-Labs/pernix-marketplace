@@ -1,5 +1,6 @@
 import type { RefObject } from "preact";
-import { useLayoutEffect } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import { open } from "./Dialog";
 
 const EDGE = 8;
 
@@ -44,6 +45,51 @@ export function useOnScreen(
     return () => {
       size.disconnect();
       removeEventListener("resize", place);
+    };
+  }, []);
+}
+
+/** Focuses `start(root)`, or the popup itself (give it `tabIndex={-1}`), closes on a press outside and, while it is the layer opened last, on an Escape wherever the focus is, and gives focus back on unmount. */
+export function usePopup(
+  ref: RefObject<HTMLElement | null>,
+  onClose: () => void,
+  start: (root: HTMLElement) => HTMLElement | null,
+  opener?: RefObject<HTMLElement | null>,
+): void {
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  // Layout, not passive: after paint, a key may have missed the popup and a newer one may have focus.
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    // Not the active element first: Safari focuses `main`, not the clicked button in it.
+    const back = opener?.current ?? (document.activeElement as HTMLElement | null);
+    let pressed = false;
+    (start(root) ?? root).focus();
+    const outside = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (root.contains(t) || opener?.current?.contains(t)) return;
+      pressed = true;
+      close.current();
+    };
+    // On the document: the focus may be outside the popup or nowhere.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || open.at(-1) !== root) return;
+      e.preventDefault();
+      close.current();
+    };
+    open.push(root);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      open.splice(open.indexOf(root), 1);
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", outside);
+      const now = document.activeElement;
+      if (now && now !== document.body && !root.contains(now)) return;
+      // A scroll during the press would move the pressed control away before its click.
+      if (back?.isConnected) back.focus({ preventScroll: pressed });
     };
   }, []);
 }

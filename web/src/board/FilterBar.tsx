@@ -7,6 +7,7 @@ import {
   countText,
   DIM_LABEL,
   type Dim,
+  emptyText,
   FilterMenu,
   MenuChip,
   MineChip,
@@ -84,6 +85,7 @@ function DesktopBar({
               note={
                 d === "repo" && f.projects.length > 0 ? "Repos of the chosen projects." : undefined
               }
+              empty={emptyText(d, !!system)}
               onChange={(vs) => onChange(withDim(f, d, vs, entries, system))}
               onClose={() => setOpen(null)}
               opener={opener}

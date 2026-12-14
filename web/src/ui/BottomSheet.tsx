@@ -1,19 +1,21 @@
-import { toChildArray } from "preact";
-import { useRef } from "preact/hooks";
+import { type ComponentChildren, toChildArray } from "preact";
+import { useId, useRef } from "preact/hooks";
 import { type ModalProps, useModal } from "./Dialog";
 import { IconButton } from "./IconButton";
 
 export function BottomSheet({
   full,
   title,
-  heading,
   summary,
   children,
   footer,
   onClose,
-}: ModalProps & { full?: boolean }) {
+  opener,
+  heading,
+}: ModalProps & { full?: boolean; opener?: HTMLElement | null; heading?: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
-  useModal(ref, onClose);
+  const id = useId();
+  useModal(ref, onClose, opener);
   return (
     <div class="px-scrim px-scrim--bottom">
       <div
@@ -21,12 +23,14 @@ export function BottomSheet({
         class={full ? "px-sheet px-sheet--full" : "px-sheet"}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        {...(heading ? { "aria-label": title } : { "aria-labelledby": id })}
       >
         <div class="px-sheet__grip" aria-hidden="true" />
         <div class="px-sheet__head">
           <div class="px-dialog__text">
-            <h2 class="px-dialog__title">{heading ?? title}</h2>
+            <h2 id={id} class="px-dialog__title">
+              {heading ?? title}
+            </h2>
             {summary && <p class="px-dialog__summary">{summary}</p>}
           </div>
           <IconButton icon="close" label="Close" size="touch" onClick={onClose} />

@@ -32,10 +32,14 @@ export function restoreTarget(opener: HTMLElement | null): HTMLElement | null {
   return main?.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? main;
 }
 
-// Open modals, innermost last: only it answers Escape and Tab when a confirm sits over a dialog (R4.8).
-const open: HTMLElement[] = [];
+// Open modals and popups, innermost last: only it answers Escape and Tab when a confirm sits over a dialog (R4.8).
+export const open: HTMLElement[] = [];
 
-export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void) {
+export function useModal(
+  ref: RefObject<HTMLElement | null>,
+  onClose: () => void,
+  from?: HTMLElement | null,
+) {
   const close = useRef(onClose);
   close.current = onClose;
 
@@ -44,7 +48,7 @@ export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
-    const opener = document.activeElement as HTMLElement | null;
+    const opener = from ?? (document.activeElement as HTMLElement | null);
     const inerted = inertOutside(root);
     open.push(root);
     const list = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
@@ -55,7 +59,8 @@ export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void
     )?.focus();
 
     const onKey = (e: KeyboardEvent) => {
-      if (open.at(-1) !== root) return;
+      // A popup that answered this Escape may already be gone from `open`.
+      if (e.defaultPrevented || open.at(-1) !== root) return;
       if (e.key === "Escape") {
         e.preventDefault();
         close.current();
