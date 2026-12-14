@@ -1,7 +1,6 @@
 import { createPortal } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type {
-  DocGate,
   DocKind,
   EventView,
   FlagKind,
@@ -14,7 +13,7 @@ import type {
   SystemStatus,
 } from "../api";
 import { canStart, isGone, offReason, sendApplied } from "../assign/model";
-import { KINDS, sortedFlags } from "../board/Card";
+import { sortedFlags } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
@@ -26,7 +25,6 @@ import { canRestart, docNeeded, flagReasonText, limitsOf } from "../text/flags";
 import {
   docLabel,
   flagLabel,
-  gateLabel,
   projectHref,
   projectKey,
   statusText,
@@ -36,7 +34,6 @@ import { assertNever } from "../text/never";
 import { age } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
-import { DocPips } from "../ui/DocPips";
 import { FlagChip } from "../ui/FlagChip";
 import { IconButton } from "../ui/IconButton";
 import { StatusChip } from "../ui/StatusChip";
@@ -523,32 +520,22 @@ export function Header({
   const pname = v.project;
   return (
     <div class="px-ihead">
-      {!mobile && (
-        <div>
-          <IconButton
-            icon="chevron-left"
-            label="Back"
-            size="sm"
-            onClick={() =>
-              goBack(pkey === null ? "/board" : `/board?project=${encodeURIComponent(pkey)}`)
-            }
-          />
-        </div>
-      )}
       <div class="px-ihead__row">
         <div class="px-ihead__title">
           <div class="px-ihead__meta">
-            <TypeChip type={v.type} label={typeLabel(v.type)} />
-            <span class="px-ihead__id">{v.id}</span>
-            <StatusChip status={v.status} label={statusText(v.status, v.outcome)} />
-            {v.type === "spec" && v.docs && (
-              <DocPips
-                gates={v.docs.map((d) => d.gate) as [DocGate, DocGate, DocGate]}
-                label={v.docs
-                  .map((d, i) => `${docLabel(KINDS[i])} ${gateLabel(d.gate)}`)
-                  .join(", ")}
+            {!mobile && (
+              <IconButton
+                icon="chevron-left"
+                label="Back"
+                size="sm"
+                onClick={() =>
+                  goBack(pkey === null ? "/board" : `/board?project=${encodeURIComponent(pkey)}`)
+                }
               />
             )}
+            <span class="px-ihead__id">{v.id}</span>
+            <TypeChip type={v.type} label={typeLabel(v.type)} />
+            <StatusChip status={v.status} label={statusText(v.status, v.outcome)} />
             {flags.map((f) => (
               <FlagChip
                 key={f.kind}

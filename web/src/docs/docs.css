@@ -103,8 +103,3 @@
     padding: var(--space-4);
   }
 }
-
-/* The dialog wrapper only listens for clicks: it takes no place in the item layout. */
-.px-docs-dialog {
-  display: contents;
-}

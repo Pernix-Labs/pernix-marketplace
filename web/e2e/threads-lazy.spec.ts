@@ -129,7 +129,7 @@ test("tab row: Docs only for Spec, Reports always; one list on both platforms, H
   await expect(page.locator("main h1")).toHaveText("Lazy tabs");
   const names = ["Overview", "Threads", "Reports", "History", "Assignments"];
   const row = async (want: string[]) => {
-    const links = tabs(page).getByRole("link");
+    const links = tabs(page).locator(".px-tabs__tab");
     await expect(links).toHaveCount(want.length);
     for (const [i, n] of want.entries())
       await expect(links.nth(i)).toHaveAccessibleName(new RegExp(`^${n}`));

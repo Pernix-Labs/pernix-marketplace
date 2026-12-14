@@ -46,7 +46,10 @@ test("04: Tasks record shows the DAG count and updates live on a dag event", asy
   });
   fake.emit({ ...event(dagSpec.id, "dag"), id: { item: dagSpec.id, key: "dag-1", group: 0 } });
   await expect(record(page)).toHaveText(/ · 3 of 4 done$/);
-  await page.getByRole("link", { name: /Design/ }).click();
+  await page
+    .getByRole("navigation", { name: "Spec docs" })
+    .getByRole("link", { name: /Design/ })
+    .click();
   await expect(record(page)).not.toContainText(" done");
 });
 

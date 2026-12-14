@@ -190,9 +190,8 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
     }
     if (!focusNext) return;
     focusNext = false;
-    // Opening, switching or closing the Docs dialog: the dialog moves focus and restores its opener (R4.3).
-    const d = (x: string) => x.replace(/\/docs$/, "");
-    if ((d(was) !== was || d(p) !== p) && d(was) === d(p)) return;
+    // A doc switch keeps focus on the control that was used, while that control is still in the page.
+    if (was === p && /\/docs$/.test(p) && document.activeElement !== document.body) return;
     document.querySelector<HTMLElement>('main h1[tabindex="-1"]')?.focus();
   }, [u]);
 }

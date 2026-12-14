@@ -234,7 +234,10 @@ for (const [name, src] of Object.entries(HOSTILE))
     expect(await after.evaluate((e) => getComputedStyle(e).position)).toBe("static");
     expect(await page.evaluate(() => getComputedStyle(document.body).display)).toBe("block");
     expect(await page.evaluate(() => document.adoptedStyleSheets.length)).toBe(0);
-    await page.getByRole("button", { name: "Close" }).first().click({ trial: true });
+    await page
+      .getByRole("navigation", { name: "Item" })
+      .getByRole("link", { name: "Docs", exact: true })
+      .click({ trial: true });
     expect(asked).not.toContain("/x-css");
   });
 

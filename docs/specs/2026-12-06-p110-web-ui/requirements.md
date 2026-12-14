@@ -54,6 +54,10 @@ Code read at `8da55380`.
 - **D5. Annotate stays a page.** The annotate view (`/items/:id/attachments/:at`) has its own notes panel and selection model; it is not moved into the dialog. Opening it from the dialog closes the dialog.
 - **D6. "+" replaces the selection bar** on desktop and mobile; the line range moves into the button's accessible name and tooltip.
 
+## Amendments
+
+- **AM1 (2026-12-14, it_8be5cf067f). Replaces RL5, F9, D4, D5, G3 and Requirement 4.** The Docs view is a page, not a dialog. "Docs" stays in the item tab bar and opens `/items/:id/docs` as a lazy main panel under the tabs, like Threads and Reports, on desktop and on mobile. `?doc=<kind>` selects the doc; a doc switch replaces the entry, so Back leaves the Docs page. Opening Docs moves focus to the item heading, as the other tabs do. Escape, Close, the backdrop and the focus trap no longer apply; Approve confirms stay dialogs. Every other "Docs dialog" in this spec reads "Docs page". Human request 2026-12-14.
+
 ## Goals
 
 - **G1.** Every terminal handle in F4 is a control that focuses that terminal in Orca; failure falls back to copy plus "Copied".

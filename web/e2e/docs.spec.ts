@@ -262,9 +262,7 @@ for (const ro of [
     await expect(approve(page)).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Request changes" })).toHaveCount(0);
     await expect(
-      page
-        .getByRole("dialog")
-        .getByText("This item is on another login's board. It can't be changed here."),
+      page.getByText("This item is on another login's board. It can't be changed here."),
     ).toHaveCount(ro.info ? 1 : 0);
   });
 
