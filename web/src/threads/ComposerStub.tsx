@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { Upload } from "../attach/upload";
 import { part } from "../item/panels";
 import { store, useStore } from "../store";
+import type { Seg } from "../text/labels";
 import { Button } from "../ui/Button";
 import { type Io, type Pending, queue, type Sent, dirty as unsent } from "./send";
 import { EDITOR_FAILED, EDITOR_OFFLINE, EDITOR_UPDATED, REPLY_PLACEHOLDER } from "./text";
@@ -12,9 +13,9 @@ export type Draft = {
   body: string;
   needsReply: boolean;
   uploads: Upload[];
-  error?: string;
+  error?: Seg[];
   title: string;
-  titleError?: string;
+  titleError?: Seg[];
 };
 export type Sel = { start: number; end: number; focus: boolean };
 export type StubProps = {

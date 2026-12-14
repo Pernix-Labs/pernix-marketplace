@@ -9,8 +9,10 @@ import {
   setAutoMergeDefault,
 } from "../client/settings";
 import { useLive } from "../live";
-import { ruleText } from "../text/rules";
+import type { Seg } from "../text/labels";
+import { ruleSegs } from "../text/rules";
 import { Radio } from "../ui/Radio";
+import { Segs } from "../ui/TermLink";
 import { toast } from "../ui/toasts";
 import { ago, retryOnce } from "./model";
 
@@ -54,13 +56,13 @@ type Card = {
 function DefaultCard({ c, now }: { c: Card; now: number }) {
   const { writable } = useLive();
   const [view, setView] = useState<View | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<Seg[] | null>(null);
   // The choice being sent shows until the answer; a refusal or failure reverts it (R6.2).
   const [pending, setPending] = useState<boolean | null>(null);
   useEffect(() => {
     void c.read().then((r) => {
       if (r.ok) setView(r.value);
-      else setNote(gone(r.fail) ? c.oldDaemon : `Couldn't read the ${c.name} default.`);
+      else setNote([gone(r.fail) ? c.oldDaemon : `Couldn't read the ${c.name} default.`]);
     });
   }, []);
 
@@ -77,9 +79,9 @@ function DefaultCard({ c, now }: { c: Card; now: number }) {
       return;
     }
     const f = r.fail;
-    if (gone(f)) setNote(c.oldDaemon);
+    if (gone(f)) setNote([c.oldDaemon]);
     else if (f.type === "api" && "rule" in f.error.detail)
-      setNote(ruleText(f.error.detail.rule, {}, f.error.message));
+      setNote(ruleSegs(f.error.detail.rule, {}, f.error.message));
     else toast("error", c.setFailed);
   };
 
@@ -108,7 +110,7 @@ function DefaultCard({ c, now }: { c: Card; now: number }) {
       )}
       {note && (
         <p class="px-sys__hint" role="alert">
-          {note}
+          <Segs segs={note} />
         </p>
       )}
     </section>

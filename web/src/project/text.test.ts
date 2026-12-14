@@ -3,6 +3,7 @@ import type { ActorView, Error as ApiError } from "../api";
 import { dayTimeText } from "../assign/model";
 import type { Fail } from "../client/http";
 import { actorText } from "../text/history";
+import { segsText } from "../text/labels";
 import { ruleText } from "../text/rules";
 import {
   dayTime,
@@ -17,13 +18,12 @@ import {
 } from "./text";
 
 test("source words", () => {
-  expect(sourceText({ source: "ui" })).toBe("added in the web app");
-  expect(sourceText({ source: "thread", item: "it_0123456789" })).toBe(
-    "in a thread on it_0123456789",
-  );
-  expect(sourceText({ source: "thread" })).toBe("in a thread");
-  expect(sourceText({ source: "verbal" })).toBe("told to the foreman");
-  expect(sourceText({ source: "migrated" })).toBe("imported from plan.md");
+  const words = (r: Parameters<typeof sourceText>[0]) => segsText(sourceText(r));
+  expect(words({ source: "ui" })).toBe("added in the web app");
+  expect(words({ source: "thread", item: "it_0123456789" })).toBe("in a thread on it_0123456789");
+  expect(words({ source: "thread" })).toBe("in a thread");
+  expect(words({ source: "verbal" })).toBe("told to the foreman");
+  expect(words({ source: "migrated" })).toBe("imported from plan.md");
 });
 
 test("webLink: http(s) with a host and no credentials only", () => {
@@ -58,38 +58,41 @@ const api = (status: number, detail: ApiError["detail"], message = "daemon words
 
 test("refusal per code, in plain words", () => {
   expect(refusal(api(403, { rule: { "human-only": { action: "edit-charter" } } }))).toEqual({
-    text: "Only you may edit the charter.",
+    text: ["Only you may edit the charter."],
   });
   expect(
-    refusal(api(403, { rule: { "actor-not-allowed": { action: "add-ruling", role: "AG" } } })).text,
+    segsText(
+      refusal(api(403, { rule: { "actor-not-allowed": { action: "add-ruling", role: "AG" } } }))
+        .text,
+    ),
   ).toBe(ruleText({ "actor-not-allowed": { action: "add-ruling", role: "AG" } }));
   expect(refusal(api(409, { store: { code: "stale-charter", item: null, path: null } }))).toEqual({
-    text: STALE,
+    text: [STALE],
     stale: true,
   });
   for (const id of ["ruling", "context"])
-    expect(refusal(api(404, { "not-found": { id } }))).toEqual({ text: GONE, gone: true });
+    expect(refusal(api(404, { "not-found": { id } }))).toEqual({ text: [GONE], gone: true });
   expect(refusal(api(503, { unavailable: { reason: "project repo" } }))).toEqual({
-    text: "No repo of this project can take changes right now.",
+    text: ["No repo of this project can take changes right now."],
   });
   expect(refusal(api(503, { unavailable: { reason: "repo r1: first fetch pending" } }))).toEqual({
-    text: "A repo of this project is still opening. Try again in a moment.",
+    text: ["A repo of this project is still opening. Try again in a moment."],
   });
   const closed = refusal(
     api(503, {
       unavailable: { reason: "repo r1: needs a login: run `pernix repo login r1 --login <login>`" },
     }),
   );
-  expect(closed.text).toBe("No repo of this project can take changes right now.");
+  expect(segsText(closed.text)).toBe("No repo of this project can take changes right now.");
   const bad = refusal(api(400, { "bad-request": { field: "quote" } }));
   expect(bad.field).toBe("quote");
-  expect(bad.text).not.toMatch(/quote|bad-request/);
+  expect(segsText(bad.text)).not.toMatch(/quote|bad-request/);
   for (const f of [
     { type: "network" },
     { type: "offline" },
     { type: "http", status: 502 },
   ] as Fail[])
-    expect(refusal(f)).toEqual({ text: SAVE_FAILED });
+    expect(refusal(f)).toEqual({ text: [SAVE_FAILED] });
   expect(SAVE_FAILED).toBe("Couldn't save. Try again.");
 });
 
@@ -108,4 +111,10 @@ test("eventText per kind", () => {
   expect(eventText({ kind: "context-added" })).toBe("Context added");
   expect(eventText({ kind: "context-removed" })).toBe("Context removed");
   expect(eventText({ kind: "migrated" })).toBe("Imported from plan.md");
+});
+
+test("G5: the item id in a thread-sourced ruling is a copyable segment", () => {
+  const T = "it_0123456789";
+  const segs = sourceText({ source: "thread", item: T });
+  expect(segs.flatMap((s) => (typeof s === "object" ? [s.id] : []))).toEqual([T]);
 });

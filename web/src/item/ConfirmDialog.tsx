@@ -1,10 +1,12 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useLive } from "../live";
+import type { Seg } from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
+import { Segs } from "../ui/TermLink";
 import { Textarea } from "../ui/Textarea";
 
 export type ConfirmProps = {
@@ -20,7 +22,7 @@ export type ConfirmProps = {
   local?: boolean;
   children?: ComponentChildren;
   busy: boolean;
-  error: string | null;
+  error: Seg[] | null;
   onConfirm(reason?: string): void;
   onClose(): void;
 };
@@ -70,7 +72,7 @@ export function Confirm(p: ConfirmProps) {
           <Textarea
             label={p.reason.label}
             helper={p.reason.helper}
-            error={p.error ?? undefined}
+            error={p.error ? <Segs segs={p.error} /> : undefined}
             size={size}
             required
             value={reason}
@@ -79,7 +81,7 @@ export function Confirm(p: ConfirmProps) {
         )}
         {!p.reason && p.error && (
           <p class="px-confirm__error" role="alert">
-            {p.error}
+            <Segs segs={p.error} />
           </p>
         )}
         {!writable && !p.local && <p class="px-confirm__hint">{RECONNECT}</p>}

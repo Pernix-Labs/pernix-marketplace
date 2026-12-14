@@ -6,6 +6,7 @@ import { MarkdownEditor } from "../editor/MarkdownEditor";
 import { useStore } from "../store";
 import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
+import { Segs } from "../ui/TermLink";
 import {
   type ComposerProps,
   type Draft,
@@ -45,7 +46,7 @@ export const files = (item: string, k: string, fs: File[]) => {
     },
     () =>
       edit(k, {
-        error: COULDNT_UPLOAD,
+        error: [COULDNT_UPLOAD],
         uploads: draftOf(k).uploads.filter((u) => !us.includes(u)),
       }),
   );
@@ -101,7 +102,7 @@ export function Composer({ io, thread, ro, online, mobile, sel, onSent }: Compos
     <div class="px-composer" ref={box}>
       {d.error && (
         <p class="px-composer__err" role="alert">
-          {d.error}
+          <Segs segs={d.error} />
         </p>
       )}
       <MarkdownEditor

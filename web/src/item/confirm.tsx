@@ -4,15 +4,15 @@ import type { Applied, DagRefusal, ItemView, Restored, Stage } from "../api";
 import type { Result } from "../client/http";
 import { action, command } from "../client/routes";
 import { restoreSeal } from "../client/seal";
-import { stageLabel } from "../text/labels";
-import { ruleText } from "../text/rules";
+import { type Seg, stageLabel } from "../text/labels";
+import { ruleSegs } from "../text/rules";
 import { hhmm } from "../time";
 import { Copyable } from "../ui/Copyable";
 import { Radio } from "../ui/Radio";
 import { Confirm } from "./ConfirmDialog";
 
 export type Kind = "merge" | "override" | "restore" | "dag" | "revoke";
-export type Answer = { ok: true; applied?: Applied } | { ok: false; error: string };
+export type Answer = { ok: true; applied?: Applied } | { ok: false; error: Seg[] };
 
 export const DONE: Record<Kind, string> = {
   merge: "Merge approved.",
@@ -73,19 +73,19 @@ export function opening(
       // R4.9: a lost attempt of this opening already restored the item.
       if (lost && "store" in d && d.store.code === "not-tampered") return { ok: true };
       if (kind === "restore" && "rule" in d && typeof d.rule === "object" && "human-only" in d.rule)
-        return { ok: false, error: HUMAN_ONLY.restore };
-      if (!("rule" in d)) return { ok: false, error: f.error.message };
+        return { ok: false, error: [HUMAN_ONLY.restore] };
+      if (!("rule" in d)) return { ok: false, error: [f.error.message] };
       const rule = d.rule;
       return {
         ok: false,
         error:
           typeof rule === "object" && "dag" in rule
-            ? dagText(rule.dag, f.error.message)
-            : ruleText(rule, {}, f.error.message),
+            ? [dagText(rule.dag, f.error.message)]
+            : ruleSegs(rule, {}, f.error.message),
       };
     }
     if (f.type === "network") lost = true;
-    return { ok: false, error: NETWORK[kind] };
+    return { ok: false, error: [NETWORK[kind]] };
   };
 }
 
@@ -110,7 +110,7 @@ export function ConfirmAction({
   stage: Stage | null;
   files: string[];
   busy: boolean;
-  error: string | null;
+  error: Seg[] | null;
   onConfirm(reason?: string, coord?: string): void;
   onClose(): void;
 }) {
@@ -186,7 +186,7 @@ function DagConfirm({
 }: {
   view: ItemView;
   busy: boolean;
-  error: string | null;
+  error: Seg[] | null;
   onConfirm(reason?: string, coord?: string): void;
   onClose(): void;
 }) {

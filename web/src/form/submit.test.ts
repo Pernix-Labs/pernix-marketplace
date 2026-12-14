@@ -184,7 +184,9 @@ describe("create", () => {
       } as Fail,
     ];
     const r = await create(twoStep, new Keys());
-    expect(r.outcome.errors?.deps).toEqual({ "PX-2": "No item PX-2 on this board." });
+    expect(r.outcome.errors?.deps).toEqual({
+      "PX-2": ["No item ", { id: "PX-2" }, " on this board."],
+    });
     expect(r.outcome.errors?.banner).toBeNull();
   });
 

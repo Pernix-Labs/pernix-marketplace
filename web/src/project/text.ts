@@ -1,6 +1,7 @@
 import type { ActorView, CharterView, ProjectEventView, RulingView } from "../api";
 import type { Fail } from "../client/http";
-import { ruleText } from "../text/rules";
+import { idSeg, type Seg } from "../text/labels";
+import { ruleSegs } from "../text/rules";
 import { hhmm } from "../time";
 
 /** The Orca key a `/projects/:key` segment names, or null when it does not decode. */
@@ -23,16 +24,16 @@ export const TABS = [
 export const RENAME_LIMIT =
   "Project data follows the Orca project name. After a rename, items and project data stay under the old name.";
 
-export function sourceText(r: Pick<RulingView, "source" | "item">): string {
+export function sourceText(r: Pick<RulingView, "source" | "item">): Seg[] {
   switch (r.source) {
     case "ui":
-      return "added in the web app";
+      return ["added in the web app"];
     case "thread":
-      return r.item ? `in a thread on ${r.item}` : "in a thread";
+      return r.item ? ["in a thread on ", idSeg(r.item)] : ["in a thread"];
     case "verbal":
-      return "told to the foreman";
+      return ["told to the foreman"];
     case "migrated":
-      return "imported from plan.md";
+      return ["imported from plan.md"];
   }
 }
 
@@ -91,19 +92,24 @@ export const SAVE_FAILED = "Couldn't save. Try again.";
 export const NO_REPO_NOW = "No repo of this project can take changes right now.";
 export const OPENING = "A repo of this project is still opening. Try again in a moment.";
 
-export type Refusal = { field?: string; text: string; stale?: true; gone?: true };
+export type Refusal = { field?: string; text: Seg[]; stale?: true; gone?: true };
 
 export function refusal(f: Fail): Refusal {
-  if (f.type !== "api") return { text: SAVE_FAILED };
+  if (f.type !== "api") return { text: [SAVE_FAILED] };
   const d = f.error.detail;
-  if ("rule" in d) return { text: ruleText(d.rule, {}, f.error.message) };
-  if ("store" in d && d.store.code === "stale-charter") return { text: STALE, stale: true };
+  if ("rule" in d) return { text: ruleSegs(d.rule, {}, f.error.message) };
+  if ("store" in d && d.store.code === "stale-charter") return { text: [STALE], stale: true };
   if ("not-found" in d && ["ruling", "context"].includes(d["not-found"].id))
-    return { text: GONE, gone: true };
+    return { text: [GONE], gone: true };
   // Only a repo still opening says to try again; the daemon's reason names its first fetch.
   if ("unavailable" in d)
-    return { text: d.unavailable.reason.includes("first fetch pending") ? OPENING : NO_REPO_NOW };
+    return {
+      text: [d.unavailable.reason.includes("first fetch pending") ? OPENING : NO_REPO_NOW],
+    };
   if ("bad-request" in d)
-    return { field: d["bad-request"].field, text: "This can't be saved as written. Check it." };
-  return { text: SAVE_FAILED };
+    return {
+      field: d["bad-request"].field,
+      text: ["This can't be saved as written. Check it."],
+    };
+  return { text: [SAVE_FAILED] };
 }

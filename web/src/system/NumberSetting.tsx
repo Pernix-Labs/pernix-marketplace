@@ -4,7 +4,8 @@ import type { Result } from "../client/http";
 import { newKey } from "../client/key";
 import { useLive } from "../live";
 import { loader } from "../pages/lazy";
-import { ruleText } from "../text/rules";
+import type { Seg } from "../text/labels";
+import { ruleSegs } from "../text/rules";
 import { RECONNECT } from "../threads/title";
 import { Button } from "../ui/Button";
 import { TextField } from "../ui/TextField";
@@ -14,7 +15,7 @@ import { LIMIT_ERROR, limitValue, retryOnce } from "./model";
 const dialog = loader(() => import("../item/ConfirmDialog"));
 const OPEN_FAILED = "Couldn't open.";
 
-type Ask = { n: number; key: string; busy: boolean; error: string | null };
+type Ask = { n: number; key: string; busy: boolean; error: Seg[] | null };
 
 export type NumberSettingProps<T> = {
   id: string;
@@ -89,7 +90,7 @@ export function NumberSetting<T>(p: NumberSettingProps<T>) {
       return;
     }
     const rule = e && "rule" in e.detail ? e.detail.rule : null;
-    setAsk({ ...ask, busy: false, error: rule ? ruleText(rule, p.ctx) : p.setFailed });
+    setAsk({ ...ask, busy: false, error: rule ? ruleSegs(rule, p.ctx) : [p.setFailed] });
   };
 
   return (

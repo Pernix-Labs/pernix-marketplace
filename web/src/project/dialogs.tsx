@@ -8,6 +8,7 @@ import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
 import { Radio } from "../ui/Radio";
+import { Segs } from "../ui/TermLink";
 import { Textarea } from "../ui/Textarea";
 import { TextField } from "../ui/TextField";
 import type { Write } from "./CharterEditor";
@@ -27,8 +28,8 @@ function useSend(write: Write, fields: string[]) {
     setErr(x);
     setBusy(false);
   };
-  const under = (f: string) => (err?.field === f ? err.text : undefined);
-  const top = err && !fields.includes(err.field ?? "") ? err.text : null;
+  const under = (f: string) => (err?.field === f ? <Segs segs={err.text} /> : undefined);
+  const top = err && !fields.includes(err.field ?? "") ? <Segs segs={err.text} /> : null;
   return { busy, send, under, top };
 }
 
@@ -36,7 +37,7 @@ function Shell(p: {
   title: string;
   ready: boolean;
   busy: boolean;
-  top: string | null;
+  top: ComponentChildren;
   onSave(): void;
   onClose(): void;
   children: ComponentChildren;

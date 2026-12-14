@@ -22,13 +22,15 @@ import { announcement, beginMove, choose, current, type Gesture, targetsOf } fro
 import { dialogFor } from "../move/needs";
 import { goBack, Link } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
-import { canRestart, docNeeded, flagReasonText, limitsOf } from "../text/flags";
+import { canRestart, docNeeded, flagReasonSegs, flagReasonText, limitsOf } from "../text/flags";
 import {
   docLabel,
   flagLabel,
   gateLabel,
   projectHref,
   projectKey,
+  type Seg,
+  segsText,
   statusText,
   typeLabel,
 } from "../text/labels";
@@ -41,6 +43,7 @@ import { DocPips } from "../ui/DocPips";
 import { FlagChip } from "../ui/FlagChip";
 import { IconButton } from "../ui/IconButton";
 import { StatusChip } from "../ui/StatusChip";
+import { Segs } from "../ui/TermLink";
 import { TypeChip } from "../ui/TypeChip";
 import { toast } from "../ui/toasts";
 import type { Answer, Kind } from "./confirm";
@@ -60,7 +63,7 @@ type Ask = {
   stage: Stage | null;
   send(reason?: string, coord?: string): Promise<Answer>;
   busy: boolean;
-  error: string | null;
+  error: Seg[] | null;
 };
 
 /** DS7: what the flags ask of the human; Approve merge and Override only on a writable, live item. */
@@ -351,7 +354,7 @@ export function Header({
       announcement.set(mod.DONE[a.kind]);
       if (shown) setAsk(null);
     } else if (shown) setAsk({ ...a, busy: false, error: r.error });
-    else toast("error", r.error);
+    else toast("error", segsText(r.error));
   };
 
   const size = mobile ? "touch" : "sm";
@@ -511,13 +514,14 @@ export function Header({
   const flags = sortedFlags(v);
   const inNotice = noticed(v);
   const say = (reason: FlagReason, kind?: FlagKind) =>
-    flagReasonText(reason, { ...v, kind, inProgress: board?.inProgress ?? system?.inProgress });
-  const said = new Set([
-    ...v.flags.map((f) => say(f.reason, f.kind)),
-    ...limitsOf(v).reasons.map((r) => say(r)),
-  ]);
-  if (inNotice) said.delete(say(inNotice));
-  const waits = [...said];
+    flagReasonSegs(reason, { ...v, kind, inProgress: board?.inProgress ?? system?.inProgress });
+  const said = new Map(
+    [...v.flags.map((f) => say(f.reason, f.kind)), ...limitsOf(v).reasons.map((r) => say(r))].map(
+      (s) => [segsText(s), s],
+    ),
+  );
+  if (inNotice) said.delete(segsText(say(inNotice)));
+  const waits = [...said.values()];
 
   const pkey = projectKey(v.project, system);
   const phref = pkey === null ? undefined : projectHref(pkey);
@@ -565,8 +569,8 @@ export function Header({
             {v.title}
           </h1>
           {waits.map((t) => (
-            <p key={t} class="px-ihead__waits">
-              {t}
+            <p key={segsText(t)} class="px-ihead__waits">
+              <Segs segs={t} />
             </p>
           ))}
           {need && <p class="px-ihead__waits">{need}</p>}

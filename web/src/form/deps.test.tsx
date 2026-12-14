@@ -103,11 +103,14 @@ describe("Deps", () => {
       <Deps
         {...base}
         view={viewWith([blocked("item-2")])}
-        errors={{ "item-2": "item-2 already waits on this item. That would be a cycle." }}
+        errors={{
+          "item-2": [{ id: "item-2" }, " already waits on this item. That would be a cycle."],
+        }}
         deps={[{ target: "item-2", until: "implement" }]}
       />,
     );
-    expect(s).toContain("item-2 already waits on this item. That would be a cycle.");
+    expect(s).toContain(" already waits on this item. That would be a cycle.");
+    expect(s).toContain('aria-label="Copy item-2"');
     expect(s).toContain('aria-invalid="true"');
     expect(s).not.toContain("waits until item-2 is Done.");
   });

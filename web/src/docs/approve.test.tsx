@@ -255,7 +255,9 @@ describe("Approve", () => {
     H.pending[0]({ ok: false, fail: { type: "network" } });
     await first;
     const again = dialog();
-    expect(again?.error).toBe("Couldn't approve. Try again.");
+    expect(again?.error?.map((x) => (typeof x === "string" ? x : x.id)).join("")).toBe(
+      "Couldn't approve. Try again.",
+    );
     expect(again?.busy).toBe(false);
     const second = (again as unknown as { onConfirm(): Promise<void> }).onConfirm();
     H.pending[1](ok(view()));

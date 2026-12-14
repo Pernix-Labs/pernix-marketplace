@@ -5,7 +5,6 @@ import { useBoard } from "../live";
 import { type Seg, stageLabel, statusLabel } from "../text/labels";
 import { docsApprovedRows, preSegs } from "../text/pre";
 import { preFailureSegs } from "../text/rules";
-
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";

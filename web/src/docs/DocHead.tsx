@@ -6,12 +6,13 @@ import { part } from "../item/panels";
 import { useLive } from "../live";
 import { announcement } from "../move/flow";
 import { Link } from "../router";
-import { docLabel } from "../text/labels";
-import { ruleText } from "../text/rules";
+import { docLabel, type Seg, segsText } from "../text/labels";
+import { ruleSegs } from "../text/rules";
 import { RECONNECT, readOnlyText } from "../threads/title";
 import { useNow } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { Segs } from "../ui/TermLink";
 import { toast } from "../ui/toasts";
 import { docState, kindsOf, recordText, shownHash } from "./model";
 import {
@@ -34,7 +35,7 @@ export { KINDS };
 
 export type ApproveAnswer =
   | { ok: true; applied: Applied }
-  | { ok: false; error: string; refused: boolean; mismatch: boolean };
+  | { ok: false; error: Seg[]; refused: boolean; mismatch: boolean };
 
 /** DS5: one key per opening; every Retry of this opening reuses it. `hash` is the version shown when it opened. */
 export function approveOpening(
@@ -53,10 +54,10 @@ export function approveOpening(
       const d = f.error.detail;
       const rule = "rule" in d ? d.rule : null;
       const mismatch = typeof rule === "object" && rule !== null && "doc-hash-mismatch" in rule;
-      const text = rule ? ruleText(rule, {}, f.error.message) : f.error.message;
+      const text = rule ? ruleSegs(rule, {}, f.error.message) : [f.error.message];
       return { ok: false, refused: true, mismatch, error: text };
     }
-    return { ok: false, refused: false, mismatch: false, error: APPROVE_FAILED };
+    return { ok: false, refused: false, mismatch: false, error: [APPROVE_FAILED] };
   };
 }
 
@@ -67,7 +68,7 @@ type Ask = {
   hash: string;
   send: () => Promise<ApproveAnswer>;
   busy: boolean;
-  error: string | null;
+  error: Seg[] | null;
 };
 
 /** DS4 switcher + header (shared with annotate). `head` false = switcher only (missing doc). */
@@ -103,7 +104,7 @@ export function DocHead({
   const { writable, system } = useLive();
   const roText = readOnlyText(view, system);
   const [ask, setAskState] = useState<Ask | null>(null);
-  const [banner, setBanner] = useState<{ doc: DocKind; text: string } | null>(null);
+  const [banner, setBanner] = useState<{ doc: DocKind; text: Seg[] } | null>(null);
   const [mod, setMod] = useState<typeof import("../item/ConfirmDialog") | null>(null);
   const [lost, setLost] = useState(false);
   const askRef = useRef(ask);
@@ -155,15 +156,15 @@ export function DocHead({
       if (r.mismatch) {
         const g = await item(view.id);
         if (g.ok) set(g.value, []);
-        text = `${text} ${g.ok ? MISMATCH : LOAD_FAILED}`;
+        text = [...text, " ", g.ok ? MISMATCH : LOAD_FAILED];
       }
       // DS9: after close a refusal is a toast only; the header banner is for the open dialog.
       if (askRef.current?.send === a.send) {
         setAsk(null);
         setBanner({ doc: a.doc, text });
-      } else toast("error", text);
+      } else toast("error", segsText(text));
     } else if (open) setAsk({ ...a, busy: false, error: r.error });
-    else toast("error", r.error);
+    else toast("error", segsText(r.error));
   };
   return (
     <div class="px-dochead">
@@ -234,7 +235,7 @@ export function DocHead({
       {head && banner?.doc === doc && (
         <Banner
           tone="error"
-          title={banner.text}
+          title={<Segs segs={banner.text} />}
           size={mobile ? "mobile" : "desktop"}
           role="alert"
         />

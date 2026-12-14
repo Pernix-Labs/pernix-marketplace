@@ -1,4 +1,4 @@
-import { options, type VNode } from "preact";
+import { type ComponentChildren, options, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
@@ -11,7 +11,7 @@ import {
   system,
   tamperedItem,
 } from "../../e2e/fake/fixtures";
-import type { Flag, HistoryView, ItemView, Op, PrState } from "../api";
+import type { Flag, FlagReason, HistoryView, ItemView, Op, PrState } from "../api";
 import type { Fail } from "../client/http";
 
 const board = {
@@ -73,6 +73,8 @@ const ev = (op: Op, at: number, i: number, actor: HistoryView["actor"] = "human"
   op,
 });
 const v = (o: Partial<ItemView> = {}): ItemView => ({ ...item(ID), ...o });
+const textOf = (node: ComponentChildren) =>
+  renderToString(<span>{node}</span>).replace(/<[^>]+>/g, "");
 const flag = (kind: Flag["kind"], reason: Flag["reason"]): Flag => ({ kind, reason, raisedAt: 0 });
 const pr = (o: Partial<PrState> = {}): PrState => ({
   number: 41,
@@ -119,7 +121,7 @@ describe("notice precedence", () => {
       }),
     );
     expect(n).toMatchObject({ tone: "error", title: "Needs attention" });
-    expect(n?.body).toBe(
+    expect(textOf(n?.body)).toBe(
       "The agent has shown no activity since it started. It may need a restart.",
     );
   });
@@ -134,14 +136,16 @@ describe("notice precedence", () => {
     const a = (end: unknown, sha: string | null) =>
       ({ end, pause: { at: 0, sha, note: null } }) as unknown as ItemView["assignments"][number];
     const paused = { flags: [flag("paused", "paused")] };
-    expect(noticeFor(v({ ...paused, assignments: [a(null, "4e1b9c0aa11ce5")] }))?.body).toBe(
-      "Last pushed 4e1b9c0. Resume from the foreman.",
-    );
     expect(
-      noticeFor(v({ ...paused, assignments: [a({ at: 0 }, "4e1b9c0aa11ce5"), a(null, null)] }))
-        ?.body,
-    ).toBe(noticeFor(v(paused))?.body);
-    expect(noticeFor(v(paused))?.body).not.toContain("Last pushed");
+      textOf(noticeFor(v({ ...paused, assignments: [a(null, "4e1b9c0aa11ce5")] }))?.body),
+    ).toBe("Last pushed 4e1b9c0. Resume from the foreman.");
+    expect(
+      textOf(
+        noticeFor(v({ ...paused, assignments: [a({ at: 0 }, "4e1b9c0aa11ce5"), a(null, null)] }))
+          ?.body,
+      ),
+    ).toBe(textOf(noticeFor(v(paused))?.body));
+    expect(textOf(noticeFor(v(paused))?.body)).not.toContain("Last pushed");
   });
   test("lww beats red CI and links to History", () =>
     expect(
@@ -972,4 +976,18 @@ describe("lazy parts", () => {
     expect(await p.load()).toBe(mod);
     expect(imp).toHaveBeenCalledTimes(2);
   });
+});
+
+test("G2: the commit in a paused notice and the target in a dependency notice are copyable", () => {
+  const sha = "4e1b9c0aa11ce5f0";
+  const a = {
+    end: null,
+    pause: { at: 0, sha, note: null },
+  } as unknown as ItemView["assignments"][number];
+  const paused = noticeFor(v({ flags: [flag("paused", "paused")], assignments: [a] }))?.body;
+  expect(renderToString(<span>{paused}</span>)).toContain(`aria-label="Copy ${sha}"`);
+  const T = "it_e2d94a0c6b";
+  const dep = { dependency: { target: T, until: "implement", abandoned: false } } as FlagReason;
+  const blocked = noticeFor(v({ flags: [flag("attention", dep)] }))?.body;
+  expect(renderToString(<span>{blocked}</span>)).toContain(`aria-label="Copy ${T}"`);
 });

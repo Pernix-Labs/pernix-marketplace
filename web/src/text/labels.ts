@@ -180,3 +180,6 @@ export const idSeg = (id: string, shown?: string): Seg => ({ id, shown });
 
 export const segsText = (segs: Seg[]): string =>
   segs.map((s) => (typeof s === "string" ? s : (s.shown ?? s.id))).join("");
+
+export const joinSegs = (lists: Seg[][], sep: string): Seg[] =>
+  lists.flatMap((l, i) => (i ? [sep, ...l] : l));

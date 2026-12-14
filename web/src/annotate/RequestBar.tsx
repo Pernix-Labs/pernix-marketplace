@@ -3,13 +3,15 @@ import type { Applied, ItemView, NoteView } from "../api";
 import type { Result } from "../client/http";
 import { action, command } from "../client/routes";
 import { useLive } from "../live";
-import { ruleText } from "../text/rules";
+import type { Seg } from "../text/labels";
+import { ruleSegs } from "../text/rules";
 import { RECONNECT } from "../threads/title";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { CodeBlock } from "../ui/CodeBlock";
 import { Copyable } from "../ui/Copyable";
 import { copyWithTip } from "../ui/copy";
+import { Segs } from "../ui/TermLink";
 import { flush } from "./deletes";
 import { COPY, cliLine, notesText, REQUEST_CHANGES, RETRY, SEND_FAILED, SENDING } from "./text";
 
@@ -20,7 +22,7 @@ export const drafts = (notes: NoteView[], hidden: readonly string[]) =>
 type Send = () => Promise<Result<Applied>>;
 type State =
   | { s: "idle" | "busy" | "sent" }
-  | { s: "refused"; text: string }
+  | { s: "refused"; text: Seg[] }
   | { s: "failed"; send: Send };
 
 /** DS14: "<n> notes" + Request changes; flushes pending deletes first, one key per activation. */
@@ -50,7 +52,7 @@ export function RequestBar(p: {
     const f = r.fail;
     if (f.type === "api" && f.status < 500 && f.status !== 401) {
       const d = f.error.detail;
-      const text = "rule" in d ? ruleText(d.rule, {}, f.error.message) : f.error.message;
+      const text = "rule" in d ? ruleSegs(d.rule, {}, f.error.message) : [f.error.message];
       setSt({ s: "refused", text });
     } else setSt({ s: "failed", send });
   };
@@ -73,7 +75,12 @@ export function RequestBar(p: {
         </div>
       )}
       {st.s === "refused" && (
-        <Banner tone="error" title={st.text} role="alert" size={p.mobile ? "mobile" : "desktop"} />
+        <Banner
+          tone="error"
+          title={<Segs segs={st.text} />}
+          role="alert"
+          size={p.mobile ? "mobile" : "desktop"}
+        />
       )}
       {(p.drafts > 0 || busy || st.s === "failed") && (
         <div class={`px-reqbar${p.mobile ? " px-reqbar--dock" : ""}`} aria-busy={busy}>

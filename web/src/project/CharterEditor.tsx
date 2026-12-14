@@ -4,10 +4,12 @@ import type { CharterView, ProjectCommand, ProjectView } from "../api";
 import { newKey } from "../client/key";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
 import { useLive } from "../live";
+import type { Seg } from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
+import { Segs } from "../ui/TermLink";
 import type { Refusal } from "./text";
 
 export type Write = (cmd: ProjectCommand, key: string) => Promise<Refusal | null>;
@@ -17,7 +19,7 @@ export type Open = {
   seen: string[];
   key: string;
   state: "editing" | "new-conflict" | "stale";
-  error: string | null;
+  error: Seg[] | null;
 };
 
 const revs = (v: ProjectView) => v.conflicts.map((c) => c.rev);
@@ -55,7 +57,7 @@ export async function attempt(
   failed: string,
 ): Promise<Open | null> {
   const v = await read();
-  if (!v) return { ...o, error: failed };
+  if (!v) return { ...o, error: [failed] };
   const g = guard(o, v);
   // Only a moved base or a new conflict blocks; a conflict that left only shrinks `seen`.
   if (g.state === "stale" || g.seen.some((r) => !o.seen.includes(r))) return g;
@@ -176,7 +178,7 @@ export function CharterEditor({
       )}
       {o.error && (
         <p class="px-proj__error" role="alert">
-          {o.error}
+          <Segs segs={o.error} />
         </p>
       )}
       {!writable && <p class="px-proj__meta">{RECONNECT}</p>}

@@ -200,7 +200,6 @@ export const ENTRY_PRELOADS = [
   "SystemPage.js",
   "Tabs.css",
   "Tabs.js",
-  "TermLink.js",
   "TextField.js",
   "Textarea.js",
   "assign.js",

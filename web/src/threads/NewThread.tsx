@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { navigate } from "../router";
 import { useStore } from "../store";
 import { Button } from "../ui/Button";
+import { Segs } from "../ui/TermLink";
 import { TextField } from "../ui/TextField";
 import { ComposerStub, draftKey, drafts, EMPTY, edit, settle } from "./ComposerStub";
 import { type Io, queue, type Sent, send } from "./send";
@@ -31,7 +32,9 @@ export function NewThread({ io, online, mobile }: { io: Io; online: boolean; mob
       <TextField
         label="Title"
         helper={NEW_HELPER}
-        error={d.titleError ?? (titleLong(d.title) ? TITLE_LONG : undefined)}
+        error={
+          d.titleError ? <Segs segs={d.titleError} /> : titleLong(d.title) ? TITLE_LONG : undefined
+        }
         value={d.title}
         readOnly={!!pend}
         size={mobile ? "touch" : "md"}

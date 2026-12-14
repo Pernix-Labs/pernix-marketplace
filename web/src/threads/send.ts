@@ -1,7 +1,8 @@
 import type { EventView, ItemView, NewAttachment, ThreadView } from "../api";
 import { command } from "../client/routes";
 import { type Store, store } from "../store";
-import { ruleText } from "../text/rules";
+import type { Seg } from "../text/labels";
+import { ruleSegs } from "../text/rules";
 
 /** DS5: an unsent post. `thread` is a thread id or "new"; `key` is reused by every retry. */
 export type Pending = {
@@ -21,7 +22,7 @@ export type Io = {
   fresh: () => Promise<ItemView | null>;
 };
 
-export type Sent = { thread?: string; error?: string; field?: "title" };
+export type Sent = { thread?: string; error?: Seg[]; field?: "title" };
 
 // Page-lifetime memory only: nothing goes to browser storage (C3).
 const stores = new Map<string, Store<Pending[]>>();
@@ -97,7 +98,7 @@ export async function send(item: string, p: Pending, io: Io): Promise<Sent> {
   if (f.type === "api" && f.status < 500 && f.status !== 401) {
     patch(item, p.key, null);
     const d = f.error.detail;
-    const error = "rule" in d ? ruleText(d.rule, {}, f.error.message) : f.error.message;
+    const error = "rule" in d ? ruleSegs(d.rule, {}, f.error.message) : [f.error.message];
     const text = "rule" in d && typeof d.rule === "object" && "text" in d.rule ? d.rule.text : null;
     return text && Object.values(text)[0].field === "title" ? { error, field: "title" } : { error };
   }

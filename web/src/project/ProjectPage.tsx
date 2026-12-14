@@ -9,7 +9,7 @@ import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { Link, navigate, setLeaveGuard, useRoute } from "../router";
 import type { Params } from "../routes";
 import { plural, projectOf, syncWord } from "../system/model";
-import { projectHref, projectLabel, statusLabel } from "../text/labels";
+import { projectHref, projectLabel, type Seg, statusLabel } from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { useNow } from "../time";
 import { Banner } from "../ui/Banner";
@@ -60,7 +60,7 @@ type Open =
   | { kind: "retire"; r: RulingView }
   | { kind: "remove"; c: ContextView }
   | { kind: "switch"; to: string; replace?: boolean };
-type Ask = { key: string; busy: boolean; error: string | null };
+type Ask = { key: string; busy: boolean; error: Seg[] | null };
 type Mods = {
   editor?: typeof import("./CharterEditor");
   dialogs?: typeof import("./dialogs");

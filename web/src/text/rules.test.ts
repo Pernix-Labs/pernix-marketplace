@@ -16,11 +16,13 @@ import type {
   Status,
   TextField,
 } from "../api";
+import { segsText } from "./labels";
 import { docsApprovedRows, preText } from "./pre";
 import {
   actionText,
   fieldLabel,
   preFailureText,
+  ruleSegs,
   ruleText,
   targetHint,
   textFieldLabel,
@@ -590,4 +592,18 @@ test("test-cases rule texts (R3.4, R3.6, R5.3, R7.1)", () => {
   expect(ruleText({ "doc-not-allowed": { doc: "design" } })).toBe(
     "Design does not apply to this item type.",
   );
+});
+
+test("G4: the ids a rule message names are copyable segments", () => {
+  const T = "it_1234567890";
+  const sha = "4e1b9c0aa11ce5f0";
+  const cases: [RuleError, string[], string][] = [
+    [{ "unknown-item": T }, [T], `No item ${T}.`],
+    [{ "stale-head": { head: sha } }, [sha], "The branch moved past 4e1b9c0."],
+  ];
+  for (const [e, want, text] of cases) {
+    const segs = ruleSegs(e);
+    expect(segs.flatMap((s) => (typeof s === "object" ? [s.id] : []))).toEqual(want);
+    expect(segsText(segs)).toBe(text);
+  }
 });

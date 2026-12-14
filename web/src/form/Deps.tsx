@@ -3,7 +3,6 @@ import type { Board, BoardEntry, ItemView, Until } from "../api";
 import { matchesText } from "../board/filters";
 import { Link } from "../router";
 import { type Seg, statusText } from "../text/labels";
-
 import { BottomSheet } from "../ui/BottomSheet";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
@@ -59,7 +58,7 @@ export type DepsProps = {
   board: Board | null;
   view: ItemView | null;
   self: string | null;
-  errors: Record<string, string>;
+  errors: Record<string, Seg[]>;
   readOnly: boolean;
 };
 
@@ -147,7 +146,7 @@ function DepRow({
   dep: Dep;
   title: string | undefined;
   helper: Seg[];
-  error: string | undefined;
+  error: Seg[] | undefined;
   readOnly: boolean;
   touch: boolean;
   onUntil: (u: Until) => void;
@@ -190,7 +189,7 @@ function DepRow({
       <Select
         label={GATE_POINT}
         helper={<Segs segs={helper} />}
-        error={error}
+        error={error && <Segs segs={error} />}
         options={GATES}
         value={dep.until}
         size={touch ? "touch" : "md"}

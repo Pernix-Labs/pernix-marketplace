@@ -6,8 +6,9 @@ import type {
   ItemView,
   Stage,
   Status,
+  Until,
 } from "../api";
-import { docLabel, stageLabel } from "./labels";
+import { docLabel, idSeg, type Seg, segsText, stageLabel } from "./labels";
 import { assertNever } from "./never";
 
 /** The stages where the daemon accepts a restart (`check_target` in pernix-rules restart.rs). */
@@ -58,6 +59,29 @@ export const docNeeded = (d: DocKind, v: Ctx) => d !== "test-cases" || !v.skips?
 
 const GATE = { start: "Start", implement: "In Progress", merge: "Merge" };
 
+type Dep = { target: string; until: Until; abandoned: boolean };
+
+function depSegs({ target, until, abandoned }: Dep, ctx: Ctx): Seg[] {
+  const own = ctx.writable !== false;
+  const merge = until === "merge";
+  // The daemon locks a merge dependency once a pull request is merged (`gate_passed` in pernix-rules deps.rs).
+  if (abandoned)
+    return [
+      idSeg(target),
+      " was abandoned.",
+      ...(own && !(merge && !!ctx.pr?.merged) ? [" Remove or replace this dependency."] : []),
+    ];
+  return merge && (closing(ctx) || ctx.skips?.includes("pr"))
+    ? [idSeg(target), " is not Done."]
+    : [`${GATE[until]} waits until `, idSeg(target), " is Done."];
+}
+
+export function flagReasonSegs(r: FlagReason, ctx: Ctx = {}): Seg[] {
+  return typeof r === "object" && "dependency" in r
+    ? depSegs(r.dependency, ctx)
+    : [flagReasonText(r, ctx)];
+}
+
 export function flagReasonText(r: FlagReason, ctx: Ctx = {}): string {
   const own = ctx.writable !== false;
   const your = own ? "your" : "the owner's";
@@ -72,16 +96,7 @@ export function flagReasonText(r: FlagReason, ctx: Ctx = {}): string {
           ? "The foreman has to decide how it continues."
           : DROP;
   if (typeof r === "object") {
-    if ("dependency" in r) {
-      const { target, until, abandoned } = r.dependency;
-      const merge = until === "merge";
-      // The daemon locks a merge dependency once a pull request is merged (`gate_passed` in pernix-rules deps.rs).
-      if (abandoned)
-        return `${target} was abandoned.${own && !(merge && merged) ? " Remove or replace this dependency." : ""}`;
-      return merge && (done || ctx.skips?.includes("pr"))
-        ? `${target} is not Done.`
-        : `${GATE[until]} waits until ${target} is Done.`;
-    }
+    if ("dependency" in r) return segsText(depSegs(r.dependency, ctx));
     if ("doc-approval" in r) {
       const d = r["doc-approval"];
       if (!docNeeded(d, ctx)) return "QA is skipped, so the test cases need no approval.";

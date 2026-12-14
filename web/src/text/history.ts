@@ -110,7 +110,13 @@ function idLine(op: Op): Seg[] | null {
   return null;
 }
 
+function addedLine(id: string, item: ItemView): Seg[] {
+  return ["Added ", item.attachments.find((a) => a.id === id)?.name ?? idSeg(id)];
+}
+
 export function opSegs(op: Op, item: ItemView): Seg[] {
+  if (typeof op === "object" && "attachment-added" in op)
+    return addedLine(op["attachment-added"], item);
   return idLine(op) ?? [opText(op, item)];
 }
 
@@ -146,7 +152,8 @@ export function opText(op: Op, item: ItemView): string {
   }
   if ("outcome" in op) {
     const o = op.outcome;
-    if (typeof o === "object") throw new Error("superseded outcome is an id line");
+    // A superseded outcome is an id line above, so an object cannot reach this switch.
+    if (typeof o === "object") return segsText(idLine(op) ?? []);
     switch (o) {
       case "dropped":
         return "Abandoned: dropped";
@@ -182,8 +189,7 @@ export function opText(op: Op, item: ItemView): string {
     return to === null ? "Auto Merge set to Use default" : `Auto Merge ${to ? "on" : "off"}`;
   }
   if ("attachment-added" in op) {
-    const id = op["attachment-added"];
-    return `Added ${item.attachments.find((a) => a.id === id)?.name ?? id}`;
+    return segsText(addedLine(op["attachment-added"], item));
   }
   if ("doc-uploaded" in op) return `${docLabel(op["doc-uploaded"].doc)} uploaded`;
   if ("doc-submitted" in op) return `${docLabel(op["doc-submitted"])} submitted`;
@@ -212,7 +218,6 @@ export function opText(op: Op, item: ItemView): string {
     const a = item.assignments[index]?.actor;
     return `Assignment of ${typeof a === "object" ? a.agent.agent : who(a)} ${endReasonText(reason)}`;
   }
-  if ("paused" in op) return "Paused";
   if ("resumed" in op) return "Resumed";
   if ("branch" in op) return `Branch ${op.branch.to}`;
   if ("review-opened" in op) return `Code Review round ${op["review-opened"].round} opened`;

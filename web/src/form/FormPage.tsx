@@ -11,7 +11,16 @@ import { useBoard, useLive } from "../live";
 import { beginMove, choose } from "../move/flow";
 import { goBack, Link, navigate, useRoute } from "../router";
 import { PARAM, type Params } from "../routes";
-import { effortLabel, projectHref, projectKey, statusText, typeLabel } from "../text/labels";
+import {
+  effortLabel,
+  joinSegs,
+  projectHref,
+  projectKey,
+  type Seg,
+  segsText,
+  statusText,
+  typeLabel,
+} from "../text/labels";
 import { Banner } from "../ui/Banner";
 import { Breadcrumb } from "../ui/Breadcrumb";
 import { Button } from "../ui/Button";
@@ -21,6 +30,7 @@ import { useLeaveGuard } from "../ui/guard";
 import { IconButton } from "../ui/IconButton";
 import { useMobile } from "../ui/media";
 import { StatusChip } from "../ui/StatusChip";
+import { Segs } from "../ui/TermLink";
 import { countText, errorCount, savedText } from "./errors";
 import { locksOf } from "./locks";
 import { type FieldState, MainPanel } from "./MainPanel";
@@ -450,6 +460,12 @@ function Form({
   );
 }
 
+const sentence = (...parts: (Seg[] | string | null | undefined)[]): Seg[] =>
+  joinSegs(
+    parts.flatMap((p) => (p ? [typeof p === "string" ? [p] : p] : [])),
+    " ",
+  );
+
 export function Failure({
   shown: { outcome: o, kind },
   tone,
@@ -461,17 +477,15 @@ export function Failure({
 }) {
   const e = o.errors;
   const n = e ? errorCount(e) : 0;
-  let title: string;
-  let body: string | null;
+  let title: Seg[];
+  let body: Seg[] | null;
   if (kind === "create") {
-    title = n ? countText(n) : (e?.banner ?? CREATE_FAILED);
+    title = n ? [countText(n)] : (e?.banner ?? [CREATE_FAILED]);
     body =
-      title === CREATE_FAILED
-        ? null
-        : [n ? e?.banner : null, NOTHING_CREATED].filter(Boolean).join(" ");
+      segsText(title) === CREATE_FAILED ? null : sentence(n ? e?.banner : null, NOTHING_CREATED);
   } else {
-    title = n ? countText(n) : (e?.banner ?? SAVE_FAILED);
-    body = [n ? e?.banner : null, savedText(o.saved, o.unsaved)].filter(Boolean).join(" ");
+    title = n ? [countText(n)] : (e?.banner ?? [SAVE_FAILED]);
+    body = sentence(n ? e?.banner : null, savedText(o.saved, o.unsaved));
   }
   const fields = Object.keys(e?.fields ?? {}) as FieldKey[];
   const deps = Object.keys(e?.deps ?? {});
@@ -485,7 +499,7 @@ export function Failure({
     <Banner
       tone="error"
       role="alert"
-      title={title}
+      title={<Segs segs={title} />}
       size={tone}
       action={
         o.failure === "network" && (
@@ -497,7 +511,7 @@ export function Failure({
     >
       {(body || fields.length > 0 || deps.length > 0) && (
         <>
-          {body}
+          {body && <Segs segs={body} />}
           {(fields.length > 0 || deps.length > 0) && (
             <span class="px-form__fixes">
               {fields.map((k) => (

@@ -289,11 +289,11 @@ describe("Restore sealed version", () => {
     let done = d.onConfirm();
     H.pending[0](refusal);
     await done;
-    expect(dialog()?.props.error).toBe("Only the human may restore a sealed item.");
+    expect(dialog()?.props.error).toEqual(["Only the human may restore a sealed item."]);
     done = again();
     H.pending[1]({ ok: false, fail: { type: "network" } });
     await done;
-    expect(dialog()?.props.error).toBe("Couldn't restore. Try again.");
+    expect(dialog()?.props.error).toEqual(["Couldn't restore. Try again."]);
     expect(set).not.toHaveBeenCalled();
     expect(fresh).not.toHaveBeenCalled();
     expect(find(render(), (n) => n.props?.children === "Restore sealed version")).toBeDefined();
@@ -400,7 +400,7 @@ describe("send owned by Header", () => {
     H.pending[0]({ ok: false, fail: { type: "network" } });
     await done;
     const now = find(render(), (n) => n.type === confirm.ConfirmAction)?.props;
-    expect(now?.error).toBe("Couldn't approve the merge. Try again.");
+    expect(now?.error).toEqual(["Couldn't approve the merge. Try again."]);
     expect(now?.busy).toBe(false);
     expect(toastStore.get()).toBeNull();
   });
@@ -749,6 +749,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
       </>,
     );
   const count = (s: string, text: string) => s.split(text).length - 1;
+  const textOf = (s: string) => s.replace(/<[^>]+>/g, "");
   type Tag<T> = T extends string ? T : keyof T;
   type Row = {
     kind: Flag["kind"];
@@ -909,7 +910,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
   });
   test.each(all)("$tag: its sentence once, and its action", (r) => {
     const s = page(spec([raised(r)], r.at));
-    expect(count(s, r.text)).toBe(1);
+    expect(count(textOf(s), r.text)).toBe(1);
     if (r.action) expect(s).toContain(`>${r.action}<`);
   });
   test("several flags: every sentence once, and each action", () => {
@@ -917,7 +918,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     const on = all.filter((r) => tags.includes(r.tag));
     const s = page(spec(on.map(raised)));
     for (const r of on) {
-      expect(count(s, r.text)).toBe(1);
+      expect(count(textOf(s), r.text)).toBe(1);
       if (r.action) expect(s).toContain(`>${r.action}<`);
     }
     expect(s).not.toContain(">Override<");

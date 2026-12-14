@@ -8,9 +8,11 @@ import { command } from "../client/routes";
 import type { EditorApi, Spot } from "../editor/MarkdownEditor";
 import { useLive } from "../live";
 import { store, useStore } from "../store";
-import { ruleText } from "../text/rules";
+import type { Seg } from "../text/labels";
+import { ruleSegs } from "../text/rules";
 import { RECONNECT } from "../threads/title";
 import { Button } from "../ui/Button";
+import { Segs } from "../ui/TermLink";
 import {
   bytes,
   COULDNT_UPLOAD,
@@ -30,16 +32,16 @@ export type Upload = {
   file: File;
   state: "uploading" | "done" | "failed";
   staged?: Staged;
-  error?: string;
+  error?: Seg[];
 };
 
 /** Every limit comes from the daemon's refusal (R6.6). */
-export function uploadError(f: Fail, size: number): string {
-  if (f.type !== "api") return COULDNT_UPLOAD;
+export function uploadError(f: Fail, size: number): Seg[] {
+  if (f.type !== "api") return [COULDNT_UPLOAD];
   const d = f.error.detail;
-  if ("too-large" in d) return limitText(size, d["too-large"].limit);
-  if ("rule" in d) return ruleText(d.rule, {}, f.error.message);
-  return f.error.message;
+  if ("too-large" in d) return [limitText(size, d["too-large"].limit)];
+  if ("rule" in d) return ruleSegs(d.rule, {}, f.error.message);
+  return [f.error.message];
 }
 
 /** Pass `id` (the failed upload's) to retry with the same key. */
@@ -126,7 +128,7 @@ export function UploadRow({
           )}
           {u.state === "failed" && (
             <p class="px-upload__err" role="alert">
-              {u.error}
+              <Segs segs={u.error ?? []} />
             </p>
           )}
         </>
@@ -177,7 +179,7 @@ export async function addImage(row: Row) {
       ...row,
       ...u,
       state: "failed",
-      error: r.ok ? "" : uploadError(r.fail, u.file.size),
+      error: r.ok ? [] : uploadError(r.fail, u.file.size),
     });
   if (row.api) {
     // Removed, or its editor unmounted: never write into an editor that is gone.

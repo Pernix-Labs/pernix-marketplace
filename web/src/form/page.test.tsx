@@ -423,7 +423,7 @@ describe("failure banner", () => {
       errors: {
         fields: {},
         deps: {},
-        banner: "Couldn't create the item. Nothing was created.",
+        banner: ["Couldn't create the item. Nothing was created."],
         locked: null,
       },
     });

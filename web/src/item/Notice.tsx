@@ -7,12 +7,21 @@ import { useBoard, useLive } from "../live";
 import { announcement } from "../move/flow";
 import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
-import { CLOSING, closing, deciders, flagReasonText, limitsOf, OVER } from "../text/flags";
+import {
+  CLOSING,
+  closing,
+  deciders,
+  flagReasonSegs,
+  flagReasonText,
+  limitsOf,
+  OVER,
+} from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
 import { hhmm } from "../time";
 import { Banner, type BannerTone } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
+import { Segs } from "../ui/TermLink";
 import { Who } from "../ui/Who";
 import { dayText } from "./HistoryList";
 import { lwwNotice } from "./lww";
@@ -92,9 +101,13 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
   if (r === "paused") {
     const sha = openAssignment(v)?.pause?.sha;
     const body =
-      sha && v.writable && !closing(v)
-        ? `Last pushed ${sha.slice(0, 7)}. Resume from the foreman.`
-        : flagReasonText(r, v);
+      sha && v.writable && !closing(v) ? (
+        <>
+          Last pushed <Copyable text={sha}>{sha.slice(0, 7)}</Copyable>. Resume from the foreman.
+        </>
+      ) : (
+        <Segs segs={flagReasonSegs(r, v)} />
+      );
     return { tone: "warning", title: "Paused", body };
   }
   if (r && typeof r === "object" && "round-cap" in r) return capNotice(v, r["round-cap"]);
@@ -116,7 +129,8 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
       body: `Waiting for the foreman to start ${am}.`,
     };
   }
-  if (r) return { tone: "error", title: "Needs attention", body: flagReasonText(r, v) };
+  if (r)
+    return { tone: "error", title: "Needs attention", body: <Segs segs={flagReasonSegs(r, v)} /> };
   const lww = lwwNotice(v);
   if (lww)
     return {

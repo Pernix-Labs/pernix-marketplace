@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { RulingView } from "../api";
 import { Link } from "../router";
 import { Copyable } from "../ui/Copyable";
+import { Segs } from "../ui/TermLink";
 import { Who } from "../ui/Who";
 import { dayTime, sourceText, whoText } from "./text";
 
@@ -26,7 +27,8 @@ export function Rulings({
               <blockquote class="px-proj__quote">{r.quote}</blockquote>
               <p class="px-proj__meta">
                 <Who a={r.by} text={whoText} />
-                {` · ${dayTime(r.given)} · ${sourceText(r)}`}
+                {` · ${dayTime(r.given)} · `}
+                <Segs segs={sourceText(r)} />
                 {r.item && (
                   <>
                     {" · "}

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { DagCoordView, DagView, FlagReason } from "../api";
-import { flagReasonText } from "./flags";
+import { flagReasonSegs, flagReasonText } from "./flags";
 
 type Tag<T> = T extends string ? T : keyof T;
 type Covers<T, A extends readonly unknown[]> = [Exclude<Tag<T>, Tag<A[number]>>] extends [never]
@@ -87,4 +87,24 @@ test("dag-cap names escalated coords in document order (CL19)", () => {
   expect(flagReasonText("dag-cap", { dag: dag(c("1", 9), c("2", null), c("3", 5)) })).toBe(
     "DAG tasks 1, 3 hit their rework cap.",
   );
+});
+
+test("G3: the target a dependency reason names is a copyable segment", () => {
+  const T = "it_e2d94a0c6b";
+  const dep = (until: "start" | "implement" | "merge", abandoned = false) =>
+    ({ dependency: { target: T, until, abandoned } }) as FlagReason;
+  const cases: [FlagReason, Partial<Parameters<typeof flagReasonText>[1]>, string][] = [
+    [
+      dep("start", true),
+      { writable: true },
+      `${T} was abandoned. Remove or replace this dependency.`,
+    ],
+    [dep("merge"), { skips: ["pr"] }, `${T} is not Done.`],
+    [dep("implement"), {}, `In Progress waits until ${T} is Done.`],
+  ];
+  for (const [r, ctx, text] of cases) {
+    expect(flagReasonText(r, ctx)).toBe(text);
+    const segs = flagReasonSegs(r, ctx);
+    expect(segs.flatMap((s) => (typeof s === "object" ? [s.id] : []))).toEqual([T]);
+  }
 });
