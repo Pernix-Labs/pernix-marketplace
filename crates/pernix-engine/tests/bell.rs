@@ -1543,6 +1543,24 @@ fn timeout_then_not_found_keeps_flag() {
     assert!(job(&mut c, s + 120 * MIN).is_none());
 }
 
+/// Orca's row of the worker `assigned` started on A.
+fn worker_a(status: &str) -> Worker {
+    Worker {
+        dispatch_id: "ctx_000000000001".into(),
+        task_id: Some("task_000000000001".into()),
+        run_id: None,
+        terminal_handle: Some(A.into()),
+        terminal_state: Some("retained".into()),
+        dispatch_status: Some(status.into()),
+        worktree_id: None,
+        liveness: None,
+        liveness_source: None,
+        observed_at: None,
+        outcome: None,
+        requires_action: None,
+    }
+}
+
 /// BELL-2: a settled worker is never rung, so its still open item is not flagged.
 #[test]
 fn settled_worker_is_not_flagged() {
@@ -1552,21 +1570,7 @@ fn settled_worker_is_not_flagged() {
     }
     let raised = Some(s + 15 * MIN);
     assert_eq!(unreachable(&env, &mut c, it, s + 16 * MIN), raised);
-    let worker = Worker {
-        dispatch_id: "ctx_000000000001".into(),
-        task_id: Some("task_000000000001".into()),
-        run_id: None,
-        terminal_handle: Some(A.into()),
-        terminal_state: Some("retained".into()),
-        dispatch_status: Some("completed".into()),
-        worktree_id: None,
-        liveness: None,
-        liveness_source: None,
-        observed_at: None,
-        outcome: None,
-        requires_action: None,
-    };
-    let p = published(true, vec![row_a()], vec![], vec![worker]);
+    let p = published(true, vec![row_a()], vec![], vec![worker_a("completed")]);
     c.sync_matrix(&p);
     c.watch_orca(&p.snap, &p.terms);
     assert_eq!(unreachable(&env, &mut c, it, s + 16 * MIN), None);
@@ -1606,4 +1610,32 @@ fn dead_worker_notice_keeps_failing_run() {
     assert!(key.bell.owed.starts_with(&before.owed));
     assert!(key.bell.owed.len() > before.owed.len());
     assert_eq!(unreachable(&env, &mut c, it, s + 16 * MIN), raised);
+}
+
+/// BELL-4: a terminals read over the CLI does not end the assignment of a worker whose terminal
+/// row is gone. Settled, it is neither flagged nor logged; live, or coordinating a run, it is.
+#[test]
+fn settled_worker_without_terminal_is_not_flagged() {
+    for (status, runs, quiet) in [
+        ("completed", vec![], true),
+        ("dispatched", vec![], false),
+        ("completed", vec![coordinator("run_c1")], false),
+    ] {
+        let (env, mut c, it, w, s) = assigned();
+        for m in [0, 1, 3, 7] {
+            assert!(ring(&mut c, s + m * MIN, timeout()).is_some());
+        }
+        env.set(s + 20 * MIN);
+        let mut p = published(true, vec![], runs, vec![worker_a(status)]);
+        for x in &mut p.paths {
+            x.1 = ReadPath::Cli;
+        }
+        c.sync_matrix(&p);
+        c.watch_orca(&p.snap, &p.terms);
+        c.observe_orca(&p);
+        assert_eq!(c.open_assignments().len(), 1);
+        let raised = (!quiet).then_some(s + 15 * MIN);
+        assert_eq!(unreachable(&env, &mut c, it, s + 20 * MIN), raised);
+        assert_eq!(c.watch().state().keys[&w].bell.told, !quiet);
+    }
 }

@@ -14,8 +14,8 @@ use pernix_model::wire::{BoardQuery, EventIdent, EventView, WatchAck, WatchHello
 use pernix_model::{
     Actor, ActorRef, Assignee, FlagReason, Handle, IdemKey, Item, ItemId, Millis, Op as HOp, Status,
 };
-use pernix_orca::Snapshot;
 use pernix_orca::bell::{Code, Mailbox, Outcome, Ring};
+use pernix_orca::{Snapshot, Worker};
 use pernix_store::{Entry, Index, StoreError};
 use tokio::sync::{Notify, mpsc};
 
@@ -564,6 +564,32 @@ fn mailbox_with(
     Mailbox::term(h).ok_or(NoMail::NoRow)
 }
 
+/// Whether key `k`, with `mailbox` answer `mb`, is a settled worker. One whose terminal row is
+/// gone has no mailbox to say so: its newest handle's worker rows do, unless it coordinates a run.
+fn settled(k: &Key, snap: &Snapshot, mb: &Result<Mailbox, NoMail>) -> bool {
+    if *mb == Err(NoMail::InactiveWorker) {
+        return true;
+    }
+    let Some((h, _)) = k.joined.iter().max_by_key(|j| j.1) else {
+        return false;
+    };
+    let on = |t: &Option<Box<str>>| t.as_deref() == Some(h.as_str());
+    let mut rows = snap.workers.rows.iter().filter(|w| on(&w.terminal_handle));
+    let over = |w: &Worker| {
+        [
+            &w.dispatch_status,
+            &w.outcome,
+            &w.terminal_state,
+            &w.liveness,
+        ]
+        .iter()
+        .any(|v| v.as_deref().is_some_and(|v| SETTLED.contains(&v)))
+    };
+    !snap.runs.rows.iter().any(|r| on(&r.coordinator_handle))
+        && rows.next().is_some_and(over)
+        && rows.all(over)
+}
+
 /// The attention frame of a journaled note (DB6), rebuilt as `liveness::attention_frame` made it.
 fn note_frame(boot: u64, item: ItemId, k: IdemKey, g: u16, at: Millis) -> Option<Got3> {
     let d = parse_dispatch_id(k.as_str()).ok()?;
@@ -927,7 +953,7 @@ impl Watch {
         let at = unreached(&k.bell, now)?;
         let snap = self.snap.as_ref()?;
         let quiet = self.live.iter().any(|l| l.key == *w)
-            || mailbox(k, snap, &self.terms) == Err(NoMail::InactiveWorker);
+            || settled(k, snap, &mailbox(k, snap, &self.terms));
         (!quiet).then_some(at)
     }
 
@@ -1677,7 +1703,7 @@ impl Watch {
                     };
                 }
                 // After a not-found answer no later send logs it.
-                if mb != Err(NoMail::InactiveWorker) && !live.iter().any(|l| l.key == w) {
+                if !settled(k, snap, &mb) && !live.iter().any(|l| l.key == w) {
                     tell(&mut k.bell, w, now);
                 }
             }
