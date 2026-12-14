@@ -108,6 +108,13 @@ test("rows: rounds, Running round without a link, QA phase 1 and run rows", () =
   expect(h).toContain('aria-label="Copy 9d41ac7ffff"');
 });
 
+test("F1: a row's link holds its name only; the terminal and copy buttons sit beside it", () => {
+  const h = tab({ ...full, qa: { ...full.qa, caseReviewer: CODEX } });
+  const links = [...h.matchAll(/<a [^>]*report=[^>]*>(.*?)<\/a>/g)].map((m) => m[1]);
+  expect(links).toEqual(["Round 1", "Phase 1 · cases", "Phase 2 · run 1"]);
+  expect(h).toContain('aria-label="Copy h2"');
+});
+
 test("rendered html passed through unchanged", () => {
   f.body = { state: "ok", html: MIX_LINES, lines: 48 };
   expect(tab(full)).toContain(`px-md">${MIX_LINES}</div>`);
@@ -223,7 +230,7 @@ test("Test cases card for the case review report, stacked on mobile", () => {
   );
   expect(h).toMatch(/env<button[^>]*>.*?<\/button><\/span><\/td><td>—<\/td>/);
   expect(h).toMatch(
-    /<p class="px-reports__note">offline: “&lt;b>No&lt;\/b> expected result” codex · gpt-5.5 · <span class="px-copyable"><button[^>]*>h2<\/button><button[^>]*><\/button><\/span>, [^<]+<\/p>/,
+    /<p class="px-reports__note"><span class="px-copyable">offline<button[^>]*aria-label="Copy offline"[^>]*><\/button><\/span>: “&lt;b>No&lt;\/b> expected result” codex · gpt-5.5 · <span class="px-copyable"><button[^>]*>h2<\/button><button[^>]*><\/button><\/span>, [^<]+<\/p>/,
   );
   expect(h.match(/px-reports__note/g)).toHaveLength(1);
   // other reports and no case reviews: no card
@@ -265,8 +272,11 @@ test("test-cases QA: no phase texts, run rows in case id order (R5.3)", () => {
   const h = tab(v, `/items/${ID}/reports?report=${run1.id}`);
   expect(h).toContain("Run 1");
   expect(h).not.toContain("Phase");
-  const ids = [...h.matchAll(/px-runtable__case">(TC\d+)</g)].map((m) => m[1]);
+  const ids = [...h.matchAll(/px-runtable__case"><span class="px-copyable">(TC\d+)</g)].map(
+    (m) => m[1],
+  );
   expect(ids).toEqual(["TC1", "TC2", "TC10"]);
+  expect(h).toContain('aria-label="Copy TC10"');
 });
 
 test("a case string is a path only with a / and no whitespace", () => {

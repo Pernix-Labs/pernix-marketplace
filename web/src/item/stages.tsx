@@ -56,23 +56,20 @@ export function ReviewCard({ view: v }: { view: ItemView }) {
       <ul class="px-stage">
         {v.review.rounds.map((round) => {
           const r = roundRow(v, round);
-          const body = (
-            <>
-              <span class="px-stage__name">{roundText(r.n)}</span>
-              <Chip v={r.report ? r.verdict : null} />
-              {r.found && <span class="px-stage__meta">{r.found}</span>}
-              <span class="px-stage__meta">{who(r.reviewer)}</span>
-            </>
-          );
           return (
             <li key={r.n}>
-              {r.report ? (
-                <Link class="px-stage__row" href={`/items/${v.id}/reports?report=${r.report}`}>
-                  {body}
-                </Link>
-              ) : (
-                <div class="px-stage__row">{body}</div>
-              )}
+              <div class="px-stage__row">
+                {r.report ? (
+                  <Link class="px-stage__name" href={`/items/${v.id}/reports?report=${r.report}`}>
+                    {roundText(r.n)}
+                  </Link>
+                ) : (
+                  <span class="px-stage__name">{roundText(r.n)}</span>
+                )}
+                <Chip v={r.report ? r.verdict : null} />
+                {r.found && <span class="px-stage__meta">{r.found}</span>}
+                <span class="px-stage__meta">{who(r.reviewer)}</span>
+              </div>
             </li>
           );
         })}

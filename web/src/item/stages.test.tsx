@@ -85,6 +85,9 @@ test("ReviewCard: rounds, reviewer, verdict, Running row has no link", () => {
   expect(s).toContain("Running");
   expect(s).toContain(`href="/items/${ID}/reports?report=at_review0001"`);
   expect(s.match(/<a /g)?.length).toBe(1);
+  // F1: the terminal and copy buttons sit beside the link.
+  expect(s).toMatch(/<a [^>]*>Round 1<\/a>/);
+  expect(s).toContain('aria-label="Copy h2"');
   expect(s).not.toMatch(/finding/i);
 });
 

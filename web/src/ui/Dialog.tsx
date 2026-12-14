@@ -53,9 +53,10 @@ export function useModal(
     open.push(root);
     const list = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
     // Footer primary only: a primary inside the body (Docs Approve) must not take focus on open.
+    // Nor may the copy button of an id in the heading: Enter would overwrite the clipboard.
     (
       root.querySelector<HTMLElement>("[class*=__foot] .px-btn--primary:not(:disabled)") ??
-      list()[0]
+      list().find((el) => !el.matches(".px-copy"))
     )?.focus();
 
     const onKey = (e: KeyboardEvent) => {

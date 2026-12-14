@@ -6,10 +6,11 @@ import { useLive } from "../live";
 import { Link } from "../router";
 import { actorText } from "../text/history";
 import type { TabProps } from "../threads/ThreadsTab";
-import { RECONNECT, readOnlyText, titleOf } from "../threads/title";
+import { RECONNECT, readOnlyText, threadFallback, titleOf } from "../threads/title";
 import { age, useNow } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
 import { useMobile } from "../ui/media";
 import { toast } from "../ui/toasts";
 import { Who } from "../ui/Who";
@@ -58,9 +59,9 @@ function origin(view: ItemView, a: AttachmentView) {
   if (a.origin === "item") return null;
   const id = a.origin.post.thread;
   const t = view.threads.find((x) => x.id === id);
-  return (
-    <Link href={`/items/${view.id}/threads?thread=${id}`}>{fromThread(t ? titleOf(t) : id)}</Link>
-  );
+  const name = t ? titleOf(t) : id;
+  const link = <Link href={`/items/${view.id}/threads?thread=${id}`}>{fromThread(name)}</Link>;
+  return name === id || name === threadFallback(id) ? <Copyable text={id}>{link}</Copyable> : link;
 }
 
 /** `ItemView.docs` order. Copy of board/Card `KINDS`: importing it pulls Card into this group. */

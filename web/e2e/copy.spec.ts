@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
-import { boardOf, NEEDS_NOW, needsBoard } from "./fake/fixtures";
+import type { ItemView } from "../src/api";
+import { ASSIGN, assignment, boardOf, NEEDS_NOW, needsBoard } from "./fake/fixtures";
 import { expect, test } from "./test";
 
 async function ready(page: Page, fake: { issueToken(): string }, path = "/board") {
@@ -76,4 +77,29 @@ test("F7: on the Needs list the id is a link to its item and the copy button sit
       .getByRole("button", { name: `Copy ${id}` }),
   ).toBeVisible();
   expect(await page.locator(".px-needs__li a button, .px-needs__li button a").count()).toBe(0);
+});
+
+test("F4: an id in a sentence sits on the baseline of the words around it", async ({
+  fake,
+  page,
+}) => {
+  const v: ItemView = {
+    ...ASSIGN.working,
+    assignments: [assignment({ pause: { at: 1, sha: "4e1b9c0aa11ce5f0", note: null } })],
+    flags: [{ kind: "paused", reason: "paused", raisedAt: 1 }],
+  };
+  fake.setItem(v);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${v.id}`);
+  const id = page.locator(".px-banner .px-copyable");
+  await expect(id).toContainText("4e1b9c0");
+  // Same font on both sides, so equal text boxes mean equal baselines.
+  const [word, inside] = await id.evaluate((el) =>
+    [el.previousSibling, el.firstChild].map((n) => {
+      const r = document.createRange();
+      r.selectNodeContents(n as Node);
+      return r.getBoundingClientRect().bottom;
+    }),
+  );
+  expect(inside).toBeCloseTo(word, 1);
 });

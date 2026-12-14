@@ -40,29 +40,30 @@ const Actor = ({ a }: { a: ActorView | null }) =>
 type RowProps = {
   href: string | null;
   on: boolean;
+  name: string;
   head: ComponentChildren;
   who: ComponentChildren;
   file: string | null;
 };
 
-/** A row links only once its report exists (R13.4). */
-function Row({ href, on, head, who, file }: RowProps) {
-  const body = (
-    <>
-      <span class="px-rlist__head">{head}</span>
-      {who}
-      {file && <span class="px-rlist__file">{file}</span>}
-    </>
-  );
+/** A row links only once its report exists (R13.4). The link covers the row; buttons sit beside it. */
+function Row({ href, on, name, head, who, file }: RowProps) {
   return (
     <li>
-      {href ? (
-        <Link class="px-rlist__row" href={href} aria-current={on ? "true" : undefined}>
-          {body}
-        </Link>
-      ) : (
-        <div class="px-rlist__row">{body}</div>
-      )}
+      <div class="px-rlist__row">
+        <span class="px-rlist__head">
+          {href ? (
+            <Link href={href} aria-current={on ? "true" : undefined}>
+              {name}
+            </Link>
+          ) : (
+            name
+          )}
+          {head}
+        </span>
+        {who}
+        {file && <span class="px-rlist__file">{file}</span>}
+      </div>
     </li>
   );
 }
@@ -120,9 +121,9 @@ export function ReportsTab({ view }: PartProps) {
                 key={r.n}
                 href={href(r.file)}
                 on={!!r.file && r.file.id === sel}
+                name={roundText(r.n)}
                 head={
                   <>
-                    {roundText(r.n)}
                     <VerdictChip v={r.report ? r.verdict : null} />
                     {r.found && <span class="px-rlist__meta">{r.found}</span>}
                   </>
@@ -145,9 +146,9 @@ export function ReportsTab({ view }: PartProps) {
               <Row
                 href={href(c.review)}
                 on={!!c.review && c.review.id === sel}
+                name={phaseText("cases")}
                 head={
                   <>
-                    {phaseText("cases")}
                     <VerdictChip v={c.caseVerdict} />
                     {c.caseReviewer && (
                       <span class="px-rlist__meta">
@@ -167,9 +168,9 @@ export function ReportsTab({ view }: PartProps) {
                   key={r.n}
                   href={href(r.file)}
                   on={!!r.file && r.file.id === sel}
+                  name={runText(r.n, !!c)}
                   head={
                     <>
-                      {runText(r.n, !!c)}
                       <Chip tone={t.toLowerCase()} text={t} />
                       <span class="px-rlist__meta">
                         Head <Copyable text={r.run.head}>{r.run.head.slice(0, 7)}</Copyable>
@@ -240,7 +241,7 @@ export function ReportsTab({ view }: PartProps) {
               (r) =>
                 r.note && (
                   <p key={r.path} class="px-reports__note">
-                    {r.id}: “{r.note}”
+                    <Copyable text={r.id}>{r.id}</Copyable>: “{r.note}”
                     {c.caseReviewer && (
                       <>
                         {" "}

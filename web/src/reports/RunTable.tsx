@@ -41,7 +41,9 @@ export function RunTable({ cases, stacked }: { cases: CaseResult[]; stacked: boo
         <tbody>
           {cases.map((c) => (
             <tr key={c.case}>
-              <td class="px-runtable__case">{caseText(c.case)}</td>
+              <td class="px-runtable__case">
+                <Copyable text={c.case}>{caseText(c.case)}</Copyable>
+              </td>
               <td>
                 <Chip tone={tone(c)} text={c.waiver ? WAIVED : outcomeText(c.outcome)} />
               </td>

@@ -50,6 +50,16 @@ describe("AttachmentsCard", () => {
     const out = html(v({ attachments: [png], threads: [t] }));
     expect(out).toContain(`href="/items/${ID}/threads?thread=th_1"`);
     expect(out).toContain("from thread Watch cursor");
+    expect(out).not.toContain('aria-label="Copy th_1"');
+  });
+
+  test.each([
+    ["without title or text", [thread({ id: "th_1", posts: [] })], "Thread th_1"],
+    ["missing from the item", [], "th_1"],
+  ])("F2: origin thread %s: its id is copyable, the button beside the link", (_, threads, name) => {
+    expect(html(v({ attachments: [png], threads }))).toMatch(
+      new RegExp(`from thread ${name}</a><button[^>]*aria-label="Copy th_1"`),
+    );
   });
 
   test("image is a thumb button, markdown opens the annotation view, other files download", () => {

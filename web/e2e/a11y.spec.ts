@@ -677,7 +677,7 @@ test.describe("docs, reports and annotation", () => {
     await expect(reports).toHaveAttribute("aria-current", "page");
     await expect(docs).not.toHaveAttribute("aria-current");
     if (isMobile) return;
-    const rows = page.locator(".px-rlist__row[href]");
+    const rows = page.locator(".px-rlist__row a");
     await expect(rows.filter({ hasText: /^Phase 2 · run 1/ })).toHaveAttribute(
       "aria-current",
       "true",

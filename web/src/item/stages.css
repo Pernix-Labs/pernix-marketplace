@@ -6,6 +6,7 @@
   list-style: none;
 }
 .px-stage__row {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -15,12 +16,33 @@
   color: var(--ink);
   text-decoration: none;
 }
-a.px-stage__row:hover {
+a.px-stage__row:hover,
+.px-stage__row:has(a):hover {
   background: var(--fill-hover);
 }
-.px-stage__row:focus-visible {
+.px-stage__row:focus-visible,
+.px-stage__row:has(a:focus-visible) {
   outline: 2px solid var(--accent-ring);
   outline-offset: -2px;
+}
+.px-stage__row a {
+  color: inherit;
+  text-decoration: none;
+}
+.px-stage__row a:focus-visible {
+  outline: none;
+}
+.px-stage__row a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.px-stage__row .px-link {
+  position: relative;
+  z-index: 1;
+}
+.px-stage__row:hover .px-copy {
+  opacity: 1;
 }
 .px-stage__name {
   font: var(--type-label-13-strong);

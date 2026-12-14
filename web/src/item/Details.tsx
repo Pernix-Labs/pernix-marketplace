@@ -20,6 +20,7 @@ import { RECONNECT } from "../threads/title";
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
 import { Radio } from "../ui/Radio";
 import { TermLink } from "../ui/TermLink";
 import { TextField } from "../ui/TextField";
@@ -48,6 +49,12 @@ export function createdText(v: ItemView): ComponentChildren {
       {at === undefined ? "" : ` · ${dayTimeText(at)}`}
     </>
   );
+}
+
+function Report({ v, id }: { v: ItemView; id: string }) {
+  const name = v.attachments.find((a) => a.id === id)?.name;
+  const link = <Link href={`/items/${v.id}/attachments/${id}`}>{name ?? id}</Link>;
+  return name ? link : <Copyable text={id}>{link}</Copyable>;
 }
 
 export function mergeText(v: ItemView): string {
@@ -349,15 +356,7 @@ export function Details({
             </Kv>
           )}
           {v.type === "spike" && (
-            <Kv k="Report">
-              {report ? (
-                <Link href={`/items/${v.id}/attachments/${report}`}>
-                  {v.attachments.find((a) => a.id === report)?.name ?? report}
-                </Link>
-              ) : (
-                "None yet"
-              )}
-            </Kv>
+            <Kv k="Report">{report ? <Report v={v} id={report} /> : "None yet"}</Kv>
           )}
           {v.type === "spike" && (
             <Kv k="Accepted">

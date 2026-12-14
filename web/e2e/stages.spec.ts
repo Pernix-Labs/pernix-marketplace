@@ -35,13 +35,26 @@ test("03 Specifying: one row per doc with pip and state, linking to the doc", as
 test("03 Code Review · round 2: rounds, verdict, reviewer, report link", async ({ fake, page }) => {
   await signIn(page, fake, { ...spec, status: "code-review", flags: [] });
   const c = card(page, "Code Review");
-  const round1 = c.getByRole("link", { name: /Round 1/ });
-  await expect(round1).toContainText("Changes requested");
-  await expect(round1).toContainText("codex · gpt-5 · codex-1");
-  await expect(round1).toHaveAttribute("href", `/items/${SPEC}/reports?report=${AT.review1}`);
+  const row1 = c.locator(".px-stage__row").first();
+  await expect(row1).toContainText("Changes requested");
+  await expect(row1).toContainText("codex · gpt-5 · codex-1");
+  await expect(c.getByRole("link", { name: "Round 1" })).toHaveAttribute(
+    "href",
+    `/items/${SPEC}/reports?report=${AT.review1}`,
+  );
   await expect(c.getByText("Round 2")).toBeVisible();
   await expect(c.getByRole("link", { name: /Round 2/ })).toHaveCount(0);
   await expect(c.locator(".px-stage__row").nth(1)).toContainText("Running");
+  // F1: each button does only its own action; the rest of the row opens the report.
+  const item = page.url();
+  await row1.getByRole("button", { name: "Copy codex-1" }).click();
+  await expect(row1.locator(".px-copy--done")).toBeVisible();
+  expect(page.url()).toBe(item);
+  await row1.getByRole("button", { name: "Focus terminal codex-1" }).click();
+  await expect.poll(() => fake.mutations().some((m) => m.path.includes("terminal"))).toBe(true);
+  expect(page.url()).toBe(item);
+  await row1.getByText("Changes requested").click({ force: true });
+  await expect(page).toHaveURL(`/items/${SPEC}/reports?report=${AT.review1}`);
 });
 
 test("03 Code Review · round 2 title shows round 2 of 3", async ({ fake, page }) => {
