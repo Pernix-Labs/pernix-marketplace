@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Board, BoardEntry, ItemView, Until } from "../api";
 import { matchesText } from "../board/filters";
 import { Link } from "../router";
@@ -66,8 +66,8 @@ export function Deps({ deps, onChange, board, view, self, errors, readOnly }: De
   const list = useRef<HTMLDivElement>(null);
   const entries = board?.entries ?? [];
 
-  // Runs after the picker's or menu's own cleanup restored focus, so this target wins.
-  useEffect(() => {
+  // Runs after the picker's or menu's own cleanup, so this target wins, but before a later popup opens.
+  useLayoutEffect(() => {
     if (focusSel === null) return;
     list.current?.querySelector<HTMLElement>(focusSel)?.focus();
     setFocusSel(null);

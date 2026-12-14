@@ -162,4 +162,5 @@ export const sealedReadOnly = (status: string) => `${status} items are read-only
 export const ASSIGNEE = "Assignee";
 export const CHOOSE_PROJECT = "Choose a project";
 export const CHOOSE_REPO = "Choose a repo";
+export const PROJECT_FIRST = "Choose a project first";
 export const NO_EFFORT = "None";

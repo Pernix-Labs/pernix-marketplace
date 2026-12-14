@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState } from "preact/hooks";
+import { useId, useRef, useState } from "preact/hooks";
 import { Avatar } from "./Avatar";
 import { BottomSheet } from "./BottomSheet";
 import { Icon } from "./Icon";
@@ -18,6 +18,7 @@ export type SelectOption = {
 
 type Common = FieldText & {
   options: SelectOption[];
+  empty?: string;
   placeholder?: string;
   size?: "md" | "touch";
   disabled?: boolean;
@@ -37,10 +38,7 @@ export function Select(props: SelectProps) {
   const mobile = useMobile();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const close = useCallback(() => {
-    setOpen(false);
-    button.current?.focus();
-  }, []);
+  const close = () => setOpen(false);
   const chosen = props.multiple ? props.value : props.value === null ? [] : [props.value];
   const labelOf = (v: string) => options.find((o) => o.value === v)?.label ?? v;
   const toggle = (v: string) => {
@@ -68,7 +66,9 @@ export function Select(props: SelectProps) {
       <Avatar name={props.avatar} agent={props.avatar} size="sm" />
     </span>
   );
-  const menu = open && <Menu label={label} groups={groups} onClose={close} opener={button} />;
+  const menu = open && (
+    <Menu label={label} groups={groups} empty={props.empty} onClose={close} opener={button} />
+  );
 
   return (
     <FieldShell

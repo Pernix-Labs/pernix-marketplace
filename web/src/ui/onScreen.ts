@@ -1,5 +1,5 @@
 import type { RefObject } from "preact";
-import { useLayoutEffect } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 
 const EDGE = 8;
 
@@ -44,6 +44,42 @@ export function useOnScreen(
     return () => {
       size.disconnect();
       removeEventListener("resize", place);
+    };
+  }, []);
+}
+
+/** Focuses `start(root)`, or the popup itself (give it `tabIndex={-1}`), closes on a press outside, and gives focus back on unmount. */
+export function usePopup(
+  ref: RefObject<HTMLElement | null>,
+  onClose: () => void,
+  start: (root: HTMLElement) => HTMLElement | null,
+  opener?: RefObject<HTMLElement | null>,
+): void {
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  // Layout, not passive: after paint, a key may have missed the popup and a newer one may have focus.
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const at = document.activeElement as HTMLElement | null;
+    // Safari does not focus a clicked button.
+    const back = at && at !== document.body ? at : opener?.current;
+    let pressed = false;
+    (start(root) ?? root).focus();
+    const outside = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (root.contains(t) || opener?.current?.contains(t)) return;
+      pressed = true;
+      close.current();
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      const now = document.activeElement;
+      if (now && now !== document.body && !root.contains(now)) return;
+      // A scroll during the press would move the pressed control away before its click.
+      if (back?.isConnected) back.focus({ preventScroll: pressed });
     };
   }, []);
 }

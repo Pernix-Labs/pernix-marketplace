@@ -7,6 +7,7 @@ import { useBoard } from "../live";
 import { statusLabel, typeLabel } from "../text/labels";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Icon } from "../ui/Icon";
+import { usePopup } from "../ui/onScreen";
 import { Skeleton } from "../ui/Skeleton";
 import { FailedDialog, InputDialog, type InputKind } from "./dialogs";
 import { choose, current, type Gesture, say, unchecked } from "./flow";
@@ -150,6 +151,11 @@ export function MoveTo({
   return <MoveMenu anchor={anchor} rows={rows} onPick={(r) => void pick(r)} onClose={onDone} />;
 }
 
+const firstRow = (root: HTMLElement) =>
+  root.querySelector<HTMLElement>('[data-state="allowed"]') ??
+  root.querySelector<HTMLElement>('[role^="menuitem"]') ??
+  root.querySelector<HTMLElement>('[role="menu"]');
+
 function MoveMenu({
   anchor,
   ...list
@@ -160,8 +166,6 @@ function MoveMenu({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(list.onClose);
-  close.current = list.onClose;
 
   useLayoutEffect(() => {
     const root = ref.current;
@@ -176,18 +180,7 @@ function MoveMenu({
       root.style.left = `${Math.max(8, Math.min(a.left, innerWidth - root.offsetWidth - 8))}px`;
     }
   });
-  // Layout effect: runs before MoveList's passive effect moves focus into the menu (R8.4).
-  useLayoutEffect(() => {
-    const back = document.activeElement as HTMLElement | null;
-    const outside = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) close.current();
-    };
-    document.addEventListener("pointerdown", outside);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      if (back?.isConnected) back.focus();
-    };
-  }, []);
+  usePopup(ref, list.onClose, firstRow);
 
   return (
     <div ref={ref} class="px-mv-menu">
@@ -211,12 +204,7 @@ function MoveList({
   const filled = rows !== null;
   useEffect(() => {
     const root = ref.current;
-    if (!root) return;
-    (
-      root.querySelector<HTMLElement>('[data-state="allowed"]') ??
-      root.querySelector<HTMLElement>('[role^="menuitem"]') ??
-      root
-    ).focus();
+    if (root) (firstRow(root) ?? root).focus();
   }, [filled]);
 
   const onKeyDown = (e: KeyboardEvent) => {

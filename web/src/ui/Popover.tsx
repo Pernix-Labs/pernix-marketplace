@@ -1,6 +1,6 @@
 import type { ComponentChildren, RefObject } from "preact";
-import { useEffect, useRef } from "preact/hooks";
-import { useOnScreen } from "./onScreen";
+import { useRef } from "preact/hooks";
+import { useOnScreen, usePopup } from "./onScreen";
 
 const FOCUSABLE =
   'a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
@@ -20,33 +20,17 @@ export function Popover({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useOnScreen(ref, opener);
-  const close = useRef(onClose);
-  close.current = onClose;
-
-  useEffect(() => {
-    const root = ref.current;
-    if (!root) return;
-    const back = document.activeElement as HTMLElement | null;
-    root.querySelector<HTMLElement>(FOCUSABLE)?.focus();
-    const outside = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (!root.contains(t) && !opener.current?.contains(t)) close.current();
-    };
-    document.addEventListener("pointerdown", outside);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      if (back?.isConnected) back.focus();
-    };
-  }, [opener]);
+  usePopup(ref, onClose, (root) => root.querySelector<HTMLElement>(FOCUSABLE), opener);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      close.current();
+      onClose();
     } else if (e.key === "Tab") {
       const items = [...(ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
       const edge = e.shiftKey ? items[0] : items[items.length - 1];
-      if (!items.length || document.activeElement === edge) {
+      const at = document.activeElement;
+      if (!items.length || at === edge || at === ref.current) {
         e.preventDefault();
         (e.shiftKey ? items[items.length - 1] : items[0])?.focus();
       }
@@ -54,7 +38,14 @@ export function Popover({
   };
 
   return (
-    <div ref={ref} class="px-popover" role="dialog" aria-label={label} onKeyDown={onKeyDown}>
+    <div
+      ref={ref}
+      class="px-popover"
+      role="dialog"
+      aria-label={label}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+    >
       {children}
     </div>
   );

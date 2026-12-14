@@ -1,7 +1,7 @@
 import type { RefObject } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import { Icon } from "./Icon";
-import { useOnScreen } from "./onScreen";
+import { useOnScreen, usePopup } from "./onScreen";
 
 export type MenuItem = {
   label: string;
@@ -20,11 +20,13 @@ export type MenuGroup = { label?: string; items: MenuItem[] };
 export function Menu({
   label,
   groups,
+  empty = "Nothing to choose from",
   onClose,
   opener: button,
 }: {
   label: string;
   groups: MenuGroup[];
+  empty?: string;
   onClose: () => void;
   /** The toggle button: its own click closes the menu, so pointerdown there is not "outside". */
   opener: RefObject<HTMLElement | null>;
@@ -32,26 +34,14 @@ export function Menu({
   const ref = useRef<HTMLDivElement>(null);
   useOnScreen(ref, button);
 
-  // Layout, not passive: Preact defers passive unmount cleanups past paint, so a late focus
-  // restore would pull focus back from wherever the user moved after the menu closed.
-  useLayoutEffect(() => {
-    const root = ref.current;
-    if (!root) return;
-    const opener = document.activeElement as HTMLElement | null;
-    const start =
+  usePopup(
+    ref,
+    onClose,
+    (root) =>
       root.querySelector<HTMLElement>('[aria-checked="true"]') ??
-      root.querySelector<HTMLElement>('[role^="menuitem"]');
-    start?.focus();
-    const outside = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (!root.contains(t) && !button.current?.contains(t)) onClose();
-    };
-    document.addEventListener("pointerdown", outside);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      if (opener?.isConnected) opener.focus();
-    };
-  }, [onClose, button]);
+      root.querySelector<HTMLElement>('[role^="menuitem"]'),
+    button,
+  );
 
   const onKeyDown = (e: KeyboardEvent) => {
     const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
@@ -61,7 +51,7 @@ export function Menu({
       items[(i + items.length) % items.length]?.focus();
     };
     if (e.key === "ArrowDown") move(at + 1);
-    else if (e.key === "ArrowUp") move(at - 1);
+    else if (e.key === "ArrowUp") move(Math.max(at, 0) - 1);
     else if (e.key === "Home") move(0);
     else if (e.key === "End") move(items.length - 1);
     else if (e.key === "Escape" || e.key === "Tab") {
@@ -76,9 +66,20 @@ export function Menu({
     if (!item.keepOpen) onClose();
   };
 
+  const shown: MenuGroup[] = groups.some((g) => g.items.length)
+    ? groups
+    : [{ items: [{ label: empty, disabled: true, onSelect: () => {} }] }];
+
   return (
-    <div ref={ref} class="px-menu" role="menu" aria-label={label} onKeyDown={onKeyDown}>
-      {groups.map((g, gi) => (
+    <div
+      ref={ref}
+      class="px-menu"
+      role="menu"
+      aria-label={label}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+    >
+      {shown.map((g, gi) => (
         // biome-ignore lint/a11y/useSemanticElements: the ARIA menu pattern groups items with role="group", not fieldset
         <div key={g.label ?? gi} class="px-menu__group" role="group" aria-label={g.label}>
           {g.label && (

@@ -34,6 +34,7 @@ import {
   NO_PROJECT,
   NO_PROJECT_HELPER,
   NO_REPOS,
+  PROJECT_FIRST,
   PROJECT_HELPER,
   REPO_HELPER,
   STAGES_HELPER,
@@ -178,6 +179,7 @@ function Where({
           label={fieldKeyLabel("repo")}
           options={toSelect(repos, repo)}
           value={v.repo || null}
+          empty={PROJECT_FIRST}
           placeholder={CHOOSE_REPO}
           size={size}
           {...r}

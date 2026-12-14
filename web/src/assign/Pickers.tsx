@@ -6,10 +6,12 @@ import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Select, type SelectOption } from "../ui/Select";
 import {
+  AGENT_FIRST,
   AGENT_ONLY,
   agentChange,
   lists,
   modelChange,
+  NO_AGENTS,
   NONE_OFFERED,
   noEfforts,
   noModels,
@@ -100,6 +102,7 @@ export function MatrixPickers({
         <Select
           label={fieldKeyLabel("agent")}
           options={l ? l.agents : one(v.agent)}
+          empty={NO_AGENTS}
           value={v.agent || null}
           avatar={v.agent || undefined}
           size={size}
@@ -118,6 +121,7 @@ export function MatrixPickers({
             <Select
               label={fieldKeyLabel("model")}
               options={l ? l.models : one(v.model)}
+              empty={v.agent ? noModels(label(l?.agents ?? [], v.agent)) : AGENT_FIRST}
               value={v.model || null}
               size={size}
               {...ro("model")}
