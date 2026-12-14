@@ -75,15 +75,15 @@ test("10 Normal: groups oldest first, merges all selected, ages, links, no comma
   await expect(merge.locator(".px-flag__age")).toHaveText(["2d", "1d", "5h"]);
   for (const id of NEEDS.merges) await expect(box(page, id)).toBeChecked();
   await expect(approve(page)).toHaveText("Approve 3 merges");
-  await expect(group(page, "Doc approval").getByRole("link").first()).toHaveAttribute(
+  await expect(group(page, "Doc approval").locator("a.px-needs__item").first()).toHaveAttribute(
     "href",
     `/items/${NEEDS.doc}/docs?doc=design`,
   );
-  await expect(group(page, "Your turn in a thread").getByRole("link")).toHaveAttribute(
+  await expect(group(page, "Your turn in a thread").locator("a.px-needs__item")).toHaveAttribute(
     "href",
     `/items/${NEEDS.thread}/threads?thread=th_0a1b2c3d4e`,
   );
-  await expect(group(page, "Agent blocked on you").getByRole("link")).toHaveAttribute(
+  await expect(group(page, "Agent blocked on you").locator("a.px-needs__item")).toHaveAttribute(
     "href",
     `/items/${NEEDS.blocked}/assignments`,
   );
