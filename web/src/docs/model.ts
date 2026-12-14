@@ -2,7 +2,10 @@ import type { ActorView, DocKind, DocState, HistoryView, ItemView } from "../api
 import { KINDS } from "../board/Card";
 import { assertNever } from "../text/never";
 import { approverText, gateText, viaText } from "../text/review";
+import { kindsOf } from "./kinds";
 import { agoText, hash7, notesText, OPEN_NOTES, timeText } from "./text";
+
+export { kindsOf };
 
 export type DocView =
   | "missing"
@@ -14,16 +17,6 @@ export type DocView =
   | "changes-requested";
 
 const doc = (v: ItemView, d: DocKind): DocState | null => v.docs?.[KINDS.indexOf(d)] ?? null;
-
-/** Docs the item holds, in gate order: a Task test cases only with QA declared, a Spec skipping QA none (R3.1, R3.5). */
-export const kindsOf = (v: ItemView): readonly DocKind[] =>
-  v.type !== "spec"
-    ? v.needsQa
-      ? ["test-cases"]
-      : []
-    : v.skips.includes("qa")
-      ? KINDS.filter((k) => k !== "test-cases")
-      : KINDS;
 
 /** The doc approved before `d` (rules `before`): test cases and tasks both follow design. */
 export const before = (v: ItemView, d: DocKind): DocKind | null =>

@@ -1,6 +1,7 @@
 import "./item.css";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Fail } from "../client/http";
+import { DocTabPips } from "../docs/TabPips";
 import { useLive } from "../live";
 import { announcement } from "../move/flow";
 import { reportCount } from "../reports/count";
@@ -29,9 +30,11 @@ const WARM = { docs, reports, threads, assignments: assign };
 /** DS1: pointer or focus on a lazy tab link prefetches its chunk (delegated: `Tabs` links take no handlers). */
 const warm = (e: Event) => {
   const a = (e.target as Element).closest?.(
-    'a[href$="/docs"], a[href$="/reports"], a[href$="/threads"], a[href$="/assignments"]',
+    'a[href$="/docs"], a[href*="/docs?"], a[href$="/reports"], a[href$="/threads"], a[href$="/assignments"]',
   );
-  const t = a?.getAttribute("href")?.split("/").pop() as keyof typeof WARM | undefined;
+  const t = a?.getAttribute("href")?.split("?")[0].split("/").pop() as
+    | keyof typeof WARM
+    | undefined;
   if (t) WARM[t].prefetch();
 };
 
@@ -94,7 +97,14 @@ export function ItemPage({ params }: { params: Params }) {
   const tabs = [
     { href: `/items/${id}`, label: "Overview", active: tab === "overview" },
     ...(view.docs && (view.type === "spec" || view.needsQa)
-      ? [{ href: `/items/${id}/docs`, label: "Docs", active: tab === "docs" }]
+      ? [
+          {
+            href: `/items/${id}/docs`,
+            label: "Docs",
+            active: tab === "docs",
+            pips: <DocTabPips view={view} />,
+          },
+        ]
       : []),
     {
       href: `/items/${id}/threads`,
@@ -120,13 +130,15 @@ export function ItemPage({ params }: { params: Params }) {
   const lazyMain: [Part, string] | null =
     params.at !== undefined
       ? [annotate, "Can't load this tab"]
-      : tab === "reports"
-        ? [reports, "Can't load this tab"]
-        : tab === "threads"
-          ? [threads, "Can't load this tab"]
-          : tab === "assignments"
-            ? [assign, "Can't load this tab"]
-            : null;
+      : tab === "docs"
+        ? [docs, "Can't load this tab"]
+        : tab === "reports"
+          ? [reports, "Can't load this tab"]
+          : tab === "threads"
+            ? [threads, "Can't load this tab"]
+            : tab === "assignments"
+              ? [assign, "Can't load this tab"]
+              : null;
   const lazyPanel = lazyMain && (
     <Panel
       of={lazyMain[0]}
@@ -189,9 +201,6 @@ export function ItemPage({ params }: { params: Params }) {
             <Details view={view} system={system} now={now} set={set} fresh={fresh} />
           </aside>
         </div>
-      )}
-      {tab === "docs" && params.at === undefined && (
-        <Panel of={docs} props={props} failed="Can't load this tab" key="docs" />
       )}
     </div>
   );

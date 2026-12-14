@@ -1,11 +1,12 @@
 .px-tabs {
   display: flex;
   gap: 20px;
-  padding: 0 4px;
+  padding: 3px 4px 1px;
   border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 .px-tabs--touch {
-  overflow-x: auto;
   scrollbar-width: none;
 }
 .px-tabs__tab {
@@ -22,6 +23,11 @@
 .px-tabs--touch .px-tabs__tab {
   height: 44px;
   font: var(--type-touch-15-strong);
+}
+/* The bar clips to its box, so a tab's focus ring is drawn inside the tab. */
+.px-tabs__tab:focus-visible {
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 3px var(--accent-ring);
 }
 .px-tabs__tab[aria-current="page"] {
   border-bottom-color: var(--accent-solid);
@@ -41,4 +47,28 @@
 .px-tabs__count {
   color: var(--ink-2);
   font: var(--type-mono-12);
+}
+.px-tabs__group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+/* The hit area is 24 px on a pointer and 44 px on touch; the drawn pip stays 18 px. */
+.px-tabs__pip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: var(--r-xs);
+  text-decoration: none;
+}
+.px-tabs__pip:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+.px-tabs--touch .px-tabs__pip {
+  min-width: 44px;
+  min-height: 44px;
 }
