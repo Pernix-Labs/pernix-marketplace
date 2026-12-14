@@ -1,4 +1,4 @@
-import type { VNode } from "preact";
+import type { ComponentChildren, VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
@@ -159,9 +159,9 @@ describe("Approve", () => {
   test("confirm copy names the doc and the shown hash; nothing sent before confirm", async () => {
     const d = await open();
     expect(d.title).toBe("Approve Requirements?");
-    expect(renderToString(<span>{d.body}</span>).replace(/<[^>]+>/g, "")).toContain(
-      "version 8c03d1e, the version shown",
-    );
+    expect(
+      renderToString(<span>{d.body as ComponentChildren}</span>).replace(/<[^>]+>/g, ""),
+    ).toContain("version 8c03d1e, the version shown");
     expect(d.confirm).toBe("Approve Requirements");
     expect(d.busyLabel).toBe("Approving…");
     expect(H.sent).toEqual([]);
