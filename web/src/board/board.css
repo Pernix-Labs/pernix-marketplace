@@ -201,6 +201,10 @@
   border-color: var(--control);
   box-shadow: var(--shadow-1);
 }
+/* The id comes before the covering link. */
+.px-card .px-copy {
+  z-index: 1;
+}
 .px-card:hover .px-copy {
   opacity: 1;
 }

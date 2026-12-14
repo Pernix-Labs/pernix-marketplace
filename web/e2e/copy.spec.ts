@@ -103,3 +103,34 @@ test("F4: an id in a sentence sits on the baseline of the words around it", asyn
   );
   expect(inside).toBeCloseTo(word, 1);
 });
+
+test("a copy button that scrolls under the form's sticky footer stays under it", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "the footer is the mobile layout");
+  const v: ItemView = {
+    ...ASSIGN.ready,
+    deps: [{ target: "it_0000000002", until: "start", addedAt: 1 }],
+  };
+  fake.setItem(v);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${v.id}/edit`);
+  const copy = page.getByRole("button", { name: "Copy it_0000000002" }).first();
+  await expect(copy).toBeVisible();
+  const top = await copy.evaluate((el) => {
+    const mid = (x: Element) => {
+      const r = x.getBoundingClientRect();
+      return r.top + r.height / 2;
+    };
+    const footer = document.querySelector(".px-form__footer") as Element;
+    window.scrollTo(0, 0);
+    window.scrollBy({ top: mid(el) - mid(footer), behavior: "instant" });
+    const r = el.getBoundingClientRect();
+    const at = document.elementFromPoint(r.left + r.width / 2, mid(el));
+    return { gap: Math.abs(mid(el) - mid(footer)), inFooter: footer.contains(at) };
+  });
+  expect(top.gap).toBeLessThan(5);
+  expect(top.inFooter).toBe(true);
+});

@@ -62,10 +62,6 @@
   position: absolute;
   inset: 0;
 }
-.px-rlist__row .px-link {
-  position: relative;
-  z-index: 1;
-}
 .px-rlist__row:hover .px-copy {
   opacity: 1;
 }

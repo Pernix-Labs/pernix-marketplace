@@ -37,10 +37,6 @@ a.px-stage__row:hover,
   position: absolute;
   inset: 0;
 }
-.px-stage__row .px-link {
-  position: relative;
-  z-index: 1;
-}
 .px-stage__row:hover .px-copy {
   opacity: 1;
 }
@@ -58,5 +54,9 @@ a.px-stage__row:hover,
 @media (max-width: 639.98px) {
   .px-stage__row {
     min-height: 44px;
+  }
+  .px-stage__meta:has(.px-copyable) {
+    flex-basis: 100%;
+    text-align: start;
   }
 }
