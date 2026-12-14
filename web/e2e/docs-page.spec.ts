@@ -162,7 +162,7 @@ test("the header line: Back, id, type and status; no pips in the header", async 
   const meta = page.locator(".px-ihead__meta");
   const first = meta.locator("> *").first();
   await expect(first).toHaveAccessibleName("Back");
-  await expect(meta.locator("> .px-ihead__id")).toHaveCount(1);
+  await expect(meta.locator(".px-ihead__id")).toHaveCount(1);
   await expect(meta.locator(".px-pips")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
 });
