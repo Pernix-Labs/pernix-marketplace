@@ -3,11 +3,12 @@ import { Link } from "../router";
 import { useStore } from "../store";
 import { actorText } from "../text/history";
 import { age } from "../time";
+import { Copyable } from "../ui/Copyable";
 import { FlagChip } from "../ui/FlagChip";
 import { Who } from "../ui/Who";
-import { excerpt, sortThreads, turnOf } from "./model";
-import { ThreadName } from "./ThreadName";
+import { excerpt, sortThreads, titleOf, turnOf } from "./model";
 import { postsText } from "./text";
+import { threadFallback } from "./title";
 import { marks, unreadThread } from "./unread";
 
 export function ThreadList({ view, open, now }: { view: ItemView; open?: string; now: number }) {
@@ -25,19 +26,22 @@ export function ThreadList({ view, open, now }: { view: ItemView; open?: string;
               "thread-turn" in f.reason &&
               f.reason["thread-turn"] === t.id,
           );
+        // The copy button sits beside the link, never inside it (a button in a link is invalid).
+        const fallback = titleOf(t) === threadFallback(t.id);
+        const link = (
+          <Link
+            class="px-tlist__link"
+            href={`/items/${view.id}/threads?thread=${t.id}`}
+            aria-current={t.id === open ? "true" : undefined}
+          >
+            <span class="px-tlist__title">{titleOf(t)}</span>
+            {unreadThread(view.id, t) && <span class="px-sr-only">Unread</span>}
+          </Link>
+        );
         return (
           <li key={t.id}>
             <div class="px-tlist__row">
-              <Link
-                class="px-tlist__link"
-                href={`/items/${view.id}/threads?thread=${t.id}`}
-                aria-current={t.id === open ? "true" : undefined}
-              >
-                <span class="px-tlist__title">
-                  <ThreadName t={t} />
-                </span>
-                {unreadThread(view.id, t) && <span class="px-sr-only">Unread</span>}
-              </Link>
+              {fallback ? <Copyable text={t.id}>{link}</Copyable> : link}
               {ex && (
                 <span class="px-tlist__excerpt">
                   <span class="px-tlist__by">

@@ -50,7 +50,11 @@ export function RunTable({ cases, stacked }: { cases: CaseResult[]; stacked: boo
                 {c.waiver ? (
                   <>
                     {c.waiver.reason}{" "}
-                    <Link href={`/items/${c.waiver.followUp}`}>{followUp(c.waiver.followUp)}</Link>
+                    <Copyable text={c.waiver.followUp}>
+                      <Link href={`/items/${c.waiver.followUp}`}>
+                        {followUp(c.waiver.followUp)}
+                      </Link>
+                    </Copyable>
                   </>
                 ) : (
                   "—"

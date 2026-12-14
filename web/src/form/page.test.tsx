@@ -68,7 +68,7 @@ vi.mock("../item/useItem", () => ({
   useItem: () => ({ ...it, retry() {}, set() {}, fresh: async () => it.view }),
 }));
 
-const { FormPage, Failure } = await import("./FormPage");
+const { FormPage, FormTitle, Failure } = await import("./FormPage");
 const { SidePanels, toSelect } = await import("./SidePanels");
 const { MainPanel } = await import("./MainPanel");
 const { defaults, projectOptions } = await import("./state");
@@ -81,6 +81,15 @@ afterEach(() => {
 });
 
 const create = () => renderToString(<FormPage params={{}} />);
+
+test("F8: the mobile h1 is plain text with no copy button; the desktop h1 copies the id", () => {
+  const mobile = renderToString(<FormTitle id={ID} head={`Edit ${ID}`} mobile />);
+  expect(mobile).toBe(`<h1 class="px-sr-only" tabindex="-1">Edit ${ID}</h1>`);
+  const desktop = renderToString(<FormTitle id={ID} head={`Edit ${ID}`} mobile={false} />);
+  expect(desktop).toContain(
+    `Edit <span class="px-copyable">${ID}<button type="button" class="px-copy" aria-label="Copy ${ID}">`,
+  );
+});
 const edit = (v: Partial<ItemView> = {}) => {
   it = { view: { ...item(ID), ...v }, fail: null };
   return renderToString(<FormPage params={{ id: ID }} />);

@@ -135,7 +135,8 @@ test("QaCard execution phase: latest run head and result", () => {
     },
   });
   expect(s).toContain("Latest run");
-  expect(s).toMatch(/Head (<!-- -->)?9d41ac7/);
+  expect(s.replace(/<[^>]*>/g, "")).toMatch(/Head (<!-- -->)?9d41ac7/);
+  expect(s).toContain('aria-label="Copy 9d41ac7ffff"');
   expect(s).toContain(">PASS<");
   expect(s).not.toContain("1111111");
 });

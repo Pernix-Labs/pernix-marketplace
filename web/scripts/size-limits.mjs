@@ -179,7 +179,6 @@ export const ENTRY_MODULES = [
 export const ENTRY_PRELOADS = [
   "FormPage.css",
   "FormPage.js",
-  "Ids.js",
   "ItemPage.css",
   "ItemPage.js",
   "MarkdownEditor.css",

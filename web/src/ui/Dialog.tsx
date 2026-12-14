@@ -1,5 +1,6 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
+import { LIVE_ATTR } from "./copy";
 import { IconButton } from "./IconButton";
 
 const FOCUSABLE =
@@ -14,7 +15,8 @@ export function inertOutside(root: HTMLElement): HTMLElement[] {
         sib !== el &&
         sib instanceof HTMLElement &&
         !sib.inert &&
-        !sib.classList.contains("px-toasts")
+        !sib.classList.contains("px-toasts") &&
+        !sib.hasAttribute(LIVE_ATTR)
       ) {
         sib.inert = true;
         inerted.push(sib);

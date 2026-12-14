@@ -6,6 +6,7 @@ import * as client from "../client/routes";
 import { useBoard } from "../live";
 import { statusLabel, typeLabel } from "../text/labels";
 import { BottomSheet } from "../ui/BottomSheet";
+import { Copyable } from "../ui/Copyable";
 import { Icon } from "../ui/Icon";
 import { Skeleton } from "../ui/Skeleton";
 import { FailedDialog, InputDialog, type InputKind } from "./dialogs";
@@ -142,7 +143,8 @@ export function MoveTo({
     return (
       <BottomSheet title="Move to…" onClose={onDone}>
         <p class="px-mv-sub">
-          {[g.id, type && typeLabel(type), statusLabel(g.from)].filter(Boolean).join(" · ")}
+          <Copyable text={g.id}>{g.id}</Copyable>
+          {type && ` · ${typeLabel(type)}`} · {statusLabel(g.from)}
         </p>
         <MoveList rows={rows} touch onPick={(r) => void pick(r)} onClose={onDone} />
       </BottomSheet>

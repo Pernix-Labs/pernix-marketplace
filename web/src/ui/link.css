@@ -113,11 +113,12 @@
 }
 .px-copyable:hover .px-copy,
 .px-copy:focus-visible,
-.px-copy:disabled {
+.px-copy[aria-disabled="true"] {
   opacity: 1;
 }
-.px-copy:disabled {
+.px-copy[aria-disabled="true"] {
   color: var(--positive-600);
+  cursor: default;
 }
 @keyframes px-copy-in {
   from {

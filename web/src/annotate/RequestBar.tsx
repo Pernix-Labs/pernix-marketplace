@@ -8,19 +8,10 @@ import { RECONNECT } from "../threads/title";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { CodeBlock } from "../ui/CodeBlock";
+import { Copyable } from "../ui/Copyable";
 import { copyWithTip } from "../ui/copy";
-import { Ids } from "../ui/Ids";
 import { flush } from "./deletes";
-import {
-  COPY,
-  cliLine,
-  notesText,
-  REQUEST_CHANGES,
-  RETRY,
-  SEND_FAILED,
-  SENDING,
-  sentText,
-} from "./text";
+import { COPY, cliLine, notesText, REQUEST_CHANGES, RETRY, SEND_FAILED, SENDING } from "./text";
 
 /** DS13: hidden notes (inside their Undo window) are never counted or sent. */
 export const drafts = (notes: NoteView[], hidden: readonly string[]) =>
@@ -73,7 +64,7 @@ export function RequestBar(p: {
       {st.s === "sent" && (
         <div class="px-reqsent" role="status">
           <p class="px-reqsent__text">
-            <Ids text={sentText(id)} />
+            Changes requested. Agents watching <Copyable text={id}>{id}</Copyable> were notified.
           </p>
           <CodeBlock>{line}</CodeBlock>
           <Button size={size} onClick={(e) => copyWithTip(e.currentTarget, line)}>

@@ -4,12 +4,13 @@ import { KINDS } from "../board/Card";
 import { docState, kindsOf } from "../docs/model";
 import { docStateText } from "../docs/text";
 import { legacyQa, reviewCap, roundRow, runTone } from "../reports/model";
-import { CODE_REVIEW, headText, RUNNING, roundOfText, roundText } from "../reports/text";
+import { CODE_REVIEW, RUNNING, roundOfText, roundText } from "../reports/text";
 import { Link } from "../router";
 import { flagReasonText } from "../text/flags";
 import { actorText } from "../text/history";
 import { docLabel } from "../text/labels";
 import { phaseText, verdictText } from "../text/review";
+import { Copyable } from "../ui/Copyable";
 import { Who } from "../ui/Who";
 import { Kv, Panel } from "./kv";
 import type { PartProps } from "./panels";
@@ -109,7 +110,8 @@ function Run({ run }: { run: RunView }) {
   const r = runTone(run);
   return (
     <>
-      {headText(run.head)} <span class={`px-result px-result--${r.toLowerCase()}`}>{r}</span>
+      Head <Copyable text={run.head}>{run.head.slice(0, 7)}</Copyable>{" "}
+      <span class={`px-result px-result--${r.toLowerCase()}`}>{r}</span>
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { focusTerminal } from "../client/terminal";
+import type { Seg } from "../text/labels";
 import { Copyable } from "./Copyable";
 import { copyFrom, copyWithTip } from "./copy";
 import "./link.css";
@@ -39,4 +40,23 @@ export function onTermClick(root: HTMLElement): () => void {
   };
   root.addEventListener("click", click);
   return () => root.removeEventListener("click", click);
+}
+
+/** Renders code-built text: each inserted id gets a copy button, a terminal handle is a TermLink. */
+export function Segs({ segs }: { segs: Seg[] }) {
+  return (
+    <>
+      {segs.map((s, i) =>
+        typeof s === "string" ? (
+          s
+        ) : s.id.startsWith("term_") ? (
+          <TermLink key={i} handle={s.id} />
+        ) : (
+          <Copyable key={i} text={s.id}>
+            {s.shown ?? s.id}
+          </Copyable>
+        ),
+      )}
+    </>
+  );
 }

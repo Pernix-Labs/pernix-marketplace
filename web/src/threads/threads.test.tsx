@@ -101,6 +101,15 @@ describe("ThreadList", () => {
     expect(out).toContain("Resolved");
     expect(out).toContain('href="/items/it_0123456789/threads?thread=th_a"');
   });
+
+  test("a thread without a title: the fallback name, copy button beside the link, not inside", () => {
+    const out = html(<ThreadList view={v({ threads: [thread({ posts: [] })] })} now={NOW} />);
+    expect(out).toContain(">Thread th_0000000001</span>");
+    expect(out).not.toMatch(/<a [^>]*>(?:(?!<\/a>)[\s\S])*<button/);
+    expect(out).toContain(
+      '</a><button type="button" class="px-copy" aria-label="Copy th_0000000001">',
+    );
+  });
 });
 
 describe("ThreadsTab", () => {

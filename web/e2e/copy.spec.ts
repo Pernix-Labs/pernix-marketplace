@@ -19,11 +19,12 @@ test("an id copies exactly the id, the button shows a checkmark and is disabled,
   const card = page.locator(`.px-card[data-id="${id}"]`);
   const copy = card.getByRole("button", { name: `Copy ${id}` });
   await copy.click();
-  await expect(copy).toBeDisabled();
+  await expect(copy).toHaveAttribute("aria-disabled", "true");
   await expect(copy).toHaveClass(/px-copy--done/);
+  await expect(copy).toBeFocused();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(id);
   expect(new URL(page.url()).pathname).toBe("/board");
-  await expect(copy).toBeEnabled({ timeout: 5000 });
+  await expect(copy).not.toHaveAttribute("aria-disabled", "true", { timeout: 5000 });
 });
 
 test("no button sits inside a link or a button on the board", async ({ fake, page }) => {

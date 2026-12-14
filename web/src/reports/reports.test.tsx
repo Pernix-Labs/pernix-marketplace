@@ -104,7 +104,8 @@ test("rows: rounds, Running round without a link, QA phase 1 and run rows", () =
   expect(h).toContain("cases.md");
   expect(h).toContain("Phase 2 · run 1");
   expect(h).toContain('<span class="px-result px-result--fail">FAIL</span>');
-  expect(h).toContain("Head 9d41ac7");
+  expect(h.replace(/<[^>]*>/g, "")).toContain("Head 9d41ac7");
+  expect(h).toContain('aria-label="Copy 9d41ac7ffff"');
 });
 
 test("rendered html passed through unchanged", () => {
@@ -124,14 +125,17 @@ test("default selection: latest report, aria-current, rendered body", () => {
 
 test("selected run: title, summary, table with waiver note and follow-up link", () => {
   const h = tab(full, `/items/${ID}/reports?report=${run1.id}`);
-  expect(h).toContain("QA run 1 · head 9d41ac7");
+  expect(h.replace(/<[^>]*>/g, "")).toContain("QA run 1 · head 9d41ac7");
   expect(h).toContain("1 pass · 1 fail · 1 blocked · 1 waived");
   expect(h).toContain('<th scope="col">Fail class</th>');
   expect(h).toContain('<span class="px-result px-result--waived">WAIVED</span>');
   expect(h).toContain('<span class="px-result px-result--blocked">BLOCKED</span>');
   expect(h).toContain("<td>Code</td>");
-  expect(h).toContain('Needs the Windows host. <a href="/items/it_7e21b9c044"');
-  expect(h).toContain("Follow-up it_7e21b9c044");
+  expect(h).toContain(
+    'Needs the Windows host. <span class="px-copyable"><a href="/items/it_7e21b9c044">',
+  );
+  expect(h).toContain('<a href="/items/it_7e21b9c044">Follow-up it_7e21b9c044</a>');
+  expect(h).toContain('<button type="button" class="px-copy" aria-label="Copy it_7e21b9c044">');
 });
 
 test("selected round report: no run table; load failure shows Retry", () => {
@@ -219,7 +223,7 @@ test("Test cases card for the case review report, stacked on mobile", () => {
   );
   expect(h).toMatch(/env<button[^>]*>.*?<\/button><\/span><\/td><td>—<\/td>/);
   expect(h).toMatch(
-    /<p class="px-reports__note">offline: “&lt;b>No&lt;\/b> expected result” codex · gpt-5.5 · h2, [^<]+<\/p>/,
+    /<p class="px-reports__note">offline: “&lt;b>No&lt;\/b> expected result” codex · gpt-5.5 · <span class="px-copyable"><button[^>]*>h2<\/button><button[^>]*><\/button><\/span>, [^<]+<\/p>/,
   );
   expect(h.match(/px-reports__note/g)).toHaveLength(1);
   // other reports and no case reviews: no card

@@ -469,13 +469,23 @@ describe("history", () => {
   });
   test("API order reversed, never re-sorted (equal and older at)", () => {
     const s = html(<HistoryList view={view} now={0} />);
-    const order = ["ccccccc", "bbbbbbb", "aaaaaaa"].map((x) => s.indexOf(`Pushed ${x}`));
+    const plain = s.replace(/<[^>]*>/g, "");
+    const order = ["ccccccc", "bbbbbbb", "aaaaaaa"].map((x) => plain.indexOf(`Pushed ${x}`));
     expect(order.every((x) => x >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
+  test("F5: only the ids the op inserts are copyable; a title or reason stays plain", () => {
+    const titled = v({
+      history: [ev({ title: { from: "Old", to: "Revert a1b2c3d and redo it_0123456789" } }, 5, 0)],
+    });
+    const s = html(<HistoryList view={titled} now={0} />);
+    expect(s.replace(/<[^>]*>/g, "")).toContain("Title: Revert a1b2c3d and redo it_0123456789");
+    expect(s).not.toContain('aria-label="Copy it_0123456789"');
+    expect(s).not.toContain('aria-label="Copy a1b2c3d"');
+  });
   test("limit keeps the newest; actor line with channel", () => {
     const s = html(<HistoryList view={view} now={0} limit={1} />);
-    expect(s).toContain("Pushed ccccccc");
+    expect(s.replace(/<[^>]*>/g, "")).toContain("Pushed ccccccc");
     expect(s).not.toContain("Pushed bbbbbbb");
     expect(s).toContain("you · in the UI");
   });
@@ -687,7 +697,8 @@ describe("stage card", () => {
     });
     const s = html(<StageCard view={view} now={6 * 60_000} />);
     expect(s).toContain("Implementation");
-    expect(s).toContain("4e1b9c0 · 6m ago");
+    expect(s.replace(/<[^>]*>/g, "")).toContain("4e1b9c0 · 6m ago");
+    expect(s).toContain('aria-label="Copy 4e1b9c0ffff"');
     expect(s).toContain("Code Review by an agent other than claude.");
   });
   test("next stage follows skips", () => {

@@ -11,7 +11,6 @@ export const SEND_FAILED = "Couldn't send. Try again.";
 
 export const linesText = (s: number, e: number) => (s === e ? `Line ${s}` : `Lines ${s}–${e}`);
 export const notesText = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
-export const sentText = (id: string) => `Changes requested. Agents watching ${id} were notified.`;
 export const cliLine = (id: string, file: string) => `pernix item notes ${id} ${file}`;
 export const NOT_FOUND = "File not found";
 export const NOT_MARKDOWN = "This file can't be annotated.";

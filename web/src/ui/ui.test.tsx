@@ -6,6 +6,7 @@ import { Banner } from "./Banner";
 import { BottomSheet } from "./BottomSheet";
 import { Connection } from "./Connection";
 import { Copyable } from "./Copyable";
+import { LIVE_ATTR } from "./copy";
 import { Dialog, inertOutside, restoreTarget } from "./Dialog";
 import { IconButton } from "./IconButton";
 import { ICONS } from "./icons";
@@ -119,8 +120,10 @@ test("modal inerts its outside siblings but not the toast host", () => {
     inert = false;
     parentElement: El | null = null;
     children: El[] = [];
+    attrs = new Set<string>();
     constructor(readonly cls = "") {}
     classList = { contains: (c: string) => this.cls === c };
+    hasAttribute = (name: string) => this.attrs.has(name);
     add(...kids: El[]) {
       for (const k of kids) k.parentElement = this;
       this.children.push(...kids);
@@ -132,13 +135,16 @@ test("modal inerts its outside siblings but not the toast host", () => {
   const scrim = new El("px-scrim").add(dialog);
   const header = new El("px-header");
   const toasts = new El("px-toasts");
-  body.add(new El("px-shell").add(header, new El("main"), scrim, toasts));
+  const live = new El("px-sr-only");
+  live.attrs.add(LIVE_ATTR);
+  body.add(new El("px-shell").add(header, new El("main"), scrim, toasts, live));
   vi.stubGlobal("HTMLElement", El);
   vi.stubGlobal("document", { body });
   try {
     const got = inertOutside(dialog as unknown as HTMLElement) as unknown as El[];
     expect(got.map((e) => e.cls)).toEqual(["px-header", "main"]);
     expect(toasts.inert).toBe(false);
+    expect(live.inert).toBe(false);
   } finally {
     vi.unstubAllGlobals();
   }

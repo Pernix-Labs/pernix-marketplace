@@ -16,9 +16,14 @@ class El {
     contains: (c: string) => this.cls.has(c),
   };
   cls = new Set<string>();
-  disabled?: boolean;
   setAttribute(k: string, v: string) {
     this.attrs[k] = v;
+  }
+  getAttribute(k: string) {
+    return this.attrs[k] ?? null;
+  }
+  removeAttribute(k: string) {
+    delete this.attrs[k];
   }
 }
 const body: El[] = [];
@@ -134,17 +139,44 @@ test("reduced motion: the tip has no fade", () => {
 
 const pressed = () => Object.assign(new El(), anchor(200)) as unknown as HTMLButtonElement;
 
-test("copyFrom copies the exact id, shows the checkmark and disables the button for 3 s", async () => {
+test("copyFrom copies the exact id, shows the checkmark and sets aria-disabled for 3 s", async () => {
   const btn = pressed();
   await copyFrom(btn, "it_0000000001");
   expect(writes).toEqual(["it_0000000001"]);
-  expect(btn.disabled).toBe(true);
+  expect(btn.getAttribute("aria-disabled")).toBe("true");
   expect(btn.classList.contains("px-copy--done")).toBe(true);
   vi.advanceTimersByTime(HOLD_MS - 1);
-  expect(btn.disabled).toBe(true);
+  expect(btn.getAttribute("aria-disabled")).toBe("true");
   vi.advanceTimersByTime(1);
-  expect(btn.disabled).toBe(false);
+  expect(btn.getAttribute("aria-disabled")).toBeNull();
   expect(btn.classList.contains("px-copy--done")).toBe(false);
+});
+
+test("a press during the 3 s hold copies and announces nothing", async () => {
+  const btn = pressed();
+  await copyFrom(btn, "it_0000000001");
+  vi.advanceTimersByTime(0);
+  const size = body.length;
+  await copyFrom(btn, "it_0000000001");
+  expect(writes).toHaveLength(1);
+  expect(body.length).toBe(size);
+  expect(live().textContent).toBe(COPIED);
+  vi.advanceTimersByTime(HOLD_MS);
+  await copyFrom(btn, "it_0000000001");
+  expect(writes).toHaveLength(2);
+});
+
+test("a press while the write is in flight copies once", async () => {
+  let release = () => {};
+  hold = new Promise<void>((r) => {
+    release = r;
+  });
+  const btn = pressed();
+  const first = copyFrom(btn, "x");
+  await copyFrom(btn, "x");
+  release();
+  await first;
+  expect(writes).toEqual(["x"]);
 });
 
 test("copyFrom that fails shows Copy failed and no checkmark, and stays enabled", async () => {
@@ -152,7 +184,7 @@ test("copyFrom that fails shows Copy failed and no checkmark, and stays enabled"
   const btn = pressed();
   await copyFrom(btn, "x");
   expect(btn.classList.contains("px-copy--done")).toBe(false);
-  expect(btn.disabled).toBeFalsy();
+  expect(btn.getAttribute("aria-disabled")).toBeNull();
   expect(tip().textContent).toBe(COPY_FAILED);
   vi.advanceTimersByTime(0);
   expect(live().textContent).toBe(COPY_FAILED);

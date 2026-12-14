@@ -11,6 +11,7 @@ import { phaseText } from "../text/review";
 import { useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
 import { EmptyState } from "../ui/EmptyState";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
@@ -22,17 +23,14 @@ import {
   BACK,
   CODE_REVIEW,
   capMeta,
-  caseNote,
   casesTitle,
   EMPTY_BODY,
   EMPTY_TITLE,
   FAIL_ROUTES,
-  headText,
   LOAD_FAILED,
   QA,
   roundText,
   runText,
-  runTitle,
   summaryText,
 } from "./text";
 
@@ -173,7 +171,9 @@ export function ReportsTab({ view }: PartProps) {
                     <>
                       {runText(r.n, !!c)}
                       <Chip tone={t.toLowerCase()} text={t} />
-                      <span class="px-rlist__meta">{headText(r.run.head)}</span>
+                      <span class="px-rlist__meta">
+                        Head <Copyable text={r.run.head}>{r.run.head.slice(0, 7)}</Copyable>
+                      </span>
                     </>
                   }
                   who={<Actor a={r.run.by} />}
@@ -189,7 +189,6 @@ export function ReportsTab({ view }: PartProps) {
 
   const run = rows.runs.find((r) => r.file && r.file.id === sel);
   const caseAt = c?.review && c.review.id === sel && c.reviews.length > 0 ? c.review.at : null;
-  const by = c?.caseReviewer ? actorText(c.caseReviewer) : null;
   const report =
     body.state === "ok" ? (
       <MarkdownHtml html={body.html} />
@@ -215,7 +214,10 @@ export function ReportsTab({ view }: PartProps) {
       {run && (
         <>
           <header class="px-panel__head">
-            <h2 class="px-panel__title">{runTitle(run.n, run.run.head)}</h2>
+            <h2 class="px-panel__title">
+              QA run {run.n} · head{" "}
+              <Copyable text={run.run.head}>{run.run.head.slice(0, 7)}</Copyable>
+            </h2>
             <span class="px-panel__meta">{summaryText(runSummary(run.run))}</span>
           </header>
           <RunTable cases={byCaseId(run.run.cases)} stacked={mobile} />
@@ -238,7 +240,14 @@ export function ReportsTab({ view }: PartProps) {
               (r) =>
                 r.note && (
                   <p key={r.path} class="px-reports__note">
-                    {caseNote(r.id, r.note, by, timeText(caseAt, now))}
+                    {r.id}: “{r.note}”
+                    {c.caseReviewer && (
+                      <>
+                        {" "}
+                        <Who a={c.caseReviewer} text={actorText} />
+                      </>
+                    )}
+                    , {timeText(caseAt, now)}
                   </p>
                 ),
             )}

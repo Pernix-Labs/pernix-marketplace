@@ -19,7 +19,6 @@ import { Copyable } from "../ui/Copyable";
 import { EmptyState } from "../ui/EmptyState";
 import { useLeaveGuard } from "../ui/guard";
 import { IconButton } from "../ui/IconButton";
-import { Ids } from "../ui/Ids";
 import { useMobile } from "../ui/media";
 import { StatusChip } from "../ui/StatusChip";
 import { countText, errorCount, savedText } from "./errors";
@@ -84,7 +83,9 @@ function Edit({ id }: { id: string }) {
             </Link>
           }
         >
-          <Ids text={`There is no item ${id} on this board.`} />
+          <>
+            There is no item <Copyable text={id}>{id}</Copyable> on this board.
+          </>
         </EmptyState>
       </div>
     );
@@ -116,6 +117,29 @@ function noteFor(k: FieldKey, v: FormValues): string {
     default:
       return CHANGED;
   }
+}
+
+/** The page h1. Mobile keeps the plain title: the id's copy button sits in the form row below it. */
+export function FormTitle({
+  id,
+  head,
+  mobile,
+}: {
+  id: string | null;
+  head: string;
+  mobile: boolean;
+}) {
+  return (
+    <h1 class={mobile ? "px-sr-only" : "px-form__h1"} tabindex={-1}>
+      {mobile || !id ? (
+        head
+      ) : (
+        <>
+          Edit <Copyable text={id}>{id}</Copyable>
+        </>
+      )}
+    </h1>
+  );
 }
 
 function Form({
@@ -318,9 +342,7 @@ function Form({
           </div>
         )}
         <div class="px-form__row">
-          <h1 class={mobile ? "px-sr-only" : "px-form__h1"} tabindex={-1}>
-            <Ids text={head} />
-          </h1>
+          <FormTitle id={id} head={head} mobile={mobile} />
           {mobile && id && (
             <Copyable text={id}>
               <span class="px-form__id">{id}</span>
@@ -463,7 +485,7 @@ export function Failure({
     <Banner
       tone="error"
       role="alert"
-      title={<Ids text={title} />}
+      title={title}
       size={tone}
       action={
         o.failure === "network" && (
@@ -475,7 +497,7 @@ export function Failure({
     >
       {(body || fields.length > 0 || deps.length > 0) && (
         <>
-          {body && <Ids text={body} />}
+          {body}
           {(fields.length > 0 || deps.length > 0) && (
             <span class="px-form__fixes">
               {fields.map((k) => (

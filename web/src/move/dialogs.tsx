@@ -2,18 +2,19 @@ import { useId, useState } from "preact/hooks";
 import type { ItemView, Needs, PreconditionReport, Stage, Status } from "../api";
 import { STATUSES } from "../board/order";
 import { useBoard } from "../live";
-import { stageLabel, statusLabel } from "../text/labels";
-import { docsApprovedRows, preText } from "../text/pre";
-import { preFailureText } from "../text/rules";
+import { type Seg, stageLabel, statusLabel } from "../text/labels";
+import { docsApprovedRows, preSegs } from "../text/pre";
+import { preFailureSegs } from "../text/rules";
+
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
 import { Icon } from "../ui/Icon";
-import { Ids } from "../ui/Ids";
 import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
 import { Skeleton } from "../ui/Skeleton";
+import { Segs } from "../ui/TermLink";
 import { Textarea } from "../ui/Textarea";
 import { FieldShell, helpAttrs, TextField } from "../ui/TextField";
 import type { DialogKind, MoveInput } from "./needs";
@@ -190,11 +191,11 @@ export function InputDialog({
 
 /** Every checked precondition with pass/fail; `docs-approved` splits per gate when the item is known. */
 export function failedRows(r: PreconditionReport, item?: ItemView | null) {
-  return r.checked.flatMap((p) => {
+  return r.checked.flatMap((p): { text: Seg[]; pass: boolean }[] => {
     const pass = !r.failed.includes(p);
     if (p === "docs-approved" && item?.docs)
-      return docsApprovedRows({ item }).map((x) => ({ text: x.text, pass: pass || x.pass }));
-    return [{ text: preText(p, { item }), pass }];
+      return docsApprovedRows({ item }).map((x) => ({ text: [x.text], pass: pass || x.pass }));
+    return [{ text: preSegs(p, { item }), pass }];
   });
 }
 
@@ -225,18 +226,18 @@ export function FailedDialog({
       onClose={onClose}
     >
       <p class="px-mv-needs">
-        <Ids text={preFailureText(report.primary, { item })} />
+        <Segs segs={preFailureSegs(report.primary, { item })} />
       </p>
       <p class="px-mv-needs">
         Moving <Copyable text={id}>{id}</Copyable> to {st} needs:
       </p>
       <ul class={`px-mv-checks${mobile ? " px-mv-checks--touch" : ""}`}>
-        {failedRows(report, item).map((x) => (
-          <li key={x.text} class={x.pass ? "px-mv-check" : "px-mv-check px-mv-check--fail"}>
+        {failedRows(report, item).map((x, i) => (
+          <li key={i} class={x.pass ? "px-mv-check" : "px-mv-check px-mv-check--fail"}>
             <Icon name={x.pass ? "check" : "close"} />
             <span>
               <span class="px-sr-only">{x.pass ? "Pass: " : "Fail: "}</span>
-              <Ids text={x.text} />
+              <Segs segs={x.text} />
             </span>
           </li>
         ))}

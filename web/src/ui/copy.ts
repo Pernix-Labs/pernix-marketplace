@@ -4,12 +4,16 @@ export const COPIED = "Copied";
 export const COPY_FAILED = "Copy failed";
 const SHOW_MS = 1500;
 export const HOLD_MS = 3000;
+/** Marks the one live region, which a dialog leaves reachable (see `inertOutside`). */
+export const LIVE_ATTR = "data-copy-live";
 const GAP = 6;
 
 let tip: HTMLDivElement | null = null;
 let live: HTMLDivElement | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let seq = 0;
+// Buttons whose copy is in flight or inside its 3 s hold: a press there does nothing.
+const held = new WeakSet<HTMLElement>();
 
 function nodes() {
   if (!tip || !live) {
@@ -20,6 +24,7 @@ function nodes() {
     live.className = "px-sr-only";
     live.setAttribute("role", "status");
     live.setAttribute("aria-live", "polite");
+    live.setAttribute(LIVE_ATTR, "");
     document.body.append(tip, live);
   }
   return { tip, live };
@@ -71,14 +76,21 @@ export async function copyWithTip(anchor: HTMLElement, text: string): Promise<vo
 }
 
 export async function copyFrom(btn: HTMLButtonElement, text: string): Promise<void> {
+  if (held.has(btn)) return;
+  held.add(btn);
   const ok = await write(text);
   announce(ok ? COPIED : COPY_FAILED);
-  if (!ok) return showTip(btn, COPY_FAILED);
+  if (!ok) {
+    held.delete(btn);
+    return showTip(btn, COPY_FAILED);
+  }
+  // aria-disabled, not disabled: a disabled button drops focus to the body.
   btn.classList.add("px-copy--done");
-  btn.disabled = true;
+  btn.setAttribute("aria-disabled", "true");
   setTimeout(() => {
     btn.classList.remove("px-copy--done");
-    btn.disabled = false;
+    btn.removeAttribute("aria-disabled");
+    held.delete(btn);
   }, HOLD_MS);
 }
 

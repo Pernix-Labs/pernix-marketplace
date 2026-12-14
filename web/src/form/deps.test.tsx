@@ -2,6 +2,7 @@ import { renderToString } from "preact-render-to-string";
 import { describe, expect, test } from "vitest";
 import { board, entry, item } from "../../e2e/fake/fixtures";
 import type { Flag, ItemView } from "../api";
+import { segsText } from "../text/labels";
 import { blockedOn, candidates, Deps, depHelper, matching, Picker } from "./Deps";
 import { untilLabel } from "./text";
 
@@ -38,10 +39,10 @@ describe("pure helpers", () => {
     expect(blockedOn(v, "item-2")).toBe(true);
     expect(blockedOn(v, "item-3")).toBe(false);
     expect(blockedOn(null, "item-2")).toBe(false);
-    expect(depHelper(v, { target: "item-2", until: "implement" })).toBe(
+    expect(segsText(depHelper(v, { target: "item-2", until: "implement" }))).toBe(
       "Blocked: In Progress waits until item-2 is Done.",
     );
-    expect(depHelper(v, { target: "item-3", until: "merge" })).toBe(
+    expect(segsText(depHelper(v, { target: "item-3", until: "merge" }))).toBe(
       "Merge waits until item-3 is Done.",
     );
   });
@@ -72,7 +73,7 @@ describe("Deps", () => {
     expect(s).toContain('<span class="px-deps-form__title">Fixture item 2</span>');
     expect(s).toContain('<span class="px-deps-form__title"></span>');
     expect(s).toContain("until implement");
-    expect(s).toContain("In Progress waits until item-2 is Done.");
+    expect(s.replace(/<[^>]*>/g, "")).toContain("In Progress waits until item-2 is Done.");
     expect(s).toContain('aria-label="More for item-2"');
     expect(s).not.toContain("None. This item");
   });
@@ -93,7 +94,8 @@ describe("Deps", () => {
         deps={[{ target: "item-2", until: "implement" }]}
       />,
     );
-    expect(s).toContain("Blocked: In Progress waits until item-2 is Done.");
+    expect(s.replace(/<[^>]*>/g, "")).toContain("Blocked: In Progress waits until item-2 is Done.");
+    expect(s).toContain('aria-label="Copy item-2"');
   });
 
   test("row error flags the Gate point and replaces the helper", () => {

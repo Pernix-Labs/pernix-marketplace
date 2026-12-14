@@ -13,7 +13,6 @@ import { hhmm } from "../time";
 import { Banner, type BannerTone } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
-import { Ids } from "../ui/Ids";
 import { Who } from "../ui/Who";
 import { dayText } from "./HistoryList";
 import { lwwNotice } from "./lww";
@@ -275,7 +274,7 @@ export function Notice({
           )
         }
       >
-        {typeof n.body === "string" ? <Ids text={n.body} /> : n.body}
+        {n.body}
       </Banner>
       {m === "failed" && (
         <Banner

@@ -11,7 +11,17 @@ import type {
   Status,
   TextField,
 } from "../api";
-import { docLabel, gateLabel, STAGES, stageLabel, stagesOf, statusLabel } from "./labels";
+import {
+  docLabel,
+  gateLabel,
+  idSeg,
+  type Seg,
+  STAGES,
+  segsText,
+  stageLabel,
+  stagesOf,
+  statusLabel,
+} from "./labels";
 import { assertNever } from "./never";
 
 /** `item: null`: the item is unknown (entry-moves path); `skips` then come from the board entry. `limit`: a limit write. `cancel`: a cancel-start-request. */
@@ -437,11 +447,15 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   return assertNever(e, fallback);
 }
 
+export function preFailureSegs(f: PreFailure, ctx: RuleCtx = {}): Seg[] {
+  if (typeof f === "object" && "dependency-unresolved" in f)
+    return ["Waits until ", idSeg(f["dependency-unresolved"].target), " is Done."];
+  return [preFailureText(f, ctx)];
+}
+
 export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
   if (typeof f === "object") {
-    if ("dependency-unresolved" in f) {
-      return `Waits until ${f["dependency-unresolved"].target} is Done.`;
-    }
+    if ("dependency-unresolved" in f) return segsText(preFailureSegs(f, ctx));
     if ("capacity-full" in f) {
       const { running, cap: max } = f["capacity-full"];
       return `In-progress item limit reached (${running}/${max}).`;

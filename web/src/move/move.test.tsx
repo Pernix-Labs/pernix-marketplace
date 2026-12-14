@@ -106,7 +106,8 @@ test("mobile sheet: title, subtitle id · type · status, chevrons on allowed ro
   expect(out).toContain("px-sheet");
   expect(out).not.toContain("px-mv-menu");
   expect(out).toContain("Move to…");
-  expect(out).toContain("it_1 · Task · Planned");
+  expect(plain(out)).toContain("it_1 · Task · Planned");
+  expect(out).toContain('aria-label="Copy it_1"');
   expect(count(out, /M6 4 L10 8 L6 12/g)).toBe(2);
 });
 
@@ -264,8 +265,8 @@ test("failed precondition lists every checked pre with pass or fail", () => {
     primary: "agent-missing",
   };
   expect(failedRows(r)).toEqual([
-    { text: "An agent from the Pernix agent matrix", pass: true },
-    { text: "Requirements, Design, Test cases and Tasks approved", pass: false },
+    { text: ["An agent from the Pernix agent matrix"], pass: true },
+    { text: ["Requirements, Design, Test cases and Tasks approved"], pass: false },
   ]);
   const out = html(<FailedDialog id="it_1" to="in-progress" report={r} onClose={() => {}} />);
   expect(out).toContain("Can't move to In Progress");
