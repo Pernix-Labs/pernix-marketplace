@@ -1473,12 +1473,21 @@ impl Repo {
         self.git.run(GitOp::Commit, &self.paths.data, &args)
     }
 
-    /// Deletes untracked foreign files and restores tracked ones from the index.
+    /// Deletes untracked foreign files, with the item folders they leave empty, and restores
+    /// tracked ones from the index.
     fn undo(&self, found: &[&Foreign]) -> Result<(), StoreError> {
         let mut restore: Vec<u8> = Vec::new();
         for f in found {
             if f.untracked {
-                remove(&self.paths.data.join(&f.rel))?;
+                let full = self.paths.data.join(&f.rel);
+                remove(&full)?;
+                if f.item.is_some() {
+                    // The board lists an empty item folder as an unreadable item. From the file's
+                    // folder up to `<login>/items/<id>`, as far as they are empty.
+                    let dirs = f.rel.split('/').count() - 3;
+                    let mut up = full.ancestors().skip(1).take(dirs);
+                    let _ = up.try_for_each(fs::remove_dir);
+                }
             } else {
                 restore.extend_from_slice(f.rel.as_bytes());
                 restore.push(0);

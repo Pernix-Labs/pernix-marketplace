@@ -976,6 +976,155 @@ fn gc_after_a_cut_repair_keeps_the_pending_item() {
     }
 }
 
+/// The object file of the blob that the index has at `path`, made writable: git makes objects read-only, which
+/// stops a change on Windows.
+fn object(w: &World, path: &str) -> PathBuf {
+    let oid = w.git(&w.data, &["rev-parse", &format!(":{path}")]);
+    let object = w.main.join(".git/objects").join(&oid[..2]).join(&oid[2..]);
+    let mut p = fs::metadata(&object).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    p.set_readonly(false);
+    fs::set_permissions(&object, p).unwrap();
+    object
+}
+
+fn blobs_lost(reports: &[StoreError]) -> bool {
+    let lost = |r: &StoreError| matches!(r, StoreError::BlobsLost { .. });
+    reports.iter().any(lost)
+}
+
+/// DATA-10: the object of an uncommitted write is there and cannot be read for one open. The repo
+/// stays closed, and the write is on the board once the object can be read.
+#[cfg(unix)]
+#[test]
+fn unreadable_object_is_not_lost() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut bad = Vec::new();
+    for (gone, dir) in [(false, false), (false, true), (true, false), (true, true)] {
+        let name = format!("folder gone: {gone}, object directory: {dir}");
+        let mut w = World::new();
+        let mut at = object(&w, &format!("{}/item.md", rel(4)));
+        if dir {
+            at.pop();
+        }
+        if gone {
+            fs::remove_dir_all(&w.data).unwrap();
+        }
+        let mode = fs::metadata(&at).unwrap().permissions();
+        fs::set_permissions(&at, fs::Permissions::from_mode(0o000)).unwrap();
+        let first = open(&w.s, &w.main, 50).map(|(_, reports)| reports);
+        fs::set_permissions(&at, mode).unwrap();
+        let (mut a, reports) = open(&w.s, &w.main, 60).unwrap();
+        let kept = a.load(rules::id(4)).is_ok();
+        drop(a);
+        if first.is_ok() || blobs_lost(&reports) || !kept {
+            bad.push(format!("{name}: {first:?}, then {reports:?}, kept: {kept}"));
+            continue;
+        }
+        w.assert_kept(&name, &[1, 2, 3, 4]);
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// DATA-10: an empty object file, as a power loss can leave it, is not a lost one.
+#[test]
+fn empty_object_is_not_lost() {
+    let mut bad = Vec::new();
+    for gone in [false, true] {
+        let name = format!("folder gone: {gone}");
+        let mut w = World::new();
+        let at = object(&w, &format!("{}/item.md", rel(4)));
+        if gone {
+            fs::remove_dir_all(&w.data).unwrap();
+        }
+        let bytes = fs::read(&at).unwrap();
+        fs::write(&at, b"").unwrap();
+        let first = open(&w.s, &w.main, 50).map(|(_, reports)| reports);
+        fs::write(&at, bytes).unwrap();
+        let (mut a, reports) = open(&w.s, &w.main, 60).unwrap();
+        let kept = a.load(rules::id(4)).is_ok();
+        drop(a);
+        if first.is_ok() || blobs_lost(&reports) || !kept {
+            bad.push(format!("{name}: {first:?}, then {reports:?}, kept: {kept}"));
+            continue;
+        }
+        w.assert_kept(&name, &[1, 2, 3, 4]);
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// DATA-11: a new item whose `item.md` is lost leaves the board whole. Its other files go to
+/// quarantine with a report, no commit has them, and the item can be created again.
+#[test]
+fn new_item_without_its_item_md_is_quarantined_whole() {
+    let mut cases = vec![("data", ""), ("item folder", ""), ("item.md", "")];
+    if cfg!(unix) {
+        cases.push(("data", "*' worktree repair '*"));
+        cases.push(("data", "*' status '*"));
+    }
+    let mut bad = Vec::new();
+    for (gone, cut) in cases {
+        let name = format!("{gone} gone, cut at {cut:?}");
+        let mut w = World::new();
+        let dir = w.data.join(rel(4));
+        let rest = ["state.json", "actors.jsonl"].map(|f| fs::read(dir.join(f)).unwrap());
+        fs::remove_file(object(&w, &format!("{}/item.md", rel(4)))).unwrap();
+        match gone {
+            "data" => fs::remove_dir_all(&w.data).unwrap(),
+            "item folder" => fs::remove_dir_all(&dir).unwrap(),
+            _ => fs::remove_file(dir.join("item.md")).unwrap(),
+        }
+        #[cfg(unix)]
+        if !cut.is_empty() {
+            open_failing(&w.s, &w.main, cut, 50);
+        }
+        let (mut a, reports) = open(&w.s, &w.main, 60).unwrap();
+        a.commit(Millis(70)).unwrap();
+        a.sync(Millis(80)).unwrap();
+        let tree = w.git(&w.bare, &["ls-tree", "-r", "--name-only", "pernix"]);
+        let edit = |r: &StoreError| matches!(r, StoreError::ForeignEdit { item, .. } if *item == Some(rules::id(4)));
+        if tree.contains(&rel(4)) || !reports.iter().any(edit) {
+            bad.push(format!("{name}: {reports:?}\n{tree}"));
+            continue;
+        }
+        // A cut after the entries left the index does not repeat this report.
+        assert!(blobs_lost(&reports) || cut.contains("status"), "{name}");
+        let blobs: Vec<_> = fs::read_dir(w.data.join("alice/quarantine"))
+            .unwrap()
+            .map(|e| fs::read(e.unwrap().path()).unwrap())
+            .collect();
+        assert!(rest.iter().all(|r| blobs.contains(r)), "{name}");
+        assert!(
+            !dir.exists(),
+            "{name}: the board lists an empty item folder"
+        );
+        a.create(&item(4), Millis(90)).unwrap();
+        drop(a);
+        w.assert_kept(&name, &[1, 2, 3, 4]);
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// The scan removes only the empty folders of a quarantined file, and none above the item's.
+#[test]
+fn folder_with_another_file_stays() {
+    let w = World::new();
+    let exclude = w.main.join(".git/info/exclude");
+    let text = fs::read_to_string(&exclude).unwrap();
+    fs::write(&exclude, format!("{text}\n*.keep\n")).unwrap();
+    let [kept, empty] = [rel(5), format!("bob/items/{}", rules::id(6))].map(|r| w.data.join(r));
+    for dir in [&kept, &empty] {
+        fs::create_dir_all(dir.join("threads")).unwrap();
+        fs::write(dir.join("threads/x.jsonl"), "{}\n").unwrap();
+    }
+    fs::write(kept.join("mine.keep"), "mine").unwrap(); // git ignores it, so the scan does too
+    let (_, reports) = open(&w.s, &w.main, 50).unwrap();
+    assert_eq!(fs::read(kept.join("mine.keep")).unwrap(), b"mine");
+    assert!(!kept.join("threads").exists(), "{reports:?}");
+    assert!(!empty.exists(), "{reports:?}");
+    assert!(w.data.join("bob/items").exists(), "{reports:?}");
+}
+
 /// DATA-8: the blob of an uncommitted write is really gone. The repo opens, the report names the
 /// file, and the rest stays. With the file still on disk nothing is lost.
 #[test]
@@ -988,17 +1137,7 @@ fn lost_blob_never_keeps_the_repo_closed() {
         a.save(&it, Millis(9_000)).unwrap();
         drop(a);
         let md = format!("{}/item.md", rel(n));
-        let oid = w.git(&w.data, &["rev-parse", &format!(":{md}")]);
-        let object = w.main.join(".git/objects").join(&oid[..2]).join(&oid[2..]);
-        // git makes objects read-only, which stops a delete on Windows.
-        #[cfg(windows)]
-        {
-            let mut p = fs::metadata(&object).unwrap().permissions();
-            #[allow(clippy::permissions_set_readonly_false)]
-            p.set_readonly(false);
-            fs::set_permissions(&object, p).unwrap();
-        }
-        fs::remove_file(&object).unwrap();
+        fs::remove_file(object(&w, &md)).unwrap();
         if gone {
             fs::remove_dir_all(&w.data).unwrap();
         }
