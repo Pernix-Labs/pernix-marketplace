@@ -1636,7 +1636,6 @@ fn closed_repo_step_then_login_reopens_it() {
         "restore its last good version from the pernix branch history and commit it in .pernix";
     const GIT: &str = "copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports";
     const FOREIGN: &str = "if it holds a board, restore pernix.toml from its history and commit it there, else rename that branch";
-    const INTENT: &str = "merge-intent unreadable, branch moved";
     let set_user: Act = |env, main, _| {
         let args = ["config", "--local", "--replace-all", "pernix.user", "alice"];
         env.s.ok(main, &args);
@@ -1797,7 +1796,7 @@ fn closed_repo_step_then_login_reopens_it() {
             },
         ),
         (
-            INTENT,
+            "merge-intent unreadable, branch moved",
             true,
             |env, main, _| {
                 // A kill after the merge moved the branch, before the index followed.
@@ -1811,10 +1810,9 @@ fn closed_repo_step_then_login_reopens_it() {
                     .ok(main, &["update-ref", "refs/heads/pernix", new.trim_end()]);
                 std::fs::write(main.join(".git/pernix/merge-intent"), b"\xff").unwrap();
             },
-            "copy .pernix, move this file away, then run `git reset --hard` in .pernix (writes not committed yet stay only in the copy)",
-            |env, main, _| {
+            "move it away",
+            |_, main, _| {
                 std::fs::remove_file(main.join(".git/pernix/merge-intent")).unwrap();
-                env.s.ok(&main.join(".pernix"), &["reset", "-q", "--hard"]);
             },
         ),
         (
@@ -2001,10 +1999,7 @@ fn closed_repo_step_then_login_reopens_it() {
         assert!(s.repo.is_some(), "{cause}, restarted: {:?}", s.state);
         if opened {
             full_sync(&mut core, now);
-            let mut want = vec!["not committed", "not fetched", "not pushed", "pushed"];
-            if cause == INTENT {
-                want.remove(0); // the text says so
-            }
+            let want = ["not committed", "not fetched", "not pushed", "pushed"];
             assert_eq!(titles(&core), want, "{cause}: board");
             let c = env.core(&env.s.clone(&bare, "c"), "c-data", "alice");
             assert_eq!(titles(&c), want, "{cause}: origin");

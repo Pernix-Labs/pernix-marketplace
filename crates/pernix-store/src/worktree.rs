@@ -526,14 +526,14 @@ fn norm(p: &Path) -> PathBuf {
 type Pending = (Vec<u8>, bool);
 
 /// Index entries ≠ `pernix` HEAD in the orphaned index of a deleted data worktree (D16), as
-/// `Pending` records. `None`: the admin dir is gone.
+/// `Pending` records. `None`: the admin dir or its index is gone, and the writes with it.
 fn pending(git: &Git, paths: &Paths, wt: &Path) -> Result<Option<Vec<Pending>>, StoreError> {
     let Some(admin) = admin_for(&paths.common, wt) else {
         return Ok(None);
     };
     let index = admin.join("index");
     if !index.is_file() {
-        return Ok(Some(Vec::new()));
+        return Ok(None);
     }
     let out = git.exec(
         GitOp::Bootstrap,
@@ -603,7 +603,7 @@ fn text(out: &[u8]) -> String {
     String::from_utf8_lossy(out.trim_ascii_end()).into_owned()
 }
 
-fn os_path(b: &[u8]) -> PathBuf {
+pub(crate) fn os_path(b: &[u8]) -> PathBuf {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;

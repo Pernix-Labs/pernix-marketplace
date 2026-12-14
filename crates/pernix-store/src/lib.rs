@@ -14,6 +14,7 @@ mod lines;
 mod merge;
 mod project;
 mod quarantine;
+mod rejoin;
 mod remote;
 mod repo;
 mod seal;

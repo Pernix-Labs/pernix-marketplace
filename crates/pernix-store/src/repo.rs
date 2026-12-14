@@ -28,6 +28,7 @@ use crate::layout::{
 use crate::merge;
 use crate::project;
 use crate::quarantine::{self, Why};
+use crate::rejoin;
 use crate::remote::{
     FetchJob, FetchResult, ORIGIN, PushFail, PushJob, PushPolicy, PushResult, RemoteInfo,
     host_owner,
@@ -1284,8 +1285,18 @@ impl Repo {
     /// writes (`update-index`), `.~px*` temp files are deleted, sealed item paths are left alone
     /// (`Tampered`), every other foreign path goes to quarantine and is then restored from the
     /// index (or deleted when untracked) with a `ForeignEdit` report. Reports land in
-    /// `self.reports`.
+    /// `self.reports`. Before that, an index behind the branch is joined with it, so neither this
+    /// scan nor the next commit takes its gaps for deletions.
     fn scan(&mut self, now: Millis) -> Result<(), StoreError> {
+        if let Some(j) = rejoin::run(&self.git, &self.paths, &self.login, &self.head, now)? {
+            self.persisted.clear();
+            self.reports.extend(j.reports);
+            self.too_new = worktree::too_new(&self.paths.data).unwrap_or_else(Some);
+            if j.pending {
+                self.pending = true;
+                self.due.commit = Some(now);
+            }
+        }
         let data = self.paths.data.clone();
         let args = [
             "status",

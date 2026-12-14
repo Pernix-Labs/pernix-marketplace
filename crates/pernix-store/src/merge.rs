@@ -118,7 +118,7 @@ pub(crate) fn union(o: &[u8], t: &[u8]) -> Vec<u8> {
 }
 
 /// (`wrote`, `rev`) of `item.md`; unreadable fields sort first so a valid side wins.
-fn stamp(md: &[u8]) -> (Millis, u64) {
+pub(crate) fn stamp(md: &[u8]) -> (Millis, u64) {
     let mut s = (Millis(i64::MIN), 0);
     let Ok((fm, _)) = split(md) else {
         return s;
@@ -194,7 +194,7 @@ fn lww_diff(w: &[u8], l: &[u8]) -> (Vec<Field>, Option<MachineName>, Option<Mach
 }
 
 /// `<login>/items/<id>` prefix and id of an item path.
-fn item_dir(p: &[u8]) -> Option<(&[u8], ItemId)> {
+pub(crate) fn item_dir(p: &[u8]) -> Option<(&[u8], ItemId)> {
     let mut it = p.splitn(4, |&b| b == b'/');
     let (login, items, id, rest) = (it.next()?, it.next()?, it.next()?, it.next()?);
     if items != ITEMS_DIR.as_bytes() || rest.is_empty() {
@@ -483,7 +483,7 @@ fn intent_path(paths: &Paths) -> PathBuf {
     paths.common.join("pernix").join("merge-intent")
 }
 
-fn ls_tree(git: &Git, dir: &Path, rev: &str) -> Result<Tree, StoreError> {
+pub(crate) fn ls_tree(git: &Git, dir: &Path, rev: &str) -> Result<Tree, StoreError> {
     git.run(GitOp::Merge, dir, &["ls-tree", "-r", "-z", rev])
         .map(|o| parse_tree(&o))
 }
@@ -657,7 +657,7 @@ pub(crate) fn apply(
     Ok(out)
 }
 
-fn cat(
+pub(crate) fn cat(
     git: &Git,
     dir: &Path,
     oids: &BTreeSet<String>,
@@ -674,7 +674,7 @@ fn cat(
 
 /// Adds quarantine blobs and manifest lines for `qs` to `changes` (D10, own login).
 #[allow(clippy::too_many_arguments)] // one call site; a struct would only rename these
-fn quarantine(
+pub(crate) fn quarantine(
     git: &Git,
     dir: &Path,
     login: &str,
@@ -729,7 +729,7 @@ fn quarantine(
 }
 
 /// Result tree: ours plus `changes`, through the temp index `<common>/pernix/merge.index`.
-fn write_tree(
+pub(crate) fn write_tree(
     git: &Git,
     paths: &Paths,
     ours: &str,

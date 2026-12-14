@@ -11,6 +11,17 @@ Each data clone has a machine name that marks which clone wrote an item, so the 
 - **Never written into:** paths, commit messages, log lines, error reports or outbound requests.
 - **Change it:** `pernix repo login <repo> --login <login> --machine <name>`. `repo login` prints the current name and this command. A change applies to later writes only. Existing files keep the old name.
 
+## Index behind the branch
+
+The index of the data folder holds the writes not committed yet, and a commit writes it whole. An index that lacks something the branch has would so remove it. Every open, commit and merge first compares both (`crates/pernix-store/src/rejoin.rs`).
+
+- **Behind:** the index lacks a file of the branch, has a `.jsonl` that does not start with the branch's lines, or an `item.md` whose `rev` is not higher. A Pernix write does none of these: it adds files, appends lines and raises `rev`. The exception is a seal restore, which may delete. It is recognised because the index then holds exactly the tree that sealed the item.
+- **Causes:** a lost or restored index, a branch ref moved or deleted by hand, a killed merge whose intent is gone.
+- **Join:** the index is merged into the branch tip with the rules of a fetch. A version the branch held before gives way to the branch, a new write stays, and two edits of one item go by last writer wins with an `lww` history line. Writes that are on disk and no longer in the index are taken when the item loads and is not older. The report is `IndexJoined`.
+- **Removed by hand:** an item staged as deleted with git, and not committed, comes back.
+- **Not joined:** an index or object git cannot read keeps the repo closed, with the git error as the reason. Nothing is written.
+- **Limit:** when index and branch agree, a file only on disk is a foreign edit and goes to quarantine. After a `git reset`, that includes a write not committed yet.
+
 ## Item types
 
 From [p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) (P1, R1, R2, R4).
