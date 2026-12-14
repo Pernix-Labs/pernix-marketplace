@@ -105,11 +105,11 @@ test.describe("desktop popups", () => {
     const card = page.locator(".px-col .px-card").first();
     await open(page, fake, "/board", card);
     const menu = page.getByRole("menu", { name: "Move to" });
-    await card.press("m");
+    await card.locator(".px-card__link").press("m");
     await expect(menu).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
-    await expect(card).toBeFocused();
+    await expect(card.locator(".px-card__link")).toBeFocused();
   });
 
   const chip = (page: Page, name: string) =>
@@ -222,16 +222,16 @@ test.describe("desktop popups", () => {
     await chip(page, "Type").click();
     const popover = page.locator(".px-popover");
     await expect(popover).toBeVisible();
-    await card.press("m");
+    await card.locator(".px-card__link").press("m");
     const menu = page.getByRole("menu", { name: "Move to" });
     await expect(menu).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
     await expect(popover).toBeVisible();
-    await expect(card).toBeFocused();
+    await expect(card.locator(".px-card__link")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(popover).toHaveCount(0);
-    await expect(card).toBeFocused();
+    await expect(card.locator(".px-card__link")).toBeFocused();
   });
 
   test("Escape closes a menu and keeps the lines chosen for a note", async ({ fake, page }) => {
