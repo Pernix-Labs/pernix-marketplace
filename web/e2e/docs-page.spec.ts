@@ -67,6 +67,47 @@ test("a doc switch replaces the URL: no entry added, Back leaves the Docs page",
   await expect(page).toHaveURL(ITEM);
 });
 
+test("browser Forward returns to the Docs page", async ({ fake, page }) => {
+  await signIn(page, fake, ITEM);
+  await expect(heading(page)).toBeVisible();
+  await tab(page).click();
+  await expect(docsPage(page)).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(ITEM);
+  await page.goForward();
+  await expect(page).toHaveURL(BASE);
+  await expect(docsPage(page)).toBeVisible();
+});
+
+test("direct load, doc switch, Overview, Back: the switched doc is still the entry", async ({
+  fake,
+  page,
+}) => {
+  await signIn(page, fake, `${BASE}?doc=design`);
+  await expect(body(page).locator("h1")).toHaveText("design.md");
+  await docsPage(page)
+    .getByRole("navigation", { name: "Spec docs" })
+    .getByRole("link", { name: /Requirements/ })
+    .click();
+  await expect(page).toHaveURL(`${BASE}?doc=requirements`);
+  await tabs(page).getByRole("link", { name: "Overview" }).click();
+  await expect(page).toHaveURL(ITEM);
+  await page.goBack();
+  await expect(page).toHaveURL(`${BASE}?doc=requirements`);
+  await expect(body(page).locator("h1")).toHaveText("requirements.md");
+});
+
+test("a doc switch keeps focus on the switch link", async ({ fake, page }) => {
+  await signIn(page, fake, `${BASE}?doc=design`);
+  await expect(body(page).locator("h1")).toHaveText("design.md");
+  const link = docsPage(page)
+    .getByRole("navigation", { name: "Spec docs" })
+    .getByRole("link", { name: /Tasks/ });
+  await link.click();
+  await expect(page).toHaveURL(`${BASE}?doc=tasks`);
+  await expect(link).toBeFocused();
+});
+
 test("the doc indicators are pip links beside the Docs tab, not inside it", async ({
   fake,
   page,

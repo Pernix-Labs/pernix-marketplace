@@ -190,8 +190,8 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
     }
     if (!focusNext) return;
     focusNext = false;
-    // A query change on the same page (a doc switch) keeps focus where it is.
-    if (was === p) return;
+    // A doc switch keeps focus on the control that was used, while that control is still in the page.
+    if (was === p && /\/docs$/.test(p) && document.activeElement !== document.body) return;
     document.querySelector<HTMLElement>('main h1[tabindex="-1"]')?.focus();
   }, [u]);
 }
