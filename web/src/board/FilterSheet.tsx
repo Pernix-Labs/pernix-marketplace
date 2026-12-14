@@ -11,6 +11,7 @@ import {
   chipValue,
   DIM_LABEL,
   type Dim,
+  emptyText,
   labelOf,
   listText,
   MenuChip,
@@ -109,6 +110,7 @@ export function sheet(
           selected={sel}
           onChange={(vs) => onChange(withDim(f, view, vs, entries, system))}
           touch
+          empty={emptyText(view, !!system)}
         />
       </BottomSheet>
     );

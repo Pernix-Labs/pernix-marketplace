@@ -81,6 +81,9 @@ export function summary(labels: string[]): string {
 export const chipValue = (f: Filters, d: Dim, system: SystemStatus | null) =>
   summary(selected(f, d).map((k) => labelOf(d, k, system)));
 
+export const emptyText = (d: Dim, loaded: boolean) =>
+  loaded ? `No ${field[d]} with items` : "Not loaded yet";
+
 export const countText = (shown: number, total: number) =>
   shown === total ? `${total} items` : `${shown} of ${total} items`;
 
@@ -190,7 +193,9 @@ export function CheckRows({
   selected: sel,
   onChange,
   touch,
+  empty,
 }: {
+  empty: string;
   rows: Row[];
   selected: string[];
   onChange: (values: string[]) => void;
@@ -198,6 +203,7 @@ export function CheckRows({
 }) {
   return (
     <div class={`px-fb-rows${touch ? " px-fb-rows--touch" : ""}`}>
+      {list.length === 0 && <p class="px-fb-note">{empty}</p>}
       {list.map((r) => {
         const checked = sel.includes(r.key);
         return (
@@ -221,10 +227,12 @@ export function FilterMenu({
   rows: list,
   selected: sel,
   note,
+  empty,
   onChange,
   onClose,
   opener,
 }: {
+  empty: string;
   dim: Dim;
   rows: Row[];
   selected: string[];
@@ -252,7 +260,12 @@ export function FilterMenu({
         </div>
       )}
       {note && <p class="px-fb-note">{note}</p>}
-      <CheckRows rows={shown} selected={sel} onChange={onChange} />
+      <CheckRows
+        rows={shown}
+        selected={sel}
+        onChange={onChange}
+        empty={list.length ? `No ${field[dim]} match` : empty}
+      />
       <div class="px-fb-menu__foot">
         <Button variant="ghost" size="sm" onClick={() => onChange([])}>
           Clear

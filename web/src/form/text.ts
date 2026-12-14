@@ -129,6 +129,7 @@ export const DEPS_EMPTY = "None. This item can start without waiting on another.
 export const ADD_DEP = "Add dependency";
 export const REMOVE_DEP = "Remove dependency";
 export const NO_ITEMS = "No items to add";
+export const NOT_LOADED = "Not loaded yet";
 export const NO_MATCH = "No items match";
 export const noItem = (id: string) => `No item ${id} on this board.`;
 
@@ -163,4 +164,5 @@ export const ASSIGNEE = "Assignee";
 export const CHOOSE_PROJECT = "Choose a project";
 export const CHOOSE_REPO = "Choose a repo";
 export const PROJECT_FIRST = "Choose a project first";
+export const PROJECT_EMPTY = "This project has no repos";
 export const NO_EFFORT = "None";

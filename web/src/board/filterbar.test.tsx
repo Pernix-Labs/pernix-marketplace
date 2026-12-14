@@ -133,6 +133,7 @@ test("menu rows: projects by key from system.projects, counts, repos of chosen p
       dim="flag"
       rows={flags}
       selected={["blocked"]}
+      empty=""
       onChange={() => {}}
       onClose={() => {}}
       opener={{ current: null }}
@@ -147,6 +148,7 @@ test("menu rows: projects by key from system.projects, counts, repos of chosen p
       dim="project"
       rows={rows("project", es, EMPTY, system)}
       selected={[]}
+      empty=""
       onChange={() => {}}
       onClose={() => {}}
       opener={{ current: null }}
@@ -209,6 +211,10 @@ test("mobile sheet swap: one sheet at a time, Done returns to Filters", () => {
   expect(set).toHaveBeenLastCalledWith("filters");
   find(repo, "Clear")?.props.onClick?.();
   expect(onChange).toHaveBeenLastCalledWith({ ...p.filters, repos: [] });
+
+  const none = { ...p, filters: EMPTY, entries: [] };
+  expect(renderToString(sheet("repo", set, none))).toContain("No repos with items");
+  expect(renderToString(sheet("repo", set, { ...none, system: null }))).toContain("Not loaded yet");
 
   const html = renderToString(<FilterBar {...p} filters={{ ...p.filters, mine: true }} />);
   expect(html).toContain('<span class="px-badge px-badge--accent">2</span>');

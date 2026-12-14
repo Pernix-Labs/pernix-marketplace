@@ -121,7 +121,13 @@ export function MatrixPickers({
             <Select
               label={fieldKeyLabel("model")}
               options={l ? l.models : one(v.model)}
-              empty={v.agent ? noModels(label(l?.agents ?? [], v.agent)) : AGENT_FIRST}
+              empty={
+                !v.agent
+                  ? AGENT_FIRST
+                  : m?.source === "unavailable"
+                    ? NO_AGENTS
+                    : noModels(label(l?.agents ?? [], v.agent))
+              }
               value={v.model || null}
               size={size}
               {...ro("model")}

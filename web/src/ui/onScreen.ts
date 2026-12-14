@@ -1,5 +1,6 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
+import { open } from "./Dialog";
 
 const EDGE = 8;
 
@@ -48,7 +49,7 @@ export function useOnScreen(
   }, []);
 }
 
-/** Focuses `start(root)`, or the popup itself (give it `tabIndex={-1}`), closes on a press outside, and gives focus back on unmount. */
+/** Focuses `start(root)`, or the popup itself (give it `tabIndex={-1}`), closes on a press outside and on an Escape while nothing has focus, and gives focus back on unmount. */
 export function usePopup(
   ref: RefObject<HTMLElement | null>,
   onClose: () => void,
@@ -62,9 +63,8 @@ export function usePopup(
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
-    const at = document.activeElement as HTMLElement | null;
-    // Safari does not focus a clicked button.
-    const back = at && at !== document.body ? at : opener?.current;
+    // Not the active element first: Safari focuses `main`, not the clicked button in it.
+    const back = opener?.current ?? (document.activeElement as HTMLElement | null);
     let pressed = false;
     (start(root) ?? root).focus();
     const outside = (e: PointerEvent) => {
@@ -73,8 +73,20 @@ export function usePopup(
       pressed = true;
       close.current();
     };
+    // The popup's own handler misses Escape once its focused row is disabled or gone.
+    const onKey = (e: KeyboardEvent) => {
+      const at = document.activeElement;
+      if (e.key !== "Escape" || e.defaultPrevented || open.at(-1) !== root) return;
+      if (at && at !== document.body) return;
+      e.preventDefault();
+      close.current();
+    };
+    open.push(root);
     document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", onKey);
     return () => {
+      open.splice(open.indexOf(root), 1);
+      document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", outside);
       const now = document.activeElement;
       if (now && now !== document.body && !root.contains(now)) return;

@@ -180,6 +180,8 @@ function MoveMenu({
       root.style.left = `${Math.max(8, Math.min(a.left, innerWidth - root.offsetWidth - 8))}px`;
     }
   });
+  // Safari does not focus a clicked button, so `usePopup` would give focus back to `main`.
+  useLayoutEffect(() => anchor?.focus({ preventScroll: true }), []);
   usePopup(ref, list.onClose, firstRow);
 
   return (
