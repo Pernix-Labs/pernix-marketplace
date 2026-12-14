@@ -79,7 +79,8 @@ test("ReviewCard: rounds, reviewer, verdict, Running row has no link", () => {
   });
   expect(s).toContain("Round 1");
   expect(s).toContain("Round 2");
-  expect(s).toContain("codex · gpt-5.5 · h2");
+  expect(s).toContain("codex · gpt-5.5 · ");
+  expect(s).toContain(">h2</button>");
   expect(s).toContain("Changes requested");
   expect(s).toContain("Running");
   expect(s).toContain(`href="/items/${ID}/reports?report=at_review0001"`);
@@ -101,7 +102,8 @@ test("QaCard cases phase: author, reviewer, case verdict, no run", () => {
       caseVerdict: "pass",
     },
   });
-  expect(s).toContain("codex · gpt-5.5 · h2");
+  expect(s).toContain("codex · gpt-5.5 · ");
+  expect(s).toContain(">h2</button>");
   expect(s).toContain("you");
   expect(s).toContain("px-result--pass");
   expect(s).not.toContain("Latest run");
@@ -244,7 +246,8 @@ test("PR card: merge requested by the actor, refusal message under the flag text
       mergeRefused: { at: 2, head: "a91c3e2ff", message: "Base branch was modified" },
     }),
   );
-  expect(s).toContain("Merge requested by codex · gpt-5.5 · h2");
+  expect(s).toContain("Merge requested by codex · gpt-5.5 · ");
+  expect(s).toContain(">h2</button>");
   expect(s).toContain("GitHub refused the merge. Base branch was modified");
   expect(html(v({ mergeRequest: { by: "human", at: 1 } }))).toContain("Merge requested by you");
 });

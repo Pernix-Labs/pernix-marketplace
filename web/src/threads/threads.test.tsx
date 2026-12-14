@@ -182,7 +182,8 @@ describe("Post", () => {
     const out = P(post({ author: claude, at: NOW, needsReply: false }));
     expect(out).toContain('src="/agents/claude.png"');
     expect(out).toContain('<span class="px-post__name">opus-5.5</span>');
-    expect(out).toContain('aria-label="Focus terminal term_8ca9cf">term_8ca9cf</button> · ');
+    expect(out).toContain('aria-label="Focus terminal term_8ca9cf">term_8ca9cf</button>');
+    expect(out).toContain("</span> · ");
     expect(out).toContain("No reply needed");
     expect(out).toContain('aria-label="claude · opus-5.5, ');
   });

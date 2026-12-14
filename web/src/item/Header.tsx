@@ -36,6 +36,7 @@ import { assertNever } from "../text/never";
 import { age } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
 import { DocPips } from "../ui/DocPips";
 import { FlagChip } from "../ui/FlagChip";
 import { IconButton } from "../ui/IconButton";
@@ -539,7 +540,9 @@ export function Header({
         <div class="px-ihead__title">
           <div class="px-ihead__meta">
             <TypeChip type={v.type} label={typeLabel(v.type)} />
-            <span class="px-ihead__id">{v.id}</span>
+            <Copyable text={v.id}>
+              <span class="px-ihead__id">{v.id}</span>
+            </Copyable>
             <StatusChip status={v.status} label={statusText(v.status, v.outcome)} />
             {v.type === "spec" && v.docs && (
               <DocPips

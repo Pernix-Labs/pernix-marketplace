@@ -3,6 +3,7 @@ import "./link.css";
 export const COPIED = "Copied";
 export const COPY_FAILED = "Copy failed";
 const SHOW_MS = 1500;
+export const HOLD_MS = 3000;
 const GAP = 6;
 
 let tip: HTMLDivElement | null = null;
@@ -24,23 +25,27 @@ function nodes() {
   return { tip, live };
 }
 
-/** R2.3-R2.8: copy `text`, then one fixed tooltip above `anchor` (below when no room); a repeat restarts it. */
-export async function copyWithTip(anchor: HTMLElement, text: string): Promise<void> {
-  const n = ++seq;
-  let msg = COPIED;
+async function write(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
+    return true;
   } catch {
-    msg = COPY_FAILED;
+    return false;
   }
-  if (n !== seq) return; // a newer activation owns the tip
-  const { tip, live } = nodes();
-  tip.textContent = msg;
+}
+
+function announce(msg: string) {
+  const { live } = nodes();
   // cleared, then set next tick, so a repeat of the same text is announced again
   live.textContent = "";
   setTimeout(() => {
     live.textContent = msg;
   });
+}
+
+function showTip(anchor: HTMLElement, msg: string): void {
+  const { tip, live } = nodes();
+  tip.textContent = msg;
   tip.classList.remove("px-tip--on");
   void tip.offsetWidth; // reflow so the fade restarts
   tip.classList.add("px-tip--on");
@@ -54,4 +59,34 @@ export async function copyWithTip(anchor: HTMLElement, text: string): Promise<vo
     tip.classList.remove("px-tip--on");
     live.textContent = "";
   }, SHOW_MS);
+}
+
+/** R2.3-R2.8: copy `text`, then the tooltip above `anchor` (below when no room); a repeat restarts it. */
+export async function copyWithTip(anchor: HTMLElement, text: string): Promise<void> {
+  const n = ++seq;
+  const ok = await write(text);
+  if (n !== seq) return; // a newer activation owns the tip
+  announce(ok ? COPIED : COPY_FAILED);
+  showTip(anchor, ok ? COPIED : COPY_FAILED);
+}
+
+export async function copyFrom(btn: HTMLButtonElement, text: string): Promise<void> {
+  const ok = await write(text);
+  announce(ok ? COPIED : COPY_FAILED);
+  if (!ok) return showTip(btn, COPY_FAILED);
+  btn.classList.add("px-copy--done");
+  btn.disabled = true;
+  setTimeout(() => {
+    btn.classList.remove("px-copy--done");
+    btn.disabled = false;
+  }, HOLD_MS);
+}
+
+export function copyButtonEl(text: string): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "px-copy";
+  b.setAttribute("aria-label", `Copy ${text}`);
+  b.dataset.copy = text;
+  return b;
 }

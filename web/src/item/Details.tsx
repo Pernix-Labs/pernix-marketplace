@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import type { CommandKind, EventView, ItemView, SystemStatus } from "../api";
 import { dayTimeText, livenessLine, openAssignment } from "../assign/model";
@@ -20,8 +21,10 @@ import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Radio } from "../ui/Radio";
+import { TermLink } from "../ui/TermLink";
 import { TextField } from "../ui/TextField";
 import { toast } from "../ui/toasts";
+import { Who } from "../ui/Who";
 import { terminal } from "./Header";
 import { Panel } from "./HistoryList";
 import { Kv } from "./kv";
@@ -37,10 +40,14 @@ export function agentText(v: ItemView): string {
   return v.effort ? `${am} · effort ${v.effort}` : am;
 }
 
-export function createdText(v: ItemView): string {
+export function createdText(v: ItemView): ComponentChildren {
   const at = v.history[0]?.at;
-  const by = `by ${actorText(v.createdBy)}`;
-  return at === undefined ? by : `${by} · ${dayTimeText(at)}`;
+  return (
+    <>
+      by <Who a={v.createdBy} text={actorText} />
+      {at === undefined ? "" : ` · ${dayTimeText(at)}`}
+    </>
+  );
 }
 
 export function mergeText(v: ItemView): string {
@@ -317,7 +324,12 @@ export function Details({
         <dl class="px-kvs">
           <Kv k="Type">{typeLabel(v.type)}</Kv>
           <Kv k="Assignee">
-            <Assignee assignee={v.assignee} full live={open?.liveness?.state} />
+            <Assignee
+              assignee={v.assignee}
+              full
+              live={open?.liveness?.state}
+              term={(h) => <TermLink handle={h} />}
+            />
             {open && <span class="px-kv__detail">{livenessLine(open, now)}</span>}
           </Kv>
           {!mobile && <Kv k="Agent and model">{agentText(v)}</Kv>}

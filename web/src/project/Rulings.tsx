@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import type { RulingView } from "../api";
 import { Link } from "../router";
+import { Copyable } from "../ui/Copyable";
 import { Who } from "../ui/Who";
 import { dayTime, sourceText, whoText } from "./text";
 
@@ -29,7 +30,9 @@ export function Rulings({
                 {r.item && (
                   <>
                     {" · "}
-                    <Link href={`/items/${encodeURIComponent(r.item)}`}>{r.item}</Link>
+                    <Copyable text={r.item}>
+                      <Link href={`/items/${encodeURIComponent(r.item)}`}>{r.item}</Link>
+                    </Copyable>
                   </>
                 )}
               </p>

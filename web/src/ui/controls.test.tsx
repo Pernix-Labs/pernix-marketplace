@@ -271,7 +271,10 @@ class Node {
 describe("MarkdownHtml handle upgrade (C9, D3)", () => {
   const H = "term_0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0";
   test("only an inline code span that is exactly a handle becomes the TermLink button, once", () => {
-    vi.stubGlobal("document", { createElement: (t: string) => new Node(t) });
+    vi.stubGlobal("document", {
+      createElement: (t: string) => new Node(t),
+      createElementNS: (_: string, t: string) => new Node(t),
+    });
     const inline = new Node("code", H);
     const fenced = new Node("code", H);
     const partial = new Node("code", `${H} x`);
@@ -281,11 +284,12 @@ describe("MarkdownHtml handle upgrade (C9, D3)", () => {
     upgradeHandles(root as never);
     vi.unstubAllGlobals();
 
-    const buttons = root.all("button");
+    const buttons = root.all("button").filter((x) => x.dataset.term);
     expect(buttons).toHaveLength(1);
     const b = buttons[0];
     expect(b.kids).toEqual([inline]);
-    expect(b.parent).toBe(prose);
+    expect(b.parent?.parent).toBe(prose);
+    expect(b.parent?.kids[1]).toMatchObject({ tag: "button", className: "px-copy" });
     expect([b.type, b.className, b.dataset.term]).toEqual(["button", "px-link px-link--mono", H]);
     expect(b.attrs["aria-label"]).toBe(`Focus terminal ${H}`);
     expect(fenced.parent?.tag).toBe("pre");
@@ -294,7 +298,10 @@ describe("MarkdownHtml handle upgrade (C9, D3)", () => {
   });
 
   test("a wide table holding a handle gets its scroll region and the handle button, once each", () => {
-    vi.stubGlobal("document", { createElement: (t: string) => new Node(t) });
+    vi.stubGlobal("document", {
+      createElement: (t: string) => new Node(t),
+      createElementNS: (_: string, t: string) => new Node(t),
+    });
     const code = new Node("code", H);
     const table = new Node("table", new Node("tr", new Node("td", code)));
     const root = new Node("div", table);
@@ -311,9 +318,9 @@ describe("MarkdownHtml handle upgrade (C9, D3)", () => {
       "region",
     ]);
     expect(region.kids).toEqual([table]);
-    const buttons = root.all("button");
+    const buttons = root.all("button").filter((x) => x.dataset.term);
     expect(buttons).toHaveLength(1);
     expect(buttons[0].kids).toEqual([code]);
-    expect(buttons[0].parent?.tag).toBe("td");
+    expect(buttons[0].parent?.parent?.tag).toBe("td");
   });
 });

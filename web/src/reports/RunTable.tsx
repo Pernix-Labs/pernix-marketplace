@@ -1,6 +1,7 @@
 import type { CaseResult, Verdict } from "../api";
 import { Link } from "../router";
 import { failText, outcomeText, verdictText } from "../text/review";
+import { Copyable } from "../ui/Copyable";
 import { PathLink } from "../ui/PathLink";
 import type { CaseRow } from "./model";
 import { CASE_COLUMNS, COLUMNS, followUp, RUNNING, WAIVED } from "./text";
@@ -80,7 +81,9 @@ export function CaseTable({ rows, stacked }: { rows: CaseRow[]; stacked: boolean
         <tbody>
           {rows.map((r) => (
             <tr key={r.path}>
-              <td class="px-runtable__case">{r.id}</td>
+              <td class="px-runtable__case">
+                <Copyable text={r.id}>{r.id}</Copyable>
+              </td>
               {!stacked && <td>{r.folder ?? "—"}</td>}
               <td>
                 <VerdictChip v={r.verdict} />

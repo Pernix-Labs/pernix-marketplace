@@ -163,6 +163,7 @@ export function press(from: Status, x0: number, y0: number, env: Env): Session {
 }
 
 const movable = (el: Element | null): HTMLElement | null => {
+  if (el?.closest(".px-copy")) return null;
   const c = el?.closest<HTMLElement>(".px-card--movable");
   return c && live.writable() ? c : null;
 };
@@ -176,6 +177,7 @@ let keyMenuAt = -Infinity;
 
 // Module-level so the DS14 card memo is untouched.
 export function cardKeyDown(e: KeyboardEvent) {
+  if ((e.target as Element).closest(".px-copy")) return;
   const k = e.key;
   const plainM = (k === "m" || k === "M") && !e.ctrlKey && !e.metaKey && !e.altKey;
   if (!plainM && k !== "ContextMenu" && !(k === "F10" && e.shiftKey)) return;

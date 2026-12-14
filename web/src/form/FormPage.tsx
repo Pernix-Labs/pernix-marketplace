@@ -15,6 +15,7 @@ import { effortLabel, projectHref, projectKey, statusText, typeLabel } from "../
 import { Banner } from "../ui/Banner";
 import { Breadcrumb } from "../ui/Breadcrumb";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
 import { EmptyState } from "../ui/EmptyState";
 import { useLeaveGuard } from "../ui/guard";
 import { IconButton } from "../ui/IconButton";
@@ -319,7 +320,11 @@ function Form({
           <h1 class={mobile ? "px-sr-only" : "px-form__h1"} tabindex={-1}>
             {head}
           </h1>
-          {mobile && id && <span class="px-form__id">{id}</span>}
+          {mobile && id && (
+            <Copyable text={id}>
+              <span class="px-form__id">{id}</span>
+            </Copyable>
+          )}
           {view && (
             <StatusChip status={view.status} label={statusText(view.status, view.outcome)} />
           )}

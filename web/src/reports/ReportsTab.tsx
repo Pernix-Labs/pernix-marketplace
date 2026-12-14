@@ -15,6 +15,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
+import { Who } from "../ui/Who";
 import { byCaseId, defaultReport, reportRows, reviewCap, runSummary, runTone } from "./model";
 import { CaseTable, Chip, RunTable, VerdictChip } from "./RunTable";
 import {
@@ -22,7 +23,6 @@ import {
   CODE_REVIEW,
   capMeta,
   caseNote,
-  caseReviewBy,
   casesTitle,
   EMPTY_BODY,
   EMPTY_TITLE,
@@ -30,7 +30,6 @@ import {
   headText,
   LOAD_FAILED,
   QA,
-  reviewedBy,
   roundText,
   runText,
   runTitle,
@@ -153,7 +152,9 @@ export function ReportsTab({ view }: PartProps) {
                     {phaseText("cases")}
                     <VerdictChip v={c.caseVerdict} />
                     {c.caseReviewer && (
-                      <span class="px-rlist__meta">{reviewedBy(actorText(c.caseReviewer))}</span>
+                      <span class="px-rlist__meta">
+                        Reviewed by <Who a={c.caseReviewer} text={actorText} />
+                      </span>
                     )}
                   </>
                 }
@@ -225,7 +226,11 @@ export function ReportsTab({ view }: PartProps) {
         <>
           <header class="px-panel__head">
             <h2 class="px-panel__title">{casesTitle(c.reviews.length)}</h2>
-            {by && <span class="px-panel__meta">{caseReviewBy(by)}</span>}
+            {c?.caseReviewer && (
+              <span class="px-panel__meta">
+                Case review by <Who a={c.caseReviewer} text={actorText} />
+              </span>
+            )}
           </header>
           <CaseTable rows={c.reviews} stacked={mobile} />
           {!mobile &&

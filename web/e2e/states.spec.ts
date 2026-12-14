@@ -31,7 +31,7 @@ async function ready(page: Page, fake: Fake, path = "/board") {
 /** Neither `m` nor a desktop drag starts a move, and no moves read is sent. */
 async function expectNoMove(page: Page, fake: Fake, id: string) {
   const n = reads(fake, `GET /api/items/${id}`);
-  await card(page, id).press("m");
+  await card(page, id).locator(".px-card__link").press("m");
   if (!isMobile(page)) {
     const box = await card(page, id).boundingBox();
     if (!box) throw new Error("card has no box");
@@ -57,7 +57,7 @@ const offline = async (page: Page, fake: Fake) => {
 };
 
 async function openMoveTo(page: Page, id: string) {
-  await card(page, id).press("m");
+  await card(page, id).locator(".px-card__link").press("m");
   const menu = page.getByRole("menu", { name: "Move to" });
   await expect(menu).toBeVisible();
   return menu;

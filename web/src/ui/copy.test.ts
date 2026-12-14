@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { COPIED, COPY_FAILED, copyWithTip } from "./copy";
+import { COPIED, COPY_FAILED, copyFrom, copyWithTip, HOLD_MS } from "./copy";
 
 class El {
   className = "";
@@ -13,8 +13,10 @@ class El {
   classList = {
     add: (c: string) => this.cls.add(c),
     remove: (c: string) => this.cls.delete(c),
+    contains: (c: string) => this.cls.has(c),
   };
   cls = new Set<string>();
+  disabled?: boolean;
   setAttribute(k: string, v: string) {
     this.attrs[k] = v;
   }
@@ -128,4 +130,38 @@ test("reduced motion: the tip has no fade", () => {
   expect(css).toMatch(
     /@media \(prefers-reduced-motion: reduce\) \{\s*\.px-tip--on \{\s*animation: none;\s*\}\s*\}/,
   );
+});
+
+const pressed = () => Object.assign(new El(), anchor(200)) as unknown as HTMLButtonElement;
+
+test("copyFrom copies the exact id, shows the checkmark and disables the button for 3 s", async () => {
+  const btn = pressed();
+  await copyFrom(btn, "it_0000000001");
+  expect(writes).toEqual(["it_0000000001"]);
+  expect(btn.disabled).toBe(true);
+  expect(btn.classList.contains("px-copy--done")).toBe(true);
+  vi.advanceTimersByTime(HOLD_MS - 1);
+  expect(btn.disabled).toBe(true);
+  vi.advanceTimersByTime(1);
+  expect(btn.disabled).toBe(false);
+  expect(btn.classList.contains("px-copy--done")).toBe(false);
+});
+
+test("copyFrom that fails shows Copy failed and no checkmark, and stays enabled", async () => {
+  fail = true;
+  const btn = pressed();
+  await copyFrom(btn, "x");
+  expect(btn.classList.contains("px-copy--done")).toBe(false);
+  expect(btn.disabled).toBeFalsy();
+  expect(tip().textContent).toBe(COPY_FAILED);
+  vi.advanceTimersByTime(0);
+  expect(live().textContent).toBe(COPY_FAILED);
+});
+
+test("copyFrom announces once", async () => {
+  const before = body.length;
+  await copyFrom(pressed(), "x");
+  expect(body.length).toBe(before);
+  vi.advanceTimersByTime(0);
+  expect(live().textContent).toBe(COPIED);
 });

@@ -7,6 +7,7 @@ import type { PartProps } from "../item/panels";
 import { useLive } from "../live";
 import { hhmm, useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
+import { Copyable } from "../ui/Copyable";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
 import { PathLink } from "../ui/PathLink";
@@ -84,7 +85,15 @@ function heartbeatText(a: AssignmentView, now: number) {
 
 const pushText = (a: AssignmentView, now: number) => {
   const sha = a.lastPushed?.slice(0, 7) ?? "—";
-  return a.lastPushed && a.pushedAt != null ? `${sha} · ${ago(a.pushedAt, now)}` : sha;
+  if (!a.lastPushed) return sha;
+  const id = <Copyable text={a.lastPushed}>{sha}</Copyable>;
+  return a.pushedAt != null ? (
+    <>
+      {id} · {ago(a.pushedAt, now)}
+    </>
+  ) : (
+    id
+  );
 };
 
 export function AssignTab(props: PartProps) {
@@ -115,7 +124,12 @@ export function AssignTab(props: PartProps) {
       {open && (
         <Panel title="Current assignment" meta={`Attempt #${open.n}`}>
           <div class="px-assign__who">
-            <Assignee assignee={assigneeOf(open.a)} full live={open.a.liveness?.state} />
+            <Assignee
+              assignee={assigneeOf(open.a)}
+              full
+              live={open.a.liveness?.state}
+              term={(h) => <TermLink handle={h} />}
+            />
             <span class="px-assign__detail">{livenessLine(open.a, now)}</span>
           </div>
           <dl class="px-kvs">
@@ -130,10 +144,10 @@ export function AssignTab(props: PartProps) {
               <PathLink path={open.a.worktree} />
             </Kv>
             <Kv k="Dispatch" mono>
-              {open.a.dispatch}
+              <Copyable text={open.a.dispatch}>{open.a.dispatch}</Copyable>
             </Kv>
             <Kv k="Task" mono>
-              {open.a.task}
+              <Copyable text={open.a.task}>{open.a.task}</Copyable>
             </Kv>
             <Kv k="Started">{dayTimeText(open.a.started)}</Kv>
             <Kv k="Heartbeat">{heartbeatText(open.a, now)}</Kv>

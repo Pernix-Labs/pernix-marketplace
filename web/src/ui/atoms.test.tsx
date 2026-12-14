@@ -130,6 +130,22 @@ describe("Assignee", () => {
     expect(html).toContain("px-avatar--md");
     expect(html).toContain('<span class="px-assignee__detail">term_8ca9cf</span>');
   });
+  test("full density with a term renderer: the handle is a terminal link with a copy button", () => {
+    const html = renderToString(
+      <Assignee
+        assignee={agent("claude")}
+        full
+        term={(h) => (
+          <button type="button" class="px-link">
+            {h}
+          </button>
+        )}
+      />,
+    );
+    expect(html).toContain(
+      '<span class="px-assignee__detail"><button type="button" class="px-link">term_8ca9cf</button></span>',
+    );
+  });
   test.each(["working", "idle", "blocked", "gone"] as const)(
     "live %s: dot on the avatar and the state word for screen readers",
     (live) => {

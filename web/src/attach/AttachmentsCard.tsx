@@ -12,6 +12,7 @@ import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
 import { toast } from "../ui/toasts";
+import { Who } from "../ui/Who";
 import { display } from "./display";
 import {
   ADD_FILE,
@@ -95,7 +96,7 @@ function History({ view, old }: { view: ItemView; old: { a: AttachmentView; n: n
             <li key={a.id}>
               <Link href={`/items/${view.id}/attachments/${a.id}`}>Version {n}</Link>{" "}
               <span class="px-att__detail">
-                {actorText(a.by)} · {age(a.at, now)}
+                <Who a={a.by} text={actorText} /> · {age(a.at, now)}
                 {notes > 0 && ` · ${notesText(notes)}`}
               </span>
             </li>
@@ -158,7 +159,7 @@ export function AttachmentsCard({ view, set }: TabProps) {
                   </a>
                 )}
                 <span class="px-att__detail">
-                  {actorText(a.by)} · {age(a.at, now)} {origin(view, a)}
+                  <Who a={a.by} text={actorText} /> · {age(a.at, now)} {origin(view, a)}
                 </span>
                 {!!older.get(a.id)?.length && <History view={view} old={older.get(a.id) ?? []} />}
               </div>

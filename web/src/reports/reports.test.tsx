@@ -210,13 +210,14 @@ test("Test cases card for the case review report, stacked on mobile", () => {
   const url = `/items/${ID}/reports?report=${cr.id}`;
   const h = tab(v, url);
   expect(h).toContain("Test cases · 3");
-  expect(h).toContain("Case review by codex · gpt-5.5 · h2");
+  expect(h).toContain("Case review by codex · gpt-5.5 · ");
+  expect(h).toContain(">h2</button>");
   expect(h).toContain('<th scope="col">Folder</th><th scope="col">Case review</th>');
   expect(h).not.toContain(">Title<");
   expect(h).toMatch(
-    />login<\/td><td>feature<\/td><td><span class="px-result px-result--pass">Approved/,
+    /login<button[^>]*>.*?<\/button><\/span><\/td><td>feature<\/td><td><span class="px-result px-result--pass">Approved/,
   );
-  expect(h).toMatch(/>env<\/td><td>—<\/td>/);
+  expect(h).toMatch(/env<button[^>]*>.*?<\/button><\/span><\/td><td>—<\/td>/);
   expect(h).toMatch(
     /<p class="px-reports__note">offline: “&lt;b>No&lt;\/b> expected result” codex · gpt-5.5 · h2, [^<]+<\/p>/,
   );

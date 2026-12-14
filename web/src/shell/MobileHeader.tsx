@@ -2,6 +2,7 @@ import { prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
 import { goBack, navigate } from "../router";
 import { Connection, type ConnectionState } from "../ui/Connection";
+import { Copyable } from "../ui/Copyable";
 import { IconButton } from "../ui/IconButton";
 import { AvatarMenu } from "./AvatarMenu";
 import { HeaderSlot } from "./HeaderSlot";
@@ -49,7 +50,9 @@ export function MobileHeader(props: MobileHeaderProps) {
       return (
         <div class="px-mhead px-mhead--back">
           <Back to={props.fallback} />
-          <span class="px-mhead__id">{props.id}</span>
+          <Copyable text={props.id}>
+            <span class="px-mhead__id">{props.id}</span>
+          </Copyable>
           <HeaderSlot />
         </div>
       );

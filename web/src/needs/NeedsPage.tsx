@@ -10,6 +10,7 @@ import { age, useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
 import { CountBadge } from "../ui/CountBadge";
 import { EmptyState } from "../ui/EmptyState";
 import { FlagChip } from "../ui/FlagChip";
@@ -188,10 +189,14 @@ export function NeedsPage() {
     />,
   ];
   const item = (r: Row) => (
-    <Link class="px-needs__item" href={r.href}>
-      <span class="px-needs__id">{r.entry.id}</span>
-      <span class="px-needs__title">{r.entry.title}</span>
-    </Link>
+    <>
+      <Copyable text={r.entry.id}>
+        <span class="px-needs__id">{r.entry.id}</span>
+      </Copyable>
+      <Link class="px-needs__item" href={r.href}>
+        <span class="px-needs__title">{r.entry.title}</span>
+      </Link>
+    </>
   );
 
   return (
@@ -304,7 +309,9 @@ export function NeedsPage() {
                       return (
                         <tr key={r.entry.id}>
                           {merge && <td class="px-needs__sel">{rowCheck(r)}</td>}
-                          <td class="px-needs__id">{r.entry.id}</td>
+                          <td class="px-needs__id">
+                            <Copyable text={r.entry.id}>{r.entry.id}</Copyable>
+                          </td>
                           <td>
                             <Link class="px-needs__item" href={r.href}>
                               <span class="px-needs__title">{r.entry.title}</span>
@@ -346,7 +353,10 @@ export function NeedsPage() {
           <ul class="px-needs__picked">
             {chosen.map((r) => (
               <li key={r.entry.id}>
-                <span class="px-needs__id">{r.entry.id}</span> {r.entry.title}
+                <Copyable text={r.entry.id}>
+                  <span class="px-needs__id">{r.entry.id}</span>
+                </Copyable>{" "}
+                {r.entry.title}
               </li>
             ))}
           </ul>

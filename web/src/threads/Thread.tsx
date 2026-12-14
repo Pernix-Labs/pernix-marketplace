@@ -8,6 +8,7 @@ import { ruleText } from "../text/rules";
 import { age } from "../time";
 import { Button } from "../ui/Button";
 import { toast } from "../ui/toasts";
+import { Who } from "../ui/Who";
 import { ComposerStub, settleReply } from "./ComposerStub";
 import { titleOf, turnOf } from "./model";
 import { Post } from "./Post";
@@ -121,7 +122,7 @@ export function Thread({
         </span>
         {resolved && (
           <span class="px-thread__resolved">
-            Resolved by {actorText(resolved.by)} · {age(resolved.at, now)}
+            Resolved by <Who a={resolved.by} text={actorText} /> · {age(resolved.at, now)}
           </span>
         )}
         {!ro && (

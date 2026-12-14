@@ -4,6 +4,7 @@ import { Link } from "../router";
 import { docLabel, flagLabel, gateLabel, isReplaced, statusText, typeLabel } from "../text/labels";
 import { age } from "../time";
 import { Assignee, assigneeName } from "../ui/Assignee";
+import { Copyable } from "../ui/Copyable";
 import { DocPips } from "../ui/DocPips";
 import { FlagChip } from "../ui/FlagChip";
 import { Icon } from "../ui/Icon";
@@ -67,65 +68,75 @@ function CardView({ entry: e, now }: CardProps) {
   const href = `/items/${e.id}`;
   if (e.error !== null)
     return (
-      <Link
-        href={href}
-        class="px-card px-card--error"
-        draggable={false}
-        aria-label={cardName(e, now)}
-        onPointerEnter={prefetch}
-        onFocus={prefetch}
-      >
+      <article class="px-card px-card--error">
         <span class="px-card__top">
-          <span class="px-card__id">{e.id}</span>
+          <Copyable text={e.id}>
+            <span class="px-card__id">{e.id}</span>
+          </Copyable>
         </span>
-        <span class="px-card__title">Can't read this item</span>
-        <span class="px-card__err">{e.error}</span>
-      </Link>
+        <Link
+          href={href}
+          class="px-card__link"
+          draggable={false}
+          aria-label={cardName(e, now)}
+          onPointerEnter={prefetch}
+          onFocus={prefetch}
+        >
+          <span class="px-card__title">Can't read this item</span>
+          <span class="px-card__err">{e.error}</span>
+        </Link>
+      </article>
     );
   const terminal = e.status === "done" || e.status === "abandoned";
   const replaced = isReplaced(e.status, e.outcome);
   const flags = sortedFlags(e);
   const movable = e.writable && !terminal;
   return (
-    <Link
-      href={href}
+    <article
       class={
         terminal ? "px-card px-card--readonly" : movable ? "px-card px-card--movable" : "px-card"
       }
-      draggable={false}
-      aria-label={cardName(e, now)}
-      aria-describedby={movable ? MOVE_HINT_ID : undefined}
       data-id={e.id}
       data-status={e.status}
-      onPointerEnter={prefetch}
-      onFocus={prefetch}
       onKeyDown={movable ? cardKeyDown : undefined}
     >
       {/* The {" "} text nodes split words for name-vs-text checks; flex layout drops them. */}
       <span class="px-card__top">
-        <span class="px-card__id">{e.id}</span>{" "}
+        <Copyable text={e.id}>
+          <span class="px-card__id">{e.id}</span>
+        </Copyable>{" "}
         {terminal && e.seal === "match" && <Icon name="seal" />}
         <TypeChip type={e.type} label={typeLabel(e.type)} />
         {replaced && <StatusChip status={e.status} label="Replaced" />}
-      </span>{" "}
-      <span class="px-card__title">{e.title}</span>{" "}
-      {flags.length > 0 && (
-        <span class="px-card__flags">
-          {flags.map((f) => (
-            <FlagChip
-              key={f.kind}
-              kind={f.kind}
-              label={`${flagLabel(f.kind)} `}
-              age={`${age(f.raisedAt, now)} `}
-            />
-          ))}
-        </span>
-      )}{" "}
-      <span class="px-card__foot">
-        <Assignee assignee={e.assignee} live={e.liveness} />
-        {e.type === "spec" && e.gates && <DocPips gates={e.gates} label={pips(e)} />}
       </span>
-    </Link>
+      <Link
+        href={href}
+        class="px-card__link"
+        draggable={false}
+        aria-label={cardName(e, now)}
+        aria-describedby={movable ? MOVE_HINT_ID : undefined}
+        onPointerEnter={prefetch}
+        onFocus={prefetch}
+      >
+        <span class="px-card__title">{e.title}</span>{" "}
+        {flags.length > 0 && (
+          <span class="px-card__flags">
+            {flags.map((f) => (
+              <FlagChip
+                key={f.kind}
+                kind={f.kind}
+                label={`${flagLabel(f.kind)} `}
+                age={`${age(f.raisedAt, now)} `}
+              />
+            ))}
+          </span>
+        )}{" "}
+        <span class="px-card__foot">
+          <Assignee assignee={e.assignee} live={e.liveness} />
+          {e.type === "spec" && e.gates && <DocPips gates={e.gates} label={pips(e)} />}
+        </span>
+      </Link>
+    </article>
   );
 }
 

@@ -5,23 +5,28 @@ import { TERM_RE, TermLink } from "./TermLink";
 const focus = vi.hoisted(() => vi.fn());
 const copy = vi.hoisted(() => vi.fn());
 vi.mock("../client/terminal", () => ({ focusTerminal: focus }));
-vi.mock("./copy", () => ({ copyWithTip: copy }));
+vi.mock("./copy", () => ({ copyWithTip: copy, copyFrom: vi.fn() }));
 
 const H = "term_0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0";
+type Btn = { props: { onClick: (e: unknown) => Promise<void> } };
 const click = (el: object) =>
-  (TermLink({ handle: H }) as { props: { onClick: (e: unknown) => Promise<void> } }).props.onClick({
-    currentTarget: el,
-  });
+  (TermLink({ handle: H }) as unknown as { props: { children: Btn } }).props.children.props.onClick(
+    {
+      currentTarget: el,
+    },
+  );
 
 beforeEach(() => {
   focus.mockReset();
   copy.mockReset();
 });
 
-test("a link-styled button named Focus terminal <h> with the handle as its text", () => {
-  expect(renderToString(<TermLink handle={H} />)).toBe(
-    `<button type="button" class="px-link px-link--mono" aria-label="Focus terminal ${H}">${H}</button>`,
+test("a link-styled button named Focus terminal <h> with the handle as its text, and a copy button after it", () => {
+  const out = renderToString(<TermLink handle={H} />);
+  expect(out).toContain(
+    `<span class="px-copyable"><button type="button" class="px-link px-link--mono" aria-label="Focus terminal ${H}">${H}</button>`,
   );
+  expect(out).toContain(`<button type="button" class="px-copy" aria-label="Copy ${H}">`);
 });
 
 test("focus ok: no copy, no tip", async () => {

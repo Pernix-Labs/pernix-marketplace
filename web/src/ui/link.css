@@ -47,3 +47,92 @@
     animation: none;
   }
 }
+
+/* Copyable: the button always keeps its space; it shows on hover or focus, and always on touch. */
+.px-copyable {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  vertical-align: middle;
+}
+.px-copy {
+  position: relative;
+  z-index: 1;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+  opacity: 0;
+}
+.px-copy::before,
+.px-copy::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  border: 0 solid currentColor;
+}
+.px-copy::before {
+  left: 3px;
+  top: 3px;
+  width: 8px;
+  height: 8px;
+  border-width: 1.5px 0 0 1.5px;
+  border-radius: 2px 0 0 0;
+}
+.px-copy::after {
+  left: 6px;
+  top: 6px;
+  width: 8px;
+  height: 8px;
+  border-width: 1.5px;
+  border-radius: 2px;
+}
+.px-copy--done::before {
+  left: 6px;
+  top: 3px;
+  width: 5px;
+  height: 9px;
+  border-width: 0 1.5px 1.5px 0;
+  border-radius: 0;
+  transform: rotate(45deg);
+  animation: px-copy-in 200ms ease-out;
+}
+.px-copy--done::after {
+  display: none;
+}
+.px-copy:hover {
+  color: var(--ink);
+}
+.px-copyable:hover .px-copy,
+.px-copy:focus-visible,
+.px-copy:disabled {
+  opacity: 1;
+}
+.px-copy:disabled {
+  color: var(--positive-600);
+}
+@keyframes px-copy-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .px-copy {
+    width: 24px;
+    height: 24px;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .px-copy--done::before {
+    animation: none;
+  }
+}

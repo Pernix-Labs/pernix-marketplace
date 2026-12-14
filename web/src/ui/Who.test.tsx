@@ -13,13 +13,13 @@ const agent = (foreman: boolean): ActorView => ({
 
 test.each([actorText, whoText])("agent, foreman, human and system", (text) => {
   const r = (a: ActorView) => renderToString(<Who a={a} text={text} />);
-  expect(r(agent(false))).toBe(`claude · opus · ${link}`);
-  expect(r(agent(true))).toBe(`foreman · ${link}`);
+  expect(r(agent(false))).toMatch(new RegExp(`^claude · opus · <span class="px-copyable">${link}`));
+  expect(r(agent(true))).toMatch(new RegExp(`^foreman · <span class="px-copyable">${link}`));
   expect(r("human")).toBe("you");
   expect(r("system")).toBe("system");
 });
 
 test("text not ending with the handle: the full text, then the handle link", () => {
   const r = renderToString(<Who a={agent(false)} text={() => "claude · opus"} />);
-  expect(r).toBe(`claude · opus ${link}`);
+  expect(r).toMatch(new RegExp(`^claude · opus <span class="px-copyable">${link}`));
 });

@@ -99,7 +99,7 @@ test("Move to: the In Progress row shows the start hint and sends request-start"
     await page.mouse.down();
     await expect(menu).toBeVisible();
     await page.mouse.up();
-  } else await card.press("m");
+  } else await card.locator(".px-card__link").press("m");
   const row = menu.getByRole("menuitemradio", { name: /^In Progress/ });
   await expect(row).toHaveText(`In Progress${HINT}`);
   await expect(row).toHaveAttribute("data-state", "allowed");

@@ -172,6 +172,14 @@ describe("Card", () => {
     expect(card(entry("d", { status: "done" }))).toContain("px-card--readonly");
   });
 
+  test("the copy button is not inside the card link and is named Copy <id>", () => {
+    const h = card(entry("it_0000000001", { status: "pr" }));
+    const links = h.match(/<a\b[\s\S]*?<\/a>/g) ?? [];
+    expect(links).toHaveLength(1);
+    expect(links[0]).not.toContain("<button");
+    expect(h).toContain('aria-label="Copy it_0000000001"');
+  });
+
   test("a replaced item reads Replaced on the card and in its name; a dropped one keeps Abandoned", () => {
     const r = entry("it_0000000006", {
       status: "abandoned",

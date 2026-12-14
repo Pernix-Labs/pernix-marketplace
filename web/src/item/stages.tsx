@@ -10,6 +10,7 @@ import { flagReasonText } from "../text/flags";
 import { actorText } from "../text/history";
 import { docLabel } from "../text/labels";
 import { phaseText, verdictText } from "../text/review";
+import { Who } from "../ui/Who";
 import { Kv, Panel } from "./kv";
 import type { PartProps } from "./panels";
 
@@ -22,7 +23,7 @@ const Chip = ({ v }: { v: Verdict | null }) =>
     <span class="px-result px-result--running">{RUNNING}</span>
   );
 
-const who = (a: ActorView | null) => (a ? actorText(a) : "None");
+const who = (a: ActorView | null) => (a ? <Who a={a} text={actorText} /> : "None");
 
 export function SpecCard({ view: v }: { view: ItemView }) {
   return (
@@ -121,7 +122,11 @@ export function PrCard({ view: v }: { view: ItemView }) {
   const by = req && (typeof req.by === "object" ? v.actors[req.by.agent] : req.by);
   return (
     <Panel title="Merge">
-      {by && <p>Merge requested by {actorText(by)}</p>}
+      {by && (
+        <p>
+          Merge requested by <Who a={by} text={actorText} />
+        </p>
+      )}
       {refused && (
         <p role="alert">
           {flagReasonText("merge-refused")} {refused.message}
