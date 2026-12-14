@@ -1,8 +1,9 @@
+import type { ComponentChildren } from "preact";
 import "./crumbs.css";
 import { Link } from "../router";
 import { Icon } from "./Icon";
 
-export type Crumb = { label: string; href?: string };
+export type Crumb = { label: ComponentChildren; href?: string };
 
 export function Breadcrumb({ items }: { items: Crumb[] }) {
   const last = items.length - 1;

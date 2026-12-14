@@ -1,5 +1,5 @@
 import type { DocKind } from "../api";
-import { docLabel } from "../text/labels";
+import { docLabel, idSeg, type Seg } from "../text/labels";
 import { gateText } from "../text/review";
 import { age, hhmm } from "../time";
 import type { DocView } from "./model";
@@ -47,8 +47,11 @@ export const approvedText = (d: DocKind) => `${docLabel(d)} approved.`;
 export const MISMATCH = "A newer version is shown. Review it before approving.";
 
 export const confirmTitle = (d: DocKind) => `Approve ${docLabel(d)}?`;
-export const confirmBody = (d: DocKind, hash: string) =>
-  `You are approving ${docLabel(d)} version ${hash7(hash)}, the version shown. The daemon records it as approved by you in the UI. If the doc changed since it was shown, nothing is approved.`;
+export const confirmBody = (d: DocKind, hash: string): Seg[] => [
+  `You are approving ${docLabel(d)} version `,
+  idSeg(hash, hash7(hash)),
+  ", the version shown. The daemon records it as approved by you in the UI. If the doc changed since it was shown, nothing is approved.",
+];
 export const confirmButton = (d: DocKind) => `Approve ${docLabel(d)}`;
 export const APPROVING = "Approving…";
 export const APPROVE_FAILED = "Couldn't approve. Try again.";

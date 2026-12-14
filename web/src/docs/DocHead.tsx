@@ -197,11 +197,11 @@ export function DocHead({
               <p class="px-dochead__record">
                 {rec?.notes ? (
                   <>
-                    {rec.text.slice(0, -OPEN_NOTES.length)}
+                    {segsText(rec.text).slice(0, -OPEN_NOTES.length)}
                     <Link href={`${base}/attachments/${rec.notes}`}>{OPEN_NOTES}</Link>
                   </>
                 ) : (
-                  rec?.text
+                  rec && <Segs segs={rec.text} />
                 )}
                 {count}
               </p>
@@ -256,7 +256,7 @@ export function DocHead({
       {mod && ask && (
         <mod.Confirm
           title={confirmTitle(ask.doc)}
-          body={confirmBody(ask.doc, ask.hash)}
+          body={<Segs segs={confirmBody(ask.doc, ask.hash)} />}
           confirm={confirmButton(ask.doc)}
           busyLabel={APPROVING}
           tone="primary"

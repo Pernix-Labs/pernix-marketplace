@@ -1,5 +1,6 @@
 import type { ActorView, DocKind, DocState, HistoryView, ItemView } from "../api";
 import { KINDS } from "../board/Card";
+import { idSeg, type Seg } from "../text/labels";
 import { assertNever } from "../text/never";
 import { approverText, gateText, viaText } from "../text/review";
 import { kindsOf } from "./kinds";
@@ -64,14 +65,16 @@ export function recordText(
   v: ItemView,
   d: DocKind,
   now: number,
-): { text: string; notes?: string } | null {
+): { text: Seg[]; notes?: string } | null {
   const s = doc(v, d);
   if (!s) return null;
   const state = docState(v, d);
   if (state === "changed-after-approval") {
     const by = latest(v, d, ["doc-reset"])?.actor;
     return {
-      text: `Edited${by ? ` by ${who(by)}` : ""} after approval · back to ${gateText(s.gate)} · approval kept in history`,
+      text: [
+        `Edited${by ? ` by ${who(by)}` : ""} after approval · back to ${gateText(s.gate)} · approval kept in history`,
+      ],
     };
   }
   if (s.gate === "pending-review") {
@@ -80,7 +83,7 @@ export function recordText(
     const parts = [sub ? `Submitted by ${who(sub.actor)}` : "Submitted"];
     if (at != null) parts.push(agoText(at, now));
     if (!v.autoApprove.includes(d)) parts.push("waits for you");
-    return { text: parts.join(" · ") };
+    return { text: [parts.join(" · ")] };
   }
   if (s.gate === "approved" && s.approval) {
     const a = s.approval;
@@ -89,24 +92,26 @@ export function recordText(
     switch (a.via) {
       case "verbal":
         return {
-          text: [`${by} for you`, ...(a.quote ? [`quote: “${a.quote}”`] : []), time].join(" · "),
+          text: [[`${by} for you`, ...(a.quote ? [`quote: “${a.quote}”`] : []), time].join(" · ")],
         };
       case "auto-approve":
-        return { text: `${by} · ${viaText(a.via)} · ${time}` };
+        return { text: [`${by} · ${viaText(a.via)} · ${time}`] };
       case "ui":
       case "cli":
-        return { text: `${by} · ${time} · ${viaText(a.via)} · hash ${hash7(a.hash)}` };
+        return {
+          text: [`${by} · ${time} · ${viaText(a.via)} · hash `, idSeg(a.hash, hash7(a.hash))],
+        };
       case "migrated":
-        return { text: `Migrated · approver not recorded · ${time}` };
+        return { text: [`Migrated · approver not recorded · ${time}`] };
     }
-    return { text: assertNever(a.via, by) };
+    return { text: [assertNever(a.via, by)] };
   }
   if (s.gate === "changes-requested" && s.changesOn) {
     const sub = v.submissions.filter((x) => x.target === s.changesOn).at(-1);
     const parts = [`You requested changes${sub ? ` with ${notesText(sub.notes.length)}` : ""}`];
     if (sub) parts.push(timeText(sub.at, now));
     parts.push(OPEN_NOTES);
-    return { text: parts.join(" · "), notes: s.changesOn };
+    return { text: [parts.join(" · ")], notes: s.changesOn };
   }
   return null;
 }

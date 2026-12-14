@@ -346,7 +346,7 @@ function Form({
                       },
                     ]
                   : []),
-                { label: id ?? NEW_ITEM },
+                { label: id ? <Copyable text={id}>{id}</Copyable> : NEW_ITEM },
               ]}
             />
           </div>

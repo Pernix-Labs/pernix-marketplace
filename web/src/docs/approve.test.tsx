@@ -159,7 +159,9 @@ describe("Approve", () => {
   test("confirm copy names the doc and the shown hash; nothing sent before confirm", async () => {
     const d = await open();
     expect(d.title).toBe("Approve Requirements?");
-    expect(d.body).toContain("version 8c03d1e, the version shown");
+    expect(renderToString(<span>{d.body}</span>).replace(/<[^>]+>/g, "")).toContain(
+      "version 8c03d1e, the version shown",
+    );
     expect(d.confirm).toBe("Approve Requirements");
     expect(d.busyLabel).toBe("Approving…");
     expect(H.sent).toEqual([]);
@@ -254,7 +256,10 @@ describe("Approve", () => {
     const first = d.onConfirm();
     H.pending[0]({ ok: false, fail: { type: "network" } });
     await first;
-    const again = dialog() as unknown as { error: { id?: string }[] | string | null; busy: boolean };
+    const again = dialog() as unknown as {
+      error: { id?: string }[] | string | null;
+      busy: boolean;
+    };
     expect(again.error).toEqual(["Couldn't approve. Try again."]);
     expect(again?.busy).toBe(false);
     const second = (again as unknown as { onConfirm(): Promise<void> }).onConfirm();

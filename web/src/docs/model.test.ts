@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { attachment, item } from "../../e2e/fake/fixtures";
 import type { Approval, DocGate, DocKind, DocState, HistoryView, ItemView, Op } from "../api";
+import { segsText } from "../text/labels";
 import { before, defaultDoc, docState, kindsOf, recordText, shownHash } from "./model";
 import { agoText, confirmBody, hash7 } from "./text";
 
@@ -34,7 +35,10 @@ const spec = (design: DocState, o: Partial<ItemView> = {}): ItemView => ({
   docs: [ds("approved", { approval: approval() }), design, ds("missing"), ds("missing")],
   ...o,
 });
-const text = (v: ItemView) => recordText(v, "design", NOW)?.text;
+const text = (v: ItemView) => {
+  const r = recordText(v, "design", NOW);
+  return r && segsText(r.text);
+};
 
 test("defaultDoc: first pending-review, else last non-missing, else the first doc (R10.1)", () => {
   const d = (...g: DocState["gate"][]) =>
@@ -151,7 +155,9 @@ test("recordText: changes requested counts the notes and links them", () => {
     ],
   });
   expect(recordText(v, "design", NOW)).toEqual({
-    text: `You requested changes with 3 notes · ${new Date(NOW - 60_000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })} · open the notes`,
+    text: [
+      `You requested changes with 3 notes · ${new Date(NOW - 60_000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })} · open the notes`,
+    ],
     notes: "at_design0001",
   });
 });
@@ -166,7 +172,9 @@ test("shownHash returns the current attachment's hash, never its id (D6)", () =>
   const v = spec(ds("pending-review"), { attachments: [attachment(), a] });
   expect(shownHash(v, "design")).toEqual({ at: "at_design0001", hash: HASH });
   expect(shownHash(v, "tasks")).toBeNull();
-  expect(confirmBody("design", HASH)).toContain("Design version 8c03d1e, the version shown.");
+  expect(segsText(confirmBody("design", HASH))).toContain(
+    "Design version 8c03d1e, the version shown.",
+  );
 });
 
 test("hash7 and agoText", () => {
