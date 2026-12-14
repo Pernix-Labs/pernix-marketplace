@@ -32,13 +32,14 @@ const MANIFEST = JSON.stringify({
 });
 /** @type {Record<string, string | Uint8Array>} */
 const FILES = {
-  "index.html": `<script type="module" src="/assets/index-a.js"></script><link rel="stylesheet" href="/assets/index-c.css"><img src="https://example.invalid/a.png"><!--${pad("h")}-->`,
+  "index.html": `<script type="module" src="/assets/index-a.js"></script><script src="/assets/small.js"></script><script src="/assets/noise.js"></script><link rel="stylesheet" href="/assets/index-c.css"><img src="https://example.invalid/a.png"><!--${pad("h")}-->`,
   "assets/index-a.js": pad("export const a = 1;\n"),
   "assets/index-c.css": pad("body { color: red }\n"),
   "assets/small.js": "export const s = 1;\n",
   "assets/noise.js": randomBytes(4096),
   ".vite/manifest.json": MANIFEST,
   ".vite/entry-modules.json": "[]",
+  ".vite/lazy-imports.json": "[]",
 };
 
 /** @type {string} */
@@ -91,7 +92,11 @@ test("skips files of 1 KiB or less, files that do not shrink, and .vite", () => 
     br: null,
     gz: null,
   });
-  expect(readdirSync(join(dist, ".vite")).sort()).toEqual(["entry-modules.json", "manifest.json"]);
+  expect(readdirSync(join(dist, ".vite")).sort()).toEqual([
+    "entry-modules.json",
+    "lazy-imports.json",
+    "manifest.json",
+  ]);
   expect(readFileSync(join(dist, ".vite/manifest.json"), "utf8")).toBe(MANIFEST);
 });
 
@@ -117,12 +122,15 @@ test("check-size and check-dist see the same results before and after (R4.7)", (
     return { status: r.status, stderr: r.stderr };
   };
   const before = { check: check(dist), measure: measure(dist), dist: dist_() };
+  // An error here means check() returned early and compared nothing.
+  expect(before.check.errors).toEqual([]);
   expect(before.dist.status).toBe(1);
   compress(dist);
   mkdirSync(join(dist, ".vite"));
   // check() deletes .vite, as in the build; put its files back for the second run.
   writeFileSync(join(dist, ".vite/manifest.json"), MANIFEST);
   writeFileSync(join(dist, ".vite/entry-modules.json"), "[]");
+  writeFileSync(join(dist, ".vite/lazy-imports.json"), "[]");
   expect(existsSync(join(dist, "index.html.gz"))).toBe(true);
   expect({ check: check(dist), measure: measure(dist), dist: dist_() }).toEqual(before);
 });
