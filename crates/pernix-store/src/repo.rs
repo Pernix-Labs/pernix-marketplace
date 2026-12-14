@@ -1286,7 +1286,8 @@ impl Repo {
     /// (`Tampered`), every other foreign path goes to quarantine and is then restored from the
     /// index (or deleted when untracked) with a `ForeignEdit` report. Reports land in
     /// `self.reports`. Before that, an index behind the branch is joined with it, so neither this
-    /// scan nor the next commit takes its gaps for deletions.
+    /// scan nor the next commit takes its gaps for deletions. A sealed item that a join touched is
+    /// made equal to the index like any other.
     fn scan(&mut self, now: Millis) -> Result<(), StoreError> {
         if let Some(j) = rejoin::run(&self.git, &self.paths, &self.login, &self.head, now)? {
             self.persisted.clear();
@@ -1313,6 +1314,12 @@ impl Repo {
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(io_err(&intent_path)(e)),
         };
+        let unsettled = rejoin::unsettled(&self.paths)?;
+        // A restore has written the sealed bytes, so it wins over the join.
+        let restoring = intent.as_deref().is_some_and(|i| {
+            i.split(|&b| b == 0)
+                .any(|r| r.starts_with(RESTORE_TAG.as_bytes()))
+        });
         let listed = |p: &[u8]| {
             intent.as_deref().is_some_and(|i| {
                 i.split(|&b| b == 0)
@@ -1335,14 +1342,15 @@ impl Repo {
                 remove(&full)?;
                 continue;
             }
-            if listed(rel) {
+            let settle = merge::item_dir(rel).is_some_and(|(d, _)| unsettled.contains(d));
+            if listed(rel) && (restoring || !settle) {
                 complete.extend_from_slice(rel);
                 complete.push(0);
                 continue;
             }
             let rel = String::from_utf8_lossy(rel).into_owned();
             let item = item_of(&rel);
-            if let Some((id, dir)) = item.and_then(|id| Some((id, sealed_dir(&rel)?))) {
+            if !settle && let Some((id, dir)) = item.and_then(|id| Some((id, sealed_dir(&rel)?))) {
                 let seal_gone = y == b'D' && rel == format!("{dir}/{SEAL}");
                 if data.join(dir).join(SEAL).exists() || seal_gone {
                     if !tampered.contains(&id) {
@@ -1411,6 +1419,9 @@ impl Repo {
                     .collect();
                 self.reports.push(StoreError::ForeignEdit { item, paths });
             }
+        }
+        if !unsettled.is_empty() {
+            rejoin::settled(&self.paths)?;
         }
         self.reports.extend(
             tampered

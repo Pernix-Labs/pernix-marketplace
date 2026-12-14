@@ -241,6 +241,15 @@ pub(crate) fn complete(
     }
 
     let mut reports = Vec::new();
+    // The index of a deleted data worktree, kept here until its writes are back: `worktree add`
+    // starts a new one. Already there: an earlier open stopped on the way.
+    let kept = paths.common.join("pernix").join("pending.index");
+    let mut back = if kept.is_file() {
+        Some(pending(git, paths, &kept)?)
+    } else {
+        None
+    };
+    let mut lost = false;
     if exists {
         if live.is_none() {
             // Ours by admin dir but registered at another path: the repo moved (R6.4).
@@ -259,25 +268,37 @@ pub(crate) fn complete(
         // No `.pernix/` exclude line: this clone never had a data worktree, so nothing was lost.
         let had = has_exclude(&read_exclude(&paths.common)?);
         let stale = list.iter().find(|w| w.pernix && w.prunable);
-        let pending = match stale {
-            Some(w) => pending(git, paths, &w.path)?,
-            None => None,
-        };
+        let index = stale
+            .and_then(|w| admin_for(&paths.common, &w.path))
+            .map(|a| a.join("index"))
+            .filter(|i| i.is_file());
+        if back.is_none()
+            && let Some(index) = index
+        {
+            back = Some(pending(git, paths, &index)?);
+            let dir = paths.common.join("pernix");
+            fs::create_dir_all(&dir).map_err(|e| io(&dir, &e))?;
+            fs::rename(&index, &kept).map_err(|e| io(&kept, &e))?;
+        }
+        lost = back.is_none() && had;
         let mut args: Vec<&OsStr> = vec!["worktree".as_ref(), "add".as_ref(), "--quiet".as_ref()];
         if stale.is_some() {
             args.push("--force".as_ref()); // missing-but-registered needs it (measured)
         }
         args.extend([paths.data.as_os_str(), "pernix".as_ref()]);
         git.run(GitOp::Bootstrap, &main, &args)?;
+    }
+    if back.is_some() || (!exists && how == How::Present) {
+        let mut restored = 0;
+        if let Some(entries) = &back {
+            restored = put_back(git, &paths.data, entries)?;
+            fs::remove_file(&kept).map_err(|e| io(&kept, &e))?;
+        }
+        reports.push(StoreError::WorktreeRepaired {
+            restored,
+            lost_pending: lost,
+        });
         if how == How::Present {
-            let restored = match &pending {
-                Some(entries) => put_back(git, &paths.data, entries)?,
-                None => 0,
-            };
-            reports.push(StoreError::WorktreeRepaired {
-                restored,
-                lost_pending: pending.is_none() && had,
-            });
             how = How::Repaired;
         }
     }
@@ -525,22 +546,15 @@ fn norm(p: &Path) -> PathBuf {
 /// One `--index-info -z` record and whether it deletes the path.
 type Pending = (Vec<u8>, bool);
 
-/// Index entries ≠ `pernix` HEAD in the orphaned index of a deleted data worktree (D16), as
-/// `Pending` records. `None`: the admin dir or its index is gone, and the writes with it.
-fn pending(git: &Git, paths: &Paths, wt: &Path) -> Result<Option<Vec<Pending>>, StoreError> {
-    let Some(admin) = admin_for(&paths.common, wt) else {
-        return Ok(None);
-    };
-    let index = admin.join("index");
-    if !index.is_file() {
-        return Ok(None);
-    }
+/// Entries ≠ `pernix` HEAD in `index`, the one of a deleted data worktree (D16), as `Pending`
+/// records.
+fn pending(git: &Git, paths: &Paths, index: &Path) -> Result<Vec<Pending>, StoreError> {
     let out = git.exec(
         GitOp::Bootstrap,
         &paths.main,
         &["diff-index", "--cached", "-z", "--no-renames", BRANCH],
         None,
-        Some(&index),
+        Some(index),
         LOCAL,
     )?;
     let mut entries = Vec::new();
@@ -555,7 +569,7 @@ fn pending(git: &Git, paths: &Paths, wt: &Path) -> Result<Option<Vec<Pending>>, 
         rec.push(0);
         entries.push((rec, mode.iter().all(|&b| b == b'0')));
     }
-    Ok(Some(entries))
+    Ok(entries)
 }
 
 /// Writes `pending` entries into the fresh data worktree's index and files; returns the count.

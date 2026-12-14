@@ -131,7 +131,8 @@ pub enum StoreError {
         lost_pending: bool,
     },
     /// The index of the data worktree was behind the data branch; both are joined now. `items`:
-    /// how many it lacked, in full or in part, or held in an older version.
+    /// how many it lacked, in full or in part, or held in an older version; 0 when only other
+    /// files were behind.
     IndexJoined {
         items: usize,
     },
@@ -454,10 +455,13 @@ impl fmt::Display for StoreError {
                     f.write_str(" — nothing to do")
                 }
             }
-            Self::IndexJoined { items } => write!(
-                f,
-                "the git index of the data folder was behind branch pernix for {items} item(s) — joined both, no item removed"
-            ),
+            Self::IndexJoined { items } => {
+                f.write_str("the git index of the data folder was behind branch pernix")?;
+                if *items > 0 {
+                    write!(f, " for {items} item(s)")?;
+                }
+                f.write_str(" — joined both, no item removed")
+            }
             Self::Tampered { item } => write!(
                 f,
                 "sealed item {item} changed on disk — inspect its files and the pernix branch history"
