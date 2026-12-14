@@ -53,6 +53,7 @@ Code read at `b58bd25d`.
 ## Amendments
 
 - **AM1 (2026-12-12, it_9bb2e7d601, P157). Replaces D3 and R5.5 for the item page.** The item page has no breadcrumb. It keeps one Back control with the R5.6 behaviour, on desktop and mobile. The project name shows under the title on both (link rule R1.2, R1.3), and the item id stays in the header. The new-item and edit forms keep the D3 breadcrumb. Human: "The breadcrumbs here make no sense because you can only come to this screen from the "Board" and clicking any of the links in the breadcrumbs loses the breadcrumbs so it's actually confusing to navigate."
+- **AM2 (2026-12-14, it_8be5cf067f). Adds to AM1: the header line order.** On desktop the header line is the Back control, the item id, the type badge, the status, then the flag chips. On mobile it is the id, the type badge, the status, then the flag chips; Back stays in the mobile header, one Back in total. The doc indicators leave the header line and sit beside the Docs tab (p110 AM1).
 
 ## Goals
 

@@ -1,5 +1,5 @@
 import { renderToString } from "preact-render-to-string";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
 import { MIX_LINES } from "../../e2e/fake/mix";
 import type { Approval, DocGate, DocState, ItemView } from "../api";
@@ -11,7 +11,6 @@ const f = vi.hoisted(() => ({
   mobile: false,
   body: { state: "loading" } as RenderedState,
   asked: [] as (string | null)[],
-  overlay: null as { size?: string; title: string; onClose(): void } | null,
 }));
 vi.mock("../router", async (orig) => ({
   ...(await orig<typeof import("../router")>()),
@@ -19,12 +18,6 @@ vi.mock("../router", async (orig) => ({
   navigate: vi.fn(),
 }));
 vi.mock("../ui/media", () => ({ useMobile: () => f.mobile }));
-vi.mock("../ui/Overlay", () => ({
-  Overlay: (p: { size?: string; title: string; onClose(): void; children: unknown }) => {
-    f.overlay = p;
-    return p.children;
-  },
-}));
 vi.mock("../time", async (orig) => ({
   ...(await orig<typeof import("../time")>()),
   useNow: () => NOW,
@@ -36,7 +29,6 @@ vi.mock("./rendered", () => ({
   },
 }));
 const { DocsTab } = await import("./DocsTab");
-const { navigate } = await import("../router");
 
 const ID = "it_0123456789";
 const AT = new Date(2026, 10, 15, 16, 20).getTime();
@@ -230,37 +222,9 @@ test("ticked boxes never count and the rendered markdown is unchanged", () => {
   expect(h).toContain(`<div class="px-md">${html}</div>`);
 });
 
-test("the tab is a large dialog titled with the doc name (R4.1)", () => {
-  tab(base(), `/items/${ID}/docs?doc=requirements`);
-  expect(f.overlay).toMatchObject({ size: "lg", title: "Requirements" });
-  tab(base());
-  expect(f.overlay?.title).toBe("Design");
-});
-
-describe("close (C11, D4)", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.mocked(navigate).mockClear();
-  });
-  const close = (state: unknown) => {
-    const h = { state, back: vi.fn() };
-    vi.stubGlobal("history", h);
-    tab(base());
-    f.overlay?.onClose();
-    return h.back;
-  };
-
-  test("pushed over the item page: Back", () => {
-    expect(close({ px: true, from: `/items/${ID}` })).toHaveBeenCalledOnce();
-    expect(navigate).not.toHaveBeenCalled();
-  });
-
-  test.each([
-    ["direct load", null],
-    ["direct load then a doc switch", { px: true }],
-    ["opened from another tab", { px: true, from: `/items/${ID}/threads` }],
-  ])("%s: replace to the item page", (_, state) => {
-    expect(close(state)).not.toHaveBeenCalled();
-    expect(navigate).toHaveBeenCalledWith(`/items/${ID}`, { replace: true });
-  });
+test("the Docs tab is a page section, not a dialog (R4.1 amended)", () => {
+  const h = tab(base(), `/items/${ID}/docs?doc=requirements`);
+  expect(h).toContain('<section class="px-docs" aria-label="Docs">');
+  expect(h).not.toContain('role="dialog"');
+  expect(h).not.toContain("px-docs-dialog");
 });
