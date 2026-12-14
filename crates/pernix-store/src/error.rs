@@ -130,6 +130,11 @@ pub enum StoreError {
         restored: u32,
         lost_pending: bool,
     },
+    /// Writes not committed yet whose blob git no longer has and no file holds: `paths` are as on
+    /// the branch now.
+    BlobsLost {
+        paths: Box<[PathBuf]>,
+    },
     /// The index of the data worktree was behind the data branch; both are joined now. `items`:
     /// how many it lacked, in full or in part, or held in an older version; 0 when only other
     /// files were behind.
@@ -455,6 +460,11 @@ impl fmt::Display for StoreError {
                     f.write_str(" — nothing to do")
                 }
             }
+            Self::BlobsLost { paths } => write!(
+                f,
+                "git no longer has the content of uncommitted writes: {} — they could not be put back, recheck these files",
+                Paths(paths)
+            ),
             Self::IndexJoined { items } => {
                 f.write_str("the git index of the data folder was behind branch pernix")?;
                 if *items > 0 {

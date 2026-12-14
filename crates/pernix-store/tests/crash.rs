@@ -74,6 +74,8 @@ fn point(name: &str) -> CrashPoint {
         AfterMergeUpdateRef,
         BeforeWorktreeReadTree,
         PushSpawned,
+        BeforeFolderRename,
+        AfterFolderRename,
     ]
     .into_iter()
     .find(|p| format!("{p:?}") == name)
@@ -117,6 +119,7 @@ fn crash_child() {
         | CrashPoint::PushSpawned => {
             repo.sync(Millis(100)).unwrap();
         }
+        CrashPoint::BeforeFolderRename | CrashPoint::AfterFolderRename => {} // hit in the open
     }
     panic!("{p:?} was never reached");
 }
@@ -309,6 +312,47 @@ fn before_worktree_read_tree() {
 #[test]
 fn push_spawned() {
     crash(CrashPoint::PushSpawned);
+}
+
+/// The data folder is gone and its repair is killed just before or after the folder gets its
+/// name, twice: the next open has the uncommitted writes.
+#[test]
+fn killed_folder_repair_is_finished() {
+    for p in [
+        CrashPoint::BeforeFolderRename,
+        CrashPoint::AfterFolderRename,
+    ] {
+        let s = Scratch::new();
+        let main = s.repo("a");
+        let mut a = open(&s, &main, None, 0);
+        a.create(&item(1), Millis(1)).unwrap();
+        a.commit(Millis(2)).unwrap();
+        a.create(&item(2), Millis(3)).unwrap();
+        let mut it = a.load(rules::id(1)).unwrap();
+        it.title = CRASHED.into();
+        a.save(&it, Millis(4)).unwrap();
+        let data = a.data_dir().to_path_buf();
+        drop(a);
+        for _ in 0..2 {
+            fs::remove_dir_all(&data).unwrap();
+            kill(&s, p);
+            assert_eq!(data.exists(), p == CrashPoint::AfterFolderRename, "{p:?}");
+            assert_eq!(s.ok(&main, &["status", "--porcelain"]), "", "{p:?}");
+            if !data.exists() {
+                fs::create_dir(&data).unwrap(); // for the next round
+            }
+        }
+        if p == CrashPoint::BeforeFolderRename {
+            fs::remove_dir(&data).unwrap();
+        }
+        let mut a = open(&s, &main, None, 10);
+        assert_eq!(&*a.load(rules::id(1)).unwrap().title, CRASHED, "{p:?}");
+        assert_eq!(a.load(rules::id(2)).unwrap(), item(2), "{p:?}");
+        assert!(!main.join(".~pxdata").exists(), "{p:?}");
+        a.commit(Millis(11)).unwrap();
+        let status = ["status", "--porcelain", "--untracked-files=all"];
+        assert_eq!(s.ok(&data, &status), "", "{p:?}");
+    }
 }
 
 /// Review 2 F1: killed after the merge moved the ref, then a hand edit to a file the merge

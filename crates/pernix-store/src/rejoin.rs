@@ -19,7 +19,7 @@ use crate::item_io;
 use crate::layout::{
     ITEM_MD, SEAL, STATE_JSON, project_events, quarantine_blob, quarantine_manifest,
 };
-use crate::merge::{self, Ent, Quar, Side, To, Tree, item_dir, stamp};
+use crate::merge::{self, Ent, Quar, Side, Tree, item_dir, stamp};
 use crate::project;
 use crate::quarantine::{Why, address};
 use crate::seal;
@@ -146,21 +146,6 @@ pub(crate) fn run(
     // a sealed item it does so because of this record.
     record(paths, &frozen)?;
     git.run(GitOp::Commit, data, &["read-tree", &tree])?;
-    for p in &diff {
-        let gone = match changes.get(*p) {
-            Some(to) => *to == To::Gone,
-            None => !ours.contains_key(*p),
-        };
-        let file = data.join(os_path(p));
-        // Its bytes are in the branch history or in quarantine.
-        if gone
-            && dir_of(p).is_some_and(|d| frozen.contains(d))
-            && !foreign.contains(*p)
-            && fs::symlink_metadata(&file).is_ok_and(|m| m.is_file())
-        {
-            fs::remove_file(&file).map_err(io_err(&file))?;
-        }
-    }
     let stale: Vec<Vec<u8>> = listed(&git.run(GitOp::Commit, data, &["ls-files", "-z", "-m"])?)
         .into_iter()
         .filter(|p| !foreign.contains(p))
@@ -321,12 +306,26 @@ fn behind(p: &[u8], o: &Tree, t: &Tree, blobs: &Blobs) -> bool {
     let bytes = |e: &Ent| blobs.get(&*e.oid).map_or(&[][..], Vec::as_slice);
     if o == t || name(p) == STATE_JSON.as_bytes() {
         false // a changed `state.json` always comes with a new `item.md`
-    } else if p.ends_with(b".jsonl") {
-        !bytes(t).starts_with(bytes(o))
+    } else if is_log(p) || name(p) == ITEM_MD.as_bytes() {
+        !on_top(p, bytes(o), bytes(t))
+    } else {
+        true
+    }
+}
+
+fn is_log(p: &[u8]) -> bool {
+    p.ends_with(b".jsonl")
+}
+
+/// `t` can be a store write on top of `o` at `p`: a log only grows and `item.md` raises its `rev`.
+/// Every other file is taken as one.
+pub(crate) fn on_top(p: &[u8], o: &[u8], t: &[u8]) -> bool {
+    if is_log(p) {
+        t.starts_with(o)
     } else if name(p) == ITEM_MD.as_bytes() {
         // Not `wrote`: a clock can step back. The same stamp is a staged hand edit, taken as before.
-        let (o, t) = (stamp(bytes(o)), stamp(bytes(t)));
-        t != o && t.1 <= o.1
+        let (o, t) = (stamp(o), stamp(t));
+        t == o || t.1 > o.1
     } else {
         true
     }

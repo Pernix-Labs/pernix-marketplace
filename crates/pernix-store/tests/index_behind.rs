@@ -521,21 +521,25 @@ fn failed_join_changes_nothing() {
 #[test]
 fn folder_gone_and_repair_cut_keeps_the_pending_item() {
     for glob in [
-        "*' worktree add '*",
-        "*' update-index '*",
+        "*' diff-index '*",
         "*' checkout-index '*",
+        "*' worktree repair '*",
+        "*' diff-index --cached --name-only '*",
     ] {
         let mut w = World::new();
         fs::remove_dir_all(&w.data).unwrap();
         open_failing(&w.s, &w.main, glob, 50);
         if glob.contains("checkout") {
-            // Cut twice, and the folder deleted once more in between.
-            fs::remove_dir_all(&w.data).unwrap();
+            assert!(!w.data.exists());
             open_failing(&w.s, &w.main, glob, 60);
         }
         let reports = w.assert_kept(glob, &[1, 2, 3, 4]);
-        let repaired = |r: &StoreError| matches!(r, StoreError::WorktreeRepaired { restored, lost_pending: false } if *restored > 0);
-        assert!(reports.iter().any(repaired), "{glob}: {reports:?}");
+        assert!(
+            !reports
+                .iter()
+                .any(|r| matches!(r, StoreError::ForeignEdit { .. })),
+            "{glob}: {reports:?}"
+        );
     }
 }
 
@@ -826,4 +830,395 @@ fn quarantine_lines_survive_a_failed_write() {
     a.commit(Millis(71)).unwrap();
     let now = fs::read_to_string(&man).unwrap_or_default();
     assert!(now.starts_with(&lines), "{now}\n{reports:?}");
+}
+
+/// B sealed item 1 and the branch has it. A's late thread in it is in no commit.
+#[cfg(unix)]
+fn late_for_a_seal() -> (World, PathBuf) {
+    let (mut w, mut a) = World::running();
+    let mut it = a.load(rules::id(1)).unwrap();
+    post(&mut it, LATE, 10_000);
+    a.save(&it, Millis(10_000)).unwrap();
+    drop(a);
+    let mut threads = fs::read_dir(w.data.join(rel(1)).join("threads")).unwrap();
+    let late = threads.next().unwrap().unwrap().path();
+    let mut it = w.b.load(rules::id(1)).unwrap();
+    it.title = "from b".into();
+    it.status = Status::Done;
+    w.b.save(&it, Millis(20_000)).unwrap();
+    w.b.sync(Millis(20_001)).unwrap();
+    w.move_to_merge();
+    (w, late)
+}
+
+/// DATA-6: cut in the join, then cut again while the next scan quarantines a file: the blobs the
+/// join put in the index are not taken for deletions.
+#[cfg(unix)]
+#[test]
+fn two_cuts_in_a_row_keep_the_quarantine() {
+    for on_disk in [true, false] {
+        for first in ["*' ls-files '*' -m '*", "*' checkout-index '*"] {
+            for second in ["*' update-index '*", "*' checkout-index '*"] {
+                let (mut w, late) = late_for_a_seal();
+                if !on_disk {
+                    fs::remove_file(&late).unwrap(); // only the index has it
+                }
+                open_failing(&w.s, &w.main, first, 35_000);
+                fs::write(w.data.join("alice/by-hand.txt"), "by hand\n").unwrap();
+                open_failing(&w.s, &w.main, second, 36_000);
+                let name = format!("{on_disk} {first} {second}");
+                assert_sealed(&mut w, &name, &late);
+            }
+        }
+    }
+}
+
+/// Any file of the data folder holds `text`.
+#[cfg(unix)]
+fn on_disk(dir: &Path, text: &str) -> bool {
+    fs::read_dir(dir).unwrap().any(|e| {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            on_disk(&p, text)
+        } else {
+            String::from_utf8_lossy(&fs::read(p).unwrap()).contains(text)
+        }
+    })
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        if e.path().is_dir() {
+            copy_dir(&e.path(), &to.join(e.file_name()));
+        } else {
+            fs::copy(e.path(), to.join(e.file_name())).unwrap();
+        }
+    }
+}
+
+/// A saves item 4 once more, not committed.
+fn newer_title(w: &World) {
+    let mut a = open(&w.s, &w.main, 55).unwrap().0;
+    let mut it = a.load(rules::id(4)).unwrap();
+    it.title = "newer title".into();
+    a.save(&it, Millis(60_000)).unwrap();
+}
+
+/// DATA-7: the git dir comes back from a copy made while a repair was cut, and the data folder has
+/// newer files.
+#[cfg(unix)]
+#[test]
+fn git_dir_of_a_cut_repair_put_back_keeps_newer_files() {
+    let mut w = World::new();
+    fs::remove_dir_all(&w.data).unwrap();
+    open_failing(&w.s, &w.main, "*' checkout-index '*", 50);
+    let (git, copy) = (w.main.join(".git"), w.s.root.join("git-copy"));
+    copy_dir(&git, &copy);
+    newer_title(&w);
+    fs::remove_dir_all(&git).unwrap();
+    copy_dir(&copy, &git);
+    let reports = w.assert_kept("git dir put back", &[1, 2, 3, 4]);
+    assert!(on_disk(&w.data, "newer title"), "{reports:?}");
+    let edit = |r: &StoreError| matches!(r, StoreError::ForeignEdit { item, .. } if *item == Some(rules::id(4)));
+    assert!(reports.iter().any(edit), "{reports:?}");
+}
+
+/// DATA-7: a `pending.index` beside a newer write changes nothing, with and without the folder.
+#[test]
+fn old_pending_index_does_not_replace_a_newer_write() {
+    for gone in [false, true] {
+        let mut w = World::new();
+        fs::copy(&w.index, w.main.join(".git/pernix/pending.index")).unwrap();
+        let saved = w.s.root.join("saved");
+        fs::rename(w.main.join(".git/pernix/pending.index"), &saved).unwrap();
+        newer_title(&w);
+        fs::rename(&saved, w.main.join(".git/pernix/pending.index")).unwrap();
+        if gone {
+            fs::remove_dir_all(&w.data).unwrap();
+        }
+        let reports = w.assert_kept("old pending index", &[1, 2, 3, 4]);
+        let it = w.b.load(rules::id(4)).unwrap();
+        assert_eq!(&*it.title, "newer title", "{gone}: {reports:?}");
+    }
+}
+
+/// DATA-7: a repair is cut, then the user puts the folder back with a hand edit in it.
+#[cfg(unix)]
+#[test]
+fn folder_put_back_after_a_cut_repair_keeps_its_hand_edit() {
+    let mut w = World::new();
+    let trash = w.s.root.join("trash");
+    fs::rename(&w.data, &trash).unwrap();
+    open_failing(&w.s, &w.main, "*' checkout-index '*", 50);
+    let md = trash.join(rel(4)).join("item.md");
+    let text = fs::read_to_string(&md).unwrap();
+    fs::write(&md, format!("{text}\nby hand\n")).unwrap();
+    let _ = fs::remove_dir_all(&w.data);
+    fs::rename(&trash, &w.data).unwrap();
+    let reports = w.assert_kept("folder put back", &[1, 2, 3, 4]);
+    assert!(on_disk(&w.data, "\nby hand\n"), "{reports:?}");
+    let edit = |r: &StoreError| matches!(r, StoreError::ForeignEdit { item, .. } if *item == Some(rules::id(4)));
+    assert!(reports.iter().any(edit), "{reports:?}");
+}
+
+/// DATA-8: `git gc` between a cut repair and the next open does not take the pending writes.
+#[cfg(unix)]
+#[test]
+fn gc_after_a_cut_repair_keeps_the_pending_item() {
+    for glob in ["*' checkout-index '*", "*' worktree repair '*"] {
+        let mut w = World::new();
+        fs::remove_dir_all(&w.data).unwrap();
+        open_failing(&w.s, &w.main, glob, 50);
+        w.git(&w.main, &["gc", "-q", "--prune=now"]);
+        w.assert_kept(glob, &[1, 2, 3, 4]);
+    }
+}
+
+/// DATA-8: the blob of an uncommitted write is really gone. The repo opens, the report names the
+/// file, and the rest stays. With the file still on disk nothing is lost.
+#[test]
+fn lost_blob_never_keeps_the_repo_closed() {
+    for (gone, n) in [(true, 1), (true, 4), (false, 1), (false, 4)] {
+        let name = format!("folder gone: {gone}, item {n}");
+        let (mut w, mut a) = World::running();
+        let mut it = a.load(rules::id(1)).unwrap();
+        it.title = "from a".into();
+        a.save(&it, Millis(9_000)).unwrap();
+        drop(a);
+        let md = format!("{}/item.md", rel(n));
+        let oid = w.git(&w.data, &["rev-parse", &format!(":{md}")]);
+        let object = w.main.join(".git/objects").join(&oid[..2]).join(&oid[2..]);
+        // git makes objects read-only, which stops a delete on Windows.
+        #[cfg(windows)]
+        {
+            let mut p = fs::metadata(&object).unwrap().permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            p.set_readonly(false);
+            fs::set_permissions(&object, p).unwrap();
+        }
+        fs::remove_file(&object).unwrap();
+        if gone {
+            fs::remove_dir_all(&w.data).unwrap();
+        }
+        let (mut a, reports) = open(&w.s, &w.main, 10_000).unwrap();
+        let lost: Vec<_> = reports
+            .iter()
+            .filter_map(|r| match r {
+                StoreError::BlobsLost { paths } => Some(paths.to_vec()),
+                _ => None,
+            })
+            .collect();
+        if !gone {
+            assert!(lost.is_empty(), "{name}: {reports:?}");
+            drop(a);
+            w.assert_kept(&name, &[1, 2, 3, 4]);
+            assert_eq!(&*w.b.load(rules::id(1)).unwrap().title, "from a", "{name}");
+            continue;
+        }
+        assert_eq!(lost, [[PathBuf::from(&md)]], "{name}");
+        a.commit(Millis(10_001)).unwrap();
+        a.sync(Millis(10_002)).unwrap();
+        assert!(a.load(rules::id(2)).is_ok(), "{name}");
+        if n == 4 {
+            assert_eq!(&*a.load(rules::id(1)).unwrap().title, "from a", "{name}");
+        } else {
+            assert!(a.load(rules::id(4)).is_ok(), "{name}");
+            assert_eq!(a.load(rules::id(1)).unwrap().title, item(1).title, "{name}");
+        }
+    }
+}
+
+/// A save was killed before git had its files, then the branch moved, then the join was cut: the
+/// older files on disk do not go over the joined index.
+#[cfg(unix)]
+#[test]
+fn cut_join_after_a_cut_save_keeps_the_branch_edit() {
+    let (mut w, mut a) = World::running();
+    let mut it = a.load(rules::id(1)).unwrap();
+    it.title = "from a".into();
+    a.save(&it, Millis(40_000)).unwrap();
+    let before = w.s.root.join("before-save");
+    fs::copy(&w.index, &before).unwrap();
+    let mut it = a.load(rules::id(1)).unwrap();
+    it.title = "again from a".into();
+    a.save(&it, Millis(41_000)).unwrap();
+    drop(a);
+    fs::copy(&before, &w.index).unwrap();
+    fs::write(w.main.join(".git/pernix/intent"), format!("{}\0", rel(1))).unwrap();
+    let mut it = w.b.load(rules::id(1)).unwrap();
+    post(&mut it, "post of b", 50_000);
+    it.title = "from b".into();
+    w.b.save(&it, Millis(50_000)).unwrap();
+    w.b.sync(Millis(50_001)).unwrap();
+    w.move_to_merge();
+    open_failing(&w.s, &w.main, "*' ls-files '*' -m '*", 60_000);
+    let reports = w.assert_kept("cut save, cut join", &[1, 2, 3, 4]);
+    let it = w.b.load(rules::id(1)).unwrap();
+    assert_eq!(&*it.title, "from b", "{reports:?}");
+    assert!(format!("{:?}", it.history).contains("again from a"));
+}
+
+/// A restore that was killed after its writes wins over the record of a join in the same item.
+#[test]
+fn killed_restore_wins_over_a_join_record() {
+    let s = Scratch::new();
+    let main = s.repo("a");
+    let mut a = open(&s, &main, 0).unwrap().0;
+    let mut done = item(9);
+    done.status = Status::Done;
+    a.create(&done, Millis(1)).unwrap();
+    a.commit(Millis(2)).unwrap();
+    let data = a.data_dir().to_path_buf();
+    let dir = a.item_dir(done.id).unwrap();
+    drop(a);
+    let sealed = s.ok(&main, &["rev-parse", "pernix"]);
+    fs::write(dir.join("extra.txt"), "added\n").unwrap();
+    fs::write(dir.join("state.json"), "{}\n").unwrap();
+    s.ok(&data, &["add", "-A"]);
+    s.ok(&data, &["commit", "-q", "-m", "tamper"]);
+    let pernix = main.join(".git/pernix");
+    let intent = format!("{}\0:restore {}\0", rel(9), sealed.trim());
+    fs::write(pernix.join("intent"), intent).unwrap();
+    fs::write(pernix.join("join-intent"), format!("\0{}\0", rel(9))).unwrap();
+    let (mut a, reports) = open(&s, &main, 10).unwrap();
+    assert!(reports.is_empty(), "{reports:?}");
+    a.commit(Millis(11)).unwrap();
+    let check = a.seal_check(done.id, Millis(12)).unwrap().0;
+    assert_eq!(check, SealCheck::Match);
+    assert!(!dir.join("extra.txt").exists());
+}
+
+/// A root file that someone staged by hand is taken, as when nothing is behind.
+#[test]
+fn staged_root_file_is_kept_by_a_join() {
+    let mut w = World::new();
+    let notes = w.data.join(".gitattributes");
+    let text = fs::read_to_string(&notes).unwrap() + "# by hand\n";
+    fs::write(&notes, &text).unwrap();
+    w.git(&w.data, &["add", ".gitattributes"]);
+    w.git(&w.data, &["rm", "-rq", "--cached", &rel(1)]);
+    let reports = w.assert_kept("root file", &[1, 2, 3, 4]);
+    assert!(joined(&reports), "{reports:?}");
+    let kept = w.git(&w.main, &["show", "pernix:.gitattributes"]);
+    assert_eq!(kept, text.trim_end(), "{reports:?}");
+}
+
+/// `state.json` on disk is taken only with a newer `item.md`: alone it is a hand edit.
+#[test]
+fn state_on_disk_is_taken_only_with_a_newer_item() {
+    for with_item in [true, false] {
+        let (mut w, mut a) = World::running();
+        let state = w.data.join(rel(1)).join("state.json");
+        let mut it = a.load(rules::id(1)).unwrap();
+        it.title = "from a".into();
+        a.save(&it, Millis(8_500)).unwrap();
+        a.commit(Millis(8_501)).unwrap();
+        let old = fs::read(&state).unwrap();
+        let mut it = a.load(rules::id(1)).unwrap();
+        post(&mut it, LATE, 9_000);
+        it.review.rejections = 1;
+        a.save(&it, Millis(9_000)).unwrap();
+        drop(a);
+        let new = fs::read(&state).unwrap();
+        assert_ne!(new, old);
+        if with_item {
+            // The index is from before the commit, the files on disk are newer than both.
+            fs::copy(&w.old_index, &w.index).unwrap();
+        } else {
+            fs::write(&state, &old).unwrap();
+            w.git(
+                &w.data,
+                &["rm", "-q", "--cached", &format!("{}/item.md", rel(1))],
+            );
+            w.git(&w.data, &["add", &format!("{}/item.md", rel(1))]);
+            let threads = w.git(
+                &w.data,
+                &[
+                    "ls-tree",
+                    "-r",
+                    "--name-only",
+                    "pernix",
+                    &format!("{}/", rel(1)),
+                ],
+            );
+            let log = threads.lines().find(|l| l.ends_with(".jsonl")).unwrap();
+            w.git(&w.data, &["rm", "-q", "--cached", log]);
+        }
+        let reports = w.assert_kept("state", &[1, 2, 3, 4]);
+        assert!(joined(&reports), "{with_item}: {reports:?}");
+        assert_eq!(fs::read(&state).unwrap(), new, "{with_item}: {reports:?}");
+    }
+}
+
+/// The join brings a newer schema marker: the open repo refuses writes at once.
+#[test]
+fn join_with_a_newer_schema_stops_writes() {
+    let w = World::new();
+    let dir = w.main.join("../newer");
+    let add = ["worktree", "add", "-q", "--detach", "../newer", "pernix"];
+    w.git(&w.main, &add);
+    fs::write(dir.join("pernix.toml"), "schema = 2\n").unwrap();
+    w.git(&dir, &["commit", "-qam", "newer"]);
+    let new = w.git(&dir, &["rev-parse", "HEAD"]);
+    w.git(&w.main, &["update-ref", "refs/heads/pernix", &new]);
+    let (a, reports) = open(&w.s, &w.main, 50).unwrap();
+    assert!(joined(&reports), "{reports:?}");
+    assert!(!a.is_writable());
+}
+
+/// A quarantine write was cut and its save intent is gone, then the index is lost: the scan does
+/// not delete the blob as a foreign file of its own content.
+#[cfg(unix)]
+#[test]
+fn cut_quarantine_write_keeps_its_blob() {
+    let w = World::new();
+    fs::write(w.data.join("alice/by-hand.txt"), "by hand\n").unwrap();
+    open_failing(&w.s, &w.main, "*' update-index '*", 50);
+    fs::remove_file(w.main.join(".git/pernix/intent")).unwrap();
+    for now in [60, 70] {
+        let reports = open(&w.s, &w.main, now).unwrap().1;
+        assert!(
+            on_disk(&w.data.join("alice/quarantine"), "by hand\n"),
+            "{now}: {reports:?}"
+        );
+        fs::remove_file(&w.index).unwrap();
+    }
+}
+
+/// The index is lost and the join is cut, which leaves an index without the schema marker. Then
+/// the folder is deleted: the repo still opens, with every item of the branch.
+#[cfg(unix)]
+#[test]
+fn index_lost_then_folder_gone_opens() {
+    let mut w = World::new();
+    fs::remove_file(&w.index).unwrap();
+    open_failing(&w.s, &w.main, "*' ls-tree '*", 50);
+    open_failing(&w.s, &w.main, "*' read-tree '*", 60);
+    fs::remove_dir_all(&w.data).unwrap();
+    w.assert_kept("index and folder", &[1, 2, 3]);
+}
+
+/// An old save intent beside older files: they do not replace a newer write in the index.
+#[test]
+fn old_save_intent_does_not_stage_older_files() {
+    let (mut w, mut a) = World::running();
+    let older = w.s.root.join("older");
+    copy_dir(&w.data.join(rel(4)), &older);
+    let mut it = a.load(rules::id(4)).unwrap();
+    post(&mut it, LATE, 9_000);
+    it.title = "newer title".into();
+    a.save(&it, Millis(9_000)).unwrap();
+    drop(a);
+    fs::remove_dir_all(w.data.join(rel(4))).unwrap();
+    copy_dir(&older, &w.data.join(rel(4)));
+    let intent = w.main.join(".git/pernix/intent");
+    fs::write(intent, format!("{}\0", rel(4))).unwrap();
+    let reports = w.assert_kept("old intent", &[1, 2, 3, 4]);
+    let it = w.b.load(rules::id(4)).unwrap();
+    assert_eq!(&*it.title, "newer title", "{reports:?}");
+    assert_eq!(it.threads.len(), 1, "{reports:?}");
+    let edit = |r: &StoreError| matches!(r, StoreError::ForeignEdit { item, .. } if *item == Some(rules::id(4)));
+    assert!(reports.iter().any(edit), "{reports:?}");
 }
