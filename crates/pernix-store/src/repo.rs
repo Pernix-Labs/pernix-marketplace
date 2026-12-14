@@ -28,6 +28,7 @@ use crate::layout::{
 use crate::merge;
 use crate::project;
 use crate::quarantine::{self, Why};
+use crate::rejoin;
 use crate::remote::{
     FetchJob, FetchResult, ORIGIN, PushFail, PushJob, PushPolicy, PushResult, RemoteInfo,
     host_owner,
@@ -227,7 +228,7 @@ impl Opening {
             machine: _,
             machine_set: _,
         } = self;
-        let boot = worktree::complete(&git, &mut paths, prep, tip)?;
+        let boot = worktree::complete(&git, &mut paths, prep, tip, crash)?;
         Repo::assemble(git, paths, lock, boot, own, policy, crash, now)
     }
 }
@@ -268,7 +269,7 @@ impl Repo {
         let own = own_logins_valid(o.own_logins)?;
         let mut prep = worktree::prepare(&git, &paths, o.login)?;
         if !prep.needs_fetch() {
-            let boot = worktree::complete(&git, &mut paths, prep, None)?;
+            let boot = worktree::complete(&git, &mut paths, prep, None, o.crash_at)?;
             let (repo, reports) =
                 Self::assemble(git, paths, lock, boot, own, o.policy, o.crash_at, now)?;
             return Ok(Begin::Open(repo, reports));
@@ -1284,32 +1285,23 @@ impl Repo {
     /// writes (`update-index`), `.~px*` temp files are deleted, sealed item paths are left alone
     /// (`Tampered`), every other foreign path goes to quarantine and is then restored from the
     /// index (or deleted when untracked) with a `ForeignEdit` report. Reports land in
-    /// `self.reports`.
+    /// `self.reports`. Before that, an index behind the branch is joined with it, so neither this
+    /// scan nor the next commit takes its gaps for deletions. A sealed item that a join touched is
+    /// made equal to the index like any other.
     fn scan(&mut self, now: Millis) -> Result<(), StoreError> {
+        self.finish_save()?;
+        if let Some(j) = rejoin::run(&self.git, &self.paths, &self.login, &self.head, now)? {
+            self.persisted.clear();
+            self.reports.extend(j.reports);
+            self.too_new = worktree::too_new(&self.paths.data).unwrap_or_else(Some);
+            if j.pending {
+                self.pending = true;
+                self.due.commit = Some(now);
+            }
+        }
         let data = self.paths.data.clone();
-        let args = [
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--no-renames",
-            "--ignored=no",
-        ];
-        let out = self.git.run(GitOp::Commit, &data, &args)?;
-        let intent_path = self.intent();
-        let intent = match fs::read(&intent_path) {
-            Ok(b) => Some(b),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(io_err(&intent_path)(e)),
-        };
-        let listed = |p: &[u8]| {
-            intent.as_deref().is_some_and(|i| {
-                i.split(|&b| b == 0)
-                    .filter(|r| !r.is_empty())
-                    .any(|r| p == r || p.strip_prefix(r).is_some_and(|t| t.first() == Some(&b'/')))
-            })
-        };
-        let mut complete: Vec<u8> = Vec::new();
+        let out = self.status()?;
+        let unsettled = rejoin::unsettled(&self.paths)?;
         let mut foreign: Vec<Foreign> = Vec::new();
         let mut tampered: Vec<ItemId> = Vec::new();
         for rec in out.split(|&b| b == 0).filter(|r| r.len() > 3) {
@@ -1324,14 +1316,10 @@ impl Repo {
                 remove(&full)?;
                 continue;
             }
-            if listed(rel) {
-                complete.extend_from_slice(rel);
-                complete.push(0);
-                continue;
-            }
+            let settle = merge::item_dir(rel).is_some_and(|(d, _)| unsettled.contains(d));
             let rel = String::from_utf8_lossy(rel).into_owned();
             let item = item_of(&rel);
-            if let Some((id, dir)) = item.and_then(|id| Some((id, sealed_dir(&rel)?))) {
+            if !settle && let Some((id, dir)) = item.and_then(|id| Some((id, sealed_dir(&rel)?))) {
                 let seal_gone = y == b'D' && rel == format!("{dir}/{SEAL}");
                 if data.join(dir).join(SEAL).exists() || seal_gone {
                     if !tampered.contains(&id) {
@@ -1350,18 +1338,6 @@ impl Repo {
                 bytes,
                 untracked,
             });
-        }
-        if !complete.is_empty() {
-            self.git.run_input(
-                GitOp::Save,
-                &data,
-                &["update-index", "--add", "--remove", "-z", "--stdin"],
-                &complete,
-            )?;
-            self.pending = true;
-        }
-        if intent.is_some() {
-            remove(&intent_path)?;
         }
         if !foreign.is_empty() {
             let q = format!("{}/{QUARANTINE_DIR}", self.login);
@@ -1385,7 +1361,13 @@ impl Repo {
                 touched.dedup();
                 Ok(())
             })?;
-            self.undo(&rest)?;
+            // A blob of a cut quarantine write is at its own address: it stays.
+            let elsewhere = |f: &&Foreign| {
+                let blob =
+                    |b: &Vec<u8>| layout::quarantine_blob(&self.login, &quarantine::address(b));
+                f.bytes.as_ref().is_none_or(|b| f.rel != blob(b))
+            };
+            self.undo(&rest.into_iter().filter(elsewhere).collect::<Vec<_>>())?;
             let mut items: Vec<Option<ItemId>> = Vec::new();
             for f in &foreign {
                 if !items.contains(&f.item) {
@@ -1401,12 +1383,94 @@ impl Repo {
                 self.reports.push(StoreError::ForeignEdit { item, paths });
             }
         }
+        if !unsettled.is_empty() {
+            rejoin::settled(&self.paths)?;
+        }
         self.reports.extend(
             tampered
                 .into_iter()
                 .map(|item| StoreError::Tampered { item }),
         );
         Ok(())
+    }
+
+    /// Finishes a save that was cut: stages the files under its intent. This comes before a join,
+    /// because a join that is cut leaves older files on disk than in the index.
+    fn finish_save(&mut self) -> Result<(), StoreError> {
+        let path = self.intent();
+        let intent = match fs::read(&path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(io_err(&path)(e)),
+        };
+        let recs = || intent.split(|&b| b == 0).filter(|r| !r.is_empty());
+        let restoring = recs().any(|r| r.starts_with(RESTORE_TAG.as_bytes()));
+        let mut found: Vec<Vec<u8>> = Vec::new();
+        let mut changed: Vec<Vec<u8>> = Vec::new();
+        for rec in self.status()?.split(|&b| b == 0).filter(|r| r.len() > 3) {
+            let (x, y, rel) = (rec[0], rec[1], &rec[3..]);
+            let name = rel.rsplit(|&b| b == b'/').next().unwrap_or(rel);
+            let temp = x == b'?' && name.starts_with(TMP_PREFIX.as_bytes());
+            // Only a restore deletes. Any other missing file is one that a cut join has yet to write.
+            let write = match y {
+                b' ' => false,
+                b'D' => restoring,
+                _ => !temp,
+            };
+            let listed = |r: &[u8]| {
+                rel.strip_prefix(r)
+                    .is_some_and(|t| matches!(t.first(), None | Some(b'/')))
+            };
+            if write && recs().any(listed) {
+                if x != b'?' && !restoring && !rel.contains(&b'\n') {
+                    changed.push(rel.to_vec());
+                }
+                found.push(rel.to_vec());
+            }
+        }
+        // An old intent, or older files put back: an item with a file that is no write on top of
+        // the index is left to the scan, which quarantines it.
+        let unit = |p: &[u8]| merge::item_dir(p).map_or(p, |(d, _)| d).to_vec();
+        let mut old: HashSet<Vec<u8>> = HashSet::new();
+        if !changed.is_empty() {
+            let names: Vec<String> = changed
+                .iter()
+                .map(|p| format!(":{}", String::from_utf8_lossy(p)))
+                .collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let index = self.git.cat_batch(GitOp::Save, &self.paths.data, &names)?;
+            for (p, (_, index)) in changed.iter().zip(&index) {
+                let full = self.paths.data.join(os_path(p));
+                // No file: something else stands there, and git takes that as before.
+                if fs::read(&full).is_ok_and(|disk| !rejoin::on_top(p, index, &disk)) {
+                    old.insert(unit(p));
+                }
+            }
+        }
+        let complete: Vec<u8> = found
+            .iter()
+            .filter(|p| !old.contains(&unit(p)))
+            .flat_map(|p| [&p[..], b"\0"].concat())
+            .collect();
+        if !complete.is_empty() {
+            let args = ["update-index", "--add", "--remove", "-z", "--stdin"];
+            let data = &self.paths.data;
+            self.git.run_input(GitOp::Save, data, &args, &complete)?;
+            self.pending = true;
+        }
+        remove(&path)
+    }
+
+    fn status(&self) -> Result<Vec<u8>, StoreError> {
+        let args = [
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+            "--ignored=no",
+        ];
+        self.git.run(GitOp::Commit, &self.paths.data, &args)
     }
 
     /// Deletes untracked foreign files and restores tracked ones from the index.

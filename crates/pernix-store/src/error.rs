@@ -130,6 +130,12 @@ pub enum StoreError {
         restored: u32,
         lost_pending: bool,
     },
+    /// The index of the data worktree was behind the data branch; both are joined now. `items`:
+    /// how many it lacked, in full or in part, or held in an older version; 0 when only other
+    /// files were behind.
+    IndexJoined {
+        items: usize,
+    },
     Tampered {
         item: ItemId,
     },
@@ -449,6 +455,13 @@ impl fmt::Display for StoreError {
                     f.write_str(" — nothing to do")
                 }
             }
+            Self::IndexJoined { items } => {
+                f.write_str("the git index of the data folder was behind branch pernix")?;
+                if *items > 0 {
+                    write!(f, " for {items} item(s)")?;
+                }
+                f.write_str(" — joined both, no item removed")
+            }
             Self::Tampered { item } => write!(
                 f,
                 "sealed item {item} changed on disk — inspect its files and the pernix branch history"
@@ -536,12 +549,7 @@ impl StoreError {
             Self::Corrupt { .. } => {
                 "restore its last good version from the pernix branch history and commit it in .pernix"
             }
-            Self::Io { path, kind } => match kind {
-                // The branch may have moved without the index: the next commit would then delete
-                // the items of the interrupted merge.
-                K::InvalidData | K::IsADirectory if path.ends_with("merge-intent") => {
-                    "copy .pernix, move this file away, then run `git reset --hard` in .pernix (writes not committed yet stay only in the copy)"
-                }
+            Self::Io { kind, .. } => match kind {
                 K::NotFound => "restore it from the pernix branch",
                 K::InvalidData | K::AlreadyExists | K::IsADirectory | K::NotADirectory => {
                     "move it away"

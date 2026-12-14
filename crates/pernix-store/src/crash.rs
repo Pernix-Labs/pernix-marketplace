@@ -11,6 +11,8 @@ pub enum CrashPoint {
     AfterMergeUpdateRef,
     BeforeWorktreeReadTree,
     PushSpawned,
+    BeforeFolderRename,
+    AfterFolderRename,
 }
 
 /// Aborts the process when `armed` is `here`.

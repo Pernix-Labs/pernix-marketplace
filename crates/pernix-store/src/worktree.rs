@@ -1,11 +1,11 @@
 //! Data worktree: resolve main checkout and common dir, bootstrap, adopt, repair,
 //! `info/exclude` (R6, R1.2, R1.6, R7.1-R7.3, R13.6, D16 worktree part).
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
 
+use crate::crash::{self, CrashPoint};
 use crate::error::{Corruption, GitOp, StoreError};
 use crate::git::Git;
 use crate::layout::{ATTRIBUTES_FILE, SCHEMA_FILE, TMP_PREFIX, validate_login};
@@ -17,7 +17,6 @@ pub(crate) const SCHEMA: u32 = 1;
 const SCHEMA_TOML: &str = "schema = 1\n";
 const ATTRIBUTES: &str = "* -text -filter -ident -working-tree-encoding\n*.jsonl merge=union\n";
 const EXCLUDE_LINE: &[u8] = b".pernix/";
-const LOCAL: Duration = Duration::from_secs(30);
 
 /// Where one repo lives on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -153,7 +152,7 @@ pub(crate) fn bootstrap(
     } else {
         None
     };
-    complete(git, paths, prep, tip)
+    complete(git, paths, prep, tip, None)
 }
 
 /// Bootstrap up to the local tip probe: config, login, refusals, marker. Writes nothing.
@@ -206,6 +205,7 @@ pub(crate) fn complete(
     paths: &mut Paths,
     prep: Prep,
     remote_tip: Option<String>,
+    crash: Option<CrashPoint>,
 ) -> Result<Boot, StoreError> {
     let Prep {
         config,
@@ -241,43 +241,42 @@ pub(crate) fn complete(
     }
 
     let mut reports = Vec::new();
+    let stale = list.iter().find(|w| w.pernix && w.prunable);
+    let admin = if exists {
+        admin_of(&paths.common, &paths.data)
+    } else {
+        stale.and_then(|w| admin_for(&paths.common, &w.path))
+    }
+    .filter(|a| a.join("index").is_file());
     if exists {
+        let _ = fs::remove_dir_all(new_dir(paths)); // left by a cut repair; harmless if it stays
         if live.is_none() {
             // Ours by admin dir but registered at another path: the repo moved (R6.4).
-            git.run(
-                GitOp::Bootstrap,
-                &main,
-                &[
-                    OsStr::new("worktree"),
-                    "repair".as_ref(),
-                    paths.data.as_os_str(),
-                ],
-            )?;
+            repair(git, paths)?;
             how = How::Repaired;
         }
     } else {
         // No `.pernix/` exclude line: this clone never had a data worktree, so nothing was lost.
         let had = has_exclude(&read_exclude(&paths.common)?);
-        let stale = list.iter().find(|w| w.pernix && w.prunable);
-        let pending = match stale {
-            Some(w) => pending(git, paths, &w.path)?,
-            None => None,
+        let restored = if let Some(admin) = &admin {
+            revive(git, paths, admin, crash)?
+        } else {
+            let mut args: Vec<&OsStr> =
+                vec!["worktree".as_ref(), "add".as_ref(), "--quiet".as_ref()];
+            if stale.is_some() {
+                args.push("--force".as_ref()); // missing-but-registered needs it (measured)
+            }
+            args.extend([paths.data.as_os_str(), "pernix".as_ref()]);
+            git.run(GitOp::Bootstrap, &main, &args)?;
+            0
         };
-        let mut args: Vec<&OsStr> = vec!["worktree".as_ref(), "add".as_ref(), "--quiet".as_ref()];
-        if stale.is_some() {
-            args.push("--force".as_ref()); // missing-but-registered needs it (measured)
-        }
-        args.extend([paths.data.as_os_str(), "pernix".as_ref()]);
-        git.run(GitOp::Bootstrap, &main, &args)?;
-        if how == How::Present {
-            let restored = match &pending {
-                Some(entries) => put_back(git, &paths.data, entries)?,
-                None => 0,
-            };
+        if admin.is_some() || how == How::Present {
             reports.push(StoreError::WorktreeRepaired {
                 restored,
-                lost_pending: pending.is_none() && had,
+                lost_pending: admin.is_none() && had,
             });
+        }
+        if how == How::Present {
             how = How::Repaired;
         }
     }
@@ -522,88 +521,95 @@ fn norm(p: &Path) -> PathBuf {
     out
 }
 
-/// One `--index-info -z` record and whether it deletes the path.
-type Pending = (Vec<u8>, bool);
-
-/// Index entries ≠ `pernix` HEAD in the orphaned index of a deleted data worktree (D16), as
-/// `Pending` records. `None`: the admin dir is gone.
-fn pending(git: &Git, paths: &Paths, wt: &Path) -> Result<Option<Vec<Pending>>, StoreError> {
-    let Some(admin) = admin_for(&paths.common, wt) else {
-        return Ok(None);
-    };
-    let index = admin.join("index");
-    if !index.is_file() {
-        return Ok(Some(Vec::new()));
-    }
-    let out = git.exec(
-        GitOp::Bootstrap,
-        &paths.main,
-        &["diff-index", "--cached", "-z", "--no-renames", BRANCH],
-        None,
-        Some(&index),
-        LOCAL,
-    )?;
-    let mut entries = Vec::new();
-    let mut fields = out.split(|&b| b == 0);
-    while let (Some(meta), Some(path)) = (fields.next(), fields.next()) {
-        // `:<old mode> <new mode> <old oid> <new oid> <status>`
-        let parts: Vec<&[u8]> = meta.split(|&b| b == b' ').collect();
-        let (Some(mode), Some(oid)) = (parts.get(1), parts.get(3)) else {
-            continue;
-        };
-        let mut rec = [*mode, b" ", *oid, b"\t", path].concat();
-        rec.push(0);
-        entries.push((rec, mode.iter().all(|&b| b == b'0')));
-    }
-    Ok(Some(entries))
+/// Where `revive` builds the data folder. Nothing reads it, and only Pernix uses the name.
+fn new_dir(paths: &Paths) -> PathBuf {
+    paths.main.join(format!("{TMP_PREFIX}data"))
 }
 
-/// Writes `pending` entries into the fresh data worktree's index and files; returns the count.
-fn put_back(git: &Git, data: &Path, entries: &[Pending]) -> Result<u32, StoreError> {
-    if entries.is_empty() {
-        return Ok(0);
+/// Puts a deleted data folder back from the index that its admin dir still has, writes not
+/// committed yet included (D16); returns how many files differ from the branch. The folder gets
+/// its name last, so a cut or an object that git cannot give back leaves it missing and the index
+/// as it was, and the next open starts again.
+fn revive(
+    git: &Git,
+    paths: &Paths,
+    admin: &Path,
+    crash: Option<CrashPoint>,
+) -> Result<u32, StoreError> {
+    let tmp = new_dir(paths);
+    match fs::remove_dir_all(&tmp) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(&tmp, &e)),
+        _ => {}
     }
-    let info: Vec<u8> = entries
-        .iter()
-        .flat_map(|(r, _)| r.iter().copied())
-        .collect();
-    git.run_input(
-        GitOp::Bootstrap,
-        data,
-        &["update-index", "-z", "--index-info"],
-        &info,
-    )?;
-    let mut checkout = Vec::new();
-    for (rec, deleted) in entries {
-        let tab = rec.iter().position(|&b| b == b'\t').unwrap_or(0);
-        let path = &rec[tab + 1..rec.len() - 1];
-        if *deleted {
-            let file = data.join(os_path(path));
-            match fs::remove_file(&file) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(&file, &e)),
-                _ => {}
-            }
-        } else {
-            checkout.extend_from_slice(path);
-            checkout.push(0);
-        }
+    // Same name inside, so the exclude line hides what a cut leaves.
+    let new = tmp.join(DATA_DIR);
+    fs::create_dir_all(&new).map_err(|e| io(&new, &e))?;
+    let flag = |name: &str, p: &Path| {
+        let mut f = OsString::from(name);
+        f.push(p);
+        f
+    };
+    // Not through the `.git` file: git may then register the worktree at this path.
+    let args = [
+        flag("--git-dir=", admin),
+        flag("--work-tree=", &new),
+        "checkout-index".into(),
+        "-a".into(),
+    ];
+    git.run(GitOp::Bootstrap, &new, &args)?;
+    // An index that lacks the marker is behind; the join needs a folder that opens.
+    let marker = new.join(SCHEMA_FILE);
+    if !marker.exists() {
+        let args = ["cat-file", "blob", &format!("{BRANCH}:{SCHEMA_FILE}")];
+        let bytes = git.run(GitOp::Bootstrap, &paths.main, &args)?;
+        fs::write(&marker, bytes).map_err(|e| io(&marker, &e))?;
     }
-    if !checkout.is_empty() {
-        git.run_input(
-            GitOp::Bootstrap,
-            data,
-            &["checkout-index", "-f", "-z", "--stdin"],
-            &checkout,
-        )?;
+    let mut text = [
+        &b"gitdir: "[..],
+        admin.as_os_str().as_encoded_bytes(),
+        b"\n",
+    ]
+    .concat();
+    if cfg!(windows) {
+        // git writes `/` there.
+        text.iter_mut()
+            .filter(|b| **b == b'\\')
+            .for_each(|b| *b = b'/');
     }
-    Ok(u32::try_from(entries.len()).unwrap_or(u32::MAX))
+    let link = new.join(".git");
+    fs::write(&link, text).map_err(|e| io(&link, &e))?;
+    crash::hit(crash, CrashPoint::BeforeFolderRename);
+    // A rename would replace an empty folder on Unix. One with files it never replaces.
+    if paths.data.symlink_metadata().is_ok() {
+        return Err(StoreError::PathOccupied {
+            path: paths.data.clone(),
+            worktree: false,
+        });
+    }
+    fs::rename(&new, &paths.data).map_err(|e| io(&paths.data, &e))?;
+    crash::hit(crash, CrashPoint::AfterFolderRename);
+    let _ = fs::remove_dir(&tmp); // empty; the next open tries again
+    repair(git, paths)?;
+    let args = ["diff-index", "--cached", "--name-only", "-z", BRANCH];
+    let out = git.run(GitOp::Bootstrap, &paths.data, &args)?;
+    Ok(u32::try_from(out.iter().filter(|&&b| b == 0).count()).unwrap_or(u32::MAX))
+}
+
+/// Registers the data worktree at the path where it is.
+fn repair(git: &Git, paths: &Paths) -> Result<(), StoreError> {
+    let args: [&OsStr; 3] = [
+        "worktree".as_ref(),
+        "repair".as_ref(),
+        paths.data.as_os_str(),
+    ];
+    git.run(GitOp::Bootstrap, &paths.main, &args).map(drop)
 }
 
 fn text(out: &[u8]) -> String {
     String::from_utf8_lossy(out.trim_ascii_end()).into_owned()
 }
 
-fn os_path(b: &[u8]) -> PathBuf {
+pub(crate) fn os_path(b: &[u8]) -> PathBuf {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
@@ -1036,6 +1042,133 @@ mod tests {
         assert!(b.reports.is_empty());
         assert_eq!(p2.data, real(&moved).join(DATA_DIR));
         assert_eq!(sh(&s, &p2.data, &["status", "--porcelain"]), "A  keep\n");
+        let list = sh(&s, &moved, &["worktree", "list", "--porcelain"]);
+        assert!(!list.contains("prunable"), "{list}");
+        assert_eq!(boot(&s, &moved, None).expect("again").1.how, How::Present);
+    }
+
+    /// `worktree list` without the HEAD lines.
+    fn listed(s: &Scratch, repo: &Path) -> Vec<String> {
+        let out = sh(s, repo, &["worktree", "list", "--porcelain"]);
+        out.lines()
+            .filter(|l| !l.starts_with("HEAD "))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The `.git` file of a folder put back is the one git wrote, and git agrees with it.
+    #[test]
+    fn folder_put_back_is_the_worktree_git_made() {
+        for relative in ["false", "true"] {
+            let s = Scratch::new();
+            let repo = s.repo("r");
+            sh(
+                &s,
+                &repo,
+                &["config", "worktree.useRelativePaths", relative],
+            );
+            let (p, _) = boot(&s, &repo, Some("u")).expect("boot");
+            let admin = p.data_admin.clone().expect("admin");
+            let files = [p.data.join(".git"), admin.join("gitdir")];
+            let before = files.clone().map(|f| fs::read(f).expect("read"));
+            let list = listed(&s, &repo);
+            stage_pending(&s, &p);
+            fs::remove_dir_all(&p.data).expect("rm -rf");
+            // Left by a cut; never read.
+            fs::create_dir_all(new_dir(&p).join(DATA_DIR).join("u")).expect("left");
+            fs::write(new_dir(&p).join(DATA_DIR).join("u/x.txt"), "left").expect("left");
+            let (p2, _) = boot(&s, &repo, None).expect("reboot");
+            let text = |b: &[Vec<u8>; 2]| b.clone().map(|b| String::from_utf8(b).expect("utf8"));
+            let after = files.clone().map(|f| fs::read(f).expect("read"));
+            assert_eq!(text(&after), text(&before), "relative: {relative}");
+            assert_eq!(listed(&s, &repo), list);
+            let data = p2.data.to_string_lossy();
+            // With relative paths git 2.54 reports a mismatch on every run, also for its own file.
+            let out = s.git(&repo, &["worktree", "repair", &data]);
+            assert!(out.status.success());
+            assert!(relative == "true" || out.stderr.is_empty(), "{out:?}");
+            let repaired = files.map(|f| fs::read(f).expect("read"));
+            assert_eq!(text(&repaired), text(&before), "relative: {relative}");
+            assert_eq!(p2.data_admin, Some(admin));
+            assert_pending_back(&s, &p2);
+            assert!(!new_dir(&p2).exists());
+        }
+    }
+
+    /// Whatever takes the name of the data folder during the repair stays as it is.
+    #[test]
+    fn folder_that_appears_during_the_repair_is_left_alone() {
+        for with in ["empty", "file in it", "file"] {
+            let s = Scratch::new();
+            let repo = s.repo("r");
+            let (mut p, _) = boot(&s, &repo, Some("u")).expect("boot");
+            stage_pending(&s, &p);
+            fs::remove_dir_all(&p.data).expect("rm -rf");
+            let g = git(&s);
+            let prep = prepare(&g, &p, None).expect("prepare");
+            if with == "file" {
+                fs::write(&p.data, "mine").expect("file");
+            } else {
+                fs::create_dir(&p.data).expect("dir");
+                if with == "file in it" {
+                    fs::write(p.data.join("mine"), "x").expect("file");
+                }
+            }
+            let before = fs::symlink_metadata(&p.data).expect("meta");
+            assert_eq!(
+                complete(&g, &mut p, prep, None, None).unwrap_err(),
+                StoreError::PathOccupied {
+                    path: p.data.clone(),
+                    worktree: false,
+                },
+                "{with}"
+            );
+            let now = fs::symlink_metadata(&p.data).expect("meta");
+            assert_eq!(now.modified().ok(), before.modified().ok(), "{with}");
+            if with == "file" {
+                assert_eq!(fs::read_to_string(&p.data).expect("kept"), "mine");
+                fs::remove_file(&p.data).expect("rm");
+            } else {
+                let n = fs::read_dir(&p.data).expect("dir").count();
+                assert_eq!(n, usize::from(with == "file in it"), "{with}");
+                fs::remove_dir_all(&p.data).expect("rm");
+            }
+            let (p2, _) = boot(&s, &repo, None).expect("next open");
+            assert_pending_back(&s, &p2);
+        }
+    }
+
+    /// A locked worktree whose folder is gone stays closed with git's reason, its index as it was.
+    #[test]
+    fn locked_worktree_without_its_folder_stays_closed() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let (p, _) = boot(&s, &repo, Some("u")).expect("boot");
+        stage_pending(&s, &p);
+        let data = p.data.to_string_lossy().into_owned();
+        sh(&s, &repo, &["worktree", "lock", &data]);
+        let away = s.root.join("away");
+        fs::rename(&p.data, &away).expect("mv");
+        let e = boot(&s, &repo, None).unwrap_err().to_string();
+        assert!(e.contains("locked"), "{e}");
+        assert!(!p.data.exists());
+        sh(&s, &repo, &["worktree", "unlock", &data]);
+        let (p2, _) = boot(&s, &repo, None).expect("unlocked");
+        assert_pending_back(&s, &p2);
+    }
+
+    #[test]
+    fn moved_repo_without_its_folder_is_repaired() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let (p, _) = boot(&s, &repo, Some("u")).expect("boot");
+        stage_pending(&s, &p);
+        fs::remove_dir_all(&p.data).expect("rm -rf");
+        let moved = s.root.join("moved");
+        fs::rename(&repo, &moved).expect("mv");
+        let (p2, _) = boot(&s, &moved, None).expect("reboot");
+        assert_eq!(p2.data, real(&moved).join(DATA_DIR));
+        assert_pending_back(&s, &p2);
         let list = sh(&s, &moved, &["worktree", "list", "--porcelain"]);
         assert!(!list.contains("prunable"), "{list}");
         assert_eq!(boot(&s, &moved, None).expect("again").1.how, How::Present);
