@@ -1,5 +1,5 @@
 // Fails the build when the entry or a lazy group grows more than SLACK over its recorded size (gzip level 9),
-// or when the entry gets a new static module or preload path. The numbers and lists stand in size-limits.mjs.
+// when the entry gets a new static module or preload path, or when a module gets a new import(). The numbers and lists stand in size-limits.mjs.
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -113,6 +113,7 @@ export function groups(manifest, entry, loose, sizes) {
   const out = new Map();
   /** @type {Map<string, Set<string>>} */
   const skips = new Map();
+  const grouped = new Set();
   for (const key of dynamic) {
     const src = srcOf(key);
     const onRoute = Object.values(ROUTES).some((srcs) => srcs.includes(src));
@@ -132,10 +133,12 @@ export function groups(manifest, entry, loose, sizes) {
       if (chunk.assets?.some((f) => f.endsWith(".js"))) for (const f of loose) files.add(f);
     };
     walk(key);
+    for (const f of files) grouped.add(f);
+    // A static import can pull a dynamic target into the entry. It is no lazy part then, but its worker files are no orphans.
+    if (isEntry(key)) continue;
     out.set(src, files);
     if (skipped.size) skips.set(src, skipped);
   }
-  const grouped = new Set([...out.values()].flatMap((s) => [...s]));
   const orphans = [...Object.values(manifest).map((c) => normalize(c.file)), ...loose].filter(
     (f) => f.endsWith(".js") && !entry.has(f) && !grouped.has(f),
   );
@@ -163,7 +166,8 @@ function preloads(manifest, entry) {
 }
 
 /**
- * Vite plugin: writes the modules bundled into the entry to `.vite/entry-modules.json`, which the manifest does not hold.
+ * Vite plugin: writes what the manifest does not hold: the modules bundled into the entry to `.vite/entry-modules.json`,
+ * and each bundled module with the modules it loads with `import()` to `.vite/lazy-imports.json`.
  * @returns {import("vite").Plugin}
  */
 export function entryModules() {
@@ -174,24 +178,36 @@ export function entryModules() {
       root = `${config.root}/`;
     },
     generateBundle(_, bundle) {
+      const name = (/** @type {string} */ id) =>
+        id
+          .replace(/^\0/, "")
+          .replace(/^.*\/node_modules\//, "npm:")
+          .replace(root, "");
+      const emit = (/** @type {string} */ file, /** @type {Set<string>} */ names) =>
+        this.emitFile({
+          type: "asset",
+          fileName: `.vite/${file}`,
+          source: JSON.stringify([...names].sort()),
+        });
       const ids = new Set();
+      const lazy = new Set();
       const seen = new Set();
       const walk = (/** @type {string} */ file) => {
         const c = bundle[file];
         if (seen.has(file) || c?.type !== "chunk") return;
         seen.add(file);
-        for (const id of c.moduleIds)
-          ids.add(
-            id
-              .replace(/^\0/, "")
-              .replace(/^.*\/node_modules\//, "npm:")
-              .replace(root, ""),
-          );
+        for (const id of c.moduleIds) ids.add(name(id));
         for (const i of c.imports) walk(i);
       };
-      for (const c of Object.values(bundle)) if (c.type === "chunk" && c.isEntry) walk(c.fileName);
-      const source = JSON.stringify([...ids].sort());
-      this.emitFile({ type: "asset", fileName: ".vite/entry-modules.json", source });
+      for (const c of Object.values(bundle)) {
+        if (c.type !== "chunk") continue;
+        if (c.isEntry) walk(c.fileName);
+        for (const id of c.moduleIds)
+          for (const to of this.getModuleInfo(id)?.dynamicallyImportedIds ?? [])
+            lazy.add(`${name(id)} > ${name(to)}`);
+      }
+      emit("entry-modules.json", ids);
+      emit("lazy-imports.json", lazy);
     },
   };
 }
@@ -212,7 +228,7 @@ function minus(a, b) {
 
 /**
  * @param {string} dir
- * @param {{ SLACK: number, SIZES: Record<string, number>, ENTRY_MODULES: string[], ENTRY_PRELOADS: string[] }} limits
+ * @param {{ SLACK: number, SIZES: Record<string, number>, ENTRY_MODULES: string[], ENTRY_PRELOADS: string[], LAZY_IMPORTS: string[] }} limits
  */
 export function check(dir, limits = LIMITS) {
   const { SLACK } = limits;
@@ -222,15 +238,16 @@ export function check(dir, limits = LIMITS) {
   /** @type {string[]} */
   const errors = [];
   const vite = join(dir, ".vite");
-  const manifestPath = join(vite, "manifest.json");
-  let manifest;
-  if (existsSync(manifestPath)) manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-  else errors.push(`manifest missing: ${manifestPath}`);
-  const modulesPath = join(vite, "entry-modules.json");
+  const read = (/** @type {string} */ file, /** @type {string} */ what) => {
+    const path = join(vite, file);
+    if (existsSync(path)) return JSON.parse(readFileSync(path, "utf8"));
+    errors.push(`${what} missing: ${path}`);
+  };
+  const manifest = read("manifest.json", "manifest");
   /** @type {string[] | undefined} */
-  let modules;
-  if (existsSync(modulesPath)) modules = JSON.parse(readFileSync(modulesPath, "utf8"));
-  else errors.push(`entry module list missing: ${modulesPath}`);
+  const modules = read("entry-modules.json", "entry module list");
+  /** @type {string[] | undefined} */
+  const imports = read("lazy-imports.json", "lazy import list");
   rmSync(vite, { recursive: true, force: true });
   let entry;
   try {
@@ -238,7 +255,7 @@ export function check(dir, limits = LIMITS) {
   } catch (e) {
     errors.push(e instanceof Error ? e.message : String(e));
   }
-  if (!manifest || !modules || !entry) return { lines, errors };
+  if (!manifest || !modules || !imports || !entry) return { lines, errors };
 
   const { files, total } = measure(dir);
   const size = new Map(files.map((f) => [f.file, f.gzip]));
@@ -289,17 +306,16 @@ export function check(dir, limits = LIMITS) {
   }
   const entryTotal = sum(entry);
   compare("entry", entryTotal, entrySize);
-  const delta = signed(entryTotal - entrySize);
-  for (const [list, what, now, known] of /** @type {const} */ ([
-    ["ENTRY_MODULES", "module", modules, limits.ENTRY_MODULES],
-    ["ENTRY_PRELOADS", "preload path", preloads(manifest, entry), limits.ENTRY_PRELOADS],
+  const delta = `(entry is ${signed(entryTotal - entrySize)} B from its recorded size)`;
+  for (const [list, what, now, note] of /** @type {const} */ ([
+    ["ENTRY_MODULES", "entry has a new module", modules, ` ${delta}`],
+    ["ENTRY_PRELOADS", "entry has a new preload path", preloads(manifest, entry), ` ${delta}`],
+    ["LAZY_IMPORTS", "new import()", imports, ""],
   ])) {
-    for (const x of minus(now, known))
-      errors.push(
-        `entry has a new ${what} ${x} (entry is ${delta} B from its recorded size). To accept, add "${x}" to ${list}`,
-      );
-    for (const x of minus(known, now))
-      lines.push(`    note  ${x} left the entry: drop it from ${list}`);
+    for (const x of minus(now, limits[list]))
+      errors.push(`${what} ${x}${note}. To accept, add "${x}" to ${list}`);
+    for (const x of minus(limits[list], now))
+      lines.push(`    note  ${x} is gone: drop it from ${list}`);
   }
   lines.push(`${pad(total)}  total (no limit)`);
   return { lines, errors };

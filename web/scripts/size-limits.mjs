@@ -1,5 +1,5 @@
 // The only place for size numbers. check-size.mjs fails a part that grows more than SLACK over its size here.
-// Change a line only when the build names it, and put the reason in the PR body, not here: git log holds the history.
+// Change a line only when the build names it or its part shrank by more than SLACK, and put the reason in the PR body, not here: git log holds the history.
 
 /**
  * Bytes a part may grow before someone must look. The 46 web PRs from 2026-12-05 to 2026-12-13 moved parts they did not touch by at most 59 B.
@@ -212,4 +212,84 @@ export const ENTRY_PRELOADS = [
   "swipe.js",
   "title.js",
   "useItem.js",
+];
+
+/**
+ * Each module that calls `import()` and the module it loads. A new pair can load a large part when a page opens, and its size shows nowhere else.
+ * The build cannot tell "when the page opens" from "on demand", so a new pair always fails and someone looks once.
+ * The blank lines keep two PRs that add neighbouring pairs free of merge conflicts.
+ * @type {string[]}
+ */
+export const LAZY_IMPORTS = [
+  "src/annotate/AnnotateView.tsx > src/annotate/NoteEditor.tsx",
+
+  "src/attach/AttachmentsCard.tsx > src/attach/upload.tsx",
+
+  "src/board/BoardPage.tsx > src/board/legacy.ts",
+
+  "src/board/BoardPage.tsx > src/board/swipe.ts",
+
+  "src/board/BoardPage.tsx > src/move/MoveTo.tsx",
+
+  "src/board/drag.ts > src/move/MoveTo.tsx",
+
+  "src/board/drag.ts > src/move/dialogs.tsx",
+
+  "src/board/filters.ts > src/board/search.ts",
+
+  "src/docs/DocHead.tsx > src/item/ConfirmDialog.tsx",
+
+  "src/form/MainPanel.tsx > src/attach/upload.tsx",
+
+  "src/form/lazy.tsx > src/form/FormPage.tsx",
+
+  "src/item/Details.tsx > src/item/approvals.tsx",
+
+  "src/item/Header.tsx > src/item/confirm.tsx",
+
+  "src/item/lazy.tsx > src/item/ItemPage.tsx",
+
+  "src/item/panels.tsx > src/annotate/AnnotateView.tsx",
+
+  "src/item/panels.tsx > src/assign/AssignTab.tsx",
+
+  "src/item/panels.tsx > src/attach/AttachmentsCard.tsx",
+
+  "src/item/panels.tsx > src/docs/DocsTab.tsx",
+
+  "src/item/panels.tsx > src/item/changes.tsx",
+
+  "src/item/panels.tsx > src/item/stages.tsx",
+
+  "src/item/panels.tsx > src/reports/ReportsTab.tsx",
+
+  "src/item/panels.tsx > src/threads/ThreadsTab.tsx",
+
+  "src/needs/NeedsPage.tsx > src/item/ConfirmDialog.tsx",
+
+  "src/project/ProjectPage.tsx > src/item/ConfirmDialog.tsx",
+
+  "src/project/ProjectPage.tsx > src/project/CharterEditor.tsx",
+
+  "src/project/ProjectPage.tsx > src/project/History.tsx",
+
+  "src/project/ProjectPage.tsx > src/project/dialogs.tsx",
+
+  "src/routes.ts > src/needs/NeedsPage.tsx",
+
+  "src/routes.ts > src/project/ProjectPage.tsx",
+
+  "src/routes.ts > src/system/SystemPage.tsx",
+
+  "src/system/NumberSetting.tsx > src/item/ConfirmDialog.tsx",
+
+  "src/system/RepoState.tsx > src/item/ConfirmDialog.tsx",
+
+  "src/threads/Composer.tsx > src/attach/upload.tsx",
+
+  "src/threads/ComposerStub.tsx > src/threads/Composer.tsx",
+
+  "src/threads/Post.tsx > src/attach/upload.tsx",
+
+  "src/ui/MarkdownHtml.tsx > src/ui/diagram.ts",
 ];

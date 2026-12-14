@@ -36,6 +36,7 @@ const limits = (/** @type {Partial<typeof LIMITS>} */ over = {}) => ({
   SLACK: 1000,
   ENTRY_MODULES: ["src/test-main.ts"],
   ENTRY_PRELOADS: ["item-d.js", "item-e.css"],
+  LAZY_IMPORTS: ["src/test-main.ts > src/item/ItemPage.tsx"],
   ...over,
   SIZES: Object.fromEntries([
     ...["entry", ...Object.keys(LIMITS.SIZES)].map((k) => [k, 0]),
@@ -93,6 +94,7 @@ const base = {
   "assets/item-d.js": "item",
   "assets/item-e.css": "a{}",
   ".vite/entry-modules.json": '["src/test-main.ts"]',
+  ".vite/lazy-imports.json": '["src/test-main.ts > src/item/ItemPage.tsx"]',
 };
 /** @param {string} dir */
 const run = (dir) => spawnSync(process.execPath, [script, dir], { encoding: "utf8" });
@@ -300,7 +302,7 @@ test("a small new module on the entry fails by name, one that left only prints a
       limits({ ENTRY_MODULES: ["src/test-main.ts", "src/old.ts"] }),
     );
     expect(errors).toEqual([]);
-    expect(lines).toContain("    note  src/old.ts left the entry: drop it from ENTRY_MODULES");
+    expect(lines).toContain("    note  src/old.ts is gone: drop it from ENTRY_MODULES");
   });
 });
 
@@ -321,7 +323,33 @@ test("a new chunk behind an entry import() fails by name, also when its name is 
   ]);
 });
 
-test("entryModules writes the static modules of the entry and leaves lazy ones out", {
+test("a new import() of a known part fails naming both modules, on the entry and on a lazy page", () => {
+  const known = "src/test-main.ts > src/item/ItemPage.tsx";
+  const added = [
+    "src/board/BoardPage.tsx > src/project/ProjectPage.tsx",
+    "src/needs/NeedsPage.tsx > src/ui/diagram.ts",
+  ];
+  const files = {
+    ...base,
+    ".vite/lazy-imports.json": JSON.stringify([known, ...added]),
+    ".vite/manifest.json": manifest(),
+  };
+  expect(errorsOf(files)).toEqual(
+    added.map((x) => `new import() ${x}. To accept, add "${x}" to LAZY_IMPORTS`),
+  );
+  expect(errorsOf(files, limits({ LAZY_IMPORTS: [known, ...added] }))).toEqual([]);
+});
+
+test("a module of the entry that is also loaded with import() is no lazy part, its worker files no orphans", () => {
+  const m = JSON.parse(manifest());
+  m["index.html"].dynamicImports.push("index.html");
+  m["index.html"].isDynamicEntry = true;
+  m["index.html"].assets = ["assets/frame-f.js"];
+  const files = { ...base, "assets/frame-f.js": "frame", "assets/flow-g.js": "flow" };
+  expect(errorsOf({ ...files, ".vite/manifest.json": JSON.stringify(m) })).toEqual([]);
+});
+
+test("entryModules writes the static modules of the entry and every import() pair", {
   timeout: 60_000,
 }, async () => {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "entry-modules-")));
@@ -330,14 +358,23 @@ test("entryModules writes the static modules of the entry and leaves lazy ones o
     writeFileSync(join(root, "index.html"), '<script type="module" src="/src/main.ts"></script>');
     writeFileSync(
       join(root, "src/main.ts"),
-      'import { a } from "./a";\nimport("./lazy").then((m) => console.log(a, m.b));',
+      'import { a } from "./a";\nimport("./lazy").then((m) => console.log(a, m.b));\nimport("./other");',
     );
     writeFileSync(join(root, "src/a.ts"), "export const a = Math.random();");
-    writeFileSync(join(root, "src/lazy.ts"), "export const b = Math.random();");
+    writeFileSync(
+      join(root, "src/lazy.ts"),
+      'export const b = Math.random();\nimport("./other").then((m) => console.log(m.c));',
+    );
+    writeFileSync(join(root, "src/other.ts"), "export const c = Math.random();");
     await build({ root, configFile: false, logLevel: "silent", plugins: [entryModules()] });
     const ids = JSON.parse(readFileSync(join(root, "dist/.vite/entry-modules.json"), "utf8"));
     expect(ids).toEqual(expect.arrayContaining(["index.html", "src/a.ts", "src/main.ts"]));
     expect(ids).not.toContain("src/lazy.ts");
+    expect(JSON.parse(readFileSync(join(root, "dist/.vite/lazy-imports.json"), "utf8"))).toEqual([
+      "src/lazy.ts > src/other.ts",
+      "src/main.ts > src/lazy.ts",
+      "src/main.ts > src/other.ts",
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -358,7 +395,8 @@ test("total never fails; exit 1 prints the errors and what to do; dist/.vite rem
     expect(existsSync(join(dir, ".vite"))).toBe(false);
     expect(existsSync(join(dir, "index.html"))).toBe(true);
   });
-  withDist({ ...files, ".vite/entry-modules.json": "[]" }, (dir) => {
+  const empty = { ".vite/entry-modules.json": "[]", ".vite/lazy-imports.json": "[]" };
+  withDist({ ...files, ...empty }, (dir) => {
     const m = JSON.parse(manifest());
     m["index.html"].dynamicImports = [];
     delete m[ITEM];
@@ -448,11 +486,15 @@ test("threads read path is entry + item + threads; compose path adds the compose
   });
 });
 
-test("fails when the manifest or the entry module list is missing", () => {
+test("fails when the manifest or a module list is missing", () => {
   expect(errorsOf(base)).toEqual([expect.stringMatching(/^manifest missing: /)]);
   const { ".vite/entry-modules.json": _, ...noModules } = base;
   expect(errorsOf({ ...noModules, ".vite/manifest.json": manifest() })).toEqual([
     expect.stringMatching(/^entry module list missing: /),
+  ]);
+  const { ".vite/lazy-imports.json": __, ...noImports } = base;
+  expect(errorsOf({ ...noImports, ".vite/manifest.json": manifest() })).toEqual([
+    expect.stringMatching(/^lazy import list missing: /),
   ]);
 });
 
@@ -462,6 +504,7 @@ test("fails when index.html has no module script", () => {
     "theme-boot.js": "x",
     ".vite/manifest.json": manifest(),
     ".vite/entry-modules.json": "[]",
+    ".vite/lazy-imports.json": "[]",
   });
   expect(errors).toEqual(['index.html has no <script type="module" src>']);
 });
