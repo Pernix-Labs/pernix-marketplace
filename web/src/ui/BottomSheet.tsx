@@ -10,10 +10,11 @@ export function BottomSheet({
   children,
   footer,
   onClose,
-}: ModalProps & { full?: boolean }) {
+  opener,
+}: ModalProps & { full?: boolean; opener?: HTMLElement | null }) {
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
-  useModal(ref, onClose);
+  useModal(ref, onClose, opener);
   return (
     <div class="px-scrim px-scrim--bottom">
       <div

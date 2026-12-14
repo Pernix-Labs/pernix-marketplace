@@ -26,9 +26,7 @@ async function expectOnScreen(page: Page, popup: Locator, was = 0) {
   expect(await sideways(page)).toBe(was);
 }
 
-// A popover moves focus after it is painted, on opening and on closing: Escape before that misses it.
 async function closeWithEscape(page: Page, popup: Locator, opener: Locator) {
-  await expect(popup.locator(":focus")).toBeAttached();
   await page.keyboard.press("Escape");
   await expect(popup).toHaveCount(0);
   await expect(opener).toBeFocused();

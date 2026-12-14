@@ -8,6 +8,8 @@ import type { SelectOption } from "../ui/Select";
 export const RECOMMENDED = "Recommended for orchestration";
 export const AGENT_ONLY = "Agent only, no model/effort choice";
 export const noModels = (agent: string) => `Orca lists no models for ${agent}.`;
+export const NO_AGENTS = "No agents from Orca yet";
+export const AGENT_FIRST = "Choose an agent first";
 export const NONE_OFFERED = "None offered";
 export const noEfforts = (model: string) => `Orca lists no effort levels for ${model}.`;
 export const UNLISTED = "Orca no longer lists this. Pick another before starting.";

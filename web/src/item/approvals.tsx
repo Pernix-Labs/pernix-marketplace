@@ -94,7 +94,7 @@ export function AutoApprove({
     if (!s.delete(k)) s.add(k);
     put(ordered(s));
   };
-  // Menu re-runs its focus effect when onClose changes, so it gets one stable function.
+  // Keeps the first render's view: a change by someone else while this is open is not sent back.
   const close = useRef(() => onClose(changed(view, cur.current))).current;
   closer.current = mobile ? () => onClose(null) : close;
   const docs = kindsOf(view).map((k) => ({
@@ -202,7 +202,6 @@ export function AutoMerge({
   const [pick, setPick] = useState(keyOf(own));
   const cur = useRef<string | null>(null);
   const changed = (k: string | null) => (k === null || k === keyOf(own) ? undefined : MERGE[k]);
-  // Menu re-runs its focus effect when onClose changes, so it gets one stable function.
   const close = useRef(() => onClose(changed(cur.current))).current;
   closer.current = () => onClose();
   const rows = mergeRows(view);
