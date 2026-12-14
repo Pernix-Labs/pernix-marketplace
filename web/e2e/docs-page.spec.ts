@@ -91,6 +91,19 @@ test("the doc indicators are pip links beside the Docs tab, not inside it", asyn
     const box = await req.boundingBox();
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    const hits = await Promise.all(
+      [docsTab, ...(await tabs(page).locator(".px-tabs__pip").all())].map((l) => l.boundingBox()),
+    );
+    const apart = (a: (typeof hits)[number], b: (typeof hits)[number]) =>
+      !a ||
+      !b ||
+      a.x + a.width <= b.x ||
+      b.x + b.width <= a.x ||
+      a.y + a.height <= b.y ||
+      b.y + b.height <= a.y;
+    for (let i = 0; i < hits.length; i++)
+      for (let j = i + 1; j < hits.length; j++)
+        expect(apart(hits[i], hits[j]), `touch boxes ${i} and ${j} overlap`).toBe(true);
   }
   await req.click();
   await expect(page).toHaveURL(`${BASE}?doc=requirements`);

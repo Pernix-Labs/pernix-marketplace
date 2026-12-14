@@ -48,7 +48,7 @@
   align-items: center;
   gap: 2px;
 }
-/* The hit area is 24 px on a pointer and 44 px on touch; the drawn pip stays 18 px. Touch margins pull the 44 px areas together. */
+/* The hit area is 24 px on a pointer and 44 px on touch; the drawn pip stays 18 px. */
 .px-tabs__pip {
   display: inline-flex;
   align-items: center;
@@ -65,5 +65,4 @@
 .px-tabs--touch .px-tabs__pip {
   min-width: 44px;
   min-height: 44px;
-  margin: 0 -10px;
 }
