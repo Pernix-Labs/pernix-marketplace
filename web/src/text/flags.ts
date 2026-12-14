@@ -141,6 +141,8 @@ export function flagReasonText(r: FlagReason, ctx: Ctx = {}): string {
       return "GitHub sign-in fails, so CI results are not read.";
     case "ci-stalled":
       return "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.";
+    case "agent-unreachable":
+      return "Messages from Pernix have not reached the agent for a while. Check the agent's terminal.";
     case "dag-cap": {
       const c = escalated(ctx).map((d) => d.coord);
       if (c.length === 0) return "A DAG task hit its rework cap.";

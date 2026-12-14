@@ -36,6 +36,7 @@ const reasons = variants<FlagReason>()(
   "spike-review",
   "ci-auth",
   "ci-stalled",
+  "agent-unreachable",
 );
 true satisfies Covers<FlagReason, typeof reasons>;
 
