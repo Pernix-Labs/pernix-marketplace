@@ -128,7 +128,8 @@ describe("Assignee", () => {
     const html = renderToString(<Assignee assignee={agent("claude")} full />);
     expect(html).toContain("px-assignee--full");
     expect(html).toContain("px-avatar--md");
-    expect(html).toContain('<span class="px-assignee__detail">term_8ca9cf</span>');
+    expect(html).toContain('<span class="px-assignee__detail">');
+    expect(html).toContain('class="px-link px-link--mono"');
   });
   test("full density with a term renderer: the handle is a terminal link with a copy button", () => {
     const html = renderToString(
