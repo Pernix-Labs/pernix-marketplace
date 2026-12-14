@@ -885,6 +885,10 @@ describe("every flag reason: its sentence, its action, and Override only for a l
       text: "GitHub sign-in fails, so CI results are not read.",
       action: "Open System",
     },
+    "agent-unreachable": {
+      kind: "attention",
+      text: "Messages from Pernix have not reached the agent for a while. Pernix keeps trying. Check the agent's terminal.",
+    },
     "ci-stalled": {
       kind: "attention",
       text: "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.",

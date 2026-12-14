@@ -1219,9 +1219,8 @@ fn mailbox_flap_back_keeps_rering() {
     );
 }
 
-/// R3-2: two sends of a cycle time out, the second to a moved mailbox, so the cycle's ring
-/// budget is spent. A doc approval after them still rings within the 60 s spacing; before
-/// the fix the cycle stayed silent until a drain.
+/// R3-2: two sends of a cycle time out, the second to a moved mailbox. A doc approval after
+/// them still rings within the 60 s spacing.
 #[test]
 fn event_after_timeouts_rings() {
     let timeout = || Outcome::Failed(pernix_orca::bell::Code::Timeout);
@@ -1235,7 +1234,7 @@ fn event_after_timeouts_rings() {
         ring(&mut c, s + MIN, timeout()),
         Some(("run:run_c1".into(), 1))
     );
-    assert_eq!(c.bell_due(), None);
+    assert_eq!(c.bell_due(), Some(Millis(s + 2 * MIN)));
     env.set(s + 2 * MIN);
     human_title(&mut c, it, "approved");
     assert_eq!(c.bell_due(), Some(Millis(s + 2 * MIN)));
@@ -1309,5 +1308,153 @@ fn timeouts_with_events_ring_once_per_minute() {
             out: timeout(),
         };
         c.fold_bell(d, Millis(t));
+    }
+}
+
+/// Failed and timed-out sends use up neither of the two sends: tried again after 1, 2, 4, 8,
+/// then every 16 min, also after a restart, until one is accepted. Then the usual one re-ring.
+#[test]
+fn failed_sends_retried_until_accepted() {
+    use pernix_orca::bell::Code;
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "merged");
+    let mut t = T0 + 5_000 + SETTLE;
+    for (i, wait) in [1, 2, 4, 8, 16, 16, 16].into_iter().enumerate() {
+        let code = if i % 2 == 0 {
+            Code::Timeout
+        } else {
+            Code::Exit
+        };
+        let got = ring(&mut c, t, Outcome::Failed(code));
+        assert_eq!(got, Some((A.into(), 1)), "send {i}");
+        if i == 3 {
+            drop(c);
+            c = env.core();
+            // A second load reads what the first one rewrote.
+            drop(c);
+            c = env.core();
+            orca(&mut c, true, vec![row_a()], vec![]);
+        }
+        assert_eq!(c.bell_due(), Some(Millis(t + wait * MIN)), "send {i}");
+        assert!(job(&mut c, t + wait * MIN - 1).is_none());
+        t += wait * MIN;
+    }
+    assert!(ring(&mut c, t, Outcome::Accepted).is_some());
+    assert_eq!(c.bell_due(), Some(Millis(t + 30 * MIN)));
+    // The re-ring fails too: tried again, and the accepted one is the last.
+    t += 30 * MIN;
+    assert!(ring(&mut c, t, Outcome::Failed(Code::Timeout)).is_some());
+    assert!(ring(&mut c, t + MIN, Outcome::Accepted).is_some());
+    assert_eq!(c.bell_due(), None);
+    assert!(job(&mut c, t + 600 * MIN).is_none());
+}
+
+/// An accepted send to the old mailbox does not hold back retries to the new one.
+#[test]
+fn failed_send_to_moved_mailbox_retried() {
+    let timeout = || Outcome::Failed(pernix_orca::bell::Code::Timeout);
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    assert!(ring(&mut c, s, Outcome::Accepted).is_some());
+    orca(&mut c, true, vec![row_a()], vec![coordinator("run_c1")]);
+    assert!(ring(&mut c, s + MIN, timeout()).is_some());
+    assert_eq!(
+        ring(&mut c, s + 2 * MIN, Outcome::Accepted),
+        Some(("run:run_c1".into(), 1))
+    );
+    assert!(job(&mut c, s + 300 * MIN).is_none());
+}
+
+/// R3.5: a moved mailbox is rung after the 60 s spacing, not after the grown wait.
+#[test]
+fn moved_mailbox_does_not_wait_for_backoff() {
+    let timeout = || Outcome::Failed(pernix_orca::bell::Code::Timeout);
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    for m in [0, 1, 3, 7, 15] {
+        assert!(ring(&mut c, s + m * MIN, timeout()).is_some());
+    }
+    assert_eq!(c.bell_due(), Some(Millis(s + 31 * MIN)));
+    orca(&mut c, true, vec![row_a()], vec![coordinator("run_c1")]);
+    assert_eq!(
+        ring(&mut c, s + 16 * MIN, Outcome::Accepted),
+        Some(("run:run_c1".into(), 1))
+    );
+}
+
+/// The `attention` flag on the item page.
+fn attention(c: &mut Core, it: ItemId) -> Option<Value> {
+    let mut out = Vec::new();
+    c.item(it, &Actor::Human, Channel::Ui, &mut render(), &mut out)
+        .unwrap();
+    let v: Value = serde_json::from_slice(&out).unwrap();
+    let flags = v["flags"].as_array().unwrap();
+    flags.iter().find(|f| f["kind"] == "attention").cloned()
+}
+
+/// Goal "shows on the board": the item of an agent no send reaches for 15 min is flagged; an
+/// accepted send, a drain and a stream each clear it.
+#[test]
+fn unreachable_agent_flags_its_item() {
+    let timeout = || Outcome::Failed(pernix_orca::bell::Code::Timeout);
+    for clear in ["accepted", "drain", "stream"] {
+        let env = Env::new();
+        let mut c = env.core();
+        let mut row = row_a();
+        // Output after the start: no `no-heartbeat` flag in the way.
+        row.last_output_at = Some(T0 + 1);
+        let p = published(true, vec![row], vec![], vec![]);
+        c.sync_matrix(&p);
+        c.watch_orca(&p.snap, &p.terms);
+        let it = create_as(&mut c, "it", Status::Planned);
+        let start = CommandKind::Start(StartArgs {
+            assignee: StartAssignee::Agent(AssignmentStart {
+                dispatch: parse_dispatch_id("ctx_000000000001").unwrap(),
+                task: parse_task_id("task_000000000001").unwrap(),
+                worktree: "/tmp/wt".into(),
+                actor: agent_actor(A),
+            }),
+            capacity_override: None,
+        });
+        command(&mut c, it, "st", start, &Actor::Human);
+        c.observe_orca(&p);
+        let w = subscribe(&mut c, it);
+        env.set(T0 + 5_000);
+        human_title(&mut c, it, "owed");
+        let s = T0 + 5_000 + SETTLE;
+        for m in [0, 1, 3, 7] {
+            env.set(s + m * MIN);
+            assert!(ring(&mut c, s + m * MIN, timeout()).is_some());
+        }
+        env.set(s + 15 * MIN - 1);
+        assert_eq!(attention(&mut c, it), None);
+        env.set(s + 15 * MIN);
+        let f = attention(&mut c, it).expect("flagged");
+        assert_eq!(f["reason"], "agent-unreachable");
+        assert_eq!(f["raisedAt"], s + 15 * MIN);
+        assert!(!c.watch().state().keys[&w].bell.told);
+        // The next failure writes the one log line (an agent without an item has only that).
+        assert!(ring(&mut c, s + 15 * MIN, timeout()).is_some());
+        assert!(c.watch().state().keys[&w].bell.told);
+        match clear {
+            "accepted" => {
+                env.set(s + 31 * MIN);
+                assert!(ring(&mut c, s + 31 * MIN, Outcome::Accepted).is_some());
+            }
+            "drain" => {
+                let d = arm(&mut c, &[], true);
+                ack(&mut c, d.sid, &idents(&d.replay), true);
+                assert_eq!(since(&c, w), None);
+            }
+            _ => drop(arm(&mut c, &[], false)),
+        }
+        env.set(s + 40 * MIN);
+        assert_eq!(attention(&mut c, it), None, "{clear}");
+        assert!(!c.watch().state().keys[&w].bell.told);
     }
 }

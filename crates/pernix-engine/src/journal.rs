@@ -34,6 +34,9 @@ pub enum Delivered {
     Reopened(Vec<(IdemKey, u16)>),
 }
 
+/// Cap of `Bell.fails`: the wait before a retry stops growing there.
+pub const RETRIES: u8 = 5;
+
 /// Orca's answer to a doorbell, as journaled (`rang.out`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Out {
@@ -80,11 +83,18 @@ pub struct Bell {
     pub to: Option<Mailbox>,
     /// Last send (any outcome).
     pub sent_at: Option<Millis>,
-    /// First accepted, held or unknown send of the cycle.
+    /// First accepted or held send of the cycle.
     pub first_at: Option<Millis>,
-    /// Sends to `to` this cycle (<= 2); 0 after an Orca change moved the mailbox.
+    /// Sends to `to` this cycle that Orca answered (<= 2); 0 after an Orca change moved the
+    /// mailbox. A failed or timed-out send is not one: it is tried again.
     pub sends: u8,
-    /// Every mailbox rung this cycle: sends to it and whether it answered not-found (R3.3,
+    /// Failed or timed-out sends in a row, at most `RETRIES`: sets the wait before the next.
+    pub fails: u8,
+    /// First send of the failing run; `None` once one is accepted or held, or the agent arms.
+    pub failing: Option<Millis>,
+    /// In memory: the daemon log has the "not reached" line of this failing run.
+    pub told: bool,
+    /// Every mailbox that answered this cycle: sends to it and whether it was not-found (R3.3,
     /// R4.3 under a flapping mailbox, R1-F2). At most `watch::MAILBOXES` entries.
     pub tried: Vec<(Mailbox, u8, bool)>,
     pub out: Option<Out>,
@@ -103,7 +113,8 @@ pub struct Bell {
 
 impl PartialEq for Bell {
     fn eq(&self, o: &Bell) -> bool {
-        // `sends` too may differ after a rewrite (an earlier send rewrites as one to `to`).
+        // `sends` too may differ after a rewrite (an earlier send rewrites as one to `to`), and
+        // `fails` and `failing` after an Orca change or an arm.
         self.since == o.since
             && self.to == o.to
             && self.sent_at == o.sent_at
@@ -472,6 +483,17 @@ impl State {
             Op::Rang { to, at, out, .. } => {
                 key.last_ring = key.last_ring.max(Some(*at));
                 let b = &mut key.bell;
+                b.sent_at = Some(*at);
+                b.out = Some(*out);
+                if *out == Out::Unknown {
+                    // It may never have arrived: it uses up no send.
+                    b.sends = b.tried.iter().find(|t| t.0 == **to).map_or(0, |t| t.1);
+                    b.to = Some((*to).clone());
+                    b.fails = (b.fails + 1).min(RETRIES);
+                    b.failing = b.failing.or(Some(*at));
+                    return;
+                }
+                b.fails = 0;
                 let i = match b.tried.iter().position(|t| t.0 == **to) {
                     Some(i) => i,
                     None => {
@@ -484,9 +506,8 @@ impl State {
                 t.2 |= *out == Out::NotFound;
                 b.sends = t.1;
                 b.to = Some((*to).clone());
-                b.sent_at = Some(*at);
-                b.out = Some(*out);
                 if *out != Out::NotFound {
+                    (b.failing, b.told) = (None, false);
                     b.rerung |= b.first_at.is_some();
                     b.first_at = b.first_at.or(Some(*at));
                 }
@@ -607,8 +628,8 @@ impl State {
                 encode(buf, &Op::Quiet { w, at: k.last_ring });
             }
             // An open cycle: `bell`, then per mailbox rung its sends (`to` last): earlier sends
-            // as unknown at `first_at`, the last with its answer, so `first_at`, `rerung`, the
-            // per-mailbox counts and the not-found marks survive.
+            // as accepted at `first_at`, the last with its answer, so `first_at`, `rerung`, the
+            // per-mailbox counts and the not-found marks survive. Then the failing run.
             let b = &k.bell;
             if let Some(at) = b.since {
                 encode(buf, &Op::Bell { w, at });
@@ -621,7 +642,7 @@ impl State {
                             let (t, out) = if last_nf {
                                 (at, Out::NotFound)
                             } else {
-                                (early, Out::Unknown)
+                                (early, Out::Accepted)
                             };
                             encode(
                                 buf,
@@ -634,9 +655,10 @@ impl State {
                             );
                         }
                     }
-                    let n = b.tried.iter().find(|t| t.0 == *to).map_or(1, |t| t.1);
-                    for _ in 1..n {
-                        let out = Out::Unknown;
+                    let n = b.tried.iter().find(|t| t.0 == *to).map_or(0, |t| t.1);
+                    let failed = out == Out::Unknown;
+                    for _ in 0..if failed { n } else { n.saturating_sub(1) } {
+                        let out = Out::Accepted;
                         encode(
                             buf,
                             &Op::Rang {
@@ -647,15 +669,11 @@ impl State {
                             },
                         );
                     }
-                    encode(
-                        buf,
-                        &Op::Rang {
-                            w,
-                            to,
-                            at: sent,
-                            out,
-                        },
-                    );
+                    for i in 1..=if failed { b.fails.max(1) } else { 1 } {
+                        let first = b.failing.filter(|_| failed && i < b.fails);
+                        let at = first.unwrap_or(sent);
+                        encode(buf, &Op::Rang { w, to, at, out });
+                    }
                 }
             }
             for (&item, d) in &k.delivered {

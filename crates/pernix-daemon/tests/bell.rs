@@ -517,11 +517,11 @@ async fn drain_completes_cycle() {
     settle(&d, 2).await;
 }
 
-/// R1-F4: a ring whose fold panics counts as a rung-unknown send: after the lane's backoff
-/// nothing goes out before the 30 min re-ring, and the re-ring goes out once.
+/// R1-F4: a ring whose fold panics counts as a failed send: not repeated after the lane's
+/// backoff, tried again after the 60 s spacing, then once more at the re-ring time.
 #[tokio::test(flavor = "current_thread")]
-async fn fold_panic_waits_for_rering() {
-    let (d, s) = started("bell-fold-panic", &[W], |_| {});
+async fn fold_panic_is_tried_again() {
+    let (d, s) = started("bell-fold-panic", &[W], |d| ok_rules(d));
     register(&d, W).await;
     let core = d.running.as_ref().expect("up").core().expect("core");
     core.lock()
@@ -529,16 +529,17 @@ async fn fold_panic_waits_for_rering() {
         .seam_panic_next_fold_bell();
     create(&human(&d, &s), "f1", "task", "Fold panics").await;
     settle(&d, 1).await;
-    // Past the 1 s backoff, then a minute later: still the one send.
+    // Past the 1 s backoff: still the one send.
     tokio::time::sleep(Duration::from_millis(2_500)).await;
     assert_eq!(sends(&d).len(), 1, "re-sent after the backoff");
     poke(&d, &s, MIN).await;
-    poke(&d, &s, 10 * MIN).await;
-    assert_eq!(sends(&d).len(), 1, "re-sent before the re-ring time");
-    poke(&d, &s, 20 * MIN).await;
     until_sends(&d, 2).await;
+    poke(&d, &s, 10 * MIN).await;
+    assert_eq!(sends(&d).len(), 2, "re-sent before the re-ring time");
+    poke(&d, &s, 20 * MIN).await;
+    until_sends(&d, 3).await;
     poke(&d, &s, 31 * MIN).await;
-    assert_eq!(sends(&d).len(), 2, "rang after the re-ring");
+    assert_eq!(sends(&d).len(), 3, "rang after the re-ring");
 }
 
 /// R6.2: a send (accepted) marks nothing delivered: the next drain prints every event.

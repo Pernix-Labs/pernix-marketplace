@@ -60,6 +60,8 @@ pub enum FlagReason {
     CiAuth,
     /// `attention` while `gh` keeps not answering the token read for that login. `CiAuth` wins.
     CiStalled,
+    /// `attention` while no doorbell to the item's agent is accepted.
+    AgentUnreachable,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

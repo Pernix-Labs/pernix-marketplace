@@ -8,7 +8,7 @@ Spec: [2026-11-27-watch-doorbell](../specs/2026-11-27-watch-doorbell/requirement
 
 | Component | Where | Role |
 |---|---|---|
-| Doorbell cycle | `crates/pernix-engine/src/watch.rs` | Per non-human key with no live stream: `Bell` (cycle start, event count, owed identities cap 64, `blind`, last mailbox, send times, outcome). Owe hooks in `dispatch`, `notice` and the stream drop sites. Pure `due`, `eligible`, `mailbox`. `bell_wake` (`tokio::sync::Notify`) fires when a due time moves earlier. |
+| Doorbell cycle | `crates/pernix-engine/src/watch.rs` | Per non-human key with no live stream: `Bell` (cycle start, event count, owed identities cap 64, `blind`, last mailbox, send times, outcome, failing run). Owe hooks in `dispatch`, `notice` and the stream drop sites. Pure `due`, `eligible`, `mailbox`. `bell_wake` (`tokio::sync::Notify`) fires when a due time moves earlier. |
 | Journal ops | `crates/pernix-engine/src/journal.rs` | `bell` (cycle start), `rang` (mailbox, time, outcome), `quiet` (cycle end), `note` (durable attention notice) in `<data>/watch.jsonl`. Old `mail`, `pend`, `mack` ops parse, fold to nothing and drop at the next rewrite. |
 | `Core` glue | `crates/pernix-engine/src/core.rs` | `bell_due`, `bell_job`, `fold_bell`, `bell_wake`, `bell_recover`. |
 | Bell lane | `crates/pernix-api/src/bell.rs` | Spawned in `serve`. Sleeps until `bell_due` or `bell_wake`, takes one `BellJob`, runs it on the `pernix-bell` std thread off the core lock, folds the `Outcome`. One child at a time. Panic: one log line, backoff 1 s doubling to 60 s, reset after a completed ring. Only caller of `bell_job` and `pernix_orca::bell::ring`. |
@@ -39,8 +39,10 @@ sequenceDiagram
 
 1. **Owe.** An event for a key with no live stream (UI, CLI, merge, CI and System events alike), or a dead-worker attention notice, starts a cycle. Self events, events before the key started, and human keys never ring. A stream that closes or stalls with unacked lines owes them and wakes the lane.
 2. **Mailbox.** From the last Orca snapshot: the key's current terminal handle, then a run it coordinates (`run:<id>`), else a worker on that terminal (`term_<h>`, skipped when any worker field is in `SETTLED`), else a plain agent terminal (`term_<h>`). Never `dispatch:<id>`. No row, Orca down, a settled worker or a repo at `/` means no send; the next Orca change re-evaluates.
-3. **Send.** First ring 2 s after the cycle starts. At most one send per key per 60 s and two per mailbox per cycle (first plus one re-ring at 30 min). `NotFound` is never resent to the same mailbox. A mailbox change resets the count.
-4. **End.** An ack that delivers every owed identity ends the cycle (`quiet`). A completed drain ends it even when the owed set is incomplete (`blind`, after overflow or a daemon restart). Events after the drain marker start a new cycle.
+3. **Send.** First ring 2 s after the cycle starts. At most one send per key per 60 s and two accepted or held sends per mailbox per cycle (first plus one re-ring at 30 min). `NotFound` is never resent to the same mailbox. A mailbox change resets the count.
+4. **Retry.** A failed or timed-out send (`Failed`, journaled `unknown`) uses up neither of the two. A kill at 15 s does not say whether the message arrived, and a second message for the same events is harmless. It is tried again 1, 2, 4, 8, then every 16 min after the last failure, until Orca accepts one or the agent drains. The wait survives a restart. A new event or a moved mailbox brings it back to the 60 s spacing.
+5. **Unreachable.** When no send was accepted for 15 min since the first failure, `Core::flags` adds `attention` `agent-unreachable` to each item whose open assignment is that agent's, at read time like `no-heartbeat`. An accepted or held send, a drain or a new stream clears it. The next failed send writes one log line, `doorbell w<n>: no send accepted for 15 min`.
+6. **End.** An ack that delivers every owed identity ends the cycle (`quiet`). A completed drain ends it even when the owed set is incomplete (`blind`, after overflow or a daemon restart). Events after the drain marker start a new cycle.
 
 Doorbell text, counts only:
 
@@ -63,4 +65,4 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 
 ## Limits
 
-See closeout section 4 (L1-L11) and manual cases MT-BELL-1..7. The main ones: Orca does not check `--from`, so a release that enforces it stops every doorbell (events stay safe). A key that ignores both sends hears nothing more until its mailbox changes or it drains. After a daemon restart an open cycle is `blind`, so one extra ring is possible. A settled worker string missing from `SETTLED` counts as active and is logged.
+See closeout section 4 (L1-L11) and manual cases MT-BELL-1..7. The main ones: Orca does not check `--from`, so a release that enforces it stops every doorbell (events stay safe). A key that ignores two accepted sends hears nothing more until its mailbox changes or it drains. An unreachable agent with no open assignment, such as the foreman, has no item to carry the flag: only the log line shows it. `agent-unreachable` is kept in memory: after a restart the 15 min count from the failures still in the journal. After a daemon restart an open cycle is `blind`, so one extra ring is possible. A settled worker string missing from `SETTLED` counts as active and is logged.

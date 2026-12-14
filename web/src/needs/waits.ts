@@ -42,6 +42,7 @@ export function group(r: FlagReason): Group | null {
     case "spike-review":
     case "ci-auth":
     case "ci-stalled":
+    case "agent-unreachable":
       return null;
     default:
       r satisfies never;

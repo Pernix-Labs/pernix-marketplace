@@ -149,21 +149,21 @@ export const ROUTE_BUDGET = 53248;
  */
 export const ROUTE_CAPS = {
   "/board": 44320,
-  "/items/:id": 70843,
+  "/items/:id": 70892,
   "/items/new": 71171,
   "/items/:id/edit": 71171,
-  "/items/:id/threads": 76759,
-  "/items/:id/threads+compose": 81579,
-  "/items/:id+stage": 75788,
-  "/items/:id/docs": 74438,
-  "/items/:id/reports": 73748,
-  "/items/:id/attachments/:at": 81042,
-  "/items/:id/attachments/:at+note": 86091,
+  "/items/:id/threads": 76806,
+  "/items/:id/threads+compose": 81630,
+  "/items/:id+stage": 75830,
+  "/items/:id/docs": 74478,
+  "/items/:id/reports": 73793,
+  "/items/:id/attachments/:at": 81087,
+  "/items/:id/attachments/:at+note": 86137,
   "/needs-you": 50226,
   "/projects": 60135,
   "/projects/:key": 60135,
   "/system": 59743,
-  "/items/:id/assignments": 74580,
+  "/items/:id/assignments": 74627,
   "/settings": 59743,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
@@ -202,6 +202,7 @@ export const ROUTE_CAPS = {
 // fix/override-button-reasons rework 3 (limits read from the item's own holds and tasks, the refusal as Start's tooltip, a sentence for a Spike report outside In Progress; no new import; entry stays 43986; caps at measured size): /items/:id 70637 -> 70739, /items/:id/threads 76550 -> 76652, /items/:id/threads+compose 81371 -> 81477, /items/:id+stage 75576 -> 75681, /items/:id/docs 74229 -> 74330, /items/:id/reports 73542 -> 73645, /items/:id/attachments/:at 80833 -> 80933, /items/:id/attachments/:at+note 85884 -> 85985, /items/:id/assignments 74374 -> 74478, src/item/ItemPage.tsx 23550 -> 23629.
 // it_dd45ee26dc merge of origin/main 77f60b65 (#159, #160; no new import; growth likely from hash and compression changes, not confirmed; caps at measured size on the merged tree, from main's caps; foreman approved msg_a178f0000657): src/item/ItemPage.tsx 23661 -> 23686, src/move/MoveTo.tsx 6683 -> 6684, src/threads/Composer.tsx 8205 -> 8206, src/docs/DocsTab.tsx 9582 -> 9583, src/reports/ReportsTab.tsx 8513 -> 8522, src/annotate/AnnotateView.tsx 16949 -> 16951, src/item/stages.tsx 4945 -> 4949, src/item/approvals.tsx 3394 -> 3395, src/board/legacy.ts 391 -> 392, src/item/changes.tsx 3843 -> 3844, src/project/CharterEditor.tsx 7601 -> 7603, src/system/SystemPage.tsx 15737 -> 15754, /board 44330 -> 44320, /items/:id 70771 -> 70808, /items/:id/threads 76688 -> 76727, /items/:id/threads+compose 81509 -> 81552, /items/:id+stage 75713 -> 75757, /items/:id/docs 74371 -> 74408, /items/:id/reports 73679 -> 73718, /items/:id/attachments/:at 80974 -> 81014, /items/:id/attachments/:at+note 86025 -> 86068, /system 59728 -> 59743, /settings 59728 -> 59743, /items/:id/assignments 74512 -> 74551, entry 44000 -> 43989.
 // it_cf3070abd2 (flag text of `ci-stalled` in text/flags.ts; no new import; caps at measured size, foreman ruling msg_1b4ba82a8a17): src/item/ItemPage.tsx 23686 -> 23727, src/move/dialogs.tsx 4026 -> 4028, /items/:id 70808 -> 70843, /items/:id/threads 76727 -> 76759, /items/:id/threads+compose 81552 -> 81579, /items/:id+stage 75757 -> 75788, /items/:id/docs 74408 -> 74438, /items/:id/reports 73718 -> 73748, /items/:id/attachments/:at 81014 -> 81042, /items/:id/attachments/:at+note 86068 -> 86091, /items/:id/assignments 74551 -> 74580.
+// it_fe39ededca (flag text of `agent-unreachable` in text/flags.ts; no new import; caps at measured size, foreman ruling msg_c6e6314f8058): src/item/ItemPage.tsx 23727 -> 23784, /items/:id 70843 -> 70892, /items/:id/threads 76759 -> 76806, /items/:id/threads+compose 81579 -> 81630, /items/:id+stage 75788 -> 75830, /items/:id/docs 74438 -> 74478, /items/:id/reports 73748 -> 73793, /items/:id/attachments/:at 81042 -> 81087, /items/:id/attachments/:at+note 86091 -> 86137, /items/:id/assignments 74580 -> 74627.
 export const CAPS = {
   // fix-qa-card (Task QA row without Undeclared, sr-only Radio legend, one-line Approvals triggers; no new imports; the rest is chunk-hash churn; foreman approved exact measured raises): src/form/FormPage.tsx 26864 -> 26884, src/item/ItemPage.tsx 22525 -> 22678, src/move/dialogs.tsx 4014 -> 4015, src/threads/ThreadsTab.tsx 12164 -> 12166, src/threads/Composer.tsx 7962 -> 7969, src/reports/ReportsTab.tsx 8308 -> 8310, src/item/stages.tsx 4937 -> 4939, src/item/approvals.tsx 3303 -> 3314, src/item/confirm.tsx 5009 -> 5018, src/project/dialogs.tsx 3512 -> 3525, src/system/SystemPage.tsx 11284 -> 11293.
   // e2e round 8 R8-1 (QaPhase "skipped" and its "Skipped" phase text in text/review.ts, chunk-hash churn; no new imports): form/FormPage.tsx 26855 -> 26864, docs/DocsTab.tsx 9319 -> 9330, reports/ReportsTab.tsx 8300 -> 8308, annotate/AnnotateView.tsx 16770 -> 16776, annotate/NoteEditor.tsx 7638 -> 7644, item/changes.tsx 3637 -> 3645, needs/NeedsPage.tsx 6306 -> 6307, project/ProjectPage.tsx 15552 -> 15558, project/CharterEditor.tsx 7331 -> 7334, assign/AssignTab.tsx 13433 -> 13441; routes /items/:id/threads 73185 -> 73186, /items/:id+stage 72338 -> 72339, /items/:id/docs 70992 -> 71004, /items/:id/reports 70269 -> 70278, /items/:id/attachments/:at 77685 -> 77690, /items/:id/attachments/:at+note 82747 -> 82757, /items/new 68579 -> 68598, /items/:id/edit 68579 -> 68598, /needs-you 48030 -> 48041, /project 57276 -> 57292, /system 53004 -> 53011, /items/:id/assignments 70950 -> 70961.
@@ -226,7 +227,7 @@ export const CAPS = {
   // docs/specs/2026-12-06-p110-web-ui P1 review rework (chunk-hash churn from the entry board.css line, no new imports): item/ItemPage.tsx 20437 -> 20438, attach/AttachmentsCard.tsx 3454 -> 3456, needs/NeedsPage.tsx 6300 -> 6301.
   // PR 95 (R4-7 texts and F1 `head-required` text, chunk-hash churn; merged with main #96 and #98): form/FormPage.tsx 24731 -> 24736, item/ItemPage.tsx 20475 -> 20476, move/MoveTo.tsx 6640 -> 6648, move/dialogs.tsx 4003 -> 4013, project/ProjectPage.tsx 14023 -> 14025.
   "src/form/FormPage.tsx": 27339,
-  "src/item/ItemPage.tsx": 23727,
+  "src/item/ItemPage.tsx": 23784,
   "src/move/MoveTo.tsx": 6684,
   "src/move/dialogs.tsx": 4028,
   "src/threads/ThreadsTab.tsx": 12349,
