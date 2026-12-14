@@ -71,6 +71,12 @@ fn joined(reports: &[StoreError]) -> bool {
 /// full disk at that step. Calls on Pernix's own temp indexes do not match.
 #[cfg(unix)]
 fn open_failing(s: &Scratch, path: &Path, glob: &str, now: i64) -> StoreError {
+    open_failing_after(s, path, glob, ":", now)
+}
+
+/// The same, and the shell runs `first` in place of the first matching call.
+#[cfg(unix)]
+fn open_failing_after(s: &Scratch, path: &Path, glob: &str, first: &str, now: i64) -> StoreError {
     use std::os::unix::fs::PermissionsExt;
     let dir = s.root.join("failing-git");
     let _ = fs::remove_dir_all(&dir);
@@ -79,10 +85,11 @@ fn open_failing(s: &Scratch, path: &Path, glob: &str, now: i64) -> StoreError {
     let script = format!(
         r#"#!/bin/sh
 d='{}'
+git='{}/git'
 [ "$*" = --exec-path ] && {{ echo "$d"; exit 0; }}
-[ -z "$GIT_INDEX_FILE" ] && case " $* " in {glob}) : > "$d/dead" ;; esac
+[ -z "$GIT_INDEX_FILE" ] && case " $* " in {glob}) [ -e "$d/dead" ] || {{ {first}; }}; : > "$d/dead" ;; esac
 [ -e "$d/dead" ] && {{ echo "No space left on device" >&2; exit 128; }}
-exec '{}/git' "$@"
+exec "$git" "$@"
 "#,
         dir.display(),
         real.trim_end()
@@ -988,184 +995,88 @@ fn object(w: &World, path: &str) -> PathBuf {
     object
 }
 
-fn blobs_lost(reports: &[StoreError]) -> bool {
-    let lost = |r: &StoreError| matches!(r, StoreError::BlobsLost { .. });
-    reports.iter().any(lost)
-}
-
-/// DATA-10: the object of an uncommitted write is there and cannot be read for one open. The repo
-/// stays closed, and the write is on the board once the object can be read.
-#[cfg(unix)]
-#[test]
-fn unreadable_object_is_not_lost() {
-    use std::os::unix::fs::PermissionsExt;
-    let mut bad = Vec::new();
-    for (gone, dir) in [(false, false), (false, true), (true, false), (true, true)] {
-        let name = format!("folder gone: {gone}, object directory: {dir}");
-        let mut w = World::new();
-        let mut at = object(&w, &format!("{}/item.md", rel(4)));
-        if dir {
-            at.pop();
-        }
-        if gone {
-            fs::remove_dir_all(&w.data).unwrap();
-        }
-        let mode = fs::metadata(&at).unwrap().permissions();
-        fs::set_permissions(&at, fs::Permissions::from_mode(0o000)).unwrap();
-        let first = open(&w.s, &w.main, 50).map(|(_, reports)| reports);
-        fs::set_permissions(&at, mode).unwrap();
-        let (mut a, reports) = open(&w.s, &w.main, 60).unwrap();
-        let kept = a.load(rules::id(4)).is_ok();
-        drop(a);
-        if first.is_ok() || blobs_lost(&reports) || !kept {
-            bad.push(format!("{name}: {first:?}, then {reports:?}, kept: {kept}"));
-            continue;
-        }
-        w.assert_kept(&name, &[1, 2, 3, 4]);
-    }
-    assert!(bad.is_empty(), "{bad:#?}");
-}
-
-/// DATA-10: an empty object file, as a power loss can leave it, is not a lost one.
-#[test]
-fn empty_object_is_not_lost() {
-    let mut bad = Vec::new();
+/// Git cannot give back the object of an uncommitted write: the repo stays closed and the index is
+/// the same byte for byte. Once the object is back, every item is on the board.
+fn closed_until_the_object_is_back(fault: &str, spoil: fn(&Path)) {
     for gone in [false, true] {
-        let name = format!("folder gone: {gone}");
+        let name = format!("{fault}, folder gone: {gone}");
         let mut w = World::new();
         let at = object(&w, &format!("{}/item.md", rel(4)));
         if gone {
             fs::remove_dir_all(&w.data).unwrap();
         }
-        let bytes = fs::read(&at).unwrap();
-        fs::write(&at, b"").unwrap();
-        let first = open(&w.s, &w.main, 50).map(|(_, reports)| reports);
+        let (bytes, index) = (fs::read(&at).unwrap(), fs::read(&w.index).unwrap());
+        spoil(&at);
+        for now in [50, 60] {
+            let e = open(&w.s, &w.main, now).map(|(_, r)| r).expect_err(&name);
+            assert!(matches!(e, StoreError::Git { .. }), "{name}: {e:?}");
+            assert_eq!(fs::read(&w.index).unwrap(), index, "{name}: index");
+            assert_eq!(w.data.exists(), !gone, "{name}");
+        }
+        let _ = fs::remove_file(&at);
         fs::write(&at, bytes).unwrap();
-        let (mut a, reports) = open(&w.s, &w.main, 60).unwrap();
-        let kept = a.load(rules::id(4)).is_ok();
-        drop(a);
-        if first.is_ok() || blobs_lost(&reports) || !kept {
-            bad.push(format!("{name}: {first:?}, then {reports:?}, kept: {kept}"));
-            continue;
-        }
-        w.assert_kept(&name, &[1, 2, 3, 4]);
+        let reports = w.assert_kept(&name, &[1, 2, 3, 4]);
+        let repaired = |r: &StoreError| matches!(r, StoreError::WorktreeRepaired { .. });
+        assert!(reports.iter().all(repaired), "{name}: {reports:?}");
     }
-    assert!(bad.is_empty(), "{bad:#?}");
 }
 
-/// DATA-11: a new item whose `item.md` is lost leaves the board whole. Its other files go to
-/// quarantine with a report, no commit has them, and the item can be created again.
 #[test]
-fn new_item_without_its_item_md_is_quarantined_whole() {
-    let mut cases = vec![("data", ""), ("item folder", ""), ("item.md", "")];
-    if cfg!(unix) {
-        cases.push(("data", "*' worktree repair '*"));
-        cases.push(("data", "*' status '*"));
-    }
-    let mut bad = Vec::new();
-    for (gone, cut) in cases {
-        let name = format!("{gone} gone, cut at {cut:?}");
-        let mut w = World::new();
-        let dir = w.data.join(rel(4));
-        let rest = ["state.json", "actors.jsonl"].map(|f| fs::read(dir.join(f)).unwrap());
-        fs::remove_file(object(&w, &format!("{}/item.md", rel(4)))).unwrap();
-        match gone {
-            "data" => fs::remove_dir_all(&w.data).unwrap(),
-            "item folder" => fs::remove_dir_all(&dir).unwrap(),
-            _ => fs::remove_file(dir.join("item.md")).unwrap(),
-        }
-        #[cfg(unix)]
-        if !cut.is_empty() {
-            open_failing(&w.s, &w.main, cut, 50);
-        }
-        let (mut a, reports) = open(&w.s, &w.main, 60).unwrap();
-        a.commit(Millis(70)).unwrap();
-        a.sync(Millis(80)).unwrap();
-        let tree = w.git(&w.bare, &["ls-tree", "-r", "--name-only", "pernix"]);
-        let edit = |r: &StoreError| matches!(r, StoreError::ForeignEdit { item, .. } if *item == Some(rules::id(4)));
-        if tree.contains(&rel(4)) || !reports.iter().any(edit) {
-            bad.push(format!("{name}: {reports:?}\n{tree}"));
-            continue;
-        }
-        // A cut after the entries left the index does not repeat this report.
-        assert!(blobs_lost(&reports) || cut.contains("status"), "{name}");
-        let blobs: Vec<_> = fs::read_dir(w.data.join("alice/quarantine"))
-            .unwrap()
-            .map(|e| fs::read(e.unwrap().path()).unwrap())
-            .collect();
-        assert!(rest.iter().all(|r| blobs.contains(r)), "{name}");
-        assert!(
-            !dir.exists(),
-            "{name}: the board lists an empty item folder"
-        );
-        a.create(&item(4), Millis(90)).unwrap();
-        drop(a);
-        w.assert_kept(&name, &[1, 2, 3, 4]);
-    }
-    assert!(bad.is_empty(), "{bad:#?}");
+fn missing_object_keeps_the_repo_closed() {
+    closed_until_the_object_is_back("missing", |at| fs::remove_file(at).unwrap());
 }
 
-/// The scan removes only the empty folders of a quarantined file, and none above the item's.
 #[test]
-fn folder_with_another_file_stays() {
-    let w = World::new();
-    let exclude = w.main.join(".git/info/exclude");
-    let text = fs::read_to_string(&exclude).unwrap();
-    fs::write(&exclude, format!("{text}\n*.keep\n")).unwrap();
-    let [kept, empty] = [rel(5), format!("bob/items/{}", rules::id(6))].map(|r| w.data.join(r));
-    for dir in [&kept, &empty] {
-        fs::create_dir_all(dir.join("threads")).unwrap();
-        fs::write(dir.join("threads/x.jsonl"), "{}\n").unwrap();
-    }
-    fs::write(kept.join("mine.keep"), "mine").unwrap(); // git ignores it, so the scan does too
-    let (_, reports) = open(&w.s, &w.main, 50).unwrap();
-    assert_eq!(fs::read(kept.join("mine.keep")).unwrap(), b"mine");
-    assert!(!kept.join("threads").exists(), "{reports:?}");
-    assert!(!empty.exists(), "{reports:?}");
-    assert!(w.data.join("bob/items").exists(), "{reports:?}");
+fn empty_object_keeps_the_repo_closed() {
+    closed_until_the_object_is_back("empty", |at| fs::write(at, b"").unwrap());
 }
 
-/// DATA-8: the blob of an uncommitted write is really gone. The repo opens, the report names the
-/// file, and the rest stays. With the file still on disk nothing is lost.
+#[cfg(unix)]
 #[test]
-fn lost_blob_never_keeps_the_repo_closed() {
-    for (gone, n) in [(true, 1), (true, 4), (false, 1), (false, 4)] {
-        let name = format!("folder gone: {gone}, item {n}");
+fn unreadable_object_keeps_the_repo_closed() {
+    use std::os::unix::fs::PermissionsExt;
+    closed_until_the_object_is_back("unreadable", |at| {
+        fs::set_permissions(at, fs::Permissions::from_mode(0o000)).unwrap();
+    });
+}
+
+/// DATA-13: git hits a write limit and leaves a half written file. The next open gives the whole
+/// file back, in each place that checks files out: the folder repair, the scan and the join.
+#[cfg(unix)]
+#[test]
+fn half_written_file_is_whole_after_the_next_open() {
+    let limited = r#"(trap '' XFSZ; ulimit -f 8; "$git" "$@")"#;
+    for place in ["repair", "scan", "join"] {
         let (mut w, mut a) = World::running();
-        let mut it = a.load(rules::id(1)).unwrap();
-        it.title = "from a".into();
-        a.save(&it, Millis(9_000)).unwrap();
+        let n = if place == "join" { 3 } else { 4 };
+        let repo = if n == 3 { &mut w.b } else { &mut a };
+        let mut it = repo.load(rules::id(n)).unwrap();
+        post(&mut it, &"long post ".repeat(2_000), 9_000);
+        repo.save(&it, Millis(9_000)).unwrap();
+        let threads = repo.item_dir(it.id).unwrap().join("threads");
+        let log = fs::read_dir(threads).unwrap().next().unwrap().unwrap();
+        let whole = fs::read(log.path()).unwrap();
+        let log = Path::new(&rel(n)).join("threads").join(log.file_name());
         drop(a);
-        let md = format!("{}/item.md", rel(n));
-        fs::remove_file(object(&w, &md)).unwrap();
-        if gone {
-            fs::remove_dir_all(&w.data).unwrap();
+        let mut at = w.data.clone();
+        match place {
+            "repair" => {
+                fs::remove_dir_all(&w.data).unwrap();
+                at = w.main.join(".~pxdata").join(w.data.file_name().unwrap());
+            }
+            "scan" => fs::remove_dir_all(w.data.join(rel(4))).unwrap(),
+            _ => {
+                w.b.sync(Millis(9_001)).unwrap();
+                w.move_to_merge();
+            }
         }
-        let (mut a, reports) = open(&w.s, &w.main, 10_000).unwrap();
-        let lost: Vec<_> = reports
-            .iter()
-            .filter_map(|r| match r {
-                StoreError::BlobsLost { paths } => Some(paths.to_vec()),
-                _ => None,
-            })
-            .collect();
-        if !gone {
-            assert!(lost.is_empty(), "{name}: {reports:?}");
-            drop(a);
-            w.assert_kept(&name, &[1, 2, 3, 4]);
-            assert_eq!(&*w.b.load(rules::id(1)).unwrap().title, "from a", "{name}");
-            continue;
-        }
-        assert_eq!(lost, [[PathBuf::from(&md)]], "{name}");
-        a.commit(Millis(10_001)).unwrap();
-        a.sync(Millis(10_002)).unwrap();
-        assert!(a.load(rules::id(2)).is_ok(), "{name}");
-        if n == 4 {
-            assert_eq!(&*a.load(rules::id(1)).unwrap().title, "from a", "{name}");
-        } else {
-            assert!(a.load(rules::id(4)).is_ok(), "{name}");
-            assert_eq!(a.load(rules::id(1)).unwrap().title, item(1).title, "{name}");
-        }
+        let glob = "*' checkout-index '*";
+        open_failing_after(&w.s, &w.main, glob, limited, 10_000);
+        let half = fs::read(at.join(&log)).unwrap().len();
+        assert!(half > 0 && half < whole.len(), "{place}: {half}");
+        let reports = w.assert_kept(place, &[1, 2, 3, 4]);
+        assert_eq!(fs::read(w.data.join(&log)).unwrap(), whole, "{place}");
+        assert_eq!(w.b.load(it.id).unwrap().threads.len(), 1, "{reports:?}");
     }
 }
 

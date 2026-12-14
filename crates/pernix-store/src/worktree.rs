@@ -4,13 +4,11 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
 
 use crate::crash::{self, CrashPoint};
 use crate::error::{Corruption, GitOp, StoreError};
 use crate::git::Git;
-use crate::layout::{ATTRIBUTES_FILE, ITEM_MD, SCHEMA_FILE, TMP_PREFIX, validate_login};
-use crate::merge::item_dir;
+use crate::layout::{ATTRIBUTES_FILE, SCHEMA_FILE, TMP_PREFIX, validate_login};
 
 pub(crate) const DATA_DIR: &str = ".pernix";
 pub(crate) const BRANCH: &str = "refs/heads/pernix";
@@ -19,7 +17,6 @@ pub(crate) const SCHEMA: u32 = 1;
 const SCHEMA_TOML: &str = "schema = 1\n";
 const ATTRIBUTES: &str = "* -text -filter -ident -working-tree-encoding\n*.jsonl merge=union\n";
 const EXCLUDE_LINE: &[u8] = b".pernix/";
-const LOCAL: Duration = Duration::from_secs(30);
 
 /// Where one repo lives on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -251,12 +248,7 @@ pub(crate) fn complete(
         stale.and_then(|w| admin_for(&paths.common, &w.path))
     }
     .filter(|a| a.join("index").is_file());
-    let blobs_lost =
-        |lost: Box<[PathBuf]>| (!lost.is_empty()).then_some(StoreError::BlobsLost { paths: lost });
     if exists {
-        if let Some(admin) = &admin {
-            reports.extend(blobs_lost(drop_lost(git, paths, &admin.join("index"))?));
-        }
         let _ = fs::remove_dir_all(new_dir(paths)); // left by a cut repair; harmless if it stays
         if live.is_none() {
             // Ours by admin dir but registered at another path: the repo moved (R6.4).
@@ -267,9 +259,7 @@ pub(crate) fn complete(
         // No `.pernix/` exclude line: this clone never had a data worktree, so nothing was lost.
         let had = has_exclude(&read_exclude(&paths.common)?);
         let restored = if let Some(admin) = &admin {
-            let (restored, lost) = revive(git, paths, admin, crash)?;
-            reports.extend(blobs_lost(lost));
-            restored
+            revive(git, paths, admin, crash)?
         } else {
             let mut args: Vec<&OsStr> =
                 vec!["worktree".as_ref(), "add".as_ref(), "--quiet".as_ref()];
@@ -531,106 +521,21 @@ fn norm(p: &Path) -> PathBuf {
     out
 }
 
-/// Takes the writes not committed yet whose blob git no longer has out of `index`, so that one
-/// lost blob never keeps the repo closed; returns their paths. A file still in the data folder
-/// gives its blob back first. A blob that is there and cannot be read is not lost. When a new item
-/// loses its `item.md`, its other files leave the index too and stay on disk for the scan.
-fn drop_lost(git: &Git, paths: &Paths, index: &Path) -> Result<Box<[PathBuf]>, StoreError> {
-    let run = |dir: &Path, args: &[&str], input: &[u8]| {
-        git.exec(GitOp::Bootstrap, dir, args, Some(input), Some(index), LOCAL)
-    };
-    let args = ["diff-index", "--cached", "-z", "--no-renames", BRANCH];
-    let out = run(&paths.main, &args, b"")?;
-    let mut fields = out.split(|&b| b == 0);
-    // Path, blob in the index, and the `--index-info` record of the branch version.
-    let mut pending: Vec<(&[u8], &[u8], Vec<u8>)> = Vec::new();
-    while let (Some(meta), Some(path)) = (fields.next(), fields.next()) {
-        // `:<old mode> <new mode> <old oid> <new oid> <status>`
-        let parts: Vec<&[u8]> = meta.split(|&b| b == b' ').collect();
-        let [mode, _, oid, new, _] = parts[..] else {
-            continue;
-        };
-        if new.iter().any(|&b| b != b'0') {
-            let mode = mode.strip_prefix(b":").unwrap_or(mode);
-            pending.push((path, new, [mode, b" ", oid, b"\t", path, b"\0"].concat()));
-        }
-    }
-    let drop_found = |pending: &mut Vec<(&[u8], &[u8], Vec<u8>)>| {
-        if pending.is_empty() {
-            return Ok(());
-        }
-        let oids: Vec<u8> = pending.iter().flat_map(|p| [p.1, b"\n"].concat()).collect();
-        let out = run(&paths.main, &["cat-file", "--batch-check"], &oids)?;
-        let mut lines = out.split(|&b| b == b'\n');
-        pending.retain(|_| lines.next().is_some_and(|l| l.ends_with(b" missing")));
-        Ok(())
-    };
-    let all = pending.clone();
-    drop_found(&mut pending)?;
-    let on_disk: Vec<u8> = pending
-        .iter()
-        .filter(|p| !p.0.contains(&b'\n') && paths.data.join(os_path(p.0)).is_file())
-        .flat_map(|p| [p.0, b"\n"].concat())
-        .collect();
-    if !on_disk.is_empty() {
-        let args = ["hash-object", "-w", "--no-filters", "--stdin-paths"];
-        run(&paths.data, &args, &on_disk)?;
-        drop_found(&mut pending)?;
-    }
-    // git says "missing" also for an object file that it cannot open or that is empty.
-    pending.retain(|p| {
-        let oid = String::from_utf8_lossy(p.1);
-        let (dir, file) = oid.split_at(2);
-        let object = paths.common.join("objects").join(dir).join(file);
-        matches!(object.try_exists(), Ok(false))
-    });
-    if !pending.is_empty() {
-        let headless: Vec<&[u8]> = pending
-            .iter()
-            .filter(|p| p.2.starts_with(b"000000 "))
-            .filter_map(|p| Some((p.0, item_dir(p.0)?.0)))
-            .filter(|(p, dir)| p[dir.len() + 1..] == *ITEM_MD.as_bytes())
-            .map(|(_, dir)| dir)
-            .collect();
-        let mut rest = all;
-        rest.retain(|p| {
-            item_dir(p.0).is_some_and(|(d, _)| headless.contains(&d))
-                && pending.iter().all(|l| l.0 != p.0)
-        });
-        // Their only copy may be in git. `revive` also calls this before the folder is there.
-        let off_disk: Vec<u8> = rest
-            .iter()
-            .filter(|p| paths.data.join(os_path(p.0)).symlink_metadata().is_err())
-            .flat_map(|p| [p.0, b"\0"].concat())
-            .collect();
-        if !off_disk.is_empty() && admin_of(&paths.common, &paths.data).is_some() {
-            run(&paths.data, &["checkout-index", "-z", "--stdin"], &off_disk)?;
-        }
-        let info: Vec<u8> = pending
-            .iter()
-            .chain(&rest)
-            .flat_map(|p| p.2.clone())
-            .collect();
-        run(&paths.main, &["update-index", "-z", "--index-info"], &info)?;
-    }
-    Ok(pending.iter().map(|p| os_path(p.0)).collect())
-}
-
 /// Where `revive` builds the data folder. Nothing reads it, and only Pernix uses the name.
 fn new_dir(paths: &Paths) -> PathBuf {
     paths.main.join(format!("{TMP_PREFIX}data"))
 }
 
 /// Puts a deleted data folder back from the index that its admin dir still has, writes not
-/// committed yet included (D16); returns how many files differ from the branch, and the paths whose
-/// blob is lost. The folder gets its name last, so a cut leaves it missing and the index as it was,
-/// and the next open starts again. Lost paths leave the index only once the folder is there.
+/// committed yet included (D16); returns how many files differ from the branch. The folder gets
+/// its name last, so a cut or an object that git cannot give back leaves it missing and the index
+/// as it was, and the next open starts again.
 fn revive(
     git: &Git,
     paths: &Paths,
     admin: &Path,
     crash: Option<CrashPoint>,
-) -> Result<(u32, Box<[PathBuf]>), StoreError> {
+) -> Result<u32, StoreError> {
     let tmp = new_dir(paths);
     match fs::remove_dir_all(&tmp) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(&tmp, &e)),
@@ -644,18 +549,6 @@ fn revive(
         f.push(p);
         f
     };
-    let index = admin.join("index");
-    // Beside the index, where git finds the shared part of a split index.
-    let copy = admin.join("revive.index");
-    for f in [&copy, &admin.join("revive.index.lock")] {
-        match fs::remove_file(f) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(f, &e)),
-            _ => {}
-        }
-    }
-    fs::copy(&index, &copy).map_err(|e| io(&copy, &e))?;
-    let mut lost = drop_lost(git, paths, &copy)?;
-    let from = (!lost.is_empty()).then_some(copy.as_path());
     // Not through the `.git` file: git may then register the worktree at this path.
     let args = [
         flag("--git-dir=", admin),
@@ -663,8 +556,7 @@ fn revive(
         "checkout-index".into(),
         "-a".into(),
     ];
-    git.exec(GitOp::Bootstrap, &new, &args, None, from, LOCAL)?;
-    let _ = fs::remove_file(&copy); // the next repair removes it too
+    git.run(GitOp::Bootstrap, &new, &args)?;
     // An index that lacks the marker is behind; the join needs a folder that opens.
     let marker = new.join(SCHEMA_FILE);
     if !marker.exists() {
@@ -698,13 +590,9 @@ fn revive(
     crash::hit(crash, CrashPoint::AfterFolderRename);
     let _ = fs::remove_dir(&tmp); // empty; the next open tries again
     repair(git, paths)?;
-    if !lost.is_empty() {
-        lost = drop_lost(git, paths, &index)?;
-    }
     let args = ["diff-index", "--cached", "--name-only", "-z", BRANCH];
     let out = git.run(GitOp::Bootstrap, &paths.data, &args)?;
-    let n = out.iter().filter(|&&b| b == 0).count();
-    Ok((u32::try_from(n).unwrap_or(u32::MAX), lost))
+    Ok(u32::try_from(out.iter().filter(|&&b| b == 0).count()).unwrap_or(u32::MAX))
 }
 
 /// Registers the data worktree at the path where it is.
