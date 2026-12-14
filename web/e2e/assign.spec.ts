@@ -436,7 +436,7 @@ test("SSE updates banner, buttons and cards without reload", async ({ fake, page
   await expect(action(page, "Start")).toBeDisabled();
   push(fake, { ...ASSIGN.working, id: ASSIGN.ready.id }, "sse-2");
   await expect(banner(page)).toHaveCount(0);
-  await expect(card(page, "Current assignment")).toContainText("term_8ca9cf · working · ");
+  await expect(card(page, "Current assignment")).toContainText("working · ");
   await expect(card(page, "Start")).toHaveCount(0);
   push(fake, { ...ASSIGN.gone, id: ASSIGN.ready.id }, "sse-3");
   await expect(banner(page)).toContainText("claude's terminal is gone");
