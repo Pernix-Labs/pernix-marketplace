@@ -10,6 +10,7 @@ import { age, useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
 import { CountBadge } from "../ui/CountBadge";
 import { EmptyState } from "../ui/EmptyState";
 import { FlagChip } from "../ui/FlagChip";
@@ -26,7 +27,7 @@ const dialog = loader(() => import("../item/ConfirmDialog"));
 const merges = (n: number) => `${n} merge${n === 1 ? "" : "s"}`;
 
 type Note = { tone: "success" | "error"; text: string; undo?: Undo; retry?: string[] };
-type Failed = { n: number; lines: string[] };
+type Failed = { n: number; lines: { id: string; error: string }[] };
 
 function Check(p: {
   label: string;
@@ -116,7 +117,9 @@ export function NeedsPage() {
     setConfirming(false);
     const bad = out.filter((o): o is Extract<Sent, { ok: false }> => !o.ok);
     toggle(ok, false);
-    setFailed(bad.length ? { n: ids.length, lines: bad.map((o) => `${o.id}: ${o.error}`) } : null);
+    setFailed(
+      bad.length ? { n: ids.length, lines: bad.map((o) => ({ id: o.id, error: o.error })) } : null,
+    );
     if (!ok.length) return setNote(null);
     const n: Note = {
       tone: "success",
@@ -188,10 +191,16 @@ export function NeedsPage() {
     />,
   ];
   const item = (r: Row) => (
-    <Link class="px-needs__item" href={r.href}>
-      <span class="px-needs__id">{r.entry.id}</span>
-      <span class="px-needs__title">{r.entry.title}</span>
-    </Link>
+    <>
+      <Copyable text={r.entry.id}>
+        <Link class="px-needs__id px-needs__idlink" href={r.href}>
+          {r.entry.id}
+        </Link>
+      </Copyable>
+      <Link class="px-needs__item" href={r.href}>
+        <span class="px-needs__title">{r.entry.title}</span>
+      </Link>
+    </>
   );
 
   return (
@@ -251,7 +260,9 @@ export function NeedsPage() {
               <div class="px-needs__fail" role="alert">
                 <p class="px-needs__failtitle">{`${failed.lines.length} of ${merges(failed.n)} not approved`}</p>
                 {failed.lines.map((l) => (
-                  <p key={l}>{l}</p>
+                  <p key={l.id}>
+                    <Copyable text={l.id}>{l.id}</Copyable>: {l.error}
+                  </p>
                 ))}
               </div>
             )}
@@ -304,7 +315,9 @@ export function NeedsPage() {
                       return (
                         <tr key={r.entry.id}>
                           {merge && <td class="px-needs__sel">{rowCheck(r)}</td>}
-                          <td class="px-needs__id">{r.entry.id}</td>
+                          <td class="px-needs__id">
+                            <Copyable text={r.entry.id}>{r.entry.id}</Copyable>
+                          </td>
                           <td>
                             <Link class="px-needs__item" href={r.href}>
                               <span class="px-needs__title">{r.entry.title}</span>
@@ -346,7 +359,10 @@ export function NeedsPage() {
           <ul class="px-needs__picked">
             {chosen.map((r) => (
               <li key={r.entry.id}>
-                <span class="px-needs__id">{r.entry.id}</span> {r.entry.title}
+                <Copyable text={r.entry.id}>
+                  <span class="px-needs__id">{r.entry.id}</span>
+                </Copyable>{" "}
+                {r.entry.title}
               </li>
             ))}
           </ul>

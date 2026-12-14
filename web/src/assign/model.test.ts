@@ -41,11 +41,11 @@ const MIN = 60_000;
 
 describe("livenessLine", () => {
   test.each<[LivenessState, string]>([
-    ["working", "term_8ca9cf · working · 12m"],
-    ["idle", "term_8ca9cf · idle · 12m"],
-    ["blocked", "term_8ca9cf · blocked · 12m"],
-    ["gone", "term_8ca9cf · gone · 12m"],
-  ])("%s: short handle, state word, age since", (state, line) => {
+    ["working", "working · 12m"],
+    ["idle", "idle · 12m"],
+    ["blocked", "blocked · 12m"],
+    ["gone", "gone · 12m"],
+  ])("%s: state word, age since", (state, line) => {
     const a = assignment({
       liveness: { state, since: NOW - 12 * MIN, heartbeat: null, observedAgeMs: null },
     });
@@ -60,16 +60,14 @@ describe("livenessLine", () => {
         observedAgeMs: 4 * MIN,
       },
     });
-    expect(livenessLine(a, NOW)).toBe("term_8ca9cf · working · 12m · as of 4m ago");
+    expect(livenessLine(a, NOW)).toBe("working · 12m · as of 4m ago");
   });
   test("unknown or absent: CL11, no state word", () => {
     const unknown = assignment({
       liveness: { state: "unknown", since: NOW, heartbeat: null, observedAgeMs: null },
     });
-    expect(livenessLine(unknown, NOW)).toBe("term_8ca9cf · no recent status");
-    expect(livenessLine(assignment({ liveness: undefined }), NOW)).toBe(
-      "term_8ca9cf · no recent status",
-    );
+    expect(livenessLine(unknown, NOW)).toBe("no recent status");
+    expect(livenessLine(assignment({ liveness: undefined }), NOW)).toBe("no recent status");
   });
 });
 

@@ -46,7 +46,7 @@ function setup(fake: Fake) {
 }
 
 async function openMoveTo(page: Page, id: string) {
-  await card(page, id).press("m");
+  await card(page, id).locator(".px-card__link").press("m");
   const menu = page.getByRole("menu", { name: "Move to" });
   await expect(menu).toBeVisible();
   return menu;

@@ -8,10 +8,12 @@ import { ruleText } from "../text/rules";
 import { age } from "../time";
 import { Button } from "../ui/Button";
 import { toast } from "../ui/toasts";
+import { Who } from "../ui/Who";
 import { ComposerStub, settleReply } from "./ComposerStub";
 import { titleOf, turnOf } from "./model";
 import { Post } from "./Post";
 import { type Io, type Pending, queue, send, shownPending } from "./send";
+import { ThreadName } from "./ThreadName";
 import {
   newPostText,
   postsText,
@@ -114,14 +116,16 @@ export function Thread({
   return (
     <section class="px-panel px-thread" aria-label={titleOf(t)}>
       <header class="px-thread__head">
-        <h2 class="px-panel__title">{titleOf(t)}</h2>
+        <h2 class="px-panel__title">
+          <ThreadName t={t} />
+        </h2>
         <span class="px-panel__meta">
           {postsText(t.posts.length)}
           {turn && ` · ${turnText(turn)}`}
         </span>
         {resolved && (
           <span class="px-thread__resolved">
-            Resolved by {actorText(resolved.by)} · {age(resolved.at, now)}
+            Resolved by <Who a={resolved.by} text={actorText} /> · {age(resolved.at, now)}
           </span>
         )}
         {!ro && (

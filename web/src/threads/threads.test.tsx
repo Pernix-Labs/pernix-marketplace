@@ -94,9 +94,21 @@ describe("ThreadList", () => {
     expect(out).toContain("Waiting on you");
     expect(out).toContain("20m");
     expect(out.match(/Waiting on you/g)).toHaveLength(1);
-    expect(out).toContain("claude · opus-5.5 · term_8ca9cf: Beta");
+    expect(out).toContain('<span class="px-tlist__text">Beta</span>');
+    expect(out.replace(/<[^>]*>/g, "")).toContain("claude · opus-5.5 · term_8ca9cf");
+    expect(out).not.toMatch(/<a [^>]*>(?:(?!<\/a>)[\s\S])*<button/);
+    expect(out).toContain('aria-label="Copy term_8ca9cf"');
     expect(out).toContain("Resolved");
     expect(out).toContain('href="/items/it_0123456789/threads?thread=th_a"');
+  });
+
+  test("a thread without a title: the fallback name, copy button beside the link, not inside", () => {
+    const out = html(<ThreadList view={v({ threads: [thread({ posts: [] })] })} now={NOW} />);
+    expect(out).toContain(">Thread th_0000000001</span>");
+    expect(out).not.toMatch(/<a [^>]*>(?:(?!<\/a>)[\s\S])*<button/);
+    expect(out).toContain(
+      '</a><button type="button" class="px-copy" aria-label="Copy th_0000000001">',
+    );
   });
 });
 
@@ -182,7 +194,8 @@ describe("Post", () => {
     const out = P(post({ author: claude, at: NOW, needsReply: false }));
     expect(out).toContain('src="/agents/claude.png"');
     expect(out).toContain('<span class="px-post__name">opus-5.5</span>');
-    expect(out).toContain('aria-label="Focus terminal term_8ca9cf">term_8ca9cf</button> · ');
+    expect(out).toContain('aria-label="Focus terminal term_8ca9cf">term_8ca9cf</button>');
+    expect(out).toContain("</span> · ");
     expect(out).toContain("No reply needed");
     expect(out).toContain('aria-label="claude · opus-5.5, ');
   });
@@ -336,7 +349,7 @@ describe("unread (R2)", () => {
     expect(list).toContain('<span class="px-sr-only">Unread</span>');
     // DS6: the dot sits before the meta, not inside it.
     expect(list).toContain(
-      '<span class="px-tlist__unread"><span class="px-sr-only">Unread</span></span><span class="px-tlist__meta">',
+      '<span class="px-tlist__unread" aria-hidden="true"></span><span class="px-tlist__meta">',
     );
     pendingRow("ua");
     const out = html(

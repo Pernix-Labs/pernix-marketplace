@@ -4,12 +4,14 @@ import { KINDS } from "../board/Card";
 import { docState, kindsOf } from "../docs/model";
 import { docStateText } from "../docs/text";
 import { legacyQa, reviewCap, roundRow, runTone } from "../reports/model";
-import { CODE_REVIEW, headText, RUNNING, roundOfText, roundText } from "../reports/text";
+import { CODE_REVIEW, RUNNING, roundOfText, roundText } from "../reports/text";
 import { Link } from "../router";
 import { flagReasonText } from "../text/flags";
 import { actorText } from "../text/history";
 import { docLabel } from "../text/labels";
 import { phaseText, verdictText } from "../text/review";
+import { Copyable } from "../ui/Copyable";
+import { Who } from "../ui/Who";
 import { Kv, Panel } from "./kv";
 import type { PartProps } from "./panels";
 
@@ -22,7 +24,7 @@ const Chip = ({ v }: { v: Verdict | null }) =>
     <span class="px-result px-result--running">{RUNNING}</span>
   );
 
-const who = (a: ActorView | null) => (a ? actorText(a) : "None");
+const who = (a: ActorView | null) => (a ? <Who a={a} text={actorText} /> : "None");
 
 export function SpecCard({ view: v }: { view: ItemView }) {
   return (
@@ -54,23 +56,20 @@ export function ReviewCard({ view: v }: { view: ItemView }) {
       <ul class="px-stage">
         {v.review.rounds.map((round) => {
           const r = roundRow(v, round);
-          const body = (
-            <>
-              <span class="px-stage__name">{roundText(r.n)}</span>
-              <Chip v={r.report ? r.verdict : null} />
-              {r.found && <span class="px-stage__meta">{r.found}</span>}
-              <span class="px-stage__meta">{who(r.reviewer)}</span>
-            </>
-          );
           return (
             <li key={r.n}>
-              {r.report ? (
-                <Link class="px-stage__row" href={`/items/${v.id}/reports?report=${r.report}`}>
-                  {body}
-                </Link>
-              ) : (
-                <div class="px-stage__row">{body}</div>
-              )}
+              <div class="px-stage__row">
+                {r.report ? (
+                  <Link class="px-stage__name" href={`/items/${v.id}/reports?report=${r.report}`}>
+                    {roundText(r.n)}
+                  </Link>
+                ) : (
+                  <span class="px-stage__name">{roundText(r.n)}</span>
+                )}
+                <Chip v={r.report ? r.verdict : null} />
+                {r.found && <span class="px-stage__meta">{r.found}</span>}
+                <span class="px-stage__meta">{who(r.reviewer)}</span>
+              </div>
             </li>
           );
         })}
@@ -108,7 +107,8 @@ function Run({ run }: { run: RunView }) {
   const r = runTone(run);
   return (
     <>
-      {headText(run.head)} <span class={`px-result px-result--${r.toLowerCase()}`}>{r}</span>
+      Head <Copyable text={run.head}>{run.head.slice(0, 7)}</Copyable>{" "}
+      <span class={`px-result px-result--${r.toLowerCase()}`}>{r}</span>
     </>
   );
 }
@@ -121,7 +121,11 @@ export function PrCard({ view: v }: { view: ItemView }) {
   const by = req && (typeof req.by === "object" ? v.actors[req.by.agent] : req.by);
   return (
     <Panel title="Merge">
-      {by && <p>Merge requested by {actorText(by)}</p>}
+      {by && (
+        <p>
+          Merge requested by <Who a={by} text={actorText} />
+        </p>
+      )}
       {refused && (
         <p role="alert">
           {flagReasonText("merge-refused")} {refused.message}

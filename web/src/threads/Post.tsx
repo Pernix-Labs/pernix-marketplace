@@ -8,6 +8,7 @@ import { useBoard } from "../live";
 import { Link } from "../router";
 import { hhmm } from "../time";
 import { Avatar, LOGOS } from "../ui/Avatar";
+import { Copyable } from "../ui/Copyable";
 import { Icon } from "../ui/Icon";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { TermLink } from "../ui/TermLink";
@@ -108,11 +109,13 @@ export function Post({
           {p.cites.map((id) => {
             const e = board?.entries.find((x) => x.id === id);
             return (
-              <Link key={id} class="px-cite" href={`/items/${id}`}>
-                <Icon name="link" />
-                {id}
-                {e && <span class="px-post__cite">{e.title}</span>}
-              </Link>
+              <Copyable key={id} text={id}>
+                <Link class="px-cite" href={`/items/${id}`}>
+                  <Icon name="link" />
+                  {id}
+                  {e && <span class="px-post__cite">{e.title}</span>}
+                </Link>
+              </Copyable>
             );
           })}
         </p>

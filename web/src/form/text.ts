@@ -1,5 +1,5 @@
 import type { Status, Until } from "../api";
-import { statusLabel } from "../text/labels";
+import { idSeg, type Seg, statusLabel } from "../text/labels";
 import { assertNever } from "../text/never";
 import type { FieldKey } from "./state";
 
@@ -39,16 +39,16 @@ export function fieldKeyLabel(k: FieldKey): string {
 }
 
 /** D6: the edge resolves when the target is Done; the gate picks which of this item's moves waits. */
-export function gateHelper(u: Until, id: string): string {
+export function gateHelper(u: Until, id: string): Seg[] {
   switch (u) {
     case "start":
-      return `Start waits until ${id} is Done.`;
+      return ["Start waits until ", idSeg(id), " is Done."];
     case "implement":
-      return `In Progress waits until ${id} is Done.`;
+      return ["In Progress waits until ", idSeg(id), " is Done."];
     case "merge":
-      return `Merge waits until ${id} is Done.`;
+      return ["Merge waits until ", idSeg(id), " is Done."];
     default:
-      return assertNever(u, `Waits until ${id} is Done.`);
+      return [assertNever(u, `Waits until ${id} is Done.`)];
   }
 }
 export function untilLabel(u: Until): string {
@@ -131,7 +131,7 @@ export const REMOVE_DEP = "Remove dependency";
 export const NO_ITEMS = "No items to add";
 export const NOT_LOADED = "Not loaded yet";
 export const NO_MATCH = "No items match";
-export const noItem = (id: string) => `No item ${id} on this board.`;
+export const noItem = (id: string): Seg[] => ["No item ", idSeg(id), " on this board."];
 
 export const NO_PROJECT = "No project";
 export const NO_PROJECT_HELPER = "This repo has no project yet. Add it to a project in Orca.";

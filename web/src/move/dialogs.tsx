@@ -2,16 +2,18 @@ import { useId, useState } from "preact/hooks";
 import type { ItemView, Needs, PreconditionReport, Stage, Status } from "../api";
 import { STATUSES } from "../board/order";
 import { useBoard } from "../live";
-import { stageLabel, statusLabel } from "../text/labels";
-import { docsApprovedRows, preText } from "../text/pre";
-import { preFailureText } from "../text/rules";
+import { type Seg, stageLabel, statusLabel } from "../text/labels";
+import { docsApprovedRows, preSegs } from "../text/pre";
+import { preFailureSegs } from "../text/rules";
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
 import { Icon } from "../ui/Icon";
 import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
 import { Skeleton } from "../ui/Skeleton";
+import { Segs, TermLink } from "../ui/TermLink";
 import { Textarea } from "../ui/Textarea";
 import { FieldShell, helpAttrs, TextField } from "../ui/TextField";
 import type { DialogKind, MoveInput } from "./needs";
@@ -97,6 +99,11 @@ export function InputDialog({
       <Overlay
         size="md"
         title={`Abandon ${id}?`}
+        heading={
+          <>
+            Abandon <Copyable text={id}>{id}</Copyable>?
+          </>
+        }
         summary="It becomes read-only. Threads freeze and the assignment ends."
         footer={footer("danger", "Abandon item")}
         onClose={onClose}
@@ -128,7 +135,15 @@ export function InputDialog({
       <Overlay
         size="md"
         title="Override the round cap"
-        summary={n === null ? <Skeleton /> : `Lets ${id} enter ${sl} round ${n + 1}.`}
+        summary={
+          n === null ? (
+            <Skeleton />
+          ) : (
+            <>
+              Lets <Copyable text={id}>{id}</Copyable> enter {sl} round {n + 1}.
+            </>
+          )
+        }
         footer={footer("danger", "Override")}
         onClose={onClose}
       >
@@ -147,12 +162,17 @@ export function InputDialog({
   return (
     <Overlay
       title={forward ? `Move ${id} to ${st}?` : `Move ${id} back to ${st}?`}
+      heading={
+        <>
+          Move <Copyable text={id}>{id}</Copyable> {forward ? "to" : "back to"} {st}?
+        </>
+      }
       summary={needs.confirmDrop ? "This drops the current assignment." : undefined}
       footer={footer("primary", `Move to ${st}`)}
       onClose={onClose}
     >
       {(a || needs.reason || needs.quote || needs.prRef) && [
-        a && <Assignee key="a" assignee={a} full />,
+        a && <Assignee key="a" assignee={a} full term={(h) => <TermLink handle={h} />} />,
         a && (
           <p key="p" class={mobile ? "px-mv-drop" : "px-mv-drop px-mv-drop--label"}>
             {`${a.agent.agent}'s assignment ends with reason dropped. The branch and its pushed commits stay.`}
@@ -170,11 +190,11 @@ export function InputDialog({
 
 /** Every checked precondition with pass/fail; `docs-approved` splits per gate when the item is known. */
 export function failedRows(r: PreconditionReport, item?: ItemView | null) {
-  return r.checked.flatMap((p) => {
+  return r.checked.flatMap((p): { text: Seg[]; pass: boolean }[] => {
     const pass = !r.failed.includes(p);
     if (p === "docs-approved" && item?.docs)
-      return docsApprovedRows({ item }).map((x) => ({ text: x.text, pass: pass || x.pass }));
-    return [{ text: preText(p, { item }), pass }];
+      return docsApprovedRows({ item }).map((x) => ({ text: [x.text], pass: pass || x.pass }));
+    return [{ text: preSegs(p, { item }), pass }];
   });
 }
 
@@ -204,15 +224,19 @@ export function FailedDialog({
       }
       onClose={onClose}
     >
-      <p class="px-mv-needs">{preFailureText(report.primary, { item })}</p>
-      <p class="px-mv-needs">{`Moving ${id} to ${st} needs:`}</p>
+      <p class="px-mv-needs">
+        <Segs segs={preFailureSegs(report.primary, { item })} />
+      </p>
+      <p class="px-mv-needs">
+        Moving <Copyable text={id}>{id}</Copyable> to {st} needs:
+      </p>
       <ul class={`px-mv-checks${mobile ? " px-mv-checks--touch" : ""}`}>
-        {failedRows(report, item).map((x) => (
-          <li key={x.text} class={x.pass ? "px-mv-check" : "px-mv-check px-mv-check--fail"}>
+        {failedRows(report, item).map((x, i) => (
+          <li key={i} class={x.pass ? "px-mv-check" : "px-mv-check px-mv-check--fail"}>
             <Icon name={x.pass ? "check" : "close"} />
             <span>
               <span class="px-sr-only">{x.pass ? "Pass: " : "Fail: "}</span>
-              {x.text}
+              <Segs segs={x.text} />
             </span>
           </li>
         ))}

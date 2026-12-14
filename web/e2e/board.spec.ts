@@ -58,7 +58,7 @@ test("Normal: every status column with its count and cards", async ({ fake, page
     await expect(col(page, s).locator(".px-card")).toHaveCount(Math.min(n(s), 7));
   }
   const first = b.entries[0];
-  await expect(page.locator(`[data-id="${first.id}"]`)).toHaveAccessibleName(
+  await expect(page.locator(`[data-id="${first.id}"] .px-card__link`)).toHaveAccessibleName(
     new RegExp(`^${first.id}, Task, ${first.title}, .+, ${LABEL[first.status]}$`),
   );
   await expect(page.locator(".px-fb-count")).toHaveText("24 items");
@@ -350,10 +350,10 @@ test("liveness dot per state on agent cards; none for unknown (R4.1, DV11)", asy
     const dot = card.locator(".px-assignee__dot");
     if (state === "unknown") {
       await expect(dot).toHaveCount(0);
-      await expect(card).not.toHaveAccessibleName(/unknown$/);
+      await expect(card.locator(".px-card__link")).not.toHaveAccessibleName(/unknown$/);
     } else {
       await expect(dot).toHaveClass(`px-assignee__dot px-assignee__dot--${state}`);
-      await expect(card).toHaveAccessibleName(new RegExp(`, ${state}$`));
+      await expect(card.locator(".px-card__link")).toHaveAccessibleName(new RegExp(`, ${state}$`));
     }
   }
 });
@@ -385,7 +385,7 @@ test("card name states each fact once; Assignee and DocPips add no text of their
     const e = b.entries.find((x) => x.id === id);
     const name = [id, type, e?.title, who, pips, "Planned"].filter(Boolean).join(", ");
     // Exact: no avatar initial, pip letters or label appears twice or at all where it shouldn't.
-    await expect(card(id)).toHaveAccessibleName(name);
+    await expect(card(id).locator(".px-card__link")).toHaveAccessibleName(name);
     expect(await card(id).locator(".px-assignee").ariaSnapshot()).toBe(`- text: ${who}`);
     const p = card(id).locator(".px-pips");
     if (pips) expect(await p.ariaSnapshot()).toBe(`- img "${pips}"`);

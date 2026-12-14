@@ -85,7 +85,7 @@ describe("start", () => {
     f.reply = reply;
     const u = await start("I-1", file(), () => {});
     expect(u.state).toBe("failed");
-    expect(u.error).toBe(text);
+    expect(u.error?.map((x) => (typeof x === "string" ? x : x.id)).join("")).toBe(text);
   });
 
   test("image-rejected uses ruleText", async () => {
@@ -324,7 +324,7 @@ describe("UploadRow", () => {
     expect(html).not.toContain("Remove");
   });
   test("failed shows alert, Retry, Remove", () => {
-    const html = row({ id: "k", file: file(), state: "failed", error: "boom" });
+    const html = row({ id: "k", file: file(), state: "failed", error: ["boom"] });
     expect(html).toMatch(/role="alert"[^>]*>boom/);
     expect(html).toContain("Retry");
     expect(html).toContain("Remove");

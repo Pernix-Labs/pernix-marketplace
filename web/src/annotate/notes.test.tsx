@@ -76,7 +76,7 @@ test("refusal returns rule text; network and 401 return null so the editor offer
   io.command.mockResolvedValueOnce(refused("note-sent"));
   expect(await save(oneOff.id, cmd, "k")).toEqual({
     ok: false,
-    text: "That note was already sent.",
+    text: ["That note was already sent."],
   });
   io.command.mockResolvedValueOnce(refused({ "unknown-note": draft.id }));
   expect((await save(oneOff.id, cmd, "k")).ok).toBe(false);

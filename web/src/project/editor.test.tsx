@@ -20,9 +20,9 @@ function writer(replies: (Refusal | null)[]) {
 test("one key across retries of one opening", async () => {
   const v = view();
   const o = opened(v);
-  const w = writer([{ text: "Couldn't save. Try again." }, null]);
+  const w = writer([{ text: ["Couldn't save. Try again."] }, null]);
   const n = await attempt(o, "draft", async () => v, w.write, SAVE_FAILED);
-  expect(n?.error).toBe("Couldn't save. Try again.");
+  expect(n?.error).toEqual(["Couldn't save. Try again."]);
   expect(await attempt(n as Open, "draft", async () => v, w.write, SAVE_FAILED)).toBeNull();
   expect(w.sent.map((s) => s.key)).toEqual([o.key, o.key]);
   expect(w.sent[0].cmd).toEqual({ kind: "save-charter", base: c1.rev, text: "draft" });
@@ -53,7 +53,7 @@ test("a new conflict blocks Save; the next Save resolves the full current set", 
 
 test("stale keeps the draft: a new current rev or a stale-charter refusal", async () => {
   const o = opened(view());
-  const w = writer([{ text: STALE, stale: true }]);
+  const w = writer([{ text: [STALE], stale: true }]);
   const moved = view({ charter: charterView(2), conflicts: [c1] });
   const g = (await attempt(o, "draft", async () => moved, w.write, SAVE_FAILED)) as Open;
   expect(g.state).toBe("stale");
@@ -82,7 +82,7 @@ test("a failed pre-save read keeps the draft and sends nothing", async () => {
   const w = writer([]);
   const n = await attempt(o, "draft", async () => null, w.write, SAVE_FAILED);
   expect(w.sent).toEqual([]);
-  expect(n).toEqual({ ...o, error: "Couldn't save. Try again." });
+  expect(n).toEqual({ ...o, error: ["Couldn't save. Try again."] });
 });
 
 test("first charter: base null, no resolves", () => {

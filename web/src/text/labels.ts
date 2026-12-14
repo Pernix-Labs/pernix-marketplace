@@ -172,3 +172,14 @@ export function projectHref(key: string): string {
 export function repoLabel(id: string, system: SystemStatus | null): string {
   return system?.repos.find((r) => r.repo === id)?.name ?? id;
 }
+
+/** Text the code built: a string, or an id or commit the code inserted (shown text defaults to the id). */
+export type Seg = string | { id: string; shown?: string };
+
+export const idSeg = (id: string, shown?: string): Seg => ({ id, shown });
+
+export const segsText = (segs: Seg[]): string =>
+  segs.map((s) => (typeof s === "string" ? s : (s.shown ?? s.id))).join("");
+
+export const joinSegs = (lists: Seg[][], sep: string): Seg[] =>
+  lists.flatMap((l, i) => (i ? [sep, ...l] : l));

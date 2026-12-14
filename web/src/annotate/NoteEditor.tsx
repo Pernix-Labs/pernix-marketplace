@@ -4,13 +4,15 @@ import { newKey } from "../client/key";
 import { command } from "../client/routes";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
 import { useLive } from "../live";
-import { ruleText } from "../text/rules";
+import type { Seg } from "../text/labels";
+import { ruleSegs } from "../text/rules";
 import { RECONNECT } from "../threads/title";
 import { Button } from "../ui/Button";
 import { Discard, useLeaveGuard } from "../ui/guard";
+import { Segs } from "../ui/TermLink";
 import { CANCEL, RETRY, SAVE, SAVE_FAILED } from "./text";
 
-export type Saved = { ok: true; view: ItemView | null } | { ok: false; text: string | null };
+export type Saved = { ok: true; view: ItemView | null } | { ok: false; text: Seg[] | null };
 
 /** One Save: refusal -> rule text; network, 5xx or 401 -> `text: null` (Retry with the same key). */
 export async function save(item: string, cmd: CommandKind, key: string): Promise<Saved> {
@@ -21,7 +23,7 @@ export async function save(item: string, cmd: CommandKind, key: string): Promise
     const d = f.error.detail;
     return {
       ok: false,
-      text: "rule" in d ? ruleText(d.rule, {}, f.error.message) : f.error.message,
+      text: "rule" in d ? ruleSegs(d.rule, {}, f.error.message) : [f.error.message],
     };
   }
   return { ok: false, text: null };
@@ -80,7 +82,7 @@ export function NoteEditor({
     if (!("note" in target)) root.current?.querySelector("textarea")?.focus();
   }, []);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErr] = useState<Seg[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [post] = useState(sender);
   const { writable: online } = useLive();
@@ -108,7 +110,7 @@ export function NoteEditor({
       <MarkdownEditor value={text} onInput={setText} item={item} label="Note" />
       {err && (
         <p class="px-noteed__err" role="alert">
-          {err}
+          <Segs segs={err} />
         </p>
       )}
       {failed && (

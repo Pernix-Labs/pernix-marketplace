@@ -1,4 +1,5 @@
 import type { VNode } from "preact";
+import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { item, post, thread } from "../../e2e/fake/fixtures";
 import type { ItemView } from "../api";
@@ -389,10 +390,10 @@ describe("Composer", () => {
       needsReply: true,
       uploads: ups,
       title: "",
-      error: "This item is read-only.",
+      error: ["This item is read-only."],
     });
     const alert = find(button().out, (n) => pr(n).role === "alert");
-    expect(text(alert)).toBe("This item is read-only.");
+    expect(renderToString(alert as VNode).replace(/<[^>]+>/g, "")).toBe("This item is read-only.");
   });
 
   const resolvedRefusal = {
@@ -411,7 +412,7 @@ describe("Composer", () => {
     await done;
     expect(S.draftOf(K)).toMatchObject({
       body: "hi\n\nmore",
-      error: "That thread is resolved.",
+      error: ["That thread is resolved."],
     });
     expect(S.dirty(ID)).toBe(true);
     S.edit(K, { body: "" });
@@ -477,7 +478,7 @@ describe("Composer", () => {
       fail: { type: "api", status: 400, error: { kind: "bad", detail: {}, message: "nope" } },
     };
     await submit(ID, "new", io());
-    expect(S.draftOf(k)).toMatchObject({ body: "first", error: "nope" });
+    expect(S.draftOf(k)).toMatchObject({ body: "first", error: ["nope"] });
   });
 });
 
@@ -612,11 +613,14 @@ describe("new thread Title (R1)", () => {
     expect(S.draftOf(k)).toMatchObject({
       body: "b",
       title: "x",
-      titleError: "Title is not valid.",
+      titleError: ["Title is not valid."],
     });
     expect(S.draftOf(k).error).toBeUndefined();
     const f = field();
-    expect([f.label, f.error]).toEqual(["Title", "Title is not valid."]);
+    expect([f.label, renderToString(<span>{f.error}</span>).replace(/<[^>]+>/g, "")]).toEqual([
+      "Title",
+      "Title is not valid.",
+    ]);
     f.onInput({ currentTarget: { value: "y" } });
     expect(S.draftOf(k)).toMatchObject({ title: "y", titleError: undefined });
   });

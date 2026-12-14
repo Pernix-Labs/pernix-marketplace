@@ -11,7 +11,18 @@ import type {
   Status,
   TextField,
 } from "../api";
-import { docLabel, gateLabel, STAGES, stageLabel, stagesOf, statusLabel } from "./labels";
+import {
+  docLabel,
+  gateLabel,
+  idSeg,
+  joinSegs,
+  type Seg,
+  STAGES,
+  segsText,
+  stageLabel,
+  stagesOf,
+  statusLabel,
+} from "./labels";
 import { assertNever } from "./never";
 
 /** `item: null`: the item is unknown (entry-moves path); `skips` then come from the board entry. `limit`: a limit write. `cancel`: a cancel-start-request. */
@@ -279,6 +290,31 @@ function previous(ty: ItemType, to: Status, skips: readonly Stage[]): Status | n
   }
 }
 
+export function ruleSegs(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowed"): Seg[] {
+  if (typeof e === "object") {
+    if ("unknown-item" in e) return ["No item ", idSeg(e["unknown-item"]), "."];
+    if ("unknown-dependency" in e)
+      return ["No dependency on ", idSeg(e["unknown-dependency"]), "."];
+    if ("dependency-cycle" in e)
+      return [
+        "That creates a dependency cycle: ",
+        ...joinSegs(
+          e["dependency-cycle"].path.map((id) => [idSeg(id)]),
+          " → ",
+        ),
+        ".",
+      ];
+    if ("stale-head" in e) {
+      const head = e["stale-head"].head;
+      return ["The branch moved past ", idSeg(head, head.slice(0, 7)), "."];
+    }
+    if ("duplicate-dispatch" in e)
+      return ["Dispatch ", idSeg(e["duplicate-dispatch"].dispatch), " is already recorded."];
+    if ("preconditions" in e) return preFailureSegs(e.preconditions.primary, ctx);
+  }
+  return [ruleText(e, ctx, fallback)];
+}
+
 export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowed"): string {
   if (typeof e === "string") {
     switch (e) {
@@ -366,8 +402,6 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return assertNever(r, fallback);
     }
   }
-  if ("dependency-cycle" in e)
-    return `That creates a dependency cycle: ${e["dependency-cycle"].path.join(" → ")}.`;
   if ("doc-hash-mismatch" in e)
     return `${docLabel(e["doc-hash-mismatch"].doc)} changed since you read it.`;
   if ("doc-order" in e) {
@@ -399,11 +433,17 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
     return assertNever(t, "That text is not valid.");
   }
   if ("id" in e) return "That id is not valid.";
-  if ("unknown-item" in e) return `No item ${e["unknown-item"]}.`;
+  if (
+    "unknown-item" in e ||
+    "unknown-dependency" in e ||
+    "dependency-cycle" in e ||
+    "stale-head" in e ||
+    "duplicate-dispatch" in e
+  )
+    return segsText(ruleSegs(e, ctx, fallback));
   if ("unknown-thread" in e) return "That thread doesn't exist.";
   if ("unknown-note" in e) return "That note doesn't exist.";
   if ("unknown-attachment" in e) return "That file doesn't exist.";
-  if ("unknown-dependency" in e) return `No dependency on ${e["unknown-dependency"]}.`;
   if ("doc-not-approved" in e) return `${docLabel(e["doc-not-approved"].doc)} is not approved yet.`;
   if ("wrong-stage" in e) {
     const { action, status } = e["wrong-stage"];
@@ -411,7 +451,6 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   }
   if ("no-open-assignment" in e)
     return `Can't ${actionText(e["no-open-assignment"].action)} without an open assignment.`;
-  if ("stale-head" in e) return `The branch moved past ${e["stale-head"].head.slice(0, 7)}.`;
   if ("fates-mismatch" in e) {
     const { expected, got } = e["fates-mismatch"];
     return `Expected ${expected} worktree fates, got ${got}.`;
@@ -424,8 +463,6 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   }
   if ("spec-only" in e) return `Only Spec items can ${actionText(e["spec-only"].action)}.`;
   if ("task-only" in e) return `Only Task items can ${actionText(e["task-only"].action)}.`;
-  if ("duplicate-dispatch" in e)
-    return `Dispatch ${e["duplicate-dispatch"].dispatch} is already recorded.`;
   if ("cases-invalid" in e)
     return `Test cases break the case grammar at line ${e["cases-invalid"].line}.`;
   if ("case-mismatch" in e)
@@ -437,11 +474,15 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   return assertNever(e, fallback);
 }
 
+export function preFailureSegs(f: PreFailure, ctx: RuleCtx = {}): Seg[] {
+  if (typeof f === "object" && "dependency-unresolved" in f)
+    return ["Waits until ", idSeg(f["dependency-unresolved"].target), " is Done."];
+  return [preFailureText(f, ctx)];
+}
+
 export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
   if (typeof f === "object") {
-    if ("dependency-unresolved" in f) {
-      return `Waits until ${f["dependency-unresolved"].target} is Done.`;
-    }
+    if ("dependency-unresolved" in f) return segsText(preFailureSegs(f, ctx));
     if ("capacity-full" in f) {
       const { running, cap: max } = f["capacity-full"];
       return `In-progress item limit reached (${running}/${max}).`;

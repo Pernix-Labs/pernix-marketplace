@@ -12,7 +12,16 @@ import type {
   Verdict,
 } from "../api";
 import { lwwLine } from "../item/lww";
-import { docLabel, effortLabel, stageLabel, statusLabel, typeLabel } from "./labels";
+import {
+  docLabel,
+  effortLabel,
+  idSeg,
+  type Seg,
+  segsText,
+  stageLabel,
+  statusLabel,
+  typeLabel,
+} from "./labels";
 import { assertNever } from "./never";
 
 export function actorText(a: ActorView): string {
@@ -77,6 +86,40 @@ const short = (sha: string) => sha.slice(0, 7);
 const list = (xs: string[]) => xs.join(", ") || "None";
 const why = (reason: string | null) => (reason ? `: ${reason}` : "");
 
+/** The op lines that show an id or a commit: the code inserts them, so they are the only copyable parts. */
+function idLine(op: Op): Seg[] | null {
+  if (typeof op === "string") return null;
+  if ("outcome" in op && typeof op.outcome === "object")
+    return ["Abandoned: superseded by ", idSeg(op.outcome.superseded)];
+  if ("dependency-added" in op) {
+    const d = op["dependency-added"];
+    return ["Depends on ", idSeg(d.target), ` until ${d.until}`];
+  }
+  if ("dependency-removed" in op)
+    return ["Dependency on ", idSeg(op["dependency-removed"].target), " removed"];
+  if ("paused" in op) {
+    const sha = op.paused.sha;
+    return sha ? ["Paused at ", idSeg(sha, short(sha))] : ["Paused"];
+  }
+  if ("push" in op) return ["Pushed ", idSeg(op.push, short(op.push))];
+  if ("merged" in op) return ["Merged ", idSeg(op.merged, short(op.merged))];
+  if ("merge-refused" in op) {
+    const r = op["merge-refused"];
+    return ["Merge of ", idSeg(r.head, short(r.head)), ` refused: ${r.message}`];
+  }
+  return null;
+}
+
+function addedLine(id: string, item: ItemView): Seg[] {
+  return ["Added ", item.attachments.find((a) => a.id === id)?.name ?? idSeg(id)];
+}
+
+export function opSegs(op: Op, item: ItemView): Seg[] {
+  if (typeof op === "object" && "attachment-added" in op)
+    return addedLine(op["attachment-added"], item);
+  return idLine(op) ?? [opText(op, item)];
+}
+
 export function opText(op: Op, item: ItemView): string {
   if (typeof op === "string") {
     switch (op) {
@@ -93,13 +136,24 @@ export function opText(op: Op, item: ItemView): string {
     }
   }
   if ("created" in op) return `Created as ${statusLabel(op.created.status)}`;
+  if (
+    ("outcome" in op && typeof op.outcome === "object") ||
+    "dependency-added" in op ||
+    "dependency-removed" in op ||
+    "paused" in op ||
+    "push" in op ||
+    "merged" in op ||
+    "merge-refused" in op
+  )
+    return segsText(idLine(op) ?? []);
   if ("status" in op) {
     const { from, to, reason } = op.status;
     return `${statusLabel(from)} → ${statusLabel(to)}${why(reason)}`;
   }
   if ("outcome" in op) {
     const o = op.outcome;
-    if (typeof o === "object") return `Abandoned: superseded by ${o.superseded}`;
+    // A superseded outcome is an id line above, so an object cannot reach this switch.
+    if (typeof o === "object") return segsText(idLine(op) ?? []);
     switch (o) {
       case "dropped":
         return "Abandoned: dropped";
@@ -123,11 +177,6 @@ export function opText(op: Op, item: ItemView): string {
     return `Effort: ${e ? effortLabel(e) : "none"}`;
   }
   if ("type" in op) return `${typeLabel(op.type.from)} → ${typeLabel(op.type.to)}`;
-  if ("dependency-added" in op) {
-    const d = op["dependency-added"];
-    return `Depends on ${d.target} until ${d.until}`;
-  }
-  if ("dependency-removed" in op) return `Dependency on ${op["dependency-removed"].target} removed`;
   if ("skips" in op) return `Skips: ${list(op.skips.to.map(stageLabel))}${why(op.skips.reason)}`;
   if ("auto-approve" in op) {
     const to = op["auto-approve"].to;
@@ -140,8 +189,7 @@ export function opText(op: Op, item: ItemView): string {
     return to === null ? "Auto Merge set to Use default" : `Auto Merge ${to ? "on" : "off"}`;
   }
   if ("attachment-added" in op) {
-    const id = op["attachment-added"];
-    return `Added ${item.attachments.find((a) => a.id === id)?.name ?? id}`;
+    return segsText(addedLine(op["attachment-added"], item));
   }
   if ("doc-uploaded" in op) return `${docLabel(op["doc-uploaded"].doc)} uploaded`;
   if ("doc-submitted" in op) return `${docLabel(op["doc-submitted"])} submitted`;
@@ -170,13 +218,8 @@ export function opText(op: Op, item: ItemView): string {
     const a = item.assignments[index]?.actor;
     return `Assignment of ${typeof a === "object" ? a.agent.agent : who(a)} ${endReasonText(reason)}`;
   }
-  if ("paused" in op) {
-    const sha = op.paused.sha;
-    return sha ? `Paused at ${short(sha)}` : "Paused";
-  }
   if ("resumed" in op) return "Resumed";
   if ("branch" in op) return `Branch ${op.branch.to}`;
-  if ("push" in op) return `Pushed ${short(op.push)}`;
   if ("review-opened" in op) return `Code Review round ${op["review-opened"].round} opened`;
   if ("review-report" in op) {
     const { round, verdict } = op["review-report"];
@@ -191,9 +234,6 @@ export function opText(op: Op, item: ItemView): string {
   if ("pr-conflict" in op)
     return op["pr-conflict"] ? "PR has a merge conflict" : "PR conflict cleared";
   if ("pr-verdict" in op) return `PR verdict: ${prVerdictLabel(op["pr-verdict"])}`;
-  if ("merged" in op) return `Merged ${short(op.merged)}`;
-  if ("merge-refused" in op)
-    return `Merge of ${short(op["merge-refused"].head)} refused: ${op["merge-refused"].message}`;
   if ("override" in op) {
     const { of, reason } = op.override;
     return `Override ${typeof of === "object" ? `${stageLabel(of["round-cap"])} round cap` : "in-progress item limit"}: ${reason}`;

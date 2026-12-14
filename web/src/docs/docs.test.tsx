@@ -123,11 +123,11 @@ test("read-only hides Request changes and shows the Info banner", () => {
 test("every record line renders", () => {
   const rec = (d: DocState, o: Partial<ItemView> = {}) =>
     tab(spec(ds("approved", "req"), d, ds("missing", "tasks"), o), `/items/${ID}/docs?doc=design`);
-  expect(rec(ds("approved", "d", { approval: approval() }))).toContain(
-    "Approved by you · 15 Nov 16:20 · in the UI · hash 8c03d1e",
+  expect(rec(ds("approved", "d", { approval: approval() }))).toMatch(
+    /Approved by you · 15 Nov 16:20 · in the UI · hash [\s\S]*8c03d1e/,
   );
-  expect(rec(ds("approved", "d", { approval: approval({ via: "cli" }) }))).toContain(
-    "in the CLI · hash 8c03d1e",
+  expect(rec(ds("approved", "d", { approval: approval({ via: "cli" }) }))).toMatch(
+    /in the CLI · hash [\s\S]*8c03d1e/,
   );
   const verbal = rec(
     ds("approved", "d", { approval: approval({ by: "foreman", via: "verbal", quote: "go" }) }),
@@ -200,9 +200,7 @@ const tasks = (o: Partial<ItemView> = {}) =>
   );
 
 test("Tasks record ends with the DAG count; none without dag; other docs never count", () => {
-  expect(tasks({ dag: dag(2, 5) })).toContain(
-    "Approved by you · 15 Nov 16:20 · in the UI · hash 8c03d1e · 2 of 5 done</p>",
-  );
+  expect(tasks({ dag: dag(2, 5) })).toMatch(/8c03d1e[\s\S]* · 2 of 5 done<\/p>/);
   expect(tasks()).not.toContain(" done</p>");
   const design = spec(
     ds("approved", "req"),

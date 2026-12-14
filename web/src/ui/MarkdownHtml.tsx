@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { copyButtonEl } from "./copy";
 import "./markdown.css";
 import { label, onTermClick, TERM_RE } from "./TermLink";
 
@@ -28,7 +29,10 @@ export function upgradeHandles(root: Element): void {
     b.className = "px-link px-link--mono";
     b.dataset.term = h;
     b.setAttribute("aria-label", label(h));
-    c.replaceWith(b);
+    const w = document.createElement("span");
+    w.className = "px-copyable";
+    w.append(b, copyButtonEl(h));
+    c.replaceWith(w);
     b.append(c);
   }
 }

@@ -13,7 +13,7 @@ export const SLACK = 1024;
  * @type {Record<string, number>}
  */
 export const SIZES = {
-  entry: 43989,
+  entry: 45127,
 
   "src/form/FormPage.tsx": 26882,
 
@@ -27,7 +27,7 @@ export const SIZES = {
 
   "src/threads/Composer.tsx": 8197,
 
-  "src/attach/AttachmentsCard.tsx": 3498,
+  "src/attach/AttachmentsCard.tsx": 4738,
 
   "src/attach/upload.tsx": 3192,
 
@@ -39,7 +39,7 @@ export const SIZES = {
 
   "src/annotate/NoteEditor.tsx": 7897,
 
-  "src/item/stages.tsx": 4945,
+  "src/item/stages.tsx": 6163,
 
   "src/item/approvals.tsx": 3390,
 
@@ -55,7 +55,7 @@ export const SIZES = {
 
   "src/ui/diagram.ts": 1566466,
 
-  "src/item/changes.tsx": 3836,
+  "src/item/changes.tsx": 1330,
 
   "src/needs/NeedsPage.tsx": 6087,
 
@@ -69,7 +69,7 @@ export const SIZES = {
 
   "src/system/SystemPage.tsx": 15747,
 
-  "src/assign/AssignTab.tsx": 13527,
+  "src/assign/AssignTab.tsx": 11494,
 };
 
 /**
@@ -141,6 +141,8 @@ export const ENTRY_MODULES = [
   "src/ui/Checkbox.tsx",
   "src/ui/CodeBlock.tsx",
   "src/ui/Connection.tsx",
+  "src/ui/copy.ts",
+  "src/ui/Copyable.tsx",
   "src/ui/CountBadge.tsx",
   "src/ui/Dialog.tsx",
   "src/ui/DocPips.tsx",
@@ -149,6 +151,7 @@ export const ENTRY_MODULES = [
   "src/ui/FlagChip.tsx",
   "src/ui/Icon.tsx",
   "src/ui/IconButton.tsx",
+  "src/ui/link.css",
   "src/ui/LogoMark.tsx",
   "src/ui/Menu.tsx",
   "src/ui/NavItem.tsx",

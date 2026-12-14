@@ -42,6 +42,7 @@ const targets: Gesture["targets"] = [
 ];
 const html = (v: VNode) => renderToString(v);
 const count = (s: string, re: RegExp) => s.match(re)?.length ?? 0;
+const plain = (s: string) => s.replace(/<[^>]*>/g, "");
 const mobile = (on: boolean) =>
   vi.stubGlobal("matchMedia", () => ({
     matches: on,
@@ -105,7 +106,8 @@ test("mobile sheet: title, subtitle id · type · status, chevrons on allowed ro
   expect(out).toContain("px-sheet");
   expect(out).not.toContain("px-mv-menu");
   expect(out).toContain("Move to…");
-  expect(out).toContain("it_1 · Task · Planned");
+  expect(plain(out)).toContain("it_1 · Task · Planned");
+  expect(out).toContain('aria-label="Copy it_1"');
   expect(count(out, /M6 4 L10 8 L6 12/g)).toBe(2);
 });
 
@@ -149,7 +151,7 @@ test("dialog strings and disabled danger until a reason", () => {
   const item = { review: { rejections: 3 }, qa: { rejections: 0 } } as ItemView;
   const ov = input("override", { ...none, override: true }, item);
   expect(ov).toContain("Override the round cap");
-  expect(ov).toContain("Lets it_1 enter Code Review round 4.");
+  expect(plain(ov)).toContain("Lets it_1 enter Code Review round 4.");
   expect(ov).toContain("Code Review rejected it 3 times. It now waits on the foreman.");
   expect(ov).toMatch(/px-btn--danger[^>]*disabled[^>]*>Override</);
   expect(input("override", { ...none, override: true })).toContain("px-skel");
@@ -189,7 +191,7 @@ test("override reads the held stage from the wire, not the target status", () =>
       onClose={() => {}}
     />,
   );
-  expect(out).toContain("Lets it_1 enter QA round 3.");
+  expect(plain(out)).toContain("Lets it_1 enter QA round 3.");
   expect(out).toContain("QA rejected it 2 times. It now waits on the foreman.");
 });
 
@@ -263,13 +265,13 @@ test("failed precondition lists every checked pre with pass or fail", () => {
     primary: "agent-missing",
   };
   expect(failedRows(r)).toEqual([
-    { text: "An agent from the Pernix agent matrix", pass: true },
-    { text: "Requirements, Design, Test cases and Tasks approved", pass: false },
+    { text: ["An agent from the Pernix agent matrix"], pass: true },
+    { text: ["Requirements, Design, Test cases and Tasks approved"], pass: false },
   ]);
   const out = html(<FailedDialog id="it_1" to="in-progress" report={r} onClose={() => {}} />);
   expect(out).toContain("Can't move to In Progress");
   expect(out).toContain("The daemon rejected the move. Nothing changed.");
-  expect(out).toContain("Moving it_1 to In Progress needs:");
+  expect(plain(out)).toContain("Moving it_1 to In Progress needs:");
   expect(count(out, /px-mv-check--fail/g)).toBe(1);
   expect(out).toContain(">Got it<");
 });

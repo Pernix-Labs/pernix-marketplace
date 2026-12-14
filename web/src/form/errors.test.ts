@@ -1,9 +1,14 @@
 import { expect, test } from "vitest";
 import type { Error as ApiError, ErrorDetail, Field, Pre, RuleError, TextField } from "../api";
 import type { Fail } from "../client/http";
+import { type Seg, segsText } from "../text/labels";
 import { ruleText } from "../text/rules";
 import { countText, errorCount, savedText, toErrors } from "./errors";
 import type { FieldKey } from "./state";
+
+const plain = (x: Seg[] | string | null | undefined) => (Array.isArray(x) ? segsText(x) : x);
+const plainDeps = (d: Record<string, Seg[]> | undefined) =>
+  d && Object.fromEntries(Object.entries(d).map(([k, v]) => [k, segsText(v)]));
 
 const api = (detail: ErrorDetail, status = 422, message = "refused"): Fail => ({
   type: "api",
@@ -25,7 +30,7 @@ test("every T1/T2 Pre maps to its field with one fixed sentence", () => {
   for (const [p, k, text] of t12) {
     const e = toErrors(pre([p]), null);
     expect(e.fields).toEqual({ [k]: text });
-    expect(e.banner).toBeNull();
+    expect(plain(e.banner)).toBeNull();
   }
   const all = toErrors(pre(t12.map(([p]) => p)), null);
   expect(errorCount(all)).toBe(4);
@@ -40,7 +45,7 @@ test("empty and whitespace-only titles get the same text: the refusal carries no
 test("a failed Pre outside T1/T2 goes to the banner", () => {
   const e = toErrors(pre(["title-valid", "capacity"]), null);
   expect(e.fields.title).toBeDefined();
-  expect(e.banner).toBe("Not met: A free slot under the in-progress item limit.");
+  expect(plain(e.banner)).toBe("Not met: A free slot under the in-progress item limit.");
 });
 
 const texts = [
@@ -67,7 +72,7 @@ test("every form TextField maps to its field with numbers from the response", ()
 test("a TextField with no form field goes to the banner", () => {
   const e = toErrors(rule({ text: { "too-long": { field: "branch", max: 9 } } }), null);
   expect(e.fields).toEqual({});
-  expect(e.banner).toBe("Branch allows at most 9 characters.");
+  expect(plain(e.banner)).toBe("Branch allows at most 9 characters.");
 });
 
 test("bad-request maps a form key, prefers reason, falls back to message", () => {
@@ -83,8 +88,8 @@ test("bad-request maps a form key, prefers reason, falls back to message", () =>
   expect(toErrors(bad("agent"), null).fields).toEqual({ agent: "bad request" });
   const other = toErrors(bad("body", "trailing comma"), null);
   expect(other.fields).toEqual({});
-  expect(other.banner).toBe("trailing comma");
-  expect(toErrors(bad("via"), null).banner).toBe("bad request");
+  expect(plain(other.banner)).toBe("trailing comma");
+  expect(plain(toErrors(bad("via"), null).banner)).toBe("bad request");
 });
 
 const locks = [
@@ -113,7 +118,7 @@ test("field-locked maps each Field to its key and its learned lock", () => {
     if (k === null) {
       expect(e.fields).toEqual({});
       expect(e.locked).toBeNull();
-      expect(e.banner).toBe("Assignee is locked in In Progress.");
+      expect(plain(e.banner)).toBe("Assignee is locked in In Progress.");
     } else {
       expect(e.fields).toEqual({ [k]: "Locked in In Progress." });
       expect(e.locked).toBe(k);
@@ -126,30 +131,30 @@ test("dependency-cycle and unknown targets go to the dependency row", () => {
     rule({ "dependency-cycle": { path: ["it_self", "it_3f9a01c2d4", "it_self"] } }),
     "deps",
   );
-  expect(cyc.deps).toEqual({
+  expect(plainDeps(cyc.deps)).toEqual({
     it_3f9a01c2d4: "it_3f9a01c2d4 already waits on this item. That would be a cycle.",
   });
-  expect(toErrors(rule({ "unknown-dependency": "it_x" }), "deps").deps).toEqual({
+  expect(plainDeps(toErrors(rule({ "unknown-dependency": "it_x" }), "deps").deps)).toEqual({
     it_x: "No item it_x on this board.",
   });
 });
 
 test("not-found: dependency row on a deps edit, plain banner otherwise", () => {
   const dep = toErrors(api({ "not-found": { id: "it_y" } }, 404, "unknown item it_y"), "deps");
-  expect(dep.deps).toEqual({ it_y: "No item it_y on this board." });
-  expect(dep.banner).toBeNull();
+  expect(plainDeps(dep.deps)).toEqual({ it_y: "No item it_y on this board." });
+  expect(plain(dep.banner)).toBeNull();
   const from = toErrors(api({ "not-found": { id: "it_y" } }, 404, "unknown item it_y"), null);
-  expect(from.banner).toBe("No item it_y on this board.");
+  expect(plain(from.banner)).toBe("No item it_y on this board.");
   expect(errorCount(from)).toBe(0);
 });
 
 test("not-found on create: a dependency target goes to its row, other ids to the banner", () => {
   const nf = api({ "not-found": { id: "it_y" } }, 404, "unknown item it_y");
   const row = toErrors(nf, null, ["it_x", "it_y"]);
-  expect(row.deps).toEqual({ it_y: "No item it_y on this board." });
-  expect(row.banner).toBeNull();
+  expect(plainDeps(row.deps)).toEqual({ it_y: "No item it_y on this board." });
+  expect(plain(row.banner)).toBeNull();
   expect(errorCount(row)).toBe(1);
-  expect(toErrors(nf, null, ["it_x"]).banner).toBe("No item it_y on this board.");
+  expect(plain(toErrors(nf, null, ["it_x"]).banner)).toBe("No item it_y on this board.");
 });
 
 test("other rule refusals go to the banner with rules text", () => {
@@ -161,7 +166,7 @@ test("other rule refusals go to the banner with rules text", () => {
   ] as const satisfies readonly RuleError[];
   for (const r of others) {
     const e = toErrors(rule(r), "title");
-    expect(e.banner).toBe(ruleText(r));
+    expect(plain(e.banner)).toBe(ruleText(r));
     expect(errorCount(e)).toBe(0);
   }
 });
@@ -174,8 +179,8 @@ test("network, offline and 5xx give the create or save banner; 401 gives nothing
     api({ unavailable: { reason: "x" } }, 503),
   ];
   for (const f of fails) {
-    expect(toErrors(f, null).banner).toBe("Couldn't create the item. Nothing was created.");
-    expect(toErrors(f, "title").banner).toBe("Couldn't save.");
+    expect(plain(toErrors(f, null).banner)).toBe("Couldn't create the item. Nothing was created.");
+    expect(plain(toErrors(f, "title").banner)).toBe("Couldn't save.");
   }
   expect(toErrors(api({ auth: "session-ended" }, 401), null)).toEqual({
     fields: {},
@@ -202,4 +207,17 @@ test("saved and unsaved sentence", () => {
   expect(savedText(["deps"], ["deps"])).toBe(
     "Saved: Dependencies (partly). Not saved: Dependencies.",
   );
+});
+
+const ids = (x: unknown): string[] =>
+  Array.isArray(x) ? x.flatMap((s) => (typeof s === "object" && s !== null ? [s.id] : [])) : [];
+test("G1: the ids a form error names are copyable segments", () => {
+  const A = "it_0123456789";
+  const B = "it_1234567890";
+  expect(ids(toErrors(rule({ "dependency-cycle": { path: [A, B, A] } }), null).deps[B])).toEqual([
+    B,
+  ]);
+  const nf = { "not-found": { id: B } } as unknown as ErrorDetail;
+  expect(ids(toErrors(api(nf, 404), "deps").deps[B])).toEqual([B]);
+  expect(ids(toErrors(api(nf, 404), "title").banner)).toEqual([B]);
 });

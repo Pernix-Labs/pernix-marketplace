@@ -180,6 +180,17 @@ describe("rows per type and state", () => {
       "Accept report",
     );
   });
+  test("Spike: a report that is not on the item shows its id, copyable beside the link", () => {
+    const row = (attachments: ItemView["attachments"]) =>
+      html(
+        <Details
+          view={spike({ attachments, spike: { report: at.id, accepted: null } })}
+          system={null}
+        />,
+      );
+    expect(row([])).toMatch(new RegExp(`>${at.id}</a><button[^>]*aria-label="Copy ${at.id}"`));
+    expect(row([at])).not.toContain(`aria-label="Copy ${at.id}"`);
+  });
   test("mobile opens a dialog", () => {
     expect(html(<Details view={v()} system={null} mobile />)).toContain('aria-haspopup="dialog"');
   });

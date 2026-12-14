@@ -1,7 +1,8 @@
 import type { ComponentChildren } from "preact";
 import type { ItemView } from "../api";
-import { actorText, channelText, opText } from "../text/history";
+import { actorText, channelText, opSegs } from "../text/history";
 import { hhmm } from "../time";
+import { Segs } from "../ui/TermLink";
 import { Who } from "../ui/Who";
 import { Panel } from "./kv";
 
@@ -39,7 +40,9 @@ export function HistoryList({
             <li key={`${h.id.key}:${h.id.group}:${i}`} class="px-hist__row">
               <span class="px-hist__time">{whenText(h.at, now)}</span>
               <span class="px-hist__text">
-                <span class="px-hist__op">{opText(h.op, view)}</span>
+                <span class="px-hist__op">
+                  <Segs segs={opSegs(h.op, view)} />
+                </span>
                 <span class="px-hist__who">
                   <Who a={h.actor} text={actorText} />
                   {ch && ` · ${ch}`}

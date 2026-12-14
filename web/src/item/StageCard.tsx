@@ -1,6 +1,8 @@
+import type { ComponentChildren } from "preact";
 import type { ItemView } from "../api";
 import { stageLabel, stagesOf, statusLabel } from "../text/labels";
 import { age } from "../time";
+import { Copyable } from "../ui/Copyable";
 import { Kv } from "./Details";
 import { Panel } from "./HistoryList";
 import { Panel as Part, stages } from "./panels";
@@ -40,7 +42,7 @@ function Check({
 }: {
   r: Res;
   name: string;
-  meta: string;
+  meta: ComponentChildren;
   href?: string | null;
 }) {
   return (
@@ -75,7 +77,14 @@ export function StageCard({ view: v, now }: { view: ItemView; now: number }) {
       <Panel title="Implementation">
         <dl class="px-kvs">
           <Kv k="Last push" mono>
-            {v.head ? (at === null ? short(v.head) : `${short(v.head)} · ${ago(at, now)}`) : "None"}
+            {v.head ? (
+              <>
+                <Copyable text={v.head}>{short(v.head)}</Copyable>
+                {at !== null && ` · ${ago(at, now)}`}
+              </>
+            ) : (
+              "None"
+            )}
           </Kv>
           <Kv k="Next stage">{nextStageText(v)}</Kv>
         </dl>
@@ -106,7 +115,13 @@ export function StageCard({ view: v, now }: { view: ItemView; now: number }) {
             />
           ))}
           {pr.conflict && <Check r="FAIL" name="Conflict" meta="" />}
-          {pr.merged && <Check r="PASS" name="Merged" meta={short(pr.merged)} />}
+          {pr.merged && (
+            <Check
+              r="PASS"
+              name="Merged"
+              meta={<Copyable text={pr.merged}>{short(pr.merged)}</Copyable>}
+            />
+          )}
           {pr.merged && <Check r={pr.cleanupDone ? "PASS" : "Running"} name="Cleanup" meta="" />}
         </ul>
       </Panel>

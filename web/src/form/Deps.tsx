@@ -2,9 +2,10 @@ import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Board, BoardEntry, ItemView, Until } from "../api";
 import { matchesText } from "../board/filters";
 import { Link } from "../router";
-import { statusText } from "../text/labels";
+import { type Seg, statusText } from "../text/labels";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { Menu } from "../ui/Menu";
@@ -12,6 +13,7 @@ import { useMobile } from "../ui/media";
 import { Popover } from "../ui/Popover";
 import { Select, type SelectOption } from "../ui/Select";
 import { StatusChip } from "../ui/StatusChip";
+import { Segs } from "../ui/TermLink";
 import { TextField } from "../ui/TextField";
 import type { Dep } from "./state";
 import {
@@ -46,8 +48,10 @@ export const blockedOn = (view: ItemView | null, target: string) =>
       f.reason.dependency.target === target,
   );
 
-export const depHelper = (view: ItemView | null, d: Dep) =>
-  (blockedOn(view, d.target) ? BLOCKED : "") + gateHelper(d.until, d.target);
+export const depHelper = (view: ItemView | null, d: Dep): Seg[] => [
+  ...(blockedOn(view, d.target) ? [BLOCKED] : []),
+  ...gateHelper(d.until, d.target),
+];
 
 export type DepsProps = {
   deps: Dep[];
@@ -55,7 +59,7 @@ export type DepsProps = {
   board: Board | null;
   view: ItemView | null;
   self: string | null;
-  errors: Record<string, string>;
+  errors: Record<string, Seg[]>;
   readOnly: boolean;
 };
 
@@ -142,8 +146,8 @@ function DepRow({
 }: {
   dep: Dep;
   title: string | undefined;
-  helper: string;
-  error: string | undefined;
+  helper: Seg[];
+  error: Seg[] | undefined;
   readOnly: boolean;
   touch: boolean;
   onUntil: (u: Until) => void;
@@ -154,11 +158,13 @@ function DepRow({
   return (
     <div class="px-deps-form__dep" data-dep={dep.target}>
       <div class="px-deps-form__row">
-        <Link class="px-deps-form__cite" href={`/items/${dep.target}`}>
-          <Icon name="link" />
-          {dep.target}
-        </Link>
-        <span class="px-deps-form__title">{title ?? dep.target}</span>
+        <Copyable text={dep.target}>
+          <Link class="px-deps-form__cite" href={`/items/${dep.target}`}>
+            <Icon name="link" />
+            {dep.target}
+          </Link>
+        </Copyable>
+        <span class="px-deps-form__title">{title}</span>
         {!readOnly && (
           <span class="px-deps-form__more">
             <IconButton
@@ -183,8 +189,8 @@ function DepRow({
       </div>
       <Select
         label={GATE_POINT}
-        helper={helper}
-        error={error}
+        helper={<Segs segs={helper} />}
+        error={error && <Segs segs={error} />}
         options={GATES}
         value={dep.until}
         size={touch ? "touch" : "md"}

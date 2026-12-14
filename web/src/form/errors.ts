@@ -1,7 +1,8 @@
 import type { Pre, RuleError, TextField } from "../api";
 import type { Fail } from "../client/http";
-import { preText } from "../text/pre";
-import { ruleText } from "../text/rules";
+import { idSeg, joinSegs, type Seg } from "../text/labels";
+import { preSegs } from "../text/pre";
+import { ruleSegs, ruleText } from "../text/rules";
 import { fieldKey } from "./locks";
 import type { FieldKey } from "./state";
 import { CREATE_FAILED, fieldKeyLabel, lockedIn, noItem, SAVE_FAILED } from "./text";
@@ -9,8 +10,8 @@ import { CREATE_FAILED, fieldKeyLabel, lockedIn, noItem, SAVE_FAILED } from "./t
 /** `locked`: the field a `field-locked` refusal named, for the page's learned lock set (DS7). */
 export type FormErrors = {
   fields: Partial<Record<FieldKey, string>>;
-  deps: Record<string, string>;
-  banner: string | null;
+  deps: Record<string, Seg[]>;
+  banner: Seg[] | null;
   locked: FieldKey | null;
 };
 
@@ -64,13 +65,13 @@ function textKey(f: TextField): FieldKey | null {
 function fromRule(e: RuleError, out: FormErrors): void {
   if (typeof e === "object") {
     if ("preconditions" in e) {
-      const rest: string[] = [];
+      const rest: Seg[][] = [];
       for (const p of e.preconditions.failed) {
         const f = preField(p);
         if (f) out.fields[f[0]] = f[1];
-        else rest.push(preText(p));
+        else rest.push(preSegs(p));
       }
-      if (rest.length) out.banner = `Not met: ${rest.join(", ")}.`;
+      if (rest.length) out.banner = ["Not met: ", ...joinSegs(rest, ", "), "."];
       return;
     }
     if ("text" in e) {
@@ -83,7 +84,7 @@ function fromRule(e: RuleError, out: FormErrors): void {
             : t.shape.field,
       );
       if (k) out.fields[k] = ruleText(e);
-      else out.banner = ruleText(e);
+      else out.banner = ruleSegs(e);
       return;
     }
     if ("field-locked" in e) {
@@ -98,7 +99,7 @@ function fromRule(e: RuleError, out: FormErrors): void {
     if ("dependency-cycle" in e) {
       const id = e["dependency-cycle"].path[1];
       if (id) {
-        out.deps[id] = `${id} already waits on this item. That would be a cycle.`;
+        out.deps[id] = [idSeg(id), " already waits on this item. That would be a cycle."];
         return;
       }
     }
@@ -114,20 +115,20 @@ function fromRule(e: RuleError, out: FormErrors): void {
       return;
     }
   }
-  out.banner = ruleText(e);
+  out.banner = ruleSegs(e);
 }
 
 /** Maps a refusal to fields, dependency rows or the banner (DS9). `field` is the edit command's field, null on create; `deps` are the create body's dependency targets (DS10). */
 export function toErrors(fail: Fail, field: FieldKey | null, deps: string[] = []): FormErrors {
   const out: FormErrors = { fields: {}, deps: {}, banner: null, locked: null };
   if (fail.type === "network" || fail.type === "offline" || fail.status >= 500) {
-    out.banner = field === null ? CREATE_FAILED : SAVE_FAILED;
+    out.banner = [field === null ? CREATE_FAILED : SAVE_FAILED];
     return out;
   }
   // 401: the shell runs the session-ended flow.
   if (fail.status === 401) return out;
   if (fail.type === "http") {
-    out.banner = field === null ? CREATE_FAILED : SAVE_FAILED;
+    out.banner = [field === null ? CREATE_FAILED : SAVE_FAILED];
     return out;
   }
   const { detail, message } = fail.error;
@@ -136,13 +137,13 @@ export function toErrors(fail: Fail, field: FieldKey | null, deps: string[] = []
     const { field: f, reason } = detail["bad-request"];
     const text = reason ?? message;
     if (KEYS.includes(f)) out.fields[f as FieldKey] = text;
-    else out.banner = text;
+    else out.banner = [text];
   } else if ("not-found" in detail) {
     // Unknown dependency target (RuleError::UnknownItem arrives as 404 not-found).
     const { id } = detail["not-found"];
     if (field === "deps" || (field === null && deps.includes(id))) out.deps[id] = noItem(id);
     else out.banner = noItem(id);
-  } else out.banner = message;
+  } else out.banner = [message];
   return out;
 }
 

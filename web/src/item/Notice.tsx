@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { AttachmentView, EventView, FlagReason, ItemView, Op, Stage } from "../api";
 import { isGone, offReason, openAssignment, sendApplied } from "../assign/model";
@@ -6,11 +7,22 @@ import { useBoard, useLive } from "../live";
 import { announcement } from "../move/flow";
 import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
-import { CLOSING, closing, deciders, flagReasonText, limitsOf, OVER } from "../text/flags";
+import {
+  CLOSING,
+  closing,
+  deciders,
+  flagReasonSegs,
+  flagReasonText,
+  limitsOf,
+  OVER,
+} from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
 import { hhmm } from "../time";
 import { Banner, type BannerTone } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
+import { Segs } from "../ui/TermLink";
+import { Who } from "../ui/Who";
 import { dayText } from "./HistoryList";
 import { lwwNotice } from "./lww";
 import { changes, useGesture } from "./panels";
@@ -18,9 +30,14 @@ import { prView } from "./pr";
 import { sealView } from "./seal";
 
 export type Tone = BannerTone;
-type LinkAction = { label: string; href: string; external?: boolean };
+type LinkAction = { label: string; href: string; external?: boolean; copy?: string };
 export type NoticeAction = LinkAction | { label: string; changes: true };
-export type NoticeData = { tone: Tone; title: string; body: string; action?: NoticeAction };
+export type NoticeData = {
+  tone: Tone;
+  title: ComponentChildren;
+  body: ComponentChildren;
+  action?: NoticeAction;
+};
 
 function lastStatusTo(v: ItemView, to: string) {
   for (let i = v.history.length - 1; i >= 0; i--) {
@@ -84,9 +101,13 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
   if (r === "paused") {
     const sha = openAssignment(v)?.pause?.sha;
     const body =
-      sha && v.writable && !closing(v)
-        ? `Last pushed ${sha.slice(0, 7)}. Resume from the foreman.`
-        : flagReasonText(r, v);
+      sha && v.writable && !closing(v) ? (
+        <>
+          Last pushed <Copyable text={sha}>{sha.slice(0, 7)}</Copyable>. Resume from the foreman.
+        </>
+      ) : (
+        <Segs segs={flagReasonSegs(r, v)} />
+      );
     return { tone: "warning", title: "Paused", body };
   }
   if (r && typeof r === "object" && "round-cap" in r) return capNotice(v, r["round-cap"]);
@@ -108,7 +129,8 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
       body: `Waiting for the foreman to start ${am}.`,
     };
   }
-  if (r) return { tone: "error", title: "Needs attention", body: flagReasonText(r, v) };
+  if (r)
+    return { tone: "error", title: "Needs attention", body: <Segs segs={flagReasonSegs(r, v)} /> };
   const lww = lwwNotice(v);
   if (lww)
     return {
@@ -143,19 +165,32 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
   if (v.status === "abandoned") {
     const h = lastStatusTo(v, "abandoned");
     const reason = h && typeof h.op === "object" && "status" in h.op ? h.op.status.reason : null;
-    const by = actorText(h?.actor ?? v.createdBy);
+    const by = h?.actor ?? v.createdBy;
     const when = dayText(h?.at ?? v.statusSince);
     const sup = typeof v.outcome === "object" && v.outcome ? v.outcome.superseded : null;
     if (sup)
       return {
         tone: "sealed",
-        title: `Replaced by ${replacedTitle || sup} · ${when}`,
-        body: `Closed by ${by}. ${reason ? `“${reason}” ` : ""}This item is read-only.`,
-        action: { label: `Open ${sup}`, href: `/items/${sup}` },
+        title: (
+          <>
+            Replaced by {replacedTitle || <Copyable text={sup}>{sup}</Copyable>} · {when}
+          </>
+        ),
+        body: (
+          <>
+            Closed by <Who a={by} text={actorText} />. {reason ? `“${reason}” ` : ""}This item is
+            read-only.
+          </>
+        ),
+        action: { label: `Open ${sup}`, href: `/items/${sup}`, copy: sup },
       };
     return {
       tone: "sealed",
-      title: `Abandoned by ${by} · ${when}`,
+      title: (
+        <>
+          Abandoned by <Who a={by} text={actorText} /> · {when}
+        </>
+      ),
       body: reason ? `“${reason}” This item is read-only.` : "This item is read-only.",
     };
   }
@@ -166,7 +201,7 @@ function ActionLink({ a }: { a: LinkAction }) {
   const cls = "px-btn px-btn--secondary px-btn--sm";
   // DS1: only the follow-up action leads to the form chunk.
   const pf = a.href.startsWith("/items/new") ? prefetchForm : undefined;
-  return a.external ? (
+  const link = a.external ? (
     <a class={cls} href={a.href} target="_blank" rel="noopener noreferrer">
       {a.label}
     </a>
@@ -175,6 +210,7 @@ function ActionLink({ a }: { a: LinkAction }) {
       {a.label}
     </Link>
   );
+  return a.copy ? <Copyable text={a.copy}>{link}</Copyable> : link;
 }
 
 const CANCELLED = "Start request cancelled.";

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import type { AssigneeView, LivenessState } from "../api";
 import { Avatar, LOGOS } from "./Avatar";
 
@@ -14,10 +15,12 @@ export function Assignee({
   assignee,
   full,
   live,
+  term,
 }: {
   assignee: AssigneeView;
   full?: boolean;
   live?: LivenessState;
+  term?: (handle: string) => ComponentChildren;
 }) {
   const size = full ? "md" : "sm";
   let avatar = <Avatar name="" size={size} empty />;
@@ -41,7 +44,7 @@ export function Assignee({
       {full ? (
         <span class="px-assignee__text">
           <span class="px-assignee__name">{name}</span>
-          {detail && <span class="px-assignee__detail">{detail}</span>}
+          {detail && <span class="px-assignee__detail">{term ? term(detail) : detail}</span>}
         </span>
       ) : (
         <span class="px-assignee__name">{name}</span>

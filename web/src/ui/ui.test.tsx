@@ -5,6 +5,8 @@ import { describe, expect, test, vi } from "vitest";
 import { Banner } from "./Banner";
 import { BottomSheet } from "./BottomSheet";
 import { Connection } from "./Connection";
+import { Copyable } from "./Copyable";
+import { LIVE_ATTR } from "./copy";
 import { Dialog, inertOutside, restoreTarget } from "./Dialog";
 import { IconButton } from "./IconButton";
 import { ICONS } from "./icons";
@@ -23,13 +25,27 @@ describe.each([
   ["Dialog", Dialog],
   ["BottomSheet", BottomSheet],
 ] as const)("%s", (_, Modal) => {
+  test("a copyable id in the heading does not join the dialog's name", () => {
+    const html = renderToString(
+      <Modal
+        title="Move it_0123456789 to Done?"
+        heading={
+          <>
+            Move <Copyable text="it_0123456789">it_0123456789</Copyable> to Done?
+          </>
+        }
+        onClose={noop}
+      />,
+    );
+    expect(html).toContain('aria-label="Move it_0123456789 to Done?"');
+    expect(html).toContain('aria-label="Copy it_0123456789"');
+  });
   test("is a labelled modal dialog", () => {
     const html = renderToString(<Modal title="Your session ended" onClose={noop} />);
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
-    const id = html.match(/aria-labelledby="([^"]+)"/)?.[1];
-    expect(id).toBeTruthy();
-    expect(html).toMatch(new RegExp(`<h2 id="${id}"[^>]*>Your session ended</h2>`));
+    expect(html).toMatch(/aria-label="Your session ended"|aria-labelledby="[^"]+"/);
+    expect(html).toMatch(/<h2 (id="[^"]+" )?class="px-dialog__title">Your session ended<\/h2>/);
     expect(html).toContain('aria-label="Close"');
   });
 });
@@ -103,8 +119,10 @@ test("modal inerts its outside siblings but not the toast host", () => {
     inert = false;
     parentElement: El | null = null;
     children: El[] = [];
+    attrs = new Set<string>();
     constructor(readonly cls = "") {}
     classList = { contains: (c: string) => this.cls === c };
+    hasAttribute = (name: string) => this.attrs.has(name);
     add(...kids: El[]) {
       for (const k of kids) k.parentElement = this;
       this.children.push(...kids);
@@ -116,13 +134,16 @@ test("modal inerts its outside siblings but not the toast host", () => {
   const scrim = new El("px-scrim").add(dialog);
   const header = new El("px-header");
   const toasts = new El("px-toasts");
-  body.add(new El("px-shell").add(header, new El("main"), scrim, toasts));
+  const live = new El("px-sr-only");
+  live.attrs.add(LIVE_ATTR);
+  body.add(new El("px-shell").add(header, new El("main"), scrim, toasts, live));
   vi.stubGlobal("HTMLElement", El);
   vi.stubGlobal("document", { body });
   try {
     const got = inertOutside(dialog as unknown as HTMLElement) as unknown as El[];
     expect(got.map((e) => e.cls)).toEqual(["px-header", "main"]);
     expect(toasts.inert).toBe(false);
+    expect(live.inert).toBe(false);
   } finally {
     vi.unstubAllGlobals();
   }

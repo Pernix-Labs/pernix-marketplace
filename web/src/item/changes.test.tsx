@@ -83,13 +83,13 @@ describe("ShowChanges", () => {
       message: "the commit that sealed this item is gone",
     };
     expect(await load({ ok: false, fail: { type: "api", status: 409, error: err } })).toEqual({
-      error: "the commit that sealed this item is gone",
+      error: ["the commit that sealed this item is gone"],
     });
     H.set = [];
     expect(await load({ ok: false, fail: { type: "network" } })).toEqual({
-      error: "Couldn't load the changes.",
+      error: ["Couldn't load the changes."],
     });
-    H.s = { error: "Couldn't load the changes." };
+    H.s = { error: ["Couldn't load the changes."] };
     let retry: (() => void) | undefined;
     const { options } = await import("preact");
     const prev = options.vnode;
@@ -126,15 +126,18 @@ describe("ShowChanges", () => {
     });
     test("binary: sizes and short hashes of both sides; missing side omitted", () => {
       const s = page();
-      expect(s).toContain("Sealed 2048 B · 4444444");
-      expect(s).toContain("Current 4096 B · 5555555");
+      expect(s).toContain("Sealed 2048 B · ");
+      expect(s).toContain(">4444444<");
+      expect(s).toContain("Current 4096 B · ");
+      expect(s).toContain(">5555555<");
       H.s = {
         ...sealChanges(ID),
         paths: [{ ...sealChanges(ID).paths[2], change: "added", sealed: null }],
       };
       const added = page();
       expect(added).not.toContain("Sealed ");
-      expect(added).toContain("Current 4096 B · 5555555");
+      expect(added).toContain("Current 4096 B · ");
+      expect(added).toContain(">5555555<");
     });
     test("truncated -> Diff shortened, only on that path", () => {
       expect(page().match(/Diff shortened/g)).toHaveLength(1);

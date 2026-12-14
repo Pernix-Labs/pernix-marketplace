@@ -133,7 +133,7 @@ describe("send", () => {
         error: { kind: "rule", detail: { rule: "item-terminal" }, message: "raw" },
       },
     });
-    expect(await done).toEqual({ error: "This item is read-only." });
+    expect(await done).toEqual({ error: ["This item is read-only."] });
     expect(dirty(item)).toBe(false);
   });
 
@@ -148,7 +148,7 @@ describe("send", () => {
         error: { kind: "rule", detail: { rule: "thread-resolved" }, message: "raw" },
       },
     });
-    expect(await done).toEqual({ error: "That thread is resolved." });
+    expect(await done).toEqual({ error: ["That thread is resolved."] });
   });
 
   it("uses the error message when the refusal is not a rule", async () => {
@@ -161,7 +161,7 @@ describe("send", () => {
         error: { kind: "not-found", detail: { "not-found": { id: "I" } }, message: "no item" },
       },
     });
-    expect((await done).error).toBe("no item");
+    expect((await done).error).toEqual(["no item"]);
   });
 
   it.each([{ type: "network" }, { type: "offline" }, { type: "http", status: 502 }])(

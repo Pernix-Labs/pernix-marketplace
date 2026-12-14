@@ -181,7 +181,7 @@ test("a daemon refusal shows the range error on the field; a rule shows its text
   await flush();
   confirmProps().onConfirm();
   await flush();
-  expect(confirmProps().error).toBe("Only you may change cards per column.");
+  expect(confirmProps().error).toEqual(["Only you may change cards per column."]);
 });
 
 test.each([

@@ -7,7 +7,11 @@ import { expect, test } from "./test";
 test.skip(({ isMobile }) => isMobile, "the Move to menu is desktop only");
 
 const focusedId = (page: Page) =>
-  page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.id ?? null);
+  page.evaluate(
+    () =>
+      (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-id]")?.dataset
+        .id ?? null,
+  );
 
 const NO_NEEDS = {
   reason: false,
@@ -35,7 +39,7 @@ async function tabToCard(page: Page, id: string) {
 }
 
 async function openMoveTo(page: Page, id: string) {
-  await page.locator(`.px-col .px-card[data-id="${id}"]`).press("m");
+  await page.locator(`.px-col .px-card[data-id="${id}"] .px-card__link`).press("m");
   const menu = page.getByRole("menu", { name: "Move to" });
   await expect(menu).toBeVisible();
   await expect(menu.locator('[data-state="allowed"]').first()).toBeFocused();
@@ -55,7 +59,7 @@ test("Tab to a card, m opens Move to, arrows and Enter choose, locked rows skip"
   const e = setup(fake);
   await ready(page, fake);
   const card = page.locator(`.px-col .px-card[data-id="${e.id}"]`);
-  await expect(card).toHaveAccessibleDescription("Press M to move");
+  await expect(card.locator(".px-card__link")).toHaveAccessibleDescription("Press M to move");
   await tabToCard(page, e.id);
 
   const menu = await openMoveTo(page, e.id);
@@ -99,7 +103,9 @@ test("Escape returns focus to the card", async ({ fake, page }) => {
   await openMoveTo(page, e.id);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu", { name: "Move to" })).toHaveCount(0);
-  await expect(page.locator(`.px-col .px-card[data-id="${e.id}"]`)).toBeFocused({ timeout: 1000 });
+  await expect(page.locator(`.px-col .px-card[data-id="${e.id}"] .px-card__link`)).toBeFocused({
+    timeout: 1000,
+  });
 });
 
 test("Tab closes the Move to menu", async ({ fake, page }) => {

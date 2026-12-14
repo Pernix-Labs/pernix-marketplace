@@ -54,6 +54,7 @@ const io = { files: [] as string[], busy: false, error: null, onConfirm: noop, o
 const text = (n: VNode) =>
   renderToString(n)
     .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&quot;/g, '"');
 const base = {
@@ -207,7 +208,7 @@ describe("opening", () => {
   test("one key per opening, reused by retries; override reason trimmed", async () => {
     H.reply = { ok: false, fail: { type: "network" } };
     const a = opening("override", ID);
-    expect(await a("  why  ")).toEqual({ ok: false, error: "Couldn't override. Try again." });
+    expect(await a("  why  ")).toEqual({ ok: false, error: ["Couldn't override. Try again."] });
     H.reply = ok();
     expect((await a("why")).ok).toBe(true);
     await opening("merge", ID)();
@@ -228,11 +229,11 @@ describe("opening", () => {
         error: { kind: "rule", detail: { rule: "item-terminal" }, message: "x" },
       },
     };
-    expect(await opening("merge", ID)()).toEqual({ ok: false, error: "This item is read-only." });
+    expect(await opening("merge", ID)()).toEqual({ ok: false, error: ["This item is read-only."] });
     H.reply = { ok: false, fail: { type: "http", status: 503 } };
     expect(await opening("merge", ID)()).toEqual({
       ok: false,
-      error: "Couldn't approve the merge. Try again.",
+      error: ["Couldn't approve the merge. Try again."],
     });
   });
 });
@@ -279,20 +280,21 @@ describe("restore", () => {
     H.reply = refused("human-only");
     expect(await opening("restore", ID)()).toEqual({
       ok: false,
-      error: "Only the human may restore a sealed item.",
+      error: ["Only the human may restore a sealed item."],
     });
     H.reply = refused({ unclean: ["item.md"] });
     expect(await opening("restore", ID)()).toEqual({
       ok: false,
-      error:
+      error: [
         "1 local edit(s) in this item: item.md. Commit or discard the local edit, or delete it if git ignores it, then restore.",
+      ],
     });
     H.reply = refused("not-tampered");
     expect((await opening("restore", ID)()).ok).toBe(false);
     H.reply = { ok: false, fail: { type: "network" } };
     expect(await opening("restore", ID)()).toEqual({
       ok: false,
-      error: "Couldn't restore. Try again.",
+      error: ["Couldn't restore. Try again."],
     });
   });
   test("lost attempt then not-tampered is success", async () => {
@@ -365,7 +367,7 @@ describe("DAG override (D9)", () => {
   test("opening sends the dag override with the trimmed reason; one key per opening", async () => {
     H.reply = { ok: false, fail: { type: "network" } };
     const a = opening("dag", ID);
-    expect(await a(" why ", "5")).toEqual({ ok: false, error: "Couldn't override. Try again." });
+    expect(await a(" why ", "5")).toEqual({ ok: false, error: ["Couldn't override. Try again."] });
     await a(" why ", "5");
     expect(H.sent.map((x) => x.body)).toEqual([
       { kind: "dag", override: { coord: "5", reason: "why" } },
@@ -395,12 +397,12 @@ describe("DAG override (D9)", () => {
     H.reply = refuse({ dag: { "coord-removed": { coord: "1" } } });
     expect(await opening("dag", ID)("why", "1")).toEqual({
       ok: false,
-      error: "This task was removed from the plan.",
+      error: ["This task was removed from the plan."],
     });
     H.reply = refuse("item-terminal");
     expect(await opening("dag", ID)("why", "1")).toEqual({
       ok: false,
-      error: "This item is read-only.",
+      error: ["This item is read-only."],
     });
   });
 });

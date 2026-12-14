@@ -1,13 +1,30 @@
 import type { DocGate, ItemView, Pre, Until } from "../api";
 import { KINDS } from "../board/Card";
-import { docLabel, untilLabel } from "./labels";
+import { docLabel, idSeg, type Seg, segsText, untilLabel } from "./labels";
 import { assertNever } from "./never";
 import type { RuleCtx } from "./rules";
 
-function depsText(u: Until, ctx: RuleCtx): string {
+function depsSegs(u: Until, ctx: RuleCtx): Seg[] {
   const deps = ctx.item?.deps.filter((d) => d.until === u) ?? [];
-  if (deps.length === 0) return `Dependencies ${untilLabel(u)} (until ${u})`;
-  return deps.map((d) => `${d.target} ${untilLabel(u)} (dependency, until ${u})`).join(", ");
+  if (deps.length === 0) return [`Dependencies ${untilLabel(u)} (until ${u})`];
+  return deps.flatMap((d, i) => [
+    ...(i ? [", "] : []),
+    idSeg(d.target),
+    ` ${untilLabel(u)} (dependency, until ${u})`,
+  ]);
+}
+
+export function preSegs(p: Pre, ctx: RuleCtx = {}): Seg[] {
+  switch (p) {
+    case "start-edges":
+      return depsSegs("start", ctx);
+    case "implement-edges":
+      return depsSegs("implement", ctx);
+    case "merge-edges":
+      return depsSegs("merge", ctx);
+    default:
+      return [preText(p, ctx)];
+  }
 }
 
 const listText = (xs: string[]) =>
@@ -71,11 +88,9 @@ export function preText(p: Pre, ctx: RuleCtx = {}): string {
         : "An assignee";
     }
     case "start-edges":
-      return depsText("start", ctx);
     case "implement-edges":
-      return depsText("implement", ctx);
     case "merge-edges":
-      return depsText("merge", ctx);
+      return segsText(preSegs(p, ctx));
     case "dag-complete":
       return "Every DAG task approved";
     case "capacity":

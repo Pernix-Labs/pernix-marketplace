@@ -500,7 +500,7 @@ test("prefetch: card pointerenter starts the chunk fetch, once", async ({ fake, 
 
 test("prefetch: card focus starts the chunk fetch", async ({ fake, page }) => {
   const chunks = await frozenBoard(page, fake);
-  const onCard = () => page.evaluate(() => !!document.activeElement?.closest(".px-card"));
+  const onCard = () => page.evaluate(() => !!document.activeElement?.closest(".px-card__link"));
   for (let i = 0; i < 60 && !(await onCard()); i++) await page.keyboard.press("Tab");
   expect(await onCard()).toBe(true);
   await expect.poll(() => chunks.length).toBe(1);

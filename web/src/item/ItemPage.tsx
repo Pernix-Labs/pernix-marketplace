@@ -9,6 +9,7 @@ import { Link } from "../router";
 import type { Params } from "../routes";
 import { useStore } from "../store";
 import { useNow } from "../time";
+import { Copyable } from "../ui/Copyable";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
 import { Tabs } from "../ui/Tabs";
@@ -76,7 +77,9 @@ export function ItemPage({ params }: { params: Params }) {
             </Link>
           }
         >
-          There is no item {id} on this board.
+          <>
+            There is no item <Copyable text={id}>{id}</Copyable> on this board.
+          </>
         </EmptyState>
       </div>
     );

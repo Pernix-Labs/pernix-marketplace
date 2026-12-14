@@ -1013,7 +1013,7 @@ test('tasks approval commits the frontmatter; no doc phase after tasks', () => {
 
 test('merge confirm copy matches Needs: checks are green', () => {
   const ui = read('web/src/item/confirm.tsx')
-  has(ui, ': checks are green. The foreman merges pull request #${v.pr?.number}.')
+  has(ui, ': checks are green. The foreman merges pull request #{v.pr?.number}.')
   has(read('web/e2e/confirm.spec.ts'), '“Merge fixture”: checks are green. The foreman merges pull request #42.')
   has(read('web/src/needs/NeedsPage.tsx'), 'The foreman merges: checks are green.')
   assert.ok(!ui.includes('once its checks pass'))

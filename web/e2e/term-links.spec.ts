@@ -41,7 +41,7 @@ test("assignment handle: focus ok shows nothing; focus fails copies with Copied"
 }) => {
   await signIn(page, fake, isMobile ? `/items/${v.id}` : `/items/${v.id}/assignments`);
   await page.evaluate(() => navigator.clipboard.writeText(""));
-  const link = page.getByRole("button", { name: NAME, exact: true });
+  const link = page.getByRole("button", { name: NAME, exact: true }).first();
   await expect(link).toHaveText(HANDLE);
 
   await link.click();

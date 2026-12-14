@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
 import type { ActorView, Approval, Channel, EndReason, ItemView, LwwLoss, Op } from "../api";
-import { actorText, channelText, endReasonText, opText } from "./history";
+import { actorText, channelText, endReasonText, opSegs, opText } from "./history";
 
 type Tag<T> = T extends string ? T : keyof T;
 type Covers<T, A extends readonly unknown[]> = [Exclude<Tag<T>, Tag<A[number]>>] extends [never]
@@ -202,4 +202,10 @@ test("lww row: design text, today's text when fields or machine is missing", () 
   expect(opText(lww({ wonOn: "mac-7f3a" }), view)).toBe("Edited on two machines");
   expect(opText(lww({ fields: [], wonOn: "mac-7f3a" }), view)).toBe("Edited on two machines");
   expect(opText(lww({ fields: ["title"] }), view)).toBe("Edited on two machines");
+});
+
+test("G6: the attachment id a history line falls back to is a copyable segment", () => {
+  const A = "at_0123456789";
+  const segs = opSegs({ "attachment-added": A } as unknown as Op, view);
+  expect(segs.flatMap((s) => (typeof s === "object" ? [s.id] : []))).toEqual([A]);
 });

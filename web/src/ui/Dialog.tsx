@@ -1,5 +1,6 @@
 import type { ComponentChildren, RefObject } from "preact";
-import { useId, useLayoutEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import { LIVE_ATTR } from "./copy";
 import { IconButton } from "./IconButton";
 
 const FOCUSABLE =
@@ -14,7 +15,8 @@ export function inertOutside(root: HTMLElement): HTMLElement[] {
         sib !== el &&
         sib instanceof HTMLElement &&
         !sib.inert &&
-        !sib.classList.contains("px-toasts")
+        !sib.classList.contains("px-toasts") &&
+        !sib.hasAttribute(LIVE_ATTR)
       ) {
         sib.inert = true;
         inerted.push(sib);
@@ -51,9 +53,10 @@ export function useModal(
     open.push(root);
     const list = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
     // Footer primary only: a primary inside the body (Docs Approve) must not take focus on open.
+    // Nor may the copy button of an id in the heading: Enter would overwrite the clipboard.
     (
       root.querySelector<HTMLElement>("[class*=__foot] .px-btn--primary:not(:disabled)") ??
-      list()[0]
+      list().find((el) => !el.matches(".px-copy"))
     )?.focus();
 
     const onKey = (e: KeyboardEvent) => {
@@ -89,6 +92,7 @@ export function useModal(
 
 export type ModalProps = {
   title: string;
+  heading?: ComponentChildren;
   summary?: ComponentChildren;
   children?: ComponentChildren;
   footer?: ComponentChildren;
@@ -98,13 +102,13 @@ export type ModalProps = {
 export function Dialog({
   size = "sm",
   title,
+  heading,
   summary,
   children,
   footer,
   onClose,
 }: ModalProps & { size?: "sm" | "md" | "lg" }) {
   const ref = useRef<HTMLDivElement>(null);
-  const id = useId();
   useModal(ref, onClose);
   return (
     <div class="px-scrim px-scrim--center">
@@ -113,13 +117,11 @@ export function Dialog({
         class={`px-dialog px-dialog--${size}`}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={id}
+        aria-label={title}
       >
         <div class="px-dialog__head">
           <div class="px-dialog__text">
-            <h2 id={id} class="px-dialog__title">
-              {title}
-            </h2>
+            <h2 class="px-dialog__title">{heading ?? title}</h2>
             {summary && <p class="px-dialog__summary">{summary}</p>}
           </div>
           <IconButton icon="close" label="Close" size="sm" onClick={onClose} />

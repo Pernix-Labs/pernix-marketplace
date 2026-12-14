@@ -11,29 +11,26 @@ import { phaseText } from "../text/review";
 import { useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
 import { EmptyState } from "../ui/EmptyState";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
+import { Who } from "../ui/Who";
 import { byCaseId, defaultReport, reportRows, reviewCap, runSummary, runTone } from "./model";
 import { CaseTable, Chip, RunTable, VerdictChip } from "./RunTable";
 import {
   BACK,
   CODE_REVIEW,
   capMeta,
-  caseNote,
-  caseReviewBy,
   casesTitle,
   EMPTY_BODY,
   EMPTY_TITLE,
   FAIL_ROUTES,
-  headText,
   LOAD_FAILED,
   QA,
-  reviewedBy,
   roundText,
   runText,
-  runTitle,
   summaryText,
 } from "./text";
 
@@ -43,29 +40,30 @@ const Actor = ({ a }: { a: ActorView | null }) =>
 type RowProps = {
   href: string | null;
   on: boolean;
+  name: string;
   head: ComponentChildren;
   who: ComponentChildren;
   file: string | null;
 };
 
-/** A row links only once its report exists (R13.4). */
-function Row({ href, on, head, who, file }: RowProps) {
-  const body = (
-    <>
-      <span class="px-rlist__head">{head}</span>
-      {who}
-      {file && <span class="px-rlist__file">{file}</span>}
-    </>
-  );
+/** A row links only once its report exists (R13.4). The link covers the row; buttons sit beside it. */
+function Row({ href, on, name, head, who, file }: RowProps) {
   return (
     <li>
-      {href ? (
-        <Link class="px-rlist__row" href={href} aria-current={on ? "true" : undefined}>
-          {body}
-        </Link>
-      ) : (
-        <div class="px-rlist__row">{body}</div>
-      )}
+      <div class="px-rlist__row">
+        <span class="px-rlist__head">
+          {href ? (
+            <Link href={href} aria-current={on ? "true" : undefined}>
+              {name}
+            </Link>
+          ) : (
+            name
+          )}
+          {head}
+        </span>
+        {who}
+        {file && <span class="px-rlist__file">{file}</span>}
+      </div>
     </li>
   );
 }
@@ -123,9 +121,9 @@ export function ReportsTab({ view }: PartProps) {
                 key={r.n}
                 href={href(r.file)}
                 on={!!r.file && r.file.id === sel}
+                name={roundText(r.n)}
                 head={
                   <>
-                    {roundText(r.n)}
                     <VerdictChip v={r.report ? r.verdict : null} />
                     {r.found && <span class="px-rlist__meta">{r.found}</span>}
                   </>
@@ -148,12 +146,14 @@ export function ReportsTab({ view }: PartProps) {
               <Row
                 href={href(c.review)}
                 on={!!c.review && c.review.id === sel}
+                name={phaseText("cases")}
                 head={
                   <>
-                    {phaseText("cases")}
                     <VerdictChip v={c.caseVerdict} />
                     {c.caseReviewer && (
-                      <span class="px-rlist__meta">{reviewedBy(actorText(c.caseReviewer))}</span>
+                      <span class="px-rlist__meta">
+                        Reviewed by <Who a={c.caseReviewer} text={actorText} />
+                      </span>
                     )}
                   </>
                 }
@@ -168,11 +168,13 @@ export function ReportsTab({ view }: PartProps) {
                   key={r.n}
                   href={href(r.file)}
                   on={!!r.file && r.file.id === sel}
+                  name={runText(r.n, !!c)}
                   head={
                     <>
-                      {runText(r.n, !!c)}
                       <Chip tone={t.toLowerCase()} text={t} />
-                      <span class="px-rlist__meta">{headText(r.run.head)}</span>
+                      <span class="px-rlist__meta">
+                        Head <Copyable text={r.run.head}>{r.run.head.slice(0, 7)}</Copyable>
+                      </span>
                     </>
                   }
                   who={<Actor a={r.run.by} />}
@@ -188,7 +190,6 @@ export function ReportsTab({ view }: PartProps) {
 
   const run = rows.runs.find((r) => r.file && r.file.id === sel);
   const caseAt = c?.review && c.review.id === sel && c.reviews.length > 0 ? c.review.at : null;
-  const by = c?.caseReviewer ? actorText(c.caseReviewer) : null;
   const report =
     body.state === "ok" ? (
       <MarkdownHtml html={body.html} />
@@ -214,7 +215,10 @@ export function ReportsTab({ view }: PartProps) {
       {run && (
         <>
           <header class="px-panel__head">
-            <h2 class="px-panel__title">{runTitle(run.n, run.run.head)}</h2>
+            <h2 class="px-panel__title">
+              QA run {run.n} · head{" "}
+              <Copyable text={run.run.head}>{run.run.head.slice(0, 7)}</Copyable>
+            </h2>
             <span class="px-panel__meta">{summaryText(runSummary(run.run))}</span>
           </header>
           <RunTable cases={byCaseId(run.run.cases)} stacked={mobile} />
@@ -225,7 +229,11 @@ export function ReportsTab({ view }: PartProps) {
         <>
           <header class="px-panel__head">
             <h2 class="px-panel__title">{casesTitle(c.reviews.length)}</h2>
-            {by && <span class="px-panel__meta">{caseReviewBy(by)}</span>}
+            {c?.caseReviewer && (
+              <span class="px-panel__meta">
+                Case review by <Who a={c.caseReviewer} text={actorText} />
+              </span>
+            )}
           </header>
           <CaseTable rows={c.reviews} stacked={mobile} />
           {!mobile &&
@@ -233,7 +241,14 @@ export function ReportsTab({ view }: PartProps) {
               (r) =>
                 r.note && (
                   <p key={r.path} class="px-reports__note">
-                    {caseNote(r.id, r.note, by, timeText(caseAt, now))}
+                    <Copyable text={r.id}>{r.id}</Copyable>: “{r.note}”
+                    {c.caseReviewer && (
+                      <>
+                        {" "}
+                        <Who a={c.caseReviewer} text={actorText} />
+                      </>
+                    )}
+                    , {timeText(caseAt, now)}
                   </p>
                 ),
             )}

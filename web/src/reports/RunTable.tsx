@@ -1,6 +1,7 @@
 import type { CaseResult, Verdict } from "../api";
 import { Link } from "../router";
 import { failText, outcomeText, verdictText } from "../text/review";
+import { Copyable } from "../ui/Copyable";
 import { PathLink } from "../ui/PathLink";
 import type { CaseRow } from "./model";
 import { CASE_COLUMNS, COLUMNS, followUp, RUNNING, WAIVED } from "./text";
@@ -40,7 +41,9 @@ export function RunTable({ cases, stacked }: { cases: CaseResult[]; stacked: boo
         <tbody>
           {cases.map((c) => (
             <tr key={c.case}>
-              <td class="px-runtable__case">{caseText(c.case)}</td>
+              <td class="px-runtable__case">
+                <Copyable text={c.case}>{caseText(c.case)}</Copyable>
+              </td>
               <td>
                 <Chip tone={tone(c)} text={c.waiver ? WAIVED : outcomeText(c.outcome)} />
               </td>
@@ -49,7 +52,11 @@ export function RunTable({ cases, stacked }: { cases: CaseResult[]; stacked: boo
                 {c.waiver ? (
                   <>
                     {c.waiver.reason}{" "}
-                    <Link href={`/items/${c.waiver.followUp}`}>{followUp(c.waiver.followUp)}</Link>
+                    <Copyable text={c.waiver.followUp}>
+                      <Link href={`/items/${c.waiver.followUp}`}>
+                        {followUp(c.waiver.followUp)}
+                      </Link>
+                    </Copyable>
                   </>
                 ) : (
                   "—"
@@ -80,7 +87,9 @@ export function CaseTable({ rows, stacked }: { rows: CaseRow[]; stacked: boolean
         <tbody>
           {rows.map((r) => (
             <tr key={r.path}>
-              <td class="px-runtable__case">{r.id}</td>
+              <td class="px-runtable__case">
+                <Copyable text={r.id}>{r.id}</Copyable>
+              </td>
               {!stacked && <td>{r.folder ?? "—"}</td>}
               <td>
                 <VerdictChip v={r.verdict} />

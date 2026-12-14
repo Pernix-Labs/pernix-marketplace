@@ -47,8 +47,8 @@ const capped: ItemView = {
 async function checkRounds(page: Page) {
   const c = card(page, "Code Review");
   const r1 = row(page, /^Round 1/);
-  await expect(r1).toHaveAttribute("href", `${BASE}?report=${AT.review1}`);
-  await expect(r1).toHaveAttribute("aria-current", "true");
+  await expect(r1.getByRole("link")).toHaveAttribute("href", `${BASE}?report=${AT.review1}`);
+  await expect(r1.getByRole("link")).toHaveAttribute("aria-current", "true");
   await expect(r1).toContainText("Changes requested");
   await expect(r1).toContainText("codex · gpt-5");
   await expect(r1).toContainText("review-1.md");
@@ -88,7 +88,7 @@ test.describe("06 states", () => {
     await expect(r).toContainText("Changes requested");
     await expect(r).toContainText("Reviewed by codex");
     await expect(r).toContainText("qa-cases.md");
-    await expect(r).toHaveAttribute("aria-current", "true");
+    await expect(r.getByRole("link")).toHaveAttribute("aria-current", "true");
     await expect(report(page).locator("h1")).toHaveText("qa-case-review.md");
   });
 
@@ -96,7 +96,7 @@ test.describe("06 states", () => {
     await signIn(page, fake, spec);
     await expect(card(page, "QA")).toContainText("Phase 2 · execution");
     const r = row(page, /^Phase 2 · run 1/);
-    await expect(r).toHaveAttribute("aria-current", "true");
+    await expect(r.getByRole("link")).toHaveAttribute("aria-current", "true");
     await expect(r).toContainText("FAIL");
     await expect(r).toContainText("Head bbbbbbb");
     const open = report(page);
@@ -144,6 +144,25 @@ test.describe("06 states", () => {
   });
 });
 
+test("F1: in the cases and run rows each button does only its own action, the rest opens the report", async ({
+  fake,
+  page,
+}) => {
+  await signIn(page, fake, { ...spec, qa: { ...spec.qa, phase: "cases" } });
+  const cases = row(page, /^Phase 1 · cases/);
+  const run = row(page, /run 1/);
+  await cases.getByRole("button", { name: "Copy codex-1" }).click();
+  await run.getByRole("button", { name: "Copy bbbbbbb2cccc" }).click();
+  await expect(page.locator(".px-rlist .px-copy--done")).toHaveCount(2);
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("bbbbbbb2cccc");
+  await expect(page).toHaveURL(BASE);
+  await cases.getByRole("button", { name: "Focus terminal codex-1" }).click();
+  await expect.poll(() => fake.mutations().some((m) => m.path.includes("terminal"))).toBe(true);
+  await expect(page).toHaveURL(BASE);
+  await cases.getByText("qa-cases.md").click({ force: true });
+  await expect(page).toHaveURL(`${BASE}?report=${AT.caseReview}`);
+});
+
 test("No reports yet", async ({ fake, page }) => {
   await signIn(page, fake, null, `/items/${ONE_OFF}/reports`);
   await expect(page.getByText("No reports yet")).toBeVisible();
@@ -185,7 +204,10 @@ test("unknown ?report falls back with replace (desktop: default report, mobile: 
     await expect(card(page, "Code Review")).toBeVisible();
     await expect(report(page)).toHaveCount(0);
   } else {
-    await expect(row(page, /^Phase 2 · run 1/)).toHaveAttribute("aria-current", "true");
+    await expect(row(page, /^Phase 2 · run 1/).getByRole("link")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
     await expect(report(page).locator("h1")).toHaveText("qa-run-1.md");
   }
   await page.goBack();

@@ -21,7 +21,7 @@ export function Banner({
   role,
 }: {
   tone: BannerTone;
-  title: string;
+  title: ComponentChildren;
   children?: ComponentChildren;
   action?: ComponentChildren;
   size?: "desktop" | "mobile";

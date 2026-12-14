@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from "preact/hooks";
 import type { Board, DocKind, ItemView, Stage, SystemStatus } from "../api";
 import { MatrixPickers } from "../assign/Pickers";
 import { autoApproveDefault, autoMergeDefault } from "../client/settings";
-import { docLabel, projectLabel, repoLabel, stageLabel } from "../text/labels";
+import { docLabel, projectLabel, repoLabel, type Seg, stageLabel } from "../text/labels";
 import { Assignee } from "../ui/Assignee";
 import { Icon } from "../ui/Icon";
 import { Radio } from "../ui/Radio";
@@ -240,7 +240,7 @@ export function SidePanels(
     board: Board | null;
     view: ItemView | null;
     baseSkips: Stage[];
-    depErrors: Record<string, string>;
+    depErrors: Record<string, Seg[]>;
     aim?: boolean;
   },
 ) {
