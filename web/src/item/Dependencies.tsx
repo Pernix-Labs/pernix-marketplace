@@ -2,6 +2,7 @@ import type { Dependency, Flag } from "../api";
 import { useBoard } from "../live";
 import { Link } from "../router";
 import { statusText } from "../text/labels";
+import { Copyable } from "../ui/Copyable";
 import { Icon } from "../ui/Icon";
 import { StatusChip } from "../ui/StatusChip";
 import { Panel } from "./HistoryList";
@@ -34,10 +35,12 @@ export function Dependencies({
           const lock = holds(flags, d.target);
           return (
             <li key={d.target} class="px-dep">
-              <Link class="px-cite" href={`/items/${d.target}`}>
-                <Icon name="link" />
-                {d.target}
-              </Link>
+              <Copyable text={d.target}>
+                <Link class="px-cite" href={`/items/${d.target}`}>
+                  <Icon name="link" />
+                  {d.target}
+                </Link>
+              </Copyable>
               <span class="px-dep__text">
                 {e && <span class="px-dep__title">{e.title}</span>}
                 <span class="px-dep__gate">until {d.until}</span>

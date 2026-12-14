@@ -160,7 +160,7 @@ test("Working: current assignment card and history, newest first", async ({
   await expect(action(page, "Start")).toHaveCount(0);
   const cur = card(page, "Current assignment");
   await expect(cur.locator(".px-panel__meta")).toHaveText("Attempt #2");
-  await expect(cur).toContainText("term_8ca9cf · working · ");
+  await expect(cur).toContainText("working · ");
   await expect(cur.locator(".px-assignee__dot--working")).toHaveCount(1);
   for (const [k, val] of [
     ["Worktree", "/scratch/worktrees/pernix/watch-cursor"],
@@ -188,7 +188,7 @@ test("Orca not answering: the line keeps the last value with its age", async ({
   isMobile,
 }) => {
   await open(page, fake, ASSIGN.frozen, isMobile);
-  await expect(card(page, "Current assignment")).toContainText(/ · working · \S+ · as of 4m ago/);
+  await expect(card(page, "Current assignment")).toContainText(/working · \S+ · as of 4m ago/);
 });
 
 test("Agent blocked on you: Waiting on you flag and blocked liveness", async ({
@@ -198,7 +198,7 @@ test("Agent blocked on you: Waiting on you flag and blocked liveness", async ({
 }) => {
   await open(page, fake, ASSIGN.blocked, isMobile);
   await expect(page.locator(".px-ihead")).toContainText("Waiting on you");
-  await expect(card(page, "Current assignment")).toContainText("term_8ca9cf · blocked · ");
+  await expect(card(page, "Current assignment")).toContainText("blocked · ");
   await expect(card(page, "Current assignment").locator(".px-assignee__dot--blocked")).toHaveCount(
     1,
   );

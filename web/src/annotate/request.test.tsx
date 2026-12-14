@@ -78,7 +78,10 @@ function find(n: unknown, ok: (n: VNode<P>) => boolean): VNode<P> | undefined {
   const x = n as VNode<P>;
   return ok(x) ? x : find(x.props?.children, ok);
 }
-const text = (n: VNode) => renderToString(n).replace(/<[^>]*>/g, " ");
+const text = (n: VNode) =>
+  renderToString(n)
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 let set = vi.fn();

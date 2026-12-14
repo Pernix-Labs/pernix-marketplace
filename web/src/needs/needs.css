@@ -122,6 +122,14 @@
   gap: var(--space-1);
   min-width: 0;
 }
+.px-needs__idlink {
+  color: var(--ink-2);
+  font: var(--type-mono-12);
+  text-decoration: none;
+}
+.px-needs__idlink:hover {
+  text-decoration: underline;
+}
 .px-needs__item {
   color: var(--ink);
   text-decoration: none;

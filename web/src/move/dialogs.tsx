@@ -8,7 +8,9 @@ import { preFailureText } from "../text/rules";
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
 import { Icon } from "../ui/Icon";
+import { Ids } from "../ui/Ids";
 import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
 import { Skeleton } from "../ui/Skeleton";
@@ -97,6 +99,11 @@ export function InputDialog({
       <Overlay
         size="md"
         title={`Abandon ${id}?`}
+        heading={
+          <>
+            Abandon <Copyable text={id}>{id}</Copyable>?
+          </>
+        }
         summary="It becomes read-only. Threads freeze and the assignment ends."
         footer={footer("danger", "Abandon item")}
         onClose={onClose}
@@ -128,7 +135,15 @@ export function InputDialog({
       <Overlay
         size="md"
         title="Override the round cap"
-        summary={n === null ? <Skeleton /> : `Lets ${id} enter ${sl} round ${n + 1}.`}
+        summary={
+          n === null ? (
+            <Skeleton />
+          ) : (
+            <>
+              Lets <Copyable text={id}>{id}</Copyable> enter {sl} round {n + 1}.
+            </>
+          )
+        }
         footer={footer("danger", "Override")}
         onClose={onClose}
       >
@@ -147,6 +162,11 @@ export function InputDialog({
   return (
     <Overlay
       title={forward ? `Move ${id} to ${st}?` : `Move ${id} back to ${st}?`}
+      heading={
+        <>
+          Move <Copyable text={id}>{id}</Copyable> {forward ? "to" : "back to"} {st}?
+        </>
+      }
       summary={needs.confirmDrop ? "This drops the current assignment." : undefined}
       footer={footer("primary", `Move to ${st}`)}
       onClose={onClose}
@@ -204,15 +224,19 @@ export function FailedDialog({
       }
       onClose={onClose}
     >
-      <p class="px-mv-needs">{preFailureText(report.primary, { item })}</p>
-      <p class="px-mv-needs">{`Moving ${id} to ${st} needs:`}</p>
+      <p class="px-mv-needs">
+        <Ids text={preFailureText(report.primary, { item })} />
+      </p>
+      <p class="px-mv-needs">
+        Moving <Copyable text={id}>{id}</Copyable> to {st} needs:
+      </p>
       <ul class={`px-mv-checks${mobile ? " px-mv-checks--touch" : ""}`}>
         {failedRows(report, item).map((x) => (
           <li key={x.text} class={x.pass ? "px-mv-check" : "px-mv-check px-mv-check--fail"}>
             <Icon name={x.pass ? "check" : "close"} />
             <span>
               <span class="px-sr-only">{x.pass ? "Pass: " : "Fail: "}</span>
-              {x.text}
+              <Ids text={x.text} />
             </span>
           </li>
         ))}

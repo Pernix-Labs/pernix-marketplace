@@ -36,13 +36,10 @@ export const assigneeOf = (a: AssignmentView): AssigneeView =>
       }
     : "none";
 
-const handleOf = (a: AssignmentView) => (typeof a.actor === "object" ? a.actor.agent.handle : "");
-
 export function livenessLine(a: AssignmentView, now: number): string {
-  const h = handleOf(a).slice(0, 11);
   const l = a.liveness;
-  if (!l || l.state === "unknown") return `${h} · no recent status`;
-  const line = `${h} · ${l.state} · ${age(l.since, now)}`;
+  if (!l || l.state === "unknown") return "no recent status";
+  const line = `${l.state} · ${age(l.since, now)}`;
   if (l.observedAgeMs === null) return line;
   const seen = ago(now - l.observedAgeMs, now);
   return `${line} · as of ${seen}`;

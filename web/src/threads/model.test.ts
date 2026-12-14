@@ -85,8 +85,11 @@ test("excerpt uses latest author and first line", () => {
     post("human", "<p>q</p>", 1),
     post(claude, "<p>Done.</p>\n<p>More</p>", 2),
   ]);
-  expect(excerpt(t, text)).toBe("claude · opus · term_1: Done.");
-  expect(excerpt(thread("t1", [post("human", "<p>q</p>", 1)]), text)).toBe("you: q");
+  expect(excerpt(t, text)).toEqual({ by: claude, text: "Done." });
+  expect(excerpt(thread("t1", [post("human", "<p>q</p>", 1)]), text)).toEqual({
+    by: "human",
+    text: "q",
+  });
 });
 
 describe("turnOf", () => {

@@ -1,4 +1,5 @@
 import "./changes.css";
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { BlobInfo, SealChange, SealChanges } from "../api";
 import { sealChanges } from "../client/seal";
@@ -26,7 +27,7 @@ export function ShowChanges({
   onClose,
 }: {
   id: string;
-  summary: string;
+  summary: ComponentChildren;
   onClose(): void;
 }) {
   const mobile = useMobile();

@@ -4,8 +4,8 @@ import { Icon } from "./Icon";
 
 export type FieldText = {
   label: string;
-  helper?: string;
-  error?: string;
+  helper?: ComponentChildren;
+  error?: ComponentChildren;
 };
 
 export function FieldShell({

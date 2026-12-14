@@ -80,24 +80,24 @@
   border: 0 solid currentColor;
 }
 .px-copy::before {
-  left: 3px;
-  top: 3px;
+  left: calc(50% - 6px);
+  top: calc(50% - 6px);
   width: 8px;
   height: 8px;
   border-width: 1.5px 0 0 1.5px;
   border-radius: 2px 0 0 0;
 }
 .px-copy::after {
-  left: 6px;
-  top: 6px;
+  left: calc(50% - 2px);
+  top: calc(50% - 2px);
   width: 8px;
   height: 8px;
   border-width: 1.5px;
   border-radius: 2px;
 }
 .px-copy--done::before {
-  left: 6px;
-  top: 3px;
+  left: calc(50% - 2.5px);
+  top: calc(50% - 4.5px);
   width: 5px;
   height: 9px;
   border-width: 0 1.5px 1.5px 0;

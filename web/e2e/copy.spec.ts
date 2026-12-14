@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { boardOf } from "./fake/fixtures";
+import { boardOf, NEEDS_NOW, needsBoard } from "./fake/fixtures";
 import { expect, test } from "./test";
 
 async function ready(page: Page, fake: { issueToken(): string }, path = "/board") {
@@ -52,4 +52,27 @@ test("the copy button keeps its space; it shows on hover and always on touch, wi
     await page.locator(".px-card").first().hover();
     await expect(copy).toHaveCSS("opacity", "1");
   }
+});
+
+test("F7: on the Needs list the id is a link to its item and the copy button sits beside the link", async ({
+  fake,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  fake.setBoard(needsBoard);
+  await page.clock.setFixedTime(NEEDS_NOW);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/needs-you");
+  await expect(page.getByRole("heading", { level: 1, name: "Needs you" })).toBeVisible();
+  const link = page.locator(".px-needs__li a.px-needs__idlink").first();
+  const id = (await link.textContent()) ?? "";
+  expect(id).toMatch(/^it_/);
+  await expect(link).toHaveAttribute("href", `/items/${id}`);
+  await expect(
+    page
+      .locator(".px-needs__li")
+      .first()
+      .getByRole("button", { name: `Copy ${id}` }),
+  ).toBeVisible();
+  expect(await page.locator(".px-needs__li a button, .px-needs__li button a").count()).toBe(0);
 });

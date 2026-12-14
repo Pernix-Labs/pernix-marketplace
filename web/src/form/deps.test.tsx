@@ -70,11 +70,19 @@ describe("Deps", () => {
     );
     expect(s).toContain('href="/items/item-2"');
     expect(s).toContain('<span class="px-deps-form__title">Fixture item 2</span>');
-    expect(s).toContain('<span class="px-deps-form__title">gone-1</span>');
+    expect(s).toContain('<span class="px-deps-form__title"></span>');
     expect(s).toContain("until implement");
     expect(s).toContain("In Progress waits until item-2 is Done.");
     expect(s).toContain('aria-label="More for item-2"');
     expect(s).not.toContain("None. This item");
+  });
+
+  test("F1: the dependency id is a link, its copy button sits after the link", () => {
+    const s = renderToString(<Deps {...base} deps={[{ target: "item-2", until: "implement" }]} />);
+    expect(s).toMatch(
+      /<a class="px-deps-form__cite" href="\/items\/item-2">[\s\S]*?<\/a><button type="button" class="px-copy" aria-label="Copy item-2">/,
+    );
+    expect(s).not.toMatch(/<a [^>]*>(?:(?!<\/a>)[\s\S])*<button/);
   });
 
   test("blocked prefix renders", () => {

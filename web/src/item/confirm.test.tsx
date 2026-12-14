@@ -54,6 +54,7 @@ const io = { files: [] as string[], busy: false, error: null, onConfirm: noop, o
 const text = (n: VNode) =>
   renderToString(n)
     .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&quot;/g, '"');
 const base = {

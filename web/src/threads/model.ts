@@ -1,5 +1,4 @@
-import type { Flag, PostView, ThreadView } from "../api";
-import { actorText } from "../text/history";
+import type { ActorView, Flag, PostView, ThreadView } from "../api";
 import { domText, firstLine, type TextOf } from "./title";
 
 export { titleOf } from "./title";
@@ -7,9 +6,12 @@ export { titleOf } from "./title";
 const latest = (t: ThreadView): PostView | undefined => t.posts.at(-1);
 const latestAt = (t: ThreadView): number => latest(t)?.at ?? t.at;
 
-export function excerpt(t: ThreadView, textOf: TextOf = domText): string {
+export function excerpt(
+  t: ThreadView,
+  textOf: TextOf = domText,
+): { by: ActorView; text: string } | null {
   const p = latest(t);
-  return p ? `${actorText(p.author)}: ${firstLine(textOf(p.bodyHtml))}` : "";
+  return p ? { by: p.author, text: firstLine(textOf(p.bodyHtml)) } : null;
 }
 
 export function turnOf(t: ThreadView, flags: Flag[]): "you" | { agent: string | null } | null {

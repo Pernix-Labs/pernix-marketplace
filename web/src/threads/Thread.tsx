@@ -13,6 +13,7 @@ import { ComposerStub, settleReply } from "./ComposerStub";
 import { titleOf, turnOf } from "./model";
 import { Post } from "./Post";
 import { type Io, type Pending, queue, send, shownPending } from "./send";
+import { ThreadName } from "./ThreadName";
 import {
   newPostText,
   postsText,
@@ -115,7 +116,9 @@ export function Thread({
   return (
     <section class="px-panel px-thread" aria-label={titleOf(t)}>
       <header class="px-thread__head">
-        <h2 class="px-panel__title">{titleOf(t)}</h2>
+        <h2 class="px-panel__title">
+          <ThreadName t={t} />
+        </h2>
         <span class="px-panel__meta">
           {postsText(t.posts.length)}
           {turn && ` · ${turnText(turn)}`}

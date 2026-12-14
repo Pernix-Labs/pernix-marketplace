@@ -9,7 +9,7 @@ import { Textarea } from "../ui/Textarea";
 
 export type ConfirmProps = {
   title: string;
-  body: string;
+  body: ComponentChildren;
   confirm: string;
   busyLabel: string;
   tone: "primary" | "danger";

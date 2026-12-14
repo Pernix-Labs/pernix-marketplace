@@ -19,6 +19,7 @@ import { Copyable } from "../ui/Copyable";
 import { EmptyState } from "../ui/EmptyState";
 import { useLeaveGuard } from "../ui/guard";
 import { IconButton } from "../ui/IconButton";
+import { Ids } from "../ui/Ids";
 import { useMobile } from "../ui/media";
 import { StatusChip } from "../ui/StatusChip";
 import { countText, errorCount, savedText } from "./errors";
@@ -83,7 +84,7 @@ function Edit({ id }: { id: string }) {
             </Link>
           }
         >
-          There is no item {id} on this board.
+          <Ids text={`There is no item ${id} on this board.`} />
         </EmptyState>
       </div>
     );
@@ -318,7 +319,7 @@ function Form({
         )}
         <div class="px-form__row">
           <h1 class={mobile ? "px-sr-only" : "px-form__h1"} tabindex={-1}>
-            {head}
+            <Ids text={head} />
           </h1>
           {mobile && id && (
             <Copyable text={id}>
@@ -347,12 +348,14 @@ function Form({
           title={READ_ONLY}
           size={tone}
           action={
-            <Link
-              class={`px-btn px-btn--secondary px-btn--${mobile ? "touch" : "sm"}`}
-              href={`/items/${id}`}
-            >
-              {openItem(id)}
-            </Link>
+            <Copyable text={id}>
+              <Link
+                class={`px-btn px-btn--secondary px-btn--${mobile ? "touch" : "sm"}`}
+                href={`/items/${id}`}
+              >
+                {openItem(id)}
+              </Link>
+            </Copyable>
           }
         />
       )}
@@ -460,7 +463,7 @@ export function Failure({
     <Banner
       tone="error"
       role="alert"
-      title={title}
+      title={<Ids text={title} />}
       size={tone}
       action={
         o.failure === "network" && (
@@ -472,7 +475,7 @@ export function Failure({
     >
       {(body || fields.length > 0 || deps.length > 0) && (
         <>
-          {body}
+          {body && <Ids text={body} />}
           {(fields.length > 0 || deps.length > 0) && (
             <span class="px-form__fixes">
               {fields.map((k) => (

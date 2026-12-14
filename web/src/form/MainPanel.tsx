@@ -3,6 +3,7 @@ import type { ItemType } from "../api";
 import { type EditorApi, MarkdownEditor } from "../editor/MarkdownEditor";
 import { Link } from "../router";
 import { typeLabel } from "../text/labels";
+import { Copyable } from "../ui/Copyable";
 import { Radio } from "../ui/Radio";
 import { TextField } from "../ui/TextField";
 import { toast } from "../ui/toasts";
@@ -76,7 +77,9 @@ export function MainPanel({
         />
         {followUp && (
           <p class="px-form__caption">
-            <Link href={`/items/${followUp}`}>{followUpOf(followUp)}</Link>
+            <Copyable text={followUp}>
+              <Link href={`/items/${followUp}`}>{followUpOf(followUp)}</Link>
+            </Copyable>
           </p>
         )}
       </div>

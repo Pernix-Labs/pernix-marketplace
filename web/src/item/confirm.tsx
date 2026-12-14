@@ -7,6 +7,7 @@ import { restoreSeal } from "../client/seal";
 import { stageLabel } from "../text/labels";
 import { ruleText } from "../text/rules";
 import { hhmm } from "../time";
+import { Copyable } from "../ui/Copyable";
 import { Radio } from "../ui/Radio";
 import { Confirm } from "./ConfirmDialog";
 
@@ -88,7 +89,11 @@ export function opening(
   };
 }
 
-const named = (v: ItemView) => `${v.id} “${v.title}”`;
+const named = (v: ItemView) => (
+  <>
+    <Copyable text={v.id}>{v.id}</Copyable> “{v.title}”
+  </>
+);
 
 export function ConfirmAction({
   kind,
@@ -116,7 +121,7 @@ export function ConfirmAction({
       <Confirm
         {...io}
         title="Take back merge approval?"
-        body={`${named(v)}: the foreman won't merge until you approve again.`}
+        body={<>{named(v)}: the foreman won't merge until you approve again.</>}
         confirm="Take back merge approval"
         busyLabel="Taking back…"
         tone="primary"
@@ -127,7 +132,11 @@ export function ConfirmAction({
       <Confirm
         {...io}
         title="Approve merge?"
-        body={`${named(v)}: checks are green. The foreman merges pull request #${v.pr?.number}.`}
+        body={
+          <>
+            {named(v)}: checks are green. The foreman merges pull request #{v.pr?.number}.
+          </>
+        }
         confirm="Approve merge"
         busyLabel="Approving…"
         tone="primary"
@@ -138,7 +147,12 @@ export function ConfirmAction({
       <Confirm
         {...io}
         title="Restore sealed version?"
-        body={`${named(v)}: replaces the current contents of ${files.length} file(s) with the sealed version: ${files.join(", ")}.`}
+        body={
+          <>
+            {named(v)}: replaces the current contents of {files.length} file(s) with the sealed
+            version: {files.join(", ")}.
+          </>
+        }
         confirm="Restore sealed version"
         busyLabel="Restoring…"
         tone="danger"
@@ -151,7 +165,12 @@ export function ConfirmAction({
     <Confirm
       {...io}
       title="Override the round cap?"
-      body={`${named(v)} has ${n} rejections from ${stageLabel(s)}. Override allows one more round${back}. The reason goes to History.`}
+      body={
+        <>
+          {named(v)} has {n} rejections from {stageLabel(s)}. Override allows one more round
+          {back}. The reason goes to History.
+        </>
+      }
       confirm="Override"
       busyLabel="Overriding…"
       tone="danger"
@@ -177,7 +196,7 @@ function DagConfirm({
     <Confirm
       {...io}
       title="Override the DAG cap?"
-      body={`${named(v)}: the chosen task gets one more round. The reason goes to History.`}
+      body={<>{named(v)}: the chosen task gets one more round. The reason goes to History.</>}
       confirm="Override"
       busyLabel="Overriding…"
       tone="danger"

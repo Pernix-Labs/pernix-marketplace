@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import { Banner } from "./Banner";
 import { BottomSheet } from "./BottomSheet";
 import { Connection } from "./Connection";
+import { Copyable } from "./Copyable";
 import { Dialog, inertOutside, restoreTarget } from "./Dialog";
 import { IconButton } from "./IconButton";
 import { ICONS } from "./icons";
@@ -23,13 +24,28 @@ describe.each([
   ["Dialog", Dialog],
   ["BottomSheet", BottomSheet],
 ] as const)("%s", (_, Modal) => {
+  test("a copyable id in the heading does not join the dialog's name", () => {
+    const html = renderToString(
+      <Modal
+        title="Move it_0123456789 to Done?"
+        heading={
+          <>
+            Move <Copyable text="it_0123456789">it_0123456789</Copyable> to Done?
+          </>
+        }
+        onClose={noop}
+      />,
+    );
+    expect(html).toContain('aria-label="Move it_0123456789 to Done?"');
+    expect(html).toContain('aria-label="Copy it_0123456789"');
+  });
   test("is a labelled modal dialog", () => {
     const html = renderToString(<Modal title="Your session ended" onClose={noop} />);
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
-    const id = html.match(/aria-labelledby="([^"]+)"/)?.[1];
-    expect(id).toBeTruthy();
-    expect(html).toMatch(new RegExp(`<h2 id="${id}"[^>]*>Your session ended</h2>`));
+    expect(html).toContain('aria-label="Your session ended"');
+    expect(html).not.toContain("aria-labelledby");
+    expect(html).toContain('<h2 class="px-dialog__title">Your session ended</h2>');
     expect(html).toContain('aria-label="Close"');
   });
 });

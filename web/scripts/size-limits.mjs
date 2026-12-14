@@ -13,7 +13,7 @@ export const SLACK = 1024;
  * @type {Record<string, number>}
  */
 export const SIZES = {
-  entry: 45065,
+  entry: 45127,
 
   "src/form/FormPage.tsx": 26882,
 
@@ -27,7 +27,7 @@ export const SIZES = {
 
   "src/threads/Composer.tsx": 8197,
 
-  "src/attach/AttachmentsCard.tsx": 6236,
+  "src/attach/AttachmentsCard.tsx": 4738,
 
   "src/attach/upload.tsx": 3192,
 
@@ -39,7 +39,7 @@ export const SIZES = {
 
   "src/annotate/NoteEditor.tsx": 7897,
 
-  "src/item/stages.tsx": 7668,
+  "src/item/stages.tsx": 6163,
 
   "src/item/approvals.tsx": 3390,
 
@@ -55,7 +55,7 @@ export const SIZES = {
 
   "src/ui/diagram.ts": 1566466,
 
-  "src/item/changes.tsx": 3836,
+  "src/item/changes.tsx": 1330,
 
   "src/needs/NeedsPage.tsx": 6087,
 
@@ -69,7 +69,7 @@ export const SIZES = {
 
   "src/system/SystemPage.tsx": 15747,
 
-  "src/assign/AssignTab.tsx": 13527,
+  "src/assign/AssignTab.tsx": 11494,
 };
 
 /**
@@ -179,6 +179,7 @@ export const ENTRY_MODULES = [
 export const ENTRY_PRELOADS = [
   "FormPage.css",
   "FormPage.js",
+  "Ids.js",
   "ItemPage.css",
   "ItemPage.js",
   "MarkdownEditor.css",
@@ -200,6 +201,7 @@ export const ENTRY_PRELOADS = [
   "SystemPage.js",
   "Tabs.css",
   "Tabs.js",
+  "TermLink.js",
   "TextField.js",
   "Textarea.js",
   "assign.js",

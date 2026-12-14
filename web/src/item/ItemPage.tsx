@@ -9,6 +9,7 @@ import type { Params } from "../routes";
 import { useStore } from "../store";
 import { useNow } from "../time";
 import { EmptyState } from "../ui/EmptyState";
+import { Ids } from "../ui/Ids";
 import { useMobile } from "../ui/media";
 import { Tabs } from "../ui/Tabs";
 import { Details } from "./Details";
@@ -73,7 +74,7 @@ export function ItemPage({ params }: { params: Params }) {
             </Link>
           }
         >
-          There is no item {id} on this board.
+          <Ids text={`There is no item ${id} on this board.`} />
         </EmptyState>
       </div>
     );

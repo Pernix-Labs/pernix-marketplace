@@ -5,8 +5,10 @@ import { Link } from "../router";
 import { statusText } from "../text/labels";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
+import { Ids } from "../ui/Ids";
 import { Menu } from "../ui/Menu";
 import { useMobile } from "../ui/media";
 import { Popover } from "../ui/Popover";
@@ -153,11 +155,13 @@ function DepRow({
   return (
     <div class="px-deps-form__dep" data-dep={dep.target}>
       <div class="px-deps-form__row">
-        <Link class="px-deps-form__cite" href={`/items/${dep.target}`}>
-          <Icon name="link" />
-          {dep.target}
-        </Link>
-        <span class="px-deps-form__title">{title ?? dep.target}</span>
+        <Copyable text={dep.target}>
+          <Link class="px-deps-form__cite" href={`/items/${dep.target}`}>
+            <Icon name="link" />
+            {dep.target}
+          </Link>
+        </Copyable>
+        <span class="px-deps-form__title">{title}</span>
         {!readOnly && (
           <span class="px-deps-form__more">
             <IconButton
@@ -182,8 +186,8 @@ function DepRow({
       </div>
       <Select
         label={GATE_POINT}
-        helper={helper}
-        error={error}
+        helper={helper ? <Ids text={helper} /> : undefined}
+        error={error ? <Ids text={error} /> : undefined}
         options={GATES}
         value={dep.until}
         size={touch ? "touch" : "md"}

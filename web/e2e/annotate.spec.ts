@@ -163,7 +163,7 @@ test.describe("14 states", () => {
     await expect(sent).toContainText(`Changes requested. Agents watching ${SPEC} were notified.`);
     const line = `pernix item notes ${SPEC} design.md`;
     await expect(sent).toContainText(line);
-    await sent.getByRole("button", { name: "Copy" }).click();
+    await sent.getByRole("button", { name: "Copy", exact: true }).click();
     await expect(page.locator(".px-tip")).toHaveText("Copied");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(line);
     expect(fake.commands().map((c) => c.body)).toEqual([

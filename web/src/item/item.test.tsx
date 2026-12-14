@@ -63,6 +63,8 @@ const { prefetchForm } = await import("../form/lazy");
 
 const ID = "it_0123456789";
 const html = (v: VNode) => renderToString(v);
+const text = (n: unknown) =>
+  typeof n === "string" ? n : renderToString(n as VNode).replace(/<[^>]*>/g, "");
 const ev = (op: Op, at: number, i: number, actor: HistoryView["actor"] = "human"): HistoryView => ({
   id: { item: ID, key: `k${i}`, group: i },
   at,
@@ -189,41 +191,66 @@ describe("notice precedence", () => {
       body: "This item is read-only. Start a follow-up item to continue.",
       action: { label: "New follow-up", href: `/items/new?from=${ID}` },
     }));
-  test("replaced: Replaced by the replacing item's title, actor, date, quoted reason, Open link", () =>
-    expect(
-      noticeFor(
-        v({
-          status: "abandoned",
-          outcome: { superseded: "it_c41d9e2b07" },
-          history: [ev(abandon, 7, 0)],
-        }),
-        "Replacement item",
-      ),
-    ).toEqual({
-      tone: "sealed",
-      title: `Replaced by Replacement item · ${dayText(7)}`,
-      body: "Closed by you. “Superseded by it_c41d9e2b07.” This item is read-only.",
-      action: { label: "Open it_c41d9e2b07", href: "/items/it_c41d9e2b07" },
-    }));
+  test("replaced: Replaced by the replacing item's title, actor, date, quoted reason, Open link", () => {
+    const n = noticeFor(
+      v({
+        status: "abandoned",
+        outcome: { superseded: "it_c41d9e2b07" },
+        history: [ev(abandon, 7, 0)],
+      }),
+      "Replacement item",
+    );
+    expect(n?.tone).toBe("sealed");
+    expect(text(n?.title)).toBe(`Replaced by Replacement item · ${dayText(7)}`);
+    expect(text(n?.body)).toBe(
+      "Closed by you. “Superseded by it_c41d9e2b07.” This item is read-only.",
+    );
+    expect(n?.action).toEqual({
+      label: "Open it_c41d9e2b07",
+      href: "/items/it_c41d9e2b07",
+      copy: "it_c41d9e2b07",
+    });
+  });
   test("replaced by an item not on the board: its id, never an empty title", () =>
     expect(
-      noticeFor(
-        v({
-          status: "abandoned",
-          outcome: { superseded: "it_c41d9e2b07" },
-          history: [ev(abandon, 7, 0)],
-        }),
-      )?.title,
+      text(
+        noticeFor(
+          v({
+            status: "abandoned",
+            outcome: { superseded: "it_c41d9e2b07" },
+            history: [ev(abandon, 7, 0)],
+          }),
+        )?.title,
+      ),
     ).toBe(`Replaced by it_c41d9e2b07 · ${dayText(7)}`));
-  test("dropped: Abandoned by, the date and the quoted reason stay", () =>
-    expect(
-      noticeFor(v({ status: "abandoned", outcome: "dropped", history: [ev(abandon, 7, 0)] })),
-    ).toEqual({
+  test("F4: the abandoning terminal is a terminal link with a copy button, outside any link", () => {
+    const n = noticeFor(
+      v({
+        status: "abandoned",
+        outcome: "dropped",
+        history: [
+          ev(abandon, 7, 0, {
+            agent: { handle: "term_8ca9cf0a", agent: "claude", model: "opus", foreman: false },
+          }),
+        ],
+      }),
+    );
+    const s = html(n?.title as VNode);
+    expect(s).toContain('aria-label="Focus terminal term_8ca9cf0a"');
+    expect(s).toContain('aria-label="Copy term_8ca9cf0a"');
+    expect(text(n?.body)).toBe("“Superseded by it_c41d9e2b07.” This item is read-only.");
+  });
+  test("dropped: Abandoned by, the date and the quoted reason stay", () => {
+    const n = noticeFor(
+      v({ status: "abandoned", outcome: "dropped", history: [ev(abandon, 7, 0)] }),
+    );
+    expect(n).toMatchObject({
       tone: "sealed",
-      title: `Abandoned by you · ${dayText(7)}`,
       body: "“Superseded by it_c41d9e2b07.” This item is read-only.",
-      action: undefined,
-    }));
+    });
+    expect(n?.action).toBeUndefined();
+    expect(text(n?.title)).toBe(`Abandoned by you · ${dayText(7)}`);
+  });
 });
 
 describe("header actions per status", () => {
@@ -473,7 +500,8 @@ describe("dependencies", () => {
     expect(b).toContain('aria-label="Still holds"');
     expect(c).toContain('href="/items/it_cccccccccc"');
     expect(c).not.toContain("px-status");
-    expect(c).not.toContain("aria-label");
+    expect(c).not.toContain('role="img"');
+    expect(c).toContain('aria-label="Copy it_cccccccccc"');
   });
   test("replaced dependency reads Replaced, dropped one reads Abandoned", () => {
     const [r, d] = rows(
@@ -632,7 +660,8 @@ describe("details liveness", () => {
   test("open assignment: live dot state and liveness line", () => {
     const s = html(<Details view={ASSIGN.blocked} system={null} />);
     expect(s).toContain("px-assignee__dot--blocked");
-    expect(s).toContain("term_8ca9cf · blocked · ");
+    expect(s).toContain("blocked · ");
+    expect(s).not.toContain("term_8ca9cf · ");
   });
   test("no open assignment: no line, no dot", () => {
     const s = html(
@@ -724,7 +753,7 @@ describe("page states", () => {
     };
     const s = html(<ItemPage params={{ id: ID }} />);
     expect(s).toContain("Item not found");
-    expect(s).toContain(`There is no item ${ID} on this board.`);
+    expect(s).toContain(`There is no item <span class="px-copyable">${ID}`);
     expect(s).toContain("Go to board");
   });
   test("other failure: Can't load this item + Retry", () => {

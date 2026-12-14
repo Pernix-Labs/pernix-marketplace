@@ -283,7 +283,7 @@ describe("create", () => {
 describe("edit", () => {
   test("Project, Repo and Assignee read-only", () => {
     const html = edit();
-    expect(html).toContain(`Edit ${ID}</h1>`);
+    expect(html).toContain(`Edit <span class="px-copyable">${ID}`);
     expect(html).toContain("Save changes");
     expect(count(html, "Fixed after create.")).toBe(2);
     expect(count(html, 'aria-readonly="true"')).toBeGreaterThanOrEqual(2);

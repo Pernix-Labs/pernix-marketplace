@@ -9,6 +9,7 @@ import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { CodeBlock } from "../ui/CodeBlock";
 import { copyWithTip } from "../ui/copy";
+import { Ids } from "../ui/Ids";
 import { flush } from "./deletes";
 import {
   COPY,
@@ -71,7 +72,9 @@ export function RequestBar(p: {
     <>
       {st.s === "sent" && (
         <div class="px-reqsent" role="status">
-          <p class="px-reqsent__text">{sentText(id)}</p>
+          <p class="px-reqsent__text">
+            <Ids text={sentText(id)} />
+          </p>
           <CodeBlock>{line}</CodeBlock>
           <Button size={size} onClick={(e) => copyWithTip(e.currentTarget, line)}>
             {COPY}

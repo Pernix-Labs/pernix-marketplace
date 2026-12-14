@@ -27,7 +27,7 @@ const dialog = loader(() => import("../item/ConfirmDialog"));
 const merges = (n: number) => `${n} merge${n === 1 ? "" : "s"}`;
 
 type Note = { tone: "success" | "error"; text: string; undo?: Undo; retry?: string[] };
-type Failed = { n: number; lines: string[] };
+type Failed = { n: number; lines: { id: string; error: string }[] };
 
 function Check(p: {
   label: string;
@@ -117,7 +117,9 @@ export function NeedsPage() {
     setConfirming(false);
     const bad = out.filter((o): o is Extract<Sent, { ok: false }> => !o.ok);
     toggle(ok, false);
-    setFailed(bad.length ? { n: ids.length, lines: bad.map((o) => `${o.id}: ${o.error}`) } : null);
+    setFailed(
+      bad.length ? { n: ids.length, lines: bad.map((o) => ({ id: o.id, error: o.error })) } : null,
+    );
     if (!ok.length) return setNote(null);
     const n: Note = {
       tone: "success",
@@ -191,7 +193,9 @@ export function NeedsPage() {
   const item = (r: Row) => (
     <>
       <Copyable text={r.entry.id}>
-        <span class="px-needs__id">{r.entry.id}</span>
+        <Link class="px-needs__idlink" href={r.href}>
+          {r.entry.id}
+        </Link>
       </Copyable>
       <Link class="px-needs__item" href={r.href}>
         <span class="px-needs__title">{r.entry.title}</span>
@@ -256,7 +260,9 @@ export function NeedsPage() {
               <div class="px-needs__fail" role="alert">
                 <p class="px-needs__failtitle">{`${failed.lines.length} of ${merges(failed.n)} not approved`}</p>
                 {failed.lines.map((l) => (
-                  <p key={l}>{l}</p>
+                  <p key={l.id}>
+                    <Copyable text={l.id}>{l.id}</Copyable>: {l.error}
+                  </p>
                 ))}
               </div>
             )}
