@@ -38,6 +38,7 @@ const FILES = {
   "assets/small.js": "export const s = 1;\n",
   "assets/noise.js": randomBytes(4096),
   ".vite/manifest.json": MANIFEST,
+  ".vite/entry-modules.json": "[]",
 };
 
 /** @type {string} */
@@ -90,7 +91,7 @@ test("skips files of 1 KiB or less, files that do not shrink, and .vite", () => 
     br: null,
     gz: null,
   });
-  expect(readdirSync(join(dist, ".vite"))).toEqual(["manifest.json"]);
+  expect(readdirSync(join(dist, ".vite")).sort()).toEqual(["entry-modules.json", "manifest.json"]);
   expect(readFileSync(join(dist, ".vite/manifest.json"), "utf8")).toBe(MANIFEST);
 });
 
@@ -119,8 +120,9 @@ test("check-size and check-dist see the same results before and after (R4.7)", (
   expect(before.dist.status).toBe(1);
   compress(dist);
   mkdirSync(join(dist, ".vite"));
-  // check() deletes .vite, as in the build; put the manifest back for the second run.
+  // check() deletes .vite, as in the build; put its files back for the second run.
   writeFileSync(join(dist, ".vite/manifest.json"), MANIFEST);
+  writeFileSync(join(dist, ".vite/entry-modules.json"), "[]");
   expect(existsSync(join(dist, "index.html.gz"))).toBe(true);
   expect({ check: check(dist), measure: measure(dist), dist: dist_() }).toEqual(before);
 });
