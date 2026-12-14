@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { test as base, type ConsoleMessage, expect, type Page } from "@playwright/test";
 import { type Fake, startFake } from "./fake/server";
+import { nestedControls, watchNested } from "./nested";
 
 const dist = fileURLToPath(new URL("../dist", import.meta.url));
 
@@ -12,7 +13,7 @@ function expectedApiFailure(m: ConsoleMessage): boolean {
   return api && (/\b401\b/.test(m.text()) || m.text().includes("net::ERR_"));
 }
 
-/** Console errors, page errors and CSP violations seen on `page`. */
+/** Console errors, page errors, CSP violations and nested controls seen on `page`. */
 export async function collectErrors(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on("console", (m) => {
@@ -25,6 +26,9 @@ export async function collectErrors(page: Page): Promise<string[]> {
       console.error(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`),
     );
   });
+  // Every spec's page is watched, so each page, tab and dialog the suite opens is checked. Not while measuring.
+  if (process.env.PERNIX_PERF !== "1")
+    await page.addInitScript(`(${watchNested})(${nestedControls})`);
   // Counts stream chunks the page has read, so advance() never moves the clock past an unread keepalive.
   await page.addInitScript(() => {
     const w = window as unknown as { pxReads: number };
