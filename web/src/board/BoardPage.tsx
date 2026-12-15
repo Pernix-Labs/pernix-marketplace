@@ -374,14 +374,22 @@ function Loaded({
             title="No items yet"
             size={mobile ? "mobile" : "page"}
             action={
-              <Link
-                href="/items/new"
-                class={`px-btn px-btn--primary px-btn--${mobile ? "touch" : "md"}`}
-                onPointerEnter={prefetchForm}
-                onFocus={prefetchForm}
-              >
-                New item
-              </Link>
+              <>
+                <Link
+                  href="/system#start-a-foreman"
+                  class={`px-btn px-btn--secondary px-btn--${mobile ? "touch" : "md"}`}
+                >
+                  Start a foreman
+                </Link>
+                <Link
+                  href="/items/new"
+                  class={`px-btn px-btn--primary px-btn--${mobile ? "touch" : "md"}`}
+                  onPointerEnter={prefetchForm}
+                  onFocus={prefetchForm}
+                >
+                  New item
+                </Link>
+              </>
             }
           >
             The foreman adds items as it plans. You can add one too, or run pernix item create.
