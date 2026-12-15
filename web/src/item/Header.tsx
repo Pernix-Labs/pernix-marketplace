@@ -320,6 +320,7 @@ export function Header({
       START_FAILED,
       { set, fresh, say },
       START_DONE[kind],
+      { item: v },
     );
     setStarting(false);
   };

@@ -273,7 +273,8 @@ fn dispatch(n: u8, actor: AgentActor) -> CommandKind {
     })
 }
 
-/// E5: a later dispatch supersedes the open record and opens its own; assignee and status stay.
+/// E5: a later dispatch supersedes the open record and opens its own. From AS the assignee stays,
+/// from FM the dispatched terminal becomes it; the status stays.
 #[test]
 fn record_dispatch_supersedes_open_record() {
     let (mut it, b) = setup();
@@ -300,11 +301,67 @@ fn record_dispatch_supersedes_open_record() {
         EndReason::Dropped
     );
     assert!(it.assignments[2].end.is_none());
-    assert_eq!(it.assignee, before.0);
+    let to = Assignee::Agent(it.assignments[2].actor);
+    assert_eq!((it.assignee, it.status), (to, before.1));
+    assert_eq!(*last_op(&it), Op::Assignee { from: before.0, to });
+    // The assignee already: no second entry.
+    run(&mut it, 6, dispatch(7, rv_agent()), &fm(), &b).unwrap();
+    assert_eq!(it.assignee, to);
+    assert_eq!(*last_op(&it), Op::AssignmentStarted { index: 3 });
     // Outside the working stages.
-    let mut draft = fixture(ItemType::Task, Status::Planned);
-    let e = run(&mut draft, 6, dispatch(7, as_agent()), &H, &b).unwrap_err();
-    assert!(matches!(e, RuleError::WrongStage { .. }), "{e:?}");
+    for s in [Status::Draft, Status::Planned] {
+        let mut x = fixture(ItemType::Task, s);
+        let e = run(&mut x, 1, dispatch(7, as_agent()), &H, &b).unwrap_err();
+        assert!(matches!(e, RuleError::WrongStage { .. }), "{e:?}");
+    }
+    let mut done = fixture(ItemType::Task, Status::Done);
+    let e = run(&mut done, 1, dispatch(7, as_agent()), &H, &b).unwrap_err();
+    assert_eq!(e, RuleError::ItemTerminal);
+}
+
+/// A reboot in Code Review: the record ended `dropped`, the session runs in a new terminal. The
+/// foreman's record makes that terminal the assignee, so its push and move pass.
+#[test]
+fn foreman_dispatch_relinks_a_dropped_coordinator() {
+    let mut it = fixture(ItemType::Task, Status::CodeReview);
+    let b = VecBoard::of(&[&it]);
+    let resumed = AgentActor {
+        handle: text::parse_handle("term_00000000-0000-4000-8000-0000000000aa").unwrap(),
+        ..as_agent()
+    };
+    let me = Actor::Agent(resumed);
+    let push = || CommandKind::RecordPush { sha: sha(7) };
+    run(&mut it, 1, end(EndReason::Dropped, None), &SYS, &b).unwrap();
+    for k in [push(), mv(Status::Qa)] {
+        let e = run(&mut it, 2, k, &me, &b).unwrap_err();
+        assert!(matches!(e, RuleError::ActorNotAllowed { .. }), "{e:?}");
+    }
+    let keep = |it: &Item| {
+        (
+            it.status,
+            it.review.clone(),
+            it.branch.clone(),
+            it.head,
+            it.pr.clone(),
+        )
+    };
+    let before = keep(&it);
+    run(&mut it, 3, dispatch(5, resumed), &fm(), &b).unwrap();
+    assert_eq!(keep(&it), before);
+    assert!(pernix_rules::roles(&it, &me).contains(Role::AS));
+    let mut pushed = it.clone();
+    run(&mut pushed, 4, push(), &me, &b).unwrap();
+    run(&mut it, 4, mv(Status::Qa), &me, &b).unwrap();
+}
+
+#[test]
+fn dispatch_never_replaces_a_human_assignee() {
+    let (mut it, b) = setup();
+    it.assignee = Assignee::Human;
+    for (n, by) in [(1, fm()), (2, H)] {
+        run(&mut it, n, dispatch(4 + n, rv_agent()), &by, &b).unwrap();
+        assert_eq!(it.assignee, Assignee::Human);
+    }
 }
 
 /// E8: the open PR of the pushed branch is linked without a move; the move to PR reuses it.

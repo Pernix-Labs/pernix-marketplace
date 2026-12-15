@@ -449,8 +449,15 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
     const { action, status } = e["wrong-stage"];
     return `Can't ${actionText(action)} in ${statusLabel(status)}.`;
   }
-  if ("no-open-assignment" in e)
-    return `Can't ${actionText(e["no-open-assignment"].action)} without an open assignment.`;
+  if ("no-open-assignment" in e) {
+    const { action } = e["no-open-assignment"];
+    // A start is refused so only in Specifying and In Progress, where an agent's session can be linked.
+    const link =
+      action === "start" && ctx.item && ctx.item.assignee !== "human"
+        ? " Link its session with pernix item dispatched."
+        : "";
+    return `Can't ${actionText(action)} without an open assignment.${link}`;
+  }
   if ("fates-mismatch" in e) {
     const { expected, got } = e["fates-mismatch"];
     return `Expected ${expected} worktree fates, got ${got}.`;

@@ -318,6 +318,20 @@ test("docs-approved follows rules required_docs: test cases per type, QA and leg
   expect(docsApprovedRows({ item: { ...task, needsQa: undefined } })).toEqual([]);
 });
 
+test("a start with no open assignment names item dispatched only on an agent's item", () => {
+  const e: RuleError = { "no-open-assignment": { action: "start" } };
+  const plain = "Can't start it without an open assignment.";
+  const it: ItemView = {
+    ...item("it_3f9a01c2d4"),
+    assignee: { agent: { handle: "term_1", agent: "claude", model: "opus-5.5" } },
+  };
+  expect(ruleText(e, { item: it })).toBe(`${plain} Link its session with pernix item dispatched.`);
+  expect(ruleText(e, { item: { ...it, assignee: "human" } })).toBe(plain);
+  expect(ruleText({ "no-open-assignment": { action: "pause" } }, { item: it })).not.toContain(
+    "dispatched",
+  );
+});
+
 test("unknown variant at runtime returns generic text", () => {
   expect(ruleText("later" as RuleError)).toBe("Not allowed");
   expect(ruleText({ later: 1 } as unknown as RuleError)).toBe("Not allowed");

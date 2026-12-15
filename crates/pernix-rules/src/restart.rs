@@ -2,11 +2,12 @@
 //! records a new one. The status does not change. H and FM.
 
 use pernix_model::{
-    Action, Assignee, AssignmentEnd, AssignmentRecord, AssignmentStart, EndReason, Item, Op,
-    PreFailure, RestartArgs, Role, RoleSet, RuleError, Status,
+    Action, AssignmentEnd, AssignmentRecord, AssignmentStart, EndReason, Item, Op, PreFailure,
+    RestartArgs, Role, RoleSet, RuleError, Status,
     text::{check_reason, check_worktree_path},
 };
 
+use crate::assignment::assign;
 use crate::board::Stamp;
 use crate::matrix::{self, Matrix};
 use crate::roles::{By, intern_agent, primary};
@@ -106,17 +107,7 @@ pub(crate) fn commit(item: &mut Item, plan: Plan, a: RestartArgs, st: &Stamp) {
         worktree_fate: None,
     });
     st.push(item, Op::AssignmentStarted { index });
-    let to = Assignee::Agent(actor);
-    if item.assignee != to {
-        st.push(
-            item,
-            Op::Assignee {
-                from: item.assignee,
-                to,
-            },
-        );
-        item.assignee = to;
-    }
+    assign(item, actor, st);
     // The status stays, so `enter` does not clear the pending (restart) request.
     item.start_request = None;
 }

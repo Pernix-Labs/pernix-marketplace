@@ -9,9 +9,10 @@ use common::support::Daemon;
 use common::support::world::handle;
 use common::support::{fake_orca, serve_catalog};
 use common::{
-    FM, WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, orca_rule, orca_starts,
-    pernix, planned, planned_with, prompt_files, race, receipt_fixture, refuse_catalog, show,
-    start_world, start_world_with, while_orca_call_held, worker_argv, worker_argv_with,
+    FM, TEST_CASES, WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, orca_rule,
+    orca_starts, pernix, planned, planned_with, prompt_files, race, receipt_fixture,
+    refuse_catalog, show, spec_doc, start_world, start_world_with, while_orca_call_held,
+    worker_argv, worker_argv_with,
 };
 use pernix_cli::start::Started;
 use serde_json::Value;
@@ -511,6 +512,61 @@ fn assigned_refusal_says_assigned() {
     assert!(out.is_empty(), "{out}");
     assert_eq!(err, format!("rule: {id} is already assigned\n"));
     assert_eq!(orca_starts(&orca).len(), 1);
+}
+
+/// The next step of a refusal that linking a session fixes, and only of those: no open
+/// assignment (a push, a branch, a restart), and a start past In Progress.
+#[test]
+fn unlinked_refusals_name_item_dispatched() {
+    let (d, fakes, orca, _) = start_world("start-unlinked");
+    let env = fm_env(&d, Some(&orca));
+    let w = handle(WORKER);
+    let sha = "1".repeat(40);
+    let check = |args: &[&str], code: i32, next: Option<&str>| {
+        let (got, out, err) = run(&d, &fakes, &env, args);
+        assert_eq!(got, code, "{args:?}: {out}{err}");
+        let want = next.map(|id| {
+            format!("next step: link the resumed or new session with pernix item dispatched {id}")
+        });
+        let line = err.lines().find(|l| l.contains("item dispatched"));
+        assert_eq!(line, want.as_deref(), "{args:?}: {err}");
+    };
+    let restart = |id| ["item", "start", id, "--restart", "--cause", "gone"];
+
+    let id = &*planned(&d, &fakes, "Unlinked");
+    check(&["item", "pushed", id, &sha], 10, None); // Planned: start it instead
+    check(&record_only(id, CTX, &w), 0, None);
+    check(&["item", "branch", id, "feat/x"], 0, None);
+    check(&["item", "pushed", id, &sha], 0, None);
+    check(&["item", "start", id], 10, None); // assigned
+    check(&["item", "end", id, "--reason", "dropped"], 0, None);
+    check(&["item", "pushed", id, &sha], 10, Some(id));
+    check(&["item", "branch", id, "feat/y"], 10, Some(id));
+    check(&restart(id), 10, Some(id));
+    check(&["item", "start", id], 10, Some(id));
+    check(&["item", "end", id, "--reason", "dropped"], 10, None); // nothing to end
+    check(&["item", "pause", id], 10, None); // nothing to pause
+    // The wire body is as before.
+    let args = [&["--json"][..], &restart(id)].concat();
+    let (code, out, err) = run(&d, &fakes, &env, &args);
+    assert_eq!((code, &*err), (10, ""), "{out}");
+    let v: Value = serde_json::from_str(&out).expect("json");
+    assert_eq!(v["message"], "Start needs an open assignment");
+
+    // Code Review: every start form.
+    spec_doc(&d, &fakes, id, "test-cases", TEST_CASES);
+    check(&["item", "move", id, "--to", "code-review"], 0, None);
+    check(&["item", "pushed", id, &sha], 10, Some(id));
+    check(&restart(id), 10, Some(id));
+    check(&["item", "start", id], 10, Some(id));
+    check(&record_only(id, "ctx_000000000002", &w), 10, Some(id));
+
+    // The human holds it: there is no session to link.
+    let held = &*planned(&d, &fakes, "Held");
+    expect(&d, &fakes, &[], &["item", "start", held, "--human"], 0);
+    check(&["item", "pushed", held, &sha], 10, None);
+    check(&restart(held), 10, None);
+    assert!(orca_starts(&orca).is_empty());
 }
 
 /// R5.7: a failed start reports to the daemon, which frees the lease at once.

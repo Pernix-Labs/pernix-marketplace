@@ -204,7 +204,7 @@ Rows T1-T18 carry actors in requirements R3. Non-move commands:
 | `ResolveThread` | H, thread author | R14.3 |
 | `RecordBranch` | AS, FM | R12.7, T7 |
 | `RecordPush` | AS, FM, RV, QA, QA case author | R12.7, T7. Amended 2026-12-05 (v0.0.4 e2e PF13, foreman ruling Q4): AS and FM at any stage; RV in Code Review, QA and the QA case author in QA (their own stage only) |
-| `RecordDispatch` | AS, FM | Added 2026-12-05 (v0.0.4 e2e E5, ruling Q2 O1): Specifying to PR; ends the open record `superseded`, if any, and opens one for the new dispatch; assignee and status unchanged; `DuplicateDispatch` for a known dispatch |
+| `RecordDispatch` | AS, FM | Added 2026-12-05 (v0.0.4 e2e E5, ruling Q2 O1): Specifying to PR; ends the open record `superseded`, if any, and opens one for the new dispatch; status unchanged; `DuplicateDispatch` for a known dispatch. Amended 2026-12-15 (it_d9424794d6): from FM the dispatched terminal becomes the assignee (`Op::Assignee` when it changes), a human assignee stays; from AS without FM the assignee stays. The terminal is stored with `foreman: false` |
 | `RecordPr` | AS, FM, SYS | Added 2026-12-05 (v0.0.4 e2e E8): In Progress to PR with branch and head, no PR yet; sets `pr` (`PrOpened`); the move to PR then needs no `pr` input |
 | `RecordReview` | AG not in implementer set | R9, R5.2 |
 | `RecordQaCases` | AG not in implementer set (becomes case author) | R10.2 |
