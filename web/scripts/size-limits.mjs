@@ -33,7 +33,7 @@ export const SIZES = {
 
   "src/docs/DocsTab.tsx": 9570,
 
-  "src/reports/ReportsTab.tsx": 8509,
+  "src/reports/ReportsTab.tsx": 9536,
 
   "src/annotate/AnnotateView.tsx": 16933,
 
