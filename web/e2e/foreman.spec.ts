@@ -135,6 +135,38 @@ test("the copy button copies the command, and after a change it copies the new o
   );
 });
 
+test("the copy button is visible without hover, before and after a copy", async ({
+  fake,
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  fake.onAgents(() => ({ status: 200, body: { ...agentMatrix(), agents: ALL } }));
+  await systemPage(page, fake);
+  await page.mouse.move(0, 0);
+  const copy = card(page).getByRole("button", { name: "Copy claude --agent pernix:pernix-foreman" });
+  await expect(copy).toHaveCSS("opacity", "1");
+  await copy.click();
+  await expect(card(page).locator(".px-copy--done")).toHaveCount(1);
+  await page.mouse.move(0, 0);
+  await expect(copy).toHaveCSS("opacity", "1");
+});
+
+test("the OpenCode choice shows the app's OpenCode mark and the picker sits 12 px above the command", async ({
+  fake,
+  page,
+}) => {
+  fake.onAgents(() => ({ status: 200, body: { ...agentMatrix(), agents: ALL } }));
+  await systemPage(page, fake);
+  await card(page).getByRole("button", { name: "Agent", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "OpenCode" }).click();
+  await expect(card(page).locator(".px-select__avatar .px-avatar--opencode")).toBeVisible();
+  const picker = await card(page).locator(".px-field__box").boundingBox();
+  const cmd = await card(page).locator(".px-foreman__cmd").boundingBox();
+  expect(picker && cmd).toBeTruthy();
+  expect(Math.round((cmd?.y ?? 0) - ((picker?.y ?? 0) + (picker?.height ?? 0)))).toBe(12);
+});
+
 test("the plugin link opens the install section in a new tab", async ({ fake, page }) => {
   fake.onAgents(() => ({ status: 200, body: { ...agentMatrix(), agents: ALL } }));
   await systemPage(page, fake);

@@ -299,3 +299,10 @@
 .px-foreman .px-copy {
   opacity: 1;
 }
+/* The picker's helper row is empty here: hide it, or it adds 22 px above the command. */
+.px-foreman .px-field__helper:empty {
+  display: none;
+}
+.px-foreman__pick {
+  gap: var(--space-3);
+}
