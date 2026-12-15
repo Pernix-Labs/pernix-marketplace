@@ -254,7 +254,7 @@ pub enum CommandKind {
     Dag(Box<DagCommand>),
     /// A later dispatch for the item (a follow-up to a finished worker): ends the open record
     /// `superseded`, if any, and opens one. From FM its terminal becomes the assignee, unless the
-    /// human is; the status is unchanged (E5).
+    /// human or the caller itself is; the status is unchanged (E5).
     RecordDispatch(AssignmentStart),
     /// The item's open PR, recorded before the move to PR (E8).
     RecordPr {

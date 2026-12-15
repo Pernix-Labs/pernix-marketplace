@@ -239,11 +239,11 @@ On a `pr` line or C's verdict question:
   3. `orca orchestration run-use --id <run> --json`, then `orca orchestration check --full --json` and handle it.
   4. `orca orchestration worker-list --run <run> --json`. Nudge each `dispatched` worker, never re-dispatch: `orca terminal send --terminal <handle> --text "continue" --enter --json`. Handle missing from `orca terminal list --json` -> halt rule; after a reboot -> Reboot.
   5. `pernix watch --drain`, start sweep.
-- **Reboot**: as restart, once the environment the workers need is back. Coordinator terminal gone on an item in Specifying, In Progress, Code Review, QA or PR -> link a new one; `<task>`, `<path>`: `task` and `worktree` of its last `assignments[]` record.
-  1. Session resumed in a new terminal: `orca orchestration dispatch --task <task> --to <handle> --json`.
+- **Reboot**: as restart, once the environment the workers need is back. Coordinator terminal gone, item in Specifying, In Progress, Code Review, QA or PR -> link a new one; `<task>`, `<path>`: `task` and `worktree` of its last `assignments[]`.
+  1. Resumed in a new terminal: `orca orchestration dispatch --task <task> --to <handle> --json`.
   2. Not resumable: `orca orchestration worker-start --task <task> --worktree "id:<item's repo>::<path>" --agent <agent> --json` plus the item's `--model` and `--effort` (opencode: neither). No creation flags, no `--retry-of` (`task_not_startable`).
-  3. Then `pernix item dispatched <id> --dispatch <new d> --task <task> --worktree <path> --handle <handle> --agent <agent> --model <model>`.
-  4. Mid-run instruction `FOREMAN: linked` to `dispatch:<new d>`. A new coordinator does not see the old one's notes: name the handoff file in the worktree.
+  3. `pernix item dispatched <id> --dispatch <new d> --task <task> --worktree <path> --handle <handle> --agent <agent> --model <model>`.
+  4. Mid-run instruction `FOREMAN: linked` to `dispatch:<new d>`. A new coordinator lacks the old one's notes: name the worktree's handoff file; none -> branch, status, PR, last review report.
 - **Lost mail**: `orca orchestration inbox --terminal run:<run> --limit 50 --full` lists already-read mail.
 
 ## Discipline

@@ -729,10 +729,10 @@ test('resume restart', () => {
 test('resume reboot', () => {
   has(section(F, 'Resume'), '**Reboot**: as restart, once the environment the workers need is back.')
   inOrder(section(F, 'Resume'), '**Reboot**', 'Specifying, In Progress, Code Review, QA or PR', '`orca orchestration dispatch --task <task> --to <handle> --json`', '`orca orchestration worker-start --task <task> --worktree "id:<item\'s repo>::<path>" --agent <agent> --json`',
-    'no `--retry-of`', '`pernix item dispatched <id> ', '`FOREMAN: linked`', 'handoff file')
+    'no `--retry-of`', '`pernix item dispatched <id> ', '`FOREMAN: linked`', 'handoff file; none -> branch, status, PR, last review report')
   has(section(F, 'Starting items'), 'Never `orca orchestration worker-start` for an item. One exception: Reboot step 2')
   has(section(F, 'Resume'), '-> halt rule; after a reboot -> Reboot.')
-  inOrder(section(R, 'Reboot'), '`FOREMAN: linked`', 'run no assignee command', 'from the open assignment record', 'As `## Restart`, after the environment the workers need is back')
+  inOrder(section(R, 'Reboot'), '`FOREMAN: linked`', 'run no assignee command', 'from the open assignment record', 'the handoff file, or without one the branch, status, PR and last review report', 'As `## Restart`, after the environment the workers need is back')
 })
 
 test('lost mail', () => {

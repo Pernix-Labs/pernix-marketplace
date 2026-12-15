@@ -1114,7 +1114,10 @@ pub fn unlinked(body: &[u8], shape: Shape) -> bool {
     };
     match &**r {
         RuleError::NoOpenAssignment { action } => {
-            matches!(action, A::RecordBranch | A::RecordPush | A::Start)
+            matches!(
+                action,
+                A::RecordBranch | A::RecordPush | A::Resume | A::Start
+            )
         }
         RuleError::WrongStage { .. }
         | RuleError::InvalidTransition { .. }

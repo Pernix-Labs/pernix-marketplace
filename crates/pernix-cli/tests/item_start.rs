@@ -535,6 +535,7 @@ fn unlinked_refusals_name_item_dispatched() {
 
     let id = &*planned(&d, &fakes, "Unlinked");
     check(&["item", "pushed", id, &sha], 10, None); // Planned: start it instead
+    check(&["item", "resume", id], 10, None);
     check(&record_only(id, CTX, &w), 0, None);
     check(&["item", "branch", id, "feat/x"], 0, None);
     check(&["item", "pushed", id, &sha], 0, None);
@@ -546,6 +547,7 @@ fn unlinked_refusals_name_item_dispatched() {
     check(&["item", "start", id], 10, Some(id));
     check(&["item", "end", id, "--reason", "dropped"], 10, None); // nothing to end
     check(&["item", "pause", id], 10, None); // nothing to pause
+    check(&["item", "resume", id], 10, Some(id));
     // The wire body is as before.
     let args = [&["--json"][..], &restart(id)].concat();
     let (code, out, err) = run(&d, &fakes, &env, &args);
@@ -566,6 +568,7 @@ fn unlinked_refusals_name_item_dispatched() {
     expect(&d, &fakes, &[], &["item", "start", held, "--human"], 0);
     check(&["item", "pushed", held, &sha], 10, None);
     check(&restart(held), 10, None);
+    check(&["item", "resume", held], 10, None);
     assert!(orca_starts(&orca).is_empty());
 }
 

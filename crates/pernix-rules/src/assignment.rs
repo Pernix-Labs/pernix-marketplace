@@ -119,7 +119,8 @@ fn system_dropped(item: &Item, kind: &CommandKind, by: &By<'_>) -> Option<usize>
 pub struct DispatchPlan {
     /// The open record it supersedes, if any.
     open: Option<usize>,
-    /// FM links the item's coordinator; AS records a worker of its own and stays the assignee.
+    /// FM links the item's coordinator; AS records a worker of its own and stays the assignee,
+    /// also while it still counts as foreman.
     assign: bool,
 }
 
@@ -167,7 +168,9 @@ pub fn check_dispatch(
     }
     Ok(DispatchPlan {
         open: open_assignment(item),
-        assign: by.roles.contains(Role::FM) && item.assignee != Assignee::Human,
+        assign: by.roles.contains(Role::FM)
+            && !by.roles.contains(Role::AS)
+            && item.assignee != Assignee::Human,
     })
 }
 

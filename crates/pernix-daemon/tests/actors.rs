@@ -264,6 +264,14 @@ async fn dispatched_terminal_is_stored_as_worker_while_worker_list_lags() {
     let post = json!({"kind": "open-thread", "body": "live", "needsReply": false, "images": [], "cites": []});
     let v = ok(&cmd(&agent(&d, "b2"), &x, "m4", &post).await);
     assert_eq!(v["events"][0]["actor"]["agent"]["foreman"], true, "{v}");
+    // Still counted as foreman, it records its own worker and stays the assignee.
+    let own = json!({"kind": "record-dispatch", "dispatch": "ctx_000000000003",
+        "task": "task_000000000003", "worktree": "/wt/a1", "actor": actor(A)});
+    let v = ok(&cmd(&agent(&d, "b2"), &x, "m5", &own).await);
+    assert_eq!(v["events"][0]["actor"]["agent"]["foreman"], true, "{v}");
+    let recs = &v["itemView"]["assignments"];
+    assert_eq!(recs[2]["actor"]["agent"]["handle"], handle(A), "{v}");
+    assert_eq!(v["itemView"]["assignee"]["agent"]["handle"], handle("b2"));
     d.stop();
 }
 

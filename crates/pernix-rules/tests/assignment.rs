@@ -274,7 +274,7 @@ fn dispatch(n: u8, actor: AgentActor) -> CommandKind {
 }
 
 /// E5: a later dispatch supersedes the open record and opens its own. From AS the assignee stays,
-/// from FM the dispatched terminal becomes it; the status stays.
+/// from FM without AS the dispatched terminal becomes it; the status stays.
 #[test]
 fn record_dispatch_supersedes_open_record() {
     let (mut it, b) = setup();
@@ -352,6 +352,21 @@ fn foreman_dispatch_relinks_a_dropped_coordinator() {
     let mut pushed = it.clone();
     run(&mut pushed, 4, push(), &me, &b).unwrap();
     run(&mut it, 4, mv(Status::Qa), &me, &b).unwrap();
+}
+
+/// D1: a just-linked coordinator counts as foreman until the worker list shows its dispatch; the
+/// worker it records does not take the item from it.
+#[test]
+fn assignee_that_also_counts_as_foreman_keeps_the_item() {
+    let (mut it, b) = setup();
+    let before = it.assignee;
+    let both = Actor::Agent(AgentActor {
+        foreman: true,
+        ..as_agent()
+    });
+    run(&mut it, 1, dispatch(5, rv_agent()), &both, &b).unwrap();
+    assert_eq!(it.assignee, before);
+    assert_eq!(*last_op(&it), Op::AssignmentStarted { index: 1 });
 }
 
 #[test]
