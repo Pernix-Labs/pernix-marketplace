@@ -373,15 +373,17 @@ pub fn find_row(ty: ItemType, from: Status, to: Status, skips: Skips) -> Option<
         .find(|r| r.applies(ty) && r.from.contains(from) && r.target(from, skips) == Some(to))
 }
 
-/// Row actor rule. H holds FM (R4.3). T18: FM only on an FM-created item never given a human go.
+/// Row actor rule. H holds FM (R4.3). T18: FM with the human's quote (`quoted`), or without one
+/// on an FM-created item never given a human go.
 pub fn actor_allowed(
     row: &Row,
     item: &Item,
     roles: RoleSet,
     action: Action,
+    quoted: bool,
 ) -> Result<(), RuleError> {
     let ok = if row.id == RowId::T18 {
-        roles.contains(H) || (roles.contains(FM) && fm_created(item) && !ever_go(item))
+        roles.contains(H) || (roles.contains(FM) && (quoted || fm_may_drop(item)))
     } else {
         row.actors.intersects(roles)
     };
@@ -407,6 +409,11 @@ pub(crate) fn ever_go(item: &Item) -> bool {
                 } | Op::Status { to: Planned, .. }
             )
         })
+}
+
+/// T18 without a quote: the FM created the item and no human ever approved it.
+fn fm_may_drop(item: &Item) -> bool {
+    fm_created(item) && !ever_go(item)
 }
 
 fn fm_created(item: &Item) -> bool {
@@ -756,7 +763,7 @@ fn verdict<B: Board>(item: &Item, to: Status, roles: RoleSet, board: &B, cap: u1
         return MoveVerdict::Unreachable;
     };
     let mut needs = row.needs;
-    if matches!(row.id, RowId::T3) && !roles.contains(H) {
+    if !roles.contains(H) && (row.id == RowId::T3 || (row.id == RowId::T18 && !fm_may_drop(item))) {
         needs = needs.union(Inputs::QUOTE);
     }
     if to == Pr {
@@ -774,7 +781,7 @@ fn verdict<B: Board>(item: &Item, to: Status, roles: RoleSet, board: &B, cap: u1
     } else {
         Action::Move(to)
     };
-    if let Err(error) = actor_allowed(row, item, roles, action) {
+    if let Err(error) = actor_allowed(row, item, roles, action, true) {
         return MoveVerdict::Rejected { error, needs };
     }
     let input = MoveInput {

@@ -170,8 +170,10 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
     };
   if (v.status === "abandoned") {
     const h = lastStatusTo(v, "abandoned");
-    const reason = h && typeof h.op === "object" && "status" in h.op ? h.op.status.reason : null;
+    const op = h && typeof h.op === "object" && "status" in h.op ? h.op.status : null;
     const by = h?.actor ?? v.createdBy;
+    const forYou = op?.quote && by !== "human" ? " for you" : "";
+    const said = `${op?.reason ? `“${op.reason}” ` : ""}${op?.quote ? `Quote: “${op.quote}” ` : ""}`;
     const when = dayText(h?.at ?? v.statusSince);
     const sup = typeof v.outcome === "object" && v.outcome ? v.outcome.superseded : null;
     if (sup)
@@ -184,8 +186,8 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
         ),
         body: (
           <>
-            Closed by <Who a={by} text={actorText} />. {reason ? `“${reason}” ` : ""}This item is
-            read-only.
+            Closed by <Who a={by} text={actorText} />
+            {forYou}. {said}This item is read-only.
           </>
         ),
         action: { label: `Open ${sup}`, href: `/items/${sup}`, copy: sup },
@@ -194,10 +196,11 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
       tone: "sealed",
       title: (
         <>
-          Abandoned by <Who a={by} text={actorText} /> · {when}
+          Abandoned by <Who a={by} text={actorText} />
+          {forYou} · {when}
         </>
       ),
-      body: reason ? `“${reason}” This item is read-only.` : "This item is read-only.",
+      body: `${said}This item is read-only.`,
     };
   }
   return null;

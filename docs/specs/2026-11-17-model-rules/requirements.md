@@ -119,7 +119,7 @@ Breakdown row P2 of Pernix (`proposal.md` §4). Fills pure crates `crates/pernix
 | T15 | In Progress -> Done | both, all three stages skipped | AS, FM, H | cleanup done; agent assignment ended `done`; outcome `report` |
 | T16 | active -> Planned | both | FM, H | ends current assignment `dropped`, clears assignee; branch and commits untouched |
 | T17 | Planned or active -> Draft | both | FM, H | reason; ends current assignment `dropped` if any |
-| T18 | non-terminal -> Abandoned | both | H; FM only if item `createdBy` FM and it never got a human go | reason; optional `supersededBy` (existing item, not self); ends current assignment `dropped`; outcome `dropped` or `superseded` |
+| T18 | non-terminal -> Abandoned | both | H; FM with the human's quote on any item, without a quote only if item `createdBy` FM and it never got a human go (quote amended 2026-12-15, it_0487f805ef) | reason; optional `supersededBy` (existing item, not self); a quote is non-blank and stored with the move; ends current assignment `dropped`; outcome `dropped` or `superseded` |
 
 3. IF a (type, from, to) pair has no row THEN rules SHALL reject with `InvalidTransition { type, from, to }`. A One-Off SHALL never enter Specifying.
 4. WHEN a move is applied THEN the item's `statusSince` SHALL equal `now` and history SHALL get a status event (R17).

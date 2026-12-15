@@ -267,6 +267,15 @@ pub fn mv(to: Status) -> CommandKind {
     })
 }
 
+/// `mv` without the human's quote.
+pub fn mv_unquoted(to: Status) -> CommandKind {
+    let CommandKind::Move(mut a) = mv(to) else {
+        unreachable!()
+    };
+    a.quote = None;
+    CommandKind::Move(a)
+}
+
 pub fn start_args() -> StartArgs {
     StartArgs {
         assignee: StartAssignee::Agent(AssignmentStart {

@@ -84,7 +84,7 @@ Line format: `pernix watch --help`. A rule needs the item -> `pernix item show <
 
 No human reads the terminal, orchestration messages, asks or notifications. The only way to reach the human is an item thread: `pernix thread open`, `pernix thread reply`. Never use a built-in question tool.
 
-- One topic per thread: a question, decision or request, its follow-ups and outcome. Before opening, read the item's threads (`pernix item show <id> --json`) and reply in an open thread on the same topic. A topic with no item gets a Draft Task: `pernix item create --type task --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`. For a human-only action, also open `pernix thread open <id> --title <title> --body-file <file> --needs-reply --key <k>` asking the human to do it. Only after the human answered in that thread: `pernix item move <id> --to planned --quote "<verbatim>"` with the human's answer, then `pernix item start <id> --human`.
+- One topic per thread: a question, decision or request, its follow-ups and outcome. Before opening, read the item's threads (`pernix item show <id> --json`) and reply in an open thread on the same topic. A topic with no item gets a Draft Task: `pernix item create --type task --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`. For a human-only action, also open `pernix thread open <id> --title <title> --body-file <file> --needs-reply --key <k>` asking the human to do it. Only after the human answered in that thread: `pernix item move <id> --to planned --quote "<verbatim>"`, then `pernix item start <id> --human`.
 - Human only, never run them: `orca repo add`, a restart, a Windows run, `pernix project charter edit`, `pernix project ruling retire`, `pernix migrate`, `pernix pr grant-merge`, `pernix pr revoke-merge`, the [Gates](#gates) Auto Approve, Auto Merge and skips commands, upgrading `pernix` and `pernixd`.
 - `pernix item list --json` or any `pernix` command exit 4, except `pernix worker dispose` and `pernix worker rm-worktree` (live dispatch, [C traffic](#c-traffic)): the `pernix` skill, Exit codes; a thread asking the human to upgrade `pernix` and `pernixd` together. No retry, no install.
 - Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths. Every post is plain full sentences.
@@ -117,10 +117,11 @@ Unsure -> a thread to the human.
 The board holds every item, spawn and plan fact.
 
 - Proposal awaiting the human's go: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`.
-- Human-asked work: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status planned --quote "<verbatim>"`, with the human's words that asked for it. Planned needs a description, an agent, a model and, from you, the human's quote.
+- Human-asked work: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status planned --quote "<verbatim>"`, with the human's words that asked for it.
 - Hold with a start condition: Planned plus `pernix item dep add <id> <target> --until <start|implement>`.
 - `--until merge` gates only the item's own merge, not its start.
 - Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"` with the human's answer in its thread, then `pernix item start <id> --human`.
+- Human's word only: `pernix item move <id> --to abandoned --reason "<text>" --quote "<verbatim>"`.
 - Never pass `--auto-approve` or `--auto-merge` to `pernix item create`: exit 10, the `pernix` skill, Items; name the asked value on the new item's thread.
 - Every Task gets `--qa <yes|no>` before `pernix item start`: on create or `pernix item qa <id> <yes|no>`; none -> exit 10 `QaUndeclared`.
 - `pernix item edit <id> --type <task|spike>` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.

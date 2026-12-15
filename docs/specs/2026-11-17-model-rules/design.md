@@ -185,7 +185,7 @@ pub enum MoveVerdict { Unreachable, Allowed { needs: Inputs }, Rejected { error:
 
 ### Command actors
 
-Rows T1-T18 carry actors in requirements R3. Non-move commands:
+Rows T1-T18 carry actors in requirements R3. T18 amended 2026-12-15 (it_0487f805ef, human decision): FM abandons any non-terminal item with the human's quote (`--quote`), stored in the move's `Op::Status`; a blank quote is `TextError::TooShort`; without a quote FM abandons only an item it created that never got a human go. `moves()` then lists `quote` in `needs`. Non-move commands:
 
 | Command | Actors | Notes |
 |---|---|---|

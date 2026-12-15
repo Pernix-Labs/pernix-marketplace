@@ -5,8 +5,9 @@ use pernix_model::{
     Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci,
     CommandKind, CreateItem, DocKind, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType,
     MoveArgs, Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase, ReviewRound,
-    Role, RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status, Verdict,
-    text::{check_body, check_quote, check_reason, check_title, check_worktree_path},
+    Role, RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status, TextField,
+    Verdict,
+    text::{TextError, check_body, check_quote, check_reason, check_title, check_worktree_path},
 };
 
 use crate::board::{Board, Ctx, Stamp, mint_item};
@@ -293,12 +294,20 @@ pub fn check_move<B: Board>(
             from: item.status,
             to: a.to,
         })?;
-    actor_allowed(row, item, by.roles, Action::Move(a.to))?;
+    actor_allowed(row, item, by.roles, Action::Move(a.to), a.quote.is_some())?;
     if let Some(r) = &a.reason {
         check_reason(r)?;
     }
     if let Some(q) = &a.quote {
         check_quote(q)?;
+        // Not in `check_quote`: it also reads stored events, where a blank quote must still load.
+        if row.id == RowId::T18 && q.trim().is_empty() {
+            return Err(TextError::TooShort {
+                field: TextField::Quote,
+                min: 1,
+            }
+            .into());
+        }
     }
     let input = MoveInput {
         reason: a.reason.as_deref(),
@@ -405,7 +414,7 @@ pub(crate) fn start_checks<B: Board>(
             from: item.status,
             to,
         })?;
-    actor_allowed(row, item, by.roles, Action::Start)?;
+    actor_allowed(row, item, by.roles, Action::Start, false)?;
     // T4 "H only for human assignee", R12.2.
     if kind == AssigneeKind::Human && !by.roles.contains(Role::H) {
         return Err(RuleError::ActorNotAllowed {

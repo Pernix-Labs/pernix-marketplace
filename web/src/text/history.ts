@@ -147,8 +147,9 @@ export function opText(op: Op, item: ItemView): string {
   )
     return segsText(idLine(op) ?? []);
   if ("status" in op) {
-    const { from, to, reason } = op.status;
-    return `${statusLabel(from)} → ${statusLabel(to)}${why(reason)}`;
+    const { from, to, reason, quote } = op.status;
+    const human = to === "abandoned" && quote ? ` · decided by you · quote: “${quote}”` : "";
+    return `${statusLabel(from)} → ${statusLabel(to)}${why(reason)}${human}`;
   }
   if ("outcome" in op) {
     const o = op.outcome;

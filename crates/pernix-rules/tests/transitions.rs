@@ -68,7 +68,7 @@ const EXPECTED: [[[E; 9]; 9]; 3] = [
     ],
 ];
 
-/// Actors per row from requirements R3 (T18's FM is conditional; fixtures are H-created).
+/// Actors per row from requirements R3 (T18's FM is conditional; `mv` carries the human's quote).
 fn row_actors(row: RowId) -> &'static [Role] {
     use Role::*;
     match row {
@@ -81,9 +81,8 @@ fn row_actors(row: RowId) -> &'static [Role] {
         // R2-11: the coordinator (AS) moves QA -> next stage on the same preconditions.
         RowId::T12 => &[QA, AS, FM, H],
         RowId::T11 => &[AS, FM],
-        RowId::T13 | RowId::T16 | RowId::T17 => &[FM, H],
+        RowId::T13 | RowId::T16 | RowId::T17 | RowId::T18 => &[FM, H],
         RowId::T14 => &[SYS, FM],
-        RowId::T18 => &[H],
     }
 }
 
