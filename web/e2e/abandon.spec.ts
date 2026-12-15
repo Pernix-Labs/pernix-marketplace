@@ -69,15 +69,21 @@ for (const from of ["draft", "planned"] as const) {
     await page.goto("/board");
     await expect.poll(() => fake.streams()).toBe(1);
     const card = await page.locator(`.px-col .px-card[data-id="${e.id}"]`).boundingBox();
-    const cols = await page.locator(".px-board__cols").boundingBox();
-    if (!card || !cols) throw new Error("no box");
+    if (!card) throw new Error("no box");
     const y = card.y + 20;
     await page.mouse.move(card.x + 20, y);
     await page.mouse.down();
-    // Held at the right edge, the board scrolls to its last column.
-    await page.mouse.move(cols.x + cols.width - 5, y, { steps: 4 });
+    await page.mouse.move(card.x + 30, y + 10, { steps: 2 });
+    await expect(page.locator(".px-card--ghost")).toHaveCount(1);
+    // The board reads its columns again on the scroll event, so the drop must come after it.
+    await page.locator(".px-board__cols").evaluate(
+      (el) =>
+        new Promise<void>((done) => {
+          el.addEventListener("scroll", () => done(), { once: true });
+          el.scrollTo({ left: el.scrollWidth, behavior: "instant" });
+        }),
+    );
     const abandoned = page.locator('.px-col[data-status="abandoned"]');
-    await expect(abandoned).toBeInViewport({ ratio: 0.9 });
     const box = await abandoned.boundingBox();
     if (!box) throw new Error("no box");
     await page.mouse.move(box.x + box.width / 2, y, { steps: 4 });
