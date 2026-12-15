@@ -144,7 +144,9 @@ test("the copy button is visible without hover, before and after a copy", async 
   fake.onAgents(() => ({ status: 200, body: { ...agentMatrix(), agents: ALL } }));
   await systemPage(page, fake);
   await page.mouse.move(0, 0);
-  const copy = card(page).getByRole("button", { name: "Copy claude --agent pernix:pernix-foreman" });
+  const copy = card(page).getByRole("button", {
+    name: "Copy claude --agent pernix:pernix-foreman",
+  });
   await expect(copy).toHaveCSS("opacity", "1");
   await copy.click();
   await expect(card(page).locator(".px-copy--done")).toHaveCount(1);
