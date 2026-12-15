@@ -1192,6 +1192,7 @@ const ROLE_TABLE = [
   ['F', 'FM', 'item create --type <x> --title <x> --project <x> --repo <x> --description-file <x> --agent <x> --model <x> --status draft', 'new'],
   ['F', 'FM', 'item create --type <x> --title <x> --project <x> --repo <x> --description-file <x> --agent <x> --model <x> --status planned --quote ""', 'new'],
   ['F', 'FM', 'item move <x> --to planned --quote ""', 'draft'],
+  ['F', 'FM', 'item move <x> --to abandoned --reason "" --quote ""', 'planned'],
   // F5: a legacy pass on an older head; recording the push again opens a new round.
   ['F', 'FM', 'item pushed <x> <x>', 'code-review'],
   ['F', 'FM', 'item dep add <x> <x> --until', 'draft'],

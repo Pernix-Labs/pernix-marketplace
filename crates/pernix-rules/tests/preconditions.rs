@@ -1146,7 +1146,7 @@ fn t18_abandon() {
 }
 
 #[test]
-fn t18_fm_only_for_own_items_without_human_go() {
+fn t18_fm_without_quote_only_for_own_items_without_human_go() {
     let b = no_board();
     let fm_created = |human_go: bool| {
         let mut i = one(Status::Draft);
@@ -1156,11 +1156,22 @@ fn t18_fm_only_for_own_items_without_human_go() {
         i
     };
     let mut i = fm_created(false);
-    apply(&mut i, cmd("k1", mv(Status::Abandoned)), &fm(), &ctx(&b)).unwrap();
+    apply(
+        &mut i,
+        cmd("k1", mv_unquoted(Status::Abandoned)),
+        &fm(),
+        &ctx(&b),
+    )
+    .unwrap();
     assert_eq!(i.outcome, Some(Outcome::Dropped));
     for mut i in [fm_created(true), one(Status::Draft)] {
         let before = i.clone();
-        let got = apply(&mut i, cmd("k1", mv(Status::Abandoned)), &fm(), &ctx(&b));
+        let got = apply(
+            &mut i,
+            cmd("k1", mv_unquoted(Status::Abandoned)),
+            &fm(),
+            &ctx(&b),
+        );
         assert!(
             matches!(got, Err(RuleError::ActorNotAllowed { role: Role::FM, .. })),
             "{got:?}"
@@ -1169,8 +1180,33 @@ fn t18_fm_only_for_own_items_without_human_go() {
     }
 }
 
-/// A move back to Draft takes the go away and marks the Draft, but the foreman still cannot
-/// abandon what the human approved once, whether by T3 or by creating it Planned (T2).
+#[test]
+fn t18_fm_abandons_with_the_human_quote() {
+    let b = no_board();
+    for from in [Status::Draft, Status::Planned] {
+        let mut i = one(from);
+        assert_eq!(i.created_by, ActorRef::Human);
+        let before = i.clone();
+        let unquoted = cmd("k1", mv_unquoted(Status::Abandoned));
+        assert_eq!(
+            apply(&mut i, unquoted, &fm(), &ctx(&b)),
+            Err(RuleError::ActorNotAllowed {
+                role: Role::FM,
+                action: Action::Move(Status::Abandoned),
+            })
+        );
+        assert_eq!(i, before);
+        apply(&mut i, cmd("k2", mv(Status::Abandoned)), &fm(), &ctx(&b)).unwrap();
+        assert_eq!(i.status, Status::Abandoned);
+        assert!(i.history.as_slice().iter().any(|e| matches!(
+            &e.op,
+            Op::Status { to: Status::Abandoned, quote: Some(q), .. } if &**q == "go ahead"
+        )));
+    }
+}
+
+/// A move back to Draft takes the go away and marks the Draft, but without a quote the foreman
+/// still cannot abandon what the human approved once, whether by T3 or by creating it Planned (T2).
 #[test]
 fn t17_clears_the_go_and_t18_stays_closed() {
     let b = no_board();
@@ -1190,7 +1226,12 @@ fn t17_clears_the_go_and_t18_stays_closed() {
                 .any(|f| f.reason == FlagReason::Proposal && f.raised_at == i.status_since)
         );
         let before = i.clone();
-        let got = apply(&mut i, cmd("k3", mv(Status::Abandoned)), &fm(), &ctx(&b));
+        let got = apply(
+            &mut i,
+            cmd("k3", mv_unquoted(Status::Abandoned)),
+            &fm(),
+            &ctx(&b),
+        );
         assert!(
             matches!(got, Err(RuleError::ActorNotAllowed { role: Role::FM, .. })),
             "{got:?}"

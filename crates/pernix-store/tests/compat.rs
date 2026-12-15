@@ -328,7 +328,7 @@ fn pre_matrix_items_load_unchanged() {
 }
 
 /// `item-draft-go` was written by v0.0.16: approved, then moved back to Draft with `humanGo`
-/// kept. It loads and re-saves unchanged, waits for the human, and stays closed to T18.
+/// kept. It loads and re-saves unchanged, waits for the human, and stays closed to T18 without a quote.
 #[test]
 fn old_draft_with_kept_go_loads_and_waits_for_the_human() {
     let s = Scratch::new();
@@ -349,7 +349,7 @@ fn old_draft_with_kept_go_loads_and_waits_for_the_human() {
     // Closed by the stored flag and, once that is cleared, by history alone.
     for go in [true, false] {
         item.human_go = go;
-        let cmd = rules::cmd("k1", rules::mv(Status::Abandoned));
+        let cmd = rules::cmd("k1", rules::mv_unquoted(Status::Abandoned));
         let got = pernix_rules::apply(&mut item, cmd, &rules::fm(), &rules::ctx(&board));
         assert!(
             matches!(got, Err(RuleError::ActorNotAllowed { .. })),

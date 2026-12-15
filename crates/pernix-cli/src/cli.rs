@@ -719,6 +719,8 @@ pub struct Move {
     pub to: Status,
     #[arg(long)]
     pub reason: Option<String>,
+    /// The human's words. The foreman needs them to move to Planned, and to Abandoned unless it
+    /// created the item and the human never approved it.
     #[arg(long)]
     pub quote: Option<String>,
     #[arg(long, value_parser = de::<ItemId>)]

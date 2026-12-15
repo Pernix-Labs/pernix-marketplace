@@ -59,8 +59,8 @@ From [auto-merge-default](../specs/2026-11-28-auto-merge-default/design.md) (D1-
 ## Human go
 
 - **Stored in `item.md`:** key `humanGo`. `true` from creation in Planned or a move Draft -> Planned, `false` again after a move back to Draft (T17). A Draft written up to v0.0.16 can still carry `true`. It loads unchanged.
-- **Ever approved:** `ever_go` (`crates/pernix-rules/src/table.rs`) is true when `humanGo` is `true`, or `history.jsonl` has a `created` line with status `planned` or a `status` line with `to` `planned`. Two rules ask it: the waiting-for-human marker on a Draft the human created, and T18, where the foreman may abandon only an item it created that was never approved.
-- **Limit:** both rules depend on the item's full history. History cleanup must keep the `created` line and every `status` line to `planned`. Without them a human-created Draft that was moved back loses its marker, and the foreman can abandon a Draft the human approved before.
+- **Ever approved:** `ever_go` (`crates/pernix-rules/src/table.rs`) is true when `humanGo` is `true`, or `history.jsonl` has a `created` line with status `planned` or a `status` line with `to` `planned`. Two rules ask it: the waiting-for-human marker on a Draft the human created, and T18, where the foreman without the human's quote may abandon only an item it created that was never approved.
+- **Limit:** both rules depend on the item's full history. History cleanup must keep the `created` line and every `status` line to `planned`. Without them a human-created Draft that was moved back loses its marker, and the foreman can abandon a Draft the human approved before without a quote.
 
 ## Auto Approve
 
