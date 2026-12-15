@@ -4,8 +4,8 @@
 //! Commands: RecordBranch, RecordPush, EndAssignment, Pause, Resume, RecordDispatch, RecordPr.
 
 use pernix_model::{
-    Action, ActorRef, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci, CommandKind, EndReason,
-    GitSha, Item, ItemType, Op, Pause, PrVerdict, ReviewRound, Role, RuleError, Status,
+    Action, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci, CommandKind,
+    EndReason, GitSha, Item, ItemType, Op, Pause, PrVerdict, ReviewRound, Role, RuleError, Status,
     text::{check_body, check_branch, check_reason, check_worktree_path},
 };
 
@@ -114,9 +114,15 @@ fn system_dropped(item: &Item, kind: &CommandKind, by: &By<'_>) -> Option<usize>
     (dropped && by_system == Some(true)).then_some(i)
 }
 
-/// The open record a `RecordDispatch` supersedes, if any.
+/// What a `RecordDispatch` changes besides the new record.
 #[derive(Clone, Copy)]
-pub struct DispatchPlan(Option<usize>);
+pub struct DispatchPlan {
+    /// The open record it supersedes, if any.
+    open: Option<usize>,
+    /// FM links the item's coordinator; AS records a worker of its own and stays the assignee,
+    /// also while it still counts as foreman.
+    assign: bool,
+}
 
 fn allowed(by: &By<'_>, roles: &[Role], action: Action) -> Result<(), RuleError> {
     if roles.iter().any(|r| by.roles.contains(*r)) {
@@ -160,18 +166,24 @@ pub fn check_dispatch(
             dispatch: s.dispatch,
         });
     }
-    Ok(DispatchPlan(open_assignment(item)))
+    Ok(DispatchPlan {
+        open: open_assignment(item),
+        assign: by.roles.contains(Role::FM)
+            && !by.roles.contains(Role::AS)
+            && item.assignee != Assignee::Human,
+    })
 }
 
-/// Ends the open record `superseded` and opens one for `s`; assignee and status stay.
+/// Ends the open record `superseded` and opens one for `s`, whose terminal becomes the assignee
+/// when the plan says so; the status stays.
 pub fn commit_dispatch(item: &mut Item, plan: DispatchPlan, s: AssignmentStart, st: &Stamp) {
-    if let Some(rec) = plan.0.and_then(|i| item.assignments.get_mut(i)) {
+    if let Some(rec) = plan.open.and_then(|i| item.assignments.get_mut(i)) {
         rec.end = Some(AssignmentEnd {
             at: st.at,
             reason: EndReason::Superseded,
             cause: None,
         });
-        let index = u16::try_from(plan.0.unwrap_or_default()).unwrap_or(u16::MAX);
+        let index = u16::try_from(plan.open.unwrap_or_default()).unwrap_or(u16::MAX);
         st.push(
             item,
             Op::AssignmentEnded {
@@ -194,6 +206,24 @@ pub fn commit_dispatch(item: &mut Item, plan: DispatchPlan, s: AssignmentStart, 
         worktree_fate: None,
     });
     st.push(item, Op::AssignmentStarted { index });
+    if plan.assign {
+        assign(item, actor, st);
+    }
+}
+
+/// Makes the agent `actor` the assignee; no history entry when it already is.
+pub(crate) fn assign(item: &mut Item, actor: u16, st: &Stamp) {
+    let to = Assignee::Agent(actor);
+    if item.assignee != to {
+        st.push(
+            item,
+            Op::Assignee {
+                from: item.assignee,
+                to,
+            },
+        );
+        item.assignee = to;
+    }
 }
 
 /// E8: AS, FM or the CI recorder links the open PR of the item's pushed branch.

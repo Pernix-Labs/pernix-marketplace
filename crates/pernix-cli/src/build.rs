@@ -628,7 +628,9 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
             let cap = crate::start::capacity_reason(s)
                 .map(|(flag, r)| check(flag, check_reason, r).map(Into::into))
                 .transpose()?;
-            p.shape = Shape::Start(s.id);
+            if !s.human {
+                p.shape = Shape::Start(s.id);
+            }
             let cause = opt("--cause", check_reason, s.cause.as_ref())?;
             let retry = (s.worktree.is_none() && s.agent.is_none() && s.model.is_none())
                 .then_some((s.dispatch, s.task, s.handle));
@@ -672,7 +674,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                         handle: s.handle.ok_or_else(|| miss("--handle"))?,
                         agent: s.agent.ok_or_else(|| miss("--agent"))?,
                         model: Some(s.model.ok_or_else(|| miss("--model"))?),
-                        // The daemon derives the foreman bit (R4.6).
+                        // A dispatched worker is never the foreman (R4.6).
                         foreman: false,
                     },
                 };
@@ -808,7 +810,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                     handle: d.handle,
                     agent: d.agent,
                     model: d.model,
-                    // The daemon derives the foreman bit (R4.6).
+                    // A dispatched worker is never the foreman (R4.6).
                     foreman: false,
                 },
             });

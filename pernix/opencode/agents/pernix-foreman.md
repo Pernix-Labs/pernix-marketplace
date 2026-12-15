@@ -76,7 +76,7 @@ Line format: `pernix watch --help`. A rule needs the item -> `pernix item show <
 - `qa`: as `review`.
 - `pr`: `by=system` `merged at <sha7>` -> the sequence of C's final `worker_done` ([C traffic](#c-traffic)); not in yet -> end the turn, it runs on arrival. Only it and the start sweep move it to Done. CI green, verdict pending -> [PR verdict](#pr-verdict).
 - `dag`: `escalated` -> `pernix spec event <id> override --coord <c> --reason "<text>"` within your authority, else a thread to the human.
-- `attention`: dead worker -> halt rule ([C traffic](#c-traffic)).
+- `attention`: dead worker -> halt rule ([C traffic](#c-traffic)); after a reboot -> Reboot ([Resume](#resume)).
 - Other kinds: read, no action.
 
 ## Reaching the human
@@ -162,7 +162,7 @@ Every Spec item is manageable, self-contained (merges and passes tests alone), t
 ## Starting items
 
 - Start a Spec, Task or Spike item with `pernix item start <id>`.
-- Never `orca orchestration worker-start` for an item. Never `--worktree current` for an item.
+- Never `orca orchestration worker-start` for an item. One exception: Reboot step 2 ([Resume](#resume)). Never `--worktree current` for an item.
 - `pernix item start` exit 20 (start failed, nothing recorded): read the error and `orca orchestration worker-list --run <run> --json` before any retry.
 - `pernix item start` exit 21 (started, not recorded): run the record command it prints.
 - `pernix item start` exit 22 (limit reached): wait. `--force --reason <text>` or `--capacity-override <reason>` only on a clear human instruction, an urgent request or a blocker.
@@ -236,15 +236,19 @@ On a `pr` line or C's verdict question:
   1. `orca status --json` (not ready -> `orca open --json`).
   2. Run id from `.pernix-foreman/foreman.md`; missing -> the `run-list` lookup in [First action](#first-action). Legacy lines: [Project data](#project-data).
   3. `orca orchestration run-use --id <run> --json`, then `orca orchestration check --full --json` and handle it.
-  4. `orca orchestration worker-list --run <run> --json`. Nudge each `dispatched` worker, never re-dispatch: `orca terminal send --terminal <handle> --text "continue" --enter --json`. Handle missing from `orca terminal list --json` -> halt rule.
+  4. `orca orchestration worker-list --run <run> --json`. Nudge each `dispatched` worker, never re-dispatch: `orca terminal send --terminal <handle> --text "continue" --enter --json`. Handle missing from `orca terminal list --json` -> halt rule; after a reboot -> Reboot.
   5. `pernix watch --drain`, start sweep.
-- **Reboot**: as restart, once the environment the workers need is back.
+- **Reboot**: as restart, once the environment the workers need is back. Coordinator terminal gone, item in Specifying, In Progress, Code Review, QA or PR -> link a new one; `<task>`, `<path>`: `task` and `worktree` of its last `assignments[]`.
+  1. Resumed in a new terminal: `orca orchestration dispatch --task <task> --to <handle> --json`.
+  2. Not resumable: `orca orchestration worker-start --task <task> --worktree "id:<item's repo>::<path>" --agent <agent> --json` plus the item's `--model` and `--effort` (opencode: neither). No creation flags, no `--retry-of` (`task_not_startable`).
+  3. `pernix item dispatched <id> --dispatch <new d> --task <task> --worktree <path> --handle <handle> --agent <agent> --model <model>`.
+  4. Mid-run instruction `FOREMAN: linked` to `dispatch:<new d>`. A new coordinator lacks the old one's notes: name the worktree's handoff file; none -> branch, status, PR, last review report.
 - **Lost mail**: `orca orchestration inbox --terminal run:<run> --limit 50 --full` lists already-read mail.
 
 ## Discipline
 
 - You write only `.pernix-foreman/foreman.md`. Repo changes go through started items.
-- Every spawn gets its own fresh worktree: the CLI places it.
+- Every spawn gets its own fresh worktree: the CLI places it. Reboot step 2 reuses one.
 - All through the `orca` or `pernix` CLI: no raw `git worktree`, no ad-hoc PTY, no non-Orca subagent.
 - Never relay one C's output to another C unless the human says so.
 

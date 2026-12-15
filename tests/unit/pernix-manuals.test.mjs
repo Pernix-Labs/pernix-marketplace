@@ -36,7 +36,7 @@ const PRODUCT_CHANGE = [
 // DD14.
 const ORCA_ALLOW = ['status', 'open', 'skills get', 'orchestration run-create', 'orchestration run-use', 'orchestration run-current', 'orchestration run-list',
   'orchestration check', 'orchestration inbox', 'orchestration ask', 'orchestration reply', 'orchestration send', 'orchestration task-create', 'orchestration task-list',
-  'orchestration worker-start', 'orchestration worker-list', 'orchestration worker-show', 'orchestration worker-stop', 'terminal send', 'terminal list', 'repo add']
+  'orchestration worker-start', 'orchestration worker-list', 'orchestration worker-show', 'orchestration worker-stop', 'orchestration dispatch', 'terminal send', 'terminal list', 'repo add']
 // `pr merge` is named only in Never lines ('agents never run gh pr merge').
 const GH_ALLOW = ['pr view', 'pr diff', 'pr checks', 'pr merge', 'pr create']
 // R2.1.
@@ -136,10 +136,10 @@ test('coordinator is model-invocable', () => {
   }
 })
 
-// Foreman only: 26 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57; P119 Task and Spike, foreman msg_b24316cde4f2).
+// Foreman only: 27 000 B (foreman ruling 2026-12-15, D4 reboot procedure of it_d9424794d6); before, 26 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57; P119 Task and Spike, foreman msg_b24316cde4f2).
 // pernix-coordinator SKILL.md: 24 400 B for the R9-1 review-round rules (coordinator ruling msg_9ca9a99f6786).
 test('each manual file at most 24000 bytes', () => {
-  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 26000 : rel.endsWith('pernix-coordinator/SKILL.md') ? 24400 : 24000), `${rel} ${raw(rel).length} B`)
+  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 27000 : rel.endsWith('pernix-coordinator/SKILL.md') ? 24400 : 24000), `${rel} ${raw(rel).length} B`)
 })
 
 test('reference files named from the skill body', () => {
@@ -728,7 +728,11 @@ test('resume restart', () => {
 
 test('resume reboot', () => {
   has(section(F, 'Resume'), '**Reboot**: as restart, once the environment the workers need is back.')
-  has(section(R, 'Reboot'), 'As `## Restart`, after the environment the workers need is back')
+  inOrder(section(F, 'Resume'), '**Reboot**', 'Specifying, In Progress, Code Review, QA or PR', '`orca orchestration dispatch --task <task> --to <handle> --json`', '`orca orchestration worker-start --task <task> --worktree "id:<item\'s repo>::<path>" --agent <agent> --json`',
+    'no `--retry-of`', '`pernix item dispatched <id> ', '`FOREMAN: linked`', 'handoff file; none -> branch, status, PR, last review report')
+  has(section(F, 'Starting items'), 'Never `orca orchestration worker-start` for an item. One exception: Reboot step 2')
+  has(section(F, 'Resume'), '-> halt rule; after a reboot -> Reboot.')
+  inOrder(section(R, 'Reboot'), '`FOREMAN: linked`', 'run no assignee command', 'from the open assignment record', 'the handoff file, or without one the branch, status, PR and last review report', 'As `## Restart`, after the environment the workers need is back')
 })
 
 test('lost mail', () => {
@@ -1156,6 +1160,7 @@ const GUARDS = {
   'item start <x> --restart': { file: 'restart.rs', who: /!RESTART_BY\.intersects/, stage: /fn check_target[\s\S]*?matches!\(item\.status, ([^)]*)\)/ },
   'item branch': { file: 'assignment.rs', who: /C::RecordBranch \{ \.\. \} => [^\n]*/ },
   'item pushed': { file: 'assignment.rs', who: /C::RecordPush \{ \.\. \} => \([^)]*\)/ },
+  'item dispatched': { file: 'assignment.rs', who: /fn check_dispatch[\s\S]*?allowed\(by, &\[[^\]]*\]/ },
   'item end': { file: 'assignment.rs', who: /C::EndAssignment \{ \.\. \} => [^\n]*/ },
   'item cleanup': { file: 'pr.rs', who: /C::RecordCleanup \{ \.\. \} => [^\n]*|fm_too && by\.roles\.contains\(Role::\w+\)/g },
   'pr ci': { file: 'pr.rs', who: /C::RecordCi \{ \.\. \} => [^\n]*/ },
@@ -1195,6 +1200,8 @@ const ROLE_TABLE = [
   ['F', 'FM', 'item move <x> --to abandoned --reason "" --quote ""', 'planned'],
   // F5: a legacy pass on an older head; recording the push again opens a new round.
   ['F', 'FM', 'item pushed <x> <x>', 'code-review'],
+  // Reboot: links a resumed or new coordinator, whose terminal becomes the assignee.
+  ['F', 'FM', 'item dispatched <x> --dispatch <x> --task <x> --worktree <x> --handle <x> --agent <x> --model <x>', 'code-review'],
   ['F', 'FM', 'item dep add <x> <x> --until', 'draft'],
   ['F', 'FM', 'item start <x>', 'planned', 'specifying'],
   ['F', 'FM', 'item start <x> --human', 'planned', 'in-progress'],

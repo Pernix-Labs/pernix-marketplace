@@ -1099,6 +1099,57 @@ pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Loc
     error(err, body)
 }
 
+/// Whether `body` is a refusal that linking a session to the item may fix: no open assignment,
+/// or a start (`Shape::Start`) its status refuses. [`link_step`] decides with the item.
+pub fn unlinked(body: &[u8], shape: Shape) -> bool {
+    use pernix_model::Action as A;
+    let Ok(v) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    let Ok(e) = Error::deserialize(&v) else {
+        return false;
+    };
+    let ErrorDetail::Rule(r) = &e.detail else {
+        return false;
+    };
+    match &**r {
+        RuleError::NoOpenAssignment { action } => {
+            matches!(
+                action,
+                A::RecordBranch | A::RecordPush | A::Resume | A::Start
+            )
+        }
+        RuleError::WrongStage { .. }
+        | RuleError::InvalidTransition { .. }
+        | RuleError::Preconditions(_) => matches!(shape, Shape::Start(_)),
+        _ => false,
+    }
+}
+
+/// The next step after an [`unlinked`] refusal on `item`: an agent's item past In Progress, or
+/// in Specifying or In Progress with no open assignment, is linked with `item dispatched`.
+pub fn link_step(err: &mut dyn Write, item: &Value) {
+    let open = || {
+        item["assignments"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|r| r["end"].is_null()))
+    };
+    let links = match item["status"].as_str() {
+        Some("code-review" | "qa" | "pr") => true,
+        Some("specifying" | "in-progress") => !open(),
+        _ => false,
+    };
+    if links
+        && item["assignee"] != "human"
+        && let Some(id) = item["id"].as_str()
+    {
+        let _ = writeln!(
+            err,
+            "next step: link the resumed or new session with pernix item dispatched {id}"
+        );
+    }
+}
+
 /// `(open, total)` of a refusal whose primary failure is T7 `DagIncomplete` (RG2).
 fn dag_open(e: &Error<'_>) -> Option<(u16, u16)> {
     match &e.detail {

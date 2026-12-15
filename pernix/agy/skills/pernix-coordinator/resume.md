@@ -61,6 +61,8 @@ A `dispatched` worker whose handle is missing from `orca terminal list --json` -
 
 ## Reboot
 
+New terminal: until the foreman has linked it to the item (mail `FOREMAN: linked`), run no assignee command. Then read your new task and dispatch ids from the open assignment record (`pernix item show <id> --json`): the old dispatch is dead. A new coordinator first reads what that mail names: the handoff file, or without one the branch, status, PR and last review report.
+
 As `## Restart`, after the environment the workers need is back: start the services and anything workers or tests depend on, and check it with the project's own preflight (build or smoke test) before the first nudge.
 
 ## Lost mail

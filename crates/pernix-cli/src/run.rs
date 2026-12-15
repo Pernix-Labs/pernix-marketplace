@@ -297,11 +297,19 @@ impl Runner<'_> {
                     Err(e) => return e,
                 },
             };
+            // RG2: the refusal names the open coords from the item; an unlinked one its next step.
             if head.status >= 300
-                && let Shape::Move(id) = plan.shape
-                && out::dag_incomplete(&body)
+                && let Some(id) = match (plan.shape, step) {
+                    (Shape::Move(id), _) if out::dag_incomplete(&body) => Some(id),
+                    (shape, Step::Mutate { route, .. }) if out::unlinked(&body, shape) => {
+                        match route.id {
+                            Some(crate::build::Ref::Id(id)) => Some(id),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                }
             {
-                // RG2: the refusal names the open coords from the item.
                 let item = Route {
                     method: forms::ITEM.0,
                     path: forms::ITEM.1,
@@ -897,7 +905,14 @@ fn answer(
             return code;
         }
         return match out::refusal(err, body, r.plan.shape) {
-            Ok(c) => c,
+            Ok(c) => {
+                if let Some(item) = &r.item
+                    && out::unlinked(body, r.plan.shape)
+                {
+                    out::link_step(err, item);
+                }
+                c
+            }
             Err(l) => {
                 let _ = writeln!(err, "internal: undecodable error body from pernixd");
                 l.code()

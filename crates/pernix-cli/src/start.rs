@@ -584,6 +584,12 @@ fn check_refused(
         if missing && !global.json {
             model_fix(d, id, err);
         }
+        if !global.json
+            && out::unlinked(body, Shape::Start(id))
+            && let Some(item) = get(d, &format!("/api/items/{id}"))
+        {
+            out::link_step(err, &item);
+        }
         return code;
     }
     let assigned = !restart
@@ -608,15 +614,17 @@ fn check_refused(
     exit::code(ErrorKind::Rule)
 }
 
+/// The JSON body of a 200 answer to `GET <path>`.
+fn get(d: &Daemon<'_>, path: &str) -> Option<Value> {
+    d.call(Method::Get, path, &[], false, &mut io::sink())
+        .ok()
+        .filter(|(h, _)| h.status == 200)
+        .and_then(|(_, b)| serde_json::from_slice(&b).ok())
+}
+
 /// What Orca lists and the one edit that fixes a `ModelMissing` refusal (FD6 O2, R12.12).
 fn model_fix(d: &Daemon<'_>, id: ItemId, err: &mut dyn Write) {
-    let get = |path: &str| {
-        d.call(Method::Get, path, &[], false, &mut io::sink())
-            .ok()
-            .filter(|(h, _)| h.status == 200)
-            .and_then(|(_, b)| serde_json::from_slice::<Value>(&b).ok())
-    };
-    let (Some(item), Some(m)) = (get(&format!("/api/items/{id}")), get("/api/agents")) else {
+    let (Some(item), Some(m)) = (get(d, &format!("/api/items/{id}")), get(d, "/api/agents")) else {
         return;
     };
     let (agent, model) = (&item["agent"], &item["model"]);
