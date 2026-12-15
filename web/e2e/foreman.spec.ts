@@ -85,6 +85,21 @@ test("a later poll does not pull the scroll back after the user scrolls", async 
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });
 
+test("user scrolls while Repos loads, then the status arrives: scroll stays", async ({
+  fake,
+  page,
+}) => {
+  const release = fake.hold("/api/system");
+  await emptyBoard(page, fake);
+  await page.getByRole("link", { name: "Start a foreman" }).click();
+  await expect(card(page)).toBeFocused();
+  await page.mouse.wheel(0, -2000);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  release();
+  await expect(page.getByRole("heading", { name: "Repos" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+});
+
 test("the card lists the agents, and the command follows the choice", async ({ fake, page }) => {
   fake.onAgents(() => ({ status: 200, body: { ...agentMatrix(), agents: ALL } }));
   await systemPage(page, fake);

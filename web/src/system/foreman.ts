@@ -44,7 +44,7 @@ export const isLocal = () =>
 
 const USER_INPUT = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
-export function follow(card: HTMLElement, root: HTMLElement): () => void {
+export function follow(card: HTMLElement, root: HTMLElement, onStop?: () => void): () => void {
   card.focus();
   card.scrollIntoView({ block: "start" });
   const ro =
@@ -55,6 +55,7 @@ export function follow(card: HTMLElement, root: HTMLElement): () => void {
   const stop = () => {
     ro?.disconnect();
     for (const t of USER_INPUT) removeEventListener(t, stop);
+    onStop?.();
   };
   for (const t of USER_INPUT) addEventListener(t, stop, { passive: true });
   return stop;

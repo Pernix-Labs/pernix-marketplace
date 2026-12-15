@@ -89,7 +89,9 @@ export function SystemPage() {
     const card = cardRef.current;
     const root = rootRef.current;
     if (location.hash !== FOREMAN_HASH || !card || !root) return;
-    stopFollow.current = follow(card, root);
+    stopFollow.current = follow(card, root, () => {
+      stopFollow.current = null;
+    });
     return () => stopFollow.current?.();
   }, []);
   useLayoutEffect(() => {
