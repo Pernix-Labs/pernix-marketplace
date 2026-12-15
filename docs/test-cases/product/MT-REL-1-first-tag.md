@@ -100,9 +100,11 @@
    diff src/pernix/bin/manifest.txt "$R/manifest.txt" && echo same
    node scripts/build.mjs && node scripts/build.mjs --check
    cargo test -p xtask --locked
-   git add src/pernix/VERSION src/pernix/bin/manifest.txt pernix && git commit -m "chore(plugin): pin release vX.Y.Z"
+   git add src/pernix/VERSION src/pernix/bin/manifest.txt tests/unit/pernix-guard-adapters.test.mjs tests/unit/pernix-manuals.test.mjs pernix && git commit -m "chore(plugin): pin release vX.Y.Z"
    git push -u origin manifest-vX.Y.Z && gh pr create --fill
    ```
+
+   Also replace the `src/pernix/bin/manifest.txt` sha256 pin in `tests/unit/pernix-guard-adapters.test.mjs` and `tests/unit/pernix-manuals.test.mjs` with the new manifest hash, and commit both files with the pin.
 
    Expected: `same`; `src/pernix/VERSION` and the generated `plugin.json` versions are one patch higher, so installed plugins refresh (release-bootstrap Q2); `--check` prints `clean (...)`; `committed_manifest_parses` and `manifest_version_not_above_workspace` pass. Merge after CI is green, then `git switch main && git pull --ff-only`.
 
