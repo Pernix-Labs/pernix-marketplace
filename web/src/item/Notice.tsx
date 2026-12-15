@@ -30,7 +30,12 @@ import { prView } from "./pr";
 import { sealView } from "./seal";
 
 export type Tone = BannerTone;
-type LinkAction = { label: string; href: string; external?: boolean; copy?: string };
+type LinkAction = {
+  label: string;
+  href: string;
+  external?: boolean;
+  copy?: string;
+};
 export type NoticeAction = LinkAction | { label: string; changes: true };
 export type NoticeData = {
   tone: Tone;
@@ -127,6 +132,7 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
       tone: "info",
       title: req.restart ? "Restart requested" : "Start requested",
       body: `Waiting for the foreman to start ${am}.`,
+      action: { label: "No foreman running?", href: "/system#start-a-foreman" },
     };
   }
   if (r)
