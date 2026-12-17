@@ -1,4 +1,4 @@
-//! Worker and architect prompt render (spec-engine design C3; R6.1-R6.4, R6.6). Texts are
+//! Worker and doc author prompt render (spec-engine design C3; R6.1-R6.4, R6.6). Texts are
 //! the old `render-task-spec.sh` (claude-marketplace `b4650fd`) with DV1 and DV8 applied.
 //! Deterministic: output depends only on the arguments.
 
@@ -182,7 +182,8 @@ pub fn rework_spec(t: &Task<'_>, c: &Ctx<'_>, n: u8, requests: &str, out: &mut S
     );
 }
 
-/// Architect phase spec (R6.4).
+/// Doc author or closeout phase spec (R6.4). Each doc has its own author agent, so a brief never
+/// relies on what the author of an earlier doc knew.
 pub fn phase_spec(
     phase: Phase,
     spec_dir: &str,
@@ -203,8 +204,10 @@ pub fn phase_spec(
         let templates = templates.unwrap_or("docs/specs/_templates/");
         let _ = write!(
             out,
-            "Rules: write ONLY in {spec_dir}. Templates: {templates}. Frontmatter contract per template.\n\
-             Done = doc drafted + status: pending-review flip. Then worker_done per injected preamble, body = 1-line summary + open points.\n\
+            "You are the author of this one doc. Work only from this brief, the approved earlier docs, the item, its rulings, the project rulings and the code.\n\
+             Rules: write ONLY in {spec_dir}. Templates: {templates}. Frontmatter contract per template.\n\
+             Done = doc drafted + status: pending-review flip. Then worker_done per injected preamble, body = doc path + 1-line summary + open points.\n\
+             Then stay idle, terminal open: objections and change requests for this doc arrive here as a new task until its approval.\n\
              Never flip status: approved — coordinator's act, human's word.\n"
         );
     }
@@ -222,6 +225,7 @@ pub fn phase_spec(
             "Deliver: {spec_dir}/test-cases.md. Input: approved requirements.md + design.md. Grammar: ### TC<n> <title>, Covers: R-ids, one case per user-visible flow, shared preconditions once, no restated AC text."
         ),
         Phase::Dag => {
+            out.push_str("Read approved requirements.md + design.md first.\n");
             out.push_str(DAG);
             writeln!(
                 out,

@@ -137,9 +137,9 @@ test('coordinator is model-invocable', () => {
 })
 
 // Foreman only: 27 000 B (foreman ruling 2026-12-15, D4 reboot procedure of it_d9424794d6); before, 26 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57; P119 Task and Spike, foreman msg_b24316cde4f2).
-// pernix-coordinator SKILL.md: 24 400 B for the R9-1 review-round rules (coordinator ruling msg_9ca9a99f6786).
+// pernix-coordinator SKILL.md: 24 400 B for the R9-1 review-round rules (coordinator ruling msg_9ca9a99f6786); 25 000 B for the one-author-per-doc rules (it_d11dd5437d, coordinator ruling msg_19d90b646a39).
 test('each manual file at most 24000 bytes', () => {
-  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 27000 : rel.endsWith('pernix-coordinator/SKILL.md') ? 24400 : 24000), `${rel} ${raw(rel).length} B`)
+  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 27000 : rel.endsWith('pernix-coordinator/SKILL.md') ? 25000 : 24000), `${rel} ${raw(rel).length} B`)
 })
 
 test('reference files named from the skill body', () => {
@@ -269,7 +269,7 @@ test('coordinator checks a new terminal and replaces one without a tab', () => {
   has(rule, 'Every worker except a reviewer or QA agent', 'worker-failure rule of `## Implementation`', '`orca orchestration worker-start --task <t> --retry-of <dispatch> <placement> <agent flags> --json`', '`--keep-open`', 'Never `task-create`')
   has(section(C, 'Implementation'), 'Worker failure:', '`orca orchestration worker-start --task <t> --retry-of <d>`')
   // The retry reuses the first worktree, so only the first dispatch can remove it; a reused terminal is closed by the dispose.
-  has(rule, '`--worktree new-child --name <name>` -> `--worktree path:<path>`', '`pernix worker rm-worktree` names the first dispatch', '`--terminal <handle>` -> `--worktree current --keep-open`', '`<a_handle>` or `<ca_handle>`', 'Left by the first worker')
+  has(rule, '`--worktree new-child --name <name>` -> `--worktree path:<path>`', '`pernix worker rm-worktree` names the first dispatch', '`--terminal <handle>` -> `--worktree current --keep-open`', 'Left by the first worker')
   assert.doesNotMatch(check.split('then:')[0], /task-create/)
   // On a detached HEAD rm-worktree sees no branch and leaves it behind.
   has(exception, '`orca orchestration task-create --spec "<brief>" --json`', '`orca orchestration worker-start --task <t> <agent flags> --worktree new-child --name <name> --json`', '`git reset --keep <head sha>`', 'never detach', '`pernix worker rm-worktree <dispatch>`')
@@ -456,13 +456,13 @@ test('foreman never edits human settings', () => {
 })
 
 test('coordinator doc review and submit', () => {
-  inOrder(section(C, 'Spec phases'), "On A's `worker_done`", '`pernix worker dispose <dispatch>`', 'Review the full doc yourself', '`pernix doc upload <id> <doc> <path>`', '`pernix doc submit <id> <doc>`', 'End the turn',
+  inOrder(section(C, 'Spec phases'), "On an author's `worker_done`", 'Review the full doc yourself', '`pernix doc upload <id> <doc> <path>`', '`pernix doc submit <id> <doc>`', 'End the turn',
     'arrives as a `doc` or `changes-requested` line')
 })
 
 test('changes requested and materialize', () => {
   const watch = section(C, 'Watch lines')
-  has(watch.match(/^- `changes-requested`.*$/m)[0], "`read:` command (`pernix item notes <id> <file>`)", 'verbatim to A')
+  has(watch.match(/^- `changes-requested`.*$/m)[0], "`read:` command (`pernix item notes <id> <file>`)", "verbatim to the doc's author")
   has(watch.match(/^- `doc`.*$/m)[0], '`tasks` and `test-cases` approved -> commit the frontmatter approval, and once every required doc is approved, `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>`')
   has(section(C, 'Spec phases'), 'On approval of the last required doc (`tasks`, `test-cases`): `pernix item move <id> --to in-progress`', 'then `pernix spec materialize <id>`')
 })
@@ -550,7 +550,7 @@ test('fresh worktree and cli only', () => {
 // ---- R9
 
 test('coordinator role', () => {
-  has(section(C, 'Role'), 'you coordinate and delegate', 'For a Spec, the architect (A) writes', 'one terminal reused across those doc phases', 'a case author writes `test-cases.md`', 'Workers write code', 'You never write code, docs or specs yourself.')
+  has(section(C, 'Role'), 'you coordinate and delegate', 'has its own author: a new agent in a new terminal', 'Workers write code', 'You never write code, docs or specs yourself.')
 })
 
 test('coordinator start', () => {
@@ -559,18 +559,23 @@ test('coordinator start', () => {
   has(start, '`mkdir -p` it')
 })
 
-test('architect phases', () => {
+test('one author per doc, open until its approval', () => {
   const phases = section(C, 'Spec phases')
-  has(phases, '`requirements`, `design`, `test-cases`, `dag`', 'dispatch both in the same step: `test-cases` to a case author', '`pernix doc submit <id> tasks` only after `test-cases` is approved', 'QA skipped -> no `test-cases` phase', 'orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\')" --json',
-    'orca orchestration worker-start --task <t> --worktree current --agent claude --keep-open --json', 'orca orchestration worker-start --task <t> --terminal <a_handle> --json')
+  has(phases, '`requirements`, `design`, `test-cases`, `dag`', 'dispatch both in the same step: `test-cases` to a case author, `dag` to a tasks author', '`pernix doc submit <id> tasks` only after `test-cases` is approved', 'QA skipped -> no `test-cases` phase', 'orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\')" --json',
+    'orca orchestration worker-start --task <t> --worktree current <agent flags> --keep-open --json', 'orca orchestration worker-start --task <t> --terminal <handle> --json',
+    'never a second doc in its terminal', "Keep an author's terminal open until its doc is approved, then `pernix worker dispose <dispatch>`", 'when an approved doc must change -> a new author')
+  has(section(C, 'Hard rules'), 'Except a doc author, open until its doc is approved', 'A doc author takes a slot only while its dispatch runs, none while it waits for approval.')
+  has(section(C, 'Mail wake', '###'), '`pernix worker sweep --run <run>` (`kept open`: an author that waits for approval, leave it')
+  has(section(C, 'Watch lines'), '- `doc`: approved -> dispose its author,', '- `status`: to Abandoned -> dispose every author')
+  has(section(R, 'Compaction'), 'Each `kept open` line', 'its revisions go to that handle')
 })
 
 test('tasks validated before submit', () => {
-  inOrder(section(C, 'Spec phases'), '`pernix spec validate <dir>/tasks.md` (exit 30: send the errors to A)', '`pernix doc submit <id> <doc>`')
+  inOrder(section(C, 'Spec phases'), '`pernix spec validate <dir>/tasks.md` (exit 30: send the errors to its author)', '`pernix doc submit <id> <doc>`')
 })
 
 test('revision route', () => {
-  has(section(C, 'Spec phases'), 'A decision that changes an approved doc takes the revision route: a new version via A, `pernix doc upload <id> <doc> <path>`, `pernix doc submit <id> <doc>`. The daemon resets the approval.')
+  has(section(C, 'Spec phases'), 'A decision that changes an approved doc takes the revision route: a new version via a new author, `pernix doc upload <id> <doc> <path>`, `pernix doc submit <id> <doc>`. The daemon resets the approval.')
 })
 
 // ---- R10
@@ -937,7 +942,7 @@ test('fail:case gets a new test-cases version, then a new QA agent', () => {
   assert.match(qa, /if case && !legacy \{[\s\S]*?send_back\(item, DocKind::TestCases, current, st\);/)
   assert.match(qa, /independent\(item, by, true, Action::RecordRun\)/)
   const step7 = section(C, 'Closeout').match(/^7\. .*$/m)?.[0] ?? ''
-  inOrder(step7, 'Item still in QA after a `fail:case` run', 'a new version via the case author', 'findings verbatim', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'a new QA agent as in step 6')
+  inOrder(step7, 'Item still in QA after a `fail:case` run', 'a new version via a new case author', 'findings verbatim', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'a new QA agent as in step 6')
   assert.doesNotMatch(section(C, 'Closeout'), /case-review|qa\.phase/)
 })
 
@@ -1039,7 +1044,7 @@ test('gates survive compaction, repo changes go through items', () => {
 
 test('board is the source of doc approval', () => {
   // PF28: committed docs kept pending-review frontmatter after board approval.
-  has(section(C, 'Watch lines'), "- `doc`: approved -> commit the doc's frontmatter approval, then dispatch the next phase (`## Spec phases`);")
+  has(section(C, 'Watch lines'), "- `doc`: approved -> dispose its author, commit the doc's frontmatter approval, then dispatch the next phase (`## Spec phases`);")
   has(section(C, 'Spec phases'), 'The board is the source of doc approval, never the doc\'s frontmatter `status`. On a `doc` approved line, set the doc\'s frontmatter `status` to `approved` and `approvedAt` (ISO 8601 UTC) on the spec branch and commit it, then dispatch the next phase.')
 })
 
@@ -1524,7 +1529,7 @@ test('pernix and pernixd upgraded together', () => {
 // ---- manuals-project-store (C)
 
 // DD7.
-const GOAL_LINE = 'End every `--goal` for A with `Doc approval lives on the board: never set the frontmatter status to approved yourself. Read the active project rulings first: pernix project rulings --project <key> --json`.'
+const GOAL_LINE = 'End every `--goal` with `Doc approval lives on the board: never set the frontmatter status to approved yourself. Read the active project rulings first: pernix project rulings --project <key> --json`, then `Read the item and its rulings: pernix item show <id> --json`.'
 const C_NEVER_STORE = '- Never run `pernix project ruling add`, `pernix project context add` or `pernix project context rm`: you write nothing to the project store.'
 
 test('coordinator reads rulings and charter', () => {
@@ -1536,7 +1541,7 @@ test('coordinator reads rulings and charter', () => {
   has(section(C, 'Spec phases'), 'Project rulings unknown (`repos` 0 or a non-empty `unreadable`) -> say so in your review note.')
 })
 
-test('architect goal names project rulings', () => {
+test('author goal names the item and the project rulings', () => {
   has(section(C, 'Spec phases'), GOAL_LINE)
 })
 
