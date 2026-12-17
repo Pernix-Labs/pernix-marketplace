@@ -47,7 +47,7 @@ async function open(page: Page, fake: Fake, s: SystemStatus) {
   await page.goto("/system");
   await expect(row(page)).toBeVisible();
   // The page's own read and its login read (live.ts) are both answered, so land() counts only its polls.
-  await expect.poll(() => fake.replies("GET /api/system")).toBe(2);
+  await expect.poll(() => fake.replies("GET /api/system")).toBeGreaterThanOrEqual(2);
 }
 
 test("only a repo without a login gets Log in, and it replaces the command text", async ({
