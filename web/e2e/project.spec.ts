@@ -322,12 +322,9 @@ test("offline: readable, every write control disabled", async ({ fake, page, isM
 });
 
 test("Synced <age> follows the clock with no poll (F5)", async ({ fake, page }) => {
-  fake.setBoard(b);
-  fake.setSystem(sys);
-  await page.clock.install({ time: SYS_NOW });
-  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
-  await page.goto("/projects/alpha");
+  await open(page, fake);
   await expect(card(page, "Repos").locator("li").first()).toHaveText("repo-a1Synced 40 s ago");
+  await page.clock.setFixedTime(SYS_NOW + 60_000);
   await advance(page, fake, 60_000);
   await expect(card(page, "Repos").locator("li").first()).toHaveText("repo-a1Synced 1 min ago");
 });

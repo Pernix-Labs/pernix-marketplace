@@ -8,6 +8,7 @@ pub mod support;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use support::Daemon;
@@ -93,6 +94,10 @@ pub fn run_pernix(
         .env("HOME", home)
         .env("USERPROFILE", home)
         .env("PATH", harness_path(fakes));
+    // One spawn at a time: macOS marks a new pipe close-on-exec in a second step, so a spawn in
+    // between leaks its write end into the other child, and the drain below waits for that child.
+    static SPAWN: Mutex<()> = Mutex::new(());
+    let spawning = SPAWN.lock();
     let mut child = cmd
         .envs(extra_env.iter().copied())
         .stdin(Stdio::piped())
@@ -100,6 +105,7 @@ pub fn run_pernix(
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn pernix");
+    drop(spawning);
     let mut input = child.stdin.take().expect("stdin");
     let _ = input.write_all(stdin); // the child may exit without reading
     drop(input);

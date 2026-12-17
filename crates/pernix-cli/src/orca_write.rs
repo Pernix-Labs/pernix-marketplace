@@ -334,7 +334,7 @@ mod tests {
         spec: PathBuf,
     }
 
-    /// `fake-orca` linked (or copied) to a scratch dir as `orca`, answering `key` with `fixture` / `code`.
+    /// `fake-orca` linked or copied to a scratch dir as `orca`, answering `key` with `fixture` / `code`.
     fn fake(fixture: &str, code: u8, extra: &str) -> Fake {
         // First, so the guard removes the dir when a later step panics.
         let dir = Scratch::new("orca-write");
@@ -349,11 +349,17 @@ mod tests {
                 "fake-orca not built: cargo build -p pernix-orca --features fake --bin fake-orca",
             );
         let exe = dir.join(format!("orca{}", std::env::consts::EXE_SUFFIX));
-        // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
+        // Hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail
+        // with ETXTBSY. Not on macOS: it SIGKILLs some execs of a file that other threads link and
+        // unlink, and its copy is a clone without a write fd.
         let _ = fs::remove_file(&exe); // a stale link must not become a copy onto itself
-        fs::hard_link(&built, &exe)
-            .or_else(|_| fs::copy(&built, &exe).map(drop))
-            .unwrap();
+        let copy = || fs::copy(&built, &exe).map(drop);
+        if cfg!(target_os = "macos") {
+            copy()
+        } else {
+            fs::hard_link(&built, &exe).or_else(|_| copy())
+        }
+        .unwrap();
         let spec = dir.join("spec.md");
         fs::write(&spec, "prompt").unwrap();
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
