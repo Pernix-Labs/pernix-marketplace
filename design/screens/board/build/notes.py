@@ -151,7 +151,7 @@ def create_edit():
 def transitions():
     notes("09 Transition dialogs", [
         ("Actor rules per transition", [
-            "Abandon: you, or the foreman for items it created that nobody approved. Reason required; optional "
+            "Abandon: you, or the foreman for items it created that nobody approved. The foreman may also abandon any other item with the human's quoted words. Reason required; optional "
             "superseding item. Not offered on Done or Abandoned.",
             "Override (round cap, or a rule with an override path): you or the foreman. Reason required; it goes to "
             "history with the actor's name. The button stays disabled until a reason is typed.",

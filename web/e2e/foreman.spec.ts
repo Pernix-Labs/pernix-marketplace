@@ -39,6 +39,19 @@ async function systemPage(page: Page, fake: Fake) {
   await expect(page.getByRole("heading", { level: 1, name: "pernixd" })).toBeVisible();
 }
 
+/** Wheels to the top and returns once the page has handled the event: `mouse.wheel` does not wait for that, and until then the card may still be followed. */
+async function wheelToTop(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { pxWheel: Promise<unknown> };
+    w.pxWheel = new Promise((ok) => addEventListener("wheel", ok, { once: true }));
+  });
+  await page.mouse.wheel(0, -2000);
+  await page.evaluate(() =>
+    (window as unknown as { pxWheel: Promise<unknown> }).pxWheel.then(() => {}),
+  );
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+}
+
 test("Board button opens System, focuses the card and scrolls to it", async ({ fake, page }) => {
   fake.setSystem(systemHealthy);
   await emptyBoard(page, fake);
@@ -78,8 +91,9 @@ test("a later poll does not pull the scroll back after the user scrolls", async 
   await emptyBoard(page, fake);
   await page.getByRole("link", { name: "Start a foreman" }).click();
   await expect(card(page)).toBeFocused();
-  await page.mouse.wheel(0, -2000);
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  // The first status makes the page longer: one that lands during the wheel ends its scroll early.
+  await expect(page.getByRole("heading", { name: "Repos" })).toBeVisible();
+  await wheelToTop(page);
   await land(page, fake, systemAll);
   await expect(page.getByRole("heading", { name: "Repos" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
@@ -93,8 +107,7 @@ test("user scrolls while Repos loads, then the status arrives: scroll stays", as
   await emptyBoard(page, fake);
   await page.getByRole("link", { name: "Start a foreman" }).click();
   await expect(card(page)).toBeFocused();
-  await page.mouse.wheel(0, -2000);
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await wheelToTop(page);
   release();
   await expect(page.getByRole("heading", { name: "Repos" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);

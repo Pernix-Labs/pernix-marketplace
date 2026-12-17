@@ -209,8 +209,21 @@ pub fn check_reason(s: &str) -> Result<&str, TextError> {
     Ok(s)
 }
 
-/// Verbatim human quote: 1-8192 B.
+/// Verbatim human quote: 1-8192 B, not blank.
 pub fn check_quote(s: &str) -> Result<&str, TextError> {
+    check_quote_stored(s)?;
+    if s.trim().is_empty() {
+        return Err(TextError::TooShort {
+            field: TextField::Quote,
+            min: 1,
+        });
+    }
+    Ok(s)
+}
+
+/// A quote read back from a stored event: the size rule only. A verbal approval stored before
+/// the blank check may hold a blank quote, and it must still load.
+pub fn check_quote_stored(s: &str) -> Result<&str, TextError> {
     bytes_in(TextField::Quote, s, 1, 8192).map(|()| s)
 }
 
@@ -632,6 +645,8 @@ mod tests {
             })
         );
         assert_eq!(check_quote(""), Err(TooShort { field: f, min: 1 }));
+        assert_eq!(check_quote("  "), Err(TooShort { field: f, min: 1 }));
+        assert!(check_quote_stored("  ").is_ok());
 
         let f = TextField::Body;
         assert!(check_body("").is_ok());

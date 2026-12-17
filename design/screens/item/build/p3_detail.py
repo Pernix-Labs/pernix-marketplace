@@ -116,7 +116,7 @@ def notes_detail():
             "Report-only One-Offs carry the skips Code Review, QA, PR and go In Progress → Done."]),
         ("Who may do what", [
             "You: every move the rules allow, Abandon, Override with a reason, edit Auto Approve, Auto Merge and skips.",
-            "Foreman: moves its workflow drives, Abandon for items it created that nobody approved, Override with a reason.",
+            "Foreman: moves its workflow drives, Abandon for items it created that nobody approved, or any item with the human's quoted words, Override with a reason.",
             "Assignee: moves its own work forward. It can never be the Code Review or QA agent of its own item.",
             "The daemon enforces every rule and returns the specific error; the UI shows it, it never decides."]),
         ("Description and attachments", [

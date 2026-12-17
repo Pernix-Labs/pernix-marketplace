@@ -29,7 +29,7 @@ import {
   UNREAD,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
-import { picker } from "./picker";
+import { agentPicker } from "./picker";
 import { collectErrors, expect, test } from "./test";
 
 async function ready(page: Page, fake: Fake) {
@@ -1021,7 +1021,7 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     isMobile,
   }) => {
     await VIEWS[3].go(page, fake, isMobile);
-    const model = picker(startCard(page), "Model");
+    const model = agentPicker(startCard(page), "Model");
     await expect(model).toHaveAttribute("aria-haspopup", "menu");
     await model.click();
     await expect(page.getByRole("menuitemradio").first()).toHaveAccessibleName(
@@ -1167,7 +1167,7 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     await expect(action(page, "Drop assignment")).toBeFocused();
 
     await VIEWS[3].go(page, fake, isMobile);
-    const agent = picker(startCard(page), "Agent");
+    const agent = agentPicker(startCard(page), "Agent");
     await agent.click();
     await expect(page.getByRole("menuitemradio").first()).toBeVisible();
     if (isMobile) await expect(page.locator(".px-sheet")).toBeVisible();

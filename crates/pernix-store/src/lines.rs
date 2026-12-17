@@ -14,7 +14,7 @@ use std::path::Path;
 use pernix_model::dag::parse_coord;
 use pernix_model::id::Kind;
 use pernix_model::text::{
-    check_body, check_branch, check_file_name, check_quote, check_reason, check_title,
+    check_body, check_branch, check_file_name, check_quote_stored, check_reason, check_title,
     check_worktree_path, parse_agent_name, parse_dispatch_id, parse_idem_key, parse_machine_name,
     parse_model_name, parse_task_id,
 };
@@ -255,7 +255,7 @@ fn approval_model(a: ApprovalDto<'_>) -> R<Approval> {
     Ok(Approval {
         by: a.by.name(parse_approver)?,
         via: a.via.name(parse_via)?,
-        quote: otext(a.quote, check_quote)?,
+        quote: otext(a.quote, check_quote_stored)?,
         at: a.at.time()?,
         hash: a.hash.hash()?,
     })
@@ -1098,7 +1098,7 @@ fn op_model(
     Ok(match dto {
         D::Created { status, quote } => Op::Created {
             status: status.name(parse_status)?,
-            quote: otext(quote, check_quote)?,
+            quote: otext(quote, check_quote_stored)?,
         },
         D::Status {
             from,
@@ -1109,7 +1109,7 @@ fn op_model(
             from: from.name(parse_status)?,
             to: to.name(parse_status)?,
             reason: otext(reason, check_reason)?,
-            quote: otext(quote, check_quote)?,
+            quote: otext(quote, check_quote_stored)?,
         },
         D::Outcome { outcome } => Op::Outcome(outcome.name(parse_outcome)?),
         D::Assignee { from, to } => Op::Assignee {
@@ -1269,7 +1269,7 @@ fn op_model(
             reason: reason.text(check_reason)?,
         },
         D::Ruling { quote } => Op::Ruling {
-            quote: quote.text(check_quote)?,
+            quote: quote.text(check_quote_stored)?,
         },
         D::StartRequested {
             agent,

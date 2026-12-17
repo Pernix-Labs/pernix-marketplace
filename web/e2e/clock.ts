@@ -21,6 +21,10 @@ export async function advance(page: Page, fake: Fake, ms: number) {
 /** Lands `s` by one poll of /api/system. The page arms its 5 s timer only when a read ends, so step the clock only while no read is open, and return only then: no read of this helper outlives it. */
 export async function land(page: Page, fake: Fake, s: SystemStatus) {
   fake.setSystem(s);
+  // Without collectErrors the counter is missing, and a missing counter must not read as no read open.
+  expect(
+    await page.evaluate(() => typeof (window as unknown as { pxSystemOpen: unknown }).pxSystemOpen),
+  ).toBe("number");
   const replies = () => fake.replies("GET /api/system");
   const before = replies();
   await expect

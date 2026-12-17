@@ -78,10 +78,26 @@ fn main() -> ExitCode {
         let _ = log.write_all(line.as_bytes());
     }
 
-    let held = dir.join("fake-orca.held");
-    if fs::rename(dir.join("fake-orca.hold"), &held).is_ok() {
-        while held.exists() {
-            thread::sleep(Duration::from_millis(5));
+    // A failed rename with the hold still there is tried again for about 2 s: a short lock, such
+    // as a virus scanner on Windows, must not drop the hold. Then the run stops with a message.
+    let (hold, held) = (dir.join("fake-orca.hold"), dir.join("fake-orca.held"));
+    let mut tries = 0;
+    while hold.exists() {
+        match fs::rename(&hold, &held) {
+            Ok(()) => {
+                while held.exists() {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                break;
+            }
+            Err(e) if tries == 400 => {
+                eprintln!("fake-orca: cannot hold this run: {e}");
+                return ExitCode::from(2);
+            }
+            Err(_) => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(5));
+            }
         }
     }
     let cfg = fs::read_to_string(dir.join("fake-orca.cfg")).unwrap_or_default();

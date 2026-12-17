@@ -46,6 +46,8 @@ async function open(page: Page, fake: Fake, s: SystemStatus) {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/system");
   await expect(row(page)).toBeVisible();
+  // The page's own read and its login read (live.ts) are both answered, so land() counts only its polls.
+  await expect.poll(() => fake.replies("GET /api/system")).toBeGreaterThanOrEqual(2);
 }
 
 test("only a repo without a login gets Log in, and it replaces the command text", async ({
@@ -389,11 +391,15 @@ test.describe("a failed login", () => {
     await expect(word(page)).toHaveText("Can't read this repo");
     // A poll answered before the login, then the read the login asks for; both held.
     const reads: (() => void)[] = [];
-    await page.route("**/api/system", async (r) => {
-      const response = await r.fetch();
-      await new Promise<void>((go) => reads.push(go));
-      await r.fulfill({ response });
-    });
+    await page.route(
+      "**/api/system",
+      async (r) => {
+        const response = await r.fetch();
+        await new Promise<void>((go) => reads.push(go));
+        await r.fulfill({ response });
+      },
+      { times: 2 },
+    );
     await page.clock.runFor(5_000);
     await expect.poll(() => reads.length).toBe(1);
     fake.onLogin((b) => {

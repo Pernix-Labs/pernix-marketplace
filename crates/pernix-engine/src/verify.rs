@@ -10,7 +10,7 @@ use pernix_orca::{OrcaState, Path, Run, Sections, Terminal, Worker};
 use pernix_rules::Fnv;
 
 use crate::orca::Published;
-use crate::watch::SETTLED;
+use crate::watch::over;
 
 /// `X-Pernix-Terminal: <handle> <paneKey> <worktreeId>` (+ `X-Pernix-Agent: <agent> <model>`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,16 +93,7 @@ impl TermIndex {
 pub fn roots(runs: &[Run], workers: &[Worker]) -> Box<[u64]> {
     let dispatched: HashSet<&str> = workers
         .iter()
-        .filter(|w| {
-            ![
-                &w.dispatch_status,
-                &w.outcome,
-                &w.terminal_state,
-                &w.liveness,
-            ]
-            .iter()
-            .any(|v| v.as_deref().is_some_and(|v| SETTLED.contains(&v)))
-        })
+        .filter(|w| !over(w))
         .filter_map(|w| w.terminal_handle.as_deref())
         .collect();
     let mut v: Vec<u64> = runs

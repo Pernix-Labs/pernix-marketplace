@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { MatrixSource, SystemStatus } from "../src/api";
-import { advance } from "./clock";
+import { advance, land } from "./clock";
 import {
   MATRIX_REASON,
   notTailscaleEntry,
@@ -467,8 +467,7 @@ test("F5: a Settings read failure after a good read shows the check age, not a l
 test("R7.5: the limit card shows each read's count and limit (F11)", async ({ fake, page }) => {
   await open(page, fake, systemHealthy, "installed", "/settings");
   await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("3 of 5 items");
-  fake.setSystem({ ...systemHealthy, inProgress: { count: 4, limit: 6 } });
-  await advance(page, fake, 5_000);
+  await land(page, fake, { ...systemHealthy, inProgress: { count: 4, limit: 6 } });
   await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("4 of 6 items");
   await expect(
     card(page, "In-progress item limit").getByRole("textbox", { name: "Limit" }),

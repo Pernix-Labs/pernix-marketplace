@@ -541,18 +541,11 @@ fn mailbox_with(
     if rows.peek().is_some() {
         let mut active = false;
         for w in rows {
-            let fields = [
-                ("dispatch_status", &w.dispatch_status),
-                ("outcome", &w.outcome),
-                ("terminal_state", &w.terminal_state),
-                ("liveness", &w.liveness),
-            ];
-            let values = || fields.iter().filter_map(|(f, v)| Some((*f, v.as_deref()?)));
-            if values().any(|(_, v)| SETTLED.contains(&v)) {
+            if over(w) {
                 continue;
             }
             active = true;
-            for (f, v) in values().filter(|(_, v)| !KNOWN_LIVE.contains(v)) {
+            for (f, v) in states(w).filter(|(_, v)| !KNOWN_LIVE.contains(v)) {
                 unknown(f, v);
             }
         }
@@ -564,8 +557,26 @@ fn mailbox_with(
     Mailbox::term(h).ok_or(NoMail::NoRow)
 }
 
+/// The state fields Orca sent for worker `w`, with their names.
+fn states(w: &Worker) -> impl Iterator<Item = (&'static str, &str)> {
+    [
+        ("dispatch_status", &w.dispatch_status),
+        ("outcome", &w.outcome),
+        ("terminal_state", &w.terminal_state),
+        ("liveness", &w.liveness),
+    ]
+    .into_iter()
+    .filter_map(|(f, v)| Some((f, v.as_deref()?)))
+}
+
+/// Whether the dispatch of worker `w` is over: any state field is in [`SETTLED`].
+pub(crate) fn over(w: &Worker) -> bool {
+    states(w).any(|(_, v)| SETTLED.contains(&v))
+}
+
 /// Whether key `k`, with `mailbox` answer `mb`, is a settled worker. One whose terminal row is
-/// gone has no mailbox to say so: its newest handle's worker rows do, unless it coordinates a run.
+/// gone has no mailbox to say so: its newest handle's worker rows do, unless it coordinates a run
+/// or is rung on another mailbox, such as an older handle still listed.
 fn settled(k: &Key, snap: &Snapshot, mb: &Result<Mailbox, NoMail>) -> bool {
     if *mb == Err(NoMail::InactiveWorker) {
         return true;
@@ -573,18 +584,14 @@ fn settled(k: &Key, snap: &Snapshot, mb: &Result<Mailbox, NoMail>) -> bool {
     let Some((h, _)) = k.joined.iter().max_by_key(|j| j.1) else {
         return false;
     };
+    if mb
+        .as_ref()
+        .is_ok_and(|m| Some(m) != Mailbox::term(h.as_str()).as_ref())
+    {
+        return false;
+    }
     let on = |t: &Option<Box<str>>| t.as_deref() == Some(h.as_str());
     let mut rows = snap.workers.rows.iter().filter(|w| on(&w.terminal_handle));
-    let over = |w: &Worker| {
-        [
-            &w.dispatch_status,
-            &w.outcome,
-            &w.terminal_state,
-            &w.liveness,
-        ]
-        .iter()
-        .any(|v| v.as_deref().is_some_and(|v| SETTLED.contains(&v)))
-    };
     !snap.runs.rows.iter().any(|r| on(&r.coordinator_handle))
         && rows.next().is_some_and(over)
         && rows.all(over)
@@ -1845,7 +1852,7 @@ mod tests {
     use pernix_model::{Handle, Millis};
     use pernix_orca::{Run, Snapshot, Terminal, Worker};
 
-    use super::{KNOWN_LIVE, NoMail, SETTLED, log_unknown, mailbox, mailbox_with};
+    use super::{KNOWN_LIVE, NoMail, SETTLED, log_unknown, mailbox, mailbox_with, settled};
     use crate::journal::{Key, Op, State};
     use crate::verify::TermIndex;
 
@@ -1988,7 +1995,9 @@ mod tests {
         k.joined.push((Handle::new(old).unwrap(), Millis(0)));
         k.handles.push(Handle::new(old).unwrap());
         assert_eq!(mailbox(&k, &s, &t), Ok(Mailbox::run("run_a1").unwrap()));
-        // A complete read, or one only omitting other hosts, decides as before.
+        // A complete read, or one only omitting other hosts, decides as before. BELL-5: the older
+        // handle is rung, so the settled worker of the gone newest one does not quiet its flag.
+        s.workers.rows = vec![worker(0, "completed")].into();
         for p in [
             None,
             Some(pernix_orca::Partial {
@@ -1999,7 +2008,9 @@ mod tests {
             }),
         ] {
             s.terminals.partial = p;
-            assert_eq!(mailbox(&k, &s, &t), Ok(Mailbox::term(old).unwrap()));
+            let mb = mailbox(&k, &s, &t);
+            assert_eq!(mb, Ok(Mailbox::term(old).unwrap()));
+            assert!(!settled(&k, &s, &mb));
         }
     }
 

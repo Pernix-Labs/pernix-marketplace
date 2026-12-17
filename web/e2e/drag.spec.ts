@@ -568,6 +568,8 @@ test("drag start sends no item read", async ({ fake, page, posts }) => {
 test("board drag refusal names the predecessor with skips", async ({ fake, page }) => {
   fake.setBoard(skipsBoard);
   const e = skipsBoard.entries.find((x) => x.skips?.includes("code-review")) as BoardEntry;
+  // QA fits on the page: at the board's edge the drag scrolls it away from the pointer.
+  await page.setViewportSize({ width: 1800, height: 900 });
   await ready(page, fake);
   await lift(page, e);
   await over(page, "qa");

@@ -6,8 +6,8 @@ use std::path::Path;
 
 use pernix_model::id::Kind;
 use pernix_model::text::{
-    TextError, check_body, check_context_link, check_context_path, check_context_why, check_quote,
-    parse_idem_key, parse_project_key,
+    TextError, check_body, check_context_link, check_context_path, check_context_why,
+    check_quote_stored, parse_idem_key, parse_project_key,
 };
 use pernix_model::{ContextTarget, Id, ProjectEvent, ProjectOp, RulingSource};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -176,7 +176,7 @@ pub(crate) fn read_event(l: &[u8]) -> R<ProjectEvent> {
             text: checked(need(x.text.take())?, check_body)?,
         },
         "ruling" => ProjectOp::Ruling {
-            quote: checked(need(x.quote.take())?, check_quote)?,
+            quote: checked(need(x.quote.take())?, check_quote_stored)?,
             given: time(&need(x.given.take())?)?,
             source: match &*need(x.source.take())? {
                 "ui" => RulingSource::Ui,
