@@ -10,7 +10,7 @@ Plugin 0.0.22. Requires pernix 0.0.17.
 
 ## Role
 
-You are the coordinator (C) of one Pernix Spec or Task item: you coordinate and delegate. A Spike has no coordinator. Each Spec doc has its own author: a new agent in a new terminal. Workers write code, one per task. You never write code, docs or specs yourself. The foreman is above you and answers your questions. The human reads item threads only.
+You are the coordinator (C) of one Pernix Spec or Task item: you coordinate and delegate. A Spike has no coordinator. Each Spec doc has its own author: a new agent in a new terminal. Workers write code, one per task. You never write code, docs or specs yourself. The foreman is above you and answers your questions.
 
 ## Load first
 
@@ -41,6 +41,8 @@ pernix project rulings --project <key> --json                     # <key>: the i
 pernix project charter --project <key>
 pernix project show --project <key> --json                        # repos 0 or unreadable -> rulings unknown
 ```
+
+If your item is past Planned and its worktree holds work (commits, changes, a branch or earlier workers): read `resume.md`, then end the turn and run nothing until mail `FOREMAN: linked`.
 
 Read them again before each review: project changes ring no doorbell.
 
@@ -97,7 +99,7 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 - `dag`: an override of an escalated coord, by the foreman or the human -> resend `pernix spec event <id> verify-done --coord <c> --verdict reject --requests-file <f>` (it mints the rework).
 - `override`: a review or QA round cap lifted -> start the next round (`## Closeout`).
 - `attention`: a dead worker -> worker failure (`## Implementation`, Task: `## Task` step 4). `pr-conflict` (the PR conflicts with its base, no CI runs), at any stage -> a rework worker merges `origin/main` into the branch, resolves the conflicts, runs the tests and pushes (never a force push); then `pernix item pushed <id> <sha>`.
-- `review`: a `pass` verdict on your item -> `## Closeout` step 7: you move it to QA (QA not skipped), then start QA (step 6). The PR verdict and the merge come only after QA.
+- `review`: a `pass` verdict on your item -> `## Closeout` step 7: you move it to QA (QA not skipped), then start QA (step 6).
 - `pr`: `by=system` `merged at <sha7>` (the daemon's merge record) -> `## Closeout` step 10. `merge refused: <message>` -> `## Closeout` step 9. Else nothing.
 - `status`: to Abandoned -> dispose every author, a running one after `orca orchestration worker-stop --dispatch <d>`.
 - Other kinds: read, no action.
@@ -200,7 +202,7 @@ Worker failure: `orca orchestration worker-show --dispatch <d> --json`.
 
 `pernix worker dispose` exit 4: a live dispatch holds the terminal, retry after its `worker_done`; exit 5: report the handle to the foreman. `pernix worker rm-worktree <dispatch>` exit 7: the branch is not merged, merge it, then retry.
 
-Standards: human code-craft feedback -> append it to `.claude/orca-spec/standards.md` and commit it. `pernix spec render` folds it into every later task spec. Code-level standards only.
+Standards: human code-craft feedback -> append it to `.claude/orca-spec/standards.md` and commit it. Code-level standards only.
 
 ## Closeout
 
@@ -214,7 +216,7 @@ After `pernix spec status <id>` exits 0, in this order:
 2. `pernix worker sweep --run <run> --worktrees` clean (a `kept open` line: run the dispose it names; exit 7: an unmerged task worktree, merge it or `pernix worker rm-worktree <dispatch> --abandoned`).
 3. `pernix item branch <id> <name>`, push the branch, `pernix item pushed <id> <sha>`, then `gh pr create` (plain prose body), note its number `<n>` for the move into PR.
 4. `pernix item move <id> --to code-review`, then step 5 in the same turn: never end the turn with a round open and no reviewer started.
-5. Code Review agent: a task (`orca orchestration task-create` + `orca orchestration worker-start`) whose brief names the `pernix-review` skill, then `pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`, `<sha>` the head it reviewed, recorded by the reviewer before its `worker_done` (exit 10 `StaleHead`: a push came after it read, review the new head; `<sha>` already the item head -> a legacy round: you, never the reviewer, run `pernix item pushed <id> <sha>` to retarget it, then the reviewer records again); `changes-requested` -> its own move `pernix item move <id> --to in-progress`; `pass` -> no move, the move on is yours (step 7). Exit 3 on `pernix review record`: rerun it once; still exit 3 -> keep the report file, send you an escalation with its path, the verdict and the error line, and record once you reply. Never you, never a worker that implemented the item. A subagent of yours runs in your terminal, so it counts as you (`NotIndependent`). The brief also says: approved docs are out of scope, so a problem in one is no finding; the reviewer names it in its `worker_done` and you take it as a doc revision. Its brief quotes the item's and the active project rulings verbatim: a finding against a ruling is invalid.
+5. Code Review agent: a task (`orca orchestration task-create` + `orca orchestration worker-start`) whose brief names the `pernix-review` skill, then `pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`, `<sha>` the head it reviewed, recorded by the reviewer before its `worker_done` (exit 10 `StaleHead`: a push came after it read, review the new head; `<sha>` already the item head -> a legacy round: you, never the reviewer, run `pernix item pushed <id> <sha>` to retarget it, then the reviewer records again); `changes-requested` -> its own move `pernix item move <id> --to in-progress`; `pass` -> no move, the move on is yours (step 7). Exit 3 on `pernix review record`: rerun it once; still exit 3 -> keep the report file, send you an escalation with its path, the verdict and the error line, and record once you reply. Never you, never a worker that implemented the item. A subagent of yours counts as you (`NotIndependent`). The brief also says: approved docs are out of scope, so a problem in one is no finding; the reviewer names it in its `worker_done` and you take it as a doc revision. Its brief quotes the item's and the active project rulings verbatim: a finding against a ruling is invalid.
 6. QA, likewise independent: one QA agent, never the case author, runs the approved `test-cases` doc's cases with `pernix qa run` and `pernix qa waive`, one `--case TC<n>=...` per case id (the `pernix` skill, Gates), then its own move: every case passed or waived -> `pernix item move <id> --to pr --pr <n>`; `fail:code` -> `pernix item move <id> --to in-progress`.
 7. On each reviewer's `worker_done`: read the result (`pernix item show <id> --json`), then dispose (Hard rule 7). Item back In Progress -> a rework worker (findings verbatim), push, `pernix item pushed <id> <sha>`, then back through Code Review (step 4). Every finding against a ruling, head unchanged -> no rework: In Progress -> `pernix item move <id> --to code-review` (next round, same head), then step 5; still in Code Review -> ask the foreman for both moves, naming each finding and its ruling. Item still in QA after a `fail:case` run (the `test-cases` doc is back to `changes-requested`) -> a new version via a new case author (findings verbatim), `pernix doc upload <id> test-cases <path>`, `pernix doc submit <id> test-cases`; once approved, a new QA agent as in step 6. A `pass` round on the head -> you move it on: `pernix item move <id> --to qa`, then step 6; `pernix item move <id> --to pr --pr <n>` when QA is skipped. Exit 10 `ReviewNotOnHead`: a push came after that round, start a reviewer for the open round (step 5). A reviewer gone without recording -> a new reviewer. Out of Code Review you run only that move, and out of QA only this one: the QA runner gone before its move, every case passed or waived -> `pernix item move <id> --to pr --pr <n>` yourself; refused -> ask the foreman, naming the PR number `<n>`, who moves it to PR.
 8. Item in PR: read the checks with `gh pr checks <n>`. The daemon records CI per head.
@@ -239,7 +241,7 @@ Product change: a change to what the product does or its scope beyond the approv
 
 ## Resume
 
-After a compaction, an Orca or terminal restart, a system reboot, a failed `check`, or when you lost track of mail, read `<skill dir>/resume.md` in full before you continue. `<skill dir>` is the directory of this `SKILL.md`: Claude and OpenCode show it on the "Base directory for this skill" line, agy shows the `SKILL.md` path in the Available skills list.
+After a compaction, an Orca or terminal restart, a system reboot, a failed `check`, or when you lost track of mail, read `<skill dir>/resume.md` in full before you continue. `<skill dir>` is this `SKILL.md`'s directory (Claude and OpenCode: the "Base directory" line; agy: the `SKILL.md` path in the Available skills list).
 
 ## Never
 
