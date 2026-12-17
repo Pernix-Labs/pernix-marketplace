@@ -180,10 +180,13 @@ pub(crate) fn prepare(git: &Git, paths: &Paths, login: Option<&str>) -> Result<P
     }
     let exists = paths.data.symlink_metadata().is_ok();
     let ours = admin_of(&paths.common, &paths.data).is_some();
-    if exists && live.is_none() && !ours {
+    // Two registrations at one path: `repair` can give the folder the index of the other one.
+    let other = list.iter().any(|w| w.path == paths.data && !w.pernix);
+    if other || exists && live.is_none() && !ours {
         return Err(StoreError::PathOccupied {
             path: paths.data.clone(),
             worktree: list.iter().any(|w| w.path == paths.data && !w.prunable),
+            gone: !exists,
         });
     }
 
@@ -480,12 +483,17 @@ fn worktrees(git: &Git, dir: &Path) -> Result<Vec<Wt>, StoreError> {
     Ok(list)
 }
 
-/// `<common>/worktrees/<id>` named by `<data>/.git`, if it exists and has `pernix` checked out.
-/// Matched by id, so it also finds the admin dir after the repo moved.
-fn admin_of(common: &Path, data: &Path) -> Option<PathBuf> {
+/// `<common>/worktrees/<id>` named by `<data>/.git`, on any branch. Matched by id, so it also
+/// finds the admin dir after the repo moved.
+fn linked(common: &Path, data: &Path) -> Option<PathBuf> {
     let link = fs::read(data.join(".git")).ok()?;
     let target = os_path(link.strip_prefix(b"gitdir: ")?.trim_ascii_end());
-    let admin = common.join("worktrees").join(target.file_name()?);
+    Some(common.join("worktrees").join(target.file_name()?))
+}
+
+/// `linked`, if it exists and has `pernix` checked out.
+fn admin_of(common: &Path, data: &Path) -> Option<PathBuf> {
+    let admin = linked(common, data)?;
     let head = fs::read(admin.join("HEAD")).ok()?;
     (head.trim_ascii_end() == b"ref: refs/heads/pernix").then_some(admin)
 }
@@ -571,7 +579,8 @@ fn register(git: &Git, paths: &Paths, at: &Path) -> Result<PathBuf, StoreError> 
     git.run(GitOp::Bootstrap, &paths.main, &args)?;
     git.run(GitOp::Bootstrap, at, &["read-tree", BRANCH])?;
     let link = at.join(".git");
-    admin_of(&paths.common, at).ok_or_else(|| io(&link, &std::io::ErrorKind::NotFound.into()))
+    // Not `admin_of`: with reftable the HEAD file names no branch.
+    linked(&paths.common, at).ok_or_else(|| io(&link, &std::io::ErrorKind::NotFound.into()))
 }
 
 /// Builds the data folder from the index of its admin dir: a new one, or a deleted one with its
@@ -627,6 +636,7 @@ fn revive(
         return Err(StoreError::PathOccupied {
             path: paths.data.clone(),
             worktree: false,
+            gone: false,
         });
     }
     fs::rename(&new, &paths.data).map_err(|e| io(&paths.data, &e))?;
@@ -638,14 +648,22 @@ fn revive(
     Ok(u32::try_from(out.iter().filter(|&&b| b == 0).count()).unwrap_or(u32::MAX))
 }
 
-/// Registers the data worktree at the path where it is.
+/// Registers the data worktree at the path where it is. git also repairs every other worktree, and
+/// one whose path means the same folder (other case on a Mac) takes over the `.git` file: put back.
 fn repair(git: &Git, paths: &Paths) -> Result<(), StoreError> {
     let args: [&OsStr; 3] = [
         "worktree".as_ref(),
         "repair".as_ref(),
         paths.data.as_os_str(),
     ];
-    git.run(GitOp::Bootstrap, &paths.main, &args).map(drop)
+    let link = paths.data.join(".git");
+    let before = fs::read(&link).map_err(|e| io(&link, &e))?;
+    let admin = linked(&paths.common, &paths.data);
+    git.run(GitOp::Bootstrap, &paths.main, &args)?;
+    if linked(&paths.common, &paths.data) != admin {
+        fs::write(&link, before).map_err(|e| io(&link, &e))?;
+    }
+    Ok(())
 }
 
 fn text(out: &[u8]) -> String {
@@ -1163,6 +1181,7 @@ mod tests {
                 StoreError::PathOccupied {
                     path: p.data.clone(),
                     worktree: false,
+                    gone: false,
                 },
                 "{with}"
             );
@@ -1228,6 +1247,7 @@ mod tests {
             StoreError::PathOccupied {
                 path: real(&repo).join(DATA_DIR),
                 worktree: false,
+                gone: false,
             }
         );
         assert_eq!(

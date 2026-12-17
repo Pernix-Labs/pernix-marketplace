@@ -23,10 +23,12 @@ pub enum StoreError {
         found: Box<str>,
         need: &'static str,
     },
-    /// `worktree`: `path` is a worktree of this repo on another branch.
+    /// `worktree`: `path` is a worktree of this repo on another branch. `gone`: `path` is missing,
+    /// and git still lists a worktree there that is not on `pernix`.
     PathOccupied {
         path: PathBuf,
         worktree: bool,
+        gone: bool,
     },
     /// `origin`: the branch is the remote's, there is no local one.
     ForeignBranch {
@@ -301,12 +303,19 @@ impl fmt::Display for StoreError {
                 "git {} is too old — install git {need} or newer",
                 OneLine(found)
             ),
+            // Its index can hold staged work: a move keeps it, a prune or a remove does not.
+            Self::PathOccupied { path, gone: true, .. } => {
+                show(f, path)?;
+                f.write_str(" is missing, and git lists a worktree there that is not on branch pernix — make that folder again, empty, run `git worktree repair` in this repo, unlock the worktree if it is locked, then run `git worktree move \"")?;
+                show(f, path)?;
+                f.write_str("\" <new path>`")
+            }
             // Its index can hold writes not committed yet: a switch keeps them, a prune does not.
-            Self::PathOccupied { path, worktree: true } => {
+            Self::PathOccupied { path, worktree: true, .. } => {
                 show(f, path)?;
                 f.write_str(" is not on branch pernix — run `git switch pernix` in it, and if that branch was renamed, rename it back first")
             }
-            Self::PathOccupied { path, worktree: false } => {
+            Self::PathOccupied { path, worktree: false, .. } => {
                 show(f, path)?;
                 f.write_str(" exists and is not the pernix data worktree — move it away")
             }

@@ -1934,6 +1934,13 @@ fn closed_repo_step_then_sync_reopens_it() {
                 GIT,
                 |env, main, _| mode(&object(env, main, "pernix"), 0o444),
             ));
+            cases.push((
+                "lock file without permission",
+                false,
+                |_, main, _| mode(&main.join(".git/refs/heads"), 0o555),
+                GIT,
+                |_, main, _| mode(&main.join(".git/refs/heads"), 0o755),
+            ));
         }
     }
     let check = |&(cause, opened, break_it, step, follow): &(&str, bool, Act, &str, Act)| {

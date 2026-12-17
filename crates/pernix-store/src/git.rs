@@ -354,13 +354,14 @@ pub(crate) fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
     Some((num()?, num()?, num().unwrap_or(0)))
 }
 
-/// Lock contention by another git (D1): only a held `.lock` file. Other `cannot lock ref`
-/// failures (CAS mismatch, D/F conflict) stay a plain `Git` error.
+/// Lock contention by another git (D1): only a `.lock` file that exists. Other `cannot lock ref`
+/// failures (CAS mismatch, D/F conflict) and other reasons (no permission, full disk) stay a plain
+/// `Git` error. The reason is the C library's, English under the `LC_ALL=C` of `child_env`.
 pub(crate) fn is_busy(stderr: &str) -> bool {
     let cas = stderr.contains("but expected") || stderr.contains("reference already exists");
     // `git config` names its lock without the path; a `git config` that was killed leaves it.
     let config = stderr.contains("could not lock config file") && stderr.contains("File exists");
-    config || lock_path(stderr).is_some() && !cas
+    config || stderr.contains(".lock': File exists") && !cas
 }
 
 /// The path in `Unable to create '<path>.lock'`.
@@ -554,6 +555,10 @@ mod tests {
             "error: cannot lock ref 'refs/heads/a/b': 'refs/heads/a' exists; cannot create 'refs/heads/a/b'"
         ));
         assert!(!is_busy("fatal: not a git repository"));
+        // No lock file there, so nothing to wait for.
+        for reason in ["Permission denied", "No space left on device"] {
+            assert!(!is_busy(&held.replace("File exists", reason)), "{reason}");
+        }
         let config = "error: could not lock config file .git/config: ";
         assert!(is_busy(&format!("{config}File exists")));
         assert!(!is_busy(&format!("{config}Permission denied")));

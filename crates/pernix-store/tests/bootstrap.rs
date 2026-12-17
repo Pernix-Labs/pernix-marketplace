@@ -159,6 +159,60 @@ fn occupied_path_is_refused_and_kept() {
     );
 }
 
+/// it_432d0be173: git still lists the user's own worktree at the data path, its folder gone. The
+/// open is refused before the first write, and the step in the text keeps the staged file.
+#[test]
+fn staged_file_of_a_lost_user_worktree_never_reaches_the_board() {
+    for case in ["branch", "detached", "locked"] {
+        let s = Scratch::new();
+        let main = s.repo("r");
+        drop(open(&s, &main, Some("alice")).unwrap());
+        s.ok(&main, &["worktree", "remove", "--force", ".pernix"]);
+        let kind: &[&str] = match case {
+            "detached" => &["--detach"],
+            _ => &["-b", "feat"],
+        };
+        let add = ["worktree", "add", "-q", ".pernix"];
+        s.ok(&main, &[&add, kind].concat());
+        let data = main.join(".pernix");
+        fs::write(data.join("secret.txt"), "mine").unwrap();
+        s.ok(&data, &["add", "secret.txt"]);
+        if case == "locked" {
+            s.ok(&main, &["worktree", "lock", ".pernix"]);
+        }
+        fs::remove_dir_all(&data).unwrap();
+
+        let o = opts(&s, &main, Some("alice"), &[]);
+        let tree = || s.ok(&main, &["ls-tree", "-r", "--name-only", "pernix"]);
+        let (tip, list) = (tree(), s.ok(&main, &["worktree", "list", "--porcelain"]));
+        let opened = open(&s, &main, Some("alice")).map(|(mut r, _)| r.commit(Millis(9_000)));
+        assert!(!tree().contains("secret.txt"), "{case}: {}", tree());
+        let e = opened.expect_err(case);
+        assert_eq!(Repo::check(&o), Err(e.clone()), "{case}");
+        assert!(!e.passes(), "{case}");
+        assert!(
+            e.closed_text().contains("`git worktree move"),
+            "{case}: {e}"
+        );
+        assert!(!data.exists(), "{case}");
+        assert_eq!(tree(), tip, "{case}");
+        let now = s.ok(&main, &["worktree", "list", "--porcelain"]);
+        assert_eq!(now, list, "{case}");
+
+        // The step of the text.
+        fs::create_dir(&data).unwrap();
+        s.ok(&main, &["worktree", "repair"]);
+        if case == "locked" {
+            s.ok(&main, &["worktree", "unlock", ".pernix"]);
+        }
+        s.ok(&main, &["worktree", "move", ".pernix", "../mine"]);
+        drop(open(&s, &main, Some("alice")).expect(case));
+        assert_eq!(tree(), tip, "{case}");
+        let staged = s.ok(&s.root.join("mine"), &["show", ":secret.txt"]);
+        assert_eq!(staged, "mine", "{case}");
+    }
+}
+
 #[test]
 fn foreign_branch_is_refused() {
     let s = Scratch::new();
