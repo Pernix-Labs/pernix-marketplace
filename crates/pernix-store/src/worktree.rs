@@ -628,7 +628,16 @@ fn revive(
         "checkout-index".into(),
         "-a".into(),
     ];
-    git.run(GitOp::Bootstrap, &new, &args)?;
+    git.run(GitOp::Bootstrap, &new, &args).map_err(|e| {
+        if index_broken(&e) {
+            StoreError::IndexBrokenFolderGone {
+                path: paths.data.clone(),
+                index: admin.join("index"),
+            }
+        } else {
+            e
+        }
+    })?;
     // An index that lacks the marker is behind; the join needs a folder that opens.
     let marker = new.join(SCHEMA_FILE);
     if !marker.exists() {
@@ -684,6 +693,48 @@ fn repair(git: &Git, paths: &Paths) -> Result<(), StoreError> {
         fs::write(&link, before).map_err(|e| io(&link, &e))?;
     }
     Ok(())
+}
+
+/// git says that the content of an index is bad. Not a pack index, and not an index that git cannot
+/// open: that one can be whole.
+fn index_broken(e: &StoreError) -> bool {
+    let StoreError::Git { stderr, .. } = e else {
+        return false;
+    };
+    [
+        "index file corrupt",
+        "index file smaller than expected",
+        "broken index, expect ",
+        "malformed name field in the index",
+        "unordered stage entries",
+        "multiple stage entries for merged file",
+        "unknown index entry format",
+    ]
+    .iter()
+    .any(|m| stderr.contains(m))
+}
+
+/// Moves the index of the data folder aside when git cannot read it, and keeps it under
+/// `<common>/pernix/`. Without an index, the next scan joins the branch with the files on disk, so a
+/// kill after the move leaves a state that the next open handles too.
+pub(crate) fn mend_index(git: &Git, paths: &Paths) -> Result<Option<StoreError>, StoreError> {
+    // Reads the whole index and no object. Any other error is left to the step that needs git.
+    let args = ["ls-files", "--", SCHEMA_FILE];
+    match git.run(GitOp::Bootstrap, &paths.data, &args) {
+        Err(e) if index_broken(&e) => {}
+        _ => return Ok(None),
+    }
+    // An admin dir of a linked worktree, so never the index of the user's checkout.
+    let Some(admin) = linked(&paths.common, &paths.data) else {
+        return Ok(None);
+    };
+    let dir = paths.common.join("pernix");
+    let mut names = (1..).map(|n| dir.join(format!("index.broken-{n}")));
+    let free = names.find(|p| p.symlink_metadata().is_err());
+    let kept = free.unwrap_or_else(|| unreachable!());
+    let index = admin.join("index");
+    fs::rename(&index, &kept).map_err(|e| io(&index, &e))?;
+    Ok(Some(StoreError::IndexBroken { kept }))
 }
 
 fn text(out: &[u8]) -> String {
