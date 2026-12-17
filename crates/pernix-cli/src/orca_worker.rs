@@ -35,6 +35,10 @@ pub struct Show {
     /// First `kind: worktree` effect's action (`created_*`, `reused`).
     pub action: Option<Box<str>>,
     pub run: Option<Box<str>>,
+    /// Started with `--keep-open` (`retainedReason: user_requested`; only `--full` has it).
+    pub kept: bool,
+    /// The dispatch that owns the terminal: a revision takes it over from the one before.
+    pub owner: Option<Box<str>>,
 }
 
 /// One `worker-list` row, normalised to the full shape.
@@ -116,6 +120,8 @@ pub fn parse_show(v: &Value) -> Show {
         worktree: s(v, "/result/worker/worktreeId"),
         action,
         run: s(v, "/result/dispatch/runId"),
+        kept: s(v, "/result/terminalResource/retainedReason").as_deref() == Some("user_requested"),
+        owner: s(v, "/result/terminalResource/ownerDispatchId"),
     }
 }
 
@@ -259,6 +265,8 @@ mod tests {
                 worktree: Some("r::/p".into()),
                 action: Some("created_child".into()),
                 run: Some("run_1".into()),
+                kept: false,
+                owner: None,
             }
         );
         let concise = json!({"result": {"state": "succeeded", "terminal": "t2"}});

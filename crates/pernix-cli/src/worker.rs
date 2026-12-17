@@ -62,8 +62,8 @@ struct Ctx<'a> {
     live: Live,
     workers: Vec<Row>,
     wts: HashMap<Box<str>, Wt>,
-    /// Last release archive per dispatch.
-    archives: HashMap<Box<str>, Box<str>>,
+    /// Last release receipt per dispatch.
+    releases: HashMap<Box<str>, orca::Release>,
     git: Option<Git>,
     worst: Code,
     out: &'a mut dyn Write,
@@ -97,7 +97,7 @@ pub fn run(cmd: &Cmd, global: &Global, env: &Env, out: &mut dyn Write, err: &mut
         live: Live::default(),
         workers: Vec::new(),
         wts: HashMap::new(),
-        archives: HashMap::new(),
+        releases: HashMap::new(),
         git: None,
         worst: Code::Done,
         out,
@@ -235,23 +235,39 @@ impl Ctx<'_> {
             .collect()
     }
 
-    fn release(&mut self, d: &str) -> Box<str> {
-        match orca::worker_release(&self.exe, d) {
-            Some(r) => {
-                self.archives.insert(d.into(), r.archive);
-                r.state
-            }
-            None => "cli_error".into(),
+    fn release(&mut self, d: &str) {
+        if let Some(r) = orca::worker_release(&self.exe, d) {
+            self.releases.insert(d.into(), r);
         }
     }
 
-    fn report_archive(&mut self, d: &str) {
-        let a = self.archives.get(d).map_or("none", |a| &**a);
+    /// Releases every dispatch of one terminal, before its close; returns the owner. The dispatches
+    /// share one session: only the owner's release archives it, and only the owner can be read.
+    fn release_all(&mut self, ids: &[Box<str>]) -> Box<str> {
+        let owner = match ids {
+            [one] => one,
+            _ => ids
+                .iter()
+                .find(|d| {
+                    orca::worker_show(&self.exe, d).is_some_and(|s| s.owner == Some((*d).clone()))
+                })
+                .unwrap_or(&ids[0]),
+        };
+        self.release(owner);
+        for d in ids.iter().filter(|d| *d != owner) {
+            self.release(d);
+        }
+        owner.clone()
+    }
+
+    /// `owner`: the dispatch that holds the archive of `d`'s session.
+    fn report_archive(&mut self, d: &str, owner: &str) {
+        let a = self.releases.get(owner).map_or("none", |r| &*r.archive);
         let line = if a == "none" || a.starts_with("none:") {
             format!("  {d}  archive: none — no transcript kept")
         } else {
             format!(
-                "  {d}  archive: {}  read: orca orchestration worker-read --dispatch {d}",
+                "  {d}  archive: {}  read: orca orchestration worker-read --dispatch {owner}",
                 scrub(a)
             )
         };
@@ -348,39 +364,46 @@ impl Ctx<'_> {
                 return Err(Code::Occupied);
             }
         }
-        let state = if self.dry {
-            "dry-run".into()
+        let handle = self.handle_of(d);
+        // A revision reuses its author's terminal: every dispatch that ran there goes with it.
+        let mut ran: Vec<Box<str>> = vec![d.into()];
+        let rows = handle.as_deref().map_or(Vec::new(), |h| self.rows_for(h));
+        if unsettled(&rows).is_empty() {
+            ran.extend(rows.into_iter().map(|r| r.dispatch).filter(|r| **r != *d));
+        }
+        let (owner, state) = if self.dry {
+            (d.into(), "dry-run")
         } else {
-            self.release(d)
+            let owner = self.release_all(&ran);
+            (
+                owner,
+                self.releases.get(d).map_or("cli_error", |r| &*r.state),
+            )
         };
-        let state = scrub(&state);
-        let gone = match self.handle_of(d) {
-            None => Some(format!("{d}  (no terminal)  released={state}")),
-            Some(h) if !self.is_live(&h) => {
-                Some(format!("{d}  {}  gone  released={state}", scrub(&h)))
-            }
-            Some(h) => {
-                let closed = self.close(&h, d);
-                if closed {
-                    self.report_archive(d);
-                }
-                if closed || self.dry {
-                    self.report_worktree(d);
-                }
-                None
+        let state = scrub(state);
+        let done = match &handle {
+            Some(h) if self.is_live(h) => self.close(h, d),
+            h => {
+                let at = h
+                    .as_ref()
+                    .map_or_else(|| "(no terminal)".into(), |h| format!("{}  gone", scrub(h)));
+                self.say(&format!("{d}  {at}  released={state}"));
+                true
             }
         };
-        if let Some(line) = gone {
-            self.say(&line);
-            if !self.dry {
-                self.report_archive(d);
+        for r in &ran {
+            if done && !self.dry {
+                self.report_archive(r, &owner);
             }
-            self.report_worktree(d);
+            if done || self.dry {
+                self.report_worktree(r);
+            }
         }
         Ok(())
     }
 
     /// By live terminal, not by worker row: a run accumulates many long-dead rows.
+    /// A terminal started with `--keep-open` (a doc author, a coordinator) stays open, unreleased.
     fn sweep(&mut self, run: Option<&str>, worktrees: bool) -> Result<(), Code> {
         self.refresh_live();
         self.list(run)?;
@@ -405,19 +428,31 @@ impl Ctx<'_> {
                 continue;
             }
             found += 1;
-            if !self.dry {
-                for r in &rows {
-                    self.release(&r.dispatch); // every settled row's archive first
-                }
+            let ids: Vec<Box<str>> = rows.into_iter().map(|r| r.dispatch).collect();
+            let label = ids.join(",");
+            // Per terminal: after a revision only the newest dispatch carries the mark.
+            if let Some(marked) = ids
+                .iter()
+                .find(|d| orca::worker_show(&self.exe, d).is_some_and(|s| s.kept))
+            {
+                self.say(&format!(
+                    "{label}  {}  kept open — close it with: pernix worker dispose {marked}",
+                    scrub(h)
+                ));
+                continue;
             }
-            let ids: Vec<&str> = rows.iter().map(|r| &*r.dispatch).collect();
-            let closed = self.close(h, &ids.join(","));
+            let owner = if self.dry {
+                ids[0].clone()
+            } else {
+                self.release_all(&ids)
+            };
+            let closed = self.close(h, &label);
             if closed || self.dry {
-                for r in &rows {
+                for d in &ids {
                     if !self.dry {
-                        self.report_archive(&r.dispatch);
+                        self.report_archive(d, &owner);
                     }
-                    self.report_worktree(&r.dispatch);
+                    self.report_worktree(d);
                 }
             }
         }
