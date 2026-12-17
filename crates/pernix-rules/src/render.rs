@@ -192,13 +192,20 @@ pub fn phase_spec(
     standards_text: Option<&str>,
     out: &mut String,
 ) {
+    let _ = match role_text(phase) {
+        Some(role) => write!(out, "{role}Phase: {}. ", phase.as_str()),
+        None => write!(
+            out,
+            "ROLE: senior systems architect. Phase: {}. ",
+            phase.as_str()
+        ),
+    };
     let _ = write!(
         out,
-        "ROLE: senior systems architect. Phase: {}. Spec dir: {spec_dir}.\n\
+        "Spec dir: {spec_dir}.\n\
          Style: ultra-terse. Drop articles/filler. Code+identifiers exact.\n\
          Blocked/need human input -> orca orchestration ask (blocking), never guess.\n\
-         Never run pernix doc commands: the coordinator uploads and submits.\n",
-        phase.as_str()
+         Never run pernix doc commands: the coordinator uploads and submits.\n"
     );
     if phase != Phase::Closeout {
         let templates = templates.unwrap_or("docs/specs/_templates/");
@@ -212,26 +219,13 @@ pub fn phase_spec(
         );
     }
     let _ = match phase {
-        Phase::Requirements => writeln!(
+        Phase::Requirements => writeln!(out, "Deliver: {spec_dir}/requirements.md."),
+        Phase::Design => writeln!(out, "Deliver: {spec_dir}/design.md."),
+        Phase::TestCases => writeln!(out, "Deliver: {spec_dir}/test-cases.md."),
+        Phase::Dag => writeln!(
             out,
-            "Deliver: {spec_dir}/requirements.md. EARS acceptance criteria. Delete '## Open questions' only when truly none."
+            "MUST pass before pending-review flip: pernix spec validate {spec_dir}/tasks.md"
         ),
-        Phase::Design => writeln!(
-            out,
-            "Deliver: {spec_dir}/design.md. Read approved requirements.md first. Reuse analysis before new code. Mermaid graph where it pays."
-        ),
-        Phase::TestCases => writeln!(
-            out,
-            "Deliver: {spec_dir}/test-cases.md. Input: approved requirements.md + design.md. Grammar: ### TC<n> <title>, Covers: R-ids, one case per user-visible flow, shared preconditions once, no restated AC text."
-        ),
-        Phase::Dag => {
-            out.push_str("Read approved requirements.md + design.md first.\n");
-            out.push_str(DAG);
-            writeln!(
-                out,
-                "MUST pass before pending-review flip: pernix spec validate {spec_dir}/tasks.md"
-            )
-        }
         Phase::Closeout => write!(
             out,
             "All tasks approved. Bring docs and comments in line with the shipped change. Never edit {spec_dir}.\n\
@@ -244,20 +238,21 @@ pub fn phase_spec(
     standards(standards_text, out);
 }
 
-const DAG: &str = "\
-Deliver: tasks.md per the DAG grammar (Deps/Files/Agent/Verify/Isolation).
-Every task self-contained: worker sees only its block + docs refs. Declare Files write-sets honestly;
-same file across tasks => order via Deps. Agent: default `any` — read the agent matrix
-ONLY if goal or coordinator names agents; no preemptive read.
-Grammar (one task; fields indented two spaces):
-- [ ] <coord> <title>          coord = 1, 2.1, 4.1.2 …: unique, dotted numeric
-  - Deps: 1, 2.1               optional; coords this task waits on; absent = root
-  - Files: src/a.rs, src/b.rs  declared write-set; tasks sharing a file MUST be dep-ordered
-  - Agent: any | <agent>[:<model-id>[:<effort>]]   optional, default any; valid values: pernix agents
-  - Verify: standard           optional; standard | none | <custom instruction line>
-  - Isolation: worktree        optional; task runs in a fresh child worktree, merged back on done
-  - <body: purpose, leverage, acceptance criteria — self-contained; worker sees ONLY this + docs refs>
-";
+/// The role definition's body, its one source (`src/pernix/agents/pernix-<role>.src.md`): an
+/// author started without the role reads it here. Closeout has no role.
+pub fn role_text(phase: Phase) -> Option<&'static str> {
+    let src = match phase {
+        Phase::Requirements => include_str!("../../../src/pernix/agents/pernix-product.src.md"),
+        Phase::Design => include_str!("../../../src/pernix/agents/pernix-architect.src.md"),
+        Phase::TestCases => include_str!("../../../src/pernix/agents/pernix-qa.src.md"),
+        Phase::Dag => include_str!("../../../src/pernix/agents/pernix-teamlead.src.md"),
+        Phase::Closeout => return None,
+    };
+    // Frontmatter is `---` lines around it; the body is everything after the second.
+    src.strip_prefix("---\n")
+        .and_then(|s| s.split_once("\n---\n"))
+        .map(|(_, body)| body)
+}
 
 const CLOSEOUT: &str = "\
 1. docs/architecture/ ABSENT -> skip step 1 entirely, create nothing. Present: update the existing doc

@@ -327,6 +327,24 @@ function minimalPlugin(t, metadata) {
   return { root, dir }
 }
 
+test('a skill takes an agent body by name, and may share the agent name', (t) => {
+  const { root, dir } = minimalPlugin(t, {})
+  mkdirSync(join(dir, 'skills/role'), { recursive: true })
+  mkdirSync(join(dir, 'agents'), { recursive: true })
+  writeFileSync(join(dir, 'agents/role.src.md'), '---\nname: role\ndescription: fixture\n---\nRole text.\n')
+  writeFileSync(join(dir, 'skills/role/SKILL.src.md'), '---\nname: role\ndescription: fixture\n---\n## Role\n\n{{AGENT_BODY:role}}\n## Next\n')
+  const plugin = loadPlugin(root, 'meta-plugin', join(root, 'hooks/lib'))
+  validateNamespaces([plugin])
+  const manifest = buildManifest(root, [plugin])
+  for (const h of ['skills', 'opencode/skills', 'agy/skills']) {
+    assert.match(manifest.get(`meta-plugin/${h}/role/SKILL.md`), /\n## Role\n\nRole text\.\n\n## Next\n$/)
+  }
+  assert.match(manifest.get('meta-plugin/agents/role.md'), /\nRole text\.\n$/)
+
+  writeFileSync(join(dir, 'skills/role/SKILL.src.md'), '---\nname: role\ndescription: fixture\n---\n{{AGENT_BODY:nobody}}\n')
+  assert.throws(() => loadPlugin(root, 'meta-plugin', join(root, 'hooks/lib')), /\{\{AGENT_BODY:nobody\}\} names no agent/)
+})
+
 test('skill body overrides select one harness without shipping source files as assets', (t) => {
   const { root, dir } = minimalPlugin(t, {})
   const skill = join(dir, 'skills/demo')

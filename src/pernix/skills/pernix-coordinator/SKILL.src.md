@@ -10,8 +10,7 @@ Plugin {{PLUGIN_VERSION}}. Requires pernix {{CLI_VERSION}}.
 
 ## Role
 
-You are the coordinator (C) of one Pernix Spec or Task item: you coordinate and delegate. A Spike has no coordinator. Each Spec doc has its own author: a new agent in a new terminal. Workers write code, one per task. You never write code, docs or specs yourself. The foreman answers your questions.
-
+{{AGENT_BODY:pernix-coordinator}}
 ## Load first
 
 - Run `pernix --version` first. It prints a version older than {{CLI_VERSION}} -> stop: ask the foreman (`## Foreman`) naming both versions, and do nothing else until the answer. Equal or newer -> continue.
