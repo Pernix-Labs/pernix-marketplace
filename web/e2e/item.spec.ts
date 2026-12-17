@@ -467,39 +467,36 @@ test("lazy route: chunk error shows Can't load this item, Retry renders the page
   await expect(h1(page)).toHaveText("State item");
 });
 
-async function frozenBoard(page: Page, fake: Fake) {
+/** The board without its idle prefetch, so only a card can start the chunk fetch. */
+async function idleBoard(page: Page, fake: Fake) {
   const chunks: string[] = [];
   page.on("request", (r) => {
     if (isChunk(r)) chunks.push(r.url());
   });
   fake.setBoard(boardOf(24));
-  await page.clock.install();
-  const release = fake.hold("/api/board");
-  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
-  await page.goto("/board");
-  await expect.poll(() => fake.requests).toContain("GET /api/board");
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
-  release();
+  await page.addInitScript(() => {
+    window.requestIdleCallback = () => 0;
+  });
+  await ready(page, fake, "/board");
   await expect(page.locator(".px-card").first()).toBeVisible();
-  expect(await page.evaluate(() => performance.getEntriesByName("pernix:board-paint").length)).toBe(
-    0,
-  );
   expect(chunks).toEqual([]);
   return chunks;
 }
 
 test("prefetch: card pointerenter starts the chunk fetch, once", async ({ fake, page }) => {
-  const chunks = await frozenBoard(page, fake);
+  const chunks = await idleBoard(page, fake);
   await page.locator(".px-card").nth(0).hover();
   await expect.poll(() => chunks.length).toBe(1);
   await page.locator(".px-card").nth(1).hover();
   await page.locator(".px-card").nth(0).hover();
-  await page.waitForTimeout(300);
+  const later = page.waitForRequest("**/healthz");
+  await page.evaluate(() => fetch("/healthz").then(() => {}));
+  await later; // a chunk fetch started by the hovers would be seen before it
   expect(chunks).toHaveLength(1);
 });
 
 test("prefetch: card focus starts the chunk fetch", async ({ fake, page }) => {
-  const chunks = await frozenBoard(page, fake);
+  const chunks = await idleBoard(page, fake);
   const onCard = () => page.evaluate(() => !!document.activeElement?.closest(".px-card__link"));
   for (let i = 0; i < 60 && !(await onCard()); i++) await page.keyboard.press("Tab");
   expect(await onCard()).toBe(true);
