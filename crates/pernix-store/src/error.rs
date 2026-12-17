@@ -113,7 +113,7 @@ pub enum StoreError {
     ForeignEdit {
         item: Option<ItemId>,
         paths: Box<[PathBuf]>,
-        kept: Option<PathBuf>,
+        kept: Option<Box<Path>>,
         off_board: bool,
     },
     LateForSealed {
@@ -151,7 +151,7 @@ pub enum StoreError {
     /// git objects of the writes not committed yet, so nothing is moved and the repo stays closed.
     IndexBrokenFolderGone {
         path: PathBuf,
-        index: PathBuf,
+        index: Box<Path>,
     },
     Tampered {
         item: ItemId,
@@ -642,7 +642,7 @@ mod tests {
         let e = StoreError::ForeignEdit {
             item: None,
             paths: [PathBuf::from("a/b"), PathBuf::from("c")].into(),
-            kept: Some("d/quarantine".into()),
+            kept: Some(Path::new("d/quarantine").into()),
             off_board: false,
         };
         assert_eq!(

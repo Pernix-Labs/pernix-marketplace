@@ -285,7 +285,7 @@ fn hand_edit_added_and_deleted_files_are_quarantined_and_restored() {
         StoreError::ForeignEdit {
             item: Some(a.id),
             paths: [rel(&a.id, "item.md"), rel(&a.id, "notes.txt")].into(),
-            kept: Some(repo.data_dir().join("alice/quarantine")),
+            kept: Some(repo.data_dir().join("alice/quarantine").into()),
             off_board: false,
         },
         StoreError::ForeignEdit {

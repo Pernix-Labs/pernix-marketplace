@@ -1413,7 +1413,10 @@ impl Repo {
                 self.reports.push(StoreError::ForeignEdit {
                     item,
                     paths: of.iter().map(|f| PathBuf::from(&f.rel)).collect(),
-                    kept: of.iter().any(|f| f.bytes.is_some()).then(|| data.join(&q)),
+                    kept: of
+                        .iter()
+                        .any(|f| f.bytes.is_some())
+                        .then(|| data.join(&q).into()),
                     off_board: item.is_some()
                         && of
                             .iter()

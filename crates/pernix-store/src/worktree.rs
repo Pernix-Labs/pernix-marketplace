@@ -632,7 +632,7 @@ fn revive(
         if index_broken(&e) {
             StoreError::IndexBrokenFolderGone {
                 path: paths.data.clone(),
-                index: admin.join("index"),
+                index: admin.join("index").into(),
             }
         } else {
             e
