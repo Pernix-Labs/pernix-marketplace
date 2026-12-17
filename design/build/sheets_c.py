@@ -724,7 +724,7 @@ def dialogs():
     I(LIB["Dialog"]["Sm"], fr)
     notes("Dialogs", [
         ("Actor rules per transition", [
-            "Abandon: you, or the foreman for items it created that nobody approved. Reason required.",
+            "Abandon: you, or the foreman for items it created that nobody approved, or any item with the human's quoted words. Reason required.",
             "Override (round cap or a rule with an override path): you or the foreman. Reason required; "
             "the primary stays disabled until a reason is typed.",
             "Move back to Planned or Draft: you or the foreman. Confirms because it ends an assignment.",

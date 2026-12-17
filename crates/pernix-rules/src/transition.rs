@@ -5,9 +5,8 @@ use pernix_model::{
     Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci,
     CommandKind, CreateItem, DocKind, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType,
     MoveArgs, Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase, ReviewRound,
-    Role, RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status, TextField,
-    Verdict,
-    text::{TextError, check_body, check_quote, check_reason, check_title, check_worktree_path},
+    Role, RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status, Verdict,
+    text::{check_body, check_quote, check_reason, check_title, check_worktree_path},
 };
 
 use crate::board::{Board, Ctx, Stamp, mint_item};
@@ -300,14 +299,6 @@ pub fn check_move<B: Board>(
     }
     if let Some(q) = &a.quote {
         check_quote(q)?;
-        // Not in `check_quote`: it also reads stored events, where a blank quote must still load.
-        if row.id == RowId::T18 && q.trim().is_empty() {
-            return Err(TextError::TooShort {
-                field: TextField::Quote,
-                min: 1,
-            }
-            .into());
-        }
     }
     let input = MoveInput {
         reason: a.reason.as_deref(),
