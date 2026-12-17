@@ -259,6 +259,14 @@ impl Repo {
         }
     }
 
+    /// The refusals of `begin` and nothing else: writes nothing, so a new try leaves a repo that
+    /// must stay closed as it is (it_432d0be173).
+    pub fn check(o: &RepoOpts<'_>) -> Result<(), StoreError> {
+        let git = Git::resolve(&o.git, None)?;
+        let paths = worktree::locate(&git, o.path)?;
+        worktree::prepare(&git, &paths, o.login).map(drop)
+    }
+
     /// `open` up to the first fetch, local git only: an open repo, or an `Opening` whose
     /// `job` the caller runs off its lock (fetch-off-core-lock C2).
     pub fn begin(o: &RepoOpts<'_>, now: Millis) -> Result<Begin, StoreError> {

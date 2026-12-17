@@ -1,5 +1,6 @@
 import "./system.css";
 import { useLayoutEffect, useRef } from "preact/hooks";
+import type { RepoRow } from "../api";
 import { Keys } from "../client/assign";
 import type { Result } from "../client/http";
 import * as client from "../client/routes";
@@ -130,6 +131,13 @@ export function SystemPage() {
       {label}
     </Button>
   );
+  const reopen = (r: RepoRow) =>
+    write(
+      r.repo,
+      (k) => client.sync({ repo: r.repo }, k),
+      `Pernix tries to open ${r.name} again.`,
+      "Couldn't start a new try. Try again.",
+    );
   const bsize = mobile ? "mobile" : "desktop";
 
   return (
@@ -251,7 +259,13 @@ export function SystemPage() {
                   return (
                     <li key={r.repo}>
                       <span class="px-sys__mono">{c.name}</span>
-                      <RepoState r={r} c={c} logins={s.sync.ownLogins} onDone={reread} />
+                      <RepoState
+                        r={r}
+                        c={c}
+                        logins={s.sync.ownLogins}
+                        onDone={reread}
+                        onRetry={() => reopen(r)}
+                      />
                       <span class="px-sys__sub">{`${c.project} · ${c.items} items · data user ${c.user}`}</span>
                       <span class="px-sys__sub">{`${c.pushed} · fetched ${c.fetch}`}</span>
                     </li>
@@ -288,7 +302,13 @@ export function SystemPage() {
                           <td>{c.fetch}</td>
                           <td>{c.items}</td>
                           <td class="px-sys__state">
-                            <RepoState r={r} c={c} logins={s.sync.ownLogins} onDone={reread} />
+                            <RepoState
+                              r={r}
+                              c={c}
+                              logins={s.sync.ownLogins}
+                              onDone={reread}
+                              onRetry={() => reopen(r)}
+                            />
                           </td>
                         </tr>
                       );

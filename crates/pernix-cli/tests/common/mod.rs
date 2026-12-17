@@ -227,7 +227,8 @@ pub fn expect(d: &Daemon, fakes: &Path, env: &[(&str, &str)], args: &[&str], cod
 }
 
 /// `pernix --json <args>` until it succeeds, retrying only while the repo's first fetch is
-/// pending (fetch-off-core-lock R3.2: such writes fail at once with that reason).
+/// pending (fetch-off-core-lock R3.2: such writes fail at once with that reason) or a
+/// `repo sync` still opens it (it_432d0be173).
 pub fn expect_fetched(d: &Daemon, fakes: &Path, args: &[&str]) {
     let args = [&["--json"][..], args].concat();
     let t0 = Instant::now();
@@ -242,7 +243,10 @@ pub fn expect_fetched(d: &Daemon, fakes: &Path, args: &[&str]) {
             String::from_utf8_lossy(&o.stderr)
         );
         assert!(
-            err.contains("first fetch pending") && t0.elapsed() < Duration::from_secs(20),
+            ["first fetch pending", "cannot be read"]
+                .iter()
+                .any(|w| err.contains(w))
+                && t0.elapsed() < Duration::from_secs(20),
             "pernix {args:?}: {err}"
         );
         std::thread::sleep(Duration::from_millis(20));

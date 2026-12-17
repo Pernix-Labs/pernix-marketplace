@@ -621,7 +621,7 @@ fn unreadable_repo_names_why_and_the_next_step() {
         std::fs::create_dir_all(main.join("docs/specs")).unwrap();
     });
     let why = format!(
-        "cannot be read: branch pernix has no pernix.toml at its root — if it holds a board, restore pernix.toml from its history and commit it there, else rename that branch, then run `pernix repo login {REPO} --login <login>`"
+        "cannot be read: branch pernix has no pernix.toml at its root — if it holds a board, restore pernix.toml from its history and commit it there, else rename that branch, then run `pernix repo sync {REPO}`"
     );
     let o = pernix(&d, &fakes, &["repo", "push", REPO, "off"], &[]);
     assert_eq!(o.status.code(), Some(18));
@@ -636,8 +636,8 @@ fn unreadable_repo_names_why_and_the_next_step() {
         format!("unavailable: repo {p}: {why}\n")
     );
     assert_eq!(o.status.code(), Some(18));
-    // The login is the step that reopens it: it answers with the same text while the branch is
-    // still foreign, and the rename alone leaves the repo closed.
+    // A login answers with the same text while the branch is still foreign, and the rename alone
+    // leaves the repo closed.
     let o = pernix(
         &d,
         &fakes,
@@ -652,14 +652,8 @@ fn unreadable_repo_names_why_and_the_next_step() {
     d.scratch.ok(&main, &["branch", "-m", "pernix", "moved"]);
     let o = pernix(&d, &fakes, &["repo", "push", REPO, "off"], &[]);
     assert_eq!(o.status.code(), Some(18));
-    // Following the advice: the login reopens the repo, and the push then works.
-    expect(
-        &d,
-        &fakes,
-        &[],
-        &["repo", "login", REPO, "--login", "alice"],
-        0,
-    );
+    // Following the advice: the sync opens the repo off the core lock, and the push then works.
+    expect(&d, &fakes, &[], &["repo", "sync", REPO], 0);
     common::expect_fetched(&d, &fakes, &["repo", "push", REPO, "off"]);
 }
 
@@ -672,7 +666,7 @@ fn bad_pernix_user_names_the_config_step() {
             .ok(main, &["config", "--local", "pernix.user", "bad user"]);
     });
     let why = format!(
-        "repo {REPO}: cannot be read: invalid GitHub login \"bad user\" — run `git config --local --replace-all pernix.user <login>` in this repo, then run `pernix repo login {REPO} --login <login>`\n"
+        "repo {REPO}: cannot be read: invalid GitHub login \"bad user\" — run `git config --local --replace-all pernix.user <login>` in this repo, then run `pernix repo sync {REPO}`\n"
     );
     let push = ["repo", "push", REPO, "off"];
     let login = ["repo", "login", REPO, "--login", "alice"];

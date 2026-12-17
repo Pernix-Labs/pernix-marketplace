@@ -149,6 +149,7 @@ mod tests {
             reports: Ring::new(),
             flight: Flight::default(),
             opening: None,
+            retry: crate::core::Retry::default(),
         };
         assert_eq!(next(&[slot], NOW, &[]), None);
         assert_eq!(next(&[], NOW, &[]), None);

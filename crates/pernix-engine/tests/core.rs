@@ -133,6 +133,15 @@ fn first_fetches(core: &mut Core, now: Millis) {
     }
 }
 
+/// Runs every open due at `now` inline, as `pernix-open` would, and folds it; how many ran.
+fn opens(core: &mut Core, now: Millis) -> usize {
+    let (jobs, _) = core.open_jobs(now);
+    for j in &jobs {
+        core.fold_open(&j.key, j.id, j.run(), now);
+    }
+    jobs.len()
+}
+
 fn render() -> impl FnMut(&str, ItemId) -> Arc<str> {
     |s: &str, _| Arc::from(format!("<p>{s}</p>"))
 }
@@ -1625,11 +1634,11 @@ fn data_index(env: &Env, main: &Path) -> PathBuf {
 
 /// it_dd45ee26dc: the step a closed repo names works and loses nothing. Per cause: the text ends
 /// with the step and the login, the login alone changes neither the state nor the data branch,
-/// and the step plus the login open it, also after a restart. A board opened before holds an
+/// and the step plus `repo sync` open it, also after a restart. A board opened before holds an
 /// unpushed item, one not committed yet and one its clone has not fetched: all three are there
 /// after the next sync, here and on origin.
 #[test]
-fn closed_repo_step_then_login_reopens_it() {
+fn closed_repo_step_then_sync_reopens_it() {
     type Act = fn(&Env, &Path, &Path);
     const USER: &str = "run `git config --local --replace-all pernix.user <login>` in this repo";
     const MARKER: &str =
@@ -1682,7 +1691,7 @@ fn closed_repo_step_then_login_reopens_it() {
                 let later = std::time::SystemTime::now() + std::time::Duration::from_secs(86_400);
                 f.set_modified(later).unwrap();
             },
-            "wait for that process to end, and delete the lock file only if no git process runs in this repo",
+            "Pernix tries again by itself. If this stays, delete the lock file, but only if no git process runs in this repo",
             |_, main, _| {
                 std::fs::remove_file(main.join(".git/refs/heads/pernix.lock")).unwrap();
             },
@@ -1925,6 +1934,13 @@ fn closed_repo_step_then_login_reopens_it() {
                 GIT,
                 |env, main, _| mode(&object(env, main, "pernix"), 0o444),
             ));
+            cases.push((
+                "lock file without permission",
+                false,
+                |_, main, _| mode(&main.join(".git/refs/heads"), 0o555),
+                GIT,
+                |_, main, _| mode(&main.join(".git/refs/heads"), 0o755),
+            ));
         }
     }
     let check = |&(cause, opened, break_it, step, follow): &(&str, bool, Act, &str, Act)| {
@@ -1972,7 +1988,10 @@ fn closed_repo_step_then_login_reopens_it() {
             .and_then(|(_, t)| t.split_once(" — "))
             .map_or("", |(p, _)| p);
         let step = step.replace("<path>", path);
-        let end = format!(" — {step}, then run `pernix repo login {REPO} --login <login>`");
+        let end = match cause {
+            "git busy" => format!(" — {step}"),
+            _ => format!(" — {step}, then run `pernix repo sync {REPO}`"),
+        };
         assert!(
             why.ends_with(&end) && !why.contains("retry"),
             "{cause}: {why}"
@@ -1988,9 +2007,8 @@ fn closed_repo_step_then_login_reopens_it() {
         assert_eq!(closed(&core), why, "{cause}");
         assert_eq!(branch(), tip, "{cause}: the login moved the data branch");
         follow(&env, &main, &bare);
-        core.bind_login(REPO, "alice", None)
-            .unwrap_or_else(|e| panic!("{cause}: {e:?}"));
-        first_fetches(&mut core, env.clock.now());
+        core.sync_job(REPO, now);
+        assert_eq!(opens(&mut core, now), 1, "{cause}");
         let s = &core.slots()[0];
         assert!(s.repo.is_some(), "{cause}: {:?}", s.state);
         drop(core);
@@ -2012,6 +2030,113 @@ fn closed_repo_step_then_login_reopens_it() {
             }
         });
     }
+}
+
+/// Holds the store lock of the clone at `main`, as another pernixd would. `lock` waits for, and
+/// `unlock` frees it despite, a git child of another test that inherited the file at its start.
+fn hold_lock(main: &Path) -> std::fs::File {
+    let dir = main.join(".git/pernix");
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = std::fs::File::create(dir.join("lock")).unwrap();
+    f.lock().unwrap();
+    f
+}
+
+/// Every file under `dir` with its bytes.
+fn files(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            out.extend(files(&p));
+        } else {
+            out.insert(p.clone(), std::fs::read(&p).unwrap());
+        }
+    }
+    out
+}
+
+/// it_432d0be173: the pauses between tries grow; a try that meets a lasting failure writes
+/// nothing to the repo and is the last one; a late result changes nothing.
+#[test]
+fn lasting_failure_ends_the_tries_and_writes_nothing() {
+    let env = Env::new();
+    let root = named_root(&env, REPO, "", None);
+    let main = root.path.clone();
+    drop(env.core(&main, "data", "alice"));
+    let lock = hold_lock(&main);
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &[root], 7);
+    let mut now = env.clock.now();
+    for pause in [5, 10, 20, 40, 80, 160, 300, 300] {
+        let next = Millis(now.0 + pause * 1_000);
+        assert_eq!(core.open_jobs(now).1, Some(next));
+        now = next;
+        assert_eq!(opens(&mut core, now), 1);
+    }
+    let reason = |core: &Core| match &core.slots()[0].state {
+        RepoState::Unreadable { reason } => reason.clone(),
+        s => panic!("{s:?}"),
+    };
+    assert!(reason(&core).contains("tries again by itself"));
+
+    lock.unlock().unwrap();
+    env.s
+        .ok(&main, &["worktree", "move", ".pernix", "../other"]);
+    let before = files(&main);
+    now.0 += 300_000;
+    let job = core.open_jobs(now).0.pop().unwrap();
+    core.sync_job(REPO, now);
+    assert!(core.open_jobs(now).0.is_empty(), "one open at a time");
+    let e = core.bind_login(REPO, "bob", None).unwrap_err();
+    assert!(matches!(e, CoreError::Pending(_)), "{e:?}");
+    core.fold_open(&job.key, job.id, job.run(), now);
+    assert_eq!(files(&main), before);
+    let why = reason(&core);
+    assert!(
+        why.contains("is checked out at") && !why.contains("tries again by itself"),
+        "{why}"
+    );
+    assert_eq!(opens(&mut core, now), 1, "asked for during the failed try");
+    let (jobs, next) = core.open_jobs(Millis(i64::MAX));
+    assert!(jobs.is_empty() && next.is_none());
+
+    env.s
+        .ok(&main, &["worktree", "move", "../other", ".pernix"]);
+    core.fold_open(&job.key, job.id, job.run(), now);
+    assert!(core.slots()[0].repo.is_none(), "late result");
+    core.sync_job(REPO, now);
+    let job = core.open_jobs(now).0.pop().unwrap();
+    core.sync_job(REPO, now);
+    core.fold_open(&job.key, job.id, job.run(), now);
+    assert_eq!(core.slots()[0].login(), Some("alice"));
+    assert_eq!(opens(&mut core, Millis(i64::MAX)), 0, "it is open");
+}
+
+/// it_432d0be173: a new try binds the login as the open that failed would have: by owner match
+/// with the push held, or the login of `repo login`.
+#[test]
+fn new_try_keeps_the_kind_of_bind() {
+    let env = Env::new();
+    let data = env.s.root.join("data");
+    let roots = owned_roots(&env, &data, &["auto", "hand"]);
+    let locks: Vec<_> = roots.iter().map(|r| hold_lock(&r.path)).collect();
+    let mut core = Core::open(env.config(&data), &roots, 7);
+    let e = core
+        .bind_login("hand", "dave", Some("mac-00ff"))
+        .unwrap_err();
+    assert!(
+        matches!(&e, CoreError::StillClosed(_, t) if t.contains("tries again by itself")),
+        "{e:?}"
+    );
+    locks.iter().for_each(|l| l.unlock().unwrap());
+    let later = Millis(env.clock.now().0 + 5_000);
+    assert_eq!(opens(&mut core, later), 2);
+    let s = core.slots();
+    assert_eq!((s[0].login(), s[1].login()), (Some("alice"), Some("dave")));
+    assert_eq!(s[1].machine().unwrap().as_str(), "mac-00ff");
+    assert!(s[0].repo.as_ref().unwrap().push_held());
+    assert_eq!(git_cfg(&env, &roots[0].path, "pernix.bind"), "auto");
+    assert_eq!(git_cfg(&env, &roots[1].path, "pernix.bind"), "manual");
 }
 
 /// it_dd45ee26dc: `repo login` on a folder says it is not a git checkout, not that a login is
@@ -3207,7 +3332,7 @@ fn first_item_pushes_only_to_an_origin_the_login_owns() {
     assert_eq!((push_ok(&core, 0), push_ok(&core, 1)), (true, false));
 }
 
-/// A failed automatic bind reports once, not on every later `set_roots`.
+/// A failed automatic bind reports once, not on every later try.
 #[test]
 fn failed_auto_bind_reports_once() {
     let env = Env::new();
@@ -3220,18 +3345,23 @@ fn failed_auto_bind_reports_once() {
     let lock = r.path.join(".git/config.lock");
     std::fs::write(&lock, "").unwrap();
     let mut core = Core::open(env.config(&data), std::slice::from_ref(&r), 7);
-    for _ in 0..3 {
-        core.set_roots(std::slice::from_ref(&r));
+    let later = Millis(i64::MAX);
+    for _ in 0..2 {
+        assert_eq!(opens(&mut core, later), 1);
     }
     let s = &core.slots()[0];
-    assert_eq!(s.state, RepoState::NeedsLogin);
+    assert!(
+        matches!(&s.state, RepoState::Unreadable { reason } if reason.contains("tries again by itself")),
+        "{:?}",
+        s.state
+    );
     let locks = s
         .reports
         .iter()
-        .filter(|e| matches!(e, StoreError::Git { .. }))
+        .filter(|e| matches!(e, StoreError::GitBusy { .. }))
         .count();
     assert_eq!(locks, 1, "{:?}", s.reports);
     std::fs::remove_file(&lock).unwrap();
-    core.set_roots(std::slice::from_ref(&r));
+    assert_eq!(opens(&mut core, later), 1);
     assert_eq!(core.slots()[0].login(), Some("alice"));
 }

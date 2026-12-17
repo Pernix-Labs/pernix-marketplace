@@ -183,6 +183,19 @@ test("12 Degraded: push banner + Retry push, every repo state, CI rows and one C
   ]);
 });
 
+test("it_432d0be173: an unreadable repo shows its reason and Try again", async ({ fake, page }) => {
+  await open(page, fake, systemAll);
+  const row = page.locator("tbody tr, .px-sys__list li", { hasText: "acme/broken" });
+  await expect(row.getByText("index.json is not valid JSON")).toBeVisible();
+  const again = page.getByRole("button", { name: /^Try again/ });
+  await expect(again).toHaveCount(1);
+  await row.getByRole("button", { name: "Try again to read acme/broken" }).click();
+  await expect(toast(page)).toContainText("Pernix tries to open acme/broken again.");
+  expect(fake.mutations().filter((m) => m.path === "/api/repos/sync")).toEqual([
+    expect.objectContaining({ body: { repo: "acme/broken" } }),
+  ]);
+});
+
 test("review 2 F3: Retry push and Retry (Orca) retry once with the same key on a dropped reply", async ({
   fake,
   page,
