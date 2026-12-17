@@ -181,12 +181,19 @@ pub(crate) fn prepare(git: &Git, paths: &Paths, login: Option<&str>) -> Result<P
     let exists = paths.data.symlink_metadata().is_ok();
     let ours = admin_of(&paths.common, &paths.data).is_some();
     // Two registrations at one path: `repair` can give the folder the index of the other one.
-    let other = list.iter().any(|w| w.path == paths.data && !w.pernix);
-    if other || exists && live.is_none() && !ours {
+    let other = list
+        .iter()
+        .find(|w| !w.pernix && is_data(paths, &w.path))
+        .map(|w| &w.path);
+    if other.is_some() || exists && live.is_none() && !ours {
+        let gone = !exists;
         return Err(StoreError::PathOccupied {
-            path: paths.data.clone(),
-            worktree: list.iter().any(|w| w.path == paths.data && !w.prunable),
-            gone: !exists,
+            // The steps for a missing folder name the worktree as git lists it.
+            path: other.filter(|_| gone).unwrap_or(&paths.data).clone(),
+            worktree: list
+                .iter()
+                .any(|w| w.path == paths.data && !w.pernix && !w.prunable),
+            gone,
         });
     }
 
@@ -481,6 +488,19 @@ fn worktrees(git: &Git, dir: &Path) -> Result<Vec<Wt>, StoreError> {
         }
     }
     Ok(list)
+}
+
+/// Whether `p` names the data folder the way the disk compares names. The folder itself can be
+/// gone, so `.git` beside it tells whether the disk ignores case.
+fn is_data(paths: &Paths, p: &Path) -> bool {
+    let name = p.file_name().unwrap_or_default();
+    let ignores_case = || {
+        let git = |n: &str| canonical(&paths.main.join(n)).ok();
+        git(".GIT").is_some() && git(".GIT") == git(".git")
+    };
+    name.eq_ignore_ascii_case(DATA_DIR)
+        && p.parent().map(norm) == Some(norm(&paths.main))
+        && (name == DATA_DIR || ignores_case())
 }
 
 /// `<common>/worktrees/<id>` named by `<data>/.git`, on any branch. Matched by id, so it also

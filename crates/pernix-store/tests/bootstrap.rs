@@ -160,25 +160,31 @@ fn occupied_path_is_refused_and_kept() {
 }
 
 /// it_432d0be173: git still lists the user's own worktree at the data path, its folder gone. The
-/// open is refused before the first write, and the step in the text keeps the staged file.
+/// open is refused before the first write, and the step in the text keeps the staged file. On a disk
+/// that ignores case, a path in other case is the same folder (it_09bfa71bf5).
 #[test]
 fn staged_file_of_a_lost_user_worktree_never_reaches_the_board() {
-    for case in ["branch", "detached", "locked"] {
+    for case in ["branch", "detached", "locked", "other case"] {
         let s = Scratch::new();
         let main = s.repo("r");
+        let dir = match case {
+            "other case" if !main.join(".GIT").exists() => continue, // two folders on this disk
+            "other case" => ".PERNIX",
+            _ => ".pernix",
+        };
         drop(open(&s, &main, Some("alice")).unwrap());
         s.ok(&main, &["worktree", "remove", "--force", ".pernix"]);
         let kind: &[&str] = match case {
             "detached" => &["--detach"],
             _ => &["-b", "feat"],
         };
-        let add = ["worktree", "add", "-q", ".pernix"];
+        let add = ["worktree", "add", "-q", dir];
         s.ok(&main, &[&add, kind].concat());
-        let data = main.join(".pernix");
+        let data = main.join(dir);
         fs::write(data.join("secret.txt"), "mine").unwrap();
         s.ok(&data, &["add", "secret.txt"]);
         if case == "locked" {
-            s.ok(&main, &["worktree", "lock", ".pernix"]);
+            s.ok(&main, &["worktree", "lock", dir]);
         }
         fs::remove_dir_all(&data).unwrap();
 
@@ -190,9 +196,10 @@ fn staged_file_of_a_lost_user_worktree_never_reaches_the_board() {
         let e = opened.expect_err(case);
         assert_eq!(Repo::check(&o), Err(e.clone()), "{case}");
         assert!(!e.passes(), "{case}");
+        let text = e.closed_text();
         assert!(
-            e.closed_text().contains("`git worktree move"),
-            "{case}: {e}"
+            text.contains("`git worktree move") && text.contains(&format!("{dir}\" <new path>")),
+            "{case}: {text}"
         );
         assert!(!data.exists(), "{case}");
         assert_eq!(tree(), tip, "{case}");
@@ -203,9 +210,9 @@ fn staged_file_of_a_lost_user_worktree_never_reaches_the_board() {
         fs::create_dir(&data).unwrap();
         s.ok(&main, &["worktree", "repair"]);
         if case == "locked" {
-            s.ok(&main, &["worktree", "unlock", ".pernix"]);
+            s.ok(&main, &["worktree", "unlock", dir]);
         }
-        s.ok(&main, &["worktree", "move", ".pernix", "../mine"]);
+        s.ok(&main, &["worktree", "move", dir, "../mine"]);
         drop(open(&s, &main, Some("alice")).expect(case));
         assert_eq!(tree(), tip, "{case}");
         let staged = s.ok(&s.root.join("mine"), &["show", ":secret.txt"]);
