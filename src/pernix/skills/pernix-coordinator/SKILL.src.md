@@ -142,7 +142,7 @@ After design approval, unless QA is skipped, dispatch both in the same step: `te
 
 End every `--goal` with `Doc approval lives on the board: never set the frontmatter status to approved yourself. Read the active project rulings first: pernix project rulings --project <key> --json`, then `Read the item and its rulings: pernix item show <id> --json`.
 
-Keep an author's terminal open until its doc is approved, then `pernix worker dispose <dispatch>`. Objections and change requests go there as a new task: its brief again, the goal = `Change the existing <doc>:` and the text verbatim. Author failed or gone -> dispose, never `--retry-of`. Then, or when an approved doc must change -> a new author.
+Keep an author's terminal open until its doc is approved, then `pernix worker dispose <dispatch>`, its last dispatch. Objections and change requests go there as a new task: its brief again, the goal = `Change the existing <doc>:` and the text verbatim. Author failed or gone -> dispose, never `--retry-of`. Then, or when an approved doc must change -> a new author.
 
 On an author's `worker_done`:
 
