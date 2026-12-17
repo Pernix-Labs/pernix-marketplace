@@ -1,0 +1,402 @@
+//! Agents with a built-in role: is the role installed for the agent, and the command that launches
+//! it. A start calls [`check_role`] first, then types [`launch_command`] into an Orca terminal.
+
+use std::ffi::OsStr;
+use std::fmt;
+use std::path::Path;
+
+use pernix_orca::{Config, Permission, agent_permission};
+use serde_json::{Value, json};
+
+use crate::Env;
+use crate::spawn::{self, Prog};
+use crate::start::{clip, scrub};
+
+/// The five built-in roles. Their definitions ship in the `pernix` plugin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Coordinator,
+    Product,
+    Architect,
+    Teamlead,
+    Qa,
+}
+
+impl Role {
+    /// Name of the role definition; claude puts the plugin name in front.
+    fn name(self) -> &'static str {
+        match self {
+            Role::Coordinator => "pernix-coordinator",
+            Role::Product => "pernix-product",
+            Role::Architect => "pernix-architect",
+            Role::Teamlead => "pernix-teamlead",
+            Role::Qa => "pernix-qa",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RoleLaunch<'a> {
+    pub role: Role,
+    /// `claude`, `opencode`, `agy` (Orca's own id for it, `antigravity`, also works).
+    pub agent: &'a str,
+    /// opencode: `<provider>/<model>`.
+    pub model: Option<&'a str>,
+    pub effort: Option<&'a str>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RoleError {
+    /// No role launch for this agent.
+    Agent(Box<str>),
+    /// The agent answered and does not have the role.
+    Missing { role: Role, agent: &'static str },
+    /// The check itself failed: nothing is known about the role.
+    Check { agent: &'static str, why: Box<str> },
+    /// A model or effort no agent can take.
+    Value {
+        field: &'static str,
+        why: &'static str,
+    },
+    /// The command needs quoting, and the Windows shell that will read it is not known.
+    Shell,
+}
+
+impl fmt::Display for RoleError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RoleError::Agent(a) => write!(
+                f,
+                "{a} cannot start with a role: use claude, opencode or agy"
+            ),
+            // The two ways README.md documents.
+            RoleError::Missing { role, agent } => {
+                let how = if *agent == "claude" {
+                    "run /plugin install pernix@pernix-labs in Claude Code"
+                } else {
+                    "run sh scripts/install.sh from a clone of Pernix-Labs/pernix-marketplace"
+                };
+                write!(
+                    f,
+                    "role {} is not installed for {agent}: {how}",
+                    role.name()
+                )
+            }
+            RoleError::Check { agent, why } => {
+                write!(f, "could not check the roles of {agent}: {why}")
+            }
+            RoleError::Value { field, why } => write!(f, "invalid {field}: {why}"),
+            RoleError::Shell => write!(
+                f,
+                "this role launch needs shell quoting, which is not supported on Windows"
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Harness {
+    Claude,
+    OpenCode,
+    Agy,
+}
+
+fn harness(agent: &str) -> Result<Harness, RoleError> {
+    match agent {
+        "claude" => Ok(Harness::Claude),
+        "opencode" => Ok(Harness::OpenCode),
+        "agy" | "antigravity" => Ok(Harness::Agy),
+        _ => Err(RoleError::Agent(agent.into())),
+    }
+}
+
+/// Whether `agent` has `role` when it starts in `dir` (the target worktree: project settings and
+/// project agents count). Runs the agent's own list command once, with a kill deadline.
+pub fn check_role(role: Role, agent: &str, dir: &Path, env: &Env) -> Result<(), RoleError> {
+    let (prog, agent, args) = match harness(agent)? {
+        Harness::Claude => (Prog::Claude, "claude", ["plugin", "list", "--json"]),
+        Harness::Agy => (Prog::Agy, "agy", ["plugin", "list", "--json"]),
+        Harness::OpenCode => (
+            Prog::OpenCode,
+            "opencode",
+            ["debug", "agents", "--standalone"],
+        ),
+    };
+    let check = |why: &str| RoleError::Check {
+        agent,
+        why: clip(&scrub(why)).into(),
+    };
+    let out =
+        spawn::run_in(prog, &args.map(OsStr::new), dir, env).map_err(|e| check(&e.to_string()))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(out.stderr.trim_ascii());
+        return Err(check(&format!("{}: {err}", out.status)));
+    }
+    let bad = || check(&format!("unexpected output of {agent} {}", args.join(" ")));
+    let rows: Vec<Value> = serde_json::from_slice(&out.stdout).map_err(|_| bad())?;
+    let found = if prog == Prog::OpenCode {
+        // opencode always has its own agents: an empty list is not an answer.
+        if rows.is_empty() {
+            return Err(bad());
+        }
+        // `default_agent` takes no subagent and no hidden agent: it falls back to `build`.
+        rows.iter()
+            .any(|a| a["id"] == role.name() && a["mode"] != "subagent" && a["hidden"] != true)
+    } else {
+        let file = format!("{}.md", role.name());
+        let mut found = false;
+        for p in &rows {
+            let (id, path) = if prog == Prog::Claude {
+                (&p["id"], &p["installPath"])
+            } else {
+                (&p["name"], &p["path"])
+            };
+            // claude: `<plugin>@<marketplace>`.
+            let id = id.as_str().ok_or_else(bad)?;
+            if id.split('@').next() == Some("pernix") && p["enabled"] != false {
+                let path = Path::new(path.as_str().ok_or_else(bad)?);
+                found |= path.join("agents").join(&file).is_file();
+            }
+        }
+        found
+    };
+    if found {
+        Ok(())
+    } else {
+        Err(RoleError::Missing { role, agent })
+    }
+}
+
+/// The command that starts `l` in a terminal, with the human's Orca permission choice (read from
+/// `orca`). One line, safe to type into sh, dash, bash, zsh, ksh and fish 3.1+. On Windows only a
+/// command without quoting is built: the terminal can run PowerShell, cmd or a POSIX shell.
+pub fn launch_command(l: &RoleLaunch<'_>, orca: &Config) -> Result<String, RoleError> {
+    let id = match harness(l.agent)? {
+        Harness::Claude => "claude",
+        Harness::OpenCode => "opencode",
+        Harness::Agy => "antigravity",
+    };
+    build(l, agent_permission(orca, id), cfg!(windows))
+}
+
+fn build(
+    l: &RoleLaunch<'_>,
+    permission: Option<Permission>,
+    windows: bool,
+) -> Result<String, RoleError> {
+    for (field, value) in [("model", l.model), ("effort", l.effort)] {
+        let why = match value {
+            Some("") => "empty",
+            Some(v) if v.starts_with('-') => "starts with -, the agent would read it as a flag",
+            // Typed into a terminal: a control character is a key press there, also in quotes.
+            Some(v) if v.contains(char::is_control) => "has a control character",
+            _ => continue,
+        };
+        return Err(RoleError::Value { field, why });
+    }
+    let h = harness(l.agent)?;
+    let role = l.role.name();
+    if h == Harness::OpenCode {
+        let mut config = json!({ "default_agent": role });
+        match (l.model, l.effort) {
+            (None, None) => {}
+            (None, Some(_)) => {
+                return Err(RoleError::Value {
+                    field: "effort",
+                    why: "opencode takes an effort only with a model",
+                });
+            }
+            (Some(m), Some(_)) if m.contains('#') => {
+                return Err(RoleError::Value {
+                    field: "model",
+                    why: "already names an effort after #",
+                });
+            }
+            // On the top-level `model` opencode drops the effort without a message.
+            (Some(m), e) => {
+                let model = e.map_or_else(|| m.to_owned(), |e| format!("{m}#{e}"));
+                config["agents"] = json!({ role: { "model": model } });
+            }
+        }
+        // Without `--standalone` the shared server answers and ignores the variable. Orca has no
+        // permission flag for opencode.
+        let config = word(&config.to_string(), windows)?;
+        return Ok(format!(
+            "OPENCODE_CONFIG_CONTENT={config} opencode --standalone"
+        ));
+    }
+    let mut cmd = if h == Harness::Claude {
+        format!("claude --agent pernix:{role}")
+    } else {
+        format!("agy --agent {role}")
+    };
+    for (flag, value) in [(" --model ", l.model), (" --effort ", l.effort)] {
+        if let Some(v) = value {
+            cmd.push_str(flag);
+            cmd.push_str(&word(v, windows)?);
+        }
+    }
+    // The flags Orca 1.4.313 itself gives each choice. No readable choice: `auto` for claude.
+    cmd.push_str(match (h, permission) {
+        (Harness::Claude, None | Some(Permission::Auto)) => " --permission-mode auto",
+        (Harness::Claude, Some(Permission::Ask)) => " --permission-mode default",
+        (Harness::Claude, Some(Permission::AcceptEdits)) => " --permission-mode acceptEdits",
+        (_, Some(Permission::FullAccess)) => " --dangerously-skip-permissions",
+        (Harness::Agy, Some(Permission::Auto)) => " --mode auto",
+        _ => "",
+    });
+    Ok(cmd)
+}
+
+/// `s` as one shell word. Single quotes, with `'` and `\` escaped outside them: fish reads a
+/// backslash inside single quotes, the POSIX shells do not.
+fn word(s: &str, windows: bool) -> Result<String, RoleError> {
+    if s.chars()
+        .all(|c| c.is_ascii_alphanumeric() || "._:/-".contains(c))
+    {
+        return Ok(s.to_owned());
+    }
+    if windows {
+        return Err(RoleError::Shell);
+    }
+    let mut q = String::from("'");
+    for c in s.chars() {
+        match c {
+            '\'' => q.push_str(r"'\''"),
+            '\\' => q.push_str(r"'\\'"),
+            _ => q.push(c),
+        }
+    }
+    q.push('\'');
+    Ok(q)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn launch<'a>(
+        agent: &'a str,
+        model: Option<&'a str>,
+        effort: Option<&'a str>,
+    ) -> RoleLaunch<'a> {
+        RoleLaunch {
+            role: Role::Qa,
+            agent,
+            model,
+            effort,
+        }
+    }
+
+    #[test]
+    fn command_per_agent() {
+        let full = [
+            (
+                "claude",
+                "opus-5.5",
+                "claude --agent pernix:pernix-qa --model opus-5.5 --effort low --permission-mode auto",
+            ),
+            (
+                "agy",
+                "gemini-3-pro",
+                "agy --agent pernix-qa --model gemini-3-pro --effort low",
+            ),
+            (
+                "opencode",
+                "openai/gpt-6-luna",
+                r#"OPENCODE_CONFIG_CONTENT='{"agents":{"pernix-qa":{"model":"openai/gpt-6-luna#low"}},"default_agent":"pernix-qa"}' opencode --standalone"#,
+            ),
+        ];
+        for (agent, model, want) in full {
+            let l = launch(agent, Some(model), Some("low"));
+            assert_eq!(build(&l, None, false).as_deref(), Ok(want));
+        }
+        let bare = |agent| build(&launch(agent, None, None), Some(Permission::Own), false);
+        assert_eq!(
+            bare("claude").as_deref(),
+            Ok("claude --agent pernix:pernix-qa")
+        );
+        assert_eq!(bare("antigravity").as_deref(), Ok("agy --agent pernix-qa"));
+        assert_eq!(
+            bare("opencode").as_deref(),
+            Ok(r#"OPENCODE_CONFIG_CONTENT='{"default_agent":"pernix-qa"}' opencode --standalone"#)
+        );
+        assert_eq!(bare("codex"), Err(RoleError::Agent("codex".into())));
+    }
+
+    #[test]
+    fn permission_choice_is_passed_as_orca_does() {
+        use Permission::{AcceptEdits, Ask, Auto, FullAccess, Own};
+        for (p, claude, agy) in [
+            (Own, "", ""),
+            (Ask, " --permission-mode default", ""),
+            (AcceptEdits, " --permission-mode acceptEdits", ""),
+            (Auto, " --permission-mode auto", " --mode auto"),
+            (
+                FullAccess,
+                " --dangerously-skip-permissions",
+                " --dangerously-skip-permissions",
+            ),
+        ] {
+            let cmd = |agent| build(&launch(agent, None, None), Some(p), false).unwrap();
+            assert_eq!(
+                cmd("claude"),
+                format!("claude --agent pernix:pernix-qa{claude}")
+            );
+            assert_eq!(cmd("agy"), format!("agy --agent pernix-qa{agy}"));
+            assert!(cmd("opencode").ends_with(" opencode --standalone"));
+        }
+    }
+
+    #[test]
+    fn refused_values() {
+        for (agent, model, effort, field) in [
+            ("claude", Some("-p"), None, "model"),
+            ("claude", Some("m\nrm"), None, "model"),
+            ("agy", None, Some(""), "effort"),
+            // Never dropped silently.
+            ("opencode", None, Some("low"), "effort"),
+            ("opencode", Some("a/b#high"), Some("low"), "model"),
+        ] {
+            let got = build(&launch(agent, model, effort), None, false);
+            assert!(
+                matches!(got, Err(RoleError::Value { field: f, .. }) if f == field),
+                "{agent} {model:?} {effort:?}: {got:?}"
+            );
+        }
+        // Windows: plain words need no quoting, anything else is refused.
+        assert!(build(&launch("claude", Some("opus-5.5"), None), None, true).is_ok());
+        for (agent, model) in [("claude", "opus-5.5[1m]"), ("opencode", "a/b")] {
+            let got = build(&launch(agent, Some(model), None), None, true);
+            assert_eq!(got, Err(RoleError::Shell), "{agent}");
+        }
+    }
+
+    /// The shell hands the agent exactly the value, whatever it holds.
+    #[cfg(unix)]
+    #[test]
+    fn quoting_survives_the_shell() {
+        let nasty = r#"a b'c''"d" $HOME `id` $(id) \ \\ \' !x ;&|<>*?~#=%[1m]\"#;
+        let printed = |script: &str| {
+            let args = ["-c", script].map(OsStr::new);
+            let t = std::time::Duration::from_secs(30);
+            let out = spawn::run_inherit(Path::new("/bin/sh"), &args, t).unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let claude = build(
+            &launch("claude", Some(nasty), None),
+            Some(Permission::Own),
+            false,
+        );
+        let script = format!("claude() {{ printf '%s\\n' \"$@\"; }}; {}", claude.unwrap());
+        assert_eq!(
+            printed(&script),
+            format!("--agent\npernix:pernix-qa\n--model\n{nasty}\n")
+        );
+        let opencode = build(&launch("opencode", Some(nasty), None), None, false).unwrap();
+        let script =
+            format!("opencode() {{ printf '%s' \"$OPENCODE_CONFIG_CONTENT\"; }}; {opencode}");
+        let config: Value = serde_json::from_str(&printed(&script)).unwrap();
+        assert_eq!(config["agents"]["pernix-qa"]["model"], nasty);
+    }
+}

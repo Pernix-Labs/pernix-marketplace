@@ -252,7 +252,7 @@ fn sections_of(m: Method) -> Sections {
         Method::TerminalList => Sections::TERMINALS,
         Method::Inbox => Sections::INBOX,
         Method::WorktreePs => Sections::WORKTREES | Sections::AGENTS,
-        Method::TerminalShow => Sections::EMPTY,
+        Method::TerminalShow | Method::AgentLaunch => Sections::EMPTY,
         Method::WorkerList => Sections::WORKERS,
         Method::RunList => Sections::RUNS,
         Method::RepoList => Sections::REPOS,
@@ -264,7 +264,7 @@ fn sections_of(m: Method) -> Sections {
 /// Path and read time of `m`'s (first) section.
 fn section_meta(s: &Snapshot, m: Method) -> (Path, Option<u64>) {
     match m {
-        Method::StatusGet | Method::CliStatus | Method::TerminalShow => {
+        Method::StatusGet | Method::CliStatus | Method::TerminalShow | Method::AgentLaunch => {
             (s.status.path, s.status.read_at)
         }
         Method::TerminalList => (s.terminals.path, s.terminals.read_at),

@@ -1,4 +1,5 @@
-//! The only `std::process` user (AM3, DC7): `gh`, `git config --local --get`, URL opener, `agy`.
+//! The only `std::process` user (AM3, DC7): `gh`, `git config --local --get`, URL opener, `agy`,
+//! and the role checks of `claude`, `opencode` and `agy`.
 
 use std::ffi::OsStr;
 use std::io::{self, Read};
@@ -18,12 +19,23 @@ pub enum Prog {
     Git,
     /// `open` (macOS), `xdg-open` (Linux), `rundll32` (Windows).
     Opener,
-    /// Antigravity CLI, `pernix watch --agy` (R8.2).
+    /// Antigravity CLI, `pernix watch --agy` (R8.2) and its role check.
     Agy,
+    /// Role check only.
+    Claude,
+    /// Role check only.
+    OpenCode,
 }
 
 impl Prog {
-    pub const ALL: [Prog; 4] = [Prog::Gh, Prog::Git, Prog::Opener, Prog::Agy];
+    pub const ALL: [Prog; 6] = [
+        Prog::Gh,
+        Prog::Git,
+        Prog::Opener,
+        Prog::Agy,
+        Prog::Claude,
+        Prog::OpenCode,
+    ];
 
     fn name(self) -> &'static str {
         match self {
@@ -33,6 +45,8 @@ impl Prog {
             Prog::Opener if cfg!(windows) => "rundll32",
             Prog::Opener => "xdg-open",
             Prog::Agy => "agy",
+            Prog::Claude => "claude",
+            Prog::OpenCode => "opencode",
         }
     }
 
@@ -42,6 +56,8 @@ impl Prog {
             Prog::Gh => Duration::from_secs(15),
             Prog::Git | Prog::Opener => Duration::from_secs(5),
             Prog::Agy => Duration::from_secs(10),
+            // Both start a whole agent runtime; opencode also a private server.
+            Prog::Claude | Prog::OpenCode => Duration::from_secs(30),
         }
     }
 }
@@ -139,6 +155,22 @@ pub fn run_inherit(exe: &Path, args: &[&OsStr], timeout: Duration) -> io::Result
     let mut cmd = command(exe);
     cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     collect(cmd, timeout, MAX_STDOUT)
+}
+
+/// Runs `prog` from `dir` with the caller's env, which holds the agents' own config variables;
+/// killed after [`Prog::timeout`]. For read-only agent queries.
+pub fn run_in(prog: Prog, args: &[&OsStr], dir: &Path, env: &Env) -> io::Result<Output> {
+    let exe = which(prog, env).ok_or_else(|| not_found(prog))?;
+    let mut cmd = command(&exe);
+    cmd.args(args)
+        .current_dir(dir)
+        // The role launch replaces it: a role named only there would not be found.
+        .env_remove("OPENCODE_CONFIG_CONTENT")
+        // As `scripts/install.sh`: a query must not update the agent.
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    collect(cmd, prog.timeout(), MAX_STDOUT)
 }
 
 /// Spawns `cmd`, drains both pipes (stdout kept up to `cap` bytes, stderr up to
@@ -268,7 +300,7 @@ mod tests {
             }
         }
         assert_eq!(news, 1, "exactly one {new}");
-        assert_eq!(Prog::ALL.len(), 4);
+        assert_eq!(Prog::ALL.len(), 6);
     }
 
     #[test]

@@ -10,7 +10,7 @@ const S: u64 = 1_000;
 const TIERS: [Tier; 5] = [Tier::T0, Tier::T1, Tier::T2, Tier::T2r, Tier::T2b];
 const ALL_TIERS: u8 = 0b1_1111;
 /// `status.get` rides this T0 (every 5th T0, or forced).
-const STATUS: u8 = 1 << 6;
+const STATUS: u8 = 1 << 7;
 const READ_NOW_MIN_MS: u64 = 2 * S;
 const SHOW_MAX_AGE_MS: u64 = 60 * S;
 const INBOX_HOT_MS: u64 = 60 * S;
@@ -110,7 +110,7 @@ impl Schedule {
             Tier::T1 => 60,
             Tier::T2 | Tier::T2r => 60,
             Tier::T2b => 300,
-            Tier::Probe => return u64::MAX,
+            Tier::Probe | Tier::OnDemand => return u64::MAX,
         })
     }
 

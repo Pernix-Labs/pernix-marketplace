@@ -100,7 +100,7 @@ fn uuid(s: &str) -> bool {
 
 /// Echoed Orca text past 4 KiB is cut at a char boundary and marked; runs after the scrub,
 /// so no token survives the cut in part.
-fn clip(s: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn clip(s: &str) -> std::borrow::Cow<'_, str> {
     const MAX: usize = 4 << 10;
     if s.len() <= MAX {
         return s.into();

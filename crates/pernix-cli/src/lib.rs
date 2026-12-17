@@ -15,6 +15,7 @@ pub mod orca_worker;
 pub mod orca_write;
 pub mod out;
 pub mod project;
+pub mod role;
 pub mod run;
 pub mod sig;
 pub mod spawn;
