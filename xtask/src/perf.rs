@@ -1,7 +1,7 @@
 //! `cargo xtask perf`: the release gate on the development Mac. Runs the commands of
 //! `.github/workflows/perf.yml` with the approved ceilings enforced (no `PERNIX_PERF_REPORT`),
-//! every step even after a failed one. `tests/unit/build-workflow.test.mjs` checks that each
-//! line below is in the workflow.
+//! every step even after a failed one, but none when pnpm does not start.
+//! `tests/unit/build-workflow.test.mjs` checks that each line below is in the workflow.
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -24,9 +24,24 @@ const STEPS: &[&str] = &[
     "PERNIX_SOAK_SECS=1800 PERNIX_SOAK_CPU=1 cargo test --release --locked -p pernix-daemon --test soak -- --include-ignored --nocapture",
 ];
 
-/// Runs every step; `Err` names the failed ones.
+/// Runs every step; `Err` names the failed ones, or says why pnpm does not start.
 pub fn run() -> Result<(), String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    // Started in `web/`: there a Corepack `pnpm` on PATH loads the version `package.json` names.
+    let pnpm = Command::new("pnpm")
+        .arg("--version")
+        .current_dir(root.join("web"))
+        .status();
+    let why = match pnpm {
+        Ok(s) if s.success() => None,
+        Ok(s) => Some(s.to_string()),
+        Err(e) => Some(e.to_string()),
+    };
+    if let Some(why) = why {
+        return Err(format!(
+            "perf: pnpm does not start ({why}), no step was run: make `pnpm --version` work in web/, then rerun"
+        ));
+    }
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut failed = Vec::new();
     for line in STEPS {
