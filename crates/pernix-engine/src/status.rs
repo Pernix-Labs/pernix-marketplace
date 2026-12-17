@@ -300,6 +300,7 @@ fn method_word(m: Method) -> &'static str {
         Method::AgentsInstalled => "agents-installed",
         Method::ModelCatalog => "model-catalog",
         Method::CliStatus => "cli-status",
+        Method::AgentLaunch => "agent-launch",
     }
 }
 

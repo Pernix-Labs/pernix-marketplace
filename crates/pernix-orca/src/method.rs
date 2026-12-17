@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-/// Every Orca read Pernix makes. The 9 socket methods of R3.1, the 2 catalog rows (R12, C13) and
-/// the CLI `status` probe (DD8).
+/// Every Orca read Pernix makes. The 9 socket methods of R3.1, the 2 catalog rows (R12, C13),
+/// the CLI `status` probe (DD8) and the on-demand agent-launch settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Method {
     StatusGet,
@@ -21,6 +21,8 @@ pub enum Method {
     ModelCatalog,
     /// `orca status --json`: CLI liveness probe while the socket is down. No socket name.
     CliStatus,
+    /// `settings.getAgentLaunch`: read on demand by `agent_permission`, never by the reader.
+    AgentLaunch,
 }
 
 /// `workerList` recent read (R3.1 row "recent", R6.3): newest dispatches in any terminal state,
@@ -40,6 +42,8 @@ pub enum Tier {
     T2b,
     /// CLI `status` probe on the backoff cadence (DD8).
     Probe,
+    /// Never due: read only when a caller asks.
+    OnDemand,
 }
 
 /// Returned by `Method::from_name` for any name outside the table. Nothing is sent.
@@ -167,12 +171,19 @@ const TABLE: [Row; Method::COUNT] = [
         None,
     ),
     row(None, b"{}", Tier::Probe, Some(&["status"]), Some(1800)),
+    row(
+        Some("settings.getAgentLaunch"),
+        b"null",
+        Tier::OnDemand,
+        None,
+        None,
+    ),
 ];
 
 impl Method {
-    pub const COUNT: usize = 12;
+    pub const COUNT: usize = 13;
 
-    /// The 11 socket methods (R3.1 + C13), in table order.
+    /// The 11 socket methods the reader polls (R3.1 + C13), in table order.
     pub const ALL: [Method; 11] = [
         Method::StatusGet,
         Method::TerminalList,
@@ -242,7 +253,7 @@ impl Method {
     pub fn from_name(name: &str) -> Result<Method, NotAllowed> {
         Method::ALL
             .into_iter()
-            .chain([Method::CliStatus])
+            .chain([Method::CliStatus, Method::AgentLaunch])
             .find(|m| m.name() == name)
             .ok_or(NotAllowed)
     }
@@ -279,9 +290,13 @@ mod tests {
             .map(Some)
         );
         assert_eq!(Method::CliStatus.socket_name(), None);
+        assert_eq!(
+            Method::AgentLaunch.socket_name(),
+            Some("settings.getAgentLaunch")
+        );
         for (i, m) in Method::ALL
             .into_iter()
-            .chain([Method::CliStatus])
+            .chain([Method::CliStatus, Method::AgentLaunch])
             .enumerate()
         {
             assert_eq!(m.index(), i);
@@ -337,6 +352,12 @@ mod tests {
         assert_eq!(Method::from_name(""), Err(NotAllowed));
         assert_eq!(Method::from_name("agentSession.list"), Err(NotAllowed));
         assert_eq!(Method::from_name("preflight.check"), Err(NotAllowed));
+        // The whole settings, and the write beside the one settings read.
+        assert_eq!(Method::from_name("settings.get"), Err(NotAllowed));
+        assert_eq!(
+            Method::from_name("settings.mutateAgentLaunch"),
+            Err(NotAllowed)
+        );
         for m in Method::ALL {
             assert_eq!(Method::from_name(m.name()), Ok(m));
         }
@@ -372,6 +393,8 @@ mod tests {
             Some(&["agent", "installed"][..])
         );
         assert_eq!(Method::ModelCatalog.cli_args(), None);
+        assert_eq!(Method::AgentLaunch.cli_args(), None);
+        assert_eq!(Method::AgentLaunch.tier(), Tier::OnDemand);
         // F6 / FD3: saved-only, never `relist` or `waitForListing`.
         assert_eq!(Method::ModelCatalog.params(), b"{\"savedOnly\":true}");
     }

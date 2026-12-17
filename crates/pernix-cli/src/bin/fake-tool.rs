@@ -1,9 +1,11 @@
-//! Fake `gh`, `git`, URL opener and `agy` for tests (P6 DC8): never a real program.
+//! Fake `gh`, `git`, URL opener, `agy`, `claude` and `opencode` for tests (P6 DC8): never a real
+//! program.
 //!
-//! The persona is the `argv[0]` basename (`gh`, `git`, `open`, `xdg-open`, `rundll32`, `agy`). Every run
-//! appends `{"prog", "args", "env"}` to `calls.jsonl` beside the executable; `env` holds
-//! `GH_TOKEN: true` when set (never its value) and `GH_PROMPT_DISABLED` when set. The answer
-//! comes from `<prog>.script` beside the executable, one rule per line:
+//! The persona is the `argv[0]` basename (`gh`, `git`, `open`, `xdg-open`, `rundll32`, `agy`,
+//! `claude`, `opencode`). Every run appends `{"prog", "args", "cwd", "env"}` to
+//! `calls.jsonl` beside the executable; `env` holds `GH_TOKEN: true` when set (never its
+//! value) and `GH_PROMPT_DISABLED` when set. The answer comes from `<prog>.script` beside the
+//! executable, one rule per line:
 //! `<args joined by spaces>\t<exit code>\t<stdout>[\t<sleep ms>]`; the optional sleep runs
 //! before answering. `agy agentapi send-message <cid> <line>` matches the rule
 //! `agentapi send-message` (the line varies per call). Unknown persona or argv exits 2.
@@ -13,7 +15,9 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::{env, fs};
 
-const PERSONAS: [&str; 6] = ["gh", "git", "open", "xdg-open", "rundll32", "agy"];
+const PERSONAS: [&str; 8] = [
+    "gh", "git", "open", "xdg-open", "rundll32", "agy", "claude", "opencode",
+];
 
 fn main() -> ExitCode {
     let mut argv = env::args_os();
@@ -39,7 +43,9 @@ fn main() -> ExitCode {
     if let Some(v) = env::var_os("GH_PROMPT_DISABLED") {
         seen.insert("GH_PROMPT_DISABLED".into(), v.to_string_lossy().into());
     }
-    let call = serde_json::json!({ "prog": prog, "args": args, "env": seen });
+    let call = serde_json::json!({
+        "prog": prog, "args": args, "cwd": env::current_dir().ok(), "env": seen,
+    });
     if let Ok(mut log) = fs::OpenOptions::new()
         .create(true)
         .append(true)

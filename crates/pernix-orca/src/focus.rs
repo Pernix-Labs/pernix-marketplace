@@ -17,20 +17,24 @@ pub struct Focus {
     timeout: Duration,
 }
 
+/// The user-data dir is resolved as `Reader::new` does it; unresolved, every call fails discovery.
+pub(crate) fn client(cfg: &Config) -> Client {
+    let var = |k: &str| {
+        cfg.cli_env
+            .0
+            .iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.clone())
+    };
+    let dir = discovery::user_data_dir(cfg.user_data_dir.as_deref(), Os::CURRENT, &var)
+        .unwrap_or_else(|_| PathBuf::new());
+    Client::new(dir)
+}
+
 impl Focus {
-    /// The user-data dir is resolved as `Reader::new` does it; unresolved, every call fails discovery.
     pub fn new(cfg: &Config) -> Focus {
-        let var = |k: &str| {
-            cfg.cli_env
-                .0
-                .iter()
-                .find(|(n, _)| n == k)
-                .map(|(_, v)| v.clone())
-        };
-        let dir = discovery::user_data_dir(cfg.user_data_dir.as_deref(), Os::CURRENT, &var)
-            .unwrap_or_else(|_| PathBuf::new());
         Focus {
-            client: Client::new(dir),
+            client: client(cfg),
             timeout: cfg.timeouts.socket,
         }
     }

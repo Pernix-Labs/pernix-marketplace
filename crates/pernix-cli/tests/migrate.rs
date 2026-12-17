@@ -996,7 +996,7 @@ fn dry_run_reports_existing_and_changed() {
 fn orca_on_path_never_run() {
     let m = migrate_world("mig-no-orca");
     fakes(&m.fakes, &["gh", "git", "open", "agy"]);
-    // `orca`, `claude`, `opencode`: the fake logs any run, then exits 2 (unknown persona).
+    // `orca`, `claude`, `opencode`: the fake logs any run, then exits 2 (no script).
     for p in ["orca", "claude", "opencode"] {
         let x = std::env::consts::EXE_SUFFIX;
         let exe = m.fakes.join(format!("gh{x}"));

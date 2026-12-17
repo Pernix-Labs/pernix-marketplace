@@ -24,6 +24,7 @@ pub mod fake;
 mod focus;
 mod json;
 pub mod method;
+mod permission;
 mod reader;
 pub mod route;
 mod schedule;
@@ -36,6 +37,7 @@ pub use cli::resolve as resolve_cli;
 pub use error::{ErrorKind, JsonType, ProtocolReason, ReadError, RowDrop};
 pub use focus::{FOCUS, Focus};
 pub use method::{Method, NotAllowed};
+pub use permission::{Permission, agent_permission};
 pub use reader::{Reader, Stats, Tick};
 pub use route::{OrcaState, Reason};
 pub use snapshot::{

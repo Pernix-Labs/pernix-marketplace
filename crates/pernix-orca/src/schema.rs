@@ -171,7 +171,7 @@ pub fn compare(
         Method::ProjectList => cmp(Sections::PROJECTS, &snap.projects.hashes, a, false),
         Method::AgentsInstalled => cmp(Sections::CATALOG, &snap.catalog.hashes, a, false),
         // Compared per agent by the reader over `a` in row order.
-        Method::TerminalShow | Method::CliStatus | Method::ModelCatalog => {}
+        Method::TerminalShow | Method::CliStatus | Method::ModelCatalog | Method::AgentLaunch => {}
     }
     changed
 }
@@ -216,7 +216,7 @@ pub fn build(method: Method, path: Path, result: &[u8]) -> Result<Built, ReadErr
             worktrees: out.worktrees.into(),
             agents: out.agents.into(),
         },
-        Method::TerminalShow => Built::Show,
+        Method::TerminalShow | Method::AgentLaunch => Built::Show,
         Method::WorkerList => Built::Workers(out.workers.into()),
         Method::RunList => Built::Runs(out.runs.into()),
         Method::RepoList => Built::Repos(out.repos.into()),
@@ -618,6 +618,8 @@ fn fields(method: Method, path: Path) -> &'static [F] {
         Method::AgentsInstalled if path == Path::Cli => INSTALLED_CLI,
         Method::AgentsInstalled => INSTALLED_SOCKET,
         Method::ModelCatalog => MODEL_CATALOG,
+        // Read by `permission.rs`, never by the reader.
+        Method::AgentLaunch => &[],
     }
 }
 
