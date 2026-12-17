@@ -185,6 +185,12 @@ pub(crate) fn prepare(git: &Git, paths: &Paths, login: Option<&str>) -> Result<P
         .iter()
         .find(|w| !w.pernix && is_data(paths, &w.path))
         .map(|w| &w.path);
+    if let Some(p) = other.filter(|p| ours && *p != &paths.data) {
+        return Err(StoreError::DataFolderTwin {
+            path: p.clone(),
+            data: paths.data.clone().into(),
+        });
+    }
     if other.is_some() || exists && live.is_none() && !ours {
         let gone = !exists;
         return Err(StoreError::PathOccupied {

@@ -161,15 +161,16 @@ fn occupied_path_is_refused_and_kept() {
 
 /// it_432d0be173: git still lists the user's own worktree at the data path, its folder gone. The
 /// open is refused before the first write, and the step in the text keeps the staged file. On a disk
-/// that ignores case, a path in other case is the same folder (it_09bfa71bf5).
+/// that ignores case, a path in other case is the same folder (it_09bfa71bf5). "live": an older
+/// Pernix made the data folder again beside that registration, and the text keeps both indexes.
 #[test]
 fn staged_file_of_a_lost_user_worktree_never_reaches_the_board() {
-    for case in ["branch", "detached", "locked", "other case"] {
+    for case in ["branch", "detached", "locked", "other case", "live"] {
         let s = Scratch::new();
         let main = s.repo("r");
         let dir = match case {
-            "other case" if !main.join(".GIT").exists() => continue, // two folders on this disk
-            "other case" => ".PERNIX",
+            "other case" | "live" if !main.join(".GIT").exists() => continue, // two folders on this disk
+            "other case" | "live" => ".PERNIX",
             _ => ".pernix",
         };
         drop(open(&s, &main, Some("alice")).unwrap());
@@ -187,6 +188,19 @@ fn staged_file_of_a_lost_user_worktree_never_reaches_the_board() {
             s.ok(&main, &["worktree", "lock", dir]);
         }
         fs::remove_dir_all(&data).unwrap();
+        let hold = s.root.join("hold");
+        if case == "live" {
+            let at = hold.to_str().unwrap();
+            s.ok(&main, &["worktree", "add", "-q", at, "pernix"]);
+            fs::rename(&hold, main.join(".pernix")).unwrap();
+            s.ok(&main, &["worktree", "repair", ".pernix"]);
+        }
+        let index = || s.ok(&main.join(".pernix"), &["ls-files", "-s"]);
+        let staged = if case == "live" {
+            index()
+        } else {
+            String::new()
+        };
 
         let o = opts(&s, &main, Some("alice"), &[]);
         let tree = || s.ok(&main, &["ls-tree", "-r", "--name-only", "pernix"]);
@@ -201,18 +215,33 @@ fn staged_file_of_a_lost_user_worktree_never_reaches_the_board() {
             text.contains("`git worktree move") && text.contains(&format!("{dir}\" <new path>")),
             "{case}: {text}"
         );
-        assert!(!data.exists(), "{case}");
+        assert_eq!(data.exists(), case == "live", "{case}");
         assert_eq!(tree(), tip, "{case}");
         let now = s.ok(&main, &["worktree", "list", "--porcelain"]);
         assert_eq!(now, list, "{case}");
 
         // The step of the text.
+        if case == "live" {
+            assert!(
+                text.contains("git worktree repair \"<free path>\""),
+                "{text}"
+            );
+            fs::rename(main.join(".pernix"), &hold).unwrap();
+            s.ok(&main, &["worktree", "repair", hold.to_str().unwrap()]);
+        }
         fs::create_dir(&data).unwrap();
         s.ok(&main, &["worktree", "repair"]);
         if case == "locked" {
             s.ok(&main, &["worktree", "unlock", dir]);
         }
         s.ok(&main, &["worktree", "move", dir, "../mine"]);
+        if case == "live" {
+            s.ok(
+                &main,
+                &["worktree", "move", hold.to_str().unwrap(), ".pernix"],
+            );
+            assert_eq!(index(), staged);
+        }
         drop(open(&s, &main, Some("alice")).expect(case));
         assert_eq!(tree(), tip, "{case}");
         let staged = s.ok(&s.root.join("mine"), &["show", ":secret.txt"]);

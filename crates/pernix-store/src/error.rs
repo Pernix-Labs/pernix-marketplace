@@ -31,6 +31,12 @@ pub enum StoreError {
         gone: bool,
     },
     /// `origin`: the branch is the remote's, there is no local one.
+    /// git lists a worktree at `path` that is not on `pernix`, and on this disk `path` is the live
+    /// data folder `data`: their names differ only in case.
+    DataFolderTwin {
+        path: PathBuf,
+        data: Box<Path>,
+    },
     ForeignBranch {
         origin: bool,
     },
@@ -333,6 +339,23 @@ impl fmt::Display for StoreError {
             Self::PathOccupied { path, worktree: false, .. } => {
                 show(f, path)?;
                 f.write_str(" exists and is not the pernix data worktree — move it away")
+            }
+            // Moved by hand and repaired by path: `git worktree move` of the data folder can pick
+            // the other registration, and a `repair` with both at one path mixes them up.
+            Self::DataFolderTwin { path, data } => {
+                f.write_str("git lists a worktree on another branch at ")?;
+                show(f, path)?;
+                f.write_str(", which is the data folder ")?;
+                show(f, data)?;
+                f.write_str(" on this disk — to keep both, move ")?;
+                show(f, data)?;
+                f.write_str(" to a free path, run `git worktree repair \"<free path>\"` in this repo, make ")?;
+                show(f, path)?;
+                f.write_str(" again, empty, run `git worktree repair`, unlock that worktree if it is locked, run `git worktree move \"")?;
+                show(f, path)?;
+                f.write_str("\" <new path>`, then `git worktree move \"<free path>\" \"")?;
+                show(f, data)?;
+                f.write_str("\"`")
             }
             // A board whose marker was deleted looks the same: a rename takes its items away.
             Self::ForeignBranch { origin: false } => f.write_str(

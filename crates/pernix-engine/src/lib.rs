@@ -62,6 +62,7 @@ pub fn store_error_at(e: &StoreError) -> (Option<ItemId>, Option<&Path>) {
         StoreError::NotARepo { path }
         | StoreError::BareRepo { path }
         | StoreError::PathOccupied { path, .. }
+        | StoreError::DataFolderTwin { path, .. }
         | StoreError::BranchCheckedOutElsewhere { path, .. }
         | StoreError::IndexBrokenFolderGone { path, .. }
         | StoreError::Corrupt { path, .. }
