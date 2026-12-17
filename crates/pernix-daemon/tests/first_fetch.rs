@@ -9,6 +9,7 @@ use std::process::Output;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use pernix_engine::Clock as _;
 use serde_json::{Value, json};
 use support::held::{HeldRemote, uploadpack};
 use support::world::*;
@@ -453,4 +454,62 @@ async fn removed_while_pending_drops_fold() {
     let s = until_system(&h, "r1 synced", |s| last(s) != before).await;
     assert!(row(&s, "r3").is_none(), "{s}");
     assert_eq!(local_pernix(&d, &c3), None);
+}
+
+/// it_432d0be173: a repo whose open failed on a busy git opens again by itself, and while that
+/// try hangs every request and the other repo's sync go on.
+#[tokio::test(flavor = "current_thread")]
+async fn busy_open_is_tried_again_off_the_lock() {
+    let mut d = Daemon::new("ff-busy");
+    let main = one_repo(&d, "alice", &["a1"]);
+    let (b2, tip) = seeded_remote(&d, "r2");
+    let c2 = held_clone(&d, &b2, "r2", Some("alice"));
+    let lock = c2.join(".git/refs/heads/pernix.lock");
+    let f = std::fs::File::create(&lock).expect("lock");
+    // Never old enough for the store to delete it as stale.
+    f.set_modified(std::time::SystemTime::now() + Duration::from_secs(86_400))
+        .expect("mtime");
+    orca(&d, &[(REPO, &main), ("r2", &c2)]);
+    let session = seed_session(&d);
+    d.start();
+    let h = human(&d, &session);
+    let s = until_system(&h, "r2 closed", |s| {
+        row(s, "r2").is_some_and(|r| r["state"]["unreadable"].is_object())
+    })
+    .await;
+    let reason = row(&s, "r2").expect("row")["state"]["unreadable"]["reason"].to_string();
+
+    std::fs::remove_file(&lock).expect("unlock");
+    // Holds every fetch of `r2` from here on.
+    let remote = HeldRemote::new(&b2).await;
+    d.clock.advance(5_000);
+    // Any scheduler wake sees the new time; this one asks for `r1` only.
+    let sync = json!({"repo": REPO});
+    assert_eq!(
+        within(h.post_json("/api/repos/sync", &sync)).await.status,
+        202
+    );
+    let held = within(remote.started()).await;
+    d.clock.advance(1);
+    let before = d.clock.now().0;
+    assert_eq!(
+        within(h.post_json("/api/repos/sync", &sync)).await.status,
+        202
+    );
+    until_system(&h, "r1 synced", |s| {
+        row(s, REPO).is_some_and(|r| r["lastFetch"] == before)
+    })
+    .await;
+    held.release();
+    until_system(&h, "r2 open", |s| {
+        row(s, "r2").is_some_and(|r| r["items"] == 1 && r["login"] == "alice")
+    })
+    .await;
+    let b = ok(&within(h.get("/api/board")).await);
+    assert!(board_has(&b, "seed r2"), "{b}");
+    assert_eq!(local_pernix(&d, &c2), Some(tip));
+    assert!(
+        reason.contains("Pernix tries again by itself") && !reason.contains("repo login"),
+        "{reason}"
+    );
 }

@@ -789,11 +789,12 @@ async fn scheduler(
     let (job_tx, job_rx) = std::sync::mpsc::channel::<NetJob>();
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Fold>();
     // Ends when `job_tx` drops (scheduler gone); a job in flight is abandoned.
+    let net_done = done_tx.clone();
     let net = std::thread::Builder::new()
         .name("pernix-net".into())
         .spawn(move || {
             for job in job_rx {
-                if done_tx.send(job()).is_err() {
+                if net_done.send(job()).is_err() {
                     break;
                 }
             }
@@ -808,8 +809,9 @@ async fn scheduler(
     loop {
         let now = clock.now();
         let pk = parked.clone();
-        let Some((next, ci_due, first)) = pool(&core, move |c| {
-            (sched::next(c.slots(), now, &pk), c.gh_due(), c.first_jobs())
+        let Some((next, ci_due, first, (opens, mut open_at))) = pool(&core, move |c| {
+            let next = sched::next(c.slots(), now, &pk);
+            (next, c.gh_due(), c.first_jobs(), c.open_jobs(now))
         })
         .await
         else {
@@ -825,6 +827,25 @@ async fn scheduler(
                 return;
             }
         }
+        // One thread per open, so a git that hangs holds up no other repo (it_432d0be173).
+        for j in opens {
+            let (key, id, tx) = (j.key.clone(), j.id, done_tx.clone());
+            let spawned = std::thread::Builder::new()
+                .name("pernix-open".into())
+                .spawn(move || {
+                    let r = j.run();
+                    let _ = tx.send(Box::new(move |c: &mut Core, now| {
+                        c.fold_open(&j.key, j.id, r, now);
+                    }));
+                });
+            if spawned.is_err() {
+                pool(&core, move |c| c.open_lost(&key, id, now)).await;
+                open_at = Some(now); // read the new due time at once
+            }
+        }
+        let until = |at: Millis| {
+            Duration::from_millis(u64::try_from(at.0.saturating_sub(now.0)).unwrap_or(0))
+        };
         let ci_due = ci_due.filter(|d| Some(*d) != ci_parked && ci_tx.is_some());
         let ci_first = ci_due.is_some_and(|d| next.is_none_or(|(at, _, _)| d < at));
         let at = if ci_first {
@@ -832,11 +853,10 @@ async fn scheduler(
         } else {
             next.map(|(at, _, _)| at)
         };
-        let sleep = at.map(|at| {
-            Duration::from_millis(u64::try_from(at.0.saturating_sub(now.0)).unwrap_or(0))
-        });
         tokio::select! {
-            () = sleep_or_never(sleep) => {
+            // The next pass starts the open.
+            () = sleep_or_never(open_at.map(until)) => {}
+            () = sleep_or_never(at.map(until)) => {
                 if ci_first {
                     let now = clock.now();
                     match pool(&core, move |c| c.gh_job(now)).await.flatten() {

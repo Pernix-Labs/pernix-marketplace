@@ -316,7 +316,7 @@ test.describe("a failed login", () => {
     await logIn(page).click();
     await confirm(page).click();
     await expect(row(page).getByRole("alert")).toHaveText(
-      "Couldn't open this repo. Check it on the computer that runs Pernix, then try to log in again.",
+      "Couldn't open this repo. The reason is shown above.",
     );
     await expect(word(page)).toHaveText("Can't read this repo");
     fake.onLogin((b) => {

@@ -33,8 +33,7 @@ export function loginError(f: Fail): string {
   if ("bad-request" in d && d["bad-request"].field === "login")
     return "That is not a valid GitHub account name.";
   if ("unavailable" in d) return "This repo is still opening. Try again in a moment.";
-  if ("store" in d)
-    return "Couldn't open this repo. Check it on the computer that runs Pernix, then try to log in again.";
+  if ("store" in d) return "Couldn't open this repo. The reason is shown above.";
   return "Couldn't log in. Try again.";
 }
 
@@ -43,11 +42,13 @@ export function RepoState({
   c,
   logins,
   onDone,
+  onRetry,
 }: {
   r: RepoRow;
   c: RepoCells;
   logins: string[];
   onDone(): void;
+  onRetry(): void;
 }) {
   const { writable } = useLive();
   const mobile = useMobile();
@@ -123,6 +124,18 @@ export function RepoState({
         <State w={waits || opening(r) ? OPENING : c.state} />
       </div>
       {c.state.detail && !needs && !waits && <span class="px-sys__sub">{c.state.detail}</span>}
+      {unreadable && !waits && (
+        <div class="px-sys__login">
+          <Button
+            size={mobile ? "touch" : "sm"}
+            aria-label={`Try again to read ${r.name}`}
+            disabled={!writable}
+            onClick={onRetry}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
       {c.state.command && <code class="px-sys__mono px-sys__sub">{c.state.command}</code>}
       {action && (
         <div class="px-sys__login">

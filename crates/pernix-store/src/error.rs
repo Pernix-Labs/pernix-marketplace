@@ -530,8 +530,17 @@ impl fmt::Display for StoreError {
 impl std::error::Error for StoreError {}
 
 impl StoreError {
+    /// Passes without a change in the repo, so an open that failed with it is tried again
+    /// (it_432d0be173).
+    pub fn passes(&self) -> bool {
+        matches!(
+            self,
+            Self::GitBusy { .. } | Self::GitTimeout { .. } | Self::Locked { .. }
+        )
+    }
+
     /// `Display` for an error that left a repo closed at open: same reason, but the step fixes
-    /// the cause, because pernix never retries that open (it_dd45ee26dc).
+    /// the cause (it_dd45ee26dc), or says that the open is tried again when the error `passes`.
     pub fn closed_text(&self) -> String {
         use std::io::ErrorKind as K;
         let step = match self {
@@ -540,9 +549,12 @@ impl StoreError {
                 "run `git config --local --replace-all pernix.user <login>` in this repo"
             }
             Self::GitBusy { .. } => {
-                "wait for that process to end, and delete the lock file only if no git process runs in this repo"
+                "Pernix tries again by itself. If this stays, delete the lock file, but only if no git process runs in this repo"
             }
-            Self::GitTimeout { .. } => "check that git answers in this repo",
+            Self::GitTimeout { .. } => {
+                "Pernix tries again by itself. If this stays, check that git answers in this repo"
+            }
+            Self::Locked { .. } => "Pernix tries again by itself. If this stays, stop that process",
             Self::Git { .. } => {
                 "copy the repo folder with its .git, then repair the repo or restore the file permission, as git reports"
             }
@@ -595,10 +607,10 @@ mod tests {
         assert!(!e.to_string().contains('\n'));
     }
 
-    /// it_dd45ee26dc: a closed repo is not retried, so its text never says so; `Display` keeps
-    /// the words where the same error is retried.
+    /// it_dd45ee26dc, it_432d0be173: the text names a step that fixes the cause, and says that
+    /// Pernix tries again only for an error that `passes`.
     #[test]
-    fn closed_text_names_a_step_not_a_retry() {
+    fn closed_text_names_a_step_or_the_next_try() {
         use std::io::ErrorKind as K;
         let op = GitOp::Bootstrap;
         let io = |kind| StoreError::Io {
@@ -618,11 +630,17 @@ mod tests {
         for (e, want) in [
             (
                 StoreError::GitTimeout { op },
-                "git bootstrap timed out — check that git answers in this repo",
+                "git bootstrap timed out — Pernix tries again by itself. If this stays, check that git answers in this repo",
+            ),
+            (
+                StoreError::Locked {
+                    holder: "pid=1".into(),
+                },
+                "data branch locked by pid=1 — Pernix tries again by itself. If this stays, stop that process",
             ),
             (
                 StoreError::GitBusy { op },
-                "git bootstrap busy: another git process holds a lock — wait for that process to end, and delete the lock file only if no git process runs in this repo",
+                "git bootstrap busy: another git process holds a lock — Pernix tries again by itself. If this stays, delete the lock file, but only if no git process runs in this repo",
             ),
             // The reason keeps a dash of its own.
             (
@@ -649,6 +667,7 @@ mod tests {
             ),
         ] {
             assert_eq!(e.closed_text(), want);
+            assert_eq!(want.contains("tries again by itself"), e.passes(), "{e}");
         }
         for e in [StoreError::GitBusy { op }, StoreError::GitTimeout { op }] {
             assert!(e.to_string().contains("retry"), "{e}");

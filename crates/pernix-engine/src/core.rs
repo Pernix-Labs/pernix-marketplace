@@ -159,9 +159,114 @@ pub struct Slot {
     pub flight: Flight,
     /// Waiting for its first fetch on `pernix-net` (fetch-off-core-lock C4); `repo` is `None`.
     pub opening: Option<Opening>,
+    pub retry: Retry,
+}
+
+/// How a closed slot opens again off the core lock (it_432d0be173).
+#[derive(Debug, Default)]
+pub struct Retry {
+    /// Next try. Set while one runs: own logins changed, so its result is dropped.
+    at: Option<Millis>,
+    /// Failed tries so far; the pause grows with it.
+    tries: u32,
+    /// `OpenJob::id` of the try that runs now.
+    running: Option<u64>,
+    /// Login and machine of the `repo login` that left the slot closed.
+    bind: Option<(Box<str>, Option<MachineName>)>,
+}
+
+/// Pause after the first failed open; it doubles up to `RETRY_MAX_MS`.
+const RETRY_MS: i64 = 5_000;
+const RETRY_MAX_MS: i64 = 300_000;
+
+/// Outcome of an open and its first fetch, as `Opening::finish` gives it.
+type Opened = Result<(Repo, Vec<StoreError>, Option<StoreError>), (StoreError, Option<StoreError>)>;
+
+/// One new try to open a closed repo. Runs off the core lock and off `pernix-net`.
+pub struct OpenJob {
+    pub key: SlotKey,
+    pub id: u64,
+    bind: Option<(Box<str>, Option<MachineName>)>,
+    /// Login an automatic bind would use (`auto_bind`).
+    auto: Option<Box<str>>,
+    own: Vec<Box<str>>,
+    git: GitEnv,
+    clock: Arc<dyn Clock>,
+    entropy: Arc<dyn Entropy>,
+}
+
+impl OpenJob {
+    /// The whole open, first fetch included. A refusal comes before the first write.
+    pub fn run(&self) -> Opened {
+        let path = &self.key.1;
+        let own: Vec<&str> = self.own.iter().map(|l| &**l).collect();
+        let opts = |login| RepoOpts {
+            path,
+            login,
+            own_logins: &own,
+            policy: &DefaultPolicy,
+            git: self.git.clone(),
+            crash_at: None,
+        };
+        let fail = |e| (e, None);
+        let bind = self.bind.as_ref().map(|(l, _)| &**l);
+        let login = match (Repo::check(&opts(bind)), self.auto.as_deref()) {
+            (Err(StoreError::UserUnset), Some(auto)) => {
+                Repo::check(&opts(Some(auto))).map_err(fail)?;
+                // A mark that fails for good leaves the login needed, as in `auto_bind`.
+                Repo::mark_bind(&self.git, path, None).map_err(|e| match e.passes() {
+                    true => fail(e),
+                    false => (StoreError::UserUnset, Some(e)),
+                })?;
+                Some(auto)
+            }
+            (r, _) => {
+                r.map_err(fail)?;
+                if bind.is_some() {
+                    // Again, because the mark of `bind_login` can have failed too.
+                    Repo::mark_bind(&self.git, path, bind).map_err(fail)?;
+                }
+                bind
+            }
+        };
+        let machine = self.bind.as_ref().and_then(|(_, m)| m.as_ref());
+        let now = self.clock.now();
+        let (mut repo, mut reports, fetch_err) =
+            match Repo::begin(&opts(login), now).map_err(fail)? {
+                Begin::Open(repo, reports) => (repo, reports, None),
+                Begin::Fetch(op) => {
+                    let r = op.job().run();
+                    op.finish(r, &own, &DefaultPolicy, now)?
+                }
+            };
+        match machine {
+            Some(m) => reports.extend(repo.set_machine(m).err()),
+            None => name_machine(&*self.entropy, &mut repo, &mut reports),
+        }
+        Ok((repo, reports, fetch_err))
+    }
 }
 
 impl Slot {
+    /// Closed by `e`: its state, and the next try when `e` passes by itself.
+    fn close(&mut self, e: StoreError, now: Millis) {
+        self.state = open_state(&self.orca_id, &e);
+        self.retry.at = e.passes().then(|| {
+            let pause = (RETRY_MS << self.retry.tries.min(6)).min(RETRY_MAX_MS);
+            Millis(now.0.saturating_add(pause))
+        });
+        self.retry.tries = self.retry.tries.saturating_add(1);
+        // The same failure on every try is reported once.
+        if self.reports.last() != Some(&e) {
+            self.reports.push(e);
+        }
+    }
+
+    /// Closed by an open error, with no try running.
+    fn can_retry(&self) -> bool {
+        matches!(self.state, RepoState::Unreadable { .. }) && self.retry.running.is_none()
+    }
+
     /// `pernix.user` of the open repo, else of the pending one.
     pub fn login(&self) -> Option<&str> {
         match (&self.repo, &self.opening) {
@@ -289,6 +394,8 @@ pub struct Core {
     /// Merge executor (design P3): wanted items in FIFO order with their earliest try time.
     merges: Vec<(ItemId, Millis)>,
     merge_flight: Option<ItemId>,
+    /// `OpenJob`s handed out so far; the count is the next id.
+    opens: u64,
     /// The CI lane is gone: merges stop with CI.
     merge_off: bool,
     /// Open agent assignments, kept on every item load that derives (R6.9).
@@ -510,41 +617,40 @@ fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -
         reports: Ring::new(),
         flight: Flight::default(),
         opening: None,
+        retry: Retry::default(),
     };
     if root.folder {
         slot.state = RepoState::SkippedNotGit;
         return slot;
     }
     match Repo::begin(&o, cfg.clock.now()) {
-        Ok(Begin::Open(repo, reports)) => opened(cfg, &mut slot, repo, reports),
+        Ok(Begin::Open(mut repo, mut reports)) => {
+            name_machine(&*cfg.entropy, &mut repo, &mut reports);
+            reports.into_iter().for_each(|r| slot.reports.push(r));
+            slot.repo = Some(repo);
+        }
         Ok(Begin::Fetch(mut op)) => {
-            // Same default as `opened`, before the fold, so a pending bind reports it (R5.1).
+            // Same default as `name_machine`, before the fold, so a pending bind reports it (R5.1).
             if op.machine().is_none()
-                && let Err(e) = op.ensure_machine(seed(cfg))
+                && let Err(e) = op.ensure_machine(seed(&*cfg.entropy))
             {
                 slot.reports.push(e);
             }
             slot.opening = Some(op);
             slot.state = RepoState::LocalCommitsOnly;
         }
-        Err(e) => {
-            slot.state = open_state(&slot.orca_id, &e);
-            slot.reports.push(e);
-        }
+        Err(e) => slot.close(e, cfg.clock.now()),
     }
     slot
 }
 
-/// An opened repo into its slot: reports, then the default machine.
-fn opened(cfg: &Config, slot: &mut Slot, mut repo: Repo, reports: Vec<StoreError>) {
-    reports.into_iter().for_each(|r| slot.reports.push(r));
-    // Default `<os>-<4 hex>` once per clone (R5.5); a failed write leaves it unset.
+/// Default `<os>-<4 hex>` once per clone (R5.5); a failed write leaves it unset.
+fn name_machine(entropy: &dyn Entropy, repo: &mut Repo, reports: &mut Vec<StoreError>) {
     if repo.machine().is_none()
-        && let Err(e) = repo.ensure_machine(seed(cfg))
+        && let Err(e) = repo.ensure_machine(seed(entropy))
     {
-        slot.reports.push(e);
+        reports.push(e);
     }
-    slot.repo = Some(repo);
 }
 
 /// The one own login equal, any case, to the owner of a `github.com/<owner>/<repo>` remote key.
@@ -558,24 +664,23 @@ fn owner_login<'a>(own: &'a [Box<str>], remote: &str) -> Option<&'a str> {
 }
 
 /// Two entropy bytes for a default machine name (R5.5).
-fn seed(cfg: &Config) -> [u8; 2] {
+fn seed(entropy: &dyn Entropy) -> [u8; 2] {
     let mut seed = [0u8; 2];
-    cfg.entropy.fill(&mut seed);
+    entropy.fill(&mut seed);
     seed
 }
 
-/// Slot state of an open error (R12, R15.2). An unreadable reason ends with the login, the one
-/// command that opens the repo again.
+/// Slot state of an open error (R12, R15.2). A reason that does not pass by itself ends with the
+/// command that tries again once its step is done.
 fn open_state(orca_id: &str, e: &StoreError) -> RepoState {
     match e {
         StoreError::UserUnset => RepoState::NeedsLogin,
         StoreError::NotARepo { .. } | StoreError::BareRepo { .. } => RepoState::SkippedNotGit,
+        e if e.passes() => RepoState::Unreadable {
+            reason: e.closed_text().into(),
+        },
         e => RepoState::Unreadable {
-            reason: format!(
-                "{}, then run `pernix repo login {orca_id} --login <login>`",
-                e.closed_text()
-            )
-            .into(),
+            reason: format!("{}, then run `pernix repo sync {orca_id}`", e.closed_text()).into(),
         },
     }
 }
@@ -618,6 +723,7 @@ impl Core {
             ci: Recorder::default(),
             merges: Vec::new(),
             merge_flight: None,
+            opens: 0,
             merge_off: false,
             open: Vec::new(),
             live: LiveTracker::default(),
@@ -706,6 +812,10 @@ impl Core {
             let root = s.root();
             // Marked before the bind, so a crash between them never leaves a pushing clone.
             if let Err(e) = Repo::mark_bind(&self.cfg.git, &root.path, None) {
+                if e.passes() {
+                    self.repos[ix].close(e, self.cfg.clock.now()); // the next try binds it
+                    continue;
+                }
                 // Every later `set_roots` retries: report the same failure once.
                 let reports = &mut self.repos[ix].reports;
                 if reports.last() != Some(&e) {
@@ -2557,6 +2667,15 @@ impl Core {
             .map_err(|_| CoreError::BadRequest("machine"))?;
         let ix = self.repo_slot(repo)?;
         self.pending(ix)?;
+        if self.repos[ix].retry.running.is_some() {
+            return Err(CoreError::Pending(
+                format!(
+                    "repo {}: pernix tries to open it now",
+                    self.repos[ix].orca_id
+                )
+                .into(),
+            ));
+        }
         if let Some(r) = self.repos[ix].repo.as_mut()
             && !r.auto_bound()
         {
@@ -2581,6 +2700,9 @@ impl Core {
         let err =
             (slot.repo.is_none() && slot.opening.is_none()).then(|| slot.reports.last().cloned());
         self.repos[ix] = slot;
+        if err.is_some() {
+            self.repos[ix].retry.bind = Some((login, machine));
+        }
         if let Err(e) = &marked {
             self.repos[ix].reports.push(e.clone());
         }
@@ -2610,7 +2732,7 @@ impl Core {
     }
 
     /// Replaces `<data>/logins` (R6.7) and reopens every repo not pending its first fetch, so
-    /// writes see the new set.
+    /// writes see the new set. An unreadable repo is tried again off the core lock.
     pub fn set_logins(&mut self, logins: &[Box<str>]) -> Result<(), CoreError> {
         if logins.iter().any(|l| valid_login(l).is_none()) {
             return Err(CoreError::BadRequest("logins"));
@@ -2625,11 +2747,16 @@ impl Core {
             .set(&self.cfg.data, logins, &repos)
             .map_err(|_| CoreError::Unavailable("logins"))?;
         let roots: Vec<Root> = self.repos.iter().map(Slot::root).collect();
-        // Releases every other store lock before reopening; a pending slot stays, so
-        // `set_roots` keeps it by key with its `Opening` and in-flight job (R1.4, R1.5).
+        // Releases every other store lock before reopening; a pending or unreadable slot stays,
+        // so `set_roots` keeps it by key with its `Opening` and in-flight job (R1.4, R1.5).
         let mut kept = Vec::new();
-        for s in std::mem::take(&mut self.repos) {
-            if s.opening.is_some() {
+        let now = self.cfg.clock.now();
+        for mut s in std::mem::take(&mut self.repos) {
+            let closed = matches!(s.state, RepoState::Unreadable { .. });
+            if closed {
+                s.retry.at = Some(now);
+            }
+            if closed || s.opening.is_some() {
                 kept.push(None);
                 self.repos.push(s);
             } else {
@@ -2739,10 +2866,71 @@ impl Core {
     }
 
     /// Retry push (R6.4): commits everything due, then `fetch_job` for `repo` at its current
-    /// position, so a reorder after the request still retries the asked repo.
+    /// position, so a reorder after the request still retries the asked repo. An unreadable repo
+    /// has no fetch: its next `open_jobs` is due now.
     pub fn sync_job(&mut self, repo: &str, now: Millis) -> Option<(FetchJob, SlotKey)> {
         self.commit_due(now, true);
-        self.fetch_job(self.slot_ix(repo)?)
+        let ix = self.slot_ix(repo)?;
+        let s = &mut self.repos[usize::from(ix)];
+        if s.can_retry() {
+            s.retry.at = Some(now);
+        }
+        self.fetch_job(ix)
+    }
+
+    /// Opens due at `now`, one per repo at a time, and when the next one is due. The caller runs
+    /// each off the core lock, then `fold_open`.
+    pub fn open_jobs(&mut self, now: Millis) -> (Vec<OpenJob>, Option<Millis>) {
+        let (mut jobs, mut next) = (Vec::new(), None);
+        for s in self.repos.iter_mut().filter(|s| s.can_retry()) {
+            let Some(at) = s.retry.at else { continue };
+            if at > now {
+                next = Some(next.map_or(at, |n: Millis| n.min(at)));
+                continue;
+            }
+            self.opens += 1;
+            s.retry.at = None;
+            s.retry.running = Some(self.opens);
+            jobs.push(OpenJob {
+                key: (s.orca_id.clone(), s.path.clone()),
+                id: self.opens,
+                bind: s.retry.bind.clone(),
+                auto: s
+                    .remote
+                    .as_deref()
+                    .and_then(|r| owner_login(self.logins.own(), r))
+                    .map(Into::into),
+                own: self.logins.own().to_vec(),
+                git: self.cfg.git.clone(),
+                clock: Arc::clone(&self.cfg.clock),
+                entropy: Arc::clone(&self.cfg.entropy),
+            });
+        }
+        (jobs, next)
+    }
+
+    /// An `OpenJob` that got no thread: tried again later, like a git that does not answer.
+    pub fn open_lost(&mut self, key: &SlotKey, id: u64, now: Millis) {
+        let op = pernix_store::GitOp::Bootstrap;
+        self.fold_open(key, id, Err((StoreError::GitTimeout { op }, None)), now);
+    }
+
+    /// Folds `OpenJob::run`. A result of a slot that was removed or replaced meanwhile is dropped,
+    /// and its store lock with it.
+    pub fn fold_open(&mut self, key: &SlotKey, id: u64, r: Opened, now: Millis) {
+        let Some(i) = self.slot_at(key) else { return };
+        let s = &mut self.repos[i];
+        if s.retry.running != Some(id) {
+            return;
+        }
+        s.retry.running = None;
+        if s.retry.at.is_some() {
+            return; // opened with the own logins of before `set_logins`
+        }
+        self.settle(i, r, now);
+        if self.repos[i].repo.is_some() {
+            self.log.resync(); // open boards read again: these items have no new events
+        }
     }
 
     /// Marks the slot's push in flight; the key routes the fold back to this repo.
@@ -2777,7 +2965,19 @@ impl Core {
         // Already folded by the other job of a re-added slot (E5).
         let Some(op) = s.opening.take() else { return };
         let own: Vec<&str> = self.logins.own().iter().map(|l| &**l).collect();
-        match op.finish(r, &own, &DefaultPolicy, now) {
+        let r = op
+            .finish(r, &own, &DefaultPolicy, now)
+            .map(|(mut repo, mut reports, e)| {
+                name_machine(&*self.cfg.entropy, &mut repo, &mut reports);
+                (repo, reports, e)
+            });
+        self.settle(i, r, now);
+    }
+
+    /// The outcome of an open into its slot, then the rescan.
+    fn settle(&mut self, i: usize, r: Opened, now: Millis) {
+        let s = &mut self.repos[i];
+        match r {
             Ok((repo, reports, fetch_err)) => {
                 s.state = match fetch_err {
                     Some(e) => {
@@ -2787,15 +2987,16 @@ impl Core {
                     }
                     None => RepoState::InSync,
                 };
-                opened(&self.cfg, s, repo, reports);
+                reports.into_iter().for_each(|r| s.reports.push(r));
+                s.repo = Some(repo);
+                s.retry = Retry::default();
                 self.rescan();
             }
             Err((e, fetch_err)) => {
-                s.state = open_state(&s.orca_id, &e);
                 if let Some(f) = fetch_err {
                     s.reports.push(f);
                 }
-                s.reports.push(e);
+                s.close(e, now);
                 // `bind_login` added the pending slot's login; a failed open must not keep it.
                 self.union_logins();
             }

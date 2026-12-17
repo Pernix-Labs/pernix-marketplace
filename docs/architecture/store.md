@@ -11,6 +11,16 @@ Each data clone has a machine name that marks which clone wrote an item, so the 
 - **Never written into:** paths, commit messages, log lines, error reports or outbound requests.
 - **Change it:** `pernix repo login <repo> --login <login> --machine <name>`. `repo login` prints the current name and this command. A change applies to later writes only. Existing files keep the old name.
 
+## A repo that does not open
+
+- **Passes by itself** (`StoreError::passes`): git timed out, git is busy, another process holds the store lock. The daemon opens the repo again after 5 s, then doubles the pause up to 5 min. The state stays `unreadable` and its reason says that Pernix tries again by itself.
+- **Lasting:** any other error. No new try by itself. The reason names the step that fixes it, then `pernix repo sync <repo>`.
+- **At once:** `pernix repo sync <repo>` and "Try again" on the System page start a try now, for both kinds.
+- **Off the core lock:** a try runs on its own `pernix-open` thread, first fetch included, one per repo at a time (`Core::open_jobs`, `OpenJob::run`). Only the fold (`Core::fold_open`) takes the lock. A result for a repo that was removed or replaced meanwhile is dropped.
+- **Writes:** `Repo::check` runs the refusals first and writes nothing. What only a fetch or the data folder shows, such as a foreign branch on origin, is found after that.
+- **Login:** a try binds as the failed open would have: the stored login, else the one of `repo login`, else the owner match with the push held.
+- **Still under the core lock:** the first open at start or after Orca adds a repo, `repo login`, and the end of a normal first fetch. Each git command there can take up to 30 s.
+
 ## Index behind the branch
 
 The index of the data folder holds the writes not committed yet, and a commit writes it whole. An index that lacks something the branch has would so remove it. Every open, commit and merge first compares both (`crates/pernix-store/src/rejoin.rs`).
