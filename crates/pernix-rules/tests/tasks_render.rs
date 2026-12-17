@@ -4,7 +4,7 @@
 use pernix_model::{AttachmentId, GitSha, ItemId, TaskId, text::parse_task_id};
 use pernix_rules::dag::spec_hash;
 use pernix_rules::render::{
-    Ctx, Phase, VerifyNone, impl_spec, phase_spec, rework_spec, task_block, verify_spec,
+    Ctx, Phase, VerifyNone, impl_spec, phase_spec, rework_spec, role_text, task_block, verify_spec,
 };
 use pernix_rules::tasks::{Task, parse};
 
@@ -172,6 +172,24 @@ fn phase_specs_golden() {
     let close = render(|o| phase_spec(Phase::Closeout, dir, None, None, None, o));
     assert!(close.contains("\n1. docs/architecture/") && close.contains("\n3. Stale sweep"));
     assert!(!close.contains("Rules: write ONLY"));
+}
+
+#[test]
+fn doc_phases_carry_their_role_definition() {
+    let dir = "docs/specs/2026-01-01-example";
+    for (phase, role) in [
+        (Phase::Requirements, "ROLE: product."),
+        (Phase::Design, "ROLE: architect."),
+        (Phase::TestCases, "ROLE: QA."),
+        (Phase::Dag, "ROLE: team lead."),
+    ] {
+        let body = role_text(phase).unwrap_or_else(|| panic!("{phase:?}: no role body"));
+        assert!(body.starts_with(role) && body.ends_with('\n'), "{body}");
+        assert!(!body.contains("---"), "frontmatter left in {phase:?}");
+        let s = render(|o| phase_spec(phase, dir, None, None, None, o));
+        assert!(s.starts_with(body), "{phase:?}");
+    }
+    assert_eq!(role_text(Phase::Closeout), None);
 }
 
 #[test]

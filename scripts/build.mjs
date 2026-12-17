@@ -237,6 +237,17 @@ export function loadPlugin(srcRoot, name, sharedLibDir) {
     }
   }
 
+  // {{AGENT_BODY:<name>}} in a skill body is that agent's body: text both carry keeps one source.
+  const withAgents = (file, text) => text.replace(/\{\{AGENT_BODY:([^}]*)\}\}/g, (_, n) => {
+    const agent = agents.find(({ source }) => source.name === n)
+    if (!agent) fail(`${file}: {{AGENT_BODY:${n}}} names no agent in ${rel('agents')}`)
+    return agent.source.body
+  })
+  for (const { source, bodies } of skills) {
+    source.body = withAgents(source.file, source.body)
+    for (const h of Object.keys(bodies)) bodies[h] = withAgents(source.file, bodies[h])
+  }
+
   // agy-only plain files: src/<plugin>/agy/bin/ (flat, regular files) is the
   // only accepted entry; other harnesses ignore it.
   let agyBin = null
@@ -314,6 +325,7 @@ export function loadPlugin(srcRoot, name, sharedLibDir) {
 
 function validateNamespaces(plugins) {
   const seen = new Map() // skill/command name -> file (Claude skills/ + OpenCode global namespace)
+  const agents = new Map()
   for (const plugin of plugins) {
     for (const { source } of plugin.skills) {
       const prev = seen.get(source.name)
@@ -325,10 +337,11 @@ function validateNamespaces(plugins) {
       if (prev) fail(`name collision: '${source.name}' defined in both ${prev} and ${source.file}`)
       seen.set(source.name, source.file)
     }
+    // Agents have their own namespace in every harness, as in scripts/install.sh: a skill and an agent may share a name.
     for (const { source } of plugin.agents) {
-      const prev = seen.get(source.name)
+      const prev = agents.get(source.name)
       if (prev) fail(`agent name collision: '${source.name}' defined in both ${prev} and ${source.file}`)
-      seen.set(source.name, source.file)
+      agents.set(source.name, source.file)
     }
   }
 }

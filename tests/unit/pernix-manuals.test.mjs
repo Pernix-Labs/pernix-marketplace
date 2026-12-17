@@ -106,6 +106,24 @@ test('manuals emitted for claude, opencode and agy', () => {
   assert.deepEqual(readdirSync(join(REPO, 'src/pernix/skills/pernix-coordinator')).sort(), ['SKILL.src.md', 'resume.md', 'templates'])
 })
 
+// F1 of spike it_577f0dd62a: the five built-in roles, under the names crates/pernix-cli/src/role.rs launches.
+test('role definitions emitted for every agent', () => {
+  for (const role of ['coordinator', 'product', 'architect', 'teamlead', 'qa']) {
+    const name = `pernix-${role}`
+    assert.ok(existsSync(join(REPO, `src/pernix/agents/${name}.src.md`)), name)
+    for (const rel of [`pernix/agents/${name}.md`, `pernix/opencode/agents/${name}.md`, `pernix/agy/agents/${name}.md`]) {
+      const fm = parseFrontmatter(read(rel), rel).entries
+      const get = (k) => fm.find((e) => e.key === k)?.raw
+      if (!rel.includes('/opencode/')) assert.equal(get('name'), name, rel)
+      else assert.equal(get('mode'), 'all', rel)
+      has(unquote(get('description')), 'Start directly as a primary agent', 'never delegate to it')
+    }
+  }
+  // The coordinator's Role section is its agent body, not a copy.
+  assert.ok(!read('src/pernix/skills/pernix-coordinator/SKILL.src.md').includes('You are the coordinator (C)'))
+  has(section(C, 'Role'), body(read('pernix/agents/pernix-coordinator.md')).trim())
+})
+
 test('build check clean', (t) => {
   const scratch = scratchDir(t, 'pernix-manuals-')
   const r = spawnSync(process.execPath, [join(REPO, 'scripts/build.mjs'), '--check'], { cwd: REPO, env: isolatedEnv(scratch), encoding: 'utf8', timeout: 60_000 })
