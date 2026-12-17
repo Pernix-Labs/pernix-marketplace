@@ -266,10 +266,11 @@ test('coordinator checks a new terminal and replaces one without a tab', () => {
   has(check, '`orca terminal list --json`', '`orphaned: true`', '`pty:`', 'replace it now', '`orca orchestration worker-stop --dispatch <dispatch> --json`', 'Never make Orca open the tab yourself', 'Never record for the worker.')
   const [rule, exception] = check.split(/^   - (?=Every worker except|Reviewer or QA agent)/m).slice(1).map((t) => t.split(/^4\. /m)[0])
   // A new task id would leave the tasks that depend on the old one waiting forever.
-  has(rule, 'Every worker except a reviewer or QA agent', 'worker-failure rule of `## Implementation`', '`orca orchestration worker-start --task <t> --retry-of <dispatch> <placement> <agent flags> --json`', '`--keep-open`', 'Never `task-create`')
+  has(check, '- Doc author: a new author (`## Spec phases` in `SKILL.md`).')
+  has(rule, 'Every worker except a doc author, reviewer or QA agent', 'worker-failure rule of `## Implementation`', '`orca orchestration worker-start --task <t> --retry-of <dispatch> <placement> <agent flags> --json`', 'Never `task-create`')
   has(section(C, 'Implementation'), 'Worker failure:', '`orca orchestration worker-start --task <t> --retry-of <d>`')
-  // The retry reuses the first worktree, so only the first dispatch can remove it; a reused terminal is closed by the dispose.
-  has(rule, '`--worktree new-child --name <name>` -> `--worktree path:<path>`', '`pernix worker rm-worktree` names the first dispatch', '`--terminal <handle>` -> `--worktree current --keep-open`', 'Left by the first worker')
+  // The retry reuses the first worktree, so only the first dispatch can remove it.
+  has(rule, '`--worktree new-child --name <name>` -> `--worktree path:<path>`', '`pernix worker rm-worktree` names the first dispatch', 'Left by the first worker')
   assert.doesNotMatch(check.split('then:')[0], /task-create/)
   // On a detached HEAD rm-worktree sees no branch and leaves it behind.
   has(exception, '`orca orchestration task-create --spec "<brief>" --json`', '`orca orchestration worker-start --task <t> <agent flags> --worktree new-child --name <name> --json`', '`git reset --keep <head sha>`', 'never detach', '`pernix worker rm-worktree <dispatch>`')
@@ -565,9 +566,12 @@ test('one author per doc, open until its approval', () => {
     'orca orchestration worker-start --task <t> --worktree current <agent flags> --keep-open --json', 'orca orchestration worker-start --task <t> --terminal <handle> --json',
     'never a second doc in its terminal', "Keep an author's terminal open until its doc is approved, then `pernix worker dispose <dispatch>`", 'when an approved doc must change -> a new author')
   has(section(C, 'Hard rules'), 'Except a doc author, open until its doc is approved', 'A doc author takes a slot only while its dispatch runs, none while it waits for approval.')
-  has(section(C, 'Mail wake', '###'), '`pernix worker sweep --run <run>` (`kept open`: an author that waits for approval, leave it')
+  has(section(C, 'Mail wake', '###'), '`pernix worker sweep --run <run>` (`kept open`: leave it only for a doc author whose doc is not approved yet; any other: finish its `worker_done` steps, then run the dispose the line names;')
   has(section(C, 'Watch lines'), '- `doc`: approved -> dispose its author,', '- `status`: to Abandoned -> dispose every author')
-  has(section(R, 'Compaction'), 'Each `kept open` line', 'its revisions go to that handle')
+  has(section(R, 'Compaction'), 'Each `kept open` line', 'its revisions go to that handle', '- Any other worker -> finish its `worker_done` steps')
+  has(phases, 'Author failed or gone -> dispose, never `--retry-of`.')
+  has(section(C, 'Implementation'), '- Doc author -> a new author (`## Spec phases`).')
+  has(section(R, 'Restart'), 'A doc author is never retried')
 })
 
 test('tasks validated before submit', () => {

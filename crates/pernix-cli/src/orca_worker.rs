@@ -35,7 +35,8 @@ pub struct Show {
     /// First `kind: worktree` effect's action (`created_*`, `reused`).
     pub action: Option<Box<str>>,
     pub run: Option<Box<str>>,
-    /// Started with `--keep-open` (`retainedReason: user_requested`; only `--full` has it).
+    /// Orca keeps it open (`retainedReason: user_requested`; only `--full` has it): started with
+    /// `--keep-open` or in a new worktree.
     pub kept: bool,
     /// The dispatch that owns the terminal: a revision takes it over from the one before.
     pub owner: Option<Box<str>>,

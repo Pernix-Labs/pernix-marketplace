@@ -550,6 +550,31 @@ fn dispose_of_a_revised_terminal_releases_its_owner() {
     }
 }
 
+/// No `worker-show` names an owner (an older Orca): each dispatch is reported from its own receipt.
+#[test]
+fn sweep_without_owner_reports_each_receipt() {
+    let w = world("no-owner");
+    stock(&w);
+    let (show1, both) = revised(&w);
+    let none = w.put(
+        "no-archive.json",
+        r#"{"ok":true,"result":{"state":"released"}}"#,
+    );
+    let mut r = author_rules(&w, &show1, &both);
+    r.extend([rule(&show(D2), &show1), rule(&release(D1), &none)]);
+    w.rules(&r);
+    let (code, out, err) = w.pernix(&["worker", "sweep", "--run", "run_0001"], &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    for line in [
+        format!("  {D1}  archive: none — no transcript kept\n"),
+        format!(
+            "  {D2}  archive: transcript:archived  read: orca orchestration worker-read --dispatch {D2}\n"
+        ),
+    ] {
+        assert!(out.contains(&line), "{out}");
+    }
+}
+
 /// Sets exit 1 on the `worker-list` rule of `page` (1: first page, 2: the `--cursor` page).
 fn fail_list(w: &W, page: u8) {
     let cfg = w.odir().join("fake-orca.cfg");

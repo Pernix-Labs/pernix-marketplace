@@ -23,7 +23,7 @@ fn spec_start_prompt_is_coordinator() {
          Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
          Prefix every pernix call with: PERNIX_AGENT=claude PERNIX_MODEL=opus-5.5\n\
          Role: coordinate. Start one author agent per doc, each in its own terminal, and workers through Orca orchestration, review their work, attach and submit the docs they write (pernix doc upload, pernix doc submit). Never write Requirements, Design, Test cases or Tasks yourself.\n\
-         Author brief:     pernix spec render --phase requirements|design|test-cases|dag|closeout --spec-dir <dir> [--goal <text>]\n\
+         Phase brief:      pernix spec render --phase requirements|design|test-cases|dag|closeout --spec-dir <dir> [--goal <text>]\n\
          Plan check:       pernix spec validate <tasks.md>\n\
          Tasks approved:   pernix spec materialize {id}\n\
          Author reported:  keep its terminal open until its doc is approved, then pernix worker dispose <dispatch>\n\

@@ -241,27 +241,29 @@ impl Ctx<'_> {
         }
     }
 
-    /// Releases every dispatch of one terminal, before its close; returns the owner. The dispatches
-    /// share one session: only the owner's release archives it, and only the owner can be read.
-    fn release_all(&mut self, ids: &[Box<str>]) -> Box<str> {
-        let owner = match ids {
-            [one] => one,
-            _ => ids
-                .iter()
-                .find(|d| {
-                    orca::worker_show(&self.exe, d).is_some_and(|s| s.owner == Some((*d).clone()))
-                })
-                .unwrap_or(&ids[0]),
-        };
-        self.release(owner);
-        for d in ids.iter().filter(|d| *d != owner) {
+    /// Releases every dispatch of one terminal, before its close; returns the owner, if a
+    /// `worker-show` names one. The dispatches then share one session: only the owner's release
+    /// archives it, and only the owner can be read.
+    fn release_all(&mut self, ids: &[Box<str>]) -> Option<Box<str>> {
+        let owner = ids
+            .iter()
+            .find(|d| {
+                ids.len() > 1
+                    && orca::worker_show(&self.exe, d).is_some_and(|s| s.owner.as_ref() == Some(*d))
+            })
+            .cloned();
+        if let Some(o) = &owner {
+            self.release(o);
+        }
+        for d in ids.iter().filter(|d| Some(*d) != owner.as_ref()) {
             self.release(d);
         }
-        owner.clone()
+        owner
     }
 
-    /// `owner`: the dispatch that holds the archive of `d`'s session.
-    fn report_archive(&mut self, d: &str, owner: &str) {
+    /// `owner`: the dispatch that holds the archive of `d`'s session; `None`: `d` itself.
+    fn report_archive(&mut self, d: &str, owner: Option<&str>) {
+        let owner = owner.unwrap_or(d);
         let a = self.releases.get(owner).map_or("none", |r| &*r.archive);
         let line = if a == "none" || a.starts_with("none:") {
             format!("  {d}  archive: none — no transcript kept")
@@ -372,7 +374,7 @@ impl Ctx<'_> {
             ran.extend(rows.into_iter().map(|r| r.dispatch).filter(|r| **r != *d));
         }
         let (owner, state) = if self.dry {
-            (d.into(), "dry-run")
+            (None, "dry-run")
         } else {
             let owner = self.release_all(&ran);
             (
@@ -393,7 +395,7 @@ impl Ctx<'_> {
         };
         for r in &ran {
             if done && !self.dry {
-                self.report_archive(r, &owner);
+                self.report_archive(r, owner.as_deref());
             }
             if done || self.dry {
                 self.report_worktree(r);
@@ -403,7 +405,8 @@ impl Ctx<'_> {
     }
 
     /// By live terminal, not by worker row: a run accumulates many long-dead rows.
-    /// A terminal started with `--keep-open` (a doc author, a coordinator) stays open, unreleased.
+    /// A terminal Orca marks as kept open stays open, unreleased: started with `--keep-open` (a doc
+    /// author) or in a new worktree (a coordinator, a task worker, a reviewer).
     fn sweep(&mut self, run: Option<&str>, worktrees: bool) -> Result<(), Code> {
         self.refresh_live();
         self.list(run)?;
@@ -442,7 +445,7 @@ impl Ctx<'_> {
                 continue;
             }
             let owner = if self.dry {
-                ids[0].clone()
+                None
             } else {
                 self.release_all(&ids)
             };
@@ -450,7 +453,7 @@ impl Ctx<'_> {
             if closed || self.dry {
                 for d in &ids {
                     if !self.dry {
-                        self.report_archive(d, &owner);
+                        self.report_archive(d, owner.as_deref());
                     }
                     self.report_worktree(d);
                 }

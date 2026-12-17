@@ -487,8 +487,9 @@ pub enum Worker {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Close every live terminal of a settled dispatch in scope, without waiting. One started with
-    /// `worker-start --keep-open` stays open: its line names the dispose that closes it.
+    /// Close every live terminal of a settled dispatch in scope, without waiting. One that Orca
+    /// marks as kept open (`worker-start --keep-open`, or a worker started in a new worktree) stays
+    /// open: its line names the dispose that closes it.
     #[command(after_help = crate::exit::WORKER_HELP)]
     Sweep {
         /// Run scope (default: the caller's bound run, else all).
