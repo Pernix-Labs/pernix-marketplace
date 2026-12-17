@@ -358,7 +358,9 @@ pub(crate) fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
 /// failures (CAS mismatch, D/F conflict) stay a plain `Git` error.
 pub(crate) fn is_busy(stderr: &str) -> bool {
     let cas = stderr.contains("but expected") || stderr.contains("reference already exists");
-    lock_path(stderr).is_some() && !cas
+    // `git config` names its lock without the path; a `git config` that was killed leaves it.
+    let config = stderr.contains("could not lock config file") && stderr.contains("File exists");
+    config || lock_path(stderr).is_some() && !cas
 }
 
 /// The path in `Unable to create '<path>.lock'`.
@@ -552,6 +554,9 @@ mod tests {
             "error: cannot lock ref 'refs/heads/a/b': 'refs/heads/a' exists; cannot create 'refs/heads/a/b'"
         ));
         assert!(!is_busy("fatal: not a git repository"));
+        let config = "error: could not lock config file .git/config: ";
+        assert!(is_busy(&format!("{config}File exists")));
+        assert!(!is_busy(&format!("{config}Permission denied")));
     }
 
     #[test]

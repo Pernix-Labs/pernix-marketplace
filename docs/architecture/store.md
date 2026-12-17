@@ -15,7 +15,8 @@ Each data clone has a machine name that marks which clone wrote an item, so the 
 
 - **Passes by itself** (`StoreError::passes`): git timed out, git is busy, another process holds the store lock. The daemon opens the repo again after 5 s, then doubles the pause up to 5 min. The state stays `unreadable` and its reason says that Pernix tries again by itself.
 - **Lasting:** any other error. No new try by itself. The reason names the step that fixes it, then `pernix repo sync <repo>`.
-- **At once:** `pernix repo sync <repo>` and "Try again" on the System page start a try now, for both kinds.
+- **At once:** `pernix repo sync <repo>` and "Try again" on the System page start a try now, for both kinds. Asked during a running try, one more follows if that one fails.
+- **A cut setup:** the data folder is built under a temporary name and gets its own name last (`register` and `revive` in `crates/pernix-store/src/worktree.rs`). So a killed git leaves no half folder, and the next open goes on. A data folder that exists was complete once: if its `pernix.toml` is missing, that is lasting and a try changes nothing in it.
 - **Off the core lock:** a try runs on its own `pernix-open` thread, first fetch included, one per repo at a time (`Core::open_jobs`, `OpenJob::run`). Only the fold (`Core::fold_open`) takes the lock. A result for a repo that was removed or replaced meanwhile is dropped.
 - **Writes:** `Repo::check` runs the refusals first and writes nothing. What only a fetch or the data folder shows, such as a foreign branch on origin, is found after that.
 - **Login:** a try binds as the failed open would have: the stored login, else the one of `repo login`, else the owner match with the push held.

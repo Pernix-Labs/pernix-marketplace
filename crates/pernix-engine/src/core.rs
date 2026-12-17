@@ -171,6 +171,8 @@ pub struct Retry {
     tries: u32,
     /// `OpenJob::id` of the try that runs now.
     running: Option<u64>,
+    /// Asked for while one runs: if that one fails, the next is due at once.
+    again: bool,
     /// Login and machine of the `repo login` that left the slot closed.
     bind: Option<(Box<str>, Option<MachineName>)>,
 }
@@ -2874,6 +2876,8 @@ impl Core {
         let s = &mut self.repos[usize::from(ix)];
         if s.can_retry() {
             s.retry.at = Some(now);
+        } else {
+            s.retry.again = s.retry.running.is_some();
         }
         self.fetch_job(ix)
     }
@@ -2891,6 +2895,7 @@ impl Core {
             self.opens += 1;
             s.retry.at = None;
             s.retry.running = Some(self.opens);
+            s.retry.again = false;
             jobs.push(OpenJob {
                 key: (s.orca_id.clone(), s.path.clone()),
                 id: self.opens,
@@ -2927,7 +2932,11 @@ impl Core {
         if s.retry.at.is_some() {
             return; // opened with the own logins of before `set_logins`
         }
+        let again = s.retry.again;
         self.settle(i, r, now);
+        if again && self.repos[i].can_retry() {
+            self.repos[i].retry.at = Some(now);
+        }
         if self.repos[i].repo.is_some() {
             self.log.resync(); // open boards read again: these items have no new events
         }

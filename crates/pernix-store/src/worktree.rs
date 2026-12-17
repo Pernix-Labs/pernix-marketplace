@@ -167,7 +167,10 @@ pub(crate) fn prepare(git: &Git, paths: &Paths, login: Option<&str>) -> Result<P
 
     // Refusals first, so a refused bootstrap writes nothing.
     let list = worktrees(git, main)?;
-    let live = list.iter().position(|w| w.pernix && !w.prunable);
+    let tmp = new_wt(paths);
+    let live = list
+        .iter()
+        .position(|w| w.pernix && !w.prunable && w.path != tmp);
     if let Some(i) = live.filter(|&i| list[i].path != paths.data) {
         return Err(StoreError::BranchCheckedOutElsewhere {
             path: list[i].path.clone(),
@@ -241,7 +244,10 @@ pub(crate) fn complete(
     }
 
     let mut reports = Vec::new();
-    let stale = list.iter().find(|w| w.pernix && w.prunable);
+    let tmp = new_wt(paths);
+    let stale = list
+        .iter()
+        .find(|w| w.pernix && (w.prunable || w.path == tmp));
     let admin = if exists {
         admin_of(&paths.common, &paths.data)
     } else {
@@ -261,14 +267,16 @@ pub(crate) fn complete(
         let restored = if let Some(admin) = &admin {
             revive(git, paths, admin, crash)?
         } else {
-            let mut args: Vec<&OsStr> =
-                vec!["worktree".as_ref(), "add".as_ref(), "--quiet".as_ref()];
-            if stale.is_some() {
-                args.push("--force".as_ref()); // missing-but-registered needs it (measured)
+            // Registered without an index: nothing in it to keep.
+            for wt in stale.map(|w| &w.path).into_iter().chain([&tmp]) {
+                if let Some(a) = admin_for(&paths.common, wt) {
+                    fs::remove_dir_all(&a).map_err(|e| io(&a, &e))?;
+                }
             }
-            args.extend([paths.data.as_os_str(), "pernix".as_ref()]);
-            git.run(GitOp::Bootstrap, &main, &args)?;
-            0
+            // A live registration of the missing folder is a locked one: git refuses it.
+            let at = if live.is_some() { &paths.data } else { &tmp };
+            let admin = register(git, paths, at)?;
+            revive(git, paths, &admin, crash)?
         };
         if admin.is_some() || how == How::Present {
             reports.push(StoreError::WorktreeRepaired {
@@ -526,8 +534,48 @@ fn new_dir(paths: &Paths) -> PathBuf {
     paths.main.join(format!("{TMP_PREFIX}data"))
 }
 
-/// Puts a deleted data folder back from the index that its admin dir still has, writes not
-/// committed yet included (D16); returns how many files differ from the branch. The folder gets
+/// The data folder while `register` and `revive` build it: same name inside, so the exclude line
+/// hides what a cut leaves.
+fn new_wt(paths: &Paths) -> PathBuf {
+    new_dir(paths).join(DATA_DIR)
+}
+
+/// Deletes `new_dir`. A checkout that outlived its daemon can still write there: that passes.
+fn clear_new(paths: &Paths) -> Result<(), StoreError> {
+    use std::io::ErrorKind as K;
+    let tmp = new_dir(paths);
+    match fs::remove_dir_all(&tmp) {
+        Err(e) if e.kind() == K::DirectoryNotEmpty || cfg!(windows) && e.kind() != K::NotFound => {
+            Err(StoreError::GitBusy {
+                op: GitOp::Bootstrap,
+            })
+        }
+        Err(e) if e.kind() != K::NotFound => Err(io(&tmp, &e)),
+        _ => Ok(()),
+    }
+}
+
+/// Registers a worktree for `pernix` at `at`, no file checked out, and gives it the index of the
+/// branch; returns its admin dir. The index comes last, so without one the next open registers
+/// again, and with one it goes on at `revive` (it_432d0be173).
+fn register(git: &Git, paths: &Paths, at: &Path) -> Result<PathBuf, StoreError> {
+    clear_new(paths)?;
+    let args: [&OsStr; 6] = [
+        "worktree".as_ref(),
+        "add".as_ref(),
+        "--quiet".as_ref(),
+        "--no-checkout".as_ref(),
+        at.as_os_str(),
+        "pernix".as_ref(),
+    ];
+    git.run(GitOp::Bootstrap, &paths.main, &args)?;
+    git.run(GitOp::Bootstrap, at, &["read-tree", BRANCH])?;
+    let link = at.join(".git");
+    admin_of(&paths.common, at).ok_or_else(|| io(&link, &std::io::ErrorKind::NotFound.into()))
+}
+
+/// Builds the data folder from the index of its admin dir: a new one, or a deleted one with its
+/// writes not committed yet (D16); returns how many files differ from the branch. The folder gets
 /// its name last, so a cut or an object that git cannot give back leaves it missing and the index
 /// as it was, and the next open starts again.
 fn revive(
@@ -536,13 +584,8 @@ fn revive(
     admin: &Path,
     crash: Option<CrashPoint>,
 ) -> Result<u32, StoreError> {
-    let tmp = new_dir(paths);
-    match fs::remove_dir_all(&tmp) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(&tmp, &e)),
-        _ => {}
-    }
-    // Same name inside, so the exclude line hides what a cut leaves.
-    let new = tmp.join(DATA_DIR);
+    clear_new(paths)?;
+    let new = new_wt(paths);
     fs::create_dir_all(&new).map_err(|e| io(&new, &e))?;
     let flag = |name: &str, p: &Path| {
         let mut f = OsString::from(name);
@@ -588,7 +631,7 @@ fn revive(
     }
     fs::rename(&new, &paths.data).map_err(|e| io(&paths.data, &e))?;
     crash::hit(crash, CrashPoint::AfterFolderRename);
-    let _ = fs::remove_dir(&tmp); // empty; the next open tries again
+    let _ = fs::remove_dir(new_dir(paths)); // empty; the next open tries again
     repair(git, paths)?;
     let args = ["diff-index", "--cached", "--name-only", "-z", BRANCH];
     let out = git.run(GitOp::Bootstrap, &paths.data, &args)?;

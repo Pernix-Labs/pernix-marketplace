@@ -293,6 +293,67 @@ fn own_logins_gate_writes_to_other_login_dirs() {
     assert!(!alice.data_dir().join("alice").exists());
 }
 
+/// it_432d0be173: git is killed at each command of a first open in turn. The next open finishes
+/// the setup, so no cut of our own is read as damage.
+#[cfg(unix)]
+#[test]
+fn open_cut_at_any_git_command_is_finished_by_the_next() {
+    use std::os::unix::fs::PermissionsExt as _;
+    // Dies after call `$CUT`. A checkout by `worktree add` is cut before its first file. No
+    // answer to `--exec-path`, so the store keeps to this wrapper.
+    const GIT: &str = r#"#!/bin/sh
+[ "$1" = --exec-path ] && exit 0
+echo "$*" >> "$CALLS"
+PATH=$REAL_PATH
+[ "$(wc -l < "$CALLS")" -eq "$CUT" ] || exec git "$@"
+case "$*" in *" worktree add "*) set -- "$@" --no-checkout ;; esac
+git "$@"
+kill -9 $$
+"#;
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    let a = s.clone(&bare, "a");
+    s.ok(&a, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    let it = item(1);
+    let (mut ra, _) = open(&s, &a, Some("alice")).unwrap();
+    ra.create(&it, Millis(2_000)).unwrap();
+    ra.commit(Millis(4_000)).unwrap();
+    s.ok(&a, &["push", "-q", "origin", "main", "pernix"]);
+    let bin = s.root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(bin.join("git"), GIT).unwrap();
+    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+
+    let mut bad = Vec::new();
+    for cut in 1.. {
+        let b = s.clone(&bare, &format!("b{cut}"));
+        let log = s.root.join(format!("calls{cut}"));
+        let mut o = opts(&s, &b, Some("alice"), &[]);
+        o.git.set.extend([
+            ("PATH".into(), bin.clone().into()),
+            ("REAL_PATH".into(), std::env::var_os("PATH").unwrap()),
+            ("CALLS".into(), log.clone().into()),
+            ("CUT".into(), cut.to_string().into()),
+        ]);
+        let first = Repo::open(&o, Millis(1_000)).map(drop);
+        let calls = fs::read_to_string(&log).unwrap();
+        let Some(at) = calls.lines().nth(cut - 1) else {
+            first.unwrap();
+            break;
+        };
+        match open(&s, &b, Some("alice")) {
+            Ok((mut rb, _)) => {
+                assert_eq!(rb.load(it.id).unwrap(), it, "{at}");
+                for dir in [&*b, rb.data_dir()] {
+                    assert_eq!(s.ok(dir, &["status", "--porcelain"]), "", "{at}");
+                }
+            }
+            Err(e) => bad.push(format!("{at}: {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
 #[test]
 fn second_open_in_process_is_locked_until_drop() {
     let s = Scratch::new();
