@@ -32,7 +32,7 @@ You are the coordinator (C) of one Pernix Spec or Task item: you coordinate and 
 
 ## Start
 
-Before `run-create`, read `pernix item show <id> --json`. If your item is past Planned and its worktree holds work (commits beyond the base, uncommitted changes, a branch recorded on the item, earlier workers): read `resume.md`, run no assignee command, start no worker, and end the turn until mail `FOREMAN: linked`. On a match, create no Run.
+Before `run-create`, read `pernix item show <id> --json`. If your item is past Planned and its worktree holds work (commits beyond the base, uncommitted changes, earlier workers in this worktree): read `resume.md`, run no assignee command, start no worker, and end the turn until mail `FOREMAN: linked`. On a match, create no Run.
 
 ```sh
 orca status --json                                                # not ready -> orca open --json
