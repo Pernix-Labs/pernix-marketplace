@@ -77,7 +77,9 @@ fn open_failing(s: &Scratch, path: &Path, glob: &str, now: i64) -> StoreError {
 /// The same, and the shell runs `first` in place of the first matching call.
 #[cfg(unix)]
 fn open_failing_after(s: &Scratch, path: &Path, glob: &str, first: &str, now: i64) -> StoreError {
+    use std::io::ErrorKind;
     use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
     let dir = s.root.join("failing-git");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir(&dir).unwrap();
@@ -97,13 +99,19 @@ exec "$git" "$@"
     let bin = dir.join("git");
     fs::write(&bin, script).unwrap();
     fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+    // On Linux a fork of a parallel test may still hold the script's write fd until its exec, so
+    // exec fails with ETXTBSY. One clean exec proves no writer is left.
+    while let Err(e) = Command::new(&bin).arg("--exec-path").output() {
+        assert_eq!(e.kind(), ErrorKind::ExecutableFileBusy, "failing git: {e}");
+        std::thread::yield_now();
+    }
     let (clear, mut set) = s.env();
     let path_var = set.iter_mut().find(|(k, _)| k == "PATH").unwrap();
     let mut dirs = vec![dir.clone()];
     dirs.extend(std::env::split_paths(&path_var.1));
     path_var.1 = std::env::join_paths(dirs).unwrap();
     let e = open_env((clear, set), path, now).expect_err(glob);
-    assert!(dir.join("dead").exists(), "{glob}: never called");
+    assert!(dir.join("dead").exists(), "{glob}: never called: {e}");
     e
 }
 
