@@ -15,7 +15,7 @@ pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
     let title = &item.title;
     // R3.9: QA declared yes needs approved test cases before T7.
     let cases = if item.needs_qa == Some(true) {
-        "Case author:      start one in parallel with the worker; it writes test-cases.md\n"
+        "Case author:      start one in parallel with the worker; it writes test-cases.md; keep its terminal open until that doc is approved\n"
     } else {
         ""
     };
@@ -32,10 +32,11 @@ pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
              Skill:     {skill}\n\
              Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
              Prefix every pernix call with: PERNIX_AGENT={agent} PERNIX_MODEL={model}\n\
-             Role: coordinate. Start architects and workers through Orca orchestration, review their work, attach and submit the docs they write (pernix doc upload, pernix doc submit). Never write Requirements, Design or Tasks yourself.\n\
-             Architect brief:  pernix spec render --phase requirements|design|dag|closeout --spec-dir <dir> [--goal <text>]\n\
+             Role: coordinate. Start one author agent per doc, each in its own terminal, and workers through Orca orchestration, review their work, attach and submit the docs they write (pernix doc upload, pernix doc submit). Never write Requirements, Design, Test cases or Tasks yourself.\n\
+             Phase brief:      pernix spec render --phase requirements|design|test-cases|dag|closeout --spec-dir <dir> [--goal <text>]\n\
              Plan check:       pernix spec validate <tasks.md>\n\
              Tasks approved:   pernix spec materialize {id}\n\
+             Author reported:  keep its terminal open until its doc is approved, then pernix worker dispose <dispatch>\n\
              Worker reported:  pernix worker dispose <dispatch>, then pernix spec event {id} impl-done|verify-done ...\n\
              Progress:         pernix spec status {id}\n\
              Leaked terminals: pernix worker sweep\n\
@@ -47,7 +48,7 @@ pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
              Skill:     {skill}\n\
              Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
              Prefix every pernix call with: PERNIX_AGENT={agent} PERNIX_MODEL={model}\n\
-             Role: coordinate. Doc phases (requirements, design, tasks) are skipped: no architect, no pernix spec materialize. Start one worker through Orca orchestration to do the work on a branch, commit and push, then Code Review and QA agents. Never write code yourself.\n\
+             Role: coordinate. Doc phases (requirements, design, tasks) are skipped: no pernix spec materialize. Start one worker through Orca orchestration to do the work on a branch, commit and push, then Code Review and QA agents. Never write code yourself.\n\
              Worker reported:  pernix worker dispose <dispatch>, then pernix item branch, pernix item pushed, gh pr create, pernix item move {id} --to code-review\n\
              {cases}\
              Leaked terminals: pernix worker sweep\n\

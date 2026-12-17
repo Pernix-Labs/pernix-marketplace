@@ -17,7 +17,7 @@ Nothing is broken. Re-bind and read what you missed:
 ```sh
 orca orchestration run-current --json                               # the bound <run>; none or fails -> ## Restart
 orca orchestration run-use --id <run> --json                        # idempotent
-orca orchestration check --full --json                              # unread mail: handle each (dispose first)
+orca orchestration check --full --json                              # unread mail: handle each (dispose first, not a doc author)
 orca orchestration inbox --terminal run:<run> --limit 50 --full     # mail already read
 ```
 
@@ -28,8 +28,14 @@ pernix watch --drain                                                # missed wat
 pernix item show <id> --json                                        # docs, threads, own task and dispatch ids (assignment record)
 pernix spec status <id>                                             # exit 35: work remains
 orca orchestration worker-list --run <run> --json                   # live count vs the cap
-pernix worker sweep --run <run> --worktrees --dry-run               # task worktrees left
+pernix worker sweep --run <run> --worktrees --dry-run               # terminals kept open, task worktrees left
 ```
+
+Each `kept open` line of that dry run (`<dispatches>  <handle>  kept open`) is a finished worker that Orca keeps open: a doc author, or any worker started in a new child worktree.
+- A doc author whose doc is not approved yet -> leave it open, its revisions go to that handle. The doc path is in its `worker_done` (the inbox above).
+- Any other worker -> finish its `worker_done` steps, then run the dispose the line names.
+- A doc author whose doc is approved, or the item is Abandoned -> run the dispose the line names.
+- A doc not approved with no open author -> a new author once the doc needs work (`## Spec phases` in `SKILL.md`).
 
 A task worktree left whose `worker_done` you already handled: merged -> `pernix worker rm-worktree <dispatch>`; unmerged -> merge it first, or `pernix worker rm-worktree <dispatch> --abandoned` for a task you gave up on. Never re-dispatch a worker that is `dispatched`. Continue the loop.
 
@@ -51,13 +57,13 @@ orca orchestration send --type status --subject "run lookup: <n> runs match pern
 None matches -> a question to the foreman naming the item (`## Foreman` in `SKILL.md`).
 
 ```sh
-orca orchestration check --full --json                              # unread mail: handle each (dispose first)
+orca orchestration check --full --json                              # unread mail: handle each (dispose first, not a doc author)
 orca orchestration worker-list --run <run> --json
 orca terminal send --terminal <handle> --text "continue" --enter --json   # each dispatch still dispatched; never re-dispatch
 pernix watch --drain
 ```
 
-A `dispatched` worker whose handle is missing from `orca terminal list --json` -> worker failure: `pernix worker dispose <dispatch>`, then `orca orchestration worker-start --task <t> --retry-of <d>`. Then the worktree check from `## Compaction`.
+A `dispatched` worker whose handle is missing from `orca terminal list --json` -> worker failure: `pernix worker dispose <dispatch>`, then `orca orchestration worker-start --task <t> --retry-of <d>`. A doc author is never retried: after the dispose, a new author (`## Spec phases` in `SKILL.md`). Then the dry-run sweep from `## Compaction`: terminals kept open, worktrees.
 
 ## Reboot
 
@@ -86,11 +92,11 @@ Orca can run a worker without showing its terminal: the handle's row in `orca te
 1. Right after each `worker-start`, read the row of its handle. Normal tab -> go on.
 2. No tab, and the worker's brief has no `pernix` command -> go on.
 3. No tab, and the worker still must run `pernix` -> replace it now: `orca orchestration worker-stop --dispatch <dispatch> --json`, `pernix worker dispose <dispatch>`, then:
-   - Every worker except a reviewer or QA agent: the worker-failure rule of `## Implementation` in `SKILL.md`, `orca orchestration worker-start --task <t> --retry-of <dispatch> <placement> <agent flags> --json`, with the placement and agent flags of the first start, its `--keep-open` too. Never `task-create`: the task id, its brief and the tasks that depend on it stay. Two placements change:
+   - Doc author: a new author (`## Spec phases` in `SKILL.md`). Its goal also names the draft the first one left.
+   - Every worker except a doc author, reviewer or QA agent: the worker-failure rule of `## Implementation` in `SKILL.md`, `orca orchestration worker-start --task <t> --retry-of <dispatch> <placement> <agent flags> --json`, with the placement and agent flags of the first start. Never `task-create`: the task id, its brief and the tasks that depend on it stay. One placement changes:
      - `--worktree new-child --name <name>` -> `--worktree path:<path>`, the first worker's worktree as the dispose printed it, no `--name`. Its work stays there. Every later `pernix worker rm-worktree` names the first dispatch: the retry created no worktree.
-     - `--terminal <handle>` -> `--worktree current --keep-open` and the agent flags that terminal was first started with: the dispose closed it.
 
-     The new handle replaces `<a_handle>` or `<ca_handle>`. Once its row passes step 1 and the first worker left work, name it: `orca terminal send --terminal <handle> --text "Continue, do not start over. Left by the first worker: <branch, commits, files, doc paths>" --enter --json`.
+     Once its row passes step 1 and the first worker left work, name it: `orca terminal send --terminal <handle> --text "Continue, do not start over. Left by the first worker: <branch, commits, files, doc paths>" --enter --json`.
    - Reviewer or QA agent: `orca orchestration task-create --spec "<brief>" --json` with the same brief, then `orca orchestration worker-start --task <t> <agent flags> --worktree new-child --name <name> --json`. Its brief also says: first run `git reset --keep <head sha>` in your new worktree and stay on its branch, never detach. After its own dispose, from your worktree: `pernix worker rm-worktree <dispatch>`. It deletes that branch too, and only when the worktree is on it.
 4. A worker reports `tab-not-open` later -> read its row again. Normal tab -> reply that it runs the command again. No tab -> step 3; a reviewer's new brief names the report file the first one kept, as input to check, never to record unread.
 5. The second terminal has no tab either -> ask the foreman, naming both handles.

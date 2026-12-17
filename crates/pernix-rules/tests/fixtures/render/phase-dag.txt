@@ -2,9 +2,12 @@ ROLE: senior systems architect. Phase: dag. Spec dir: docs/specs/2026-01-01-exam
 Style: ultra-terse. Drop articles/filler. Code+identifiers exact.
 Blocked/need human input -> orca orchestration ask (blocking), never guess.
 Never run pernix doc commands: the coordinator uploads and submits.
+You are the author of this one doc. Work only from this brief, the approved earlier docs, the item, its rulings, the project rulings and the code.
 Rules: write ONLY in docs/specs/2026-01-01-example. Templates: docs/specs/_templates/. Frontmatter contract per template.
-Done = doc drafted + status: pending-review flip. Then worker_done per injected preamble, body = 1-line summary + open points.
+Done = doc drafted + status: pending-review flip. Then worker_done per injected preamble, body = doc path + 1-line summary + open points.
+Then stay idle, terminal open: objections and change requests for this doc arrive here as a new task until its approval.
 Never flip status: approved — coordinator's act, human's word.
+Read approved requirements.md + design.md first.
 Deliver: tasks.md per the DAG grammar (Deps/Files/Agent/Verify/Isolation).
 Every task self-contained: worker sees only its block + docs refs. Declare Files write-sets honestly;
 same file across tasks => order via Deps. Agent: default `any` — read the agent matrix

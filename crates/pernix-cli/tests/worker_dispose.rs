@@ -456,6 +456,125 @@ fn sweep_scoped() {
     assert!(!log.contains(&release(d5)), "{log}");
 }
 
+/// Rules of one `--keep-open` author on T1; `list` holds its dispatches, T3 is another worker's.
+fn author_rules(w: &W, show1: &str, list1: &str) -> Vec<String> {
+    let mut r = vec![
+        rule(&show(D1), show1),
+        rule(
+            &show(D2),
+            &w.put("kept-2.json", &fx("worker-show-kept-revision.json")),
+        ),
+        rule(&release(D1), "worker-release.json"),
+        rule(&release(D2), "worker-release.json"),
+        rule(&close(T1), "terminal-close.json"),
+        rule(&release("ctx_000000000003"), "worker-release.json"),
+        rule(&close(T3), "terminal-close.json"),
+        format!("seq {TL}\tterminal-list-live.json,terminal-list-closed.json\t0"),
+    ];
+    r.extend(list(None, list1));
+    r.extend(list(Some("run_0001"), list1));
+    r
+}
+
+/// D1 and its revision D2, both settled on T1. Live Orca: only D2 still has a `terminalResource`.
+fn revised(w: &W) -> (String, String) {
+    let both = fx("worker-list.json")
+        .replace("dispatched", "completed")
+        .replace(T2, T1);
+    // `worker-show-settled.json` has no `terminalResource`, as D1 after its revision.
+    (
+        "worker-show-settled.json".to_owned(),
+        w.put("list-author.json", &both),
+    )
+}
+
+/// A doc author started with `--keep-open` waits in T1 for the approval of its doc, before and
+/// after a revision: the sweep of every mail wake leaves it open and names the dispose that closes
+/// it. Any other mark is swept as before.
+#[test]
+fn sweep_keeps_keep_open_terminal() {
+    let w = world("keep");
+    stock(&w);
+    let kept = fx("worker-show-kept.json");
+    let external = kept.replace("user_requested", "external_terminal");
+    let (show1, both) = revised(&w);
+    let first = w.put("kept.json", &kept);
+    let external = w.put("external.json", &external);
+    let one = "worker-list.json".to_owned();
+    for (show1, list1, want) in [
+        (&first, &one, Some((D1.to_owned(), D1))),
+        (&show1, &both, Some((format!("{D1},{D2}"), D2))),
+        (&external, &one, None),
+    ] {
+        w.rules(&author_rules(&w, show1, list1));
+        let (code, out, err) = w.pernix(&["worker", "sweep", "--run", "run_0001"], &[]);
+        assert_eq!(code, 0, "{out}{err}");
+        let log = w.log();
+        assert!(log.contains(&close(T3)), "others still swept:\n{log}");
+        assert_eq!(log.contains(&close(T1)), want.is_none(), "{log}");
+        assert_eq!(log.contains(&release(D1)), want.is_none(), "{log}");
+        if let Some((ids, named)) = want {
+            let line =
+                format!("{ids}  {T1}  kept open — close it with: pernix worker dispose {named}\n");
+            assert!(out.contains(&line), "{out}");
+        }
+    }
+}
+
+/// A dispose named on the first dispatch of a revised terminal: the revision owns the session of
+/// both, so it is released before the close, and it is the one to read.
+#[test]
+fn dispose_of_a_revised_terminal_releases_its_owner() {
+    let w = world("revision");
+    stock(&w);
+    let (show1, both) = revised(&w);
+    let mut r = author_rules(&w, &show1, &both);
+    r.push(rule(&release(D1), "worker-release-transferred.json"));
+    w.put(
+        "worker-release-transferred.json",
+        &fx("worker-release-transferred.json"),
+    );
+    w.rules(&r);
+    let (code, out, err) = w.pernix(&["worker", "dispose", D1], &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    let log = w.log();
+    assert!(
+        pos(&log, &release(D2)) < pos(&log, &close(T1)),
+        "owner archived before the close:\n{log}"
+    );
+    for d in [D1, D2] {
+        assert!(
+            out.contains(&format!("  {d}  archive: transcript:archived  read: orca orchestration worker-read --dispatch {D2}\n")),
+            "{out}"
+        );
+    }
+}
+
+/// No `worker-show` names an owner (an older Orca): each dispatch is reported from its own receipt.
+#[test]
+fn sweep_without_owner_reports_each_receipt() {
+    let w = world("no-owner");
+    stock(&w);
+    let (show1, both) = revised(&w);
+    let none = w.put(
+        "no-archive.json",
+        r#"{"ok":true,"result":{"state":"released"}}"#,
+    );
+    let mut r = author_rules(&w, &show1, &both);
+    r.extend([rule(&show(D2), &show1), rule(&release(D1), &none)]);
+    w.rules(&r);
+    let (code, out, err) = w.pernix(&["worker", "sweep", "--run", "run_0001"], &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    for line in [
+        format!("  {D1}  archive: none — no transcript kept\n"),
+        format!(
+            "  {D2}  archive: transcript:archived  read: orca orchestration worker-read --dispatch {D2}\n"
+        ),
+    ] {
+        assert!(out.contains(&line), "{out}");
+    }
+}
+
 /// Sets exit 1 on the `worker-list` rule of `page` (1: first page, 2: the `--cursor` page).
 fn fail_list(w: &W, page: u8) {
     let cfg = w.odir().join("fake-orca.cfg");

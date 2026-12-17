@@ -396,7 +396,7 @@ pub enum Spec {
     },
     /// Record a worker report on a coord. POST /api/items/{id}/dag, POST /api/items/{id}/commands
     Event(SpecEvent),
-    /// Print a coord's worker spec (GET /api/items/{id}/dag/spec), or an architect phase spec (local).
+    /// Print a coord's worker spec (GET /api/items/{id}/dag/spec), or a doc author or closeout brief (local).
     #[command(after_help = crate::exit::SPEC_HELP)]
     Render(SpecRender),
     /// One row per coord; exit 0 once every coord is approved. GET /api/items/{id}
@@ -462,14 +462,14 @@ pub struct SpecRender {
     pub sha: Option<GitSha>,
     #[arg(long, requires = "verify")]
     pub note: Option<String>,
-    /// Architect phase: requirements, design, test-cases, dag or closeout (local, no daemon).
+    /// Phase brief: requirements, design, test-cases, dag or closeout (local, no daemon).
     #[arg(long, requires = "spec_dir", value_parser = ["requirements", "design", "test-cases", "dag", "closeout"])]
     pub phase: Option<String>,
     #[arg(long, requires = "phase")]
     pub spec_dir: Option<String>,
     #[arg(long, requires = "phase")]
     pub goal: Option<String>,
-    /// Doc templates dir the architect brief names (default docs/specs/_templates/).
+    /// Doc templates dir the author brief names (default docs/specs/_templates/).
     #[arg(long, requires = "phase")]
     pub templates: Option<String>,
 }
@@ -487,7 +487,9 @@ pub enum Worker {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Close every live terminal of a settled dispatch in scope, without waiting.
+    /// Close every live terminal of a settled dispatch in scope, without waiting. One that Orca
+    /// marks as kept open (`worker-start --keep-open`, or a worker started in a new worktree) stays
+    /// open: its line names the dispose that closes it.
     #[command(after_help = crate::exit::WORKER_HELP)]
     Sweep {
         /// Run scope (default: the caller's bound run, else all).
