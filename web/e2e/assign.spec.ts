@@ -10,7 +10,7 @@ import {
   systemHealthy,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
-import { picker } from "./picker";
+import { agentPicker } from "./picker";
 import { collectErrors, expect, test as shared } from "./test";
 
 const test = shared.extend<{ allowed: RegExp[] }>({
@@ -445,7 +445,7 @@ test("SSE updates banner, buttons and cards without reload", async ({ fake, page
 });
 
 async function pick(page: Page, label: string, option: string) {
-  await picker(card(page, "Start"), label).click();
+  await agentPicker(card(page, "Start"), label).click();
   await page
     .getByRole("menuitemradio")
     .filter({ hasText: new RegExp(`^${option}`) })

@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { CreateItem, MatrixSource } from "../src/api";
 import { agentMatrix, itemFor, MATRIX_REASON } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { agentPicker } from "./picker";
 import { collectErrors, expect, test as shared } from "./test";
 
 const test = shared.extend<{ allowed: RegExp[] }>({
@@ -31,7 +32,7 @@ async function open(page: Page, fake: Fake, path = "/items/new") {
 }
 
 async function pick(page: Page, label: string, option: string) {
-  await field(page, label).click();
+  await agentPicker(page, label).click();
   const names = await options(page).allTextContents();
   await options(page)
     .filter({ hasText: new RegExp(`^${option.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) })
@@ -103,7 +104,7 @@ test("recommended marker: in the option's name only, never preselected", async (
   await open(page, fake);
   await pick(page, "Agent", "Claude");
   await expect(field(page, "Model")).toHaveText("");
-  await field(page, "Model").click();
+  await agentPicker(page, "Model").click();
   await expect(options(page).first()).toHaveAccessibleName(
     /^Opus\s*Recommended for orchestration$/,
   );
@@ -153,7 +154,7 @@ test("saved values Orca no longer lists stay current with CL4", async ({ fake, p
   await expect(field(page, "Agent")).toHaveText("Claude");
   await expect(field(page, "Model")).toHaveText("haiku");
   await expect(field(page, "Effort")).toHaveText("max");
-  await field(page, "Model").click();
+  await agentPicker(page, "Model").click();
   await expect(options(page).first()).toHaveAccessibleName(
     /^haiku\s*Orca no longer lists this\. Pick another before starting\.$/,
   );
