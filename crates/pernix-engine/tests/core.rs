@@ -1792,17 +1792,14 @@ fn closed_repo_step_then_sync_reopens_it() {
             put_back,
         ),
         (
-            "data index broken",
+            "data index broken, data folder gone",
             true,
-            |env, main, _| std::fs::write(data_index(env, main), "junk").unwrap(),
-            GIT,
-            // A repair that loses nothing. The delete alone leaves every item staged as deleted.
             |env, main, _| {
-                let dir = main.join(".pernix");
-                std::fs::remove_file(data_index(env, main)).unwrap();
-                env.s.ok(&dir, &["reset"]);
-                env.s.ok(&dir, &["add", "-A"]);
+                std::fs::write(data_index(env, main), "junk").unwrap();
+                std::fs::rename(main.join(".pernix"), main.join("../away")).unwrap();
             },
+            "keep that index file, uncommitted changes may exist only in git objects that it names. Put the data folder back from the trash or a copy, and Pernix repairs the index",
+            |_, main, _| std::fs::rename(main.join("../away"), main.join(".pernix")).unwrap(),
         ),
         (
             "merge-intent unreadable, branch moved",
