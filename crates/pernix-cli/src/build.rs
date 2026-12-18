@@ -8,6 +8,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use pernix_model::role_agent::{OnceAgent, RoleAgent};
 use pernix_model::text::{
     TextError, check_body, check_branch, check_file_name, check_quote, check_reason, check_title,
     check_worktree_path, parse_idem_key,
@@ -655,11 +656,21 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 // worktree, agent and model; same key as the first record, so it replays.
                 let key = crate::start::record_key(&dispatch)
                     .ok_or_else(|| usage("invalid value for '--dispatch'"))?;
+                // The one-start choice of the start, so its history line is written here too.
+                let quote = opt("--quote", check_quote, s.quote.as_ref())?;
+                let once = s.use_agent.map(|agent| OnceAgent {
+                    entry: RoleAgent {
+                        agent,
+                        model: s.use_model,
+                        effort: s.use_effort,
+                    },
+                    quote,
+                });
                 let req = StartFlowRequest {
                     key,
                     capacity_override: cap,
                     restart_cause: cause,
-                    once: None,
+                    once,
                     phase: StartPhase::Record {
                         lease: None,
                         receipt: StartReceipt {

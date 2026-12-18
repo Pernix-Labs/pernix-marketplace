@@ -4,8 +4,9 @@
 use pernix_model::{
     Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci,
     CommandKind, CreateItem, DocKind, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType,
-    MoveArgs, Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase, ReviewRound,
-    Role, RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status, Verdict,
+    MoveArgs, OnceAgent, Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase,
+    ReviewRound, Role, RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status,
+    Verdict,
     text::{check_body, check_quote, check_reason, check_title, check_worktree_path},
 };
 
@@ -388,7 +389,16 @@ pub fn check_start<B: Board>(
         StartAssignee::Human => (AssigneeKind::Human, None),
         StartAssignee::Agent(s) => (AssigneeKind::Agent, Some(s)),
     };
-    start_checks(item, kind, receipt, a.capacity_override.as_deref(), by, ctx)
+    let once = receipt.and_then(|s| s.once.as_deref());
+    start_checks(
+        item,
+        kind,
+        receipt,
+        once,
+        a.capacity_override.as_deref(),
+        by,
+        ctx,
+    )
 }
 
 /// `Start` checks; `receipt` None skips the receipt checks (start dry run, C2).
@@ -396,6 +406,7 @@ pub(crate) fn start_checks<B: Board>(
     item: &Item,
     kind: AssigneeKind,
     receipt: Option<&AssignmentStart>,
+    once: Option<&OnceAgent>,
     capacity_override: Option<&str>,
     by: &By<'_>,
     ctx: &Ctx<'_, B>,
@@ -439,7 +450,8 @@ pub(crate) fn start_checks<B: Board>(
         capacity_override: capacity_override.is_some(),
         ..MoveInput::default()
     };
-    evaluate(row, item, to, by.roles, &input, ctx.board, ctx.cap)
+    let chosen = role_agent::for_start(item, once);
+    evaluate(row, &chosen, to, by.roles, &input, ctx.board, ctx.cap)
         .map_err(RuleError::Preconditions)?;
     let overridden = kind == AssigneeKind::Agent
         && capacity_override.is_some()

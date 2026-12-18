@@ -264,18 +264,20 @@ fn actors_per_command() {
         &[H, FM, AS],
         not_allowed(Action::EditDescription),
     );
+    // The foreman changes an entry the human set only with `item role-agent --quote`.
+    let human_word = |action| {
+        move |role| match role {
+            FM => RuleError::HumanWordRequired,
+            _ => RuleError::ActorNotAllowed { role, action },
+        }
+    };
     actor_rule(
         Status::Draft,
         agent_model,
-        &[H, FM],
-        not_allowed(Action::EditAgentModel),
+        &[H],
+        human_word(Action::EditAgentModel),
     );
-    actor_rule(
-        Status::Draft,
-        effort,
-        &[H, FM],
-        not_allowed(Action::EditEffort),
-    );
+    actor_rule(Status::Draft, effort, &[H], human_word(Action::EditEffort));
     actor_rule(
         Status::Draft,
         edit_type,

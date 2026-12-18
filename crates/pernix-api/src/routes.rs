@@ -1157,9 +1157,7 @@ async fn command(
     | CommandKind::RecordDispatch(a) = &mut kind
     {
         a.actor.foreman = false;
-        crate::role_agents::gate(a.once.is_some())?;
     }
-    crate::role_agents::gate(matches!(kind, CommandKind::SetRoleAgent { .. }))?;
     let go = |who: Who, kind: CommandKind| {
         with_core(&c.app, move |core, cache| {
             let mut out = Vec::new();

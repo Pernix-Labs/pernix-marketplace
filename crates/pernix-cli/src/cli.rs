@@ -855,7 +855,7 @@ pub struct Start {
     #[arg(long, requires = "restart")]
     pub cause: Option<String>,
     /// Agent for this start only; the item keeps its own. Recorded in history.
-    #[arg(long, value_parser = de::<AgentName>, conflicts_with_all = ["human", "dispatch", "task", "worktree", "handle", "agent", "model"])]
+    #[arg(long, value_parser = de::<AgentName>, conflicts_with_all = ["human", "worktree", "agent", "model"])]
     pub use_agent: Option<AgentName>,
     /// Model with --use-agent; absent: the agent's own default.
     #[arg(long, value_parser = de::<ModelName>, requires = "use_agent")]

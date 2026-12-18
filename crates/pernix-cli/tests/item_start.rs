@@ -446,11 +446,32 @@ fn started_not_recorded_exit() {
     std::fs::write(&path, t.to_string()).unwrap();
     // Past the 2 s `read_now` rate limit of the failed record (injected monotonic clock).
     d.clock.advance(3_000);
-    let args: Vec<&str> = retry.split(' ').skip(1).collect();
+    // A one-start choice of the start is recorded by the retry form too.
+    let mut args: Vec<&str> = retry.split(' ').skip(1).collect();
+    args.extend([
+        "--use-agent",
+        "claude",
+        "--use-model",
+        "opus-5.5",
+        "--quote",
+        "claude for this start",
+    ]);
     let (code, _, err) = run(&d, &fakes, &env, &args);
     assert_eq!(code, 0, "{err}");
     assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
     assert_eq!(orca_starts(&orca).len(), 1);
+    let v = show(&d, &fakes, &id);
+    let once: Vec<&Value> = v["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["op"]["role-agent"]["once"] == true)
+        .collect();
+    assert_eq!(once.len(), 1, "{v}");
+    assert_eq!(
+        once[0]["op"]["role-agent"]["quote"],
+        "claude for this start"
+    );
 }
 
 /// R5.4: two concurrent starts: one `worker-start`; the other refused at check, exit 10.
