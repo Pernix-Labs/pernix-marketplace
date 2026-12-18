@@ -1,17 +1,20 @@
 //! Field edits under the lock table (R2, R6, R17.4).
 //!
-//! Commands: EditTitle, EditDescription, EditAgentModel, EditEffort, EditType, SetSkips, SetAutoApprove, SetAutoMerge, RecordRuling, DeclareQa.
+//! Commands: EditTitle, EditDescription, EditAgentModel, EditEffort, EditType, SetSkips, SetAutoApprove, SetAutoMerge, RecordRuling, DeclareQa, SetRoleAgent.
 //! Locks are checked before actors and win (DD1). Old values move into the event (D3).
 
+use pernix_model::role_agent::{ROLE_AGENT_WRITES, human_set, item_entry};
 use pernix_model::{
-    Action, AgentModelChange, AgentName, CommandKind, DocGate, DocKind, DocSet, Effort, Field,
-    Item, ItemType, ModelName, Op, Role, RoleSet, RuleError, Skips, Stage, Status,
+    Action, AgentModelChange, AgentName, AgentRole, CommandKind, DocGate, DocKind, DocSet, Effort,
+    Field, Item, ItemType, ModelName, Op, Role, RoleAgentChange, RoleSet, RuleError, Skips, Stage,
+    Status,
     text::{check_body, check_quote, check_reason, check_title},
 };
 
 use crate::board::{Board, Ctx, Stamp};
 use crate::body_error;
 use crate::matrix;
+use crate::role_agent;
 use crate::roles::{By, primary};
 
 /// Checks carry everything commit needs; the command supplies the new values.
@@ -49,12 +52,22 @@ pub fn check<B: Board>(
             };
             planning_only(item, field)?;
             allow(by, H_FM, Action::EditAgentModel)?;
+            not_human_set(item, human)?;
             in_matrix(item, agent.as_ref(), model.as_ref(), item.effort, ctx)?;
         }
         C::EditEffort { effort } => {
             planning_only(item, Field::Effort)?;
             allow(by, H_FM, Action::EditEffort)?;
+            not_human_set(item, human)?;
             in_matrix(item, item.agent.as_ref(), item.model.as_ref(), *effort, ctx)?;
+        }
+        C::SetRoleAgent { role, entry, quote } => {
+            // The Coordinator's entry is the item's agent, model and effort (R2.3 lock).
+            if *role == AgentRole::Coordinator {
+                planning_only(item, Field::Agent)?;
+            }
+            role_agent::check_rights(item, *role, quote.as_deref(), by)?;
+            role_agent::check_agent(item, entry.as_ref(), ctx.board.matrix())?;
         }
         C::EditType { ty } => {
             planning_only(item, Field::Type)?;
@@ -267,6 +280,21 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             to: on,
         },
         C::RecordRuling { quote } => Op::Ruling { quote },
+        C::SetRoleAgent { role, entry, quote } => {
+            let from = item_entry(item, role);
+            if role == AgentRole::Coordinator {
+                item.agent = entry.map(|e| e.agent);
+                item.model = entry.and_then(|e| e.model);
+                item.effort = entry.and_then(|e| e.effort);
+            }
+            Op::RoleAgent(Box::new(RoleAgentChange {
+                role,
+                from,
+                to: entry,
+                quote,
+                once: false,
+            }))
+        }
         // `check` accepts only the kinds above.
         _ => return,
     };
@@ -297,6 +325,16 @@ fn allow(by: &By<'_>, roles: RoleSet, action: Action) -> Result<(), RuleError> {
             role: primary(by.roles),
             action,
         })
+    }
+}
+
+/// The foreman changes the Coordinator's entry the human set only through `SetRoleAgent` with
+/// the human's quote (it_59e90fcbf6), once those writes are on.
+fn not_human_set(item: &Item, human: bool) -> Result<(), RuleError> {
+    if ROLE_AGENT_WRITES && !human && human_set(item, AgentRole::Coordinator) {
+        Err(RuleError::HumanWordRequired)
+    } else {
+        Ok(())
     }
 }
 

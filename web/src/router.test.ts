@@ -133,7 +133,7 @@ describe("match", () => {
     expect(by("/projects/orca-1")).toMatchObject({ nav: "projects", header: "root" });
     expect(by("/project")).toMatchObject({ nav: "projects", header: "root" });
     expect(by("/system")).toMatchObject({ nav: "system", header: "root" });
-    expect(by("/settings")).toMatchObject({ nav: null, header: "root" });
+    expect(by("/settings")).toMatchObject({ nav: "settings", header: "root" });
     expect(by("/open")).toMatchObject({ nav: null, header: "none" });
     expect(by("/items/new")).toMatchObject({ nav: "origin", header: "form" });
     expect(by(`/items/${ID}/edit`)).toMatchObject({ nav: "origin", header: "form" });

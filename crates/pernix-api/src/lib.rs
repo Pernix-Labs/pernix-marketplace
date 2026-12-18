@@ -16,6 +16,7 @@ pub mod netif;
 pub mod peer;
 mod project;
 pub mod qr;
+mod role_agents;
 pub mod routes;
 pub mod sse;
 pub mod start;
@@ -107,6 +108,7 @@ pub struct Running {
     pub boot: u64,
     minter: routes::Minter,
     listen: Arc<added::Listen>,
+    loaded: tokio::sync::watch::Receiver<bool>,
     core: std::sync::Weak<Mutex<Core>>,
     orca: Arc<Shared>,
     stop: Option<oneshot::Sender<()>>,
@@ -124,8 +126,9 @@ struct CiLane {
     done: mpsc::UnboundedReceiver<GhDone>,
 }
 
-/// Start order of design "Daemon": data dir, tokens, Orca thread, repos, index, warm pass,
-/// listeners, `verify_seals`, scheduler. Returns once the listeners answer.
+/// Start order: data dir, tokens, Orca thread, listeners, then repos, index, warm pass,
+/// `verify_seals`, scheduler. Returns once the listeners answer: the repos may still be opening
+/// (a slow git must not delay `/healthz`, it_da5f77d088).
 pub fn start(opts: Opts) -> io::Result<Running> {
     let Opts {
         engine: cfg,
@@ -185,12 +188,12 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         listen_every.unwrap_or(added::EVERY),
         listen_limits.unwrap_or(listen::ADDED_LIMITS),
     ));
-    let roots = first_roots(&shared, &data);
-    let core = Core::open(cfg, &roots, boot);
+    let core = Core::new(cfg, boot);
     let _ = shared.scans.set(core.scans());
     let core = Arc::new(Mutex::new(core));
 
     let (wake_tx, sync_rx) = mpsc::unbounded_channel();
+    let (loaded_tx, loaded) = tokio::sync::watch::channel(false);
     let parts = Parts {
         core: Arc::clone(&core),
         shared: Arc::clone(&shared),
@@ -210,6 +213,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         web,
         host,
         listen: Arc::clone(&listen),
+        loaded: loaded_tx,
     };
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let (stop_tx, stop_rx) = oneshot::channel();
@@ -237,6 +241,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
             boot,
             minter,
             listen,
+            loaded,
             core: Arc::downgrade(&core),
             orca: shared,
             stop: Some(stop_tx),
@@ -271,6 +276,14 @@ impl Running {
         self.listen.kick();
         let t0 = Instant::now();
         while self.listen.passes() == n && t0.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Test hook: blocks until the repos are open, or the daemon ended before that.
+    #[doc(hidden)]
+    pub fn wait_loaded(&self) {
+        while !*self.loaded.borrow() && self.loaded.has_changed().is_ok() {
             std::thread::sleep(Duration::from_millis(2));
         }
     }
@@ -336,6 +349,7 @@ struct Parts {
     web: &'static web::Site,
     host: Option<Box<str>>,
     listen: Arc<added::Listen>,
+    loaded: tokio::sync::watch::Sender<bool>,
 }
 
 /// Owns the `Reader`: `park_timeout(next_due - now) -> step`, publishes only on change (R14.1).
@@ -650,6 +664,7 @@ async fn serve(
         procs: p.procs,
         inflight: AtomicUsize::new(0),
         stopping: AtomicBool::new(false),
+        loaded: p.loaded.subscribe(),
         watchers: AtomicUsize::new(0),
         wake: Arc::clone(&wake),
         sync: p.sync,
@@ -684,46 +699,76 @@ async fn serve(
     let cli_task = tokio::spawn(listen::serve_cli(cli, router, Arc::clone(&app)));
     let _ = ready.send(Ok((bound, cli_path)));
 
-    let core = Arc::clone(&p.core);
-    // After listeners answer (P3 NFR).
-    let seals = tokio::task::spawn_blocking(move || lock(&core).verify_seals());
-    let orca_task = tokio::spawn(watch::orca_changes(
-        Arc::clone(&p.core),
-        Arc::clone(&p.shared),
-    ));
-    let bell_task = tokio::spawn(bell::lane(
-        Arc::clone(&p.core),
-        Arc::clone(&p.clock),
-        bell::orca_ring(&p.orca),
-    ));
-
-    let sched = tokio::spawn(scheduler(
-        Arc::clone(&p.core),
-        Arc::clone(&p.clock),
-        p.shared,
-        repos_changed,
-        wake,
-        sync_rx,
-        ci,
-    ));
-
-    tokio::select! {
-        _ = stop_rx => {}
-        () = signal(signals) => {}
-        () = app.stop.notified() => {}
+    let stopped = async {
+        tokio::select! {
+            _ = stop_rx => {}
+            () = signal(signals) => {}
+            () = app.stop.notified() => {}
+        }
+    };
+    tokio::pin!(stopped);
+    let mut load = tokio::task::spawn_blocking({
+        let (core, shared, data) = (Arc::clone(&p.core), Arc::clone(&p.shared), data.clone());
+        move || {
+            let roots = first_roots(&shared, &data);
+            lock(&core).open_roots(&roots);
+        }
+    });
+    let loaded = tokio::select! {
+        r = &mut load => {
+            r.map_err(|_| io::Error::other("opening the repos panicked"))?;
+            true
+        }
+        () = &mut stopped => false,
+    };
+    let mut work = None;
+    if loaded {
+        let _ = p.loaded.send(true);
+        let core = Arc::clone(&p.core);
+        // After listeners answer (P3 NFR).
+        let seals = tokio::task::spawn_blocking(move || lock(&core).verify_seals());
+        let orca_task = tokio::spawn(watch::orca_changes(
+            Arc::clone(&p.core),
+            Arc::clone(&p.shared),
+        ));
+        let bell_task = tokio::spawn(bell::lane(
+            Arc::clone(&p.core),
+            Arc::clone(&p.clock),
+            bell::orca_ring(&p.orca),
+        ));
+        let sched = tokio::spawn(scheduler(
+            Arc::clone(&p.core),
+            Arc::clone(&p.clock),
+            p.shared,
+            repos_changed,
+            wake,
+            sync_rx,
+            ci,
+        ));
+        work = Some((seals, orca_task, bell_task, sched));
+        stopped.await;
     }
     // Stop accept: dropping the accept futures closes both listeners.
     ui_task.abort();
     cli_task.abort();
     app.listen.stop_all().await;
-    sched.abort();
-    orca_task.abort();
-    bell_task.abort();
+    if let Some((_, orca_task, bell_task, sched)) = &work {
+        sched.abort();
+        orca_task.abort();
+        bell_task.abort();
+    }
     app.stopping.store(true, Ordering::SeqCst);
+    // Requests that wait in `Gate` for the repos get their 503 within the drain.
+    drop(p.loaded);
     let t0 = Instant::now();
     while app.inflight.load(Ordering::SeqCst) > 0 && t0.elapsed() < DRAIN {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    // Stopped while the repos open: no write was accepted, so there is nothing to commit, and the
+    // open holds the core.
+    let Some((seals, ..)) = work else {
+        return Ok(());
+    };
     let _ = seals.await;
     let (core, clock) = (p.core, p.clock);
     tokio::task::spawn_blocking(move || lock(&core).commit_due(clock.now(), true))

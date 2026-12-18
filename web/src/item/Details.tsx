@@ -35,10 +35,25 @@ export { Kv };
 
 const approvals = part<typeof import("./approvals")>("Approvals", () => import("./approvals"));
 
+const LEVEL = {
+  start: "this start",
+  item: "item",
+  project: "project default",
+  global: "global default",
+  "built-in": "built-in default",
+} as const;
+
+/** The item's own agent; without one, the Coordinator's chosen agent and where it comes from. */
 export function agentText(v: ItemView): string {
-  const am = [v.agent, v.model].filter(Boolean).join(" · ");
-  if (!am) return "None";
-  return v.effort ? `${am} · effort ${v.effort}` : am;
+  const line = (agent: string | null, model: string | null, effort: string | null) => {
+    const am = [agent, model].filter(Boolean).join(" · ");
+    return am && effort ? `${am} · effort ${effort}` : am;
+  };
+  const own = line(v.agent, v.model, v.effort);
+  if (own) return own;
+  const c = v.roleAgents?.find((r) => r.role === "coordinator");
+  if (!c) return "None";
+  return `${line(c.entry.agent, c.entry.model, c.entry.effort)} (${LEVEL[c.level]})`;
 }
 
 export function createdText(v: ItemView): ComponentChildren {

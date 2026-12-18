@@ -136,6 +136,7 @@ pub async fn commands(
             reason: NOTE_WRITES_OFF,
         }));
     }
+    crate::role_agents::gate(matches!(cmd, ProjectCommand::SetRoleAgent { .. }))?;
     let r = with_core(&c.app, move |core, _| {
         let r = core.project_command(&q.project, &cmd, k, &who.actor, who.channel)?;
         Ok(to_json(&r))

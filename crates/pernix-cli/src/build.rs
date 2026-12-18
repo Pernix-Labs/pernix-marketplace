@@ -15,7 +15,7 @@ use pernix_model::text::{
 use pernix_model::wire::{
     AddListenAddr, CardsPerColumn, LoginRequest, LoginsRequest, MarkRead, PairRequest,
     PushPolicyRequest, RenderRequest, RepoRequest, SetAutoApproveDefault, SetAutoMergeDefault,
-    SetLimit, StartFlowRequest, StartPhase, StartReceipt,
+    SetLimit, SetRoleAgent, StartFlowRequest, StartPhase, StartReceipt,
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
@@ -283,6 +283,21 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
                 ),
             });
             p.shape = Shape::AutoMergeDefault;
+        }
+        Cmd::Settings(cli::Settings::RoleAgents) => {
+            p.steps
+                .push(Step::Read(Route::new(forms::ROLE_AGENTS, None)));
+            p.shape = Shape::RoleAgents;
+        }
+        Cmd::Settings(cli::Settings::RoleAgent(a)) => {
+            let body = SetRoleAgent {
+                role: a.role,
+                entry: a.entry(),
+                quote: opt("--quote", check_quote, a.quote.as_ref())?,
+            };
+            p.steps
+                .push(mutate(forms::ROLE_AGENTS_SET, None, &body, vec![]));
+            p.shape = Shape::RoleAgents;
         }
         Cmd::Settings(cli::Settings::CardsPerColumn { n }) => {
             p.steps.push(match n {
@@ -643,6 +658,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                     key,
                     capacity_override: cap,
                     restart_cause: cause,
+                    once: None,
                     phase: StartPhase::Record {
                         lease: None,
                         receipt: StartReceipt {
@@ -679,6 +695,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                         // A dispatched worker is never the foreman (R4.6).
                         foreman: false,
                     },
+                    once: None,
                 };
                 if let Some(cause) = cause {
                     let kind = CommandKind::Restart(RestartArgs { cause, start });
@@ -830,6 +847,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                     // A dispatched worker is never the foreman (R4.6).
                     foreman: false,
                 },
+                once: None,
             });
             p.steps.push(command(d.id, &kind, vec![]));
         }
@@ -858,6 +876,14 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
             let quote = check("--quote", check_quote, &r.quote)?.into();
             p.steps
                 .push(command(r.id, &CommandKind::RecordRuling { quote }, vec![]));
+        }
+        I::RoleAgent(r) => {
+            let kind = CommandKind::SetRoleAgent {
+                role: r.set.role,
+                entry: r.set.entry(),
+                quote: opt("--quote", check_quote, r.set.quote.as_ref())?,
+            };
+            p.steps.push(command(r.id, &kind, vec![]));
         }
     }
     Ok(())
@@ -1419,6 +1445,7 @@ mod tests {
             (["item", "pause"], _) => vec![ID, "--sha", SHA, "--note", "n"],
             (["item", "resume"], _) => vec![ID],
             (["item", "ruling"], _) => vec![ID, "--quote", "q"],
+            (["item", "role-agent"], _) => vec![ID, "qa", "--agent", "claude"],
             _ => return None,
         };
         Some(s.into_iter().map(str::to_owned).collect())

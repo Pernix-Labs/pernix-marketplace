@@ -239,6 +239,14 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
             },
         ) => title == why && text == t && machine == m && replaces == r,
         (C::RemoveContext { id }, O::Remove { context }) => id == context,
+        (
+            C::SetRoleAgent { role, entry, quote },
+            O::RoleAgent {
+                role: r,
+                entry: e,
+                quote: q,
+            },
+        ) => role == r && entry == e && quote == q,
         _ => false,
     }
 }
@@ -279,6 +287,37 @@ pub fn migrate_key(part: &ProjectMigratePart) -> IdemKey {
     let _ = write!(k, "mig-{:016x}", h.finish());
     // 20 chars of `[a-z0-9-]` always fit the idem key shape.
     parse_idem_key(&k).unwrap_or_else(|_| unreachable!())
+}
+
+/// A project role-agent event as the views show it.
+fn role_agent_set(e: &ProjectEvent) -> Option<pernix_model::RoleAgentSet> {
+    match &e.op {
+        ProjectOp::RoleAgent { role, entry, quote } => Some(pernix_model::RoleAgentSet {
+            role: *role,
+            entry: *entry,
+            at: e.at,
+            by: e.by,
+            quote: quote.clone(),
+        }),
+        _ => None,
+    }
+}
+
+/// The project's entry of `role` (it_59e90fcbf6).
+pub(crate) fn role_agent(
+    projects: &[SlotProject],
+    key: &ProjectKey,
+    role: pernix_model::AgentRole,
+) -> Option<pernix_model::RoleAgent> {
+    // The last event of `role` by `(at, id)`, as the fold orders them, without its allocations.
+    all(projects)
+        .filter(|e| &e.project == key)
+        .filter_map(|e| match &e.op {
+            ProjectOp::RoleAgent { role: r, entry, .. } if *r == role => Some((e.at, e.id, *entry)),
+            _ => None,
+        })
+        .max_by_key(|&(at, id, _)| (at, id))
+        .and_then(|(_, _, entry)| entry)
 }
 
 /// Every loaded event of every slot (unreadable slots hold none).
@@ -541,6 +580,12 @@ impl Core {
             return Ok(self.write_result(&members, id));
         }
         let op = rules::check(&fold, cmd, actor, channel, now).map_err(refused)?;
+        // The agent name only: model and effort go to the role launch as given (it_59e90fcbf6).
+        if let ProjectCommand::SetRoleAgent { entry: Some(e), .. } = cmd {
+            self.matrix
+                .check(Some(e.agent.as_str()), None, None, false)
+                .map_err(|_| CoreError::BadRequest("agent"))?;
+        }
         let ev = ProjectEvent {
             id: self.fresh_project_id()?,
             k,
@@ -677,6 +722,13 @@ impl Core {
                 .filter_map(ruling_view)
                 .collect(),
             context: fold.active_context().filter_map(context_view).collect(),
+            role_agents: Some(
+                fold.role_agents
+                    .iter()
+                    .flatten()
+                    .filter_map(|e| role_agent_set(e))
+                    .collect(),
+            ),
             repos: u32::try_from(self.members(key).len()).unwrap_or(u32::MAX),
             unreadable: self
                 .repos
@@ -746,6 +798,7 @@ impl Core {
                 previous: None,
                 ruling: None,
                 context: None,
+                role_agent: None,
             };
             let kind = match &e.op {
                 ProjectOp::Charter { base, .. } => {
@@ -770,6 +823,10 @@ impl Core {
                 ProjectOp::Remove { context: c } => {
                     v.context = context(*c);
                     ProjectEventKind::ContextRemoved
+                }
+                ProjectOp::RoleAgent { .. } => {
+                    v.role_agent = role_agent_set(e);
+                    ProjectEventKind::RoleAgentSet
                 }
             };
             if e.origin.is_none() {

@@ -446,6 +446,8 @@ pub struct Core {
 /// What the start check phase hands the route (C8): the item and its repo slot.
 pub struct StartReady {
     pub item: Item,
+    /// The Coordinator's entry for this start and its level.
+    pub entry: pernix_model::RoleAgentView,
     /// Lease token, hex.
     pub lease: Box<str>,
     /// Orca repo id of the item's slot.
@@ -710,13 +712,20 @@ fn net_command(repo: &Repo, op: &str) -> Box<str> {
 }
 
 impl Core {
-    /// Opens every root, scans the index and runs the warm pass (DE3). Open and scan errors land in slots.
+    /// [`Core::new`], then [`Core::open_roots`].
     pub fn open(cfg: Config, roots: &[Root], boot: u64) -> Core {
+        let mut core = Core::new(cfg, boot);
+        core.open_roots(roots);
+        core
+    }
+
+    /// A core without repos: reads only the data dir, so it never waits for a git.
+    pub fn new(cfg: Config, boot: u64) -> Core {
         let logins = Logins::load(&cfg.data).unwrap_or_default();
         let reads = Reads::load(&cfg.data, cfg.clock.now());
         let matrix = catalog::load(&cfg.data, cfg.clock.now());
         let settings = settings::load(&cfg.data, cfg.clock.now());
-        let mut core = Core {
+        Core {
             repos: Vec::new(),
             index: Index::default(),
             src: Vec::new(),
@@ -753,14 +762,18 @@ impl Core {
             fold_panic: false,
             #[cfg(feature = "seams")]
             migrate_same_id: false,
-        };
-        core.set_roots(roots);
-        let path = core.cfg.data.0.join("watch.jsonl");
-        let (index, open) = (&core.index, core.all_open());
-        core.watch = Watch::load(&path, core.cfg.clock.now(), |id| {
+        }
+    }
+
+    /// Opens every root, scans the index and runs the warm pass (DE3), once after [`Core::new`].
+    /// Open and scan errors land in slots.
+    pub fn open_roots(&mut self, roots: &[Root]) {
+        self.set_roots(roots);
+        let path = self.cfg.data.0.join("watch.jsonl");
+        let (index, open) = (&self.index, self.all_open());
+        self.watch = Watch::load(&path, self.cfg.clock.now(), |id| {
             !open || index.index(id).is_some()
         });
-        core
     }
 
     /// Replaces the repo set after an Orca repos-section change: open/close slots, rescan, warm new items.
@@ -922,6 +935,10 @@ impl Core {
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
                 auto_approve_default: self.auto_approve_default(),
+                roles: crate::board::RoleDefaults {
+                    projects: &self.projects,
+                    global: &self.settings.role_agents,
+                },
             };
             let Some(ix) = self.index.index(id) else {
                 continue;
@@ -1179,6 +1196,7 @@ impl Core {
         actor: &Actor,
         capacity_override: Option<&str>,
         restart_cause: Option<&str>,
+        once: Option<&pernix_model::OnceAgent>,
     ) -> Result<StartReady, CoreError> {
         let (slot, item) = self.load(id)?;
         may_spawn(&item, actor)?;
@@ -1192,6 +1210,10 @@ impl Core {
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
                 auto_approve_default: self.auto_approve_default(),
+                roles: crate::board::RoleDefaults {
+                    projects: &self.projects,
+                    global: &self.settings.role_agents,
+                },
             };
             let ctx = pernix_rules::Ctx {
                 now: self.cfg.clock.now(),
@@ -1200,13 +1222,23 @@ impl Core {
                 cap: self.limit(),
                 channel: Channel::CliTerminal,
             };
-            pernix_rules::start::check_ready(&item, actor, &ctx, capacity_override, restart_cause)
-                .map_err(CoreError::Rule)?;
+            pernix_rules::start::check_ready(
+                &item,
+                actor,
+                &ctx,
+                capacity_override,
+                restart_cause,
+                once,
+            )
+            .map_err(CoreError::Rule)?;
         }
+        let entry = self.coordinator_entry(&item, once.map(|o| o.entry));
         let lease = self.lease_take(id, &caller.handle)?;
-        self.leases.stamp(id, (item.agent, item.model));
+        self.leases
+            .stamp(id, (Some(entry.entry.agent), entry.entry.model));
         let s = &self.repos[slot];
         Ok(StartReady {
+            entry,
             item,
             lease,
             repo: s.orca_id.clone(),
@@ -1236,6 +1268,7 @@ impl Core {
         worktree: Box<str>,
         actor: &Actor,
         lease: Option<&str>,
+        once: Option<pernix_model::OnceAgent>,
         render: Render<'_>,
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
@@ -1244,7 +1277,12 @@ impl Core {
         let now = self.cfg.clock.now();
         let (agent, model) = lease
             .and_then(|t| self.leases.pick(id, t, now))
-            .unwrap_or((item.agent, item.model));
+            .unwrap_or_else(|| {
+                let e = self
+                    .coordinator_entry(&item, once.as_ref().map(|o| o.entry))
+                    .entry;
+                (Some(e.agent), e.model)
+            });
         // Unset since the check: `unknown` reaches the rules; no model (R12.7) -> `default`.
         let agent = agent.or_else(|| AgentName::new("unknown"));
         let model = model.or_else(|| ModelName::new("default"));
@@ -1261,6 +1299,7 @@ impl Core {
                 model: Some(model),
                 foreman: false,
             },
+            once: once.map(Box::new),
         };
         let kind = match restart_cause {
             Some(cause) => {
@@ -1322,6 +1361,10 @@ impl Core {
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
                 auto_approve_default: self.auto_approve_default(),
+                roles: crate::board::RoleDefaults {
+                    projects: &self.projects,
+                    global: &self.settings.role_agents,
+                },
             };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
@@ -1442,6 +1485,10 @@ impl Core {
             in_progress: self.in_progress_for(Some(item.id)),
             auto_merge_default: self.auto_merge_default(),
             auto_approve_default: self.auto_approve_default(),
+            roles: crate::board::RoleDefaults {
+                projects: &self.projects,
+                global: &self.settings.role_agents,
+            },
         };
         let e = self
             .index
@@ -1575,6 +1622,10 @@ impl Core {
                 in_progress: self.in_progress_for(None),
                 auto_merge_default: self.auto_merge_default(),
                 auto_approve_default: self.auto_approve_default(),
+                roles: crate::board::RoleDefaults {
+                    projects: &self.projects,
+                    global: &self.settings.role_agents,
+                },
             };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
@@ -1885,6 +1936,10 @@ impl Core {
                     in_progress: self.in_progress_for(None),
                     auto_merge_default: self.auto_merge_default(),
                     auto_approve_default: self.auto_approve_default(),
+                    roles: crate::board::RoleDefaults {
+                        projects: &self.projects,
+                        global: &self.settings.role_agents,
+                    },
                 },
                 Arc::clone(&self.matrix),
                 self.lease_only().collect(),
@@ -2047,6 +2102,10 @@ impl Core {
             in_progress: self.in_progress_for(Some(item.id)),
             auto_merge_default: self.auto_merge_default(),
             auto_approve_default: self.auto_approve_default(),
+            roles: crate::board::RoleDefaults {
+                projects: &self.projects,
+                global: &self.settings.role_agents,
+            },
         };
         Texts {
             description,
@@ -2557,7 +2616,86 @@ impl Core {
             ),
             needs_qa: item.needs_qa,
             spike: item.spike.as_deref().map(Cow::Borrowed),
+            role_agents: Some(pernix_rules::role_agent::all(item, &self.role_board())),
         }
+    }
+
+    /// A board for the role resolution, which reads only the project and global entries.
+    fn role_board(&self) -> IndexBoard<'_> {
+        IndexBoard {
+            index: &self.index,
+            matrix: &self.matrix,
+            in_progress: 0,
+            auto_merge_default: false,
+            auto_approve_default: false,
+            roles: crate::board::RoleDefaults {
+                projects: &self.projects,
+                global: &self.settings.role_agents,
+            },
+        }
+    }
+
+    /// The Coordinator's entry and level for the next start of `item`, `once` first (it_59e90fcbf6).
+    pub fn coordinator_entry(
+        &self,
+        item: &Item,
+        once: Option<pernix_model::RoleAgent>,
+    ) -> pernix_model::RoleAgentView {
+        let role = pernix_model::AgentRole::Coordinator;
+        pernix_rules::role_agent::chosen(item, role, &self.role_board(), once)
+    }
+
+    /// `GET /api/settings/role-agents`.
+    pub fn role_agents_global(&self) -> wire::RoleAgents {
+        let history = self.settings.role_agents.clone();
+        let role_agents = pernix_model::AgentRole::ALL
+            .into_iter()
+            .filter_map(|r| history.iter().rfind(|s| s.role == r).cloned())
+            .collect();
+        wire::RoleAgents {
+            role_agents,
+            history,
+        }
+    }
+
+    /// Sets the global entry of a role (it_59e90fcbf6): the human, or the foreman with the
+    /// human's quote. Every change is kept with actor, time and quote.
+    pub fn set_role_agent_global(
+        &mut self,
+        req: wire::SetRoleAgent,
+        actor: &Actor,
+    ) -> Result<wire::RoleAgents, CoreError> {
+        let human = *actor == Actor::Human;
+        let foreman = matches!(actor, Actor::Agent(a) if a.foreman);
+        if !human && !foreman {
+            return Err(CoreError::Rule(RuleError::HumanOnly {
+                action: pernix_model::Action::SetRoleAgent,
+            }));
+        }
+        if !human && req.quote.is_none() {
+            return Err(CoreError::Rule(RuleError::HumanWordRequired));
+        }
+        if let Some(q) = &req.quote {
+            pernix_model::text::check_quote(q).map_err(|e| CoreError::Rule(RuleError::Text(e)))?;
+        }
+        if let Some(e) = &req.entry {
+            self.matrix
+                .check(Some(e.agent.as_str()), None, None, false)
+                .map_err(|_| CoreError::BadRequest("agent"))?;
+        }
+        let set = pernix_model::RoleAgentSet {
+            role: req.role,
+            entry: req.entry,
+            at: self.cfg.clock.now(),
+            by: *actor,
+            quote: req.quote,
+        };
+        let mut next = self.settings.clone();
+        // shortcut: no cap, each change needs the human's word; cap it when settings.json grows.
+        next.role_agents.push(set);
+        self.save_settings(next)?;
+        self.log.resync();
+        Ok(self.role_agents_global())
     }
 
     /// DS8 show changes of a sealed item.
@@ -3338,6 +3476,10 @@ impl Core {
             in_progress: self.in_progress_for(Some(id)),
             auto_merge_default: self.auto_merge_default(),
             auto_approve_default: self.auto_approve_default(),
+            roles: crate::board::RoleDefaults {
+                projects: &self.projects,
+                global: &self.settings.role_agents,
+            },
         };
         let cap = self.limit();
         if let Some(d) = self.derived.get_mut(&id) {
@@ -3708,6 +3850,10 @@ impl Core {
             in_progress: self.in_progress_for(Some(item.id)),
             auto_merge_default: self.auto_merge_default(),
             auto_approve_default: self.auto_approve_default(),
+            roles: crate::board::RoleDefaults {
+                projects: &self.projects,
+                global: &self.settings.role_agents,
+            },
         };
         pernix_rules::merge_ready(item, &board).is_ok()
     }

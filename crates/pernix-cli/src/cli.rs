@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
-use pernix_model::{AgentName, Coord, DagVerdict, LineRange, parse_coord};
+use pernix_model::{AgentName, AgentRole, Coord, DagVerdict, LineRange, RoleAgent, parse_coord};
 use pernix_model::{
     AttachmentId, Ci, ContentHash, DispatchId, DocKind, DocSet, Effort, EndReason, GitSha, Handle,
     ItemId, ItemType, ModelName, NewDependency, NoteId, PostId, PrVerdict, ProjectEventId,
@@ -314,6 +314,9 @@ pub enum Project {
     },
     /// Every project change, newest first. GET /api/project/history
     History,
+    /// Set or unset the project's agent for a role (human, or foreman with --quote).
+    /// POST /api/project/commands
+    RoleAgent(RoleAgentArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -571,6 +574,12 @@ pub enum Settings {
     CardsPerColumn { n: Option<u16> },
     /// Addresses the web UI also listens on, beyond loopback. GET /api/settings/listen
     Listen(ListenArgs),
+    /// Global agent of each role set; the built-in default is claude, opus, medium.
+    /// GET /api/settings/role-agents
+    RoleAgents,
+    /// Set or unset the global agent for a role (human, or foreman with --quote).
+    /// PUT /api/settings/role-agents
+    RoleAgent(RoleAgentArgs),
 }
 
 #[derive(Debug, Args)]
@@ -660,6 +669,52 @@ pub enum Item {
     Resume(IdOnly),
     /// Record a human ruling. POST /api/items/{id}/commands
     Ruling(Ruling),
+    /// Set or unset the item's agent for a role: the human; the foreman; the item's
+    /// Coordinator for the four roles below it. An agent the human set needs --quote.
+    /// POST /api/items/{id}/commands
+    RoleAgent(ItemRoleAgent),
+}
+
+#[derive(Debug, Args)]
+pub struct ItemRoleAgent {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[command(flatten)]
+    pub set: RoleAgentArgs,
+}
+
+impl RoleAgentArgs {
+    /// The entry; None with `--unset` (clap requires one of the two).
+    pub fn entry(&self) -> Option<RoleAgent> {
+        self.agent.map(|agent| RoleAgent {
+            agent,
+            model: self.model,
+            effort: self.effort,
+        })
+    }
+}
+
+/// One role's entry: agent, model and effort as one unit, or `--unset`.
+#[derive(Debug, Args)]
+pub struct RoleAgentArgs {
+    /// `coordinator`, `product`, `architect`, `teamlead` or `qa`.
+    #[arg(value_parser = de::<AgentRole>)]
+    pub role: AgentRole,
+    #[arg(long, value_parser = de::<AgentName>, required_unless_present = "unset", conflicts_with = "unset")]
+    pub agent: Option<AgentName>,
+    /// Absent: the agent's own default model.
+    #[arg(long, value_parser = de::<ModelName>, requires = "agent")]
+    pub model: Option<ModelName>,
+    /// Absent: the agent's own default effort.
+    #[arg(long, value_parser = de::<Effort>, requires = "agent")]
+    pub effort: Option<Effort>,
+    /// Remove this level's entry: the next level applies.
+    #[arg(long)]
+    pub unset: bool,
+    /// The human's words, verbatim: needed by an agent where the human set the entry, and by
+    /// the foreman for project and global entries.
+    #[arg(long)]
+    pub quote: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -796,6 +851,18 @@ pub struct Start {
     /// Why the open assignment failed (with --restart).
     #[arg(long, requires = "restart")]
     pub cause: Option<String>,
+    /// Agent for this start only; the item keeps its own. Recorded in history.
+    #[arg(long, value_parser = de::<AgentName>, conflicts_with_all = ["human", "dispatch", "task", "worktree", "handle", "agent", "model"])]
+    pub use_agent: Option<AgentName>,
+    /// Model with --use-agent; absent: the agent's own default.
+    #[arg(long, value_parser = de::<ModelName>, requires = "use_agent")]
+    pub use_model: Option<ModelName>,
+    /// Effort with --use-agent; absent: the agent's own default.
+    #[arg(long, value_parser = de::<Effort>, requires = "use_agent")]
+    pub use_effort: Option<Effort>,
+    /// The human's words, verbatim: needed with --use-agent when the human set the item's agent.
+    #[arg(long, requires = "use_agent")]
+    pub quote: Option<String>,
 }
 
 #[derive(Debug, Args)]

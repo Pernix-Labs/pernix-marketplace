@@ -829,6 +829,7 @@ fn attention_note_durable_and_rings() {
             task: parse_task_id("task_000000000001").unwrap(),
             worktree: "/tmp/wt".into(),
             actor: agent_actor(W),
+            once: None,
         }),
         capacity_override: None,
     });
@@ -907,6 +908,7 @@ fn doc_approved_by_foreman_rings_coordinator() {
             task: parse_task_id("task_000000000001").unwrap(),
             worktree: "/tmp/wt".into(),
             actor: agent_actor(A),
+            once: None,
         }),
         capacity_override: None,
     });
@@ -1455,6 +1457,7 @@ fn start(core: &mut Core, it: ItemId, n: u8, handle: &str) {
             task: parse_task_id(&format!("task_00000000000{n}")).unwrap(),
             worktree: "/tmp/wt".into(),
             actor: agent_actor(handle),
+            once: None,
         }),
         capacity_override: None,
     });

@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '88ed4b5801742baa72945cff48de1d0079851d66b41eec3e2ebc924763ae2f45',
+  'src/pernix/skills/pernix/SKILL.src.md': '54728845bd3ac8742ef2bae64d9d1debd9b24fcade5a2fe4245c4b4eedc40112',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -56,7 +56,7 @@ const M1_SHA = {
   'src/pernix/hooks/bin/bootstrap.sh': 'abfdfffef552a84bbdd6caaafe5923d24a60a5f9c28b26746eaa1b60569c83df',
   'src/pernix/hooks/bin/no-hand-edits.sh': 'b860a7e4ef012b2ea36ba1565a29f19612bb49c91839698b1bd377468f8374d2',
   'src/pernix/hooks/bin/pernix-bin.sh': 'afaeb080095d7c76556dc385349c7f4526b67d7b42378d576b544de2035afa70',
-  'src/pernix/bin/manifest.txt': 'd49ae66d6a30e2a81647d3c23f796fbb7517d035ae2aed63c5b459b4ade30e9d',
+  'src/pernix/bin/manifest.txt': 'bff88889b96daab671eb5a8a34bcb3ac102c871721ac16da9b6fd20db730e2b3',
   'src/pernix/bin/pernix-bootstrap': '02f0af969fef0c85a5598f73083369374c1b5e3238e3f63e5b4abef8da66e7f4',
   'src/pernix/bin/pernix-bootstrap.ps1': '61abc67e86c0c3bd5824de10ff7e859b46c5b4c501300ba37657b5217840c2c7',
 }
@@ -1210,6 +1210,7 @@ const GUARDS = {
   'project context rm': { file: 'project.rs', who: /C::AddContext \{ \.\. \} \| C::RemoveContext \{ \.\. \} => \(false, Action::EditContext\),[\s\S]*?if !roles\.contains\(Role::FM\)/ },
   'project charter edit': { file: 'project.rs', who: /C::SaveCharter \{ \.\. \} => \(true, Action::EditCharter\),[\s\S]*?if human_only && !roles\.contains\(Role::H\)/ },
   'project ruling retire': { file: 'project.rs', who: /C::RetireRuling \{ \.\. \} => \(true, Action::RetireRuling\),[\s\S]*?if human_only && !roles\.contains\(Role::H\)/ },
+  'item role-agent': { file: 'role_agent.rs', who: /if !\(human \|\| by\.roles\.contains\(Role::FM\) \|\| below\)/ },
   'migrate': { path: 'crates/pernix-api/src/migrate.rs', who: /who\?\.human_only\(Action::Create\)/, grants: ['H'] },
   'pr grant-merge': { file: 'pr.rs', who: /C::GrantMerge => \(Action::GrantMerge, Role::\w+, true\)/ },
   'pr revoke-merge': { file: 'pr.rs', who: /C::RevokeMerge => \(Action::RevokeMerge, Role::\w+, true\)/ },
@@ -1269,6 +1270,8 @@ const ROLE_TABLE = [
   ['F', '!FM', 'pr grant-merge', '-'],
   ['F', '!FM', 'pr revoke-merge', '-'],
   ['F', 'FM', 'item edit <x> --type <x>', '-'],
+  // Any role's agent on an item (it_59e90fcbf6).
+  ['F', 'FM', 'item role-agent', '-'],
   // Spikes (P119 R2.2): FM or H accepts.
   ['F', 'FM', 'spike accept <x>', 'in-progress'],
   // Coordinator

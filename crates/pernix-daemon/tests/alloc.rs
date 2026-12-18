@@ -318,8 +318,9 @@ fn engine_rows_meet_their_bounds() {
     let item = repo.load(long).expect("load");
     let ((load_a, load_r), item2) = counted(|| repo.load(long).expect("load"));
     drop(item2);
+    // +1: the `roleAgents` Vec of the view (it_59e90fcbf6).
     let today = load_a
-        + 2
+        + 3
         + usize::from(!item.assignments.is_empty())
         + usize::from(!item.actors.is_empty());
     let bound = today + 2;

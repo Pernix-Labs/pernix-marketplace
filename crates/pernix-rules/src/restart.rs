@@ -2,14 +2,14 @@
 //! records a new one. The status does not change. H and FM.
 
 use pernix_model::{
-    Action, AssignmentEnd, AssignmentRecord, AssignmentStart, EndReason, Item, Op, PreFailure,
-    RestartArgs, Role, RoleSet, RuleError, Status,
+    Action, AssignmentEnd, AssignmentRecord, AssignmentStart, EndReason, Item, Op, RestartArgs,
+    Role, RoleSet, RuleError, Status,
     text::{check_reason, check_worktree_path},
 };
 
 use crate::assignment::assign;
-use crate::board::Stamp;
-use crate::matrix::{self, Matrix};
+use crate::board::{Board, Stamp};
+use crate::matrix;
 use crate::roles::{By, intern_agent, primary};
 use crate::table::open_assignment;
 
@@ -21,7 +21,7 @@ pub struct Plan(usize);
 
 /// Specifying / In Progress with an open record, and the item's agent and model pass the matrix.
 /// Shared by the restart request and the start dry run.
-pub(crate) fn check_target(item: &Item, m: &Matrix) -> Result<usize, RuleError> {
+pub(crate) fn check_target<B: Board>(item: &Item, board: &B) -> Result<usize, RuleError> {
     if !matches!(item.status, Status::Specifying | Status::InProgress) {
         return Err(RuleError::WrongStage {
             action: Action::Start,
@@ -31,31 +31,18 @@ pub(crate) fn check_target(item: &Item, m: &Matrix) -> Result<usize, RuleError> 
     let open = open_assignment(item).ok_or(RuleError::NoOpenAssignment {
         action: Action::Start,
     })?;
-    let row = matrix::start_row(item.ty);
-    let agent = item
-        .agent
-        .ok_or_else(|| matrix::refusal(row, PreFailure::AgentMissing))?;
-    // An agent without a model choice starts without one (R12.7).
-    if item.model.is_none() && m.model_required(agent.as_str()) {
-        return Err(matrix::refusal(row, PreFailure::ModelMissing));
-    }
-    m.check(
-        Some(agent.as_str()),
-        item.model.as_ref().map(|x| x.as_str()),
-        item.effort,
-        true,
-    )
-    .map_err(|f| matrix::refusal(row, f))?;
+    crate::role_agent::coordinator_pre(item, board)
+        .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))?;
     Ok(open)
 }
 
 /// `Restart` checks; `receipt` None skips the receipt checks (start dry run).
-pub(crate) fn check(
+pub(crate) fn check<B: Board>(
     item: &Item,
     cause: &str,
     receipt: Option<&AssignmentStart>,
     by: &By<'_>,
-    m: &Matrix,
+    board: &B,
 ) -> Result<Plan, RuleError> {
     if !RESTART_BY.intersects(by.roles) {
         return Err(RuleError::ActorNotAllowed {
@@ -63,9 +50,10 @@ pub(crate) fn check(
             action: Action::Start,
         });
     }
-    let open = check_target(item, m)?;
+    let open = check_target(item, board)?;
     check_reason(cause)?;
     if let Some(s) = receipt {
+        crate::role_agent::check_once(item, s.once.as_deref(), by, board.matrix())?;
         check_worktree_path(&s.worktree)?;
         if item.assignments.iter().any(|r| r.dispatch == s.dispatch) {
             return Err(RuleError::DuplicateDispatch {
@@ -77,7 +65,11 @@ pub(crate) fn check(
 }
 
 pub(crate) fn commit(item: &mut Item, plan: Plan, a: RestartArgs, st: &Stamp) {
-    let RestartArgs { cause, start: s } = a;
+    let RestartArgs {
+        cause,
+        start: mut s,
+    } = a;
+    let once = s.once.take();
     let old = u16::try_from(plan.0).unwrap_or(u16::MAX);
     if let Some(rec) = item.assignments.get_mut(plan.0) {
         rec.end = Some(AssignmentEnd {
@@ -107,6 +99,7 @@ pub(crate) fn commit(item: &mut Item, plan: Plan, a: RestartArgs, st: &Stamp) {
         worktree_fate: None,
     });
     st.push(item, Op::AssignmentStarted { index });
+    crate::role_agent::push_once(item, once, st);
     assign(item, actor, st);
     // The status stays, so `enter` does not clear the pending (restart) request.
     item.start_request = None;

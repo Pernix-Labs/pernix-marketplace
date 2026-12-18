@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 
 use pernix_model::text::{parse_idem_key, parse_project_key};
 use pernix_model::{
-    Actor, ContextTarget, ItemId, Millis, ProjectEvent, ProjectEventId, ProjectOp, RulingSource,
+    Actor, AgentName, AgentRole, ContextTarget, Effort, ItemId, Millis, ModelName, ProjectEvent,
+    ProjectEventId, ProjectOp, RoleAgent, RulingSource,
 };
 use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts, StoreError};
 use support::testutil::Scratch;
@@ -343,6 +344,57 @@ fn note_lines_round_trip_and_shape() {
         // A note title is one line of at most 120 B, as the rules check it on write.
         r#","text":"x","why":"two\tparts"}"#,
         &format!(r#","text":"x","why":"{}"}}"#, "t".repeat(121)),
+    ] {
+        fs::write(file(&r), format!("{head}{tail}\n")).unwrap();
+        match r.project_events() {
+            Err(StoreError::Corrupt { path, .. }) => assert!(path.ends_with(REL), "{path:?}"),
+            other => panic!("{tail}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn role_agent_lines_round_trip_and_shape() {
+    let s = Scratch::new();
+    let r = open(&s, &s.repo("r"), 0);
+    fs::create_dir_all(file(&r).parent().unwrap()).unwrap();
+    let head = r#"{"id":"pe_00000000a1","k":"r-1","at":"2026-12-18T10:00:00.000Z","by":"human","project":"p","op":"role-agent""#;
+    let good = format!(
+        "{head}{}\n{}\n",
+        r#","role":"qa","agent":"opencode","model":"gpt-6","effort":"low"}"#,
+        r#"{"id":"pe_00000000a2","k":"r-2","at":"2026-12-18T10:01:00.000Z","by":"human","project":"p","op":"role-agent","quote":"back to the default","role":"qa"}"#
+    );
+    fs::write(file(&r), &good).unwrap();
+    let events = r.project_events().unwrap();
+    assert_eq!(
+        events[0].op,
+        ProjectOp::RoleAgent {
+            role: AgentRole::Qa,
+            entry: Some(RoleAgent {
+                agent: AgentName::new("opencode").unwrap(),
+                model: ModelName::new("gpt-6"),
+                effort: Some(Effort::Low),
+            }),
+            quote: None,
+        }
+    );
+    assert_eq!(
+        events[1].op,
+        ProjectOp::RoleAgent {
+            role: AgentRole::Qa,
+            entry: None,
+            quote: Some("back to the default".into()),
+        }
+    );
+    let mut saved = open(&s, &s.repo("saved"), 0);
+    saved.append_project(&events, Millis(1)).unwrap();
+    assert_eq!(fs::read_to_string(file(&saved)).unwrap(), good);
+    for tail in [
+        r#","role":"foreman","agent":"claude"}"#,
+        r#","agent":"claude"}"#,
+        r#","role":"qa","model":"opus"}"#,
+        r#","role":"qa","agent":"claude","why":"w"}"#,
+        r#","role":"qa","agent":"claude","effort":"Bad"}"#,
     ] {
         fs::write(file(&r), format!("{head}{tail}\n")).unwrap();
         match r.project_events() {

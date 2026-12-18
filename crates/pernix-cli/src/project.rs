@@ -221,6 +221,11 @@ fn command(verb: &Project, err: &mut dyn Write) -> Result<Option<ProjectCommand>
             machine: machine.as_deref().map(Into::into),
             replaces: *replaces,
         },
+        Project::RoleAgent(a) => ProjectCommand::SetRoleAgent {
+            role: a.role,
+            entry: a.entry(),
+            quote: a.quote.as_deref().map(Into::into),
+        },
         _ => return Ok(None),
     }))
 }

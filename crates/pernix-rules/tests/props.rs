@@ -20,8 +20,8 @@ fn config() -> ProptestConfig {
     }
 }
 
-/// `VARIANTS` `CommandKind` variants (indices 0..=50) plus 2 extra `Move` slots.
-const KINDS: u8 = 53;
+/// `VARIANTS` `CommandKind` variants (indices 0..=51) plus 2 extra `Move` slots.
+const KINDS: u8 = 54;
 
 fn text(b: u8) -> Box<str> {
     ["", "x", "because", "a longer reason text"][usize::from(b % 4)].into()
@@ -400,6 +400,15 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         50 => C::AcceptSpike {
             no_follow_up: opt_text(q),
         },
+        51 => C::SetRoleAgent {
+            role: pernix_model::AgentRole::ALL[usize::from(p % 5)],
+            entry: r.is_multiple_of(2).then(|| pernix_model::RoleAgent {
+                agent: pernix_model::AgentName::new("claude").unwrap(),
+                model: None,
+                effort: None,
+            }),
+            quote: opt_text(q),
+        },
         // Weight moves up: most interesting state changes are moves.
         _ => C::Move(MoveArgs {
             to: status(p),
@@ -440,7 +449,7 @@ fn actor(ix: usize) -> Actor {
 }
 
 fn is_move(ix: u8) -> bool {
-    matches!(ix % KINDS, 0 | 53..)
+    matches!(ix % KINDS, 0 | 54..)
 }
 
 /// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
@@ -767,7 +776,7 @@ proptest! {
 }
 
 /// Number of `CommandKind` variants; `variant` maps each to its index.
-const VARIANTS: usize = 51;
+const VARIANTS: usize = 52;
 
 /// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
 /// compile here until it gets an index (and `kind` must then generate it).
@@ -825,6 +834,7 @@ fn variant(k: &CommandKind) -> usize {
         C::DeclareQa { .. } => 48,
         C::RecordSpikeReport { .. } => 49,
         C::AcceptSpike { .. } => 50,
+        C::SetRoleAgent { .. } => 51,
         // Not generated until spec-engine task 2 gives `Dag` its rules.
         C::Dag(_) => VARIANTS,
     }
@@ -842,9 +852,10 @@ fn every_kind_is_accepted() {
     // (accepted, tried) per variant index.
     let tally = RefCell::new([(0u32, 0u32); VARIANTS]);
     let strategy = (arb_item(), arb_steps(16));
-    // Twice the P3 cases: rare kinds (review, QA run, waiver) stay covered as kinds grow.
+    // Three times the P3 cases: rare kinds (doc approval, review, QA run, waiver) stay covered
+    // as kinds grow.
     let cfg = ProptestConfig {
-        cases: 2 * config().cases,
+        cases: 3 * config().cases,
         ..config()
     };
     proptest::test_runner::TestRunner::new(cfg)

@@ -735,6 +735,11 @@ export async function startFake(opts: {
         ev = { id, kind: "context-added", by, at, context };
         break;
       }
+      case "set-role-agent": {
+        next = v;
+        ev = { id, kind: "role-agent-set", by, at };
+        break;
+      }
     }
     s.view = next;
     s.events.unshift(ev);

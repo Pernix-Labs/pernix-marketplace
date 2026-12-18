@@ -81,6 +81,8 @@ pub struct App {
     pub inflight: AtomicUsize,
     /// Set before the shutdown drain: new requests get 503 so no write lands after the final commit (R12.7).
     pub stopping: AtomicBool,
+    /// True once the repos are open; until then `Gate` holds back every request that needs them.
+    pub loaded: tokio::sync::watch::Receiver<bool>,
     /// Open SSE streams (R14.2).
     pub watchers: AtomicUsize,
     /// Wakes the scheduler after a write moved a due time.
@@ -223,6 +225,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("PUT", "/api/settings/auto-merge", On::Both),
     r("GET", "/api/settings/auto-approve", On::Both),
     r("PUT", "/api/settings/auto-approve", On::Both),
+    r("GET", "/api/settings/role-agents", On::Both),
+    r("PUT", "/api/settings/role-agents", On::Both),
     r("GET", "/api/settings/cards-per-column", On::Both),
     r("PUT", "/api/settings/cards-per-column", On::Both),
     r("POST", "/api/terminal/focus", On::Ui),
@@ -299,6 +303,10 @@ pub fn router() -> Router<Conn> {
             "/api/settings/cards-per-column",
             get(cards_per_column).put(set_cards_per_column),
         )
+        .route(
+            "/api/settings/role-agents",
+            get(crate::role_agents::get).put(crate::role_agents::put),
+        )
         .route("/api/terminal/focus", post(focus_terminal))
         .route("/api/project", get(crate::project::view))
         .route("/api/project/history", get(crate::project::history))
@@ -324,6 +332,9 @@ async fn secure(mut r: Response) -> Response {
     headers::apply(r.headers_mut());
     r
 }
+
+/// Never waits for the core: it must answer while a repo open holds it.
+const STOP: &str = "/api/daemon/stop";
 
 /// UI `Host` (421) and mutation `Origin` checks (R5.5); counts the request in flight.
 pub struct Gate {
@@ -371,6 +382,14 @@ impl FromRequestParts<Conn> for Gate {
         let g = Gate {
             app: Arc::clone(&state.app),
         };
+        // `/healthz` and stop answer while a repo open still runs (it_da5f77d088).
+        let path = parts.uri.path();
+        if web::is_api(path) && !matches!(path, "/healthz" | STOP) {
+            let mut loaded = state.app.loaded.clone();
+            if loaded.wait_for(|l| *l).await.is_err() {
+                return Err(ApiError::Unavailable("stopping"));
+            }
+        }
         if g.app.stopping.load(Ordering::SeqCst) {
             return Err(ApiError::Unavailable("stopping"));
         }
@@ -430,6 +449,13 @@ impl FromRequestParts<Conn> for Who {
                 match c {
                     Some(c) => {
                         let mut a = verified(app, &c).await?;
+                        // Stop logs the handle only, and the lookup would wait for a repo open.
+                        if parts.uri.path() == STOP {
+                            return Ok(Who {
+                                actor: Actor::Agent(a),
+                                channel: Channel::CliTerminal,
+                            });
+                        }
                         // The open assignment record is authoritative for its assignee (C7, Q10).
                         let h = a.handle;
                         let id =
@@ -819,7 +845,7 @@ pub(crate) fn only(c: &Conn, l: Listener) -> Result<(), ApiError> {
     }
 }
 
-fn json_body(body: Result<Bytes, BytesRejection>, cap: u64) -> Result<Bytes, ApiError> {
+pub(crate) fn json_body(body: Result<Bytes, BytesRejection>, cap: u64) -> Result<Bytes, ApiError> {
     let b = body.map_err(|r| {
         if r.status() == StatusCode::PAYLOAD_TOO_LARGE {
             ApiError::TooLarge(cap)
@@ -1129,7 +1155,9 @@ async fn command(
     | CommandKind::RecordDispatch(a) = &mut kind
     {
         a.actor.foreman = false;
+        crate::role_agents::gate(a.once.is_some())?;
     }
+    crate::role_agents::gate(matches!(kind, CommandKind::SetRoleAgent { .. }))?;
     let go = |who: Who, kind: CommandKind| {
         with_core(&c.app, move |core, cache| {
             let mut out = Vec::new();
@@ -1913,7 +1941,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 51);
+        assert_eq!(ROUTES.len(), 53);
     }
 
     #[test]

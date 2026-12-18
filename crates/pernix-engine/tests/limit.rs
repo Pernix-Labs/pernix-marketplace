@@ -202,6 +202,7 @@ fn start_kind(n: u8) -> CommandKind {
             task: parse_task_id(&format!("task_{n:012}")).unwrap(),
             worktree: "/wt".into(),
             actor: agent(&handle(n), false),
+            once: None,
         }),
         capacity_override: None,
     })
@@ -342,7 +343,7 @@ fn leases_count_toward_limit() {
     started(&mut core, "a", ItemType::Task, "r", 1);
     let b = create(&mut core, "b", ItemType::Task, "r");
     let c = create(&mut core, "c", ItemType::Task, "r");
-    let ready = core.start_check(b, &fm(), None, None).unwrap();
+    let ready = core.start_check(b, &fm(), None, None, None).unwrap();
     assert_eq!(core.in_progress(), 2, "b's lease counts");
     // Board-read moves of the leased item exclude its own lease, as its item read does.
     let viewer = fm();
@@ -350,7 +351,7 @@ fn leases_count_toward_limit() {
         board_moves(&mut core, b, &viewer),
         item_moves(&mut core, b, &viewer)
     );
-    let r = core.start_check(c, &fm(), None, None);
+    let r = core.start_check(c, &fm(), None, None, None);
     let Err(CoreError::Rule(RuleError::Preconditions(rep))) = r else {
         panic!("{:?}", r.err());
     };
@@ -372,6 +373,7 @@ fn leases_count_toward_limit() {
         "/wt".into(),
         &fm(),
         Some(&ready.lease),
+        None,
         &mut render(),
         &mut Vec::new(),
     )
@@ -380,7 +382,7 @@ fn leases_count_toward_limit() {
 
     // An expired lease stops counting.
     core.set_limit(3, &Actor::Human).unwrap();
-    core.start_check(c, &fm(), None, None).unwrap();
+    core.start_check(c, &fm(), None, None, None).unwrap();
     assert_eq!(core.in_progress(), 3);
     let lease_ms = i64::try_from(pernix_engine::lease::START_LEASE.as_millis()).unwrap();
     env.clock.0.fetch_add(lease_ms, Ordering::Relaxed);
@@ -432,7 +434,7 @@ fn lease_flip_rederives_planned() {
     let p = create(&mut core, "p", ItemType::Task, "r");
     let x = create(&mut core, "x", ItemType::Task, "r");
     assert!(!capacity_blocked(&mut core, p));
-    let ready = core.start_check(x, &fm(), None, None).unwrap();
+    let ready = core.start_check(x, &fm(), None, None, None).unwrap();
     assert!(capacity_blocked(&mut core, p), "x's lease fills the limit");
     let q = create(&mut core, "q", ItemType::Task, "r");
     assert!(
@@ -482,7 +484,7 @@ fn record_keeps_model_of_the_check() {
     let env = Env::new(&["r"]);
     let mut core = env.core(3);
     let b = create(&mut core, "b", ItemType::Task, "r");
-    let ready = core.start_check(b, &fm(), None, None).unwrap();
+    let ready = core.start_check(b, &fm(), None, None, None).unwrap();
     let edit = CommandKind::EditAgentModel {
         agent: parse_agent_name("claude").ok(),
         model: parse_model_name("sonnet-5.5").ok(),
@@ -505,6 +507,7 @@ fn record_keeps_model_of_the_check() {
         "/wt".into(),
         &fm(),
         Some(&ready.lease),
+        None,
         &mut render(),
         &mut Vec::new(),
     )

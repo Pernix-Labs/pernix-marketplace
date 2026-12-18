@@ -6,6 +6,10 @@ export const ICONS = {
   },
   folder: { d: "M2.5 4 L6.5 4 L8 5.5 L13.5 5.5 L13.5 12.5 L2.5 12.5 Z", filled: false },
   pulse: { d: "M1.5 8 L4.5 8 L6.5 3.5 L9.5 12.5 L11.5 8 L14.5 8", filled: false },
+  sliders: {
+    d: "M2.5 4 L13.5 4 M2.5 8 L13.5 8 M2.5 12 L13.5 12 M5 2.5 L5 5.5 M10.5 6.5 L10.5 9.5 M7 10.5 L7 13.5",
+    filled: false,
+  },
   plus: { d: "M8 3 L8 13 M3 8 L13 8", filled: false },
   "chevron-left": { d: "M10 4 L6 8 L10 12", filled: false },
   more: {

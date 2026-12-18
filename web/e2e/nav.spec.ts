@@ -346,7 +346,7 @@ async function openItem(page: Page, fake: Fake) {
   await expect(h1(page)).toHaveText("Sandbox item");
 }
 
-test("P157 desktop: no breadcrumb, one Back that goes back in-app, else to the project board", async ({
+test("P157 desktop: no breadcrumb, one Back that opens the project board", async ({
   fake,
   page,
   isMobile,
@@ -364,11 +364,25 @@ test("P157 desktop: no breadcrumb, one Back that goes back in-app, else to the p
   await expect(back).toHaveCount(1);
   await back.click();
   await expect(page).toHaveURL(/\/board\?project=orca-1$/);
-  // In-app: the card opens the item, and Back returns to the filtered board it came from.
+});
+
+test("item -> item by a dependency link: the Back chevron opens the project board, not the previous item", async ({
+  fake,
+  page,
+}) => {
+  const dep = { target: "it_00000000b1", until: "start" as const, addedAt: 1_795_000_000_000 };
+  fake.setSystem(withProjects());
+  fake.setItem({ ...item(ITEM), title: "Sandbox item", project: SANDBOX, deps: [dep] });
+  fake.setBoard({ ...board, entries: [{ ...board.entries[0], id: ITEM, project: SANDBOX }] });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/board?project=orca-1");
   await page.locator(".px-card").first().click();
-  await expect(page).toHaveURL(new RegExp(`/items/${ITEM}$`));
-  await back.click();
+  await expect(h1(page)).toHaveText("Sandbox item");
+  await page.locator(".px-dep").getByRole("link", { name: dep.target }).click();
+  await expect(h1(page)).toHaveText(`Fixture ${dep.target}`);
+  await page.getByRole("button", { name: "Back" }).click();
   await expect(page).toHaveURL(/\/board\?project=orca-1$/);
+  await expect(page.locator(".px-card").first()).toBeVisible();
 });
 
 test("F10 mobile: the project is a link under the title; Back on a deep load goes to the project board", async ({
@@ -435,7 +449,7 @@ test("F11: the System page title matches its nav label", async ({ fake, page }) 
 
 test.describe("390x844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
-  test("F8 mobile: the account menu opens Settings and marks the avatar current", async ({
+  test("F8 mobile: the main menu opens Settings and marks it current", async ({
     fake,
     page,
     isMobile,
@@ -444,18 +458,11 @@ test.describe("390x844", () => {
     fake.setSystem(systemHealthy);
     await page.request.post("/api/session", { data: { token: fake.issueToken() } });
     await page.goto("/board");
-    const avatar = page.getByRole("button", { name: "Account menu" });
-    await avatar.click();
-    await page
-      .getByRole("menu", { name: "Account menu" })
-      .getByRole("menuitem", { name: "Settings" })
-      .click();
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await nav.getByRole("link", { name: "Settings" }).click();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(h1(page)).toHaveText("Settings");
-    await expect(avatar).toHaveAttribute("aria-current", "page");
-    await expect(
-      page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]'),
-    ).toHaveCount(0);
+    await expect(nav.locator('[aria-current="page"]')).toHaveAccessibleName("Settings");
   });
 });
 

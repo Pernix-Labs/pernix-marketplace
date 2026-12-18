@@ -28,6 +28,7 @@ mod qa;
 pub mod render;
 mod restart;
 mod review;
+pub mod role_agent;
 mod roles;
 mod spike;
 pub mod start;
@@ -145,7 +146,7 @@ enum Plan {
     Spike(spike::Plan),
     Pr(pr::Plan),
     Assignment(assignment::Plan),
-    RequestStart(bool),
+    RequestStart(bool, pernix_model::RoleAgent),
     CancelStartRequest,
     Restart(restart::Plan),
     Dispatch(assignment::DispatchPlan),
@@ -177,6 +178,7 @@ fn check<B: Board>(
         | C::SetAutoApprove { .. }
         | C::SetAutoMerge { .. }
         | C::RecordRuling { .. }
+        | C::SetRoleAgent { .. }
         | C::DeclareQa { .. } => Plan::Fields(fields::check(item, kind, by, ctx)?),
         C::AddAttachment(_) => Plan::Attachments(attachments::check(item, kind, by, ctx)?),
         C::OpenThread(_) | C::Reply { .. } | C::ResolveThread { .. } | C::ReopenThread { .. } => {
@@ -208,7 +210,11 @@ fn check<B: Board>(
         | C::EndAssignment { .. }
         | C::Pause { .. }
         | C::Resume => Plan::Assignment(assignment::check(item, kind, by, ctx)?),
-        C::RequestStart => Plan::RequestStart(start::check_request(item, by, ctx)?),
+        C::RequestStart => {
+            let restart = start::check_request(item, by, ctx)?;
+            let e = role_agent::chosen(item, pernix_model::AgentRole::Coordinator, ctx.board, None);
+            Plan::RequestStart(restart, e.entry)
+        }
         C::CancelStartRequest { reason } => {
             start::check_cancel(item, reason.as_deref(), by)?;
             Plan::CancelStartRequest
@@ -218,9 +224,13 @@ fn check<B: Board>(
             &a.cause,
             Some(&a.start),
             by,
-            ctx.board.matrix(),
+            ctx.board,
         )?),
-        C::RecordDispatch(s) => Plan::Dispatch(assignment::check_dispatch(item, s, by)?),
+        C::RecordDispatch(s) => {
+            let p = assignment::check_dispatch(item, s, by)?;
+            role_agent::check_once(item, s.once.as_deref(), by, ctx.board.matrix())?;
+            Plan::Dispatch(p)
+        }
         C::RecordPr { .. } => {
             assignment::check_pr(item, by)?;
             Plan::RecordPr
@@ -248,7 +258,7 @@ fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         (Plan::Spike(p), k) => spike::commit(item, p, k, st),
         (Plan::Pr(p), k) => pr::commit(item, p, k, st),
         (Plan::Assignment(p), k) => assignment::commit(item, p, k, st),
-        (Plan::RequestStart(restart), _) => start::commit_request(item, restart, st),
+        (Plan::RequestStart(restart, e), _) => start::commit_request(item, restart, e, st),
         (Plan::CancelStartRequest, CommandKind::CancelStartRequest { reason }) => {
             start::commit_cancel(item, reason, st);
         }

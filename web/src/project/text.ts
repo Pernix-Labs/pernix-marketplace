@@ -82,6 +82,8 @@ export function eventText(e: Pick<ProjectEventView, "kind" | "charter">): string
       return "Context removed";
     case "migrated":
       return "Imported from plan.md";
+    case "role-agent-set":
+      return "Role agent set";
   }
 }
 

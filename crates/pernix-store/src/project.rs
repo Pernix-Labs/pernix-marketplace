@@ -7,10 +7,12 @@ use std::path::Path;
 use pernix_model::id::Kind;
 use pernix_model::text::{
     TextError, check_body, check_context_link, check_context_path, check_context_why,
-    check_note_machine, check_note_text, check_note_title, check_quote_stored, parse_idem_key,
-    parse_project_key,
+    check_note_machine, check_note_text, check_note_title, check_quote_stored, parse_agent_name,
+    parse_idem_key, parse_model_name, parse_project_key,
 };
-use pernix_model::{ContextTarget, Id, ProjectEvent, ProjectOp, RulingSource};
+use pernix_model::{
+    AgentRole, ContextTarget, Effort, Id, ProjectEvent, ProjectOp, RoleAgent, RulingSource,
+};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::{Corruption, StoreError};
@@ -64,6 +66,15 @@ struct Line {
     machine: Option<Box<str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     replaces: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    role: Option<Box<str>>,
+    /// Role agent; absent on a `role-agent` line = unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effort: Option<Box<str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     origin: Option<Box<str>>,
 }
@@ -146,6 +157,16 @@ pub(crate) fn write_event(ev: &ProjectEvent, out: &mut Vec<u8>) -> R<()> {
         ProjectOp::Remove { context } => {
             x.context = Some(s(context));
             "remove"
+        }
+        ProjectOp::RoleAgent { role, entry, quote } => {
+            x.role = Some(role.as_str().into());
+            if let Some(e) = entry {
+                x.agent = Some(e.agent.as_str().into());
+                x.model = e.model.map(|m| m.as_str().into());
+                x.effort = e.effort.map(|f| f.as_str().into());
+            }
+            x.quote.clone_from(quote);
+            "role-agent"
         }
     }
     .into();
@@ -232,6 +253,35 @@ pub(crate) fn read_event(l: &[u8]) -> R<ProjectEvent> {
         "remove" => ProjectOp::Remove {
             context: id(&need(x.context.take())?)?,
         },
+        "role-agent" => {
+            let role = AgentRole::parse(&need(x.role.take())?).ok_or(Corruption::Name)?;
+            let (model, effort) = (x.model.take(), x.effort.take());
+            let entry = match x.agent.take() {
+                Some(a) => Some(RoleAgent {
+                    agent: parse_agent_name(&a).map_err(Corruption::Value)?,
+                    model: model
+                        .as_deref()
+                        .map(parse_model_name)
+                        .transpose()
+                        .map_err(Corruption::Value)?,
+                    effort: effort
+                        .as_deref()
+                        .map(|e| Effort::parse(e).ok_or(Corruption::Name))
+                        .transpose()?,
+                }),
+                None if model.is_some() || effort.is_some() => return Err(Corruption::Name),
+                None => None,
+            };
+            ProjectOp::RoleAgent {
+                role,
+                entry,
+                quote: x
+                    .quote
+                    .take()
+                    .map(|q| checked(q, check_quote_stored))
+                    .transpose()?,
+            }
+        }
         _ => return Err(Corruption::Name),
     };
     // A key that belongs to another op.
@@ -251,6 +301,10 @@ pub(crate) fn read_event(l: &[u8]) -> R<ProjectEvent> {
         context: None,
         machine: None,
         replaces: None,
+        role: None,
+        agent: None,
+        model: None,
+        effort: None,
         ..
     } = x
     else {

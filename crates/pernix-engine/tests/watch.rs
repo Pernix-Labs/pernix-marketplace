@@ -246,6 +246,7 @@ fn start(hd: &str) -> CommandKind {
             task: parse_task_id("task_000000000001").unwrap(),
             worktree: "/tmp/wt".into(),
             actor: agent_actor(hd),
+            once: None,
         }),
         capacity_override: None,
     })
@@ -978,6 +979,7 @@ fn auto_watch_q1_targets() {
         in_progress: 0,
         auto_merge_default: false,
         auto_approve_default: true,
+        roles: Default::default(),
     };
     let ent = |seed: u8| -> [u8; 5 * 64] { std::array::from_fn(|i| seed ^ (i as u8)) };
     let (e1, e2, e3) = (ent(1), ent(2), ent(3));
@@ -1750,6 +1752,7 @@ fn long_item_replay_linear() {
             in_progress: 0,
             auto_merge_default: false,
             auto_approve_default: true,
+            roles: Default::default(),
         };
         let e: [u8; 5 * 64] = std::array::from_fn(|i| i as u8);
         let ctx = pernix_rules::Ctx {
@@ -2002,6 +2005,7 @@ fn merge_into_complete_cost_new_only() {
         in_progress: 0,
         auto_merge_default: false,
         auto_approve_default: true,
+        roles: Default::default(),
     };
     let e: [u8; 5 * 64] = std::array::from_fn(|i| i as u8);
     let ctx = pernix_rules::Ctx {

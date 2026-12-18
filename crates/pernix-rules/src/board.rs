@@ -41,6 +41,14 @@ pub trait Board {
     /// Auto Approve default (On = all four docs on a Spec, test cases on a Task) for items set to
     /// Use default (auto-approve-default D6). Required: the initial On is permissive, a missed override must not compile.
     fn auto_approve_default(&self) -> bool;
+    /// Project and global entries of `role` (it_59e90fcbf6); none by default.
+    fn role_defaults(
+        &self,
+        _project: &pernix_model::ProjectKey,
+        _role: pernix_model::AgentRole,
+    ) -> [Option<pernix_model::RoleAgent>; 2] {
+        [None, None]
+    }
 }
 
 /// Everything `apply` reads besides the item: time, entropy, board, running cap.

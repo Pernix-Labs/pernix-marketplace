@@ -14,6 +14,7 @@ use crate::note::LineRange;
 use crate::pr::{Check, Ci, PrVerdict};
 use crate::qa::{CaseResult, Waiver};
 use crate::review::Verdict;
+use crate::role_agent::{AgentRole, RoleAgent};
 use crate::status::{ItemType, Skips, Status};
 use crate::text::{
     AgentName, ContentHash, DispatchId, GitSha, IdemKey, ModelName, ProjectKey, RepoKey, TaskId,
@@ -290,6 +291,13 @@ pub enum CommandKind {
     AcceptSpike {
         no_follow_up: Option<Box<str>>,
     },
+    /// Item-level agent of a role; `entry` None unsets it. The Coordinator's is the item's
+    /// agent, model and effort. `quote`: the human's words, needed to change a human-set entry.
+    SetRoleAgent {
+        role: AgentRole,
+        entry: Option<RoleAgent>,
+        quote: Option<Box<str>>,
+    },
 }
 
 /// Status move. Optional inputs per row (design `Inputs`).
@@ -340,6 +348,10 @@ pub struct AssignmentStart {
     pub task: TaskId,
     pub worktree: Box<str>,
     pub actor: AgentActor,
+    /// Agent chosen for this start only, recorded in history (it_59e90fcbf6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub once: Option<Box<crate::role_agent::OnceAgent>>,
 }
 
 /// Attachment metadata from the caller. Rules mint the id and set kind, origin, by, at.

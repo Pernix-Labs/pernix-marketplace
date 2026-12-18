@@ -62,8 +62,26 @@ test("Tab order through the header and navigation", async ({ fake, page }, info)
   await ready(page, fake);
   const order =
     info.project.name === "mobile"
-      ? ["Skip to content", "New item", "Account menu", "Board", "Needs you", "Projects", "System"]
-      : ["Skip to content", "Board", "Needs you", "Projects", "System", "New item", "Account menu"];
+      ? [
+          "Skip to content",
+          "New item",
+          "Account menu",
+          "Board",
+          "Needs you",
+          "Projects",
+          "System",
+          "Settings",
+        ]
+      : [
+          "Skip to content",
+          "Board",
+          "Needs you",
+          "Projects",
+          "System",
+          "Settings",
+          "New item",
+          "Account menu",
+        ];
   const inMain = () => page.evaluate(() => document.activeElement?.closest("main") != null);
   for (const name of order) {
     await page.keyboard.press("Tab");
@@ -84,8 +102,6 @@ test("account menu: focus inside, arrows, Escape and Tab close it, focus returns
   await expect(menu).toBeVisible();
   await expect(button).toHaveAttribute("aria-expanded", "true");
   await expect(menu.getByRole("menuitemradio", { name: "System" })).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(menu.getByRole("menuitem", { name: "Settings" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Copy pernix open" })).toBeFocused();
   await page.keyboard.press("ArrowDown");

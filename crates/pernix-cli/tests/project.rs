@@ -859,3 +859,115 @@ fn notes_add_change_show_remove() {
         "{e}"
     );
 }
+
+/// it_59e90fcbf6 Q3: this release reads role agents only; a project entry is refused with the
+/// release named, the global one (machine-local) is set by the foreman on the human's word.
+#[test]
+fn role_agent_writes_this_release() {
+    let (d, fakes, _) = world("cli-role-agents");
+    let fm = fm_env(&d, None);
+    let fm = env_ref(&fm);
+    // `settings` takes no `--project`.
+    let run = |args: &[&str]| {
+        let args = if args[0] == "project" {
+            p(args)
+        } else {
+            args.to_vec()
+        };
+        let o = pernix(&d, &fakes, &args, &fm);
+        let (out, err) = (
+            String::from_utf8(o.stdout).expect("utf-8"),
+            String::from_utf8(o.stderr).expect("utf-8"),
+        );
+        eprintln!(
+            "$ pernix {}\n{out}{err}(exit {:?})",
+            args.join(" "),
+            o.status.code()
+        );
+        (o.status.code(), out, err)
+    };
+    let (code, _, err) = run(&[
+        "project",
+        "role-agent",
+        "qa",
+        "--agent",
+        "claude",
+        "--quote",
+        "q",
+    ]);
+    assert_eq!(code, Some(15), "{err}");
+    assert!(err.contains("opens in the next release"), "{err}");
+    // Global: the foreman needs the human's words.
+    let (code, _, err) = run(&["settings", "role-agent", "qa", "--agent", "claude"]);
+    assert_eq!(code, Some(10), "{err}");
+    let (code, out, err) = run(&[
+        "settings",
+        "role-agent",
+        "qa",
+        "--agent",
+        "claude",
+        "--model",
+        "sonnet",
+        "--quote",
+        "use sonnet for qa",
+    ]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.contains("qa  claude sonnet -  set "), "{out}");
+    assert!(out.contains("quote \"use sonnet for qa\""), "{out}");
+    let (_, out, _) = run(&["settings", "role-agents"]);
+    assert!(out.contains("qa  claude sonnet -"), "{out}");
+    // A later change replaces the entry; the earlier one stays readable with its quote.
+    let (code, _, err) = run(&[
+        "settings",
+        "role-agent",
+        "qa",
+        "--unset",
+        "--quote",
+        "drop it",
+    ]);
+    assert_eq!(code, Some(0), "{err}");
+    let (_, out, _) = run(&["settings", "role-agents"]);
+    let (now, history) = out.split_once("history:\n").expect("history");
+    assert!(now.starts_with("qa  unset  set "), "{now}");
+    assert_eq!(now.lines().count(), 1, "{now}");
+    let lines: Vec<&str> = history.lines().collect();
+    assert_eq!(lines.len(), 2, "{history}");
+    assert!(
+        lines[0].contains("quote \"use sonnet for qa\""),
+        "{history}"
+    );
+    assert!(lines[1].contains("quote \"drop it\""), "{history}");
+}
+
+/// it_59e90fcbf6: the foreman sets a project entry on the human's word. Off this release.
+#[test]
+#[ignore = "role-agent writes are off this release; the follow-up sets ROLE_AGENT_WRITES and drops this"]
+fn project_role_agent_set_and_read() {
+    let (d, fakes, _) = world("cli-role-agents-on");
+    let fm = fm_env(&d, None);
+    let fm = env_ref(&fm);
+    let o = pernix(
+        &d,
+        &fakes,
+        &p(&[
+            "project",
+            "role-agent",
+            "qa",
+            "--agent",
+            "claude",
+            "--quote",
+            "q",
+        ]),
+        &fm,
+    );
+    assert_eq!(o.status.code(), Some(0));
+    let v: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &p(&["--json", "project", "show"]),
+        0,
+    ))
+    .expect("json");
+    assert_eq!(v["roleAgents"][0]["entry"]["agent"], "claude");
+}

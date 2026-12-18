@@ -1,14 +1,15 @@
 //! R8 single instance over real `pernixd` processes: second start exits 0 with one log line and
-//! no second socket; SIGKILL frees the lock; two data dirs run side by side.
+//! no second socket; SIGKILL frees the lock; two data dirs run side by side; identity and stop
+//! answer while a repo opens.
 #![cfg(unix)]
 
 mod support;
 
 use std::ffi::OsStr;
-use std::os::unix::fs::MetadataExt as _;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::Path;
 
-use support::{Proc, Scratch, log_lines, peer_json, timestamped};
+use support::{PROC_WAIT, Proc, Scratch, Svc, log_lines, peer, peer_json, timestamped};
 
 #[test]
 fn second_start_exits_zero_with_holder_pid() {
@@ -142,4 +143,63 @@ fn lock_held_until_process_exit() {
         );
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
+}
+
+/// A daemon at the start of its first repo open, whose `git` waits until `<root>/release` exists
+/// (or the scratch is gone, so a failed test leaves no child). Also returns the pid of that `git`:
+/// the store kills it at its own limit, so while it lives the open still runs.
+fn opening(s: &Scratch) -> (Proc, u32) {
+    let (data, shim) = (s.root.join("data"), s.root.join("shim"));
+    for d in [&data, &shim] {
+        std::fs::create_dir_all(d).expect("dir");
+    }
+    let repo = s.clone(&s.bare("remote.git"), "main");
+    std::fs::write(data.join("repos"), format!("r1\t{}\n", repo.display())).expect("repos");
+    let (root, path) = (s.root.display(), std::env::var("PATH").expect("PATH"));
+    let git = shim.join("git");
+    let script = format!(
+        "#!/bin/sh\n[ -e '{root}/started' ] || echo $$ > '{root}/started'\n\
+         while [ -d '{root}' ] && [ ! -e '{root}/release' ]; do sleep 0.02; done\n\
+         PATH='{path}'; export PATH\nexec git \"$@\"\n"
+    );
+    std::fs::write(&git, script).expect("git shim");
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let path = format!("{}:{path}", shim.display());
+    let p = Proc::spawn_env(s, &data, &[], &[("PATH", &path)], None);
+    let end = std::time::Instant::now() + PROC_WAIT;
+    loop {
+        let pid = std::fs::read_to_string(s.root.join("started")).unwrap_or_default();
+        if let Some(pid) = pid.strip_suffix('\n') {
+            return (p, pid.parse().expect("git pid"));
+        }
+        assert!(std::time::Instant::now() < end, "no repo open started");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// it_da5f77d088: what `pernix daemon install` waits for (`/healthz` and `run/pernixd.pid`) is
+/// there while a repo open still runs; the board waits for the open.
+#[test]
+fn identity_answers_while_a_repo_opens() {
+    let s = Scratch::new("open-identity");
+    let (mut p, git) = opening(&s);
+    p.wait_up();
+    let h = peer_json(&p.data, "/healthz");
+    assert_eq!(h["pid"], p.pid(), "{h}");
+    assert!(Svc::alive(git), "identity answered only after the open");
+    std::fs::write(s.root.join("release"), "").expect("release");
+    let sys = peer_json(&p.data, "/api/system");
+    assert_eq!(sys["repos"][0]["repo"], "r1", "{sys}");
+}
+
+/// A stop does not wait for the repo open.
+#[test]
+fn stop_ends_a_daemon_that_opens_a_repo() {
+    let s = Scratch::new("open-stop");
+    let (mut p, git) = opening(&s);
+    p.wait_up();
+    let (status, body) = peer(&p.data, "POST", "/api/daemon/stop");
+    assert_eq!(status, 204, "{body}");
+    assert!(p.wait_exit().success());
+    assert!(Svc::alive(git), "stop waited for the open");
 }

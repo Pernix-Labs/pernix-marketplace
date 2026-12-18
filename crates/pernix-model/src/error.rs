@@ -163,6 +163,9 @@ pub enum RuleError {
     Listen {
         code: ListenRefusal,
     },
+    /// An agent acts on a role agent the human set, or that only the human sets, without the
+    /// human's quote (it_59e90fcbf6).
+    HumanWordRequired,
 }
 
 impl From<TextError> for RuleError {
@@ -268,6 +271,9 @@ impl fmt::Display for RuleError {
             Self::DocGateInvalid { doc, gate } => write!(f, "{doc:?} is {gate:?}"),
             Self::QuoteRequired => f.write_str("verbal approval needs the human's quote"),
             Self::QuoteNotAllowed => f.write_str("auto-approve takes no quote"),
+            Self::HumanWordRequired => f.write_str(
+                "the human set this agent, or only the human sets it: act only on the human's word, passed verbatim with --quote",
+            ),
             Self::LineCountRequired => f.write_str("markdown attachment needs its line count"),
             Self::UnknownCase => f.write_str("no such QA run or case"),
             Self::CasePassed => f.write_str("a passed case cannot be waived"),
@@ -371,6 +377,8 @@ pub enum Action {
     SetListenAddrs,
     /// Cards per column (cards-per-column C2).
     SetCardsPerColumn,
+    /// Agent of a role (it_59e90fcbf6).
+    SetRoleAgent,
 }
 
 /// Field named by the lock table (R2.3).

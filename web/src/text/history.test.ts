@@ -106,6 +106,15 @@ const ops = variants<Op>()(
   { "qa-declared": { from: null, to: true } },
   { "spike-report": "at_1" },
   { "spike-accepted": { by: "human", at: 0, noFollowUp: "covered" } },
+  {
+    "role-agent": {
+      role: "qa",
+      from: null,
+      to: { agent: "opencode", model: null, effort: "low" },
+      quote: "use opencode",
+      once: false,
+    },
+  },
 );
 true satisfies Covers<Op, typeof ops>;
 

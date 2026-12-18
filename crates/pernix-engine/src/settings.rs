@@ -1,5 +1,5 @@
 //! Daemon settings in `<data>/settings.json` (FD10, auto-merge-default D7):
-//! `{"inProgressLimit":n,"cardsPerColumn":n,"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..]}`,
+//! `{"inProgressLimit":n,"cardsPerColumn":n,"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..]}`,
 //! machine-local, never committed.
 //! Keys parse independently; save overwrites the keys this daemon owns and keeps every other
 //! key as read (an unreadable `autoMergeDefault`, a newer daemon's key).
@@ -7,8 +7,8 @@
 use std::fs;
 use std::io;
 
-use pernix_model::Millis;
 use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault, ListenAddr};
+use pernix_model::{Millis, RoleAgentSet};
 use serde_json::{Map, Value};
 
 use crate::core::DataDir;
@@ -37,6 +37,9 @@ pub struct Settings {
     /// Effective `listenAddrs` (listen-addresses C2): bad entries dropped; `None` = key absent
     /// or not an array (never a wider bind, R2.5).
     pub listen: Option<Vec<ListenAddr>>,
+    /// `roleAgents`: every global change, oldest first (it_59e90fcbf6); the last one of a role
+    /// counts. Unreadable entries are dropped, so the role's earlier change counts.
+    pub role_agents: Vec<RoleAgentSet>,
     /// The file's object as read; `save` writes it back with the stored keys overwritten.
     pub file: Map<String, Value>,
 }
@@ -145,7 +148,25 @@ fn parse(b: &[u8]) -> Option<Settings> {
         }
         Some(out)
     });
+    let role_agents = match m.get("roleAgents") {
+        None => Vec::new(),
+        Some(Value::Array(v)) => v
+            .iter()
+            .filter_map(|e| {
+                serde_json::from_value::<RoleAgentSet>(e.clone())
+                    .inspect_err(|_| {
+                        eprintln!("pernixd: settings.json roleAgents entry {e} dropped");
+                    })
+                    .ok()
+            })
+            .collect(),
+        Some(_) => {
+            eprintln!("pernixd: settings.json roleAgents unreadable, using built-in");
+            Vec::new()
+        }
+    };
     Some(Settings {
+        role_agents,
         in_progress,
         cards_per_column,
         auto_merge,
@@ -181,6 +202,12 @@ pub fn save(data: &DataDir, s: &Settings) -> io::Result<()> {
         m.insert(
             "listenAddrs".into(),
             serde_json::to_value(l).map_err(io::Error::other)?,
+        );
+    }
+    if !s.role_agents.is_empty() {
+        m.insert(
+            "roleAgents".into(),
+            serde_json::to_value(&s.role_agents).map_err(io::Error::other)?,
         );
     }
     write_atomic(data, FILE, &Value::Object(m).to_string())
