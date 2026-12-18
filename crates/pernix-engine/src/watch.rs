@@ -1886,6 +1886,7 @@ mod tests {
             writable: true,
             orphaned: false,
             last_output_at: None,
+            incarnation: None,
         }
     }
 

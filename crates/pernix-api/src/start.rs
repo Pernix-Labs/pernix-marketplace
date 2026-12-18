@@ -55,6 +55,7 @@ pub async fn start(
         return Err(ApiError::NotVerified(NotVerified {
             reason: VerifyReason::InOrcaTerminalWithoutClaim { handle: None },
             data_age_ms: None,
+            moved: false,
         }));
     };
     match req.phase {

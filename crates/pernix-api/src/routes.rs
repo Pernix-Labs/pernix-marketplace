@@ -474,6 +474,7 @@ impl FromRequestParts<Conn> for Who {
                     None => Err(ApiError::NotVerified(NotVerified {
                         reason: VerifyReason::InOrcaTerminalWithoutClaim { handle },
                         data_age_ms: None,
+                        moved: false,
                     })),
                 }
             }
@@ -713,6 +714,7 @@ async fn seat(app: &App, peer: Option<u32>, has_claim: bool, t_req: u64) -> Seat
         Seat::Refuse(NotVerified {
             reason,
             data_age_ms,
+            moved: false,
         })
     };
     let Some(pid) = peer else {

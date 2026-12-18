@@ -35,11 +35,14 @@ impl Published {
         let inputs = [Sections::TERMINALS, Sections::RUNS, Sections::WORKERS];
         let terms = match prev {
             Some(p) if !inputs.iter().any(|&s| changed.contains(s)) => Arc::clone(&p.terms),
-            _ => Arc::new(TermIndex::build(
-                &snap.terminals.rows,
-                &snap.runs.rows,
-                &snap.workers.rows,
-            )),
+            _ => {
+                let mut t =
+                    TermIndex::build(&snap.terminals.rows, &snap.runs.rows, &snap.workers.rows);
+                if let Some(p) = prev {
+                    t.set_ids(Arc::clone(p.terms.ids()));
+                }
+                Arc::new(t)
+            }
         };
         // The shared array is stamped by `step` after the swap, not here: `prev` still serves it.
         let fresh = prev.map_or_else(

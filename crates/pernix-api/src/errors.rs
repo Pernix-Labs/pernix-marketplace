@@ -433,6 +433,7 @@ mod tests {
                 ApiError::NotVerified(NotVerified {
                     reason: VerifyReason::PeerUnknown,
                     data_age_ms: None,
+                    moved: false,
                 }),
                 403,
                 "not-verified",

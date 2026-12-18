@@ -165,6 +165,8 @@ pub struct Terminal {
     pub orphaned: bool,
     /// Orca wall-clock ms.
     pub last_output_at: Option<i64>,
+    /// Orca's `incarnationId` of the row's terminal process (absent in older Orca).
+    pub incarnation: Option<Box<str>>,
 }
 
 /// Where an agent's blocked flag came from.

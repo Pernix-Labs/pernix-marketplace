@@ -59,6 +59,7 @@ fn term(handle: &str, pane: &str, pty: &str, out: Option<i64>) -> Terminal {
         writable: true,
         orphaned: false,
         last_output_at: out,
+        incarnation: None,
     }
 }
 
