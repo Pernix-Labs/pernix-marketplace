@@ -5,7 +5,7 @@
 
 Record-only. `requirements.md` is approved and frozen, so changes after approval are listed here. Where this file and a frozen doc disagree, this file wins.
 
-## AM1 Item page Back opens the board (human ruling 2026-12-18)
+## AM3 Item page Back opens the board (human ruling 2026-12-18)
 
 Ruling, quoted:
 
