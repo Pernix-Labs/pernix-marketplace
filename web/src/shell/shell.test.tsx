@@ -104,22 +104,21 @@ describe("desktop", () => {
     expect(html).toContain("PAGE");
   });
 
-  test("avatar is the current page on /settings and no nav item is (R5.2, R6.3)", () => {
+  test("avatar is never current; the Settings nav item is on /settings (R5.2, R6.3)", () => {
     const btn = /<button[^>]*aria-label="Account menu"[^>]*>/;
-    const board = render({});
-    expect(board.match(btn)?.[0]).not.toContain("aria-current");
-    expect(board.match(btn)?.[0]).not.toContain("px-avatarmenu__btn--active");
     R.path = "/settings";
     const html = render({}, "/settings");
-    expect(html.match(btn)?.[0]).toContain('aria-current="page"');
-    expect(html.match(btn)?.[0]).toContain("px-avatarmenu__btn--active");
+    expect(html.match(btn)?.[0]).not.toContain("aria-current");
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(html).toMatch(/href="\/settings"[^>]*aria-current="page"/);
   });
 
-  test("mobile root header has the account menu, current on /settings (R6.3)", () => {
+  test("mobile root header has the account menu; the tab bar marks Settings on /settings (R6.3)", () => {
     R.path = "/settings";
     const html = render({}, "/settings", true);
-    expect(html).toMatch(/<button[^>]*aria-label="Account menu"[^>]*aria-current="page"/);
+    expect(html).toMatch(/<button[^>]*aria-label="Account menu"[^>]*>/);
+    expect(html).not.toMatch(/<button[^>]*aria-label="Account menu"[^>]*aria-current/);
+    expect(html).toMatch(/href="\/settings"[^>]*aria-current="page"/);
   });
 
   test("badge hidden at 0, avatar falls back to Y", () => {

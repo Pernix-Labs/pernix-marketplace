@@ -173,31 +173,23 @@ test("F8: /settings holds the three settings and /system none (R6.1, R6.2)", asy
   for (const name of SETTINGS) await expect(page.getByRole("region", { name })).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]'),
-  ).toHaveCount(0);
+  ).toHaveAccessibleName("Settings");
   await page.goto("/system");
   await expect(page.getByRole("region", { name: "Daemon", exact: true })).toBeVisible();
   for (const name of SETTINGS) await expect(page.getByRole("region", { name })).toHaveCount(0);
 });
 
-test("F8: the account menu opens Settings and marks the avatar current (R5.2, R6.3)", async ({
+test("F8: the main menu opens Settings and marks it current (R5.2, R6.3)", async ({
   fake,
   page,
 }) => {
   fake.setSystem(systemHealthy);
   await open(page, fake, "/system");
-  const avatar = page.getByRole("button", { name: "Account menu" });
-  await expect(avatar).not.toHaveAttribute("aria-current", "page");
-  await avatar.click();
-  await page
-    .getByRole("menu", { name: "Account menu" })
-    .getByRole("menuitem", { name: "Settings" })
-    .click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole("region", { name: SETTINGS[0] })).toBeVisible();
-  await expect(avatar).toHaveAttribute("aria-current", "page");
-  await expect(
-    page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]'),
-  ).toHaveCount(0);
+  await expect(nav.locator('[aria-current="page"]')).toHaveAccessibleName("Settings");
 });
 
 const cards = (page: Page) => page.getByRole("region", { name: "Cards per column" });

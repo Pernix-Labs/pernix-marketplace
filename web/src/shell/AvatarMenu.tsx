@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from "preact/hooks";
 import { copyPernixOpen } from "../pages/Open";
-import { navigate, useRoute } from "../router";
 import { setTheme, type Theme, useTheme } from "../theme";
 import { Avatar } from "../ui/Avatar";
 import { Menu } from "../ui/Menu";
@@ -16,15 +15,13 @@ export function AvatarMenu({ login }: { login: string | null }) {
   const theme = useTheme();
   const close = useCallback(() => setOpen(false), []);
   const button = useRef<HTMLButtonElement>(null);
-  const here = useRoute().route.key === "settings";
   return (
     <div class="px-avatarmenu">
       <button
         ref={button}
         type="button"
-        class={here ? "px-avatarmenu__btn px-avatarmenu__btn--active" : "px-avatarmenu__btn"}
+        class="px-avatarmenu__btn"
         aria-label="Account menu"
-        aria-current={here ? "page" : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
@@ -45,12 +42,7 @@ export function AvatarMenu({ login }: { login: string | null }) {
                 onSelect: () => setTheme(t),
               })),
             },
-            {
-              items: [
-                { label: "Settings", onSelect: () => navigate("/settings") },
-                { label: "Copy pernix open", onSelect: () => void copyPernixOpen() },
-              ],
-            },
+            { items: [{ label: "Copy pernix open", onSelect: () => void copyPernixOpen() }] },
           ]}
         />
       )}
