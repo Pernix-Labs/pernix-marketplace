@@ -6,8 +6,8 @@
 use pernix_model::role_agent::{ROLE_AGENT_WRITES, human_set, item_entry};
 use pernix_model::{
     Action, AgentModelChange, AgentName, AgentRole, CommandKind, DocGate, DocKind, DocSet, Effort,
-    Field, Item, ItemType, ModelName, Op, Role, RoleAgentChange, RoleSet, RuleError, Skips, Stage,
-    Status,
+    Field, Item, ItemType, ModelName, Op, PreFailure, Role, RoleAgentChange, RoleSet, RuleError,
+    Skips, Stage, Status,
     text::{check_body, check_quote, check_reason, check_title},
 };
 
@@ -61,7 +61,21 @@ pub fn check<B: Board>(
             not_human_set(item, human)?;
             in_matrix(item, item.agent.as_ref(), item.model.as_ref(), *effort, ctx)?;
         }
-        C::SetRoleAgent { role, entry, quote } => {
+        C::SetRoleAgent {
+            role,
+            entry,
+            quote,
+            once,
+        } => {
+            if *once {
+                role_agent::check_starter(item, *role, by)?;
+                if entry.is_none() {
+                    return Err(matrix::refusal(
+                        matrix::start_row(item.ty),
+                        PreFailure::AgentMissing,
+                    ));
+                }
+            }
             // The Coordinator's entry is the item's agent, model and effort (R2.3 lock).
             if *role == AgentRole::Coordinator {
                 planning_only(item, Field::Agent)?;
@@ -280,7 +294,12 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             to: on,
         },
         C::RecordRuling { quote } => Op::Ruling { quote },
-        C::SetRoleAgent { role, entry, quote } => {
+        C::SetRoleAgent {
+            role,
+            entry,
+            quote,
+            once,
+        } => {
             let from = item_entry(item, role);
             if role == AgentRole::Coordinator {
                 item.agent = entry.map(|e| e.agent);
@@ -292,7 +311,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 from,
                 to: entry,
                 quote,
-                once: false,
+                once,
             }))
         }
         // `check` accepts only the kinds above.
@@ -329,7 +348,7 @@ fn allow(by: &By<'_>, roles: RoleSet, action: Action) -> Result<(), RuleError> {
 }
 
 /// The foreman changes the Coordinator's entry the human set only through `SetRoleAgent` with
-/// the human's quote (it_59e90fcbf6), once those writes are on.
+/// the human's quote (it_59e90fcbf6).
 fn not_human_set(item: &Item, human: bool) -> Result<(), RuleError> {
     if ROLE_AGENT_WRITES && !human && human_set(item, AgentRole::Coordinator) {
         Err(RuleError::HumanWordRequired)

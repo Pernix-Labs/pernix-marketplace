@@ -551,8 +551,8 @@ test("start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)", () => {
   expect(preFailureText({ "capacity-full": { running: 3, cap: 3 } })).toBe(
     "In-progress item limit reached (3/3).",
   );
-  for (const f of ["agent-missing", "model-missing"] as const)
-    expect(preFailureText(f)).toBe("Agent and model must come from the Pernix agent matrix");
+  expect(preFailureText("agent-missing")).toBe("Choose an agent.");
+  expect(preFailureText("model-missing")).toBe("Choose a model.");
   expect(targetHint("in-progress", { ...none, assignee: true })).toBe(
     "Asks the foreman to start it",
   );

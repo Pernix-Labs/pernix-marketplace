@@ -185,7 +185,7 @@ export function AssignTab(props: PartProps) {
           </div>
         </Panel>
       ) : (
-        <EmptyState title="No runs yet" size={mobile ? "mobile" : "page"}>
+        <EmptyState title="This item has no runs yet" size={mobile ? "mobile" : "page"}>
           Each start adds an attempt here with its agent, terminal and end reason.
         </EmptyState>
       )}

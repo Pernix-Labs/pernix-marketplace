@@ -72,7 +72,7 @@ export function exitFamily(words) {
   if (words[0] === 'worker') return new Set(codesOf('Worker'))
   if (words[0] === 'spec') return new Set(SPEC_CODES)
   const base = [0, ...codesOf('Local'), ...codesOf('ErrorKind')]
-  return new Set(words[0] === 'item' && words[1] === 'start' ? [...base, ...codesOf('Start')] : base)
+  return new Set((words[0] === 'item' || words[0] === 'role') && words[1] === 'start' ? [...base, ...codesOf('Start')] : base)
 }
 
 // Args per form, read from the clap derive tree in cli.rs as text (DD10): `form words joined by ' '` ->

@@ -128,7 +128,9 @@ export function PrCard({ view: v }: { view: ItemView }) {
       )}
       {refused && (
         <p role="alert">
-          {flagReasonText("merge-refused")} {refused.message}
+          {!v.flags.some((f) => f.reason === "merge-refused") &&
+            `${flagReasonText("merge-refused")} `}
+          {refused.message}
         </p>
       )}
     </Panel>

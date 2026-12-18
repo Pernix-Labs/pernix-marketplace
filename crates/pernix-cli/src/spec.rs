@@ -28,7 +28,7 @@ use crate::cli::{self, Cmd, Global};
 use crate::conn;
 use crate::exit::{self, Local};
 use crate::http::{self, Body, Head, Headers, Method};
-use crate::orca_write::{self, CallError, ORCA_CALL_KILL};
+use crate::orca_write::{self, CallError, ORCA_CALL_KILL, unknown_outcome};
 use crate::out::{self, Shape};
 use crate::start::scrub;
 use crate::{Env, sig};
@@ -345,18 +345,7 @@ fn call_text(e: &CallError, exe: &Path) -> String {
         CallError::NotFound => format!("orca not found: {}", exe.display()),
         CallError::Timeout => "timed out; outcome unknown".into(),
         CallError::Failed(_) if unknown_outcome(e) => "killed by a signal; outcome unknown".into(),
-        CallError::Failed(m) => orca_text(m),
-    }
-}
-
-/// The Orca write may have happened: the child timed out or was killed by a signal (Ctrl-C).
-/// shortcut: a signal is read from `orca_write`'s `exit signal:` text; a typed variant there is
-/// the upgrade if that text changes.
-fn unknown_outcome(e: &CallError) -> bool {
-    match e {
-        CallError::Timeout => true,
-        CallError::Failed(m) => m.starts_with("exit signal:"),
-        CallError::NotFound => false,
+        CallError::Failed(m) | CallError::BadReceipt(m) => orca_text(m),
     }
 }
 

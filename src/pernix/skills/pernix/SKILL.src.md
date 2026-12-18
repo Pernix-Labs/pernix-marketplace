@@ -70,9 +70,10 @@ A Spike is research that ends in a report: it goes Planned -> In Progress -> Don
 - Read on demand, never from memory: project changes ring no doorbell and print no watch line.
 - No charter, ruling or context yet: an empty view, exit 0, with `repos` at least 1 and no `unreadable`. Go on with the item's description and its rulings, read no other file for them, never ask the human to migrate.
 - A read of a known project exits 0. `repos` 0 or a non-empty `unreadable` in `pernix project show --project <key> --json`: project data is unknown; never treat the rulings as empty. `pernix project rulings --project <key> --json` exit 16: no such project; check `<key>` against the item.
-- Write, foreman or human only, each with `--key <k>`: `pernix project ruling add --project <key> --quote "<verbatim>"` (`--quote-file <file>` for long text, `--item <id>` when given on that item's thread, `--given <utc>`), `pernix project context add --project <key> --path <path> --why "<line>"` (or `--link <url>`), `pernix project context rm --project <key> <id>`. Exit 18: retry at the next wake with the same `--key`. Exit 16: fix `<key>`.
+- Write, foreman or human only, each with `--key <k>`: `pernix project ruling add --project <key> --quote "<verbatim>"` (`--quote-file <file>` for long text, `--item <id>` when given on that item's thread, `--given <utc>`), `pernix project context add --project <key> --path <path> --why "<line>"` (or `--link <url>`), `pernix project context note --project <key> --title "<line>" --text "<text>"` (`--machine <label>` when it holds for one machine only, `--replaces <id>` to change a note), `pernix project context rm --project <key> <id>`. Exit 18: retry at the next wake with the same `--key`. Exit 16: fix `<key>`.
 - `pernix project charter edit` and `pernix project ruling retire` are human only.
-- Notes: practical knowledge every agent may read. A note never overrides a ruling.
+- Notes: practical knowledge every agent may read. Title one line of at most 120 B, text at most 2048 B, at most 30 notes per project: `pernix project context note` exit 15 with `the project holds 30 notes` -> merge or remove notes, never a log. `--machine` is a short label you choose, never the host name.
+- A note never holds a secret or private data (token, password, user name, home path, private repo name): a public repo's `pernix` branch is on GitHub. A note never overrides a ruling.
 
 ## Role agents
 
@@ -81,10 +82,9 @@ A Spike is research that ends in a report: it goes Planned -> In Progress -> Don
 - Set with `--agent <agent>`, and `--model <model>` and `--effort <effort>` when wanted; `--unset` removes the level's entry:
   - Item: `pernix item role-agent <id> <role> --agent <agent>`. The human, the foreman for every role, the item's Coordinator for the four roles below it. The Coordinator's entry is the item's agent, model and effort, set in Draft and Planned only.
   - Project: `pernix project role-agent <role> --project <key> --agent <agent> --quote "<verbatim>" --key <k>`. Global: the `settings role-agent <role> --agent <agent> --quote "<verbatim>"` form of `pernix`. The human, or the foreman on the human's word.
-  - One start: `pernix item start <id> --use-agent <agent>`, with `--use-model` and `--use-effort` when wanted. The item keeps its own entry.
+  - One start: `pernix item start <id> --use-agent <agent>`, or the Coordinator's `pernix role start <id> <role> --spec-file <file> --use-agent <agent>` for the four roles below it, with `--use-model` and `--use-effort` when wanted. The item keeps its own entry.
 - An entry the human set: change it, or replace it for one start, only on the human's word, passed verbatim with `--quote`. Without it: exit 10 `HumanWordRequired`. Never write a quote the human did not give.
 - A change applies to the next start: a running worker keeps its agent. History keeps actor, time and quote.
-- This release reads item and project entries and starts with them, but refuses item, project and one-start writes (exit 15, naming the next release). Global entries can be set. Until then the foreman changes a human-set Coordinator entry with `pernix item edit <id>` (`--agent`, `--model`, `--effort`), which takes no quote and does not check for one: still only on the human's word.
 
 ## Gates
 

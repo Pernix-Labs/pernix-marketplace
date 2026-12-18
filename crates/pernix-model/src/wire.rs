@@ -1243,6 +1243,26 @@ pub struct StartPlan {
     pub role: Option<Box<str>>,
 }
 
+/// `POST /api/items/{id}/role-start`: what `pernix role start` asks before it starts anything.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RoleStartRequest {
+    pub role: crate::role_agent::AgentRole,
+    /// Agent for this start only (`--use-agent`), with the human's quote when needed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub once: Option<crate::role_agent::OnceAgent>,
+}
+
+/// The role's agent for this start and the Coordinator's own worktree, where it starts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleStartPlan {
+    pub entry: crate::role_agent::RoleAgent,
+    /// Orca id of the caller's worktree.
+    pub worktree: Box<str>,
+    pub worktree_path: Box<str>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Placement {

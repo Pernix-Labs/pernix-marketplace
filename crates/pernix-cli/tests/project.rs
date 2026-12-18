@@ -690,40 +690,9 @@ fn project_bad_key_exits_2_sends_nothing() {
     assert_eq!(h, "[]\n");
 }
 
-/// it_3402bde059 BRK-1: this release reads notes only; `context note` is refused with the
-/// release named and nothing is written.
-#[test]
-fn note_add_refused_this_release() {
-    let (d, fakes, _) = world("cli-proj-note-off");
-    let fm = fm_env(&d, None);
-    let fm = env_ref(&fm);
-    let o = pernix(
-        &d,
-        &fakes,
-        &p(&["project", "context", "note", "--title", "t", "--text", "x"]),
-        &fm,
-    );
-    let e = String::from_utf8(o.stderr).expect("utf-8");
-    eprintln!(
-        "$ pernix project context note --title t --text x\n{e}(exit {:?})",
-        o.status.code()
-    );
-    assert_eq!(o.status.code(), Some(15), "{e}");
-    let want = format!(
-        "pernix {} reads notes only: adding or changing a note opens in the next release",
-        env!("CARGO_PKG_VERSION")
-    );
-    assert!(e.contains(&want), "{e}");
-    assert_eq!(
-        expect(&d, &fakes, &[], &p(&["--json", "project", "context"]), 0),
-        "[]\n"
-    );
-}
-
 /// it_3402bde059: the foreman adds, changes, reads and removes a note; the list shows titles
 /// only, `show` and `--full` the text. Prints each command for the PR evidence (`--nocapture`).
 #[test]
-#[ignore = "note writes are off this release; the follow-up sets NOTE_WRITES and drops this"]
 fn notes_add_change_show_remove() {
     let (d, fakes, _) = world("cli-proj-notes");
     let fm = fm_env(&d, None);
@@ -860,10 +829,10 @@ fn notes_add_change_show_remove() {
     );
 }
 
-/// it_59e90fcbf6 Q3: this release reads role agents only; a project entry is refused with the
-/// release named, the global one (machine-local) is set by the foreman on the human's word.
+/// it_59e90fcbf6: the foreman sets a project entry on the human's word; the global entry
+/// (machine-local) is set by the foreman on the human's word too.
 #[test]
-fn role_agent_writes_this_release() {
+fn role_agent_writes() {
     let (d, fakes, _) = world("cli-role-agents");
     let fm = fm_env(&d, None);
     let fm = env_ref(&fm);
@@ -895,8 +864,7 @@ fn role_agent_writes_this_release() {
         "--quote",
         "q",
     ]);
-    assert_eq!(code, Some(15), "{err}");
-    assert!(err.contains("opens in the next release"), "{err}");
+    assert_eq!(code, Some(0), "{err}");
     // Global: the foreman needs the human's words.
     let (code, _, err) = run(&["settings", "role-agent", "qa", "--agent", "claude"]);
     assert_eq!(code, Some(10), "{err}");
@@ -939,9 +907,8 @@ fn role_agent_writes_this_release() {
     assert!(lines[1].contains("quote \"drop it\""), "{history}");
 }
 
-/// it_59e90fcbf6: the foreman sets a project entry on the human's word. Off this release.
+/// it_59e90fcbf6: the foreman sets a project entry on the human's word, and reads it back.
 #[test]
-#[ignore = "role-agent writes are off this release; the follow-up sets ROLE_AGENT_WRITES and drops this"]
 fn project_role_agent_set_and_read() {
     let (d, fakes, _) = world("cli-role-agents-on");
     let fm = fm_env(&d, None);

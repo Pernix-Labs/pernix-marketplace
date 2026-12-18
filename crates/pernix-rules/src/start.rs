@@ -35,11 +35,19 @@ pub fn check_ready<B: Board>(
     }
     let by = By::new(item, actor);
     if let Some(cause) = restart_cause {
-        restart::check(item, cause, None, &by, ctx.board)?;
+        restart::check(item, cause, None, once, &by, ctx.board)?;
         crate::role_agent::check_once(item, once, &by, ctx.board.matrix())?;
         return Ok(item.status);
     }
-    let p = transition::start_checks(item, AssigneeKind::Agent, None, capacity_override, &by, ctx)?;
+    let p = transition::start_checks(
+        item,
+        AssigneeKind::Agent,
+        None,
+        once,
+        capacity_override,
+        &by,
+        ctx,
+    )?;
     crate::role_agent::check_once(item, once, &by, ctx.board.matrix())?;
     Ok(p.to)
 }
@@ -68,7 +76,7 @@ pub fn check_request<B: Board>(
         if item.start_request.is_some() {
             return Err(RuleError::AssignmentOpen);
         }
-        return restart::check_target(item, ctx.board).map(|_| true);
+        return restart::check_target(item, None, ctx.board).map(|_| true);
     }
     let to = match item.ty {
         ItemType::Spec => Status::Specifying,

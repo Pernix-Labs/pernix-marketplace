@@ -1,3 +1,4 @@
+import "./docs.css";
 import { useRef, useState } from "preact/hooks";
 import type { Applied, DocKind, EventView, ItemView } from "../api";
 import { KINDS } from "../board/Card";

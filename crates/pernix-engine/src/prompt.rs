@@ -48,7 +48,7 @@ pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
              Skill:     {skill}\n\
              Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
              Prefix every pernix call with: PERNIX_AGENT={agent} PERNIX_MODEL={model}\n\
-             Role: coordinate. Doc phases (requirements, design, tasks) are skipped: no pernix spec materialize. Start one worker through Orca orchestration to do the work on a branch, commit and push, then Code Review and QA agents. Never write code yourself.\n\
+             Role: coordinate. Doc phases (requirements, design, tasks) are skipped: no pernix spec materialize. Start one worker through Orca orchestration to do the work on a branch, commit and push, then a Code Review agent and a QA runner. Never write code yourself.\n\
              Worker reported:  pernix worker dispose <dispatch>, then pernix item branch, pernix item pushed, gh pr create, pernix item move {id} --to code-review\n\
              {cases}\
              Leaked terminals: pernix worker sweep\n\

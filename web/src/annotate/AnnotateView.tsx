@@ -287,6 +287,9 @@ export function AnnotateView(props: PartProps) {
           ? APPROVED_WARN
           : ""
       : "";
+  // A closed item with no notes and nothing sent: the Notes column would show its heading alone.
+  const quiet =
+    ro && notes.state === "ok" && all.length === 0 && !warn && req.st.s !== "sent" && !ed;
   const controls = !ro && notes.state === "ok" && (
     <RequestControls
       req={req}
@@ -381,7 +384,7 @@ export function AnnotateView(props: PartProps) {
             <Skeleton />
           </div>
         )}
-        <aside class="px-annotate__notes" aria-label="Notes">
+        <aside class="px-annotate__notes" aria-label="Notes" hidden={quiet}>
           <header class="px-notes__head">
             <h2 class="px-notes__title">Notes</h2>
             {!mobile && controls}

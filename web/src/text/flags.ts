@@ -16,8 +16,8 @@ export const canRestart = (s?: Status) => s === "specifying" || s === "in-progre
 
 const DROP =
   "Drop the assignment to start again from Planned. The branch and any open pull request stay.";
-export const CLOSING =
-  "The pull request is merged. The foreman cleans up and moves the item to Done.";
+const MERGED = "The pull request is merged.";
+export const CLOSING = `${MERGED} The foreman cleans up and moves the item to Done.`;
 
 type Ctx = Partial<Pick<ItemView, "dag" | "pr" | "skips" | "status" | "writable">> & {
   inProgress?: InProgressView;
@@ -91,7 +91,7 @@ export function flagReasonText(r: FlagReason, ctx: Ctx = {}): string {
     canRestart(ctx.status)
       ? restart
       : done
-        ? CLOSING
+        ? ""
         : merged || !own
           ? "The foreman has to decide how it continues."
           : DROP;
@@ -118,7 +118,9 @@ export function flagReasonText(r: FlagReason, ctx: Ctx = {}): string {
         : "In-progress item limit reached.";
     case "merge-permission":
       return merged
-        ? "The pull request is merged."
+        ? done
+          ? ""
+          : MERGED
         : `The pull request waits for ${your} permission to merge.`;
     case "merge-refused":
       return "GitHub refused the merge.";
@@ -127,21 +129,19 @@ export function flagReasonText(r: FlagReason, ctx: Ctx = {}): string {
     case "agent-blocked":
       return `The agent waits for ${your} input in its terminal.`;
     case "pr-verdict":
-      return merged
-        ? "The pull request is merged."
-        : "The pull request waits for the foreman's verdict.";
+      return merged ? (done ? "" : MERGED) : "The pull request waits for the foreman's verdict.";
     case "qa-env":
       return "The QA environment is not ready. The foreman has to fix it.";
     case "dispatch-failed":
-      return `The agent's run failed. ${next("It needs a restart.")}`;
+      return `The agent's run failed. ${next("It needs a restart.")}`.trim();
     case "dispatch-lost":
-      return `The agent's run was lost. ${next("It needs a restart.")}`;
+      return `The agent's run was lost. ${next("It needs a restart.")}`.trim();
     case "terminal-gone":
       return "The terminal is gone.";
     case "no-heartbeat":
-      return `The agent has shown no activity since it started. ${next("It may need a restart.")}`;
+      return `The agent has shown no activity since it started. ${next("It may need a restart.")}`.trim();
     case "paused":
-      return `The agent is paused. ${done ? CLOSING : own ? "Ask the foreman to resume it." : ""}`.trim();
+      return `The agent is paused. ${done ? "" : own ? "Ask the foreman to resume it." : ""}`.trim();
     case "seal-mismatch":
       return "This item's files no longer match its seal.";
     case "start-requested":

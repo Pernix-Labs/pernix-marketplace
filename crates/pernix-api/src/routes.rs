@@ -196,6 +196,7 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/items/{id}/commands", On::Both),
     r("GET", "/api/items/{id}", On::Both),
     r("POST", "/api/items/{id}/start", On::Cli),
+    r("POST", "/api/items/{id}/role-start", On::Cli),
     r("POST", "/api/items/{id}/dag", On::Cli),
     r("GET", "/api/items/{id}/dag/spec", On::Cli),
     r("POST", "/api/items/{id}/threads/{th}/read", On::Both),
@@ -260,6 +261,7 @@ pub fn router() -> Router<Conn> {
         .route("/api/items/{id}/path", get(item_path))
         .route("/api/items/{id}/commands", post(command))
         .route("/api/items/{id}/start", post(start::start))
+        .route("/api/items/{id}/role-start", post(start::role_start))
         .route("/api/items/{id}/dag", post(dag::dag))
         .route("/api/items/{id}/dag/spec", get(dag::spec))
         .route("/api/items/{id}/threads/{th}/read", post(mark_read))
@@ -1155,9 +1157,7 @@ async fn command(
     | CommandKind::RecordDispatch(a) = &mut kind
     {
         a.actor.foreman = false;
-        crate::role_agents::gate(a.once.is_some())?;
     }
-    crate::role_agents::gate(matches!(kind, CommandKind::SetRoleAgent { .. }))?;
     let go = |who: Who, kind: CommandKind| {
         with_core(&c.app, move |core, cache| {
             let mut out = Vec::new();
@@ -1941,7 +1941,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 53);
+        assert_eq!(ROUTES.len(), 54);
     }
 
     #[test]
