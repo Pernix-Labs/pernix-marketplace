@@ -14,8 +14,14 @@ export type MobileHeaderProps =
   | { variant: "detail"; id: string; fallback: string }
   | { variant: "form"; title: string; fallback: string };
 
-const Back = ({ to }: { to: string }) => (
-  <IconButton icon="chevron-left" label="Back" size="touch" onClick={() => goBack(to)} />
+/** An item page opens `to` (the board); a form goes back in history when it came from an in-app entry. */
+const Back = ({ to, inHistory = false }: { to: string; inHistory?: boolean }) => (
+  <IconButton
+    icon="chevron-left"
+    label="Back"
+    size="touch"
+    onClick={() => (inHistory ? goBack(to) : navigate(to))}
+  />
 );
 
 export function MobileHeader(props: MobileHeaderProps) {
@@ -59,7 +65,7 @@ export function MobileHeader(props: MobileHeaderProps) {
     case "form":
       return (
         <div class="px-mhead px-mhead--back">
-          <Back to={props.fallback} />
+          <Back to={props.fallback} inHistory />
           <span class="px-mhead__title">{props.title}</span>
         </div>
       );
