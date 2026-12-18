@@ -80,7 +80,7 @@ Every command as `caffeinate -i -s timeout 1800 <command>`, long ones in backgro
 
 ## Tasks
 
-- [ ] 1 Reproduce the defect on unfixed code, red test and fake rows
+- [x] 1 Reproduce the defect on unfixed code, red test and fake rows
   - Files: crates/pernix-daemon/tests/support/mod.rs, crates/pernix-daemon/tests/support/world.rs, crates/pernix-daemon/tests/actors.rs, docs/specs/2026-12-18-orca-restart-identity/pr-facts.md
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
