@@ -348,7 +348,7 @@ fn allow(by: &By<'_>, roles: RoleSet, action: Action) -> Result<(), RuleError> {
 }
 
 /// The foreman changes the Coordinator's entry the human set only through `SetRoleAgent` with
-/// the human's quote (it_59e90fcbf6), once those writes are on.
+/// the human's quote (it_59e90fcbf6).
 fn not_human_set(item: &Item, human: bool) -> Result<(), RuleError> {
     if ROLE_AGENT_WRITES && !human && human_set(item, AgentRole::Coordinator) {
         Err(RuleError::HumanWordRequired)
