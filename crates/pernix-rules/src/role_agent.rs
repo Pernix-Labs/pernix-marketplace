@@ -3,8 +3,9 @@
 
 use pernix_model::role_agent::{human_set, item_entry, resolve};
 use pernix_model::{
-    Action, AgentRole, Effort, Item, ModelName, OnceAgent, Op, PreFailure, ProjectKey, Role,
-    RoleAgent, RoleAgentChange, RoleAgentView, RuleError, text::check_quote,
+    Action, Actor, AgentRole, DocKind, Effort, Item, ItemType, ModelName, OnceAgent, Op,
+    PreFailure, ProjectKey, Role, RoleAgent, RoleAgentChange, RoleAgentView, RuleError,
+    text::check_quote,
 };
 
 use crate::board::{Board, Stamp};
@@ -62,6 +63,50 @@ pub fn check_agent(item: &Item, entry: Option<&RoleAgent>, m: &Matrix) -> Result
     let Some(e) = entry else { return Ok(()) };
     m.check(Some(e.agent.as_str()), None, None, false)
         .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
+}
+
+/// Only the item's Coordinator starts a role, and only one of the four below it. A Spike's
+/// assignee is no Coordinator.
+pub(crate) fn check_starter(item: &Item, role: AgentRole, by: &By<'_>) -> Result<(), RuleError> {
+    let coordinated = item.ty != ItemType::Spike;
+    if role != AgentRole::Coordinator && by.roles.contains(Role::AS) && coordinated {
+        Ok(())
+    } else {
+        Err(RuleError::ActorNotAllowed {
+            role: primary(by.roles),
+            action: Action::Start,
+        })
+    }
+}
+
+/// `pernix role start`: an open item, the starter, a role whose doc the item holds, and the rights
+/// and agent name of a one-start choice.
+pub fn check_role_start(
+    item: &Item,
+    role: AgentRole,
+    once: Option<&OnceAgent>,
+    actor: &Actor,
+    m: &Matrix,
+) -> Result<(), RuleError> {
+    if item.status.is_terminal() {
+        return Err(RuleError::ItemTerminal);
+    }
+    let by = By::new(item, actor);
+    check_starter(item, role, &by)?;
+    if item.ty == ItemType::Task {
+        let doc = match role {
+            AgentRole::Product => Some(DocKind::Requirements),
+            AgentRole::Architect => Some(DocKind::Design),
+            AgentRole::Teamlead => Some(DocKind::Tasks),
+            AgentRole::Coordinator | AgentRole::Qa => None,
+        };
+        if let Some(doc) = doc {
+            return Err(RuleError::DocNotAllowed { doc });
+        }
+    }
+    let Some(o) = once else { return Ok(()) };
+    check_rights(item, role, o.quote.as_deref(), &by)?;
+    check_agent(item, Some(&o.entry), m)
 }
 
 /// A one-start choice for the Coordinator: rights and agent name.

@@ -97,15 +97,15 @@ gh pr view <branch> --json state,url
 
 Orca can run a worker without showing its terminal: the handle's row in `orca terminal list --json` has `orphaned: true` and a `tabId` that starts `pty:`. The worker runs, but every `pernix` command there is refused with `tab-not-open`. The state can start after your check and can clear by itself.
 
-1. Right after each `worker-start`, read the row of its handle. Normal tab -> go on.
+1. Right after each `worker-start` and `pernix role start`, read the row of its handle. Normal tab -> go on.
 2. No tab, and the worker's brief has no `pernix` command -> go on.
 3. No tab, and the worker still must run `pernix` -> replace it now: `orca orchestration worker-stop --dispatch <dispatch> --json`, `pernix worker dispose <dispatch>`, then:
    - Doc author: a new author (`## Spec phases` in `SKILL.md`). Its goal also names the draft the first one left.
-   - Every worker except a doc author, reviewer or QA agent: the worker-failure rule of `## Implementation` in `SKILL.md`, `orca orchestration worker-start --task <t> --retry-of <dispatch> <placement> <agent flags> --json`, with the placement and agent flags of the first start. Never `task-create`: the task id, its brief and the tasks that depend on it stay. One placement changes:
+   - Every worker except a doc author, reviewer or QA runner: the worker-failure rule of `## Implementation` in `SKILL.md`, `orca orchestration worker-start --task <t> --retry-of <dispatch> <placement> <agent flags> --json`, with the placement and agent flags of the first start. Never `task-create`: the task id, its brief and the tasks that depend on it stay. One placement changes:
      - `--worktree new-child --name <name>` -> `--worktree path:<path>`, the first worker's worktree as the dispose printed it, no `--name`. Its work stays there. Every later `pernix worker rm-worktree` names the first dispatch: the retry created no worktree.
 
      Once its row passes step 1 and the first worker left work, name it: `orca terminal send --terminal <handle> --text "Continue, do not start over. Left by the first worker: <branch, commits, files, doc paths>" --enter --json`.
-   - Reviewer or QA agent: `orca orchestration task-create --spec "<brief>" --json` with the same brief, then `orca orchestration worker-start --task <t> <agent flags> --worktree new-child --name <name> --json`. Its brief also says: first run `git reset --keep <head sha>` in your new worktree and stay on its branch, never detach. After its own dispose, from your worktree: `pernix worker rm-worktree <dispatch>`. It deletes that branch too, and only when the worktree is on it.
+   - Reviewer or QA runner: `orca orchestration task-create --spec "<brief>" --json` with the same brief, then `orca orchestration worker-start --task <t> <agent flags> --worktree new-child --name <name> --json`. Its brief also says: first run `git reset --keep <head sha>` in your new worktree and stay on its branch, never detach. After its own dispose, from your worktree: `pernix worker rm-worktree <dispatch>`. It deletes that branch too, and only when the worktree is on it.
 4. A worker reports `tab-not-open` later -> read its row again. Normal tab -> reply that it runs the command again. No tab -> step 3; a reviewer's new brief names the report file the first one kept, as input to check, never to record unread.
 5. The second terminal has no tab either -> ask the foreman, naming both handles.
 
