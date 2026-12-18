@@ -687,6 +687,8 @@ pub struct Hop {
     pub env: Option<ExecEnv>,
     /// Exe path (`Image::path`); `None` = unreadable.
     pub path: Option<&'static str>,
+    /// Start time (`ProcInfo::start`).
+    pub start: u64,
 }
 
 /// Scripted ancestry of this in-process client: hop 0 is this process, hop `i + 1` the parent
@@ -754,6 +756,9 @@ impl ProcInfo for Chain {
             basename: h.image.into(),
             path: h.path.map(Into::into),
         })
+    }
+    fn start(&self, pid: u32) -> std::io::Result<u64> {
+        self.hop(pid).map(|(h, _)| h.start)
     }
 }
 

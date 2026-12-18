@@ -553,9 +553,11 @@ mod seat {
             image,
             env: Some(ExecEnv {
                 handle: handle.map(Into::into),
+                pane: None,
                 launch,
             }),
             path: None,
+            start: 1,
         }
     }
 
@@ -564,6 +566,7 @@ mod seat {
             image,
             env: None,
             path: None,
+            start: 1,
         }
     }
 
