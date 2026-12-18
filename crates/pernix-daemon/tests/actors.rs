@@ -732,6 +732,7 @@ mod seat {
         ]);
         let v = refused(&d.cli(), &id, "t5").await;
         assert!(in_orca(&v), "T5: {v}");
+        d.clock.advance(2_000);
         let (actor_a, ch) = acted(&agent(&d, A), &id, "t5c").await;
         assert_eq!(
             (&actor_a["agent"]["handle"], &ch),
@@ -851,6 +852,7 @@ mod seat {
             c.set(hops);
             let v = refused(&d.cli(), &id, k).await;
             assert!(in_orca(&v), "{k}: {v}");
+            d.clock.advance(2_000);
             let (actor, ch) = acted(&agent(&d, "b2"), &id, &format!("{k}c")).await;
             assert_eq!(actor["agent"]["handle"], handle("b2"), "{k}");
             assert_eq!(ch, "cli-terminal", "{k}");
@@ -911,12 +913,44 @@ mod seat {
         d.stop();
     }
 
-    /// R1.1: a known agent whose handle changed goes on with its unchanged claim, reads and
-    /// writes alike. Red until task 5: `no-row` on both.
-    #[ignore = "red until task 5 of 2026-12-18-orca-restart-identity"]
+    /// Hops of a later agent in the shell of `A`: its `claude` has another start time.
+    fn later_hops(n: &str) -> Vec<Hop> {
+        vec![
+            hop("pernix", Some(&handle(n)), false),
+            hidden("zsh"),
+            at(hop("claude", Some(&handle(n)), false), 3),
+            hidden("zsh"),
+        ]
+    }
+
+    fn at(mut h: Hop, start: u64) -> Hop {
+        h.start = start;
+        h
+    }
+
+    /// Refusal detail and message of a `not-verified` answer.
+    fn refusal(r: &support::Reply) -> (Value, String) {
+        let e = err(r, 403);
+        (
+            e["detail"]["not-verified"].clone(),
+            e["message"].as_str().unwrap_or_default().to_owned(),
+        )
+    }
+
+    /// Read and write of agent `A` both answer 200; the write's actor is `handle(A)`.
+    async fn goes_on(d: &Daemon, id: &str, k: &str) {
+        let board = agent(d, A).get("/api/board").await;
+        assert_eq!(board.status, 200, "{k} read: {}", text(&board));
+        let (actor, _) = acted(&agent(d, A), id, k).await;
+        assert_eq!(actor["agent"]["handle"], handle(A), "{k}");
+    }
+
+    /// R1.1-R1.4: a known agent whose handle changed goes on with its unchanged claim, reads and
+    /// writes alike, through more changes and a restart. Its foreman role follows its current
+    /// terminal (R2.2, R2.3).
     #[tokio::test(flavor = "current_thread")]
     async fn changed_agent_goes_on() {
-        let (mut d, _c, _s, id) = world(
+        let (mut d, _c, s, id) = world(
             "seat-changed",
             &[("wt-a1", None), ("wt-b2", None)],
             false,
@@ -931,25 +965,201 @@ mod seat {
             "known before the change"
         );
         new_handle(&d, A, "d4").await;
-        let board = agent(&d, A).get("/api/board").await;
-        let post = json!({"kind": "open-thread", "body": "g2", "needsReply": false, "images": [], "cites": []});
-        let write = cmd(&agent(&d, A), &id, "g2", &post).await;
-        println!(
-            "read {} {}",
-            board.status,
-            String::from_utf8_lossy(&board.body)
+        goes_on(&d, &id, "g2").await;
+        new_handle(&d, A, "d5").await;
+        goes_on(&d, &id, "g3").await;
+        d.stop();
+        d.start();
+        read_rows(&d, &s).await;
+        goes_on(&d, &id, "g4").await;
+        // A claim with the newest handle is the same agent: its actor is H1.
+        let (actor, _) = acted(
+            &claim(&d, &handle("d5"), "tab-a1:leaf-a1", "wt-a1"),
+            &id,
+            "g5",
+        )
+        .await;
+        assert_eq!(actor["agent"]["handle"], handle(A), "claim with H3");
+        // Watch acks are not refused as unverified.
+        let r = agent(&d, A).post_json("/api/watch/acks", &json!({})).await;
+        let kind =
+            serde_json::from_slice::<Value>(&r.body).map_or(Value::Null, |v| v["kind"].clone());
+        assert!(
+            !(r.status == 403 && kind == "not-verified"),
+            "acks: {}",
+            text(&r)
         );
-        println!(
-            "write {} {}",
-            write.status,
-            String::from_utf8_lossy(&write.body)
+        for (who, foreman) in [("d5", true), ("b2", false)] {
+            let mut runs = fixture("orchestration.runList.json");
+            runs["runs"][0]["coordinator_handle"] = json!(handle(who));
+            std::fs::write(
+                d.fixtures.join("orchestration.runList.json"),
+                runs.to_string(),
+            )
+            .expect("runs");
+            d.clock.advance(3_000);
+            // An unlisted claim forces one read, so the runs are current on return.
+            claim(&d, &handle("99"), "tab-99:leaf-99", "wt-99")
+                .get("/api/board")
+                .await;
+            let (actor, _) = acted(&agent(&d, A), &id, &format!("fm-{who}")).await;
+            assert_eq!(actor["agent"]["foreman"], foreman, "run on {who}");
+        }
+        d.stop();
+    }
+
+    /// R3.1, R3.2: an agent that implemented an item cannot review it after its handle changed,
+    /// with its old handle or its new one. Another agent's review is accepted.
+    #[tokio::test(flavor = "current_thread")]
+    async fn changed_agent_never_reviews_its_own_work() {
+        let (mut d, c, s, id) = world(
+            "seat-own-review",
+            &[("wt-a1", None), ("wt-b2", None)],
+            false,
+            agent_hops(A),
+        )
+        .await;
+        d.clock.advance(2_000);
+        to_code_review(&d, &human(&d, &s), &id, A).await;
+        new_handle(&d, A, "d4").await;
+        let rep = md(&human(&d, &s), &id, "review.md", "report\n").await;
+        let review = json!({"kind": "record-review", "report": rep, "verdict": "pass", "head": "01".repeat(20)});
+        for (k, who) in [
+            ("r1", agent(&d, A)),
+            ("r2", claim(&d, &handle("d4"), "tab-a1:leaf-a1", "wt-a1")),
+        ] {
+            let r = cmd(&who, &id, k, &review).await;
+            assert_eq!(err(&r, 403)["kind"], "rule", "{k}: {}", text(&r));
+            assert!(text(&r).contains("not independent"), "{k}: {}", text(&r));
+        }
+        c.set(agent_hops("b2"));
+        d.clock.advance(2_000);
+        ok(&cmd(&agent(&d, "b2"), &id, "r3", &review).await);
+        d.stop();
+    }
+
+    /// R3.6, NG6: A and B run one after the other in one shell, and both had a command before the
+    /// change. Both go on as H1 after it, and B's review of A's work is refused.
+    #[tokio::test(flavor = "current_thread")]
+    async fn two_agents_known_before_the_change_stay_one() {
+        let (mut d, c, s, id) = world(
+            "seat-two",
+            &[("wt-a1", None), ("wt-b2", None)],
+            false,
+            agent_hops(A),
+        )
+        .await;
+        // A's claude is process 2 (start 1); B's claude is process 3 (start 2). Each shell
+        // position keeps its start time while the other agent calls.
+        let a_hops = vec![
+            hop("pernix", Some(&handle(A)), false),
+            hidden("zsh"),
+            hop("claude", Some(&handle(A)), false),
+            at(hidden("zsh"), 2),
+        ];
+        let b_hops = vec![
+            hop("pernix", Some(&handle(A)), false),
+            hidden("zsh"),
+            hidden("zsh"),
+            at(hop("claude", Some(&handle(A)), false), 2),
+            hidden("zsh"),
+        ];
+        c.set(a_hops.clone());
+        d.clock.advance(2_000);
+        to_code_review(&d, &human(&d, &s), &id, A).await;
+        c.set(b_hops.clone());
+        d.clock.advance(2_000);
+        acted(&agent(&d, A), &id, "two-b1").await;
+        new_handle(&d, A, "d4").await;
+        c.set(a_hops);
+        let (actor, _) = acted(&agent(&d, A), &id, "two-a2").await;
+        assert_eq!(actor["agent"]["handle"], handle(A), "A after the change");
+        c.set(b_hops);
+        let (actor, _) = acted(&agent(&d, A), &id, "two-b2").await;
+        assert_eq!(actor["agent"]["handle"], handle(A), "B after the change");
+        let rep = md(&human(&d, &s), &id, "review.md", "report\n").await;
+        let review = json!({"kind": "record-review", "report": rep, "verdict": "pass", "head": "01".repeat(20)});
+        let r = cmd(&agent(&d, A), &id, "two-rv", &review).await;
+        assert_eq!(err(&r, 403)["kind"], "rule", "{}", text(&r));
+        assert!(text(&r).contains("not independent"), "{}", text(&r));
+        d.stop();
+    }
+
+    /// R5.1, R5.2, R6.4: a later agent in the same shell, its `claude` with another start time,
+    /// is refused on read, write and ack, with the new-terminal text. Nothing is changed.
+    #[tokio::test(flavor = "current_thread")]
+    async fn later_agent_in_the_shell_is_refused() {
+        let (mut d, c, s, id) = world(
+            "seat-later",
+            &[("wt-a1", None), ("wt-b2", None)],
+            false,
+            agent_hops(A),
+        )
+        .await;
+        d.clock.advance(2_000);
+        acted(&agent(&d, A), &id, "l0").await;
+        new_handle(&d, A, "d4").await;
+        c.set(later_hops(A));
+        d.clock.advance(2_000);
+        let (items, file) = (
+            item(&human(&d, &s), &id).await,
+            std::fs::read(d.data.join(pernix_engine::identity::FILE)).expect("identities"),
         );
-        assert_eq!(board.status, 200, "read after the change");
-        assert_eq!(write.status, 200, "write after the change");
+        for (what, r) in later_answers(&d, &id).await {
+            let (v, msg) = refusal(&r);
+            assert_eq!(v["reason"], "no-row", "{what}: {v}");
+            assert!(
+                msg.contains("gave this terminal a new handle"),
+                "{what}: {msg}"
+            );
+            assert!(msg.contains("NEW terminal"), "{what}: {msg}");
+        }
+        assert_eq!(item(&human(&d, &s), &id).await, items, "history");
         assert_eq!(
-            write.json()["events"][0]["actor"]["agent"]["handle"],
-            handle(A)
+            std::fs::read(d.data.join(pernix_engine::identity::FILE)).expect("identities"),
+            file,
+            "identities.json"
         );
         d.stop();
+
+        // The row already has the new handle, the daemon has not read it: the first command of
+        // the later agent forces the read and is refused the same way.
+        let (mut e, c, _s, id) = world(
+            "seat-later-unread",
+            &[("wt-a1", None), ("wt-b2", None)],
+            false,
+            agent_hops(A),
+        )
+        .await;
+        e.clock.advance(2_000);
+        acted(&agent(&e, A), &id, "u0").await;
+        let mut t = terminals(&e);
+        for row in t["terminals"].as_array_mut().expect("rows") {
+            if row["tabId"] == json!("tab-a1") {
+                row["handle"] = json!(handle("d4"));
+            }
+        }
+        set_terminals(&e, &t);
+        c.set(later_hops(A));
+        e.clock.advance(2_000);
+        let r = agent(&e, A).get("/api/board").await;
+        let (v, msg) = refusal(&r);
+        assert_eq!(v["reason"], "no-row", "unread: {v}");
+        assert!(msg.contains("NEW terminal"), "unread: {msg}");
+        e.stop();
+    }
+
+    /// The later agent's read, write and watch ack, in that order.
+    async fn later_answers(d: &Daemon, id: &str) -> Vec<(&'static str, support::Reply)> {
+        let board = agent(d, A).get("/api/board").await;
+        let write = cmd(
+            &agent(d, A),
+            id,
+            "lw",
+            &json!({"kind": "open-thread", "body": "lw", "needsReply": false, "images": [], "cites": []}),
+        )
+        .await;
+        let ack = agent(d, A).post_json("/api/watch/acks", &json!({})).await;
+        vec![("read", board), ("write", write), ("ack", ack)]
     }
 }

@@ -82,6 +82,19 @@ fn claim_agent_model_and_partial_env() {
     assert!(err.starts_with("not-verified: "), "{err}");
     assert!(err.contains("  reason: no-row"), "{err}");
     assert!(err.contains("  data age "), "{err}");
+    // R5.8-R5.9: a read, the write and `watch --drain` each say what is gone and never to retry.
+    let read = pernix(&d, &fakes, &["item", "list"], &env_ref(&unknown));
+    let watch = pernix(&d, &fakes, &["watch", "--drain"], &env_ref(&unknown));
+    assert_eq!(watch.status.code(), Some(13));
+    let read = String::from_utf8_lossy(&read.stderr).into_owned();
+    let watch = String::from_utf8_lossy(&watch.stderr).into_owned();
+    for text in [read.as_str(), &err, watch.as_str()] {
+        assert!(
+            text.contains("Orca no longer lists this terminal"),
+            "{text}"
+        );
+        assert!(text.contains("Never change the claim variables"), "{text}");
+    }
     let o = pernix(
         &d,
         &fakes,

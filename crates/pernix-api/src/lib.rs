@@ -34,6 +34,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use pernix_engine::core::{CiDone, GhDone, GhJob};
+use pernix_engine::identity::{self, Identities};
 use pernix_engine::meter::{self, Meter, Sample};
 use pernix_engine::model::wire::CiRecState;
 use pernix_engine::orca::{Published, Shared, step};
@@ -169,6 +170,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
     let orca = cfg.orca.clone();
     let orca_stop = Arc::new(AtomicBool::new(false));
     let repos_changed = Arc::new(Notify::new());
+    let ids = Arc::new(identity::load(&data, clock.now(), start_of(procs.clone())));
     let shared = orca_thread(
         cfg.orca.clone(),
         Arc::clone(&clock),
@@ -177,6 +179,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         meter_source,
         meter_gap_ms.unwrap_or(meter::MIN_GAP_MS),
         counts_allocs,
+        ids,
     )?;
     let minter = routes::Minter {
         tokens: Arc::new(Mutex::new(OpenTokens::default())),
@@ -352,7 +355,17 @@ struct Parts {
     loaded: tokio::sync::watch::Sender<bool>,
 }
 
+/// Start time of a pid: the test process table when given, else the OS (identity records).
+#[allow(clippy::default_constructed_unit_structs)] // `Os` carries a snapshot cache on Windows.
+fn start_of(procs: Option<Arc<dyn peer::ProcInfo + Send + Sync>>) -> identity::StartOf {
+    Arc::new(move |pid| match &procs {
+        Some(p) => p.start(pid),
+        None => peer::ProcInfo::start(&peer::Os::default(), pid),
+    })
+}
+
 /// Owns the `Reader`: `park_timeout(next_due - now) -> step`, publishes only on change (R14.1).
+#[allow(clippy::too_many_arguments)]
 fn orca_thread(
     cfg: pernix_engine::pernix_orca::Config,
     clock: Arc<dyn Clock>,
@@ -361,6 +374,7 @@ fn orca_thread(
     source: Option<MeterSource>,
     gap_ms: u64,
     counts_allocs: bool,
+    ids: Arc<Identities>,
 ) -> io::Result<Arc<Shared>> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
@@ -369,8 +383,13 @@ fn orca_thread(
             let mut reader = Reader::new(cfg);
             let mut meter = Meter::new(gap_ms);
             let now = clock.mono_ms();
+            let mut first = Published::of(&reader, Sections::ALL, None, now);
+            // Later views copy the records through `Published::of`.
+            Arc::get_mut(&mut first.terms)
+                .expect("first view is not shared yet")
+                .set_ids(ids);
             let shared = Arc::new(Shared {
-                cur: RwLock::new(Arc::new(Published::of(&reader, Sections::ALL, None, now))),
+                cur: RwLock::new(Arc::new(first)),
                 watched: AtomicBool::new(false),
                 read_now: AtomicBool::new(false),
                 thread: std::thread::current(),
