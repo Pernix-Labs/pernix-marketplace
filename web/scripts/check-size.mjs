@@ -32,6 +32,12 @@ export const ROUTES = {
     "src/annotate/AnnotateView.tsx",
     "src/annotate/NoteEditor.tsx",
   ],
+  "/items/:id+description-notes": [
+    "src/item/ItemPage.tsx",
+    "src/attach/AttachmentsCard.tsx",
+    "src/annotate/DescriptionNotes.tsx",
+    "src/annotate/NoteEditor.tsx",
+  ],
   "/items/new": ["src/form/FormPage.tsx"],
   "/items/:id/edit": ["src/form/FormPage.tsx"],
   "/needs-you": ["src/needs/NeedsPage.tsx"],

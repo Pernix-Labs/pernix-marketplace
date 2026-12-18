@@ -4,15 +4,26 @@ import { timeText } from "../docs/text";
 import { actorText } from "../text/history";
 import { noteStateText } from "../text/review";
 import { useNow } from "../time";
+import { Button } from "../ui/Button";
 import { copyWithTip } from "../ui/copy";
 import { IconButton } from "../ui/IconButton";
 import type { IconName } from "../ui/icons";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
+import { Toast, ToastHost } from "../ui/Toast";
 import { toast } from "../ui/toasts";
 import { Who } from "../ui/Who";
 import * as deletes from "./deletes";
 import type { EditorProps } from "./NoteEditor";
-import { CHANGED, COPY_NOTE, DELETE_NOTE, EDIT_NOTE, NOTE, SEND_NOTE } from "./text";
+import {
+  CHANGED,
+  COPY_NOTE,
+  DELETE_NOTE,
+  EDIT_NOTE,
+  NOTE,
+  NOTE_DELETED,
+  SEND_NOTE,
+  UNDO,
+} from "./text";
 
 export const cardId = (n: NoteView) => `px-note-${n.id}`;
 
@@ -138,5 +149,32 @@ export function Notes(p: {
         />
       ))}
     </div>
+  );
+}
+
+export function UndoToasts({
+  del,
+  mobile,
+}: {
+  del: ReturnType<typeof useDeletes>;
+  mobile: boolean;
+}) {
+  if (del.gone.length === 0) return null;
+  return (
+    <ToastHost>
+      {del.gone.map((id) => (
+        <Toast
+          key={id}
+          tone="info"
+          action={
+            <Button variant="secondary" size={mobile ? "touch" : "sm"} onClick={() => del.undo(id)}>
+              {UNDO}
+            </Button>
+          }
+        >
+          {NOTE_DELETED}
+        </Toast>
+      ))}
+    </ToastHost>
   );
 }

@@ -36,10 +36,7 @@ export const gutterLabel = (from: number, to: number) => `Lines ${from} to ${to}
 export const unitLabel = (from: number, to: number) =>
   from === to ? `Line ${from}` : gutterLabel(from, to);
 export const ADDED_BY = "Attachment · added by";
-export const SAVE = "Save";
-export const CANCEL = "Cancel";
 export const RETRY = "Retry";
-export const SAVE_FAILED = "Couldn't save the note. Try again.";
 export const NOTE_SAVED = "Note saved";
 export const NOTES_FAILED = "Couldn't load notes.";
 export const EDITOR_FAILED = "Can't load the note editor.";

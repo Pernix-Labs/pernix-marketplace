@@ -17,11 +17,10 @@ import { EmptyState } from "../ui/EmptyState";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
-import { Toast, ToastHost } from "../ui/Toast";
 import { Who } from "../ui/Who";
 import { type Doc, parseDoc, type Unit } from "./blocks";
 import type { EditorProps } from "./NoteEditor";
-import { asks, cardId, editing, Notes, useDeletes } from "./NotesPanel";
+import { asks, cardId, editing, Notes, UndoToasts, useDeletes } from "./NotesPanel";
 import { useNotes } from "./notes";
 import { drafts, RequestControls, RequestStatus, useRequest } from "./RequestBar";
 import { snap } from "./range";
@@ -37,12 +36,10 @@ import {
   LOAD_FAILED,
   NOT_FOUND,
   NOT_MARKDOWN,
-  NOTE_DELETED,
   NOTE_SAVED,
   NOTES_FAILED,
   PENDING_WARN,
   TO_OVERVIEW,
-  UNDO,
   unitLabel,
 } from "./text";
 
@@ -453,27 +450,7 @@ export function AnnotateView(props: PartProps) {
           </div>
         </aside>
       </div>
-      {del.gone.length > 0 && (
-        <ToastHost>
-          {del.gone.map((id) => (
-            <Toast
-              key={id}
-              tone="info"
-              action={
-                <Button
-                  variant="secondary"
-                  size={mobile ? "touch" : "sm"}
-                  onClick={() => del.undo(id)}
-                >
-                  {UNDO}
-                </Button>
-              }
-            >
-              {NOTE_DELETED}
-            </Toast>
-          ))}
-        </ToastHost>
-      )}
+      <UndoToasts del={del} mobile={mobile} />
     </section>
   );
 }

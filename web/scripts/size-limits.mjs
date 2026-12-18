@@ -35,7 +35,8 @@ export const SIZES = {
 
   "src/reports/ReportsTab.tsx": 9536,
 
-  "src/annotate/AnnotateView.tsx": 16933,
+  "src/annotate/AnnotateView.tsx": 19611,
+  "src/annotate/DescriptionNotes.tsx": 15227,
 
   "src/annotate/NoteEditor.tsx": 7897,
 
@@ -225,6 +226,7 @@ export const ENTRY_PRELOADS = [
  */
 export const LAZY_IMPORTS = [
   "src/annotate/AnnotateView.tsx > src/annotate/NoteEditor.tsx",
+  "src/annotate/DescriptionNotes.tsx > src/annotate/NoteEditor.tsx",
 
   "src/attach/AttachmentsCard.tsx > src/attach/upload.tsx",
 
@@ -253,6 +255,7 @@ export const LAZY_IMPORTS = [
   "src/item/lazy.tsx > src/item/ItemPage.tsx",
 
   "src/item/panels.tsx > src/annotate/AnnotateView.tsx",
+  "src/item/panels.tsx > src/annotate/DescriptionNotes.tsx",
 
   "src/item/panels.tsx > src/assign/AssignTab.tsx",
 

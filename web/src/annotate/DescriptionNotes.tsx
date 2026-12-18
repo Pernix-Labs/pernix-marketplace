@@ -8,24 +8,23 @@ import { Button } from "../ui/Button";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
-import { Toast, ToastHost } from "../ui/Toast";
 import { type Doc, parseDoc } from "./blocks";
 import type { EditorProps } from "./NoteEditor";
-import { asks, NoteCard, useDeletes } from "./NotesPanel";
+import { asks, NoteCard, UndoToasts, useDeletes } from "./NotesPanel";
 import { findQuote } from "./quote";
 import { drafts, RequestControls, RequestStatus, useRequest } from "./RequestBar";
-import { extend, type Range as Lines, snap } from "./range";
-import { AddPlus, domRange, selectedText, useSelection } from "./Selection";
+import { type Range as Lines, snap } from "./range";
+import { AddPlus, domRange, gutterKey, selectedText, useSelection } from "./Selection";
 import { SentNotes } from "./SentNotes";
 import {
   DESCRIPTION,
+  EDITOR_FAILED,
   LINES_HINT,
   linesText,
-  NOTE_DELETED,
   NOTE_SAVED,
   ON_CHANGED,
   openNote,
-  UNDO,
+  RETRY,
 } from "./text";
 
 const editor = part("NoteEditor", () => import("./NoteEditor"));
@@ -75,6 +74,7 @@ export function DescriptionNotes({
   const [open, setOpen] = useState<{ id: string; pin: boolean } | null>(null);
   const [ed, setEd] = useState<{ t: Target; top: number } | null>(null);
   const dirty = useRef(false);
+  const [asking, setAsking] = useState<{ run(): void } | null>(null);
   const [mod, load] = useGesture(editor);
   const [said, setSaid] = useState("");
   const hint = useId();
@@ -152,7 +152,8 @@ export function DescriptionNotes({
       setSaid("");
       if (mod === null || mod === "failed") void load();
     };
-    if (!asks(ed?.t ?? null, t, dirty.current)) run();
+    if (asks(ed?.t ?? null, t, dirty.current)) setAsking({ run });
+    else run();
   };
   const lineTop = (r: Lines) => {
     const root = text.current;
@@ -171,24 +172,17 @@ export function DescriptionNotes({
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.target !== text.current || !doc.units.length) return;
-    const down = e.key === "ArrowDown";
-    if (e.key === "Enter" && range) {
-      e.preventDefault();
-      return add();
-    }
-    if (!down && e.key !== "ArrowUp") return;
-    e.preventDefault();
     const { units } = doc;
-    let r: Lines;
-    if (e.shiftKey) r = extend(range ?? snap(units, 0, 0), units, down ? 1 : -1);
-    else {
-      const i = range
-        ? down
-          ? units.findIndex((u) => u.from > range.end)
-          : units.filter((u) => u.to < range.start).length - 1
-        : 0;
-      r = i < 0 ? (range as Lines) : snap(units, i, i);
+    const row = range ? units.findIndex((u) => u.to >= range.end) : 0;
+    const down = e.key === "ArrowDown";
+    let r = gutterKey(range, units, row, e);
+    if (!r && !e.shiftKey && (down || e.key === "ArrowUp")) {
+      const i = !range ? 0 : down ? row + 1 : units.filter((u) => u.to < range.start).length - 1;
+      r = units[i] ? snap(units, i, i) : range;
     }
+    if (!r) return;
+    e.preventDefault();
+    if (r === "add") return add();
     getSelection()?.removeAllRanges();
     setRange(r);
     setSaid(linesText(r.start, r.end));
@@ -268,7 +262,21 @@ export function DescriptionNotes({
         onDirty={(d) => {
           dirty.current = d;
         }}
+        asking={!!asking}
+        onKeep={() => setAsking(null)}
+        onDiscard={() => {
+          setAsking(null);
+          dirty.current = false;
+          asking?.run();
+        }}
       />
+    ) : mod === "failed" ? (
+      <p class="px-noteed__err" role="alert">
+        {EDITOR_FAILED}{" "}
+        <Button variant="secondary" size={mobile ? "touch" : "sm"} onClick={load}>
+          {RETRY}
+        </Button>
+      </p>
     ) : (
       <Skeleton />
     ));
@@ -345,27 +353,7 @@ export function DescriptionNotes({
       <div class="px-sr-only" role="status" aria-live="polite">
         {said}
       </div>
-      {del.gone.length > 0 && (
-        <ToastHost>
-          {del.gone.map((id) => (
-            <Toast
-              key={id}
-              tone="info"
-              action={
-                <Button
-                  variant="secondary"
-                  size={mobile ? "touch" : "sm"}
-                  onClick={() => del.undo(id)}
-                >
-                  {UNDO}
-                </Button>
-              }
-            >
-              {NOTE_DELETED}
-            </Toast>
-          ))}
-        </ToastHost>
-      )}
+      <UndoToasts del={del} mobile={mobile} />
     </section>
   );
 }
