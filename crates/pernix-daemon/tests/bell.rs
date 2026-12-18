@@ -865,7 +865,10 @@ async fn changed_agent_is_rung_at_its_new_handle() {
     create(&human(&d, &s), "b1", "task", "Rings the watcher").await;
     let sent = settle_by(&d, 1, |a| to(a) == handle("d4")).await;
     assert_eq!(to(&sent[0]), handle("d4"));
-    // Pane `W` now holds a later agent: its claude starts at another time, so W's is gone.
+    // W's watcher is answered and past the 60 s spacing, so only its process decides. The
+    // agent of W is gone from the chain; b2 is an agent in its own pane.
+    drain_as(&d, W, "", true).await;
+    d.clock.advance(61_000);
     c.set(agent_chain("b2", 5));
     d.clock.advance(2_000);
     register(&d, "b2").await;

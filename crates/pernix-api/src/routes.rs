@@ -684,15 +684,18 @@ async fn check(
 
 /// One forced read; waits at most `CLAIM_WAIT` for a terminals read stamped at or after the
 /// force point. Unchanged reads do not republish, so a new `Arc` is no sign of a read. Returns
-/// the view and whether that read is in it.
+/// the view and whether that read is in it. The stamp is shared by all views, so a fresh stamp
+/// is checked, then the view is loaded again: that one holds the read's rows.
 async fn read_newer(app: &App) -> (Arc<Published>, bool) {
     let t_force = force_read(app);
     let t0 = tokio::time::Instant::now();
     loop {
         let p = app.published();
-        if read_since(&p, t_force) || t0.elapsed() >= CLAIM_WAIT {
-            let fresh = read_since(&p, t_force);
-            return (p, fresh);
+        if read_since(&p, t_force) {
+            return (app.published(), true);
+        }
+        if t0.elapsed() >= CLAIM_WAIT {
+            return (p, false);
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
