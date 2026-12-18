@@ -1,5 +1,5 @@
 import "./item.css";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { Fail } from "../client/http";
 import { DocTabPips } from "../docs/TabPips";
 import { useLive } from "../live";
@@ -51,6 +51,17 @@ const warm = (e: Event) => {
 export function ItemPage({ params }: { params: Params }) {
   const id = params.id;
   const { view, fail, retry, set, fresh } = useItem(id);
+  const project = useRef<string | undefined>(undefined);
+  project.current = view?.project;
+  // A project default changed: no item event says so. Before the first view, any project may be this item's.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const name = JSON.parse((e as MessageEvent<string>).data).project;
+      if (!project.current || name === project.current) void fresh(true);
+    };
+    addEventListener("px-project", on);
+    return () => removeEventListener("px-project", on);
+  }, [id]);
   const said = useStore(announcement);
   const { writable, system } = useLive();
   const mobile = useMobile();

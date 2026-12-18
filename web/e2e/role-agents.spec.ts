@@ -38,6 +38,15 @@ async function pick(page: Page, name: string, option: string) {
   await page.getByRole("menuitemradio", { name: option }).first().click();
 }
 const save = (page: Page) => dialog(page).getByRole("button", { name: "Save" }).click();
+async function hold(page: Page, chunk: string) {
+  let release = () => {};
+  const gate = new Promise<void>((ok) => (release = ok));
+  await page.route(new RegExp(`/assets/${chunk}-[^/]+\\.js$`), async (r) => {
+    await gate;
+    await r.continue();
+  });
+  return release;
+}
 const sent = (fake: Fake) => fake.mutations().filter((m) => m.path !== "/api/session");
 
 test("Settings: all of Pernix, then a project that inherits, sets and clears its own", async ({
@@ -94,8 +103,16 @@ test("item: a role is set and cleared; the Coordinator's is the item's own agent
   page,
 }) => {
   fake.setItem(itemFor("planned", { id: ID, agent: null, model: null, effort: null }));
+  // The item is read after the stream's first resync, so no second read hides a missed frame.
+  const releasePage = await hold(page, "ItemPage");
+  const releasePanel = await hold(page, "RoleAgents");
   await open(page, fake, `/items/${ID}`);
-  await expect(page.locator(".px-roles__row")).toHaveCount(5);
+  await expect.poll(() => fake.requests).toContain("GET /api/system");
+  releasePage();
+  await expect(page.locator(".px-ihead")).toBeVisible();
+  const frame = await page.evaluateHandle(() => ({
+    seen: new Promise((ok) => addEventListener("px-project", ok, { once: true })),
+  }));
   const entry = { agent: "codex", model: "gpt-5", effort: null };
   fake.setProject(
     "pernix",
@@ -105,6 +122,9 @@ test("item: a role is set and cleared; the Coordinator's is the item's own agent
     }),
   );
   fake.emitProject("pernix");
+  await frame.evaluate(async (f) => void (await f.seen));
+  releasePanel();
+  await expect(page.locator(".px-roles__row")).toHaveCount(5);
   await expect(row(page, "QA")).toContainText("codex · gpt-5");
   await expect(row(page, "QA")).toContainText("From the project default");
   await change(page, "Architect").click();
@@ -134,6 +154,84 @@ test("item: a role is set and cleared; the Coordinator's is the item's own agent
     { kind: "edit-effort", effort: null },
   ]);
 });
+
+for (const landed of [false, true])
+  test(`a failed save that ${landed ? "landed" : "was lost"}, then back to the first value: the role is as before`, async ({
+    fake,
+    page,
+  }) => {
+    const entry = { agent: "claude", model: "sonnet", effort: "medium" } as const;
+    const byHuman = { entry, at: 1, by: "human", quote: null } as const;
+    fake.setProject(
+      "pernix",
+      projectView({ project: "pernix", roleAgents: [{ role: "coordinator", ...byHuman }] }),
+    );
+    fake.setItem(itemFor("planned", { id: ID, agent: null, model: null, effort: null }));
+    let fails = (_body: string) => true;
+    await page.route(/\/api\/(settings\/role-agents|items\/[^/]+\/commands)$/, async (r) => {
+      if (r.request().method() === "GET" || !fails(r.request().postData() ?? ""))
+        return r.continue();
+      if (landed) await r.fetch();
+      await r.abort();
+    });
+    const refused = async () => {
+      const toasts = page.locator(".px-toasts");
+      await expect(toasts).toContainText("Couldn't save. Try again.");
+      // On the phone the toast lies over the dialog until its timer ends.
+      await toasts.evaluate((el) => {
+        (el as HTMLElement).style.pointerEvents = "none";
+        for (const c of el.children) (c as HTMLElement).style.pointerEvents = "none";
+      });
+      await expect(dialog(page).getByRole("button", { name: "Save" })).toBeEnabled();
+    };
+    const failThenBack = async (name: string) => {
+      await change(page, name).click();
+      await pick(page, "effort", "high");
+      await save(page);
+      await refused();
+      fails = () => false;
+      await pick(page, "effort", "medium");
+      await save(page);
+      await expect(dialog(page)).toHaveCount(0);
+    };
+
+    await open(page, fake, "/settings");
+    await failThenBack("QA");
+    await expect(row(page, "QA")).toContainText("From the built-in default");
+    await page.reload();
+    await expect(row(page, "QA")).toContainText("From the built-in default");
+
+    for (const [name, from] of [
+      ["QA", "From the built-in default"],
+      ["Coordinator", "From the project default"],
+    ]) {
+      fails = () => true;
+      await page.goto(`/items/${ID}`);
+      await failThenBack(name);
+      await page.reload();
+      await expect(row(page, name)).toContainText("effort medium");
+      await expect(row(page, name)).toContainText(from);
+    }
+
+    // The item's own value takes several commands: here the first one lands, a later one fails.
+    fake.setItem(itemFor("planned", { id: ID, ...entry }));
+    fails = (body) => body.includes('"high"');
+    await page.reload();
+    await change(page, "Coordinator").click();
+    await pick(page, "model", "Opus 5.5");
+    await pick(page, "effort", "high");
+    await save(page);
+    await expect(row(page, "Coordinator")).toContainText("opus-5.5");
+    await refused();
+    fails = () => false;
+    await pick(page, "model", "Sonnet");
+    await pick(page, "effort", "medium");
+    await save(page);
+    await expect(dialog(page)).toHaveCount(0);
+    await page.reload();
+    await expect(row(page, "Coordinator")).toContainText("claude · sonnet · effort medium");
+    await expect(row(page, "Coordinator")).toContainText("Set on this item");
+  });
 
 test("item: started locks the Coordinator only; a closed item has no buttons", async ({
   fake,

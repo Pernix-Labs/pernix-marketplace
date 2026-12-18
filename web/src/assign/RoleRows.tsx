@@ -83,13 +83,12 @@ export function RoleRows({
   const confirm = async () => {
     if (!ask) return;
     const { row, next, tried } = ask;
-    // A failed save may have changed a part, so going back to the first value must be sent too.
     const same =
-      !tried &&
       next.agent === row.entry.agent &&
       next.model === row.entry.model &&
       next.effort === row.entry.effort;
-    const done = same || (await send(row.role, next));
+    // A failed save may have landed, all or in part, so going back is sent too: an inherited value as a clear.
+    const done = (same && !tried) || (await send(row.role, same && !row.own ? null : next));
     setAsk(done ? null : { ...ask, tried: true });
   };
   return (

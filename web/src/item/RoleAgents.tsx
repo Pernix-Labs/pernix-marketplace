@@ -1,4 +1,3 @@
-import { useEffect } from "preact/hooks";
 import type { AgentRole, CommandKind } from "../api";
 import { modelSends, type Saved, savedOf } from "../assign/matrix";
 import { offReason, sendApplied } from "../assign/model";
@@ -12,14 +11,6 @@ const NONE: Saved = { agent: "", model: "", effort: "" };
 
 export function RoleAgents({ view: v, set, fresh }: PartProps) {
   const { writable, system } = useLive();
-  // A project default changed: no item event says so.
-  useEffect(() => {
-    const on = (e: Event) => {
-      if (JSON.parse((e as MessageEvent<string>).data).project === v.project) void fresh(true);
-    };
-    addEventListener("px-project", on);
-    return () => removeEventListener("px-project", on);
-  }, [v.project, fresh]);
   const own = savedOf(v);
   const hasOwn = !!(own.agent || own.model || own.effort);
   const rows = (v.roleAgents ?? []).map((r): RoleRow => {
@@ -40,9 +31,10 @@ export function RoleAgents({ view: v, set, fresh }: PartProps) {
     };
   });
   const save = async (role: AgentRole, next: Saved | null) => {
+    // Reads first: a failed save may have landed, and only what differs is sent.
     const sends: CommandKind[] =
       role === "coordinator"
-        ? modelSends(next ?? NONE, own)
+        ? modelSends(next ?? NONE, savedOf((await fresh(true)) ?? v))
         : [{ kind: "set-role-agent", role, entry: toEntry(next), quote: null }];
     for (const c of sends)
       if (!(await sendApplied(v.id, c, "Couldn't save. Try again.", { set, fresh }))) return false;
