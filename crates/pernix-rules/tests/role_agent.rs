@@ -393,6 +393,14 @@ fn one_start_choice_is_checked_and_kept_in_history() {
     // The human needs no quote.
     let mut i = fixture(ItemType::Task, Status::Planned);
     assert_eq!(run(&mut i, once(None), &H, &b), Ok(()));
+    // One start replaces a stored entry that fails AgentSet; without the choice the start fails.
+    let mut i = fixture(ItemType::Task, Status::Planned);
+    i.agent = Some(entry("nope", None).agent);
+    assert!(matches!(
+        run(&mut i.clone(), CommandKind::Start(start_args()), &fm(), &b),
+        Err(RuleError::Preconditions(_))
+    ));
+    run(&mut i, once(Some("this once, opencode")), &fm(), &b).unwrap();
 }
 
 /// A model or effort without an agent on the item itself: the default never stands in for it.

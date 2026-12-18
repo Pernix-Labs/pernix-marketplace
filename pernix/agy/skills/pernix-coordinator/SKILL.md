@@ -28,6 +28,7 @@ You are the coordinator (C) of one Pernix Spec or Task item: you coordinate and 
 6. Every question you ask goes through `orca orchestration ask` (`## Foreman`). Never a question as terminal text only. Every question you answer (a worker's, the foreman's) gets `orca orchestration reply --id <msg> --body "<answer>" --json`, never an `orca orchestration send`.
 7. The reviewer records its own verdict before its `worker_done`. You never run `pernix review record`. On a reviewer's `worker_done`, read `pernix item show <id> --json` first and dispose only once its round shows the verdict; no verdict -> a task to its terminal to record it.
 8. Right after each `worker-start` and `pernix role start`, and on `tab-not-open`: `## Terminal check` in `resume.md`.
+9. Agents of the roles below you: the `pernix` skill, Role agents.
 
 ## Start
 

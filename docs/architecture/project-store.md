@@ -50,14 +50,14 @@ sequenceDiagram
 |---|---|
 | read | every authenticated actor, both listeners |
 | `save-charter`, `retire-ruling` | H |
-| `add-ruling`, `add-context`, `remove-context`, `add-note` | H, FM (`add-note` refused this release, see Compatibility) |
+| `add-ruling`, `add-context`, `remove-context`, `add-note` | H, FM |
 | project migrate | H, CLI listener |
 
 ## Compatibility
 
 Store `SCHEMA` stays 1. `PROTOCOL` is 5 since docs/specs/2026-11-29-auto-approve-default (D19). An older daemon (store code of `ef2bf47`) treats project files read-side only: no rewrite, quarantine, commit or push because of them, and a diverged merge keeps them byte for byte. Test: `older_store_keeps_project_files_read_only` (`crates/pernix-store/tests/sync.rs`). A CLI and daemon of different versions refuse at `/healthz` before any project route: the CLI prints `protocol mismatch: pernix <cli>, pernixd <daemon>` and exits 4.
 
-Notes (it_3402bde059) add the `context` keys `text`, `machine` and `replaces` with `SCHEMA` still 1, shipped in two releases instead of a bump: a bump changes nothing for repos already at `schema = 1` unless the marker is rewritten, and a rewritten marker makes a pernixd from before notes refuse every write in that repo. Release one reads notes; `POST /api/project/commands` refuses `add-note` (`bad-request`, field `kind`, `NOTE_WRITES` in `crates/pernix-api/src/project.rs`), so no note line reaches an older daemon. The next release sets `NOTE_WRITES`; a pernixd more than one release behind then fails its project file on the first note line, as below. Mixed CLI and daemon: an older `pernix` prints a note as a `link` with no target, and a newer `pernix` reading an older daemon infers a missing `kind` (`path` when `path` is set, else `link`); `PROTOCOL` stays, so `/healthz` does not catch the first. Ship both in one install.
+Notes (it_3402bde059) add the `context` keys `text`, `machine` and `replaces` with `SCHEMA` still 1, shipped in two releases instead of a bump: a bump changes nothing for repos already at `schema = 1` unless the marker is rewritten, and a rewritten marker makes a pernixd from before notes refuse every write in that repo. v0.0.19 is the release that carries the reader. From the release after it, `POST /api/project/commands` accepts `add-note`; a pernixd older than v0.0.19 fails its project file on the first note line, as below. Start the writes only after v0.0.19 or later is installed on every machine. Mixed CLI and daemon: an older `pernix` prints a note as a `link` with no target, and a newer `pernix` reading an older daemon infers a missing `kind` (`path` when `path` is set, else `link`); `PROTOCOL` stays, so `/healthz` does not catch the first. Ship both in one install.
 
 Any other change to the project line format, a new `op` or a new key, needs a store `SCHEMA` bump. Readers parse lines with `deny_unknown_fields`, and one bad line fails the whole file (D16), so a `SCHEMA` 1 reader would drop that repo's project data without a warning.
 

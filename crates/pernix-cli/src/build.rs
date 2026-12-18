@@ -8,6 +8,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use pernix_model::role_agent::{OnceAgent, RoleAgent};
 use pernix_model::text::{
     TextError, check_body, check_branch, check_file_name, check_quote, check_reason, check_title,
     check_worktree_path, parse_idem_key,
@@ -648,6 +649,29 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 p.shape = Shape::Start(s.id);
             }
             let cause = opt("--cause", check_reason, s.cause.as_ref())?;
+            // The one-start choice of the start, so its history line is written here too.
+            let quote = opt("--quote", check_quote, s.quote.as_ref())?;
+            let once = s.use_agent.map(|agent| OnceAgent {
+                entry: RoleAgent {
+                    agent,
+                    model: s.use_model,
+                    effort: s.use_effort,
+                },
+                quote,
+            });
+            // The record and its history line name one agent and model; no model is `default`.
+            if let Some(e) = once.as_ref().map(|o| &o.entry) {
+                let agent = e.agent.as_str();
+                let model = e.model.as_ref().map_or("default", |m| m.as_str());
+                let differs = |flag: &str, given: Option<&str>, used: &str| match given {
+                    Some(g) if g != used => Err(usage(format!(
+                        "{flag} {g} contradicts the --use-agent choice: expected {flag} {used}"
+                    ))),
+                    _ => Ok(()),
+                };
+                differs("--agent", s.agent.as_ref().map(|a| a.as_str()), agent)?;
+                differs("--model", s.model.as_ref().map(|m| m.as_str()), model)?;
+            }
             let retry = (s.worktree.is_none() && s.agent.is_none() && s.model.is_none())
                 .then_some((s.dispatch, s.task, s.handle));
             if let Some((Some(dispatch), Some(task), Some(terminal))) = retry {
@@ -659,7 +683,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                     key,
                     capacity_override: cap,
                     restart_cause: cause,
-                    once: None,
+                    once,
                     phase: StartPhase::Record {
                         lease: None,
                         receipt: StartReceipt {
@@ -696,7 +720,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                         // A dispatched worker is never the foreman (R4.6).
                         foreman: false,
                     },
-                    once: None,
+                    once: once.map(Box::new),
                 };
                 if let Some(cause) = cause {
                     let kind = CommandKind::Restart(RestartArgs { cause, start });
