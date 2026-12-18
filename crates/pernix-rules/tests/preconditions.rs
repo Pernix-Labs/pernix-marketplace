@@ -101,7 +101,7 @@ fn t1_t2_creation() {
         PreFailure::DescriptionMissing,
     );
     expect_create(
-        planned(|a| a.agent = None),
+        planned(|a| a.agent = pernix_model::AgentName::new("nope")),
         &H,
         RowId::T2,
         Pre::AgentSet,
@@ -160,7 +160,7 @@ fn t3_draft_to_planned() {
         PreFailure::DescriptionMissing,
     );
     let mut i = one(Status::Draft);
-    i.agent = None;
+    i.agent = pernix_model::AgentName::new("nope");
     expect_pre(
         &mut i,
         &H,
@@ -218,7 +218,7 @@ fn t4_t5_start() {
             PreFailure::AssigneeRequired,
         );
         let mut i = fixture(ty, Status::Planned);
-        i.agent = None;
+        i.agent = pernix_model::AgentName::new("nope");
         expect_pre(
             &mut i,
             &H,

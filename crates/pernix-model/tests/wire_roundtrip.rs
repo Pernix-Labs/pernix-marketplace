@@ -338,6 +338,7 @@ fn item_view<'a>(
         auto_approve_setting: None,
         needs_qa: None,
         spike: None,
+        role_agents: None,
     }
 }
 
@@ -1616,6 +1617,7 @@ fn agent_matrix_and_start_route() {
                 key,
                 capacity_override: Some(TRICKY.into()),
                 restart_cause: Some(TRICKY.into()),
+                once: None,
                 phase,
             }
         );
@@ -1624,6 +1626,7 @@ fn agent_matrix_and_start_route() {
         key,
         capacity_override: None,
         restart_cause: None,
+        once: None,
         phase: StartPhase::Check,
     })
     .unwrap();
@@ -2250,6 +2253,7 @@ fn project_wire_round_trip() {
             context: vec![context.clone()],
             repos: 2,
             unreadable: vec!["r"],
+            role_agents: None,
         }
     );
     let empty = ProjectView {
@@ -2260,6 +2264,7 @@ fn project_wire_round_trip() {
         context: vec![],
         repos: 0,
         unreadable: vec![],
+        role_agents: None,
     };
     absent(&empty, &["charter"]);
     roundtrip!(ProjectView, empty);
@@ -2274,6 +2279,7 @@ fn project_wire_round_trip() {
             previous: Some(charter),
             ruling: Some(ruling),
             context: Some(context),
+            role_agent: None,
         }
     );
     // An older pernixd sends no `kind`.

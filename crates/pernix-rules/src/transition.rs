@@ -418,6 +418,7 @@ pub(crate) fn start_checks<B: Board>(
     }
     if let Some(s) = receipt {
         check_worktree_path(&s.worktree)?;
+        crate::role_agent::check_once(item, s.once.as_deref(), by, ctx.board.matrix())?;
         // Store keys assignment snapshots by dispatch id (P3 store D7).
         if item.assignments.iter().any(|r| r.dispatch == s.dispatch) {
             return Err(RuleError::DuplicateDispatch {
@@ -467,6 +468,7 @@ pub fn commit_start(item: &mut Item, plan: StartPlan, a: StartArgs, st: &Stamp) 
                 worktree_fate: None,
             });
             st.push(item, Op::AssignmentStarted { index });
+            crate::role_agent::push_once(item, s.once, st);
             Assignee::Agent(actor)
         }
     };

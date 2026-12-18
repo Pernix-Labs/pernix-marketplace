@@ -51,6 +51,7 @@ pub mod pr;
 pub mod project;
 pub mod qa;
 pub mod review;
+pub mod role_agent;
 pub mod status;
 pub mod text;
 pub mod thread;
@@ -91,6 +92,9 @@ pub use pr::{Check, CheckState, Ci, MergeRefusal, MergeRequest, PrState, PrVerdi
 pub use project::{ContextTarget, NOTES_MAX, ProjectEvent, ProjectOp, RulingSource};
 pub use qa::{CaseOutcome, CaseResult, CaseReview, FailClass, QaPhase, QaState, RunReport, Waiver};
 pub use review::{ReviewRound, ReviewState, Verdict};
+pub use role_agent::{
+    AgentRole, OnceAgent, RoleAgent, RoleAgentChange, RoleAgentLevel, RoleAgentSet, RoleAgentView,
+};
 pub use status::{ItemType, Skips, Stage, Status, StatusSet};
 pub use text::{
     AgentName, ContentHash, DispatchId, GitSha, Handle, IdemKey, InlineStr, MachineName, ModelName,

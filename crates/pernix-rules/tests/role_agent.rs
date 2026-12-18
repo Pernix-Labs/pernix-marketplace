@@ -1,0 +1,298 @@
+//! Agent per built-in role (it_59e90fcbf6): rights, the human's word, the order of levels, the
+//! Coordinator's entry in the Planned and start checks, and the one-start choice in history.
+
+mod support;
+
+use pernix_model::*;
+use pernix_rules::apply;
+use pernix_rules::role_agent::chosen;
+use support::*;
+
+fn entry(agent: &str, model: Option<&str>) -> RoleAgent {
+    RoleAgent {
+        agent: AgentName::new(agent).unwrap(),
+        model: model.and_then(ModelName::new),
+        effort: None,
+    }
+}
+
+fn set(role: AgentRole, e: Option<RoleAgent>, quote: Option<&str>) -> CommandKind {
+    CommandKind::SetRoleAgent {
+        role,
+        entry: e,
+        quote: quote.map(Into::into),
+    }
+}
+
+fn run(item: &mut Item, kind: CommandKind, actor: &Actor, b: &VecBoard) -> Result<(), RuleError> {
+    let before = item.clone();
+    let k = format!("k{}", item.history.len());
+    let r = apply(item, cmd(&k, kind), actor, &ctx(b)).map(|_| ());
+    if r.is_err() {
+        assert_eq!(*item, before, "a refusal changes nothing");
+    }
+    r
+}
+
+fn last_change(item: &Item) -> &RoleAgentChange {
+    match &item.history.as_slice().last().unwrap().op {
+        Op::RoleAgent(c) => c,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn who_sets_a_role_below_the_coordinator() {
+    let b = VecBoard::default();
+    for (role, actor) in role_pool() {
+        let mut i = fixture(ItemType::Task, Status::InProgress);
+        let r = run(
+            &mut i,
+            set(AgentRole::Qa, Some(entry("opencode", None)), None),
+            &actor,
+            &b,
+        );
+        match role {
+            Role::H | Role::FM | Role::AS => assert_eq!(r, Ok(()), "{role:?}"),
+            _ => assert!(
+                matches!(
+                    r,
+                    Err(RuleError::ActorNotAllowed {
+                        action: Action::SetRoleAgent,
+                        ..
+                    })
+                ),
+                "{role:?}: {r:?}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn coordinator_never_sets_itself_and_its_entry_locks_after_planning() {
+    let b = VecBoard::default();
+    let mut i = fixture(ItemType::Task, Status::InProgress);
+    let e = Some(entry("opencode", None));
+    assert_eq!(
+        run(&mut i, set(AgentRole::Coordinator, e, None), &H, &b),
+        Err(RuleError::FieldLocked {
+            field: Field::Agent,
+            status: Status::InProgress
+        })
+    );
+    // The Coordinator of a planned item does not exist yet; AS of an active one is refused above.
+    let mut i = fixture(ItemType::Task, Status::Planned);
+    assert!(matches!(
+        run(&mut i, set(AgentRole::Coordinator, e, None), &as_(), &b),
+        Err(RuleError::ActorNotAllowed { .. })
+    ));
+}
+
+#[test]
+fn human_set_entry_needs_the_human_word() {
+    let b = VecBoard::default();
+    // The fixture's agent, model and effort are the human's (created by H).
+    let mut i = fixture(ItemType::Spec, Status::Planned);
+    let e = Some(entry("opencode", Some("openai/gpt-6")));
+    assert_eq!(
+        run(&mut i, set(AgentRole::Coordinator, e, None), &fm(), &b),
+        Err(RuleError::HumanWordRequired)
+    );
+    assert_eq!(
+        run(
+            &mut i,
+            CommandKind::EditEffort {
+                effort: Some(Effort::Low)
+            },
+            &fm(),
+            &b
+        ),
+        Err(RuleError::HumanWordRequired)
+    );
+    assert_eq!(
+        run(
+            &mut i,
+            set(AgentRole::Coordinator, e, Some("use opencode")),
+            &fm(),
+            &b
+        ),
+        Ok(())
+    );
+    // One unit: the item's fields take the entry, effort included.
+    assert_eq!(
+        (i.agent, i.model, i.effort),
+        (e.map(|e| e.agent), e.and_then(|e| e.model), None)
+    );
+    let c = last_change(&i);
+    assert_eq!(c.quote.as_deref(), Some("use opencode"));
+    assert!(!c.once);
+    assert_eq!(c.from.unwrap().agent.as_str(), "claude");
+    // Set by the foreman now: no quote needed for the next change.
+    assert_eq!(
+        run(&mut i, set(AgentRole::Coordinator, None, None), &fm(), &b),
+        Ok(())
+    );
+
+    // A lower role the human set: the foreman and the Coordinator need the quote.
+    let mut i = fixture(ItemType::Task, Status::InProgress);
+    let q = Some(entry("opencode", None));
+    run(&mut i, set(AgentRole::Architect, q, None), &H, &b).unwrap();
+    for actor in [fm(), as_()] {
+        assert_eq!(
+            run(
+                &mut i.clone(),
+                set(AgentRole::Architect, None, None),
+                &actor,
+                &b
+            ),
+            Err(RuleError::HumanWordRequired)
+        );
+        assert_eq!(
+            run(
+                &mut i.clone(),
+                set(AgentRole::Architect, None, Some("drop it")),
+                &actor,
+                &b
+            ),
+            Ok(())
+        );
+    }
+    // Another role is not the human's.
+    assert_eq!(run(&mut i, set(AgentRole::Qa, q, None), &as_(), &b), Ok(()));
+    // A blank quote is no quote.
+    assert!(matches!(
+        run(
+            &mut i,
+            set(AgentRole::Architect, None, Some(" ")),
+            &fm(),
+            &b
+        ),
+        Err(RuleError::Text(_))
+    ));
+}
+
+#[test]
+fn unknown_agent_refused_model_not_checked() {
+    let b = VecBoard::default();
+    let mut i = fixture(ItemType::Task, Status::InProgress);
+    assert!(matches!(
+        run(
+            &mut i,
+            set(AgentRole::Qa, Some(entry("nope", None)), None),
+            &H,
+            &b
+        ),
+        Err(RuleError::Preconditions(_))
+    ));
+    // `opus` is not in Orca's list: the role launch takes it as given.
+    assert_eq!(
+        run(
+            &mut i,
+            set(AgentRole::Qa, Some(entry("claude", Some("opus"))), None),
+            &H,
+            &b
+        ),
+        Ok(())
+    );
+}
+
+#[test]
+fn levels_in_order() {
+    let mut b = VecBoard::default();
+    let mut i = fixture(ItemType::Task, Status::InProgress);
+    let r = AgentRole::Product;
+    let v = chosen(&i, r, &b, None);
+    assert_eq!(
+        (v.entry, v.level),
+        (RoleAgent::builtin(), RoleAgentLevel::BuiltIn)
+    );
+    let (p, g) = (entry("opencode", None), entry("agy", Some("x")));
+    b.role_defaults = [None, Some(g)];
+    assert_eq!(chosen(&i, r, &b, None).level, RoleAgentLevel::Global);
+    b.role_defaults = [Some(p), Some(g)];
+    let v = chosen(&i, r, &b, None);
+    assert_eq!((v.entry, v.level), (p, RoleAgentLevel::Project));
+    run(&mut i, set(r, Some(entry("claude", None)), None), &H, &b).unwrap();
+    assert_eq!(chosen(&i, r, &b, None).level, RoleAgentLevel::Item);
+    let s = entry("claude", Some("sonnet"));
+    assert_eq!(chosen(&i, r, &b, Some(s)).entry, s);
+    // Unset at item level: the project applies again.
+    run(&mut i, set(r, None, None), &H, &b).unwrap();
+    assert_eq!(chosen(&i, r, &b, None).level, RoleAgentLevel::Project);
+    // The Coordinator's item level is the item's own fields.
+    let v = chosen(&i, AgentRole::Coordinator, &b, None);
+    assert_eq!(
+        (v.entry.agent.as_str(), v.level),
+        ("claude", RoleAgentLevel::Item)
+    );
+    i.agent = None;
+    assert_eq!(
+        chosen(&i, AgentRole::Coordinator, &b, None).level,
+        RoleAgentLevel::Project
+    );
+}
+
+/// Red before: T3 and T4/T5 refused an item without its own agent and model (AgentSet).
+#[test]
+fn planned_and_start_take_the_chosen_coordinator() {
+    let b = VecBoard::default();
+    for ty in [ItemType::Spec, ItemType::Task] {
+        let mut i = fixture(ty, Status::Draft);
+        (i.agent, i.model, i.effort) = (None, None, None);
+        assert_eq!(run(&mut i, mv(Status::Planned), &H, &b), Ok(()), "{ty:?}");
+        assert_eq!(
+            run(&mut i, CommandKind::Start(start_args()), &fm(), &b),
+            Ok(()),
+            "{ty:?}"
+        );
+    }
+    // A request names the chosen entry: the built-in here.
+    let mut i = fixture(ItemType::Task, Status::Planned);
+    (i.agent, i.model) = (None, None);
+    run(&mut i, CommandKind::RequestStart, &fm(), &b).unwrap();
+    let Op::StartRequested { agent, model, .. } = &i.history.as_slice().last().unwrap().op else {
+        panic!()
+    };
+    assert_eq!((agent.as_str(), model.as_str()), ("claude", "opus"));
+}
+
+#[test]
+fn one_start_choice_is_checked_and_kept_in_history() {
+    let b = VecBoard::default();
+    let once = |quote: Option<&str>| {
+        let mut a = start_args();
+        let StartAssignee::Agent(s) = &mut a.assignee else {
+            unreachable!()
+        };
+        s.once = Some(Box::new(OnceAgent {
+            entry: entry("opencode", None),
+            quote: quote.map(Into::into),
+        }));
+        CommandKind::Start(a)
+    };
+    // The fixture's agent is the human's.
+    let mut i = fixture(ItemType::Task, Status::Planned);
+    assert_eq!(
+        run(&mut i, once(None), &fm(), &b),
+        Err(RuleError::HumanWordRequired)
+    );
+    run(&mut i, once(Some("this once, opencode")), &fm(), &b).unwrap();
+    let c = i
+        .history
+        .as_slice()
+        .iter()
+        .find_map(|e| match &e.op {
+            Op::RoleAgent(c) => Some(c),
+            _ => None,
+        })
+        .unwrap();
+    assert!(c.once);
+    assert_eq!(c.to.unwrap().agent.as_str(), "opencode");
+    assert_eq!(c.quote.as_deref(), Some("this once, opencode"));
+    // The item keeps its own entry, still the human's.
+    assert_eq!(i.agent.unwrap().as_str(), "claude");
+    assert!(role_agent::human_set(&i, AgentRole::Coordinator));
+    // The human needs no quote.
+    let mut i = fixture(ItemType::Task, Status::Planned);
+    assert_eq!(run(&mut i, once(None), &H, &b), Ok(()));
+}

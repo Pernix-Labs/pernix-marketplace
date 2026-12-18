@@ -74,6 +74,18 @@ A Spike is research that ends in a report: it goes Planned -> In Progress -> Don
 - `pernix project charter edit` and `pernix project ruling retire` are human only.
 - Notes: practical knowledge every agent may read. A note never overrides a ruling.
 
+## Role agents
+
+- The five built-in roles are `coordinator`, `product`, `architect`, `teamlead` and `qa`. Each start takes agent, model and effort as one unit from the first level that has an entry: one start, item, project, global, built-in (`claude`, `opus`, `medium`).
+- Read: `pernix item show <id> --json` lists `roleAgents`, each role's entry and its `level`. `pernix settings role-agents` lists the global entries, `pernix project show --project <key> --json` the project ones.
+- Set with `--agent <agent>`, and `--model <model>` and `--effort <effort>` when wanted; `--unset` removes the level's entry:
+  - Item: `pernix item role-agent <id> <role> --agent <agent>`. The human, the foreman for every role, the item's Coordinator for the four roles below it. The Coordinator's entry is the item's agent, model and effort, set in Draft and Planned only.
+  - Project: `pernix project role-agent <role> --project <key> --agent <agent> --quote "<verbatim>" --key <k>`. Global: `pernix settings role-agent <role> --agent <agent> --quote "<verbatim>"`. The human, or the foreman on the human's word.
+  - One start: `pernix item start <id> --use-agent <agent>`, with `--use-model` and `--use-effort` when wanted. The item keeps its own entry.
+- An entry the human set: change it, or replace it for one start, only on the human's word, passed verbatim with `--quote`. Without it: exit 10 `HumanWordRequired`. Never write a quote the human did not give.
+- A change applies to the next start: a running worker keeps its agent. History keeps actor, time and quote.
+- This release reads item and project entries and starts with them, but refuses item, project and one-start writes (exit 15, naming the next release). Global entries can be set.
+
 ## Gates
 
 - A doc outside the item's Auto Approve set waits for the human.

@@ -4,12 +4,12 @@
 //! byte for `Option`. Never `derive(Hash)` or `mem::discriminant`.
 
 use pernix_model::{
-    AgentActor, AssignmentStart, CaseOutcome, CaseResult, Check, CheckState, Ci, CommandKind,
-    ContentHash, CreateItem, Dag, DagCommand, DagCoord, DagVerdict, DocKind, DocSet, Effort,
-    EndReason, FailClass, GitSha, History, Id, IdemKey, InlineStr, ItemType, LineRange,
+    AgentActor, AgentRole, AssignmentStart, CaseOutcome, CaseResult, Check, CheckState, Ci,
+    CommandKind, ContentHash, CreateItem, Dag, DagCommand, DagCoord, DagVerdict, DocKind, DocSet,
+    Effort, EndReason, FailClass, GitSha, History, Id, IdemKey, InlineStr, ItemType, LineRange,
     MaterializeResult, MediaType, Millis, MoveArgs, NewAttachment, NewDependency, NewPost, Pick,
-    PrVerdict, RedCause, Round, RuleError, Skips, Stage, StartArgs, StartAssignee, Status, Until,
-    Verdict, VerifyMode, Via, Waiver, WorktreeFate,
+    PrVerdict, RedCause, RoleAgent, Round, RuleError, Skips, Stage, StartArgs, StartAssignee,
+    Status, Until, Verdict, VerifyMode, Via, Waiver, WorktreeFate,
 };
 
 use crate::Applied;
@@ -194,6 +194,10 @@ tags! {
     FailClass { FailClass::Code = 0, FailClass::Case = 1, FailClass::Env = 2 }
     CheckState { CheckState::Pass = 0, CheckState::Fail = 1, CheckState::Running = 2 }
     DagVerdict { DagVerdict::Approve = 0, DagVerdict::Reject = 1 }
+    AgentRole {
+        AgentRole::Coordinator = 0, AgentRole::Product = 1, AgentRole::Architect = 2,
+        AgentRole::Teamlead = 3, AgentRole::Qa = 4,
+    }
 }
 
 /// Old values keep their tags 0-2 (stored `fp`, R-3b); `Other` is tag 3 + length + bytes.
@@ -332,6 +336,16 @@ impl Fingerprint for AssignmentStart {
             .put(&self.task)
             .put(&self.worktree)
             .put(&self.actor);
+        put_added(h, self.once.is_some(), |h| {
+            if let Some(o) = &self.once {
+                h.put(&o.entry).put(&o.quote);
+            }
+        });
+    }
+}
+impl Fingerprint for RoleAgent {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.agent).put(&self.model).put(&self.effort);
     }
 }
 impl Fingerprint for StartAssignee {
@@ -585,6 +599,7 @@ impl Fingerprint for CommandKind {
             C::DeclareQa { needs } => h.tag(49).put(needs),
             C::RecordSpikeReport { report } => h.tag(50).put(report),
             C::AcceptSpike { no_follow_up } => h.tag(51).put(no_follow_up),
+            C::SetRoleAgent { role, entry, quote } => h.tag(52).put(role).put(entry).put(quote),
         };
     }
 }

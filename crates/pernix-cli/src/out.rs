@@ -53,6 +53,8 @@ pub enum Shape {
     CardsPerColumn,
     /// `settings listen`: loopback, each added address with its state, then candidates.
     Listen,
+    /// `settings role-agents`, `settings role-agent`: one line per role set globally.
+    RoleAgents,
     /// `pr merge`: one fixed line; the board flags show what blocks the merge.
     MergeRequested,
     /// `item move`: applied; a T7 `dag-incomplete` refusal names the open coords (RG2).
@@ -178,6 +180,27 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             w(writeln!(out, "Cards per column: {}", c.cards_per_column))
         }
         Shape::Listen => listen(out, &decode(&v)?),
+        Shape::RoleAgents => {
+            let r: pernix_model::wire::RoleAgents = decode(&v)?;
+            let mut s = String::new();
+            if r.role_agents.is_empty() {
+                s.push_str("no global role agents: each role uses claude opus medium\n");
+            }
+            for e in &r.role_agents {
+                let _ = writeln!(
+                    s,
+                    "{}  {}  set {} by {}{}",
+                    e.role.as_str(),
+                    e.entry.map_or_else(|| "unset".into(), |e| role_entry(&e)),
+                    utc(e.at),
+                    by_actor(&e.by),
+                    e.quote
+                        .as_deref()
+                        .map_or_else(String::new, |q| format!("  quote \"{q}\"")),
+                );
+            }
+            w(write!(out, "{s}"))
+        }
         Shape::Other => other(out, &v, o.now),
     }
 }
@@ -238,6 +261,24 @@ fn listen(out: &mut dyn Write, l: &ListenView) -> Result<(), Local> {
 }
 
 /// `<name> default: <on|off> (changed <time> in the web app|from the CLI)`.
+/// `agent model effort`, `-` for an unset model or effort.
+fn role_entry(e: &pernix_model::RoleAgent) -> String {
+    format!(
+        "{} {} {}",
+        e.agent.as_str(),
+        e.model.as_ref().map_or("-", |m| m.as_str()),
+        e.effort.as_ref().map_or("-", |f| f.as_str())
+    )
+}
+
+fn by_actor(a: &pernix_model::Actor) -> String {
+    match a {
+        pernix_model::Actor::Human => "human".into(),
+        pernix_model::Actor::System => "system".into(),
+        pernix_model::Actor::Agent(x) => x.handle.as_str().into(),
+    }
+}
+
 fn default_line(
     out: &mut dyn Write,
     name: &str,
@@ -557,6 +598,15 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
         v.effort.map_or_else(|| "-".into(), |e| name(&e)),
         assignee(&v.assignee)
     );
+    for r in v.role_agents.iter().flatten() {
+        let _ = writeln!(
+            s,
+            "role {}  {}  ({})",
+            r.role.as_str(),
+            role_entry(&r.entry),
+            name(&r.level)
+        );
+    }
     if let Some(r) = &v.start_request {
         let _ = writeln!(
             s,

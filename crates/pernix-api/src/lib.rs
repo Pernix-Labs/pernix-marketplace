@@ -16,6 +16,7 @@ pub mod netif;
 pub mod peer;
 mod project;
 pub mod qr;
+mod role_agents;
 pub mod routes;
 pub mod sse;
 pub mod start;

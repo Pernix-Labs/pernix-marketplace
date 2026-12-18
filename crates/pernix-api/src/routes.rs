@@ -221,6 +221,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("PUT", "/api/settings/auto-merge", On::Both),
     r("GET", "/api/settings/auto-approve", On::Both),
     r("PUT", "/api/settings/auto-approve", On::Both),
+    r("GET", "/api/settings/role-agents", On::Both),
+    r("PUT", "/api/settings/role-agents", On::Both),
     r("GET", "/api/settings/cards-per-column", On::Both),
     r("PUT", "/api/settings/cards-per-column", On::Both),
     r("POST", "/api/terminal/focus", On::Ui),
@@ -291,6 +293,10 @@ pub fn router() -> Router<Conn> {
         .route(
             "/api/settings/cards-per-column",
             get(cards_per_column).put(set_cards_per_column),
+        )
+        .route(
+            "/api/settings/role-agents",
+            get(crate::role_agents::get).put(crate::role_agents::put),
         )
         .route("/api/terminal/focus", post(focus_terminal))
         .route("/api/project", get(crate::project::view))
@@ -812,7 +818,7 @@ pub(crate) fn only(c: &Conn, l: Listener) -> Result<(), ApiError> {
     }
 }
 
-fn json_body(body: Result<Bytes, BytesRejection>, cap: u64) -> Result<Bytes, ApiError> {
+pub(crate) fn json_body(body: Result<Bytes, BytesRejection>, cap: u64) -> Result<Bytes, ApiError> {
     let b = body.map_err(|r| {
         if r.status() == StatusCode::PAYLOAD_TOO_LARGE {
             ApiError::TooLarge(cap)
@@ -1122,7 +1128,9 @@ async fn command(
     | CommandKind::RecordDispatch(a) = &mut kind
     {
         a.actor.foreman = false;
+        crate::role_agents::gate(a.once.is_some())?;
     }
+    crate::role_agents::gate(matches!(kind, CommandKind::SetRoleAgent { .. }))?;
     let go = |who: Who, kind: CommandKind| {
         with_core(&c.app, move |core, cache| {
             let mut out = Vec::new();
@@ -1873,7 +1881,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 49);
+        assert_eq!(ROUTES.len(), 51);
     }
 
     #[test]

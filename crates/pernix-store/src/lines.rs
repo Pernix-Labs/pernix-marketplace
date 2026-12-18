@@ -23,9 +23,9 @@ use pernix_model::{
     AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, Dag, DagChange,
     DagCoord, DagVerdict, Dependency, DocKind, DocSet, DocState, Event, Field, GitSha, History, Id,
     Item, ItemType, LineRange, LwwLoss, MachineName, MediaType, MergeRefusal, Millis, Note, NoteId,
-    Op, Origin, Pause, Pick, Post, PrState, ReviewRound, Round, RunReport, Skips, SpikeAccept,
-    SpikeState, Stage, StartRequest, Submission, TextError, TextField, ThreadState, VerifyMode,
-    Waiver, WorktreeFate,
+    Op, Origin, Pause, Pick, Post, PrState, ReviewRound, RoleAgentChange, Round, RunReport, Skips,
+    SpikeAccept, SpikeState, Stage, StartRequest, Submission, TextError, TextField, ThreadState,
+    VerifyMode, Waiver, WorktreeFate,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -761,6 +761,10 @@ enum OpDto<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         no_follow_up: O<'a>,
     },
+    /// The model's `RoleAgentChange` wire form (it_59e90fcbf6).
+    RoleAgent {
+        change: Box<RoleAgentChange>,
+    },
 }
 
 /// History line of `e`; `seq` is never written (D17).
@@ -1019,6 +1023,7 @@ fn op_dto<'e>(
             accepted_at: t(x.at),
             no_follow_up: ob(x.no_follow_up.as_deref()),
         },
+        Op::RoleAgent(x) => D::RoleAgent { change: x.clone() },
     })
 }
 
@@ -1322,6 +1327,12 @@ fn op_model(
             at: accepted_at.time()?,
             no_follow_up: otext(no_follow_up, check_reason)?,
         })),
+        D::RoleAgent { change } => {
+            if let Some(q) = &change.quote {
+                check_quote_stored(q).map_err(Corruption::Value)?;
+            }
+            Op::RoleAgent(change)
+        }
     })
 }
 

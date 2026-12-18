@@ -33,6 +33,8 @@ pub const AUTO_APPROVE_DEFAULT: (&str, &str) = ("GET", "/api/settings/auto-appro
 pub const AUTO_APPROVE_DEFAULT_SET: (&str, &str) = ("PUT", "/api/settings/auto-approve");
 pub const CARDS_PER_COLUMN: (&str, &str) = ("GET", "/api/settings/cards-per-column");
 pub const CARDS_PER_COLUMN_SET: (&str, &str) = ("PUT", "/api/settings/cards-per-column");
+pub const ROLE_AGENTS: (&str, &str) = ("GET", "/api/settings/role-agents");
+pub const ROLE_AGENTS_SET: (&str, &str) = ("PUT", "/api/settings/role-agents");
 pub const LISTEN: (&str, &str) = ("GET", "/api/settings/listen");
 pub const LISTEN_ADD: (&str, &str) = ("POST", "/api/settings/listen");
 pub const LISTEN_REMOVE: (&str, &str) = ("DELETE", "/api/settings/listen");
@@ -212,6 +214,8 @@ pub const FORMS: &[Form] = &[
         group: Some("set"),
         svc: false,
     },
+    f(&["settings", "role-agents"], ROLE_AGENTS),
+    f(&["settings", "role-agent"], ROLE_AGENTS_SET),
     f(&["settings", "listen"], LISTEN),
     f(&["settings", "listen", "add"], LISTEN_ADD),
     f(&["settings", "listen", "remove"], LISTEN_REMOVE),
@@ -239,6 +243,7 @@ pub const FORMS: &[Form] = &[
     p(&["project", "context", "add"], "add-context"),
     p(&["project", "context", "rm"], "remove-context"),
     p(&["project", "context", "note"], "add-note"),
+    p(&["project", "role-agent"], "set-role-agent"),
     f(&["orca", "read-now"], READ_NOW),
     f(&["repo", "login"], LOGIN),
     f(&["logins", "set"], LOGINS),
@@ -317,4 +322,5 @@ pub const FORMS: &[Form] = &[
     c(&["item", "pause"], CmdTag::Pause),
     c(&["item", "resume"], CmdTag::Resume),
     c(&["item", "ruling"], CmdTag::RecordRuling),
+    c(&["item", "role-agent"], CmdTag::SetRoleAgent),
 ];

@@ -270,6 +270,7 @@ fn dispatch(n: u8, actor: AgentActor) -> CommandKind {
         task: text::parse_task_id(&format!("task_{n:012}")).unwrap(),
         worktree: "/tmp/wt1".into(),
         actor,
+        once: None,
     })
 }
 

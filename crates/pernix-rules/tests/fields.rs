@@ -264,18 +264,22 @@ fn actors_per_command() {
         &[H, FM, AS],
         not_allowed(Action::EditDescription),
     );
-    actor_rule(
-        Status::Draft,
-        agent_model,
-        &[H, FM],
-        not_allowed(Action::EditAgentModel),
-    );
-    actor_rule(
-        Status::Draft,
-        effort,
-        &[H, FM],
-        not_allowed(Action::EditEffort),
-    );
+    // The fixture's agent is the human's: the foreman needs the human's quote (it_59e90fcbf6).
+    actor_rule(Status::Draft, agent_model, &[H], |role| match role {
+        FM => RuleError::HumanWordRequired,
+        role => RuleError::ActorNotAllowed {
+            role,
+            action: Action::EditAgentModel,
+        },
+    });
+    // The fixture's agent is the human's: the foreman needs the human's quote (it_59e90fcbf6).
+    actor_rule(Status::Draft, effort, &[H], |role| match role {
+        FM => RuleError::HumanWordRequired,
+        role => RuleError::ActorNotAllowed {
+            role,
+            action: Action::EditEffort,
+        },
+    });
     actor_rule(
         Status::Draft,
         edit_type,

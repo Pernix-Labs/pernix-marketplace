@@ -38,6 +38,8 @@
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"cli-human","op":"spike-report","attachment":"at_0000000002"}
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"cli-human","op":"spike-accepted","by":"human","acceptedAt":"2026-11-17T08:40:02.113Z"}
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"cli-human","op":"spike-accepted","by":"human","acceptedAt":"2026-11-17T08:40:02.113Z","noFollowUp":"nothing to build"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-12-18T09:00:00.000Z","a":"human","ch":"cli-human","op":"role-agent","change":{"role":"qa","from":null,"to":{"agent":"opencode","model":"gpt-6","effort":"low"},"quote":null,"once":false}}
+{"k":"k1","fp":"00000000000000ff","at":"2026-12-18T09:01:00.000Z","a":"human","ch":"cli-human","op":"role-agent","change":{"role":"coordinator","from":{"agent":"claude","model":"opus","effort":"medium"},"to":{"agent":"opencode","model":null,"effort":null},"quote":"this once","once":true}}
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"system","op":"dependency-added","target":"it_3f9a01c2d4","until":"start","addedAt":"2026-11-17T08:40:02.113Z"}
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"dependency-removed","target":"it_3f9a01c2d4","until":"merge","addedAt":"2026-11-17T08:40:02.113Z"}
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"ui","op":"skips","from":[],"to":["code-review","qa"],"reason":"tiny"}

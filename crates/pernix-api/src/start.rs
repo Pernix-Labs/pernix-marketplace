@@ -18,7 +18,7 @@ use pernix_engine::verify::NotVerified;
 use pernix_model::wire::{
     Placement, StartFlowRequest, StartPhase, StartPlan, StartReceipt, VerifyReason,
 };
-use pernix_model::{Actor, Item, ItemType};
+use pernix_model::{Actor, Item, ItemType, RoleAgent};
 
 use crate::errors::ApiError;
 use crate::listen::Listener;
@@ -45,6 +45,7 @@ pub async fn start(
     let who = who?;
     let id = item_id(&id)?;
     let req: StartFlowRequest = parse(body, JSON_MAX)?;
+    crate::role_agents::gate(req.once.is_some())?;
     let app = &c.app;
     // The spawn names the caller as `--from`: a verified terminal only, after `may_spawn` (C8).
     let Actor::Agent(caller) = who.actor else {
@@ -58,15 +59,22 @@ pub async fn start(
     match req.phase {
         StartPhase::Check => {
             let p = app.published();
-            let (cap, cause) = (req.capacity_override, req.restart_cause);
+            let (cap, cause, once) = (req.capacity_override, req.restart_cause, req.once);
             with_core(app, move |core, _| {
-                let r = core.start_check(id, &who.actor, cap.as_deref(), cause.as_deref())?;
+                let r = core.start_check(
+                    id,
+                    &who.actor,
+                    cap.as_deref(),
+                    cause.as_deref(),
+                    once.as_ref(),
+                )?;
                 let (placement, base_branch) = placement(&p, caller.handle.as_str(), &r.repo);
                 let standards = core.standards(id);
                 Ok(to_json(&plan(
                     core.matrix(),
                     standards.as_deref(),
                     &r.item,
+                    r.entry,
                     r.lease,
                     r.path.to_string_lossy().into(),
                     placement,
@@ -96,7 +104,8 @@ pub async fn start(
                 .await?;
                 return Err(ApiError::Unavailable("worktree"));
             };
-            let (key, cap, cause) = (req.key, req.capacity_override, req.restart_cause);
+            let (key, cap, cause, once) =
+                (req.key, req.capacity_override, req.restart_cause, req.once);
             let r = with_core(app, move |core, cache| {
                 let mut out = Vec::new();
                 core.start_record(
@@ -108,6 +117,7 @@ pub async fn start(
                     worktree,
                     &who.actor,
                     lease.as_deref(),
+                    once,
                     &mut renderer(cache),
                     &mut out,
                 )?;
@@ -120,26 +130,28 @@ pub async fn start(
     }
 }
 
-/// D2 inputs from the item and the matrix (C14, D21, R12.8, R12.13).
+/// D2 inputs from the item, its Coordinator entry and the matrix (C14, D21, R12.8, R12.13).
+#[allow(clippy::too_many_arguments, reason = "the plan's inputs")]
 fn plan(
     matrix: &Matrix,
     standards: Option<&str>,
     item: &Item,
+    entry: RoleAgent,
     lease: Box<str>,
     repo_path: Box<str>,
     placement: Placement,
     base_branch: Option<Box<str>>,
 ) -> StartPlan {
-    let agent = item.agent.as_ref().map_or("", |a| a.as_str());
-    let model = item.model.as_ref().map_or("", |m| m.as_str());
+    let agent = entry.agent.as_str();
+    let model = entry.model.as_ref().map_or("", |m| m.as_str());
     let models = matrix.agent(agent).map_or(&[][..], |e| &e.models);
     let worker_model = (!models.is_empty() && !model.is_empty()).then(|| model.into());
     let listed = models.iter().find(|m| m.id.as_str() == model);
     let pass_effort = worker_model.is_some()
-        && item
+        && entry
             .effort
             .is_some_and(|e| listed.is_some_and(|m| m.efforts.contains(&e)));
-    let effort_note = match item.effort {
+    let effort_note = match entry.effort {
         Some(_) if !pass_effort && models.is_empty() => {
             Some(format!("{agent} offers no model/effort choice").into())
         }
@@ -152,7 +164,7 @@ fn plan(
         agent: agent.into(),
         model: model.into(),
         worker_model,
-        effort: item.effort,
+        effort: entry.effort,
         pass_effort,
         effort_note,
         repo_path,

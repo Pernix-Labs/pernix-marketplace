@@ -8,12 +8,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use pernix_model::error::PreFailure;
-use pernix_model::text::{DispatchId, check_reason, parse_idem_key};
+use pernix_model::text::{DispatchId, check_quote, check_reason, parse_idem_key};
 use pernix_model::wire::{
     Applied, Error, ErrorDetail, ErrorKind, StartAbort, StartFlowRequest, StartPhase, StartPlan,
     StartReceipt,
 };
-use pernix_model::{Action, IdemKey, ItemId, RuleError};
+use pernix_model::{Action, IdemKey, ItemId, OnceAgent, RoleAgent, RuleError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -159,11 +159,18 @@ impl Daemon<'_> {
     }
 }
 
-fn request(key: &IdemKey, cap: Option<&str>, cause: Option<&str>, phase: StartPhase) -> Vec<u8> {
+fn request(
+    key: &IdemKey,
+    cap: Option<&str>,
+    cause: Option<&str>,
+    once: Option<&OnceAgent>,
+    phase: StartPhase,
+) -> Vec<u8> {
     let r = StartFlowRequest {
         key: *key,
         capacity_override: cap.map(Into::into),
         restart_cause: cause.map(Into::into),
+        once: once.cloned(),
         phase,
     };
     // shortcut: these wire types have no fallible serialize path; an error would send an empty body the daemon rejects.
@@ -194,6 +201,20 @@ pub fn run(
             return Local::Usage.code();
         }
     };
+    if let Some(Err(e)) = s.quote.as_deref().map(check_quote) {
+        let _ = writeln!(err, "invalid value for '--quote': {e:?}");
+        return Local::Usage.code();
+    }
+    // `--use-agent`: this start only, as one unit (it_59e90fcbf6).
+    let once = s.use_agent.map(|agent| OnceAgent {
+        entry: RoleAgent {
+            agent,
+            model: s.use_model,
+            effort: s.use_effort,
+        },
+        quote: s.quote.as_deref().map(Into::into),
+    });
+    let once = once.as_ref();
     let Some(data) = conn::data_dir(global.data_dir.as_deref(), env) else {
         let _ = writeln!(err, "no data dir: set HOME or pass --data-dir");
         return Local::Unreachable.code();
@@ -226,7 +247,7 @@ pub fn run(
     let path = format!("/api/items/{}/start", s.id);
 
     // 1. Check: rules + lease; nothing spawned on a refusal (R4.3, R5.4).
-    let body = request(&check_key, cap, cause, StartPhase::Check);
+    let body = request(&check_key, cap, cause, once, StartPhase::Check);
     let plan: StartPlan = match d.call(Method::Post, &path, &body, true, err) {
         Ok((h, b)) if (200..300).contains(&h.status) => match serde_json::from_slice(&b) {
             Ok(p) => p,
@@ -248,7 +269,7 @@ pub fn run(
         let _ = d.call(
             Method::Post,
             &path,
-            &request(&check_key, cap, cause, phase),
+            &request(&check_key, cap, cause, once, phase),
             false,
             &mut io::sink(),
         );
@@ -379,7 +400,7 @@ pub fn run(
     let mut r = d.call(
         Method::Post,
         &path,
-        &request(&key, cap, cause, phase()),
+        &request(&key, cap, cause, once, phase()),
         false,
         err,
     );
@@ -387,7 +408,7 @@ pub fn run(
         r = d.call(
             Method::Post,
             &path,
-            &request(&key, cap, cause, phase()),
+            &request(&key, cap, cause, once, phase()),
             false,
             err,
         );

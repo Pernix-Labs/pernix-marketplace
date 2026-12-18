@@ -9,8 +9,8 @@ use pernix_model::text::{
 };
 use pernix_model::wire::ProjectCommand;
 use pernix_model::{
-    Action, Actor, Channel, ContextTarget, IdemKey, ItemId, Millis, NOTES_MAX, ProjectEvent,
-    ProjectEventId, ProjectKey, ProjectOp, Role, RuleError, RulingSource,
+    Action, Actor, AgentRole, Channel, ContextTarget, IdemKey, ItemId, Millis, NOTES_MAX,
+    ProjectEvent, ProjectEventId, ProjectKey, ProjectOp, Role, RoleAgent, RuleError, RulingSource,
 };
 
 use crate::roles::{creation_roles, primary};
@@ -44,9 +44,20 @@ pub struct Fold<'a> {
     pub keys: HashMap<IdemKey, ProjectEventId>,
     /// Every event, `(at, id)` newest first.
     pub history: Vec<&'a ProjectEvent>,
+    /// Last role-agent change of each role, `AgentRole::ALL` order (it_59e90fcbf6).
+    pub role_agents: [Option<&'a ProjectEvent>; 5],
 }
 
 impl<'a> Fold<'a> {
+    /// The project's entry of `role`; None when unset.
+    pub fn role_agent(&self, role: AgentRole) -> Option<RoleAgent> {
+        let i = AgentRole::ALL.iter().position(|r| *r == role)?;
+        match self.role_agents.get(i).copied().flatten().map(|e| &e.op) {
+            Some(ProjectOp::RoleAgent { entry, .. }) => *entry,
+            _ => None,
+        }
+    }
+
     /// Active rulings, oldest first (R2.1).
     pub fn active_rulings(&self) -> impl Iterator<Item = &'a ProjectEvent> + '_ {
         self.rulings
@@ -125,6 +136,15 @@ pub fn fold<'a>(events: impl Iterator<Item = &'a ProjectEvent>, key: &ProjectKey
                     ev: e,
                     removed: None,
                 });
+            }
+            ProjectOp::RoleAgent { role, .. } => {
+                if let Some(slot) = AgentRole::ALL
+                    .iter()
+                    .position(|r| *r == role)
+                    .and_then(|i| f.role_agents.get_mut(i))
+                {
+                    *slot = Some(e);
+                }
             }
             ProjectOp::Ruling { .. } | ProjectOp::Charter { .. } => {}
         }
@@ -212,6 +232,13 @@ pub fn authorize(cmd: &ProjectCommand, actor: &Actor) -> Result<(), Refusal> {
         C::AddRuling { .. } => (false, Action::AddRuling),
         C::AddContext { .. } | C::RemoveContext { .. } => (false, Action::EditContext),
         C::AddNote { .. } => (false, Action::EditContext),
+        // The human, or the foreman on the human's word (it_59e90fcbf6).
+        C::SetRoleAgent { quote, .. } => {
+            if !roles.contains(Role::H) && roles.contains(Role::FM) && quote.is_none() {
+                return Err(Refusal::Rule(RuleError::HumanWordRequired));
+            }
+            (false, Action::SetRoleAgent)
+        }
     };
     if human_only && !roles.contains(Role::H) {
         return Err(Refusal::Rule(RuleError::HumanOnly { action }));
@@ -359,6 +386,16 @@ pub fn check(
                     replaces: *replaces,
                 },
                 why: title.clone(),
+            })
+        }
+        C::SetRoleAgent { role, entry, quote } => {
+            if let Some(q) = quote {
+                check_quote(q).map_err(|_| Refusal::BadRequest("quote"))?;
+            }
+            Ok(ProjectOp::RoleAgent {
+                role: *role,
+                entry: *entry,
+                quote: quote.clone(),
             })
         }
     }

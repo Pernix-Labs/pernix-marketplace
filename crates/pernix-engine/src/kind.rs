@@ -24,6 +24,7 @@ pub const fn kind(op: &Op) -> EventKind {
         | Op::Type { .. }
         | Op::Skips { .. }
         | Op::QaDeclared { .. }
+        | Op::RoleAgent(_)
         | Op::AutoApprove { .. }
         | Op::AutoMerge { .. }
         | Op::DependencyAdded(_)

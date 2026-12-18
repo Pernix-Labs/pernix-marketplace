@@ -1,7 +1,7 @@
 //! `pernix_rules::Board` over the store `Index`.
 
 use pernix_model::wire::BoardQuery;
-use pernix_model::{Dependency, ItemId, Status};
+use pernix_model::{AgentRole, Dependency, ItemId, ProjectKey, RoleAgent, RoleAgentSet, Status};
 use std::sync::Arc;
 
 use pernix_rules::matrix::Matrix;
@@ -18,6 +18,29 @@ pub struct IndexBoard<'a> {
     pub auto_merge_default: bool,
     /// Auto Approve default (auto-approve-default D6).
     pub auto_approve_default: bool,
+    /// Project and global role agents (it_59e90fcbf6).
+    pub roles: RoleDefaults<'a>,
+}
+
+/// Where the project and global role agents are read from.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RoleDefaults<'a> {
+    pub projects: &'a [crate::project::SlotProject],
+    pub global: &'a [RoleAgentSet],
+}
+
+impl RoleDefaults<'_> {
+    pub fn get(&self, project: &ProjectKey, role: AgentRole) -> [Option<RoleAgent>; 2] {
+        let global = self
+            .global
+            .iter()
+            .find(|s| s.role == role)
+            .and_then(|s| s.entry);
+        [
+            crate::project::role_agent(self.projects, project, role),
+            global,
+        ]
+    }
 }
 
 /// Same predicate as `pernix_rules::counts_toward_cap`; `open` = the item has an open agent
@@ -64,6 +87,9 @@ impl Board for IndexBoard<'_> {
     }
     fn auto_approve_default(&self) -> bool {
         self.auto_approve_default
+    }
+    fn role_defaults(&self, project: &ProjectKey, role: AgentRole) -> [Option<RoleAgent>; 2] {
+        self.roles.get(project, role)
     }
 }
 

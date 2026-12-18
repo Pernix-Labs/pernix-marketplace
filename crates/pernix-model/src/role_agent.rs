@@ -1,0 +1,244 @@
+//! Agent per built-in role (it_59e90fcbf6): the built-in default, the levels that override it
+//! and the order they win in. One start > item > project > global > built-in.
+
+use serde::{Deserialize, Serialize};
+
+use crate::actor::{Actor, ActorRef};
+use crate::history::Op;
+use crate::item::{Effort, Item};
+use crate::text::{AgentName, ModelName};
+use crate::time::Millis;
+
+/// The five built-in roles. Fixed: their definitions ship in the `pernix` plugin.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentRole {
+    Coordinator,
+    Product,
+    Architect,
+    Teamlead,
+    Qa,
+}
+
+impl AgentRole {
+    pub const ALL: [Self; 5] = [
+        Self::Coordinator,
+        Self::Product,
+        Self::Architect,
+        Self::Teamlead,
+        Self::Qa,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Coordinator => "coordinator",
+            Self::Product => "product",
+            Self::Architect => "architect",
+            Self::Teamlead => "teamlead",
+            Self::Qa => "qa",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.as_str() == s)
+    }
+}
+
+/// Agent, model and effort of a role, taken as one unit: a level never borrows a model or an
+/// effort from the level below.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleAgent {
+    pub agent: AgentName,
+    /// None = the agent's own default.
+    #[serde(default)]
+    pub model: Option<ModelName>,
+    #[serde(default)]
+    pub effort: Option<Effort>,
+}
+
+impl RoleAgent {
+    /// The human's default of 2026-12-17 for all five roles. `opus` is claude's alias for the
+    /// latest Opus, so a new Opus needs no change here.
+    pub fn builtin() -> Self {
+        Self {
+            agent: AgentName::new("claude").unwrap_or_else(|| unreachable!()),
+            model: ModelName::new("opus"),
+            effort: Some(Effort::Medium),
+        }
+    }
+}
+
+/// Where the chosen entry came from.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RoleAgentLevel {
+    Start,
+    Item,
+    Project,
+    Global,
+    BuiltIn,
+}
+
+/// One role's chosen entry and its level (`GET /api/items/{id}`).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleAgentView {
+    pub role: AgentRole,
+    pub entry: RoleAgent,
+    pub level: RoleAgentLevel,
+}
+
+/// A stored project or global entry: the last change of one role. `entry` None = unset, the
+/// level below applies.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleAgentSet {
+    pub role: AgentRole,
+    pub entry: Option<RoleAgent>,
+    pub at: Millis,
+    pub by: Actor,
+    #[serde(default)]
+    pub quote: Option<Box<str>>,
+}
+
+/// History of an item-level change, or of a one-start choice (`once`).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleAgentChange {
+    pub role: AgentRole,
+    pub from: Option<RoleAgent>,
+    pub to: Option<RoleAgent>,
+    pub quote: Option<Box<str>>,
+    /// For one start only: the item's value is unchanged.
+    pub once: bool,
+}
+
+/// A one-start choice in a start receipt: replaces the chosen entry for this start only.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnceAgent {
+    pub entry: RoleAgent,
+    /// The human's words: needed when the human set the item's own entry.
+    #[serde(default)]
+    pub quote: Option<Box<str>>,
+}
+
+/// The item's own entry for `role`. The Coordinator's is the item's `agent`, `model`, `effort`;
+/// the others' is the last item-level change in history.
+pub fn item_entry(item: &Item, role: AgentRole) -> Option<RoleAgent> {
+    if role == AgentRole::Coordinator {
+        return item.agent.map(|agent| RoleAgent {
+            agent,
+            model: item.model,
+            effort: item.effort,
+        });
+    }
+    last_change(item, role).and_then(|(c, _)| c)
+}
+
+/// The last item-level change of `role` and its actor. Coordinator: also agent, model and
+/// effort edits.
+fn last_change(item: &Item, role: AgentRole) -> Option<(Option<RoleAgent>, ActorRef)> {
+    item.history
+        .as_slice()
+        .iter()
+        .rev()
+        .find_map(|e| match &e.op {
+            Op::RoleAgent(c) if c.role == role && !c.once => Some((c.to, e.actor)),
+            Op::AgentModel(_) | Op::Effort { .. } if role == AgentRole::Coordinator => {
+                Some((item_entry(item, role), e.actor))
+            }
+            _ => None,
+        })
+}
+
+/// The human set the item's own entry for `role`: an agent other than the human changes it,
+/// or replaces it for one start, only with the human's quote.
+pub fn human_set(item: &Item, role: AgentRole) -> bool {
+    match last_change(item, role) {
+        Some((to, by)) => to.is_some() && by == ActorRef::Human,
+        // Set at create: the creator set it.
+        None => {
+            role == AgentRole::Coordinator
+                && item.agent.is_some()
+                && item.created_by == ActorRef::Human
+        }
+    }
+}
+
+/// The first level that has an entry, in order: one start, item, project, global, built-in.
+pub fn resolve(
+    role: AgentRole,
+    start: Option<RoleAgent>,
+    item: Option<RoleAgent>,
+    project: Option<RoleAgent>,
+    global: Option<RoleAgent>,
+) -> RoleAgentView {
+    let (entry, level) = [
+        (start, RoleAgentLevel::Start),
+        (item, RoleAgentLevel::Item),
+        (project, RoleAgentLevel::Project),
+        (global, RoleAgentLevel::Global),
+    ]
+    .into_iter()
+    .find_map(|(e, l)| e.map(|e| (e, l)))
+    .unwrap_or_else(|| (RoleAgent::builtin(), RoleAgentLevel::BuiltIn));
+    RoleAgentView { role, entry, level }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn e(agent: &str, model: Option<&str>) -> RoleAgent {
+        RoleAgent {
+            agent: AgentName::new(agent).unwrap(),
+            model: model.and_then(ModelName::new),
+            effort: None,
+        }
+    }
+
+    #[test]
+    fn order_and_unit() {
+        let r = AgentRole::Product;
+        let b = resolve(r, None, None, None, None);
+        assert_eq!(b.level, RoleAgentLevel::BuiltIn);
+        assert_eq!(b.entry, RoleAgent::builtin());
+        assert_eq!(b.entry.model.unwrap().as_str(), "opus");
+        let g = e("agy", Some("g"));
+        let p = e("opencode", None);
+        let i = e("claude", Some("sonnet"));
+        let s = e("claude", None);
+        assert_eq!(
+            resolve(r, None, None, None, Some(g)).level,
+            RoleAgentLevel::Global
+        );
+        // The project entry has no model and does not borrow the global one.
+        let v = resolve(r, None, None, Some(p), Some(g));
+        assert_eq!((v.entry, v.level), (p, RoleAgentLevel::Project));
+        let v = resolve(r, None, Some(i), Some(p), Some(g));
+        assert_eq!(v.level, RoleAgentLevel::Item);
+        let v = resolve(r, Some(s), Some(i), Some(p), Some(g));
+        assert_eq!((v.entry, v.level), (s, RoleAgentLevel::Start));
+    }
+
+    #[test]
+    fn names() {
+        for r in AgentRole::ALL {
+            assert_eq!(AgentRole::parse(r.as_str()), Some(r));
+            assert_eq!(
+                serde_json::to_string(&r).unwrap(),
+                format!("\"{}\"", r.as_str())
+            );
+        }
+        assert_eq!(AgentRole::parse("foreman"), None);
+    }
+}

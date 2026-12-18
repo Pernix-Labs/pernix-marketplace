@@ -114,9 +114,10 @@ fn request_refusals() {
     });
     assert_eq!(request(&mut open, "k1", &H), Err(RuleError::AssignmentOpen));
 
-    // Failing precondition: the T4/T5 report.
+    // Failing precondition: the T4/T5 report. No own agent passes (the chosen default,
+    // it_59e90fcbf6); an agent outside the matrix fails.
     let mut bare = fixture(ItemType::Spec, Status::Planned);
-    bare.agent = None;
+    bare.agent = pernix_model::AgentName::new("nope");
     match request(&mut bare, "k1", &H) {
         Err(RuleError::Preconditions(r)) => {
             assert_eq!(r.row, RowId::T4);
@@ -244,6 +245,7 @@ fn restart_args(dispatch: &str, cause: &str) -> CommandKind {
             task: parse_task_id("task_000000000002").unwrap(),
             worktree: "/tmp/wt2".into(),
             actor: ag_agent(),
+            once: None,
         },
     })
 }
@@ -357,7 +359,7 @@ fn restart_refusals() {
         Err(RuleError::DuplicateDispatch { .. })
     ));
     let mut bare = item.clone();
-    bare.agent = None;
+    bare.agent = pernix_model::AgentName::new("nope");
     match restart(&mut bare, "k1", ok(), &H) {
         Err(RuleError::Preconditions(r)) => assert_eq!(r.primary, PreFailure::AgentMissing),
         other => panic!("expected Preconditions, got {other:?}"),
