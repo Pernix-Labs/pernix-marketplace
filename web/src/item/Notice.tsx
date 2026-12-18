@@ -7,15 +7,7 @@ import { useBoard, useLive } from "../live";
 import { announcement } from "../move/flow";
 import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
-import {
-  CLOSING,
-  closing,
-  deciders,
-  flagReasonSegs,
-  flagReasonText,
-  limitsOf,
-  OVER,
-} from "../text/flags";
+import { closing, deciders, flagReasonSegs, flagReasonText, limitsOf, OVER } from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
 import { hhmm } from "../time";
 import { Banner, type BannerTone } from "../ui/Banner";
@@ -78,7 +70,7 @@ function goneNotice(v: ItemView): NoticeData {
   return {
     tone: "error",
     title: `${agent}'s terminal is gone`,
-    body: `No heartbeat since ${hhmm(at)}.${closing(v) ? ` ${CLOSING}` : stays}`,
+    body: `No heartbeat since ${hhmm(at)}.${closing(v) ? "" : stays}`,
     action: { label: "Open History", href: `/items/${v.id}/history` },
   };
 }
@@ -206,8 +198,8 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
   return null;
 }
 
-function ActionLink({ a }: { a: LinkAction }) {
-  const cls = "px-btn px-btn--secondary px-btn--sm";
+function ActionLink({ a, size }: { a: LinkAction; size: "sm" | "touch" }) {
+  const cls = `px-btn px-btn--secondary px-btn--${size}`;
   // DS1: only the follow-up action leads to the form chunk.
   const pf = a.href.startsWith("/items/new") ? prefetchForm : undefined;
   const link = a.external ? (
@@ -267,7 +259,7 @@ export function Notice({
         {a.label}
       </Button>
     ) : (
-      <ActionLink a={a} />
+      <ActionLink a={a} size={mobile ? "touch" : "sm"} />
     ));
   // The daemon accepts a cancel while a request is pending, whatever reason the notice explains.
   const withdraw = view.startRequest && (

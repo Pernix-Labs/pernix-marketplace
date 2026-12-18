@@ -223,6 +223,7 @@ fn check<B: Board>(
             item,
             &a.cause,
             Some(&a.start),
+            a.start.once.as_deref(),
             by,
             ctx.board,
         )?),

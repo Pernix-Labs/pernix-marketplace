@@ -199,6 +199,29 @@ fn request(
     serde_json::to_vec(&r).unwrap_or_default()
 }
 
+/// The one-start flags of a printed retry line, the quote shell-quoted (`line::quote`).
+fn choice_flags(once: Option<&OnceAgent>) -> String {
+    use std::fmt::Write as _;
+    let Some(o) = once else {
+        return String::new();
+    };
+    let mut f = String::new();
+    let _ = write!(f, " --use-agent {}", o.entry.agent.as_str());
+    if let Some(m) = o.entry.model {
+        let _ = write!(f, " --use-model {}", m.as_str());
+    }
+    if let Some(e) = o.entry.effort {
+        let _ = write!(f, " --use-effort {}", out::name(&e));
+    }
+    if let Some(q) = &o.quote {
+        let mut b = Vec::new();
+        crate::line::quote(&mut b, q);
+        // `=`: a quote may start with `-`, which clap takes for a flag as its own word.
+        let _ = write!(f, " --quote={}", String::from_utf8_lossy(&b));
+    }
+    f
+}
+
 /// The daemon of `global`'s data dir, and that dir; an error is printed and is the exit code.
 fn connect<'a>(
     global: &Global,
@@ -298,7 +321,7 @@ pub fn run(
             Err(_) => return internal(err),
         },
         Ok((h, b)) => {
-            return check_refused(&d, s.id, cause.is_some(), &h, &b, global, out, err);
+            return check_refused(&d, s.id, cause.is_some(), once, &h, &b, global, out, err);
         }
         Err(l) => return lost(err, l, &data, &d.listener),
     };
@@ -491,10 +514,13 @@ pub fn run(
             let restart = cause.map_or_else(String::new, |c| format!(" --restart --cause {c:?}"));
             // The limit was lowered after the check (D17): the retry needs `--force`.
             let force = if full { " --force" } else { "" };
-            let retry = format!(
-                "pernix item start {} --dispatch {} --task {} --handle {}{restart}{force}",
+            let base = format!(
+                "pernix item start {} --dispatch {} --task {} --handle {}",
                 s.id, rec.dispatch, rec.task, rec.terminal
             );
+            // The one-start choice rebuilds the same `OnceAgent`, so the record replays (D8).
+            let choice = choice_flags(once);
+            let retry = format!("{base}{choice}{restart}{force}");
             let _ = writeln!(
                 err,
                 "worker started, not recorded: dispatch {} task {} terminal {}\nrecord it with: {retry}",
@@ -504,7 +530,9 @@ pub fn run(
                 let _ = writeln!(
                     err,
                     "or, while Orca does not show its worktree: {retry} --worktree <path> --agent {} --model {}",
-                    plan.agent, plan.model
+                    plan.agent,
+                    // The name the record phase stores for no model (`Core::start_record`).
+                    model.unwrap_or("default")
                 );
             }
             exit::Start::StartedNotRecorded.code()
@@ -1095,6 +1123,7 @@ fn check_refused(
     d: &Daemon<'_>,
     id: ItemId,
     restart: bool,
+    once: Option<&OnceAgent>,
     head: &Head,
     body: &[u8],
     global: &Global,
@@ -1109,7 +1138,7 @@ fn check_refused(
             |r| matches!(r, RuleError::Preconditions(p) if p.primary == PreFailure::ModelMissing),
         );
         if missing && !global.json {
-            model_fix(d, id, err);
+            model_fix(d, id, once, err);
         }
         if !global.json
             && out::unlinked(body, Shape::Start(id))
@@ -1149,15 +1178,27 @@ fn get(d: &Daemon<'_>, path: &str) -> Option<Value> {
         .and_then(|(_, b)| serde_json::from_slice(&b).ok())
 }
 
-/// What Orca lists and the one edit that fixes a `ModelMissing` refusal (FD6 O2, R12.12).
-fn model_fix(d: &Daemon<'_>, id: ItemId, err: &mut dyn Write) {
-    let (Some(item), Some(m)) = (get(d, &format!("/api/items/{id}")), get(d, "/api/agents")) else {
+/// What Orca lists and the one edit that fixes a `ModelMissing` refusal (FD6 O2, R12.12). A
+/// one-start choice is what the start checked: its fix is the flag to change in the same call.
+fn model_fix(d: &Daemon<'_>, id: ItemId, once: Option<&OnceAgent>, err: &mut dyn Write) {
+    let Some(m) = get(d, "/api/agents") else {
         return;
     };
-    let (agent, model) = (&item["agent"], &item["model"]);
+    let (agent, model) = match once {
+        Some(o) => (
+            serde_json::json!(o.entry.agent.as_str()),
+            serde_json::json!(o.entry.model.as_ref().map(|m| m.as_str())),
+        ),
+        None => {
+            let Some(item) = get(d, &format!("/api/items/{id}")) else {
+                return;
+            };
+            (item["agent"].clone(), item["model"].clone())
+        }
+    };
     let Some(a) = m["agents"]
         .as_array()
-        .and_then(|v| v.iter().find(|a| a["name"] == *agent))
+        .and_then(|v| v.iter().find(|a| a["name"] == agent))
     else {
         return;
     };
@@ -1171,13 +1212,13 @@ fn model_fix(d: &Daemon<'_>, id: ItemId, err: &mut dyn Write) {
             })
             .unwrap_or_default()
     };
-    let (line, flag, listed) = match models.iter().find(|x| x["id"] == *model) {
+    let (line, effort, listed) = match models.iter().find(|x| x["id"] == model) {
         None => (
             format!(
                 "models Orca lists for {}",
                 agent.as_str().unwrap_or_default()
             ),
-            "--model",
+            false,
             models
                 .iter()
                 .filter_map(|x| x["id"].as_str().map(str::to_owned))
@@ -1188,7 +1229,7 @@ fn model_fix(d: &Daemon<'_>, id: ItemId, err: &mut dyn Write) {
                 "efforts Orca lists for {}",
                 model.as_str().unwrap_or_default()
             ),
-            "--effort",
+            true,
             strs(&x["efforts"]),
         ),
     };
@@ -1199,7 +1240,14 @@ fn model_fix(d: &Daemon<'_>, id: ItemId, err: &mut dyn Write) {
         listed.join(" ")
     };
     let _ = writeln!(err, "{line}: {all}");
-    let _ = writeln!(err, "fix: pernix item edit {id} {flag} {first}");
+    let flag = if effort { "effort" } else { "model" };
+    let fix = match once {
+        None => format!("pernix item edit {id} --{flag} {first}"),
+        Some(_) if listed.is_empty() => format!("drop --use-{flag}"),
+        Some(_) if model.is_null() => format!("add --use-{flag} {first}"),
+        Some(_) => format!("change to --use-{flag} {first}"),
+    };
+    let _ = writeln!(err, "fix: {fix}");
 }
 
 /// An error answer printed like other commands; returns its exit code.

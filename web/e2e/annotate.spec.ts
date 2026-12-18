@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
-import { AT, blocksDoc, LINES, lines, ONE_OFF, SPEC, spec } from "./fake/fixtures";
+import { advance } from "./clock";
+import { AT, blocksDoc, event, LINES, lines, ONE_OFF, SPEC, spec } from "./fake/fixtures";
 import { BREAKS } from "./fake/mix";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
@@ -189,6 +190,22 @@ test.describe("14 states", () => {
     await save(page).click();
     await expect(card(page, 2)).toContainText("Plan note");
     expect(fake.commands().map((c) => c.item)).toEqual([ONE_OFF]);
+  });
+
+  test("Done while a note is open: the note editor and its text stay on screen", async ({
+    page,
+    fake,
+  }) => {
+    fake.setItem({ ...spec, notes: [] });
+    await page.clock.install();
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(DESIGN);
+    await addNote(page, "Keep me");
+    fake.setItem({ ...spec, status: "done", notes: [] });
+    fake.emit(event(SPEC, "status"));
+    await advance(page, fake, 10_000);
+    await expect(editor(page)).toHaveValue("Keep me");
+    await expect(page.locator(".px-annotate__notes")).toBeVisible();
   });
 
   test("Read-only item Done: notes and highlights show, nothing can be added or sent", async ({

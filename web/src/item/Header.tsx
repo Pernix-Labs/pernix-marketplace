@@ -21,7 +21,15 @@ import { announcement, beginMove, choose, current, type Gesture, targetsOf } fro
 import { dialogFor } from "../move/needs";
 import { Link, navigate } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
-import { canRestart, docNeeded, flagReasonSegs, flagReasonText, limitsOf } from "../text/flags";
+import {
+  CLOSING,
+  canRestart,
+  closing,
+  docNeeded,
+  flagReasonSegs,
+  flagReasonText,
+  limitsOf,
+} from "../text/flags";
 import {
   docLabel,
   flagLabel,
@@ -112,7 +120,7 @@ export function humanActions(v: ItemView) {
         assertNever(r, "");
     }
   }
-  const revoke = !ro && v.pr?.permission != null && v.pr.merged === null;
+  const revoke = !ro && v.status === "pr" && v.pr?.permission != null && v.pr.merged === null;
   return {
     review,
     merge,
@@ -514,11 +522,16 @@ export function Header({
   const say = (reason: FlagReason, kind?: FlagKind) =>
     flagReasonSegs(reason, { ...v, kind, inProgress: board?.inProgress ?? system?.inProgress });
   const said = new Map(
-    [...v.flags.map((f) => say(f.reason, f.kind)), ...limitsOf(v).reasons.map((r) => say(r))].map(
-      (s) => [segsText(s), s],
-    ),
+    [
+      ...v.flags.map((f) => say(f.reason, f.kind)),
+      ...limitsOf(v).reasons.map((r) => say(r)),
+      ...(v.startRequest ? [say("start-requested")] : []),
+    ].map((s) => [segsText(s), s]),
   );
   if (inNotice) said.delete(segsText(say(inNotice)));
+  // A closed item that shows any reason says the merge once, here, whichever reason is shown.
+  if (closing(v) && (v.flags.length > 0 || inNotice)) said.set(CLOSING, [CLOSING]);
+  said.delete("");
   const waits = [...said.values()];
 
   const pkey = projectKey(v.project, system);

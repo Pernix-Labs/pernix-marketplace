@@ -1,5 +1,5 @@
-import type { Status, Until } from "../api";
-import { idSeg, type Seg, statusLabel } from "../text/labels";
+import type { Outcome, Status, Until } from "../api";
+import { idSeg, type Seg, statusText } from "../text/labels";
 import { assertNever } from "../text/never";
 import type { FieldKey } from "./state";
 
@@ -141,7 +141,7 @@ export const FIXED = "Fixed after create.";
 export const TYPE_LOCKED = "Locked once the item is assigned.";
 export const LOCKED_ASSIGNED = "Locked while assigned.";
 export const APPROVE_LOCKED = "All docs are approved, so the set is locked.";
-export const lockedIn = (s: Status) => `Locked in ${statusLabel(s)}.`;
+export const lockedIn = (s: Status, o?: Outcome | null) => `Locked in ${statusText(s, o)}.`;
 export const assignedTo = (agent: string) => `Assigned to ${agent}`;
 export const ASSIGNED_BODY =
   "Agent, model, effort and type are locked while it is assigned. Move it back to Planned to change them.";

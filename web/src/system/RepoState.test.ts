@@ -37,7 +37,14 @@ test("loginError is plain words for every kind of failure", () => {
   expect(api({ "bad-request": { field: "login" } })).toBe(
     "That is not a valid GitHub account name.",
   );
-  expect(api({ unavailable: { reason: "x" } })).toBe(
+  expect(api({ unavailable: { reason: "x" } })).toBe("Couldn't log in. Try again.");
+  expect(api({ unavailable: { reason: "repo r: pernix tries to open it now" } })).toBe(
+    "This repo is still opening. Try again in a moment.",
+  );
+  expect(api({ unavailable: { reason: "stopping" } })).toBe(
+    "Pernix is stopping. Try again in a moment.",
+  );
+  expect(api({ unavailable: { reason: "repo r: first fetch pending" } })).toBe(
     "This repo is still opening. Try again in a moment.",
   );
   expect(api({ store: { code: "locked" } })).toBe(

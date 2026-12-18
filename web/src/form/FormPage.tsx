@@ -245,7 +245,9 @@ function Form({
   }, []);
 
   const locks = new Map(learned);
-  if (view) for (const k of locksOf(view)) if (!locks.has(k)) locks.set(k, lockedIn(view.status));
+  if (view)
+    for (const k of locksOf(view))
+      if (!locks.has(k)) locks.set(k, lockedIn(view.status, view.outcome));
   const errors = shown?.outcome.errors ?? null;
   const field = (k: FieldKey, helper?: string): FieldState => ({
     readOnly: ro || busy || locks.has(k),
@@ -276,7 +278,10 @@ function Form({
       return seed(r.view);
     }
     const k = o.errors?.locked;
-    if (k) setLearned((m) => new Map(m).set(k, o.errors?.fields[k] ?? lockedIn(r.view.status)));
+    if (k)
+      setLearned((m) =>
+        new Map(m).set(k, o.errors?.fields[k] ?? lockedIn(r.view.status, r.view.outcome)),
+      );
     own.current = o.saved;
     onView?.(r.view);
     setBusy(false);
