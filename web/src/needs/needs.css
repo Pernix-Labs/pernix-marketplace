@@ -83,6 +83,12 @@
 .px-needs__sel {
   width: 16px;
 }
+/* Ordinary words such as "marketplace" (about 5.8em) stay whole; only longer words break. */
+.px-needs__title {
+  display: inline-block;
+  min-width: 6em;
+  overflow-wrap: anywhere;
+}
 /* Cut with an ellipsis; the tooltip has the full name. Below 1000 px the cells pad 6 px and the name
    is capped at 4.5em, the cap at which every table scrolls no more than before at 700 px (5em does not). */
 .px-needs__repo {
