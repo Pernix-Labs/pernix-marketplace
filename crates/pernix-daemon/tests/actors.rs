@@ -151,6 +151,7 @@ async fn claim_rules_reasons_read_now_and_foreman() {
     row["tabId"] = json!("tab-77");
     row["leafId"] = json!("leaf-77");
     row["worktreeId"] = json!("wt-77");
+    row["incarnationId"] = json!("inc-77");
     t["terminals"].as_array_mut().expect("rows").push(row);
     set_terminals(&d, &t);
     // Past the 2 s `read_now` rate limit of the refusals above (injected monotonic clock).
@@ -571,6 +572,32 @@ mod seat {
         vec![hop("pernix", Some(&handle(n)), false), hidden("zsh")]
     }
 
+    /// `pernix` and `claude` holding pane `n`'s handle, each under a hidden login shell.
+    fn agent_hops(n: &str) -> Vec<Hop> {
+        vec![
+            hop("pernix", Some(&handle(n)), false),
+            hidden("zsh"),
+            hop("claude", Some(&handle(n)), false),
+            hidden("zsh"),
+        ]
+    }
+
+    /// Orca gives the row of pane `pane` the handle `h`, then the clock moves past `read_now`'s
+    /// limit and an unlisted claim forces one read, so the new rows are current on return.
+    async fn new_handle(d: &Daemon, pane: &str, h: &str) {
+        let mut t = terminals(d);
+        for row in t["terminals"].as_array_mut().expect("rows") {
+            if row["tabId"] == json!(format!("tab-{pane}")) {
+                row["handle"] = json!(handle(h));
+            }
+        }
+        set_terminals(d, &t);
+        d.clock.advance(3_000);
+        claim(d, &handle("99"), "tab-99:leaf-99", "wt-99")
+            .get("/api/board")
+            .await;
+    }
+
     /// `worktree.ps`: one worktree per entry, with a `done` agent row on the given pane key.
     pub(super) fn ps(d: &Daemon, wts: &[(&str, Option<&str>)], truncated: bool) {
         let rows: Vec<Value> = wts
@@ -726,6 +753,7 @@ mod seat {
         row["handle"] = json!(handle("c3"));
         row["tabId"] = json!("tab-c3");
         row["leafId"] = json!("leaf-c3");
+        row["incarnationId"] = json!("inc-c3");
         t["terminals"].as_array_mut().expect("rows").push(row);
         set_terminals(&d, &t);
         d.clock.advance(2_000);
@@ -758,6 +786,7 @@ mod seat {
         row["handle"] = json!(handle("c3"));
         row["tabId"] = json!("tab-c3");
         row["leafId"] = json!("leaf-c3");
+        row["incarnationId"] = json!("inc-c3");
         t["terminals"].as_array_mut().expect("rows").push(row);
         set_terminals(&d, &t);
         d.clock.advance(2_000);
@@ -876,6 +905,48 @@ mod seat {
         ps(&d, &[("wt-a1", None)], false);
         d.clock.advance(3_000);
         assert_eq!(acted(&d.cli(), &id, "d2").await, human_cli(), "T8 dropped");
+        d.stop();
+    }
+
+    /// R1.1: a known agent whose handle changed goes on with its unchanged claim, reads and
+    /// writes alike. Red until task 5: `no-row` on both.
+    #[ignore = "red until task 5 of 2026-12-18-orca-restart-identity"]
+    #[tokio::test(flavor = "current_thread")]
+    async fn changed_agent_goes_on() {
+        let (mut d, _c, _s, id) = world(
+            "seat-changed",
+            &[("wt-a1", None), ("wt-b2", None)],
+            false,
+            agent_hops(A),
+        )
+        .await;
+        d.clock.advance(2_000);
+        let (known, _) = acted(&agent(&d, A), &id, "g1").await;
+        assert_eq!(
+            known["agent"]["handle"],
+            handle(A),
+            "known before the change"
+        );
+        new_handle(&d, A, "d4").await;
+        let board = agent(&d, A).get("/api/board").await;
+        let post = json!({"kind": "open-thread", "body": "g2", "needsReply": false, "images": [], "cites": []});
+        let write = cmd(&agent(&d, A), &id, "g2", &post).await;
+        println!(
+            "read {} {}",
+            board.status,
+            String::from_utf8_lossy(&board.body)
+        );
+        println!(
+            "write {} {}",
+            write.status,
+            String::from_utf8_lossy(&write.body)
+        );
+        assert_eq!(board.status, 200, "read after the change");
+        assert_eq!(write.status, 200, "write after the change");
+        assert_eq!(
+            write.json()["events"][0]["actor"]["agent"]["handle"],
+            handle(A)
+        );
         d.stop();
     }
 }

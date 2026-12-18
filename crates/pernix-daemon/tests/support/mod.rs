@@ -718,12 +718,9 @@ impl Chain {
         *self.hops.lock().expect("hops") = hops;
     }
 
+    /// Any real process (below `HOP_PID`) is hop 0: the peer of this client.
     fn ix(pid: u32) -> usize {
-        if pid == std::process::id() {
-            0
-        } else {
-            pid.checked_sub(HOP_PID).map_or(usize::MAX, |i| i as usize)
-        }
+        pid.checked_sub(HOP_PID).map_or(0, |i| i as usize)
     }
 
     fn hop(&self, pid: u32) -> std::io::Result<(Hop, usize)> {

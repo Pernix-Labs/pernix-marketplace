@@ -57,6 +57,7 @@ pub fn orca_world(d: &Daemon, terms: &[&str], repos: &[RepoRow<'_>]) {
             t["leafId"] = json!(format!("leaf-{n}"));
             t["worktreeId"] = json!(format!("wt-{n}"));
             t["ptyId"] = json!(format!("wt-{n}@@0"));
+            t["incarnationId"] = json!(format!("inc-{n}"));
             t
         })
         .collect();
