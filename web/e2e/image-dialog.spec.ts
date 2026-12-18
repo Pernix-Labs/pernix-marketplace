@@ -51,7 +51,12 @@ test("image dialog fits 90% of the window, keeps small images at their size, clo
   page,
   fake,
 }) => {
-  const big = attachment({ id: "at_0000000011", name: "big.png", media: "png", size: LARGE.length });
+  const big = attachment({
+    id: "at_0000000011",
+    name: "big.png",
+    media: "png",
+    size: LARGE.length,
+  });
   const small = attachment({
     id: "at_0000000012",
     name: "small.png",
@@ -75,9 +80,10 @@ test("image dialog fits 90% of the window, keeps small images at their size, clo
   if (!b) throw new Error("no image box");
   expect(b.width).toBeLessThanOrEqual(limitW);
   expect(b.height).toBeLessThanOrEqual(limitH);
-  expect(Math.max(b.width / limitW, b.height / limitH), "scaled to fill the window").toBeGreaterThan(
-    0.75,
-  );
+  expect(
+    Math.max(b.width / limitW, b.height / limitH),
+    "scaled to fill the window",
+  ).toBeGreaterThan(0.75);
   expect(b.width / b.height).toBeCloseTo(1.5, 2);
 
   await bigImg.click();
@@ -87,7 +93,9 @@ test("image dialog fits 90% of the window, keeps small images at their size, clo
   await expect(card(page).getByRole("button", { name: "big.png" })).toBeFocused();
 
   await card(page).getByRole("button", { name: "small.png" }).click();
-  const smallImg = page.getByRole("dialog", { name: "small.png" }).getByRole("img", { name: "small.png" });
+  const smallImg = page
+    .getByRole("dialog", { name: "small.png" })
+    .getByRole("img", { name: "small.png" });
   await expect(smallImg).toHaveJSProperty("complete", true);
   const s = await smallImg.boundingBox();
   if (!s) throw new Error("no image box");
@@ -97,7 +105,9 @@ test("image dialog fits 90% of the window, keeps small images at their size, clo
 
 test("a portrait thumbnail in a thread post is centred in its tile", async ({ page, fake }) => {
   const t = thread({
-    posts: [post({ id: "po_0000000002", bodyHtml: "<p>Phone shot</p>", images: ["at_0000000021"] })],
+    posts: [
+      post({ id: "po_0000000002", bodyHtml: "<p>Phone shot</p>", images: ["at_0000000021"] }),
+    ],
   });
   const shot = attachment({
     id: "at_0000000021",
