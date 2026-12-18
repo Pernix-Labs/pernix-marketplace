@@ -916,6 +916,27 @@ fn role_agent_writes_this_release() {
     assert!(out.contains("quote \"use sonnet for qa\""), "{out}");
     let (_, out, _) = run(&["settings", "role-agents"]);
     assert!(out.contains("qa  claude sonnet -"), "{out}");
+    // A later change replaces the entry; the earlier one stays readable with its quote.
+    let (code, _, err) = run(&[
+        "settings",
+        "role-agent",
+        "qa",
+        "--unset",
+        "--quote",
+        "drop it",
+    ]);
+    assert_eq!(code, Some(0), "{err}");
+    let (_, out, _) = run(&["settings", "role-agents"]);
+    let (now, history) = out.split_once("history:\n").expect("history");
+    assert!(now.starts_with("qa  unset  set "), "{now}");
+    assert_eq!(now.lines().count(), 1, "{now}");
+    let lines: Vec<&str> = history.lines().collect();
+    assert_eq!(lines.len(), 2, "{history}");
+    assert!(
+        lines[0].contains("quote \"use sonnet for qa\""),
+        "{history}"
+    );
+    assert!(lines[1].contains("quote \"drop it\""), "{history}");
 }
 
 /// it_59e90fcbf6: the foreman sets a project entry on the human's word. Off this release.

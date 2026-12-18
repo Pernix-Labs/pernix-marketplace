@@ -2675,12 +2675,14 @@ pub struct SetRoleAgent {
     pub quote: Option<Box<str>>,
 }
 
-/// `GET /api/settings/role-agents`: the global entries, the last change of each role set.
+/// `GET /api/settings/role-agents`: the last global change of each role set, and every one.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoleAgents {
     pub role_agents: Vec<crate::role_agent::RoleAgentSet>,
+    /// Oldest first, the current entries included.
+    pub history: Vec<crate::role_agent::RoleAgentSet>,
 }
 
 /// Reply of a project write (D5): how many of the project's repos hold the event.

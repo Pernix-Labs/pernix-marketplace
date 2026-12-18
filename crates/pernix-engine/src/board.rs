@@ -26,6 +26,7 @@ pub struct IndexBoard<'a> {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RoleDefaults<'a> {
     pub projects: &'a [crate::project::SlotProject],
+    /// Every change, oldest first: the last one of a role counts.
     pub global: &'a [RoleAgentSet],
 }
 
@@ -34,7 +35,7 @@ impl RoleDefaults<'_> {
         let global = self
             .global
             .iter()
-            .find(|s| s.role == role)
+            .rfind(|s| s.role == role)
             .and_then(|s| s.entry);
         [
             crate::project::role_agent(self.projects, project, role),

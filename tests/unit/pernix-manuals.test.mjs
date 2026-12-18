@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '306c3c1163078fc4b67d9d53f5b9cddb0a3acb2b4fc6c4e6635648e005526292',
+  'src/pernix/skills/pernix/SKILL.src.md': 'c027537cf228a6aa139e688764bfc515b0eeed5dfed2879d4c44cf16920ae77e',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -1210,6 +1210,7 @@ const GUARDS = {
   'project context rm': { file: 'project.rs', who: /C::AddContext \{ \.\. \} \| C::RemoveContext \{ \.\. \} => \(false, Action::EditContext\),[\s\S]*?if !roles\.contains\(Role::FM\)/ },
   'project charter edit': { file: 'project.rs', who: /C::SaveCharter \{ \.\. \} => \(true, Action::EditCharter\),[\s\S]*?if human_only && !roles\.contains\(Role::H\)/ },
   'project ruling retire': { file: 'project.rs', who: /C::RetireRuling \{ \.\. \} => \(true, Action::RetireRuling\),[\s\S]*?if human_only && !roles\.contains\(Role::H\)/ },
+  'item role-agent': { file: 'role_agent.rs', who: /if !\(human \|\| by\.roles\.contains\(Role::FM\) \|\| below\)/ },
   'migrate': { path: 'crates/pernix-api/src/migrate.rs', who: /who\?\.human_only\(Action::Create\)/, grants: ['H'] },
   'pr grant-merge': { file: 'pr.rs', who: /C::GrantMerge => \(Action::GrantMerge, Role::\w+, true\)/ },
   'pr revoke-merge': { file: 'pr.rs', who: /C::RevokeMerge => \(Action::RevokeMerge, Role::\w+, true\)/ },
@@ -1269,6 +1270,8 @@ const ROLE_TABLE = [
   ['F', '!FM', 'pr grant-merge', '-'],
   ['F', '!FM', 'pr revoke-merge', '-'],
   ['F', 'FM', 'item edit <x> --type <x>', '-'],
+  // Any role's agent on an item (it_59e90fcbf6).
+  ['F', 'FM', 'item role-agent', '-'],
   // Spikes (P119 R2.2): FM or H accepts.
   ['F', 'FM', 'spike accept <x>', 'in-progress'],
   // Coordinator

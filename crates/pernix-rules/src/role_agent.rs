@@ -3,8 +3,8 @@
 
 use pernix_model::role_agent::{human_set, item_entry, resolve};
 use pernix_model::{
-    Action, AgentRole, Item, OnceAgent, Op, PreFailure, Role, RoleAgent, RoleAgentChange,
-    RoleAgentLevel, RoleAgentView, RuleError, text::check_quote,
+    Action, AgentRole, Item, OnceAgent, Op, PreFailure, ProjectKey, Role, RoleAgent,
+    RoleAgentChange, RoleAgentLevel, RoleAgentView, RuleError, text::check_quote,
 };
 
 use crate::board::{Board, Stamp};
@@ -88,6 +88,15 @@ pub(crate) fn push_once(item: &mut Item, once: Option<Box<OnceAgent>>, st: &Stam
         };
         st.push(item, Op::RoleAgent(Box::new(change)));
     }
+}
+
+/// AgentSet of a create as Planned without an own agent: the default's agent is known.
+pub(crate) fn default_known<B: Board>(project: &ProjectKey, board: &B) -> bool {
+    let role = AgentRole::Coordinator;
+    let [p, g] = board.role_defaults(project, role);
+    let e = resolve(role, None, None, p, g).entry;
+    let m = board.matrix();
+    m.check(Some(e.agent.as_str()), None, None, true).is_ok()
 }
 
 /// AgentSet and ModelSet of the start and Planned rows, on the Coordinator's chosen entry. The

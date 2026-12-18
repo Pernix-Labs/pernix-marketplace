@@ -37,8 +37,8 @@ pub struct Settings {
     /// Effective `listenAddrs` (listen-addresses C2): bad entries dropped; `None` = key absent
     /// or not an array (never a wider bind, R2.5).
     pub listen: Option<Vec<ListenAddr>>,
-    /// `roleAgents`: the last change of each role set globally (it_59e90fcbf6). Unreadable
-    /// entries are dropped, so their role falls to the built-in default.
+    /// `roleAgents`: every global change, oldest first (it_59e90fcbf6); the last one of a role
+    /// counts. Unreadable entries are dropped, so the role's earlier change counts.
     pub role_agents: Vec<RoleAgentSet>,
     /// The file's object as read; `save` writes it back with the stored keys overwritten.
     pub file: Map<String, Value>,

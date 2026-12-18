@@ -18,7 +18,7 @@ use pernix_engine::verify::NotVerified;
 use pernix_model::wire::{
     Placement, StartFlowRequest, StartPhase, StartPlan, StartReceipt, VerifyReason,
 };
-use pernix_model::{Actor, Item, ItemType, RoleAgent};
+use pernix_model::{Actor, Item, ItemType, RoleAgentLevel, RoleAgentView};
 
 use crate::errors::ApiError;
 use crate::listen::Listener;
@@ -136,25 +136,21 @@ fn plan(
     matrix: &Matrix,
     standards: Option<&str>,
     item: &Item,
-    entry: RoleAgent,
+    chosen: RoleAgentView,
     lease: Box<str>,
     repo_path: Box<str>,
     placement: Placement,
     base_branch: Option<Box<str>>,
 ) -> StartPlan {
+    let entry = chosen.entry;
     let agent = entry.agent.as_str();
     let model = entry.model.as_ref().map_or("", |m| m.as_str());
-    let models = matrix.agent(agent).map_or(&[][..], |e| &e.models);
-    let worker_model = (!models.is_empty() && !model.is_empty()).then(|| model.into());
-    let listed = models.iter().find(|m| m.id.as_str() == model);
-    let pass_effort = worker_model.is_some()
-        && entry
-            .effort
-            .is_some_and(|e| listed.is_some_and(|m| m.efforts.contains(&e)));
+    let (worker_model, pass_effort) = worker_args(matrix, &chosen);
     let effort_note = match entry.effort {
-        Some(_) if !pass_effort && models.is_empty() => {
+        Some(_) if !pass_effort && !matrix.model_required(agent) => {
             Some(format!("{agent} offers no model/effort choice").into())
         }
+        Some(_) if model.is_empty() => Some(format!("no model set for {agent}").into()),
         Some(_) if !pass_effort => Some(format!("not in the last Orca list for {model}").into()),
         _ => None,
     };
@@ -176,6 +172,24 @@ fn plan(
         // A Spec's or Task's assignee is its Coordinator; a Spike's has no role.
         role: (item.ty != ItemType::Spike).then(|| "coordinator".into()),
     }
+}
+
+/// `--model` of the CLI's single start call, and whether `--effort` goes with it. A default goes as given,
+/// also for an alias Orca does not list (`opus`, it_59e90fcbf6 Q2); the item's own effort only
+/// when listed for its model (assignee-start R12.13).
+fn worker_args(matrix: &Matrix, chosen: &RoleAgentView) -> (Option<Box<str>>, bool) {
+    let e = &chosen.entry;
+    let models = matrix
+        .agent(e.agent.as_str())
+        .map_or(&[][..], |a| &a.models);
+    let Some(model) = e.model.as_ref().filter(|_| !models.is_empty()) else {
+        return (None, false);
+    };
+    let listed = models.iter().find(|m| m.id.as_str() == model.as_str());
+    let pass = e.effort.is_some_and(|x| {
+        chosen.level != RoleAgentLevel::Item || listed.is_some_and(|m| m.efforts.contains(&x))
+    });
+    (Some(model.as_str().into()), pass)
 }
 
 /// Caller in a worktree of the item's repo with a known main branch: `new-child` from that
@@ -245,5 +259,27 @@ fn worktree_of(p: &Published, r: &StartReceipt) -> Option<Box<str>> {
     match s.worktrees.rows.iter().find(|w| *w.id == *id) {
         Some(w) => Some(w.path.clone()),
         None => id.split_once("::").map(|(_, path)| path.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pernix_model::{AgentRole, RoleAgent};
+
+    /// The placeholder lists `opus-5.5`, not the alias `opus`.
+    #[test]
+    fn default_effort_passes_for_an_unlisted_alias() {
+        let args = |level| {
+            let view = RoleAgentView {
+                role: AgentRole::Coordinator,
+                entry: RoleAgent::builtin(),
+                level,
+            };
+            worker_args(&Matrix::placeholder(), &view)
+        };
+        assert_eq!(args(RoleAgentLevel::BuiltIn), (Some("opus".into()), true));
+        assert_eq!(args(RoleAgentLevel::Global), (Some("opus".into()), true));
+        assert_eq!(args(RoleAgentLevel::Item), (Some("opus".into()), false));
     }
 }

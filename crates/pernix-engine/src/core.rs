@@ -445,8 +445,8 @@ pub struct Core {
 /// What the start check phase hands the route (C8): the item and its repo slot.
 pub struct StartReady {
     pub item: Item,
-    /// The Coordinator's entry for this start: one start, item, project, global, built-in.
-    pub entry: pernix_model::RoleAgent,
+    /// The Coordinator's entry for this start and its level.
+    pub entry: pernix_model::RoleAgentView,
     /// Lease token, hex.
     pub lease: Box<str>,
     /// Orca repo id of the item's slot.
@@ -1222,7 +1222,8 @@ impl Core {
         }
         let entry = self.coordinator_entry(&item, once.map(|o| o.entry));
         let lease = self.lease_take(id, &caller.handle)?;
-        self.leases.stamp(id, (Some(entry.agent), entry.model));
+        self.leases
+            .stamp(id, (Some(entry.entry.agent), entry.entry.model));
         let s = &self.repos[slot];
         Ok(StartReady {
             entry,
@@ -1265,7 +1266,9 @@ impl Core {
         let (agent, model) = lease
             .and_then(|t| self.leases.pick(id, t, now))
             .unwrap_or_else(|| {
-                let e = self.coordinator_entry(&item, once.as_ref().map(|o| o.entry));
+                let e = self
+                    .coordinator_entry(&item, once.as_ref().map(|o| o.entry))
+                    .entry;
                 (Some(e.agent), e.model)
             });
         // Unset since the check: `unknown` reaches the rules; no model (R12.7) -> `default`.
@@ -2608,26 +2611,31 @@ impl Core {
         }
     }
 
-    /// The Coordinator's entry for the next start of `item`, `once` first (it_59e90fcbf6).
+    /// The Coordinator's entry and level for the next start of `item`, `once` first (it_59e90fcbf6).
     pub fn coordinator_entry(
         &self,
         item: &Item,
         once: Option<pernix_model::RoleAgent>,
-    ) -> pernix_model::RoleAgent {
+    ) -> pernix_model::RoleAgentView {
         let role = pernix_model::AgentRole::Coordinator;
-        pernix_rules::role_agent::chosen(item, role, &self.role_board(), once).entry
+        pernix_rules::role_agent::chosen(item, role, &self.role_board(), once)
     }
 
     /// `GET /api/settings/role-agents`.
     pub fn role_agents_global(&self) -> wire::RoleAgents {
+        let history = self.settings.role_agents.clone();
+        let role_agents = pernix_model::AgentRole::ALL
+            .into_iter()
+            .filter_map(|r| history.iter().rfind(|s| s.role == r).cloned())
+            .collect();
         wire::RoleAgents {
-            role_agents: self.settings.role_agents.clone(),
+            role_agents,
+            history,
         }
     }
 
     /// Sets the global entry of a role (it_59e90fcbf6): the human, or the foreman with the
-    /// human's quote. Kept: the last change of each role, with actor, time and quote; every
-    /// change also goes to the daemon log.
+    /// human's quote. Every change is kept with actor, time and quote.
     pub fn set_role_agent_global(
         &mut self,
         req: wire::SetRoleAgent,
@@ -2659,13 +2667,9 @@ impl Core {
             quote: req.quote,
         };
         let mut next = self.settings.clone();
-        next.role_agents.retain(|s| s.role != req.role);
-        next.role_agents.push(set.clone());
+        // shortcut: no cap, each change needs the human's word; cap it when settings.json grows.
+        next.role_agents.push(set);
         self.save_settings(next)?;
-        eprintln!(
-            "pernixd: settings role-agent {}",
-            serde_json::to_string(&set).unwrap_or_default()
-        );
         self.log.resync();
         Ok(self.role_agents_global())
     }

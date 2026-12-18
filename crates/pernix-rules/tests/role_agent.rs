@@ -4,8 +4,8 @@
 mod support;
 
 use pernix_model::*;
-use pernix_rules::apply;
 use pernix_rules::role_agent::chosen;
+use pernix_rules::{apply, create};
 use support::*;
 
 fn entry(agent: &str, model: Option<&str>) -> RoleAgent {
@@ -295,4 +295,21 @@ fn one_start_choice_is_checked_and_kept_in_history() {
     // The human needs no quote.
     let mut i = fixture(ItemType::Task, Status::Planned);
     assert_eq!(run(&mut i, once(None), &H, &b), Ok(()));
+}
+
+/// T2: a create as Planned without an own agent takes the default, when its agent is known.
+#[test]
+fn create_as_planned_takes_the_default() {
+    let args = || CreateItem {
+        agent: None,
+        model: None,
+        ..create_args(ItemType::Task, Status::Planned)
+    };
+    let mut b = VecBoard::default();
+    create(args(), key("c1"), &H, &ctx(&b)).unwrap();
+    b.role_defaults = [Some(entry("nope", None)), None];
+    let Err(RuleError::Preconditions(r)) = create(args(), key("c2"), &H, &ctx(&b)) else {
+        panic!()
+    };
+    assert_eq!(r.primary, PreFailure::AgentMissing);
 }

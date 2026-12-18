@@ -232,13 +232,7 @@ pub fn authorize(cmd: &ProjectCommand, actor: &Actor) -> Result<(), Refusal> {
         C::AddRuling { .. } => (false, Action::AddRuling),
         C::AddContext { .. } | C::RemoveContext { .. } => (false, Action::EditContext),
         C::AddNote { .. } => (false, Action::EditContext),
-        // The human, or the foreman on the human's word (it_59e90fcbf6).
-        C::SetRoleAgent { quote, .. } => {
-            if !roles.contains(Role::H) && roles.contains(Role::FM) && quote.is_none() {
-                return Err(Refusal::Rule(RuleError::HumanWordRequired));
-            }
-            (false, Action::SetRoleAgent)
-        }
+        C::SetRoleAgent { .. } => (false, Action::SetRoleAgent),
     };
     if human_only && !roles.contains(Role::H) {
         return Err(Refusal::Rule(RuleError::HumanOnly { action }));
@@ -248,6 +242,10 @@ pub fn authorize(cmd: &ProjectCommand, actor: &Actor) -> Result<(), Refusal> {
             role: primary(roles),
             action,
         }));
+    }
+    // The foreman sets a role's agent only on the human's word (it_59e90fcbf6).
+    if matches!(cmd, C::SetRoleAgent { quote: None, .. }) && !roles.contains(Role::H) {
+        return Err(Refusal::Rule(RuleError::HumanWordRequired));
     }
     Ok(())
 }

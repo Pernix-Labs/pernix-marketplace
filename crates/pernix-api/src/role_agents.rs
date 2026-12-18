@@ -33,7 +33,7 @@ pub(crate) fn gate(write: bool) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Global entries, the last change of each role set: any actor reads them.
+/// Global entries and their history: any actor reads them.
 pub async fn get(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, ApiError> {
     with_core(&c.app, |core, _| Ok(to_json(&core.role_agents_global()))).await
 }

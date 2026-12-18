@@ -106,7 +106,11 @@ pub fn create<B: Board>(
                 Pre::DescriptionSet => {
                     pass(!cmd.description.trim().is_empty(), F::DescriptionMissing)
                 }
-                Pre::AgentSet => pass(cmd.agent.is_some(), F::AgentMissing),
+                Pre::AgentSet => pass(
+                    cmd.agent.is_some()
+                        || crate::role_agent::default_known(&cmd.project, ctx.board),
+                    F::AgentMissing,
+                ),
                 Pre::ModelSet => pass(
                     cmd.model.is_some()
                         || !cmd

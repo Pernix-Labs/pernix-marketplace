@@ -890,6 +890,32 @@ fn stale_effort_passed_or_omitted() {
     }
 }
 
+/// it_59e90fcbf6: an item without its own agent starts on the built-in default. Orca does not
+/// list the alias `opus`; model and effort go to the call as given.
+#[test]
+fn builtin_default_passes_model_and_effort() {
+    let (d, fakes, orca, main) = start_world("start-builtin");
+    let env = fm_env(&d, Some(&orca));
+    let desc = d.scratch.root.join("desc.md");
+    std::fs::write(&desc, "Do the work.\n").unwrap();
+    let args = "--json item create --type spike --title Default --project proj --repo r1 \
+                --status planned --description-file";
+    let args: Vec<&str> = args
+        .split_whitespace()
+        .chain([desc.to_str().unwrap()])
+        .collect();
+    let (code, out, err) = run(&d, &fakes, &[], &args);
+    assert_eq!(code, 0, "{out}{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let id = v["item"].as_str().expect("item id").to_owned();
+    let argv = worker_argv_with(&id, "Default", &main, 1, Some("opus"), Some("medium"));
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 0, "{err}");
+    assert!(!err.contains("not passed"), "{err}");
+    assert_eq!(orca_starts(&orca).len(), 1);
+}
+
 const LIMIT_RULE: &str =
     "Use --force only on clear human instruction, an urgent request or a blocker.";
 

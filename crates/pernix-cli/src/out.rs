@@ -186,7 +186,11 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             if r.role_agents.is_empty() {
                 s.push_str("no global role agents: each role uses claude opus medium\n");
             }
-            for e in &r.role_agents {
+            let current = r.role_agents.len();
+            for (i, e) in r.role_agents.iter().chain(&r.history).enumerate() {
+                if i == current {
+                    s.push_str("history:\n");
+                }
                 let _ = writeln!(
                     s,
                     "{}  {}  set {} by {}{}",
