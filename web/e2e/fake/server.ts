@@ -509,7 +509,7 @@ export async function startFake(opts: {
             number: Math.max(0, ...mine.map((x) => x.number)) + 1,
             file: "description",
             lines: b.lines,
-            excerpt: quote,
+            excerpt: src.slice(start - 1, end).join("\n"),
             quote,
             author: "human",
             at: Date.now(),
@@ -1223,9 +1223,17 @@ export async function startFake(opts: {
         if (at === "rendered") {
           const src = v.description.split("\n");
           // shortcut: one paragraph per source line; the daemon's renderer is tested in Rust.
+          // Headings and numbered items render as the daemon does: a whole block, an `<li>` line mark.
+          const block = (l: string, n: number) => {
+            const h = /^#{1,6} (.*)$/.exec(l);
+            const li = /^\d+\. (.*)$/.exec(l);
+            if (h) return `<h2>${esc(h[1])}</h2>`;
+            if (li) return `<ol><li data-sl="${n}-${n}">${esc(li[1])}</li></ol>`;
+            return `<p>${esc(l)}</p>`;
+          };
           const html = src
             .map((l, i) =>
-              l.trim() ? `<div data-l="${i + 1}-${i + 1}"><p>${esc(l)}</p></div>\n` : "",
+              l.trim() ? `<div data-l="${i + 1}-${i + 1}">${block(l, i + 1)}</div>\n` : "",
             )
             .join("");
           return send(res, 200, { html, lines: src.length });

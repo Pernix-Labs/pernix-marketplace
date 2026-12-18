@@ -14,7 +14,16 @@ import { asks, NoteCard, UndoToasts, useDeletes } from "./NotesPanel";
 import { findQuote } from "./quote";
 import { drafts, RequestControls, RequestStatus, useRequest } from "./RequestBar";
 import { type Range as Lines, snap } from "./range";
-import { AddPlus, domRange, gutterKey, selectedText, useSelection } from "./Selection";
+import {
+  AddPlus,
+  domRange,
+  gutterKey,
+  selectedText,
+  unitEls,
+  unitsAt,
+  unitsText,
+  useSelection,
+} from "./Selection";
 import { SentNotes } from "./SentNotes";
 import {
   DESCRIPTION,
@@ -91,17 +100,31 @@ export function DescriptionNotes({
     setRange(domRange(doc, root, getSelection()));
   }, [html]);
 
-  const near = (n: NoteView) => (node: Node) => {
-    const row = node.parentElement?.closest("[data-row]")?.getAttribute("data-row");
-    const u = row == null ? null : doc.units[Number(row)];
+  const meets = (n: NoteView, i: number | undefined) => {
+    const u = i == null ? null : doc.units[i];
     return !!u && u.from <= n.lines.end && u.to >= n.lines.start;
+  };
+  const near = (root: Element, n: NoteView) => (node: Node) =>
+    (unitsAt(doc, root, node) ?? []).some((i) => meets(n, i));
+  // A quote that is the note's source lines unchanged (the daemon's default) places by line: markdown syntax never renders.
+  const byLine = (root: Element, n: NoteView) => {
+    if (n.quote != null && n.quote !== n.excerpt) return null;
+    const el = unitEls(
+      doc,
+      root,
+      doc.units.findIndex((_, i) => meets(n, i)),
+    )[0];
+    if (!el) return null;
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    return r;
   };
   const place = () => {
     const root = text.current;
     if (!root || !html) return;
     const top0 = root.getBoundingClientRect().top;
     const next = list.map((n) => {
-      const r = findQuote(root, n.quote ?? n.excerpt, near(n));
+      const r = findQuote(root, n.quote ?? n.excerpt, near(root, n)) ?? byLine(root, n);
       const box = r?.getClientRects()[0];
       return { n, r, top: box ? box.top - top0 + box.height / 2 : null };
     });
@@ -166,7 +189,10 @@ export function DescriptionNotes({
     const root = text.current;
     if (!range || !root) return;
     go(
-      { lines: { start: range.start, end: range.end }, quote: selectedText(doc, root, range) },
+      {
+        lines: { start: range.start, end: range.end },
+        quote: selectedText(doc, root, range) ?? unitsText(doc, root, range),
+      },
       lineTop(range),
     );
   };

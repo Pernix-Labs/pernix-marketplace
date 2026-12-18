@@ -23,7 +23,7 @@ export function gutterKey(
   return null;
 }
 
-function unitsAt(d: Doc, root: Element, n: Node | null): number[] | null {
+export function unitsAt(d: Doc, root: Element, n: Node | null): number[] | null {
   const e = n instanceof Element ? n : n?.parentElement;
   const u = e?.closest("[data-row]");
   const hit = u ?? e?.closest("[data-block]");
@@ -111,6 +111,31 @@ export function selectedText(d: Doc, root: Element, range: Range): string | unde
   const dr = domRange(d, root, s);
   if (!s || !dr || dr.start !== range.start || dr.end !== range.end) return undefined;
   return s.toString().replace(/\s+/g, " ").trim() || undefined;
+}
+
+// The elements of unit `i`: its line marks, else its whole block.
+export function unitEls(d: Doc, root: Element, i: number): Element[] {
+  const rows = [...root.querySelectorAll(`:not(button)[data-row="${i}"]`)];
+  const k = d.blocks.findIndex((b) => b.whole && b.first === i);
+  const b = k < 0 ? null : root.querySelector(`[data-block="${k}"]`);
+  return rows.length ? rows : b ? [b] : [];
+}
+
+/** Rendered text of the units in `range`, read as `findQuote` reads it (buttons left out). */
+export function unitsText(d: Doc, root: Element, range: Range): string | undefined {
+  const els = d.units.flatMap((u, i) =>
+    u.from >= range.start && u.to <= range.end ? unitEls(d, root, i) : [],
+  );
+  const last = els.at(-1);
+  if (!last) return undefined;
+  const r = document.createRange();
+  r.setStartBefore(els[0]);
+  r.setEndAfter(last);
+  const walk = document.createTreeWalker(r.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  let s = "";
+  for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null)
+    if (r.intersectsNode(n) && !n.parentElement?.closest("button")) s += n.data;
+  return s.replace(/\s+/g, " ").trim() || undefined;
 }
 
 // Last line box of the selection: the DOM selection when it is the range, else the `range.end` unit (gutter path).
