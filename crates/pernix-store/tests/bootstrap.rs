@@ -201,10 +201,29 @@ fn staged_file_of_a_lost_user_worktree_never_reaches_the_board() {
         } else {
             String::new()
         };
+        // The admin dir of the data folder: its link, index and HEAD.
+        let admin = || {
+            let link = fs::read_to_string(main.join(".pernix/.git")).unwrap();
+            let at = PathBuf::from(link.trim_end().strip_prefix("gitdir: ").unwrap());
+            let read = |n: &str| fs::read(at.join(n)).unwrap();
+            (link, read("index"), read("HEAD"))
+        };
+        let kept = (case == "live").then(admin);
 
         let o = opts(&s, &main, Some("alice"), &[]);
         let tree = || s.ok(&main, &["ls-tree", "-r", "--name-only", "pernix"]);
         let (tip, list) = (tree(), s.ok(&main, &["worktree", "list", "--porcelain"]));
+        // git on Windows lists the other registration in the case of the live folder.
+        let named = match case {
+            "live" => list
+                .split("\n\n")
+                .filter(|w| !w.contains("branch refs/heads/pernix"))
+                .filter_map(|w| Path::new(w.lines().next()?.strip_prefix("worktree ")?).file_name())
+                .filter_map(|n| n.to_str())
+                .find(|n| n.eq_ignore_ascii_case(".pernix"))
+                .unwrap(),
+            _ => dir,
+        };
         let opened = open(&s, &main, Some("alice")).map(|(mut r, _)| r.commit(Millis(9_000)));
         assert!(!tree().contains("secret.txt"), "{case}: {}", tree());
         let e = opened.expect_err(case);
@@ -212,7 +231,7 @@ fn staged_file_of_a_lost_user_worktree_never_reaches_the_board() {
         assert!(!e.passes(), "{case}");
         let text = e.closed_text();
         assert!(
-            text.contains("`git worktree move") && text.contains(&format!("{dir}\" <new path>")),
+            text.contains("`git worktree move") && text.contains(&format!("{named}\" <new path>")),
             "{case}: {text}"
         );
         assert_eq!(data.exists(), case == "live", "{case}");
@@ -229,18 +248,19 @@ fn staged_file_of_a_lost_user_worktree_never_reaches_the_board() {
             fs::rename(main.join(".pernix"), &hold).unwrap();
             s.ok(&main, &["worktree", "repair", hold.to_str().unwrap()]);
         }
-        fs::create_dir(&data).unwrap();
+        fs::create_dir(main.join(named)).unwrap();
         s.ok(&main, &["worktree", "repair"]);
         if case == "locked" {
             s.ok(&main, &["worktree", "unlock", dir]);
         }
-        s.ok(&main, &["worktree", "move", dir, "../mine"]);
+        s.ok(&main, &["worktree", "move", named, "../mine"]);
         if case == "live" {
             s.ok(
                 &main,
                 &["worktree", "move", hold.to_str().unwrap(), ".pernix"],
             );
             assert_eq!(index(), staged);
+            assert_eq!(Some(admin()), kept);
         }
         drop(open(&s, &main, Some("alice")).expect(case));
         assert_eq!(tree(), tip, "{case}");

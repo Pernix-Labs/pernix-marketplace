@@ -30,13 +30,14 @@ pub enum StoreError {
         worktree: bool,
         gone: bool,
     },
-    /// `origin`: the branch is the remote's, there is no local one.
     /// git lists a worktree at `path` that is not on `pernix`, and on this disk `path` is the live
-    /// data folder `data`: their names differ only in case.
+    /// data folder `data`: their names differ only in case, or are the same where git on Windows
+    /// wrote the folder's own case for both.
     DataFolderTwin {
         path: PathBuf,
         data: Box<Path>,
     },
+    /// `origin`: the branch is the remote's, there is no local one.
     ForeignBranch {
         origin: bool,
     },

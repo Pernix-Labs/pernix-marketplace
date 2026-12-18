@@ -181,11 +181,12 @@ pub(crate) fn prepare(git: &Git, paths: &Paths, login: Option<&str>) -> Result<P
     let exists = paths.data.symlink_metadata().is_ok();
     let ours = admin_of(&paths.common, &paths.data).is_some();
     // Two registrations at one path: `repair` can give the folder the index of the other one.
+    // A `repair` on Windows writes the case on disk for both, so git can list them at one path.
     let other = list
         .iter()
         .find(|w| !w.pernix && is_data(paths, &w.path))
         .map(|w| &w.path);
-    if let Some(p) = other.filter(|p| ours && *p != &paths.data) {
+    if let Some(p) = other.filter(|_| ours) {
         return Err(StoreError::DataFolderTwin {
             path: p.clone(),
             data: paths.data.clone().into(),
