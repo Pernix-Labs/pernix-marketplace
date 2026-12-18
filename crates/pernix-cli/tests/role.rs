@@ -130,7 +130,7 @@ fn command_takes_the_permission_choice_from_orca() {
             model: Some("m-1"),
             effort: None,
         };
-        launch_command(&l, &cfg).unwrap()
+        launch_command(&l, Some(&cfg)).unwrap()
     };
     assert_eq!(
         cmd("claude"),

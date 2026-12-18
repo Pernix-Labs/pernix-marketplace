@@ -1403,6 +1403,8 @@ fn outcome_unknown_start_flags_attention() {
             task: parse_task_id(&format!("task_{n:012}")).unwrap(),
             terminal: parse_handle(hd).unwrap(),
             state: state.into(),
+            role: None,
+            created_worktree: None,
         };
         core.start_record(
             id,

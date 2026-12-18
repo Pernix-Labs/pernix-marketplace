@@ -110,9 +110,16 @@ pub fn run(cmd: &Cmd, global: &Global, env: &Env, out: &mut dyn Write, err: &mut
             ..
         } => c.dispose(dispatch.as_str(), *wait_settle),
         Cmd::Sweep { run, worktrees, .. } => c.sweep(run.as_deref(), *worktrees),
-        Cmd::RmWorktree { dispatch, .. } => {
+        Cmd::RmWorktree {
+            dispatch, created, ..
+        } => {
             c.refresh_live();
-            c.list(None).and_then(|()| c.rm_worktree(dispatch.as_str()))
+            c.list(None)
+                .and_then(|()| match created {
+                    Some(id) => c.claim_created(dispatch.as_str(), id),
+                    None => Ok(()),
+                })
+                .and_then(|()| c.rm_worktree(dispatch.as_str()))
         }
     };
     if let Err(code) = done {
@@ -494,6 +501,29 @@ impl Ctx<'_> {
         if left == 0 {
             self.say("worktrees clean — none left by this run");
         }
+        Ok(())
+    }
+
+    /// `--created <id>`: the start made worktree `id` for `d`, which Orca reports as reused.
+    /// Refused unless `id` is the dispatch's own worktree.
+    fn claim_created(&mut self, d: &str, id: &str) -> Result<(), Code> {
+        let w = self.worktree(d);
+        if w.id.as_deref() != Some(id) {
+            let _ = writeln!(
+                self.err,
+                "{d}  REFUSED: its worktree is {}, not {} — nothing removed",
+                scrub(w.id.as_deref().unwrap_or("unknown")),
+                scrub(id)
+            );
+            return Err(Code::Usage);
+        }
+        self.wts.insert(
+            d.into(),
+            Wt {
+                action: Some("created_by_start".into()),
+                ..w
+            },
+        );
         Ok(())
     }
 

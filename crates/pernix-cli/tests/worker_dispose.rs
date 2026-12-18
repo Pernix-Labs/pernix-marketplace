@@ -839,6 +839,33 @@ fn rm_worktree_prints_archive_path() {
     assert!(Path::new(printed).is_file());
 }
 
+/// A role start's worktree, which Orca reports as reused: only `--created <its id>` removes it.
+#[cfg(unix)]
+#[test]
+fn rm_worktree_created_by_a_role_start() {
+    let (w, wt) = rm_world("role", false);
+    let wtp = wt.to_str().unwrap();
+    let show = fx("worker-show-created-worktree.json").replace(WT, wtp);
+    w.put(
+        "show-created.json",
+        &show.replace("created_child", "reused"),
+    );
+    let rm = |args: &[&str]| w.pernix(&[&["worker", "rm-worktree", D1][..], args].concat(), &[]);
+    let (code, out, _) = rm(&[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("no worktree created by this dispatch"),
+        "{out}"
+    );
+    let (code, _, err) = rm(&["--created", "repo_0001::/elsewhere"]);
+    assert_ne!(code, 0);
+    assert!(err.contains("REFUSED: its worktree is"), "{err}");
+    assert!(wt.is_dir());
+    let (code, out, err) = rm(&["--created", &format!("repo_0001::{wtp}")]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!wt.exists() && !w.log().contains("--force"));
+}
+
 #[cfg(unix)]
 #[test]
 fn archive_failure_leaves_checkout_as_found() {

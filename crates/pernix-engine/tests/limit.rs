@@ -360,6 +360,8 @@ fn leases_count_toward_limit() {
         task: parse_task_id("task_000000000009").unwrap(),
         terminal: parse_handle(&handle(9)).unwrap(),
         state: "starting".into(),
+        role: None,
+        created_worktree: None,
     };
     core.start_record(
         b,
@@ -491,6 +493,8 @@ fn record_keeps_model_of_the_check() {
         task: parse_task_id("task_000000000009").unwrap(),
         terminal: parse_handle(&handle(9)).unwrap(),
         state: "starting".into(),
+        role: None,
+        created_worktree: None,
     };
     core.start_record(
         b,

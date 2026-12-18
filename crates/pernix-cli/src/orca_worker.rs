@@ -233,19 +233,19 @@ pub fn parse_live(v: &Value) -> Live {
 }
 
 /// Force close; the result is advisory (liveness is re-read from `terminal list`).
-pub fn terminal_close(exe: &Path, handle: &str) {
-    let _ = call(exe, &["terminal", "close", "--terminal", handle, "--json"]);
+pub fn terminal_close(exe: &Path, handle: &str) -> bool {
+    call(exe, &["terminal", "close", "--terminal", handle, "--json"]).is_some()
 }
 
 /// `orca worktree rm --worktree id:<wt> [--force]`; the caller checks the path afterwards.
-pub fn worktree_rm(exe: &Path, worktree: &str, force: bool) {
+pub fn worktree_rm(exe: &Path, worktree: &str, force: bool) -> bool {
     let id = format!("id:{worktree}");
     let mut a = vec!["worktree", "rm", "--worktree", &id];
     if force {
         a.push("--force");
     }
     a.push("--json");
-    let _ = call(exe, &a);
+    call(exe, &a).is_some()
 }
 
 #[cfg(test)]

@@ -10,7 +10,7 @@ use common::support::world::handle;
 use common::support::{fake_orca, serve_catalog};
 use common::{
     FM, TEST_CASES, WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, orca_rule,
-    orca_starts, pernix, planned, planned_with, prompt_files, race, receipt_fixture,
+    orca_starts, pernix, planned, planned_as, planned_with, prompt_files, race, receipt_fixture,
     refuse_catalog, show, spec_doc, start_world, start_world_with, while_orca_call_held,
     worker_argv, worker_argv_with,
 };
@@ -157,7 +157,7 @@ fn worker_start_argv_from_matrix() {
     let prompt = std::fs::read_to_string(orca.parent().unwrap().join("fake-orca.spec")).unwrap();
     assert!(
         prompt.starts_with(&format!(
-            "You are the coordinator (assignee) of Pernix Task item {id}: Argv check\n"
+            "You are the assignee of Pernix item {id} (spike): Argv check\n"
         )),
         "{prompt}"
     );
@@ -533,7 +533,8 @@ fn unlinked_refusals_name_item_dispatched() {
     };
     let restart = |id| ["item", "start", id, "--restart", "--cause", "gone"];
 
-    let id = &*planned(&d, &fakes, "Unlinked");
+    let task = |t| planned_as(&d, &fakes, "task", t, "claude", "opus-5.5", "high");
+    let id = &*task("Unlinked");
     check(&["item", "pushed", id, &sha], 10, None); // Planned: start it instead
     check(&["item", "resume", id], 10, None);
     check(&record_only(id, CTX, &w), 0, None);
@@ -564,7 +565,7 @@ fn unlinked_refusals_name_item_dispatched() {
     check(&record_only(id, "ctx_000000000002", &w), 10, Some(id));
 
     // The human holds it: there is no session to link.
-    let held = &*planned(&d, &fakes, "Held");
+    let held = &*task("Held");
     expect(&d, &fakes, &[], &["item", "start", held, "--human"], 0);
     check(&["item", "pushed", held, &sha], 10, None);
     check(&restart(held), 10, None);
@@ -1122,4 +1123,188 @@ fn start_prompt_folds_standards() {
         prompt.ends_with("\nSTANDARDS (human feedback \u{2014} binding):\n- keep commits small\n"),
         "{prompt}"
     );
+}
+
+/// A Task's Coordinator starts with its role in two steps (spike it_577f0dd62a section 3), and
+/// each failure removes only what the start made, never with `--force`.
+#[test]
+fn coordinator_starts_with_its_role() {
+    let lmh: &[&str] = &["low", "medium", "high"];
+    let (d, fakes, orca, main) = start_world_with("start-role", |d, _| {
+        serve_catalog(&d.fixtures, &["claude", "codex"], &[("opus-5.5", lmh)]);
+    });
+    let dir = orca.parent().unwrap().to_path_buf();
+    common::fakes(&fakes, &["claude"]);
+    let plugin = d.scratch.root.join("plugin");
+    std::fs::create_dir_all(plugin.join("agents")).unwrap();
+    let plugins = serde_json::json!([
+        { "id": "pernix@pernix-labs", "enabled": true, "installPath": plugin }
+    ]);
+    std::fs::write(
+        fakes.join("claude.script"),
+        format!("plugin list --json\t0\t{plugins}\n"),
+    )
+    .unwrap();
+    let env = fm_env(&d, Some(&orca));
+    let (h, wt) = (handle(WORKER), "r1::/wt/one");
+    let put = |name: &str, json: &str| std::fs::write(dir.join(name), json).unwrap();
+    put(
+        "wt.json",
+        &format!(r#"{{"ok":true,"result":{{"worktree":{{"id":"{wt}"}}}}}}"#),
+    );
+    put(
+        "term.json",
+        &format!(r#"{{"ok":true,"result":{{"terminal":{{"handle":"{h}"}}}}}}"#),
+    );
+    put(
+        "idle-blocked.json",
+        r#"{"ok":true,"result":{"blockedReason":"agent-trust-workspace"}}"#,
+    );
+    put(
+        "idle-timeout.json",
+        r#"{"ok":false,"error":{"code":"timeout","message":"timed out"}}"#,
+    );
+    put(
+        "screen.json",
+        r#"{"ok":true,"result":{"screen":"Is this a project you trust?"}}"#,
+    );
+    put(
+        "task.json",
+        r#"{"ok":true,"result":{"taskId":"task_000000000001"}}"#,
+    );
+    put("ok.json", r#"{"ok":true,"result":{}}"#);
+    let rules = |id: &str, wait: &str, start: &Path| {
+        let cmd = "claude --agent pernix:pernix-coordinator --model opus-5.5 --effort high \
+                   --permission-mode auto";
+        let lines = [
+            (
+                format!(
+                    "worktree create --repo path:{} --name {id}-1 --no-parent --json",
+                    main.display()
+                ),
+                "wt.json".into(),
+                0,
+            ),
+            (
+                format!("terminal create --worktree id:{wt} --command {cmd} --keep-open --json"),
+                "term.json".into(),
+                0,
+            ),
+            (
+                format!("terminal wait --terminal {h} --for tui-idle --timeout-ms 60000 --json"),
+                wait.into(),
+                u8::from(wait == "idle-timeout.json"),
+            ),
+            (
+                format!("terminal read --terminal {h} --screen --json"),
+                "screen.json".into(),
+                0,
+            ),
+            (
+                format!("terminal close --terminal {h} --json"),
+                "ok.json".into(),
+                0,
+            ),
+            (
+                format!("worktree rm --worktree id:{wt} --json"),
+                "ok.json".into(),
+                0,
+            ),
+            (
+                "orchestration task-create --spec-file @SPEC --json".into(),
+                "task.json".into(),
+                0,
+            ),
+            (
+                format!(
+                    "orchestration worker-start --task task_000000000001 --terminal {h} --from {} --timeout-ms 120000 --json",
+                    handle(FM)
+                ),
+                start.display().to_string(),
+                0,
+            ),
+        ];
+        let cfg = lines
+            .iter()
+            .map(|(a, f, c)| format!("{a}\t{f}\t{c}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        std::fs::write(dir.join("fake-orca.cfg"), cfg).unwrap();
+        let _ = std::fs::remove_file(dir.join("fake-orca.log"));
+    };
+    let task = |t| planned_as(&d, &fakes, "task", t, "claude", "opus-5.5", "high");
+    let start = |id: &str| run(&d, &fakes, &env, &["--json", "item", "start", id]);
+
+    // Row 1: the role is missing, Orca never runs.
+    let id = task("No role");
+    rules(&id, "idle-blocked.json", &receipt_fixture("ready.json"));
+    let (code, _, err) = start(&id);
+    assert_eq!(code, 20, "{err}");
+    assert!(
+        err.contains("role pernix-coordinator is not installed for claude"),
+        "{err}"
+    );
+    assert_eq!(orca_log(&orca), "");
+    std::fs::write(plugin.join("agents/pernix-coordinator.md"), "").unwrap();
+
+    // Row 4: not idle in time: the screen in the error, terminal closed, worktree removed.
+    rules(&id, "idle-timeout.json", &receipt_fixture("ready.json"));
+    let (code, _, err) = start(&id);
+    assert_eq!(code, 20, "{err}");
+    assert!(err.contains("Is this a project you trust?"), "{err}");
+    assert!(err.contains(&format!("worktree {wt} removed")), "{err}");
+    let log = orca_log(&orca);
+    assert!(
+        log.contains("terminal close") && !log.contains("task-create"),
+        "{log}"
+    );
+    assert!(!log.contains("--force"), "{log}");
+
+    // Row 6 without an answer: nothing removed.
+    rules(&id, "idle-blocked.json", &receipt_fixture("bad-shape.json"));
+    let (code, _, err) = start(&id);
+    assert_eq!(code, 20, "{err}");
+    assert!(err.contains("nothing removed"), "{err}");
+    let log = orca_log(&orca);
+    assert!(
+        !log.contains("terminal close") && !log.contains("worktree rm"),
+        "{log}"
+    );
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+
+    // An agent without a role launch keeps the single call (foreman ruling).
+    let codex = planned_as(&d, &fakes, "task", "Codex", "codex", "opus-5.5", "high");
+    rules(&codex, "idle-blocked.json", &receipt_fixture("ready.json"));
+    let (_, _, err) = start(&codex);
+    assert!(err.contains("codex starts without its role"), "{err}");
+    assert!(orca_log(&orca).starts_with("orchestration worker-start --spec-file"));
+
+    // A prompt blocks the agent: the start goes on and is recorded with role and worktree.
+    rules(&id, "idle-blocked.json", &receipt_fixture("ready.json"));
+    let (code, out, err) = start(&id);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("agent waits on a prompt (agent-trust-workspace)"),
+        "{err}"
+    );
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["receipt"]["role"], "coordinator");
+    assert_eq!(v["receipt"]["createdWorktree"], wt);
+    let steps: Vec<String> = orca_log(&orca)
+        .lines()
+        .map(|l| l.split(' ').take(2).collect::<Vec<_>>().join(" "))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            "worktree create",
+            "terminal create",
+            "terminal wait",
+            "orchestration task-create",
+            "orchestration worker-start"
+        ]
+    );
+    assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
+    assert!(prompt_files(&d).is_empty());
 }

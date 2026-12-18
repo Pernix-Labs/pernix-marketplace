@@ -509,6 +509,10 @@ pub enum Worker {
         /// Remove even when unmerged; unmerged commits are archived as a patch.
         #[arg(long)]
         abandoned: bool,
+        /// The worktree `pernix item start` created for a role start (`createdWorktree` of its
+        /// receipt): Orca reports it as reused, so only this names it as created.
+        #[arg(long, value_name = "WORKTREE_ID")]
+        created: Option<String>,
         #[arg(long)]
         dry_run: bool,
     },
