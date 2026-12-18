@@ -415,7 +415,8 @@ impl Ctx<'_> {
 
     /// By live terminal, not by worker row: a run accumulates many long-dead rows.
     /// A terminal Orca marks as kept open stays open, unreleased: started with `--keep-open` (a doc
-    /// author) or in a new worktree (a coordinator, a task worker, a reviewer).
+    /// author) or in a new worktree (a coordinator, a task worker, a reviewer). So does the terminal
+    /// of a `pernix role start`, which Orca calls external and never marks.
     fn sweep(&mut self, run: Option<&str>, worktrees: bool) -> Result<(), Code> {
         self.refresh_live();
         self.list(run)?;
@@ -442,10 +443,14 @@ impl Ctx<'_> {
             found += 1;
             let ids: Vec<Box<str>> = rows.into_iter().map(|r| r.dispatch).collect();
             let label = ids.join(",");
-            // Per terminal: after a revision only the newest dispatch carries the mark.
+            let role = self
+                .data
+                .as_ref()
+                .is_some_and(|p| role_record(p, h).is_file());
+            // Per terminal: after a revision only the newest dispatch carries Orca's mark.
             if let Some(marked) = ids
                 .iter()
-                .find(|d| orca::worker_show(&self.exe, d).is_some_and(|s| s.kept))
+                .find(|d| role || orca::worker_show(&self.exe, d).is_some_and(|s| s.kept))
             {
                 self.say(&format!(
                     "{label}  {}  kept open — close it with: pernix worker dispose {marked}",
@@ -820,6 +825,18 @@ pub fn record_created(data: &Path, d: &str, id: &str) -> std::io::Result<()> {
     let p = created_record(data, d);
     owner_dir(p.parent().unwrap_or(data))?;
     owner_file(&p, id.as_bytes())
+}
+
+/// `<data>/role-starts/<h>`, empty: `pernix role start` opened terminal `h`.
+pub fn role_record(data: &Path, h: &str) -> PathBuf {
+    data.join("role-starts").join(h)
+}
+
+/// Records, owner-only, that terminal `h` is a role start: a sweep keeps it.
+pub fn record_role(data: &Path, h: &str) -> std::io::Result<()> {
+    let p = role_record(data, h);
+    owner_dir(p.parent().unwrap_or(data))?;
+    owner_file(&p, b"")
 }
 
 fn owner_dir(dir: &Path) -> std::io::Result<()> {

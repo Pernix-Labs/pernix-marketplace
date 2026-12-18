@@ -1,19 +1,23 @@
 //! `pernix item start <id>` without receipt flags (assignee-start C10): the daemon checks and
 //! takes the start lease, this process runs `worker-start`, the daemon records the receipt.
 //! Any failure after the check reports `abort`, which frees the lease (R5.7).
+//! `pernix role start <id> <role>` runs the same role start in the Coordinator's own worktree.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use pernix_model::error::PreFailure;
-use pernix_model::text::{DispatchId, check_quote, check_reason, parse_idem_key};
+use pernix_model::text::{DispatchId, TaskId, check_quote, check_reason, parse_idem_key};
 use pernix_model::wire::{
-    Applied, Error, ErrorDetail, ErrorKind, StartAbort, StartFlowRequest, StartPhase, StartPlan,
-    StartReceipt,
+    Applied, Error, ErrorDetail, ErrorKind, RoleStartPlan, RoleStartRequest, StartAbort,
+    StartFlowRequest, StartPhase, StartPlan, StartReceipt,
 };
-use pernix_model::{Action, IdemKey, ItemId, OnceAgent, RoleAgent, RuleError};
+use pernix_model::{
+    Action, AgentName, CommandKind, Effort, IdemKey, ItemId, ModelName, OnceAgent, RoleAgent,
+    RuleError,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -125,6 +129,12 @@ struct Daemon<'a> {
 }
 
 impl Daemon<'_> {
+    /// The caller's terminal handle, `worker-start --from`.
+    fn caller(&self) -> &str {
+        let h = self.env.orca_terminal_handle.as_deref();
+        h.and_then(|h| h.to_str()).unwrap_or_default()
+    }
+
     /// One request on a fresh connection (a `worker-start` may outlast a keep-alive).
     /// `health`: `/healthz` first, a protocol mismatch printed by it.
     fn call(
@@ -132,6 +142,18 @@ impl Daemon<'_> {
         method: Method,
         path: &str,
         body: &[u8],
+        health: bool,
+        err: &mut dyn Write,
+    ) -> Result<(Head, Vec<u8>), Local> {
+        self.call_key(method, path, body, None, health, err)
+    }
+
+    fn call_key(
+        &self,
+        method: Method,
+        path: &str,
+        body: &[u8],
+        key: Option<&str>,
         health: bool,
         err: &mut dyn Write,
     ) -> Result<(Head, Vec<u8>), Local> {
@@ -143,7 +165,7 @@ impl Daemon<'_> {
             token: &self.token,
             terminal: self.terminal.as_deref(),
             agent: self.agent.as_deref(),
-            key: None,
+            key,
         };
         if health && let Some(r) = http::healthz(&mut c, &h, err)? {
             return Ok(r);
@@ -177,6 +199,57 @@ fn request(
     serde_json::to_vec(&r).unwrap_or_default()
 }
 
+/// The daemon of `global`'s data dir, and that dir; an error is printed and is the exit code.
+fn connect<'a>(
+    global: &Global,
+    env: &'a Env,
+    err: &mut dyn Write,
+) -> Result<(Daemon<'a>, PathBuf), u8> {
+    let Some(data) = conn::data_dir(global.data_dir.as_deref(), env) else {
+        let _ = writeln!(err, "no data dir: set HOME or pass --data-dir");
+        return Err(Local::Unreachable.code());
+    };
+    let listener = conn::listener(&data).map_err(|e| {
+        conn::unreachable(err, &data, &data.join("run").join("pipe"), &e);
+        Local::Unreachable.code()
+    })?;
+    let token = conn::token(&data).map_err(|e| {
+        conn::unreachable(err, &data, &listener, &e);
+        Local::Unreachable.code()
+    })?;
+    let d = Daemon {
+        listener,
+        token,
+        timeout: Duration::from_secs(global.timeout),
+        terminal: crate::build::claim(env),
+        agent: crate::build::agent(env),
+        env,
+    };
+    Ok((d, data))
+}
+
+/// `--use-agent`, `--use-model`, `--use-effort` and `--quote`: one unit for this start.
+fn once_agent(
+    agent: Option<AgentName>,
+    model: Option<ModelName>,
+    effort: Option<Effort>,
+    quote: Option<&str>,
+    err: &mut dyn Write,
+) -> Result<Option<OnceAgent>, u8> {
+    if let Some(Err(e)) = quote.map(check_quote) {
+        let _ = writeln!(err, "invalid value for '--quote': {e:?}");
+        return Err(Local::Usage.code());
+    }
+    Ok(agent.map(|agent| OnceAgent {
+        entry: RoleAgent {
+            agent,
+            model,
+            effort,
+        },
+        quote: quote.map(Into::into),
+    }))
+}
+
 pub fn run(
     s: &cli::Start,
     global: &Global,
@@ -201,45 +274,16 @@ pub fn run(
             return Local::Usage.code();
         }
     };
-    if let Some(Err(e)) = s.quote.as_deref().map(check_quote) {
-        let _ = writeln!(err, "invalid value for '--quote': {e:?}");
-        return Local::Usage.code();
-    }
     // `--use-agent`: this start only, as one unit (it_59e90fcbf6).
-    let once = s.use_agent.map(|agent| OnceAgent {
-        entry: RoleAgent {
-            agent,
-            model: s.use_model,
-            effort: s.use_effort,
-        },
-        quote: s.quote.as_deref().map(Into::into),
-    });
+    let quote = s.quote.as_deref();
+    let once = match once_agent(s.use_agent, s.use_model, s.use_effort, quote, err) {
+        Ok(o) => o,
+        Err(code) => return code,
+    };
     let once = once.as_ref();
-    let Some(data) = conn::data_dir(global.data_dir.as_deref(), env) else {
-        let _ = writeln!(err, "no data dir: set HOME or pass --data-dir");
-        return Local::Unreachable.code();
-    };
-    let listener = match conn::listener(&data) {
-        Ok(l) => l,
-        Err(e) => {
-            conn::unreachable(err, &data, &data.join("run").join("pipe"), &e);
-            return Local::Unreachable.code();
-        }
-    };
-    let token = match conn::token(&data) {
-        Ok(t) => t,
-        Err(e) => {
-            conn::unreachable(err, &data, &listener, &e);
-            return Local::Unreachable.code();
-        }
-    };
-    let d = Daemon {
-        listener,
-        token,
-        timeout: Duration::from_secs(global.timeout),
-        terminal: crate::build::claim(env),
-        agent: crate::build::agent(env),
-        env,
+    let (d, data) = match connect(global, env, err) {
+        Ok(x) => x,
+        Err(code) => return code,
     };
     let Some(check_key) = parse_idem_key("start-check").ok() else {
         return Local::Internal.code();
@@ -295,7 +339,7 @@ pub fn run(
     let launch = match plan
         .role
         .as_deref()
-        .map(|_| coordinator(&plan.agent, model, effort.as_deref()))
+        .map(|_| launch_of(Role::Coordinator, &plan.agent, model, effort.as_deref()))
     {
         None => None,
         Some(Ok(l)) => Some(l),
@@ -316,12 +360,7 @@ pub fn run(
     {
         let _ = writeln!(err, "effort {} not passed: {note}", e.as_str());
     }
-    let from = d
-        .env
-        .orca_terminal_handle
-        .as_deref()
-        .and_then(|h| h.to_str())
-        .unwrap_or_default();
+    let from = d.caller();
     let base = plan
         .base_branch
         .as_deref()
@@ -343,7 +382,15 @@ pub fn run(
             .map(|r| (r, None))
             .map_err(|e| failure(e, &exe)),
         Some((l, cmd)) => {
-            role_start(&exe, &w, l, cmd, until, env, err).map(|(r, wt)| (r, Some(wt)))
+            let r = RoleStart {
+                launch: l,
+                cmd,
+                place: Place::New(&w),
+                dir: Path::new(&*plan.repo_path),
+                from,
+                spec_file: &spec,
+            };
+            role_start(&exe, &r, until, env, err).map(|(r, wt)| (r, Some(wt)))
         }
     };
     let _ = fs::remove_file(&spec);
@@ -364,22 +411,7 @@ pub fn run(
             scrub(wt)
         );
     }
-    // Orca's own string: scrubbed before it is printed or echoed in `--json`.
-    let state: Box<str> = scrub(&receipt.state).into();
-    // Recorded as started, never retried here (D3, R-3c).
-    if &*state != "ready" {
-        let _ = writeln!(
-            err,
-            "worker started, first turn not seen yet (state {state})"
-        );
-    }
-    if &*state == "outcome_unknown" {
-        let _ = writeln!(
-            err,
-            "worker start outcome unknown: the worker may not exist; \
-             check orca orchestration worker-list before starting again"
-        );
-    }
+    let state = state_note(&receipt.state, err);
 
     // 3. Record (R4.6); a transport loss is retried once with the same key (R4.9).
     let rec = StartReceipt {
@@ -480,6 +512,197 @@ pub fn run(
     }
 }
 
+/// The receipt's state, with a note for one that is not `ready`.
+fn state_note(state: &str, err: &mut dyn Write) -> Box<str> {
+    // Orca's own string: scrubbed before it is printed or echoed in `--json`.
+    let state: Box<str> = scrub(state).into();
+    // Recorded as started, never retried here (D3, R-3c).
+    if &*state != "ready" {
+        let _ = writeln!(
+            err,
+            "worker started, first turn not seen yet (state {state})"
+        );
+    }
+    if &*state == "outcome_unknown" {
+        let _ = writeln!(
+            err,
+            "worker start outcome unknown: the worker may not exist; \
+             check orca orchestration worker-list before starting again"
+        );
+    }
+    state
+}
+
+/// `pernix role start <id> <role>`: the Coordinator starts a role in its own worktree and Run.
+pub fn run_role(
+    s: &cli::RoleStart,
+    global: &Global,
+    env: &Env,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let quote = s.quote.as_deref();
+    let once = match once_agent(s.use_agent, s.use_model, s.use_effort, quote, err) {
+        Ok(o) => o,
+        Err(code) => return code,
+    };
+    let mut text = String::new();
+    let read = if s.spec_file.as_os_str() == "-" {
+        io::stdin().lock().read_to_string(&mut text)
+    } else {
+        fs::File::open(&s.spec_file).and_then(|mut f| f.read_to_string(&mut text))
+    };
+    if let Err(e) = read {
+        let _ = writeln!(err, "{}: {e}", s.spec_file.display());
+        return Local::Local.code();
+    }
+    // A failed `pernix spec render | pernix role start` pipes nothing.
+    if text.trim().is_empty() {
+        let _ = writeln!(err, "invalid value for '--spec-file': empty");
+        return Local::Usage.code();
+    }
+    let (d, data) = match connect(global, env, err) {
+        Ok(x) => x,
+        Err(code) => return code,
+    };
+
+    // 1. Rights, the role's agent and the caller's worktree; nothing started on a refusal.
+    // shortcut: these wire types have no fallible serialize path; an error would send an empty body the daemon rejects.
+    let body = serde_json::to_vec(&RoleStartRequest {
+        role: s.role,
+        once: once.clone(),
+    })
+    .unwrap_or_default();
+    let path = format!("/api/items/{}/role-start", s.id);
+    let plan: RoleStartPlan = match d.call(Method::Post, &path, &body, true, err) {
+        Ok((h, b)) if (200..300).contains(&h.status) => match serde_json::from_slice(&b) {
+            Ok(p) => p,
+            Err(_) => return internal(err),
+        },
+        Ok((h, b)) => return refused(&h, &b, Shape::Applied, global, out, err),
+        Err(l) => return lost(err, l, &data, &d.listener),
+    };
+
+    // 2. Start in this process.
+    let until = Instant::now() + ROLE_BUDGET;
+    let Some(exe) = orca_write::orca_source(cfg!(feature = "fake"), env) else {
+        let _ = writeln!(err, "orca not found: install Orca or put orca on PATH");
+        return Local::Local.code();
+    };
+    let agent = plan.entry.agent.as_str();
+    let model = plan.entry.model.as_ref().map(|m| m.as_str());
+    let effort = plan.entry.effort.map(|e| out::name(&e));
+    let (launch, cmd) = match launch_of(s.role, agent, model, effort.as_deref()) {
+        Ok(l) => l,
+        Err(e) => {
+            let _ = writeln!(err, "{e}");
+            return exit::Start::StartFailed.code();
+        }
+    };
+    let spec = match prompt_file(&text) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = writeln!(err, "prompt file: {e}");
+            return Local::Local.code();
+        }
+    };
+    let r = RoleStart {
+        launch: &launch,
+        cmd: &cmd,
+        place: Place::Own {
+            wt: &plan.worktree,
+            data: &data,
+        },
+        dir: Path::new(&*plan.worktree_path),
+        from: d.caller(),
+        spec_file: &spec,
+    };
+    let started = role_start(&exe, &r, until, env, err);
+    let _ = fs::remove_file(&spec);
+    let receipt = match started {
+        Ok((r, _)) => r,
+        Err((_, code, line)) => {
+            let _ = writeln!(err, "{line}");
+            return code;
+        }
+    };
+    let state = state_note(&receipt.state, err);
+    let rec = StartReceipt {
+        dispatch: receipt.dispatch,
+        task: receipt.task,
+        terminal: receipt.terminal,
+        state,
+        role: Some(s.role.as_str().into()),
+        created_worktree: None,
+    };
+
+    // 3. A one-start agent goes into the item's history, once it runs.
+    let recorded = once.is_none_or(|o| record_once(&d, s, o, &rec.dispatch, err));
+    if global.json {
+        let v = serde_json::json!({ "entry": plan.entry, "receipt": rec });
+        let _ = writeln!(out, "{v}");
+    } else {
+        let _ = writeln!(
+            out,
+            "started {} for {}: {agent} {} {} worker {} dispatch {}",
+            s.role.as_str(),
+            s.id,
+            model.unwrap_or("-"),
+            effort.as_deref().unwrap_or("-"),
+            rec.terminal,
+            rec.dispatch
+        );
+    }
+    if recorded {
+        0
+    } else {
+        exit::Start::StartedNotRecorded.code()
+    }
+}
+
+/// History of a one-start agent; a transport loss is retried once with the same key.
+fn record_once(
+    d: &Daemon<'_>,
+    s: &cli::RoleStart,
+    once: OnceAgent,
+    dispatch: &DispatchId,
+    err: &mut dyn Write,
+) -> bool {
+    let kind = CommandKind::SetRoleAgent {
+        role: s.role,
+        entry: Some(once.entry),
+        quote: once.quote,
+        once: true,
+    };
+    let body = serde_json::to_vec(&kind).unwrap_or_default();
+    let path = format!("/api/items/{}/commands", s.id);
+    let key = record_key(dispatch);
+    let key = key.as_ref().map(|k| k.as_str());
+    let mut post = || d.call_key(Method::Post, &path, &body, key, false, err);
+    let mut r = post();
+    if matches!(r, Err(Local::Unreachable)) {
+        r = post();
+    }
+    match r {
+        Ok((h, _)) if (200..300).contains(&h.status) => return true,
+        Ok((h, b)) => {
+            // On stderr with `--json` too: stdout holds the receipt.
+            if out::refusal(err, &b, Shape::Applied).is_err() {
+                let _ = writeln!(err, "internal: HTTP {} from pernixd", h.status);
+            }
+        }
+        Err(_) => {
+            let _ = writeln!(err, "connection to pernixd lost");
+        }
+    }
+    let _ = writeln!(
+        err,
+        "{} started, its one-start agent is not in the item's history: do not start it again",
+        s.role.as_str()
+    );
+    false
+}
+
 /// Fetches `origin <branch>` in `repo` and returns `origin/<branch>`, so the item's worktree
 /// starts at the remote head, never a stale local branch (assignee-start R4.4). A failed fetch
 /// keeps the local branch and says so.
@@ -537,14 +760,15 @@ const START_WAIT: Duration = Duration::from_secs(120);
 /// Kill bound of each cleanup call after a failed step; steps leave two of them before `until`.
 const UNDO_KILL: Duration = Duration::from_secs(10);
 
-/// The Coordinator's launch: the item's agent, model and effort, checked by the launch rules.
-fn coordinator<'a>(
+/// The role's launch: agent, model and effort, checked by the launch rules.
+fn launch_of<'a>(
+    role: Role,
     agent: &'a str,
     model: Option<&'a str>,
     effort: Option<&'a str>,
 ) -> Result<(RoleLaunch<'a>, String), RoleError> {
     let l = RoleLaunch {
-        role: Role::Coordinator,
+        role,
         agent,
         model,
         effort,
@@ -557,15 +781,32 @@ fn coordinator<'a>(
 
 type Failure = (StartAbort, u8, String);
 
+/// Where a role starts.
+enum Place<'a> {
+    /// A new worktree, created from these fields and removed when the start fails.
+    New(&'a WorkerStart<'a>),
+    /// The caller's own worktree (Orca id), never removed. `data` holds the role start record.
+    Own { wt: &'a str, data: &'a Path },
+}
+
+struct RoleStart<'a> {
+    launch: &'a RoleLaunch<'a>,
+    cmd: &'a str,
+    place: Place<'a>,
+    /// Where the role must be installed.
+    dir: &'a Path,
+    /// Caller terminal handle.
+    from: &'a str,
+    spec_file: &'a Path,
+}
+
 /// Two-step start (spike it_577f0dd62a section 3): role check, worktree, terminal running the role
 /// launch `cmd`, idle wait, task, `worker-start --terminal`. Returns the receipt and the worktree
-/// it created. A failure removes only what this start created, never with `--force`; after a
+/// it ran in. A failure removes only what this start created, never with `--force`; after a
 /// `worker-start` without an answer nothing is removed.
 fn role_start(
     exe: &Path,
-    w: &WorkerStart<'_>,
-    l: &RoleLaunch<'_>,
-    cmd: &str,
+    r: &RoleStart<'_>,
     until: Instant,
     env: &Env,
     err: &mut dyn Write,
@@ -579,27 +820,31 @@ fn role_start(
             .min(cap);
         (t >= STEP_MIN)
             .then_some(t)
-            .ok_or_else(|| format!("{step} not begun: the start lease would run out"))
+            .ok_or_else(|| format!("{step} not begun: the start would run out of time"))
     };
     let text = |e: CallError| match e {
         CallError::NotFound => "orca not found".to_owned(),
         CallError::Timeout => "no answer from orca".to_owned(),
-        CallError::Failed(m) => clip(&scrub(&m)).into_owned(),
+        CallError::Failed(m) | CallError::BadReceipt(m) => clip(&scrub(&m)).into_owned(),
     };
 
-    role::check_role(l.role, l.agent, Path::new(w.repo_path), env)
-        .map_err(|e| fail(e.to_string()))?;
-    let t = left("worktree create", ORCA_CALL_KILL).map_err(fail)?;
-    let wt = orca_write::worktree_create(exe, w, t).map_err(|e| {
-        let maybe = if matches!(e, CallError::Timeout) {
-            " (it may exist: orca worktree list)"
-        } else {
-            ""
-        };
-        fail(format!("worktree create failed{maybe}: {}", text(e)))
-    })?;
+    role::check_role(r.launch.role, r.launch.agent, r.dir, env).map_err(|e| fail(e.to_string()))?;
+    let wt: Box<str> = match r.place {
+        Place::Own { wt, .. } => wt.into(),
+        Place::New(w) => {
+            let t = left("worktree create", ORCA_CALL_KILL).map_err(fail)?;
+            orca_write::worktree_create(exe, w, t).map_err(|e| {
+                let maybe = if orca_write::unknown_outcome(&e) {
+                    " (it may exist: orca worktree list)"
+                } else {
+                    ""
+                };
+                fail(format!("worktree create failed{maybe}: {}", text(e)))
+            })?
+        }
+    };
     let wts = scrub(&wt);
-    let undo = |term: Option<&str>| {
+    let undo = |term: Option<&str>, task: Option<&TaskId>| {
         // Never past `until`: a call with no time left is skipped and reported as not done.
         let kill = || {
             until
@@ -617,6 +862,16 @@ fn role_start(
             }
             _ => String::new(),
         };
+        if matches!(r.place, Place::Own { .. }) {
+            // Left ready in its own Run, the Coordinator would give the task to another worker.
+            let Some(task) = task else { return close };
+            let state = if run(&|k| orca_write::task_update_blocked(exe, task, k).is_ok()) {
+                "blocked"
+            } else {
+                "left ready: do not start it"
+            };
+            return format!("{close}\ntask {task} {state}");
+        }
         let rm = if run(&|k| orca_worker::worktree_rm(exe, &wt, false, k)) {
             format!("\nworktree {wts} removed")
         } else {
@@ -624,16 +879,27 @@ fn role_start(
         };
         close + &rm
     };
-    let step = |name: &str, cap: Duration, term: Option<&str>| {
-        left(name, cap).map_err(|e| fail(format!("{e}{}", undo(term))))
+    let step = |name: &str, cap: Duration, term: Option<&str>, task: Option<&TaskId>| {
+        left(name, cap).map_err(|e| fail(format!("{e}{}", undo(term, task))))
     };
 
-    let t = step("terminal create", ORCA_CALL_KILL, None)?;
-    let h = orca_write::terminal_create(exe, &wt, cmd, t)
-        .map_err(|e| fail(format!("terminal create failed: {}{}", text(e), undo(None))))?;
-    let h = &*h;
+    let t = step("terminal create", ORCA_CALL_KILL, None, None)?;
+    let h = orca_write::terminal_create(exe, &wt, r.cmd, t).map_err(|e| {
+        // A new worktree takes its terminals with it; in the caller's own one it stays.
+        let maybe = if orca_write::unknown_outcome(&e) && matches!(r.place, Place::Own { .. }) {
+            " (it may exist: orca terminal list)"
+        } else {
+            ""
+        };
+        fail(format!(
+            "terminal create failed{maybe}: {}{}",
+            text(e),
+            undo(None, None)
+        ))
+    })?;
+    let h = h.as_str();
 
-    let t = step("idle wait", IDLE_WAIT + MARGIN, Some(h))?;
+    let t = step("idle wait", IDLE_WAIT + MARGIN, Some(h), None)?;
     match orca_write::terminal_wait(exe, h, (t - MARGIN).as_millis(), t) {
         Ok(None) => {}
         Ok(Some(why)) => {
@@ -652,19 +918,38 @@ fn role_start(
             return Err(fail(format!(
                 "agent not idle in terminal {h}: {}{screen}{}",
                 text(e),
-                undo(Some(h))
+                undo(Some(h), None)
             )));
         }
     }
 
-    let t = step("task-create", ORCA_CALL_KILL, Some(h))?;
-    let task = orca_write::task_create(exe, w.spec_file, &[], t)
-        .map_err(|e| fail(format!("task-create failed: {}{}", text(e), undo(Some(h)))))?;
+    let t = step("task-create", ORCA_CALL_KILL, Some(h), None)?;
+    let task = orca_write::task_create(exe, r.spec_file, &[], t).map_err(|e| {
+        let maybe = if orca_write::unknown_outcome(&e) {
+            " (it may exist, do not start it: orca orchestration task-list --ready)"
+        } else {
+            ""
+        };
+        fail(format!(
+            "task-create failed{maybe}: {}{}",
+            text(e),
+            undo(Some(h), None)
+        ))
+    })?;
 
-    let t = step("worker-start", orca_write::KILL_AFTER, Some(h))?;
+    let t = step("worker-start", kill_after(env), Some(h), Some(&task))?;
     // As the single call Orca waits 120 s, less when the lease leaves less; our kill comes after.
     let wait = (t - MARGIN).min(START_WAIT).as_millis();
-    match orca_write::worker_start_in(exe, &task, h, w.from, wait, t) {
+    // Before the call: the worker may run even when its answer never comes.
+    if let Place::Own { data, .. } = r.place
+        && let Err(e) = crate::worker::record_role(data, h)
+    {
+        let _ = writeln!(
+            err,
+            "could not record the role start: {e}; pernix worker sweep will close its terminal once its task is done"
+        );
+    }
+    match orca_write::worker_start_in(exe, &task, h, r.from, wait, t) {
         Ok(r) => Ok((r, wt.clone())),
         // Killed by a signal before it answered: Orca may have started the worker too.
         Err(
@@ -684,7 +969,14 @@ fn role_start(
         }
         Err(e) => {
             let (reason, code, line) = failure(e, exe);
-            Err((reason, code, format!("{line}{}", undo(Some(h)))))
+            if let Place::Own { data, .. } = r.place {
+                let _ = fs::remove_file(crate::worker::role_record(data, h));
+            }
+            Err((
+                reason,
+                code,
+                format!("{line}{}", undo(Some(h), Some(&task))),
+            ))
         }
     }
 }
