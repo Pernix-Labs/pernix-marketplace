@@ -202,7 +202,8 @@ fn unknown_agent_refused_model_not_checked() {
 }
 
 /// `pernix role start`: the item's Coordinator only, the four roles below it only, and another
-/// agent for one start with the human's word when the human set the role's own.
+/// agent for one start with the human's word when the human set the role's own. Never on a closed
+/// item, and never on a Spike, which has no Coordinator.
 #[test]
 fn role_start_rights() {
     let b = VecBoard::default();
@@ -227,6 +228,16 @@ fn role_start_rights() {
         }
     }
     assert!(may(&i, AgentRole::Coordinator, None, &as_(), &b).is_err());
+    for status in [Status::Done, Status::Abandoned] {
+        let closed = fixture(ItemType::Task, status);
+        let r = may(&closed, AgentRole::Qa, None, &as_(), &b);
+        assert_eq!(r, Err(RuleError::ItemTerminal));
+    }
+    let spike = fixture(ItemType::Spike, Status::InProgress);
+    assert!(matches!(
+        may(&spike, AgentRole::Product, None, &as_(), &b),
+        Err(RuleError::ActorNotAllowed { .. })
+    ));
 
     let own = entry("claude", None);
     run(&mut i, set(AgentRole::Qa, Some(own), None), &H, &b).unwrap();
@@ -262,6 +273,14 @@ fn role_start_rights() {
             Err(RuleError::ActorNotAllowed { .. })
         ));
     }
+    let mut none = line(AgentRole::Qa, Some("q"));
+    if let CommandKind::SetRoleAgent { entry, .. } = &mut none {
+        *entry = None;
+    }
+    assert!(matches!(
+        run(&mut i, none, &as_(), &b),
+        Err(RuleError::Preconditions(_))
+    ));
     let said = line(AgentRole::Qa, Some("use opencode"));
     assert_eq!(run(&mut i, said, &as_(), &b), Ok(()));
     let c = last_change(&i);

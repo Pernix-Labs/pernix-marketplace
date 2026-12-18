@@ -341,7 +341,7 @@ pub fn terminal_create(
     worktree: &str,
     command: &str,
     timeout: Duration,
-) -> Result<Box<str>, CallError> {
+) -> Result<Handle, CallError> {
     let wt = format!("id:{worktree}");
     let a = [
         "terminal",
@@ -356,7 +356,7 @@ pub fn terminal_create(
     let v = orca_json(exe, &a.map(OsStr::new), timeout)?;
     v.pointer("/result/terminal/handle")
         .and_then(Value::as_str)
-        .map(Into::into)
+        .and_then(|s| parse_handle(s).ok())
         .ok_or_else(|| CallError::Failed(format!("terminal create gave no handle: {v}").into()))
 }
 

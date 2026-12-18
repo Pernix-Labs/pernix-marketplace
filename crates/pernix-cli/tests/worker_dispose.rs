@@ -511,7 +511,7 @@ fn sweep_keeps_keep_open_terminal() {
         (&external, &one, true, Some((D1.to_owned(), D1))),
     ] {
         if recorded {
-            std::fs::write(role.join(D1), T1).unwrap();
+            std::fs::write(role.join(T1), "").unwrap();
         }
         w.rules(&author_rules(&w, show1, list1));
         let (code, out, err) = w.pernix(&["worker", "sweep", "--run", "run_0001"], &[]);

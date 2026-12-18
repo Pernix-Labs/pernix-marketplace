@@ -164,6 +164,15 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
         ]
     );
 
+    // No answer from `worker-start`: the worker may run, so a later sweep must keep its terminal.
+    let record = d.data.join("role-starts").join(&h);
+    rules(true, &dir.join("ok.json"), 0);
+    let (code, _, err) = start(&id, &[]);
+    assert_eq!(code, 20, "{err}");
+    assert!(err.contains("nothing removed"), "{err}");
+    assert_eq!(steps()[3..], ["orchestration worker-start"]);
+    assert!(record.is_file());
+
     // `worker-start` refused: the task must not stay ready in the Coordinator's Run.
     rules(true, &receipt_fixture("failed.json"), 1);
     let (code, _, err) = start(&id, &[]);
@@ -176,7 +185,20 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
             "orchestration task-update"
         ]
     );
-    assert!(!d.data.join("role-starts").exists());
+    assert!(!record.exists());
+
+    // `worker-start` not begun, no time left: the same cleanup.
+    rules(true, &ready, 0);
+    let mut late = coordinator.clone();
+    late.push(("PERNIX_TEST_KILL_MS", "0".into()));
+    let (code, _, err) = run(&late, &args);
+    assert_eq!(code, 20, "{err}");
+    assert!(err.contains("worker-start not begun"), "{err}");
+    assert!(err.contains("task task_000000000001 blocked"), "{err}");
+    assert_eq!(
+        steps()[3..],
+        ["terminal close", "orchestration task-update"]
+    );
 
     rules(true, &ready, 0);
     let (code, out, err) = start(&id, &["--json"]);
@@ -197,7 +219,6 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
         std::fs::read_to_string(dir.join("fake-orca.spec")).unwrap(),
         "Write requirements.md.\n"
     );
-    let dispatch = v["receipt"]["dispatch"].as_str().unwrap();
-    assert!(d.data.join("role-starts").join(dispatch).is_file());
+    assert!(record.is_file());
     assert!(prompt_files(&d).is_empty());
 }

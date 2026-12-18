@@ -3,8 +3,8 @@
 
 use pernix_model::role_agent::{human_set, item_entry, resolve};
 use pernix_model::{
-    Action, Actor, AgentRole, Effort, Item, ModelName, OnceAgent, Op, PreFailure, ProjectKey, Role,
-    RoleAgent, RoleAgentChange, RoleAgentView, RuleError, text::check_quote,
+    Action, Actor, AgentRole, Effort, Item, ItemType, ModelName, OnceAgent, Op, PreFailure,
+    ProjectKey, Role, RoleAgent, RoleAgentChange, RoleAgentView, RuleError, text::check_quote,
 };
 
 use crate::board::{Board, Stamp};
@@ -64,9 +64,11 @@ pub fn check_agent(item: &Item, entry: Option<&RoleAgent>, m: &Matrix) -> Result
         .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
 }
 
-/// Only the item's Coordinator starts a role, and only one of the four below it.
-pub(crate) fn check_starter(role: AgentRole, by: &By<'_>) -> Result<(), RuleError> {
-    if role != AgentRole::Coordinator && by.roles.contains(Role::AS) {
+/// Only the item's Coordinator starts a role, and only one of the four below it. A Spike's
+/// assignee is no Coordinator.
+pub(crate) fn check_starter(item: &Item, role: AgentRole, by: &By<'_>) -> Result<(), RuleError> {
+    let coordinated = item.ty != ItemType::Spike;
+    if role != AgentRole::Coordinator && by.roles.contains(Role::AS) && coordinated {
         Ok(())
     } else {
         Err(RuleError::ActorNotAllowed {
@@ -76,7 +78,7 @@ pub(crate) fn check_starter(role: AgentRole, by: &By<'_>) -> Result<(), RuleErro
     }
 }
 
-/// `pernix role start`: the starter, and the rights and agent name of a one-start choice.
+/// `pernix role start`: an open item, the starter, and the rights and agent name of a one-start choice.
 pub fn check_role_start(
     item: &Item,
     role: AgentRole,
@@ -84,8 +86,11 @@ pub fn check_role_start(
     actor: &Actor,
     m: &Matrix,
 ) -> Result<(), RuleError> {
+    if item.status.is_terminal() {
+        return Err(RuleError::ItemTerminal);
+    }
     let by = By::new(item, actor);
-    check_starter(role, &by)?;
+    check_starter(item, role, &by)?;
     let Some(o) = once else { return Ok(()) };
     check_rights(item, role, o.quote.as_deref(), &by)?;
     check_agent(item, Some(&o.entry), m)

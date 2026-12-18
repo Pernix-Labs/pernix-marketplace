@@ -282,10 +282,10 @@ test('coordinator checks a new terminal and replaces one without a tab', () => {
   has(section(C, 'Hard rules'), 'Right after each `worker-start`, and on `tab-not-open`: `## Terminal check` in `resume.md`.')
   const check = section(R, 'Terminal check')
   has(check, '`orca terminal list --json`', '`orphaned: true`', '`pty:`', 'replace it now', '`orca orchestration worker-stop --dispatch <dispatch> --json`', 'Never make Orca open the tab yourself', 'Never record for the worker.')
-  const [rule, exception] = check.split(/^   - (?=Every worker except|Reviewer or QA agent)/m).slice(1).map((t) => t.split(/^4\. /m)[0])
+  const [rule, exception] = check.split(/^   - (?=Every worker except|Reviewer or QA runner)/m).slice(1).map((t) => t.split(/^4\. /m)[0])
   // A new task id would leave the tasks that depend on the old one waiting forever.
   has(check, '- Doc author: a new author (`## Spec phases` in `SKILL.md`).')
-  has(rule, 'Every worker except a doc author, reviewer or QA agent', 'worker-failure rule of `## Implementation`', '`orca orchestration worker-start --task <t> --retry-of <dispatch> <placement> <agent flags> --json`', 'Never `task-create`')
+  has(rule, 'Every worker except a doc author, reviewer or QA runner', 'worker-failure rule of `## Implementation`', '`orca orchestration worker-start --task <t> --retry-of <dispatch> <placement> <agent flags> --json`', 'Never `task-create`')
   has(section(C, 'Implementation'), 'Worker failure:', '`orca orchestration worker-start --task <t> --retry-of <d>`')
   // The retry reuses the first worktree, so only the first dispatch can remove it.
   has(rule, '`--worktree new-child --name <name>` -> `--worktree path:<path>`', '`pernix worker rm-worktree` names the first dispatch', 'Left by the first worker')
@@ -580,7 +580,7 @@ test('coordinator start', () => {
 
 test('one author per doc, open until its approval', () => {
   const phases = section(C, 'Spec phases')
-  has(phases, '`requirements` -> `product`, `design` -> `architect`, `test-cases` -> `qa`, `dag` -> `teamlead`', 'dispatch both in the same step: `test-cases` to a case author, `dag` to a tasks author', '`pernix doc submit <id> tasks` only after `test-cases` is approved', 'QA skipped -> no `test-cases` phase', 'pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\' > <brief>',
+  has(phases, '`requirements` -> `product`, `design` -> `architect`, `test-cases` -> `qa`, `dag` -> `teamlead`. `qa` only writes the cases.', 'dispatch both in the same step: `test-cases` to a case author, `dag` to a tasks author', '`pernix doc submit <id> tasks` only after `test-cases` is approved', 'QA skipped -> no `test-cases` phase', 'pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\' > <brief>',
     'pernix role start <id> <role> --spec-file <brief> --json', 'orca orchestration worker-start --task <t> --terminal <handle> --json',
     'never a second doc in its terminal', "Keep an author's terminal open until its doc is approved, then `pernix worker dispose <dispatch>`", 'when an approved doc must change -> a new author')
   has(section(C, 'Hard rules'), 'Except a doc author, open until its doc is approved', 'A doc author takes a slot only while its dispatch runs, none while it waits for approval.')
@@ -944,7 +944,7 @@ test('coordinator records no CI', () => {
   has(section(C, 'Closeout'), 'The daemon records CI')
 })
 
-test('reviewer and QA agents move the item', () => {
+test('reviewer and QA runner move the item', () => {
   const close = section(C, 'Closeout')
   // R4-9: the reviewer records and moves back on changes; after a pass C moves on (table.rs T9).
   inOrder(close, 'names the `pernix-review` skill', '`pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`',
@@ -953,18 +953,18 @@ test('reviewer and QA agents move the item', () => {
   // R4-3: the reviewer starts in the same turn as the move to Code Review.
   has(close, '`pernix item move <id> --to code-review`, then step 5 in the same turn')
   assert.match(RULES_SRC('table.rs'), /RowId::T9,[\s\S]*?&\[AS, FM, H\],[\s\S]*?P::ReviewOnHead/)
-  inOrder(close, 'one QA agent, never the case author', 'approved `test-cases` doc', '`pernix qa run`', '`pernix qa waive`', '`--case TC<n>=...`', '`pernix item move <id> --to pr --pr <n>`',
+  inOrder(close, 'one QA runner, never the case author', 'approved `test-cases` doc', '`pernix qa run`', '`pernix qa waive`', '`--case TC<n>=...`', '`pernix item move <id> --to pr --pr <n>`',
     '`fail:code` -> `pernix item move <id> --to in-progress`')
   inOrder(close, '`gh pr create`', '`pernix item move <id> --to code-review`')
 })
 
-// R5.4: a fail:case run sends the test-cases doc back; a new version, then a new QA agent.
-test('fail:case gets a new test-cases version, then a new QA agent', () => {
+// R5.4: a fail:case run sends the test-cases doc back; a new version, then a new QA runner.
+test('fail:case gets a new test-cases version, then a new QA runner', () => {
   const qa = RULES_SRC('qa.rs')
   assert.match(qa, /if case && !legacy \{[\s\S]*?send_back\(item, DocKind::TestCases, current, st\);/)
   assert.match(qa, /independent\(item, by, true, Action::RecordRun\)/)
   const step7 = section(C, 'Closeout').match(/^7\. .*$/m)?.[0] ?? ''
-  inOrder(step7, 'Item still in QA after a `fail:case` run', 'a new version via a new case author', 'findings verbatim', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'a new QA agent as in step 6')
+  inOrder(step7, 'Item still in QA after a `fail:case` run', 'a new version via a new case author', 'findings verbatim', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'a new QA runner as in step 6')
   assert.doesNotMatch(section(C, 'Closeout'), /case-review|qa\.phase/)
 })
 
@@ -1306,7 +1306,7 @@ const ROLE_TABLE = [
   ['C', 'AS', 'item move <x> --to qa', 'code-review'],
   ['C', 'AS', 'item move <x> --to pr --pr <x>', 'code-review'],
   ['C', 'RV', 'item move <x> --to in-progress', 'code-review'],
-  // QA agent briefs: the case author, then a second agent for the review, run, waivers and the move
+  // QA runner brief: the run, waivers and the move
   ['C', 'QA', 'qa run', 'qa'],
   ['C', 'QA', 'qa waive', 'qa'],
   ['C', 'QA', 'item move <x> --to pr --pr <x>', 'qa'],

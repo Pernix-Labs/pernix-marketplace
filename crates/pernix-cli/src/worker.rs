@@ -443,13 +443,15 @@ impl Ctx<'_> {
             found += 1;
             let ids: Vec<Box<str>> = rows.into_iter().map(|r| r.dispatch).collect();
             let label = ids.join(",");
-            // Per terminal: after a revision only the newest dispatch carries the mark.
-            if let Some(marked) = ids.iter().find(|d| {
-                self.data
-                    .as_ref()
-                    .is_some_and(|p| role_record(p, d).is_file())
-                    || orca::worker_show(&self.exe, d).is_some_and(|s| s.kept)
-            }) {
+            let role = self
+                .data
+                .as_ref()
+                .is_some_and(|p| role_record(p, h).is_file());
+            // Per terminal: after a revision only the newest dispatch carries Orca's mark.
+            if let Some(marked) = ids
+                .iter()
+                .find(|d| role || orca::worker_show(&self.exe, d).is_some_and(|s| s.kept))
+            {
                 self.say(&format!(
                     "{label}  {}  kept open — close it with: pernix worker dispose {marked}",
                     scrub(h)
@@ -825,16 +827,16 @@ pub fn record_created(data: &Path, d: &str, id: &str) -> std::io::Result<()> {
     owner_file(&p, id.as_bytes())
 }
 
-/// `<data>/role-starts/<d>`: the terminal `pernix role start` opened for dispatch `d`.
-fn role_record(data: &Path, d: &str) -> PathBuf {
-    data.join("role-starts").join(d)
+/// `<data>/role-starts/<h>`, empty: `pernix role start` opened terminal `h`.
+pub fn role_record(data: &Path, h: &str) -> PathBuf {
+    data.join("role-starts").join(h)
 }
 
-/// Records, owner-only, that dispatch `d` is a role start in terminal `h`: a sweep keeps it.
-pub fn record_role(data: &Path, d: &str, h: &str) -> std::io::Result<()> {
-    let p = role_record(data, d);
+/// Records, owner-only, that terminal `h` is a role start: a sweep keeps it.
+pub fn record_role(data: &Path, h: &str) -> std::io::Result<()> {
+    let p = role_record(data, h);
     owner_dir(p.parent().unwrap_or(data))?;
-    owner_file(&p, h.as_bytes())
+    owner_file(&p, b"")
 }
 
 fn owner_dir(dir: &Path) -> std::io::Result<()> {

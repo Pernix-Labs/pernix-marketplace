@@ -521,7 +521,7 @@ pub enum Worker {
     },
     /// Close every live terminal of a settled dispatch in scope, without waiting. One that Orca
     /// marks as kept open (`worker-start --keep-open`, or a worker started in a new worktree) stays
-    /// open: its line names the dispose that closes it.
+    /// open, as does one that `pernix role start` opened: its line names the dispose that closes it.
     #[command(after_help = crate::exit::WORKER_HELP)]
     Sweep {
         /// Run scope (default: the caller's bound run, else all).

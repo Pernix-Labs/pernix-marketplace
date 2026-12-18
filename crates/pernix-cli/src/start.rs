@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use pernix_model::error::PreFailure;
-use pernix_model::text::{DispatchId, check_quote, check_reason, parse_idem_key};
+use pernix_model::text::{DispatchId, TaskId, check_quote, check_reason, parse_idem_key};
 use pernix_model::wire::{
     Applied, Error, ErrorDetail, ErrorKind, RoleStartPlan, RoleStartRequest, StartAbort,
     StartFlowRequest, StartPhase, StartPlan, StartReceipt,
@@ -609,7 +609,10 @@ pub fn run_role(
     let r = RoleStart {
         launch: &launch,
         cmd: &cmd,
-        place: Place::Own(&plan.worktree),
+        place: Place::Own {
+            wt: &plan.worktree,
+            data: &data,
+        },
         dir: Path::new(&*plan.worktree_path),
         from: d.caller(),
         spec_file: &spec,
@@ -623,14 +626,6 @@ pub fn run_role(
             return code;
         }
     };
-    if let Err(e) =
-        crate::worker::record_role(&data, receipt.dispatch.as_str(), receipt.terminal.as_str())
-    {
-        let _ = writeln!(
-            err,
-            "could not record the role start: {e}; pernix worker sweep will close its terminal once its task is done"
-        );
-    }
     let state = state_note(&receipt.state, err);
     let rec = StartReceipt {
         dispatch: receipt.dispatch,
@@ -642,7 +637,7 @@ pub fn run_role(
     };
 
     // 3. A one-start agent goes into the item's history, once it runs.
-    let recorded = once.is_none_or(|o| record_once(&d, s, o, &rec.dispatch, global, err));
+    let recorded = once.is_none_or(|o| record_once(&d, s, o, &rec.dispatch, err));
     if global.json {
         let v = serde_json::json!({ "entry": plan.entry, "receipt": rec });
         let _ = writeln!(out, "{v}");
@@ -671,7 +666,6 @@ fn record_once(
     s: &cli::RoleStart,
     once: OnceAgent,
     dispatch: &DispatchId,
-    global: &Global,
     err: &mut dyn Write,
 ) -> bool {
     let kind = CommandKind::SetRoleAgent {
@@ -691,7 +685,10 @@ fn record_once(
     match r {
         Ok((h, _)) if (200..300).contains(&h.status) => return true,
         Ok((h, b)) => {
-            let _ = refused(&h, &b, Shape::Applied, global, &mut io::sink(), err);
+            // On stderr with `--json` too: stdout holds the receipt.
+            if out::refusal(err, &b, Shape::Applied).is_err() {
+                let _ = writeln!(err, "internal: HTTP {} from pernixd", h.status);
+            }
         }
         Err(_) => {
             let _ = writeln!(err, "connection to pernixd lost");
@@ -787,8 +784,8 @@ type Failure = (StartAbort, u8, String);
 enum Place<'a> {
     /// A new worktree, created from these fields and removed when the start fails.
     New(&'a WorkerStart<'a>),
-    /// The caller's own worktree (Orca id), never removed.
-    Own(&'a str),
+    /// The caller's own worktree (Orca id), never removed. `data` holds the role start record.
+    Own { wt: &'a str, data: &'a Path },
 }
 
 struct RoleStart<'a> {
@@ -832,7 +829,7 @@ fn role_start(
 
     role::check_role(r.launch.role, r.launch.agent, r.dir, env).map_err(|e| fail(e.to_string()))?;
     let wt: Box<str> = match r.place {
-        Place::Own(id) => id.into(),
+        Place::Own { wt, .. } => wt.into(),
         Place::New(w) => {
             let t = left("worktree create", ORCA_CALL_KILL).map_err(fail)?;
             orca_write::worktree_create(exe, w, t).map_err(|e| {
@@ -846,7 +843,7 @@ fn role_start(
         }
     };
     let wts = scrub(&wt);
-    let undo = |term: Option<&str>| {
+    let undo = |term: Option<&str>, task: Option<&TaskId>| {
         // Never past `until`: a call with no time left is skipped and reported as not done.
         let kill = || {
             until
@@ -864,8 +861,15 @@ fn role_start(
             }
             _ => String::new(),
         };
-        if matches!(r.place, Place::Own(_)) {
-            return close;
+        if matches!(r.place, Place::Own { .. }) {
+            // Left ready in its own Run, the Coordinator would give the task to another worker.
+            let Some(task) = task else { return close };
+            let state = if run(&|k| orca_write::task_update_blocked(exe, task, k).is_ok()) {
+                "blocked"
+            } else {
+                "left ready: do not start it"
+            };
+            return format!("{close}\ntask {task} {state}");
         }
         let rm = if run(&|k| orca_worker::worktree_rm(exe, &wt, false, k)) {
             format!("\nworktree {wts} removed")
@@ -874,14 +878,14 @@ fn role_start(
         };
         close + &rm
     };
-    let step = |name: &str, cap: Duration, term: Option<&str>| {
-        left(name, cap).map_err(|e| fail(format!("{e}{}", undo(term))))
+    let step = |name: &str, cap: Duration, term: Option<&str>, task: Option<&TaskId>| {
+        left(name, cap).map_err(|e| fail(format!("{e}{}", undo(term, task))))
     };
 
-    let t = step("terminal create", ORCA_CALL_KILL, None)?;
+    let t = step("terminal create", ORCA_CALL_KILL, None, None)?;
     let h = orca_write::terminal_create(exe, &wt, r.cmd, t).map_err(|e| {
         // A new worktree takes its terminals with it; in the caller's own one it stays.
-        let maybe = if matches!((&e, &r.place), (CallError::Timeout, Place::Own(_))) {
+        let maybe = if matches!((&e, &r.place), (CallError::Timeout, Place::Own { .. })) {
             " (it may exist: orca terminal list)"
         } else {
             ""
@@ -889,12 +893,12 @@ fn role_start(
         fail(format!(
             "terminal create failed{maybe}: {}{}",
             text(e),
-            undo(None)
+            undo(None, None)
         ))
     })?;
-    let h = &*h;
+    let h = h.as_str();
 
-    let t = step("idle wait", IDLE_WAIT + MARGIN, Some(h))?;
+    let t = step("idle wait", IDLE_WAIT + MARGIN, Some(h), None)?;
     match orca_write::terminal_wait(exe, h, (t - MARGIN).as_millis(), t) {
         Ok(None) => {}
         Ok(Some(why)) => {
@@ -913,18 +917,37 @@ fn role_start(
             return Err(fail(format!(
                 "agent not idle in terminal {h}: {}{screen}{}",
                 text(e),
-                undo(Some(h))
+                undo(Some(h), None)
             )));
         }
     }
 
-    let t = step("task-create", ORCA_CALL_KILL, Some(h))?;
-    let task = orca_write::task_create(exe, r.spec_file, &[], t)
-        .map_err(|e| fail(format!("task-create failed: {}{}", text(e), undo(Some(h)))))?;
+    let t = step("task-create", ORCA_CALL_KILL, Some(h), None)?;
+    let task = orca_write::task_create(exe, r.spec_file, &[], t).map_err(|e| {
+        let maybe = if matches!(e, CallError::Timeout) {
+            " (it may exist, do not start it: orca orchestration task-list --ready)"
+        } else {
+            ""
+        };
+        fail(format!(
+            "task-create failed{maybe}: {}{}",
+            text(e),
+            undo(Some(h), None)
+        ))
+    })?;
 
-    let t = step("worker-start", orca_write::KILL_AFTER, Some(h))?;
+    let t = step("worker-start", kill_after(env), Some(h), Some(&task))?;
     // As the single call Orca waits 120 s, less when the lease leaves less; our kill comes after.
     let wait = (t - MARGIN).min(START_WAIT).as_millis();
+    // Before the call: the worker may run even when its answer never comes.
+    if let Place::Own { data, .. } = r.place
+        && let Err(e) = crate::worker::record_role(data, h)
+    {
+        let _ = writeln!(
+            err,
+            "could not record the role start: {e}; pernix worker sweep will close its terminal once its task is done"
+        );
+    }
     match orca_write::worker_start_in(exe, &task, h, r.from, wait, t) {
         Ok(r) => Ok((r, wt.clone())),
         // Killed by a signal before it answered: Orca may have started the worker too.
@@ -945,14 +968,14 @@ fn role_start(
         }
         Err(e) => {
             let (reason, code, line) = failure(e, exe);
-            let mut line = format!("{line}{}", undo(Some(h)));
-            // Left ready in its own Run, the Coordinator would give the task to another worker.
-            if matches!(r.place, Place::Own(_))
-                && orca_write::task_update_blocked(exe, &task, UNDO_KILL).is_err()
-            {
-                line = format!("{line}\ntask {task} left ready: do not start it");
+            if let Place::Own { data, .. } = r.place {
+                let _ = fs::remove_file(crate::worker::role_record(data, h));
             }
-            Err((reason, code, line))
+            Err((
+                reason,
+                code,
+                format!("{line}{}", undo(Some(h), Some(&task))),
+            ))
         }
     }
 }

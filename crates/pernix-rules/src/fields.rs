@@ -6,8 +6,8 @@
 use pernix_model::role_agent::{ROLE_AGENT_WRITES, human_set, item_entry};
 use pernix_model::{
     Action, AgentModelChange, AgentName, AgentRole, CommandKind, DocGate, DocKind, DocSet, Effort,
-    Field, Item, ItemType, ModelName, Op, Role, RoleAgentChange, RoleSet, RuleError, Skips, Stage,
-    Status,
+    Field, Item, ItemType, ModelName, Op, PreFailure, Role, RoleAgentChange, RoleSet, RuleError,
+    Skips, Stage, Status,
     text::{check_body, check_quote, check_reason, check_title},
 };
 
@@ -68,7 +68,13 @@ pub fn check<B: Board>(
             once,
         } => {
             if *once {
-                role_agent::check_starter(*role, by)?;
+                role_agent::check_starter(item, *role, by)?;
+                if entry.is_none() {
+                    return Err(matrix::refusal(
+                        matrix::start_row(item.ty),
+                        PreFailure::AgentMissing,
+                    ));
+                }
             }
             // The Coordinator's entry is the item's agent, model and effort (R2.3 lock).
             if *role == AgentRole::Coordinator {
