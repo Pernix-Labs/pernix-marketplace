@@ -340,6 +340,9 @@ fn note_lines_round_trip_and_shape() {
         r#","why":"w","text":""}"#,
         r#","why":"w","path":"docs/x.md","machine":"m"}"#,
         r#","why":"w","text":"x","replaces":"it_0000000001"}"#,
+        // A note title is one line of at most 120 B, as the rules check it on write.
+        r#","text":"x","why":"two\tparts"}"#,
+        &format!(r#","text":"x","why":"{}"}}"#, "t".repeat(121)),
     ] {
         fs::write(file(&r), format!("{head}{tail}\n")).unwrap();
         match r.project_events() {

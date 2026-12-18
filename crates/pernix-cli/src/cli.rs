@@ -394,6 +394,7 @@ pub enum ContextChange {
         replaces: Option<ProjectEventId>,
     },
     /// One entry with its note text. GET /api/project
+    // A read among the writes: clap nests `context show` only as a subcommand of `context`.
     Show {
         #[arg(value_parser = de::<ProjectEventId>)]
         id: ProjectEventId,

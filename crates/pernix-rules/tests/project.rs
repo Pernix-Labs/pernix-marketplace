@@ -622,6 +622,16 @@ fn notes_add_change_remove_and_cap() {
     let f = folded(&evs);
     let active: Vec<_> = f.active_context().map(|e| e.id).collect();
     assert_eq!(active, [pe(1), pe(3)]);
+    // A synced note whose `replaces` names a path leaves the path active.
+    let evs = [context(1, 1), note(2, 2, Some(1))];
+    let active: Vec<_> = folded(&evs).active_context().map(|e| e.id).collect();
+    assert_eq!(active, [pe(1), pe(2)]);
+    // Two clones changed note 2 apart: both stay active, each still names note 2.
+    let evs = [note(2, 2, None), note(3, 3, Some(2)), note(4, 4, Some(2))];
+    let active: Vec<_> = folded(&evs).active_context().map(|e| e.id).collect();
+    assert_eq!(active, [pe(3), pe(4)]);
+    let evs = [context(1, 1), note(2, 2, None), note(3, 3, Some(2))];
+    let f = folded(&evs);
     assert_eq!(
         run(&f, &add_note("t", "x", Some(2)), &fm()),
         Err(Refusal::NoEntry("note"))
@@ -666,7 +676,7 @@ fn notes_add_change_remove_and_cap() {
     let f = folded(&evs);
     assert_eq!(
         run(&f, &add_note("t", "x", None), &H),
-        Err(Refusal::BadRequest("notes-full"))
+        Err(Refusal::NotesFull)
     );
     assert!(run(&f, &add_note("t", "x", Some(30)), &H).is_ok());
     evs.push(ev(31, 31, ProjectOp::Remove { context: pe(30) }));

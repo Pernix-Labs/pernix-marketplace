@@ -720,6 +720,57 @@ fn context_remove_unknown_not_found() {
     assert_eq!(lines(&core, 0).len(), n);
 }
 
+/// it_3402bde059: a note's view says `kind` and `text`; the 31st note is refused naming
+/// `replaces`, with a reason that says `NOTES_MAX`.
+#[test]
+fn notes_view_kind_and_cap() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let note = |n: usize| ProjectCommand::AddNote {
+        title: format!("t{n}").into(),
+        text: "x".into(),
+        machine: None,
+        replaces: None,
+    };
+    h(&mut core, "p0", path_ctx("docs/a.md"));
+    for n in 0..pernix_model::NOTES_MAX {
+        h(&mut core, &format!("n{n}"), note(n));
+    }
+    let cx = v(&core)["context"].clone();
+    assert_eq!(
+        (cx[0]["kind"].as_str(), cx[1]["kind"].as_str()),
+        (Some("path"), Some("note"))
+    );
+    assert_eq!(
+        (cx[1]["text"].as_str(), cx[1]["why"].as_str()),
+        (Some("x"), Some("t0"))
+    );
+    let e = write(
+        &mut core,
+        "proj",
+        "full",
+        note(99),
+        &fm(),
+        Channel::CliTerminal,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            e,
+            CoreError::BadValue {
+                field: "replaces",
+                reason: pernix_engine::project::NOTES_FULL
+            }
+        ),
+        "{e:?}"
+    );
+    let cap = format!("holds {} notes", pernix_model::NOTES_MAX);
+    assert!(
+        pernix_engine::project::NOTES_FULL.contains(&cap),
+        "notes_full_names_the_cap"
+    );
+}
+
 // ---- scope ----
 
 /// R4.1, DV1: a key neither Orca nor any event knows is `not-found` id `project`; a stored

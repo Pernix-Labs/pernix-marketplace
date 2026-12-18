@@ -356,6 +356,11 @@ pub enum CoreError {
     ChannelNotAllowed(ChannelNotAllowed),
     /// Field name (`via`, `upload-expired`, ...).
     BadRequest(&'static str),
+    /// Field name and why, for a value whose shape is fine but which cannot be taken now.
+    BadValue {
+        field: &'static str,
+        reason: &'static str,
+    },
     NotFound(ItemId),
     /// Repo id of a route body that names no slot.
     NoRepo(Box<str>),

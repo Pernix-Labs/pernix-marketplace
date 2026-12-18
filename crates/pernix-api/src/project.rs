@@ -8,6 +8,7 @@ use axum::extract::rejection::{BytesRejection, QueryRejection};
 use axum::extract::{Query, State};
 use axum::response::Response;
 use bytes::Bytes;
+use pernix_engine::CoreError;
 use pernix_model::text::parse_project_key;
 use pernix_model::wire::{
     HISTORY_PAGE, HISTORY_PAGE_MAX, MigrateStatus, ProjectCommand, ProjectMigrateRequest,
@@ -21,6 +22,15 @@ use crate::markdown::Cache;
 use crate::routes::{
     Conn, Gate, Idem, JSON_MAX, Who, json, only, parse, renderer, to_json, with_core,
 };
+
+/// Off for one release (it_3402bde059 BRK-1): a pernixd from before notes fails the whole project
+/// file on a note line, so this release only reads notes. The follow-up sets it to `true`.
+const NOTE_WRITES: bool = false;
+const NOTE_WRITES_OFF: &str = concat!(
+    "pernix ",
+    env!("CARGO_PKG_VERSION"),
+    " reads notes only: adding or changing a note opens in the next release"
+);
 
 /// A charter belongs to no item: image routes of this id never resolve.
 const NO_ITEM: ItemId = ItemId::from_raw([0; 5]);
@@ -120,6 +130,12 @@ pub async fn commands(
 ) -> Result<Response, ApiError> {
     let q = query(q)?;
     let cmd: ProjectCommand = parse(body, JSON_MAX)?;
+    if !NOTE_WRITES && matches!(cmd, ProjectCommand::AddNote { .. }) {
+        return Err(ApiError::Core(CoreError::BadValue {
+            field: "kind",
+            reason: NOTE_WRITES_OFF,
+        }));
+    }
     let r = with_core(&c.app, move |core, _| {
         let r = core.project_command(&q.project, &cmd, k, &who.actor, who.channel)?;
         Ok(to_json(&r))

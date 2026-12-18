@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use pernix_model::text::{check_body, check_quote, parse_idem_key};
 use pernix_model::wire::{
-    ActorView, CharterView, ContextView, HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand,
-    ProjectEventKind, ProjectEventView, ProjectMigratePart, ProjectMigrateRequest,
+    ActorView, CharterView, ContextKind, ContextView, HISTORY_PAGE_BYTES, MigrateStatus,
+    ProjectCommand, ProjectEventKind, ProjectEventView, ProjectMigratePart, ProjectMigrateRequest,
     ProjectMigrateResult, ProjectView, ProjectWriteResult, RulingView,
 };
 use pernix_model::{
@@ -130,25 +130,33 @@ fn context_view(e: &ProjectEvent) -> Option<ContextView<'_>> {
     let ProjectOp::Context { target, why } = &e.op else {
         return None;
     };
-    let (mut path, mut link, mut note, mut machine, mut replaces) = (None, None, None, None, None);
-    match target {
-        ContextTarget::Path(p) => path = Some(&**p),
-        ContextTarget::Link(l) => link = Some(&**l),
+    let (mut path, mut link, mut text, mut machine, mut replaces) = (None, None, None, None, None);
+    let kind = match target {
+        ContextTarget::Path(p) => {
+            path = Some(&**p);
+            ContextKind::Path
+        }
+        ContextTarget::Link(l) => {
+            link = Some(&**l);
+            ContextKind::Link
+        }
         ContextTarget::Note {
-            text,
+            text: t,
             machine: m,
             replaces: r,
         } => {
-            note = Some(&**text);
+            text = Some(&**t);
             machine = m.as_deref();
             replaces = *r;
+            ContextKind::Note
         }
-    }
+    };
     Some(ContextView {
         id: e.id,
+        kind,
         path,
         link,
-        note,
+        text,
         machine,
         replaces,
         why,
@@ -235,12 +243,19 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
     }
 }
 
+/// Says `NOTES_MAX`; the test `notes_view_kind_and_cap` keeps the number in step.
+pub const NOTES_FULL: &str = "the project holds 30 notes: merge or remove one first";
+
 fn refused(r: Refusal) -> CoreError {
     match r {
         Refusal::Rule(e) => CoreError::Rule(e),
         Refusal::BadRequest(f) => CoreError::BadRequest(f),
         Refusal::StaleCharter { current } => CoreError::Store(StoreError::StaleCharter { current }),
         Refusal::NoEntry(what) => CoreError::NoEntry(what),
+        Refusal::NotesFull => CoreError::BadValue {
+            field: "replaces",
+            reason: NOTES_FULL,
+        },
     }
 }
 

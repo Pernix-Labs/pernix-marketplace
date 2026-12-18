@@ -2226,9 +2226,10 @@ fn project_wire_round_trip() {
     };
     let context = ContextView {
         id: rev,
+        kind: ContextKind::Link,
         path: None,
         link: Some("https://x.test"),
-        note: None,
+        text: None,
         machine: None,
         replaces: None,
         why: "w",

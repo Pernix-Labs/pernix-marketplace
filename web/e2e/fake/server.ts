@@ -669,7 +669,8 @@ export async function startFake(opts: {
         break;
       }
       case "add-context": {
-        const context = { id, path: b.path, link: b.link, why: b.why, by, at };
+        const kind = b.path === undefined ? ("link" as const) : ("path" as const);
+        const context = { id, kind, path: b.path, link: b.link, why: b.why, by, at };
         next = { ...v, context: [...v.context, context] };
         ev = { id, kind: "context-added", by, at, context };
         break;
@@ -683,7 +684,7 @@ export async function startFake(opts: {
       }
       case "add-note": {
         const { title, text, machine, replaces } = b;
-        const context = { id, note: text, machine, replaces, why: title, by, at };
+        const context = { id, kind: "note" as const, text, machine, replaces, why: title, by, at };
         next = { ...v, context: [...v.context.filter((x) => x.id !== replaces), context] };
         ev = { id, kind: "context-added", by, at, context };
         break;

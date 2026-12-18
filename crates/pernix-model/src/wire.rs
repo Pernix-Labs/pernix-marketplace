@@ -2437,13 +2437,24 @@ pub struct RulingView<'a> {
     pub retired_at: Option<Millis>,
 }
 
-/// Exactly one of `path`, `link` and `note`. A note's `why` is its title.
+/// Kind of a context entry: which of `ContextView`'s `path`, `link` and `text` it carries.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ContextKind {
+    Path,
+    Link,
+    Note,
+}
+
+/// `kind` names which of `path`, `link` and `text` is set. A note's `why` is its title.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct ContextView<'a> {
     pub id: ProjectEventId,
+    pub kind: ContextKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub path: Option<&'a str>,
@@ -2452,12 +2463,13 @@ pub struct ContextView<'a> {
     pub link: Option<&'a str>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
-    pub note: Option<&'a str>,
+    pub text: Option<&'a str>,
     /// The one machine a note holds for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub machine: Option<&'a str>,
-    /// The note this one changed.
+    /// The note this one changed. Two active notes with one `replaces` were changed apart:
+    /// clients mark both until one is removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub replaces: Option<ProjectEventId>,

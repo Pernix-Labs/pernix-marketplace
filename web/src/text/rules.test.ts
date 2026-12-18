@@ -425,6 +425,7 @@ const textFields = variants<TextField>()(
   "idem-key",
   "git-sha",
   "content-hash",
+  "machine",
 );
 true satisfies Covers<TextField, typeof textFields>;
 const fields = variants<Field>()(

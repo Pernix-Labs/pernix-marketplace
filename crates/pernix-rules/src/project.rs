@@ -1,7 +1,7 @@
 //! Project store fold and write checks (project-store D3, D4, D7). Pure.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 
 use pernix_model::text::{
     check_body, check_context_link, check_context_path, check_context_why, check_note_machine,
@@ -71,6 +71,16 @@ fn charter_v(e: &ProjectEvent) -> Option<u32> {
     }
 }
 
+fn is_note(e: &ProjectEvent) -> bool {
+    matches!(
+        e.op,
+        ProjectOp::Context {
+            target: ContextTarget::Note { .. },
+            ..
+        }
+    )
+}
+
 /// Folds the events of `key`, deduplicated by id (D3, D4).
 pub fn fold<'a>(events: impl Iterator<Item = &'a ProjectEvent>, key: &ProjectKey) -> Fold<'a> {
     let mut by_id: HashMap<ProjectEventId, &'a ProjectEvent> = HashMap::new();
@@ -83,6 +93,8 @@ pub fn fold<'a>(events: impl Iterator<Item = &'a ProjectEvent>, key: &ProjectKey
     let mut f = Fold::default();
     let mut retired: HashMap<ProjectEventId, &'a ProjectEvent> = HashMap::new();
     let mut removed: HashMap<ProjectEventId, &'a ProjectEvent> = HashMap::new();
+    // A note's `replaces` removes only a note: a synced line cannot hide a path or link.
+    let notes: HashSet<ProjectEventId> = all.iter().filter(|e| is_note(e)).map(|e| e.id).collect();
     for &e in &all {
         match f.keys.entry(e.k) {
             Entry::Occupied(mut o) if e.id < *o.get() => {
@@ -105,6 +117,7 @@ pub fn fold<'a>(events: impl Iterator<Item = &'a ProjectEvent>, key: &ProjectKey
                 if let ContextTarget::Note {
                     replaces: Some(r), ..
                 } = *target
+                    && notes.contains(&r)
                 {
                     removed.entry(r).or_insert(e);
                 }
@@ -184,6 +197,8 @@ pub enum Refusal {
     },
     /// Unknown, retired or removed `ruling` / `context` (DV5).
     NoEntry(&'static str),
+    /// `NOTES_MAX` active notes: a new note must replace one (it_3402bde059 D3).
+    NotesFull,
 }
 
 /// Role check of `cmd` by `actor` alone (D7): the engine runs it before any write, repair
@@ -327,15 +342,7 @@ pub fn check(
             }
             let notes: Vec<ProjectEventId> = fold
                 .active_context()
-                .filter(|e| {
-                    matches!(
-                        e.op,
-                        ProjectOp::Context {
-                            target: ContextTarget::Note { .. },
-                            ..
-                        }
-                    )
-                })
+                .filter(|e| is_note(e))
                 .map(|e| e.id)
                 .collect();
             if replaces.is_some_and(|r| !notes.contains(&r)) {
@@ -343,7 +350,7 @@ pub fn check(
             }
             // A change keeps the count; a new note past the cap is refused.
             if replaces.is_none() && notes.len() >= NOTES_MAX {
-                return Err(Refusal::BadRequest("notes-full"));
+                return Err(Refusal::NotesFull);
             }
             Ok(ProjectOp::Context {
                 target: ContextTarget::Note {

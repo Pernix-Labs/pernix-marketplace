@@ -495,9 +495,24 @@ test("context path is a copy button, link opens new tab noopener noreferrer, non
 }) => {
   const context = [
     contextView(1, { path: "docs/adr/0001.md", why: "Why one" }),
-    contextView(2, { path: undefined, link: "https://example.com/spec", why: "Why two" }),
-    contextView(3, { path: undefined, link: "javascript:alert(1)", why: "Why three" }),
-    contextView(4, { path: undefined, link: "https://u:p@example.com/", why: "Why four" }),
+    contextView(2, {
+      kind: "link",
+      path: undefined,
+      link: "https://example.com/spec",
+      why: "Why two",
+    }),
+    contextView(3, {
+      kind: "link",
+      path: undefined,
+      link: "javascript:alert(1)",
+      why: "Why three",
+    }),
+    contextView(4, {
+      kind: "link",
+      path: undefined,
+      link: "https://u:p@example.com/",
+      why: "Why four",
+    }),
   ];
   fake.setProject(projectRow.name, projectView({ context }));
   await openSample(page, fake, "context");

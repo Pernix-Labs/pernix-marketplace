@@ -129,7 +129,9 @@ impl ApiError {
             ApiError::Core(CoreError::ChannelNotAllowed(_)) | ApiError::NotVerified(_) => {
                 StatusCode::FORBIDDEN
             }
-            ApiError::Core(CoreError::BadRequest(_) | CoreError::AmbiguousRepo(_))
+            ApiError::Core(
+                CoreError::BadRequest(_) | CoreError::BadValue { .. } | CoreError::AmbiguousRepo(_),
+            )
             | ApiError::BadRequest(_)
             | ApiError::Body(_) => StatusCode::BAD_REQUEST,
             ApiError::Core(
@@ -236,6 +238,14 @@ impl ApiError {
                     reason: Some(e),
                 },
                 "bad request",
+            ),
+            ApiError::Core(CoreError::BadValue { field, reason }) => (
+                ErrorKind::BadRequest,
+                ErrorDetail::BadRequest {
+                    field,
+                    reason: Some(reason),
+                },
+                *reason,
             ),
             ApiError::Core(CoreError::AmbiguousRepo(m)) => (
                 ErrorKind::BadRequest,

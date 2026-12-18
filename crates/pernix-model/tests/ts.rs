@@ -655,7 +655,8 @@ fn refusal_unions_unchanged() {
             ][..],
         ),
         ("TextError.ts", "", &[]),
-        ("TextField.ts", "", &[]),
+        // it_3402bde059 NAME-3: the machine label of a note.
+        ("TextField.ts", r#" | "machine""#, &[]),
         ("ErrorDetail.ts", "", &[]),
         ("ErrorKind.ts", "", &[]),
         (

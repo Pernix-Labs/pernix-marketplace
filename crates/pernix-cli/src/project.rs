@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use pernix_model::text::parse_idem_key;
 use pernix_model::wire::{
-    CharterView, ContextView, Error, ErrorDetail, ProjectCommand, ProjectEventView, ProjectView,
-    RulingView, SystemStatus,
+    CharterView, ContextKind, ContextView, Error, ErrorDetail, ProjectCommand, ProjectEventView,
+    ProjectView, RulingView, SystemStatus,
 };
 use pernix_model::{ProjectEventId, RulingSource};
 use serde::Deserialize;
@@ -412,15 +412,25 @@ fn default_key(d: &Daemon, err: &mut dyn Write) -> Result<String, u8> {
 
 // ---- output ----
 
-/// One entry; a note prints its title and machine, its text only when `text`.
-fn context_line(s: &mut String, c: &ContextView<'_>, text: bool) {
-    let target = match (c.path, c.link, c.note) {
-        (Some(p), _, _) => format!("path {p}  {}", c.why),
-        (None, Some(l), _) => format!("link {l}  {}", c.why),
-        (None, None, _) => match c.machine {
-            Some(m) => format!("note  {}  [machine {m}]", c.why),
-            None => format!("note  {}", c.why),
-        },
+/// One entry; a note prints its title and machine, its text only when `full`. A note changed
+/// apart on two clones names the other note of `all` that replaces the same one.
+fn context_line(s: &mut String, c: &ContextView<'_>, all: &[ContextView<'_>], full: bool) {
+    let target = match c.kind {
+        ContextKind::Path => format!("path {}  {}", c.path.unwrap_or_default(), c.why),
+        ContextKind::Link => format!("link {}  {}", c.link.unwrap_or_default(), c.why),
+        ContextKind::Note => {
+            let mut t = format!("note  {}", c.why);
+            if let Some(m) = c.machine {
+                let _ = write!(t, "  [machine {m}]");
+            }
+            let twin = all
+                .iter()
+                .find(|o| o.id != c.id && o.replaces.is_some() && o.replaces == c.replaces);
+            if let Some(o) = twin {
+                let _ = write!(t, "  [conflict with {}: merge into one]", o.id);
+            }
+            t
+        }
     };
     let _ = writeln!(
         s,
@@ -429,7 +439,7 @@ fn context_line(s: &mut String, c: &ContextView<'_>, text: bool) {
         actor(&c.by),
         utc(c.at)
     );
-    if let (true, Some(n)) = (text, c.note) {
+    if let (true, Some(n)) = (full, c.text) {
         for l in n.lines() {
             let _ = writeln!(s, "    {l}");
         }
@@ -482,14 +492,14 @@ fn print_read(
             if json {
                 return line(out, &to_json(c));
             }
-            context_line(&mut s, c, true);
+            context_line(&mut s, c, &p.context, true);
         }
         Project::Context { .. } if json => return line(out, &to_json(&p.context)),
         _ if json => return line(out, &String::from_utf8_lossy(body)),
         Project::Rulings { .. } => p.rulings.iter().for_each(|r| ruling(&mut s, r)),
         Project::Context { full, .. } => {
             for c in &p.context {
-                context_line(&mut s, c, *full);
+                context_line(&mut s, c, &p.context, *full);
             }
         }
         Project::Charter { .. } => {
@@ -586,5 +596,51 @@ fn ruling(s: &mut String, r: &RulingView<'_>) {
     s.push('\n');
     for l in r.quote.lines() {
         let _ = writeln!(s, "  {l}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pernix_model::Millis;
+    use pernix_model::wire::ActorView;
+
+    use super::*;
+
+    fn note(n: u8, replaces: Option<ProjectEventId>) -> ContextView<'static> {
+        ContextView {
+            id: ProjectEventId::from_raw([n; 5]),
+            kind: ContextKind::Note,
+            path: None,
+            link: None,
+            text: Some("Run bin/pnpm.mjs\nwith node 22."),
+            machine: (n == 2).then_some("mac-1"),
+            replaces,
+            why: "pnpm does not start",
+            by: ActorView::Human,
+            at: Millis(0),
+        }
+    }
+
+    /// it_3402bde059 D4: one line per entry, text only when full; two notes that change one
+    /// note name each other.
+    #[test]
+    fn note_lines_title_machine_conflict_text() {
+        let old = Some(ProjectEventId::from_raw([9; 5]));
+        let all = [note(1, None), note(2, old), note(3, old)];
+        let mut s = String::new();
+        context_line(&mut s, &all[0], &all, false);
+        assert!(s.contains("  note  pnpm does not start  by "), "{s}");
+        assert!(!s.contains("node 22") && !s.contains("conflict"), "{s}");
+        let mut s = String::new();
+        context_line(&mut s, &all[1], &all, true);
+        let want = format!(
+            "  note  pnpm does not start  [machine mac-1]  [conflict with {}: merge into one]  by ",
+            all[2].id
+        );
+        assert!(s.contains(&want), "{s}");
+        assert!(
+            s.ends_with("\n    Run bin/pnpm.mjs\n    with node 22.\n"),
+            "{s}"
+        );
     }
 }

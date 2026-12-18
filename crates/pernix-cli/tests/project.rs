@@ -690,9 +690,40 @@ fn project_bad_key_exits_2_sends_nothing() {
     assert_eq!(h, "[]\n");
 }
 
+/// it_3402bde059 BRK-1: this release reads notes only; `context note` is refused with the
+/// release named and nothing is written.
+#[test]
+fn note_add_refused_this_release() {
+    let (d, fakes, _) = world("cli-proj-note-off");
+    let fm = fm_env(&d, None);
+    let fm = env_ref(&fm);
+    let o = pernix(
+        &d,
+        &fakes,
+        &p(&["project", "context", "note", "--title", "t", "--text", "x"]),
+        &fm,
+    );
+    let e = String::from_utf8(o.stderr).expect("utf-8");
+    eprintln!(
+        "$ pernix project context note --title t --text x\n{e}(exit {:?})",
+        o.status.code()
+    );
+    assert_eq!(o.status.code(), Some(15), "{e}");
+    let want = format!(
+        "pernix {} reads notes only: adding or changing a note opens in the next release",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(e.contains(&want), "{e}");
+    assert_eq!(
+        expect(&d, &fakes, &[], &p(&["--json", "project", "context"]), 0),
+        "[]\n"
+    );
+}
+
 /// it_3402bde059: the foreman adds, changes, reads and removes a note; the list shows titles
 /// only, `show` and `--full` the text. Prints each command for the PR evidence (`--nocapture`).
 #[test]
+#[ignore = "note writes are off this release; the follow-up sets NOTE_WRITES and drops this"]
 fn notes_add_change_show_remove() {
     let (d, fakes, _) = world("cli-proj-notes");
     let fm = fm_env(&d, None);
@@ -824,7 +855,7 @@ fn notes_add_change_show_remove() {
     );
     assert_eq!(o.status.code(), Some(15), "{e}");
     assert!(
-        e.contains("the project holds 30 notes: merge or remove one first"),
+        e.contains("bad-request: the project holds 30 notes: merge or remove one first"),
         "{e}"
     );
 }
