@@ -645,7 +645,12 @@ fn role_start(
     let wait = (t - MARGIN).min(START_WAIT).as_millis();
     match orca_write::worker_start_in(exe, &task, h, w.from, wait, t) {
         Ok(r) => Ok((r, wt.clone())),
-        Err(e @ (StartError::Timeout | StartError::BadReceipt(_))) => {
+        // Killed by a signal before it answered: Orca may have started the worker too.
+        Err(
+            e @ (StartError::Timeout
+            | StartError::BadReceipt(_)
+            | StartError::Failed { code: None, .. }),
+        ) => {
             let (reason, code, line) = failure(e, exe);
             Err((
                 reason,

@@ -1272,6 +1272,31 @@ fn coordinator_starts_with_its_role() {
         "{log}"
     );
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+    // The same when worker-start dies by a signal before it answers.
+    if cfg!(unix) {
+        rules(&id, "idle-blocked.json", &receipt_fixture("ready.json"));
+        let cfg = dir.join("fake-orca.cfg");
+        let rules = std::fs::read_to_string(&cfg).unwrap();
+        let start_key = format!(
+            "orchestration worker-start --task task_000000000001 --terminal {h} --from {} --timeout-ms 120000 --json",
+            handle(FM)
+        );
+        std::fs::write(&cfg, format!("signal {start_key}\n{rules}")).unwrap();
+        let (code, _, err) = start(&id);
+        assert_ne!(code, 0, "{err}");
+        for part in [
+            format!("nothing removed: worktree {wt} terminal {h} task task_000000000001"),
+            "orca orchestration worker-list".into(),
+        ] {
+            assert!(err.contains(&part), "{err}");
+        }
+        let log = orca_log(&orca);
+        assert!(
+            !log.contains("terminal close") && !log.contains("worktree rm"),
+            "{log}"
+        );
+        assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+    }
 
     // An agent without a role launch keeps the single call (foreman ruling).
     let codex = planned_as(&d, &fakes, "task", "Codex", "codex", "opus-5.5", "high");
