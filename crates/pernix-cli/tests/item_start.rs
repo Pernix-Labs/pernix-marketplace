@@ -515,7 +515,14 @@ fn started_not_recorded_exit() {
         .lines()
         .find_map(|l| l.strip_prefix("or, while Orca does not show its worktree: "))
         .expect("worktree line");
-    let worktree = ["--worktree", "<path>", "--agent", "claude", "--model", "sonnet-5.5"];
+    let worktree = [
+        "--worktree",
+        "<path>",
+        "--agent",
+        "claude",
+        "--model",
+        "sonnet-5.5",
+    ];
     assert_eq!(
         shell_words(line),
         [&retry[..], &worktree[..]].concat(),
@@ -912,7 +919,12 @@ fn unlisted_one_start_model_prints_fix() {
     let lmh: &[&str] = &["low", "medium", "high"];
     restart_with(&mut d, &fakes, &[("sonnet-5.5", lmh), ("haiku-5-5", &[])]);
     let env = fm_env(&d, Some(&orca));
-    let (code, out, err) = run(&d, &fakes, &env, &["item", "start", &id, "--use-agent", "claude"]);
+    let (code, out, err) = run(
+        &d,
+        &fakes,
+        &env,
+        &["item", "start", &id, "--use-agent", "claude"],
+    );
     assert_eq!(code, 10, "{out}{err}");
     assert!(
         err.contains("\nmodels Orca lists for claude: sonnet-5.5 haiku-5-5\n"),
