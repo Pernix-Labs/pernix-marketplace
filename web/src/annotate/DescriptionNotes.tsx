@@ -11,9 +11,9 @@ import { Skeleton } from "../ui/Skeleton";
 import { type Doc, parseDoc } from "./blocks";
 import type { EditorProps } from "./NoteEditor";
 import { asks, NoteCard, UndoToasts, useDeletes } from "./NotesPanel";
-import { findQuote } from "./quote";
+import { findQuote, quoteIn } from "./quote";
 import { drafts, RequestControls, RequestStatus, useRequest } from "./RequestBar";
-import { type Range as Lines, snap } from "./range";
+import { type Range as Lines, rowsOf, snap } from "./range";
 import {
   AddPlus,
   domRange,
@@ -44,17 +44,30 @@ const HL_ON = "px-note-on";
 
 type Spot = { n: NoteView; r: Range | null; top: number | null };
 
+export type Kept = { focus: boolean; sel: ReturnType<typeof quoteIn> };
+export function keep(root: Element | null): Kept {
+  const s = getSelection();
+  const r = root && s?.rangeCount && !s.isCollapsed ? s.getRangeAt(0) : null;
+  return {
+    focus: !!root && root === document.activeElement,
+    sel: root && r ? quoteIn(root, r) : null,
+  };
+}
+
 /** Notes on the item description (it_e40e0d153c): markers at the right edge, a card over the text. */
 export function DescriptionNotes({
   view,
   set,
   fresh,
-  pending,
-  focus,
-}: PartProps & { pending?: string; focus?: boolean }) {
+  was,
+  held,
+}: PartProps & { was: Kept; held: boolean }) {
   const mobile = useMobile();
   const ro = view.status === "done" || view.status === "abandoned" || !view.writable;
-  const [html, setHtml] = useState<string | null>(null);
+  const [got, setHtml] = useState<string | null>(null);
+  const now = useRef<string | null>(null);
+  if (!held) now.current = got;
+  const html = now.current;
   useEffect(() => {
     let live = true;
     descriptionRendered(view.id).then((r) => live && r.ok && setHtml(r.value.html));
@@ -71,6 +84,8 @@ export function DescriptionNotes({
     [doc],
   );
   const text = useRef<HTMLDivElement>(null);
+  // Read during render, while the old text is still in the page.
+  const kept = useMemo(() => (html === null ? was : keep(text.current)), [html]);
   const [range, setRange] = useSelection(doc, text, !ro && !!html);
   const del = useDeletes(view.id, set, fresh);
   const all = view.notes.filter(
@@ -88,32 +103,26 @@ export function DescriptionNotes({
   const [said, setSaid] = useState("");
   const hint = useId();
 
-  // Words selected before this part loaded: select them again in the line-marked text.
   useLayoutEffect(() => {
     const root = text.current;
-    if (!html || !root) return;
-    if (focus) root.focus();
-    const r = pending ? findQuote(root, pending) : null;
+    if (!root) return;
+    if (kept.focus) root.focus({ preventScroll: true });
+    const { sel } = kept;
+    const r = sel && findQuote(root, sel.quote, (_, k) => k === sel.k);
     if (!r) return;
     getSelection()?.removeAllRanges();
     getSelection()?.addRange(r);
     setRange(domRange(doc, root, getSelection()));
   }, [html]);
 
-  const meets = (n: NoteView, i: number | undefined) => {
-    const u = i == null ? null : doc.units[i];
-    return !!u && u.from <= n.lines.end && u.to >= n.lines.start;
+  const near = (root: Element, n: NoteView) => {
+    const [a, b] = rowsOf(doc.units, n.lines);
+    return (node: Node) => (unitsAt(doc, root, node) ?? []).some((i) => i >= a && i <= b);
   };
-  const near = (root: Element, n: NoteView) => (node: Node) =>
-    (unitsAt(doc, root, node) ?? []).some((i) => meets(n, i));
   // A quote that is the note's source lines unchanged (the daemon's default) places by line: markdown syntax never renders.
   const byLine = (root: Element, n: NoteView) => {
     if (n.quote != null && n.quote !== n.excerpt) return null;
-    const el = unitEls(
-      doc,
-      root,
-      doc.units.findIndex((_, i) => meets(n, i)),
-    )[0];
+    const el = unitEls(doc, root, rowsOf(doc.units, n.lines)[0])[0];
     if (!el) return null;
     const r = document.createRange();
     r.selectNodeContents(el);
@@ -121,7 +130,7 @@ export function DescriptionNotes({
   };
   const place = () => {
     const root = text.current;
-    if (!root || !html) return;
+    if (!root || html === null) return;
     const top0 = root.getBoundingClientRect().top;
     const next = list.map((n) => {
       const r = findQuote(root, n.quote ?? n.excerpt, near(root, n)) ?? byLine(root, n);
@@ -180,8 +189,7 @@ export function DescriptionNotes({
   };
   const lineTop = (r: Lines) => {
     const root = text.current;
-    const u = doc.units.findIndex((x) => x.to >= r.end);
-    const el = root?.querySelector(`[data-row="${u}"]`) ?? null;
+    const el = root && unitEls(doc, root, rowsOf(doc.units, r)[1]).at(-1);
     const b = el?.getBoundingClientRect();
     return b && root ? b.bottom - root.getBoundingClientRect().top + 4 : 0;
   };
@@ -199,11 +207,11 @@ export function DescriptionNotes({
   const onKey = (e: KeyboardEvent) => {
     if (e.target !== text.current || !doc.units.length) return;
     const { units } = doc;
-    const row = range ? units.findIndex((u) => u.to >= range.end) : 0;
+    const [first, row] = range ? rowsOf(units, range) : [0, 0];
     const down = e.key === "ArrowDown";
     let r = gutterKey(range, units, row, e);
     if (!r && !e.shiftKey && (down || e.key === "ArrowUp")) {
-      const i = !range ? 0 : down ? row + 1 : units.filter((u) => u.to < range.start).length - 1;
+      const i = !range ? 0 : down ? row + 1 : first - 1;
       r = units[i] ? snap(units, i, i) : range;
     }
     if (!r) return;
@@ -333,8 +341,8 @@ export function DescriptionNotes({
           ref={text}
           class="px-dnotes__text"
           role="group"
-          tabIndex={ro || !html ? undefined : 0}
-          aria-label={ro || !html ? undefined : DESCRIPTION}
+          tabIndex={ro || html === "" ? undefined : 0}
+          aria-label={ro || html === "" ? undefined : DESCRIPTION}
           aria-describedby={ro || !html ? undefined : hint}
           onKeyDown={onKey}
         >

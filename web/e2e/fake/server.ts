@@ -1221,6 +1221,8 @@ export async function startFake(opts: {
             notes: v.notes.filter((n) => !n.target && n.file === "description"),
           });
         if (at === "rendered") {
+          const set = rendered.get(`${id}/description`);
+          if (set) return send(res, 200, set);
           const src = v.description.split("\n");
           // shortcut: one paragraph per source line; the daemon's renderer is tested in Rust.
           // Headings and numbered items render as the daemon does: a whole block, an `<li>` line mark.

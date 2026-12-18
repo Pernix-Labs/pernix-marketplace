@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "./blocks";
-import { extend, snap } from "./range";
+import { extend, rowsOf, snap } from "./range";
 
 const b = (from: number, to: number): Block => ({ from, to, html: "" });
 const blocks = [b(1, 1), b(3, 4), b(7, 9), b(11, 11)];
@@ -26,5 +26,23 @@ describe("extend", () => {
   it("clamps at the document edges", () => {
     expect(extend({ start: 1, end: 11 }, blocks, 1)).toEqual({ start: 1, end: 11 });
     expect(extend({ start: 1, end: 11 }, blocks, -1)).toEqual({ start: 1, end: 11 });
+  });
+});
+
+describe("nested list items", () => {
+  const list = [b(10, 10), b(12, 15), b(13, 13), b(14, 15), b(15, 15), b(17, 17)];
+  it("rowsOf finds the item with exactly the lines, else the ones inside, else the ones touched", () => {
+    expect(rowsOf(list, { start: 12, end: 15 })).toEqual([1, 1]);
+    expect(rowsOf(list, { start: 13, end: 13 })).toEqual([2, 2]);
+    expect(rowsOf(list, { start: 15, end: 15 })).toEqual([4, 4]);
+    expect(rowsOf(list, { start: 13, end: 15 })).toEqual([2, 4]);
+    expect(rowsOf(list, { start: 12, end: 12 })).toEqual([1, 1]);
+    expect(rowsOf(list, { start: 11, end: 11 })).toEqual([-1, -1]);
+  });
+  it("rowsOf spans units with the same lines (`- - a`)", () => {
+    expect(rowsOf([b(1, 1), b(1, 1), b(2, 2)], { start: 1, end: 1 })).toEqual([0, 1]);
+  });
+  it("extend up from the first nested item takes its whole parent", () => {
+    expect(extend({ start: 13, end: 13 }, list, -1)).toEqual({ start: 12, end: 15 });
   });
 });

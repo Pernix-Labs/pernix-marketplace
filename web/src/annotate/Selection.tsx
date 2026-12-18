@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { open } from "../ui/Dialog";
 import { IconButton } from "../ui/IconButton";
 import type { Doc, Unit } from "./blocks";
-import { extend, type Range, snap } from "./range";
+import { quoteIn } from "./quote";
+import { extend, type Range, rowsOf, snap } from "./range";
 import { ADD_NOTE, linesText } from "./text";
 
 type Key = { key: string; shiftKey: boolean };
@@ -35,8 +36,14 @@ export function unitsAt(d: Doc, root: Element, n: Node | null): number[] | null 
 
 export function domRange(d: Doc, root: Element, sel: Selection | null) {
   if (!sel || sel.isCollapsed) return null;
-  const a = unitsAt(d, root, sel.anchorNode);
-  const f = unitsAt(d, root, sel.focusNode);
+  let a = unitsAt(d, root, sel.anchorNode);
+  let f = unitsAt(d, root, sel.focusNode);
+  // A triple click on the last line ends outside the text.
+  if ((!a || !f) && sel.rangeCount) {
+    const q = quoteIn(root, sel.getRangeAt(0));
+    a = unitsAt(d, root, q?.first ?? null);
+    f = unitsAt(d, root, q?.last ?? null);
+  }
   if (!a || !f) return null;
   return snap(d.units, Math.min(...a, ...f), Math.max(...a, ...f));
 }
@@ -87,20 +94,34 @@ export function useSelection(d: Doc, doc: RefObject<HTMLElement | null>, on: boo
       const a = getSelection()?.anchorNode;
       if (e.type === "keyup" && a && !el.contains(a)) return;
       at = now;
+      // A key that chose lines emptied the DOM selection: the range is the key's.
+      if (e.type === "keyup" && !now.length) return;
       const r = settleTo(domRange(d, el, getSelection()), e);
       if (e.type === "touchend") tapped = r !== undefined;
       if (r !== undefined) setRange(r);
+    };
+    let held = false;
+    const down = (e: Event) => {
+      held = el.contains(e.target as Node);
+    };
+    const up = (e: Event) => {
+      if (held || el.contains(e.target as Node)) settle(e);
+      held = false;
     };
     const esc = onEscape(setRange);
     document.addEventListener("selectionchange", change);
     document.addEventListener("keydown", esc);
     document.addEventListener("keyup", settle);
-    for (const t of ["pointerup", "touchend"]) el.addEventListener(t, settle);
+    document.addEventListener("pointerdown", down);
+    document.addEventListener("pointerup", up);
+    el.addEventListener("touchend", settle);
     return () => {
       document.removeEventListener("selectionchange", change);
       document.removeEventListener("keydown", esc);
       document.removeEventListener("keyup", settle);
-      for (const t of ["pointerup", "touchend"]) el.removeEventListener(t, settle);
+      document.removeEventListener("pointerdown", down);
+      document.removeEventListener("pointerup", up);
+      el.removeEventListener("touchend", settle);
     };
   }, [d, on]);
   return [on ? range : null, setRange] as const;
@@ -110,7 +131,7 @@ export function selectedText(d: Doc, root: Element, range: Range): string | unde
   const s = getSelection();
   const dr = domRange(d, root, s);
   if (!s || !dr || dr.start !== range.start || dr.end !== range.end) return undefined;
-  return s.toString().replace(/\s+/g, " ").trim() || undefined;
+  return quoteIn(root, s.getRangeAt(0))?.quote;
 }
 
 // The elements of unit `i`: its line marks, else its whole block.
@@ -121,24 +142,19 @@ export function unitEls(d: Doc, root: Element, i: number): Element[] {
   return rows.length ? rows : b ? [b] : [];
 }
 
-/** Rendered text of the units in `range`, read as `findQuote` reads it (buttons left out). */
 export function unitsText(d: Doc, root: Element, range: Range): string | undefined {
   const els = d.units.flatMap((u, i) =>
     u.from >= range.start && u.to <= range.end ? unitEls(d, root, i) : [],
   );
-  const last = els.at(-1);
-  if (!last) return undefined;
+  if (!els.length) return undefined;
+  const last = els.reduce((a, b) => (a.contains(b) ? a : b));
   const r = document.createRange();
   r.setStartBefore(els[0]);
   r.setEndAfter(last);
-  const walk = document.createTreeWalker(r.commonAncestorContainer, NodeFilter.SHOW_TEXT);
-  let s = "";
-  for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null)
-    if (r.intersectsNode(n) && !n.parentElement?.closest("button")) s += n.data;
-  return s.replace(/\s+/g, " ").trim() || undefined;
+  return quoteIn(root, r)?.quote;
 }
 
-// Last line box of the selection: the DOM selection when it is the range, else the `range.end` unit (gutter path).
+// Last line box of the selection: the DOM selection when it is the range, else the last unit of `range` (gutter path).
 function lineBox(root: HTMLElement, d: Doc, range: Range): DOMRect | undefined {
   const s = getSelection();
   const dr = domRange(d, root, s);
@@ -146,7 +162,7 @@ function lineBox(root: HTMLElement, d: Doc, range: Range): DOMRect | undefined {
     const rs = s.getRangeAt(0).getClientRects();
     if (rs.length) return rs[rs.length - 1];
   }
-  const i = d.units.findIndex((u) => u.to >= range.end);
+  const i = rowsOf(d.units, range)[1];
   const el =
     [...root.querySelectorAll(`:not(button)[data-row="${i}"]`)].at(-1) ??
     root.querySelector(`[data-row="${i}"] + .px-annotate__block`) ??
