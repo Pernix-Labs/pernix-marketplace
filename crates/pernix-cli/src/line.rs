@@ -24,6 +24,8 @@ pub struct Event<'a> {
     pub thread: Option<ThreadId>,
     /// `changes-requested` file name; the line builds the read command from it (R6.2).
     pub file: Option<Cow<'a, str>>,
+    /// The `changes-requested` notes are on the item description: `--description`, not `file`.
+    pub description: bool,
     /// A `start-requested` op: the line appends the start command (assignee-start R3.7).
     pub start: bool,
     /// That op is a restart request (Q7 b1): the command gets `--restart --cause`.
@@ -68,6 +70,9 @@ struct IdWire<'a> {
 struct CrWire<'a> {
     #[serde(borrow)]
     file: Cow<'a, str>,
+    /// Absent: the notes are on the item description.
+    #[serde(default)]
+    attachment: Option<&'a str>,
     /// Nested: an unknown field would be skipped by `IgnoredAny`.
     #[serde(rename = "op")]
     _op: Skip,
@@ -120,6 +125,7 @@ fn actor<'de, D: Deserializer<'de>>(d: D) -> Result<Actor<'de>, D::Error> {
 #[derive(Default)]
 struct Detail<'a> {
     file: Option<Cow<'a, str>>,
+    description: bool,
     start: bool,
     restart: bool,
 }
@@ -140,7 +146,9 @@ fn detail<'de, D: Deserializer<'de>>(d: D) -> Result<Detail<'de>, D::Error> {
             let mut d = Detail::default();
             while let Some(tag) = a.next_key::<&'de str>()? {
                 if tag == "changes-requested" {
-                    d.file = Some(a.next_value::<CrWire<'de>>()?.file);
+                    let cr = a.next_value::<CrWire<'de>>()?;
+                    d.description = cr.attachment.is_none();
+                    d.file = Some(cr.file);
                 } else if tag == "op" {
                     let op = a.next_value::<StartOp>()?;
                     (d.start, d.restart) = (op.start, op.restart);
@@ -294,6 +302,7 @@ pub fn decode_event(data: &[u8]) -> Option<Event<'_>> {
         summary: w.summary,
         thread: w.thread,
         file: w.detail.file,
+        description: w.detail.description,
         start: w.detail.start,
         restart: w.detail.restart,
     })
@@ -339,7 +348,9 @@ pub fn event(out: &mut Vec<u8>, e: &Event<'_>) {
         let _ = write!(out, "th={th} ");
     }
     clean(out, &e.summary, CUT);
-    if let Some(file) = &e.file {
+    if e.description {
+        let _ = write!(out, " | read: pernix item notes {} --description", id.item);
+    } else if let Some(file) = &e.file {
         let _ = write!(out, " | read: pernix item notes {} ", id.item);
         if file.starts_with('-') {
             out.extend_from_slice(b"-- "); // else the name parses as a flag
@@ -607,7 +618,7 @@ mod tests {
         );
         let cr = EventDetail::ChangesRequested {
             op: Cow::Borrowed(&op),
-            attachment: AttachmentId::from_raw([1; 5]),
+            attachment: Some(AttachmentId::from_raw([1; 5])),
             file: "design.md".into(),
             submission: SubmissionId::from_raw([2; 5]),
             notes: 2,
@@ -743,7 +754,7 @@ mod tests {
         let line = |file: &str| {
             let cr = EventDetail::ChangesRequested {
                 op: Cow::Borrowed(&op),
-                attachment: AttachmentId::from_raw([1; 5]),
+                attachment: Some(AttachmentId::from_raw([1; 5])),
                 file: file.into(),
                 submission: SubmissionId::from_raw([2; 5]),
                 notes: 1,
@@ -787,7 +798,7 @@ mod tests {
         let crate::cli::Cmd::Item(crate::cli::Item::Notes(n)) = cli.cmd else {
             panic!("not item notes");
         };
-        assert_eq!(n.file.file, "-v.md");
+        assert_eq!(n.file.file.as_deref(), Some("-v.md"));
     }
 
     #[test]

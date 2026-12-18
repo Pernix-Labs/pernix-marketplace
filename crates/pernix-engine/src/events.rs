@@ -9,7 +9,9 @@ use bytes::Bytes;
 use pernix_model::wire::{
     ActorView, EventDetail, EventId, EventIdent, EventKind, EventView, StoreErrorView,
 };
-use pernix_model::{ActorRef, Channel, Handle, Item, ItemId, Millis, Op, ProjectKey, ThreadId};
+use pernix_model::{
+    ActorRef, Channel, Handle, Item, ItemId, Millis, Op, ProjectKey, ThreadId, note,
+};
 use pernix_store::StoreError;
 use tokio::sync::broadcast;
 
@@ -202,21 +204,27 @@ pub fn view_in<'a>(
             .submissions
             .iter()
             .find(|s| s.id == *submission)
-            .and_then(|s| {
-                let a = item.attachments.iter().find(|a| a.id == s.target)?;
-                Some((s, a))
+            .and_then(|s| match s.target {
+                Some(at) => {
+                    let a = item.attachments.iter().find(|a| a.id == at)?;
+                    Some((s, Some(at), &*a.name))
+                }
+                None => Some((s, None, note::DESCRIPTION)),
             }),
         _ => None,
     };
-    if let Some((_, a)) = cr {
-        parts.read = format!("pernix item notes {} {}", item.id, a.name);
+    if let Some((_, at, file)) = cr {
+        parts.read = match at {
+            Some(_) => format!("pernix item notes {} {file}", item.id),
+            None => format!("pernix item notes {} --description", item.id),
+        };
     }
     let parts = &*parts;
     let detail = match cr {
-        Some((s, a)) => EventDetail::ChangesRequested {
+        Some((s, at, file)) => EventDetail::ChangesRequested {
             op: Cow::Borrowed(&ev.op),
-            attachment: a.id,
-            file: (&*a.name).into(),
+            attachment: at,
+            file: file.into(),
             submission: s.id,
             notes: u16::try_from(s.notes.len()).unwrap_or(u16::MAX),
             read: (&*parts.read).into(),

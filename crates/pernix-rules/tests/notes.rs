@@ -74,15 +74,23 @@ fn note(
     actor: &Actor,
 ) -> Result<(), RuleError> {
     let kind = CommandKind::AddNote {
-        target,
+        target: Some(target),
         lines: LineRange { start, end },
         body: "fix this".into(),
+        quote: None,
     };
     run(item, kind, actor)
 }
 
 fn request(item: &mut Item, target: AttachmentId, actor: &Actor) -> Result<(), RuleError> {
-    run(item, CommandKind::RequestChanges { target }, actor)
+    run(
+        item,
+        CommandKind::RequestChanges {
+            target: Some(target),
+            note: None,
+        },
+        actor,
+    )
 }
 
 fn st(item: &Item) -> &DocState {
@@ -131,7 +139,7 @@ fn draft_fields_and_numbering() {
     let b = file(&mut i, 2);
     note(&mut i, a, 2, 4, &rv()).unwrap();
     let n = last_note(&i).clone();
-    assert_eq!(n.target, a);
+    assert_eq!(n.target, Some(a));
     assert_eq!(n.number, 1);
     assert_eq!(n.lines, LineRange { start: 2, end: 4 });
     assert_eq!(&*n.body, "fix this");
@@ -232,7 +240,7 @@ fn submission_groups_own_drafts_on_target() {
     request(&mut i, a, &H).unwrap();
     let s = i.submissions.last().unwrap().clone();
     assert_eq!(&*s.notes, &[ids[0], ids[1]]);
-    assert_eq!((s.by, s.at, s.target), (ActorRef::Human, NOW, a));
+    assert_eq!((s.by, s.at, s.target), (ActorRef::Human, NOW, Some(a)));
     assert_eq!(i.notes[0].sent, Some(s.id));
     assert_eq!(i.notes[1].sent, Some(s.id));
     assert_eq!(i.notes[2].sent, None);
@@ -357,8 +365,47 @@ fn sent_notes_stay_on_old_version() {
     let v2 = doc(&mut i, 2);
     assert_ne!(v1, v2);
     assert_eq!(i.notes[0], sent);
-    assert_eq!(i.notes[0].target, v1);
+    assert_eq!(i.notes[0].target, Some(v1));
     assert!(i.attachments.iter().any(|a| a.id == v1));
     note(&mut i, v2, 1, 1, &H).unwrap();
-    assert_eq!((last_note(&i).target, last_note(&i).number), (v2, 1));
+    assert_eq!((last_note(&i).target, last_note(&i).number), (Some(v2), 1));
+}
+
+#[test]
+fn description_notes_send_one_then_the_rest() {
+    let mut i = spec();
+    i.description = "Intro\nthe next run\nend".into();
+    let a = file(&mut i, 1);
+    let add = |quote: Option<&str>, line| CommandKind::AddNote {
+        target: None,
+        lines: LineRange {
+            start: line,
+            end: line,
+        },
+        body: "why?".into(),
+        quote: quote.map(Into::into),
+    };
+    assert_eq!(
+        run(&mut i, add(None, 4), &H),
+        Err(RuleError::LineRangeInvalid)
+    );
+    run(&mut i, add(None, 2), &H).unwrap();
+    assert_eq!(last_note(&i).quote.as_deref(), Some("the next run"));
+    run(&mut i, add(Some("end"), 3), &H).unwrap();
+    let (first, second) = (i.notes[0].id, i.notes[1].id);
+    assert_eq!((i.notes[0].target, i.notes[1].number), (None, 2));
+    note(&mut i, a, 1, 1, &H).unwrap();
+    let on_file = last_note(&i).id;
+    let send = |note| CommandKind::RequestChanges { target: None, note };
+    assert_eq!(
+        run(&mut i, send(Some(on_file)), &H),
+        Err(RuleError::UnknownNote(on_file))
+    );
+    run(&mut i, send(Some(second)), &H).unwrap();
+    assert_eq!((i.notes[0].sent, i.notes[1].sent.is_some()), (None, true));
+    run(&mut i, send(None), &H).unwrap();
+    let s = i.submissions.last().unwrap();
+    assert_eq!((s.target, &*s.notes), (None, &[first][..]));
+    assert_eq!(i.submissions.len(), 2);
+    assert_eq!(i.notes[2].sent, None);
 }

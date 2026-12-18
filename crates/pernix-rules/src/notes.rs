@@ -1,10 +1,13 @@
 //! Annotation notes and request changes (R16, R8.9).
 //!
-//! Commands: AddNote, EditNote, DeleteNote, RequestChanges.
+//! Commands: AddNote, EditNote, DeleteNote, RequestChanges. A note without a target is on the
+//! item description.
 
 use pernix_model::{
     Action, AttachmentKind, CommandKind, DocGate, DocKind, Item, MediaType, Note, NoteId, Op,
-    RuleError, Submission, SubmissionId, text::check_body,
+    RuleError, Submission, SubmissionId,
+    note::{excerpt, line_count},
+    text::check_body,
 };
 
 use crate::board::{Board, Ctx, Stamp, mint_scoped};
@@ -13,7 +16,12 @@ use crate::docs::{Approve, may_approve, send_back};
 use crate::roles::{By, primary};
 
 pub enum Plan {
-    Add { id: NoteId, number: u16 },
+    Add {
+        id: NoteId,
+        number: u16,
+        /// On the description: the given quote, else the lines' text.
+        quote: Option<Box<str>>,
+    },
     Edit(usize),
     Delete(usize),
     Request(Request),
@@ -41,19 +49,34 @@ pub fn check<B: Board>(
             target,
             lines,
             body,
+            quote,
         } => {
-            let a = item
-                .attachments
-                .iter()
-                .find(|a| a.id == *target)
-                .ok_or(RuleError::UnknownAttachment(*target))?;
-            if a.media != MediaType::Markdown {
-                return Err(RuleError::NotMarkdown);
-            }
-            if lines.start == 0 || lines.start > lines.end || lines.end > a.lines.unwrap_or(0) {
+            let count = match target {
+                Some(t) => {
+                    let a = item
+                        .attachments
+                        .iter()
+                        .find(|a| a.id == *t)
+                        .ok_or(RuleError::UnknownAttachment(*t))?;
+                    if a.media != MediaType::Markdown {
+                        return Err(RuleError::NotMarkdown);
+                    }
+                    a.lines.unwrap_or(0)
+                }
+                None => line_count(item.description.as_bytes()),
+            };
+            if lines.start == 0 || lines.start > lines.end || lines.end > count {
                 return Err(RuleError::LineRangeInvalid);
             }
             check_body(body).map_err(body_error)?;
+            let quote = match (quote, target) {
+                (Some(q), _) => Some(q.clone()),
+                (None, None) => Some(excerpt(&item.description, *lines).into()),
+                (None, Some(_)) => None,
+            };
+            if let Some(q) = &quote {
+                check_body(q).map_err(body_error)?;
+            }
             // max + 1 keeps numbers unique after a delete.
             let last = item
                 .notes
@@ -65,6 +88,7 @@ pub fn check<B: Board>(
             Plan::Add {
                 id: mint_scoped(item, ctx, 0)?,
                 number: last.saturating_add(1),
+                quote,
             }
         }
         C::EditNote { note, body } => {
@@ -73,24 +97,36 @@ pub fn check<B: Board>(
             Plan::Edit(i)
         }
         C::DeleteNote { note } => Plan::Delete(own_draft(item, *note, by, Action::DeleteNote)?),
-        C::RequestChanges { target } => {
-            let a = item
-                .attachments
-                .iter()
-                .find(|a| a.id == *target)
-                .ok_or(RuleError::UnknownAttachment(*target))?;
-            let doc = match a.kind {
-                AttachmentKind::SpecDoc(d) => Some(d),
-                _ => None,
+        C::RequestChanges { target, note } => {
+            let doc = match target {
+                Some(t) => {
+                    let a = item
+                        .attachments
+                        .iter()
+                        .find(|a| a.id == *t)
+                        .ok_or(RuleError::UnknownAttachment(*t))?;
+                    match a.kind {
+                        AttachmentKind::SpecDoc(d) => Some(d),
+                        _ => None,
+                    }
+                }
+                None => None,
             };
             if let Some(d) = doc {
                 let item = &Approve::of(item, ctx.board.auto_approve_default());
                 may_approve(item, d, by, Action::RequestChanges)?;
             }
+            if let Some(id) = note {
+                let i = own_draft(item, *id, by, Action::RequestChanges)?;
+                if item.notes.get(i).is_none_or(|n| n.target != *target) {
+                    return Err(RuleError::UnknownNote(*id));
+                }
+            }
             let notes: Box<[NoteId]> = item
                 .notes
                 .iter()
                 .filter(|n| n.target == *target && n.sent.is_none() && Some(n.author) == by.aref)
+                .filter(|n| note.is_none_or(|id| n.id == id))
                 .map(|n| n.id)
                 .collect();
             if notes.is_empty() {
@@ -102,7 +138,7 @@ pub fn check<B: Board>(
                     .as_ref()
                     .and_then(|s| s.get(d as usize))
                     .is_some_and(|s| {
-                        s.current == Some(*target)
+                        s.current == *target
                             && matches!(s.gate, DocGate::PendingReview | DocGate::Approved)
                     })
             });
@@ -123,11 +159,12 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
     use CommandKind as C;
     match (plan, kind) {
         (
-            Plan::Add { id, number },
+            Plan::Add { id, number, quote },
             C::AddNote {
                 target,
                 lines,
                 body,
+                ..
             },
         ) => {
             item.notes.push(Note {
@@ -135,6 +172,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 target,
                 number,
                 lines,
+                quote,
                 body,
                 author: st.actor,
                 at: st.at,
@@ -161,7 +199,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 st.push(item, Op::NoteDeleted(Box::new(n)));
             }
         }
-        (Plan::Request(r), C::RequestChanges { target }) => {
+        (Plan::Request(r), C::RequestChanges { target, .. }) => {
             for n in item.notes.iter_mut().filter(|n| r.notes.contains(&n.id)) {
                 n.sent = Some(r.id);
             }
@@ -181,7 +219,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             );
             // D7: an approval moves to history.
             if let Some(d) = r.doc.filter(|_| r.gate) {
-                send_back(item, d, Some(target), st);
+                send_back(item, d, target, st);
             }
         }
         _ => {}

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use pernix_model::note;
 use pernix_model::text::{parse_machine_name, parse_repo_key};
 use pernix_model::wire::{
     self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, CiWait, EventView,
@@ -19,9 +20,9 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, FlagSet, Handle,
-    IdemKey, Item, ItemId, ItemType, LineRange, MachineName, MediaType, Millis, ModelName,
-    Observations, Op, PostId, QaPhase, RepoKey, Role, RuleError, SealCheck, TextError, TextField,
-    ThreadId, ThreadState,
+    IdemKey, Item, ItemId, ItemType, MachineName, MediaType, Millis, ModelName, Observations, Op,
+    PostId, QaPhase, RepoKey, Role, RuleError, SealCheck, TextError, TextField, ThreadId,
+    ThreadState,
 };
 use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
@@ -1967,21 +1968,28 @@ impl Core {
         Ok(())
     }
 
-    /// Writes `wire::Notes` JSON for one attachment version; drafts only to their author (R10.2).
+    /// Writes `wire::Notes` JSON for one attachment version, or the description (`at` None);
+    /// drafts only to their author (R10.2).
     pub fn notes(
         &mut self,
         id: ItemId,
-        at: AttachmentId,
+        at: Option<AttachmentId>,
         viewer: &Actor,
         render: Render<'_>,
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
         let (slot, item) = self.load(id)?;
-        let a = item
-            .attachments
-            .iter()
-            .find(|a| a.id == at)
-            .ok_or(CoreError::Rule(RuleError::UnknownAttachment(at)))?;
+        let file = match at {
+            Some(at) => {
+                &*item
+                    .attachments
+                    .iter()
+                    .find(|a| a.id == at)
+                    .ok_or(CoreError::Rule(RuleError::UnknownAttachment(at)))?
+                    .name
+            }
+            None => note::DESCRIPTION,
+        };
         let texts = self.texts(slot, &item, viewer, render);
         let notes = note_views(&item, viewer, &texts)
             .into_iter()
@@ -1991,12 +1999,17 @@ impl Core {
         json!(
             wire::Notes {
                 attachment: at,
-                file: &a.name,
+                file,
                 notes,
             },
             out,
         );
         Ok(())
+    }
+
+    /// The item description's markdown source.
+    pub fn description(&mut self, id: ItemId) -> Result<Box<str>, CoreError> {
+        Ok(self.load(id)?.1.description.clone())
     }
 
     /// Rendered markdown and note excerpts an `ItemView` borrows.
@@ -2017,15 +2030,15 @@ impl Core {
         let notes = visible.iter().map(|n| render(&n.body, item.id)).collect();
         let mut files: Vec<(AttachmentId, String)> = Vec::new();
         if let Some(repo) = self.repos[slot].repo.as_ref() {
-            for n in &visible {
-                if files.iter().any(|(a, _)| *a == n.target) {
+            for at in visible.iter().filter_map(|n| n.target) {
+                if files.iter().any(|(a, _)| *a == at) {
                     continue;
                 }
                 let mut text = String::new();
-                if let Ok(mut f) = repo.open_attachment(item.id, n.target) {
+                if let Ok(mut f) = repo.open_attachment(item.id, at) {
                     let _ = f.read_to_string(&mut text);
                 }
-                files.push((n.target, text));
+                files.push((at, text));
             }
         }
         let board = IndexBoard {
@@ -4023,31 +4036,36 @@ fn note_views<'a>(
     item: &'a Item,
     viewer: &Actor,
     t: &'a Texts,
-) -> Vec<(AttachmentId, NoteView<'a>)> {
+) -> Vec<(Option<AttachmentId>, NoteView<'a>)> {
     let me = viewer_key(viewer);
     item.notes
         .iter()
         .filter(|n| n.sent.is_some() || Some(actor_key(item, n.author)) == me)
         .zip(&t.notes)
         .map(|(n, html)| {
-            let file = item
-                .attachments
-                .iter()
-                .find(|a| a.id == n.target)
-                .map_or("", |a| &a.name);
-            let src = t
-                .files
-                .iter()
-                .find(|(a, _)| *a == n.target)
-                .map_or("", |(_, s)| s.as_str());
+            let (file, src) = match n.target {
+                Some(at) => (
+                    item.attachments
+                        .iter()
+                        .find(|a| a.id == at)
+                        .map_or("", |a| &a.name),
+                    t.files
+                        .iter()
+                        .find(|(a, _)| *a == at)
+                        .map_or("", |(_, s)| s.as_str()),
+                ),
+                None => (note::DESCRIPTION, &*item.description),
+            };
             (
                 n.target,
                 NoteView {
                     id: n.id,
                     number: n.number,
                     file,
+                    target: n.target,
                     lines: n.lines,
-                    excerpt: excerpt(src, n.lines),
+                    excerpt: note::excerpt(src, n.lines),
+                    quote: n.quote.as_deref(),
                     author: actor_view(item, n.author),
                     at: n.at,
                     body: &n.body,
@@ -4070,20 +4088,6 @@ fn folded_contains(hay: &str, needle: &str) -> bool {
         let mut h = hay[i..].chars().flat_map(char::to_lowercase);
         needle.chars().all(|c| h.next() == Some(c))
     })
-}
-
-/// Source lines `start..=end` (1-based) of `src`, without the final newline.
-pub fn excerpt(src: &str, r: LineRange) -> &str {
-    let starts = || std::iter::once(0).chain(src.match_indices('\n').map(|(i, _)| i + 1));
-    let at = |n: u32| {
-        starts()
-            .nth(usize::try_from(n.saturating_sub(1)).unwrap_or(usize::MAX))
-            .unwrap_or(src.len())
-    };
-    let (a, b) = (at(r.start), at(r.end.saturating_add(1)).min(src.len()));
-    src.get(a..b.max(a))
-        .unwrap_or("")
-        .trim_end_matches(['\n', '\r'])
 }
 
 fn needs_view(i: Inputs) -> Needs {

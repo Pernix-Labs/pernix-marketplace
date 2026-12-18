@@ -36,7 +36,7 @@ An item id is `it_` plus 10 hex characters.
 - Move: `pernix item move <id> --to <status>`, with `--reason <text>` when the move needs one.
 - Dependencies: `pernix item dep add <id> <target>` and `pernix item dep rm <id> <target>`. Add `--until <start|implement|merge>` to `dep add` when needed.
 - Attach a local file: `pernix item attach <id> <path>`.
-- Read the notes on an attachment: `pernix item notes <id> <attachment>`, where `<attachment>` is an attachment id or a stored file name.
+- Read the notes on an attachment: `pernix item notes <id> <attachment>`, where `<attachment>` is an attachment id or a stored file name. Read the notes on the item description: `pernix item notes <id> --description`.
 
 ## Spike
 

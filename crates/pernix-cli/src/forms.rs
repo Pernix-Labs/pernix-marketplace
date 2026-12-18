@@ -45,6 +45,7 @@ pub const UPLOADS: (&str, &str) = ("POST", "/api/items/{id}/uploads");
 pub const ATTACHMENT: (&str, &str) = ("GET", "/api/items/{id}/attachments/{at}");
 pub const RENDERED: (&str, &str) = ("GET", "/api/items/{id}/attachments/{at}/rendered");
 pub const NOTES: (&str, &str) = ("GET", "/api/items/{id}/attachments/{at}/notes");
+pub const DESCRIPTION_NOTES: (&str, &str) = ("GET", "/api/items/{id}/description/notes");
 pub const RENDER: (&str, &str) = ("POST", "/api/render");
 pub const SYSTEM: (&str, &str) = ("GET", "/api/system");
 pub const PUSH_POLICY: (&str, &str) = ("POST", "/api/repos/push-policy");
@@ -183,6 +184,13 @@ pub const FORMS: &[Form] = &[
     f(&["item", "download"], ATTACHMENT),
     f(&["item", "render"], RENDERED),
     f(&["item", "notes"], NOTES),
+    Form {
+        words: &["item", "notes"],
+        route: Some(DESCRIPTION_NOTES),
+        tag: None,
+        group: Some("description"),
+        svc: false,
+    },
     f(&["render"], RENDER),
     f(&["system"], SYSTEM),
     f(&["agents"], AGENTS),

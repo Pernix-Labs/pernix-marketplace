@@ -313,6 +313,34 @@ fn write_main_era_fixture() {
 /// PROTOCOL 3 removals (watch-doorbell): `(file, main-era token, what it becomes)`; `None` = gone.
 /// A `, `-joined entry names that run of consecutive tokens.
 const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
+    // it_e40e0d153c: a note, its submission and its change request may be on the item
+    // description, which has no attachment (human ruling 2026-12-17 D9: every machine updates).
+    (
+        "CommandKind.ts",
+        "} | { \"kind\": \"add-note\", target: string",
+        Some("} | { \"kind\": \"add-note\", target?: string"),
+    ),
+    (
+        "CommandKind.ts",
+        "} | { \"kind\": \"request-changes\", target: string",
+        Some("} | { \"kind\": \"request-changes\", target?: string"),
+    ),
+    (
+        "EventDetail.ts",
+        "attachment: string",
+        Some("attachment?: string"),
+    ),
+    ("Note.ts", "target: string", Some("target?: string")),
+    (
+        "SubmissionView.ts",
+        "target: string",
+        Some("target?: string"),
+    ),
+    (
+        "Notes.ts",
+        "export type Notes = { attachment: string",
+        Some("export type Notes = { attachment?: string"),
+    ),
     // Doorbell R7.5, R9.1: the `WatchLine` mail member.
     ("WatchLine.ts", "} | { \"type\": \"mail\"", None),
     ("WatchLine.ts", "mail: MailView", None),

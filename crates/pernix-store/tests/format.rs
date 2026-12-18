@@ -73,9 +73,10 @@ fn approval(n: u8) -> Approval {
 fn note(n: u8, sent: Option<SubmissionId>) -> Note {
     Note {
         id: id(n),
-        target: id(1),
+        target: Some(id(1)),
         number: u16::from(n),
         lines: LineRange { start: 3, end: 7 },
+        quote: None,
         body: "Is this right?\n- yes".into(),
         author: ActorRef::Human,
         at: T1,
@@ -357,7 +358,7 @@ fn first() -> Item {
             id: id(1),
             by: ActorRef::Human,
             at: T1,
-            target: id(1),
+            target: Some(id(1)),
             notes: Box::new([id(1)]),
         }],
         actors: vec![

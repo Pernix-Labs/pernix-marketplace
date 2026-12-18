@@ -204,6 +204,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("GET", "/api/items/{id}/attachments/{at}", On::Both),
     r("GET", "/api/items/{id}/attachments/{at}/rendered", On::Both),
     r("GET", "/api/items/{id}/attachments/{at}/notes", On::Both),
+    r("GET", "/api/items/{id}/description/rendered", On::Ui),
+    r("GET", "/api/items/{id}/description/notes", On::Both),
     r("POST", "/api/render", On::Both),
     r("GET", "/api/events", On::Both),
     r("POST", "/api/watch/acks", On::Cli),
@@ -261,6 +263,11 @@ pub fn router() -> Router<Conn> {
         .route("/api/items/{id}/attachments/{at}", get(attachment))
         .route("/api/items/{id}/attachments/{at}/rendered", get(rendered))
         .route("/api/items/{id}/attachments/{at}/notes", get(notes))
+        .route(
+            "/api/items/{id}/description/rendered",
+            get(description_rendered),
+        )
+        .route("/api/items/{id}/description/notes", get(description_notes))
         .route(
             "/api/render",
             post(render).layer(DefaultBodyLimit::max(cap(RENDER_MAX))),
@@ -1312,7 +1319,39 @@ async fn notes(
     let (id, at) = (item_id(&id)?, attachment_id(&at)?);
     with_core(&c.app, move |core, cache| {
         let mut out = Vec::new();
-        core.notes(id, at, &who.actor, &mut renderer(cache), &mut out)?;
+        core.notes(id, Some(at), &who.actor, &mut renderer(cache), &mut out)?;
+        Ok(json(out))
+    })
+    .await
+}
+
+/// The description with line marks, for notes on it (UI only).
+async fn description_rendered(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let item = item_id(&id)?;
+    let src = with_core(&c.app, move |core, _| Ok(core.description(item)?)).await?;
+    let html = c.app.markdown.get(&src, Mode { lines: true, item });
+    Ok(to_json(&wire::Rendered {
+        html: &html,
+        lines: Some(pernix_model::note::line_count(src.as_bytes())),
+    }))
+}
+
+/// Notes on the item description: drafts only to their author.
+async fn description_notes(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let id = item_id(&id)?;
+    with_core(&c.app, move |core, cache| {
+        let mut out = Vec::new();
+        core.notes(id, None, &who.actor, &mut renderer(cache), &mut out)?;
         Ok(json(out))
     })
     .await
@@ -1873,7 +1912,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 49);
+        assert_eq!(ROUTES.len(), 51);
     }
 
     #[test]

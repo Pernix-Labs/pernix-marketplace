@@ -32,11 +32,7 @@ pub(crate) const fn limit(media: &MediaType) -> u64 {
 }
 
 /// Number of `\n`, plus 1 when the last line has no `\n`.
-pub(crate) fn line_count(bytes: &[u8]) -> u32 {
-    let n = bytes.iter().filter(|&&b| b == b'\n').count()
-        + usize::from(bytes.last().is_some_and(|&b| b != b'\n'));
-    u32::try_from(n).unwrap_or(u32::MAX)
-}
+pub(crate) use pernix_model::note::line_count;
 
 /// `<staging>/<sha256 hex>`.
 pub(crate) fn staged_path(staging: &Path, hash: &ContentHash) -> PathBuf {
