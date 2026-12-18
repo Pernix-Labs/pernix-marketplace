@@ -25,6 +25,16 @@ export const State = ({ w }: { w: Word }) => (
   <span class={`px-sys__word px-sys__word--${w.tone}`}>{w.word}</span>
 );
 
+function closedText(reason: string): string {
+  if (reason.includes("first fetch pending"))
+    return "This repo is still opening. Try again in a moment.";
+  if (reason.includes("needs a login")) return "This repo needs a login.";
+  if (reason.includes("not a git checkout"))
+    return "This folder is not a git checkout, so Pernix does not open it.";
+  if (reason.includes("cannot be read")) return "This repo cannot be read.";
+  return "This repo is not open.";
+}
+
 export function loginError(f: Fail): string {
   if (f.type === "network" || f.type === "offline")
     return "Couldn't reach Pernix. Try to log in again.";
@@ -32,7 +42,7 @@ export function loginError(f: Fail): string {
   const d = f.error.detail;
   if ("bad-request" in d && d["bad-request"].field === "login")
     return "That is not a valid GitHub account name.";
-  if ("unavailable" in d) return "This repo is still opening. Try again in a moment.";
+  if ("unavailable" in d) return closedText(d.unavailable.reason);
   if ("store" in d) return "Couldn't open this repo. The reason is shown above.";
   return "Couldn't log in. Try again.";
 }

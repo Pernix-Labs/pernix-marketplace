@@ -83,6 +83,10 @@
 .px-needs__sel {
   width: 16px;
 }
+/* A title breaks inside a long unbroken word, so the table does not scroll sideways. */
+.px-needs__title {
+  overflow-wrap: anywhere;
+}
 /* Cut with an ellipsis; the tooltip has the full name. Below 1000 px the cells pad 6 px and the name
    is capped at 4.5em, the cap at which every table scrolls no more than before at 700 px (5em does not). */
 .px-needs__repo {

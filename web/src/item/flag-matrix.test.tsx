@@ -147,24 +147,25 @@ const ACCEPTS: Record<Act, (c: Cell) => boolean> = {
 };
 
 const X = "it_1111111111";
-const CLOSING = "The pull request is merged. The foreman cleans up and moves the item to Done.";
 const DROP =
   "Drop the assignment to start again from Planned. The branch and any open pull request stay.";
 const NO_HOLD = "This limit no longer holds the item.";
+const CLOSING = "The pull request is merged. The foreman cleans up and moves the item to Done.";
 const canRestart = (c: Cell) => ACCEPTS["Request restart"](c);
 const closed = (c: Cell) => c.status === "pr" && c.cond === "merged";
 type Say = { text: string; acts?: Act[] };
 const run = (what: string, restart: string) => (c: Cell) => {
+  // The merged sentence is said once, by the merge reasons, never here (flags.ts CLOSING).
   const then = canRestart(c)
     ? restart
     : closed(c)
-      ? CLOSING
+      ? ""
       : c.cond === "merged"
         ? "The foreman has to decide how it continues."
         : DROP;
   const acts: Act[] = canRestart(c) ? ["Request restart"] : [];
   if (c.cond !== "merged") acts.push("Drop assignment");
-  return { text: `${what} ${then}`, acts };
+  return { text: `${what} ${then}`.trim(), acts };
 };
 const gate = (what: string) => () => ({ text: `${what} waits until ${X} is Done.` });
 const gone = () => ({ text: `${X} was abandoned. Remove or replace this dependency.` });
@@ -223,16 +224,12 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
   ),
   "terminal-gone": (c) => ({
     text: `claude's terminal is gone|No heartbeat since 00:00.${
-      closed(c)
-        ? ` ${CLOSING}`
-        : c.type === "spike"
-          ? ""
-          : " The branch and its pushed commits stay."
+      closed(c) ? "" : c.type === "spike" ? "" : " The branch and its pushed commits stay."
     }`,
     acts: run("", "")(c).acts,
   }),
   paused: (c) => ({
-    text: `The agent is paused. ${closed(c) ? CLOSING : "Ask the foreman to resume it."}`,
+    text: `The agent is paused. ${closed(c) ? "" : "Ask the foreman to resume it."}`.trim(),
   }),
   "seal-mismatch": () => ({ text: "Tampered after sealing", acts: ["Restore sealed version"] }),
   "start-requested": () => ({
@@ -463,7 +460,9 @@ describe("flag matrix: every reason in every status and type the rules raise it 
       const startRequest = { by: "human" as const, at: 0, restart: c.status !== "planned" };
       const requested: Flag = { kind: "waiting-foreman", reason: "start-requested", raisedAt: 1 };
       const v = viewOf(c);
-      const flags = c.name === "start-requested" ? v.flags : [...v.flags, requested];
+      const flags = v.flags.some((f) => f.kind === "waiting-foreman")
+        ? v.flags
+        : [...v.flags, requested];
       const links = (x: ItemView) => page(x).offered.filter((a) => a.startsWith("Open "));
       for (const mobile of [false, true]) {
         const got = page({ ...v, startRequest, flags }, mobile);
@@ -538,7 +537,7 @@ describe("flag matrix: every reason in every status and type the rules raise it 
       expect(got.notice).toBe(
         `Third rejection from ${acts}${held ? "You or the foreman can override it with a reason." : NO_HOLD}`,
       );
-      expect(got.waits).toEqual([line(other)]);
+      expect(got.waits).toEqual(closed(c) ? [line(other), CLOSING] : [line(other)]);
       expect(got.acts.filter((a) => a === "Override")).toEqual(held ? ["Override"] : []);
 
       if (!ACTIVE.includes(status)) return;
@@ -546,7 +545,8 @@ describe("flag matrix: every reason in every status and type the rules raise it 
         ...v,
         flags: [...v.flags, { kind: "paused", reason: "paused", raisedAt: 0 }],
       });
-      expect([...paused.waits].sort()).toEqual([line(acts), line(other)].sort());
+      const pausedWaits = [line(acts), line(other), ...(closed(c) ? [CLOSING] : [])];
+      expect([...paused.waits].sort()).toEqual(pausedWaits.sort());
       expect(paused.acts.filter((a) => a === "Override")).toEqual(held ? ["Override"] : []);
     },
   );
