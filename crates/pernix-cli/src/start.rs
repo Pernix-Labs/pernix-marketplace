@@ -334,6 +334,15 @@ pub fn run(
             return code;
         }
     };
+    if let Some(wt) = &created_worktree
+        && let Err(e) = crate::worker::record_created(&data, receipt.dispatch.as_str(), wt)
+    {
+        let _ = writeln!(
+            err,
+            "could not record worktree {} as created: {e}; remove it by hand once merged",
+            scrub(wt)
+        );
+    }
     // Orca's own string: scrubbed before it is printed or echoed in `--json`.
     let state: Box<str> = scrub(&receipt.state).into();
     // Recorded as started, never retried here (D3, R-3c).
@@ -397,10 +406,10 @@ pub fn run(
                     "started {}: {} {} worker {} dispatch {}",
                     s.id, plan.agent, plan.model, rec.terminal, rec.dispatch
                 );
-                if let Some(wt) = &rec.created_worktree {
+                if rec.created_worktree.is_some() {
                     let _ = writeln!(
                         out,
-                        "role {}, worktree created; once merged: pernix worker rm-worktree {} --created '{wt}'",
+                        "role {}, worktree created; once merged: pernix worker rm-worktree {}",
                         plan.role.as_deref().unwrap_or_default(),
                         rec.dispatch
                     );

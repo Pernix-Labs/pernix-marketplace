@@ -1291,6 +1291,9 @@ fn coordinator_starts_with_its_role() {
     let v: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["receipt"]["role"], "coordinator");
     assert_eq!(v["receipt"]["createdWorktree"], wt);
+    let dispatch = v["receipt"]["dispatch"].as_str().unwrap();
+    let record = d.data.join("created-worktrees").join(dispatch);
+    assert_eq!(std::fs::read_to_string(record).unwrap(), wt);
     let steps: Vec<String> = orca_log(&orca)
         .lines()
         .map(|l| l.split(' ').take(2).collect::<Vec<_>>().join(" "))

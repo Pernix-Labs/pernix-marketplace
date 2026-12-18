@@ -1199,8 +1199,8 @@ pub struct StartReceipt {
     /// Built-in role the agent started with (`coordinator`); absent: a start without a role.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<Box<str>>,
-    /// Orca id of the worktree this start created for a role start: `pernix worker rm-worktree
-    /// <dispatch> --created <id>` removes it (Orca reports it as `reused`).
+    /// Orca id of the worktree this start created for a role start (Orca reports it as
+    /// `reused`); also kept in `<data>/created-worktrees/<dispatch>` for `pernix worker`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_worktree: Option<Box<str>>,
 }

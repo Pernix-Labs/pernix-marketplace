@@ -839,7 +839,8 @@ fn rm_worktree_prints_archive_path() {
     assert!(Path::new(printed).is_file());
 }
 
-/// A role start's worktree, which Orca reports as reused: only `--created <its id>` removes it.
+/// A role start's worktree, which Orca reports as reused: plain rm-worktree removes it only
+/// when the start recorded that id as created.
 #[cfg(unix)]
 #[test]
 fn rm_worktree_created_by_a_role_start() {
@@ -850,20 +851,36 @@ fn rm_worktree_created_by_a_role_start() {
         "show-created.json",
         &show.replace("created_child", "reused"),
     );
-    let rm = |args: &[&str]| w.pernix(&[&["worker", "rm-worktree", D1][..], args].concat(), &[]);
-    let (code, out, _) = rm(&[]);
+    let rm = || w.pernix(&["worker", "rm-worktree", D1], &[]);
+    let (code, out, _) = rm();
     assert_eq!(code, 0, "{out}");
     assert!(
         out.contains("no worktree created by this dispatch"),
         "{out}"
     );
-    let (code, _, err) = rm(&["--created", "repo_0001::/elsewhere"]);
-    assert_ne!(code, 0);
-    assert!(err.contains("REFUSED: its worktree is"), "{err}");
-    assert!(wt.is_dir());
-    let (code, out, err) = rm(&["--created", &format!("repo_0001::{wtp}")]);
+    let record = w.data.join("created-worktrees");
+    std::fs::create_dir_all(&record).unwrap();
+    std::fs::write(record.join(D1), "repo_0001::/elsewhere").unwrap();
+    let (_, out, _) = rm();
+    assert!(
+        out.contains("no worktree created by this dispatch") && wt.is_dir(),
+        "{out}"
+    );
+    std::fs::write(record.join(D1), format!("repo_0001::{wtp}")).unwrap();
+    let (code, out, err) = rm();
     assert_eq!(code, 0, "{out}{err}");
-    assert!(!wt.exists() && !w.log().contains("--force"));
+    assert!(
+        !out.contains("no worktree created by this dispatch"),
+        "{out}"
+    );
+    let log = w.log();
+    assert!(
+        log.contains(&format!(
+            "worktree rm --worktree id:repo_0001::{wtp} --json"
+        )),
+        "{log}"
+    );
+    assert!(!wt.exists() && !log.contains("--force"), "{log}");
 }
 
 #[cfg(unix)]

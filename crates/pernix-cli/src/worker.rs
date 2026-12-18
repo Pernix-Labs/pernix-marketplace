@@ -110,16 +110,9 @@ pub fn run(cmd: &Cmd, global: &Global, env: &Env, out: &mut dyn Write, err: &mut
             ..
         } => c.dispose(dispatch.as_str(), *wait_settle),
         Cmd::Sweep { run, worktrees, .. } => c.sweep(run.as_deref(), *worktrees),
-        Cmd::RmWorktree {
-            dispatch, created, ..
-        } => {
+        Cmd::RmWorktree { dispatch, .. } => {
             c.refresh_live();
-            c.list(None)
-                .and_then(|()| match created {
-                    Some(id) => c.claim_created(dispatch.as_str(), id),
-                    None => Ok(()),
-                })
-                .and_then(|()| c.rm_worktree(dispatch.as_str()))
+            c.list(None).and_then(|()| c.rm_worktree(dispatch.as_str()))
         }
     };
     if let Err(code) = done {
@@ -206,10 +199,19 @@ impl Ctx<'_> {
         if let Some(w) = self.wts.get(d) {
             return Some(w.clone());
         }
-        let w = orca::worker_show(&self.exe, d).map(|s| Wt {
+        let mut w = orca::worker_show(&self.exe, d).map(|s| Wt {
             id: s.worktree,
             action: s.action,
         })?;
+        // A role start's worktree, which Orca reports as reused: created only when this start
+        // recorded that very id.
+        let recorded = self
+            .data
+            .as_ref()
+            .and_then(|p| fs::read_to_string(created_record(p, d)).ok());
+        if !w.created() && w.id.is_some() && recorded.as_deref() == w.id.as_deref() {
+            w.action = Some("created_by_start".into());
+        }
         self.wts.insert(d.into(), w.clone());
         Some(w)
     }
@@ -501,29 +503,6 @@ impl Ctx<'_> {
         if left == 0 {
             self.say("worktrees clean — none left by this run");
         }
-        Ok(())
-    }
-
-    /// `--created <id>`: the start made worktree `id` for `d`, which Orca reports as reused.
-    /// Refused unless `id` is the dispatch's own worktree.
-    fn claim_created(&mut self, d: &str, id: &str) -> Result<(), Code> {
-        let w = self.worktree(d);
-        if w.id.as_deref() != Some(id) {
-            let _ = writeln!(
-                self.err,
-                "{d}  REFUSED: its worktree is {}, not {} — nothing removed",
-                scrub(w.id.as_deref().unwrap_or("unknown")),
-                scrub(id)
-            );
-            return Err(Code::Usage);
-        }
-        self.wts.insert(
-            d.into(),
-            Wt {
-                action: Some("created_by_start".into()),
-                ..w
-            },
-        );
         Ok(())
     }
 
@@ -829,6 +808,18 @@ fn restore(index: Option<&Index>, err: String) -> String {
         Ok(()) => err,
         Err(e) => format!("{err}; index restore failed: {e}"),
     }
+}
+
+/// `<data>/created-worktrees/<d>`: the Orca id of the worktree a role start created for `d`.
+fn created_record(data: &Path, d: &str) -> PathBuf {
+    data.join("created-worktrees").join(d)
+}
+
+/// Records, owner-only, that the start of dispatch `d` created worktree `id`.
+pub fn record_created(data: &Path, d: &str, id: &str) -> std::io::Result<()> {
+    let p = created_record(data, d);
+    owner_dir(p.parent().unwrap_or(data))?;
+    owner_file(&p, id.as_bytes())
 }
 
 fn owner_dir(dir: &Path) -> std::io::Result<()> {
