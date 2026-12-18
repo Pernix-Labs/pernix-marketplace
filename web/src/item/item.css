@@ -281,3 +281,20 @@
   color: var(--ink-2);
   font: var(--type-mono-12);
 }
+.px-dnotes__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 32px;
+}
+.px-dnotes__head > h2 {
+  flex: 1;
+}
+.px-dnotes__body {
+  position: relative;
+}
+.px-dnotes__text:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 4px;
+}

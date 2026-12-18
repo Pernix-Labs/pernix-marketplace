@@ -106,6 +106,13 @@ export function useSelection(d: Doc, doc: RefObject<HTMLElement | null>, on: boo
   return [on ? range : null, setRange] as const;
 }
 
+export function selectedText(d: Doc, root: Element, range: Range): string | undefined {
+  const s = getSelection();
+  const dr = domRange(d, root, s);
+  if (!s || !dr || dr.start !== range.start || dr.end !== range.end) return undefined;
+  return s.toString().replace(/\s+/g, " ").trim() || undefined;
+}
+
 // Last line box of the selection: the DOM selection when it is the range, else the `range.end` unit (gutter path).
 function lineBox(root: HTMLElement, d: Doc, range: Range): DOMRect | undefined {
   const s = getSelection();
@@ -116,8 +123,9 @@ function lineBox(root: HTMLElement, d: Doc, range: Range): DOMRect | undefined {
   }
   const i = d.units.findIndex((u) => u.to >= range.end);
   const el =
-    [...root.querySelectorAll(`.px-annotate__block [data-row="${i}"]`)].at(-1) ??
-    root.querySelector(`[data-row="${i}"] + .px-annotate__block`);
+    [...root.querySelectorAll(`:not(button)[data-row="${i}"]`)].at(-1) ??
+    root.querySelector(`[data-row="${i}"] + .px-annotate__block`) ??
+    root.querySelector(`[data-block="${d.blocks.findIndex((b) => i < b.first + b.count)}"]`);
   const rs = el?.getClientRects();
   return rs?.length ? rs[rs.length - 1] : undefined;
 }

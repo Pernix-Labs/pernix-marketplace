@@ -41,16 +41,21 @@ export function sender() {
   };
 }
 
-export const cmdOf = (at: string, t: EditorProps["target"], body: string): CommandKind =>
+export const cmdOf = (at: string | null, t: EditorProps["target"], body: string): CommandKind =>
   "note" in t
     ? { kind: "edit-note", note: t.note.id, body }
-    : { kind: "add-note", target: at, lines: t.lines, body };
+    : {
+        kind: "add-note",
+        ...(at ? { target: at } : {}),
+        lines: t.lines,
+        body,
+        ...(t.quote ? { quote: t.quote } : {}),
+      };
 
 export type EditorProps = {
   item: string;
-  at: string;
-  /** Add: the selected range. Edit: the draft note. */
-  target: { lines: LineRange } | { note: NoteView };
+  at: string | null;
+  target: { lines: LineRange; quote?: string } | { note: NoteView };
   mobile: boolean;
   onSaved(view: ItemView | null): void;
   onCancel(): void;

@@ -17,7 +17,7 @@ export type DocView =
   | "changed-after-approval"
   | "changes-requested";
 
-const doc = (v: ItemView, d: DocKind): DocState | null => v.docs?.[KINDS.indexOf(d)] ?? null;
+export const doc = (v: ItemView, d: DocKind): DocState | null => v.docs?.[KINDS.indexOf(d)] ?? null;
 
 /** The doc approved before `d` (rules `before`): test cases and tasks both follow design. */
 export const before = (v: ItemView, d: DocKind): DocKind | null =>

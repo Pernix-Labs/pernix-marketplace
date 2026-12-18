@@ -30,6 +30,10 @@ export const annotate = part("AnnotateView", () => import("../annotate/AnnotateV
 export const stages = part("Stages", () => import("./stages"));
 export const changes = part("Changes", () => import("./changes"));
 export const assign = part("AssignTab", () => import("../assign/AssignTab"));
+export const descriptionNotes = part(
+  "DescriptionNotes",
+  () => import("../annotate/DescriptionNotes"),
+);
 
 /** DS1 gesture loader: the chunk loads on the gesture; a failure stays until Retry runs it again. */
 export function useGesture<M>(p: Part<M>) {

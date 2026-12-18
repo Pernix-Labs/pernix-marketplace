@@ -176,7 +176,7 @@ export function ItemPage({ params }: { params: Params }) {
               <HistoryList view={view} now={now} />
             ) : (
               <>
-                <Overview view={view} now={now} mobile />
+                <Overview view={view} now={now} mobile set={set} fresh={fresh} />
                 <Panel of={assign} props={props} failed="Can't load assignments" key="assign" />
                 {attachmentsPanel}
                 <Details view={view} system={system} mobile now={now} set={set} fresh={fresh} />
@@ -192,7 +192,7 @@ export function ItemPage({ params }: { params: Params }) {
                 <HistoryList view={view} now={now} />
               ) : (
                 <>
-                  <Overview view={view} now={now} mobile={false} />
+                  <Overview view={view} now={now} mobile={false} set={set} fresh={fresh} />
                   {attachmentsPanel}
                 </>
               ))}

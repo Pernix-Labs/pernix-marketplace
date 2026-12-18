@@ -1,16 +1,18 @@
 import { useEffect, useState } from "preact/hooks";
-import type { ItemView, NoteState, NoteView } from "../api";
+import type { ItemView, NoteView } from "../api";
 import { timeText } from "../docs/text";
 import { actorText } from "../text/history";
 import { noteStateText } from "../text/review";
 import { useNow } from "../time";
-import { Button } from "../ui/Button";
+import { copyWithTip } from "../ui/copy";
+import { IconButton } from "../ui/IconButton";
+import type { IconName } from "../ui/icons";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { toast } from "../ui/toasts";
 import { Who } from "../ui/Who";
 import * as deletes from "./deletes";
 import type { EditorProps } from "./NoteEditor";
-import { countsText, DELETE, EDIT } from "./text";
+import { CHANGED, COPY_NOTE, DELETE_NOTE, EDIT_NOTE, NOTE, SEND_NOTE } from "./text";
 
 export const cardId = (n: NoteView) => `px-note-${n.id}`;
 
@@ -54,58 +56,87 @@ export function useDeletes(item: string, set: (v: ItemView, e: []) => void, fres
   };
 }
 
-/** DS12 cards: Edit only on an own draft while writable; sent notes show "Sent". */
+export const quoteOf = (n: NoteView) => (n.quote ?? n.excerpt).replace(/\s+/g, " ").trim();
+
+export type CardActions = { onSend(): void; onEdit(): void; onDelete(): void };
+
+export function NoteCard(p: {
+  n: NoteView;
+  acts?: CardActions | null;
+  changed?: boolean;
+  busy?: boolean;
+  class?: string;
+}) {
+  const { n } = p;
+  const now = useNow();
+  const q = quoteOf(n);
+  const btn = (icon: IconName, label: string, on: (e: MouseEvent) => void, off = false) => (
+    <IconButton icon={icon} label={label} size="sm" disabled={off} onClick={on} />
+  );
+  return (
+    <article id={cardId(n)} class={`px-note${p.class ? ` ${p.class}` : ""}`}>
+      <header class="px-note__head">
+        <h3 class="px-note__title">
+          {NOTE} <span class="px-note__num">{n.number}</span>
+        </h3>
+        <span class="px-note__acts">
+          {btn("copy", COPY_NOTE, (e) =>
+            copyWithTip(e.currentTarget as HTMLElement, `> ${q}\n\n${n.body}`),
+          )}
+          {p.acts && (
+            <>
+              {btn("send", SEND_NOTE, p.acts.onSend, p.busy)}
+              <i aria-hidden="true" />
+              {btn("edit", EDIT_NOTE, p.acts.onEdit)}
+              <i aria-hidden="true" />
+              {btn("trash", DELETE_NOTE, p.acts.onDelete)}
+            </>
+          )}
+        </span>
+      </header>
+      {q && (
+        <blockquote class="px-note__quote" title={q}>
+          {q}
+        </blockquote>
+      )}
+      {p.changed && <p class="px-note__changed">{CHANGED}</p>}
+      <MarkdownHtml html={n.bodyHtml} class="px-note__body" />
+      <p class="px-note__meta">
+        <Who a={n.author} text={actorText} />
+        {` · ${timeText(n.at, now)} · ${noteStateText(n.state)}`}
+      </p>
+    </article>
+  );
+}
+
 export function Notes(p: {
   notes: NoteView[];
   ro: boolean;
-  mobile: boolean;
+  busy: boolean;
+  changed?: (n: NoteView) => boolean;
+  onSend(n: NoteView): void;
   onEdit(n: NoteView): void;
   onDelete(n: NoteView): void;
 }) {
-  const counts: Record<NoteState, number> = { draft: 0, sent: 0 };
-  for (const n of p.notes) counts[n.state]++;
-  const now = useNow();
   return (
-    <>
-      <header class="px-notes__head">
-        <h2 class="px-notes__title">Notes</h2>
-        <span class="px-notes__count">{countsText(counts)}</span>
-      </header>
+    <div class="px-notes__list">
       {p.notes.map((n) => (
-        <article key={n.id} id={cardId(n)} class="px-note">
-          <span class="px-note__num">{n.number}</span>
-          <div class="px-note__main">
-            <MarkdownHtml html={n.bodyHtml} class="px-note__body" />
-            <p class="px-note__meta">
-              <Who a={n.author} text={actorText} />
-              {` · ${timeText(n.at, now)}`}
-            </p>
-          </div>
-          {n.state === "sent" ? (
-            <span class="px-note__sent">{noteStateText(n.state)}</span>
-          ) : (
-            n.author === "human" &&
-            !p.ro && (
-              <span class="px-note__acts">
-                <Button
-                  variant="secondary"
-                  size={p.mobile ? "touch" : "sm"}
-                  onClick={() => p.onEdit(n)}
-                >
-                  {EDIT}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size={p.mobile ? "touch" : "sm"}
-                  onClick={() => p.onDelete(n)}
-                >
-                  {DELETE}
-                </Button>
-              </span>
-            )
-          )}
-        </article>
+        <NoteCard
+          key={n.id}
+          n={n}
+          busy={p.busy}
+          changed={p.changed?.(n)}
+          acts={
+            n.author === "human" && !p.ro && n.state === "draft"
+              ? {
+                  onSend: () => p.onSend(n),
+                  onEdit: () => p.onEdit(n),
+                  onDelete: () => p.onDelete(n),
+                }
+              : null
+          }
+        />
       ))}
-    </>
+    </div>
   );
 }

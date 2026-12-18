@@ -203,9 +203,15 @@ describe("MarkdownHtml", () => {
   test("item description renders through it", () => {
     const html = "<p>Body <code>x</code></p>";
     const s = renderToString(
-      <Overview view={{ ...item("PX-1"), descriptionHtml: html }} now={0} mobile />,
+      <Overview
+        view={{ ...item("PX-1"), descriptionHtml: html }}
+        now={0}
+        mobile
+        set={() => {}}
+        fresh={async () => null}
+      />,
     );
-    expect(s).toContain(`<div class="px-panel px-md">${html}</div>`);
+    expect(s).toContain(`<div class="px-md">${html}</div>`);
     expect(count(s, html)).toBe(1);
   });
 });

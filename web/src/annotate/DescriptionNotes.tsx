@@ -1,0 +1,371 @@
+import "./annotate.css";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { NoteView } from "../api";
+import { descriptionRendered } from "../client/attachments";
+import { type PartProps, part, useGesture } from "../item/panels";
+import { BottomSheet } from "../ui/BottomSheet";
+import { Button } from "../ui/Button";
+import { MarkdownHtml } from "../ui/MarkdownHtml";
+import { useMobile } from "../ui/media";
+import { Skeleton } from "../ui/Skeleton";
+import { Toast, ToastHost } from "../ui/Toast";
+import { type Doc, parseDoc } from "./blocks";
+import type { EditorProps } from "./NoteEditor";
+import { asks, NoteCard, useDeletes } from "./NotesPanel";
+import { findQuote } from "./quote";
+import { drafts, RequestControls, RequestStatus, useRequest } from "./RequestBar";
+import { extend, type Range as Lines, snap } from "./range";
+import { AddPlus, domRange, selectedText, useSelection } from "./Selection";
+import { SentNotes } from "./SentNotes";
+import {
+  DESCRIPTION,
+  LINES_HINT,
+  linesText,
+  NOTE_DELETED,
+  NOTE_SAVED,
+  ON_CHANGED,
+  openNote,
+  UNDO,
+} from "./text";
+
+const editor = part("NoteEditor", () => import("./NoteEditor"));
+type Target = EditorProps["target"];
+const NONE: Doc = { blocks: [], units: [] };
+const HL = "px-note";
+const HL_ON = "px-note-on";
+
+type Spot = { n: NoteView; r: Range | null; top: number | null };
+
+/** Notes on the item description (it_e40e0d153c): markers at the right edge, a card over the text. */
+export function DescriptionNotes({
+  view,
+  set,
+  fresh,
+  pending,
+  focus,
+}: PartProps & { pending?: string; focus?: boolean }) {
+  const mobile = useMobile();
+  const ro = view.status === "done" || view.status === "abandoned" || !view.writable;
+  const [html, setHtml] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    descriptionRendered(view.id).then((r) => live && r.ok && setHtml(r.value.html));
+    return () => {
+      live = false;
+    };
+  }, [view.id, view.description]);
+  const doc = useMemo(() => (html ? parseDoc(html) : NONE), [html]);
+  const body = useMemo(
+    () =>
+      doc.blocks
+        .map((b, i) => `<div data-l="${b.from}-${b.to}" data-block="${i}">${b.html}</div>`)
+        .join(""),
+    [doc],
+  );
+  const text = useRef<HTMLDivElement>(null);
+  const [range, setRange] = useSelection(doc, text, !ro && !!html);
+  const del = useDeletes(view.id, set, fresh);
+  const all = view.notes.filter(
+    (n) => !n.target && n.file === "description" && !del.gone.includes(n.id),
+  );
+  const [shown, setShown] = useState(true);
+  const list = shown ? all.filter((n) => n.state === "draft") : [];
+  const req = useRequest(view, null, set, fresh);
+  const [spots, setSpots] = useState<Spot[]>([]);
+  const [open, setOpen] = useState<{ id: string; pin: boolean } | null>(null);
+  const [ed, setEd] = useState<{ t: Target; top: number } | null>(null);
+  const dirty = useRef(false);
+  const [mod, load] = useGesture(editor);
+  const [said, setSaid] = useState("");
+  const hint = useId();
+
+  // Words selected before this part loaded: select them again in the line-marked text.
+  useLayoutEffect(() => {
+    const root = text.current;
+    if (!html || !root) return;
+    if (focus) root.focus();
+    const r = pending ? findQuote(root, pending) : null;
+    if (!r) return;
+    getSelection()?.removeAllRanges();
+    getSelection()?.addRange(r);
+    setRange(domRange(doc, root, getSelection()));
+  }, [html]);
+
+  const near = (n: NoteView) => (node: Node) => {
+    const row = node.parentElement?.closest("[data-row]")?.getAttribute("data-row");
+    const u = row == null ? null : doc.units[Number(row)];
+    return !!u && u.from <= n.lines.end && u.to >= n.lines.start;
+  };
+  const place = () => {
+    const root = text.current;
+    if (!root || !html) return;
+    const top0 = root.getBoundingClientRect().top;
+    const next = list.map((n) => {
+      const r = findQuote(root, n.quote ?? n.excerpt, near(n));
+      const box = r?.getClientRects()[0];
+      return { n, r, top: box ? box.top - top0 + box.height / 2 : null };
+    });
+    setSpots((s) =>
+      s.length === next.length && s.every((x, i) => x.n === next[i].n && x.top === next[i].top)
+        ? s
+        : next,
+    );
+    if (typeof Highlight === "undefined") return;
+    const on = next.find((x) => x.n.id === open?.id)?.r;
+    CSS.highlights.set(HL, new Highlight(...next.flatMap((x) => (x.r ? [x.r] : []))));
+    CSS.highlights.set(HL_ON, new Highlight(...(on ? [on] : [])));
+  };
+  useLayoutEffect(place, [body, view, shown, open, del.gone]);
+  useEffect(() => {
+    const root = text.current;
+    if (!root) return;
+    const ro = new ResizeObserver(place);
+    ro.observe(root);
+    return () => {
+      ro.disconnect();
+      if (typeof Highlight !== "undefined") for (const h of [HL, HL_ON]) CSS.highlights.delete(h);
+    };
+  }, [html]);
+  useLayoutEffect(() => {
+    for (const e of text.current?.querySelectorAll("[data-row]") ?? []) {
+      const u = doc.units[Number(e.getAttribute("data-row"))];
+      e.toggleAttribute("data-on", !!range && !!u && u.from >= range.start && u.to <= range.end);
+    }
+  }, [range, body]);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(null);
+    const away = (e: PointerEvent) =>
+      !(e.target as Element).closest?.(".px-dnote, .px-dnote__mark, .px-sheet") && setOpen(null);
+    addEventListener("keydown", esc);
+    addEventListener("pointerdown", away);
+    return () => {
+      removeEventListener("keydown", esc);
+      removeEventListener("pointerdown", away);
+    };
+  }, [open]);
+
+  const go = (t: Target, top: number) => {
+    const run = () => {
+      setEd({ t, top });
+      setOpen(null);
+      setSaid("");
+      if (mod === null || mod === "failed") void load();
+    };
+    if (!asks(ed?.t ?? null, t, dirty.current)) run();
+  };
+  const lineTop = (r: Lines) => {
+    const root = text.current;
+    const u = doc.units.findIndex((x) => x.to >= r.end);
+    const el = root?.querySelector(`[data-row="${u}"]`) ?? null;
+    const b = el?.getBoundingClientRect();
+    return b && root ? b.bottom - root.getBoundingClientRect().top + 4 : 0;
+  };
+  const add = () => {
+    const root = text.current;
+    if (!range || !root) return;
+    go(
+      { lines: { start: range.start, end: range.end }, quote: selectedText(doc, root, range) },
+      lineTop(range),
+    );
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.target !== text.current || !doc.units.length) return;
+    const down = e.key === "ArrowDown";
+    if (e.key === "Enter" && range) {
+      e.preventDefault();
+      return add();
+    }
+    if (!down && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const { units } = doc;
+    let r: Lines;
+    if (e.shiftKey) r = extend(range ?? snap(units, 0, 0), units, down ? 1 : -1);
+    else {
+      const i = range
+        ? down
+          ? units.findIndex((u) => u.from > range.end)
+          : units.filter((u) => u.to < range.start).length - 1
+        : 0;
+      r = i < 0 ? (range as Lines) : snap(units, i, i);
+    }
+    getSelection()?.removeAllRanges();
+    setRange(r);
+    setSaid(linesText(r.start, r.end));
+  };
+  const onMove = (e: PointerEvent) => {
+    if (open?.pin || mobile || ed) return;
+    if ((e.target as Element).closest?.(".px-dnote")) return;
+    const hit = spots.find((s) =>
+      [...(s.r?.getClientRects() ?? [])].some(
+        (b) =>
+          e.clientX >= b.left &&
+          e.clientX <= b.right &&
+          e.clientY >= b.top &&
+          e.clientY <= b.bottom,
+      ),
+    );
+    if (hit?.n.id !== open?.id) setOpen(hit ? { id: hit.n.id, pin: false } : null);
+  };
+  const saved = (v: typeof view | null) => {
+    if (v) set(v);
+    else void fresh();
+    setEd(null);
+    setRange(null);
+    setSaid(NOTE_SAVED);
+  };
+  const acts = (n: NoteView) =>
+    ro || n.author !== "human"
+      ? null
+      : {
+          onSend: () => req.send(n.id),
+          onEdit: () => {
+            const s = spots.find((x) => x.n.id === n.id);
+            go({ note: n }, (s?.top ?? 0) + 12);
+          },
+          onDelete: () => {
+            setOpen(null);
+            del.hide(n.id);
+          },
+        };
+  const shut = (id: string) => () =>
+    setOpen(open?.id === id && open.pin ? null : { id, pin: true });
+  const mark = (s: Spot) => (
+    <button
+      key={s.n.id}
+      type="button"
+      class="px-dnote__mark"
+      style={s.top == null ? undefined : { top: `${s.top}px` }}
+      aria-label={openNote(s.n.number)}
+      aria-expanded={open?.id === s.n.id}
+      onClick={shut(s.n.id)}
+    >
+      {s.n.number}
+    </button>
+  );
+  const changed = spots.filter((s) => s.top == null);
+  const cur = spots.find((s) => s.n.id === open?.id);
+  const card = cur && (
+    <NoteCard
+      n={cur.n}
+      changed={cur.top == null}
+      acts={acts(cur.n)}
+      busy={req.busy}
+      class={mobile ? "px-dnote--sheet" : "px-dnote"}
+    />
+  );
+  const editorBox =
+    ed &&
+    (mod && mod !== "failed" ? (
+      <mod.NoteEditor
+        key={"note" in ed.t ? ed.t.note.id : "add"}
+        item={view.id}
+        at={null}
+        target={ed.t}
+        mobile={mobile}
+        onSaved={saved}
+        onCancel={() => setEd(null)}
+        onDirty={(d) => {
+          dirty.current = d;
+        }}
+      />
+    ) : (
+      <Skeleton />
+    ));
+  const count = drafts(all, []);
+  return (
+    <section class="px-panel px-dnotes" onPointerMove={onMove}>
+      <header class="px-dnotes__head">
+        <h2 class="px-panel__title">{DESCRIPTION}</h2>
+        {changed.length > 0 && (
+          <span class="px-dnotes__changed">
+            {ON_CHANGED} {changed.map(mark)}
+          </span>
+        )}
+        {!ro && (
+          <RequestControls
+            req={req}
+            drafts={count}
+            shown={shown}
+            onShown={setShown}
+            mobile={mobile}
+          />
+        )}
+      </header>
+      <RequestStatus req={req} id={view.id} file={null} mobile={mobile} />
+      <div class="px-dnotes__body">
+        {/* biome-ignore lint/a11y/useSemanticElements: a focusable text region whose arrow keys choose lines, not a form group */}
+        <div
+          ref={text}
+          class="px-dnotes__text"
+          role="group"
+          tabIndex={ro || !html ? undefined : 0}
+          aria-label={ro || !html ? undefined : DESCRIPTION}
+          aria-describedby={ro || !html ? undefined : hint}
+          onKeyDown={onKey}
+        >
+          <MarkdownHtml html={html ? body : view.descriptionHtml} />
+        </div>
+        {spots.filter((s) => s.top != null).map(mark)}
+        {!ro && !ed && (
+          <AddPlus
+            range={range}
+            doc={doc}
+            docRef={text}
+            mobile={mobile}
+            onAdd={add}
+            prefetch={editor.prefetch}
+          />
+        )}
+        {!mobile && card && !ed && (
+          <div class="px-dnote__at" style={{ top: `${(cur.top ?? -12) + 12}px` }}>
+            {card}
+          </div>
+        )}
+        {!mobile && editorBox && (
+          <div class="px-dnote px-dnote__at" style={{ top: `${ed?.top ?? 0}px` }}>
+            {editorBox}
+          </div>
+        )}
+      </div>
+      {mobile && card && !ed && (
+        <BottomSheet title={DESCRIPTION} onClose={() => setOpen(null)}>
+          {card}
+        </BottomSheet>
+      )}
+      {mobile && editorBox && (
+        <BottomSheet title={DESCRIPTION} onClose={() => setEd(null)}>
+          {editorBox}
+        </BottomSheet>
+      )}
+      <SentNotes notes={all} />
+      <p id={hint} class="px-sr-only">
+        {LINES_HINT}
+      </p>
+      <div class="px-sr-only" role="status" aria-live="polite">
+        {said}
+      </div>
+      {del.gone.length > 0 && (
+        <ToastHost>
+          {del.gone.map((id) => (
+            <Toast
+              key={id}
+              tone="info"
+              action={
+                <Button
+                  variant="secondary"
+                  size={mobile ? "touch" : "sm"}
+                  onClick={() => del.undo(id)}
+                >
+                  {UNDO}
+                </Button>
+              }
+            >
+              {NOTE_DELETED}
+            </Toast>
+          ))}
+        </ToastHost>
+      )}
+    </section>
+  );
+}

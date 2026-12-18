@@ -10,3 +10,5 @@ export const attachmentUrl = (id: string, a: string) =>
 export const rendered = (id: string, a: string) =>
   call<Rendered>("GET", `${attachmentUrl(id, a)}/rendered`);
 export const notes = (id: string, a: string) => call<Notes>("GET", `${attachmentUrl(id, a)}/notes`);
+export const descriptionRendered = (id: string) =>
+  call<Rendered>("GET", `${itemPath(id)}/description/rendered`);

@@ -11,9 +11,10 @@ import { Button } from "../ui/Button";
 import { CodeBlock } from "../ui/CodeBlock";
 import { Copyable } from "../ui/Copyable";
 import { copyWithTip } from "../ui/copy";
+import { Icon } from "../ui/Icon";
 import { Segs } from "../ui/TermLink";
 import { flush } from "./deletes";
-import { COPY, cliLine, notesText, REQUEST_CHANGES, RETRY, SEND_FAILED, SENDING } from "./text";
+import { COPY, cliLine, RETRY, requestText, SEND_FAILED, SENDING, showNotes } from "./text";
 
 /** DS13: hidden notes (inside their Undo window) are never counted or sent. */
 export const drafts = (notes: NoteView[], hidden: readonly string[]) =>
@@ -25,28 +26,25 @@ type State =
   | { s: "refused"; text: Seg[] }
   | { s: "failed"; send: Send };
 
-/** DS14: "<n> notes" + Request changes; flushes pending deletes first, one key per activation. */
-export function RequestBar(p: {
-  view: ItemView;
-  at: string;
-  file: string;
-  drafts: number;
-  mobile: boolean;
-  set(v: ItemView, e?: Applied["events"]): void;
-  fresh(): Promise<ItemView | null>;
-}) {
-  const { writable } = useLive();
+export type Request = ReturnType<typeof useRequest>;
+
+/** DS14: drafts on `at` (null: the description) or one `note`; deletes flush first, one key per activation. */
+export function useRequest(
+  view: ItemView,
+  at: string | null,
+  set: (v: ItemView, e?: Applied["events"]) => void,
+  fresh: () => Promise<ItemView | null>,
+) {
   const [st, setSt] = useState<State>({ s: "idle" });
-  const size = p.mobile ? "touch" : "sm";
-  const id = p.view.id;
+  const id = view.id;
   const go = async (send: Send) => {
     setSt({ s: "busy" });
     await flush(id);
     const r = await send();
     if (r.ok) {
       const { itemView, events } = r.value;
-      if (itemView) p.set(itemView, events);
-      else void p.fresh();
+      if (itemView) set(itemView, events);
+      else void fresh();
       return setSt({ s: "sent" });
     }
     const f = r.fail;
@@ -56,65 +54,107 @@ export function RequestBar(p: {
       setSt({ s: "refused", text });
     } else setSt({ s: "failed", send });
   };
-  const request = () =>
-    go(action((key: string) => command(id, { kind: "request-changes", target: p.at }, key)));
-  const busy = st.s === "busy";
+  return {
+    st,
+    busy: st.s === "busy",
+    send: (note?: string) =>
+      go(
+        action((key: string) =>
+          command(
+            id,
+            { kind: "request-changes", ...(at ? { target: at } : {}), ...(note ? { note } : {}) },
+            key,
+          ),
+        ),
+      ),
+    retry: () => st.s === "failed" && go(st.send),
+  };
+}
+
+export function RequestControls(p: {
+  req: Request;
+  drafts: number;
+  shown: boolean;
+  onShown(on: boolean): void;
+  mobile: boolean;
+  dock?: boolean;
+}) {
+  const { writable } = useLive();
+  const { st, busy } = p.req;
+  const size = p.mobile ? "touch" : "sm";
   const off = writable ? undefined : "px-reqbar-offline";
-  const line = cliLine(id, p.file);
+  if (!(p.drafts > 0 || busy || st.s === "failed")) return null;
   return (
-    <>
-      {st.s === "sent" && (
-        <div class="px-reqsent" role="status">
-          <p class="px-reqsent__text">
-            Changes requested. Agents watching <Copyable text={id}>{id}</Copyable> were notified.
-          </p>
-          <CodeBlock>{line}</CodeBlock>
-          <Button size={size} onClick={(e) => copyWithTip(e.currentTarget, line)}>
-            {COPY}
+    <div class={`px-reqbar${p.dock ? " px-reqbar--dock" : ""}`} aria-busy={busy}>
+      <button
+        type="button"
+        class={`px-btn px-btn--secondary px-btn--${size} px-notetoggle`}
+        aria-pressed={p.shown}
+        aria-label={showNotes(p.drafts)}
+        title={showNotes(p.drafts)}
+        onClick={() => p.onShown(!p.shown)}
+      >
+        <Icon name="thread" />
+        {p.drafts}
+      </button>
+      {st.s === "failed" ? (
+        <p class="px-reqbar__err" role="alert">
+          {SEND_FAILED}{" "}
+          <Button size={size} disabled={!writable} aria-describedby={off} onClick={p.req.retry}>
+            {RETRY}
           </Button>
-        </div>
+        </p>
+      ) : (
+        <Button
+          variant="primary"
+          size={size}
+          disabled={busy || !writable}
+          aria-describedby={off}
+          onClick={() => p.req.send()}
+        >
+          {busy ? SENDING : requestText(p.drafts)}
+        </Button>
       )}
-      {st.s === "refused" && (
-        <Banner
-          tone="error"
-          title={<Segs segs={st.text} />}
-          role="alert"
-          size={p.mobile ? "mobile" : "desktop"}
-        />
+      {off && (
+        <span id={off} class="px-reqbar__hint">
+          {RECONNECT}
+        </span>
       )}
-      {(p.drafts > 0 || busy || st.s === "failed") && (
-        <div class={`px-reqbar${p.mobile ? " px-reqbar--dock" : ""}`} aria-busy={busy}>
-          <span class="px-reqbar__count">{notesText(p.drafts)}</span>
-          {st.s === "failed" ? (
-            <p class="px-reqbar__err" role="alert">
-              {SEND_FAILED}{" "}
-              <Button
-                size={size}
-                disabled={!writable}
-                aria-describedby={off}
-                onClick={() => go(st.send)}
-              >
-                {RETRY}
-              </Button>
-            </p>
-          ) : (
-            <Button
-              variant="primary"
-              size={size}
-              disabled={busy || !writable}
-              aria-describedby={off}
-              onClick={request}
-            >
-              {busy ? SENDING : REQUEST_CHANGES}
-            </Button>
-          )}
-          {off && (
-            <span id={off} class="px-reqbar__hint">
-              {RECONNECT}
-            </span>
-          )}
-        </div>
-      )}
-    </>
+    </div>
   );
+}
+
+export function RequestStatus(p: {
+  req: Request;
+  id: string;
+  file: string | null;
+  mobile: boolean;
+}) {
+  const { st } = p.req;
+  const line = cliLine(p.id, p.file);
+  if (st.s === "sent")
+    return (
+      <div class="px-reqsent" role="status">
+        <p class="px-reqsent__text">
+          Changes requested. Agents watching <Copyable text={p.id}>{p.id}</Copyable> were notified.
+        </p>
+        <CodeBlock>{line}</CodeBlock>
+        <Button
+          size={p.mobile ? "touch" : "sm"}
+          onClick={(e) => copyWithTip(e.currentTarget, line)}
+        >
+          {COPY}
+        </Button>
+      </div>
+    );
+  if (st.s === "refused")
+    return (
+      <Banner
+        tone="error"
+        title={<Segs segs={st.text} />}
+        role="alert"
+        size={p.mobile ? "mobile" : "desktop"}
+      />
+    );
+  return null;
 }

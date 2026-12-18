@@ -43,6 +43,13 @@ export const ICONS = {
     filled: false,
   },
   "arrow-right": { d: "M3 8 L13 8 M9 4 L13 8 L9 12", filled: false },
+  thread: { d: "M2.5 3.5 L13.5 3.5 L13.5 10.5 L7 10.5 L4 13 L4 10.5 L2.5 10.5 Z", filled: false },
+  edit: { d: "M10.5 2.5 L13.5 5.5 L6 13 L3 13 L3 10 Z M9 4 L12 7", filled: false },
+  trash: {
+    d: "M3 4.5 L13 4.5 M6.5 4.5 L6.5 2.5 L9.5 2.5 L9.5 4.5 M4.5 4.5 L5 13.5 L11 13.5 L11.5 4.5",
+    filled: false,
+  },
+  send: { d: "M14 2 L7 9 M14 2 L9.5 14 L7 9 L2 6.5 Z", filled: false },
 } as const;
 
 export type IconName = keyof typeof ICONS;

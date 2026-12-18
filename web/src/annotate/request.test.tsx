@@ -61,7 +61,25 @@ vi.mock("../ui/copy", () => ({
   },
 }));
 
-const { RequestBar, drafts } = await import("./RequestBar");
+const { RequestControls, RequestStatus, useRequest, drafts } = await import("./RequestBar");
+
+function RequestBar(p: {
+  view: ItemView;
+  at: string;
+  file: string;
+  drafts: number;
+  mobile: boolean;
+  set: (v: ItemView, e?: unknown) => void;
+  fresh: () => Promise<ItemView | null>;
+}) {
+  const req = useRequest(p.view, p.at, p.set, p.fresh);
+  return (
+    <>
+      {RequestStatus({ req, id: p.view.id, file: p.file, mobile: p.mobile })}
+      {RequestControls({ req, drafts: p.drafts, shown: true, onShown: () => {}, mobile: p.mobile })}
+    </>
+  );
+}
 
 const ID = "it_0123456789";
 const AT = "at_design";
@@ -97,7 +115,7 @@ const render = (n = 2) => {
   }
 };
 const btn = (label: string) => {
-  const b = find(render(), (x) => x.props?.children === label);
+  const b = find(render(), (x) => String(x.props?.children).startsWith(label));
   if (!b) throw new Error(`no ${label}`);
   return b.props as { onClick(): Promise<void>; disabled?: boolean } & P;
 };
@@ -122,8 +140,8 @@ describe("Request changes", () => {
   test("hidden notes are not counted", () => {
     const n = (id: string, state: NoteView["state"]) => ({ id, state }) as NoteView;
     expect(drafts([n("a", "draft"), n("b", "draft"), n("c", "sent")], ["a"])).toBe(1);
-    expect(text(render(1))).toContain("1 note");
-    expect(text(render(3))).toContain("3 notes");
+    expect(text(render(1))).toContain("Request changes (1)");
+    expect(text(render(3))).toContain("Request changes (3)");
     expect(renderToString(render(0))).toBe("");
   });
 

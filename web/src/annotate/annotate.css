@@ -231,3 +231,122 @@
 .px-reqsent__text {
   margin: 0;
 }
+.px-notes__list,
+.px-sentnotes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.px-sentnotes > summary {
+  color: var(--ink-2);
+  font: var(--type-label-13-strong);
+  cursor: pointer;
+}
+.px-note {
+  flex-direction: column;
+  gap: var(--space-2);
+  background: var(--surface);
+}
+.px-note__head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+.px-note__title {
+  margin: 0;
+  font: var(--type-heading-14);
+}
+.px-note__acts {
+  align-items: center;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.px-note__acts > i {
+  width: 1px;
+  height: 14px;
+  background: var(--border);
+}
+.px-note__quote {
+  margin: 0;
+  padding-left: var(--space-3);
+  overflow: hidden;
+  border-left: 3px solid var(--highlight-active);
+  color: var(--ink-2);
+  font: var(--type-body-14);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.px-note__changed {
+  margin: 0;
+  color: var(--caution-600);
+  font: var(--type-caption-12);
+}
+.px-note__body {
+  overflow-wrap: anywhere;
+}
+.px-notetoggle {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+.px-notetoggle[aria-pressed="false"] {
+  color: var(--ink-3);
+}
+.px-reqbar__warn {
+  margin: 0;
+  color: var(--caution-600);
+  font: var(--type-caption-12);
+}
+.px-dnote__mark {
+  position: absolute;
+  right: -12px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--accent-solid);
+  color: var(--on-solid);
+  font: var(--type-micro-11);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+.px-dnotes__changed {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
+.px-dnotes__changed .px-dnote__mark {
+  position: static;
+  transform: none;
+}
+.px-dnote__at {
+  position: absolute;
+  right: -12px;
+  z-index: 5;
+  width: min(320px, 100%);
+}
+.px-dnote__at > .px-note,
+.px-dnote__at.px-dnote {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--elevation-2);
+}
+.px-dnotes__body .px-addplus {
+  right: -12px;
+}
+.px-dnotes [data-on] {
+  background: color-mix(in srgb, var(--accent-solid) 12%, transparent);
+}
+::highlight(px-note) {
+  background-color: color-mix(in srgb, var(--accent-solid) 10%, transparent);
+}
+::highlight(px-note-on) {
+  background-color: color-mix(in srgb, var(--accent-solid) 24%, transparent);
+}
