@@ -2,8 +2,8 @@
 //! design C2). Who may do each lives only here.
 
 use pernix_model::{
-    Action, Actor, Item, ItemType, Op, Role, RoleSet, RuleError, StartRequest, Status,
-    text::check_reason,
+    Action, Actor, Item, ItemType, ModelName, OnceAgent, Op, Role, RoleAgent, RoleSet, RuleError,
+    StartRequest, Status, text::check_reason,
 };
 
 use crate::board::{Board, Ctx, Stamp};
@@ -28,16 +28,20 @@ pub fn check_ready<B: Board>(
     ctx: &Ctx<'_, B>,
     capacity_override: Option<&str>,
     restart_cause: Option<&str>,
+    once: Option<&OnceAgent>,
 ) -> Result<Status, RuleError> {
     if item.status.is_terminal() {
         return Err(RuleError::ItemTerminal);
     }
     let by = By::new(item, actor);
     if let Some(cause) = restart_cause {
-        return restart::check(item, cause, None, &by, ctx.board.matrix()).map(|_| item.status);
+        restart::check(item, cause, None, &by, ctx.board)?;
+        crate::role_agent::check_once(item, once, &by, ctx.board.matrix())?;
+        return Ok(item.status);
     }
-    transition::start_checks(item, AssigneeKind::Agent, None, capacity_override, &by, ctx)
-        .map(|p| p.to)
+    let p = transition::start_checks(item, AssigneeKind::Agent, None, capacity_override, &by, ctx)?;
+    crate::role_agent::check_once(item, once, &by, ctx.board.matrix())?;
+    Ok(p.to)
 }
 
 fn allowed(set: RoleSet, by: &By<'_>) -> Result<(), RuleError> {
@@ -64,7 +68,7 @@ pub fn check_request<B: Board>(
         if item.start_request.is_some() {
             return Err(RuleError::AssignmentOpen);
         }
-        return restart::check_target(item, ctx.board.matrix()).map(|_| true);
+        return restart::check_target(item, ctx.board).map(|_| true);
     }
     let to = match item.ty {
         ItemType::Spec => Status::Specifying,
@@ -90,13 +94,13 @@ pub fn check_request<B: Board>(
         .map_err(RuleError::Preconditions)
 }
 
-pub fn commit_request(item: &mut Item, restart: bool, st: &Stamp) {
-    // `check_request` passed AgentSet and ModelSet, so both are set.
-    if let (Some(agent), Some(model)) = (item.agent, item.model) {
+/// `entry`: the Coordinator's chosen entry; no model = the agent's own (`default`).
+pub fn commit_request(item: &mut Item, restart: bool, entry: RoleAgent, st: &Stamp) {
+    if let Some(model) = entry.model.or_else(|| ModelName::new("default")) {
         st.push(
             item,
             Op::StartRequested {
-                agent,
+                agent: entry.agent,
                 model,
                 restart,
             },

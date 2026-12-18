@@ -91,6 +91,7 @@ const errors = variants<RuleError>()(
   { "doc-gate-invalid": { doc: "design", gate: "missing" } },
   "quote-required",
   "quote-not-allowed",
+  "human-word-required",
   "line-count-required",
   "head-required",
   "unknown-case",
@@ -405,6 +406,7 @@ const actions = variants<Action>()(
   "accept-spike",
   "set-listen-addrs",
   "set-cards-per-column",
+  "set-role-agent",
 );
 true satisfies Covers<Action, typeof actions>;
 const textFields = variants<TextField>()(

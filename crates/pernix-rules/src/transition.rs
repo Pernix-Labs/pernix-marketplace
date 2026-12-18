@@ -17,7 +17,7 @@ use crate::table::{
     AssigneeKind, MoveInput, actor_allowed, evaluate, find_row, open_assignment, pass, report,
     row_by_id,
 };
-use crate::{deps, fields, matrix};
+use crate::{deps, fields, matrix, role_agent};
 
 /// T1/T2: a new item in Draft or Planned.
 pub fn create<B: Board>(
@@ -106,7 +106,12 @@ pub fn create<B: Board>(
                 Pre::DescriptionSet => {
                     pass(!cmd.description.trim().is_empty(), F::DescriptionMissing)
                 }
-                Pre::AgentSet => pass(cmd.agent.is_some(), F::AgentMissing),
+                Pre::AgentSet => pass(
+                    cmd.agent.is_some()
+                        || role_agent::default_pre(&cmd.project, cmd.model, cmd.effort, ctx.board)
+                            .is_ok(),
+                    F::AgentMissing,
+                ),
                 Pre::ModelSet => pass(
                     cmd.model.is_some()
                         || !cmd
@@ -418,6 +423,7 @@ pub(crate) fn start_checks<B: Board>(
     }
     if let Some(s) = receipt {
         check_worktree_path(&s.worktree)?;
+        crate::role_agent::check_once(item, s.once.as_deref(), by, ctx.board.matrix())?;
         // Store keys assignment snapshots by dispatch id (P3 store D7).
         if item.assignments.iter().any(|r| r.dispatch == s.dispatch) {
             return Err(RuleError::DuplicateDispatch {
@@ -467,6 +473,7 @@ pub fn commit_start(item: &mut Item, plan: StartPlan, a: StartArgs, st: &Stamp) 
                 worktree_fate: None,
             });
             st.push(item, Op::AssignmentStarted { index });
+            crate::role_agent::push_once(item, s.once, st);
             Assignee::Agent(actor)
         }
     };

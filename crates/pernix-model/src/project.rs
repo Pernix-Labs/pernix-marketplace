@@ -46,6 +46,12 @@ pub enum ProjectOp {
     Remove {
         context: ProjectEventId,
     },
+    /// Project-level agent of a role; `entry` None unsets it (it_59e90fcbf6).
+    RoleAgent {
+        role: crate::role_agent::AgentRole,
+        entry: Option<crate::role_agent::RoleAgent>,
+        quote: Option<Box<str>>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

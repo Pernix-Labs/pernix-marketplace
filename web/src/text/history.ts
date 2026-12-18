@@ -254,6 +254,12 @@ export function opText(op: Op, item: ItemView): string {
     const n = op["spike-accepted"].noFollowUp;
     return `Spike report accepted${n ? `, no follow-up: ${n}` : ""}`;
   }
+  if ("role-agent" in op) {
+    const { role, to, quote, once } = op["role-agent"];
+    const who = to ? [to.agent, to.model, to.effort].filter(Boolean).join(" · ") : "unset";
+    const q = quote ? `: “${quote}”` : "";
+    return `${once ? "This start's" : "Item"} ${role} agent: ${who}${q}`;
+  }
   return assertNever(op, "Changed");
 }
 

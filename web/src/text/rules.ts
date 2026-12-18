@@ -161,6 +161,8 @@ export function actionText(a: Action): string {
       return "change network access";
     case "set-cards-per-column":
       return "change cards per column";
+    case "set-role-agent":
+      return "set the agent of a role";
     default:
       return assertNever(a, "do that");
   }
@@ -357,6 +359,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return "Needs your quote.";
       case "quote-not-allowed":
         return "A quote is not allowed here.";
+      case "human-word-required":
+        return "You set this agent: an agent changes it only with your words quoted.";
       case "line-count-required":
         return "Needs the file's line count.";
       case "head-required":

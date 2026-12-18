@@ -3,13 +3,14 @@ import type { ActorView } from "./ActorView";
 import type { CharterView } from "./CharterView";
 import type { ContextView } from "./ContextView";
 import type { Millis } from "./Millis";
+import type { RoleAgentSet } from "./RoleAgentSet";
 import type { RulingView } from "./RulingView";
 
 /**
  * `GET /api/project/history`, newest first (R4.3).
  */
-export type ProjectEventView = { id: string, kind: "charter-saved" | "ruling-added" | "ruling-retired" | "context-added" | "context-removed" | "migrated", by: ActorView, at: Millis, charter?: CharterView, 
+export type ProjectEventView = { id: string, kind: "charter-saved" | "ruling-added" | "ruling-retired" | "context-added" | "context-removed" | "migrated" | "role-agent-set", by: ActorView, at: Millis, charter?: CharterView, 
 /**
  * The `base` version of a charter save (DV3).
  */
-previous?: CharterView, ruling?: RulingView, context?: ContextView, };
+previous?: CharterView, ruling?: RulingView, context?: ContextView, roleAgent?: RoleAgentSet, };

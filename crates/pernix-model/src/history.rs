@@ -241,6 +241,8 @@ pub enum Op {
     SpikeReport(AttachmentId),
     /// Boxed so `Event` stays <= 128 B.
     SpikeAccepted(Box<SpikeAccept>),
+    /// Agent of a role on this item, or for one start (it_59e90fcbf6). Boxed: <= 128 B.
+    RoleAgent(Box<crate::role_agent::RoleAgentChange>),
 }
 
 /// The losing side of a last-writer-wins merge, kept verbatim (P3 D8).

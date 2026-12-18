@@ -513,7 +513,6 @@ fn check_pre<B: Board>(
     use PreFailure as F;
     let last_round = item.review.rounds.last();
     let last_run = item.qa.runs.last();
-    let matrix = board.matrix();
     let edges = |until| match deps::first_unresolved(item, board, until) {
         None => Some(Ok(())),
         Some(target) => Some(Err(F::DependencyUnresolved { target, until })),
@@ -521,26 +520,14 @@ fn check_pre<B: Board>(
     match p {
         P::TitleValid => pass(check_title(&item.title).is_ok(), F::TitleInvalid),
         P::DescriptionSet => pass(!item.description.trim().is_empty(), F::DescriptionMissing),
-        // Matrix membership (C1).
+        // Matrix membership (C1) of the Coordinator's chosen entry (it_59e90fcbf6).
         P::AgentSet => pass(
-            item.agent
-                .is_some_and(|a| matrix.check(Some(a.as_str()), None, None, true).is_ok()),
+            crate::role_agent::coordinator_pre(item, board) != Err(F::AgentMissing),
             F::AgentMissing,
         ),
-        // No model needed when the agent offers no model choice (R12.7).
+        // An unknown agent fails AgentSet only.
         P::ModelSet => pass(
-            (item.model.is_some()
-                || !item
-                    .agent
-                    .is_some_and(|a| matrix.model_required(a.as_str())))
-                && matrix
-                    .check(
-                        item.agent.as_ref().map(|a| a.as_str()),
-                        item.model.as_ref().map(|m| m.as_str()),
-                        item.effort,
-                        true,
-                    )
-                    .is_ok(),
+            crate::role_agent::coordinator_pre(item, board) != Err(F::ModelMissing),
             F::ModelMissing,
         ),
         P::HumanQuote => pass(roles.contains(H) || input.quote.is_some(), F::QuoteRequired),

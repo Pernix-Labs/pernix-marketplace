@@ -154,6 +154,8 @@ pub struct VecBoard {
     pub auto_approve_default: bool,
     /// `(source, target)` of every `relates_to` link (`Board::related_to`).
     pub related: Vec<(ItemId, ItemId)>,
+    /// `Board::role_defaults` of every role: project, global.
+    pub role_defaults: [Option<RoleAgent>; 2],
 }
 
 impl Default for VecBoard {
@@ -165,6 +167,7 @@ impl Default for VecBoard {
             auto_merge_default: false,
             auto_approve_default: true,
             related: Vec::new(),
+            role_defaults: [None, None],
         }
     }
 }
@@ -240,6 +243,9 @@ impl Board for VecBoard {
     fn related_to(&self, target: ItemId) -> bool {
         self.related.iter().any(|(_, t)| *t == target)
     }
+    fn role_defaults(&self, _project: &ProjectKey, _role: AgentRole) -> [Option<RoleAgent>; 2] {
+        self.role_defaults
+    }
 }
 
 pub fn ctx(board: &VecBoard) -> Ctx<'_, VecBoard> {
@@ -283,6 +289,7 @@ pub fn start_args() -> StartArgs {
             task: parse_task_id("task_000000000001").unwrap(),
             worktree: "/tmp/wt".into(),
             actor: as_agent(),
+            once: None,
         }),
         capacity_override: None,
     }

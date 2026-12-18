@@ -621,6 +621,7 @@ fn started(core: &mut Core, k: &str, n: u8, hd: &str) -> ItemId {
             task: parse_task_id(&format!("task_{n:012}")).unwrap(),
             worktree: "/wt".into(),
             actor: agent_actor(hd, false),
+            once: None,
         }),
         capacity_override: None,
     });
@@ -725,6 +726,7 @@ fn observations_raise_flags() {
             task: parse_task_id("task_000000000003").unwrap(),
             worktree: "/wt".into(),
             actor: agent_actor(H3, false),
+            once: None,
         }),
         // a and b hold the cap of 2
         capacity_override: Some("third".into()),
@@ -1414,6 +1416,7 @@ fn outcome_unknown_start_flags_attention() {
             &receipt,
             "/wt".into(),
             &fm,
+            None,
             None,
             &mut render(),
             &mut Vec::new(),

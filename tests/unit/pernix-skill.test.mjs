@@ -16,7 +16,7 @@ const SKILLS = ['pernix/skills/pernix/SKILL.md', 'pernix/opencode/skills/pernix/
 const SKILL = read(SKILLS[0])
 const CLI = 'crates/pernix-cli/src'
 const HELP = read(`${CLI}/watch.rs`).match(/pub const HELP: &str = "\\\n([\s\S]*?)\n";/)[1]
-const SECTIONS = ['Reach', 'Claim', 'Items', 'Spike', 'Docs', 'Threads', 'Project', 'Gates', 'Doorbell', 'Exit codes', 'Never']
+const SECTIONS = ['Reach', 'Claim', 'Items', 'Spike', 'Docs', 'Threads', 'Project', 'Role agents', 'Gates', 'Doorbell', 'Exit codes', 'Never']
 const FORBIDDEN = /monitor|re-arm|rearm|arm a watch|arm the watch|run_in_background|persistent: true/i
 const fm = (key) => unquote(parseFrontmatter(SKILL).entries.find((e) => e.key === key).raw)
 

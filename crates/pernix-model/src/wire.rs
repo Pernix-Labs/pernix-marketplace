@@ -606,10 +606,11 @@ pub enum CmdTag {
     DeclareQa,
     RecordSpikeReport,
     AcceptSpike,
+    SetRoleAgent,
 }
 
 impl CmdTag {
-    pub const COUNT: usize = Self::AcceptSpike as usize + 1;
+    pub const COUNT: usize = Self::SetRoleAgent as usize + 1;
 
     /// Every tag, declaration order (`ALL[i] as usize == i`).
     pub const ALL: [Self; Self::COUNT] = [
@@ -666,6 +667,7 @@ impl CmdTag {
         Self::DeclareQa,
         Self::RecordSpikeReport,
         Self::AcceptSpike,
+        Self::SetRoleAgent,
     ];
 
     /// Exhaustive: a new `CommandKind` variant fails to compile here.
@@ -724,6 +726,7 @@ impl CmdTag {
             K::DeclareQa { .. } => Self::DeclareQa,
             K::RecordSpikeReport { .. } => Self::RecordSpikeReport,
             K::AcceptSpike { .. } => Self::AcceptSpike,
+            K::SetRoleAgent { .. } => Self::SetRoleAgent,
         }
     }
 }
@@ -880,6 +883,11 @@ pub struct ItemView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub spike: Option<Cow<'a, SpikeState>>,
+    // Chosen agent of each built-in role and its level, for the next start (it_59e90fcbf6).
+    // Absent from an older pernixd.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub role_agents: Option<Vec<crate::role_agent::RoleAgentView>>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -1157,6 +1165,9 @@ pub struct StartFlowRequest {
     /// Set: the start restarts the open assignment with this cause (Q7 b1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restart_cause: Option<Box<str>>,
+    /// Agent for this start only (`--use-agent`), with the human's quote when needed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub once: Option<crate::role_agent::OnceAgent>,
     #[serde(flatten)]
     pub phase: StartPhase,
 }
@@ -2406,6 +2417,10 @@ pub struct ProjectView<'a> {
     pub repos: u32,
     /// Display names of repos whose project data failed to parse (D16).
     pub unreadable: Vec<&'a str>,
+    /// Project-level role agents, the last change of each role (it_59e90fcbf6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub role_agents: Option<Vec<crate::role_agent::RoleAgentSet>>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2542,6 +2557,7 @@ pub enum ProjectEventKind {
     ContextAdded,
     ContextRemoved,
     Migrated,
+    RoleAgentSet,
 }
 
 /// `GET /api/project/history`, newest first (R4.3).
@@ -2554,7 +2570,7 @@ pub struct ProjectEventView<'a> {
     #[cfg_attr(
         feature = "ts",
         ts(
-            type = r#""charter-saved" | "ruling-added" | "ruling-retired" | "context-added" | "context-removed" | "migrated""#
+            type = r#""charter-saved" | "ruling-added" | "ruling-retired" | "context-added" | "context-removed" | "migrated" | "role-agent-set""#
         )
     )]
     pub kind: ProjectEventKind,
@@ -2573,6 +2589,9 @@ pub struct ProjectEventView<'a> {
     #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub context: Option<ContextView<'a>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub role_agent: Option<crate::role_agent::RoleAgentSet>,
 }
 
 /// `POST /api/project/commands` body.
@@ -2632,6 +2651,38 @@ pub enum ProjectCommand {
         #[cfg_attr(feature = "ts", ts(optional))]
         replaces: Option<ProjectEventId>,
     },
+    /// Project-level agent of a role; `entry` null unsets it. The human, or the foreman with
+    /// the human's `quote` (it_59e90fcbf6).
+    SetRoleAgent {
+        role: crate::role_agent::AgentRole,
+        entry: Option<crate::role_agent::RoleAgent>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        quote: Option<Box<str>>,
+    },
+}
+
+/// `PUT /api/settings/role-agents`: global agent of a role; `entry` null unsets it. The
+/// human, or the foreman with the human's `quote` (it_59e90fcbf6).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetRoleAgent {
+    pub role: crate::role_agent::AgentRole,
+    pub entry: Option<crate::role_agent::RoleAgent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub quote: Option<Box<str>>,
+}
+
+/// `GET /api/settings/role-agents`: the last global change of each role set, and every one.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleAgents {
+    pub role_agents: Vec<crate::role_agent::RoleAgentSet>,
+    /// Oldest first, the current entries included.
+    pub history: Vec<crate::role_agent::RoleAgentSet>,
 }
 
 /// Reply of a project write (D5): how many of the project's repos hold the event.
@@ -2699,7 +2750,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 53);
+        assert_eq!(CmdTag::COUNT, 54);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

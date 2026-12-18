@@ -185,6 +185,7 @@ fn snap_board_answers_as_index_board() {
         in_progress: core.in_progress(),
         auto_merge_default: false,
         auto_approve_default: true,
+        roles: Default::default(),
     };
     let snap = SnapBoard::new(&ib, std::sync::Arc::clone(core.matrix()), Vec::new());
     assert_eq!(snap.len(), ib.len());

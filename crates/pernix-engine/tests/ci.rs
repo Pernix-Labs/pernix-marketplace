@@ -726,6 +726,7 @@ fn billing_all_fail_is_red_not_merge_ready() {
         in_progress: core.in_progress(),
         auto_merge_default: false,
         auto_approve_default: true,
+        roles: Default::default(),
     };
     let report = pernix_rules::merge_ready(&item, &board).unwrap_err();
     assert_eq!(report.primary, PreFailure::CiNotGreen);

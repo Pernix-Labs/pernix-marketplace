@@ -176,7 +176,8 @@ pub fn check_dispatch(
 
 /// Ends the open record `superseded` and opens one for `s`, whose terminal becomes the assignee
 /// when the plan says so; the status stays.
-pub fn commit_dispatch(item: &mut Item, plan: DispatchPlan, s: AssignmentStart, st: &Stamp) {
+pub fn commit_dispatch(item: &mut Item, plan: DispatchPlan, mut s: AssignmentStart, st: &Stamp) {
+    let once = s.once.take();
     if let Some(rec) = plan.open.and_then(|i| item.assignments.get_mut(i)) {
         rec.end = Some(AssignmentEnd {
             at: st.at,
@@ -206,6 +207,7 @@ pub fn commit_dispatch(item: &mut Item, plan: DispatchPlan, s: AssignmentStart, 
         worktree_fate: None,
     });
     st.push(item, Op::AssignmentStarted { index });
+    crate::role_agent::push_once(item, once, st);
     if plan.assign {
         assign(item, actor, st);
     }
