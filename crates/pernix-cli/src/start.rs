@@ -216,7 +216,8 @@ fn choice_flags(once: Option<&OnceAgent>) -> String {
     if let Some(q) = &o.quote {
         let mut b = Vec::new();
         crate::line::quote(&mut b, q);
-        let _ = write!(f, " --quote {}", String::from_utf8_lossy(&b));
+        // `=`: a quote may start with `-`, which clap takes for a flag as its own word.
+        let _ = write!(f, " --quote={}", String::from_utf8_lossy(&b));
     }
     f
 }
@@ -529,7 +530,9 @@ pub fn run(
                 let _ = writeln!(
                     err,
                     "or, while Orca does not show its worktree: {retry} --worktree <path> --agent {} --model {}",
-                    plan.agent, plan.model
+                    plan.agent,
+                    // The name the record phase stores for no model (`Core::start_record`).
+                    model.unwrap_or("default")
                 );
             }
             exit::Start::StartedNotRecorded.code()
@@ -1175,8 +1178,8 @@ fn get(d: &Daemon<'_>, path: &str) -> Option<Value> {
         .and_then(|(_, b)| serde_json::from_slice(&b).ok())
 }
 
-/// What Orca lists and the one start or edit that fixes a `ModelMissing` refusal (FD6 O2,
-/// R12.12). A one-start choice is what the start checked, so its flags fix it, not the entry.
+/// What Orca lists and the one edit that fixes a `ModelMissing` refusal (FD6 O2, R12.12). A
+/// one-start choice is what the start checked: its fix is the flag to change in the same call.
 fn model_fix(d: &Daemon<'_>, id: ItemId, once: Option<&OnceAgent>, err: &mut dyn Write) {
     let Some(m) = get(d, "/api/agents") else {
         return;
@@ -1237,18 +1240,12 @@ fn model_fix(d: &Daemon<'_>, id: ItemId, once: Option<&OnceAgent>, err: &mut dyn
         listed.join(" ")
     };
     let _ = writeln!(err, "{line}: {all}");
-    let fix = match (once, effort) {
-        (None, false) => format!("pernix item edit {id} --model {first}"),
-        (None, true) => format!("pernix item edit {id} --effort {first}"),
-        (Some(o), false) => format!(
-            "pernix item start {id} --use-agent {} --use-model {first}",
-            o.entry.agent.as_str()
-        ),
-        (Some(o), true) => format!(
-            "pernix item start {id} --use-agent {} --use-model {} --use-effort {first}",
-            o.entry.agent.as_str(),
-            model.as_str().unwrap_or_default()
-        ),
+    let flag = if effort { "effort" } else { "model" };
+    let fix = match once {
+        None => format!("pernix item edit {id} --{flag} {first}"),
+        Some(_) if listed.is_empty() => format!("drop --use-{flag}"),
+        Some(_) if model.is_null() => format!("add --use-{flag} {first}"),
+        Some(_) => format!("change to --use-{flag} {first}"),
     };
     let _ = writeln!(err, "fix: {fix}");
 }

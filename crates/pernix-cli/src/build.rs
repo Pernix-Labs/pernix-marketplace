@@ -659,6 +659,19 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 },
                 quote,
             });
+            // The record and its history line name one agent and model; no model is `default`.
+            if let Some(e) = once.as_ref().map(|o| &o.entry) {
+                let agent = e.agent.as_str();
+                let model = e.model.as_ref().map_or("default", |m| m.as_str());
+                let differs = |flag: &str, given: Option<&str>, used: &str| match given {
+                    Some(g) if g != used => Err(usage(format!(
+                        "{flag} {g} contradicts the --use-agent choice: expected {flag} {used}"
+                    ))),
+                    _ => Ok(()),
+                };
+                differs("--agent", s.agent.as_ref().map(|a| a.as_str()), agent)?;
+                differs("--model", s.model.as_ref().map(|m| m.as_str()), model)?;
+            }
             let retry = (s.worktree.is_none() && s.agent.is_none() && s.model.is_none())
                 .then_some((s.dispatch, s.task, s.handle));
             if let Some((Some(dispatch), Some(task), Some(terminal))) = retry {
