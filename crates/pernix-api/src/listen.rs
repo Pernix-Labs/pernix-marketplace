@@ -166,7 +166,12 @@ pub fn bind_ui(addr: SocketAddr) -> io::Result<TcpListener> {
     TcpListener::from_std(l)
 }
 
-/// Stale socket: connect probe; refused -> unlink and bind; accepted -> `AddrInUse` ("already running").
+/// How long `bind_cli` waits for the last holder of an old socket to close it.
+#[cfg(unix)]
+const STALE_WAIT: Duration = Duration::from_secs(2);
+
+/// Stale socket: connect probe; refused -> unlink and bind; still open after `STALE_WAIT` ->
+/// `AddrInUse` ("already running").
 #[cfg(unix)]
 pub fn bind_cli(data: &DataDir) -> io::Result<CliListener> {
     use std::os::unix::fs::PermissionsExt as _;
@@ -186,8 +191,19 @@ pub fn bind_cli(data: &DataDir) -> io::Result<CliListener> {
         ));
     }
     if std::fs::symlink_metadata(&path).is_ok() {
-        if std::os::unix::net::UnixStream::connect(&path).is_ok() {
-            return Err(already_running());
+        let t0 = std::time::Instant::now();
+        while let Ok(mut probe) = std::os::unix::net::UnixStream::connect(&path) {
+            // A child that the old daemon was spawning shares its listener until the exec closes
+            // it (measured up to 7 ms on macOS). That ends `probe`; a live daemon keeps it open.
+            // Not a connect per poll: a full backlog refuses like a dead socket.
+            let left = STALE_WAIT.saturating_sub(t0.elapsed());
+            if left.is_zero() {
+                return Err(already_running());
+            }
+            // macOS fails this with EINVAL when the last holder is already gone.
+            if probe.set_read_timeout(Some(left)).is_ok() {
+                let _ = std::io::Read::read(&mut probe, &mut [0]);
+            }
         }
         std::fs::remove_file(&path)?;
     }

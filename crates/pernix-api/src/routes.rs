@@ -81,6 +81,8 @@ pub struct App {
     pub inflight: AtomicUsize,
     /// Set before the shutdown drain: new requests get 503 so no write lands after the final commit (R12.7).
     pub stopping: AtomicBool,
+    /// True once the repos are open; until then `Gate` holds back every request that needs them.
+    pub loaded: tokio::sync::watch::Receiver<bool>,
     /// Open SSE streams (R14.2).
     pub watchers: AtomicUsize,
     /// Wakes the scheduler after a write moved a due time.
@@ -318,6 +320,9 @@ async fn secure(mut r: Response) -> Response {
     r
 }
 
+/// Never waits for the core: it must answer while a repo open holds it.
+const STOP: &str = "/api/daemon/stop";
+
 /// UI `Host` (421) and mutation `Origin` checks (R5.5); counts the request in flight.
 pub struct Gate {
     app: Arc<App>,
@@ -364,6 +369,14 @@ impl FromRequestParts<Conn> for Gate {
         let g = Gate {
             app: Arc::clone(&state.app),
         };
+        // `/healthz` and stop answer while a repo open still runs (it_da5f77d088).
+        let path = parts.uri.path();
+        if web::is_api(path) && !matches!(path, "/healthz" | STOP) {
+            let mut loaded = state.app.loaded.clone();
+            if loaded.wait_for(|l| *l).await.is_err() {
+                return Err(ApiError::Unavailable("stopping"));
+            }
+        }
         if g.app.stopping.load(Ordering::SeqCst) {
             return Err(ApiError::Unavailable("stopping"));
         }
@@ -423,6 +436,13 @@ impl FromRequestParts<Conn> for Who {
                 match c {
                     Some(c) => {
                         let mut a = verified(app, &c).await?;
+                        // Stop logs the handle only, and the lookup would wait for a repo open.
+                        if parts.uri.path() == STOP {
+                            return Ok(Who {
+                                actor: Actor::Agent(a),
+                                channel: Channel::CliTerminal,
+                            });
+                        }
                         // The open assignment record is authoritative for its assignee (C7, Q10).
                         let h = a.handle;
                         let id =
