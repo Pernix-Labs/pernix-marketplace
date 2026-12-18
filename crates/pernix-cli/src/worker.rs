@@ -317,7 +317,7 @@ impl Ctx<'_> {
             self.say(&format!("{label}  {hs}  would close"));
             return false;
         }
-        orca::terminal_close(&self.exe, h);
+        orca::terminal_close(&self.exe, h, orca::ORCA_CALL_KILL);
         self.refresh_live();
         for _ in 0..CLOSE_RECHECKS {
             if !self.is_live(h) {
@@ -639,7 +639,7 @@ impl Ctx<'_> {
             let files: Vec<String> = saved.iter().map(|f| f.display().to_string()).collect();
             format!("  archived: {}", files.join(" "))
         };
-        orca::worktree_rm(&self.exe, id, dirty);
+        orca::worktree_rm(&self.exe, id, dirty, orca::ORCA_CALL_KILL);
         if p.is_dir() {
             // Ruling (b): the worktree stays, so its index goes back to as found.
             let line = restore(

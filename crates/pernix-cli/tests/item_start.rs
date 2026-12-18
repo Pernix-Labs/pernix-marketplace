@@ -1130,7 +1130,7 @@ fn start_prompt_folds_standards() {
 #[test]
 fn coordinator_starts_with_its_role() {
     let lmh: &[&str] = &["low", "medium", "high"];
-    let (d, fakes, orca, main) = start_world_with("start-role", |d, _| {
+    let (mut d, fakes, orca, main) = start_world_with("start-role", |d, _| {
         serve_catalog(&d.fixtures, &["claude", "codex"], &[("opus-5.5", lmh)]);
     });
     let dir = orca.parent().unwrap().to_path_buf();
@@ -1307,4 +1307,15 @@ fn coordinator_starts_with_its_role() {
     );
     assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
     assert!(prompt_files(&d).is_empty());
+
+    // No Orca model list: the role launch still passes the item's model and effort (rules).
+    let bare = task("Bare");
+    d.stop();
+    refuse_catalog(&d);
+    d.start();
+    agents_until(&d, &fakes, "agents-only");
+    rules(&bare, "idle-blocked.json", &receipt_fixture("ready.json"));
+    let (code, _, err) = run(&d, &fakes, &env, &["--json", "item", "start", &bare]);
+    assert_eq!(code, 0, "{err}");
+    assert!(!err.contains("not passed"), "{err}");
 }

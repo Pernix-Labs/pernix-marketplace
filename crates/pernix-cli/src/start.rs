@@ -268,36 +268,14 @@ pub fn run(
             return Local::Local.code();
         }
     };
-    if let (Some(e), Some(note)) = (plan.effort, plan.effort_note.as_deref()) {
-        let _ = writeln!(err, "effort {} not passed: {note}", e.as_str());
-    }
-    let effort = plan
-        .effort
-        .filter(|_| plan.pass_effort)
-        .map(|e| out::name(&e));
-    let from = d
-        .env
-        .orca_terminal_handle
+    let effort = plan.effort.map(|e| out::name(&e));
+    // A role start launches the agent itself, so it takes the item's model and effort as set.
+    let model = (!plan.model.is_empty()).then_some(&*plan.model);
+    let launch = match plan
+        .role
         .as_deref()
-        .and_then(|h| h.to_str())
-        .unwrap_or_default();
-    let base = plan
-        .base_branch
-        .as_deref()
-        .map(|b| remote_base(env, &plan.repo_path, b, err));
-    let w = WorkerStart {
-        agent: &plan.agent,
-        model: plan.worker_model.as_deref(),
-        effort: effort.as_deref(),
-        from,
-        repo_path: &plan.repo_path,
-        placement: plan.placement,
-        base_branch: base.as_deref(),
-        name: &plan.name,
-        task_title: &plan.task_title,
-        spec_file: &spec,
-    };
-    let launch = match plan.role.as_deref().map(|_| coordinator(&plan.agent, &w)) {
+        .map(|_| coordinator(&plan.agent, model, effort.as_deref()))
+    {
         None => None,
         Some(Ok(l)) => Some(l),
         // The ruling: an agent without a role launch keeps the single call.
@@ -311,6 +289,33 @@ pub fn run(
             let _ = writeln!(err, "{e}");
             return exit::Start::StartFailed.code();
         }
+    };
+    if launch.is_none()
+        && let (Some(e), Some(note)) = (plan.effort, plan.effort_note.as_deref())
+    {
+        let _ = writeln!(err, "effort {} not passed: {note}", e.as_str());
+    }
+    let from = d
+        .env
+        .orca_terminal_handle
+        .as_deref()
+        .and_then(|h| h.to_str())
+        .unwrap_or_default();
+    let base = plan
+        .base_branch
+        .as_deref()
+        .map(|b| remote_base(env, &plan.repo_path, b, err));
+    let w = WorkerStart {
+        agent: &plan.agent,
+        model: plan.worker_model.as_deref(),
+        effort: effort.as_deref().filter(|_| plan.pass_effort),
+        from,
+        repo_path: &plan.repo_path,
+        placement: plan.placement,
+        base_branch: base.as_deref(),
+        name: &plan.name,
+        task_title: &plan.task_title,
+        spec_file: &spec,
     };
     let started = match &launch {
         None => orca_write::worker_start(&exe, &w, kill_after(env))
@@ -497,17 +502,22 @@ const STEP_MIN: Duration = Duration::from_secs(15);
 const MARGIN: Duration = Duration::from_secs(10);
 /// Orca's wait for the agent's idle prompt (spike it_577f0dd62a, step 4).
 const IDLE_WAIT: Duration = Duration::from_secs(60);
+/// Orca's wait for the first turn in `worker-start`, as `orca_write::ORCA_WAIT_MS`.
+const START_WAIT: Duration = Duration::from_secs(120);
+/// Kill bound of each cleanup call after a failed step; steps leave two of them before `until`.
+const UNDO_KILL: Duration = Duration::from_secs(10);
 
-/// The Coordinator's launch: the item's agent with the model and effort `w` passes.
+/// The Coordinator's launch: the item's agent, model and effort, checked by the launch rules.
 fn coordinator<'a>(
     agent: &'a str,
-    w: &WorkerStart<'a>,
+    model: Option<&'a str>,
+    effort: Option<&'a str>,
 ) -> Result<(RoleLaunch<'a>, String), RoleError> {
     let l = RoleLaunch {
         role: Role::Coordinator,
         agent,
-        model: w.model,
-        effort: w.effort,
+        model,
+        effort,
     };
     // Tests never read the live Orca's settings.
     let orca = (!cfg!(feature = "fake")).then(pernix_orca::Config::from_env);
@@ -531,9 +541,12 @@ fn role_start(
     err: &mut dyn Write,
 ) -> Result<(orca_write::Receipt, Box<str>), Failure> {
     let fail = |line: String| (StartAbort::Failed, exit::Start::StartFailed.code(), line);
-    // Kill bound of the next step: at most `cap`, never past `until`.
+    // Kill bound of the next step: at most `cap`, ending before the cleanup reserve at `until`.
     let left = |step: &str, cap: Duration| {
-        let t = until.saturating_duration_since(Instant::now()).min(cap);
+        let t = until
+            .saturating_duration_since(Instant::now())
+            .saturating_sub(2 * UNDO_KILL)
+            .min(cap);
         (t >= STEP_MIN)
             .then_some(t)
             .ok_or_else(|| format!("{step} not begun: the start lease would run out"))
@@ -557,14 +570,24 @@ fn role_start(
     })?;
     let wts = scrub(&wt);
     let undo = |term: Option<&str>| {
-        let closed = term.is_none_or(|h| orca_worker::terminal_close(exe, h));
+        // Never past `until`: a call with no time left is skipped and reported as not done.
+        let kill = || {
+            until
+                .saturating_duration_since(Instant::now())
+                .min(UNDO_KILL)
+        };
+        let run = |f: &dyn Fn(Duration) -> bool| {
+            let k = kill();
+            !k.is_zero() && f(k)
+        };
+        let closed = term.is_none_or(|h| run(&|k| orca_worker::terminal_close(exe, h, k)));
         let close = match term {
             Some(h) if !closed => {
                 format!("\nterminal {h} not closed: orca terminal close --terminal {h}")
             }
             _ => String::new(),
         };
-        let rm = if orca_worker::worktree_rm(exe, &wt, false) {
+        let rm = if run(&|k| orca_worker::worktree_rm(exe, &wt, false, k)) {
             format!("\nworktree {wts} removed")
         } else {
             format!("\nworktree {wts} kept: orca worktree rm --worktree \"id:{wts}\"")
@@ -609,8 +632,9 @@ fn role_start(
         .map_err(|e| fail(format!("task-create failed: {}{}", text(e), undo(Some(h)))))?;
 
     let t = step("worker-start", orca_write::KILL_AFTER, Some(h))?;
-    // As the single call: Orca waits 4/5 of the kill bound (120 s of 150 s).
-    match orca_write::worker_start_in(exe, &task, h, w.from, (t * 4 / 5).as_millis(), t) {
+    // As the single call Orca waits 120 s, less when the lease leaves less; our kill comes after.
+    let wait = (t - MARGIN).min(START_WAIT).as_millis();
+    match orca_write::worker_start_in(exe, &task, h, w.from, wait, t) {
         Ok(r) => Ok((r, wt.clone())),
         Err(e @ (StartError::Timeout | StartError::BadReceipt(_))) => {
             let (reason, code, line) = failure(e, exe);
