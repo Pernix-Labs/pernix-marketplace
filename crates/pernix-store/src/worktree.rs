@@ -181,12 +181,26 @@ pub(crate) fn prepare(git: &Git, paths: &Paths, login: Option<&str>) -> Result<P
     let exists = paths.data.symlink_metadata().is_ok();
     let ours = admin_of(&paths.common, &paths.data).is_some();
     // Two registrations at one path: `repair` can give the folder the index of the other one.
-    let other = list.iter().any(|w| w.path == paths.data && !w.pernix);
-    if other || exists && live.is_none() && !ours {
+    // A `repair` on Windows writes the case on disk for both, so git can list them at one path.
+    let other = list
+        .iter()
+        .find(|w| !w.pernix && is_data(paths, &w.path))
+        .map(|w| &w.path);
+    if let Some(p) = other.filter(|_| ours) {
+        return Err(StoreError::DataFolderTwin {
+            path: p.clone(),
+            data: paths.data.clone().into(),
+        });
+    }
+    if other.is_some() || exists && live.is_none() && !ours {
+        let gone = !exists;
         return Err(StoreError::PathOccupied {
-            path: paths.data.clone(),
-            worktree: list.iter().any(|w| w.path == paths.data && !w.prunable),
-            gone: !exists,
+            // The steps for a missing folder name the worktree as git lists it.
+            path: other.filter(|_| gone).unwrap_or(&paths.data).clone(),
+            worktree: list
+                .iter()
+                .any(|w| w.path == paths.data && !w.pernix && !w.prunable),
+            gone,
         });
     }
 
@@ -483,6 +497,19 @@ fn worktrees(git: &Git, dir: &Path) -> Result<Vec<Wt>, StoreError> {
     Ok(list)
 }
 
+/// Whether `p` names the data folder the way the disk compares names. The folder itself can be
+/// gone, so `.git` beside it tells whether the disk ignores case.
+fn is_data(paths: &Paths, p: &Path) -> bool {
+    let name = p.file_name().unwrap_or_default();
+    let ignores_case = || {
+        let git = |n: &str| canonical(&paths.main.join(n)).ok();
+        git(".GIT").is_some() && git(".GIT") == git(".git")
+    };
+    name.eq_ignore_ascii_case(DATA_DIR)
+        && p.parent().map(norm) == Some(norm(&paths.main))
+        && (name == DATA_DIR || ignores_case())
+}
+
 /// `<common>/worktrees/<id>` named by `<data>/.git`, on any branch. Matched by id, so it also
 /// finds the admin dir after the repo moved.
 fn linked(common: &Path, data: &Path) -> Option<PathBuf> {
@@ -608,7 +635,16 @@ fn revive(
         "checkout-index".into(),
         "-a".into(),
     ];
-    git.run(GitOp::Bootstrap, &new, &args)?;
+    git.run(GitOp::Bootstrap, &new, &args).map_err(|e| {
+        if index_broken(&e) {
+            StoreError::IndexBrokenFolderGone {
+                path: paths.data.clone(),
+                index: admin.join("index").into(),
+            }
+        } else {
+            e
+        }
+    })?;
     // An index that lacks the marker is behind; the join needs a folder that opens.
     let marker = new.join(SCHEMA_FILE);
     if !marker.exists() {
@@ -664,6 +700,48 @@ fn repair(git: &Git, paths: &Paths) -> Result<(), StoreError> {
         fs::write(&link, before).map_err(|e| io(&link, &e))?;
     }
     Ok(())
+}
+
+/// git says that the content of an index is bad. Not a pack index, and not an index that git cannot
+/// open: that one can be whole.
+fn index_broken(e: &StoreError) -> bool {
+    let StoreError::Git { stderr, .. } = e else {
+        return false;
+    };
+    [
+        "index file corrupt",
+        "index file smaller than expected",
+        "broken index, expect ",
+        "malformed name field in the index",
+        "unordered stage entries",
+        "multiple stage entries for merged file",
+        "unknown index entry format",
+    ]
+    .iter()
+    .any(|m| stderr.contains(m))
+}
+
+/// Moves the index of the data folder aside when git cannot read it, and keeps it under
+/// `<common>/pernix/`. Without an index, the next scan joins the branch with the files on disk, so a
+/// kill after the move leaves a state that the next open handles too.
+pub(crate) fn mend_index(git: &Git, paths: &Paths) -> Result<Option<StoreError>, StoreError> {
+    // Reads the whole index and no object. Any other error is left to the step that needs git.
+    let args = ["ls-files", "--", SCHEMA_FILE];
+    match git.run(GitOp::Bootstrap, &paths.data, &args) {
+        Err(e) if index_broken(&e) => {}
+        _ => return Ok(None),
+    }
+    // An admin dir of a linked worktree, so never the index of the user's checkout.
+    let Some(admin) = linked(&paths.common, &paths.data) else {
+        return Ok(None);
+    };
+    let dir = paths.common.join("pernix");
+    let mut names = (1..).map(|n| dir.join(format!("index.broken-{n}")));
+    let free = names.find(|p| p.symlink_metadata().is_err());
+    let kept = free.unwrap_or_else(|| unreachable!());
+    let index = admin.join("index");
+    fs::rename(&index, &kept).map_err(|e| io(&index, &e))?;
+    Ok(Some(StoreError::IndexBroken { kept }))
 }
 
 fn text(out: &[u8]) -> String {

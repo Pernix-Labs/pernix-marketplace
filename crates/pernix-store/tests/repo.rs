@@ -285,10 +285,14 @@ fn hand_edit_added_and_deleted_files_are_quarantined_and_restored() {
         StoreError::ForeignEdit {
             item: Some(a.id),
             paths: [rel(&a.id, "item.md"), rel(&a.id, "notes.txt")].into(),
+            kept: Some(repo.data_dir().join("alice/quarantine").into()),
+            off_board: false,
         },
         StoreError::ForeignEdit {
             item: Some(b.id),
             paths: [rel(&b.id, "item.md")].into(),
+            kept: None, // only a deletion
+            off_board: false,
         },
     ];
     assert_eq!(out.reports.len(), 2, "{:?}", out.reports);
@@ -329,6 +333,24 @@ fn hand_edit_inside_commit_window_restores_store_write() {
     assert_eq!(fs::read(md(&repo, &a)).unwrap(), saved);
     assert_eq!(repo.load(a.id).unwrap(), a);
     assert_eq!(s.ok(repo.data_dir(), &["status", "--porcelain"]), "");
+}
+
+/// A save that fails after its files are written is finished by the next save of another item.
+#[test]
+fn save_after_a_failed_save_keeps_both() {
+    let s = Scratch::new();
+    let (_main, mut repo, mut a, mut b) = setup(&s);
+    let args = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
+    let lock = format!("{}.lock", s.ok(repo.data_dir(), &args).trim_end());
+    fs::create_dir(&lock).unwrap(); // a folder: never cleared as a stale lock
+    a.title = "first".into();
+    repo.save(&a, Millis(20)).unwrap_err();
+    fs::remove_dir(&lock).unwrap();
+    touch(&mut repo, &mut b, "second", 30);
+    let out = repo.commit(Millis(2_030)).unwrap();
+    assert!(out.reports.is_empty(), "{:?}", out.reports);
+    assert_eq!(repo.load(a.id).unwrap(), a);
+    assert_eq!(repo.load(b.id).unwrap(), b);
 }
 
 #[test]

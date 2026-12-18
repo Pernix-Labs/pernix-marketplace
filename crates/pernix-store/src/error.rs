@@ -30,6 +30,13 @@ pub enum StoreError {
         worktree: bool,
         gone: bool,
     },
+    /// git lists a worktree at `path` that is not on `pernix`, and on this disk `path` is the live
+    /// data folder `data`: their names differ only in case, or are the same where git on Windows
+    /// wrote the folder's own case for both.
+    DataFolderTwin {
+        path: PathBuf,
+        data: Box<Path>,
+    },
     /// `origin`: the branch is the remote's, there is no local one.
     ForeignBranch {
         origin: bool,
@@ -108,9 +115,13 @@ pub enum StoreError {
         repos: Box<[u16]>,
     },
     // reports inside Outcome (operation succeeded)
+    /// `kept`: the quarantine folder with the bytes, `None` when there were none (only deletions).
+    /// `off_board`: the item has no `item.md` any more, as a new one after a `git reset`.
     ForeignEdit {
         item: Option<ItemId>,
         paths: Box<[PathBuf]>,
+        kept: Option<Box<Path>>,
+        off_board: bool,
     },
     LateForSealed {
         item: ItemId,
@@ -137,6 +148,17 @@ pub enum StoreError {
     /// files were behind.
     IndexJoined {
         items: usize,
+    },
+    /// git could not read the index of the data folder: the file is at `kept` now, and a join
+    /// makes a new one.
+    IndexBroken {
+        kept: PathBuf,
+    },
+    /// The data folder `path` is missing and git cannot read its `index`. Only that index names the
+    /// git objects of the writes not committed yet, so nothing is moved and the repo stays closed.
+    IndexBrokenFolderGone {
+        path: PathBuf,
+        index: Box<Path>,
     },
     Tampered {
         item: ItemId,
@@ -319,6 +341,23 @@ impl fmt::Display for StoreError {
                 show(f, path)?;
                 f.write_str(" exists and is not the pernix data worktree — move it away")
             }
+            // Moved by hand and repaired by path: `git worktree move` of the data folder can pick
+            // the other registration, and a `repair` with both at one path mixes them up.
+            Self::DataFolderTwin { path, data } => {
+                f.write_str("git lists a worktree on another branch at ")?;
+                show(f, path)?;
+                f.write_str(", which is the data folder ")?;
+                show(f, data)?;
+                f.write_str(" on this disk — to keep both, move ")?;
+                show(f, data)?;
+                f.write_str(" to a free path, run `git worktree repair \"<free path>\"` in this repo, make ")?;
+                show(f, path)?;
+                f.write_str(" again, empty, run `git worktree repair`, unlock that worktree if it is locked, run `git worktree move \"")?;
+                show(f, path)?;
+                f.write_str("\" <new path>`, then `git worktree move \"<free path>\" \"")?;
+                show(f, data)?;
+                f.write_str("\"`")
+            }
             // A board whose marker was deleted looks the same: a rename takes its items away.
             Self::ForeignBranch { origin: false } => f.write_str(
                 "branch pernix has no pernix.toml at its root — if it holds a board, restore pernix.toml from its history and commit it there, else rename that branch",
@@ -414,16 +453,29 @@ impl fmt::Display for StoreError {
                 f,
                 "item {id} found in repos {repos:?} — using the first, remove the other clone from the project"
             ),
-            Self::ForeignEdit { item, paths } => {
+            Self::ForeignEdit {
+                item,
+                paths,
+                kept,
+                off_board,
+            } => {
                 match item {
                     Some(i) => write!(f, "foreign edit of item {i}: ")?,
                     None => f.write_str("foreign edit in the data worktree: ")?,
                 }
-                write!(
-                    f,
-                    "{} — bytes kept in quarantine, store version restored",
-                    Paths(paths)
-                )
+                write!(f, "{} — ", Paths(paths))?;
+                if let Some(dir) = kept {
+                    f.write_str("content kept in ")?;
+                    show(f, dir)?;
+                    f.write_str(", listed in ")?;
+                    show(f, &dir.with_extension("jsonl"))?;
+                    f.write_str(", ")?;
+                }
+                f.write_str(if *off_board {
+                    "the item is not on the board"
+                } else {
+                    "store version restored"
+                })
             }
             Self::LateForSealed { item, paths } => write!(
                 f,
@@ -470,6 +522,17 @@ impl fmt::Display for StoreError {
                     write!(f, " for {items} item(s)")?;
                 }
                 f.write_str(" — joined both, no item removed")
+            }
+            Self::IndexBroken { kept } => {
+                f.write_str("git could not read the git index of the data folder — made a new one from branch pernix and the files on disk, the broken file is kept at ")?;
+                show(f, kept)
+            }
+            Self::IndexBrokenFolderGone { path, index } => {
+                f.write_str("the data folder ")?;
+                show(f, path)?;
+                f.write_str(" is missing and git cannot read its index ")?;
+                show(f, index)?;
+                f.write_str(" — keep that index file, uncommitted changes may exist only in git objects that it names. Put the data folder back from the trash or a copy, and Pernix repairs the index")
             }
             Self::Tampered { item } => write!(
                 f,
@@ -603,10 +666,12 @@ mod tests {
         let e = StoreError::ForeignEdit {
             item: None,
             paths: [PathBuf::from("a/b"), PathBuf::from("c")].into(),
+            kept: Some(Path::new("d/quarantine").into()),
+            off_board: false,
         };
-        assert!(
-            e.to_string()
-                .starts_with("foreign edit in the data worktree: a/b, c — ")
+        assert_eq!(
+            e.to_string(),
+            "foreign edit in the data worktree: a/b, c — content kept in d/quarantine, listed in d/quarantine.jsonl, store version restored"
         );
         let e = StoreError::Corrupt {
             path: "u/items/it_0000000001/item.md".into(),

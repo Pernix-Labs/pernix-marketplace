@@ -160,52 +160,108 @@ fn occupied_path_is_refused_and_kept() {
 }
 
 /// it_432d0be173: git still lists the user's own worktree at the data path, its folder gone. The
-/// open is refused before the first write, and the step in the text keeps the staged file.
+/// open is refused before the first write, and the step in the text keeps the staged file. On a disk
+/// that ignores case, a path in other case is the same folder (it_09bfa71bf5). "live": an older
+/// Pernix made the data folder again beside that registration, and the text keeps both indexes.
 #[test]
 fn staged_file_of_a_lost_user_worktree_never_reaches_the_board() {
-    for case in ["branch", "detached", "locked"] {
+    for case in ["branch", "detached", "locked", "other case", "live"] {
         let s = Scratch::new();
         let main = s.repo("r");
+        let dir = match case {
+            "other case" | "live" if !main.join(".GIT").exists() => continue, // two folders on this disk
+            "other case" | "live" => ".PERNIX",
+            _ => ".pernix",
+        };
         drop(open(&s, &main, Some("alice")).unwrap());
         s.ok(&main, &["worktree", "remove", "--force", ".pernix"]);
         let kind: &[&str] = match case {
             "detached" => &["--detach"],
             _ => &["-b", "feat"],
         };
-        let add = ["worktree", "add", "-q", ".pernix"];
+        let add = ["worktree", "add", "-q", dir];
         s.ok(&main, &[&add, kind].concat());
-        let data = main.join(".pernix");
+        let data = main.join(dir);
         fs::write(data.join("secret.txt"), "mine").unwrap();
         s.ok(&data, &["add", "secret.txt"]);
         if case == "locked" {
-            s.ok(&main, &["worktree", "lock", ".pernix"]);
+            s.ok(&main, &["worktree", "lock", dir]);
         }
         fs::remove_dir_all(&data).unwrap();
+        let hold = s.root.join("hold");
+        if case == "live" {
+            let at = hold.to_str().unwrap();
+            s.ok(&main, &["worktree", "add", "-q", at, "pernix"]);
+            fs::rename(&hold, main.join(".pernix")).unwrap();
+            s.ok(&main, &["worktree", "repair", ".pernix"]);
+        }
+        let index = || s.ok(&main.join(".pernix"), &["ls-files", "-s"]);
+        let staged = if case == "live" {
+            index()
+        } else {
+            String::new()
+        };
+        // The admin dir of the data folder: its link, index and HEAD.
+        let admin = || {
+            let link = fs::read_to_string(main.join(".pernix/.git")).unwrap();
+            let at = PathBuf::from(link.trim_end().strip_prefix("gitdir: ").unwrap());
+            let read = |n: &str| fs::read(at.join(n)).unwrap();
+            (link, read("index"), read("HEAD"))
+        };
+        let kept = (case == "live").then(admin);
 
         let o = opts(&s, &main, Some("alice"), &[]);
         let tree = || s.ok(&main, &["ls-tree", "-r", "--name-only", "pernix"]);
         let (tip, list) = (tree(), s.ok(&main, &["worktree", "list", "--porcelain"]));
+        // git on Windows lists the other registration in the case of the live folder.
+        let named = match case {
+            "live" => list
+                .split("\n\n")
+                .filter(|w| !w.contains("branch refs/heads/pernix"))
+                .filter_map(|w| Path::new(w.lines().next()?.strip_prefix("worktree ")?).file_name())
+                .filter_map(|n| n.to_str())
+                .find(|n| n.eq_ignore_ascii_case(".pernix"))
+                .unwrap(),
+            _ => dir,
+        };
         let opened = open(&s, &main, Some("alice")).map(|(mut r, _)| r.commit(Millis(9_000)));
         assert!(!tree().contains("secret.txt"), "{case}: {}", tree());
         let e = opened.expect_err(case);
         assert_eq!(Repo::check(&o), Err(e.clone()), "{case}");
         assert!(!e.passes(), "{case}");
+        let text = e.closed_text();
         assert!(
-            e.closed_text().contains("`git worktree move"),
-            "{case}: {e}"
+            text.contains("`git worktree move") && text.contains(&format!("{named}\" <new path>")),
+            "{case}: {text}"
         );
-        assert!(!data.exists(), "{case}");
+        assert_eq!(data.exists(), case == "live", "{case}");
         assert_eq!(tree(), tip, "{case}");
         let now = s.ok(&main, &["worktree", "list", "--porcelain"]);
         assert_eq!(now, list, "{case}");
 
         // The step of the text.
-        fs::create_dir(&data).unwrap();
+        if case == "live" {
+            assert!(
+                text.contains("git worktree repair \"<free path>\""),
+                "{text}"
+            );
+            fs::rename(main.join(".pernix"), &hold).unwrap();
+            s.ok(&main, &["worktree", "repair", hold.to_str().unwrap()]);
+        }
+        fs::create_dir(main.join(named)).unwrap();
         s.ok(&main, &["worktree", "repair"]);
         if case == "locked" {
-            s.ok(&main, &["worktree", "unlock", ".pernix"]);
+            s.ok(&main, &["worktree", "unlock", dir]);
         }
-        s.ok(&main, &["worktree", "move", ".pernix", "../mine"]);
+        s.ok(&main, &["worktree", "move", named, "../mine"]);
+        if case == "live" {
+            s.ok(
+                &main,
+                &["worktree", "move", hold.to_str().unwrap(), ".pernix"],
+            );
+            assert_eq!(index(), staged);
+            assert_eq!(Some(admin()), kept);
+        }
         drop(open(&s, &main, Some("alice")).expect(case));
         assert_eq!(tree(), tip, "{case}");
         let staged = s.ok(&s.root.join("mine"), &["show", ":secret.txt"]);

@@ -360,15 +360,137 @@ fn folder_and_index_gone_says_writes_were_lost() {
     assert!(reports.iter().any(lost), "{reports:?}");
 }
 
-/// An index git cannot read keeps the repo closed and the branch as it was.
+fn broken(reports: &[StoreError]) -> Option<&Path> {
+    reports.iter().find_map(|r| match r {
+        StoreError::IndexBroken { kept } => Some(kept.as_path()),
+        _ => None,
+    })
+}
+
+/// An index git cannot read is moved aside and kept, and the join makes a new one, also when the
+/// repo was open and the first save failed. The index of the user's checkout stays as it is.
 #[test]
-fn unreadable_index_stays_closed() {
-    let w = World::new();
-    let tip = w.git(&w.main, &["rev-parse", "pernix"]);
+fn broken_index_is_repaired() {
+    for while_open in [false, true] {
+        let (mut w, mut a) = World::running();
+        let mine = fs::read(w.main.join(".git/index")).unwrap();
+        fs::write(&w.index, "junk").unwrap();
+        let (mut reports, mut want) = (Vec::new(), vec![1, 2, 3, 4]);
+        if while_open {
+            a.create(&item(5), Millis(48)).unwrap_err();
+            a.create(&item(6), Millis(49)).unwrap();
+            want.extend([5, 6]);
+            reports = a.commit(Millis(50)).unwrap().reports;
+        }
+        drop(a);
+        reports.extend(w.assert_kept("broken", &want));
+        assert!(joined(&reports), "{while_open}: {reports:?}");
+        let kept = broken(&reports).expect("report");
+        assert_eq!(fs::read(kept).unwrap(), b"junk");
+        assert_eq!(fs::read(w.main.join(".git/index")).unwrap(), mine);
+    }
+}
+
+/// The repair is cut right after the move, and the next index is broken too: both files are kept.
+#[cfg(unix)]
+#[test]
+fn cut_index_repair_is_finished() {
+    let mut w = World::new();
+    fs::write(&w.index, "first").unwrap();
+    open_failing(&w.s, &w.main, "*' diff-index '*", 50);
+    assert!(!w.index.exists());
+    fs::write(&w.index, "second").unwrap();
+    let reports = w.assert_kept("cut", &[1, 2, 3, 4]);
+    assert_eq!(fs::read(broken(&reports).unwrap()).unwrap(), b"second");
+    let first = w.main.join(".git/pernix/index.broken-1");
+    assert_eq!(fs::read(first).unwrap(), b"first");
+}
+
+/// The folder is gone too: only the broken index names the objects of the uncommitted writes, so
+/// nothing is moved. With the folder back, the index is repaired.
+#[test]
+fn broken_index_without_the_folder_stays_closed() {
+    let mut w = World::new();
+    let away = w.s.root.join("away");
     fs::write(&w.index, "junk").unwrap();
-    let e = open(&w.s, &w.main, 100).unwrap_err();
+    fs::rename(&w.data, &away).unwrap();
+    for now in [50, 60] {
+        let e = open(&w.s, &w.main, now).map(|(_, r)| r).unwrap_err();
+        assert!(
+            matches!(&e, StoreError::IndexBrokenFolderGone { .. }),
+            "{e:?}"
+        );
+        assert!(e.closed_text().contains("keep that index file"), "{e}");
+        assert_eq!(fs::read(&w.index).unwrap(), b"junk");
+        assert!(!w.data.exists());
+    }
+    fs::rename(&away, &w.data).unwrap();
+    let reports = w.assert_kept("folder back", &[1, 2, 3, 4]);
+    assert!(broken(&reports).is_some(), "{reports:?}");
+}
+
+/// A damaged pack index is another fault: the repo stays closed and the index stays in place.
+#[test]
+fn damaged_pack_index_is_not_a_broken_index() {
+    let w = World::new();
+    w.git(&w.main, &["repack", "-adq"]);
+    let index = fs::read(&w.index).unwrap();
+    for e in fs::read_dir(w.main.join(".git/objects/pack")).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "idx") {
+            fs::rename(&p, w.s.root.join("good-idx")).unwrap(); // read-only
+            fs::write(&p, "junk").unwrap();
+        }
+    }
+    let e = open(&w.s, &w.main, 50).map(|(_, r)| r).unwrap_err();
     assert!(matches!(e, StoreError::Git { .. }), "{e:?}");
-    assert_eq!(w.git(&w.main, &["rev-parse", "pernix"]), tip);
+    assert_eq!(fs::read(&w.index).unwrap(), index);
+}
+
+/// `git reset` before the commit: the new item is off the board, an edit gives way to the committed
+/// version, and the report names the item and where its content is. A sealed item stays in place.
+#[test]
+fn git_reset_reports_where_the_item_is_kept() {
+    let (mut w, mut a) = World::running();
+    let mut it = a.load(rules::id(1)).unwrap();
+    it.title = "from a".into();
+    a.save(&it, Millis(40_000)).unwrap();
+    let mut done = item(5);
+    done.status = Status::Done;
+    a.create(&done, Millis(40_001)).unwrap();
+    drop(a);
+    w.git(&w.data, &["reset", "-q"]);
+    let (a, reports) = open(&w.s, &w.main, 50_000).unwrap();
+    for (n, text, end) in [
+        (1, "from a", "store version restored"),
+        (4, "title: ", "the item is not on the board"),
+    ] {
+        let of = |r: &&StoreError| matches!(r, StoreError::ForeignEdit { item, .. } if *item == Some(rules::id(n)));
+        let report = reports.iter().find(of).expect("report");
+        let StoreError::ForeignEdit {
+            kept: Some(dir), ..
+        } = report
+        else {
+            panic!("{report}");
+        };
+        let shown = report.to_string();
+        assert!(shown.contains(&rules::id(n).to_string()), "{shown}");
+        assert!(shown.contains(&*dir.to_string_lossy()), "{shown}");
+        assert!(shown.ends_with(end), "{shown}");
+        let list = fs::read_to_string(dir.with_extension("jsonl")).unwrap();
+        let md = format!("\"path\":\"{}/item.md\",\"blob\":\"", rel(n));
+        let (_, rest) = list.split_once(&md).expect("listed");
+        let blob = dir.join(format!("{}.bin", &rest[..32]));
+        assert!(fs::read_to_string(blob).unwrap().contains(text), "{n}");
+    }
+    let sealed = |r: &StoreError| matches!(r, StoreError::Tampered { item } if *item == done.id);
+    assert!(reports.iter().any(sealed), "{reports:?}");
+    let on_board = |n| pernix_store::Index::scan(&[&a]).0.index(rules::id(n));
+    assert_eq!(on_board(4), None);
+    assert!(on_board(1).is_some() && on_board(2).is_some() && on_board(5).is_some());
+    drop(a);
+    fs::remove_dir_all(w.data.join(rel(5))).unwrap();
+    w.assert_kept("git reset", &[1, 2, 3]);
 }
 
 /// The index is lost or set back while the repo is open and a write waits for its commit.
@@ -636,9 +758,10 @@ fn assert_sealed(w: &mut World, name: &str, late: &Path) {
 #[test]
 fn join_makes_a_sealed_item_equal_the_branch() {
     type Act = fn(&World);
-    let ways: [(&str, Act); 3] = [
+    let ways: [(&str, Act); 4] = [
         ("intent lost", |_| {}),
         ("index lost", |w| fs::remove_file(&w.index).unwrap()),
+        ("index broken", |w| fs::write(&w.index, "junk").unwrap()),
         ("save killed, then the branch moved", |w| {
             // The save intent must not stage old files over the sealed ones.
             fs::remove_file(&w.index).unwrap();
@@ -788,6 +911,25 @@ fn index_never_changes_an_item_the_branch_sealed() {
     }
 }
 
+/// DATA-19: git cannot give back the seal object of an item. The branch tree still names the seal,
+/// so a file staged in the item goes to quarantine as with the object there.
+#[test]
+fn item_with_an_empty_seal_object_is_still_sealed() {
+    let (w, mut a) = World::running();
+    let mut done = item(9);
+    done.status = Status::Done;
+    a.create(&done, Millis(50)).unwrap();
+    a.commit(Millis(51)).unwrap();
+    drop(a);
+    fs::write(w.data.join(rel(9)).join("extra.txt"), "added\n").unwrap();
+    w.git(&w.data, &["add", "-A"]);
+    fs::write(object(&w, &format!("{}/seal", rel(9))), "").unwrap();
+    let mut a = open(&w.s, &w.main, 60).unwrap().0;
+    a.commit(Millis(61)).unwrap();
+    let check = a.seal_check(done.id, Millis(62)).unwrap().0;
+    assert_eq!(check, SealCheck::Match);
+}
+
 /// TEXT-2: only a root file was behind, so the report names no items.
 #[test]
 fn join_of_a_root_file_names_no_items() {
@@ -826,25 +968,32 @@ fn quarantine_lines_survive_a_lost_index() {
     assert!(!reports.iter().any(edit), "{reports:?}");
 }
 
-/// The same when no quarantine file can be written: the lines are never only in memory.
+/// The same when no quarantine file can be written: the lines are never only in memory,
+/// also when index and branch agree after a `git reset`.
 #[cfg(unix)]
 #[test]
 fn quarantine_lines_survive_a_failed_write() {
     use std::os::unix::fs::PermissionsExt;
-    let w = World::new();
-    fs::write(w.data.join("alice/by-hand.txt"), "by hand\n").unwrap();
-    open(&w.s, &w.main, 50).unwrap();
-    let man = w.data.join("alice/quarantine.jsonl");
-    let lines = fs::read_to_string(&man).unwrap();
-    fs::remove_file(&w.index).unwrap();
-    let dir = w.data.join("alice/quarantine");
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
-    let _ = open(&w.s, &w.main, 60);
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
-    let (mut a, reports) = open(&w.s, &w.main, 70).unwrap();
-    a.commit(Millis(71)).unwrap();
-    let now = fs::read_to_string(&man).unwrap_or_default();
-    assert!(now.starts_with(&lines), "{now}\n{reports:?}");
+    for reset in [false, true] {
+        let w = World::new();
+        fs::write(w.data.join("alice/by-hand.txt"), "by hand\n").unwrap();
+        open(&w.s, &w.main, 50).unwrap();
+        let man = w.data.join("alice/quarantine.jsonl");
+        let lines = fs::read_to_string(&man).unwrap();
+        if reset {
+            w.git(&w.data, &["reset", "-q"]);
+        } else {
+            fs::remove_file(&w.index).unwrap();
+        }
+        let dir = w.data.join("alice/quarantine");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let _ = open(&w.s, &w.main, 60);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(on_disk(&w.data, &lines), "{reset}: after the failed write");
+        let (mut a, reports) = open(&w.s, &w.main, 70).unwrap();
+        a.commit(Millis(71)).unwrap();
+        assert!(on_disk(&w.data, &lines), "{reset}: {reports:?}");
+    }
 }
 
 /// B sealed item 1 and the branch has it. A's late thread in it is in no commit.

@@ -322,6 +322,7 @@ impl Repo {
             own.push(boot.login.clone());
         }
         let mut reports = boot.reports;
+        reports.extend(worktree::mend_index(&git, &paths)?);
         let redo = merge::finish_intent(&git, &paths)?;
         let head = text(&git.run(GitOp::Bootstrap, &paths.data, &["rev-parse", BRANCH])?);
         let origin = boot.config.origin.is_some();
@@ -1242,6 +1243,8 @@ impl Repo {
         id: Option<ItemId>,
         write: impl FnOnce(&mut Vec<u8>, &mut Vec<PathBuf>) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
+        // A failed save left its intent, which this one would replace.
+        self.mending(Self::finish_save)?;
         let intent = self.intent();
         let body: Vec<u8> = rels
             .iter()
@@ -1297,6 +1300,25 @@ impl Repo {
     /// scan nor the next commit takes its gaps for deletions. A sealed item that a join touched is
     /// made equal to the index like any other.
     fn scan(&mut self, now: Millis) -> Result<(), StoreError> {
+        self.mending(|repo| repo.scan_once(now))
+    }
+
+    /// Runs `step`, once more when it failed because the index broke while the repo is open.
+    fn mending(
+        &mut self,
+        step: impl Fn(&mut Self) -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
+        let r = step(self);
+        if matches!(r, Err(StoreError::Git { .. }))
+            && let Some(e) = worktree::mend_index(&self.git, &self.paths)?
+        {
+            self.reports.push(e);
+            return step(self);
+        }
+        r
+    }
+
+    fn scan_once(&mut self, now: Millis) -> Result<(), StoreError> {
         self.finish_save()?;
         if let Some(j) = rejoin::run(&self.git, &self.paths, &self.login, &self.head, now)? {
             self.persisted.clear();
@@ -1350,12 +1372,15 @@ impl Repo {
         if !foreign.is_empty() {
             let q = format!("{}/{QUARANTINE_DIR}", self.login);
             let m = format!("{}/{QUARANTINE_MANIFEST}", self.login);
-            // The quarantine rewrites its manifest, so foreign bytes there leave first (held
-            // in memory); everything else stays on disk until its quarantine copy landed.
+            // The quarantine rewrites its manifest, so foreign bytes there leave first, once their
+            // own blob is written; everything else stays on disk until its quarantine copy landed.
             let (man, rest): (Vec<&Foreign>, Vec<&Foreign>) =
                 foreign.iter().partition(|f| f.rel == m);
-            self.undo(&man)?;
             let login = self.login.clone();
+            for b in man.iter().filter_map(|f| f.bytes.as_ref()) {
+                quarantine::keep(&data, &login, b)?;
+            }
+            self.undo(&man)?;
             self.journal(&[&q, &m], now, None, |_, touched| {
                 for f in &foreign {
                     if let Some(b) = &f.bytes {
@@ -1383,12 +1408,21 @@ impl Repo {
                 }
             }
             for item in items {
-                let paths = foreign
-                    .iter()
-                    .filter(|f| f.item == item)
-                    .map(|f| PathBuf::from(&f.rel))
-                    .collect();
-                self.reports.push(StoreError::ForeignEdit { item, paths });
+                let of: Vec<&Foreign> = foreign.iter().filter(|f| f.item == item).collect();
+                let md = |dir| data.join(dir).join(ITEM_MD);
+                self.reports.push(StoreError::ForeignEdit {
+                    item,
+                    paths: of.iter().map(|f| PathBuf::from(&f.rel)).collect(),
+                    kept: of
+                        .iter()
+                        .any(|f| f.bytes.is_some())
+                        .then(|| data.join(&q).into()),
+                    off_board: item.is_some()
+                        && of
+                            .iter()
+                            .filter_map(|f| sealed_dir(&f.rel))
+                            .all(|dir| !md(dir).exists()),
+                });
             }
         }
         if !unsettled.is_empty() {
@@ -1481,12 +1515,23 @@ impl Repo {
         self.git.run(GitOp::Commit, &self.paths.data, &args)
     }
 
-    /// Deletes untracked foreign files and restores tracked ones from the index.
+    /// Deletes untracked foreign files and restores tracked ones from the index. An item folder that
+    /// is empty after that goes too, or the board lists it as an unreadable item.
     fn undo(&self, found: &[&Foreign]) -> Result<(), StoreError> {
         let mut restore: Vec<u8> = Vec::new();
         for f in found {
             if f.untracked {
-                remove(&self.paths.data.join(&f.rel))?;
+                let full = self.paths.data.join(&f.rel);
+                remove(&full)?;
+                if let Some(dir) = f.item.and_then(|_| sealed_dir(&f.rel)) {
+                    let dir = self.paths.data.join(dir);
+                    // Stops at the first folder that still holds something.
+                    let _ = full
+                        .ancestors()
+                        .skip(1)
+                        .take_while(|p| p.starts_with(&dir))
+                        .try_for_each(fs::remove_dir);
+                }
             } else {
                 restore.extend_from_slice(f.rel.as_bytes());
                 restore.push(0);

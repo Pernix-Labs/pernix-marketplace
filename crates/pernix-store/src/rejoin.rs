@@ -5,6 +5,7 @@
 //! other difference means the branch moved without the index, or the index was lost or replaced.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -54,18 +55,24 @@ pub(crate) fn run(
     };
     let blobs = texts(git, data, &o, &t)?;
     let diff = differing(&o, &t);
-    if !diff.iter().any(|p| behind(p, &o, &t, &blobs)) && !any_sealed(git, data, head, &diff)? {
+    if diff.is_empty() {
+        return Ok(None);
+    }
+    // The store never writes to an item that the branch sealed, but for a restore.
+    let seals = seals(git, data, head, &diff)?;
+    let early =
+        |p: &[u8]| indexable(p) && dir_of(p).is_some_and(|d| seals.contains_key(&seal_of(d)));
+    if !diff.iter().any(|p| behind(p, &o, &t, &blobs) || early(p)) {
         return Ok(None);
     }
 
     // A failure before the `read-tree` below leaves index and files as they are.
     let ours = merge::ls_tree(git, data, head)?;
+    let sealed =
+        |p: &[u8]| indexable(p) && dir_of(p).is_some_and(|d| ours.contains_key(&seal_of(d)));
     let index_tree = git.run(GitOp::Commit, data, &["write-tree"])?;
     let mut theirs = merge::ls_tree(git, data, &text(&index_tree))?;
     let restored = restored(git, data, &ours, &theirs)?;
-    // The store never writes to an item that the branch sealed, but for a restore.
-    let sealed =
-        |p: &[u8]| indexable(p) && dir_of(p).is_some_and(|d| ours.contains_key(&seal_of(d)));
     let gaps: Vec<&[u8]> = diff
         .into_iter()
         .filter(|p| behind(p, &o, &t, &blobs) || sealed(p))
@@ -247,24 +254,27 @@ fn md_of(dir: &[u8]) -> Vec<u8> {
     [dir, b"/", ITEM_MD.as_bytes()].concat()
 }
 
-/// Whether `head` has a seal in the dir of any of `diff` that an index can hold.
-fn any_sealed(git: &Git, data: &Path, head: &str, diff: &[&[u8]]) -> Result<bool, StoreError> {
-    let dirs: BTreeSet<&[u8]> = diff
+/// The seals `head` has in the dirs of `diff`. `ls-tree` reads no blob, so an unreadable seal
+/// object still counts (DATA-19), and it lists only these paths, not the whole branch.
+fn seals(git: &Git, data: &Path, head: &str, diff: &[&[u8]]) -> Result<merge::Tree, StoreError> {
+    let names: BTreeSet<Vec<u8>> = diff
         .iter()
         .filter(|p| indexable(p))
         .filter_map(|p| dir_of(p))
+        .map(seal_of)
         .collect();
-    if dirs.is_empty() {
-        return Ok(false);
+    let names: Vec<OsString> = names.into_iter().map(|n| os_path(&n).into()).collect();
+    let mut tree = merge::Tree::new();
+    // Chunks keep each command line short, also on Windows.
+    for chunk in names.chunks(200) {
+        let args = [
+            &["ls-tree".into(), "-z".into(), head.into(), "--".into()],
+            chunk,
+        ]
+        .concat();
+        tree.extend(merge::parse_tree(&git.run(GitOp::Commit, data, &args)?));
     }
-    let names: Vec<u8> = dirs
-        .iter()
-        .flat_map(|d| [head.as_bytes(), b":", &seal_of(d), b"\n"].concat())
-        .collect();
-    let out = git.run_input(GitOp::Commit, data, &["cat-file", "--batch-check"], &names)?;
-    Ok(out
-        .split(|&b| b == b'\n')
-        .any(|l| !l.is_empty() && !l.ends_with(b" missing")))
+    Ok(tree)
 }
 
 fn name(p: &[u8]) -> &[u8] {

@@ -69,6 +69,21 @@ pub(crate) fn manifest_line(
     out
 }
 
+/// Writes `bytes` to `<login>/quarantine/<32 hex>.bin` under `data`, tmp + rename; returns the hex.
+pub(crate) fn keep(data: &Path, login: &str, bytes: &[u8]) -> Result<String, StoreError> {
+    let hex = address(bytes);
+    let blob = data.join(quarantine_blob(login, &hex));
+    let dir = data.join(login).join(QUARANTINE_DIR);
+    fs::create_dir_all(&dir).map_err(io_err(&dir))?;
+    // Identical bytes share one file (D10).
+    if !blob.exists() {
+        let tmp = dir.join(format!("{TMP_PREFIX}{hex}"));
+        fs::write(&tmp, bytes).map_err(io_err(&tmp))?;
+        fs::rename(&tmp, &blob).map_err(io_err(&blob))?;
+    }
+    Ok(hex)
+}
+
 /// Writes `bytes` to `<login>/quarantine/<32 hex>.bin` and appends a manifest line to
 /// `<login>/quarantine.jsonl` under `data`, both tmp + rename. Returns the relative paths
 /// written, for the caller's `update-index` (D3, D10).
@@ -83,17 +98,8 @@ pub(crate) fn add(
     src: &str,
     now: Millis,
 ) -> Result<Vec<String>, StoreError> {
-    let hex = address(bytes);
+    let hex = keep(data, login, bytes)?;
     let blob_rel = quarantine_blob(login, &hex);
-    let blob = data.join(&blob_rel);
-    let dir = data.join(login).join(QUARANTINE_DIR);
-    fs::create_dir_all(&dir).map_err(io_err(&dir))?;
-    // Identical bytes share one file (D10).
-    if !blob.exists() {
-        let tmp = dir.join(format!("{TMP_PREFIX}{hex}"));
-        fs::write(&tmp, bytes).map_err(io_err(&tmp))?;
-        fs::rename(&tmp, &blob).map_err(io_err(&blob))?;
-    }
     let man_rel = quarantine_manifest(login);
     let man = data.join(&man_rel);
     let tmp = data.join(login).join(format!("{TMP_PREFIX}quarantine"));

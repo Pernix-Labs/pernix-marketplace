@@ -894,7 +894,7 @@ fn s08_hand_edits_and_foreign_commits_lose_nothing() {
     let local = out
         .reports
         .iter()
-        .filter(|r| matches!(r, StoreError::ForeignEdit { item: Some(i), paths } if *i == x && paths.len() == 3))
+        .filter(|r| matches!(r, StoreError::ForeignEdit { item: Some(i), paths, .. } if *i == x && paths.len() == 3))
         .count();
     assert_eq!(local, 1, "{out:?}");
     reports.extend(out.reports);
@@ -1137,7 +1137,7 @@ fn hand_edit_of_jsonl_before_append_is_quarantined() {
     repo.save(&it, Millis(30)).unwrap();
     let out = repo.commit(Millis(40)).unwrap();
     assert!(
-        out.reports.iter().any(|r| matches!(r, StoreError::ForeignEdit { item: Some(i), paths } if *i == id && paths.iter().any(|p| p.ends_with("history.jsonl")))),
+        out.reports.iter().any(|r| matches!(r, StoreError::ForeignEdit { item: Some(i), paths, .. } if *i == id && paths.iter().any(|p| p.ends_with("history.jsonl")))),
         "{:?}",
         out.reports
     );
