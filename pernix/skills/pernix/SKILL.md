@@ -20,7 +20,8 @@ Pernix is the board. You read and change it only through the `pernix` CLI. Add `
 - Inside an Orca terminal the CLI sends your claim by itself, from `ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY` and `ORCA_WORKTREE_ID`.
 - Never set, change or unset those variables.
 - When your start prompt gives `PERNIX_AGENT` and `PERNIX_MODEL`, prefix every `pernix` call with them, for example `PERNIX_AGENT=<agent> PERNIX_MODEL=<model> pernix item show <id>`.
-- Exit 13 (not verified) means stop and report. Never retry as another identity.
+- An Orca restart can give your terminal a new handle while your environment keeps the old one. Pernix still knows you: go on and change nothing.
+- Exit 13 (not verified) means stop and report. Never retry as another identity. Worker or coordinator: tell whoever started you with `orca orchestration send`. Foreman: tell the human. A new session needs a new terminal, the old one keeps the old handle.
 
 ## Items
 
@@ -130,7 +131,7 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 | 10 | rule | the board rules refused the change |
 | 11 | store | the daemon's store refused or failed the write |
 | 12 | auth | not authorized |
-| 13 | not-verified | claim not verified: stop and report |
+| 13 | not-verified | claim not verified: stop and report, see Claim |
 | 14 | channel-not-allowed | command not allowed on this channel |
 | 15 | bad-request | the daemon rejected the request |
 | 16 | not-found | no such item, thread, file, project, ruling or context entry |

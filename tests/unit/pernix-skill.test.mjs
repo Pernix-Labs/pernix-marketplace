@@ -95,7 +95,7 @@ test('reach section', () => {
 
 test('claim section', () => {
   has(section('Claim'), '`ORCA_TERMINAL_HANDLE`', '`ORCA_PANE_KEY`', '`ORCA_WORKTREE_ID`', 'Never set, change or unset', '`PERNIX_AGENT`', '`PERNIX_MODEL`',
-    'PERNIX_AGENT=<agent> PERNIX_MODEL=<model> pernix', 'Exit 13', 'Never retry as another identity')
+    'PERNIX_AGENT=<agent> PERNIX_MODEL=<model> pernix', 'Exit 13', 'Never retry as another identity', 'An Orca restart can give your terminal a new handle', 'needs a new terminal')
 })
 
 test('items section', () => {
