@@ -146,7 +146,7 @@ fn resolve<'p>(
         .and_then(|h| p.terms.row(h))
         .or_else(|| pane.and_then(|k| rows.iter().find(|r| *r.pane_key == *k)))
         .or_else(|| pty.and_then(|k| rows.iter().find(|r| r.pty_id.as_deref() == Some(k))))
-        .or_else(|| p.terms.row(handle))
+        .or_else(|| p.terms.at(handle))
 }
 
 impl LiveTracker {

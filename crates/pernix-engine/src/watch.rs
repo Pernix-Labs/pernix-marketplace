@@ -509,7 +509,7 @@ fn mailbox_with(
         .iter()
         .filter(|(h, _)| {
             terms
-                .row(h.as_str())
+                .at(h.as_str())
                 .is_some_and(|r| match (&k.pane, &k.pty) {
                     (None, None) => true,
                     (pane, pty) => {
@@ -521,22 +521,30 @@ fn mailbox_with(
         .max_by_key(|j| j.1)
         .map(|j| j.0)
         .ok_or(NoMail::NoRow)?;
+    // The row's handle now: a changed agent rings on its current terminal (R2.1).
     let h = h.as_str();
+    let cur = &*terms.at(h).ok_or(NoMail::NoRow)?.handle;
     // 2: coordinator of a run; several -> the last in snapshot order.
     if let Some(r) = snap
         .runs
         .rows
         .iter()
-        .rfind(|r| r.coordinator_handle.as_deref() == Some(h))
+        .rfind(|r| r.coordinator_handle.as_deref() == Some(cur))
     {
         return Mailbox::run(&r.id).ok_or(NoMail::NoRow);
     }
-    // 3: a worker terminal is rung only while some dispatch on it is not settled (DA1).
+    // 3: a worker terminal is rung only while some dispatch on it is not settled (DA1). Rows of
+    // any handle of the agent count.
+    let hs = terms.ids().handles(h, terms);
     let mut rows = snap
         .workers
         .rows
         .iter()
-        .filter(|w| w.terminal_handle.as_deref() == Some(h))
+        .filter(|w| {
+            w.terminal_handle
+                .as_deref()
+                .is_some_and(|t| hs.iter().any(|x| x.as_str() == t))
+        })
         .peekable();
     if rows.peek().is_some() {
         let mut active = false;
@@ -554,7 +562,7 @@ fn mailbox_with(
         }
     }
     // 4: a coordinator-less active worker or a plain agent terminal: the bare handle.
-    Mailbox::term(h).ok_or(NoMail::NoRow)
+    Mailbox::term(cur).ok_or(NoMail::NoRow)
 }
 
 /// The state fields Orca sent for worker `w`, with their names.
@@ -1435,7 +1443,7 @@ impl Watch {
         let mut ops = Vec::new();
         let mut sub = |state: &mut State, h: Option<Handle>| {
             let Some(h) = h else { return };
-            let row = terms.row(h.as_str());
+            let row = terms.at(h.as_str());
             let w = resolve(
                 state,
                 Some(h),
@@ -1678,6 +1686,10 @@ impl Watch {
         self.flush(&ops);
     }
 
+    pub(crate) fn terms(&self) -> &TermIndex {
+        &self.terms
+    }
+
     /// Orca change: handles seen on another terminal leave their old key; keeps `terms` for
     /// auto-watch and `snap` for doorbell mailboxes; `up` = Orca reachable. Every open cycle is
     /// re-evaluated; a moved mailbox may ring again (R2.5, R3.5).
@@ -1847,14 +1859,20 @@ impl Watch {
 
 #[cfg(test)]
 mod tests {
+    use std::io;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use pernix_model::{Handle, Millis};
-    use pernix_orca::{Run, Snapshot, Terminal, Worker};
+    use pernix_orca::{Path, Run, Snapshot, Terminal, Worker};
 
     use super::{KNOWN_LIVE, NoMail, SETTLED, log_unknown, mailbox, mailbox_with, settled};
+    use crate::core::DataDir;
+    use crate::identity::{Caller, Look, Proc, StartOf, load};
     use crate::journal::{Key, Op, State};
+    use crate::testutil::Scratch;
     use crate::verify::TermIndex;
+    use crate::verify::tests::{NOW, claim, published, term};
 
     const H: &str = "term_00000000-0000-4000-8000-00000000000a";
 
@@ -2134,6 +2152,87 @@ mod tests {
             let got = mb(vec![row("tab1:leaf1")], vec![], vec![worker(f, v)]);
             assert_eq!(got, Err(NoMail::InactiveWorker), "field {f} = {v}");
         }
+    }
+
+    fn key_of(h: &str) -> Key {
+        let mut s = State::default();
+        s.apply(&Op::Key {
+            w: 0,
+            pane: Some("tab1:leaf1"),
+            pty: Some("pty1"),
+            h: Handle::new(h),
+            wt: Some("wt1"),
+            human: false,
+            at: Millis(1),
+        });
+        s.keys.remove(&0).expect("key")
+    }
+
+    /// H1 was accepted on its row, then Orca gave the pane H2 (same incarnation). The rings
+    /// follow the changed agent (R2.1, R4.1) and stop when its recorded process is gone.
+    #[test]
+    fn changed_agent_rings_on_current_row() {
+        const H2: &str = "term_00000000-0000-4000-8000-00000000000b";
+        let dir = Scratch::new("watch-changed");
+        let data = DataDir(dir.to_path_buf());
+        let alive = Arc::new(AtomicBool::new(true));
+        let live = Arc::clone(&alive);
+        let start_of: StartOf = Arc::new(move |_: u32| {
+            if live.load(Ordering::SeqCst) {
+                Ok(100u64)
+            } else {
+                Err(io::Error::from(io::ErrorKind::NotFound))
+            }
+        });
+        let ids = load(&data, Millis(0), start_of);
+        let mut row1 = term(H, "tab1:leaf1", None, "wt1");
+        row1.incarnation = Some("inc-1".into());
+        let p = published(vec![row1], &[], &[], Path::Socket);
+        let c = Caller {
+            proc: Proc {
+                pid: 10,
+                start: 100,
+            },
+            handle: Handle::new(H).unwrap(),
+            pane: Some("tab1:leaf1".into()),
+        };
+        ids.verify(
+            &claim(H, "tab1:leaf1", "wt1"),
+            Some(&c),
+            &p,
+            NOW,
+            Millis(NOW as i64),
+            Look::Fresh,
+        )
+        .unwrap();
+        let ids = Arc::new(ids);
+        let view = |runs: Vec<Run>| {
+            let mut row2 = term(H2, "tab1:leaf1", None, "wt1");
+            row2.incarnation = Some("inc-1".into());
+            let mut s = Snapshot::empty();
+            s.terminals.rows = Arc::from(vec![row2]);
+            s.runs.rows = Arc::from(runs);
+            let mut t = TermIndex::build(&s.terminals.rows, &s.runs.rows, &s.workers.rows);
+            t.set_ids(Arc::clone(&ids));
+            (s, t)
+        };
+        let ring = |runs: Vec<Run>| {
+            let (s, t) = view(runs);
+            mailbox(&key_of(H), &s, &t).map(|m| m.as_str().to_owned())
+        };
+        let on = |h: &str| Run {
+            id: "run_a1".into(),
+            coordinator_handle: Some(h.into()),
+        };
+        // No run: the current terminal, not the joined handle H1.
+        assert_eq!(ring(vec![]), Ok(H2.into()));
+        // Run coordinated by the current handle: its run.
+        assert_eq!(ring(vec![on(H2)]), Ok("run:run_a1".into()));
+        // Run coordinated by the old handle only: the current terminal.
+        assert_eq!(ring(vec![on(H)]), Ok(H2.into()));
+        // Recorded process gone: no row for the agent, no ring.
+        alive.store(false, Ordering::SeqCst);
+        assert_eq!(ring(vec![]), Err(NoMail::NoRow));
     }
 
     #[test]

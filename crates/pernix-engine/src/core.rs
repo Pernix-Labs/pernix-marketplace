@@ -1361,6 +1361,16 @@ impl Core {
         {
             return Err(CoreError::BadRequest("via"));
         }
+        // Stored under the agent's first handle, so a changed agent keeps one identity in items.
+        if let pernix_model::CommandKind::Start(pernix_model::StartArgs {
+            assignee: pernix_model::StartAssignee::Agent(a),
+            ..
+        })
+        | pernix_model::CommandKind::Restart(pernix_model::RestartArgs { start: a, .. })
+        | pernix_model::CommandKind::RecordDispatch(a) = &mut cmd.kind
+        {
+            a.actor.handle = self.watch.terms().first(a.actor.handle);
+        }
         let (slot, mut item) = self.load(id)?;
         self.case_ids(slot, &item, &mut cmd)?;
         self.tasks_gate(&item, &cmd.kind)?;
