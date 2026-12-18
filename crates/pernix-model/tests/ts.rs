@@ -16,9 +16,9 @@ use pernix_model::wire::{
     FocusTerminal, Health, ItemPath, ItemView, ListenView, LoginBound, LoginRequest, LoginsRequest,
     MarkRead, Notes, OwnLogins, PairLink, PairRequest, ProjectCommand, ProjectEventView,
     ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest,
-    Rendered, RepoRequest, RepoSynced, Restored, Revoked, SealChanges, SearchHits, SessionExchange,
-    SessionToken, SetAutoApproveDefault, SetAutoMergeDefault, SetLimit, Staged, SystemStatus,
-    TasksCheck, WatchAck, WatchHello, WatchLine,
+    Rendered, RepoRequest, RepoSynced, Restored, Revoked, RoleAgents, SealChanges, SearchHits,
+    SessionExchange, SessionToken, SetAutoApproveDefault, SetAutoMergeDefault, SetLimit,
+    SetRoleAgent, Staged, SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -87,6 +87,8 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         AddListenAddr,
         PairRequest,
         PairLink,
+        RoleAgents,
+        SetRoleAgent,
     );
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)

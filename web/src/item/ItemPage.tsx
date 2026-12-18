@@ -19,7 +19,17 @@ import { HistoryList } from "./HistoryList";
 import { ItemLoadError, ItemSkeleton, takeSkeletonFocus } from "./lazy";
 import { Notice } from "./Notice";
 import { Overview } from "./Overview";
-import { annotate, assign, attachments, docs, Panel, type Part, reports, threads } from "./panels";
+import {
+  annotate,
+  assign,
+  attachments,
+  docs,
+  Panel,
+  type Part,
+  reports,
+  roleAgents,
+  threads,
+} from "./panels";
 import { useItem } from "./useItem";
 
 export const notFound = (f: Fail) =>
@@ -150,6 +160,9 @@ export function ItemPage({ params }: { params: Params }) {
   const attachmentsPanel = (
     <Panel of={attachments} props={props} failed="Can't load attachments" key="attachments" />
   );
+  const agentsPanel = view.roleAgents && (
+    <Panel of={roleAgents} props={props} failed="Can't load the agents" key="agents" />
+  );
   const canMove = view.writable && writable;
   return (
     <div class="px-item">
@@ -180,6 +193,7 @@ export function ItemPage({ params }: { params: Params }) {
                 <Panel of={assign} props={props} failed="Can't load assignments" key="assign" />
                 {attachmentsPanel}
                 <Details view={view} system={system} mobile now={now} set={set} fresh={fresh} />
+                {agentsPanel}
                 {view.history.length > 0 && <HistoryList view={view} now={now} />}
               </>
             ))}
@@ -199,6 +213,7 @@ export function ItemPage({ params }: { params: Params }) {
           </div>
           <aside class="px-item__side">
             <Details view={view} system={system} now={now} set={set} fresh={fresh} />
+            {agentsPanel}
           </aside>
         </div>
       )}

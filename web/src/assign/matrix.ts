@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
-import type { AgentMatrixView, CommandKind, Effort, MatrixSource } from "../api";
+import type { AgentMatrixView, CommandKind, Effort, ItemView, MatrixSource } from "../api";
 import { agents } from "../client/assign";
 import { NO_EFFORT } from "../form/text";
 import { effortLabel } from "../text/labels";
@@ -13,6 +13,8 @@ export const AGENT_FIRST = "Choose an agent first";
 export const NONE_OFFERED = "None offered";
 export const noEfforts = (model: string) => `Orca lists no effort levels for ${model}.`;
 export const UNLISTED = "Orca no longer lists this. Pick another before starting.";
+export const AGENT_DEFAULT = "Agent's own default";
+export const ROLE_UNAVAILABLE = "You can choose another agent once Orca answers.";
 export const READ_FAILED = "Can't load the agent list";
 
 export type Saved = { agent: string; model: string; effort: string };
@@ -52,42 +54,62 @@ export function notice(source: MatrixSource, reason: string | null): Notice | nu
   }
 }
 
-const keep = (saved: string, here: boolean, os: SelectOption[]): SelectOption[] =>
+const keep = (
+  saved: string,
+  here: boolean,
+  os: SelectOption[],
+  helper: string | undefined = UNLISTED,
+): SelectOption[] =>
   here && saved && !os.some((o) => o.value === saved)
-    ? [{ value: saved, label: saved, helper: UNLISTED }, ...os]
+    ? [{ value: saved, label: saved, helper }, ...os]
     : os;
 
-export function lists(m: AgentMatrixView, agent: string, model: string, saved: Saved): Lists {
+/** `asGiven`: a role entry, whose model and effort go to the agent unchecked, so an alias Orca does not list (`opus`) is a plain choice. */
+export function lists(
+  m: AgentMatrixView,
+  agent: string,
+  model: string,
+  saved: Saved,
+  asGiven = false,
+): Lists {
   const a = m.agents.find((x) => x.name === agent);
   const mo = a?.models.find((x) => x.id === model);
   const sameAgent = agent === saved.agent;
   const sameModel = sameAgent && model === saved.model;
   const agentOnly = a !== undefined && a.models.length === 0 && model === "";
+  // Orca has no effort list for an alias or the agent's own default: offer every effort the agent knows.
+  const offered = mo?.efforts ?? (asGiven ? [...new Set(a?.models.flatMap((x) => x.efforts))] : []);
   const efforts =
     agentOnly || mo?.efforts.length === 0
       ? []
       : [
           { value: "", label: NO_EFFORT },
-          ...(mo?.efforts ?? []).map((e) => ({ value: e, label: effortLabel(e) })),
+          ...offered.map((e) => ({ value: e, label: effortLabel(e) })),
         ];
+  const unlisted = asGiven ? "" : UNLISTED;
+  const n = notice(m.source, m.reason);
   return {
     agents: keep(
       saved.agent,
       sameAgent,
       m.agents.map((x) => ({ value: x.name, label: x.label })),
     ),
-    models: keep(
-      saved.model,
-      sameModel,
-      (a?.models ?? []).map((x) =>
-        x.recommended
-          ? { value: x.id, label: x.label, helper: RECOMMENDED }
-          : { value: x.id, label: x.label },
+    models: [
+      ...(asGiven && a ? [{ value: "", label: AGENT_DEFAULT }] : []),
+      ...keep(
+        saved.model,
+        asGiven ? sameAgent : sameModel,
+        (a?.models ?? []).map((x) =>
+          x.recommended
+            ? { value: x.id, label: x.label, helper: RECOMMENDED }
+            : { value: x.id, label: x.label },
+        ),
+        unlisted,
       ),
-    ),
-    efforts: keep(saved.effort, sameModel, efforts),
+    ],
+    efforts: keep(saved.effort, sameModel, efforts, unlisted),
     agentOnly,
-    notice: notice(m.source, m.reason),
+    notice: n && asGiven && m.source === "unavailable" ? { ...n, body: ROLE_UNAVAILABLE } : n,
   };
 }
 
@@ -126,6 +148,12 @@ export function modelSends(next: Saved, saved: Saved, m = last): CommandKind[] {
     out.push({ kind: "edit-effort", effort: (next.effort || null) as Effort | null });
   return out;
 }
+
+export const savedOf = (v: ItemView): Saved => ({
+  agent: v.agent ?? "",
+  model: v.model ?? "",
+  effort: v.effort ?? "",
+});
 
 /** R2.1: one read per mount, no polling; a failed read keeps the last matrix. */
 export function useMatrix() {

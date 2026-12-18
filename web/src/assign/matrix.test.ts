@@ -216,3 +216,16 @@ describe("modelSends (F1: the daemon checks every edit against the stored values
     expect(modelSends(was, was, m)).toEqual([]);
   });
 });
+
+test("a role entry keeps an alias Orca does not list as a plain choice, with the agent's efforts", () => {
+  const was = { agent: "claude", model: "alias", effort: "medium" };
+  const l = lists(m, "claude", "alias", was, true);
+  expect(l.models.slice(0, 2)).toEqual([
+    { value: "", label: "Agent's own default" },
+    { value: "alias", label: "alias", helper: "" },
+  ]);
+  expect(JSON.stringify(l)).not.toContain(UNLISTED);
+  expect(values(l.efforts)).toEqual(expect.arrayContaining(["", "medium", "low", "max"]));
+  expect(values(lists(m, "claude", "opus", was, true).models)).toContain("alias");
+  expect(values(lists(m, "codex", "", was, true).models)).not.toContain("alias");
+});

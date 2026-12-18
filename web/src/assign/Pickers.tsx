@@ -33,6 +33,7 @@ export function MatrixPickers({
   onChange,
   children,
   aim = false,
+  asGiven = false,
 }: {
   values: Saved;
   saved: Saved;
@@ -42,6 +43,7 @@ export function MatrixPickers({
   children?: ComponentChildren;
   /** Focus the Agent field once its list is read, and keep it in view above the Save bar. */
   aim?: boolean;
+  asGiven?: boolean;
 }) {
   const { m, failed, retry } = useMatrix();
   const agentField = useRef<HTMLDivElement>(null);
@@ -55,7 +57,7 @@ export function MatrixPickers({
     agentField.current?.querySelector<HTMLElement>(".px-select")?.focus({ preventScroll: true });
     agentField.current?.scrollIntoView({ block: "center" });
   }, [aim, m, failed]);
-  const l = m && lists(m, v.agent, v.model, saved);
+  const l = m && lists(m, v.agent, v.model, saved, asGiven);
   const banner = size === "touch" ? "mobile" : "desktop";
   const label = (os: SelectOption[], x: string) => os.find((o) => o.value === x)?.label ?? x;
   // R2.8: until the list is read, the selects show the held values read-only.
@@ -128,10 +130,10 @@ export function MatrixPickers({
                     ? NO_AGENTS
                     : noModels(label(l?.agents ?? [], v.agent))
               }
-              value={v.model || null}
+              value={asGiven && v.agent ? v.model : v.model || null}
               size={size}
               {...ro("model")}
-              onChange={(x) => m && onChange(modelChange(m, v.agent, x, v.effort))}
+              onChange={(x) => m && x !== v.model && onChange(modelChange(m, v.agent, x, v.effort))}
             />
           </div>
           {l && l.efforts.length === 0 ? (

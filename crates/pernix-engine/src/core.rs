@@ -2655,6 +2655,7 @@ impl Core {
         wire::RoleAgents {
             role_agents,
             history,
+            built_in: pernix_model::RoleAgent::builtin(),
         }
     }
 

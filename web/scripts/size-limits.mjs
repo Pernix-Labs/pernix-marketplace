@@ -71,6 +71,10 @@ export const SIZES = {
   "src/system/SystemPage.tsx": 17622,
 
   "src/assign/AssignTab.tsx": 11494,
+
+  "src/item/RoleAgents.tsx": 11782,
+
+  "src/system/RoleDefaults.tsx": 14754,
 };
 
 /**
@@ -228,6 +232,8 @@ export const LAZY_IMPORTS = [
   "src/annotate/AnnotateView.tsx > src/annotate/NoteEditor.tsx",
   "src/annotate/DescriptionNotes.tsx > src/annotate/NoteEditor.tsx",
 
+  "src/assign/RoleRows.tsx > src/item/ConfirmDialog.tsx",
+
   "src/attach/AttachmentsCard.tsx > src/attach/upload.tsx",
 
   "src/board/BoardPage.tsx > src/board/legacy.ts",
@@ -263,6 +269,8 @@ export const LAZY_IMPORTS = [
 
   "src/item/panels.tsx > src/docs/DocsTab.tsx",
 
+  "src/item/panels.tsx > src/item/RoleAgents.tsx",
+
   "src/item/panels.tsx > src/item/changes.tsx",
 
   "src/item/panels.tsx > src/item/stages.tsx",
@@ -290,6 +298,8 @@ export const LAZY_IMPORTS = [
   "src/system/NumberSetting.tsx > src/item/ConfirmDialog.tsx",
 
   "src/system/RepoState.tsx > src/item/ConfirmDialog.tsx",
+
+  "src/system/SettingsPage.tsx > src/system/RoleDefaults.tsx",
 
   "src/threads/Composer.tsx > src/attach/upload.tsx",
 

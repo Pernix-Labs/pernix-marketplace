@@ -382,7 +382,7 @@ test("B9 warm cache: card click -> item paint <= 600 ms, no item chunk, card nev
       assets.slice(before).filter((u) => ITEM_CHUNK.test(new URL(u).pathname)),
       "no item chunk request between click and paint",
     ).toEqual([]);
-    await expect(page.locator('main .px-panel[aria-busy="true"]')).toBeVisible();
+    await expect(page.locator('.px-item__main .px-panel[aria-busy="true"]')).toBeVisible();
     await page.goBack();
     await expect(page.locator(".px-card[data-id]").first()).toBeVisible();
   }

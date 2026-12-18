@@ -2702,6 +2702,9 @@ pub struct RoleAgents {
     pub role_agents: Vec<crate::role_agent::RoleAgentSet>,
     /// Oldest first, the current entries included.
     pub history: Vec<crate::role_agent::RoleAgentSet>,
+    /// What a role without any entry uses. Absent from an older daemon.
+    #[serde(default = "crate::role_agent::RoleAgent::builtin")]
+    pub built_in: crate::role_agent::RoleAgent,
 }
 
 /// Reply of a project write (D5): how many of the project's repos hold the event.

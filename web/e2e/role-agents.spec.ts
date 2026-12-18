@@ -1,0 +1,140 @@
+import type { Page } from "@playwright/test";
+import type { AgentMatrixView } from "../src/api";
+import { agentMatrix, itemFor, projectRow, systemSample } from "./fake/fixtures";
+import type { Fake } from "./fake/server";
+import { expect, test } from "./test";
+
+const ID = "it_0000000001";
+const UNLISTED = "Orca no longer lists this";
+const real = (): AgentMatrixView => {
+  const m = agentMatrix();
+  return {
+    ...m,
+    agents: m.agents.map((a) => ({
+      ...a,
+      models: a.models.map((x) =>
+        x.id === "opus" ? { ...x, id: "opus-5.5", label: "Opus 5.5" } : x,
+      ),
+    })),
+  };
+};
+
+const open = async (page: Page, fake: Fake, path: string) => {
+  fake.onAgents(() => ({ status: 200, body: real() }));
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(path);
+};
+const row = (page: Page, name: string) =>
+  page.locator(".px-roles__row").filter({ hasText: new RegExp(`^${name}`) });
+const change = (page: Page, name: string) =>
+  row(page, name).getByRole("button", { name: `Change ${name} agent` });
+const clear = (page: Page, name: string) =>
+  row(page, name).getByRole("button", { name: `Clear ${name} agent` });
+const dialog = (page: Page) => page.getByRole("dialog", { name: / agent for / });
+const field = (page: Page, name: string) =>
+  dialog(page).locator(`[data-field="${name}"] button.px-select`);
+async function pick(page: Page, name: string, option: string) {
+  await field(page, name).click();
+  await page.getByRole("menuitemradio", { name: option }).first().click();
+}
+const save = (page: Page) => dialog(page).getByRole("button", { name: "Save" }).click();
+const sent = (fake: Fake) => fake.mutations().filter((m) => m.path !== "/api/session");
+
+test("Settings: all of Pernix, then a project that inherits, sets and clears its own", async ({
+  fake,
+  page,
+}) => {
+  fake.setSystem(systemSample);
+  await open(page, fake, "/settings");
+  await expect(page.locator(".px-roles__row")).toHaveCount(5);
+  await expect(row(page, "QA")).toContainText("claude · opus · effort medium");
+  await expect(row(page, "QA")).toContainText("From the built-in default");
+  await expect(clear(page, "QA")).toHaveCount(0);
+
+  await change(page, "QA").click();
+  await expect(field(page, "model")).toHaveText("opus");
+  await expect(field(page, "effort")).toHaveText("medium");
+  await field(page, "model").click();
+  await expect(page.getByRole("menuitemradio", { name: "opus", exact: true })).toBeVisible();
+  await expect(page.getByText(UNLISTED)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await save(page);
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(change(page, "QA")).toBeFocused();
+  expect(sent(fake)).toEqual([]);
+
+  await change(page, "QA").click();
+  await pick(page, "effort", "high");
+  await save(page);
+  await expect(row(page, "QA")).toContainText("claude · opus · effort high");
+  await expect(row(page, "QA")).toContainText("Set for all of Pernix");
+
+  await page.getByRole("button", { name: "Applies to" }).click();
+  await page.getByRole("menuitemradio", { name: projectRow.name }).click();
+  await expect(row(page, "QA")).toContainText("From the default for all of Pernix");
+  await change(page, "QA").click();
+  await pick(page, "agent", "Codex");
+  await expect(field(page, "model")).toHaveText("Agent's own default");
+  await save(page);
+  await expect(row(page, "QA")).toContainText("Set for this project");
+  await clear(page, "QA").click();
+  await expect(row(page, "QA")).toContainText("From the default for all of Pernix");
+  await expect(change(page, "QA")).toBeFocused();
+
+  const codex = { agent: "codex", model: null, effort: null };
+  expect(sent(fake).map((m) => m.body)).toEqual([
+    { role: "qa", entry: { agent: "claude", model: "opus", effort: "high" } },
+    { kind: "set-role-agent", role: "qa", entry: codex },
+    { kind: "set-role-agent", role: "qa", entry: null },
+  ]);
+});
+
+test("item: a role is set and cleared; the Coordinator's is the item's own agent", async ({
+  fake,
+  page,
+}) => {
+  fake.setItem(itemFor("planned", { id: ID, agent: null, model: null, effort: null }));
+  await open(page, fake, `/items/${ID}`);
+  await expect(page.locator(".px-roles__row")).toHaveCount(5);
+  await change(page, "Architect").click();
+  await pick(page, "model", "Sonnet");
+  await save(page);
+  await expect(row(page, "Architect")).toContainText("claude · sonnet");
+  await expect(row(page, "Architect")).toContainText("Set on this item");
+  await clear(page, "Architect").click();
+  await expect(row(page, "Architect")).toContainText("From the built-in default");
+
+  await change(page, "Coordinator").click();
+  await expect(field(page, "model")).toHaveText("opus");
+  await pick(page, "model", "Opus 5.5");
+  await pick(page, "effort", "high");
+  await save(page);
+  await expect(row(page, "Coordinator")).toContainText("claude · opus-5.5 · effort high");
+  await clear(page, "Coordinator").click();
+  await expect(row(page, "Coordinator")).toContainText("From the built-in default");
+
+  const role = { kind: "set-role-agent", role: "architect", quote: null };
+  expect(fake.commands().map((c) => c.body)).toEqual([
+    { ...role, entry: { agent: "claude", model: "sonnet", effort: "medium" } },
+    { ...role, entry: null },
+    { kind: "edit-agent-model", agent: "claude", model: "opus-5.5" },
+    { kind: "edit-effort", effort: "high" },
+    { kind: "edit-agent-model", agent: null, model: null },
+    { kind: "edit-effort", effort: null },
+  ]);
+});
+
+test("item: started locks the Coordinator only; a closed item has no buttons", async ({
+  fake,
+  page,
+}) => {
+  fake.setItem(itemFor("in-progress", { id: ID, locks: ["agent", "model", "effort"] }));
+  await open(page, fake, `/items/${ID}`);
+  await expect(row(page, "Coordinator")).toContainText("Can't change once the item has started.");
+  await expect(change(page, "Coordinator")).toHaveCount(0);
+  await expect(change(page, "QA")).toBeEnabled();
+  fake.setItem(itemFor("done", { id: ID }));
+  await page.reload();
+  await expect(page.locator(".px-roles__row")).toHaveCount(5);
+  await expect(page.locator(".px-roles").getByRole("button")).toHaveCount(0);
+});

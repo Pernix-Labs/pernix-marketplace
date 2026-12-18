@@ -6,9 +6,11 @@ import type {
   CommandKind,
   EventView,
   ItemView,
+  RoleAgentLevel,
   SystemStatus,
 } from "../api";
 import { Keys } from "../client/assign";
+import type { Fail } from "../client/http";
 import { command } from "../client/routes";
 import { onResync, subscribe } from "../live";
 import { assertNever } from "../text/never";
@@ -75,6 +77,19 @@ export const isGone = (v: ItemView) =>
 export const offReason = (v: ItemView, writable: boolean, system: SystemStatus | null) =>
   readOnlyText(v, system) ?? (writable ? undefined : RECONNECT);
 
+export function agentLine(agent: string | null, model: string | null, effort: string | null) {
+  const am = [agent, model].filter(Boolean).join(" · ");
+  return am && effort ? `${am} · effort ${effort}` : am;
+}
+
+export const LEVEL: Record<RoleAgentLevel, string> = {
+  start: "this start",
+  item: "item",
+  project: "project default",
+  global: "default for all of Pernix",
+  "built-in": "built-in default",
+};
+
 export type Sent = { ok: true; applied: Applied } | { ok: false; error: string };
 
 // The daemon replays a key from any point in the item's history, so a key lives only while the item is unchanged (review 2 F2).
@@ -102,15 +117,13 @@ export async function sendCommand(
     keys.done(body);
     return { ok: true, applied: r.value };
   }
-  const f = r.fail;
-  if (f.type === "api" && f.status < 500 && f.status !== 401) {
-    const d = f.error.detail;
-    return {
-      ok: false,
-      error: "rule" in d ? ruleText(d.rule, ctx, f.error.message) : f.error.message,
-    };
-  }
-  return { ok: false, error: failed };
+  return { ok: false, error: refusalText(r.fail, failed, ctx) };
+}
+
+export function refusalText(f: Fail, failed: string, ctx: RuleCtx = {}): string {
+  if (f.type !== "api" || f.status >= 500 || f.status === 401) return failed;
+  const d = f.error.detail;
+  return "rule" in d ? ruleText(d.rule, ctx, f.error.message) : f.error.message;
 }
 
 export type Apply = {

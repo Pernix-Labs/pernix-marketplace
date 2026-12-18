@@ -1,6 +1,6 @@
 import "./assign.css";
 import { useState } from "preact/hooks";
-import type { AssignmentView, ItemView } from "../api";
+import type { AssignmentView } from "../api";
 import { locksOf } from "../form/locks";
 import { Kv, Panel } from "../item/kv";
 import type { PartProps } from "../item/panels";
@@ -12,7 +12,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
 import { PathLink } from "../ui/PathLink";
 import { TermLink } from "../ui/TermLink";
-import { modelSends, type Saved } from "./matrix";
+import { modelSends, type Saved, savedOf } from "./matrix";
 import {
   ago,
   assigneeOf,
@@ -28,12 +28,6 @@ import {
 import { MatrixPickers } from "./Pickers";
 
 const SAVE_FAILED = "Couldn't save. Try again.";
-
-const savedOf = (v: ItemView): Saved => ({
-  agent: v.agent ?? "",
-  model: v.model ?? "",
-  effort: v.effort ?? "",
-});
 
 function StartCard({ view: v, set, fresh }: PartProps) {
   const { writable, system } = useLive();
