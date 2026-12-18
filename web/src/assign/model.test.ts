@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { assignment, item } from "../../e2e/fake/fixtures";
-import type { EndReason, LivenessState } from "../api";
+import type { CommandKind, Effort, EndReason, LivenessState } from "../api";
 import { READ_ONLY, RECONNECT } from "../threads/title";
 
 const H = vi.hoisted(() => ({
@@ -161,6 +161,48 @@ describe("sendCommand keys (DS14, R13.2)", () => {
     for (const fn of L.ev) fn({ id: { item: "it_s", key: "other" } });
     await sendCommand("it_s", body, "f");
     expect(H.sent[4]?.key).not.toBe(k);
+  });
+  const qa = (effort: Effort | null): CommandKind => ({
+    kind: "set-role-agent",
+    role: "qa",
+    entry: effort === null ? null : { agent: "claude", model: "sonnet", effort },
+    quote: null,
+  });
+  /** Whether `first`, sent again after its replies were lost and `later` went out, reuses its key. */
+  const reuses = async (
+    first: CommandKind,
+    later: CommandKind,
+    replies: unknown[],
+    laterOn = "it_u",
+  ) => {
+    H.sent = [];
+    H.replies = [net, net, ...replies];
+    await sendCommand("it_u", first, "f");
+    await sendCommand(laterOn, later, "f");
+    await sendCommand("it_u", first, "f");
+    return H.sent.at(-1)?.key === H.sent[0].key;
+  };
+  test.each<[string, CommandKind, CommandKind]>([
+    ["role entry", qa("high"), qa(null)],
+    [
+      "agent and model",
+      { kind: "edit-agent-model", agent: "claude", model: "sonnet" },
+      { kind: "edit-agent-model", agent: null, model: null },
+    ],
+    ["effort", { kind: "edit-effort", effort: "high" }, { kind: "edit-effort", effort: null }],
+    ["start request", { kind: "request-start" }, { kind: "cancel-start-request", reason: null }],
+    ["merge approval", { kind: "grant-merge" }, { kind: "revoke-merge" }],
+  ])("review 4 F9: %s: a later command for the same setting ends the held key", async (_, a, b) => {
+    expect(await reuses(a, b, [ok(null)])).toBe(false);
+    // The later command may have landed too when its reply is lost.
+    expect(await reuses(b, a, [net, net])).toBe(false);
+  });
+  test("review 4 F9: a command for another setting, role or item keeps the held key", async () => {
+    const effort: CommandKind = { kind: "edit-effort", effort: "high" };
+    expect(await reuses(qa("high"), effort, [ok(null)])).toBe(true);
+    const product = { ...qa(null), role: "product" } as CommandKind;
+    expect(await reuses(qa("high"), product, [ok(null)])).toBe(true);
+    expect(await reuses(qa("high"), qa(null), [ok(null)], "it_v")).toBe(true);
   });
   test("replayed with no itemView is a success (R13.2, F12)", async () => {
     H.replies = [ok(null, true)];
