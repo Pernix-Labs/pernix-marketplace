@@ -6,16 +6,12 @@ use axum::extract::rejection::BytesRejection;
 use axum::response::Response;
 use bytes::Bytes;
 use pernix_engine::CoreError;
+use pernix_model::role_agent::ROLE_AGENT_WRITES;
 use pernix_model::wire;
 
 use crate::errors::ApiError;
 use crate::routes::{Conn, Gate, JSON_MAX, Who, json_body, to_json, with_core};
 
-/// Off for one release, as `NOTE_WRITES` (it_3402bde059 BRK-1): a pernixd from before role
-/// agents fails a whole item on a `role-agent` history line and a whole project file on a
-/// `role-agent` project line. Reads and the global entries (machine-local `settings.json`)
-/// stay on. The follow-up sets it to `true`.
-pub(crate) const ROLE_AGENT_WRITES: bool = false;
 const ROLE_AGENT_WRITES_OFF: &str = concat!(
     "pernix ",
     env!("CARGO_PKG_VERSION"),

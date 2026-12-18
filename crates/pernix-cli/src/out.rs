@@ -264,7 +264,6 @@ fn listen(out: &mut dyn Write, l: &ListenView) -> Result<(), Local> {
     w(out.write_all(s.as_bytes()))
 }
 
-/// `<name> default: <on|off> (changed <time> in the web app|from the CLI)`.
 /// `agent model effort`, `-` for an unset model or effort.
 fn role_entry(e: &pernix_model::RoleAgent) -> String {
     format!(
@@ -283,6 +282,7 @@ fn by_actor(a: &pernix_model::Actor) -> String {
     }
 }
 
+/// `<name> default: <on|off> (changed <time> in the web app|from the CLI)`.
 fn default_line(
     out: &mut dyn Write,
     name: &str,

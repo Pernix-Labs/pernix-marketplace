@@ -84,7 +84,7 @@ A Spike is research that ends in a report: it goes Planned -> In Progress -> Don
   - One start: `pernix item start <id> --use-agent <agent>`, with `--use-model` and `--use-effort` when wanted. The item keeps its own entry.
 - An entry the human set: change it, or replace it for one start, only on the human's word, passed verbatim with `--quote`. Without it: exit 10 `HumanWordRequired`. Never write a quote the human did not give.
 - A change applies to the next start: a running worker keeps its agent. History keeps actor, time and quote.
-- This release reads item and project entries and starts with them, but refuses item, project and one-start writes (exit 15, naming the next release). Global entries can be set.
+- This release reads item and project entries and starts with them, but refuses item, project and one-start writes (exit 15, naming the next release). Global entries can be set. Until then the foreman changes a human-set Coordinator entry with `pernix item edit <id>` (`--agent`, `--model`, `--effort`), which takes no quote and does not check for one: still only on the human's word.
 
 ## Gates
 

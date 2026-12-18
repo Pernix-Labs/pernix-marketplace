@@ -3,6 +3,7 @@
 
 mod support;
 
+use pernix_model::role_agent::ROLE_AGENT_WRITES;
 use pernix_model::*;
 use pernix_rules::role_agent::chosen;
 use pernix_rules::{apply, create};
@@ -98,17 +99,20 @@ fn human_set_entry_needs_the_human_word() {
         run(&mut i, set(AgentRole::Coordinator, e, None), &fm(), &b),
         Err(RuleError::HumanWordRequired)
     );
-    assert_eq!(
-        run(
-            &mut i,
-            CommandKind::EditEffort {
-                effort: Some(Effort::Low)
-            },
-            &fm(),
-            &b
-        ),
+    // `item edit` takes no quote: checked only once the commands that take one are on.
+    let want = if ROLE_AGENT_WRITES {
         Err(RuleError::HumanWordRequired)
-    );
+    } else {
+        Ok(())
+    };
+    let effort = Some(Effort::Low);
+    let model = CommandKind::EditAgentModel {
+        agent: i.agent,
+        model: ModelName::new("sonnet-5.5"),
+    };
+    for kind in [CommandKind::EditEffort { effort }, model] {
+        assert_eq!(run(&mut i.clone(), kind, &fm(), &b), want);
+    }
     assert_eq!(
         run(
             &mut i,
@@ -312,4 +316,27 @@ fn create_as_planned_takes_the_default() {
         panic!()
     };
     assert_eq!(r.primary, PreFailure::AgentMissing);
+}
+
+/// T2: a model or effort without an agent is refused, not dropped for the default's.
+#[test]
+fn create_as_planned_refuses_model_or_effort_without_agent() {
+    let b = VecBoard::default();
+    let model = ModelName::new("sonnet-5.5");
+    for (model, effort) in [
+        (model, None),
+        (None, Some(Effort::High)),
+        (model, Some(Effort::High)),
+    ] {
+        let args = CreateItem {
+            agent: None,
+            model,
+            effort,
+            ..create_args(ItemType::Task, Status::Planned)
+        };
+        let Err(RuleError::Preconditions(r)) = create(args, key("c1"), &H, &ctx(&b)) else {
+            panic!("{model:?} {effort:?}")
+        };
+        assert_eq!(r.primary, PreFailure::AgentMissing);
+    }
 }

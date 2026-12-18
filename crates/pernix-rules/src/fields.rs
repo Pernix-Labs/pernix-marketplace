@@ -3,7 +3,7 @@
 //! Commands: EditTitle, EditDescription, EditAgentModel, EditEffort, EditType, SetSkips, SetAutoApprove, SetAutoMerge, RecordRuling, DeclareQa, SetRoleAgent.
 //! Locks are checked before actors and win (DD1). Old values move into the event (D3).
 
-use pernix_model::role_agent::{human_set, item_entry};
+use pernix_model::role_agent::{ROLE_AGENT_WRITES, human_set, item_entry};
 use pernix_model::{
     Action, AgentModelChange, AgentName, AgentRole, CommandKind, DocGate, DocKind, DocSet, Effort,
     Field, Item, ItemType, ModelName, Op, Role, RoleAgentChange, RoleSet, RuleError, Skips, Stage,
@@ -329,9 +329,9 @@ fn allow(by: &By<'_>, roles: RoleSet, action: Action) -> Result<(), RuleError> {
 }
 
 /// The foreman changes the Coordinator's entry the human set only through `SetRoleAgent` with
-/// the human's quote (it_59e90fcbf6).
+/// the human's quote (it_59e90fcbf6), once those writes are on.
 fn not_human_set(item: &Item, human: bool) -> Result<(), RuleError> {
-    if !human && human_set(item, AgentRole::Coordinator) {
+    if ROLE_AGENT_WRITES && !human && human_set(item, AgentRole::Coordinator) {
         Err(RuleError::HumanWordRequired)
     } else {
         Ok(())

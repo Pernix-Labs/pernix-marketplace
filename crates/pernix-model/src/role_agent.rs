@@ -9,6 +9,13 @@ use crate::item::{Effort, Item};
 use crate::text::{AgentName, ModelName};
 use crate::time::Millis;
 
+/// Off for one release, as `NOTE_WRITES` (it_3402bde059 BRK-1): a pernixd from before role
+/// agents fails a whole item on a `role-agent` history line and a whole project file on a
+/// `role-agent` project line. Reads and the global entries (machine-local `settings.json`)
+/// stay on. The API refuses the writes. While off, `item edit` of a human-set agent needs no
+/// quote: the commands that take one are refused. The follow-up sets it to `true`.
+pub const ROLE_AGENT_WRITES: bool = false;
+
 /// The five built-in roles. Fixed: their definitions ship in the `pernix` plugin.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

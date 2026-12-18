@@ -107,8 +107,11 @@ pub fn create<B: Board>(
                     pass(!cmd.description.trim().is_empty(), F::DescriptionMissing)
                 }
                 Pre::AgentSet => pass(
+                    // A model or effort alone never mixes with the default's entry.
                     cmd.agent.is_some()
-                        || crate::role_agent::default_known(&cmd.project, ctx.board),
+                        || (cmd.model.is_none()
+                            && cmd.effort.is_none()
+                            && crate::role_agent::default_known(&cmd.project, ctx.board)),
                     F::AgentMissing,
                 ),
                 Pre::ModelSet => pass(

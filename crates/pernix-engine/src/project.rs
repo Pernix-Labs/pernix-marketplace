@@ -289,7 +289,6 @@ pub fn migrate_key(part: &ProjectMigratePart) -> IdemKey {
     parse_idem_key(&k).unwrap_or_else(|_| unreachable!())
 }
 
-/// Every loaded event of every slot (unreadable slots hold none).
 /// A project role-agent event as the views show it.
 fn role_agent_set(e: &ProjectEvent) -> Option<pernix_model::RoleAgentSet> {
     match &e.op {
@@ -321,6 +320,7 @@ pub(crate) fn role_agent(
         .and_then(|(_, _, entry)| entry)
 }
 
+/// Every loaded event of every slot (unreadable slots hold none).
 fn all(projects: &[SlotProject]) -> impl Iterator<Item = &ProjectEvent> {
     projects.iter().flat_map(|p| &p.events)
 }
