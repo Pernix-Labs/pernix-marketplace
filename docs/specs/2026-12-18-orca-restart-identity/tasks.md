@@ -171,7 +171,7 @@ Every command as `caffeinate -i -s timeout 1800 <command>`, long ones in backgro
   - Gate: Rust gates 1-3, then `cargo test -p pernix-api -p pernix-daemon --all-features --no-fail-fast`. Linux code is compiled by CI only: say so in worker_done.
   - Acceptance: every existing `classify` test green and unchanged.
 
-- [ ] 4 Engine: current row of a changed agent at every lookup, purge list
+- [x] 4 Engine: current row of a changed agent at every lookup, purge list
   - Deps: 2
   - Files: crates/pernix-engine/src/watch.rs, crates/pernix-engine/src/liveness.rs, crates/pernix-engine/src/status.rs, crates/pernix-engine/src/core.rs, crates/pernix-svc/src/purge.rs
   - Agent: claude:claude-haiku-5-5:high
