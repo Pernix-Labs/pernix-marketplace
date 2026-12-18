@@ -23,7 +23,7 @@ export type RouteKey =
   | "item-edit"
   | "annotate"
   | "not-found";
-export type Nav = "board" | "needs-you" | "projects" | "system";
+export type Nav = "board" | "needs-you" | "projects" | "system" | "settings";
 export type Route = {
   key: RouteKey;
   path: string;
@@ -76,6 +76,7 @@ export const PREFETCH: Record<Nav, () => void> = {
   "needs-you": needs.prefetch,
   projects: project.prefetch,
   system: system.prefetch,
+  settings: settings.prefetch,
 };
 
 /** Order is match precedence. */
@@ -135,7 +136,7 @@ export const routes: Route[] = [
     key: "settings",
     path: "/settings",
     title: named("Settings"),
-    nav: null,
+    nav: "settings",
     header: "root",
     page: settings.Route,
   },

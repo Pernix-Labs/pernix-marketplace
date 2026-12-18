@@ -435,7 +435,7 @@ test("F11: the System page title matches its nav label", async ({ fake, page }) 
 
 test.describe("390x844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
-  test("F8 mobile: the account menu opens Settings and marks the avatar current", async ({
+  test("F8 mobile: the main menu opens Settings and marks it current", async ({
     fake,
     page,
     isMobile,
@@ -444,18 +444,11 @@ test.describe("390x844", () => {
     fake.setSystem(systemHealthy);
     await page.request.post("/api/session", { data: { token: fake.issueToken() } });
     await page.goto("/board");
-    const avatar = page.getByRole("button", { name: "Account menu" });
-    await avatar.click();
-    await page
-      .getByRole("menu", { name: "Account menu" })
-      .getByRole("menuitem", { name: "Settings" })
-      .click();
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await nav.getByRole("link", { name: "Settings" }).click();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(h1(page)).toHaveText("Settings");
-    await expect(avatar).toHaveAttribute("aria-current", "page");
-    await expect(
-      page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]'),
-    ).toHaveCount(0);
+    await expect(nav.locator('[aria-current="page"]')).toHaveAccessibleName("Settings");
   });
 });
 

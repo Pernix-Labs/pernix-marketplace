@@ -11,6 +11,7 @@ export const DESTS: Dest[] = [
   { nav: "needs-you", href: "/needs-you", label: "Needs you", icon: "inbox" },
   { nav: "projects", href: "/projects", label: "Projects", icon: "folder" },
   { nav: "system", href: "/system", label: "System", icon: "pulse" },
+  { nav: "settings", href: "/settings", label: "Settings", icon: "sliders" },
 ];
 
 export function TabBar({ active, needsYou }: { active: Nav | null; needsYou: number }) {

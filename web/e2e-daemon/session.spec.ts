@@ -25,12 +25,8 @@ async function walk(page: Page): Promise<void> {
     await nav.getByRole("link", { name, exact: true }).click();
     await expect(page).toHaveTitle(`${title} · Pernix`);
   }
-  // Settings lives in the account menu, on desktop and in the mobile header.
-  await page.getByRole("button", { name: "Account menu" }).click();
-  await page
-    .getByRole("menu", { name: "Account menu" })
-    .getByRole("menuitem", { name: "Settings" })
-    .click();
+  // Settings is the last main menu entry: in the top bar, and on the phone tab bar.
+  await nav.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page).toHaveTitle("Settings · Pernix");
   const paths = [`/items/${item()}`, `/items/${item()}/threads`, "/system", "/settings", "/board"];
   for (const path of paths) {
