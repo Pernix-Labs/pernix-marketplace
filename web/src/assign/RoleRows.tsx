@@ -54,7 +54,7 @@ export function RoleRows({
   save(role: AgentRole, next: Saved | null): Promise<boolean>;
 }) {
   const mobile = useMobile();
-  const [ask, setAsk] = useState<{ row: RoleRow; next: Saved } | null>(null);
+  const [ask, setAsk] = useState<{ row: RoleRow; next: Saved; tried?: boolean } | null>(null);
   const [mod, setMod] = useState<typeof import("../item/ConfirmDialog") | null>(null);
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLUListElement>(null);
@@ -82,12 +82,15 @@ export function RoleRows({
   };
   const confirm = async () => {
     if (!ask) return;
-    const { row, next } = ask;
+    const { row, next, tried } = ask;
+    // A failed save may have changed a part, so going back to the first value must be sent too.
     const same =
+      !tried &&
       next.agent === row.entry.agent &&
       next.model === row.entry.model &&
       next.effort === row.entry.effort;
-    if (same || (await send(row.role, next))) setAsk(null);
+    const done = same || (await send(row.role, next));
+    setAsk(done ? null : { ...ask, tried: true });
   };
   return (
     <>

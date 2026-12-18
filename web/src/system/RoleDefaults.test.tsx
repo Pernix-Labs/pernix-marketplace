@@ -25,7 +25,7 @@ vi.mock("preact/hooks", async (orig) => {
       return [
         H.slots[i],
         (x: unknown) => {
-          H.slots[i] = x;
+          H.slots[i] = typeof x === "function" ? x(H.slots[i]) : x;
         },
       ];
     },
@@ -40,7 +40,10 @@ vi.mock("preact/hooks", async (orig) => {
 });
 vi.mock("../live", async (orig) => ({
   ...(await orig<typeof import("../live")>()),
-  useLive: () => ({ writable: true, system: { projects: [{ name: "pernix" }] } }),
+  useLive: () => ({
+    writable: true,
+    system: { projects: [{ name: "pernix" }, { name: "other" }] },
+  }),
   onResync: () => () => {},
 }));
 const entry = { agent: "claude", model: "opus", effort: "medium" };
@@ -109,4 +112,22 @@ test("a project default or its clear that reached some repos only says so until 
   expect(find(render(), Banner)).toBeNull();
   await save(entry);
   expect(toastStore.get()).toEqual({ tone: "success", text: "Agent saved." });
+});
+
+test("each project keeps its own banner when another project is saved", async () => {
+  const partial = "Saved in 1 of 2 repos; the rest get it at the next sync.";
+  for (const [held, summary] of [
+    [2, "Saved in both repos of the project."],
+    [1, "Saved in 1 of 2 repos."],
+  ] as const) {
+    await pick("pernix");
+    saved(1, partial);
+    await save(entry);
+    await pick("other");
+    expect(find(render(), Banner)).toBeNull();
+    saved(held, summary);
+    await save(entry);
+    await pick("pernix");
+    expect(find(render(), Banner)?.title).toBe(partial);
+  }
 });

@@ -149,3 +149,27 @@ test("item: started locks the Coordinator only; a closed item has no buttons", a
   await expect(page.locator(".px-roles__row")).toHaveCount(5);
   await expect(page.locator(".px-roles").getByRole("button")).toHaveCount(0);
 });
+
+test("every model can be reached in a low window", async ({ fake, page, isMobile }) => {
+  test.skip(isMobile, "phones use sheets");
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await open(page, fake, "/settings");
+  const m = agentMatrix();
+  const [opus] = m.agents[0].models;
+  const models = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ ...opus, id: `m${n}`, label: `Model ${n}` }));
+  fake.onAgents(() => ({ status: 200, body: { ...m, agents: [{ ...m.agents[0], models }] } }));
+  await change(page, "Architect").click();
+  await field(page, "model").click();
+  const options = page.getByRole("menuitemradio");
+  await expect(options).toHaveCount(9);
+  const hidden = await options.evaluateAll((els) =>
+    els
+      .filter((el) => {
+        el.scrollIntoView({ block: "nearest" });
+        const r = el.getBoundingClientRect();
+        return !el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      })
+      .map((el) => el.textContent),
+  );
+  expect(hidden).toEqual([]);
+});

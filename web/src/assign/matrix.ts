@@ -76,7 +76,9 @@ export function lists(
   const mo = a?.models.find((x) => x.id === model);
   const sameAgent = agent === saved.agent;
   const sameModel = sameAgent && model === saved.model;
-  const agentOnly = a !== undefined && a.models.length === 0 && model === "";
+  // A role entry's own model or effort stays in view and choosable, also when Orca lists none.
+  const given = asGiven && sameAgent && !!(saved.model || saved.effort);
+  const agentOnly = a !== undefined && a.models.length === 0 && model === "" && !given;
   // Orca has no effort list for an alias or the agent's own default: offer every effort the agent knows.
   const offered = mo?.efforts ?? (asGiven ? [...new Set(a?.models.flatMap((x) => x.efforts))] : []);
   const efforts =
@@ -93,9 +95,10 @@ export function lists(
       saved.agent,
       sameAgent,
       m.agents.map((x) => ({ value: x.name, label: x.label })),
+      asGiven && m.source === "unavailable" ? "" : UNLISTED,
     ),
     models: [
-      ...(asGiven && a ? [{ value: "", label: AGENT_DEFAULT }] : []),
+      ...(asGiven && agent ? [{ value: "", label: AGENT_DEFAULT }] : []),
       ...keep(
         saved.model,
         asGiven ? sameAgent : sameModel,
@@ -107,7 +110,7 @@ export function lists(
         unlisted,
       ),
     ],
-    efforts: keep(saved.effort, sameModel, efforts, unlisted),
+    efforts: keep(saved.effort, asGiven && !mo ? sameAgent : sameModel, efforts, unlisted),
     agentOnly,
     notice: n && asGiven && m.source === "unavailable" ? { ...n, body: ROLE_UNAVAILABLE } : n,
   };

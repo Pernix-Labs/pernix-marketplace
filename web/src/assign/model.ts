@@ -78,8 +78,8 @@ export const offReason = (v: ItemView, writable: boolean, system: SystemStatus |
   readOnlyText(v, system) ?? (writable ? undefined : RECONNECT);
 
 export function agentLine(agent: string | null, model: string | null, effort: string | null) {
-  const am = [agent, model].filter(Boolean).join(" · ");
-  return am && effort ? `${am} · effort ${effort}` : am;
+  const own = [model, effort && `effort ${effort}`].filter(Boolean);
+  return [agent || (own.length ? "No agent" : ""), ...own].filter(Boolean).join(" · ");
 }
 
 export const LEVEL: Record<RoleAgentLevel, string> = {

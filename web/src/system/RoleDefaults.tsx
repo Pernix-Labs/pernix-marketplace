@@ -45,7 +45,7 @@ export function RoleDefaults({ mobile }: { mobile: boolean }) {
   const [scope, setScope] = useState("");
   const [got, setGot] = useState<Got | null>(null);
   const [failed, setFailed] = useState(false);
-  const [partial, setPartial] = useState<{ scope: string; text: string } | null>(null);
+  const [partial, setPartial] = useState<Record<string, string>>({});
   const read = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     let alive = true;
@@ -83,7 +83,7 @@ export function RoleDefaults({ mobile }: { mobile: boolean }) {
     if ("summary" in r.value) {
       const { held, repos, summary } = r.value;
       toast("success", summary);
-      setPartial(held < repos ? { scope, text: summary } : null);
+      setPartial((p) => ({ ...p, [scope]: held < repos ? summary : "" }));
     } else toast("success", next ? "Agent saved." : "Agent cleared.");
     return true;
   };
@@ -119,8 +119,8 @@ export function RoleDefaults({ mobile }: { mobile: boolean }) {
           </Button>
         </div>
       )}
-      {partial?.scope === scope && (
-        <Banner tone="info" size={mobile ? "mobile" : "desktop"} title={partial.text} />
+      {partial[scope] && (
+        <Banner tone="info" size={mobile ? "mobile" : "desktop"} title={partial[scope]} />
       )}
       {noRepo && <p class="px-sys__hint">{NO_REPO}</p>}
       {view ? (

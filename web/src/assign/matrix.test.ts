@@ -240,3 +240,21 @@ test("a role entry keeps its effort on a model Orca does not list and on the age
   expect(to("opus")).toBe("");
   expect(modelChange(m, "claude", "alias", "medium").effort).toBe("");
 });
+
+test("a role entry shows what is set while Orca lists no agents or no models", () => {
+  const unavailable = { ...m, source: "unavailable" as const, agents: [] };
+  const ownDefault = { value: "", label: "Agent's own default" };
+  const bare = { agent: "codex", model: "", effort: "" };
+  expect(lists(unavailable, "codex", "", bare, true).models).toEqual([ownDefault]);
+  expect(JSON.stringify(lists(unavailable, "codex", "", bare, true))).not.toContain(UNLISTED);
+  expect(lists(unavailable, "", "", none, true).models).toEqual([]);
+  expect(lists(unavailable, "codex", "", bare).models).toEqual([]);
+
+  const was = { agent: "claude", model: "opus", effort: "medium" };
+  expect(modelChange(unavailable, "claude", "", "medium", was).effort).toBe("medium");
+  const agy = { agent: "agy", model: "", effort: "high" };
+  expect(lists(m, "agy", "", agy, true)).toMatchObject({ agentOnly: false, models: [ownDefault] });
+  expect(values(lists(m, "agy", "", agy, true).efforts)).toEqual(["high", ""]);
+  expect(lists(m, "agy", "", agy).agentOnly).toBe(true);
+  expect(lists(m, "agy", "", was, true).agentOnly).toBe(true);
+});

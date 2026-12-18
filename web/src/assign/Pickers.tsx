@@ -6,6 +6,7 @@ import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Select, type SelectOption } from "../ui/Select";
 import {
+  AGENT_DEFAULT,
   AGENT_FIRST,
   AGENT_ONLY,
   agentChange,
@@ -122,7 +123,13 @@ export function MatrixPickers({
           <div data-field="model">
             <Select
               label={fieldKeyLabel("model")}
-              options={l ? l.models : one(v.model)}
+              options={
+                l
+                  ? l.models
+                  : asGiven && v.agent && !v.model
+                    ? [{ value: "", label: AGENT_DEFAULT }]
+                    : one(v.model)
+              }
               empty={
                 !v.agent
                   ? AGENT_FIRST
