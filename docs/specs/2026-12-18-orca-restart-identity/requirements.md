@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-18T19:11:03Z
-updatedAt: 2026-12-18T19:14:07Z
-approvedAt: 2026-12-18T19:14:07Z
+updatedAt: 2026-12-18T19:35:42Z
+approvedAt: 2026-12-18T19:35:42Z
 ---
 
 # Requirements: Agents keep working after an Orca restart
@@ -23,8 +23,8 @@ States what must hold. Choice among report ways P1-P8, M1-M5 belongs to design.m
 - **Handle change.** Terminal of a running agent gets new Orca handle. Pane key, worktree id and terminal process stay. Agent's environment keeps old handle.
 - **Changed agent.** Agent after a handle change.
 - **Known agent.** Agent with at least one Pernix command accepted before the handle change.
-- **Later agent.** Any agent that starts in a pane after an earlier agent there ended, in a new terminal process or in the same shell.
-- **Proof.** Evidence that caller is same agent that used old handle. Pane key, worktree id and same terminal process (`incarnationId`), alone or together, are not proof: two agents run one after the other in one shell share all three.
+- **Later agent.** Any agent that starts in a pane after an earlier agent there ended, in a new terminal process or in the same shell. Exception: one with its own accepted Pernix command before the handle change is a known agent. It goes on by R1.1 and counts as one agent with earlier one by NG6.
+- **Proof.** Evidence that caller itself used old handle in an accepted Pernix command before the change: its own recorded process. Pane key, worktree id and same terminal process (`incarnationId`), alone or together, are not proof: two agents run one after the other in one shell share all three.
 
 ## Facts
 
@@ -62,7 +62,7 @@ Today's behaviour, read at 38fd16da.
 - **NG3.** Keeping agents alive across reboot or terminal daemon restart. Process dies, new one gets fresh environment.
 - **NG4.** Human in a plain Orca terminal whose handle changed. Refused as today; new terminal, outside terminal or web UI work.
 - **NG5.** Wider rework of identity or authentication.
-- **NG6.** Unchanged handle: two agents run one after the other in one shell send same valid handle and count as one agent, as today. This spec separates agents only once a handle change happened.
+- **NG6.** Unchanged handle: two agents run one after the other in one shell send same valid handle and count as one agent, as today. If both A and B had an accepted Pernix command before a handle change, they stay one agent after it, as before it. This spec separates from them only an agent whose first Pernix command comes after the change (R5.2).
 
 ## Requirements
 
@@ -76,7 +76,7 @@ Today's behaviour, read at 38fd16da.
 6. WHEN a known changed agent runs `pernix item start` THEN start SHALL succeed with caller's current terminal as origin and same worktree placement as before the change.
 7. WHEN a known changed agent runs `pernix worker` THEN default Run SHALL be that of its own dispatch and closing its own terminal SHALL stay refused.
 8. WHILE Orca is down, or its terminal data stale or cut, Pernix SHALL refuse as today and SHALL NOT decide that a handle changed.
-9. WHEN an agent not known runs its first command after its handle changed THEN Pernix SHALL accept it only with proof, else refuse per R5.
+9. WHEN an agent not known runs its first command with old handle after its handle changed THEN Pernix SHALL refuse it per R5.
 
 ### Requirement 2: Roles
 
@@ -95,6 +95,7 @@ Today's behaviour, read at 38fd16da.
 3. WHEN an agent wrote or uploaded test cases before the change THEN its QA run SHALL be refused after the change.
 4. R3.1-R3.3 SHALL hold too when act came after the change and check runs after a further change, or command carries new handle instead of old one.
 5. WHEN a different agent in another terminal reviews or runs QA THEN it SHALL be accepted as today. Handle change of either agent SHALL NOT merge them.
+6. WHEN agents A and B ran one after the other in one shell and both had an accepted Pernix command before the change THEN R3.1-R3.4 SHALL treat them as one agent after the change, as before it: what A did blocks B, what B did blocks A.
 
 ### Requirement 4: Watch subscriptions and doorbells
 
@@ -108,15 +109,15 @@ Today's behaviour, read at 38fd16da.
 
 ### Requirement 5: Later agent and refusal
 
-1. WHEN a later agent in a new terminal process of same pane sends earlier agent's old handle after a handle change THEN Pernix SHALL refuse it.
-2. WHEN a later agent in same shell sends earlier agent's old handle after a handle change THEN Pernix SHALL tell it apart from earlier agent and refuse it. IF Pernix cannot tell the two apart THEN it SHALL refuse the claim, whichever of them sent it.
+1. WHEN a later agent in a new terminal process of same pane, with no accepted Pernix command before the change, sends earlier agent's old handle after a handle change THEN Pernix SHALL refuse it.
+2. WHEN a later agent in same shell, with no accepted Pernix command before the change, sends earlier agent's old handle after a handle change THEN Pernix SHALL tell it apart from earlier agent and refuse it. A later agent that had one SHALL go on per R1.1, recognised by proof of its own process, never by pane, worktree or shell. IF Pernix cannot tell the two apart THEN it SHALL refuse the claim, whichever of them sent it.
 3. WHEN a later agent sends its own valid handle, one that earlier agent did not have, THEN it SHALL be accepted as itself, as today, without roles, rights or independence record of earlier agent. Same unchanged handle: NG6. Subscriptions: R4.7.
 4. IF proof is missing, unreadable or ambiguous THEN Pernix SHALL refuse. Never accept on pane key, worktree id and same terminal process alone.
 5. R5.1-R5.4 SHALL hold for every CLI route that takes a claim, watch acknowledgements included.
 6. Refusal SHALL apply nothing, change no record, subscription or link, and exit 13.
 7. WHEN pane of a refused claim has a row with another handle THEN message SHALL say: Orca gave this terminal a new handle, probably at an Orca restart; Pernix cannot prove that caller is agent that used old one.
 8. WHEN no row has claimed handle nor pane THEN message SHALL say that Orca no longer lists this terminal.
-9. R5.7 and R5.8 messages SHALL name next step: worker or coordinator -> tell whoever started it, with `orca orchestration send`; foreman -> tell human, who starts a new session. They SHALL say never to change claim variables.
+9. R5.7 and R5.8 messages SHALL name next step: worker or coordinator -> tell whoever started it, with `orca orchestration send`; foreman -> tell human, who starts a new session in a new terminal (old shell keeps old handle in its environment, so an agent started there is refused again). They SHALL say never to change claim variables.
 10. R5.7-R5.9 text SHALL show on reads, writes and `pernix watch`, also in output of an agent that reads only stderr.
 
 ### Requirement 6: pernixd restart
@@ -140,7 +141,7 @@ Today's behaviour, read at 38fd16da.
 2. They SHALL say how to find current handle: row of `orca terminal list --json` whose `tabId:leafId` equals `ORCA_PANE_KEY` exactly. No row or several -> stop and report, never guess.
 3. They SHALL say how to read Orca mail with replaced handle: `orca orchestration check` with that handle in `--terminal`, also for later mail wakes in same session, not only at resume.
 4. They SHALL say what to do when Pernix still refuses (R5.7): no retry as another identity, no change to claim variables, next step of R5.9.
-5. Foreman manual SHALL give fallback of a new session that takes over Run.
+5. Foreman manual SHALL give fallback of a new session in a new terminal that takes over Run, as in R5.9.
 6. Shared `pernix` skill text on claim and exit 13 SHALL agree with R1 and R5, so a worker without a role manual knows same next step.
 7. Source under `src/pernix` and every generated copy (Claude, OpenCode, Antigravity) SHALL carry same text; `scripts/build.mjs --check` SHALL be clean.
 
@@ -170,3 +171,4 @@ Today's behaviour, read at 38fd16da.
 
 - 2026-12-18: first draft.
 - 2026-12-18: foreman rulings on goal 4. Q1-keep: later agent takes over pane's subscriptions, no role, no right (R4.6, R4.7). Q2-no: agents separated only after a handle change (NG6, R5.1, R5.3); then same terminal process alone is not proof (Proof, R5.2, R5.4). Open questions closed.
+- 2026-12-18: foreman ruling Q3-accept, found in design review. Later agent with own accepted command before the change goes on, recognised by its own process; stays one agent with earlier one, self-review and self-QA blocked for both (Later agent, Proof, NG6, R3.6, R5.1, R5.2). First command after the change: refused (R1.9). New session means new terminal (R5.9).
