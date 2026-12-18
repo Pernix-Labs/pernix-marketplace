@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-18T19:36:28Z
-updatedAt: 2026-12-18T19:38:48Z
-approvedAt: 2026-12-18T19:39:23Z
+updatedAt: 2026-12-18T19:48:08Z
+approvedAt: 2026-12-18T19:48:50Z
 ---
 
 # Requirements: Priority and size on items
@@ -128,12 +128,14 @@ Code read at `38fd16da`.
 
 ### Requirement 10: Older versions
 
-1. Older `pernixd` that syncs an item with either field SHALL at worst show that item as unreadable (F5). It SHALL NOT change, drop or push over the item, and other items SHALL stay usable.
+1. Older `pernixd` that syncs an item with either field SHALL at worst show that item as unreadable (F5). It SHALL NOT change, drop or push over the item by itself, and other items SHALL stay usable. One known limit is accepted, and `docs/architecture/store.md` and PR release notes SHALL carry it word for word [foreman ruling msg_e66028b8516c, O1]:
+
+   > An older `pernixd` never changes an item by itself. But when the same item is edited on an older and on an upgraded clone between two syncs and the older edit is the last, the item loses its new priority and size. The history keeps them, and setting them again repairs it.
 2. After that `pernixd` is upgraded, item SHALL load with its values, without repair.
 3. CLI and daemon of different versions SHALL NOT drop a given priority or size silently: they refuse each other (F7).
 4. `docs/architecture/store.md` section Upgrade SHALL describe 10.1 to 10.3.
 5. The release that adds the fields SHALL also write them, with no read-only release before it. [foreman ruling msg_7c779a73bc82, Q1 O1: human has one machine, others get "upgrade together" note, as Auto Merge and Auto Approve]
-6. PR release notes SHALL say: upgrade `pernix` and `pernixd` together on every clone that shares the repo's `pernix` branch; until then an older `pernixd` shows items with the new fields as unreadable; no item is changed or lost.
+6. PR release notes SHALL say: upgrade `pernix` and `pernixd` together on every clone that shares the repo's `pernix` branch; until then an older `pernixd` shows items with the new fields as unreadable; and the known limit, in the text of 10.1.
 
 ## Constraints
 
@@ -146,3 +148,4 @@ Code read at `38fd16da`.
 
 - 2026-12-18: first draft.
 - 2026-12-18: Q1 ruled O1 (10.5, 10.6), open questions removed. 2.3 settles priority given on create and which quote counts.
+- 2026-12-18: 10.1 and 10.6 corrected: known limit when same item is edited on older and upgraded clone between two syncs (foreman ruling msg_e66028b8516c).
