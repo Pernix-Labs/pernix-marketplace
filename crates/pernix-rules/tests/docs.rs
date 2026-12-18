@@ -243,12 +243,21 @@ fn tasks_wait_for_test_cases() {
 fn send_back(item: &mut Item, doc: DocKind) {
     let target = st(item, doc).current.unwrap();
     let kind = CommandKind::AddNote {
-        target,
+        target: Some(target),
         lines: LineRange { start: 1, end: 1 },
         body: "fix this".into(),
+        quote: None,
     };
     run(item, kind, &H).unwrap();
-    run(item, CommandKind::RequestChanges { target }, &H).unwrap();
+    run(
+        item,
+        CommandKind::RequestChanges {
+            target: Some(target),
+            note: None,
+        },
+        &H,
+    )
+    .unwrap();
 }
 
 /// F4: after a QA `fail:case` a new tasks version goes through while test cases are redone.
@@ -708,12 +717,16 @@ fn fm_approve_follows_resolved() {
         };
         let v1 = i.attachments.last().unwrap().id;
         let note = CommandKind::AddNote {
-            target: v1,
+            target: Some(v1),
             lines: LineRange { start: 1, end: 1 },
             body: "fix this".into(),
+            quote: None,
         };
         run_default(&mut i, note, &fm(), default).unwrap();
-        let request = CommandKind::RequestChanges { target: v1 };
+        let request = CommandKind::RequestChanges {
+            target: Some(v1),
+            note: None,
+        };
         if ok {
             let mut j = i.clone();
             run_default(&mut j, request, &fm(), default).unwrap();

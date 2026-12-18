@@ -65,6 +65,14 @@ pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
              Accepted:  once cleanup is recorded, pernix item move {id} --to done\n"
         ),
     };
+    // Notes sent on the description before anyone worked on the item (it_e40e0d153c D8).
+    if item
+        .notes
+        .iter()
+        .any(|n| n.target.is_none() && n.sent.is_some())
+    {
+        let _ = writeln!(s, "Notes:     pernix item notes {id} --description");
+    }
     if let Some(std) = standards.filter(|s| !s.trim().is_empty()) {
         let _ = write!(s, "\nSTANDARDS (human feedback — binding):\n{std}");
     }

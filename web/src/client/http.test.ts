@@ -154,6 +154,11 @@ const PINS: Record<string, Pin> = {
     "GET",
     "/api/items/it%2F1/attachments/a%3A1/notes",
   ],
+  "attachments.descriptionRendered": [
+    () => attachments.descriptionRendered("it/1"),
+    "GET",
+    "/api/items/it%2F1/description/rendered",
+  ],
   "render.render": [() => render.render(b), "POST", "/api/render"],
   "assign.agents": [() => assign.agents(), "GET", "/api/agents"],
   "assign.setLimit": [() => assign.setLimit({ inProgressLimit: 3 }, k), "PUT", "/api/limit", k],

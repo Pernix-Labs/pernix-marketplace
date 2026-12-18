@@ -153,10 +153,17 @@ pub enum CommandKind {
         via: Via,
         quote: Option<Box<str>>,
     },
+    /// `target` None: a note on the item description.
     AddNote {
-        target: AttachmentId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        target: Option<AttachmentId>,
         lines: LineRange,
         body: Box<str>,
+        /// The marked words; on the description the daemon fills the lines' text when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        quote: Option<Box<str>>,
     },
     EditNote {
         note: NoteId,
@@ -165,9 +172,14 @@ pub enum CommandKind {
     DeleteNote {
         note: NoteId,
     },
-    /// Sends the actor's draft notes on `target` (R16.5).
+    /// Sends the actor's draft notes on `target` (R16.5), or only `note`; `target` None = the description.
     RequestChanges {
-        target: AttachmentId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        target: Option<AttachmentId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        note: Option<NoteId>,
     },
     OpenThread(NewPost),
     Reply {

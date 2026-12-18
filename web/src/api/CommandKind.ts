@@ -35,7 +35,11 @@ cases?: Array<string>, } | { "kind": "submit-doc", doc: DocKind, } | { "kind": "
 /**
  * Hash reviewed (R8.5).
  */
-hash: string, via: Via, quote: string | null, } | { "kind": "add-note", target: string, lines: LineRange, body: string, } | { "kind": "edit-note", note: string, body: string, } | { "kind": "delete-note", note: string, } | { "kind": "request-changes", target: string, } | { "kind": "open-thread" } & NewPost | { "kind": "reply", thread: string, post: NewPost, } | { "kind": "resolve-thread", thread: string, note: string | null, } | { "kind": "reopen-thread", thread: string, } | { "kind": "record-branch", branch: string, } | { "kind": "record-push", sha: string, } | { "kind": "record-review", report: NewAttachment, verdict: Verdict, findings?: number, 
+hash: string, via: Via, quote: string | null, } | { "kind": "add-note", target?: string, lines: LineRange, body: string, 
+/**
+ * The marked words; on the description the daemon fills the lines' text when absent.
+ */
+quote?: string, } | { "kind": "edit-note", note: string, body: string, } | { "kind": "delete-note", note: string, } | { "kind": "request-changes", target?: string, note?: string, } | { "kind": "open-thread" } & NewPost | { "kind": "reply", thread: string, post: NewPost, } | { "kind": "resolve-thread", thread: string, note: string | null, } | { "kind": "reopen-thread", thread: string, } | { "kind": "record-branch", branch: string, } | { "kind": "record-push", sha: string, } | { "kind": "record-review", report: NewAttachment, verdict: Verdict, findings?: number, 
 /**
  * The head the reviewer read; must be the open round's `to` (R4-7). Optional on the
  * wire (R7.1); the rules refuse a record without it (`HeadRequired`).

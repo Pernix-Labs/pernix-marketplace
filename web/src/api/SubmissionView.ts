@@ -2,4 +2,8 @@
 import type { ActorView } from "./ActorView";
 import type { Millis } from "./Millis";
 
-export type SubmissionView = { id: string, by: ActorView, at: Millis, target: string, notes: Array<string>, };
+export type SubmissionView = { id: string, by: ActorView, at: Millis, 
+/**
+ * None: the item description.
+ */
+target?: string, notes: Array<string>, };

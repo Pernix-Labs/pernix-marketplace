@@ -52,7 +52,8 @@ test("review report", async ({ fake, page }) => {
 test("note bodyHtml", async ({ fake, page }) => {
   await signIn(page, fake, `${BASE}/attachments/${AT.design}`);
   await expect(page.locator(".px-note")).toHaveCount(2);
-  await inert(page, page.locator(".px-note").nth(1));
+  // The draft (note 2) is the open card; the sent note 1 sits in the collapsed Sent notes list.
+  await inert(page, page.locator(".px-note").nth(0));
 });
 
 test("note preview (/api/render)", async ({ fake, page }) => {

@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '5c6ccdc68b1bd1774a925ca56457b74ef82b9dd06eff120ff165318fbb27c810',
+  'src/pernix/skills/pernix/SKILL.src.md': '54728845bd3ac8742ef2bae64d9d1debd9b24fcade5a2fe4245c4b4eedc40112',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -1102,7 +1102,7 @@ test('formArgs reads clap requirements', () => {
   assert.deepEqual(args.get('project ruling add').groups, [['quote', 'quote-file']])
   assert.deepEqual(required('item create'), ['project', 'repo', 'title', 'type'])
   assert.deepEqual(args.get('item show').positional, { min: 1, max: 1 })
-  assert.deepEqual(args.get('item notes').positional, { min: 2, max: 2 })
+  assert.deepEqual(args.get('item notes').positional, { min: 1, max: 2 })
   assert.deepEqual(args.get('spec event verify-done').positional, { min: 1, max: 1 })
   assert.deepEqual(required('spec event verify-done'), ['coord', 'verdict'])
   const project = [...args.keys()].filter((k) => k.startsWith('project '))

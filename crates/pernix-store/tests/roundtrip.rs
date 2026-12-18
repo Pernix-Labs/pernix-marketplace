@@ -985,9 +985,10 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
             .map(
                 |(i, target, number, (start, end), body, by, at, sent)| Note {
                     id: id5(i),
-                    target: id5(target),
+                    target: Some(id5(target)),
                     number,
                     lines: LineRange { start, end },
+                    quote: None,
                     body,
                     author: ar(by),
                     at,
@@ -1002,7 +1003,7 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                 id: id5(i),
                 by: ar(by),
                 at,
-                target: id5(target),
+                target: Some(id5(target)),
                 notes: notes.into_iter().map(id5).collect(),
             })
             .collect(),
@@ -1284,12 +1285,13 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
             quote: ropt(s),
         },
         19 => C::AddNote {
-            target: attachment(q).unwrap_or_else(|| att(q % 12)),
+            target: (q % 7 != 0).then(|| attachment(q).unwrap_or_else(|| att(q % 12))),
             lines: LineRange {
                 start: u32::from(r % 4),
                 end: u32::from(r % 4 + s % 4),
             },
             body: rtext(s),
+            quote: ropt(r),
         },
         20 => C::EditNote {
             note: note(p),
@@ -1297,7 +1299,9 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
         },
         21 => C::DeleteNote { note: note(p) },
         22 => C::RequestChanges {
-            target: attachment(p).unwrap_or_else(|| AttachmentId::from_raw(rraw(p))),
+            target: (p % 7 != 0)
+                .then(|| attachment(p).unwrap_or_else(|| AttachmentId::from_raw(rraw(p)))),
+            note: (q % 3 == 0).then(|| note(q)),
         },
         23 => C::OpenThread(new_post(p)),
         24 => C::Reply {

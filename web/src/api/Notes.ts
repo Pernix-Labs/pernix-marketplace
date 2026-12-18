@@ -2,6 +2,7 @@
 import type { NoteView } from "./NoteView";
 
 /**
- * `GET /api/items/{id}/attachments/{at}/notes` (R10.2).
+ * `GET /api/items/{id}/attachments/{at}/notes` (R10.2), or `.../description/notes`: then
+ * `attachment` is absent and `file` is `description`.
  */
-export type Notes = { attachment: string, file: string, notes: Array<NoteView>, };
+export type Notes = { attachment?: string, file: string, notes: Array<NoteView>, };

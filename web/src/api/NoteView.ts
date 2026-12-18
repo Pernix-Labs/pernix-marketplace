@@ -4,4 +4,20 @@ import type { LineRange } from "./LineRange";
 import type { Millis } from "./Millis";
 import type { NoteState } from "./NoteState";
 
-export type NoteView = { id: string, number: number, file: string, lines: LineRange, excerpt: string, author: ActorView, at: Millis, body: string, bodyHtml: string, state: NoteState, submission: string | null, };
+export type NoteView = { id: string, number: number, 
+/**
+ * Attachment name; `description` for a note on the item description.
+ */
+file: string, 
+/**
+ * None: the item description.
+ */
+target?: string, lines: LineRange, 
+/**
+ * The lines' current text.
+ */
+excerpt: string, 
+/**
+ * The marked words, when the note has them.
+ */
+quote?: string, author: ActorView, at: Millis, body: string, bodyHtml: string, state: NoteState, submission: string | null, };

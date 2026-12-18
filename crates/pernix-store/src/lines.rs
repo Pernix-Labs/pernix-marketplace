@@ -432,10 +432,14 @@ fn waiver_model(w: WaiverDto<'_>) -> R<Waiver> {
 )]
 struct NoteDto<'a> {
     id: S<'a>,
-    target: S<'a>,
+    /// Absent: a note on the item description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: O<'a>,
     n: u16,
     from: u32,
     to: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quote: O<'a>,
     body: S<'a>,
     by: S<'a>,
     at: S<'a>,
@@ -448,10 +452,11 @@ struct NoteDto<'a> {
 fn note_dto<'n>(n: &'n Note, actors: &[AgentActor], w: Option<Millis>) -> R<NoteDto<'n>> {
     Ok(NoteDto {
         id: o(&n.id),
-        target: o(&n.target),
+        target: n.target.map(|x| o(&x)),
         n: n.number,
         from: n.lines.start,
         to: n.lines.end,
+        quote: ob(n.quote.as_deref()),
         body: b(&n.body),
         by: actor_text(actors, n.author)?,
         at: t(n.at),
@@ -463,12 +468,13 @@ fn note_dto<'n>(n: &'n Note, actors: &[AgentActor], w: Option<Millis>) -> R<Note
 fn note_model(n: NoteDto<'_>, actors: &mut ActorTable) -> R<(Note, Option<Millis>)> {
     let note = Note {
         id: n.id.id()?,
-        target: n.target.id()?,
+        target: opt(n.target, |s| s.id())?,
         number: n.n,
         lines: LineRange {
             start: n.from,
             end: n.to,
         },
+        quote: otext(n.quote, check_body)?,
         author: actors.resolve(&n.by.0)?,
         at: n.at.time()?,
         sent: opt(n.sent, |s| s.id())?,
@@ -1772,7 +1778,8 @@ struct SubDto<'a> {
     id: S<'a>,
     by: S<'a>,
     at: S<'a>,
-    target: S<'a>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: O<'a>,
     notes: Vec<S<'a>>,
 }
 
@@ -1816,7 +1823,7 @@ pub(crate) fn write_submission(s: &Submission, actors: &[AgentActor], out: &mut 
         id: o(&s.id),
         by: actor_text(actors, s.by)?,
         at: t(s.at),
-        target: o(&s.target),
+        target: s.target.map(|x| o(&x)),
         notes: s.notes.iter().map(|x| o(x)).collect(),
     });
     line(&x, out)
@@ -1833,7 +1840,7 @@ pub(crate) fn read_notes_line(l: &[u8], actors: &mut ActorTable) -> R<NotesRec> 
             id: s.id.id()?,
             by: actors.resolve(&s.by.0)?,
             at: s.at.time()?,
-            target: s.target.id()?,
+            target: opt(s.target, |x| x.id())?,
             notes: s.notes.iter().map(S::id).collect::<R<_>>()?,
         }),
     })

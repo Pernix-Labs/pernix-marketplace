@@ -159,27 +159,40 @@ test("useNotes: a new attachment starts loading and a failed read never shows th
   expect(run(AT.design).state).toBe("failed");
 });
 
-test("cards: Edit only on own drafts while writable; sent shows Sent", () => {
+test("cards: Edit only on own drafts while writable; sent says Sent", () => {
   const agent = { ...draft, id: "nt_x", author: "system" } as NoteView;
   const notes = [draft, sent, agent];
   const html = (ro: boolean) =>
     renderToString(
-      <Notes notes={notes} ro={ro} mobile={false} onEdit={() => {}} onDelete={() => {}} />,
+      <Notes
+        notes={notes}
+        ro={ro}
+        busy={false}
+        onSend={() => {}}
+        onEdit={() => {}}
+        onDelete={() => {}}
+      />,
     );
   const w = html(false);
-  expect(w.match(/>Edit</g)).toHaveLength(1);
-  expect(w).toContain(">Sent<");
-  expect(w).toContain("2 drafts · 1 sent");
+  expect(w.match(/aria-label="Edit note"/g)).toHaveLength(1);
+  expect(w).toContain("Sent");
   expect(w).toContain(`id="px-note-${draft.id}"`);
   const r = html(true);
-  expect(r).not.toContain(">Edit<");
+  expect(r).not.toContain("Edit note");
   expect(r).toContain("<p>Note 1</p>");
 });
 
 test("cards: state words come from noteStateText (R14.1)", () => {
   words.states = [];
   renderToString(
-    <Notes notes={[draft, sent]} ro={false} mobile={false} onEdit={() => {}} onDelete={() => {}} />,
+    <Notes
+      notes={[draft, sent]}
+      ro={false}
+      busy={false}
+      onSend={() => {}}
+      onEdit={() => {}}
+      onDelete={() => {}}
+    />,
   );
   expect(words.states).toContain("draft");
   expect(words.states).toContain("sent");
@@ -189,13 +202,27 @@ test("cards: note times use useNow, so today's time drops the date", () => {
   clock.now = draft.at;
   const day = new Date(draft.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   const html = renderToString(
-    <Notes notes={[draft]} ro={false} mobile={false} onEdit={() => {}} onDelete={() => {}} />,
+    <Notes
+      notes={[draft]}
+      ro={false}
+      busy={false}
+      onSend={() => {}}
+      onEdit={() => {}}
+      onDelete={() => {}}
+    />,
   );
   expect(html).not.toContain(day);
   clock.now = draft.at + 2 * 86_400_000;
   expect(
     renderToString(
-      <Notes notes={[draft]} ro={false} mobile={false} onEdit={() => {}} onDelete={() => {}} />,
+      <Notes
+        notes={[draft]}
+        ro={false}
+        busy={false}
+        onSend={() => {}}
+        onEdit={() => {}}
+        onDelete={() => {}}
+      />,
     ),
   ).toContain(day);
 });

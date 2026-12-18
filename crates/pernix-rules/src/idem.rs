@@ -533,14 +533,35 @@ impl Fingerprint for CommandKind {
                 via,
                 quote,
             } => h.tag(18).put(doc).put(hash).put(via).put(quote),
+            // A target is always set on fingerprints stored before description notes.
             C::AddNote {
                 target,
                 lines,
                 body,
-            } => h.tag(19).put(target).put(lines).put(body),
+                quote,
+            } => {
+                h.tag(19);
+                if let Some(t) = target {
+                    h.put(t);
+                }
+                h.put(lines).put(body);
+                put_added(h, target.is_none() || quote.is_some(), |h| {
+                    h.put(&target.is_none()).put(quote);
+                });
+                h
+            }
             C::EditNote { note, body } => h.tag(20).put(note).put(body),
             C::DeleteNote { note } => h.tag(21).put(note),
-            C::RequestChanges { target } => h.tag(22).put(target),
+            C::RequestChanges { target, note } => {
+                h.tag(22);
+                if let Some(t) = target {
+                    h.put(t);
+                }
+                put_added(h, target.is_none() || note.is_some(), |h| {
+                    h.put(&target.is_none()).put(note);
+                });
+                h
+            }
             C::OpenThread(p) => h.tag(23).put(p),
             C::Reply { thread, post } => h.tag(24).put(thread).put(post),
             C::ResolveThread { thread, note } => h.tag(25).put(thread).put(note),

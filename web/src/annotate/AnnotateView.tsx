@@ -4,6 +4,7 @@ import type { NoteView } from "../api";
 import { bytes } from "../attach/text";
 import { attachmentUrl } from "../client/attachments";
 import { DocHead } from "../docs/DocHead";
+import { doc as docSlot } from "../docs/model";
 import { useRendered } from "../docs/rendered";
 import { type PartProps, part, useGesture } from "../item/panels";
 import { useLive } from "../live";
@@ -16,17 +17,18 @@ import { EmptyState } from "../ui/EmptyState";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
-import { Toast, ToastHost } from "../ui/Toast";
 import { Who } from "../ui/Who";
 import { type Doc, parseDoc, type Unit } from "./blocks";
 import type { EditorProps } from "./NoteEditor";
-import { asks, cardId, editing, Notes, useDeletes } from "./NotesPanel";
+import { asks, cardId, editing, Notes, UndoToasts, useDeletes } from "./NotesPanel";
 import { useNotes } from "./notes";
-import { drafts, RequestBar } from "./RequestBar";
+import { drafts, RequestControls, RequestStatus, useRequest } from "./RequestBar";
 import { snap } from "./range";
-import { AddPlus, gutterKey, useSelection } from "./Selection";
+import { AddPlus, gutterKey, selectedText, useSelection } from "./Selection";
+import { SentNotes } from "./SentNotes";
 import {
   ADDED_BY,
+  APPROVED_WARN,
   CLOSE,
   DOWNLOAD,
   EDITOR_FAILED,
@@ -34,11 +36,10 @@ import {
   LOAD_FAILED,
   NOT_FOUND,
   NOT_MARKDOWN,
-  NOTE_DELETED,
   NOTE_SAVED,
   NOTES_FAILED,
+  PENDING_WARN,
   TO_OVERVIEW,
-  UNDO,
   unitLabel,
 } from "./text";
 
@@ -93,7 +94,11 @@ export function AnnotateView(props: PartProps) {
   const md = a?.media === "markdown";
   const body = useRendered(view.id, md ? a.id : null);
   const notes = useNotes(view.id, md ? a.id : null, view);
-  const list = notes.state === "ok" ? notes.notes.filter((n) => !del.gone.includes(n.id)) : [];
+  const all = notes.state === "ok" ? notes.notes.filter((n) => !del.gone.includes(n.id)) : [];
+  const [shown, setShown] = useState(true);
+  // Sent notes are archived: no card, mark or gutter number on the page.
+  const list = shown ? all.filter((n) => n.state === "draft") : [];
+  const req = useRequest(view, md ? a.id : null, set, fresh);
   const base = `/items/${view.id}`;
   const size = mobile ? "mobile" : "page";
   const ro = view.status === "done" || view.status === "abandoned" || !view.writable;
@@ -169,7 +174,7 @@ export function AnnotateView(props: PartProps) {
       gutterMark();
     }
     // Width changes re-place through the ResizeObserver; these are everything else that moves a unit or button.
-  }, [doc, body.state, range, notes, del.gone, near, focused]);
+  }, [doc, body.state, range, notes, del.gone, near, focused, shown]);
   const go = (t: Target) => {
     setEd(t);
     setSaid("");
@@ -187,7 +192,12 @@ export function AnnotateView(props: PartProps) {
     if (mine && edDirty.current) setAsking({ run });
     else run();
   };
-  const add = () => range && open({ lines: { start: range.start, end: range.end } });
+  const add = () =>
+    range &&
+    open({
+      lines: { start: range.start, end: range.end },
+      quote: docRef.current ? selectedText(doc, docRef.current, range) : undefined,
+    });
   const saved = (v: typeof view | null) => {
     if (v) set(v);
     else void fresh();
@@ -266,6 +276,27 @@ export function AnnotateView(props: PartProps) {
     );
 
   const spec = typeof a.kind === "object" && "spec-doc" in a.kind ? a.kind["spec-doc"] : null;
+  const slot = spec ? docSlot(view, spec) : null;
+  const gate = slot?.current === a.id ? slot.gate : null;
+  const count = drafts(all, []);
+  const warn =
+    count > 0
+      ? gate === "pending-review"
+        ? PENDING_WARN
+        : gate === "approved"
+          ? APPROVED_WARN
+          : ""
+      : "";
+  const controls = !ro && notes.state === "ok" && (
+    <RequestControls
+      req={req}
+      drafts={count}
+      shown={shown}
+      onShown={setShown}
+      mobile={mobile}
+      dock={mobile}
+    />
+  );
   return (
     <section class="px-annotate" aria-label="Annotation">
       {spec ? (
@@ -351,6 +382,12 @@ export function AnnotateView(props: PartProps) {
           </div>
         )}
         <aside class="px-annotate__notes" aria-label="Notes">
+          <header class="px-notes__head">
+            <h2 class="px-notes__title">Notes</h2>
+            {!mobile && controls}
+          </header>
+          {warn && <p class="px-reqbar__warn">{warn}</p>}
+          <RequestStatus req={req} id={view.id} file={a.name} mobile={mobile} />
           {ed &&
             (mod && mod !== "failed" ? (
               <mod.NoteEditor
@@ -395,51 +432,25 @@ export function AnnotateView(props: PartProps) {
               <Skeleton />
             </div>
           ) : (
-            <Notes
-              notes={list}
-              ro={ro}
-              mobile={mobile}
-              onEdit={(n: NoteView) => open({ note: n })}
-              onDelete={remove}
-            />
+            <>
+              <Notes
+                notes={list}
+                ro={ro}
+                busy={req.busy}
+                onSend={(n: NoteView) => req.send(n.id)}
+                onEdit={(n: NoteView) => open({ note: n })}
+                onDelete={remove}
+              />
+              <SentNotes notes={all} />
+            </>
           )}
-          {!ro && notes.state === "ok" && (
-            <RequestBar
-              view={view}
-              at={a.id}
-              file={a.name}
-              drafts={drafts(notes.notes, del.gone)}
-              mobile={mobile}
-              set={set}
-              fresh={fresh}
-            />
-          )}
+          {mobile && controls}
           <div class="px-sr-only" role="status" aria-live="polite">
             {said}
           </div>
         </aside>
       </div>
-      {del.gone.length > 0 && (
-        <ToastHost>
-          {del.gone.map((id) => (
-            <Toast
-              key={id}
-              tone="info"
-              action={
-                <Button
-                  variant="secondary"
-                  size={mobile ? "touch" : "sm"}
-                  onClick={() => del.undo(id)}
-                >
-                  {UNDO}
-                </Button>
-              }
-            >
-              {NOTE_DELETED}
-            </Toast>
-          ))}
-        </ToastHost>
-      )}
+      <UndoToasts del={del} mobile={mobile} />
     </section>
   );
 }

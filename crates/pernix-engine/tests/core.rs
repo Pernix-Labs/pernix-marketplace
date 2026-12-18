@@ -764,15 +764,17 @@ fn last_attachment(v: &Value) -> AttachmentId {
 
 fn notes(core: &mut Core, id: ItemId, at: AttachmentId, viewer: &Actor) -> Value {
     let mut out = Vec::new();
-    core.notes(id, at, viewer, &mut render(), &mut out).unwrap();
+    core.notes(id, Some(at), viewer, &mut render(), &mut out)
+        .unwrap();
     serde_json::from_slice(&out).unwrap()
 }
 
 fn note(target: AttachmentId, start: u32, end: u32, body: &str) -> CommandKind {
     CommandKind::AddNote {
-        target,
+        target: Some(target),
         lines: LineRange { start, end },
         body: body.into(),
+        quote: None,
     }
 }
 
@@ -874,7 +876,10 @@ fn notes_and_request_changes() {
         &mut core,
         id,
         "r1",
-        CommandKind::RequestChanges { target: v1 },
+        CommandKind::RequestChanges {
+            target: Some(v1),
+            note: None,
+        },
     )
     .unwrap();
     let cr: Vec<&Value> = a["events"]
@@ -910,7 +915,10 @@ fn notes_and_request_changes() {
         &mut core,
         id,
         "r2",
-        CommandKind::RequestChanges { target: f },
+        CommandKind::RequestChanges {
+            target: Some(f),
+            note: None,
+        },
     )
     .unwrap();
     assert_eq!(kinds(&a), ["changes-requested"]);
@@ -952,7 +960,10 @@ fn notes_and_request_changes() {
         &mut core,
         id,
         "r3",
-        CommandKind::RequestChanges { target: v2 },
+        CommandKind::RequestChanges {
+            target: Some(v2),
+            note: None,
+        },
     )
     .unwrap_err();
     assert!(
@@ -1177,7 +1188,10 @@ fn sent_note_keeps_its_draft_edits_private() {
         body: "final".into(),
     };
     human(&mut core, id, "e1", edit).unwrap();
-    let rc = CommandKind::RequestChanges { target: v1 };
+    let rc = CommandKind::RequestChanges {
+        target: Some(v1),
+        note: None,
+    };
     human(&mut core, id, "r1", rc).unwrap();
     let h = item(&mut core, id, &agent("term_a1"))["history"].to_string();
     assert!(!h.contains("secret one"), "{h}");

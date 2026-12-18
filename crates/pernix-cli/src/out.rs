@@ -813,6 +813,7 @@ fn applied(out: &mut dyn Write, a: &Applied<'_>, o: Opts) -> Result<(), Local> {
         {
             w(writeln!(out, "submission {submission}  notes {notes}"))?;
             if let Op::ChangesRequested { doc: Some(d), .. } = &**op
+                && let Some(attachment) = attachment
                 && let Some(docs) = a.item_view.as_ref().and_then(|v| v.docs.as_ref())
                 && let Some(st) = docs.get(*d as usize)
             {
@@ -847,7 +848,7 @@ fn notes(out: &mut dyn Write, n: &Notes<'_>, o: Opts) -> Result<(), Local> {
             utc(x.at),
             name(&x.state)
         ))?;
-        for l in x.excerpt.lines() {
+        for l in x.quote.unwrap_or(x.excerpt).lines() {
             w(writeln!(out, "> {l}"))?;
         }
         let body = if o.html { x.body_html } else { x.body };

@@ -3,4 +3,8 @@ import type { FlagReason } from "./FlagReason";
 import type { Op } from "./Op";
 import type { StoreErrorView } from "./StoreErrorView";
 
-export type EventDetail = { "op": Op } | { "changes-requested": { op: Op, attachment: string, file: string, submission: string, notes: number, read: string, } } | { "report": StoreErrorView } | { "attention": { reason: FlagReason, dispatch: string, } };
+export type EventDetail = { "op": Op } | { "changes-requested": { op: Op, 
+/**
+ * None: notes on the item description (`file` is `description`).
+ */
+attachment?: string, file: string, submission: string, notes: number, read: string, } } | { "report": StoreErrorView } | { "attention": { reason: FlagReason, dispatch: string, } };

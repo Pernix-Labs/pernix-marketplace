@@ -791,18 +791,33 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
         }
         I::Notes(n) => {
             let f = &n.file;
-            file_ref(p, f.id, &f.file, f.version, true);
+            let route = match &f.file {
+                Some(file) => {
+                    file_ref(p, f.id, file, f.version, true);
+                    forms::NOTES
+                }
+                None => forms::DESCRIPTION_NOTES,
+            };
             p.steps
-                .push(Step::Read(Route::new(forms::NOTES, Some(Ref::Id(f.id)))));
+                .push(Step::Read(Route::new(route, Some(Ref::Id(f.id)))));
             p.html = n.html;
             p.shape = Shape::Notes;
         }
         I::Note(n) => note(p, n)?,
-        I::RequestChanges(f) => {
-            file_ref(p, f.id, &f.file, f.version, true);
-            let kind = CommandKind::RequestChanges { target: AT0 };
-            p.steps
-                .push(command(f.id, &kind, vec![fill("/target", Hole::At)]));
+        I::RequestChanges(r) => {
+            let f = &r.file;
+            let (target, holes) = match &f.file {
+                Some(file) => {
+                    file_ref(p, f.id, file, f.version, true);
+                    (Some(AT0), vec![fill("/target", Hole::At)])
+                }
+                None => (None, vec![]),
+            };
+            let kind = CommandKind::RequestChanges {
+                target,
+                note: r.note,
+            };
+            p.steps.push(command(f.id, &kind, holes));
         }
         I::Branch(b) => {
             let branch = check("<name>", check_branch, &b.name)?.into();
@@ -980,25 +995,35 @@ fn note(p: &mut Plan, n: &cli::NoteArgs) -> Result<(), Usage> {
         b.map(|f| fill("/body", Hole::Text(f.clone())))
             .ok_or_else(|| usage(format!("item note {form} needs --body-file")))
     };
-    if n.lines.is_none() && (n.file.is_some() || n.version.is_some()) {
+    if n.lines.is_none()
+        && (n.file.is_some() || n.version.is_some() || n.description || n.quote.is_some())
+    {
         return Err(usage(
-            "item note: <file> and --version go with --lines only",
+            "item note: <file>, --version, --description and --quote go with --lines only",
         ));
     }
     if let Some(lines) = n.lines {
-        let file = n
-            .file
-            .as_deref()
-            .ok_or_else(|| usage("item note --lines needs <file>"))?;
         let b = body(n.body_file.as_ref(), "--lines")?;
-        file_ref(p, n.id, file, n.version, true);
+        let quote = opt("--quote", check_body, n.quote.as_ref())?;
+        let mut holes = vec![b];
+        let target = if n.description {
+            None
+        } else {
+            let file = n
+                .file
+                .as_deref()
+                .ok_or_else(|| usage("item note --lines needs <file> or --description"))?;
+            file_ref(p, n.id, file, n.version, true);
+            holes.push(fill("/target", Hole::At));
+            Some(AT0)
+        };
         let kind = CommandKind::AddNote {
-            target: AT0,
+            target,
             lines,
             body: "".into(),
+            quote,
         };
-        p.steps
-            .push(command(n.id, &kind, vec![fill("/target", Hole::At), b]));
+        p.steps.push(command(n.id, &kind, holes));
     } else if let Some(note) = n.edit {
         let b = body(n.body_file.as_ref(), "--edit")?;
         let kind = CommandKind::EditNote {

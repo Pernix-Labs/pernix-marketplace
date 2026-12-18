@@ -217,7 +217,11 @@ describe("parseDoc", () => {
       .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
       .filter((f) => /\bparseDoc\b/.test(readFileSync(f, "utf8")))
       .map((f) => relative(src, f).split(sep).join("/"));
-    expect(users.sort()).toEqual(["annotate/AnnotateView.tsx", "annotate/blocks.ts"]);
+    expect(users.sort()).toEqual([
+      "annotate/AnnotateView.tsx",
+      "annotate/DescriptionNotes.tsx",
+      "annotate/blocks.ts",
+    ]);
   });
 
   it("stub elements without children (no DOM) keep one unit per block", () => {

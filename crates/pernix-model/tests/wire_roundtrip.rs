@@ -96,7 +96,7 @@ fn event_view<'a>(op: &'a Op) -> EventView<'a> {
         summary: TRICKY.into(),
         detail: EventDetail::ChangesRequested {
             op: Cow::Borrowed(op),
-            attachment: att(),
+            attachment: Some(att()),
             file: "design.md".into(),
             submission: SubmissionId::from_raw([1, 1, 1, 1, 1]),
             notes: 2,
@@ -110,8 +110,10 @@ fn note_view() -> NoteView<'static> {
         id: NoteId::from_raw([2, 2, 2, 2, 2]),
         number: 1,
         file: "design.md",
+        target: Some(att()),
         lines: LineRange { start: 3, end: 7 },
         excerpt: TRICKY,
+        quote: Some(TRICKY),
         author: ActorView::Human,
         at: Millis(6),
         body: TRICKY,
@@ -302,7 +304,7 @@ fn item_view<'a>(
             id: SubmissionId::from_raw([1, 1, 1, 1, 1]),
             by: ActorView::Human,
             at: Millis(10),
-            target: att(),
+            target: Some(att()),
             notes: Cow::Owned(vec![NoteId::from_raw([2, 2, 2, 2, 2])]),
         }],
         actors: vec![ActorView::Human, agent()],
@@ -667,7 +669,7 @@ fn item_board_events() {
     roundtrip!(
         Notes,
         Notes {
-            attachment: att(),
+            attachment: Some(att()),
             file: TRICKY,
             notes: vec![note_view()],
         }

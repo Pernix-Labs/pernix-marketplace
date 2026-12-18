@@ -986,7 +986,10 @@ pub struct SubmissionView<'a> {
     pub id: SubmissionId,
     pub by: ActorView<'a>,
     pub at: Millis,
-    pub target: AttachmentId,
+    /// None: the item description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub target: Option<AttachmentId>,
     pub notes: Cow<'a, [NoteId]>,
 }
 
@@ -1596,12 +1599,15 @@ pub struct ItemPath<'a> {
 
 // ---- notes ----
 
-/// `GET /api/items/{id}/attachments/{at}/notes` (R10.2).
+/// `GET /api/items/{id}/attachments/{at}/notes` (R10.2), or `.../description/notes`: then
+/// `attachment` is absent and `file` is `description`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct Notes<'a> {
-    pub attachment: AttachmentId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub attachment: Option<AttachmentId>,
     pub file: &'a str,
     pub notes: Vec<NoteView<'a>>,
 }
@@ -1613,9 +1619,19 @@ pub struct Notes<'a> {
 pub struct NoteView<'a> {
     pub id: NoteId,
     pub number: u16,
+    /// Attachment name; `description` for a note on the item description.
     pub file: &'a str,
+    /// None: the item description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub target: Option<AttachmentId>,
     pub lines: LineRange,
+    /// The lines' current text.
     pub excerpt: &'a str,
+    /// The marked words, when the note has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub quote: Option<&'a str>,
     pub author: ActorView<'a>,
     pub at: Millis,
     pub body: &'a str,
@@ -1792,10 +1808,13 @@ pub enum EventKind {
 #[serde(bound(deserialize = "'de: 'a"))]
 pub enum EventDetail<'a> {
     Op(Cow<'a, Op>),
-    /// `read` = `pernix item notes <item id> <file name>`.
+    /// `read` = `pernix item notes <item id> <file name>`, or `--description`.
     ChangesRequested {
         op: Cow<'a, Op>,
-        attachment: AttachmentId,
+        /// None: notes on the item description (`file` is `description`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        attachment: Option<AttachmentId>,
         #[serde(borrow)]
         file: Cow<'a, str>,
         submission: SubmissionId,

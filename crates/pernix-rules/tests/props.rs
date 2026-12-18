@@ -253,12 +253,13 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
             quote: opt_text(s),
         },
         19 => C::AddNote {
-            target: attachment(q).unwrap_or_else(|| att(q % 12)),
+            target: (q % 7 != 0).then(|| attachment(q).unwrap_or_else(|| att(q % 12))),
             lines: LineRange {
                 start: u32::from(r % 4),
                 end: u32::from(r % 4 + s % 4),
             },
             body: text(s),
+            quote: opt_text(r),
         },
         20 => C::EditNote {
             note: note(p),
@@ -266,7 +267,9 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         },
         21 => C::DeleteNote { note: note(p) },
         22 => C::RequestChanges {
-            target: attachment(p).unwrap_or_else(|| AttachmentId::from_raw(raw(p))),
+            target: (p % 7 != 0)
+                .then(|| attachment(p).unwrap_or_else(|| AttachmentId::from_raw(raw(p)))),
+            note: (q % 3 == 0).then(|| note(q)),
         },
         23 => C::OpenThread(new_post(p)),
         24 => C::Reply {

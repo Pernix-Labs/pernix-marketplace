@@ -3,6 +3,7 @@ import type { CommandKind, ItemView, LineRange, NoteView } from "../api";
 import { newKey } from "../client/key";
 import { command } from "../client/routes";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
+import { RETRY } from "../editor/text";
 import { useLive } from "../live";
 import type { Seg } from "../text/labels";
 import { ruleSegs } from "../text/rules";
@@ -10,7 +11,11 @@ import { RECONNECT } from "../threads/title";
 import { Button } from "../ui/Button";
 import { Discard, useLeaveGuard } from "../ui/guard";
 import { Segs } from "../ui/TermLink";
-import { CANCEL, RETRY, SAVE, SAVE_FAILED } from "./text";
+
+// Kept here, not in ./text: that module sits in the chunk the note pages share, which would load with the editor.
+const SAVE = "Save";
+const CANCEL = "Cancel";
+const SAVE_FAILED = "Couldn't save the note. Try again.";
 
 export type Saved = { ok: true; view: ItemView | null } | { ok: false; text: Seg[] | null };
 
@@ -41,16 +46,21 @@ export function sender() {
   };
 }
 
-export const cmdOf = (at: string, t: EditorProps["target"], body: string): CommandKind =>
+export const cmdOf = (at: string | null, t: EditorProps["target"], body: string): CommandKind =>
   "note" in t
     ? { kind: "edit-note", note: t.note.id, body }
-    : { kind: "add-note", target: at, lines: t.lines, body };
+    : {
+        kind: "add-note",
+        ...(at ? { target: at } : {}),
+        lines: t.lines,
+        body,
+        ...(t.quote ? { quote: t.quote } : {}),
+      };
 
 export type EditorProps = {
   item: string;
-  at: string;
-  /** Add: the selected range. Edit: the draft note. */
-  target: { lines: LineRange } | { note: NoteView };
+  at: string | null;
+  target: { lines: LineRange; quote?: string } | { note: NoteView };
   mobile: boolean;
   onSaved(view: ItemView | null): void;
   onCancel(): void;

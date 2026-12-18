@@ -34,7 +34,7 @@ const fakeNotes = async (page: Page) => {
 const shown = (page: Page) => page.locator(".px-note .px-note__num").allTextContents();
 
 async function remove(page: Page, fake: Fake, n: number) {
-  await card(page, n).getByRole("button", { name: "Delete" }).click();
+  await card(page, n).getByRole("button", { name: "Delete note" }).click();
   await expect(card(page, n)).toHaveCount(0);
   await expect(toast(page)).toBeVisible();
   // The page clock also drives rAF, so effects (the beforeunload listener) need a tick.
@@ -49,7 +49,7 @@ test("Undo inside 6 s: no delete-note, card back with number and text", async ({
   expect(deletes(fake)).toEqual([]);
   await toast(page).getByRole("button", { name: "Undo" }).click();
   await expect(card(page, 2)).toContainText("Note 2");
-  await expect(card(page, 2).getByRole("button", { name: "Edit" })).toBeVisible();
+  await expect(card(page, 2).getByRole("button", { name: "Edit note" })).toBeVisible();
   await advance(page, fake, 7_000);
   expect(deletes(fake)).toEqual([]);
   await expect(toast(page)).toHaveCount(0);
@@ -111,7 +111,7 @@ test("reload inside the window: beforeunload, accept -> nothing sent, note still
   await advance(page, fake, 7_000);
   expect(deletes(fake)).toEqual([]);
   await expect(card(page, 2)).toContainText("Note 2");
-  await expect(card(page, 2).getByRole("button", { name: "Edit" })).toBeVisible();
+  await expect(card(page, 2).getByRole("button", { name: "Edit note" })).toBeVisible();
   expect((await fakeNotes(page)).find((n) => n.number === 2)?.state).toBe("draft");
 });
 
@@ -135,7 +135,7 @@ test("Request changes inside the window: delete completes before request-changes
   await expect(page.locator(".px-note")).toHaveCount(3);
   await pause(page);
   await remove(page, fake, 2);
-  await expect(page.locator(".px-reqbar")).toContainText("1 note");
+  await expect(page.locator(".px-reqbar")).toContainText("Request changes (1)");
 
   const before = fake.requests.length;
   const posts = () => fake.requests.slice(before).filter((x) => x === `POST ${COMMANDS}`).length;

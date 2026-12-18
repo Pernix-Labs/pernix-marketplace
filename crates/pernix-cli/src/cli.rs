@@ -647,12 +647,12 @@ pub enum Item {
     Download(Download),
     /// Rendered markdown attachment. GET /api/items/{id}/attachments/{at}/rendered
     Render(FileArgs),
-    /// Notes on a markdown attachment. GET /api/items/{id}/attachments/{at}/notes
+    /// Notes on a markdown attachment or the description. GET /api/items/{id}/attachments/{at}/notes, GET /api/items/{id}/description/notes
     Notes(NotesArgs),
     /// Add, edit or delete a note. POST /api/items/{id}/commands
     Note(NoteArgs),
-    /// Send your draft notes. POST /api/items/{id}/commands
-    RequestChanges(FileArgs),
+    /// Send your draft notes, or one with --note. POST /api/items/{id}/commands
+    RequestChanges(RequestArgs),
     /// Record the branch. POST /api/items/{id}/commands
     Branch(Branch),
     /// Record a push; `--pr` also links the open PR. POST /api/items/{id}/commands
@@ -1006,10 +1006,35 @@ pub struct Download {
 #[derive(Debug, Args)]
 pub struct NotesArgs {
     #[command(flatten)]
-    pub file: FileArgs,
+    pub file: NoteFile,
     /// Print note bodies as the daemon's HTML.
     #[arg(long)]
     pub html: bool,
+}
+
+/// A markdown attachment, or the item description with `--description`.
+#[derive(Debug, Args)]
+pub struct NoteFile {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// Attachment id or file name (newest of that name).
+    #[arg(required_unless_present = "description")]
+    pub file: Option<String>,
+    /// Attachment id of the version to use.
+    #[arg(long, value_parser = de::<AttachmentId>, conflicts_with = "description")]
+    pub version: Option<AttachmentId>,
+    /// The item description instead of an attachment.
+    #[arg(long, conflicts_with = "file")]
+    pub description: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct RequestArgs {
+    #[command(flatten)]
+    pub file: NoteFile,
+    /// Send only this draft note.
+    #[arg(long, value_parser = de::<NoteId>)]
+    pub note: Option<NoteId>,
 }
 
 #[derive(Debug, Args)]
@@ -1017,9 +1042,16 @@ pub struct NoteArgs {
     #[arg(value_parser = de::<ItemId>)]
     pub id: ItemId,
     /// Attachment id or file name; with `--lines` only.
+    #[arg(conflicts_with = "description")]
     pub file: Option<String>,
-    #[arg(long, value_parser = de::<AttachmentId>)]
+    #[arg(long, value_parser = de::<AttachmentId>, conflicts_with = "description")]
     pub version: Option<AttachmentId>,
+    /// Add the note on the item description; with `--lines` only.
+    #[arg(long)]
+    pub description: bool,
+    /// The marked words; with `--lines` only.
+    #[arg(long)]
+    pub quote: Option<String>,
     /// Add a note on lines `A-B`.
     #[arg(long, value_parser = lines, conflicts_with_all = ["edit", "delete"])]
     pub lines: Option<LineRange>,

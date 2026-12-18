@@ -92,7 +92,7 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 ## Watch lines
 
 - `doc`: approved -> dispose its author, commit the doc's frontmatter approval, then dispatch the next phase (`## Spec phases`); `tasks` and `test-cases` approved -> commit the frontmatter approval, and once every required doc is approved, `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>` (`## Spec phases`); Task `test-cases` approved -> `## Task` step 5; reset -> wait.
-- `changes-requested`: run the line's `read:` command (`pernix item notes <id> <file>`), send the notes verbatim to the doc's author as a new task.
+- `changes-requested`: run the line's `read:` command (`pernix item notes <id> <file>`), send the notes verbatim to the doc's author (description: worker) as a new task.
 - `thread-open`: a thread you opened on the foreman's directive -> handle replies there; else nothing (the foreman's).
 - `thread-post`: a thread you opened on the foreman's directive -> read it (`pernix item show <id> --json`), reply there; a decision -> act on it; else nothing.
 - `thread-state`: your own threads only. Resolved by the human -> the close note is the decision, act on it; reopened -> read it.

@@ -4,6 +4,10 @@ import type { LineRange } from "./LineRange";
 import type { Millis } from "./Millis";
 
 /**
- * Draft while `sent` is None. `target` is the file version (R16.8).
+ * Draft while `sent` is None. `target` is the file version (R16.8); None = the item description.
  */
-export type Note = { id: string, target: string, number: number, lines: LineRange, body: string, author: ActorRef, at: Millis, sent: string | null, };
+export type Note = { id: string, target?: string, number: number, lines: LineRange, 
+/**
+ * The marked words; on the description always set (the text the note was written on).
+ */
+quote?: string, body: string, author: ActorRef, at: Millis, sent: string | null, };

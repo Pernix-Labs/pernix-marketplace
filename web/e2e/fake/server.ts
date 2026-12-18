@@ -497,6 +497,29 @@ export async function startFake(opts: {
       case "override":
         return b.reason?.trim() ? override(id) : tooShort("reason");
       case "add-note": {
+        if (b.target === undefined) {
+          const src = v.description.split("\n");
+          const { start, end } = b.lines;
+          if (start < 1 || end < start || end > src.length) return rule("line-range-invalid", 422);
+          if (!b.body.trim()) return tooShort("body");
+          const mine = v.notes.filter((n) => !n.target && n.file === "description");
+          const quote = b.quote ?? src.slice(start - 1, end).join("\n");
+          const n: NoteView = {
+            id: id10("nt"),
+            number: Math.max(0, ...mine.map((x) => x.number)) + 1,
+            file: "description",
+            lines: b.lines,
+            excerpt: src.slice(start - 1, end).join("\n"),
+            quote,
+            author: "human",
+            at: Date.now(),
+            body: b.body,
+            bodyHtml: `<p>${esc(b.body)}</p>`,
+            state: "draft",
+            submission: null,
+          };
+          return save({ ...v, notes: [...v.notes, n] });
+        }
         const a = markdown(v, b.target);
         if (isReply(a)) return a;
         const { start, end } = b.lines;
@@ -532,9 +555,32 @@ export async function startFake(opts: {
         return isReply(n) ? n : save({ ...v, notes: v.notes.filter((x) => x !== n) });
       }
       case "request-changes": {
+        if (b.target === undefined) {
+          const drafts = v.notes.filter(
+            (n) =>
+              n.state === "draft" &&
+              !n.target &&
+              n.file === "description" &&
+              (!b.note || n.id === b.note),
+          );
+          if (drafts.length === 0) return rule("no-notes");
+          const sub = id10("rc");
+          return save({
+            ...v,
+            notes: v.notes.map((n) =>
+              drafts.includes(n) ? { ...n, state: "sent", submission: sub } : n,
+            ),
+            submissions: [
+              ...v.submissions,
+              { id: sub, by: "human", at: Date.now(), notes: drafts.map((n) => n.id) },
+            ],
+          });
+        }
         const a = markdown(v, b.target);
         if (isReply(a)) return a;
-        const drafts = v.notes.filter((n) => n.state === "draft" && noteAt.get(n.id) === a.id);
+        const drafts = v.notes.filter(
+          (n) => n.state === "draft" && noteAt.get(n.id) === a.id && (!b.note || n.id === b.note),
+        );
         if (drafts.length === 0) return rule("no-notes");
         const sub = id10("rc");
         const i = v.docs?.findIndex((d) => d.current === a.id) ?? -1;
@@ -1171,6 +1217,34 @@ export async function startFake(opts: {
           } satisfies ApiError);
         }
         return reply(onUpload(id, media, raw, k));
+      }
+      if (method === "GET" && sub === "description" && !leaf) {
+        const v = view(id);
+        if (at === "notes")
+          return send(res, 200, {
+            file: "description",
+            notes: v.notes.filter((n) => !n.target && n.file === "description"),
+          });
+        if (at === "rendered") {
+          const set = rendered.get(`${id}/description`);
+          if (set) return send(res, 200, set);
+          const src = v.description.split("\n");
+          // shortcut: one paragraph per source line; the daemon's renderer is tested in Rust.
+          // Headings and numbered items render as the daemon does: a whole block, an `<li>` line mark.
+          const block = (l: string, n: number) => {
+            const h = /^#{1,6} (.*)$/.exec(l);
+            const li = /^\d+\. (.*)$/.exec(l);
+            if (h) return `<h2>${esc(h[1])}</h2>`;
+            if (li) return `<ol><li data-sl="${n}-${n}">${esc(li[1])}</li></ol>`;
+            return `<p>${esc(l)}</p>`;
+          };
+          const html = src
+            .map((l, i) =>
+              l.trim() ? `<div data-l="${i + 1}-${i + 1}">${block(l, i + 1)}</div>\n` : "",
+            )
+            .join("");
+          return send(res, 200, { html, lines: src.length });
+        }
       }
       if (method === "GET" && sub === "attachments" && at) {
         if (leaf === "rendered" || leaf === "notes") {
