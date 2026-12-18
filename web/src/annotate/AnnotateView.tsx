@@ -288,7 +288,8 @@ export function AnnotateView(props: PartProps) {
           : ""
       : "";
   // A closed item with no notes and nothing sent: the Notes column would show its heading alone.
-  const quiet = ro && notes.state === "ok" && all.length === 0 && !warn && req.st.s !== "sent";
+  const quiet =
+    ro && notes.state === "ok" && all.length === 0 && !warn && req.st.s !== "sent" && !ed;
   const controls = !ro && notes.state === "ok" && (
     <RequestControls
       req={req}

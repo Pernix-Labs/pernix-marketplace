@@ -155,7 +155,7 @@ const canRestart = (c: Cell) => ACCEPTS["Request restart"](c);
 const closed = (c: Cell) => c.status === "pr" && c.cond === "merged";
 type Say = { text: string; acts?: Act[] };
 const run = (what: string, restart: string) => (c: Cell) => {
-  // The merged sentence is said once, by the merge reasons, never here (flags.ts CLOSING).
+  // The merged sentence is said once, by the item header (Header.tsx), never here.
   const then = canRestart(c)
     ? restart
     : closed(c)
@@ -466,6 +466,7 @@ describe("flag matrix: every reason in every status and type the rules raise it 
       const links = (x: ItemView) => page(x).offered.filter((a) => a.startsWith("Open "));
       for (const mobile of [false, true]) {
         const got = page({ ...v, startRequest, flags }, mobile);
+        expect(got.text).toMatch(/for the foreman to start/);
         const others = SAYS[c.name](c).acts ?? [];
         const want = others.filter(
           (a) => a !== "Start" && a !== "Request restart" && a !== "Cancel request",

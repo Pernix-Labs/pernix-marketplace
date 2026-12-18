@@ -252,7 +252,7 @@ test("PR card: merge requested by the actor, refusal message under the flag text
   );
   expect(s).toContain("Merge requested by codex · gpt-5.5 · ");
   expect(s).toContain(">h2</button>");
-  expect(s).not.toContain("GitHub refused the merge.");
+  expect(s).toContain("GitHub refused the merge.");
   expect(s).toContain("Base branch was modified");
   expect(html(v({ mergeRequest: { by: "human", at: 1 } }))).toContain("Merge requested by you");
 });

@@ -6,6 +6,7 @@ import { docStateText } from "../docs/text";
 import { legacyQa, reviewCap, roundRow, runTone } from "../reports/model";
 import { CODE_REVIEW, RUNNING, roundOfText, roundText } from "../reports/text";
 import { Link } from "../router";
+import { flagReasonText } from "../text/flags";
 import { actorText } from "../text/history";
 import { docLabel } from "../text/labels";
 import { phaseText, verdictText } from "../text/review";
@@ -125,7 +126,13 @@ export function PrCard({ view: v }: { view: ItemView }) {
           Merge requested by <Who a={by} text={actorText} />
         </p>
       )}
-      {refused && <p role="alert">{refused.message}</p>}
+      {refused && (
+        <p role="alert">
+          {!v.flags.some((f) => f.reason === "merge-refused") &&
+            `${flagReasonText("merge-refused")} `}
+          {refused.message}
+        </p>
+      )}
     </Panel>
   );
 }

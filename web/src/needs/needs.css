@@ -83,8 +83,10 @@
 .px-needs__sel {
   width: 16px;
 }
-/* A title breaks inside a long unbroken word, so the table does not scroll sideways. */
+/* Ordinary words such as "marketplace" (about 5.8em) stay whole; only longer words break. */
 .px-needs__title {
+  display: inline-block;
+  min-width: 6em;
   overflow-wrap: anywhere;
 }
 /* Cut with an ellipsis; the tooltip has the full name. Below 1000 px the cells pad 6 px and the name
