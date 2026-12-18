@@ -383,6 +383,7 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         // `lib::run` hands `watch` to `run::watch` before planning.
         Cmd::Watch(_) => return Err(Usage("watch: not a request form".into())),
         Cmd::Daemon(_) => return Err(Usage("daemon: not a request form".into())),
+        Cmd::Role(_) => return Err(Usage("role: not a request form".into())),
         Cmd::Worker(_) => return Err(Usage("worker: not a request form".into())),
         Cmd::Spec(cli::Spec::Event(cli::SpecEvent {
             id,
@@ -882,6 +883,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 role: r.set.role,
                 entry: r.set.entry(),
                 quote: opt("--quote", check_quote, r.set.quote.as_ref())?,
+                once: false,
             };
             p.steps.push(command(r.id, &kind, vec![]));
         }

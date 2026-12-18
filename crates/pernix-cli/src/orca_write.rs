@@ -222,12 +222,26 @@ fn failure(code: Option<i32>, env: Option<&Value>, stdout: &[u8], stderr: &[u8])
     .into()
 }
 
-/// A failed task verb. `Failed` holds Orca's text: scrub before printing.
+/// A failed Orca call. `Failed` and `BadReceipt` hold Orca's text: scrub before printing.
 #[derive(Debug)]
 pub enum CallError {
     NotFound,
     Timeout,
     Failed(Box<str>),
+    /// Exit 0 without a refusal, but no readable receipt: the call may have done its work.
+    BadReceipt(Box<str>),
+}
+
+/// The Orca write may have happened: the child timed out, was killed by a signal (Ctrl-C) or
+/// answered with an unreadable receipt.
+/// shortcut: a signal is read from [`orca_json`]'s `exit signal:` text; a typed variant is the
+/// upgrade if that text changes.
+pub(crate) fn unknown_outcome(e: &CallError) -> bool {
+    match e {
+        CallError::Timeout | CallError::BadReceipt(_) => true,
+        CallError::Failed(m) => m.starts_with("exit signal:"),
+        CallError::NotFound => false,
+    }
 }
 
 /// Runs `orca <args>` (caller env, stdin null, killed at `timeout`): the JSON envelope of a
@@ -246,6 +260,7 @@ fn orca_json(exe: &Path, args: &[&OsStr], timeout: Duration) -> Result<Value, Ca
     {
         return Ok(v);
     }
+    let unreadable = out.status.success() && env.is_none();
     let msg = env.as_ref().and_then(|v| {
         v.pointer("/error/message")
             .or_else(|| v.get("error"))
@@ -260,12 +275,14 @@ fn orca_json(exe: &Path, args: &[&OsStr], timeout: Duration) -> Result<Value, Ca
         .status
         .code()
         .map_or_else(|| "signal".into(), |c| c.to_string());
-    Err(CallError::Failed(
-        msg.unwrap_or_else(|| {
-            format!("exit {code}: {}", String::from_utf8_lossy(raw.trim_ascii()))
-        })
-        .into(),
-    ))
+    let text = msg
+        .unwrap_or_else(|| format!("exit {code}: {}", String::from_utf8_lossy(raw.trim_ascii())))
+        .into();
+    Err(if unreadable {
+        CallError::BadReceipt(text)
+    } else {
+        CallError::Failed(text)
+    })
 }
 
 /// `task-create` argv (C10), without the program name.
@@ -306,7 +323,7 @@ pub fn task_create(
     .iter()
     .find_map(|p| v.pointer(p).and_then(Value::as_str))
     .and_then(|s| parse_task_id(s).ok())
-    .ok_or_else(|| CallError::Failed(format!("task-create receipt has no task id: {v}").into()))
+    .ok_or_else(|| CallError::BadReceipt(format!("task-create receipt has no task id: {v}").into()))
 }
 
 /// Step 2 of a role start: `worktree create`; returns the new worktree's Orca id.
@@ -330,7 +347,7 @@ pub fn worktree_create(
         .find_map(|p| v.pointer(p).and_then(Value::as_str))
         .map(Into::into)
         .ok_or_else(|| {
-            CallError::Failed(format!("worktree create gave no worktree id: {v}").into())
+            CallError::BadReceipt(format!("worktree create gave no worktree id: {v}").into())
         })
 }
 
@@ -341,7 +358,7 @@ pub fn terminal_create(
     worktree: &str,
     command: &str,
     timeout: Duration,
-) -> Result<Box<str>, CallError> {
+) -> Result<Handle, CallError> {
     let wt = format!("id:{worktree}");
     let a = [
         "terminal",
@@ -356,8 +373,8 @@ pub fn terminal_create(
     let v = orca_json(exe, &a.map(OsStr::new), timeout)?;
     v.pointer("/result/terminal/handle")
         .and_then(Value::as_str)
-        .map(Into::into)
-        .ok_or_else(|| CallError::Failed(format!("terminal create gave no handle: {v}").into()))
+        .and_then(|s| parse_handle(s).ok())
+        .ok_or_else(|| CallError::BadReceipt(format!("terminal create gave no handle: {v}").into()))
 }
 
 /// Step 4: `terminal wait --for tui-idle`. `Ok(Some(reason))`: a prompt blocks the agent
@@ -758,13 +775,13 @@ mod tests {
             Err(CallError::Failed(m)) => assert_eq!(&*m, "sample task-create failure"),
             other => panic!("{other:?}"),
         }
-        // `ok: true` with no id rung: a failure naming the receipt.
+        // `ok: true` with no id rung: an unreadable receipt, named.
         let f = verbs(&format!(
             "{key}\t{}\t0\n",
             dag("worker-release.json").display()
         ));
         match task_create(&f.exe, &f.spec, &[], Duration::from_secs(20)) {
-            Err(CallError::Failed(m)) => {
+            Err(CallError::BadReceipt(m)) => {
                 assert!(m.starts_with("task-create receipt has no task id"), "{m}")
             }
             other => panic!("{other:?}"),

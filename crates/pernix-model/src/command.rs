@@ -293,10 +293,13 @@ pub enum CommandKind {
     },
     /// Item-level agent of a role; `entry` None unsets it. The Coordinator's is the item's
     /// agent, model and effort. `quote`: the human's words, needed to change a human-set entry.
+    /// `once`: history of a `pernix role start` with its own agent; the item's entry stays.
     SetRoleAgent {
         role: AgentRole,
         entry: Option<RoleAgent>,
         quote: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+        once: bool,
     },
 }
 

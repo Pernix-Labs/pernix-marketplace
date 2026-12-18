@@ -24,6 +24,7 @@ pub const CREATE: (&str, &str) = ("POST", "/api/items");
 pub const COMMANDS: (&str, &str) = ("POST", "/api/items/{id}/commands");
 pub const ITEM: (&str, &str) = ("GET", "/api/items/{id}");
 pub const START: (&str, &str) = ("POST", "/api/items/{id}/start");
+pub const ROLE_START: (&str, &str) = ("POST", "/api/items/{id}/role-start");
 pub const AGENTS: (&str, &str) = ("GET", "/api/agents");
 pub const LIMIT: (&str, &str) = ("GET", "/api/limit");
 pub const LIMIT_SET: (&str, &str) = ("PUT", "/api/limit");
@@ -278,6 +279,15 @@ pub const FORMS: &[Form] = &[
         route: Some(START),
         tag: None,
         group: Some("flow"),
+        svc: false,
+    },
+    f(&["role", "start"], ROLE_START),
+    // `--use-agent`: its history line, once the agent runs.
+    Form {
+        words: &["role", "start"],
+        route: Some(COMMANDS),
+        tag: None,
+        group: Some("use-agent"),
         svc: false,
     },
     c(&["item", "request-start"], CmdTag::RequestStart),
