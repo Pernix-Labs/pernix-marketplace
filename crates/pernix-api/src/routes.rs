@@ -320,6 +320,9 @@ async fn secure(mut r: Response) -> Response {
     r
 }
 
+/// Never waits for the core: it must answer while a repo open holds it.
+const STOP: &str = "/api/daemon/stop";
+
 /// UI `Host` (421) and mutation `Origin` checks (R5.5); counts the request in flight.
 pub struct Gate {
     app: Arc<App>,
@@ -361,19 +364,19 @@ impl FromRequestParts<Conn> for Gate {
 
     async fn from_request_parts(parts: &mut Parts, state: &Conn) -> Result<Gate, ApiError> {
         gate_check(parts, state)?;
-        // `/healthz` and stop answer while a repo open still runs (it_da5f77d088).
-        let path = parts.uri.path();
-        if web::is_api(path) && !matches!(path, "/healthz" | "/api/daemon/stop") {
-            let mut loaded = state.app.loaded.clone();
-            if loaded.wait_for(|l| *l).await.is_err() {
-                return Err(ApiError::Unavailable("stopping"));
-            }
-        }
         // Count first, then read the flag: the drain either sees this request or it sees the flag.
         state.app.inflight.fetch_add(1, Ordering::SeqCst);
         let g = Gate {
             app: Arc::clone(&state.app),
         };
+        // `/healthz` and stop answer while a repo open still runs (it_da5f77d088).
+        let path = parts.uri.path();
+        if web::is_api(path) && !matches!(path, "/healthz" | STOP) {
+            let mut loaded = state.app.loaded.clone();
+            if loaded.wait_for(|l| *l).await.is_err() {
+                return Err(ApiError::Unavailable("stopping"));
+            }
+        }
         if g.app.stopping.load(Ordering::SeqCst) {
             return Err(ApiError::Unavailable("stopping"));
         }
@@ -433,6 +436,13 @@ impl FromRequestParts<Conn> for Who {
                 match c {
                     Some(c) => {
                         let mut a = verified(app, &c).await?;
+                        // Stop logs the handle only, and the lookup would wait for a repo open.
+                        if parts.uri.path() == STOP {
+                            return Ok(Who {
+                                actor: Actor::Agent(a),
+                                channel: Channel::CliTerminal,
+                            });
+                        }
                         // The open assignment record is authoritative for its assignee (C7, Q10).
                         let h = a.handle;
                         let id =

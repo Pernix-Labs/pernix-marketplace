@@ -98,6 +98,23 @@ async fn stop_with_token_drains_and_commits() {
     assert_ne!(pernix(&d), before, "final commit on shutdown");
 }
 
+/// it_da5f77d088: a repo open holds the core; a stop by an agent does not wait for it.
+#[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock, reason = "the held core is the case")]
+async fn agent_stop_never_waits_for_the_core() {
+    let mut d = Daemon::new("stop-agent");
+    one_repo(&d, "alice", &["a1"]);
+    d.start();
+    let core = d.running.as_ref().expect("up").core().expect("core");
+    let held = core.lock().expect("core lock");
+    let c = agent(&d, "a1");
+    let r = tokio::time::timeout(Duration::from_secs(20), c.send("POST", STOP, Bytes::new()))
+        .await
+        .expect("stop waited for the core");
+    assert_eq!(r.status, 204, "{}", text(&r));
+    drop(held);
+}
+
 /// `DaemonInfo` keys before P8 plus `startsAtLogin`'s new type only (DS4: no stop field).
 #[cfg(unix)]
 const DAEMON_KEYS: [&str; 10] = [

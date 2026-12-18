@@ -757,6 +757,8 @@ async fn serve(
         bell_task.abort();
     }
     app.stopping.store(true, Ordering::SeqCst);
+    // Requests that wait in `Gate` for the repos get their 503 within the drain.
+    drop(p.loaded);
     let t0 = Instant::now();
     while app.inflight.load(Ordering::SeqCst) > 0 && t0.elapsed() < DRAIN {
         tokio::time::sleep(Duration::from_millis(10)).await;
