@@ -22,6 +22,9 @@ const CLAUDE_QA: &str =
     "claude --agent pernix:pernix-qa --model opus --effort medium --permission-mode auto";
 const OPENCODE_QA: &str =
     "OPENCODE_CONFIG_CONTENT='{\"default_agent\":\"pernix-qa\"}' opencode --standalone";
+/// `--use-agent claude --use-model sonnet`: a launch line with no quoting, on every OS.
+const CLAUDE_QA_SONNET: &str =
+    "claude --agent pernix:pernix-qa --model sonnet --permission-mode auto";
 
 type Env = Vec<(&'static str, String)>;
 
@@ -354,13 +357,21 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
     assert_eq!(code, 10, "{err}");
     assert!(err.contains("a Task holds only test cases"), "{err}");
 
-    // An agent for one start: opencode runs `pernix-qa`, and the start is recorded.
+    // An agent for one start: opencode runs `pernix-qa`, and the start is recorded. Windows
+    // refuses the opencode launch line before any Orca call, so the start is refused there.
     rules(&dir, &wt, OPENCODE_QA, true, &ready, 0);
     let (code, _, err) = start(&id, &["--use-agent", "opencode"]);
-    assert_eq!(code, 0, "{err}");
-    assert_eq!(command_of(&dir), OPENCODE_QA);
     let v = show(&d, &bin, &id);
-    assert_eq!(once_lines(&v).len(), 1, "{v}");
+    if cfg!(windows) {
+        assert_eq!(code, 20, "{err}");
+        assert!(err.contains("needs shell quoting"), "{err}");
+        assert!(steps().is_empty(), "{:?}", steps());
+        assert!(once_lines(&v).is_empty(), "{v}");
+    } else {
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(command_of(&dir), OPENCODE_QA);
+        assert_eq!(once_lines(&v).len(), 1, "{v}");
+    }
     rules(&dir, &wt, CLAUDE_QA, true, &ready, 0);
     let (code, _, err) = start(&id, &[]);
     assert_eq!(code, 20, "{err}");
@@ -539,8 +550,14 @@ fn one_start_choices_run_and_are_recorded() {
         0,
     );
     let (code, _, err) = start(&r, &c, "teamlead", &["--use-agent", "opencode"]);
-    check(code, &err, 0);
-    assert_eq!(command_of(dir), teamlead);
+    if cfg!(windows) {
+        check(code, &err, 20);
+        assert!(err.contains("needs shell quoting"), "{err}");
+        assert!(steps(dir).is_empty(), "{:?}", steps(dir));
+    } else {
+        check(code, &err, 0);
+        assert_eq!(command_of(dir), teamlead);
+    }
 
     // The human sets qa; a start with another agent and no quote is refused and starts nothing.
     let (code, _, err) = run(
@@ -600,18 +617,22 @@ fn one_start_choices_run_and_are_recorded() {
     );
     assert!(!command_of(dir).contains("--effort"), "{}", command_of(dir));
 
-    // The roles keep their entries; each successful one-start choice has one history line.
+    // The roles keep their entries; each successful one-start choice has one history line. On
+    // Windows the refused teamlead start has none, so only the qa line is there.
     let v = show(d, bin, &r.id);
     assert_eq!(role_of(&v, "teamlead"), "claude opus medium built-in");
     assert_eq!(role_of(&v, "qa"), "opencode - - item");
     let lines = once_lines(&v);
-    assert_eq!(lines.len(), 2, "{v}");
-    assert_eq!(lines[0].0, "teamlead");
-    assert_eq!(lines[0].1, "opencode");
-    assert!(lines[0].2.contains(&handle(WORKER)), "{}", lines[0].2);
-    assert_eq!(lines[0].3, None);
-    assert_eq!(lines[1].0, "qa");
-    assert_eq!(lines[1].3.as_deref(), Some("use claude for qa"));
+    assert_eq!(lines.len(), if cfg!(windows) { 1 } else { 2 }, "{v}");
+    let qa = lines.last().unwrap();
+    assert_eq!(qa.0, "qa");
+    assert_eq!(qa.3.as_deref(), Some("use claude for qa"));
+    if !cfg!(windows) {
+        assert_eq!(lines[0].0, "teamlead");
+        assert_eq!(lines[0].1, "opencode");
+        assert!(lines[0].2.contains(&handle(WORKER)), "{}", lines[0].2);
+        assert_eq!(lines[0].3, None);
+    }
 }
 
 /// A start that fails leaves no one-start history line.
@@ -619,15 +640,16 @@ fn one_start_choices_run_and_are_recorded() {
 fn failed_start_leaves_no_one_start_line() {
     let r = rig("role-start-failed");
     let ready = receipt_fixture("ready.json");
+    let one = ["--use-agent", "claude", "--use-model", "sonnet"];
     rules(
         &r.dir,
         &r.wt,
-        OPENCODE_QA,
+        CLAUDE_QA_SONNET,
         true,
         &receipt_fixture("failed.json"),
         1,
     );
-    let (code, _, err) = start(&r, &r.coordinator, "qa", &["--use-agent", "opencode"]);
+    let (code, _, err) = start(&r, &r.coordinator, "qa", &one);
     assert_eq!(code, 20, "{err}");
     assert!(
         steps(&r.dir).contains(&"orchestration worker-start".to_owned()),
@@ -637,8 +659,8 @@ fn failed_start_leaves_no_one_start_line() {
     assert!(once_lines(&show(&r.d, &r.bin, &r.id)).is_empty());
 
     // The same start, run again, succeeds and is the only line.
-    rules(&r.dir, &r.wt, OPENCODE_QA, true, &ready, 0);
-    let (code, _, err) = start(&r, &r.coordinator, "qa", &["--use-agent", "opencode"]);
+    rules(&r.dir, &r.wt, CLAUDE_QA_SONNET, true, &ready, 0);
+    let (code, _, err) = start(&r, &r.coordinator, "qa", &one);
     assert_eq!(code, 0, "{err}");
     assert_eq!(once_lines(&show(&r.d, &r.bin, &r.id)).len(), 1);
 }
@@ -657,8 +679,9 @@ fn started_role_with_refused_history_line_exits_21() {
         &["--key", &key, "item", "edit", &r.id, "--title", "Renamed"],
     );
     assert_eq!(code, 0, "{err}");
-    rules(&r.dir, &r.wt, OPENCODE_QA, true, &ready, 0);
-    let (code, _, err) = start(&r, &r.coordinator, "qa", &["--use-agent", "opencode"]);
+    rules(&r.dir, &r.wt, CLAUDE_QA_SONNET, true, &ready, 0);
+    let one = ["--use-agent", "claude", "--use-model", "sonnet"];
+    let (code, _, err) = start(&r, &r.coordinator, "qa", &one);
     assert_eq!(code, 21, "{err}");
     assert!(err.contains("not in the item's history"), "{err}");
     assert_eq!(steps(&r.dir)[3..], ["orchestration worker-start"]);
