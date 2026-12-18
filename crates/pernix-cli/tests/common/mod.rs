@@ -507,7 +507,7 @@ pub fn receipt_fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// The `worker-start` argv (D2) the CLI sends for a planned Task `id` titled `title`
+/// The `worker-start` argv (D2) the CLI sends for a planned Spike `id` titled `title`
 /// (claude, opus-5.5, effort high, caller `00` outside the item's repo: `new-top-level`).
 pub fn worker_argv(id: &str, title: &str, repo: &Path, n: u32) -> String {
     worker_argv_with(id, title, repo, n, Some("opus-5.5"), Some("high"))
@@ -554,45 +554,55 @@ pub fn orca_starts(orca: &Path) -> Vec<(String, String, String)> {
         .collect()
 }
 
-/// Human creates a Planned Task (claude, opus-5.5, effort high); returns its id.
+/// Human creates a Planned Spike (claude, opus-5.5, effort high); returns its id. A Spike starts
+/// without a role: one `worker-start`.
 pub fn planned(d: &Daemon, fakes: &Path, title: &str) -> String {
     planned_with(d, fakes, title, "opus-5.5", "high")
 }
 
 pub fn planned_with(d: &Daemon, fakes: &Path, title: &str, model: &str, effort: &str) -> String {
+    planned_as(d, fakes, "spike", title, "claude", model, effort)
+}
+
+/// Human creates a Planned item of type `ty`; returns its id.
+pub fn planned_as(
+    d: &Daemon,
+    fakes: &Path,
+    ty: &str,
+    title: &str,
+    agent: &str,
+    model: &str,
+    effort: &str,
+) -> String {
     let desc = d.scratch.root.join("desc.md");
     std::fs::write(&desc, "Do the work.\n").expect("description");
-    let out = expect(
-        d,
-        fakes,
-        &[],
-        &[
-            "--json",
-            "item",
-            "create",
-            "--type",
-            "task",
-            "--title",
-            title,
-            "--project",
-            "proj",
-            "--repo",
-            "r1",
-            "--status",
-            "planned",
-            "--qa",
-            "yes",
-            "--agent",
-            "claude",
-            "--model",
-            model,
-            "--effort",
-            effort,
-            "--description-file",
-            desc.to_str().expect("utf-8"),
-        ],
-        0,
-    );
+    let mut args = vec![
+        "--json",
+        "item",
+        "create",
+        "--type",
+        ty,
+        "--title",
+        title,
+        "--project",
+        "proj",
+        "--repo",
+        "r1",
+        "--status",
+        "planned",
+        "--agent",
+        agent,
+        "--model",
+        model,
+        "--effort",
+        effort,
+        "--description-file",
+        desc.to_str().expect("utf-8"),
+    ];
+    if ty == "task" {
+        args.extend(["--qa", "yes"]);
+    }
+    let out = expect(d, fakes, &[], &args, 0);
     let v: serde_json::Value = serde_json::from_str(&out).expect("json");
     v["item"].as_str().expect("item id").to_owned()
 }

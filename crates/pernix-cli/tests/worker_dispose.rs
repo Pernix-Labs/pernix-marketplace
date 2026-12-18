@@ -839,6 +839,50 @@ fn rm_worktree_prints_archive_path() {
     assert!(Path::new(printed).is_file());
 }
 
+/// A role start's worktree, which Orca reports as reused: plain rm-worktree removes it only
+/// when the start recorded that id as created.
+#[cfg(unix)]
+#[test]
+fn rm_worktree_created_by_a_role_start() {
+    let (w, wt) = rm_world("role", false);
+    let wtp = wt.to_str().unwrap();
+    let show = fx("worker-show-created-worktree.json").replace(WT, wtp);
+    w.put(
+        "show-created.json",
+        &show.replace("created_child", "reused"),
+    );
+    let rm = || w.pernix(&["worker", "rm-worktree", D1], &[]);
+    let (code, out, _) = rm();
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("no worktree created by this dispatch"),
+        "{out}"
+    );
+    let record = w.data.join("created-worktrees");
+    std::fs::create_dir_all(&record).unwrap();
+    std::fs::write(record.join(D1), "repo_0001::/elsewhere").unwrap();
+    let (_, out, _) = rm();
+    assert!(
+        out.contains("no worktree created by this dispatch") && wt.is_dir(),
+        "{out}"
+    );
+    std::fs::write(record.join(D1), format!("repo_0001::{wtp}")).unwrap();
+    let (code, out, err) = rm();
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        !out.contains("no worktree created by this dispatch"),
+        "{out}"
+    );
+    let log = w.log();
+    assert!(
+        log.contains(&format!(
+            "worktree rm --worktree id:repo_0001::{wtp} --json"
+        )),
+        "{log}"
+    );
+    assert!(!wt.exists() && !log.contains("--force"), "{log}");
+}
+
 #[cfg(unix)]
 #[test]
 fn archive_failure_leaves_checkout_as_found() {

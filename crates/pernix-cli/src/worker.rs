@@ -199,10 +199,19 @@ impl Ctx<'_> {
         if let Some(w) = self.wts.get(d) {
             return Some(w.clone());
         }
-        let w = orca::worker_show(&self.exe, d).map(|s| Wt {
+        let mut w = orca::worker_show(&self.exe, d).map(|s| Wt {
             id: s.worktree,
             action: s.action,
         })?;
+        // A role start's worktree, which Orca reports as reused: created only when this start
+        // recorded that very id.
+        let recorded = self
+            .data
+            .as_ref()
+            .and_then(|p| fs::read_to_string(created_record(p, d)).ok());
+        if !w.created() && w.id.is_some() && recorded.as_deref() == w.id.as_deref() {
+            w.action = Some("created_by_start".into());
+        }
         self.wts.insert(d.into(), w.clone());
         Some(w)
     }
@@ -310,7 +319,7 @@ impl Ctx<'_> {
             self.say(&format!("{label}  {hs}  would close"));
             return false;
         }
-        orca::terminal_close(&self.exe, h);
+        orca::terminal_close(&self.exe, h, orca::ORCA_CALL_KILL);
         self.refresh_live();
         for _ in 0..CLOSE_RECHECKS {
             if !self.is_live(h) {
@@ -609,7 +618,7 @@ impl Ctx<'_> {
             let files: Vec<String> = saved.iter().map(|f| f.display().to_string()).collect();
             format!("  archived: {}", files.join(" "))
         };
-        orca::worktree_rm(&self.exe, id, dirty);
+        orca::worktree_rm(&self.exe, id, dirty, orca::ORCA_CALL_KILL);
         if p.is_dir() {
             // Ruling (b): the worktree stays, so its index goes back to as found.
             let line = restore(
@@ -799,6 +808,18 @@ fn restore(index: Option<&Index>, err: String) -> String {
         Ok(()) => err,
         Err(e) => format!("{err}; index restore failed: {e}"),
     }
+}
+
+/// `<data>/created-worktrees/<d>`: the Orca id of the worktree a role start created for `d`.
+fn created_record(data: &Path, d: &str) -> PathBuf {
+    data.join("created-worktrees").join(d)
+}
+
+/// Records, owner-only, that the start of dispatch `d` created worktree `id`.
+pub fn record_created(data: &Path, d: &str, id: &str) -> std::io::Result<()> {
+    let p = created_record(data, d);
+    owner_dir(p.parent().unwrap_or(data))?;
+    owner_file(&p, id.as_bytes())
 }
 
 fn owner_dir(dir: &Path) -> std::io::Result<()> {

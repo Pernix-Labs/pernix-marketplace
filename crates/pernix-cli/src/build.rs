@@ -650,6 +650,8 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                             task,
                             terminal,
                             state: "unknown".into(),
+                            role: None,
+                            created_worktree: None,
                         },
                     },
                 };

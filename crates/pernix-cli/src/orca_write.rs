@@ -120,7 +120,38 @@ pub fn worker_start(
     args: &WorkerStart<'_>,
     timeout: Duration,
 ) -> Result<Receipt, StartError> {
-    let argv = argv(args);
+    start_argv(exe, &argv(args), timeout)
+}
+
+/// Step 6 of a role start: `worker-start --task <t> --terminal <h>`, Orca waiting `wait_ms` for
+/// the first turn. Same receipt as [`worker_start`].
+pub fn worker_start_in(
+    exe: &Path,
+    task: &TaskId,
+    terminal: &str,
+    from: &str,
+    wait_ms: u128,
+    timeout: Duration,
+) -> Result<Receipt, StartError> {
+    let wait = wait_ms.to_string();
+    let argv = [
+        "orchestration",
+        "worker-start",
+        "--task",
+        task.as_str(),
+        "--terminal",
+        terminal,
+        "--from",
+        from,
+        "--timeout-ms",
+        &wait,
+        "--json",
+    ]
+    .map(OsString::from);
+    start_argv(exe, &argv, timeout)
+}
+
+fn start_argv(exe: &Path, argv: &[OsString], timeout: Duration) -> Result<Receipt, StartError> {
     let refs: Vec<&OsStr> = argv.iter().map(OsString::as_os_str).collect();
     let out = spawn::run_inherit(exe, &refs, timeout).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => StartError::NotFound,
@@ -276,6 +307,120 @@ pub fn task_create(
     .find_map(|p| v.pointer(p).and_then(Value::as_str))
     .and_then(|s| parse_task_id(s).ok())
     .ok_or_else(|| CallError::Failed(format!("task-create receipt has no task id: {v}").into()))
+}
+
+/// Step 2 of a role start: `worktree create`; returns the new worktree's Orca id.
+pub fn worktree_create(
+    exe: &Path,
+    w: &WorkerStart<'_>,
+    timeout: Duration,
+) -> Result<Box<str>, CallError> {
+    let repo = format!("path:{}", w.repo_path);
+    let mut a = vec!["worktree", "create", "--repo", &repo, "--name", w.name];
+    match (w.placement, w.base_branch) {
+        (Placement::NewChild, Some(b)) => a.extend(["--base-branch", b]),
+        (Placement::NewChild, None) => {}
+        (Placement::NewTopLevel, _) => a.push("--no-parent"),
+    }
+    a.push("--json");
+    let a: Vec<&OsStr> = a.into_iter().map(OsStr::new).collect();
+    let v = orca_json(exe, &a, timeout)?;
+    ["/result/worktree/id", "/result/id", "/worktree/id"]
+        .iter()
+        .find_map(|p| v.pointer(p).and_then(Value::as_str))
+        .map(Into::into)
+        .ok_or_else(|| {
+            CallError::Failed(format!("worktree create gave no worktree id: {v}").into())
+        })
+}
+
+/// Step 3: a terminal in worktree `id` running `command`; returns its handle. `--keep-open`: the
+/// caller may itself be an Orca worker, whose terminals close with it.
+pub fn terminal_create(
+    exe: &Path,
+    worktree: &str,
+    command: &str,
+    timeout: Duration,
+) -> Result<Box<str>, CallError> {
+    let wt = format!("id:{worktree}");
+    let a = [
+        "terminal",
+        "create",
+        "--worktree",
+        &wt,
+        "--command",
+        command,
+        "--keep-open",
+        "--json",
+    ];
+    let v = orca_json(exe, &a.map(OsStr::new), timeout)?;
+    v.pointer("/result/terminal/handle")
+        .and_then(Value::as_str)
+        .map(Into::into)
+        .ok_or_else(|| CallError::Failed(format!("terminal create gave no handle: {v}").into()))
+}
+
+/// Step 4: `terminal wait --for tui-idle`. `Ok(Some(reason))`: a prompt blocks the agent
+/// (`blockedReason`), Orca types the task in once it is answered.
+pub fn terminal_wait(
+    exe: &Path,
+    handle: &str,
+    wait_ms: u128,
+    timeout: Duration,
+) -> Result<Option<Box<str>>, CallError> {
+    let ms = wait_ms.to_string();
+    let a = [
+        "terminal",
+        "wait",
+        "--terminal",
+        handle,
+        "--for",
+        "tui-idle",
+        "--timeout-ms",
+        &ms,
+        "--json",
+    ];
+    let blocked = |v: &Value| {
+        [
+            "/result/blockedReason",
+            "/error/blockedReason",
+            "/blockedReason",
+        ]
+        .iter()
+        .find_map(|p| v.pointer(p).and_then(Value::as_str))
+        .map(Into::into)
+    };
+    match orca_json(exe, &a.map(OsStr::new), timeout) {
+        Ok(v) => Ok(blocked(&v)),
+        Err(CallError::Failed(raw)) => match serde_json::from_str::<Value>(&raw)
+            .ok()
+            .as_ref()
+            .and_then(blocked)
+        {
+            Some(r) => Ok(Some(r)),
+            None => Err(CallError::Failed(raw)),
+        },
+        Err(e) => Err(e),
+    }
+}
+
+/// The terminal's screen, for the error of a failed wait.
+pub fn terminal_screen(exe: &Path, handle: &str, timeout: Duration) -> Option<String> {
+    let a = [
+        "terminal",
+        "read",
+        "--terminal",
+        handle,
+        "--screen",
+        "--json",
+    ];
+    let v = orca_json(exe, &a.map(OsStr::new), timeout).ok()?;
+    Some(
+        ["/result/screen", "/result/text", "/result/output"]
+            .iter()
+            .find_map(|p| v.pointer(p).and_then(Value::as_str))
+            .map_or_else(|| v["result"].to_string(), str::to_owned),
+    )
 }
 
 /// `orchestration task-update --id <t> --status blocked --json`.

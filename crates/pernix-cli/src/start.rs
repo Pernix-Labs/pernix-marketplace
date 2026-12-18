@@ -5,7 +5,7 @@
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pernix_model::error::PreFailure;
 use pernix_model::text::{DispatchId, check_reason, parse_idem_key};
@@ -22,8 +22,10 @@ use crate::cli::{self, Global};
 use crate::conn::{self, Conn};
 use crate::exit::{self, Local};
 use crate::http::{self, Body, Head, Headers, Method};
-use crate::orca_write::{self, StartError, WorkerStart};
+use crate::orca_worker;
+use crate::orca_write::{self, CallError, ORCA_CALL_KILL, StartError, WorkerStart};
 use crate::out::{self, Shape};
+use crate::role::{self, Role, RoleError, RoleLaunch};
 
 /// `--json` success: the applied result plus the receipt (R4.8).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,6 +237,8 @@ pub fn run(
         }
         Err(l) => return lost(err, l, &data, &d.listener),
     };
+    // Every step of a role start ends inside the lease the check took (D: lease).
+    let until = Instant::now() + ROLE_BUDGET;
     let abort = |reason: StartAbort| {
         let phase = StartPhase::Abort {
             lease: plan.lease.clone(),
@@ -264,13 +268,33 @@ pub fn run(
             return Local::Local.code();
         }
     };
-    if let (Some(e), Some(note)) = (plan.effort, plan.effort_note.as_deref()) {
+    let effort = plan.effort.map(|e| out::name(&e));
+    // A role start launches the agent itself, so it takes the item's model and effort as set.
+    let model = (!plan.model.is_empty()).then_some(&*plan.model);
+    let launch = match plan
+        .role
+        .as_deref()
+        .map(|_| coordinator(&plan.agent, model, effort.as_deref()))
+    {
+        None => None,
+        Some(Ok(l)) => Some(l),
+        // The ruling: an agent without a role launch keeps the single call.
+        Some(Err(e @ (RoleError::Agent(_) | RoleError::Shell))) => {
+            let _ = writeln!(err, "{} starts without its role: {e}", plan.agent);
+            None
+        }
+        Some(Err(e)) => {
+            abort(StartAbort::Failed);
+            let _ = fs::remove_file(&spec);
+            let _ = writeln!(err, "{e}");
+            return exit::Start::StartFailed.code();
+        }
+    };
+    if launch.is_none()
+        && let (Some(e), Some(note)) = (plan.effort, plan.effort_note.as_deref())
+    {
         let _ = writeln!(err, "effort {} not passed: {note}", e.as_str());
     }
-    let effort = plan
-        .effort
-        .filter(|_| plan.pass_effort)
-        .map(|e| out::name(&e));
     let from = d
         .env
         .orca_terminal_handle
@@ -284,7 +308,7 @@ pub fn run(
     let w = WorkerStart {
         agent: &plan.agent,
         model: plan.worker_model.as_deref(),
-        effort: effort.as_deref(),
+        effort: effort.as_deref().filter(|_| plan.pass_effort),
         from,
         repo_path: &plan.repo_path,
         placement: plan.placement,
@@ -293,17 +317,32 @@ pub fn run(
         task_title: &plan.task_title,
         spec_file: &spec,
     };
-    let started = orca_write::worker_start(&exe, &w, kill_after(env));
+    let started = match &launch {
+        None => orca_write::worker_start(&exe, &w, kill_after(env))
+            .map(|r| (r, None))
+            .map_err(|e| failure(e, &exe)),
+        Some((l, cmd)) => {
+            role_start(&exe, &w, l, cmd, until, env, err).map(|(r, wt)| (r, Some(wt)))
+        }
+    };
     let _ = fs::remove_file(&spec);
-    let receipt = match started {
+    let (receipt, created_worktree) = match started {
         Ok(r) => r,
-        Err(e) => {
-            let (reason, code, line) = failure(e, &exe);
+        Err((reason, code, line)) => {
             abort(reason);
             let _ = writeln!(err, "{line}");
             return code;
         }
     };
+    if let Some(wt) = &created_worktree
+        && let Err(e) = crate::worker::record_created(&data, receipt.dispatch.as_str(), wt)
+    {
+        let _ = writeln!(
+            err,
+            "could not record worktree {} as created: {e}; remove it by hand once merged",
+            scrub(wt)
+        );
+    }
     // Orca's own string: scrubbed before it is printed or echoed in `--json`.
     let state: Box<str> = scrub(&receipt.state).into();
     // Recorded as started, never retried here (D3, R-3c).
@@ -327,6 +366,8 @@ pub fn run(
         task: receipt.task,
         terminal: receipt.terminal,
         state,
+        role: launch.and_then(|_| plan.role.clone()),
+        created_worktree,
     };
     let Some(key) = record_key(&rec.dispatch) else {
         return internal(err);
@@ -365,6 +406,14 @@ pub fn run(
                     "started {}: {} {} worker {} dispatch {}",
                     s.id, plan.agent, plan.model, rec.terminal, rec.dispatch
                 );
+                if rec.created_worktree.is_some() {
+                    let _ = writeln!(
+                        out,
+                        "role {}, worktree created; once merged: pernix worker rm-worktree {}",
+                        plan.role.as_deref().unwrap_or_default(),
+                        rec.dispatch
+                    );
+                }
             }
             0
         }
@@ -452,6 +501,171 @@ fn remote_base(env: &Env, repo: &str, branch: &str, err: &mut dyn Write) -> Stri
         scrub(&why)
     );
     branch.to_owned()
+}
+
+/// The start lease (`pernix_engine::lease::START_LEASE`, 180 s) less 10 s for the record call.
+const ROLE_BUDGET: Duration = Duration::from_secs(170);
+/// A role start step needs at least this much of the budget, else it is not begun.
+const STEP_MIN: Duration = Duration::from_secs(15);
+/// Our kill of the idle wait comes this long after Orca's own `--timeout-ms`.
+const MARGIN: Duration = Duration::from_secs(10);
+/// Orca's wait for the agent's idle prompt (spike it_577f0dd62a, step 4).
+const IDLE_WAIT: Duration = Duration::from_secs(60);
+/// Orca's wait for the first turn in `worker-start`, as `orca_write::ORCA_WAIT_MS`.
+const START_WAIT: Duration = Duration::from_secs(120);
+/// Kill bound of each cleanup call after a failed step; steps leave two of them before `until`.
+const UNDO_KILL: Duration = Duration::from_secs(10);
+
+/// The Coordinator's launch: the item's agent, model and effort, checked by the launch rules.
+fn coordinator<'a>(
+    agent: &'a str,
+    model: Option<&'a str>,
+    effort: Option<&'a str>,
+) -> Result<(RoleLaunch<'a>, String), RoleError> {
+    let l = RoleLaunch {
+        role: Role::Coordinator,
+        agent,
+        model,
+        effort,
+    };
+    // Tests never read the live Orca's settings.
+    let orca = (!cfg!(feature = "fake")).then(pernix_orca::Config::from_env);
+    let cmd = role::launch_command(&l, orca.as_ref())?;
+    Ok((l, cmd))
+}
+
+type Failure = (StartAbort, u8, String);
+
+/// Two-step start (spike it_577f0dd62a section 3): role check, worktree, terminal running the role
+/// launch `cmd`, idle wait, task, `worker-start --terminal`. Returns the receipt and the worktree
+/// it created. A failure removes only what this start created, never with `--force`; after a
+/// `worker-start` without an answer nothing is removed.
+fn role_start(
+    exe: &Path,
+    w: &WorkerStart<'_>,
+    l: &RoleLaunch<'_>,
+    cmd: &str,
+    until: Instant,
+    env: &Env,
+    err: &mut dyn Write,
+) -> Result<(orca_write::Receipt, Box<str>), Failure> {
+    let fail = |line: String| (StartAbort::Failed, exit::Start::StartFailed.code(), line);
+    // Kill bound of the next step: at most `cap`, ending before the cleanup reserve at `until`.
+    let left = |step: &str, cap: Duration| {
+        let t = until
+            .saturating_duration_since(Instant::now())
+            .saturating_sub(2 * UNDO_KILL)
+            .min(cap);
+        (t >= STEP_MIN)
+            .then_some(t)
+            .ok_or_else(|| format!("{step} not begun: the start lease would run out"))
+    };
+    let text = |e: CallError| match e {
+        CallError::NotFound => "orca not found".to_owned(),
+        CallError::Timeout => "no answer from orca".to_owned(),
+        CallError::Failed(m) => clip(&scrub(&m)).into_owned(),
+    };
+
+    role::check_role(l.role, l.agent, Path::new(w.repo_path), env)
+        .map_err(|e| fail(e.to_string()))?;
+    let t = left("worktree create", ORCA_CALL_KILL).map_err(fail)?;
+    let wt = orca_write::worktree_create(exe, w, t).map_err(|e| {
+        let maybe = if matches!(e, CallError::Timeout) {
+            " (it may exist: orca worktree list)"
+        } else {
+            ""
+        };
+        fail(format!("worktree create failed{maybe}: {}", text(e)))
+    })?;
+    let wts = scrub(&wt);
+    let undo = |term: Option<&str>| {
+        // Never past `until`: a call with no time left is skipped and reported as not done.
+        let kill = || {
+            until
+                .saturating_duration_since(Instant::now())
+                .min(UNDO_KILL)
+        };
+        let run = |f: &dyn Fn(Duration) -> bool| {
+            let k = kill();
+            !k.is_zero() && f(k)
+        };
+        let closed = term.is_none_or(|h| run(&|k| orca_worker::terminal_close(exe, h, k)));
+        let close = match term {
+            Some(h) if !closed => {
+                format!("\nterminal {h} not closed: orca terminal close --terminal {h}")
+            }
+            _ => String::new(),
+        };
+        let rm = if run(&|k| orca_worker::worktree_rm(exe, &wt, false, k)) {
+            format!("\nworktree {wts} removed")
+        } else {
+            format!("\nworktree {wts} kept: orca worktree rm --worktree \"id:{wts}\"")
+        };
+        close + &rm
+    };
+    let step = |name: &str, cap: Duration, term: Option<&str>| {
+        left(name, cap).map_err(|e| fail(format!("{e}{}", undo(term))))
+    };
+
+    let t = step("terminal create", ORCA_CALL_KILL, None)?;
+    let h = orca_write::terminal_create(exe, &wt, cmd, t)
+        .map_err(|e| fail(format!("terminal create failed: {}{}", text(e), undo(None))))?;
+    let h = &*h;
+
+    let t = step("idle wait", IDLE_WAIT + MARGIN, Some(h))?;
+    match orca_write::terminal_wait(exe, h, (t - MARGIN).as_millis(), t) {
+        Ok(None) => {}
+        Ok(Some(why)) => {
+            let _ = writeln!(
+                err,
+                "agent waits on a prompt ({}): Orca gives it the task once that is answered",
+                scrub(&why)
+            );
+        }
+        Err(e) => {
+            let screen = left("terminal read", ORCA_CALL_KILL)
+                .ok()
+                .and_then(|t| orca_write::terminal_screen(exe, h, t))
+                .map(|s| format!("\nscreen:\n{}", clip(&scrub(&s))))
+                .unwrap_or_default();
+            return Err(fail(format!(
+                "agent not idle in terminal {h}: {}{screen}{}",
+                text(e),
+                undo(Some(h))
+            )));
+        }
+    }
+
+    let t = step("task-create", ORCA_CALL_KILL, Some(h))?;
+    let task = orca_write::task_create(exe, w.spec_file, &[], t)
+        .map_err(|e| fail(format!("task-create failed: {}{}", text(e), undo(Some(h)))))?;
+
+    let t = step("worker-start", orca_write::KILL_AFTER, Some(h))?;
+    // As the single call Orca waits 120 s, less when the lease leaves less; our kill comes after.
+    let wait = (t - MARGIN).min(START_WAIT).as_millis();
+    match orca_write::worker_start_in(exe, &task, h, w.from, wait, t) {
+        Ok(r) => Ok((r, wt.clone())),
+        // Killed by a signal before it answered: Orca may have started the worker too.
+        Err(
+            e @ (StartError::Timeout
+            | StartError::BadReceipt(_)
+            | StartError::Failed { code: None, .. }),
+        ) => {
+            let (reason, code, line) = failure(e, exe);
+            Err((
+                reason,
+                code,
+                format!(
+                    "{line}\nnothing removed: worktree {wts} terminal {h} task {task}; \
+                     check orca orchestration worker-list before starting again"
+                ),
+            ))
+        }
+        Err(e) => {
+            let (reason, code, line) = failure(e, exe);
+            Err((reason, code, format!("{line}{}", undo(Some(h)))))
+        }
+    }
 }
 
 /// Kill bound of the base fetch.

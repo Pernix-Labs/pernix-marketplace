@@ -1196,6 +1196,13 @@ pub struct StartReceipt {
     pub task: TaskId,
     pub terminal: Handle,
     pub state: Box<str>,
+    /// Built-in role the agent started with (`coordinator`); absent: a start without a role.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<Box<str>>,
+    /// Orca id of the worktree this start created for a role start (Orca reports it as
+    /// `reused`); also kept in `<data>/created-worktrees/<dispatch>` for `pernix worker`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_worktree: Option<Box<str>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1217,6 +1224,9 @@ pub struct StartPlan {
     pub name: Box<str>,
     pub task_title: Box<str>,
     pub prompt: Box<str>,
+    /// Set: start the agent with this built-in role (two-step start); absent: one `worker-start`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<Box<str>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

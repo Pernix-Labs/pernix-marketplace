@@ -18,7 +18,7 @@ use pernix_engine::verify::NotVerified;
 use pernix_model::wire::{
     Placement, StartFlowRequest, StartPhase, StartPlan, StartReceipt, VerifyReason,
 };
-use pernix_model::{Actor, Item};
+use pernix_model::{Actor, Item, ItemType};
 
 use crate::errors::ApiError;
 use crate::listen::Listener;
@@ -161,6 +161,8 @@ fn plan(
         name: format!("{}-{}", item.id, item.assignments.len() + 1).into(),
         task_title: format!("{} {}", item.id, item.title).into(),
         prompt: start_prompt(item, standards).into(),
+        // A Spec's or Task's assignee is its Coordinator; a Spike's has no role.
+        role: (item.ty != ItemType::Spike).then(|| "coordinator".into()),
     }
 }
 

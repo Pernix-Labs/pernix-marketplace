@@ -168,15 +168,15 @@ pub fn check_role(role: Role, agent: &str, dir: &Path, env: &Env) -> Result<(), 
 }
 
 /// The command that starts `l` in a terminal, with the human's Orca permission choice (read from
-/// `orca`). One line, safe to type into sh, dash, bash, zsh, ksh and fish 3.1+. On Windows only a
+/// `orca`; `None`: not read, as with no readable choice). One line, safe to type into sh, dash, bash, zsh, ksh and fish 3.1+. On Windows only a
 /// command without quoting is built: the terminal can run PowerShell, cmd or a POSIX shell.
-pub fn launch_command(l: &RoleLaunch<'_>, orca: &Config) -> Result<String, RoleError> {
+pub fn launch_command(l: &RoleLaunch<'_>, orca: Option<&Config>) -> Result<String, RoleError> {
     let id = match harness(l.agent)? {
         Harness::Claude => "claude",
         Harness::OpenCode => "opencode",
         Harness::Agy => "antigravity",
     };
-    build(l, agent_permission(orca, id), cfg!(windows))
+    build(l, orca.and_then(|c| agent_permission(c, id)), cfg!(windows))
 }
 
 fn build(

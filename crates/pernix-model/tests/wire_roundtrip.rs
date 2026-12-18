@@ -1592,6 +1592,8 @@ fn agent_matrix_and_start_route() {
         task: text::parse_task_id("task_0123456789ab").unwrap(),
         terminal: parse_handle("term_0b7a11").unwrap(),
         state: "ready".into(),
+        role: Some("coordinator".into()),
+        created_worktree: Some("repo_1::/wt/it-1".into()),
     };
     for phase in [
         StartPhase::Check,
@@ -1644,6 +1646,7 @@ fn agent_matrix_and_start_route() {
             name: "it_0102030405-1".into(),
             task_title: TRICKY.into(),
             prompt: TRICKY.into(),
+            role: Some("coordinator".into()),
         }
     );
     roundtrip!(
@@ -1663,6 +1666,7 @@ fn agent_matrix_and_start_route() {
             name: "it_0102030405-1".into(),
             task_title: TRICKY.into(),
             prompt: TRICKY.into(),
+            role: None,
         }
     );
 }
