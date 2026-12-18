@@ -92,8 +92,9 @@ export function History({
                 {e.ruling && <blockquote class="px-proj__quote">{e.ruling.quote}</blockquote>}
                 {e.context && (
                   <>
-                    <code class="px-proj__mono">{target}</code>
+                    {target !== undefined && <code class="px-proj__mono">{target}</code>}
                     <p class="px-proj__why">{e.context.why}</p>
+                    {e.context.note && <p class="px-proj__quote">{e.context.note}</p>}
                   </>
                 )}
                 <p class="px-proj__meta">

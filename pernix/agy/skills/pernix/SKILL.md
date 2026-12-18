@@ -65,13 +65,15 @@ A Spike is research that ends in a report: it goes Planned -> In Progress -> Don
 
 ## Project
 
-- A project's charter, standing rulings and context are on the board. Every agent may read them. `<key>` is the item's `project` in `pernix item show <id> --json`; without `--project` the CLI takes the project of the repo at the current directory.
-- Read: `pernix project show --project <key>` (charter head, counts, charter conflicts), `pernix project charter --project <key>`, `pernix project rulings --project <key> --json` (active; `--all` adds retired), `pernix project context --project <key>`, `pernix project history --project <key>` (who changed what; not an event feed).
+- A project's charter, standing rulings, context and notes are on the board. Every agent may read them. `<key>` is the item's `project` in `pernix item show <id> --json`; without `--project` the CLI takes the project of the repo at the current directory.
+- Read: `pernix project show --project <key>` (charter head, counts, charter conflicts), `pernix project charter --project <key>`, `pernix project rulings --project <key> --json` (active; `--all` adds retired), `pernix project context --project <key>` (paths, links and note titles, one line each; `--full` adds note texts; `pernix project context show --project <key> <id>` one entry), `pernix project history --project <key>` (who changed what; not an event feed).
 - Read on demand, never from memory: project changes ring no doorbell and print no watch line.
 - No charter, ruling or context yet: an empty view, exit 0, with `repos` at least 1 and no `unreadable`. Go on with the item's description and its rulings, read no other file for them, never ask the human to migrate.
 - A read of a known project exits 0. `repos` 0 or a non-empty `unreadable` in `pernix project show --project <key> --json`: project data is unknown; never treat the rulings as empty. `pernix project rulings --project <key> --json` exit 16: no such project; check `<key>` against the item.
-- Write, foreman or human only, each with `--key <k>`: `pernix project ruling add --project <key> --quote "<verbatim>"` (`--quote-file <file>` for long text, `--item <id>` when given on that item's thread, `--given <utc>`), `pernix project context add --project <key> --path <path> --why "<line>"` (or `--link <url>`), `pernix project context rm --project <key> <id>`. Exit 18: retry at the next wake with the same `--key`. Exit 16: fix `<key>`.
+- Write, foreman or human only, each with `--key <k>`: `pernix project ruling add --project <key> --quote "<verbatim>"` (`--quote-file <file>` for long text, `--item <id>` when given on that item's thread, `--given <utc>`), `pernix project context add --project <key> --path <path> --why "<line>"` (or `--link <url>`), `pernix project context note --project <key> --title "<line>" --text "<text>"` (`--machine <label>` when it holds for one machine only, `--replaces <id>` to change a note), `pernix project context rm --project <key> <id>`. Exit 18: retry at the next wake with the same `--key`. Exit 16: fix `<key>`.
 - `pernix project charter edit` and `pernix project ruling retire` are human only.
+- Notes: practical knowledge every agent may read. Title one line of at most 120 B, text at most 2048 B, at most 30 notes per project: `pernix project context note` exit 15 with `the project holds 30 notes` -> merge or remove notes, never a log. `--machine` is a short label you choose, never the host name.
+- A note never holds a secret or private data (token, password, user name, home path, private repo name): a public repo's `pernix` branch is on GitHub. A note never overrides a ruling.
 
 ## Gates
 

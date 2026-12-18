@@ -1268,6 +1268,14 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
                 ))?;
             }
         }
+        ErrorDetail::BadRequest {
+            field: "notes-full",
+            ..
+        } => w(writeln!(
+            err,
+            "  the project holds {} notes: merge or remove one first",
+            pernix_model::NOTES_MAX
+        ))?,
         _ => {}
     }
     if limit_full(&e).is_some() {

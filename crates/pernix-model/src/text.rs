@@ -294,6 +294,36 @@ pub fn check_context_why(s: &str) -> Result<&str, TextError> {
     check_reason(s)
 }
 
+/// Note title: one line, 1-120 B, not blank.
+pub fn check_note_title(s: &str) -> Result<&str, TextError> {
+    let field = TextField::Reason;
+    bytes_in(field, s, 1, 120)?;
+    if s.trim().is_empty() || s.chars().any(char::is_control) {
+        return Err(TextError::Shape { field });
+    }
+    Ok(s)
+}
+
+/// Note text: 1-2048 B, not blank.
+pub fn check_note_text(s: &str) -> Result<&str, TextError> {
+    let field = TextField::Body;
+    bytes_in(field, s, 1, 2048)?;
+    if s.trim().is_empty() {
+        return Err(TextError::Shape { field });
+    }
+    Ok(s)
+}
+
+/// Note machine label: one line, 1-64 B, not blank.
+pub fn check_note_machine(s: &str) -> Result<&str, TextError> {
+    let field = TextField::Reason;
+    bytes_in(field, s, 1, 64)?;
+    if s.trim().is_empty() || s.chars().any(char::is_control) {
+        return Err(TextError::Shape { field });
+    }
+    Ok(s)
+}
+
 /// File name: 1-255 B, no `/` or `\`.
 pub fn check_file_name(s: &str) -> Result<&str, TextError> {
     let field = TextField::FileName;

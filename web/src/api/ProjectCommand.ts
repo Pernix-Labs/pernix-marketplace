@@ -12,4 +12,4 @@ base: string | null, text: string, resolves?: Array<string>, } | { "kind": "add-
 /**
  * Item id text, checked by the rules (R2.3).
  */
-item?: string, } | { "kind": "retire-ruling", id: string, } | { "kind": "add-context", path?: string, link?: string, why: string, } | { "kind": "remove-context", id: string, };
+item?: string, } | { "kind": "retire-ruling", id: string, } | { "kind": "add-context", path?: string, link?: string, why: string, } | { "kind": "remove-context", id: string, } | { "kind": "add-note", title: string, text: string, machine?: string, replaces?: string, };

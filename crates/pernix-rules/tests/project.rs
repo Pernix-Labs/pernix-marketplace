@@ -590,3 +590,86 @@ proptest! {
         prop_assert_eq!(folded(&uniq), folded(&shuffled));
     }
 }
+
+fn add_note(title: &str, text: &str, replaces: Option<u8>) -> ProjectCommand {
+    ProjectCommand::AddNote {
+        title: title.into(),
+        text: text.into(),
+        machine: None,
+        replaces: replaces.map(pe),
+    }
+}
+
+fn note(n: u8, at: i64, replaces: Option<u8>) -> ProjectEvent {
+    ev(
+        n,
+        at,
+        ProjectOp::Context {
+            target: ContextTarget::Note {
+                text: format!("text {n}").into(),
+                machine: None,
+                replaces: replaces.map(pe),
+            },
+            why: format!("title {n}").into(),
+        },
+    )
+}
+
+#[test]
+fn notes_add_change_remove_and_cap() {
+    // A change removes the note it replaces; a path entry is no note.
+    let evs = [context(1, 1), note(2, 2, None), note(3, 3, Some(2))];
+    let f = folded(&evs);
+    let active: Vec<_> = f.active_context().map(|e| e.id).collect();
+    assert_eq!(active, [pe(1), pe(3)]);
+    assert_eq!(
+        run(&f, &add_note("t", "x", Some(2)), &fm()),
+        Err(Refusal::NoEntry("note"))
+    );
+    assert_eq!(
+        run(&f, &add_note("t", "x", Some(1)), &fm()),
+        Err(Refusal::NoEntry("note"))
+    );
+    let mut cmd = add_note("pnpm here", "Run bin/pnpm.mjs.", Some(3));
+    if let ProjectCommand::AddNote { machine, .. } = &mut cmd {
+        *machine = Some("mac-1".into());
+    }
+    assert_eq!(
+        run(&f, &cmd, &fm()),
+        Ok(ProjectOp::Context {
+            target: ContextTarget::Note {
+                text: "Run bin/pnpm.mjs.".into(),
+                machine: Some("mac-1".into()),
+                replaces: Some(pe(3)),
+            },
+            why: "pnpm here".into(),
+        })
+    );
+    // Shape.
+    for (c, field) in [
+        (add_note("", "x", None), "title"),
+        (add_note("two\nlines", "x", None), "title"),
+        (add_note(&"t".repeat(121), "x", None), "title"),
+        (add_note("t", " ", None), "text"),
+        (add_note("t", &"x".repeat(2049), None), "text"),
+    ] {
+        assert_eq!(run(&f, &c, &H), Err(Refusal::BadRequest(field)), "{c:?}");
+    }
+    assert!(run(&f, &add_note(&"t".repeat(120), &"x".repeat(2048), None), &H).is_ok());
+    // Role: human or foreman, as context.
+    assert_eq!(
+        run(&f, &add_note("t", "x", None), &ag()),
+        Err(not_allowed(Role::AG, Action::EditContext))
+    );
+    // Cap: 30 active notes refuse a new one, a change still works, a removal frees a place.
+    let mut evs: Vec<ProjectEvent> = (1..=30).map(|n| note(n, i64::from(n), None)).collect();
+    let f = folded(&evs);
+    assert_eq!(
+        run(&f, &add_note("t", "x", None), &H),
+        Err(Refusal::BadRequest("notes-full"))
+    );
+    assert!(run(&f, &add_note("t", "x", Some(30)), &H).is_ok());
+    evs.push(ev(31, 31, ProjectOp::Remove { context: pe(30) }));
+    let f = folded(&evs);
+    assert!(run(&f, &add_note("t", "x", None), &H).is_ok());
+}

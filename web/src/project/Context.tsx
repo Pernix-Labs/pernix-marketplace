@@ -33,8 +33,18 @@ export function Context({
         <ul class="px-proj__rows">
           {context.map((c) => (
             <li key={c.id} class="px-proj__row">
-              <Target c={c} />
-              <p class="px-proj__why">{c.why}</p>
+              {c.note === undefined ? (
+                <>
+                  <Target c={c} />
+                  <p class="px-proj__why">{c.why}</p>
+                </>
+              ) : (
+                <>
+                  <p class="px-proj__event">{c.why}</p>
+                  {c.machine && <p class="px-proj__meta">Only on {c.machine}</p>}
+                  <p class="px-proj__quote">{c.note}</p>
+                </>
+              )}
               {remove?.(c)}
             </li>
           ))}

@@ -3,6 +3,14 @@ import type { ActorView } from "./ActorView";
 import type { Millis } from "./Millis";
 
 /**
- * Exactly one of `path` and `link`.
+ * Exactly one of `path`, `link` and `note`. A note's `why` is its title.
  */
-export type ContextView = { id: string, path?: string, link?: string, why: string, by: ActorView, at: Millis, };
+export type ContextView = { id: string, path?: string, link?: string, note?: string, 
+/**
+ * The one machine a note holds for.
+ */
+machine?: string, 
+/**
+ * The note this one changed.
+ */
+replaces?: string, why: string, by: ActorView, at: Millis, };

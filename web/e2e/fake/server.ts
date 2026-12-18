@@ -681,6 +681,13 @@ export async function startFake(opts: {
         ev = { id, kind: "context-removed", by, at, context: c };
         break;
       }
+      case "add-note": {
+        const { title, text, machine, replaces } = b;
+        const context = { id, note: text, machine, replaces, why: title, by, at };
+        next = { ...v, context: [...v.context.filter((x) => x.id !== replaces), context] };
+        ev = { id, kind: "context-added", by, at, context };
+        break;
+      }
     }
     s.view = next;
     s.events.unshift(ev);

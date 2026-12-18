@@ -2437,7 +2437,7 @@ pub struct RulingView<'a> {
     pub retired_at: Option<Millis>,
 }
 
-/// Exactly one of `path` and `link`.
+/// Exactly one of `path`, `link` and `note`. A note's `why` is its title.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2450,6 +2450,17 @@ pub struct ContextView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub link: Option<&'a str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub note: Option<&'a str>,
+    /// The one machine a note holds for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub machine: Option<&'a str>,
+    /// The note this one changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub replaces: Option<ProjectEventId>,
     pub why: &'a str,
     pub by: ActorView<'a>,
     pub at: Millis,
@@ -2543,6 +2554,17 @@ pub enum ProjectCommand {
     },
     RemoveContext {
         id: ProjectEventId,
+    },
+    /// A practical note (CLI only, the UI reads notes); `replaces` changes an active note.
+    AddNote {
+        title: Box<str>,
+        text: Box<str>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        machine: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        replaces: Option<ProjectEventId>,
     },
 }
 

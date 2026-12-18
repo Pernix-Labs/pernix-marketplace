@@ -4,12 +4,13 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use pernix_model::text::{
-    check_body, check_context_link, check_context_path, check_context_why, check_quote,
+    check_body, check_context_link, check_context_path, check_context_why, check_note_machine,
+    check_note_text, check_note_title, check_quote,
 };
 use pernix_model::wire::ProjectCommand;
 use pernix_model::{
-    Action, Actor, Channel, ContextTarget, IdemKey, ItemId, Millis, ProjectEvent, ProjectEventId,
-    ProjectKey, ProjectOp, Role, RuleError, RulingSource,
+    Action, Actor, Channel, ContextTarget, IdemKey, ItemId, Millis, NOTES_MAX, ProjectEvent,
+    ProjectEventId, ProjectKey, ProjectOp, Role, RuleError, RulingSource,
 };
 
 use crate::roles::{creation_roles, primary};
@@ -100,10 +101,18 @@ pub fn fold<'a>(events: impl Iterator<Item = &'a ProjectEvent>, key: &ProjectKey
             ProjectOp::Remove { context } => {
                 removed.entry(context).or_insert(e);
             }
-            ProjectOp::Context { .. } => f.context.push(ContextState {
-                ev: e,
-                removed: None,
-            }),
+            ProjectOp::Context { ref target, .. } => {
+                if let ContextTarget::Note {
+                    replaces: Some(r), ..
+                } = *target
+                {
+                    removed.entry(r).or_insert(e);
+                }
+                f.context.push(ContextState {
+                    ev: e,
+                    removed: None,
+                });
+            }
             ProjectOp::Ruling { .. } | ProjectOp::Charter { .. } => {}
         }
     }
@@ -187,6 +196,7 @@ pub fn authorize(cmd: &ProjectCommand, actor: &Actor) -> Result<(), Refusal> {
         C::RetireRuling { .. } => (true, Action::RetireRuling),
         C::AddRuling { .. } => (false, Action::AddRuling),
         C::AddContext { .. } | C::RemoveContext { .. } => (false, Action::EditContext),
+        C::AddNote { .. } => (false, Action::EditContext),
     };
     if human_only && !roles.contains(Role::H) {
         return Err(Refusal::Rule(RuleError::HumanOnly { action }));
@@ -300,6 +310,49 @@ pub fn check(
                 return Err(Refusal::NoEntry("context"));
             }
             Ok(ProjectOp::Remove { context: *id })
+        }
+        C::AddNote {
+            title,
+            text,
+            machine,
+            replaces,
+        } => {
+            check_note_title(title).map_err(|_| Refusal::BadRequest("title"))?;
+            check_note_text(text).map_err(|_| Refusal::BadRequest("text"))?;
+            if machine
+                .as_deref()
+                .is_some_and(|m| check_note_machine(m).is_err())
+            {
+                return Err(Refusal::BadRequest("machine"));
+            }
+            let notes: Vec<ProjectEventId> = fold
+                .active_context()
+                .filter(|e| {
+                    matches!(
+                        e.op,
+                        ProjectOp::Context {
+                            target: ContextTarget::Note { .. },
+                            ..
+                        }
+                    )
+                })
+                .map(|e| e.id)
+                .collect();
+            if replaces.is_some_and(|r| !notes.contains(&r)) {
+                return Err(Refusal::NoEntry("note"));
+            }
+            // A change keeps the count; a new note past the cap is refused.
+            if replaces.is_none() && notes.len() >= NOTES_MAX {
+                return Err(Refusal::BadRequest("notes-full"));
+            }
+            Ok(ProjectOp::Context {
+                target: ContextTarget::Note {
+                    text: text.clone(),
+                    machine: machine.clone(),
+                    replaces: *replaces,
+                },
+                why: title.clone(),
+            })
         }
     }
 }

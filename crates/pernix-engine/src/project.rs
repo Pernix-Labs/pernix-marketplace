@@ -130,14 +130,27 @@ fn context_view(e: &ProjectEvent) -> Option<ContextView<'_>> {
     let ProjectOp::Context { target, why } = &e.op else {
         return None;
     };
-    let (path, link) = match target {
-        ContextTarget::Path(p) => (Some(&**p), None),
-        ContextTarget::Link(l) => (None, Some(&**l)),
-    };
+    let (mut path, mut link, mut note, mut machine, mut replaces) = (None, None, None, None, None);
+    match target {
+        ContextTarget::Path(p) => path = Some(&**p),
+        ContextTarget::Link(l) => link = Some(&**l),
+        ContextTarget::Note {
+            text,
+            machine: m,
+            replaces: r,
+        } => {
+            note = Some(&**text);
+            machine = m.as_deref();
+            replaces = *r;
+        }
+    }
     Some(ContextView {
         id: e.id,
         path,
         link,
+        note,
+        machine,
+        replaces,
         why,
         by: actor_view(&e.by),
         at: e.at,
@@ -197,8 +210,26 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
                 && match target {
                     ContextTarget::Path(p) => path.as_ref() == Some(p) && link.is_none(),
                     ContextTarget::Link(l) => link.as_ref() == Some(l) && path.is_none(),
+                    ContextTarget::Note { .. } => false,
                 }
         }
+        (
+            C::AddNote {
+                title,
+                text,
+                machine,
+                replaces,
+            },
+            O::Context {
+                target:
+                    ContextTarget::Note {
+                        text: t,
+                        machine: m,
+                        replaces: r,
+                    },
+                why,
+            },
+        ) => title == why && text == t && machine == m && replaces == r,
         (C::RemoveContext { id }, O::Remove { context }) => id == context,
         _ => false,
     }

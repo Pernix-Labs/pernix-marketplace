@@ -7,7 +7,7 @@ use std::path::Path;
 use pernix_model::id::Kind;
 use pernix_model::text::{
     TextError, check_body, check_context_link, check_context_path, check_context_why,
-    check_quote_stored, parse_idem_key, parse_project_key,
+    check_note_machine, check_note_text, check_quote_stored, parse_idem_key, parse_project_key,
 };
 use pernix_model::{ContextTarget, Id, ProjectEvent, ProjectOp, RulingSource};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -59,6 +59,10 @@ struct Line {
     why: Option<Box<str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     context: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    machine: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replaces: Option<Box<str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     origin: Option<Box<str>>,
 }
@@ -125,6 +129,15 @@ pub(crate) fn write_event(ev: &ProjectEvent, out: &mut Vec<u8>) -> R<()> {
             match target {
                 ContextTarget::Path(p) => x.path = Some(p.clone()),
                 ContextTarget::Link(l) => x.link = Some(l.clone()),
+                ContextTarget::Note {
+                    text,
+                    machine,
+                    replaces,
+                } => {
+                    x.text = Some(text.clone());
+                    x.machine.clone_from(machine);
+                    x.replaces = replaces.map(|r| s(&r));
+                }
             }
             x.why = Some(why.clone());
             "context"
@@ -191,9 +204,18 @@ pub(crate) fn read_event(l: &[u8]) -> R<ProjectEvent> {
             ruling: id(&need(x.ruling.take())?)?,
         },
         "context" => ProjectOp::Context {
-            target: match (x.path.take(), x.link.take()) {
-                (Some(p), None) => ContextTarget::Path(checked(p, check_context_path)?),
-                (None, Some(l)) => ContextTarget::Link(checked(l, check_context_link)?),
+            target: match (x.path.take(), x.link.take(), x.text.take()) {
+                (Some(p), None, None) => ContextTarget::Path(checked(p, check_context_path)?),
+                (None, Some(l), None) => ContextTarget::Link(checked(l, check_context_link)?),
+                (None, None, Some(t)) => ContextTarget::Note {
+                    text: checked(t, check_note_text)?,
+                    machine: x
+                        .machine
+                        .take()
+                        .map(|m| checked(m, check_note_machine))
+                        .transpose()?,
+                    replaces: x.replaces.take().as_deref().map(id).transpose()?,
+                },
                 _ => return Err(Corruption::Name),
             },
             why: checked(need(x.why.take())?, check_context_why)?,
@@ -218,6 +240,8 @@ pub(crate) fn read_event(l: &[u8]) -> R<ProjectEvent> {
         link: None,
         why: None,
         context: None,
+        machine: None,
+        replaces: None,
         ..
     } = x
     else {
