@@ -148,7 +148,7 @@ Every command as `caffeinate -i -s timeout 1800 <command>`, long ones in backgro
   - Gate: Rust gates 1-3, then `cargo test -p pernix-orca -p pernix-engine -p pernix-api -p pernix-daemon --all-features --no-fail-fast` and `cargo test -p pernix-model -p pernix-orca --locked`.
   - Acceptance: no behaviour change in daemon, all existing tests green without changed expectations except the two `foreman_roots*` forms. An allocation test that fails -> ask, with numbers.
 
-- [ ] 3 Peer: start time, pane in exec env, agent process
+- [x] 3 Peer: start time, pane in exec env, agent process
   - Deps: 1
   - Files: crates/pernix-api/src/peer/mod.rs, crates/pernix-api/src/peer/macos.rs, crates/pernix-api/src/peer/linux.rs, crates/pernix-daemon/tests/support/mod.rs, crates/pernix-daemon/tests/actors.rs
   - Agent: claude:claude-haiku-5-5:high
