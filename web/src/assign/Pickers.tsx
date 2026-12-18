@@ -133,7 +133,11 @@ export function MatrixPickers({
               value={asGiven && v.agent ? v.model : v.model || null}
               size={size}
               {...ro("model")}
-              onChange={(x) => m && x !== v.model && onChange(modelChange(m, v.agent, x, v.effort))}
+              onChange={(x) =>
+                m &&
+                x !== v.model &&
+                onChange(modelChange(m, v.agent, x, v.effort, asGiven ? saved : undefined))
+              }
             />
           </div>
           {l && l.efforts.length === 0 ? (

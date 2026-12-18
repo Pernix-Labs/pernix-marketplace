@@ -115,10 +115,17 @@ export function lists(
 
 export const agentChange = (agent: string) => ({ agent, model: "", effort: "" });
 
-export function modelChange(m: AgentMatrixView, agent: string, model: string, effort: string) {
-  const efforts = m.agents
-    .find((a) => a.name === agent)
-    ?.models.find((x) => x.id === model)?.efforts;
+/** `given`: the saved role entry of an `asGiven` picker, which keeps every effort its list offers. */
+export function modelChange(
+  m: AgentMatrixView,
+  agent: string,
+  model: string,
+  effort: string,
+  given?: Saved,
+) {
+  const efforts: string[] | undefined = given
+    ? lists(m, agent, model, given, true).efforts.map((o) => o.value)
+    : m.agents.find((a) => a.name === agent)?.models.find((x) => x.id === model)?.efforts;
   return { model, effort: efforts?.includes(effort) ? effort : "" };
 }
 

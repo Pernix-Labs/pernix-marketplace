@@ -229,3 +229,14 @@ test("a role entry keeps an alias Orca does not list as a plain choice, with the
   expect(values(lists(m, "claude", "opus", was, true).models)).toContain("alias");
   expect(values(lists(m, "codex", "", was, true).models)).not.toContain("alias");
 });
+
+test("a role entry keeps its effort on a model Orca does not list and on the agent's own default", () => {
+  const was = { agent: "claude", model: "alias", effort: "medium" };
+  const to = (model: string, effort = "medium") =>
+    modelChange(m, "claude", model, effort, was).effort;
+  expect(to("sonnet")).toBe("medium");
+  expect(to("alias")).toBe("medium");
+  expect(to("")).toBe("medium");
+  expect(to("opus")).toBe("");
+  expect(modelChange(m, "claude", "alias", "medium").effort).toBe("");
+});

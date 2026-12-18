@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { AgentRole, ProjectView, RoleAgents, SetRoleAgent } from "../api";
+import type { AgentRole, ProjectView, ProjectWriteResult, RoleAgents, SetRoleAgent } from "../api";
 import type { Saved } from "../assign/matrix";
 import { refusalText } from "../assign/model";
 import { inherited, ROLES, type RoleRow, RoleRows, toEntry, toSaved } from "../assign/RoleRows";
@@ -12,6 +12,7 @@ import {
 } from "../client/settings";
 import { onResync, useLive } from "../live";
 import { RECONNECT } from "../threads/title";
+import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Select } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
@@ -44,6 +45,7 @@ export function RoleDefaults({ mobile }: { mobile: boolean }) {
   const [scope, setScope] = useState("");
   const [got, setGot] = useState<Got | null>(null);
   const [failed, setFailed] = useState(false);
+  const [partial, setPartial] = useState<{ scope: string; text: string } | null>(null);
   const read = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     let alive = true;
@@ -70,7 +72,7 @@ export function RoleDefaults({ mobile }: { mobile: boolean }) {
   const save = async (role: AgentRole, next: Saved | null) => {
     const b: SetRoleAgent = { role, entry: toEntry(next) };
     const key = newKey();
-    const r = await retryOnce<unknown>(() =>
+    const r = await retryOnce<RoleAgents | ProjectWriteResult>(() =>
       scope ? setProjectRoleAgent(scope, b, key) : setRoleAgent(b, key),
     );
     if (!r.ok) {
@@ -78,7 +80,11 @@ export function RoleDefaults({ mobile }: { mobile: boolean }) {
       return false;
     }
     await read.current();
-    toast("success", next ? "Agent saved." : "Agent cleared.");
+    if ("summary" in r.value) {
+      const { held, repos, summary } = r.value;
+      toast("success", summary);
+      setPartial(held < repos ? { scope, text: summary } : null);
+    } else toast("success", next ? "Agent saved." : "Agent cleared.");
     return true;
   };
 
@@ -112,6 +118,9 @@ export function RoleDefaults({ mobile }: { mobile: boolean }) {
             Retry
           </Button>
         </div>
+      )}
+      {partial?.scope === scope && (
+        <Banner tone="info" size={mobile ? "mobile" : "desktop"} title={partial.text} />
       )}
       {noRepo && <p class="px-sys__hint">{NO_REPO}</p>}
       {view ? (
