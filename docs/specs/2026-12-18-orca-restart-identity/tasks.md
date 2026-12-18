@@ -98,7 +98,7 @@ Every command as `caffeinate -i -s timeout 1800 <command>`, long ones in backgro
   - Gate: Rust gates 1-3, then `cargo test -p pernix-daemon --all-features --no-fail-fast` and `cargo test -p pernix-cli --all-features --no-fail-fast`.
   - Acceptance: ignored test fails only because of `no-row`, output in `pr-facts.md`. All other tests green. `git diff --stat` shows no `src/` file.
 
-- [ ] 2 Engine: incarnation in the reader, identity records, TermIndex
+- [x] 2 Engine: incarnation in the reader, identity records, TermIndex
   - Deps: 1
   - Files: crates/pernix-orca/src/schema.rs, crates/pernix-orca/src/snapshot.rs, crates/pernix-orca/tests/drift.rs, crates/pernix-orca/tests/alloc.rs, crates/pernix-engine/src/identity.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/src/verify.rs, crates/pernix-engine/src/orca.rs, crates/pernix-engine/src/watch.rs, crates/pernix-engine/tests/core.rs, crates/pernix-engine/tests/bell.rs, crates/pernix-engine/tests/liveness.rs, crates/pernix-engine/tests/watch.rs, crates/pernix-daemon/tests/bell_perf.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/start.rs, crates/pernix-api/src/dag.rs, crates/pernix-api/src/errors.rs
   - Agent: claude:claude-haiku-5-5:high
