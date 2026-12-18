@@ -490,7 +490,8 @@ fn revised(w: &W) -> (String, String) {
 
 /// A doc author started with `--keep-open` waits in T1 for the approval of its doc, before and
 /// after a revision: the sweep of every mail wake leaves it open and names the dispose that closes
-/// it. Any other mark is swept as before.
+/// it. So does a `pernix role start` terminal, which Orca calls external: the start recorded it.
+/// Any other mark is swept as before.
 #[test]
 fn sweep_keeps_keep_open_terminal() {
     let w = world("keep");
@@ -501,11 +502,17 @@ fn sweep_keeps_keep_open_terminal() {
     let first = w.put("kept.json", &kept);
     let external = w.put("external.json", &external);
     let one = "worker-list.json".to_owned();
-    for (show1, list1, want) in [
-        (&first, &one, Some((D1.to_owned(), D1))),
-        (&show1, &both, Some((format!("{D1},{D2}"), D2))),
-        (&external, &one, None),
+    let role = w.data.join("role-starts");
+    std::fs::create_dir_all(&role).unwrap();
+    for (show1, list1, recorded, want) in [
+        (&first, &one, false, Some((D1.to_owned(), D1))),
+        (&show1, &both, false, Some((format!("{D1},{D2}"), D2))),
+        (&external, &one, false, None),
+        (&external, &one, true, Some((D1.to_owned(), D1))),
     ] {
+        if recorded {
+            std::fs::write(role.join(D1), T1).unwrap();
+        }
         w.rules(&author_rules(&w, show1, list1));
         let (code, out, err) = w.pernix(&["worker", "sweep", "--run", "run_0001"], &[]);
         assert_eq!(code, 0, "{out}{err}");

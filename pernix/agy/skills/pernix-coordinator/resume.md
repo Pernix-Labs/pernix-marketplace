@@ -89,7 +89,7 @@ gh pr view <branch> --json state,url
 
 Orca can run a worker without showing its terminal: the handle's row in `orca terminal list --json` has `orphaned: true` and a `tabId` that starts `pty:`. The worker runs, but every `pernix` command there is refused with `tab-not-open`. The state can start after your check and can clear by itself.
 
-1. Right after each `worker-start`, read the row of its handle. Normal tab -> go on.
+1. Right after each `worker-start` and `pernix role start`, read the row of its handle. Normal tab -> go on.
 2. No tab, and the worker's brief has no `pernix` command -> go on.
 3. No tab, and the worker still must run `pernix` -> replace it now: `orca orchestration worker-stop --dispatch <dispatch> --json`, `pernix worker dispose <dispatch>`, then:
    - Doc author: a new author (`## Spec phases` in `SKILL.md`). Its goal also names the draft the first one left.

@@ -61,7 +61,15 @@ pub fn check<B: Board>(
             not_human_set(item, human)?;
             in_matrix(item, item.agent.as_ref(), item.model.as_ref(), *effort, ctx)?;
         }
-        C::SetRoleAgent { role, entry, quote } => {
+        C::SetRoleAgent {
+            role,
+            entry,
+            quote,
+            once,
+        } => {
+            if *once {
+                role_agent::check_starter(*role, by)?;
+            }
             // The Coordinator's entry is the item's agent, model and effort (R2.3 lock).
             if *role == AgentRole::Coordinator {
                 planning_only(item, Field::Agent)?;
@@ -280,7 +288,12 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             to: on,
         },
         C::RecordRuling { quote } => Op::Ruling { quote },
-        C::SetRoleAgent { role, entry, quote } => {
+        C::SetRoleAgent {
+            role,
+            entry,
+            quote,
+            once,
+        } => {
             let from = item_entry(item, role);
             if role == AgentRole::Coordinator {
                 item.agent = entry.map(|e| e.agent);
@@ -292,7 +305,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 from,
                 to: entry,
                 quote,
-                once: false,
+                once,
             }))
         }
         // `check` accepts only the kinds above.

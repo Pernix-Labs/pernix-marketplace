@@ -3,7 +3,7 @@
 
 use pernix_model::role_agent::{human_set, item_entry, resolve};
 use pernix_model::{
-    Action, AgentRole, Effort, Item, ModelName, OnceAgent, Op, PreFailure, ProjectKey, Role,
+    Action, Actor, AgentRole, Effort, Item, ModelName, OnceAgent, Op, PreFailure, ProjectKey, Role,
     RoleAgent, RoleAgentChange, RoleAgentView, RuleError, text::check_quote,
 };
 
@@ -62,6 +62,33 @@ pub fn check_agent(item: &Item, entry: Option<&RoleAgent>, m: &Matrix) -> Result
     let Some(e) = entry else { return Ok(()) };
     m.check(Some(e.agent.as_str()), None, None, false)
         .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
+}
+
+/// Only the item's Coordinator starts a role, and only one of the four below it.
+pub(crate) fn check_starter(role: AgentRole, by: &By<'_>) -> Result<(), RuleError> {
+    if role != AgentRole::Coordinator && by.roles.contains(Role::AS) {
+        Ok(())
+    } else {
+        Err(RuleError::ActorNotAllowed {
+            role: primary(by.roles),
+            action: Action::Start,
+        })
+    }
+}
+
+/// `pernix role start`: the starter, and the rights and agent name of a one-start choice.
+pub fn check_role_start(
+    item: &Item,
+    role: AgentRole,
+    once: Option<&OnceAgent>,
+    actor: &Actor,
+    m: &Matrix,
+) -> Result<(), RuleError> {
+    let by = By::new(item, actor);
+    check_starter(role, &by)?;
+    let Some(o) = once else { return Ok(()) };
+    check_rights(item, role, o.quote.as_deref(), &by)?;
+    check_agent(item, Some(&o.entry), m)
 }
 
 /// A one-start choice for the Coordinator: rights and agent name.

@@ -123,17 +123,19 @@ orca orchestration ask --question "<question; blocked coords: X,Y; doc path>" --
 2. One worker: `orca orchestration task-create --spec "<brief>" --json`, then `orca orchestration worker-start --task <t> --worktree current --agent <agent> --json`. Brief: the item description verbatim (`pernix item show <id> --json`), the STANDARDS block of your start prompt verbatim, and: work on a new branch, commit, push; `worker_done` body = branch name and head SHA; never move or record the item.
 3. Its `worker_done`: `pernix worker dispose <dispatch>`, then `## Closeout` from step 3 with the worker's branch and SHA (the branch is already pushed).
 4. Worker failure: the worker-failure rules of `## Implementation` only.
-5. QA declared yes (`qa.phase` not `skipped`, `pernix item show <id> --json`): start a case author in parallel with the worker, another task and agent (`--keep-open`), never the worker and never you. Brief: the item description verbatim, the QA declaration, and the rules of `<skill dir>/templates/test-cases.md`; deliver `test-cases.md` in its scratch dir, `worker_done` body = its path. It is a doc author (`## Spec phases`). On its `worker_done`: review it as there in step 1, then `pernix doc upload <id> test-cases <path>`, `pernix doc submit <id> test-cases`. Exit 10 `CasesInvalid` names the line: send it to the case author. The item leaves In Progress only with `test-cases` approved. QA declared no: no case author, `test-cases` commands are refused.
+5. QA declared yes (`qa.phase` not `skipped`, `pernix item show <id> --json`): start a case author in parallel with the worker, never the worker and never you. Brief: the item description verbatim, the QA declaration, and the rules of `<skill dir>/templates/test-cases.md`; deliver `test-cases.md` in its scratch dir, `worker_done` body = its path. It is a doc author (`## Spec phases`). On its `worker_done`: review it as there in step 1, then `pernix doc upload <id> test-cases <path>`, `pernix doc submit <id> test-cases`. Exit 10 `CasesInvalid` names the line: send it to the case author. The item leaves In Progress only with `test-cases` approved. QA declared no: no case author, `test-cases` commands are refused.
 
 ## Spec phases
 
-One author per phase `<phase>` in `requirements`, `design`, `test-cases`, `dag`, never a second doc in its terminal:
+One author per `<phase>`, never a second doc in its terminal. `<role>`: `requirements` -> `product`, `design` -> `architect`, `test-cases` -> `qa`, `dag` -> `teamlead`.
 
 ```sh
-orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal '<goal>')" --json
-orca orchestration worker-start --task <t> --worktree current <agent flags> --keep-open --json   # flags per author, else --agent claude; note <handle>
-orca orchestration worker-start --task <t> --terminal <handle> --json   # revision of the same doc
+pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal '<goal>' > <brief>
+pernix role start <id> <role> --spec-file <brief> --json   # <handle>
+orca orchestration worker-start --task <t> --terminal <handle> --json   # revision, after task-create
 ```
+
+`pernix role start` exit 20: not started (but `nothing removed`: check); exit 21: it runs, no repeat.
 
 `<skill dir>` is defined in `## Resume`.
 

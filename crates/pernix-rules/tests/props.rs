@@ -408,6 +408,7 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
                 effort: None,
             }),
             quote: opt_text(q),
+            once: false,
         },
         // Weight moves up: most interesting state changes are moves.
         _ => C::Move(MoveArgs {

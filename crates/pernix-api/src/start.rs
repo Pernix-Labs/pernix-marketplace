@@ -16,7 +16,8 @@ use pernix_engine::prompt::start_prompt;
 use pernix_engine::rules::matrix::Matrix;
 use pernix_engine::verify::NotVerified;
 use pernix_model::wire::{
-    Placement, StartFlowRequest, StartPhase, StartPlan, StartReceipt, VerifyReason,
+    Placement, RoleStartPlan, RoleStartRequest, StartFlowRequest, StartPhase, StartPlan,
+    StartReceipt, VerifyReason,
 };
 use pernix_model::{Actor, Item, ItemType, RoleAgentLevel, RoleAgentView};
 
@@ -128,6 +129,49 @@ pub async fn start(
             r
         }
     }
+}
+
+/// `pernix role start`: the rights, the role's agent and the caller's worktree. Records nothing:
+/// the CLI starts the agent, as any worker the Coordinator starts.
+pub async fn role_start(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Result<Who, ApiError>,
+    Path(id): Path<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Cli)?;
+    let who = who?;
+    let id = item_id(&id)?;
+    let req: RoleStartRequest = parse(body, JSON_MAX)?;
+    crate::role_agents::gate(req.once.is_some())?;
+    let actor = who.actor;
+    let entry = with_core(&c.app, move |core, _| {
+        Ok(core.role_start_check(id, &req, &actor)?)
+    })
+    .await?;
+    // Only an agent passes the check: the Coordinator, verified by its Orca terminal.
+    let own = match &who.actor {
+        Actor::Agent(a) => own_worktree(&c.app.published(), a.handle.as_str()),
+        Actor::Human | Actor::System => None,
+    };
+    let (worktree, worktree_path) = own.ok_or(ApiError::Unavailable("worktree"))?;
+    Ok(to_json(&RoleStartPlan {
+        entry,
+        worktree,
+        worktree_path,
+    }))
+}
+
+/// Orca id and path of the worktree terminal `handle` runs in.
+fn own_worktree(p: &Published, handle: &str) -> Option<(Box<str>, Box<str>)> {
+    let t = p
+        .snap
+        .terminals
+        .rows
+        .iter()
+        .find(|t| *t.handle == *handle)?;
+    Some((t.worktree_id.clone(), worktree_path(p, &t.worktree_id)?))
 }
 
 /// D2 inputs from the item, its Coordinator entry and the matrix (C14, D21, R12.8, R12.13).
@@ -256,7 +300,11 @@ fn worktree_of(p: &Published, r: &StartReceipt) -> Option<Box<str>> {
                 .find(|t| *t.handle == *r.terminal.as_str())
                 .map(|t| &*t.worktree_id)
         })?;
-    match s.worktrees.rows.iter().find(|w| *w.id == *id) {
+    worktree_path(p, id)
+}
+
+fn worktree_path(p: &Published, id: &str) -> Option<Box<str>> {
+    match p.snap.worktrees.rows.iter().find(|w| *w.id == *id) {
         Some(w) => Some(w.path.clone()),
         None => id.split_once("::").map(|(_, path)| path.into()),
     }

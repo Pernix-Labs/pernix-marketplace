@@ -244,6 +244,9 @@ pub enum Cmd {
     /// Stream events and state lines, or drain what was missed. GET /api/events, POST /api/watch/acks
     #[command(override_help = crate::watch::HELP)]
     Watch(WatchArgs),
+    /// Built-in roles below the Coordinator.
+    #[command(subcommand)]
+    Role(RoleCmd),
     /// Dispose finished Orca workers: close terminals, remove created worktrees. Orca and git only.
     #[command(subcommand)]
     Worker(Worker),
@@ -863,6 +866,48 @@ pub struct Start {
     /// The human's words, verbatim: needed with --use-agent when the human set the item's agent.
     #[arg(long, requires = "use_agent")]
     pub quote: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum RoleCmd {
+    /// Start Product, Architect, TeamLead or QA with its role, in your own worktree and Orca Run
+    /// (the item's Coordinator only). POST /api/items/{id}/role-start, POST /api/items/{id}/commands
+    Start(RoleStart),
+}
+
+#[derive(Debug, Args)]
+pub struct RoleStart {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// `product`, `architect`, `teamlead` or `qa`.
+    #[arg(value_parser = below_coordinator)]
+    pub role: AgentRole,
+    /// The role's task text, `-` = stdin.
+    #[arg(long)]
+    pub spec_file: PathBuf,
+    /// Agent for this start only; the role's own entry stays. Recorded in history.
+    #[arg(long, value_parser = de::<AgentName>)]
+    pub use_agent: Option<AgentName>,
+    /// Model with --use-agent; absent: the agent's own default.
+    #[arg(long, value_parser = de::<ModelName>, requires = "use_agent")]
+    pub use_model: Option<ModelName>,
+    /// Effort with --use-agent; absent: the agent's own default.
+    #[arg(long, value_parser = de::<Effort>, requires = "use_agent")]
+    pub use_effort: Option<Effort>,
+    /// The human's words, verbatim: needed with --use-agent when the human set the role's agent.
+    #[arg(long, requires = "use_agent")]
+    pub quote: Option<String>,
+}
+
+/// One of the four roles a Coordinator starts.
+fn below_coordinator(s: &str) -> Result<AgentRole, String> {
+    match AgentRole::parse(s) {
+        Some(AgentRole::Coordinator) => {
+            Err("the Coordinator starts with `pernix item start <id>`".into())
+        }
+        Some(r) => Ok(r),
+        None => Err("expected product, architect, teamlead or qa".into()),
+    }
 }
 
 #[derive(Debug, Args)]

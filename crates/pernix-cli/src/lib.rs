@@ -125,6 +125,9 @@ where
     {
         return start::run(s, &cli.global, env, out, err);
     }
+    if let cli::Cmd::Role(cli::RoleCmd::Start(s)) = &cli.cmd {
+        return start::run_role(s, &cli.global, env, out, err);
+    }
     if let cli::Cmd::Worker(w) = &cli.cmd {
         return worker::run(w, &cli.global, env, out, err);
     }

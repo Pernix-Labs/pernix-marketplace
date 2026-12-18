@@ -620,7 +620,16 @@ impl Fingerprint for CommandKind {
             C::DeclareQa { needs } => h.tag(49).put(needs),
             C::RecordSpikeReport { report } => h.tag(50).put(report),
             C::AcceptSpike { no_follow_up } => h.tag(51).put(no_follow_up),
-            C::SetRoleAgent { role, entry, quote } => h.tag(54).put(role).put(entry).put(quote),
+            C::SetRoleAgent {
+                role,
+                entry,
+                quote,
+                once,
+            } => {
+                h.tag(54).put(role).put(entry).put(quote);
+                put_added(h, *once, |_| {});
+                h
+            }
         };
     }
 }

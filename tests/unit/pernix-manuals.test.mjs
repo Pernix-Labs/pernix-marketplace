@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '54728845bd3ac8742ef2bae64d9d1debd9b24fcade5a2fe4245c4b4eedc40112',
+  'src/pernix/skills/pernix/SKILL.src.md': '26be48b6a7866445f42539e65c3be1f9199a5c5452ac2da92a4a8aace4ad6128',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -580,8 +580,8 @@ test('coordinator start', () => {
 
 test('one author per doc, open until its approval', () => {
   const phases = section(C, 'Spec phases')
-  has(phases, '`requirements`, `design`, `test-cases`, `dag`', 'dispatch both in the same step: `test-cases` to a case author, `dag` to a tasks author', '`pernix doc submit <id> tasks` only after `test-cases` is approved', 'QA skipped -> no `test-cases` phase', 'orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\')" --json',
-    'orca orchestration worker-start --task <t> --worktree current <agent flags> --keep-open --json', 'orca orchestration worker-start --task <t> --terminal <handle> --json',
+  has(phases, '`requirements` -> `product`, `design` -> `architect`, `test-cases` -> `qa`, `dag` -> `teamlead`', 'dispatch both in the same step: `test-cases` to a case author, `dag` to a tasks author', '`pernix doc submit <id> tasks` only after `test-cases` is approved', 'QA skipped -> no `test-cases` phase', 'pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\' > <brief>',
+    'pernix role start <id> <role> --spec-file <brief> --json', 'orca orchestration worker-start --task <t> --terminal <handle> --json',
     'never a second doc in its terminal', "Keep an author's terminal open until its doc is approved, then `pernix worker dispose <dispatch>`", 'when an approved doc must change -> a new author')
   has(section(C, 'Hard rules'), 'Except a doc author, open until its doc is approved', 'A doc author takes a slot only while its dispatch runs, none while it waits for approval.')
   has(section(C, 'Mail wake', '###'), '`pernix worker sweep --run <run>` (`kept open`: leave it only for a doc author whose doc is not approved yet; any other: finish its `worker_done` steps, then run the dispose the line names;')
@@ -1211,6 +1211,7 @@ const GUARDS = {
   'project charter edit': { file: 'project.rs', who: /C::SaveCharter \{ \.\. \} => \(true, Action::EditCharter\),[\s\S]*?if human_only && !roles\.contains\(Role::H\)/ },
   'project ruling retire': { file: 'project.rs', who: /C::RetireRuling \{ \.\. \} => \(true, Action::RetireRuling\),[\s\S]*?if human_only && !roles\.contains\(Role::H\)/ },
   'item role-agent': { file: 'role_agent.rs', who: /if !\(human \|\| by\.roles\.contains\(Role::FM\) \|\| below\)/ },
+  'role start': { file: 'role_agent.rs', who: /if role != AgentRole::Coordinator && by\.roles\.contains\(Role::AS\)/ },
   'migrate': { path: 'crates/pernix-api/src/migrate.rs', who: /who\?\.human_only\(Action::Create\)/, grants: ['H'] },
   'pr grant-merge': { file: 'pr.rs', who: /C::GrantMerge => \(Action::GrantMerge, Role::\w+, true\)/ },
   'pr revoke-merge': { file: 'pr.rs', who: /C::RevokeMerge => \(Action::RevokeMerge, Role::\w+, true\)/ },
@@ -1279,6 +1280,7 @@ const ROLE_TABLE = [
   ['C', '!AS', 'project ruling add', '-'],
   ['C', '!AS', 'project context add', '-'],
   ['C', '!AS', 'project context rm', '-'],
+  ['C', 'AS', 'role start <x> <x> --spec-file <x>', '-'],
   ['C', 'AS', 'doc upload <x> <x> <x>', 'specifying'],
   ['C', 'AS', 'doc submit <x> <x>', 'specifying'],
   ['C', 'AS', 'doc upload <x> test-cases <x>', 'in-progress'],

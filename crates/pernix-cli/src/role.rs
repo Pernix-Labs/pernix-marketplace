@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::path::Path;
 
+pub use pernix_model::AgentRole as Role;
 use pernix_orca::{Config, Permission, agent_permission};
 use serde_json::{Value, json};
 
@@ -12,27 +13,9 @@ use crate::Env;
 use crate::spawn::{self, Prog};
 use crate::start::{clip, scrub};
 
-/// The five built-in roles. Their definitions ship in the `pernix` plugin.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    Coordinator,
-    Product,
-    Architect,
-    Teamlead,
-    Qa,
-}
-
-impl Role {
-    /// Name of the role definition; claude puts the plugin name in front.
-    fn name(self) -> &'static str {
-        match self {
-            Role::Coordinator => "pernix-coordinator",
-            Role::Product => "pernix-product",
-            Role::Architect => "pernix-architect",
-            Role::Teamlead => "pernix-teamlead",
-            Role::Qa => "pernix-qa",
-        }
-    }
+/// Name of the role definition in the `pernix` plugin; claude puts the plugin name in front.
+fn name(role: Role) -> String {
+    format!("pernix-{}", role.as_str())
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -79,7 +62,7 @@ impl fmt::Display for RoleError {
                 write!(
                     f,
                     "role {} is not installed for {agent}: {how}",
-                    role.name()
+                    name(*role)
                 )
             }
             RoleError::Check { agent, why } => {
@@ -134,6 +117,7 @@ pub fn check_role(role: Role, agent: &str, dir: &Path, env: &Env) -> Result<(), 
     }
     let bad = || check(&format!("unexpected output of {agent} {}", args.join(" ")));
     let rows: Vec<Value> = serde_json::from_slice(&out.stdout).map_err(|_| bad())?;
+    let want = name(role);
     let found = if prog == Prog::OpenCode {
         // opencode always has its own agents: an empty list is not an answer.
         if rows.is_empty() {
@@ -141,9 +125,9 @@ pub fn check_role(role: Role, agent: &str, dir: &Path, env: &Env) -> Result<(), 
         }
         // `default_agent` takes no subagent and no hidden agent: it falls back to `build`.
         rows.iter()
-            .any(|a| a["id"] == role.name() && a["mode"] != "subagent" && a["hidden"] != true)
+            .any(|a| a["id"] == *want && a["mode"] != "subagent" && a["hidden"] != true)
     } else {
-        let file = format!("{}.md", role.name());
+        let file = format!("{want}.md");
         let mut found = false;
         for p in &rows {
             let (id, path) = if prog == Prog::Claude {
@@ -195,7 +179,7 @@ fn build(
         return Err(RoleError::Value { field, why });
     }
     let h = harness(l.agent)?;
-    let role = l.role.name();
+    let role = &*name(l.role);
     if h == Harness::OpenCode {
         let mut config = json!({ "default_agent": role });
         match (l.model, l.effort) {
