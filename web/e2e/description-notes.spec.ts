@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Response } from "@playwright/test";
 import { SPEC, spec } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
@@ -154,15 +154,27 @@ const edge = (page: Page, w: string, end: boolean) =>
     [w, end] as const,
   );
 
-async function drag(page: Page, from: string, to: string) {
+// Two frames after an answer the page has drawn whatever it did with it.
+async function drawn(page: Page, answer: Promise<Response>) {
+  await (await answer).finished();
+  await page.evaluate(
+    () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))),
+  );
+}
+
+// The first press loads the notes part; it arrives with the pointer still down. A press in a table focuses the
+// table's scroll region instead, so there the part loads on release.
+async function drag(page: Page, from: string, to: string, loads: boolean) {
   const a = await edge(page, from, false);
   const b = await edge(page, to, true);
+  const text = await page.locator(".px-dnotes__text").elementHandle();
+  const loaded = loads ? page.waitForResponse("**/assets/DescriptionNotes-*.js") : null;
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
-  for (let i = 1; i <= 8; i++) {
-    await page.mouse.move(a.x + ((b.x - a.x) * i) / 8, a.y + ((b.y - a.y) * i) / 8);
-    await page.waitForTimeout(40);
-  }
+  await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2);
+  if (loaded) await drawn(page, loaded);
+  expect(await text?.evaluate((e) => e.isConnected), "the text stays during the drag").toBe(true);
+  await page.mouse.move(b.x, b.y, { steps: 3 });
   await page.mouse.up();
 }
 
@@ -188,7 +200,7 @@ for (const c of [
   }) => {
     test.skip(isMobile, "a mouse drag is desktop");
     await fresh(page, fake);
-    await drag(page, c.from, c.to);
+    await drag(page, c.from, c.to, c.from !== "Enter");
     await page.getByRole("button", { name: `Add note on ${c.on}`, exact: true }).click();
     await save(page, "By mouse");
     expect(added(fake)).toEqual([expect.objectContaining({ quote: c.quote })]);
@@ -280,10 +292,15 @@ test("F1: the text is not replaced during a drag, and keys work after a click", 
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
   await page.mouse.move((a.x + b.x) / 2, a.y);
+  const answer = page.waitForResponse("**/description/rendered");
   release();
-  await page.waitForTimeout(200);
+  await drawn(page, answer);
+  // Only the new text carries line marks.
+  const marks = page.locator(".px-dnotes__text [data-l]");
+  await expect(marks).toHaveCount(0);
   await page.mouse.move(b.x, b.y, { steps: 3 });
   await page.mouse.up();
+  await expect(marks).toHaveCount(BLOCKS.length);
   await expect(page.getByRole("button", { name: "Add note on line 1", exact: true })).toBeVisible();
   expect(await page.evaluate(() => getSelection()?.toString())).toBe("Soft line one");
   await expect(text).toBeFocused();

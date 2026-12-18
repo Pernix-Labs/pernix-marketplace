@@ -231,6 +231,9 @@
 .px-reqsent__text {
   margin: 0;
 }
+.px-reqsent .px-code {
+  max-width: 100%;
+}
 .px-notes__list,
 .px-sentnotes {
   display: flex;
@@ -317,6 +320,7 @@
 }
 .px-dnotes__changed {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
   align-items: center;
   color: var(--ink-2);
