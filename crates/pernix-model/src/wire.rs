@@ -2449,9 +2449,8 @@ pub enum ContextKind {
 
 /// `kind` names which of `path`, `link` and `text` is set. A note's `why` is its title.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[serde(bound(deserialize = "'de: 'a"))]
 pub struct ContextView<'a> {
     pub id: ProjectEventId,
     pub kind: ContextKind,
@@ -2476,6 +2475,51 @@ pub struct ContextView<'a> {
     pub why: &'a str,
     pub by: ActorView<'a>,
     pub at: Millis,
+}
+
+// A pernixd from before notes sends no `kind`: its entries are paths or links.
+impl<'de: 'a, 'a> Deserialize<'de> for ContextView<'a> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        #[serde(bound(deserialize = "'de: 'a"))]
+        struct Raw<'a> {
+            id: ProjectEventId,
+            #[serde(default)]
+            kind: Option<ContextKind>,
+            #[serde(default)]
+            path: Option<&'a str>,
+            #[serde(default)]
+            link: Option<&'a str>,
+            #[serde(default)]
+            text: Option<&'a str>,
+            #[serde(default)]
+            machine: Option<&'a str>,
+            #[serde(default)]
+            replaces: Option<ProjectEventId>,
+            why: &'a str,
+            by: ActorView<'a>,
+            at: Millis,
+        }
+        let r = Raw::deserialize(d)?;
+        let kind = match (r.kind, r.path) {
+            (Some(k), _) => k,
+            (None, Some(_)) => ContextKind::Path,
+            (None, None) => ContextKind::Link,
+        };
+        Ok(ContextView {
+            id: r.id,
+            kind,
+            path: r.path,
+            link: r.link,
+            text: r.text,
+            machine: r.machine,
+            replaces: r.replaces,
+            why: r.why,
+            by: r.by,
+            at: r.at,
+        })
+    }
 }
 
 /// History row kind; any event with `origin` is `migrated`.

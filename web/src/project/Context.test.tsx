@@ -40,3 +40,17 @@ test("two notes that change one note name each other", () => {
   expect(html).toContain("Changed apart from pe_0000000002: merge into one note.");
   expect(html).toContain("Changed apart from pe_0000000001: merge into one note.");
 });
+
+test("a note has no Remove button, a link has one", () => {
+  const html = renderToString(
+    <Context
+      context={[
+        { id: "pe_0000000001", kind: "note", text: "x", why: "n", by: "human", at: 1 },
+        { id: "pe_0000000002", kind: "link", link: "https://x.test", why: "l", by: "human", at: 1 },
+      ]}
+      remove={(c) => <span>{`Remove ${c.id}`}</span>}
+    />,
+  );
+  expect(html).not.toContain("Remove pe_0000000001");
+  expect(html).toContain("Remove pe_0000000002");
+});

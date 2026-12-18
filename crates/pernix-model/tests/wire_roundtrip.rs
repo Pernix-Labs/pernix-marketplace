@@ -2272,6 +2272,20 @@ fn project_wire_round_trip() {
             context: Some(context),
         }
     );
+    // An older pernixd sends no `kind`.
+    for (body, kind) in [
+        (r#""path":"docs""#, ContextKind::Path),
+        (r#""link":"https://x.test""#, ContextKind::Link),
+    ] {
+        let json = format!(
+            r#"{{"id":"{rev}",{body},"why":"w","by":{},"at":5}}"#,
+            serde_json::to_string(&ActorView::Human).unwrap()
+        );
+        assert_eq!(
+            serde_json::from_str::<ContextView<'_>>(&json).unwrap().kind,
+            kind
+        );
+    }
     assert_eq!(
         serde_json::to_value(ProjectEventKind::ContextRemoved).unwrap(),
         "context-removed"

@@ -53,7 +53,7 @@ export function Context({
                   <p class="px-proj__why">{c.why}</p>
                 </>
               )}
-              {remove?.(c)}
+              {c.kind !== "note" && remove?.(c)}
             </li>
           ))}
         </ul>
