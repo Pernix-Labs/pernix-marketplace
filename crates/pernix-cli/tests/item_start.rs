@@ -408,8 +408,41 @@ fn bad_receipt_records_nothing() {
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
 }
 
+/// The words of one POSIX shell line of bare words and single-quoted strings, as
+/// `line::quote` writes them.
+fn shell_words(line: &str) -> Vec<String> {
+    let (mut words, mut word, mut in_word) = (Vec::new(), String::new(), false);
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            ' ' if !in_word => {}
+            ' ' => {
+                words.push(std::mem::take(&mut word));
+                in_word = false;
+            }
+            '\'' => {
+                in_word = true;
+                word.extend(chars.by_ref().take_while(|&x| x != '\''));
+            }
+            '\\' => {
+                in_word = true;
+                word.extend(chars.next());
+            }
+            x => {
+                in_word = true;
+                word.push(x);
+            }
+        }
+    }
+    if in_word {
+        words.push(word);
+    }
+    words
+}
+
 /// R5.3: a worker started but its record failed (worktree unresolved): exit 21, receipt and
-/// the retry command printed; the retry command records it once Orca shows the worker.
+/// the retry command printed; the retry command records it once Orca shows the worker. The
+/// one-start choice is in the printed lines, so the retry records it too (it_0c94d99892).
 #[test]
 fn started_not_recorded_exit() {
     let (d, fakes, orca, main) = start_world("start-not-recorded");
@@ -423,16 +456,71 @@ fn started_not_recorded_exit() {
         ),
     )
     .unwrap();
-    orca_rule(&orca, &worker_argv(&id, "Lost", &main, 1), &fixture, 0, "");
+    // The start runs the one-start choice: its model and effort, not the item's.
+    let argv = worker_argv_with(&id, "Lost", &main, 1, Some("sonnet-5.5"), Some("low"));
+    orca_rule(&orca, &argv, &fixture, 0, "");
     let env = fm_env(&d, Some(&orca));
-    let (code, out, err) = run(&d, &fakes, &env, &["item", "start", &id]);
-    assert_eq!(code, 21, "{out}{err}");
-    let retry = format!(
-        "pernix item start {id} --dispatch ctx_000000000099 --task task_000000000099 --handle {ghost}"
+    let quote = "claude's words for this start";
+    let (code, out, err) = run(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "item",
+            "start",
+            &id,
+            "--use-agent",
+            "claude",
+            "--use-model",
+            "sonnet-5.5",
+            "--use-effort",
+            "low",
+            "--quote",
+            quote,
+        ],
     );
+    assert_eq!(code, 21, "{out}{err}");
     assert!(err.contains("worker started, not recorded"), "{err}");
-    assert!(err.contains(&retry), "{err}");
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+    let g = ghost.clone();
+    let retry = [
+        "pernix",
+        "item",
+        "start",
+        id.as_str(),
+        "--dispatch",
+        "ctx_000000000099",
+        "--task",
+        "task_000000000099",
+        "--handle",
+        g.as_str(),
+        "--use-agent",
+        "claude",
+        "--use-model",
+        "sonnet-5.5",
+        "--use-effort",
+        "low",
+        "--quote",
+        quote,
+    ];
+    // The line after `record it with:`, its words as a shell reads them.
+    let record = err
+        .lines()
+        .find_map(|l| l.strip_prefix("record it with: "))
+        .expect("record it with: line");
+    let words = shell_words(record);
+    assert_eq!(words, retry, "{record}");
+    // The second line, for an Orca that does not show the worktree; its path is the user's.
+    let line = err
+        .lines()
+        .find_map(|l| l.strip_prefix("or, while Orca does not show its worktree: "))
+        .expect("worktree line");
+    let worktree = ["--worktree", "<path>", "--agent", "claude", "--model", "sonnet-5.5"];
+    assert_eq!(
+        shell_words(line),
+        [&retry[..], &worktree[..]].concat(),
+        "{line}"
+    );
     // Orca now shows the worker's terminal: the printed command records it.
     let path = d.fixtures.join("terminal.list.json");
     let mut t: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -446,16 +534,8 @@ fn started_not_recorded_exit() {
     std::fs::write(&path, t.to_string()).unwrap();
     // Past the 2 s `read_now` rate limit of the failed record (injected monotonic clock).
     d.clock.advance(3_000);
-    // A one-start choice of the start is recorded by the retry form too.
-    let mut args: Vec<&str> = retry.split(' ').skip(1).collect();
-    args.extend([
-        "--use-agent",
-        "claude",
-        "--use-model",
-        "opus-5.5",
-        "--quote",
-        "claude for this start",
-    ]);
+    // The printed record line, run as printed: its arguments follow `pernix`.
+    let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
     let (code, _, err) = run(&d, &fakes, &env, &args);
     assert_eq!(code, 0, "{err}");
     assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
@@ -468,10 +548,10 @@ fn started_not_recorded_exit() {
         .filter(|e| e["op"]["role-agent"]["once"] == true)
         .collect();
     assert_eq!(once.len(), 1, "{v}");
-    assert_eq!(
-        once[0]["op"]["role-agent"]["quote"],
-        "claude for this start"
-    );
+    assert_eq!(once[0]["op"]["role-agent"]["quote"], quote);
+    let actor = &v["assignments"][0]["actor"]["agent"];
+    assert_eq!(actor["agent"], "claude", "{v}");
+    assert_eq!(actor["model"], "sonnet-5.5", "{v}");
 }
 
 /// R5.4: two concurrent starts: one `worker-start`; the other refused at check, exit 10.
@@ -822,6 +902,82 @@ fn unlisted_model_prints_fix() {
     );
     assert!(orca_log(&orca).is_empty(), "nothing ran");
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+}
+
+/// F3: a one-start choice that fails ModelMissing gets the fix of that choice, not the item's.
+#[test]
+fn unlisted_one_start_model_prints_fix() {
+    let (mut d, fakes, orca, _) = start_world("start-unlisted-one-start");
+    let id = planned(&d, &fakes, "Unlisted once");
+    let lmh: &[&str] = &["low", "medium", "high"];
+    restart_with(&mut d, &fakes, &[("sonnet-5.5", lmh), ("haiku-5-5", &[])]);
+    let env = fm_env(&d, Some(&orca));
+    let (code, out, err) = run(&d, &fakes, &env, &["item", "start", &id, "--use-agent", "claude"]);
+    assert_eq!(code, 10, "{out}{err}");
+    assert!(
+        err.contains("\nmodels Orca lists for claude: sonnet-5.5 haiku-5-5\n"),
+        "{err}"
+    );
+    assert!(
+        err.ends_with(&format!(
+            "fix: pernix item start {id} --use-agent claude --use-model sonnet-5.5\n"
+        )),
+        "{err}"
+    );
+    assert!(orca_log(&orca).is_empty(), "nothing ran");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+}
+
+/// F1: the `--worktree` record form takes the one-start choice too, as the second printed line.
+#[test]
+fn record_with_worktree_keeps_one_start_choice() {
+    let (d, fakes, orca, _) = start_world("start-record-worktree-choice");
+    let id = planned(&d, &fakes, "Worktree choice");
+    let w = handle(WORKER);
+    let env = fm_env(&d, Some(&orca));
+    let (code, _, err) = run(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "item",
+            "start",
+            &id,
+            "--dispatch",
+            CTX,
+            "--task",
+            TASK,
+            "--worktree",
+            WORKTREE,
+            "--handle",
+            &w,
+            "--agent",
+            "claude",
+            "--model",
+            "sonnet-5.5",
+            "--use-agent",
+            "claude",
+            "--use-model",
+            "sonnet-5.5",
+            "--use-effort",
+            "low",
+            "--quote",
+            "claude's words",
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+    let v = show(&d, &fakes, &id);
+    assert_eq!(v["status"], "in-progress", "{v}");
+    let actor = &v["assignments"][0]["actor"]["agent"];
+    assert_eq!(actor["model"], "sonnet-5.5", "{v}");
+    let once: Vec<&Value> = v["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["op"]["role-agent"]["once"] == true)
+        .collect();
+    assert_eq!(once.len(), 1, "{v}");
+    assert_eq!(once[0]["op"]["role-agent"]["quote"], "claude's words");
 }
 
 #[test]

@@ -528,7 +528,8 @@ fn one_start_choices_run_and_are_recorded() {
     );
 
     // One start with another agent, with no model, effort or quote: teamlead keeps its entry.
-    let teamlead = "OPENCODE_CONFIG_CONTENT='{\"default_agent\":\"pernix-teamlead\"}' opencode --standalone";
+    let teamlead =
+        "OPENCODE_CONFIG_CONTENT='{\"default_agent\":\"pernix-teamlead\"}' opencode --standalone";
     rules(
         dir,
         &wt,

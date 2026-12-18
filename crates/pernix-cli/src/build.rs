@@ -649,6 +649,16 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 p.shape = Shape::Start(s.id);
             }
             let cause = opt("--cause", check_reason, s.cause.as_ref())?;
+            // The one-start choice of the start, so its history line is written here too.
+            let quote = opt("--quote", check_quote, s.quote.as_ref())?;
+            let once = s.use_agent.map(|agent| OnceAgent {
+                entry: RoleAgent {
+                    agent,
+                    model: s.use_model,
+                    effort: s.use_effort,
+                },
+                quote,
+            });
             let retry = (s.worktree.is_none() && s.agent.is_none() && s.model.is_none())
                 .then_some((s.dispatch, s.task, s.handle));
             if let Some((Some(dispatch), Some(task), Some(terminal))) = retry {
@@ -656,16 +666,6 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 // worktree, agent and model; same key as the first record, so it replays.
                 let key = crate::start::record_key(&dispatch)
                     .ok_or_else(|| usage("invalid value for '--dispatch'"))?;
-                // The one-start choice of the start, so its history line is written here too.
-                let quote = opt("--quote", check_quote, s.quote.as_ref())?;
-                let once = s.use_agent.map(|agent| OnceAgent {
-                    entry: RoleAgent {
-                        agent,
-                        model: s.use_model,
-                        effort: s.use_effort,
-                    },
-                    quote,
-                });
                 let req = StartFlowRequest {
                     key,
                     capacity_override: cap,
@@ -707,7 +707,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                         // A dispatched worker is never the foreman (R4.6).
                         foreman: false,
                     },
-                    once: None,
+                    once: once.map(Box::new),
                 };
                 if let Some(cause) = cause {
                     let kind = CommandKind::Restart(RestartArgs { cause, start });
