@@ -903,7 +903,7 @@ pub struct RoleStart {
 fn below_coordinator(s: &str) -> Result<AgentRole, String> {
     match AgentRole::parse(s) {
         Some(AgentRole::Coordinator) => {
-            Err("the Coordinator starts with `pernix item start <id>`".into())
+            Err("expected product, architect, teamlead or qa; the Coordinator starts with `pernix item start <id>`".into())
         }
         Some(r) => Ok(r),
         None => Err("expected product, architect, teamlead or qa".into()),

@@ -25,10 +25,10 @@ You are the coordinator (C) of one Pernix Spec or Task item: you coordinate and 
 2. Live workers <= the cap. The cap is the `Live workers <= <n>` line of the approved `tasks.md` when present, else 2. A human ruling on the item (history in `pernix item show <id> --json`) or an active project ruling wins. Impl, verify, rework, closeout, review and QA workers all count. A slot frees only after its worker's `worker_done` arrived and `pernix worker dispose <dispatch>` exit 0. A doc author takes a slot only while its dispatch runs, none while it waits for approval.
 3. Every question outside your authority goes to the foreman (`## Foreman`). Keep working on what it does not block.
 4. Never a built-in question tool.
-5. An opencode worker never gets `--model` or `--effort` on `orca orchestration worker-start`, a line Pernix prints included: Orca refuses them (`capability_unsupported`).
+5. An opencode worker never gets `--model` or `--effort` on `orca orchestration worker-start`, a line Pernix prints included: Orca refuses them.
 6. Every question you ask goes through `orca orchestration ask` (`## Foreman`). Never a question as terminal text only. Every question you answer (a worker's, the foreman's) gets `orca orchestration reply --id <msg> --body "<answer>" --json`, never an `orca orchestration send`.
 7. The reviewer records its own verdict before its `worker_done`. You never run `pernix review record`. On a reviewer's `worker_done`, read `pernix item show <id> --json` first and dispose only once its round shows the verdict; no verdict -> a task to its terminal to record it.
-8. Right after each `worker-start`, and on `tab-not-open`: `## Terminal check` in `resume.md`.
+8. Right after each `worker-start` and `pernix role start`, and on `tab-not-open`: `## Terminal check` in `resume.md`.
 
 ## Start
 
@@ -122,17 +122,17 @@ orca orchestration ask --question "<question; blocked coords: X,Y; doc path>" --
 
 1. Skip `## Spec phases`, `## Implementation` and `## Closeout` steps 1-2.
 2. One worker: `orca orchestration task-create --spec "<brief>" --json`, then `orca orchestration worker-start --task <t> --worktree current --agent <agent> --json`. Brief: the item description verbatim (`pernix item show <id> --json`), the STANDARDS block of your start prompt verbatim, and: work on a new branch, commit, push; `worker_done` body = branch name and head SHA; never move or record the item.
-3. Its `worker_done`: `pernix worker dispose <dispatch>`, then `## Closeout` from step 3 with the worker's branch and SHA (the branch is already pushed).
+3. Its `worker_done`: `pernix worker dispose <dispatch>`, then `## Closeout` from step 3 with the worker's branch and SHA (already pushed).
 4. Worker failure: the worker-failure rules of `## Implementation` only.
-5. QA declared yes (`qa.phase` not `skipped`, `pernix item show <id> --json`): start a case author in parallel with the worker, never the worker and never you. Brief: the item description verbatim, the QA declaration, and the rules of `<skill dir>/templates/test-cases.md`; deliver `test-cases.md` in its scratch dir, `worker_done` body = its path. It is a doc author (`## Spec phases`). On its `worker_done`: review it as there in step 1, then `pernix doc upload <id> test-cases <path>`, `pernix doc submit <id> test-cases`. Exit 10 `CasesInvalid` names the line: send it to the case author. The item leaves In Progress only with `test-cases` approved. QA declared no: no case author, `test-cases` commands are refused.
+5. QA declared yes (`qa.phase` not `skipped`, `pernix item show <id> --json`): start a case author in parallel with the worker, never the worker and never you: `pernix role start <id> qa --spec-file <brief file> --json`. Brief: the item description verbatim, the QA declaration, and the rules of `<skill dir>/templates/test-cases.md`; deliver `test-cases.md` in its scratch dir, `worker_done` body = its path. It is a doc author (`## Spec phases`). On its `worker_done`: review it as there in step 1, then `pernix doc upload <id> test-cases <path>`, `pernix doc submit <id> test-cases`. Exit 10 `CasesInvalid` names the line: send it to the case author. The item leaves In Progress only with `test-cases` approved. QA declared no: no case author, `test-cases` commands are refused.
 
 ## Spec phases
 
 One author per `<phase>`, never a second doc in its terminal. `<role>`: `requirements` -> `product`, `design` -> `architect`, `test-cases` -> `qa`, `dag` -> `teamlead`. `qa` only writes the cases.
 
 ```sh
-pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal '<goal>' > <brief>
-pernix role start <id> <role> --spec-file <brief> --json   # <handle>
+pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal '<goal>' > <brief file>
+pernix role start <id> <role> --spec-file <brief file> --json   # <handle>
 orca orchestration worker-start --task <t> --terminal <handle> --json   # revision, after task-create
 ```
 
@@ -155,7 +155,7 @@ On an author's `worker_done`:
 
 The board is the source of doc approval, never the doc's frontmatter `status`. On a `doc` approved line, set the doc's frontmatter `status` to `approved` and `approvedAt` (ISO 8601 UTC) on the spec branch and commit it, then dispatch the next phase. After `tasks` and `test-cases` no doc phase follows: implementation starts (below), so neither stays `pending-review`.
 
-On approval of the last required doc (`tasks`, `test-cases`): `pernix item move <id> --to in-progress` (DAG commands run only In Progress; exit 10: read the error, an open `implement` dependency -> the foreman), then `pernix spec materialize <id>` (exit 31: warnings remain, read them and decide or ask the foreman; exit 32: an Orca call failed, rerun; exit 33: Orca tasks created but not recorded, report the printed task ids to the foreman).
+On approval of the last required doc (`tasks`, `test-cases`): `pernix item move <id> --to in-progress` (exit 10: read the error, an open `implement` dependency -> the foreman), then `pernix spec materialize <id>` (exit 31: warnings remain, read them and decide or ask the foreman; exit 32: an Orca call failed, rerun; exit 33: Orca tasks created but not recorded, report the printed task ids to the foreman).
 
 A decision that changes an approved doc takes the revision route: a new version via a new author, `pernix doc upload <id> <doc> <path>`, `pernix doc submit <id> <doc>`. The daemon resets the approval. Never upload an approved doc again otherwise (no cleanup, no wording fix): only a change request or such a decision reopens it.
 
@@ -181,7 +181,7 @@ pernix worker rm-worktree <dispatch>
 pernix spec event <id> impl-done --coord <coord> --sha <sha>
 ```
 
-It prints the verify task and its `worker-start` line. Run that line when a slot is free.
+It prints the verify task's `worker-start` line: run it when a slot is free.
 
 Verify `worker_done` (body line 1 `APPROVE` or `REJECT: ...`):
 

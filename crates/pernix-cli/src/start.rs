@@ -676,8 +676,9 @@ fn record_once(
     };
     let body = serde_json::to_vec(&kind).unwrap_or_default();
     let path = format!("/api/items/{}/commands", s.id);
-    let key = format!("start-{dispatch}");
-    let mut post = || d.call_key(Method::Post, &path, &body, Some(&key), false, err);
+    let key = record_key(dispatch);
+    let key = key.as_ref().map(|k| k.as_str());
+    let mut post = || d.call_key(Method::Post, &path, &body, key, false, err);
     let mut r = post();
     if matches!(r, Err(Local::Unreachable)) {
         r = post();
@@ -824,7 +825,7 @@ fn role_start(
     let text = |e: CallError| match e {
         CallError::NotFound => "orca not found".to_owned(),
         CallError::Timeout => "no answer from orca".to_owned(),
-        CallError::Failed(m) => clip(&scrub(&m)).into_owned(),
+        CallError::Failed(m) | CallError::BadReceipt(m) => clip(&scrub(&m)).into_owned(),
     };
 
     role::check_role(r.launch.role, r.launch.agent, r.dir, env).map_err(|e| fail(e.to_string()))?;
@@ -833,7 +834,7 @@ fn role_start(
         Place::New(w) => {
             let t = left("worktree create", ORCA_CALL_KILL).map_err(fail)?;
             orca_write::worktree_create(exe, w, t).map_err(|e| {
-                let maybe = if matches!(e, CallError::Timeout) {
+                let maybe = if orca_write::unknown_outcome(&e) {
                     " (it may exist: orca worktree list)"
                 } else {
                     ""
@@ -885,7 +886,7 @@ fn role_start(
     let t = step("terminal create", ORCA_CALL_KILL, None, None)?;
     let h = orca_write::terminal_create(exe, &wt, r.cmd, t).map_err(|e| {
         // A new worktree takes its terminals with it; in the caller's own one it stays.
-        let maybe = if matches!((&e, &r.place), (CallError::Timeout, Place::Own { .. })) {
+        let maybe = if orca_write::unknown_outcome(&e) && matches!(r.place, Place::Own { .. }) {
             " (it may exist: orca terminal list)"
         } else {
             ""
@@ -924,7 +925,7 @@ fn role_start(
 
     let t = step("task-create", ORCA_CALL_KILL, Some(h), None)?;
     let task = orca_write::task_create(exe, r.spec_file, &[], t).map_err(|e| {
-        let maybe = if matches!(e, CallError::Timeout) {
+        let maybe = if orca_write::unknown_outcome(&e) {
             " (it may exist, do not start it: orca orchestration task-list --ready)"
         } else {
             ""

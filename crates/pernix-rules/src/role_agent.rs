@@ -3,8 +3,9 @@
 
 use pernix_model::role_agent::{human_set, item_entry, resolve};
 use pernix_model::{
-    Action, Actor, AgentRole, Effort, Item, ItemType, ModelName, OnceAgent, Op, PreFailure,
-    ProjectKey, Role, RoleAgent, RoleAgentChange, RoleAgentView, RuleError, text::check_quote,
+    Action, Actor, AgentRole, DocKind, Effort, Item, ItemType, ModelName, OnceAgent, Op,
+    PreFailure, ProjectKey, Role, RoleAgent, RoleAgentChange, RoleAgentView, RuleError,
+    text::check_quote,
 };
 
 use crate::board::{Board, Stamp};
@@ -78,7 +79,8 @@ pub(crate) fn check_starter(item: &Item, role: AgentRole, by: &By<'_>) -> Result
     }
 }
 
-/// `pernix role start`: an open item, the starter, and the rights and agent name of a one-start choice.
+/// `pernix role start`: an open item, the starter, a role whose doc the item holds, and the rights
+/// and agent name of a one-start choice.
 pub fn check_role_start(
     item: &Item,
     role: AgentRole,
@@ -91,6 +93,17 @@ pub fn check_role_start(
     }
     let by = By::new(item, actor);
     check_starter(item, role, &by)?;
+    if item.ty == ItemType::Task {
+        let doc = match role {
+            AgentRole::Product => Some(DocKind::Requirements),
+            AgentRole::Architect => Some(DocKind::Design),
+            AgentRole::Teamlead => Some(DocKind::Tasks),
+            AgentRole::Coordinator | AgentRole::Qa => None,
+        };
+        if let Some(doc) = doc {
+            return Err(RuleError::DocNotAllowed { doc });
+        }
+    }
     let Some(o) = once else { return Ok(()) };
     check_rights(item, role, o.quote.as_deref(), &by)?;
     check_agent(item, Some(&o.entry), m)

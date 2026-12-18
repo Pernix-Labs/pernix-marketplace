@@ -203,7 +203,7 @@ fn unknown_agent_refused_model_not_checked() {
 
 /// `pernix role start`: the item's Coordinator only, the four roles below it only, and another
 /// agent for one start with the human's word when the human set the role's own. Never on a closed
-/// item, and never on a Spike, which has no Coordinator.
+/// item, never on a Spike, which has no Coordinator, and on a Task `qa` only.
 #[test]
 fn role_start_rights() {
     let b = VecBoard::default();
@@ -228,6 +228,12 @@ fn role_start_rights() {
         }
     }
     assert!(may(&i, AgentRole::Coordinator, None, &as_(), &b).is_err());
+    assert_eq!(
+        may(&i, AgentRole::Product, None, &as_(), &b),
+        Err(RuleError::DocNotAllowed {
+            doc: DocKind::Requirements
+        })
+    );
     for status in [Status::Done, Status::Abandoned] {
         let closed = fixture(ItemType::Task, status);
         let r = may(&closed, AgentRole::Qa, None, &as_(), &b);

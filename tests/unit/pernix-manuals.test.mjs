@@ -279,7 +279,7 @@ test('human-started turn answered in the terminal', () => {
 })
 
 test('coordinator checks a new terminal and replaces one without a tab', () => {
-  has(section(C, 'Hard rules'), 'Right after each `worker-start`, and on `tab-not-open`: `## Terminal check` in `resume.md`.')
+  has(section(C, 'Hard rules'), 'Right after each `worker-start` and `pernix role start`, and on `tab-not-open`: `## Terminal check` in `resume.md`.')
   const check = section(R, 'Terminal check')
   has(check, '`orca terminal list --json`', '`orphaned: true`', '`pty:`', 'replace it now', '`orca orchestration worker-stop --dispatch <dispatch> --json`', 'Never make Orca open the tab yourself', 'Never record for the worker.')
   const [rule, exception] = check.split(/^   - (?=Every worker except|Reviewer or QA runner)/m).slice(1).map((t) => t.split(/^4\. /m)[0])
@@ -580,8 +580,8 @@ test('coordinator start', () => {
 
 test('one author per doc, open until its approval', () => {
   const phases = section(C, 'Spec phases')
-  has(phases, '`requirements` -> `product`, `design` -> `architect`, `test-cases` -> `qa`, `dag` -> `teamlead`. `qa` only writes the cases.', 'dispatch both in the same step: `test-cases` to a case author, `dag` to a tasks author', '`pernix doc submit <id> tasks` only after `test-cases` is approved', 'QA skipped -> no `test-cases` phase', 'pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\' > <brief>',
-    'pernix role start <id> <role> --spec-file <brief> --json', 'orca orchestration worker-start --task <t> --terminal <handle> --json',
+  has(phases, '`requirements` -> `product`, `design` -> `architect`, `test-cases` -> `qa`, `dag` -> `teamlead`. `qa` only writes the cases.', 'dispatch both in the same step: `test-cases` to a case author, `dag` to a tasks author', '`pernix doc submit <id> tasks` only after `test-cases` is approved', 'QA skipped -> no `test-cases` phase', 'pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\' > <brief file>',
+    'pernix role start <id> <role> --spec-file <brief file> --json', 'orca orchestration worker-start --task <t> --terminal <handle> --json',
     'never a second doc in its terminal', "Keep an author's terminal open until its doc is approved, then `pernix worker dispose <dispatch>`", 'when an approved doc must change -> a new author')
   has(section(C, 'Hard rules'), 'Except a doc author, open until its doc is approved', 'A doc author takes a slot only while its dispatch runs, none while it waits for approval.')
   has(section(C, 'Mail wake', '###'), '`pernix worker sweep --run <run>` (`kept open`: leave it only for a doc author whose doc is not approved yet; any other: finish its `worker_done` steps, then run the dispose the line names;')
@@ -969,7 +969,7 @@ test('fail:case gets a new test-cases version, then a new QA runner', () => {
 })
 
 test('task case author runs in parallel with the worker', () => {
-  inOrder(section(C, 'Task'), 'QA declared yes', 'start a case author in parallel with the worker', 'never the worker and never you', 'the item description verbatim, the QA declaration',
+  inOrder(section(C, 'Task'), 'QA declared yes', 'start a case author in parallel with the worker', 'never the worker and never you', '`pernix role start <id> qa --spec-file <brief file> --json`', 'the item description verbatim, the QA declaration',
     '`<skill dir>/templates/test-cases.md`', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'QA declared no: no case author')
 })
 
@@ -1281,6 +1281,7 @@ const ROLE_TABLE = [
   ['C', '!AS', 'project context add', '-'],
   ['C', '!AS', 'project context rm', '-'],
   ['C', 'AS', 'role start <x> <x> --spec-file <x>', '-'],
+  ['C', 'AS', 'role start <x> qa --spec-file <x>', '-'],
   ['C', 'AS', 'doc upload <x> <x> <x>', 'specifying'],
   ['C', 'AS', 'doc submit <x> <x>', 'specifying'],
   ['C', 'AS', 'doc upload <x> test-cases <x>', 'in-progress'],

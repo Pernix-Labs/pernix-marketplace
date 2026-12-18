@@ -56,7 +56,7 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
         json!({"ok": false, "error": {"message": "timed out"}}),
     );
     let rules = |idle: bool, start: &Path, start_code: u8| {
-        let cmd = "claude --agent pernix:pernix-product --model opus --effort medium \
+        let cmd = "claude --agent pernix:pernix-qa --model opus --effort medium \
                    --permission-mode auto";
         let wait = if idle { "ok.json\t0" } else { "no.json\t1" };
         let cfg = [
@@ -118,14 +118,10 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
     let (code, _, err) = run(&fm, &link);
     assert_eq!(code, 0, "{err}");
     let brief = d.scratch.root.join("brief.md");
-    std::fs::write(&brief, "Write requirements.md.\n").unwrap();
+    std::fs::write(&brief, "Write test-cases.md.\n").unwrap();
     let brief = brief.to_str().unwrap();
     let start = |id: &str, more: &[&str]| {
-        let args = [
-            &["role", "start", id, "product", "--spec-file", brief],
-            more,
-        ]
-        .concat();
+        let args = [&["role", "start", id, "qa", "--spec-file", brief], more].concat();
         run(&coordinator, &args)
     };
     let ready = receipt_fixture("ready.json");
@@ -135,20 +131,47 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
     // those writes are off, a role that is not installed.
     let (code, _, err) = start(&other, &[]);
     assert_eq!(code, 10, "{err}");
-    let args = ["role", "start", &id, "product", "--spec-file", brief];
+    let args = ["role", "start", &id, "qa", "--spec-file", brief];
     let (code, _, err) = run(&fm, &args);
     assert_eq!(code, 10, "{err}");
+    let args_c = ["role", "start", &id, "coordinator", "--spec-file", brief];
+    let (code, _, err) = run(&coordinator, &args_c);
+    assert_eq!(code, 2, "{err}");
+    for name in [
+        "product, architect, teamlead or qa",
+        "`pernix item start <id>`",
+    ] {
+        assert!(err.contains(name), "{err}");
+    }
+    let args_p = ["role", "start", &id, "product", "--spec-file", brief];
+    let (code, _, err) = run(&coordinator, &args_p);
+    assert_eq!(code, 10, "{err}");
+    assert!(err.contains("a Task holds only test cases"), "{err}");
     let (code, _, err) = start(&id, &["--use-agent", "opencode"]);
     assert_eq!(code, 15, "{err}");
     assert!(err.contains("opens in the next release"), "{err}");
     let (code, _, err) = start(&id, &[]);
     assert_eq!(code, 20, "{err}");
-    assert!(
-        err.contains("role pernix-product is not installed"),
-        "{err}"
-    );
+    assert!(err.contains("role pernix-qa is not installed"), "{err}");
     assert_eq!(steps(), [""; 0]);
-    std::fs::write(plugin.join("agents/pernix-product.md"), "").unwrap();
+    std::fs::write(plugin.join("agents/pernix-qa.md"), "").unwrap();
+
+    // Orca may have done it: a handle that does not parse, a `task-create` killed by a signal.
+    let cfg = dir.join("fake-orca.cfg");
+    rules(true, &ready, 0);
+    let text = std::fs::read_to_string(&cfg).unwrap();
+    std::fs::write(&cfg, text.replace("term.json", "ok.json")).unwrap();
+    let (code, _, err) = start(&id, &[]);
+    assert_eq!(code, 20, "{err}");
+    assert!(err.contains("it may exist: orca terminal list"), "{err}");
+    #[cfg(unix)]
+    {
+        let key = "orchestration task-create --spec-file @SPEC --json";
+        std::fs::write(&cfg, format!("signal {key}\n{text}")).unwrap();
+        let (code, _, err) = start(&id, &[]);
+        assert_eq!(code, 20, "{err}");
+        assert!(err.contains("it may exist, do not start it"), "{err}");
+    }
 
     // Not idle in time: the terminal is closed, the Coordinator's worktree stays.
     rules(false, &ready, 0);
@@ -204,7 +227,7 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
     let (code, out, err) = start(&id, &["--json"]);
     assert_eq!(code, 0, "{err}");
     let v: Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(v["receipt"]["role"], "product");
+    assert_eq!(v["receipt"]["role"], "qa");
     assert_eq!(v["entry"]["model"], "opus");
     assert_eq!(
         steps(),
@@ -217,7 +240,7 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
     );
     assert_eq!(
         std::fs::read_to_string(dir.join("fake-orca.spec")).unwrap(),
-        "Write requirements.md.\n"
+        "Write test-cases.md.\n"
     );
     assert!(record.is_file());
     assert!(prompt_files(&d).is_empty());
