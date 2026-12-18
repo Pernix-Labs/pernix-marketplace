@@ -36,11 +36,11 @@ const line = (page: Page, n: number) =>
 const cards = (page: Page) => page.locator(".px-note");
 const card = (page: Page, n: number) =>
   cards(page).filter({ has: page.locator(".px-note__num", { hasText: new RegExp(`^${n}$`) }) });
-const count = (page: Page) => page.locator(".px-notes__count");
+const sentList = (page: Page) => page.locator(".px-sentnotes > summary");
 const plus = (page: Page) => page.getByRole("button", { name: /^Add note on / });
 const reqbar = (page: Page) => page.locator(".px-reqbar");
 const requestBtn = (page: Page) =>
-  reqbar(page).getByRole("button", { name: /^(Request changes|Sending…)$/ });
+  reqbar(page).getByRole("button", { name: /^(Request changes \(\d+\)|Sending…)$/ });
 const editor = (page: Page) => page.getByRole("textbox", { name: "Note" });
 const save = (page: Page) => page.getByRole("button", { name: "Save", exact: true });
 const kinds = (fake: Fake) => fake.commands().map((c) => c.body?.kind);
@@ -110,29 +110,28 @@ test.describe("14 states", () => {
       body: "Third note",
     });
     expect(add?.key).toBeTruthy();
-    await expect(count(page)).toHaveText("2 drafts · 1 sent");
-    await expect(reqbar(page)).toContainText("2 notes");
+    await expect(sentList(page)).toHaveText("Sent notes (1)");
+    await expect(requestBtn(page)).toHaveText("Request changes (2)");
   });
 
   test("With notes: sent and draft cards, counts, highlights", async ({ page, fake }) => {
     await open(page, fake);
     await expect(cards(page)).toHaveCount(2);
-    await expect(count(page)).toHaveText("1 draft · 1 sent");
+    await expect(sentList(page)).toHaveText("Sent notes (1)");
     await expect(card(page, 1)).toContainText("Note 1");
-    await expect(card(page, 1).locator(".px-note__sent")).toHaveText("Sent");
-    await expect(card(page, 1).getByRole("button")).toHaveCount(0);
-    await expect(card(page, 2).getByRole("button", { name: "Edit" })).toBeVisible();
-    await expect(card(page, 2).getByRole("button", { name: "Delete" })).toBeVisible();
+    await expect(page.locator(".px-sentnotes").locator(card(page, 1))).toHaveCount(1);
+    await expect(card(page, 1).locator("button")).toHaveCount(1);
+    await expect(card(page, 2).getByRole("button", { name: "Edit note" })).toBeVisible();
+    await expect(card(page, 2).getByRole("button", { name: "Delete note" })).toBeVisible();
     await expect(gutter(page, 6, 8)).toHaveAttribute("aria-describedby", "px-note-nt_0000000002");
     await expect(page.locator(".px-annotate__block--note")).toHaveCount(1);
-    await expect(page.locator(".px-annotate__block [data-note]")).toHaveCount(2);
-    await expect(reqbar(page)).toContainText("1 note");
-    await expect(requestBtn(page)).toHaveText("Request changes");
+    await expect(page.locator(".px-annotate__block [data-note]")).toHaveCount(0);
+    await expect(requestBtn(page)).toHaveText("Request changes (1)");
   });
 
   test("Editing a note: edit-note with the new body", async ({ page, fake }) => {
     await open(page, fake);
-    await card(page, 2).getByRole("button", { name: "Edit" }).click();
+    await card(page, 2).getByRole("button", { name: "Edit note" }).click();
     await expect(editor(page)).toHaveValue("Note 2");
     await editor(page).fill("Note 2 edited");
     await save(page).click();
@@ -169,7 +168,7 @@ test.describe("14 states", () => {
     expect(fake.commands().map((c) => c.body)).toEqual([
       { kind: "request-changes", target: AT.design },
     ]);
-    await expect(card(page, 2).locator(".px-note__sent")).toHaveText("Sent");
+    await expect(page.locator(".px-sentnotes").locator(card(page, 2))).toHaveCount(1);
     await expect(reqbar(page)).toHaveCount(0);
     await expect(page.locator(".px-docswitch .px-pip--changes-requested")).toHaveCount(1);
   });
@@ -185,7 +184,7 @@ test.describe("14 states", () => {
     await expect(page.getByRole("navigation", { name: "Spec docs" })).toHaveCount(0);
     await expect(page.locator(".px-pip")).toHaveCount(0);
     await expect(card(page, 1)).toContainText("Note 1");
-    await expect(reqbar(page)).toContainText("1 note");
+    await expect(requestBtn(page)).toHaveText("Request changes (1)");
     await addNote(page, "Plan note");
     await save(page).click();
     await expect(card(page, 2)).toContainText("Plan note");
@@ -200,8 +199,10 @@ test.describe("14 states", () => {
     await open(page, fake);
     await expect(cards(page)).toHaveCount(2);
     await expect(page.locator(".px-annotate__block--note")).toHaveCount(1);
-    await expect(page.locator(".px-annotate__block [data-note]")).toHaveCount(2);
-    await expect(cards(page).getByRole("button")).toHaveCount(0);
+    await expect(page.locator(".px-annotate__block [data-note]")).toHaveCount(0);
+    await expect(
+      cards(page).getByRole("button", { name: /^(Send|Edit|Delete) note$/ }),
+    ).toHaveCount(0);
     await expect(reqbar(page)).toHaveCount(0);
     await expect(line(page, 3)).toBeDisabled();
     await rows(page).nth(1).locator(".px-annotate__block").click();
@@ -213,7 +214,7 @@ test.describe("14 states", () => {
     await page.emulateMedia({ colorScheme: "dark" });
     await open(page, fake);
     await expect(cards(page)).toHaveCount(2);
-    await expect(reqbar(page)).toContainText("1 note");
+    await expect(requestBtn(page)).toHaveText("Request changes (1)");
     const dark = await canvas(page);
     await page.emulateMedia({ colorScheme: "light" });
     expect(await canvas(page)).not.toBe(dark);
@@ -435,7 +436,7 @@ test.describe("refusals keep text and drafts", () => {
   test("edit-note note-sent: rule text, text kept", async ({ page, fake }) => {
     await open(page, fake);
     fake.setItem({ ...spec, notes: spec.notes.map((n) => ({ ...n, state: "sent" as const })) });
-    await card(page, 2).getByRole("button", { name: "Edit" }).click();
+    await card(page, 2).getByRole("button", { name: "Edit note" }).click();
     await editor(page).fill("Too late");
     await save(page).click();
     await expect(page.locator(".px-noteed").getByRole("alert")).toHaveText(
@@ -450,8 +451,8 @@ test.describe("refusals keep text and drafts", () => {
     fake.setItem(other);
     await requestBtn(page).click();
     await expect(page.getByRole("alert")).toContainText("There are no notes to send.");
-    await expect(card(page, 2).getByRole("button", { name: "Edit" })).toBeVisible();
-    await expect(card(page, 2).locator(".px-note__sent")).toHaveCount(0);
+    await expect(card(page, 2).getByRole("button", { name: "Edit note" })).toBeVisible();
+    await expect(page.locator(".px-sentnotes").locator(card(page, 2))).toHaveCount(0);
     await expect(page.locator(".px-reqsent")).toHaveCount(0);
   });
 });
