@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { AgentMatrixView } from "../src/api";
-import { agentMatrix, itemFor, projectRow, systemSample } from "./fake/fixtures";
+import { agentMatrix, itemFor, projectRow, projectView, systemSample } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -96,6 +96,17 @@ test("item: a role is set and cleared; the Coordinator's is the item's own agent
   fake.setItem(itemFor("planned", { id: ID, agent: null, model: null, effort: null }));
   await open(page, fake, `/items/${ID}`);
   await expect(page.locator(".px-roles__row")).toHaveCount(5);
+  const entry = { agent: "codex", model: "gpt-5", effort: null };
+  fake.setProject(
+    "pernix",
+    projectView({
+      project: "pernix",
+      roleAgents: [{ role: "qa", entry, at: 1, by: "human", quote: null }],
+    }),
+  );
+  fake.emitProject("pernix");
+  await expect(row(page, "QA")).toContainText("codex · gpt-5");
+  await expect(row(page, "QA")).toContainText("From the project default");
   await change(page, "Architect").click();
   await pick(page, "model", "Sonnet");
   await save(page);

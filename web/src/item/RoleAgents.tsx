@@ -15,7 +15,7 @@ export function RoleAgents({ view: v, set, fresh }: PartProps) {
   // A project default changed: no item event says so.
   useEffect(() => {
     const on = (e: Event) => {
-      if (JSON.parse((e as MessageEvent<string>).data).project === v.project) void fresh();
+      if (JSON.parse((e as MessageEvent<string>).data).project === v.project) void fresh(true);
     };
     addEventListener("px-project", on);
     return () => removeEventListener("px-project", on);

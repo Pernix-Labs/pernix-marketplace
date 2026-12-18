@@ -10,7 +10,7 @@ import { Skeleton } from "../ui/Skeleton";
 export type PartProps = {
   view: ItemView;
   set(v: ItemView, e?: EventView[]): void;
-  fresh(): Promise<ItemView | null>;
+  fresh(read?: boolean): Promise<ItemView | null>;
   /** Attachment id on `/items/:id/attachments/:at`. */
   at?: string;
 };
