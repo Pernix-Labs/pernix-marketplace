@@ -254,7 +254,7 @@ Every command as `caffeinate -i -s timeout 1800 <command>`, long ones in backgro
   - Gate: Rust gates 1-3, then `cargo test --workspace --all-features --no-fail-fast`.
   - Acceptance: start argv of every existing test unchanged.
 
-- [ ] 7 Manuals, shared skill and architecture docs
+- [x] 7 Manuals, shared skill and architecture docs
   - Files: src/pernix/skills/pernix/SKILL.src.md, src/pernix/skills/pernix-coordinator/resume.md, src/pernix/agents/pernix-foreman.src.md, pernix/skills/pernix/SKILL.md, pernix/opencode/skills/pernix/SKILL.md, pernix/agy/skills/pernix/SKILL.md, pernix/skills/pernix-coordinator/resume.md, pernix/opencode/skills/pernix-coordinator/resume.md, pernix/agy/skills/pernix-coordinator/resume.md, pernix/agents/pernix-foreman.md, pernix/opencode/agents/pernix-foreman.md, pernix/agy/agents/pernix-foreman.md, tests/unit/pernix-manuals.test.mjs, tests/unit/pernix-skill.test.mjs, docs/architecture/watch-doorbell.md, docs/architecture/assignee-start.md
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
