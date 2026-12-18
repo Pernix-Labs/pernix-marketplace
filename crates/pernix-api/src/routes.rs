@@ -1332,6 +1332,7 @@ async fn description_rendered(
     _who: Who,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
+    only(&c, Listener::Ui)?;
     let item = item_id(&id)?;
     let src = with_core(&c.app, move |core, _| Ok(core.description(item)?)).await?;
     let html = c.app.markdown.get(&src, Mode { lines: true, item });

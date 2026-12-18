@@ -2009,7 +2009,7 @@ impl Core {
 
     /// The item description's markdown source.
     pub fn description(&mut self, id: ItemId) -> Result<Box<str>, CoreError> {
-        Ok(self.load(id)?.1.description.clone())
+        Ok(self.load(id)?.1.description)
     }
 
     /// Rendered markdown and note excerpts an `ItemView` borrows.
