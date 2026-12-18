@@ -10,6 +10,7 @@ export function BottomSheet({
   children,
   footer,
   onClose,
+  closeOnOutside,
   opener,
   heading,
 }: ModalProps & { full?: boolean; opener?: HTMLElement | null; heading?: ComponentChildren }) {
@@ -17,7 +18,11 @@ export function BottomSheet({
   const id = useId();
   useModal(ref, onClose, opener);
   return (
-    <div class="px-scrim px-scrim--bottom">
+    // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: pointer dismiss of the scrim; Escape already closes through useModal.
+    <div
+      class="px-scrim px-scrim--bottom"
+      onClick={(e) => closeOnOutside && e.target === e.currentTarget && onClose()}
+    >
       <div
         ref={ref}
         class={full ? "px-sheet px-sheet--full" : "px-sheet"}
