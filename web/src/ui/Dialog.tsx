@@ -97,6 +97,7 @@ export type ModalProps = {
   children?: ComponentChildren;
   footer?: ComponentChildren;
   onClose: () => void;
+  closeOnOutside?: boolean;
 };
 
 export function Dialog({
@@ -107,11 +108,16 @@ export function Dialog({
   children,
   footer,
   onClose,
-}: ModalProps & { size?: "sm" | "md" | "lg" }) {
+  closeOnOutside,
+}: ModalProps & { size?: "sm" | "md" | "lg" | "fit" }) {
   const ref = useRef<HTMLDivElement>(null);
   useModal(ref, onClose);
   return (
-    <div class="px-scrim px-scrim--center">
+    // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: pointer dismiss of the scrim; Escape already closes through useModal.
+    <div
+      class="px-scrim px-scrim--center"
+      onClick={(e) => closeOnOutside && e.target === e.currentTarget && onClose()}
+    >
       <div
         ref={ref}
         class={`px-dialog px-dialog--${size}`}

@@ -14,7 +14,7 @@ export function ImageView({
   onClose: () => void;
 }) {
   return (
-    <Overlay title={a.name} size="md" onClose={onClose}>
+    <Overlay title={a.name} size="fit" onClose={onClose} closeOnOutside>
       {display(a) === "image" && (
         <img class="px-imgview" src={attachmentUrl(item, a.id)} alt={a.name} />
       )}

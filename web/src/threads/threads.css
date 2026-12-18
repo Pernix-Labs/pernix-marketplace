@@ -207,6 +207,8 @@
   overflow-wrap: anywhere;
 }
 .px-post__thumb {
+  display: flex;
+  justify-content: center;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
