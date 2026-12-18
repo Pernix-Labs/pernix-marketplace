@@ -81,7 +81,7 @@ pub fn check<B: Board>(
                 planning_only(item, Field::Agent)?;
             }
             role_agent::check_rights(item, *role, quote.as_deref(), by)?;
-            role_agent::check_agent(item, entry.as_ref(), ctx.board.matrix())?;
+            role_agent::check_item_entry(item, *role, entry.as_ref(), ctx.board.matrix())?;
         }
         C::EditType { ty } => {
             planning_only(item, Field::Type)?;
