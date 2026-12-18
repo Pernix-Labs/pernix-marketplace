@@ -3,8 +3,8 @@
 
 use pernix_model::role_agent::{human_set, item_entry, resolve};
 use pernix_model::{
-    Action, AgentRole, Item, OnceAgent, Op, PreFailure, ProjectKey, Role, RoleAgent,
-    RoleAgentChange, RoleAgentLevel, RoleAgentView, RuleError, text::check_quote,
+    Action, AgentRole, Effort, Item, ModelName, OnceAgent, Op, PreFailure, ProjectKey, Role,
+    RoleAgent, RoleAgentChange, RoleAgentView, RuleError, text::check_quote,
 };
 
 use crate::board::{Board, Stamp};
@@ -90,25 +90,33 @@ pub(crate) fn push_once(item: &mut Item, once: Option<Box<OnceAgent>>, st: &Stam
     }
 }
 
-/// AgentSet of a create as Planned without an own agent: the default's agent is known.
-pub(crate) fn default_known<B: Board>(project: &ProjectKey, board: &B) -> bool {
+/// AgentSet without an own agent: the default entry counts when its agent is known and the item
+/// holds no model or effort of its own, which it would drop.
+pub(crate) fn default_pre<B: Board>(
+    project: &ProjectKey,
+    model: Option<ModelName>,
+    effort: Option<Effort>,
+    board: &B,
+) -> Result<(), PreFailure> {
+    if model.is_some() || effort.is_some() {
+        return Err(PreFailure::AgentMissing);
+    }
     let role = AgentRole::Coordinator;
     let [p, g] = board.role_defaults(project, role);
     let e = resolve(role, None, None, p, g).entry;
     let m = board.matrix();
-    m.check(Some(e.agent.as_str()), None, None, true).is_ok()
+    m.check(Some(e.agent.as_str()), None, None, true)
 }
 
 /// AgentSet and ModelSet of the start and Planned rows, on the Coordinator's chosen entry. The
-/// item's own entry keeps the full matrix check; a default needs a known agent only.
+/// item's own entry keeps the full matrix check; a default goes through [`default_pre`].
 pub(crate) fn coordinator_pre<B: Board>(item: &Item, board: &B) -> Result<(), PreFailure> {
+    let Some(agent) = &item.agent else {
+        return default_pre(&item.project, item.model, item.effort, board);
+    };
     let m = board.matrix();
-    let v = chosen(item, AgentRole::Coordinator, board, None);
-    let agent = v.entry.agent.as_str();
+    let agent = agent.as_str();
     m.check(Some(agent), None, None, true)?;
-    if v.level != RoleAgentLevel::Item {
-        return Ok(());
-    }
     // No model needed when the agent offers no model choice (R12.7).
     if item.model.is_none() && m.model_required(agent) {
         return Err(PreFailure::ModelMissing);

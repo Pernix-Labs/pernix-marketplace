@@ -17,7 +17,7 @@ use crate::table::{
     AssigneeKind, MoveInput, actor_allowed, evaluate, find_row, open_assignment, pass, report,
     row_by_id,
 };
-use crate::{deps, fields, matrix};
+use crate::{deps, fields, matrix, role_agent};
 
 /// T1/T2: a new item in Draft or Planned.
 pub fn create<B: Board>(
@@ -107,11 +107,9 @@ pub fn create<B: Board>(
                     pass(!cmd.description.trim().is_empty(), F::DescriptionMissing)
                 }
                 Pre::AgentSet => pass(
-                    // A model or effort alone never mixes with the default's entry.
                     cmd.agent.is_some()
-                        || (cmd.model.is_none()
-                            && cmd.effort.is_none()
-                            && crate::role_agent::default_known(&cmd.project, ctx.board)),
+                        || role_agent::default_pre(&cmd.project, cmd.model, cmd.effort, ctx.board)
+                            .is_ok(),
                     F::AgentMissing,
                 ),
                 Pre::ModelSet => pass(

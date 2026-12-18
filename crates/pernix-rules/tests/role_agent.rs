@@ -252,7 +252,7 @@ fn planned_and_start_take_the_chosen_coordinator() {
     }
     // A request names the chosen entry: the built-in here.
     let mut i = fixture(ItemType::Task, Status::Planned);
-    (i.agent, i.model) = (None, None);
+    (i.agent, i.model, i.effort) = (None, None, None);
     run(&mut i, CommandKind::RequestStart, &fm(), &b).unwrap();
     let Op::StartRequested { agent, model, .. } = &i.history.as_slice().last().unwrap().op else {
         panic!()
@@ -299,6 +299,51 @@ fn one_start_choice_is_checked_and_kept_in_history() {
     // The human needs no quote.
     let mut i = fixture(ItemType::Task, Status::Planned);
     assert_eq!(run(&mut i, once(None), &H, &b), Ok(()));
+}
+
+/// A model or effort without an agent on the item itself: the default never stands in for it.
+fn without_agent(ty: ItemType, status: Status) -> Vec<Item> {
+    let model = ModelName::new("sonnet-5.5");
+    let mut v = Vec::new();
+    for (model, effort) in [
+        (model, None),
+        (None, Some(Effort::High)),
+        (model, Some(Effort::High)),
+    ] {
+        let mut i = fixture(ty, status);
+        (i.agent, i.model, i.effort) = (None, model, effort);
+        v.push(i);
+    }
+    v
+}
+
+fn assert_agent_missing(r: &Result<(), RuleError>, row: RowId) {
+    let Err(RuleError::Preconditions(r)) = r else {
+        panic!("{row:?}: {r:?}")
+    };
+    assert_eq!((r.row, r.primary), (row, PreFailure::AgentMissing));
+    assert_eq!(r.failed, PreSet::of(Pre::AgentSet));
+}
+
+#[test]
+fn planned_refuses_model_or_effort_without_agent() {
+    let b = VecBoard::default();
+    for ty in [ItemType::Spec, ItemType::Task, ItemType::Spike] {
+        for mut i in without_agent(ty, Status::Draft) {
+            assert_agent_missing(&run(&mut i, mv(Status::Planned), &H, &b), RowId::T3);
+        }
+    }
+}
+
+#[test]
+fn start_refuses_model_or_effort_without_agent() {
+    let b = VecBoard::default();
+    for (ty, row) in [(ItemType::Spec, RowId::T4), (ItemType::Task, RowId::T5)] {
+        for mut i in without_agent(ty, Status::Planned) {
+            let start = CommandKind::Start(start_args());
+            assert_agent_missing(&run(&mut i, start, &fm(), &b), row);
+        }
+    }
 }
 
 /// T2: a create as Planned without an own agent takes the default, when its agent is known.
