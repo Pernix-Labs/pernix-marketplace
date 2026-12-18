@@ -52,7 +52,7 @@ export function ShellView({ m, children }: { m: Match; children?: ComponentChild
   else if (noData || route.header === "root" || route.header === "none")
     head = { variant: "root", connection, ready };
   else {
-    // Back with no in-app entry lands on the item's project board (R5.6).
+    // Item page Back always opens the board, filtered to the item's project (web-nav AM3).
     const name = s.board?.entries.find((e) => e.id === params.id)?.project;
     const key = name ? projectKey(name, s.system) : null;
     const fallback = key ? `/board?project=${encodeURIComponent(key)}` : "/board";

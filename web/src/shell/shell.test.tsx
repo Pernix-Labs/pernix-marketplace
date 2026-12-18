@@ -375,7 +375,7 @@ describe("active nav (R5.2-R5.4)", () => {
       expect(current(render({}, path))).toBe(0);
   });
 
-  test("mobile Back falls back to the item's project board, else /board", () => {
+  test("mobile item Back opens the item's project board, else /board", () => {
     const backTo = (p: Partial<LiveState>) => {
       const seen: { to?: string }[] = [];
       const prev = options.vnode;

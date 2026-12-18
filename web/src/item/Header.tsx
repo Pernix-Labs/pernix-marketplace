@@ -19,7 +19,7 @@ import { prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
 import { announcement, beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
 import { dialogFor } from "../move/needs";
-import { goBack, Link } from "../router";
+import { Link, navigate } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
 import { canRestart, docNeeded, flagReasonSegs, flagReasonText, limitsOf } from "../text/flags";
 import {
@@ -535,7 +535,7 @@ export function Header({
                 label="Back"
                 size="sm"
                 onClick={() =>
-                  goBack(pkey === null ? "/board" : `/board?project=${encodeURIComponent(pkey)}`)
+                  navigate(pkey === null ? "/board" : `/board?project=${encodeURIComponent(pkey)}`)
                 }
               />
             )}
