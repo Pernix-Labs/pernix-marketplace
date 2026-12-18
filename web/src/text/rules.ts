@@ -202,6 +202,8 @@ export function textFieldLabel(f: TextField): string {
       return "Commit SHA";
     case "content-hash":
       return "Content hash";
+    case "machine":
+      return "Machine";
     default:
       return assertNever(f, "The text");
   }

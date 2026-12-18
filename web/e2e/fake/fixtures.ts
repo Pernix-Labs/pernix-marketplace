@@ -1838,6 +1838,7 @@ export const rulingView = (n = 1, o: Partial<RulingView> = {}) =>
 export const contextView = (n = 1, o: Partial<ContextView> = {}) =>
   ({
     id: peId("b", n),
+    kind: "path",
     path: `docs/context-${n}.md`,
     why: `Context ${n}`,
     by: "human",

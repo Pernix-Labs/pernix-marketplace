@@ -303,8 +303,12 @@ pub enum Project {
     /// Add or retire a standing ruling.
     #[command(subcommand)]
     Ruling(ProjectRuling),
-    /// Context pointers; `add` and `rm` change them. GET /api/project
+    /// Context pointers and notes, one line each; `add`, `note` and `rm` change them.
+    /// GET /api/project
     Context {
+        /// Note texts too.
+        #[arg(long)]
+        full: bool,
         #[command(subcommand)]
         change: Option<ContextChange>,
     },
@@ -368,8 +372,30 @@ pub enum ContextChange {
         #[arg(long)]
         why: String,
     },
-    /// Remove a pointer (human or foreman). POST /api/project/commands
+    /// Remove a pointer or note (human or foreman). POST /api/project/commands
     Rm {
+        #[arg(value_parser = de::<ProjectEventId>)]
+        id: ProjectEventId,
+    },
+    /// Add a practical note, or change one with `--replaces` (human or foreman). No secrets
+    /// or private data: the project branch may be public. POST /api/project/commands
+    Note {
+        /// One line, at most 120 bytes.
+        #[arg(long)]
+        title: String,
+        /// At most 2048 bytes.
+        #[arg(long)]
+        text: String,
+        /// Label of the one machine the note holds for.
+        #[arg(long)]
+        machine: Option<String>,
+        /// Note this one changes; it leaves the list.
+        #[arg(long, value_name = "id", value_parser = de::<ProjectEventId>)]
+        replaces: Option<ProjectEventId>,
+    },
+    /// One entry with its note text. GET /api/project
+    // A read among the writes: clap nests `context show` only as a subcommand of `context`.
+    Show {
         #[arg(value_parser = de::<ProjectEventId>)]
         id: ProjectEventId,
     },

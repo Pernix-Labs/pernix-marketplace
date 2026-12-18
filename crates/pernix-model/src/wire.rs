@@ -2437,22 +2437,89 @@ pub struct RulingView<'a> {
     pub retired_at: Option<Millis>,
 }
 
-/// Exactly one of `path` and `link`.
+/// Kind of a context entry: which of `ContextView`'s `path`, `link` and `text` it carries.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ContextKind {
+    Path,
+    Link,
+    Note,
+}
+
+/// `kind` names which of `path`, `link` and `text` is set. A note's `why` is its title.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[serde(bound(deserialize = "'de: 'a"))]
 pub struct ContextView<'a> {
     pub id: ProjectEventId,
+    pub kind: ContextKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub path: Option<&'a str>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub link: Option<&'a str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub text: Option<&'a str>,
+    /// The one machine a note holds for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub machine: Option<&'a str>,
+    /// The note this one changed. Two active notes with one `replaces` were changed apart:
+    /// clients mark both until one is removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub replaces: Option<ProjectEventId>,
     pub why: &'a str,
     pub by: ActorView<'a>,
     pub at: Millis,
+}
+
+// A pernixd from before notes sends no `kind`: its entries are paths or links.
+impl<'de: 'a, 'a> Deserialize<'de> for ContextView<'a> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        #[serde(bound(deserialize = "'de: 'a"))]
+        struct Raw<'a> {
+            id: ProjectEventId,
+            #[serde(default)]
+            kind: Option<ContextKind>,
+            #[serde(default)]
+            path: Option<&'a str>,
+            #[serde(default)]
+            link: Option<&'a str>,
+            #[serde(default)]
+            text: Option<&'a str>,
+            #[serde(default)]
+            machine: Option<&'a str>,
+            #[serde(default)]
+            replaces: Option<ProjectEventId>,
+            why: &'a str,
+            by: ActorView<'a>,
+            at: Millis,
+        }
+        let r = Raw::deserialize(d)?;
+        let kind = match (r.kind, r.path) {
+            (Some(k), _) => k,
+            (None, Some(_)) => ContextKind::Path,
+            (None, None) => ContextKind::Link,
+        };
+        Ok(ContextView {
+            id: r.id,
+            kind,
+            path: r.path,
+            link: r.link,
+            text: r.text,
+            machine: r.machine,
+            replaces: r.replaces,
+            why: r.why,
+            by: r.by,
+            at: r.at,
+        })
+    }
 }
 
 /// History row kind; any event with `origin` is `migrated`.
@@ -2543,6 +2610,17 @@ pub enum ProjectCommand {
     },
     RemoveContext {
         id: ProjectEventId,
+    },
+    /// A practical note (CLI only, the UI reads notes); `replaces` changes an active note.
+    AddNote {
+        title: Box<str>,
+        text: Box<str>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        machine: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        replaces: Option<ProjectEventId>,
     },
 }
 

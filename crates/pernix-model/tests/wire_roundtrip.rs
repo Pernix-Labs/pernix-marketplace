@@ -2226,8 +2226,12 @@ fn project_wire_round_trip() {
     };
     let context = ContextView {
         id: rev,
+        kind: ContextKind::Link,
         path: None,
         link: Some("https://x.test"),
+        text: None,
+        machine: None,
+        replaces: None,
         why: "w",
         by: ActorView::Human,
         at: Millis(5),
@@ -2268,6 +2272,20 @@ fn project_wire_round_trip() {
             context: Some(context),
         }
     );
+    // An older pernixd sends no `kind`.
+    for (body, kind) in [
+        (r#""path":"docs""#, ContextKind::Path),
+        (r#""link":"https://x.test""#, ContextKind::Link),
+    ] {
+        let json = format!(
+            r#"{{"id":"{rev}",{body},"why":"w","by":{},"at":5}}"#,
+            serde_json::to_string(&ActorView::Human).unwrap()
+        );
+        assert_eq!(
+            serde_json::from_str::<ContextView<'_>>(&json).unwrap().kind,
+            kind
+        );
+    }
     assert_eq!(
         serde_json::to_value(ProjectEventKind::ContextRemoved).unwrap(),
         "context-removed"
@@ -2310,6 +2328,15 @@ fn project_wire_round_trip() {
         (
             r#"{"kind":"remove-context","id":"pe_0102030405"}"#,
             ProjectCommand::RemoveContext { id: rev },
+        ),
+        (
+            r#"{"kind":"add-note","title":"t","text":"x","machine":"m","replaces":"pe_0102030405"}"#,
+            ProjectCommand::AddNote {
+                title: "t".into(),
+                text: "x".into(),
+                machine: Some("m".into()),
+                replaces: Some(rev),
+            },
         ),
     ] {
         assert_eq!(serde_json::from_str::<ProjectCommand>(body).unwrap(), cmd);

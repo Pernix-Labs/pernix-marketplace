@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use pernix_model::text::{check_body, check_quote, parse_idem_key};
 use pernix_model::wire::{
-    ActorView, CharterView, ContextView, HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand,
-    ProjectEventKind, ProjectEventView, ProjectMigratePart, ProjectMigrateRequest,
+    ActorView, CharterView, ContextKind, ContextView, HISTORY_PAGE_BYTES, MigrateStatus,
+    ProjectCommand, ProjectEventKind, ProjectEventView, ProjectMigratePart, ProjectMigrateRequest,
     ProjectMigrateResult, ProjectView, ProjectWriteResult, RulingView,
 };
 use pernix_model::{
@@ -130,14 +130,35 @@ fn context_view(e: &ProjectEvent) -> Option<ContextView<'_>> {
     let ProjectOp::Context { target, why } = &e.op else {
         return None;
     };
-    let (path, link) = match target {
-        ContextTarget::Path(p) => (Some(&**p), None),
-        ContextTarget::Link(l) => (None, Some(&**l)),
+    let (mut path, mut link, mut text, mut machine, mut replaces) = (None, None, None, None, None);
+    let kind = match target {
+        ContextTarget::Path(p) => {
+            path = Some(&**p);
+            ContextKind::Path
+        }
+        ContextTarget::Link(l) => {
+            link = Some(&**l);
+            ContextKind::Link
+        }
+        ContextTarget::Note {
+            text: t,
+            machine: m,
+            replaces: r,
+        } => {
+            text = Some(&**t);
+            machine = m.as_deref();
+            replaces = *r;
+            ContextKind::Note
+        }
     };
     Some(ContextView {
         id: e.id,
+        kind,
         path,
         link,
+        text,
+        machine,
+        replaces,
         why,
         by: actor_view(&e.by),
         at: e.at,
@@ -197,12 +218,33 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
                 && match target {
                     ContextTarget::Path(p) => path.as_ref() == Some(p) && link.is_none(),
                     ContextTarget::Link(l) => link.as_ref() == Some(l) && path.is_none(),
+                    ContextTarget::Note { .. } => false,
                 }
         }
+        (
+            C::AddNote {
+                title,
+                text,
+                machine,
+                replaces,
+            },
+            O::Context {
+                target:
+                    ContextTarget::Note {
+                        text: t,
+                        machine: m,
+                        replaces: r,
+                    },
+                why,
+            },
+        ) => title == why && text == t && machine == m && replaces == r,
         (C::RemoveContext { id }, O::Remove { context }) => id == context,
         _ => false,
     }
 }
+
+/// Says `NOTES_MAX`; the test `notes_view_kind_and_cap` keeps the number in step.
+pub const NOTES_FULL: &str = "the project holds 30 notes: merge or remove one first";
 
 fn refused(r: Refusal) -> CoreError {
     match r {
@@ -210,6 +252,10 @@ fn refused(r: Refusal) -> CoreError {
         Refusal::BadRequest(f) => CoreError::BadRequest(f),
         Refusal::StaleCharter { current } => CoreError::Store(StoreError::StaleCharter { current }),
         Refusal::NoEntry(what) => CoreError::NoEntry(what),
+        Refusal::NotesFull => CoreError::BadValue {
+            field: "replaces",
+            reason: NOTES_FULL,
+        },
     }
 }
 

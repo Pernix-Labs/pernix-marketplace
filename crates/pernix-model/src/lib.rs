@@ -88,7 +88,7 @@ pub use item::{
 };
 pub use note::{LineRange, Note, Submission};
 pub use pr::{Check, CheckState, Ci, MergeRefusal, MergeRequest, PrState, PrVerdict, RedCause};
-pub use project::{ContextTarget, ProjectEvent, ProjectOp, RulingSource};
+pub use project::{ContextTarget, NOTES_MAX, ProjectEvent, ProjectOp, RulingSource};
 pub use qa::{CaseOutcome, CaseResult, CaseReview, FailClass, QaPhase, QaState, RunReport, Waiver};
 pub use review::{ReviewRound, ReviewState, Verdict};
 pub use status::{ItemType, Skips, Stage, Status, StatusSet};

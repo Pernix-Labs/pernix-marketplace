@@ -73,7 +73,8 @@ export function History({
       {s.rows && s.rows.length > 0 && (
         <ul class="px-proj__rows">
           {s.rows.map((e) => {
-            const target = e.context && (e.context.path ?? e.context.link);
+            const target =
+              e.context?.kind === "note" ? undefined : (e.context?.path ?? e.context?.link);
             return (
               <li key={e.id} class="px-proj__row">
                 <p class="px-proj__event">{text.event(e)}</p>
@@ -92,8 +93,9 @@ export function History({
                 {e.ruling && <blockquote class="px-proj__quote">{e.ruling.quote}</blockquote>}
                 {e.context && (
                   <>
-                    <code class="px-proj__mono">{target}</code>
+                    {target !== undefined && <code class="px-proj__mono">{target}</code>}
                     <p class="px-proj__why">{e.context.why}</p>
+                    {e.context.text && <p class="px-proj__quote">{e.context.text}</p>}
                   </>
                 )}
                 <p class="px-proj__meta">

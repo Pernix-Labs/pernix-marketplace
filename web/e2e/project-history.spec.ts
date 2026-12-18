@@ -81,6 +81,7 @@ test("history lists kinds, who, when, texts, imported", async ({ fake, page }) =
       by: "human",
       at: at + 3,
       context: contextView(2, {
+        kind: "link",
         path: undefined,
         link: "https://example.com/spec",
         why: "Old link",

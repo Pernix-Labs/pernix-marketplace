@@ -24,6 +24,9 @@ export function Context({
   add?: ComponentChildren;
   remove?: (c: ContextView) => ComponentChildren;
 }) {
+  // Two clones changed one note before they synced: both stay until one is removed.
+  const twin = (c: ContextView) =>
+    context.find((o) => o.id !== c.id && o.replaces !== undefined && o.replaces === c.replaces);
   return (
     <section class="px-proj__card" aria-labelledby="px-proj-context">
       <h2 id="px-proj-context" class="px-proj__title">
@@ -33,9 +36,24 @@ export function Context({
         <ul class="px-proj__rows">
           {context.map((c) => (
             <li key={c.id} class="px-proj__row">
-              <Target c={c} />
-              <p class="px-proj__why">{c.why}</p>
-              {remove?.(c)}
+              {c.kind === "note" ? (
+                <>
+                  <p class="px-proj__event">{c.why}</p>
+                  {c.machine && <p class="px-proj__meta">Only on {c.machine}</p>}
+                  {twin(c) && (
+                    <p class="px-proj__meta">
+                      Changed apart from {twin(c)?.id}: merge into one note.
+                    </p>
+                  )}
+                  <p class="px-proj__quote">{c.text}</p>
+                </>
+              ) : (
+                <>
+                  <Target c={c} />
+                  <p class="px-proj__why">{c.why}</p>
+                </>
+              )}
+              {c.kind !== "note" && remove?.(c)}
             </li>
           ))}
         </ul>

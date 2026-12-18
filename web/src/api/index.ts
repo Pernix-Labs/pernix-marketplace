@@ -41,6 +41,7 @@ export type * from "./CiWait";
 export type * from "./CliRouted";
 export type * from "./CmdTag";
 export type * from "./CommandKind";
+export type * from "./ContextKind";
 export type * from "./ContextView";
 export type * from "./CreateItem";
 export type * from "./DaemonInfo";

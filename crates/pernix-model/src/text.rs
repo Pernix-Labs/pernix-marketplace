@@ -28,6 +28,7 @@ pub enum TextField {
     IdemKey,
     GitSha,
     ContentHash,
+    Machine,
 }
 
 /// Which limit the input broke.
@@ -292,6 +293,35 @@ pub fn check_context_why(s: &str) -> Result<&str, TextError> {
         });
     }
     check_reason(s)
+}
+
+/// One line of 1-`max` B, not blank, no control characters.
+fn one_line(field: TextField, s: &str, max: usize) -> Result<&str, TextError> {
+    bytes_in(field, s, 1, max)?;
+    if s.trim().is_empty() || s.chars().any(char::is_control) {
+        return Err(TextError::Shape { field });
+    }
+    Ok(s)
+}
+
+/// Note title: one line, 1-120 B, not blank.
+pub fn check_note_title(s: &str) -> Result<&str, TextError> {
+    one_line(TextField::Title, s, 120)
+}
+
+/// Note text: 1-2048 B, not blank.
+pub fn check_note_text(s: &str) -> Result<&str, TextError> {
+    let field = TextField::Body;
+    bytes_in(field, s, 1, 2048)?;
+    if s.trim().is_empty() {
+        return Err(TextError::Shape { field });
+    }
+    Ok(s)
+}
+
+/// Note machine label: one line, 1-64 B, not blank.
+pub fn check_note_machine(s: &str) -> Result<&str, TextError> {
+    one_line(TextField::Machine, s, 64)
 }
 
 /// File name: 1-255 B, no `/` or `\`.

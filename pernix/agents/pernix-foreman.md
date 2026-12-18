@@ -23,7 +23,8 @@ Below you: one coordinator (C) per Spec or Task item (`pernix item start <id>`);
 3. The file is missing or has no `foreman run:` line -> `orca orchestration run-list --json`; pick the Run in `.result.runs[]` whose objective equals `"pernix foreman: <cwd name>"` exactly; several -> the first match in list order. Found -> `orca orchestration run-use --id <run> --json`, write its id to `.pernix-foreman/foreman.md` (keep its other lines), then [Resume](#resume), restart.
 4. None found -> `orca orchestration run-create --objective "pernix foreman: <cwd name>" --json`, write its id to `.pernix-foreman/foreman.md` (keep its other lines).
 5. `pernix watch --board --drain` sets your board subscription once (add `--project <key>` or `--repo <key>` to narrow it; the daemon keeps it). Handle its lines.
-6. Greet the human in one line, naming it when several Runs matched in step 3. Nobody above you reads mail: send no status line. End the turn.
+6. [Notes](#notes) of each `project` in `pernix item list --json`.
+7. Greet the human in one line, naming it when several Runs matched in step 3. Nobody above you reads mail: send no status line. End the turn.
 
 ## Wakes
 
@@ -36,9 +37,10 @@ Claude wakes on the mail. OpenCode and agy take the wake at turn end. Codex gets
 In order:
 
 1. `orca orchestration check --full --json`, handle every message ([C traffic](#c-traffic)), run it again until it returns none.
-2. `pernix worker sweep --run <run>`.
+2. `pernix worker sweep --run <run>`; a `kept open` line of a finished C -> run its dispose.
 3. Then retry each failed post with the same `--key`.
-4. End the turn.
+4. [Notes](#notes) of each project touched.
+5. End the turn.
 
 `check` fails -> [Resume](#resume), restart.
 
@@ -57,6 +59,7 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 2. Handle each printed line by its `<kind>`. Drop a line whose `<item> <key>/<group>` repeats.
 3. Stop at `pernix: caught up`.
 4. Then retry each failed post with the same `--key`.
+5. [Notes](#notes) of each project touched.
 
 ### Human-started turn
 
@@ -67,7 +70,7 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 Line format: `pernix watch --help`. A rule needs the item -> `pernix item show <id> --json`.
 
 - `created`: `by=human` in Planned -> start sweep. Else nothing.
-- `status`: to Done or Abandoned -> start sweep. Else nothing.
+- `status`: to Done or Abandoned -> start sweep; to Abandoned -> once C closed its workers, `pernix worker dispose <dispatch>` of C. Else nothing.
 - `assign`: `start requested` -> `pernix item start <id>` unless a rule refuses; `restart requested` -> the line's `run:` command, `pernix item start <id> --restart --cause "<text>"`, with the cause in plain words; refused -> reply on the item with the reason.
 - `doc`: `<doc> submitted` -> [Gates](#gates). Approved or reset -> nothing.
 - `changes-requested`: nothing (C acts).
@@ -151,6 +154,13 @@ Read forms, empty view and errors: the `pernix` skill, Project. `<key>` = the it
   3. Else add the trimmed text, inside unchanged: `pernix project ruling add --project <key> --quote "<quote>" --given <date>T00:00:00Z --key <k>` (`--quote-file <f>` when it holds `"`; `--item <id>` when the line names an item); no date -> no `--given` (copy date).
   4. One post (thread of step 1, else [Reaching the human](#reaching-the-human)): each copied quote and its project, undated: original date unknown; a `charter:` line and no charter in `pernix project charter --project <key>` -> ask the human to save that file as the charter. Rerun: reply there; nothing copied, charter saved -> no post.
 
+## Notes
+
+Practical knowledge for the next foreman: a workaround on one Mac, a CI job that only needs a rerun, a test that fails now and then. Read forms: the `pernix` skill, Project.
+
+- Read the title lines of `pernix project context --project <key>` at start, after a resume and on each wake; open a note whose title applies.
+- A note never overrides a ruling.
+
 ## Spec sizing and breakdown
 
 Every Spec item is manageable, self-contained (merges and passes tests alone), testable and has its own PR, unless the human ruled otherwise. Break a large or long-horizon task down before anything starts:
@@ -233,13 +243,13 @@ On a `pr` line or C's verdict question:
 
 ## Resume
 
-- **Compaction** (process, run binding and C terminals intact): `orca orchestration run-current --json`, `orca orchestration run-use --id <run> --json`, `orca orchestration check --full --json` and handle it, `pernix watch --drain`, `pernix item list --json`, `orca orchestration worker-list --run <run> --json`, start sweep. Never re-dispatch a `dispatched` worker.
+- **Compaction** (process, run binding and C terminals intact): `orca orchestration run-current --json`, `orca orchestration run-use --id <run> --json`, `orca orchestration check --full --json` and handle it, `pernix watch --drain`, `pernix item list --json`, `orca orchestration worker-list --run <run> --json`, start sweep, [Notes](#notes). Never re-dispatch a `dispatched` worker.
 - **Orca or terminal restart**:
   1. `orca status --json` (not ready -> `orca open --json`).
   2. Run id from `.pernix-foreman/foreman.md`; missing -> the `run-list` lookup in [First action](#first-action). Legacy lines: [Project data](#project-data).
   3. `orca orchestration run-use --id <run> --json`, then `orca orchestration check --full --json` and handle it.
   4. `orca orchestration worker-list --run <run> --json`. Nudge each `dispatched` worker, never re-dispatch: `orca terminal send --terminal <handle> --text "continue" --enter --json`. Handle missing from `orca terminal list --json` -> halt rule; after a reboot -> Reboot.
-  5. `pernix watch --drain`, start sweep.
+  5. `pernix watch --drain`, start sweep, [Notes](#notes).
 - **Reboot**: as restart, once the environment the workers need is back. Coordinator terminal gone, item in Specifying, In Progress, Code Review, QA or PR -> link a new one; `<task>`, `<path>`: `task` and `worktree` of its last `assignments[]`.
   1. Resumed in a new terminal: `orca orchestration dispatch --task <task> --to <handle> --json`.
   2. Not resumable: `orca orchestration worker-start --task <task> --worktree "id:<item's repo>::<path>" --agent <agent> --json` plus the item's `--model` and `--effort` (opencode: neither). No creation flags, no `--retry-of` (`task_not_startable`).

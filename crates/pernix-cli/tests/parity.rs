@@ -557,7 +557,8 @@ fn project_forms_map_routes() {
                 "project show",
                 "project charter",
                 "project rulings",
-                "project context"
+                "project context",
+                "project context show"
             ],
             None
         )
@@ -569,6 +570,7 @@ fn project_forms_map_routes() {
         ("project ruling retire", "retire-ruling"),
         ("project context add", "add-context"),
         ("project context rm", "remove-context"),
+        ("project context note", "add-note"),
     ]
     .map(|(w, g)| (w.to_owned(), Some(g)))
     .to_vec();
@@ -582,6 +584,7 @@ fn project_forms_map_routes() {
             "save-charter" => format!(r#"{{"kind":"{kind}","base":null,"text":"x"}}"#),
             "add-ruling" => format!(r#"{{"kind":"{kind}","quote":"x"}}"#),
             "add-context" => format!(r#"{{"kind":"{kind}","path":"a","why":"x"}}"#),
+            "add-note" => format!(r#"{{"kind":"{kind}","title":"t","text":"x"}}"#),
             _ => format!(r#"{{"kind":"{kind}","id":"pe_0000000000"}}"#),
         };
         assert!(
@@ -611,6 +614,21 @@ fn project_forms_map_routes() {
             "w",
         ],
         &["project", "context", "rm", "pe_0000000000"],
+        &["project", "context", "--full"],
+        &["project", "context", "show", "pe_0000000000"],
+        &[
+            "project",
+            "context",
+            "note",
+            "--title",
+            "t",
+            "--text",
+            "x",
+            "--machine",
+            "m",
+            "--replaces",
+            "pe_0000000000",
+        ],
     ] {
         let args = std::iter::once("pernix")
             .chain(argv.iter().copied())

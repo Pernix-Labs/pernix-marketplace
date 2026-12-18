@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use pernix_model::text::parse_idem_key;
 use pernix_model::wire::{
-    CharterView, Error, ErrorDetail, ProjectCommand, ProjectEventView, ProjectView, RulingView,
-    SystemStatus,
+    CharterView, ContextKind, ContextView, Error, ErrorDetail, ProjectCommand, ProjectEventView,
+    ProjectView, RulingView, SystemStatus,
 };
 use pernix_model::{ProjectEventId, RulingSource};
 use serde::Deserialize;
@@ -56,7 +56,7 @@ fn flow(
     let Some(cmd) = cmd else {
         if let Project::History = a.verb {
             let body = history(&d, &query, err)?;
-            return print_read(&a.verb, global.json, &body, out);
+            return print_read(&a.verb, global.json, &body, out, err);
         }
         let all = matches!(a.verb, Project::Rulings { all: true });
         let path = "/api/project";
@@ -68,7 +68,7 @@ fn flow(
             None,
             err,
         )?;
-        return print_read(&a.verb, global.json, &body, out);
+        return print_read(&a.verb, global.json, &body, out, err);
     };
     let k = idem_key(global).ok_or_else(|| {
         let _ = writeln!(err, "no entropy for an idempotency key; pass --key");
@@ -196,6 +196,7 @@ fn command(verb: &Project, err: &mut dyn Write) -> Result<Option<ProjectCommand>
         Project::Ruling(Ruling::Retire { id }) => ProjectCommand::RetireRuling { id: *id },
         Project::Context {
             change: Some(ContextChange::Add { path, link, why }),
+            ..
         } => ProjectCommand::AddContext {
             path: path.as_deref().map(Into::into),
             link: link.as_deref().map(Into::into),
@@ -203,7 +204,23 @@ fn command(verb: &Project, err: &mut dyn Write) -> Result<Option<ProjectCommand>
         },
         Project::Context {
             change: Some(ContextChange::Rm { id }),
+            ..
         } => ProjectCommand::RemoveContext { id: *id },
+        Project::Context {
+            change:
+                Some(ContextChange::Note {
+                    title,
+                    text,
+                    machine,
+                    replaces,
+                }),
+            ..
+        } => ProjectCommand::AddNote {
+            title: title.as_str().into(),
+            text: text.as_str().into(),
+            machine: machine.as_deref().map(Into::into),
+            replaces: *replaces,
+        },
         _ => return Ok(None),
     }))
 }
@@ -395,11 +412,51 @@ fn default_key(d: &Daemon, err: &mut dyn Write) -> Result<String, u8> {
 
 // ---- output ----
 
+/// One entry; a note prints its title and machine, its text only when `full`. A note changed
+/// apart on two clones names the other note of `all` that replaces the same one.
+fn context_line(s: &mut String, c: &ContextView<'_>, all: &[ContextView<'_>], full: bool) {
+    let target = match c.kind {
+        ContextKind::Path => format!("path {}  {}", c.path.unwrap_or_default(), c.why),
+        ContextKind::Link => format!("link {}  {}", c.link.unwrap_or_default(), c.why),
+        ContextKind::Note => {
+            let mut t = format!("note  {}", c.why);
+            if let Some(m) = c.machine {
+                let _ = write!(t, "  [machine {m}]");
+            }
+            let twin = all
+                .iter()
+                .find(|o| o.id != c.id && o.replaces.is_some() && o.replaces == c.replaces);
+            if let Some(o) = twin {
+                let _ = write!(t, "  [conflict with {}: merge into one]", o.id);
+            }
+            t
+        }
+    };
+    let _ = writeln!(
+        s,
+        "{}  {target}  by {} at {}",
+        c.id,
+        actor(&c.by),
+        utc(c.at)
+    );
+    if let (true, Some(n)) = (full, c.text) {
+        for l in n.lines() {
+            let _ = writeln!(s, "    {l}");
+        }
+    }
+}
+
 fn line(out: &mut dyn Write, s: &str) -> Result<(), u8> {
     writeln!(out, "{s}").map_err(|_| Local::Local.code())
 }
 
-fn print_read(verb: &Project, json: bool, body: &[u8], out: &mut dyn Write) -> Result<(), u8> {
+fn print_read(
+    verb: &Project,
+    json: bool,
+    body: &[u8],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
     let bad = || Local::Internal.code();
     let v: Value = serde_json::from_slice(body).map_err(|_| bad())?;
     if let Project::History = verb {
@@ -425,23 +482,24 @@ fn print_read(verb: &Project, json: bool, body: &[u8], out: &mut dyn Write) -> R
     match verb {
         // The daemon's field order: re-encode the typed views, not the (key-sorted) `Value`.
         Project::Rulings { .. } if json => return line(out, &to_json(&p.rulings)),
+        Project::Context {
+            change: Some(ContextChange::Show { id }),
+            ..
+        } => {
+            let Some(c) = p.context.iter().find(|c| c.id == *id) else {
+                return Err(usage(err, &format!("{id} is no active context entry")));
+            };
+            if json {
+                return line(out, &to_json(c));
+            }
+            context_line(&mut s, c, &p.context, true);
+        }
         Project::Context { .. } if json => return line(out, &to_json(&p.context)),
         _ if json => return line(out, &String::from_utf8_lossy(body)),
         Project::Rulings { .. } => p.rulings.iter().for_each(|r| ruling(&mut s, r)),
-        Project::Context { .. } => {
+        Project::Context { full, .. } => {
             for c in &p.context {
-                let (kind, target) = match (c.path, c.link) {
-                    (Some(p), _) => ("path", p),
-                    (None, l) => ("link", l.unwrap_or_default()),
-                };
-                let _ = writeln!(
-                    s,
-                    "{}  {kind} {target}  {}  by {} at {}",
-                    c.id,
-                    c.why,
-                    actor(&c.by),
-                    utc(c.at)
-                );
+                context_line(&mut s, c, &p.context, *full);
             }
         }
         Project::Charter { .. } => {
@@ -538,5 +596,51 @@ fn ruling(s: &mut String, r: &RulingView<'_>) {
     s.push('\n');
     for l in r.quote.lines() {
         let _ = writeln!(s, "  {l}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pernix_model::Millis;
+    use pernix_model::wire::ActorView;
+
+    use super::*;
+
+    fn note(n: u8, replaces: Option<ProjectEventId>) -> ContextView<'static> {
+        ContextView {
+            id: ProjectEventId::from_raw([n; 5]),
+            kind: ContextKind::Note,
+            path: None,
+            link: None,
+            text: Some("Run bin/pnpm.mjs\nwith node 22."),
+            machine: (n == 2).then_some("mac-1"),
+            replaces,
+            why: "pnpm does not start",
+            by: ActorView::Human,
+            at: Millis(0),
+        }
+    }
+
+    /// it_3402bde059 D4: one line per entry, text only when full; two notes that change one
+    /// note name each other.
+    #[test]
+    fn note_lines_title_machine_conflict_text() {
+        let old = Some(ProjectEventId::from_raw([9; 5]));
+        let all = [note(1, None), note(2, old), note(3, old)];
+        let mut s = String::new();
+        context_line(&mut s, &all[0], &all, false);
+        assert!(s.contains("  note  pnpm does not start  by "), "{s}");
+        assert!(!s.contains("node 22") && !s.contains("conflict"), "{s}");
+        let mut s = String::new();
+        context_line(&mut s, &all[1], &all, true);
+        let want = format!(
+            "  note  pnpm does not start  [machine mac-1]  [conflict with {}: merge into one]  by ",
+            all[2].id
+        );
+        assert!(s.contains(&want), "{s}");
+        assert!(
+            s.ends_with("\n    Run bin/pnpm.mjs\n    with node 22.\n"),
+            "{s}"
+        );
     }
 }

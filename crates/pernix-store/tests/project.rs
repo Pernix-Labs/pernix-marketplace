@@ -306,3 +306,48 @@ fn context_line_shape_checked_on_read() {
     .unwrap();
     assert_eq!(r.project_events().unwrap().len(), 1);
 }
+
+#[test]
+fn note_lines_round_trip_and_shape() {
+    let s = Scratch::new();
+    let r = open(&s, &s.repo("r"), 0);
+    fs::create_dir_all(file(&r).parent().unwrap()).unwrap();
+    let head = r#"{"id":"pe_00000000a1","k":"n-1","at":"2026-11-28T18:00:00.000Z","by":"human","project":"p","op":"context""#;
+    let good = format!(
+        "{head}{}\n{}\n",
+        r#","text":"Run bin/pnpm.mjs.\nWith node 22.","why":"pnpm"}"#,
+        r#"{"id":"pe_00000000a2","k":"n-2","at":"2026-11-28T18:01:00.000Z","by":"human","project":"p","op":"context","text":"Run bin/pnpm.mjs.","why":"pnpm","machine":"mac-1","replaces":"pe_00000000a1"}"#
+    );
+    fs::write(file(&r), &good).unwrap();
+    let events = r.project_events().unwrap();
+    assert_eq!(
+        events[1].op,
+        ProjectOp::Context {
+            target: ContextTarget::Note {
+                text: "Run bin/pnpm.mjs.".into(),
+                machine: Some("mac-1".into()),
+                replaces: Some(ProjectEventId::from_raw([0, 0, 0, 0, 0xa1])),
+            },
+            why: "pnpm".into(),
+        }
+    );
+    let mut saved = open(&s, &s.repo("saved"), 0);
+    saved.append_project(&events, Millis(1)).unwrap();
+    assert_eq!(fs::read_to_string(file(&saved)).unwrap(), good);
+    for tail in [
+        r#","why":"w","text":"x","path":"docs/x.md"}"#,
+        r#","why":"w","text":"x","machine":"two\nlines"}"#,
+        r#","why":"w","text":""}"#,
+        r#","why":"w","path":"docs/x.md","machine":"m"}"#,
+        r#","why":"w","text":"x","replaces":"it_0000000001"}"#,
+        // A note title is one line of at most 120 B, as the rules check it on write.
+        r#","text":"x","why":"two\tparts"}"#,
+        &format!(r#","text":"x","why":"{}"}}"#, "t".repeat(121)),
+    ] {
+        fs::write(file(&r), format!("{head}{tail}\n")).unwrap();
+        match r.project_events() {
+            Err(StoreError::Corrupt { path, .. }) => assert!(path.ends_with(REL), "{path:?}"),
+            other => panic!("{tail}: {other:?}"),
+        }
+    }
+}

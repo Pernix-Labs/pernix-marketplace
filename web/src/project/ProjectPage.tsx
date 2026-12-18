@@ -71,7 +71,7 @@ type Mods = {
 import { LegacyProject } from "./LegacyProject";
 import { ProjectsList } from "./ProjectsList";
 
-const targetOf = (c: ContextView) => c.path ?? c.link ?? "";
+const targetOf = (c: ContextView) => (c.kind === "note" ? c.why : (c.path ?? c.link ?? ""));
 
 function Note({ text, children }: { text: string; children?: ComponentChildren }) {
   return (

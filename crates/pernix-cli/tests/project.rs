@@ -689,3 +689,173 @@ fn project_bad_key_exits_2_sends_nothing() {
     let h = expect(&d, &fakes, &[], &p(&["--json", "project", "history"]), 0);
     assert_eq!(h, "[]\n");
 }
+
+/// it_3402bde059 BRK-1: this release reads notes only; `context note` is refused with the
+/// release named and nothing is written.
+#[test]
+fn note_add_refused_this_release() {
+    let (d, fakes, _) = world("cli-proj-note-off");
+    let fm = fm_env(&d, None);
+    let fm = env_ref(&fm);
+    let o = pernix(
+        &d,
+        &fakes,
+        &p(&["project", "context", "note", "--title", "t", "--text", "x"]),
+        &fm,
+    );
+    let e = String::from_utf8(o.stderr).expect("utf-8");
+    eprintln!(
+        "$ pernix project context note --title t --text x\n{e}(exit {:?})",
+        o.status.code()
+    );
+    assert_eq!(o.status.code(), Some(15), "{e}");
+    let want = format!(
+        "pernix {} reads notes only: adding or changing a note opens in the next release",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(e.contains(&want), "{e}");
+    assert_eq!(
+        expect(&d, &fakes, &[], &p(&["--json", "project", "context"]), 0),
+        "[]\n"
+    );
+}
+
+/// it_3402bde059: the foreman adds, changes, reads and removes a note; the list shows titles
+/// only, `show` and `--full` the text. Prints each command for the PR evidence (`--nocapture`).
+#[test]
+#[ignore = "note writes are off this release; the follow-up sets NOTE_WRITES and drops this"]
+fn notes_add_change_show_remove() {
+    let (d, fakes, _) = world("cli-proj-notes");
+    let fm = fm_env(&d, None);
+    let fm = env_ref(&fm);
+    let run = |args: &[&str], want: i32| {
+        let o = pernix(&d, &fakes, &p(args), &fm);
+        let (out, err) = (
+            String::from_utf8(o.stdout).expect("utf-8"),
+            String::from_utf8(o.stderr).expect("utf-8"),
+        );
+        eprintln!(
+            "$ pernix {}\n{out}{err}(exit {:?})",
+            args.join(" "),
+            o.status.code()
+        );
+        assert_eq!(o.status.code(), Some(want), "{args:?}: {err}");
+        out
+    };
+    let added = |out: &str| -> String {
+        let v: Value = serde_json::from_str(out).expect("json");
+        v["id"].as_str().expect("id").to_owned()
+    };
+    let first = added(&run(
+        &[
+            "--json",
+            "project",
+            "context",
+            "note",
+            "--title",
+            "pnpm does not start",
+            "--text",
+            "Run bin/pnpm.mjs\nwith node 22.",
+        ],
+        0,
+    ));
+    run(
+        &[
+            "project",
+            "context",
+            "add",
+            "--path",
+            "docs/a.md",
+            "--why",
+            "design",
+        ],
+        0,
+    );
+    let list = run(&["project", "context"], 0);
+    assert!(
+        list.contains(&format!("{first}  note  pnpm does not start  by ")),
+        "{list}"
+    );
+    assert!(!list.contains("node 22"), "{list}");
+    let second = added(&run(
+        &[
+            "--json",
+            "project",
+            "context",
+            "note",
+            "--title",
+            "pnpm does not start",
+            "--text",
+            "Run bin/pnpm.mjs with node 22.",
+            "--machine",
+            "mac-1",
+            "--replaces",
+            &first,
+        ],
+        0,
+    ));
+    let list = run(&["project", "context", "--full"], 0);
+    assert!(!list.contains(&first), "{list}");
+    assert!(
+        list.contains("note  pnpm does not start  [machine mac-1]"),
+        "{list}"
+    );
+    assert!(
+        list.contains("    Run bin/pnpm.mjs with node 22.\n"),
+        "{list}"
+    );
+    let one = run(&["project", "context", "show", &second], 0);
+    assert!(
+        one.starts_with(&format!("{second}  note  ")) && one.ends_with("node 22.\n"),
+        "{one}"
+    );
+    // The replaced note is gone; a second change of it is refused.
+    run(&["project", "context", "show", &first], 2);
+    run(
+        &[
+            "project",
+            "context",
+            "note",
+            "--title",
+            "t",
+            "--text",
+            "x",
+            "--replaces",
+            &first,
+        ],
+        16,
+    );
+    run(
+        &["project", "context", "note", "--title", "t", "--text", " "],
+        15,
+    );
+    run(&["project", "context", "rm", &second], 0);
+    assert!(!run(&["project", "context"], 0).contains("note"));
+    // The 31st note is refused with the cap named.
+    for n in 0..30 {
+        let t = format!("note {n}");
+        let o = pernix(
+            &d,
+            &fakes,
+            &p(&["project", "context", "note", "--title", &t, "--text", "x"]),
+            &fm,
+        );
+        assert_eq!(o.status.code(), Some(0), "{n}");
+    }
+    let o = pernix(
+        &d,
+        &fakes,
+        &p(&["project", "context", "note", "--title", "t", "--text", "x"]),
+        &fm,
+    );
+    let e = String::from_utf8(o.stderr).expect("utf-8");
+    eprintln!(
+        "$ pernix project context note --title t --text x  (31st)\n{e}(exit {:?})",
+        o.status.code()
+    );
+    assert_eq!(o.status.code(), Some(15), "{e}");
+    assert!(
+        e.contains("bad-request: the project holds 30 notes: merge or remove one first"),
+        "{e}"
+    );
+}

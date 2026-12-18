@@ -1,15 +1,16 @@
 //! Project store fold and write checks (project-store D3, D4, D7). Pure.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 
 use pernix_model::text::{
-    check_body, check_context_link, check_context_path, check_context_why, check_quote,
+    check_body, check_context_link, check_context_path, check_context_why, check_note_machine,
+    check_note_text, check_note_title, check_quote,
 };
 use pernix_model::wire::ProjectCommand;
 use pernix_model::{
-    Action, Actor, Channel, ContextTarget, IdemKey, ItemId, Millis, ProjectEvent, ProjectEventId,
-    ProjectKey, ProjectOp, Role, RuleError, RulingSource,
+    Action, Actor, Channel, ContextTarget, IdemKey, ItemId, Millis, NOTES_MAX, ProjectEvent,
+    ProjectEventId, ProjectKey, ProjectOp, Role, RuleError, RulingSource,
 };
 
 use crate::roles::{creation_roles, primary};
@@ -70,6 +71,16 @@ fn charter_v(e: &ProjectEvent) -> Option<u32> {
     }
 }
 
+fn is_note(e: &ProjectEvent) -> bool {
+    matches!(
+        e.op,
+        ProjectOp::Context {
+            target: ContextTarget::Note { .. },
+            ..
+        }
+    )
+}
+
 /// Folds the events of `key`, deduplicated by id (D3, D4).
 pub fn fold<'a>(events: impl Iterator<Item = &'a ProjectEvent>, key: &ProjectKey) -> Fold<'a> {
     let mut by_id: HashMap<ProjectEventId, &'a ProjectEvent> = HashMap::new();
@@ -82,6 +93,8 @@ pub fn fold<'a>(events: impl Iterator<Item = &'a ProjectEvent>, key: &ProjectKey
     let mut f = Fold::default();
     let mut retired: HashMap<ProjectEventId, &'a ProjectEvent> = HashMap::new();
     let mut removed: HashMap<ProjectEventId, &'a ProjectEvent> = HashMap::new();
+    // A note's `replaces` removes only a note: a synced line cannot hide a path or link.
+    let notes: HashSet<ProjectEventId> = all.iter().filter(|e| is_note(e)).map(|e| e.id).collect();
     for &e in &all {
         match f.keys.entry(e.k) {
             Entry::Occupied(mut o) if e.id < *o.get() => {
@@ -100,10 +113,19 @@ pub fn fold<'a>(events: impl Iterator<Item = &'a ProjectEvent>, key: &ProjectKey
             ProjectOp::Remove { context } => {
                 removed.entry(context).or_insert(e);
             }
-            ProjectOp::Context { .. } => f.context.push(ContextState {
-                ev: e,
-                removed: None,
-            }),
+            ProjectOp::Context { ref target, .. } => {
+                if let ContextTarget::Note {
+                    replaces: Some(r), ..
+                } = *target
+                    && notes.contains(&r)
+                {
+                    removed.entry(r).or_insert(e);
+                }
+                f.context.push(ContextState {
+                    ev: e,
+                    removed: None,
+                });
+            }
             ProjectOp::Ruling { .. } | ProjectOp::Charter { .. } => {}
         }
     }
@@ -175,6 +197,8 @@ pub enum Refusal {
     },
     /// Unknown, retired or removed `ruling` / `context` (DV5).
     NoEntry(&'static str),
+    /// `NOTES_MAX` active notes: a new note must replace one (it_3402bde059 D3).
+    NotesFull,
 }
 
 /// Role check of `cmd` by `actor` alone (D7): the engine runs it before any write, repair
@@ -187,6 +211,7 @@ pub fn authorize(cmd: &ProjectCommand, actor: &Actor) -> Result<(), Refusal> {
         C::RetireRuling { .. } => (true, Action::RetireRuling),
         C::AddRuling { .. } => (false, Action::AddRuling),
         C::AddContext { .. } | C::RemoveContext { .. } => (false, Action::EditContext),
+        C::AddNote { .. } => (false, Action::EditContext),
     };
     if human_only && !roles.contains(Role::H) {
         return Err(Refusal::Rule(RuleError::HumanOnly { action }));
@@ -300,6 +325,41 @@ pub fn check(
                 return Err(Refusal::NoEntry("context"));
             }
             Ok(ProjectOp::Remove { context: *id })
+        }
+        C::AddNote {
+            title,
+            text,
+            machine,
+            replaces,
+        } => {
+            check_note_title(title).map_err(|_| Refusal::BadRequest("title"))?;
+            check_note_text(text).map_err(|_| Refusal::BadRequest("text"))?;
+            if machine
+                .as_deref()
+                .is_some_and(|m| check_note_machine(m).is_err())
+            {
+                return Err(Refusal::BadRequest("machine"));
+            }
+            let notes: Vec<ProjectEventId> = fold
+                .active_context()
+                .filter(|e| is_note(e))
+                .map(|e| e.id)
+                .collect();
+            if replaces.is_some_and(|r| !notes.contains(&r)) {
+                return Err(Refusal::NoEntry("note"));
+            }
+            // A change keeps the count; a new note past the cap is refused.
+            if replaces.is_none() && notes.len() >= NOTES_MAX {
+                return Err(Refusal::NotesFull);
+            }
+            Ok(ProjectOp::Context {
+                target: ContextTarget::Note {
+                    text: text.clone(),
+                    machine: machine.clone(),
+                    replaces: *replaces,
+                },
+                why: title.clone(),
+            })
         }
     }
 }

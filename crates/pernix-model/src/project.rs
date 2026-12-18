@@ -52,7 +52,18 @@ pub enum ProjectOp {
 pub enum ContextTarget {
     Path(Box<str>),
     Link(Box<str>),
+    /// Practical note; the entry's `why` is its title.
+    Note {
+        text: Box<str>,
+        /// Label of the one machine the note holds for.
+        machine: Option<Box<str>>,
+        /// Note this one changes; the fold removes it.
+        replaces: Option<ProjectEventId>,
+    },
 }
+
+/// Most active notes per project, so the notes stay short.
+pub const NOTES_MAX: usize = 30;
 
 /// Where the human gave a ruling. Wire text is inline in TS (D8), so no `TS` derive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
