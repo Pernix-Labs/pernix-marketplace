@@ -709,13 +709,20 @@ fn net_command(repo: &Repo, op: &str) -> Box<str> {
 }
 
 impl Core {
-    /// Opens every root, scans the index and runs the warm pass (DE3). Open and scan errors land in slots.
+    /// [`Core::new`], then [`Core::open_roots`].
     pub fn open(cfg: Config, roots: &[Root], boot: u64) -> Core {
+        let mut core = Core::new(cfg, boot);
+        core.open_roots(roots);
+        core
+    }
+
+    /// A core without repos: reads only the data dir, so it never waits for a git.
+    pub fn new(cfg: Config, boot: u64) -> Core {
         let logins = Logins::load(&cfg.data).unwrap_or_default();
         let reads = Reads::load(&cfg.data, cfg.clock.now());
         let matrix = catalog::load(&cfg.data, cfg.clock.now());
         let settings = settings::load(&cfg.data, cfg.clock.now());
-        let mut core = Core {
+        Core {
             repos: Vec::new(),
             index: Index::default(),
             src: Vec::new(),
@@ -752,14 +759,18 @@ impl Core {
             fold_panic: false,
             #[cfg(feature = "seams")]
             migrate_same_id: false,
-        };
-        core.set_roots(roots);
-        let path = core.cfg.data.0.join("watch.jsonl");
-        let (index, open) = (&core.index, core.all_open());
-        core.watch = Watch::load(&path, core.cfg.clock.now(), |id| {
+        }
+    }
+
+    /// Opens every root, scans the index and runs the warm pass (DE3), once after [`Core::new`].
+    /// Open and scan errors land in slots.
+    pub fn open_roots(&mut self, roots: &[Root]) {
+        self.set_roots(roots);
+        let path = self.cfg.data.0.join("watch.jsonl");
+        let (index, open) = (&self.index, self.all_open());
+        self.watch = Watch::load(&path, self.cfg.clock.now(), |id| {
             !open || index.index(id).is_some()
         });
-        core
     }
 
     /// Replaces the repo set after an Orca repos-section change: open/close slots, rescan, warm new items.

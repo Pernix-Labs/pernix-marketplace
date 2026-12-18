@@ -21,6 +21,7 @@ Each data clone has a machine name that marks which clone wrote an item, so the 
 - **Writes:** `Repo::check` runs the refusals first and writes nothing. What only a fetch or the data folder shows, such as a foreign branch on origin, is found after that.
 - **Login:** a try binds as the failed open would have: the stored login, else the one of `repo login`, else the owner match with the push held.
 - **Still under the core lock:** the first open at start or after Orca adds a repo, `repo login`, and the end of a normal first fetch. Each git command there can take up to 30 s.
+- **At start:** the listeners answer before the first open. `/healthz` and `POST /api/daemon/stop` never wait for it, because `pernix daemon install` gives the new daemon 15 s to answer. Every other API request waits until all repos had their first open (`App.loaded`).
 
 ## Index behind the branch
 

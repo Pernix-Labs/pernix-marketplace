@@ -81,6 +81,8 @@ pub struct App {
     pub inflight: AtomicUsize,
     /// Set before the shutdown drain: new requests get 503 so no write lands after the final commit (R12.7).
     pub stopping: AtomicBool,
+    /// True once the repos are open; until then `Gate` holds back every request that needs them.
+    pub loaded: tokio::sync::watch::Receiver<bool>,
     /// Open SSE streams (R14.2).
     pub watchers: AtomicUsize,
     /// Wakes the scheduler after a write moved a due time.
@@ -359,6 +361,14 @@ impl FromRequestParts<Conn> for Gate {
 
     async fn from_request_parts(parts: &mut Parts, state: &Conn) -> Result<Gate, ApiError> {
         gate_check(parts, state)?;
+        // `/healthz` and stop answer while a repo open still runs (it_da5f77d088).
+        let path = parts.uri.path();
+        if web::is_api(path) && !matches!(path, "/healthz" | "/api/daemon/stop") {
+            let mut loaded = state.app.loaded.clone();
+            if loaded.wait_for(|l| *l).await.is_err() {
+                return Err(ApiError::Unavailable("stopping"));
+            }
+        }
         // Count first, then read the flag: the drain either sees this request or it sees the flag.
         state.app.inflight.fetch_add(1, Ordering::SeqCst);
         let g = Gate {

@@ -597,6 +597,7 @@ impl Daemon {
     pub fn start(&mut self) -> &Running {
         assert!(self.running.is_none(), "daemon already running");
         let running = pernix_api::start(self.opts()).expect("start daemon");
+        running.wait_loaded();
         self.running.insert(running)
     }
 
