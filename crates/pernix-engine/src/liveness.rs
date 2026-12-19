@@ -132,7 +132,8 @@ pub fn dispatch_health(w: &Worker) -> Option<DispatchHealth> {
     }
 }
 
-/// Worker terminal, else remembered pane key, pty id, else the record handle (R6.1).
+/// Worker terminal, else remembered pane key, pty id, else the record handle's row or its live
+/// agent's current one (R6.1).
 fn resolve<'p>(
     p: &'p Published,
     w: Option<&Worker>,

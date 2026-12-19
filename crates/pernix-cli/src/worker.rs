@@ -3,8 +3,9 @@
 //!
 //! `terminal list` is ground truth; the release receipt is advisory, but release runs first
 //! because it archives worker output. Never closed: the caller's own terminal
-//! (`ORCA_TERMINAL_HANDLE`) or one an unsettled dispatch still holds. Only a worktree the dispatch
-//! created (`created*`) gets the occupancy check, the reminder and rm-worktree.
+//! (`ORCA_TERMINAL_HANDLE`, or the live row of `ORCA_PANE_KEY`) or one an unsettled dispatch still
+//! holds. Only a worktree the dispatch created (`created*`) gets the occupancy check, the reminder
+//! and rm-worktree.
 
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsStr;

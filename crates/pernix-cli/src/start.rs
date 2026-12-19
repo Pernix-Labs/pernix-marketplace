@@ -129,7 +129,7 @@ struct Daemon<'a> {
 }
 
 impl Daemon<'_> {
-    /// The caller's terminal handle, `worker-start --from`.
+    /// The caller's environment handle: `worker-start --from` when the plan has no `from`.
     fn caller(&self) -> &str {
         let h = self.env.orca_terminal_handle.as_deref();
         h.and_then(|h| h.to_str()).unwrap_or_default()

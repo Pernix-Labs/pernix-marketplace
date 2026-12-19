@@ -2320,7 +2320,7 @@ pub enum VerifyReason {
     OrcaUnavailable,
     /// Terminals section is CLI-routed (R4.4).
     Stale,
-    /// Peer is inside an Orca terminal and is an agent without a complete claim, or its pane is
+    /// Peer is inside an Orca terminal and sent no complete claim: it is an agent, or its pane is
     /// not in `terminal.list`; `handle` when known.
     InOrcaTerminalWithoutClaim {
         handle: Option<Handle>,
