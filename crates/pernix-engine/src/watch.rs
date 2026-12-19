@@ -533,9 +533,18 @@ fn mailbox_with(
     {
         return Mailbox::run(&r.id).ok_or(NoMail::NoRow);
     }
+    let hs = terms.ids().handles(h, terms);
+    // A run still bound to another handle of the agent: the current terminal, before the worker
+    // rows (design, doorbell step 4).
+    if snap.runs.rows.iter().any(|r| {
+        r.coordinator_handle
+            .as_deref()
+            .is_some_and(|c| hs.iter().any(|x| x.as_str() == c))
+    }) {
+        return Mailbox::term(cur).ok_or(NoMail::NoRow);
+    }
     // 3: a worker terminal is rung only while some dispatch on it is not settled (DA1). Rows of
     // any handle of the agent count.
-    let hs = terms.ids().handles(h, terms);
     let mut rows = snap
         .workers
         .rows
@@ -2206,18 +2215,19 @@ mod tests {
         )
         .unwrap();
         let ids = Arc::new(ids);
-        let view = |runs: Vec<Run>| {
-            let mut row2 = term(H2, "tab1:leaf1", None, "wt1");
-            row2.incarnation = Some("inc-1".into());
+        let view = |cur: &str, runs: Vec<Run>, workers: Vec<Worker>| {
+            let mut row = term(cur, "tab1:leaf1", None, "wt1");
+            row.incarnation = Some("inc-1".into());
             let mut s = Snapshot::empty();
-            s.terminals.rows = Arc::from(vec![row2]);
+            s.terminals.rows = Arc::from(vec![row]);
             s.runs.rows = Arc::from(runs);
+            s.workers.rows = Arc::from(workers);
             let mut t = TermIndex::build(&s.terminals.rows, &s.runs.rows, &s.workers.rows);
             t.set_ids(Arc::clone(&ids));
             (s, t)
         };
-        let ring = |runs: Vec<Run>| {
-            let (s, t) = view(runs);
+        let ring = |cur: &str, runs: Vec<Run>, workers: Vec<Worker>| {
+            let (s, t) = view(cur, runs, workers);
             mailbox(&key_of(H), &s, &t).map(|m| m.as_str().to_owned())
         };
         let on = |h: &str| Run {
@@ -2225,14 +2235,25 @@ mod tests {
             coordinator_handle: Some(h.into()),
         };
         // No run: the current terminal, not the joined handle H1.
-        assert_eq!(ring(vec![]), Ok(H2.into()));
+        assert_eq!(ring(H2, vec![], vec![]), Ok(H2.into()));
         // Run coordinated by the current handle: its run.
-        assert_eq!(ring(vec![on(H2)]), Ok("run:run_a1".into()));
+        assert_eq!(ring(H2, vec![on(H2)], vec![]), Ok("run:run_a1".into()));
         // Run coordinated by the old handle only: the current terminal.
-        assert_eq!(ring(vec![on(H)]), Ok(H2.into()));
+        assert_eq!(ring(H2, vec![on(H)], vec![]), Ok(H2.into()));
+        // Same, with a settled worker once run in the pane: still the current terminal, not
+        // InactiveWorker.
+        assert_eq!(
+            ring(H2, vec![on(H)], vec![worker(0, "completed")]),
+            Ok(H2.into())
+        );
+        // Handle not changed, same run and settled worker: the run.
+        assert_eq!(
+            ring(H, vec![on(H)], vec![worker(0, "completed")]),
+            Ok("run:run_a1".into())
+        );
         // Recorded process gone: no row for the agent, no ring.
         alive.store(false, Ordering::SeqCst);
-        assert_eq!(ring(vec![]), Err(NoMail::NoRow));
+        assert_eq!(ring(H2, vec![], vec![]), Err(NoMail::NoRow));
     }
 
     #[test]
