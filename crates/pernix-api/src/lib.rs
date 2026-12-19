@@ -1040,7 +1040,7 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_8() {
+    fn protocol_is_9() {
         assert_eq!(super::PROTOCOL, 9);
     }
 
