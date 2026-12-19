@@ -20,8 +20,8 @@ fn config() -> ProptestConfig {
     }
 }
 
-/// `VARIANTS` `CommandKind` variants (indices 0..=51) plus 2 extra `Move` slots.
-const KINDS: u8 = 54;
+/// `VARIANTS` `CommandKind` variants (indices 0..=54) plus 2 extra `Move` slots.
+const KINDS: u8 = 57;
 
 fn text(b: u8) -> Box<str> {
     ["", "x", "because", "a longer reason text"][usize::from(b % 4)].into()
@@ -179,9 +179,13 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
                 Effort::parse("xhigh"),
             ][usize::from(p % 4)],
         },
-        7 => C::EditType {
-            ty: [ItemType::Task, ItemType::Spec][usize::from(p % 2)],
-        },
+        7 => {
+            let ty = [ItemType::Task, ItemType::Spec][usize::from(p % 2)];
+            C::EditType {
+                size: (ty == ItemType::Spec).then_some(Size::Small),
+                ty,
+            }
+        }
         8 => C::AddDependency {
             target: item_id(p),
             until: until(q),
@@ -410,6 +414,26 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
             quote: opt_text(q),
             once: false,
         },
+        52 => C::EditPriority {
+            priority: [
+                Priority::Low,
+                Priority::Medium,
+                Priority::High,
+                Priority::Urgent,
+            ][usize::from(p % 4)],
+            quote: opt_text(q),
+        },
+        53 => C::EditSize {
+            size: [Size::Tiny, Size::Small, Size::Medium, Size::Large][usize::from(p % 4)],
+        },
+        54 => C::EditCategory {
+            category: [
+                Category::Feature,
+                Category::Bug,
+                Category::Nfr,
+                Category::Chore,
+            ][usize::from(p % 4)],
+        },
         // Weight moves up: most interesting state changes are moves.
         _ => C::Move(MoveArgs {
             to: status(p),
@@ -450,7 +474,7 @@ fn actor(ix: usize) -> Actor {
 }
 
 fn is_move(ix: u8) -> bool {
-    matches!(ix % KINDS, 0 | 54..)
+    matches!(ix % KINDS, 0 | 55..)
 }
 
 /// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
@@ -777,7 +801,7 @@ proptest! {
 }
 
 /// Number of `CommandKind` variants; `variant` maps each to its index.
-const VARIANTS: usize = 52;
+const VARIANTS: usize = 55;
 
 /// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
 /// compile here until it gets an index (and `kind` must then generate it).
@@ -836,6 +860,9 @@ fn variant(k: &CommandKind) -> usize {
         C::RecordSpikeReport { .. } => 49,
         C::AcceptSpike { .. } => 50,
         C::SetRoleAgent { .. } => 51,
+        C::EditPriority { .. } => 52,
+        C::EditSize { .. } => 53,
+        C::EditCategory { .. } => 54,
         // Not generated until spec-engine task 2 gives `Dag` its rules.
         C::Dag(_) => VARIANTS,
     }
@@ -853,10 +880,10 @@ fn every_kind_is_accepted() {
     // (accepted, tried) per variant index.
     let tally = RefCell::new([(0u32, 0u32); VARIANTS]);
     let strategy = (arb_item(), arb_steps(16));
-    // Three times the P3 cases: rare kinds (doc approval, review, QA run, waiver) stay covered
-    // as kinds grow.
+    // Four times the P3 cases: rare kinds (doc approval, review, QA run, waiver) stay covered
+    // as kinds grow; three was enough before the three priority, size and category kinds.
     let cfg = ProptestConfig {
-        cases: 3 * config().cases,
+        cases: 4 * config().cases,
         ..config()
     };
     proptest::test_runner::TestRunner::new(cfg)

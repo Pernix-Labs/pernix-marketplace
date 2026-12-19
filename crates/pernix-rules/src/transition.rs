@@ -4,9 +4,9 @@
 use pernix_model::{
     Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci,
     CommandKind, CreateItem, DocKind, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType,
-    MoveArgs, OnceAgent, Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase,
-    ReviewRound, Role, RoleSet, RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status,
-    Verdict,
+    MoveArgs, OnceAgent, Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, Priority,
+    QaPhase, ReviewRound, Role, RoleSet, RowId, RuleError, Size, Skips, Stage, StartArgs,
+    StartAssignee, Status, Verdict,
     text::{check_body, check_quote, check_reason, check_title, check_worktree_path},
 };
 
@@ -98,6 +98,32 @@ pub fn create<B: Board>(
             });
         }
     }
+    // R2.1, R3.1 to R3.6: priority, size and category come from H or the foreman.
+    let foreman = roles.contains(Role::FM) && !human;
+    if let Some(action) = [
+        cmd.priority.map(|_| Action::EditPriority),
+        cmd.size.map(|_| Action::EditSize),
+        cmd.category.map(|_| Action::EditCategory),
+    ]
+    .into_iter()
+    .flatten()
+    .next()
+    .filter(|_| !roles.intersects(RoleSet::of(Role::H).with(Role::FM)))
+    {
+        return Err(RuleError::ActorNotAllowed {
+            role: primary(roles),
+            action,
+        });
+    }
+    if cmd.size.is_some_and(|s| !cmd.ty.sizes().contains(&s)) {
+        return Err(RuleError::SizeNotAllowed { ty: cmd.ty });
+    }
+    if foreman && !task && cmd.size.is_none() {
+        return Err(RuleError::SizeNotAllowed { ty: cmd.ty });
+    }
+    if foreman && cmd.category.is_none() {
+        return Err(RuleError::CategoryRequired);
+    }
     report(
         row.id,
         row.pres.iter().map(|&p| {
@@ -186,6 +212,21 @@ pub fn create<B: Board>(
             Op::QaDeclared { from: None, to },
         );
     }
+    // Only a given priority has an event: the default never counts as human-set (R3.1).
+    if let Some(to) = cmd.priority {
+        history.append(
+            ctx.now,
+            created_by,
+            ctx.channel,
+            key,
+            fp,
+            Op::Priority {
+                from: None,
+                to,
+                quote: None,
+            },
+        );
+    }
     // Spec and Task store own only when set (R3.6); a Spike stays stored `[]` (R1.6).
     let auto_approve = if spec || task {
         cmd.auto_approve
@@ -219,9 +260,9 @@ pub fn create<B: Board>(
         agent: cmd.agent,
         model: cmd.model,
         effort: cmd.effort,
-        priority: None,
-        size: None,
-        category: None,
+        priority: Some(cmd.priority.unwrap_or(Priority::Medium)),
+        size: if task { Some(Size::Tiny) } else { cmd.size },
+        category: cmd.category,
         assignee: Assignee::None,
         deps: Vec::new(),
         // Spike stages are fixed; a Task's QA skip follows its declaration (R1.4, R4.4).

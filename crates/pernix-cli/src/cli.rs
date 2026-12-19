@@ -7,9 +7,10 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 use pernix_model::{AgentName, AgentRole, Coord, DagVerdict, LineRange, RoleAgent, parse_coord};
 use pernix_model::{
-    AttachmentId, Ci, ContentHash, DispatchId, DocKind, DocSet, Effort, EndReason, GitSha, Handle,
-    ItemId, ItemType, ModelName, NewDependency, NoteId, PostId, PrVerdict, ProjectEventId,
-    ProjectKey, RepoKey, Skips, Stage, Status, TaskId, ThreadId, Until, Verdict, Via, WorktreeFate,
+    AttachmentId, Category, Ci, ContentHash, DispatchId, DocKind, DocSet, Effort, EndReason,
+    GitSha, Handle, ItemId, ItemType, ModelName, NewDependency, NoteId, PostId, PrVerdict,
+    Priority, ProjectEventId, ProjectKey, RepoKey, Size, Skips, Stage, Status, TaskId, ThreadId,
+    Until, Verdict, Via, WorktreeFate,
 };
 use serde::de::value::{Error as DeError, MapAccessDeserializer, MapDeserializer, SeqDeserializer};
 use serde::de::{DeserializeOwned, IntoDeserializer};
@@ -754,6 +755,15 @@ pub struct Create {
     pub relates_to: Vec<ItemId>,
     #[arg(long)]
     pub quote: Option<String>,
+    /// `low`, `medium`, `high` or `urgent`; absent = medium. Only H and the foreman.
+    #[arg(long, value_parser = de::<Priority>)]
+    pub priority: Option<Priority>,
+    /// `tiny`, `small`, `medium` or `large`. A Task is always tiny; the foreman gives one on a Spec or Spike.
+    #[arg(long, value_parser = de::<Size>)]
+    pub size: Option<Size>,
+    /// `feature`, `bug`, `nfr` or `chore`. The foreman gives one on any type.
+    #[arg(long, value_parser = de::<Category>)]
+    pub category: Option<Category>,
     /// File to attach after create (repeatable).
     #[arg(long)]
     pub attach: Vec<PathBuf>,
@@ -943,9 +953,21 @@ pub struct Edit {
     pub model: Option<OrNone<ModelName>>,
     #[arg(long, value_parser = or_none::<Effort>)]
     pub effort: Option<OrNone<Effort>>,
-    /// `spec`, `task` or `spike`.
+    /// `spec`, `task` or `spike`. With --size: changes both.
     #[arg(long = "type", value_parser = item_type)]
     pub ty: Option<ItemType>,
+    /// `tiny`, `small`, `medium` or `large`, for the item's type.
+    #[arg(long, value_parser = de::<Size>)]
+    pub size: Option<Size>,
+    /// `feature`, `bug`, `nfr` or `chore`.
+    #[arg(long, value_parser = de::<Category>)]
+    pub category: Option<Category>,
+    /// `low`, `medium`, `high` or `urgent`.
+    #[arg(long, value_parser = de::<Priority>)]
+    pub priority: Option<Priority>,
+    /// The human's words, verbatim; needed to change a priority the human set.
+    #[arg(long, requires = "priority")]
+    pub quote: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]

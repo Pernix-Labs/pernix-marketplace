@@ -166,6 +166,9 @@ fn try_run(
 
 fn create(core: &mut Core, k: &str, ty: ItemType, repo: &str) -> ItemId {
     let c = CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty,
         needs_qa: (ty == ItemType::Task).then_some(true),
         status: Status::Planned,

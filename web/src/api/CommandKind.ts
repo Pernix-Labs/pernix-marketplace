@@ -2,6 +2,7 @@
 import type { AgentRole } from "./AgentRole";
 import type { AssignmentStart } from "./AssignmentStart";
 import type { CaseResult } from "./CaseResult";
+import type { Category } from "./Category";
 import type { Check } from "./Check";
 import type { Ci } from "./Ci";
 import type { DagCommand } from "./DagCommand";
@@ -14,8 +15,10 @@ import type { MoveArgs } from "./MoveArgs";
 import type { NewAttachment } from "./NewAttachment";
 import type { NewPost } from "./NewPost";
 import type { PrVerdict } from "./PrVerdict";
+import type { Priority } from "./Priority";
 import type { RestartArgs } from "./RestartArgs";
 import type { RoleAgent } from "./RoleAgent";
+import type { Size } from "./Size";
 import type { Stage } from "./Stage";
 import type { StartArgs } from "./StartArgs";
 import type { Until } from "./Until";
@@ -27,7 +30,7 @@ import type { WorktreeFate } from "./WorktreeFate";
 /**
  * One variant per command in design "Command actors", plus moves.
  */
-export type CommandKind = { "kind": "move" } & MoveArgs | { "kind": "start" } & StartArgs | { "kind": "override", reason: string, } | { "kind": "edit-title", title: string, } | { "kind": "edit-description", description: string, } | { "kind": "edit-agent-model", agent: string | null, model: string | null, } | { "kind": "edit-effort", effort: Effort | null, } | { "kind": "edit-type", type: ItemType, } | { "kind": "add-dependency", target: string, until: Until, } | { "kind": "remove-dependency", target: string, } | { "kind": "set-skips", skips: Array<Stage>, reason: string, } | { "kind": "set-auto-approve", set: Array<DocKind> | null, } | { "kind": "set-auto-merge", on: boolean | null, } | { "kind": "grant-merge" } | { "kind": "revoke-merge" } | { "kind": "add-attachment" } & NewAttachment | { "kind": "upload-doc", doc: DocKind, file: NewAttachment, 
+export type CommandKind = { "kind": "move" } & MoveArgs | { "kind": "start" } & StartArgs | { "kind": "override", reason: string, } | { "kind": "edit-title", title: string, } | { "kind": "edit-description", description: string, } | { "kind": "edit-agent-model", agent: string | null, model: string | null, } | { "kind": "edit-effort", effort: Effort | null, } | { "kind": "edit-type", type: ItemType, size?: Size, } | { "kind": "add-dependency", target: string, until: Until, } | { "kind": "remove-dependency", target: string, } | { "kind": "set-skips", skips: Array<Stage>, reason: string, } | { "kind": "set-auto-approve", set: Array<DocKind> | null, } | { "kind": "set-auto-merge", on: boolean | null, } | { "kind": "grant-merge" } | { "kind": "revoke-merge" } | { "kind": "add-attachment" } & NewAttachment | { "kind": "upload-doc", doc: DocKind, file: NewAttachment, 
 /**
  * Test-cases ids parsed from `file` by the engine; a client value is overwritten.
  */
@@ -48,4 +51,8 @@ head?: string, } | { "kind": "record-run", report: NewAttachment, head: string, 
 /**
  * Index into `QaState.runs`.
  */
-run: number, case: string, waiver: Waiver, } | { "kind": "record-ci", head: string, ci: Ci, checks?: Array<Check>, runUrl?: string, } | { "kind": "record-conflict", conflict: boolean, } | { "kind": "record-merged", sha: string, } | { "kind": "record-verdict", verdict: PrVerdict, } | { "kind": "record-cleanup", fates: Array<WorktreeFate>, } | { "kind": "end-assignment", reason: EndReason, cause: string | null, } | { "kind": "pause", sha: string | null, note: string | null, } | { "kind": "resume" } | { "kind": "record-ruling", quote: string, } | { "kind": "request-start" } | { "kind": "cancel-start-request", reason: string | null, } | { "kind": "restart" } & RestartArgs | { "kind": "dag" } & DagCommand | { "kind": "record-dispatch" } & AssignmentStart | { "kind": "record-pr", number: number, } | { "kind": "request-merge" } | { "kind": "record-merge-refused", head: string, message: string, } | { "kind": "declare-qa", needs: boolean, } | { "kind": "record-spike-report", report: NewAttachment, } | { "kind": "accept-spike", noFollowUp: string | null, } | { "kind": "set-role-agent", role: AgentRole, entry: RoleAgent | null, quote: string | null, once?: boolean, };
+run: number, case: string, waiver: Waiver, } | { "kind": "record-ci", head: string, ci: Ci, checks?: Array<Check>, runUrl?: string, } | { "kind": "record-conflict", conflict: boolean, } | { "kind": "record-merged", sha: string, } | { "kind": "record-verdict", verdict: PrVerdict, } | { "kind": "record-cleanup", fates: Array<WorktreeFate>, } | { "kind": "end-assignment", reason: EndReason, cause: string | null, } | { "kind": "pause", sha: string | null, note: string | null, } | { "kind": "resume" } | { "kind": "record-ruling", quote: string, } | { "kind": "request-start" } | { "kind": "cancel-start-request", reason: string | null, } | { "kind": "restart" } & RestartArgs | { "kind": "dag" } & DagCommand | { "kind": "record-dispatch" } & AssignmentStart | { "kind": "record-pr", number: number, } | { "kind": "request-merge" } | { "kind": "record-merge-refused", head: string, message: string, } | { "kind": "declare-qa", needs: boolean, } | { "kind": "record-spike-report", report: NewAttachment, } | { "kind": "accept-spike", noFollowUp: string | null, } | { "kind": "set-role-agent", role: AgentRole, entry: RoleAgent | null, quote: string | null, once?: boolean, } | { "kind": "edit-priority", priority: Priority, 
+/**
+ * The human's words; needed to change a human-set priority (R2.3).
+ */
+quote: string | null, } | { "kind": "edit-size", size: Size, } | { "kind": "edit-category", category: Category, };

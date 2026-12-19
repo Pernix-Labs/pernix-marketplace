@@ -638,11 +638,11 @@ fn generated_types_additive() {
         ),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required";"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | { "size-not-allowed": { ty: ItemType, } } | "category-required";"#,
         ),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent";"#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category";"#,
         ),
         (
             "Pre.ts",
@@ -659,7 +659,7 @@ fn generated_types_additive() {
         ("EventKind.ts", r#" | "dag";"#),
         (
             "CmdTag.ts",
-            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-role-agent";"#,
+            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category";"#,
         ),
     ] {
         let lines = new.get(name).unwrap_or_else(|| panic!("{name} missing"));
@@ -683,7 +683,7 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required""#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | { "size-not-allowed": { ty: ItemType, } } | "category-required""#,
             &[
                 r#"import type { DagRefusal } from "./DagRefusal";"#,
                 r#"import type { ListenRefusal } from "./ListenRefusal";"#,
@@ -696,7 +696,7 @@ fn refusal_unions_unchanged() {
         ("ErrorKind.ts", "", &[]),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent""#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category""#,
             &[],
         ),
     ] {
@@ -756,7 +756,11 @@ fn dag_command_override_only() {
     // Doc comments split the union over lines; `dag` precedes the E5, E8, P3 and p119 P1 appends.
     assert!(
         kind.trim_end().ends_with(
-            r#" | { "kind": "dag" } & DagCommand | { "kind": "record-dispatch" } & AssignmentStart | { "kind": "record-pr", number: number, } | { "kind": "request-merge" } | { "kind": "record-merge-refused", head: string, message: string, } | { "kind": "declare-qa", needs: boolean, } | { "kind": "record-spike-report", report: NewAttachment, } | { "kind": "accept-spike", noFollowUp: string | null, } | { "kind": "set-role-agent", role: AgentRole, entry: RoleAgent | null, quote: string | null, once?: boolean, };"#
+            r#" | { "kind": "dag" } & DagCommand | { "kind": "record-dispatch" } & AssignmentStart | { "kind": "record-pr", number: number, } | { "kind": "request-merge" } | { "kind": "record-merge-refused", head: string, message: string, } | { "kind": "declare-qa", needs: boolean, } | { "kind": "record-spike-report", report: NewAttachment, } | { "kind": "accept-spike", noFollowUp: string | null, } | { "kind": "set-role-agent", role: AgentRole, entry: RoleAgent | null, quote: string | null, once?: boolean, } | { "kind": "edit-priority", priority: Priority, 
+/**
+ * The human's words; needed to change a human-set priority (R2.3).
+ */
+quote: string | null, } | { "kind": "edit-size", size: Size, } | { "kind": "edit-category", category: Category, };"#
         ),
         "{kind}"
     );

@@ -142,6 +142,9 @@ impl Env {
 
     fn item(&self, core: &mut Core) -> ItemId {
         let c = CreateItem {
+            priority: None,
+            size: None,
+            category: None,
             ty: ItemType::Task,
             needs_qa: Some(true),
             status: Status::Draft,

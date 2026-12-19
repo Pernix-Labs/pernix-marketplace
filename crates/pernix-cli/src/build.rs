@@ -942,6 +942,9 @@ fn create(p: &mut Plan, c: &cli::Create) -> Result<(), Usage> {
         skips: (!c.skip.is_empty()).then(|| c.skip.iter().fold(Skips::NONE, |s, &x| s.with(x))),
         skips_reason: opt("--skip-reason", check_reason, c.skip_reason.as_ref())?,
         needs_qa: c.qa,
+        priority: c.priority,
+        size: c.size,
+        category: c.category,
     };
     let holes = c
         .description_file
@@ -960,18 +963,22 @@ fn create(p: &mut Plan, c: &cli::Create) -> Result<(), Usage> {
     Ok(())
 }
 
-/// One command per given group, order Title, Description, AgentModel, Effort, Type (R5.6).
+/// One command per given group, order Title, Description, AgentModel, Effort, Type or Size,
+/// Category, Priority (R5.6).
 fn edit(p: &mut Plan, e: &cli::Edit) -> Result<(), Usage> {
-    if let (None, None, None, None, None, None) = (
+    if let (None, None, None, None, None, None, None, None, None) = (
         &e.title,
         &e.description_file,
         &e.agent,
         &e.model,
         &e.effort,
         &e.ty,
+        &e.size,
+        &e.category,
+        &e.priority,
     ) {
         return Err(usage(
-            "item edit needs --title, --description-file, --agent, --model, --effort or --type",
+            "item edit needs --title, --description-file, --agent, --model, --effort, --type, --size, --category or --priority",
         ));
     }
     if e.agent.is_some() != e.model.is_some() {
@@ -1009,9 +1016,28 @@ fn edit(p: &mut Plan, e: &cli::Edit) -> Result<(), Usage> {
         let kind = CommandKind::EditEffort { effort: eff.0 };
         p.steps.push(command(e.id, &kind, vec![]));
     }
-    if let Some(ty) = e.ty {
-        p.steps
-            .push(command(e.id, &CommandKind::EditType { ty }, vec![]));
+    match (e.ty, e.size) {
+        (Some(ty), size) => {
+            p.steps
+                .push(command(e.id, &CommandKind::EditType { ty, size }, vec![]));
+        }
+        (None, Some(size)) => {
+            p.steps
+                .push(command(e.id, &CommandKind::EditSize { size }, vec![]));
+        }
+        (None, None) => {}
+    }
+    if let Some(category) = e.category {
+        p.steps.push(command(
+            e.id,
+            &CommandKind::EditCategory { category },
+            vec![],
+        ));
+    }
+    if let Some(priority) = e.priority {
+        let quote = opt("--quote", check_quote, e.quote.as_ref())?;
+        let kind = CommandKind::EditPriority { priority, quote };
+        p.steps.push(command(e.id, &kind, vec![]));
     }
     Ok(())
 }
@@ -1408,6 +1434,9 @@ mod tests {
             }
             (["item", "edit"], Some("effort")) => vec![ID, "--effort", "high"],
             (["item", "edit"], Some("type")) => vec![ID, "--type", "task"],
+            (["item", "edit"], Some("priority")) => vec![ID, "--priority", "high"],
+            (["item", "edit"], Some("size")) => vec![ID, "--size", "tiny"],
+            (["item", "edit"], Some("category")) => vec![ID, "--category", "bug"],
             (["item", "dep", _], _) => vec![ID, "it_abcdefabcd"],
             (["item", "skips"], _) => vec![ID, "--skip", "qa,pr", "--reason", "r"],
             (["item", "qa"], _) => vec![ID, "yes"],
@@ -2051,6 +2080,15 @@ mod tests {
             ["edit-title", "edit-agent-model", "edit-effort", "edit-type"]
         );
         assert_eq!(mutations(&p)[1].1.holes, vec![fill("/model", Hole::Model)]);
+
+        // --type with --size: one command, the size inside it.
+        let p = ok(&["item", "edit", ID, "--type", "spec", "--size", "small"]);
+        let m = mutations(&p);
+        assert_eq!(m.len(), 1);
+        let v: serde_json::Value = serde_json::from_slice(&m[0].1.json).unwrap();
+        assert_eq!(v["kind"], "edit-type");
+        assert_eq!(v["type"], "spec");
+        assert_eq!(v["size"], "small");
 
         // file refs: by name reads the item; an id or --version does not.
         let p = ok(&["item", "notes", ID, "design.md", "--html"]);

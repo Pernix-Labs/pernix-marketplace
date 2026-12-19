@@ -15,7 +15,7 @@ use crate::pr::{Check, Ci, PrVerdict};
 use crate::qa::{CaseResult, Waiver};
 use crate::review::Verdict;
 use crate::role_agent::{AgentRole, RoleAgent};
-use crate::status::{ItemType, Skips, Status};
+use crate::status::{Category, ItemType, Priority, Size, Skips, Status};
 use crate::text::{
     AgentName, ContentHash, DispatchId, GitSha, IdemKey, ModelName, ProjectKey, RepoKey, TaskId,
 };
@@ -69,6 +69,15 @@ pub struct CreateItem {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub needs_qa: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub priority: Option<Priority>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub size: Option<Size>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub category: Option<Category>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -110,6 +119,9 @@ pub enum CommandKind {
     EditType {
         #[serde(rename = "type")]
         ty: ItemType,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        size: Option<Size>,
     },
     AddDependency {
         target: ItemId,
@@ -300,6 +312,17 @@ pub enum CommandKind {
         quote: Option<Box<str>>,
         #[serde(default, skip_serializing_if = "core::ops::Not::not")]
         once: bool,
+    },
+    EditPriority {
+        priority: Priority,
+        /// The human's words; needed to change a human-set priority (R2.3).
+        quote: Option<Box<str>>,
+    },
+    EditSize {
+        size: Size,
+    },
+    EditCategory {
+        category: Category,
     },
 }
 

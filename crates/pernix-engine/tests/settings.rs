@@ -175,6 +175,9 @@ fn agent() -> Actor {
 
 fn create(core: &mut Core, k: &str, ty: ItemType, own: Option<bool>) -> ItemId {
     let c = CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty,
         needs_qa: (ty == ItemType::Task).then_some(true),
         status: Status::Planned,
@@ -675,6 +678,9 @@ fn create_own(
     merge: Option<bool>,
 ) -> ItemId {
     let c = CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty,
         needs_qa: (ty == ItemType::Task).then_some(true),
         status: Status::Planned,

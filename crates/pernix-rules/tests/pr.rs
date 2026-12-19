@@ -390,6 +390,7 @@ fn cleanup_after_replan_reaches_done() {
     // T16 back to Planned, then a restart as a Spike in a new worktree.
     run(&mut it, 2, support::mv(Status::Planned), &fm(), &b).unwrap();
     let spike = CommandKind::EditType {
+        size: None,
         ty: ItemType::Spike,
     };
     run(&mut it, 3, spike, &fm(), &b).unwrap();

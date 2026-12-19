@@ -16,7 +16,7 @@ const C: &str = "c3"; // Spike assignee
 const D: &str = "d4"; // QA runner
 
 /// Every `CommandKind` tag (`CmdTag` minus `Create`).
-const TAGS: [&str; 53] = [
+const TAGS: [&str; 56] = [
     "move",
     "start",
     "request-start",
@@ -70,6 +70,9 @@ const TAGS: [&str; 53] = [
     "record-spike-report",
     "accept-spike",
     "set-role-agent",
+    "edit-priority",
+    "edit-size",
+    "edit-category",
 ];
 
 /// `System`-only kinds (P2 "Command actors"): no client acts as `System` (NG9, R4.11), so over
@@ -149,9 +152,23 @@ async fn every_command_kind_happy_path_and_rejection() {
     .await;
     w.ok(&h, &x, json!({"kind": "edit-effort", "effort": "high"}))
         .await;
-    w.ok(&h, &x, json!({"kind": "edit-type", "type": "spec"}))
-        .await;
+    w.ok(
+        &h,
+        &x,
+        json!({"kind": "edit-type", "type": "spec", "size": "small"}),
+    )
+    .await;
     w.ok(&h, &x, json!({"kind": "edit-type", "type": "task"}))
+        .await;
+    w.ok(
+        &h,
+        &x,
+        json!({"kind": "edit-priority", "priority": "high", "quote": null}),
+    )
+    .await;
+    w.ok(&h, &x, json!({"kind": "edit-size", "size": "tiny"}))
+        .await;
+    w.ok(&h, &x, json!({"kind": "edit-category", "category": "bug"}))
         .await;
     w.ok(&h, &x, json!({"kind": "declare-qa", "needs": true}))
         .await;
@@ -686,6 +703,9 @@ fn escalated_world(tag: &str) -> (Daemon, Client, String) {
     let id = core
         .create(
             CreateItem {
+                priority: None,
+                size: None,
+                category: None,
                 ty: ItemType::Spec,
                 status: Status::Draft,
                 title: "Spec item".into(),

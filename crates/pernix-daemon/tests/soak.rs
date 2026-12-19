@@ -273,6 +273,9 @@ mod run {
         let mut out = Vec::new();
         for i in 0..ITEMS {
             let c = CreateItem {
+                priority: None,
+                size: None,
+                category: None,
                 ty: ItemType::Task,
                 status: Status::Draft,
                 title: format!("Item {i}: soak fixture").into(),

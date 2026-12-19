@@ -166,6 +166,12 @@ pub enum RuleError {
     /// An agent acts on a role agent the human set, or that only the human sets, without the
     /// human's quote (it_59e90fcbf6).
     HumanWordRequired,
+    /// Size not allowed for the item type (R1.4, R3.3, R4.2).
+    SizeNotAllowed {
+        ty: ItemType,
+    },
+    /// The foreman creates without a category (R3.6).
+    CategoryRequired,
 }
 
 impl From<TextError> for RuleError {
@@ -272,7 +278,17 @@ impl fmt::Display for RuleError {
             Self::QuoteRequired => f.write_str("verbal approval needs the human's quote"),
             Self::QuoteNotAllowed => f.write_str("auto-approve takes no quote"),
             Self::HumanWordRequired => f.write_str(
-                "the human set this agent, or only the human sets it: act only on the human's word, passed verbatim with --quote",
+                "the human set this value, or only the human sets it: act only on the human's word, passed verbatim with --quote",
+            ),
+            Self::SizeNotAllowed { ty } => f.write_str(match ty {
+                ItemType::Task => "size of a task must be tiny: pass --size",
+                ItemType::Spec => "size of a spec must be small, medium or large: pass --size",
+                ItemType::Spike => {
+                    "size of a spike must be tiny, small, medium or large: pass --size"
+                }
+            }),
+            Self::CategoryRequired => f.write_str(
+                "the foreman names a category, feature, bug, nfr or chore: pass --category",
             ),
             Self::LineCountRequired => f.write_str("markdown attachment needs its line count"),
             Self::UnknownCase => f.write_str("no such QA run or case"),
@@ -382,6 +398,10 @@ pub enum Action {
     SetCardsPerColumn,
     /// Agent of a role (it_59e90fcbf6).
     SetRoleAgent,
+    /// Priority of an item (it_f18cf41106).
+    EditPriority,
+    EditSize,
+    EditCategory,
 }
 
 /// Field named by the lock table (R2.3).

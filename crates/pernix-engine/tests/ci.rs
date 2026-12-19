@@ -156,6 +156,9 @@ impl World {
 /// A Draft Task in slot 0 of `core`, created with key `k`; QA skipped by declaration (R4.4).
 fn create(core: &mut Core, k: &str) -> ItemId {
     let c = CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty: ItemType::Task,
         needs_qa: Some(false),
         status: Status::Draft,

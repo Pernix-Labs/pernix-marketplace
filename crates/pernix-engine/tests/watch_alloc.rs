@@ -122,6 +122,9 @@ fn core(s: &Scratch) -> (Core, ItemId) {
         core.bind_login("pernix", "alice", None).unwrap();
     }
     let item = CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty: ItemType::Task,
         needs_qa: Some(true),
         status: Status::Draft,

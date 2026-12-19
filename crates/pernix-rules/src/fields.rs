@@ -1,13 +1,13 @@
 //! Field edits under the lock table (R2, R6, R17.4).
 //!
-//! Commands: EditTitle, EditDescription, EditAgentModel, EditEffort, EditType, SetSkips, SetAutoApprove, SetAutoMerge, RecordRuling, DeclareQa, SetRoleAgent.
+//! Commands: EditTitle, EditDescription, EditAgentModel, EditEffort, EditType, SetSkips, SetAutoApprove, SetAutoMerge, RecordRuling, DeclareQa, SetRoleAgent, EditPriority, EditSize, EditCategory.
 //! Locks are checked before actors and win (DD1). Old values move into the event (D3).
 
 use pernix_model::role_agent::{ROLE_AGENT_WRITES, human_set, item_entry};
 use pernix_model::{
     Action, AgentModelChange, AgentName, AgentRole, CommandKind, DocGate, DocKind, DocSet, Effort,
     Field, Item, ItemType, ModelName, Op, PreFailure, Role, RoleAgentChange, RoleSet, RuleError,
-    Skips, Stage, Status,
+    Size, Skips, Stage, Status,
     text::{check_body, check_quote, check_reason, check_title},
 };
 
@@ -83,7 +83,7 @@ pub fn check<B: Board>(
             role_agent::check_rights(item, *role, quote.as_deref(), by)?;
             role_agent::check_item_entry(item, *role, entry.as_ref(), ctx.board.matrix())?;
         }
-        C::EditType { ty } => {
+        C::EditType { ty, size } => {
             planning_only(item, Field::Type)?;
             allow(by, H_FM, Action::EditType)?;
             // Only H may drop an own (human-set) Auto Approve value (review F3); Auto Merge is carried.
@@ -96,7 +96,27 @@ pub fn check<B: Board>(
                     action: Action::SetAutoApprove,
                 });
             }
+            if retype_size(item, *ty, *size).is_some_and(|s| !ty.sizes().contains(&s)) {
+                return Err(RuleError::SizeNotAllowed { ty: *ty });
+            }
         }
+        C::EditPriority { quote, .. } => {
+            allow(by, H_FM, Action::EditPriority)?;
+            if let Some(quote) = quote {
+                check_quote(quote)?;
+            }
+            // The human's word stands until the human or a quote changes it (R2.3).
+            if !human && quote.is_none() && item.priority_human_set() {
+                return Err(RuleError::HumanWordRequired);
+            }
+        }
+        C::EditSize { size } => {
+            allow(by, H_FM, Action::EditSize)?;
+            if !item.ty.sizes().contains(size) {
+                return Err(RuleError::SizeNotAllowed { ty: item.ty });
+            }
+        }
+        C::EditCategory { .. } => allow(by, H_FM, Action::EditCategory)?,
         C::SetSkips { skips, reason } => {
             let changed = |s: &Stage| skips.contains(*s) != item.skips.contains(*s);
             let lock = Stage::ALL
@@ -227,7 +247,8 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             from: core::mem::replace(&mut item.effort, effort),
             to: effort,
         },
-        C::EditType { ty } => {
+        C::EditType { ty, size } => {
+            let size = retype_size(item, ty, size);
             let from = core::mem::replace(&mut item.ty, ty);
             let changed = from != ty;
             // Docs take their create defaults (R1.7, R3.1); old values go to history.
@@ -236,6 +257,10 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 .then(|| core::mem::replace(&mut item.docs, (!spike).then(Box::default)))
                 .flatten();
             st.push(item, Op::Type { from, to: ty, docs });
+            if let Some(to) = size.filter(|_| size != item.size) {
+                let from = item.size.replace(to);
+                st.push(item, Op::Size { from, to });
+            }
             // Spec and Task: unset (R3.6); Spike: own none (auto-approve-default D14).
             let set = spike.then_some(DocSet::NONE);
             if changed {
@@ -294,6 +319,19 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             to: on,
         },
         C::RecordRuling { quote } => Op::Ruling { quote },
+        C::EditPriority { priority, quote } => Op::Priority {
+            from: item.priority.replace(priority),
+            to: priority,
+            quote,
+        },
+        C::EditSize { size } => Op::Size {
+            from: item.size.replace(size),
+            to: size,
+        },
+        C::EditCategory { category } => Op::Category {
+            from: item.category.replace(category),
+            to: category,
+        },
         C::SetRoleAgent {
             role,
             entry,
@@ -318,6 +356,15 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         _ => return,
     };
     st.push(item, op);
+}
+
+/// Size of the item after a type change to `ty` with `given` (R4.1 to R4.3). A Task is Tiny
+/// unless given; others keep the given or resolved size. `check` refuses one `ty` does not allow.
+fn retype_size(item: &Item, ty: ItemType, given: Option<Size>) -> Option<Size> {
+    match ty {
+        ItemType::Task => Some(given.unwrap_or(Size::Tiny)),
+        _ => given.or_else(|| item.size_resolved()),
+    }
 }
 
 /// Sets `skips` with an `Op::Skips` event when they change.

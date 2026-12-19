@@ -176,8 +176,14 @@ fn every_form_happy_path_and_rejection() {
     let desc = w.file("desc.md", b"**d**");
     w.ok(h, &["item", "edit", &x, "--description-file", &desc]);
     w.ok(h, &["item", "edit", &x, "--effort", "high"]);
-    w.ok(h, &["item", "edit", &x, "--type", "spec"]);
+    w.ok(
+        h,
+        &["item", "edit", &x, "--type", "spec", "--size", "small"],
+    );
     w.ok(h, &["item", "edit", &x, "--type", "task"]);
+    w.ok(h, &["item", "edit", &x, "--priority", "high"]);
+    w.ok(h, &["item", "edit", &x, "--size", "tiny"]);
+    w.ok(h, &["item", "edit", &x, "--category", "bug"]);
     // A retype clears the QA declaration and the Task's docs (R1.7).
     w.ok(h, &["item", "qa", &x, "yes"]);
     w.cases(&x);
@@ -914,7 +920,7 @@ fn stalled_body_through_the_binary() {
                         buf.drain(..i + 4);
                         n += 1;
                         let reply = if n == 1 {
-                            let b = br#"{"app":"pernix","version":"0","protocol":8,"pid":1,"boot":"7","ui":"ok"}"#;
+                            let b = br#"{"app":"pernix","version":"0","protocol":9,"pid":1,"boot":"7","ui":"ok"}"#;
                             [format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n", b.len()).into_bytes(), b.to_vec()].concat()
                         } else {
                             [b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 4096\r\n\r\n".to_vec(), vec![b'x'; 2048]].concat()
@@ -1656,7 +1662,10 @@ fn edit_type_to_spec_stores_unset() {
     let (d, fakes) = world("cli-aa-retype", &[]);
     let mut w = walk(&d, &fakes);
     let x = w.create("task", "Retype");
-    let v = w.ok(None, &["item", "edit", &x, "--type", "spec"]);
+    let v = w.ok(
+        None,
+        &["item", "edit", &x, "--type", "spec", "--size", "small"],
+    );
     assert_eq!(
         v["itemView"]["autoApprove"],
         serde_json::json!(["requirements", "design", "test-cases", "tasks"])

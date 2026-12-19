@@ -480,6 +480,9 @@ fn native_holder_reports_changed() {
         .core
         .create(
             CreateItem {
+                priority: None,
+                size: None,
+                category: None,
                 ty: ItemType::Task,
                 needs_qa: Some(true),
                 status: Status::Draft,
@@ -1131,6 +1134,9 @@ fn one_off_stores_auto_merge_as_spec() {
     let mut w = world();
     let create = |w: &mut World, k: &str, ty: ItemType, auto_merge: Option<bool>| {
         let c = CreateItem {
+            priority: None,
+            size: None,
+            category: None,
             ty,
             needs_qa: (ty == ItemType::Task).then_some(true),
             status: Status::Draft,
@@ -1167,7 +1173,10 @@ fn one_off_stores_auto_merge_as_spec() {
     let edited = create(&mut w, "n4", ItemType::Spec, None);
     let cmd = Command {
         key: pernix_model::text::parse_idem_key("t1").unwrap(),
-        kind: CommandKind::EditType { ty: ItemType::Task },
+        kind: CommandKind::EditType {
+            size: None,
+            ty: ItemType::Task,
+        },
     };
     w.core
         .command(

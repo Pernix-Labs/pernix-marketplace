@@ -115,7 +115,10 @@ fn t1_t2_creation() {
         PreFailure::ModelMissing,
     );
     expect_create(
-        planned(|a| a.quote = None),
+        planned(|a| {
+            a.quote = None;
+            a.category = Some(Category::Bug);
+        }),
         &fm(),
         RowId::T2,
         Pre::HumanQuote,
@@ -1213,6 +1216,7 @@ fn t17_clears_the_go_and_t18_stays_closed() {
     for first in [Status::Draft, Status::Planned] {
         let mut args = create_args(ItemType::Task, first);
         args.quote = Some("go".into());
+        args.category = Some(Category::Bug);
         let mut i = create(args, key("c1"), &fm(), &ctx(&b)).unwrap();
         if first == Status::Draft {
             apply(&mut i, cmd("k1", mv(Status::Planned)), &fm(), &ctx(&b)).unwrap();

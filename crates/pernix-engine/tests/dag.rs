@@ -159,6 +159,9 @@ fn sha(n: u8) -> GitSha {
 
 fn new_item(ty: ItemType) -> CreateItem {
     CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty,
         needs_qa: (ty == ItemType::Task).then_some(true),
         status: Status::Draft,
