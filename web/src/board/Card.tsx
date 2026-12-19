@@ -51,10 +51,13 @@ export type CardProps = {
 export const sortedFlags = (e: Pick<BoardEntry, "flags">) =>
   [...e.flags].sort((a, b) => SEVERITY.indexOf(a.kind) - SEVERITY.indexOf(b.kind));
 
-/** Category word alone, then "Priority X" and "Size X"; a missing value has no text (R8.3, R8.4). */
-const valueTexts = (e: Pick<BoardEntry, "category" | "priority" | "size">): string[] =>
+/** Chips: category word alone, then "Priority X", "Size X"; missing value, no text (R8.3, R8.4). `named` adds "Category" for cardName. */
+const valueTexts = (
+  e: Pick<BoardEntry, "category" | "priority" | "size">,
+  named = false,
+): string[] =>
   [
-    e.category && categoryLabel(e.category),
+    e.category && (named ? `Category ${categoryLabel(e.category)}` : categoryLabel(e.category)),
     e.priority && `Priority ${priorityLabel(e.priority)}`,
     e.size && `Size ${sizeLabel(e.size)}`,
   ].filter((t): t is string => !!t);
@@ -71,7 +74,7 @@ export function cardName(e: BoardEntry, now: number): string {
     e.id,
     typeLabel(e.type),
     e.title,
-    ...valueTexts(e),
+    ...valueTexts(e, true),
     ...sortedFlags(e).map((f) => `${flagLabel(f.kind)} ${age(f.raisedAt, now)}`),
     assigneeName(e.assignee),
     pips(e),

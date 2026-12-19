@@ -111,6 +111,7 @@ describe("Card", () => {
       size: "small",
     });
     const name = cardName(e, NOW);
+    expect(name).toContain("Category Bug, Priority High, Size Small");
     const h = card(e);
     // Visible text: DOM text outside aria-hidden parts, in order, with the pips' role=img label.
     const visible = h
