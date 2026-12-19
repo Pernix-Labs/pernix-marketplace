@@ -51,6 +51,8 @@ pub use windows::Os;
 pub const MAX_HOPS: u32 = 64;
 /// The env var that marks an Orca terminal.
 pub const ORCA_ENV: &str = "ORCA_TERMINAL_HANDLE";
+/// The env var that holds the pane key of an Orca terminal.
+pub const PANE_ENV: &str = "ORCA_PANE_KEY";
 /// Orca agent launch markers (S2): presence of either key marks an agent.
 pub const LAUNCH_ENV: [&str; 2] = ["ORCA_AGENT_LAUNCH", "ORCA_AGENT_LAUNCH_TOKEN"];
 /// Agent executables (S3), plus `OrcaHint::agent_ids` (Orca catalog).
@@ -81,6 +83,8 @@ pub struct Image {
 pub struct ExecEnv {
     /// `ORCA_TERMINAL_HANDLE` value when set.
     pub handle: Option<Box<str>>,
+    /// `ORCA_PANE_KEY` value when set.
+    pub pane: Option<Box<str>>,
     /// Any `LAUNCH_ENV` key present (S2).
     pub launch: bool,
 }
@@ -96,6 +100,11 @@ pub trait ProcInfo {
     fn image(&self, pid: u32) -> io::Result<Image>;
     /// `argv[1]`; called only when the image basename is in `INTERPRETERS`.
     fn arg1(&self, pid: u32) -> io::Result<Option<Box<str>>>;
+    /// Start time of `pid`: equal on every read of one process, another value for a reused pid.
+    /// Unit per OS: macOS microseconds, Linux clock ticks since boot. Default: unsupported.
+    fn start(&self, _pid: u32) -> io::Result<u64> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }
 
 /// One pass over a process's env strings; `None` when there are none (hidden, ER1).
@@ -113,6 +122,12 @@ fn env_strings<'a>(strings: impl Iterator<Item = &'a [u8]>) -> Option<ExecEnv> {
             && e.handle.is_none()
         {
             e.handle = Some(String::from_utf8_lossy(v).into());
+        }
+        if k == PANE_ENV.as_bytes()
+            && let Some(v) = v
+            && e.pane.is_none()
+        {
+            e.pane = Some(String::from_utf8_lossy(v).into());
         }
         e.launch |= LAUNCH_ENV.iter().any(|l| k == l.as_bytes());
     }
@@ -168,15 +183,38 @@ pub fn classify(pid: u32, me: u32, procs: &dyn ProcInfo, hint: &OrcaHint<'_>) ->
     let rules = Rules {
         procs,
         hint,
-        os: if cfg!(windows) {
-            Plat::Windows
-        } else if cfg!(target_os = "macos") {
-            Plat::Mac
-        } else {
-            Plat::Linux
-        },
+        os: plat(),
     };
     rules.classify(pid, me).unwrap_or(PeerClass::Unknown)
+}
+
+/// The agent process of the caller at `pid` (design "The proof"): nearest agent image with a
+/// readable environment sets the handle, the outermost agent image with that handle is the
+/// result. `None` = no proof (see `Rules::agent`).
+pub fn agent_process(
+    pid: u32,
+    me: u32,
+    procs: &dyn ProcInfo,
+    hint: &OrcaHint<'_>,
+) -> Option<AgentProc> {
+    Rules {
+        procs,
+        hint,
+        os: plat(),
+    }
+    .agent(pid, me)
+}
+
+/// The agent process of a caller, with the facts that identify it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentProc {
+    pub pid: u32,
+    /// `ProcInfo::start` of `pid`.
+    pub start: u64,
+    /// `ORCA_TERMINAL_HANDLE` of the nearest agent image: the agent's Pernix identity.
+    pub handle: Handle,
+    /// `ORCA_PANE_KEY` of `pid`, when set.
+    pub pane: Option<Box<str>>,
 }
 
 /// `Err(())` = fail closed (`Unknown`).
@@ -188,12 +226,30 @@ enum End {
     Cap,
 }
 
+/// One step of the walk up from a process, see `Rules::up`.
+enum Up {
+    Visit(u32),
+    /// A foreign or `EPERM` ancestor on macOS: no evidence, the walk goes on through it.
+    Skip(u32),
+    End(End),
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Plat {
     Linux,
     Mac,
     /// No uid walk, no env, no session leader; basename and install-dir rules.
     Windows,
+}
+
+fn plat() -> Plat {
+    if cfg!(windows) {
+        Plat::Windows
+    } else if cfg!(target_os = "macos") {
+        Plat::Mac
+    } else {
+        Plat::Linux
+    }
 }
 
 /// Facts gathered over the span walked so far.
@@ -248,37 +304,18 @@ impl Rules<'_> {
         let mut p = pid;
         let mut end = End::Cap;
         for _ in 0..MAX_HOPS {
-            match self.procs.parent(p).map_err(drop)? {
-                Some(q) if q > 1 && q != p => p = q,
-                _ => {
-                    end = End::Root;
+            match self.up(p, me)? {
+                Up::End(e) => {
+                    end = e;
                     break;
                 }
-            }
-            if !self.windows() {
-                match self.procs.uid(p) {
-                    Ok(u) if u == me => {}
-                    // `p` (foreign or `EPERM` uid) is evidence of neither side; macOS reads every
-                    // ppid, so the walk goes on.
-                    Ok(_) if self.os == Plat::Mac => continue,
-                    Err(e)
-                        if e.kind() == io::ErrorKind::PermissionDenied && self.os == Plat::Mac =>
-                    {
-                        continue;
+                Up::Skip(q) => p = q,
+                Up::Visit(q) => {
+                    p = q;
+                    if self.visit(p, &mut span)? {
+                        return Ok(span.verdict(self.os));
                     }
-                    Ok(_) => {
-                        end = End::Boundary;
-                        break;
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                        end = End::Boundary;
-                        break;
-                    }
-                    Err(_) => return Err(()),
                 }
-            }
-            if self.visit(p, &mut span)? {
-                return Ok(span.verdict(self.os));
             }
         }
         match end {
@@ -301,6 +338,94 @@ impl Rules<'_> {
             }
             End::Root => self.session(pid, me, span),
         }
+    }
+
+    /// The parent of `p` and its uid rule, shared by `classify` and `agent`. Windows has no uid
+    /// rule. Linux ends the walk at a foreign or unreadable uid; macOS skips it (`Skip`).
+    fn up(&self, p: u32, me: u32) -> Result<Up, ()> {
+        let q = match self.procs.parent(p).map_err(drop)? {
+            Some(q) if q > 1 && q != p => q,
+            _ => return Ok(Up::End(End::Root)),
+        };
+        if self.windows() {
+            return Ok(Up::Visit(q));
+        }
+        let mac = self.os == Plat::Mac;
+        Ok(match self.procs.uid(q) {
+            Ok(u) if u == me => Up::Visit(q),
+            // `q` (foreign or `EPERM` uid) is evidence of neither side; macOS reads every
+            // ppid, so the walk goes on.
+            Ok(_) if mac => Up::Skip(q),
+            Err(e) if mac && e.kind() == io::ErrorKind::PermissionDenied => Up::Skip(q),
+            Ok(_) => Up::End(End::Boundary),
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Up::End(End::Boundary),
+            Err(_) => return Err(()),
+        })
+    }
+
+    /// `None` = no proof: peer uid not `me`, any read error, the cap, no agent image, a hidden
+    /// or handle-less nearest agent image, a failing `start`, or Windows.
+    fn agent(&self, pid: u32, me: u32) -> Option<AgentProc> {
+        self.walk_agent(pid, me).ok().flatten()
+    }
+
+    fn walk_agent(&self, pid: u32, me: u32) -> Result<Option<AgentProc>, ()> {
+        if self.windows() || self.procs.uid(pid).map_err(drop)? != me {
+            return Ok(None);
+        }
+        let handle_of = |env: &ExecEnv| env.handle.as_deref().and_then(|v| parse_handle(v).ok());
+        // Handle of the nearest agent image; `hit` is the outermost agent image with that handle.
+        let mut nearest: Option<Handle> = None;
+        let mut hit: Option<(u32, Option<Box<str>>)> = None;
+        let mut ended = false;
+        let mut p = pid;
+        for hop in 0..=MAX_HOPS {
+            if hop > 0 {
+                match self.up(p, me)? {
+                    Up::End(_) => {
+                        ended = true;
+                        break;
+                    }
+                    Up::Skip(q) => {
+                        p = q;
+                        continue;
+                    }
+                    Up::Visit(q) => p = q,
+                }
+            }
+            let img = self.procs.image(p).map_err(drop)?;
+            if !self.agent_image(p, &img)? {
+                continue;
+            }
+            let env = self.procs.exec_env(p).map_err(drop)?;
+            match nearest {
+                None => {
+                    let env = env.ok_or(())?;
+                    nearest = Some(handle_of(&env).ok_or(())?);
+                    hit = Some((p, env.pane));
+                }
+                Some(h) => {
+                    if let Some(env) = env
+                        && handle_of(&env) == Some(h)
+                    {
+                        hit = Some((p, env.pane));
+                    }
+                }
+            }
+        }
+        if !ended {
+            return Ok(None);
+        }
+        let (Some(handle), Some((pid, pane))) = (nearest, hit) else {
+            return Ok(None);
+        };
+        let start = self.procs.start(pid).map_err(drop)?;
+        Ok(Some(AgentProc {
+            pid,
+            start,
+            handle,
+            pane,
+        }))
     }
 
     /// Re-parented peer: Inside rules on a same-uid session leader.
@@ -478,6 +603,8 @@ mod tests {
         path: Option<&'static str>,
         /// `image` fails with `EPERM`.
         image_err: bool,
+        pane: Option<&'static str>,
+        start: io::Result<u64>,
     }
 
     fn p(uid: u32, ppid: u32, base: &'static str) -> P {
@@ -491,6 +618,8 @@ mod tests {
             base,
             path: None,
             image_err: false,
+            pane: None,
+            start: Ok(1),
         }
     }
 
@@ -538,8 +667,12 @@ mod tests {
             let handle = copy(&r.env)?;
             Ok((handle.is_some() || r.launch).then(|| ExecEnv {
                 handle: handle.map(Box::from),
+                pane: r.pane.map(Box::from),
                 launch: r.launch,
             }))
+        }
+        fn start(&self, pid: u32) -> io::Result<u64> {
+            copy(&self.get(pid)?.start)
         }
         fn session_leader(&self, pid: u32) -> io::Result<Option<u32>> {
             Ok(self.get(pid)?.sid)
@@ -1135,6 +1268,103 @@ mod tests {
         pane: PaneRef::Conflict,
         agent: false,
     };
+
+    const PANE: &str = "pane_ab";
+    const OTHER: &str = "term_cd";
+
+    /// Agent image `image` under `parent`: handle `h`, pane `PANE`, start `start`.
+    fn agent_at(parent: u32, image: &'static str, h: &'static str, start: u64) -> P {
+        let mut r = p(ME, parent, image);
+        r.env = Ok(Some(h));
+        r.pane = Some(PANE);
+        r.start = Ok(start);
+        r
+    }
+
+    fn found(pid: u32, start: u64, h: &str) -> Option<AgentProc> {
+        Some(AgentProc {
+            pid,
+            start,
+            handle: parse_handle(h).unwrap(),
+            pane: Some(PANE.into()),
+        })
+    }
+
+    #[test]
+    fn agent_process_table() {
+        let root = || p(ME, 1, "zsh");
+        let mut peer_other = p(ME, 101, "pernix");
+        peer_other.env = Ok(Some(OTHER));
+        let mut read_error = p(ME, 103, "opencode");
+        read_error.env = eperm();
+        let cases = vec![
+            (
+                "nested claude -> opencode: outer pid",
+                vec![
+                    (100, p(ME, 101, "pernix")),
+                    (101, agent_at(102, "opencode", ENV, 11)),
+                    (102, agent_at(103, "claude", ENV, 22)),
+                    (103, root()),
+                ],
+                found(102, 22, ENV),
+            ),
+            (
+                "overridden peer handle: agent's handle",
+                vec![
+                    (100, peer_other),
+                    (101, agent_at(102, "claude", ENV, 11)),
+                    (102, root()),
+                ],
+                found(101, 11, ENV),
+            ),
+            (
+                "agent with another handle above is skipped",
+                vec![
+                    (100, p(ME, 101, "pernix")),
+                    (101, agent_at(102, "claude", ENV, 11)),
+                    (102, agent_at(103, "opencode", OTHER, 22)),
+                    (103, root()),
+                ],
+                found(101, 11, ENV),
+            ),
+            (
+                "hidden env of nearest agent",
+                vec![
+                    (100, p(ME, 101, "pernix")),
+                    (101, p(ME, 102, "claude")),
+                    (102, agent_at(103, "claude", ENV, 22)),
+                    (103, root()),
+                ],
+                None,
+            ),
+            (
+                "read error above nearest agent",
+                vec![
+                    (100, p(ME, 101, "pernix")),
+                    (101, agent_at(102, "claude", ENV, 11)),
+                    (102, read_error),
+                    (103, root()),
+                ],
+                None,
+            ),
+            (
+                "no agent",
+                vec![(100, p(ME, 101, "pernix")), (101, root())],
+                None,
+            ),
+        ];
+        for (name, rows, want) in cases {
+            let t = Table::new(rows);
+            for (os, label) in [(Plat::Linux, "linux"), (Plat::Mac, "mac")] {
+                let rules = Rules {
+                    procs: &t,
+                    hint: &HINT,
+                    os,
+                };
+                assert_eq!(rules.agent(100, ME), want.clone(), "{name} ({label})");
+            }
+        }
+    }
 
     #[test]
     fn windows_inside_is_conflict_never_agent() {

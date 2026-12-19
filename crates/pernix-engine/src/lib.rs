@@ -9,6 +9,7 @@ pub mod core;
 pub mod dag;
 pub mod derived;
 pub mod events;
+pub mod identity;
 pub mod journal;
 pub mod kind;
 pub mod lease;

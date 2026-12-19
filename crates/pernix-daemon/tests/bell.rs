@@ -16,11 +16,17 @@ use bytes::Bytes;
 use http_body_util::{BodyExt as _, Empty};
 #[cfg(unix)]
 use hyper_util::rt::TokioIo;
+#[cfg(unix)]
+use pernix_api::peer::ExecEnv;
 use pernix_engine::watch::{KNOWN_LIVE, SETTLED};
 use pernix_orca::bell::{self, Mailbox, Ring};
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::sync::Arc;
 use support::Daemon;
 use support::world::*;
+#[cfg(unix)]
+use support::{Hop, chain};
 
 /// Past the 2 s settle.
 const SETTLE: u64 = 2_500;
@@ -148,6 +154,7 @@ async fn poke(d: &Daemon, session: &str, ms: u64) {
     t["leafId"] = json!(format!("leaf-{n}"));
     t["worktreeId"] = json!(format!("wt-{n}"));
     t["ptyId"] = json!(format!("wt-{n}@@0"));
+    t["incarnationId"] = json!(format!("inc-{n}"));
     rows.push(t);
     std::fs::write(&path, list.to_string()).expect("terms");
     let r = human(d, session)
@@ -155,6 +162,23 @@ async fn poke(d: &Daemon, session: &str, ms: u64) {
         .await;
     assert!(r.status < 300, "{}", text(&r));
     tokio::time::sleep(Duration::from_millis(1_500)).await;
+}
+
+/// Orca gives the row of pane `n` the handle `h` and keeps its incarnation; one unlisted claim
+/// after the clock moves forces the read, so the new row is current on return.
+#[cfg(unix)]
+async fn new_handle(d: &Daemon, n: &str, h: &str) {
+    let path = d.fixtures.join("terminal.list.json");
+    let mut list: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("terms")).expect("json");
+    for row in list["terminals"].as_array_mut().expect("rows") {
+        if row["tabId"] == json!(format!("tab-{n}")) {
+            row["handle"] = json!(handle(h));
+        }
+    }
+    std::fs::write(&path, list.to_string()).expect("terms");
+    d.clock.advance(3_000);
+    agent(d, "99").get("/api/board").await;
 }
 
 /// `GET /api/events?<query>drain=1` as terminal `n`: the event frames' data. With `ack`, acks
@@ -789,4 +813,69 @@ fn lane_survives_job_panic() {
         ["pernixd: doorbell lane panicked; retry in 1 s"],
         "{out}"
     );
+}
+
+/// A scripted agent chain: `pernix` and `claude` hold `n`'s handle under hidden shells, and the
+/// `claude` process starts at `start`.
+#[cfg(unix)]
+fn agent_chain(n: &str, start: u64) -> Vec<Hop> {
+    let env = || {
+        Some(ExecEnv {
+            handle: Some(handle(n).into()),
+            pane: None,
+            launch: false,
+        })
+    };
+    let shell = || Hop {
+        image: "zsh",
+        env: None,
+        path: None,
+        start: 1,
+    };
+    vec![
+        Hop {
+            image: "pernix",
+            env: env(),
+            path: None,
+            start: 1,
+        },
+        shell(),
+        Hop {
+            image: "claude",
+            env: env(),
+            path: None,
+            start,
+        },
+        shell(),
+    ]
+}
+
+/// R4.2, R4.6: a watcher whose handle changed is rung at its new handle with no command from it.
+/// Once its process is gone from the chain, the next agent in the pane is rung and it is not.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn changed_agent_is_rung_at_its_new_handle() {
+    let c = chain(agent_chain(W, 1));
+    let (d, s) = started("bell-changed", &[W, "b2"], |d| {
+        d.procs = Some(Arc::clone(&c) as _);
+    });
+    d.clock.advance(2_000);
+    register(&d, W).await;
+    new_handle(&d, W, "d4").await;
+    create(&human(&d, &s), "b1", "task", "Rings the watcher").await;
+    let sent = settle_by(&d, 1, |a| to(a) == handle("d4")).await;
+    assert_eq!(to(&sent[0]), handle("d4"));
+    // W's watcher is answered and past the 60 s spacing, so only its process decides. The
+    // agent of W is gone from the chain; b2 is an agent in its own pane.
+    drain_as(&d, W, "", true).await;
+    d.clock.advance(61_000);
+    c.set(agent_chain("b2", 5));
+    d.clock.advance(2_000);
+    register(&d, "b2").await;
+    let rung_d4 = |s: &[String]| s.iter().filter(|a| to(a) == handle("d4")).count();
+    let before = rung_d4(&sends(&d));
+    create(&human(&d, &s), "b2", "task", "Rings the later agent").await;
+    let sent = settle_by(&d, 1, |a| to(a) == handle("b2")).await;
+    assert_eq!(to(&sent[0]), handle("b2"));
+    assert_eq!(rung_d4(&sends(&d)), before, "replaced watcher rung");
 }

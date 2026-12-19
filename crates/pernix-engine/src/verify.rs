@@ -1,6 +1,6 @@
 //! Agent claim verification (R4.3-R4.6): rules a/b over the terminals section, foreman roots.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use pernix_model::text::parse_agent_name;
@@ -9,6 +9,7 @@ use pernix_model::{AgentActor, AgentName, Channel, Handle, ModelName, Via};
 use pernix_orca::{OrcaState, Path, Run, Sections, Terminal, Worker};
 use pernix_rules::Fnv;
 
+use crate::identity::Identities;
 use crate::orca::Published;
 use crate::watch::over;
 
@@ -26,6 +27,8 @@ pub struct Claim {
 pub struct NotVerified {
     pub reason: VerifyReason,
     pub data_age_ms: Option<u64>,
+    /// Another handle holds the pane, or the caller's handle was replaced.
+    pub moved: bool,
 }
 
 /// A key held by one row or by several.
@@ -42,8 +45,13 @@ pub struct TermIndex {
     by_handle: HashMap<Box<str>, u32>,
     by_pane: HashMap<Box<str>, Hit>,
     by_recorded: HashMap<Box<str>, Hit>,
-    /// Sorted `fnv64` of run `coordinator_handle`s minus worker terminal handles.
-    roots: Box<[u64]>,
+    by_incarnation: HashMap<Box<str>, Hit>,
+    /// Sorted `fnv64` of run coordinators.
+    coords: Box<[u64]>,
+    /// Sorted `fnv64` of handles of workers not `over`.
+    busy: Box<[u64]>,
+    /// Identity records of changed agents; empty until set.
+    ids: Arc<Identities>,
 }
 
 /// Orca's tab id for a pane whose tab is not open (`pty:<ptyId>`).
@@ -62,9 +70,11 @@ fn hit(map: &mut HashMap<Box<str>, Hit>, key: &str, row: u32) {
 
 impl TermIndex {
     pub fn build(rows: &Arc<[Terminal]>, runs: &[Run], workers: &[Worker]) -> TermIndex {
+        let (coords, busy) = roots(runs, workers);
         let mut t = TermIndex {
             rows: Some(Arc::clone(rows)),
-            roots: roots(runs, workers),
+            coords,
+            busy,
             ..TermIndex::default()
         };
         for (i, r) in (0u32..).zip(rows.iter()) {
@@ -73,38 +83,102 @@ impl TermIndex {
             if let Some(k) = &r.recorded_pane_key {
                 hit(&mut t.by_recorded, k, i);
             }
+            if let Some(k) = &r.incarnation {
+                hit(&mut t.by_incarnation, k, i);
+            }
         }
         t
     }
 
     pub fn row(&self, handle: &str) -> Option<&Terminal> {
         let i = *self.by_handle.get(handle)?;
+        self.at_ix(i)
+    }
+
+    fn at_ix(&self, i: u32) -> Option<&Terminal> {
         self.rows.as_ref()?.get(usize::try_from(i).ok()?)
     }
 
-    /// R4.6: claim bits ignored.
+    /// The row's `incarnationId`, `None` when missing or held by several rows (C1).
+    pub fn incarnation_of<'a>(&self, row: &'a Terminal) -> Option<&'a str> {
+        let k = row.incarnation.as_deref()?;
+        matches!(self.by_incarnation.get(k), Some(Hit::Row(_))).then_some(k)
+    }
+
+    /// The one row with this `incarnationId`.
+    pub fn incarnation_row(&self, i: &str) -> Option<&Terminal> {
+        match self.by_incarnation.get(i)? {
+            Hit::Row(n) => self.at_ix(*n),
+            Hit::Dup => None,
+        }
+    }
+
+    /// The one row whose pane key or recorded pane key is `pane`; `Err` when several hold it.
+    #[allow(clippy::result_unit_err)] // the caller maps `Err` to a moved refusal
+    pub fn pane_row(&self, pane: &str) -> Result<Option<&Terminal>, ()> {
+        let mut found: Option<u32> = None;
+        for h in [self.by_pane.get(pane), self.by_recorded.get(pane)]
+            .into_iter()
+            .flatten()
+        {
+            let Hit::Row(i) = *h else { return Err(()) };
+            if found.is_some_and(|f| f != i) {
+                return Err(());
+            }
+            found = Some(i);
+        }
+        Ok(found.and_then(|i| self.at_ix(i)))
+    }
+
+    /// The row of `handle`, else the current row of the agent's terminal (C3).
+    pub fn at(&self, h: &str) -> Option<&Terminal> {
+        self.row(h).or_else(|| self.ids.row(h, self))
+    }
+
+    /// The agent's first handle (its Pernix identity), for `handle` as given (C3).
+    pub fn first(&self, h: Handle) -> Handle {
+        self.ids.first(h, self)
+    }
+
+    pub fn set_ids(&mut self, ids: Arc<Identities>) {
+        self.ids = ids;
+    }
+
+    pub fn ids(&self) -> &Arc<Identities> {
+        &self.ids
+    }
+
+    /// R4.6: claim bits ignored. A coordinator on any handle of the agent, and on no unsettled dispatch.
     pub fn is_foreman(&self, handle: &str) -> bool {
-        self.roots.binary_search(&fnv64(handle)).is_ok()
+        let hs = self.ids.handles(handle, self);
+        let any = |set: &[u64]| {
+            hs.iter()
+                .any(|h| set.binary_search(&fnv64(h.as_str())).is_ok())
+        };
+        any(&self.coords) && !any(&self.busy)
     }
 }
 
-/// Sorted hashes of run coordinators that are not workers of an unsettled dispatch: a pane that
-/// once ran a since-settled worker (Orca reuses panes and handles) keeps FM.
-pub fn roots(runs: &[Run], workers: &[Worker]) -> Box<[u64]> {
-    let dispatched: HashSet<&str> = workers
+/// Sorted hashes of run coordinators, and of handles of workers not `over`. A pane that once ran
+/// a since-settled worker (Orca reuses panes and handles) keeps FM: only unsettled workers count.
+pub fn roots(runs: &[Run], workers: &[Worker]) -> (Box<[u64]>, Box<[u64]>) {
+    fn sorted(mut v: Vec<u64>) -> Box<[u64]> {
+        v.sort_unstable();
+        v.dedup();
+        v.into()
+    }
+    let coords = runs
+        .iter()
+        .filter_map(|r| r.coordinator_handle.as_deref())
+        .map(fnv64)
+        .collect();
+    let busy = workers
         .iter()
         .filter(|w| !over(w))
         .filter_map(|w| w.terminal_handle.as_deref())
-        .collect();
-    let mut v: Vec<u64> = runs
-        .iter()
-        .filter_map(|r| r.coordinator_handle.as_deref())
-        .filter(|h| !dispatched.contains(h))
         .map(fnv64)
         .collect();
-    v.sort_unstable();
-    v.dedup();
-    v.into()
+    (sorted(coords), sorted(busy))
 }
 
 /// Rules a/b, worktree match, agent and model resolution (R4.5).
@@ -121,6 +195,7 @@ pub fn verify_claim(
         Err(NotVerified {
             reason,
             data_age_ms,
+            moved: false,
         })
     };
     let t = &published.terms;
@@ -209,7 +284,7 @@ pub fn cut(snap: &pernix_orca::Snapshot) -> bool {
     snap.terminals.partial.is_some_and(|p| p.cut())
 }
 
-fn age(p: &Published, s: Sections, now: u64) -> Option<u64> {
+pub(crate) fn age(p: &Published, s: Sections, now: u64) -> Option<u64> {
     p.ages(now).into_iter().find(|a| a.0 == s).and_then(|a| a.2)
 }
 
@@ -248,15 +323,15 @@ pub fn pane_state(p: &Published, handle: &str, t_req: u64, now: u64) -> Pane {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use pernix_model::text::parse_handle;
     use pernix_orca::Snapshot;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    const NOW: u64 = 10_000;
+    pub(crate) const NOW: u64 = 10_000;
 
-    fn term(handle: &str, pane: &str, recorded: Option<&str>, wt: &str) -> Terminal {
+    pub(crate) fn term(handle: &str, pane: &str, recorded: Option<&str>, wt: &str) -> Terminal {
         let (tab, leaf) = pane.rsplit_once(':').unwrap_or((pane, ""));
         Terminal {
             handle: handle.into(),
@@ -271,6 +346,7 @@ mod tests {
             writable: true,
             orphaned: false,
             last_output_at: None,
+            incarnation: None,
         }
     }
 
@@ -308,7 +384,12 @@ mod tests {
         }
     }
 
-    fn published(rows: Vec<Terminal>, runs: &[Run], workers: &[Worker], path: Path) -> Published {
+    pub(crate) fn published(
+        rows: Vec<Terminal>,
+        runs: &[Run],
+        workers: &[Worker],
+        path: Path,
+    ) -> Published {
         let rows: Arc<[Terminal]> = rows.into();
         let mut snap = Snapshot::empty();
         snap.terminals.rows = Arc::clone(&rows);
@@ -328,7 +409,7 @@ mod tests {
         }
     }
 
-    fn claim(handle: &str, pane: &str, wt: &str) -> Claim {
+    pub(crate) fn claim(handle: &str, pane: &str, wt: &str) -> Claim {
         Claim {
             handle: parse_handle(handle).unwrap(),
             pane: pane.into(),
@@ -537,7 +618,8 @@ mod tests {
         );
         assert!(p.terms.is_foreman(H1));
         assert!(!p.terms.is_foreman(H2));
-        assert_eq!(roots(&[run(H1), run(H1)], &[]).len(), 1);
+        let (coords, busy) = roots(&[run(H1), run(H1)], &[]);
+        assert_eq!((coords.len(), busy.len()), (1, 0));
     }
 
     /// A settled dispatch once run in the foreman's pane (pane reuse) keeps FM; an active one excludes it.
@@ -550,15 +632,38 @@ mod tests {
                 "outcome" => w.outcome = v,
                 _ => w.terminal_state = v,
             }
-            assert_eq!(
-                roots(&[run(H1)], &[w]).len(),
-                usize::from(settled),
-                "{field}"
-            );
+            let (coords, busy) = roots(&[run(H1)], &[w]);
+            assert_eq!(coords.len(), 1, "{field}");
+            assert_eq!(busy.len(), usize::from(!settled), "{field}");
         }
         let mut done = worker(H1);
         done.dispatch_status = Some("succeeded".into());
-        assert_eq!(roots(&[run(H1)], &[done, worker(H1)]).len(), 0);
+        let (coords, busy) = roots(&[run(H1)], &[done, worker(H1)]);
+        assert_eq!((coords.len(), busy.len()), (1, 1));
+    }
+
+    /// One terminal (incarnation `inc-1`) held H1, then H2: a run on either is the agent's, a run on
+    /// another agent or an unsettled dispatch on H1 is not.
+    #[test]
+    fn is_foreman_over_every_handle_of_the_agent() {
+        let mut row = term(H2, "t2:l2", None, "w1");
+        row.incarnation = Some("inc-1".into());
+        let ids = Arc::new(Identities::default());
+        ids.push_record("inc-1", H1, &[H2]);
+        let cases = [
+            (vec![run(H1)], vec![], true),
+            (vec![run(H2)], vec![], true),
+            (vec![run("term_c9")], vec![], false),
+            (vec![run(H2)], vec![worker(H1)], false),
+        ];
+        for (runs, workers, want) in cases {
+            let mut p = published(vec![row.clone()], &runs, &workers, Path::Socket);
+            Arc::get_mut(&mut p.terms)
+                .unwrap()
+                .set_ids(Arc::clone(&ids));
+            assert_eq!(p.terms.is_foreman(H1), want, "{runs:?} {workers:?}");
+            assert_eq!(p.terms.is_foreman(H2), want, "{runs:?} {workers:?}");
+        }
     }
 
     fn agent(pane: &str, state: &str) -> pernix_orca::Agent {

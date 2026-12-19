@@ -19,11 +19,14 @@ const KINFO_SIZE: usize = 648;
 const KP_COMM: usize = 243; // kp_proc.p_comm[MAXCOMLEN + 1]
 const KP_UID: usize = 420; // kp_eproc.e_ucred.cr_uid (effective)
 const KP_PPID: usize = 560; // kp_eproc.e_ppid
+const KP_START: usize = 0; // kp_proc.p_starttime: struct timeval, tv_sec i64, tv_usec i32 at 8
 
 struct Kinfo {
     uid: u32,
     ppid: u32,
     comm: Box<str>,
+    /// Microseconds, `tv_sec * 1_000_000 + tv_usec`.
+    start: u64,
 }
 
 /// `sysctl {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid}`: readable for every process, any uid.
@@ -59,10 +62,16 @@ fn kinfo(pid: u32) -> io::Result<Kinfo> {
     let u32_at = |o: usize| u32::from_ne_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]);
     let comm = CStr::from_bytes_until_nul(&buf[KP_COMM..KP_COMM + 17])
         .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+    let bad = || io::Error::from(io::ErrorKind::InvalidData);
+    let sec = buf.get(KP_START..KP_START + 8).ok_or_else(bad)?;
+    let usec = buf.get(KP_START + 8..KP_START + 12).ok_or_else(bad)?;
+    let sec = i64::from_ne_bytes(sec.try_into().map_err(|_| bad())?);
+    let usec = i32::from_ne_bytes(usec.try_into().map_err(|_| bad())?);
     Ok(Kinfo {
         uid: u32_at(KP_UID),
         ppid: u32_at(KP_PPID),
         comm: comm.to_string_lossy().into(),
+        start: u64::try_from(sec * 1_000_000 + i64::from(usec)).map_err(|_| bad())?,
     })
 }
 
@@ -187,6 +196,9 @@ impl ProcInfo for Os {
     fn arg1(&self, pid: u32) -> io::Result<Option<Box<str>>> {
         arg1_of(&procargs(pid)?)
     }
+    fn start(&self, pid: u32) -> io::Result<u64> {
+        Ok(kinfo(pid)?.start)
+    }
 }
 
 #[cfg(test)]
@@ -208,12 +220,13 @@ mod tests {
         // "/bin/zsh" + NUL + 7 padding = 16.
         let b = buf(
             2,
-            b"/bin/zsh\0\0\0\0\0\0\0\0zsh\0-l\0HOME=/h\0ORCA_TERMINAL_HANDLE=term_ab\0ORCA_AGENT_LAUNCH_TOKEN=x\0\0junk=1\0",
+            b"/bin/zsh\0\0\0\0\0\0\0\0zsh\0-l\0HOME=/h\0ORCA_TERMINAL_HANDLE=term_ab\0ORCA_PANE_KEY=pane_ab\0ORCA_AGENT_LAUNCH_TOKEN=x\0\0junk=1\0",
         );
         assert_eq!(
             exec_env_of(&b).unwrap(),
             Some(ExecEnv {
                 handle: Some("term_ab".into()),
+                pane: Some("pane_ab".into()),
                 launch: true
             })
         );
@@ -265,5 +278,7 @@ mod tests {
         let ppid = unsafe { libc::getppid() };
         assert_eq!(Os.parent(me).unwrap(), u32::try_from(ppid).ok());
         assert!(Os.uid(u32::MAX >> 1).is_err());
+        let start = Os.start(me).unwrap();
+        assert_eq!(Os.start(me).unwrap(), start, "equal on every read");
     }
 }

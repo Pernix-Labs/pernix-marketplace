@@ -83,6 +83,7 @@ fn term(i: usize) -> Terminal {
         writable: true,
         orphaned: false,
         last_output_at: None,
+        incarnation: None,
     }
 }
 

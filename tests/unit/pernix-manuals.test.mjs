@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': 'a02159598863c8ac4172c0abe57fe57ecbc54e1125be5ca35d4b1952ce850f75',
+  'src/pernix/skills/pernix/SKILL.src.md': '30837178d6a06986b95a0b6f8b45b2c2a6895804ec9f1fa677e201f9bf5dac04',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -156,8 +156,9 @@ test('coordinator is model-invocable', () => {
 
 // Foreman only: 28 400 B, the largest emit (agy, 28 399 B) plus 1 B, for the note and role-agent lines of it_0c94d99892 (coordinator O1); before, 28 195 B: the largest emit (agy, 27 895 B) plus 300 B, for the notes and abandoned-dispose rules (it_3402bde059, foreman ruling msg_bc6a5e00f791); before, 27 000 B (foreman ruling 2026-12-15, D4 reboot procedure of it_d9424794d6); before, 26 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57; P119 Task and Spike, foreman msg_b24316cde4f2).
 // pernix-coordinator SKILL.md: 24 400 B for the R9-1 review-round rules (coordinator ruling msg_9ca9a99f6786); 25 000 B for the one-author-per-doc rules (it_d11dd5437d, coordinator ruling msg_19d90b646a39).
+// Foreman cap 29400 B: largest emit (agy, 29 399 B) rounded up, for it_ed724e9415 and it_0c94d99892 after the merge of main (foreman ruling 2026-12-18).
 test('each manual file at most 24000 bytes', () => {
-  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 28400 : rel.endsWith('pernix-coordinator/SKILL.md') ? 25100 : 24000), `${rel} ${raw(rel).length} B`)
+  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 29400 : rel.endsWith('pernix-coordinator/SKILL.md') ? 25100 : 24000), `${rel} ${raw(rel).length} B`)
 })
 
 test('reference files named from the skill body', () => {
@@ -326,7 +327,7 @@ const DUTIES = [
   { id: 'D9', files: ['F', 'C'], section: 'Reaching the human', present: ['pernix daemon start'], absent: ['dash unavailable', 'dash ok'] },
   { id: 'D10', files: ['C'], section: 'Foreman', present: ['orca orchestration ask', 'FOREMAN: answer <msg_id>', 'orca orchestration reply --id <msg> --body "ack" --json'], absent: ['pending-asks', 'ask --resume'] },
   { id: 'D10', files: ['F'], section: 'C traffic', present: ['orca orchestration reply --id <msg_id>', '--subject "FOREMAN: answer <msg_id> re: <question subject>"'], absent: ['ask --resume'] },
-  { id: 'D10', files: ['R'], section: 'Compaction', present: ['orca orchestration check --full --json', 'orca orchestration inbox --terminal run:<run> --limit 50 --full', 'FOREMAN: answer <msg_id>'], absent: ['pending-asks'] },
+  { id: 'D10', files: ['R'], section: 'Compaction', present: ['orca orchestration check --terminal <my handle> --full --json', 'orca orchestration inbox --terminal run:<run> --limit 50 --full', 'FOREMAN: answer <msg_id>'], absent: ['pending-asks'] },
   { id: 'D11', files: ['F'], section: 'Resume', present: ['pernix watch --drain', 'pernix item list --json'], absent: ['unseen'] },
   { id: 'D11', files: ['R'], section: 'Compaction', present: ['pernix watch --drain', 'pernix item show <id> --json'], absent: ['unseen'] },
   { id: 'D12', files: ['F'], section: 'Board state', present: ['assignment record', 'pernix item show <id> --json'], absent: ['registry'] },
@@ -726,7 +727,7 @@ test('coordinator reply, approved docs and ticked tasks', () => {
 
 test('resume compaction recovers answered asks', () => {
   const comp = section(R, 'Compaction')
-  inOrder(comp, 'orca orchestration run-use', 'orca orchestration check --full --json', 'orca orchestration inbox', 'FOREMAN: answer <msg_id>')
+  inOrder(comp, 'orca orchestration run-use', 'orca orchestration check --terminal <my handle> --full --json', 'orca orchestration inbox', 'FOREMAN: answer <msg_id>')
 })
 
 test('run lookup takes first match and reports', () => {
@@ -739,7 +740,7 @@ test('run lookup takes first match and reports', () => {
 
 test('resume compaction', () => {
   const fc = section(F, 'Resume').match(/^- \*\*Compaction\*\*.*$/m)[0]
-  inOrder(fc, '`orca orchestration run-current --json`', '`orca orchestration run-use --id <run> --json`', '`orca orchestration check --full --json`', '`pernix watch --drain`', '`pernix item list --json`',
+  inOrder(fc, '`orca orchestration run-current --json`', '`orca orchestration run-use --id <run> --json`', '`orca orchestration check --terminal <my handle> --full --json`', '`pernix watch --drain`', '`pernix item list --json`',
     '`orca orchestration worker-list --run <run> --json`', 'start sweep', 'Never re-dispatch a `dispatched` worker.')
   const cc = section(R, 'Compaction')
   inOrder(cc, 'orca orchestration run-current --json', 'orca orchestration run-use --id <run> --json', 'pernix watch --drain', 'pernix item show <id> --json', 'pernix spec status <id>',
@@ -748,9 +749,11 @@ test('resume compaction', () => {
 
 test('resume restart', () => {
   inOrder(section(F, 'Resume'), '**Orca or terminal restart**', '`orca status --json` (not ready -> `orca open --json`)', '`.pernix-foreman/foreman.md`', '`orca orchestration run-use --id <run> --json`',
-    '`orca orchestration check --full --json`', '`orca orchestration worker-list --run <run> --json`', '`orca terminal send --terminal <handle> --text "continue" --enter --json`', '`pernix watch --drain`')
-  inOrder(section(R, 'Restart'), 'orca status --json', 'orca orchestration run-list --json', '"pernix <id>"', 'orca orchestration run-use --id <run> --json', 'orca orchestration check --full --json',
+    '`orca orchestration check --terminal <my handle> --full --json`', '`orca orchestration worker-list --run <run> --json`', '`orca terminal send --terminal <handle> --text "continue" --enter --json`', '`pernix watch --drain`')
+  has(section(F, 'Resume'), 'ORCA_PANE_KEY', 'assigneePaneKey', 'processIncarnation', 'no retry', 'NEW terminal')
+  inOrder(section(R, 'Restart'), 'orca status --json', 'orca orchestration run-list --json', '"pernix <id>"', 'orca orchestration run-use --id <run> --json', 'orca orchestration check --terminal <my handle> --full --json',
     'orca orchestration worker-list --run <run> --json', 'orca terminal send --terminal <handle> --text "continue" --enter --json', 'pernix watch --drain')
+  has(section(R, 'Restart'), 'ORCA_PANE_KEY', 'assigneePaneKey', 'processIncarnation', 'no retry')
 })
 
 test('resume reboot', () => {

@@ -22,6 +22,19 @@ const NO_TAB: &str = "actor not verified: this terminal has no open tab in Orca.
     Keep your files. Send type escalation, naming tab-not-open and your terminal handle, so they \
     start another terminal. orca terminal switch is for the human's request only";
 
+/// `no-row`, the pane has a row with another handle: Orca gave the terminal a new handle (R5.7).
+const MOVED: &str = "actor not verified: Orca gave this terminal a new handle, probably at an \
+    Orca restart. Pernix cannot prove that you are the agent that used the old one. Worker or \
+    coordinator: tell whoever started you (orca orchestration send), then stop. Foreman: tell \
+    the human. A new session needs a NEW terminal: this one keeps the old handle. Never change \
+    the claim variables and never retry as another identity.";
+
+/// `no-row`, neither the handle nor the pane is listed by Orca (R5.8).
+const GONE: &str = "actor not verified: Orca no longer lists this terminal, neither its handle \
+    nor its pane. Worker or coordinator: tell whoever started you (orca orchestration send), \
+    then stop. Foreman: tell the human. A new session needs a NEW terminal: this one keeps the \
+    old handle. Never change the claim variables and never retry as another identity.";
+
 #[derive(Debug)]
 pub enum ApiError {
     Core(CoreError),
@@ -217,10 +230,11 @@ impl ApiError {
                     reason: n.reason,
                     data_age_ms: n.data_age_ms,
                 },
-                if n.reason == VerifyReason::TabNotOpen {
-                    NO_TAB
-                } else {
-                    "actor not verified"
+                match (&n.reason, n.moved) {
+                    (VerifyReason::TabNotOpen, _) => NO_TAB,
+                    (VerifyReason::NoRow, true) => MOVED,
+                    (VerifyReason::NoRow, false) => GONE,
+                    _ => "actor not verified",
                 },
             ),
             ApiError::Core(CoreError::BadRequest(f)) | ApiError::BadRequest(f) => (
@@ -433,6 +447,7 @@ mod tests {
                 ApiError::NotVerified(NotVerified {
                     reason: VerifyReason::PeerUnknown,
                     data_age_ms: None,
+                    moved: false,
                 }),
                 403,
                 "not-verified",

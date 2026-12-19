@@ -99,7 +99,7 @@ pub fn parse(query: Option<&str>) -> Result<WatchArgs, ApiError> {
 /// The watcher key of `who`: its terminal row's pane, pty and worktree (DW2).
 fn key_ref<'a>(who: &'a Who, p: &'a Published) -> KeyRef<'a> {
     let row = match who.actor {
-        Actor::Agent(a) => p.terms.row(a.handle.as_str()),
+        Actor::Agent(a) => p.terms.at(a.handle.as_str()),
         Actor::Human | Actor::System => None,
     };
     KeyRef {

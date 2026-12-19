@@ -146,7 +146,7 @@ pub fn build<'a>(
                     .open_assignments()
                     .iter()
                     .map(|o| o.handle.as_str())
-                    .filter(|h| orca.terms.row(h).is_some())
+                    .filter(|h| orca.terms.at(h).is_some())
                     .collect();
                 hs.sort_unstable();
                 hs.dedup();

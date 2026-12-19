@@ -193,6 +193,7 @@ fn unchanged_ticks_allocate_nothing_and_changed_row_meets_bound() {
                 + usize::from(t.pty_id.is_some())
                 + usize::from(t.recorded_pane_key.is_some())
                 + usize::from(t.agent_identity.is_some())
+                + usize::from(t.incarnation.is_some())
         })
         .sum();
     let bound = 2 + (strings + 1) + 1;

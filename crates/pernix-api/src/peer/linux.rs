@@ -2,14 +2,15 @@
 
 use std::fs;
 use std::io;
+use std::str::FromStr;
 
 use super::{ExecEnv, Image, ProcInfo, env_strings};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Os;
 
-/// `/proc/<pid>/stat` fields after `comm`: 0 state, 1 ppid, 2 pgrp, 3 session.
-fn stat_field(pid: u32, ix: usize) -> io::Result<u32> {
+/// `/proc/<pid>/stat` fields after `comm`: 0 state, 1 ppid, 2 pgrp, 3 session, 19 starttime.
+fn stat_field<T: FromStr>(pid: u32, ix: usize) -> io::Result<T> {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat"))?;
     let bad = || io::Error::from(io::ErrorKind::InvalidData);
     let rest = stat.rfind(')').map(|i| &stat[i + 1..]).ok_or_else(bad)?;
@@ -48,13 +49,13 @@ impl ProcInfo for Os {
         status_uid(&fs::read_to_string(format!("/proc/{pid}/status"))?)
     }
     fn parent(&self, pid: u32) -> io::Result<Option<u32>> {
-        Ok(Some(stat_field(pid, 1)?).filter(|&p| p != 0))
+        Ok(Some(stat_field::<u32>(pid, 1)?).filter(|&p| p != 0))
     }
     fn exec_env(&self, pid: u32) -> io::Result<Option<ExecEnv>> {
         Ok(exec_env_of(&fs::read(format!("/proc/{pid}/environ"))?))
     }
     fn session_leader(&self, pid: u32) -> io::Result<Option<u32>> {
-        Ok(Some(stat_field(pid, 3)?).filter(|&s| s != 0))
+        Ok(Some(stat_field::<u32>(pid, 3)?).filter(|&s| s != 0))
     }
     fn image(&self, pid: u32) -> io::Result<Image> {
         let exe = fs::read_link(format!("/proc/{pid}/exe"))?;
@@ -67,6 +68,9 @@ impl ProcInfo for Os {
     fn arg1(&self, pid: u32) -> io::Result<Option<Box<str>>> {
         Ok(arg1_of(&fs::read(format!("/proc/{pid}/cmdline"))?))
     }
+    fn start(&self, pid: u32) -> io::Result<u64> {
+        stat_field::<u64>(pid, 19)
+    }
 }
 
 #[cfg(test)]
@@ -75,12 +79,12 @@ mod tests {
 
     #[test]
     fn environ_parse() {
-        let e =
-            b"A=1\0ORCA_TERMINAL_HANDLEX=2\0ORCA_TERMINAL_HANDLE=term_ab\0ORCA_AGENT_LAUNCH=1\0";
+        let e = b"A=1\0ORCA_TERMINAL_HANDLEX=2\0ORCA_TERMINAL_HANDLE=term_ab\0ORCA_PANE_KEY=pane_ab\0ORCA_AGENT_LAUNCH=1\0";
         assert_eq!(
             exec_env_of(e),
             Some(ExecEnv {
                 handle: Some("term_ab".into()),
+                pane: Some("pane_ab".into()),
                 launch: true
             })
         );
@@ -117,5 +121,7 @@ mod tests {
         assert!(Os.exec_env(me).unwrap().is_some(), "own env is readable");
         Os.arg1(me).unwrap();
         assert!(!Os.image(me).unwrap().basename.is_empty());
+        let start = Os.start(me).unwrap();
+        assert_eq!(Os.start(me).unwrap(), start, "equal on every read");
     }
 }

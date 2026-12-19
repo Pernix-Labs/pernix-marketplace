@@ -129,7 +129,7 @@ struct Daemon<'a> {
 }
 
 impl Daemon<'_> {
-    /// The caller's terminal handle, `worker-start --from`.
+    /// The caller's environment handle: `worker-start --from` when the plan has no `from`.
     fn caller(&self) -> &str {
         let h = self.env.orca_terminal_handle.as_deref();
         h.and_then(|h| h.to_str()).unwrap_or_default()
@@ -383,7 +383,10 @@ pub fn run(
     {
         let _ = writeln!(err, "effort {} not passed: {note}", e.as_str());
     }
-    let from = d.caller();
+    let from = plan
+        .from
+        .as_ref()
+        .map_or_else(|| d.caller(), |h| h.as_str());
     let base = plan
         .base_branch
         .as_deref()
@@ -642,7 +645,10 @@ pub fn run_role(
             data: &data,
         },
         dir: Path::new(&*plan.worktree_path),
-        from: d.caller(),
+        from: plan
+            .from
+            .as_ref()
+            .map_or_else(|| d.caller(), |h| h.as_str()),
         spec_file: &spec,
     };
     let started = role_start(&exe, &r, until, env, err);

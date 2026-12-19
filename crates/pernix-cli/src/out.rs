@@ -1315,6 +1315,7 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
                 reason,
                 VerifyReason::AgentStateUnknown
                     | VerifyReason::InOrcaTerminalWithoutClaim { .. }
+                    | VerifyReason::NoRow
                     | VerifyReason::PeerUnknown
             ) {
                 w(writeln!(
@@ -1620,6 +1621,14 @@ mod tests {
         assert_eq!(
             String::from_utf8(e).unwrap(),
             "not-verified: m\n  reason: peer-unknown\n  human: use a plain Orca terminal once Orca answers, a terminal outside Orca, or the web UI\n"
+        );
+        // A changed handle without a row prints the hint too: a human's plain terminal can get it.
+        let body = br#"{"kind":"not-verified","detail":{"not-verified":{"reason":"no-row","dataAgeMs":0}},"message":"m"}"#;
+        let mut e = Vec::new();
+        assert_eq!(error(&mut e, body), Ok(13));
+        assert_eq!(
+            String::from_utf8(e).unwrap(),
+            "not-verified: m\n  reason: no-row\n  data age 0s\n  human: use a plain Orca terminal once Orca answers, a terminal outside Orca, or the web UI\n"
         );
     }
 

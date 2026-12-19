@@ -132,7 +132,8 @@ pub fn dispatch_health(w: &Worker) -> Option<DispatchHealth> {
     }
 }
 
-/// Worker terminal, else remembered pane key, pty id, else the record handle (R6.1).
+/// Worker terminal, else remembered pane key, pty id, else the record handle's row or its live
+/// agent's current one (R6.1).
 fn resolve<'p>(
     p: &'p Published,
     w: Option<&Worker>,
@@ -146,7 +147,7 @@ fn resolve<'p>(
         .and_then(|h| p.terms.row(h))
         .or_else(|| pane.and_then(|k| rows.iter().find(|r| *r.pane_key == *k)))
         .or_else(|| pty.and_then(|k| rows.iter().find(|r| r.pty_id.as_deref() == Some(k))))
-        .or_else(|| p.terms.row(handle))
+        .or_else(|| p.terms.at(handle))
 }
 
 impl LiveTracker {

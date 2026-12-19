@@ -7,12 +7,20 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::support::Daemon;
+#[cfg(not(unix))]
+use common::support::outside_peer;
 use common::support::world::handle;
+#[cfg(unix)]
+use common::support::{Chain, Hop, chain};
 use common::{
     WORKER, claim_env, env_ref, fakes, fm_env, pernix, planned_as, prompt_files, receipt_fixture,
-    show, start_world_with,
+    show, start_world_procs, start_world_with,
 };
+#[cfg(unix)]
+use pernix_api::peer::{ExecEnv, ProcInfo};
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::sync::Arc;
 
 /// The role's new terminal.
 const ROLE: &str = "02";
@@ -162,7 +170,7 @@ fn answers(dir: &Path) {
 
 /// `fake-orca.cfg` of one role start with `cmd` in worktree `wt`: its terminal is idle, or not;
 /// `worker-start` answers with the file `start` and exit code `start_code`. Clears the log.
-fn rules(dir: &Path, wt: &str, cmd: &str, idle: bool, start: &Path, start_code: u8) {
+fn rules(dir: &Path, wt: &str, from: &str, cmd: &str, idle: bool, start: &Path, start_code: u8) {
     let h = handle(ROLE);
     let wait = if idle { "ok.json\t0" } else { "no.json\t1" };
     let cfg = [
@@ -172,8 +180,7 @@ fn rules(dir: &Path, wt: &str, cmd: &str, idle: bool, start: &Path, start_code: 
         "orchestration task-create --spec-file @SPEC --json\ttask.json\t0".into(),
         "orchestration task-update --id task_000000000001 --status blocked --json\tok.json\t0".into(),
         format!(
-            "orchestration worker-start --task task_000000000001 --terminal {h} --from {} --timeout-ms 120000 --json\t{}\t{start_code}",
-            handle(WORKER),
+            "orchestration worker-start --task task_000000000001 --terminal {h} --from {from} --timeout-ms 120000 --json\t{}\t{start_code}",
             start.display()
         ),
     ]
@@ -267,10 +274,31 @@ fn role_of(v: &Value, role: &str) -> String {
     )
 }
 
+/// A process of the CLI's ancestry: `image`, holding `handle` in its environment.
+#[cfg(unix)]
+fn hop(image: &'static str, handle: Option<&str>) -> Hop {
+    Hop {
+        image,
+        env: Some(ExecEnv {
+            handle: handle.map(Into::into),
+            pane: None,
+            launch: false,
+        }),
+        path: None,
+        start: 1,
+    }
+}
+
 #[test]
 fn coordinator_starts_a_role_in_its_own_worktree() {
     let mut own = PathBuf::new();
-    let (d, bin, orca, _) = start_world_with("role-start", |d, _| {
+    #[cfg(unix)]
+    let c = chain(vec![hop("pernix", None)]);
+    #[cfg(unix)]
+    let procs: Arc<dyn ProcInfo + Send + Sync> = Arc::<Chain>::clone(&c);
+    #[cfg(not(unix))]
+    let procs = outside_peer();
+    let (d, bin, orca, _) = start_world_procs("role-start", procs, |d, _| {
         own = d.scratch.root.join("own");
         std::fs::create_dir_all(&own).unwrap();
         worktree_of_c(d, &own);
@@ -334,7 +362,7 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
         run(&coordinator, &args)
     };
     let ready = receipt_fixture("ready.json");
-    rules(&dir, &wt, CLAUDE_QA, true, &ready, 0);
+    rules(&dir, &wt, &handle(WORKER), CLAUDE_QA, true, &ready, 0);
 
     // Refused before any Orca call: another item, another caller, a role the Coordinator does
     // not start, a product on a Task, a role that is not installed.
@@ -359,7 +387,7 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
 
     // An agent for one start: opencode runs `pernix-qa`, and the start is recorded. Windows
     // refuses the opencode launch line before any Orca call, so the start is refused there.
-    rules(&dir, &wt, OPENCODE_QA, true, &ready, 0);
+    rules(&dir, &wt, &handle(WORKER), OPENCODE_QA, true, &ready, 0);
     let (code, _, err) = start(&id, &["--use-agent", "opencode"]);
     let v = show(&d, &bin, &id);
     if cfg!(windows) {
@@ -372,7 +400,7 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
         assert_eq!(command_of(&dir), OPENCODE_QA);
         assert_eq!(once_lines(&v).len(), 1, "{v}");
     }
-    rules(&dir, &wt, CLAUDE_QA, true, &ready, 0);
+    rules(&dir, &wt, &handle(WORKER), CLAUDE_QA, true, &ready, 0);
     let (code, _, err) = start(&id, &[]);
     assert_eq!(code, 20, "{err}");
     assert!(err.contains("role pernix-qa is not installed"), "{err}");
@@ -381,7 +409,7 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
 
     // Orca may have done it: a handle that does not parse, a `task-create` killed by a signal.
     let cfg = dir.join("fake-orca.cfg");
-    rules(&dir, &wt, CLAUDE_QA, true, &ready, 0);
+    rules(&dir, &wt, &handle(WORKER), CLAUDE_QA, true, &ready, 0);
     let text = std::fs::read_to_string(&cfg).unwrap();
     std::fs::write(&cfg, text.replace("term.json", "ok.json")).unwrap();
     let (code, _, err) = start(&id, &[]);
@@ -397,7 +425,7 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
     }
 
     // Not idle in time: the terminal is closed, the Coordinator's worktree stays.
-    rules(&dir, &wt, CLAUDE_QA, false, &ready, 0);
+    rules(&dir, &wt, &handle(WORKER), CLAUDE_QA, false, &ready, 0);
     let (code, _, err) = start(&id, &[]);
     assert_eq!(code, 20, "{err}");
     assert_eq!(
@@ -412,7 +440,15 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
 
     // No answer from `worker-start`: the worker may run, so a later sweep must keep its terminal.
     let record = d.data.join("role-starts").join(&h);
-    rules(&dir, &wt, CLAUDE_QA, true, &dir.join("ok.json"), 0);
+    rules(
+        &dir,
+        &wt,
+        &handle(WORKER),
+        CLAUDE_QA,
+        true,
+        &dir.join("ok.json"),
+        0,
+    );
     let (code, _, err) = start(&id, &[]);
     assert_eq!(code, 20, "{err}");
     assert!(err.contains("nothing removed"), "{err}");
@@ -423,6 +459,7 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
     rules(
         &dir,
         &wt,
+        &handle(WORKER),
         CLAUDE_QA,
         true,
         &receipt_fixture("failed.json"),
@@ -441,7 +478,7 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
     assert!(!record.exists());
 
     // `worker-start` not begun, no time left: the same cleanup.
-    rules(&dir, &wt, CLAUDE_QA, true, &ready, 0);
+    rules(&dir, &wt, &handle(WORKER), CLAUDE_QA, true, &ready, 0);
     let mut late = coordinator.clone();
     late.push(("PERNIX_TEST_KILL_MS", "0".into()));
     let (code, _, err) = run(&late, &["role", "start", &id, "qa", "--spec-file", brief]);
@@ -453,7 +490,7 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
         ["terminal close", "orchestration task-update"]
     );
 
-    rules(&dir, &wt, CLAUDE_QA, true, &ready, 0);
+    rules(&dir, &wt, &handle(WORKER), CLAUDE_QA, true, &ready, 0);
     let (code, out, err) = start(&id, &["--json"]);
     assert_eq!(code, 0, "{err}");
     let v: Value = serde_json::from_str(&out).unwrap();
@@ -474,6 +511,43 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
     );
     assert!(record.is_file());
     assert!(prompt_files(&d).is_empty());
+
+    // The Coordinator's handle changed (Orca restart): its process still holds the old one, its
+    // unchanged environment still names it, and the role starts in the same worktree.
+    #[cfg(unix)]
+    {
+        let new = handle("07");
+        let old = handle(WORKER);
+        c.set(vec![hop("pernix", None), hop("claude", Some(old.as_str()))]);
+        d.clock.advance(2_000);
+        let (code, _, err) = run(&coordinator, &["item", "list"]);
+        assert_eq!(code, 0, "{err}");
+        let path = d.fixtures.join("terminal.list.json");
+        let mut t: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for row in t["terminals"].as_array_mut().unwrap() {
+            if row["handle"] == handle(WORKER).as_str() {
+                row["handle"] = json!(new);
+            }
+        }
+        std::fs::write(&path, t.to_string()).unwrap();
+        rules(&dir, &wt, &new, CLAUDE_QA, true, &ready, 0);
+        d.clock.advance(3_000);
+        // The miss forces a fresh read, so the new row is current for the start.
+        let (code, _, _) = run(&claim_env("99"), &["item", "list"]);
+        assert_eq!(code, 13);
+        let (code, _, err) = start(&id, &["--json"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            steps(),
+            [
+                "terminal create",
+                "terminal wait",
+                "orchestration task-create",
+                "orchestration worker-start"
+            ]
+        );
+    }
+    assert!(record.is_file());
 }
 
 /// The item's agent wins over the global one; one start names another agent; the quote rule.
@@ -524,6 +598,7 @@ fn one_start_choices_run_and_are_recorded() {
     rules(
         dir,
         &wt,
+        &handle(WORKER),
         "claude --agent pernix:pernix-architect --model sonnet --effort low --permission-mode auto",
         true,
         &receipt_for(dir, "ctx_000000000011"),
@@ -544,6 +619,7 @@ fn one_start_choices_run_and_are_recorded() {
     rules(
         dir,
         &wt,
+        &handle(WORKER),
         teamlead,
         true,
         &receipt_for(dir, "ctx_000000000012"),
@@ -570,6 +646,7 @@ fn one_start_choices_run_and_are_recorded() {
     rules(
         dir,
         &wt,
+        &handle(WORKER),
         CLAUDE_QA,
         true,
         &receipt_for(dir, "ctx_000000000013"),
@@ -591,6 +668,7 @@ fn one_start_choices_run_and_are_recorded() {
     rules(
         dir,
         &wt,
+        &handle(WORKER),
         sonnet,
         true,
         &receipt_for(dir, "ctx_000000000013"),
@@ -644,6 +722,7 @@ fn failed_start_leaves_no_one_start_line() {
     rules(
         &r.dir,
         &r.wt,
+        &handle(WORKER),
         CLAUDE_QA_SONNET,
         true,
         &receipt_fixture("failed.json"),
@@ -659,7 +738,15 @@ fn failed_start_leaves_no_one_start_line() {
     assert!(once_lines(&show(&r.d, &r.bin, &r.id)).is_empty());
 
     // The same start, run again, succeeds and is the only line.
-    rules(&r.dir, &r.wt, CLAUDE_QA_SONNET, true, &ready, 0);
+    rules(
+        &r.dir,
+        &r.wt,
+        &handle(WORKER),
+        CLAUDE_QA_SONNET,
+        true,
+        &ready,
+        0,
+    );
     let (code, _, err) = start(&r, &r.coordinator, "qa", &one);
     assert_eq!(code, 0, "{err}");
     assert_eq!(once_lines(&show(&r.d, &r.bin, &r.id)).len(), 1);
@@ -679,7 +766,15 @@ fn started_role_with_refused_history_line_exits_21() {
         &["--key", &key, "item", "edit", &r.id, "--title", "Renamed"],
     );
     assert_eq!(code, 0, "{err}");
-    rules(&r.dir, &r.wt, CLAUDE_QA_SONNET, true, &ready, 0);
+    rules(
+        &r.dir,
+        &r.wt,
+        &handle(WORKER),
+        CLAUDE_QA_SONNET,
+        true,
+        &ready,
+        0,
+    );
     let one = ["--use-agent", "claude", "--use-model", "sonnet"];
     let (code, _, err) = start(&r, &r.coordinator, "qa", &one);
     assert_eq!(code, 21, "{err}");
