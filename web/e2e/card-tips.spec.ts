@@ -14,6 +14,37 @@ async function box(l: Locator) {
   return b;
 }
 
+const inside = (icon: Locator, frame: string) =>
+  icon.evaluate((el, sel) => {
+    const f = el.closest(sel)?.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return !!f && r.top >= f.top && r.bottom <= f.bottom && r.left >= f.left && r.right <= f.right;
+  }, frame);
+
+/** Above the icon with a 6 px gap, centred on it or held 8 px from the window edge. */
+async function expectPlaced(page: Page, icon: Locator) {
+  await expect(tip(page)).toHaveText((await icon.getAttribute("data-tip")) ?? "");
+  const b = await box(icon);
+  const t = await box(tip(page));
+  const { width } = page.viewportSize() ?? { width: 0 };
+  const left = Math.min(Math.max(b.x + b.width / 2 - t.width / 2, 8), width - t.width - 8);
+  expect(Math.abs(b.y - (t.y + t.height) - 6)).toBeLessThan(1);
+  expect(Math.abs(t.x - left)).toBeLessThan(1);
+}
+
+/** Every card carries a priority and a size icon. */
+function fullBoard() {
+  const board = boardOf(24);
+  return {
+    ...board,
+    entries: board.entries.map((e) => ({
+      ...e,
+      priority: "urgent" as const,
+      size: "large" as const,
+    })),
+  };
+}
+
 async function ready(page: Page, fake: Fake, board = boardOf(24)) {
   fake.setBoard(board);
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
@@ -150,13 +181,7 @@ test("the pointer crosses the gap to a tooltip above its icon, and sideways to t
   fake,
   page,
 }) => {
-  const board = boardOf(24);
-  const entries = board.entries.map((e) => ({
-    ...e,
-    priority: "urgent" as const,
-    size: "large" as const,
-  }));
-  await ready(page, fake, { ...board, entries });
+  await ready(page, fake, fullBoard());
   const icons = (await shownCards(page))[0].locator(".px-card__icons [data-tip]");
   const a = await box(icons.nth(0));
   const next = await box(icons.nth(1));
@@ -213,16 +238,10 @@ test("an icon clipped by its column scrolls into view before its tooltip opens",
   const card = col.locator(".px-card").nth(1);
   await card.locator(".px-card__link").focus();
   const icon = card.locator("[data-tip]").first();
-  const inColumn = () =>
-    icon.evaluate((el) => {
-      const cols = el.closest(".px-col__cards")?.getBoundingClientRect();
-      const r = el.getBoundingClientRect();
-      return !!cols && r.top >= cols.top && r.bottom <= cols.bottom;
-    });
-  expect(await inColumn()).toBe(false);
+  expect(await inside(icon, ".px-col__cards")).toBe(false);
   await page.keyboard.press("ArrowRight");
   await expect(tip(page)).toHaveText((await icon.getAttribute("data-tip")) ?? "");
-  expect(await inColumn()).toBe(true);
+  expect(await inside(icon, ".px-col__cards")).toBe(true);
   const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
   const t = await box(tip(page));
   expect(t.x).toBeGreaterThanOrEqual(0);
@@ -232,5 +251,77 @@ test("an icon clipped by its column scrolls into view before its tooltip opens",
   const c = await box(page.locator(".px-col__cards").first());
   await page.mouse.move(c.x + c.width / 2, c.y + c.height - 4);
   await page.mouse.wheel(0, -40);
+  await expect(tip(page)).toBeHidden();
+});
+
+test("an icon cut at the side of the board scrolls into view and keeps its tooltip", async ({
+  fake,
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await ready(page, fake, fullBoard());
+  const card = page.locator(".px-col").nth(4).locator(".px-card").first();
+  const icon = card.locator("[data-tip]").first();
+  await icon.evaluate((el) => {
+    const cols = el.closest(".px-board__cols");
+    const right = cols?.getBoundingClientRect().right ?? 0;
+    cols?.scrollBy({ left: el.getBoundingClientRect().left - right + 4, behavior: "instant" });
+  });
+  await card.locator(".px-card__link").evaluate((el: HTMLElement) => {
+    el.focus({ preventScroll: true });
+  });
+  expect(await inside(icon, ".px-board__cols")).toBe(false);
+  await page.keyboard.press("ArrowRight");
+  // A smooth scroll moves the icon after the tooltip opened and closes it on the way.
+  await expect.poll(() => inside(icon, ".px-board__cols")).toBe(true);
+  await expectPlaced(page, icon);
+});
+
+test("a tooltip near the right window edge does not shift the next one", async ({ fake, page }) => {
+  await ready(page, fake, fullBoard());
+  const card = page.locator(".px-col", { hasText: "Code Review" }).locator(".px-card").nth(1);
+  for (const icon of [card.locator(".px-glyph--size"), card.locator(".px-who")]) {
+    await icon.hover({ force: true });
+    await expectPlaced(page, icon);
+  }
+});
+
+test("arrows pressed right after Tab keep their tooltip while the board still scrolls", async ({
+  fake,
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await ready(page, fake, fullBoard());
+  const cols = page.locator(".px-board__cols");
+  const left = () => cols.evaluate((c) => c.scrollLeft);
+  // Ten frames in a row without movement.
+  const atRest = () =>
+    cols.evaluate(async (c) => {
+      for (let still = 0, x = c.scrollLeft; still < 10; x = c.scrollLeft) {
+        await new Promise((r) => requestAnimationFrame(r));
+        still = c.scrollLeft === x ? still + 1 : 0;
+      }
+    });
+  // The pointer rests on the board, so cards slide under it; the wheel below needs it there.
+  await page.mouse.move(450, 300);
+  const links = page.locator(".px-card__link");
+  await links.first().evaluate((el: HTMLElement) => el.focus());
+  const focused = page.locator(".px-card:has(.px-card__link:focus)");
+  const count = await links.count();
+  const icon = focused.locator("[data-tip]").nth(1);
+  for (let i = 1; i < count; i++) {
+    do await page.keyboard.press("Tab");
+    while ((await focused.count()) === 0);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await atRest();
+    await expectPlaced(page, icon);
+  }
+  await expect(links.last()).toBeFocused();
+
+  const before = await left();
+  expect(before).toBeGreaterThan(0);
+  await page.mouse.wheel(-40, 0);
+  await expect.poll(left).not.toBe(before);
   await expect(tip(page)).toBeHidden();
 });

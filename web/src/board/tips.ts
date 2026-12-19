@@ -12,6 +12,8 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
   let tip: HTMLDivElement | null = null;
   let anchor: HTMLElement | null = null;
   let rect: DOMRect | null = null;
+  // Opened by an arrow key and no wheel or key since: a scroll is the one Tab started, not the person's.
+  let follow = false;
 
   const node = () => {
     if (!tip) {
@@ -41,6 +43,7 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
   const show = (icon: HTMLElement) => {
     const t = node();
     anchor = icon;
+    follow = false;
     rect = icon.getBoundingClientRect();
     t.textContent = icon.dataset.tip ?? "";
     t.hidden = false;
@@ -90,11 +93,23 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
   document.addEventListener(
     "scroll",
     () => {
-      if (anchor && (!anchor.isConnected || !sameRect(anchor.getBoundingClientRect(), rect)))
+      if (follow && tip && anchor?.isConnected) {
+        rect = anchor.getBoundingClientRect();
+        place(tip, anchor);
+      } else if (anchor && (!anchor.isConnected || !sameRect(anchor.getBoundingClientRect(), rect)))
         close();
     },
     { capture: true, passive: true, signal },
   );
+  // Capture: runs before the arrow key below sets `follow` again.
+  for (const type of ["wheel", "keydown"])
+    document.addEventListener(
+      type,
+      () => {
+        follow = false;
+      },
+      { capture: true, passive: true, signal },
+    );
   addEventListener(
     "resize",
     () => {
@@ -132,8 +147,12 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
           : right
             ? Math.min(at + 1, icons.length - 1)
             : Math.max(at - 1, 0);
-      icons[next].scrollIntoView({ block: "nearest", inline: "nearest" });
+      // Instant: the board scrolls smoothly by CSS, and a scroll after the tooltip opened closes it.
+      // The card first: an instant scroll to the icon can stop the one Tab started and leave the card cut.
+      for (const el of [card, icons[next]])
+        el.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
       show(icons[next]);
+      follow = true;
       announce(icons[next].dataset.tip ?? "");
     },
     { signal },
