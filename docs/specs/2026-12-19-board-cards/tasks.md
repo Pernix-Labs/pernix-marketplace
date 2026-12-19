@@ -356,7 +356,7 @@ PR text carries:
   - Gate: web gates.
   - Acceptance: gates green, size output reported. `IconSheet.tsx` is loaded with `import()` only. Picture 04 compared in both modes at 1440 and 390 px, differences named in `worker_done`. Expected ones: no big copies, new effort bars, group Agent.
 
-- [ ] 6 Closing: real app, pictures, contrast, bundle sizes
+- [x] 6 Closing: real app, pictures, contrast, bundle sizes
   - Deps: 2, 4, 5
   - Files: web/scripts/size-limits.mjs, web/src/board/board.css, web/src/board/iconsheet.css
   - Agent: claude:claude-opus-5-5:medium
