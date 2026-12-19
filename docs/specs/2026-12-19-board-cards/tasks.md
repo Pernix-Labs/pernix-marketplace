@@ -175,7 +175,7 @@ PR text carries:
 
 ## Tasks
 
-- [ ] 1 Wire type `StartAgent` and generated TypeScript
+- [x] 1 Wire type `StartAgent` and generated TypeScript
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/core.rs, web/src/api/BoardEntry.ts, web/src/api/StartAgent.ts, web/src/api/StartAgentState.ts, web/src/api/index.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
