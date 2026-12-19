@@ -25,6 +25,14 @@ export const State = ({ w }: { w: Word }) => (
   <span class={`px-sys__word px-sys__word--${w.tone}`}>{w.word}</span>
 );
 
+/** Unavailable reasons a login can get (routes.rs, core.rs): a repo still opening, or Pernix stopping. */
+function unavailableText(reason: string): string {
+  if (reason.includes("first fetch pending") || reason.includes("tries to open it now"))
+    return "This repo is still opening. Try again in a moment.";
+  if (reason === "stopping") return "Pernix is stopping. Try again in a moment.";
+  return "Couldn't log in. Try again.";
+}
+
 export function loginError(f: Fail): string {
   if (f.type === "network" || f.type === "offline")
     return "Couldn't reach Pernix. Try to log in again.";
@@ -32,7 +40,7 @@ export function loginError(f: Fail): string {
   const d = f.error.detail;
   if ("bad-request" in d && d["bad-request"].field === "login")
     return "That is not a valid GitHub account name.";
-  if ("unavailable" in d) return "This repo is still opening. Try again in a moment.";
+  if ("unavailable" in d) return unavailableText(d.unavailable.reason);
   if ("store" in d) return "Couldn't open this repo. The reason is shown above.";
   return "Couldn't log in. Try again.";
 }

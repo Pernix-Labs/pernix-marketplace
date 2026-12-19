@@ -522,8 +522,9 @@ export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
     case "description-missing":
       return "Needs a description.";
     case "agent-missing":
+      return "Choose an agent.";
     case "model-missing":
-      return "Agent and model must come from the Pernix agent matrix";
+      return "Choose a model.";
     case "quote-required":
       return "Needs your quote.";
     case "assignee-required":

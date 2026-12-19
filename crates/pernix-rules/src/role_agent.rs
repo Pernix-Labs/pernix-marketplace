@@ -1,6 +1,8 @@
 //! Agent per built-in role (it_59e90fcbf6): the chosen entry, who may set it, and the
 //! Coordinator's entry as the start and Planned checks read it.
 
+use std::borrow::Cow;
+
 use pernix_model::role_agent::{human_set, item_entry, resolve};
 use pernix_model::{
     Action, Actor, AgentRole, DocKind, Effort, Item, ItemType, ModelName, OnceAgent, Op,
@@ -107,6 +109,19 @@ pub fn check_role_start(
     let Some(o) = once else { return Ok(()) };
     check_rights(item, role, o.quote.as_deref(), &by)?;
     check_agent(item, Some(&o.entry), m)
+}
+
+/// The item with a one-start choice in place of its Coordinator's stored entry: AgentSet and
+/// ModelSet of that start check the choice, so it can replace a stored entry that fails them.
+pub(crate) fn for_start<'a>(item: &'a Item, once: Option<&OnceAgent>) -> Cow<'a, Item> {
+    let Some(o) = once else {
+        return Cow::Borrowed(item);
+    };
+    let mut i = item.clone();
+    i.agent = Some(o.entry.agent);
+    i.model = o.entry.model;
+    i.effort = o.entry.effort;
+    Cow::Owned(i)
 }
 
 /// A one-start choice for the Coordinator: rights and agent name.

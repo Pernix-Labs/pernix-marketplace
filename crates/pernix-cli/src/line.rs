@@ -369,7 +369,7 @@ pub fn event(out: &mut Vec<u8>, e: &Event<'_>) {
 /// Display-only POSIX shell quoting of a file name (P2 names may hold any char but `/` and
 /// `\`): bare when only `[A-Za-z0-9._/-]`, else `'...'` with `'` as `'\''`, or `$'...'` with
 /// escapes when it holds a control char, so the line stays one line.
-fn quote(out: &mut Vec<u8>, s: &str) {
+pub(crate) fn quote(out: &mut Vec<u8>, s: &str) {
     let bare = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-');
     if !s.is_empty() && s.chars().all(bare) {
         out.extend_from_slice(s.as_bytes());

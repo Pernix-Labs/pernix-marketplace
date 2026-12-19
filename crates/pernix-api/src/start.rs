@@ -46,7 +46,6 @@ pub async fn start(
     let who = who?;
     let id = item_id(&id)?;
     let req: StartFlowRequest = parse(body, JSON_MAX)?;
-    crate::role_agents::gate(req.once.is_some())?;
     let app = &c.app;
     // The spawn names the caller as `--from`: a verified terminal only, after `may_spawn` (C8).
     let Actor::Agent(caller) = who.actor else {
@@ -145,7 +144,6 @@ pub async fn role_start(
     let who = who?;
     let id = item_id(&id)?;
     let req: RoleStartRequest = parse(body, JSON_MAX)?;
-    crate::role_agents::gate(req.once.is_some())?;
     let actor = who.actor;
     let entry = with_core(&c.app, move |core, _| {
         Ok(core.role_start_check(id, &req, &actor)?)

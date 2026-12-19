@@ -174,7 +174,7 @@ input[aria-readonly="true"]:checked + .px-check__box {
     flex: 1;
   }
   .px-form__side {
-    flex: 0 0 620px;
+    flex: 0 1 620px;
     gap: var(--space-6);
   }
   .px-form__pair {

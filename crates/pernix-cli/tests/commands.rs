@@ -195,6 +195,7 @@ fn every_form_happy_path_and_rejection() {
     );
     w.ok(h, &["item", "qa", &y, "no"]);
     w.ok(h, &["item", "ruling", &x, "--quote", "ship it"]);
+    w.ok(h, &["item", "role-agent", &x, "qa", "--agent", "claude"]);
 
     // Threads.
     let t = w.ok(a, &["thread", "open", &x, "--body", "question"]);
@@ -510,11 +511,8 @@ fn every_form_happy_path_and_rejection() {
         // spec_event.rs::third_reject_exits_escalated (rejection below still runs).
         // `pr grant-merge` needs CI green, which only `System` records (R2-12): its happy path
         // is system.rs::grant_merge_and_approve_after_recorded_green (CI green through fake-gh).
-        // `item role-agent` is refused this release (it_59e90fcbf6 Q3): its accepted path is in
-        // pernix-rules tests/role_agent.rs.
         if f.tag == Some(pernix_model::wire::CmdTag::Dag)
             || f.tag == Some(pernix_model::wire::CmdTag::GrantMerge)
-            || f.tag == Some(pernix_model::wire::CmdTag::SetRoleAgent)
         {
             continue;
         }
