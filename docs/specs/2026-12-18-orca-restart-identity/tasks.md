@@ -3,6 +3,7 @@ status: approved
 createdAt: 2026-12-18T19:42:00Z
 updatedAt: 2026-12-18T19:54:05Z
 approvedAt: 2026-12-18T19:54:05Z
+completedAt: 2026-12-19T01:45:01Z
 ---
 
 # Tasks: Agents keep working after an Orca restart
