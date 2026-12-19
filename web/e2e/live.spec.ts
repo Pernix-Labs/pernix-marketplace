@@ -144,3 +144,19 @@ test("event during an open Move to re-reads the moves", async ({ fake, page }) =
   expect(reads(fake, get)).toBe(n + 1);
   await expect(menu).toBeVisible();
 });
+
+test("project change re-reads the open board without an item event", async ({ fake, page }) => {
+  const { of, change } = setup(fake);
+  const e = of("planned");
+  await ready(page, fake);
+  await showStatus(page, "planned");
+  const name = card(page, e.id).locator(".px-who__name");
+  await expect(name).toHaveText("Opus");
+  const boardN = reads(fake, "GET /api/board");
+  change(e.id, {
+    startAgent: { state: "planned", agent: "claude", model: "claude-sonnet-5-5", effort: "medium" },
+  });
+  fake.emitProject(e.project);
+  await expect(name).toHaveText("Sonnet 5.5");
+  expect(reads(fake, "GET /api/board")).toBe(boardN + 1);
+});

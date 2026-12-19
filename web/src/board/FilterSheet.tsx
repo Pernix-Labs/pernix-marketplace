@@ -1,10 +1,11 @@
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { ItemType } from "../api";
 import { typeLabel } from "../text/labels";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Button } from "../ui/Button";
 import { CountBadge } from "../ui/CountBadge";
 import { Icon } from "../ui/Icon";
+import { toast } from "../ui/toasts";
 import type { FilterBarProps } from "./FilterBar";
 import {
   CheckRows,
@@ -54,6 +55,7 @@ export function FilterSheet(p: FilterBarProps) {
           Filters
           {n > 0 && <CountBadge count={n} tone="accent" />}
         </button>
+        <IconsButton mobile />
       </div>
       {(chips.length > 0 || f.mine) && (
         <div class="px-fb-applied">
@@ -73,6 +75,41 @@ export function FilterSheet(p: FilterBarProps) {
       {/* called, not mounted: one BottomSheet instance swaps content, so sheets never stack */}
       {view && sheet(view, setView, p)}
     </div>
+  );
+}
+
+type IconSheetType = typeof import("./IconSheet").IconSheet;
+
+export function IconsButton({ mobile }: { mobile?: boolean }) {
+  const [Sheet, setSheet] = useState<IconSheetType | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const show = () => {
+    btn.current?.focus(); // Safari does not focus a button on click; the sheet returns focus here
+    import("./IconSheet").then(
+      (m) => setSheet(() => m.IconSheet),
+      () => toast("error", "Couldn't open the icon list. Try again."),
+    );
+  };
+  return (
+    <>
+      {mobile ? (
+        <button
+          ref={btn}
+          type="button"
+          class="px-fb-filters px-fb-filters--icon"
+          aria-label="What the icons mean"
+          aria-haspopup="dialog"
+          onClick={show}
+        >
+          <span aria-hidden="true">?</span>
+        </button>
+      ) : (
+        <button ref={btn} type="button" class="px-fb-chip" aria-haspopup="dialog" onClick={show}>
+          What the icons mean
+        </button>
+      )}
+      {Sheet && <Sheet onClose={() => setSheet(null)} />}
+    </>
   );
 }
 
