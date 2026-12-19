@@ -55,6 +55,12 @@ export function actionText(a: Action): string {
       return "change the effort";
     case "edit-type":
       return "change the type";
+    case "edit-priority":
+      return "change the priority";
+    case "edit-size":
+      return "change the size";
+    case "edit-category":
+      return "change the category";
     case "add-dependency":
       return "add a dependency";
     case "remove-dependency":
@@ -241,6 +247,12 @@ export function fieldLabel(f: Field): string {
       return "Auto Merge";
     case "needs-qa":
       return "QA";
+    case "priority":
+      return "Priority";
+    case "size":
+      return "Size";
+    case "category":
+      return "Category";
     default:
       return assertNever(f, "This field");
   }
@@ -360,7 +372,9 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
       case "quote-not-allowed":
         return "A quote is not allowed here.";
       case "human-word-required":
-        return "You set this agent: an agent changes it only with your words quoted.";
+        return "You set this value: an agent changes it only with your words quoted.";
+      case "category-required":
+        return "The foreman names a category: Feature, Bug, NFR or Chore.";
       case "line-count-required":
         return "Needs the file's line count.";
       case "head-required":
@@ -482,6 +496,14 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
     return `${e["case-mismatch"].case} is unknown, repeated or missing in this run.`;
   if ("doc-not-allowed" in e)
     return `${docLabel(e["doc-not-allowed"].doc)} does not apply to this item type.`;
+  if ("size-not-allowed" in e) {
+    const sizes: Record<ItemType, string> = {
+      task: "A Task is always Tiny.",
+      spec: "A Spec is Small, Medium or Large.",
+      spike: "A Spike is Tiny, Small, Medium or Large.",
+    };
+    return sizes[e["size-not-allowed"].ty];
+  }
   // A listen refusal's daemon message is its text (listen-addresses DD7).
   if ("dag" in e || "listen" in e) return fallback;
   return assertNever(e, fallback);

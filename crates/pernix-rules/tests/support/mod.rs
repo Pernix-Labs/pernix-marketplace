@@ -340,6 +340,9 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
     use Status::*;
     let active_or_later = !matches!(status, Draft | Planned);
     let mut item = Item {
+        priority: None,
+        size: None,
+        category: None,
         id: id(1),
         ty,
         status,
@@ -554,6 +557,9 @@ pub fn prepare(row: RowId, item: &mut Item) {
 
 pub fn create_args(ty: ItemType, status: Status) -> CreateItem {
     CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty,
         status,
         title: "New item".into(),

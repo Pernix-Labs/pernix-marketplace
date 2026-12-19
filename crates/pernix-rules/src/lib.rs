@@ -179,7 +179,10 @@ fn check<B: Board>(
         | C::SetAutoMerge { .. }
         | C::RecordRuling { .. }
         | C::SetRoleAgent { .. }
-        | C::DeclareQa { .. } => Plan::Fields(fields::check(item, kind, by, ctx)?),
+        | C::DeclareQa { .. }
+        | C::EditPriority { .. }
+        | C::EditSize { .. }
+        | C::EditCategory { .. } => Plan::Fields(fields::check(item, kind, by, ctx)?),
         C::AddAttachment(_) => Plan::Attachments(attachments::check(item, kind, by, ctx)?),
         C::OpenThread(_) | C::Reply { .. } | C::ResolveThread { .. } | C::ReopenThread { .. } => {
             Plan::Threads(threads::check(item, kind, by, ctx)?)

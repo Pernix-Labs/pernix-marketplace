@@ -106,11 +106,21 @@ const locks = [
   [{ "auto-approve": "design" }, "autoApprove"],
   ["auto-merge", "autoMerge"],
   ["needs-qa", "needsQa"],
+  ["priority", "priority"],
+  ["size", "size"],
+  ["category", "category"],
   ["assignee", null],
 ] as const satisfies readonly (readonly [Field, FieldKey | null])[];
 
 type Tag<T> = T extends string ? T : keyof T;
 true satisfies [Exclude<Tag<Field>, Tag<(typeof locks)[number][0]>>] extends [never] ? true : false;
+
+test("size-not-allowed goes to the Size field, not the banner", () => {
+  const r: RuleError = { "size-not-allowed": { ty: "spec" } };
+  const e = toErrors(rule(r), "type");
+  expect(e.fields).toEqual({ size: ruleText(r) });
+  expect(e.banner).toBeNull();
+});
 
 test("field-locked maps each Field to its key and its learned lock", () => {
   for (const [field, k] of locks) {

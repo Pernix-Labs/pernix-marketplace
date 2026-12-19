@@ -659,7 +659,7 @@ fn one_start_choices_run_and_are_recorded() {
         &["--use-agent", "claude", "--use-model", "sonnet"],
     );
     check(code, &err, 10);
-    assert!(err.contains("the human set this agent"), "{err}");
+    assert!(err.contains("the human set this value"), "{err}");
     assert!(err.contains("--quote"), "{err}");
     assert_eq!(steps(dir), [""; 0]);
 

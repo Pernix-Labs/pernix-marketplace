@@ -455,6 +455,8 @@ fn create_defaults_per_type() {
             CreateItem {
                 needs_qa: Some(true),
                 quote: Some("go".into()),
+                // The foreman names a category (R3.6).
+                category: Some(Category::Bug),
                 ..create_args(ItemType::Task, Status::Draft)
             },
             key("c2"),
@@ -521,7 +523,8 @@ fn edit_type_defaults() {
                 i.needs_qa = Some(false);
                 i.skips = Skips::NONE.with(Stage::Qa).with(Stage::Pr);
             }
-            try_apply(&mut i, CommandKind::EditType { ty: to }, &H).unwrap();
+            let size = (to == ItemType::Spec).then_some(Size::Small);
+            try_apply(&mut i, CommandKind::EditType { size, ty: to }, &H).unwrap();
             let label = format!("{from:?} -> {to:?}");
             assert_eq!(i.ty, to, "{label}");
             if from == to {
@@ -547,7 +550,15 @@ fn edit_type_defaults() {
     // Spec -> Task drops the QA bit: undeclared means not skipped yet.
     let mut i = fixture(ItemType::Spec, Status::Planned);
     i.skips = Skips::ALL;
-    try_apply(&mut i, CommandKind::EditType { ty: ItemType::Task }, &H).unwrap();
+    try_apply(
+        &mut i,
+        CommandKind::EditType {
+            size: None,
+            ty: ItemType::Task,
+        },
+        &H,
+    )
+    .unwrap();
     assert_eq!(i.skips, Skips::NONE.with(Stage::CodeReview).with(Stage::Pr));
 }
 
@@ -597,7 +608,7 @@ fn fingerprint_tags() {
     let (none, yes, no) = (with(None), with(Some(true)), with(Some(false)));
     assert!(none != yes && yes != no && none != no);
     // Task keeps One-Off's tag 0; Spike is new.
-    let ty = |t| fingerprint(&CommandKind::EditType { ty: t });
+    let ty = |t| fingerprint(&CommandKind::EditType { size: None, ty: t });
     assert_eq!(ty(ItemType::Task), fp(|h| h.tag(7).tag(0)));
     assert_eq!(ty(ItemType::Spec), fp(|h| h.tag(7).tag(1)));
     assert_eq!(ty(ItemType::Spike), fp(|h| h.tag(7).tag(2)));

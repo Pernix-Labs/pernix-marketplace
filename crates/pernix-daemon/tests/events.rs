@@ -139,12 +139,13 @@ async fn ring_overflow_and_stalled_subscriber() {
         // Short histories: each item toggles its type back and forth.
         let id = &ids[((n - 1) / 2) % ids.len()];
         let ty = if n % 2 == 1 { "spec" } else { "task" };
-        events += apply(
-            id,
-            format!("k{n}"),
-            json!({"kind": "edit-type", "type": ty}),
-        )
-        .await;
+        // A Task to Spec needs the size (R4.2).
+        let body = if ty == "spec" {
+            json!({"kind": "edit-type", "type": ty, "size": "small"})
+        } else {
+            json!({"kind": "edit-type", "type": ty})
+        };
+        events += apply(id, format!("k{n}"), body).await;
     }
 
     // The stalled reader: whatever was buffered, then one `resync`, then the end of the body.

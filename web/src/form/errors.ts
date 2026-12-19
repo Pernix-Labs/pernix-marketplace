@@ -24,6 +24,9 @@ const KEYS: readonly string[] = [
   "agent",
   "model",
   "effort",
+  "priority",
+  "size",
+  "category",
   "deps",
   "skips",
   "reason",
@@ -85,6 +88,10 @@ function fromRule(e: RuleError, out: FormErrors): void {
       );
       if (k) out.fields[k] = ruleText(e);
       else out.banner = ruleSegs(e);
+      return;
+    }
+    if ("size-not-allowed" in e) {
+      out.fields.size = ruleText(e);
       return;
     }
     if ("field-locked" in e) {

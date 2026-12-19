@@ -65,7 +65,24 @@ fn effort() -> CommandKind {
     }
 }
 fn edit_type() -> CommandKind {
-    CommandKind::EditType { ty: ItemType::Spec }
+    CommandKind::EditType {
+        size: Some(Size::Small),
+        ty: ItemType::Spec,
+    }
+}
+fn priority() -> CommandKind {
+    CommandKind::EditPriority {
+        priority: Priority::High,
+        quote: None,
+    }
+}
+fn size() -> CommandKind {
+    CommandKind::EditSize { size: Size::Tiny }
+}
+fn category() -> CommandKind {
+    CommandKind::EditCategory {
+        category: Category::Bug,
+    }
 }
 fn skips(s: Skips) -> CommandKind {
     CommandKind::SetSkips {
@@ -286,6 +303,19 @@ fn actors_per_command() {
     );
     actor_rule(
         Status::Draft,
+        priority,
+        &[H, FM],
+        not_allowed(Action::EditPriority),
+    );
+    actor_rule(Status::Draft, size, &[H, FM], not_allowed(Action::EditSize));
+    actor_rule(
+        Status::Draft,
+        category,
+        &[H, FM],
+        not_allowed(Action::EditCategory),
+    );
+    actor_rule(
+        Status::Draft,
         ruling,
         &[H, FM],
         not_allowed(Action::RecordRuling),
@@ -480,12 +510,17 @@ fn events_carry_from_and_to() {
     try_apply(&mut i, edit_type(), &H).unwrap();
     let h = i.history.as_slice();
     assert_eq!(
-        [&h[h.len() - 2].op, &h[h.len() - 1].op],
+        [&h[h.len() - 3].op, &h[h.len() - 2].op, &h[h.len() - 1].op],
         [
             &Op::Type {
                 from: ItemType::Task,
                 to: ItemType::Spec,
                 docs,
+            },
+            // The Task's stored size was unset; the Spec takes the given one (R4.1).
+            &Op::Size {
+                from: None,
+                to: Size::Small,
             },
             // D14: retype to Spec stores unset.
             &Op::AutoApprove {
@@ -505,7 +540,8 @@ fn events_carry_from_and_to() {
             to: Some(true)
         }
     );
-    assert_eq!(i.history.len(), 8);
+    // The retype also sets the size (Size event after Type).
+    assert_eq!(i.history.len(), 9);
 }
 
 #[test]
@@ -555,7 +591,15 @@ fn edit_type_events_carry_reset_fields() {
     i.auto_merge = Some(true);
     let docs = i.docs.clone();
     assert!(docs.is_some());
-    try_apply(&mut i, CommandKind::EditType { ty: ItemType::Task }, &H).unwrap();
+    try_apply(
+        &mut i,
+        CommandKind::EditType {
+            size: None,
+            ty: ItemType::Task,
+        },
+        &H,
+    )
+    .unwrap();
     let ops: Vec<_> = i.history.as_slice().iter().map(|e| e.op.clone()).collect();
     assert_eq!(
         ops,
@@ -564,6 +608,10 @@ fn edit_type_events_carry_reset_fields() {
                 from: ItemType::Spec,
                 to: ItemType::Task,
                 docs,
+            },
+            Op::Size {
+                from: None,
+                to: Size::Tiny,
             },
             Op::AutoApprove {
                 from: Some(DocSet::NONE.with(DocKind::Design)),
@@ -607,7 +655,14 @@ fn edit_of(item: &Item, field: Field) -> Option<CommandKind> {
         }
         Field::AutoMerge => CommandKind::SetAutoMerge { on: Some(true) },
         Field::NeedsQa => CommandKind::DeclareQa { needs: true },
-        Field::Project | Field::Repo | Field::Assignee | Field::Dependency => {
+        Field::Project
+        | Field::Repo
+        | Field::Assignee
+        | Field::Dependency
+        // No status lock on an open item (R2.2): only Done and Abandoned refuse these.
+        | Field::Priority
+        | Field::Size
+        | Field::Category => {
             return None;
         }
     })
@@ -707,7 +762,15 @@ fn edit_type_keeps_auto_merge() {
             let mut i = fixture(from, Status::Draft);
             i.auto_merge = own;
             i.auto_approve = Some(DocSet::NONE);
-            try_apply(&mut i, CommandKind::EditType { ty: to }, &H).unwrap();
+            try_apply(
+                &mut i,
+                CommandKind::EditType {
+                    size: (to == ItemType::Spec).then_some(Size::Small),
+                    ty: to,
+                },
+                &H,
+            )
+            .unwrap();
             assert_eq!(i.auto_merge, own, "{from:?} {own:?}");
             let ev = i
                 .history
@@ -749,7 +812,15 @@ fn edit_type_resets_auto_approve_to_unset() {
         for own in [None, Some(DocSet::NONE), one, Some(DocSet::ALL)] {
             let mut i = fixture(from, Status::Draft);
             i.auto_approve = own;
-            try_apply(&mut i, CommandKind::EditType { ty: to }, &H).unwrap();
+            try_apply(
+                &mut i,
+                CommandKind::EditType {
+                    size: (to == ItemType::Spec).then_some(Size::Small),
+                    ty: to,
+                },
+                &H,
+            )
+            .unwrap();
             let to_own = None;
             assert_eq!(i.auto_approve, to_own, "{from:?} {own:?}");
             let ev = i
@@ -774,9 +845,25 @@ fn fm_edit_type_stores_no_own_value() {
     let mut i = fixture(ItemType::Spec, Status::Draft);
     i.auto_approve = None;
     i.auto_merge = None;
-    try_apply(&mut i, CommandKind::EditType { ty: ItemType::Task }, &fm()).unwrap();
+    try_apply(
+        &mut i,
+        CommandKind::EditType {
+            size: None,
+            ty: ItemType::Task,
+        },
+        &fm(),
+    )
+    .unwrap();
     assert_eq!((i.auto_approve, i.auto_merge), (None, None));
-    try_apply(&mut i, CommandKind::EditType { ty: ItemType::Spec }, &fm()).unwrap();
+    try_apply(
+        &mut i,
+        CommandKind::EditType {
+            size: Some(Size::Small),
+            ty: ItemType::Spec,
+        },
+        &fm(),
+    )
+    .unwrap();
     assert_eq!((i.auto_approve, i.auto_merge), (None, None));
     assert_eq!(i.auto_approve_resolved(false), DocSet::NONE);
     assert!(!i.auto_merge_resolved(false));
@@ -787,7 +874,10 @@ fn fm_edit_type_stores_no_own_value() {
 /// retype over it is accepted.
 #[test]
 fn fm_edit_type_refused_over_own_value() {
-    let to_one_off = || CommandKind::EditType { ty: ItemType::Task };
+    let to_one_off = || CommandKind::EditType {
+        size: None,
+        ty: ItemType::Task,
+    };
     let mut i = fixture(ItemType::Spec, Status::Draft);
     i.auto_approve = Some(DocSet::ALL);
     i.auto_merge = None;

@@ -125,6 +125,9 @@ const ops = variants<Op>()(
       once: false,
     },
   },
+  { priority: { from: "medium", to: "high", quote: "customer ask" } },
+  { size: { from: "small", to: "large" } },
+  { category: { from: "bug", to: "chore" } },
 );
 true satisfies Covers<Op, typeof ops>;
 
@@ -139,6 +142,21 @@ true satisfies Covers<Channel, typeof channels>;
 test("every op and actor maps to non-empty text", () => {
   for (const op of ops) expect(opText(op, view)).not.toBe("");
   for (const a of actors) expect(actorText(a)).not.toBe("");
+});
+
+test("priority, size and category: from, to, quote; a missing from reads Not set", () => {
+  expect(ops.slice(-3).map((op) => opText(op, view))).toEqual([
+    "Priority: Medium → High: “customer ask”",
+    "Size: Small → Large",
+    "Category: Bug → Chore",
+  ]);
+  expect(opText({ priority: { from: null, to: "low", quote: null } }, view)).toBe(
+    "Priority: Not set → Low",
+  );
+  expect(opText({ size: { from: null, to: "tiny" } }, view)).toBe("Size: Not set → Tiny");
+  expect(opText({ category: { from: null, to: "feature" } }, view)).toBe(
+    "Category: Not set → Feature",
+  );
 });
 
 test("capacity override names the in-progress item limit (D5, F10)", () => {

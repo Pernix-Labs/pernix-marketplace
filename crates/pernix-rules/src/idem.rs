@@ -4,12 +4,12 @@
 //! byte for `Option`. Never `derive(Hash)` or `mem::discriminant`.
 
 use pernix_model::{
-    AgentActor, AgentRole, AssignmentStart, CaseOutcome, CaseResult, Check, CheckState, Ci,
-    CommandKind, ContentHash, CreateItem, Dag, DagCommand, DagCoord, DagVerdict, DocKind, DocSet,
-    Effort, EndReason, FailClass, GitSha, History, Id, IdemKey, InlineStr, ItemType, LineRange,
-    MaterializeResult, MediaType, Millis, MoveArgs, NewAttachment, NewDependency, NewPost, Pick,
-    PrVerdict, RedCause, RoleAgent, Round, RuleError, Skips, Stage, StartArgs, StartAssignee,
-    Status, Until, Verdict, VerifyMode, Via, Waiver, WorktreeFate,
+    AgentActor, AgentRole, AssignmentStart, CaseOutcome, CaseResult, Category, Check, CheckState,
+    Ci, CommandKind, ContentHash, CreateItem, Dag, DagCommand, DagCoord, DagVerdict, DocKind,
+    DocSet, Effort, EndReason, FailClass, GitSha, History, Id, IdemKey, InlineStr, ItemType,
+    LineRange, MaterializeResult, MediaType, Millis, MoveArgs, NewAttachment, NewDependency,
+    NewPost, Pick, PrVerdict, Priority, RedCause, RoleAgent, Round, RuleError, Size, Skips, Stage,
+    StartArgs, StartAssignee, Status, Until, Verdict, VerifyMode, Via, Waiver, WorktreeFate,
 };
 
 use crate::Applied;
@@ -198,6 +198,9 @@ tags! {
         AgentRole::Coordinator = 0, AgentRole::Product = 1, AgentRole::Architect = 2,
         AgentRole::Teamlead = 3, AgentRole::Qa = 4,
     }
+    Priority { Priority::Low = 0, Priority::Medium = 1, Priority::High = 2, Priority::Urgent = 3 }
+    Size { Size::Tiny = 0, Size::Small = 1, Size::Medium = 2, Size::Large = 3 }
+    Category { Category::Feature = 0, Category::Bug = 1, Category::Nfr = 2, Category::Chore = 3 }
 }
 
 /// Old values keep their tags 0-2 (stored `fp`, R-3b); `Other` is tag 3 + length + bytes.
@@ -415,6 +418,10 @@ impl Fingerprint for CreateItem {
         put_added(h, self.needs_qa.is_some(), |h| {
             h.tag(tri(self.needs_qa));
         });
+        let given = self.priority.is_some() || self.size.is_some() || self.category.is_some();
+        put_added(h, given, |h| {
+            h.put(&self.priority).put(&self.size).put(&self.category);
+        });
     }
 }
 
@@ -513,7 +520,13 @@ impl Fingerprint for CommandKind {
             C::EditDescription { description } => h.tag(4).put(description),
             C::EditAgentModel { agent, model } => h.tag(5).put(agent).put(model),
             C::EditEffort { effort } => h.tag(6).put(effort),
-            C::EditType { ty } => h.tag(7).put(ty),
+            C::EditType { ty, size } => {
+                h.tag(7).put(ty);
+                put_added(h, size.is_some(), |h| {
+                    h.put(size);
+                });
+                h
+            }
             C::AddDependency { target, until } => h.tag(8).put(target).put(until),
             C::RemoveDependency { target } => h.tag(9).put(target),
             C::SetSkips { skips, reason } => h.tag(10).put(skips).put(reason),
@@ -630,6 +643,9 @@ impl Fingerprint for CommandKind {
                 put_added(h, *once, |_| {});
                 h
             }
+            C::EditPriority { priority, quote } => h.tag(55).put(priority).put(quote),
+            C::EditSize { size } => h.tag(56).put(size),
+            C::EditCategory { category } => h.tag(57).put(category),
         };
     }
 }

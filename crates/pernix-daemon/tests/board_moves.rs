@@ -142,14 +142,14 @@ async fn board_moves_equal_item_moves_per_viewer() {
         );
     }
 
-    // Item read carries `locks` (R8.1): started items lock agent and model; Done locks all 17;
+    // Item read carries `locks` (R8.1): started items lock agent and model; Done locks all 22;
     // an approved doc locks its auto-approve; a fresh draft locks nothing.
     let p = &entries(&h).await;
     let started = p.iter().find(|e| e["title"] == "p1").expect("p1");
     let locks = item(&h, started["id"].as_str().expect("id")).await["locks"].clone();
     assert!(locks.as_array().is_some_and(|l| !l.is_empty()), "{locks}");
     let locks = item(&h, &y).await["locks"].clone();
-    assert_eq!(locks.as_array().map(Vec::len), Some(19), "{locks}");
+    assert_eq!(locks.as_array().map(Vec::len), Some(22), "{locks}");
     let locks = item(&h, &s).await["locks"].clone();
     assert_eq!(locks, json!([{"auto-approve": "requirements"}]));
     let fresh = create(&h, "cf", "task", "Fresh").await;

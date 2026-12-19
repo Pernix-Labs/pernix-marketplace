@@ -207,6 +207,9 @@ test('enum placeholders list their clap values', () => {
     [/pernix review record [^`]*--verdict <([^>]+)>/g, 'review.rs', 'Verdict'],
     [/pernix pr ci [^`]*--ci <([^>]+)>/g, 'pr.rs', 'Ci'],
     [/pernix pr verdict <id> <([^>]+)>/g, 'pr.rs', 'PrVerdict'],
+    [/--size <([^>]*\|[^>]*)>/g, 'status.rs', 'Size'],
+    [/--category <([^>]*\|[^>]*)>/g, 'status.rs', 'Category'],
+    [/--priority <([^>]*\|[^>]*)>/g, 'status.rs', 'Priority'],
   ]
   assert.deepEqual(enumValues('pr.rs', 'Ci'), ['pending', 'green', 'red:own', 'red:infra', 'red:flake'])
   for (const [re, file, name] of cases) {

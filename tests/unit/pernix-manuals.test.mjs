@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '30837178d6a06986b95a0b6f8b45b2c2a6895804ec9f1fa677e201f9bf5dac04',
+  'src/pernix/skills/pernix/SKILL.src.md': '4797f8dea222d50a2589e7ccc36c12d52fc6b8e48be930f905d88bacf3f0aca0',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -156,9 +156,9 @@ test('coordinator is model-invocable', () => {
 
 // Foreman only: 28 400 B, the largest emit (agy, 28 399 B) plus 1 B, for the note and role-agent lines of it_0c94d99892 (coordinator O1); before, 28 195 B: the largest emit (agy, 27 895 B) plus 300 B, for the notes and abandoned-dispose rules (it_3402bde059, foreman ruling msg_bc6a5e00f791); before, 27 000 B (foreman ruling 2026-12-15, D4 reboot procedure of it_d9424794d6); before, 26 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57; P119 Task and Spike, foreman msg_b24316cde4f2).
 // pernix-coordinator SKILL.md: 24 400 B for the R9-1 review-round rules (coordinator ruling msg_9ca9a99f6786); 25 000 B for the one-author-per-doc rules (it_d11dd5437d, coordinator ruling msg_19d90b646a39).
-// Foreman cap 29400 B: largest emit (agy, 29 399 B) rounded up, for it_ed724e9415 and it_0c94d99892 after the merge of main (foreman ruling 2026-12-18).
+// Foreman cap 29480 B: largest emit (agy, 29 479 B) rounded up, for it_f18cf41106 (priority, size and category text, after four cut lines; foreman msg_d300e247aa3a). Before: 29400 B, the largest emit (agy, 29 399 B) rounded up, for it_ed724e9415 and it_0c94d99892 after the merge of main (foreman ruling 2026-12-18).
 test('each manual file at most 24000 bytes', () => {
-  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 29400 : rel.endsWith('pernix-coordinator/SKILL.md') ? 25100 : 24000), `${rel} ${raw(rel).length} B`)
+  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 29480 : rel.endsWith('pernix-coordinator/SKILL.md') ? 25100 : 24000), `${rel} ${raw(rel).length} B`)
 })
 
 test('reference files named from the skill body', () => {
@@ -375,7 +375,7 @@ test('no plan, registry, log, held or old script names', () => {
 })
 
 test('plan concepts mapped to board forms', () => {
-  has(section(F, 'Board state'), "Proposal awaiting the human's go: `pernix item create", '--status draft`', 'Human-asked work: `pernix item create', '--status planned --quote "<verbatim>"`', 'Planned plus `pernix item dep add <id> <target> --until <start|implement>`',
+  has(section(F, 'Board state'), '- Create: `pernix item create --type <type> --size <size> --category <category>', '`--status draft` (proposal)', '`--status planned --quote "<verbatim>"`', 'Planned plus `pernix item dep add <id> <target> --until <start|implement>`',
     'Dispatched = started item', 'Candidate = Draft item', 'Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"`', '`pernix item ruling <id> --quote "<verbatim>"`', 'Thread field = item thread')
 })
 
@@ -384,7 +384,7 @@ test('registry rows are assignment records', () => {
 })
 
 test('item history replaces log lines', () => {
-  has(section(F, 'Board state'), 'The item history replaces log lines for items.', 'Non-item events are not recorded.')
+  has(section(F, 'Board state'), 'The item history replaces log lines for items.')
 })
 
 test('foreman state file is foreman.md only', () => {
@@ -529,7 +529,7 @@ test('start sweep', () => {
 })
 
 test('start order', () => {
-  has(section(F, 'Starting items'), 'order dependencies first, then oldest `createdAt`, unless the human named an order')
+  has(section(F, 'Starting items'), 'take Planned items with no `blocked` flag', 'order `priority` (urgent first, none = medium), `size` (tiny first, none last), oldest `statusSince`, unless the human named an order')
 })
 
 test('worker_done order', () => {
@@ -991,8 +991,8 @@ test('rm-worktree from the item repo, one fate per open record', () => {
 
 test('planned needs agent, model and the human quote', () => {
   const board = section(F, 'Board state')
-  has(board, '`pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`',
-    '`pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status planned --quote "<verbatim>"`')
+  has(board, '`pernix item create --type <type> --size <size> --category <category> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model>` plus `--status draft` (proposal)',
+    '`--status planned --quote "<verbatim>"`')
   has(section(F, 'Spec sizing and breakdown'), '`pernix item move <id> --to planned --quote "<verbatim>"`')
 })
 
@@ -1218,7 +1218,7 @@ const GUARDS = {
   'migrate': { path: 'crates/pernix-api/src/migrate.rs', who: /who\?\.human_only\(Action::Create\)/, grants: ['H'] },
   'pr grant-merge': { file: 'pr.rs', who: /C::GrantMerge => \(Action::GrantMerge, Role::\w+, true\)/ },
   'pr revoke-merge': { file: 'pr.rs', who: /C::RevokeMerge => \(Action::RevokeMerge, Role::\w+, true\)/ },
-  'item edit': { file: 'fields.rs', who: /C::EditType \{ ty \} => \{\s*planning_only\(item, Field::Type\)\?;\s*allow\(by, \w+/ },
+  'item edit': { file: 'fields.rs', who: /C::EditType \{ ty, size \} => \{\s*planning_only\(item, Field::Type\)\?;\s*allow\(by, \w+/ },
 }
 // Forms that change no item: local Orca and git work, reads, the daemon and the watch.
 const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'repo sync', 'worker dispose', 'worker sweep', 'worker rm-worktree',
@@ -1226,8 +1226,9 @@ const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 's
 
 const ROLE_TABLE = [
   // Foreman
-  ['F', 'FM', 'item create --type <x> --title <x> --project <x> --repo <x> --description-file <x> --agent <x> --model <x> --status draft', 'new'],
-  ['F', 'FM', 'item create --type <x> --title <x> --project <x> --repo <x> --description-file <x> --agent <x> --model <x> --status planned --quote ""', 'new'],
+  ['F', 'FM', 'item create --type <x> --size <x> --category <x> --title <x> --project <x> --repo <x> --description-file <x> --agent <x> --model <x>', 'new', 'draft'],
+  ['F', 'FM', 'item edit <x> --priority <x> --quote ""', '-'],
+  ['F', 'FM', 'item edit <x> --size <x> --category <x>', '-'],
   ['F', 'FM', 'item move <x> --to planned --quote ""', 'draft'],
   ['F', 'FM', 'item move <x> --to abandoned --reason "" --quote ""', 'planned'],
   // F5: a legacy pass on an older head; recording the push again opens a new round.
@@ -1256,7 +1257,6 @@ const ROLE_TABLE = [
   ['F', 'FM', 'item qa <x> <x>', 'planned'],
   ['F', 'FM', 'thread open <x> --title <x> --body-file <x>', 'planned'],
   // Human-owned Task (G3): Draft plus a --needs-reply thread; `item start --human` waits for the quoted move to Planned.
-  ['F', 'FM', 'item create --type task --title <x> --project <x> --repo <x> --description-file <x> --agent <x> --model <x> --status draft', 'new'],
   ['F', 'FM', 'thread open <x> --title <x> --body-file <x> --needs-reply --key <x>', 'draft'],
   ['F', '!FM', 'item start <x> --human', 'draft', 'in-progress'],
   ['F', 'FM', 'thread reply <x> <x> --body-file <x> --key <x>', 'planned'],
@@ -1378,7 +1378,7 @@ test('human-owned task starts only after the quoted move to planned', () => {
     const at = b.indexOf(move)
     assert.ok(at >= 0 && at < b.indexOf('pernix item start <id> --human'), `--human start before the quoted move: ${b}`)
   }
-  has(section(F, 'Reaching the human'), '--status draft', '--needs-reply --key <k>', 'after the human answered in that thread')
+  has(section(F, 'Reaching the human'), 'a Draft Task ([Board state](#board-state), Create)', '--needs-reply --key <k>', 'after the human answered in that thread')
 })
 
 test('role table covers every state-changing command', () => {
@@ -1421,11 +1421,8 @@ test('PR closed without merge: nothing recorded, the human is asked', () => {
 })
 
 test('until merge gates the merge, not the start', () => {
-  for (const s of [section(F, 'Board state'), section(F, 'Spec sizing and breakdown')]) {
-    has(s, '`--until merge` gates only the item\'s own merge, not its start')
-    assert.doesNotMatch(s, /start condition[^\n]*merge/)
-  }
-  has(section(F, 'Spec sizing and breakdown'), 'an open `--until merge` edge does not block the start')
+  for (const s of [section(F, 'Board state'), section(F, 'Spec sizing and breakdown')]) assert.doesNotMatch(s, /start condition[^\n]*merge/)
+  has(section(F, 'Spec sizing and breakdown'), '`--until merge` gates only the item\'s own merge, not its start', 'an open `--until merge` edge does not block the start')
 })
 
 // ---- manuals-project-store (F)
@@ -1546,7 +1543,7 @@ test('create and retype refusals stated', () => {
 
 test('pending doc picked up by the start sweep', () => {
   inOrder(section(F, 'Starting items'), 'The sweep also takes entries with a `waiting-foreman` flag and a `pending-review` gate: `pernix item show <id> --json`, each pending doc now in `autoApprove` -> [Gates](#gates).',
-    '`autoApprove` can change with no watch line.', 'Run the start sweep on `created` and `status` lines')
+    'Run the start sweep on `created` and `status` lines')
 })
 
 test('pernix and pernixd upgraded together', () => {

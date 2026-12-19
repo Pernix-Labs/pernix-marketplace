@@ -3,9 +3,21 @@
 
 mod support;
 
-use pernix_model::{Action, CommandKind, ItemType, Role, RowId, RuleError, Status};
+use pernix_model::{
+    Action, Actor, Category, CommandKind, CreateItem, ItemType, Role, RowId, RuleError, Size,
+    Status,
+};
 use pernix_rules::{Applied, TRANSITIONS, apply, create};
 use support::*;
+
+/// The foreman's create: a category, and a size on a Spec or Spike (R3.3, R3.6). Set per call.
+fn for_actor(mut c: CreateItem, actor: &Actor) -> CreateItem {
+    if matches!(actor, Actor::Agent(a) if a.foreman) {
+        c.category = Some(Category::Feature);
+        c.size = (c.ty != ItemType::Task).then_some(Size::Small);
+    }
+    c
+}
 
 type E = Option<RowId>;
 const __: E = None;
@@ -240,7 +252,12 @@ fn creation_rows() {
                 _ => None,
             };
             for (role, actor) in role_pool() {
-                let got = create(create_args(ty, status), key("c1"), &actor, &ctx(&board));
+                let got = create(
+                    for_actor(create_args(ty, status), &actor),
+                    key("c1"),
+                    &actor,
+                    &ctx(&board),
+                );
                 let label = format!("{ty:?} create {status:?} by {role:?}");
                 // AS, RV and QA are plain agents before an item exists.
                 let role = if matches!(role, Role::AS | Role::RV | Role::QA) {
@@ -593,7 +610,7 @@ mod create_with_deps_and_skips {
             (args(&[dep(2, Until::Start)], qa, None), H, reason.clone()),
             (args(&[], qa, Some(" ")), H, reason),
             (
-                args(&[], qa, Some("r")),
+                for_actor(args(&[], qa, Some("r")), &fm()),
                 fm(),
                 RuleError::HumanOnly {
                     action: Action::SetSkips,
@@ -626,7 +643,7 @@ mod create_with_deps_and_skips {
             ty: ItemType::Spike,
             ..args(&[dep(2, Until::Start)], None, None)
         };
-        let item = create(ok, key("c1"), &fm(), &ctx(&b)).unwrap();
+        let item = create(for_actor(ok, &fm()), key("c1"), &fm(), &ctx(&b)).unwrap();
         assert_eq!(item.skips, Skips::ALL);
     }
 }
@@ -791,7 +808,7 @@ fn create_with(
     actor: &pernix_model::Actor,
     board: &VecBoard,
 ) -> Result<pernix_model::Item, RuleError> {
-    let mut c = create_args(ty, status);
+    let mut c = for_actor(create_args(ty, status), actor);
     c.auto_approve = aa;
     c.auto_merge = am;
     create(c, key("c1"), actor, &ctx(board))

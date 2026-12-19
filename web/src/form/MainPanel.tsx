@@ -1,13 +1,14 @@
 import { useRef, useState } from "preact/hooks";
-import type { ItemType } from "../api";
+import type { Category, ItemType, Priority } from "../api";
 import { type EditorApi, MarkdownEditor } from "../editor/MarkdownEditor";
 import { Link } from "../router";
-import { typeLabel } from "../text/labels";
+import { categoryLabel, NOT_SET, priorityLabel, sizeLabel, typeLabel } from "../text/labels";
 import { Copyable } from "../ui/Copyable";
 import { Radio } from "../ui/Radio";
+import { Select } from "../ui/Select";
 import { TextField } from "../ui/TextField";
 import { toast } from "../ui/toasts";
-import type { FieldKey, FormValues } from "./state";
+import { type FieldKey, type FormValues, retype, SIZES } from "./state";
 import {
   DESCRIPTION_HELPER,
   DESCRIPTION_PLACEHOLDER,
@@ -30,6 +31,14 @@ export type PanelProps = {
 };
 
 const TYPES: ItemType[] = ["task", "spec", "spike"];
+const PRIORITY_OPTIONS = (["low", "medium", "high", "urgent"] as Priority[]).map((p) => ({
+  value: p,
+  label: priorityLabel(p),
+}));
+const CATEGORY_OPTIONS = (["feature", "bug", "nfr", "chore"] as Category[]).map((c) => ({
+  value: c,
+  label: categoryLabel(c),
+}));
 
 type Mod = typeof import("../attach/upload");
 
@@ -39,12 +48,17 @@ export function MainPanel({
   field,
   mobile,
   item,
+  saved = null,
   followUp,
+  sizeHelp,
   roHelp,
   onUploading,
 }: PanelProps & {
   item: string | null;
+  /** The item's saved type and size as a form; absent or null on create. */
+  saved?: Pick<FormValues, "type" | "size"> | null;
   followUp: string | null;
+  sizeHelp?: string | null;
   /** Helper under a read-only description (Done, Abandoned or another login's item). */
   roHelp: string | null;
   onUploading?: (b: boolean) => void;
@@ -52,6 +66,9 @@ export function MainPanel({
   const type = field("type", TYPE_HELPER);
   const title = field("title", TITLE_HELPER);
   const desc = field("description");
+  const pri = field("priority");
+  const sz = field("size", sizeHelp ?? undefined);
+  const cat = field("category");
   const [m, setM] = useState<Mod | null>(null);
   const api = useRef<EditorApi>(undefined);
   return (
@@ -64,8 +81,44 @@ export function MainPanel({
           value={v.type}
           invalid={!!type.error}
           readOnly={type.readOnly}
-          onChange={(t) => set({ type: t as ItemType })}
+          onChange={(t) => set(retype(v, t as ItemType, item !== null, saved))}
         />
+      </div>
+      <div class="px-form__pair">
+        <div data-field="priority">
+          <Select
+            label={fieldKeyLabel("priority")}
+            options={PRIORITY_OPTIONS}
+            value={v.priority || (item === null ? "medium" : null)}
+            placeholder={NOT_SET}
+            size={mobile ? "touch" : "md"}
+            {...pri}
+            onChange={(p) => set({ priority: p as Priority })}
+          />
+        </div>
+        <div data-field="size">
+          <Select
+            label={fieldKeyLabel("size")}
+            options={SIZES[v.type].map((s) => ({ value: s, label: sizeLabel(s) }))}
+            value={v.type === "task" ? "tiny" : v.size || null}
+            placeholder={NOT_SET}
+            size={mobile ? "touch" : "md"}
+            {...sz}
+            readOnly={sz.readOnly || v.type === "task"}
+            onChange={(s) => set({ size: s as FormValues["size"] })}
+          />
+        </div>
+        <div data-field="category">
+          <Select
+            label={fieldKeyLabel("category")}
+            options={CATEGORY_OPTIONS}
+            value={v.category || null}
+            placeholder={NOT_SET}
+            size={mobile ? "touch" : "md"}
+            {...cat}
+            onChange={(c) => set({ category: c as Category })}
+          />
+        </div>
       </div>
       <div data-field="title">
         <TextField

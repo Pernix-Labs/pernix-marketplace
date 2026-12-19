@@ -13,6 +13,7 @@ import {
   merge,
   projectOptions,
   repoOptions,
+  retype,
 } from "./state";
 
 const row = (repo: string, project: string | null): RepoRow => ({
@@ -285,6 +286,9 @@ describe("fromView / equal", () => {
       agent: "claude",
       model: "opus",
       effort: "low",
+      priority: "",
+      size: "",
+      category: "",
       deps: [
         { target: "item-1", until: "start" },
         { target: "item-2", until: "merge" },
@@ -297,7 +301,14 @@ describe("fromView / equal", () => {
       relatesTo: ["item-0"],
     });
     expect(diff(v, view())).toEqual([]);
-    expect(fromView(item("it_1"))).toMatchObject({ agent: "", model: "", effort: "" });
+    expect(fromView(item("it_1"))).toMatchObject({
+      agent: "",
+      model: "",
+      effort: "",
+      priority: "",
+      size: "",
+      category: "",
+    });
   });
   test("sets compare without order; any field change is unequal", () => {
     const v = fromView(view());
@@ -479,5 +490,33 @@ describe("Task QA declaration (R4.6)", () => {
       { kind: "edit-type", type: "task" },
       { kind: "declare-qa", needs: false },
     ]);
+  });
+});
+
+describe("priority, size and category (R3.1, R4.1, R8.8)", () => {
+  test("untouched create sends none of the three", () => {
+    const body = createPlan(values());
+    expect(body).not.toHaveProperty("priority");
+    expect(body).not.toHaveProperty("size");
+    expect(body).not.toHaveProperty("category");
+  });
+  test("retype Task -> Spec with a size sends one command with it", () => {
+    const base = view({ type: "task", size: "tiny" });
+    const v = { ...fromView(base), type: "spec" as const, size: "small" as const };
+    expect(diff(v, base).map((d) => d.cmd)).toEqual([
+      { kind: "edit-type", type: "spec", size: "small" },
+    ]);
+  });
+  test("saved Medium Spec, Task, Spec again: size is Medium and diff is empty", () => {
+    const base = view({ type: "spec", size: "medium" });
+    const saved = fromView(base);
+    const task = { ...saved, ...retype(saved, "task", true, saved) };
+    const again = { ...task, ...retype(task, "spec", true, saved) };
+    expect(again.size).toBe("medium");
+    expect(diff(again, base)).toEqual([]);
+  });
+  test("edit of an item without values sends none when another field changes", () => {
+    const v = { ...fromView(view()), title: "T2" };
+    expect(diff(v, view()).map((d) => d.cmd)).toEqual([{ kind: "edit-title", title: "T2" }]);
   });
 });

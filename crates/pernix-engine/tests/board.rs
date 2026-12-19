@@ -17,6 +17,9 @@ use proptest::prelude::*;
 /// The entry `Index::put` writes for `item`.
 fn entry(item: &Item) -> Entry {
     Entry {
+        priority: None,
+        size: None,
+        category: None,
         id: item.id,
         repo: 0,
         project: 0,

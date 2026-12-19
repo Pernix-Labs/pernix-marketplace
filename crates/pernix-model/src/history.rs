@@ -13,7 +13,7 @@ use crate::note::Note;
 use crate::pr::{Check, Ci, MergeRefusal, PrVerdict};
 use crate::qa::Waiver;
 use crate::review::Verdict;
-use crate::status::{ItemType, Skips, Stage, Status};
+use crate::status::{Category, ItemType, Priority, Size, Skips, Stage, Status};
 use crate::text::{AgentName, GitSha, IdemKey, MachineName, ModelName};
 use crate::time::Millis;
 
@@ -243,6 +243,19 @@ pub enum Op {
     SpikeAccepted(Box<SpikeAccept>),
     /// Agent of a role on this item, or for one start (it_59e90fcbf6). Boxed: <= 128 B.
     RoleAgent(Box<crate::role_agent::RoleAgentChange>),
+    Priority {
+        from: Option<Priority>,
+        to: Priority,
+        quote: Option<Box<str>>,
+    },
+    Size {
+        from: Option<Size>,
+        to: Size,
+    },
+    Category {
+        from: Option<Category>,
+        to: Category,
+    },
 }
 
 /// The losing side of a last-writer-wins merge, kept verbatim (P3 D8).

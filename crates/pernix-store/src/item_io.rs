@@ -25,9 +25,10 @@ use crate::layout::{
 use crate::lines::{self, ActorTable, NotesRec, ThreadRec};
 use crate::seal;
 use crate::text::{
-    ActorText, LEGACY_ONE_OFF, OutcomeText, TimeText, doc_kind_name, effort_name, fnv1a,
-    fnv1a_from, item_type_name, legacy_one_off, parse_doc_kind, parse_effort, parse_item_type,
-    parse_outcome, parse_stage, parse_status, parse_time, parse_until, stage_name, status_name,
+    ActorText, LEGACY_ONE_OFF, OutcomeText, TimeText, category_name, doc_kind_name, effort_name,
+    fnv1a, fnv1a_from, item_type_name, legacy_one_off, parse_category, parse_doc_kind,
+    parse_effort, parse_item_type, parse_outcome, parse_priority, parse_size, parse_stage,
+    parse_status, parse_time, parse_until, priority_name, size_name, stage_name, status_name,
     until_name,
 };
 
@@ -240,6 +241,16 @@ pub(crate) fn render_md(
     if let Some(m) = machine.0 {
         w.tokens("machine", m.as_str());
     }
+    // After `machine`: an older pernixd reads the head in order and stops at the first unknown key.
+    if let Some(p) = item.priority {
+        w.tokens("priority", priority_name(p));
+    }
+    if let Some(s) = item.size {
+        w.tokens("size", size_name(s));
+    }
+    if let Some(c) = item.category {
+        w.tokens("category", category_name(c));
+    }
     w.finish();
     out.extend_from_slice(item.description.as_bytes());
     Ok(())
@@ -313,6 +324,7 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machi
     let mut rev = None;
     let mut wrote = None;
     let mut machine = Machine(None);
+    let (mut priority, mut size, mut category) = (None, None, None);
     for f in Reader::new(head) {
         let f = f.map_err(|(l, e)| (l, fm(e)))?;
         let at = |r: Corruption| (f.line, r);
@@ -395,6 +407,9 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machi
             "rev" => rev = Some(s.parse::<u32>().map_err(|_| at(fm(FmError::BadScalar)))?),
             "wrote" => wrote = Some(time(s)?),
             "machine" => machine = Machine(Some(txt(line, parse_machine_name(s))?)),
+            "priority" => priority = Some(name(line, parse_priority(s))?),
+            "size" => size = Some(name(line, parse_size(s))?),
+            "category" => category = Some(name(line, parse_category(s))?),
             _ => return Err(at(fm(FmError::UnknownKey))),
         }
     }
@@ -418,6 +433,9 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machi
         agent,
         model,
         effort,
+        priority,
+        size,
+        category,
         assignee,
         deps: deps.ok_or(missing)?,
         skips,

@@ -1,14 +1,17 @@
 import { expect, test } from "vitest";
 import { system } from "../../e2e/fake/fixtures";
 import type {
+  Category,
   Ci,
   DocGate,
   DocKind,
   Effort,
   FlagKind,
   ItemType,
+  Priority,
   PrVerdict,
   RedCause,
+  Size,
   Stage,
   Status,
   Until,
@@ -16,13 +19,16 @@ import type {
 } from "../api";
 import { ciLabel, prVerdictLabel, redCauseText, verdictLabel } from "./history";
 import {
+  categoryLabel,
   docLabel,
   effortLabel,
   flagLabel,
   gateLabel,
+  priorityLabel,
   projectKey,
   projectLabel,
   repoLabel,
+  sizeLabel,
   stageLabel,
   statusLabel,
   statusText,
@@ -75,6 +81,9 @@ const verdicts = variants<Verdict>()("pass", "changes-requested");
 const prVerdicts = variants<PrVerdict>()("pending", "changes", "approved");
 const cis = variants<Ci>()("pending", "green", { red: "own" });
 const causes = variants<RedCause>()("own", "infra", "flake");
+const priorities = variants<Priority>()("low", "medium", "high", "urgent");
+const sizes = variants<Size>()("tiny", "small", "medium", "large");
+const categories = variants<Category>()("feature", "bug", "nfr", "chore");
 
 true satisfies Covers<Status, typeof statuses>;
 true satisfies Covers<FlagKind, typeof flags>;
@@ -88,6 +97,9 @@ true satisfies Covers<Verdict, typeof verdicts>;
 true satisfies Covers<PrVerdict, typeof prVerdicts>;
 true satisfies Covers<Ci, typeof cis>;
 true satisfies Covers<RedCause, typeof causes>;
+true satisfies Covers<Priority, typeof priorities>;
+true satisfies Covers<Size, typeof sizes>;
+true satisfies Covers<Category, typeof categories>;
 
 test("every variant maps to non-empty text", () => {
   const all = [
@@ -103,6 +115,9 @@ test("every variant maps to non-empty text", () => {
     ...prVerdicts.map(prVerdictLabel),
     ...cis.map(ciLabel),
     ...causes.map(redCauseText),
+    ...priorities.map(priorityLabel),
+    ...sizes.map(sizeLabel),
+    ...categories.map(categoryLabel),
   ];
   for (const t of all) expect(t).not.toBe("");
 });
@@ -147,6 +162,9 @@ test("design strings", () => {
     "Changes requested",
   ]);
   expect(cis.map(ciLabel)).toEqual(["Running", "PASS", "FAIL"]);
+  expect(priorities.map(priorityLabel)).toEqual(["Low", "Medium", "High", "Urgent"]);
+  expect(sizes.map(sizeLabel)).toEqual(["Tiny", "Small", "Medium", "Large"]);
+  expect(categories.map(categoryLabel)).toEqual(["Feature", "Bug", "NFR", "Chore"]);
 });
 
 test("unknown variant at runtime returns the raw value", () => {

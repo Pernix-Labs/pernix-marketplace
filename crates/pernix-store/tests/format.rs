@@ -122,6 +122,9 @@ fn first() -> Item {
         post: id(2),
     };
     let mut item = Item {
+        priority: None,
+        size: None,
+        category: None,
         id: id(0xd4),
         ty: ItemType::Spec,
         status: Status::Pr,

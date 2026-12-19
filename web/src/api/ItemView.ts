@@ -5,6 +5,7 @@ import type { AssignmentView } from "./AssignmentView";
 import type { AttachmentView } from "./AttachmentView";
 import type { AutoApproveSetting } from "./AutoApproveSetting";
 import type { AutoMergeSetting } from "./AutoMergeSetting";
+import type { Category } from "./Category";
 import type { DagView } from "./DagView";
 import type { Dependency } from "./Dependency";
 import type { DocKind } from "./DocKind";
@@ -19,11 +20,13 @@ import type { MoveView } from "./MoveView";
 import type { NoteView } from "./NoteView";
 import type { Outcome } from "./Outcome";
 import type { PrState } from "./PrState";
+import type { Priority } from "./Priority";
 import type { QaView } from "./QaView";
 import type { ReviewView } from "./ReviewView";
 import type { RoleAgentView } from "./RoleAgentView";
 import type { SealPathView } from "./SealPathView";
 import type { SealView } from "./SealView";
+import type { Size } from "./Size";
 import type { SpikeState } from "./SpikeState";
 import type { Stage } from "./Stage";
 import type { StartRequestView } from "./StartRequestView";
@@ -35,4 +38,4 @@ import type { ThreadView } from "./ThreadView";
  * `GET /api/items/{id}` (R6.2). `ActorRef`s are resolved; `Op` details keep raw
  * actor indices, resolvable through `actors`.
  */
-export type ItemView = { id: string, type: ItemType, status: Status, statusSince: Millis, title: string, description: string, descriptionHtml: string, project: string, repo: string, login: string, agent: string | null, model: string | null, effort: Effort | null, assignee: AssigneeView, deps: Array<Dependency>, skips: Array<Stage>, autoApprove: Array<DocKind>, autoMerge: boolean, docs: [DocState, DocState, DocState, DocState] | null, branch: string | null, head: string | null, review: ReviewView, qa: QaView, pr: PrState | null, assignments: Array<AssignmentView>, attachments: Array<AttachmentView>, threads: Array<ThreadView>, notes: Array<NoteView>, submissions: Array<SubmissionView>, actors: Array<ActorView>, createdBy: ActorView, humanGo: boolean, relatesTo: Array<string>, outcome: Outcome | null, history: Array<HistoryView>, moves: [MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView], flags: Array<Flag>, seal: SealView, writable: boolean, locks?: Array<Field>, prUrl?: string, tampered?: Array<SealPathView>, startRequest?: StartRequestView, dag?: DagView, autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, };
+export type ItemView = { id: string, type: ItemType, status: Status, statusSince: Millis, title: string, description: string, descriptionHtml: string, project: string, repo: string, login: string, agent: string | null, model: string | null, effort: Effort | null, assignee: AssigneeView, deps: Array<Dependency>, skips: Array<Stage>, autoApprove: Array<DocKind>, autoMerge: boolean, docs: [DocState, DocState, DocState, DocState] | null, branch: string | null, head: string | null, review: ReviewView, qa: QaView, pr: PrState | null, assignments: Array<AssignmentView>, attachments: Array<AttachmentView>, threads: Array<ThreadView>, notes: Array<NoteView>, submissions: Array<SubmissionView>, actors: Array<ActorView>, createdBy: ActorView, humanGo: boolean, relatesTo: Array<string>, outcome: Outcome | null, history: Array<HistoryView>, moves: [MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView], flags: Array<Flag>, seal: SealView, writable: boolean, locks?: Array<Field>, prUrl?: string, tampered?: Array<SealPathView>, startRequest?: StartRequestView, dag?: DagView, autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, priority?: Priority, size?: Size, category?: Category, };

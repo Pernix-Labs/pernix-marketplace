@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use pernix_model::text::{parse_agent_name, parse_model_name, parse_project_key, parse_repo_key};
 use pernix_model::{
-    Actor, Assignee, Dependency, Id, Item, ItemId, ItemType, Millis, ProjectKey, RepoKey,
-    SealCheck, Skips, Status,
+    Actor, Assignee, Category, Dependency, Id, Item, ItemId, ItemType, Millis, Priority,
+    ProjectKey, RepoKey, SealCheck, Size, Skips, Status,
 };
 
 use crate::attach::io_err;
@@ -17,8 +17,8 @@ use crate::layout::{ITEM_MD, ITEMS_DIR, validate_login};
 use crate::repo::Repo;
 use crate::seal;
 use crate::text::{
-    LEGACY_ONE_OFF, legacy_one_off, parse_actor, parse_item_type, parse_stage, parse_status,
-    parse_time, parse_until,
+    LEGACY_ONE_OFF, legacy_one_off, parse_actor, parse_category, parse_item_type, parse_priority,
+    parse_size, parse_stage, parse_status, parse_time, parse_until,
 };
 
 /// Board summary of every item of every opened repo.
@@ -59,6 +59,10 @@ pub struct Entry {
     /// `Index::name`; `u16` (a handful of agents and models) keeps the entry at 112 B.
     pub agent: Option<u16>,
     pub model: Option<u16>,
+    pub priority: Option<Priority>,
+    /// Resolved size (`Item::size_resolved`): a Task without a stored size reads as Tiny.
+    pub size: Option<Size>,
+    pub category: Option<Category>,
     pub status_since: Millis,
     pub wrote: Millis,
     pub rev: u32,
@@ -210,6 +214,9 @@ impl Index {
                 assignee: Who::None,
                 agent: None,
                 model: None,
+                priority: None,
+                size: None,
+                category: None,
                 status_since: Millis(0),
                 wrote: Millis(0),
                 rev: 0,
@@ -243,6 +250,7 @@ impl Index {
         let (mut legacy, mut related) = (false, Box::default());
         let (mut project, mut repo, mut deps, mut skips) = (None, None, None, None);
         let (mut agent, mut model, mut assignee) = (None, None, Who::None);
+        let (mut priority, mut size, mut category) = (None, None, None);
         let (mut rev, mut wrote) = (None, None);
         for f in r.by_ref() {
             let f = f.map_err(|(l, e)| (l, fm(e)))?;
@@ -281,6 +289,9 @@ impl Index {
                     let m = parse_model_name(s).map_err(|e| at(Corruption::Value(e)))?;
                     model = Some(short(intern(&mut self.names, m.as_str())));
                 }
+                "priority" => priority = Some(named(line, parse_priority(s))?),
+                "size" => size = Some(named(line, parse_size(s))?),
+                "category" => category = Some(named(line, parse_category(s))?),
                 "assignee" => {
                     assignee = match parse_actor(s).map_err(|e| at(Corruption::Value(e)))? {
                         Actor::Human => Who::Human,
@@ -349,6 +360,9 @@ impl Index {
             assignee,
             agent,
             model,
+            priority,
+            size: size.or_else(|| (ty == ItemType::Task).then_some(Size::Tiny)),
+            category,
             status_since: since.ok_or(missing)?,
             wrote: wrote.ok_or(missing)?,
             rev: rev.ok_or(missing)?,
@@ -498,6 +512,9 @@ impl Index {
             },
             agent: item.agent.map(|a| short(intern(names, a.as_str()))),
             model: item.model.map(|m| short(intern(names, m.as_str()))),
+            priority: item.priority,
+            size: item.size_resolved(),
+            category: item.category,
             status_since: item.status_since,
             wrote,
             rev,
@@ -602,5 +619,26 @@ mod tests {
     #[test]
     fn entry_is_at_most_112_bytes() {
         assert!(size_of::<Entry>() <= 112, "{}", size_of::<Entry>());
+    }
+
+    #[test]
+    fn scan_reads_a_task_without_size_as_tiny() {
+        let head = |ty: &str| {
+            format!(
+                "---\ntype: {ty}\nstatus: draft\nstatusSince: 1970-01-01T00:00:00.020Z\n\
+                 title: Fixture\nproject: pernix\nrepo: pernix\nblockedBy: []\n\
+                 skips: []\nrev: 1\nwrote: 1970-01-01T00:00:00.020Z\n---\n"
+            )
+        };
+        let mut ix = Index::default();
+        let mut scratch = Vec::new();
+        let (task, _) = ix
+            .parse(head("task").as_bytes(), &mut scratch)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        let (spec, _) = ix
+            .parse(head("spec").as_bytes(), &mut scratch)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(task.size, Some(Size::Tiny));
+        assert_eq!(spec.size, None);
     }
 }

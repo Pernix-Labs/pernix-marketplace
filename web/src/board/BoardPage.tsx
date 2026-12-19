@@ -305,10 +305,13 @@ function Loaded({
   const shown = optimistic.apply(applyFilters(entries, filters, h, names));
 
   const fkey = JSON.stringify(filters);
-  const slots = useRef<{ fkey: string; cols?: Map<Status, string[]> }>({ fkey });
+  const slots = useRef<{ fkey: string; cols?: Map<Status, string[]>; shown?: BoardEntry[] }>({
+    fkey,
+  });
   if (slots.current.fkey !== fkey) slots.current = { fkey };
-  const cols = columns(shown, slots.current.cols);
+  const cols = columns(shown, slots.current.cols, slots.current.shown);
   slots.current.cols = cols;
+  slots.current.shown = shown;
 
   const byId = useMemo(() => {
     const m = new Map<string, { entry: BoardEntry; sig: string }>();

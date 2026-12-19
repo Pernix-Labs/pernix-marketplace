@@ -586,7 +586,7 @@ describe("details", () => {
       ] as const) {
         const s = html(<Details view={v({ type })} system={null} mobile={mobile} />);
         expect(s).toContain(
-          `<dl class="px-kvs"><div class="px-kv"><dt class="px-kv__key">Type</dt><dd class="px-kv__val">${label}</dd></div><div class="px-kv"><dt class="px-kv__key">Assignee</dt>`,
+          `<dl class="px-kvs"><div class="px-kv"><dt class="px-kv__key">Type</dt><dd class="px-kv__val">${label}</dd></div><div class="px-kv"><dt class="px-kv__key">Category</dt><dd class="px-kv__val">Not set</dd></div><div class="px-kv"><dt class="px-kv__key">Priority</dt><dd class="px-kv__val">Not set</dd></div><div class="px-kv"><dt class="px-kv__key">Size</dt><dd class="px-kv__val">Not set</dd></div><div class="px-kv"><dt class="px-kv__key">Assignee</dt>`,
         );
       }
   });

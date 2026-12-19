@@ -92,6 +92,8 @@ const errors = variants<RuleError>()(
   "quote-required",
   "quote-not-allowed",
   "human-word-required",
+  "category-required",
+  { "size-not-allowed": { ty: "spec" } },
   "line-count-required",
   "head-required",
   "unknown-case",
@@ -407,6 +409,9 @@ const actions = variants<Action>()(
   "set-listen-addrs",
   "set-cards-per-column",
   "set-role-agent",
+  "edit-priority",
+  "edit-size",
+  "edit-category",
 );
 true satisfies Covers<Action, typeof actions>;
 const textFields = variants<TextField>()(
@@ -445,6 +450,9 @@ const fields = variants<Field>()(
   { "auto-approve": "design" },
   "auto-merge",
   "needs-qa",
+  "priority",
+  "size",
+  "category",
 );
 true satisfies Covers<Field, typeof fields>;
 
@@ -608,6 +616,19 @@ test("test-cases rule texts (R3.4, R3.6, R5.3, R7.1)", () => {
   );
   expect(ruleText({ "doc-not-allowed": { doc: "design" } })).toBe(
     "Design does not apply to this item type.",
+  );
+  expect(ruleText({ "size-not-allowed": { ty: "task" } })).toBe("A Task is always Tiny.");
+  expect(ruleText({ "size-not-allowed": { ty: "spec" } })).toBe(
+    "A Spec is Small, Medium or Large.",
+  );
+  expect(ruleText({ "size-not-allowed": { ty: "spike" } })).toBe(
+    "A Spike is Tiny, Small, Medium or Large.",
+  );
+  expect(ruleText("category-required")).toBe(
+    "The foreman names a category: Feature, Bug, NFR or Chore.",
+  );
+  expect(ruleText("human-word-required")).toBe(
+    "You set this value: an agent changes it only with your words quoted.",
   );
 });
 

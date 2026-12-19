@@ -126,6 +126,9 @@ fn seeded_remote(d: &Daemon, id: &str) -> (PathBuf, String) {
     let html: Arc<str> = Arc::from("<p>x</p>");
     let mut render = move |_: &str, _| Arc::clone(&html);
     let c = CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty: ItemType::Task,
         status: Status::Draft,
         title: format!("seed {id}").into(),

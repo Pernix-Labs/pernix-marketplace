@@ -677,6 +677,9 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
     let ar = |b: u16| actor_ref(b, n);
     let (agent, model, eff, _) = (h.names.1, h.names.2, h.names.3, h.names.0);
     let mut item = Item {
+        priority: None,
+        size: None,
+        category: None,
         id: id5(h.id),
         ty: if h.ty { ItemType::Spec } else { ItemType::Task },
         status: pick(&Status::ALL, h.status),
@@ -1101,8 +1104,8 @@ proptest! {
 
 use rules::{CAP, ENTROPY, VecBoard, att, create_args, ctx, id, mv, role_pool, start_args};
 
-/// 43 `CommandKind` variants (0..=42) plus 3 extra `Move` slots, as in the rules props.
-const KINDS: u8 = 46;
+/// 46 `CommandKind` variants (0..=45) plus 3 extra `Move` slots, as in the rules props.
+const KINDS: u8 = 49;
 
 fn rtext(b: u8) -> Box<str> {
     ["", "x", "because: \"y\"", "a longer reason é"][usize::from(b % 4)].into()
@@ -1223,9 +1226,13 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
         6 => C::EditEffort {
             effort: [None, Some(Effort::Low), Some(Effort::High)][usize::from(p % 3)],
         },
-        7 => C::EditType {
-            ty: [ItemType::Task, ItemType::Spec][usize::from(p % 2)],
-        },
+        7 => {
+            let ty = [ItemType::Task, ItemType::Spec][usize::from(p % 2)];
+            C::EditType {
+                size: (ty == ItemType::Spec).then_some(Size::Small),
+                ty,
+            }
+        }
         8 => C::AddDependency {
             target: id(1 + p % 8),
             until: [Until::Start, Until::Implement, Until::Merge][usize::from(q % 3)],
@@ -1396,6 +1403,26 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
         },
         41 => C::Resume,
         42 => C::RecordRuling { quote: rtext(p) },
+        43 => C::EditPriority {
+            priority: [
+                Priority::Low,
+                Priority::Medium,
+                Priority::High,
+                Priority::Urgent,
+            ][usize::from(p % 4)],
+            quote: ropt(q),
+        },
+        44 => C::EditSize {
+            size: [Size::Tiny, Size::Small, Size::Medium, Size::Large][usize::from(p % 4)],
+        },
+        45 => C::EditCategory {
+            category: [
+                Category::Feature,
+                Category::Bug,
+                Category::Nfr,
+                Category::Chore,
+            ][usize::from(p % 4)],
+        },
         _ => C::Move(MoveArgs {
             to: Status::ALL[usize::from(p % 9)],
             reason: ropt(q),
@@ -1482,7 +1509,7 @@ type Step = (u8, [u8; 4], usize, bool);
 
 fn resolve(item: &Item, n: usize, (ix, b, a, bias): Step) -> (CommandKind, Actor) {
     if bias
-        && matches!(ix % KINDS, 0 | 43..)
+        && matches!(ix % KINDS, 0 | 46..)
         && let Some(m) = allowed_move(item, a, b[0])
     {
         return m;
@@ -1542,6 +1569,9 @@ proptest! {
         let mk = |st, who: &Actor| {
             let mut c = create_args(ty, st);
             c.title = " Title: \"#1\" null ".into();
+            // The foreman's creates need a category, and a size on a Spec or Spike (R3.3, R3.6).
+            c.category = Some(Category::Bug);
+            c.size = (ty != ItemType::Task).then_some(Size::Small);
             create(
                 c,
                 parse_idem_key("create").unwrap(),

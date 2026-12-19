@@ -22,7 +22,7 @@ use crate::pr::PrState;
 use crate::project::RulingSource;
 use crate::qa::{CaseResult, CaseReview, QaPhase};
 use crate::review::Verdict;
-use crate::status::{ItemType, Skips, Status};
+use crate::status::{Category, ItemType, Priority, Size, Skips, Status};
 use crate::text::{ContentHash, DispatchId, GitSha, Handle, IdemKey, ProjectKey, RepoKey, TaskId};
 use crate::time::Millis;
 
@@ -607,10 +607,13 @@ pub enum CmdTag {
     RecordSpikeReport,
     AcceptSpike,
     SetRoleAgent,
+    EditPriority,
+    EditSize,
+    EditCategory,
 }
 
 impl CmdTag {
-    pub const COUNT: usize = Self::SetRoleAgent as usize + 1;
+    pub const COUNT: usize = Self::EditCategory as usize + 1;
 
     /// Every tag, declaration order (`ALL[i] as usize == i`).
     pub const ALL: [Self; Self::COUNT] = [
@@ -668,6 +671,9 @@ impl CmdTag {
         Self::RecordSpikeReport,
         Self::AcceptSpike,
         Self::SetRoleAgent,
+        Self::EditPriority,
+        Self::EditSize,
+        Self::EditCategory,
     ];
 
     /// Exhaustive: a new `CommandKind` variant fails to compile here.
@@ -727,6 +733,9 @@ impl CmdTag {
             K::RecordSpikeReport { .. } => Self::RecordSpikeReport,
             K::AcceptSpike { .. } => Self::AcceptSpike,
             K::SetRoleAgent { .. } => Self::SetRoleAgent,
+            K::EditPriority { .. } => Self::EditPriority,
+            K::EditSize { .. } => Self::EditSize,
+            K::EditCategory { .. } => Self::EditCategory,
         }
     }
 }
@@ -792,6 +801,15 @@ pub struct BoardEntry<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub outcome: Option<Outcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub priority: Option<Priority>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub size: Option<Size>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub category: Option<Category>,
 }
 
 /// Seal state of the item's committed files (P3 seals).
@@ -888,6 +906,15 @@ pub struct ItemView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub role_agents: Option<Vec<crate::role_agent::RoleAgentView>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub priority: Option<Priority>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub size: Option<Size>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub category: Option<Category>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2798,7 +2825,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 54);
+        assert_eq!(CmdTag::COUNT, 57);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

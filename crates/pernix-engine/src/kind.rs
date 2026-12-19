@@ -30,7 +30,10 @@ pub const fn kind(op: &Op) -> EventKind {
         | Op::DependencyAdded(_)
         | Op::DependencyRemoved(_)
         | Op::Branch { .. }
-        | Op::Push(_) => K::Field,
+        | Op::Push(_)
+        | Op::Priority { .. }
+        | Op::Size { .. }
+        | Op::Category { .. } => K::Field,
         Op::Assignee { .. }
         | Op::AssignmentStarted { .. }
         | Op::AssignmentEnded { .. }

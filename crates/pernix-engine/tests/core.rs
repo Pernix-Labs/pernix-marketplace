@@ -161,6 +161,9 @@ fn agent(h: &str) -> Actor {
 
 fn new_item(ty: ItemType, title: &str) -> CreateItem {
     CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty,
         needs_qa: None,
         status: Status::Draft,

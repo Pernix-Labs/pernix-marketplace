@@ -82,6 +82,53 @@ pub enum ItemType {
     Spike,
 }
 
+impl ItemType {
+    /// Task: tiny. Spec: small, medium, large. Spike: all four.
+    pub const fn sizes(self) -> &'static [Size] {
+        match self {
+            Self::Task => &[Size::Tiny],
+            Self::Spec => &[Size::Small, Size::Medium, Size::Large],
+            Self::Spike => &[Size::Tiny, Size::Small, Size::Medium, Size::Large],
+        }
+    }
+}
+
+/// Item priority. Stored on every item from create on.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[repr(u8)]
+pub enum Priority {
+    Low,
+    Medium,
+    High,
+    Urgent,
+}
+
+/// Item size.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[repr(u8)]
+pub enum Size {
+    Tiny,
+    Small,
+    Medium,
+    Large,
+}
+
+/// Item category, on any type.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[repr(u8)]
+pub enum Category {
+    Feature,
+    Bug,
+    Nfr,
+    Chore,
+}
+
 /// Skippable stage, in stage order (R6).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

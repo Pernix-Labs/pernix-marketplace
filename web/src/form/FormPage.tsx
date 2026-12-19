@@ -12,12 +12,16 @@ import { beginMove, choose } from "../move/flow";
 import { goBack, Link, navigate, useRoute } from "../router";
 import { PARAM, type Params } from "../routes";
 import {
+  categoryLabel,
   effortLabel,
   joinSegs,
+  NOT_SET,
+  priorityLabel,
   projectHref,
   projectKey,
   type Seg,
   segsText,
+  sizeLabel,
   statusText,
   typeLabel,
 } from "../text/labels";
@@ -42,6 +46,7 @@ import {
   assignedTo,
   CANCEL,
   CHANGED,
+  CHOOSE_SIZE,
   CREATE,
   CREATE_FAILED,
   changedTo,
@@ -124,6 +129,12 @@ function noteFor(k: FieldKey, v: FormValues): string {
       return changedTo(typeLabel(v.type));
     case "effort":
       return changedTo(v.effort ? effortLabel(v.effort) : NO_EFFORT);
+    case "priority":
+      return changedTo(v.priority ? priorityLabel(v.priority) : NOT_SET);
+    case "size":
+      return changedTo(v.size ? sizeLabel(v.size) : NOT_SET);
+    case "category":
+      return changedTo(v.category ? categoryLabel(v.category) : NOT_SET);
     default:
       return CHANGED;
   }
@@ -431,7 +442,13 @@ function Form({
           field={field}
           mobile={mobile}
           item={id}
+          saved={view ? fromView(view) : null}
           followUp={from}
+          sizeHelp={
+            view?.size === "tiny" && values.type === "spec" && values.size === ""
+              ? CHOOSE_SIZE
+              : null
+          }
           onUploading={setUploading}
           roHelp={
             view && sealed

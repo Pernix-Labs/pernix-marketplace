@@ -88,7 +88,7 @@ Line format: `pernix watch --help`. A rule needs the item -> `pernix item show <
 
 No human reads the terminal, orchestration messages, asks or notifications. The only way to reach the human is an item thread: `pernix thread open`, `pernix thread reply`. Never use a built-in question tool.
 
-- One topic per thread: a question, decision or request, its follow-ups and outcome. Before opening, read the item's threads (`pernix item show <id> --json`) and reply in an open thread on the same topic. A topic with no item gets a Draft Task: `pernix item create --type task --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`. For a human-only action, also open `pernix thread open <id> --title <title> --body-file <file> --needs-reply --key <k>` asking the human to do it. Only after the human answered in that thread: `pernix item move <id> --to planned --quote "<verbatim>"`, then `pernix item start <id> --human`.
+- One topic per thread: a question, decision or request, its follow-ups and outcome. Before opening, read the item's threads (`pernix item show <id> --json`) and reply in an open thread on the same topic. A topic with no item gets a Draft Task ([Board state](#board-state), Create). For a human-only action, also open `pernix thread open <id> --title <title> --body-file <file> --needs-reply --key <k>` asking the human to do it. Only after the human answered in that thread: `pernix item move <id> --to planned --quote "<verbatim>"`, then `pernix item start <id> --human`.
 - Human only, never run them: `orca repo add`, a restart, a Windows run, `pernix project charter edit`, `pernix project ruling retire`, `pernix migrate`, `pernix pr grant-merge`, `pernix pr revoke-merge`, the [Gates](#gates) Auto Approve, Auto Merge and skips commands, upgrading `pernix` and `pernixd`.
 - `pernix item list --json` or any `pernix` command exit 4, except `pernix worker dispose` and `pernix worker rm-worktree` (live dispatch, [C traffic](#c-traffic)): the `pernix` skill, Exit codes; a thread asking the human to upgrade `pernix` and `pernixd` together. No retry, no install.
 - Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths. Every post is plain full sentences.
@@ -118,12 +118,10 @@ Unsure -> a thread to the human.
 
 ## Board state
 
-The board holds every item, spawn and plan fact.
-
-- Proposal awaiting the human's go: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`.
-- Human-asked work: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status planned --quote "<verbatim>"`, with the human's words that asked for it.
+- Create: `pernix item create --type <type> --size <size> --category <category> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model>` plus `--status draft` (proposal) or `--status planned --quote "<verbatim>"` (the human's words that asked for it).
+- Size is your estimate: a Task always tiny, a Spec never. Category: `feature` new or changed for the user, `bug` works wrongly, `nfr` speed, security, accessibility, reliability, `chore` upkeep no user notices. Item without one: `pernix item edit <id> --size <size> --category <category>`.
+- Priority comes from the human's words, else medium: after the create, `pernix item edit <id> --priority <priority> --quote "<verbatim>"`. One the human set changes only that way.
 - Hold with a start condition: Planned plus `pernix item dep add <id> <target> --until <start|implement>`.
-- `--until merge` gates only the item's own merge, not its start.
 - Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"` with the human's answer in its thread, then `pernix item start <id> --human`.
 - Human's word only: `pernix item move <id> --to abandoned --reason "<text>" --quote "<verbatim>"`.
 - Never pass `--auto-approve` or `--auto-merge` to `pernix item create`: exit 10, the `pernix` skill, Items; name the asked value on the new item's thread.
@@ -131,7 +129,7 @@ The board holds every item, spawn and plan fact.
 - `pernix item edit <id> --type <task|spike>` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.
 - Human ruling on an item: `pernix item ruling <id> --quote "<verbatim>"`. Thread field = item thread.
 - Spawn rows are the assignment record `pernix item start` writes, read with `pernix item show <id> --json`. Never copy dispatch ids, handles or timestamps anywhere else.
-- The item history replaces log lines for items. Non-item events are not recorded.
+- The item history replaces log lines for items.
 
 - State file `.pernix-foreman/foreman.md` under your cwd. Format:
   ```markdown
@@ -180,8 +178,8 @@ Every Spec item is manageable, self-contained (merges and passes tests alone), t
 - `pernix item start` exit 21 (started, not recorded): run the record command it prints.
 - `pernix item start` exit 22 (limit reached): wait. `--force --reason <text>` or `--capacity-override <reason>` only on a clear human instruction, an urgent request or a blocker.
 - Agent per role: one start > item > project > global > built-in (claude, opus, medium); `roleAgents` in `pernix item show <id> --json` names each role's choice and level. You set any role on an item (`pernix item role-agent`); project and global entries only on the human's word with `--quote "<verbatim>"`. An agent the human set on the item: replace it, also for one start (`--use-agent`), only with the human's `--quote`; else exit 10 `HumanWordRequired`: ask. Commands: `pernix` skill, Role agents.
-- Start sweep: `pernix item list --json`; take Planned items with no `blocked` flag whose start the human approved; order dependencies first, then oldest `createdAt`, unless the human named an order; `pernix item start <id>` each.
-- The sweep also takes entries with a `waiting-foreman` flag and a `pending-review` gate: `pernix item show <id> --json`, each pending doc now in `autoApprove` -> [Gates](#gates). `autoApprove` can change with no watch line.
+- Start sweep: `pernix item list --json`; take Planned items with no `blocked` flag whose start the human approved; order `priority` (urgent first, none = medium), `size` (tiny first, none last), oldest `statusSince`, unless the human named an order; `pernix item start <id>` each.
+- The sweep also takes entries with a `waiting-foreman` flag and a `pending-review` gate: `pernix item show <id> --json`, each pending doc now in `autoApprove` -> [Gates](#gates).
 - The sweep also takes Pr items with `pr.merged` and every `assignments[]` record ended with a `worktreeFate`: report the outcome unless its threads (`pernix item show <id> --json`) hold it, then `pernix item move <id> --to done`.
 - Run the start sweep on `created` and `status` lines, after every `worker_done` and at every resume.
 - Repo not registered in Orca -> a human-owned Task whose thread asks the human to run `orca repo add --path <repo>`.

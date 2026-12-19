@@ -106,8 +106,12 @@ describe("Card", () => {
       flags: [flag("waiting-human", 40), flag("attention", 0)],
       assignee: { agent: { agent: "codex", model: "opus-5.5", handle: "h" } },
       liveness: "working",
+      category: "bug",
+      priority: "high",
+      size: "small",
     });
     const name = cardName(e, NOW);
+    expect(name).toContain("Category Bug, Priority High, Size Small");
     const h = card(e);
     // Visible text: DOM text outside aria-hidden parts, in order, with the pips' role=img label.
     const visible = h
@@ -124,6 +128,9 @@ describe("Card", () => {
       "it_0000000004",
       "Spec",
       "Title it_0000000004",
+      "Bug",
+      "Priority High",
+      "Size Small",
       "Needs attention",
       "now",
       "Waiting on you",
