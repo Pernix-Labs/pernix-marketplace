@@ -742,6 +742,16 @@ mod tests {
                         accept(H1, false),
                         1,
                     ),
+                    // An unrecorded process claiming H1 after a change is refused (R5.2).
+                    step(
+                        at_h1(),
+                        &[P1, P2],
+                        Some((P2, H1)),
+                        H1,
+                        fresh,
+                        refuse(VerifyReason::NoRow, true),
+                        1,
+                    ),
                 ],
             ),
             (
@@ -918,6 +928,38 @@ mod tests {
                     ),
                 ],
             ),
+            (
+                "changed handle, missing or repeated incarnation",
+                vec![
+                    step(
+                        at_h1(),
+                        &[P1],
+                        Some((P1, H1)),
+                        H1,
+                        fresh,
+                        accept(H1, true),
+                        1,
+                    ),
+                    step(
+                        vec![row(H2, PANE, None)],
+                        &[P1],
+                        Some((P1, H1)),
+                        H1,
+                        fresh,
+                        refuse(VerifyReason::NoRow, true),
+                        1,
+                    ),
+                    step(
+                        vec![row(H2, PANE, Some(I1)), row(H3, "t3:l3", Some(I1))],
+                        &[P1],
+                        Some((P1, H1)),
+                        H1,
+                        fresh,
+                        refuse(VerifyReason::NoRow, true),
+                        1,
+                    ),
+                ],
+            ),
         ]
     }
 
@@ -1005,6 +1047,17 @@ mod tests {
             to_json(&lock(&back.recs)),
             to_json(&lock(&ids.recs)),
             "saved file loads back"
+        );
+        fs::write(
+            dir.join(format!("{FILE}.tmp")),
+            br#"{"v":1,"terminals":[]}"#,
+        )
+        .unwrap();
+        let beside = load(&data, Millis(3), starts(&live));
+        assert_eq!(
+            to_json(&lock(&beside.recs)),
+            to_json(&lock(&ids.recs)),
+            "leftover tmp, whole file loads"
         );
         fs::write(dir.join(FILE), b"{not json").unwrap();
         let damaged = load(&data, Millis(77), starts(&live));
