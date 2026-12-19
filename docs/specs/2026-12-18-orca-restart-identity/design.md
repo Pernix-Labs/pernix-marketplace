@@ -1,8 +1,8 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-12-18T19:25:00Z
-updatedAt: 2026-12-18T19:35:42Z
-approvedAt: 2026-12-18T19:35:42Z
+updatedAt: 2026-12-19T01:31:32Z
+approvedAt: null
 ---
 
 # Design: Agents keep working after an Orca restart
@@ -199,6 +199,7 @@ Copy is taken **inside** save lock, so a later writer always has a same or newer
 ### C5. CLI
 
 - `StartPlan.from: Option<Handle>`, serde default, skipped when none. Daemon sets it from `at(caller)`. `start.rs:319` uses it, else environment handle.
+- `pernix role start`: `RoleStartPlan.from`, same. `own_worktree` uses `at`, `run_role` uses `plan.from`.
 - `worker.rs`: own handles = environment handle **and** handle of row whose `tabId:leafId` or `recordedPaneKey` equals `ORCA_PANE_KEY`, from `terminal list` it already reads. Used by `bound_run` and by own-terminal guard. Still no daemon call. No identity proof needed: guard only refuses more.
 
 ## Handles: every place
@@ -220,11 +221,11 @@ Claims always yield H1, so places that compare **recorded** handles need no chan
 | `watch.rs:1725` `close_moved` | `row` | Unchanged, must be exact |
 | `liveness.rs:136` `resolve` last step | `row` | `at`, so no false `gone` after pernixd restart |
 | `status.rs:150` open assignments with terminal | `row` | `at` |
-| `api/start.rs:197` `placement` | Search by handle | `at` |
+| `api/start.rs:197` `placement`, `own_worktree` (`pernix role start`) | Search by handle | `at` |
 | `verify.rs:86` `is_foreman` | One handle | All handles of agent (C3) |
 | `routes.rs:1783` `focus_terminal` | Handle to Orca | `at(handle)`, so terminal link of changed agent works |
 | `core.rs` `apply`: `Start`, `Restart`, `RecordDispatch` | Handle from receipt or `--handle` stored as given | `first(handle)`: foreman linking with H2 stores H1 |
-| CLI `start.rs:319`, `worker.rs:163`, `:303` | Environment handle | C5 |
+| CLI `start.rs:319`, `run_role` (`pernix role start`), `worker.rs:163`, `:303` | Environment handle | C5 |
 
 **Foreman.** Run bound to H1 (not yet re-bound) or H2: role. Run bound to another agent's handle: no role (R2.3). Worker whose dispatch row still has H1 and whose Run has H2 gets no foreman role by the change (R2.5).
 
@@ -264,6 +265,7 @@ Doorbell text stays. `pernix watch --drain` works with old handle in environment
 | --- | --- | --- |
 | `<data>/identities.json`: `{"v":1,"terminals":[{"incarnation","handle","at","later":[[handle,ms]],"procs":[[pid,start]]}]}` | **Local**, never in `pernix` branch | Ignores it. After a downgrade: today's behaviour |
 | `StartPlan.from` | Wire, CLI to local daemon, optional | Absent -> CLI uses environment handle |
+| `RoleStartPlan.from` (`pernix role start`, PR #195) | Wire, CLI to local daemon, optional | Absent -> CLI uses environment handle |
 | `Terminal.incarnation` | Memory | None |
 
 - **No change to items, history, project files or `watch.jsonl`. No two-release rollout.** `SCHEMA` and `PROTOCOL` stay.
@@ -434,3 +436,4 @@ None.
 
 - 2026-12-18: first draft.
 - 2026-12-18: coordinator review and foreman rulings. Worker terminal found by `assigneePaneKey` and `processIncarnation`, not worktree. Refusals ask for a new terminal. Save order, `procs` cleanup, read after request before recording (RR3), dispose of a replaced handle (RR7). Two agents known before the change: conditions stated. Manual cap and Windows settled. Trace of new R3.6.
+- 2026-12-19: `RoleStartPlan.from` of `pernix role start` (PR #195, tasks.md K5) added to C5, handles table and data table (R7.1).
