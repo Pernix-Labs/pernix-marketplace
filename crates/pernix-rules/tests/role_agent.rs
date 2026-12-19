@@ -201,6 +201,29 @@ fn unknown_agent_refused_model_not_checked() {
     );
 }
 
+/// Red before: accepted here, then refused by every start while Orca's list is fresh. The default
+/// keeps `opus`: `planned_and_start_take_the_chosen_coordinator`.
+#[test]
+fn coordinator_entry_that_cannot_start_is_refused_when_set() {
+    let b = VecBoard::default();
+    let mut i = fixture(ItemType::Task, Status::Planned);
+    let unlisted_effort = RoleAgent {
+        effort: Effort::parse("ultra"),
+        ..entry("claude", Some("opus-5.5"))
+    };
+    for e in [
+        entry("claude", Some("opus")),
+        entry("claude", None),
+        unlisted_effort,
+    ] {
+        let r = run(&mut i, set(AgentRole::Coordinator, Some(e), None), &H, &b);
+        let Err(RuleError::Preconditions(p)) = r else {
+            panic!("{e:?}: {r:?}")
+        };
+        assert_eq!((p.row, p.primary), (RowId::T5, PreFailure::ModelMissing));
+    }
+}
+
 /// `pernix role start`: the item's Coordinator only, the four roles below it only, and another
 /// agent for one start with the human's word when the human set the role's own. Never on a closed
 /// item, never on a Spike, which has no Coordinator, and on a Task `qa` only.
