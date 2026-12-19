@@ -396,6 +396,7 @@ const TERMINAL: Table = Table {
         opt("recordedPaneKey", Ty::Str(PATH), 8),
         opt("agentIdentity", Ty::Str(ID), 9),
         opt("lastOutputAt", Ty::Num, 10),
+        opt("incarnationId", Ty::Str(ID), 11),
     ],
 };
 
@@ -1240,6 +1241,7 @@ impl Walk<'_, '_> {
                     writable: flag(r[5]).unwrap_or_default(),
                     orphaned: flag(r[6]).unwrap_or_default(),
                     last_output_at: num(r[10]),
+                    incarnation: o(r[11])?,
                 });
             }
             Kind::Message => out.messages.push(Message {
@@ -1596,6 +1598,7 @@ mod tests {
                 writable: true,
                 orphaned: false,
                 last_output_at: Some(1_700_000_000_000),
+                incarnation: None,
             }
         );
         assert_eq!(t[1].pane_key.as_ref(), "tab-b:leaf-2");

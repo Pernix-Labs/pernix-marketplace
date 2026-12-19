@@ -127,6 +127,9 @@
   gap: var(--space-3);
   min-width: 0;
 }
+.px-annotate__notes[hidden] {
+  display: none;
+}
 .px-annotate__block--note {
   background: color-mix(in srgb, var(--accent-solid) 6%, transparent);
 }

@@ -85,9 +85,7 @@ const SYSTEM_ONLY: [&str; 4] = [
 /// escalated coord; its happy path is in `pernix-engine/tests/dag.rs`, here it has rejections only.
 /// `grant-merge` needs CI green, which only `System` records (R2-12); its HTTP happy path is
 /// `ci_recorder.rs::grant_merge_and_approve_after_recorded_green` (CI green through `fake-gh`).
-/// `set-role-agent` is refused this release (it_59e90fcbf6 Q3): its accepted path is in
-/// pernix-rules tests/role_agent.rs.
-const NO_HAPPY_PATH: [&str; 3] = ["dag", "grant-merge", "set-role-agent"];
+const NO_HAPPY_PATH: [&str; 2] = ["dag", "grant-merge"];
 
 fn sha(n: u8) -> String {
     format!("{n:02x}").repeat(20)
@@ -169,6 +167,12 @@ async fn every_command_kind_happy_path_and_rejection() {
     w.ok(&h, &y, skips).await;
     w.ok(&h, &x, json!({"kind": "record-ruling", "quote": "ship it"}))
         .await;
+    w.ok(
+        &h,
+        &x,
+        json!({"kind": "set-role-agent", "role": "qa", "entry": {"agent": "claude"}, "quote": null}),
+    )
+    .await;
 
     // Threads (any actor; resolve by H or author).
     let t = w.ok(&a, &x, merged(post("question"), "open-thread")).await;
@@ -415,17 +419,6 @@ async fn every_command_kind_happy_path_and_rejection() {
         assert_eq!(e["detail"]["rule"], "item-terminal", "{body}: {e}");
         rejected.insert(body["kind"].as_str().expect("kind").to_owned());
     }
-    // Refused this release before the rules (it_59e90fcbf6 Q3), the item untouched.
-    let body = json!({"kind": "set-role-agent", "role": "qa", "entry": {"agent": "claude"}, "quote": null});
-    let r = cmd(&h, &z, "zr", &body).await;
-    let e = err(&r, 400);
-    assert!(
-        e["message"]
-            .as_str()
-            .is_some_and(|m| m.contains("next release")),
-        "{e}"
-    );
-    rejected.insert("set-role-agent".to_owned());
     assert_eq!(rejected.len(), TAGS.len());
     assert_eq!(item(&h, &z).await["history"], before["history"]);
     d.stop();

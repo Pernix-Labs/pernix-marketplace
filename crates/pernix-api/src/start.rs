@@ -15,8 +15,10 @@ use pernix_engine::orca::Published;
 use pernix_engine::prompt::start_prompt;
 use pernix_engine::rules::matrix::Matrix;
 use pernix_engine::verify::NotVerified;
+use pernix_model::text::{Handle, parse_handle};
 use pernix_model::wire::{
-    Placement, StartFlowRequest, StartPhase, StartPlan, StartReceipt, VerifyReason,
+    Placement, RoleStartPlan, RoleStartRequest, StartFlowRequest, StartPhase, StartPlan,
+    StartReceipt, VerifyReason,
 };
 use pernix_model::{Actor, Item, ItemType, RoleAgentLevel, RoleAgentView};
 
@@ -45,7 +47,6 @@ pub async fn start(
     let who = who?;
     let id = item_id(&id)?;
     let req: StartFlowRequest = parse(body, JSON_MAX)?;
-    crate::role_agents::gate(req.once.is_some())?;
     let app = &c.app;
     // The spawn names the caller as `--from`: a verified terminal only, after `may_spawn` (C8).
     let Actor::Agent(caller) = who.actor else {
@@ -54,6 +55,7 @@ pub async fn start(
         return Err(ApiError::NotVerified(NotVerified {
             reason: VerifyReason::InOrcaTerminalWithoutClaim { handle: None },
             data_age_ms: None,
+            moved: false,
         }));
     };
     match req.phase {
@@ -69,6 +71,7 @@ pub async fn start(
                     once.as_ref(),
                 )?;
                 let (placement, base_branch) = placement(&p, caller.handle.as_str(), &r.repo);
+                let from = current(&p, caller.handle.as_str());
                 let standards = core.standards(id);
                 Ok(to_json(&plan(
                     core.matrix(),
@@ -79,6 +82,7 @@ pub async fn start(
                     r.path.to_string_lossy().into(),
                     placement,
                     base_branch,
+                    from,
                 )))
             })
             .await
@@ -130,6 +134,53 @@ pub async fn start(
     }
 }
 
+/// `pernix role start`: the rights, the role's agent and the caller's worktree. Records nothing:
+/// the CLI starts the agent, as any worker the Coordinator starts.
+pub async fn role_start(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Result<Who, ApiError>,
+    Path(id): Path<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Cli)?;
+    let who = who?;
+    let id = item_id(&id)?;
+    let req: RoleStartRequest = parse(body, JSON_MAX)?;
+    let actor = who.actor;
+    let entry = with_core(&c.app, move |core, _| {
+        Ok(core.role_start_check(id, &req, &actor)?)
+    })
+    .await?;
+    // Only an agent passes the check: the Coordinator, verified by its Orca terminal.
+    let own = match &who.actor {
+        Actor::Agent(a) => own_worktree(&c.app.published(), a.handle.as_str()),
+        Actor::Human | Actor::System => None,
+    };
+    let (handle, worktree, worktree_path) = own.ok_or(ApiError::Unavailable("worktree"))?;
+    Ok(to_json(&RoleStartPlan {
+        entry,
+        worktree,
+        worktree_path,
+        from: parse_handle(&handle).ok(),
+    }))
+}
+
+/// Current handle, Orca id and path of the worktree the terminal of `handle` runs in.
+fn own_worktree(p: &Published, handle: &str) -> Option<(Box<str>, Box<str>, Box<str>)> {
+    let t = p.terms.at(handle)?;
+    Some((
+        t.handle.clone(),
+        t.worktree_id.clone(),
+        worktree_path(p, &t.worktree_id)?,
+    ))
+}
+
+/// The caller's current handle: the row of `handle`, else its agent's (C5).
+fn current(p: &Published, handle: &str) -> Option<Handle> {
+    parse_handle(&p.terms.at(handle)?.handle).ok()
+}
+
 /// D2 inputs from the item, its Coordinator entry and the matrix (C14, D21, R12.8, R12.13).
 #[allow(clippy::too_many_arguments, reason = "the plan's inputs")]
 fn plan(
@@ -141,6 +192,7 @@ fn plan(
     repo_path: Box<str>,
     placement: Placement,
     base_branch: Option<Box<str>>,
+    from: Option<Handle>,
 ) -> StartPlan {
     let entry = chosen.entry;
     let agent = entry.agent.as_str();
@@ -166,6 +218,7 @@ fn plan(
         repo_path,
         placement,
         base_branch,
+        from,
         name: format!("{}-{}", item.id, item.assignments.len() + 1).into(),
         task_title: format!("{} {}", item.id, item.title).into(),
         prompt: start_prompt(item, standards).into(),
@@ -197,11 +250,9 @@ fn worker_args(matrix: &Matrix, chosen: &RoleAgentView) -> (Option<Box<str>>, bo
 fn placement(p: &Published, caller: &str, repo: &str) -> (Placement, Option<Box<str>>) {
     let s = &p.snap;
     let wt = |id: &str| s.worktrees.rows.iter().find(|w| *w.id == *id);
-    let same_repo = s
-        .terminals
-        .rows
-        .iter()
-        .find(|t| *t.handle == *caller)
+    let same_repo = p
+        .terms
+        .at(caller)
         .and_then(|t| wt(&t.worktree_id))
         .is_some_and(|w| *w.repo_id == *repo);
     let base = s
@@ -256,7 +307,11 @@ fn worktree_of(p: &Published, r: &StartReceipt) -> Option<Box<str>> {
                 .find(|t| *t.handle == *r.terminal.as_str())
                 .map(|t| &*t.worktree_id)
         })?;
-    match s.worktrees.rows.iter().find(|w| *w.id == *id) {
+    worktree_path(p, id)
+}
+
+fn worktree_path(p: &Published, id: &str) -> Option<Box<str>> {
+    match p.snap.worktrees.rows.iter().find(|w| *w.id == *id) {
         Some(w) => Some(w.path.clone()),
         None => id.split_once("::").map(|(_, path)| path.into()),
     }

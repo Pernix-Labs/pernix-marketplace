@@ -75,7 +75,7 @@ test("Ready to start: Start first Primary, Start card with pickers and caption, 
   await expect(start).toContainText(
     "Start asks the foreman to start the worker in its own Orca terminal. The item moves to In Progress once the worker is running.",
   );
-  await expect(tab(page).getByRole("heading", { name: "No runs yet" })).toBeVisible();
+  await expect(tab(page).getByRole("heading", { name: "This item has no runs yet" })).toBeVisible();
   await expect(tab(page)).toContainText(
     "Each start adds an attempt here with its agent, terminal and end reason.",
   );
@@ -179,7 +179,9 @@ test("Working: current assignment card and history, newest first", async ({
   await expect(rows.nth(1)).toContainText("Failed: dispatch lost on restart");
   await expect(rows.nth(1)).toContainText("2f8e7aa");
   await expect(hist.locator("thead")).toBeVisible({ visible: !isMobile });
-  await expect(tab(page).getByRole("heading", { name: "No runs yet" })).toHaveCount(0);
+  await expect(tab(page).getByRole("heading", { name: "This item has no runs yet" })).toHaveCount(
+    0,
+  );
 });
 
 test("Orca not answering: the line keeps the last value with its age", async ({
@@ -312,8 +314,9 @@ test("Run failed after the merge: no drop on any tab, and who finishes the item"
   await open(page, fake, v, isMobile);
   for (const path of ["/assignments", "", "/threads"]) {
     await page.goto(`/items/${v.id}${path}`);
-    await expect(banner(page)).toContainText(
-      "The agent's run failed. The pull request is merged. The foreman cleans up and moves the item to Done.",
+    await expect(banner(page)).toContainText("The agent's run failed.");
+    await expect(page.locator(".px-ihead")).toContainText(
+      "The pull request is merged. The foreman cleans up and moves the item to Done.",
     );
     await expect(action(page, "Move to…")).toBeVisible();
     await expect(action(page, "Drop assignment")).toHaveCount(0);
@@ -517,9 +520,7 @@ test.describe("start preconditions", () => {
   }) => {
     await open(page, fake, { ...ASSIGN.ready, model: null, effort: null }, isMobile);
     await action(page, "Start").click();
-    await expect(toasts(page)).toContainText(
-      "Agent and model must come from the Pernix agent matrix",
-    );
+    await expect(toasts(page)).toContainText("Choose a model.");
     await expect(banner(page)).toHaveCount(0);
   });
 });

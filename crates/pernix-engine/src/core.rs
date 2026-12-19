@@ -1252,6 +1252,23 @@ impl Core {
         may_spawn(&item, actor)
     }
 
+    /// `pernix role start`: the caller is `id`'s Coordinator; returns the role's agent, `once`
+    /// first. Nothing about the item changes.
+    pub fn role_start_check(
+        &mut self,
+        id: ItemId,
+        req: &wire::RoleStartRequest,
+        actor: &Actor,
+    ) -> Result<pernix_model::RoleAgent, CoreError> {
+        let (_, item) = self.load(id)?;
+        let board = self.role_board();
+        let once = req.once.as_ref();
+        pernix_rules::role_agent::check_role_start(&item, req.role, once, actor, &self.matrix)
+            .map_err(CoreError::Rule)?;
+        let view = pernix_rules::role_agent::chosen(&item, req.role, &board, once.map(|o| o.entry));
+        Ok(view.entry)
+    }
+
     /// Start record phase (C8): the receipt as a `Start` (or, with `restart_cause`, a `Restart`)
     /// whose assignee carries the item's agent and model, through `command_leased`.
     #[allow(
@@ -1343,6 +1360,16 @@ impl Core {
             && !crate::verify::via_ok(*via, channel)
         {
             return Err(CoreError::BadRequest("via"));
+        }
+        // Stored under the agent's first handle, so a changed agent keeps one identity in items.
+        if let pernix_model::CommandKind::Start(pernix_model::StartArgs {
+            assignee: pernix_model::StartAssignee::Agent(a),
+            ..
+        })
+        | pernix_model::CommandKind::Restart(pernix_model::RestartArgs { start: a, .. })
+        | pernix_model::CommandKind::RecordDispatch(a) = &mut cmd.kind
+        {
+            a.actor.handle = self.watch.terms().first(a.actor.handle);
         }
         let (slot, mut item) = self.load(id)?;
         self.case_ids(slot, &item, &mut cmd)?;
@@ -2655,6 +2682,7 @@ impl Core {
         wire::RoleAgents {
             role_agents,
             history,
+            built_in: pernix_model::RoleAgent::builtin(),
         }
     }
 

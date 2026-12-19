@@ -3015,6 +3015,7 @@ fn terminals_with_items_counts_open_handles() {
         writable: true,
         orphaned: false,
         last_output_at: None,
+        incarnation: None,
     };
     // term_c3 holds an item but Orca does not list it; term_z9 is listed but holds nothing.
     let mut snap = pernix_orca::Snapshot::empty();

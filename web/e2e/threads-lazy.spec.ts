@@ -44,7 +44,7 @@ async function open(page: Page, fake: Fake, path = `/items/${ID}`) {
 const tabs = (page: Page) => page.getByRole("navigation", { name: "Item" });
 const threadsTab = (page: Page) => tabs(page).getByRole("link", { name: /^Threads/ });
 const threadList = (page: Page) => page.getByRole("region", { name: "Thread list" });
-const skeleton = (page: Page) => page.locator('main .px-panel[aria-busy="true"]');
+const skeleton = (page: Page) => page.locator('.px-item__main .px-panel[aria-busy="true"]');
 
 test("a held Threads chunk shows the skeleton, then the list", async ({ fake, page }) => {
   let release = () => {};

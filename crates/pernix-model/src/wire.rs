@@ -1241,6 +1241,32 @@ pub struct StartPlan {
     /// Set: start the agent with this built-in role (two-step start); absent: one `worker-start`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<Box<str>>,
+    /// The caller's current Orca handle, `--from`; absent: the environment handle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Handle>,
+}
+
+/// `POST /api/items/{id}/role-start`: what `pernix role start` asks before it starts anything.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RoleStartRequest {
+    pub role: crate::role_agent::AgentRole,
+    /// Agent for this start only (`--use-agent`), with the human's quote when needed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub once: Option<crate::role_agent::OnceAgent>,
+}
+
+/// The role's agent for this start and the Coordinator's own worktree, where it starts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleStartPlan {
+    pub entry: crate::role_agent::RoleAgent,
+    /// Orca id of the caller's worktree.
+    pub worktree: Box<str>,
+    pub worktree_path: Box<str>,
+    /// The caller's current Orca handle, `--from`; absent: the environment handle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Handle>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2294,7 +2320,7 @@ pub enum VerifyReason {
     OrcaUnavailable,
     /// Terminals section is CLI-routed (R4.4).
     Stale,
-    /// Peer is inside an Orca terminal and is an agent without a complete claim, or its pane is
+    /// Peer is inside an Orca terminal and sent no complete claim: it is an agent, or its pane is
     /// not in `terminal.list`; `handle` when known.
     InOrcaTerminalWithoutClaim {
         handle: Option<Handle>,
@@ -2702,6 +2728,9 @@ pub struct RoleAgents {
     pub role_agents: Vec<crate::role_agent::RoleAgentSet>,
     /// Oldest first, the current entries included.
     pub history: Vec<crate::role_agent::RoleAgentSet>,
+    /// What a role without any entry uses. Absent from an older daemon.
+    #[serde(default = "crate::role_agent::RoleAgent::builtin")]
+    pub built_in: crate::role_agent::RoleAgent,
 }
 
 /// Reply of a project write (D5): how many of the project's repos hold the event.

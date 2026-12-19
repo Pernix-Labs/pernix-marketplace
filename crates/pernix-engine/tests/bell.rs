@@ -237,6 +237,7 @@ fn term(handle: &str, pane: &str, pty: &str) -> Terminal {
         writable: true,
         orphaned: false,
         last_output_at: None,
+        incarnation: None,
     }
 }
 

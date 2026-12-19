@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '54728845bd3ac8742ef2bae64d9d1debd9b24fcade5a2fe4245c4b4eedc40112',
+  'src/pernix/skills/pernix/SKILL.src.md': '30837178d6a06986b95a0b6f8b45b2c2a6895804ec9f1fa677e201f9bf5dac04',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -154,10 +154,11 @@ test('coordinator is model-invocable', () => {
   }
 })
 
-// Foreman only: 28 195 B, the largest emit (agy, 27 895 B) plus 300 B, for the notes and abandoned-dispose rules (it_3402bde059, foreman ruling msg_bc6a5e00f791); before, 27 000 B (foreman ruling 2026-12-15, D4 reboot procedure of it_d9424794d6); before, 26 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57; P119 Task and Spike, foreman msg_b24316cde4f2).
+// Foreman only: 28 400 B, the largest emit (agy, 28 399 B) plus 1 B, for the note and role-agent lines of it_0c94d99892 (coordinator O1); before, 28 195 B: the largest emit (agy, 27 895 B) plus 300 B, for the notes and abandoned-dispose rules (it_3402bde059, foreman ruling msg_bc6a5e00f791); before, 27 000 B (foreman ruling 2026-12-15, D4 reboot procedure of it_d9424794d6); before, 26 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57; P119 Task and Spike, foreman msg_b24316cde4f2).
 // pernix-coordinator SKILL.md: 24 400 B for the R9-1 review-round rules (coordinator ruling msg_9ca9a99f6786); 25 000 B for the one-author-per-doc rules (it_d11dd5437d, coordinator ruling msg_19d90b646a39).
+// Foreman cap 29400 B: largest emit (agy, 29 399 B) rounded up, for it_ed724e9415 and it_0c94d99892 after the merge of main (foreman ruling 2026-12-18).
 test('each manual file at most 24000 bytes', () => {
-  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 28195 : rel.endsWith('pernix-coordinator/SKILL.md') ? 25000 : 24000), `${rel} ${raw(rel).length} B`)
+  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 29400 : rel.endsWith('pernix-coordinator/SKILL.md') ? 25100 : 24000), `${rel} ${raw(rel).length} B`)
 })
 
 test('reference files named from the skill body', () => {
@@ -279,13 +280,13 @@ test('human-started turn answered in the terminal', () => {
 })
 
 test('coordinator checks a new terminal and replaces one without a tab', () => {
-  has(section(C, 'Hard rules'), 'Right after each `worker-start`, and on `tab-not-open`: `## Terminal check` in `resume.md`.')
+  has(section(C, 'Hard rules'), 'Right after each `worker-start` and `pernix role start`, and on `tab-not-open`: `## Terminal check` in `resume.md`.')
   const check = section(R, 'Terminal check')
   has(check, '`orca terminal list --json`', '`orphaned: true`', '`pty:`', 'replace it now', '`orca orchestration worker-stop --dispatch <dispatch> --json`', 'Never make Orca open the tab yourself', 'Never record for the worker.')
-  const [rule, exception] = check.split(/^   - (?=Every worker except|Reviewer or QA agent)/m).slice(1).map((t) => t.split(/^4\. /m)[0])
+  const [rule, exception] = check.split(/^   - (?=Every worker except|Reviewer or QA runner)/m).slice(1).map((t) => t.split(/^4\. /m)[0])
   // A new task id would leave the tasks that depend on the old one waiting forever.
   has(check, '- Doc author: a new author (`## Spec phases` in `SKILL.md`).')
-  has(rule, 'Every worker except a doc author, reviewer or QA agent', 'worker-failure rule of `## Implementation`', '`orca orchestration worker-start --task <t> --retry-of <dispatch> <placement> <agent flags> --json`', 'Never `task-create`')
+  has(rule, 'Every worker except a doc author, reviewer or QA runner', 'worker-failure rule of `## Implementation`', '`orca orchestration worker-start --task <t> --retry-of <dispatch> <placement> <agent flags> --json`', 'Never `task-create`')
   has(section(C, 'Implementation'), 'Worker failure:', '`orca orchestration worker-start --task <t> --retry-of <d>`')
   // The retry reuses the first worktree, so only the first dispatch can remove it.
   has(rule, '`--worktree new-child --name <name>` -> `--worktree path:<path>`', '`pernix worker rm-worktree` names the first dispatch', 'Left by the first worker')
@@ -326,7 +327,7 @@ const DUTIES = [
   { id: 'D9', files: ['F', 'C'], section: 'Reaching the human', present: ['pernix daemon start'], absent: ['dash unavailable', 'dash ok'] },
   { id: 'D10', files: ['C'], section: 'Foreman', present: ['orca orchestration ask', 'FOREMAN: answer <msg_id>', 'orca orchestration reply --id <msg> --body "ack" --json'], absent: ['pending-asks', 'ask --resume'] },
   { id: 'D10', files: ['F'], section: 'C traffic', present: ['orca orchestration reply --id <msg_id>', '--subject "FOREMAN: answer <msg_id> re: <question subject>"'], absent: ['ask --resume'] },
-  { id: 'D10', files: ['R'], section: 'Compaction', present: ['orca orchestration check --full --json', 'orca orchestration inbox --terminal run:<run> --limit 50 --full', 'FOREMAN: answer <msg_id>'], absent: ['pending-asks'] },
+  { id: 'D10', files: ['R'], section: 'Compaction', present: ['orca orchestration check --terminal <my handle> --full --json', 'orca orchestration inbox --terminal run:<run> --limit 50 --full', 'FOREMAN: answer <msg_id>'], absent: ['pending-asks'] },
   { id: 'D11', files: ['F'], section: 'Resume', present: ['pernix watch --drain', 'pernix item list --json'], absent: ['unseen'] },
   { id: 'D11', files: ['R'], section: 'Compaction', present: ['pernix watch --drain', 'pernix item show <id> --json'], absent: ['unseen'] },
   { id: 'D12', files: ['F'], section: 'Board state', present: ['assignment record', 'pernix item show <id> --json'], absent: ['registry'] },
@@ -580,8 +581,8 @@ test('coordinator start', () => {
 
 test('one author per doc, open until its approval', () => {
   const phases = section(C, 'Spec phases')
-  has(phases, '`requirements`, `design`, `test-cases`, `dag`', 'dispatch both in the same step: `test-cases` to a case author, `dag` to a tasks author', '`pernix doc submit <id> tasks` only after `test-cases` is approved', 'QA skipped -> no `test-cases` phase', 'orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\')" --json',
-    'orca orchestration worker-start --task <t> --worktree current <agent flags> --keep-open --json', 'orca orchestration worker-start --task <t> --terminal <handle> --json',
+  has(phases, '`requirements` -> `product`, `design` -> `architect`, `test-cases` -> `qa`, `dag` -> `teamlead`. `qa` only writes the cases.', 'dispatch both in the same step: `test-cases` to a case author, `dag` to a tasks author', '`pernix doc submit <id> tasks` only after `test-cases` is approved', 'QA skipped -> no `test-cases` phase', 'pernix spec render --phase <phase> --spec-dir <dir> --templates <skill dir>/templates --goal \'<goal>\' > <brief file>',
+    'pernix role start <id> <role> --spec-file <brief file> --json', 'orca orchestration worker-start --task <t> --terminal <handle> --json',
     'never a second doc in its terminal', "Keep an author's terminal open until its doc is approved, then `pernix worker dispose <dispatch>`", 'when an approved doc must change -> a new author')
   has(section(C, 'Hard rules'), 'Except a doc author, open until its doc is approved', 'A doc author takes a slot only while its dispatch runs, none while it waits for approval.')
   has(section(C, 'Mail wake', '###'), '`pernix worker sweep --run <run>` (`kept open`: leave it only for a doc author whose doc is not approved yet; any other: finish its `worker_done` steps, then run the dispose the line names;')
@@ -726,7 +727,7 @@ test('coordinator reply, approved docs and ticked tasks', () => {
 
 test('resume compaction recovers answered asks', () => {
   const comp = section(R, 'Compaction')
-  inOrder(comp, 'orca orchestration run-use', 'orca orchestration check --full --json', 'orca orchestration inbox', 'FOREMAN: answer <msg_id>')
+  inOrder(comp, 'orca orchestration run-use', 'orca orchestration check --terminal <my handle> --full --json', 'orca orchestration inbox', 'FOREMAN: answer <msg_id>')
 })
 
 test('run lookup takes first match and reports', () => {
@@ -739,7 +740,7 @@ test('run lookup takes first match and reports', () => {
 
 test('resume compaction', () => {
   const fc = section(F, 'Resume').match(/^- \*\*Compaction\*\*.*$/m)[0]
-  inOrder(fc, '`orca orchestration run-current --json`', '`orca orchestration run-use --id <run> --json`', '`orca orchestration check --full --json`', '`pernix watch --drain`', '`pernix item list --json`',
+  inOrder(fc, '`orca orchestration run-current --json`', '`orca orchestration run-use --id <run> --json`', '`orca orchestration check --terminal <my handle> --full --json`', '`pernix watch --drain`', '`pernix item list --json`',
     '`orca orchestration worker-list --run <run> --json`', 'start sweep', 'Never re-dispatch a `dispatched` worker.')
   const cc = section(R, 'Compaction')
   inOrder(cc, 'orca orchestration run-current --json', 'orca orchestration run-use --id <run> --json', 'pernix watch --drain', 'pernix item show <id> --json', 'pernix spec status <id>',
@@ -748,9 +749,11 @@ test('resume compaction', () => {
 
 test('resume restart', () => {
   inOrder(section(F, 'Resume'), '**Orca or terminal restart**', '`orca status --json` (not ready -> `orca open --json`)', '`.pernix-foreman/foreman.md`', '`orca orchestration run-use --id <run> --json`',
-    '`orca orchestration check --full --json`', '`orca orchestration worker-list --run <run> --json`', '`orca terminal send --terminal <handle> --text "continue" --enter --json`', '`pernix watch --drain`')
-  inOrder(section(R, 'Restart'), 'orca status --json', 'orca orchestration run-list --json', '"pernix <id>"', 'orca orchestration run-use --id <run> --json', 'orca orchestration check --full --json',
+    '`orca orchestration check --terminal <my handle> --full --json`', '`orca orchestration worker-list --run <run> --json`', '`orca terminal send --terminal <handle> --text "continue" --enter --json`', '`pernix watch --drain`')
+  has(section(F, 'Resume'), 'ORCA_PANE_KEY', 'assigneePaneKey', 'processIncarnation', 'no retry', 'NEW terminal')
+  inOrder(section(R, 'Restart'), 'orca status --json', 'orca orchestration run-list --json', '"pernix <id>"', 'orca orchestration run-use --id <run> --json', 'orca orchestration check --terminal <my handle> --full --json',
     'orca orchestration worker-list --run <run> --json', 'orca terminal send --terminal <handle> --text "continue" --enter --json', 'pernix watch --drain')
+  has(section(R, 'Restart'), 'ORCA_PANE_KEY', 'assigneePaneKey', 'processIncarnation', 'no retry')
 })
 
 test('resume reboot', () => {
@@ -944,7 +947,7 @@ test('coordinator records no CI', () => {
   has(section(C, 'Closeout'), 'The daemon records CI')
 })
 
-test('reviewer and QA agents move the item', () => {
+test('reviewer and QA runner move the item', () => {
   const close = section(C, 'Closeout')
   // R4-9: the reviewer records and moves back on changes; after a pass C moves on (table.rs T9).
   inOrder(close, 'names the `pernix-review` skill', '`pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`',
@@ -953,23 +956,23 @@ test('reviewer and QA agents move the item', () => {
   // R4-3: the reviewer starts in the same turn as the move to Code Review.
   has(close, '`pernix item move <id> --to code-review`, then step 5 in the same turn')
   assert.match(RULES_SRC('table.rs'), /RowId::T9,[\s\S]*?&\[AS, FM, H\],[\s\S]*?P::ReviewOnHead/)
-  inOrder(close, 'one QA agent, never the case author', 'approved `test-cases` doc', '`pernix qa run`', '`pernix qa waive`', '`--case TC<n>=...`', '`pernix item move <id> --to pr --pr <n>`',
+  inOrder(close, 'one QA runner, never the case author', 'approved `test-cases` doc', '`pernix qa run`', '`pernix qa waive`', '`--case TC<n>=...`', '`pernix item move <id> --to pr --pr <n>`',
     '`fail:code` -> `pernix item move <id> --to in-progress`')
   inOrder(close, '`gh pr create`', '`pernix item move <id> --to code-review`')
 })
 
-// R5.4: a fail:case run sends the test-cases doc back; a new version, then a new QA agent.
-test('fail:case gets a new test-cases version, then a new QA agent', () => {
+// R5.4: a fail:case run sends the test-cases doc back; a new version, then a new QA runner.
+test('fail:case gets a new test-cases version, then a new QA runner', () => {
   const qa = RULES_SRC('qa.rs')
   assert.match(qa, /if case && !legacy \{[\s\S]*?send_back\(item, DocKind::TestCases, current, st\);/)
   assert.match(qa, /independent\(item, by, true, Action::RecordRun\)/)
   const step7 = section(C, 'Closeout').match(/^7\. .*$/m)?.[0] ?? ''
-  inOrder(step7, 'Item still in QA after a `fail:case` run', 'a new version via a new case author', 'findings verbatim', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'a new QA agent as in step 6')
+  inOrder(step7, 'Item still in QA after a `fail:case` run', 'a new version via a new case author', 'findings verbatim', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'a new QA runner as in step 6')
   assert.doesNotMatch(section(C, 'Closeout'), /case-review|qa\.phase/)
 })
 
 test('task case author runs in parallel with the worker', () => {
-  inOrder(section(C, 'Task'), 'QA declared yes', 'start a case author in parallel with the worker', 'never the worker and never you', 'the item description verbatim, the QA declaration',
+  inOrder(section(C, 'Task'), 'QA declared yes', 'start a case author in parallel with the worker', 'never the worker and never you', '`pernix role start <id> qa --spec-file <brief file> --json`', 'the item description verbatim, the QA declaration',
     '`<skill dir>/templates/test-cases.md`', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'QA declared no: no case author')
 })
 
@@ -1211,6 +1214,7 @@ const GUARDS = {
   'project charter edit': { file: 'project.rs', who: /C::SaveCharter \{ \.\. \} => \(true, Action::EditCharter\),[\s\S]*?if human_only && !roles\.contains\(Role::H\)/ },
   'project ruling retire': { file: 'project.rs', who: /C::RetireRuling \{ \.\. \} => \(true, Action::RetireRuling\),[\s\S]*?if human_only && !roles\.contains\(Role::H\)/ },
   'item role-agent': { file: 'role_agent.rs', who: /if !\(human \|\| by\.roles\.contains\(Role::FM\) \|\| below\)/ },
+  'role start': { file: 'role_agent.rs', who: /if role != AgentRole::Coordinator && by\.roles\.contains\(Role::AS\)/ },
   'migrate': { path: 'crates/pernix-api/src/migrate.rs', who: /who\?\.human_only\(Action::Create\)/, grants: ['H'] },
   'pr grant-merge': { file: 'pr.rs', who: /C::GrantMerge => \(Action::GrantMerge, Role::\w+, true\)/ },
   'pr revoke-merge': { file: 'pr.rs', who: /C::RevokeMerge => \(Action::RevokeMerge, Role::\w+, true\)/ },
@@ -1279,6 +1283,8 @@ const ROLE_TABLE = [
   ['C', '!AS', 'project ruling add', '-'],
   ['C', '!AS', 'project context add', '-'],
   ['C', '!AS', 'project context rm', '-'],
+  ['C', 'AS', 'role start <x> <x> --spec-file <x>', '-'],
+  ['C', 'AS', 'role start <x> qa --spec-file <x>', '-'],
   ['C', 'AS', 'doc upload <x> <x> <x>', 'specifying'],
   ['C', 'AS', 'doc submit <x> <x>', 'specifying'],
   ['C', 'AS', 'doc upload <x> test-cases <x>', 'in-progress'],
@@ -1304,7 +1310,7 @@ const ROLE_TABLE = [
   ['C', 'AS', 'item move <x> --to qa', 'code-review'],
   ['C', 'AS', 'item move <x> --to pr --pr <x>', 'code-review'],
   ['C', 'RV', 'item move <x> --to in-progress', 'code-review'],
-  // QA agent briefs: the case author, then a second agent for the review, run, waivers and the move
+  // QA runner brief: the run, waivers and the move
   ['C', 'QA', 'qa run', 'qa'],
   ['C', 'QA', 'qa waive', 'qa'],
   ['C', 'QA', 'item move <x> --to pr --pr <x>', 'qa'],

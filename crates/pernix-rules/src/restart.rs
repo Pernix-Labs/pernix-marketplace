@@ -2,8 +2,8 @@
 //! records a new one. The status does not change. H and FM.
 
 use pernix_model::{
-    Action, AssignmentEnd, AssignmentRecord, AssignmentStart, EndReason, Item, Op, RestartArgs,
-    Role, RoleSet, RuleError, Status,
+    Action, AssignmentEnd, AssignmentRecord, AssignmentStart, EndReason, Item, OnceAgent, Op,
+    RestartArgs, Role, RoleSet, RuleError, Status,
     text::{check_reason, check_worktree_path},
 };
 
@@ -21,7 +21,11 @@ pub struct Plan(usize);
 
 /// Specifying / In Progress with an open record, and the item's agent and model pass the matrix.
 /// Shared by the restart request and the start dry run.
-pub(crate) fn check_target<B: Board>(item: &Item, board: &B) -> Result<usize, RuleError> {
+pub(crate) fn check_target<B: Board>(
+    item: &Item,
+    once: Option<&OnceAgent>,
+    board: &B,
+) -> Result<usize, RuleError> {
     if !matches!(item.status, Status::Specifying | Status::InProgress) {
         return Err(RuleError::WrongStage {
             action: Action::Start,
@@ -31,7 +35,7 @@ pub(crate) fn check_target<B: Board>(item: &Item, board: &B) -> Result<usize, Ru
     let open = open_assignment(item).ok_or(RuleError::NoOpenAssignment {
         action: Action::Start,
     })?;
-    crate::role_agent::coordinator_pre(item, board)
+    crate::role_agent::coordinator_pre(&crate::role_agent::for_start(item, once), board)
         .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))?;
     Ok(open)
 }
@@ -41,6 +45,7 @@ pub(crate) fn check<B: Board>(
     item: &Item,
     cause: &str,
     receipt: Option<&AssignmentStart>,
+    once: Option<&OnceAgent>,
     by: &By<'_>,
     board: &B,
 ) -> Result<Plan, RuleError> {
@@ -50,7 +55,7 @@ pub(crate) fn check<B: Board>(
             action: Action::Start,
         });
     }
-    let open = check_target(item, board)?;
+    let open = check_target(item, once, board)?;
     check_reason(cause)?;
     if let Some(s) = receipt {
         crate::role_agent::check_once(item, s.once.as_deref(), by, board.matrix())?;

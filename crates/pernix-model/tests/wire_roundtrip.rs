@@ -1652,6 +1652,7 @@ fn agent_matrix_and_start_route() {
             task_title: TRICKY.into(),
             prompt: TRICKY.into(),
             role: Some("coordinator".into()),
+            from: Some(parse_handle("term_0b7a11").unwrap()),
         }
     );
     roundtrip!(
@@ -1672,6 +1673,7 @@ fn agent_matrix_and_start_route() {
             task_title: TRICKY.into(),
             prompt: TRICKY.into(),
             role: None,
+            from: None,
         }
     );
 }

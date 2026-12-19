@@ -687,6 +687,8 @@ pub struct Hop {
     pub env: Option<ExecEnv>,
     /// Exe path (`Image::path`); `None` = unreadable.
     pub path: Option<&'static str>,
+    /// Start time (`ProcInfo::start`).
+    pub start: u64,
 }
 
 /// Scripted ancestry of this in-process client: hop 0 is this process, hop `i + 1` the parent
@@ -718,12 +720,9 @@ impl Chain {
         *self.hops.lock().expect("hops") = hops;
     }
 
+    /// Any real process (below `HOP_PID`) is hop 0: the peer of this client.
     fn ix(pid: u32) -> usize {
-        if pid == std::process::id() {
-            0
-        } else {
-            pid.checked_sub(HOP_PID).map_or(usize::MAX, |i| i as usize)
-        }
+        pid.checked_sub(HOP_PID).map_or(0, |i| i as usize)
     }
 
     fn hop(&self, pid: u32) -> std::io::Result<(Hop, usize)> {
@@ -757,6 +756,9 @@ impl ProcInfo for Chain {
             basename: h.image.into(),
             path: h.path.map(Into::into),
         })
+    }
+    fn start(&self, pid: u32) -> std::io::Result<u64> {
+        self.hop(pid).map(|(h, _)| h.start)
     }
 }
 

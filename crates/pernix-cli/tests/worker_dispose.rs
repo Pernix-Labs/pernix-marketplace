@@ -272,6 +272,33 @@ fn refuses_own_and_live() {
     );
     assert!(!w.log().contains("terminal close"));
 
+    // A changed coordinator: its environment names T9, but its pane is T1's row. Exit 3, nothing
+    // closed.
+    let mut list: serde_json::Value = serde_json::from_str(&fx("terminal-list-live.json")).unwrap();
+    for r in list["result"]["terminals"].as_array_mut().unwrap() {
+        if r["handle"] == T1 {
+            r["tabId"] = "tab-1".into();
+            r["leafId"] = "leaf-1".into();
+        }
+    }
+    let panes = w.put("terminal-list-panes.json", &list.to_string());
+    let mut r = dispose_rules("worker-show-settled.json", "worker-list.json");
+    for l in &mut r {
+        *l = l.replace("terminal-list-live.json", &panes);
+    }
+    w.rules(&r);
+    let env = [
+        ("ORCA_TERMINAL_HANDLE", T9),
+        ("ORCA_PANE_KEY", "tab-1:leaf-1"),
+    ];
+    let (code, out, _) = w.pernix(&["worker", "dispose", D1], &env);
+    assert_eq!(code, 3, "{out}");
+    assert!(
+        out.contains(&format!("{D1}  {T1}  REFUSED: coordinator's own terminal")),
+        "{out}"
+    );
+    assert!(!w.log().contains("terminal close"));
+
     // An unsettled dispatch also holds T1: exit 4, nothing closed.
     let shared = w.put("list-shared.json", &fx("worker-list.json").replace(T2, T1));
     w.rules(&dispose_rules("worker-show-settled.json", &shared));
@@ -490,7 +517,8 @@ fn revised(w: &W) -> (String, String) {
 
 /// A doc author started with `--keep-open` waits in T1 for the approval of its doc, before and
 /// after a revision: the sweep of every mail wake leaves it open and names the dispose that closes
-/// it. Any other mark is swept as before.
+/// it. So does a `pernix role start` terminal, which Orca calls external: the start recorded it.
+/// Any other mark is swept as before.
 #[test]
 fn sweep_keeps_keep_open_terminal() {
     let w = world("keep");
@@ -501,11 +529,17 @@ fn sweep_keeps_keep_open_terminal() {
     let first = w.put("kept.json", &kept);
     let external = w.put("external.json", &external);
     let one = "worker-list.json".to_owned();
-    for (show1, list1, want) in [
-        (&first, &one, Some((D1.to_owned(), D1))),
-        (&show1, &both, Some((format!("{D1},{D2}"), D2))),
-        (&external, &one, None),
+    let role = w.data.join("role-starts");
+    std::fs::create_dir_all(&role).unwrap();
+    for (show1, list1, recorded, want) in [
+        (&first, &one, false, Some((D1.to_owned(), D1))),
+        (&show1, &both, false, Some((format!("{D1},{D2}"), D2))),
+        (&external, &one, false, None),
+        (&external, &one, true, Some((D1.to_owned(), D1))),
     ] {
+        if recorded {
+            std::fs::write(role.join(T1), "").unwrap();
+        }
         w.rules(&author_rules(&w, show1, list1));
         let (code, out, err) = w.pernix(&["worker", "sweep", "--run", "run_0001"], &[]);
         assert_eq!(code, 0, "{out}{err}");

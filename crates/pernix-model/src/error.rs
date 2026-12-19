@@ -153,7 +153,7 @@ pub enum RuleError {
     },
     /// Test-cases command on a Spec with QA skipped or a Task without QA (R3.4, R3.5).
     NoTestCases,
-    /// Auto Approve names a doc this item type does not hold (R3.6).
+    /// Auto Approve or a role start names a doc this item type does not hold (R3.6).
     DocNotAllowed {
         doc: DocKind,
     },
@@ -295,7 +295,10 @@ impl fmt::Display for RuleError {
             Self::NoTestCases => {
                 f.write_str("this item has no test cases (QA skipped or not needed)")
             }
-            Self::DocNotAllowed { doc } => write!(f, "{doc:?} does not apply to this item type"),
+            Self::DocNotAllowed { doc } => write!(
+                f,
+                "{doc:?} does not apply to this item type: a Task holds only test cases"
+            ),
             Self::HeadRequired => f.write_str("a review verdict needs the head it reviewed"),
             Self::Listen { code } => fmt::Display::fmt(code, f),
         }

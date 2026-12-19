@@ -408,49 +408,160 @@ fn bad_receipt_records_nothing() {
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
 }
 
+/// The words of one POSIX shell line of bare words and single-quoted strings, as
+/// `line::quote` writes them.
+fn shell_words(line: &str) -> Vec<String> {
+    let (mut words, mut word, mut in_word) = (Vec::new(), String::new(), false);
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            ' ' if !in_word => {}
+            ' ' => {
+                words.push(std::mem::take(&mut word));
+                in_word = false;
+            }
+            '\'' => {
+                in_word = true;
+                word.extend(chars.by_ref().take_while(|&x| x != '\''));
+            }
+            '\\' => {
+                in_word = true;
+                word.extend(chars.next());
+            }
+            x => {
+                in_word = true;
+                word.push(x);
+            }
+        }
+    }
+    if in_word {
+        words.push(word);
+    }
+    words
+}
+
 /// R5.3: a worker started but its record failed (worktree unresolved): exit 21, receipt and
-/// the retry command printed; the retry command records it once Orca shows the worker.
+/// the retry commands printed. Both record the one-start choice alike (it_0c94d99892), also a
+/// choice without a model.
 #[test]
 fn started_not_recorded_exit() {
     let (d, fakes, orca, main) = start_world("start-not-recorded");
-    let id = planned(&d, &fakes, "Lost");
-    let ghost = handle("99");
-    let fixture = d.scratch.root.join("ghost.json");
-    std::fs::write(
-        &fixture,
-        format!(
-            r#"{{"ok":true,"result":{{"dispatchId":"ctx_000000000099","taskId":"task_000000000099","state":"ready","terminal":"{ghost}"}}}}"#
-        ),
-    )
-    .unwrap();
-    orca_rule(&orca, &worker_argv(&id, "Lost", &main, 1), &fixture, 0, "");
-    let env = fm_env(&d, Some(&orca));
-    let (code, out, err) = run(&d, &fakes, &env, &["item", "start", &id]);
-    assert_eq!(code, 21, "{out}{err}");
-    let retry = format!(
-        "pernix item start {id} --dispatch ctx_000000000099 --task task_000000000099 --handle {ghost}"
-    );
-    assert!(err.contains("worker started, not recorded"), "{err}");
-    assert!(err.contains(&retry), "{err}");
-    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
-    // Orca now shows the worker's terminal: the printed command records it.
-    let path = d.fixtures.join("terminal.list.json");
-    let mut t: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    // The start runs the one-start choice: its model and effort, not the item's.
+    let (model, effort) = (Some("sonnet-5.5"), Some("low"));
+    retry_lines_record(&d, &fakes, &orca, &main, "claude", model, effort);
+    // Orca lists no models for opencode: the choice needs none.
+    let (d, fakes, orca, main) = start_world_with("start-not-recorded-no-model", |d, _| {
+        serve_catalog(&d.fixtures, &["claude", "opencode"], &[]);
+        // The fake then answers per agent, and has no list for opencode.
+        std::fs::remove_file(d.fixtures.join("agentSession.modelCatalog.json")).unwrap();
+    });
+    retry_lines_record(&d, &fakes, &orca, &main, "opencode", None, None);
+}
+
+/// Two lost starts with a one-start choice: one recorded by the first printed line, one by the
+/// second.
+fn retry_lines_record(
+    d: &Daemon,
+    fakes: &Path,
+    orca: &Path,
+    main: &Path,
+    agent: &str,
+    model: Option<&str>,
+    effort: Option<&str>,
+) {
+    let env = fm_env(d, Some(orca));
+    let quote = "- claude's words for this start";
+    let quoted = format!("--quote={quote}");
+    let mut choice = vec!["--use-agent", agent];
+    choice.extend(model.iter().flat_map(|m| ["--use-model", m]));
+    choice.extend(effort.iter().flat_map(|e| ["--use-effort", e]));
+    choice.push(&quoted);
+    // Starts a new item whose worker Orca does not show; its id and the two lines' words.
+    let lose = |title: &str, n: &str| {
+        let id = planned(d, fakes, title);
+        let ghost = handle(n);
+        let fixture = d.scratch.root.join("ghost.json");
+        let receipt = format!(
+            r#"{{"ok":true,"result":{{"dispatchId":"ctx_0000000000{n}","taskId":"task_0000000000{n}","state":"ready","terminal":"{ghost}"}}}}"#
+        );
+        std::fs::write(&fixture, receipt).unwrap();
+        let argv = worker_argv_with(&id, title, main, 1, model, effort)
+            .replace("--agent claude", &format!("--agent {agent}"));
+        orca_rule(orca, &argv, &fixture, 0, "");
+        let args = [&["item", "start", id.as_str()], &choice[..]].concat();
+        let (code, out, err) = run(d, fakes, &env, &args);
+        assert_eq!(code, 21, "{out}{err}");
+        assert!(err.contains("worker started, not recorded"), "{err}");
+        assert_eq!(status(d, fakes, &id), ("planned".into(), 0));
+        let words = |prefix: &str| {
+            let line = err.lines().find_map(|l| l.strip_prefix(prefix));
+            shell_words(line.unwrap_or_else(|| panic!("no {prefix}: {err}")))
+        };
+        let record = words("record it with: ");
+        let worktree = words("or, while Orca does not show its worktree: ");
+        let (ctx, task) = (format!("ctx_0000000000{n}"), format!("task_0000000000{n}"));
+        let head = [
+            "pernix",
+            "item",
+            "start",
+            &id,
+            "--dispatch",
+            &ctx,
+            "--task",
+            &task,
+            "--handle",
+            &ghost,
+        ];
+        assert_eq!(record, [&head[..], &choice[..]].concat());
+        let tail = ["--worktree", "<path>", "--agent", agent, "--model"];
+        let stored = [model.unwrap_or("default")];
+        assert_eq!(
+            worktree,
+            [&head[..], &choice[..], &tail[..], &stored[..]].concat()
+        );
+        (id, record, worktree)
+    };
+    let (first, record, _) = lose("Lost", "99");
+    let (second, _, worktree) = lose("Lost too", "98");
+    // Each line run as printed: its arguments follow `pernix`.
+    let retry = |id: &str, words: &[String]| {
+        let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+        let (code, _, err) = run(d, fakes, &env, &args);
+        assert_eq!(code, 0, "{err}");
+        let v = show(d, fakes, id);
+        assert_eq!(v["status"], "in-progress", "{v}");
+        let lines = v["history"].as_array().unwrap().iter();
+        let once: Vec<Value> = lines
+            .map(|e| e["op"]["role-agent"].clone())
+            .filter(|r| r["once"] == true)
+            .collect();
+        assert_eq!(once.len(), 1, "{v}");
+        assert_eq!(once[0]["quote"], quote);
+        assert_eq!(v["assignments"].as_array().unwrap().len(), 1, "{v}");
+        let a = &v["assignments"][0];
+        let actor = &a["actor"]["agent"];
+        assert_eq!(actor["agent"], agent, "{v}");
+        assert_eq!(actor["model"], model.unwrap_or("default"), "{v}");
+        (once, a["worktree"].clone())
+    };
+    // Orca still shows neither worker: only the path is the user's.
+    let path = |w: &String| w.replace("<path>", "/wt/ghost");
+    let by_path = retry(&second, &worktree.iter().map(path).collect::<Vec<_>>());
+    // Orca now shows the first worker's terminal.
+    let list = d.fixtures.join("terminal.list.json");
+    let mut t: Value = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
     let mut row = t["terminals"][0].clone();
-    row["handle"] = ghost.into();
+    row["handle"] = handle("99").into();
     row["worktreeId"] = "r1::/wt/ghost".into();
     row["tabId"] = "tab-99".into();
     row["leafId"] = "leaf-99".into();
     row["ptyId"] = "wt-99@@0".into();
     t["terminals"].as_array_mut().unwrap().push(row);
-    std::fs::write(&path, t.to_string()).unwrap();
+    std::fs::write(&list, t.to_string()).unwrap();
     // Past the 2 s `read_now` rate limit of the failed record (injected monotonic clock).
     d.clock.advance(3_000);
-    let args: Vec<&str> = retry.split(' ').skip(1).collect();
-    let (code, _, err) = run(&d, &fakes, &env, &args);
-    assert_eq!(code, 0, "{err}");
-    assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
-    assert_eq!(orca_starts(&orca).len(), 1);
+    assert_eq!(retry(&first, &record), by_path);
+    assert_eq!(orca_starts(orca).len(), 2);
 }
 
 /// R5.4: two concurrent starts: one `worker-start`; the other refused at check, exit 10.
@@ -803,6 +914,104 @@ fn unlisted_model_prints_fix() {
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
 }
 
+/// A one-start choice that fails ModelMissing: the fix names the flag to change in the refused
+/// call, so its other flags stay, and the call with that change starts.
+#[test]
+fn unlisted_one_start_model_prints_fix() {
+    let (mut d, fakes, orca, main) = start_world("start-unlisted-one-start");
+    let id = planned(&d, &fakes, "Unlisted once");
+    let lmh: &[&str] = &["low", "medium", "high"];
+    restart_with(&mut d, &fakes, &[("sonnet-5.5", lmh), ("haiku-5-5", &[])]);
+    let env = fm_env(&d, Some(&orca));
+    let start = |choice: &[&str]| {
+        let head = [
+            "item",
+            "start",
+            &id,
+            "--quote",
+            "q",
+            "--use-agent",
+            "claude",
+        ];
+        run(&d, &fakes, &env, &[&head[..], choice].concat())
+    };
+    let models = "models Orca lists for claude: sonnet-5.5 haiku-5-5";
+    for (choice, listed, fix) in [
+        (
+            &["--use-effort", "low"][..],
+            models,
+            "add --use-model sonnet-5.5",
+        ),
+        (
+            &["--use-model", "opus-5.5"],
+            models,
+            "change to --use-model sonnet-5.5",
+        ),
+        (
+            &["--use-model", "sonnet-5.5", "--use-effort", "xhigh"],
+            "efforts Orca lists for sonnet-5.5: low medium high",
+            "change to --use-effort low",
+        ),
+        (
+            &["--use-model", "haiku-5-5", "--use-effort", "low"],
+            "efforts Orca lists for haiku-5-5: none",
+            "drop --use-effort",
+        ),
+    ] {
+        let (code, out, err) = start(choice);
+        assert_eq!(code, 10, "{out}{err}");
+        assert!(err.ends_with(&format!("\n{listed}\nfix: {fix}\n")), "{err}");
+    }
+    assert!(orca_log(&orca).is_empty(), "nothing ran");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+    let (model, effort) = (Some("sonnet-5.5"), Some("low"));
+    let argv = worker_argv_with(&id, "Unlisted once", &main, 1, model, effort);
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let (code, _, err) = start(&["--use-effort", "low", "--use-model", "sonnet-5.5"]);
+    assert_eq!(code, 0, "{err}");
+}
+
+/// The `--worktree` record form refuses an `--agent` or `--model` that is not the one-start
+/// choice: the record and its history line would name two workers.
+#[test]
+fn record_contradicting_one_start_choice_is_usage_error() {
+    let (d, fakes, orca, _) = start_world("start-record-contradiction");
+    let id = planned(&d, &fakes, "Contradiction");
+    let w = handle(WORKER);
+    let env = fm_env(&d, Some(&orca));
+    // `--agent claude --model opus-5.5`.
+    let record = record_only(&id, CTX, &w);
+    for (choice, want) in [
+        (
+            &["--use-agent", "claude", "--use-model", "sonnet-5.5"][..],
+            "--model opus-5.5 contradicts the --use-agent choice: expected --model sonnet-5.5",
+        ),
+        (
+            &["--use-agent", "claude"],
+            "--model opus-5.5 contradicts the --use-agent choice: expected --model default",
+        ),
+        (
+            &["--use-agent", "codex", "--use-model", "opus-5.5"],
+            "--agent claude contradicts the --use-agent choice: expected --agent codex",
+        ),
+    ] {
+        let (code, _, err) = run(&d, &fakes, &env, &[&record[..], choice].concat());
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains(want), "{err}");
+    }
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+    let same = [
+        "--use-agent",
+        "claude",
+        "--use-model",
+        "opus-5.5",
+        "--quote",
+        "q",
+    ];
+    let (code, _, err) = run(&d, &fakes, &env, &[&record[..], &same].concat());
+    assert_eq!(code, 0, "{err}");
+}
+
 #[test]
 fn unlisted_effort_prints_fix() {
     let (mut d, fakes, orca, _) = start_world("start-unlisted-effort");
@@ -1085,7 +1294,8 @@ fn concurrent_starts_respect_limit() {
 
 /// D17, R5.6: the check passed and `worker-start` ran, then the limit was lowered: the record
 /// phase is refused `CapacityFull`, exit 21, and the retry line carries `--force`. The refused
-/// record keeps no lease (the count is the other item only) and the item is unchanged.
+/// record keeps no lease (the count is the other item only) and the item is unchanged. The line,
+/// with the one-start choice, then records the start.
 #[test]
 fn record_phase_capacity_full_exits_21_with_force_hint() {
     let (d, fakes, orca, main) = start_world("start-record-full");
@@ -1097,14 +1307,28 @@ fn record_phase_capacity_full_exits_21_with_force_hint() {
     let id = planned(&d, &fakes, "Late");
     let cfg = format!(
         "{}\t{}\t0\n",
-        worker_argv(&id, "Late", &main, 1),
+        worker_argv_with(&id, "Late", &main, 1, Some("sonnet-5.5"), None),
         receipt_fixture("ready.json").display()
     );
     std::fs::write(orca.parent().unwrap().join("fake-orca.cfg"), cfg).unwrap();
     // The check passed once `worker-start` runs: its lease counts, then the limit drops.
     let ((code, out, err), ()) = while_orca_call_held(
         &orca,
-        || run(&d, &fakes, &env, &["item", "start", &id]),
+        || {
+            let choice = [
+                "--use-agent",
+                "claude",
+                "--use-model",
+                "sonnet-5.5",
+                "--quote=q",
+            ];
+            run(
+                &d,
+                &fakes,
+                &env,
+                &[&["item", "start", &id], &choice[..]].concat(),
+            )
+        },
         || {
             let limit = expect(&d, &fakes, &[], &["limit"], 0);
             assert_eq!(limit, "in-progress: 2/2\n");
@@ -1117,7 +1341,7 @@ fn record_phase_capacity_full_exits_21_with_force_hint() {
         serde_json::from_slice(&std::fs::read(receipt_fixture("ready.json")).unwrap()).unwrap();
     let r = &rec["result"];
     let retry = format!(
-        "pernix item start {id} --dispatch {} --task {} --handle {} --force",
+        "pernix item start {id} --dispatch {} --task {} --handle {} --use-agent claude --use-model sonnet-5.5 --quote=q --force",
         r["dispatchId"].as_str().unwrap(),
         r["taskId"].as_str().unwrap(),
         r["terminal"].as_str().unwrap()
@@ -1126,6 +1350,12 @@ fn record_phase_capacity_full_exits_21_with_force_hint() {
     assert!(err.contains(&format!("record it with: {retry}\n")), "{err}");
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
     assert_eq!(expect(&d, &fakes, &[], &["limit"], 0), "in-progress: 1/1\n");
+    let args: Vec<&str> = retry.split(' ').skip(1).collect();
+    let (code, _, err) = run(&d, &fakes, &env, &args);
+    assert_eq!(code, 0, "{err}");
+    let v = show(&d, &fakes, &id);
+    let model = &v["assignments"][0]["actor"]["agent"]["model"];
+    assert_eq!(model, "sonnet-5.5", "{v}");
 }
 
 /// R7.3: the start prompt ends with the repo's standards, folded per R6.5.
@@ -1372,4 +1602,98 @@ fn coordinator_starts_with_its_role() {
     let (code, _, err) = run(&d, &fakes, &env, &["--json", "item", "start", &bare]);
     assert_eq!(code, 0, "{err}");
     assert!(!err.contains("not passed"), "{err}");
+}
+
+/// R1.1, R1.6 (K5): a foreman whose handle changed starts an item from its current terminal.
+/// `--from` is the new handle, and the child worktree comes from its new row.
+#[cfg(unix)]
+#[test]
+fn changed_foreman_starts_from_its_current_terminal() {
+    use common::start_world_procs;
+    use common::support::{Chain, Hop, chain};
+    use pernix_api::peer::ExecEnv;
+    use serde_json::json;
+
+    const NEW: &str = "07";
+    let hop = |image: &'static str, env: Option<ExecEnv>| Hop {
+        image,
+        env,
+        path: None,
+        start: 1,
+    };
+    let foreman = |n: &str| {
+        vec![
+            hop("pernix", Some(ExecEnv::default())),
+            hop(
+                "claude",
+                Some(ExecEnv {
+                    handle: Some(handle(n).into()),
+                    pane: None,
+                    launch: false,
+                }),
+            ),
+        ]
+    };
+    let c = chain(vec![hop("pernix", Some(ExecEnv::default()))]);
+    let (d, fakes, orca, main) = start_world_procs(
+        "start-changed-fm",
+        std::sync::Arc::<Chain>::clone(&c),
+        child_prep,
+    );
+    let child = format!("{}-child", main.display());
+    let id = planned(&d, &fakes, "Changed");
+    let mut env = fm_env(&d, Some(&orca));
+    for (k, v) in &mut env {
+        if *k == "ORCA_WORKTREE_ID" {
+            *v = format!("r1::{child}");
+        }
+    }
+
+    // The foreman's terminal is still `handle(FM)`: one command reads its row.
+    c.set(foreman(FM));
+    d.clock.advance(2_000);
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "list"]);
+    assert_eq!(code, 0, "{err}");
+
+    // Orca gives the foreman's terminal and the run's coordinator a new handle.
+    for (file, key) in [
+        ("terminal.list.json", "terminals"),
+        ("orchestration.runList.json", "runs"),
+    ] {
+        let p = d.fixtures.join(file);
+        let mut v: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        for r in v[key].as_array_mut().unwrap() {
+            for field in ["handle", "coordinator_handle"] {
+                if r[field] == handle(FM).as_str() {
+                    r[field] = json!(handle(NEW));
+                }
+            }
+        }
+        std::fs::write(&p, v.to_string()).unwrap();
+    }
+    d.clock.advance(3_000);
+    // The miss forces a fresh read, so the new row is current for the start.
+    let (code, _, _) = run(&d, &fakes, &claim_env("99"), &["item", "list"]);
+    assert_eq!(code, 13);
+
+    let argv = worker_argv(&id, "Changed", &main, 1)
+        .replace(
+            "--worktree new-top-level",
+            "--worktree new-child --base-branch main",
+        )
+        .replace(
+            &format!("--from {}", handle(FM)),
+            &format!("--from {}", handle(NEW)),
+        );
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 0, "{err}");
+    let starts = orca_starts(&orca);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    let got = &starts[0].0;
+    assert!(got.contains(&format!("--from {}", handle(NEW))), "{got}");
+    assert!(
+        got.contains("--worktree new-child --base-branch main"),
+        "{got}"
+    );
 }

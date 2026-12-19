@@ -49,7 +49,7 @@ vi.mock("../client/routes", async (orig) => ({
   }),
 }));
 
-const { noticeFor } = await import("./Notice");
+const { Notice, noticeFor } = await import("./Notice");
 const { actionsFor, Header } = await import("./Header");
 const { HistoryList, dayText } = await import("./HistoryList");
 const { dayTimeText } = await import("../assign/model");
@@ -227,6 +227,19 @@ describe("notice precedence", () => {
         )?.title,
       ),
     ).toBe(`Replaced by it_c41d9e2b07 · ${dayText(7)}`));
+  test("replaced: the notice reads the replacing item's title from the board", () => {
+    const shown = renderToString(
+      <Notice
+        view={v({
+          status: "abandoned",
+          outcome: { superseded: "it_dddddddddd" },
+          history: [ev(abandon, 7, 0)],
+        })}
+        mobile={false}
+      />,
+    ).replace(/<[^>]+>/g, "");
+    expect(shown).toContain("Replaced by Replacing item");
+  });
   test("F4: the abandoning terminal is a terminal link with a copy button, outside any link", () => {
     const n = noticeFor(
       v({

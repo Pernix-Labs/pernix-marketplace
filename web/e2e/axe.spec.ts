@@ -72,6 +72,14 @@ for (const scheme of ["light", "dark"] as const) {
     });
   }
 
+  test(`axe: role agent dialog ${scheme}`, async ({ fake, page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, "/settings");
+    await page.getByRole("button", { name: "Change Architect agent" }).click();
+    await expect(page.locator('[data-field="agent"] button.px-select')).toBeVisible();
+    await scan(page, "role agent dialog");
+  });
+
   test(`axe: Spec item Auto Merge menu open ${scheme}`, async ({ fake, page, isMobile }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, fake, `/items/${SPEC}`);

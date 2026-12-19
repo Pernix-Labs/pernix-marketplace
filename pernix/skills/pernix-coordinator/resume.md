@@ -12,12 +12,12 @@ Durable in all of them: the board (item, docs, history, threads, assignment reco
 
 ## Compaction
 
-Nothing is broken. Re-bind and read what you missed:
+Nothing is broken. Re-bind and read what you missed. `<my handle>`: lookup in `## Restart`.
 
 ```sh
 orca orchestration run-current --json                               # the bound <run>; none or fails -> ## Restart
 orca orchestration run-use --id <run> --json                        # idempotent
-orca orchestration check --full --json                              # unread mail: handle each (dispose first, not a doc author)
+orca orchestration check --terminal <my handle> --full --json       # unread mail: handle each (dispose first, not a doc author)
 orca orchestration inbox --terminal run:<run> --limit 50 --full     # mail already read
 ```
 
@@ -48,6 +48,8 @@ orca status --json                                                  # not ready 
 orca orchestration run-list --json
 ```
 
+Find your own handle, an Orca restart can replace it: in `orca terminal list --limit 500 --json` take the row whose `tabId:leafId` equals `ORCA_PANE_KEY` exactly. Its `handle` is `<my handle>`. No row or several -> stop and report to the foreman, never guess. For the rest of this session every `orca orchestration check` takes `--terminal <my handle>`, also on later mail wakes. Never change the claim variables: `pernix` works with the old ones.
+
 `.result.runs[]` holds only `{id, objective}`, newest first, with no creation-time field. Pick the Run whose objective is exactly `"pernix <id>"`, as `## Start` created it. Several match -> take the first match in list order. Then `orca orchestration run-use --id <run> --json`. Only when several matched, send the foreman one status line, ids from your assignment record:
 
 ```sh
@@ -57,13 +59,19 @@ orca orchestration send --type status --subject "run lookup: <n> runs match pern
 None matches -> a question to the foreman naming the item (`## Foreman` in `SKILL.md`).
 
 ```sh
-orca orchestration check --full --json                              # unread mail: handle each (dispose first, not a doc author)
+orca orchestration check --terminal <my handle> --full --json       # unread mail: handle each (dispose first, not a doc author)
 orca orchestration worker-list --run <run> --json
 orca terminal send --terminal <handle> --text "continue" --enter --json   # each dispatch still dispatched; never re-dispatch
 pernix watch --drain
 ```
 
-A `dispatched` worker whose handle is missing from `orca terminal list --json` -> worker failure: `pernix worker dispose <dispatch>`, then `orca orchestration worker-start --task <t> --retry-of <d>`. A doc author is never retried: after the dispose, a new author (`## Spec phases` in `SKILL.md`). Then the dry-run sweep from `## Compaction`: terminals kept open, worktrees.
+`pernix watch --drain` (or any other `pernix` command) exits 13 and says that Orca gave this terminal a new handle -> no retry, no change to the claim variables. Tell the foreman with `orca orchestration send`, then end the turn.
+
+A `dispatched` worker whose handle is missing from `orca terminal list --json`: read `.result.dispatch` of `orca orchestration worker-show --dispatch <d> --json --full`. The row whose `tabId:leafId` equals `assigneePaneKey` and whose `incarnationId` ends `processIncarnation` is its terminal: nudge that row's handle with `--text "continue dispatch <d>, ignore this if it is not yours"`. No such row -> worker failure: `pernix worker dispose <dispatch>`, then `orca orchestration worker-start --task <t> --retry-of <d>`. A doc author is never retried: after the dispose, a new author (`## Spec phases` in `SKILL.md`).
+
+After an Orca restart, do that lookup before each `pernix worker dispose <d>`. Dispose prints `<old handle>  gone` although the row is there -> the terminal is still open: report its handle to the foreman. Never close it: the pane can hold another agent.
+
+Then the dry-run sweep from `## Compaction`: terminals kept open, worktrees.
 
 ## Reboot
 
@@ -89,15 +97,15 @@ gh pr view <branch> --json state,url
 
 Orca can run a worker without showing its terminal: the handle's row in `orca terminal list --json` has `orphaned: true` and a `tabId` that starts `pty:`. The worker runs, but every `pernix` command there is refused with `tab-not-open`. The state can start after your check and can clear by itself.
 
-1. Right after each `worker-start`, read the row of its handle. Normal tab -> go on.
+1. Right after each `worker-start` and `pernix role start`, read the row of its handle. Normal tab -> go on.
 2. No tab, and the worker's brief has no `pernix` command -> go on.
 3. No tab, and the worker still must run `pernix` -> replace it now: `orca orchestration worker-stop --dispatch <dispatch> --json`, `pernix worker dispose <dispatch>`, then:
    - Doc author: a new author (`## Spec phases` in `SKILL.md`). Its goal also names the draft the first one left.
-   - Every worker except a doc author, reviewer or QA agent: the worker-failure rule of `## Implementation` in `SKILL.md`, `orca orchestration worker-start --task <t> --retry-of <dispatch> <placement> <agent flags> --json`, with the placement and agent flags of the first start. Never `task-create`: the task id, its brief and the tasks that depend on it stay. One placement changes:
+   - Every worker except a doc author, reviewer or QA runner: the worker-failure rule of `## Implementation` in `SKILL.md`, `orca orchestration worker-start --task <t> --retry-of <dispatch> <placement> <agent flags> --json`, with the placement and agent flags of the first start. Never `task-create`: the task id, its brief and the tasks that depend on it stay. One placement changes:
      - `--worktree new-child --name <name>` -> `--worktree path:<path>`, the first worker's worktree as the dispose printed it, no `--name`. Its work stays there. Every later `pernix worker rm-worktree` names the first dispatch: the retry created no worktree.
 
      Once its row passes step 1 and the first worker left work, name it: `orca terminal send --terminal <handle> --text "Continue, do not start over. Left by the first worker: <branch, commits, files, doc paths>" --enter --json`.
-   - Reviewer or QA agent: `orca orchestration task-create --spec "<brief>" --json` with the same brief, then `orca orchestration worker-start --task <t> <agent flags> --worktree new-child --name <name> --json`. Its brief also says: first run `git reset --keep <head sha>` in your new worktree and stay on its branch, never detach. After its own dispose, from your worktree: `pernix worker rm-worktree <dispatch>`. It deletes that branch too, and only when the worktree is on it.
+   - Reviewer or QA runner: `orca orchestration task-create --spec "<brief>" --json` with the same brief, then `orca orchestration worker-start --task <t> <agent flags> --worktree new-child --name <name> --json`. Its brief also says: first run `git reset --keep <head sha>` in your new worktree and stay on its branch, never detach. After its own dispose, from your worktree: `pernix worker rm-worktree <dispatch>`. It deletes that branch too, and only when the worktree is on it.
 4. A worker reports `tab-not-open` later -> read its row again. Normal tab -> reply that it runs the command again. No tab -> step 3; a reviewer's new brief names the report file the first one kept, as input to check, never to record unread.
 5. The second terminal has no tab either -> ask the foreman, naming both handles.
 

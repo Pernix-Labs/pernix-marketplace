@@ -32,6 +32,7 @@ pub async fn dag(
         return Err(ApiError::NotVerified(NotVerified {
             reason: VerifyReason::InOrcaTerminalWithoutClaim { handle: None },
             data_age_ms: None,
+            moved: false,
         }));
     };
     let DagRequest { key, phase } = parse(body, JSON_MAX)?;

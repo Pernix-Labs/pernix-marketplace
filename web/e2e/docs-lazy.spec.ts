@@ -78,11 +78,11 @@ for (const p of PARTS) {
     });
     await signIn(page, fake, p.path);
     await expect(page.locator("main h1")).toHaveText("Spec fixture");
-    await expect(page.locator('main .px-panel[aria-busy="true"]').first()).toBeVisible();
+    await expect(page.locator('.px-item__main .px-panel[aria-busy="true"]').first()).toBeVisible();
     await expect(p.shown(page)).toHaveCount(0);
     release();
     await expect(p.shown(page)).toBeVisible();
-    await expect(page.locator('main .px-panel[aria-busy="true"]')).toHaveCount(0);
+    await expect(page.locator('.px-item__main .px-panel[aria-busy="true"]')).toHaveCount(0);
   });
 
   test(`an aborted ${p.name} chunk shows ${p.failed}; Retry renders it`, async ({ fake, page }) => {

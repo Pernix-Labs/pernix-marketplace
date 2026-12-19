@@ -1,6 +1,7 @@
 import type { ActorView, CharterView, ProjectEventView, RulingView } from "../api";
 import type { Fail } from "../client/http";
 import { idSeg, type Seg } from "../text/labels";
+import { roleAgentText } from "../text/roles";
 import { ruleSegs } from "../text/rules";
 import { hhmm } from "../time";
 
@@ -68,7 +69,7 @@ export const dayTime = (ms: number) =>
 export const savedText = (c: CharterView) => `Version ${c.version} · saved by ${whoText(c.by)}`;
 export const versionText = (c: CharterView) => `${savedText(c)} · ${dayTime(c.at)}`;
 
-export function eventText(e: Pick<ProjectEventView, "kind" | "charter">): string {
+export function eventText(e: Pick<ProjectEventView, "kind" | "charter" | "roleAgent">): string {
   switch (e.kind) {
     case "charter-saved":
       return e.charter ? `Charter saved · version ${e.charter.version}` : "Charter saved";
@@ -83,7 +84,9 @@ export function eventText(e: Pick<ProjectEventView, "kind" | "charter">): string
     case "migrated":
       return "Imported from plan.md";
     case "role-agent-set":
-      return "Role agent set";
+      return e.roleAgent
+        ? roleAgentText(e.roleAgent.role, e.roleAgent.entry)
+        : "Role agent changed";
   }
 }
 

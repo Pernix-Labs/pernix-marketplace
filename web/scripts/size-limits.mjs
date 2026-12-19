@@ -13,7 +13,7 @@ export const SLACK = 1024;
  * @type {Record<string, number>}
  */
 export const SIZES = {
-  entry: 45127,
+  entry: 45182,
 
   "src/form/FormPage.tsx": 26882,
 
@@ -35,7 +35,7 @@ export const SIZES = {
 
   "src/reports/ReportsTab.tsx": 9536,
 
-  "src/annotate/AnnotateView.tsx": 19611,
+  "src/annotate/AnnotateView.tsx": 21287,
   "src/annotate/DescriptionNotes.tsx": 15227,
 
   "src/annotate/NoteEditor.tsx": 7897,
@@ -71,6 +71,10 @@ export const SIZES = {
   "src/system/SystemPage.tsx": 17622,
 
   "src/assign/AssignTab.tsx": 11494,
+
+  "src/item/RoleAgents.tsx": 11782,
+
+  "src/system/RoleDefaults.tsx": 14754,
 };
 
 /**
@@ -211,6 +215,7 @@ export const ENTRY_PRELOADS = [
   "model.js",
   "model.js",
   "pre.js",
+  "roles.js",
   "search.js",
   "settings.js",
   "swipe.js",
@@ -227,6 +232,8 @@ export const ENTRY_PRELOADS = [
 export const LAZY_IMPORTS = [
   "src/annotate/AnnotateView.tsx > src/annotate/NoteEditor.tsx",
   "src/annotate/DescriptionNotes.tsx > src/annotate/NoteEditor.tsx",
+
+  "src/assign/RoleRows.tsx > src/item/ConfirmDialog.tsx",
 
   "src/attach/AttachmentsCard.tsx > src/attach/upload.tsx",
 
@@ -263,6 +270,8 @@ export const LAZY_IMPORTS = [
 
   "src/item/panels.tsx > src/docs/DocsTab.tsx",
 
+  "src/item/panels.tsx > src/item/RoleAgents.tsx",
+
   "src/item/panels.tsx > src/item/changes.tsx",
 
   "src/item/panels.tsx > src/item/stages.tsx",
@@ -290,6 +299,8 @@ export const LAZY_IMPORTS = [
   "src/system/NumberSetting.tsx > src/item/ConfirmDialog.tsx",
 
   "src/system/RepoState.tsx > src/item/ConfirmDialog.tsx",
+
+  "src/system/SettingsPage.tsx > src/system/RoleDefaults.tsx",
 
   "src/threads/Composer.tsx > src/attach/upload.tsx",
 

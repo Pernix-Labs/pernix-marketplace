@@ -1,0 +1,45 @@
+.px-roles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.px-roles__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+.px-roles__row + .px-roles__row {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--hairline);
+}
+.px-roles__text {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: var(--type-label-13);
+}
+.px-roles__name,
+.px-roles__from {
+  display: block;
+}
+.px-roles__name {
+  font: var(--type-label-13-strong);
+}
+.px-roles__from {
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
+.px-roles__act {
+  display: flex;
+  gap: var(--space-2);
+}
+.px-roles__pickers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

@@ -1,10 +1,13 @@
 //! Agent per built-in role (it_59e90fcbf6): the chosen entry, who may set it, and the
 //! Coordinator's entry as the start and Planned checks read it.
 
+use std::borrow::Cow;
+
 use pernix_model::role_agent::{human_set, item_entry, resolve};
 use pernix_model::{
-    Action, AgentRole, Effort, Item, ModelName, OnceAgent, Op, PreFailure, ProjectKey, Role,
-    RoleAgent, RoleAgentChange, RoleAgentView, RuleError, text::check_quote,
+    Action, Actor, AgentRole, DocKind, Effort, Item, ItemType, ModelName, OnceAgent, Op,
+    PreFailure, ProjectKey, Role, RoleAgent, RoleAgentChange, RoleAgentView, RuleError,
+    text::check_quote,
 };
 
 use crate::board::{Board, Stamp};
@@ -64,6 +67,79 @@ pub fn check_agent(item: &Item, entry: Option<&RoleAgent>, m: &Matrix) -> Result
         .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
 }
 
+/// An item-level entry when it is set. The Coordinator's is the item's own fields, so a value its
+/// start would refuse is refused here (assignee-start R12.8, R12.12); other roles: [`check_agent`].
+pub(crate) fn check_item_entry(
+    item: &Item,
+    role: AgentRole,
+    entry: Option<&RoleAgent>,
+    m: &Matrix,
+) -> Result<(), RuleError> {
+    match entry {
+        Some(e) if role == AgentRole::Coordinator => {
+            own_pre(e, m, false).map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
+        }
+        _ => check_agent(item, entry, m),
+    }
+}
+
+/// Only the item's Coordinator starts a role, and only one of the four below it. A Spike's
+/// assignee is no Coordinator.
+pub(crate) fn check_starter(item: &Item, role: AgentRole, by: &By<'_>) -> Result<(), RuleError> {
+    let coordinated = item.ty != ItemType::Spike;
+    if role != AgentRole::Coordinator && by.roles.contains(Role::AS) && coordinated {
+        Ok(())
+    } else {
+        Err(RuleError::ActorNotAllowed {
+            role: primary(by.roles),
+            action: Action::Start,
+        })
+    }
+}
+
+/// `pernix role start`: an open item, the starter, a role whose doc the item holds, and the rights
+/// and agent name of a one-start choice.
+pub fn check_role_start(
+    item: &Item,
+    role: AgentRole,
+    once: Option<&OnceAgent>,
+    actor: &Actor,
+    m: &Matrix,
+) -> Result<(), RuleError> {
+    if item.status.is_terminal() {
+        return Err(RuleError::ItemTerminal);
+    }
+    let by = By::new(item, actor);
+    check_starter(item, role, &by)?;
+    if item.ty == ItemType::Task {
+        let doc = match role {
+            AgentRole::Product => Some(DocKind::Requirements),
+            AgentRole::Architect => Some(DocKind::Design),
+            AgentRole::Teamlead => Some(DocKind::Tasks),
+            AgentRole::Coordinator | AgentRole::Qa => None,
+        };
+        if let Some(doc) = doc {
+            return Err(RuleError::DocNotAllowed { doc });
+        }
+    }
+    let Some(o) = once else { return Ok(()) };
+    check_rights(item, role, o.quote.as_deref(), &by)?;
+    check_agent(item, Some(&o.entry), m)
+}
+
+/// The item with a one-start choice in place of its Coordinator's stored entry: AgentSet and
+/// ModelSet of that start check the choice, so it can replace a stored entry that fails them.
+pub(crate) fn for_start<'a>(item: &'a Item, once: Option<&OnceAgent>) -> Cow<'a, Item> {
+    let Some(o) = once else {
+        return Cow::Borrowed(item);
+    };
+    let mut i = item.clone();
+    i.agent = Some(o.entry.agent);
+    i.model = o.entry.model;
+    i.effort = o.entry.effort;
+    Cow::Owned(i)
+}
+
 /// A one-start choice for the Coordinator: rights and agent name.
 pub(crate) fn check_once(
     item: &Item,
@@ -111,16 +187,19 @@ pub(crate) fn default_pre<B: Board>(
 /// AgentSet and ModelSet of the start and Planned rows, on the Coordinator's chosen entry. The
 /// item's own entry keeps the full matrix check; a default goes through [`default_pre`].
 pub(crate) fn coordinator_pre<B: Board>(item: &Item, board: &B) -> Result<(), PreFailure> {
-    let Some(agent) = &item.agent else {
-        return default_pre(&item.project, item.model, item.effort, board);
-    };
-    let m = board.matrix();
-    let agent = agent.as_str();
-    m.check(Some(agent), None, None, true)?;
+    match item_entry(item, AgentRole::Coordinator) {
+        Some(e) => own_pre(&e, board.matrix(), true),
+        None => default_pre(&item.project, item.model, item.effort, board),
+    }
+}
+
+/// Full matrix check of the Coordinator's item-level entry: the item's own agent, model and effort.
+fn own_pre(e: &RoleAgent, m: &Matrix, at_start: bool) -> Result<(), PreFailure> {
+    let agent = e.agent.as_str();
     // No model needed when the agent offers no model choice (R12.7).
-    if item.model.is_none() && m.model_required(agent) {
+    if e.model.is_none() && m.model_required(agent) {
         return Err(PreFailure::ModelMissing);
     }
-    let model = item.model.as_ref().map(|x| x.as_str());
-    m.check(Some(agent), model, item.effort, true)
+    let model = e.model.as_ref().map(|x| x.as_str());
+    m.check(Some(agent), model, e.effort, at_start)
 }

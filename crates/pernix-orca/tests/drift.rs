@@ -114,6 +114,7 @@ fn terminal(t: &Value) -> Terminal {
         writable: t["writable"].as_bool().unwrap(),
         orphaned: t["orphaned"].as_bool().unwrap(),
         last_output_at: t["lastOutputAt"].as_i64(),
+        incarnation: st(t, "incarnationId"),
     }
 }
 

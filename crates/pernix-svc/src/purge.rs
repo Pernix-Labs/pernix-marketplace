@@ -23,9 +23,9 @@ pub const UNINSTALL: [&str; 4] = ["logs", RUN_DIR, "service", record::FILE];
 /// R11 uninstall marker: written last by uninstall, kept by `--purge`, deleted by install.
 pub const UNINSTALLED: &str = "uninstalled";
 
-/// Data dir entries `--purge` deletes besides [`UNINSTALL`]; plus `watch.jsonl.*`, `reads.json.*` and
-/// `*.tmp`.
-pub const KNOWN: [&str; 7] = [
+/// Data dir entries `--purge` deletes besides [`UNINSTALL`]; plus `watch.jsonl.*`, `reads.json.*`,
+/// `identities.json.*` and `*.tmp`.
+pub const KNOWN: [&str; 8] = [
     "cli.token",
     "session.key",
     "sessions",
@@ -33,6 +33,7 @@ pub const KNOWN: [&str; 7] = [
     "repos",
     "watch.jsonl",
     "reads.json",
+    "identities.json",
 ];
 
 /// Entries that make a data dir pernix's; `resolve` refuses an existing dir with none.
@@ -256,6 +257,7 @@ fn known(name: &str) -> bool {
         || UNINSTALL.contains(&name)
         || name.starts_with("watch.jsonl.")
         || name.starts_with("reads.json.")
+        || name.starts_with("identities.json.")
         || name.ends_with(".tmp")
 }
 
@@ -579,6 +581,8 @@ mod tests {
             "watch.jsonl.1",
             "reads.json",
             "reads.json.bad-1",
+            "identities.json",
+            "identities.json.bad-1",
             "x.tmp",
         ] {
             std::fs::write(e.data.join(n), b"k").unwrap();
@@ -648,6 +652,8 @@ mod tests {
             "watch.jsonl.1",
             "reads.json",
             "reads.json.bad-1",
+            "identities.json",
+            "identities.json.bad-1",
             "x.tmp",
             "sessions.tmp",
         ] {

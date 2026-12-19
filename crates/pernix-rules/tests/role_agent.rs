@@ -5,8 +5,8 @@ mod support;
 
 use pernix_model::role_agent::ROLE_AGENT_WRITES;
 use pernix_model::*;
-use pernix_rules::role_agent::chosen;
-use pernix_rules::{apply, create};
+use pernix_rules::role_agent::{check_role_start, chosen};
+use pernix_rules::{Board as _, apply, create};
 use support::*;
 
 fn entry(agent: &str, model: Option<&str>) -> RoleAgent {
@@ -22,6 +22,7 @@ fn set(role: AgentRole, e: Option<RoleAgent>, quote: Option<&str>) -> CommandKin
         role,
         entry: e,
         quote: quote.map(Into::into),
+        once: false,
     }
 }
 
@@ -200,6 +201,122 @@ fn unknown_agent_refused_model_not_checked() {
     );
 }
 
+/// Red before: accepted here, then refused by every start while Orca's list is fresh. The default
+/// keeps `opus`: `planned_and_start_take_the_chosen_coordinator`.
+#[test]
+fn coordinator_entry_that_cannot_start_is_refused_when_set() {
+    let b = VecBoard::default();
+    let mut i = fixture(ItemType::Task, Status::Planned);
+    let unlisted_effort = RoleAgent {
+        effort: Effort::parse("ultra"),
+        ..entry("claude", Some("opus-5.5"))
+    };
+    for e in [
+        entry("claude", Some("opus")),
+        entry("claude", None),
+        unlisted_effort,
+    ] {
+        let r = run(&mut i, set(AgentRole::Coordinator, Some(e), None), &H, &b);
+        let Err(RuleError::Preconditions(p)) = r else {
+            panic!("{e:?}: {r:?}")
+        };
+        assert_eq!((p.row, p.primary), (RowId::T5, PreFailure::ModelMissing));
+    }
+}
+
+/// `pernix role start`: the item's Coordinator only, the four roles below it only, and another
+/// agent for one start with the human's word when the human set the role's own. Never on a closed
+/// item, never on a Spike, which has no Coordinator, and on a Task `qa` only.
+#[test]
+fn role_start_rights() {
+    let b = VecBoard::default();
+    let mut i = fixture(ItemType::Task, Status::InProgress);
+    let may = |i: &Item, role, once: Option<&OnceAgent>, actor: &Actor, b: &VecBoard| {
+        check_role_start(i, role, once, actor, b.matrix())
+    };
+    for (role, actor) in role_pool() {
+        let r = may(&i, AgentRole::Qa, None, &actor, &b);
+        match role {
+            Role::AS => assert_eq!(r, Ok(())),
+            _ => assert!(
+                matches!(
+                    r,
+                    Err(RuleError::ActorNotAllowed {
+                        action: Action::Start,
+                        ..
+                    })
+                ),
+                "{role:?}: {r:?}"
+            ),
+        }
+    }
+    assert!(may(&i, AgentRole::Coordinator, None, &as_(), &b).is_err());
+    assert_eq!(
+        may(&i, AgentRole::Product, None, &as_(), &b),
+        Err(RuleError::DocNotAllowed {
+            doc: DocKind::Requirements
+        })
+    );
+    for status in [Status::Done, Status::Abandoned] {
+        let closed = fixture(ItemType::Task, status);
+        let r = may(&closed, AgentRole::Qa, None, &as_(), &b);
+        assert_eq!(r, Err(RuleError::ItemTerminal));
+    }
+    let spike = fixture(ItemType::Spike, Status::InProgress);
+    assert!(matches!(
+        may(&spike, AgentRole::Product, None, &as_(), &b),
+        Err(RuleError::ActorNotAllowed { .. })
+    ));
+
+    let own = entry("claude", None);
+    run(&mut i, set(AgentRole::Qa, Some(own), None), &H, &b).unwrap();
+    let once = |agent, quote: Option<&str>| OnceAgent {
+        entry: entry(agent, None),
+        quote: quote.map(Into::into),
+    };
+    let qa = |o: OnceAgent| may(&i, AgentRole::Qa, Some(&o), &as_(), &b);
+    assert_eq!(
+        qa(once("opencode", None)),
+        Err(RuleError::HumanWordRequired)
+    );
+    assert_eq!(qa(once("opencode", Some("use opencode"))), Ok(()));
+    assert!(matches!(
+        qa(once("nope", Some("use nope"))),
+        Err(RuleError::Preconditions(_))
+    ));
+
+    // Its history line: the same rights, and the role's own entry stays.
+    let line = |role, quote: Option<&str>| CommandKind::SetRoleAgent {
+        role,
+        entry: Some(entry("opencode", None)),
+        quote: quote.map(Into::into),
+        once: true,
+    };
+    assert_eq!(
+        run(&mut i, line(AgentRole::Qa, None), &as_(), &b),
+        Err(RuleError::HumanWordRequired)
+    );
+    for (role, actor) in [(AgentRole::Qa, fm()), (AgentRole::Coordinator, as_())] {
+        assert!(matches!(
+            run(&mut i, line(role, Some("q")), &actor, &b),
+            Err(RuleError::ActorNotAllowed { .. })
+        ));
+    }
+    let mut none = line(AgentRole::Qa, Some("q"));
+    if let CommandKind::SetRoleAgent { entry, .. } = &mut none {
+        *entry = None;
+    }
+    assert!(matches!(
+        run(&mut i, none, &as_(), &b),
+        Err(RuleError::Preconditions(_))
+    ));
+    let said = line(AgentRole::Qa, Some("use opencode"));
+    assert_eq!(run(&mut i, said, &as_(), &b), Ok(()));
+    let c = last_change(&i);
+    assert!(c.once && c.quote.as_deref() == Some("use opencode"));
+    assert_eq!(chosen(&i, AgentRole::Qa, &b, None).entry, own);
+}
+
 #[test]
 fn levels_in_order() {
     let mut b = VecBoard::default();
@@ -299,6 +416,14 @@ fn one_start_choice_is_checked_and_kept_in_history() {
     // The human needs no quote.
     let mut i = fixture(ItemType::Task, Status::Planned);
     assert_eq!(run(&mut i, once(None), &H, &b), Ok(()));
+    // One start replaces a stored entry that fails AgentSet; without the choice the start fails.
+    let mut i = fixture(ItemType::Task, Status::Planned);
+    i.agent = Some(entry("nope", None).agent);
+    assert!(matches!(
+        run(&mut i.clone(), CommandKind::Start(start_args()), &fm(), &b),
+        Err(RuleError::Preconditions(_))
+    ));
+    run(&mut i, once(Some("this once, opencode")), &fm(), &b).unwrap();
 }
 
 /// A model or effort without an agent on the item itself: the default never stands in for it.

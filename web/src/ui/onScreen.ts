@@ -27,9 +27,19 @@ export function useOnScreen(
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || getComputedStyle(el).position !== "absolute") return;
+    // A dialog's body clips an absolute popup, so there it is fixed, held at its CSS place beside its box.
+    const body = el.closest(".px-dialog__body");
+    const box = body && el.offsetParent;
+    const from = el.getBoundingClientRect();
+    const was = box?.getBoundingClientRect();
+    if (box) el.style.position = "fixed";
     const place = () => {
       const at = el.scrollTop;
       el.style.margin = el.style.maxHeight = "";
+      const b = box?.getBoundingClientRect();
+      if (b && was)
+        for (const k of ["left", "top", "width"] as const)
+          el.style[k] = `${b[k] + from[k] - was[k]}px`;
       const r = el.getBoundingClientRect();
       const o = opener.current?.getBoundingClientRect() ?? { top: r.top, bottom: r.top };
       const p = inside(r, o, document.documentElement.clientWidth, innerHeight);
@@ -41,9 +51,12 @@ export function useOnScreen(
     place();
     const size = new ResizeObserver(place);
     size.observe(el);
+    if (body) size.observe(body);
+    body?.addEventListener("scroll", place);
     addEventListener("resize", place);
     return () => {
       size.disconnect();
+      body?.removeEventListener("scroll", place);
       removeEventListener("resize", place);
     };
   }, []);
