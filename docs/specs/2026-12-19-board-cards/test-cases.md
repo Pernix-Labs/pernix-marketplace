@@ -1,8 +1,8 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-12-19T18:05:00Z
-updatedAt: 2026-12-19T18:06:28Z
-approvedAt: 2026-12-19T18:06:28Z
+updatedAt: 2026-12-19T18:09:55Z
+approvedAt: null
 ---
 
 # Test cases: New board cards (direction A, icon row)
@@ -36,6 +36,7 @@ Never: real `orca`, `claude`, `agy`, `opencode`; installed `pernixd`, its data d
    for d in 2026-12-18-priority-size 2026-12-19-board-cards; do
      awk -v x="$X/" '/^```[a-z]+ kit\//{f=x $2; printf "" > f; next} /^```$/{f=""} f{print > f}' docs/specs/$d/test-cases.md
    done
+   echo '. $K/more' >> $K/lib   # sh() of kit/ui.mjs loads only kit/lib
    sed "s|@W@|$W|" $K/rig/Cargo.toml > $K/rig/c && mv $K/rig/c $K/rig/Cargo.toml; cp Cargo.lock $K/rig/
    CARGO_TARGET_DIR=$K/rig-t cargo build --manifest-path $K/rig/Cargo.toml
    ```
@@ -52,8 +53,8 @@ Never: real `orca`, `claude`, `agy`, `opencode`; installed `pernixd`, its data d
    ```
 
 4. Pictures: `pernix item download it_3e282aae61 <name> -o $X/att/<name>` for `02-*`, `03-*`, `04-*`, `05-*`, `07-*`, `08-*`, `09-*`. Only use of the installed `pernix`.
-5. Each Real case: new subshell, `export Q=$(mktemp -d $X/c.XXXX); . $K/lib; . $K/more; w1 $NEW`. End: `stop_all`, `exit`.
-6. Browser on Real: `node $K/ui.mjs <steps file>`, runs at 1440 and 390 px (`WIDTHS=1440` for one). `sh("<kit command>")` runs CLI while page stays open. `PAGE ERROR` line fails the case. Case that changes data and runs at both widths: one run per width, each in a new subshell of step 5. Dark: `page.emulateMedia({ colorScheme: "dark" })`.
+5. Each Real case: new subshell, `export Q=$(mktemp -d $X/c.XXXX); . $K/lib; w1 $NEW`. End: `stop_all`, `exit`.
+6. Browser on Real: `node $K/ui.mjs <steps file>`, runs at 1440 and 390 px (`WIDTHS=1440` for one). `sh("<kit command>")` runs CLI, also `kit/more`, while page stays open. It is a new shell each time: `export` ids made before `node`, keep ids made by `sh` in JS. `STOP` or `PAGE ERROR` line fails the case. Case that changes data and runs at both widths: one run per width, each in a new subshell of step 5. Dark: `page.emulateMedia({ colorScheme: "dark" })`.
 
 "Four views" = 1440 and 390 px, each light and dark. Look at every screenshot, do not only compare numbers. Compare with a picture = same places, order, shapes, words, colour role, edge. Allowed differences: effort bars (28 x 16 px, R3.13), ages, ids, font rendering.
 
@@ -308,8 +309,11 @@ Expected:
 ## Kit
 
 ```bash kit/more
-# Sourced after kit/lib. Fake Orca first on PATH, so pernix never finds the installed Orca app.
-clean() { (bg PATH=$M/bin:/usr/bin:/bin "$@"); }
+# Sourced by the last line of kit/lib. Fake Orca first on PATH, so pernix never finds the installed Orca app.
+# clean: pernix does not run unless the fake is the orca found
+clean() { case "$*" in *"/debug/pernix --data-dir"*)
+    [ "$(bg PATH=$M/bin:/usr/bin:/bin /usr/bin/which orca)" = "$M/bin/orca" ] || { echo "STOP: not the fake orca" >&2; return 1; };; esac
+  (bg PATH=$M/bin:/usr/bin:/bin "$@"); }
 # w1 <target dir>: machine m1, project p1 holds repo r1
 w1() { world m1
   [ "$(clean /usr/bin/which orca)" = "$M/bin/orca" ] || { echo "STOP: not the fake orca"; return 1; }
@@ -332,3 +336,4 @@ agents_all() { rm $M/fx/preflight.installedAgents.json; fm orca read-now; }
 ## Changelog
 
 - 2026-12-19: first version. Kit and CLI steps of TC3-TC6 dry-run on code before this change. Browser steps and `startAgent` not run yet: they need the built change.
+- 2026-12-19: `sh()` of `kit/ui.mjs` now loads `kit/more` (last line of `kit/lib`), `clean` refuses `pernix` without the fake Orca. Run through `sh()` on code before this change.
