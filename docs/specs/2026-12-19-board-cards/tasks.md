@@ -190,7 +190,7 @@ PR text carries:
   - Gate: Rust gates, web gates. No web source uses the field yet, so `pnpm run build` passes.
   - Acceptance: `BoardEntry.ts` ends with `startAgent?: StartAgent`. `git diff --stat web/src/api` shows four files. `PROTOCOL` stays 9.
 
-- [ ] 2 pernixd: planned and started agent on every board entry
+- [x] 2 pernixd: planned and started agent on every board entry
   - Deps: 1
   - Files: crates/pernix-model/src/role_agent.rs, crates/pernix-rules/src/role_agent.rs, crates/pernix-rules/tests/role_agent.rs, crates/pernix-engine/src/derived.rs, crates/pernix-engine/src/board.rs, crates/pernix-engine/src/project.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/limit.rs
   - Agent: claude:claude-haiku-5-5:high
