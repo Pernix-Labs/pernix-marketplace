@@ -485,7 +485,9 @@ function Loading({ mobile }: { mobile: boolean }) {
         <span class="px-card__top">
           <span class="px-skel px-skelcard__top" />
         </span>
-        <span class="px-skel px-skelcard__title" />
+        <span class="px-skelcard__title">
+          <span class="px-skel" />
+        </span>
         <span class="px-card__foot">
           <span class="px-skel px-skelcard__foot" />
         </span>

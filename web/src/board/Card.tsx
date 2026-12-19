@@ -298,34 +298,32 @@ function CardView({ entry: e, now }: CardProps) {
         {(who || v.marks.length > 0) && (
           <span class="px-card__foot">
             {who && (
-              <span class={`px-who px-who--${who.cls}`} data-tip={who.tip}>
-                <span class="px-who__av" aria-hidden="true">
-                  {who.avatar && (
-                    <Avatar name={who.avatar.name} size="sm" agent={who.avatar.agent} />
-                  )}
-                  {who.dot && <span class={`px-who__dot px-who__dot--${who.dot}`} />}
-                </span>
-                <span class="px-who__name">{who.visible}</span>
+              <span class="px-card__agent">
+                <span class={`px-who px-who--${who.cls}`} data-tip={who.tip}>
+                  <span class="px-who__av" aria-hidden="true">
+                    {who.avatar && (
+                      <Avatar name={who.avatar.name} size="sm" agent={who.avatar.agent} />
+                    )}
+                    {who.dot && <span class={`px-who__dot px-who__dot--${who.dot}`} />}
+                  </span>
+                  <span class="px-who__name">{who.visible}</span>
+                </span>{" "}
+                {v.effort &&
+                  (LEVELS.includes(v.effort) ? (
+                    <span
+                      class="px-glyph px-glyph--effort"
+                      data-tip={v.effortTip?.tip}
+                      aria-hidden="true"
+                    >
+                      <EffortIcon level={v.effort} />
+                    </span>
+                  ) : (
+                    <span class="px-who__eff" data-tip={v.effortTip?.tip}>
+                      {v.effort}
+                    </span>
+                  ))}{" "}
+                {who.cls === "planned" && <span class="px-who__plan">planned</span>}
               </span>
-            )}{" "}
-            {v.effort &&
-              (LEVELS.includes(v.effort) ? (
-                <span
-                  class="px-glyph px-glyph--effort"
-                  data-tip={v.effortTip?.tip}
-                  aria-hidden="true"
-                >
-                  <EffortIcon level={v.effort} />
-                </span>
-              ) : (
-                <span class="px-who__eff" data-tip={v.effortTip?.tip}>
-                  {v.effort}
-                </span>
-              ))}
-            {who?.cls === "planned" && (
-              <>
-                <span class="px-who__plan">planned</span>{" "}
-              </>
             )}
             {v.marks.length > 0 && (
               <span class="px-pips">
