@@ -209,6 +209,9 @@ fn budgets_over_300_items() {
     let mut ids = Vec::with_capacity(ITEMS);
     for i in 0..ITEMS {
         let c = CreateItem {
+            priority: None,
+            size: None,
+            category: None,
             ty: ItemType::Task,
             status: Status::Draft,
             title: format!("Item {i}: board fixture").into(),

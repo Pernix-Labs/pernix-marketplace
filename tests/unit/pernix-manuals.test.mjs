@@ -1218,7 +1218,7 @@ const GUARDS = {
   'migrate': { path: 'crates/pernix-api/src/migrate.rs', who: /who\?\.human_only\(Action::Create\)/, grants: ['H'] },
   'pr grant-merge': { file: 'pr.rs', who: /C::GrantMerge => \(Action::GrantMerge, Role::\w+, true\)/ },
   'pr revoke-merge': { file: 'pr.rs', who: /C::RevokeMerge => \(Action::RevokeMerge, Role::\w+, true\)/ },
-  'item edit': { file: 'fields.rs', who: /C::EditType \{ ty \} => \{\s*planning_only\(item, Field::Type\)\?;\s*allow\(by, \w+/ },
+  'item edit': { file: 'fields.rs', who: /C::EditType \{ ty, size \} => \{\s*planning_only\(item, Field::Type\)\?;\s*allow\(by, \w+/ },
 }
 // Forms that change no item: local Orca and git work, reads, the daemon and the watch.
 const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'repo sync', 'worker dispose', 'worker sweep', 'worker rm-worktree',

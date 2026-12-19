@@ -171,6 +171,9 @@ fn create_as(core: &mut Core, k: &str, status: Status) -> ItemId {
 
 fn create_item(k: &str) -> CreateItem {
     CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty: ItemType::Task,
         needs_qa: Some(true),
         status: Status::Draft,

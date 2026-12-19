@@ -557,6 +557,9 @@ pub fn prepare(row: RowId, item: &mut Item) {
 
 pub fn create_args(ty: ItemType, status: Status) -> CreateItem {
     CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty,
         status,
         title: "New item".into(),

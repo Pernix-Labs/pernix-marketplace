@@ -212,6 +212,8 @@ async fn late_run_coordinator_creates_as_foreman() {
     body["agent"] = json!("claude");
     body["model"] = json!("opus-5.5");
     body["quote"] = json!("go");
+    // The foreman names a category on every create (R3.6).
+    body["category"] = json!("bug");
     let r = idem(&agent(&d, "00"), "c1")
         .post_json("/api/items", &body)
         .await;

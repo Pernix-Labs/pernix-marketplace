@@ -534,6 +534,9 @@ pub fn store_core(
     let mut ids = Vec::with_capacity(items);
     for i in 0..items {
         let c = CreateItem {
+            priority: None,
+            size: None,
+            category: None,
             ty: ItemType::Task,
             status: Status::Draft,
             title: format!("Item {i}: board fixture").into(),

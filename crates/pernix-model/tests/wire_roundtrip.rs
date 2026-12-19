@@ -1178,6 +1178,9 @@ fn api_gaps_model_optional_fields() {
     );
 
     let create = CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty: ItemType::Task,
         status: Status::Draft,
         title: "t".into(),

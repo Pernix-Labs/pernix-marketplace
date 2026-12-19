@@ -584,6 +584,9 @@ fn run(core: &mut Core, id: ItemId, k: &str, kind: CommandKind, actor: &Actor) {
 
 fn create(core: &mut Core, k: &str, status: Status) -> ItemId {
     let c = CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty: ItemType::Task,
         needs_qa: Some(true),
         status,

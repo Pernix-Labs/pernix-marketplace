@@ -126,6 +126,9 @@ fn mv(to: &str, pr: Option<u32>) -> Value {
 /// complete, CI green, verdict approved, no merge grant.
 fn pr_ready(c: &mut Core, k: &str, own: Option<bool>) -> ItemId {
     let new = CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty: ItemType::Spec,
         status: Status::Draft,
         title: k.into(),
@@ -440,6 +443,9 @@ async fn auto_approve_default_route_actors_and_body() {
 /// A Spec item with own Auto Approve `own` and its requirements pending review.
 fn doc_pending(c: &mut Core, k: &str, own: Option<DocSet>) -> ItemId {
     let new = CreateItem {
+        priority: None,
+        size: None,
+        category: None,
         ty: ItemType::Spec,
         status: Status::Draft,
         title: k.into(),
