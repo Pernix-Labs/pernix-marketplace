@@ -101,10 +101,11 @@ export function IconsButton({ mobile }: { mobile?: boolean }) {
           aria-haspopup="dialog"
           onClick={show}
         >
-          <span aria-hidden="true">?</span>
+          <Icon name="info" />
         </button>
       ) : (
         <button ref={btn} type="button" class="px-fb-chip" aria-haspopup="dialog" onClick={show}>
+          <Icon name="info" />
           What the icons mean
         </button>
       )}

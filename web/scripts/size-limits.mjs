@@ -13,15 +13,15 @@ export const SLACK = 1024;
  * @type {Record<string, number>}
  */
 export const SIZES = {
-  entry: 49832,
+  entry: 49837,
 
-  "src/form/FormPage.tsx": 28334,
+  "src/form/FormPage.tsx": 28342,
 
-  "src/item/ItemPage.tsx": 26097,
+  "src/item/ItemPage.tsx": 26117,
 
   "src/move/MoveTo.tsx": 6683,
 
-  "src/move/dialogs.tsx": 5101,
+  "src/move/dialogs.tsx": 5105,
 
   "src/threads/ThreadsTab.tsx": 12336,
 
@@ -48,7 +48,7 @@ export const SIZES = {
 
   "src/item/ConfirmDialog.tsx": 1738,
 
-  "src/board/IconSheet.tsx": 1663,
+  "src/board/IconSheet.tsx": 1664,
 
   "src/board/search.ts": 330,
 
@@ -56,7 +56,7 @@ export const SIZES = {
 
   "src/board/swipe.ts": 515,
 
-  "src/board/tips.ts": 1274,
+  "src/board/tips.ts": 1273,
 
   "src/ui/diagram.ts": 1566466,
 
@@ -74,7 +74,7 @@ export const SIZES = {
 
   "src/system/SystemPage.tsx": 17622,
 
-  "src/assign/AssignTab.tsx": 12583,
+  "src/assign/AssignTab.tsx": 12586,
 
   "src/item/RoleAgents.tsx": 11782,
 
