@@ -108,7 +108,7 @@ Each change adds one history line:
 
 Only the human and the foreman set them. The daemon refuses a create by the foreman without a category, for any type (`CategoryRequired`, R3.6), and a Spec or Spike by the foreman without a size (`SizeNotAllowed`, R3.3). The human and any other agent may create without them (R3.4, R3.7).
 
-A priority is human-set (R2.3, `priority_human_set`) when the newest priority history line whose `to` is the current value is by the human or carries a quote. The medium default writes no line and does not count. A foreman's create line has no quote, so it does not count either. A quoted edit is recorded also when the value stays the same. The human never needs `--quote`. The foreman needs it only to change a human-set priority, else the command exits 10 `HumanWordRequired`.
+A priority is human-set (R2.3, `priority_human_set`) when the newest priority history line whose `to` is the current value is by the human or carries a quote. Newest means by event time, not by place in the file, because a merge appends the other clone's lines. The medium default writes no line and does not count. A foreman's create line has no quote, so it does not count either. A quoted edit is recorded also when the value stays the same. The human never needs `--quote`. The foreman needs it only to change a human-set priority, else the command exits 10 `HumanWordRequired`.
 
 No key when the value is `None`. Load fills no default: the start sweep reads a missing `priority` as `medium`. A missing `size` reads as tiny on a Task (R5.2, `Item::size_resolved`) and as last on a Spec or Spike. The board sorts missing values the same way as the start sweep (R5.4).
 

@@ -383,4 +383,44 @@ fn human_set_priority() {
         ),
         Err(RuleError::HumanWordRequired)
     );
+    // Merge: the human's High is the newer line by time, but an older unquoted foreman High
+    // line comes after it in the file. The newest is the human's, so the foreman is refused.
+    let mut i = fixture(ItemType::Task, Status::Draft);
+    i.priority = Some(Priority::High);
+    i.history.append(
+        Millis(20),
+        ActorRef::Human,
+        Channel::Unknown,
+        key("h2"),
+        fp,
+        Op::Priority {
+            from: Some(Priority::Medium),
+            to: Priority::High,
+            quote: None,
+        },
+    );
+    i.history.append(
+        Millis(10),
+        ActorRef::Agent(0),
+        Channel::Unknown,
+        key("a2"),
+        fp,
+        Op::Priority {
+            from: Some(Priority::Medium),
+            to: Priority::High,
+            quote: None,
+        },
+    );
+    assert!(i.priority_human_set());
+    assert_eq!(
+        edit(
+            &mut i,
+            CommandKind::EditPriority {
+                priority: Priority::High,
+                quote: None,
+            },
+            &fm(),
+        ),
+        Err(RuleError::HumanWordRequired)
+    );
 }

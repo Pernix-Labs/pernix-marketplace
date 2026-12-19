@@ -81,18 +81,20 @@ impl Item {
 
     /// The newest priority event that set the current value was by the human or carries a quote (R2.3).
     /// `to` must match: after a merge the history's last line may belong to the value that lost.
+    /// Newest is by event time, then later position: a merge appends the other clone's lines.
     pub fn priority_human_set(&self) -> bool {
         self.history
             .as_slice()
             .iter()
-            .rev()
-            .find_map(|e| match &e.op {
+            .enumerate()
+            .filter_map(|(i, e)| match &e.op {
                 Op::Priority { to, quote, .. } if Some(*to) == self.priority => {
-                    Some(e.actor == ActorRef::Human || quote.is_some())
+                    Some(((e.at, i), e.actor == ActorRef::Human || quote.is_some()))
                 }
                 _ => None,
             })
-            .unwrap_or(false)
+            .max_by_key(|(newest, _)| *newest)
+            .is_some_and(|(_, human)| human)
     }
 
     /// Own value, else `default`, for every type (R9.1).
