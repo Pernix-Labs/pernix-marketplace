@@ -29,10 +29,13 @@ An item id is `it_` plus 10 hex characters.
 
 - List: `pernix item list --json`. Filter with `--project <key>`, `--repo <key>` or `--text <text>`.
 - Read: `pernix item show <id> --json`.
-- Create: `pernix item create --type <spec|task|spike> --title <title> --project <key> --repo <key> --description-file <file>`. Add `--relates-to <item id>` to link the new item to another, such as a Spike it follows up.
+- Create: `pernix item create --type <spec|task|spike> --title <title> --project <key> --repo <key> --description-file <file>`. The foreman adds `--category <category>`, and `--size <size>` for a Spec or Spike. Add `--relates-to <item id>` to link the new item to another, such as a Spike it follows up.
 - A Task carries a QA declaration: `--qa <yes|no>` on create, or `pernix item qa <id> <yes|no>` (foreman or human). A Task with no declaration does not start (exit 10 naming `QaUndeclared`). Spec and Spike take none.
 - Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on the new item's thread.
 - Edit: `pernix item edit <id> --title <title>` or `pernix item edit <id> --description-file <file>`.
+- Size: `--size <tiny|small|medium|large>` on create or edit. Task `tiny` only, Spec `small`, `medium` or `large`, Spike any. Another size, a Spec or Spike created by the foreman without one, or a Task changed to Spec without one: exit 10 `SizeNotAllowed`. Change both at once: `pernix item edit <id> --type spec --size <size>`.
+- Category: `--category <feature|bug|nfr|chore>` on create or edit, any type. Any item created by the foreman without one: exit 10 `CategoryRequired`.
+- Priority: `--priority <low|medium|high|urgent>` on create or edit, medium when not given. One the human set: `pernix item edit <id> --priority <priority> --quote "<verbatim>"`, without the quote exit 10 `HumanWordRequired`. Only the human and the foreman set size, category and priority.
 - On a Spec with any own Auto Approve value, `pernix item edit <id> --type <task|spike>` exits 10 naming `SetAutoApprove`: the human set it. Keep the type, tell the human on the item's thread, wait. Task or Spike to Spec is never refused that way.
 - Move: `pernix item move <id> --to <status>`, with `--reason <text>` when the move needs one.
 - Dependencies: `pernix item dep add <id> <target>` and `pernix item dep rm <id> <target>`. Add `--until <start|implement|merge>` to `dep add` when needed.
@@ -44,7 +47,7 @@ An item id is `it_` plus 10 hex characters.
 A Spike is research that ends in a report: it goes Planned -> In Progress -> Done with no branch, PR, Code Review or QA.
 
 - Assignee: write the report as a local file, then `pernix spike report <id> <file>`. A new report replaces the current one and voids its acceptance.
-- Foreman or human: `pernix spike accept <id>` once a follow-up item links back (`pernix item create --type <spec|task|spike> --title <title> --project <key> --repo <key> --description-file <file> --relates-to <spike id>`), or `pernix spike accept <id> --no-follow-up "<reason>"` when there is nothing to follow up.
+- Foreman or human: `pernix spike accept <id>` once a follow-up item links back (`pernix item create --type <spec|task|spike> --title <title> --project <key> --repo <key> --description-file <file> --relates-to <spike id>`, as the foreman with `--size` and `--category`), or `pernix spike accept <id> --no-follow-up "<reason>"` when there is nothing to follow up.
 - Done needs the report, its acceptance, the follow-up or its reason, the cleanup and the ended assignment.
 
 ## Docs
