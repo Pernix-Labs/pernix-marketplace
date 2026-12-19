@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-18T19:46:00Z
-updatedAt: 2026-12-18T19:54:32Z
-approvedAt: 2026-12-18T19:55:10Z
+updatedAt: 2026-12-19T08:31:51Z
+approvedAt: 2026-12-19T08:32:13Z
 ---
 
 # Design: Priority, size and category on items
@@ -188,7 +188,7 @@ const rank = (e: BoardEntry) =>
 - **Create, priority:** value `""` means untouched and shows Medium. `createPlan` sends `priority` only when user picked one, so untouched form follows R3.1. Picking Medium sends it and counts as human-set.
 - **Edit, missing value:** placeholder `Not set`. Options hold four values only, no clear.
 - **Size options:** `SIZES[type]` in `state.ts`. Task: `Tiny`, read only.
-- **Type radio:** sets type and size together. Size allowed in new type stays; to Task -> `tiny`; else `""`.
+- **Type radio:** sets type and size together. Edit form, saved type of item picked again -> saved size again, before any other rule here. Else size allowed in new type stays; to Task -> `tiny`; else `""`.
 - **Task to Spec:** size is blank with helper `Choose a size.`. Save without one: `edit-type` is first command, daemon refuses, `size-not-allowed` maps to Size field in `errors.ts`. Nothing is saved.
 - **`diff`:** type changed -> one `edit-type`, with `size` when it differs from view. Else size changed -> `edit-size`. Category changed -> `edit-category`, also beside `edit-type`. Priority changed -> `edit-priority`, `quote: null`. Untouched values equal view, so nothing is sent (R8.8).
 - `KEYS`, `fieldKeyLabel`, `noteFor`, `errors.ts` get all three keys.
@@ -346,7 +346,7 @@ New, none depends on time:
 - `crates/pernix-store/tests/compat.rs`: item with all three values and ops writes pinned literal text and round-trips. Literal pins keys after `machine`.
 - `crates/pernix-cli/src/build.rs`: `--type spec --size small` gives one command.
 - `web/src/board/order.test.ts`: order with missing values; priority change re-sorts Planned; `statusSince` and category change keep slots.
-- `web/src/form/state.test.ts`: untouched create sends none of the three; retype sends one command with size; edit of an item without values sends none.
+- `web/src/form/state.test.ts`: untouched create sends none of the three; retype sends one command with size; edit of an item without values sends none; saved Medium Spec, Task, Spec again -> size is Medium and `diff` is empty (Save sends no command). For this last one `retype` moves from `MainPanel.tsx` to `state.ts`, as a pure function.
 
 Existing tests that need an edit:
 
@@ -369,3 +369,4 @@ QA covers the rest with the test-cases doc.
 - 2026-12-18: first draft.
 - 2026-12-18: Q1 ruled O1, known limit of older `pernixd` stated, open questions removed.
 - 2026-12-18: category added as third field on the paths of size (foreman msg_41d408bba59a). New `CategoryRequired`, more manual cuts, counts rechecked.
+- 2026-12-19: edit form gives saved size back when saved type is picked again, with one unit test (foreman ruling msg_3381762454b7, O1).
