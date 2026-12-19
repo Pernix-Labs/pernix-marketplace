@@ -285,3 +285,43 @@ test("a tooltip near the right window edge does not shift the next one", async (
     await expectPlaced(page, icon);
   }
 });
+
+test("arrows pressed right after Tab keep their tooltip while the board still scrolls", async ({
+  fake,
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await ready(page, fake, fullBoard());
+  const cols = page.locator(".px-board__cols");
+  const left = () => cols.evaluate((c) => c.scrollLeft);
+  // Ten frames in a row without movement.
+  const atRest = () =>
+    cols.evaluate(async (c) => {
+      for (let still = 0, x = c.scrollLeft; still < 10; x = c.scrollLeft) {
+        await new Promise((r) => requestAnimationFrame(r));
+        still = c.scrollLeft === x ? still + 1 : 0;
+      }
+    });
+  // The pointer rests on the board, so cards slide under it; the wheel below needs it there.
+  await page.mouse.move(450, 300);
+  const links = page.locator(".px-card__link");
+  await links.first().evaluate((el: HTMLElement) => el.focus());
+  const focused = page.locator(".px-card:has(.px-card__link:focus)");
+  const count = await links.count();
+  const icon = focused.locator("[data-tip]").nth(1);
+  for (let i = 1; i < count; i++) {
+    do await page.keyboard.press("Tab");
+    while ((await focused.count()) === 0);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await atRest();
+    await expectPlaced(page, icon);
+  }
+  await expect(links.last()).toBeFocused();
+
+  const before = await left();
+  expect(before).toBeGreaterThan(0);
+  await page.mouse.wheel(-40, 0);
+  await expect.poll(left).not.toBe(before);
+  await expect(tip(page)).toBeHidden();
+});
