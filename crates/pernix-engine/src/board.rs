@@ -1,7 +1,9 @@
 //! `pernix_rules::Board` over the store `Index`.
 
 use pernix_model::wire::BoardQuery;
-use pernix_model::{AgentRole, Dependency, ItemId, ProjectKey, RoleAgent, RoleAgentSet, Status};
+use pernix_model::{
+    AgentRole, Dependency, ItemId, Millis, ProjectKey, RoleAgent, RoleAgentSet, Status,
+};
 use std::sync::Arc;
 
 use pernix_rules::matrix::Matrix;
@@ -32,13 +34,23 @@ pub struct RoleDefaults<'a> {
 
 impl RoleDefaults<'_> {
     pub fn get(&self, project: &ProjectKey, role: AgentRole) -> [Option<RoleAgent>; 2] {
+        self.get_at(project, role, Millis(i64::MAX))
+    }
+
+    /// The project and global entries of `role` as set at or before `until`.
+    pub fn get_at(
+        &self,
+        project: &ProjectKey,
+        role: AgentRole,
+        until: Millis,
+    ) -> [Option<RoleAgent>; 2] {
         let global = self
             .global
             .iter()
-            .rfind(|s| s.role == role)
+            .rfind(|s| s.role == role && s.at <= until)
             .and_then(|s| s.entry);
         [
-            crate::project::role_agent(self.projects, project, role),
+            crate::project::role_agent(self.projects, project, role, until),
             global,
         ]
     }

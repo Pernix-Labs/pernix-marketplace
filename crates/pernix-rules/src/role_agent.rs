@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use pernix_model::role_agent::{human_set, item_entry, resolve};
 use pernix_model::{
-    Action, Actor, AgentRole, DocKind, Effort, Item, ItemType, ModelName, OnceAgent, Op,
+    Action, Actor, AgentName, AgentRole, DocKind, Effort, Item, ItemType, ModelName, OnceAgent, Op,
     PreFailure, ProjectKey, Role, RoleAgent, RoleAgentChange, RoleAgentView, RuleError,
     text::check_quote,
 };
@@ -21,8 +21,41 @@ pub fn chosen<B: Board>(
     board: &B,
     start: Option<RoleAgent>,
 ) -> RoleAgentView {
-    let [project, global] = board.role_defaults(&item.project, role);
-    resolve(role, start, item_entry(item, role), project, global)
+    chosen_for(&item.project, role, start, item_entry(item, role), board)
+}
+
+/// [`chosen`] for an item's fields: `own` is the item's entry of `role`.
+pub fn chosen_for<B: Board>(
+    project: &ProjectKey,
+    role: AgentRole,
+    start: Option<RoleAgent>,
+    own: Option<RoleAgent>,
+    board: &B,
+) -> RoleAgentView {
+    let [p, g] = board.role_defaults(project, role);
+    resolve(role, start, own, p, g)
+}
+
+/// The Coordinator's entry of an item with these fields, as the next start takes it, and whether
+/// the start would not refuse its agent (`ModelMissing` and later checks still count as usable).
+pub fn next_coordinator<B: Board>(
+    project: &ProjectKey,
+    agent: Option<AgentName>,
+    model: Option<ModelName>,
+    effort: Option<Effort>,
+    board: &B,
+) -> (RoleAgent, bool) {
+    let own = agent.map(|agent| RoleAgent {
+        agent,
+        model,
+        effort,
+    });
+    let entry = chosen_for(project, AgentRole::Coordinator, None, own, board).entry;
+    let usable = !matches!(
+        pre_for(project, agent, model, effort, board),
+        Err(PreFailure::AgentMissing)
+    );
+    (entry, usable)
 }
 
 /// Every role's chosen entry, for the item view.
@@ -187,9 +220,28 @@ pub(crate) fn default_pre<B: Board>(
 /// AgentSet and ModelSet of the start and Planned rows, on the Coordinator's chosen entry. The
 /// item's own entry keeps the full matrix check; a default goes through [`default_pre`].
 pub(crate) fn coordinator_pre<B: Board>(item: &Item, board: &B) -> Result<(), PreFailure> {
-    match item_entry(item, AgentRole::Coordinator) {
-        Some(e) => own_pre(&e, board.matrix(), true),
-        None => default_pre(&item.project, item.model, item.effort, board),
+    pre_for(&item.project, item.agent, item.model, item.effort, board)
+}
+
+/// [`coordinator_pre`] for an item's fields: an own agent takes the full check, none the default's.
+fn pre_for<B: Board>(
+    project: &ProjectKey,
+    agent: Option<AgentName>,
+    model: Option<ModelName>,
+    effort: Option<Effort>,
+    board: &B,
+) -> Result<(), PreFailure> {
+    match agent {
+        Some(agent) => own_pre(
+            &RoleAgent {
+                agent,
+                model,
+                effort,
+            },
+            board.matrix(),
+            true,
+        ),
+        None => default_pre(project, model, effort, board),
     }
 }
 
