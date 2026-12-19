@@ -167,11 +167,12 @@ input[aria-readonly="true"]:checked + .px-check__box {
   }
   .px-form__cols {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: flex-start;
     gap: var(--space-6);
   }
   .px-form__cols > .px-panel {
-    flex: 1;
+    flex: 1 1 360px;
   }
   .px-form__side {
     flex: 0 1 620px;

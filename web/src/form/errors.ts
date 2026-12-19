@@ -90,6 +90,10 @@ function fromRule(e: RuleError, out: FormErrors): void {
       else out.banner = ruleSegs(e);
       return;
     }
+    if ("size-not-allowed" in e) {
+      out.fields.size = ruleText(e);
+      return;
+    }
     if ("field-locked" in e) {
       const { field, status } = e["field-locked"];
       const k = fieldKey(field);
