@@ -326,6 +326,23 @@
   overflow-wrap: anywhere;
 }
 
+/* Not px-tip: that is the "Copied" bubble. Fixed and outside the flow, above cards. */
+.px-cardtip {
+  position: fixed;
+  z-index: 60;
+  max-width: min(280px, 100vw - 16px);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--r-sm);
+  background: var(--ink);
+  color: var(--surface);
+  font: var(--type-label-13);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.px-cardtip[hidden] {
+  display: none;
+}
+
 :is(.px-card, .px-iconsheet) .px-glyph {
   display: inline-flex;
   flex: none;

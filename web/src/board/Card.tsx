@@ -23,6 +23,7 @@ import { cardKeyDown, prefetch } from "./drag";
 import { EffortIcon, LEVELS, LineIcon, SizeIcon } from "./glyphs";
 
 export const MOVE_HINT_ID = "px-move-hint";
+export const ICONS_HINT_ID = "px-icons-hint";
 
 // FlagKind declaration order is severity order (R2.2).
 const SEVERITY = Object.keys({
@@ -280,7 +281,7 @@ function CardView({ entry: e, now }: CardProps) {
         class="px-card__link"
         draggable={false}
         aria-label={cardName(e, now)}
-        aria-describedby={v.movable ? MOVE_HINT_ID : undefined}
+        aria-describedby={v.movable ? MOVE_HINT_ID : ICONS_HINT_ID}
         onPointerEnter={prefetch}
         onFocus={prefetch}
       >

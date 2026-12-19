@@ -1,0 +1,150 @@
+import { announce } from "../ui/copy";
+
+const GAP = 6;
+const EDGE = 8;
+
+const sameRect = (a: DOMRect, b: DOMRect | null) =>
+  !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
+
+export function attachTips(root: HTMLElement): { refresh(): void; stop(): void } {
+  const ac = new AbortController();
+  const { signal } = ac;
+  let tip: HTMLDivElement | null = null;
+  let anchor: HTMLElement | null = null;
+  let rect: DOMRect | null = null;
+
+  const node = () => {
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.className = "px-cardtip";
+      tip.setAttribute("role", "tooltip");
+      tip.hidden = true;
+      document.body.append(tip);
+    }
+    return tip;
+  };
+
+  const close = () => {
+    anchor = null;
+    rect = null;
+    if (tip) tip.hidden = true;
+  };
+
+  const place = (t: HTMLDivElement, icon: HTMLElement) => {
+    const r = icon.getBoundingClientRect();
+    const above = r.top - t.offsetHeight - GAP;
+    t.style.top = `${above >= 0 ? above : r.bottom + GAP}px`;
+    const left = r.left + r.width / 2 - t.offsetWidth / 2;
+    t.style.left = `${Math.min(Math.max(left, EDGE), innerWidth - t.offsetWidth - EDGE)}px`;
+  };
+
+  const show = (icon: HTMLElement) => {
+    const t = node();
+    anchor = icon;
+    rect = icon.getBoundingClientRect();
+    t.textContent = icon.dataset.tip ?? "";
+    t.hidden = false;
+    place(t, icon);
+  };
+
+  document.addEventListener(
+    "pointermove",
+    (e) => {
+      if (e.pointerType === "touch" || e.buttons) return;
+      if (anchor && tip && !tip.hidden) {
+        const b = tip.getBoundingClientRect();
+        if (
+          e.clientX >= b.left &&
+          e.clientX <= b.right &&
+          e.clientY >= b.top &&
+          e.clientY <= b.bottom
+        )
+          return;
+      }
+      const hits = document.elementsFromPoint(e.clientX, e.clientY);
+      const card = hits.find(
+        (h): h is HTMLElement =>
+          h instanceof HTMLElement && h.matches(".px-card") && root.contains(h),
+      );
+      const icon =
+        card &&
+        hits.find(
+          (h): h is HTMLElement =>
+            h instanceof HTMLElement && h.hasAttribute("data-tip") && card.contains(h),
+        );
+      if (!icon || hits[0]?.closest(".px-copy")) return close();
+      if (icon !== anchor) show(icon);
+    },
+    { signal },
+  );
+  document.addEventListener("pointerdown", close, { capture: true, signal });
+  document.addEventListener(
+    "scroll",
+    () => {
+      if (anchor && (!anchor.isConnected || !sameRect(anchor.getBoundingClientRect(), rect)))
+        close();
+    },
+    { capture: true, passive: true, signal },
+  );
+  addEventListener(
+    "resize",
+    () => {
+      if (anchor && (!anchor.isConnected || !sameRect(anchor.getBoundingClientRect(), rect)))
+        close();
+    },
+    { signal },
+  );
+
+  root.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Escape") return close();
+      const t = e.target;
+      if (!(t instanceof Element) || !t.matches(".px-card__link")) return;
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const card = t.closest(".px-card");
+      const icons = card ? [...card.querySelectorAll<HTMLElement>("[data-tip]")] : [];
+      if (!card || icons.length === 0) return;
+      e.preventDefault();
+      const at = anchor && card.contains(anchor) ? icons.indexOf(anchor) : -1;
+      const right = e.key === "ArrowRight";
+      const next =
+        at < 0
+          ? right
+            ? 0
+            : icons.length - 1
+          : right
+            ? Math.min(at + 1, icons.length - 1)
+            : Math.max(at - 1, 0);
+      show(icons[next]);
+      announce(icons[next].dataset.tip ?? "");
+    },
+    { signal },
+  );
+  root.addEventListener(
+    "focusout",
+    (e) => {
+      const card = anchor?.closest(".px-card");
+      if (card && !card.contains(e.relatedTarget as Node | null)) close();
+    },
+    { signal },
+  );
+
+  return {
+    refresh() {
+      if (!anchor) return;
+      if (!anchor.isConnected || !anchor.hasAttribute("data-tip")) return close();
+      rect = anchor.getBoundingClientRect();
+      const t = node();
+      t.textContent = anchor.dataset.tip ?? "";
+      place(t, anchor);
+    },
+    stop() {
+      ac.abort();
+      close();
+      tip?.remove();
+      tip = null;
+    },
+  };
+}
