@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-12-19T17:58:56Z
-updatedAt: 2026-12-19T18:08:30Z
-approvedAt: null
+updatedAt: 2026-12-19T18:08:39Z
+approvedAt: 2026-12-19T18:08:39Z
 ---
 
 # Tasks: New board cards (direction A, icon row)
