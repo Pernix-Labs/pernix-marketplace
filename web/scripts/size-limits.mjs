@@ -215,6 +215,7 @@ export const ENTRY_PRELOADS = [
   "model.js",
   "model.js",
   "pre.js",
+  "roles.js",
   "search.js",
   "settings.js",
   "swipe.js",

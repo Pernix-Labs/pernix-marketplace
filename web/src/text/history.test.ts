@@ -1,6 +1,16 @@
 import { expect, test } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
-import type { ActorView, Approval, Channel, EndReason, ItemView, LwwLoss, Op } from "../api";
+import type {
+  ActorView,
+  AgentRole,
+  Approval,
+  Channel,
+  EndReason,
+  ItemView,
+  LwwLoss,
+  Op,
+} from "../api";
+import { eventText } from "../project/text";
 import { actorText, channelText, endReasonText, opSegs, opText } from "./history";
 
 type Tag<T> = T extends string ? T : keyof T;
@@ -192,6 +202,31 @@ test("migrated approval names no approver", () => {
   expect(opText({ "doc-approved": { doc: "requirements", approval: migrated } }, view)).toBe(
     "Requirements approved (migrated, approver not recorded)",
   );
+});
+
+test("role agents: the panel's role names and a clear in words, on an item, for one start and for a project", () => {
+  const to = { agent: "claude", model: "opus", effort: "high" } as const;
+  const names: [AgentRole, string][] = [
+    ["coordinator", "Coordinator"],
+    ["product", "Product"],
+    ["architect", "Architect"],
+    ["teamlead", "Team lead"],
+    ["qa", "QA"],
+  ];
+  for (const [role, name] of names) {
+    const op = (o: object) =>
+      opText({ "role-agent": { role, from: null, to, quote: null, once: false, ...o } }, view);
+    const project = (entry: typeof to | null) =>
+      eventText({
+        kind: "role-agent-set",
+        roleAgent: { role, entry, at: 0, by: "human", quote: null },
+      });
+    expect(op({})).toBe(`Item ${name} agent: claude · opus · high`);
+    expect(op({ to: null, quote: "go" })).toBe(`Item ${name} agent cleared: “go”`);
+    expect(op({ once: true })).toBe(`This start's ${name} agent: claude · opus · high`);
+    expect(project(to)).toBe(`${name} agent: claude · opus · high`);
+    expect(project(null)).toBe(`${name} agent cleared`);
+  }
 });
 
 test("end reasons read as words", () => {

@@ -2,6 +2,7 @@ import "./roles.css";
 import { useRef, useState } from "preact/hooks";
 import type { AgentRole, Effort, RoleAgent, RoleAgentLevel } from "../api";
 import { loader } from "../pages/lazy";
+import { ROLE_NAMES } from "../text/roles";
 import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
 import { toast } from "../ui/toasts";
@@ -11,14 +12,7 @@ import { MatrixPickers } from "./Pickers";
 
 const dialog = loader(() => import("../item/ConfirmDialog"));
 
-const NAMES: Record<AgentRole, string> = {
-  coordinator: "Coordinator",
-  product: "Product",
-  architect: "Architect",
-  teamlead: "Team lead",
-  qa: "QA",
-};
-export const ROLES = Object.keys(NAMES) as AgentRole[];
+export const ROLES = Object.keys(ROLE_NAMES) as AgentRole[];
 
 export const toSaved = (e: RoleAgent): Saved => ({
   agent: e.agent,
@@ -95,7 +89,7 @@ export function RoleRows({
     <>
       <ul class="px-roles" ref={list}>
         {rows.map((r) => {
-          const name = NAMES[r.role];
+          const name = ROLE_NAMES[r.role];
           return (
             <li key={r.role} class="px-roles__row" data-role={r.role}>
               <div class="px-roles__text">
@@ -137,7 +131,7 @@ export function RoleRows({
       </ul>
       {mod && ask && (
         <mod.Confirm
-          title={`${NAMES[ask.row.role]} agent for ${where}`}
+          title={`${ROLE_NAMES[ask.row.role]} agent for ${where}`}
           body="Used from the next start. An agent that is already running does not change."
           confirm="Save"
           busyLabel="Saving…"
