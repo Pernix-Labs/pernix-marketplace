@@ -189,7 +189,7 @@ Every command as `caffeinate -i -s timeout 1800 <command>`, long ones in backgro
   - Gate: Rust gates 1-3, then `cargo test -p pernix-engine -p pernix-svc -p pernix-daemon --all-features --no-fail-fast`.
   - Acceptance: with default `Identities` every existing doorbell, watch and liveness test is green and unchanged.
 
-- [ ] 5 Daemon: claims checked against identity records, refusal text
+- [x] 5 Daemon: claims checked against identity records, refusal text
   - Deps: 3, 4
   - Files: crates/pernix-api/src/lib.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/watch.rs, crates/pernix-api/src/errors.rs, crates/pernix-daemon/tests/actors.rs, crates/pernix-daemon/tests/bell.rs, crates/pernix-cli/tests/watch.rs, crates/pernix-cli/tests/claims.rs
   - Agent: claude:claude-haiku-5-5:high
