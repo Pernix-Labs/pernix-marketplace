@@ -442,6 +442,7 @@ function Form({
           field={field}
           mobile={mobile}
           item={id}
+          saved={view ? fromView(view) : null}
           followUp={from}
           sizeHelp={
             view?.size === "tiny" && values.type === "spec" && values.size === ""

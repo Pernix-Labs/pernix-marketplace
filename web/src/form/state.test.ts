@@ -13,6 +13,7 @@ import {
   merge,
   projectOptions,
   repoOptions,
+  retype,
 } from "./state";
 
 const row = (repo: string, project: string | null): RepoRow => ({
@@ -505,6 +506,14 @@ describe("priority, size and category (R3.1, R4.1, R8.8)", () => {
     expect(diff(v, base).map((d) => d.cmd)).toEqual([
       { kind: "edit-type", type: "spec", size: "small" },
     ]);
+  });
+  test("saved Medium Spec, Task, Spec again: size is Medium and diff is empty", () => {
+    const base = view({ type: "spec", size: "medium" });
+    const saved = fromView(base);
+    const task = { ...saved, ...retype(saved, "task", true, saved) };
+    const again = { ...task, ...retype(task, "spec", true, saved) };
+    expect(again.size).toBe("medium");
+    expect(diff(again, base)).toEqual([]);
   });
   test("edit of an item without values sends none when another field changes", () => {
     const v = { ...fromView(view()), title: "T2" };

@@ -221,6 +221,18 @@ export function equal(a: FormValues, b: FormValues): boolean {
   return [...KEYS, "relatesTo" as const].every((k) => same(a, b, k));
 }
 
+/** Type radio: sets type and size together. `saved` is the item's view as a form (null on create). */
+export function retype(
+  v: FormValues,
+  t: ItemType,
+  edit: boolean,
+  saved: Pick<FormValues, "type" | "size"> | null,
+): Pick<FormValues, "type" | "size"> {
+  if (saved && t === saved.type) return { type: t, size: saved.size };
+  if (t === "task") return { type: t, size: edit ? "tiny" : "" };
+  return { type: t, size: SIZES[t].some((s) => s === v.size) ? v.size : "" };
+}
+
 export function diff(v: FormValues, view: ItemView): { cmd: CommandKind; field: FieldKey }[] {
   const b = fromView(view);
   const out: { cmd: CommandKind; field: FieldKey }[] = [];
