@@ -266,7 +266,7 @@ PR text carries:
   - Gate: web gates.
   - Acceptance: web gates green. Task to Spec without a size: `edit-type` is the first command, its refusal shows at Size, nothing saved. No second editor on item page, no new component or CSS.
 
-- [ ] 5 Foreman manual, pernix skill, architecture docs
+- [x] 5 Foreman manual, pernix skill, architecture docs
   - Deps: 2
   - Files: src/pernix/agents/pernix-foreman.src.md, src/pernix/skills/pernix/SKILL.src.md, pernix/agents/pernix-foreman.md, pernix/opencode/agents/pernix-foreman.md, pernix/agy/agents/pernix-foreman.md, pernix/skills/pernix/SKILL.md, pernix/opencode/skills/pernix/SKILL.md, pernix/agy/skills/pernix/SKILL.md, tests/unit/pernix-manuals.test.mjs, tests/unit/pernix-skill.test.mjs, docs/architecture/store.md, docs/architecture/watch-doorbell.md
   - Agent: claude:claude-haiku-5-5:high
