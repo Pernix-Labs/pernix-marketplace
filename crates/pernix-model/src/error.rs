@@ -163,8 +163,8 @@ pub enum RuleError {
     Listen {
         code: ListenRefusal,
     },
-    /// An agent acts on a role agent the human set, or that only the human sets, without the
-    /// human's quote (it_59e90fcbf6).
+    /// An agent acts on a role agent or priority the human set, or on a role agent only the human
+    /// sets, without the human's quote (it_59e90fcbf6, it_f18cf41106).
     HumanWordRequired,
     /// Size not allowed for the item type (R1.4, R3.3, R4.2).
     SizeNotAllowed {

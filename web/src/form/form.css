@@ -112,7 +112,7 @@ input[aria-readonly="true"]:checked + .px-check__box {
   color: var(--negative-600);
   font: var(--type-caption-12);
 }
-/* 07 Mobile: Project/Repo, Agent/Model, Effort/Assignee side by side. */
+/* 07 Mobile: Project/Repo, Agent/Model, Effort/Assignee, Priority/Size/Category side by side. */
 .px-form__pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

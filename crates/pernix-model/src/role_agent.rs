@@ -11,7 +11,8 @@ use crate::time::Millis;
 
 /// Writes are on from the release after v0.0.19, which reads role agents (it_0c94d99892). A
 /// pernixd older than v0.0.19 fails a whole item on a `role-agent` history line and a whole
-/// project file on a `role-agent` project line. Also switches the human-set check of `item edit`.
+/// project file on a `role-agent` project line. Also switches the human-set check of
+/// agent, model and effort in `item edit`; the one of priority is always on.
 pub const ROLE_AGENT_WRITES: bool = true;
 
 /// The five built-in roles. Fixed: their definitions ship in the `pernix` plugin.

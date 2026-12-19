@@ -100,7 +100,7 @@ fn human_set_entry_needs_the_human_word() {
         run(&mut i, set(AgentRole::Coordinator, e, None), &fm(), &b),
         Err(RuleError::HumanWordRequired)
     );
-    // `item edit` takes no quote: checked only once the commands that take one are on.
+    // `item edit` takes no quote for the agent: checked only once the commands that take one are on.
     let want = if ROLE_AGENT_WRITES {
         Err(RuleError::HumanWordRequired)
     } else {
