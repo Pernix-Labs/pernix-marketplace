@@ -14,11 +14,11 @@ use pernix_model::text::{
     parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key, parse_model_name,
     parse_project_key, parse_repo_key, parse_task_id,
 };
-use pernix_model::wire::StartReceipt;
+use pernix_model::wire::{SetRoleAgent, StartReceipt};
 use pernix_model::{
-    Action, Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem,
-    EndReason, ItemId, ItemType, Millis, PreFailure, Role, RuleError, StartArgs, StartAssignee,
-    Status,
+    Action, Actor, AgentActor, AgentName, AgentRole, AssignmentStart, Channel, Command,
+    CommandKind, CreateItem, Effort, EndReason, ItemId, ItemType, Millis, ModelName, MoveArgs,
+    OnceAgent, PreFailure, Role, RoleAgent, RuleError, StartArgs, StartAssignee, Status,
 };
 use pernix_store::GitEnv;
 use testutil::Scratch;
@@ -165,6 +165,25 @@ fn try_run(
 }
 
 fn create(core: &mut Core, k: &str, ty: ItemType, repo: &str) -> ItemId {
+    create_with(
+        core,
+        k,
+        ty,
+        repo,
+        parse_agent_name("claude").ok(),
+        parse_model_name("opus-5.5").ok(),
+    )
+}
+
+/// A Planned item with the given own agent and model.
+fn create_with(
+    core: &mut Core,
+    k: &str,
+    ty: ItemType,
+    repo: &str,
+    agent: Option<AgentName>,
+    model: Option<ModelName>,
+) -> ItemId {
     let c = CreateItem {
         priority: None,
         size: None,
@@ -176,8 +195,8 @@ fn create(core: &mut Core, k: &str, ty: ItemType, repo: &str) -> ItemId {
         description: "Body".into(),
         project: parse_project_key("proj").unwrap(),
         repo: parse_repo_key(repo).unwrap(),
-        agent: parse_agent_name("claude").ok(),
-        model: parse_model_name("opus-5.5").ok(),
+        agent,
+        model,
         effort: None,
         auto_approve: None,
         auto_merge: None,
@@ -199,13 +218,20 @@ fn create(core: &mut Core, k: &str, ty: ItemType, repo: &str) -> ItemId {
 }
 
 fn start_kind(n: u8) -> CommandKind {
+    start_as(n, "claude", None)
+}
+
+/// A start for dispatch `n` by agent `name`, with an optional one-start choice.
+fn start_as(n: u8, name: &str, once: Option<OnceAgent>) -> CommandKind {
+    let mut actor = agent(&handle(n), false);
+    actor.agent = parse_agent_name(name).unwrap();
     CommandKind::Start(StartArgs {
         assignee: StartAssignee::Agent(AssignmentStart {
             dispatch: parse_dispatch_id(&format!("ctx_{n:012}")).unwrap(),
             task: parse_task_id(&format!("task_{n:012}")).unwrap(),
             worktree: "/wt".into(),
-            actor: agent(&handle(n), false),
-            once: None,
+            actor,
+            once: once.map(Box::new),
         }),
         capacity_override: None,
     })
@@ -216,6 +242,36 @@ fn started(core: &mut Core, k: &str, ty: ItemType, repo: &str, n: u8) -> ItemId 
     let id = create(core, k, ty, repo);
     run(core, id, &format!("{k}-st"), start_kind(n), &Actor::Human);
     id
+}
+
+/// `startAgent` of every board entry by item id. The human's board and the agent's board must
+/// give the same values.
+fn start_agents(core: &mut Core) -> serde_json::Map<String, serde_json::Value> {
+    let q = pernix_model::wire::BoardQuery::default();
+    let mut out = Vec::new();
+    core.board(&q, &Actor::Human, &mut out).unwrap();
+    let mut read = core.board_begin(&q, &fm());
+    while core.board_load(&mut read, pernix_engine::watch::SLICE) {
+        read.compute();
+    }
+    let agent: serde_json::Value = serde_json::from_slice(&read.finish()).unwrap();
+    let human: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let by_id = |v: &serde_json::Value| {
+        v["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| (e["id"].as_str().unwrap().to_owned(), e.clone()))
+            .collect::<serde_json::Map<_, _>>()
+    };
+    let (h, a) = (by_id(&human), by_id(&agent));
+    let start = |m: &serde_json::Map<String, serde_json::Value>| {
+        m.iter()
+            .map(|(id, e)| (id.clone(), e["startAgent"].clone()))
+            .collect::<serde_json::Map<_, _>>()
+    };
+    assert_eq!(start(&h), start(&a));
+    h
 }
 
 fn settings(env: &Env) -> Option<String> {
@@ -517,4 +573,106 @@ fn record_keeps_model_of_the_check() {
     .unwrap();
     let (_, model) = core.assignee_identity(&handle(9)).unwrap();
     assert_eq!(model.unwrap().as_str(), "opus-5.5");
+}
+
+/// R3.1-R3.4, R3.7, R5.1: the card's agent, model and effort. A planned item takes the entry of
+/// its next start; a started one keeps the effort of the entry it started with, and no effort
+/// when the agent differs. Human and agent boards agree at every step.
+#[test]
+fn start_agent_card_follows_the_start() {
+    let env = Env::new(&["r"]);
+    let mut core = env.core(3);
+    let set = |core: &mut Core, effort: &str| {
+        let entry = RoleAgent {
+            agent: parse_agent_name("claude").unwrap(),
+            model: parse_model_name("sonnet-5.5").ok(),
+            effort: Some(Effort::parse(effort).unwrap()),
+        };
+        let req = SetRoleAgent {
+            role: AgentRole::Coordinator,
+            entry: Some(entry),
+            quote: None,
+        };
+        core.set_role_agent_global(req, &Actor::Human).unwrap();
+    };
+    let card = |board: &serde_json::Map<String, serde_json::Value>, id: ItemId| {
+        board[&id.to_string()]["startAgent"].clone()
+    };
+    let planned = |effort: &str| serde_json::json!({"state": "planned", "agent": "claude", "model": "sonnet-5.5", "effort": effort});
+
+    // Global entry, item without own agent: planned with it.
+    set(&mut core, "high");
+    let a = create_with(&mut core, "a", ItemType::Task, "r", None, None);
+    assert_eq!(card(&start_agents(&mut core), a), planned("high"));
+
+    // Started at NOW + 1; the global entry changes after it, the started effort stays.
+    env.clock.0.store(NOW + 1, Ordering::Relaxed);
+    run(&mut core, a, "a-st", start_kind(1), &Actor::Human);
+    let started = |agent: &str, model: serde_json::Value, effort: serde_json::Value| serde_json::json!({"state": "started", "agent": agent, "model": model, "effort": effort});
+    let board = start_agents(&mut core);
+    assert_eq!(
+        card(&board, a),
+        started("claude", "opus-5".into(), "high".into())
+    );
+
+    env.clock.0.store(NOW + 2, Ordering::Relaxed);
+    set(&mut core, "low");
+    let board = start_agents(&mut core);
+    assert_eq!(
+        card(&board, a),
+        started("claude", "opus-5".into(), "high".into())
+    );
+    let b = create_with(&mut core, "b", ItemType::Task, "r", None, None);
+    assert_eq!(card(&start_agents(&mut core), b), planned("low"));
+
+    // A one-start choice wins over the entry.
+    let once = OnceAgent {
+        entry: RoleAgent {
+            agent: parse_agent_name("claude").unwrap(),
+            model: parse_model_name("opus-5.5").ok(),
+            effort: Some(Effort::parse("max").unwrap()),
+        },
+        quote: None,
+    };
+    let c = create_with(&mut core, "c", ItemType::Task, "r", None, None);
+    run(
+        &mut core,
+        c,
+        "c-st",
+        start_as(2, "claude", Some(once)),
+        &Actor::Human,
+    );
+    let board = start_agents(&mut core);
+    assert_eq!(
+        card(&board, c),
+        started("claude", "opus-5".into(), "max".into())
+    );
+
+    // Another agent started it: no effort of the entry.
+    let d = create_with(&mut core, "d", ItemType::Task, "r", None, None);
+    run(
+        &mut core,
+        d,
+        "d-st",
+        start_as(3, "codex", None),
+        &Actor::Human,
+    );
+    let board = start_agents(&mut core);
+    assert_eq!(
+        card(&board, d),
+        started("codex", "opus-5".into(), serde_json::Value::Null)
+    );
+
+    // Back to Draft: planned again, the old assignee stays in `assignee`.
+    let back = CommandKind::Move(MoveArgs {
+        to: Status::Draft,
+        reason: Some("back".into()),
+        quote: Some("go back".into()),
+        superseded_by: None,
+        pr: None,
+    });
+    run(&mut core, a, "a-back", back, &Actor::Human);
+    let board = start_agents(&mut core);
+    assert_eq!(card(&board, a), planned("low"));
+    assert!(board[&a.to_string()]["assignee"].get("agent").is_some());
 }

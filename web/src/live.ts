@@ -217,6 +217,18 @@ async function readBoard() {
   }
 }
 
+function reread() {
+  if (debounce === undefined) firstEvAt = Date.now();
+  clearTimeout(debounce);
+  debounce = setTimeout(
+    () => {
+      debounce = undefined;
+      void readBoard();
+    },
+    Math.min(DEBOUNCE_MS, firstEvAt + DEBOUNCE_MAX_MS - Date.now()),
+  );
+}
+
 function attempt() {
   clearTimeout(retryTimer);
   retryTimer = undefined;
@@ -236,15 +248,7 @@ function attempt() {
         lastId = id;
         reconnectSince = 0;
         deliver(evSubs, e, e.kind);
-        if (debounce === undefined) firstEvAt = Date.now();
-        clearTimeout(debounce);
-        debounce = setTimeout(
-          () => {
-            debounce = undefined;
-            void readBoard();
-          },
-          Math.min(DEBOUNCE_MS, firstEvAt + DEBOUNCE_MAX_MS - Date.now()),
-        );
+        reread();
       },
       onResync() {
         if (!mine()) return;
@@ -282,6 +286,7 @@ export const live: {
   start() {
     if (started) return;
     started = true;
+    addEventListener("px-project", reread);
     attempt();
   },
   retryNow() {

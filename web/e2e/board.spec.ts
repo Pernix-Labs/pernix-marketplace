@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from "@playwright/test";
-import type { Status } from "../src/api";
+import type { BoardEntry, Flag, Status } from "../src/api";
 import { boardOf, event, LIVENESS, withLiveness } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
@@ -178,7 +178,7 @@ test("Loading: skeleton while the first board read is held", async ({ fake, page
   await page.goto("/board");
   await expect(page.locator(".px-skelcard").first()).toBeVisible();
   await expect(page.getByText("Loading items", { exact: true })).toBeAttached();
-  await expect(page.locator(".px-card")).toHaveCount(0);
+  await expect(page.locator(".px-card[data-id]")).toHaveCount(0);
   release();
   await expect(page.locator(".px-card").first()).toBeVisible();
   await expect(page.locator(".px-skelcard")).toHaveCount(0);
@@ -342,29 +342,69 @@ test("liveness dot per state on agent cards; none for unknown (R4.1, DV11)", asy
   fake.setBoard(b);
   await ready(page, fake);
   for (const state of LIVENESS) {
-    const e = b.entries.find((x) => x.liveness === state);
-    if (!e) throw new Error(`no ${state} entry`);
+    const e = b.entries.find(
+      (x) =>
+        x.liveness === state &&
+        typeof x.assignee === "object" &&
+        (state === "unknown" || !["draft", "planned", "done", "abandoned"].includes(x.status)),
+    );
+    if (!e) throw new Error(`no open ${state} entry`);
     if (isMobile(page)) await showStatus(page, e.status);
     const card = col(page, e.status).locator(`.px-card[data-id="${e.id}"]`);
     await expect(card).toBeVisible();
-    const dot = card.locator(".px-assignee__dot");
+    const dot = card.locator(".px-who__dot");
     if (state === "unknown") {
       await expect(dot).toHaveCount(0);
-      await expect(card.locator(".px-card__link")).not.toHaveAccessibleName(/unknown$/);
+      await expect(card.locator(".px-card__link")).not.toHaveAccessibleName(/unknown/);
     } else {
-      await expect(dot).toHaveClass(`px-assignee__dot px-assignee__dot--${state}`);
-      await expect(card.locator(".px-card__link")).toHaveAccessibleName(new RegExp(`, ${state}$`));
+      await expect(dot).toHaveClass(`px-who__dot px-who__dot--${state}`);
+      await expect(card.locator(".px-card__link")).toHaveAccessibleName(
+        new RegExp(`, ${state}(, .*)?, ${LABEL[e.status]}$`),
+      );
     }
   }
 });
 
-/** One card per assignee kind (claude logo, codex letter, human, none), two with pips, one column. */
 const kinds = () => {
-  const b = boardOf(4);
-  return { ...b, entries: b.entries.map((e) => ({ ...e, status: "planned" as const, flags: [] })) };
+  const [logo, letter, human, none] = boardOf(4).entries;
+  const entries: BoardEntry[] = [
+    {
+      ...logo,
+      type: "task",
+      status: "in-progress",
+      flags: [],
+      assignee: { agent: { handle: "claude-1", agent: "claude", model: "opus" } },
+      startAgent: { state: "started", agent: "claude", model: "opus", effort: "medium" },
+    },
+    {
+      ...letter,
+      type: "spec",
+      status: "in-progress",
+      flags: [],
+      assignee: { agent: { handle: "codex-1", agent: "codex", model: "gpt-5" } },
+      startAgent: { state: "started", agent: "codex", model: "gpt-5", effort: "high" },
+    },
+    {
+      ...human,
+      type: "task",
+      status: "in-progress",
+      flags: [],
+      assignee: "human",
+      startAgent: undefined,
+    },
+    {
+      ...none,
+      type: "spec",
+      status: "in-progress",
+      flags: [],
+      assignee: "none",
+      startAgent: undefined,
+    },
+  ];
+  return { ...boardOf(4), entries };
 };
 
-test("card name states each fact once; Assignee and DocPips add no text of their own", async ({
+test("card name states each fact once; the agent and the pips add no text of their own", async ({
   fake,
   page,
 }) => {
@@ -373,22 +413,32 @@ test("card name states each fact once; Assignee and DocPips add no text of their
   await ready(page, fake);
   const [logo, letter, human, none] = b.entries;
   const card = (id: string) => page.locator(`.px-card[data-id="${id}"]`);
-  const all = "Requirements Approved, Design Approved, Test cases Approved, Tasks Approved";
-  const mixed = "Requirements Approved, Design Pending review, Test cases Missing, Tasks Missing";
+  const all = "Requirements: Approved, Design: Approved, Test cases: Approved, Tasks: Approved";
+  const mixed =
+    "Requirements: Approved, Design: Waiting for approval, Test cases: Missing, Tasks: Missing";
   const want: [string, string, string, string | null][] = [
-    [logo.id, "Task", "opus", null],
-    [letter.id, "Spec", "codex · gpt-5", all],
-    [human.id, "Task", "You", null],
-    [none.id, "Spec", "Unassigned", mixed],
+    [
+      logo.id,
+      `${logo.id}, Task, ${logo.title}, Opus, Claude, Effort medium, In Progress`,
+      "Opus",
+      null,
+    ],
+    [
+      letter.id,
+      `${letter.id}, Spec, ${letter.title}, GPT-5, Codex, Effort high, ${all}, In Progress`,
+      "GPT-5",
+      all,
+    ],
+    [human.id, `${human.id}, Task, ${human.title}, You, In Progress`, "You", null],
+    [none.id, `${none.id}, Spec, ${none.title}, ${mixed}, In Progress`, "", mixed],
   ];
-  for (const [id, type, who, pips] of want) {
-    const e = b.entries.find((x) => x.id === id);
-    const name = [id, type, e?.title, who, pips, "Planned"].filter(Boolean).join(", ");
-    // Exact: no avatar initial, pip letters or label appears twice or at all where it shouldn't.
+  for (const [id, name, visible, pips] of want) {
+    if (isMobile(page)) await showStatus(page, "in-progress");
     await expect(card(id).locator(".px-card__link")).toHaveAccessibleName(name);
-    expect(await card(id).locator(".px-assignee").ariaSnapshot()).toBe(`- text: ${who}`);
+    if (visible) await expect(card(id).locator(".px-who__name")).toHaveText(visible);
+    else await expect(card(id).locator(".px-who")).toHaveCount(0);
     const p = card(id).locator(".px-pips");
-    if (pips) expect(await p.ariaSnapshot()).toBe(`- img "${pips}"`);
+    if (pips) await expect(p.locator(".px-pip")).toHaveCount(4);
     else await expect(p).toHaveCount(0);
   }
 });
@@ -401,6 +451,7 @@ for (const scheme of ["light", "dark"] as const)
     fake.setBoard(kinds());
     await page.emulateMedia({ colorScheme: scheme, forcedColors: "active" });
     await ready(page, fake);
+    if (isMobile(page)) await showStatus(page, "in-progress");
     // Text-only 200 % (rem/em) and page zoom 200 % (the px type scale).
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "200%";
@@ -413,6 +464,10 @@ for (const scheme of ["light", "dark"] as const)
       els.map((el) => {
         const b = getComputedStyle(el, "::before");
         const r = el.getBoundingClientRect();
+        // The pending-review dot sits outside the box by design, so the letter is measured, not the box's overflow.
+        const ctx = document.createElement("canvas").getContext("2d");
+        if (ctx) ctx.font = `${b.fontWeight} ${b.fontSize} ${b.fontFamily}`;
+        const textWidth = ctx?.measureText(b.content.replace(/"/g, "")).width ?? 0;
         return {
           i: el.getAttribute("data-i"),
           content: b.content,
@@ -420,7 +475,7 @@ for (const scheme of ["light", "dark"] as const)
           visibility: b.visibility,
           ink: b.color !== getComputedStyle(el).backgroundColor,
           sized: parseFloat(b.fontSize) > 0 && r.width > 0 && r.height > 0,
-          clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+          clipped: textWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
         };
       }),
     );
@@ -431,57 +486,112 @@ for (const scheme of ["light", "dark"] as const)
     }
   });
 
-test("Planned card: id, type, NFR, Priority Medium, Size Medium and three flags fit the card", async ({
+const LONG_TITLE =
+  "Long title in full, with the file name board-cards-design-report-with-no-spaces-v2-final.md inside it, to the end......";
+const LONG_MODEL =
+  "vendor/unknown-model-with-a-very-long-name-experimental-preview-2026-12-19-build";
+const SIX_FLAGS: Flag[] = [
+  { kind: "tampered", reason: "dispatch-lost", raisedAt: 1_795_000_000_000 },
+  { kind: "attention", reason: "dispatch-lost", raisedAt: 1_795_000_000_000 },
+  { kind: "waiting-human", reason: { "doc-approval": "design" }, raisedAt: 1_795_000_000_000 },
+  { kind: "waiting-foreman", reason: "capacity", raisedAt: 1_795_000_000_000 },
+  { kind: "blocked", reason: "capacity", raisedAt: 1_795_000_000_000 },
+  { kind: "paused", reason: "paused", raisedAt: 1_795_000_000_000 },
+];
+
+// IT4 (R1.7)
+test("long title, long names, all flags and all icons fit the card", async ({
   fake,
   page,
+  isMobile,
 }) => {
   const b = boardOf(1);
-  const [base] = b.entries;
   const id = "it_0000000042";
-  const raisedAt = 1_795_000_000_000;
   fake.setBoard({
     ...b,
     entries: [
       {
-        ...base,
+        ...b.entries[0],
         id,
-        type: "task",
+        type: "spec",
+        title: LONG_TITLE,
         status: "planned",
-        flags: [
-          { kind: "attention", reason: "dispatch-lost", raisedAt },
-          { kind: "waiting-human", reason: { "doc-approval": "design" }, raisedAt },
-          { kind: "paused", reason: "paused", raisedAt },
-        ],
-        category: "nfr",
-        priority: "medium",
-        size: "medium",
+        flags: SIX_FLAGS,
+        category: "feature",
+        priority: "urgent",
+        size: "large",
+        gates: ["pending-review", "approved", "changes-requested", "draft"],
+        skips: [],
+        startAgent: { state: "planned", agent: "openrouter", model: LONG_MODEL, effort: "max" },
       },
     ],
   });
   await ready(page, fake);
-  if (isMobile(page)) await showStatus(page, "planned");
+  if (isMobile) await showStatus(page, "planned");
   const card = page.locator(`.px-card[data-id="${id}"]`);
-  const parts = card.locator(
-    ".px-card__id, .px-card__top .px-type, .px-card__flags > .px-type, .px-flag",
-  );
-  await expect(card.locator(".px-card__flags > .px-type")).toHaveText([
-    "NFR",
-    "Priority Medium",
-    "Size Medium",
-  ]);
-  await expect(parts).toHaveCount(8); // id, type, three chips, three flags
-  for (let i = 0; i < 8; i++) await expect(parts.nth(i)).toBeVisible();
-  const fit = await card.evaluate((c) => {
-    const r = c.getBoundingClientRect();
-    const inside = [
-      ...c.querySelectorAll(
-        ".px-card__id, .px-card__top .px-type, .px-card__flags > .px-type, .px-flag",
-      ),
-    ].every((el) => {
-      const x = el.getBoundingClientRect();
-      return x.left >= r.left && x.right <= r.right && x.top >= r.top && x.bottom <= r.bottom;
+  await expect(card.locator(".px-flag")).toHaveCount(6);
+  const measure = () =>
+    card.evaluate((c) => {
+      const r = c.getBoundingClientRect();
+      const parts = [
+        ...c.querySelectorAll<HTMLElement>(
+          ".px-card__id, .px-card__top > .px-glyph, .px-card__icons > .px-glyph, .px-card__title, .px-card__flags > *, .px-card__agent > *, .px-pips",
+        ),
+      ];
+      const box = (el: Element) => el.getBoundingClientRect();
+      const outside = parts.filter((el) => {
+        const x = box(el);
+        return (
+          x.left < r.left - 0.5 ||
+          x.right > r.right + 0.5 ||
+          x.top < r.top - 0.5 ||
+          x.bottom > r.bottom + 0.5
+        );
+      });
+      const overlap = parts.flatMap((a, i) =>
+        parts
+          .slice(i + 1)
+          .filter((c2) => {
+            const x = box(a);
+            const y = box(c2);
+            return (
+              x.left < y.right - 0.5 &&
+              y.left < x.right - 0.5 &&
+              x.top < y.bottom - 0.5 &&
+              y.top < x.bottom - 0.5
+            );
+          })
+          .map((c2) => `${a.className} / ${c2.className}`),
+      );
+      const idRange = document.createRange();
+      idRange.selectNodeContents(c.querySelector(".px-card__id") as Element);
+      return {
+        parts: parts.length,
+        outside: outside.map((el) => el.className),
+        overlap,
+        fits: c.scrollWidth <= c.clientWidth,
+        idLines: idRange.getClientRects().length,
+      };
     });
-    return { inside, fits: c.scrollWidth <= c.clientWidth };
+  for (const width of [200, 256, 358]) {
+    await card.evaluate((el, w) => {
+      (el as HTMLElement).style.width = `${w}px`;
+    }, width);
+    expect(await measure(), `width ${width}`).toMatchObject({
+      outside: [],
+      overlap: [],
+      fits: true,
+      idLines: 1,
+    });
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+    document.documentElement.style.setProperty("zoom", "2");
   });
-  expect(fit).toEqual({ inside: true, fits: true });
+  await card.evaluate((el) => {
+    (el as HTMLElement).style.width = "358px";
+  });
+  const at200 = await measure();
+  expect(at200).toMatchObject({ outside: [], overlap: [], fits: true, idLines: 1 });
+  expect(at200.parts).toBeGreaterThan(10);
 });

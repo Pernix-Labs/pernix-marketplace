@@ -12,9 +12,10 @@ import type { Priority } from "./Priority";
 import type { SealView } from "./SealView";
 import type { Size } from "./Size";
 import type { Stage } from "./Stage";
+import type { StartAgent } from "./StartAgent";
 import type { Status } from "./Status";
 
 /**
  * One board card (R2.5).
  */
-export type BoardEntry = { id: string, type: ItemType, title: string, status: Status, statusSince: Millis, assignee: AssigneeView, agent: string | null, model: string | null, repo: string, project: string, login: string, gates: [DocGate, DocGate, DocGate, DocGate] | null, seal: SealView, flags: Array<Flag>, writable: boolean, error: string | null, moves?: [MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView], skips?: Array<Stage>, liveness?: LivenessState, outcome?: Outcome, priority?: Priority, size?: Size, category?: Category, };
+export type BoardEntry = { id: string, type: ItemType, title: string, status: Status, statusSince: Millis, assignee: AssigneeView, agent: string | null, model: string | null, repo: string, project: string, login: string, gates: [DocGate, DocGate, DocGate, DocGate] | null, seal: SealView, flags: Array<Flag>, writable: boolean, error: string | null, moves?: [MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView], skips?: Array<Stage>, liveness?: LivenessState, outcome?: Outcome, priority?: Priority, size?: Size, category?: Category, startAgent?: StartAgent, };

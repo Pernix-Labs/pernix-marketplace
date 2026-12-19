@@ -13,15 +13,15 @@ export const SLACK = 1024;
  * @type {Record<string, number>}
  */
 export const SIZES = {
-  entry: 46397,
+  entry: 49837,
 
-  "src/form/FormPage.tsx": 26882,
+  "src/form/FormPage.tsx": 28342,
 
-  "src/item/ItemPage.tsx": 24872,
+  "src/item/ItemPage.tsx": 26117,
 
   "src/move/MoveTo.tsx": 6683,
 
-  "src/move/dialogs.tsx": 4028,
+  "src/move/dialogs.tsx": 5105,
 
   "src/threads/ThreadsTab.tsx": 12336,
 
@@ -48,11 +48,15 @@ export const SIZES = {
 
   "src/item/ConfirmDialog.tsx": 1738,
 
+  "src/board/IconSheet.tsx": 1664,
+
   "src/board/search.ts": 330,
 
   "src/board/legacy.ts": 391,
 
   "src/board/swipe.ts": 515,
+
+  "src/board/tips.ts": 1273,
 
   "src/ui/diagram.ts": 1566466,
 
@@ -70,7 +74,7 @@ export const SIZES = {
 
   "src/system/SystemPage.tsx": 17622,
 
-  "src/assign/AssignTab.tsx": 11494,
+  "src/assign/AssignTab.tsx": 12586,
 
   "src/item/RoleAgents.tsx": 11782,
 
@@ -99,6 +103,7 @@ export const ENTRY_MODULES = [
   "src/board/drag.ts",
   "src/board/filterbar.css",
   "src/board/filters.ts",
+  "src/board/glyphs.tsx",
   "src/board/order.ts",
   "src/board/query.ts",
   "src/client/http.ts",
@@ -138,7 +143,6 @@ export const ENTRY_MODULES = [
   "src/text/rules.ts",
   "src/theme.ts",
   "src/time.ts",
-  "src/ui/Assignee.tsx",
   "src/ui/Avatar.tsx",
   "src/ui/Banner.tsx",
   "src/ui/BottomSheet.tsx",
@@ -150,7 +154,6 @@ export const ENTRY_MODULES = [
   "src/ui/Copyable.tsx",
   "src/ui/CountBadge.tsx",
   "src/ui/Dialog.tsx",
-  "src/ui/DocPips.tsx",
   "src/ui/EmptyState.tsx",
   "src/ui/ErrorPage.tsx",
   "src/ui/FlagChip.tsx",
@@ -165,7 +168,6 @@ export const ENTRY_MODULES = [
   "src/ui/Skeleton.tsx",
   "src/ui/StatusChip.tsx",
   "src/ui/Toast.tsx",
-  "src/ui/TypeChip.tsx",
   "src/ui/atoms.css",
   "src/ui/icons.ts",
   "src/ui/media.ts",
@@ -182,8 +184,11 @@ export const ENTRY_MODULES = [
  * @type {string[]}
  */
 export const ENTRY_PRELOADS = [
+  "Assignee.js",
   "FormPage.css",
   "FormPage.js",
+  "IconSheet.css",
+  "IconSheet.js",
   "ItemPage.css",
   "ItemPage.js",
   "MarkdownEditor.css",
@@ -219,6 +224,7 @@ export const ENTRY_PRELOADS = [
   "search.js",
   "settings.js",
   "swipe.js",
+  "tips.js",
   "title.js",
   "useItem.js",
 ];
@@ -241,7 +247,11 @@ export const LAZY_IMPORTS = [
 
   "src/board/BoardPage.tsx > src/board/swipe.ts",
 
+  "src/board/BoardPage.tsx > src/board/tips.ts",
+
   "src/board/BoardPage.tsx > src/move/MoveTo.tsx",
+
+  "src/board/FilterSheet.tsx > src/board/IconSheet.tsx",
 
   "src/board/drag.ts > src/move/MoveTo.tsx",
 

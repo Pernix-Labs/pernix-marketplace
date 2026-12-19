@@ -59,6 +59,7 @@ async function toReconnecting() {
 
 beforeEach(async () => {
   vi.useFakeTimers();
+  vi.stubGlobal("addEventListener", () => {});
   f.opened.length = 0;
   f.board.length = 0;
   f.system

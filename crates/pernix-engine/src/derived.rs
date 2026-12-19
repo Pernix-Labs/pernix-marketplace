@@ -1,6 +1,10 @@
 //! Per-item derived data (DE3, DE4) and the merge event diff (DE5).
 
-use pernix_model::{DocGate, FlagSet, IdemKey, Item, ItemId, Observations, Outcome};
+use pernix_model::role_agent::{RoleAgent, own_at};
+use pernix_model::{
+    AgentName, AgentRole, Assignee, DocGate, Effort, FlagSet, IdemKey, Item, ItemId, Millis,
+    ModelName, Observations, Op, Outcome,
+};
 use pernix_rules::{Fnv, MoveOption, flags, moves};
 use pernix_store::Index;
 
@@ -10,6 +14,10 @@ use crate::events::group;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Derived {
     pub gates: Option<[DocGate; 4]>,
+    /// The item's own effort: the index entry has none.
+    pub effort: Option<Effort>,
+    /// The agent that really started, when an agent is assigned (`Assignee::Agent`).
+    pub started: Option<Box<Started>>,
     pub flags: FlagSet,
     /// `flags` under the other Auto Merge default, on a Spec without its own value only: a
     /// default change swaps the two, no item read (review F3).
@@ -25,6 +33,55 @@ pub struct Derived {
     /// `moves` for the Human viewer (R6, DS13); the board borrows it.
     pub moves_h: [MoveOption; 9],
     pub outcome: Option<Outcome>,
+}
+
+/// The agent assigned to an item, as its last start recorded it (`Derived::started`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Started {
+    pub agent: AgentName,
+    pub model: Option<ModelName>,
+    /// When the start was recorded; None when no record or start event was found.
+    pub at: Option<Millis>,
+    /// The Coordinator entry the start used, when it was a one-start choice or the item's own
+    /// entry at that start (`own_at`).
+    pub own: Option<RoleAgent>,
+}
+
+/// `Derived::started` of an item with an agent assigned (C2).
+fn started_of(item: &Item) -> Option<Box<Started>> {
+    let Assignee::Agent(i) = item.assignee else {
+        return None;
+    };
+    let actor = item.actors.get(usize::from(i))?;
+    let events = item.history.as_slice();
+    let mut started = Started {
+        agent: actor.agent,
+        model: actor.model,
+        at: None,
+        own: None,
+    };
+    let ix = item.assignments.iter().rposition(|r| r.actor == i);
+    let position = ix.and_then(|ix| {
+        events.iter().position(
+            |ev| matches!(ev.op, Op::AssignmentStarted { index } if usize::from(index) == ix),
+        )
+    });
+    if let (Some(ix), Some(p)) = (ix, position) {
+        started.at = Some(item.assignments[ix].started);
+        let key = &events[p].key;
+        started.own = events
+            .iter()
+            .find_map(|ev| match &ev.op {
+                Op::RoleAgent(c)
+                    if ev.key == *key && c.role == AgentRole::Coordinator && c.once =>
+                {
+                    Some(c.to)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| own_at(item, p));
+    }
+    Some(Box::new(started))
 }
 
 /// `fnv64(item id ‖ key ‖ group index)` (DE5).
@@ -57,6 +114,8 @@ pub fn derive(
     let (flags, other, other_approve, other_both) = flag_sets(item, board, obs, cap, now);
     Derived {
         gates: item.docs.as_ref().map(|d| d.each_ref().map(|s| s.gate)),
+        effort: item.effort,
+        started: started_of(item),
         flags,
         other,
         other_approve,

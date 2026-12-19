@@ -16,7 +16,7 @@ import {
   selected,
   withDim,
 } from "./FilterMenu";
-import { FilterSheet } from "./FilterSheet";
+import { FilterSheet, IconsButton } from "./FilterSheet";
 import { active, EMPTY, type Filters } from "./filters";
 
 export type FilterBarProps = {
@@ -94,6 +94,7 @@ function DesktopBar({
         </span>
       ))}
       <MineChip on={f.mine} onChange={(mine) => onChange({ ...f, mine })} />
+      <IconsButton />
       <span class="px-fb-count">{count ?? countText(shown, total)}</span>
       {active(f) > 0 && (
         <Button variant="ghost" size="sm" onClick={() => onChange(EMPTY)}>

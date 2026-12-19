@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { AssigneeView, LivenessState } from "../api";
 import { Avatar, LOGOS } from "./Avatar";
 
-/** The assignee's visible text; board cards speak it too. */
+/** The assignee's visible text. */
 export function assigneeName(a: AssigneeView) {
   if (a === "human") return "You";
   if (a === "none") return "Unassigned";

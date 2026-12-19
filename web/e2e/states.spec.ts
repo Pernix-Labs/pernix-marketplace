@@ -73,6 +73,7 @@ test("offline with data: board dims, drag and Move to are off", async ({ fake, p
   await expect(page.getByRole("alert")).toContainText("Changes are off until it reconnects.");
   await expect(page.locator(".px-board--dim")).toBeVisible();
   await expect(card(page, e.id)).toBeVisible();
+  await expect(card(page, e.id)).toHaveCSS("opacity", "1");
   await expectNoMove(page, fake, e.id);
 });
 

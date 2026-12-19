@@ -603,6 +603,10 @@ fn generated_types_additive() {
     for name in ["Priority.ts", "Size.ts", "Category.ts"] {
         assert!(new.contains_key(name), "{name} missing");
     }
+    // board-cards R5.1: `BoardEntry.startAgent?` and its two new types.
+    for name in ["StartAgent.ts", "StartAgentState.ts"] {
+        assert!(new.contains_key(name), "{name} missing");
+    }
     // listen-addresses Data Models: the eight new files.
     for name in [
         "ListenState.ts",

@@ -38,7 +38,7 @@ use crate::ci::{
     self, CiStatus, Decision, Fail, GitHub, MergeDone, MergeJob, Outcome, Recorder, Round,
 };
 use crate::clock::{Clock, Entropy};
-use crate::derived::{Derived, dependents, derive, seen, unseen};
+use crate::derived::{Derived, Started, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
 use crate::lease::{LeaseRef, Leases, START_LEASE};
 use crate::liveness::{self, LiveTracker, Open};
@@ -1836,13 +1836,7 @@ impl Core {
     }
 
     fn writable(&self, e: &Entry) -> bool {
-        e.error.is_none()
-            && !e.status.is_terminal()
-            && self
-                .logins
-                .own()
-                .iter()
-                .any(|l| **l == *self.index.name(u32::from(e.login)))
+        e.error.is_none() && !e.status.is_terminal() && self.own_login(e)
     }
 
     /// Writes `wire::Board` JSON from the index (R2.5, R2.6). Human viewer: each readable entry
@@ -1925,7 +1919,104 @@ impl Core {
                 self.live.view(&o.dispatch, o.started, now, mono).state
             }),
             outcome: d.and_then(|d| d.outcome),
+            start_agent: self.start_agent(e, d),
         }
+    }
+
+    /// The card's agent (`startAgent`, C3): the entry the next start takes, or the agent that
+    /// really started. None for an unreadable entry, a human's start, and a finished item
+    /// without an agent.
+    fn start_agent(&self, e: &Entry, d: Option<&Derived>) -> Option<wire::StartAgent> {
+        if e.error.is_some() {
+            return None;
+        }
+        use pernix_model::Status as S;
+        let next = matches!(e.status, S::Draft | S::Planned)
+            || (!e.status.is_terminal() && e.assignee == Who::None);
+        if next {
+            let agent = e
+                .agent
+                .and_then(|a| AgentName::new(self.index.name(u32::from(a))));
+            let model = e
+                .model
+                .and_then(|m| ModelName::new(self.index.name(u32::from(m))));
+            let effort = d.and_then(|d| d.effort);
+            let (entry, usable) = pernix_rules::role_agent::next_coordinator(
+                self.index.project(e),
+                agent,
+                model,
+                effort,
+                &self.role_board(),
+            );
+            if usable {
+                return Some(wire::StartAgent {
+                    state: wire::StartAgentState::Planned,
+                    agent: Some(entry.agent),
+                    model: entry.model,
+                    effort: entry.effort,
+                });
+            }
+            // The start refuses the agent: an own model or effort with no own agent names none.
+            let bare = agent.is_none() && (model.is_some() || effort.is_some());
+            return Some(wire::StartAgent {
+                state: wire::StartAgentState::Missing,
+                agent: (!bare).then_some(entry.agent),
+                model: None,
+                effort: None,
+            });
+        }
+        let Who::Agent(_) = e.assignee else {
+            return None;
+        };
+        let s = d?.started.as_deref()?;
+        Some(self.started_view(e, s))
+    }
+
+    /// `startAgent` of an item whose agent started (C3 step 6): the started agent and model, and
+    /// the effort of the entry it started with when that is known and the same agent.
+    fn started_view(&self, e: &Entry, s: &Started) -> wire::StartAgent {
+        let plain = |model| wire::StartAgent {
+            state: wire::StartAgentState::Started,
+            agent: Some(s.agent),
+            model,
+            effort: None,
+        };
+        let Some(at) = s.at else {
+            return plain(s.model);
+        };
+        if s.own.is_none() && !self.own_login(e) {
+            return plain(s.model);
+        }
+        let [p, g] = self.role_board().roles.get_at(
+            self.index.project(e),
+            pernix_model::AgentRole::Coordinator,
+            at,
+        );
+        let entry = pernix_model::role_agent::resolve(
+            pernix_model::AgentRole::Coordinator,
+            None,
+            s.own,
+            p,
+            g,
+        )
+        .entry;
+        if entry.agent != s.agent {
+            return plain(s.model);
+        }
+        wire::StartAgent {
+            state: wire::StartAgentState::Started,
+            agent: Some(s.agent),
+            model: s.model.or(entry.model),
+            effort: entry.effort,
+        }
+    }
+
+    /// The login of `e` is one of this daemon's own logins.
+    fn own_login(&self, e: &Entry) -> bool {
+        self.logins
+            .own()
+            .iter()
+            .any(|l| **l == *self.index.name(u32::from(e.login)))
     }
 
     /// Agent-viewer board read, step 1 (one core-lock hold, DS13): entries JSON without moves,
@@ -3631,6 +3722,17 @@ impl Core {
             },
         };
         self.agents_json = catalog::json(&next).into();
+        // Open boards read `startAgent` against the agent list: re-read them when it changes.
+        let unavailable = |m: &Matrix| m.source == MatrixSource::Unavailable;
+        let names_differ = self
+            .matrix
+            .agents
+            .iter()
+            .map(|a| &a.name)
+            .ne(next.agents.iter().map(|a| &a.name));
+        if unavailable(&self.matrix) != unavailable(&next) || names_differ {
+            self.log.resync();
+        }
         self.matrix = Arc::new(next);
     }
 

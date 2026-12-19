@@ -23,7 +23,10 @@ use crate::project::RulingSource;
 use crate::qa::{CaseResult, CaseReview, QaPhase};
 use crate::review::Verdict;
 use crate::status::{Category, ItemType, Priority, Size, Skips, Status};
-use crate::text::{ContentHash, DispatchId, GitSha, Handle, IdemKey, ProjectKey, RepoKey, TaskId};
+use crate::text::{
+    AgentName, ContentHash, DispatchId, GitSha, Handle, IdemKey, ModelName, ProjectKey, RepoKey,
+    TaskId,
+};
 use crate::time::Millis;
 
 /// Boot ids are random `u64`: hex text, since JSON numbers lose bits past 2^53.
@@ -810,6 +813,34 @@ pub struct BoardEntry<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub category: Option<Category>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub start_agent: Option<StartAgent>,
+}
+
+/// The agent a board card shows for its item: the next start's entry, or the agent that
+/// really started (R3, R5.1). The three options are always sent, `null` when empty.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartAgent {
+    pub state: StartAgentState,
+    pub agent: Option<AgentName>,
+    pub model: Option<ModelName>,
+    pub effort: Option<Effort>,
+}
+
+/// State of a card's `StartAgent`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StartAgentState {
+    /// Entry of the next start.
+    Planned,
+    /// The agent that really started.
+    Started,
+    /// The next start has no usable agent.
+    Missing,
 }
 
 /// Seal state of the item's committed files (P3 seals).
