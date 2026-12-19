@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-12-18T19:25:00Z
-updatedAt: 2026-12-19T01:31:32Z
-approvedAt: null
+updatedAt: 2026-12-19T01:32:42Z
+approvedAt: 2026-12-19T01:32:42Z
 ---
 
 # Design: Agents keep working after an Orca restart
