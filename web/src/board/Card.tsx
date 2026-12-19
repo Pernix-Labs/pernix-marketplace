@@ -1,26 +1,26 @@
 import { Component, Fragment } from "preact";
-import type { BoardEntry, DocKind, FlagKind } from "../api";
+import type { BoardEntry, DocGate, DocKind, FlagKind, LivenessState, StartAgent } from "../api";
 import { Link } from "../router";
 import {
+  agentLabel,
   categoryLabel,
   docLabel,
   flagLabel,
   gateLabel,
   isReplaced,
+  modelLabel,
   priorityLabel,
   sizeLabel,
   statusText,
   typeLabel,
 } from "../text/labels";
 import { age } from "../time";
-import { Assignee, assigneeName } from "../ui/Assignee";
+import { Avatar } from "../ui/Avatar";
 import { Copyable } from "../ui/Copyable";
-import { DocPips } from "../ui/DocPips";
 import { FlagChip } from "../ui/FlagChip";
-import { Icon } from "../ui/Icon";
 import { StatusChip } from "../ui/StatusChip";
-import { TypeChip } from "../ui/TypeChip";
 import { cardKeyDown, prefetch } from "./drag";
+import { EffortIcon, LEVELS, LineIcon, SizeIcon } from "./glyphs";
 
 export const MOVE_HINT_ID = "px-move-hint";
 
@@ -40,6 +40,7 @@ export const KINDS = [
   "test-cases",
   "tasks",
 ] as const satisfies readonly DocKind[];
+const EDGE: readonly FlagKind[] = ["tampered", "attention", "waiting-human"];
 
 export type CardProps = {
   entry: BoardEntry;
@@ -51,36 +52,149 @@ export type CardProps = {
 export const sortedFlags = (e: Pick<BoardEntry, "flags">) =>
   [...e.flags].sort((a, b) => SEVERITY.indexOf(a.kind) - SEVERITY.indexOf(b.kind));
 
-/** Chips: category word alone, then "Priority X", "Size X"; missing value, no text (R8.3, R8.4). `named` adds "Category" for cardName. */
-const valueTexts = (
-  e: Pick<BoardEntry, "category" | "priority" | "size">,
-  named = false,
-): string[] =>
-  [
-    e.category && (named ? `Category ${categoryLabel(e.category)}` : categoryLabel(e.category)),
-    e.priority && `Priority ${priorityLabel(e.priority)}`,
-    e.size && `Size ${sizeLabel(e.size)}`,
-  ].filter((t): t is string => !!t);
+type Tip = { text: string; tip: string };
+const tip = (text: string): Tip => ({ text, tip: text });
 
-const pips = (e: BoardEntry) =>
-  e.type === "spec" && e.gates
-    ? e.gates.map((g, i) => `${docLabel(KINDS[i])} ${gateLabel(g)}`).join(", ")
-    : "";
+type Mark = { letter: string; gate: DocGate; kind: DocKind; tip: string };
+type AvatarSpec = { name: string; agent?: string };
+type Who = {
+  cls: "planned" | "started" | "missing" | "human";
+  avatar: AvatarSpec | null;
+  visible: string;
+  short: string;
+  agentSpoken: string | null;
+  tip: string;
+  word: string | null;
+  dot: LivenessState | null;
+};
 
-/** Visible text in reading order (WCAG 2.5.3), then status and liveness (R14.1). */
+const open = (e: BoardEntry) => e.status !== "done" && e.status !== "abandoned";
+const logoFor = (agent: string) => (agent === "agy" ? "antigravity" : agent);
+const gateWord = (g: DocGate) => (g === "pending-review" ? "Waiting for approval" : gateLabel(g));
+
+function whoOf(e: BoardEntry): Who | null {
+  const sa: StartAgent | undefined = e.startAgent;
+  if (!sa) {
+    return e.assignee === "human"
+      ? {
+          cls: "human",
+          avatar: { name: "You" },
+          visible: "You",
+          short: "You",
+          agentSpoken: null,
+          tip: "You",
+          word: null,
+          dot: null,
+        }
+      : null;
+  }
+  if (sa.state === "missing") {
+    const hint =
+      sa.agent === null
+        ? "No agent chosen for the next start. Choose one on the item page."
+        : `Orca does not list ${sa.agent}. Choose another agent on the item page.`;
+    return {
+      cls: "missing",
+      avatar: null,
+      visible: "No agent",
+      short: "No agent",
+      agentSpoken: null,
+      tip: hint,
+      word: null,
+      dot: null,
+    };
+  }
+  const agent = sa.agent ?? "";
+  const name = agentLabel(agent);
+  const model = sa.model && sa.model !== "default" ? sa.model : null;
+  const planned = sa.state === "planned";
+  const live = !planned && open(e) && e.liveness && e.liveness !== "unknown" ? e.liveness : null;
+  const word = planned ? "planned" : live;
+  return {
+    cls: planned ? "planned" : "started",
+    avatar: { name, agent: logoFor(agent) },
+    visible: model ? modelLabel(agent, model) : name,
+    short: model ? modelLabel(agent, model) : name,
+    agentSpoken: model ? name : null,
+    tip: [name, model, word].filter(Boolean).join(", "),
+    word,
+    dot: live,
+  };
+}
+
+function marksOf(e: BoardEntry): Mark[] {
+  if (!e.gates) return [];
+  const all = e.gates.map((gate, i) => ({
+    letter: "RDCT"[i],
+    gate,
+    kind: KINDS[i],
+  }));
+  const skipQa = e.skips?.includes("qa") ?? false;
+  const shown =
+    e.type === "spec" ? all : e.type === "task" ? all.filter((m) => m.letter === "C") : [];
+  const list = shown
+    .filter((m) => !(skipQa && m.letter === "C"))
+    .map((m) => ({ ...m, tip: `${docLabel(m.kind)}: ${gateWord(m.gate)}` }));
+  return list.every((m) => m.gate === "missing") ? [] : list;
+}
+
+function view(e: BoardEntry, now: number) {
+  const terminal = !open(e);
+  const replaced = isReplaced(e.status, e.outcome);
+  const flags = sortedFlags(e);
+  const priority =
+    e.priority && e.priority !== "medium" ? tip(`Priority ${priorityLabel(e.priority)}`) : null;
+  const size =
+    e.size && !(e.size === "tiny" && e.type === "task") ? tip(`Size ${sizeLabel(e.size)}`) : null;
+  const category = e.category ? tip(`Category ${categoryLabel(e.category)}`) : null;
+  const effort = e.startAgent?.effort ?? null;
+  const who = whoOf(e);
+  const marks = marksOf(e);
+  const edge = flags.find((f) => EDGE.includes(f.kind));
+  const movable = e.writable && !terminal;
+  return {
+    terminal,
+    replaced,
+    movable,
+    edge: edge?.kind ?? null,
+    flags: flags.map((f) => ({
+      kind: f.kind,
+      label: flagLabel(f.kind),
+      age: age(f.raisedAt, now),
+    })),
+    priority,
+    size,
+    category,
+    effort,
+    effortTip: effort ? tip(`Effort ${effort}`) : null,
+    who,
+    marks,
+  };
+}
+
+/** Spoken name: the same texts the card shows and its tooltips use (R6.7). */
 export function cardName(e: BoardEntry, now: number): string {
   if (e.error !== null) return `${e.id}, Can't read this item`;
+  const v = view(e, now);
+  const who = v.who;
+  const bare = v.effort && !LEVELS.includes(v.effort) ? v.effort : null;
   return [
     e.id,
     typeLabel(e.type),
+    v.priority?.text,
+    v.size?.text,
+    v.category?.text,
     e.title,
-    ...valueTexts(e, true),
-    ...sortedFlags(e).map((f) => `${flagLabel(f.kind)} ${age(f.raisedAt, now)}`),
-    assigneeName(e.assignee),
-    pips(e),
-    statusText(e.status, e.outcome),
-    // The Link's aria-label hides the Assignee's sr-only state word (R14.1, DV11).
-    e.liveness !== "unknown" && e.liveness,
+    ...v.flags.map((f) => `${f.label} ${f.age}`),
+    v.replaced && "Replaced",
+    who?.short,
+    bare,
+    who?.cls === "planned" && "planned",
+    who?.agentSpoken,
+    v.effortTip?.text,
+    who?.dot,
+    ...v.marks.map((m) => m.tip),
+    !v.replaced && statusText(e.status, e.outcome),
   ]
     .filter(Boolean)
     .join(", ");
@@ -109,60 +223,125 @@ function CardView({ entry: e, now }: CardProps) {
         </Link>
       </article>
     );
-  const terminal = e.status === "done" || e.status === "abandoned";
-  const replaced = isReplaced(e.status, e.outcome);
-  const flags = sortedFlags(e);
-  const values = valueTexts(e);
-  const movable = e.writable && !terminal;
+  const v = view(e, now);
+  const cls = [
+    "px-card",
+    v.terminal || !e.writable ? "px-card--readonly" : "px-card--movable",
+    v.terminal && "px-card--ended",
+    v.edge && `px-card--${v.edge}`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const who = v.who;
   return (
     <article
-      class={
-        terminal ? "px-card px-card--readonly" : movable ? "px-card px-card--movable" : "px-card"
-      }
+      class={cls}
       data-id={e.id}
       data-status={e.status}
-      onKeyDown={movable ? cardKeyDown : undefined}
+      onKeyDown={v.movable ? cardKeyDown : undefined}
     >
-      {/* The {" "} text nodes split words for name-vs-text checks; flex layout drops them. */}
       <span class="px-card__top">
+        <span class="px-glyph px-glyph--type" data-tip={typeLabel(e.type)} aria-hidden="true">
+          <LineIcon name={e.type} />
+        </span>
         <Copyable text={e.id}>
           <span class="px-card__id">{e.id}</span>
-        </Copyable>{" "}
-        {terminal && e.seal === "match" && <Icon name="seal" />}
-        <TypeChip type={e.type} label={typeLabel(e.type)} />
-        {replaced && <StatusChip status={e.status} label="Replaced" />}
+        </Copyable>
+        {(v.priority || v.size || v.category) && (
+          <span class="px-card__icons">
+            {v.priority && e.priority && (
+              <span
+                class={`px-glyph px-glyph--${e.priority}`}
+                data-tip={v.priority.tip}
+                aria-hidden="true"
+              >
+                <LineIcon name={e.priority} />
+              </span>
+            )}
+            {v.size && e.size && (
+              <span class="px-glyph px-glyph--size" data-tip={v.size.tip} aria-hidden="true">
+                <SizeIcon size={e.size} />
+              </span>
+            )}
+            {v.category && e.category && (
+              <span
+                class="px-glyph px-glyph--category"
+                data-tip={v.category.tip}
+                aria-hidden="true"
+              >
+                <LineIcon name={e.category} />
+              </span>
+            )}
+          </span>
+        )}
       </span>
       <Link
         href={href}
         class="px-card__link"
         draggable={false}
         aria-label={cardName(e, now)}
-        aria-describedby={movable ? MOVE_HINT_ID : undefined}
+        aria-describedby={v.movable ? MOVE_HINT_ID : undefined}
         onPointerEnter={prefetch}
         onFocus={prefetch}
       >
         <span class="px-card__title">{e.title}</span>{" "}
-        {(values.length > 0 || flags.length > 0) && (
+        {(v.flags.length > 0 || v.replaced) && (
           <span class="px-card__flags">
-            {values.map((t) => (
-              <Fragment key={t}>
-                <span class="px-type">{t}</span>{" "}
+            {v.flags.map((f) => (
+              <Fragment key={f.kind}>
+                <FlagChip kind={f.kind} label={`${f.label} `} age={`${f.age} `} />{" "}
               </Fragment>
             ))}
-            {flags.map((f) => (
-              <FlagChip
-                key={f.kind}
-                kind={f.kind}
-                label={`${flagLabel(f.kind)} `}
-                age={`${age(f.raisedAt, now)} `}
-              />
-            ))}
+            {v.replaced && <StatusChip status={e.status} label="Replaced" />}
           </span>
         )}{" "}
-        <span class="px-card__foot">
-          <Assignee assignee={e.assignee} live={e.liveness} />
-          {e.type === "spec" && e.gates && <DocPips gates={e.gates} label={pips(e)} />}
-        </span>
+        {(who || v.marks.length > 0) && (
+          <span class="px-card__foot">
+            {who && (
+              <span class={`px-who px-who--${who.cls}`} data-tip={who.tip}>
+                <span class="px-who__av" aria-hidden="true">
+                  {who.avatar && (
+                    <Avatar name={who.avatar.name} size="sm" agent={who.avatar.agent} />
+                  )}
+                  {who.dot && <span class={`px-who__dot px-who__dot--${who.dot}`} />}
+                </span>
+                <span class="px-who__name">{who.visible}</span>
+              </span>
+            )}{" "}
+            {v.effort &&
+              (LEVELS.includes(v.effort) ? (
+                <span
+                  class="px-glyph px-glyph--effort"
+                  data-tip={v.effortTip?.tip}
+                  aria-hidden="true"
+                >
+                  <EffortIcon level={v.effort} />
+                </span>
+              ) : (
+                <span class="px-who__eff" data-tip={v.effortTip?.tip}>
+                  {v.effort}
+                </span>
+              ))}
+            {who?.cls === "planned" && (
+              <>
+                <span class="px-who__plan">planned</span>{" "}
+              </>
+            )}
+            {v.marks.length > 0 && (
+              <span class="px-pips">
+                {v.marks.map((m) => (
+                  <span
+                    key={m.letter}
+                    class={`px-pip px-pip--${m.gate}`}
+                    data-i={m.letter}
+                    data-tip={m.tip}
+                    aria-hidden="true"
+                  />
+                ))}
+              </span>
+            )}
+          </span>
+        )}
       </Link>
     </article>
   );

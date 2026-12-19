@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
 import { renderToString } from "preact-render-to-string";
 import { describe, expect, test } from "vitest";
-import type { AssigneeView, DocGate, FlagKind, Status } from "../api";
+import type { AssigneeView, FlagKind, Status } from "../api";
 import { Assignee } from "./Assignee";
 import { Avatar } from "./Avatar";
 import { Breadcrumb } from "./Breadcrumb";
 import { Checkbox } from "./Checkbox";
-import { DocPips } from "./DocPips";
 import { FlagChip } from "./FlagChip";
 import { StatusChip } from "./StatusChip";
 import { Tabs } from "./Tabs";
@@ -47,24 +46,6 @@ test.each<FlagKind>([
   expect(html).toContain(`class="px-flag px-flag--${k}"`);
   expect(html).toContain('<span class="px-flag__dot" aria-hidden="true"></span>Blocked');
   expect(html).toContain('<span class="px-flag__age">3h</span>');
-});
-
-test("DocPips draws R D C T from data-i with each gate", () => {
-  const gates: DocGate[] = ["approved", "pending-review", "missing", "draft"];
-  const html = renderToString(<DocPips gates={gates} label="Design waits on you" />);
-  expect(html).toContain('aria-label="Design waits on you"');
-  expect(html).toContain(
-    '<span class="px-pip px-pip--approved" data-i="R" aria-hidden="true"></span>',
-  );
-  expect(html).toContain(
-    '<span class="px-pip px-pip--pending-review" data-i="D" aria-hidden="true"></span>',
-  );
-  expect(html).toContain(
-    '<span class="px-pip px-pip--missing" data-i="C" aria-hidden="true"></span>',
-  );
-  expect(html).toContain(
-    '<span class="px-pip px-pip--draft" data-i="T" aria-hidden="true"></span>',
-  );
 });
 
 test.each(["task", "spec"] as const)("TypeChip %s", (t) => {

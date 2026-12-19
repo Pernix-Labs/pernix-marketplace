@@ -52,131 +52,188 @@ const flag = (kind: Flag["kind"], minsAgo: number): Flag => ({
 });
 const card = (e: BoardEntry) =>
   renderToString(<Card entry={e} sig={JSON.stringify(e)} now={NOW} />);
+const agentOf = (agent: string, model: string) =>
+  ({ agent: { handle: "h", agent, model } }) as const;
 
 describe("Card", () => {
-  test("link, id, type chip, title, no drag", () => {
+  test("link, id, type icon, title, no drag", () => {
     const h = card(entry("it_0000000001", { title: "Fix it" }));
     expect(h).toContain('href="/items/it_0000000001"');
     expect(h).toContain('draggable="false"');
     expect(h).toContain('class="px-card__id">it_0000000001<');
-    expect(h).toContain("Task");
+    expect(h).toContain('data-tip="Task"');
     expect(h).toContain(">Fix it<");
-    expect(h).toContain('aria-label="it_0000000001, Task, Fix it, Unassigned, Draft"');
+    expect(h).toContain('aria-label="it_0000000001, Task, Fix it, Draft"');
   });
 
-  test("flags most severe first with ages, in the accessible name", () => {
-    const e = entry("it_0000000002", {
-      status: "planned",
-      flags: [flag("blocked", 1440), flag("waiting-human", 40), flag("attention", 0)],
-    });
-    const h = card(e);
+  test("details sit in their fixed places, in order", () => {
+    const h = card(
+      entry("it_0000000001", {
+        type: "spec",
+        priority: "high",
+        size: "small",
+        category: "bug",
+        status: "planned",
+        gates: ["approved", "missing", "missing", "missing"],
+        startAgent: { state: "planned", agent: "claude", model: "opus", effort: "medium" },
+        flags: [flag("attention", 0)],
+      }),
+    );
     const at = (s: string) => h.indexOf(s);
-    expect(at("Needs attention")).toBeLessThan(at("Waiting on you"));
-    expect(at("Waiting on you")).toBeLessThan(at("Blocked"));
-    expect(h).toContain('class="px-flag__age">1d <');
-    expect(h).toContain('class="px-flag__age">40m <');
-    expect(h).toContain('class="px-flag__age">now <');
-    expect(cardName(e, NOW)).toBe(
-      "it_0000000002, Task, Title it_0000000002, Needs attention now, Waiting on you 40m, Blocked 1d, Unassigned, Planned",
+    expect(at("px-glyph--type")).toBeLessThan(at("px-card__id"));
+    expect(at("px-card__id")).toBeLessThan(at("px-glyph--high"));
+    expect(at("px-glyph--high")).toBeLessThan(at("px-glyph--size"));
+    expect(at("px-glyph--size")).toBeLessThan(at("px-glyph--category"));
+    expect(at("px-glyph--category")).toBeLessThan(at("px-card__title"));
+    expect(at("px-card__title")).toBeLessThan(at("px-card__flags"));
+    expect(at("px-card__flags")).toBeLessThan(at("px-card__foot"));
+    expect(at("px-who--planned")).toBeLessThan(at("px-pips"));
+  });
+
+  test("Medium priority and Tiny size on a Task are hidden; Tiny on a Spec is shown", () => {
+    const hidden = card(entry("a", { priority: "medium", size: "tiny" }));
+    expect(hidden).not.toContain("px-glyph--medium");
+    expect(hidden).not.toContain("px-glyph--size");
+    expect(card(entry("b", { type: "spec", size: "tiny" }))).toContain('data-tip="Size Tiny"');
+  });
+
+  test("doc marks: Spec R D C T, Task C only, Spike none, QA skipped drops C, all missing shows none", () => {
+    const gates = ["approved", "pending-review", "missing", "draft"] as const;
+    const spec = card(entry("s", { type: "spec", gates: [...gates] }));
+    for (const l of ["R", "D", "C", "T"]) expect(spec).toContain(`data-i="${l}"`);
+    expect(spec).toContain('data-tip="Design: Waiting for approval"');
+    expect(spec).toContain('data-tip="Tasks: Draft"');
+    expect(card(entry("s", { type: "spec", gates: [...gates], skips: ["qa"] }))).not.toContain(
+      'data-i="C"',
+    );
+    const approved = ["approved", "approved", "approved", "approved"] as const;
+    const task = card(entry("t", { type: "task", gates: [...approved] }));
+    expect(task).toContain('data-i="C"');
+    expect(task).not.toContain('data-i="R"');
+    expect(card(entry("k", { type: "spike", gates: [...approved] }))).not.toContain("px-pips");
+    expect(
+      card(entry("m", { type: "spec", gates: ["missing", "missing", "missing", "missing"] })),
+    ).not.toContain("px-pips");
+    expect(card(entry("q", { type: "task", gates: [...approved], skips: ["qa"] }))).not.toContain(
+      "px-pips",
     );
   });
 
-  test("liveness dot per state on the card assignee; none when unknown or absent (R4.1)", () => {
-    const agent = { agent: { agent: "claude", model: "opus-5.5", handle: "term_8ca9cf" } } as const;
-    for (const live of ["working", "idle", "blocked", "gone"] as const) {
-      const h = card(entry("it_0000000003", { assignee: agent, liveness: live }));
-      expect(h).toContain(`px-assignee__dot--${live}`);
-      expect(cardName(entry("it_0000000003", { assignee: agent, liveness: live }), NOW)).toMatch(
-        new RegExp(`, ${live}$`),
-      );
-    }
-    for (const live of ["unknown", undefined] as const) {
-      const e = entry("it_0000000003", { assignee: agent, liveness: live });
-      expect(card(e)).not.toContain("px-assignee__dot");
-      expect(cardName(e, NOW)).not.toMatch(/unknown$/);
-      expect(cardName(e, NOW)).toBe(cardName(entry("it_0000000003", { assignee: agent }), NOW));
-    }
+  test("agent part: planned, started, finished, missing, human, and no field", () => {
+    const planned = entry("p", {
+      status: "planned",
+      startAgent: { state: "planned", agent: "claude", model: "opus", effort: "medium" },
+    });
+    const hp = card(planned);
+    expect(hp).toContain("px-who--planned");
+    expect(hp).toContain('data-tip="Claude, opus, planned"');
+    expect(hp).toContain('class="px-who__plan">planned<');
+    expect(hp).toContain('src="/agents/claude.png"');
+    expect(hp).toContain('data-tip="Effort medium"');
+    expect(cardName(planned, NOW)).toBe(
+      "p, Task, Title p, Opus, planned, Claude, Effort medium, Planned",
+    );
+
+    const working = entry("w", {
+      status: "in-progress",
+      liveness: "working",
+      assignee: agentOf("claude", "claude-opus-5-5"),
+      startAgent: { state: "started", agent: "claude", model: "claude-opus-5-5", effort: "high" },
+    });
+    expect(card(working)).toContain("px-who__dot px-who__dot--working");
+    expect(card(working)).toContain('data-tip="Claude, claude-opus-5-5, working"');
+    expect(cardName(working, NOW)).toMatch(
+      /, Opus 5\.5, Claude, Effort high, working, In Progress$/,
+    );
+
+    const finished = entry("f", {
+      status: "done",
+      liveness: "working",
+      startAgent: { state: "started", agent: "claude", model: "claude-opus-5-5", effort: "high" },
+    });
+    expect(card(finished)).not.toContain("px-who__dot");
+    expect(cardName(finished, NOW)).toMatch(/, Opus 5\.5, Claude, Effort high, Done$/);
+
+    const none = entry("n", {
+      startAgent: { state: "missing", agent: null, model: null, effort: null },
+    });
+    expect(card(none)).toContain("px-who--missing");
+    expect(card(none)).toContain(">No agent<");
+    expect(card(none)).toContain(
+      'data-tip="No agent chosen for the next start. Choose one on the item page."',
+    );
+    const unlisted = entry("u", {
+      startAgent: { state: "missing", agent: "ghost", model: null, effort: null },
+    });
+    expect(card(unlisted)).toContain(
+      'data-tip="Orca does not list ghost. Choose another agent on the item page."',
+    );
+    expect(cardName(none, NOW)).toMatch(/, No agent, Draft$/);
+
+    const human = card(entry("h", { assignee: "human", status: "in-progress" }));
+    expect(human).toContain('data-tip="You"');
+    expect(human).not.toContain("px-glyph--effort");
+    expect(card(entry("x", { status: "in-progress" }))).not.toContain("px-who");
   });
 
-  test("cardName order contains visible text", () => {
+  test("an effort outside the five levels is written in place of the icon", () => {
+    const h = card(
+      entry("e", {
+        status: "planned",
+        startAgent: { state: "planned", agent: "codex", model: "gpt-5.6-luna", effort: "turbo" },
+      }),
+    );
+    expect(h).not.toContain("px-glyph--effort");
+    expect(h).toContain('class="px-who__eff" data-tip="Effort turbo">turbo<');
+  });
+
+  test("spoken name of a Spec with every detail", () => {
     const e = entry("it_0000000004", {
       type: "spec",
-      gates: ["approved", "pending-review", "missing", "missing"],
+      title: "Title it_0000000004",
       status: "specifying",
-      flags: [flag("waiting-human", 40), flag("attention", 0)],
-      assignee: { agent: { agent: "codex", model: "opus-5.5", handle: "h" } },
-      liveness: "working",
-      category: "bug",
       priority: "high",
       size: "small",
+      category: "bug",
+      flags: [flag("waiting-human", 40), flag("attention", 0)],
+      assignee: agentOf("codex", "gpt-5.6-luna"),
+      liveness: "working",
+      startAgent: { state: "started", agent: "codex", model: "gpt-5.6-luna", effort: "high" },
+      gates: ["approved", "pending-review", "missing", "missing"],
     });
-    const name = cardName(e, NOW);
-    expect(name).toContain("Category Bug, Priority High, Size Small");
-    const h = card(e);
-    // Visible text: DOM text outside aria-hidden parts, in order, with the pips' role=img label.
-    const visible = h
-      .replace(/<[^>]*aria-hidden="true"[^>]*>.*?<\/span>/g, "")
-      .replace(/<span class="px-sr-only">.*?<\/span>/g, "")
-      .replace(
-        /<span class="px-pips"[^>]*aria-label="([^"]*)">(<span[^>]*><\/span>)*<\/span>/,
-        "<b>$1</b>",
-      )
-      .split(/<[^>]*>/)
-      .map((t) => t.trim())
-      .filter(Boolean);
-    expect(visible).toEqual([
-      "it_0000000004",
-      "Spec",
-      "Title it_0000000004",
-      "Bug",
-      "Priority High",
-      "Size Small",
-      "Needs attention",
-      "now",
-      "Waiting on you",
-      "40m",
-      "codex · opus-5.5",
-      "Requirements Approved, Design Pending review, Test cases Missing, Tasks Missing",
-    ]);
-    let at = 0;
-    for (const t of visible) {
-      const i = name.indexOf(t, at);
-      expect(i, t).toBeGreaterThanOrEqual(at);
-      at = i + t.length;
-    }
-    expect(name.slice(at)).toBe(", Specifying, working");
-  });
-
-  test("assignee variants", () => {
-    expect(card(entry("a", { assignee: "human" }))).toContain(">You<");
-    expect(card(entry("b"))).toContain(">Unassigned<");
-    const agent = (agent: string) =>
-      card(entry("c", { assignee: { agent: { handle: "h", agent, model: "opus-5.5" } } }));
-    expect(agent("claude")).toContain('src="/agents/claude.png"');
-    expect(agent("claude")).toContain(">opus-5.5<");
-    expect(agent("codex")).toContain(">codex · opus-5.5<");
-  });
-
-  test("Spec shows R D C T pips; Task none", () => {
-    const h = card(
-      entry("s", { type: "spec", gates: ["approved", "pending-review", "missing", "draft"] }),
+    expect(cardName(e, NOW)).toBe(
+      "it_0000000004, Spec, Priority High, Size Small, Category Bug, Title it_0000000004, Needs attention now, Waiting on you 40m, GPT-5.6 Luna, Codex, Effort high, working, Requirements: Approved, Design: Waiting for approval, Test cases: Missing, Tasks: Missing, Specifying",
     );
-    expect(h).toContain("px-pip--approved");
-    expect(h).toContain("px-pip--pending-review");
-    expect(h).toContain("px-pip--missing");
-    expect(h).toContain(
-      'aria-label="Requirements Approved, Design Pending review, Test cases Missing, Tasks Draft"',
-    );
-    expect(card(entry("o"))).not.toContain("px-pips");
   });
 
-  test("seal icon only on Done/Abandoned with a matching seal", () => {
-    const seal = (o: Partial<BoardEntry>) => card(entry("d", o)).includes("px-icon");
-    expect(seal({ status: "done", seal: "match" })).toBe(true);
-    expect(seal({ status: "abandoned", seal: "match" })).toBe(true);
-    expect(seal({ status: "done", seal: "mismatch" })).toBe(false);
-    expect(seal({ status: "pr", seal: "match" })).toBe(false);
-    expect(card(entry("d", { status: "done" }))).toContain("px-card--readonly");
+  test("the card edge takes the most serious of the three", () => {
+    expect(card(entry("e", { flags: [flag("waiting-human", 1), flag("tampered", 1)] }))).toContain(
+      "px-card--tampered",
+    );
+    expect(card(entry("e", { flags: [flag("blocked", 1)] }))).not.toMatch(
+      /px-card--(attention|waiting-human|tampered)/,
+    );
+  });
+
+  test("Replaced comes after the flags", () => {
+    const r = entry("it_0000000006", {
+      status: "abandoned",
+      outcome: { superseded: "it_0000000007" },
+      flags: [flag("paused", 5)],
+    });
+    const h = card(r);
+    expect(h.indexOf("Paused")).toBeLessThan(h.indexOf(">Replaced<"));
+    expect(cardName(r, NOW)).toBe("it_0000000006, Task, Title it_0000000006, Paused 5m, Replaced");
+    const d = entry("it_0000000008", { status: "abandoned", outcome: "dropped" });
+    expect(cardName(d, NOW)).toMatch(/, Abandoned$/);
+    expect(card(d)).not.toContain("Replaced");
+  });
+
+  test("no seal icon on a finished card, which is flat and light", () => {
+    const h = card(entry("d", { status: "done", seal: "match" }));
+    expect(h).not.toContain("px-icon");
+    expect(h).toContain("px-card--readonly");
+    expect(h).toContain("px-card--ended");
   });
 
   test("the copy button is not inside the card link and is named Copy <id>", () => {
@@ -185,18 +242,6 @@ describe("Card", () => {
     expect(links).toHaveLength(1);
     expect(links[0]).not.toContain("<button");
     expect(h).toContain('aria-label="Copy it_0000000001"');
-  });
-
-  test("a replaced item reads Replaced on the card and in its name; a dropped one keeps Abandoned", () => {
-    const r = entry("it_0000000006", {
-      status: "abandoned",
-      outcome: { superseded: "it_0000000007" },
-    });
-    expect(card(r)).toContain(">Replaced<");
-    expect(cardName(r, NOW)).toBe("it_0000000006, Task, Title it_0000000006, Unassigned, Replaced");
-    const d = entry("it_0000000008", { status: "abandoned", outcome: "dropped" });
-    expect(cardName(d, NOW)).toMatch(/, Abandoned$/);
-    expect(card(d)).not.toContain("Replaced");
   });
 
   test("writable, non-terminal cards are movable and announce Press M to move", () => {
@@ -217,7 +262,7 @@ describe("Card", () => {
     expect(h).toContain("Can't read this item");
     expect(h).toContain(">bad frontmatter<");
     expect(h).toContain('draggable="false"');
-    expect(h).not.toContain("px-type");
+    expect(h).not.toContain("px-glyph");
   });
 
   test("memo: re-renders only on signature or minute change", () => {
@@ -355,7 +400,7 @@ describe("BoardPage", () => {
     const h = page(null);
     expect(h).toContain("Loading items");
     expect(h).toContain("px-skelcard");
-    expect(h).not.toContain("px-card ");
+    expect(h).not.toContain("data-id=");
   });
 
   test("Empty: New item to /items/new", () => {

@@ -127,6 +127,42 @@ export function effortLabel(e: Effort): string {
   return e;
 }
 
+export function agentLabel(agent: string): string {
+  switch (agent) {
+    case "claude":
+      return "Claude";
+    case "codex":
+      return "Codex";
+    case "opencode":
+      return "OpenCode";
+    case "agy":
+    case "antigravity":
+      return "Antigravity";
+    default:
+      return agent;
+  }
+}
+
+const CLAUDE_MODEL = /^(?:claude-)?([a-z]+)((?:[-.]\d{1,2})*)(?:-\d{8})?$/;
+const GPT_MODEL = /^gpt-(\d[\w.]*)((?:-[a-z]+)*)$/;
+const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+
+/** Short model name for a card (R3.10, R3.11): no model shows the agent's name. */
+export function modelLabel(agent: string, model: string | null | undefined): string {
+  if (!model || model === "default") return agentLabel(agent);
+  const m = model.slice(model.lastIndexOf("/") + 1);
+  if (m.startsWith("claude-") || agent === "claude") {
+    const hit = CLAUDE_MODEL.exec(m);
+    if (hit) {
+      const nums = hit[2].split(/[-.]/).filter(Boolean).join(".");
+      return nums ? `${cap(hit[1])} ${nums}` : cap(hit[1]);
+    }
+  }
+  const gpt = GPT_MODEL.exec(m);
+  if (gpt) return [`GPT-${gpt[1]}`, ...gpt[2].split("-").filter(Boolean).map(cap)].join(" ");
+  return m;
+}
+
 /** Shown for a missing value (priority, size, category, history `from`). */
 export const NOT_SET = "Not set";
 
