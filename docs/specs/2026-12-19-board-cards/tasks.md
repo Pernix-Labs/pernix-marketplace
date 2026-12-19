@@ -231,7 +231,7 @@ PR text carries:
   - Gate: Rust gates.
   - Acceptance: gates green, all old tests unchanged and green. `git diff` shows no change to stored files, `lines.rs` or fixtures. By hand on a scratch daemon, only as "Fake Orca for every run outside `cargo test`" says: `fm item list --json` shows `startAgent`, text output of `fm item list` is the same as before. Command and output in `worker_done`.
 
-- [ ] 3 Web: new card, icons, short model names, loading and offline look
+- [x] 3 Web: new card, icons, short model names, loading and offline look
   - Deps: 1
   - Files: web/src/board/glyphs.tsx, web/src/board/Card.tsx, web/src/board/board.css, web/src/board/BoardPage.tsx, web/src/board/board.test.tsx, web/src/text/labels.ts, web/src/text/labels.test.ts, web/src/ui/DocPips.tsx, web/src/ui/atoms.test.tsx, web/e2e/fake/fixtures.ts, web/e2e/fake.spec.ts, web/e2e/board.spec.ts, web/e2e/states.spec.ts, web/e2e/axe.spec.ts
   - Agent: claude:claude-haiku-5-5:high
