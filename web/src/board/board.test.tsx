@@ -231,7 +231,7 @@ describe("Card", () => {
 
   test("no seal icon on a finished card, which is flat and light", () => {
     const h = card(entry("d", { status: "done", seal: "match" }));
-    expect(h).not.toContain("px-icon");
+    expect(h).not.toContain('class="px-icon"');
     expect(h).toContain("px-card--readonly");
     expect(h).toContain("px-card--ended");
   });
@@ -255,6 +255,9 @@ describe("Card", () => {
     expect(movable({ status: "done" })).toBe(false);
     expect(movable({ status: "abandoned" })).toBe(false);
     expect(movable({ error: "bad" })).toBe(false);
+    expect(card(entry("m", { writable: false }))).toContain('aria-describedby="px-icons-hint"');
+    expect(card(entry("m", { status: "done" }))).toContain('aria-describedby="px-icons-hint"');
+    expect(card(entry("m", { error: "bad" }))).not.toContain("aria-describedby");
   });
 
   test("unreadable entry", () => {
@@ -392,7 +395,12 @@ describe("BoardPage", () => {
 
   test("Press M to move description and a polite live region", () => {
     const h = page([entry("it_0000000001")]);
-    expect(h).toContain('<span id="px-move-hint" hidden>Press M to move</span>');
+    expect(h).toContain(
+      '<span id="px-move-hint" hidden>Press M to move, Left or Right arrow for the icons</span>',
+    );
+    expect(h).toContain(
+      '<span id="px-icons-hint" hidden>Press Left or Right arrow for the icons</span>',
+    );
     expect(h).toContain('role="status" aria-live="polite"');
   });
 

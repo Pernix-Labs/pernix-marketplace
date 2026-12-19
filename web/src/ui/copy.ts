@@ -39,7 +39,7 @@ async function write(text: string): Promise<boolean> {
   }
 }
 
-function announce(msg: string) {
+export function announce(msg: string) {
   const { live } = nodes();
   // cleared, then set next tick, so a repeat of the same text is announced again
   live.textContent = "";

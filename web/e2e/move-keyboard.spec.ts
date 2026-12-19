@@ -59,7 +59,9 @@ test("Tab to a card, m opens Move to, arrows and Enter choose, locked rows skip"
   const e = setup(fake);
   await ready(page, fake);
   const card = page.locator(`.px-col .px-card[data-id="${e.id}"]`);
-  await expect(card.locator(".px-card__link")).toHaveAccessibleDescription("Press M to move");
+  await expect(card.locator(".px-card__link")).toHaveAccessibleDescription(
+    "Press M to move, Left or Right arrow for the icons",
+  );
   await tabToCard(page, e.id);
 
   const menu = await openMoveTo(page, e.id);

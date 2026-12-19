@@ -22,7 +22,7 @@ import { useNow } from "../time";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
-import { MOVE_HINT_ID } from "./Card";
+import { ICONS_HINT_ID, MOVE_HINT_ID } from "./Card";
 import { Column } from "./Column";
 import { attach, loadMoveUi, type MoveUi, moveRequest, prefetch } from "./drag";
 import { FilterBar } from "./FilterBar";
@@ -215,6 +215,26 @@ export function BoardPage() {
     return () => stop.abort();
   }, [mobile]);
   useEffect(() => () => menuRef.current?.g.close(), []);
+  const tips = useRef<{ refresh(): void; stop(): void } | null>(null);
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    let gone = false;
+    void import("./tips").then(
+      ({ attachTips }) => {
+        if (!gone) tips.current = attachTips(el);
+      },
+      () => {},
+    );
+    return () => {
+      gone = true;
+      tips.current?.stop();
+      tips.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    tips.current?.refresh();
+  }, [board]);
   useEffect(() => {
     if (writable) return;
     menuRef.current?.g.close();
@@ -230,7 +250,10 @@ export function BoardPage() {
         Board
       </h1>
       <span id={MOVE_HINT_ID} hidden>
-        Press M to move
+        Press M to move, Left or Right arrow for the icons
+      </span>
+      <span id={ICONS_HINT_ID} hidden>
+        Press Left or Right arrow for the icons
       </span>
       <div class="px-sr-only" role="status" aria-live="polite">
         {said}
