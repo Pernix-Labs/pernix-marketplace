@@ -66,6 +66,7 @@ import type {
   SectionAge,
   Stage,
   Staged,
+  StartAgent,
   Status,
   SystemStatus,
   TextField,
@@ -436,6 +437,23 @@ function rng(seed: number) {
   };
 }
 
+/** The card's agent: the next start's entry for open items without an agent, the started agent otherwise. */
+export const startAgentOf = (
+  e: Pick<BoardEntry, "status" | "assignee">,
+): StartAgent | undefined => {
+  if (e.status === "draft" || e.status === "planned" || (open(e.status) && e.assignee === "none"))
+    return { state: "planned", agent: "claude", model: "opus", effort: "medium" };
+  if (typeof e.assignee === "object")
+    return {
+      state: "started",
+      agent: e.assignee.agent.agent,
+      model: e.assignee.agent.model,
+      effort: "high",
+    };
+  return undefined;
+};
+const open = (s: Status) => s !== "done" && s !== "abandoned";
+
 /** Indexes cycle so every status, type, flag, assignee, project, repo appears once n >= 24. */
 export function boardOf(n: number, seed = 1): Board {
   const r = rng(seed);
@@ -449,11 +467,13 @@ export function boardOf(n: number, seed = 1): Board {
       i % 4 === 0
         ? [{ kind, reason: FLAGS[kind], raisedAt: T0 - Math.floor(r() * 72 * HOUR) }]
         : [];
+    const status = STATUSES[i % STATUSES.length];
+    const startAgent = startAgentOf({ status, assignee });
     return {
       id: idOf(i, seed),
       type,
       title: `Board item ${i + 1}`,
-      status: STATUSES[i % STATUSES.length],
+      status,
       statusSince: T0 - Math.floor(r() * 240 * HOUR),
       assignee,
       agent: agent?.agent ?? null,
@@ -466,6 +486,7 @@ export function boardOf(n: number, seed = 1): Board {
       flags,
       writable: true,
       error: n >= 50 && i === 49 ? "Couldn't read this item's files." : null,
+      ...(startAgent && { startAgent }),
     } satisfies BoardEntry;
   });
   return { entries, at: T0 } satisfies Board;

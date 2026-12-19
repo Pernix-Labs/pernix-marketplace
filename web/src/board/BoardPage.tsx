@@ -481,13 +481,13 @@ function Loaded({
 function Loading({ mobile }: { mobile: boolean }) {
   const skel = (n: number) =>
     Array.from({ length: n }, (_, i) => (
-      <div key={i} class="px-skelcard" aria-hidden="true">
-        <span class="px-skel" />
-        <span class="px-skel" />
-        <span class="px-skel" />
-        <span class="px-skelcard__row">
-          <span class="px-skel" />
-          <span class="px-skel" />
+      <div key={i} class="px-card px-skelcard" aria-hidden="true">
+        <span class="px-card__top">
+          <span class="px-skel px-skelcard__top" />
+        </span>
+        <span class="px-skel px-skelcard__title" />
+        <span class="px-card__foot">
+          <span class="px-skel px-skelcard__foot" />
         </span>
       </div>
     ));

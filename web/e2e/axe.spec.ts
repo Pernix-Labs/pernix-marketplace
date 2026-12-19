@@ -387,3 +387,26 @@ for (const scheme of ["light", "dark"] as const)
       await s.setup(page, fake, isMobile);
       await scan(page, s.name);
     });
+
+// IT5 (R8.2-R8.4): approved marks and the offline look keep 4.5:1 in both modes.
+for (const scheme of ["light", "dark"] as const) {
+  test(`axe: offline board ${scheme}`, async ({ fake, page, isMobile }) => {
+    fake.setBoard(boardOf(24));
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, "/board");
+    await expect(page.locator(".px-conn--connected")).toBeVisible();
+    if (isMobile) {
+      // The approved marks sit on Planned (entry 1 of boardOf(24)).
+      await page.locator(".px-switch__current").click();
+      await page
+        .getByRole("dialog", { name: "Status" })
+        .locator(".px-switch__row")
+        .filter({ has: page.locator(".px-switch__name", { hasText: /^Planned$/ }) })
+        .click();
+    }
+    await expect(page.locator(".px-card .px-pip--approved").first()).toBeVisible();
+    fake.down(true);
+    await expect(page.locator(".px-board--dim")).toBeVisible();
+    await scan(page, "/board offline");
+  });
+}

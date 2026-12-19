@@ -24,6 +24,7 @@ import {
   effortLabel,
   flagLabel,
   gateLabel,
+  modelLabel,
   priorityLabel,
   projectKey,
   projectLabel,
@@ -201,4 +202,21 @@ test("repoLabel uses the Orca name, else the id", () => {
   expect(repoLabel("r-1", s)).toBe("Org/one");
   expect(repoLabel("r-2", s)).toBe("r-2");
   expect(repoLabel("r-1", null)).toBe("r-1");
+});
+
+// UT3 (R3.10, R3.11): short model names by the report's five rules.
+test.each([
+  ["claude", "claude-opus-5-5", "Opus 5.5"],
+  ["claude", "claude-haiku-4-5-20251001", "Haiku 4.5"],
+  ["claude", "opus", "Opus"],
+  ["claude", "anthropic/claude-sonnet-5-5", "Sonnet 5.5"],
+  ["codex", "gpt-5.6-luna", "GPT-5.6 Luna"],
+  ["opencode", "openrouter/vendor/new-model-v4", "new-model-v4"],
+  ["codex", undefined, "Codex"],
+  ["claude", null, "Claude"],
+  ["claude", "default", "Claude"],
+  ["agy", "", "Antigravity"],
+  ["mystery", null, "mystery"],
+])("modelLabel(%s, %s) is %s", (agent, model, want) => {
+  expect(modelLabel(agent, model)).toBe(want);
 });
