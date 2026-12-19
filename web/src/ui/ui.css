@@ -599,26 +599,15 @@
   .px-toast {
     width: auto;
   }
-}
 
-/* A message never covers an open dialog: it moves to the top, into room the dialog leaves free. The dependency picker is a dialog without a scrim. */
-body:has(.px-toast) {
-  --toast-room: min(160px, 30vh);
-}
-body:has(.px-scrim, .px-deps-pick) .px-toasts {
-  top: calc(env(safe-area-inset-top) + var(--space-2));
-  bottom: auto;
-  max-height: calc(var(--toast-room) - 2 * var(--space-2));
-  overflow-y: auto;
-}
-body:has(.px-toast) .px-scrim {
-  padding-top: calc(env(safe-area-inset-top) + var(--toast-room));
-}
-/* The same room below, given up first: a dialog that fits stays where it was. */
-body:has(.px-toast) .px-scrim--center {
-  flex-direction: column;
-}
-body:has(.px-toast) .px-scrim--center::after {
-  flex: 0 999 calc(env(safe-area-inset-top) + var(--toast-room) - var(--space-4));
-  content: "";
+  /* A message never covers an open sheet: it moves to the top, into room the sheet leaves free. */
+  body:has(.px-scrim) .px-toasts {
+    top: calc(env(safe-area-inset-top) + var(--space-2));
+    bottom: auto;
+    max-height: calc(min(160px, 30vh) - 2 * var(--space-2));
+    overflow-y: auto;
+  }
+  body:has(.px-toast) .px-scrim {
+    padding-top: calc(env(safe-area-inset-top) + min(160px, 30vh));
+  }
 }
