@@ -233,9 +233,6 @@ export function BoardPage() {
     };
   }, []);
   useEffect(() => {
-    tips.current?.refresh();
-  }, [board]);
-  useEffect(() => {
     if (writable) return;
     menuRef.current?.g.close();
     menuRef.current = null;
@@ -299,6 +296,7 @@ export function BoardPage() {
         status={status}
         mobile={mobile}
         system={system}
+        tips={tips}
       />
     </div>
   );
@@ -311,6 +309,7 @@ function Loaded({
   status: picked,
   mobile,
   system,
+  tips,
 }: {
   board: Board | null;
   filters: Filters;
@@ -318,8 +317,13 @@ function Loaded({
   status: Status | null;
   mobile: boolean;
   system: ReturnType<typeof useLive>["system"];
+  tips: { readonly current: { refresh(): void } | null };
 }) {
   const now = useNow();
+  // Every render: cards also leave or appear without new board data (search hits, "more").
+  useEffect(() => {
+    tips.current?.refresh();
+  });
   const scroller = useRef<HTMLDivElement>(null);
   const entries = board?.entries ?? [];
   const total = entries.length;

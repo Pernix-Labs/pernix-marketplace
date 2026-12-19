@@ -14,8 +14,8 @@ async function box(l: Locator) {
   return b;
 }
 
-async function ready(page: Page, fake: Fake) {
-  fake.setBoard(boardOf(24));
+async function ready(page: Page, fake: Fake, board = boardOf(24)) {
+  fake.setBoard(board);
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/board");
   await expect(page.locator(".px-conn--connected")).toBeVisible();
@@ -122,4 +122,115 @@ test("drag from an icon moves the card and no tooltip is open", async ({ fake, p
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await expect(page.locator(".px-card--ghost")).toHaveCount(0);
+});
+
+async function stepY(page: Page, x: number, from: number, to: number) {
+  const dir = to >= from ? 1 : -1;
+  for (let y = from; dir > 0 ? y <= to : y >= to; y += dir) {
+    await page.mouse.move(x, y);
+    await expect(tip(page)).toBeVisible();
+  }
+}
+
+test("Escape closes a tooltip opened by the mouse while focus is on the page", async ({
+  fake,
+  page,
+}) => {
+  await ready(page, fake);
+  const icon = (await shownCards(page))[0].locator("[data-tip]").first();
+  const b = await box(icon);
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(tip(page)).toBeVisible();
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(tip(page)).toBeHidden();
+});
+
+test("the pointer crosses the gap to a tooltip above its icon, and sideways to the next icon switches at once", async ({
+  fake,
+  page,
+}) => {
+  const board = boardOf(24);
+  const entries = board.entries.map((e) => ({
+    ...e,
+    priority: "urgent" as const,
+    size: "large" as const,
+  }));
+  await ready(page, fake, { ...board, entries });
+  const icons = (await shownCards(page))[0].locator(".px-card__icons [data-tip]");
+  const a = await box(icons.nth(0));
+  const next = await box(icons.nth(1));
+  const x = a.x + a.width / 2;
+  const y = a.y + a.height / 2;
+  await page.mouse.move(x, y);
+  await expect(tip(page)).toBeVisible();
+  const t = await box(tip(page));
+  expect(t.y + t.height).toBeLessThan(a.y);
+  await stepY(page, x, Math.floor(a.y), Math.ceil(t.y));
+  await page.mouse.move(x, y);
+  await page.mouse.move(next.x + next.width / 2, y, { steps: 4 });
+  await expect(tip(page)).toHaveText((await icons.nth(1).getAttribute("data-tip")) ?? "");
+});
+
+test("the pointer crosses the gap to a tooltip below its icon in 1 px steps", async ({
+  fake,
+  page,
+}) => {
+  // Scrolled to the bottom, the icon sits near the window top: no room above it.
+  await page.setViewportSize({ width: 1440, height: 200 });
+  await ready(page, fake);
+  await page.evaluate(() => window.scrollTo(0, Number.MAX_SAFE_INTEGER));
+  const icon = (await shownCards(page))[0].locator("[data-tip]").first();
+  const b = await box(icon);
+  expect(b.y).toBeLessThan(30);
+  const x = b.x + b.width / 2;
+  await page.mouse.move(x, b.y + b.height / 2);
+  await expect(tip(page)).toBeVisible();
+  const t = await box(tip(page));
+  expect(t.y).toBeGreaterThan(b.y + b.height);
+  await stepY(page, x, Math.floor(b.y + b.height), Math.floor(t.y + t.height));
+});
+
+test("an icon clipped by its column scrolls into view before its tooltip opens", async ({
+  fake,
+  page,
+}) => {
+  const board = boardOf(24);
+  await ready(page, fake, {
+    ...board,
+    entries: board.entries.map((e) => ({
+      ...e,
+      status: "draft",
+      title: "A title long enough to wrap over several lines in a narrow card ".repeat(3),
+    })),
+  });
+  const col = page.locator(".px-col__cards").first();
+  // Scroll so the icons of card 2 are above the column top while its link stays visible.
+  await col.evaluate((c) => {
+    const card = c.querySelectorAll(".px-card")[1];
+    c.scrollTop += card.getBoundingClientRect().top - c.getBoundingClientRect().top + 30;
+  });
+  const card = col.locator(".px-card").nth(1);
+  await card.locator(".px-card__link").focus();
+  const icon = card.locator("[data-tip]").first();
+  const inColumn = () =>
+    icon.evaluate((el) => {
+      const cols = el.closest(".px-col__cards")?.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return !!cols && r.top >= cols.top && r.bottom <= cols.bottom;
+    });
+  expect(await inColumn()).toBe(false);
+  await page.keyboard.press("ArrowRight");
+  await expect(tip(page)).toHaveText((await icon.getAttribute("data-tip")) ?? "");
+  expect(await inColumn()).toBe(true);
+  const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+  const t = await box(tip(page));
+  expect(t.x).toBeGreaterThanOrEqual(0);
+  expect(t.y).toBeGreaterThanOrEqual(0);
+  expect(t.x + t.width).toBeLessThanOrEqual(width);
+  expect(t.y + t.height).toBeLessThanOrEqual(height);
+  const c = await box(page.locator(".px-col__cards").first());
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height - 4);
+  await page.mouse.wheel(0, -40);
+  await expect(tip(page)).toBeHidden();
 });
