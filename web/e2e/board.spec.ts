@@ -430,3 +430,58 @@ for (const scheme of ["light", "dark"] as const)
       expect(s.display).not.toBe("none");
     }
   });
+
+test("Planned card: id, type, NFR, Priority Medium, Size Medium and three flags fit the card", async ({
+  fake,
+  page,
+}) => {
+  const b = boardOf(1);
+  const [base] = b.entries;
+  const id = "it_0000000042";
+  const raisedAt = 1_795_000_000_000;
+  fake.setBoard({
+    ...b,
+    entries: [
+      {
+        ...base,
+        id,
+        type: "task",
+        status: "planned",
+        flags: [
+          { kind: "attention", reason: "dispatch-lost", raisedAt },
+          { kind: "waiting-human", reason: { "doc-approval": "design" }, raisedAt },
+          { kind: "paused", reason: "paused", raisedAt },
+        ],
+        category: "nfr",
+        priority: "medium",
+        size: "medium",
+      },
+    ],
+  });
+  await ready(page, fake);
+  if (isMobile(page)) await showStatus(page, "planned");
+  const card = page.locator(`.px-card[data-id="${id}"]`);
+  const parts = card.locator(
+    ".px-card__id, .px-card__top .px-type, .px-card__flags > .px-type, .px-flag",
+  );
+  await expect(card.locator(".px-card__flags > .px-type")).toHaveText([
+    "NFR",
+    "Priority Medium",
+    "Size Medium",
+  ]);
+  await expect(parts).toHaveCount(8); // id, type, three chips, three flags
+  for (let i = 0; i < 8; i++) await expect(parts.nth(i)).toBeVisible();
+  const fit = await card.evaluate((c) => {
+    const r = c.getBoundingClientRect();
+    const inside = [
+      ...c.querySelectorAll(
+        ".px-card__id, .px-card__top .px-type, .px-card__flags > .px-type, .px-flag",
+      ),
+    ].every((el) => {
+      const x = el.getBoundingClientRect();
+      return x.left >= r.left && x.right <= r.right && x.top >= r.top && x.bottom <= r.bottom;
+    });
+    return { inside, fits: c.scrollWidth <= c.clientWidth };
+  });
+  expect(fit).toEqual({ inside: true, fits: true });
+});

@@ -106,6 +106,9 @@ describe("Card", () => {
       flags: [flag("waiting-human", 40), flag("attention", 0)],
       assignee: { agent: { agent: "codex", model: "opus-5.5", handle: "h" } },
       liveness: "working",
+      category: "bug",
+      priority: "high",
+      size: "small",
     });
     const name = cardName(e, NOW);
     const h = card(e);
@@ -124,6 +127,9 @@ describe("Card", () => {
       "it_0000000004",
       "Spec",
       "Title it_0000000004",
+      "Bug",
+      "Priority High",
+      "Size Small",
       "Needs attention",
       "now",
       "Waiting on you",
