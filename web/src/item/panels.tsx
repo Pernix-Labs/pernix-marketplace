@@ -10,7 +10,7 @@ import { Skeleton } from "../ui/Skeleton";
 export type PartProps = {
   view: ItemView;
   set(v: ItemView, e?: EventView[]): void;
-  fresh(): Promise<ItemView | null>;
+  fresh(read?: boolean): Promise<ItemView | null>;
   /** Attachment id on `/items/:id/attachments/:at`. */
   at?: string;
 };
@@ -30,6 +30,7 @@ export const annotate = part("AnnotateView", () => import("../annotate/AnnotateV
 export const stages = part("Stages", () => import("./stages"));
 export const changes = part("Changes", () => import("./changes"));
 export const assign = part("AssignTab", () => import("../assign/AssignTab"));
+export const roleAgents = part("RoleAgents", () => import("./RoleAgents"));
 export const descriptionNotes = part(
   "DescriptionNotes",
   () => import("../annotate/DescriptionNotes"),

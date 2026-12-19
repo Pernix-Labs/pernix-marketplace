@@ -5,6 +5,7 @@ import { type AddressInfo, isIP } from "node:net";
 import { extname, join, normalize, sep } from "node:path";
 import type {
   AgentMatrixView,
+  AgentRole,
   Error as ApiError,
   AttachmentView,
   AuthReason,
@@ -33,8 +34,12 @@ import type {
   ProjectWriteResult,
   ReadMark,
   Rendered,
+  RoleAgentSet,
+  RoleAgents,
+  RoleAgentView,
   RuleError,
   SearchHits,
+  SetRoleAgent,
   Staged,
   Status,
   SystemStatus,
@@ -253,10 +258,32 @@ export async function startFake(opts: {
   );
   let amDefault: AutoMergeDefault = fx.autoMergeDefault;
   let aaDefault: AutoApproveDefault = fx.autoApproveDefault;
+  const roleSets: RoleAgentSet[] = [];
+  const lastSet = (r: AgentRole) => roleSets.filter((s) => s.role === r).at(-1);
+  const roleAgents = (): RoleAgents => ({
+    roleAgents: fx.ROLES.flatMap((r) => lastSet(r) ?? []),
+    history: roleSets,
+    builtIn: fx.ROLE_BUILT_IN,
+  });
+  const rolesOf = (v: ItemView): RoleAgentView[] =>
+    fx.ROLES.map((role): RoleAgentView => {
+      const item =
+        role === "coordinator"
+          ? v.agent && { agent: v.agent, model: v.model, effort: v.effort }
+          : v.roleAgents?.find((r) => r.role === role && r.level === "item")?.entry;
+      if (item) return { role, entry: item, level: "item" };
+      const p = projects.get(v.project)?.view.roleAgents?.find((r) => r.role === role)?.entry;
+      if (p) return { role, entry: p, level: "project" };
+      const g = lastSet(role)?.entry;
+      return g
+        ? { role, entry: g, level: "global" }
+        : { role, entry: fx.ROLE_BUILT_IN, level: "built-in" };
+    });
   const resolved = (v: ItemView): ItemView => {
     const own = v.autoMergeSetting ? v.autoMergeSetting.own : v.autoMerge;
     const merge = {
       ...v,
+      roleAgents: rolesOf(v),
       autoMerge: own ?? amDefault.on,
       autoMergeSetting: { own, default: amDefault.on },
     };
@@ -622,6 +649,18 @@ export async function startFake(opts: {
         return (
           inMatrix(v, b.agent, b.model, v.effort) ?? save({ ...v, agent: b.agent, model: b.model })
         );
+      case "set-role-agent": {
+        if (b.entry && check(matrix(), b.entry.agent, null, null, false))
+          return inMatrix(v, b.entry.agent, null, null) as CommandReply;
+        if (b.role === "coordinator")
+          return save({ ...v, ...(b.entry ?? { agent: null, model: null, effort: null }) });
+        const rest = (v.roleAgents ?? []).filter((r) => r.role !== b.role && r.level === "item");
+        const { role, entry } = b;
+        return save({
+          ...v,
+          roleAgents: entry ? [...rest, { role, entry, level: "item" }] : rest,
+        });
+      }
       case "edit-effort":
         return inMatrix(v, v.agent, v.model, b.effort) ?? save({ ...v, effort: b.effort });
       default:
@@ -736,8 +775,10 @@ export async function startFake(opts: {
         break;
       }
       case "set-role-agent": {
-        next = v;
-        ev = { id, kind: "role-agent-set", by, at };
+        const roleAgent = { role: b.role, entry: b.entry, by, at, quote: null };
+        const rest = (v.roleAgents ?? []).filter((r) => r.role !== b.role);
+        next = { ...v, roleAgents: [...rest, roleAgent] };
+        ev = { id, kind: "role-agent-set", by, at, roleAgent };
         break;
       }
     }
@@ -1136,6 +1177,15 @@ export async function startFake(opts: {
       return reply(onAutoMergeDefault(method, parsed));
     if (r === "GET /api/settings/auto-approve" || r === "PUT /api/settings/auto-approve")
       return reply(onAutoApproveDefault(method, parsed));
+    if (r === "GET /api/settings/role-agents") return send(res, 200, roleAgents());
+    if (r === "PUT /api/settings/role-agents") {
+      const { role, entry } = parsed as SetRoleAgent;
+      if (entry && check(matrix(), entry.agent, null, null, false))
+        return reply(badRequest("agent"));
+      roleSets.push({ role, entry, at: Date.now(), by: "human", quote: null });
+      for (const res of open) res.write("event: resync\ndata: {}\n\n");
+      return send(res, 200, roleAgents());
+    }
     if (r === "PUT /api/settings/cards-per-column") return reply(setCards(parsed));
     if (
       /^(GET|POST|DELETE) \/api\/settings\/listen$|^POST \/api\/settings\/listen\/pair$/.test(r)

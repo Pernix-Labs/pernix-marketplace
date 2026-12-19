@@ -45,6 +45,9 @@
   border: 1px solid var(--border);
   border-radius: var(--r-md);
 }
+.px-sys__card--wide {
+  grid-column: 1 / -1;
+}
 .px-sys__ctitle {
   margin: 0;
   font: var(--type-heading-14);

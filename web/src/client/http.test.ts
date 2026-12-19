@@ -190,6 +190,24 @@ const PINS: Record<string, Pin> = {
     "/api/settings/auto-approve",
     k,
   ],
+  "settings.roleAgents": [() => settings.roleAgents(), "GET", "/api/settings/role-agents"],
+  "settings.setRoleAgent": [
+    () => settings.setRoleAgent({ role: "qa", entry: null }, k),
+    "PUT",
+    "/api/settings/role-agents",
+    k,
+  ],
+  "settings.projectRoleAgents": [
+    () => settings.projectRoleAgents("a b"),
+    "GET",
+    "/api/project?project=a+b",
+  ],
+  "settings.setProjectRoleAgent": [
+    () => settings.setProjectRoleAgent("p", { role: "qa", entry: null }, k),
+    "POST",
+    "/api/project/commands?project=p",
+    k,
+  ],
   "settings.setCardsPerColumn": [
     () => settings.setCardsPerColumn(9, k),
     "PUT",

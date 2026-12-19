@@ -6,9 +6,11 @@ import type {
   CommandKind,
   EventView,
   ItemView,
+  RoleAgentLevel,
   SystemStatus,
 } from "../api";
-import { Keys } from "../client/assign";
+import type { Fail } from "../client/http";
+import { newKey } from "../client/key";
 import { command } from "../client/routes";
 import { onResync, subscribe } from "../live";
 import { assertNever } from "../text/never";
@@ -75,42 +77,73 @@ export const isGone = (v: ItemView) =>
 export const offReason = (v: ItemView, writable: boolean, system: SystemStatus | null) =>
   readOnlyText(v, system) ?? (writable ? undefined : RECONNECT);
 
+export function agentLine(agent: string | null, model: string | null, effort: string | null) {
+  const own = [model, effort && `effort ${effort}`].filter(Boolean);
+  return [agent || (own.length ? "No agent" : ""), ...own].filter(Boolean).join(" · ");
+}
+
+export const LEVEL: Record<RoleAgentLevel, string> = {
+  start: "this start",
+  item: "item",
+  project: "project default",
+  global: "default for all of Pernix",
+  "built-in": "built-in default",
+};
+
 export type Sent = { ok: true; applied: Applied } | { ok: false; error: string };
 
 // The daemon replays a key from any point in the item's history, so a key lives only while the item is unchanged (review 2 F2).
 // An event a key of ours produced is not a change by someone else, so it keeps the keys (fix r2).
-const held = new Map<string, Keys>();
+// One key per setting: a later command for the same setting replaces it, also when its own reply is lost (review 4 F9).
+type Held = Map<string, { cmd: string; key: string }>;
+const held = new Map<string, Held>();
 // shortcut: `mine` keeps every key this tab sent (one UUID per new command), clear it if a tab ever sends thousands.
 const mine = new Set<string>();
 subscribe((e) => mine.has(e.id.key) || held.delete(e.id.item));
 onResync(() => held.clear());
 
-/** DS14: one key per item and body until a 200, so the next press after a failure replays it; a network loss retries once. */
+/** A command and the one that undoes it share a setting. */
+const settingOf = (c: CommandKind): string => {
+  switch (c.kind) {
+    case "set-role-agent":
+      return `${c.kind} ${c.role}`;
+    case "cancel-start-request":
+      return "request-start";
+    case "revoke-merge":
+      return "grant-merge";
+    default:
+      return c.kind;
+  }
+};
+
+/** DS14: one key per item and body until a 200 or another command for the same setting, so the next press after a failure replays it; a network loss retries once. */
 export async function sendCommand(
   id: string,
   body: CommandKind,
   failed: string,
   ctx: RuleCtx = {},
 ): Promise<Sent> {
-  const keys = held.get(id) ?? new Keys();
+  const keys: Held = held.get(id) ?? new Map();
   held.set(id, keys);
-  const key = keys.for(body);
+  const setting = settingOf(body);
+  const cmd = JSON.stringify(body);
+  const old = keys.get(setting);
+  const key = old?.cmd === cmd ? old.key : newKey();
+  keys.set(setting, { cmd, key });
   mine.add(key);
   let r = await command(id, body, key);
   if (!r.ok && r.fail.type === "network") r = await command(id, body, key);
   if (r.ok) {
-    keys.done(body);
+    if (keys.get(setting)?.key === key) keys.delete(setting);
     return { ok: true, applied: r.value };
   }
-  const f = r.fail;
-  if (f.type === "api" && f.status < 500 && f.status !== 401) {
-    const d = f.error.detail;
-    return {
-      ok: false,
-      error: "rule" in d ? ruleText(d.rule, ctx, f.error.message) : f.error.message,
-    };
-  }
-  return { ok: false, error: failed };
+  return { ok: false, error: refusalText(r.fail, failed, ctx) };
+}
+
+export function refusalText(f: Fail, failed: string, ctx: RuleCtx = {}): string {
+  if (f.type !== "api" || f.status >= 500 || f.status === 401) return failed;
+  const d = f.error.detail;
+  return "rule" in d ? ruleText(d.rule, ctx, f.error.message) : f.error.message;
 }
 
 export type Apply = {

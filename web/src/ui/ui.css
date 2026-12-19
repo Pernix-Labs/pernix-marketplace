@@ -599,4 +599,15 @@
   .px-toast {
     width: auto;
   }
+
+  /* A message never covers an open sheet: it moves to the top, into room the sheet leaves free. */
+  body:has(.px-scrim) .px-toasts {
+    top: calc(env(safe-area-inset-top) + var(--space-2));
+    bottom: auto;
+    max-height: calc(min(160px, 30vh) - 2 * var(--space-2));
+    overflow-y: auto;
+  }
+  body:has(.px-toast) .px-scrim {
+    padding-top: calc(env(safe-area-inset-top) + min(160px, 30vh));
+  }
 }

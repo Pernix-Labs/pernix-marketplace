@@ -216,3 +216,45 @@ describe("modelSends (F1: the daemon checks every edit against the stored values
     expect(modelSends(was, was, m)).toEqual([]);
   });
 });
+
+test("a role entry keeps an alias Orca does not list as a plain choice, with the agent's efforts", () => {
+  const was = { agent: "claude", model: "alias", effort: "medium" };
+  const l = lists(m, "claude", "alias", was, true);
+  expect(l.models.slice(0, 2)).toEqual([
+    { value: "", label: "Agent's own default" },
+    { value: "alias", label: "alias", helper: "" },
+  ]);
+  expect(JSON.stringify(l)).not.toContain(UNLISTED);
+  expect(values(l.efforts)).toEqual(expect.arrayContaining(["", "medium", "low", "max"]));
+  expect(values(lists(m, "claude", "opus", was, true).models)).toContain("alias");
+  expect(values(lists(m, "codex", "", was, true).models)).not.toContain("alias");
+});
+
+test("a role entry keeps its effort on a model Orca does not list and on the agent's own default", () => {
+  const was = { agent: "claude", model: "alias", effort: "medium" };
+  const to = (model: string, effort = "medium") =>
+    modelChange(m, "claude", model, effort, was).effort;
+  expect(to("sonnet")).toBe("medium");
+  expect(to("alias")).toBe("medium");
+  expect(to("")).toBe("medium");
+  expect(to("opus")).toBe("");
+  expect(modelChange(m, "claude", "alias", "medium").effort).toBe("");
+});
+
+test("a role entry shows what is set while Orca lists no agents or no models", () => {
+  const unavailable = { ...m, source: "unavailable" as const, agents: [] };
+  const ownDefault = { value: "", label: "Agent's own default" };
+  const bare = { agent: "codex", model: "", effort: "" };
+  expect(lists(unavailable, "codex", "", bare, true).models).toEqual([ownDefault]);
+  expect(JSON.stringify(lists(unavailable, "codex", "", bare, true))).not.toContain(UNLISTED);
+  expect(lists(unavailable, "", "", none, true).models).toEqual([]);
+  expect(lists(unavailable, "codex", "", bare).models).toEqual([]);
+
+  const was = { agent: "claude", model: "opus", effort: "medium" };
+  expect(modelChange(unavailable, "claude", "", "medium", was).effort).toBe("medium");
+  const agy = { agent: "agy", model: "", effort: "high" };
+  expect(lists(m, "agy", "", agy, true)).toMatchObject({ agentOnly: false, models: [ownDefault] });
+  expect(values(lists(m, "agy", "", agy, true).efforts)).toEqual(["high", ""]);
+  expect(lists(m, "agy", "", agy).agentOnly).toBe(true);
+  expect(lists(m, "agy", "", was, true).agentOnly).toBe(true);
+});

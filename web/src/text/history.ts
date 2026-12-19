@@ -23,6 +23,7 @@ import {
   typeLabel,
 } from "./labels";
 import { assertNever } from "./never";
+import { roleAgentText } from "./roles";
 
 export function actorText(a: ActorView): string {
   if (typeof a === "object") {
@@ -256,9 +257,8 @@ export function opText(op: Op, item: ItemView): string {
   }
   if ("role-agent" in op) {
     const { role, to, quote, once } = op["role-agent"];
-    const who = to ? [to.agent, to.model, to.effort].filter(Boolean).join(" · ") : "unset";
     const q = quote ? `: “${quote}”` : "";
-    return `${once ? "This start's" : "Item"} ${role} agent: ${who}${q}`;
+    return `${once ? "This start's" : "Item"} ${roleAgentText(role, to)}${q}`;
   }
   return assertNever(op, "Changed");
 }
