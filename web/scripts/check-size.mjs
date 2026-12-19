@@ -12,7 +12,11 @@ import * as LIMITS from "./size-limits.mjs";
  */
 export const ROUTES = {
   "/board": ["src/board/search.ts"],
-  "/items/:id": ["src/item/ItemPage.tsx", "src/attach/AttachmentsCard.tsx"],
+  "/items/:id": [
+    "src/item/ItemPage.tsx",
+    "src/attach/AttachmentsCard.tsx",
+    "src/item/RoleAgents.tsx",
+  ],
   "/items/:id/threads": ["src/item/ItemPage.tsx", "src/threads/ThreadsTab.tsx"],
   "/items/:id/threads+compose": [
     "src/item/ItemPage.tsx",
@@ -44,7 +48,7 @@ export const ROUTES = {
   "/projects": ["src/project/ProjectPage.tsx"],
   "/projects/:key": ["src/project/ProjectPage.tsx"],
   "/system": ["src/system/SystemPage.tsx"],
-  "/settings": ["src/system/SystemPage.tsx"],
+  "/settings": ["src/system/SystemPage.tsx", "src/system/RoleDefaults.tsx"],
   "/items/:id/assignments": ["src/item/ItemPage.tsx", "src/assign/AssignTab.tsx"],
 };
 

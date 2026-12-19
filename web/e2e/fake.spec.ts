@@ -209,6 +209,7 @@ test("setItem is served by GET /api/items/:id; other ids stay the default", asyn
     v.type === "spec"
       ? {
           ...v,
+          roleAgents: expect.any(Array),
           autoMergeSetting: { own: v.autoMerge, default: false },
           autoApproveSetting: { own: v.autoApprove, default: true },
         }
@@ -979,6 +980,7 @@ test("mark-read route: 200, never back, 400 upTo, 404", async ({ fake }) => {
   ];
   const resolved = {
     ...fx.unread,
+    roleAgents: expect.any(Array),
     autoMergeSetting: { own: false, default: false },
     autoApprove: ["test-cases"],
     autoApproveSetting: { own: null, default: true },

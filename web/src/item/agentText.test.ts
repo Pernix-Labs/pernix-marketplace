@@ -17,4 +17,5 @@ test("own agent first, else the Coordinator's chosen agent and its level", () =>
   ];
   expect(agentText(v({ roleAgents }))).toBe("claude · opus · effort medium (built-in default)");
   expect(agentText(v({}))).toBe("None");
+  expect(agentText(v({ effort: "high", roleAgents }))).toBe("No agent · effort high");
 });

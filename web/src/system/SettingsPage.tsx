@@ -1,8 +1,8 @@
 import "./system.css";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { InProgressView } from "../api";
 import { useLive } from "../live";
-import { takeSkeletonFocus } from "../pages/lazy";
+import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { RECONNECT } from "../threads/title";
 import { useNow } from "../time";
 import { Banner } from "../ui/Banner";
@@ -15,6 +15,32 @@ import { Limit } from "./Limit";
 import { ago } from "./model";
 import { Network } from "./Network";
 import { type Got, usePoll } from "./poll";
+
+const defaults = loader(() => import("./RoleDefaults"));
+
+function Roles({ mobile }: { mobile: boolean }) {
+  const [m, setM] = useState<typeof import("./RoleDefaults") | "failed" | null>(null);
+  const load = () => {
+    setM(null);
+    defaults.load().then(setM, () => setM("failed"));
+  };
+  useEffect(load, []);
+  if (m && m !== "failed") return <m.RoleDefaults mobile={mobile} />;
+  return (
+    <div class="px-sys__card px-sys__card--wide">
+      {m ? (
+        <div role="alert" class="px-sys__limitact">
+          <p class="px-sys__hint">Can't load the default agents</p>
+          <Button size={mobile ? "touch" : "sm"} onClick={load}>
+            Retry
+          </Button>
+        </div>
+      ) : (
+        <Skeleton />
+      )}
+    </div>
+  );
+}
 
 export function SettingsPage() {
   const { writable } = useLive();
@@ -73,6 +99,7 @@ export function SettingsPage() {
         <CardsPerColumn mobile={mobile} />
         <AutoMergeDefault now={now} />
         <AutoApproveDefault now={now} />
+        <Roles mobile={mobile} />
         <Network mobile={mobile} tick={got} />
       </div>
     </div>
