@@ -13,8 +13,8 @@ use pernix_model::wire::{
     ProjectMigrateResult, ProjectView, ProjectWriteResult, RulingView,
 };
 use pernix_model::{
-    Actor, Channel, ContextTarget, IdemKey, ItemId, ProjectEvent, ProjectEventId, ProjectKey,
-    ProjectOp, RuleError, RulingSource,
+    Actor, Channel, ContextTarget, IdemKey, ItemId, Millis, ProjectEvent, ProjectEventId,
+    ProjectKey, ProjectOp, RuleError, RulingSource,
 };
 use pernix_orca::Snapshot;
 use pernix_rules::Fnv;
@@ -303,15 +303,17 @@ fn role_agent_set(e: &ProjectEvent) -> Option<pernix_model::RoleAgentSet> {
     }
 }
 
-/// The project's entry of `role` (it_59e90fcbf6).
+/// The project's entry of `role` as set at or before `until` (it_59e90fcbf6).
 pub(crate) fn role_agent(
     projects: &[SlotProject],
     key: &ProjectKey,
     role: pernix_model::AgentRole,
+    until: Millis,
 ) -> Option<pernix_model::RoleAgent> {
     // The last event of `role` by `(at, id)`, as the fold orders them, without its allocations.
+    // shortcut: linear scan, memo per project if boards get slow
     all(projects)
-        .filter(|e| &e.project == key)
+        .filter(|e| &e.project == key && e.at <= until)
         .filter_map(|e| match &e.op {
             ProjectOp::RoleAgent { role: r, entry, .. } if *r == role => Some((e.at, e.id, *entry)),
             _ => None,

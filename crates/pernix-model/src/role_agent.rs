@@ -166,6 +166,28 @@ fn last_change(item: &Item, role: AgentRole) -> Option<(Option<RoleAgent>, Actor
         })
 }
 
+/// The item's Coordinator entry as it stood just after history event `position`: today's fields,
+/// undone backwards over every later change. `None` when no agent was set then.
+pub fn own_at(item: &Item, position: usize) -> Option<RoleAgent> {
+    let (mut agent, mut model, mut effort) = (item.agent, item.model, item.effort);
+    for ev in item.history.as_slice().iter().skip(position + 1).rev() {
+        match &ev.op {
+            Op::AgentModel(c) => (agent, model) = c.from,
+            Op::Effort { from, .. } => effort = *from,
+            Op::RoleAgent(c) if c.role == AgentRole::Coordinator && !c.once => match c.from {
+                Some(f) => (agent, model, effort) = (Some(f.agent), f.model, f.effort),
+                None => (agent, model, effort) = (None, None, None),
+            },
+            _ => {}
+        }
+    }
+    agent.map(|agent| RoleAgent {
+        agent,
+        model,
+        effort,
+    })
+}
+
 /// The human set the item's own entry for `role`: an agent other than the human changes it,
 /// or replaces it for one start, only with the human's quote.
 pub fn human_set(item: &Item, role: AgentRole) -> bool {

@@ -5,7 +5,7 @@ mod support;
 
 use pernix_model::role_agent::ROLE_AGENT_WRITES;
 use pernix_model::*;
-use pernix_rules::role_agent::{check_role_start, chosen};
+use pernix_rules::role_agent::{check_role_start, chosen, next_coordinator};
 use pernix_rules::{Board as _, apply, create};
 use support::*;
 
@@ -509,4 +509,60 @@ fn create_as_planned_refuses_model_or_effort_without_agent() {
         };
         assert_eq!(r.primary, PreFailure::AgentMissing);
     }
+}
+
+/// R5.2, R3.8, R3.9: the planned entry is the one the request names, at every level. An own
+/// model without an own agent, or an agent Orca does not list, is not usable. A model the start
+/// refuses leaves the agent usable.
+#[test]
+fn next_coordinator_is_the_entry_the_request_names() {
+    type Defaults = [Option<RoleAgent>; 2];
+    let levels: [(Option<&str>, Option<&str>, Defaults); 4] = [
+        (Some("claude"), Some("sonnet-5.5"), [None, None]),
+        (None, None, [Some(entry("opencode", None)), None]),
+        (None, None, [None, Some(entry("claude", Some("opus-5.5")))]),
+        (None, None, [None, None]),
+    ];
+    for (agent, model, defaults) in levels {
+        let b = VecBoard {
+            role_defaults: defaults,
+            ..VecBoard::default()
+        };
+        let mut i = fixture(ItemType::Task, Status::Planned);
+        (i.agent, i.model, i.effort) = (
+            agent.and_then(AgentName::new),
+            model.and_then(ModelName::new),
+            None,
+        );
+        let (e, usable) = next_coordinator(&i.project, i.agent, i.model, i.effort, &b);
+        assert_eq!(e, chosen(&i, AgentRole::Coordinator, &b, None).entry);
+        assert!(usable, "{agent:?} {model:?}");
+        let mut req = i;
+        run(&mut req, CommandKind::RequestStart, &fm(), &b).unwrap();
+        let Op::StartRequested { agent, model, .. } = &req.history.as_slice().last().unwrap().op
+        else {
+            panic!()
+        };
+        let want = e.model.or_else(|| ModelName::new("default")).unwrap();
+        assert_eq!(
+            (agent.as_str(), model.as_str()),
+            (e.agent.as_str(), want.as_str())
+        );
+    }
+    let b = VecBoard::default();
+    let mut i = fixture(ItemType::Task, Status::Planned);
+    (i.agent, i.model, i.effort) = (None, ModelName::new("sonnet-5.5"), None);
+    assert!(!next_coordinator(&i.project, i.agent, i.model, i.effort, &b).1);
+    i.agent = AgentName::new("nope");
+    i.model = None;
+    assert!(!next_coordinator(&i.project, i.agent, i.model, i.effort, &b).1);
+    i.agent = AgentName::new("claude");
+    i.model = ModelName::new("nope-model");
+    let (e, usable) = next_coordinator(&i.project, i.agent, i.model, i.effort, &b);
+    assert!(usable);
+    assert_eq!(
+        e.model.map(|m| m.as_str().to_owned()).as_deref(),
+        Some("nope-model")
+    );
+    assert!(run(&mut i, CommandKind::RequestStart, &fm(), &b).is_err());
 }
