@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-12-19T17:53:50Z
-updatedAt: 2026-12-19T17:55:01Z
-approvedAt: null
+updatedAt: 2026-12-19T17:55:49Z
+approvedAt: 2026-12-19T17:55:49Z
 ---
 
 # Design: New board cards (direction A, icon row)
