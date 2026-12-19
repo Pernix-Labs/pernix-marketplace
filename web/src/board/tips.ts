@@ -132,7 +132,8 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
           : right
             ? Math.min(at + 1, icons.length - 1)
             : Math.max(at - 1, 0);
-      icons[next].scrollIntoView({ block: "nearest", inline: "nearest" });
+      // Instant: the board scrolls smoothly by CSS, and a scroll after the tooltip opened closes it.
+      icons[next].scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
       show(icons[next]);
       announce(icons[next].dataset.tip ?? "");
     },

@@ -330,6 +330,8 @@
 .px-cardtip {
   position: fixed;
   z-index: 60;
+  /* Not auto: near the right window edge the old `left` would wrap the next text while it is measured. */
+  width: max-content;
   max-width: min(280px, 100vw - 16px);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--r-sm);
