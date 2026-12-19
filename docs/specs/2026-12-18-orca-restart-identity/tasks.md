@@ -221,7 +221,7 @@ Every command as `caffeinate -i -s timeout 1800 <command>`, long ones in backgro
   - Gate: Rust gates 1-3, then `cargo test --workspace --all-features --no-fail-fast`.
   - Acceptance: test of task 1 green without `#[ignore]`. A test outside Files that breaks because two of its handles share one `incarnationId` -> ask.
 
-- [ ] 6 CLI: item start and role start from the current terminal, own-terminal guard, hint line
+- [x] 6 CLI: item start and role start from the current terminal, own-terminal guard, hint line
   - Deps: 5
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-api/src/start.rs, crates/pernix-cli/src/start.rs, crates/pernix-cli/src/worker.rs, crates/pernix-cli/src/orca_worker.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/tests/common/mod.rs, crates/pernix-cli/tests/item_start.rs, crates/pernix-cli/tests/role_start.rs, crates/pernix-cli/tests/worker_dispose.rs
   - Agent: claude:claude-haiku-5-5:high
