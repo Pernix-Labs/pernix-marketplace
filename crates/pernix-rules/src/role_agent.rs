@@ -67,6 +67,22 @@ pub fn check_agent(item: &Item, entry: Option<&RoleAgent>, m: &Matrix) -> Result
         .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
 }
 
+/// An item-level entry when it is set. The Coordinator's is the item's own fields, so a value its
+/// start would refuse is refused here (assignee-start R12.8, R12.12); other roles: [`check_agent`].
+pub(crate) fn check_item_entry(
+    item: &Item,
+    role: AgentRole,
+    entry: Option<&RoleAgent>,
+    m: &Matrix,
+) -> Result<(), RuleError> {
+    match entry {
+        Some(e) if role == AgentRole::Coordinator => {
+            own_pre(e, m, false).map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
+        }
+        _ => check_agent(item, entry, m),
+    }
+}
+
 /// Only the item's Coordinator starts a role, and only one of the four below it. A Spike's
 /// assignee is no Coordinator.
 pub(crate) fn check_starter(item: &Item, role: AgentRole, by: &By<'_>) -> Result<(), RuleError> {
@@ -171,16 +187,19 @@ pub(crate) fn default_pre<B: Board>(
 /// AgentSet and ModelSet of the start and Planned rows, on the Coordinator's chosen entry. The
 /// item's own entry keeps the full matrix check; a default goes through [`default_pre`].
 pub(crate) fn coordinator_pre<B: Board>(item: &Item, board: &B) -> Result<(), PreFailure> {
-    let Some(agent) = &item.agent else {
-        return default_pre(&item.project, item.model, item.effort, board);
-    };
-    let m = board.matrix();
-    let agent = agent.as_str();
-    m.check(Some(agent), None, None, true)?;
+    match item_entry(item, AgentRole::Coordinator) {
+        Some(e) => own_pre(&e, board.matrix(), true),
+        None => default_pre(&item.project, item.model, item.effort, board),
+    }
+}
+
+/// Full matrix check of the Coordinator's item-level entry: the item's own agent, model and effort.
+fn own_pre(e: &RoleAgent, m: &Matrix, at_start: bool) -> Result<(), PreFailure> {
+    let agent = e.agent.as_str();
     // No model needed when the agent offers no model choice (R12.7).
-    if item.model.is_none() && m.model_required(agent) {
+    if e.model.is_none() && m.model_required(agent) {
         return Err(PreFailure::ModelMissing);
     }
-    let model = item.model.as_ref().map(|x| x.as_str());
-    m.check(Some(agent), model, item.effort, true)
+    let model = e.model.as_ref().map(|x| x.as_str());
+    m.check(Some(agent), model, e.effort, at_start)
 }
