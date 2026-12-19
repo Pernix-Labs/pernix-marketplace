@@ -272,7 +272,7 @@ Every command as `caffeinate -i -s timeout 1800 <command>`, long ones in backgro
   - Gate: Node gates only.
   - Acceptance: `build.mjs --check` clean, every emitted foreman file <= 29200 B (estimate for agy: about 29190 B, so add no word beyond the design texts), `resume.md` <= 24000 B. Over a cap -> ask with numbers, never trim. `src/pernix/VERSION` unchanged.
 
-- [ ] 8 Full gates and PR facts
+- [x] 8 Full gates and PR facts
   - Deps: 6, 7
   - Files: docs/specs/2026-12-18-orca-restart-identity/pr-facts.md
   - Agent: claude:claude-haiku-5-5:high
