@@ -222,7 +222,7 @@ PR text carries:
   - Gate: Rust gates, web gates, node gates.
   - Acceptance: all gates green. Each row of design "Error handling" is shown by a test or by hand on a scratch daemon with fakes, commands and output in `worker_done`. No refusal changes the item.
 
-- [ ] 3 Web: board order and card
+- [x] 3 Web: board order and card
   - Deps: 1
   - Files: web/src/board/order.ts, web/src/board/order.test.ts, web/src/board/BoardPage.tsx, web/src/board/Card.tsx, web/src/board/board.test.tsx, web/e2e/board.spec.ts
   - Agent: claude:claude-haiku-5-5:high
