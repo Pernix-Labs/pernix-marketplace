@@ -15,6 +15,7 @@ use pernix_engine::orca::Published;
 use pernix_engine::prompt::start_prompt;
 use pernix_engine::rules::matrix::Matrix;
 use pernix_engine::verify::NotVerified;
+use pernix_model::text::{Handle, parse_handle};
 use pernix_model::wire::{
     Placement, RoleStartPlan, RoleStartRequest, StartFlowRequest, StartPhase, StartPlan,
     StartReceipt, VerifyReason,
@@ -70,6 +71,7 @@ pub async fn start(
                     once.as_ref(),
                 )?;
                 let (placement, base_branch) = placement(&p, caller.handle.as_str(), &r.repo);
+                let from = current(&p, caller.handle.as_str());
                 let standards = core.standards(id);
                 Ok(to_json(&plan(
                     core.matrix(),
@@ -80,6 +82,7 @@ pub async fn start(
                     r.path.to_string_lossy().into(),
                     placement,
                     base_branch,
+                    from,
                 )))
             })
             .await
@@ -154,23 +157,28 @@ pub async fn role_start(
         Actor::Agent(a) => own_worktree(&c.app.published(), a.handle.as_str()),
         Actor::Human | Actor::System => None,
     };
-    let (worktree, worktree_path) = own.ok_or(ApiError::Unavailable("worktree"))?;
+    let (handle, worktree, worktree_path) = own.ok_or(ApiError::Unavailable("worktree"))?;
     Ok(to_json(&RoleStartPlan {
         entry,
         worktree,
         worktree_path,
+        from: parse_handle(&handle).ok(),
     }))
 }
 
-/// Orca id and path of the worktree terminal `handle` runs in.
-fn own_worktree(p: &Published, handle: &str) -> Option<(Box<str>, Box<str>)> {
-    let t = p
-        .snap
-        .terminals
-        .rows
-        .iter()
-        .find(|t| *t.handle == *handle)?;
-    Some((t.worktree_id.clone(), worktree_path(p, &t.worktree_id)?))
+/// Current handle, Orca id and path of the worktree the terminal of `handle` runs in.
+fn own_worktree(p: &Published, handle: &str) -> Option<(Box<str>, Box<str>, Box<str>)> {
+    let t = p.terms.at(handle)?;
+    Some((
+        t.handle.clone(),
+        t.worktree_id.clone(),
+        worktree_path(p, &t.worktree_id)?,
+    ))
+}
+
+/// The caller's current handle: the row of `handle`, else its agent's (C5).
+fn current(p: &Published, handle: &str) -> Option<Handle> {
+    parse_handle(&p.terms.at(handle)?.handle).ok()
 }
 
 /// D2 inputs from the item, its Coordinator entry and the matrix (C14, D21, R12.8, R12.13).
@@ -184,6 +192,7 @@ fn plan(
     repo_path: Box<str>,
     placement: Placement,
     base_branch: Option<Box<str>>,
+    from: Option<Handle>,
 ) -> StartPlan {
     let entry = chosen.entry;
     let agent = entry.agent.as_str();
@@ -209,6 +218,7 @@ fn plan(
         repo_path,
         placement,
         base_branch,
+        from,
         name: format!("{}-{}", item.id, item.assignments.len() + 1).into(),
         task_title: format!("{} {}", item.id, item.title).into(),
         prompt: start_prompt(item, standards).into(),
@@ -240,11 +250,9 @@ fn worker_args(matrix: &Matrix, chosen: &RoleAgentView) -> (Option<Box<str>>, bo
 fn placement(p: &Published, caller: &str, repo: &str) -> (Placement, Option<Box<str>>) {
     let s = &p.snap;
     let wt = |id: &str| s.worktrees.rows.iter().find(|w| *w.id == *id);
-    let same_repo = s
-        .terminals
-        .rows
-        .iter()
-        .find(|t| *t.handle == *caller)
+    let same_repo = p
+        .terms
+        .at(caller)
         .and_then(|t| wt(&t.worktree_id))
         .is_some_and(|w| *w.repo_id == *repo);
     let base = s

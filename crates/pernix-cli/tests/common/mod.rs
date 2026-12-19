@@ -8,9 +8,10 @@ pub mod support;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use pernix_api::peer::ProcInfo;
 use support::Daemon;
 
 /// Copies the built `fake-tool` (ancestor scan of the test exe, like `fake_orca`) into `dir` once
@@ -458,9 +459,18 @@ pub fn start_world_with(
     tag: &str,
     prep: impl FnOnce(&Daemon, &Path),
 ) -> (Daemon, PathBuf, PathBuf, PathBuf) {
+    start_world_procs(tag, support::outside_peer(), prep)
+}
+
+/// [`start_world_with`] with the process table `procs` of the CLI callers.
+pub fn start_world_procs(
+    tag: &str,
+    procs: Arc<dyn ProcInfo + Send + Sync>,
+    prep: impl FnOnce(&Daemon, &Path),
+) -> (Daemon, PathBuf, PathBuf, PathBuf) {
     use serde_json::json;
     let mut d = Daemon::new(tag);
-    d.procs = Some(support::outside_peer());
+    d.procs = Some(procs);
     let main = support::world::one_repo(&d, "alice", &[FM, WORKER]);
     let path = d.fixtures.join("terminal.list.json");
     let mut t: serde_json::Value =

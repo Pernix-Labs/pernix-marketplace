@@ -272,6 +272,33 @@ fn refuses_own_and_live() {
     );
     assert!(!w.log().contains("terminal close"));
 
+    // A changed coordinator: its environment names T9, but its pane is T1's row. Exit 3, nothing
+    // closed.
+    let mut list: serde_json::Value = serde_json::from_str(&fx("terminal-list-live.json")).unwrap();
+    for r in list["result"]["terminals"].as_array_mut().unwrap() {
+        if r["handle"] == T1 {
+            r["tabId"] = "tab-1".into();
+            r["leafId"] = "leaf-1".into();
+        }
+    }
+    let panes = w.put("terminal-list-panes.json", &list.to_string());
+    let mut r = dispose_rules("worker-show-settled.json", "worker-list.json");
+    for l in &mut r {
+        *l = l.replace("terminal-list-live.json", &panes);
+    }
+    w.rules(&r);
+    let env = [
+        ("ORCA_TERMINAL_HANDLE", T9),
+        ("ORCA_PANE_KEY", "tab-1:leaf-1"),
+    ];
+    let (code, out, _) = w.pernix(&["worker", "dispose", D1], &env);
+    assert_eq!(code, 3, "{out}");
+    assert!(
+        out.contains(&format!("{D1}  {T1}  REFUSED: coordinator's own terminal")),
+        "{out}"
+    );
+    assert!(!w.log().contains("terminal close"));
+
     // An unsettled dispatch also holds T1: exit 4, nothing closed.
     let shared = w.put("list-shared.json", &fx("worker-list.json").replace(T2, T1));
     w.rules(&dispose_rules("worker-show-settled.json", &shared));

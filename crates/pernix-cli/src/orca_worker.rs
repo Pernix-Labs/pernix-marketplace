@@ -61,6 +61,8 @@ pub struct Release {
 #[derive(Clone, Debug, Default)]
 pub struct Live {
     pub handles: HashSet<Box<str>>,
+    /// Pane key (`tabId:leafId`, or `recordedPaneKey`) and handle of each live row.
+    pub panes: Vec<(Box<str>, Box<str>)>,
     pub truncated: bool,
 }
 
@@ -215,7 +217,11 @@ pub fn terminal_list(exe: &Path) -> Live {
 }
 
 pub fn parse_live(v: &Value) -> Live {
-    let handles = v
+    let mut live = Live {
+        truncated: v.pointer("/result/truncated") == Some(&Value::Bool(true)),
+        ..Live::default()
+    };
+    let rows = v
         .pointer("/result/terminals")
         .and_then(Value::as_array)
         .into_iter()
@@ -227,13 +233,18 @@ pub fn parse_live(v: &Value) -> Live {
             } else {
                 true
             }
-        })
-        .filter_map(|t| s(t, "/handle"))
-        .collect();
-    Live {
-        handles,
-        truncated: v.pointer("/result/truncated") == Some(&Value::Bool(true)),
+        });
+    for t in rows {
+        let Some(h) = s(t, "/handle") else { continue };
+        if let (Some(tab), Some(leaf)) = (s(t, "/tabId"), s(t, "/leafId")) {
+            live.panes.push((format!("{tab}:{leaf}").into(), h.clone()));
+        }
+        if let Some(p) = s(t, "/recordedPaneKey") {
+            live.panes.push((p, h.clone()));
+        }
+        live.handles.insert(h);
     }
+    live
 }
 
 /// Force close; the result is advisory (liveness is re-read from `terminal list`).

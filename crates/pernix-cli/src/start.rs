@@ -383,7 +383,10 @@ pub fn run(
     {
         let _ = writeln!(err, "effort {} not passed: {note}", e.as_str());
     }
-    let from = d.caller();
+    let from = plan
+        .from
+        .as_ref()
+        .map_or_else(|| d.caller(), |h| h.as_str());
     let base = plan
         .base_branch
         .as_deref()
@@ -642,7 +645,10 @@ pub fn run_role(
             data: &data,
         },
         dir: Path::new(&*plan.worktree_path),
-        from: d.caller(),
+        from: plan
+            .from
+            .as_ref()
+            .map_or_else(|| d.caller(), |h| h.as_str()),
         spec_file: &spec,
     };
     let started = role_start(&exe, &r, until, env, err);

@@ -57,6 +57,8 @@ struct Ctx<'a> {
     env: &'a Env,
     data: Option<PathBuf>,
     me: Option<String>,
+    /// `ORCA_PANE_KEY`, the pane this process runs in.
+    pane: Option<String>,
     dry: bool,
     abandoned: bool,
     live: Live,
@@ -92,6 +94,11 @@ pub fn run(cmd: &Cmd, global: &Global, env: &Env, out: &mut dyn Write, err: &mut
             .as_deref()
             .map(|h| h.to_string_lossy().into_owned())
             .filter(|h| !h.is_empty()),
+        pane: env
+            .orca_pane_key
+            .as_deref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .filter(|p| !p.is_empty()),
         dry,
         abandoned,
         live: Live::default(),
@@ -158,10 +165,24 @@ impl Ctx<'_> {
         }
     }
 
+    /// The terminal of this process: its environment handle, or the live row of its pane (C5).
+    /// No daemon call: a guard that refuses more is safe without proof.
+    fn mine(&self, h: &str) -> bool {
+        self.me.as_deref() == Some(h)
+            || self
+                .pane
+                .as_deref()
+                .is_some_and(|p| self.live.panes.iter().any(|(k, x)| &**k == p && &**x == h))
+    }
+
     /// R12.5 default scope: the run of the caller's own dispatch (the latest unsettled row on
-    /// `ORCA_TERMINAL_HANDLE`, else its latest row) in the unscoped `workers`.
+    /// this terminal, else its latest row) in the unscoped `workers`.
     fn bound_run(&self) -> Option<Box<str>> {
-        let rows = self.rows_for(self.me.as_deref()?);
+        let rows: Vec<&Row> = self
+            .workers
+            .iter()
+            .filter(|r| r.handle.as_deref().is_some_and(|h| self.mine(h)))
+            .collect();
         let own = rows
             .iter()
             .rev()
@@ -300,7 +321,7 @@ impl Ctx<'_> {
     /// Guards, force close, confirm against `terminal list`. True when closed.
     fn close(&mut self, h: &str, label: &str) -> bool {
         let hs = scrub(h);
-        if self.me.as_deref() == Some(h) {
+        if self.mine(h) {
             self.note(
                 Code::OwnTerminal,
                 &format!("{label}  {hs}  REFUSED: coordinator's own terminal"),
@@ -428,7 +449,7 @@ impl Ctx<'_> {
         let queue: BTreeSet<Box<str>> = self.live.handles.iter().cloned().collect();
         let mut found = 0;
         for h in &queue {
-            if self.me.as_deref() == Some(&**h) {
+            if self.mine(h) {
                 continue;
             }
             let rows = self.rows_for(h);

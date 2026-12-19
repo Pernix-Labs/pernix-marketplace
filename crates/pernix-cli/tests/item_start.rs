@@ -1603,3 +1603,97 @@ fn coordinator_starts_with_its_role() {
     assert_eq!(code, 0, "{err}");
     assert!(!err.contains("not passed"), "{err}");
 }
+
+/// R1.1, R1.6 (K5): a foreman whose handle changed starts an item from its current terminal.
+/// `--from` is the new handle, and the child worktree comes from its new row.
+#[cfg(unix)]
+#[test]
+fn changed_foreman_starts_from_its_current_terminal() {
+    use common::start_world_procs;
+    use common::support::{Chain, Hop, chain};
+    use pernix_api::peer::ExecEnv;
+    use serde_json::json;
+
+    const NEW: &str = "07";
+    let hop = |image: &'static str, env: Option<ExecEnv>| Hop {
+        image,
+        env,
+        path: None,
+        start: 1,
+    };
+    let foreman = |n: &str| {
+        vec![
+            hop("pernix", Some(ExecEnv::default())),
+            hop(
+                "claude",
+                Some(ExecEnv {
+                    handle: Some(handle(n).into()),
+                    pane: None,
+                    launch: false,
+                }),
+            ),
+        ]
+    };
+    let c = chain(vec![hop("pernix", Some(ExecEnv::default()))]);
+    let (d, fakes, orca, main) = start_world_procs(
+        "start-changed-fm",
+        std::sync::Arc::<Chain>::clone(&c),
+        child_prep,
+    );
+    let child = format!("{}-child", main.display());
+    let id = planned(&d, &fakes, "Changed");
+    let mut env = fm_env(&d, Some(&orca));
+    for (k, v) in &mut env {
+        if *k == "ORCA_WORKTREE_ID" {
+            *v = format!("r1::{child}");
+        }
+    }
+
+    // The foreman's terminal is still `handle(FM)`: one command reads its row.
+    c.set(foreman(FM));
+    d.clock.advance(2_000);
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "list"]);
+    assert_eq!(code, 0, "{err}");
+
+    // Orca gives the foreman's terminal and the run's coordinator a new handle.
+    for (file, key) in [
+        ("terminal.list.json", "terminals"),
+        ("orchestration.runList.json", "runs"),
+    ] {
+        let p = d.fixtures.join(file);
+        let mut v: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        for r in v[key].as_array_mut().unwrap() {
+            for field in ["handle", "coordinator_handle"] {
+                if r[field] == handle(FM).as_str() {
+                    r[field] = json!(handle(NEW));
+                }
+            }
+        }
+        std::fs::write(&p, v.to_string()).unwrap();
+    }
+    d.clock.advance(3_000);
+    // The miss forces a fresh read, so the new row is current for the start.
+    let (code, _, _) = run(&d, &fakes, &claim_env("99"), &["item", "list"]);
+    assert_eq!(code, 13);
+
+    let argv = worker_argv(&id, "Changed", &main, 1)
+        .replace(
+            "--worktree new-top-level",
+            "--worktree new-child --base-branch main",
+        )
+        .replace(
+            &format!("--from {}", handle(FM)),
+            &format!("--from {}", handle(NEW)),
+        );
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 0, "{err}");
+    let starts = orca_starts(&orca);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    let got = &starts[0].0;
+    assert!(got.contains(&format!("--from {}", handle(NEW))), "{got}");
+    assert!(
+        got.contains("--worktree new-child --base-branch main"),
+        "{got}"
+    );
+}
