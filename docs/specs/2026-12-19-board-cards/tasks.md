@@ -296,7 +296,7 @@ PR text carries:
   - Gate: web gates. `drag*`, `copy*`, `move-*`, `swipe`, `nested` specs green and unchanged: proof for R9.2.
   - Acceptance: gates green, size output reported. `git diff` empty for `web/src/needs`, `web/src/docs`, `web/src/item`, `web/src/form`, `web/src/ui/*.css`. `contrast.spec.ts` run again: both at least 4.5 in light and dark, output in evidence dir. Pictures 01, 02, 03, 05, 07, 08, 09 compared, each difference named in `worker_done`. Only effort bars may differ.
 
-- [ ] 4 Web: tooltips by mouse and keyboard
+- [x] 4 Web: tooltips by mouse and keyboard
   - Deps: 3
   - Files: web/src/board/tips.ts, web/src/board/BoardPage.tsx, web/src/board/Card.tsx, web/src/board/board.css, web/src/board/board.test.tsx, web/src/ui/copy.ts, web/e2e/card-tips.spec.ts, web/e2e/move-keyboard.spec.ts
   - Agent: claude:claude-haiku-5-5:high
