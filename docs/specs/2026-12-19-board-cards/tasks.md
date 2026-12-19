@@ -324,7 +324,7 @@ PR text carries:
   - Gate: web gates. `move-mobile`, `drag*`, `copy*`, `swipe`, `nested` specs green and unchanged: proof for R6.6, R6.9.
   - Acceptance: gates green, size output reported. `tips.ts` is loaded with `import()` only. No new Tab stop.
 
-- [ ] 5 Web: icon sheet, and board reread on project changes
+- [x] 5 Web: icon sheet, and board reread on project changes
   - Deps: 3
   - Files: web/src/board/IconSheet.tsx, web/src/board/iconsheet.css, web/src/board/FilterBar.tsx, web/src/board/FilterSheet.tsx, web/src/board/filterbar.css, web/src/live.ts, web/src/live.test.ts, web/e2e/icon-sheet.spec.ts, web/e2e/live.spec.ts
   - Agent: claude:claude-haiku-5-5:high
