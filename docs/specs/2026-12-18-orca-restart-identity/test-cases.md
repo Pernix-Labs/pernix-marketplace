@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-18T19:45:04Z
-updatedAt: 2026-12-18T19:50:11Z
-approvedAt: 2026-12-18T19:50:11Z
+updatedAt: 2026-12-19T01:31:41Z
+approvedAt: 2026-12-19T01:31:41Z
 ---
 
 # Test cases: Agents keep working after an Orca restart
@@ -266,10 +266,12 @@ Covers: R1.6, R1.7
 1. Run:
 
    ```bash
-   cargo test --locked -p pernix-cli --all-features --test item_start --test worker_dispose
+   cargo test --locked -p pernix-cli --all-features --test item_start --test role_start --test worker_dispose
    ```
 
 Expected: all pass. `item_start.rs` asserts: after the change, `worker-start` argv has `--from <new handle>` and placement as before. `worker_dispose.rs` asserts: own terminal under new handle is refused, default Run is that of own dispatch.
+
+`role_start.rs` asserts: after the change, `pernix role start` passes `--from <new handle>` and starts in the Coordinator's own worktree (tasks.md K5).
 
 ### TC12 Manuals
 
@@ -446,7 +448,7 @@ agent() { local h=$1 p=$2; shift 2
   $E ORCA_TERMINAL_HANDLE=$H$h ORCA_PANE_KEY=tab-$p:leaf-$p ORCA_WORKTREE_ID=wt-$p \
     PERNIX_AGENT=claude PERNIX_MODEL=opus-5.5 K=$K W=$W T=$T Q=$Q COORD=$F $K/rig-t/debug/claude "$@"; }
 say() { local l=$1; shift; "$@"; echo "[$l] exit $?"; }
-show() { $P item show $ID --json >/dev/null; }
+show() { $P item show $ID >/dev/null; }  # no --json: it puts a refusal on stdout
 view() { agent b2 b2 $P item show $ID --json | python3 -c "import json,sys; v=json.load(sys.stdin); print($1)"; }
 trace() { view '"threads", len(v["threads"]), "lines by a1", sum("00a1" in json.dumps(h["actor"]) for h in v["history"])'; }
 rows() { local n=$(($(cat $Q/n) + 1)); echo $n > $Q/n; python3 $K/rows.py $W $Q/fx $Q/clone $1 $2 $n; }
@@ -466,10 +468,11 @@ up() { mkdir -p $Q/home $Q/fx $Q/data $Q/bin; echo 10 > $Q/n; echo text > $Q/r.m
   until [ -s $Q/udp ]; do :; done
   pernixd_up; }
 down() { pernixd_down; kill $(cat $Q/rt.pid); }
+# planned <title> [--json]
 planned() { $P item create --type task --title "$1" --project p1 --repo r1 --status planned --quote go \
-  --description-file $Q/r.md --agent claude --model opus-5.5 --effort high --qa yes --json; }
+  --description-file $Q/r.md --agent claude --model opus-5.5 --effort high --qa yes ${2-}; }
 # item <n>: the foreman creates a Task and starts it for agent <n>; retried while the repo opens
-item() { until agent $F $F /bin/bash -c '. $K/lib; planned One' >$Q/new.json 2>$Q/new.err; do :; done
+item() { until agent $F $F /bin/bash -c '. $K/lib; planned One --json' >$Q/new.json 2>$Q/new.err; do :; done
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["item"])' $Q/new.json > $Q/id; ID=$(cat $Q/id)
   agent $F $F $P item start $ID --dispatch ctx_00000000000a --task task_00000000000a --worktree /wt/$1 \
     --handle $H$1 --agent claude --model opus-5.5; }
@@ -572,3 +575,4 @@ down
 ## Changelog
 
 - 2026-12-18: first draft. Kit and steps of TC1-TC8 dry-run on unfixed code, with changed and with kept handle.
+- 2026-12-19: kit `show` and `fm` run without `--json`, so refusal text of `read*` (TC1, TC7) and `bound-other` (TC6) is on stderr, not discarded. TC11 covers `pernix role start` (K5).
