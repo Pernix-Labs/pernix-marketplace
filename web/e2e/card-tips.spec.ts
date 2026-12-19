@@ -177,6 +177,49 @@ test("Escape closes a tooltip opened by the mouse while focus is on the page", a
   await expect(tip(page)).toBeHidden();
 });
 
+test("a menu over the cards closes an open tooltip and no tooltip opens through it", async ({
+  fake,
+  page,
+}) => {
+  await ready(page, fake, fullBoard());
+  const card = (await shownCards(page))[0];
+  const own = await box(card.locator("[data-tip]").first());
+  await card.locator(".px-card__link").focus();
+  await page.mouse.move(own.x + own.width / 2, own.y + own.height / 2);
+  await expect(tip(page)).toBeVisible();
+  await page.keyboard.press("m");
+  await expect(
+    page.getByRole("menu", { name: "Move to" }).getByRole("menuitemradio"),
+  ).not.toHaveCount(0);
+  await expect(tip(page)).toBeHidden();
+
+  const covered = await page.locator(".px-card [data-tip]").evaluateAll((els) =>
+    els
+      .map((el) => el.getBoundingClientRect())
+      .map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))
+      .filter((p) => document.elementFromPoint(p.x, p.y)?.closest(".px-mv-menu")),
+  );
+  expect(covered.length).toBeGreaterThan(0);
+  for (const p of covered) {
+    await page.mouse.move(p.x, p.y);
+    await expect(tip(page)).toBeHidden();
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "Move to" })).toHaveCount(0);
+  const last = covered[covered.length - 1];
+  await page.mouse.move(last.x + 1, last.y);
+  await expect(tip(page)).toBeVisible();
+});
+
+test("a tooltip closes when the pointer leaves the window", async ({ fake, page }) => {
+  await ready(page, fake);
+  const b = await box((await shownCards(page))[0].locator("[data-tip]").first());
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(tip(page)).toBeVisible();
+  await page.mouse.move(-20, b.y);
+  await expect(tip(page)).toBeHidden();
+});
+
 test("the pointer crosses the gap to a tooltip above its icon, and sideways to the next icon switches at once", async ({
   fake,
   page,

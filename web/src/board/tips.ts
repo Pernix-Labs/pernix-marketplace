@@ -74,12 +74,11 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
       if (e.pointerType === "touch" || e.buttons) return;
       if (near(e.clientX, e.clientY)) return;
       const hits = document.elementsFromPoint(e.clientX, e.clientY);
-      const card = hits.find(
-        (h): h is HTMLElement =>
-          h instanceof HTMLElement && h.matches(".px-card") && root.contains(h),
-      );
+      // Only the top layer counts: a menu or toast may lie over the card.
+      const card = hits[0]?.closest(".px-card");
       const icon =
         card &&
+        root.contains(card) &&
         hits.find(
           (h): h is HTMLElement =>
             h instanceof HTMLElement && h.hasAttribute("data-tip") && card.contains(h),
@@ -90,6 +89,15 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
     { signal },
   );
   document.addEventListener("pointerdown", close, { capture: true, signal });
+  document.documentElement.addEventListener("pointerleave", close, { signal });
+  // Every popup takes the focus when it opens, also one opened by a key.
+  document.addEventListener(
+    "focusin",
+    (e) => {
+      if (anchor && !anchor.closest(".px-card")?.contains(e.target as Node)) close();
+    },
+    { signal },
+  );
   document.addEventListener(
     "scroll",
     () => {
