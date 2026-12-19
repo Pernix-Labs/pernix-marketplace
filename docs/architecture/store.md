@@ -88,9 +88,33 @@ From [auto-approve-default](../specs/2026-11-29-auto-approve-default/design.md) 
 - **Default:** no stored `autoApproveDefault` is On (today's behaviour). An unreadable one is Off, the file stays as it is and later saves of other keys keep its bytes. A `settings.json` that is not a JSON object is copied to `settings.json.bad-<ms>` (daemon log line) and overwritten with the Off marker `{"autoApproveDefault":{"on":false}}`. If that write fails the bad file stays, so restarts keep reading Off. A file that cannot be read stays as it is and reads Off, with nothing written.
 - **Routes:** `GET`/`PUT /api/settings/auto-approve` (Auto Approve default, set by the human only), beside `/api/settings/auto-merge` in `<data>/settings.json`. No item file is written when the default changes.
 
+## Priority, size and category
+
+Three optional keys in `item.md`, after `machine` and last in `KEYS` (`crates/pernix-store/src/frontmatter.rs:34`), 25 -> 28 keys:
+
+- `priority`: `low`, `medium`, `high` or `urgent`.
+- `size`: `tiny`, `small`, `medium` or `large`.
+- `category`: `feature`, `bug`, `nfr` or `chore`.
+
+They stand after `machine` because an older reader stops at the first key it does not know. The stamp of a two-sided edit reads `rev` and `wrote` before that key, so a newer remote edit keeps its time. With the keys after `effort`, the same probe drops that edit.
+
+Each change adds one history line:
+
+- `{…,"op":"priority","from":"medium","to":"high","quote":"…"}`
+- `{…,"op":"size","from":"small","to":"large"}`
+- `{…,"op":"category","from":"bug","to":"chore"}`
+
+`from` and `quote` are absent when `None`. `OP_NAMES` 59 -> 62.
+
+Only the human and the foreman set them. A priority the human set changes only with the human's words in `--quote`, else the command exits 10 `HumanWordRequired`.
+
+No key when the value is `None`. Load fills no default: the start sweep reads a missing `priority` as `medium` and a missing `size` as last. A missing `category` is allowed on a coordinator's create. The foreman refuses a create without one (`CategoryRequired`).
+
 ## Upgrade
 
-Upgrade `pernix` and `pernixd` together on every clone that shares the repo's `pernix` branch. The store schema stays 1, so an older daemon does not stop at `SchemaTooNew`. It cannot parse an item without the `autoMerge` key or a `null` history value and treats such an item read-side only: `load` fails `Corrupt`, the board still lists it, and the daemon rewrites, quarantines, commits, pushes and seals nothing because of it. A diverged merge keeps the remote's item dir byte for byte. Readable there are only those items whose Auto Merge value and history come entirely from an older daemon. Every item the new daemon creates or sets is unreadable there: a create with a value or a set on an unset item appends an `auto-merge` event with `"from":null`, which the older `lines.rs` rejects, and append-only history keeps that item `Corrupt` there for good. A CLI and daemon of different versions refuse at `/healthz` (`PROTOCOL` 8). Proof: the R9 probe c5faa6c on the older store code. The new daemon loads both forms: `tri_state_from_remote_loads` (`crates/pernix-store/tests/sync.rs`).
+Upgrade `pernix` and `pernixd` together on every clone that shares the repo's `pernix` branch. The store schema stays 1, so an older daemon does not stop at `SchemaTooNew`. It cannot parse an item without the `autoMerge` key or a `null` history value and treats such an item read-side only: `load` fails `Corrupt`, the board still lists it, and the daemon rewrites, quarantines, commits, pushes and seals nothing because of it. A diverged merge keeps the remote's item dir byte for byte. Readable there are only those items whose Auto Merge value and history come entirely from an older daemon. Every item the new daemon creates or sets is unreadable there: a create with a value or a set on an unset item appends an `auto-merge` event with `"from":null`, which the older `lines.rs` rejects, and append-only history keeps that item `Corrupt` there for good. A CLI and daemon of different versions refuse at `/healthz` (`PROTOCOL` 9). Proof: the R9 probe c5faa6c on the older store code. The new daemon loads both forms: `tri_state_from_remote_loads` (`crates/pernix-store/tests/sync.rs`).
+
+Priority, size and category (`PROTOCOL` 9, R10.1 to R10.3) are written from the first release, with no read-only release before them. An older `pernixd` shows an item with one of the new keys as unreadable. An older `pernixd` never changes an item by itself. But when the same item is edited on an older and on an upgraded clone between two syncs and the older edit is the last, the item loses its new priority, size and category. The history keeps them, and setting them again repairs it.
 
 Auto Approve follows the same rule (auto-approve-default SL4, R10). An older daemon cannot parse a Spec item without the `autoApprove` key or an `auto-approve` history line with `null`, so every Spec the new daemon creates unset or sets is `Corrupt` there and read-side only, as above. A daemon from before this change keeps the unowned `autoApproveDefault` key on save. Proof: the R10 probe 44e44f06 on the older store code. The new daemon loads both forms: `approve_tri_state_from_remote_loads` (`crates/pernix-store/tests/sync.rs`).
 
