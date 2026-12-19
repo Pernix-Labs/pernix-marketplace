@@ -27,16 +27,16 @@ case_dir $OLD
 bash -c '. $K/lib; up; item a1; agent a1 a1 /bin/bash $K/go.sh d4 d5 d6; down'
 ```
 
-`$BASE` = `27d375d81dd751e8eb53ad0c18fcf619a729958a` (`git merge-base HEAD origin/main`).
+`$BASE` = `906ce4d3c833b6de92582c8a6121c8e996bfda59` (`git merge-base HEAD origin/main`).
 
 Output:
 
 ```
-<scratch>/c.QUOu
+<scratch>/c.u6Lq
 One: assignment started by term_00000000-0000-4000-8000-0000000000a1
 One: assignee term_00000000-0000-4000-8000-0000000000a1
 One: Planned -> InProgress
-One: TestCases uploaded  at_38032cb11f
+One: TestCases uploaded  at_0b48fda454
 One: TestCases submitted
 One: TestCases approved
 One: branch feat/x
@@ -44,6 +44,9 @@ One: pushed 0101010
 One: InProgress -> CodeReview
 One: review round 1 opened
 --- handle a1 -> d4
+not-verified: actor not verified
+  reason: no-row
+  data age 0s
 [read] exit 13
 not-verified: actor not verified
   reason: no-row
@@ -71,8 +74,14 @@ not-verified: actor not verified
   data age 0s
 [drain2] exit 13
 --- handle -> d5
+not-verified: actor not verified
+  reason: no-row
+  data age 0s
 [read2] exit 13
 --- pernixd restart
+not-verified: actor not verified
+  reason: no-row
+  data age 0s
 [read3] exit 13
 --- handle -> d6 while pernixd is down
 not-verified: actor not verified
@@ -82,7 +91,7 @@ not-verified: actor not verified
 rule: round 1 already has a report
 done before the failure: staged sha256:b9e68e1bea3e5b19ca6b2f98b73a54b73daafaa250484902e09982e07a12e733; rerun with --key <key>
 [other-review] exit 10
-['a1', 'b2', 'c3', 'd4'] {'at': 1797643040058, 'reason': 'dropped', 'cause': None}
+['a1', 'b2', 'c3', 'd4'] {'at': 1797644926494, 'reason': 'dropped', 'cause': None}
 --- item linked to c3
 One: assignment started by term_00000000-0000-4000-8000-0000000000c3
 One: assignee term_00000000-0000-4000-8000-0000000000c3
@@ -93,9 +102,7 @@ not-verified: actor not verified
 tc1 script exit 0
 ```
 
-Compared with `Expected` of TC1: every exit code matches (`read`, `write`, `self-review-old`, `self-qa`, `drain1`, `drain2`, `read2`, `read3`, `write4`, `push` exit 13; `self-review-new` exit 0 with `One: review round 1 pass`; `other-review` exit 10).
-
-Difference: `reason: no-row` is printed for `write`, `self-review-old`, `self-qa`, `drain1`, `drain2`, `write4` and `push`, but not for `read`, `read2` or `read3`. The kit's `show()` sends stdout to `/dev/null`, and the refusal text goes to stdout, so the reason of those three is not in the output. Their exit codes are 13. The kit is not changed.
+Compared with `Expected` of TC1: matches. `read`, `write`, `self-review-old`, `self-qa`, `drain1`, `drain2`, `read2`, `read3`, `write4`, `push` exit 13, each with `reason: no-row`. `self-review-new` exit 0 with `One: review round 1 pass`. `other-review` exit 10.
 
 # Cause
 
@@ -116,13 +123,13 @@ Checked against `38fd16da`:
 
 # Size cap
 
-- Foreman manual cap: 29400 bytes (`tests/unit/pernix-manuals.test.mjs:161`), from 28400 on main (`27d375d8`).
+- Foreman manual cap: 29400 bytes (`tests/unit/pernix-manuals.test.mjs:161`), from 28400 on main (`906ce4d3`).
 - Reason: the restart steps of this spec, plus the role agent and note lines of it_0c94d99892.
 - Largest emitted file: `pernix/agy/agents/pernix-foreman.md`, 29399 bytes. The others: `pernix/agents/pernix-foreman.md` 29235 bytes, `pernix/opencode/agents/pernix-foreman.md` 29198 bytes.
 
 # After the fix
 
-Step 2, `cargo test -p pernix-daemon --test actors changed_agent_goes_on -- --nocapture`, on branch head `81c76ae773a7a4cc6d1c4737166c353b063c2444`:
+Step 2, `cargo test -p pernix-daemon --test actors changed_agent_goes_on -- --nocapture`, on branch head `7efcdaeb2b9c611df9dcaf9232104d08545e21dd`:
 
 ```
      Running tests/actors.rs (<scratch>/target/debug/build/pernix-daemon/655c2e33b0cde623/out/actors-655c2e33b0cde623)
@@ -132,14 +139,14 @@ pernixd: terminal term_00000000-0000-4000-8000-0000000000a1 now has handle term_
 pernixd: terminal term_00000000-0000-4000-8000-0000000000a1 now has handle term_00000000-0000-4000-8000-0000000000d5
 test seat::changed_agent_goes_on ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 1.45s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 2.61s
 ```
 
-The test prints no read or write reply. Its first `read` and `write` replies are in the TC2 output below.
+The test prints no reply. TC2 below shows read and write after the change by hand.
 
 ## TC2 changed worker goes on
 
-Commands, under `caffeinate -i -s timeout 1800 bash <scratch>/tc2.sh`. The script sets `NEW` to a build of branch head `81c76ae773a7a4cc6d1c4737166c353b063c2444`, then runs:
+Commands, under `caffeinate -i -s timeout 1800 bash <scratch>/tc2.sh`. The script sets `NEW` to a build of branch head `7efcdaeb2b9c611df9dcaf9232104d08545e21dd`, then runs:
 
 ```
 case_dir $NEW
@@ -151,11 +158,11 @@ grep -c '"at"' $Q/data/identities.json
 Output:
 
 ```
-<scratch>/c.C2ub
+<scratch>/c.Ax2Z
 One: assignment started by term_00000000-0000-4000-8000-0000000000a1
 One: assignee term_00000000-0000-4000-8000-0000000000a1
 One: Planned -> InProgress
-One: TestCases uploaded  at_dd41ba4074
+One: TestCases uploaded  at_18ec74f2c6
 One: TestCases submitted
 One: TestCases approved
 One: branch feat/x
@@ -176,7 +183,7 @@ rule: actor is not independent: same agent as the Implementer
 done before the failure: staged sha256:b9e68e1bea3e5b19ca6b2f98b73a54b73daafaa250484902e09982e07a12e733; rerun with --key <key>
 [self-qa] exit 10
 One: thread opened: theirs
-it_095d32ec23 thread-open GU00brQtxiu8MdC11PFaig/0 by=term_00000000-0000-4000-8000-0000000000c3 th=th_b56358bea0 One: thread opened: theirs
+it_923d0b1ece thread-open TLqyQcMLOG4qUd2UKbHcAg/0 by=term_00000000-0000-4000-8000-0000000000c3 th=th_1cfe78cdd1 One: thread opened: theirs
 pernix: caught up
 [drain1] exit 0
 pernix: caught up
@@ -211,7 +218,7 @@ Compared with `Expected` of TC2: matches. `read`, `write`, `read2`, `read3`, `wr
 `changed_agent_goes_on` in `crates/pernix-daemon/tests/actors.rs` (module `seat`).
 
 - Red at task 1, commit `18908b3e`: `#[ignore = "red until task 5 of 2026-12-18-orca-restart-identity"]`, failing assert at `actors.rs:944`, 403 against 200.
-- Green now, branch head `81c76ae773a7a4cc6d1c4737166c353b063c2444`: no `ignore` attribute, passes (step 2 output above).
+- Green now, branch head `7efcdaeb2b9c611df9dcaf9232104d08545e21dd`: no `ignore` attribute, passes (step 2 output above).
 
 # Unverified
 
@@ -233,7 +240,7 @@ Compared with `Expected` of TC2: matches. `read`, `write`, `read2`, `read3`, `wr
 
 # Gates
 
-Branch head `81c76ae773a7a4cc6d1c4737166c353b063c2444`, worktree clean at start and end. Power: AC, 80 %. Target dir is a scratch dir per run (`CARGO_TARGET_DIR=<scratch>/target`), `ORCA_*` and `CLAUDE_CONFIG_DIR` unset by name.
+Branch head `7efcdaeb2b9c611df9dcaf9232104d08545e21dd`, worktree clean at start and end. Power: AC, 80 %. Target dir is a scratch dir per run (`CARGO_TARGET_DIR=<scratch>/target`), `ORCA_*` and `CLAUDE_CONFIG_DIR` unset by name.
 
 1. `cargo clean -p` for pernix-api, pernix-cli, pernix-daemon, pernix-engine, pernix-model, pernix-orca, pernix-rules, pernix-store, pernix-svc, xtask: exit 0 each.
 2. `cargo build -p pernix-orca --features fake --bin fake-orca`: exit 0.
@@ -248,9 +255,9 @@ Branch head `81c76ae773a7a4cc6d1c4737166c353b063c2444`, worktree clean at start 
 11. `PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings`: exit 0.
 12. `cargo clippy --workspace --all-targets --all-features --locked --keep-going --target x86_64-pc-windows-msvc -- -D warnings`: exit 0.
 13. `cargo build --locked -p pernix-store --features fake --bin fake-upload-pack`: exit 0.
-14. `cargo test --workspace --all-features --no-fail-fast`: exit 0. 2645 passed, 0 failed, 17 ignored.
+14. `cargo test --workspace --all-features --no-fail-fast`: exit 0. 2646 passed, 0 failed, 17 ignored.
 15. `cargo test -p pernix-model -p pernix-orca --locked`: exit 0. 328 passed, 0 failed.
 16. `timeout 600 node --test --test-concurrency=1 tests/unit/*.test.mjs`: exit 0. 470 passed, 0 failed.
 17. `timeout 120 node scripts/build.mjs --check`: exit 0.
 18. Step 2 test (`changed_agent_goes_on`): ok, see After the fix.
-19. TC1 and TC2: see Defect and After the fix. TC1 differs from Expected on the reason text of three labels (see Defect). TC2 matches.
+19. TC1 and TC2: see Defect and After the fix. Both match Expected.
