@@ -292,3 +292,8 @@ span.px-fb-chip {
 .px-fb-switch__track[aria-checked="true"]::after {
   transform: translateX(12px);
 }
+.px-fb-filters--icon {
+  min-width: 44px;
+  justify-content: center;
+  padding: 0;
+}
