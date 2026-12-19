@@ -52,6 +52,11 @@
   width: 16px;
   height: 16px;
 }
+/* No logo here to sit on: the dot alone, in the middle. */
+.px-iconsheet .px-who .px-who__dot {
+  right: 3px;
+  bottom: 3px;
+}
 .px-iconsheet__text {
   display: flex;
   flex-direction: column;
@@ -59,7 +64,7 @@
 }
 .px-iconsheet__name {
   color: var(--ink);
-  font: var(--type-label-13);
+  font: var(--type-label-13-strong);
   overflow-wrap: anywhere;
 }
 .px-iconsheet__meaning {

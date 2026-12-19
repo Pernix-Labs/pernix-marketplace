@@ -147,7 +147,7 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
           : right
             ? Math.min(at + 1, icons.length - 1)
             : Math.max(at - 1, 0);
-      // Instant: the board scrolls smoothly by CSS, and a scroll after the tooltip opened closes it.
+      // Instant: the board scrolls smoothly by CSS, and a scroll after a wheel or key closes the tooltip.
       // The card first: an instant scroll to the icon can stop the one Tab started and leave the card cut.
       for (const el of [card, icons[next]])
         el.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });

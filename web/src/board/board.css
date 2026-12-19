@@ -294,7 +294,8 @@
   font: var(--type-label-13-strong);
   overflow-wrap: anywhere;
 }
-.px-card--ended .px-card__title {
+/* Two classes on the card: the phone's title font comes later. */
+.px-card.px-card--ended .px-card__title {
   font-weight: 400;
 }
 .px-card__flags {
