@@ -535,7 +535,7 @@ test("long title, long names, all flags and all icons fit the card", async ({
       const r = c.getBoundingClientRect();
       const parts = [
         ...c.querySelectorAll<HTMLElement>(
-          ".px-card__id, .px-card__top > .px-glyph, .px-card__icons > .px-glyph, .px-card__title, .px-card__flags > *, .px-card__foot > *",
+          ".px-card__id, .px-card__top > .px-glyph, .px-card__icons > .px-glyph, .px-card__title, .px-card__flags > *, .px-card__agent > *, .px-pips",
         ),
       ];
       const box = (el: Element) => el.getBoundingClientRect();
