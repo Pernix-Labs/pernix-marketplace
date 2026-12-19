@@ -13,11 +13,15 @@ import type {
 } from "../api";
 import { lwwLine } from "../item/lww";
 import {
+  categoryLabel,
   docLabel,
   effortLabel,
   idSeg,
+  NOT_SET,
+  priorityLabel,
   type Seg,
   segsText,
+  sizeLabel,
   stageLabel,
   statusLabel,
   typeLabel,
@@ -254,6 +258,19 @@ export function opText(op: Op, item: ItemView): string {
   if ("spike-accepted" in op) {
     const n = op["spike-accepted"].noFollowUp;
     return `Spike report accepted${n ? `, no follow-up: ${n}` : ""}`;
+  }
+  if ("priority" in op) {
+    const { from, to, quote } = op.priority;
+    const q = quote ? `: “${quote}”` : "";
+    return `Priority: ${from ? priorityLabel(from) : NOT_SET} → ${priorityLabel(to)}${q}`;
+  }
+  if ("size" in op) {
+    const { from, to } = op.size;
+    return `Size: ${from ? sizeLabel(from) : NOT_SET} → ${sizeLabel(to)}`;
+  }
+  if ("category" in op) {
+    const { from, to } = op.category;
+    return `Category: ${from ? categoryLabel(from) : NOT_SET} → ${categoryLabel(to)}`;
   }
   if ("role-agent" in op) {
     const { role, to, quote, once } = op["role-agent"];

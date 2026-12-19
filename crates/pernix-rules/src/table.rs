@@ -829,6 +829,9 @@ mod tests {
     fn planned(ty: ItemType) -> Item {
         use pernix_model::text::{parse_project_key, parse_repo_key};
         Item {
+            priority: None,
+            size: None,
+            category: None,
             id: ItemId::from_raw([0, 0, 0, 0, 1]),
             ty,
             status: Planned,

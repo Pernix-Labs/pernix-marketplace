@@ -557,14 +557,25 @@ fn status_text(status: Status, outcome: Option<Outcome>) -> String {
     }
 }
 
+/// Kebab name of an optional value, `-` when unset.
+fn named<T: Serialize>(v: Option<&T>) -> String {
+    v.map_or_else(|| "-".into(), |x| name(x))
+}
+
 fn board(out: &mut dyn Write, b: &Board<'_>) -> Result<(), Local> {
     for e in &b.entries {
         let model = e.model.unwrap_or("-");
         let ro = if e.writable { "" } else { "  [ro]" };
         let err = e.error.map(|x| format!("  ! {x}")).unwrap_or_default();
+        let pss = format!(
+            "{}/{}/{}",
+            named(e.priority.as_ref()),
+            named(e.size.as_ref()),
+            named(e.category.as_ref())
+        );
         w(writeln!(
             out,
-            "{}  {}  {}  {}  {}  [{} · {model}]{}{ro}{err}",
+            "{}  {}  {}  {}  {pss}  {}  [{} · {model}]{}{ro}{err}",
             e.id,
             name(&e.ty),
             status_text(e.status, e.outcome),
@@ -601,6 +612,13 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
         opt(v.model),
         v.effort.map_or_else(|| "-".into(), |e| name(&e)),
         assignee(&v.assignee)
+    );
+    let _ = writeln!(
+        s,
+        "priority {}  size {}  category {}",
+        named(v.priority.as_ref()),
+        named(v.size.as_ref()),
+        named(v.category.as_ref())
     );
     for r in v.role_agents.iter().flatten() {
         let _ = writeln!(

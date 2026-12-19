@@ -445,6 +445,9 @@ const fields = variants<Field>()(
   { "auto-approve": "design" },
   "auto-merge",
   "needs-qa",
+  "priority",
+  "size",
+  "category",
 );
 true satisfies Covers<Field, typeof fields>;
 

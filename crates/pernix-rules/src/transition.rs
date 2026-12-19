@@ -219,6 +219,9 @@ pub fn create<B: Board>(
         agent: cmd.agent,
         model: cmd.model,
         effort: cmd.effort,
+        priority: None,
+        size: None,
+        category: None,
         assignee: Assignee::None,
         deps: Vec::new(),
         // Spike stages are fixed; a Task's QA skip follows its declaration (R1.4, R4.4).

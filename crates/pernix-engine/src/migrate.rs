@@ -345,6 +345,9 @@ pub fn build(
         push(at, op);
     }
     Item {
+        priority: None,
+        size: None,
+        category: None,
         id,
         ty,
         needs_qa,

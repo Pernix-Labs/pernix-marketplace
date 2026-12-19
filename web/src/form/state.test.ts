@@ -285,6 +285,9 @@ describe("fromView / equal", () => {
       agent: "claude",
       model: "opus",
       effort: "low",
+      priority: "",
+      size: "",
+      category: "",
       deps: [
         { target: "item-1", until: "start" },
         { target: "item-2", until: "merge" },
@@ -297,7 +300,14 @@ describe("fromView / equal", () => {
       relatesTo: ["item-0"],
     });
     expect(diff(v, view())).toEqual([]);
-    expect(fromView(item("it_1"))).toMatchObject({ agent: "", model: "", effort: "" });
+    expect(fromView(item("it_1"))).toMatchObject({
+      agent: "",
+      model: "",
+      effort: "",
+      priority: "",
+      size: "",
+      category: "",
+    });
   });
   test("sets compare without order; any field change is unequal", () => {
     const v = fromView(view());

@@ -150,6 +150,9 @@ fn item_view<'a>(
         },
     });
     ItemView {
+        priority: None,
+        size: None,
+        category: None,
         id: item(),
         ty: ItemType::Spec,
         status: Status::InProgress,
@@ -548,6 +551,9 @@ fn item_board_events() {
     roundtrip!(
         ItemView,
         ItemView {
+            priority: None,
+            size: None,
+            category: None,
             locks: Some(Field::ALL.to_vec()),
             pr_url: Some("https://github.com/o/r/pull/12".into()),
             tampered: Some(vec![
@@ -566,6 +572,9 @@ fn item_board_events() {
     roundtrip!(
         ItemView,
         ItemView {
+            priority: None,
+            size: None,
+            category: None,
             locks: Some(vec![]),
             tampered: Some(vec![]),
             ..item_view(&op, &err, &docs, &cases)
@@ -601,6 +610,9 @@ fn item_board_events() {
         }
     );
     let entry = BoardEntry {
+        priority: None,
+        size: None,
+        category: None,
         id: item(),
         ty: ItemType::Task,
         title: TRICKY,
@@ -634,6 +646,9 @@ fn item_board_events() {
             entries: vec![
                 entry.clone(),
                 BoardEntry {
+                    priority: None,
+                    size: None,
+                    category: None,
                     moves: Some(moves),
                     ..entry
                 },
@@ -2562,12 +2577,18 @@ fn types_spike_qa_wire() {
     roundtrip!(
         ItemView,
         ItemView {
+            priority: None,
+            size: None,
+            category: None,
             ty: ItemType::Task,
             needs_qa: Some(false),
             ..v.clone()
         }
     );
     let spiked = ItemView {
+        priority: None,
+        size: None,
+        category: None,
         ty: ItemType::Spike,
         spike: Some(Cow::Owned(spike())),
         ..v

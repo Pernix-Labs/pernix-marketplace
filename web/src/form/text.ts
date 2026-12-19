@@ -21,6 +21,12 @@ export function fieldKeyLabel(k: FieldKey): string {
       return "Model";
     case "effort":
       return "Effort";
+    case "priority":
+      return "Priority";
+    case "size":
+      return "Size";
+    case "category":
+      return "Category";
     case "deps":
       return "Dependencies";
     case "skips":

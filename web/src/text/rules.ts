@@ -241,6 +241,12 @@ export function fieldLabel(f: Field): string {
       return "Auto Merge";
     case "needs-qa":
       return "QA";
+    case "priority":
+      return "Priority";
+    case "size":
+      return "Size";
+    case "category":
+      return "Category";
     default:
       return assertNever(f, "This field");
   }

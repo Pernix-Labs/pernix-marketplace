@@ -1888,6 +1888,9 @@ impl Core {
         let d = self.derived.get(&e.id);
         let name = |n: Option<u16>| n.map(|n| self.index.name(u32::from(n)));
         wire::BoardEntry {
+            priority: e.priority,
+            size: e.size,
+            category: e.category,
             id: e.id,
             ty: e.ty,
             title: &e.title,
@@ -2388,6 +2391,9 @@ impl Core {
             .collect();
         order.sort_by_key(|&i| h[i].at); // stable: file order breaks ties (R3.3)
         ItemView {
+            priority: item.priority,
+            size: item.size_resolved(),
+            category: item.category,
             id: item.id,
             ty: item.ty,
             status: item.status,

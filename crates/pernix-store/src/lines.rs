@@ -33,14 +33,15 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{Corruption, StoreError};
 use crate::text::{
-    ActorText, Hex, KindText, OutcomeText, TimeText, approver_name, case_outcome_name, ci_name,
-    decode_hex, doc_gate_name, doc_kind_name, effort_name, end_reason_name, field_name,
-    item_type_name, media_name, override_of_name, parse_actor, parse_approver,
-    parse_attachment_kind, parse_case_outcome, parse_ci, parse_doc_gate, parse_doc_kind,
-    parse_effort, parse_end_reason, parse_field, parse_item_type, parse_media, parse_outcome,
-    parse_override_of, parse_pr_verdict, parse_qa_phase, parse_stage, parse_status, parse_time,
-    parse_until, parse_verdict, parse_via, pr_verdict_name, qa_phase_name, stage_name, status_name,
-    until_name, verdict_name, via_name,
+    ActorText, Hex, KindText, OutcomeText, TimeText, approver_name, case_outcome_name,
+    category_name, ci_name, decode_hex, doc_gate_name, doc_kind_name, effort_name, end_reason_name,
+    field_name, item_type_name, media_name, override_of_name, parse_actor, parse_approver,
+    parse_attachment_kind, parse_case_outcome, parse_category, parse_ci, parse_doc_gate,
+    parse_doc_kind, parse_effort, parse_end_reason, parse_field, parse_item_type, parse_media,
+    parse_outcome, parse_override_of, parse_pr_verdict, parse_priority, parse_qa_phase, parse_size,
+    parse_stage, parse_status, parse_time, parse_until, parse_verdict, parse_via, pr_verdict_name,
+    priority_name, qa_phase_name, size_name, stage_name, status_name, until_name, verdict_name,
+    via_name,
 };
 
 type R<T> = Result<T, Corruption>;
@@ -771,6 +772,23 @@ enum OpDto<'a> {
     RoleAgent {
         change: Box<RoleAgentChange>,
     },
+    Priority {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: O<'a>,
+        to: S<'a>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        quote: O<'a>,
+    },
+    Size {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: O<'a>,
+        to: S<'a>,
+    },
+    Category {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: O<'a>,
+        to: S<'a>,
+    },
 }
 
 /// History line of `e`; `seq` is never written (D17).
@@ -1030,6 +1048,19 @@ fn op_dto<'e>(
             no_follow_up: ob(x.no_follow_up.as_deref()),
         },
         Op::RoleAgent(x) => D::RoleAgent { change: x.clone() },
+        Op::Priority { from, to, quote } => D::Priority {
+            from: from.map(|x| b(priority_name(x))),
+            to: b(priority_name(*to)),
+            quote: ob(quote.as_deref()),
+        },
+        Op::Size { from, to } => D::Size {
+            from: from.map(|x| b(size_name(x))),
+            to: b(size_name(*to)),
+        },
+        Op::Category { from, to } => D::Category {
+            from: from.map(|x| b(category_name(x))),
+            to: b(category_name(*to)),
+        },
     })
 }
 
@@ -1339,6 +1370,19 @@ fn op_model(
             }
             Op::RoleAgent(change)
         }
+        D::Priority { from, to, quote } => Op::Priority {
+            from: opt(from, |s| s.name(parse_priority))?,
+            to: to.name(parse_priority)?,
+            quote: otext(quote, check_quote_stored)?,
+        },
+        D::Size { from, to } => Op::Size {
+            from: opt(from, |s| s.name(parse_size))?,
+            to: to.name(parse_size)?,
+        },
+        D::Category { from, to } => Op::Category {
+            from: opt(from, |s| s.name(parse_category))?,
+            to: to.name(parse_category)?,
+        },
     })
 }
 
@@ -2842,6 +2886,9 @@ mod tests {
             hash: ContentHash([7; 32]),
         });
         Item {
+            priority: None,
+            size: None,
+            category: None,
             id: ItemId::from_raw([0; 5]),
             ty: pernix_model::ItemType::Spec,
             status: pernix_model::Status::Pr,

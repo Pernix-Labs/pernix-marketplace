@@ -22,7 +22,7 @@ use crate::pr::PrState;
 use crate::project::RulingSource;
 use crate::qa::{CaseResult, CaseReview, QaPhase};
 use crate::review::Verdict;
-use crate::status::{ItemType, Skips, Status};
+use crate::status::{Category, ItemType, Priority, Size, Skips, Status};
 use crate::text::{ContentHash, DispatchId, GitSha, Handle, IdemKey, ProjectKey, RepoKey, TaskId};
 use crate::time::Millis;
 
@@ -792,6 +792,15 @@ pub struct BoardEntry<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub outcome: Option<Outcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub priority: Option<Priority>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub size: Option<Size>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub category: Option<Category>,
 }
 
 /// Seal state of the item's committed files (P3 seals).
@@ -888,6 +897,15 @@ pub struct ItemView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub role_agents: Option<Vec<crate::role_agent::RoleAgentView>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub priority: Option<Priority>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub size: Option<Size>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub category: Option<Category>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

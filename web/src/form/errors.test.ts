@@ -106,6 +106,9 @@ const locks = [
   [{ "auto-approve": "design" }, "autoApprove"],
   ["auto-merge", "autoMerge"],
   ["needs-qa", "needsQa"],
+  ["priority", "priority"],
+  ["size", "size"],
+  ["category", "category"],
   ["assignee", null],
 ] as const satisfies readonly (readonly [Field, FieldKey | null])[];
 

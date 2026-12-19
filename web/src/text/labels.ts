@@ -1,10 +1,13 @@
 import type {
+  Category,
   DocGate,
   DocKind,
   Effort,
   FlagKind,
   ItemType,
   Outcome,
+  Priority,
+  Size,
   Stage,
   Status,
   SystemStatus,
@@ -122,6 +125,54 @@ export function stageLabel(s: Stage): string {
 
 export function effortLabel(e: Effort): string {
   return e;
+}
+
+/** Shown for a missing value (priority, size, category, history `from`). */
+export const NOT_SET = "Not set";
+
+export function priorityLabel(p: Priority): string {
+  switch (p) {
+    case "low":
+      return "Low";
+    case "medium":
+      return "Medium";
+    case "high":
+      return "High";
+    case "urgent":
+      return "Urgent";
+    default:
+      return assertNever(p, String(p));
+  }
+}
+
+export function sizeLabel(s: Size): string {
+  switch (s) {
+    case "tiny":
+      return "Tiny";
+    case "small":
+      return "Small";
+    case "medium":
+      return "Medium";
+    case "large":
+      return "Large";
+    default:
+      return assertNever(s, String(s));
+  }
+}
+
+export function categoryLabel(c: Category): string {
+  switch (c) {
+    case "feature":
+      return "Feature";
+    case "bug":
+      return "Bug";
+    case "nfr":
+      return "NFR";
+    case "chore":
+      return "Chore";
+    default:
+      return assertNever(c, String(c));
+  }
 }
 
 export function untilLabel(u: Until): string {

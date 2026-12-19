@@ -1,11 +1,14 @@
 import type {
   BoardEntry,
+  Category,
   CommandKind,
   CreateItem,
   DocKind,
   Effort,
   ItemType,
   ItemView,
+  Priority,
+  Size,
   Stage,
   SystemStatus,
   Until,
@@ -22,6 +25,9 @@ export type FieldKey =
   | "agent"
   | "model"
   | "effort"
+  | "priority"
+  | "size"
+  | "category"
   | "deps"
   | "skips"
   | "reason"
@@ -38,6 +44,9 @@ export type FormValues = {
   agent: string;
   model: string;
   effort: Effort | "";
+  priority: Priority | "";
+  size: Size | "";
+  category: Category | "";
   deps: Dep[];
   skips: Stage[];
   reason: string;
@@ -59,6 +68,9 @@ const KEYS = Object.keys({
   agent: 0,
   model: 0,
   effort: 0,
+  priority: 0,
+  size: 0,
+  category: 0,
   deps: 0,
   skips: 0,
   reason: 0,
@@ -118,6 +130,9 @@ export function defaults(
     agent: "",
     model: "",
     effort: "",
+    priority: "",
+    size: "",
+    category: "",
     deps: [],
     skips: [],
     reason: "",
@@ -174,6 +189,9 @@ export function fromView(v: ItemView): FormValues {
     agent: v.agent ?? "",
     model: v.model ?? "",
     effort: v.effort ?? "",
+    priority: v.priority ?? "",
+    size: v.size ?? "",
+    category: v.category ?? "",
     deps: v.deps.map(({ target, until }) => ({ target, until })),
     skips: [...v.skips],
     reason: "",

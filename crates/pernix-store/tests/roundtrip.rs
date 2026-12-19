@@ -677,6 +677,9 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
     let ar = |b: u16| actor_ref(b, n);
     let (agent, model, eff, _) = (h.names.1, h.names.2, h.names.3, h.names.0);
     let mut item = Item {
+        priority: None,
+        size: None,
+        category: None,
         id: id5(h.id),
         ty: if h.ty { ItemType::Spec } else { ItemType::Task },
         status: pick(&Status::ALL, h.status),

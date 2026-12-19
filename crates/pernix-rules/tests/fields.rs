@@ -607,7 +607,13 @@ fn edit_of(item: &Item, field: Field) -> Option<CommandKind> {
         }
         Field::AutoMerge => CommandKind::SetAutoMerge { on: Some(true) },
         Field::NeedsQa => CommandKind::DeclareQa { needs: true },
-        Field::Project | Field::Repo | Field::Assignee | Field::Dependency => {
+        Field::Project
+        | Field::Repo
+        | Field::Assignee
+        | Field::Dependency
+        | Field::Priority
+        | Field::Size
+        | Field::Category => {
             return None;
         }
     })

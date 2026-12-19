@@ -180,6 +180,9 @@ fn lww_diff(w: &[u8], l: &[u8]) -> (Vec<Field>, Option<MachineName>, Option<Mach
             Field::Dependency => "blockedBy",
             Field::AutoMerge => "autoMerge",
             Field::NeedsQa => "needsQa",
+            Field::Priority => "priority",
+            Field::Size => "size",
+            Field::Category => "category",
         };
         w.0.get(key) != l.0.get(key)
     };

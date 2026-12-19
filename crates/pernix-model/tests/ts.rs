@@ -577,7 +577,7 @@ fn generated_types_additive() {
     // p119 P1 appends `needsQa?` and `spike?` after it, it_59e90fcbf6 `roleAgents?`.
     assert!(
         item.iter().any(|l| l.ends_with(
-            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, };"
+            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, priority?: Priority, size?: Size, category?: Category, };"
         ) && l.contains(" autoApprove: Array<DocKind>, ")),
         "{item:?}"
     );
@@ -597,6 +597,10 @@ fn generated_types_additive() {
         "AutoApproveDefault.ts",
         "SetAutoApproveDefault.ts",
     ] {
+        assert!(new.contains_key(name), "{name} missing");
+    }
+    // priority-size Data Models: the three new enum files.
+    for name in ["Priority.ts", "Size.ts", "Category.ts"] {
         assert!(new.contains_key(name), "{name} missing");
     }
     // listen-addresses Data Models: the eight new files.
@@ -630,7 +634,7 @@ fn generated_types_additive() {
         // p119 P1 appends the QA declaration and Spike members after them.
         (
             "Op.ts",
-            r#" | { "dag": DagChange } | "merge-requested" | { "merge-refused": MergeRefusal } | { "qa-declared": { from: boolean | null, to: boolean, } } | { "spike-report": string } | { "spike-accepted": SpikeAccept } | { "role-agent": RoleAgentChange };"#,
+            r#" | { "dag": DagChange } | "merge-requested" | { "merge-refused": MergeRefusal } | { "qa-declared": { from: boolean | null, to: boolean, } } | { "spike-report": string } | { "spike-accepted": SpikeAccept } | { "role-agent": RoleAgentChange } | { "priority": { from: Priority | null, to: Priority, quote: string | null, } } | { "size": { from: Size | null, to: Size, } } | { "category": { from: Category | null, to: Category, } };"#,
         ),
         (
             "RuleError.ts",

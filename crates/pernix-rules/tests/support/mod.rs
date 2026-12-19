@@ -340,6 +340,9 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
     use Status::*;
     let active_or_later = !matches!(status, Draft | Planned);
     let mut item = Item {
+        priority: None,
+        size: None,
+        category: None,
         id: id(1),
         ty,
         status,

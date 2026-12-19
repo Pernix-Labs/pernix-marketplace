@@ -6,9 +6,10 @@ use core::fmt;
 use pernix_model::Op;
 use pernix_model::text::{parse_agent_name, parse_handle, parse_model_name};
 use pernix_model::{
-    Actor, AgentActor, Approver, AttachmentKind, CaseOutcome, Ci, DocGate, DocKind, Effort,
-    EndReason, FailClass, Field, ItemId, ItemType, MediaType, Millis, Outcome, OverrideOf,
-    PrVerdict, QaPhase, RedCause, Skips, Stage, Status, TextError, TextField, Until, Verdict, Via,
+    Actor, AgentActor, Approver, AttachmentKind, CaseOutcome, Category, Ci, DocGate, DocKind,
+    Effort, EndReason, FailClass, Field, ItemId, ItemType, MediaType, Millis, Outcome, OverrideOf,
+    PrVerdict, Priority, QaPhase, RedCause, Size, Skips, Stage, Status, TextError, TextField,
+    Until, Verdict, Via,
 };
 
 const DAY_MS: i64 = 86_400_000;
@@ -237,6 +238,24 @@ names!(Stage, stage_name, parse_stage, STAGE {
     [Stage::Qa] "qa",
     [Stage::Pr] "pr",
 });
+names!(Priority, priority_name, parse_priority, PRIORITY {
+    [Priority::Low] "low",
+    [Priority::Medium] "medium",
+    [Priority::High] "high",
+    [Priority::Urgent] "urgent",
+});
+names!(Size, size_name, parse_size, SIZE {
+    [Size::Tiny] "tiny",
+    [Size::Small] "small",
+    [Size::Medium] "medium",
+    [Size::Large] "large",
+});
+names!(Category, category_name, parse_category, CATEGORY {
+    [Category::Feature] "feature",
+    [Category::Bug] "bug",
+    [Category::Nfr] "nfr",
+    [Category::Chore] "chore",
+});
 /// Open value (R-3b): the bytes are the value, so `low`, `medium`, `high` keep their bytes.
 pub(crate) fn effort_name(e: &Effort) -> &str {
     e.as_str()
@@ -335,6 +354,9 @@ names!(Field, field_name, parse_field, FIELD {
     [Field::AutoApprove(DocKind::Tasks)] "auto-approve-tasks",
     [Field::AutoMerge] "auto-merge",
     [Field::NeedsQa] "needs-qa",
+    [Field::Priority] "priority",
+    [Field::Size] "size",
+    [Field::Category] "category",
 });
 
 /// `merged | report | dropped | superseded <item id>`.
@@ -428,7 +450,7 @@ pub(crate) fn parse_attachment_kind(s: &str) -> Option<AttachmentKind> {
 
 /// Every `op` name, in `Op` declaration order; the serde tags in `lines` are checked against it.
 #[cfg(test)]
-pub(crate) const OP_NAMES: [&str; 59] = [
+pub(crate) const OP_NAMES: [&str; 62] = [
     "created",
     "status",
     "outcome",
@@ -488,6 +510,9 @@ pub(crate) const OP_NAMES: [&str; 59] = [
     "spike-report",
     "spike-accepted",
     "role-agent",
+    "priority",
+    "size",
+    "category",
 ];
 
 /// Kebab name of an `Op` variant; exhaustive, so a new P2 variant fails to compile here.
@@ -553,6 +578,9 @@ pub(crate) const fn op_name(op: &Op) -> &'static str {
         Op::SpikeReport(_) => 56,
         Op::SpikeAccepted(_) => 57,
         Op::RoleAgent(_) => 58,
+        Op::Priority { .. } => 59,
+        Op::Size { .. } => 60,
+        Op::Category { .. } => 61,
     };
     OP_NAMES[i]
 }
@@ -789,6 +817,9 @@ mod tests {
             END_REASON end_reason_name parse_end_reason,
             OVERRIDE_OF override_of_name parse_override_of,
             FIELD field_name parse_field,
+            PRIORITY priority_name parse_priority,
+            SIZE size_name parse_size,
+            CATEGORY category_name parse_category,
         );
         assert_eq!(STATUS.len(), Status::ALL.len());
         assert_eq!(Field::ALL.map(field_name), FIELD);

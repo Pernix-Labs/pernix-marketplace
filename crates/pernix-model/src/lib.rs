@@ -95,7 +95,7 @@ pub use review::{ReviewRound, ReviewState, Verdict};
 pub use role_agent::{
     AgentRole, OnceAgent, RoleAgent, RoleAgentChange, RoleAgentLevel, RoleAgentSet, RoleAgentView,
 };
-pub use status::{ItemType, Skips, Stage, Status, StatusSet};
+pub use status::{Category, ItemType, Priority, Size, Skips, Stage, Status, StatusSet};
 pub use text::{
     AgentName, ContentHash, DispatchId, GitSha, Handle, IdemKey, InlineStr, MachineName, ModelName,
     ProjectKey, RepoKey, TaskId, TextError, TextField,

@@ -16,9 +16,9 @@ use std::path::{Path, PathBuf};
 
 use pernix_model::text::{parse_agent_name, parse_idem_key, parse_machine_name, parse_model_name};
 use pernix_model::{
-    ActorRef, CaseReview, Channel, Check, CheckState, Ci, Effort, Field, FlagReason, Id, ItemType,
-    LwwLoss, Millis, Observations, Op, Post, RuleError, SealCheck, Stage, StartRequest, Status,
-    Thread, ThreadState, Verdict,
+    ActorRef, CaseReview, Category, Channel, Check, CheckState, Ci, Effort, Field, FlagReason, Id,
+    ItemType, LwwLoss, Millis, Observations, Op, Post, Priority, RuleError, SealCheck, Size, Stage,
+    StartRequest, Status, Thread, ThreadState, Verdict,
 };
 use pernix_store::testing::{load_dir, save_dir};
 use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts};
@@ -484,6 +484,81 @@ fn old_effort_values_round_trip_byte_identical() {
         assert!(t.paths.is_empty(), "{v} re-save wrote {:?}", t.paths);
         assert_eq!(files(&dir), want, "{v}");
     }
+}
+
+/// R5.1: an item with priority, size and category keeps its keys after `machine`, and each of
+/// the three history lines is written as one op. Load equals the item; re-save writes nothing.
+#[test]
+fn priority_size_category_round_trip_byte_identical() {
+    let s = Scratch::new();
+    let main = s.repo("r");
+    let mut repo = open(&s, &main);
+    repo.set_machine(&parse_machine_name("mac-7f3a").unwrap())
+        .unwrap();
+    let staging = s.root.join("staging");
+    let mut buf = Vec::new();
+    let mut it = rules::fixture(ItemType::Spec, Status::Planned);
+    it.id = Id::from_raw([0x3f, 0x9a, 0x02, 0xc3, 0]);
+    it.priority = Some(Priority::High);
+    it.size = Some(Size::Small);
+    it.category = Some(Category::Bug);
+    let events = [
+        Op::Priority {
+            from: None,
+            to: Priority::High,
+            quote: None,
+        },
+        Op::Size {
+            from: None,
+            to: Size::Small,
+        },
+        Op::Category {
+            from: None,
+            to: Category::Bug,
+        },
+    ];
+    for (n, op) in events.into_iter().enumerate() {
+        it.history.append(
+            Millis(20 + n as i64),
+            ActorRef::Human,
+            Channel::Ui,
+            parse_idem_key(&format!("pq-{n}")).unwrap(),
+            1,
+            op,
+        );
+    }
+    repo.create(&it, Millis(30)).unwrap();
+    let dir = repo.item_dir(it.id).unwrap();
+    let want = files(&dir);
+    let text = |name: &str| {
+        let (_, b) = want.iter().find(|(p, _)| p == name).unwrap();
+        String::from_utf8_lossy(b).into_owned()
+    };
+    let head = text("item.md");
+    let lines: Vec<&str> = head.lines().collect();
+    let m = lines
+        .iter()
+        .position(|l| l.starts_with("machine: "))
+        .unwrap();
+    assert_eq!(
+        lines[m + 1..m + 5],
+        ["priority: high", "size: small", "category: bug", "---"],
+        "{head}"
+    );
+    let history = text("history.jsonl");
+    assert_eq!(history.lines().count(), 3, "{history}");
+    for line in [
+        r#""op":"priority","to":"high"}"#,
+        r#""op":"size","to":"small"}"#,
+        r#""op":"category","to":"bug"}"#,
+    ] {
+        assert!(history.contains(line), "{line}: {history}");
+    }
+    let (got, mut p) = load_dir(&dir, &mut buf).unwrap();
+    assert_eq!(got, it);
+    let t = save_dir(&dir, &got, &mut p, &staging, Millis(40), &mut buf, None).unwrap();
+    assert!(t.paths.is_empty(), "re-save wrote {:?}", t.paths);
+    assert_eq!(files(&dir), want);
 }
 
 /// R4.2: main-era files carry no `dag` key and load as not materialized, re-save byte-identical

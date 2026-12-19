@@ -7,13 +7,13 @@ use crate::assignment::AssignmentRecord;
 use crate::attachment::Attachment;
 use crate::dag::Dag;
 use crate::docs::{DocKind, DocSet, DocState};
-use crate::history::History;
+use crate::history::{History, Op};
 use crate::id::{AttachmentId, ItemId};
 use crate::note::{Note, Submission};
 use crate::pr::PrState;
 use crate::qa::QaState;
 use crate::review::ReviewState;
-use crate::status::{ItemType, Skips, Status};
+use crate::status::{Category, ItemType, Priority, Size, Skips, Status};
 use crate::text::{AgentName, GitSha, InlineStr, ModelName, ProjectKey, RepoKey};
 use crate::thread::Thread;
 use crate::time::Millis;
@@ -32,6 +32,11 @@ pub struct Item {
     pub agent: Option<AgentName>,
     pub model: Option<ModelName>,
     pub effort: Option<Effort>,
+    /// None = not set (an item from before priority existed has none).
+    pub priority: Option<Priority>,
+    /// Stored size. None = not set; see `size_resolved`.
+    pub size: Option<Size>,
+    pub category: Option<Category>,
     pub assignee: Assignee,
     pub deps: Vec<Dependency>,
     pub skips: Skips,
@@ -68,6 +73,28 @@ pub struct Item {
 }
 
 impl Item {
+    /// Stored size; a Task without one is Tiny (R5.2).
+    pub fn size_resolved(&self) -> Option<Size> {
+        self.size
+            .or_else(|| (self.ty == ItemType::Task).then_some(Size::Tiny))
+    }
+
+    /// The newest priority event that set the current value was by the human or carries a quote (R2.3).
+    /// `to` must match: after a merge the history's last line may belong to the value that lost.
+    pub fn priority_human_set(&self) -> bool {
+        self.history
+            .as_slice()
+            .iter()
+            .rev()
+            .find_map(|e| match &e.op {
+                Op::Priority { to, quote, .. } if Some(*to) == self.priority => {
+                    Some(e.actor == ActorRef::Human || quote.is_some())
+                }
+                _ => None,
+            })
+            .unwrap_or(false)
+    }
+
     /// Own value, else `default`, for every type (R9.1).
     pub fn auto_merge_resolved(&self, default: bool) -> bool {
         self.auto_merge.unwrap_or(default)

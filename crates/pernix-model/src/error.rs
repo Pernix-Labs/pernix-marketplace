@@ -403,10 +403,13 @@ pub enum Field {
     AutoApprove(DocKind),
     AutoMerge,
     NeedsQa,
+    Priority,
+    Size,
+    Category,
 }
 
 impl Field {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 22] = [
         Self::Type,
         Self::Project,
         Self::Repo,
@@ -426,6 +429,9 @@ impl Field {
         Self::AutoApprove(DocKind::Tasks),
         Self::AutoMerge,
         Self::NeedsQa,
+        Self::Priority,
+        Self::Size,
+        Self::Category,
     ];
 }
 
