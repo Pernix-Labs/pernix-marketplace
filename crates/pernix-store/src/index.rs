@@ -361,7 +361,7 @@ impl Index {
             agent,
             model,
             priority,
-            size,
+            size: size.or_else(|| (ty == ItemType::Task).then_some(Size::Tiny)),
             category,
             status_since: since.ok_or(missing)?,
             wrote: wrote.ok_or(missing)?,
@@ -619,5 +619,26 @@ mod tests {
     #[test]
     fn entry_is_at_most_112_bytes() {
         assert!(size_of::<Entry>() <= 112, "{}", size_of::<Entry>());
+    }
+
+    #[test]
+    fn scan_reads_a_task_without_size_as_tiny() {
+        let head = |ty: &str| {
+            format!(
+                "---\ntype: {ty}\nstatus: draft\nstatusSince: 1970-01-01T00:00:00.020Z\n\
+                 title: Fixture\nproject: pernix\nrepo: pernix\nblockedBy: []\n\
+                 skips: []\nrev: 1\nwrote: 1970-01-01T00:00:00.020Z\n---\n"
+            )
+        };
+        let mut ix = Index::default();
+        let mut scratch = Vec::new();
+        let (task, _) = ix
+            .parse(head("task").as_bytes(), &mut scratch)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        let (spec, _) = ix
+            .parse(head("spec").as_bytes(), &mut scratch)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(task.size, Some(Size::Tiny));
+        assert_eq!(spec.size, None);
     }
 }
