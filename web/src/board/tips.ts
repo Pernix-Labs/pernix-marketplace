@@ -47,20 +47,29 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
     place(t, icon);
   };
 
+  // The open tooltip box and the strip between it and its icon, where they overlap sideways.
+  const near = (x: number, y: number) => {
+    if (!anchor || !tip || tip.hidden) return false;
+    const b = tip.getBoundingClientRect();
+    const r = anchor.getBoundingClientRect();
+    const inside = (l: number, t: number, rt: number, bt: number) =>
+      x >= l && x <= rt && y >= t && y <= bt;
+    return (
+      inside(b.left, b.top, b.right, b.bottom) ||
+      inside(
+        Math.max(b.left, r.left),
+        Math.min(b.bottom, r.bottom),
+        Math.min(b.right, r.right),
+        Math.max(b.top, r.top),
+      )
+    );
+  };
+
   document.addEventListener(
     "pointermove",
     (e) => {
       if (e.pointerType === "touch" || e.buttons) return;
-      if (anchor && tip && !tip.hidden) {
-        const b = tip.getBoundingClientRect();
-        if (
-          e.clientX >= b.left &&
-          e.clientX <= b.right &&
-          e.clientY >= b.top &&
-          e.clientY <= b.bottom
-        )
-          return;
-      }
+      if (near(e.clientX, e.clientY)) return;
       const hits = document.elementsFromPoint(e.clientX, e.clientY);
       const card = hits.find(
         (h): h is HTMLElement =>
@@ -95,10 +104,16 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
     { signal },
   );
 
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Escape") close();
+    },
+    { signal },
+  );
   root.addEventListener(
     "keydown",
     (e) => {
-      if (e.key === "Escape") return close();
       const t = e.target;
       if (!(t instanceof Element) || !t.matches(".px-card__link")) return;
       if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -117,6 +132,7 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
           : right
             ? Math.min(at + 1, icons.length - 1)
             : Math.max(at - 1, 0);
+      icons[next].scrollIntoView({ block: "nearest", inline: "nearest" });
       show(icons[next]);
       announce(icons[next].dataset.tip ?? "");
     },
@@ -135,7 +151,7 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
     refresh() {
       if (!anchor) return;
       if (!anchor.isConnected || !anchor.hasAttribute("data-tip")) return close();
-      rect = anchor.getBoundingClientRect();
+      // `rect` stays the opening rect: a re-render must not hide a later scroll.
       const t = node();
       t.textContent = anchor.dataset.tip ?? "";
       place(t, anchor);
