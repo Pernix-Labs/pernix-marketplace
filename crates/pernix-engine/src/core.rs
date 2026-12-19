@@ -1925,6 +1925,7 @@ impl Core {
                 self.live.view(&o.dispatch, o.started, now, mono).state
             }),
             outcome: d.and_then(|d| d.outcome),
+            start_agent: None,
         }
     }
 

@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use pernix_model::error::PreFailure;
-use pernix_model::text::{parse_handle, parse_idem_key};
+use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_model_name};
 use pernix_model::wire::*;
 use pernix_model::*;
 use serde::Deserialize;
@@ -638,6 +638,12 @@ fn item_board_events() {
         skips: Some(Skips::NONE.with(Stage::Qa)),
         liveness: Some(LivenessState::Idle),
         outcome: Some(Outcome::Superseded(item())),
+        start_agent: Some(StartAgent {
+            state: StartAgentState::Started,
+            agent: Some(parse_agent_name("claude").unwrap()),
+            model: Some(parse_model_name("m").unwrap()),
+            effort: Effort::parse("high"),
+        }),
     };
     let moves = item_view(&op, &err, &docs, &cases).moves;
     roundtrip!(
@@ -650,6 +656,12 @@ fn item_board_events() {
                     size: None,
                     category: None,
                     moves: Some(moves),
+                    start_agent: Some(StartAgent {
+                        state: StartAgentState::Missing,
+                        agent: None,
+                        model: None,
+                        effort: None,
+                    }),
                     ..entry
                 },
             ],
