@@ -219,6 +219,7 @@
 }
 .px-card__link:focus-visible {
   outline: none;
+  box-shadow: none;
 }
 .px-card__link::after {
   content: "";
@@ -274,14 +275,13 @@
   min-width: 0;
 }
 .px-card__top {
+  flex-wrap: wrap;
   min-height: 20px;
 }
 .px-card__id {
-  flex: 1;
-  min-width: 0;
   color: var(--ink-2);
   font: var(--type-mono-12);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 .px-card__icons {
   display: flex;
@@ -306,6 +306,19 @@
   flex-wrap: wrap;
   gap: 6px 8px;
   min-height: 20px;
+}
+.px-card__agent {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.px-card .px-who__plan,
+.px-card .px-who__eff {
+  flex: none;
+  font: var(--type-caption-12);
+  white-space: nowrap;
 }
 .px-card__err {
   color: var(--negative-600);
@@ -430,13 +443,20 @@
   color: var(--surface);
 }
 :is(.px-card, .px-iconsheet) .px-pip--pending-review {
-  border: 1px solid var(--caution-600);
-  box-shadow: inset 0 0 0 0.5px var(--caution-600);
-  background:
-    radial-gradient(circle 4px at calc(100% - 3px) 3px, var(--caution-600) 98%, transparent)
-    no-repeat,
-    var(--caution-50);
+  border: 1.5px solid var(--caution-600);
+  background: var(--caution-50);
   color: var(--caution-600);
+}
+:is(.px-card, .px-iconsheet) .px-pip--pending-review::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--surface);
+  border-radius: 50%;
+  background: var(--caution-600);
 }
 :is(.px-card, .px-iconsheet) .px-pip--changes-requested {
   border: 1.5px solid var(--negative-600);
@@ -446,7 +466,7 @@
   line-height: 11px;
 }
 
-.px-board--dim .px-card {
+.px-board--dim .px-card:not(.px-skelcard) {
   border-style: dashed;
   background: var(--surface-inset);
 }
@@ -461,13 +481,18 @@
   justify-content: center;
   padding: var(--space-12) var(--space-4);
 }
-.px-skelcard > .px-skel {
+.px-skelcard .px-skel {
   height: 12px;
 }
 .px-skelcard__top {
   width: 96px;
 }
 .px-skelcard__title {
+  display: flex;
+  align-items: center;
+  min-height: 18px;
+}
+.px-skelcard__title .px-skel {
   width: 220px;
 }
 .px-skelcard__foot {
@@ -491,6 +516,12 @@
 }
 .px-board__list .px-card__title {
   font: var(--type-touch-15-strong);
+}
+.px-board__list .px-skelcard__title {
+  min-height: 20px;
+}
+.px-board__list .px-skelcard .px-card__top {
+  min-height: 24px;
 }
 .px-switch {
   display: flex;

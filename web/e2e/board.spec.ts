@@ -464,6 +464,10 @@ for (const scheme of ["light", "dark"] as const)
       els.map((el) => {
         const b = getComputedStyle(el, "::before");
         const r = el.getBoundingClientRect();
+        // The pending-review dot sits outside the box by design, so the letter is measured, not the box's overflow.
+        const ctx = document.createElement("canvas").getContext("2d");
+        if (ctx) ctx.font = `${b.fontWeight} ${b.fontSize} ${b.fontFamily}`;
+        const textWidth = ctx?.measureText(b.content.replace(/"/g, "")).width ?? 0;
         return {
           i: el.getAttribute("data-i"),
           content: b.content,
@@ -471,7 +475,7 @@ for (const scheme of ["light", "dark"] as const)
           visibility: b.visibility,
           ink: b.color !== getComputedStyle(el).backgroundColor,
           sized: parseFloat(b.fontSize) > 0 && r.width > 0 && r.height > 0,
-          clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+          clipped: textWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
         };
       }),
     );
@@ -559,11 +563,14 @@ test("long title, long names, all flags and all icons fit the card", async ({
           })
           .map((c2) => `${a.className} / ${c2.className}`),
       );
+      const idRange = document.createRange();
+      idRange.selectNodeContents(c.querySelector(".px-card__id") as Element);
       return {
         parts: parts.length,
         outside: outside.map((el) => el.className),
         overlap,
         fits: c.scrollWidth <= c.clientWidth,
+        idLines: idRange.getClientRects().length,
       };
     });
   for (const width of [200, 256, 358]) {
@@ -574,6 +581,7 @@ test("long title, long names, all flags and all icons fit the card", async ({
       outside: [],
       overlap: [],
       fits: true,
+      idLines: 1,
     });
   }
   await page.evaluate(() => {
@@ -584,6 +592,6 @@ test("long title, long names, all flags and all icons fit the card", async ({
     (el as HTMLElement).style.width = "358px";
   });
   const at200 = await measure();
-  expect(at200).toMatchObject({ outside: [], overlap: [], fits: true });
+  expect(at200).toMatchObject({ outside: [], overlap: [], fits: true, idLines: 1 });
   expect(at200.parts).toBeGreaterThan(10);
 });
