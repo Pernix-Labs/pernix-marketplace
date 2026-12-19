@@ -241,7 +241,7 @@ PR text carries:
   - Gate: web gates.
   - Acceptance: web gates green. Category is not read in `order.ts`. No server sort.
 
-- [ ] 4 Web: form and item page
+- [x] 4 Web: form and item page
   - Deps: 2
   - Files: web/src/form/state.ts, web/src/form/state.test.ts, web/src/form/text.ts, web/src/form/errors.ts, web/src/form/errors.test.ts, web/src/form/MainPanel.tsx, web/src/form/FormPage.tsx, web/src/form/page.test.tsx, web/src/form/submit.test.ts, web/src/item/Details.tsx, web/src/item/item.test.tsx, web/e2e/form-create.spec.ts, web/e2e/form-edit.spec.ts
   - Agent: claude:claude-haiku-5-5:high
