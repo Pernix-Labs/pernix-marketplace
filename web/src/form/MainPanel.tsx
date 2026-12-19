@@ -8,7 +8,7 @@ import { Radio } from "../ui/Radio";
 import { Select } from "../ui/Select";
 import { TextField } from "../ui/TextField";
 import { toast } from "../ui/toasts";
-import { type FieldKey, type FormValues, SIZES } from "./state";
+import { type FieldKey, type FormValues, retype, SIZES } from "./state";
 import {
   DESCRIPTION_HELPER,
   DESCRIPTION_PLACEHOLDER,
@@ -48,12 +48,15 @@ export function MainPanel({
   field,
   mobile,
   item,
+  saved = null,
   followUp,
   sizeHelp,
   roHelp,
   onUploading,
 }: PanelProps & {
   item: string | null;
+  /** The item's saved type and size as a form; absent or null on create. */
+  saved?: Pick<FormValues, "type" | "size"> | null;
   followUp: string | null;
   sizeHelp?: string | null;
   /** Helper under a read-only description (Done, Abandoned or another login's item). */
@@ -68,17 +71,6 @@ export function MainPanel({
   const cat = field("category");
   const [m, setM] = useState<Mod | null>(null);
   const api = useRef<EditorApi>(undefined);
-  const retype = (t: ItemType): Partial<FormValues> => ({
-    type: t,
-    size:
-      t === "task"
-        ? item === null
-          ? ""
-          : "tiny"
-        : SIZES[t].some((s) => s === v.size)
-          ? v.size
-          : "",
-  });
   return (
     <section class="px-panel px-form__panel">
       <div data-field="type">
@@ -89,7 +81,7 @@ export function MainPanel({
           value={v.type}
           invalid={!!type.error}
           readOnly={type.readOnly}
-          onChange={(t) => set(retype(t as ItemType))}
+          onChange={(t) => set(retype(v, t as ItemType, item !== null, saved))}
         />
       </div>
       <div class="px-form__pair">
