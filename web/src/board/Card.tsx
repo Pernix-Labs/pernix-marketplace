@@ -1,7 +1,17 @@
-import { Component } from "preact";
+import { Component, Fragment } from "preact";
 import type { BoardEntry, DocKind, FlagKind } from "../api";
 import { Link } from "../router";
-import { docLabel, flagLabel, gateLabel, isReplaced, statusText, typeLabel } from "../text/labels";
+import {
+  categoryLabel,
+  docLabel,
+  flagLabel,
+  gateLabel,
+  isReplaced,
+  priorityLabel,
+  sizeLabel,
+  statusText,
+  typeLabel,
+} from "../text/labels";
 import { age } from "../time";
 import { Assignee, assigneeName } from "../ui/Assignee";
 import { Copyable } from "../ui/Copyable";
@@ -41,6 +51,14 @@ export type CardProps = {
 export const sortedFlags = (e: Pick<BoardEntry, "flags">) =>
   [...e.flags].sort((a, b) => SEVERITY.indexOf(a.kind) - SEVERITY.indexOf(b.kind));
 
+/** Category word alone, then "Priority X" and "Size X"; a missing value has no text (R8.3, R8.4). */
+const valueTexts = (e: Pick<BoardEntry, "category" | "priority" | "size">): string[] =>
+  [
+    e.category && categoryLabel(e.category),
+    e.priority && `Priority ${priorityLabel(e.priority)}`,
+    e.size && `Size ${sizeLabel(e.size)}`,
+  ].filter((t): t is string => !!t);
+
 const pips = (e: BoardEntry) =>
   e.type === "spec" && e.gates
     ? e.gates.map((g, i) => `${docLabel(KINDS[i])} ${gateLabel(g)}`).join(", ")
@@ -53,6 +71,7 @@ export function cardName(e: BoardEntry, now: number): string {
     e.id,
     typeLabel(e.type),
     e.title,
+    ...valueTexts(e),
     ...sortedFlags(e).map((f) => `${flagLabel(f.kind)} ${age(f.raisedAt, now)}`),
     assigneeName(e.assignee),
     pips(e),
@@ -90,6 +109,7 @@ function CardView({ entry: e, now }: CardProps) {
   const terminal = e.status === "done" || e.status === "abandoned";
   const replaced = isReplaced(e.status, e.outcome);
   const flags = sortedFlags(e);
+  const values = valueTexts(e);
   const movable = e.writable && !terminal;
   return (
     <article
@@ -119,8 +139,13 @@ function CardView({ entry: e, now }: CardProps) {
         onFocus={prefetch}
       >
         <span class="px-card__title">{e.title}</span>{" "}
-        {flags.length > 0 && (
+        {(values.length > 0 || flags.length > 0) && (
           <span class="px-card__flags">
+            {values.map((t) => (
+              <Fragment key={t}>
+                <span class="px-type">{t}</span>{" "}
+              </Fragment>
+            ))}
             {flags.map((f) => (
               <FlagChip
                 key={f.kind}

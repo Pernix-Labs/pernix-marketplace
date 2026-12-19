@@ -5,6 +5,8 @@ import { columns, STATUSES } from "./order";
 
 const e = (id: string, status: Status, statusSince: number, title = id) =>
   ({ id, status, statusSince, title }) as BoardEntry;
+const valued = (id: string, status: Status, statusSince: number, o: Partial<BoardEntry>) =>
+  ({ ...e(id, status, statusSince), ...o }) as BoardEntry;
 
 test("nine columns in lifecycle order, sorted by statusSince then id", () => {
   const m = columns([e("c", "qa", 5), e("b", "qa", 1), e("a", "qa", 5), e("d", "done", 0)]);
@@ -38,4 +40,47 @@ test("filter change resets to sort order", () => {
   const changed = [e("a", "qa", 9), e("b", "qa", 2)];
   expect(columns(changed, prev).get("qa")).toEqual(["a", "b"]);
   expect(columns(changed).get("qa")).toEqual(["b", "a"]);
+});
+
+test("Draft and Planned: priority, then size, missing priority as Medium, missing size after Large; other columns keep statusSince", () => {
+  const m = columns([
+    valued("c", "planned", 0, { priority: "medium" }),
+    valued("g", "planned", 4, { priority: "low" }),
+    valued("b", "planned", 1, { size: "tiny" }),
+    valued("m", "planned", 9, { priority: "medium", size: "tiny" }),
+    valued("a", "planned", 5, { priority: "high", size: "small" }),
+    valued("d", "planned", 6, { priority: "medium", size: "large" }),
+    valued("u", "planned", 7, { priority: "urgent", size: "large" }),
+    valued("q1", "qa", 3, { priority: "low", size: "large" }),
+    valued("q2", "qa", 1, { priority: "urgent", size: "tiny" }),
+  ]);
+  expect(m.get("planned")).toEqual(["u", "a", "b", "m", "d", "c", "g"]);
+  expect(m.get("qa")).toEqual(["q2", "q1"]);
+});
+
+test("a priority change re-sorts Planned (R6.4)", () => {
+  const before = [
+    valued("p1", "planned", 1, { priority: "low", size: "tiny" }),
+    valued("p2", "planned", 2, { priority: "high", size: "tiny" }),
+  ];
+  const prev = columns(before);
+  expect(prev.get("planned")).toEqual(["p2", "p1"]);
+  const next = [
+    valued("p1", "planned", 1, { priority: "urgent", size: "tiny" }),
+    valued("p2", "planned", 2, { priority: "high", size: "tiny" }),
+  ];
+  expect(columns(next, prev, before).get("planned")).toEqual(["p1", "p2"]);
+});
+
+test("a statusSince change and a category change keep slots in Planned", () => {
+  const before = [
+    valued("a", "planned", 1, { priority: "medium", size: "small", category: "bug" }),
+    valued("b", "planned", 2, { priority: "medium", size: "small", category: "feature" }),
+  ];
+  const prev = columns(before);
+  const next = [
+    valued("a", "planned", 9, { priority: "medium", size: "small", category: "chore" }),
+    valued("b", "planned", 2, { priority: "medium", size: "small", category: "nfr" }),
+  ];
+  expect(columns(next, prev, before).get("planned")).toEqual(["a", "b"]);
 });

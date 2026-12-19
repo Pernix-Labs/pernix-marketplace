@@ -1,4 +1,6 @@
 import type { BoardEntry } from "../api/BoardEntry";
+import type { Priority } from "../api/Priority";
+import type { Size } from "../api/Size";
 import type { Status } from "../api/Status";
 
 const LIFECYCLE = {
@@ -14,21 +16,35 @@ const LIFECYCLE = {
 } satisfies Record<Status, number>;
 export const STATUSES = Object.keys(LIFECYCLE) as readonly Status[];
 
-// DV16: statusSince ascending, then id.
-const byKey = (a: BoardEntry, b: BoardEntry) =>
-  a.statusSince - b.statusSince || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const PRIORITY = { urgent: 0, high: 1, medium: 2, low: 3 } satisfies Record<Priority, number>;
+const SIZE = { tiny: 0, small: 1, medium: 2, large: 3 } satisfies Record<Size, number>;
+/** Draft and Planned only; 0 elsewhere keeps today's order. Missing: medium, after large. */
+const rank = (e: BoardEntry) =>
+  e.status === "draft" || e.status === "planned"
+    ? PRIORITY[e.priority ?? "medium"] * 5 + (e.size ? SIZE[e.size] : 4)
+    : 0;
 
-// DS4: no prev (mount, filter change) = full sort, else keep slots unless an id enters or leaves the column.
+// R6.1, R6.2: rank, then statusSince ascending, then id.
+const byKey = (a: BoardEntry, b: BoardEntry) =>
+  rank(a) - rank(b) || a.statusSince - b.statusSince || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+// DS4: no prev (mount, filter change) = full sort. Else keep slots unless an id enters or leaves
+// the column or a card's rank changed since `before` (the last render, R6.4). Category is not ranked.
 export function columns(
   entries: BoardEntry[],
   prev?: Map<Status, string[]>,
+  before = entries,
 ): Map<Status, string[]> {
+  const ranks = new Map(before.map((e) => [e.id, rank(e)]));
   const out = new Map<Status, string[]>();
   for (const s of STATUSES) {
     const col = entries.filter((e) => e.status === s);
     const ids = new Set(col.map((e) => e.id));
     const was = prev?.get(s);
-    const same = was?.length === ids.size && was.every((id) => ids.has(id));
+    const same =
+      was?.length === ids.size &&
+      was.every((id) => ids.has(id)) &&
+      col.every((e) => ranks.get(e.id) === rank(e));
     out.set(s, same && was ? was : col.sort(byKey).map((e) => e.id));
   }
   return out;
