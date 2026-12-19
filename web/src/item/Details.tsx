@@ -8,11 +8,15 @@ import { useLive } from "../live";
 import { Link } from "../router";
 import { actorText, refText } from "../text/history";
 import {
+  categoryLabel,
   docLabel,
+  NOT_SET,
+  priorityLabel,
   projectHref,
   projectKey,
   projectLabel,
   repoLabel,
+  sizeLabel,
   stageLabel,
   typeLabel,
 } from "../text/labels";
@@ -333,6 +337,9 @@ export function Details({
       <Panel title="Details">
         <dl class="px-kvs">
           <Kv k="Type">{typeLabel(v.type)}</Kv>
+          <Kv k="Category">{v.category ? categoryLabel(v.category) : NOT_SET}</Kv>
+          <Kv k="Priority">{v.priority ? priorityLabel(v.priority) : NOT_SET}</Kv>
+          <Kv k="Size">{v.size ? sizeLabel(v.size) : NOT_SET}</Kv>
           <Kv k="Assignee">
             <Assignee
               assignee={v.assignee}

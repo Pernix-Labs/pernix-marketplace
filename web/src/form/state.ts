@@ -79,6 +79,12 @@ const KEYS = Object.keys({
   needsQa: 0,
 } satisfies Record<FieldKey, 0>) as FieldKey[];
 
+export const SIZES: Record<ItemType, readonly Size[]> = {
+  task: ["tiny"],
+  spec: ["small", "medium", "large"],
+  spike: ["tiny", "small", "medium", "large"],
+};
+
 const sorted = (xs: string[]) => [...xs].sort();
 
 /** Comparable form of a field; sets (deps, skips, autoApprove) compare without order. */
@@ -170,6 +176,9 @@ export function createPlan(v: FormValues): CreateItem {
   // A Spike takes no Auto Merge, skips or QA declaration (R1.6, R2.5).
   if (v.autoMerge !== null && v.type !== "spike") body.autoMerge = v.autoMerge;
   if (v.needsQa !== null && v.type === "task") body.needsQa = v.needsQa;
+  if (v.priority !== "") body.priority = v.priority;
+  if (v.category !== "") body.category = v.category;
+  if (v.size !== "" && v.type !== "task") body.size = v.size;
   if (v.deps.length > 0) body.deps = v.deps.map(({ target, until }) => ({ target, until }));
   const skips = v.type === "spec" ? v.skips : v.skips.filter((s) => s !== "qa");
   if (skips.length > 0 && v.type !== "spike") {
@@ -215,7 +224,13 @@ export function equal(a: FormValues, b: FormValues): boolean {
 export function diff(v: FormValues, view: ItemView): { cmd: CommandKind; field: FieldKey }[] {
   const b = fromView(view);
   const out: { cmd: CommandKind; field: FieldKey }[] = [];
-  if (v.type !== b.type) out.push({ cmd: { kind: "edit-type", type: v.type }, field: "type" });
+  const size = v.size === "" || v.size === b.size ? undefined : v.size;
+  if (v.type !== b.type)
+    out.push({
+      cmd: { kind: "edit-type", type: v.type, ...(size ? { size } : {}) },
+      field: "type",
+    });
+  else if (size) out.push({ cmd: { kind: "edit-size", size }, field: "size" });
   if (v.title !== b.title)
     out.push({ cmd: { kind: "edit-title", title: v.title }, field: "title" });
   if (v.description !== b.description)
@@ -227,6 +242,13 @@ export function diff(v: FormValues, view: ItemView): { cmd: CommandKind; field: 
     out.push({
       cmd,
       field: cmd.kind === "edit-effort" ? "effort" : v.agent !== b.agent ? "agent" : "model",
+    });
+  if (v.category !== "" && v.category !== b.category)
+    out.push({ cmd: { kind: "edit-category", category: v.category }, field: "category" });
+  if (v.priority !== "" && v.priority !== b.priority)
+    out.push({
+      cmd: { kind: "edit-priority", priority: v.priority, quote: null },
+      field: "priority",
     });
   const has = (ds: Dep[], d: Dep) => ds.some((x) => x.target === d.target && x.until === d.until);
   for (const d of b.deps)

@@ -78,6 +78,7 @@ export const RETRY = "Retry";
 
 export const TYPE_HELPER = "Spec items get Requirements, Design, Test cases and Tasks to approve.";
 export const TITLE_HELPER = "Up to 120 characters.";
+export const CHOOSE_SIZE = "Choose a size.";
 export const DESCRIPTION_HELPER = "Markdown.";
 export const IMAGES_HELPER = "Markdown. Paste or drop images.";
 export const IMAGES_AFTER_CREATE = "Add images after the item is created.";

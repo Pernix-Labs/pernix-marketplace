@@ -491,3 +491,23 @@ describe("Task QA declaration (R4.6)", () => {
     ]);
   });
 });
+
+describe("priority, size and category (R3.1, R4.1, R8.8)", () => {
+  test("untouched create sends none of the three", () => {
+    const body = createPlan(values());
+    expect(body).not.toHaveProperty("priority");
+    expect(body).not.toHaveProperty("size");
+    expect(body).not.toHaveProperty("category");
+  });
+  test("retype Task -> Spec with a size sends one command with it", () => {
+    const base = view({ type: "task", size: "tiny" });
+    const v = { ...fromView(base), type: "spec" as const, size: "small" as const };
+    expect(diff(v, base).map((d) => d.cmd)).toEqual([
+      { kind: "edit-type", type: "spec", size: "small" },
+    ]);
+  });
+  test("edit of an item without values sends none when another field changes", () => {
+    const v = { ...fromView(view()), title: "T2" };
+    expect(diff(v, view()).map((d) => d.cmd)).toEqual([{ kind: "edit-title", title: "T2" }]);
+  });
+});
