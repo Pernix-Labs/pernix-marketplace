@@ -175,13 +175,7 @@ for (const landed of [false, true])
       await r.abort();
     });
     const refused = async () => {
-      const toasts = page.locator(".px-toasts");
-      await expect(toasts).toContainText("Couldn't save. Try again.");
-      // On the phone the toast lies over the dialog until its timer ends.
-      await toasts.evaluate((el) => {
-        (el as HTMLElement).style.pointerEvents = "none";
-        for (const c of el.children) (c as HTMLElement).style.pointerEvents = "none";
-      });
+      await expect(page.locator(".px-toasts")).toContainText("Couldn't save. Try again.");
       await expect(dialog(page).getByRole("button", { name: "Save" })).toBeEnabled();
     };
     const failThenBack = async (name: string) => {
@@ -246,6 +240,34 @@ test("item: started locks the Coordinator only; a closed item has no buttons", a
   await page.reload();
   await expect(page.locator(".px-roles__row")).toHaveCount(5);
   await expect(page.locator(".px-roles").getByRole("button")).toHaveCount(0);
+});
+
+test("phone: the message of one save does not cover the Save of the next role", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "the phone layout");
+  fake.setSystem(systemSample);
+  await page.clock.install();
+  await open(page, fake, "/settings");
+  await change(page, "QA").click();
+  await pick(page, "effort", "high");
+  // From here the message stays: only runFor moves the page's clock.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  await save(page);
+  const toast = page.locator(".px-toast", { hasText: "Agent saved." });
+  await expect(toast).toBeVisible();
+
+  await change(page, "Architect").click();
+  await page.clock.runFor(100);
+  await pick(page, "effort", "high");
+  const button = dialog(page).getByRole("button", { name: "Save" });
+  const [t, b] = [await toast.boundingBox(), await button.boundingBox()];
+  expect(t && b && (t.y + t.height <= b.y || b.y + b.height <= t.y)).toBe(true);
+  await button.tap();
+  await expect(row(page, "Architect")).toContainText("Set for all of Pernix");
+  await expect(toast).toBeVisible();
 });
 
 test("every model can be reached in a low window", async ({ fake, page, isMobile }) => {
