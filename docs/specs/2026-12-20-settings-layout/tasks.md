@@ -160,7 +160,7 @@ All tasks merged back: web gates once on the spec branch, with `pnpm run build`.
   - Must not touch: `AutoMergeDefault.tsx`, `RoleDefaults.tsx`, `Network.tsx`, `system.css`, `poll.ts`, `model.ts`.
   - Acceptance: gates green. `/settings` shows Items and Board as in the picture at 1440 and 390 px, every other setting still works. `worker_done`: result of step 1 with differences, edge rule yes or no, path of the size output.
 
-- [ ] 2 The two switches
+- [x] 2 The two switches
   - Deps: 1
   - Files: web/src/system/AutoMergeDefault.tsx, web/src/system/AutoMergeDefault.test.tsx, web/src/system/SettingsPage.tsx, web/src/system/settings.css, web/src/system/save.ts, web/src/ui/Toggle.tsx, web/e2e/settings.spec.ts, web/e2e/axe.spec.ts
   - Agent: claude:claude-haiku-5-5:high
