@@ -253,6 +253,11 @@ export function MessagesSection({ data, now }: { data: Messages; now: number }) 
     landed.current = true;
     ref.current.scrollIntoView({ block: "start" });
   }, [data]);
+  // Without Element.moveBefore (Safari) a row that moves in the list drops its focus to the body.
+  const held = document.activeElement as HTMLElement | null;
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body && ref.current?.contains(held)) held?.focus();
+  });
   const notice = NOTICE[data.foreman];
   const waiting = data.messages.some((m) => m.state === "waiting");
   return (

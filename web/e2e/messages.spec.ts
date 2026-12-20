@@ -39,8 +39,16 @@ test("a question raises the count without reload and an answer lowers it", async
   fake,
   page,
 }) => {
+  // Without moveBefore, as in Safari, a row that moves in the list loses focus.
+  await page.addInitScript(() => {
+    delete (Element.prototype as { moveBefore?: unknown }).moveBefore;
+  });
+  // Newer than the question, so the answered row moves below them.
+  const newer = [2, 1].map((n) =>
+    message({ id: `ms_000000000${n}`, at: message().at + n, text: `Newer ${n}` }),
+  );
   fake.setBoard({ ...board, entries: [] });
-  fake.setMessages({ messages: [message()] });
+  fake.setMessages({ messages: [...newer, message()] });
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/needs-you");
   await expect(page.getByRole("heading", { level: 1, name: "Needs you" })).toBeVisible();
@@ -49,9 +57,9 @@ test("a question raises the count without reload and an answer lowers it", async
   });
   const count = page.locator(".px-needs__titlebar .px-badge");
   // Only a question that comes after the first list is announced.
-  await expect(page.getByText("Waiting for the foreman")).toBeVisible();
+  await expect(page.getByText("Waiting for the foreman")).toHaveCount(3);
   await expect(count).toHaveCount(0);
-  fake.setMessages({ messages: [message(question())] });
+  fake.setMessages({ messages: [message(question()), ...newer] });
   await expect(count).toHaveText("1");
   await expect(page.getByText("The foreman asks you")).toBeVisible();
   const live = (t: string) => page.getByRole("status").filter({ hasText: t });
@@ -64,8 +72,9 @@ test("a question raises the count without reload and an answer lowers it", async
   await expect(retry).toBeFocused();
   await retry.click();
   await expect(count).toHaveCount(0);
-  await expect(page.getByText("Waiting for the foreman")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Waiting for the foreman" })).toBeFocused();
+  const last = page.locator(".px-needs__msg").last().getByRole("button");
+  await expect(last).toHaveText(/^The board jumps when I drag\s*Waiting for the foreman/);
+  await expect(last).toBeFocused();
   await expect(live("Answer sent.")).toHaveCount(1);
   const qa = await page.evaluate(() => (window as unknown as { __qa: number }).__qa);
   expect(qa).toBe(1);
