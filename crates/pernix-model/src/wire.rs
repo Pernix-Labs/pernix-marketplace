@@ -143,12 +143,16 @@ pub struct SetLimit {
     pub in_progress_limit: u16,
 }
 
-/// `PUT /api/settings/auto-merge` (auto-merge-default C1).
+/// `PUT /api/settings/auto-merge` (auto-merge-default C1). `message`: the foreman's unfinished
+/// settings message (foreman-messages C10), absent for the human.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SetAutoMergeDefault {
     pub on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub message: Option<MessageId>,
 }
 
 /// The Auto Merge default: `GET /api/settings/auto-merge` and `settings.json` (D7, D8).
@@ -165,13 +169,26 @@ pub struct AutoMergeDefault {
     pub changed_by: Option<Channel>,
 }
 
-/// Cards shown per board column before "Show n more": `GET` / `PUT /api/settings/cards-per-column`
-/// (cards-per-column C3). Unset reads 7; the board carries the same value as `cardsPerColumn`.
+/// Cards shown per board column before "Show n more": the answer of `GET` and `PUT` on
+/// `/api/settings/cards-per-column` (cards-per-column C3, foreman-messages C10). Unset reads 7;
+/// the board carries the same value as `cardsPerColumn`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CardsPerColumn {
     pub cards_per_column: u16,
+}
+
+/// `PUT /api/settings/cards-per-column` body (foreman-messages C10). `message`: as
+/// `SetAutoMergeDefault`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetCardsPerColumn {
+    pub cards_per_column: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub message: Option<MessageId>,
 }
 
 /// UI listener only (D9): the item's own value (`None` = Use default) and the default.
@@ -182,12 +199,15 @@ pub struct AutoMergeSetting {
     pub default: bool,
 }
 
-/// `PUT /api/settings/auto-approve` (auto-approve-default C1).
+/// `PUT /api/settings/auto-approve` (auto-approve-default C1). `message`: as `SetAutoMergeDefault`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SetAutoApproveDefault {
     pub on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub message: Option<MessageId>,
 }
 
 /// `POST /api/terminal/focus` (p110 C3): UI-only, 204 or 503 `unavailable` `orca`.

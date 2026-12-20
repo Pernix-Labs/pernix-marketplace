@@ -14,9 +14,9 @@ use pernix_model::text::{
     check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
-    AddListenAddr, AskMessage, CardsPerColumn, FinishMessage, LoginRequest, LoginsRequest,
-    MarkRead, PairRequest, PushPolicyRequest, RenderRequest, RepoRequest, SetAutoApproveDefault,
-    SetAutoMergeDefault, SetLimit, SetRoleAgent, StartFlowRequest, StartPhase, StartReceipt,
+    AddListenAddr, AskMessage, FinishMessage, LoginRequest, LoginsRequest, MarkRead, PairRequest,
+    PushPolicyRequest, RenderRequest, RepoRequest, SetAutoApproveDefault, SetAutoMergeDefault,
+    SetCardsPerColumn, SetLimit, SetRoleAgent, StartFlowRequest, StartPhase, StartReceipt,
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
@@ -283,13 +283,16 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
             }
             p.shape = Shape::Limit;
         }
-        Cmd::Settings(cli::Settings::AutoMerge { on }) => {
+        Cmd::Settings(cli::Settings::AutoMerge { on, message }) => {
             p.steps.push(match on {
                 None => Step::Read(Route::new(forms::AUTO_MERGE_DEFAULT, None)),
                 Some(on) => mutate(
                     forms::AUTO_MERGE_DEFAULT_SET,
                     None,
-                    &SetAutoMergeDefault { on: *on },
+                    &SetAutoMergeDefault {
+                        on: *on,
+                        message: *message,
+                    },
                     vec![],
                 ),
             });
@@ -310,27 +313,31 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
                 .push(mutate(forms::ROLE_AGENTS_SET, None, &body, vec![]));
             p.shape = Shape::RoleAgents;
         }
-        Cmd::Settings(cli::Settings::CardsPerColumn { n }) => {
+        Cmd::Settings(cli::Settings::CardsPerColumn { n, message }) => {
             p.steps.push(match n {
                 None => Step::Read(Route::new(forms::CARDS_PER_COLUMN, None)),
                 Some(n) => mutate(
                     forms::CARDS_PER_COLUMN_SET,
                     None,
-                    &CardsPerColumn {
+                    &SetCardsPerColumn {
                         cards_per_column: *n,
+                        message: *message,
                     },
                     vec![],
                 ),
             });
             p.shape = Shape::CardsPerColumn;
         }
-        Cmd::Settings(cli::Settings::AutoApprove { on }) => {
+        Cmd::Settings(cli::Settings::AutoApprove { on, message }) => {
             p.steps.push(match on {
                 None => Step::Read(Route::new(forms::AUTO_APPROVE_DEFAULT, None)),
                 Some(on) => mutate(
                     forms::AUTO_APPROVE_DEFAULT_SET,
                     None,
-                    &SetAutoApproveDefault { on: *on },
+                    &SetAutoApproveDefault {
+                        on: *on,
+                        message: *message,
+                    },
                     vec![],
                 ),
             });
@@ -2263,6 +2270,42 @@ mod tests {
         };
         assert_eq!(cases.len(), 2);
         assert_eq!(cases[0].waiver.as_ref().map(|w| &*w.reason), Some("flaky"));
+    }
+
+    /// foreman-messages C10: `--message` is in the body of the three settings `PUT`s, and only there.
+    #[test]
+    fn settings_message_reaches_the_body() {
+        let cases = [
+            (
+                &["settings", "auto-merge", "on"][..],
+                forms::AUTO_MERGE_DEFAULT_SET,
+            ),
+            (
+                &["settings", "auto-approve", "off"][..],
+                forms::AUTO_APPROVE_DEFAULT_SET,
+            ),
+            (
+                &["settings", "cards-per-column", "9"][..],
+                forms::CARDS_PER_COLUMN_SET,
+            ),
+        ];
+        for (words, form) in cases {
+            let mut a = words.to_vec();
+            a.extend(["--message", MSG]);
+            let p = ok(&a);
+            let [(route, body)] = mutations(&p)[..] else {
+                panic!("{a:?}")
+            };
+            let v: serde_json::Value = serde_json::from_slice(&body.json).unwrap();
+            assert_eq!((route.method, route.path), form, "{a:?}");
+            assert_eq!(v["message"], MSG, "{a:?}");
+            let plain = ok(words);
+            let [(_, body)] = mutations(&plain)[..] else {
+                panic!("{words:?}")
+            };
+            let v: serde_json::Value = serde_json::from_slice(&body.json).unwrap();
+            assert!(v.get("message").is_none(), "{words:?}");
+        }
     }
 
     /// assignee-start C10/C11: the retry form is one unkeyed record phase; `agents` one read.

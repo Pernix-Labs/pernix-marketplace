@@ -1879,7 +1879,13 @@ fn old_bodies_decode() {
 
 #[test]
 fn auto_merge_default_wire() {
-    roundtrip!(SetAutoMergeDefault, SetAutoMergeDefault { on: true });
+    roundtrip!(
+        SetAutoMergeDefault,
+        SetAutoMergeDefault {
+            on: true,
+            message: None
+        }
+    );
     assert!(serde_json::from_str::<SetAutoMergeDefault>(r#"{"on":true,"x":1}"#).is_err());
     assert!(serde_json::from_str::<SetAutoMergeDefault>(r#"{"on":"yes"}"#).is_err());
     roundtrip!(
@@ -1954,7 +1960,13 @@ fn old_auto_approve_bodies_decode() {
 
 #[test]
 fn auto_approve_default_wire() {
-    roundtrip!(SetAutoApproveDefault, SetAutoApproveDefault { on: true });
+    roundtrip!(
+        SetAutoApproveDefault,
+        SetAutoApproveDefault {
+            on: true,
+            message: None
+        }
+    );
     assert!(serde_json::from_str::<SetAutoApproveDefault>(r#"{"on":true,"x":1}"#).is_err());
     assert!(serde_json::from_str::<SetAutoApproveDefault>(r#"{"on":"yes"}"#).is_err());
     roundtrip!(

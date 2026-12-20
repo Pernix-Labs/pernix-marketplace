@@ -18,8 +18,8 @@ use pernix_model::wire::{
     PairLink, PairRequest, ProjectCommand, ProjectEventView, ProjectView, ProjectWriteResult,
     PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered, RepoRequest, RepoSynced,
     Restored, Revoked, RoleAgents, SealChanges, SearchHits, SessionExchange, SessionToken,
-    SetAutoApproveDefault, SetAutoMergeDefault, SetLimit, SetRoleAgent, Staged, SubmitMessage,
-    SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
+    SetAutoApproveDefault, SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent, Staged,
+    SubmitMessage, SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -45,6 +45,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         LoginsRequest,
         SetLimit,
         CardsPerColumn,
+        SetCardsPerColumn,
         SetAutoMergeDefault,
         SetAutoApproveDefault,
         FocusTerminal,
@@ -603,6 +604,7 @@ fn generated_types_additive() {
         "AutoApproveSetting.ts",
         "AutoApproveDefault.ts",
         "SetAutoApproveDefault.ts",
+        "SetCardsPerColumn.ts",
     ] {
         assert!(new.contains_key(name), "{name} missing");
     }

@@ -1674,18 +1674,18 @@ async fn auto_merge_default(
     .await
 }
 
-/// Sets the Auto Merge default: H only (D11), body `{"on":bool}` else `BadRequest("on")` (R2.4).
+/// Sets the Auto Merge default: the human, or the foreman with an unfinished settings message
+/// (D11, foreman-messages C10). Body `{"on":bool,"message"?:id}` else `BadRequest("on")` (R2.4).
 async fn set_auto_merge_default(
     _g: Gate,
     State(c): State<Conn>,
     who: Who,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
-    who.human_only(Action::SetAutoMerge)?;
     let req: wire::SetAutoMergeDefault = serde_json::from_slice(&json_body(body, JSON_MAX)?)
         .map_err(|_| ApiError::BadRequest("on"))?;
     let r = with_core(&c.app, move |core, _| {
-        let d = core.set_auto_merge_default(req.on, &who.actor, who.channel)?;
+        let d = core.set_auto_merge_default(req.on, &who.actor, who.channel, req.message)?;
         Ok(to_json(&d))
     })
     .await;
@@ -1708,7 +1708,8 @@ async fn cards_per_column(
     .await
 }
 
-/// Sets the cards per column: H only (cards-per-column C3). Body `{"cardsPerColumn": n}`, n in
+/// Sets the cards per column: the human, or the foreman with an unfinished settings message
+/// (cards-per-column C3, foreman-messages C10). Body `{"cardsPerColumn": n, "message"?: id}`, n in
 /// `1..=99`, else `BadRequest("cardsPerColumn")`. Open boards read again (`resync`); no item changes.
 async fn set_cards_per_column(
     _g: Gate,
@@ -1716,11 +1717,10 @@ async fn set_cards_per_column(
     who: Who,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
-    who.human_only(Action::SetCardsPerColumn)?;
-    let req: wire::CardsPerColumn = serde_json::from_slice(&json_body(body, JSON_MAX)?)
+    let req: wire::SetCardsPerColumn = serde_json::from_slice(&json_body(body, JSON_MAX)?)
         .map_err(|_| ApiError::BadRequest("cardsPerColumn"))?;
     with_core(&c.app, move |core, _| {
-        let n = core.set_cards_per_column(req.cards_per_column, &who.actor)?;
+        let n = core.set_cards_per_column(req.cards_per_column, &who.actor, req.message)?;
         Ok(to_json(&wire::CardsPerColumn {
             cards_per_column: n,
         }))
@@ -1844,18 +1844,18 @@ async fn auto_approve_default(
     .await
 }
 
-/// Sets the Auto Approve default: H only (D11), body `{"on":bool}` else `BadRequest("on")` (R2.4).
+/// Sets the Auto Approve default: the human, or the foreman with an unfinished settings message
+/// (D11, foreman-messages C10). Body `{"on":bool,"message"?:id}` else `BadRequest("on")` (R2.4).
 async fn set_auto_approve_default(
     _g: Gate,
     State(c): State<Conn>,
     who: Who,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
-    who.human_only(Action::SetAutoApprove)?;
     let req: wire::SetAutoApproveDefault = serde_json::from_slice(&json_body(body, JSON_MAX)?)
         .map_err(|_| ApiError::BadRequest("on"))?;
     let r = with_core(&c.app, move |core, _| {
-        let d = core.set_auto_approve_default(req.on, &who.actor, who.channel)?;
+        let d = core.set_auto_approve_default(req.on, &who.actor, who.channel, req.message)?;
         Ok(to_json(&d))
     })
     .await;

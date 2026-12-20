@@ -22,6 +22,7 @@ use support::world::*;
 use support::{Client, Daemon, Reply};
 
 const A: &str = "a1";
+const FM: &str = "00";
 const TASKS: &str =
     "# Tasks\n\n- [ ] 1 Only\n  - Agent: claude\n  - Verify: none\n  - Files: a.rs\n";
 
@@ -659,4 +660,72 @@ async fn cards_per_column_change_resyncs_every_ui_stream() {
     }
     let board = ok(&h.get("/api/board").await);
     assert_eq!(board["cardsPerColumn"], 6, "{board}");
+}
+
+/// Foreman `00` (root run coordinator) and plain agent `a1`, as `world` of `limit.rs`.
+fn foreman_world(tag: &str) -> (Daemon, String) {
+    let mut d = Daemon::new(tag);
+    d.procs = Some(support::outside_peer());
+    one_repo(&d, "alice", &[FM, A]);
+    let mut runs = fixture("orchestration.runList.json");
+    runs["runs"][0]["coordinator_handle"] = json!(handle(FM));
+    std::fs::write(
+        d.fixtures.join("orchestration.runList.json"),
+        runs.to_string(),
+    )
+    .unwrap();
+    let session = seed_session(&d);
+    d.start();
+    (d, session)
+}
+
+async fn submit(ui: &Client, kind: &str, key: &str) -> String {
+    let body = json!({ "kind": kind, "text": "Change it.", "images": [] });
+    let m = ok(&idem(ui, key).post_json("/api/messages", &body).await);
+    m["id"].as_str().expect("message id").to_owned()
+}
+
+/// foreman-messages C10, R7.5 to R7.8: the foreman sets each of the three settings with the id
+/// of an unfinished settings message. Refused with no id, an unknown id, a finished one, a
+/// `new-item` one, or by another agent: the value stays. With the open id: 200 and `GET` reads it.
+#[tokio::test(flavor = "current_thread")]
+async fn settings_by_foreman_message_checks_the_id() {
+    const FOREIGN: &str = "ms_0123456789";
+    let (d, session) = foreman_world("settings-msg");
+    let (ui, fm, ag) = (human(&d, &session), agent(&d, FM), agent(&d, A));
+    let open = submit(&ui, "settings", "s-open").await;
+    let new = submit(&ui, "new-item", "s-new").await;
+    let done = submit(&ui, "settings", "s-done").await;
+    let finish = json!({ "text": "Done.", "items": [] });
+    ok(&idem(&fm, "f-done")
+        .post_json(&format!("/api/messages/{done}/finish"), &finish)
+        .await);
+
+    for (route, field, new_value) in [
+        ("/api/settings/auto-merge", "on", json!(true)),
+        ("/api/settings/auto-approve", "on", json!(false)),
+        ("/api/settings/cards-per-column", "cardsPerColumn", json!(9)),
+    ] {
+        let before = ok(&ui.get(route).await)[field].clone();
+        let with = |m: Option<&str>| {
+            let mut b = json!({ field: new_value });
+            if let Some(m) = m {
+                b["message"] = json!(m);
+            }
+            b
+        };
+        let refused = [
+            (&fm, with(None), 403),
+            (&fm, with(Some(FOREIGN)), 404),
+            (&fm, with(Some(&done)), 409),
+            (&fm, with(Some(&new)), 403),
+            (&ag, with(Some(&open)), 403),
+        ];
+        for (c, b, status) in refused {
+            err(&c.put_json(route, &b).await, status);
+            assert_eq!(ok(&ui.get(route).await)[field], before, "{route} {b}");
+        }
+        ok(&fm.put_json(route, &with(Some(&open))).await);
+        assert_eq!(ok(&ui.get(route).await)[field], new_value, "{route}");
+    }
 }

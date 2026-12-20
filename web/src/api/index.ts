@@ -203,6 +203,7 @@ export type * from "./SessionExchange";
 export type * from "./SessionToken";
 export type * from "./SetAutoApproveDefault";
 export type * from "./SetAutoMergeDefault";
+export type * from "./SetCardsPerColumn";
 export type * from "./SetLimit";
 export type * from "./SetRoleAgent";
 export type * from "./Size";
