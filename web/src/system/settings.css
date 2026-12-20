@@ -130,6 +130,31 @@
   outline-offset: 2px;
 }
 
+.px-set__switch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.px-set__word {
+  color: var(--ink-2);
+  font: var(--type-label-13);
+}
+/* Off and disabled-on switches are 3:1 against the page; a saving switch keeps its colours (R3.6). */
+.px-set .px-toggle[aria-checked="false"]:enabled {
+  background: var(--ink-3);
+}
+.px-set .px-toggle[aria-checked="true"][aria-readonly="true"] {
+  background: var(--accent-solid);
+}
+.px-set .px-toggle[aria-checked="true"]:disabled {
+  background: var(--ink-3);
+}
+.px-set .px-toggle:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
 @media (max-width: 959.98px) {
   .px-set__group {
     grid-template-columns: minmax(0, 1fr);
@@ -155,5 +180,10 @@
   }
   .px-set .px-check {
     min-height: 44px;
+  }
+  .px-set .px-toggle::before {
+    content: "";
+    position: absolute;
+    inset: -10px 0;
   }
 }

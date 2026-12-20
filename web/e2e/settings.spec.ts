@@ -24,11 +24,16 @@ const test = shared.extend<{ allowed: RegExp[] }>({
   },
 });
 
-const card = (page: Page) => page.getByRole("region", { name: "Auto Merge default" });
-const radio = (page: Page, name: "On" | "Off") =>
-  card(page).getByRole("radio", { name, exact: true });
+type SwitchName = "Auto Merge" | "Auto Approve";
+const items = (page: Page) => page.getByRole("region", { name: "Items", exact: true });
+const sw = (page: Page, name: SwitchName) => items(page).getByRole("switch", { name, exact: true });
+const row = (page: Page, name: SwitchName) =>
+  items(page)
+    .locator(".px-set__row")
+    .filter({ has: page.getByRole("switch", { name, exact: true }) });
 const puts = (fake: Fake) => fake.mutations().filter((m) => m.path === "/api/settings/auto-merge");
-const OFF_TEXT = "Items set to Use default wait for your merge grant.";
+const MERGE_HELP = "Pull requests the foreman approved merge without waiting for you.";
+const APPROVE_HELP = "The foreman approves requirements, design, test cases and tasks for you.";
 
 async function open(page: Page, fake: Fake, path = "/settings") {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
@@ -39,16 +44,15 @@ const putReplies = (fake: Fake, put: () => CommandReply) =>
 
 test("card: set On sends one PUT and shows the new default (R6.1)", async ({ fake, page }) => {
   await open(page, fake);
-  await expect(card(page)).toContainText(OFF_TEXT);
-  await expect(radio(page, "Off")).toBeChecked();
-  await radio(page, "On").check();
-  await expect(card(page)).toContainText("Items set to Use default merge without waiting for you.");
-  await expect(card(page)).toContainText(/Changed .* in the web app/);
-  await expect(page.locator(".px-toasts")).toContainText("Auto Merge default set to On.");
+  await expect(row(page, "Auto Merge")).toContainText(MERGE_HELP);
+  await expect(sw(page, "Auto Merge")).toHaveAttribute("aria-checked", "false");
+  await sw(page, "Auto Merge").click();
+  await expect(row(page, "Auto Merge")).toContainText("✓ Saved");
+  await expect(sw(page, "Auto Merge")).toHaveAttribute("aria-checked", "true");
   expect(puts(fake).map((m) => m.body)).toEqual([{ on: true }]);
 });
 
-test("item set to Use default shows the new default after the card change and a resync (R6.3)", async ({
+test("item set to Use default shows the new default after the switch change and a resync (R6.3)", async ({
   fake,
   page,
   context,
@@ -61,8 +65,8 @@ test("item set to Use default shows the new default after the card change and a 
   await expect(merge).toHaveText("Default (Off)");
   const sys = await context.newPage();
   await sys.goto("/settings");
-  await radio(sys, "On").check();
-  await expect(card(sys)).toContainText("in the web app");
+  await sw(sys, "Auto Merge").click();
+  await expect(row(sys, "Auto Merge")).toContainText("✓ Saved");
   await sys.close();
   fake.resync();
   await expect(merge).toHaveText("Default (On)");
@@ -73,22 +77,22 @@ test.describe(() => {
   test("refusal: rule text and the old value kept (R6.2)", async ({ fake, page }) => {
     putReplies(fake, () => autoMergeHumanOnly);
     await open(page, fake);
-    await radio(page, "On").click();
-    await expect(card(page).getByRole("alert")).toHaveText("Only you may change Auto Merge.");
-    await expect(radio(page, "Off")).toBeChecked();
-    await expect(card(page)).toContainText(OFF_TEXT);
+    await sw(page, "Auto Merge").click();
+    await expect(row(page, "Auto Merge").getByRole("alert")).toContainText(
+      "Only you may change Auto Merge.",
+    );
+    await expect(sw(page, "Auto Merge")).toHaveAttribute("aria-checked", "false");
+    await expect(row(page, "Auto Merge")).toContainText("Auto Merge is still off.");
   });
 });
 
-test("failure: toast and the old value kept (R6.2)", async ({ fake, page }) => {
+test("failure: the row says so and the old value kept (R6.2)", async ({ fake, page }) => {
   putReplies(fake, () => "destroy");
   await open(page, fake);
-  await radio(page, "On").click();
-  await expect(page.locator(".px-toasts")).toContainText(
-    "Couldn't set the Auto Merge default. Try again.",
-  );
-  await expect(radio(page, "Off")).toBeChecked();
-  await expect(card(page)).toContainText(OFF_TEXT);
+  await sw(page, "Auto Merge").click();
+  await expect(row(page, "Auto Merge").getByRole("alert")).toContainText("Couldn't save.");
+  await expect(row(page, "Auto Merge")).toContainText("Auto Merge is still off.");
+  await expect(sw(page, "Auto Merge")).toHaveAttribute("aria-checked", "false");
 });
 
 test.describe(() => {
@@ -96,8 +100,8 @@ test.describe(() => {
   test("older daemon: 404 says to update pernixd", async ({ fake, page }) => {
     fake.onAutoMergeDefault(() => ({ status: 404 }));
     await open(page, fake);
-    await expect(card(page)).toContainText("Update pernixd to set the Auto Merge default");
-    await expect(card(page).getByRole("radio")).toHaveCount(0);
+    await expect(items(page)).toContainText("Update pernixd to set the Auto Merge default");
+    await expect(sw(page, "Auto Merge")).toHaveCount(0);
   });
 });
 
@@ -118,49 +122,43 @@ test.describe(() => {
 
     const sys = await context.newPage();
     await sys.goto("/settings");
-    const box = sys.getByRole("region", { name: "Auto Approve default" });
-    const pick = (name: "On" | "Off") => box.getByRole("radio", { name, exact: true });
     const sentPuts = () =>
       fake
         .mutations()
         .filter((m) => m.path === "/api/settings/auto-approve")
         .map((m) => m.body);
-    await expect(box).toContainText(
-      "Spec items set to Use default let the foreman approve their requirements, design and tasks.",
-    );
-    await expect(pick("On")).toBeChecked();
-    await pick("Off").check();
-    await expect(box).toContainText(
-      "Spec items set to Use default wait for you to approve each document.",
-    );
-    await expect(box).toContainText(/Changed .* in the web app/);
-    await expect(sys.locator(".px-toasts")).toContainText("Auto Approve default set to Off.");
+    await expect(row(sys, "Auto Approve")).toContainText(APPROVE_HELP);
+    await expect(sw(sys, "Auto Approve")).toHaveAttribute("aria-checked", "true");
+    await sw(sys, "Auto Approve").click();
+    await expect(row(sys, "Auto Approve")).toContainText("✓ Saved");
+    await expect(sw(sys, "Auto Approve")).toHaveAttribute("aria-checked", "false");
     expect(sentPuts()).toEqual([{ on: false }]);
 
     fake.resync();
     await expect(approve).toHaveText("Default (Off)");
 
-    await pick("On").check();
-    await expect(sys.locator(".px-toasts")).toContainText("Auto Approve default set to On.");
+    await sw(sys, "Auto Approve").click();
+    await expect(row(sys, "Auto Approve")).toContainText("✓ Saved");
     expect(sentPuts()).toEqual([{ on: false }, { on: true }]);
 
     const current = { status: 200, body: { on: true } };
     fake.onAutoApproveDefault((m) => (m === "GET" ? current : autoApproveHumanOnly));
-    await pick("Off").click();
-    await expect(box.getByRole("alert")).toHaveText("Only you may change Auto Approve.");
-    await expect(pick("On")).toBeChecked();
+    await sw(sys, "Auto Approve").click();
+    await expect(row(sys, "Auto Approve").getByRole("alert")).toContainText(
+      "Only you may change Auto Approve.",
+    );
+    await expect(sw(sys, "Auto Approve")).toHaveAttribute("aria-checked", "true");
 
     fake.onAutoApproveDefault((m) => (m === "GET" ? current : "destroy"));
-    await pick("Off").click();
-    await expect(sys.locator(".px-toasts")).toContainText(
-      "Couldn't set the Auto Approve default. Try again.",
-    );
-    await expect(pick("On")).toBeChecked();
+    await sw(sys, "Auto Approve").click();
+    await expect(row(sys, "Auto Approve").getByRole("alert")).toContainText("Couldn't save.");
+    await expect(row(sys, "Auto Approve")).toContainText("Auto Approve is still on.");
+    await expect(sw(sys, "Auto Approve")).toHaveAttribute("aria-checked", "true");
     await sys.close();
   });
 });
 
-const SETTINGS = ["Items", "Board", "Auto Merge default", "Auto Approve default"];
+const SETTINGS = ["Items", "Board"];
 
 test("F8: /settings holds the settings and /system none (R6.1, R6.2)", async ({ fake, page }) => {
   fake.setSystem(systemHealthy);

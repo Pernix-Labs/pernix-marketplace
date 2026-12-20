@@ -119,6 +119,8 @@ export function SettingsPage() {
               )}
             </Limit>
           )}
+          <AutoApproveDefault mobile={mobile} tick={got} />
+          <AutoMergeDefault mobile={mobile} tick={got} />
         </ul>
       </Group>
       <Group id="px-set-board" title="Board" busy={board === null && conn === "starting"}>
@@ -126,8 +128,6 @@ export function SettingsPage() {
           <CardsPerColumn mobile={mobile} />
         </ul>
       </Group>
-      <AutoMergeDefault now={now} />
-      <AutoApproveDefault now={now} />
       <Roles mobile={mobile} />
       <Network mobile={mobile} tick={got} />
     </div>
