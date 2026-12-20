@@ -24,7 +24,7 @@ import {
 } from "./text";
 
 export { display } from "./display";
-export { ImageView } from "./ImageView";
+export { openImage } from "./ImageView";
 
 /** DS7: one staged upload. `id` doubles as the Idempotency-Key, so Retry reuses it. */
 export type Upload = {

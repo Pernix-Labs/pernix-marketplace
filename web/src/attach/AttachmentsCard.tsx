@@ -34,24 +34,21 @@ const START_FAILED = "Couldn't start the upload. Try again.";
 let loaded: Mod | null = null;
 
 function Thumb({ item, a }: { item: string; a: AttachmentView }) {
-  const [V, setV] = useState<Mod["ImageView"] | null>(null);
   return (
-    <>
-      <button
-        type="button"
-        class="px-att__thumb"
-        aria-label={a.name}
-        onClick={() =>
-          import("./upload").then(
-            (m) => setV(() => m.ImageView),
-            () => toast("error", OPEN_FAILED),
-          )
-        }
-      >
-        <img src={attachmentUrl(item, a.id)} alt="" loading="lazy" />
-      </button>
-      {V && <V item={item} a={a} onClose={() => setV(null)} />}
-    </>
+    <button
+      type="button"
+      class="px-att__thumb"
+      aria-label={a.name}
+      onClick={(e) => {
+        const thumb = e.currentTarget;
+        import("./upload").then(
+          (m) => m.openImage(thumb, item, a),
+          () => toast("error", OPEN_FAILED),
+        );
+      }}
+    >
+      <img src={attachmentUrl(item, a.id)} alt="" loading="lazy" />
+    </button>
   );
 }
 
