@@ -223,7 +223,7 @@ In `web/`:
   - Gate: `node scripts/build.mjs --check`, then `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs`. No cargo or web gate.
   - Acceptance: text never uses the word "default" or a protocol number, each `pernix watch` has `--drain` or `--help` (tests check this). Create always carries the message id as `--key`, finish is the last step.
 
-- [ ] 5 Web: dialog, unsent text, openers
+- [x] 5 Web: dialog, unsent text, openers
   - Deps: 1
   - Files: web/src/message/MessageDialog.tsx, web/src/message/message.css, web/src/message/draft.ts, web/src/message/draft.test.ts, web/src/message/text.ts, web/src/form/lazy.tsx, web/src/form/FormPage.tsx, web/src/shell/Shell.tsx, web/src/shell/Toasts.tsx, web/src/shell/TopBar.tsx, web/src/shell/MobileHeader.tsx, web/src/shell/shell.test.tsx, web/src/ui/toasts.ts, web/src/board/BoardPage.tsx, web/src/board/board.test.tsx, web/src/system/SettingsPage.tsx, web/src/system/system.css, web/src/client/http.ts, web/src/client/attachments.ts, web/src/client/stream.ts, web/src/client/stream.test.ts, web/src/attach/upload.tsx, web/src/live.ts, web/src/live.test.ts, web/scripts/size-limits.mjs, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/messages.spec.ts, web/e2e/axe.spec.ts, web/e2e/board.spec.ts, web/e2e/connection.spec.ts, web/e2e/form-create.spec.ts, web/e2e/form-images.spec.ts, web/e2e/form-lazy.spec.ts, web/e2e/nested.spec.ts, web/e2e/perf.spec.ts, web/e2e/popup-focus.spec.ts, web/e2e/routes.spec.ts, web/e2e/session.spec.ts
   - Agent: claude:claude-opus-5-5:medium
