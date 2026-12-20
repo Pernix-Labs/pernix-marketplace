@@ -1,8 +1,8 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-12-20T12:32:57Z
-updatedAt: 2026-12-20T12:33:45Z
-approvedAt: 2026-12-20T12:34:35Z
+updatedAt: 2026-12-20T20:11:27Z
+approvedAt: null
 ---
 
 # Requirements: Settings page, one column with headings at the left
@@ -20,10 +20,10 @@ Terms: **group** = heading, help text and rows. **Row** = one setting, role or a
 
 ## Facts
 
-State after merge of it_41b769506c (not merged yet, read from its branch):
+State after merge of it_41b769506c (merged as 9e6fafde):
 
-- **F1.** Title row gets an icon button "Ask the foreman to change settings", icon `send`, disabled while not connected (`web/src/system/SettingsPage.tsx:67-76` on that branch). Report's bubble icon and name "Message the foreman" are not what is built.
-- **F2.** Foreman may then change cards per column, Auto Merge and Auto Approve default on a settings message (its R7.4 to R7.8). Values can change while the page is open. Human's own calls stay as they are.
+- **F1.** Title row gets an icon button "Ask the foreman to change settings", icon `send`, disabled while not connected (`web/src/system/SettingsPage.tsx:67-76`). Report's bubble icon and name "Message the foreman" are not what is built.
+- **F2.** Foreman may change cards per column on the human's word, with `pernix settings cards-per-column <n> --quote "<verbatim>"` (its R7.4, R7.5, R7.8, `crates/pernix-engine/src/core.rs:4007-4047`). Auto Merge and Auto Approve default stay with the human only (`crates/pernix-api/src/routes.rs:1684`, `:1847`). Values can change while the page is open, the two defaults by the human in another window, on the phone or by command. Human's own calls stay as they are.
 
 What the page shows and does today. Files in `web/src/system/` unless named:
 
@@ -207,3 +207,4 @@ Report's table "Every text" checked. Corrected texts in **bold** replace the rep
 
 - 2026-12-20: first version.
 - 2026-12-20: Q1 ruled by the foreman: switches follow changes made elsewhere. R3.11 to R3.13 added, F33 adjusted.
+- 2026-12-20: it_41b769506c merged as 9e6fafde, human's ruling: foreman may change cards per column with `--quote`, not Auto Merge or Auto Approve default. Facts intro, F1 and F2 adjusted.
