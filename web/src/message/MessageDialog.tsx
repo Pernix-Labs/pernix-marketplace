@@ -122,6 +122,15 @@ export function MessageDialog({ kind }: { kind: MessageKind }) {
   const project = d.sent ? d.sent.json.project : isNew ? boardProject(system) : undefined;
   const off = writable ? undefined : hint;
   const blocked = !d.body.trim() || d.uploads.some((u) => u.state !== "done");
+  const submit = async (button: HTMLButtonElement) => {
+    const had = document.activeElement === button;
+    // Preact queues its render when the state is set, so the new state is in the DOM after this await.
+    await send(kind, up ? d.uploads.map(up.toNew) : [], project);
+    // The button is disabled during the send, which leaves focus on the body.
+    const at = document.activeElement;
+    if (!had || (at && at !== document.body && at !== button)) return;
+    (button.disabled ? box.current?.querySelector("textarea") : button)?.focus();
+  };
   return (
     <Overlay
       size="lg"
@@ -141,7 +150,7 @@ export function MessageDialog({ kind }: { kind: MessageKind }) {
           disabled={!writable || sending || (!ro && blocked)}
           aria-busy={sending || undefined}
           aria-describedby={off}
-          onClick={() => void send(kind, up ? d.uploads.map(up.toNew) : [], project)}
+          onClick={(e) => void submit(e.currentTarget)}
         >
           {sending ? SENDING : ro ? RETRY : SUBMIT}
         </Button>,

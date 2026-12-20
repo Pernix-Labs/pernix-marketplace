@@ -77,7 +77,17 @@ test("a question raises the count without reload and an answer lowers it", async
   });
   await page.getByRole("banner").getByRole("button", { name: "New item" }).click();
   await text(page).fill("A second message");
+  // Held until the disabled button has lost focus, then failed: focus comes back to the button.
+  const release = fake.hold("/api/messages");
+  fake.dropNext("POST /api/messages");
   await dialog(page).getByRole("button", { name: "Submit" }).click();
+  await expect(dialog(page).getByRole("button", { name: "Sending…" })).toBeDisabled();
+  await expect(page.locator("body")).toBeFocused();
+  release();
+  const again = dialog(page).getByRole("button", { name: "Retry" });
+  await expect(again).toBeVisible();
+  await expect(again).toBeFocused();
+  await again.click();
   await page.getByRole("link", { name: "Messages", exact: true }).click();
   // The heading lies fully in the viewport, below the sticky app header.
   const visible = () =>
