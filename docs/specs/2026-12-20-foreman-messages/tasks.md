@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-20T11:10:00Z
-updatedAt: 2026-12-20T11:11:44Z
-approvedAt: 2026-12-20T11:12:58Z
+updatedAt: 2026-12-20T12:53:40Z
+approvedAt: 2026-12-20T12:55:01Z
 ---
 
 # Tasks: Message the foreman from the web app
@@ -12,13 +12,14 @@ approvedAt: 2026-12-20T11:12:58Z
 Live workers <= 2
 
 ```text
-1 wire types ─┬─ 2 engine ── 3 API + CLI ── 4 manual ─┬─ 7 close
-              └─ 5 web dialog ── 6 web Needs you ─────┘
+1 wire types ─┬─ 2 engine ── 3 API + CLI ─┬─ 4 manual ──────────────┬─ 7 close
+              │                           └─ 8 settings by message ─┤
+              └─ 5 web dialog ── 6 web Needs you ───────────────────┘
 ```
 
 | Task | Agent | Why |
 | --- | --- | --- |
-| 1, 3, 6 | `claude:claude-haiku-5-5:high` | Clearly defined: types, routes, commands and section are spelled out in design |
+| 1, 3, 6, 8 | `claude:claude-haiku-5-5:high` | Clearly defined: types, routes, commands, section and the check order of C10 are spelled out in design |
 | 2 | `claude:claude-opus-5-5:medium` | Judgement: owe and ack rules, crash order, no endless ring |
 | 4 | `claude:claude-opus-5-5:medium` | Judgement: wording that steers the foreman, under a byte limit that is already full |
 | 5 | `claude:claude-opus-5-5:medium` | Judgement: no double message, focus, phone keyboard, bundle size |
@@ -41,13 +42,19 @@ Live workers <= 2
 - Scrub env with explicit `unset NAME` lines (`CLAUDE_CONFIG_DIR`, each `ORCA_*`), never with zsh expansion patterns. Scratch `HOME` and data dir for every run of code under test.
 - Scratch: one dir from `mktemp -d`. Delete at the end with `rm -rf` on its literal printed absolute path, in its own command. No globs, no variables.
 - Every long command as `caffeinate -i -s timeout 1800 <command>`. Record `pmset -g batt` per run: below 30 % -> ask. Free disk below 8 GiB -> ask.
-- `web/src/api/*.ts`: generated, only by `cargo xtask gen-ts`, only in task 1. `pernix/**`: generated, only by `node scripts/build.mjs`, only in task 4. Later task needs a wire change -> ask.
-- Q1 (which human-only settings a message may change, R7.4) is open. Build nothing of design C10 "If the ruling allows a setting S". No settings route or check changes.
+- `web/src/api/*.ts`: generated, only by `cargo xtask gen-ts`, only in tasks 1 and 8. `pernix/**`: generated, only by `node scripts/build.mjs`, only in task 4. Later task needs a wire change -> ask.
+- Q1 is ruled (human, 2026-12-20): with the id of an unfinished settings message the foreman may change cards per column, Auto Merge default and Auto Approve default. Code (design C10): only task 8. Manual and skill: only task 4. Network access: no change to route, check or command. What the human does in the web app and with his own command stays as it is.
 
 ### Branches and merges
 
-- Base of every task: spec branch `avataraps/it_41b769506c-1`, with all its Deps merged. Task 5 starts in a new worktree: pass `--base-branch` with that branch, else Orca branches from `main`.
-- Coordinator merges each branch into the spec branch. Chains 2-3-4 and 5-6 share no file, so no conflict is expected. A conflict in a generated file: run its generator again, never edit by hand.
+- Base of every task: spec branch `avataraps/it_41b769506c-1`, with all its Deps merged. Tasks 4 and 5 start in a new worktree: pass `--base-branch` with that branch, else Orca branches from `main`.
+- Coordinator merges each branch into the spec branch. Chains 2-3-4, 2-3-8 and 5-6 share no file outside 2-3, so no conflict is expected. Tasks 4 and 8 can run at the same time. A conflict in a generated file: run its generator again, never edit by hand.
+
+### Deviations from design.md
+
+Reviewer: not findings.
+
+- **D1.** Task 2 also owes a foreman his undelivered messages at once when his stream ends. The C3 table does not name this. Without it, a message that arrives during an aborted drain waits for the next Orca change. UT1 covers it.
 
 ### Fake Orca for every run outside `cargo test`
 
@@ -152,8 +159,9 @@ In `web/`:
 | R4.6-R4.8 | 2 (state), 5 (dialog), 6 (section) |
 | R5.1-R5.8 | 2, 3 (list, count), 6 |
 | R6.1-R6.7 | 2, 3 |
-| R7.1-R7.3 | 4 |
-| R7.4 | Open with the human (Q1), no task |
+| R7.1, R7.4 | 4 (manual), 8 (pernixd, commands) |
+| R7.2, R7.3 | 4 |
+| R7.5-R7.8 | 8 |
 | R8.1-R8.4 | 4 |
 | R8.5 | 1 (protocol), 3 (help), 4 (manual) |
 
@@ -193,17 +201,19 @@ In `web/`:
 
 - [ ] 3 HTTP routes, `pernix message` commands, watch line
   - Deps: 2
-  - Files: crates/pernix-api/src/messages.rs, crates/pernix-api/src/lib.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/watch.rs, crates/pernix-api/src/upload.rs, crates/pernix-api/src/errors.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/build.rs, crates/pernix-cli/src/run.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/src/line.rs, crates/pernix-cli/src/watch.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-cli/tests/watch.rs, crates/pernix-cli/tests/alloc.rs, crates/pernix-daemon/tests/messages.rs, crates/pernix-daemon/tests/routes.rs, crates/pernix-daemon/tests/web.rs, crates/pernix-daemon/tests/ci_recorder.rs, crates/pernix-daemon/tests/project.rs, crates/pernix-daemon/tests/watch_stream.rs, crates/pernix-daemon/tests/bell.rs, crates/pernix-daemon/tests/settings.rs
+  - Files: crates/pernix-api/src/messages.rs, crates/pernix-api/src/lib.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/watch.rs, crates/pernix-api/src/upload.rs, crates/pernix-api/src/errors.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/build.rs, crates/pernix-cli/src/run.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/src/line.rs, crates/pernix-cli/src/watch.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-cli/tests/watch.rs, crates/pernix-cli/tests/alloc.rs, crates/pernix-daemon/tests/messages.rs, crates/pernix-daemon/tests/routes.rs, crates/pernix-daemon/tests/web.rs, crates/pernix-daemon/tests/ci_recorder.rs, crates/pernix-daemon/tests/project.rs, crates/pernix-daemon/tests/watch_stream.rs, crates/pernix-daemon/tests/bell.rs, crates/pernix-daemon/tests/settings.rs, crates/pernix-daemon/tests/support/world.rs
   - Agent: claude:claude-haiku-5-5:high
   - Purpose: open the engine of task 2 to app and foreman. Routes and commands are one task: `parity.rs` fails when one is there without the other.
   - Read: design C5, C6, C7, "Wire", "Error handling". Requirements R3.6, R6.
+  - Engine, as built in commit 20d208a9 (`crates/pernix-engine/src/core.rs`): `message_stage(bytes, media)`, `message_submit(SubmitMessage, key, actor, channel, render)`, `message_answer` and `message_ask` `(id, &body, key, actor, channel, render)`, `message_finish(id, FinishMessage, key, actor, channel, render)`, `messages(open, channel, render)`, `message(id, channel, render)`, `message_image(id, n)` with `n` from 1. It sets image paths on every channel but `Ui`. Unknown message or image: `NoEntry("message")`, `NoEntry("image")`.
   - Step 1: `messages.rs` (API): the eight routes of the C5 table, with rows in `ROUTES` and `.route(` lines in `router()` before `.fallback(`. Submit, answer, upload, image: `only(&c, Listener::Ui)`, `Who`, not `Desk`. Every `POST` but the upload: `Idem`. Ask and finish: one `late_foreman` retry, as `command` does. Make the private helpers you need `pub(crate)`.
   - Step 2: `MessageView`: `textHtml` and `html` from the existing renderer. `path` only on the CLI listener. List order: question, waiting, done, each newest first. Without `open=1` at most 20 done.
   - Step 3: `errors.rs`: statuses of design "Error handling". `rule_status` gives 409, so exit 10, for the new refusals without change.
   - Step 4: `watch.rs` (API) `arm`: an agent that arms with `board=set` and is not foreman yet goes through `late_foreman` first.
   - Step 5: CLI: `message list`, `show`, `ask`, `finish` as C6, body flags like `PostArgs`. `build.rs` `Route` fills `{id}` only from an item `Ref`: add a message id fill, used by `run.rs`. Add sample args to the test in `build.rs`.
-  - Step 6: `watch.rs` (CLI): `frame_in` accepts `msg`, maps `MessageEvent` to identity `NO_ITEM`, message id, `n` for the seen ring and the ack. `line.rs` prints both lines of C7. `HELP` gains that line, its `subject:` and `body:` lines stay unchanged.
+  - Step 6: `watch.rs` (CLI): `frame_in` accepts `msg`, maps `MessageEvent` to identity `NO_ITEM`, message id, `n` for the seen ring and the ack. `line.rs` prints both lines of C7. `MessageEvent.summary` already starts with `new-item: ` or `settings: `: do not add it again. `HELP` gains that line, its `subject:` and `body:` lines stay unchanged.
   - Step 7: counts 54 -> 62 in `routes.rs` and `parity.rs`. Four `UI_ONLY` entries with reason: upload, submit, answer, image.
+  - Step 8: `tests/support/world.rs`: `Sse::event`, and with it `drain`, skips a frame that has the line `event: message`, as it skips keepalives. Reason: pernixd sends that frame soon after a start, at a moment no test controls, so about ten existing tests that read the stream right after a start can fail at random. A test that wants the frame reads it with `Sse::next`. No edit in those tests for this.
   - Tests: IT1 in `crates/pernix-daemon/tests/messages.rs`, UT4 in `line.rs`, IT2 as step 7. Existing arms with `board=set` in the listed daemon and CLI tests may now wait for `late_foreman`: edit one only if it fails for that reason, and say so.
   - Gate: Rust gates.
   - Acceptance: submit and answer on the CLI listener answer 404 `route` for human, agent and foreman. `show` prints an absolute image path whose file has the uploaded bytes. `--json` text is byte-exact.
@@ -212,11 +222,18 @@ In `web/`:
   - Deps: 3
   - Files: src/pernix/agents/pernix-foreman.src.md, src/pernix/skills/pernix/SKILL.src.md, pernix/agents/pernix-foreman.md, pernix/agy/agents/pernix-foreman.md, pernix/opencode/agents/pernix-foreman.md, pernix/skills/pernix/SKILL.md, pernix/agy/skills/pernix/SKILL.md, pernix/opencode/skills/pernix/SKILL.md, tests/unit/pernix-manuals.test.mjs, tests/unit/pernix-skill.test.mjs
   - Agent: claude:claude-opus-5-5:medium
+  - Isolation: worktree
   - Purpose: foreman finds, handles and finishes each message exactly once, also after a restart.
-  - Read: design C9, C10 first paragraph. Requirements R6.7, R7, R8.
+  - Read: design C9, C10. Requirements R6.7, R7, R8.
+  - Does not wait for task 8: C10 fixes the command forms, no file is shared, and no test here reads code of task 8.
   - Step 1: `pernix-foreman.src.md`: every row of the C9 table for that file. Restart step 5 drains with `--board` and the same `--project` or `--repo` as before. Keep the sentence "The only way to reach the human is an item thread" (a test pins it) and put the one exception right after it.
-  - Step 2: settings split as the rules stand today: foreman may change the in-progress limit, and a role agent with the message text as `--quote`. All others: change nothing, finish with the page or command for the human. Do not name commands that `pernix-manuals.test.mjs` forbids without "Never".
-  - Step 3: `SKILL.src.md`: Doorbell names both line kinds. New section Messages: four commands, ask and finish foreman only.
+  - Step 2: settings split of R7.4, row "Messages, settings" of C9:
+    - In-progress limit: `pernix limit set`. Role agent: message text as `--quote`.
+    - Cards per column, Auto Merge, Auto Approve: read the old value, set with `--message <message id>`, all before `pernix message finish`, because pernixd refuses a finished id.
+    - Result names each changed setting with old and new value.
+    - Network access and any other setting: leave it, result names the page or command for the human. Message asks for both kinds: change the allowed ones, one result for all.
+    - Wording limit: test "no default words" bans `pernix settings` and the word "default" in manuals and skill, and stays as it is. Write "the `settings auto-merge on|off --message <id>` form of `pernix`", same for `auto-approve` and `cards-per-column <n>`. Do not name commands that `pernix-manuals.test.mjs` forbids without "Never".
+  - Step 3: `SKILL.src.md`: Doorbell names both line kinds. New section Messages: four commands, ask and finish foreman only, `--message` on the three settings forms.
   - Step 4: `node scripts/build.mjs`. Commit the six generated files.
   - Step 5: size. Foreman limit is 29480 B, largest copy (agy) has 29479 B, so the new text cannot fit. First cut words that repeat. Then ask the coordinator with the measured size before you raise the limit in `pernix-manuals.test.mjs`. Skill limit 16384 B (now 15129 B) stays.
   - Tests: no new test. Pins that must follow: size limit after the answer, `M1_SHA` of `SKILL.src.md`, `SECTIONS` in `pernix-skill.test.mjs`, and "every acted-on kind has a rule", where `message` and `message-answer` are allowed though they are no `EventKind`.
@@ -259,22 +276,42 @@ In `web/`:
   - Acceptance: leaving the page with an unconfirmed answer and coming back shows the same text and retries with the same key.
 
 - [ ] 7 Close: merged build, full gates, docs, evidence
-  - Deps: 4, 6
-  - Files: docs/architecture/watch-doorbell.md, web/scripts/size-limits.mjs
+  - Deps: 4, 6, 8
+  - Files: docs/architecture/watch-doorbell.md, docs/architecture/project-store.md, docs/architecture/store.md, docs/test-cases/product/MT-SVC-2-status.md, web/scripts/size-limits.mjs
   - Agent: claude:claude-opus-5-5:medium
   - Purpose: prove the merged branch works with a real daemon, and collect the PR material.
   - Read: whole design, requirements.
-  - Step 1: `docs/architecture/watch-doorbell.md`: message events, `NO_ITEM`, protocol 10.
+  - Step 1: docs. `watch-doorbell.md`: message events, `NO_ITEM`, protocol 10 with its reason. `project-store.md`: `PROTOCOL` is 10. `MT-SVC-2-status.md` step 1: protocol 10. `store.md`, both "Routes" lines: cards per column, Auto Merge default and Auto Approve default are set by the human, or by the foreman with the id of an unfinished settings message.
   - Step 2: all gates on the merged branch: Rust gates, Web gates with the full `pnpm run build`, `PERNIX_PERF=1 pnpm run e2e`, `e2e:daemon`, and the node gate of task 4. `cargo xtask gen-ts` and `node scripts/build.mjs --check` leave `git status` clean.
   - Step 3: sizes: table of recorded, measured and limit per changed part. A recorded size is raised only after the coordinator answered a question with these numbers.
-  - Step 4: scratch daemon with fake Orca (above): submit in the app, foreman drains and sees the line once, `show`, `ask`, answer in the app, `finish`, result in the section. Again with a daemon restart between submit and drain, and with a foreman who starts after submit. Save outputs as `.txt`.
+  - Step 4: scratch daemon with fake Orca (above): submit in the app, foreman drains and sees the line once, `show`, `ask`, answer in the app, `finish`, result in the section. Again with a daemon restart between submit and drain, and with a foreman who starts after submit. Then a settings message: foreman sets cards per column with `--message`, finishes, and the same command with the finished id is refused. Save outputs as `.txt`.
   - Step 5: pictures, 1440 and 390 wide, light and dark: header button and Settings title row before and after, dialog, dialog with "no foreman", section with question and result. "Before" from a build of `main` in scratch.
-  - Step 6: PR text material. Item rules speak of a defect, this is a feature, so instead: behaviour before (what "New item" did, how the human reached the foreman), behaviour after, tests by file and name with the criteria they cover, and what is unverified: real Orca, real phone keyboard, the 30 s abort, Q1.
+  - Step 6: PR text material. Item rules speak of a defect, this is a feature, so instead: behaviour before (what "New item" did, how the human reached the foreman), behaviour after, tests by file and name with the criteria they cover, and what is unverified: real Orca, real phone keyboard, the 30 s abort.
   - Tests: none new.
   - Gate: step 2.
-  - Acceptance: a failure in code of tasks 1 to 6 -> report to the coordinator, who sends it back. Do not fix it here. Delete scratch and target dirs, keep the evidence dir.
+  - Acceptance: a failure in code of tasks 1 to 6 or 8 -> report to the coordinator, who sends it back. Do not fix it here. Delete scratch and target dirs, keep the evidence dir.
+
+- [ ] 8 Settings through a message: wire field, engine check, routes, `--message`
+  - Deps: 3
+  - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/settings.rs, crates/pernix-engine/tests/ci.rs, crates/pernix-api/src/routes.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/build.rs, crates/pernix-daemon/tests/settings.rs, web/src/api/SetCardsPerColumn.ts, web/src/api/SetAutoMergeDefault.ts, web/src/api/SetAutoApproveDefault.ts, web/src/api/CardsPerColumn.ts, web/src/api/index.ts
+  - Agent: claude:claude-haiku-5-5:high
+  - Purpose: foreman changes cards per column, Auto Merge default and Auto Approve default with the id of an unfinished settings message. pernixd checks the id itself. Nothing changes for the human.
+  - Read: design C10, "Wire" (Settings, Versions, "Second generator run"), "Error handling". Requirements R7.4 to R7.8. Line numbers in C10 are of commit `3ba90fc2`: find code by name.
+  - Step 1: `wire.rs`: `SetAutoMergeDefault` and `SetAutoApproveDefault` gain `message: Option<MessageId>`, left out when absent, `ts(optional)`. New `SetCardsPerColumn { cards_per_column, message }` with the same serde and ts attributes as these two. `CardsPerColumn` stays the answer of `GET` and `PUT`, only its doc comment changes. `PROTOCOL` stays 10.
+  - Step 2: `tests/ts.rs`: `SetCardsPerColumn` in the export list and in the list of expected files. `tests/wire_roundtrip.rs`: `message: None` in two literals. Then `cargo xtask gen-ts`: exactly the five `web/src/api` files of Files change. Another one changes -> ask.
+  - Step 3: `core.rs`: private `Core::may_set(actor, message: Option<MessageId>, action) -> Result<String, CoreError>`, cases 1 to 7 of the C10 table in that order. It is the first step of `set_cards_per_column`, `set_auto_merge_default`, `set_auto_approve_default`, in place of their `*actor != Actor::Human` test, before the value check. Each setter gains the last parameter `message: Option<MessageId>`. `may_set` returns the `by` words of the log line: `human`, or `<handle> for <message id>`. The human's log lines stay the same bytes.
+  - Step 4: engine tests: the 48 setter calls in `tests/settings.rs` and `tests/ci.rs` get `None`. No expectation changes.
+  - Step 5: `routes.rs`: the three `PUT` handlers drop `who.human_only(..)`, read the body (cards per column: `SetCardsPerColumn`) and pass `req.message` to the setter inside the same `with_core` call. No `late_foreman` retry. `listen_add`, `listen_remove`, `listen_pair` stay as they are. Doc comments that say "H only" follow.
+  - Step 6: `cli.rs`: `--message <id>` on `settings auto-merge`, `auto-approve`, `cards-per-column`, parsed with `de::<MessageId>`, `requires` the value. Help: "human, or foreman with --message" in place of "human only". `build.rs`: the id goes into the `PUT` body. `ROUTES`, `FORMS`, `UI_ONLY` and the route count do not change.
+  - Tests: two new.
+    - UT6 in `build.rs`: the three commands with `--message` plan their `PUT` with `message` in the body.
+    - IT4 in `crates/pernix-daemon/tests/settings.rs`: one test, loop over the three settings. Foreman set up as in `world` of `crates/pernix-daemon/tests/limit.rs`, messages sent with a session. Refused, and `GET` reads the old value: foreman with an unknown id (404), a finished id (409), a `new-item` id (403), another agent with the id of an open settings message (403). Then the foreman with that id: 200, `GET` reads the new value.
+    - Existing settings, log and parity tests named in C10 keep their expectations. One fails -> the code is wrong, or ask.
+  - Gate: Rust gates, then Web gates 1 and 2. No web build and no e2e: only types change.
+  - Acceptance: agent without an id gets today's `HumanOnly`. Exit codes: unknown id 16, other refusals 10, bad id or `--message` without a value 2. Every refusal comes before `save_settings`. A second `cargo xtask gen-ts` leaves `git status` clean.
 
 ## Changelog
 
 - 2026-12-20: first version.
 - 2026-12-20: review: source of the scratch daemon steps named, steps match `test-cases.md`, phone pictures 390 px wide.
+- 2026-12-20: Q1 ruled. Task 8 added for design C10. Tasks 3, 4 and 7, rules, graph and tables follow, D1 recorded.
