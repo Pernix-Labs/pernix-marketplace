@@ -46,7 +46,7 @@ fn check_asks_the_agent_in_the_target_worktree() {
     let opencode = |id: &str, mode: &str| {
         json!([
             { "id": "build", "mode": "primary", "hidden": false },
-            { "id": id, "mode": mode, "hidden": false },
+            { "id": id, "mode": mode, "hidden": false, "system": common::role_text("architect") },
         ])
         .to_string()
     };
@@ -148,5 +148,70 @@ fn command_takes_the_permission_choice_from_orca() {
     assert_eq!(
         cmd("claude"),
         "claude --agent pernix:pernix-architect --model m-1 --permission-mode auto"
+    );
+}
+
+/// A project that replaces the role, or a role of another Pernix version: refused, never a pass.
+#[test]
+fn replaced_role_is_refused() {
+    let s = Scratch::new("role-replaced");
+    let bin = s.root.join("fakes");
+    common::fakes(&bin, &["opencode", "agy"]);
+    let wt = s.root.join("wt");
+    let plugin = s.root.join("plugin");
+    std::fs::create_dir_all(plugin.join("agents")).unwrap();
+    std::fs::write(plugin.join("agents/pernix-architect.md"), "").unwrap();
+    std::fs::create_dir_all(wt.join(".agents/agents")).unwrap();
+    let env = Env {
+        path: Some(bin.clone().into_os_string()),
+        ..Env::default()
+    };
+    let check = |agent: &str| check_role(ROLE, agent, &wt, &env);
+    let opencode = |row: serde_json::Value| {
+        let rule = format!("debug agents --standalone\t0\t{}\n", json!([row]));
+        std::fs::write(bin.join("opencode.script"), rule).unwrap();
+    };
+    let replaced = |agent| Err(RoleError::Replaced { role: ROLE, agent });
+
+    // The same text with CRLF and without its last newline is the role.
+    let text = common::role_text("architect");
+    let crlf = text.trim_end().replace('\n', "\r\n");
+    opencode(json!({ "id": "pernix-architect", "mode": "primary", "system": crlf }));
+    assert_eq!(check("opencode"), Ok(()));
+    opencode(json!({ "id": "pernix-architect", "mode": "primary", "system": "Mine." }));
+    assert_eq!(check("opencode"), replaced("opencode"));
+    assert_eq!(
+        check("opencode").unwrap_err().to_string(),
+        "role pernix-architect of opencode is not the one of this Pernix version: \
+         a project file or opencode.json replaces it, or it is installed from another Pernix version; \
+         remove that pernix-architect from the project, \
+         or run sh scripts/install.sh from a clone of this Pernix version"
+    );
+    opencode(json!({ "id": "pernix-architect", "mode": "subagent", "system": "Mine." }));
+    assert_eq!(check("opencode"), replaced("opencode"));
+    opencode(json!({ "id": "pernix-architect", "mode": "primary" }));
+    assert!(matches!(check("opencode"), Err(RoleError::Check { .. })));
+
+    let agy = json!([{ "name": "pernix", "enabled": true, "path": plugin }]);
+    std::fs::write(
+        bin.join("agy.script"),
+        format!("plugin list --json\t0\t{agy}\n"),
+    )
+    .unwrap();
+    assert_eq!(check("agy"), Ok(()));
+    let file = wt.join(".agents/agents/pernix-architect.md");
+    // A link counts as the file, even when it points nowhere.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(s.root.join("nowhere"), &file).unwrap();
+        assert_eq!(check("agy"), replaced("agy"));
+        std::fs::remove_file(&file).unwrap();
+    }
+    std::fs::write(&file, "Mine.\n").unwrap();
+    assert_eq!(check("agy"), replaced("agy"));
+    assert_eq!(
+        check("agy").unwrap_err().to_string(),
+        "role pernix-architect of agy may be replaced by .agents/agents/pernix-architect.md \
+         of this project: remove or rename that file"
     );
 }
