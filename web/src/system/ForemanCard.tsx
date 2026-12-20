@@ -10,6 +10,7 @@ import { Skeleton } from "../ui/Skeleton";
 import {
   chosen,
   commandOf,
+  FOREMAN_HASH,
   INSTALL_HINT,
   isLocal,
   NONE_CAN,
@@ -135,6 +136,7 @@ export function ForemanView({
   return (
     <section
       ref={cardRef}
+      id={FOREMAN_HASH.slice(1)}
       class="px-sys__card px-foreman"
       aria-labelledby="px-foreman-title"
       tabIndex={-1}
