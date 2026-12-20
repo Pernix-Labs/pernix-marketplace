@@ -33,6 +33,9 @@ async function open(page: Page, fake: Fake) {
   await page.goto("/settings");
   await expect(card(page)).toContainText("127.0.0.1:4417");
 }
+async function form(page: Page) {
+  await card(page).getByRole("button", { name: "Add an address", exact: true }).click();
+}
 async function choose(page: Page, label: string) {
   await card(page).getByRole("button", { name: "Address" }).click();
   await page.getByRole("menuitemradio", { name: label, exact: true }).click();
@@ -44,15 +47,26 @@ async function custom(page: Page, addr: string) {
 
 test("add from the picker: Tailscale, no warning (R6.2, R6.3)", async ({ fake, page }) => {
   await open(page, fake);
-  await expect(card(page)).toContainText("always on");
+  await form(page);
+  await expect(card(page)).toContainText("Always on");
   await expect(addBtn(page)).toBeDisabled();
   await expect(card(page)).toContainText("Pick or type an address");
+  await card(page).getByRole("button", { name: "Address" }).click();
+  const menuItem = page.getByRole("menuitemradio", {
+    name: "utun4 Tailscale — 100.101.102.103",
+    exact: true,
+  });
+  await expect(menuItem).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menuItem).toHaveCount(0);
+  await expect(addBtn(page)).toBeVisible();
   await choose(page, "utun4 Tailscale — 100.101.102.103");
   await expect(card(page)).not.toContainText(WARNING);
   await expect(card(page).getByText(ALLOW)).toHaveCount(0);
   await addBtn(page).click();
-  await expect(card(page)).toContainText("utun4 Tailscale — 100.101.102.103:4417");
-  await expect(card(page)).not.toContainText("Unencrypted connections allowed");
+  await expect(card(page)).toContainText("utun4 Tailscale");
+  await expect(card(page)).toContainText("100.101.102.103:4417");
+  await expect(card(page)).not.toContainText("Not encrypted");
   expect(posts(fake).map((m) => [m.method, m.body])).toEqual([
     ["POST", { addr: "100.101.102.103", allowUnencrypted: false }],
   ]);
@@ -63,6 +77,7 @@ test("custom LAN address: warning, Add disabled until ticked, absent state, remo
   page,
 }) => {
   await open(page, fake);
+  await form(page);
   await custom(page, "192.168.1.77");
   await expect(card(page)).toContainText(WARNING);
   await expect(addBtn(page)).toBeDisabled();
@@ -72,10 +87,20 @@ test("custom LAN address: warning, Add disabled until ticked, absent state, remo
   await addBtn(page).click();
   await expect(card(page)).toContainText("192.168.1.77:4417");
   await expect(card(page)).toContainText("No network on this computer has this address now");
-  await expect(card(page)).toContainText("Unencrypted connections allowed");
+  await expect(card(page)).toContainText("Not encrypted");
   await expect(card(page).getByRole("button", { name: "Pair a device" })).toHaveCount(0);
+  await expect(card(page).getByRole("button", { name: "Add an address" })).toBeFocused();
   await card(page).getByRole("button", { name: "Remove 192.168.1.77" }).click();
+  const question = page.getByRole("dialog", { name: "Remove 192.168.1.77?" });
+  await expect(question).toContainText("Devices that use this address lose the connection.");
+  await question.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(question).toHaveCount(0);
+  await expect(card(page).getByRole("button", { name: "Remove 192.168.1.77" })).toBeFocused();
+  expect(posts(fake).map((m) => m.method)).toEqual(["POST"]);
+  await card(page).getByRole("button", { name: "Remove 192.168.1.77" }).click();
+  await question.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(card(page)).not.toContainText("192.168.1.77:4417");
+  await expect(card(page).getByRole("button", { name: "Add an address" })).toBeFocused();
   expect(posts(fake).map((m) => m.method)).toEqual(["POST", "DELETE"]);
 });
 
@@ -84,13 +109,15 @@ test("CGNAT candidate and a typed range address that is not a candidate warn (RL
   page,
 }) => {
   await open(page, fake);
+  await form(page);
   await choose(page, "en5 — 100.100.1.2");
   await expect(card(page)).toContainText(WARNING);
   await expect(addBtn(page)).toBeDisabled();
   await card(page).getByText(ALLOW).click();
   await addBtn(page).click();
-  await expect(card(page)).toContainText("en5 — 100.100.1.2:4417");
-  await expect(card(page)).toContainText("Unencrypted connections allowed");
+  await expect(card(page)).toContainText("100.100.1.2:4417");
+  await expect(card(page)).toContainText("Not encrypted");
+  await form(page);
   await custom(page, "100.101.102.104");
   await expect(card(page)).toContainText(WARNING);
   await expect(addBtn(page)).toBeDisabled();
@@ -106,6 +133,7 @@ test.describe(() => {
   test("refusal shows inline next to the input (R6.4)", async ({ fake, page }) => {
     fake.onListen((m) => (m === "POST" ? listenRefusal("too-many") : undefined));
     await open(page, fake);
+    await form(page);
     await choose(page, "utun4 Tailscale — 100.101.102.103");
     await addBtn(page).click();
     await expect(card(page).getByRole("alert")).toHaveText(LISTEN_REFUSALS["too-many"][1]);
@@ -114,6 +142,7 @@ test.describe(() => {
 
 test("pair a device shows the link and QR (R6.6)", async ({ fake, page }) => {
   await open(page, fake);
+  await form(page);
   await choose(page, "utun4 Tailscale — 100.101.102.103");
   await addBtn(page).click();
   await card(page).getByRole("button", { name: "Pair a device" }).click();
@@ -150,8 +179,10 @@ test("read-only card when desk is false (R6.7)", async ({ fake, page }) => {
       : undefined,
   );
   await open(page, fake);
-  await expect(card(page)).toContainText("utun4 Tailscale — 100.101.102.103:4417");
-  await expect(card(page)).toContainText("Change network access from the computer running Pernix.");
+  await expect(card(page)).toContainText("Computer running Pernix");
+  await expect(card(page)).toContainText("utun4 Tailscale");
+  await expect(card(page)).toContainText("100.101.102.103:4417");
+  await expect(card(page)).toContainText("Change this on the computer running Pernix.");
   await expect(card(page).getByRole("button")).toHaveCount(0);
 });
 
@@ -162,9 +193,10 @@ test("not-tailscale entry: state text, no pair control (RL15, R6.5)", async ({ f
       : undefined,
   );
   await open(page, fake);
-  await expect(card(page)).toContainText("en0 — 100.101.102.103:4417");
+  await expect(card(page)).toContainText("en0");
+  await expect(card(page)).toContainText("100.101.102.103:4417");
   await expect(card(page)).toContainText(NOT_TAILSCALE);
-  await expect(card(page)).not.toContainText("Unencrypted connections allowed");
+  await expect(card(page)).not.toContainText("Not encrypted");
   await expect(card(page).getByRole("button", { name: "Remove 100.101.102.103" })).toBeVisible();
   await expect(card(page).getByRole("button", { name: "Pair a device" })).toHaveCount(0);
 });
