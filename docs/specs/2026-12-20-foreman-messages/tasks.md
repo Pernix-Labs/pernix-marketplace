@@ -182,7 +182,7 @@ In `web/`:
   - Gate: Rust gates, then Web gates.
   - Acceptance: a second `cargo xtask gen-ts` leaves `git status` clean. No behaviour change except protocol 10.
 
-- [ ] 2 Engine: store, delivery, foreman state, purge
+- [x] 2 Engine: store, delivery, foreman state, purge
   - Deps: 1
   - Files: crates/pernix-engine/src/messages.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/watch.rs, crates/pernix-engine/src/journal.rs, crates/pernix-engine/src/events.rs, crates/pernix-engine/src/verify.rs, crates/pernix-engine/src/roots.rs, crates/pernix-store/src/attach.rs, crates/pernix-store/src/lib.rs, crates/pernix-svc/src/purge.rs, crates/pernix-engine/tests/messages.rs, crates/pernix-engine/tests/bell.rs
   - Agent: claude:claude-opus-5-5:medium
