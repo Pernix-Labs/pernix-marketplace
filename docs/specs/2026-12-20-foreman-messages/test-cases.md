@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-20T11:20:00Z
-updatedAt: 2026-12-20T12:53:17Z
-approvedAt: 2026-12-20T12:53:56Z
+updatedAt: 2026-12-20T18:58:00Z
+approvedAt: 2026-12-20T18:56:29Z
 ---
 
 # Test cases: Message the foreman from the web app
@@ -36,7 +36,7 @@ Never: real `orca`, `claude`, `agy`, `opencode`; installed `pernixd`, its data d
    CARGO_TARGET_DIR=$K/rig-t cargo build --manifest-path $K/rig/Cargo.toml
    ```
 
-3. Web, then binaries of head (`$NEW`) and of base (`$OLD`, only TC15). `pnpm store path` must print a path under `$X`, else stop.
+3. Web, then binaries of head (`$NEW`) and of base (`$OLD`, only TC15 and TC16). `pnpm store path` must print a path under `$X`, else stop.
 
    ```bash
    (cd web && pnpm store path && pnpm install --frozen-lockfile && pnpm run build && node scripts/e2e.mjs install)
@@ -345,21 +345,23 @@ Expected:
 
 ### TC13 Settings through a message
 
-Covers: R1.3, R2.2, R7.1-R7.7
+Covers: R1.3, R2.2, R6.7, R7.1-R7.5
 
 Both widths. Board filtered to `p1` first, `fm watch --board --drain` done. Start values: 7 cards per column, Auto Merge off, Auto Approve on.
 
 1. Settings page: read spoken name and tooltip of icon button in title row. Open dialog, screenshot. Send `At most 4 items in progress. QA agent on high effort. 9 cards per column. Auto Merge default on, Auto Approve default off. And let my phone open Pernix.`
-2. As foreman, from text of manual section Messages alone: read message, do it, finish. Expected commands, `$m` = message id: `fm limit set 4`, `fm settings role-agent qa --agent claude --model opus --effort high --quote "<text>"`, `fm settings cards-per-column 9 --message $m`, `fm settings auto-merge on --message $m`, `fm settings auto-approve off --message $m`. Finish last.
-3. Browser: Needs you, then Settings. There set cards per column back to 7, Auto Merge default Off, Auto Approve default On.
-4. `fm limit; fm settings role-agents; fm settings cards-per-column; fm settings auto-merge; fm settings auto-approve` to a file. Send settings message `Switch the app to the dark theme.` (kept per browser, no command changes it). Follow manual again. Run the line again, `diff`.
+2. As foreman, from text of manual section Messages alone: read message, do it, finish. Expected changes, `<text>` = text of message: `fm limit set 4`, `fm settings role-agent qa --agent claude --model opus --effort high --quote "<text>"`, `fm settings cards-per-column 9 --quote "<text>"`. No other change. Finish last.
+3. Browser: Needs you, then Settings. `sh("fm settings cards-per-column")`, `sh("down; up $NEW")`, wait until connected, same command again. On Settings set cards per column to 7, same command again.
+4. Outside a message: `fm message list`, then the human tells the foreman in his terminal `6 cards per column, 5 items in progress, QA back to medium effort.` Follow manual again, these words as quote.
+5. `fm limit; fm settings role-agents; fm settings cards-per-column; fm settings auto-merge; fm settings auto-approve` to a file. Send settings message `Switch the app to the dark theme.` (kept per browser, no command changes it). Follow manual again. Run the line again, `diff`.
 
 Expected:
 
 - Name and tooltip "Ask the foreman to change settings". Dialog has no "Create manually" and no project. `fm message show --json`: kind `settings`, no `project`.
-- Step 2: all five commands exit 0. Without `--quote` second one is refused.
-- Step 3: one result names all five settings with old and new value, and Network access on the Settings page or its command for the phone. Settings shows 4, QA on high, 9, On, Off, no added address. Then all three changes by hand work, with no unfinished message left.
-- Step 4: `diff` empty. Result names the place where the human changes it (account menu, Theme).
+- Step 2: all three commands exit 0.
+- Step 3: one result names limit, QA agent and cards per column with old and new value, and for Auto Merge default, Auto Approve default and network access the Settings page or the command. Settings shows 4, QA on high, 9, Auto Merge Off, Auto Approve On, no added address. Command prints 9 and one line with 9, time, foreman's handle and the whole message text, same after restart. After the change by hand: 7, same single line.
+- Step 4: no unfinished message, all three commands exit 0. `fm settings cards-per-column` prints 6 and two lines, oldest first.
+- Step 5: `diff` empty. Result names the place where the human changes it (account menu, Theme).
 
 ### TC14 List in Needs you
 
@@ -382,7 +384,7 @@ Expected:
 Covers: R7.2-R7.4, R8.1-R8.5
 
 1. `node scripts/build.mjs --check; node --test tests/unit/pernix-manuals.test.mjs tests/unit/pernix-skill.test.mjs`. `git diff --stat $BASE HEAD -- src/pernix crates web`.
-2. Read `pernix/agents/pernix-foreman.md`: First action, Watch lines, Messages, Reaching the human, Resume. Read Doorbell and Messages in `pernix/skills/pernix/SKILL.md`. `fm watch --help`, `fm message --help`.
+2. Read `pernix/agents/pernix-foreman.md`: First action, Watch lines, Messages, Reaching the human, Resume. Read Doorbell and Messages in `pernix/skills/pernix/SKILL.md`. `fm watch --help`, `fm message --help`, `fm settings <form> --help` for `cards-per-column`, `auto-merge`, `auto-approve`. `grep -rn -e '--message' src/pernix pernix`.
 3. Play a lost context from manual text alone: `fm watch --board --drain; m=$(msg new-item lost); fm watch --drain`, create item as the manual says, do not finish. Now follow Resume as a foreman that knows nothing.
 4. Versions, each in its own start:
 
@@ -394,37 +396,54 @@ Covers: R7.2-R7.4, R8.1-R8.5
 Expected:
 
 - Step 1: exit 0 twice. Plugin source and binary both changed in this branch.
-- Step 2 finds: read from watch line; vehicle by "Routing a request"; message as quote, over 8192 bytes a part word for word; images attached; ask on message only while no item exists, then on item thread; finish with result and ids; unfinished messages listed at start and at every resume; question on a message as the only exception to "item thread"; in-progress limit by command, agent per role with message as quote, cards per column and both defaults with `--message` before finish, network access by the human only; old and new value in result, any other setting unchanged and place named, one result for both. Skill and `watch --help` have both line kinds, skill has four commands and `--message` on the three settings forms.
+- Step 2 finds: read from watch line; vehicle by "Routing a request"; message as quote, over 8192 bytes a part word for word; images attached; ask on message only while no item exists, then on item thread; finish with result and ids; unfinished messages listed at start and at every resume; question on a message as the only exception to "item thread"; in-progress limit by command, agent per role and cards per column with the human's words as quote, all three also outside a message; both Auto defaults and network access by the human only; old and new value in result, any other setting unchanged and page or command named, one result for both. Skill and `watch --help` have both line kinds, skill has four commands, and cards per column by the human or by the foreman with `--quote`. Help of `cards-per-column` has `--quote`, help of both Auto forms has neither `--quote` nor `--message`. `grep` finds nothing.
 - Step 3: Resume leads to `message list`, create with same `--key` returns the item already made, message gets finished. One item.
 - Step 4: four times exit 4 with today's version text.
 
-### TC16 Settings refused without a good message id
+### TC16 Who may set cards per column, and what stays with the human
 
-Covers: R7.4-R7.8
+Covers: R7.4, R7.5, R7.8
 
-No browser.
+No browser. The human is the web app's own request with his session.
 
 1. Run:
 
    ```bash
-   fm watch --board --drain; s=$(msg settings open); d=$(msg settings finished); n=$(msg new-item other); fm message finish $d --body x
+   fm watch --board --drain; s=$(msg settings open); sizes
    vals4() { local k; for k in cards-per-column auto-merge auto-approve listen; do fm settings $k; done; }
+   step() { say "$@"; fm settings cards-per-column; }   # value after each step
+   c="settings cards-per-column"; api=/api/settings/cards-per-column
    vals4 | tee $Q/before
-   for c in "cards-per-column 9" "auto-merge on" "auto-approve off"; do
-     say no-id fm settings $c; say unknown fm settings $c --message ms_0000000000
-     say finished fm settings $c --message $d; say new-item fm settings $c --message $n
-     say other-agent ag settings $c --message $s
-   done
-   say net fm settings listen add 127.0.0.1; say net-id fm settings listen add 127.0.0.1 --message $s
+   step no-quote fm $c 9
+   step blank fm $c 9 --quote " "; step long fm $c 9 --quote "$(cat $Q/t8193)"
+   cli b2 PUT $api '{"cardsPerColumn":9,"quote":" "}'; cli b2 PUT $api "{\"cardsPerColumn\":9,\"quote\":\"$(cat $Q/t8193)\"}"
+   step range-0 fm $c 0 --quote "No cards."; step range-100 fm $c 100 --quote "Hundred cards."
+   step other ag $c 9; step other-quote ag $c 9 --quote "Nine cards."
+   for who in fm ag; do for k in "auto-merge on" "auto-approve off" "listen add 127.0.0.1"; do
+     say "$who $k" $who settings $k
+     say "$who $k quote" $who settings $k --quote "Do it."; say "$who $k message" $who settings $k --message $s
+   done; done
    vals4 | diff $Q/before - && echo unchanged
+   step good fm $c 9 --quote "Nine cards."
+   METHOD=PUT web cookie $api '{"cardsPerColumn":8}'; fm $c
+   ```
+
+2. File from before the change, start of its own with `w1 $OLD`:
+
+   ```bash
+   fm limit set 4; METHOD=PUT web cookie /api/settings/cards-per-column '{"cardsPerColumn":8}'; cat $M/data/settings.json
+   down; up $NEW; fm limit; fm settings cards-per-column
+   fm settings cards-per-column 9 --quote "Nine cards."; fm limit
    ```
 
 Expected:
 
 - `before`: 7, off, on, no added address. So each command would change its value.
-- Each of three settings: `unknown` exit 16, other four exit 10.
-- `net`: exit 10, text says only the human may do it, nothing about the address. `net-id`: exit 2, no such flag.
+- `no-quote`, `other`, `other-quote`: exit 10. `blank`, `long`: exit 2. Both `cli` lines: HTTP 422. `range-0`, `range-100`: exit 15. 7 and no words after each step.
+- Auto Merge, Auto Approve, `listen`, for `fm` and `ag`: exit 10 without a flag, text says only the human may do it. Exit 2 with `--quote` or `--message`, no such flag.
 - `unchanged`.
+- `good`: exit 0, then 9 and one line with "Nine cards.". Human: HTTP 200, then 8 and the same single line.
+- Step 2: file has 4 and 8, no `cardsPerColumnChanges`. New version prints 4, then 8 without a line of words. Last command: 9 with one line, limit still 4.
 
 ## Check for the human
 
@@ -439,14 +458,14 @@ Expected:
 | R3.1-R3.6 | TC1, TC4, TC5, TC5, TC6, TC7 |
 | R4.1-R4.8 | R4.1 and R4.2: TC1 + TC2 + TC4. R4.3 to R4.8: TC3 |
 | R5.1-R5.8 | TC14, TC1 + TC2, TC1, TC2, TC2 + TC9, TC1 + TC2 + TC4, TC14, TC10 + TC11 |
-| R6.1-R6.7 | TC1, TC1, TC2, TC1 + TC2, TC2, TC7, TC1 + TC2 |
-| R7.1-R7.8 | TC13, TC13 + TC15, TC13 + TC15, TC13 + TC15 + TC16, R7.5 to R7.7: TC13 + TC16, TC16 |
+| R6.1-R6.7 | TC1, TC1, TC2, TC1 + TC2, TC2, TC7, TC1 + TC2 + TC13 |
+| R7.1-R7.5, R7.8 | TC13, TC13 + TC15, TC13 + TC15, TC13 + TC15 + TC16, TC13 + TC16, TC16. R7.6 and R7.7 are dropped |
 | R8.1-R8.5 | TC15 |
 
 Parts of a covered criterion that no case can show:
 
 - R3.6, R6.6 human at a terminal: IT1.
-- Human's own settings commands without a message id (requirements, Constraints): an agent runner cannot play him. Existing tests named in design C10, Human paths stay.
+- Human's own settings commands without a quote (requirements, Constraints): an agent runner cannot play him. Existing tests that stay: design C10, Tests.
 - R4.4 coordinator with a dispatch, Run coordinator without board subscription: UT1.
 - R3.3 no answer for 30 s: no test, needs wall-clock time. Same path as the aborted request of TC5 (design, Integration tests).
 - R2.11, R5.8 real speech of a screen reader: not headless. TC11 checks roles, names and live text.
@@ -487,10 +506,10 @@ bells() { grep -c '"op":"bell"' $M/data/watch.jsonl || :; }
 msg() { human /api/messages "{\"kind\":\"$1\",\"text\":\"$2\",\"images\":[]}" | field id; }
 # answer: last answer in a message read from stdin
 answer() { python3 -c 'import json,sys; print(json.load(sys.stdin)["asks"][-1]["answer"]["text"], end="")'; }
-# web <cookie|phone|none> <path> <json>: UI listener as this computer, a paired device or nobody. KEY, ORIGIN optional
+# web <cookie|phone|none> <path> <json>: UI listener as this computer, a paired device or nobody. KEY, ORIGIN, METHOD optional
 web() { local u=$(cat $M/ui) c=x=y; [ $1 = none ] || c="pernix_session_${u##*:}=$(cat $M/$1)"
   curl -sS --max-time 20 -w '\nHTTP %{http_code}\n' "$u$2" -H "Cookie: $c" -H "Origin: ${ORIGIN:-$u}" -H 'Content-Type: application/json' \
-    -H "Idempotency-Key: ${KEY:-$(uuidgen)}" -d "$3"; }
+    -H "Idempotency-Key: ${KEY:-$(uuidgen)}" ${METHOD:+-X $METHOD} -d "$3"; }
 # cli <b2|c3> <GET|POST> <path> [body]: raw request of that agent on the CLI listener
 cli() { local p=$1 v=$2 u=$3; shift 3
   clean ORCA_TERMINAL_HANDLE=$H$p ORCA_PANE_KEY=tab-$p:leaf-$p ORCA_WORKTREE_ID=wt-$p $K/rig-t/debug/claude /usr/bin/curl -sS --max-time 20 \
@@ -547,3 +566,4 @@ export const keyboard = (page, height) =>
 
 - 2026-12-20: first version. Run so far: kit extraction, `world`, `crew`, `guard` (also refusing a wrong `orca`), doorbell receipt. Not run: every case, `up`, `cli`, `web`, `kit/msg.mjs`. They need `pernixd` with this change.
 - 2026-12-20: Q1 ruled. TC13, TC15 and Coverage follow, TC16 added for refusals.
+- 2026-12-20: Q1 ruled again (th_058124f203). TC13, TC15, TC16 and Coverage follow: cards per column with quote, both Auto defaults human only, no message id. `web` of Kit takes METHOD.
