@@ -1232,6 +1232,7 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
       "project/project.css",
       "system/system.css",
       "system/settings.css",
+      "system/network.css",
       "assign/assign.css",
       "assign/pickers.css",
     ]) {
