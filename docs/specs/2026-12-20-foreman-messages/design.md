@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-20T11:02:00Z
-updatedAt: 2026-12-20T11:04:30Z
-approvedAt: 2026-12-20T11:05:09Z
+updatedAt: 2026-12-20T12:35:26Z
+approvedAt: 2026-12-20T12:37:52Z
 ---
 
 # Design: Message the foreman from the web app
@@ -160,6 +160,7 @@ Limit: a terminal that stays open after its agent quit counts as running until O
 - Foreman check (R6.6): `Actor::Agent` with `foreman`, else `ActorNotAllowed`. This also refuses the human at a terminal. One `late_foreman` retry, as `command` does.
 - All `POST`s but the upload need `Idempotency-Key` (`Idem`).
 - `crates/pernix-cli/tests/parity.rs`: four UI-only exemptions with reason, route count 54 -> 62.
+- Three existing settings routes take an optional message id: C10. No new route for it.
 
 ### C6. Commands (`pernix message`)
 
@@ -170,6 +171,7 @@ Limit: a terminal that stays open after its agent quit counts as running until O
 | `pernix message ask <id> --body <t>\|--body-file <f>` | `.../ask` | `<id> question sent` |
 | `pernix message finish <id> --body <t>\|--body-file <f> [--item <it>]...` | `.../finish` | `<id> done` |
 
+- `--message <id>` on three existing settings commands: C10.
 - `--json`: daemon body unchanged, as everywhere. `--key`: existing global flag.
 - `show` without `--json` is for reading. For `--quote` the manual uses the `text` field of `--json`, which is byte-exact.
 - Exit codes: no new ones. 0 done or replayed, 2 usage, 3 unreachable, 4 protocol, 10 refused by a rule, 13 not verified, 15 bad request, 16 unknown message or item, 18 unavailable.
@@ -259,11 +261,13 @@ A reload of the page drops `sent`. The browser asks first (R2.7, NG3), and the s
 | Watch lines | `message` -> section Messages. `message-answer` -> read the message again, go on with it |
 | New section Messages | Read with `pernix message show <id> --json`. Vehicle by "Routing a request". `pernix item create --key <message id>` with the text as `--quote`, over 8192 bytes a part word for word. `pernix item attach` each image path. Unclear and no item: `pernix message ask`. Item exists: ask on its thread. Last step `pernix message finish` with result and `--item` |
 | Messages, acting once | Create always with the message id as `--key`, a second item with `<message id>-2`. Repeating it returns the first item, with other fields exit 10: the item exists, find it and finish the message |
-| Messages, settings | Split of R7: in-progress limit, role agent with the text as quote. Result names setting, old and new value. Other settings: change nothing, finish with page or command for the human |
+| Messages, settings | Split of R7.4. In-progress limit: `pernix limit set`. Role agent: text as quote. Cards per column, Auto Merge, Auto Approve: read old value, set with `--message <message id>`, before `pernix message finish` (a finished id is refused). Result names setting, old and new value. Network access and any other setting: leave it, result names page or command for the human. Both in one message: change the allowed ones, one result for all |
 | Reaching the human | One exception to "only an item thread": the question on a message |
 | Resume | Both lists: `pernix message list --json` after the drain. Restart step 5: drain with `--board` and the same `--project` or `--repo` as before |
-| `skills/pernix/SKILL.src.md`, Doorbell, new section Messages | The two line kinds, the four commands, foreman only for ask and finish |
+| `skills/pernix/SKILL.src.md`, Doorbell, new section Messages | The two line kinds, the four commands, foreman only for ask and finish, `--message` on the three settings forms |
 | `pernix watch --help` (`crates/pernix-cli/src/watch.rs`, `HELP`) | The line of C7 |
+
+Wording limit: test "no default words" (`tests/unit/pernix-manuals.test.mjs:188`) bans `pernix settings` and the word "default" in manuals and skill. Name the three as the skill names `settings role-agent` today: "the `settings auto-merge on|off --message <id>` form of `pernix`". Test stays.
 
 Restart step 5 matters: First action step 2 sends a restarted foreman to Resume, which drains without `--board` today. In a new terminal he has a new watcher key without a board subscription, so he would get no message lines and count as "no foreman".
 
@@ -271,16 +275,66 @@ Restart step 5 matters: First action step 2 sends a restarted foreman to Resume,
 
 ### C10. Settings through a message (R7)
 
-Built now, independent of Q1: kind `settings`, delivery, manual split, today's commands for limit and role agents. No settings route changes.
+No id needed, code as today: in-progress limit (`Core::set_limit`, `crates/pernix-engine/src/core.rs:3801`) and agent per role with quote (`set_role_agent_global`, `core.rs:2789`).
 
-If the ruling allows a setting S, only this is added:
+With the id of an unfinished settings message, new for the foreman:
 
-- `PUT` of S takes an optional `message` (message id), the command of S an optional `--message <id>`.
-- One engine check `Core::may_set(actor, message)` replaces "human only" in the setter of S. Human: yes. Foreman: yes when the id names a message of kind `settings` whose state is not `done`. Everyone else, or no id: today's refusal.
-- Daemon log line names the message id. Nothing is stored on the message: the foreman's result names the change (R7.2).
-- Manual: S moves from "other settings" to the list he may change.
+| Setting | Route | Command | Engine setter |
+| --- | --- | --- | --- |
+| Cards per column | `PUT /api/settings/cards-per-column` (`crates/pernix-api/src/routes.rs:1690`) | `pernix settings cards-per-column <n> [--message <id>]` | `set_cards_per_column` (`core.rs:3844`) |
+| Auto Merge default | `PUT /api/settings/auto-merge` (`routes.rs:1655`) | `pernix settings auto-merge <on\|off> [--message <id>]` | `set_auto_merge_default` (`core.rs:2260`) |
+| Auto Approve default | `PUT /api/settings/auto-approve` (`routes.rs:1825`) | `pernix settings auto-approve <on\|off> [--message <id>]` | `set_auto_approve_default` (`core.rs:2330`) |
 
-Settings the ruling leaves out keep their route and check untouched. Delivery, record, dialog and section do not change in either case.
+Line numbers: commit `3ba90fc2`.
+
+**Engine check.** One private `Core::may_set(actor, message: Option<MessageId>, action) -> Result<String, CoreError>`, first step of each setter, in place of its `*actor != Actor::Human` test. Setters gain a last parameter `message: Option<MessageId>`. Order:
+
+| # | Case | Result | HTTP | Exit |
+| --- | --- | --- | --- | --- |
+| 1 | `Actor::Human` | allowed, id neither needed nor looked at | 200 | 0 |
+| 2 | Not `Actor::Agent` with `foreman` | `HumanOnly { action }` | 403 | 10 |
+| 3 | No id | `HumanOnly { action }`, today's refusal | 403 | 10 |
+| 4 | Unknown id | `NoEntry("message")` from `Messages::get` (C2) | 404 | 16 |
+| 5 | Kind `new-item` | `HumanOnly { action }` | 403 | 10 |
+| 6 | State `done` | `Message { code: done }` | 409 | 10 |
+| 7 | Else, also while a question is open | allowed | 200 | 0 |
+
+- Value check comes after it, as today: 0 or 100 cards is 400, exit 15.
+- Check and write run in one `with_core` call, under one lock. No finish can come between.
+- Every refusal comes before `save_settings`: file, memory and open pages stay as they are.
+- One id serves for several settings and changes until the message is finished.
+- pernixd checks the message, not its words. That the text asks for this setting is the foreman's part, visible in the result.
+- No new refusal code, so no new text in `web/src/text/rules.ts`. Mapping exists: `rule_status` (`crates/pernix-api/src/errors.rs:65`), `code` (`crates/pernix-cli/src/exit.rs`).
+
+**Routes.** The three `PUT` handlers drop `who.human_only(..)`, read the body, pass `req.message` to the setter. The engine decides alone, as for `PUT /api/limit` (`crates/pernix-api/src/limit.rs`). Only other effect: an agent with an unreadable body gets 400 instead of 403. No `late_foreman` retry, as for limit and role agents: the foreman had to be recognised to get the message line.
+
+**Commands.** `--message` parses with `de::<MessageId>` and `requires` the value (`crates/pernix-cli/src/cli.rs:562-578`): bad id, or id without value, is exit 2. Help: "human, or foreman with --message" instead of "human only". Output unchanged.
+
+**Parity.** Same route, same form, one more optional body field and its flag. `ROUTES`, `FORMS`, `UI_ONLY` and route count do not change for C10.
+
+**Traces.** `may_set` returns the `by` words of today's log line: `human`, or `<handle> for <message id>`.
+
+```text
+pernixd: settings cards-per-column 7 -> 9 by term_… for ms_3f9a01c2d4
+pernixd: settings auto-merge-default off -> on by term_… for ms_3f9a01c2d4 (cli-terminal)
+```
+
+Same value again for the two switches: no line, as today. `changedBy` is the channel, `cli-terminal`: app and command then show time without a place (`web/src/system/AutoMergeDefault.tsx:40`, `default_line` in `crates/pernix-cli/src/out.rs:286`). Nothing is stored on the message: the result names the change (R7.2).
+
+**Human paths stay.** Web app and the human's own command send no id and get case 1. Request, answer and log line are the same bytes. No web source changes. Pinned by existing tests, which keep their expectations:
+
+| Route | Tests |
+| --- | --- |
+| cards-per-column | `cards_per_column_route_actors_and_body` (`crates/pernix-daemon/tests/settings.rs:573`), `settings_cards_per_column_read_and_set` (`crates/pernix-cli/tests/settings.rs`), `cards_per_column_forms` (`crates/pernix-cli/tests/parity.rs:659`, exact body without id) |
+| auto-merge | `auto_merge_default_route_actors_and_body` (same daemon file, `:49`), `settings_auto_merge_read_and_set`, `default_change_logged` (`crates/pernix-daemon/tests/logs.rs`) |
+| auto-approve | `auto_approve_default_route_actors_and_body` (`:406`), `settings_auto_approve_read_and_set`, `approve_default_change_logged` (`logs.rs`) |
+
+- App side: `web/src/client/http.test.ts`, `web/e2e/settings.spec.ts`.
+- The same tests pin "agent without id: refused". For the foreman without id: `cards_per_column_human_only`, `default_change_logged_and_stamped`, `approve_default_change_logged_and_stamped` (`crates/pernix-engine/tests/settings.rs`).
+- Log line of cards per column has no test today. It gets none.
+- Engine tests call the setters 48 times (`tests/settings.rs`, `tests/ci.rs`): each call gets `None`, no expectation changes.
+
+**Network access: no change.** `listen_add`, `listen_remove`, `listen_pair` keep `Desk` and `human_only`, the commands get no `--message`. Pinned by `agent_is_refused_human_only` (`crates/pernix-daemon/tests/listen.rs`) and `listen_addrs_human_only` (`crates/pernix-engine/tests/settings.rs`).
 
 ## Data and wire changes
 
@@ -319,11 +373,16 @@ Settings the ruling leaves out keep their route and check untouched. Delivery, r
 - `SubmitMessage { kind, text, project?, images: NewAttachment[] }`. pernixd checks each image against its staged record, as for posts.
 - `AnswerMessage { ask: number, text }`: the question it answers, 1-based. `AskMessage { text }`. `FinishMessage { text, items }`.
 - `MessageEvent { id, n, at, kind, summary }`. New variant `WatchLine::Message`.
+- Settings (C10): `SetAutoMergeDefault` and `SetAutoApproveDefault` gain `message?: MessageId`, left out when absent. New `SetCardsPerColumn { cardsPerColumn, message? }` is the `PUT` body. `CardsPerColumn` stays the answer of `GET` and `PUT`, only its doc comment changes.
 - `Board.messageQuestions?: number`, human viewers only, absent when 0.
 - `RuleError::Message { code: MessageRefusal }`: `done | question-open | no-question`. `Action::HandleMessage`. Both need text in `web/src/text/rules.ts`.
 - UI stream: `event: message`, data `{}`, a ring position like `project`, so a reconnect replays it.
 
 **Versions.** `PROTOCOL` 9 -> 10 in `crates/pernix-api/src/lib.rs:54` and `crates/pernix-cli/src/conn.rs:12`: a new watch line is a protocol change. Either side older: existing mismatch message, exit 4, nothing sent. An open page of the older web app ignores the new event and field until it is reloaded.
+
+C10 fields belong to protocol 10 too: it is not released (`main` has 9), so no second raise.
+
+**Second generator run.** Types of task 1 are committed. C10 needs `cargo xtask gen-ts` once more, five files in `web/src/api`: new `SetCardsPerColumn.ts`, changed `SetAutoMergeDefault.ts`, `SetAutoApproveDefault.ts`, `CardsPerColumn.ts` (comment), `index.ts`. `SetCardsPerColumn` joins the export list and the list of expected files in `crates/pernix-model/tests/ts.rs`. Two literals in `tests/wire_roundtrip.rs` get `message: None`.
 
 ## Error handling
 
@@ -340,6 +399,9 @@ Settings the ruling leaves out keep their route and check untouched. Delivery, r
 | Finish names an unknown item | `UnknownItem`: 404, exit 16. Message stays unfinished |
 | Ask or finish by anyone but the foreman | `ActorNotAllowed`, exit 10 |
 | Submit or answer on the CLI listener | 404 `route` |
+| Agent sets one of the three settings of C10 without id, with the id of a `new-item` message, or is not the foreman | `HumanOnly`: 403, exit 10. Setting unchanged |
+| Same with unknown id | 404, exit 16. Setting unchanged |
+| Same with the id of a finished message | `done`: 409, exit 10. Setting unchanged |
 | Foreman finishes while the human answers | Second one loses: answer gets `done` |
 | Foreman acknowledged the line, then lost his context | `pernix message list` at resume (R8.2) |
 | Foreman ignores two rings | No third ring in that cycle, as today. Message stays "Waiting for the foreman" |
@@ -361,8 +423,10 @@ Settings the ruling leaves out keep their route and check untouched. Delivery, r
 | R5.1 to R5.8 | C8 Needs you, C5 list route |
 | R6.1 to R6.6 | C6, C2, C5 |
 | R6.7 | Answer limit 8192 B, `text` unchanged in `--json` |
-| R7.1 to R7.3 | C9 Messages, settings |
-| R7.4 | Open (Q1), C10 |
+| R7.1 to R7.3 | C9 Messages, settings, C10 |
+| R7.4 | C10, network access unchanged |
+| R7.5 to R7.7 | C10 engine check, one row per setting |
+| R7.8 | C10 engine check, cases 2 to 6 |
 | R8.1 to R8.4 | C9 |
 | R8.5 | C7, C9, Versions |
 
@@ -378,20 +442,23 @@ R4.6 "before and after Submit": the notice shows as long as the dialog is open, 
 - **UT3** same file: state table of ask, answer, finish with refusals and key replay (R6.3 to R6.5).
 - **UT4** `crates/pernix-cli/src/line.rs`: both lines of C7. Existing line tests stay unchanged.
 - **UT5** `web/src/message/draft.test.ts`: lost answer, dialog closed, opened again, Retry: same key and body. Refusal makes the text editable and the next Submit has a new key. 401 keeps the key.
+- **UT6** `crates/pernix-cli/src/build.rs`, one test: the three settings commands with `--message` plan their `PUT` with `message` in the body.
 
 ## Integration tests
 
 - **IT1** `crates/pernix-daemon/tests/messages.rs`, new: submit and answer pass with a session, and are refused on the CLI listener for human, agent and foreman (R3.6). Ask and finish refused for agent and human, pass for the foreman (R6.6). Upload, submit, `show`: file at `path` has the uploaded bytes.
 - **IT2** `crates/pernix-cli/tests/parity.rs`: new rows, no new test.
 - **IT3** `web/e2e/messages.spec.ts`, Playwright against `web/e2e/fake`, desktop and phone: "New item" opens the dialog with address unchanged and focus in the text. Text survives closing and a change of width. Question raises the count without reload, answer lowers it.
+- **IT4** `crates/pernix-daemon/tests/settings.rs`, one test, loop over the three settings (R7.5 to R7.8). Foreman set up as in `crates/pernix-daemon/tests/limit.rs:28`, messages sent with a session. Refused, and `GET` reads the old value: foreman with unknown id, finished id, `new-item` id, and another agent with the id of an open settings message. Then foreman with that id: 200, `GET` reads the new value. "No id" is pinned already (C10).
 - Must change: tests that press "New item" and expect `/items/new`. Candidates by search: `board`, `connection`, `form-lazy`, `form-create`, `routes`, `popup-focus` specs, `shell.test.tsx`, `board.test.tsx`. Dialog joins the list of `axe.spec.ts`, light and dark.
 
 No test sleeps or reads the wall clock. The 30 s abort has no test: UT5 uses a rejected request, which takes the same path.
 
 ## Open questions
 
-1. **Q1** (from the requirements, with the human on thread th_ec9ab576f9, no answer as of 2026-12-20T11:04Z). Which of cards per column, Auto Merge default, Auto Approve default and network access may a settings message change? Affects only C10 and the settings row of C9.
+1. **Q1.** Ruled by the human 2026-12-20 (th_ec9ab576f9): O1, built as C10.
 
 ## Changelog
 
 - 2026-12-20: first version.
+- 2026-12-20: Q1 ruled. C10 designed for three settings with message id. C5, C6, C9, Wire, Error handling, Criteria map follow. UT6 and IT4 added.
