@@ -1,9 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-20T11:10:00Z
-updatedAt: 2026-12-20T17:10:14Z
-approvedAt: 2026-12-20T12:55:01Z
-completedAt: 2026-12-20T17:10:14Z
+updatedAt: 2026-12-20T18:59:00Z
+approvedAt: 2026-12-20T18:59:29Z
 ---
 
 # Tasks: Message the foreman from the web app
@@ -13,18 +12,18 @@ completedAt: 2026-12-20T17:10:14Z
 Live workers <= 2
 
 ```text
-1 wire types ─┬─ 2 engine ── 3 API + CLI ─┬─ 4 manual ──────────────┬─ 7 close
-              │                           └─ 8 settings by message ─┤
-              └─ 5 web dialog ── 6 web Needs you ───────────────────┘
+1 wire types ─┬─ 2 engine ── 3 API + CLI ── 4 manual ── 8 settings rework ─┬─ 7 close
+              └─ 5 web dialog ── 6 web Needs you ──────────────────────────┘
 ```
 
 | Task | Agent | Why |
 | --- | --- | --- |
-| 1, 3, 6, 8 | `claude:claude-haiku-5-5:high` | Clearly defined: types, routes, commands, section and the check order of C10 are spelled out in design |
+| 1, 3, 6 | `claude:claude-haiku-5-5:high` | Clearly defined: types, routes, commands and section are spelled out in design |
 | 2 | `claude:claude-opus-5-5:medium` | Judgement: owe and ack rules, crash order, no endless ring |
 | 4 | `claude:claude-opus-5-5:medium` | Judgement: wording that steers the foreman, under a byte limit that is already full |
 | 5 | `claude:claude-opus-5-5:medium` | Judgement: no double message, focus, phone keyboard, bundle size |
 | 7 | `claude:claude-opus-5-5:medium` | Judgement: merged build, size numbers, real-app evidence |
+| 8 | `claude:claude-opus-5-5:medium` | Judgement: rework takes code out of files that hold other later work |
 
 ## All tasks
 
@@ -43,13 +42,13 @@ Live workers <= 2
 - Scrub env with explicit `unset NAME` lines (`CLAUDE_CONFIG_DIR`, each `ORCA_*`), never with zsh expansion patterns. Scratch `HOME` and data dir for every run of code under test.
 - Scratch: one dir from `mktemp -d`. Delete at the end with `rm -rf` on its literal printed absolute path, in its own command. No globs, no variables.
 - Every long command as `caffeinate -i -s timeout 1800 <command>`. Record `pmset -g batt` per run: below 30 % -> ask. Free disk below 8 GiB -> ask.
-- `web/src/api/*.ts`: generated, only by `cargo xtask gen-ts`, only in tasks 1 and 8. `pernix/**`: generated, only by `node scripts/build.mjs`, only in task 4. Later task needs a wire change -> ask.
-- Q1 is ruled (human, 2026-12-20): with the id of an unfinished settings message the foreman may change cards per column, Auto Merge default and Auto Approve default. Code (design C10): only task 8. Manual and skill: only task 4. Network access: no change to route, check or command. What the human does in the web app and with his own command stays as it is.
+- `web/src/api/*.ts`: generated, only by `cargo xtask gen-ts`, only in tasks 1 and 8. `pernix/**`: generated, only by `node scripts/build.mjs`, only in tasks 4 and 8. Later task needs a wire change -> ask.
+- Q1 is ruled (human, 2026-12-20, th_058124f203): Auto Merge default, Auto Approve default and network access by the human only, every agent refused, as on `main`. Cards per column also by the foreman with the human's words: `pernix settings cards-per-column <n> --quote "<verbatim>"`. No settings command takes a message id. In-progress limit and agent per role as on `main`. Code (design C10), manual, skill and `store.md` for this: only task 8. What the human does in the web app and with his own command stays as it is.
 
 ### Branches and merges
 
 - Base of every task: spec branch `avataraps/it_41b769506c-1`, with all its Deps merged. Tasks 4 and 5 start in a new worktree: pass `--base-branch` with that branch, else Orca branches from `main`.
-- Coordinator merges each branch into the spec branch. Chains 2-3-4, 2-3-8 and 5-6 share no file outside 2-3, so no conflict is expected. Tasks 4 and 8 can run at the same time. A conflict in a generated file: run its generator again, never edit by hand.
+- Coordinator merges each branch into the spec branch. Tasks 1 to 7 are built and merged. Task 8 reworks the result: it runs alone, on the spec branch at `3d885629` or later. A conflict in a generated file: run its generator again, never edit by hand.
 
 ### Deviations from design.md
 
@@ -69,7 +68,7 @@ Without an `orca` on `PATH`, `pernix` and `pernixd` run the installed Orca app (
 
 1. Preconditions step 1: `mktemp -d /tmp/fmq.XXXXXX`, note printed path.
 2. Preconditions step 2, in the checkout, in `bash`, not `zsh`. It sets `X` (printed path), `W` (checkout), `K` (`$X/kit`), `NEW` (`$X/t-new`), also `OLD` and `BASE`, unsets the `ORCA_*` names, and builds the kit helper into `$K/rig-t`. It writes three kits into `$K`: from `docs/specs/2026-12-18-priority-size/test-cases.md` (`kit/lib` and its helpers), `docs/specs/2026-12-19-board-cards/test-cases.md` (`kit/more`) and this spec's `test-cases.md` (`kit/msg`, `kit/msg.mjs`). Then it appends `. $K/more` and `. $K/msg` to `$K/lib`.
-3. Build `$NEW`. With the app: Preconditions step 3 (web build, then binaries with `PERNIX_WEB=require`). Its `$OLD` build is needed only for TC15. Without the app:
+3. Build `$NEW`. With the app: Preconditions step 3 (web build, then binaries with `PERNIX_WEB=require`). Its `$OLD` build is needed only for TC15 and TC16. Without the app:
 
    ```bash
    CARGO_TARGET_DIR=$NEW cargo build --locked -p pernix-cli --bin pernix -p pernix-daemon --bin pernixd \
@@ -160,11 +159,10 @@ In `web/`:
 | R4.6-R4.8 | 2 (state), 5 (dialog), 6 (section) |
 | R5.1-R5.8 | 2, 3 (list, count), 6 |
 | R6.1-R6.7 | 2, 3 |
-| R7.1, R7.4 | 4 (manual), 8 (pernixd, commands) |
-| R7.2, R7.3 | 4 |
-| R7.5-R7.8 | 8 |
-| R8.1-R8.4 | 4 |
-| R8.5 | 1 (protocol), 3 (help), 4 (manual) |
+| R7.1-R7.5, R7.8 | 8 (R7.6, R7.7 dropped) |
+| R8.1-R8.3 | 4 |
+| R8.4 | 8 |
+| R8.5 | 1 (protocol), 3 (help), 4 (skill), 8 (skill, settings) |
 
 ## Tasks
 
@@ -225,16 +223,10 @@ In `web/`:
   - Agent: claude:claude-opus-5-5:medium
   - Isolation: worktree
   - Purpose: foreman finds, handles and finishes each message exactly once, also after a restart.
-  - Read: design C9, C10. Requirements R6.7, R7, R8.
-  - Does not wait for task 8: C10 fixes the command forms, no file is shared, and no test here reads code of task 8.
+  - Read: design C9. Requirements R6.7, R8.1-R8.3, R8.5.
   - Step 1: `pernix-foreman.src.md`: every row of the C9 table for that file. Restart step 5 drains with `--board` and the same `--project` or `--repo` as before. Keep the sentence "The only way to reach the human is an item thread" (a test pins it) and put the one exception right after it.
-  - Step 2: settings split of R7.4, row "Messages, settings" of C9:
-    - In-progress limit: `pernix limit set`. Role agent: message text as `--quote`.
-    - Cards per column, Auto Merge, Auto Approve: read the old value, set with `--message <message id>`, all before `pernix message finish`, because pernixd refuses a finished id.
-    - Result names each changed setting with old and new value.
-    - Network access and any other setting: leave it, result names the page or command for the human. Message asks for both kinds: change the allowed ones, one result for all.
-    - Wording limit: test "no default words" bans `pernix settings` and the word "default" in manuals and skill, and stays as it is. Write "the `settings auto-merge on|off --message <id>` form of `pernix`", same for `auto-approve` and `cards-per-column <n>`. Do not name commands that `pernix-manuals.test.mjs` forbids without "Never".
-  - Step 3: `SKILL.src.md`: Doorbell names both line kinds. New section Messages: four commands, ask and finish foreman only, `--message` on the three settings forms.
+  - Step 2: settings split: written in the old form with `--message`, in manual and skill. Replaced by task 8.
+  - Step 3: `SKILL.src.md`: Doorbell names both line kinds. New section Messages: four commands, ask and finish foreman only.
   - Step 4: `node scripts/build.mjs`. Commit the six generated files.
   - Step 5: size. Foreman limit is 29480 B, largest copy (agy) has 29479 B, so the new text cannot fit. First cut words that repeat. Then ask the coordinator with the measured size before you raise the limit in `pernix-manuals.test.mjs`. Skill limit 16384 B (now 15129 B) stays.
   - Tests: no new test. Pins that must follow: size limit after the answer, `M1_SHA` of `SKILL.src.md`, `SECTIONS` in `pernix-skill.test.mjs`, and "every acted-on kind has a rule", where `message` and `message-answer` are allowed though they are no `EventKind`.
@@ -282,37 +274,55 @@ In `web/`:
   - Agent: claude:claude-opus-5-5:medium
   - Purpose: prove the merged branch works with a real daemon, and collect the PR material.
   - Read: whole design, requirements.
-  - Step 1: docs. `watch-doorbell.md`: message events, `NO_ITEM`, protocol 10 with its reason. `project-store.md`: `PROTOCOL` is 10. `MT-SVC-2-status.md` step 1: protocol 10. `store.md`, both "Routes" lines: cards per column, Auto Merge default and Auto Approve default are set by the human, or by the foreman with the id of an unfinished settings message.
+  - Step 1: docs. `watch-doorbell.md`: message events, `NO_ITEM`, protocol 10 with its reason. `project-store.md`: `PROTOCOL` is 10. `MT-SVC-2-status.md` step 1: protocol 10.
+  - Old settings form: the `store.md` "Routes" lines of step 1 and the settings message run of step 4 are replaced by task 8 (run: TC13 and TC16 of `test-cases.md`).
   - Step 2: all gates on the merged branch: Rust gates, Web gates with the full `pnpm run build`, `PERNIX_PERF=1 pnpm run e2e`, `e2e:daemon`, and the node gate of task 4. `cargo xtask gen-ts` and `node scripts/build.mjs --check` leave `git status` clean.
   - Step 3: sizes: table of recorded, measured and limit per changed part. A recorded size is raised only after the coordinator answered a question with these numbers.
-  - Step 4: scratch daemon with fake Orca (above): submit in the app, foreman drains and sees the line once, `show`, `ask`, answer in the app, `finish`, result in the section. Again with a daemon restart between submit and drain, and with a foreman who starts after submit. Then a settings message: foreman sets cards per column with `--message`, finishes, and the same command with the finished id is refused. Save outputs as `.txt`.
+  - Step 4: scratch daemon with fake Orca (above): submit in the app, foreman drains and sees the line once, `show`, `ask`, answer in the app, `finish`, result in the section. Again with a daemon restart between submit and drain, and with a foreman who starts after submit. Save outputs as `.txt`.
   - Step 5: pictures, 1440 and 390 wide, light and dark: header button and Settings title row before and after, dialog, dialog with "no foreman", section with question and result. "Before" from a build of `main` in scratch.
   - Step 6: PR text material. Item rules speak of a defect, this is a feature, so instead: behaviour before (what "New item" did, how the human reached the foreman), behaviour after, tests by file and name with the criteria they cover, and what is unverified: real Orca, real phone keyboard, the 30 s abort.
   - Tests: none new.
   - Gate: step 2.
   - Acceptance: a failure in code of tasks 1 to 6 or 8 -> report to the coordinator, who sends it back. Do not fix it here. Delete scratch and target dirs, keep the evidence dir.
 
-- [x] 8 Settings through a message: wire field, engine check, routes, `--message`
-  - Deps: 3
-  - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/settings.rs, crates/pernix-engine/tests/ci.rs, crates/pernix-api/src/routes.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/build.rs, crates/pernix-daemon/tests/settings.rs, web/src/api/SetCardsPerColumn.ts, web/src/api/SetAutoMergeDefault.ts, web/src/api/SetAutoApproveDefault.ts, web/src/api/CardsPerColumn.ts, web/src/api/index.ts
-  - Agent: claude:claude-haiku-5-5:high
-  - Purpose: foreman changes cards per column, Auto Merge default and Auto Approve default with the id of an unfinished settings message. pernixd checks the id itself. Nothing changes for the human.
-  - Read: design C10, "Wire" (Settings, Versions, "Second generator run"), "Error handling". Requirements R7.4 to R7.8. Line numbers in C10 are of commit `3ba90fc2`: find code by name.
-  - Step 1: `wire.rs`: `SetAutoMergeDefault` and `SetAutoApproveDefault` gain `message: Option<MessageId>`, left out when absent, `ts(optional)`. New `SetCardsPerColumn { cards_per_column, message }` with the same serde and ts attributes as these two. `CardsPerColumn` stays the answer of `GET` and `PUT`, only its doc comment changes. `PROTOCOL` stays 10.
-  - Step 2: `tests/ts.rs`: `SetCardsPerColumn` in the export list and in the list of expected files. `tests/wire_roundtrip.rs`: `message: None` in two literals. Then `cargo xtask gen-ts`: exactly the five `web/src/api` files of Files change. Another one changes -> ask.
-  - Step 3: `core.rs`: private `Core::may_set(actor, message: Option<MessageId>, action) -> Result<String, CoreError>`, cases 1 to 7 of the C10 table in that order. It is the first step of `set_cards_per_column`, `set_auto_merge_default`, `set_auto_approve_default`, in place of their `*actor != Actor::Human` test, before the value check. Each setter gains the last parameter `message: Option<MessageId>`. `may_set` returns the `by` words of the log line: `human`, or `<handle> for <message id>`. The human's log lines stay the same bytes.
-  - Step 4: engine tests: the 48 setter calls in `tests/settings.rs` and `tests/ci.rs` get `None`. No expectation changes.
-  - Step 5: `routes.rs`: the three `PUT` handlers drop `who.human_only(..)`, read the body (cards per column: `SetCardsPerColumn`) and pass `req.message` to the setter inside the same `with_core` call. No `late_foreman` retry. `listen_add`, `listen_remove`, `listen_pair` stay as they are. Doc comments that say "H only" follow.
-  - Step 6: `cli.rs`: `--message <id>` on `settings auto-merge`, `auto-approve`, `cards-per-column`, parsed with `de::<MessageId>`, `requires` the value. Help: "human, or foreman with --message" in place of "human only". `build.rs`: the id goes into the `PUT` body. `ROUTES`, `FORMS`, `UI_ONLY` and the route count do not change.
-  - Tests: two new.
-    - UT6 in `build.rs`: the three commands with `--message` plan their `PUT` with `message` in the body.
-    - IT4 in `crates/pernix-daemon/tests/settings.rs`: one test, loop over the three settings. Foreman set up as in `world` of `crates/pernix-daemon/tests/limit.rs`, messages sent with a session. Refused, and `GET` reads the old value: foreman with an unknown id (404), a finished id (409), a `new-item` id (403), another agent with the id of an open settings message (403). Then the foreman with that id: 200, `GET` reads the new value.
-    - Existing settings, log and parity tests named in C10 keep their expectations. One fails -> the code is wrong, or ask.
-  - Gate: Rust gates, then Web gates 1 and 2. No web build and no e2e: only types change.
-  - Acceptance: agent without an id gets today's `HumanOnly`. Exit codes: unknown id 16, other refusals 10, bad id or `--message` without a value 2. Every refusal comes before `save_settings`. A second `cargo xtask gen-ts` leaves `git status` clean.
+- [ ] 8 Settings rework: cards per column with quote, both Auto defaults human only
+  - Deps: 3, 4
+  - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/settings.rs, crates/pernix-engine/tests/settings.rs, crates/pernix-engine/tests/ci.rs, crates/pernix-api/src/routes.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/build.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/tests/settings.rs, crates/pernix-daemon/tests/settings.rs, web/src/api/SetCardsPerColumn.ts, web/src/api/SetAutoMergeDefault.ts, web/src/api/SetAutoApproveDefault.ts, web/src/api/CardsPerColumn.ts, web/src/api/CardsPerColumnSet.ts, web/src/api/index.ts, src/pernix/agents/pernix-foreman.src.md, src/pernix/skills/pernix/SKILL.src.md, pernix/agents/pernix-foreman.md, pernix/agy/agents/pernix-foreman.md, pernix/opencode/agents/pernix-foreman.md, pernix/skills/pernix/SKILL.md, pernix/agy/skills/pernix/SKILL.md, pernix/opencode/skills/pernix/SKILL.md, tests/unit/pernix-manuals.test.mjs, docs/architecture/store.md
+  - Agent: claude:claude-opus-5-5:medium
+  - Purpose: foreman sets cards per column with the human's words as quote. Auto Merge default and Auto Approve default go back to human only, as on `main`. `Core::may_set`, `--message` and the `message` field go away.
+  - Read: design C10 whole ("Rework of the branch" lists each file), C9 rows "Messages, settings" and `SKILL.src.md`, "Wire" (Settings, Versions, Generated types), "Error handling". Requirements R7, R8.4, R8.5.
+  - Base: spec branch at `3d885629` or later. It has the old form from `40bf775e`, `41993f27`, `313d70d4`. Do not revert these commits: their files hold other later work. "Main" = merge base, see `git diff origin/main...HEAD`.
+  - Step 1: `wire.rs`: `SetAutoMergeDefault`, `SetAutoApproveDefault` as on main. `SetCardsPerColumn { cards_per_column, quote? }`, new `CardsPerColumnSet { cards_per_column, at, by, quote }`, `CardsPerColumn` gains `history`, absent when empty. Serde and ts attributes as in "Wire". `PROTOCOL` stays 10.
+  - Step 2: `settings.rs` (engine): `Settings.cards_changes`, key `cardsPerColumnChanges`, load and save as `roleAgents`, parse block shared in one private helper. `core.rs`: delete `may_set` and imports only it uses. Both Auto setters with doc comments and log line back to main. `set_cards_per_column(n, actor, quote)`: cases 1 to 5 of the C10 table in that order, value and list in one `save_settings`. New `cards_per_column_view`.
+  - Step 3: `routes.rs`: both Auto handlers back to main, `who.human_only(..)` before the body. Cards per column: `GET` and `PUT` answer the view, `PUT` passes `req.quote`. No `late_foreman` retry.
+  - Step 4: `cli.rs`, `build.rs`: both Auto commands back to main. `settings cards-per-column [<n>] [--quote "<verbatim>"]`, `--quote` requires `<n>` and is checked as in `role-agent`. `out.rs`: history lines as in C10 "Read".
+  - Step 5: `tests/ts.rs`: `CardsPerColumnSet.ts` in the list of expected files. Then `cargo xtask gen-ts`: exactly the six `web/src/api` files of Files change. Another one changes -> ask.
+  - Step 6: `pernix-foreman.src.md`, `SKILL.src.md` as C9. In-progress limit: `pernix limit set`. Agent per role and cards per column: human's words as `--quote`. All three also outside a message. Auto Merge, Auto Approve, network access and any other setting: leave it, result names page or command. Message asks for both kinds: change the allowed ones, one result for all, with old and new value. Nothing about `--message`.
+    - Test "no default words" stays: no `pernix settings`, no word "default". Write "the `settings cards-per-column <n> --quote "<verbatim>"` form of `pernix`".
+    - `node scripts/build.mjs` for the six files under `pernix/`. `M1_SHA` of `SKILL.src.md` follows.
+    - Size: foreman manual at most 31482 B (agy copy has 31481 B), skill at most 16384 B (now 16146 B). Never raise them. Manual shorter by more than the test allows -> lower the recorded limit to the measured size, else leave it.
+  - Step 7: `store.md`, both "Routes" lines: Auto Merge default and Auto Approve default by the human only. Cards per column by the human, or by the foreman with the human's words, kept in `cardsPerColumnChanges`.
+  - Tests: no new one, two changed.
+    - UT6 `crates/pernix-engine/tests/settings.rs`: `cards_per_column_human_only` becomes `cards_per_column_who_may_set`. Refused, no file written, value 7: worker without and with quote, `Actor::System`, foreman without quote, with a blank one, with 8193 bytes. Then foreman with quote: value and one entry with value, handle and words, same after a new `Core`.
+    - IT4 `crates/pernix-cli/tests/settings.rs`, end of `settings_cards_per_column_read_and_set`: foreman (`fm_env`) without quote: exit 10, value as before. With `--quote`: exit 0. The command without a number then prints new value and words.
+    - Delete `settings_message_reaches_the_body` (`build.rs`) and `settings_by_foreman_message_checks_the_id` with `foreman_world`, `submit`, `FM` (daemon `settings.rs`).
+    - Auto Merge and Auto Approve tests and comments, also in `ci.rs` and `wire_roundtrip.rs`: back to main. `messageQuestions` lines stay. `CardsPerColumn` literal in `wire_roundtrip.rs` gets `history` with one entry.
+    - Tests that C10 lists under "Stay" keep their expectations. One fails -> the code is wrong, or ask.
+  - Gate, on the committed result:
+    - Rust gates, all.
+    - Node gate: `node scripts/build.mjs --check`, then `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs`.
+    - Second `cargo xtask gen-ts` and second `node scripts/build.mjs`: `git status` clean.
+    - Web gates 1 to 4 with the full `pnpm run build` and its size check, because generated types change. Whole `pnpm run e2e` once. No `PERNIX_PERF`, no `e2e:daemon`. Only types change, so no recorded size moves: the build names one -> ask.
+  - Acceptance:
+    - `git diff origin/main...HEAD` shows no change in `set_auto_merge_default`, `set_auto_approve_default`, their routes, commands and generated types. `git diff origin/main...HEAD -- web/src/api/SetAutoMergeDefault.ts web/src/api/SetAutoApproveDefault.ts crates/pernix-engine/tests/ci.rs` prints nothing.
+    - `git grep -n may_set -- crates src/pernix pernix` finds nothing. `git grep -n -e '--message' -- src/pernix pernix crates/pernix-cli/src` finds only the `pr merge-refused` sample in `build.rs`, which is on main.
+    - Foreman: no quote exit 10, blank or over 8192 bytes exit 2 (route: 422), with quote exit 0. Other agent, quote or not: exit 10. `--quote` without `<n>`: exit 2. Every refusal leaves the setting unchanged.
+    - Human's change without a quote: same request body, `cardsPerColumnChanges` not touched.
+    - `ROUTES`, `FORMS`, `UI_ONLY`, route count 62, `MessageRefusal` and network access unchanged.
 
 ## Changelog
 
 - 2026-12-20: first version.
 - 2026-12-20: review: source of the scratch daemon steps named, steps match `test-cases.md`, phone pictures 390 px wide.
 - 2026-12-20: Q1 ruled. Task 8 added for design C10. Tasks 3, 4 and 7, rules, graph and tables follow, D1 recorded.
+- 2026-12-20: Q1 ruled again (th_058124f203). Task 8 is now the rework to design C10, unticked, with manual, skill and `store.md`. Tasks 4 and 7, rules, graph and tables follow.
