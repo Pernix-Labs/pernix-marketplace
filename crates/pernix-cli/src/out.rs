@@ -14,7 +14,8 @@ use pernix_model::wire::{
     SealPathView, SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
 use pernix_model::{
-    Channel, DocKind, Effort, FlagSet, ItemId, Millis, Op, Outcome, RuleError, Status,
+    AgentRole, Channel, DocKind, Effort, FlagSet, ItemId, Millis, Op, Outcome, RoleAgentChange,
+    RuleError, Status,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -272,6 +273,40 @@ fn role_entry(e: &pernix_model::RoleAgent) -> String {
         e.model.as_ref().map_or("-", |m| m.as_str()),
         e.effort.as_ref().map_or("-", |f| f.as_str())
     )
+}
+
+/// The web's words for a role-agent history op (`web/src/text/roles.ts`), on one line.
+fn role_agent_text(c: &RoleAgentChange) -> String {
+    let scope = if c.once { "This start's" } else { "Item" };
+    let role = match c.role {
+        AgentRole::Coordinator => "Coordinator",
+        AgentRole::Product => "Product",
+        AgentRole::Architect => "Architect",
+        AgentRole::Teamlead => "Team lead",
+        AgentRole::Qa => "QA",
+    };
+    let value = match &c.to {
+        Some(e) => {
+            let model = e.model.as_ref().map(|m| m.as_str());
+            let effort = e.effort.as_ref().map(|f| f.as_str());
+            let parts: Vec<&str> = [Some(e.agent.as_str()), model, effort]
+                .into_iter()
+                .flatten()
+                .collect();
+            format!(": {}", parts.join(" · "))
+        }
+        None => " cleared".into(),
+    };
+    let quote = match c.quote.as_deref().filter(|q| !q.is_empty()) {
+        Some(q) => {
+            // A quote with line breaks would split the history line: same as the watch lines.
+            let mut b = Vec::new();
+            crate::line::clean(&mut b, q, usize::MAX);
+            format!(": “{}”", String::from_utf8_lossy(&b))
+        }
+        None => String::new(),
+    };
+    format!("{scope} {role} agent{value}{quote}")
 }
 
 fn by_actor(a: &pernix_model::Actor) -> String {
@@ -753,6 +788,9 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
             name(&h.channel),
             variant(&*h.op)
         );
+        if let Op::RoleAgent(c) = &*h.op {
+            let _ = write!(s, "  {}", role_agent_text(c));
+        }
         // migrate R9.6: clients cannot reach channel `system`, so a native event never matches.
         if h.channel == Channel::System && h.id.key.starts_with("mig-") {
             s.push_str("  migrated");

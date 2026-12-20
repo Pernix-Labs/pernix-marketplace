@@ -309,7 +309,7 @@ pub fn decode_event(data: &[u8]) -> Option<Event<'_>> {
 }
 
 /// CR, LF, TAB -> one space each; at most `max` chars.
-fn clean(out: &mut Vec<u8>, s: &str, max: usize) {
+pub(crate) fn clean(out: &mut Vec<u8>, s: &str, max: usize) {
     let mut b = [0u8; 4];
     for c in s.chars().take(max) {
         let c = if matches!(c, '\r' | '\n' | '\t') {
