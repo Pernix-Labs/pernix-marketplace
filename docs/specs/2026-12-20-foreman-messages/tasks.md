@@ -291,7 +291,7 @@ In `web/`:
   - Gate: step 2.
   - Acceptance: a failure in code of tasks 1 to 6 or 8 -> report to the coordinator, who sends it back. Do not fix it here. Delete scratch and target dirs, keep the evidence dir.
 
-- [ ] 8 Settings through a message: wire field, engine check, routes, `--message`
+- [x] 8 Settings through a message: wire field, engine check, routes, `--message`
   - Deps: 3
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/settings.rs, crates/pernix-engine/tests/ci.rs, crates/pernix-api/src/routes.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/build.rs, crates/pernix-daemon/tests/settings.rs, web/src/api/SetCardsPerColumn.ts, web/src/api/SetAutoMergeDefault.ts, web/src/api/SetAutoApproveDefault.ts, web/src/api/CardsPerColumn.ts, web/src/api/index.ts
   - Agent: claude:claude-haiku-5-5:high
