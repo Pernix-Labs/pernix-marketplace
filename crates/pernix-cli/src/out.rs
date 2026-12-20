@@ -9,9 +9,10 @@ use pernix_model::error::PreFailure;
 use pernix_model::wire::{
     ActorView, AgentMatrixView, Applied, AssigneeView, AutoApproveDefault, AutoMergeDefault, Board,
     CardsPerColumn, CiWait, Error, ErrorDetail, EventDetail, Health, InProgressView, ItemPath,
-    ItemView, ListenState, ListenView, LoginBound, MatrixSource, MoveVerdictView, Notes, OwnLogins,
-    PushPolicy, ReadMark, Rendered, RepoState, RepoSynced, Restored, Revoked, SealChanges,
-    SealPathView, SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
+    ItemView, ListenState, ListenView, LoginBound, MatrixSource, MessageView, Messages,
+    MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered, RepoState, RepoSynced,
+    Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken, Staged, SystemStatus,
+    ThreadStateView, VerifyReason,
 };
 use pernix_model::{
     Channel, DocKind, Effort, FlagSet, ItemId, Millis, Op, Outcome, RuleError, Status,
@@ -20,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::exit::Local;
+use crate::line::CUT;
 
 /// Response type to format in human mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +61,14 @@ pub enum Shape {
     MergeRequested,
     /// `item move`: applied; a T7 `dag-incomplete` refusal names the open coords (RG2).
     Move(ItemId),
+    /// `message list`: one line per message.
+    MessageList,
+    /// `message show`: head lines, text, images with paths, history, result.
+    MessageShow,
+    /// `message ask`: `<id> question sent`.
+    MessageAsk,
+    /// `message finish`: `<id> done`.
+    MessageFinish,
     Other,
 }
 
@@ -180,6 +190,16 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             w(writeln!(out, "Cards per column: {}", c.cards_per_column))
         }
         Shape::Listen => listen(out, &decode(&v)?),
+        Shape::MessageList => message_list(out, &decode(&v)?),
+        Shape::MessageShow => message_show(out, &decode(&v)?),
+        Shape::MessageAsk => {
+            let m: MessageView = decode(&v)?;
+            w(writeln!(out, "{} question sent", m.id))
+        }
+        Shape::MessageFinish => {
+            let m: MessageView = decode(&v)?;
+            w(writeln!(out, "{} done", m.id))
+        }
         Shape::RoleAgents => {
             let r: pernix_model::wire::RoleAgents = decode(&v)?;
             let mut s = String::new();
@@ -207,6 +227,68 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
         }
         Shape::Other => other(out, &v, o.now),
     }
+}
+
+/// `<id> <state> <kind> <time> [<project>] <text start>`, or `no unfinished messages`.
+fn message_list(out: &mut dyn Write, l: &Messages) -> Result<(), Local> {
+    if l.messages.is_empty() {
+        return w(writeln!(out, "no unfinished messages"));
+    }
+    for m in &l.messages {
+        let project = m
+            .project
+            .as_ref()
+            .map_or_else(String::new, |p| format!(" {p}"));
+        let start: String = m
+            .text
+            .chars()
+            .take(CUT)
+            .map(|c| {
+                if matches!(c, '\r' | '\n' | '\t') {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let row = format!(
+            "{} {} {} {}{project} {start}",
+            m.id,
+            name(&m.state),
+            name(&m.kind),
+            utc(m.at)
+        );
+        w(writeln!(out, "{row}"))?;
+    }
+    Ok(())
+}
+
+/// Head lines, the text unchanged, then each image path, question, answer and result.
+fn message_show(out: &mut dyn Write, m: &MessageView) -> Result<(), Local> {
+    w(writeln!(out, "kind: {}", name(&m.kind)))?;
+    w(writeln!(out, "state: {}", name(&m.state)))?;
+    w(writeln!(out, "time: {}", utc(m.at)))?;
+    if let Some(p) = &m.project {
+        w(writeln!(out, "project: {p}"))?;
+    }
+    w(writeln!(out, "{}", m.text))?;
+    for i in &m.images {
+        w(writeln!(out, "image: {}", i.path.as_deref().unwrap_or("")))?;
+    }
+    for (n, a) in m.asks.iter().enumerate() {
+        w(writeln!(out, "question {}: {}", n + 1, a.text))?;
+        if let Some(x) = &a.answer {
+            w(writeln!(out, "answer {}: {}", n + 1, x.text))?;
+        }
+    }
+    if let Some(r) = &m.result {
+        w(writeln!(out, "result: {}", r.text))?;
+        if !r.items.is_empty() {
+            let items: Vec<String> = r.items.iter().map(ToString::to_string).collect();
+            w(writeln!(out, "items: {}", items.join(" ")))?;
+        }
+    }
+    Ok(())
 }
 
 /// One row per address (`<addr>:<port>  <iface>  <state>  [unencrypted allowed]`), loopback

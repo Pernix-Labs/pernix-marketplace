@@ -14,14 +14,15 @@ use pernix_model::text::{
     check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
-    AddListenAddr, CardsPerColumn, LoginRequest, LoginsRequest, MarkRead, PairRequest,
-    PushPolicyRequest, RenderRequest, RepoRequest, SetAutoApproveDefault, SetAutoMergeDefault,
-    SetLimit, SetRoleAgent, StartFlowRequest, StartPhase, StartReceipt,
+    AddListenAddr, AskMessage, CardsPerColumn, FinishMessage, LoginRequest, LoginsRequest,
+    MarkRead, PairRequest, PushPolicyRequest, RenderRequest, RepoRequest, SetAutoApproveDefault,
+    SetAutoMergeDefault, SetLimit, SetRoleAgent, StartFlowRequest, StartPhase, StartReceipt,
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
-    CreateItem, DagCommand, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost,
-    RestartArgs, Skips, StartArgs, StartAssignee, Status, TextField, ThreadId, Via, Waiver,
+    CreateItem, DagCommand, DocKind, IdemKey, ItemId, MediaType, MessageId, MoveArgs,
+    NewAttachment, NewPost, RestartArgs, Skips, StartArgs, StartAssignee, Status, TextField,
+    ThreadId, Via, Waiver,
 };
 use serde::Serialize;
 
@@ -55,9 +56,15 @@ impl Route {
         }
     }
 
-    /// Sends `Idempotency-Key` (create and commands routes, DC10).
+    /// Sends `Idempotency-Key` (create, commands and message steps, DC10).
     pub fn keyed(&self) -> bool {
-        self.path == forms::CREATE.1 || self.path == forms::COMMANDS.1
+        [
+            forms::CREATE.1,
+            forms::COMMANDS.1,
+            forms::MESSAGE_ASK.1,
+            forms::MESSAGE_FINISH.1,
+        ]
+        .contains(&self.path)
     }
 }
 
@@ -66,6 +73,8 @@ impl Route {
 pub enum Ref {
     Id(ItemId),
     Created,
+    /// A foreman message id, for the message routes (`{id}` is not an item there).
+    Message(MessageId),
 }
 
 /// A body value `run.rs` fills before sending.
@@ -198,6 +207,7 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
     match cmd {
         Cmd::Item(i) => item(&mut p, i, global)?,
         Cmd::Thread(t) => thread(&mut p, t)?,
+        Cmd::Message(m) => message(&mut p, m),
         Cmd::Doc(d) => doc(&mut p, d)?,
         Cmd::Review(cli::Review::Record(r)) => {
             let (report, fill) = staged(&mut p, Ref::Id(r.id), &r.path, false, "/report")?;
@@ -1175,6 +1185,65 @@ fn thread(p: &mut Plan, t: &cli::Thread) -> Result<(), Usage> {
     Ok(())
 }
 
+/// `--body` text, or `--body-file` as a hole read at run time (`/text`).
+fn message_text(b: &cli::MessageBody) -> (String, Vec<Fill>) {
+    let holes = b
+        .body_file
+        .iter()
+        .map(|f| fill("/text", Hole::Text(f.clone())))
+        .collect();
+    (b.body.clone().unwrap_or_default(), holes)
+}
+
+/// A message step: the route's `{id}` is the message id.
+fn message_step(route: (&'static str, &'static str), id: MessageId, body: BodyT) -> Step {
+    Step::Mutate {
+        route: Route::new(route, Some(Ref::Message(id))),
+        body,
+    }
+}
+
+fn message(p: &mut Plan, m: &cli::Message) {
+    use cli::Message as M;
+    match m {
+        M::List => {
+            let mut route = Route::new(forms::MESSAGES, None);
+            route.query = Some("open=1".into());
+            p.steps.push(Step::Read(route));
+            p.shape = Shape::MessageList;
+        }
+        M::Show(r) => {
+            p.steps.push(Step::Read(Route::new(
+                forms::MESSAGE,
+                Some(Ref::Message(r.id)),
+            )));
+            p.shape = Shape::MessageShow;
+        }
+        M::Ask(a) => {
+            let (text, holes) = message_text(&a.text);
+            let body = BodyT {
+                json: json(&AskMessage { text }),
+                holes,
+            };
+            p.steps.push(message_step(forms::MESSAGE_ASK, a.id, body));
+            p.shape = Shape::MessageAsk;
+        }
+        M::Finish(f) => {
+            let (text, holes) = message_text(&f.text);
+            let body = BodyT {
+                json: json(&FinishMessage {
+                    text,
+                    items: f.items.clone(),
+                }),
+                holes,
+            };
+            p.steps
+                .push(message_step(forms::MESSAGE_FINISH, f.id, body));
+            p.shape = Shape::MessageFinish;
+        }
+    }
+}
+
 fn doc(p: &mut Plan, d: &cli::Doc) -> Result<(), Usage> {
     use cli::Doc as D;
     match d {
@@ -1388,6 +1457,7 @@ mod tests {
 
     const ID: &str = "it_0123456789";
     const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+    const MSG: &str = "ms_0123456789";
 
     /// Sample args per tagged `FORMS` row, keyed by words + group (R4.6).
     fn sample(words: &[&str], group: Option<&str>) -> Option<Vec<String>> {
@@ -1501,6 +1571,10 @@ mod tests {
             (["item", "resume"], _) => vec![ID],
             (["item", "ruling"], _) => vec![ID, "--quote", "q"],
             (["item", "role-agent"], _) => vec![ID, "qa", "--agent", "claude"],
+            (["message", "list"], _) => vec![],
+            (["message", "show"], _) => vec![MSG],
+            (["message", "ask"], _) => vec![MSG, "--body", "Which page?"],
+            (["message", "finish"], _) => vec![MSG, "--body", "Done.", "--item", ID],
             _ => return None,
         };
         Some(s.into_iter().map(str::to_owned).collect())

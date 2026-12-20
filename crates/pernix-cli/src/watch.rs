@@ -7,8 +7,8 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use pernix_model::text::{parse_project_key, parse_repo_key};
-use pernix_model::wire::{EventIdent, Health, WatchAck, WatchHello, WatchState};
+use pernix_model::text::{parse_idem_key, parse_project_key, parse_repo_key};
+use pernix_model::wire::{EventIdent, Health, MessageEvent, WatchAck, WatchHello, WatchState};
 use pernix_model::{ItemId, ThreadId};
 use serde_json::Value;
 
@@ -44,6 +44,7 @@ Flags (checked before connecting; an error exits 2):
 
 Lines:
   <item> <kind> <key>/<group> by=<actor> [th=<thread> ]<summary>[ | read: <command>]
+  <message> message|message-answer <message>/<group> by=human <summary> | read: pernix message show <message>
   pernix: <state text>
   pernix: caught up         (--drain: everything missed is printed and acknowledged)
 
@@ -63,6 +64,8 @@ Exit: 0 caught up (--drain), 1 internal or stdout closed, 2 usage, 3 daemon unav
 15 bad request, 128 + signal (SIGTERM 143, SIGINT 130, SIGHUP 129).
 ";
 
+/// Identity item of foreman-message events (foreman-messages C3): never an issued item id.
+const NO_ITEM: ItemId = ItemId::from_raw([0; 5]);
 /// Burst coalescing window (R6.5).
 const BURST: Duration = Duration::from_millis(50);
 /// No byte for this long (keepalive every 60 s) = outage.
@@ -684,6 +687,32 @@ impl Watch<'_> {
                 if s == WatchState::Replaced {
                     return Some(Local::Replaced.code());
                 }
+            }
+            b"msg" => {
+                let Ok(m) = serde_json::from_slice::<MessageEvent>(data) else {
+                    self.bad_frame("msg");
+                    return None;
+                };
+                let Ok(key) = parse_idem_key(&m.id.to_string()) else {
+                    self.bad_frame("msg");
+                    return None;
+                };
+                let id = EventIdent {
+                    item: NO_ITEM,
+                    key,
+                    group: u16::try_from(m.n).unwrap_or(u16::MAX),
+                };
+                self.burst_ev.push(id);
+                if self.seen(&id) {
+                    return None;
+                }
+                self.remember(id);
+                if self.v.json {
+                    line::splice(&mut self.lines, "message", data);
+                } else {
+                    line::message(&mut self.lines, &m);
+                }
+                self.ends.push(self.lines.len());
             }
             _ => {}
         }

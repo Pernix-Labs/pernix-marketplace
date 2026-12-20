@@ -66,6 +66,10 @@ pub const PROJECT: (&str, &str) = ("GET", "/api/project");
 pub const PROJECT_HISTORY: (&str, &str) = ("GET", "/api/project/history");
 pub const PROJECT_COMMANDS: (&str, &str) = ("POST", "/api/project/commands");
 pub const PROJECT_MIGRATE: (&str, &str) = ("POST", "/api/project/migrate");
+pub const MESSAGES: (&str, &str) = ("GET", "/api/messages");
+pub const MESSAGE: (&str, &str) = ("GET", "/api/messages/{id}");
+pub const MESSAGE_ASK: (&str, &str) = ("POST", "/api/messages/{id}/ask");
+pub const MESSAGE_FINISH: (&str, &str) = ("POST", "/api/messages/{id}/finish");
 
 const fn f(words: &'static [&'static str], route: (&'static str, &'static str)) -> Form {
     Form {
@@ -256,6 +260,10 @@ pub const FORMS: &[Form] = &[
     f(&["orca", "read-now"], READ_NOW),
     f(&["repo", "login"], LOGIN),
     f(&["logins", "set"], LOGINS),
+    f(&["message", "list"], MESSAGES),
+    f(&["message", "show"], MESSAGE),
+    f(&["message", "ask"], MESSAGE_ASK),
+    f(&["message", "finish"], MESSAGE_FINISH),
     Form {
         words: &["watch"],
         route: Some(EVENTS),

@@ -8,9 +8,9 @@ use clap::{Args, Parser, Subcommand};
 use pernix_model::{AgentName, AgentRole, Coord, DagVerdict, LineRange, RoleAgent, parse_coord};
 use pernix_model::{
     AttachmentId, Category, Ci, ContentHash, DispatchId, DocKind, DocSet, Effort, EndReason,
-    GitSha, Handle, ItemId, ItemType, ModelName, NewDependency, NoteId, PostId, PrVerdict,
-    Priority, ProjectEventId, ProjectKey, RepoKey, Size, Skips, Stage, Status, TaskId, ThreadId,
-    Until, Verdict, Via, WorktreeFate,
+    GitSha, Handle, ItemId, ItemType, MessageId, ModelName, NewDependency, NoteId, PostId,
+    PrVerdict, Priority, ProjectEventId, ProjectKey, RepoKey, Size, Skips, Stage, Status, TaskId,
+    ThreadId, Until, Verdict, Via, WorktreeFate,
 };
 use serde::de::value::{Error as DeError, MapAccessDeserializer, MapDeserializer, SeqDeserializer};
 use serde::de::{DeserializeOwned, IntoDeserializer};
@@ -235,6 +235,9 @@ pub enum Cmd {
     /// Daemon settings.
     #[command(subcommand)]
     Settings(Settings),
+    /// Foreman messages from the web app: list, show, ask, finish.
+    #[command(subcommand)]
+    Message(Message),
     /// Daemon health and its login service.
     #[command(subcommand)]
     Daemon(Daemon),
@@ -1226,6 +1229,58 @@ pub enum Thread {
     Reopen(ThreadRef),
     /// POST /api/items/{id}/threads/{th}/read
     Read(ThreadRead),
+}
+
+/// `pernix message` (foreman-messages C6). `ask` and `finish` need the foreman.
+#[derive(Debug, Subcommand)]
+pub enum Message {
+    /// Unfinished messages, one line each. GET /api/messages?open=1
+    List,
+    /// One message: text, images with their local paths, history, result. GET /api/messages/{id}
+    Show(MessageRef),
+    /// Ask the human a question about a message. POST /api/messages/{id}/ask
+    Ask(MessageText),
+    /// Finish a message with its result and the items it created. POST /api/messages/{id}/finish
+    Finish(MessageFinish),
+}
+
+#[derive(Debug, Args)]
+pub struct MessageRef {
+    #[arg(value_parser = de::<MessageId>)]
+    pub id: MessageId,
+}
+
+/// Text of a message step: `--body` or `--body-file`.
+#[derive(Debug, Args)]
+pub struct MessageBody {
+    #[arg(
+        long,
+        required_unless_present = "body_file",
+        conflicts_with = "body_file"
+    )]
+    pub body: Option<String>,
+    /// Body file, `-` = stdin.
+    #[arg(long)]
+    pub body_file: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct MessageText {
+    #[arg(value_parser = de::<MessageId>)]
+    pub id: MessageId,
+    #[command(flatten)]
+    pub text: MessageBody,
+}
+
+#[derive(Debug, Args)]
+pub struct MessageFinish {
+    #[arg(value_parser = de::<MessageId>)]
+    pub id: MessageId,
+    #[command(flatten)]
+    pub text: MessageBody,
+    /// Item the message led to (repeatable); each must exist.
+    #[arg(long = "item", value_parser = de::<ItemId>)]
+    pub items: Vec<ItemId>,
 }
 
 #[derive(Debug, Args)]
