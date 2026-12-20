@@ -10,4 +10,8 @@ export type Board = { entries: Array<BoardEntry>, at: Millis, inProgress?: InPro
 /**
  * Absent from an older daemon: the UI reads 7 (cards-per-column C4).
  */
-cardsPerColumn?: number, };
+cardsPerColumn?: number, 
+/**
+ * Unanswered foreman-message questions; human viewers only, absent when 0 (foreman-messages C8).
+ */
+messageQuestions?: number, };

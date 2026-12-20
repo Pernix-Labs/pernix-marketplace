@@ -21,7 +21,7 @@
    Expected (exit 0):
 
    ```
-   pernixd   0.0.1 · protocol 9 · pid <n> · boot <16 hex digits> · ui ok
+   pernixd   0.0.1 · protocol 10 · pid <n> · boot <16 hex digits> · ui ok
    service   launchd io.github.pernix-labs.pernixd · enabled · running pid <n>
              definition $HOME/Library/LaunchAgents/io.github.pernix-labs.pernixd.plist
    binaries  $HOME/.local/bin · installed 0.0.1 · cli 0.0.1
@@ -39,7 +39,7 @@
    $HOME/.local/bin/pernix daemon status --json
    ```
 
-   Expected: one JSON line with `"health"` (`"app":"pernix"`, `"protocol":2`), `"service"` (`"manager":"launchd"`, `"enabled":true`, `"crashRestart":true`, `"running":<n>`), `"next":null`.
+   Expected: one JSON line with `"health"` (`"app":"pernix"`, `"protocol":10`), `"service"` (`"manager":"launchd"`, `"enabled":true`, `"crashRestart":true`, `"running":<n>`), `"next":null`.
 
    Undo: none (read only).
 

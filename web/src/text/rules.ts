@@ -169,6 +169,8 @@ export function actionText(a: Action): string {
       return "change cards per column";
     case "set-role-agent":
       return "set the agent of a role";
+    case "handle-message":
+      return "handle a message";
     default:
       return assertNever(a, "do that");
   }
@@ -503,6 +505,19 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
       spike: "A Spike is Tiny, Small, Medium or Large.",
     };
     return sizes[e["size-not-allowed"].ty];
+  }
+  if ("message" in e) {
+    const c = e.message.code;
+    switch (c) {
+      case "done":
+        return "This message is already done.";
+      case "question-open":
+        return "A question is still open: wait for the answer.";
+      case "no-question":
+        return "There is no open question to answer.";
+      default:
+        return assertNever(c, fallback);
+    }
   }
   // A listen refusal's daemon message is its text (listen-addresses DD7).
   if ("dag" in e || "listen" in e) return fallback;

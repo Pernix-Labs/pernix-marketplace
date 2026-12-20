@@ -1,4 +1,4 @@
-import { prefetchForm } from "../form/lazy";
+import { openMessage, prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
 import { goBack, navigate } from "../router";
 import { Connection, type ConnectionState } from "../ui/Connection";
@@ -44,7 +44,7 @@ export function MobileHeader(props: MobileHeaderProps) {
               label="New item"
               size="touch"
               disabled={!props.ready}
-              onClick={() => navigate("/items/new")}
+              onClick={() => openMessage("new-item")}
               onPointerEnter={prefetchForm}
               onFocus={prefetchForm}
             />

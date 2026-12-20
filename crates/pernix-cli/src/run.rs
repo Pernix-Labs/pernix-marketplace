@@ -411,6 +411,7 @@ impl Runner<'_> {
                     Some(crate::build::Ref::Created) => {
                         p.write_str(self.created.as_deref().ok_or_else(bad_response)?)
                     }
+                    Some(crate::build::Ref::Message(m)) => write!(p, "{m}"),
                     None => return Err(local(1, "internal: route needs an item id")),
                 }
                 .map_err(long)?;

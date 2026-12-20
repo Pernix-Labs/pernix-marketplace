@@ -7,16 +7,20 @@ use std::borrow::Cow;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::actor::Actor;
 use crate::assignment::{AssignmentEnd, Pause, WorktreeFate};
 use crate::attachment::{AttachmentKind, MediaType, Origin};
-use crate::command::CommandKind;
+use crate::command::{CommandKind, NewAttachment};
 use crate::dag::{Coord, DagVerdict, IssueLevel, Pick, TaskIssue, VerifyMode};
 use crate::docs::{DocGate, DocSet, DocState};
 use crate::error::{Field, RuleError};
 use crate::flag::{FlagReason, FlagSet};
 use crate::history::{Channel, Op};
-use crate::id::{AttachmentId, ItemId, NoteId, PostId, ProjectEventId, SubmissionId, ThreadId};
+use crate::id::{
+    AttachmentId, ItemId, MessageId, NoteId, PostId, ProjectEventId, SubmissionId, ThreadId,
+};
 use crate::item::{Assignee, Dependency, Effort, Outcome, SpikeState};
+use crate::message::{MessageKind, MessageState};
 use crate::note::LineRange;
 use crate::pr::PrState;
 use crate::project::RulingSource;
@@ -162,13 +166,41 @@ pub struct AutoMergeDefault {
     pub changed_by: Option<Channel>,
 }
 
-/// Cards shown per board column before "Show n more": `GET` / `PUT /api/settings/cards-per-column`
-/// (cards-per-column C3). Unset reads 7; the board carries the same value as `cardsPerColumn`.
+/// Cards shown per board column before "Show n more": the answer of `GET` and `PUT` on
+/// `/api/settings/cards-per-column` (cards-per-column C3, foreman-messages C10). Unset reads 7;
+/// the board carries the same value as `cardsPerColumn`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CardsPerColumn {
     pub cards_per_column: u16,
+    /// Every change with a quote, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<CardsPerColumnSet>>", optional))]
+    pub history: Vec<CardsPerColumnSet>,
+}
+
+/// A stored change of the cards per column on the human's word (foreman-messages C10).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardsPerColumnSet {
+    pub cards_per_column: u16,
+    pub at: Millis,
+    pub by: Actor,
+    pub quote: Box<str>,
+}
+
+/// `PUT /api/settings/cards-per-column` body (foreman-messages C10). `quote`: the human's words,
+/// needed from the foreman.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetCardsPerColumn {
+    pub cards_per_column: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub quote: Option<Box<str>>,
 }
 
 /// UI listener only (D9): the item's own value (`None` = Use default) and the default.
@@ -767,6 +799,14 @@ pub struct Board<'a> {
     )]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub cards_per_column: Option<u16>,
+    /// Unanswered foreman-message questions; human viewers only, absent when 0 (foreman-messages C8).
+    #[serde(
+        rename = "messageQuestions",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub message_questions: Option<u32>,
 }
 
 /// One board card (R2.5).
@@ -1732,6 +1772,149 @@ pub enum NoteState {
     Sent,
 }
 
+// ---- messages (foreman-messages C1, C5) ----
+
+/// `GET /api/messages`: the foreman's state, then the messages, question, waiting, done.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Messages {
+    pub foreman: ForemanState,
+    pub messages: Vec<MessageView>,
+}
+
+/// Whether a foreman is running; `unknown` while Orca cannot tell.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ForemanState {
+    Running,
+    None,
+    Unknown,
+}
+
+/// One foreman message. `path` on an image is set only on the CLI listener.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageView {
+    pub id: MessageId,
+    pub kind: MessageKind,
+    pub state: MessageState,
+    pub at: Millis,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub project: Option<ProjectKey>,
+    pub text: String,
+    pub text_html: String,
+    pub images: Vec<MessageImageView>,
+    pub asks: Vec<MessageAskView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub result: Option<MessageResultView>,
+}
+
+/// An image of a message: `n` is its 1-based place.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageImageView {
+    pub n: u32,
+    pub name: String,
+    pub media: MediaType,
+    pub size: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub path: Option<String>,
+}
+
+/// A question of a message, with its answer when given.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageAskView {
+    pub at: Millis,
+    pub text: String,
+    pub html: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub answer: Option<MessageAnswerView>,
+}
+
+/// The human's answer to a question.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageAnswerView {
+    pub at: Millis,
+    pub text: String,
+}
+
+/// The foreman's finish of a message.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageResultView {
+    pub at: Millis,
+    pub text: String,
+    pub html: String,
+    pub items: Vec<ItemId>,
+}
+
+/// `POST /api/messages`: a new message. Each image is checked against its staged record.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmitMessage {
+    pub kind: MessageKind,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub project: Option<ProjectKey>,
+    pub images: Vec<NewAttachment>,
+}
+
+/// `POST /api/messages/{id}/answer`. `ask` is the question it answers, 1-based.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnswerMessage {
+    pub ask: u32,
+    pub text: String,
+}
+
+/// `POST /api/messages/{id}/ask`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskMessage {
+    pub text: String,
+}
+
+/// `POST /api/messages/{id}/finish`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FinishMessage {
+    pub text: String,
+    pub items: Vec<ItemId>,
+}
+
+/// Kind of a message watch line: a new message, or an answer to one.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MessageEventKind {
+    Message,
+    MessageAnswer,
+}
+
+/// One message watch line (foreman-messages C3, C7). `n` is 0 for the message, else the answer's
+/// number.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageEvent {
+    pub id: MessageId,
+    pub n: u32,
+    pub at: Millis,
+    pub kind: MessageEventKind,
+    pub summary: String,
+}
+
 // ---- events ----
 
 /// Event identity; no `seq` anywhere (R3.2).
@@ -1787,6 +1970,7 @@ pub struct EventIdent {
 pub enum WatchLine<'a> {
     Event { event: EventView<'a> },
     State { state: WatchState<'a> },
+    Message { message: MessageEvent },
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

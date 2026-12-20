@@ -197,6 +197,8 @@ for (const [name, path, shown, setup] of [
     await expect(page.locator(".px-conn--connected")).toBeVisible();
     await expect(page.locator(shown).first()).toBeVisible();
     await expect.poll(() => fake.requests).toContain("GET /api/system");
+    if (name === "/needs-you")
+      await expect.poll(() => fake.requests).toContain("GET /api/messages");
     if (name === "/projects/:key") {
       await expect(page.getByRole("region", { name: "Charter", exact: true })).toBeVisible();
       expect(fake.requests.filter((r) => r.startsWith("GET /api/project?"))).toEqual([

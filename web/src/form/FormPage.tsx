@@ -68,6 +68,8 @@ import {
   WAIT_UPLOADS,
 } from "./text";
 
+export { openMessage } from "../message/MessageDialog";
+
 const notFound = (f: Fail) =>
   (f.type === "api" && (f.status === 404 || f.error.kind === "not-found")) ||
   (f.type === "http" && f.status === 404);

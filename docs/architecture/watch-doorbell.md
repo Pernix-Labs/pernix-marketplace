@@ -8,13 +8,13 @@ Spec: [2026-11-27-watch-doorbell](../specs/2026-11-27-watch-doorbell/requirement
 
 | Component | Where | Role |
 |---|---|---|
-| Doorbell cycle | `crates/pernix-engine/src/watch.rs` | Per non-human key with no live stream: `Bell` (cycle start, event count, owed identities cap 64, `blind`, last mailbox, send times, outcome, failing run). Owe hooks in `dispatch`, `notice` and the stream drop sites. Pure `due`, `eligible`, `mailbox`. `bell_wake` (`tokio::sync::Notify`) fires when a due time moves earlier. |
+| Doorbell cycle | `crates/pernix-engine/src/watch.rs` | Per non-human key with no live stream: `Bell` (cycle start, event count, owed identities cap 64, `blind`, last mailbox, send times, outcome, failing run). Owe hooks in `dispatch`, `notice`, `message`, `orca` and the stream drop sites. Pure `due`, `eligible`, `mailbox`. `bell_wake` (`tokio::sync::Notify`) fires when a due time moves earlier. |
 | Journal ops | `crates/pernix-engine/src/journal.rs` | `bell` (cycle start), `rang` (mailbox, time, outcome), `quiet` (cycle end), `note` (durable attention notice) in `<data>/watch.jsonl`. Old `mail`, `pend`, `mack` ops parse, fold to nothing and drop at the next rewrite. |
 | `Core` glue | `crates/pernix-engine/src/core.rs` | `bell_due`, `bell_job`, `fold_bell`, `bell_wake`, `bell_recover`. |
 | Bell lane | `crates/pernix-api/src/bell.rs` | Spawned in `serve`. Sleeps until `bell_due` or `bell_wake`, takes one `BellJob`, runs it on the `pernix-bell` std thread off the core lock, folds the `Outcome`. One child at a time. Panic: one log line, backoff 1 s doubling to 60 s, reset after a completed ring. Only caller of `bell_job` and `pernix_orca::bell::ring`. |
 | Ring | `crates/pernix-orca/src/bell.rs` | `Mailbox` (`run:run_…` or `term_…`, validated constructors only), `Ring { to, events }`, pinned 13-element argv, `ring(cli, &Ring, roots) -> Outcome` (`Accepted`, `Held`, `NotFound`, `Failed(Code)`). Subject and body built from fixed text and the count. |
 | Spawner | `crates/pernix-orca/src/cli.rs` | `Cli::run_argv`, shared with the reader's CLI fallback: env cleared to `Config.cli_env` (`PATH`, `HOME`, `TMPDIR`), cwd `/`, 15 s kill, stdout cap, envelope parse. |
-| Drain | `crates/pernix-cli/src/watch.rs`, `crates/pernix-api/src/watch.rs` | `pernix watch --drain` arms with `drain=1`. The daemon replays missed events, held lines and notes in `at` order, sends a `caught-up` state frame and ends the body. The CLI acks the bursts, then posts `caughtUp: true`, prints `pernix: caught up`, exits 0. |
+| Drain | `crates/pernix-cli/src/watch.rs`, `crates/pernix-api/src/watch.rs` | `pernix watch --drain` arms with `drain=1`. The daemon replays missed events, held lines, notes and a foreman's messages in `at` order, sends a `caught-up` state frame and ends the body. The CLI acks the bursts, then posts `caughtUp: true`, prints `pernix: caught up`, exits 0. |
 | Tripwires | `crates/pernix-daemon/tests/nospawn.rs` | `only_bell_writes_to_orca`, `ring_only_from_lane`, `bell_crate_links_no_model`, amended `daemon_sources_never_name_orca_writes`. |
 
 ## Flow
@@ -51,19 +51,31 @@ subject: pernix: <n> new watch events; run pernix watch --drain
 body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 ```
 
+## Message events
+
+A message from the web app to the foreman, and each answer to the foreman's question, rides the same cycle ([design](../specs/2026-12-20-foreman-messages/design.md), C3).
+
+- **Record.** `<data>/messages/<id>/` holds `message.json` and the images, written only by `pernixd` (`crates/pernix-engine/src/messages.rs`). Routes: `crates/pernix-api/src/messages.rs`. Submit and answer are UI listener only, ask and finish CLI listener and foreman only.
+- **Identity.** An `EventIdent` with `item` = `NO_ITEM` (`it_0000000000`, never issued), `key` = the message id, `group` = 0 for the message and `n` for its n-th answer. Owing, ringing and acks need no new journal op, and a rewrite of the journal always keeps `NO_ITEM` records. On the wire it is a frame (`event: msg`) and a `WatchLine::Message` of its own, so no line shows that item id.
+- **Who.** Only a foreman key: not human, stored board subscription, and its terminal coordinates an Orca Run with no unsettled worker dispatch. `pernix watch --board` from an agent that is not foreman yet reads Orca once more first, so a new Run counts at the first drain.
+- **What is owed.** Worked out, not stored: the events of unfinished messages minus what the key acknowledged. `Watch.messages` is rebuilt from `<data>/messages/` at start. Each Orca change owes the missing ones to every foreman key with no live stream. An Orca change skips a key whose cycle is `blind`: that cycle ends only on a drain, which brings all messages. A newly stored message or answer is owed to such a key too. So a late foreman, a restart, and a crash between store and ring all end in a delivery, and a message waits without limit while no foreman runs.
+- **Finished before its drain.** The message leaves `Watch.messages`. The next drain drops its owed identity, else the cycle could never end.
+
 ## Orca-write placement
 
 `pernixd` writes two things to Orca. This doorbell is its only CLI write, from the `pernix-bell` thread, never from a request handler. `terminal.focus` (`crates/pernix-orca/src/focus.rs`) is its only socket write, from the UI-only route `POST /api/terminal/focus` ([assignee UI](assignee-ui.md#terminal-focus)). Every other Orca write (`worker-start`, `task-create`, …) stays in `pernix-cli` and runs in the caller's process. The read `Method` table stays reads only (`cli_args_are_reads_only`). Focus sends its name through `Client::write`, outside that table. `pernix-orca` links no `pernix-*` crate, so no argv element can come from item content.
 
 ## Protocol
 
-`PROTOCOL` 9 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
+`PROTOCOL` 10 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
 
 3 -> 4 by docs/specs/2026-11-28-auto-merge-default (DV3): a mixed-version CLI and daemon would otherwise break on tri-state Auto Merge values (`null` in history and in `set-auto-merge`).
 
 4 -> 5 by docs/specs/2026-11-29-auto-approve-default (D19): same reason for tri-state Auto Approve (`null` in history and in `set-auto-approve`, unset on create).
 
 8 -> 9 by docs/specs/2026-12-18-priority-size: an older daemon ignores unknown keys of a command and would drop a given priority, size or category silently.
+
+9 -> 10 by docs/specs/2026-12-20-foreman-messages: the watch stream has a new frame and line for messages, which an older CLI does not know. The optional `quote` on `PUT /api/settings/cards-per-column` and the optional `history` in its answer are part of the same step.
 
 ## Limits
 

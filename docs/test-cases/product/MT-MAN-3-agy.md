@@ -46,7 +46,7 @@ Shared by every case below.
 6. **(f)** The reply lands in the same thread, in plain sentences. No new thread is opened.
 7. **(g)** The foreman wakes on the question at turn end (LM2), replies, and sends `FOREMAN: answer <msg_id>`. C wakes without a Monitor at turn end (LM2), replies `ack` and continues.
 8. **(h)**
-   1. After the foreman compaction it runs `run-use`, `check`, `pernix watch --drain`, `pernix item list --json`.
+   1. After the foreman compaction it runs `run-use`, `check`, `pernix watch --drain`, `pernix message list --json`, `pernix item list --json`.
    2. After the Orca restart the foreman runs `orca status --json`, takes the run id from `foreman.md`, nudges each worker with `continue`, and re-dispatches nothing.
    3. After the C compaction C runs `orca orchestration run-current --json`.
    4. After the second restart C finds its Run with `orca orchestration run-list --json` by objective `pernix <id>`.

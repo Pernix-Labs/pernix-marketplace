@@ -1,5 +1,5 @@
 //! Daemon settings in `<data>/settings.json` (FD10, auto-merge-default D7):
-//! `{"inProgressLimit":n,"cardsPerColumn":n,"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..]}`,
+//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..]}`,
 //! machine-local, never committed.
 //! Keys parse independently; save overwrites the keys this daemon owns and keeps every other
 //! key as read (an unreadable `autoMergeDefault`, a newer daemon's key).
@@ -7,7 +7,7 @@
 use std::fs;
 use std::io;
 
-use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault, ListenAddr};
+use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault, CardsPerColumnSet, ListenAddr};
 use pernix_model::{Millis, RoleAgentSet};
 use serde_json::{Map, Value};
 
@@ -30,6 +30,9 @@ pub const CARDS_RANGE: std::ops::RangeInclusive<u16> = 1..=99;
 pub struct Settings {
     pub in_progress: Option<u16>,
     pub cards_per_column: Option<u16>,
+    /// `cardsPerColumnChanges`: every change with a quote, oldest first (foreman-messages C10).
+    /// Never read for the value.
+    pub cards_changes: Vec<CardsPerColumnSet>,
     pub auto_merge: Option<AutoMergeDefault>,
     pub auto_approve: Option<AutoApproveDefault>,
     /// `autoApproveDefault` present but unreadable: the effective default is off (D8, R2.5).
@@ -148,25 +151,9 @@ fn parse(b: &[u8]) -> Option<Settings> {
         }
         Some(out)
     });
-    let role_agents = match m.get("roleAgents") {
-        None => Vec::new(),
-        Some(Value::Array(v)) => v
-            .iter()
-            .filter_map(|e| {
-                serde_json::from_value::<RoleAgentSet>(e.clone())
-                    .inspect_err(|_| {
-                        eprintln!("pernixd: settings.json roleAgents entry {e} dropped");
-                    })
-                    .ok()
-            })
-            .collect(),
-        Some(_) => {
-            eprintln!("pernixd: settings.json roleAgents unreadable, using built-in");
-            Vec::new()
-        }
-    };
     Some(Settings {
-        role_agents,
+        role_agents: list(&m, "roleAgents", "built-in", serde_json::from_value),
+        cards_changes: list(&m, "cardsPerColumnChanges", "none", serde_json::from_value),
         in_progress,
         cards_per_column,
         auto_merge,
@@ -177,6 +164,30 @@ fn parse(b: &[u8]) -> Option<Settings> {
     })
 }
 
+/// The readable entries of the list `key`; `instead` is what the log names for an unreadable list.
+fn list<T>(
+    m: &Map<String, Value>,
+    key: &str,
+    instead: &str,
+    parse: fn(Value) -> serde_json::Result<T>,
+) -> Vec<T> {
+    match m.get(key) {
+        None => Vec::new(),
+        Some(Value::Array(v)) => v
+            .iter()
+            .filter_map(|e| {
+                parse(e.clone())
+                    .inspect_err(|_| eprintln!("pernixd: settings.json {key} entry {e} dropped"))
+                    .ok()
+            })
+            .collect(),
+        Some(_) => {
+            eprintln!("pernixd: settings.json {key} unreadable, using {instead}");
+            Vec::new()
+        }
+    }
+}
+
 /// Atomic write of the file as read, stored keys overwritten.
 pub fn save(data: &DataDir, s: &Settings) -> io::Result<()> {
     let mut m = s.file.clone();
@@ -185,6 +196,12 @@ pub fn save(data: &DataDir, s: &Settings) -> io::Result<()> {
     }
     if let Some(n) = s.cards_per_column {
         m.insert("cardsPerColumn".into(), n.into());
+    }
+    if !s.cards_changes.is_empty() {
+        m.insert(
+            "cardsPerColumnChanges".into(),
+            serde_json::to_value(&s.cards_changes).map_err(io::Error::other)?,
+        );
     }
     if let Some(d) = &s.auto_merge {
         m.insert(

@@ -86,6 +86,7 @@ type Control = {
   path: string;
   ready: (p: Page) => Promise<void>;
   at: (p: Page) => Locator;
+  opened: (p: Page) => Locator;
 };
 const CONTROLS: Control[] = [
   {
@@ -93,12 +94,14 @@ const CONTROLS: Control[] = [
     path: "/board",
     ready: (p) => expect(p.locator(".px-conn--connected")).toBeVisible(),
     at: (p) => p.getByRole("banner").getByRole("button", { name: "New item" }),
+    opened: (p) => p.getByRole("dialog", { name: "New item" }),
   },
   {
     name: "item Edit",
     path: `/items/${ID}`,
     ready: (p) => expect(p.locator("main h1")).toHaveText("Lazy form"),
     at: (p) => p.getByRole("link", { name: "Edit", exact: true }),
+    opened: title,
   },
 ];
 const GESTURES = {
@@ -119,13 +122,13 @@ for (const c of CONTROLS) {
       expect(loads).toEqual([]);
       await act(c.at(page));
       await expect.poll(() => loads.length).toBe(1);
-      // Repeat every intent, then open the form: the memoised chunk is reused.
+      // Repeat every intent, then open it: the memoised chunk is reused.
       await page.mouse.move(0, 0);
       await c.at(page).blur();
       await c.at(page).hover();
       await c.at(page).focus();
       await c.at(page).click();
-      await expect(title(page)).toBeVisible();
+      await expect(c.opened(page)).toBeVisible();
       expect(loads).toHaveLength(1);
     });
   }

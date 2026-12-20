@@ -1,0 +1,60 @@
+/* Fixed elements ignore the phone keyboard: size the scrim to the visual viewport instead. */
+.px-scrim:has(.px-message) {
+  top: var(--px-message-top, 0);
+  bottom: auto;
+  height: var(--px-message-height, 100%);
+}
+:has(> .px-message) {
+  flex: 1;
+}
+.px-message {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.px-message .px-ed,
+.px-message .px-ed__box {
+  flex: 1 0 auto;
+}
+.px-message .px-ed__body {
+  flex: 1 0 120px;
+  height: auto;
+}
+.px-message__project,
+.px-message__hint {
+  color: var(--ink-2);
+  font: var(--type-label-13);
+}
+.px-message__hint {
+  align-self: center;
+}
+.px-message__notice {
+  font: var(--type-body-14);
+}
+/* Stays rendered while empty: a live region must exist before its text does. */
+.px-message__notice:empty {
+  margin-bottom: calc(-1 * var(--space-3));
+}
+.px-message__link {
+  align-self: flex-start;
+  color: var(--accent-ink);
+  font: var(--type-label-13);
+  text-decoration: underline;
+}
+.px-message__err {
+  color: var(--negative-600);
+  font: var(--type-body-14);
+}
+@media (max-width: 639.98px) {
+  .px-message__link {
+    display: flex;
+    width: fit-content;
+    align-items: center;
+    min-height: 44px;
+  }
+  .px-message .px-seg__opt,
+  .px-message .px-upload .px-btn {
+    height: 44px;
+  }
+}

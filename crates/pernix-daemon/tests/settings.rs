@@ -567,8 +567,9 @@ async fn get_cards(c: &Client) -> Value {
 }
 
 /// Cards per column (cards-per-column C3, R2.2, R2.3): every actor reads; H sets from the UI and
-/// the CLI; an assignee and the foreman are refused `HumanOnly`; a body other than
-/// `{"cardsPerColumn": n}` with n in 1..=99 is `BadRequest("cardsPerColumn")`; refusals change nothing.
+/// the CLI; an assignee is refused `HumanOnly`, the foreman without a quote `HumanWordRequired`;
+/// a body other than `{"cardsPerColumn": n}` with n in 1..=99 is `BadRequest("cardsPerColumn")`;
+/// refusals change nothing.
 #[tokio::test(flavor = "current_thread")]
 async fn cards_per_column_route_actors_and_body() {
     let (d, session) = world("cpc-route");

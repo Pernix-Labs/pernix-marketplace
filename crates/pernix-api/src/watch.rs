@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 
 use crate::errors::ApiError;
 use crate::listen::Abort;
-use crate::routes::{App, Who};
+use crate::routes::{App, Who, late_foreman};
 use crate::sse;
 
 /// Keepalive on CLI streams (DW9; the UI keeps 15 s).
@@ -135,6 +135,12 @@ pub async fn arm(
     abort: Option<Abort>,
 ) -> Result<Response, ApiError> {
     let args = parse(query)?;
+    // An agent that arms with the board may be a foreman whose Run the reader has not read yet:
+    // it gets the messages with this drain, not with a later ring (foreman-messages C3).
+    let who = match &args.board {
+        BoardArg::Set(_) => late_foreman(app, who, true).await.unwrap_or(who),
+        _ => who,
+    };
     let p = app.published();
     let (tx, rx) = mpsc::channel(watch::CHANNEL);
     let (armed, wake) = pool(&app.core, move |core| {

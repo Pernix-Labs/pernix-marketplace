@@ -46,7 +46,7 @@ export function uploadError(f: Fail, size: number): Seg[] {
 
 /** Pass `id` (the failed upload's) to retry with the same key. */
 export async function start(
-  item: string,
+  item: string | null,
   file: File,
   on: (u: Upload) => void,
   id: string = newKey(),
