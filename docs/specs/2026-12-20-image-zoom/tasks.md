@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-12-20T12:50:00Z
 updatedAt: 2026-12-20T12:49:21Z
-approvedAt: null
+approvedAt: 2026-12-20T13:02:37Z
 ---
 
 # Tasks: Read the details of a tall or large image
