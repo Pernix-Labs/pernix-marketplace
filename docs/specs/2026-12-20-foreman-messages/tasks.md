@@ -275,7 +275,7 @@ In `web/`:
   - Gate: Web gates, with the four separate build commands while a size question is open.
   - Acceptance: leaving the page with an unconfirmed answer and coming back shows the same text and retries with the same key.
 
-- [ ] 7 Close: merged build, full gates, docs, evidence
+- [x] 7 Close: merged build, full gates, docs, evidence
   - Deps: 4, 6, 8
   - Files: docs/architecture/watch-doorbell.md, docs/architecture/project-store.md, docs/architecture/store.md, docs/test-cases/product/MT-SVC-2-status.md, web/scripts/size-limits.mjs
   - Agent: claude:claude-opus-5-5:medium
