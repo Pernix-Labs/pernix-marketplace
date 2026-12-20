@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect } from "preact/hooks";
+import { messageDialog } from "../form/lazy";
 import { live } from "../live";
 import { type Match, useNav, useRoute, useRouteEffects } from "../router";
 import { useStore } from "../store";
@@ -26,6 +27,7 @@ export function Shell({ children }: { children?: ComponentChildren }) {
 export function ShellView({ m, children }: { m: Match; children?: ComponentChildren }) {
   const s = useStore(live.state);
   const mobile = useMobile();
+  const message = useStore(messageDialog);
   const { route, params } = m;
   const active = useNav(route);
 
@@ -97,6 +99,8 @@ export function ShellView({ m, children }: { m: Match; children?: ComponentChild
         {body}
       </main>
       {tabs && <TabBar active={active} needsYou={s.needsYou} />}
+      {/* Before the session dialog, which must lie on top. */}
+      {message && <message.View key={message.kind} kind={message.kind} />}
       {!onOpen && ended && s.sessionDialog && <SessionEndedOverlay />}
       <Toasts />
     </div>

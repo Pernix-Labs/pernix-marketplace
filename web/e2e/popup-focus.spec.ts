@@ -308,6 +308,7 @@ test("the Repo menu of a project without repos says so", async ({ fake, page }) 
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/board?project=alpha");
   await button(page, "New item").click();
+  await page.getByRole("link", { name: "Create manually" }).click();
   await button(page, "Repo").click();
   await expect(button(page, "Project")).toHaveText("Alpha Project");
   await expect(page.getByRole("menu", { name: "Repo" })).toHaveText("This project has no repos");

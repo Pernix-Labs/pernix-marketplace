@@ -6,6 +6,7 @@ import { extname, join, normalize, sep } from "node:path";
 import type {
   AgentMatrixView,
   AgentRole,
+  AnswerMessage,
   Error as ApiError,
   AttachmentView,
   AuthReason,
@@ -25,6 +26,8 @@ import type {
   LoginRequest,
   MarkRead,
   MediaType,
+  Messages,
+  MessageView,
   NoteView,
   PairLink,
   Pre,
@@ -42,6 +45,7 @@ import type {
   SetRoleAgent,
   Staged,
   Status,
+  SubmitMessage,
   SystemStatus,
 } from "../../src/api";
 import * as fx from "./fixtures";
@@ -122,6 +126,10 @@ export type Fake = {
   /** `POST /api/project/commands` reply; undefined falls through to the stateful default. */
   onProjectCommand(fn: (name: string, body: unknown) => CommandReply | undefined): void;
   emitProject(name: string): void;
+  setMessages(m: Partial<Messages>): void;
+  onMessage(
+    fn: (path: string, body: unknown, key: string | null) => CommandReply | undefined,
+  ): void;
   /** Sync-arrived charter: higher `(version, rev)` becomes current (A), else a conflict (B); emits. */
   addConflict(name: string, charter: CharterView): void;
   resync(): void;
@@ -999,6 +1007,60 @@ export async function startFake(opts: {
     };
     return { status: 200, body: fx.restored(id, tampered ?? []) };
   };
+  let messages: Messages = { foreman: "running", messages: [] };
+  const messageDone = new Map<string, { body: unknown; id: string }>();
+  let onMessage = (_path: string, _body: unknown, _key: string | null): CommandReply | undefined =>
+    undefined;
+  const ORDER = { question: 0, waiting: 1, done: 2 };
+  const putMessage = (m: MessageView) => {
+    const list = [m, ...messages.messages.filter((x) => x.id !== m.id)];
+    list.sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.at - a.at);
+    messages = { ...messages, messages: list };
+    setTimeout(emitMessage, 0);
+  };
+  const messageWrite = (id: string | undefined, body: unknown, key: string): CommandReply => {
+    const find = (x: string) => messages.messages.find((m) => m.id === x);
+    const prior = messageDone.get(key);
+    if (prior)
+      return same(prior.body, body)
+        ? { status: 200, body: find(prior.id) }
+        : rule("idempotency-conflict");
+    const { text } = body as SubmitMessage | AnswerMessage;
+    if (!text.trim()) return tooShort("body");
+    const at = Date.now();
+    let next: MessageView;
+    if (id === undefined) {
+      const { kind, project, images } = body as SubmitMessage;
+      if (images.some((i) => !files.has(i.hash))) return badRequest("upload-expired");
+      next = {
+        id: id10("ms"),
+        kind,
+        state: "waiting",
+        at,
+        ...(project && { project }),
+        text,
+        textHtml: `<p>${esc(text)}</p>`,
+        images: images.map(({ name, media, size }, i) => ({ n: i + 1, name, media, size })),
+        asks: [],
+      };
+      images.forEach((x, i) => {
+        const f = files.get(x.hash);
+        if (f) files.set(`${next.id}/${i + 1}`, f);
+      });
+    } else {
+      const m = find(id);
+      if (!m) return missing(id);
+      const { ask } = body as AnswerMessage;
+      if (m.state === "done") return rule({ message: { code: "done" } });
+      if (m.state !== "question" || ask !== m.asks.length)
+        return rule({ message: { code: "no-question" } });
+      const asks = m.asks.map((a, i) => (i === ask - 1 ? { ...a, answer: { at, text } } : a));
+      next = { ...m, state: "waiting", asks };
+    }
+    putMessage(next);
+    messageDone.set(key, { body, id: next.id });
+    return { status: 200, body: next };
+  };
   const mutations: Mutation[] = [];
   const holds = new Set<{ prefix: string; gate: Promise<void> }>();
 
@@ -1021,6 +1083,10 @@ export async function startFake(opts: {
 
   function emitProject(name: string) {
     void writeAll(`event: project\ndata: ${JSON.stringify({ project: name })}\n\n`);
+  }
+
+  function emitMessage() {
+    void writeAll("event: message\ndata: {}\n\n");
   }
 
   const send = (res: ServerResponse, status: number, body?: unknown, headers = {}) => {
@@ -1157,6 +1223,8 @@ export async function startFake(opts: {
     const isMutation =
       r === "POST /api/items" ||
       r === "POST /api/project/commands" ||
+      r === "POST /api/messages" ||
+      /^POST \/api\/messages\/[^/]+\/answer$/.test(r) ||
       /^POST \/api\/items\/[^/]+\/commands$/.test(r);
     if (isMutation && !k) {
       return send(res, 400, {
@@ -1168,7 +1236,11 @@ export async function startFake(opts: {
     if (drops.delete(r))
       return req.socket.end("HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n");
     if (r === "GET /api/events") return events(url, res);
-    if (r === "GET /api/board") return send(res, 200, { ...board, cardsPerColumn: cards });
+    if (r === "GET /api/board") {
+      const n = messages.messages.filter((m) => m.state === "question").length;
+      const questions = n ? { messageQuestions: n } : {};
+      return send(res, 200, { ...board, cardsPerColumn: cards, ...questions });
+    }
     if (r === "GET /api/board/search") return reply(onSearch(url.searchParams.get("text") ?? ""));
     replied.set(r, (replied.get(r) ?? 0) + 1);
     if (r === "GET /api/system") return send(res, 200, system);
@@ -1241,6 +1313,30 @@ export async function startFake(opts: {
     if (r === "POST /api/repos/login") return reply(onLogin(parsed as LoginRequest));
     if (r === "PUT /api/logins") return send(res, 200, fx.ownLogins);
     const seg = p.split("/").slice(1).map(decodeURIComponent); // api, items, id, ...
+    if (r === "GET /api/messages") {
+      const open = url.searchParams.get("open") === "1";
+      const list = messages.messages.filter((m) => !open || m.state !== "done");
+      return send(res, 200, { ...messages, messages: list });
+    }
+    if (r === "POST /api/messages/uploads") {
+      const media = mediaOf(req.headers["content-type"]);
+      if (!media || typeof media === "object" || media === "markdown")
+        return reply(badRequest("content-type"));
+      return reply(onUpload("messages", media, raw, k));
+    }
+    if (
+      method === "POST" &&
+      k &&
+      seg[1] === "messages" &&
+      (seg.length === 2 || seg[3] === "answer")
+    )
+      return reply(onMessage(p, parsed, k) ?? messageWrite(seg[2], parsed, k));
+    if (method === "GET" && seg[1] === "messages" && seg[3] === "images" && seg.length === 5) {
+      const f = files.get(`${seg[2]}/${seg[4]}`);
+      if (!f) return reply(missing(seg[2]));
+      res.writeHead(200, { ...SECURITY, "Cache-Control": "no-store", ...fileHeaders(f.media) });
+      return res.end(f.bytes);
+    }
     if (seg[0] === "api" && seg[1] === "items" && seg[2]) {
       const [, , id, sub, at, leaf] = seg;
       if (method === "GET" && sub === undefined) return reply(onItem(id));
@@ -1476,6 +1572,13 @@ export async function startFake(opts: {
       onProjectCommand = fn;
     },
     emitProject,
+    setMessages(m) {
+      messages = { ...messages, ...m };
+      emitMessage();
+    },
+    onMessage(fn) {
+      onMessage = fn;
+    },
     addConflict(name, charter) {
       const s = projects.get(name);
       if (!s) throw new Error(`addConflict: no project ${name}`);

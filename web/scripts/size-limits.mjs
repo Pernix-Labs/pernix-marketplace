@@ -15,7 +15,7 @@ export const SLACK = 1024;
 export const SIZES = {
   entry: 49837,
 
-  "src/form/FormPage.tsx": 28342,
+  "src/form/FormPage.tsx": 30757,
 
   "src/item/ItemPage.tsx": 26117,
 
@@ -289,6 +289,8 @@ export const LAZY_IMPORTS = [
   "src/item/panels.tsx > src/reports/ReportsTab.tsx",
 
   "src/item/panels.tsx > src/threads/ThreadsTab.tsx",
+
+  "src/message/MessageDialog.tsx > src/attach/upload.tsx",
 
   "src/needs/NeedsPage.tsx > src/item/ConfirmDialog.tsx",
 

@@ -72,6 +72,16 @@ for (const scheme of ["light", "dark"] as const) {
     });
   }
 
+  test(`axe: message dialog ${scheme}`, async ({ fake, page }) => {
+    fake.setMessages({ foreman: "none" });
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, "/board");
+    await page.getByRole("banner").getByRole("button", { name: "New item" }).click();
+    const dialog = page.getByRole("dialog", { name: "New item" });
+    await expect(dialog.getByRole("link", { name: "Start a foreman" })).toBeVisible();
+    await scan(page, "message dialog");
+  });
+
   test(`axe: role agent dialog ${scheme}`, async ({ fake, page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, fake, "/settings");

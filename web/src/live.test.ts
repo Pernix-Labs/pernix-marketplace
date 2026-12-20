@@ -392,8 +392,8 @@ test("badge: ev debounced 500 ms trailing, one read in flight, pending coalesces
   last().h.onEvent(ev(), "b-3");
   vi.advanceTimersByTime(500);
   expect(f.board).toHaveLength(1);
-  await answerBoard(ok(boardOf(true, true, true)));
-  expect(s().needsYou).toBe(3);
+  await answerBoard(ok({ ...boardOf(true, true, true), messageQuestions: 2 }));
+  expect(s().needsYou).toBe(5);
   expect(f.board).toHaveLength(1);
   await answerBoard(ok(boardOf()));
   expect(s().needsYou).toBe(0);
