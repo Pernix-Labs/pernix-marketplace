@@ -137,6 +137,8 @@ pub fn step(reader: &mut Reader, shared: &Shared, now: u64) -> u64 {
             Sections::RUNS,
             Sections::WORKERS,
             Sections::AGENTS,
+            Sections::REPOS,
+            Sections::PROJECTS,
             Sections::CATALOG,
         ];
         notify = flipped || watched.iter().any(|&s| t.changed.contains(s));
@@ -168,8 +170,8 @@ fn recent_line(was: Option<Reason>, is: Option<Reason>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pernix_orca::fake::FakeRuntime;
-    use pernix_orca::{CliEnv, Config, Timeouts};
+    use pernix_orca::fake::{FakeRuntime, Script};
+    use pernix_orca::{CliEnv, Config, Method, Timeouts};
     use std::time::Duration;
 
     fn setup() -> (FakeRuntime, Reader, Shared) {
@@ -298,5 +300,72 @@ mod tests {
         let down = cur();
         assert!(!Arc::ptr_eq(&first, &down));
         assert!(Arc::ptr_eq(&first.terms, &down.terms));
+    }
+
+    /// Takes a pending `orca_changed` wakeup, if any, without waiting.
+    fn notified(shared: &Shared) -> bool {
+        let mut n = std::pin::pin!(shared.orca_changed.notified());
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        n.as_mut().poll(&mut cx).is_ready()
+    }
+
+    /// Replaces fixture `name` in the fake with `edit` applied, served by the next call of `m`.
+    fn script_edited(
+        fake: &FakeRuntime,
+        m: Method,
+        name: &str,
+        edit: impl Fn(&mut serde_json::Value),
+    ) {
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/orca/1.4.259")
+            .join(name);
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(fixture).expect("fixture")).expect("json");
+        edit(&mut v);
+        let moved = fake.user_data_dir().join(format!("moved-{name}"));
+        std::fs::write(&moved, v.to_string()).expect("moved fixture");
+        fake.script(m, Script::Fixture(moved));
+    }
+
+    /// Scripts the next project list read: `repo-id-2` moves from project-1 to project-2.
+    fn move_repo_two(fake: &FakeRuntime) {
+        script_edited(fake, Method::ProjectList, "project.list.json", |v| {
+            v["projects"][0]["sourceRepoIds"] = serde_json::json!([]);
+            v["projects"][1]["sourceRepoIds"] = serde_json::json!(["repo-id-2"]);
+        });
+    }
+
+    /// A repo moves between Orca projects, or a repo row changes, with no other change: the new
+    /// rows are published and `orca_changed` fires, so the core sees them (it_844b2842c7).
+    #[test]
+    fn project_and_repo_list_changes_notify() {
+        let (fake, mut reader, shared) = setup();
+        let cur = || Arc::clone(&*shared.cur.read().unwrap());
+        step(&mut reader, &shared, 1_000);
+        assert!(notified(&shared), "first read");
+
+        move_repo_two(&fake);
+        let before = cur();
+        shared.read_now.store(true, Ordering::Release);
+        step(&mut reader, &shared, 10_000);
+        assert!(
+            !Arc::ptr_eq(&before.snap.projects.rows, &cur().snap.projects.rows),
+            "the moved list is published"
+        );
+        assert!(notified(&shared), "orca_changed for a project-only change");
+
+        // One scripted reply per call: the project list must stay moved for this read too.
+        move_repo_two(&fake);
+        script_edited(&fake, Method::RepoList, "repo.list.json", |v| {
+            v["repos"][0]["displayName"] = serde_json::json!("renamed");
+        });
+        let before = cur();
+        shared.read_now.store(true, Ordering::Release);
+        step(&mut reader, &shared, 20_000);
+        assert!(
+            !Arc::ptr_eq(&before.snap.repos.rows, &cur().snap.repos.rows),
+            "the renamed repo is published"
+        );
+        assert!(notified(&shared), "orca_changed for a repo-only change");
     }
 }
