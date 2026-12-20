@@ -1,8 +1,8 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-12-20T12:50:34Z
-updatedAt: 2026-12-20T12:50:34Z
-approvedAt: 2026-12-20T12:59:47Z
+updatedAt: 2026-12-20T20:15:00Z
+approvedAt: null
 ---
 
 # Tasks: Settings page, one column with headings at the left
@@ -38,7 +38,7 @@ Owners of files that several tasks want:
 | `web/e2e/axe.spec.ts` | 2, then 4 |
 | `web/src/system/Row.tsx`, `web/e2e/fake/server.ts` | 1 only |
 
-Code was read on the branch of it_41b769506c at `3ba90fc2`. Find code by symbol name. Line numbers move.
+Design was read at `3ba90fc2`, the branch of it_41b769506c before its merge. This plan was checked again at the merge, `9e6fafde`. Find code by symbol name. Line numbers move.
 
 ### Deviations from design.md
 
@@ -56,8 +56,9 @@ Reviewer: not findings.
 - Write only files in Files. Compiler or a failing test names another file -> ask first.
 - Must not touch, all tasks: `crates/`, `web/src/api/`, `web/src/ui/tokens.css`, look of `/system` and of the item page, foreman button (icon, name, behaviour), `web/package.json`.
 - New style rules start with `.px-set`. Colours from tokens only.
-- Verifier: claude-opus-5-5, medium. A task that fails review twice goes to claude-opus-5-5, medium.
+- Verifier: claude-opus-5-5, medium. Runs typecheck itself, gives all findings in one round. A task that fails review twice goes to claude-opus-5-5, medium.
 - Only tests the task names. None may depend on wall clock, sleep or fixed timeout. Order of answers: promises the test resolves, `fake.hold` in e2e. Each edited expectation follows from a rule in the task, never to hide a failure.
+- Browser tests: no one-shot `boundingBox` or scroll read right after a click or layout change, it is flaky: read inside `expect.poll` or `toPass`. Run each new or changed test once with `--repeat-each=40` before `worker_done`: `pnpm run e2e <spec name> -g "<test name>" --repeat-each=40`.
 - Unit tests here call a component as a function with mocked hooks. Their `find` helpers walk `children` only: parts now sit in props such as `control` and `actions`, so let the helper walk those too. A mocked `useRef` must keep its object between renders, else the `busy` guard of `useSave` is lost.
 - Never call real `orca` (except `orca orchestration` mail to your coordinator), `claude`, `agy`, `opencode`. Real `pernix` only for `item download`. Never touch installed `pernixd`, its login service or data. Never `gh auth`. Listeners on loopback only.
 - Committed text holds no real user name, home path, private repo name or token-shaped text. Example addresses: 192.0.2.10, 2001:db8::10.
@@ -136,9 +137,9 @@ All tasks merged back: web gates once on the spec branch, with `pnpm run build`.
   - Steps:
     1. **Base, before any code.**
        - `git fetch origin`. `git log origin/main --grep=it_41b769506c --oneline` must show its merge, else stop and ask. Branch lacks `origin/main` (`git merge-base --is-ancestor origin/main HEAD` fails) -> `git merge origin/main`. Conflict -> stop and ask.
-       - Compare with what the docs were read from: `git diff 3ba90fc2 HEAD -- web/src/system web/src/assign web/src/item web/src/ui web/src/client web/src/live.ts web/src/board/Card.tsx web/src/board/glyphs.tsx web/src/text web/src/form/lazy.tsx web/scripts web/e2e docs/architecture/assignee-ui.md docs/architecture/listen-addresses.md`. Commit not there -> check each fact by symbol name.
+       - Compare the merged code with what the design was read from, the branch before the merge: `git diff 3ba90fc2 HEAD -- web/src/system web/src/assign web/src/item web/src/ui web/src/client web/src/live.ts web/src/board/Card.tsx web/src/board/glyphs.tsx web/src/text web/src/form/lazy.tsx web/scripts web/e2e docs/architecture/assignee-ui.md docs/architecture/listen-addresses.md`. Commit not there -> check each fact by symbol name.
        - Check again: F1 to F36, design tables "Code reuse", "Files", "Unit tests", "Integration tests", and that only the named classes of `system.css` lose their user.
-       - Expected, no question: moved line numbers, Messages section in Needs you with its e2e and size lines, new `SetCardsPerColumn` type and optional `message` field in settings bodies. Any other difference that touches a fact, rule, text, name or file of the docs -> one `orca orchestration ask` with all of them, wait for the answer.
+       - Expected, no question: moved line numbers, Messages section in Needs you with its e2e and size lines, image dialog with its e2e and size line, tooltip texts in `Card.tsx`, colour of approved doc marks in `atoms.css` with its axe test, `id` in `ForemanCard.tsx`, new rows and wording in both architecture docs. Cards per column: new body type `SetCardsPerColumn` with optional `quote` (foreman only, the page never sends it), optional `history` in the answer. Auto Merge and Auto Approve bodies are unchanged. Any other difference that touches a fact, rule, text, name or file of the docs -> one `orca orchestration ask` with all of them, wait for the answer.
        - it_873baf3032 merged (`git log origin/main --grep=it_873baf3032 --oneline`)? Then compute contrast of the token that field edge, switched-off switch and unticked checkbox now use, against `--canvas` and `--surface`, light and dark. All at least 3 -> leave out own edge rules: only the `.px-field__box` and `.px-check__box` edge rule of step 6 here, and the switch-off colour in task 2. Say the result and the numbers in `worker_done`.
        - Size before: build this state with the gate commands, save the whole output of `check-size.mjs` in a second dir from `mktemp -d`. Name its path in `worker_done`, do not delete it: task 5 needs it.
     2. `Row.tsx`: `Group`, `Row`, `Line` with the props, `Group.focus` and the R7.3 guard of the design. All of it now, also what only later tasks use (`side`, `busy`, `tone`, `actions`, `focus`): 2 to 4 may not edit this file. `Row` holds the mark, the polite region and the slot under the row.
@@ -255,3 +256,4 @@ All tasks merged back: web gates once on the spec branch, with `pnpm run build`.
 ## Changelog
 
 - 2026-12-20: first draft.
+- 2026-12-20: it_41b769506c merged as `9e6fafde`: base and expected differences of task 1 adjusted (`quote` for cards per column, no message field). Rules for flaky browser tests and the verifier added.
