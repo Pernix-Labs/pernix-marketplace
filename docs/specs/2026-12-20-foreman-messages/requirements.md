@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-20T10:54:03Z
-updatedAt: 2026-12-20T12:24:37Z
-approvedAt: 2026-12-20T12:25:18Z
+updatedAt: 2026-12-20T18:46:31Z
+approvedAt: 2026-12-20T18:46:59Z
 ---
 
 # Requirements: Message the foreman from the web app
@@ -75,7 +75,7 @@ Web app:
 - **NG2.** New Settings page layout. Separate item.
 - **NG3.** Unsent text after a page reload or closed tab. Browser asks first (R2.7).
 - **NG4.** A command that sends a message. The human at a terminal talks to the foreman there. An agent must not send one.
-- **NG5.** Checking other commands' quotes against messages. Quotes work as today (F12).
+- **NG5.** Checking quotes against messages. Quotes work as today (F12).
 - **NG6.** Messages in git or on another computer. They stay on the computer that runs Pernix, like settings.
 - **NG7.** Several foremen. The rule "one foreman only" stays.
 - **NG8.** Copying dialog text into the create page.
@@ -143,41 +143,42 @@ Web app:
 4. Finishing SHALL need a result text of 1 to 8192 bytes and take zero or more item ids, each of which must exist. It also works while a question is open, and for a message he declines, with the reason as result (decided here).
 5. A finished message SHALL accept no question, answer or second result. Repeating the same command with the same `--key` changes nothing.
 6. Asking and finishing SHALL be refused to every caller that is not the foreman.
-7. Message or answer text SHALL be usable word for word as `--quote` wherever F12 needs one. Over 8192 bytes, the foreman quotes a part word for word.
+7. Message or answer text SHALL be usable word for word as `--quote` wherever F12 or R7.5 needs one. Over 8192 bytes, the foreman quotes a part word for word.
 
 ### Requirement 7: settings through a message
 
-1. The foreman SHALL carry out a settings message for the in-progress limit and, with the message as quote, for the agent per role, using today's commands. Cards per column, Auto Merge default and Auto Approve default: with the message id (R7.5 to R7.8).
-2. WHEN he changed a setting, those of R7.5 to R7.7 included, THE result SHALL name the setting, old and new value.
-3. IF a message asks for network access or another setting the foreman may not change THEN he SHALL leave that setting unchanged and finish with a result that names the page or command with which the human changes it. IF the same message also asks for allowed settings THEN he SHALL change those, and the one result names both: what he changed (R7.2) and where the human changes the rest.
-4. Split (Q1): the foreman SHALL be able to change in-progress limit, agent per role, cards per column, Auto Merge default and Auto Approve default. Network access stays with the human only, with or without a message id.
-5. pernixd SHALL accept the foreman's change of cards per column only with the id of an unfinished settings message, and check that itself.
-6. pernixd SHALL accept the foreman's change of the Auto Merge default only with the id of an unfinished settings message, and check that itself.
-7. pernixd SHALL accept the foreman's change of the Auto Approve default only with the id of an unfinished settings message, and check that itself.
-8. IF an agent's change of a setting in R7.5 to R7.7 comes without a message id, with an unknown id, with the id of a finished message or of a `new item` message, or from an agent that is not the foreman THEN pernixd SHALL refuse it and leave the setting unchanged.
+1. The foreman SHALL carry out a settings message for the in-progress limit and, with the message as quote, for the agent per role and cards per column. No settings command takes a message id.
+2. WHEN he changed a setting, THE result SHALL name the setting, old and new value.
+3. IF a message asks for the Auto Merge default, the Auto Approve default, network access or another setting the foreman may not change THEN he SHALL leave that setting unchanged and finish with a result that names the page or command with which the human changes it. IF the same message also asks for allowed settings THEN he SHALL change those, and the one result names both: what he changed (R7.2) and where the human changes the rest.
+4. Split (Q1): the foreman SHALL be able to change in-progress limit, agent per role and cards per column on the human's instruction, also outside a message. Auto Merge default, Auto Approve default and network access stay with the human only: pernixd refuses every agent, foreman included, as today (F13).
+5. pernixd SHALL accept the foreman's change of cards per column only with the human's words: `pernix settings cards-per-column <n> --quote "<verbatim>"`, with the quote rules of the global agent per role (F12). It SHALL keep the words with the change, with new value, time and who made it, readable later by command. The human sets it as today, without a quote.
+6. Dropped 2026-12-20 (th_058124f203).
+7. Dropped 2026-12-20 (th_058124f203).
+8. IF a change of cards per column comes from the foreman without a quote, with a blank one or one over 8192 bytes, or from another agent, with or without a quote, THEN pernixd SHALL refuse it and leave the setting unchanged.
 
 ### Requirement 8: manual
 
 1. THE foreman's manual SHALL say: read the message on its watch line. Decide the vehicle by "Routing a request". Create the item with the message as quote and attach its images. Ask on the message when something is unclear and no item exists. Once an item exists, ask on its thread. Finish with result and item ids.
 2. THE manual SHALL tell the foreman to list unfinished messages at start and at every resume (F6), and not to act twice on one that already led to an item.
 3. THE manual's "only way to reach the human is an item thread" SHALL name the question on a message as the one exception.
-4. THE manual SHALL state the split of R7.4: in-progress limit by command, agent per role with the message as quote, cards per column, Auto Merge default and Auto Approve default with the message id, network access by the human only.
+4. THE manual SHALL state the split of R7.4: in-progress limit by command, agent per role and cards per column with the human's words as quote, all three also when he asks outside a message. Auto Merge default, Auto Approve default and network access by the human only: the foreman names the page or command.
 5. THE `pernix` skill and `pernix watch --help` SHALL describe the new commands and line. Plugin and binary change in the same PR. An older CLI or daemon refuses the other with the existing version message.
 
 ## Constraints
 
 - No UI text that exposes internal switch state.
-- Existing watch lines, doorbell text, threads and items behave as before. Settings too, except R7.5 to R7.7 for the foreman. The human changes every setting in the web app and with his own command as before, without a message id.
-- Only needed tests, none that depend on time. Must be covered: no double message (R3.4), restart (R3.2), sender check (R3.6), late foreman (R4.3), settings check (R7.5 to R7.8).
+- Existing watch lines, doorbell text, threads and items behave as before. Settings too, except R7.5 for the foreman. The human changes every setting in the web app and with his own command as before, without a quote.
+- Only needed tests, none that depend on time. Must be covered: no double message (R3.4), restart (R3.2), sender check (R3.6), late foreman (R4.3), cards per column check (R7.5, R7.8).
 - Bundle: dialog and editor load on demand. Nothing new in the entry's static imports. Limits exceeded: ask the foreman with numbers.
 - No new dependency. Item's "Rules for this repo" apply.
 
 ## Open questions
 
-1. **Q1.** Ruled by the human 2026-12-20 (th_ec9ab576f9): O1. A settings message lets the foreman change cards per column, Auto Merge default and Auto Approve default, because pernixd can check that the message came from the human. Network access stays with the human, because it opens Pernix to other devices.
+1. **Q1.** Ruled by the human 2026-12-20 (th_058124f203, replaces th_ec9ab576f9): "Let's make things simpler. Auto Merge default and the Auto Approve default stay as actions only I can make. The rest the foreman can also make on my instruction." Network access stays with the human, because it opens Pernix to other devices.
 
 ## Changelog
 
 - 2026-12-20: first version.
 - 2026-12-20: Q1 ruled. R7.1 to R7.4, R8.4 and Constraints changed, R7.5 to R7.8 added.
 - 2026-12-20: R7.3 covers a message that asks for allowed and not allowed settings together.
+- 2026-12-20: Q1 ruled again (th_058124f203). R6.7, R7.1 to R7.5, R7.8, R8.4, NG5 and Constraints changed, R7.6 and R7.7 dropped.
