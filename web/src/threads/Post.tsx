@@ -1,5 +1,4 @@
-import type { ComponentChildren, ComponentType } from "preact";
-import { useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import type { AttachmentView, PostView } from "../api";
 import { display } from "../attach/display";
 import { bytes, OPEN_FAILED } from "../attach/text";
@@ -15,8 +14,6 @@ import { TermLink } from "../ui/TermLink";
 import { toast } from "../ui/toasts";
 import { authorText } from "./text";
 
-type View = ComponentType<{ item: string; a: AttachmentView; onClose(): void }>;
-
 const DAY = { day: "numeric", month: "short" } as const;
 
 /** 05 post time: "14:05" today, else "15 Nov 11:02". Not from item/HistoryList: that pulls the item chunk into this group. */
@@ -29,25 +26,24 @@ export function timeText(ms: number, now: number): string {
 }
 
 function Image({ item, a }: { item: string; a: AttachmentView }) {
-  const [V, setV] = useState<View | null>(null);
   return (
     <span class="px-post__image">
       <button
         type="button"
         class="px-post__thumb"
-        onClick={() =>
+        onClick={(e) => {
+          const thumb = e.currentTarget;
           import("../attach/upload").then(
-            (m) => setV(() => m.ImageView),
+            (m) => m.openImage(thumb, item, a),
             () => toast("error", OPEN_FAILED),
-          )
-        }
+          );
+        }}
       >
         <img src={attachmentUrl(item, a.id)} alt={a.name} loading="lazy" />
       </button>
       <span class="px-post__cap">
         {a.name} · {bytes(a.size)}
       </span>
-      {V && <V item={item} a={a} onClose={() => setV(null)} />}
     </span>
   );
 }

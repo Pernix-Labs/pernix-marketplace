@@ -1,5 +1,5 @@
 import { crc32, deflateSync } from "node:zlib";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
 import { attachment, item, post, thread } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
@@ -35,6 +35,16 @@ function png(w: number, h: number): Buffer {
 const LARGE = png(1800, 1200);
 const SMALL = png(40, 30);
 const PORTRAIT = png(300, 900);
+const TALL = png(600, 1800);
+const TALL_NAME = "tall.png";
+const SPOT = { scrim: { x: 2, y: 2 }, scrimOther: { x: 2, y: 60 } } as const;
+const CLOSING = [
+  { from: "image", to: "scrim", open: true },
+  { from: "title", to: "scrim", open: true },
+  { from: "scrim", to: "image", open: true },
+  { from: "scrim", to: "title", open: true },
+  { from: "scrim", to: "scrimOther", open: false },
+] as const;
 
 const view = (p: Partial<ItemView> = {}): ItemView => ({ ...item(ID), title: "Files", ...p });
 const card = (page: Page) => page.getByRole("region", { name: "Attachments" });
@@ -125,4 +135,243 @@ test("a portrait thumbnail in a thread post is centred in its tile", async ({ pa
   const [tb, ib] = await Promise.all([tile.boundingBox(), img.boundingBox()]);
   if (!tb || !ib) throw new Error("no tile box");
   expect(ib.x + ib.width / 2).toBeCloseTo(tb.x + tb.width / 2, 0);
+});
+
+async function tallInPost(page: Page, fake: Fake) {
+  const t = thread({
+    posts: [post({ id: "po_0000000004", bodyHtml: "<p>Tall shot</p>", images: ["at_0000000041"] })],
+  });
+  const tall = attachment({
+    id: "at_0000000041",
+    name: TALL_NAME,
+    media: "png",
+    size: TALL.length,
+    origin: { post: { thread: t.id, post: "po_0000000004" } },
+  });
+  fake.addAttachment(ID, tall, TALL);
+  await ready(page, fake, view({ threads: [t], attachments: [tall] }));
+  await page.goto(`/items/${ID}/threads?thread=${t.id}`);
+  const thumb = page.locator(".px-post__thumb");
+  await expect(thumb.locator("img")).toHaveJSProperty("complete", true);
+  return thumb;
+}
+
+async function centre(l: Locator) {
+  const b = await l.boundingBox();
+  if (!b) throw new Error("no box");
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+
+async function spotOf(where: keyof typeof SPOT | "image" | "title", dialog: Locator, img: Locator) {
+  if (where === "image") return centre(img);
+  if (where === "title") return centre(dialog.getByRole("heading"));
+  return SPOT[where];
+}
+
+for (const row of CLOSING) {
+  test(`closing: press on ${row.from}, release on ${row.to}, zoomed (R4.1-R4.3)`, async ({
+    page,
+    fake,
+  }) => {
+    test.skip(phone(page), "desktop only");
+    const thumb = await tallInPost(page, fake);
+    await thumb.click();
+    const dialog = page.getByRole("dialog", { name: TALL_NAME });
+    const img = dialog.getByRole("img", { name: TALL_NAME });
+    await expect(img).toHaveJSProperty("complete", true);
+    await img.click();
+    const from = await spotOf(row.from, dialog, img);
+    const to = await spotOf(row.to, dialog, img);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 10 });
+    await page.mouse.up();
+    if (row.open) {
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Zoom out" })).toBeVisible();
+    } else {
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+}
+
+test("closing: one Escape closes a zoomed image (R4.4)", async ({ page, fake }) => {
+  test.skip(phone(page), "desktop only");
+  const thumb = await tallInPost(page, fake);
+  await thumb.click();
+  const dialog = page.getByRole("dialog", { name: TALL_NAME });
+  const img = dialog.getByRole("img", { name: TALL_NAME });
+  await expect(img).toHaveJSProperty("complete", true);
+  await img.click();
+  await expect(dialog.getByRole("button", { name: "Zoom out" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
+
+test("window 1440 to 320 px: zoomed image, controls and page width hold (R2.9-R2.11, R7.3, R7.4)", async ({
+  page,
+  fake,
+}) => {
+  test.skip(phone(page), "desktop only");
+  const thumb = await tallInPost(page, fake);
+  await thumb.click();
+  const dialog = page.getByRole("dialog", { name: TALL_NAME });
+  const img = dialog.getByRole("img", { name: TALL_NAME });
+  await expect(img).toHaveJSProperty("complete", true);
+  await img.click();
+  const own = await img.evaluate((el) => (el as HTMLImageElement).naturalWidth);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expect(dialog).toHaveClass(/px-sheet/);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Zoom out" })).toBeVisible();
+  await expect.poll(async () => (await img.boundingBox())?.width ?? 0).toBeCloseTo(own, 0);
+  const rects: { x: number; y: number; width: number; height: number }[] = [];
+  for (const b of await dialog.getByRole("button").all()) {
+    const r = await b.boundingBox();
+    if (!r) throw new Error("no control box");
+    rects.push(r);
+  }
+  expect(rects.length).toBeGreaterThanOrEqual(2);
+  rects.forEach((r, i) => {
+    expect(r.width, `control ${i} width`).toBeGreaterThanOrEqual(44);
+    expect(r.height, `control ${i} height`).toBeGreaterThanOrEqual(44);
+    expect(r.x, `control ${i} left`).toBeGreaterThanOrEqual(0);
+    expect(r.y, `control ${i} top`).toBeGreaterThanOrEqual(0);
+    expect(r.x + r.width, `control ${i} right`).toBeLessThanOrEqual(320);
+    expect(r.y + r.height, `control ${i} bottom`).toBeLessThanOrEqual(700);
+  });
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i];
+      const c = rects[j];
+      expect(
+        a.x + a.width <= c.x ||
+          c.x + c.width <= a.x ||
+          a.y + a.height <= c.y ||
+          c.y + c.height <= a.y,
+        `controls ${i} and ${j} overlap`,
+      ).toBe(true);
+    }
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(thumb).toBeFocused();
+});
+
+const phone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640;
+
+test("zoom: a click or tap keeps the point under the pointer and shows Zoom out (R2.1, R2.3, R2.8)", async ({
+  page,
+  fake,
+}) => {
+  const thumb = await tallInPost(page, fake);
+  await thumb.click();
+  const dialog = page.getByRole("dialog", { name: TALL_NAME });
+  const img = dialog.getByRole("img", { name: TALL_NAME });
+  await expect(img).toHaveJSProperty("complete", true);
+  const b0 = await img.boundingBox();
+  if (!b0) throw new Error("no image box");
+  const at = { x: b0.x + b0.width * 0.3, y: b0.y + b0.height * 0.2 };
+  if (phone(page)) await page.touchscreen.tap(at.x, at.y);
+  else await page.mouse.click(at.x, at.y);
+  await expect(dialog.getByRole("button", { name: "Zoom out" })).toBeVisible();
+  const own = await img.evaluate((el) => (el as HTMLImageElement).naturalWidth);
+  const b1 = await img.boundingBox();
+  if (!b1) throw new Error("no image box");
+  expect(b1.width).toBeCloseTo(own, 0);
+  expect((at.y - b1.y) / b1.height).toBeCloseTo((at.y - b0.y) / b0.height, 2);
+  // Desktop fits the width, so only the phone project has a horizontal spot to keep.
+  if (phone(page)) expect((at.x - b1.x) / b1.width).toBeCloseTo((at.x - b0.x) / b0.width, 2);
+});
+
+test("zoom: drag, wheel and arrow keys move a zoomed image, the page behind stays (R3.1-R3.4)", async ({
+  page,
+  fake,
+}) => {
+  test.skip(phone(page), "mouse and keyboard input");
+  const thumb = await tallInPost(page, fake);
+  await thumb.click();
+  const dialog = page.getByRole("dialog", { name: TALL_NAME });
+  const img = dialog.getByRole("img", { name: TALL_NAME });
+  const area = dialog.locator(".px-imgview");
+  await expect(img).toHaveJSProperty("complete", true);
+  const ar = await area.boundingBox();
+  if (!ar) throw new Error("no area box");
+  const c = { x: ar.x + ar.width / 2, y: ar.y + ar.height / 2 };
+  const b0 = await img.boundingBox();
+  if (!b0) throw new Error("no image box");
+  await page.mouse.click(c.x, c.y);
+  await expect(dialog.getByRole("button", { name: "Zoom out" })).toBeVisible();
+  const top = async () => (await img.boundingBox())?.y ?? Number.NaN;
+
+  const y1 = await top();
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down();
+  await page.mouse.move(c.x, c.y - 150, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(top).toBeCloseTo(y1 - 150, 0);
+  await expect(dialog.getByRole("button", { name: "Zoom out" })).toBeVisible();
+
+  const y2 = await top();
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.wheel(0, 300);
+  await expect.poll(top).toBeCloseTo(y2 - 300, 0);
+
+  const scrollY = await page.evaluate(() => window.scrollY);
+  await page.mouse.wheel(0, 5000);
+  // Wheel scrolling is smooth: wait until the image area is at its bottom edge.
+  await expect
+    .poll(() => area.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop < 1))
+    .toBe(true);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+
+  const y3 = await top();
+  await area.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(top).toBeGreaterThan(y3);
+
+  const own = await img.evaluate((el) => (el as HTMLImageElement).naturalWidth);
+  const width = async () => (await img.boundingBox())?.width ?? Number.NaN;
+  await page.keyboard.down("Control");
+  for (let i = 0; i < 40; i++) await page.mouse.wheel(0, -100);
+  await expect.poll(width).toBeCloseTo(own * 2, 0);
+  for (let i = 0; i < 80; i++) await page.mouse.wheel(0, 100);
+  await expect.poll(width).toBeCloseTo(b0.width, 0);
+  await page.keyboard.up("Control");
+  await expect(dialog.getByRole("button", { name: "Zoom in" })).toBeVisible();
+});
+
+test("zoom: a pinch on a phone grows the image up to 2 x own size, page zoom stays 1 (R2.4, R2.5, R2.6)", async ({
+  page,
+  fake,
+}) => {
+  test.skip(!phone(page), "touch pinch");
+  const thumb = await tallInPost(page, fake);
+  await thumb.click();
+  const dialog = page.getByRole("dialog", { name: TALL_NAME });
+  const img = dialog.getByRole("img", { name: TALL_NAME });
+  await expect(img).toHaveJSProperty("complete", true);
+  const own = await img.evaluate((el) => (el as HTMLImageElement).naturalWidth);
+  const area = await dialog.locator(".px-imgview").boundingBox();
+  if (!area) throw new Error("no area box");
+  const cx = area.x + area.width / 2;
+  const cy = area.y + area.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchCancel" | "touchEnd" | "touchMove" | "touchStart", d: number) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints:
+        type === "touchEnd"
+          ? []
+          : [
+              { x: cx - d, y: cy, id: 1 },
+              { x: cx + d, y: cy, id: 2 },
+            ],
+    });
+  await touch("touchStart", 20);
+  for (const d of [60, 100, 140, 180, 220]) await touch("touchMove", d);
+  await touch("touchEnd", 0);
+  await expect.poll(async () => (await img.boundingBox())?.width ?? 0).toBeCloseTo(own * 2, 0);
+  expect(await page.evaluate(() => window.visualViewport?.scale)).toBe(1);
 });

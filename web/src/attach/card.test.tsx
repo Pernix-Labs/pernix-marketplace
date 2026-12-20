@@ -104,7 +104,7 @@ describe("AttachmentsCard", () => {
     const T = await import("./text");
     expect(T.OPEN_FAILED).toBe("Couldn't open the image. Try again.");
     const src = readFileSync(new URL("./AttachmentsCard.tsx", import.meta.url), "utf8");
-    expect(src).toMatch(/setV\(\(\) => m\.ImageView\),\s*\(\) => toast\("error", OPEN_FAILED\)/);
+    expect(src).toMatch(/m\.openImage\(thumb, item, a\),\s*\(\) => toast\("error", OPEN_FAILED\)/);
   });
 
   test("no static import of upload or ImageView", () => {

@@ -21,8 +21,38 @@
   color: var(--negative-600);
 }
 .px-imgview {
-  display: block;
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
+  user-select: none;
+}
+.px-imgview img {
+  flex: none;
+  margin: auto;
   max-width: min(100%, 90vw);
-  max-height: calc(90vh - 6rem);
-  margin: 0 auto;
+  max-height: calc(90dvh - 9rem);
+  cursor: zoom-in;
+  visibility: hidden;
+}
+.px-imgview p {
+  margin: auto;
+}
+.px-imgview__name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.px-imgview__bar {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ink-2);
+  font: var(--type-label-13);
+}
+.px-imgview__bar .px-btn {
+  width: auto;
+  margin-left: auto;
 }
