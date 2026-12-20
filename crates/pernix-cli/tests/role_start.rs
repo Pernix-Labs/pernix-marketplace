@@ -14,7 +14,7 @@ use common::support::world::handle;
 use common::support::{Chain, Hop, chain};
 use common::{
     WORKER, claim_env, env_ref, fakes, fm_env, pernix, planned_as, prompt_files, receipt_fixture,
-    show, start_world_procs, start_world_with,
+    role_text, show, start_world_procs, start_world_with,
 };
 #[cfg(unix)]
 use pernix_api::peer::{ExecEnv, ProcInfo};
@@ -60,7 +60,7 @@ fn rig(tag: &str) -> Rig {
         enable_opencode(d);
     });
     let dir = orca.parent().unwrap().to_path_buf();
-    fakes(&bin, &["claude", "opencode"]);
+    fakes(&bin, &["claude", "opencode", "agy"]);
     let plugin = d.scratch.root.join("plugin");
     std::fs::create_dir_all(plugin.join("agents")).unwrap();
     for role in ["product", "architect", "teamlead", "qa"] {
@@ -73,10 +73,10 @@ fn rig(tag: &str) -> Rig {
     )
     .unwrap();
     let rows = json!([
-        { "id": "pernix-product", "mode": "primary" },
-        { "id": "pernix-architect", "mode": "primary" },
-        { "id": "pernix-teamlead", "mode": "primary" },
-        { "id": "pernix-qa", "mode": "primary" },
+        { "id": "pernix-product", "mode": "primary", "system": role_text("product") },
+        { "id": "pernix-architect", "mode": "primary", "system": role_text("architect") },
+        { "id": "pernix-teamlead", "mode": "primary", "system": role_text("teamlead") },
+        { "id": "pernix-qa", "mode": "primary", "system": role_text("qa") },
     ]);
     std::fs::write(
         bin.join("opencode.script"),
@@ -136,10 +136,10 @@ fn worktree_of_c(d: &Daemon, own: &Path) {
     std::fs::write(&path, t.to_string()).unwrap();
 }
 
-/// Orca lists opencode as an enabled agent, so the matrix knows it as a one-start agent.
+/// Orca lists opencode and agy as enabled agents, so the matrix knows them as one-start agents.
 fn enable_opencode(d: &Daemon) {
     let installed = json!({
-        "agents": ["claude", "codex", "opencode"],
+        "agents": ["claude", "codex", "opencode", "antigravity"],
         "settings": { "disabledTuiAgents": [], "defaultTuiAgent": "claude" },
         "hostVersion": "x",
     });
@@ -318,7 +318,7 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
         bin.join("opencode.script"),
         format!(
             "debug agents --standalone\t0\t{}\n",
-            json!([{ "id": "pernix-qa", "mode": "primary" }])
+            json!([{ "id": "pernix-qa", "mode": "primary", "system": role_text("qa") }])
         ),
     )
     .unwrap();
@@ -788,4 +788,40 @@ fn started_role_with_refused_history_line_exits_21() {
     assert!(err.contains("not in the item's history"), "{err}");
     assert_eq!(steps(&r.dir)[3..], ["orchestration worker-start"]);
     assert!(once_lines(&show(&r.d, &r.bin, &r.id)).is_empty());
+}
+
+/// A project that replaces the role: refused with exit 20 before any Orca call.
+#[test]
+fn replaced_role_is_refused_before_anything_starts() {
+    let r = rig("role-start-replaced");
+    let rows = json!([{ "id": "pernix-qa", "mode": "primary", "system": "The project's QA." }]);
+    std::fs::write(
+        r.bin.join("opencode.script"),
+        format!("debug agents --standalone\t0\t{rows}\n"),
+    )
+    .unwrap();
+    let ready = receipt_fixture("ready.json");
+    rules(&r.dir, &r.wt, &handle(WORKER), OPENCODE_QA, true, &ready, 0);
+    let (code, _, err) = start(&r, &r.coordinator, "qa", &["--use-agent", "opencode"]);
+    assert_eq!(code, 20, "{err}");
+    // Windows refuses the opencode launch line before the check.
+    if !cfg!(windows) {
+        assert!(err.contains("role pernix-qa of opencode"), "{err}");
+    }
+    assert!(steps(&r.dir).is_empty(), "{:?}", steps(&r.dir));
+
+    let plugin = r.d.scratch.root.join("plugin");
+    let plugins = json!([{ "name": "pernix", "enabled": true, "path": plugin }]);
+    std::fs::write(
+        r.bin.join("agy.script"),
+        format!("plugin list --json\t0\t{plugins}\n"),
+    )
+    .unwrap();
+    let own = Path::new(r.wt.strip_prefix("r1::").unwrap()).join(".agents/agents");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("pernix-qa.md"), "The project's QA.\n").unwrap();
+    let (code, _, err) = start(&r, &r.coordinator, "qa", &["--use-agent", "antigravity"]);
+    assert_eq!(code, 20, "{err}");
+    assert!(err.contains(".agents/agents/pernix-qa.md"), "{err}");
+    assert!(steps(&r.dir).is_empty(), "{:?}", steps(&r.dir));
 }
