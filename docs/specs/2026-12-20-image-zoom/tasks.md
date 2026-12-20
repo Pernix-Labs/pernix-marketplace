@@ -3,6 +3,7 @@ status: approved
 createdAt: 2026-12-20T12:50:00Z
 updatedAt: 2026-12-20T12:49:21Z
 approvedAt: 2026-12-20T13:02:37Z
+completedAt: 2026-12-20T15:06:12Z
 ---
 
 # Tasks: Read the details of a tall or large image
@@ -140,7 +141,7 @@ No Rust file changes: Rust gates run only in task 3.
   - Gate: web gates.
   - Acceptance: gates green, size lines reported. T1, T2 unchanged and green. `git diff --stat` shows only Files. Attachments card shows no Previous, Next or position.
 
-- [ ] 3 Closing: merge main, sizes, same steps after the fix, full gate
+- [x] 3 Closing: merge main, sizes, same steps after the fix, full gate
   - Deps: 2
   - Files: web/scripts/size-limits.mjs, web/src/attach/upload.tsx
   - Agent: claude:claude-opus-5-5:medium
