@@ -89,7 +89,7 @@ No Rust file changes: Rust gates run only in task 3.
 
 ## Tasks
 
-- [ ] 1 Image dialog: zoom, move, safe closing, own root
+- [x] 1 Image dialog: zoom, move, safe closing, own root
   - Files: web/src/attach/ImageView.tsx, web/src/attach/upload.css, web/src/attach/upload.tsx, web/src/threads/Post.tsx, web/src/attach/AttachmentsCard.tsx, web/src/attach/card.test.tsx, web/src/threads/threads.test.tsx, web/e2e/image-dialog.spec.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
