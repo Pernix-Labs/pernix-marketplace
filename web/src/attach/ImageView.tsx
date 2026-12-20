@@ -228,7 +228,9 @@ function ImageView({
 
   useEffect(() => {
     const onResize = () => {
-      if (!img.current?.naturalWidth) return;
+      // A partly sent image is measured by onLoad, which applies the same width check (C6).
+      const i = img.current;
+      if (!i?.complete || !i.naturalWidth) return;
       measure();
       show(view.current.scale, view.current.x, view.current.y);
     };

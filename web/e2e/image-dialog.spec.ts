@@ -509,6 +509,8 @@ test("several images: Previous, Next and position keep zoom and spot for the sam
   await expect.poll(() => width(imgB)).toBeCloseTo(1800, 0);
   await expect.poll(() => area.evaluate((el) => el.scrollLeft)).toBeCloseTo(300, 0);
   await expect.poll(() => bottomGap(imgB)).toBeLessThan(1);
+  const limited = await area.evaluate((el) => el.scrollTop);
+  expect(limited).toBeLessThan(1500);
 
   await expect(area).toHaveAttribute("tabindex", "0");
   await page.keyboard.press("Shift+Tab");
@@ -518,6 +520,16 @@ test("several images: Previous, Next and position keep zoom and spot for the sam
   await page.keyboard.press("Tab");
   await expect(next).toBeFocused();
 
+  await prev.click();
+  const imgA = modal.getByRole("img", { name: "direction-A.png" });
+  await expect(modal).toHaveAccessibleName("direction-A.png");
+  await expect(modal.getByRole("status")).toHaveText("direction-A.png, 1 of 4");
+  await expect.poll(() => width(imgA)).toBeCloseTo(1800, 0);
+  await expect.poll(() => area.evaluate((el) => el.scrollLeft)).toBeCloseTo(300, 0);
+  await expect.poll(() => area.evaluate((el) => el.scrollTop)).toBeCloseTo(limited, 0);
+
+  await next.click();
+  await expect(modal).toHaveAccessibleName("direction-B.png");
   await next.click();
   const imgC = modal.getByRole("img", { name: "wide.png" });
   await expect(modal).toHaveAccessibleName("wide.png");
