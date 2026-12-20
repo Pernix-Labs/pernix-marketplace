@@ -1,8 +1,8 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-12-20T12:57:26Z
-updatedAt: 2026-12-20T13:00:24Z
-approvedAt: 2026-12-20T13:01:16Z
+updatedAt: 2026-12-20T16:12:23Z
+approvedAt: null
 ---
 
 # Test cases: Read the details of a tall or large image
@@ -83,7 +83,7 @@ Window 2542 x 1206, post `ABC`.
 1. Click thumbnail `direction-A.png`. Try to read the labels.
 2. Click the point of image pixel 1000,1200 (`z.where`).
 3. Next, Next, Next.
-4. Wheel down over the image to its bottom edge. Next, Next, Next.
+4. Wheel down over the image to its bottom edge, no tick after it: `while (!(await z.ready(page, "direction-A.png")).edges.bottom) await page.mouse.wheel(0, 100)`. Ticks sent past the edge move the next image for about 300 ms. Next, Next, Next.
 
 Expected:
 
@@ -257,14 +257,21 @@ Expected:
 
 Covers: R8.1-R8.3
 
-1. Build of base: `(cd $X/base/web && pnpm install --frozen-lockfile && pnpm run build)`.
-2. `node scripts/check-size.mjs` in `$X/base/web` and in `$W/web`. Exit code of head, rows `entry`, `src/attach/upload.tsx`, `src/threads/ThreadsTab.tsx`, `src/attach/AttachmentsCard.tsx` of both.
+1. `(cd $X/base/web && pnpm install --frozen-lockfile)`.
+2. Base and head the same way, each into its own folder: `check-size.mjs` deletes `.vite` of the folder it reads, so it cannot run on the `dist` of `pnpm run build`. `dist` stays as built.
+
+   ```bash
+   for d in base src; do (cd $X/$d/web && pnpm exec vite build --outDir $X/size-$d >/dev/null 2>&1 &&
+     node scripts/check-size.mjs $X/size-$d > $X/size-$d.txt; echo "$d exit $?"
+     grep -E ' (entry|src/(attach/upload|threads/ThreadsTab|attach/AttachmentsCard)\.tsx) \(' $X/size-$d.txt); done
+   ```
+
 3. `node $K/entry.mjs`.
 4. 1440 x 900: record script and style requests. Load board, item page, post `ABC`. Click a thumbnail.
 
 Expected:
 
-- Step 2: head exits 0. PR has the same four numbers before and after.
+- Step 2: `src` (head) exits 0, four rows for each. PR has the same four numbers before and after.
 - Step 3: prints `added: none` and `changed: none`.
 - Step 4: no `upload-*` file before the click, `upload-*` after it.
 
@@ -433,3 +440,4 @@ console.log("modules:", h.ENTRY_MODULES.length, "without a file:", unread.join("
 ## Changelog
 
 - 2026-12-20: first version. Kit and steps of TC1-TC9 dry-run against a throwaway build of the design, numbers come from it. TC10: only the request check on the post page and `entry.mjs` were tried.
+- 2026-12-20: after the QA run. TC10 steps 1-2: sizes from a separate build, base and head alike. TC1 step 4: no wheel tick past the edge before Next. Both tried.
