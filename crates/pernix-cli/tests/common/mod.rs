@@ -36,6 +36,15 @@ pub fn fakes(dir: &Path, personas: &[&str]) {
     }
 }
 
+/// The text opencode loads for role `pernix-<role>`: its built file, after the frontmatter.
+pub fn role_text(role: &str) -> String {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../pernix/opencode/agents/pernix-{role}.md"));
+    let text = std::fs::read_to_string(file).expect("built role file");
+    let (_, body) = text.split_once("\n---\n").expect("frontmatter");
+    body.to_owned()
+}
+
 /// The `PATH` every spawned `pernix` gets: the fakes dir only.
 pub fn harness_path(fakes: &Path) -> std::ffi::OsString {
     fakes.as_os_str().to_owned()
