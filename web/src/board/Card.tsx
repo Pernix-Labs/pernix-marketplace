@@ -54,7 +54,8 @@ export const sortedFlags = (e: Pick<BoardEntry, "flags">) =>
   [...e.flags].sort((a, b) => SEVERITY.indexOf(a.kind) - SEVERITY.indexOf(b.kind));
 
 type Tip = { text: string; tip: string };
-const tip = (text: string): Tip => ({ text, tip: text });
+// The spoken name keeps the word ("Size Large"); the tooltip shows only the value.
+const valueTip = (word: string, value: string): Tip => ({ text: `${word} ${value}`, tip: value });
 
 type Mark = { letter: string; gate: DocGate; kind: DocKind; tip: string };
 type AvatarSpec = { name: string; agent?: string };
@@ -144,10 +145,12 @@ function view(e: BoardEntry, now: number) {
   const replaced = isReplaced(e.status, e.outcome);
   const flags = sortedFlags(e);
   const priority =
-    e.priority && e.priority !== "medium" ? tip(`Priority ${priorityLabel(e.priority)}`) : null;
+    e.priority && e.priority !== "medium" ? valueTip("Priority", priorityLabel(e.priority)) : null;
   const size =
-    e.size && !(e.size === "tiny" && e.type === "task") ? tip(`Size ${sizeLabel(e.size)}`) : null;
-  const category = e.category ? tip(`Category ${categoryLabel(e.category)}`) : null;
+    e.size && !(e.size === "tiny" && e.type === "task")
+      ? valueTip("Size", sizeLabel(e.size))
+      : null;
+  const category = e.category ? valueTip("Category", categoryLabel(e.category)) : null;
   const effort = e.startAgent?.effort ?? null;
   const who = whoOf(e);
   const marks = marksOf(e);
@@ -167,7 +170,7 @@ function view(e: BoardEntry, now: number) {
     size,
     category,
     effort,
-    effortTip: effort ? tip(`Effort ${effort}`) : null,
+    effortTip: effort ? valueTip("Effort", effort) : null,
     who,
     marks,
   };

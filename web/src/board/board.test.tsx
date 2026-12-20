@@ -94,7 +94,7 @@ describe("Card", () => {
     const hidden = card(entry("a", { priority: "medium", size: "tiny" }));
     expect(hidden).not.toContain("px-glyph--medium");
     expect(hidden).not.toContain("px-glyph--size");
-    expect(card(entry("b", { type: "spec", size: "tiny" }))).toContain('data-tip="Size Tiny"');
+    expect(card(entry("b", { type: "spec", size: "tiny" }))).toContain('data-tip="Tiny"');
   });
 
   test("doc marks: Spec R D C T, Task C only, Spike none, QA skipped drops C, all missing shows none", () => {
@@ -129,7 +129,7 @@ describe("Card", () => {
     expect(hp).toContain('data-tip="Claude, opus, planned"');
     expect(hp).toContain('class="px-who__plan">planned<');
     expect(hp).toContain('src="/agents/claude.png"');
-    expect(hp).toContain('data-tip="Effort medium"');
+    expect(hp).toContain('data-tip="medium"');
     expect(cardName(planned, NOW)).toBe(
       "p, Task, Title p, Opus, planned, Claude, Effort medium, Planned",
     );
@@ -184,7 +184,7 @@ describe("Card", () => {
       }),
     );
     expect(h).not.toContain("px-glyph--effort");
-    expect(h).toContain('class="px-who__eff" data-tip="Effort turbo">turbo<');
+    expect(h).toContain('class="px-who__eff" data-tip="turbo">turbo<');
   });
 
   test("spoken name of a Spec with every detail", () => {
