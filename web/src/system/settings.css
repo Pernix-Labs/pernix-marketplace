@@ -70,6 +70,9 @@
 .px-set__control {
   flex: none;
 }
+.px-set__control > .px-skel {
+  width: 64px;
+}
 .px-set__line {
   display: flex;
   flex-wrap: wrap;
@@ -181,6 +184,11 @@
   .px-set .px-check {
     min-height: 44px;
   }
+  /* The box is 44 high with its border, so the control inside covers the border to reach 44 too. */
+  .px-set .px-field__box > :is(.px-field__input, .px-select) {
+    align-self: stretch;
+    margin-block: -1px;
+  }
   .px-set .px-toggle::before {
     content: "";
     position: absolute;
@@ -194,7 +202,7 @@
   align-items: center;
   gap: var(--space-2) var(--space-3);
   min-height: 52px;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) 0 var(--space-2) var(--space-3);
   min-width: 0;
 }
 .px-set__role + .px-set__role {
@@ -260,16 +268,28 @@
   overflow-wrap: anywhere;
 }
 
+.px-set__side .px-field {
+  width: 200px;
+  max-width: 100%;
+}
+
 @media (max-width: 639.98px) {
+  /* Logo, model and effort share one line, as in the picture. */
   .px-set__role {
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding: var(--space-3);
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0 var(--space-2);
+    padding: var(--space-3) 0 var(--space-3) var(--space-3);
+  }
+  .px-set__rname,
+  .px-set__src,
+  .px-set__grey {
+    grid-column: 1 / 3;
   }
   .px-set [role="dialog"] .px-confirm__also {
     min-height: 44px;
   }
-  .px-set__role .px-set__act {
-    grid-column: 2;
-    grid-row: 1 / span 4;
+  .px-set__role > :last-child {
+    grid-column: 3;
+    grid-row: 1 / span 3;
   }
 }

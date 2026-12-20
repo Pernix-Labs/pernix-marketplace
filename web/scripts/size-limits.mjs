@@ -72,13 +72,13 @@ export const SIZES = {
 
   "src/project/History.tsx": 902,
 
-  "src/system/SystemPage.tsx": 17622,
+  "src/system/SystemPage.tsx": 21516,
 
   "src/assign/AssignTab.tsx": 12586,
 
   "src/item/RoleAgents.tsx": 11782,
 
-  "src/system/RoleDefaults.tsx": 14754,
+  "src/system/RoleDefaults.tsx": 15974,
 };
 
 /**
@@ -308,7 +308,7 @@ export const LAZY_IMPORTS = [
 
   "src/routes.ts > src/system/SystemPage.tsx",
 
-  "src/system/NumberSetting.tsx > src/item/ConfirmDialog.tsx",
+  "src/system/Network.tsx > src/item/ConfirmDialog.tsx",
 
   "src/system/RepoState.tsx > src/item/ConfirmDialog.tsx",
 

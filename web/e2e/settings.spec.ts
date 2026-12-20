@@ -3,9 +3,14 @@ import {
   autoApproveHumanOnly,
   autoMergeDefault,
   autoMergeHumanOnly,
+  listenView,
+  PROJECT_KEY,
+  projectView,
+  qrRows,
   SPEC,
   spec,
   systemHealthy,
+  systemSample,
 } from "./fake/fixtures";
 import type { CommandReply, Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
@@ -252,5 +257,97 @@ test.describe("a failed status read", () => {
     reads[0]();
     await expect(alert).toHaveCount(0);
     expect(reads.length).toBe(1);
+  });
+});
+
+test.describe("phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test("no sideways scroll and 44 px touch areas with long values open (R8.1, R8.2)", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, "mobile project only");
+    const name = "customer-onboarding-and-billing-reconciliation-for-europe";
+    const addr = "2001:db8::10";
+    const url = `http://[${addr}]:4417`;
+    fake.setSystem({
+      ...systemSample,
+      projects: [...systemSample.projects, { key: `${PROJECT_KEY}-long`, name }],
+      repos: [
+        ...systemSample.repos,
+        { ...systemSample.repos[0], name: "repo-long", project: name },
+      ],
+    });
+    fake.setProject(name, projectView({ project: name }));
+    fake.onListen((m, path) => {
+      if (path.endsWith("/pair"))
+        return {
+          status: 200,
+          body: { url: `${url}/open#t=abc123`, expiresAt: Date.now() + 60_000, qr: qrRows },
+        };
+      if (m !== "GET") return undefined;
+      const entry = {
+        addr,
+        url,
+        iface: "en0",
+        tailscale: false,
+        allowUnencrypted: true,
+        state: "serving" as const,
+      };
+      return { status: 200, body: { ...listenView(), addrs: [entry] } };
+    });
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    const entry = {
+      agent: "claude",
+      model: "claude-opus-5-5-extended-context-preview-20261220",
+      effort: "high",
+    };
+    expect(
+      (
+        await page.request.put("/api/settings/role-agents", {
+          data: { role: "coordinator", entry },
+        })
+      ).ok(),
+    ).toBe(true);
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Applies to" }).click();
+    await page.getByRole("menuitemradio", { name }).click();
+    await expect(page.locator("[data-role]").first()).toContainText("From all of Pernix");
+    await page.getByRole("button", { name: "Add an address" }).click();
+    await page.getByRole("button", { name: `Pair a device with ${addr}` }).click();
+    await expect(page.getByRole("img", { name: /QR code/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Cancel adding an address" })).toBeVisible();
+
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+      )
+      .toBeLessThanOrEqual(0);
+    const small = () =>
+      page.evaluate(() => {
+        const out: string[] = [];
+        const sel =
+          "button, input, select, textarea, a[href], [role=switch], [tabindex]:not([tabindex='-1'])";
+        for (const el of document.querySelectorAll<HTMLElement>(`main :is(${sel})`)) {
+          el.scrollIntoView({ block: "center" });
+          const label = el.matches("input[type=checkbox]") ? el.closest(".px-check") : null;
+          const r = (label ?? el).getBoundingClientRect();
+          if (el.getAttribute("role") === "switch") {
+            const x = r.left + r.width / 2;
+            const y = r.top + r.height / 2;
+            const hit = (dy: number) => el.contains(document.elementFromPoint(x, y + dy));
+            if (r.width < 44 || !hit(-21) || !hit(21))
+              out.push(`switch ${el.getAttribute("aria-labelledby")}`);
+          } else if (r.width < 44 || r.height < 44)
+            out.push(
+              `${el.tagName} ${el.getAttribute("aria-label") ?? el.textContent?.trim()} ${r.width}x${r.height}`,
+            );
+        }
+        return out;
+      });
+    await expect.poll(small).toEqual([]);
   });
 });
