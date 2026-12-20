@@ -229,7 +229,7 @@ All tasks merged back: web gates once on the spec branch, with `pnpm run build`.
   - Must not touch: `SettingsPage.tsx`, `settings.css`, `Row.tsx`, `save.ts`, `ConfirmDialog.tsx`, `net.ts`, `Qr.tsx`, `system.css`. Something missing in one of them -> ask.
   - Acceptance: gates green. Same requests with the same bodies as before for add, pair and remove. New `import()` pair is the only new kind of size error.
 
-- [ ] 5 Closing: look, phone test, sizes, docs, full gate
+- [x] 5 Closing: look, phone test, sizes, docs, full gate
   - Deps: 3, 4
   - Files: web/src/system/settings.css, web/src/system/network.css, web/src/system/system.css, web/scripts/size-limits.mjs, web/e2e/settings.spec.ts, docs/architecture/assignee-ui.md, docs/architecture/listen-addresses.md
   - Agent: claude:claude-opus-5-5:medium
