@@ -98,7 +98,10 @@ export function navigate(to: string, opts: { replace?: boolean; force?: boolean 
   restore = null;
   focusNext = true;
   url.set(next);
-  scrollTo(0, 0);
+  // Same page with a hash: the page is already rendered, so its element is there now.
+  const el = u.hash && canon(u.pathname) === last ? document.getElementById(u.hash.slice(1)) : null;
+  if (el) el.scrollIntoView();
+  else scrollTo(0, 0);
 }
 
 if (hasWindow) {

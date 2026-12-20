@@ -57,4 +57,16 @@ test("a question raises the count without reload and an answer lowers it", async
   await expect(page.getByText("Waiting for the foreman")).toBeVisible();
   const qa = await page.evaluate(() => (window as unknown as { __qa: number }).__qa);
   expect(qa).toBe(1);
+  // A long list puts the section far down: the sent toast's link must scroll to it on this page.
+  fake.setMessages({
+    messages: Array.from({ length: 26 }, (_, i) =>
+      message({ id: `ms_${String(i).padStart(10, "0")}`, state: "done" }),
+    ),
+  });
+  await page.getByRole("banner").getByRole("button", { name: "New item" }).click();
+  await text(page).fill("A second message");
+  await dialog(page).getByRole("button", { name: "Submit" }).click();
+  await page.getByRole("link", { name: "Messages", exact: true }).click();
+  const top = () => page.locator("#messages").evaluate((el) => el.getBoundingClientRect().top);
+  await expect.poll(top).toBeCloseTo(0, 0);
 });

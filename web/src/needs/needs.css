@@ -275,3 +275,17 @@
   padding: 0;
   list-style: none;
 }
+.px-needs__err {
+  margin: 0;
+  color: var(--negative-600);
+  font: var(--type-body-14);
+}
+@media (max-width: 639.98px) {
+  .px-needs__link,
+  .px-needs__idlink {
+    display: flex;
+    width: fit-content;
+    align-items: center;
+    min-height: 44px;
+  }
+}

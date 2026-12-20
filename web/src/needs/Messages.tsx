@@ -10,6 +10,7 @@ import { ruleSegs } from "../text/rules";
 import { RECONNECT } from "../threads/title";
 import { Button } from "../ui/Button";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
+import { useMobile } from "../ui/media";
 import { Textarea } from "../ui/Textarea";
 
 // Copied from web/src/message/text.ts: importing it would make a new shared chunk.
@@ -95,25 +96,35 @@ export function useMessages(): Messages | null {
 function AnswerForm({ id, ask }: { id: string; ask: number }) {
   const k = `${id}/${ask}`;
   const { writable } = useLive();
+  const mobile = useMobile();
   const a = useStore(answers)[k] ?? EMPTY;
   const hint = useId();
   const ro = !!a.sent;
   const sending = a.state === "sending";
   const over = bytes(a.text) > ANSWER_MAX;
   const blocked = !a.text.trim() || over;
+  const err = a.error ?? (over ? ANSWER_TOO_LONG : undefined);
+  const size = mobile ? "touch" : "md";
   return (
     <div class="px-needs__answer">
       <Textarea
         label="Answer"
+        size={size}
         rows={4}
         value={a.text}
         readOnly={ro}
-        error={a.error ?? (over ? ANSWER_TOO_LONG : undefined)}
+        aria-invalid={err ? true : undefined}
         onInput={(e) => put(k, { text: e.currentTarget.value, error: undefined })}
       />
+      {err && (
+        <p role="alert" class="px-needs__err">
+          {err}
+        </p>
+      )}
       <div class="px-needs__actions">
         <Button
           variant="primary"
+          size={size}
           disabled={!writable || sending || (!ro && blocked)}
           aria-busy={sending || undefined}
           aria-describedby={writable ? undefined : hint}
@@ -121,6 +132,9 @@ function AnswerForm({ id, ask }: { id: string; ask: number }) {
         >
           {sending ? SENDING : ro ? RETRY : ANSWER}
         </Button>
+        <span role="status" class="px-sr-only">
+          {sending && SENDING}
+        </span>
         {!writable && (
           <p id={hint} class="px-needs__hint">
             {RECONNECT}
@@ -200,13 +214,18 @@ export function MessagesSection({ data, now }: { data: Messages; now: number }) 
             Messages to the foreman <span class="px-needs__count">{data.messages.length}</span>
           </h2>
           <p class="px-needs__gdesc">What you asked the foreman, and what came back.</p>
+          <p role="status" class="px-needs__hint">
+            {notice && waiting && (
+              <>
+                {notice}{" "}
+                <Link class="px-needs__link" href="/system#start-a-foreman">
+                  {START_FOREMAN}
+                </Link>
+              </>
+            )}
+          </p>
         </div>
       </div>
-      {notice && waiting && (
-        <p role="status" class="px-needs__hint">
-          {notice} <Link href="/system#start-a-foreman">{START_FOREMAN}</Link>
-        </p>
-      )}
       <ul class="px-needs__list">
         {data.messages.map((m) => {
           const open = isOpen(m);
