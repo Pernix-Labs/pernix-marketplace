@@ -26,6 +26,8 @@ const STATE_TEXT = {
 const ANSWER = "Answer";
 const RETRY = "Retry";
 const SENDING = "Sending…";
+const ANSWER_SENT = "Answer sent.";
+const NEW_QUESTION = "New question from the foreman.";
 const START_FOREMAN = "Start a foreman";
 const ANSWER_FAILED = "Couldn't send your answer to the foreman.";
 const ANSWER_TOO_LONG = "An answer is at most 8192 bytes. Shorten it.";
@@ -45,7 +47,12 @@ const put = (k: string, a: Partial<Answer>) =>
   answers.set({ ...answers.get(), [k]: { ...(answers.get()[k] ?? EMPTY), ...a } });
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 
-async function answer(id: string, ask: number) {
+// What the section's status region says. `n` makes the same text twice in a row a change.
+const SILENT = { n: 0, text: "" };
+const news = store(SILENT);
+const say = (text: string) => news.set({ n: news.get().n + 1, text });
+
+async function answer(id: string, ask: number, onSent: () => void) {
   const k = `${id}/${ask}`;
   const cur = answers.get()[k] ?? EMPTY;
   if (cur.state === "sending") return;
@@ -60,13 +67,27 @@ async function answer(id: string, ask: number) {
   if (r.ok) {
     const next = { ...answers.get() };
     delete next[k];
-    return answers.set(next);
+    answers.set(next);
+    say(ANSWER_SENT);
+    return onSent();
   }
   const no = refusal(r.fail);
   if (!no) return put(k, { state: "failed", error: ANSWER_FAILED });
   const x = no.detail;
   const error = "rule" in x ? flat(ruleSegs(x.rule, {}, no.message)) : no.message;
   put(k, { sent: undefined, state: "edit", error });
+}
+
+/** Sends the answer. The form goes away with it, so focus that was in the form moves to its row. */
+function submit(button: HTMLElement, id: string, ask: number) {
+  const form = button.closest(".px-needs__answer");
+  const row = button.closest("li")?.querySelector("button");
+  const inside = form?.contains(document.activeElement);
+  void answer(id, ask, () => {
+    // The disabled button or the removed form leaves focus on the body.
+    const at = document.activeElement;
+    if (inside && (!at || at === document.body || form?.contains(at))) row?.focus();
+  });
 }
 
 const flat = (segs: ReturnType<typeof ruleSegs>) =>
@@ -76,10 +97,18 @@ export function useMessages(): Messages | null {
   const [data, setData] = useState<Messages | null>(null);
   useEffect(() => {
     let last = 0;
+    let known: Set<string> | undefined;
+    news.set(SILENT);
     const read = async () => {
       const mine = ++last;
       const r = await call<Messages>("GET", "/api/messages");
-      if (r.ok && mine === last) setData(r.value);
+      if (!r.ok || mine !== last) return;
+      setData(r.value);
+      const open = r.value.messages
+        .filter((m) => m.state === "question")
+        .map((m) => `${m.id}/${m.asks.length}`);
+      if (known && open.some((k) => !known?.has(k))) say(NEW_QUESTION);
+      known = new Set(open);
     };
     void read();
     addEventListener("px-message", read);
@@ -128,7 +157,7 @@ function AnswerForm({ id, ask }: { id: string; ask: number }) {
           disabled={!writable || sending || (!ro && blocked)}
           aria-busy={sending || undefined}
           aria-describedby={writable ? undefined : hint}
-          onClick={() => void answer(id, ask)}
+          onClick={(e) => submit(e.currentTarget, id, ask)}
         >
           {sending ? SENDING : ro ? RETRY : ANSWER}
         </Button>
@@ -193,6 +222,18 @@ function Opened({ m }: { m: MessageView }) {
   );
 }
 
+function News() {
+  const now = useStore(news);
+  const [said, setSaid] = useState(SILENT);
+  // The first question can mount the section: the region must be there before its text.
+  useEffect(() => setSaid(now), [now]);
+  return (
+    <p role="status" class="px-sr-only">
+      <span key={said.n}>{said.text}</span>
+    </p>
+  );
+}
+
 export function MessagesSection({ data, now }: { data: Messages; now: number }) {
   const ref = useRef<HTMLElement>(null);
   const landed = useRef(false);
@@ -224,6 +265,7 @@ export function MessagesSection({ data, now }: { data: Messages; now: number }) 
               </>
             )}
           </p>
+          <News />
         </div>
       </div>
       <ul class="px-needs__list">

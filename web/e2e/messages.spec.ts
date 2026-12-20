@@ -40,6 +40,7 @@ test("a question raises the count without reload and an answer lowers it", async
   page,
 }) => {
   fake.setBoard({ ...board, entries: [] });
+  fake.setMessages({ messages: [message()] });
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/needs-you");
   await expect(page.getByRole("heading", { level: 1, name: "Needs you" })).toBeVisible();
@@ -47,14 +48,20 @@ test("a question raises the count without reload and an answer lowers it", async
     (window as unknown as { __qa: number }).__qa = 1;
   });
   const count = page.locator(".px-needs__titlebar .px-badge");
+  // Only a question that comes after the first list is announced.
+  await expect(page.getByText("Waiting for the foreman")).toBeVisible();
   await expect(count).toHaveCount(0);
   fake.setMessages({ messages: [message(question())] });
   await expect(count).toHaveText("1");
   await expect(page.getByText("The foreman asks you")).toBeVisible();
+  const live = (t: string) => page.getByRole("status").filter({ hasText: t });
+  await expect(live("New question from the foreman.")).toHaveCount(1);
   await page.getByRole("textbox", { name: "Answer" }).fill("Only on the phone.");
   await page.getByRole("button", { name: "Answer", exact: true }).click();
   await expect(count).toHaveCount(0);
   await expect(page.getByText("Waiting for the foreman")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Waiting for the foreman" })).toBeFocused();
+  await expect(live("Answer sent.")).toHaveCount(1);
   const qa = await page.evaluate(() => (window as unknown as { __qa: number }).__qa);
   expect(qa).toBe(1);
   // A long list puts the section far down: the sent toast's link must scroll to it on this page.
