@@ -1,9 +1,11 @@
 import { toChildArray, type VNode } from "preact";
 import { beforeEach, expect, test, vi } from "vitest";
-import { RoleRows } from "../assign/RoleRows";
+import { AgentDialog } from "../assign/RoleRows";
 import { Banner } from "../ui/Banner";
+import { Button } from "../ui/Button";
 import { Select } from "../ui/Select";
 import { toastStore } from "../ui/toasts";
+import { Group, Line } from "./Row";
 
 const H = vi.hoisted(() => ({
   slots: [] as unknown[],
@@ -59,17 +61,19 @@ const { RoleDefaults } = await import("./RoleDefaults");
 
 const render = () => {
   H.i = 0;
-  return RoleDefaults({ mobile: false }) as VNode;
+  return RoleDefaults({ mobile: false, Group, Line, grey: null, focusHead: false }) as VNode;
 };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 // biome-ignore lint/suspicious/noExplicitAny: props of whichever component is asked for
-function find(n: unknown, type: unknown): any {
+function find(n: unknown, type: unknown, test: (p: any) => boolean = () => true): any {
   if (!n || typeof n !== "object") return null;
-  const node = n as VNode<{ children?: unknown }>;
-  if (node.type === type) return node.props;
-  for (const c of toChildArray(node.props?.children as never)) {
-    const hit = find(c, type);
-    if (hit) return hit;
+  const node = n as VNode<Record<string, unknown>>;
+  if (node.type === type && test(node.props)) return node.props;
+  for (const v of Object.values(node.props ?? {})) {
+    for (const c of toChildArray(v as never)) {
+      const hit = find(c, type, test);
+      if (hit) return hit;
+    }
   }
   return null;
 }
@@ -78,7 +82,10 @@ const pick = async (scope: string) => {
   render();
   await flush();
 };
-const save = (next: typeof entry | null) => find(render(), RoleRows).save("qa", next);
+const save = (next: typeof entry | null) => {
+  find(render(), Button, (p) => p["aria-label"] === "Change QA agent").onClick();
+  return find(render(), AgentDialog).save("qa", next);
+};
 const saved = (held: number, summary: string) => {
   H.reply = ok({ id: "pe_0000000001", held, repos: 2, summary });
 };

@@ -1,7 +1,8 @@
 import "./roles.css";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { AgentRole, Effort, RoleAgent, RoleAgentLevel } from "../api";
 import { loader } from "../pages/lazy";
+import { modelLabel } from "../text/labels";
 import { ROLE_NAMES } from "../text/roles";
 import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
@@ -13,6 +14,8 @@ import { MatrixPickers } from "./Pickers";
 const dialog = loader(() => import("../item/ConfirmDialog"));
 
 export const ROLES = Object.keys(ROLE_NAMES) as AgentRole[];
+export const USED_FROM =
+  "Used from the next start. An agent that is already running does not change.";
 
 export const toSaved = (e: RoleAgent): Saved => ({
   agent: e.agent,
@@ -23,6 +26,8 @@ export const toEntry = (s: Saved | null): RoleAgent | null =>
   s && { agent: s.agent, model: s.model || null, effort: (s.effort || null) as Effort | null };
 
 export const inherited = (l: RoleAgentLevel) => `From the ${LEVEL[l]}`;
+export const shortOf = (s: Saved) =>
+  [modelLabel(s.agent, s.model), s.effort].filter(Boolean).join(", ");
 
 export type RoleRow = {
   role: AgentRole;
@@ -33,6 +38,94 @@ export type RoleRow = {
   checked?: boolean;
   locked?: string;
 };
+
+export function AgentDialog({
+  row,
+  where,
+  body,
+  fallback,
+  save,
+  onClose,
+}: {
+  row: RoleRow;
+  where: string;
+  body: string;
+  fallback?: Saved;
+  save(role: AgentRole, next: Saved | null): Promise<boolean | string>;
+  onClose(): void;
+}) {
+  const mobile = useMobile();
+  const [mod, setMod] = useState<typeof import("../item/ConfirmDialog") | null>(null);
+  const [next, setNext] = useState<Saved>(row.entry);
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    dialog.load().then(setMod, () => {
+      toast("error", "Couldn't open. Try again.");
+      onClose();
+    });
+  }, []);
+
+  const send = async (value: Saved | null) => {
+    if (busy) return false;
+    setBusy(true);
+    setError(null);
+    const r = await save(row.role, value);
+    setBusy(false);
+    if (r === true) onClose();
+    else {
+      setTried(true);
+      if (typeof r === "string") setError(r);
+    }
+    return r === true;
+  };
+  const confirm = () => {
+    const same =
+      next.agent === row.entry.agent &&
+      next.model === row.entry.model &&
+      next.effort === row.entry.effort;
+    if (same && !tried) return onClose();
+    // A failed save may have landed, all or in part, so going back is sent too: an inherited value as a clear.
+    void send(same && !row.own ? null : next);
+  };
+  return (
+    mod && (
+      <mod.Confirm
+        title={`${ROLE_NAMES[row.role]} agent for ${where}`}
+        body={body}
+        confirm="Save"
+        busyLabel="Saving…"
+        tone="primary"
+        busy={busy}
+        blocked={!next.agent}
+        error={error ? [error] : null}
+        also={
+          fallback && row.own
+            ? { label: `Use default: ${shortOf(fallback)}`, onClick: () => void send(null) }
+            : undefined
+        }
+        onConfirm={confirm}
+        onClose={() => !busy && onClose()}
+      >
+        <div class="px-roles__pickers">
+          <MatrixPickers
+            values={next}
+            saved={row.entry}
+            state={{
+              agent: { readOnly: busy },
+              model: { readOnly: busy },
+              effort: { readOnly: busy },
+            }}
+            size={mobile ? "touch" : "md"}
+            asGiven={!row.checked}
+            onChange={(p) => setNext((n) => ({ ...n, ...p }))}
+          />
+        </div>
+      </mod.Confirm>
+    )
+  );
+}
 
 export function RoleRows({
   rows,
@@ -48,42 +141,18 @@ export function RoleRows({
   save(role: AgentRole, next: Saved | null): Promise<boolean>;
 }) {
   const mobile = useMobile();
-  const [ask, setAsk] = useState<{ row: RoleRow; next: Saved; tried?: boolean } | null>(null);
-  const [mod, setMod] = useState<typeof import("../item/ConfirmDialog") | null>(null);
+  const [ask, setAsk] = useState<RoleRow | null>(null);
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   const size = mobile ? "touch" : "sm";
 
-  const open = (row: RoleRow) =>
-    dialog.load().then(
-      (m) => {
-        setMod(m);
-        setAsk({ row, next: row.entry });
-      },
-      () => toast("error", "Couldn't open. Try again."),
-    );
-  const send = async (role: AgentRole, next: Saved | null) => {
-    if (busy) return false;
-    setBusy(true);
-    const ok = await save(role, next);
-    setBusy(false);
-    return ok;
-  };
   const clear = async (role: AgentRole) => {
+    if (busy) return;
+    setBusy(true);
+    const ok = await save(role, null);
+    setBusy(false);
     // The Clear button leaves with the entry: its row's Change takes the focus.
-    if (await send(role, null))
-      list.current?.querySelector<HTMLElement>(`[data-role="${role}"] button`)?.focus();
-  };
-  const confirm = async () => {
-    if (!ask) return;
-    const { row, next, tried } = ask;
-    const same =
-      next.agent === row.entry.agent &&
-      next.model === row.entry.model &&
-      next.effort === row.entry.effort;
-    // A failed save may have landed, all or in part, so going back is sent too: an inherited value as a clear.
-    const done = (same && !tried) || (await send(row.role, same && !row.own ? null : next));
-    setAsk(done ? null : { ...ask, tried: true });
+    if (ok) list.current?.querySelector<HTMLElement>(`[data-role="${role}"] button`)?.focus();
   };
   return (
     <>
@@ -106,7 +175,7 @@ export function RoleRows({
                     aria-haspopup="dialog"
                     disabled={!!off}
                     title={off}
-                    onClick={() => !busy && void open(r)}
+                    onClick={() => !busy && setAsk(r)}
                   >
                     Change
                   </Button>
@@ -129,34 +198,14 @@ export function RoleRows({
           );
         })}
       </ul>
-      {mod && ask && (
-        <mod.Confirm
-          title={`${ROLE_NAMES[ask.row.role]} agent for ${where}`}
-          body="Used from the next start. An agent that is already running does not change."
-          confirm="Save"
-          busyLabel="Saving…"
-          tone="primary"
-          busy={busy}
-          blocked={!ask.next.agent}
-          error={null}
-          onConfirm={() => void confirm()}
-          onClose={() => !busy && setAsk(null)}
-        >
-          <div class="px-roles__pickers">
-            <MatrixPickers
-              values={ask.next}
-              saved={ask.row.entry}
-              state={{
-                agent: { readOnly: busy },
-                model: { readOnly: busy },
-                effort: { readOnly: busy },
-              }}
-              size={mobile ? "touch" : "md"}
-              asGiven={!ask.row.checked}
-              onChange={(p) => setAsk((a) => a && { ...a, next: { ...a.next, ...p } })}
-            />
-          </div>
-        </mod.Confirm>
+      {ask && (
+        <AgentDialog
+          row={ask}
+          where={where}
+          body={USED_FROM}
+          save={save}
+          onClose={() => setAsk(null)}
+        />
       )}
     </>
   );

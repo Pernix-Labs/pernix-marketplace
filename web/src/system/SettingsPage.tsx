@@ -5,10 +5,12 @@ import type { InProgressView } from "../api";
 import { openMessage, prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
 import { loader, takeSkeletonFocus } from "../pages/lazy";
+import { ROLE_NAMES } from "../text/roles";
 import { useNow } from "../time";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { useMobile } from "../ui/media";
+import { Select } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
 import { AutoApproveDefault, AutoMergeDefault } from "./AutoMergeDefault";
 import { CardsPerColumn } from "./CardsPerColumn";
@@ -21,27 +23,81 @@ import { Group, Line } from "./Row";
 
 const defaults = loader(() => import("./RoleDefaults"));
 
-function Roles({ mobile }: { mobile: boolean }) {
-  const [m, setM] = useState<typeof import("./RoleDefaults") | "failed" | null>(null);
-  const load = () => {
+function Agents({ mobile }: { mobile: boolean }) {
+  const [m, setM] = useState<
+    { mod: typeof import("./RoleDefaults"); head: boolean } | "failed" | null
+  >(null);
+  const load = (head: boolean) => {
     setM(null);
-    defaults.load().then(setM, () => setM("failed"));
+    defaults.load().then(
+      (mod) => setM({ mod, head }),
+      () => setM("failed"),
+    );
   };
-  useEffect(load, []);
-  if (m && m !== "failed") return <m.RoleDefaults mobile={mobile} />;
+  useEffect(() => {
+    load(false);
+  }, []);
+  if (m && m !== "failed")
+    return (
+      <m.mod.RoleDefaults
+        mobile={mobile}
+        Group={Group}
+        Line={Line}
+        grey={greyRows(mobile)}
+        focusHead={m.head}
+      />
+    );
   return (
-    <div class="px-sys__card px-sys__card--wide">
-      {m ? (
-        <div role="alert" class="px-sys__limitact">
-          <p class="px-sys__hint">Can't load the default agents</p>
-          <Button size={mobile ? "touch" : "sm"} onClick={load}>
-            Retry
-          </Button>
-        </div>
+    <Group
+      id="px-set-agents"
+      title="Default agents"
+      help="What each role starts with."
+      side={
+        <Select
+          label="Applies to"
+          size={mobile ? "touch" : "md"}
+          disabled
+          options={[{ value: "", label: "All of Pernix" }]}
+          value=""
+          onChange={() => {}}
+        />
+      }
+      busy={m === null}
+    >
+      {m === "failed" ? (
+        <Line
+          tone="error"
+          alert
+          actions={
+            <Button size={mobile ? "touch" : "sm"} onClick={() => load(true)}>
+              Retry
+            </Button>
+          }
+        >
+          Can't load the default agents.
+        </Line>
       ) : (
-        <Skeleton />
+        greyRows(mobile)
       )}
-    </div>
+    </Group>
+  );
+}
+
+function greyRows(mobile: boolean) {
+  return (
+    <ul class="px-set__list">
+      {Object.values(ROLE_NAMES).map((name) => (
+        <li key={name} class="px-set__role">
+          <span class="px-set__rname">{name}</span>
+          <span class="px-set__grey">
+            <Skeleton />
+          </span>
+          <Button size={mobile ? "touch" : "sm"} disabled>
+            Change
+          </Button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -128,7 +184,7 @@ export function SettingsPage() {
           <CardsPerColumn mobile={mobile} />
         </ul>
       </Group>
-      <Roles mobile={mobile} />
+      <Agents mobile={mobile} />
       <Network mobile={mobile} tick={got} />
     </div>
   );
