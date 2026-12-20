@@ -115,10 +115,19 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 
 - On that message, run `pernix watch --drain`. It prints the lines you missed, acknowledges them, prints `pernix: caught up` and exits 0.
 - Lines with the same `<item> <key>/<group>` are repeats. Drop them.
-- Claude wakes on the message. OpenCode and agy take the wake at turn end.
+- A line is about an item (`<item> <kind> ...`) or about a message from the human to the foreman (`<message> message ...`, `<message> message-answer ...`), see Messages.
+- Claude wakes on the Orca message. OpenCode and agy take the wake at turn end.
 - Subscriptions come from auto-watch. To add an item, run `pernix watch --item <id> --drain`.
 - Codex is not supported for doorbells: its sandbox blocks `orca`. There is no workaround.
 - See `pernix watch --help` for the line format.
+
+## Messages
+
+The human writes to the foreman from the web app. A message id is `ms_` plus 10 hex characters. Only the foreman gets its watch lines.
+
+- Unfinished ones: `pernix message list --json`. One with text, image paths, questions, answers and result: `pernix message show <id> --json`.
+- Foreman only: `pernix message ask <id> --body <text>` (one open question at a time) and `pernix message finish <id> --body <text> --item <item id>` (`--item` repeats, or none). `--body-file <file>` for long text. After finish the message takes nothing more.
+- `--message <message id>` lets the foreman set three global settings while that settings message is unfinished: the `settings cards-per-column <n>`, `settings auto-merge on|off` and `settings auto-approve on|off` forms of `pernix`. Without it exit 10: otherwise only the human sets them.
 
 ## Exit codes
 
