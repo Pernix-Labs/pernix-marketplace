@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-20T10:54:03Z
-updatedAt: 2026-12-20T10:54:03Z
-approvedAt: 2026-12-20T10:56:37Z
+updatedAt: 2026-12-20T12:24:37Z
+approvedAt: 2026-12-20T12:25:18Z
 ---
 
 # Requirements: Message the foreman from the web app
@@ -147,33 +147,37 @@ Web app:
 
 ### Requirement 7: settings through a message
 
-1. The foreman SHALL carry out a settings message for the in-progress limit and, with the message as quote, for the agent per role, using today's commands.
-2. WHEN he changed a setting THE result SHALL name the setting, old and new value.
-3. IF a message asks for a setting the foreman may not change THEN he SHALL change nothing and finish with a result that names the page or command with which the human changes it.
-4. **Open, Q1.** Which of cards per column, Auto Merge default, Auto Approve default and network access R7.1 covers, and which R7.3.
+1. The foreman SHALL carry out a settings message for the in-progress limit and, with the message as quote, for the agent per role, using today's commands. Cards per column, Auto Merge default and Auto Approve default: with the message id (R7.5 to R7.8).
+2. WHEN he changed a setting, those of R7.5 to R7.7 included, THE result SHALL name the setting, old and new value.
+3. IF a message asks for network access or another setting the foreman may not change THEN he SHALL leave that setting unchanged and finish with a result that names the page or command with which the human changes it. IF the same message also asks for allowed settings THEN he SHALL change those, and the one result names both: what he changed (R7.2) and where the human changes the rest.
+4. Split (Q1): the foreman SHALL be able to change in-progress limit, agent per role, cards per column, Auto Merge default and Auto Approve default. Network access stays with the human only, with or without a message id.
+5. pernixd SHALL accept the foreman's change of cards per column only with the id of an unfinished settings message, and check that itself.
+6. pernixd SHALL accept the foreman's change of the Auto Merge default only with the id of an unfinished settings message, and check that itself.
+7. pernixd SHALL accept the foreman's change of the Auto Approve default only with the id of an unfinished settings message, and check that itself.
+8. IF an agent's change of a setting in R7.5 to R7.7 comes without a message id, with an unknown id, with the id of a finished message or of a `new item` message, or from an agent that is not the foreman THEN pernixd SHALL refuse it and leave the setting unchanged.
 
 ### Requirement 8: manual
 
 1. THE foreman's manual SHALL say: read the message on its watch line. Decide the vehicle by "Routing a request". Create the item with the message as quote and attach its images. Ask on the message when something is unclear and no item exists. Once an item exists, ask on its thread. Finish with result and item ids.
 2. THE manual SHALL tell the foreman to list unfinished messages at start and at every resume (F6), and not to act twice on one that already led to an item.
 3. THE manual's "only way to reach the human is an item thread" SHALL name the question on a message as the one exception.
-4. THE manual SHALL state the settings split of Requirement 7.
+4. THE manual SHALL state the split of R7.4: in-progress limit by command, agent per role with the message as quote, cards per column, Auto Merge default and Auto Approve default with the message id, network access by the human only.
 5. THE `pernix` skill and `pernix watch --help` SHALL describe the new commands and line. Plugin and binary change in the same PR. An older CLI or daemon refuses the other with the existing version message.
 
 ## Constraints
 
 - No UI text that exposes internal switch state.
-- Existing watch lines, doorbell text, threads, items and settings behave as before.
-- Only needed tests, none that depend on time. Must be covered: no double message (R3.4), restart (R3.2), sender check (R3.6), late foreman (R4.3).
+- Existing watch lines, doorbell text, threads and items behave as before. Settings too, except R7.5 to R7.7 for the foreman. The human changes every setting in the web app and with his own command as before, without a message id.
+- Only needed tests, none that depend on time. Must be covered: no double message (R3.4), restart (R3.2), sender check (R3.6), late foreman (R4.3), settings check (R7.5 to R7.8).
 - Bundle: dialog and editor load on demand. Nothing new in the entry's static imports. Limits exceeded: ask the foreman with numbers.
 - No new dependency. Item's "Rules for this repo" apply.
 
 ## Open questions
 
-1. **Q1.** Which of the four human-only settings may a message change? Asked on thread th_ec9ab576f9, no answer yet. Until then today's rule stands (F13).
-   Affected: R7.4 (moves settings into R7.1 or R7.3) and R8.4. For each setting allowed, one criterion is added: pernixd accepts the foreman's change only with the id of an unfinished settings message, and checks it itself.
-   O1: cards per column, Auto Merge default, Auto Approve default yes, network access no (foreman's proposal on the thread). O2: none. O3: another selection.
+1. **Q1.** Ruled by the human 2026-12-20 (th_ec9ab576f9): O1. A settings message lets the foreman change cards per column, Auto Merge default and Auto Approve default, because pernixd can check that the message came from the human. Network access stays with the human, because it opens Pernix to other devices.
 
 ## Changelog
 
 - 2026-12-20: first version.
+- 2026-12-20: Q1 ruled. R7.1 to R7.4, R8.4 and Constraints changed, R7.5 to R7.8 added.
+- 2026-12-20: R7.3 covers a message that asks for allowed and not allowed settings together.
