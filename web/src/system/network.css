@@ -30,7 +30,7 @@
   min-width: 0;
   max-width: 100%;
 }
-.px-set__form .px-select {
+.px-set__form > .px-field {
   align-self: stretch;
 }
 .px-set__pair {

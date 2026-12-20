@@ -279,7 +279,7 @@
 @media (max-width: 639.98px) {
   /* Logo, model and effort share one line, as in the picture. */
   .px-set__role {
-    grid-template-columns: minmax(0, auto) max-content auto;
+    grid-template-columns: minmax(0, max-content) max-content 1fr;
     gap: 0 var(--space-2);
     padding: var(--space-3) 0 var(--space-3) var(--space-3);
   }
@@ -294,5 +294,6 @@
   .px-set__role > :last-child {
     grid-column: 3;
     grid-row: 1 / span 3;
+    justify-self: end;
   }
 }
