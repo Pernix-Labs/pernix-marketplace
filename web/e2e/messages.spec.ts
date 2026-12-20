@@ -67,6 +67,17 @@ test("a question raises the count without reload and an answer lowers it", async
   await text(page).fill("A second message");
   await dialog(page).getByRole("button", { name: "Submit" }).click();
   await page.getByRole("link", { name: "Messages", exact: true }).click();
-  const top = () => page.locator("#messages").evaluate((el) => el.getBoundingClientRect().top);
-  await expect.poll(top).toBeCloseTo(0, 0);
+  // The heading lies fully in the viewport, below the sticky app header.
+  const visible = () =>
+    page.evaluate(() => {
+      const head = document.querySelector("#px-needs-messages")?.getBoundingClientRect();
+      const bar = document.querySelector(".px-header")?.getBoundingClientRect();
+      return (
+        head !== undefined &&
+        bar !== undefined &&
+        head.top >= bar.bottom &&
+        head.bottom <= innerHeight
+      );
+    });
+  await expect.poll(visible).toBe(true);
 });

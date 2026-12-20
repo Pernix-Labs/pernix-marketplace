@@ -27,6 +27,10 @@
   flex-direction: column;
   gap: 10px;
 }
+/* Same height as the sticky header: 52 px, plus the notch on phone (shell.css .px-mhead). */
+#messages {
+  scroll-margin-top: calc(52px + env(safe-area-inset-top));
+}
 .px-needs__gh {
   display: flex;
   align-items: flex-end;
