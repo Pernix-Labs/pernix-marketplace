@@ -24,7 +24,7 @@ pub const UNINSTALL: [&str; 4] = ["logs", RUN_DIR, "service", record::FILE];
 pub const UNINSTALLED: &str = "uninstalled";
 
 /// Data dir entries `--purge` deletes besides [`UNINSTALL`]; plus `watch.jsonl.*`, `reads.json.*`,
-/// `identities.json.*` and `*.tmp`.
+/// `identities.json.*`, `*.tmp` and the directory [`MESSAGES`].
 pub const KNOWN: [&str; 8] = [
     "cli.token",
     "session.key",
@@ -35,6 +35,9 @@ pub const KNOWN: [&str; 8] = [
     "reads.json",
     "identities.json",
 ];
+
+/// Foreman messages with their images: a directory, so not in [`KNOWN`].
+const MESSAGES: &str = "messages";
 
 /// Entries that make a data dir pernix's; `resolve` refuses an existing dir with none.
 pub const MARKERS: [&str; 6] = [
@@ -320,6 +323,7 @@ pub fn uninstall(
             rm_any(&data.join(n), &mut r)?;
         }
         if u.purge {
+            rm_any(&data.join(MESSAGES), &mut r)?;
             for e in std::fs::read_dir(data)? {
                 let e = e?;
                 let p = e.path();
@@ -589,6 +593,8 @@ mod tests {
         }
         std::fs::create_dir_all(e.data.join("logs")).unwrap();
         std::fs::write(e.data.join("logs/pernixd.log"), b"l").unwrap();
+        std::fs::create_dir_all(e.data.join("messages/ms_0123456789")).unwrap();
+        std::fs::write(e.data.join("messages/ms_0123456789/message.json"), b"m").unwrap();
         std::fs::write(e.bin.path().join("other-tool"), b"t").unwrap();
     }
 
@@ -614,6 +620,10 @@ mod tests {
         for kept in KNOWN {
             assert!(e.data.join(kept).exists(), "{kept}");
         }
+        assert!(
+            e.data.join("messages/ms_0123456789/message.json").exists(),
+            "messages kept"
+        );
         // Second run: nothing installed.
         assert!(uninstall_env(&e, false).nothing());
     }
@@ -656,6 +666,7 @@ mod tests {
             "identities.json.bad-1",
             "x.tmp",
             "sessions.tmp",
+            "messages",
         ] {
             assert!(std::fs::symlink_metadata(e.data.join(n)).is_err(), "{n}");
         }

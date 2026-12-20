@@ -3,8 +3,13 @@ import { call } from "./http";
 import { itemPath } from "./routes";
 
 // Lazy route module: imported only by lazy chunks, so these routes stay off the entry.
-export const upload = (id: string, bytes: Blob, media: string, key?: string) =>
-  call<Staged>("POST", `${itemPath(id)}/uploads`, { bytes, media, key, mutate: true });
+export const upload = (id: string | null, bytes: Blob, media: string, key?: string) =>
+  call<Staged>("POST", id === null ? "/api/messages/uploads" : `${itemPath(id)}/uploads`, {
+    bytes,
+    media,
+    key,
+    mutate: true,
+  });
 export const attachmentUrl = (id: string, a: string) =>
   `${itemPath(id)}/attachments/${encodeURIComponent(a)}`;
 export const rendered = (id: string, a: string) =>

@@ -1627,13 +1627,16 @@ fn cards_per_column_default_set_and_restart() {
     let mut core = env.core();
     assert_eq!(core.cards_per_column(), 7);
     assert_eq!(env.settings(), None);
-    assert_eq!(core.set_cards_per_column(30, &Actor::Human).unwrap(), 30);
+    assert_eq!(
+        core.set_cards_per_column(30, &Actor::Human, None).unwrap(),
+        30
+    );
     assert_eq!(file(&env)["cardsPerColumn"], 30);
     drop(core);
     let mut core = env.core();
     assert_eq!(core.cards_per_column(), 30);
     for n in [0, 100] {
-        let e = core.set_cards_per_column(n, &Actor::Human);
+        let e = core.set_cards_per_column(n, &Actor::Human, None);
         assert!(
             matches!(e, Err(CoreError::BadRequest("cardsPerColumn"))),
             "{e:?}"
@@ -1641,8 +1644,14 @@ fn cards_per_column_default_set_and_restart() {
     }
     assert_eq!(core.cards_per_column(), 30);
     assert_eq!(file(&env)["cardsPerColumn"], 30);
-    assert_eq!(core.set_cards_per_column(1, &Actor::Human).unwrap(), 1);
-    assert_eq!(core.set_cards_per_column(99, &Actor::Human).unwrap(), 99);
+    assert_eq!(
+        core.set_cards_per_column(1, &Actor::Human, None).unwrap(),
+        1
+    );
+    assert_eq!(
+        core.set_cards_per_column(99, &Actor::Human, None).unwrap(),
+        99
+    );
 }
 
 /// Cards per column (R2.5): a damaged stored value reads as 7 and the daemon opens; saving another
@@ -1673,10 +1682,10 @@ fn cards_per_column_damaged_reads_seven_file_kept() {
     }
 }
 
-/// Cards per column (R2.2): H only. An agent, the foreman included, and the system are refused
-/// `HumanOnly { action: SetCardsPerColumn }`, and nothing is written.
+/// Cards per column (R2.2, foreman-messages R7.5, R7.8): the human, or the foreman with the human's
+/// words. Everyone else is refused and nothing is written. The words survive a restart.
 #[test]
-fn cards_per_column_human_only() {
+fn cards_per_column_who_may_set() {
     let env = Env::new();
     let mut core = env.core();
     let worker = match agent() {
@@ -1686,18 +1695,40 @@ fn cards_per_column_human_only() {
         }),
         _ => unreachable!(),
     };
-    for actor in [agent(), worker, Actor::System] {
-        let e = core.set_cards_per_column(9, &actor);
-        assert!(
-            matches!(
-                e,
-                Err(CoreError::Rule(RuleError::HumanOnly {
-                    action: Action::SetCardsPerColumn
-                }))
-            ),
-            "{e:?}"
-        );
+    let human_only = RuleError::HumanOnly {
+        action: Action::SetCardsPerColumn,
+    };
+    let text = |q: &str| RuleError::Text(pernix_model::text::check_quote(q).unwrap_err());
+    let long = "x".repeat(8193);
+    for (actor, quote, want) in [
+        (worker, None, human_only.clone()),
+        (worker, Some("Nine cards."), human_only.clone()),
+        (Actor::System, None, human_only),
+        (agent(), None, RuleError::HumanWordRequired),
+        (agent(), Some(" "), text(" ")),
+        (agent(), Some(&*long), text(&long)),
+    ] {
+        match core.set_cards_per_column(9, &actor, quote.map(Into::into)) {
+            Err(CoreError::Rule(e)) => assert_eq!(e, want),
+            r => panic!("{actor:?}: {r:?}"),
+        }
     }
     assert_eq!(env.settings(), None);
     assert_eq!(core.cards_per_column(), 7);
+
+    let set = core.set_cards_per_column(9, &agent(), Some("Nine cards.".into()));
+    assert_eq!(set.unwrap(), 9);
+    let check = |core: Core| {
+        let v = core.cards_per_column_view();
+        assert_eq!(v.cards_per_column, 9);
+        let [h] = &v.history[..] else {
+            panic!("{:?}", v.history)
+        };
+        assert_eq!(
+            (h.cards_per_column, h.by, &*h.quote),
+            (9, agent(), "Nine cards.")
+        );
+    };
+    check(core);
+    check(env.core());
 }

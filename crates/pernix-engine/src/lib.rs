@@ -16,6 +16,7 @@ pub mod lease;
 pub mod listen;
 pub mod liveness;
 pub mod logins;
+pub mod messages;
 pub mod meter;
 pub mod migrate;
 pub mod orca;

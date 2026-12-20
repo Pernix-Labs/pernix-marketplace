@@ -85,7 +85,7 @@
 }
 .px-pip--approved {
   background: var(--positive-600);
-  color: var(--on-solid);
+  color: var(--surface);
 }
 .px-pip--changes-requested {
   background: var(--negative-50);

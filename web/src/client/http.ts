@@ -15,7 +15,12 @@ export type CallOpts = {
   query?: Record<string, string | null>;
   key?: string;
   mutate?: boolean;
+  signal?: AbortSignal;
 };
+
+/** pernixd's answer when it refused the request for good. Null: it may or may not have arrived, so a retry must repeat it. */
+export const refusal = (f: Fail): ApiError | null =>
+  f.type === "api" && f.status < 500 && f.error.kind !== "auth" ? f.error : null;
 
 type Config = { writable: () => boolean; onAuth: (e: ApiError) => void };
 const config: Config = { writable: () => true, onAuth: () => {} };
@@ -60,7 +65,13 @@ export async function call<T>(
     if (s) url += `?${s}`;
   }
   try {
-    const res = await fetch(url, { method, headers, body, credentials: "same-origin" });
+    const res = await fetch(url, {
+      method,
+      headers,
+      body,
+      credentials: "same-origin",
+      signal: opts.signal,
+    });
     const text = await res.text().catch(() => "");
     let parsed: unknown;
     try {

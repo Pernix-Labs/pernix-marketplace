@@ -1,4 +1,4 @@
-import { prefetchForm } from "../form/lazy";
+import { openMessage, prefetchForm } from "../form/lazy";
 import { navigate } from "../router";
 import { type Nav, PREFETCH } from "../routes";
 import { Button } from "../ui/Button";
@@ -62,7 +62,7 @@ export function TopBar(props: TopBarProps | { bare: true }) {
         <Connection state={connection} />
         <Button
           disabled={!ready}
-          onClick={() => navigate("/items/new")}
+          onClick={() => openMessage("new-item")}
           onPointerEnter={prefetchForm}
           onFocus={prefetchForm}
         >

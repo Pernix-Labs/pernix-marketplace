@@ -424,7 +424,7 @@ async function formClicks(page: Page, open: () => Promise<void>, back: () => Pro
   return xs;
 }
 
-test("B10 warm form chunk: New item click -> form h1 <= 600 ms", async ({ fake, page }) => {
+test("B10 warm form chunk: New item click -> message dialog <= 600 ms", async ({ fake, page }) => {
   await ready(page, fake, boardOf(300));
   const newItem = page.getByRole("banner").getByRole("button", { name: "New item" });
   const warm = page.waitForResponse((r) => FORM_CHUNK.test(new URL(r.url()).pathname));
@@ -434,10 +434,11 @@ test("B10 warm form chunk: New item click -> form h1 <= 600 ms", async ({ fake, 
     page,
     async () => {
       await newItem.click();
-      await expect(page.getByRole("heading", { level: 1, name: "New item" })).toBeVisible();
+      await expect(page.getByRole("dialog", { name: "New item" })).toBeVisible();
     },
     async () => {
-      await page.goBack();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(newItem).toBeEnabled();
     },
   );

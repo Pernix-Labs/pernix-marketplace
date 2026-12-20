@@ -233,6 +233,28 @@ pub fn check_body(s: &str) -> Result<&str, TextError> {
     bytes_in(TextField::Body, s, 0, 65536).map(|()| s)
 }
 
+/// Foreman message text: a body (65536 B) that is not blank.
+pub fn check_message_text(s: &str) -> Result<&str, TextError> {
+    let s = check_body(s)?;
+    if s.trim().is_empty() {
+        return Err(TextError::TooShort {
+            field: TextField::Body,
+            min: 1,
+        });
+    }
+    Ok(s)
+}
+
+/// Foreman message question, answer or result: 1-8192 B, not blank.
+pub fn check_message_note(s: &str) -> Result<&str, TextError> {
+    let field = TextField::Body;
+    bytes_in(field, s, 1, 8192)?;
+    if s.trim().is_empty() {
+        return Err(TextError::TooShort { field, min: 1 });
+    }
+    Ok(s)
+}
+
 /// Branch: 1-255 B, no whitespace or control, no `..`, no leading `-`,
 /// no trailing `/` or `.lock`.
 pub fn check_branch(s: &str) -> Result<&str, TextError> {

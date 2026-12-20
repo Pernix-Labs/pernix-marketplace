@@ -1,5 +1,4 @@
-import type { ComponentChildren, ComponentType } from "preact";
-import { useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import type { AttachmentView, PostView } from "../api";
 import { display } from "../attach/display";
 import { bytes, OPEN_FAILED } from "../attach/text";
@@ -15,8 +14,6 @@ import { TermLink } from "../ui/TermLink";
 import { toast } from "../ui/toasts";
 import { authorText } from "./text";
 
-type View = ComponentType<{ item: string; a: AttachmentView; onClose(): void }>;
-
 const DAY = { day: "numeric", month: "short" } as const;
 
 /** 05 post time: "14:05" today, else "15 Nov 11:02". Not from item/HistoryList: that pulls the item chunk into this group. */
@@ -28,26 +25,25 @@ export function timeText(ms: number, now: number): string {
     : `${d.toLocaleDateString("en-GB", DAY)} ${hm}`;
 }
 
-function Image({ item, a }: { item: string; a: AttachmentView }) {
-  const [V, setV] = useState<View | null>(null);
+function Image({ item, a, all }: { item: string; a: AttachmentView; all: AttachmentView[] }) {
   return (
     <span class="px-post__image">
       <button
         type="button"
         class="px-post__thumb"
-        onClick={() =>
+        onClick={(e) => {
+          const thumb = e.currentTarget;
           import("../attach/upload").then(
-            (m) => setV(() => m.ImageView),
+            (m) => m.openImage(thumb, item, a, all),
             () => toast("error", OPEN_FAILED),
-          )
-        }
+          );
+        }}
       >
         <img src={attachmentUrl(item, a.id)} alt={a.name} loading="lazy" />
       </button>
       <span class="px-post__cap">
         {a.name} · {bytes(a.size)}
       </span>
-      {V && <V item={item} a={a} onClose={() => setV(null)} />}
     </span>
   );
 }
@@ -73,6 +69,7 @@ export function Post({
   const name = authorText(a);
   const agent = typeof a === "object" ? a.agent : null;
   const kind = agent ? "agent" : a;
+  const files = p.images.flatMap((id) => attachments.find((x) => x.id === id) ?? []);
   let meta: ComponentChildren = time;
   if (a === "system") meta = `${time} · daemon`;
   else if (agent && !mobile)
@@ -122,17 +119,15 @@ export function Post({
       )}
       {p.images.length > 0 && (
         <p class="px-post__images">
-          {p.images.map((id) => {
-            const at = attachments.find((x) => x.id === id);
-            if (!at) return null;
-            return display(at) === "image" ? (
-              <Image key={id} item={item} a={at} />
+          {files.map((at) =>
+            display(at) === "image" ? (
+              <Image key={at.id} item={item} a={at} all={files} />
             ) : (
-              <a key={id} href={attachmentUrl(item, id)} download={at.name}>
+              <a key={at.id} href={attachmentUrl(item, at.id)} download={at.name}>
                 {at.name}
               </a>
-            );
-          })}
+            ),
+          )}
         </p>
       )}
     </article>

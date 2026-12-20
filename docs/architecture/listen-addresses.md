@@ -30,7 +30,7 @@ Spec: [2026-12-10-listen-addresses](../specs/2026-12-10-listen-addresses/require
 | DELETE | `/api/settings/listen` | `Desk`, human | `?addr=<ip>` | `ListenView` |
 | POST | `/api/settings/listen/pair` | `Desk`, human | `PairRequest` | `PairLink` |
 
-Pair requires a configured, `serving` address, else `not-serving` (`not-tailscale` included). URL `http://<ip>:<port>/open#t=<token>`, IPv6 bracketed. `ListenView.desk` = the request may change exposure. `/api/system` `DaemonInfo.listen` lists entries (additive, `PROTOCOL` stays 8). Every other `/api` route on an added listener needs a session through the unchanged `Who` path; `/healthz`, `POST /api/session` and the SPA stay unauthenticated.
+Pair requires a configured, `serving` address, else `not-serving` (`not-tailscale` included). URL `http://<ip>:<port>/open#t=<token>`, IPv6 bracketed. `ListenView.desk` = the request may change exposure. `/api/system` `DaemonInfo.listen` lists entries (additive, no `PROTOCOL` change). Every other `/api` route on an added listener needs a session through the unchanged `Who` path; `/healthz`, `POST /api/session` and the SPA stay unauthenticated.
 
 Refusals ride `RuleError::Listen { code: ListenRefusal }`, so CLI and UI show the same `Display` text: `already-on`, `loopback-fixed`, `invalid-address`, `address-not-allowed`, `duplicate`, `too-many`, `unencrypted-not-allowed`, `loopback-only`, `not-serving`, `not-configured`.
 

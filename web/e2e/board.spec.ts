@@ -157,7 +157,7 @@ test("Show more clicked on every column in one task: all stay expanded, and Back
   await expect(page.locator(".px-col__more")).toHaveCount(0);
 });
 
-test("Empty: No items yet, New item opens /items/new", async ({ fake, page }) => {
+test("Empty: No items yet, New item opens the message dialog", async ({ fake, page }) => {
   fake.setBoard({ entries: [], at: 0 });
   await ready(page, fake);
   await expect(page.getByRole("heading", { name: "No items yet" })).toBeVisible();
@@ -166,9 +166,9 @@ test("Empty: No items yet, New item opens /items/new", async ({ fake, page }) =>
       "The foreman adds items as it plans. You can add one too, or run pernix item create.",
     ),
   ).toBeVisible();
-  await page.getByRole("link", { name: "New item" }).click();
-  await expect(page).toHaveURL(`${fake.url}/items/new`);
-  await expect(page.locator("main h1")).toHaveText("New item");
+  await page.getByRole("main").getByRole("button", { name: "New item" }).click();
+  await expect(page.getByRole("dialog", { name: "New item" })).toBeVisible();
+  await expect(page).toHaveURL(/\/board(\?.*)?$/);
 });
 
 test("Loading: skeleton while the first board read is held", async ({ fake, page }) => {

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::support::{Daemon, outside_peer, world::one_repo};
-use common::{WORKER, WORKTREE, calls, claim_env, env_ref, expect, pernix, start_world};
+use common::{WORKER, WORKTREE, calls, claim_env, env_ref, expect, fm_env, pernix, start_world};
 use pernix_api::netif::{FakeNet, Iface};
 use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault, CardsPerColumn, ListenView};
 
@@ -237,7 +237,8 @@ fn listen_add_and_open_addr_refuse_an_agent() {
 }
 
 /// `pernix settings cards-per-column [n]` (cards-per-column C6): reads the count, the human sets
-/// it, an agent is refused (exit 10), a value outside 1..=99 is a bad request (exit 15).
+/// it, an agent is refused (exit 10), a value outside 1..=99 is a bad request (exit 15). The
+/// foreman sets it with the human's words only, and they are read back (foreman-messages C10).
 #[test]
 fn settings_cards_per_column_read_and_set() {
     let (d, fakes, _orca, _) = start_world("cli-cpc");
@@ -289,4 +290,20 @@ fn settings_cards_per_column_read_and_set() {
         "Cards per column: 6\n",
         "refusals changed nothing"
     );
+
+    let fm = fm_env(&d, None);
+    let set = ["settings", "cards-per-column", "9"];
+    expect(&d, &fakes, &env_ref(&fm), &set, 10);
+    assert_eq!(
+        expect(&d, &fakes, &env_ref(&fm), &read, 0),
+        "Cards per column: 6\n"
+    );
+    let quoted = [&set[..], &["--quote", "Nine cards."]].concat();
+    expect(&d, &fakes, &env_ref(&fm), &quoted, 0);
+    let out = expect(&d, &fakes, &[], &read, 0);
+    assert!(
+        out.starts_with("Cards per column: 9\nchanged on the human's word:\n9  set "),
+        "{out}"
+    );
+    assert!(out.ends_with("  quote \"Nine cards.\"\n"), "{out}");
 }

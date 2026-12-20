@@ -9,10 +9,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use pernix_model::text::parse_dispatch_id;
-use pernix_model::wire::{BoardQuery, EventIdent, EventView, WatchAck, WatchHello, WatchState};
+use pernix_model::text::{parse_dispatch_id, parse_idem_key};
+use pernix_model::wire::{
+    BoardQuery, EventIdent, EventView, ForemanState, MessageEvent, WatchAck, WatchHello, WatchState,
+};
 use pernix_model::{
-    Actor, ActorRef, Assignee, FlagReason, Handle, IdemKey, Item, ItemId, Millis, Op as HOp, Status,
+    Actor, ActorRef, Assignee, FlagReason, Handle, IdemKey, Item, ItemId, MessageId, Millis,
+    Op as HOp, Status,
 };
 use pernix_orca::bell::{Code, Mailbox, Outcome, Ring};
 use pernix_orca::{Snapshot, Worker};
@@ -26,6 +29,10 @@ use crate::events::{self, ActorKey, Audience, Meta, Parts};
 use crate::journal::{Bell, Damage, Delivered, Journal, Key, Op, Out, RETRIES, State};
 use crate::liveness;
 use crate::verify::TermIndex;
+
+/// Item of a foreman-message event, never issued: the event's key is the message id and its group
+/// is 0 for the message, `n` for its n-th answer (foreman-messages C3).
+pub const NO_ITEM: ItemId = ItemId::from_raw([0; 5]);
 
 /// Stream channel capacity: 64 frames before the stream counts as stalled and is dropped
 /// (R11.5), plus one slot reserved at arm for `Replaced` (R2.4).
@@ -167,6 +174,8 @@ struct Live {
     at: Millis,
     tx: mpsc::Sender<Bytes>,
     drain: bool,
+    /// `foreman` with the terms of the arm, then of each Orca change.
+    foreman: bool,
     sent: VecDeque<EventIdent>,
     mode: Mode,
     /// Channel slot reserved for `Replaced`: a full channel still learns it was replaced.
@@ -179,6 +188,8 @@ pub struct Watch {
     journal: Option<Journal>,
     path: PathBuf,
     live: Vec<Live>,
+    /// Every event of every unfinished foreman message (foreman-messages C3).
+    messages: Vec<Got3>,
     /// Every stream id handed out this boot -> its key and whether it was a drain (acks of a
     /// replaced stream still count).
     sids: HashMap<u64, (u32, bool)>,
@@ -628,6 +639,31 @@ fn note_frame(boot: u64, item: ItemId, k: IdemKey, g: u16, at: Millis) -> Option
     .map(|(m, f)| (at, m.id, f))
 }
 
+/// Frame and identity of a foreman-message event.
+fn message_frame(ev: &MessageEvent) -> Option<Got3> {
+    let id = EventIdent {
+        item: NO_ITEM,
+        key: message_key(ev.id)?,
+        group: u16::try_from(ev.n).unwrap_or(u16::MAX),
+    };
+    Some((ev.at, id, frame!("msg", ev)))
+}
+
+/// A message id always fits the key shape.
+fn message_key(id: MessageId) -> Option<IdemKey> {
+    parse_idem_key(&id.to_string()).ok()
+}
+
+/// Whether `k` is the watcher key of a foreman that runs: a board subscription, and a handle
+/// whose terminal is there and coordinates a run (foreman-messages C3).
+fn foreman(k: &Key, terms: &TermIndex) -> bool {
+    !k.human
+        && k.board.is_some()
+        && k.handles
+            .iter()
+            .any(|h| terms.at(h.as_str()).is_some() && terms.is_foreman(h.as_str()))
+}
+
 /// A replay frame with its time and identity.
 type Got3 = (Millis, EventIdent, Bytes);
 
@@ -1066,6 +1102,8 @@ impl Watch {
         if opened {
             self.wake();
         }
+        // A message that came while the stream replayed was held for its `arm_finish`.
+        self.owe_messages(now);
     }
 
     #[cfg(feature = "seams")]
@@ -1240,6 +1278,7 @@ impl Watch {
         drop(ops);
         self.sids.insert(sid, (w, a.drain));
         let replaced = tx.clone().try_reserve_owned().ok();
+        let is_foreman = foreman(&self.state.keys[&w], terms);
         self.live.push(Live {
             key: w,
             sid,
@@ -1248,6 +1287,7 @@ impl Watch {
             replaced,
             tx,
             drain: a.drain,
+            foreman: is_foreman,
             sent: VecDeque::with_capacity(SENT),
             mode: Mode::Replaying {
                 todo: todo.into(),
@@ -1333,10 +1373,11 @@ impl Watch {
         left
     }
 
-    /// Design "Replay" step 3: replay (now-delivered dropped, sorted), held live frames and
-    /// attention notes (DB6) in `at` order; the stream turns `Streaming`. A drain ends with
-    /// `caught-up` and leaves `live` (its sid still takes acks), so the body ends and later
-    /// events stay undelivered (doorbell R5.3); what it sent is owed until acked.
+    /// Design "Replay" step 3: replay (now-delivered dropped, sorted), held live frames,
+    /// attention notes (DB6) and a foreman's messages in `at` order; the stream turns
+    /// `Streaming`. A drain ends with `caught-up` and leaves `live` (its sid still takes acks),
+    /// so the body ends and later events stay undelivered (doorbell R5.3); what it sent is owed
+    /// until acked.
     pub fn arm_finish(&mut self, sid: u64) -> Vec<Bytes> {
         let t0 = Instant::now();
         let Some(live) = self.live.iter_mut().find(|l| l.sid == sid) else {
@@ -1409,14 +1450,24 @@ impl Watch {
             v.iter()
                 .filter_map(move |&(k, g, at)| note_frame(boot, item, k, g, at))
         });
+        let to_foreman = live.foreman || foreman(key, &self.terms);
+        let messages = self.messages.iter().filter(|_| to_foreman).cloned();
         let mut all: Vec<Got3> = got
             .into_iter()
             .map(|g| (g.0, g.3, g.4))
             .chain(held)
             .chain(notes)
+            .chain(messages)
             .collect();
         all.retain(|g| fresh(&g.1));
         all.sort_by_key(|g| g.0);
+        // An owed message event that is not sent (message finished, or no foreman any more) can
+        // never be acked: each drain's ack would open the next cycle.
+        if let Some(k) = self.state.keys.get_mut(&w) {
+            k.bell
+                .owed
+                .retain(|id| id.item != NO_ITEM || all.iter().any(|g| g.1 == *id));
+        }
         let mut out = Vec::with_capacity(all.len() + 1);
         for (_, id, f) in all {
             push_sent(&mut live.sent, id);
@@ -1591,28 +1642,9 @@ impl Watch {
     /// such key not yet acked journals a `note` (DB6): replayed at the next arm or drain, and
     /// owed (doorbell) by a key with no live stream.
     pub fn notice(&mut self, index: &Index, e: &Entry, m: &Meta, frame: &Bytes) {
-        let (state, now) = (&self.state, m.at);
+        let now = m.at;
         let wants = |k: &Key| for_key(k, m) && (subscribed(k, m) || board_now(k, m, index, e));
-        let mut gone = Vec::new();
-        self.live.retain_mut(|l| {
-            if l.tx.is_closed() {
-                gone.push(Gone::of(l));
-                return false;
-            }
-            let Some(k) = state.keys.get(&l.key) else {
-                return false;
-            };
-            if !matches!(l.mode, Mode::Streaming) || !wants(k) {
-                return true;
-            }
-            if l.tx.try_send(frame.clone()).is_ok() {
-                push_sent(&mut l.sent, m.id);
-                return true;
-            }
-            gone.push(Gone::of(l));
-            false
-        });
-        self.ended(gone, now);
+        self.send_live(m.id, frame, now, |_, k| wants(k));
         let (id, live) = (m.id, &self.live);
         let mut ops = Vec::new();
         let mut opened = false;
@@ -1638,6 +1670,107 @@ impl Watch {
         self.flush(&ops);
         if opened {
             self.wake();
+        }
+    }
+
+    /// Sends `frame` to every `Streaming` stream that `wants` it; a closed or full one ends.
+    fn send_live(
+        &mut self,
+        id: EventIdent,
+        frame: &Bytes,
+        now: Millis,
+        wants: impl Fn(&Live, &Key) -> bool,
+    ) {
+        let state = &self.state;
+        let mut gone = Vec::new();
+        self.live.retain_mut(|l| {
+            if l.tx.is_closed() {
+                gone.push(Gone::of(l));
+                return false;
+            }
+            let Some(k) = state.keys.get(&l.key) else {
+                return false;
+            };
+            if !matches!(l.mode, Mode::Streaming) || !wants(l, k) {
+                return true;
+            }
+            if l.tx.try_send(frame.clone()).is_ok() {
+                push_sent(&mut l.sent, id);
+                return true;
+            }
+            gone.push(Gone::of(l));
+            false
+        });
+        self.ended(gone, now);
+    }
+
+    /// The events of every unfinished foreman message, after `load`.
+    pub(crate) fn set_messages(&mut self, events: impl Iterator<Item = MessageEvent>) {
+        self.messages = events.filter_map(|e| message_frame(&e)).collect();
+    }
+
+    /// A stored foreman message or answer: a foreman's live stream gets the frame (one still
+    /// replaying from `arm_finish`), a foreman key without a stream owes it.
+    pub(crate) fn message(&mut self, ev: &MessageEvent) {
+        let Some(got) = message_frame(ev) else { return };
+        let (at, id, frame) = got.clone();
+        self.messages.push(got);
+        let terms = Arc::clone(&self.terms);
+        self.send_live(id, &frame, at, |l, k| l.foreman || foreman(k, &terms));
+        self.owe_to_foremen(&[id], true, at);
+    }
+
+    /// Message `id` is finished: nothing of it is delivered any more.
+    pub(crate) fn message_done(&mut self, id: MessageId) {
+        let key = message_key(id);
+        self.messages.retain(|m| Some(m.1.key) != key);
+    }
+
+    /// Every undelivered message event, for foreman keys whose cycle is not `blind`: a blind one
+    /// ends only on a drain, which brings them all.
+    fn owe_messages(&mut self, now: Millis) {
+        let ids: Vec<EventIdent> = self.messages.iter().map(|m| m.1).collect();
+        self.owe_to_foremen(&ids, false, now);
+    }
+
+    /// Foreman keys with no live stream owe each of `ids` not delivered and not owed yet.
+    /// Nothing while Orca is down: the change that shows a foreman key owes it.
+    fn owe_to_foremen(&mut self, ids: &[EventIdent], blind: bool, now: Millis) {
+        if ids.is_empty() || !self.up {
+            return;
+        }
+        let (live, terms) = (&self.live, &self.terms);
+        let mut ops = Vec::new();
+        let mut opened = false;
+        for (&w, k) in &mut self.state.keys {
+            if k.bell.blind && !blind || live.iter().any(|l| l.key == w) || !foreman(k, terms) {
+                continue;
+            }
+            for id in ids {
+                if !k.is_delivered(id.item, &id.key, id.group) && !k.bell.owed.contains(id) {
+                    opened |= owe(k, w, *id, now, &mut ops);
+                }
+            }
+        }
+        self.flush(&ops);
+        if opened {
+            self.wake();
+        }
+    }
+
+    /// Whether a foreman runs (foreman-messages C4).
+    // shortcut: a terminal left open after its agent quit counts until Orca drops the run or the
+    // terminal; read agent rows here if that misleads the human.
+    pub fn foreman_state(&self) -> ForemanState {
+        let Some(snap) = self.snap.as_ref().filter(|_| self.up) else {
+            return ForemanState::Unknown;
+        };
+        if self.state.keys.values().any(|k| foreman(k, &self.terms)) {
+            ForemanState::Running
+        } else if crate::verify::cut(snap) {
+            ForemanState::Unknown
+        } else {
+            ForemanState::None
         }
     }
 
@@ -1707,7 +1840,16 @@ impl Watch {
         self.snap = Some(Arc::clone(snap));
         self.up = up;
         self.close_moved(terms, now);
+        for l in &mut self.live {
+            l.foreman = self
+                .state
+                .keys
+                .get(&l.key)
+                .is_some_and(|k| foreman(k, terms));
+        }
         self.sweep(now);
+        // A foreman seen for the first time, or a message stored just before a crash.
+        self.owe_messages(now);
         let mut open = false;
         let (live, logged) = (&self.live, &mut self.logged);
         for (&w, k) in &mut self.state.keys {

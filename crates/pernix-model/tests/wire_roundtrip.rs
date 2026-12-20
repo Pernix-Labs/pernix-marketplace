@@ -668,6 +668,7 @@ fn item_board_events() {
             at: Millis(2),
             in_progress: Some(InProgressView { count: 2, limit: 3 }),
             cards_per_column: Some(7),
+            message_questions: None,
         }
     );
     roundtrip!(
@@ -677,6 +678,7 @@ fn item_board_events() {
             at: Millis(2),
             in_progress: None,
             cards_per_column: None,
+            message_questions: None,
         }
     );
     roundtrip!(InProgressView, InProgressView { count: 4, limit: 3 });
@@ -1958,7 +1960,13 @@ fn auto_approve_default_wire() {
     roundtrip!(
         CardsPerColumn,
         CardsPerColumn {
-            cards_per_column: 7
+            cards_per_column: 7,
+            history: vec![CardsPerColumnSet {
+                cards_per_column: 7,
+                at: Millis(1),
+                by: Actor::Human,
+                quote: "Seven cards.".into(),
+            }]
         }
     );
     assert!(serde_json::from_str::<CardsPerColumn>(r#"{"cardsPerColumn":7,"x":1}"#).is_err());

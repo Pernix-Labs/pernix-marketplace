@@ -1,7 +1,7 @@
 import "./board.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Board, BoardEntry, Needs, PreconditionReport, Stage, Status } from "../api";
-import { prefetchForm } from "../form/lazy";
+import { openMessage, prefetchForm } from "../form/lazy";
 import { live, useLive } from "../live";
 import type { InputKind } from "../move/dialogs";
 import {
@@ -320,6 +320,7 @@ function Loaded({
   tips: { readonly current: { refresh(): void } | null };
 }) {
   const now = useNow();
+  const { writable } = useLive();
   // Every render: cards also leave or appear without new board data (search hits, "more").
   useEffect(() => {
     tips.current?.refresh();
@@ -411,14 +412,16 @@ function Loaded({
                 >
                   Start a foreman
                 </Link>
-                <Link
-                  href="/items/new"
-                  class={`px-btn px-btn--primary px-btn--${mobile ? "touch" : "md"}`}
+                <Button
+                  variant="primary"
+                  size={mobile ? "touch" : "md"}
+                  disabled={!writable}
+                  onClick={() => openMessage("new-item")}
                   onPointerEnter={prefetchForm}
                   onFocus={prefetchForm}
                 >
                   New item
-                </Link>
+                </Button>
               </>
             }
           >

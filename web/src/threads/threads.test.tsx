@@ -247,7 +247,9 @@ describe("Post images (F7)", () => {
 
   test("a failed ImageView load toasts OPEN_FAILED", () => {
     const src = readFileSync(new URL("./Post.tsx", import.meta.url), "utf8");
-    expect(src).toMatch(/setV\(\(\) => m\.ImageView\),\s*\(\) => toast\("error", OPEN_FAILED\)/);
+    expect(src).toMatch(
+      /m\.openImage\(thumb, item, a, all\),\s*\(\) => toast\("error", OPEN_FAILED\)/,
+    );
   });
 });
 

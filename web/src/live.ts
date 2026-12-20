@@ -203,9 +203,9 @@ async function readBoard() {
   reading = false;
   if (r.ok) {
     const board = r.value;
-    const needsYou = board.entries.filter((e) =>
-      e.flags.some((f) => f.kind === "waiting-human"),
-    ).length;
+    const needsYou =
+      board.entries.filter((e) => e.flags.some((f) => f.kind === "waiting-human")).length +
+      (board.messageQuestions ?? 0);
     patch({ board, boardSeq: seq, needsYou, lastDataAt: Date.now() });
     if (g === gen && opened) reconnectSince = 0;
     if (g === gen && opened && conn() !== "ready") becomeReady();
@@ -287,6 +287,7 @@ export const live: {
     if (started) return;
     started = true;
     addEventListener("px-project", reread);
+    addEventListener("px-message", reread);
     attempt();
   },
   retryNow() {

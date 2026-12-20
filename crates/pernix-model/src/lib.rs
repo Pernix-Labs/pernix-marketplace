@@ -46,6 +46,7 @@ pub mod flag;
 pub mod history;
 pub mod id;
 pub mod item;
+pub mod message;
 pub mod note;
 pub mod pr;
 pub mod project;
@@ -71,8 +72,8 @@ pub use dag::{
 };
 pub use docs::{Approval, Approver, DocGate, DocKind, DocSet, DocState, Via};
 pub use error::{
-    Action, Field, ImageReject, IndependenceRole, Pre, PreFailure, PreSet, PreconditionReport,
-    RowId, RuleError,
+    Action, Field, ImageReject, IndependenceRole, MessageRefusal, Pre, PreFailure, PreSet,
+    PreconditionReport, RowId, RuleError,
 };
 pub use flag::{
     DispatchHealth, Flag, FlagKind, FlagReason, FlagSet, Liveness, Observations, SealCheck,
@@ -81,11 +82,15 @@ pub use history::{
     AgentModelChange, Channel, Event, History, HistoryError, LwwLoss, Op, OverrideOf,
 };
 pub use id::{
-    AttachmentId, Id, IdError, ItemId, NoteId, PostId, ProjectEventId, SubmissionId, ThreadId,
+    AttachmentId, Id, IdError, ItemId, MessageId, NoteId, PostId, ProjectEventId, SubmissionId,
+    ThreadId,
 };
 pub use item::{
     Assignee, Dependency, Effort, Item, OtherEffort, Outcome, SpikeAccept, SpikeState,
     StartRequest, Until,
+};
+pub use message::{
+    Message, MessageAnswer, MessageAsk, MessageImage, MessageKind, MessageResult, MessageState,
 };
 pub use note::{LineRange, Note, Submission};
 pub use pr::{Check, CheckState, Ci, MergeRefusal, MergeRequest, PrState, PrVerdict, RedCause};

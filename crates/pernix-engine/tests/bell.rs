@@ -15,16 +15,19 @@ use pernix_engine::events::{ActorKey, Audience, Meta};
 use pernix_engine::orca::Published;
 use pernix_engine::roots::Root;
 use pernix_engine::verify::TermIndex;
-use pernix_engine::watch::{ArmCtx, CHANNEL, KeyRef, SLICE, Watch, WatchArgs};
+use pernix_engine::watch::{ArmCtx, BoardArg, CHANNEL, KeyRef, NO_ITEM, SLICE, Watch, WatchArgs};
 use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
 use pernix_model::text::{
     parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key, parse_model_name,
     parse_project_key, parse_repo_key, parse_task_id,
 };
-use pernix_model::wire::{EventIdent, WatchAck};
+use pernix_model::wire::{
+    BoardQuery, EventIdent, FinishMessage, ForemanState, SubmitMessage, WatchAck,
+};
 use pernix_model::{
     Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, DocKind, DocSet,
-    ItemId, ItemType, MediaType, Millis, NewAttachment, StartArgs, StartAssignee, Status, Via,
+    ItemId, ItemType, MediaType, MessageId, MessageKind, Millis, NewAttachment, StartArgs,
+    StartAssignee, Status, Via,
 };
 use pernix_orca::bell::Outcome;
 use pernix_orca::{OrcaState, Path as ReadPath, Reason, Run, Sections, Snapshot, Terminal, Worker};
@@ -1645,4 +1648,189 @@ fn settled_worker_without_terminal_is_not_flagged() {
         assert_eq!(unreachable(&env, &mut c, it, s + 20 * MIN), raised);
         assert_eq!(c.watch().state().keys[&w].bell.told, !quiet);
     }
+}
+
+// ---- foreman messages (foreman-messages C3, UT1) ----
+
+/// A second and third agent terminal.
+const B: &str = "term_00000000-0000-4000-8000-0000000000b1";
+const C: &str = "term_00000000-0000-4000-8000-0000000000c1";
+
+fn row_of(h: &str) -> Terminal {
+    term(h, &format!("pane-{h}"), &format!("pty-{h}"))
+}
+
+fn run_of(h: &str) -> Run {
+    Run {
+        id: format!("run_{}", &h[h.len() - 2..]).into(),
+        coordinator_handle: Some(h.into()),
+    }
+}
+
+/// `h` arms against `p`, with a board subscription when `board`; not replayed yet.
+fn begin(core: &mut Core, p: &Published, h: &str, board: bool) -> (u64, mpsc::Receiver<Bytes>) {
+    let (actor, row) = (agent(h), row_of(h));
+    let a = WatchArgs {
+        board: match board {
+            true => BoardArg::Set(BoardQuery::default()),
+            false => BoardArg::Keep,
+        },
+        drain: true,
+        ..WatchArgs::default()
+    };
+    let (tx, rx) = mpsc::channel(CHANNEL);
+    let armed = core.watch_arm_begin(kref(&actor, &row), &a, &p.snap, &p.terms, tx);
+    (armed.unwrap().sid, rx)
+}
+
+/// A whole drain of `h`: its message identities, acked with the `caught-up` marker.
+fn drain(core: &mut Core, p: &Published, h: &str, board: bool) -> Vec<EventIdent> {
+    let (sid, _rx) = begin(core, p, h, board);
+    while core.watch_arm_slice(sid, SLICE) {}
+    let frames: Vec<_> = core.watch_arm_finish(sid).iter().map(parse).collect();
+    assert_eq!(frames.last().unwrap().1, "caught-up");
+    let got: Vec<EventIdent> = frames
+        .iter()
+        .filter(|f| f.0 == "msg")
+        .map(|f| EventIdent {
+            item: NO_ITEM,
+            key: parse_idem_key(f.1["id"].as_str().unwrap()).unwrap(),
+            group: u16::try_from(f.1["n"].as_u64().unwrap()).unwrap(),
+        })
+        .collect();
+    let (actor, row) = (agent(h), row_of(h));
+    let a = WatchAck {
+        watch: sid,
+        events: got.clone().into(),
+        caught_up: true,
+    };
+    let now = core.cfg().clock.now();
+    core.watch_ack(kref(&actor, &row), &a, now).unwrap();
+    got
+}
+
+fn orca_at(core: &mut Core, p: &Published) {
+    core.sync_matrix(p);
+    core.watch_orca(&p.snap, &p.terms);
+}
+
+fn submit(core: &mut Core, k: &str) -> MessageId {
+    let req = SubmitMessage {
+        kind: MessageKind::NewItem,
+        text: "The board jumps".into(),
+        project: None,
+        images: vec![],
+    };
+    let key = parse_idem_key(k).unwrap();
+    core.message_submit(req, key, &Actor::Human, Channel::Ui, &mut render())
+        .unwrap()
+        .id
+}
+
+fn ident(id: MessageId) -> EventIdent {
+    EventIdent {
+        item: NO_ITEM,
+        key: parse_idem_key(&id.to_string()).unwrap(),
+        group: 0,
+    }
+}
+
+/// R4.4: only a foreman's key owes a message. Not a coordinator with a dispatch, nor a run
+/// coordinator without a board subscription, nor any of them while the list lacks their run.
+#[test]
+fn message_rings_the_foreman_only() {
+    let env = Env::new();
+    let mut c = env.core();
+    let mut busy = worker_a("dispatched");
+    busy.terminal_handle = Some(B.into());
+    let p = published(
+        true,
+        vec![row_of(A), row_of(B), row_of(C)],
+        vec![run_of(A), run_of(B), run_of(C)],
+        vec![busy],
+    );
+    orca_at(&mut c, &p);
+    for (h, board) in [(A, true), (B, true), (C, false)] {
+        assert_eq!(drain(&mut c, &p, h, board), []);
+    }
+    let w = |c: &Core, h: &str| {
+        let h = parse_handle(h).unwrap();
+        let mut keys = c.watch().state().keys.iter();
+        *keys.find(|(_, k)| k.handles.contains(&h)).unwrap().0
+    };
+    let (wa, wb, wc) = (w(&c, A), w(&c, B), w(&c, C));
+    let t1 = T0 + 10_000;
+    env.set(t1);
+    let id = submit(&mut c, "m1");
+    assert_eq!(since(&c, wa), Some(Millis(t1)));
+    assert_eq!(c.watch().state().keys[&wa].bell.owed, [ident(id)]);
+    assert_eq!((since(&c, wb), since(&c, wc)), (None, None));
+    assert_eq!(
+        ring(&mut c, t1 + SETTLE, Outcome::Accepted),
+        Some(("run:run_0a".into(), 1))
+    );
+    for (h, board) in [(B, true), (C, false)] {
+        assert_eq!(drain(&mut c, &p, h, board), []);
+    }
+    assert_eq!(drain(&mut c, &p, A, true), [ident(id)]);
+    assert_eq!(since(&c, wa), None);
+
+    // A message that comes while a drain replays, and the client is gone before its end.
+    let (sid, rx) = begin(&mut c, &p, A, true);
+    let id = submit(&mut c, "m2");
+    assert_eq!(since(&c, wa), None);
+    drop(rx);
+    c.watch_arm_finish(sid);
+    assert_eq!(c.watch().state().keys[&wa].bell.owed, [ident(id)]);
+}
+
+/// R4.3, R4.5: nothing is owed while no foreman runs; one who starts later gets the message
+/// with his first board drain, once.
+#[test]
+fn late_foreman_gets_the_message_once() {
+    let env = Env::new();
+    let mut c = env.core();
+    orca_at(&mut c, &published(true, vec![row_of(A)], vec![], vec![]));
+    assert_eq!(c.watch().foreman_state(), ForemanState::None);
+    let id = submit(&mut c, "m1");
+    assert_eq!(c.bell_due(), None);
+    let p = published(true, vec![row_of(A)], vec![run_of(A)], vec![]);
+    orca_at(&mut c, &p);
+    assert_eq!(c.bell_due(), None);
+    assert_eq!(drain(&mut c, &p, A, true), [ident(id)]);
+    assert_eq!(c.watch().foreman_state(), ForemanState::Running);
+    orca_at(&mut c, &p);
+    assert_eq!(drain(&mut c, &p, A, true), []);
+    assert_eq!(c.bell_due(), None);
+}
+
+/// A message finished before its drain: the drain catches up and ends the cycle, though nothing
+/// of the owed event is left to ack.
+#[test]
+fn message_finished_before_its_drain_ends_cycle() {
+    let env = Env::new();
+    let mut c = env.core();
+    // Before the board subscription, so its own event rings nothing.
+    let it = create_as(&mut c, "it", Status::Draft);
+    env.set(T0 + 1);
+    let p = published(true, vec![row_of(A)], vec![run_of(A)], vec![]);
+    orca_at(&mut c, &p);
+    assert_eq!(drain(&mut c, &p, A, true), []);
+    let id = submit(&mut c, "m1");
+    assert!(ring(&mut c, T0 + 1 + SETTLE, Outcome::Accepted).is_some());
+    let foreman = Actor::Agent(AgentActor {
+        foreman: true,
+        ..agent_actor(A)
+    });
+    let req = FinishMessage {
+        text: "Created one item.".into(),
+        items: vec![it],
+    };
+    let (key, ch) = (parse_idem_key("f1").unwrap(), Channel::CliTerminal);
+    c.message_finish(id, req, key, &foreman, ch, &mut render())
+        .unwrap();
+    assert_eq!(drain(&mut c, &p, A, true), []);
+    orca_at(&mut c, &p);
+    assert_eq!(c.bell_due(), None);
+    assert!(job(&mut c, T0 + 60 * MIN).is_none());
 }

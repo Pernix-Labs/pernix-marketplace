@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::io::Write as _;
 
 use pernix_model::text::parse_idem_key;
-use pernix_model::wire::{EventIdent, WatchLine, WatchState};
+use pernix_model::wire::{EventIdent, MessageEvent, MessageEventKind, WatchLine, WatchState};
 use pernix_model::{ItemId, ThreadId};
 use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
@@ -364,6 +364,19 @@ pub fn event(out: &mut Vec<u8>, e: &Event<'_>) {
         }
     }
     out.push(b'\n');
+}
+
+/// `<id> message|message-answer <id>/<n> by=human <summary> | read: pernix message show <id>\n`
+/// (foreman-messages C7). The summary already starts with the message kind.
+pub fn message(out: &mut Vec<u8>, e: &MessageEvent) {
+    let kind = match e.kind {
+        MessageEventKind::Message => "message",
+        MessageEventKind::MessageAnswer => "message-answer",
+    };
+    // Writes into a `Vec` cannot fail.
+    let _ = write!(out, "{} {kind} {}/{} by=human ", e.id, e.id, e.n);
+    clean(out, &e.summary, CUT);
+    let _ = writeln!(out, " | read: pernix message show {}", e.id);
 }
 
 /// Display-only POSIX shell quoting of a file name (P2 names may hold any char but `/` and
@@ -1003,6 +1016,35 @@ mod tests {
         out.clear();
         state_json(&mut out, &WatchState::CaughtUp);
         assert_eq!(out, b"{\"type\":\"state\",\"state\":\"caught-up\"}\n");
+    }
+
+    /// foreman-messages UT4: both message lines, a message and an answer.
+    #[test]
+    fn message_lines() {
+        use pernix_model::MessageId;
+        let id = MessageId::parse("ms_3f9a01c2d4").unwrap();
+        let mut e = MessageEvent {
+            id,
+            n: 0,
+            at: pernix_model::Millis(1),
+            kind: MessageEventKind::Message,
+            summary: "new-item: The board jumps when I\ndrag".into(),
+        };
+        let mut out = Vec::new();
+        message(&mut out, &e);
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            "ms_3f9a01c2d4 message ms_3f9a01c2d4/0 by=human new-item: The board jumps when I drag | read: pernix message show ms_3f9a01c2d4\n"
+        );
+        out.clear();
+        e.n = 1;
+        e.kind = MessageEventKind::MessageAnswer;
+        e.summary = "new-item: Only on the phone.".into();
+        message(&mut out, &e);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "ms_3f9a01c2d4 message-answer ms_3f9a01c2d4/1 by=human new-item: Only on the phone. | read: pernix message show ms_3f9a01c2d4\n"
+        );
     }
 
     /// Doorbell R5.9: `--help` documents `--drain`, the caught-up line and the doorbell text;

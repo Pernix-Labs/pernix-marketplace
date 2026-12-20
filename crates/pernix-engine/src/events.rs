@@ -365,6 +365,21 @@ impl EventLog {
         })
     }
 
+    /// `event: message` with `{}`: UI streams reread the foreman messages (foreman-messages C4,
+    /// C8). A ring position like `project`.
+    pub fn message(&mut self) -> u64 {
+        let pos = self.next;
+        let text = format!(
+            "id: {:016x}-{pos}\nevent: message\ndata: {{}}\n\n",
+            self.boot
+        );
+        self.push(Ev {
+            pos,
+            frame: Bytes::from(text),
+            audience: Audience::All,
+        })
+    }
+
     fn push(&mut self, ev: Ev) -> u64 {
         let pos = ev.pos;
         self.next += 1;

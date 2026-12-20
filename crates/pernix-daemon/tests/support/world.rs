@@ -392,11 +392,12 @@ impl Sse {
         }
     }
 
-    /// Next `event: ev` frame's JSON, skipping keepalives.
+    /// Next `event: ev` frame's JSON, skipping keepalives and `event: message` frames: pernixd
+    /// sends the latter soon after a start, when no test can say (a test wanting it uses `next`).
     pub async fn event(&mut self, wait: Duration) -> Option<(String, Value)> {
         loop {
             let f = self.next(wait).await?;
-            if f.starts_with(':') {
+            if f.starts_with(':') || f.lines().any(|l| l == "event: message") {
                 continue;
             }
             return Some(parse_frame(&f));

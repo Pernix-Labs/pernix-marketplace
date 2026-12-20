@@ -172,6 +172,10 @@ pub enum RuleError {
     },
     /// The foreman creates without a category (R3.6).
     CategoryRequired,
+    /// A foreman message step the message's state does not allow.
+    Message {
+        code: MessageRefusal,
+    },
 }
 
 impl From<TextError> for RuleError {
@@ -317,11 +321,35 @@ impl fmt::Display for RuleError {
             ),
             Self::HeadRequired => f.write_str("a review verdict needs the head it reviewed"),
             Self::Listen { code } => fmt::Display::fmt(code, f),
+            Self::Message { code } => fmt::Display::fmt(code, f),
         }
     }
 }
 
 impl std::error::Error for RuleError {}
+
+/// Why a message step was refused (foreman-messages "Error handling").
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MessageRefusal {
+    /// Ask, answer or finish on a message that is already done.
+    Done,
+    /// Ask while a question is open.
+    QuestionOpen,
+    /// Answer with no open question.
+    NoQuestion,
+}
+
+impl fmt::Display for MessageRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Done => "the message is already done",
+            Self::QuestionOpen => "a question is open: wait for the answer",
+            Self::NoQuestion => "no open question to answer",
+        })
+    }
+}
 
 /// The command or move an actor attempted.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -402,6 +430,8 @@ pub enum Action {
     EditPriority,
     EditSize,
     EditCategory,
+    /// Foreman ask, answer or finish on a message (foreman-messages C2).
+    HandleMessage,
 }
 
 /// Field named by the lock table (R2.3).

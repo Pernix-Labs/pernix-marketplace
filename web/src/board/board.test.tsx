@@ -411,11 +411,11 @@ describe("BoardPage", () => {
     expect(h).not.toContain("data-id=");
   });
 
-  test("Empty: New item to /items/new", () => {
+  test("Empty: New item is a button, not a link to the form", () => {
     const h = page([]);
     expect(h).toContain("No items yet");
-    expect(h).toContain('href="/items/new"');
-    expect(h).toContain(">New item<");
+    expect(h).not.toContain('href="/items/new"');
+    expect(h).toMatch(/<button[^>]*>New item</);
   });
 
   test("Normal: nine columns, rail, counts and total", () => {

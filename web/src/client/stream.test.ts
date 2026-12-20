@@ -113,7 +113,7 @@ test("close aborts and reports nothing", async () => {
   expect(req.init.signal?.aborted).toBe(true);
 });
 
-test("project frame dispatches px-project, no handler call, neighbours unchanged", async () => {
+test("project and message frames dispatch px-project and px-message, no handler call, neighbours unchanged", async () => {
   const sent: Event[] = [];
   vi.stubGlobal("dispatchEvent", (e: Event) => sent.push(e) > 0);
   try {
@@ -122,12 +122,14 @@ test("project frame dispatches px-project, no handler call, neighbours unchanged
     push(ev("a-1", 1));
     push('event: project\ndata: {"project":"p"}\n\n');
     push("event: project\ndata: {nope\n\n");
+    push("event: message\ndata: {}\n\n");
     push(ev("a-2", 2));
     await flush();
     expect(log).toEqual(["open", "ev a-1 1", "ev a-2 2"]);
     expect(sent.map((e) => [e.type, (e as MessageEvent).data])).toEqual([
       ["px-project", '{"project":"p"}'],
       ["px-project", "{nope"],
+      ["px-message", "{}"],
     ]);
     expect(sent[0]).toBeInstanceOf(MessageEvent);
   } finally {

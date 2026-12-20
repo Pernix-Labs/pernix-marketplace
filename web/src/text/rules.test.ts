@@ -108,6 +108,9 @@ const errors = variants<RuleError>()(
   { "case-mismatch": { case: "TC3" } },
   { "doc-not-allowed": { doc: "design" } },
   { listen: { code: "unencrypted-not-allowed" } },
+  { message: { code: "done" } },
+  { message: { code: "question-open" } },
+  { message: { code: "no-question" } },
 );
 true satisfies Covers<RuleError, typeof errors>;
 
@@ -412,6 +415,7 @@ const actions = variants<Action>()(
   "edit-priority",
   "edit-size",
   "edit-category",
+  "handle-message",
 );
 true satisfies Covers<Action, typeof actions>;
 const textFields = variants<TextField>()(

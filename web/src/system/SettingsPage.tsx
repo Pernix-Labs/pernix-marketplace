@@ -1,12 +1,14 @@
 import "./system.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { InProgressView } from "../api";
+import { openMessage, prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
 import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { RECONNECT } from "../threads/title";
 import { useNow } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { IconButton } from "../ui/IconButton";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { AutoApproveDefault, AutoMergeDefault } from "./AutoMergeDefault";
@@ -62,6 +64,16 @@ export function SettingsPage() {
         <h1 ref={h1} class="px-page__title" tabindex={-1}>
           Settings
         </h1>
+        <IconButton
+          icon="send"
+          label="Ask the foreman to change settings"
+          variant="secondary"
+          size={mobile ? "touch" : "md"}
+          disabled={!writable}
+          onClick={() => openMessage("settings")}
+          onPointerEnter={prefetchForm}
+          onFocus={prefetchForm}
+        />
       </header>
       {failed && (
         <Banner

@@ -43,7 +43,7 @@ use crate::errors::ApiError;
 use crate::listen::{ConnInfo, Listener};
 use crate::markdown::{Cache, Mode};
 use crate::peer::{self, OrcaHint, PaneRef, PeerClass};
-use crate::{dag, headers, limit, sse, start, upload, watch, web};
+use crate::{dag, headers, limit, messages, sse, start, upload, watch, web};
 
 /// JSON body cap (design "Routes").
 pub const JSON_MAX: u64 = 1 << 20;
@@ -240,6 +240,14 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/settings/listen", On::Both),
     r("DELETE", "/api/settings/listen", On::Both),
     r("POST", "/api/settings/listen/pair", On::Both),
+    r("GET", "/api/messages", On::Both),
+    r("POST", "/api/messages", On::Ui),
+    r("GET", "/api/messages/{id}", On::Both),
+    r("GET", "/api/messages/{id}/images/{n}", On::Ui),
+    r("POST", "/api/messages/uploads", On::Ui),
+    r("POST", "/api/messages/{id}/answer", On::Ui),
+    r("POST", "/api/messages/{id}/ask", On::Cli),
+    r("POST", "/api/messages/{id}/finish", On::Cli),
     // Last: the listener test walks the table in order and this stops the daemon.
     r("POST", "/api/daemon/stop", On::Cli),
 ];
@@ -320,6 +328,13 @@ pub fn router() -> Router<Conn> {
             get(listen_view).post(listen_add).delete(listen_remove),
         )
         .route("/api/settings/listen/pair", post(listen_pair))
+        .route("/api/messages", get(messages::list).post(messages::submit))
+        .route("/api/messages/uploads", post(messages::upload))
+        .route("/api/messages/{id}", get(messages::show))
+        .route("/api/messages/{id}/images/{n}", get(messages::image))
+        .route("/api/messages/{id}/answer", post(messages::answer))
+        .route("/api/messages/{id}/ask", post(messages::ask))
+        .route("/api/messages/{id}/finish", post(messages::finish))
         .fallback(fallback)
         // Refuse past the cap from `Content-Length` instead of buffering axum's 2 MiB default
         // (R5.11); `uploads` reads a raw `Body`, which this does not limit.
@@ -724,7 +739,7 @@ fn maybe_foreman(who: Who) -> bool {
     matches!(who.actor, Actor::Agent(a) if !a.foreman)
 }
 
-fn not_allowed<T>(r: &Result<T, ApiError>) -> bool {
+pub(crate) fn not_allowed<T>(r: &Result<T, ApiError>) -> bool {
     matches!(
         r,
         Err(ApiError::Core(CoreError::Rule(
@@ -736,7 +751,7 @@ fn not_allowed<T>(r: &Result<T, ApiError>) -> bool {
 /// An agent refused `actor-not-allowed` may be a foreman whose new Orca run the reader has not
 /// read yet (R4.6): one forced read, at most `CLAIM_WAIT` for a runs read, then the runs roots
 /// again. `Some` = now a foreman, retry once as one.
-async fn late_foreman(app: &App, who: Who, refused: bool) -> Option<Who> {
+pub(crate) async fn late_foreman(app: &App, who: Who, refused: bool) -> Option<Who> {
     let Actor::Agent(a) = who.actor else {
         return None;
     };
@@ -888,17 +903,20 @@ impl FromRequestParts<Conn> for Idem {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, _state: &Conn) -> Result<Idem, ApiError> {
-        parts
-            .headers
-            .get("idempotency-key")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| parse_idem_key(v).ok())
-            .map(Idem)
-            .ok_or(ApiError::BadRequest("idempotency-key"))
+        idem_key(&parts.headers).map(Idem)
     }
 }
 
 // ---- helpers ----
+
+/// The request's `Idempotency-Key`; missing or malformed is `bad-request`. Handlers that must
+/// answer a route absent on this listener read it after `only`, so that case stays `route`.
+pub(crate) fn idem_key(h: &HeaderMap) -> Result<IdemKey, ApiError> {
+    h.get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| parse_idem_key(v).ok())
+        .ok_or(ApiError::BadRequest("idempotency-key"))
+}
 
 /// Route absent on this listener (R5.7: no exchange on CLI, no mint or revoke on UI).
 pub(crate) fn only(c: &Conn, l: Listener) -> Result<(), ApiError> {
@@ -1362,7 +1380,12 @@ async fn attachment(
     Path((id, at)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let (_, bytes, media) = read_attachment(&c.app, &id, &at).await?;
-    let (ct, disposition) = match &media {
+    Ok(file_response(bytes, &media))
+}
+
+/// Stored bytes with their media type: images and markdown inline, others as a download.
+pub(crate) fn file_response(bytes: Vec<u8>, media: &MediaType) -> Response {
+    let (ct, disposition) = match media {
         MediaType::Png => ("image/png".into(), "inline"),
         MediaType::Jpeg => ("image/jpeg".into(), "inline"),
         MediaType::Gif => ("image/gif".into(), "inline"),
@@ -1378,7 +1401,7 @@ async fn attachment(
             .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
     );
     h.insert(CONTENT_DISPOSITION, HeaderValue::from_static(disposition));
-    Ok(r)
+    r
 }
 
 async fn rendered(
@@ -1677,15 +1700,11 @@ async fn cards_per_column(
     State(c): State<Conn>,
     _who: Who,
 ) -> Result<Response, ApiError> {
-    with_core(&c.app, |core, _| {
-        Ok(to_json(&wire::CardsPerColumn {
-            cards_per_column: core.cards_per_column(),
-        }))
-    })
-    .await
+    with_core(&c.app, |core, _| Ok(to_json(&core.cards_per_column_view()))).await
 }
 
-/// Sets the cards per column: H only (cards-per-column C3). Body `{"cardsPerColumn": n}`, n in
+/// Sets the cards per column: the human, or the foreman with the human's quote
+/// (cards-per-column C3, foreman-messages C10). Body `{"cardsPerColumn": n, "quote"?: text}`, n in
 /// `1..=99`, else `BadRequest("cardsPerColumn")`. Open boards read again (`resync`); no item changes.
 async fn set_cards_per_column(
     _g: Gate,
@@ -1693,14 +1712,11 @@ async fn set_cards_per_column(
     who: Who,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
-    who.human_only(Action::SetCardsPerColumn)?;
-    let req: wire::CardsPerColumn = serde_json::from_slice(&json_body(body, JSON_MAX)?)
+    let req: wire::SetCardsPerColumn = serde_json::from_slice(&json_body(body, JSON_MAX)?)
         .map_err(|_| ApiError::BadRequest("cardsPerColumn"))?;
     with_core(&c.app, move |core, _| {
-        let n = core.set_cards_per_column(req.cards_per_column, &who.actor)?;
-        Ok(to_json(&wire::CardsPerColumn {
-            cards_per_column: n,
-        }))
+        core.set_cards_per_column(req.cards_per_column, &who.actor, req.quote)?;
+        Ok(to_json(&core.cards_per_column_view()))
     })
     .await
 }
@@ -2010,7 +2026,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 54);
+        assert_eq!(ROUTES.len(), 62);
     }
 
     #[test]
