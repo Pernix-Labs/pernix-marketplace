@@ -128,7 +128,7 @@ All tasks merged back: web gates once on the spec branch, with `pnpm run build`.
 
 ## Tasks
 
-- [ ] 1 Base check, page frame, rows, the two numbers
+- [x] 1 Base check, page frame, rows, the two numbers
   - Files: web/src/system/Row.tsx, web/src/system/save.ts, web/src/system/settings.css, web/src/system/SettingsPage.tsx, web/src/system/NumberSetting.tsx, web/src/system/Limit.tsx, web/src/system/Limit.test.tsx, web/src/system/CardsPerColumn.tsx, web/src/system/CardsPerColumn.test.tsx, web/src/client/assign.ts, web/src/client/settings.ts, web/e2e/fake/server.ts, web/e2e/settings.spec.ts, web/e2e/limit.spec.ts, web/e2e/system.spec.ts, web/e2e/a11y.spec.ts, web/e2e/nested.spec.ts, web/e2e/board.spec.ts, web/e2e/nav.spec.ts
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
