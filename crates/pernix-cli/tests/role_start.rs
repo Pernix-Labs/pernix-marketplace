@@ -711,6 +711,13 @@ fn one_start_choices_run_and_are_recorded() {
         assert!(lines[0].2.contains(&handle(WORKER)), "{}", lines[0].2);
         assert_eq!(lines[0].3, None);
     }
+    // The text history line of the qa start: role, agent, model and the quote on one line.
+    let (code, text, err) = run(d, bin, &human, &["item", "show", &r.id]);
+    check(code, &err, 0);
+    assert!(
+        text.contains("role-agent  This start's QA agent: claude · sonnet: “use claude for qa”"),
+        "{text}"
+    );
 }
 
 /// A start that fails leaves no one-start history line.

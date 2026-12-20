@@ -639,7 +639,6 @@ fn route_forms(d: &Daemon, fakes: &Path, w: &Walk<'_>, x: &str) {
     for want in ["History", "Attachments", "plan.md", "Threads", "Moves"] {
         assert!(text.contains(want), "{want}: {text}");
     }
-    assert!(text.contains("role-agent  Item QA agent: claude"), "{text}");
     fail(&["item", "show", bogus], 16);
 
     // R4.10-11: item path; show changes and restore of an unsealed item refuse with the store code.
