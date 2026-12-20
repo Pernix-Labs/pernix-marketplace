@@ -627,6 +627,27 @@ fn generated_types_additive() {
     ] {
         assert!(new.contains_key(name), "{name} missing");
     }
+    // foreman-messages Data Models: the sixteen new files.
+    for name in [
+        "AnswerMessage.ts",
+        "AskMessage.ts",
+        "FinishMessage.ts",
+        "ForemanState.ts",
+        "MessageAnswerView.ts",
+        "MessageAskView.ts",
+        "MessageEvent.ts",
+        "MessageEventKind.ts",
+        "MessageImageView.ts",
+        "MessageKind.ts",
+        "MessageRefusal.ts",
+        "MessageResultView.ts",
+        "MessageState.ts",
+        "MessageView.ts",
+        "Messages.ts",
+        "SubmitMessage.ts",
+    ] {
+        assert!(new.contains_key(name), "{name} missing");
+    }
     for name in [
         "DagView.ts",
         "DagCoordView.ts",
