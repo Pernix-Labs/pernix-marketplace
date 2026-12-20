@@ -1,8 +1,8 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-12-20T12:55:26Z
-updatedAt: 2026-12-20T12:55:26Z
-approvedAt: 2026-12-20T12:58:41Z
+updatedAt: 2026-12-20T20:14:37Z
+approvedAt: null
 ---
 
 # Test cases: Settings page, one column with headings at the left
@@ -10,8 +10,6 @@ approvedAt: 2026-12-20T12:58:41Z
 **Spec ID:** 2026-12-20-settings-layout
 
 By hand, headless, on branch head after code review. Independent QA agent: no desktop, no browser extension, no phone.
-
-**(M)** = depends on merge of it_41b769506c. Check against merged code before the run. If it differs there, merged code wins, note it in the report.
 
 Not checkable here, name it in the report:
 
@@ -28,7 +26,7 @@ macOS or Linux, `bash`, `node` 22, checkout at branch head, clean. Hard timeout 
 Two stages. Each case names its stage.
 
 - **Fake**: built web on `web/e2e/fake`, with `kit/qa.ts` below. For look, errors, offline, network.
-- **Real**: built `pernixd`, `pernix`, embedded web, fake Orca, scratch repo. Kits of `docs/specs/2026-12-18-priority-size/test-cases.md`, `docs/specs/2026-12-19-board-cards/test-cases.md`, `docs/specs/2026-12-20-foreman-messages/test-cases.md` (M), plus `kit/set` below.
+- **Real**: built `pernixd`, `pernix`, embedded web, fake Orca, scratch repo. Kits of `docs/specs/2026-12-18-priority-size/test-cases.md`, `docs/specs/2026-12-19-board-cards/test-cases.md`, plus `kit/set` below.
 
 Never: real `orca`, `claude`, `agy`, `opencode`; installed `pernixd`, its data dir, its service; a non-loopback listener. **`pernix` and `pernixd` fall back to the installed Orca app when no `orca` is on `PATH`.** Real stage starts only with `w1`, which puts the fake first and checks it. Any `STOP` line: end the run, report it.
 
@@ -43,10 +41,10 @@ Never: real `orca`, `claude`, `agy`, `opencode`; installed `pernixd`, its data d
    export pnpm_config_store_dir=$X/ps pnpm_config_cache_dir=$X/pc pnpm_config_verify_deps_before_run=false
    export PLAYWRIGHT_BROWSERS_PATH=$W/web/.cache/ms-playwright
    mkdir -p $K/rig/src/bin $X/att $X/shots
-   for d in 2026-12-18-priority-size 2026-12-19-board-cards 2026-12-20-foreman-messages 2026-12-20-settings-layout; do
+   for d in 2026-12-18-priority-size 2026-12-19-board-cards 2026-12-20-settings-layout; do
      awk -v x="$X/" '/^```[a-z]+ kit\//{f=x $2; printf "" > f; next} /^```$/{f=""} f{print > f}' docs/specs/$d/test-cases.md
    done
-   printf '. $K/more\n. $K/msg\n. $K/set\n' >> $K/lib   # sh() of kit/ui.mjs loads only kit/lib
+   printf '. $K/more\n. $K/set\n' >> $K/lib   # sh() of kit/ui.mjs loads only kit/lib
    sed "s|@W@|$W|" $K/rig/Cargo.toml > $K/rig/c && mv $K/rig/c $K/rig/Cargo.toml; cp Cargo.lock $K/rig/
    CARGO_TARGET_DIR=$K/rig-t cargo build --manifest-path $K/rig/Cargo.toml
    ```
@@ -116,9 +114,9 @@ Stage: Fake, six views. 390 px with `k.other` and `desk: false`, as drawn.
 
 Expected:
 
-- Same as picture. Allowed: texts of T1 to T20, icon `send` in foreman button (M), names of networks on 390 px, number at "Needs you", font rendering.
+- Same as picture. Allowed: texts of T1 to T20, icon `send` in foreman button, names of networks on 390 px, number at "Needs you", font rendering.
 - Measures within 1 px. 2560 px = 1440 px with more empty space at the right.
-- Foreman button beside title, at 390 px at right edge of title row (M).
+- Foreman button beside title, at 390 px at right edge of title row.
 - Step 3: tooltip has agent's name and exact id, `claude-opus-5-5`, `gpt-5.2`.
 - Step 4: logo, "Codex", no bars, no effort word, no gap that looks broken.
 - Step 5: no overlap, no cut word. Heads stand above rows from 959 px down.
@@ -175,13 +173,7 @@ Stage: Real, `WIDTHS=1440`. No reload after step 1: set `window.__qa = 1` on bot
 1. `for n in 1 2 3 4 5; do raw spike s$n small; done`. Open `/settings`, and `/board` in a second page of same context.
 2. In Settings: both switches to the other value, limit `4`, cards per column `3`. `sh("stored")` after each. Look at board column Planned.
 3. `sh("fm limit set 6")`, `hput /api/settings/auto-merge '{"on":false}'`, `hput /api/settings/auto-approve '{"on":true}'`, `hput /api/settings/cards-per-column '{"cardsPerColumn":4}'`.
-4. (M) As foreman with a message:
-
-   ```bash
-   fm watch --board --drain; m=$(msg settings "Auto Merge on, Auto Approve off, 2 cards per column")
-   fm settings auto-merge on --message $m; fm settings auto-approve off --message $m; fm settings cards-per-column 2 --message $m; stored
-   ```
-
+4. Foreman, with the human's words: `sh('fm settings cards-per-column 2 --quote "2 cards per column please." && stored')`.
 5. QA to another effort in Settings, `sh("stored")`. "Use default", `sh("stored")`.
 
 Expected:
@@ -254,7 +246,7 @@ Stage: Fake, 1440 px light, 390 px dark.
 Expected:
 
 - Step 1: "Reconnect to save." once on the page, no banner. Nothing moves.
-- Step 2: app's banner, no "Reconnect to save.". Values readable, `8` too. Every control off: both numbers, both switches, "Applies to", "Change", "Pair a device", "Remove", "Add an address", foreman button (M). No row has an error. Nothing sent.
+- Step 2: app's banner, no "Reconnect to save.". Values readable, `8` too. Every control off: both numbers, both switches, "Applies to", "Change", "Pair a device", "Remove", "Add an address", foreman button. No row has an error. Nothing sent.
 - Step 3: without reload all controls on, `8` is saved.
 
 ### TC8 Agents for all of Pernix and for a project
@@ -399,7 +391,7 @@ Expected:
 
 Covers: R8.5, R8.6
 
-Stage: Fake, head and base (M: base must contain it_41b769506c).
+Stage: Fake, head and base.
 
 1. Pictures of System page, item page and its agent dialog from both builds:
 
@@ -757,3 +749,4 @@ stored() { fm limit; fm settings auto-approve; fm settings auto-merge; fm settin
 ## Changelog
 
 - 2026-12-20: first version. Setup, both kits and the Real start run on code before this change, with the parts of `kit/msg` from the branch of it_41b769506c. Steps that need the new page, `--message` and `GET /api/settings/cards-per-column` in the fake are not run yet. Second build from base with its browser link, and picture download, not run either.
+- 2026-12-20: it_41b769506c merged as 9e6fafde, human's ruling: no `--message`, both Auto defaults human only. TC4 step 4 sets cards per column with `--quote`, marks (M) and `kit/msg` gone. Real setup and CLI part of TC4 steps 1 to 4 run on the merged code.
