@@ -176,7 +176,7 @@ function view(e: BoardEntry, now: number) {
   };
 }
 
-/** Spoken name: the same texts the card shows and its tooltips use (R6.7). */
+/** Spoken name. Tooltips show the bare value; this keeps the word, e.g. "Size Large" (R6.7). */
 export function cardName(e: BoardEntry, now: number): string {
   if (e.error !== null) return `${e.id}, Can't read this item`;
   const v = view(e, now);
