@@ -52,10 +52,11 @@ const SILENT = { n: 0, text: "" };
 const news = store(SILENT);
 const say = (text: string) => news.set({ n: news.get().n + 1, text });
 
-async function answer(id: string, ask: number, onSent: () => void) {
+/** True when the answer was sent. */
+async function answer(id: string, ask: number): Promise<boolean> {
   const k = `${id}/${ask}`;
   const cur = answers.get()[k] ?? EMPTY;
-  if (cur.state === "sending") return;
+  if (cur.state === "sending") return false;
   const sent = cur.sent ?? { key: newKey(), text: cur.text };
   put(k, { sent, state: "sending", error: undefined });
   const r = await call<MessageView>("POST", `/api/messages/${id}/answer`, {
@@ -69,25 +70,32 @@ async function answer(id: string, ask: number, onSent: () => void) {
     delete next[k];
     answers.set(next);
     say(ANSWER_SENT);
-    return onSent();
+    return true;
   }
   const no = refusal(r.fail);
-  if (!no) return put(k, { state: "failed", error: ANSWER_FAILED });
+  if (!no) {
+    put(k, { state: "failed", error: ANSWER_FAILED });
+    return false;
+  }
   const x = no.detail;
   const error = "rule" in x ? flat(ruleSegs(x.rule, {}, no.message)) : no.message;
   put(k, { sent: undefined, state: "edit", error });
+  return false;
 }
 
-/** Sends the answer. The form goes away with it, so focus that was in the form moves to its row. */
-function submit(button: HTMLElement, id: string, ask: number) {
+/** Sends the answer. Focus that was in the form goes to its row after a sent answer, else back into the form. */
+async function submit(button: HTMLButtonElement, id: string, ask: number) {
   const form = button.closest(".px-needs__answer");
   const row = button.closest("li")?.querySelector("button");
-  const inside = form?.contains(document.activeElement);
-  void answer(id, ask, () => {
-    // The disabled button or the removed form leaves focus on the body.
-    const at = document.activeElement;
-    if (inside && (!at || at === document.body || form?.contains(at))) row?.focus();
-  });
+  const from = document.activeElement;
+  // Preact queues its render when the state is set, so the new state is in the DOM after this await.
+  const sent = await answer(id, ask);
+  // The disabled button or the removed form leaves focus on the body.
+  const at = document.activeElement;
+  const stayed = !at || at === document.body || (sent ? form?.contains(at) : at === from);
+  if (!form?.contains(from) || !stayed) return;
+  if (sent || !form.isConnected) row?.focus();
+  else (button.disabled ? form.querySelector("textarea") : button)?.focus();
 }
 
 const flat = (segs: ReturnType<typeof ruleSegs>) =>
@@ -157,7 +165,7 @@ function AnswerForm({ id, ask }: { id: string; ask: number }) {
           disabled={!writable || sending || (!ro && blocked)}
           aria-busy={sending || undefined}
           aria-describedby={writable ? undefined : hint}
-          onClick={(e) => submit(e.currentTarget, id, ask)}
+          onClick={(e) => void submit(e.currentTarget, id, ask)}
         >
           {sending ? SENDING : ro ? RETRY : ANSWER}
         </Button>

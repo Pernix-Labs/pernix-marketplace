@@ -57,7 +57,12 @@ test("a question raises the count without reload and an answer lowers it", async
   const live = (t: string) => page.getByRole("status").filter({ hasText: t });
   await expect(live("New question from the foreman.")).toHaveCount(1);
   await page.getByRole("textbox", { name: "Answer" }).fill("Only on the phone.");
+  fake.dropNext(`POST /api/messages/${message().id}/answer`);
   await page.getByRole("button", { name: "Answer", exact: true }).click();
+  const retry = page.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible();
+  await expect(retry).toBeFocused();
+  await retry.click();
   await expect(count).toHaveCount(0);
   await expect(page.getByText("Waiting for the foreman")).toBeVisible();
   await expect(page.getByRole("button", { name: "Waiting for the foreman" })).toBeFocused();
