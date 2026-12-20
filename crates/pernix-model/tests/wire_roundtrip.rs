@@ -668,6 +668,7 @@ fn item_board_events() {
             at: Millis(2),
             in_progress: Some(InProgressView { count: 2, limit: 3 }),
             cards_per_column: Some(7),
+            message_questions: None,
         }
     );
     roundtrip!(
@@ -677,6 +678,7 @@ fn item_board_events() {
             at: Millis(2),
             in_progress: None,
             cards_per_column: None,
+            message_questions: None,
         }
     );
     roundtrip!(InProgressView, InProgressView { count: 4, limit: 3 });

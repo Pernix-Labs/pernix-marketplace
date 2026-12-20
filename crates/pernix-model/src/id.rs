@@ -32,6 +32,7 @@ kinds! {
     NoteK NoteId "nt",
     SubmissionK SubmissionId "rc",
     ProjectEventK ProjectEventId "pe",
+    MessageK MessageId "ms",
 }
 
 /// 5 caller-supplied random bytes tagged with a kind. 5 B, `Copy`.

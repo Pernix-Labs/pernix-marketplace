@@ -1867,6 +1867,7 @@ impl Core {
                 at: self.cfg.clock.now(),
                 in_progress: Some(self.in_progress_view()),
                 cards_per_column: Some(self.cards_per_column()),
+                message_questions: None,
             },
             out,
         );

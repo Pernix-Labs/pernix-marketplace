@@ -11,14 +11,15 @@ use pernix_model::command::{CommandKind, CreateItem, MoveArgs};
 use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
 use pernix_model::wire::{
-    AddListenAddr, AgentMatrixView, Applied, AutoApproveDefault, AutoMergeDefault, Board,
-    BoardEntry, BoardQuery, CardsPerColumn, CmdTag, Error, ErrorDetail, EventView, EventsQuery,
-    FocusTerminal, Health, ItemPath, ItemView, ListenView, LoginBound, LoginRequest, LoginsRequest,
-    MarkRead, Notes, OwnLogins, PairLink, PairRequest, ProjectCommand, ProjectEventView,
-    ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest,
-    Rendered, RepoRequest, RepoSynced, Restored, Revoked, RoleAgents, SealChanges, SearchHits,
-    SessionExchange, SessionToken, SetAutoApproveDefault, SetAutoMergeDefault, SetLimit,
-    SetRoleAgent, Staged, SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
+    AddListenAddr, AgentMatrixView, AnswerMessage, Applied, AskMessage, AutoApproveDefault,
+    AutoMergeDefault, Board, BoardEntry, BoardQuery, CardsPerColumn, CmdTag, Error, ErrorDetail,
+    EventView, EventsQuery, FinishMessage, FocusTerminal, Health, ItemPath, ItemView, ListenView,
+    LoginBound, LoginRequest, LoginsRequest, MarkRead, MessageEvent, Messages, Notes, OwnLogins,
+    PairLink, PairRequest, ProjectCommand, ProjectEventView, ProjectView, ProjectWriteResult,
+    PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered, RepoRequest, RepoSynced,
+    Restored, Revoked, RoleAgents, SealChanges, SearchHits, SessionExchange, SessionToken,
+    SetAutoApproveDefault, SetAutoMergeDefault, SetLimit, SetRoleAgent, Staged, SubmitMessage,
+    SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -89,6 +90,12 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         PairLink,
         RoleAgents,
         SetRoleAgent,
+        Messages,
+        SubmitMessage,
+        AnswerMessage,
+        AskMessage,
+        FinishMessage,
+        MessageEvent,
     );
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)
@@ -642,11 +649,11 @@ fn generated_types_additive() {
         ),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | { "size-not-allowed": { ty: ItemType, } } | "category-required";"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } };"#,
         ),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category";"#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message";"#,
         ),
         (
             "Pre.ts",
@@ -687,10 +694,11 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | { "size-not-allowed": { ty: ItemType, } } | "category-required""#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } }"#,
             &[
                 r#"import type { DagRefusal } from "./DagRefusal";"#,
                 r#"import type { ListenRefusal } from "./ListenRefusal";"#,
+                r#"import type { MessageRefusal } from "./MessageRefusal";"#,
             ][..],
         ),
         ("TextError.ts", "", &[]),
@@ -700,7 +708,7 @@ fn refusal_unions_unchanged() {
         ("ErrorKind.ts", "", &[]),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category""#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message""#,
             &[],
         ),
     ] {
