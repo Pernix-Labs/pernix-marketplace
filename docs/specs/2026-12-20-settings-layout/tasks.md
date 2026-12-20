@@ -203,7 +203,7 @@ All tasks merged back: web gates once on the spec branch, with `pnpm run build`.
   - Must not touch: `Row.tsx`, `save.ts`, `Network.tsx`, `network.css`, `a11y.spec.ts`, `axe.spec.ts` (its "role agent dialog" scan must pass unchanged), `item/RoleAgents.tsx`, `assign/roles.css`, `assign/Pickers.tsx`.
   - Acceptance: gates green. Pictures of the item page's Agents panel and its dialog before and after are equal. Size output shows no new entry module and no new preload name.
 
-- [ ] 4 Network access
+- [x] 4 Network access
   - Deps: 2
   - Files: web/src/system/Network.tsx, web/src/system/Network.test.tsx, web/src/system/network.css, web/e2e/listen.spec.ts, web/e2e/remote.spec.ts, web/e2e/axe.spec.ts, web/e2e/a11y.spec.ts
   - Agent: claude:claude-haiku-5-5:high
