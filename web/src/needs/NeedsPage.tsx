@@ -19,6 +19,7 @@ import { useMobile } from "../ui/media";
 import { StatusChip } from "../ui/StatusChip";
 import { Toast, ToastHost } from "../ui/Toast";
 import { type Sent, sendAll, UNDO_MS, type Undo, undoable } from "./bulk";
+import { MessagesSection, useMessages } from "./Messages";
 import { needsGroups, type Row } from "./model";
 import { TITLES } from "./waits";
 
@@ -58,6 +59,7 @@ function Check(p: {
 
 export function NeedsPage() {
   const { board, writable, system } = useLive();
+  const messages = useMessages();
   const mobile = useMobile();
   const now = useNow();
   const h1 = useRef<HTMLHeadingElement>(null);
@@ -95,7 +97,7 @@ export function NeedsPage() {
     if (selectable.length) setSel(new Set(selectable.map((r) => r.entry.id)));
   }
   const chosen = selectable.filter((r) => sel.has(r.entry.id));
-  const total = groups.reduce((n, g) => n + g.rows.length, 0);
+  const total = groups.reduce((n, g) => n + g.rows.length, 0) + (board?.messageQuestions ?? 0);
   const size = mobile ? "touch" : "md";
 
   const toggle = (ids: string[], on: boolean) => {
@@ -214,7 +216,7 @@ export function NeedsPage() {
         </div>
         <p class="px-needs__sub">Everything waiting on you, oldest first.</p>
       </header>
-      {board && total === 0 && (
+      {board && total === 0 && !messages?.messages.length && (
         <EmptyState
           icon="inbox"
           size={mobile ? "mobile" : "page"}
@@ -344,6 +346,7 @@ export function NeedsPage() {
           </section>
         );
       })}
+      {messages && messages.messages.length > 0 && <MessagesSection data={messages} now={now} />}
       {mod && confirming && (
         <mod.Confirm
           title={`Approve ${merges(chosen.length)}?`}
