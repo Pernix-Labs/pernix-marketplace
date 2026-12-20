@@ -259,7 +259,7 @@ In `web/`:
   - Gate: Web gates, with the four separate build commands while a size question is open. `PERNIX_PERF=1 pnpm run e2e` once for B10.
   - Acceptance: closing, rotation or page change during sending keeps key and text. Foot stays visible above the phone keyboard. "Submit" and "Retry" disabled with `RECONNECT` while not connected.
 
-- [ ] 6 Web: Messages section in Needs you
+- [x] 6 Web: Messages section in Needs you
   - Deps: 5
   - Files: web/src/needs/Messages.tsx, web/src/needs/NeedsPage.tsx, web/src/needs/needs.css, web/scripts/size-limits.mjs, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/messages.spec.ts, web/e2e/axe.spec.ts
   - Agent: claude:claude-haiku-5-5:high
