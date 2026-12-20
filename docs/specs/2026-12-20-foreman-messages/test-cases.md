@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-20T11:20:00Z
-updatedAt: 2026-12-20T18:58:00Z
-approvedAt: 2026-12-20T18:56:29Z
+updatedAt: 2026-12-20T19:04:22Z
+approvedAt: 2026-12-20T19:04:53Z
 ---
 
 # Test cases: Message the foreman from the web app
@@ -62,8 +62,8 @@ Covers: R1.1, R2.1, R2.2, R2.6, R3.1, R4.1, R4.2, R5.2, R5.3, R5.6, R6.1, R6.2, 
 
 Both widths.
 
-1. `fm watch --board --drain`. Browser: open `/board` (no items yet). Press "New item" of empty board, close. Press "New item" of top bar (phone: header). Note address.
-2. Close. `sh("raw task seed tiny")`, pick only project `p1` in board filter, open dialog again.
+1. Browser: open `/board` (no items yet). Press "New item" of empty board, close. Press "New item" of top bar (phone: header). Note address.
+2. Close. `sh("raw task seed tiny; fm watch --board --drain")`: seed first, it is an event too. Pick only project `p1` in board filter, open dialog again.
 3. Press Bold, type in it, look at Preview, back to Write. Set text to these lines, with last newline: `Board "jumps" when I drag, 5 € & <b>`, empty line, `second line 🙂`. Paste `$Q/a.png` (`paste`), pick `$Q/b.png` (`attach`), drop `$Q/a.png` (event `drop` with same `DataTransfer` as `paste`). Remove the dropped one, its inserted text too. Screenshot. Submit.
 4. Follow link in the toast. Leave page open, no reload from here.
 5. `until [ $(rings) = 1 ]; do :; done; tail -1 $M/bin/fake-orca.log`, then `fm watch --drain | tee $Q/lines`, then `fm watch --drain`.
@@ -112,7 +112,7 @@ Both widths.
    ```
 
 3. Page: read row and number. Press "Answer" with empty field and with 8193 bytes (`$Q/t8193`). Then type `Only on the phone.`
-4. `lose(page, /\/answer$/)`, "Answer". Read the field. "Retry".
+4. Hold `GET /api/messages` with `page.route`, else the live event shows the stored answer first. `lose(page, /\/answer$/)`, "Answer". Read the field. "Retry", then release.
 5. `fm watch --drain`, `fm message show $m --json`, `fm item ruling $(raw task r tiny) --quote "$(fm message show $m --json | answer)"`.
 6. `say ask2 fm message ask $m --body "Which colour?"`. Do not answer. Then:
 
@@ -274,7 +274,7 @@ Covers: R1.5, R2.8, R5.5
 
 Both widths.
 
-1. `fm watch --board --drain; export m=$(msg new-item ask); fm message ask $m --body "Which?"`. Browser: `/needs-you`, type `my answer`. Open "New item" dialog, type `before`, no items on board.
+1. `fm watch --board --drain; export m=$(msg new-item ask); fm message ask $m --body "Which?"`. Browser: `/board`, then Settings, then Needs you by navigation, each until loaded: pernixd serves their code. Type `my answer`. Open "New item" dialog, type `before`, no items on board.
 2. `sh("down")`. Wait until Submit is disabled. Type ` after`. Escape. Read "New item" in top bar or phone header, answer button on Needs you. Go to Board and Settings by navigation, read "New item" of empty board and Settings button.
 3. Second run, start again at step 1: Submit with `page.route` that aborts, so "Retry" shows, then `sh("down")`.
 4. Each run: `sh("up $NEW")`, wait until enabled. Submit or Retry. Send answer.
@@ -295,13 +295,14 @@ Covers: R2.5, R2.10, R5.8
 2. Measure: `document.documentElement.scrollWidth`, and box of every button, link and field in the dialog.
 3. `page.setViewportSize({ width: 844, height: 390 })`, read text, images, focus. Release upload. Back to 390 x 844.
 4. Open keyboard, played: `keyboard(page, 420)`. Scroll text to its end. Read box of Submit.
-5. Submit. Same measures on section "Messages to the foreman", message opened, answer field open, 300-letter text in it, with `keyboard(page, 420)`.
+5. Submit. Same measures on section "Messages to the foreman", message opened, answer field open, 300-letter text in it. Then `page.setViewportSize({ width: 390, height: 420 })`, scroll page to "Answer", read its box, press it. `keyboard` does not move a normal page.
 
 Expected:
 
 - `scrollWidth` at most 390. Each box at least 44 x 44 px.
 - Step 3: same text, both images, second one becomes done, dialog still open both ways.
-- Steps 4 and 5: Submit and "Answer" whole within top 420 px and can be pressed, text scrolls under them.
+- Step 4: Submit whole within top 420 px and can be pressed, text scrolls under it.
+- Step 5: "Answer", page scrolled, whole within the 420 px and can be pressed.
 
 ### TC11 Keyboard only, screen reader text, contrast
 
@@ -447,7 +448,7 @@ Expected:
 
 ## Check for the human
 
-- **HC1 (R2.10).** On a real iPhone or Android phone: open dialog, type ten lines with the keyboard open, Submit is visible above it, rotate, press it. Same once for "Answer". Headless browser has no keyboard, TC10 only plays its size. Not needed for a pass of this run. Result names it as open.
+- **HC1 (R2.10).** On a real iPhone or Android phone: open dialog, type ten lines with the keyboard open, Submit is visible above it, rotate, press it. Same once for "Answer" on Needs you: page may be scrolled to it, then it must be whole above the keyboard and can be pressed. No code keeps it there. Headless browser has no keyboard, TC10 only plays its size. Not needed for a pass of this run. Result names it as open.
 
 ## Coverage
 
@@ -567,3 +568,4 @@ export const keyboard = (page, height) =>
 - 2026-12-20: first version. Run so far: kit extraction, `world`, `crew`, `guard` (also refusing a wrong `orca`), doorbell receipt. Not run: every case, `up`, `cli`, `web`, `kit/msg.mjs`. They need `pernixd` with this change.
 - 2026-12-20: Q1 ruled. TC13, TC15 and Coverage follow, TC16 added for refusals.
 - 2026-12-20: Q1 ruled again (th_058124f203). TC13, TC15, TC16 and Coverage follow: cards per column with quote, both Auto defaults human only, no message id. `web` of Kit takes METHOD.
+- 2026-12-20: early QA run on 3d885629. Steps corrected in TC1 (seed before first drain), TC2 (list held), TC9 (Board and Settings opened before `down`), TC10 (real 420 px window for "Answer"). HC1: page may be scrolled.
