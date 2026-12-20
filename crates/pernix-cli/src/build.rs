@@ -283,16 +283,13 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
             }
             p.shape = Shape::Limit;
         }
-        Cmd::Settings(cli::Settings::AutoMerge { on, message }) => {
+        Cmd::Settings(cli::Settings::AutoMerge { on }) => {
             p.steps.push(match on {
                 None => Step::Read(Route::new(forms::AUTO_MERGE_DEFAULT, None)),
                 Some(on) => mutate(
                     forms::AUTO_MERGE_DEFAULT_SET,
                     None,
-                    &SetAutoMergeDefault {
-                        on: *on,
-                        message: *message,
-                    },
+                    &SetAutoMergeDefault { on: *on },
                     vec![],
                 ),
             });
@@ -313,7 +310,7 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
                 .push(mutate(forms::ROLE_AGENTS_SET, None, &body, vec![]));
             p.shape = Shape::RoleAgents;
         }
-        Cmd::Settings(cli::Settings::CardsPerColumn { n, message }) => {
+        Cmd::Settings(cli::Settings::CardsPerColumn { n, quote }) => {
             p.steps.push(match n {
                 None => Step::Read(Route::new(forms::CARDS_PER_COLUMN, None)),
                 Some(n) => mutate(
@@ -321,23 +318,20 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
                     None,
                     &SetCardsPerColumn {
                         cards_per_column: *n,
-                        message: *message,
+                        quote: opt("--quote", check_quote, quote.as_ref())?,
                     },
                     vec![],
                 ),
             });
             p.shape = Shape::CardsPerColumn;
         }
-        Cmd::Settings(cli::Settings::AutoApprove { on, message }) => {
+        Cmd::Settings(cli::Settings::AutoApprove { on }) => {
             p.steps.push(match on {
                 None => Step::Read(Route::new(forms::AUTO_APPROVE_DEFAULT, None)),
                 Some(on) => mutate(
                     forms::AUTO_APPROVE_DEFAULT_SET,
                     None,
-                    &SetAutoApproveDefault {
-                        on: *on,
-                        message: *message,
-                    },
+                    &SetAutoApproveDefault { on: *on },
                     vec![],
                 ),
             });
@@ -2270,42 +2264,6 @@ mod tests {
         };
         assert_eq!(cases.len(), 2);
         assert_eq!(cases[0].waiver.as_ref().map(|w| &*w.reason), Some("flaky"));
-    }
-
-    /// foreman-messages C10: `--message` is in the body of the three settings `PUT`s, and only there.
-    #[test]
-    fn settings_message_reaches_the_body() {
-        let cases = [
-            (
-                &["settings", "auto-merge", "on"][..],
-                forms::AUTO_MERGE_DEFAULT_SET,
-            ),
-            (
-                &["settings", "auto-approve", "off"][..],
-                forms::AUTO_APPROVE_DEFAULT_SET,
-            ),
-            (
-                &["settings", "cards-per-column", "9"][..],
-                forms::CARDS_PER_COLUMN_SET,
-            ),
-        ];
-        for (words, form) in cases {
-            let mut a = words.to_vec();
-            a.extend(["--message", MSG]);
-            let p = ok(&a);
-            let [(route, body)] = mutations(&p)[..] else {
-                panic!("{a:?}")
-            };
-            let v: serde_json::Value = serde_json::from_slice(&body.json).unwrap();
-            assert_eq!((route.method, route.path), form, "{a:?}");
-            assert_eq!(v["message"], MSG, "{a:?}");
-            let plain = ok(words);
-            let [(_, body)] = mutations(&plain)[..] else {
-                panic!("{words:?}")
-            };
-            let v: serde_json::Value = serde_json::from_slice(&body.json).unwrap();
-            assert!(v.get("message").is_none(), "{words:?}");
-        }
     }
 
     /// assignee-start C10/C11: the retry form is one unkeyed record phase; `agents` one read.

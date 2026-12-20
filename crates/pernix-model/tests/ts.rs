@@ -604,6 +604,7 @@ fn generated_types_additive() {
         "AutoApproveSetting.ts",
         "AutoApproveDefault.ts",
         "SetAutoApproveDefault.ts",
+        "CardsPerColumnSet.ts",
         "SetCardsPerColumn.ts",
     ] {
         assert!(new.contains_key(name), "{name} missing");

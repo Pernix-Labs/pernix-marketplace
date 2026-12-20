@@ -1296,7 +1296,7 @@ fn default_on_queues_merge_at_once() {
     try_cmd(&mut core, id, "m2", &foreman(), v).unwrap();
     request(&mut core, id, "m3");
     assert!(core.merge_job(w.now()).is_none(), "default off: no merge");
-    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui, None)
+    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
         .unwrap();
     assert_eq!(w.gh.calls().len(), 0, "no CI round");
     assert!(core.merge_job(w.now()).is_some(), "default on: merge job");

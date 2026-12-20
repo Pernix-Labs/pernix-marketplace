@@ -1,6 +1,6 @@
 //! Auto Merge default (auto-merge-default R2, R3.1, R3.2, R3.5, R3.6; D7, D8, D10, D11):
-//! stored in `<data>/settings.json`, H only without a message id, resolved reads, rederive
-//! without item writes, and no stale derive when the default flips during a command.
+//! stored in `<data>/settings.json`, H only, resolved reads, rederive without item writes,
+//! and no stale derive when the default flips during a command.
 //! Auto Approve default (auto-approve-default R2, R3.1, R3.2, R3.5-R3.7, R5.2; D7, D8, D10):
 //! the same, plus both defaults flipping over the four precomputed flag sets.
 //! Listen addresses (listen-addresses C2, C3; R1.8, R1.10, R2.5, R2.6): `listenAddrs` key, H only.
@@ -272,7 +272,7 @@ fn auto_merge_default_off_set_and_restart() {
     assert_eq!(env.settings(), None);
 
     let d = core
-        .set_auto_merge_default(true, &Actor::Human, Channel::Ui, None)
+        .set_auto_merge_default(true, &Actor::Human, Channel::Ui)
         .unwrap();
     assert!(d.on && core.auto_merge_default());
     assert_eq!(core.auto_merge_default_view(), d);
@@ -290,7 +290,7 @@ fn auto_merge_default_off_set_and_restart() {
     let mut core = env.core();
     assert!(core.auto_merge_default(), "survives restart");
     assert_eq!(core.limit(), 5);
-    core.set_auto_merge_default(false, &Actor::Human, Channel::CliHuman, None)
+    core.set_auto_merge_default(false, &Actor::Human, Channel::CliHuman)
         .unwrap();
     drop(core);
     let core = env.core();
@@ -354,8 +354,8 @@ fn auto_merge_default_unreadable_is_off_file_kept() {
     assert_eq!(env.bad_files(), 1);
 }
 
-/// R2.3, R2.6, D8, D11: without a message id only H sets; `changedAt`/`changedBy` stamped per
-/// channel; no item history written; a refusal changes nothing.
+/// R2.3, R2.6, D8, D11: only H sets; `changedAt`/`changedBy` stamped per channel; no item
+/// history written; a refusal changes nothing.
 #[test]
 fn default_change_logged_and_stamped() {
     let env = Env::new();
@@ -365,7 +365,7 @@ fn default_change_logged_and_stamped() {
     for actor in [agent(), Actor::System] {
         assert!(
             matches!(
-                core.set_auto_merge_default(true, &actor, Channel::CliTerminal, None),
+                core.set_auto_merge_default(true, &actor, Channel::CliTerminal),
                 Err(CoreError::Rule(RuleError::HumanOnly {
                     action: Action::SetAutoMerge
                 }))
@@ -378,7 +378,7 @@ fn default_change_logged_and_stamped() {
 
     env.clock.0.store(NOW + 5, Ordering::Relaxed);
     let d = core
-        .set_auto_merge_default(true, &Actor::Human, Channel::CliHuman, None)
+        .set_auto_merge_default(true, &Actor::Human, Channel::CliHuman)
         .unwrap();
     assert_eq!(d.changed_at, Some(Millis(NOW + 5)));
     assert_eq!(d.changed_by, Some(Channel::CliHuman));
@@ -401,7 +401,7 @@ fn resolved_read_every_combination() {
         }
     }
     for default in [false, true, false] {
-        core.set_auto_merge_default(default, &Actor::Human, Channel::Ui, None)
+        core.set_auto_merge_default(default, &Actor::Human, Channel::Ui)
             .unwrap();
         for &(ty, own, id) in &items {
             let want = own.unwrap_or(default);
@@ -442,7 +442,7 @@ fn sealed_bytes_unchanged_on_default_change() {
     assert_eq!(view(&mut core, id, Channel::Ui)["seal"], "match");
     let before = item_files(&core, id);
     for on in [true, false, true] {
-        core.set_auto_merge_default(on, &Actor::Human, Channel::Ui, None)
+        core.set_auto_merge_default(on, &Actor::Human, Channel::Ui)
             .unwrap();
         assert_eq!(item_files(&core, id), before, "default {on}");
         assert_eq!(view(&mut core, id, Channel::Ui)["autoMerge"], on);
@@ -551,7 +551,7 @@ fn default_flip_during_command_never_stale() {
         let (core, order) = (Arc::clone(&core), Arc::clone(&order));
         std::thread::spawn(move || {
             let mut c = core.lock().unwrap();
-            c.set_auto_merge_default(true, &Actor::Human, Channel::Ui, None)
+            c.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
                 .unwrap();
             order.lock().unwrap().push("flip");
         })
@@ -569,7 +569,7 @@ fn default_flip_during_command_never_stale() {
     let env = Env::new();
     let id = pr_ready(&env, "s", None);
     let mut core = env.core();
-    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui, None)
+    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
         .unwrap();
     run(&mut core, id, "t1", edit_title("Renamed"));
     assert_fresh(&mut core, id);
@@ -588,11 +588,11 @@ fn default_change_reads_no_item_file() {
     for id in [unset, off] {
         std::fs::remove_file(core.item_path(id).unwrap().join("item.md")).unwrap();
     }
-    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui, None)
+    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
         .unwrap();
     assert!(!merge_flag(&core, unset), "unset follows the default");
     assert!(merge_flag(&core, off), "own Off untouched");
-    core.set_auto_merge_default(false, &Actor::Human, Channel::Ui, None)
+    core.set_auto_merge_default(false, &Actor::Human, Channel::Ui)
         .unwrap();
     assert!(merge_flag(&core, unset) && merge_flag(&core, off));
 }
@@ -604,7 +604,7 @@ fn same_default_is_a_no_op() {
     let env = Env::new();
     let mut core = env.core();
     let d = core
-        .set_auto_merge_default(false, &Actor::Human, Channel::Ui, None)
+        .set_auto_merge_default(false, &Actor::Human, Channel::Ui)
         .unwrap();
     assert_eq!(
         (d.changed_at, d.changed_by),
@@ -614,12 +614,12 @@ fn same_default_is_a_no_op() {
     assert!(file.is_some(), "stored");
     env.clock.0.store(NOW + 5, Ordering::Relaxed);
     let again = core
-        .set_auto_merge_default(false, &Actor::Human, Channel::CliHuman, None)
+        .set_auto_merge_default(false, &Actor::Human, Channel::CliHuman)
         .unwrap();
     assert_eq!(again, d);
     assert_eq!(env.settings(), file, "file unchanged");
     let on = core
-        .set_auto_merge_default(true, &Actor::Human, Channel::CliHuman, None)
+        .set_auto_merge_default(true, &Actor::Human, Channel::CliHuman)
         .unwrap();
     assert_eq!(on.changed_at, Some(Millis(NOW + 5)));
 }
@@ -637,7 +637,7 @@ fn save_keeps_unowned_keys() {
         file,
         serde_json::json!({"inProgressLimit": 4, "autoMergeDefault": {"on": "yes"}, "later": [1]})
     );
-    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui, None)
+    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
         .unwrap();
     let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
     assert_eq!(
@@ -650,10 +650,10 @@ fn save_keeps_unowned_keys() {
     );
     // auto-approve-default R2.7: the Auto Approve save keeps the other keys, and the other
     // saves keep it.
-    core.set_auto_approve_default(false, &Actor::Human, Channel::CliHuman, None)
+    core.set_auto_approve_default(false, &Actor::Human, Channel::CliHuman)
         .unwrap();
     core.set_limit(6, &Actor::Human).unwrap();
-    core.set_auto_merge_default(false, &Actor::Human, Channel::Ui, None)
+    core.set_auto_merge_default(false, &Actor::Human, Channel::Ui)
         .unwrap();
     let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
     assert_eq!(
@@ -865,7 +865,7 @@ fn auto_approve_default_on_set_and_restart() {
     assert_eq!(env.settings(), None);
 
     let d = core
-        .set_auto_approve_default(false, &Actor::Human, Channel::Ui, None)
+        .set_auto_approve_default(false, &Actor::Human, Channel::Ui)
         .unwrap();
     assert!(!d.on && !core.auto_approve_default());
     assert_eq!(core.auto_approve_default_view(), d);
@@ -875,7 +875,7 @@ fn auto_approve_default_on_set_and_restart() {
         serde_json::json!({"autoApproveDefault": {"on": false, "changedAt": NOW, "changedBy": "ui"}})
     );
     core.set_limit(5, &Actor::Human).unwrap();
-    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui, None)
+    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
         .unwrap();
     let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
     assert_eq!(file["inProgressLimit"], 5);
@@ -887,7 +887,7 @@ fn auto_approve_default_on_set_and_restart() {
     assert!(!core.auto_approve_default(), "survives restart");
     assert!(core.auto_merge_default());
     assert_eq!(core.limit(), 5);
-    core.set_auto_approve_default(true, &Actor::Human, Channel::CliHuman, None)
+    core.set_auto_approve_default(true, &Actor::Human, Channel::CliHuman)
         .unwrap();
     drop(core);
     let core = env.core();
@@ -917,7 +917,7 @@ fn auto_approve_default_unreadable_is_off_file_kept() {
         assert_eq!(env.bad_files(), 0, "{bad}");
         let raw: serde_json::Value = serde_json::from_str(bad).unwrap();
         core.set_limit(4, &Actor::Human).unwrap();
-        core.set_auto_merge_default(true, &Actor::Human, Channel::Ui, None)
+        core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
             .unwrap();
         let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
         assert_eq!(
@@ -929,7 +929,7 @@ fn auto_approve_default_unreadable_is_off_file_kept() {
         let mut core = env.core();
         assert!(!core.auto_approve_default(), "{bad}: off after restart");
         let d = core
-            .set_auto_approve_default(true, &Actor::Human, Channel::Ui, None)
+            .set_auto_approve_default(true, &Actor::Human, Channel::Ui)
             .unwrap();
         assert!(d.on && core.auto_approve_default(), "{bad}");
         let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
@@ -992,7 +992,7 @@ fn auto_approve_default_off_when_marker_write_fails() {
     let mut core = env.core();
     std::fs::remove_dir(&tmp).unwrap();
     let d = core
-        .set_auto_approve_default(false, &Actor::Human, Channel::Ui, None)
+        .set_auto_approve_default(false, &Actor::Human, Channel::Ui)
         .unwrap();
     assert!(!d.on && d.changed_by == Some(Channel::Ui));
     let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
@@ -1000,14 +1000,13 @@ fn auto_approve_default_off_when_marker_write_fails() {
         file["autoApproveDefault"]["changedBy"], "ui",
         "Off set saved"
     );
-    core.set_auto_approve_default(true, &Actor::Human, Channel::Ui, None)
+    core.set_auto_approve_default(true, &Actor::Human, Channel::Ui)
         .unwrap();
     drop(core);
     assert!(env.core().auto_approve_default(), "On set saved");
 }
 
-/// R2.3, R2.6, D11: without a message id only H sets; `changedAt`/`changedBy` per channel; no
-/// item history.
+/// R2.3, R2.6, D11: only H sets; `changedAt`/`changedBy` per channel; no item history.
 #[test]
 fn approve_default_change_logged_and_stamped() {
     let env = Env::new();
@@ -1017,7 +1016,7 @@ fn approve_default_change_logged_and_stamped() {
     for actor in [agent(), Actor::System] {
         assert!(
             matches!(
-                core.set_auto_approve_default(false, &actor, Channel::CliTerminal, None),
+                core.set_auto_approve_default(false, &actor, Channel::CliTerminal),
                 Err(CoreError::Rule(RuleError::HumanOnly {
                     action: Action::SetAutoApprove
                 }))
@@ -1030,7 +1029,7 @@ fn approve_default_change_logged_and_stamped() {
 
     env.clock.0.store(NOW + 5, Ordering::Relaxed);
     let d = core
-        .set_auto_approve_default(false, &Actor::Human, Channel::CliHuman, None)
+        .set_auto_approve_default(false, &Actor::Human, Channel::CliHuman)
         .unwrap();
     assert_eq!(d.changed_at, Some(Millis(NOW + 5)));
     assert_eq!(d.changed_by, Some(Channel::CliHuman));
@@ -1046,7 +1045,7 @@ fn same_approve_default_is_a_no_op() {
     let env = Env::new();
     let mut core = env.core();
     let d = core
-        .set_auto_approve_default(true, &Actor::Human, Channel::Ui, None)
+        .set_auto_approve_default(true, &Actor::Human, Channel::Ui)
         .unwrap();
     assert_eq!(
         (d.changed_at, d.changed_by),
@@ -1056,12 +1055,12 @@ fn same_approve_default_is_a_no_op() {
     assert!(file.is_some(), "stored");
     env.clock.0.store(NOW + 5, Ordering::Relaxed);
     let again = core
-        .set_auto_approve_default(true, &Actor::Human, Channel::CliHuman, None)
+        .set_auto_approve_default(true, &Actor::Human, Channel::CliHuman)
         .unwrap();
     assert_eq!(again, d);
     assert_eq!(env.settings(), file, "file unchanged");
     let off = core
-        .set_auto_approve_default(false, &Actor::Human, Channel::CliHuman, None)
+        .set_auto_approve_default(false, &Actor::Human, Channel::CliHuman)
         .unwrap();
     assert_eq!(off.changed_at, Some(Millis(NOW + 5)));
 }
@@ -1092,7 +1091,7 @@ fn approve_resolved_every_combination() {
         }
     }
     for default in [true, false, true] {
-        core.set_auto_approve_default(default, &Actor::Human, Channel::Ui, None)
+        core.set_auto_approve_default(default, &Actor::Human, Channel::Ui)
             .unwrap();
         for &(ty, own, id) in &items {
             let all = if ty == ItemType::Spec {
@@ -1135,7 +1134,7 @@ fn approve_default_change_reads_no_item_file() {
     for id in [unset, own] {
         std::fs::remove_file(core.item_path(id).unwrap().join("item.md")).unwrap();
     }
-    core.set_auto_approve_default(false, &Actor::Human, Channel::Ui, None)
+    core.set_auto_approve_default(false, &Actor::Human, Channel::Ui)
         .unwrap();
     assert_eq!(
         doc_flag(&core, unset),
@@ -1143,7 +1142,7 @@ fn approve_default_change_reads_no_item_file() {
         "unset follows the default"
     );
     assert_eq!(doc_flag(&core, own), Some(true), "own set untouched");
-    core.set_auto_approve_default(true, &Actor::Human, Channel::Ui, None)
+    core.set_auto_approve_default(true, &Actor::Human, Channel::Ui)
         .unwrap();
     assert_eq!(doc_flag(&core, unset), Some(true));
     assert_eq!(doc_flag(&core, own), Some(true));
@@ -1167,11 +1166,11 @@ fn flag_sets_two_defaults_match_fresh_derive() {
     for (n, f) in seq.iter().enumerate() {
         if *f == "m" {
             let on = !core.auto_merge_default();
-            core.set_auto_merge_default(on, &Actor::Human, Channel::Ui, None)
+            core.set_auto_merge_default(on, &Actor::Human, Channel::Ui)
                 .unwrap();
         } else {
             let on = !core.auto_approve_default();
-            core.set_auto_approve_default(on, &Actor::Human, Channel::Ui, None)
+            core.set_auto_approve_default(on, &Actor::Human, Channel::Ui)
                 .unwrap();
         }
         let at = format!("step {n} {f}");
@@ -1208,22 +1207,22 @@ fn both_defaults_flip_in_one_hold_match_fresh_derive() {
         let flips: [&dyn Fn(&mut Core); 2] = if merge_first {
             [
                 &|c| {
-                    c.set_auto_merge_default(true, &Actor::Human, Channel::Ui, None)
+                    c.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
                         .unwrap();
                 },
                 &|c| {
-                    c.set_auto_approve_default(false, &Actor::Human, Channel::Ui, None)
+                    c.set_auto_approve_default(false, &Actor::Human, Channel::Ui)
                         .unwrap();
                 },
             ]
         } else {
             [
                 &|c| {
-                    c.set_auto_approve_default(false, &Actor::Human, Channel::Ui, None)
+                    c.set_auto_approve_default(false, &Actor::Human, Channel::Ui)
                         .unwrap();
                 },
                 &|c| {
-                    c.set_auto_merge_default(true, &Actor::Human, Channel::Ui, None)
+                    c.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
                         .unwrap();
                 },
             ]
@@ -1260,7 +1259,7 @@ fn sealed_bytes_unchanged_on_approve_default_change() {
     assert_eq!(view(&mut core, id, Channel::Ui)["seal"], "match");
     let before = item_files(&core, id);
     for on in [false, true, false] {
-        core.set_auto_approve_default(on, &Actor::Human, Channel::Ui, None)
+        core.set_auto_approve_default(on, &Actor::Human, Channel::Ui)
             .unwrap();
         assert_eq!(item_files(&core, id), before, "default {on}");
         let want = serde_json::to_value(if on { DocSet::ALL } else { DocSet::NONE }).unwrap();
@@ -1290,7 +1289,7 @@ fn approve_default_change_ignores_lock() {
     );
     let before = item_files(&core, id);
     for on in [false, true, false] {
-        core.set_auto_approve_default(on, &Actor::Human, Channel::Ui, None)
+        core.set_auto_approve_default(on, &Actor::Human, Channel::Ui)
             .unwrap();
         let want = serde_json::to_value(if on { DocSet::ALL } else { DocSet::NONE }).unwrap();
         assert_eq!(
@@ -1349,7 +1348,7 @@ fn approve_default_flip_during_command_never_stale() {
         let (core, order) = (Arc::clone(&core), Arc::clone(&order));
         std::thread::spawn(move || {
             let mut c = core.lock().unwrap();
-            c.set_auto_approve_default(false, &Actor::Human, Channel::Ui, None)
+            c.set_auto_approve_default(false, &Actor::Human, Channel::Ui)
                 .unwrap();
             order.lock().unwrap().push("flip");
         })
@@ -1384,7 +1383,7 @@ fn approve_default_flip_during_command_never_stale() {
     let mut core = env.core();
     let id = create_own(&mut core, "s", ItemType::Spec, None, None);
     let req = submit_doc(&mut core, id, DocKind::Requirements);
-    core.set_auto_approve_default(false, &Actor::Human, Channel::Ui, None)
+    core.set_auto_approve_default(false, &Actor::Human, Channel::Ui)
         .unwrap();
     let kind = approve(DocKind::Requirements, req, Via::AutoApprove);
     assert!(refused(run_as(
@@ -1672,7 +1671,7 @@ fn cards_per_column_damaged_reads_seven_file_kept() {
         env.write_settings(bad);
         let mut core = env.core();
         assert_eq!(core.cards_per_column(), 7, "{bad}");
-        core.set_auto_merge_default(true, &Actor::Human, Channel::Ui, None)
+        core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
             .unwrap();
         let want: serde_json::Value = serde_json::from_str(bad).unwrap();
         assert_eq!(
@@ -1683,10 +1682,10 @@ fn cards_per_column_damaged_reads_seven_file_kept() {
     }
 }
 
-/// Cards per column (R2.2): H only without a message id. An agent, the foreman included, and the
-/// system are refused `HumanOnly { action: SetCardsPerColumn }`, and nothing is written.
+/// Cards per column (R2.2, foreman-messages R7.5, R7.8): the human, or the foreman with the human's
+/// words. Everyone else is refused and nothing is written. The words survive a restart.
 #[test]
-fn cards_per_column_human_only() {
+fn cards_per_column_who_may_set() {
     let env = Env::new();
     let mut core = env.core();
     let worker = match agent() {
@@ -1696,18 +1695,40 @@ fn cards_per_column_human_only() {
         }),
         _ => unreachable!(),
     };
-    for actor in [agent(), worker, Actor::System] {
-        let e = core.set_cards_per_column(9, &actor, None);
-        assert!(
-            matches!(
-                e,
-                Err(CoreError::Rule(RuleError::HumanOnly {
-                    action: Action::SetCardsPerColumn
-                }))
-            ),
-            "{e:?}"
-        );
+    let human_only = RuleError::HumanOnly {
+        action: Action::SetCardsPerColumn,
+    };
+    let text = |q: &str| RuleError::Text(pernix_model::text::check_quote(q).unwrap_err());
+    let long = "x".repeat(8193);
+    for (actor, quote, want) in [
+        (worker, None, human_only.clone()),
+        (worker, Some("Nine cards."), human_only.clone()),
+        (Actor::System, None, human_only),
+        (agent(), None, RuleError::HumanWordRequired),
+        (agent(), Some(" "), text(" ")),
+        (agent(), Some(&*long), text(&long)),
+    ] {
+        match core.set_cards_per_column(9, &actor, quote.map(Into::into)) {
+            Err(CoreError::Rule(e)) => assert_eq!(e, want),
+            r => panic!("{actor:?}: {r:?}"),
+        }
     }
     assert_eq!(env.settings(), None);
     assert_eq!(core.cards_per_column(), 7);
+
+    let set = core.set_cards_per_column(9, &agent(), Some("Nine cards.".into()));
+    assert_eq!(set.unwrap(), 9);
+    let check = |core: Core| {
+        let v = core.cards_per_column_view();
+        assert_eq!(v.cards_per_column, 9);
+        let [h] = &v.history[..] else {
+            panic!("{:?}", v.history)
+        };
+        assert_eq!(
+            (h.cards_per_column, h.by, &*h.quote),
+            (9, agent(), "Nine cards.")
+        );
+    };
+    check(core);
+    check(env.core());
 }

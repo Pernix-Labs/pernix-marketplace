@@ -20,9 +20,9 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, FlagSet, Handle,
-    IdemKey, Item, ItemId, ItemType, MachineName, MediaType, MessageId, MessageKind,
-    MessageRefusal, MessageState, Millis, ModelName, Observations, Op, PostId, QaPhase, RepoKey,
-    Role, RuleError, SealCheck, TextError, TextField, ThreadId, ThreadState,
+    IdemKey, Item, ItemId, ItemType, MachineName, MediaType, MessageId, Millis, ModelName,
+    Observations, Op, PostId, QaPhase, RepoKey, Role, RuleError, SealCheck, TextError, TextField,
+    ThreadId, ThreadState,
 };
 use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
@@ -2264,33 +2264,7 @@ impl Core {
         })
     }
 
-    /// Who may change a setting (foreman-messages C10): the human, or the foreman with the id of
-    /// an unfinished settings message. Returns the `by` words of the log line.
-    fn may_set(
-        &self,
-        actor: &Actor,
-        message: Option<MessageId>,
-        action: pernix_model::Action,
-    ) -> Result<String, CoreError> {
-        let refused = || CoreError::Rule(RuleError::HumanOnly { action });
-        match (actor, message) {
-            (Actor::Human, _) => Ok("human".into()),
-            (Actor::Agent(a), Some(id)) if a.foreman => {
-                let m = self.messages.get(id)?;
-                match (m.kind, m.state()) {
-                    (MessageKind::NewItem, _) => Err(refused()),
-                    (_, MessageState::Done) => Err(CoreError::Rule(RuleError::Message {
-                        code: MessageRefusal::Done,
-                    })),
-                    _ => Ok(format!("{} for {id}", a.handle.as_str())),
-                }
-            }
-            _ => Err(refused()),
-        }
-    }
-
-    /// Sets the Auto Merge default (R2.2, R2.3, R2.6): the human, or the foreman with a settings
-    /// message (C10), written before it applies, then
+    /// Sets the Auto Merge default (R2.2, R2.3, R2.6): H only, written before it applies, then
     /// unset Spec and Task items swap to their flags under the new default (no item read, review F3) and
     /// UI streams get one `resync` frame. The stored value again is a no-op (review F6); an
     /// unstored default set to off is stored, the human chose it. One `&mut self` call, so no
@@ -2300,9 +2274,12 @@ impl Core {
         on: bool,
         actor: &Actor,
         channel: Channel,
-        message: Option<MessageId>,
     ) -> Result<wire::AutoMergeDefault, CoreError> {
-        let by = self.may_set(actor, message, pernix_model::Action::SetAutoMerge)?;
+        if *actor != Actor::Human {
+            return Err(CoreError::Rule(RuleError::HumanOnly {
+                action: pernix_model::Action::SetAutoMerge,
+            }));
+        }
         if self.settings.auto_merge.is_some_and(|d| d.on == on) {
             return Ok(self.auto_merge_default_view());
         }
@@ -2322,7 +2299,7 @@ impl Core {
         let word = |b: bool| if b { "on" } else { "off" };
         let ch = serde_json::to_value(channel).unwrap_or_default();
         eprintln!(
-            "pernixd: settings auto-merge-default {} -> {} by {by} ({})",
+            "pernixd: settings auto-merge-default {} -> {} by human ({})",
             word(old),
             word(on),
             ch.as_str().unwrap_or("?")
@@ -2359,17 +2336,20 @@ impl Core {
             })
     }
 
-    /// Sets the Auto Approve default (R2.2, R2.3, R2.6), as `set_auto_merge_default` (C10 for the
-    /// foreman), written before it applies, then unset Spec items swap to their flags under the new
+    /// Sets the Auto Approve default (R2.2, R2.3, R2.6), as `set_auto_merge_default`: H only,
+    /// written before it applies, then unset Spec items swap to their flags under the new
     /// default (D10, no item read) and UI streams get one `resync` frame. No lock check (R5.2).
     pub fn set_auto_approve_default(
         &mut self,
         on: bool,
         actor: &Actor,
         channel: Channel,
-        message: Option<MessageId>,
     ) -> Result<wire::AutoApproveDefault, CoreError> {
-        let by = self.may_set(actor, message, pernix_model::Action::SetAutoApprove)?;
+        if *actor != Actor::Human {
+            return Err(CoreError::Rule(RuleError::HumanOnly {
+                action: pernix_model::Action::SetAutoApprove,
+            }));
+        }
         if self.settings.auto_approve.is_some_and(|d| d.on == on) {
             return Ok(self.auto_approve_default_view());
         }
@@ -2390,7 +2370,7 @@ impl Core {
         let word = |b: bool| if b { "on" } else { "off" };
         let ch = serde_json::to_value(channel).unwrap_or_default();
         eprintln!(
-            "pernixd: settings auto-approve-default {} -> {} by {by} ({})",
+            "pernixd: settings auto-approve-default {} -> {} by human ({})",
             word(old),
             word(on),
             ch.as_str().unwrap_or("?")
@@ -4012,24 +3992,55 @@ impl Core {
             .unwrap_or(settings::DEFAULT_CARDS_PER_COLUMN)
     }
 
-    /// Sets the cards per column (cards-per-column C2): the human, or the foreman with a settings
-    /// message (C10), `1..=99`, written before it applies.
+    /// The value with every quoted change as `GET` and `PUT /api/settings/cards-per-column`
+    /// serve it (foreman-messages C10).
+    pub fn cards_per_column_view(&self) -> wire::CardsPerColumn {
+        wire::CardsPerColumn {
+            cards_per_column: self.cards_per_column(),
+            history: self.settings.cards_changes.clone(),
+        }
+    }
+
+    /// Sets the cards per column (cards-per-column C2): the human, or the foreman with the human's
+    /// quote (foreman-messages C10), `1..=99`, written before it applies. A change with a quote is
+    /// kept with actor, time and quote.
     /// No item changes; UI streams get one `resync`, so every open board reads again.
     pub fn set_cards_per_column(
         &mut self,
         n: u16,
         actor: &Actor,
-        message: Option<MessageId>,
+        quote: Option<Box<str>>,
     ) -> Result<u16, CoreError> {
-        let by = self.may_set(actor, message, pernix_model::Action::SetCardsPerColumn)?;
+        let by = match actor {
+            Actor::Human => "human",
+            Actor::Agent(a) if a.foreman => a.handle.as_str(),
+            _ => {
+                return Err(CoreError::Rule(RuleError::HumanOnly {
+                    action: pernix_model::Action::SetCardsPerColumn,
+                }));
+            }
+        };
+        if *actor != Actor::Human && quote.is_none() {
+            return Err(CoreError::Rule(RuleError::HumanWordRequired));
+        }
+        if let Some(q) = &quote {
+            pernix_model::text::check_quote(q).map_err(|e| CoreError::Rule(RuleError::Text(e)))?;
+        }
         if !settings::CARDS_RANGE.contains(&n) {
             return Err(CoreError::BadRequest("cardsPerColumn"));
         }
         let old = self.cards_per_column();
-        self.save_settings(Settings {
-            cards_per_column: Some(n),
-            ..self.settings.clone()
-        })?;
+        let mut next = self.settings.clone();
+        next.cards_per_column = Some(n);
+        // shortcut: no cap, each entry needs the human's word; cap it when settings.json grows.
+        next.cards_changes
+            .extend(quote.map(|quote| wire::CardsPerColumnSet {
+                cards_per_column: n,
+                at: self.cfg.clock.now(),
+                by: *actor,
+                quote,
+            }));
+        self.save_settings(next)?;
         eprintln!("pernixd: settings cards-per-column {old} -> {n} by {by}");
         self.log.resync();
         Ok(n)

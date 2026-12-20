@@ -564,31 +564,25 @@ pub enum LimitSet {
 
 #[derive(Debug, Subcommand)]
 pub enum Settings {
-    /// Auto Merge default of Spec and Task items set to Use default; on or off sets it (human, or foreman with --message).
+    /// Auto Merge default of Spec and Task items set to Use default; on or off sets it (human only).
     /// GET|PUT /api/settings/auto-merge
     AutoMerge {
         #[arg(value_parser = on_off)]
         on: Option<bool>,
-        /// The foreman's unfinished settings message.
-        #[arg(long, value_parser = de::<MessageId>, requires = "on")]
-        message: Option<MessageId>,
     },
-    /// Auto Approve default of Spec items set to Use default; on or off sets it (human, or foreman with --message).
+    /// Auto Approve default of Spec items set to Use default; on or off sets it (human only).
     /// GET|PUT /api/settings/auto-approve
     AutoApprove {
         #[arg(value_parser = on_off)]
         on: Option<bool>,
-        /// The foreman's unfinished settings message.
-        #[arg(long, value_parser = de::<MessageId>, requires = "on")]
-        message: Option<MessageId>,
     },
-    /// Cards per board column before "Show n more", 1-99; a number sets it (human, or foreman with --message).
+    /// Cards per board column before "Show n more", 1-99; a number sets it (human, or foreman with --quote).
     /// GET|PUT /api/settings/cards-per-column
     CardsPerColumn {
         n: Option<u16>,
-        /// The foreman's unfinished settings message.
-        #[arg(long, value_parser = de::<MessageId>, requires = "n")]
-        message: Option<MessageId>,
+        /// The human's words, verbatim.
+        #[arg(long, requires = "n")]
+        quote: Option<String>,
     },
     /// Addresses the web UI also listens on, beyond loopback. GET /api/settings/listen
     Listen(ListenArgs),

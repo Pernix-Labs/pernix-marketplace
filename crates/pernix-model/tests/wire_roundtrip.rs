@@ -1879,13 +1879,7 @@ fn old_bodies_decode() {
 
 #[test]
 fn auto_merge_default_wire() {
-    roundtrip!(
-        SetAutoMergeDefault,
-        SetAutoMergeDefault {
-            on: true,
-            message: None
-        }
-    );
+    roundtrip!(SetAutoMergeDefault, SetAutoMergeDefault { on: true });
     assert!(serde_json::from_str::<SetAutoMergeDefault>(r#"{"on":true,"x":1}"#).is_err());
     assert!(serde_json::from_str::<SetAutoMergeDefault>(r#"{"on":"yes"}"#).is_err());
     roundtrip!(
@@ -1960,19 +1954,19 @@ fn old_auto_approve_bodies_decode() {
 
 #[test]
 fn auto_approve_default_wire() {
-    roundtrip!(
-        SetAutoApproveDefault,
-        SetAutoApproveDefault {
-            on: true,
-            message: None
-        }
-    );
+    roundtrip!(SetAutoApproveDefault, SetAutoApproveDefault { on: true });
     assert!(serde_json::from_str::<SetAutoApproveDefault>(r#"{"on":true,"x":1}"#).is_err());
     assert!(serde_json::from_str::<SetAutoApproveDefault>(r#"{"on":"yes"}"#).is_err());
     roundtrip!(
         CardsPerColumn,
         CardsPerColumn {
-            cards_per_column: 7
+            cards_per_column: 7,
+            history: vec![CardsPerColumnSet {
+                cards_per_column: 7,
+                at: Millis(1),
+                by: Actor::Human,
+                quote: "Seven cards.".into(),
+            }]
         }
     );
     assert!(serde_json::from_str::<CardsPerColumn>(r#"{"cardsPerColumn":7,"x":1}"#).is_err());

@@ -187,7 +187,21 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
         }
         Shape::CardsPerColumn => {
             let c: CardsPerColumn = decode(&v)?;
-            w(writeln!(out, "Cards per column: {}", c.cards_per_column))
+            w(writeln!(out, "Cards per column: {}", c.cards_per_column))?;
+            if !c.history.is_empty() {
+                w(writeln!(out, "changed on the human's word:"))?;
+            }
+            for h in &c.history {
+                w(writeln!(
+                    out,
+                    "{}  set {} by {}  quote \"{}\"",
+                    h.cards_per_column,
+                    utc(h.at),
+                    by_actor(&h.by),
+                    h.quote
+                ))?;
+            }
+            Ok(())
         }
         Shape::Listen => listen(out, &decode(&v)?),
         Shape::MessageList => message_list(out, &decode(&v)?),
