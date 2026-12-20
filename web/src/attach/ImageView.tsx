@@ -4,8 +4,10 @@ import type { AttachmentView } from "../api";
 import { attachmentUrl } from "../client/attachments";
 import { useRoute } from "../router";
 import { Button } from "../ui/Button";
+import { IconButton } from "../ui/IconButton";
 import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
+import { display } from "./display";
 
 const FAILED = "Couldn't load this image.";
 
@@ -17,7 +19,7 @@ const keep =
   };
 
 type Pt = { x: number; y: number };
-type Shown = { scale: number; x: number; y: number };
+type View = { scale: number; x: number; y: number; w: number };
 
 const gap = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 const mid = (t: TouchList): Pt => ({
@@ -30,7 +32,7 @@ const centre = (el: HTMLElement): Pt => {
 };
 
 /** Opens the image in its own root on `body`, so a layout change does not close it (D1). */
-export function openImage(thumb: HTMLElement, item: string, a: AttachmentView) {
+export function openImage(thumb: HTMLElement, item: string, a: AttachmentView, all = [a]) {
   if (!thumb.isConnected || document.querySelector(".px-imgview")) return;
   const host = document.body.appendChild(document.createElement("div"));
   const close = () => {
@@ -43,16 +45,35 @@ export function openImage(thumb: HTMLElement, item: string, a: AttachmentView) {
         );
     back?.focus();
   };
-  render(<ImageView item={item} a={a} onClose={close} />, host);
+  render(<ImageView item={item} a={a} all={all} onClose={close} />, host);
 }
 
-function ImageView({ item, a, onClose }: { item: string; a: AttachmentView; onClose: () => void }) {
+function ImageView({
+  item,
+  a,
+  all,
+  onClose,
+}: {
+  item: string;
+  a: AttachmentView;
+  all: AttachmentView[];
+  onClose: () => void;
+}) {
   const mobile = useMobile();
   const url = useRoute().url;
   const first = useRef(url);
+  const list = all.filter((x) => display(x) === "image");
+  const n = list.length;
+  const [at, setAt] = useState(() =>
+    Math.max(
+      0,
+      list.findIndex((x) => x.id === a.id),
+    ),
+  );
+  const pic = list[at] ?? a;
   const area = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
-  const shown = useRef<Shown>({ scale: 0, x: 0, y: 0 });
+  const view = useRef<View>({ scale: 0, x: 0, y: 0, w: 0 });
   const open = useRef(1);
   const drag = useRef<{ x: number; y: number; sx: number; sy: number; on: boolean } | null>(null);
   const moved = useRef(false);
@@ -62,14 +83,17 @@ function ImageView({ item, a, onClose }: { item: string; a: AttachmentView; onCl
   const [zoomed, setZoomed] = useState(false);
   const [over, setOver] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [status, setStatus] = useState("");
 
-  const cur = () => shown.current.scale || open.current;
+  const cur = () => view.current.scale || open.current;
 
   const record = () => {
     const el = area.current;
     if (!el) return;
-    shown.current = { ...shown.current, x: el.scrollLeft, y: el.scrollTop };
-    setZoomed(shown.current.scale > 0);
+    // Without inline width the image is not zoomed, so its scroll position is no spot to keep.
+    if (img.current?.style.width)
+      view.current = { ...view.current, x: el.scrollLeft, y: el.scrollTop };
+    setZoomed(view.current.scale > 0);
     setOver(el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight);
   };
 
@@ -77,7 +101,8 @@ function ImageView({ item, a, onClose }: { item: string; a: AttachmentView; onCl
     const i = img.current;
     if (!i) return;
     const k = scale > open.current ? Math.min(scale, 2) : 0;
-    shown.current.scale = k;
+    view.current.scale = k;
+    view.current.w = i.naturalWidth;
     i.style.visibility = "visible";
     i.style.width = k ? `${k * i.naturalWidth}px` : "";
     i.style.maxWidth = i.style.maxHeight = k ? "none" : "";
@@ -115,11 +140,20 @@ function ImageView({ item, a, onClose }: { item: string; a: AttachmentView; onCl
     record();
   };
 
-  const toggle = (at: Pt) => zoom(shown.current.scale ? 0 : open.current > 1 / 1.5 ? 2 : 1, at, at);
+  const toggle = (at: Pt) => zoom(view.current.scale ? 0 : open.current > 1 / 1.5 ? 2 : 1, at, at);
 
   const onLoad = () => {
     measure();
-    show(shown.current.scale, shown.current.x, shown.current.y);
+    const v = view.current;
+    if (img.current?.naturalWidth === v.w) show(v.scale, v.x, v.y);
+    else show(0, 0, 0);
+  };
+
+  const go = (step: number) => {
+    const next = (at + step + n) % n;
+    setAt(next);
+    setFailed(false);
+    setStatus(`${list[next].name}, ${next + 1} of ${n}`);
   };
 
   const onClick = (e: MouseEvent) => {
@@ -196,7 +230,7 @@ function ImageView({ item, a, onClose }: { item: string; a: AttachmentView; onCl
     const onResize = () => {
       if (!img.current?.naturalWidth) return;
       measure();
-      show(shown.current.scale, shown.current.x, shown.current.y);
+      show(view.current.scale, view.current.x, view.current.y);
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
@@ -254,13 +288,33 @@ function ImageView({ item, a, onClose }: { item: string; a: AttachmentView; onCl
 
   return (
     <Overlay
-      title={a.name}
-      heading={<span class="px-imgview__name">{a.name}</span>}
+      title={pic.name}
+      heading={<span class="px-imgview__name">{pic.name}</span>}
       size="fit"
       onClose={onClose}
       closeOnOutside
       footer={
         <div class="px-imgview__bar">
+          {n > 1 && (
+            <IconButton
+              icon="chevron-left"
+              label="Previous image"
+              size={mobile ? "touch" : "sm"}
+              onClick={() => go(-1)}
+            />
+          )}
+          {n > 1 && <span>{`${at + 1} of ${n}`}</span>}
+          {n > 1 && (
+            <IconButton
+              icon="chevron-right"
+              label="Next image"
+              size={mobile ? "touch" : "sm"}
+              onClick={() => go(1)}
+            />
+          )}
+          <span class="px-sr-only" role="status">
+            {status}
+          </span>
           {!failed && (
             <Button
               variant="ghost"
@@ -278,7 +332,7 @@ function ImageView({ item, a, onClose }: { item: string; a: AttachmentView; onCl
     >
       <div
         ref={keep(area)}
-        class="px-imgview"
+        class={`px-imgview${n > 1 ? " px-imgview--set" : ""}`}
         tabIndex={over ? 0 : -1}
         {...(over ? { role: "group", "aria-label": "Zoomed image" } : {})}
         onPointerDown={onDown}
@@ -302,9 +356,10 @@ function ImageView({ item, a, onClose }: { item: string; a: AttachmentView; onCl
         ) : (
           // biome-ignore lint/a11y/useKeyWithClickEvents: the Zoom button is the keyboard route
           <img
+            key={pic.id}
             ref={keep(img)}
-            src={attachmentUrl(item, a.id)}
-            alt={a.name}
+            src={attachmentUrl(item, pic.id)}
+            alt={pic.name}
             draggable={false}
             onLoad={onLoad}
             onError={() => setFailed(true)}

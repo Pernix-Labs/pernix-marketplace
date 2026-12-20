@@ -35,6 +35,12 @@
   cursor: zoom-in;
   visibility: hidden;
 }
+/* Same size for every image of the post, so the buttons stay under the pointer. */
+.px-imgview--set {
+  width: 90vw;
+  max-width: 100%;
+  height: calc(90dvh - 9rem);
+}
 .px-imgview p {
   margin: auto;
 }

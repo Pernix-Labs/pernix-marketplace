@@ -37,6 +37,7 @@ const SMALL = png(40, 30);
 const PORTRAIT = png(300, 900);
 const TALL = png(600, 1800);
 const TALL_NAME = "tall.png";
+const SECOND = png(300, 200);
 const SPOT = { scrim: { x: 2, y: 2 }, scrimOther: { x: 2, y: 60 } } as const;
 const CLOSING = [
   { from: "image", to: "scrim", open: true },
@@ -137,9 +138,15 @@ test("a portrait thumbnail in a thread post is centred in its tile", async ({ pa
   expect(ib.x + ib.width / 2).toBeCloseTo(tb.x + tb.width / 2, 0);
 });
 
-async function tallInPost(page: Page, fake: Fake) {
+async function tallInPost(page: Page, fake: Fake, more = false) {
   const t = thread({
-    posts: [post({ id: "po_0000000004", bodyHtml: "<p>Tall shot</p>", images: ["at_0000000041"] })],
+    posts: [
+      post({
+        id: "po_0000000004",
+        bodyHtml: "<p>Tall shot</p>",
+        images: more ? ["at_0000000041", "at_0000000042"] : ["at_0000000041"],
+      }),
+    ],
   });
   const tall = attachment({
     id: "at_0000000041",
@@ -149,9 +156,21 @@ async function tallInPost(page: Page, fake: Fake) {
     origin: { post: { thread: t.id, post: "po_0000000004" } },
   });
   fake.addAttachment(ID, tall, TALL);
-  await ready(page, fake, view({ threads: [t], attachments: [tall] }));
+  const attachments = [tall];
+  if (more) {
+    const second = attachment({
+      id: "at_0000000042",
+      name: "second.png",
+      media: "png",
+      size: SECOND.length,
+      origin: { post: { thread: t.id, post: "po_0000000004" } },
+    });
+    fake.addAttachment(ID, second, SECOND);
+    attachments.push(second);
+  }
+  await ready(page, fake, view({ threads: [t], attachments }));
   await page.goto(`/items/${ID}/threads?thread=${t.id}`);
-  const thumb = page.locator(".px-post__thumb");
+  const thumb = page.locator(".px-post__thumb").first();
   await expect(thumb.locator("img")).toHaveJSProperty("complete", true);
   return thumb;
 }
@@ -213,7 +232,7 @@ test("window 1440 to 320 px: zoomed image, controls and page width hold (R2.9-R2
   fake,
 }) => {
   test.skip(phone(page), "desktop only");
-  const thumb = await tallInPost(page, fake);
+  const thumb = await tallInPost(page, fake, true);
   await thumb.click();
   const dialog = page.getByRole("dialog", { name: TALL_NAME });
   const img = dialog.getByRole("img", { name: TALL_NAME });
@@ -254,6 +273,12 @@ test("window 1440 to 320 px: zoomed image, controls and page width hold (R2.9-R2
     }
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const modal = page.getByRole("dialog");
+  await expect(dialog.getByText("1 of 2", { exact: true })).toBeVisible();
+  await modal.getByRole("button", { name: "Next image" }).click();
+  await expect(modal.getByText("2 of 2", { exact: true })).toBeVisible();
+  await modal.getByRole("button", { name: "Previous image" }).click();
+  await expect(modal.getByText("1 of 2", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(thumb).toBeFocused();
@@ -374,4 +399,157 @@ test("zoom: a pinch on a phone grows the image up to 2 x own size, page zoom sta
   await touch("touchEnd", 0);
   await expect.poll(async () => (await img.boundingBox())?.width ?? 0).toBeCloseTo(own * 2, 0);
   expect(await page.evaluate(() => window.visualViewport?.scale)).toBe(1);
+});
+
+test("several images: Previous, Next and position keep zoom and spot for the same width, wrap both ways, announce (R4.5, R5.1-R5.10, R6.2, R6.5, R6.6)", async ({
+  page,
+  fake,
+}) => {
+  const t = thread({
+    posts: [
+      post({
+        id: "po_0000000005",
+        bodyHtml: "<p>Layouts</p>",
+        images: [
+          "at_0000000051",
+          "at_0000000052",
+          "at_0000000053",
+          "at_0000000054",
+          "at_0000000055",
+        ],
+      }),
+    ],
+  });
+  const origin = { post: { thread: t.id, post: "po_0000000005" } };
+  const A = png(1800, 3000);
+  const NOTE = Buffer.from("# Notes");
+  const B = png(1800, 1000);
+  const C = png(900, 1200);
+  const BROKEN = Buffer.from("not a png");
+  const attA = attachment({
+    id: "at_0000000051",
+    name: "direction-A.png",
+    media: "png",
+    size: A.length,
+    origin,
+  });
+  const note = attachment({
+    id: "at_0000000052",
+    name: "notes.md",
+    media: "markdown",
+    size: NOTE.length,
+    origin,
+  });
+  const attB = attachment({
+    id: "at_0000000053",
+    name: "direction-B.png",
+    media: "png",
+    size: B.length,
+    origin,
+  });
+  const attC = attachment({
+    id: "at_0000000054",
+    name: "wide.png",
+    media: "png",
+    size: C.length,
+    origin,
+  });
+  const broken = attachment({
+    id: "at_0000000055",
+    name: "broken.png",
+    media: "png",
+    size: BROKEN.length,
+    origin,
+  });
+  fake.addAttachment(ID, attA, A);
+  fake.addAttachment(ID, note, NOTE);
+  fake.addAttachment(ID, attB, B);
+  fake.addAttachment(ID, attC, C);
+  fake.addAttachment(ID, broken, BROKEN);
+  await ready(page, fake, view({ threads: [t], attachments: [attA, note, attB, attC, broken] }));
+  await page.goto(`/items/${ID}/threads?thread=${t.id}`);
+
+  const thumbs = page.locator(".px-post__thumb");
+  await expect(thumbs).toHaveCount(4);
+  const modal = page.getByRole("dialog");
+  const area = modal.locator(".px-imgview");
+  const next = modal.getByRole("button", { name: "Next image" });
+  const prev = modal.getByRole("button", { name: "Previous image" });
+  const zoomIn = modal.getByRole("button", { name: "Zoom in" });
+  const zoomOut = modal.getByRole("button", { name: "Zoom out" });
+  const width = async (l: Locator) => (await l.boundingBox())?.width ?? Number.NaN;
+  const bottomGap = async (img: Locator) => {
+    const i = await img.boundingBox();
+    const r = await area.boundingBox();
+    if (!i || !r) throw new Error("no box");
+    return Math.abs(r.y + r.height - (i.y + i.height));
+  };
+
+  await thumbs.first().click();
+  await expect(modal).toHaveAccessibleName("direction-A.png");
+  await expect(modal.getByRole("img", { name: "direction-A.png" })).toBeVisible();
+  await expect(modal.getByText("1 of 4", { exact: true })).toBeVisible();
+  await expect(modal.getByRole("status")).toHaveText("");
+  await zoomIn.click();
+  await expect(zoomOut).toBeVisible();
+  await area.evaluate((el) => {
+    el.scrollLeft = 300;
+    el.scrollTop = 1500;
+  });
+  await expect.poll(() => area.evaluate((el) => el.scrollTop)).toBe(1500);
+
+  await next.click();
+  const imgB = modal.getByRole("img", { name: "direction-B.png" });
+  await expect(modal).toHaveAccessibleName("direction-B.png");
+  await expect(imgB).toBeVisible();
+  await expect(modal.getByText("2 of 4", { exact: true })).toBeVisible();
+  await expect(modal.getByRole("status")).toHaveText("direction-B.png, 2 of 4");
+  await expect(next).toBeFocused();
+  await expect(zoomOut).toBeVisible();
+  await expect.poll(() => width(imgB)).toBeCloseTo(1800, 0);
+  await expect.poll(() => area.evaluate((el) => el.scrollLeft)).toBeCloseTo(300, 0);
+  await expect.poll(() => bottomGap(imgB)).toBeLessThan(1);
+
+  await expect(area).toHaveAttribute("tabindex", "0");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(area).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(next).toBeFocused();
+
+  await next.click();
+  const imgC = modal.getByRole("img", { name: "wide.png" });
+  await expect(modal).toHaveAccessibleName("wide.png");
+  await expect(imgC).toBeVisible();
+  await expect(modal.getByRole("status")).toHaveText("wide.png, 3 of 4");
+  await expect(zoomIn).toBeVisible();
+  const [c, r] = await Promise.all([imgC.boundingBox(), area.boundingBox()]);
+  if (!c || !r) throw new Error("no box");
+  expect(c.width).toBeLessThanOrEqual(r.width + 1);
+  expect(c.height).toBeLessThanOrEqual(r.height + 1);
+  expect(c.width / c.height).toBeCloseTo(0.75, 2);
+
+  await next.click();
+  await expect(modal).toHaveAccessibleName("broken.png");
+  await expect(modal.getByRole("alert")).toHaveText("Couldn't load this image.");
+  await expect(zoomIn).toHaveCount(0);
+  await expect(zoomOut).toHaveCount(0);
+  await expect(modal.getByRole("status")).toHaveText("broken.png, 4 of 4");
+  await expect(next).toBeFocused();
+
+  await next.click();
+  await expect(modal).toHaveAccessibleName("direction-A.png");
+  await expect(modal.getByRole("img", { name: "direction-A.png" })).toBeVisible();
+  await expect(modal.getByRole("status")).toHaveText("direction-A.png, 1 of 4");
+  await expect(zoomIn).toBeVisible();
+
+  await prev.click();
+  await expect(modal).toHaveAccessibleName("broken.png");
+  await expect(modal.getByRole("status")).toHaveText("broken.png, 4 of 4");
+  await expect(prev).toBeFocused();
+
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  await expect(thumbs.first()).toBeFocused();
 });

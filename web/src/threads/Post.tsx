@@ -25,7 +25,7 @@ export function timeText(ms: number, now: number): string {
     : `${d.toLocaleDateString("en-GB", DAY)} ${hm}`;
 }
 
-function Image({ item, a }: { item: string; a: AttachmentView }) {
+function Image({ item, a, all }: { item: string; a: AttachmentView; all: AttachmentView[] }) {
   return (
     <span class="px-post__image">
       <button
@@ -34,7 +34,7 @@ function Image({ item, a }: { item: string; a: AttachmentView }) {
         onClick={(e) => {
           const thumb = e.currentTarget;
           import("../attach/upload").then(
-            (m) => m.openImage(thumb, item, a),
+            (m) => m.openImage(thumb, item, a, all),
             () => toast("error", OPEN_FAILED),
           );
         }}
@@ -69,6 +69,7 @@ export function Post({
   const name = authorText(a);
   const agent = typeof a === "object" ? a.agent : null;
   const kind = agent ? "agent" : a;
+  const files = p.images.flatMap((id) => attachments.find((x) => x.id === id) ?? []);
   let meta: ComponentChildren = time;
   if (a === "system") meta = `${time} · daemon`;
   else if (agent && !mobile)
@@ -118,17 +119,15 @@ export function Post({
       )}
       {p.images.length > 0 && (
         <p class="px-post__images">
-          {p.images.map((id) => {
-            const at = attachments.find((x) => x.id === id);
-            if (!at) return null;
-            return display(at) === "image" ? (
-              <Image key={id} item={item} a={at} />
+          {files.map((at) =>
+            display(at) === "image" ? (
+              <Image key={at.id} item={item} a={at} all={files} />
             ) : (
-              <a key={id} href={attachmentUrl(item, id)} download={at.name}>
+              <a key={at.id} href={attachmentUrl(item, at.id)} download={at.name}>
                 {at.name}
               </a>
-            );
-          })}
+            ),
+          )}
         </p>
       )}
     </article>
