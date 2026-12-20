@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-12-20T12:43:30Z
 updatedAt: 2026-12-20T12:44:52Z
-approvedAt: null
+approvedAt: 2026-12-20T12:46:27Z
 ---
 
 # Design: Read the details of a tall or large image
