@@ -94,11 +94,10 @@ for (const n of [6, 7, 8, 30]) {
 async function setCardsElsewhere(context: BrowserContext, value: string) {
   const other = await context.newPage();
   await other.goto("/settings");
-  const card = other.getByRole("region", { name: "Cards per column" });
-  await card.getByRole("textbox", { name: "Cards per column" }).fill(value);
-  await card.getByRole("button", { name: "Set cards per column" }).click();
-  await other.getByRole("dialog").getByRole("button", { name: "Set", exact: true }).click();
-  await expect(other.locator(".px-toasts")).toContainText(`Cards per column set to ${value}.`);
+  const group = other.getByRole("region", { name: "Board", exact: true });
+  await group.getByRole("textbox", { name: "Cards per column" }).fill(value);
+  await group.getByRole("button", { name: "Save cards per column" }).click();
+  await expect(group).toContainText("✓ Saved");
   await other.close();
 }
 

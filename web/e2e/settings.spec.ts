@@ -160,23 +160,22 @@ test.describe(() => {
   });
 });
 
-const SETTINGS = ["In-progress item limit", "Auto Merge default", "Auto Approve default"];
+const SETTINGS = ["Items", "Board", "Auto Merge default", "Auto Approve default"];
 
-test("F8: /settings holds the three settings and /system none (R6.1, R6.2)", async ({
-  fake,
-  page,
-}) => {
+test("F8: /settings holds the settings and /system none (R6.1, R6.2)", async ({ fake, page }) => {
   fake.setSystem(systemHealthy);
   await open(page, fake);
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   await expect(page).toHaveTitle("Settings · Pernix");
-  for (const name of SETTINGS) await expect(page.getByRole("region", { name })).toBeVisible();
+  for (const name of SETTINGS)
+    await expect(page.getByRole("region", { name, exact: true })).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]'),
   ).toHaveAccessibleName("Settings");
   await page.goto("/system");
   await expect(page.getByRole("region", { name: "Daemon", exact: true })).toBeVisible();
-  for (const name of SETTINGS) await expect(page.getByRole("region", { name })).toHaveCount(0);
+  for (const name of SETTINGS)
+    await expect(page.getByRole("region", { name, exact: true })).toHaveCount(0);
 });
 
 test("F8: the main menu opens Settings and marks it current (R5.2, R6.3)", async ({
@@ -188,15 +187,15 @@ test("F8: the main menu opens Settings and marks it current (R5.2, R6.3)", async
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings$/);
-  await expect(page.getByRole("region", { name: SETTINGS[0] })).toBeVisible();
+  await expect(page.getByRole("region", { name: SETTINGS[0], exact: true })).toBeVisible();
   await expect(nav.locator('[aria-current="page"]')).toHaveAccessibleName("Settings");
 });
 
-const cards = (page: Page) => page.getByRole("region", { name: "Cards per column" });
+const cards = (page: Page) => page.getByRole("region", { name: "Board", exact: true });
 const cardsPuts = (fake: Fake) =>
   fake.mutations().filter((m) => m.path === "/api/settings/cards-per-column");
 
-test("cards per column: shows 7, a whole number 1 to 99 sets it through the dialog (cards-per-column C6)", async ({
+test("cards per column: shows 7, a whole number 1 to 99 sets it in the row (cards-per-column C6)", async ({
   fake,
   page,
 }) => {
@@ -205,11 +204,10 @@ test("cards per column: shows 7, a whole number 1 to 99 sets it through the dial
   await expect(field).toHaveValue("7");
   await field.fill("100");
   await expect(cards(page)).toContainText("Enter a whole number from 1 to 99.");
-  await expect(cards(page).getByRole("button", { name: "Set cards per column" })).toBeDisabled();
+  await expect(cards(page).getByRole("button", { name: "Save cards per column" })).toBeDisabled();
   await field.fill("9");
-  await cards(page).getByRole("button", { name: "Set cards per column" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Set", exact: true }).click();
-  await expect(page.locator(".px-toasts")).toContainText("Cards per column set to 9.");
+  await cards(page).getByRole("button", { name: "Save cards per column" }).click();
+  await expect(cards(page)).toContainText("✓ Saved");
   await expect(field).toHaveValue("9");
   expect(cardsPuts(fake).map((m) => m.body)).toEqual([{ cardsPerColumn: 9 }]);
 });
@@ -226,9 +224,8 @@ test("cards per column: a change made elsewhere reaches the open card without a 
   await sys.goto("/settings");
   const elsewhere = cards(sys).getByRole("textbox", { name: "Cards per column" });
   await elsewhere.fill("9");
-  await cards(sys).getByRole("button", { name: "Set cards per column" }).click();
-  await sys.getByRole("dialog").getByRole("button", { name: "Set", exact: true }).click();
-  await expect(sys.locator(".px-toasts")).toContainText("Cards per column set to 9.");
+  await cards(sys).getByRole("button", { name: "Save cards per column" }).click();
+  await expect(cards(sys)).toContainText("✓ Saved");
   await expect(field).toHaveValue("9");
   await sys.close();
 });
@@ -246,11 +243,11 @@ test.describe("a failed status read", () => {
       await r.fulfill({ response });
     });
     await open(page, fake);
-    const alert = page.getByRole("alert").filter({ hasText: "Can't load the settings" });
+    const alert = page.getByRole("alert").filter({ hasText: "Can't load the in-progress limit." });
     await expect(alert).toBeVisible();
     await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
     fails = false;
-    const retry = alert.getByRole("button", { name: "Retry" });
+    const retry = page.getByRole("button", { name: "Retry in-progress limit" });
     await retry.click();
     await expect.poll(() => reads.length).toBe(1);
     await retry.click();

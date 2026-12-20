@@ -1,7 +1,6 @@
-import { toChildArray, type VNode } from "preact";
+import type { VNode } from "preact";
 import { beforeEach, expect, test, vi } from "vitest";
 import { Button } from "../ui/Button";
-import { TextField } from "../ui/TextField";
 
 // Mount effects run only on flush(), as Preact defers them to after paint.
 const H = vi.hoisted(() => ({
@@ -29,8 +28,11 @@ vi.mock("preact/hooks", async (orig) => {
       if (H.first) H.queue.push(fn);
     },
     useLayoutEffect: () => {},
-    useRef: (v: unknown) => ({ current: v }),
-    useId: () => "id",
+    useRef: (v: unknown) => {
+      const i = H.i++;
+      if (!(i in H.slots)) H.slots[i] = { current: v };
+      return H.slots[i];
+    },
   };
 });
 vi.mock("../live", async (orig) => ({
@@ -51,27 +53,22 @@ const flush = () => {
   for (const fn of H.queue.splice(0)) fn();
 };
 
-function find<P>(n: unknown, type: unknown): VNode<P> {
-  const walk = (x: unknown): VNode<P> | null => {
-    if (!x || typeof x !== "object") return null;
-    const node = x as VNode<{ children?: unknown }>;
-    if (node.type === type) return node as unknown as VNode<P>;
-    for (const c of toChildArray(node.props?.children as never)) {
-      const hit = walk(c);
-      if (hit) return hit;
-    }
-    return null;
-  };
-  const hit = walk(n);
-  if (!hit) throw new Error("not found");
-  return hit;
+function all<P>(n: unknown, type: unknown): VNode<P>[] {
+  if (Array.isArray(n)) return n.flatMap((x) => all<P>(x, type));
+  if (!n || typeof n !== "object" || !("props" in n)) return [];
+  const node = n as VNode<P>;
+  return [
+    ...(node.type === type ? [node] : []),
+    ...Object.values(node.props as object).flatMap((x) => all<P>(x, type)),
+  ];
 }
-const type = (value: string) =>
-  find<{ onInput(e: unknown): void }>(render(), TextField).props.onInput({
-    currentTarget: { value },
-  });
-const setDisabled = () => find<{ disabled: boolean }>(render(), Button).props.disabled;
-const fieldValue = () => find<{ value: string }>(render(), TextField).props.value;
+type Field = { value: string; onInput(e: unknown): void };
+const field = () => all<Field>(render(), "input")[0].props;
+const type = (value: string) => field().onInput({ currentTarget: { value } });
+const save = () =>
+  all<{ children: string; disabled: boolean }>(render(), Button).find(
+    (b) => b.props.children === "Save",
+  )?.props;
 
 beforeEach(() => {
   H.slots = [];
@@ -80,12 +77,12 @@ beforeEach(() => {
   limit = 5;
 });
 
-test("text typed before mount effects flush is kept and enables Set limit", () => {
+test("text typed before mount effects flush is kept and enables Save", () => {
   render();
   type("7");
   flush();
-  expect(fieldValue()).toBe("7");
-  expect(setDisabled()).toBe(false);
+  expect(field().value).toBe("7");
+  expect(save()?.disabled).toBe(false);
 });
 
 test("a new view.limit resets the field", () => {
@@ -93,16 +90,6 @@ test("a new view.limit resets the field", () => {
   type("7");
   limit = 9;
   render();
-  expect(fieldValue()).toBe("9");
-  expect(setDisabled()).toBe(true);
-});
-
-test("an unchanged value says why Set limit is disabled (R7.3)", () => {
-  const hint = "Change the value to save";
-  const has = () => JSON.stringify(render()).includes(hint);
-  expect(has()).toBe(true);
-  type("7");
-  expect(has()).toBe(false);
-  type("5");
-  expect(has()).toBe(true);
+  expect(field().value).toBe("9");
+  expect(save()).toBeUndefined();
 });
