@@ -182,7 +182,7 @@ All tasks merged back: web gates once on the spec branch, with `pnpm run build`.
   - Must not touch: `Row.tsx`, `NumberSetting.tsx`, `RoleDefaults.tsx`, `Network.tsx`, `toggle.css`, network scan in `axe.spec.ts`.
   - Acceptance: gates green. No `Radio` import left in `AutoMergeDefault.tsx`. With two pages open, a switch changed on one shows on the other after its next refresh, without "Saved" and without moving focus.
 
-- [ ] 3 Default agents and their dialog
+- [x] 3 Default agents and their dialog
   - Deps: 2
   - Files: web/src/system/RoleDefaults.tsx, web/src/system/RoleDefaults.test.tsx, web/src/system/SettingsPage.tsx, web/src/system/settings.css, web/src/assign/RoleRows.tsx, web/src/item/ConfirmDialog.tsx, web/src/board/Card.tsx, web/e2e/role-agents.spec.ts
   - Agent: claude:claude-haiku-5-5:high
