@@ -44,8 +44,8 @@ async fn get(c: &Client) -> Value {
 }
 
 /// R2.3, R2.4, D11: every actor reads; H sets from the UI and the CLI with the channel
-/// stamped; an agent is refused `HumanOnly { action: SetAutoMerge }`; a body other than
-/// `{"on": bool}` is `BadRequest("on")`; refusals change nothing.
+/// stamped; an agent without a message id is refused `HumanOnly { action: SetAutoMerge }`; a body
+/// other than `{"on": bool}` is `BadRequest("on")`; refusals change nothing.
 #[tokio::test(flavor = "current_thread")]
 async fn auto_merge_default_route_actors_and_body() {
     let (d, session) = world("amd-route");
@@ -401,8 +401,8 @@ async fn get_approve(c: &Client) -> Value {
 }
 
 /// auto-approve-default R2.3, R2.4, D11: every actor reads (initial On); H sets from the UI
-/// and the CLI with the channel stamped; an agent is refused `HumanOnly { action:
-/// SetAutoApprove }`; a body other than `{"on": bool}` is `BadRequest("on")`.
+/// and the CLI with the channel stamped; an agent without a message id is refused
+/// `HumanOnly { action: SetAutoApprove }`; a body other than `{"on": bool}` is `BadRequest("on")`.
 #[tokio::test(flavor = "current_thread")]
 async fn auto_approve_default_route_actors_and_body() {
     let (d, session) = world("aad-route");
@@ -568,8 +568,9 @@ async fn get_cards(c: &Client) -> Value {
 }
 
 /// Cards per column (cards-per-column C3, R2.2, R2.3): every actor reads; H sets from the UI and
-/// the CLI; an assignee and the foreman are refused `HumanOnly`; a body other than
-/// `{"cardsPerColumn": n}` with n in 1..=99 is `BadRequest("cardsPerColumn")`; refusals change nothing.
+/// the CLI; an assignee and the foreman without a message id are refused `HumanOnly`; a body
+/// other than `{"cardsPerColumn": n}` with n in 1..=99 is `BadRequest("cardsPerColumn")`;
+/// refusals change nothing.
 #[tokio::test(flavor = "current_thread")]
 async fn cards_per_column_route_actors_and_body() {
     let (d, session) = world("cpc-route");

@@ -1,7 +1,8 @@
 //! `pernix settings auto-merge [on|off]` (auto-merge-default C6, R7.1): reads the default,
-//! the human sets it, an agent is refused. The same for `pernix settings auto-approve
-//! [on|off]` (auto-approve-default C6, R8.1). `pernix settings listen` and `pernix open --addr`
-//! against a daemon whose binds go through `FakeNet` (listen-addresses C11, R5).
+//! the human sets it, an agent without `--message` is refused. The same for
+//! `pernix settings auto-approve [on|off]` (auto-approve-default C6, R8.1).
+//! `pernix settings listen` and `pernix open --addr` against a daemon whose binds go
+//! through `FakeNet` (listen-addresses C11, R5).
 
 mod common;
 
@@ -237,7 +238,8 @@ fn listen_add_and_open_addr_refuse_an_agent() {
 }
 
 /// `pernix settings cards-per-column [n]` (cards-per-column C6): reads the count, the human sets
-/// it, an agent is refused (exit 10), a value outside 1..=99 is a bad request (exit 15).
+/// it, an agent without `--message` is refused (exit 10), a value outside 1..=99 is a bad request
+/// (exit 15).
 #[test]
 fn settings_cards_per_column_read_and_set() {
     let (d, fakes, _orca, _) = start_world("cli-cpc");

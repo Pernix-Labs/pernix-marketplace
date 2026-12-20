@@ -1774,7 +1774,7 @@ pub struct Messages {
     pub messages: Vec<MessageView>,
 }
 
-/// Whether a foreman is running for the human's project.
+/// Whether a foreman is running; `unknown` while Orca cannot tell.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

@@ -1,6 +1,7 @@
 //! Attachment staging, size limits, SHA-256, markdown line count (R4.1, R4.2).
 //!
 //! Staged bytes live at `<staging>/<sha256 hex>` until a save moves them into the item dir.
+//! Foreman messages use the same staging in a dir of their own and copy the bytes.
 
 use std::fs;
 use std::io;

@@ -1,6 +1,6 @@
 //! Auto Merge default (auto-merge-default R2, R3.1, R3.2, R3.5, R3.6; D7, D8, D10, D11):
-//! stored in `<data>/settings.json`, H only, resolved reads, rederive without item writes,
-//! and no stale derive when the default flips during a command.
+//! stored in `<data>/settings.json`, H only without a message id, resolved reads, rederive
+//! without item writes, and no stale derive when the default flips during a command.
 //! Auto Approve default (auto-approve-default R2, R3.1, R3.2, R3.5-R3.7, R5.2; D7, D8, D10):
 //! the same, plus both defaults flipping over the four precomputed flag sets.
 //! Listen addresses (listen-addresses C2, C3; R1.8, R1.10, R2.5, R2.6): `listenAddrs` key, H only.
@@ -354,8 +354,8 @@ fn auto_merge_default_unreadable_is_off_file_kept() {
     assert_eq!(env.bad_files(), 1);
 }
 
-/// R2.3, R2.6, D8, D11: only H sets; `changedAt`/`changedBy` stamped per channel; no item
-/// history written; a refusal changes nothing.
+/// R2.3, R2.6, D8, D11: without a message id only H sets; `changedAt`/`changedBy` stamped per
+/// channel; no item history written; a refusal changes nothing.
 #[test]
 fn default_change_logged_and_stamped() {
     let env = Env::new();
@@ -1006,7 +1006,8 @@ fn auto_approve_default_off_when_marker_write_fails() {
     assert!(env.core().auto_approve_default(), "On set saved");
 }
 
-/// R2.3, R2.6, D11: only H sets; `changedAt`/`changedBy` per channel; no item history.
+/// R2.3, R2.6, D11: without a message id only H sets; `changedAt`/`changedBy` per channel; no
+/// item history.
 #[test]
 fn approve_default_change_logged_and_stamped() {
     let env = Env::new();
@@ -1682,8 +1683,8 @@ fn cards_per_column_damaged_reads_seven_file_kept() {
     }
 }
 
-/// Cards per column (R2.2): H only. An agent, the foreman included, and the system are refused
-/// `HumanOnly { action: SetCardsPerColumn }`, and nothing is written.
+/// Cards per column (R2.2): H only without a message id. An agent, the foreman included, and the
+/// system are refused `HumanOnly { action: SetCardsPerColumn }`, and nothing is written.
 #[test]
 fn cards_per_column_human_only() {
     let env = Env::new();

@@ -39,7 +39,7 @@
    $HOME/.local/bin/pernix daemon status --json
    ```
 
-   Expected: one JSON line with `"health"` (`"app":"pernix"`, `"protocol":2`), `"service"` (`"manager":"launchd"`, `"enabled":true`, `"crashRestart":true`, `"running":<n>`), `"next":null`.
+   Expected: one JSON line with `"health"` (`"app":"pernix"`, `"protocol":10`), `"service"` (`"manager":"launchd"`, `"enabled":true`, `"crashRestart":true`, `"running":<n>`), `"next":null`.
 
    Undo: none (read only).
 
