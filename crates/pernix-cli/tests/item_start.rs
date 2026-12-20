@@ -9,10 +9,10 @@ use common::support::Daemon;
 use common::support::world::handle;
 use common::support::{fake_orca, serve_catalog};
 use common::{
-    FM, TEST_CASES, WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, orca_rule,
-    orca_starts, pernix, planned, planned_as, planned_with, prompt_files, race, receipt_fixture,
-    refuse_catalog, show, spec_doc, start_world, start_world_with, while_orca_call_held,
-    worker_argv, worker_argv_with,
+    FM, TEST_CASES, WORKER, WORKTREE, agents_until, as_env, claim_env, env_ref, expect, fm_env,
+    orca_rule, orca_starts, pernix, planned, planned_as, planned_with, prompt_files, race,
+    receipt_fixture, refuse_catalog, show, spec_doc, start_world, start_world_with,
+    while_orca_call_held, worker_argv, worker_argv_with,
 };
 use pernix_cli::start::Started;
 use serde_json::Value;
@@ -1696,4 +1696,28 @@ fn changed_foreman_starts_from_its_current_terminal() {
         got.contains("--worktree new-child --base-branch main"),
         "{got}"
     );
+}
+
+/// The foreman assigns a Planned item to the human only with the human's quote (R12.2): without
+/// it the start is refused, another agent gets refused, and the history keeps the quote.
+#[test]
+fn foreman_assigns_human_with_quote() {
+    let (d, fakes, orca, _) = start_world("start-fm-human");
+    let id = planned(&d, &fakes, "For the human");
+    let fm = fm_env(&d, Some(&orca));
+    let (code, _, err) = run(&d, &fakes, &fm, &["item", "start", &id, "--human"]);
+    assert_eq!(code, 10, "{err}");
+    assert!(err.contains("--quote"), "{err}");
+
+    let args = ["item", "start", &id, "--human", "--quote", "Take it."];
+    let (code, _, err) = run(&d, &fakes, &as_env(&d, &orca), &args);
+    assert_eq!(code, 10, "{err}");
+    assert!(err.starts_with("rule: "), "{err}");
+
+    let (code, _, err) = run(&d, &fakes, &fm, &args);
+    assert_eq!(code, 0, "{err}");
+    let v = show(&d, &fakes, &id);
+    assert_eq!(v["status"], "in-progress", "{v}");
+    assert_eq!(v["assignee"], "human", "{v}");
+    assert!(v["history"].to_string().contains("Take it."), "{v}");
 }

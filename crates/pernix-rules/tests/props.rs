@@ -151,6 +151,7 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
             StartArgs {
                 assignee: StartAssignee::Human,
                 capacity_override: opt_text(q),
+                quote: None,
             }
         } else {
             StartArgs {

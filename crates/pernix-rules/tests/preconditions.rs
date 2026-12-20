@@ -297,6 +297,7 @@ fn t4_t5_start() {
         let human = StartArgs {
             assignee: StartAssignee::Human,
             capacity_override: None,
+            quote: None,
         };
         apply(&mut i, cmd("k3", CommandKind::Start(human)), &H, &ctx(&b)).unwrap();
         assert_eq!(i.assignee, Assignee::Human);
@@ -326,27 +327,57 @@ fn start_records_assignment_and_rejects_open_one() {
     );
     assert_eq!(i, before);
 
-    // FM may not assign the human (T4 "H only for human assignee").
+    // FM assigns the human only with the human's quote, kept in the status history (T4 "H only
+    // for human assignee", R12.2). Another agent is refused with or without one.
     let mut i = one(Status::Planned);
     let before = i.clone();
     let human = StartArgs {
         assignee: StartAssignee::Human,
         capacity_override: None,
+        quote: None,
     };
     let got = apply(
         &mut i,
-        cmd("k1", CommandKind::Start(human)),
+        cmd("k1", CommandKind::Start(human.clone())),
         &fm(),
         &ctx(&b),
     );
-    assert!(matches!(
-        got,
-        Err(RuleError::ActorNotAllowed {
-            action: Action::Start,
-            ..
-        })
-    ));
+    assert_eq!(got, Err(RuleError::HumanWordRequired));
     assert_eq!(i, before);
+
+    let quoted = StartArgs {
+        quote: Some("Take it.".into()),
+        ..human
+    };
+    for quote in [None, Some("Take it.".into())] {
+        let args = StartArgs {
+            quote,
+            ..quoted.clone()
+        };
+        let got = apply(&mut i, cmd("k1", CommandKind::Start(args)), &ag(), &ctx(&b));
+        assert!(matches!(
+            got,
+            Err(RuleError::ActorNotAllowed {
+                action: Action::Start,
+                ..
+            })
+        ));
+        assert_eq!(i, before);
+    }
+
+    apply(
+        &mut i,
+        cmd("k1", CommandKind::Start(quoted)),
+        &fm(),
+        &ctx(&b),
+    )
+    .unwrap();
+    assert_eq!(i.assignee, Assignee::Human);
+    assert!(i.assignments.is_empty());
+    assert!(i.history.as_slice().iter().any(|e| matches!(
+        &e.op,
+        Op::Status { to: Status::InProgress, quote: Some(q), .. } if &**q == "Take it."
+    )));
 }
 
 /// The store keys assignment snapshots by dispatch id (P3 store D7), so a reused one is

@@ -38,6 +38,7 @@ An item id is `it_` plus 10 hex characters.
 - Priority: `--priority <low|medium|high|urgent>` on create or edit, medium when not given. One the human set: `pernix item edit <id> --priority <priority> --quote "<verbatim>"`, without the quote exit 10 `HumanWordRequired`. Only the human and the foreman set size, category and priority.
 - On a Spec with any own Auto Approve value, `pernix item edit <id> --type <task|spike>` exits 10 naming `SetAutoApprove`: the human set it. Keep the type, tell the human on the item's thread, wait. Task or Spike to Spec is never refused that way.
 - Move: `pernix item move <id> --to <status>`, with `--reason <text>` when the move needs one.
+- Human's item: the human takes it: `pernix item start <id> --human`. The foreman: `pernix item start <id> --human --quote "<verbatim>"` (else exit 10 `HumanWordRequired`). No time: `pernix item move <id> --to planned`, or `--to draft --reason <text>`.
 - Dependencies: `pernix item dep add <id> <target>` and `pernix item dep rm <id> <target>`. Add `--until <start|implement|merge>` to `dep add` when needed.
 - Attach a local file: `pernix item attach <id> <path>`.
 - Read the notes on an attachment: `pernix item notes <id> <attachment>`, where `<attachment>` is an attachment id or a stored file name. Read the notes on the item description: `pernix item notes <id> --description`.
