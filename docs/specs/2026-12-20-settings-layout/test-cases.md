@@ -1,8 +1,8 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-12-20T12:55:26Z
-updatedAt: 2026-12-20T20:14:37Z
-approvedAt: 2026-12-20T20:15:25Z
+updatedAt: 2026-12-20T23:13:38Z
+approvedAt: null
 ---
 
 # Test cases: Settings page, one column with headings at the left
@@ -81,7 +81,7 @@ Run: `(cd web && node scripts/e2e.mjs e2e/qa-<n>.spec.ts --project=desktop)`, fo
 | Refused or failed | `k.answer(page, "<path>", { status, body })`, returned function ends it |
 | Lost answer | `k.lose(page, "<path>", { stored, read })`, `.keys` = keys sent, `.end()` ends it |
 | Old answer arrives late | `k.late(page, "<path>")`: `.began()`, `.release()`, `.ended()` |
-| Read fails | `k.broken(page, "<path>")`, returned function ends it |
+| Read fails | `k.broken(page, "<path>")`, returned function ends it. Empty body, `k.broken(page, "<path>", k.ERR)` for pernixd's JSON 500 |
 | Loading | `k.open(…, { path: "/board" })`, then `fake.hold`, then press "Settings" in the navigation |
 | Reconnecting, no banner | `k.drop(page, fake)` |
 | Offline banner, then back | `k.offline(page)` after `k.drop`, then `k.back(page, fake)` |
@@ -132,6 +132,8 @@ Stage: Fake, 1440 px. Steps 1 to 4 for Auto Approve and Auto Merge each.
 2. Put focus and text `5` into limit field. `k.put` the other value, `k.refresh`.
 3. `k.freeze`, `k.late`, `k.refresh`. When `began()` is 1: `fake.hold`, press switch, `release()` old answer, wait until `ended()` is 1, then release hold. Again with release only after "Saved" shows. After each: end `k.late`, `k.refresh(page, "<path>")`.
 4. `k.broken`, `k.refresh(page, "<path>")`.
+
+`k.refresh` on a frozen clock moves it by frames until the read came, then 100 ms more: effects of the answer run, "Saved" stays.
 5. Once, clock running: press a switch, look until "Saved" is gone.
 
 Expected:
@@ -221,7 +223,7 @@ Covers: R1.5, R4.1-R4.6
 Stage: Fake, 1440 px. Steps 1 and 2 also 390 px.
 
 1. Loading: hold `/api/system`, `/api/settings`, `/api/agents`, and code of agents (`page.route(/assets\/RoleDefaults-.*js/, …)` with `k.gate()`), press "Settings". Compare with `A6-loading.png`. Release all.
-2. Each alone with `k.broken`, then press "Settings": `/api/system`, `/api/settings/auto-approve`, `/api/settings/auto-merge`, `/api/settings/role-agents`, `/api/settings/listen`. Use one other row. End failure, "Retry".
+2. Each alone with `k.broken`, then press "Settings": `/api/system`, `/api/settings/auto-approve`, `/api/settings/auto-merge`, `/api/settings/role-agents`, `/api/settings/listen` with `k.ERR`. Use one other row. End failure, "Retry".
 3. Code of agents: `page.route(/assets\/RoleDefaults-.*js/, (r) => r.abort())`, press "Settings". `page.unroute`, "Retry".
 4. `k.open`, `k.broken(page, "/api/system")`, `k.refresh`. End failure, "Retry".
 5. Older pernixd, each state of the table.
@@ -342,7 +344,7 @@ Covers: R1.5, R7.5-R7.7
 Stage: Fake, 1440 px. Texts also with `k.other` and for a project.
 
 1. `page.locator("main").ariaSnapshot()` in states: normal, number changed, range error, failed save, pairing open, add form open. Name and description of every switch, field and button, by `toHaveAccessibleName` and `toHaveAccessibleDescription`.
-2. `const heard = await k.hear(page)` before `k.open`. Then `await heard()` after each: type `8`, type `81`, Enter, saved; type `0`; switch pressed, saved; 500 on a number; `k.broken` first read of network access.
+2. `const heard = await k.hear(page)` before `k.open`. Then `await heard()` after each: type `8`, type `81`, Enter, saved; type `0`; switch pressed, saved; 500 on a number; `k.broken` with `k.ERR` first read of network access.
 3. Compare `innerText` of page, agent dialog, pairing, add form, question of "Remove" with T1 to T20, word for word. Count: 0 of 5, 1 of 5, 2 of 5.
 4. Screenshot normal, changed, error, own value, both switch positions with `filter: grayscale(1)` on `html`.
 
@@ -487,6 +489,7 @@ export async function open(page: Page, fake: Fake, o: Opts = {}) {
   await page.setViewportSize({ width, height: width < 640 ? 844 : 1000 });
   await page.emulateMedia({ colorScheme: scheme });
   await page.clock.install();
+  frozen = false;
   const s = await fetch(`${fake.url}/api/session`, { method: "POST", body: JSON.stringify({ token: fake.issueToken() }) });
   elsewhere = { url: fake.url, cookie: (s.headers.get("set-cookie") ?? "").split(";")[0] };
   await put("/api/settings/auto-merge", { on: true });
@@ -518,12 +521,17 @@ export async function put(path: string, data: unknown) {
 }
 /** The page's own refresh, now instead of at its next 5 s. Ends when `path` was read again. */
 export async function refresh(page: Page, path = "/api/system") {
-  const read = page.waitForResponse((r) => new URL(r.url()).pathname === path && r.request().method() === "GET");
+  let came = false;
+  const read = page.waitForResponse((r) => new URL(r.url()).pathname === path && r.request().method() === "GET").then(() => { came = true; });
   await page.evaluate(() => { dispatchEvent(new Event("blur")); dispatchEvent(new Event("focus")); });
+  // A frozen clock also stops effects (rAF, setTimeout): move it by frames until the read came, then 100 ms more.
+  if (frozen) await expect(async () => { await page.clock.runFor(20); expect(came).toBe(true); }).toPass({ intervals: [10] });
   await read;
+  if (frozen) for (let i = 0; i < 5; i++) await page.clock.runFor(20);
 }
+let frozen = false;
 /** Stops the page's clock: "Saved" and messages stay, nothing is refreshed by itself. */
-export const freeze = async (page: Page) => page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+export const freeze = async (page: Page) => { frozen = true; await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000); };
 
 /** A gate for page.route: `await g.open` in the handler, release() lets it pass. */
 export function gate() {
@@ -562,14 +570,16 @@ export async function late(page: Page, path: string) {
 /** Every change at `path` gets this answer and is not done, until the returned function runs. */
 export async function answer(page: Page, path: string, r: { status: number; body?: unknown }) {
   const url = `**${path}`;
-  const { status, body = { kind: "internal", detail: {}, message: "x" } } = r;
+  const { status, body = ERR } = r;
   await page.route(url, (q) => (q.request().method() === "GET" ? q.fallback() : q.fulfill({ status, json: body })));
   return () => page.unroute(url);
 }
-/** Every GET of `path` fails until the returned function runs. */
-export async function broken(page: Page, path: string) {
+/** pernixd's own answer to a failed request. */
+export const ERR = { kind: "internal", detail: {}, message: "x" };
+/** Every GET of `path` fails with 500 until the returned function runs. Empty body, or `json`. */
+export async function broken(page: Page, path: string, json?: unknown) {
   const url = `**${path}`;
-  await page.route(url, (r) => (r.request().method() === "GET" ? r.fulfill({ status: 500 }) : r.fallback()));
+  await page.route(url, (r) => (r.request().method() === "GET" ? r.fulfill(json === undefined ? { status: 500 } : { status: 500, json }) : r.fallback()));
   return () => page.unroute(url);
 }
 /** pernixd before cards per column. */
@@ -655,7 +665,7 @@ export const ratio = (l: Locator, what: "text" | "edge" | "fill" | "knob") =>
     return Math.round(v * 100) / 100;
   }, what);
 
-/** Controls in `root` that a finger misses somewhere in the 44 x 44 px around their centre. */
+/** Controls in `root` that a finger misses somewhere in the 44 x 44 px around their centre. A box of at least 44 x 44 px is not probed at its corners: Chrome hit-tests rounded corners. */
 export const small = (root: Locator) =>
   root.evaluate((box) => {
     const out: string[] = [];
@@ -665,7 +675,8 @@ export const small = (root: Locator) =>
       area.scrollIntoView({ block: "center" });
       const r = area.getBoundingClientRect();
       const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
-      const hit = [-21.5, 0, 21.5].every((dx) => [-21.5, 0, 21.5].every((dy) => area.contains(document.elementFromPoint(x + dx, y + dy))));
+      const big = r.width >= 44 && r.height >= 44;
+      const hit = [-21.5, 0, 21.5].every((dx) => [-21.5, 0, 21.5].every((dy) => (big && dx && dy) || area.contains(document.elementFromPoint(x + dx, y + dy))));
       if (!hit) out.push(`${el.getAttribute("aria-label") ?? el.textContent ?? ""} <${el.className}> ${r.width} x ${r.height}`);
     }
     return out;
@@ -750,3 +761,4 @@ stored() { fm limit; fm settings auto-approve; fm settings auto-merge; fm settin
 
 - 2026-12-20: first version. Setup, both kits and the Real start run on code before this change, with the parts of `kit/msg` from the branch of it_41b769506c. Steps that need the new page, `--message` and `GET /api/settings/cards-per-column` in the fake are not run yet. Second build from base with its browser link, and picture download, not run either.
 - 2026-12-20: it_41b769506c merged as 9e6fafde, human's ruling: no `--message`, both Auto defaults human only. TC4 step 4 sets cards per column with `--quote`, marks (M) and `kit/msg` gone. Real setup and CLI part of TC4 steps 1 to 4 run on the merged code.
+- 2026-12-20: QA run 1. `k.refresh` moves a frozen clock (TC2 steps 2 to 4 hung). `k.ERR` for a JSON 500 in `k.broken`: TC6 step 2 and TC12 step 2 for network access, an empty 500 there means older pernixd. `k.small` skips corner probes of boxes of 44 x 44 px or more. Kit parts run on the fake at b446020a: TC2 steps 2 to 4 with both step 3 variants, TC6 step 2 network access with both bodies, `k.small` of `main` and agent dialog at 390 px empty.
