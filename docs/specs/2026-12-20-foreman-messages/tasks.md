@@ -199,7 +199,7 @@ In `web/`:
   - Gate: Rust gates.
   - Acceptance: UT1 proves the cycle ends for a message finished before its drain. A key without `board` set or without foreman terms never owes a message. Nothing sleeps or reads the wall clock.
 
-- [ ] 3 HTTP routes, `pernix message` commands, watch line
+- [x] 3 HTTP routes, `pernix message` commands, watch line
   - Deps: 2
   - Files: crates/pernix-api/src/messages.rs, crates/pernix-api/src/lib.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/watch.rs, crates/pernix-api/src/upload.rs, crates/pernix-api/src/errors.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/build.rs, crates/pernix-cli/src/run.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/src/line.rs, crates/pernix-cli/src/watch.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-cli/tests/watch.rs, crates/pernix-cli/tests/alloc.rs, crates/pernix-daemon/tests/messages.rs, crates/pernix-daemon/tests/routes.rs, crates/pernix-daemon/tests/web.rs, crates/pernix-daemon/tests/ci_recorder.rs, crates/pernix-daemon/tests/project.rs, crates/pernix-daemon/tests/watch_stream.rs, crates/pernix-daemon/tests/bell.rs, crates/pernix-daemon/tests/settings.rs, crates/pernix-daemon/tests/support/world.rs
   - Agent: claude:claude-haiku-5-5:high
