@@ -119,7 +119,7 @@ No Rust file changes: Rust gates run only in task 3.
   - Gate: web gates.
   - Acceptance: gates green, size lines reported. T2 and T4 red before and green now, both outputs in evidence dir. `git diff --stat` shows only Files, `upload.tsx` one line. `a11y.spec.ts` case "ImageView: Escape closes" unchanged and green.
 
-- [ ] 2 Image dialog: Previous, Next and position for images of one post
+- [x] 2 Image dialog: Previous, Next and position for images of one post
   - Deps: 1
   - Files: web/src/attach/ImageView.tsx, web/src/attach/upload.css, web/src/threads/Post.tsx, web/e2e/image-dialog.spec.ts
   - Agent: claude:claude-haiku-5-5:high
