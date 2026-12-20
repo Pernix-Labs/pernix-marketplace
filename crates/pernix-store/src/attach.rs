@@ -35,7 +35,7 @@ pub(crate) const fn limit(media: &MediaType) -> u64 {
 pub(crate) use pernix_model::note::line_count;
 
 /// `<staging>/<sha256 hex>`.
-pub(crate) fn staged_path(staging: &Path, hash: &ContentHash) -> PathBuf {
+pub fn staged_path(staging: &Path, hash: &ContentHash) -> PathBuf {
     staging.join(Hex(&hash.0).to_string())
 }
 
@@ -54,7 +54,7 @@ pub(crate) fn measure(bytes: &[u8], media: &MediaType) -> Result<Staged, StoreEr
 
 /// Checks the limit, hashes, counts markdown lines and writes the bytes to the staging dir
 /// (tmp + rename; already staged identical bytes are kept). Over the limit writes nothing.
-pub(crate) fn stage(staging: &Path, bytes: &[u8], media: &MediaType) -> Result<Staged, StoreError> {
+pub fn stage(staging: &Path, bytes: &[u8], media: &MediaType) -> Result<Staged, StoreError> {
     let staged = measure(bytes, media)?;
     let hash = staged.hash;
     let dest = staged_path(staging, &hash);
@@ -84,7 +84,7 @@ fn meta_path(staging: &Path, hash: &ContentHash) -> PathBuf {
 }
 
 /// Media and shape recorded when `hash` was staged; `None` if the record is unreadable.
-pub(crate) fn staged(
+pub fn staged(
     staging: &Path,
     hash: &ContentHash,
 ) -> Result<Option<(MediaType, Staged)>, StoreError> {
@@ -127,7 +127,7 @@ pub(crate) fn take(staging: &Path, hash: &ContentHash, dest: &Path) -> Result<()
 
 /// Deletes staged files (and leftover temp files) last modified before `older_than`.
 /// A missing staging dir is empty. Returns how many files were removed.
-pub(crate) fn sweep(staging: &Path, older_than: SystemTime) -> Result<usize, StoreError> {
+pub fn sweep(staging: &Path, older_than: SystemTime) -> Result<usize, StoreError> {
     let entries = match fs::read_dir(staging) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
         r => r.map_err(io_err(staging))?,

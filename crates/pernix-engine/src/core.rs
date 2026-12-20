@@ -20,9 +20,9 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, FlagSet, Handle,
-    IdemKey, Item, ItemId, ItemType, MachineName, MediaType, Millis, ModelName, Observations, Op,
-    PostId, QaPhase, RepoKey, Role, RuleError, SealCheck, TextError, TextField, ThreadId,
-    ThreadState,
+    IdemKey, Item, ItemId, ItemType, MachineName, MediaType, MessageId, Millis, ModelName,
+    Observations, Op, PostId, QaPhase, RepoKey, Role, RuleError, SealCheck, TextError, TextField,
+    ThreadId, ThreadState,
 };
 use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
@@ -43,6 +43,7 @@ use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code
 use crate::lease::{LeaseRef, Leases, START_LEASE};
 use crate::liveness::{self, LiveTracker, Open};
 use crate::logins::{Logins, valid_login};
+use crate::messages::{self, Messages};
 use crate::orca::Published;
 use crate::reads::Reads;
 use crate::roots::{self, Root};
@@ -397,6 +398,10 @@ pub struct Core {
     watch: Watch,
     /// Human read marks (DS4-DS7).
     reads: Reads,
+    /// Foreman messages (foreman-messages C2).
+    messages: Messages,
+    /// `Watch::foreman_state` UI streams were last told of.
+    foreman: wire::ForemanState,
     /// CI recorder state; targets come only from `note_ci` after a derive (R1.6).
     ci: Recorder,
     /// Merge executor (design P3): wanted items in FIFO order with their earliest try time.
@@ -590,7 +595,7 @@ fn seal_view(s: SealState) -> SealView {
     }
 }
 
-fn millis_time(m: Millis) -> SystemTime {
+pub(crate) fn millis_time(m: Millis) -> SystemTime {
     UNIX_EPOCH + Duration::from_millis(u64::try_from(m.0).unwrap_or(0))
 }
 
@@ -725,6 +730,7 @@ impl Core {
         let reads = Reads::load(&cfg.data, cfg.clock.now());
         let matrix = catalog::load(&cfg.data, cfg.clock.now());
         let settings = settings::load(&cfg.data, cfg.clock.now());
+        let messages = Messages::load(&cfg.data, cfg.clock.now());
         Core {
             repos: Vec::new(),
             index: Index::default(),
@@ -737,6 +743,8 @@ impl Core {
             seals: false,
             watch: Watch::default(),
             reads,
+            messages,
+            foreman: wire::ForemanState::Unknown,
             ci: Recorder::default(),
             merges: Vec::new(),
             merge_flight: None,
@@ -774,6 +782,8 @@ impl Core {
         self.watch = Watch::load(&path, self.cfg.clock.now(), |id| {
             !open || index.index(id).is_some()
         });
+        self.watch
+            .set_messages(self.messages.unfinished().flat_map(messages::events));
     }
 
     /// Replaces the repo set after an Orca repos-section change: open/close slots, rescan, warm new items.
@@ -1867,7 +1877,9 @@ impl Core {
                 at: self.cfg.clock.now(),
                 in_progress: Some(self.in_progress_view()),
                 cards_per_column: Some(self.cards_per_column()),
-                message_questions: None,
+                message_questions: human
+                    .then(|| u32::try_from(self.messages.questions()).unwrap_or(u32::MAX))
+                    .filter(|n| *n > 0),
             },
             out,
         );
@@ -3408,7 +3420,147 @@ impl Core {
             orca: Some((snap, terms)),
             entropy: &*self.cfg.entropy,
         };
-        self.watch.arm_begin(k, a, &ctx, tx)
+        let armed = self.watch.arm_begin(k, a, &ctx, tx);
+        self.note_foreman();
+        armed
+    }
+
+    /// Tells UI streams when "a foreman runs" changed (foreman-messages C4).
+    fn note_foreman(&mut self) {
+        let now = self.watch.foreman_state();
+        if std::mem::replace(&mut self.foreman, now) != now {
+            self.log.message();
+        }
+    }
+
+    /// Stages one image of a message not yet submitted.
+    pub fn message_stage(&self, bytes: &[u8], media: &MediaType) -> Result<Staged, CoreError> {
+        messages::stage(&self.cfg.data, bytes, media)
+    }
+
+    /// Stores a message of the human in the web app and wakes the foreman; a known key replays
+    /// (foreman-messages C2).
+    pub fn message_submit(
+        &mut self,
+        req: wire::SubmitMessage,
+        key: IdemKey,
+        actor: &Actor,
+        channel: Channel,
+        render: Render<'_>,
+    ) -> Result<wire::MessageView, CoreError> {
+        messages::only_human(actor, channel)?;
+        let (cfg, now) = (&self.cfg, self.cfg.clock.now());
+        let (id, new) = self
+            .messages
+            .submit(&cfg.data, &*cfg.entropy, now, req, key)?;
+        self.message_changed(id, new, true)?;
+        self.message(id, channel, render)
+    }
+
+    /// The human's answer to the open question of `id`.
+    pub fn message_answer(
+        &mut self,
+        id: MessageId,
+        req: &wire::AnswerMessage,
+        key: IdemKey,
+        actor: &Actor,
+        channel: Channel,
+        render: Render<'_>,
+    ) -> Result<wire::MessageView, CoreError> {
+        messages::only_human(actor, channel)?;
+        let now = self.cfg.clock.now();
+        let new = self.messages.answer(&self.cfg.data, now, id, req, key)?;
+        self.message_changed(id, new, true)?;
+        self.message(id, channel, render)
+    }
+
+    /// The foreman's question about `id`.
+    pub fn message_ask(
+        &mut self,
+        id: MessageId,
+        req: &wire::AskMessage,
+        key: IdemKey,
+        actor: &Actor,
+        channel: Channel,
+        render: Render<'_>,
+    ) -> Result<wire::MessageView, CoreError> {
+        messages::only_foreman(actor)?;
+        let now = self.cfg.clock.now();
+        let new = self.messages.ask(&self.cfg.data, now, id, &req.text, key)?;
+        self.message_changed(id, new, false)?;
+        self.message(id, channel, render)
+    }
+
+    /// The foreman's result of `id`; every item it names must exist.
+    pub fn message_finish(
+        &mut self,
+        id: MessageId,
+        req: wire::FinishMessage,
+        key: IdemKey,
+        actor: &Actor,
+        channel: Channel,
+        render: Render<'_>,
+    ) -> Result<wire::MessageView, CoreError> {
+        messages::only_foreman(actor)?;
+        let (now, index) = (self.cfg.clock.now(), &self.index);
+        let exists = |it| index.index(it).is_some();
+        let new = self
+            .messages
+            .finish(&self.cfg.data, now, id, req, key, exists)?;
+        if new {
+            self.watch.message_done(id);
+        }
+        self.message_changed(id, new, false)?;
+        self.message(id, channel, render)
+    }
+
+    /// After a stored change (`new`, else a replay): its newest event to the foreman when
+    /// `deliver`, and UI streams reread.
+    fn message_changed(
+        &mut self,
+        id: MessageId,
+        new: bool,
+        deliver: bool,
+    ) -> Result<(), CoreError> {
+        if !new {
+            return Ok(());
+        }
+        if deliver && let Some(ev) = messages::events(self.messages.get(id)?).last() {
+            self.watch.message(&ev);
+        }
+        self.log.message();
+        Ok(())
+    }
+
+    /// Unfinished messages, and the newest done ones unless `open`.
+    pub fn messages(&self, open: bool, channel: Channel, render: Render<'_>) -> wire::Messages {
+        let paths = channel != Channel::Ui;
+        wire::Messages {
+            foreman: self.watch.foreman_state(),
+            messages: self
+                .messages
+                .listed(open)
+                .into_iter()
+                .map(|m| messages::view(&self.cfg.data, m, paths, render))
+                .collect(),
+        }
+    }
+
+    /// One message; image paths on every channel but the web app's.
+    pub fn message(
+        &self,
+        id: MessageId,
+        channel: Channel,
+        render: Render<'_>,
+    ) -> Result<wire::MessageView, CoreError> {
+        let m = self.messages.get(id)?;
+        let paths = channel != Channel::Ui;
+        Ok(messages::view(&self.cfg.data, m, paths, render))
+    }
+
+    /// Bytes and media type of image `n` (from 1) of message `id`.
+    pub fn message_image(&self, id: MessageId, n: u32) -> Result<(File, MediaType), CoreError> {
+        self.messages.image(&self.cfg.data, id, n)
     }
 
     /// Replay step 2: one slice of whole items, stopping after the item crossing `budget`
@@ -3516,6 +3668,7 @@ impl Core {
         // Up/down of the same publish: `sync_matrix` runs first on every Orca change.
         let up = self.matrix_in.as_ref().is_none_or(|m| m.1);
         self.watch.orca(snap, terms, up, self.cfg.clock.now());
+        self.note_foreman();
         // Every Orca publish passes here: project members follow its repo -> project map.
         self.observe_projects(snap);
     }
@@ -4248,8 +4401,9 @@ impl Core {
         }
     }
 
-    /// Staging sweep of one slot, `older_than = now - 24 h` (R9.4).
+    /// Staging sweep of one slot, `older_than = now - 24 h` (R9.4), and of message uploads.
     pub fn sweep(&mut self, ix: SlotIx, now: Millis) {
+        messages::sweep(&self.cfg.data, now);
         let Some(s) = self.repos.get_mut(usize::from(ix)) else {
             return;
         };

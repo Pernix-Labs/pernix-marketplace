@@ -33,7 +33,10 @@ async fn replay_by_last_event_id_and_other_boot_resyncs() {
     for i in 1..=3 {
         ok(&cmd(&h, &id, &format!("t{i}"), &title(&format!("T{i}"))).await);
     }
-    let seen = live.drain(SHORT).await;
+    // `event: message` of the first Orca read has no kind and comes at any moment.
+    let has_kind = |e: &(String, serde_json::Value)| e.1["kind"].is_string();
+    let mut seen = live.drain(SHORT).await;
+    seen.retain(has_kind);
     assert_eq!(seen.len(), 4, "{seen:?}");
     assert!(seen.iter().all(|(fid, _)| fid.starts_with(&boot)));
     assert_eq!(seen[0].1["kind"], "created");
@@ -45,13 +48,19 @@ async fn replay_by_last_event_id_and_other_boot_resyncs() {
 
     // Resume after the second frame: exactly the later two, in order, then live.
     let mut again = Sse::open(&d, &session, Some(&seen[1].0)).await;
-    let replay = again.drain(SHORT).await;
+    let mut replay = again.drain(SHORT).await;
+    replay.retain(has_kind);
     let ids: Vec<&str> = replay.iter().map(|(i, _)| i.as_str()).collect();
     assert_eq!(ids, [seen[2].0.as_str(), seen[3].0.as_str()]);
     ok(&cmd(&h, &id, "t4", &title("T4")).await);
-    let next = again.event(SHORT).await.expect("live frame");
+    let next = loop {
+        let e = again.event(SHORT).await.expect("live frame");
+        if has_kind(&e) {
+            break e;
+        }
+    };
     assert_eq!(next.1["id"]["key"], "t4");
-    assert_eq!(next.1["pos"], 5);
+    assert!(next.1["pos"].as_u64() > seen[3].1["pos"].as_u64());
 
     // Another boot id, or garbage: resync first.
     for cursor in ["00000000000000aa-2", "zz"] {

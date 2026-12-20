@@ -24,6 +24,7 @@ mod worktree;
 #[cfg(test)]
 mod testutil;
 
+pub use attach::{stage, staged, staged_path, sweep};
 pub use crash::CrashPoint;
 pub use error::{Corruption, GitOp, StoreError};
 pub use frontmatter::FmError;
