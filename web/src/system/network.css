@@ -46,6 +46,12 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.px-set__form .px-set__warn {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--caution-600);
+}
 .px-set__lock {
   display: flex;
   align-items: center;
@@ -58,10 +64,10 @@
 }
 
 @media (max-width: 639.98px) {
-  .px-set__main {
+  .px-set__group[aria-labelledby="px-set-net"] .px-set__main {
     flex-wrap: wrap;
   }
-  .px-set__control {
+  .px-set__group[aria-labelledby="px-set-net"] .px-set__control {
     margin-left: auto;
   }
   .px-set__form .px-field,

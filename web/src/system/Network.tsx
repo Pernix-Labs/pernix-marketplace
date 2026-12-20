@@ -320,7 +320,10 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                     )}
                     {warn && (
                       <>
-                        <p class="px-set__help">{WARNING}</p>
+                        <p class="px-set__help px-set__warn">
+                          <Icon name="alert" />
+                          {WARNING}
+                        </p>
                         <Checkbox
                           label={ALLOW}
                           checked={allow}
@@ -337,13 +340,19 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                     <span class="px-set__netact">
                       <Button
                         size={bsize}
+                        aria-label="Add address"
                         disabled={!writable || !!reason}
                         aria-busy={busy || undefined}
                         onClick={add}
                       >
                         Add
                       </Button>
-                      <Button size={bsize} disabled={busy} onClick={leave}>
+                      <Button
+                        size={bsize}
+                        aria-label="Cancel adding an address"
+                        disabled={busy}
+                        onClick={leave}
+                      >
                         Cancel
                       </Button>
                     </span>
