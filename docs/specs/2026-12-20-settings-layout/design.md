@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-12-20T12:42:00Z
 updatedAt: 2026-12-20T12:42:00Z
-approvedAt: null
+approvedAt: 2026-12-20T12:45:14Z
 ---
 
 # Design: Settings page, one column with headings at the left
