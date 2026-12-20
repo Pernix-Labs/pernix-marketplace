@@ -350,6 +350,14 @@ pub fn check_move<B: Board>(
     if let Some(q) = &a.quote {
         check_quote(q)?;
     }
+    // The foreman takes a human-held item back to Planned or Draft only on the human's word.
+    if matches!(row.id, RowId::T16 | RowId::T17)
+        && item.assignee == Assignee::Human
+        && !by.roles.contains(Role::H)
+        && a.quote.is_none()
+    {
+        return Err(RuleError::HumanWordRequired);
+    }
     let input = MoveInput {
         reason: a.reason.as_deref(),
         quote: a.quote.as_deref(),
@@ -436,6 +444,10 @@ pub fn check_start<B: Board>(
     let once = receipt.and_then(|s| s.once.as_deref());
     if let Some(q) = &a.quote {
         check_quote(q)?;
+        // The quote is the human's words for the human's start only (it_d947492da5).
+        if kind == AssigneeKind::Agent {
+            return Err(RuleError::QuoteOnAgentStart);
+        }
     }
     let plan = start_checks(
         item,
@@ -654,7 +666,10 @@ fn enter(
             },
         );
     }
-    if row == RowId::T16 && item.assignee != Assignee::None {
+    // A move back to Planned, or of a human-held item to Draft, takes the assignee away.
+    if (row == RowId::T16 || (row == RowId::T17 && item.assignee == Assignee::Human))
+        && item.assignee != Assignee::None
+    {
         st.push(
             item,
             Op::Assignee {

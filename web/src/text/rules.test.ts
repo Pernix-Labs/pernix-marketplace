@@ -92,6 +92,7 @@ const errors = variants<RuleError>()(
   "quote-required",
   "quote-not-allowed",
   "human-word-required",
+  "quote-on-agent-start",
   "category-required",
   { "size-not-allowed": { ty: "spec" } },
   "line-count-required",
@@ -634,6 +635,7 @@ test("test-cases rule texts (R3.4, R3.6, R5.3, R7.1)", () => {
   expect(ruleText("human-word-required")).toBe(
     "You set this value: an agent changes it only with your words quoted.",
   );
+  expect(ruleText("quote-on-agent-start")).toBe("Only a start for you takes a quote.");
 });
 
 test("G4: the ids a rule message names are copyable segments", () => {

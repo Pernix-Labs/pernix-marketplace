@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '9d2e0aabbe52af04525bb52c756b84bd378ca109d20ad23db12f45765095c089',
+  'src/pernix/skills/pernix/SKILL.src.md': 'd9e61a694f4225d49b949cd3e4731c5f98f4bbd17e37fd06f0830562e09b11aa',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -1264,6 +1264,7 @@ const ROLE_TABLE = [
   ['F', 'FM', 'thread open <x> --title <x> --body-file <x>', 'planned'],
   // Human-owned Task (G3): Draft plus a --needs-reply thread; `item start --human` waits for the quoted move to Planned.
   ['F', 'FM', 'thread open <x> --title <x> --body-file <x> --needs-reply --key <x>', 'draft'],
+  ['F', '!FM', 'item start <x> --human', 'draft', 'in-progress'],
   ['F', 'FM', 'thread reply <x> <x> --body-file <x> --key <x>', 'planned'],
   ['F', 'FM', 'thread resolve <x> <x>', 'planned'],
   // Named under Never: the rules refuse the foreman.

@@ -1179,6 +1179,66 @@ fn t18_abandon() {
     );
 }
 
+/// The foreman takes a human-held item back to Planned or Draft only on the human's word (T16,
+/// T17), clearing the assignee. An agent-held item moves as before, and a quote goes only with
+/// the human's start.
+#[test]
+fn foreman_takes_a_human_held_item_back_on_the_human_word() {
+    let b = no_board();
+    for to in [Status::Planned, Status::Draft] {
+        let mut i = one(Status::Planned);
+        let human = StartArgs {
+            assignee: StartAssignee::Human,
+            capacity_override: None,
+            quote: None,
+        };
+        apply(&mut i, cmd("k1", CommandKind::Start(human)), &H, &ctx(&b)).unwrap();
+        let before = i.clone();
+        assert_eq!(
+            apply(&mut i, cmd("k2", mv_unquoted(to)), &fm(), &ctx(&b)),
+            Err(RuleError::HumanWordRequired)
+        );
+        assert_eq!(i, before);
+        apply(&mut i, cmd("k3", mv(to)), &fm(), &ctx(&b)).unwrap();
+        assert_eq!((i.status, i.assignee), (to, Assignee::None));
+        assert!(i.history.as_slice().iter().any(|e| matches!(
+            &e.op,
+            Op::Status { to: s, quote: Some(q), .. } if *s == to && &**q == "go ahead"
+        )));
+
+        let mut i = one(Status::Planned);
+        apply(&mut i, cmd("k1", start()), &fm(), &ctx(&b)).unwrap();
+        let agent = i.assignee;
+        apply(&mut i, cmd("k2", mv_unquoted(to)), &fm(), &ctx(&b)).unwrap();
+        assert_eq!(i.status, to);
+        assert_eq!(
+            i.assignee,
+            if to == Status::Planned {
+                Assignee::None
+            } else {
+                agent
+            }
+        );
+    }
+
+    let mut i = one(Status::Planned);
+    let before = i.clone();
+    let quoted = StartArgs {
+        quote: Some("Take it.".into()),
+        ..start_args()
+    };
+    assert_eq!(
+        apply(
+            &mut i,
+            cmd("k1", CommandKind::Start(quoted)),
+            &fm(),
+            &ctx(&b)
+        ),
+        Err(RuleError::QuoteOnAgentStart)
+    );
+    assert_eq!(i, before);
+}
+
 #[test]
 fn t18_fm_without_quote_only_for_own_items_without_human_go() {
     let b = no_board();
