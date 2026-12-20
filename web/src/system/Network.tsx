@@ -47,7 +47,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const [pick, setPick] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [ticked, setTicked] = useState<string | null>(null);
-  // `at` is the row a refused Remove belongs to, "" for the add form, "remove" for the confirmation.
+  // `at` is "" for the add form, "remove" for the confirmation.
   const [refusal, setRefusal] = useState<{ at: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -202,11 +202,6 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
       }
     >
       {e.state !== "serving" && <p class="px-set__help">{STATE_TEXT[e.state]}</p>}
-      {refusal?.at === e.addr && (
-        <Line tone="error" alert>
-          {refusal.text}
-        </Line>
-      )}
       {openFail === e.addr && (
         <Line tone="error" alert>
           {OPEN_FAILED}

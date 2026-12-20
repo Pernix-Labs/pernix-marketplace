@@ -148,12 +148,16 @@ export function RoleDefaults({
       busy={!view && !failed}
       focus={focus}
     >
-      {failed && (
+      {failed && writable && (
         <Line
           tone="error"
           alert
           actions={
-            <Button size={mobile ? "touch" : "sm"} onClick={() => void read.current()}>
+            <Button
+              size={mobile ? "touch" : "sm"}
+              aria-label="Retry default agents"
+              onClick={() => void read.current()}
+            >
               Retry
             </Button>
           }
@@ -216,7 +220,7 @@ export function RoleDefaults({
           })}
         </ul>
       ) : (
-        !failed && grey
+        !(failed && writable) && grey
       )}
       {ask && (
         <AgentDialog

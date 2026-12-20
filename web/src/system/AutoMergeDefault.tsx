@@ -96,7 +96,9 @@ function DefaultRow({ c, mobile, tick }: { c: Card; mobile: boolean; tick: Got |
   };
 
   const control = old ? undefined : on === undefined ? (
-    <Skeleton />
+    failed && writable ? undefined : (
+      <Skeleton />
+    )
   ) : (
     <div class="px-set__switch">
       <span class="px-set__word" aria-hidden="true">

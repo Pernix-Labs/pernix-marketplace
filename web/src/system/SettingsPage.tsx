@@ -24,6 +24,7 @@ import { Group, Line } from "./Row";
 const defaults = loader(() => import("./RoleDefaults"));
 
 function Agents({ mobile }: { mobile: boolean }) {
+  const { writable } = useLive();
   const [m, setM] = useState<
     { mod: typeof import("./RoleDefaults"); head: boolean } | "failed" | null
   >(null);
@@ -64,12 +65,16 @@ function Agents({ mobile }: { mobile: boolean }) {
       }
       busy={m === null}
     >
-      {m === "failed" ? (
+      {m === "failed" && writable ? (
         <Line
           tone="error"
           alert
           actions={
-            <Button size={mobile ? "touch" : "sm"} onClick={() => load(true)}>
+            <Button
+              size={mobile ? "touch" : "sm"}
+              aria-label="Retry default agents"
+              onClick={() => load(true)}
+            >
               Retry
             </Button>
           }
