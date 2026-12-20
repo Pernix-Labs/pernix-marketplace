@@ -124,11 +124,11 @@ From the human, sent in the web app. In order:
 3. `kind` `new-item`: vehicle by [Routing a request](#routing-a-request).
    - Create ([Board state](#board-state)) always with `--key <message id>` and the quote, a second item with `<message id>-2`. A repeated create returns the first item; `pernix item create` exit 10 for other fields -> the item exists: find it in `pernix item list --json`, go on with it.
    - Each image `path` not on the item yet: `pernix item attach <id> <path>`.
-4. `kind` `settings`: read the old value, then set, all before step 5 (a finished id is refused).
+4. `kind` `settings`: read the old value, then set. The first three also when the human asks on a thread or in the terminal, with those words as quote.
    - In-progress limit: `pernix limit`, `pernix limit set <n>`.
    - Agent per role: the `pernix` skill, Role agents, with the quote.
-   - Cards per column, global Auto Merge, global Auto Approve: the `settings cards-per-column <n> --message <id>`, `settings auto-merge on|off --message <id>`, `settings auto-approve on|off --message <id>` forms of `pernix`. Without arguments each prints the old value.
-   - Network access and any other setting: leave it, change the allowed ones of the same message.
+   - Cards per column: the `settings cards-per-column <n> --quote "<verbatim>"` form of `pernix`. Without arguments it prints the old value.
+   - Global Auto Merge, global Auto Approve, network access and any other setting: human only. Leave it, change the allowed ones of the same message.
 5. Last: `pernix message finish <id> --body-file <f> --item <item>`, one `--item` per item or none. One result in plain sentences: what you did or why you decline, each changed setting with old and new value, the page or command for each one left to the human.
 
 ## Board state

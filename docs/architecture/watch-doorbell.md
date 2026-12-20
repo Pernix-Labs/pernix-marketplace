@@ -75,7 +75,7 @@ A message from the web app to the foreman, and each answer to the foreman's ques
 
 8 -> 9 by docs/specs/2026-12-18-priority-size: an older daemon ignores unknown keys of a command and would drop a given priority, size or category silently.
 
-9 -> 10 by docs/specs/2026-12-20-foreman-messages: the watch stream has a new frame and line for messages, which an older CLI does not know. The optional `message` id on three settings routes is part of the same step.
+9 -> 10 by docs/specs/2026-12-20-foreman-messages: the watch stream has a new frame and line for messages, which an older CLI does not know. The optional `quote` on `PUT /api/settings/cards-per-column` and the optional `history` in its answer are part of the same step.
 
 ## Limits
 

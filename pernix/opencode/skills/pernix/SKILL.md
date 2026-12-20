@@ -127,7 +127,7 @@ The human writes to the foreman from the web app. A message id is `ms_` plus 10 
 
 - Unfinished ones: `pernix message list --json`. One with text, image paths, questions, answers and result: `pernix message show <id> --json`.
 - Foreman only: `pernix message ask <id> --body <text>` (one open question at a time) and `pernix message finish <id> --body <text> --item <item id>` (`--item` repeats, or none). `--body-file <file>` for long text. After finish the message takes nothing more.
-- `--message <message id>` lets the foreman set three global settings while that settings message is unfinished: the `settings cards-per-column <n>`, `settings auto-merge on|off` and `settings auto-approve on|off` forms of `pernix`. Without it exit 10: otherwise only the human sets them.
+- Cards per column: the `settings cards-per-column <n> --quote "<verbatim>"` form of `pernix`. The human (no quote needed), or the foreman on the human's word; without the quote exit 10 `HumanWordRequired`. Without a number it prints the value and the kept words.
 
 ## Exit codes
 
