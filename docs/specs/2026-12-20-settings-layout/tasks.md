@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-12-20T12:50:34Z
 updatedAt: 2026-12-20T20:15:00Z
-approvedAt: null
+approvedAt: 2026-12-20T20:14:23Z
 ---
 
 # Tasks: Settings page, one column with headings at the left
