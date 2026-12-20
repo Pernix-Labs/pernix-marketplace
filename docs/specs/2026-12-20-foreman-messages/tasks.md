@@ -1,8 +1,9 @@
 ---
 status: approved
 createdAt: 2026-12-20T11:10:00Z
-updatedAt: 2026-12-20T18:59:00Z
+updatedAt: 2026-12-20T19:37:06Z
 approvedAt: 2026-12-20T18:59:29Z
+completedAt: 2026-12-20T19:37:06Z
 ---
 
 # Tasks: Message the foreman from the web app
@@ -285,7 +286,7 @@ In `web/`:
   - Gate: step 2.
   - Acceptance: a failure in code of tasks 1 to 6 or 8 -> report to the coordinator, who sends it back. Do not fix it here. Delete scratch and target dirs, keep the evidence dir.
 
-- [ ] 8 Settings rework: cards per column with quote, both Auto defaults human only
+- [x] 8 Settings rework: cards per column with quote, both Auto defaults human only
   - Deps: 3, 4
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/settings.rs, crates/pernix-engine/tests/settings.rs, crates/pernix-engine/tests/ci.rs, crates/pernix-api/src/routes.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/build.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/tests/settings.rs, crates/pernix-daemon/tests/settings.rs, web/src/api/SetCardsPerColumn.ts, web/src/api/SetAutoMergeDefault.ts, web/src/api/SetAutoApproveDefault.ts, web/src/api/CardsPerColumn.ts, web/src/api/CardsPerColumnSet.ts, web/src/api/index.ts, src/pernix/agents/pernix-foreman.src.md, src/pernix/skills/pernix/SKILL.src.md, pernix/agents/pernix-foreman.md, pernix/agy/agents/pernix-foreman.md, pernix/opencode/agents/pernix-foreman.md, pernix/skills/pernix/SKILL.md, pernix/agy/skills/pernix/SKILL.md, pernix/opencode/skills/pernix/SKILL.md, tests/unit/pernix-manuals.test.mjs, docs/architecture/store.md
   - Agent: claude:claude-opus-5-5:medium
