@@ -167,7 +167,7 @@ In `web/`:
 
 ## Tasks
 
-- [ ] 1 Wire types, message id, protocol 10
+- [x] 1 Wire types, message id, protocol 10
   - Files: crates/pernix-model/src/id.rs, crates/pernix-model/src/message.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/src/error.rs, crates/pernix-model/src/text.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/core.rs, crates/pernix-api/src/lib.rs, crates/pernix-cli/src/conn.rs, crates/pernix-cli/src/line.rs, crates/pernix-cli/tests/project.rs, crates/pernix-cli/tests/commands.rs, crates/pernix-cli/tests/transport.rs, web/src/api/*.ts, web/src/text/rules.ts, web/src/text/rules.test.ts
   - Agent: claude:claude-haiku-5-5:high
   - Purpose: every type both chains need, so they can run side by side. Only task that writes `web/src/api`.
