@@ -218,7 +218,7 @@ In `web/`:
   - Gate: Rust gates.
   - Acceptance: submit and answer on the CLI listener answer 404 `route` for human, agent and foreman. `show` prints an absolute image path whose file has the uploaded bytes. `--json` text is byte-exact.
 
-- [ ] 4 Foreman manual and pernix skill
+- [x] 4 Foreman manual and pernix skill
   - Deps: 3
   - Files: src/pernix/agents/pernix-foreman.src.md, src/pernix/skills/pernix/SKILL.src.md, pernix/agents/pernix-foreman.md, pernix/agy/agents/pernix-foreman.md, pernix/opencode/agents/pernix-foreman.md, pernix/skills/pernix/SKILL.md, pernix/agy/skills/pernix/SKILL.md, pernix/opencode/skills/pernix/SKILL.md, tests/unit/pernix-manuals.test.mjs, tests/unit/pernix-skill.test.mjs
   - Agent: claude:claude-opus-5-5:medium
