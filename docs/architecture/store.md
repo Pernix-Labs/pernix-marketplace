@@ -70,7 +70,7 @@ From [auto-merge-default](../specs/2026-11-28-auto-merge-default/design.md) (D1-
 - **History:** `auto-merge` lines carry `from` and `to` as `true`, `false` or `null` (`null` = Use default). Older lines with `bool` values parse unchanged.
 - **Legacy rule (D3):** a stored `false` on a non-terminal item, Spec or Task, with no `auto-merge` history event loads as Use default. Every other stored `false` is Off, including sealed or terminal items. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
 - **Limit (SL-D1):** the legacy rule depends on `history.jsonl` being append-only and union-merged. A tool that rewrites or truncates history can turn an Off item into Use default.
-- **Routes:** `GET`/`PUT /api/limit` (in-progress limit), `GET`/`PUT /api/settings/auto-merge` (Auto Merge default, set by the human only) and `GET`/`PUT /api/settings/cards-per-column` (cards per column, set by the human only). These values live in `<data>/settings.json`. No item file is written when the default changes.
+- **Routes:** `GET`/`PUT /api/limit` (in-progress limit), `GET`/`PUT /api/settings/auto-merge` (Auto Merge default, set by the human, or by the foreman with the id of an unfinished settings message) and `GET`/`PUT /api/settings/cards-per-column` (cards per column, set by the human, or by the foreman with the id of an unfinished settings message). These values live in `<data>/settings.json`. No item file is written when the default changes.
 
 ## Human go
 
@@ -86,7 +86,7 @@ From [auto-approve-default](../specs/2026-11-29-auto-approve-default/design.md) 
 - **History:** `auto-approve` lines carry `from` and `to` as a list or `null` (`null` = Use default). Older list lines parse unchanged.
 - **Legacy rule (D3):** a stored all-three set on a non-terminal Spec loads as Use default when it has no `auto-approve` history event, its latest `auto-approve` event shares its key with a `type` event, or that event does not set all three (the latest `auto-approve` event not part of a type change must set all three). The legacy set is `DocSet::LEGACY_ALL` (the three docs before `test-cases`); a kept own set does not gain `test-cases` (R3.7). Every other stored set is the item's own, including sealed or terminal items, Tasks and Spikes. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
 - **Default:** no stored `autoApproveDefault` is On (today's behaviour). An unreadable one is Off, the file stays as it is and later saves of other keys keep its bytes. A `settings.json` that is not a JSON object is copied to `settings.json.bad-<ms>` (daemon log line) and overwritten with the Off marker `{"autoApproveDefault":{"on":false}}`. If that write fails the bad file stays, so restarts keep reading Off. A file that cannot be read stays as it is and reads Off, with nothing written.
-- **Routes:** `GET`/`PUT /api/settings/auto-approve` (Auto Approve default, set by the human only), beside `/api/settings/auto-merge` in `<data>/settings.json`. No item file is written when the default changes.
+- **Routes:** `GET`/`PUT /api/settings/auto-approve` (Auto Approve default, set by the human, or by the foreman with the id of an unfinished settings message), beside `/api/settings/auto-merge` in `<data>/settings.json`. No item file is written when the default changes.
 
 ## Priority, size and category
 
