@@ -24,7 +24,7 @@ const NOT_TAILSCALE =
   "Not on Tailscale now. To use it on this network, remove it and add it again with unencrypted connections allowed.";
 
 const card = (page: Page) => page.getByRole("region", { name: "Network access", exact: true });
-const addBtn = (page: Page) => card(page).getByRole("button", { name: "Add", exact: true });
+const addBtn = (page: Page) => card(page).getByRole("button", { name: "Add address", exact: true });
 const posts = (fake: Fake) =>
   fake.mutations().filter((m) => m.path.startsWith("/api/settings/listen"));
 
@@ -37,7 +37,7 @@ async function form(page: Page) {
   await card(page).getByRole("button", { name: "Add an address", exact: true }).click();
 }
 async function choose(page: Page, label: string) {
-  await card(page).getByRole("button", { name: "Address" }).click();
+  await card(page).getByRole("button", { name: "Address", exact: true }).click();
   await page.getByRole("menuitemradio", { name: label, exact: true }).click();
 }
 async function custom(page: Page, addr: string) {
@@ -51,7 +51,7 @@ test("add from the picker: Tailscale, no warning (R6.2, R6.3)", async ({ fake, p
   await expect(card(page)).toContainText("Always on");
   await expect(addBtn(page)).toBeDisabled();
   await expect(card(page)).toContainText("Pick or type an address");
-  await card(page).getByRole("button", { name: "Address" }).click();
+  await card(page).getByRole("button", { name: "Address", exact: true }).click();
   const menuItem = page.getByRole("menuitemradio", {
     name: "utun4 Tailscale — 100.101.102.103",
     exact: true,
