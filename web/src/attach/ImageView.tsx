@@ -4,6 +4,7 @@ import type { AttachmentView } from "../api";
 import { attachmentUrl } from "../client/attachments";
 import { useRoute } from "../router";
 import { Button } from "../ui/Button";
+import { open as modals } from "../ui/Dialog";
 import { IconButton } from "../ui/IconButton";
 import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
@@ -33,7 +34,7 @@ const centre = (el: HTMLElement): Pt => {
 
 /** Opens the image in its own root on `body`, so a layout change does not close it (D1). */
 export function openImage(thumb: HTMLElement, item: string, a: AttachmentView, all = [a]) {
-  if (!thumb.isConnected || document.querySelector(".px-imgview")) return;
+  if (!thumb.isConnected || thumb.closest("[inert]")) return;
   const host = document.body.appendChild(document.createElement("div"));
   const close = () => {
     render(null, host);
@@ -46,6 +47,15 @@ export function openImage(thumb: HTMLElement, item: string, a: AttachmentView, a
     back?.focus();
   };
   render(<ImageView item={item} a={a} all={all} onClose={close} />, host);
+  // Another modal inerts this host: close, then focus that modal.
+  new MutationObserver(() => {
+    close();
+    const top = modals.at(-1);
+    (
+      top?.querySelector<HTMLElement>("[class*=__foot] .px-btn--primary:not(:disabled)") ??
+      top?.querySelector<HTMLElement>("button:not(.px-copy)")
+    )?.focus();
+  }).observe(host, { attributeFilter: ["inert"] });
 }
 
 function ImageView({
@@ -129,7 +139,7 @@ function ImageView({
   const zoom = (scale: number, from: Pt, to: Pt) => {
     const i = img.current;
     const el = area.current;
-    if (!i || !el || !i.naturalWidth) return;
+    if (!i || !el || !i.complete || !i.naturalWidth) return;
     const r0 = i.getBoundingClientRect();
     const fx = (from.x - r0.left) / r0.width;
     const fy = (from.y - r0.top) / r0.height;
@@ -364,7 +374,10 @@ function ImageView({
             alt={pic.name}
             draggable={false}
             onLoad={onLoad}
-            onError={() => setFailed(true)}
+            onError={() => {
+              setOver(false);
+              setFailed(true);
+            }}
             onClick={onClick}
           />
         )}

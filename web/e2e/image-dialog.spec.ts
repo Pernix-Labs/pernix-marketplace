@@ -298,9 +298,11 @@ test("zoom: a click or tap keeps the point under the pointer and shows Zoom out 
   const b0 = await img.boundingBox();
   if (!b0) throw new Error("no image box");
   const at = { x: b0.x + b0.width * 0.3, y: b0.y + b0.height * 0.2 };
+  await expect(img).toHaveCSS("cursor", "zoom-in");
   if (phone(page)) await page.touchscreen.tap(at.x, at.y);
   else await page.mouse.click(at.x, at.y);
   await expect(dialog.getByRole("button", { name: "Zoom out" })).toBeVisible();
+  await expect(img).toHaveCSS("cursor", "zoom-out");
   const own = await img.evaluate((el) => (el as HTMLImageElement).naturalWidth);
   const b1 = await img.boundingBox();
   if (!b1) throw new Error("no image box");
@@ -308,6 +310,10 @@ test("zoom: a click or tap keeps the point under the pointer and shows Zoom out 
   expect((at.y - b1.y) / b1.height).toBeCloseTo((at.y - b0.y) / b0.height, 2);
   // Desktop fits the width, so only the phone project has a horizontal spot to keep.
   if (phone(page)) expect((at.x - b1.x) / b1.width).toBeCloseTo((at.x - b0.x) / b0.width, 2);
+  if (phone(page)) await page.touchscreen.tap(at.x, at.y);
+  else await page.mouse.click(at.x, at.y);
+  await expect(dialog.getByRole("button", { name: "Zoom in" })).toBeVisible();
+  await expect.poll(async () => (await img.boundingBox())?.width ?? 0).toBeCloseTo(b0.width, 0);
 });
 
 test("zoom: drag, wheel and arrow keys move a zoomed image, the page behind stays (R3.1-R3.4)", async ({
@@ -564,4 +570,68 @@ test("several images: Previous, Next and position keep zoom and spot for the sam
   await page.keyboard.press("Escape");
   await expect(modal).toHaveCount(0);
   await expect(thumbs.first()).toBeFocused();
+});
+
+test("another modal over an open image: the image closes, focus goes into that modal, the page is not inert (R4.5, R6.1)", async ({
+  page,
+  fake,
+  isMobile,
+}) => {
+  const t = thread({
+    posts: [
+      post({
+        id: "po_0000000004",
+        bodyHtml: "<p>Tall shot</p>",
+        images: ["at_0000000041"],
+      }),
+    ],
+  });
+  const tall = attachment({
+    id: "at_0000000041",
+    name: TALL_NAME,
+    media: "png",
+    size: TALL.length,
+    origin: { post: { thread: t.id, post: "po_0000000004" } },
+  });
+  fake.addAttachment(ID, tall, TALL);
+  await ready(page, fake, view({ threads: [t], attachments: [tall] }));
+  await page.goto(`/items/${ID}/threads?thread=${t.id}`);
+  await page.getByRole("link", { name: "Overview" }).click();
+  await page.goBack();
+  const thumb = page.locator(".px-post__thumb").first();
+  await expect(thumb.locator("img")).toHaveJSProperty("complete", true);
+  const reply = page.getByLabel("Reply", { exact: true });
+  await reply.click();
+  await expect(page.locator(".px-ed")).toBeVisible();
+  await reply.pressSequentially("Unsent draft");
+  const dialog = page.getByRole("dialog", { name: TALL_NAME });
+  await thumb.click();
+  await expect(dialog).toBeVisible();
+
+  await page.goForward();
+  const discard = page.getByRole("dialog", { name: "Discard changes?" });
+  await expect(discard).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  const keep = discard.getByRole("button", { name: "Keep editing" });
+  await expect(keep).toBeFocused();
+  if (isMobile) await keep.tap();
+  else await keep.click();
+  await expect(discard).toHaveCount(0);
+  await expect(reply).toHaveValue("Unsent draft");
+  await expect(thumb).toBeFocused();
+  await expect(page.locator("[inert]")).toHaveCount(0);
+
+  await thumb.click();
+  await expect(dialog).toBeVisible();
+  fake.endSessions();
+  const ended = page.getByRole("dialog", { name: "Your session ended" });
+  await expect(ended).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(ended.getByRole("button", { name: "Copy pernix open" })).toBeFocused();
+  const close = ended.getByRole("button", { name: "Close" });
+  if (isMobile) await close.tap();
+  else await close.click();
+  await expect(ended).toHaveCount(0);
+  await expect(thumb).toBeFocused();
+  await expect(page.locator("[inert]")).toHaveCount(0);
 });
