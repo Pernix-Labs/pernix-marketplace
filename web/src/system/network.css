@@ -30,6 +30,9 @@
   min-width: 0;
   max-width: 100%;
 }
+.px-set__form .px-select {
+  align-self: stretch;
+}
 .px-set__pair {
   display: flex;
   flex-direction: column;

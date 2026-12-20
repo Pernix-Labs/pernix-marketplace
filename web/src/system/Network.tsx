@@ -219,6 +219,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
           <span class="px-set__netact">
             {panel.link && !panel.expired && (
               <Button
+                variant="primary"
                 size={bsize}
                 aria-label={`Copy link for ${e.addr}`}
                 onClick={() =>
@@ -243,6 +244,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
               New link
             </Button>
             <Button
+              variant="ghost"
               size={bsize}
               aria-label={`Close link for ${e.addr}`}
               onClick={() => closePanel(e.addr)}
@@ -334,6 +336,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                     {reason && <p class="px-set__help">{reason}</p>}
                     <span class="px-set__netact">
                       <Button
+                        variant="primary"
                         size={bsize}
                         aria-label="Add address"
                         disabled={!writable || !!reason}
@@ -343,6 +346,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                         Add
                       </Button>
                       <Button
+                        variant="ghost"
                         size={bsize}
                         aria-label="Cancel adding an address"
                         disabled={busy}

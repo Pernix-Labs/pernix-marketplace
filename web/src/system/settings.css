@@ -261,6 +261,9 @@
 .px-set__role .px-set__act {
   margin-left: 0;
 }
+.px-set [role="dialog"] .px-confirm__error {
+  color: var(--negative-600);
+}
 .px-set [role="dialog"] .px-confirm__also {
   height: auto;
   min-height: 32px;
@@ -276,7 +279,7 @@
 @media (max-width: 639.98px) {
   /* Logo, model and effort share one line, as in the picture. */
   .px-set__role {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, auto) max-content auto;
     gap: 0 var(--space-2);
     padding: var(--space-3) 0 var(--space-3) var(--space-3);
   }

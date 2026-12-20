@@ -83,11 +83,17 @@ export function NumberSetting<V>(p: NumberSettingProps<V>) {
   };
   const actions = (
     <>
-      <Button size={bsize} disabled={!writable} aria-label={`Cancel ${what}`} onClick={cancel}>
+      <Button
+        variant="ghost"
+        size={bsize}
+        disabled={!writable}
+        aria-label={`Cancel ${what}`}
+        onClick={cancel}
+      >
         Cancel
       </Button>
       <Button
-        variant="primary"
+        variant={failed && !bad ? "secondary" : "primary"}
         size={bsize}
         disabled={!writable || bad}
         aria-label={`${failed && !bad ? "Try again" : "Save"} ${what}`}
