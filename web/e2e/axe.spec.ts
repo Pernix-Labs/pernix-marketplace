@@ -410,3 +410,37 @@ for (const scheme of ["light", "dark"] as const) {
     await scan(page, "/board offline");
   });
 }
+
+// it_b7576f0eba: the approved marks in the Docs tab keep 4.5:1 letters in both modes. axe reports
+// one-letter marks as incomplete, not as violations, so the contrast is measured here.
+test("axe: Spec docs tab approved marks in light and dark", async ({ fake, page }) => {
+  const contrasts = (els: Element[]) => {
+    const ctx = document
+      .createElement("canvas")
+      .getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D;
+    const lum = (css: string) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = css;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    return els.map((el) => {
+      const cs = getComputedStyle(el);
+      const [a, b] = [lum(cs.color), lum(cs.backgroundColor)];
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    });
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, `/items/${SPEC}/docs`);
+    await expect(page.locator(".px-docswitch .px-pip--approved").first()).toBeVisible();
+    const ratios = await page.locator(".px-pip--approved").evaluateAll(contrasts);
+    expect(ratios.length, scheme).toBeGreaterThan(0);
+    for (const ratio of ratios) expect(ratio, scheme).toBeGreaterThanOrEqual(4.5);
+    await scan(page, `/items/${SPEC}/docs ${scheme}`);
+  }
+});
