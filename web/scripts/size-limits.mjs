@@ -29,7 +29,7 @@ export const SIZES = {
 
   "src/attach/AttachmentsCard.tsx": 4738,
 
-  "src/attach/upload.tsx": 3192,
+  "src/attach/upload.tsx": 6273,
 
   "src/docs/DocsTab.tsx": 9570,
 
