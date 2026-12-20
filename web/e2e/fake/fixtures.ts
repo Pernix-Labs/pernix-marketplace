@@ -39,6 +39,7 @@ import type {
   LoginBound,
   LwwLoss,
   MatrixSource,
+  MessageView,
   MoveVerdictView,
   MoveView,
   Needs,
@@ -1581,6 +1582,21 @@ export const dagIncomplete = {
 };
 
 export const NEEDS_NOW = T0;
+export const message = (o: Partial<MessageView> = {}): MessageView => ({
+  id: "ms_3f9a01c2d4",
+  kind: "new-item",
+  state: "waiting",
+  at: T0 - 60_000,
+  text: "The board jumps when I drag",
+  textHtml: "<p>The board jumps when I drag</p>",
+  images: [],
+  asks: [],
+  ...o,
+});
+export const question = (text = "Which column?"): Partial<MessageView> => ({
+  state: "question",
+  asks: [{ at: T0 - 30_000, text, html: `<p>${text}</p>` }],
+});
 const ago = (ms: number) => T0 - ms;
 const needsRow = (
   id: string,
