@@ -357,6 +357,28 @@ test("zoom: drag, wheel and arrow keys move a zoomed image, the page behind stay
     .toBe(true);
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
 
+  // Page must have room to scroll, else the check proves nothing.
+  expect(
+    await page.evaluate(() => document.documentElement.scrollHeight - innerHeight - window.scrollY),
+  ).toBeGreaterThan(0);
+  await area.evaluate((el) => {
+    el.dataset.wheels = "0";
+    el.addEventListener(
+      "wheel",
+      () => {
+        el.dataset.wheels = String(Number(el.dataset.wheels) + 1);
+      },
+      { passive: true },
+    );
+  });
+  await page.mouse.wheel(0, 5000);
+  await expect.poll(() => area.getAttribute("data-wheels")).toBe("1");
+  // Two frames give a page scroll time to land.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+
   const y3 = await top();
   await area.focus();
   await page.keyboard.press("ArrowUp");
