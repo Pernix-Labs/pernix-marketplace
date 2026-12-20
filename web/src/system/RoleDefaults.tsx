@@ -3,15 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { AgentRole, ProjectView, ProjectWriteResult, RoleAgents, SetRoleAgent } from "../api";
 import type { Saved } from "../assign/matrix";
 import { refusalText } from "../assign/model";
-import {
-  AgentDialog,
-  ROLES,
-  type RoleRow,
-  shortOf,
-  toEntry,
-  toSaved,
-  USED_FROM,
-} from "../assign/RoleRows";
+import { AgentDialog, ROLES, type RoleRow, shortOf, toEntry, toSaved } from "../assign/RoleRows";
 import { logoFor } from "../board/Card";
 import { EffortIcon } from "../board/glyphs";
 import { newKey } from "../client/key";
@@ -34,6 +26,7 @@ import { retryOnce } from "./model";
 
 const ALL = "All of Pernix";
 const NO_REPO = "No repo of this project is open on this machine.";
+const SETTINGS_USED_FROM = "Used from the next start. A running agent does not change.";
 
 type Got = { scope: string; all: RoleAgents; project: ProjectView | null };
 type Agent = RoleRow & { fallback: Saved };
@@ -229,7 +222,7 @@ export function RoleDefaults({
         <AgentDialog
           row={ask}
           where={scope || "all of Pernix"}
-          body={USED_FROM}
+          body={SETTINGS_USED_FROM}
           fallback={ask.fallback}
           save={save}
           onClose={close}

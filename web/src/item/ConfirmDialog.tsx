@@ -57,6 +57,7 @@ export function Confirm(p: ConfirmProps) {
           ? [
               <Button
                 key="a"
+                class="px-confirm__also"
                 variant="ghost"
                 size={size}
                 disabled={p.busy || !(writable || p.local)}
