@@ -187,3 +187,84 @@
     inset: -10px 0;
   }
 }
+
+.px-set__role {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 5fr) 92px minmax(0, 6fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: 52px;
+  padding: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+.px-set__role + .px-set__role {
+  border-top: 1px solid var(--hairline);
+}
+.px-set__role--own {
+  box-shadow: inset 3px 0 0 var(--accent-ink);
+}
+.px-set__rname {
+  min-width: 0;
+  color: var(--ink);
+  font: var(--type-label-13-strong);
+  overflow-wrap: anywhere;
+}
+.px-set__model {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--ink);
+  font: var(--type-label-13);
+  overflow-wrap: anywhere;
+}
+.px-set__agent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.px-set__effort {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ink-2);
+  font: var(--type-label-13);
+}
+.px-set__src {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+  overflow-wrap: anywhere;
+}
+.px-set__own {
+  color: var(--accent-ink);
+}
+.px-set__grey {
+  display: block;
+  min-width: 0;
+}
+.px-set__grey .px-skel {
+  display: block;
+  width: 100%;
+  background: var(--control);
+}
+.px-set__role .px-set__act {
+  margin-left: 0;
+}
+.px-set [role="dialog"] .px-btn {
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639.98px) {
+  .px-set__role {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .px-set__role .px-set__act {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+  }
+}
