@@ -1,8 +1,8 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-12-20T12:43:30Z
-updatedAt: 2026-12-20T12:44:52Z
-approvedAt: 2026-12-20T12:46:27Z
+updatedAt: 2026-12-20T15:25:00Z
+approvedAt: null
 ---
 
 # Design: Read the details of a tall or large image
@@ -30,6 +30,7 @@ flowchart LR
 ## Decisions
 
 - **D1. Own root.** Today crossing 640 px closes the dialog: `ItemPage.tsx:196` and `ThreadsTab.tsx:114` build another tree for phone, so thumbnail and dialog unmount (measured on unfixed code, both callers). Nearly every phone crosses 640 px when rotated, so R2.9 fails. With own root dialog stays, zoom and spot too (measured 1440 → 700 → 600 → 320 → 1440). Other way, one tree for both layouts, changes item page and threads tab.
+  - **Price of own root:** image and app make each other inert. App modal that opens over an open image (`Discard changes?`, `Your session ended`) is inert and hidden, only Escape recovers (measured). So image closes when another modal opens, focus goes into that modal (C1). Image is the one to go: it holds no input, the modal needs an answer.
 - **D2. Controls in footer**, not title row. Title row has only the `heading` slot, which is inside `<h2>`: buttons would become part of the heading, and at 320 px about 60 px remain for the name. Cost: image limited by height opens 48 px lower than today (714 → 666 at 900 px window height, about 989 → 941 in the attached case). Still own size or fit in 90 %.
 - **D3. Post with 2+ images: image area has one fixed size** (all the dialog may use). Else dialog jumps with each image, Next leaves the pointer, and a second click lands on the scrim and closes. Also no jump while loading. One image: dialog wraps the image as today.
 - **D4. Text button "Zoom in" / "Zoom out"**, not icon. No new icon, name = visible text.
@@ -63,8 +64,8 @@ flowchart LR
 
 ```tsx
 export function openImage(thumb: HTMLElement, item: string, a: AttachmentView, all = [a]) {
-  // The code loaded after the page was left, or after a second click.
-  if (!thumb.isConnected || document.querySelector(".px-imgview")) return;
+  // The code loaded after the page was left, after a second click, or after another modal opened.
+  if (!thumb.isConnected || thumb.closest("[inert]")) return;
   const host = document.body.appendChild(document.createElement("div"));
   const close = () => {
     render(null, host);
@@ -77,8 +78,39 @@ export function openImage(thumb: HTMLElement, item: string, a: AttachmentView, a
     back?.focus();
   };
   render(<ImageView item={item} a={a} all={all} onClose={close} />, host);
+  // Another modal makes this tree inert. It could not take the focus, the app was inert too.
+  new MutationObserver(() => {
+    close();
+    const top = modals.at(-1);
+    (
+      top?.querySelector<HTMLElement>("[class*=__foot] .px-btn--primary:not(:disabled)") ??
+      top?.querySelector<HTMLElement>("button:not(.px-copy)")
+    )?.focus();
+  }).observe(host, { attributeFilter: ["inert"] });
 }
 ```
+
+`modals` = existing export `open` of `Dialog.tsx`: `import { open as modals } from "../ui/Dialog"`. No change in `Dialog.tsx`.
+
+- Another modal (F1 of review): `useModal` calls `inertOutside`, which sets `inert` on `host`. Every app modal goes through `useModal`, so one observer covers all, not only the two known cases. Observer runs before next paint.
+- Focus: same choice as `useModal`, footer primary, else first button that is no copy button. `Discard` then puts focus on Keep editing itself.
+- Observer fires again when the modal closes (`inert` goes off `host`). `close()` is safe to repeat and puts focus on the thumbnail (R4.5). Thumbnail gone: the page heading keeps or gets the focus.
+- Swap Dialog ↔ BottomSheet of the image changes `inert` outside `host` only, so it does not count as another modal.
+- `thumb.closest("[inert]")` replaces the `.px-imgview` check. Covers second click, and a modal that opened while the code loads: no image opens over it.
+
+Measured, desktop and phone project:
+
+| Case | Result |
+| --- | --- |
+| Discard opens over image | image gone, modal visible, focus on Keep editing, Tab stays inside |
+| Keep editing by click or tap, or Escape | focus on thumbnail, no `inert` left |
+| Discard by click or tap | overview page, focus on its heading, no `inert` left |
+| session ends over image | image gone, focus on Copy pernix open (dialog has no sign-in button), Tab stays inside |
+| Copy, then Close, or Escape, or session is back | focus on thumbnail, no `inert` left |
+| modal closes first (observer off) | image usable again, then Escape: focus on thumbnail, no `inert` left |
+| `inert` on and off in one task | image closes, focus on thumbnail, no `inert` left |
+| image 1440 → 600 → 1440 → 320 → 1440 | image stays open (desktop project) |
+| session dialog 1440 → 600 → 1440 after image closed | dialog stays, focus inside. After Escape: page heading, no `inert` left (desktop project) |
 
 - Focus return (R4.5): `thumb` that opened the dialog, while it is in the document. Gone after the swap at 640 px: thumbnail is found again by its image. `a` = image that was opened, not the one shown last.
 - Accepted limit: if two thumbnails show the same attachment, search after a swap takes the first one.
@@ -135,6 +167,8 @@ const click = (e: Event) => {
 | scrim | image | closes (F7) | stays |
 | scrim | title | closes (F7) | stays |
 | scrim | scrim, also another spot | closes | closes |
+
+Row 1, measured on main: press on image, release outside did not close the old dialog, so T2 row 1 is green there.
 
 Tap outside on phone closes. A pinch gives no click.
 
@@ -202,6 +236,8 @@ None.
 | second click on thumbnail while code loads | one dialog (measured) |
 | page left while code loads | no dialog (measured) |
 | URL changes while open | dialog closes, page no longer inert (measured) |
+| app opens another modal while image is open | image closes, focus in that modal. Modal closes: focus on thumbnail (C1, measured) |
+| another modal opens while code loads | no image dialog (measured) |
 | zoom before image is loaded | nothing happens |
 
 ## Bundle size
@@ -217,6 +253,7 @@ gzip 9, measured with `web/scripts/check-size.mjs`. Limit = recorded + 1024.
 
 - `ENTRY_MODULES`, `ENTRY_PRELOADS`, `LAZY_IMPORTS`: no change. No source file of entry changes. 12 B = hashed names.
 - `upload.tsx` line must change once, to the number the build names. main already uses 965 of 1024, so any zoom code goes over. it_41b769506c changes the same group: merge main first, then measure. `ThreadsTab` has 48 B left, so main's growth can push it over too.
+- Close on another modal (C1): `upload.tsx` 6273 → 6385 (+112), limit 7500 from coordinator, 7297 in the script. No size line changes. Entry: no source change, size check passes.
 
 ## Unit tests
 
@@ -231,8 +268,9 @@ All in `web/e2e/image-dialog.spec.ts`, both projects unless named. `expect.poll`
 - **T2 closing**: the five rows of C4, zoomed. Escape zoomed. Desktop. Covers R4.1-R4.4.
 - **T3 several images**: two of same width and other height, one other width, one broken. Spot kept, short image at bottom edge, opening size for other width, wrap both ways, name, position, status text, focus on Next, text for broken one, focus back on first thumbnail. Tab reaches area when zoomed. Covers R4.5, R5.1-R5.10, R6.2, R6.5, R6.6.
 - **T4 window size**: zoomed, 1440 → 320 px wide. Dialog stays, zoom stays, controls at least 44 px, inside window, no overlap, page not wider than window. Escape: focus on thumbnail. Desktop. Covers R2.9-R2.11, R3.5, R4.5, R7.3, R7.4.
+- **T5 another modal**: reach threads tab by in-app navigation, type a reply, open image, `history.back()`. Image gone, focus on Keep editing. Click or tap it: draft kept, focus on thumbnail, no `[inert]`. Open image again, `fake.endSessions()`: image gone, focus on Copy pernix open. Close by click or tap: focus on thumbnail, no `[inert]`. Covers R4.5, R6.1. Red on branch head dcfa3694, and red without the focus line.
 
-T2 press on title or image and T4 are red on unfixed code.
+T2 press on title and T4 are red on unfixed code.
 
 ## Unverified
 
@@ -252,3 +290,4 @@ None for the human. For coordinator: yes to one changed size line (Bundle size).
 
 - 2026-12-20: first version.
 - 2026-12-20: C1 focus returns to the thumbnail that opened the dialog, search by image only when it is gone.
+- 2026-12-20: D1, C1, Error handling, T5: image closes when the app opens another modal (review F1). C4: row 1 as measured on main.
