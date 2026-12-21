@@ -111,7 +111,7 @@ function whoOf(e: BoardEntry): Who | null {
   const model = sa.model && sa.model !== "default" ? sa.model : null;
   const planned = sa.state === "planned";
   const live = !planned && open(e) && e.liveness && e.liveness !== "unknown" ? e.liveness : null;
-  const word = planned ? "planned" : live;
+  const word = planned ? "not started yet" : live;
   return {
     cls: planned ? "planned" : "started",
     avatar: { name, agent: logoFor(agent) },
@@ -193,7 +193,7 @@ export function cardName(e: BoardEntry, now: number): string {
     v.replaced && "Replaced",
     who?.short,
     bare,
-    who?.cls === "planned" && "planned",
+    who?.cls === "planned" && "not started yet",
     who?.agentSpoken,
     v.effortTip?.text,
     who?.dot,
@@ -325,8 +325,7 @@ function CardView({ entry: e, now }: CardProps) {
                     <span class="px-who__eff" data-tip={v.effortTip?.tip}>
                       {v.effort}
                     </span>
-                  ))}{" "}
-                {who.cls === "planned" && <span class="px-who__plan">planned</span>}
+                  ))}
               </span>
             )}
             {v.marks.length > 0 && (

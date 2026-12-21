@@ -126,12 +126,12 @@ describe("Card", () => {
     });
     const hp = card(planned);
     expect(hp).toContain("px-who--planned");
-    expect(hp).toContain('data-tip="Claude, opus, planned"');
-    expect(hp).toContain('class="px-who__plan">planned<');
+    expect(hp).toContain('data-tip="Claude, opus, not started yet"');
+    expect(hp).not.toContain("px-who__plan");
     expect(hp).toContain('src="/agents/claude.png"');
     expect(hp).toContain('data-tip="medium"');
     expect(cardName(planned, NOW)).toBe(
-      "p, Task, Title p, Opus, planned, Claude, Effort medium, Planned",
+      "p, Task, Title p, Opus, not started yet, Claude, Effort medium, Planned",
     );
 
     const working = entry("w", {
