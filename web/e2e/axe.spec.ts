@@ -411,9 +411,9 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
-// it_b7576f0eba: the approved marks in the Docs tab keep 4.5:1 letters in both modes. axe reports
+// it_b7576f0eba: the doc marks in the Docs tab keep 4.5:1 letters in both modes. axe reports
 // one-letter marks as incomplete, not as violations, so the contrast is measured here.
-test("axe: Spec docs tab approved marks in light and dark", async ({ fake, page }) => {
+test("axe: Spec docs tab doc marks in light and dark", async ({ fake, page }) => {
   const contrasts = (els: Element[]) => {
     const ctx = document
       .createElement("canvas")
@@ -428,9 +428,14 @@ test("axe: Spec docs tab approved marks in light and dark", async ({ fake, page 
       });
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
+    // A missing mark has a transparent background: its real one is the nearest opaque ancestor.
+    const opaque = (el: Element) => {
+      let e: Element | null = el;
+      while (e && !/^rgb\(/.test(getComputedStyle(e).backgroundColor)) e = e.parentElement;
+      return e ? getComputedStyle(e).backgroundColor : "rgb(255, 255, 255)";
+    };
     return els.map((el) => {
-      const cs = getComputedStyle(el);
-      const [a, b] = [lum(cs.color), lum(cs.backgroundColor)];
+      const [a, b] = [lum(getComputedStyle(el).color), lum(opaque(el))];
       return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     });
   };
@@ -438,7 +443,8 @@ test("axe: Spec docs tab approved marks in light and dark", async ({ fake, page 
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, fake, `/items/${SPEC}/docs`);
     await expect(page.locator(".px-docswitch .px-pip--approved").first()).toBeVisible();
-    const ratios = await page.locator(".px-pip--approved").evaluateAll(contrasts);
+    expect(await page.locator(".px-pip--missing").count(), scheme).toBeGreaterThan(0);
+    const ratios = await page.locator(".px-pip--approved, .px-pip--missing").evaluateAll(contrasts);
     expect(ratios.length, scheme).toBeGreaterThan(0);
     for (const ratio of ratios) expect(ratio, scheme).toBeGreaterThanOrEqual(4.5);
     await scan(page, `/items/${SPEC}/docs ${scheme}`);

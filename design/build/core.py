@@ -26,7 +26,7 @@ COLOR = {
     "ink-disabled": ("#B3B7BE", "#4C5058", "Disabled text and icons."),
     "border": ("#E2E4E8", "#2A2C31", "Card, popover, table and column strokes."),
     "hairline": ("#ECEDF0", "#212327", "Row dividers inside a surface."),
-    "control": ("#CDD1D7", "#3A3D44", "Input, select, checkbox and secondary button strokes."),
+    "control": ("#808286", "#717784", "Input, select, checkbox and secondary button strokes."),
     "fill-hover": ("#F0F1F4", "#202226", "Hover fill of rows, ghost buttons, menu items."),
     "fill-active": ("#E5E7EB", "#2A2C31", "Pressed fill, selected menu item."),
     "on-solid": ("#FFFFFF", "#FFFFFF", "Text on a solid accent or negative fill."),
