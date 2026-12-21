@@ -119,7 +119,8 @@ export function SettingsPage() {
   useLayoutEffect(() => {
     if (takeSkeletonFocus()) h1.current?.focus();
   }, []);
-  // The card is the last section: follow it down the page until the first status lands.
+  const [netRead, setNetRead] = useState(false);
+  // The card is the last section: follow it down until the status and the network rows land.
   const rootRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLElement>(null);
   const stopFollow = useRef<(() => void) | null>(null);
@@ -132,7 +133,7 @@ export function SettingsPage() {
     });
     return () => stopFollow.current?.();
   }, []);
-  const loaded = !!got;
+  const loaded = !!got && netRead;
   useLayoutEffect(() => {
     if (!loaded || !stopFollow.current) return;
     cardRef.current?.scrollIntoView({ block: "start" });
@@ -212,7 +213,7 @@ export function SettingsPage() {
         </ul>
       </Group>
       <Agents mobile={mobile} />
-      <Network mobile={mobile} tick={got} />
+      <Network mobile={mobile} tick={got} onRead={() => setNetRead(true)} />
       <ForemanCard cardRef={cardRef} host={got?.s.daemon.host || null} />
     </div>
   );

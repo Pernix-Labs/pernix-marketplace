@@ -1,7 +1,14 @@
 import type { Page } from "@playwright/test";
-import type { AgentEntryView } from "../src/api";
+import type { AgentEntryView, ListenEntry } from "../src/api";
 import { land } from "./clock";
-import { ASSIGN, agentMatrix, SYS_NOW, systemAll, systemHealthy } from "./fake/fixtures";
+import {
+  ASSIGN,
+  agentMatrix,
+  listenView,
+  SYS_NOW,
+  systemAll,
+  systemHealthy,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -83,7 +90,22 @@ test("the card stays in view and focused while Settings is still loading", async
   fake,
   page,
 }) => {
+  const ADDRS = ["10.0.0.11", "10.0.0.12", "10.0.0.13", "10.0.0.14"];
+  const entry = (addr: string): ListenEntry => ({
+    addr,
+    url: `http://${addr}:4417`,
+    iface: "en0",
+    tailscale: false,
+    allowUnencrypted: true,
+    state: "serving",
+  });
+  fake.onListen((method, path) =>
+    method === "GET" && path === "/api/settings/listen"
+      ? { status: 200, body: { ...listenView(), addrs: ADDRS.map(entry) } }
+      : undefined,
+  );
   const release = fake.hold("/api/system");
+  const releaseListen = fake.hold("/api/settings/listen");
   await emptyBoard(page, fake);
   await page.getByRole("link", { name: "Start a foreman" }).click();
   await expect(card(page)).toBeFocused();
@@ -92,6 +114,12 @@ test("the card stays in view and focused while Settings is still loading", async
     "aria-busy",
     "true",
   );
+  await expect(card(page)).toBeFocused();
+  const top = (await card(page).boundingBox())?.y;
+  // The network rows load after the status: they must not push the card down.
+  releaseListen();
+  await expect(page.getByRole("button", { name: `Remove ${ADDRS[3]}` })).toBeVisible();
+  await expect.poll(async () => (await card(page).boundingBox())?.y).toBe(top);
   await expect(card(page)).toBeFocused();
   await expect(card(page)).toBeInViewport();
 });
