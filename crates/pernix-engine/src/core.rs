@@ -1335,6 +1335,7 @@ impl Core {
             None => pernix_model::CommandKind::Start(pernix_model::StartArgs {
                 assignee: pernix_model::StartAssignee::Agent(start),
                 capacity_override,
+                quote: None,
             }),
         };
         let cmd = Command { key, kind };

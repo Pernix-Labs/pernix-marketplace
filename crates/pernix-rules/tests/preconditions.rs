@@ -297,6 +297,7 @@ fn t4_t5_start() {
         let human = StartArgs {
             assignee: StartAssignee::Human,
             capacity_override: None,
+            quote: None,
         };
         apply(&mut i, cmd("k3", CommandKind::Start(human)), &H, &ctx(&b)).unwrap();
         assert_eq!(i.assignee, Assignee::Human);
@@ -326,27 +327,57 @@ fn start_records_assignment_and_rejects_open_one() {
     );
     assert_eq!(i, before);
 
-    // FM may not assign the human (T4 "H only for human assignee").
+    // FM assigns the human only with the human's quote, kept in the status history (T4 "H only
+    // for human assignee", R12.2). Another agent is refused with or without one.
     let mut i = one(Status::Planned);
     let before = i.clone();
     let human = StartArgs {
         assignee: StartAssignee::Human,
         capacity_override: None,
+        quote: None,
     };
     let got = apply(
         &mut i,
-        cmd("k1", CommandKind::Start(human)),
+        cmd("k1", CommandKind::Start(human.clone())),
         &fm(),
         &ctx(&b),
     );
-    assert!(matches!(
-        got,
-        Err(RuleError::ActorNotAllowed {
-            action: Action::Start,
-            ..
-        })
-    ));
+    assert_eq!(got, Err(RuleError::HumanWordRequired));
     assert_eq!(i, before);
+
+    let quoted = StartArgs {
+        quote: Some("Take it.".into()),
+        ..human
+    };
+    for quote in [None, Some("Take it.".into())] {
+        let args = StartArgs {
+            quote,
+            ..quoted.clone()
+        };
+        let got = apply(&mut i, cmd("k1", CommandKind::Start(args)), &ag(), &ctx(&b));
+        assert!(matches!(
+            got,
+            Err(RuleError::ActorNotAllowed {
+                action: Action::Start,
+                ..
+            })
+        ));
+        assert_eq!(i, before);
+    }
+
+    apply(
+        &mut i,
+        cmd("k1", CommandKind::Start(quoted)),
+        &fm(),
+        &ctx(&b),
+    )
+    .unwrap();
+    assert_eq!(i.assignee, Assignee::Human);
+    assert!(i.assignments.is_empty());
+    assert!(i.history.as_slice().iter().any(|e| matches!(
+        &e.op,
+        Op::Status { to: Status::InProgress, quote: Some(q), .. } if &**q == "Take it."
+    )));
 }
 
 /// The store keys assignment snapshots by dispatch id (P3 store D7), so a reused one is
@@ -1146,6 +1177,66 @@ fn t18_abandon() {
         i.assignments[0].end.as_ref().unwrap().reason,
         EndReason::Dropped
     );
+}
+
+/// The foreman takes a human-held item back to Planned or Draft only on the human's word (T16,
+/// T17), clearing the assignee. An agent-held item moves as before, and a quote goes only with
+/// the human's start.
+#[test]
+fn foreman_takes_a_human_held_item_back_on_the_human_word() {
+    let b = no_board();
+    for to in [Status::Planned, Status::Draft] {
+        let mut i = one(Status::Planned);
+        let human = StartArgs {
+            assignee: StartAssignee::Human,
+            capacity_override: None,
+            quote: None,
+        };
+        apply(&mut i, cmd("k1", CommandKind::Start(human)), &H, &ctx(&b)).unwrap();
+        let before = i.clone();
+        assert_eq!(
+            apply(&mut i, cmd("k2", mv_unquoted(to)), &fm(), &ctx(&b)),
+            Err(RuleError::HumanWordRequired)
+        );
+        assert_eq!(i, before);
+        apply(&mut i, cmd("k3", mv(to)), &fm(), &ctx(&b)).unwrap();
+        assert_eq!((i.status, i.assignee), (to, Assignee::None));
+        assert!(i.history.as_slice().iter().any(|e| matches!(
+            &e.op,
+            Op::Status { to: s, quote: Some(q), .. } if *s == to && &**q == "go ahead"
+        )));
+
+        let mut i = one(Status::Planned);
+        apply(&mut i, cmd("k1", start()), &fm(), &ctx(&b)).unwrap();
+        let agent = i.assignee;
+        apply(&mut i, cmd("k2", mv_unquoted(to)), &fm(), &ctx(&b)).unwrap();
+        assert_eq!(i.status, to);
+        assert_eq!(
+            i.assignee,
+            if to == Status::Planned {
+                Assignee::None
+            } else {
+                agent
+            }
+        );
+    }
+
+    let mut i = one(Status::Planned);
+    let before = i.clone();
+    let quoted = StartArgs {
+        quote: Some("Take it.".into()),
+        ..start_args()
+    };
+    assert_eq!(
+        apply(
+            &mut i,
+            cmd("k1", CommandKind::Start(quoted)),
+            &fm(),
+            &ctx(&b)
+        ),
+        Err(RuleError::QuoteOnAgentStart)
+    );
+    assert_eq!(i, before);
 }
 
 #[test]

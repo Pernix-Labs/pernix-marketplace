@@ -234,6 +234,7 @@ fn start_as(n: u8, name: &str, once: Option<OnceAgent>) -> CommandKind {
             once: once.map(Box::new),
         }),
         capacity_override: None,
+        quote: None,
     })
 }
 
@@ -372,6 +373,7 @@ fn count_rule() {
     let human = CommandKind::Start(StartArgs {
         assignee: StartAssignee::Human,
         capacity_override: None,
+        quote: None,
     });
     run(&mut core, h, "h-st", human, &Actor::Human); // human assignee: no
     let e = started(&mut core, "e", ItemType::Task, "r", 4);

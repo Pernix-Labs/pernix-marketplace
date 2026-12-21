@@ -375,6 +375,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return "A quote is not allowed here.";
       case "human-word-required":
         return "You set this value: an agent changes it only with your words quoted.";
+      case "quote-on-agent-start":
+        return "Only a start for you takes a quote.";
       case "category-required":
         return "The foreman names a category: Feature, Bug, NFR or Chore.";
       case "line-count-required":

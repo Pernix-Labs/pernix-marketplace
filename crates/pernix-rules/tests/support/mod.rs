@@ -292,6 +292,7 @@ pub fn start_args() -> StartArgs {
             once: None,
         }),
         capacity_override: None,
+        quote: None,
     }
 }
 

@@ -350,6 +350,14 @@ pub fn check_move<B: Board>(
     if let Some(q) = &a.quote {
         check_quote(q)?;
     }
+    // The foreman takes a human-held item back to Planned or Draft only on the human's word.
+    if matches!(row.id, RowId::T16 | RowId::T17)
+        && item.assignee == Assignee::Human
+        && !by.roles.contains(Role::H)
+        && a.quote.is_none()
+    {
+        return Err(RuleError::HumanWordRequired);
+    }
     let input = MoveInput {
         reason: a.reason.as_deref(),
         quote: a.quote.as_deref(),
@@ -434,7 +442,14 @@ pub fn check_start<B: Board>(
         StartAssignee::Agent(s) => (AssigneeKind::Agent, Some(s)),
     };
     let once = receipt.and_then(|s| s.once.as_deref());
-    start_checks(
+    if let Some(q) = &a.quote {
+        check_quote(q)?;
+        // The quote is the human's words for the human's start only (it_d947492da5).
+        if kind == AssigneeKind::Agent {
+            return Err(RuleError::QuoteOnAgentStart);
+        }
+    }
+    let plan = start_checks(
         item,
         kind,
         receipt,
@@ -442,7 +457,12 @@ pub fn check_start<B: Board>(
         a.capacity_override.as_deref(),
         by,
         ctx,
-    )
+    )?;
+    // T4 "H only for human assignee", R12.2: the foreman assigns the human on the human's word.
+    if kind == AssigneeKind::Human && !by.roles.contains(Role::H) && a.quote.is_none() {
+        return Err(RuleError::HumanWordRequired);
+    }
+    Ok(plan)
 }
 
 /// `Start` checks; `receipt` None skips the receipt checks (start dry run, C2).
@@ -466,13 +486,6 @@ pub(crate) fn start_checks<B: Board>(
             to,
         })?;
     actor_allowed(row, item, by.roles, Action::Start, false)?;
-    // T4 "H only for human assignee", R12.2.
-    if kind == AssigneeKind::Human && !by.roles.contains(Role::H) {
-        return Err(RuleError::ActorNotAllowed {
-            role: primary(by.roles),
-            action: Action::Start,
-        });
-    }
     if open_assignment(item).is_some() {
         return Err(RuleError::AssignmentOpen);
     }
@@ -511,6 +524,7 @@ pub fn commit_start(item: &mut Item, plan: StartPlan, a: StartArgs, st: &Stamp) 
     let StartArgs {
         assignee,
         capacity_override,
+        quote,
     } = a;
     let to = match assignee {
         StartAssignee::Human => Assignee::Human,
@@ -550,7 +564,7 @@ pub fn commit_start(item: &mut Item, plan: StartPlan, a: StartArgs, st: &Stamp) 
             },
         );
     }
-    enter(item, plan.row, plan.to, None, None, None, None, st);
+    enter(item, plan.row, plan.to, None, quote, None, None, st);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -652,7 +666,10 @@ fn enter(
             },
         );
     }
-    if row == RowId::T16 && item.assignee != Assignee::None {
+    // A move back to Planned, or of a human-held item to Draft, takes the assignee away.
+    if (row == RowId::T16 || (row == RowId::T17 && item.assignee == Assignee::Human))
+        && item.assignee != Assignee::None
+    {
         st.push(
             item,
             Op::Assignee {

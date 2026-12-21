@@ -347,6 +347,10 @@ pub struct StartArgs {
     pub assignee: StartAssignee,
     /// Reason for overriding `CapacityFull` (R5.9).
     pub capacity_override: Option<Box<str>>,
+    /// The human's words for a start the foreman makes for the human (R12.2), kept in history.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub quote: Option<Box<str>>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

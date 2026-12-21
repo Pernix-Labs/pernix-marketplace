@@ -8,4 +8,8 @@ export type StartArgs = { assignee: StartAssignee,
 /**
  * Reason for overriding `CapacityFull` (R5.9).
  */
-capacityOverride: string | null, };
+capacityOverride: string | null, 
+/**
+ * The human's words for a start the foreman makes for the human (R12.2), kept in history.
+ */
+quote?: string | null, };
