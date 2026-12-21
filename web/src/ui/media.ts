@@ -39,13 +39,16 @@ export function grow(el: HTMLTextAreaElement): void {
   box.style.minHeight = `${box.offsetHeight}px`;
   // Not auto: a stretching flex child would measure as tall as the held box and never shrink.
   el.style.height = "0";
-  const h = el.scrollHeight + el.offsetHeight - el.clientHeight;
-  el.style.height = `${h}px`;
+  // Hidden: a classic scroll bar shown at height 0 would narrow the text and add a wrapped line.
+  el.style.overflow = "hidden";
+  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+  el.style.overflow = "";
   box.style.minHeight = "";
   // In a dialog the text stops growing where the dialog meets the screen; min-height still holds.
   const body = el.closest(".px-dialog__body, .px-sheet__body");
   const over = body ? body.scrollHeight - body.clientHeight : 0;
-  if (over > 0) el.style.height = `${h - over}px`;
+  // From the rendered height: a field at its max-height cap is shorter than the height set above.
+  if (over > 0) el.style.height = `${el.offsetHeight - over}px`;
   el.scrollTop = top;
 }
 
@@ -54,26 +57,38 @@ export function useGrow(ref: RefObject<HTMLTextAreaElement | null>): void {
     let at: HTMLTextAreaElement | null = null;
     let width = -1;
     let ro: ResizeObserver | undefined;
-    const onInput = (e: Event) => grow(e.currentTarget as HTMLTextAreaElement);
+    // Whether the end of the text was in view, kept from the last scroll or input, before a resize moves it.
+    let end = true;
+    const onScroll = (e: Event) => {
+      const t = e.currentTarget as HTMLTextAreaElement;
+      end = t.scrollTop + t.clientHeight >= t.scrollHeight - 1;
+    };
+    const onInput = (e: Event) => {
+      grow(e.currentTarget as HTMLTextAreaElement);
+      onScroll(e);
+    };
     // Next frame: after other resize listeners (the phone keyboard's room), and no resize loop error.
     const later = () =>
       requestAnimationFrame(() => {
         if (!at) return;
         grow(at);
         // shortcut: a shorter field (the phone keyboard) keeps only a caret at the end in view, add a mirror if mid-text carets get lost.
-        if (at === document.activeElement && at.selectionEnd === at.value.length)
+        if (end && at === document.activeElement && at.selectionEnd === at.value.length)
           at.scrollTop = at.scrollHeight;
       });
     return (el: HTMLTextAreaElement | null) => {
       if (el === at) return;
       const view = window.visualViewport ?? window;
       at?.removeEventListener("input", onInput);
+      at?.removeEventListener("scroll", onScroll);
       view.removeEventListener("resize", later);
       ro?.disconnect();
       at = el;
       width = -1;
+      end = true;
       if (!el) return;
       el.addEventListener("input", onInput);
+      el.addEventListener("scroll", onScroll);
       view.addEventListener("resize", later);
       ro ??= new ResizeObserver(([e]) => {
         if (e.contentRect.width === width) return;
