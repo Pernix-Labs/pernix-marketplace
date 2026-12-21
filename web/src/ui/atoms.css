@@ -71,7 +71,7 @@
 }
 .px-pip--missing {
   border: 1px dashed var(--control);
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 .px-pip--draft {
   background: var(--sunken);
@@ -267,7 +267,7 @@ input:disabled:checked + .px-check__box {
   color: var(--ink-2);
 }
 .px-field__box:hover {
-  border-color: var(--ink-3);
+  border-color: var(--ink-2);
 }
 .px-field__box:focus-within {
   border-color: var(--accent-solid);
