@@ -46,17 +46,19 @@ async function settingsPage(page: Page, fake: Fake) {
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
 }
 
-/** Wheels to the top and returns once the page has handled the event: `mouse.wheel` does not wait for that, and until then the card may still be followed. */
+/** Wheels to the top and returns once the page has handled the event: `mouse.wheel` does not wait for that, and until then the card may still be followed. One wheel can stop short (Linux mobile moved 50 px), so wheel again until the top. */
 async function wheelToTop(page: Page) {
-  await page.evaluate(() => {
-    const w = window as unknown as { pxWheel: Promise<unknown> };
-    w.pxWheel = new Promise((ok) => addEventListener("wheel", ok, { once: true }));
-  });
-  await page.mouse.wheel(0, -2000);
-  await page.evaluate(() =>
-    (window as unknown as { pxWheel: Promise<unknown> }).pxWheel.then(() => {}),
-  );
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await expect(async () => {
+    await page.evaluate(() => {
+      const w = window as unknown as { pxWheel: Promise<unknown> };
+      w.pxWheel = new Promise((ok) => addEventListener("wheel", ok, { once: true }));
+    });
+    await page.mouse.wheel(0, -2000);
+    await page.evaluate(() =>
+      (window as unknown as { pxWheel: Promise<unknown> }).pxWheel.then(() => {}),
+    );
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  }).toPass();
 }
 
 test("Board button opens Settings, focuses the card and scrolls to it", async ({ fake, page }) => {
