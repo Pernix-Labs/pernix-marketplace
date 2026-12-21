@@ -80,7 +80,7 @@ Spec changes no Rust file, so nobody runs cargo here. Proof, before PR: `git dif
 
 ## Tasks
 
-- [ ] 1 Columns chip replaces the Columns row
+- [x] 1 Columns chip replaces the Columns row
   - Files: web/src/board/query.ts, web/src/board/query.test.ts, web/src/board/FilterMenu.tsx, web/src/board/FilterBar.tsx, web/src/board/filterbar.test.tsx, web/src/board/BoardPage.tsx, web/src/board/board.test.tsx, web/src/board/Rail.tsx, web/src/board/board.css, web/scripts/size-limits.mjs, web/e2e/board.spec.ts, web/e2e/routes.spec.ts, web/e2e/card-tips.spec.ts, web/e2e/filters.spec.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
