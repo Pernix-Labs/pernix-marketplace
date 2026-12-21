@@ -238,29 +238,6 @@ test("dark theme: board surfaces follow the color scheme", async ({ fake, page }
   for (let i = 0; i < light.length; i++) expect(dark[i]).not.toBe(light[i]);
 });
 
-test("rail: segment scrolls its column into view and in-view marks follow", async ({
-  fake,
-  page,
-}) => {
-  test.skip(isMobile(page), "desktop rail only");
-  fake.setBoard(boardOf(24));
-  await ready(page, fake);
-  const seg = (s: Status) =>
-    page.locator(".px-rail__seg").filter({ hasText: new RegExp(`^${LABEL[s]}\\d+$`) });
-  await expect(seg("draft")).toHaveClass(/px-rail__seg--on/);
-  await expect(seg("abandoned")).not.toHaveClass(/px-rail__seg--on/);
-  await expect(page.getByRole("button", { name: "Previous column" })).toBeDisabled();
-  await seg("abandoned").click();
-  await expect(seg("abandoned")).toHaveClass(/px-rail__seg--on/);
-  await expect(seg("draft")).not.toHaveClass(/px-rail__seg--on/);
-  await expect(page.getByRole("button", { name: "Next column" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Previous column" })).toBeEnabled();
-  expect(await page.locator(".px-board__cols").evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
-  await seg("draft").click();
-  await expect(seg("draft")).toHaveClass(/px-rail__seg--on/);
-  await expect(seg("abandoned")).not.toHaveClass(/px-rail__seg--on/);
-});
-
 test("mobile switcher opens on the status of the latest change", async ({ fake, page }) => {
   test.skip(!isMobile(page), "mobile switcher only");
   const b = boardOf(24);

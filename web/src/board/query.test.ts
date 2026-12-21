@@ -14,21 +14,23 @@ const full: Filters = {
 };
 
 test("round trip with multi-values, stable key order, empty values left out", () => {
-  const q = encode(full, "qa");
+  const q = encode(full, "qa", ["pr", "draft"]);
   expect(q).toBe(
-    "project=orca-1&project=a%2Fb+c&repo=r1&repo=r2&mine=1&type=spec&type=task&flag=blocked&q=fix+login&status=qa",
+    "project=orca-1&project=a%2Fb+c&repo=r1&repo=r2&mine=1&type=spec&type=task&flag=blocked&q=fix+login&status=qa&column=pr&column=draft",
   );
-  expect(decode(q)).toEqual({ f: full, status: "qa" });
+  expect(decode(q)).toEqual({ f: full, status: "qa", cols: ["pr", "draft"] });
   expect(encode(EMPTY, null)).toBe("");
-  expect(decode("")).toEqual({ f: EMPTY, status: null });
+  expect(decode("")).toEqual({ f: EMPTY, status: null, cols: [] });
   expect(encode({ ...EMPTY, types: ["spec"] }, "draft")).toBe("type=spec&status=draft");
 });
 
-test("unknown values stay; an unknown status reads as null", () => {
+test("unknown values stay; an unknown status reads as null; an unknown column is dropped", () => {
   expect(decode("project=nope&repo=rx&type=epic&flag=odd&status=limbo")).toEqual({
     f: { ...EMPTY, projects: ["nope"], repos: ["rx"], types: ["epic"], flags: ["odd"] },
     status: null,
+    cols: [],
   });
+  expect(decode("column=limbo&column=qa").cols).toEqual(["qa"]);
   expect(decode("mine=yes").f.mine).toBe(false);
 });
 

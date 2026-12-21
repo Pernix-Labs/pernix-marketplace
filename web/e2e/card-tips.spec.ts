@@ -247,6 +247,10 @@ test("the pointer crosses the gap to a tooltip below its icon in 1 px steps", as
   // Scrolled to the bottom, the icon sits near the window top: no room above it.
   await page.setViewportSize({ width: 1440, height: 200 });
   await ready(page, fake);
+  // The sticky header would cover the icon at the window top, so the test takes it out of flow.
+  await page.locator(".px-header").evaluate((h) => {
+    h.style.position = "static";
+  });
   await page.evaluate(() => window.scrollTo(0, Number.MAX_SAFE_INTEGER));
   const icon = (await shownCards(page))[0].locator("[data-tip]").first();
   const b = await box(icon);

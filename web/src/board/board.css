@@ -58,64 +58,10 @@
   background: var(--status-abandoned-ink);
 }
 
-.px-rail {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  height: 36px;
-  padding: 0 var(--space-6);
-  background: var(--canvas);
-}
-.px-rail__title {
-  color: var(--ink-2);
-  font: var(--type-eyebrow-10);
-  letter-spacing: var(--type-eyebrow-10-tracking);
-  text-transform: uppercase;
-}
-.px-rail__segs {
-  display: flex;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--r-md);
-  background: var(--sunken);
-}
-.px-rail__seg {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 var(--space-2);
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: none;
-  color: var(--ink-2);
-  font: var(--type-caption-12);
-  cursor: pointer;
-}
-.px-rail__seg .px-dot {
-  width: 6px;
-  height: 6px;
-}
-.px-rail__seg--on {
-  border-color: var(--border);
-  background: var(--surface);
-  color: var(--ink);
-}
-.px-rail__count,
 .px-col__count,
 .px-switch__count {
   color: var(--ink-2);
   font: var(--type-mono-12);
-}
-.px-rail__hint {
-  margin-left: auto;
-  white-space: nowrap;
-  color: var(--ink-2);
-  font: var(--type-caption-12);
 }
 
 .px-board__cols {

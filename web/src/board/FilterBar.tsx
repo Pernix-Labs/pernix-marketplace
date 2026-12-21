@@ -1,6 +1,7 @@
 import "./filterbar.css";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { BoardEntry, SystemStatus } from "../api";
+import type { BoardEntry, Status, SystemStatus } from "../api";
+import { statusLabel } from "../text/labels";
 import { Button } from "../ui/Button";
 import {
   chipValue,
@@ -10,14 +11,18 @@ import {
   emptyText,
   FilterMenu,
   MenuChip,
+  type MenuDim,
   MineChip,
+  type Row,
   rows,
   SearchBox,
   selected,
+  summary,
   withDim,
 } from "./FilterMenu";
 import { FilterSheet, IconsButton } from "./FilterSheet";
 import { active, EMPTY, type Filters } from "./filters";
+import { STATUSES } from "./order";
 
 export type FilterBarProps = {
   filters: Filters;
@@ -29,6 +34,11 @@ export type FilterBarProps = {
   mobile: boolean;
   /** replaces the "<shown> of <total> items" count, e.g. while loading */
   count?: string;
+  /** ticked columns; none ticked means every column */
+  cols: Status[];
+  onCols: (cols: Status[]) => void;
+  /** shown items per column, for the Columns menu and the hidden count */
+  counts: Map<Status, number>;
 };
 
 const DIMS: Dim[] = ["project", "repo", "type", "flag"];
@@ -48,8 +58,11 @@ function DesktopBar({
   total,
   shown,
   count,
+  cols,
+  onCols,
+  counts,
 }: FilterBarProps) {
-  const [open, setOpen] = useState<Dim | null>(null);
+  const [open, setOpen] = useState<MenuDim | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
 
@@ -63,39 +76,67 @@ function DesktopBar({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  const off = STATUSES.filter((s) => cols.length > 0 && !cols.includes(s));
+  const hidden = off.length ? off.reduce((n, s) => n + (counts.get(s) ?? 0), 0) : undefined;
+  const menu = (
+    d: MenuDim,
+    sel: string[],
+    value: string,
+    list: () => Row[],
+    pick: (values: string[]) => void,
+    empty: string,
+    note?: string,
+  ) => (
+    <span key={d} class="px-fb-anchor">
+      <MenuChip
+        label={DIM_LABEL[d]}
+        value={value}
+        applied={sel.length > 0}
+        open={open === d}
+        onOpen={() => setOpen(open === d ? null : d)}
+        onClear={() => pick([])}
+        chipRef={open === d ? opener : undefined}
+      />
+      {open === d && (
+        <FilterMenu
+          dim={d}
+          rows={list()}
+          selected={sel}
+          note={note}
+          empty={empty}
+          onChange={pick}
+          onClose={() => setOpen(null)}
+          opener={opener}
+        />
+      )}
+    </span>
+  );
+
   return (
     <div class="px-fb-bar">
       <SearchBox value={f.text} onInput={(text) => onChange({ ...f, text })} inputRef={search} />
-      {DIMS.map((d) => (
-        <span key={d} class="px-fb-anchor">
-          <MenuChip
-            label={DIM_LABEL[d]}
-            value={chipValue(f, d, system)}
-            applied={selected(f, d).length > 0}
-            open={open === d}
-            onOpen={() => setOpen(open === d ? null : d)}
-            onClear={() => onChange(withDim(f, d, [], entries, system))}
-            chipRef={open === d ? opener : undefined}
-          />
-          {open === d && (
-            <FilterMenu
-              dim={d}
-              rows={rows(d, entries, f, system)}
-              selected={selected(f, d)}
-              note={
-                d === "repo" && f.projects.length > 0 ? "Repos of the chosen projects." : undefined
-              }
-              empty={emptyText(d, !!system)}
-              onChange={(vs) => onChange(withDim(f, d, vs, entries, system))}
-              onClose={() => setOpen(null)}
-              opener={opener}
-            />
-          )}
-        </span>
-      ))}
+      {DIMS.map((d) =>
+        menu(
+          d,
+          selected(f, d),
+          chipValue(f, d, system),
+          () => rows(d, entries, f, system),
+          (vs) => onChange(withDim(f, d, vs, entries, system)),
+          emptyText(d, !!system),
+          d === "repo" && f.projects.length > 0 ? "Repos of the chosen projects." : undefined,
+        ),
+      )}
+      {menu(
+        "column",
+        cols,
+        summary(cols.map(statusLabel)),
+        () => STATUSES.map((s) => ({ key: s, label: statusLabel(s), count: counts.get(s) ?? 0 })),
+        (vs) => onCols(vs as Status[]),
+        "",
+      )}
       <MineChip on={f.mine} onChange={(mine) => onChange({ ...f, mine })} />
       <IconsButton />
-      <span class="px-fb-count">{count ?? countText(shown, total)}</span>
+      <span class="px-fb-count">{count ?? countText(shown, total, hidden)}</span>
       {active(f) > 0 && (
         <Button variant="ghost" size="sm" onClick={() => onChange(EMPTY)}>
           Clear filters

@@ -9,13 +9,15 @@ import { Popover } from "../ui/Popover";
 import { type Filters, projectNames, reposOf, TYPES } from "./filters";
 
 export type Dim = "project" | "repo" | "type" | "flag";
+export type MenuDim = Dim | "column";
 export type Row = { key: string; label: string; count: number };
 
-export const DIM_LABEL: Record<Dim, string> = {
+export const DIM_LABEL: Record<MenuDim, string> = {
   project: "Project",
   repo: "Repo",
   type: "Type",
   flag: "Flag",
+  column: "Columns",
 };
 export const FLAGS = Object.keys({
   blocked: 0,
@@ -26,7 +28,13 @@ export const FLAGS = Object.keys({
   tampered: 5,
 } satisfies Record<FlagKind, number>) as FlagKind[];
 
-const field = { project: "projects", repo: "repos", type: "types", flag: "flags" } as const;
+const field = {
+  project: "projects",
+  repo: "repos",
+  type: "types",
+  flag: "flags",
+  column: "columns",
+} as const;
 
 export const selected = (f: Filters, d: Dim): string[] => f[field[d]];
 
@@ -84,8 +92,12 @@ export const chipValue = (f: Filters, d: Dim, system: SystemStatus | null) =>
 export const emptyText = (d: Dim, loaded: boolean) =>
   loaded ? `No ${field[d]} with items` : "Not loaded yet";
 
-export const countText = (shown: number, total: number) =>
-  shown === total ? `${total} items` : `${shown} of ${total} items`;
+/** `hidden`: how many of `shown` are in hidden columns; left out while every column is shown. */
+export function countText(shown: number, total: number, hidden?: number): string {
+  if (hidden !== undefined)
+    return `${shown - hidden} of ${total} items · ${hidden} in hidden columns`;
+  return shown === total ? `${total} items` : `${shown} of ${total} items`;
+}
 
 export function listText(xs: string[]): string {
   return xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
@@ -233,7 +245,7 @@ export function FilterMenu({
   opener,
 }: {
   empty: string;
-  dim: Dim;
+  dim: MenuDim;
   rows: Row[];
   selected: string[];
   note?: string;

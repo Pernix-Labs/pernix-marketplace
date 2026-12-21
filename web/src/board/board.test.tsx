@@ -418,13 +418,24 @@ describe("BoardPage", () => {
     expect(h).toMatch(/<button[^>]*>New item</);
   });
 
-  test("Normal: nine columns, rail, counts and total", () => {
+  test("Normal: nine columns, Columns chip, counts and total", () => {
     const h = page([entry("it_0000000001"), entry("it_0000000002", { status: "pr" })]);
     expect(h.match(/<ol class="px-col__cards"/g)).toHaveLength(9);
-    expect(h).toContain("Shift + scroll moves sideways");
+    expect(h).toContain('<span class="px-fb-chip__label">Columns</span> All');
     expect(h).toContain('aria-label="PR, 1 items"');
     expect(h).toContain("2 items");
     expect(h).not.toContain("px-board--dim");
+  });
+
+  test("ticked columns alone render, in board order whatever the tick order", () => {
+    go("column=pr&column=draft");
+    const h = page([entry("it_0000000001"), entry("it_0000000002", { status: "qa" })]);
+    expect([...h.matchAll(/class="px-col" data-status="([^"]+)"/g)].map((m) => m[1])).toEqual([
+      "draft",
+      "pr",
+    ]);
+    expect(h).toContain('<span class="px-fb-chip__label">Columns</span> PR +1');
+    expect(h).toContain("1 of 2 items · 1 in hidden columns");
   });
 
   test("No match names filters and hidden items; filters come from the URL, not storage (R3.2)", () => {
@@ -492,10 +503,11 @@ describe("BoardPage", () => {
       entry("it_0000000002", { status: "qa", statusSince: 9 }),
     ];
     expect(initialStatus(es)).toBe("qa");
+    go("column=pr");
     const h = page(es);
     expect(h).toContain('class="px-switch__name">QA<');
     expect(h.match(/<ol class="px-col__cards"/g)).toHaveLength(1);
-    expect(h).not.toContain("Shift + scroll");
+    expect(h).not.toContain(">Columns<");
     go("status=draft");
     expect(page(es)).toContain('class="px-switch__name">Draft<');
     go("status=limbo");

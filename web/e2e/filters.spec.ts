@@ -20,7 +20,7 @@ const test = shared.extend<{ expected: string[] }>({
   },
 });
 
-type Dim = "Project" | "Repo" | "Flag";
+type Dim = "Project" | "Repo" | "Flag" | "Columns";
 const b = boardOf(24);
 const TOTAL = b.entries.length;
 const isMobile = (page: Page) => (page.viewportSize()?.width ?? 0) < 640;
@@ -246,6 +246,41 @@ test("clearing the last filter sticks even within one frame of setting it (R3.3)
   await expect(page).toHaveURL(/\/board$/);
   await expectShown(page, TOTAL);
   expect(await page.evaluate(() => localStorage.getItem("pernix.board.query"))).toBe("");
+});
+
+test("Columns shows the ticked columns alone, apart from the filters, across reload", async ({
+  fake,
+  page,
+}) => {
+  test.skip(isMobile(page), "the Columns chip is desktop only");
+  await ready(page, fake);
+  const cols = page.locator(".px-col");
+  const text = page.locator(".px-fb-count");
+  const inCols = (e: BoardEntry) => e.status === "draft" || e.status === "qa";
+  await expect(cols).toHaveCount(9);
+  const menu = await openDim(page, "Columns");
+  await row(menu, "Draft").click();
+  await expect(cols).toHaveCount(1);
+  await row(menu, "QA").click();
+  await menu.getByRole("button", { name: "Done" }).click();
+  const chosen = async () => {
+    await expect(cols).toHaveCount(2);
+    await expect(page).toHaveURL(/\/board\?column=draft&column=qa$/);
+    await expect(text).toHaveText(
+      `${count(inCols)} of ${TOTAL} items · ${count((e) => !inCols(e))} in hidden columns`,
+    );
+  };
+  await chosen();
+  await mine(page);
+  await expect(page).toHaveURL(/\/board\?mine=1&column=draft&column=qa$/);
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await chosen();
+  await page.reload();
+  await chosen();
+  await page.getByRole("button", { name: "Clear Columns" }).click();
+  await expect(cols).toHaveCount(9);
+  await expect(page).toHaveURL(/\/board$/);
+  await expectShown(page, TOTAL);
 });
 
 test("Board in the nav while on the filtered board adds no history entry (D6)", async ({
