@@ -117,13 +117,21 @@ test.describe("desktop popups in small windows", () => {
   });
 
   test("a board filter menu follows its chip to the next line", async ({ fake, page }) => {
-    await page.setViewportSize({ width: 820, height: 900 });
+    await page.setViewportSize({ width: 1280, height: 900 });
     fake.setBoard(boardOf(24));
     await open(page, fake, "/board");
     await expect(page.locator(".px-fb-count")).toHaveText("24 items");
     const chip = page.locator(".px-fb-chip__main", { hasText: "Columns" });
     const top = () => chip.evaluate((e) => e.getBoundingClientRect().top);
-    const before = await top();
+    const first = await top();
+    // The width where the chip just fits depends on the font, so it is measured, not fixed.
+    const fit = await page.locator(".px-fb-anchor", { has: chip }).evaluate((a) => {
+      const pad = parseFloat(getComputedStyle(a.closest(".px-fb-bar") as Element).paddingRight);
+      const scrollbar = innerWidth - document.documentElement.clientWidth;
+      return Math.ceil(a.getBoundingClientRect().right + pad + scrollbar);
+    });
+    await page.setViewportSize({ width: fit, height: 900 });
+    expect(await top()).toBe(first);
     await chip.click();
     const menu = page.getByRole("dialog", { name: "Columns" });
     await expect(menu).toBeVisible();
@@ -132,7 +140,7 @@ test.describe("desktop popups in small windows", () => {
     await row.click();
     await expect(chip).toContainText(name);
     // The fault needs the chip to wrap: its top must move down after the tick.
-    await expect.poll(top).toBeGreaterThan(before);
+    await expect.poll(top).toBeGreaterThan(first);
     await expectOnScreen(page, menu);
   });
 });
