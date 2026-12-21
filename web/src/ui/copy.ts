@@ -41,6 +41,7 @@ function copyField(text: string): boolean {
   field.className = "px-sr-only";
   field.style.position = "fixed";
   field.style.top = "0";
+  field.style.whiteSpace = "pre"; // px-sr-only's nowrap drops indentation from the copied text
   field.style.fontSize = "16px"; // iPhones zoom in on a focused field with smaller text
   document.body.append(field);
   try {

@@ -1,7 +1,7 @@
 import { request } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
-import { itemFor, NEEDS, needsBoard, post, SPEC, thread } from "./fake/fixtures";
+import { AT, itemFor, NEEDS, needsBoard, post, SPEC, spec, thread } from "./fake/fixtures";
 import { startFake } from "./fake/server";
 import { expect, test as shared } from "./test";
 
@@ -132,6 +132,8 @@ test("a copy inside a dialog works on a page that is not secure (it_111c145e6c)"
   fake,
   page,
 }) => {
+  const body = "```\nif x:\n    return  1\n```";
+  fake.setItem({ ...spec, notes: [{ ...spec.notes[1], body }] });
   await page.goto(`/open#t=${fake.issueToken()}`);
   await expect(page.locator(".px-conn--connected")).toBeVisible();
   await page.goto(`/items/${SPEC}/docs?doc=design`);
@@ -151,4 +153,14 @@ test("a copy inside a dialog works on a page that is not secure (it_111c145e6c)"
   await other.locator("textarea").focus();
   await other.keyboard.press("ControlOrMeta+v");
   await expect(other.locator("textarea")).toHaveValue(full);
+
+  // Indentation, repeated spaces and line breaks stay as they are (PR 217 COR-1).
+  await page.bringToFront();
+  await page.goto(`/items/${SPEC}/attachments/${AT.design}`);
+  await page.getByRole("button", { name: "Copy note" }).click();
+  await expect(page.locator("[data-copy-live]")).toHaveText("Copied");
+  await other.bringToFront();
+  await other.locator("textarea").fill("");
+  await other.keyboard.press("ControlOrMeta+v");
+  await expect(other.locator("textarea")).toHaveValue(`> one\n\n${body}`);
 });
