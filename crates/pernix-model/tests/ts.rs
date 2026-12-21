@@ -673,7 +673,7 @@ fn generated_types_additive() {
         ),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } };"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } };"#,
         ),
         (
             "Action.ts",
@@ -709,7 +709,7 @@ fn generated_types_additive() {
 
 /// R7.2: the refusal unions and the action list equal the main-era lines, plus only the
 /// members spec-engine (D6), project-store (D7), p119 P1, listen-addresses (DD7) and
-/// it_59e90fcbf6 append:
+/// it_59e90fcbf6 and it_d947492da5 append:
 /// (file, appended members, added imports).
 #[test]
 fn refusal_unions_unchanged() {
@@ -718,7 +718,7 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } }"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } }"#,
             &[
                 r#"import type { DagRefusal } from "./DagRefusal";"#,
                 r#"import type { ListenRefusal } from "./ListenRefusal";"#,

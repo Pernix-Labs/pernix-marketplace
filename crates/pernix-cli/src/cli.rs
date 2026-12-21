@@ -837,7 +837,7 @@ pub struct Move {
 pub struct Start {
     #[arg(value_parser = de::<ItemId>)]
     pub id: ItemId,
-    /// The human takes the item.
+    /// The human takes the item. The foreman assigns it to the human with `--quote`.
     #[arg(long, conflicts_with_all = ["dispatch", "task", "worktree", "handle", "agent", "model"])]
     pub human: bool,
     #[arg(long, value_parser = de::<DispatchId>)]
@@ -881,8 +881,9 @@ pub struct Start {
     /// Effort with --use-agent; absent: the agent's own default.
     #[arg(long, value_parser = de::<Effort>, requires = "use_agent")]
     pub use_effort: Option<Effort>,
-    /// The human's words, verbatim: needed with --use-agent when the human set the item's agent.
-    #[arg(long, requires = "use_agent")]
+    /// The human's words, verbatim: needed with --human when the foreman assigns the human, and
+    /// with --use-agent when the human set the item's agent.
+    #[arg(long)]
     pub quote: Option<String>,
 }
 

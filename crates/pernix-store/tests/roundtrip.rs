@@ -1203,6 +1203,7 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
             StartArgs {
                 assignee: StartAssignee::Human,
                 capacity_override: ropt(q),
+                quote: None,
             }
         } else {
             StartArgs {

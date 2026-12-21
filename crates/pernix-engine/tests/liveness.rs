@@ -628,6 +628,7 @@ fn started(core: &mut Core, k: &str, n: u8, hd: &str) -> ItemId {
             once: None,
         }),
         capacity_override: None,
+        quote: None,
     });
     run(core, id, &format!("{k}-st"), kind, &Actor::Human);
     id
@@ -734,6 +735,7 @@ fn observations_raise_flags() {
         }),
         // a and b hold the cap of 2
         capacity_override: Some("third".into()),
+        quote: None,
     });
     run(&mut core, id, "c-st", kind, &Actor::Human);
     let three = |out| {
