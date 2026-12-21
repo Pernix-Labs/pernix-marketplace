@@ -252,6 +252,7 @@ fn start(hd: &str) -> CommandKind {
             once: None,
         }),
         capacity_override: None,
+        quote: None,
     })
 }
 

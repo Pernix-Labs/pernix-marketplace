@@ -24,67 +24,65 @@ async function open(page: Page, fake: Fake) {
   await page.clock.setFixedTime(SYS_NOW);
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/settings");
-  await expect(count(page)).toHaveText("3 of 5 items");
+  await expect(card(page)).toContainText("Now: 3.");
+  await expect(field(page)).toHaveValue("5");
   await expect(page.locator(".px-conn--connected").first()).toBeAttached();
 }
 
-const card = (page: Page) => page.getByRole("region", { name: "In-progress item limit" });
-const count = (page: Page) => card(page).locator("dd");
-const field = (page: Page) => card(page).getByRole("textbox", { name: "Limit" });
-const set = (page: Page) => card(page).getByRole("button", { name: "Set limit" });
-const dialog = (page: Page) => page.getByRole("dialog");
+const card = (page: Page) =>
+  page
+    .getByRole("region", { name: "Items", exact: true })
+    .getByRole("listitem")
+    .filter({ has: field(page) });
+const field = (page: Page) => page.getByRole("textbox", { name: "In-progress limit" });
+const button = (page: Page, word: "Save" | "Cancel" | "Try again") =>
+  page.getByRole("button", { name: `${word} in-progress limit`, exact: true });
 const puts = (fake: Fake) => fake.mutations().filter((m) => m.path === "/api/limit");
 
-test("field: numeric input, helper, range errors keep Set limit off (R7.2, CL15, CL17)", async ({
+test("field: numeric input, help text, range errors keep Save off (R7.2, CL15, CL17)", async ({
   fake,
   page,
 }) => {
   await open(page, fake);
-  await expect(field(page)).toHaveValue("5");
   await expect(field(page)).toHaveAttribute("inputmode", "numeric");
   await expect(card(page)).toContainText(
-    "1 to 99. The foreman starts items only while fewer are in progress.",
+    "The foreman starts new items while agents specify or build fewer than this. Now: 3.",
   );
-  await expect(set(page)).toBeDisabled(); // unchanged
+  await expect(button(page, "Save")).toHaveCount(0); // unchanged
   for (const v of ["0", "100", "1.5", "", "-3", "a"]) {
     await field(page).fill(v);
     await expect(card(page)).toContainText(ERROR);
-    await expect(set(page)).toBeDisabled();
+    await expect(button(page, "Save")).toBeDisabled();
+    await field(page).press("Enter");
   }
   for (const v of ["1", "99", "07"]) {
     await field(page).fill(v);
     await expect(card(page)).not.toContainText(ERROR);
-    await expect(set(page)).toBeEnabled();
+    await expect(button(page, "Save")).toBeEnabled();
   }
+  await field(page).press("Escape");
+  await expect(field(page)).toHaveValue("5");
+  await expect(button(page, "Save")).toHaveCount(0);
   expect(puts(fake)).toEqual([]);
 });
 
-test("D10: no PUT before confirm, old value until the 200, then the returned view", async ({
+test("D10: typing sends nothing, Enter saves once, then Saved with the focus in the field", async ({
   fake,
   page,
 }) => {
   await open(page, fake);
   await field(page).fill("7");
-  await set(page).click();
-  await expect(dialog(page)).toContainText("Set the in-progress item limit to 7?");
-  await expect(dialog(page)).toContainText(
-    "The foreman starts new items only while fewer than 7 are in progress. Items already in progress keep running.",
-  );
-  expect(puts(fake)).toEqual([]);
-  await dialog(page).getByRole("button", { name: "Cancel" }).click();
-  await expect(dialog(page)).toHaveCount(0);
-  await expect(set(page)).toBeFocused();
+  await expect(card(page)).toContainText("Not saved. Press Enter or Save. 1 to 99.");
   expect(puts(fake)).toEqual([]);
 
-  await set(page).click();
   const release = fake.hold("/api/limit");
-  await dialog(page).getByRole("button", { name: "Set limit" }).click();
-  await expect(dialog(page).getByRole("button", { name: "Setting…" })).toBeDisabled();
-  await expect(count(page)).toHaveText("3 of 5 items");
+  await field(page).press("Enter");
+  await expect(card(page)).toContainText("Saving…");
+  await field(page).press("Enter");
   release();
-  await expect(dialog(page)).toHaveCount(0);
-  await expect(count(page)).toHaveText("3 of 7 items");
-  await expect(page.locator(".px-toasts")).toContainText("In-progress item limit set to 7.");
+  await expect(card(page)).toContainText("✓ Saved");
+  await expect(field(page)).toHaveValue("7");
+  await expect(field(page)).toBeFocused();
   expect(puts(fake)).toEqual([
     { method: "PUT", path: "/api/limit", key: expect.any(String), body: { inProgressLimit: 7 } },
   ]);
@@ -93,10 +91,9 @@ test("D10: no PUT before confirm, old value until the 200, then the returned vie
 test("review 2 F3: a dropped reply retries once with the same key", async ({ fake, page }) => {
   await open(page, fake);
   await field(page).fill("7");
-  await set(page).click();
   fake.dropNext("PUT /api/limit");
-  await dialog(page).getByRole("button", { name: "Set limit" }).click();
-  await expect(count(page)).toHaveText("3 of 7 items");
+  await button(page, "Save").click();
+  await expect(card(page)).toContainText("✓ Saved");
   const [a, b] = puts(fake);
   expect(puts(fake)).toHaveLength(2);
   expect(b.key).toBe(a.key);
@@ -119,14 +116,12 @@ test.describe("refusals", () => {
     );
     await open(page, fake);
     await field(page).fill("9");
-    // CI timed out here once without a call log; a disabled button now fails by name.
-    await expect(set(page)).toBeEnabled();
-    await set(page).click();
-    await dialog(page).getByRole("button", { name: "Set limit" }).click();
-    await expect(dialog(page).getByRole("alert")).toHaveText(
-      "Only you or the foreman can change the limit",
+    await button(page, "Save").click();
+    await expect(card(page).getByRole("alert")).toHaveText(
+      "In-progress limit: Only you or the foreman can change the limit. The limit is still 5.",
     );
-    await expect(count(page)).toHaveText("3 of 5 items");
+    await expect(field(page)).toHaveValue("9");
+    await expect(button(page, "Try again")).toBeEnabled();
   });
 
   test("refusal bad-request shows the range error under the field (R7.3)", async ({
@@ -143,20 +138,23 @@ test.describe("refusals", () => {
     }));
     await open(page, fake);
     await field(page).fill("9");
-    await set(page).click();
-    await dialog(page).getByRole("button", { name: "Set limit" }).click();
-    await expect(dialog(page)).toHaveCount(0);
-    await expect(card(page)).toContainText(ERROR);
-    await expect(count(page)).toHaveText("3 of 5 items");
+    await button(page, "Save").click();
+    await expect(card(page).getByRole("alert")).toHaveText(`In-progress limit: ${ERROR}`);
+    await expect(button(page, "Save")).toBeDisabled();
+    await expect(field(page)).toHaveValue("9");
   });
 });
 
-test("read-only disables Set limit with the reconnect reason (R13.1)", async ({ fake, page }) => {
+test("read-only keeps the typed number and says once to reconnect (R13.1)", async ({
+  fake,
+  page,
+}) => {
   await open(page, fake);
   await field(page).fill("8");
-  await expect(set(page)).toBeEnabled();
+  await expect(button(page, "Save")).toBeEnabled();
   fake.down(true);
-  await expect(set(page)).toBeDisabled();
-  await expect(card(page)).toContainText("Reconnect to send.");
-  await expect(page.locator("main").getByText("Reconnect to send.")).toHaveCount(1);
+  await expect(button(page, "Save")).toBeDisabled();
+  await expect(field(page)).toBeDisabled();
+  await expect(field(page)).toHaveValue("8");
+  await expect(page.locator("main").getByText("Reconnect to save.")).toHaveCount(1);
 });

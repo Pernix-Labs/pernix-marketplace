@@ -46,6 +46,8 @@ const kv = (page: Page, c: string, k: string) =>
   card(page, c)
     .locator(".px-sys__kv", { has: page.locator("dt", { hasText: k }) })
     .locator("dd");
+const limitField = (page: Page) => page.getByRole("textbox", { name: "In-progress limit" });
+const limitRow = (page: Page) => page.getByRole("listitem").filter({ has: limitField(page) });
 const banner = (page: Page, title: string) => page.locator(".px-banner", { hasText: title });
 const toast = (page: Page) => page.locator(".px-toast");
 const main = (page: Page) => page.locator("main");
@@ -74,7 +76,7 @@ test("12 Healthy: header, cards, repos, no settings, no banner and no Agent list
   await expect(card(page, "Sync").locator(".px-sys__word")).toHaveText("Up to date");
   await expect(kv(page, "Sync", "Repos scanned")).toHaveText("2 of 3 · 1 skipped");
   await expect(kv(page, "Sync", "Your logins")).toHaveText("octo, octo-work");
-  for (const name of ["In-progress item limit", "Auto Merge default", "Auto Approve default"])
+  for (const name of ["Items", "Auto Merge default", "Auto Approve default"])
     await expect(card(page, name)).toHaveCount(0); // R6.2: settings live on /settings
   await expect(page.locator(".px-banner")).toHaveCount(0);
   const repos = page.getByRole("region", { name: /^Repos/ });
@@ -440,11 +442,10 @@ test("Copy report failure toast", async ({ fake, page }) => {
   await expect(toast(page)).toContainText("Couldn't copy the report.");
 });
 
-test("in-progress limit card absent without inProgress", async ({ fake, page }) => {
+test("in-progress limit row absent without inProgress", async ({ fake, page }) => {
   await open(page, fake, { ...systemHealthy, inProgress: undefined }, "fixed", "/settings");
-  await expect(card(page, "Auto Merge default")).toBeVisible();
-  await expect(card(page, "In-progress item limit")).toHaveCount(0);
-  await expect(page.locator('.px-sys__card[aria-hidden="true"]')).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Cards per column" })).toBeEnabled();
+  await expect(limitField(page)).toHaveCount(0);
 });
 
 test("F5: a Settings read failure after a good read shows the check age, not a load error (R6)", async ({
@@ -452,26 +453,25 @@ test("F5: a Settings read failure after a good read shows the check age, not a l
   page,
 }) => {
   await open(page, fake, systemHealthy, "installed", "/settings");
-  await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("3 of 5 items");
+  await expect(limitRow(page)).toContainText("Now: 3.");
   await page.route("**/api/system", (r) => r.abort());
   await advance(page, fake, 5_000);
-  const b = page.getByRole("alert").filter({ hasText: "Retry" });
-  await expect(b).toContainText("Showing the check from 5 s ago.");
-  await expect(b).not.toContainText("Can't load the settings");
-  await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("3 of 5 items");
+  const b = limitRow(page).getByRole("alert");
+  await expect(b).toHaveText("Can't refresh the limit.");
+  await expect(limitRow(page)).toContainText("Showing the check from 5 s ago.");
+  await expect(limitRow(page)).toContainText("Now: 3.");
+  await expect(limitField(page)).toHaveValue("5");
   await page.unroute("**/api/system");
-  await b.getByRole("button", { name: "Retry" }).click();
+  await limitRow(page).getByRole("button", { name: "Retry in-progress limit" }).click();
   await expect(b).toHaveCount(0);
 });
 
-test("R7.5: the limit card shows each read's count and limit (F11)", async ({ fake, page }) => {
+test("R7.5: the limit row shows each read's count and limit (F11)", async ({ fake, page }) => {
   await open(page, fake, systemHealthy, "installed", "/settings");
-  await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("3 of 5 items");
+  await expect(limitRow(page)).toContainText("Now: 3.");
   await land(page, fake, { ...systemHealthy, inProgress: { count: 4, limit: 6 } });
-  await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("4 of 6 items");
-  await expect(
-    card(page, "In-progress item limit").getByRole("textbox", { name: "Limit" }),
-  ).toHaveValue("6");
+  await expect(limitRow(page)).toContainText("Now: 4.");
+  await expect(limitField(page)).toHaveValue("6");
 });
 
 test("Checked <age> keeps counting while the poll is paused (F5)", async ({ fake, page }) => {

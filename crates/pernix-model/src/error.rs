@@ -166,6 +166,8 @@ pub enum RuleError {
     /// An agent acts on a role agent or priority the human set, or on a role agent only the human
     /// sets, without the human's quote (it_59e90fcbf6, it_f18cf41106).
     HumanWordRequired,
+    /// A quote with an agent start: the quote is the human's words for the human's start only.
+    QuoteOnAgentStart,
     /// Size not allowed for the item type (R1.4, R3.3, R4.2).
     SizeNotAllowed {
         ty: ItemType,
@@ -284,6 +286,9 @@ impl fmt::Display for RuleError {
             Self::HumanWordRequired => f.write_str(
                 "the human set this value, or only the human sets it: act only on the human's word, passed verbatim with --quote",
             ),
+            Self::QuoteOnAgentStart => {
+                f.write_str("a quote goes only with the human's start: pass --human")
+            }
             Self::SizeNotAllowed { ty } => f.write_str(match ty {
                 ItemType::Task => "size of a task must be tiny: pass --size",
                 ItemType::Spec => "size of a spec must be small, medium or large: pass --size",

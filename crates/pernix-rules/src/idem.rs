@@ -362,6 +362,9 @@ impl Fingerprint for StartAssignee {
 impl Fingerprint for StartArgs {
     fn write(&self, h: &mut Fnv) {
         h.put(&self.assignee).put(&self.capacity_override);
+        put_added(h, self.quote.is_some(), |h| {
+            h.put(&self.quote);
+        });
     }
 }
 impl Fingerprint for MoveArgs {

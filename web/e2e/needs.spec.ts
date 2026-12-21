@@ -227,6 +227,8 @@ test("10 desktop table header is the shared Table header (F8)", async ({
     "Id",
     "Title",
     "Repo",
+    "Type",
+    "Category",
     "Status",
     "Assignee",
     "Flags",
@@ -238,6 +240,8 @@ test("10 desktop table header is the shared Table header (F8)", async ({
     "Id",
     "Title",
     "Repo",
+    "Type",
+    "Category",
     "Status",
     "Assignee",
     "Flags",
@@ -434,20 +438,6 @@ const modelBoard: Board = {
     assignee: { agent: { handle: "claude-1", agent: "claude", model: "claude-opus-5-5" } },
   })),
 };
-// Old layout: Repo hidden, 12 px cell padding, set in the same run as the measurement.
-const setOldLayout = (page: Page, old: boolean) =>
-  page.evaluate((old) => {
-    for (const cell of document.querySelectorAll<HTMLElement>(
-      ".px-needs__table th, .px-needs__table td",
-    )) {
-      const repo =
-        cell.classList.contains("px-needs__rcell") ||
-        (cell.tagName === "TH" && cell.textContent === "Repo");
-      cell.style.display = old && repo ? "none" : "";
-      cell.style.paddingLeft = old ? "12px" : "";
-      cell.style.paddingRight = old ? "12px" : "";
-    }
-  }, old);
 const overflow = (page: Page) =>
   page.evaluate(() => ({
     doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -472,7 +462,7 @@ test("11 Repo column: system name, id fallback, full name in the tooltip, cut wi
   expect(await widthOf(long), "repo name at 1440 px").toBeGreaterThan(6 * (await em(long)));
 });
 
-test("11 Repo column: no more sideways scroll than before at 1440, 1000, 999 and 700 px", async ({
+test("11 Repo column: the tables fit at 1440 px; below, they scroll in their frame, never the page", async ({
   fake,
   page,
   isMobile,
@@ -483,15 +473,12 @@ test("11 Repo column: no more sideways scroll than before at 1440, 1000, 999 and
     await open(page, fake, "fixed", board);
     for (const width of [1440, 1000, 999, 700]) {
       await page.setViewportSize({ width, height: 900 });
-      await setOldLayout(page, true);
-      const before = await overflow(page);
-      await setOldLayout(page, false);
       const now = await overflow(page);
       expect(now.doc, `document at ${width} px`).toBe(0);
-      for (const [i, px] of now.tables.entries()) {
-        expect(px, `table ${i} at ${width} px, ${before.tables[i]} px before`).toBeLessThanOrEqual(
-          before.tables[i] ?? 0,
-        );
+      if (width === 1440) {
+        for (const [i, px] of now.tables.entries()) {
+          expect(px, `table ${i} at 1440 px`).toBe(0);
+        }
       }
       if (width === 700) {
         const name = repoCells(page, "Merge permission").first();

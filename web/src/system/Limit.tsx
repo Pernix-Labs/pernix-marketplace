@@ -1,41 +1,37 @@
+import type { ComponentChildren } from "preact";
 import type { InProgressView } from "../api";
-import { setLimit } from "../client/assign";
+import { limit, setLimit } from "../client/assign";
 import { NumberSetting } from "./NumberSetting";
+
+export const LIMIT_NAME = "In-progress limit";
 
 export function Limit({
   view,
   mobile,
+  loading = false,
   onSet,
+  children,
 }: {
-  view: InProgressView;
+  view: InProgressView | undefined;
   mobile: boolean;
+  loading?: boolean;
   onSet(v: InProgressView): void;
+  children?: ComponentChildren;
 }) {
+  const count = view ? ` Now: ${view.count}.` : "";
   return NumberSetting<InProgressView>({
-    id: "px-sys-limit",
-    title: "In-progress item limit",
-    label: "Limit",
-    helper: "1 to 99. The foreman starts items only while fewer are in progress.",
-    current: view.limit,
+    id: "px-set-limit",
+    name: LIMIT_NAME,
+    help: `The foreman starts new items while agents specify or build fewer than this.${count}`,
+    still: "The limit",
+    current: view?.limit,
+    loading,
     mobile,
     ctx: { limit: true },
-    setLabel: "Set limit",
-    setFailed: "Couldn't set the limit. Try again.",
-    confirm: (n) => ({
-      title: `Set the in-progress item limit to ${n}?`,
-      body: `The foreman starts new items only while fewer than ${n} are in progress. Items already in progress keep running.`,
-      button: "Set limit",
-    }),
-    toastText: (v) => `In-progress item limit set to ${v.limit}.`,
     write: (n, key) => setLimit({ inProgressLimit: n }, key),
+    read: limit,
+    of: (v) => v.limit,
     onSaved: onSet,
-    children: (
-      <dl class="px-sys__kvs">
-        <div class="px-sys__kv">
-          <dt>In progress</dt>
-          <dd>{`${view.count} of ${view.limit} items`}</dd>
-        </div>
-      </dl>
-    ),
+    children,
   });
 }

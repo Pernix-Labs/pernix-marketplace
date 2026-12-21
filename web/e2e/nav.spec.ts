@@ -416,26 +416,6 @@ test("F10 Details: the Project value opens the project", async ({ fake, page, is
   await expect(h1(page)).toHaveText(SANDBOX);
 });
 
-test("F7: an unchanged limit says why Set limit is disabled", async ({ fake, page }) => {
-  fake.setSystem(systemHealthy);
-  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
-  await page.goto("/settings");
-  const card = page.getByRole("region", { name: "In-progress item limit" });
-  const set = card.getByRole("button", { name: "Set limit" });
-  const field = card.getByRole("textbox", { name: "Limit" });
-  await expect(field).toHaveValue("5");
-  await expect(page.locator(".px-conn--connected").first()).toBeAttached();
-  await expect(set).toBeDisabled();
-  await expect(card.getByText("Change the value to save")).toBeVisible();
-  await expect(async () => {
-    await field.fill("7");
-    await expect(set).toBeEnabled({ timeout: 500 });
-  }).toPass();
-  await expect(card.getByText("Change the value to save")).toHaveCount(0);
-  await field.fill("5");
-  await expect(card.getByText("Change the value to save")).toBeVisible();
-});
-
 test("F11: the System page title matches its nav label", async ({ fake, page }) => {
   fake.setSystem(systemHealthy);
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });

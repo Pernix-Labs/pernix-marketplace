@@ -70,7 +70,7 @@ test("open link lands a remote session; main screens fit and work (R8.1, R8.2)",
 
   await page.goto("/settings");
   const card = page.getByRole("region", { name: "Network access", exact: true });
-  await expect(card).toContainText("Change network access from the computer running Pernix.");
+  await expect(card).toContainText("Change this on the computer running Pernix.");
   await expect(card.getByRole("button")).toHaveCount(0);
   await fits(page);
 });

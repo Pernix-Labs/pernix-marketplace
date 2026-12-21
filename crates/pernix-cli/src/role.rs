@@ -3,6 +3,7 @@
 
 use std::ffi::OsStr;
 use std::fmt;
+use std::io::ErrorKind;
 use std::path::Path;
 
 pub use pernix_model::AgentRole as Role;
@@ -16,6 +17,25 @@ use crate::start::{clip, scrub};
 /// Name of the role definition in the `pernix` plugin; claude puts the plugin name in front.
 fn name(role: Role) -> String {
     format!("pernix-{}", role.as_str())
+}
+
+/// The role's text in opencode's built file of this version (`scripts/build.mjs` writes it from
+/// `src/pernix/agents/`), without frontmatter, line ends and outer blank space.
+fn text(role: Role) -> String {
+    let file = match role {
+        Role::Coordinator => include_str!("../../../pernix/opencode/agents/pernix-coordinator.md"),
+        Role::Product => include_str!("../../../pernix/opencode/agents/pernix-product.md"),
+        Role::Architect => include_str!("../../../pernix/opencode/agents/pernix-architect.md"),
+        Role::Teamlead => include_str!("../../../pernix/opencode/agents/pernix-teamlead.md"),
+        Role::Qa => include_str!("../../../pernix/opencode/agents/pernix-qa.md"),
+    };
+    let body = file.split_once("\n---\n").map_or("", |(_, body)| body);
+    plain(body)
+}
+
+/// `s` with LF line ends and no outer blank space: opencode's own trim is not known.
+fn plain(s: &str) -> String {
+    s.replace("\r\n", "\n").trim().to_owned()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -34,6 +54,8 @@ pub enum RoleError {
     Agent(Box<str>),
     /// The agent answered and does not have the role.
     Missing { role: Role, agent: &'static str },
+    /// The agent would run another text under the role's name.
+    Replaced { role: Role, agent: &'static str },
     /// The check itself failed: nothing is known about the role.
     Check { agent: &'static str, why: Box<str> },
     /// A model or effort no agent can take.
@@ -65,6 +87,27 @@ impl fmt::Display for RoleError {
                     name(*role)
                 )
             }
+            RoleError::Replaced {
+                role,
+                agent: "opencode",
+            } => {
+                let n = name(*role);
+                write!(
+                    f,
+                    "role {n} of opencode is not the one of this Pernix version: \
+                     a project file or opencode.json replaces it, or it is installed from another \
+                     Pernix version; remove that {n} from the project, \
+                     or run sh scripts/install.sh from a clone of this Pernix version"
+                )
+            }
+            RoleError::Replaced { role, agent } => {
+                let n = name(*role);
+                write!(
+                    f,
+                    "role {n} of {agent} may be replaced by .agents/agents/{n}.md of this \
+                     project: remove or rename that file"
+                )
+            }
             RoleError::Check { agent, why } => {
                 write!(f, "could not check the roles of {agent}: {why}")
             }
@@ -94,7 +137,8 @@ fn harness(agent: &str) -> Result<Harness, RoleError> {
 }
 
 /// Whether `agent` has `role` when it starts in `dir` (the target worktree: project settings and
-/// project agents count). Runs the agent's own list command once, with a kill deadline.
+/// project agents count), and not a text the project puts in its place. Runs the agent's own list
+/// command once, with a kill deadline.
 pub fn check_role(role: Role, agent: &str, dir: &Path, env: &Env) -> Result<(), RoleError> {
     let (prog, agent, args) = match harness(agent)? {
         Harness::Claude => (Prog::Claude, "claude", ["plugin", "list", "--json"]),
@@ -123,9 +167,16 @@ pub fn check_role(role: Role, agent: &str, dir: &Path, env: &Env) -> Result<(), 
         if rows.is_empty() {
             return Err(bad());
         }
+        let Some(row) = rows.iter().find(|a| a["id"] == *want) else {
+            return Err(RoleError::Missing { role, agent });
+        };
+        // `system` is the text opencode loaded: a project file or `opencode.json` replaces it.
+        let system = row["system"].as_str().ok_or_else(bad)?;
+        if plain(system) != text(role) {
+            return Err(RoleError::Replaced { role, agent });
+        }
         // `default_agent` takes no subagent and no hidden agent: it falls back to `build`.
-        rows.iter()
-            .any(|a| a["id"] == *want && a["mode"] != "subagent" && a["hidden"] != true)
+        row["mode"] != "subagent" && row["hidden"] != true
     } else {
         let file = format!("{want}.md");
         let mut found = false;
@@ -144,11 +195,20 @@ pub fn check_role(role: Role, agent: &str, dir: &Path, env: &Env) -> Result<(), 
         }
         found
     };
-    if found {
-        Ok(())
-    } else {
-        Err(RoleError::Missing { role, agent })
+    if !found {
+        return Err(RoleError::Missing { role, agent });
     }
+    // agy shows no text, and whether a project file wins is not known (spike it_b0d5b570ca P4):
+    // any entry there refuses, also a link that points nowhere; an unreadable path refuses too.
+    if prog == Prog::Agy {
+        let file = dir.join(".agents/agents").join(format!("{want}.md"));
+        return match file.symlink_metadata() {
+            Ok(_) => Err(RoleError::Replaced { role, agent }),
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(()),
+            Err(e) => Err(check(&format!("{}: {e}", file.display()))),
+        };
+    }
+    Ok(())
 }
 
 /// The command that starts `l` in a terminal, with the human's Orca permission choice (read from

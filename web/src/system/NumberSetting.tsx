@@ -1,150 +1,175 @@
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { Result } from "../client/http";
-import { newKey } from "../client/key";
 import { useLive } from "../live";
-import { loader } from "../pages/lazy";
-import type { Seg } from "../text/labels";
-import { ruleSegs } from "../text/rules";
-import { RECONNECT } from "../threads/title";
+import type { RuleCtx } from "../text/rules";
 import { Button } from "../ui/Button";
-import { TextField } from "../ui/TextField";
-import { toast } from "../ui/toasts";
-import { LIMIT_ERROR, limitValue, retryOnce } from "./model";
+import { Skeleton } from "../ui/Skeleton";
+import { Segs } from "../ui/TermLink";
+import { LIMIT_ERROR, limitValue } from "./model";
+import { Line, Row } from "./Row";
+import { failedText, useSave } from "./save";
 
-const dialog = loader(() => import("../item/ConfirmDialog"));
-const OPEN_FAILED = "Couldn't open.";
+const NOT_SAVED = "Not saved. Press Enter or Save. 1 to 99.";
 
-type Ask = { n: number; key: string; busy: boolean; error: Seg[] | null };
-
-export type NumberSettingProps<T> = {
+export type NumberSettingProps<V> = {
   id: string;
-  title: string;
-  label: string;
-  helper: string;
+  name: string;
+  help: string;
+  still: string;
   current: number | undefined;
+  loading: boolean;
   mobile: boolean;
-  ctx: { limit?: true };
-  setLabel: string;
-  setFailed: string;
-  confirm: (n: number) => { title: string; body: string; button: string };
-  toastText: (v: T) => string;
-  write(n: number, key: string): Promise<Result<T>>;
-  onSaved?(v: T): void;
+  ctx?: RuleCtx;
+  write(n: number, key: string): Promise<Result<V>>;
+  read(): Promise<Result<V>>;
+  of(view: V): number;
+  onSaved(view: V): void;
   children?: ComponentChildren;
-  hideReconnect?: boolean;
 };
 
-export function NumberSetting<T>(p: NumberSettingProps<T>) {
+const textOf = (n: number | undefined) => (n === undefined ? "" : String(n));
+export const inName = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
+
+export function NumberSetting<V>(p: NumberSettingProps<V>) {
   const { writable } = useLive();
-  const [text, setText] = useState(p.current === undefined ? "" : String(p.current));
-  const [refused, setRefused] = useState(false);
-  const [lost, setLost] = useState(false);
-  const [mod, setMod] = useState<typeof import("../item/ConfirmDialog") | null>(null);
-  const [ask, setAsk] = useState<Ask | null>(null);
-  const head = useRef<HTMLHeadingElement>(null);
-  const focusHead = useRef(false);
-  // Reset the field at render time only when p.current changes: a mount effect ran after paint and wiped early typing.
+  const field = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(textOf(p.current));
   const [seen, setSeen] = useState(p.current);
+  const n = limitValue(text);
+  const [phase, clear, send] = useSave<V, number>({
+    write: p.write,
+    read: p.read,
+    of: p.of,
+    refused: (f) => (f.type === "api" && f.error.kind === "bad-request" ? [LIMIT_ERROR] : null),
+    ended: (view) => {
+      if (!view) return;
+      // Seen here, so the render below takes it for our own value and keeps what was typed.
+      setSeen(p.of(view));
+      if (p.of(view) === n) setText(String(n));
+      p.onSaved(view);
+    },
+    ctx: p.ctx,
+  });
+  const saving = phase?.k === "saving";
+  // Reset the field at render time only when p.current changes: a mount effect ran after paint and wiped early typing.
   if (seen !== p.current) {
     setSeen(p.current);
-    setText(p.current === undefined ? "" : String(p.current));
+    if (!saving) {
+      setText(textOf(p.current));
+      clear();
+    }
   }
-  // R14.3: runs after the dialog's unmount restore; a success leaves the set button disabled.
-  useLayoutEffect(() => {
-    if (ask || !focusHead.current) return;
-    focusHead.current = false;
-    head.current?.focus();
-  }, [ask]);
-  const n = limitValue(text);
   const loaded = p.current !== undefined;
+  const failed = phase?.k === "failed" && phase.v !== p.current ? phase : null;
+  const saved = phase?.k === "saved" && phase.v === p.current;
+  const bad = loaded && !saving && (n === null || failed?.kind === "alone");
+  const changed = loaded && !saving && !bad && !failed && n !== p.current;
+
   const size = p.mobile ? "touch" : "md";
-
-  const open = () => {
-    if (n === null) return;
-    setLost(false);
-    dialog.load().then(
-      (m) => {
-        setMod(m);
-        setAsk({ n, key: newKey(), busy: false, error: null });
-      },
-      () => setLost(true),
-    );
+  const bsize = p.mobile ? "touch" : "sm";
+  const lineId = `${p.id}-line`;
+  const what = inName(p.name);
+  const save = () => {
+    if (n === null || saving || !(changed || failed) || bad) return;
+    void send(n);
+    field.current?.focus();
   };
-  const send = async () => {
-    if (!ask || ask.busy) return;
-    setAsk({ ...ask, busy: true, error: null });
-    const r = await retryOnce(() => p.write(ask.n, ask.key));
-    if (r.ok) {
-      focusHead.current = true;
-      setAsk(null);
-      setRefused(false);
-      p.onSaved?.(r.value);
-      toast("success", p.toastText(r.value));
-      return;
-    }
-    const e = r.fail.type === "api" ? r.fail.error : null;
-    if (e?.kind === "bad-request") {
-      setAsk(null);
-      setRefused(true);
-      return;
-    }
-    const rule = e && "rule" in e.detail ? e.detail.rule : null;
-    setAsk({ ...ask, busy: false, error: rule ? ruleSegs(rule, p.ctx) : [p.setFailed] });
+  const cancel = () => {
+    if (saving) return;
+    setText(textOf(p.current));
+    clear();
+    field.current?.focus();
   };
-
+  const actions = (
+    <>
+      <Button
+        variant="ghost"
+        size={bsize}
+        disabled={!writable}
+        aria-label={`Cancel ${what}`}
+        onClick={cancel}
+      >
+        Cancel
+      </Button>
+      <Button
+        variant={failed && !bad ? "secondary" : "primary"}
+        size={bsize}
+        disabled={!writable || bad}
+        aria-label={`${failed && !bad ? "Try again" : "Save"} ${what}`}
+        onClick={save}
+      >
+        {failed && !bad ? "Try again" : "Save"}
+      </Button>
+    </>
+  );
+  const state =
+    !loaded || !writable ? "px-field--disabled" : bad || failed ? "px-field--error" : "";
   return (
-    <section class="px-sys__card" aria-labelledby={p.id}>
-      <header class="px-sys__chead">
-        <h2 ref={head} id={p.id} class="px-sys__ctitle" tabindex={-1}>
-          {p.title}
-        </h2>
-      </header>
-      {p.children}
-      <TextField
-        label={p.label}
-        inputmode="numeric"
-        size={size}
-        value={text}
-        disabled={!loaded}
-        helper={p.helper}
-        error={loaded && (n === null || refused) ? LIMIT_ERROR : undefined}
-        onInput={(e) => {
-          setText(e.currentTarget.value);
-          setRefused(false);
-        }}
-      />
-      <div class="px-sys__limitact">
-        <Button
-          size={size}
-          disabled={!writable || !loaded || n === null || n === p.current}
-          onClick={open}
+    <Row
+      field
+      id={p.id}
+      name={p.name}
+      help={p.help}
+      helpId={`${p.id}-help`}
+      mark={saving ? "saving" : saved ? "saved" : null}
+      say={
+        saving
+          ? `${p.name}: Saving…`
+          : saved
+            ? `${p.name}: Saved`
+            : changed
+              ? `${p.name}: ${NOT_SAVED}`
+              : ""
+      }
+      control={
+        <div
+          class={`px-field px-field--${size} px-set__num ${state}${changed ? " px-set__num--changed" : ""}`}
         >
-          {p.setLabel}
-        </Button>
-        {!writable && !p.hideReconnect && <p class="px-sys__hint">{RECONNECT}</p>}
-        {writable && loaded && n === p.current && (
-          <p class="px-sys__hint">Change the value to save</p>
-        )}
-        {lost && (
-          <p class="px-sys__hint" role="alert">
-            {OPEN_FAILED}
-          </p>
-        )}
-      </div>
-      {mod && ask && (
-        <mod.Confirm
-          title={p.confirm(ask.n).title}
-          body={p.confirm(ask.n).body}
-          confirm={p.confirm(ask.n).button}
-          busyLabel="Setting…"
-          tone="primary"
-          busy={ask.busy}
-          error={ask.error}
-          onConfirm={send}
-          onClose={() => !ask.busy && setAsk(null)}
-        />
+          <div class="px-field__box">
+            <input
+              ref={field}
+              id={p.id}
+              class="px-field__input"
+              inputmode="numeric"
+              autocomplete="off"
+              value={text}
+              disabled={!loaded || !writable}
+              readOnly={saving}
+              aria-invalid={bad || failed ? true : undefined}
+              aria-describedby={`${p.id}-help${bad || failed || changed ? ` ${lineId}` : ""}`}
+              onInput={(e) => {
+                setText(e.currentTarget.value);
+                clear();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") save();
+                else if (e.key === "Escape") cancel();
+              }}
+            />
+            {p.loading && <Skeleton />}
+          </div>
+        </div>
+      }
+    >
+      {p.children}
+      {bad ? (
+        <Line key="bad" tone="error" alert name={p.name} actions={actions}>
+          <span id={lineId}>{LIMIT_ERROR}</span>
+        </Line>
+      ) : failed ? (
+        <Line key="failed" tone="error" alert name={p.name} actions={actions}>
+          <span id={lineId}>
+            <Segs segs={failedText(failed, `${p.still} is still ${p.current}.`)} />
+          </span>
+        </Line>
+      ) : (
+        changed && (
+          <Line key="changed" actions={actions}>
+            <span id={lineId}>{NOT_SAVED}</span>
+          </Line>
+        )
       )}
-    </section>
+    </Row>
   );
 }

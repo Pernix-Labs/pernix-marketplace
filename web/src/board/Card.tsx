@@ -71,7 +71,7 @@ type Who = {
 };
 
 const open = (e: BoardEntry) => e.status !== "done" && e.status !== "abandoned";
-const logoFor = (agent: string) => (agent === "agy" ? "antigravity" : agent);
+export const logoFor = (agent: string) => (agent === "agy" ? "antigravity" : agent);
 const gateWord = (g: DocGate) => (g === "pending-review" ? "Waiting for approval" : gateLabel(g));
 
 function whoOf(e: BoardEntry): Who | null {

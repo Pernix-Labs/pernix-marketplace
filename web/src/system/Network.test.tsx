@@ -1,8 +1,9 @@
-import { toChildArray, type VNode } from "preact";
+import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { LISTEN_REFUSALS, listenView, notTailscaleEntry } from "../../e2e/fake/fixtures";
 import type { ListenView } from "../api";
+import { Confirm } from "../item/ConfirmDialog";
 import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
 import { Select } from "../ui/Select";
@@ -88,17 +89,25 @@ type Props = {
   onChange(v: unknown): void;
   onInput(e: unknown): void;
   onClick(): Promise<void> | void;
+  onConfirm(): void;
+  error?: unknown;
 };
+// Walks every prop that holds elements: rows keep their parts in `control`, `help` and `children`.
 function all(n: unknown, type: unknown, out: VNode<Props>[] = []): VNode<Props>[] {
-  if (!n || typeof n !== "object") return out;
+  if (Array.isArray(n)) {
+    for (const c of n) all(c, type, out);
+    return out;
+  }
+  if (!n || typeof n !== "object" || !("props" in n)) return out;
   const node = n as VNode<Props>;
   if (node.type === type) out.push(node);
-  for (const c of toChildArray(node.props?.children as never)) all(c, type, out);
+  for (const v of Object.values(node.props ?? {})) all(v, type, out);
   return out;
 }
 const one = (type: unknown) => all(render(), type)[0];
 const button = (text: string) =>
   all(render(), Button).find((b) => b.props.children === text || b.props["aria-label"] === text);
+const openAdd = () => button("Add an address")?.props.onClick();
 const select = async (v: string) => {
   one(Select).props.onChange(v);
   await flush();
@@ -136,13 +145,15 @@ beforeEach(() => mount(listenView()));
 
 describe("Network access card", () => {
   test("loopback row is always on, add needs an address", () => {
+    openAdd();
     const { disabled, s } = reason();
     expect(s).toContain("127.0.0.1:4417");
-    expect(s).toContain("always on");
+    expect(s).toContain("Always on");
     expect(disabled).toBe(true);
     expect(s).toContain(NEED_ADDR);
   });
   test("Tailscale candidate: no warning, Add enabled", async () => {
+    openAdd();
     await select("100.101.102.103");
     const { disabled, s } = reason();
     expect(disabled).toBe(false);
@@ -150,6 +161,7 @@ describe("Network access card", () => {
     expect(s).not.toContain(ALLOW);
   });
   test("LAN address: warning, Add disabled until ticked, sends the permission", async () => {
+    openAdd();
     await select("192.168.1.20");
     let r = reason();
     expect(r.s).toContain(WARNING);
@@ -164,6 +176,7 @@ describe("Network access card", () => {
     expect(H.sent).toEqual([{ addr: "192.168.1.20", allowUnencrypted: true }]);
   });
   test("CGNAT candidate and a typed range address that is not a candidate warn (RL15)", async () => {
+    openAdd();
     await select("100.100.1.2");
     let r = reason();
     expect(r.s).toContain(WARNING);
@@ -179,6 +192,7 @@ describe("Network access card", () => {
     expect(html()).not.toContain(WARNING);
   });
   test("changing the address resets the checkbox", async () => {
+    openAdd();
     await select("custom");
     await type("192.168.1.30");
     one(Checkbox).props.onChange(true);
@@ -190,6 +204,7 @@ describe("Network access card", () => {
     expect(one(Checkbox).props.checked).toBe(false);
   });
   test("unparseable custom text warns too; refusal shows inline as an alert", async () => {
+    openAdd();
     await select("custom");
     await type("my-laptop");
     expect(html()).toContain(WARNING);
@@ -230,14 +245,18 @@ describe("Network access card", () => {
       ],
     });
     const s = html();
-    expect(s).toContain("utun4 — 100.101.102.103:4417");
+    expect(s).toContain("utun4");
+    expect(s).toContain("100.101.102.103:4417");
     expect(s).toContain("No network on this computer has this address now");
-    expect(s.match(/Unencrypted connections allowed/g)).toHaveLength(1);
+    expect(s.match(/Not encrypted/g)).toHaveLength(1);
     expect(all(render(), Button).filter((b) => b.props.children === "Pair a device")).toHaveLength(
       1,
     );
-    H.reply = ok(v);
     await button("Remove 192.168.1.40")?.props.onClick();
+    await flush();
+    H.reply = ok(v);
+    one(Confirm).props.onConfirm();
+    await flush();
     expect(H.sent).toEqual([{ remove: "192.168.1.40" }]);
   });
   test("not-tailscale row: state text, no unencrypted note, no pair (RL15)", async () => {
@@ -246,7 +265,7 @@ describe("Network access card", () => {
     expect(s).toContain(
       "Not on Tailscale now. To use it on this network, remove it and add it again with unencrypted connections allowed.",
     );
-    expect(s).not.toContain("Unencrypted connections allowed");
+    expect(s).not.toContain("Not encrypted");
     expect(all(render(), Button).filter((b) => b.props.children === "Pair a device")).toHaveLength(
       0,
     );
@@ -363,13 +382,15 @@ describe("Network access card", () => {
     await reread("serving");
     expect(button("New link")).toBeUndefined();
   });
-  test("a refused Remove shows on its own row", async () => {
+  test("a refused Remove shows in the confirmation and keeps the row", async () => {
     await mount({ ...listenView(), addrs: [serving] });
-    H.reply = { ok: false, fail: { type: "http" } };
     await button(`Remove ${serving.addr}`)?.props.onClick();
-    const row = all(render(), "li").find((l) => l.key === serving.addr);
-    expect(renderToString(row as VNode)).toContain(`role="alert">${FAILED}`);
-    expect(html().match(new RegExp(FAILED, "g"))).toHaveLength(1);
+    await flush();
+    H.reply = { ok: false, fail: { type: "http" } };
+    one(Confirm).props.onConfirm();
+    await flush();
+    expect(one(Confirm).props.error).toEqual([FAILED]);
+    expect(button(`Remove ${serving.addr}`)).toBeDefined();
   });
   test("desk false: read-only, no add, remove or pair", async () => {
     await mount({

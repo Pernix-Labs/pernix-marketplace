@@ -750,7 +750,13 @@ fn verdict<B: Board>(item: &Item, to: Status, roles: RoleSet, board: &B, cap: u1
         return MoveVerdict::Unreachable;
     };
     let mut needs = row.needs;
-    if !roles.contains(H) && (row.id == RowId::T3 || (row.id == RowId::T18 && !fm_may_drop(item))) {
+    let human_word = match row.id {
+        RowId::T3 => true,
+        RowId::T16 | RowId::T17 => item.assignee == pernix_model::Assignee::Human,
+        RowId::T18 => !fm_may_drop(item),
+        _ => false,
+    };
+    if !roles.contains(H) && human_word {
         needs = needs.union(Inputs::QUOTE);
     }
     if to == Pr {

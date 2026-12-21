@@ -1,10 +1,19 @@
 import "./needs.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { Category, ItemType } from "../api";
 import { ago } from "../assign/model";
+import { LineIcon } from "../board/glyphs";
 import { useLive } from "../live";
 import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { Link } from "../router";
-import { flagLabel, repoLabel, statusText } from "../text/labels";
+import {
+  categoryLabel,
+  flagLabel,
+  NOT_SET,
+  repoLabel,
+  statusText,
+  typeLabel,
+} from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { age, useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
@@ -29,6 +38,16 @@ const merges = (n: number) => `${n} merge${n === 1 ? "" : "s"}`;
 
 type Note = { tone: "success" | "error"; text: string; undo?: Undo; retry?: string[] };
 type Failed = { n: number; lines: { id: string; error: string }[] };
+
+/** The item's type or category: its mark and word, as on the board cards; no mark when empty. */
+function Kind(p: { name?: ItemType | Category; text: string }) {
+  return (
+    <span class="px-needs__kind">
+      {p.name && <LineIcon name={p.name} />}
+      {p.text}
+    </span>
+  );
+}
 
 function Check(p: {
   label: string;
@@ -179,6 +198,12 @@ export function NeedsPage() {
     />
   );
   const meta = (r: Row) => [
+    <Kind key="t" name={r.entry.type} text={typeLabel(r.entry.type)} />,
+    <Kind
+      key="c"
+      name={r.entry.category}
+      text={r.entry.category ? categoryLabel(r.entry.category) : NOT_SET}
+    />,
     <StatusChip
       key="s"
       status={r.entry.status}
@@ -304,6 +329,8 @@ export function NeedsPage() {
                       <th>Id</th>
                       <th>Title</th>
                       <th>Repo</th>
+                      <th>Type</th>
+                      <th>Category</th>
                       <th>Status</th>
                       <th>Assignee</th>
                       <th>Flags</th>
@@ -312,7 +339,7 @@ export function NeedsPage() {
                   </thead>
                   <tbody>
                     {rows.map((r) => {
-                      const [s, a, f] = meta(r);
+                      const [t, c, s, a, f] = meta(r);
                       const repo = repoLabel(r.entry.repo, system);
                       return (
                         <tr key={r.entry.id}>
@@ -330,6 +357,8 @@ export function NeedsPage() {
                               {repo}
                             </span>
                           </td>
+                          <td>{t}</td>
+                          <td>{c}</td>
                           <td>{s}</td>
                           <td>{a}</td>
                           <td>{f}</td>

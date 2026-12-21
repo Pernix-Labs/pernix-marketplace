@@ -1,26 +1,38 @@
+import "./network.css";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ListenEntry, ListenView, PairLink } from "../api";
 import type { Fail, Result } from "../client/http";
 import { newKey } from "../client/key";
 import { addListen, listen, pair, removeListen } from "../client/listen";
 import { useLive } from "../live";
+import { loader } from "../pages/lazy";
 import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
 import { CodeBlock } from "../ui/CodeBlock";
+import { open } from "../ui/Dialog";
+import { Icon } from "../ui/Icon";
 import { Select } from "../ui/Select";
+import { Skeleton } from "../ui/Skeleton";
 import { TextField } from "../ui/TextField";
 import { toast } from "../ui/toasts";
 import { STATE_TEXT, tailscaleCandidate } from "./net";
 import { Qr } from "./Qr";
+import { Group, Line, Row } from "./Row";
+
+const dialog = loader(() => import("../item/ConfirmDialog"));
 
 export const WARNING =
   "Traffic on this network is not encrypted. Anyone on the same Wi-Fi could read it and take over your session.";
 export const ALLOW = "Allow unencrypted connections on this address";
 export const NEED_ADDR = "Pick or type an address";
 export const NEED_TICK = "Tick the box to allow unencrypted connections";
-export const FROM_DESK = "Change network access from the computer running Pernix.";
+export const FROM_DESK = "Change this on the computer running Pernix.";
 export const OLD_DAEMON = "Update pernixd to change network access";
 export const FAILED = "Couldn't change network access. Try again.";
+const HELP = "The addresses where you can open Pernix, on this computer and on other devices.";
+const HELP_OTHER = "The addresses where you can open Pernix.";
+const LOAD_FAILED = "Can't load network access.";
+const OPEN_FAILED = "Couldn't open. Try again.";
 const CUSTOM = "custom";
 
 const host = (e: ListenEntry) => e.url.replace(/^http:\/\//, "");
@@ -31,14 +43,19 @@ type Panel = { addr: string; link: PairLink | null; error: string | null; expire
 export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const { writable } = useLive();
   const [view, setView] = useState<ListenView | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<{ text: string; retry: boolean } | null>(null);
   const [pick, setPick] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [ticked, setTicked] = useState<string | null>(null);
-  // `at` is the row a refused Remove belongs to, "" for the add form.
+  // `at` is "" for the add form, "remove" for the confirmation.
   const [refusal, setRefusal] = useState<{ at: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [ask, setAsk] = useState<string | null>(null);
+  const [mod, setMod] = useState<typeof import("../item/ConfirmDialog") | null>(null);
+  const [openFail, setOpenFail] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ sel: string } | null>(null);
   const expiry = useRef<ReturnType<typeof setTimeout>>(undefined);
   const minted = useRef(0);
   // The pair panel lives only while its row is serving.
@@ -48,18 +65,20 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
       p && v.addrs.some((e) => e.addr === p.addr && e.state === "serving") ? p : null,
     );
   };
-  useEffect(() => {
-    void listen().then((r) => {
+  const read = () =>
+    listen().then((r) => {
       if (r.ok) {
         show(r.value);
         setNote(null);
       } else
         setNote(
           r.fail.type === "http" || (r.fail.type === "api" && r.fail.status === 404)
-            ? OLD_DAEMON
-            : "Couldn't read network access.",
+            ? { text: OLD_DAEMON, retry: false }
+            : { text: LOAD_FAILED, retry: true },
         );
     });
+  useEffect(() => {
+    void read();
   }, [tick]);
   useEffect(() => () => clearTimeout(expiry.current), []);
 
@@ -82,13 +101,45 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
     show(r.value);
     return true;
   };
+  const leave = () => {
+    setAdding(false);
+    setPick(null);
+    setText("");
+    setTicked(null);
+    setRefusal(null);
+    setFocus({ sel: "[data-add]" });
+  };
   const add = async () => {
     if (reason || busy) return;
-    if (await write((k) => addListen(addr, allow, k))) {
-      setPick(null);
-      setText("");
-      setTicked(null);
+    if (await write((k) => addListen(addr, allow, k))) leave();
+  };
+  const openForm = () => {
+    setAdding(true);
+    setFocus({ sel: ".px-select" });
+  };
+  // A menu above the form takes this Escape, so only the menu closes.
+  const onFormKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape" && !busy && open.length === 0) leave();
+  };
+  const askRemove = (a: string) =>
+    dialog.load().then(
+      (m) => {
+        setOpenFail(null);
+        setMod(m);
+        setAsk(a);
+      },
+      () => setOpenFail(a),
+    );
+  const drop = async (a: string) => {
+    if (await write((k) => removeListen(a, k), "remove")) {
+      setAsk(null);
+      setFocus({ sel: "[data-add]" });
     }
+  };
+  const cancelRemove = (a: string) => {
+    setAsk(null);
+    setRefusal(null);
+    setFocus({ sel: `[data-remove="${a}"]` });
   };
   const mint = async (a: string) => {
     setPanel({ addr: a, link: null, error: null });
@@ -107,159 +158,256 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
         r.value.expiresAt - Date.now(),
       );
   };
+  const closePanel = (a: string) => {
+    setPanel(null);
+    setFocus({ sel: `[data-pair="${a}"]` });
+  };
   const choose = (v: string) => {
     setPick(v);
     setRefusal(null);
   };
 
   const desk = view?.desk === true;
+  const addrRow = (e: ListenEntry) => (
+    <Row
+      key={e.addr}
+      name={e.iface || <span class="px-set__mono">{host(e)}</span>}
+      help={e.iface && <span class="px-set__mono">{host(e)}</span>}
+      control={
+        <span class="px-set__netact">
+          {e.allowUnencrypted && <span class="px-set__caution">Not encrypted</span>}
+          {desk && e.state === "serving" && (
+            <Button
+              size={bsize}
+              data-pair={e.addr}
+              aria-label={`Pair a device with ${e.addr}`}
+              disabled={!writable}
+              onClick={() => void mint(e.addr)}
+            >
+              Pair a device
+            </Button>
+          )}
+          {desk && (
+            <Button
+              size={bsize}
+              variant="ghost"
+              data-remove={e.addr}
+              aria-label={`Remove ${e.addr}`}
+              disabled={!writable || busy}
+              onClick={() => void askRemove(e.addr)}
+            >
+              Remove
+            </Button>
+          )}
+        </span>
+      }
+    >
+      {e.state !== "serving" && <p class="px-set__help">{STATE_TEXT[e.state]}</p>}
+      {openFail === e.addr && (
+        <Line tone="error" alert>
+          {OPEN_FAILED}
+        </Line>
+      )}
+      {desk && panel?.addr === e.addr && (
+        <div class="px-set__pair">
+          {panel.error && (
+            <Line tone="error" alert>
+              {panel.error}
+            </Line>
+          )}
+          {panel.expired && <p class="px-set__help">Link expired</p>}
+          {panel.link && !panel.expired && <CodeBlock>{panel.link.url}</CodeBlock>}
+          <span class="px-set__netact">
+            {panel.link && !panel.expired && (
+              <Button
+                variant="primary"
+                size={bsize}
+                aria-label={`Copy link for ${e.addr}`}
+                onClick={() =>
+                  panel.link &&
+                  Promise.resolve()
+                    .then(() => navigator.clipboard.writeText(panel.link?.url ?? ""))
+                    .then(
+                      () => toast("success", "Link copied."),
+                      () => toast("error", "Couldn't copy the link."),
+                    )
+                }
+              >
+                Copy link
+              </Button>
+            )}
+            <Button
+              size={bsize}
+              aria-label={`New link for ${e.addr}`}
+              disabled={!writable}
+              onClick={() => void mint(e.addr)}
+            >
+              New link
+            </Button>
+            <Button
+              variant="ghost"
+              size={bsize}
+              aria-label={`Close link for ${e.addr}`}
+              onClick={() => closePanel(e.addr)}
+            >
+              Close
+            </Button>
+          </span>
+          {panel.link && !panel.expired && (
+            <>
+              <p class="px-set__help">Works once, for 60 seconds.</p>
+              <Qr rows={panel.link.qr} />
+            </>
+          )}
+        </div>
+      )}
+    </Row>
+  );
+
   return (
-    <section class="px-sys__card" aria-labelledby="px-sys-net">
-      <header class="px-sys__chead">
-        <h2 id="px-sys-net" class="px-sys__ctitle">
-          Network access
-        </h2>
-      </header>
-      {view && (
-        <>
-          <ul class="px-sys__net">
-            <li>
-              <span class="px-sys__mono">{view.loopback}</span>
-              <span class="px-sys__sub">always on</span>
-            </li>
-            {view.addrs.map((e) => (
-              <li key={e.addr}>
-                <span class="px-sys__mono">{e.iface ? `${e.iface} — ${host(e)}` : host(e)}</span>
-                {e.state !== "serving" && <span class="px-sys__sub">{STATE_TEXT[e.state]}</span>}
-                {e.allowUnencrypted && (
-                  <span class="px-sys__sub">Unencrypted connections allowed</span>
-                )}
-                {desk && (
-                  <span class="px-sys__netact">
-                    {e.state === "serving" && (
-                      <Button size={bsize} disabled={!writable} onClick={() => void mint(e.addr)}>
-                        Pair a device
-                      </Button>
+    <Group
+      id="px-set-net"
+      title="Network access"
+      help={view?.desk === false ? HELP_OTHER : HELP}
+      busy={!view && !note}
+      focus={focus}
+    >
+      <ul class="px-set__list">
+        {view ? (
+          <>
+            <Row
+              name={desk ? "This computer" : "Computer running Pernix"}
+              help={<span class="px-set__mono">{view.loopback}</span>}
+              control={<span class="px-set__word">Always on</span>}
+            />
+            {view.addrs.map(addrRow)}
+            {desk && (
+              <li class="px-set__add">
+                {adding ? (
+                  <form
+                    aria-label="Add an address"
+                    class="px-set__form"
+                    onSubmit={(e) => e.preventDefault()}
+                    onKeyDown={onFormKey}
+                  >
+                    <Select
+                      label="Address"
+                      size={size}
+                      placeholder="Choose an address"
+                      options={[
+                        ...view.candidates.map((c) => ({
+                          value: c.addr,
+                          label: `${c.iface} — ${c.addr}`,
+                        })),
+                        { value: CUSTOM, label: "Custom address" },
+                      ]}
+                      value={pick}
+                      onChange={choose}
+                    />
+                    {pick === CUSTOM && (
+                      <TextField
+                        label="Custom address"
+                        size={size}
+                        value={text}
+                        placeholder="192.168.1.20"
+                        onInput={(ev) => {
+                          setText(ev.currentTarget.value);
+                          setRefusal(null);
+                        }}
+                      />
                     )}
-                    <Button
-                      size={bsize}
-                      aria-label={`Remove ${e.addr}`}
-                      disabled={!writable || busy}
-                      onClick={() => write((k) => removeListen(e.addr, k), e.addr)}
-                    >
-                      Remove
-                    </Button>
-                  </span>
-                )}
-                {refusal?.at === e.addr && (
-                  <p class="px-sys__hint" role="alert">
-                    {refusal.text}
-                  </p>
-                )}
-                {desk && panel?.addr === e.addr && (
-                  <div class="px-sys__pair">
-                    {panel.error && (
-                      <p class="px-sys__hint" role="alert">
-                        {panel.error}
-                      </p>
-                    )}
-                    {panel.expired && <p class="px-sys__caption">Link expired</p>}
-                    {panel.link && !panel.expired && (
+                    {warn && (
                       <>
-                        <CodeBlock>{panel.link.url}</CodeBlock>
-                        <Qr rows={panel.link.qr} />
-                        <p class="px-sys__caption">Works once, for 60 seconds</p>
+                        <p class="px-set__help px-set__warn">
+                          <Icon name="alert" />
+                          {WARNING}
+                        </p>
+                        <Checkbox
+                          label={ALLOW}
+                          checked={allow}
+                          onChange={(on) => setTicked(on ? addr : null)}
+                        />
                       </>
                     )}
-                    <span class="px-sys__netact">
-                      {panel.link && !panel.expired && (
-                        <Button
-                          size={bsize}
-                          onClick={() =>
-                            panel.link &&
-                            Promise.resolve()
-                              .then(() => navigator.clipboard.writeText(panel.link?.url ?? ""))
-                              .then(
-                                () => toast("success", "Link copied."),
-                                () => toast("error", "Couldn't copy the link."),
-                              )
-                          }
-                        >
-                          Copy link
-                        </Button>
-                      )}
-                      <Button size={bsize} disabled={!writable} onClick={() => void mint(e.addr)}>
-                        New link
+                    {refusal?.at === "" && (
+                      <Line tone="error" alert>
+                        {refusal.text}
+                      </Line>
+                    )}
+                    {reason && <p class="px-set__help">{reason}</p>}
+                    <span class="px-set__netact">
+                      <Button
+                        variant="primary"
+                        size={bsize}
+                        aria-label="Add address"
+                        disabled={!writable || !!reason}
+                        aria-busy={busy || undefined}
+                        onClick={add}
+                      >
+                        Add
                       </Button>
-                      <Button size={bsize} onClick={() => setPanel(null)}>
-                        Close
+                      <Button
+                        variant="ghost"
+                        size={bsize}
+                        aria-label="Cancel adding an address"
+                        disabled={busy}
+                        onClick={leave}
+                      >
+                        Cancel
                       </Button>
                     </span>
-                  </div>
+                  </form>
+                ) : (
+                  <Button size={bsize} data-add disabled={!writable} onClick={openForm}>
+                    Add an address
+                  </Button>
                 )}
               </li>
-            ))}
-          </ul>
-          {desk ? (
-            <div class="px-sys__netadd">
-              <Select
-                label="Address"
-                size={size}
-                placeholder="Choose an address"
-                options={[
-                  ...view.candidates.map((c) => ({
-                    value: c.addr,
-                    label: `${c.iface} — ${c.addr}`,
-                  })),
-                  { value: CUSTOM, label: "Custom address" },
-                ]}
-                value={pick}
-                onChange={choose}
-              />
-              {pick === CUSTOM && (
-                <TextField
-                  label="Custom address"
-                  size={size}
-                  value={text}
-                  placeholder="192.168.1.20"
-                  onInput={(ev) => {
-                    setText(ev.currentTarget.value);
-                    setRefusal(null);
-                  }}
-                />
-              )}
-              {warn && (
-                <>
-                  <p class="px-sys__hint">{WARNING}</p>
-                  <Checkbox
-                    label={ALLOW}
-                    checked={allow}
-                    onChange={(on) => setTicked(on ? addr : null)}
-                  />
-                </>
-              )}
-              {refusal?.at === "" && (
-                <p class="px-sys__hint" role="alert">
-                  {refusal.text}
-                </p>
-              )}
-              <div class="px-sys__limitact">
-                <Button size={size} disabled={!writable || !!reason || busy} onClick={add}>
-                  Add
-                </Button>
-                {reason && <p class="px-sys__hint">{reason}</p>}
-              </div>
-            </div>
-          ) : (
-            <p class="px-sys__hint">{FROM_DESK}</p>
-          )}
-        </>
+            )}
+            {!desk && (
+              <li class="px-set__lock">
+                <Icon name="lock" />
+                {FROM_DESK}
+              </li>
+            )}
+          </>
+        ) : (
+          !note && (
+            <>
+              <Row name={<Skeleton />} control={<Skeleton />} />
+              <Row name={<Skeleton />} control={<Skeleton />} />
+            </>
+          )
+        )}
+      </ul>
+      {mod && ask && (
+        <mod.Confirm
+          title={`Remove ${ask}?`}
+          body="Devices that use this address lose the connection."
+          confirm="Remove"
+          busyLabel="Removing…"
+          tone="danger"
+          busy={busy}
+          error={refusal?.at === "remove" ? [refusal.text] : null}
+          onConfirm={() => void drop(ask)}
+          onClose={() => !busy && cancelRemove(ask)}
+        />
       )}
-      {note && (
-        <p class="px-sys__hint" role="alert">
-          {note}
-        </p>
+      {note && (note.text === OLD_DAEMON || writable) && (
+        <Line
+          tone="error"
+          alert
+          actions={
+            note.retry ? (
+              <Button size={bsize} aria-label="Retry network access" onClick={() => void read()}>
+                Retry
+              </Button>
+            ) : undefined
+          }
+        >
+          {note.text}
+        </Line>
       )}
-    </section>
+    </Group>
   );
 }

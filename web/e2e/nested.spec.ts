@@ -269,7 +269,11 @@ test("project tabs and dialogs", async ({ page, fake, isMobile }) => {
   }
 });
 
-test("System log in dialog and Settings limit dialog", async ({ page, fake, isMobile }) => {
+test("System log in dialog and Settings with a changed number", async ({
+  page,
+  fake,
+  isMobile,
+}) => {
   const t = { page, fake, isMobile };
   fake.setSystem({ ...systemAll, sync: { ...systemAll.sync, ownLogins: ["octo"] } });
   await page.clock.setFixedTime(SYS_NOW);
@@ -281,9 +285,7 @@ test("System log in dialog and Settings limit dialog", async ({ page, fake, isMo
   await expect(page.getByRole("dialog")).toBeVisible();
   await clean(page, "log in");
   await open(t, "/settings", "Settings");
-  const limit = page.getByRole("region", { name: "In-progress item limit" });
-  await limit.getByRole("textbox", { name: "Limit" }).fill("7");
-  await limit.getByRole("button", { name: "Set limit" }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("textbox", { name: "In-progress limit" }).fill("7");
+  await expect(page.getByRole("button", { name: "Save in-progress limit" })).toBeVisible();
   await clean(page, "limit");
 });

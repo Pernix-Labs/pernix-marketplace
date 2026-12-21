@@ -839,6 +839,7 @@ fn attention_note_durable_and_rings() {
             once: None,
         }),
         capacity_override: None,
+        quote: None,
     });
     command(&mut c, it, "st", start, &Actor::Human);
     let w = subscribe(&mut c, it);
@@ -918,6 +919,7 @@ fn doc_approved_by_foreman_rings_coordinator() {
             once: None,
         }),
         capacity_override: None,
+        quote: None,
     });
     command(&mut c, it, "st", start, &Actor::Human);
     let s = c.stage(it, b"# R\n", &MediaType::Markdown).unwrap();
@@ -1467,6 +1469,7 @@ fn start(core: &mut Core, it: ItemId, n: u8, handle: &str) {
             once: None,
         }),
         capacity_override: None,
+        quote: None,
     });
     command(core, it, &format!("st{n}"), start, &Actor::Human);
 }

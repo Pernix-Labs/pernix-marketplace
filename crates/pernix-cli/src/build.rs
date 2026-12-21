@@ -660,15 +660,24 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 p.shape = Shape::Start(s.id);
             }
             let cause = opt("--cause", check_reason, s.cause.as_ref())?;
-            // The one-start choice of the start, so its history line is written here too.
+            // The human's words name the start: the foreman's `--human` assignment, or the
+            // one-start choice of `--use-agent`, whose history line is written here too.
             let quote = opt("--quote", check_quote, s.quote.as_ref())?;
+            if quote.is_some() && !s.human && s.use_agent.is_none() {
+                return Err(usage("--quote needs --human or --use-agent"));
+            }
+            let (human_quote, once_quote) = if s.human {
+                (quote, None)
+            } else {
+                (None, quote)
+            };
             let once = s.use_agent.map(|agent| OnceAgent {
                 entry: RoleAgent {
                     agent,
                     model: s.use_model,
                     effort: s.use_effort,
                 },
-                quote,
+                quote: once_quote,
             });
             // The record and its history line name one agent and model; no model is `default`.
             if let Some(e) = once.as_ref().map(|o| &o.entry) {
@@ -743,6 +752,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
             let kind = CommandKind::Start(StartArgs {
                 assignee,
                 capacity_override: cap,
+                quote: human_quote,
             });
             p.steps.push(command(s.id, &kind, vec![]));
         }
