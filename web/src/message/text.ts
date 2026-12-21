@@ -20,7 +20,7 @@ export const SEND_FAILED = "Couldn't send your message to the foreman.";
 export const IMAGES_EXPIRED = "The images expired. Retry each image, then submit again.";
 export const UPLOAD_FAILED = "Couldn't start the upload. Try again.";
 export const START_FOREMAN = "Start a foreman";
-export const projectText = (name: string) => `Project: ${name}`;
+export const PROJECT = "Project";
 
 export const NOTICES: Record<ForemanState, string | null> = {
   running: null,

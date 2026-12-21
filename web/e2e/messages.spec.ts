@@ -35,6 +35,102 @@ test("the text survives closing and a change of width", async ({ fake, page, isM
   await expect(text(page)).toBeFocused();
 });
 
+const sends = (fake: Fake) => fake.requests.filter((r) => r === "POST /api/messages").length;
+const lines = (n: number) => Array.from({ length: n }, (_, i) => `Line ${i + 1}`).join("\n");
+
+test("Cmd+Enter (Ctrl+Enter off macOS) sends once like Submit; disabled, held or composing sends nothing", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake);
+  const mac = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform));
+  const key = (init: KeyboardEventInit) =>
+    text(page).dispatchEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      ...(mac ? { metaKey: true } : { ctrlKey: true }),
+      ...init,
+    });
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await text(page).fill("Ship it");
+  await key({ repeat: true });
+  await key({ isComposing: true });
+  // A send would make the text read-only: typing still lands, so none of the above sent.
+  await page.keyboard.type("!");
+  await page.keyboard.press("Enter");
+  await expect(text(page)).toHaveValue("Ship it!\n");
+  const release = fake.hold("/api/messages");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(dialog(page).getByRole("button", { name: "Sending…" })).toBeDisabled();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  release();
+  await expect(dialog(page)).toHaveCount(0);
+  expect(sends(fake)).toBe(1);
+});
+
+test("the message grows with its text, also set by code or a new width, up to the dialog's limit", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  await open(page, fake);
+  const t = text(page);
+  const height = () => t.evaluate((e: HTMLTextAreaElement) => e.clientHeight);
+  const fits = () => t.evaluate((e: HTMLTextAreaElement) => e.scrollHeight <= e.clientHeight);
+  const min = await height();
+  await t.fill(lines(200));
+  const box = await dialog(page).boundingBox();
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(page.viewportSize()?.height ?? 0);
+  expect(await fits()).toBe(false);
+  await t.fill("");
+  expect(await height()).toBe(min);
+  // Measured, since line breaks depend on fonts: one paragraph half again as tall as the empty field.
+  const words = await t.evaluate((e: HTMLTextAreaElement) => {
+    let s = "";
+    while (e.scrollHeight <= e.clientHeight * 1.5) e.value = s += "word ";
+    e.value = "";
+    return s;
+  });
+  await t.fill(words);
+  expect(await fits()).toBe(true);
+  const grown = await height();
+  expect(grown).toBeGreaterThan(min);
+  await page.keyboard.press("Escape");
+  await page.getByRole("banner").getByRole("button", { name: "New item" }).click();
+  await expect(t).toHaveValue(words);
+  expect(await height()).toBe(grown);
+  const size = page.viewportSize() ?? { width: 0, height: 0 };
+  await page.setViewportSize({ width: isMobile ? 320 : 700, height: size.height });
+  await expect.poll(height).toBeGreaterThan(grown);
+  expect(await fits()).toBe(true);
+});
+
+test("Create manually sits left of Submit in one row, touch-sized on a phone also at 320 px and offline", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 852 });
+  await open(page, fake);
+  if (isMobile) {
+    await page.setViewportSize({ width: 320, height: 426 });
+    await expect(text(page)).toBeInViewport();
+    await expect(dialog(page).getByRole("button", { name: "Submit" })).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 320, height: 852 });
+  }
+  fake.down(true);
+  await expect(dialog(page).getByText("Reconnect to send.")).toBeVisible();
+  const link = await dialog(page).getByRole("link", { name: "Create manually" }).boundingBox();
+  const submit = await dialog(page).getByRole("button", { name: "Submit" }).boundingBox();
+  if (!link || !submit) throw new Error("no footer row");
+  expect(link.x + link.width).toBeLessThan(submit.x);
+  expect(link.y + link.height / 2).toBeCloseTo(submit.y + submit.height / 2, 0);
+  if (!isMobile) return;
+  expect(Math.min(link.height, submit.height)).toBeGreaterThanOrEqual(44);
+  expect(submit.x + submit.width).toBeLessThanOrEqual(320);
+});
+
 test("a question raises the count without reload and an answer lowers it", async ({
   fake,
   page,

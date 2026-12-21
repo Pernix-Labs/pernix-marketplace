@@ -324,20 +324,22 @@ input:disabled:checked + .px-check__box {
 }
 .px-field--area .px-field__box {
   align-items: flex-start;
-  height: 96px;
+  height: auto;
   padding: 8px 10px;
 }
-.px-field--area.px-field--touch .px-field__box {
-  height: 120px;
-}
-.px-field--area.px-field--tall .px-field__box {
-  height: 320px;
-}
-.px-field--area.px-field--touch-tall .px-field__box {
-  height: 360px;
-}
 .px-field--area .px-field__input {
+  min-height: 78px;
+  max-height: 60dvh;
   resize: none;
+}
+.px-field--area.px-field--touch .px-field__input {
+  min-height: 102px;
+}
+.px-field--area.px-field--tall .px-field__input {
+  min-height: 302px;
+}
+.px-field--area.px-field--touch-tall .px-field__input {
+  min-height: 342px;
 }
 
 .px-popover {

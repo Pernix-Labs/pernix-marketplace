@@ -91,6 +91,7 @@ export function CharterEditor({
   const latest = useRef(view);
   latest.current = view;
   const box = useRef<HTMLDivElement>(null);
+  const go = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => box.current?.querySelector("textarea")?.focus(), []);
   useEffect(() => setO((x) => guard(x, view)), [view]);
 
@@ -105,6 +106,7 @@ export function CharterEditor({
   const stale = o.state === "stale";
   const editor = (
     <MarkdownEditor
+      submit={go}
       value={draft}
       onInput={setDraft}
       item={null}
@@ -187,6 +189,7 @@ export function CharterEditor({
           Cancel
         </Button>
         <Button
+          ref={go}
           variant="primary"
           size={size}
           disabled={busy || stale || !writable || draft.trim() === ""}

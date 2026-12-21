@@ -142,12 +142,14 @@ function AnswerForm({ id, ask }: { id: string; ask: number }) {
   const blocked = !a.text.trim() || over;
   const err = a.error ?? (over ? ANSWER_TOO_LONG : undefined);
   const size = mobile ? "touch" : "md";
+  const go = useRef<HTMLButtonElement>(null);
   return (
     <div class="px-needs__answer">
       <Textarea
         label="Answer"
         size={size}
         rows={4}
+        submit={go}
         value={a.text}
         readOnly={ro}
         aria-invalid={err ? true : undefined}
@@ -160,6 +162,7 @@ function AnswerForm({ id, ask }: { id: string; ask: number }) {
       )}
       <div class="px-needs__actions">
         <Button
+          ref={go}
           variant="primary"
           size={size}
           disabled={!writable || sending || (!ro && blocked)}

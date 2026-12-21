@@ -200,6 +200,7 @@ function Form({
   const [shown, setShown] = useState<Shown | null>(null);
   const keys = init.keys;
   const banner = useRef<HTMLDivElement>(null);
+  const go = useRef<HTMLButtonElement>(null);
 
   const sealed = view?.status === "done" || view?.status === "abandoned";
   const ro = sealed || view?.writable === false;
@@ -318,6 +319,7 @@ function Form({
     !ro && (
       <Button
         key="p"
+        ref={go}
         variant="primary"
         size={size}
         disabled={busy || !writable || uploading}
@@ -452,6 +454,7 @@ function Form({
               : null
           }
           onUploading={setUploading}
+          submit={go}
           roHelp={
             view && sealed
               ? sealedReadOnly(statusText(view.status, view.outcome))

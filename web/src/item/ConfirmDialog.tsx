@@ -42,6 +42,7 @@ export function Confirm(p: ConfirmProps) {
   const size = mobile ? "touch" : "md";
   const [reason, setReason] = useState("");
   const box = useRef<HTMLDivElement>(null);
+  const go = useRef<HTMLButtonElement>(null);
   // Runs after the modal's own focus (child layout effects first), so this one wins.
   useLayoutEffect(() => initialFocus(box.current?.closest('[role="dialog"]') ?? null), []);
   const ready =
@@ -72,6 +73,7 @@ export function Confirm(p: ConfirmProps) {
         </Button>,
         <Button
           key="p"
+          ref={go}
           variant={p.tone}
           size={size}
           disabled={!ready}
@@ -91,6 +93,7 @@ export function Confirm(p: ConfirmProps) {
             error={p.error ? <Segs segs={p.error} /> : undefined}
             size={size}
             required
+            submit={go}
             value={reason}
             onInput={(e) => setReason(e.currentTarget.value)}
           />

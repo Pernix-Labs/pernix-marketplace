@@ -1,4 +1,4 @@
-import { useId, useState } from "preact/hooks";
+import { useId, useRef, useState } from "preact/hooks";
 import type { ItemView, Needs, PreconditionReport, Stage, Status } from "../api";
 import { STATUSES } from "../board/order";
 import { useBoard } from "../live";
@@ -64,6 +64,7 @@ export function InputDialog({
   const entries = useBoard()?.entries ?? [];
   const selId = useId();
   const [input, setInput] = useState<MoveInput>({});
+  const go = useRef<HTMLButtonElement>(null);
   const set = (k: keyof MoveInput) => (e: Event) => {
     const v = (e.currentTarget as HTMLInputElement).value;
     setInput((i) => ({ ...i, [k]: k === "pr" ? (/^\d+$/.test(v) ? Number(v) : undefined) : v }));
@@ -75,6 +76,7 @@ export function InputDialog({
       placeholder={placeholder}
       size={size}
       required
+      submit={go}
       onInput={set("reason")}
     />
   );
@@ -84,6 +86,7 @@ export function InputDialog({
     </Button>,
     <Button
       key="p"
+      ref={go}
       variant={variant}
       size={size}
       disabled={!ready(kind, needs, input)}
@@ -179,7 +182,9 @@ export function InputDialog({
           </p>
         ),
         needs.reason && reason("Required. Kept in history."),
-        needs.quote && <Textarea label="Quote" size={size} required onInput={set("quote")} />,
+        needs.quote && (
+          <Textarea label="Quote" size={size} required submit={go} onInput={set("quote")} />
+        ),
         needs.prRef && (
           <TextField label="PR number" size={size} inputMode="numeric" onInput={set("pr")} />
         ),

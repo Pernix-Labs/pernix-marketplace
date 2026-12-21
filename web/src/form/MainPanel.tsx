@@ -1,3 +1,4 @@
+import type { RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import type { Category, ItemType, Priority } from "../api";
 import { type EditorApi, MarkdownEditor } from "../editor/MarkdownEditor";
@@ -53,6 +54,7 @@ export function MainPanel({
   sizeHelp,
   roHelp,
   onUploading,
+  submit,
 }: PanelProps & {
   item: string | null;
   /** The item's saved type and size as a form; absent or null on create. */
@@ -62,6 +64,7 @@ export function MainPanel({
   /** Helper under a read-only description (Done, Abandoned or another login's item). */
   roHelp: string | null;
   onUploading?: (b: boolean) => void;
+  submit?: RefObject<HTMLButtonElement | null>;
 }) {
   const type = field("type", TYPE_HELPER);
   const title = field("title", TITLE_HELPER);
@@ -138,6 +141,7 @@ export function MainPanel({
       </div>
       <div data-field="description" class={roHelp ? "px-form__ro" : undefined}>
         <MarkdownEditor
+          submit={submit}
           value={v.description}
           item={item}
           label={fieldKeyLabel("description")}
