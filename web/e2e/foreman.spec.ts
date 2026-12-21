@@ -1,7 +1,14 @@
 import type { Page } from "@playwright/test";
-import type { AgentEntryView } from "../src/api";
+import type { AgentEntryView, ListenEntry } from "../src/api";
 import { land } from "./clock";
-import { ASSIGN, agentMatrix, SYS_NOW, systemAll, systemHealthy } from "./fake/fixtures";
+import {
+  ASSIGN,
+  agentMatrix,
+  listenView,
+  SYS_NOW,
+  systemAll,
+  systemHealthy,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -32,33 +39,43 @@ async function emptyBoard(page: Page, fake: Fake) {
   await expect(page.getByRole("heading", { name: "No items yet" })).toBeVisible();
 }
 
-async function systemPage(page: Page, fake: Fake) {
+async function settingsPage(page: Page, fake: Fake) {
   fake.setSystem(systemHealthy);
   await signIn(page, fake);
-  await page.goto("/system");
-  await expect(page.getByRole("heading", { level: 1, name: "pernixd" })).toBeVisible();
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
 }
 
-/** Wheels to the top and returns once the page has handled the event: `mouse.wheel` does not wait for that, and until then the card may still be followed. */
+/** Wheels to the top and returns once the page has handled the event: `mouse.wheel` does not wait for that, and until then the card may still be followed. One wheel can stop short (Linux mobile moved 50 px), so wheel again until the top. */
 async function wheelToTop(page: Page) {
-  await page.evaluate(() => {
-    const w = window as unknown as { pxWheel: Promise<unknown> };
-    w.pxWheel = new Promise((ok) => addEventListener("wheel", ok, { once: true }));
-  });
-  await page.mouse.wheel(0, -2000);
-  await page.evaluate(() =>
-    (window as unknown as { pxWheel: Promise<unknown> }).pxWheel.then(() => {}),
-  );
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await expect(async () => {
+    await page.evaluate(() => {
+      const w = window as unknown as { pxWheel: Promise<unknown> };
+      w.pxWheel = new Promise((ok) => addEventListener("wheel", ok, { once: true }));
+    });
+    await page.mouse.wheel(0, -2000);
+    await page.evaluate(() =>
+      (window as unknown as { pxWheel: Promise<unknown> }).pxWheel.then(() => {}),
+    );
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  }).toPass();
 }
 
-test("Board button opens System, focuses the card and scrolls to it", async ({ fake, page }) => {
+test("Board button opens Settings, focuses the card and scrolls to it", async ({ fake, page }) => {
   fake.setSystem(systemHealthy);
   await emptyBoard(page, fake);
   await page.getByRole("link", { name: "Start a foreman" }).click();
-  await expect(page).toHaveURL(`${fake.url}/system#start-a-foreman`);
+  await expect(page).toHaveURL(`${fake.url}/settings#start-a-foreman`);
   await expect(card(page)).toBeFocused();
   await expect(card(page)).toBeInViewport();
+});
+
+test("Settings ends with the card, and System no longer has it", async ({ fake, page }) => {
+  await settingsPage(page, fake);
+  await expect(page.locator(".px-set > section").last()).toHaveAccessibleName(CARD);
+  await page.goto("/system");
+  await expect(page.getByRole("heading", { level: 1, name: "pernixd" })).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
 });
 
 test("the item button on a waiting start request does the same", async ({ fake, page }) => {
@@ -71,13 +88,47 @@ test("the item button on a waiting start request does the same", async ({ fake, 
   await expect(card(page)).toBeInViewport();
 });
 
-test("the card stays in view and focused while Repos is still loading", async ({ fake, page }) => {
+test("the card stays in view and focused while Settings is still loading", async ({
+  fake,
+  page,
+}, info) => {
+  const ADDRS = ["10.0.0.11", "10.0.0.12", "10.0.0.13", "10.0.0.14"];
+  const entry = (addr: string): ListenEntry => ({
+    addr,
+    url: `http://${addr}:4417`,
+    iface: "en0",
+    tailscale: false,
+    allowUnencrypted: true,
+    state: "serving",
+  });
+  fake.onListen((method, path) =>
+    method === "GET" && path === "/api/settings/listen"
+      ? { status: 200, body: { ...listenView(), addrs: ADDRS.map(entry) } }
+      : undefined,
+  );
   const release = fake.hold("/api/system");
+  const releaseListen = fake.hold("/api/settings/listen");
   await emptyBoard(page, fake);
   await page.getByRole("link", { name: "Start a foreman" }).click();
   await expect(card(page)).toBeFocused();
   release();
-  await expect(page.getByRole("heading", { name: "Repos" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Items", exact: true })).not.toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  await expect(card(page)).toBeFocused();
+  // The agent list fills the card when it lands: a card still on its skeleton is shorter, and grows up the page.
+  await expect(card(page).locator("[aria-busy=true]")).toHaveCount(0);
+  const top = (await card(page).boundingBox())?.y;
+  // The network rows load after the status: they must not push the card down.
+  releaseListen();
+  await expect(page.getByRole("button", { name: `Remove ${ADDRS[3]}` })).toBeVisible();
+  // Mobile: the whole card must be on screen, not at its exact top.
+  if (info.project.name === "mobile") {
+    await expect(card(page)).toBeInViewport({ ratio: 1 });
+  } else {
+    await expect.poll(async () => (await card(page).boundingBox())?.y).toBe(top);
+  }
   await expect(card(page)).toBeFocused();
   await expect(card(page)).toBeInViewport();
 });
@@ -92,14 +143,20 @@ test("a later poll does not pull the scroll back after the user scrolls", async 
   await page.getByRole("link", { name: "Start a foreman" }).click();
   await expect(card(page)).toBeFocused();
   // The first status makes the page longer: one that lands during the wheel ends its scroll early.
-  await expect(page.getByRole("heading", { name: "Repos" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Items", exact: true })).not.toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
   await wheelToTop(page);
   await land(page, fake, systemAll);
-  await expect(page.getByRole("heading", { name: "Repos" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Items", exact: true })).not.toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });
 
-test("user scrolls while Repos loads, then the status arrives: scroll stays", async ({
+test("user scrolls while Settings loads, then the status arrives: scroll stays", async ({
   fake,
   page,
 }) => {
@@ -109,13 +166,16 @@ test("user scrolls while Repos loads, then the status arrives: scroll stays", as
   await expect(card(page)).toBeFocused();
   await wheelToTop(page);
   release();
-  await expect(page.getByRole("heading", { name: "Repos" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Items", exact: true })).not.toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });
 
 test("the card lists the agents, and the command follows the choice", async ({ fake, page }) => {
   fake.onAgents(() => ({ status: 200, body: { ...agentMatrix(), agents: ALL } }));
-  await systemPage(page, fake);
+  await settingsPage(page, fake);
   const picker = card(page).getByRole("button", { name: "Agent", exact: true });
   await expect(picker).toHaveText("Claude");
   await expect(card(page).locator("code").first()).toHaveText(
@@ -132,7 +192,7 @@ test("the card lists the agents, and the command follows the choice", async ({ f
 
 test("Codex is disabled with its reason", async ({ fake, page }) => {
   fake.onAgents(() => ({ status: 200, body: { ...agentMatrix(), agents: ALL } }));
-  await systemPage(page, fake);
+  await settingsPage(page, fake);
   await card(page).getByRole("button", { name: "Agent", exact: true }).click();
   const codex = page.getByRole("menuitemradio", { name: /Codex/ });
   await expect(codex).toHaveAttribute("aria-disabled", "true");
@@ -146,7 +206,7 @@ test("the copy button copies the command, and after a change it copies the new o
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   fake.onAgents(() => ({ status: 200, body: { ...agentMatrix(), agents: ALL } }));
-  await systemPage(page, fake);
+  await settingsPage(page, fake);
   await card(page)
     .getByRole("button", { name: "Copy claude --agent pernix:pernix-foreman" })
     .click();
@@ -170,7 +230,7 @@ test("the copy button is visible without hover, before and after a copy", async 
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   fake.onAgents(() => ({ status: 200, body: { ...agentMatrix(), agents: ALL } }));
-  await systemPage(page, fake);
+  await settingsPage(page, fake);
   await page.mouse.move(0, 0);
   const copy = card(page).getByRole("button", {
     name: "Copy claude --agent pernix:pernix-foreman",
@@ -187,7 +247,7 @@ test("the OpenCode choice shows the app's OpenCode mark and the picker sits 12 p
   page,
 }) => {
   fake.onAgents(() => ({ status: 200, body: { ...agentMatrix(), agents: ALL } }));
-  await systemPage(page, fake);
+  await settingsPage(page, fake);
   await card(page).getByRole("button", { name: "Agent", exact: true }).click();
   await page.getByRole("menuitemradio", { name: "OpenCode" }).click();
   await expect(card(page).locator(".px-select__avatar .px-avatar--opencode")).toBeVisible();
@@ -199,7 +259,7 @@ test("the OpenCode choice shows the app's OpenCode mark and the picker sits 12 p
 
 test("the plugin link opens the install section in a new tab", async ({ fake, page }) => {
   fake.onAgents(() => ({ status: 200, body: { ...agentMatrix(), agents: ALL } }));
-  await systemPage(page, fake);
+  await settingsPage(page, fake);
   const link = card(page).getByRole("link", { name: "Install the Pernix plugin for it." });
   await expect(link).toHaveAttribute(
     "href",
@@ -219,7 +279,7 @@ test.describe("a failed agent read", () => {
         ? { status: 500, body: { error: { code: "unavailable", message: "x" } } }
         : { status: 200, body: { ...agentMatrix(), agents: ALL } };
     });
-    await systemPage(page, fake);
+    await settingsPage(page, fake);
     await expect(card(page).getByText("Can't load the agent list")).toBeVisible();
     await card(page).getByRole("button", { name: "Retry" }).click();
     await expect(card(page).getByRole("button", { name: "Agent", exact: true })).toHaveText(

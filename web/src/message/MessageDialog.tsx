@@ -169,7 +169,7 @@ export function MessageDialog({ kind }: { kind: MessageKind }) {
           {notice && (
             <>
               {notice}{" "}
-              <Link href="/system#start-a-foreman" class="px-message__link" onClick={close}>
+              <Link href="/settings#start-a-foreman" class="px-message__link" onClick={close}>
                 {START_FOREMAN}
               </Link>
             </>

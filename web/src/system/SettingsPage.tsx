@@ -14,6 +14,8 @@ import { Select } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
 import { AutoApproveDefault, AutoMergeDefault } from "./AutoMergeDefault";
 import { CardsPerColumn } from "./CardsPerColumn";
+import { ForemanCard } from "./ForemanCard";
+import { FOREMAN_HASH, follow } from "./foreman";
 import { LIMIT_NAME, Limit } from "./Limit";
 import { ago } from "./model";
 import { Network } from "./Network";
@@ -117,13 +119,34 @@ export function SettingsPage() {
   useLayoutEffect(() => {
     if (takeSkeletonFocus()) h1.current?.focus();
   }, []);
+  const [netRead, setNetRead] = useState(false);
+  // The card is the last section: follow it down until the status and the network rows land.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  const stopFollow = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    const root = rootRef.current;
+    if (location.hash !== FOREMAN_HASH || !card || !root) return;
+    stopFollow.current = follow(card, root, () => {
+      stopFollow.current = null;
+    });
+    return () => stopFollow.current?.();
+  }, []);
+  const loaded = !!got && netRead;
+  useLayoutEffect(() => {
+    if (!loaded || !stopFollow.current) return;
+    cardRef.current?.scrollIntoView({ block: "start" });
+    stopFollow.current();
+    stopFollow.current = null;
+  }, [loaded]);
   useNow();
   const now = Date.now();
   // The answer of a save stands until the next read lands.
   const inProgress = limit && limit.from === got ? limit.v : got?.s.inProgress;
 
   return (
-    <div class="px-set">
+    <div class="px-set" ref={rootRef}>
       <header class="px-set__head">
         <h1 ref={h1} class="px-page__title" tabindex={-1}>
           Settings
@@ -190,7 +213,8 @@ export function SettingsPage() {
         </ul>
       </Group>
       <Agents mobile={mobile} />
-      <Network mobile={mobile} tick={got} />
+      <Network mobile={mobile} tick={got} onRead={() => setNetRead(true)} />
+      <ForemanCard cardRef={cardRef} host={got?.s.daemon.host || null} />
     </div>
   );
 }

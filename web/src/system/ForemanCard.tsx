@@ -137,15 +137,15 @@ export function ForemanView({
     <section
       ref={cardRef}
       id={FOREMAN_HASH.slice(1)}
-      class="px-sys__card px-foreman"
+      class="px-set__group px-foreman"
       aria-labelledby="px-foreman-title"
       tabIndex={-1}
     >
       <div class="px-foreman__intro">
-        <h2 id="px-foreman-title" class="px-sys__ctitle">
+        <h2 id="px-foreman-title" class="px-set__title">
           Start a foreman
         </h2>
-        <p class="px-foreman__note">
+        <p class="px-set__help">
           The foreman starts your items and asks you when a decision is yours.
         </p>
         <ul class="px-foreman__rules">

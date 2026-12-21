@@ -413,7 +413,7 @@ function Loaded({
             action={
               <>
                 <Link
-                  href="/system#start-a-foreman"
+                  href="/settings#start-a-foreman"
                   class={`px-btn px-btn--secondary px-btn--${mobile ? "touch" : "md"}`}
                 >
                   Start a foreman
