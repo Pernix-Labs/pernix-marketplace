@@ -190,6 +190,7 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
           {desk && (
             <Button
               size={bsize}
+              variant="ghost"
               data-remove={e.addr}
               aria-label={`Remove ${e.addr}`}
               disabled={!writable || busy}

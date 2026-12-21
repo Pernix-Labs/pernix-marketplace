@@ -103,7 +103,14 @@ export function Row({
             {field ? <label for={id}>{name}</label> : <span id={id}>{name}</span>}
             {mark && (
               <span class={`px-set__mark px-set__mark--${mark}`} aria-hidden="true">
-                {mark === "saving" ? "Saving…" : "✓ Saved"}
+                {mark === "saving" ? (
+                  <>
+                    <span class="px-set__spin" />
+                    Saving…
+                  </>
+                ) : (
+                  "✓ Saved"
+                )}
               </span>
             )}
           </div>

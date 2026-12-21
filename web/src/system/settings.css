@@ -67,6 +67,25 @@
 .px-set__mark--saved {
   color: var(--positive-600);
 }
+.px-set__mark--saving {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.px-set__spin {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--ink-2);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: px-set-spin 0.8s linear infinite;
+}
+@keyframes px-set-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .px-set__control {
   flex: none;
 }
