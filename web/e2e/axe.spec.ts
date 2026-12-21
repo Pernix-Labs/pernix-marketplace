@@ -124,13 +124,6 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.getByRole("region", { name: "Footprint", exact: true })).toBeVisible();
       await scan(page, "/system");
     });
-  test(`axe: Settings Auto Merge default card ${scheme}`, async ({ fake, page }) => {
-    await page.emulateMedia({ colorScheme: scheme });
-    await signIn(page, fake, "/settings");
-    await expect(page.getByRole("radiogroup", { name: "Auto Merge default" })).toBeVisible();
-    await scan(page, "/settings");
-  });
-
   const approveRow = (page: Page) =>
     page.locator(".px-kv").filter({ has: page.locator("dt", { hasText: /^Auto Approve$/ }) });
   test(`axe: Spec item Auto Approve menu open ${scheme}`, async ({ fake, page, isMobile }) => {
@@ -164,12 +157,6 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(page.locator('[data-field="autoApprove"] .px-token')).toHaveCount(4);
     await scan(page, "/items/new");
   });
-  test(`axe: Settings Auto Approve default card ${scheme}`, async ({ fake, page }) => {
-    await page.emulateMedia({ colorScheme: scheme });
-    await signIn(page, fake, "/settings");
-    await expect(page.getByRole("radiogroup", { name: "Auto Approve default" })).toBeVisible();
-    await scan(page, "/settings");
-  });
 }
 
 for (const scheme of ["light", "dark"] as const) {
@@ -183,13 +170,15 @@ for (const scheme of ["light", "dark"] as const) {
     await signIn(page, fake, "/settings");
     const net = page.getByRole("region", { name: "Network access", exact: true });
     const choose = async (label: string) => {
-      await net.getByRole("button", { name: "Address" }).click();
+      await net.getByRole("button", { name: "Address", exact: true }).click();
       await page.getByRole("menuitemradio", { name: label, exact: true }).click();
     };
+    await net.getByRole("button", { name: "Add an address", exact: true }).click();
     await choose("utun4 Tailscale — 100.101.102.103");
-    await net.getByRole("button", { name: "Add", exact: true }).click();
+    await net.getByRole("button", { name: "Add address", exact: true }).click();
     await net.getByRole("button", { name: "Pair a device" }).click();
     await expect(net.getByRole("img", { name: "QR code for the pairing link" })).toBeVisible();
+    await net.getByRole("button", { name: "Add an address", exact: true }).click();
     await choose("en0 — 192.168.1.20");
     await expect(net.getByText("Allow unencrypted connections on this address")).toBeVisible();
     await scan(page, "/settings");

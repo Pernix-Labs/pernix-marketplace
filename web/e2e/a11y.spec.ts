@@ -901,15 +901,14 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     page.locator(".px-ihead__actions button", { hasText: new RegExp(`^${name}$`) });
   const polite = (page: Page, text: string) =>
     page.locator('[aria-live="polite"]', { hasText: text });
-  const limitCard = (page: Page) => page.getByRole("region", { name: "In-progress item limit" });
-  // Limit's mount effect writes the current value; a fill that lands before it is lost.
-  const limitTo = (page: Page, n: string) =>
-    expect(async () => {
-      await limitCard(page).getByRole("textbox", { name: "Limit" }).fill(n);
-      await expect(limitCard(page).getByRole("button", { name: "Set limit" })).toBeEnabled({
-        timeout: 500,
-      });
-    }).toPass();
+  const limitField = (page: Page) => page.getByRole("textbox", { name: "In-progress limit" });
+  const limitCard = (page: Page) => page.getByRole("listitem").filter({ has: limitField(page) });
+  const limitButton = (page: Page, word: "Save" | "Cancel") =>
+    page.getByRole("button", { name: `${word} in-progress limit` });
+  const limitTo = async (page: Page, n: string) => {
+    await limitField(page).fill(n);
+    await expect(limitButton(page, "Save")).toBeEnabled();
+  };
   const approve = (page: Page) => page.getByRole("button", { name: /^Approve \d+ merges?$/ });
 
   const VIEWS: (View & { card: string })[] = [
@@ -939,13 +938,13 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     },
     {
       name: "/settings",
-      card: ".px-sys__card",
+      card: ".px-set .px-field__box",
       async go(page, fake) {
         fake.setSystem(systemHealthy);
         await page.clock.setFixedTime(SYS_NOW);
         await session(page, fake);
         await page.goto("/settings");
-        await expect(limitCard(page).locator("dd")).toHaveText("3 of 5 items");
+        await expect(limitCard(page)).toContainText("Now: 3.");
       },
     },
     {
@@ -1022,9 +1021,11 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     await tabTo(page, page.getByRole("button", { name: "Project" }));
     await VIEWS[2].go(page, fake, isMobile);
     await limitTo(page, "8");
-    await tabTo(page, limitCard(page).getByRole("textbox", { name: "Limit" }));
+    await tabTo(page, limitField(page));
     await page.keyboard.press("Tab");
-    await expect(limitCard(page).getByRole("button", { name: "Set limit" })).toBeFocused();
+    await expect(limitButton(page, "Cancel")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(limitButton(page, "Save")).toBeFocused();
     await VIEWS[3].go(page, fake, isMobile);
     await tabTo(page, action(page, "Start"));
     for (const f of ["Agent", "Model", "Effort"])
@@ -1080,9 +1081,8 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     const errors = await collectErrors(page);
     await VIEWS[2].go(page, fake, isMobile);
     await limitTo(page, "8");
-    await limitCard(page).getByRole("button", { name: "Set limit" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Set limit" }).click();
-    await expect(polite(page, "In-progress item limit set to 8.")).toHaveCount(1);
+    await limitButton(page, "Save").click();
+    await expect(polite(page, "In-progress limit: Saved")).toHaveCount(1);
 
     fake.refuseMerge(NEEDS.merges[1], { status: 409, body: ruleError("nothing-held") });
     await VIEWS[0].go(page, fake, isMobile);
@@ -1095,7 +1095,7 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     expect(errors.filter((e) => !/status of (409|500) /.test(e))).toEqual([]);
   });
 
-  test("errors are alerts: limit refusal in the confirm, chunk failure with Retry", async ({
+  test("errors are alerts: limit refusal in the row, chunk failure with Retry", async ({
     fake,
     context,
     isMobile,
@@ -1112,36 +1112,27 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     );
     await VIEWS[2].go(page, fake, isMobile);
     await limitTo(page, "9");
-    await limitCard(page).getByRole("button", { name: "Set limit" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Set limit" }).click();
-    await expect(page.getByRole("dialog").getByRole("alert")).toHaveText(/\S/);
-    await page.keyboard.press("Escape");
+    await limitButton(page, "Save").click();
+    await expect(limitCard(page).getByRole("alert")).toContainText("The limit is still 5.");
 
     await page.route(/\/assets\/ConfirmDialog-[^/]+\.js$/, (r) => r.abort());
     await VIEWS[0].go(page, fake, isMobile);
     await approve(page).click();
     await expect(page.getByRole("alert").filter({ hasText: "Couldn't open." })).toBeVisible();
-    await VIEWS[2].go(page, fake, isMobile);
-    await limitTo(page, "7");
-    await limitCard(page).getByRole("button", { name: "Set limit" }).click();
-    await expect(limitCard(page).getByRole("alert")).toHaveText("Couldn't open.");
     expect(errors.filter((e) => !/status of 40[03] |net::ERR_FAILED/.test(e))).toEqual([]);
   });
 
-  test("a confirmed success moves focus to the card heading or the page h1 (R14.3, F3)", async ({
+  test("a saved limit keeps focus in its field, a confirmed success moves it to the page h1 (R14.3, F3)", async ({
     fake,
     page,
     isMobile,
   }) => {
     await VIEWS[2].go(page, fake, isMobile);
     await limitTo(page, "8");
-    await limitCard(page).getByRole("button", { name: "Set limit" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Set limit" }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(limitCard(page).getByRole("button", { name: "Set limit" })).toBeDisabled();
-    await expect(
-      limitCard(page).getByRole("heading", { name: "In-progress item limit" }),
-    ).toBeFocused();
+    await limitButton(page, "Save").click();
+    await expect(polite(page, "In-progress limit: Saved")).toHaveCount(1);
+    await expect(limitButton(page, "Save")).toHaveCount(0);
+    await expect(limitField(page)).toBeFocused();
 
     await VIEWS[0].go(page, fake, isMobile);
     await approve(page).click();
@@ -1165,15 +1156,6 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     await approve(page).click();
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
     await expect(approve(page)).toBeFocused();
-
-    await VIEWS[2].go(page, fake, isMobile);
-    await limitTo(page, "8");
-    const set = limitCard(page).getByRole("button", { name: "Set limit" });
-    await set.click();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(set).toBeFocused();
 
     fake.setItem(ASSIGN.gone);
     await item(page, ASSIGN.gone.id, isMobile);
@@ -1249,6 +1231,8 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
       "needs/needs.css",
       "project/project.css",
       "system/system.css",
+      "system/settings.css",
+      "system/network.css",
       "assign/assign.css",
       "assign/pickers.css",
     ]) {

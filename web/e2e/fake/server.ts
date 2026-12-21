@@ -1258,6 +1258,8 @@ export async function startFake(opts: {
       for (const res of open) res.write("event: resync\ndata: {}\n\n");
       return send(res, 200, roleAgents());
     }
+    if (r === "GET /api/settings/cards-per-column")
+      return send(res, 200, { cardsPerColumn: cards });
     if (r === "PUT /api/settings/cards-per-column") return reply(setCards(parsed));
     if (
       /^(GET|POST|DELETE) \/api\/settings\/listen$|^POST \/api\/settings\/listen\/pair$/.test(r)

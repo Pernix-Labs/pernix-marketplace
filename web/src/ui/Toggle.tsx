@@ -1,5 +1,44 @@
+import type { Ref } from "preact";
 import { useId } from "preact/hooks";
 import "./toggle.css";
+
+export function Switch({
+  btn,
+  labelledBy,
+  describedBy,
+  checked,
+  disabled,
+  invalid,
+  readOnly,
+  size = "md",
+  onChange,
+}: {
+  btn?: Ref<HTMLButtonElement>;
+  labelledBy?: string;
+  describedBy?: string;
+  checked: boolean;
+  disabled?: boolean;
+  invalid?: boolean;
+  readOnly?: boolean;
+  size?: "md" | "touch";
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <button
+      ref={btn}
+      type="button"
+      role="switch"
+      class={`px-toggle px-toggle--${size}`}
+      aria-checked={checked}
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      disabled={disabled}
+      aria-invalid={invalid || undefined}
+      aria-readonly={readOnly || undefined}
+      onClick={() => readOnly || onChange(!checked)}
+    />
+  );
+}
 
 export function Toggle({
   label,
@@ -33,17 +72,15 @@ export function Toggle({
           </span>
         )}
       </div>
-      <button
-        type="button"
-        role="switch"
-        class={`px-toggle px-toggle--${size}`}
-        aria-checked={checked}
-        aria-labelledby={id}
-        aria-describedby={description && `${id}-d`}
+      <Switch
+        labelledBy={id}
+        describedBy={description && `${id}-d`}
+        checked={checked}
         disabled={disabled}
-        aria-invalid={invalid || undefined}
-        aria-readonly={readOnly || undefined}
-        onClick={() => readOnly || onChange(!checked)}
+        invalid={invalid}
+        readOnly={readOnly}
+        size={size}
+        onChange={onChange}
       />
     </div>
   );

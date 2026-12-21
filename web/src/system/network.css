@@ -1,0 +1,84 @@
+/* Network access rows (Network.tsx). Rules start with .px-set; the rows themselves are in settings.css. */
+.px-set__mono {
+  font: var(--type-mono-12);
+  overflow-wrap: anywhere;
+}
+.px-set__caution {
+  color: var(--caution-600);
+  font: var(--type-caption-12);
+}
+.px-set__netact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.px-set__control .px-set__netact {
+  gap: var(--space-3);
+}
+.px-set__add,
+.px-set__lock {
+  border-top: 1px solid var(--hairline);
+}
+.px-set__add {
+  padding: var(--space-3) 0;
+}
+.px-set__form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  max-width: 100%;
+}
+.px-set__form > .px-field {
+  align-self: stretch;
+}
+.px-set__pair {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-bottom: var(--space-3);
+}
+.px-set__pair .px-set__netact {
+  justify-content: flex-start;
+}
+.px-set__pair .px-code {
+  align-self: stretch;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.px-set__form .px-set__warn {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--caution-600);
+}
+.px-set__lock {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 60px;
+  padding: var(--space-3) 0;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639.98px) {
+  .px-set__group[aria-labelledby="px-set-net"] .px-set__main {
+    flex-wrap: wrap;
+  }
+  .px-set__group[aria-labelledby="px-set-net"] .px-set__control {
+    margin-left: auto;
+  }
+  .px-set__form .px-field,
+  .px-set__form .px-select {
+    max-width: 100%;
+  }
+}

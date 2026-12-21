@@ -1,0 +1,350 @@
+.px-set {
+  max-width: 1224px;
+  padding: var(--space-6) var(--space-8) 40px;
+}
+.px-set__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+.px-set__head .px-page__title {
+  align-self: center;
+}
+.px-set__group {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: var(--space-2) 40px;
+  padding: var(--space-6) 0;
+  border-top: 1px solid var(--border);
+}
+.px-set__title {
+  color: var(--ink);
+  font: var(--type-heading-14);
+}
+.px-set__help {
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
+.px-set__title + .px-set__help,
+.px-set__name + .px-set__help {
+  margin-top: var(--space-0-5);
+}
+.px-set__side {
+  margin-top: var(--space-4);
+}
+.px-set__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.px-set__row + .px-set__row {
+  border-top: 1px solid var(--hairline);
+}
+.px-set__main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 60px;
+  padding: var(--space-3) 0;
+}
+.px-set__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.px-set__name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font: var(--type-label-13-strong);
+}
+.px-set__mark {
+  flex: none;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
+.px-set__mark--saved {
+  color: var(--positive-600);
+}
+.px-set__mark--saving {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.px-set__spin {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--ink-2);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: px-set-spin 0.8s linear infinite;
+}
+@keyframes px-set-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.px-set__control {
+  flex: none;
+}
+.px-set .px-skel {
+  background: var(--control);
+}
+.px-set__control > .px-skel {
+  width: 44px;
+}
+.px-set__name .px-skel {
+  width: 90px;
+}
+.px-set__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+  padding-bottom: var(--space-3);
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+  overflow-wrap: anywhere;
+}
+.px-set__row > .px-set__help {
+  padding-bottom: var(--space-3);
+}
+.px-set__rows > .px-set__line {
+  font: var(--type-label-13);
+}
+.px-set__line--error {
+  color: var(--negative-600);
+}
+.px-set__line--warn {
+  color: var(--caution-600);
+}
+.px-set__act {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.px-set__num {
+  width: 64px;
+}
+.px-set__num .px-field__input {
+  text-align: right;
+}
+.px-set__num .px-skel {
+  flex: none;
+  width: 100%;
+}
+.px-set__num .px-field__input:has(+ .px-skel) {
+  position: absolute;
+  width: 0;
+}
+.px-set .px-set__num--changed .px-field__box {
+  border-color: var(--accent-ink);
+}
+
+/* --control reaches only 1.4 to 1.8 here, an edge needs 3. :where keeps the weight of one class, so focus, error and off edges still win. */
+.px-set :where(.px-field__box, .px-check__box) {
+  border-color: var(--ink-3);
+}
+.px-set .px-field__input::placeholder,
+.px-set .px-menu__helper {
+  color: var(--ink-2);
+}
+.px-set .px-field--disabled :is(.px-field__input, .px-select, .px-select__value) {
+  color: var(--ink-2);
+}
+.px-set .px-field--disabled .px-field__label {
+  color: var(--ink);
+}
+.px-set input:focus-visible + .px-check__box {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+
+.px-set__switch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.px-set__word {
+  color: var(--ink-2);
+  font: var(--type-label-13);
+}
+.px-set__control > .px-set__word {
+  font: var(--type-caption-12);
+}
+.px-set__switch .px-set__word,
+.px-set__effort > span,
+.px-set__help .px-set__mono {
+  color: var(--ink);
+}
+/* Off and disabled-on switches are 3:1 against the page; a saving switch keeps its colours (R3.6). */
+.px-set .px-toggle[aria-checked="false"]:enabled {
+  background: var(--ink-3);
+}
+.px-set .px-toggle[aria-checked="true"][aria-readonly="true"] {
+  background: var(--accent-solid);
+}
+.px-set .px-toggle[aria-checked="true"]:disabled {
+  background: var(--ink-3);
+}
+.px-set .px-toggle:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+@media (max-width: 959.98px) {
+  .px-set__group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 639.98px) {
+  .px-set {
+    padding: var(--space-4) var(--space-4) var(--space-6);
+  }
+  .px-set__head {
+    margin-bottom: var(--space-3);
+  }
+  .px-set__head .px-iconbtn {
+    order: 1;
+    margin-left: auto;
+  }
+  .px-set__line {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .px-set__num {
+    width: 72px;
+  }
+  .px-set .px-check {
+    min-height: 44px;
+  }
+  /* The box is 44 high with its border, so the control inside covers the border to reach 44 too. */
+  .px-set .px-field__box > :is(.px-field__input, .px-select) {
+    align-self: stretch;
+    margin-block: -1px;
+  }
+  .px-set .px-toggle::before {
+    content: "";
+    position: absolute;
+    inset: -10px 0;
+  }
+}
+
+.px-set__role {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 5fr) 92px minmax(0, 6fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: 52px;
+  padding: var(--space-2) 0 var(--space-2) var(--space-3);
+  min-width: 0;
+}
+/* Loading rows have fewer cells, so the button names its column. */
+.px-set__role > :last-child {
+  grid-column: -2;
+  justify-self: end;
+}
+.px-set__role + .px-set__role {
+  border-top: 1px solid var(--hairline);
+}
+.px-set__role--own {
+  box-shadow: inset 3px 0 0 var(--accent-ink);
+}
+.px-set__rname {
+  min-width: 0;
+  color: var(--ink);
+  font: var(--type-label-13-strong);
+  overflow-wrap: anywhere;
+}
+.px-set__model {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--ink);
+  font: var(--type-label-13);
+  overflow-wrap: anywhere;
+}
+.px-set__agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.px-set__effort {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-2);
+  font: var(--type-label-13);
+}
+.px-set__src {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+  overflow-wrap: anywhere;
+}
+.px-set__own {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.px-set__grey {
+  display: block;
+  min-width: 0;
+}
+.px-set__grey .px-skel {
+  display: block;
+  width: 120px;
+}
+.px-set__role .px-set__act {
+  margin-left: 0;
+}
+.px-set [role="dialog"] .px-confirm__error {
+  color: var(--negative-600);
+}
+.px-set [role="dialog"] .px-confirm__also {
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* An empty helper line would add 22 px under the field. */
+.px-set .px-field__helper:empty {
+  display: none;
+}
+.px-set__side .px-field {
+  width: 200px;
+  max-width: 100%;
+}
+
+@media (max-width: 639.98px) {
+  /* Logo, model and effort share one line, as in the picture. */
+  .px-set__role {
+    grid-template-columns: minmax(0, max-content) max-content 1fr;
+    gap: 0 var(--space-3);
+    padding: var(--space-3) 0 var(--space-3) var(--space-3);
+  }
+  .px-set__rname,
+  .px-set__src,
+  .px-set__grey {
+    grid-column: 1 / 3;
+  }
+  .px-set [role="dialog"] .px-confirm__also {
+    min-height: 44px;
+  }
+  .px-set__role > :last-child {
+    grid-column: 3;
+    grid-row: 1 / span 3;
+    justify-self: end;
+  }
+}

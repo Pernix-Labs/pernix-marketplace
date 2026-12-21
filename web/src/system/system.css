@@ -45,9 +45,6 @@
   border: 1px solid var(--border);
   border-radius: var(--r-md);
 }
-.px-sys__card--wide {
-  grid-column: 1 / -1;
-}
 .px-sys__ctitle {
   margin: 0;
   font: var(--type-heading-14);
@@ -103,12 +100,6 @@
 .px-sys__word--muted,
 .px-sys__v--muted {
   color: var(--ink-2);
-}
-.px-sys__limitact {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
 }
 .px-sys__ci {
   display: flex;
@@ -201,34 +192,6 @@
     flex-direction: column;
     align-items: flex-start;
   }
-}
-.px-sys__net {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.px-sys__net li,
-.px-sys__netadd,
-.px-sys__pair {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.px-sys__net .px-sys__mono {
-  overflow-wrap: anywhere;
-}
-.px-sys__netact {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.px-sys__pair .px-code {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 /* The solid-on-white token pair in both themes, so a camera always sees dark modules on white. */
 .px-sys__qr {

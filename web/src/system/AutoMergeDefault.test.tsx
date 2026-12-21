@@ -2,14 +2,17 @@ import { toChildArray, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { autoApproveHumanOnly, autoMergeHumanOnly } from "../../e2e/fake/fixtures";
-import { Radio } from "../ui/Radio";
-import { toastStore } from "../ui/toasts";
+import { Switch } from "../ui/Toggle";
+import type { Got } from "./poll";
 
 const H = vi.hoisted(() => ({
   slots: [] as unknown[],
   i: 0,
+  refs: [] as { current: unknown }[],
+  r: 0,
   mounted: false,
   get: null as unknown,
+  readFn: null as unknown as () => Promise<unknown>,
   put: [] as unknown[],
   reply: null as unknown,
 }));
@@ -28,13 +31,17 @@ vi.mock("preact/hooks", async (orig) => {
         },
       ];
     },
+    useRef: (init: unknown) => {
+      const i = H.r++;
+      if (!(i in H.refs)) H.refs[i] = { current: init };
+      return H.refs[i];
+    },
     useEffect: (fn: () => void) => {
       if (!H.mounted) {
         H.mounted = true;
         fn();
       }
     },
-    useId: () => "id",
   };
 });
 vi.mock("../live", async (orig) => ({
@@ -42,160 +49,149 @@ vi.mock("../live", async (orig) => ({
   useLive: () => ({ writable: true }),
 }));
 vi.mock("../client/settings", () => ({
-  autoMergeDefault: async () => H.get,
+  autoMergeDefault: () => H.readFn(),
   setAutoMergeDefault: async (on: boolean) => {
-    H.put.push({ on });
+    H.put.push({ card: "merge", on });
     return H.reply;
   },
-  autoApproveDefault: async () => H.get,
+  autoApproveDefault: () => H.readFn(),
   setAutoApproveDefault: async (on: boolean) => {
-    H.put.push({ approve: on });
+    H.put.push({ card: "approve", on });
     return H.reply;
   },
 }));
 
-const {
-  AutoApproveDefault,
-  AutoMergeDefault,
-  APPROVE_OLD_DAEMON,
-  APPROVE_SET_FAILED,
-  OLD_DAEMON,
-  SET_FAILED,
-} = await import("./AutoMergeDefault");
-let Card = AutoMergeDefault;
+const { AutoApproveDefault, AutoMergeDefault, APPROVE_OLD_DAEMON, OLD_DAEMON } = await import(
+  "./AutoMergeDefault"
+);
 
-const NOW = Date.UTC(2026, 10, 28, 12);
+const TICK = { at: 0 } as unknown as Got;
 const ok = (body: unknown) => ({ ok: true, status: 200, value: body });
-const render = () => {
-  H.i = 0;
-  return Card({ now: NOW }) as VNode;
+const refused = { ok: false, fail: { type: "api", status: 403, error: autoMergeHumanOnly.body } };
+const net = { ok: false, fail: { type: "network" } };
+// Lets the promise chains of a save or a read run to their end, without a timer.
+const settle = async () => {
+  for (let i = 0; i < 50; i++) await Promise.resolve();
 };
-const html = () => renderToString(render());
-const flush = () => new Promise((r) => setTimeout(r, 0));
+
+const CARDS = [
+  { name: "Auto Merge", card: AutoMergeDefault, key: "merge", old: OLD_DAEMON, fail: refused },
+  {
+    name: "Auto Approve",
+    card: AutoApproveDefault,
+    key: "approve",
+    old: APPROVE_OLD_DAEMON,
+    fail: { ok: false, fail: { type: "api", status: 403, error: autoApproveHumanOnly.body } },
+  },
+] as const;
+
+beforeEach(() => {
+  H.slots = [];
+  H.refs = [];
+  H.mounted = false;
+  H.put = [];
+  H.get = ok({ on: false });
+  H.readFn = async () => H.get as never;
+  H.reply = null;
+});
+
+describe.each(CARDS)("$name switch", ({ name, card, key, old, fail }) => {
+  const render = (tick: Got | null = TICK) => {
+    H.i = 0;
+    H.r = 0;
+    return card({ mobile: false, tick }) as VNode;
+  };
+  const html = () => renderToString(render());
+  const choose = async (on: boolean) => {
+    (find(render(), Switch) as unknown as VNode<{ onChange(v: boolean): void }>).props.onChange(on);
+    await settle();
+  };
+  const open = async () => {
+    render();
+    await settle();
+  };
+
+  test("set On: one PUT, the new value and Saved", async () => {
+    await open();
+    H.reply = ok({ on: true });
+    H.readFn = async () => ok({ on: true });
+    await choose(true);
+    expect(H.put).toEqual([{ card: key, on: true }]);
+    expect(html()).toMatch(/aria-checked="true"/);
+    expect(html()).toContain(`${name}: Saved`);
+  });
+
+  test("refusal: the rule text under the row and the old value kept", async () => {
+    await open();
+    H.reply = fail;
+    await choose(true);
+    expect(html()).toContain(`is still off.`);
+    expect(html()).toMatch(/aria-checked="false"/);
+  });
+
+  test("older daemon: 404 on read shows its text and no switch", async () => {
+    H.readFn = async () => ({ ok: false, fail: { type: "api", status: 404, error: {} } });
+    await open();
+    expect(html()).toContain(old);
+    expect(html()).not.toContain('role="switch"');
+  });
+
+  test("lost reply, new value stored: Saved", async () => {
+    await open();
+    H.reply = net;
+    H.readFn = async () => ok({ on: true });
+    await choose(true);
+    expect(H.put).toHaveLength(2);
+    expect(html()).toContain(`${name}: Saved`);
+  });
+
+  test("lost reply, old value stored: Couldn't save. and the old value", async () => {
+    await open();
+    H.reply = net;
+    await choose(true);
+    expect(html()).toContain("Couldn't save.");
+    expect(html()).toContain(`${name} is still off.`);
+  });
+
+  test("lost reply, read fails too: the change may have been saved, Try again", async () => {
+    await open();
+    H.reply = net;
+    H.readFn = async () => net;
+    await choose(true);
+    expect(html()).toContain("Can't reach pernixd. The change may have been saved.");
+    expect(html()).toContain("Try again");
+  });
+
+  test("a read that began before the save answers after it and changes nothing; the next tick's read does", async () => {
+    await open();
+    let answer: (r: unknown) => void = () => {};
+    H.readFn = () => new Promise((go) => (answer = go));
+    H.mounted = false;
+    render(TICK);
+    H.readFn = async () => ok({ on: true });
+    H.reply = ok({ on: true });
+    await choose(true);
+    answer(ok({ on: false }));
+    await settle();
+    expect(html()).toMatch(/aria-checked="true"/);
+    expect(html()).toContain(`${name}: Saved`);
+
+    H.readFn = async () => ok({ on: false });
+    H.mounted = false;
+    render({ at: 1 } as unknown as Got);
+    await settle();
+    expect(html()).toMatch(/aria-checked="false"/);
+  });
+});
 
 function find(n: unknown, type: unknown): VNode<Record<string, never>> | null {
   if (!n || typeof n !== "object") return null;
-  const node = n as VNode<{ children?: unknown }>;
+  const node = n as VNode<{ children?: unknown; control?: unknown; actions?: unknown }>;
   if (node.type === type) return node as VNode<Record<string, never>>;
-  for (const c of toChildArray(node.props?.children as never)) {
-    const hit = find(c, type);
+  const parts = [node.props?.children, node.props?.control, node.props?.actions];
+  for (const part of parts.flatMap((p) => toChildArray(p as never))) {
+    const hit = find(part, type);
     if (hit) return hit;
   }
   return null;
 }
-const choose = async (k: "on" | "off") => {
-  (find(render(), Radio) as unknown as VNode<{ onChange(k: string): void }>).props.onChange(k);
-  await flush();
-  await flush();
-};
-
-beforeEach(async () => {
-  Card = AutoMergeDefault;
-  H.slots = [];
-  H.mounted = false;
-  H.put = [];
-  H.get = ok({ on: false, changedAt: NOW - 120_000, changedBy: "cli-human" });
-  H.reply = null;
-  toastStore.set(null);
-  render();
-  await flush();
-});
-
-describe("Auto Merge default card", () => {
-  test("shows the default, what it means and who changed it", () => {
-    const s = html();
-    expect(s).toContain("Auto Merge default");
-    expect(s).toContain("Items set to Use default wait for your merge grant.");
-    expect(s).toContain("Changed 2 min ago from the CLI");
-    expect(s).toMatch(/value="off"[^>]*checked/);
-  });
-  test("set On: PUT, new value and text, success toast", async () => {
-    H.reply = ok({ on: true, changedAt: NOW, changedBy: "ui" });
-    await choose("on");
-    expect(H.put).toEqual([{ on: true }]);
-    const s = html();
-    expect(s).toContain("Items set to Use default merge without waiting for you.");
-    expect(s).toContain("in the web app");
-    expect(toastStore.get()).toEqual({ tone: "success", text: "Auto Merge default set to On." });
-  });
-  test("choosing the current value sends nothing", async () => {
-    await choose("off");
-    expect(H.put).toEqual([]);
-  });
-  test("refused: rule text, old value kept", async () => {
-    H.reply = { ok: false, fail: { type: "api", status: 403, error: autoMergeHumanOnly.body } };
-    await choose("on");
-    const s = html();
-    expect(s).toContain("Only you may change Auto Merge.");
-    expect(s).toMatch(/value="off"[^>]*checked/);
-  });
-  test("network failure: retried once, failure toast, old value kept", async () => {
-    H.reply = { ok: false, fail: { type: "network" } };
-    await choose("on");
-    expect(H.put).toHaveLength(2);
-    expect(toastStore.get()).toEqual({ tone: "error", text: SET_FAILED });
-    expect(html()).toMatch(/value="off"[^>]*checked/);
-  });
-  test("older daemon: 404 read says to update pernixd, no control", async () => {
-    H.slots = [];
-    H.mounted = false;
-    H.get = { ok: false, fail: { type: "api", status: 404, error: {} } };
-    render();
-    await flush();
-    const s = html();
-    expect(s).toContain(OLD_DAEMON);
-    expect(s).not.toContain('type="radio"');
-  });
-});
-
-describe("Auto Approve default card", () => {
-  beforeEach(async () => {
-    Card = AutoApproveDefault;
-    H.slots = [];
-    H.mounted = false;
-    H.get = ok({ on: true });
-    render();
-    await flush();
-  });
-  test("shows the default and what it means", () => {
-    const s = html();
-    expect(s).toContain("Auto Approve default");
-    expect(s).toContain(
-      "Spec items set to Use default let the foreman approve their requirements, design and tasks.",
-    );
-    expect(s).toMatch(/value="on"[^>]*checked/);
-  });
-  test("set Off: PUT, new value and text, success toast", async () => {
-    H.reply = ok({ on: false, changedAt: NOW, changedBy: "ui" });
-    await choose("off");
-    expect(H.put).toEqual([{ approve: false }]);
-    const s = html();
-    expect(s).toContain("Spec items set to Use default wait for you to approve each document.");
-    expect(s).toMatch(/Changed .* in the web app/);
-    expect(toastStore.get()).toEqual({ tone: "success", text: "Auto Approve default set to Off." });
-  });
-  test("refused: rule text, old value kept", async () => {
-    H.reply = { ok: false, fail: { type: "api", status: 403, error: autoApproveHumanOnly.body } };
-    await choose("off");
-    const s = html();
-    expect(s).toContain("Only you may change Auto Approve.");
-    expect(s).toMatch(/value="on"[^>]*checked/);
-  });
-  test("network failure: retried once, failure toast, old value kept", async () => {
-    H.reply = { ok: false, fail: { type: "network" } };
-    await choose("off");
-    expect(H.put).toHaveLength(2);
-    expect(toastStore.get()).toEqual({ tone: "error", text: APPROVE_SET_FAILED });
-    expect(html()).toMatch(/value="on"[^>]*checked/);
-  });
-  test("older daemon: 404 read says to update pernixd, no control", async () => {
-    H.slots = [];
-    H.mounted = false;
-    H.get = { ok: false, fail: { type: "api", status: 404, error: {} } };
-    render();
-    await flush();
-    const s = html();
-    expect(s).toContain(APPROVE_OLD_DAEMON);
-    expect(s).not.toContain('type="radio"');
-  });
-});

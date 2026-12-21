@@ -25,7 +25,7 @@ const open = async (page: Page, fake: Fake, path: string) => {
   await page.goto(path);
 };
 const row = (page: Page, name: string) =>
-  page.locator(".px-roles__row").filter({ hasText: new RegExp(`^${name}`) });
+  page.locator("[data-role]").filter({ hasText: new RegExp(`^${name}`) });
 const change = (page: Page, name: string) =>
   row(page, name).getByRole("button", { name: `Change ${name} agent` });
 const clear = (page: Page, name: string) =>
@@ -55,9 +55,9 @@ test("Settings: all of Pernix, then a project that inherits, sets and clears its
 }) => {
   fake.setSystem(systemSample);
   await open(page, fake, "/settings");
-  await expect(page.locator(".px-roles__row")).toHaveCount(5);
-  await expect(row(page, "QA")).toContainText("claude · opus · effort medium");
-  await expect(row(page, "QA")).toContainText("From the built-in default");
+  await expect(page.locator("[data-role]")).toHaveCount(5);
+  await expect(row(page, "QA")).toContainText("Opus");
+  await expect(row(page, "QA")).toContainText("Built-in default");
   await expect(clear(page, "QA")).toHaveCount(0);
 
   await change(page, "QA").click();
@@ -75,19 +75,23 @@ test("Settings: all of Pernix, then a project that inherits, sets and clears its
   await change(page, "QA").click();
   await pick(page, "effort", "high");
   await save(page);
-  await expect(row(page, "QA")).toContainText("claude · opus · effort high");
+  await expect(row(page, "QA")).toContainText("high");
   await expect(row(page, "QA")).toContainText("Set for all of Pernix");
+  await expect(row(page, "QA")).toContainText("Default: Opus, medium");
 
   await page.getByRole("button", { name: "Applies to" }).click();
   await page.getByRole("menuitemradio", { name: projectRow.name }).click();
-  await expect(row(page, "QA")).toContainText("From the default for all of Pernix");
+  await expect(row(page, "QA")).toContainText("From all of Pernix");
   await change(page, "QA").click();
   await pick(page, "agent", "Codex");
   await expect(field(page, "model")).toHaveText("Agent's own default");
   await save(page);
   await expect(row(page, "QA")).toContainText("Set for this project");
-  await clear(page, "QA").click();
-  await expect(row(page, "QA")).toContainText("From the default for all of Pernix");
+  await change(page, "QA").click();
+  await dialog(page)
+    .getByRole("button", { name: /^Use default/ })
+    .click();
+  await expect(row(page, "QA")).toContainText("From all of Pernix");
   await expect(change(page, "QA")).toBeFocused();
 
   const codex = { agent: "codex", model: null, effort: null };
@@ -174,15 +178,16 @@ for (const landed of [false, true])
       if (landed) await r.fetch();
       await r.abort();
     });
-    const refused = async () => {
-      await expect(page.locator(".px-toasts")).toContainText("Couldn't save. Try again.");
+    const refused = async (inDialog: boolean) => {
+      if (inDialog) await expect(dialog(page)).toContainText("Couldn't save. Try again.");
+      else await expect(page.locator(".px-toasts")).toContainText("Couldn't save. Try again.");
       await expect(dialog(page).getByRole("button", { name: "Save" })).toBeEnabled();
     };
-    const failThenBack = async (name: string) => {
+    const failThenBack = async (name: string, inDialog = false) => {
       await change(page, name).click();
       await pick(page, "effort", "high");
       await save(page);
-      await refused();
+      await refused(inDialog);
       fails = () => false;
       await pick(page, "effort", "medium");
       await save(page);
@@ -190,10 +195,10 @@ for (const landed of [false, true])
     };
 
     await open(page, fake, "/settings");
-    await failThenBack("QA");
-    await expect(row(page, "QA")).toContainText("From the built-in default");
+    await failThenBack("QA", true);
+    await expect(row(page, "QA")).toContainText("Built-in default");
     await page.reload();
-    await expect(row(page, "QA")).toContainText("From the built-in default");
+    await expect(row(page, "QA")).toContainText("Built-in default");
 
     for (const [name, from] of [
       ["QA", "From the built-in default"],
@@ -216,7 +221,7 @@ for (const landed of [false, true])
     await pick(page, "effort", "high");
     await save(page);
     await expect(row(page, "Coordinator")).toContainText("opus-5.5");
-    await refused();
+    await refused(false);
     fails = () => false;
     await pick(page, "model", "Sonnet");
     await pick(page, "effort", "medium");

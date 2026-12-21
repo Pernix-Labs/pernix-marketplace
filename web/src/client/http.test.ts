@@ -161,6 +161,7 @@ const PINS: Record<string, Pin> = {
   ],
   "render.render": [() => render.render(b), "POST", "/api/render"],
   "assign.agents": [() => assign.agents(), "GET", "/api/agents"],
+  "assign.limit": [() => assign.limit(), "GET", "/api/limit"],
   "assign.setLimit": [() => assign.setLimit({ inProgressLimit: 3 }, k), "PUT", "/api/limit", k],
   "terminal.focusTerminal": [
     () => terminal.focusTerminal("term_1", k),
@@ -207,6 +208,11 @@ const PINS: Record<string, Pin> = {
     "POST",
     "/api/project/commands?project=p",
     k,
+  ],
+  "settings.cardsPerColumn": [
+    () => settings.cardsPerColumn(),
+    "GET",
+    "/api/settings/cards-per-column",
   ],
   "settings.setCardsPerColumn": [
     () => settings.setCardsPerColumn(9, k),

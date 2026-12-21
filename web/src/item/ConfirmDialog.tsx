@@ -20,6 +20,8 @@ export type ConfirmProps = {
   blocked?: boolean;
   /** Local-only: nothing is sent, so being offline neither disables Confirm nor shows the hint. */
   local?: boolean;
+  /** Ghost button first in the footer, off while busy or not connected. */
+  also?: { label: string; onClick(): void };
   children?: ComponentChildren;
   busy: boolean;
   error: Seg[] | null;
@@ -51,6 +53,20 @@ export function Confirm(p: ConfirmProps) {
       summary={p.body}
       onClose={p.onClose}
       footer={[
+        ...(p.also
+          ? [
+              <Button
+                key="a"
+                class="px-confirm__also"
+                variant="ghost"
+                size={size}
+                disabled={p.busy || !(writable || p.local)}
+                onClick={p.also.onClick}
+              >
+                {p.also.label}
+              </Button>,
+            ]
+          : []),
         <Button key="c" class="px-confirm__cancel" size={size} onClick={p.onClose}>
           Cancel
         </Button>,
