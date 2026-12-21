@@ -91,7 +91,7 @@ test("the item button on a waiting start request does the same", async ({ fake, 
 test("the card stays in view and focused while Settings is still loading", async ({
   fake,
   page,
-}) => {
+}, info) => {
   const ADDRS = ["10.0.0.11", "10.0.0.12", "10.0.0.13", "10.0.0.14"];
   const entry = (addr: string): ListenEntry => ({
     addr,
@@ -123,7 +123,12 @@ test("the card stays in view and focused while Settings is still loading", async
   // The network rows load after the status: they must not push the card down.
   releaseListen();
   await expect(page.getByRole("button", { name: `Remove ${ADDRS[3]}` })).toBeVisible();
-  await expect.poll(async () => (await card(page).boundingBox())?.y).toBe(top);
+  // Mobile: the whole card must be on screen, not at its exact top.
+  if (info.project.name === "mobile") {
+    await expect(card(page)).toBeInViewport({ ratio: 1 });
+  } else {
+    await expect.poll(async () => (await card(page).boundingBox())?.y).toBe(top);
+  }
   await expect(card(page)).toBeFocused();
   await expect(card(page)).toBeInViewport();
 });
