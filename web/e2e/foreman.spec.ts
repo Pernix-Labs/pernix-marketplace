@@ -117,6 +117,8 @@ test("the card stays in view and focused while Settings is still loading", async
     "true",
   );
   await expect(card(page)).toBeFocused();
+  // The agent list fills the card when it lands: a card still on its skeleton is shorter, and grows up the page.
+  await expect(card(page).locator("[aria-busy=true]")).toHaveCount(0);
   const top = (await card(page).boundingBox())?.y;
   // The network rows load after the status: they must not push the card down.
   releaseListen();
