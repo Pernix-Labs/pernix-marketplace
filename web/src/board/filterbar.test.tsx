@@ -1,11 +1,12 @@
 import { type ComponentChildren, toChildArray, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { expect, test, vi } from "vitest";
-import type { BoardEntry, SystemStatus } from "../api";
+import type { BoardEntry, Status, SystemStatus } from "../api";
 import { FilterBar, type FilterBarProps } from "./FilterBar";
 import { chipValue, FilterMenu, listText, rows, summary, withDim } from "./FilterMenu";
 import { type SheetView, sheet } from "./FilterSheet";
 import { active, EMPTY, type Filters } from "./filters";
+import { STATUSES } from "./order";
 
 const entry = (id: string, o: Partial<BoardEntry> = {}): BoardEntry => ({
   id,
@@ -51,6 +52,12 @@ const props = (f: Partial<Filters> = {}, o: Partial<FilterBarProps> = {}): Filte
   total: 3,
   shown: 3,
   mobile: false,
+  cols: [],
+  onCols: () => {},
+  counts: new Map<Status, number>([
+    ["draft", 2],
+    ["qa", 1],
+  ]),
   ...o,
 });
 const desk = (f?: Partial<Filters>, o?: Partial<FilterBarProps>) =>
@@ -88,6 +95,10 @@ test("count text and Clear filters visibility", () => {
   expect(typed).toContain("Clear filters");
   expect(typed).toContain('aria-label="Clear search"');
   expect(typed).not.toContain("px-fb-kbd");
+  const hidden = desk({}, { cols: ["draft", "pr"] });
+  expect(hidden).toContain(">2 of 3 items · 1 in hidden columns<");
+  expect(hidden).not.toContain("Clear filters");
+  expect(desk({}, { cols: [...STATUSES] })).toContain(">3 items<");
 });
 
 test("search input accepts at most 200 characters (R2.5)", () => {

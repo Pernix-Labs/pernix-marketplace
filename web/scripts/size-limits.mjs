@@ -97,7 +97,6 @@ export const ENTRY_MODULES = [
   "src/board/FilterBar.tsx",
   "src/board/FilterMenu.tsx",
   "src/board/FilterSheet.tsx",
-  "src/board/Rail.tsx",
   "src/board/StatusSwitcher.tsx",
   "src/board/board.css",
   "src/board/drag.ts",

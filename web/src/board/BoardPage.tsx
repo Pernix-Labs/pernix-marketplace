@@ -39,7 +39,6 @@ import {
 } from "./filters";
 import { columns, STATUSES } from "./order";
 import { decode, encode, lastQuery, remember } from "./query";
-import { Rail } from "./Rail";
 import { StatusSwitcher } from "./StatusSwitcher";
 
 const LOADING: [Status, number][] = [
@@ -111,13 +110,13 @@ export function BoardPage() {
   const at = url.indexOf("?");
   const stored = at < 0 ? lastQuery() : null;
   const search = at >= 0 ? url.slice(at + 1) : (stored ?? "");
-  const { f: filters, status } = decode(search);
+  const { f: filters, status, cols } = decode(search);
   // Stored first, so clearing every filter leaves a bare /board that stays clear.
   const set = (q: string) => {
     remember(q);
     replaceQuery(q);
   };
-  const change = (f: Filters, s = status) => set(encode(f, s));
+  const change = (f: Filters, s = status, c = cols) => set(encode(f, s, c));
   useLayoutEffect(() => {
     if (stored) replaceQuery(stored);
   }, [stored]);
@@ -136,10 +135,11 @@ export function BoardPage() {
       forgetLegacy();
     });
   }, [system]);
-  const badStatus = status === null && new URLSearchParams(search).has("status");
+  const q = new URLSearchParams(search);
+  const bad = (status === null && q.has("status")) || q.getAll("column").length > cols.length;
   useEffect(() => {
-    if (badStatus) change(filters, null);
-  }, [badStatus]);
+    if (bad) change(filters);
+  }, [bad]);
   useEffect(() => searchText(filters.text), [filters.text, board]);
 
   usePerfMarks(board);
@@ -294,6 +294,7 @@ export function BoardPage() {
         filters={filters}
         onChange={change}
         status={status}
+        ticked={cols}
         mobile={mobile}
         system={system}
         tips={tips}
@@ -307,14 +308,16 @@ function Loaded({
   filters,
   onChange,
   status: picked,
+  ticked,
   mobile,
   system,
   tips,
 }: {
   board: Board | null;
   filters: Filters;
-  onChange: (f: Filters, s?: Status | null) => void;
+  onChange: (f: Filters, s?: Status | null, c?: Status[]) => void;
   status: Status | null;
+  ticked: Status[];
   mobile: boolean;
   system: ReturnType<typeof useLive>["system"];
   tips: { readonly current: { refresh(): void } | null };
@@ -379,6 +382,9 @@ function Loaded({
       shown={shown.length}
       mobile={mobile}
       count={board ? undefined : "Loading items"}
+      cols={ticked}
+      onCols={(c) => onChange(filters, picked, c)}
+      counts={counts}
     />
   );
 
@@ -488,9 +494,8 @@ function Loaded({
   return (
     <>
       {bar}
-      <Rail counts={counts} scroller={scroller} columnsKey={fkey} />
       <div class="px-board__cols" ref={scroller}>
-        {STATUSES.map((s) => (
+        {STATUSES.filter((s) => !ticked.length || ticked.includes(s)).map((s) => (
           <Column
             key={s + fkey}
             status={s}

@@ -4,7 +4,7 @@ import { STATUSES } from "./order";
 
 const LAST = "pernix.board.query";
 
-export function decode(search: string): { f: Filters; status: Status | null } {
+export function decode(search: string): { f: Filters; status: Status | null; cols: Status[] } {
   const q = new URLSearchParams(search);
   const s = q.get("status") as Status;
   return {
@@ -17,10 +17,11 @@ export function decode(search: string): { f: Filters; status: Status | null } {
       text: q.get("q") ?? "",
     },
     status: STATUSES.includes(s) ? s : null,
+    cols: (q.getAll("column") as Status[]).filter((c) => STATUSES.includes(c)),
   };
 }
 
-export function encode(f: Filters, status: Status | null): string {
+export function encode(f: Filters, status: Status | null, cols: Status[] = []): string {
   const q = new URLSearchParams();
   for (const v of f.projects) q.append("project", v);
   for (const v of f.repos) q.append("repo", v);
@@ -29,6 +30,7 @@ export function encode(f: Filters, status: Status | null): string {
   for (const v of f.flags) q.append("flag", v);
   if (f.text !== "") q.set("q", f.text);
   if (status) q.set("status", status);
+  for (const c of cols) q.append("column", c);
   return q.toString();
 }
 

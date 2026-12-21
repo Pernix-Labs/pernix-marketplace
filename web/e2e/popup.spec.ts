@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { ONE_OFF, oneOff, SPEC, spec, withProjects } from "./fake/fixtures";
+import { boardOf, ONE_OFF, oneOff, SPEC, spec, withProjects } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -17,12 +17,18 @@ const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 async function expectOnScreen(page: Page, popup: Locator, was = 0) {
   await expect(popup).toBeVisible();
-  const r = await popup.evaluate((e) => {
-    const b = e.getBoundingClientRect();
-    const d = document.documentElement;
-    return [b.left < 0, b.top < 0, b.right > d.clientWidth, b.bottom > innerHeight];
-  });
-  expect(r, "cut off: left, top, right, bottom").toEqual([false, false, false, false]);
+  // Polled: a placement that follows a resize observer lands a frame after the layout change.
+  await expect
+    .poll(
+      () =>
+        popup.evaluate((e) => {
+          const b = e.getBoundingClientRect();
+          const d = document.documentElement;
+          return [b.left < 0, b.top < 0, b.right > d.clientWidth, b.bottom > innerHeight];
+        }),
+      { message: "cut off: left, top, right, bottom" },
+    )
+    .toEqual([false, false, false, false]);
   expect(await sideways(page)).toBe(was);
 }
 
@@ -108,5 +114,33 @@ test.describe("desktop popups in small windows", () => {
     await expect
       .poll(() => menu.evaluate((e) => e.getBoundingClientRect().right <= innerWidth))
       .toBe(true);
+  });
+
+  test("a board filter menu follows its chip to the next line", async ({ fake, page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    fake.setBoard(boardOf(24));
+    await open(page, fake, "/board");
+    await expect(page.locator(".px-fb-count")).toHaveText("24 items");
+    const chip = page.locator(".px-fb-chip__main", { hasText: "Columns" });
+    const top = () => chip.evaluate((e) => e.getBoundingClientRect().top);
+    const first = await top();
+    // The width where the chip just fits depends on the font, so it is measured, not fixed.
+    const fit = await page.locator(".px-fb-anchor", { has: chip }).evaluate((a) => {
+      const pad = parseFloat(getComputedStyle(a.closest(".px-fb-bar") as Element).paddingRight);
+      const scrollbar = innerWidth - document.documentElement.clientWidth;
+      return Math.ceil(a.getBoundingClientRect().right + pad + scrollbar);
+    });
+    await page.setViewportSize({ width: fit, height: 900 });
+    expect(await top()).toBe(first);
+    await chip.click();
+    const menu = page.getByRole("dialog", { name: "Columns" });
+    await expect(menu).toBeVisible();
+    const row = menu.locator("label.px-check:has(input:enabled)").first();
+    const name = (await row.textContent())?.trim() ?? "";
+    await row.click();
+    await expect(chip).toContainText(name);
+    // The fault needs the chip to wrap: its top must move down after the tick.
+    await expect.poll(top).toBeGreaterThan(first);
+    await expectOnScreen(page, menu);
   });
 });
