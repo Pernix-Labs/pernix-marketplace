@@ -9,6 +9,7 @@ import { loader } from "../pages/lazy";
 import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
 import { CodeBlock } from "../ui/CodeBlock";
+import { copyText } from "../ui/copy";
 import { open } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
 import { Select } from "../ui/Select";
@@ -225,12 +226,11 @@ export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
                 aria-label={`Copy link for ${e.addr}`}
                 onClick={() =>
                   panel.link &&
-                  Promise.resolve()
-                    .then(() => navigator.clipboard.writeText(panel.link?.url ?? ""))
-                    .then(
-                      () => toast("success", "Link copied."),
-                      () => toast("error", "Couldn't copy the link."),
-                    )
+                  copyText(panel.link.url).then((ok) =>
+                    ok
+                      ? toast("success", "Link copied.")
+                      : toast("error", "Couldn't copy the link."),
+                  )
                 }
               >
                 Copy link

@@ -1,7 +1,7 @@
 import { request } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
-import { itemFor, NEEDS, needsBoard, post, thread } from "./fake/fixtures";
+import { itemFor, NEEDS, needsBoard, post, SPEC, thread } from "./fake/fixtures";
 import { startFake } from "./fake/server";
 import { expect, test as shared } from "./test";
 
@@ -126,4 +126,29 @@ test("a thread reply over the added address sends the reply command from its own
   expect(await write("http://127.0.0.1:4417", "GET", "")).toBe(200);
   expect(await write("http://127.0.0.1:4417", "HEAD", "")).toBe(404);
   expect(await write("http://127.0.0.1:4417", "OPTIONS", "")).toBe(404);
+});
+
+test("a copy inside a dialog works on a page that is not secure (it_111c145e6c)", async ({
+  fake,
+  page,
+}) => {
+  await page.goto(`/open#t=${fake.issueToken()}`);
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await page.goto(`/items/${SPEC}/docs?doc=design`);
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  const copy = page.getByRole("dialog").getByRole("button", { name: /^Copy / });
+  const full = ((await copy.getAttribute("aria-label")) ?? "").replace(/^Copy /, "");
+  expect(full).toMatch(/^sha256:/);
+  expect(await page.evaluate(() => isSecureContext)).toBe(false);
+  await copy.click();
+  await expect(page.locator("[data-copy-live]")).toHaveText("Copied");
+  await expect(copy).toBeFocused();
+  await expect(page.locator("body > textarea")).toHaveCount(0);
+
+  // This page may not read the clipboard, so paste it.
+  const other = await page.context().newPage();
+  await other.setContent("<textarea></textarea>");
+  await other.locator("textarea").focus();
+  await other.keyboard.press("ControlOrMeta+v");
+  await expect(other.locator("textarea")).toHaveValue(full);
 });

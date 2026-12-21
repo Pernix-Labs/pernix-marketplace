@@ -4,6 +4,7 @@ import { live } from "../live";
 import { navigate } from "../router";
 import { store } from "../store";
 import { Button } from "../ui/Button";
+import { copyText } from "../ui/copy";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorPage } from "../ui/ErrorPage";
 import { LogoMark } from "../ui/LogoMark";
@@ -127,12 +128,11 @@ export function copyPernixOpen(): Promise<void> {
     copyStore.set({ tone, text });
     copyTimer = setTimeout(() => copyStore.set(null), ms);
   };
-  return Promise.resolve()
-    .then(() => navigator.clipboard.writeText("pernix open"))
-    .then(
-      () => show("success", "Copied pernix open", 4000),
-      () => show("error", "Couldn't copy. Run pernix open in a terminal.", 6000),
-    );
+  return copyText("pernix open").then((ok) =>
+    ok
+      ? show("success", "Copied pernix open", 4000)
+      : show("error", "Couldn't copy. Run pernix open in a terminal.", 6000),
+  );
 }
 
 export function Open() {
