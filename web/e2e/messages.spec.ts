@@ -54,6 +54,8 @@ test("Cmd+Enter (Ctrl+Enter off macOS) sends once like Submit; disabled, held or
     });
   await page.keyboard.press("ControlOrMeta+Enter");
   await text(page).fill("Ship it");
+  // The dialog subscribes to the draft store in an effect: text typed before it runs leaves Submit disabled until it does.
+  await expect(dialog(page).getByRole("button", { name: "Submit" })).toBeEnabled();
   await key({ repeat: true });
   await key({ isComposing: true });
   // A send would make the text read-only: typing still lands, so none of the above sent.
