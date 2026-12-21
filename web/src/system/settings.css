@@ -55,14 +55,15 @@
 }
 .px-set__name {
   display: flex;
-  gap: var(--space-2);
+  align-items: center;
+  gap: 10px;
   color: var(--ink);
   font: var(--type-label-13-strong);
 }
 .px-set__mark {
   flex: none;
   color: var(--ink-2);
-  font: var(--type-label-13);
+  font: var(--type-caption-12);
 }
 .px-set__mark--saved {
   color: var(--positive-600);
@@ -89,8 +90,14 @@
 .px-set__control {
   flex: none;
 }
+.px-set .px-skel {
+  background: var(--control);
+}
 .px-set__control > .px-skel {
-  width: 64px;
+  width: 44px;
+}
+.px-set__name .px-skel {
+  width: 90px;
 }
 .px-set__line {
   display: flex;
@@ -103,6 +110,12 @@
   color: var(--ink-2);
   font: var(--type-caption-12);
   overflow-wrap: anywhere;
+}
+.px-set__row > .px-set__help {
+  padding-bottom: var(--space-3);
+}
+.px-set__rows > .px-set__line {
+  font: var(--type-label-13);
 }
 .px-set__line--error {
   color: var(--negative-600);
@@ -126,7 +139,6 @@
 .px-set__num .px-skel {
   flex: none;
   width: 100%;
-  background: var(--control);
 }
 .px-set__num .px-field__input:has(+ .px-skel) {
   position: absolute;
@@ -144,8 +156,11 @@
 .px-set .px-menu__helper {
   color: var(--ink-2);
 }
-.px-set .px-field--disabled .px-field__input {
+.px-set .px-field--disabled :is(.px-field__input, .px-select, .px-select__value) {
   color: var(--ink-2);
+}
+.px-set .px-field--disabled .px-field__label {
+  color: var(--ink);
 }
 .px-set input:focus-visible + .px-check__box {
   outline: 2px solid var(--accent-ink);
@@ -160,6 +175,14 @@
 .px-set__word {
   color: var(--ink-2);
   font: var(--type-label-13);
+}
+.px-set__control > .px-set__word {
+  font: var(--type-caption-12);
+}
+.px-set__switch .px-set__word,
+.px-set__effort > span,
+.px-set__help .px-set__mono {
+  color: var(--ink);
 }
 /* Off and disabled-on switches are 3:1 against the page; a saving switch keeps its colours (R3.6). */
 .px-set .px-toggle[aria-checked="false"]:enabled {
@@ -224,6 +247,11 @@
   padding: var(--space-2) 0 var(--space-2) var(--space-3);
   min-width: 0;
 }
+/* Loading rows have fewer cells, so the button names its column. */
+.px-set__role > :last-child {
+  grid-column: -2;
+  justify-self: end;
+}
 .px-set__role + .px-set__role {
   border-top: 1px solid var(--hairline);
 }
@@ -247,13 +275,13 @@
 .px-set__agent {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
   min-width: 0;
 }
 .px-set__effort {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
   color: var(--ink-2);
   font: var(--type-label-13);
 }
@@ -267,6 +295,7 @@
 }
 .px-set__own {
   color: var(--accent-ink);
+  font-weight: 600;
 }
 .px-set__grey {
   display: block;
@@ -274,8 +303,7 @@
 }
 .px-set__grey .px-skel {
   display: block;
-  width: 100%;
-  background: var(--control);
+  width: 120px;
 }
 .px-set__role .px-set__act {
   margin-left: 0;
@@ -290,6 +318,10 @@
   overflow-wrap: anywhere;
 }
 
+/* An empty helper line would add 22 px under the field. */
+.px-set .px-field__helper:empty {
+  display: none;
+}
 .px-set__side .px-field {
   width: 200px;
   max-width: 100%;
@@ -299,7 +331,7 @@
   /* Logo, model and effort share one line, as in the picture. */
   .px-set__role {
     grid-template-columns: minmax(0, max-content) max-content 1fr;
-    gap: 0 var(--space-2);
+    gap: 0 var(--space-3);
     padding: var(--space-3) 0 var(--space-3) var(--space-3);
   }
   .px-set__rname,

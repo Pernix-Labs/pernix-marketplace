@@ -5,7 +5,7 @@
 }
 .px-set__caution {
   color: var(--caution-600);
-  font: var(--type-label-13);
+  font: var(--type-caption-12);
 }
 .px-set__netact {
   display: flex;
@@ -14,6 +14,9 @@
   justify-content: flex-end;
   gap: var(--space-2);
   min-width: 0;
+}
+.px-set__control .px-set__netact {
+  gap: var(--space-3);
 }
 .px-set__add,
 .px-set__lock {
@@ -37,7 +40,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-width: 0;
   padding-bottom: var(--space-3);
 }
@@ -45,6 +48,7 @@
   justify-content: flex-start;
 }
 .px-set__pair .px-code {
+  align-self: stretch;
   max-width: 100%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
