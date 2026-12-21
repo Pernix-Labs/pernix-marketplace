@@ -61,7 +61,11 @@ export function useGrow(ref: RefObject<HTMLTextAreaElement | null>): void {
     let end = true;
     const onScroll = (e: Event) => {
       const t = e.currentTarget as HTMLTextAreaElement;
-      end = t.scrollTop + t.clientHeight >= t.scrollHeight - 1;
+      // The last line counts as in view: a typed caret is revealed without the bottom padding.
+      const s = getComputedStyle(t);
+      end =
+        t.scrollHeight - t.scrollTop - t.clientHeight <
+        parseFloat(s.paddingBottom) + parseFloat(s.lineHeight);
     };
     const onInput = (e: Event) => {
       grow(e.currentTarget as HTMLTextAreaElement);
