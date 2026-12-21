@@ -35,9 +35,10 @@ export function grow(el: HTMLTextAreaElement): void {
   const box = el.parentElement;
   if (!box || !el.isConnected) return;
   const top = el.scrollTop;
-  // Holds the box while the area measures at auto height, so no scrolling parent loses its position.
+  // Holds the box while the area measures at height 0, so no scrolling parent loses its position.
   box.style.minHeight = `${box.offsetHeight}px`;
-  el.style.height = "auto";
+  // Not auto: a stretching flex child would measure as tall as the held box and never shrink.
+  el.style.height = "0";
   const h = el.scrollHeight + el.offsetHeight - el.clientHeight;
   el.style.height = `${h}px`;
   box.style.minHeight = "";
@@ -55,7 +56,14 @@ export function useGrow(ref: RefObject<HTMLTextAreaElement | null>): void {
     let ro: ResizeObserver | undefined;
     const onInput = (e: Event) => grow(e.currentTarget as HTMLTextAreaElement);
     // Next frame: after other resize listeners (the phone keyboard's room), and no resize loop error.
-    const later = () => requestAnimationFrame(() => at && grow(at));
+    const later = () =>
+      requestAnimationFrame(() => {
+        if (!at) return;
+        grow(at);
+        // shortcut: a shorter field (the phone keyboard) keeps only a caret at the end in view, add a mirror if mid-text carets get lost.
+        if (at === document.activeElement && at.selectionEnd === at.value.length)
+          at.scrollTop = at.scrollHeight;
+      });
     return (el: HTMLTextAreaElement | null) => {
       if (el === at) return;
       const view = window.visualViewport ?? window;

@@ -19,6 +19,10 @@
   min-height: min(240px, 0.3 * var(--px-message-height, 100dvh));
   max-height: none;
 }
+/* The editor's helper row is always empty here: hide it, or it adds 22 px above the footer. */
+.px-message .px-field__helper:empty {
+  display: none;
+}
 .px-message__project {
   display: flex;
   align-items: baseline;

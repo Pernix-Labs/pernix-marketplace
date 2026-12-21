@@ -160,7 +160,15 @@ test("a question raises the count without reload and an answer lowers it", async
   await expect(page.getByText("The foreman asks you")).toBeVisible();
   const live = (t: string) => page.getByRole("status").filter({ hasText: t });
   await expect(live("New question from the foreman.")).toHaveCount(1);
-  await page.getByRole("textbox", { name: "Answer" }).fill("Only on the phone.");
+  // A plain text area grows with its text and shrinks back when it is removed.
+  const answer = page.getByRole("textbox", { name: "Answer" });
+  const height = () => answer.evaluate((e) => e.clientHeight);
+  const empty = await height();
+  await answer.fill(lines(10));
+  expect(await height()).toBeGreaterThan(empty);
+  await answer.fill("");
+  expect(await height()).toBe(empty);
+  await answer.fill("Only on the phone.");
   fake.dropNext(`POST /api/messages/${message().id}/answer`);
   await page.getByRole("button", { name: "Answer", exact: true }).click();
   const retry = page.getByRole("button", { name: "Retry" });
