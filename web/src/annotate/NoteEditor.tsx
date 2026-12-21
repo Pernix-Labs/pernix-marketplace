@@ -87,6 +87,7 @@ export function NoteEditor({
   const first = "note" in target ? target.note.body : "";
   const [text, setText] = useState(first);
   const root = useRef<HTMLElement>(null);
+  const go = useRef<HTMLButtonElement>(null);
   // A new note opens from "+" or the gutter: focus its text, not the page body.
   useEffect(() => {
     if (!("note" in target)) root.current?.querySelector("textarea")?.focus();
@@ -117,7 +118,7 @@ export function NoteEditor({
   const size = mobile ? "touch" : "sm";
   return (
     <section class="px-noteed" aria-label="Note" ref={root}>
-      <MarkdownEditor value={text} onInput={setText} item={item} label="Note" />
+      <MarkdownEditor submit={go} value={text} onInput={setText} item={item} label="Note" />
       {err && (
         <p class="px-noteed__err" role="alert">
           <Segs segs={err} />
@@ -141,6 +142,7 @@ export function NoteEditor({
           {CANCEL}
         </Button>
         <Button
+          ref={go}
           variant="primary"
           size={size}
           disabled={!text.trim() || !online || busy}

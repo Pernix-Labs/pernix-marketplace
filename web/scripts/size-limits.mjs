@@ -19,7 +19,7 @@ export const SIZES = {
 
   "src/item/ItemPage.tsx": 26117,
 
-  "src/move/MoveTo.tsx": 6683,
+  "src/move/MoveTo.tsx": 7750,
 
   "src/move/dialogs.tsx": 5105,
 

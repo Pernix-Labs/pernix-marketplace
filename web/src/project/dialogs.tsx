@@ -1,5 +1,5 @@
-import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import type { ComponentChildren, RefObject } from "preact";
+import { useRef, useState } from "preact/hooks";
 import type { ProjectCommand } from "../api";
 import { newKey } from "../client/key";
 import { useLive } from "../live";
@@ -41,6 +41,7 @@ function Shell(p: {
   onSave(): void;
   onClose(): void;
   children: ComponentChildren;
+  go?: RefObject<HTMLButtonElement | null>;
 }) {
   const { writable } = useLive();
   const size = useMobile() ? "touch" : "md";
@@ -55,6 +56,7 @@ function Shell(p: {
         </Button>,
         <Button
           key="s"
+          ref={p.go}
           variant="primary"
           size={size}
           disabled={!p.ready || p.busy || !writable}
@@ -84,8 +86,10 @@ export function AddRuling({ write, onClose }: Props) {
   const [item, setItem] = useState("");
   const s = useSend(write, ["quote", "item"]);
   const id = item.trim();
+  const go = useRef<HTMLButtonElement>(null);
   return (
     <Shell
+      go={go}
       title="Add a standing ruling"
       ready={quote.trim() !== ""}
       busy={s.busy}
@@ -99,6 +103,7 @@ export function AddRuling({ write, onClose }: Props) {
         error={s.under("quote")}
         size={size}
         required
+        submit={go}
         value={quote}
         onInput={(e) => setQuote(e.currentTarget.value)}
       />

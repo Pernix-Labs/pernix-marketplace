@@ -25,7 +25,10 @@ vi.mock("../live", async (orig) => ({
   ...(await orig<typeof import("../live")>()),
   useLive: () => ({ writable: H.writable }),
 }));
-vi.mock("../ui/media", () => ({ useMobile: () => false }));
+vi.mock("../ui/media", async (orig) => ({
+  ...(await orig<typeof import("../ui/media")>()),
+  useMobile: () => false,
+}));
 vi.mock("../threads/title", async (orig) => ({
   ...(await orig<typeof import("../threads/title")>()),
   RECONNECT: "Shared reconnect hint.",

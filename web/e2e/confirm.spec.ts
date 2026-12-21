@@ -224,6 +224,11 @@ test.describe("Override", () => {
     await expect(confirm).toBeDisabled();
     await reason.fill("   ");
     await expect(confirm).toBeDisabled();
+    // A long reason, past the field's 60dvh cap, stops where the dialog body ends: the body does not scroll.
+    await page.setViewportSize({ width: page.viewportSize()?.width ?? 0, height: 600 });
+    await reason.fill(Array(80).fill("line").join("\n"));
+    const body = dialog(page).locator(".px-dialog__body, .px-sheet__body");
+    expect(await body.evaluate((b) => b.scrollHeight - b.clientHeight)).toBe(0);
     await reason.fill("  Flaky reviewer, one more round  ");
     await expect(confirm).toBeEnabled();
     expect(fake.commands()).toEqual([]);

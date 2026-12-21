@@ -84,6 +84,7 @@ export function Composer({ io, thread, ro, online, mobile, sel, onSent }: Compos
   const pend = useStore(queue(item)).find((p) => isNew && p.thread === "new");
   const posting = !!pend;
   const box = useRef<HTMLDivElement>(null);
+  const go = useRef<HTMLButtonElement>(null);
   const hint = useId();
   useLayoutEffect(() => {
     const el = box.current?.querySelector("textarea");
@@ -106,6 +107,7 @@ export function Composer({ io, thread, ro, online, mobile, sel, onSent }: Compos
         </p>
       )}
       <MarkdownEditor
+        submit={go}
         value={d.body}
         onInput={(body) => edit(k, { body })}
         item={item}
@@ -136,6 +138,7 @@ export function Composer({ io, thread, ro, online, mobile, sel, onSent }: Compos
           onChange={(c) => edit(k, { needsReply: !c })}
         />
         <Button
+          ref={go}
           variant="primary"
           size={mobile ? "touch" : "md"}
           disabled={off}

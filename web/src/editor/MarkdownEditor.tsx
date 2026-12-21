@@ -1,9 +1,10 @@
+import type { RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as client from "../client/render";
 import { Button } from "../ui/Button";
 import { ICONS, type IconName } from "../ui/icons";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
-import { useMobile } from "../ui/media";
+import { submitKey, useGrow, useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import "./editor.css";
 import { TOOL_ICONS, type ToolIcon } from "./icons";
@@ -174,6 +175,7 @@ export function MarkdownEditor({
   onFiles,
   imageOff,
   onReady,
+  submit,
 }: {
   value: string;
   onInput: (v: string) => void;
@@ -186,6 +188,7 @@ export function MarkdownEditor({
   onFiles?: (f: File[], spot: Spot) => void;
   imageOff?: string;
   onReady?: (api: EditorApi) => void;
+  submit?: RefObject<HTMLButtonElement | null>;
 }) {
   const id = useId();
   const mobile = useMobile();
@@ -200,6 +203,8 @@ export function MarkdownEditor({
   const input = useRef(onInput);
   input.current = onInput;
   const [preview, setPreview] = useState(false);
+  const [tall, setTall] = useState(0);
+  useGrow(ta);
   const [shown, setShown] = useState<Shown>(null);
   const latest = useRef(value);
   latest.current = value;
@@ -265,6 +270,7 @@ export function MarkdownEditor({
   }, []);
 
   const onKeyDown = (e: KeyboardEvent) => {
+    submitKey(e, submit);
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
     const k = e.key.toLowerCase();
     if (k !== "b" && k !== "i") return;
@@ -305,7 +311,10 @@ export function MarkdownEditor({
               type="button"
               class="px-seg__opt"
               aria-pressed={preview}
-              onClick={() => setPreview(true)}
+              onClick={() => {
+                if (!preview) setTall(ta.current?.offsetHeight ?? 0);
+                setPreview(true);
+              }}
             >
               {PREVIEW}
             </button>
@@ -354,6 +363,7 @@ export function MarkdownEditor({
             class="px-ed__body px-ed__preview"
             aria-live="polite"
             aria-busy={!empty && shown === null}
+            style={{ minHeight: `${tall}px` }}
           >
             {empty ? (
               <p class="px-ed__note">{PREVIEW_EMPTY}</p>

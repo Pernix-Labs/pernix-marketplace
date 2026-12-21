@@ -21,7 +21,7 @@ import {
   CREATE_MANUALLY,
   MESSAGE,
   NOTICES,
-  projectText,
+  PROJECT,
   RETRY,
   SENDING,
   START_FOREMAN,
@@ -104,6 +104,7 @@ export function MessageDialog({ kind }: { kind: MessageKind }) {
   const { writable, system } = useLive();
   const mobile = useMobile();
   const box = useRef<HTMLDivElement>(null);
+  const go = useRef<HTMLButtonElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
   const hint = useId();
   const notice = NOTICES[useForeman()];
@@ -137,27 +138,33 @@ export function MessageDialog({ kind }: { kind: MessageKind }) {
       title={TITLES[kind]}
       summary={SUMMARIES[kind]}
       onClose={close}
-      footer={[
-        off && (
-          <span key="h" id={hint} class="px-message__hint">
-            {RECONNECT}
-          </span>
-        ),
-        <Button
-          key="s"
-          variant="primary"
-          size={mobile ? "touch" : "md"}
-          disabled={!writable || sending || (!ro && blocked)}
-          aria-busy={sending || undefined}
-          aria-describedby={off}
-          onClick={(e) => void submit(e.currentTarget)}
-        >
-          {sending ? SENDING : ro ? RETRY : SUBMIT}
-        </Button>,
-      ]}
+      footer={
+        <div class="px-message__actions">
+          {isNew && (
+            <Link href="/items/new" class="px-message__link" onClick={close}>
+              {CREATE_MANUALLY}
+            </Link>
+          )}
+          {off && (
+            <span id={hint} class="px-message__hint">
+              {RECONNECT}
+            </span>
+          )}
+          <Button
+            ref={go}
+            variant="primary"
+            size={mobile ? "touch" : "md"}
+            disabled={!writable || sending || (!ro && blocked)}
+            aria-busy={sending || undefined}
+            aria-describedby={off}
+            onClick={(e) => void submit(e.currentTarget)}
+          >
+            {sending ? SENDING : ro ? RETRY : SUBMIT}
+          </Button>
+        </div>
+      }
     >
       <div class="px-message" ref={box}>
-        {project && <p class="px-message__project">{projectText(project)}</p>}
         <div role="status" class="px-message__notice">
           {notice && (
             <>
@@ -168,7 +175,14 @@ export function MessageDialog({ kind }: { kind: MessageKind }) {
             </>
           )}
         </div>
+        {project && (
+          <p class="px-message__project">
+            <span class="px-field__label">{PROJECT}</span>
+            {project}
+          </p>
+        )}
         <MarkdownEditor
+          submit={go}
           value={d.body}
           item={null}
           label={MESSAGE}
@@ -200,11 +214,6 @@ export function MessageDialog({ kind }: { kind: MessageKind }) {
         <span role="status" class="px-sr-only">
           {sending && SENDING}
         </span>
-        {isNew && (
-          <Link href="/items/new" class="px-message__link" onClick={close}>
-            {CREATE_MANUALLY}
-          </Link>
-        )}
       </div>
     </Overlay>
   );
