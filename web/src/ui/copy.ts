@@ -30,10 +30,46 @@ function nodes() {
   return { tip, live };
 }
 
-async function write(text: string): Promise<boolean> {
+/** Copies through a hidden, selected field: browsers offer `navigator.clipboard` only on a secure page. */
+function copyField(text: string): boolean {
+  const had = document.activeElement as HTMLElement | null;
+  const sel = getSelection();
+  const { anchorNode, anchorOffset = 0, focusNode, focusOffset = 0 } = sel ?? {};
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.readOnly = true; // no phone keyboard
+  field.className = "px-sr-only";
+  field.style.position = "fixed";
+  field.style.top = "0";
+  field.style.whiteSpace = "pre"; // px-sr-only's nowrap drops indentation from the copied text
+  field.style.fontSize = "16px"; // iPhones zoom in on a focused field with smaller text
+  document.body.append(field);
   try {
-    await navigator.clipboard.writeText(text);
-    return true;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(0, text.length);
+    return document.execCommand("copy");
+  } finally {
+    field.remove();
+    if (anchorNode && focusNode)
+      sel?.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+    else sel?.removeAllRanges();
+    had?.focus({ preventScroll: true });
+  }
+}
+
+/** The one clipboard write of the app; false when both ways fail. Call it inside the click. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    // No await before the field when the API is missing: the browser allows it only inside the click.
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // refused: try the field
+  }
+  try {
+    return copyField(text);
   } catch {
     return false;
   }
@@ -69,7 +105,7 @@ function showTip(anchor: HTMLElement, msg: string): void {
 /** R2.3-R2.8: copy `text`, then the tooltip above `anchor` (below when no room); a repeat restarts it. */
 export async function copyWithTip(anchor: HTMLElement, text: string): Promise<void> {
   const n = ++seq;
-  const ok = await write(text);
+  const ok = await copyText(text);
   if (n !== seq) return; // a newer activation owns the tip
   announce(ok ? COPIED : COPY_FAILED);
   showTip(anchor, ok ? COPIED : COPY_FAILED);
@@ -78,7 +114,7 @@ export async function copyWithTip(anchor: HTMLElement, text: string): Promise<vo
 export async function copyFrom(btn: HTMLButtonElement, text: string): Promise<void> {
   if (held.has(btn)) return;
   held.add(btn);
-  const ok = await write(text);
+  const ok = await copyText(text);
   announce(ok ? COPIED : COPY_FAILED);
   if (!ok) {
     held.delete(btn);

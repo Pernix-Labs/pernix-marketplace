@@ -11,6 +11,7 @@ import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { CodeBlock } from "../ui/CodeBlock";
 import { CountBadge } from "../ui/CountBadge";
+import { copyText } from "../ui/copy";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { toast } from "../ui/toasts";
@@ -119,12 +120,9 @@ export function SystemPage() {
   };
   const copy = () => {
     if (!s) return;
-    Promise.resolve()
-      .then(() => navigator.clipboard.writeText(reportText(s, now) + footprintReport(s.footprint)))
-      .then(
-        () => toast("success", "Report copied."),
-        () => toast("error", "Couldn't copy the report."),
-      );
+    copyText(reportText(s, now) + footprintReport(s.footprint)).then((ok) =>
+      ok ? toast("success", "Report copied.") : toast("error", "Couldn't copy the report."),
+    );
   };
   const retryBtn = (label: string, onClick: () => void) => (
     <Button size={size} disabled={!writable} onClick={onClick}>

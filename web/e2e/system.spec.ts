@@ -437,6 +437,7 @@ test("Copy report failure toast", async ({ fake, page }) => {
   await open(page, fake, systemHealthy);
   await page.evaluate(() => {
     navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
+    document.execCommand = () => false;
   });
   await page.getByRole("button", { name: "Copy report" }).click();
   await expect(toast(page)).toContainText("Couldn't copy the report.");
