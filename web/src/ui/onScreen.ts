@@ -51,6 +51,7 @@ export function useOnScreen(
     place();
     const size = new ResizeObserver(place);
     size.observe(el);
+    if (opener.current) size.observe(opener.current);
     if (body) size.observe(body);
     body?.addEventListener("scroll", place);
     addEventListener("resize", place);
