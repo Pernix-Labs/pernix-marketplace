@@ -315,7 +315,6 @@
   gap: 6px 8px;
   min-width: 0;
 }
-.px-card .px-who__plan,
 .px-card .px-who__eff {
   flex: none;
   font: var(--type-caption-12);
@@ -391,7 +390,6 @@
 }
 :is(.px-card, .px-iconsheet) .px-who--planned,
 :is(.px-card, .px-iconsheet) .px-who--missing,
-:is(.px-card, .px-iconsheet) .px-who__plan,
 :is(.px-card, .px-iconsheet) .px-who__eff {
   color: var(--ink-2);
 }
