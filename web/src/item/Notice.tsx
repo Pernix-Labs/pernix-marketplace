@@ -124,7 +124,7 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
       tone: "info",
       title: req.restart ? "Restart requested" : "Start requested",
       body: `Waiting for the foreman to start ${am}.`,
-      action: { label: "No foreman running?", href: "/system#start-a-foreman" },
+      action: { label: "No foreman running?", href: "/settings#start-a-foreman" },
     };
   }
   if (r)

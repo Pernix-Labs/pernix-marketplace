@@ -272,7 +272,7 @@ export function MessagesSection({ data, now }: { data: Messages; now: number }) 
             {notice && waiting && (
               <>
                 {notice}{" "}
-                <Link class="px-needs__link" href="/system#start-a-foreman">
+                <Link class="px-needs__link" href="/settings#start-a-foreman">
                   {START_FOREMAN}
                 </Link>
               </>

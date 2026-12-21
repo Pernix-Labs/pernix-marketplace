@@ -212,14 +212,18 @@
 }
 
 .px-foreman {
-  display: grid;
-  gap: var(--space-4);
   outline-offset: 4px;
 }
-@media (min-width: 640px) {
-  .px-foreman {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
+/* Settings keeps 44 px touch areas: the copy button and the plugin link are smaller by default. */
+@media (max-width: 639.98px) {
+  .px-foreman .px-copy {
+    width: 44px;
+    height: 44px;
+  }
+  .px-foreman a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 }
 .px-foreman__intro,

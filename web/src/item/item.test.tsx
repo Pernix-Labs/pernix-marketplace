@@ -624,7 +624,7 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
       tone: "info",
       title: "Start requested",
       body: "Waiting for the foreman to start claude · opus.",
-      action: { label: "No foreman running?", href: "/system#start-a-foreman" },
+      action: { label: "No foreman running?", href: "/settings#start-a-foreman" },
     });
     expect(title({ ...ASSIGN.requested, startRequest: req(true) })).toBe("Restart requested");
   });

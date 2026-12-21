@@ -16,9 +16,7 @@ import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { toast } from "../ui/toasts";
 import { Footprint } from "./FootprintFooter";
-import { ForemanCard } from "./ForemanCard";
 import { footprintReport } from "./footprint";
-import { FOREMAN_HASH, follow } from "./foreman";
 import {
   ago,
   ciBanners,
@@ -83,25 +81,6 @@ export function SystemPage() {
     if (takeSkeletonFocus()) h1.current?.focus();
   }, []);
   const s = got?.s;
-  const loaded = !!s;
-  const cardRef = useRef<HTMLElement>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const stopFollow = useRef<(() => void) | null>(null);
-  useLayoutEffect(() => {
-    const card = cardRef.current;
-    const root = rootRef.current;
-    if (location.hash !== FOREMAN_HASH || !card || !root) return;
-    stopFollow.current = follow(card, root, () => {
-      stopFollow.current = null;
-    });
-    return () => stopFollow.current?.();
-  }, []);
-  useLayoutEffect(() => {
-    if (!loaded || !stopFollow.current) return;
-    cardRef.current?.scrollIntoView({ block: "start" });
-    stopFollow.current();
-    stopFollow.current = null;
-  }, [loaded]);
   useNow(); // re-renders every minute, so ages count while the poll is paused (F5)
   const now = Date.now();
   const size = mobile ? "touch" : "sm";
@@ -139,7 +118,7 @@ export function SystemPage() {
   const bsize = mobile ? "mobile" : "desktop";
 
   return (
-    <div class="px-sys" ref={rootRef}>
+    <div class="px-sys">
       <header class="px-sys__head">
         <div>
           <p class="px-sys__eyebrow">System</p>
@@ -319,7 +298,6 @@ export function SystemPage() {
           <Footprint f={s.footprint} />
         </>
       )}
-      <ForemanCard cardRef={cardRef} host={s?.daemon.host || null} />
     </div>
   );
 }
