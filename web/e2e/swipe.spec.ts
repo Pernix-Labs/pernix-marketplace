@@ -115,7 +115,8 @@ test("tapping a card opens it", async ({ fake, page }) => {
   if (!box) throw new Error("no box");
   await send("touchStart", [box.x + 60, box.y + 20]);
   await send("touchEnd");
-  await expect(page).toHaveURL(`/items/${id}`);
+  await expect(page).toHaveURL(new RegExp(`/board\\?.*item=${id}$`));
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
 
 test("a swipe that starts on a card moves the status and opens nothing; below a short column it works too", async ({

@@ -597,3 +597,12 @@ html.px-drag--wait * {
       outline-color 120ms;
   }
 }
+
+/* Board item dialog: the board behind keeps its scroll, the dialog body already pads (R7.1). */
+:root:has(.px-item-dlg) {
+  overflow: hidden;
+}
+
+.px-item-dlg .px-item {
+  padding: 0;
+}

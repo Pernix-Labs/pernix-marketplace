@@ -13,7 +13,7 @@ export const SLACK = 1024;
  * @type {Record<string, number>}
  */
 export const SIZES = {
-  entry: 49837,
+  entry: 51707,
 
   "src/form/FormPage.tsx": 30757,
 
@@ -23,7 +23,7 @@ export const SIZES = {
 
   "src/move/dialogs.tsx": 5105,
 
-  "src/threads/ThreadsTab.tsx": 12336,
+  "src/threads/ThreadsTab.tsx": 13390,
 
   "src/threads/Composer.tsx": 8197,
 

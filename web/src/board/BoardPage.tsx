@@ -2,6 +2,7 @@ import "./board.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Board, BoardEntry, Needs, PreconditionReport, Stage, Status } from "../api";
 import { openMessage, prefetchForm } from "../form/lazy";
+import { InDialog, ItemRoute } from "../item/lazy";
 import { live, useLive } from "../live";
 import type { InputKind } from "../move/dialogs";
 import {
@@ -15,13 +16,15 @@ import {
 } from "../move/flow";
 import { dialogFor, type MoveInput } from "../move/needs";
 import * as optimistic from "../move/optimistic";
-import { Link, replaceQuery, useRemembered, useRoute } from "../router";
+import { Link, navigate, replaceQuery, useRemembered, useRoute } from "../router";
 import { useStore } from "../store";
 import { projectLabel, statusLabel } from "../text/labels";
 import { useNow } from "../time";
 import { Button } from "../ui/Button";
+import { Copyable } from "../ui/Copyable";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
+import { Overlay } from "../ui/Overlay";
 import { ICONS_HINT_ID, MOVE_HINT_ID } from "./Card";
 import { Column } from "./Column";
 import { attach, loadMoveUi, type MoveUi, moveRequest, prefetch } from "./drag";
@@ -38,7 +41,7 @@ import {
   TYPES,
 } from "./filters";
 import { columns, STATUSES } from "./order";
-import { decode, encode, lastQuery, remember } from "./query";
+import { decode, encode, lastQuery, remember, splitDialog } from "./query";
 import { StatusSwitcher } from "./StatusSwitcher";
 
 const LOADING: [Status, number][] = [
@@ -110,18 +113,21 @@ export function BoardPage() {
   const at = url.indexOf("?");
   const stored = at < 0 ? lastQuery() : null;
   const search = at >= 0 ? url.slice(at + 1) : (stored ?? "");
-  const { f: filters, status, cols } = decode(search);
+  // The item dialog lives in the address but never in the stored board query (R4.7).
+  const { board: boardQuery, item, tab, dialog: dialogQuery } = splitDialog(search);
+  const join = (...qs: string[]) => qs.filter(Boolean).join("&");
+  const { f: filters, status, cols } = decode(boardQuery);
   // Stored first, so clearing every filter leaves a bare /board that stays clear.
   const set = (q: string) => {
     remember(q);
-    replaceQuery(q);
+    replaceQuery(join(q, dialogQuery));
   };
   const change = (f: Filters, s = status, c = cols) => set(encode(f, s, c));
   useLayoutEffect(() => {
     if (stored) replaceQuery(stored);
   }, [stored]);
   // At commit: a deferred store would land after a later clear and undo it via the restore above.
-  useLayoutEffect(() => remember(search), [search]);
+  useLayoutEffect(() => remember(boardQuery), [boardQuery]);
   // Only a bare /board with nothing stored at mount takes the legacy filters (R3.2, D6).
   const blank = useRef(at < 0 && stored === null).current;
   useEffect(() => {
@@ -135,12 +141,40 @@ export function BoardPage() {
       forgetLegacy();
     });
   }, [system]);
-  const q = new URLSearchParams(search);
+  const q = new URLSearchParams(boardQuery);
   const bad = (status === null && q.has("status")) || q.getAll("column").length > cols.length;
   useEffect(() => {
     if (bad) change(filters);
   }, [bad]);
   useEffect(() => searchText(filters.text), [filters.text, board]);
+  // An invalid item drops the dialog params, an invalid tab only itself (R4.6).
+  const raw = new URLSearchParams(dialogQuery);
+  const junk = (!item && dialogQuery !== "") || (raw.has("tab") && !tab);
+  useEffect(() => {
+    if (!junk) return;
+    raw.delete("tab");
+    replaceQuery(item ? join(boardQuery, raw.toString()) : boardQuery);
+  }, [junk]);
+
+  // Focus goes back to the card the dialog was opened from, else to the board heading (R5.3).
+  const last = useRef<string | null>(null);
+  const from = useRef<string | null>(null);
+  // In render: the dialog's useModal moves focus in a child layout effect, before ours.
+  if (item && item !== last.current && typeof document !== "undefined")
+    from.current = document.activeElement?.closest(".px-card__link") ? item : null;
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = item;
+    if (item || !was) return;
+    const card =
+      from.current === was
+        ? root.current?.querySelector<HTMLElement>(`[data-id="${was}"] .px-card__link`)
+        : null;
+    (card ?? root.current?.querySelector("h1"))?.focus();
+  }, [item]);
+  const boardHref = `/board${boardQuery ? `?${boardQuery}` : ""}`;
+  const closeItem = () =>
+    history.state?.px ? history.back() : navigate(boardHref, { replace: true, inPlace: true });
 
   usePerfMarks(board);
 
@@ -289,6 +323,14 @@ export function BoardPage() {
           onClose={closeDialog}
         />
       )}
+      {item && (
+        <ItemDialog
+          item={item}
+          tab={tab}
+          title={board?.entries.find((e) => e.id === item)?.title ?? ""}
+          onClose={closeItem}
+        />
+      )}
       <Loaded
         board={board}
         filters={filters}
@@ -300,6 +342,51 @@ export function BoardPage() {
         tips={tips}
       />
     </div>
+  );
+}
+
+function ItemDialog({
+  item,
+  tab,
+  title,
+  onClose,
+}: {
+  item: string;
+  tab: string | null;
+  title: string;
+  onClose: () => void;
+}) {
+  const body = useRef<HTMLDivElement>(null);
+  // After useModal focused the first control: the item heading, not the id copy button (R7.4).
+  useLayoutEffect(() => {
+    body.current?.querySelector<HTMLElement>('h1[tabindex="-1"]')?.focus();
+  }, [item]);
+  return (
+    <InDialog.Provider value={true}>
+      <Overlay
+        size="lg"
+        closeOnOutside
+        title={`${item} ${title}`.trim()}
+        heading={
+          <Copyable text={item}>
+            <a
+              class="px-ihead__id"
+              href={`/items/${item}`}
+              target="_blank"
+              rel="noopener"
+              aria-label={`${item}, open item page in a new tab`}
+            >
+              {item}
+            </a>
+          </Copyable>
+        }
+        onClose={onClose}
+      >
+        <div class="px-item-dlg" ref={body}>
+          <ItemRoute key={item} params={tab ? { id: item, tab } : { id: item }} />
+        </div>
+      </Overlay>
+    </InDialog.Provider>
   );
 }
 

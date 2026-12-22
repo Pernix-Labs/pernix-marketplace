@@ -150,7 +150,8 @@ test("Show more clicked on every column in one task: all stay expanded, and Back
   });
   await expect(page.locator(".px-col__more")).toHaveCount(0);
   await col(page, "draft").locator(".px-card").last().click();
-  await expect(page).toHaveURL(/\/items\/it_/);
+  await expect(page).toHaveURL(/[?&]item=it_/);
+  await expect(page.getByRole("dialog")).toBeVisible();
   await page.goBack();
   await expect(col(page, "abandoned").locator(".px-card")).toHaveCount(8);
   await expect(page.locator(".px-col__more")).toHaveCount(0);

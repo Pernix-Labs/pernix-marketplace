@@ -118,12 +118,13 @@ test("resync re-reads the board and the open item", async ({ fake, page }) => {
 
   await showStatus(page, "in-progress");
   await card(page, e.id).click();
-  await expect(page.locator("main h1")).toHaveText(e.title);
+  const head = page.getByRole("dialog").locator("h1");
+  await expect(head).toHaveText(e.title);
   const get = `GET /api/items/${e.id}`;
   const n = reads(fake, get);
   fake.setItem({ ...itemOf(e), title: "Item after resync" });
   fake.resync();
-  await expect(page.locator("main h1")).toHaveText("Item after resync");
+  await expect(head).toHaveText("Item after resync");
   expect(reads(fake, get)).toBeGreaterThan(n);
 });
 
