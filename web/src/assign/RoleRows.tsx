@@ -1,14 +1,17 @@
 import "./roles.css";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { AgentRole, Effort, RoleAgent, RoleAgentLevel } from "../api";
+import { logoFor } from "../board/Card";
+import { EffortIcon, LEVELS } from "../board/glyphs";
 import { loader } from "../pages/lazy";
-import { modelLabel } from "../text/labels";
+import { agentLabel, modelLabel } from "../text/labels";
 import { ROLE_NAMES } from "../text/roles";
+import { Avatar } from "../ui/Avatar";
 import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
 import { toast } from "../ui/toasts";
 import type { Saved } from "./matrix";
-import { agentLine, LEVEL } from "./model";
+import { LEVEL } from "./model";
 import { MatrixPickers } from "./Pickers";
 
 const dialog = loader(() => import("../item/ConfirmDialog"));
@@ -159,11 +162,30 @@ export function RoleRows({
       <ul class="px-roles" ref={list}>
         {rows.map((r) => {
           const name = ROLE_NAMES[r.role];
+          const { agent, model, effort } = r.entry;
+          const ident = [
+            agent ? agentLabel(agent) : (model || effort) && "No agent",
+            model,
+            effort && `effort ${effort}`,
+          ]
+            .filter(Boolean)
+            .join(", ");
           return (
             <li key={r.role} class="px-roles__row" data-role={r.role}>
               <div class="px-roles__text">
                 <span class="px-roles__name">{name}</span>
-                {agentLine(r.entry.agent, r.entry.model, r.entry.effort)}
+                <span class="px-roles__agent" title={ident}>
+                  <span aria-hidden="true" class="px-roles__line">
+                    {agent && <Avatar name={agentLabel(agent)} agent={logoFor(agent)} size="sm" />}
+                    {agent ? modelLabel(agent, model) : ident}
+                    {effort && (
+                      <span class="px-roles__effort" title={effort}>
+                        {LEVELS.includes(effort) ? <EffortIcon level={effort} /> : effort}
+                      </span>
+                    )}
+                  </span>
+                  <span class="px-sr-only">{ident}</span>
+                </span>
                 <span class="px-roles__from">{r.from}</span>
                 {edit && r.locked && <span class="px-roles__from">{r.locked}</span>}
               </div>

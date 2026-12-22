@@ -27,6 +27,18 @@
 .px-roles__from {
   display: block;
 }
+.px-roles__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+}
+.px-roles__effort {
+  display: inline-flex;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
 .px-roles__name {
   font: var(--type-label-13-strong);
 }
