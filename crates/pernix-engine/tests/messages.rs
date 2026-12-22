@@ -370,10 +370,20 @@ fn steps_by_state() {
     );
     let f = finish(&mut c, id, "f1", "Done.", vec![]).unwrap();
     assert_eq!(f.state, MessageState::Done);
+    // After the delete, a finish or submit retry replays the finished message (review F1, F3).
+    assert_eq!(finish(&mut c, id, "f1", "Done.", vec![]).unwrap(), f);
+    assert_eq!(
+        rule(finish(&mut c, id, "f1", "Other.", vec![])),
+        RuleError::IdempotencyConflict
+    );
+    assert_eq!(
+        submit(&mut c, "k1", &request("Text")).unwrap().state,
+        MessageState::Done
+    );
     for r in [
         ask(&mut c, id, "q3", "x"),
         answer(&mut c, id, "a2", 2, "x"),
-        finish(&mut c, id, "f1", "Done.", vec![]),
+        finish(&mut c, id, "f2", "Done.", vec![]),
     ] {
         assert!(matches!(r, Err(CoreError::NoEntry("message"))), "{r:?}");
     }

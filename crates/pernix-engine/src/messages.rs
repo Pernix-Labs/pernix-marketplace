@@ -38,6 +38,8 @@ const TRIES: usize = 4;
 pub struct Messages {
     list: Vec<Message>,
     keys: HashMap<IdemKey, MessageId>,
+    /// Finished this run, so a submit or finish retry replays; a restart drops them.
+    done: HashMap<MessageId, Message>,
 }
 
 fn rule(e: RuleError) -> CoreError {
@@ -250,6 +252,11 @@ impl Messages {
         m.ok_or(CoreError::NoEntry("message"))
     }
 
+    /// An unfinished message, else one finished this run.
+    pub(crate) fn find(&self, id: MessageId) -> Result<&Message, CoreError> {
+        self.get(id).or_else(|e| self.done.get(&id).ok_or(e))
+    }
+
     pub(crate) fn unfinished(&self) -> impl Iterator<Item = &Message> {
         self.list.iter()
     }
@@ -280,7 +287,7 @@ impl Messages {
         key: IdemKey,
     ) -> Result<(MessageId, bool), CoreError> {
         if let Some(&id) = self.keys.get(&key) {
-            let m = self.get(id)?;
+            let m = self.find(id)?;
             let images = m.images.len() == req.images.len()
                 && m.images.iter().zip(&req.images).all(|(a, b)| {
                     a.name == b.name && a.media == b.media && a.size == b.size && a.hash == b.hash
@@ -408,6 +415,12 @@ impl Messages {
         key: IdemKey,
         exists: impl Fn(ItemId) -> bool,
     ) -> Result<Message, CoreError> {
+        if let Some(m) = self.done.get(&id)
+            && let Some(r) = m.result.as_ref().filter(|r| r.key == key)
+        {
+            replay(m, &key, *r.text == *req.text && r.items == req.items)?;
+            return Ok(m.clone());
+        }
         let m = self.get(id)?;
         replay(m, &key, false)?;
         check_message_note(&req.text).map_err(text_error)?;
@@ -425,6 +438,7 @@ impl Messages {
         write_record(data, &id.to_string(), &next).map_err(failed)?;
         remove(data, id).map_err(failed)?;
         self.list.retain(|m| m.id != id);
+        self.done.insert(id, next.clone());
         Ok(next)
     }
 
@@ -454,13 +468,15 @@ impl Messages {
 }
 
 /// Deletes `messages/<id>/`: renamed to a submit leftover first, so a crash mid-delete leaves
-/// a folder load drops.
+/// a folder load drops. Only a failed rename is an error: after it the message is gone.
 fn remove(data: &DataDir, id: MessageId) -> io::Result<()> {
     let root = data.0.join(DIR);
     let tmp = root.join(format!("{TMP}{id}"));
     fs::rename(root.join(id.to_string()), &tmp)?;
-    sync_dir(&root)?;
-    fs::remove_dir_all(tmp)
+    if let Err(e) = sync_dir(&root).and_then(|()| fs::remove_dir_all(&tmp)) {
+        eprintln!("pernixd: message {}: {e}", tmp.display());
+    }
+    Ok(())
 }
 
 /// "Submit write": the folder appears whole under its name, or not at all.

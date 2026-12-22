@@ -3455,7 +3455,14 @@ impl Core {
             .messages
             .submit(&cfg.data, &*cfg.entropy, now, req, key)?;
         self.message_changed(id, new, true)?;
-        self.message(id, channel, render)
+        // A retry after the foreman finished it answers with the finished message.
+        let m = self.messages.find(id)?;
+        Ok(messages::view(
+            &self.cfg.data,
+            m,
+            channel != Channel::Ui,
+            render,
+        ))
     }
 
     /// The human's answer to the open question of `id`.
