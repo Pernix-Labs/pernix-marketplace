@@ -19,7 +19,11 @@ const keep =
     if (el) r.current = el;
   };
 
-type Pic = Pick<AttachmentView, "id" | "name" | "media">;
+/** `src`: an object URL of a file still in the browser, in place of the attachment route. */
+type Pic = Pick<AttachmentView, "id" | "name" | "media"> & { src?: string };
+
+/** `item` is null only for a field with no item yet, whose images all carry `src`. */
+const srcOf = (item: string | null, p: Pic) => p.src ?? attachmentUrl(item ?? "", p.id);
 
 type Pt = { x: number; y: number };
 type View = { scale: number; x: number; y: number; w: number };
@@ -35,7 +39,7 @@ const centre = (el: HTMLElement): Pt => {
 };
 
 /** Opens the image in its own root on `body`, so a layout change does not close it (D1). */
-export function openImage(thumb: HTMLElement, item: string, a: Pic, all = [a]) {
+export function openImage(thumb: HTMLElement, item: string | null, a: Pic, all = [a]) {
   if (!thumb.isConnected || thumb.closest("[inert]")) return;
   const host = document.body.appendChild(document.createElement("div"));
   const close = () => {
@@ -43,9 +47,7 @@ export function openImage(thumb: HTMLElement, item: string, a: Pic, all = [a]) {
     host.remove();
     const back = thumb.isConnected
       ? thumb
-      : document.querySelector<HTMLElement>(
-          `button:has(> img[src="${attachmentUrl(item, a.id)}"])`,
-        );
+      : document.querySelector<HTMLElement>(`button:has(> img[src="${srcOf(item, a)}"])`);
     back?.focus();
   };
   render(<ImageView item={item} a={a} all={all} onClose={close} />, host);
@@ -66,7 +68,7 @@ function ImageView({
   all,
   onClose,
 }: {
-  item: string;
+  item: string | null;
   a: Pic;
   all: Pic[];
   onClose: () => void;
@@ -372,7 +374,7 @@ function ImageView({
           <img
             key={pic.id}
             ref={keep(img)}
-            src={attachmentUrl(item, pic.id)}
+            src={srcOf(item, pic)}
             alt={pic.name}
             draggable={false}
             onLoad={onLoad}

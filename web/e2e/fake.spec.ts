@@ -72,7 +72,9 @@ test("static and SPA fallback serve during down; API does not", async ({ fake, p
     const res = await request.get(path);
     expect(res.status()).toBe(200);
     expect(await res.text()).toContain('<div id="app">');
-    expect(res.headers()["content-security-policy"]).toBe("default-src 'self'");
+    expect(res.headers()["content-security-policy"]).toBe(
+      "default-src 'self'; img-src 'self' blob:",
+    );
     expect(res.headers()["x-frame-options"]).toBe("DENY");
   }
   expect((await request.get("/assets/missing.js")).status()).toBe(404);
@@ -91,7 +93,7 @@ test("API is 401 session-ended without cookie; R5.10 headers", async ({ request 
   expect(await res.json()).toMatchObject({ kind: "auth", detail: { auth: "session-ended" } });
   const h = res.headers();
   expect(h["cache-control"]).toBe("no-store");
-  expect(h["content-security-policy"]).toBe("default-src 'self'");
+  expect(h["content-security-policy"]).toBe("default-src 'self'; img-src 'self' blob:");
   expect(h["x-content-type-options"]).toBe("nosniff");
   expect(h["referrer-policy"]).toBe("no-referrer");
   expect(h["x-frame-options"]).toBe("DENY");
@@ -496,7 +498,9 @@ test("attachment bytes carry daemon headers per media", async ({ fake }) => {
     expect(res.headers.get("content-type")).toBe(type);
     expect(res.headers.get("content-disposition")).toBe(disposition);
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(res.headers.get("content-security-policy")).toBe("default-src 'self'");
+    expect(res.headers.get("content-security-policy")).toBe(
+      "default-src 'self'; img-src 'self' blob:",
+    );
     expect(await res.text()).toBe(body);
   }
   const staged = await (await upload(fake, cookie, "text/html", "<p>x</p>", "u1")).json();

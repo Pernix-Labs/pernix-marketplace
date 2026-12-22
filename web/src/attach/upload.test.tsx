@@ -13,10 +13,7 @@ const f = vi.hoisted(() => ({
   online: true,
   gate: undefined as Promise<void> | undefined,
   effects: [] as (() => (() => void) | undefined)[],
-  bitmap: { width: 320, height: 160, close: vi.fn() },
 }));
-
-vi.stubGlobal("createImageBitmap", async () => f.bitmap);
 
 vi.mock("preact/hooks", async (orig) => ({
   ...(await orig<typeof import("preact/hooks")>()),
@@ -210,7 +207,7 @@ describe("rows of an unmounted owner (R8)", () => {
       state: "uploading",
     });
     expect(renderToString(<ImageRows item="I-7" />)).toContain("shot.png");
-    // ImageRows' own cleanup (store, busy, cleanup); its thumbnail's effect comes after it.
+    // ImageRows' own cleanup (store, busy, cleanup); the thumbnails' effects come after it.
     const unmount = f.effects[2]?.();
     unmount?.();
     finish();
@@ -352,36 +349,34 @@ describe("UploadRow", () => {
 });
 
 describe("Uploads: image thumbnails", () => {
-  const list = (l: (Upload & { at?: string })[], item?: string) =>
-    renderToString(<Uploads list={l} item={item} onRetry={() => {}} onRemove={() => {}} />);
+  const list = (l: Upload[]) =>
+    renderToString(<Uploads list={l} onRetry={() => {}} onRemove={() => {}} />);
   const done = { id: "a", file: file(), state: "done" as const, staged };
 
-  test("an image is a thumbnail named on hover and for screen readers; other files keep name + size", () => {
+  test("an image is a thumbnail from its file in the browser, named on hover and for screen readers; other files keep name + size", () => {
     const md = new File(["a\n"], "plan.md", { type: "text/markdown" });
     const html = list([
       { id: "a", file: file(), state: "failed", error: ["boom"] },
       { id: "b", file: md, state: "done", staged },
     ]);
-    expect(html).toContain('<div class="px-upload px-upload--thumb" title="shot.png"><canvas');
+    expect(html).toMatch(
+      /<div class="px-upload px-upload--thumb" title="shot.png"><button type="button" class="px-upload__open"><img class="px-upload__pic" src="blob:/,
+    );
     expect(html).toContain('<span class="px-sr-only">shot.png</span>');
     expect(html).not.toContain("2 KB");
     expect(html).toMatch(/Retry.*Remove.*role="alert"[^>]*>boom/);
     expect(html).toMatch(/plan\.md<\/span><span>2 B/);
   });
 
-  test("a thumbnail opens the image view only once its image is on the item", () => {
-    const opens = (u: Upload & { at?: string }, item?: string) =>
-      list([u], item).includes("px-upload__open");
-    expect(opens({ ...done, at: "at_1" }, "I-1")).toBe(true);
-    expect(opens(done, "I-1")).toBe(false);
-    expect(opens({ ...done, at: "at_1", state: "uploading" }, "I-1")).toBe(false);
-  });
-
-  test("the bitmap is closed, also when the field closes before it decodes", async () => {
-    f.bitmap.close.mockClear();
-    list([done]);
-    f.effects.splice(0)[0]()?.();
-    await vi.waitFor(() => expect(f.bitmap.close).toHaveBeenCalledOnce());
+  test("the object URLs are revoked when the field closes", () => {
+    const revoke = vi.spyOn(URL, "revokeObjectURL");
+    f.effects.length = 0;
+    const html = list([done, { ...done, id: "b", file: file("two.png") }]);
+    const urls = [...html.matchAll(/src="(blob:[^"]+)"/g)].map((m) => m[1]);
+    expect(urls).toHaveLength(2);
+    f.effects.splice(0)[1]()?.();
+    expect(revoke.mock.calls.map((c) => c[0])).toEqual(urls);
+    revoke.mockRestore();
   });
 });
 
@@ -434,6 +429,9 @@ test("no client type or size checks, no unsafe sinks (R6.6, D13)", () => {
   for (const name of ["upload.tsx", "ImageView.tsx"]) {
     const src = readFileSync(new URL(name, import.meta.url), "utf8");
     expect(src).not.toMatch(/\.size\s*>|\.type\s*===/);
-    expect(src).not.toMatch(/innerHTML|iframe|<object|<embed|data:|blob:|createObjectURL/);
+    expect(src).not.toMatch(/innerHTML|iframe|<object|<embed|data:|blob:/);
+    const urls = name === "upload.tsx" ? 1 : 0;
+    expect(src.match(/createObjectURL/g) ?? []).toHaveLength(urls);
+    if (urls) expect(src).toContain("useUrls(pics.map((u) => u.file))");
   }
 });

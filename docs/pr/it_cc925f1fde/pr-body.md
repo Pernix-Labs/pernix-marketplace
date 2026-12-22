@@ -26,11 +26,12 @@ The new e2e test, run against the unfixed build:
 
 ## Fix
 
+- CSP change (foreman ruling O1): `crates/pernix-api/src/headers.rs:14` is now `default-src 'self'; img-src 'self' blob:`. Before, it was `default-src 'self'`. Only `<img>` may load `blob:` URLs, and nothing else changes (scripts, styles, fetch and frames still `'self'` only). Why: a done upload in the New item dialog and the thread composer is only staged, and the daemon has no GET route for a staged file. The browser already holds the file, so the thumbnail and the image view show it from an object URL. The daemon tests that pin the header (`crates/pernix-daemon/tests/{auth,routes,web,attachment_headers}.rs`), the e2e fake (`web/e2e/fake/server.ts`), `web/e2e/fake.spec.ts` and `web/e2e-daemon/smoke.spec.ts` assert the new value.
 - `web/src/attach/upload.tsx`: new `Uploads` list. Images (png, jpeg, gif, webp, by the file's type) go in a wrapping `.px-uploads` row of thumbnails. Other files keep `UploadRow`. The New item dialog, the composer and the description field all use it. The Attachments card (`FileRows`) is not a text field and is unchanged.
-- Thumbnail: drawn on a `<canvas>` from the file already in the browser with `createImageBitmap`, scaled to 160 px at most. The bitmap is closed right after drawing, or when the field closes before it decodes. No request is made. The CSP (`default-src 'self'`) and the "no unsafe sinks" check stay unchanged: no blob: or data: URLs.
+- Thumbnail: an `<img>` on an object URL of the file already in the browser (`useUrls`). No request is made. Each URL is revoked when its image is removed from the field, and all of them when the field closes.
 - Name: on hover (`title`) and for screen readers (visually hidden text, which is also the open button's name).
 - States per thumbnail as today: progress bar while uploading. Retry, Remove and the error text when the upload fails. Remove when done. Offline and read-only rules as before.
-- Open: a thumbnail opens the existing image view (`openImage`) once its image is an attachment of the item, with Previous/Next through that field's images. `ImageView` and `display` now take only `id`, `name` and `media`.
+- Open: every thumbnail opens the existing image view (`openImage`) at that image, in every state, with Previous/Next through that field's images. The view shows them from the same object URLs (`Pic.src` in `web/src/attach/ImageView.tsx`), so no download. Images of thread posts and the Attachments card open from the attachment route as before.
 - `web/src/attach/upload.css`: thumbnails are 4.5 rem squares (`object-fit: cover`), the row wraps, and each tile is at most 12 rem wide. Nothing widens the dialog.
 
 ## After
@@ -49,18 +50,19 @@ Phone (393 x 852):
 
 ## Tests (one per behaviour)
 
-- `web/src/attach/upload.test.tsx` "an image is a thumbnail named on hover and for screen readers; other files keep name + size" (goals 1, 3).
-- `web/src/attach/upload.test.tsx` "a thumbnail opens the image view only once its image is on the item" (goal 2).
-- `web/src/attach/upload.test.tsx` "the bitmap is closed, also when the field closes before it decodes" (goal 5).
-- `web/e2e/form-images.spec.ts` "uploaded images show as thumbnails drawn in the browser; one opens the image view with stepping" (goals 1, 2, 5: no `/attachments/` request before the click). Red on unfixed code (above), green after.
-- Changed only to follow the new markup: two effect-order lines in `upload.test.tsx` and two prop lookups in `web/src/threads/composer.test.tsx`.
+- `web/src/attach/upload.test.tsx` "an image is a thumbnail from its file in the browser, named on hover and for screen readers; other files keep name + size" (goals 1, 3, 5).
+- `web/src/attach/upload.test.tsx` "the object URLs are revoked when the field closes" (goal 5).
+- `web/e2e/form-images.spec.ts` "New item: images show as thumbnails from the files in the browser; one opens the image view with stepping; URLs are freed" (goals 1, 2, 5): in the New item dialog, the view opens at the clicked image, steps to the second, loads under the CSP (the test fails on any CSP violation), makes no GET for the images, and Remove then closing the dialog revoke both URLs. Red before: on the first version of this PR the thumbnail was no button in this dialog. On main there are no thumbnails at all (output above).
+- `crates/pernix-api/src/headers.rs` `sets_all_and_keeps_route_cache_policy` pins the new CSP.
+- `web/src/attach/upload.test.tsx` "no unsafe sinks": `createObjectURL` is now allowed in `upload.tsx` only, once, fed by the image filter. The rest of the check (no `innerHTML`, `iframe`, `object`, `embed`, `data:`, `blob:` literal, no client type or size checks) is unchanged, and `ImageView.tsx` may not call it.
+- Changed only to follow the new markup or data: two effect-order lines in `upload.test.tsx`, two prop lookups in `web/src/threads/composer.test.tsx`, and the paste helper in `web/e2e/form-images.spec.ts` now pastes a real 1 x 1 PNG (68 B) in place of 4 bytes. Playwright's trace recorder fetches a `blob:` image that does not decode, and the CSP refuses that fetch (`connect-src`). This happens only with tracing on and is not a CSP gap in the app.
 
-Runs on this branch: `pnpm typecheck` clean. `pnpm lint` clean in changed files (4 older findings elsewhere). `pnpm test` 3145 passed. `pnpm build` passed, including the size check. `pnpm e2e` 1947 passed, 185 skipped, 0 failed. Cargo: no Rust change; the results of `cargo fmt --check`, the CI clippy lines and `cargo test --workspace --all-features --no-fail-fast` are in the worker report.
+GATES_PLACEHOLDER
 
 ## Limits and unverified
 
-- Coordinator ruling (CSP unchanged): the image view keeps `<img>` on the daemon's attachment URL. So a thumbnail opens only when its image is an attachment of the item, which is the description field after "Images are added to the item". In the New item dialog and the thread composer, a done upload is only staged (`POST /api/messages/uploads`, `POST /api/items/{id}/uploads`). The daemon has no GET route for a staged file, so those thumbnails never open. Goal 2 holds only for the description field. After Reply, the posted image opens from the thread post as before.
-- A thumbnail is not clickable while it uploads or after a failure.
-- Image type for display comes from the browser's file type. A file whose type says image but whose bytes do not decode shows an empty tile, with its states and buttons. The daemon still decides what it accepts.
+- A thumbnail opens in every state, also while it uploads or after the daemon refused it: it shows the file in the browser, not what the daemon stored.
+- Image type for display comes from the browser's file type. A file whose type says image but whose bytes do not decode shows an empty tile, with its states and buttons, and the view shows "Couldn't load this image." The daemon still decides what it accepts.
+- An object URL lives as long as its thumbnail. A draft kept after the New item dialog closes gets new URLs when it opens again.
 - Not checked on a real phone or in Safari or Firefox. Screenshots and e2e ran in headless Chromium only.
 - The unfixed screenshot shows Submit enabled, the fixed ones disabled. Both versions have the same rule, which disables Submit while an upload has failed (`MessageDialog.tsx:125`). So the difference comes from when the screenshot was taken, not from this change. I did not look into it further.

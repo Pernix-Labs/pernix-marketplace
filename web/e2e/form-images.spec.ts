@@ -48,7 +48,15 @@ const edit = async (page: Page, fake: Fake) => {
   await ready(page, fake, `/items/${ID}/edit`, `Edit ${ID}`);
 };
 
-const paste = (el: Locator, name: string, bytes = [137, 80, 78, 71]) =>
+// A real 1 x 1 PNG: Playwright's trace recorder fetches a blob: image that does not decode, and the CSP refuses that fetch.
+const PNG = [
+  ...Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+    "base64",
+  ),
+];
+
+const paste = (el: Locator, name: string) =>
   el.evaluate(
     (t, f) => {
       const dt = new DataTransfer();
@@ -57,7 +65,7 @@ const paste = (el: Locator, name: string, bytes = [137, 80, 78, 71]) =>
         new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
       );
     },
-    { name, bytes },
+    { name, bytes: PNG },
   );
 
 test("07 Description · image pasted, uploading; success inserts the markdown", async ({
@@ -70,7 +78,7 @@ test("07 Description · image pasted, uploading; success inserts the markdown", 
   await box(page).press("End");
   const release = fake.hold(UPLOADS);
   await paste(box(page), "shot.png");
-  await expect(desc(page).getByRole("progressbar", { name: "Uploading · 4 B" })).toBeVisible();
+  await expect(desc(page).getByRole("progressbar", { name: "Uploading · 68 B" })).toBeVisible();
   await expect(
     desc(page).getByText("Images are added to the item when they upload."),
   ).toBeVisible();
@@ -103,41 +111,51 @@ test("an in-flight image blocks Save with a hint and arms the leave guard (F2)",
   await expect(save).toBeEnabled();
 });
 
-test("uploaded images show as thumbnails drawn in the browser; one opens the image view with stepping", async ({
+test("New item: images show as thumbnails from the files in the browser; one opens the image view with stepping; URLs are freed", async ({
   page,
   fake,
 }) => {
-  const PNG = [
-    ...Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
-      "base64",
-    ),
-  ];
-  let v = base();
-  fake.setItem(v);
-  fake.onCommand((_id, body) => {
-    const { kind, ...b } = body as NewAttachment & { kind: string };
-    if (kind !== "add-attachment") return { status: 200, body: applied(v) };
-    const at = `at_${String(v.attachments.length + 100).padStart(10, "0")}`;
-    v = { ...v, attachments: [...v.attachments, attachment({ ...b, id: at })] };
-    fake.setItem(v);
-    return { status: 200, body: applied(v, [{ "attachment-added": at }]) };
+  await page.addInitScript(() => {
+    const w = window as unknown as { revoked: string[] };
+    w.revoked = [];
+    const revoke = URL.revokeObjectURL;
+    URL.revokeObjectURL = (u) => {
+      w.revoked.push(u);
+      revoke(u);
+    };
   });
-  await ready(page, fake, `/items/${ID}/edit`, `Edit ${ID}`);
-  await box(page).focus();
-  await paste(box(page), "one.png", PNG);
-  await paste(box(page), "two.png", PNG);
-  const thumbs = desc(page).locator(".px-upload--thumb");
+  const revoked = () => page.evaluate(() => (window as unknown as { revoked: string[] }).revoked);
+  await ready(page, fake, "/board", "Board");
+  await page.getByRole("banner").getByRole("button", { name: "New item" }).click();
+  const dialog = page.getByRole("dialog", { name: "New item" });
+  const text = dialog.getByRole("textbox", { name: "Message" });
+  await text.focus();
+  await paste(text, "one.png");
+  await paste(text, "two.png");
+  const thumbs = dialog.locator(".px-upload--thumb");
   await expect(thumbs).toHaveCount(2);
   await expect(thumbs.first()).toHaveAttribute("title", "one.png");
-  await expect(desc(page).getByText(/\d+ B$/)).toHaveCount(0);
-  const open = desc(page).getByRole("button", { name: "one.png" });
-  await expect(open).toBeVisible();
-  expect(fake.requests.filter((r) => r.includes("/attachments/"))).toEqual([]);
-  await open.click();
-  await expect(page.getByRole("dialog", { name: "one.png" })).toContainText("1 of 2");
+  await expect(dialog.getByText(/\d+ B$/)).toHaveCount(0);
+  const src = (n: number) => thumbs.nth(n).locator("img").getAttribute("src");
+  const [one, two] = [await src(0), await src(1)];
+  expect(one).toMatch(/^blob:/);
+  await dialog.getByRole("button", { name: "one.png" }).click();
+  const view = page.getByRole("dialog", { name: "one.png" });
+  await expect(view).toContainText("1 of 2");
+  await expect
+    .poll(() => view.getByRole("img").evaluate((i) => (i as HTMLImageElement).naturalWidth))
+    .toBe(1);
   await page.getByRole("button", { name: "Next image" }).click();
   await expect(page.getByRole("dialog", { name: "two.png" })).toContainText("2 of 2");
+  expect(fake.requests.filter((r) => /^GET .*(images|attachments|uploads)/.test(r))).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "two.png" })).toHaveCount(0);
+  await thumbs.first().getByRole("button", { name: "Remove" }).click();
+  await expect(thumbs).toHaveCount(1);
+  await expect.poll(revoked).toEqual([one]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(revoked).toEqual([one, two]);
 });
 
 test.describe("refused image", () => {

@@ -48,7 +48,7 @@ fn route_404(r: &Reply) -> bool {
 fn secure(r: &Reply, what: &str) {
     assert_eq!(
         header(r, "content-security-policy"),
-        Some("default-src 'self'"),
+        Some("default-src 'self'; img-src 'self' blob:"),
         "{what}"
     );
     assert_eq!(
