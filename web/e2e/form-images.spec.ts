@@ -48,14 +48,17 @@ const edit = async (page: Page, fake: Fake) => {
   await ready(page, fake, `/items/${ID}/edit`, `Edit ${ID}`);
 };
 
-const paste = (el: Locator, name: string) =>
-  el.evaluate((t, n) => {
-    const dt = new DataTransfer();
-    dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], n, { type: "image/png" }));
-    t.dispatchEvent(
-      new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
-    );
-  }, name);
+const paste = (el: Locator, name: string, bytes = [137, 80, 78, 71]) =>
+  el.evaluate(
+    (t, f) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(f.bytes)], f.name, { type: "image/png" }));
+      t.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
+      );
+    },
+    { name, bytes },
+  );
 
 test("07 Description · image pasted, uploading; success inserts the markdown", async ({
   page,
@@ -98,6 +101,43 @@ test("an in-flight image blocks Save with a hint and arms the leave guard (F2)",
   release();
   await expect(box(page)).toHaveValue(new RegExp(`!\\[shot\\.png\\]\\(${AT}\\)`));
   await expect(save).toBeEnabled();
+});
+
+test("uploaded images show as thumbnails drawn in the browser; one opens the image view with stepping", async ({
+  page,
+  fake,
+}) => {
+  const PNG = [
+    ...Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+      "base64",
+    ),
+  ];
+  let v = base();
+  fake.setItem(v);
+  fake.onCommand((_id, body) => {
+    const { kind, ...b } = body as NewAttachment & { kind: string };
+    if (kind !== "add-attachment") return { status: 200, body: applied(v) };
+    const at = `at_${String(v.attachments.length + 100).padStart(10, "0")}`;
+    v = { ...v, attachments: [...v.attachments, attachment({ ...b, id: at })] };
+    fake.setItem(v);
+    return { status: 200, body: applied(v, [{ "attachment-added": at }]) };
+  });
+  await ready(page, fake, `/items/${ID}/edit`, `Edit ${ID}`);
+  await box(page).focus();
+  await paste(box(page), "one.png", PNG);
+  await paste(box(page), "two.png", PNG);
+  const thumbs = desc(page).locator(".px-upload--thumb");
+  await expect(thumbs).toHaveCount(2);
+  await expect(thumbs.first()).toHaveAttribute("title", "one.png");
+  await expect(desc(page).getByText(/\d+ B$/)).toHaveCount(0);
+  const open = desc(page).getByRole("button", { name: "one.png" });
+  await expect(open).toBeVisible();
+  expect(fake.requests.filter((r) => r.includes("/attachments/"))).toEqual([]);
+  await open.click();
+  await expect(page.getByRole("dialog", { name: "one.png" })).toContainText("1 of 2");
+  await page.getByRole("button", { name: "Next image" }).click();
+  await expect(page.getByRole("dialog", { name: "two.png" })).toContainText("2 of 2");
 });
 
 test.describe("refused image", () => {

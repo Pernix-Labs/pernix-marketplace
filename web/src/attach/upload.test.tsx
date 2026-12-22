@@ -13,7 +13,10 @@ const f = vi.hoisted(() => ({
   online: true,
   gate: undefined as Promise<void> | undefined,
   effects: [] as (() => (() => void) | undefined)[],
+  bitmap: { width: 320, height: 160, close: vi.fn() },
 }));
+
+vi.stubGlobal("createImageBitmap", async () => f.bitmap);
 
 vi.mock("preact/hooks", async (orig) => ({
   ...(await orig<typeof import("preact/hooks")>()),
@@ -42,8 +45,18 @@ vi.mock("../client/attachments", async (orig) => ({
   },
 }));
 
-const { addFile, addFiles, addImage, addImages, FileRows, ImageRows, start, toNew, UploadRow } =
-  await import("./upload");
+const {
+  addFile,
+  addFiles,
+  addImage,
+  addImages,
+  FileRows,
+  ImageRows,
+  start,
+  toNew,
+  UploadRow,
+  Uploads,
+} = await import("./upload");
 type Upload = import("./upload").Upload;
 
 const staged: Staged = { hash: "h1", size: 2048, lines: null, media: "png" };
@@ -197,7 +210,8 @@ describe("rows of an unmounted owner (R8)", () => {
       state: "uploading",
     });
     expect(renderToString(<ImageRows item="I-7" />)).toContain("shot.png");
-    const unmount = f.effects.pop()?.();
+    // ImageRows' own cleanup (store, busy, cleanup); its thumbnail's effect comes after it.
+    const unmount = f.effects[2]?.();
     unmount?.();
     finish();
     await p;
@@ -241,7 +255,7 @@ describe("in-flight description images (F2)", () => {
     await vi.waitFor(() => expect(f.commands).toHaveLength(1));
     // Staged but not yet added: still in flight.
     renderToString(<ImageRows item="I-8" onBusy={busy} />);
-    const unmount = f.effects.pop()?.();
+    const unmount = f.effects[2]?.();
     unmount?.();
     land();
     await p;
@@ -334,6 +348,40 @@ describe("UploadRow", () => {
     expect(html).toContain("Remove");
     expect(html).not.toContain("Retry");
     expect(html).not.toContain("progressbar");
+  });
+});
+
+describe("Uploads: image thumbnails", () => {
+  const list = (l: (Upload & { at?: string })[], item?: string) =>
+    renderToString(<Uploads list={l} item={item} onRetry={() => {}} onRemove={() => {}} />);
+  const done = { id: "a", file: file(), state: "done" as const, staged };
+
+  test("an image is a thumbnail named on hover and for screen readers; other files keep name + size", () => {
+    const md = new File(["a\n"], "plan.md", { type: "text/markdown" });
+    const html = list([
+      { id: "a", file: file(), state: "failed", error: ["boom"] },
+      { id: "b", file: md, state: "done", staged },
+    ]);
+    expect(html).toContain('<div class="px-upload px-upload--thumb" title="shot.png"><canvas');
+    expect(html).toContain('<span class="px-sr-only">shot.png</span>');
+    expect(html).not.toContain("2 KB");
+    expect(html).toMatch(/Retry.*Remove.*role="alert"[^>]*>boom/);
+    expect(html).toMatch(/plan\.md<\/span><span>2 B/);
+  });
+
+  test("a thumbnail opens the image view only once its image is on the item", () => {
+    const opens = (u: Upload & { at?: string }, item?: string) =>
+      list([u], item).includes("px-upload__open");
+    expect(opens({ ...done, at: "at_1" }, "I-1")).toBe(true);
+    expect(opens(done, "I-1")).toBe(false);
+    expect(opens({ ...done, at: "at_1", state: "uploading" }, "I-1")).toBe(false);
+  });
+
+  test("the bitmap is closed, also when the field closes before it decodes", async () => {
+    f.bitmap.close.mockClear();
+    list([done]);
+    f.effects.splice(0)[0]()?.();
+    await vi.waitFor(() => expect(f.bitmap.close).toHaveBeenCalledOnce());
   });
 });
 

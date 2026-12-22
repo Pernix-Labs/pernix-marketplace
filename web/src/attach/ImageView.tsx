@@ -19,6 +19,8 @@ const keep =
     if (el) r.current = el;
   };
 
+type Pic = Pick<AttachmentView, "id" | "name" | "media">;
+
 type Pt = { x: number; y: number };
 type View = { scale: number; x: number; y: number; w: number };
 
@@ -33,7 +35,7 @@ const centre = (el: HTMLElement): Pt => {
 };
 
 /** Opens the image in its own root on `body`, so a layout change does not close it (D1). */
-export function openImage(thumb: HTMLElement, item: string, a: AttachmentView, all = [a]) {
+export function openImage(thumb: HTMLElement, item: string, a: Pic, all = [a]) {
   if (!thumb.isConnected || thumb.closest("[inert]")) return;
   const host = document.body.appendChild(document.createElement("div"));
   const close = () => {
@@ -65,8 +67,8 @@ function ImageView({
   onClose,
 }: {
   item: string;
-  a: AttachmentView;
-  all: AttachmentView[];
+  a: Pic;
+  all: Pic[];
   onClose: () => void;
 }) {
   const mobile = useMobile();
