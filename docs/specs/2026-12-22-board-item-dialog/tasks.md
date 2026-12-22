@@ -108,7 +108,7 @@ PR text carries: what changed for human (card click opens dialog, id link opens 
 
 ## Tasks
 
-- [ ] 1 Dialog address helpers and router mapping
+- [x] 1 Dialog address helpers and router mapping
   - Files: web/src/board/query.ts, web/src/board/query.test.ts, web/src/router.ts, web/src/router.test.ts, web/src/ui/guard.tsx
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
