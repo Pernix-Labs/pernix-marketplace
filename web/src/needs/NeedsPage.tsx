@@ -243,7 +243,8 @@ export function NeedsPage() {
       </header>
       <News />
       {messages && messages.messages.length > 0 && <MessagesSection data={messages} now={now} />}
-      {board && total === 0 && !messages?.messages.length && (
+      {/* Only once the messages are read: before that a question may still be waiting. */}
+      {board && messages && total === 0 && !messages.messages.length && (
         <EmptyState
           icon="inbox"
           size={mobile ? "mobile" : "page"}
