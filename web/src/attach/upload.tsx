@@ -287,7 +287,9 @@ export async function addImage(row: Row) {
     // Removed, or its editor unmounted: never write into an editor that is gone.
     if (!rows.get()[row.id]) return;
     update({ ...row, ...u });
-    return row.api.current?.insertAt(`![${toNew(u).name}](${at})`, row.spot as Spot);
+    const a = toNew(u);
+    const link = `[${a.name}](${at})`;
+    return row.api.current?.insertAt(isImage(a.media) ? `!${link}` : link, row.spot as Spot);
   }
   drop((x) => x.id !== row.id);
   if (r.ok && r.value.itemView) row.set?.(r.value.itemView, r.value.events);

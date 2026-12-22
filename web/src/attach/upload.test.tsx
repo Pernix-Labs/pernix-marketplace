@@ -187,6 +187,14 @@ describe("addImages / ImageRows (R8)", () => {
     expect(f.commands.map((c) => c.key)).toEqual(["k1", "k1"]);
     expect(insertAt).toHaveBeenCalledWith("![shot.png](at_9)", spot);
   });
+
+  test("a non-image upload inserts a plain link, not image markdown", async () => {
+    const { insertAt, spot, api } = setup(added);
+    f.reply = { ok: true, status: 200, value: { ...staged, media: { other: "text/plain" } } };
+    addImages("I-2", [new File(["hi"], "notes.txt", { type: "text/plain" })], spot, api);
+    await vi.waitFor(() => expect(insertAt).toHaveBeenCalledOnce());
+    expect(insertAt).toHaveBeenCalledWith("[notes.txt](at_9)", spot);
+  });
 });
 
 describe("rows of an unmounted owner (R8)", () => {
