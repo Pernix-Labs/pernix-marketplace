@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import type { BoardEntry, Flag, Status } from "../src/api";
-import { boardOf, event, LIVENESS, withLiveness } from "./fake/fixtures";
+import { boardOf, event, itemFor, LIVENESS, thread, withLiveness } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -571,4 +571,17 @@ test("long title, long names, all flags and all icons fit the card", async ({
   const at200 = await measure();
   expect(at200).toMatchObject({ outside: [], overlap: [], fits: true, idLines: 1 });
   expect(at200.parts).toBeGreaterThan(10);
+});
+
+test("item dialog at 1440x900: the open thread is at least 400 px wide", async ({ fake, page }) => {
+  test.skip(isMobile(page), "desktop dialog layout");
+  const id = "it_d1a1000001";
+  fake.setItem(itemFor("in-progress", { id, threads: [thread()] }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await ready(page, fake, `/board?item=${id}&tab=threads&thread=th_0000000001`);
+  const open = page.locator(".px-item-dlg .px-threads__open");
+  await expect(open.locator(".px-thread")).toBeVisible();
+  await expect
+    .poll(() => open.evaluate((el) => el.getBoundingClientRect().width))
+    .toBeGreaterThanOrEqual(400);
 });
