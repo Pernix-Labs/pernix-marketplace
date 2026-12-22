@@ -23,12 +23,11 @@ jobs:
     permissions:
       contents: read
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         # macOS only on push to main: GitHub often has no macOS runner, and a PR waits on it (spike it_3ab7a9094d).
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-24.04","macos-15","windows-2025"]') || fromJSON('["ubuntu-24.04","windows-2025"]') }}
+        os: [ubuntu-24.04, macos-15, windows-2025]  # TEMP evidence commit: macOS on the PR
     defaults:
       run:
         shell: bash
@@ -55,7 +54,15 @@ jobs:
       # Dev-dependencies already turn on seams and fake, so --all-features differs from a default
       # run only in pernix-model (ts) and pernix-orca (record): those two also run on defaults.
       # nextest runs test binaries in parallel but skips doc tests: cargo test --doc covers those.
-      - run: cargo nextest run --workspace --all-features --locked
+      # TEMP evidence commit (point 3): the full suite 3 times, every failure listed.
+      - run: |
+          rc=0
+          for i in 1 2 3; do
+            echo "::group::nextest run $i"
+            cargo nextest run --workspace --all-features --locked --no-fail-fast || { rc=1; echo "nextest run $i FAILED"; }
+            echo "::endgroup::"
+          done
+          exit $rc
       - run: cargo test --doc --workspace --all-features --locked
       - run: cargo nextest run -p pernix-model -p pernix-orca --locked
       # The short soak runs only here, serial, memory and CPU bounds (DQ3 (b), amendment-soak-once.md).
@@ -75,7 +82,7 @@ jobs:
       fail-fast: false
       matrix:
         # macOS only on push to main: GitHub often has no macOS runner, and a PR waits on it (spike it_3ab7a9094d).
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-24.04","macos-15","windows-2025"]') || fromJSON('["ubuntu-24.04","windows-2025"]') }}
+        os: [ubuntu-24.04, macos-15, windows-2025]  # TEMP evidence commit: macOS on the PR
     defaults:
       run:
         shell: bash
@@ -116,7 +123,7 @@ jobs:
       fail-fast: false
       matrix:
         # macOS only on push to main: GitHub often has no macOS runner, and a PR waits on it (spike it_3ab7a9094d).
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-24.04","macos-15","windows-2025"]') || fromJSON('["ubuntu-24.04","windows-2025"]') }}
+        os: [ubuntu-24.04, macos-15, windows-2025]  # TEMP evidence commit: macOS on the PR
     defaults:
       run:
         shell: bash
