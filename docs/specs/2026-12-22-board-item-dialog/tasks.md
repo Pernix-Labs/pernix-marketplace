@@ -140,7 +140,7 @@ PR text carries: what changed for human (card click opens dialog, id link opens 
   - Gate: web gates 1-5.
   - Acceptance: gates green. `Header.tsx` stays in item chunk: size output shows no new entry module, no new preload name. `worker_done`: entry and `src/item/ItemPage.tsx` lines of `check-size.mjs`.
 
-- [ ] 3 Board dialog, close, focus, e2e fixes, docs
+- [x] 3 Board dialog, close, focus, e2e fixes, docs
   - Deps: 1, 2
   - Files: web/src/board/BoardPage.tsx, web/src/board/board.css, web/src/board/board.test.tsx, web/e2e/board.spec.ts, web/e2e/swipe.spec.ts, web/e2e/nav.spec.ts, docs/architecture/assignee-ui.md
   - Agent: claude:claude-opus-5-5:medium
