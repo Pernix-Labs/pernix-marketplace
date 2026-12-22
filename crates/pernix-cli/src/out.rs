@@ -64,7 +64,7 @@ pub enum Shape {
     Move(ItemId),
     /// `message list`: one line per message.
     MessageList,
-    /// `message show`: head lines, text, images with paths, history, result.
+    /// `message show`: head lines, text, images with paths, history.
     MessageShow,
     /// `message ask`: `<id> question sent`.
     MessageAsk,
@@ -294,13 +294,6 @@ fn message_show(out: &mut dyn Write, m: &MessageView) -> Result<(), Local> {
         w(writeln!(out, "question {}: {}", n + 1, a.text))?;
         if let Some(x) = &a.answer {
             w(writeln!(out, "answer {}: {}", n + 1, x.text))?;
-        }
-    }
-    if let Some(r) = &m.result {
-        w(writeln!(out, "result: {}", r.text))?;
-        if !r.items.is_empty() {
-            let items: Vec<String> = r.items.iter().map(ToString::to_string).collect();
-            w(writeln!(out, "items: {}", items.join(" ")))?;
         }
     }
     Ok(())

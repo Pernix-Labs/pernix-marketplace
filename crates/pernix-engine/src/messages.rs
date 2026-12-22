@@ -27,7 +27,7 @@ use crate::watch::NO_ITEM;
 
 const DIR: &str = "messages";
 const FILE: &str = "message.json";
-/// Folder prefix of a submit being written.
+/// Folder prefix of a submit being written or a message being deleted; load removes it.
 const TMP: &str = "tmp-";
 /// Draws for an id that is not taken.
 const TRIES: usize = 4;
