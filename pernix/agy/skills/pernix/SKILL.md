@@ -127,7 +127,7 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 The human writes to the foreman from the web app. A message id is `ms_` plus 10 hex characters. Only the foreman gets its watch lines.
 
 - Unfinished ones: `pernix message list --json`. One with text, image paths, questions and answers: `pernix message show <id> --json`.
-- Foreman only: `pernix message ask <id> --body <text>` (one open question at a time) and `pernix message finish <id> --body <text> --item <item id>` (`--item` repeats, or none). `--body-file <file>` for long text. Finish deletes the message with its images: `show` then answers not-found. Not-found on a `finish` retry after a lost response means it is already finished.
+- Foreman only: `pernix message ask <id> --body <text>` (one open question at a time) and `pernix message finish <id> --body <text> --item <item id>` (`--item` repeats, or none). `--body-file <file>` for long text. Finish deletes the message, then `show` says not-found.
 - Cards per column: the `settings cards-per-column <n> --quote "<verbatim>"` form of `pernix`. The human (no quote needed), or the foreman on the human's word; without the quote exit 10 `HumanWordRequired`. Without a number it prints the value and the kept words.
 
 ## Exit codes
