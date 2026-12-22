@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { leave, setLeaveGuard } from "../router";
+import { leave, type NavOpts, setLeaveGuard } from "../router";
 import { Button } from "./Button";
 import { useMobile } from "./media";
 import { Overlay } from "./Overlay";
@@ -10,11 +10,14 @@ const DISCARD_BODY = "Your changes to this item are not saved.";
 const KEEP_EDITING = "Keep editing";
 const DISCARD = "Discard";
 
-export function arm(open: (to: string) => void, stay?: (to: string) => boolean): () => void {
+export function arm(
+  open: (to: string, opts?: NavOpts) => void,
+  stay?: (to: string) => boolean,
+): () => void {
   const unload = (e: Event) => e.preventDefault();
-  setLeaveGuard((to) => {
+  setLeaveGuard((to, opts) => {
     if (stay?.(to)) return true;
-    open(to);
+    open(to, opts);
     return false;
   });
   addEventListener("beforeunload", unload);
@@ -30,7 +33,7 @@ export function useLeaveGuard(
   busy = false,
   stay?: (to: string) => boolean,
 ): { clear(): void; dialog: JSX.Element | null } {
-  const [target, setTarget] = useState<string | null>(null);
+  const [target, setTarget] = useState<{ to: string; opts?: NavOpts } | null>(null);
   const off = useRef<(() => void) | null>(null);
   const hold = useRef(busy);
   hold.current = busy;
@@ -43,7 +46,7 @@ export function useLeaveGuard(
   useEffect(() => {
     if (!dirty) return;
     off.current = arm(
-      (to) => hold.current || setTarget(to),
+      (to, opts) => hold.current || setTarget({ to, opts }),
       (to) => keep.current?.(to) ?? false,
     );
     return clear;
@@ -56,7 +59,8 @@ export function useLeaveGuard(
           setTarget(null);
           // Disarmed first: a Back finished in history comes through popstate, which asks the guard.
           clear();
-          leave(target);
+          if (target.opts) leave(target.to, target.opts);
+          else leave(target.to);
         }}
       />
     );
