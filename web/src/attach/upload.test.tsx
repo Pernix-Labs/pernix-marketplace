@@ -193,7 +193,7 @@ describe("addImages / ImageRows (R8)", () => {
     f.reply = { ok: true, status: 200, value: { ...staged, media: { other: "text/plain" } } };
     addImages("I-2", [new File(["hi"], "notes.txt", { type: "text/plain" })], spot, api);
     await vi.waitFor(() => expect(insertAt).toHaveBeenCalledOnce());
-    expect(insertAt).toHaveBeenCalledWith("[notes.txt](at_9)", spot);
+    expect(insertAt).toHaveBeenCalledWith("[notes.txt](/api/items/I-2/attachments/at_9)", spot);
   });
 });
 

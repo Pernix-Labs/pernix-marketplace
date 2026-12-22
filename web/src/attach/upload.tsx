@@ -1,7 +1,7 @@
 import "./upload.css";
 import { useEffect, useId, useRef } from "preact/hooks";
 import type { Applied, EventView, ItemView, MediaType, NewAttachment, Staged } from "../api";
-import { upload } from "../client/attachments";
+import { attachmentUrl, upload } from "../client/attachments";
 import type { Fail, Result } from "../client/http";
 import { newKey } from "../client/key";
 import { command } from "../client/routes";
@@ -288,8 +288,11 @@ export async function addImage(row: Row) {
     if (!rows.get()[row.id]) return;
     update({ ...row, ...u });
     const a = toNew(u);
-    const link = `[${a.name}](${at})`;
-    return row.api.current?.insertAt(isImage(a.media) ? `!${link}` : link, row.spot as Spot);
+    // Only an image's bare at_id renders as its attachment route; a file link needs the full route.
+    const link = isImage(a.media)
+      ? `![${a.name}](${at})`
+      : `[${a.name}](${attachmentUrl(row.item, at)})`;
+    return row.api.current?.insertAt(link, row.spot as Spot);
   }
   drop((x) => x.id !== row.id);
   if (r.ok && r.value.itemView) row.set?.(r.value.itemView, r.value.events);
