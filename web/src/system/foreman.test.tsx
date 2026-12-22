@@ -136,9 +136,10 @@ describe("card states", () => {
   });
 
   test("Orca's antigravity id offers Antigravity with the agy command", () => {
-    H.m = matrix([agent("antigravity", "Antigravity", true)]);
+    H.m = matrix([agent("antigravity", "antigravity", true)]);
     const html = render();
     expect(html).not.toContain(NONE_CAN);
+    expect(html).toContain(">Antigravity<");
     expect(html).toContain("agy --agent pernix-foreman");
   });
 });
