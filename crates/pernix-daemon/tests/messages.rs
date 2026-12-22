@@ -141,21 +141,14 @@ async fn messages_senders_and_image_paths() {
     let f = ok(&idem(&fm, "f-1").post_json(&finish, &result).await);
     assert_eq!(f["state"], "done", "{f}");
     assert_eq!(f["result"]["text"], "Done.", "{f}");
-    let e = err(
+    err(
         &idem(&fm, "q-3").post_json(&question, &ask("Late?")).await,
-        409,
-    );
-    assert_eq!(e["kind"], "rule", "{e}");
-    assert_eq!(
-        ok(&fm.get("/api/messages?open=1").await)["messages"]
-            .as_array()
-            .map(Vec::len),
-        Some(0)
+        404,
     );
     assert_eq!(
         ok(&fm.get("/api/messages").await)["messages"]
             .as_array()
             .map(Vec::len),
-        Some(1)
+        Some(0)
     );
 }

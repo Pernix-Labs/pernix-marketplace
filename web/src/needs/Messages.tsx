@@ -1,10 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ForemanState, Messages, MessageView } from "../api";
+import type { Messages, MessageView } from "../api";
 import { ago } from "../assign/model";
 import { call, refusal } from "../client/http";
 import { newKey } from "../client/key";
 import { onResync, useLive } from "../live";
-import { Link } from "../router";
 import { store, useStore } from "../store";
 import { ruleSegs } from "../text/rules";
 import { RECONNECT } from "../threads/title";
@@ -13,22 +12,12 @@ import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Textarea } from "../ui/Textarea";
 
-// Copied from web/src/message/text.ts: importing it would make a new shared chunk.
-const NOTICE: Partial<Record<ForemanState, string>> = {
-  none: "No foreman is running. Your message waits until you start one.",
-  unknown: "Can't tell if a foreman is running. Your message waits until one reads it.",
-};
-const STATE_TEXT = {
-  waiting: "Waiting for the foreman",
-  question: "The foreman asks you",
-  done: "Done",
-} as const;
+const ASKS = "The foreman asks you";
 const ANSWER = "Answer";
 const RETRY = "Retry";
 const SENDING = "Sending…";
 const ANSWER_SENT = "Answer sent.";
 const NEW_QUESTION = "New question from the foreman.";
-const START_FOREMAN = "Start a foreman";
 const ANSWER_FAILED = "Couldn't send your answer to the foreman.";
 const ANSWER_TOO_LONG = "An answer is at most 8192 bytes. Shorten it.";
 const ANSWER_MAX = 8192;
@@ -83,10 +72,9 @@ async function answer(id: string, ask: number): Promise<boolean> {
   return false;
 }
 
-/** Sends the answer. Focus that was in the form goes to its row after a sent answer, else back into the form. */
+/** Sends the answer. Focus that was in the form goes to the page heading after a sent answer, else back into the form. */
 async function submit(button: HTMLButtonElement, id: string, ask: number) {
   const form = button.closest(".px-needs__answer");
-  const row = button.closest("li")?.querySelector("button");
   const from = document.activeElement;
   // Preact queues its render when the state is set, so the new state is in the DOM after this await.
   const sent = await answer(id, ask);
@@ -94,13 +82,14 @@ async function submit(button: HTMLButtonElement, id: string, ask: number) {
   const at = document.activeElement;
   const stayed = !at || at === document.body || (sent ? form?.contains(at) : at === from);
   if (!form?.contains(from) || !stayed) return;
-  if (sent || !form.isConnected) row?.focus();
+  if (sent || !form.isConnected) document.querySelector<HTMLElement>(".px-needs h1")?.focus();
   else (button.disabled ? form.querySelector("textarea") : button)?.focus();
 }
 
 const flat = (segs: ReturnType<typeof ruleSegs>) =>
   segs.map((s) => (typeof s === "string" ? s : (s.shown ?? s.id))).join("");
 
+/** The messages whose question waits for the human: the only ones Needs you shows. */
 export function useMessages(): Messages | null {
   const [data, setData] = useState<Messages | null>(null);
   useEffect(() => {
@@ -111,10 +100,9 @@ export function useMessages(): Messages | null {
       const mine = ++last;
       const r = await call<Messages>("GET", "/api/messages");
       if (!r.ok || mine !== last) return;
-      setData(r.value);
-      const open = r.value.messages
-        .filter((m) => m.state === "question")
-        .map((m) => `${m.id}/${m.asks.length}`);
+      const asks = r.value.messages.filter((m) => m.state === "question");
+      setData({ ...r.value, messages: asks });
+      const open = asks.map((m) => `${m.id}/${m.asks.length}`);
       if (known && open.some((k) => !known?.has(k))) say(NEW_QUESTION);
       known = new Set(open);
     };
@@ -211,32 +199,16 @@ function Opened({ m }: { m: MessageView }) {
           )}
         </div>
       ))}
-      {m.state === "question" && <AnswerForm id={m.id} ask={m.asks.length} />}
-      {m.result && (
-        <div class="px-needs__result">
-          <p class="px-needs__label">Result</p>
-          <MarkdownHtml html={m.result.html} />
-          {m.result.items.length > 0 && (
-            <ul class="px-needs__items">
-              {m.result.items.map((x) => (
-                <li key={x}>
-                  <Link class="px-needs__idlink" href={`/items/${x}`}>
-                    {x}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      <AnswerForm id={m.id} ask={m.asks.length} />
     </div>
   );
 }
 
-function News() {
+/** The section's announcements; on the page, since the section comes and goes with its questions. */
+export function News() {
   const now = useStore(news);
   const [said, setSaid] = useState(SILENT);
-  // The first question can mount the section: the region must be there before its text.
+  // The first question mounts the section: the region must be there before its text.
   useEffect(() => setSaid(now), [now]);
   return (
     <p role="status" class="px-sr-only">
@@ -247,41 +219,21 @@ function News() {
 
 export function MessagesSection({ data, now }: { data: Messages; now: number }) {
   const ref = useRef<HTMLElement>(null);
-  const landed = useRef(false);
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
-  const isOpen = (m: MessageView) => toggled[m.id] ?? m.state === "question";
-  // The sent toast links to #messages before the data arrives.
-  useLayoutEffect(() => {
-    if (landed.current || location.hash !== "#messages" || !ref.current) return;
-    landed.current = true;
-    ref.current.scrollIntoView({ block: "start" });
-  }, [data]);
+  const isOpen = (m: MessageView) => toggled[m.id] ?? true;
   // Without Element.moveBefore (Safari) a row that moves in the list drops its focus to the body.
   const held = document.activeElement as HTMLElement | null;
   useLayoutEffect(() => {
     if (document.activeElement === document.body && ref.current?.contains(held)) held?.focus();
   });
-  const notice = NOTICE[data.foreman];
-  const waiting = data.messages.some((m) => m.state === "waiting");
   return (
-    <section id="messages" ref={ref} class="px-needs__group" aria-labelledby="px-needs-messages">
+    <section ref={ref} class="px-needs__group" aria-labelledby="px-needs-messages">
       <div class="px-needs__gh">
         <div>
           <h2 id="px-needs-messages" class="px-needs__gtitle">
             Messages to the foreman <span class="px-needs__count">{data.messages.length}</span>
           </h2>
-          <p class="px-needs__gdesc">What you asked the foreman, and what came back.</p>
-          <p role="status" class="px-needs__hint">
-            {notice && waiting && (
-              <>
-                {notice}{" "}
-                <Link class="px-needs__link" href="/settings#start-a-foreman">
-                  {START_FOREMAN}
-                </Link>
-              </>
-            )}
-          </p>
-          <News />
+          <p class="px-needs__gdesc">The foreman needs your answer before it goes on.</p>
         </div>
       </div>
       <ul class="px-needs__list">
@@ -298,7 +250,7 @@ export function MessagesSection({ data, now }: { data: Messages; now: number }) 
               >
                 <span class="px-needs__mtext">{m.text}</span>
                 <span class="px-needs__meta">
-                  <span>{STATE_TEXT[m.state]}</span>
+                  <span>{ASKS}</span>
                   <span>{ago(m.at, now)}</span>
                 </span>
               </button>

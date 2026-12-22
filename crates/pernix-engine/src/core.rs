@@ -3492,7 +3492,7 @@ impl Core {
         self.message(id, channel, render)
     }
 
-    /// The foreman's result of `id`; every item it names must exist.
+    /// The foreman's result of `id`, which deletes it; every item it names must exist.
     pub fn message_finish(
         &mut self,
         id: MessageId,
@@ -3505,14 +3505,13 @@ impl Core {
         messages::only_foreman(actor)?;
         let (now, index) = (self.cfg.clock.now(), &self.index);
         let exists = |it| index.index(it).is_some();
-        let new = self
+        let m = self
             .messages
             .finish(&self.cfg.data, now, id, req, key, exists)?;
-        if new {
-            self.watch.message_done(id);
-        }
-        self.message_changed(id, new, false)?;
-        self.message(id, channel, render)
+        self.watch.message_done(id);
+        self.log.message();
+        let paths = channel != Channel::Ui;
+        Ok(messages::view(&self.cfg.data, &m, paths, render))
     }
 
     /// After a stored change (`new`, else a replay): its newest event to the foreman when
@@ -3533,14 +3532,14 @@ impl Core {
         Ok(())
     }
 
-    /// Unfinished messages, and the newest done ones unless `open`.
-    pub fn messages(&self, open: bool, channel: Channel, render: Render<'_>) -> wire::Messages {
+    /// Unfinished messages.
+    pub fn messages(&self, channel: Channel, render: Render<'_>) -> wire::Messages {
         let paths = channel != Channel::Ui;
         wire::Messages {
             foreman: self.watch.foreman_state(),
             messages: self
                 .messages
-                .listed(open)
+                .listed()
                 .into_iter()
                 .map(|m| messages::view(&self.cfg.data, m, paths, render))
                 .collect(),

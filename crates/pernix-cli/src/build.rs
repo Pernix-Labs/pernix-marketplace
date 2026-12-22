@@ -1218,9 +1218,7 @@ fn message(p: &mut Plan, m: &cli::Message) {
     use cli::Message as M;
     match m {
         M::List => {
-            let mut route = Route::new(forms::MESSAGES, None);
-            route.query = Some("open=1".into());
-            p.steps.push(Step::Read(route));
+            p.steps.push(Step::Read(Route::new(forms::MESSAGES, None)));
             p.shape = Shape::MessageList;
         }
         M::Show(r) => {

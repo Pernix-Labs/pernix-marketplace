@@ -1,7 +1,17 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Board, Flag, Outcome } from "../src/api";
 import { advance } from "./clock";
-import { entry, event, NEEDS, NEEDS_NOW, needsBoard, ruleError, system } from "./fake/fixtures";
+import {
+  entry,
+  event,
+  message,
+  NEEDS,
+  NEEDS_NOW,
+  needsBoard,
+  question,
+  ruleError,
+  system,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -53,20 +63,22 @@ async function confirm(page: Page, n: number) {
     .click();
 }
 
-test("10 Normal: groups oldest first, merges all selected, ages, links, no command", async ({
+test("10 Normal: messages with a question, thread turns, then groups oldest first, merges all selected, ages, links, no command", async ({
   fake,
   page,
 }) => {
+  fake.setMessages({ messages: [message(question())] });
   await open(page, fake);
   const titles = page.locator(".px-needs__gtitle");
   await expect(titles).toHaveText([
+    "Messages to the foreman 1",
+    "Your turn in a thread 1",
     "Merge permission 3",
     "Doc approval 2",
     "Waiting for your go 1",
     "Agent blocked on you 1",
-    "Your turn in a thread 1",
   ]);
-  await expect(page.locator(".px-needs__head .px-badge")).toHaveText("8");
+  await expect(page.locator(".px-needs__head .px-badge")).toHaveText("9");
   await expect(group(page, "Agent blocked on you")).toContainText(
     "The agent waits for your input in its terminal.",
   );

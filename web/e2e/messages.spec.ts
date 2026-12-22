@@ -133,20 +133,15 @@ test("Create manually sits left of Submit in one row, touch-sized on a phone als
   expect(submit.x + submit.width).toBeLessThanOrEqual(320);
 });
 
-test("a question raises the count without reload and an answer lowers it", async ({
+test("only a message with a question shows: its section comes with the question and goes with the answer", async ({
   fake,
   page,
 }) => {
-  // Without moveBefore, as in Safari, a row that moves in the list loses focus.
-  await page.addInitScript(() => {
-    delete (Element.prototype as { moveBefore?: unknown }).moveBefore;
-  });
-  // Newer than the question, so the answered row moves below them.
-  const newer = [2, 1].map((n) =>
+  const waiting = [2, 1].map((n) =>
     message({ id: `ms_000000000${n}`, at: message().at + n, text: `Newer ${n}` }),
   );
   fake.setBoard({ ...board, entries: [] });
-  fake.setMessages({ messages: [...newer, message()] });
+  fake.setMessages({ messages: waiting });
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/needs-you");
   await expect(page.getByRole("heading", { level: 1, name: "Needs you" })).toBeVisible();
@@ -154,12 +149,16 @@ test("a question raises the count without reload and an answer lowers it", async
     (window as unknown as { __qa: number }).__qa = 1;
   });
   const count = page.locator(".px-needs__titlebar .px-badge");
-  // Only a question that comes after the first list is announced.
-  await expect(page.getByText("Waiting for the foreman")).toHaveCount(3);
+  const section = page.getByRole("heading", { name: /^Messages to the foreman/ });
+  await expect(page.getByRole("heading", { name: "Nothing needs you" })).toBeVisible();
+  await expect(section).toHaveCount(0);
   await expect(count).toHaveCount(0);
-  fake.setMessages({ messages: [message(question()), ...newer] });
+  fake.setMessages({ messages: [message(question()), ...waiting] });
   await expect(count).toHaveText("1");
+  await expect(section).toHaveText("Messages to the foreman 1");
+  await expect(page.locator(".px-needs__msg")).toHaveCount(1);
   await expect(page.getByText("The foreman asks you")).toBeVisible();
+  // Only a question that comes after the first list is announced.
   const live = (t: string) => page.getByRole("status").filter({ hasText: t });
   await expect(live("New question from the foreman.")).toHaveCount(1);
   // A plain text area grows with its text and shrinks back when it is removed.
@@ -177,19 +176,13 @@ test("a question raises the count without reload and an answer lowers it", async
   await expect(retry).toBeVisible();
   await expect(retry).toBeFocused();
   await retry.click();
+  // Answered, the message waits again: it leaves with its section, focus goes to the heading.
   await expect(count).toHaveCount(0);
-  const last = page.locator(".px-needs__msg").last().getByRole("button");
-  await expect(last).toHaveText(/^The board jumps when I drag\s*Waiting for the foreman/);
-  await expect(last).toBeFocused();
+  await expect(section).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Needs you" })).toBeFocused();
   await expect(live("Answer sent.")).toHaveCount(1);
   const qa = await page.evaluate(() => (window as unknown as { __qa: number }).__qa);
   expect(qa).toBe(1);
-  // A long list puts the section far down: the sent toast's link must scroll to it on this page.
-  fake.setMessages({
-    messages: Array.from({ length: 26 }, (_, i) =>
-      message({ id: `ms_${String(i).padStart(10, "0")}`, state: "done" }),
-    ),
-  });
   await page.getByRole("banner").getByRole("button", { name: "New item" }).click();
   await text(page).fill("A second message");
   // Held until the disabled button has lost focus, then failed: focus comes back to the button.
@@ -203,18 +196,6 @@ test("a question raises the count without reload and an answer lowers it", async
   await expect(again).toBeVisible();
   await expect(again).toBeFocused();
   await again.click();
-  await page.getByRole("link", { name: "Messages", exact: true }).click();
-  // The heading lies fully in the viewport, below the sticky app header.
-  const visible = () =>
-    page.evaluate(() => {
-      const head = document.querySelector("#px-needs-messages")?.getBoundingClientRect();
-      const bar = document.querySelector(".px-header")?.getBoundingClientRect();
-      return (
-        head !== undefined &&
-        bar !== undefined &&
-        head.top >= bar.bottom &&
-        head.bottom <= innerHeight
-      );
-    });
-  await expect.poll(visible).toBe(true);
+  await expect(page.locator(".px-toast")).toContainText("Sent to the foreman.");
+  await expect(section).toHaveCount(0);
 });

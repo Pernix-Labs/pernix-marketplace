@@ -29,14 +29,11 @@ const DIR: &str = "messages";
 const FILE: &str = "message.json";
 /// Folder prefix of a submit being written.
 const TMP: &str = "tmp-";
-/// Done messages listed beside every unfinished one (R5.7).
-const DONE_SHOWN: usize = 20;
 /// Draws for an id that is not taken.
 const TRIES: usize = 4;
 
-/// Every stored message, oldest first, and the key of each submit.
-// shortcut: messages are never deleted and their text stays in memory. Add pruning when the
-// folder size matters.
+/// Every unfinished message, oldest first, and the key of each submit. A finished message is
+/// deleted with its images: the items it led to keep their own record.
 #[derive(Debug, Default)]
 pub struct Messages {
     list: Vec<Message>,
@@ -232,6 +229,12 @@ impl Messages {
                 }
             } else if let Ok(id) = MessageId::parse(&name) {
                 match read_record(&path, id) {
+                    // Finished before deletion existed, or a crash between finish and delete.
+                    Ok(m) if m.result.is_some() => {
+                        if let Err(e) = remove(data, id) {
+                            warn(&path, &e);
+                        }
+                    }
                     Ok(m) => all.list.push(m),
                     Err(e) => warn(&path, &e),
                 }
@@ -248,22 +251,22 @@ impl Messages {
     }
 
     pub(crate) fn unfinished(&self) -> impl Iterator<Item = &Message> {
-        self.list.iter().filter(|m| m.result.is_none())
+        self.list.iter()
     }
 
     /// Messages whose question waits for the human.
     pub(crate) fn questions(&self) -> usize {
-        self.unfinished()
+        self.list
+            .iter()
             .filter(|m| m.state() == MessageState::Question)
             .count()
     }
 
-    /// Question, waiting, then done unless `open`, each newest first.
-    pub(crate) fn listed(&self, open: bool) -> Vec<&Message> {
+    /// Question, then waiting, each newest first.
+    pub(crate) fn listed(&self) -> Vec<&Message> {
         let of = |s| self.list.iter().rev().filter(move |m| m.state() == s);
         of(MessageState::Question)
             .chain(of(MessageState::Waiting))
-            .chain(of(MessageState::Done).take(if open { 0 } else { DONE_SHOWN }))
             .collect()
     }
 
@@ -395,7 +398,7 @@ impl Messages {
         self.replace(data, next)
     }
 
-    /// The foreman's result, also while a question is open; `false` = a retry.
+    /// The foreman's result, also while a question is open: returns the message, then deletes it.
     pub(crate) fn finish(
         &mut self,
         data: &DataDir,
@@ -404,21 +407,12 @@ impl Messages {
         req: FinishMessage,
         key: IdemKey,
         exists: impl Fn(ItemId) -> bool,
-    ) -> Result<bool, CoreError> {
+    ) -> Result<Message, CoreError> {
         let m = self.get(id)?;
-        let same = m
-            .result
-            .as_ref()
-            .is_some_and(|r| r.key == key && *r.text == *req.text && r.items == req.items);
-        if replay(m, &key, same)? {
-            return Ok(false);
-        }
+        replay(m, &key, false)?;
         check_message_note(&req.text).map_err(text_error)?;
         if let Some(&it) = req.items.iter().find(|i| !exists(**i)) {
             return Err(rule(RuleError::UnknownItem(it)));
-        }
-        if m.state() == MessageState::Done {
-            return Err(refused(MessageRefusal::Done));
         }
         let mut next = m.clone();
         next.result = Some(MessageResult {
@@ -427,7 +421,11 @@ impl Messages {
             text: req.text.into(),
             items: req.items,
         });
-        self.replace(data, next)
+        // Written first: a crash before the delete leaves a done record that load deletes.
+        write_record(data, &id.to_string(), &next).map_err(failed)?;
+        remove(data, id).map_err(failed)?;
+        self.list.retain(|m| m.id != id);
+        Ok(next)
     }
 
     /// Writes `next`, then takes it in place of its old state. Always `true`: a change.
@@ -453,6 +451,16 @@ impl Messages {
         let f = File::open(image_path(data, id, n, media)).map_err(failed)?;
         Ok((f, media.clone()))
     }
+}
+
+/// Deletes `messages/<id>/`: renamed to a submit leftover first, so a crash mid-delete leaves
+/// a folder load drops.
+fn remove(data: &DataDir, id: MessageId) -> io::Result<()> {
+    let root = data.0.join(DIR);
+    let tmp = root.join(format!("{TMP}{id}"));
+    fs::rename(root.join(id.to_string()), &tmp)?;
+    sync_dir(&root)?;
+    fs::remove_dir_all(tmp)
 }
 
 /// "Submit write": the folder appears whole under its name, or not at all.

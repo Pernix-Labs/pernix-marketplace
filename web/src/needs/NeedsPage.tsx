@@ -28,7 +28,7 @@ import { useMobile } from "../ui/media";
 import { StatusChip } from "../ui/StatusChip";
 import { Toast, ToastHost } from "../ui/Toast";
 import { type Sent, sendAll, UNDO_MS, type Undo, undoable } from "./bulk";
-import { MessagesSection, useMessages } from "./Messages";
+import { MessagesSection, News, useMessages } from "./Messages";
 import { needsGroups, type Row } from "./model";
 import { TITLES } from "./waits";
 
@@ -241,6 +241,8 @@ export function NeedsPage() {
         </div>
         <p class="px-needs__sub">Everything waiting on you, oldest first.</p>
       </header>
+      <News />
+      {messages && messages.messages.length > 0 && <MessagesSection data={messages} now={now} />}
       {board && total === 0 && !messages?.messages.length && (
         <EmptyState
           icon="inbox"
@@ -375,7 +377,6 @@ export function NeedsPage() {
           </section>
         );
       })}
-      {messages && messages.messages.length > 0 && <MessagesSection data={messages} now={now} />}
       {mod && confirming && (
         <mod.Confirm
           title={`Approve ${merges(chosen.length)}?`}

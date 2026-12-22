@@ -4,8 +4,8 @@
 use std::io::Read as _;
 
 use axum::body::Body;
-use axum::extract::rejection::{BytesRejection, QueryRejection};
-use axum::extract::{Path, Query, State};
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{Path, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, HeaderValue};
 use axum::response::Response;
@@ -21,32 +21,24 @@ use crate::routes::{
 };
 use crate::upload;
 
-#[derive(serde::Deserialize)]
-pub struct OpenQuery {
-    open: Option<u8>,
-}
-
 fn message_id(s: &str) -> Result<MessageId, ApiError> {
     MessageId::parse(s).map_err(|_| ApiError::BadRequest("id"))
 }
 
-/// `GET /api/messages[?open=1]`: unfinished only with `open=1`, else with the newest done ones.
+/// `GET /api/messages`: the unfinished messages; a finished one is deleted.
 pub async fn list(
     _g: Gate,
     State(c): State<Conn>,
     who: Result<Who, ApiError>,
-    q: Result<Query<OpenQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
-    let Query(q) = q.map_err(|_| ApiError::BadRequest("query"))?;
-    let who = who?;
-    let (open, ch) = (q.open == Some(1), who.channel);
+    let ch = who?.channel;
     with_core(&c.app, move |core, cache| {
-        Ok(to_json(&core.messages(open, ch, &mut renderer(cache))))
+        Ok(to_json(&core.messages(ch, &mut renderer(cache))))
     })
     .await
 }
 
-/// `GET /api/messages/{id}`: any caller, also for done messages.
+/// `GET /api/messages/{id}`: any caller, unfinished messages only.
 pub async fn show(
     _g: Gate,
     State(c): State<Conn>,

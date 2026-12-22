@@ -27,10 +27,6 @@
   flex-direction: column;
   gap: 10px;
 }
-/* Same height as the sticky header: 52 px, plus the notch on phone (shell.css .px-mhead). */
-#messages {
-  scroll-margin-top: calc(52px + env(safe-area-inset-top));
-}
 .px-needs__gh {
   display: flex;
   align-items: flex-end;
@@ -254,8 +250,7 @@
   max-height: 240px;
   border-radius: var(--r-md);
 }
-.px-needs__ask,
-.px-needs__result {
+.px-needs__ask {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -280,21 +275,12 @@
   align-items: center;
   gap: var(--space-3);
 }
-.px-needs__items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 .px-needs__err {
   margin: 0;
   color: var(--negative-600);
   font: var(--type-body-14);
 }
 @media (max-width: 639.98px) {
-  .px-needs__link,
   .px-needs__idlink {
     display: flex;
     width: fit-content;
