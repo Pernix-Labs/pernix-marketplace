@@ -765,7 +765,7 @@ describe("composer upload rows (DS12)", () => {
     ).onFiles([]);
     await vi.dynamicImportSettled();
     const { out } = c(props({ online }));
-    const row = find(out, (n) => "u" in pr(n)) as VNode<{ off?: string }>;
+    const row = find(out, (n) => "list" in pr(n)) as VNode<{ off?: string }>;
     expect(row.props.off).toBe(off);
     if (off)
       expect(pr(find(out, (n) => (pr(n) as P & { id?: string }).id === off)).children).toBe(
@@ -782,5 +782,5 @@ test("a locked card's image rows are read-only: no Remove or Retry (F2)", () => 
     title: "",
   });
   const { out } = mount(Composer)(props({ thread: "new", ro: true }));
-  expect((find(out, (n) => "u" in pr(n)) as VNode<{ ro?: boolean }>).props.ro).toBe(true);
+  expect((find(out, (n) => "list" in pr(n)) as VNode<{ ro?: boolean }>).props.ro).toBe(true);
 });

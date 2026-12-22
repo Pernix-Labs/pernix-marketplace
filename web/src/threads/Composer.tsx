@@ -116,20 +116,15 @@ export function Composer({ io, thread, ro, online, mobile, sel, onSent }: Compos
         readOnly={ro}
         onFiles={ro ? undefined : (fs) => void files(item, k, fs)}
       />
-      {up &&
-        d.uploads.map((u) => {
-          const m = up as UploadMod;
-          return (
-            <m.UploadRow
-              key={u.id}
-              u={u}
-              ro={ro}
-              off={online ? undefined : hint}
-              onRetry={() => void m.start(item, u.file, (x) => putUpload(k, x), u.id)}
-              onRemove={() => edit(k, { uploads: draftOf(k).uploads.filter((x) => x.id !== u.id) })}
-            />
-          );
-        })}
+      {up && (
+        <up.Uploads
+          list={d.uploads}
+          ro={ro}
+          off={online ? undefined : hint}
+          onRetry={(u) => void up?.start(item, u.file, (x) => putUpload(k, x), u.id)}
+          onRemove={(u) => edit(k, { uploads: draftOf(k).uploads.filter((x) => x.id !== u.id) })}
+        />
+      )}
       <div class="px-composer__foot">
         <Checkbox
           label={NO_REPLY}

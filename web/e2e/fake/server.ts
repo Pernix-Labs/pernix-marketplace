@@ -142,7 +142,7 @@ export type Fake = {
 };
 
 const SECURITY = {
-  "Content-Security-Policy": "default-src 'self'",
+  "Content-Security-Policy": "default-src 'self'; img-src 'self' blob:",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "X-Frame-Options": "DENY",

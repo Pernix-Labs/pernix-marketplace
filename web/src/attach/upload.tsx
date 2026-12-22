@@ -1,6 +1,6 @@
 import "./upload.css";
-import { useEffect, useId } from "preact/hooks";
-import type { Applied, EventView, ItemView, NewAttachment, Staged } from "../api";
+import { useEffect, useId, useRef } from "preact/hooks";
+import type { Applied, EventView, ItemView, MediaType, NewAttachment, Staged } from "../api";
 import { upload } from "../client/attachments";
 import type { Fail, Result } from "../client/http";
 import { newKey } from "../client/key";
@@ -13,6 +13,8 @@ import { ruleSegs } from "../text/rules";
 import { RECONNECT } from "../threads/title";
 import { Button } from "../ui/Button";
 import { Segs } from "../ui/TermLink";
+import { isImage } from "./display";
+import { openImage } from "./ImageView";
 import {
   bytes,
   COULDNT_UPLOAD,
@@ -24,7 +26,7 @@ import {
 } from "./text";
 
 export { display } from "./display";
-export { openImage } from "./ImageView";
+export { openImage };
 
 /** DS7: one staged upload. `id` doubles as the Idempotency-Key, so Retry reuses it. */
 export type Upload = {
@@ -89,51 +91,151 @@ export async function addFile(
   return { r, id: r.ok ? addedId(r.value.events) : undefined };
 }
 
-/** No local thumbnail: pasted images show name + size only (DV2). `off`: id of the offline hint (DS12). */
-export function UploadRow({
-  u,
+type Acts = { onRetry: () => void; onRemove: () => void; ro?: boolean; off?: string };
+
+/** Upload state shared by both rows: progress, Retry when failed, Remove unless read-only, the error. `off`: id of the offline hint (DS12). */
+function UploadActs({ u, onRetry, onRemove, ro, off }: Acts & { u: Upload }) {
+  const dis = { disabled: !!off, "aria-describedby": off };
+  if (u.state === "uploading")
+    return (
+      <span class="px-upload__bar" role="progressbar" aria-label={uploadingText(u.file.size)} />
+    );
+  return (
+    <>
+      {!ro && (
+        <span class="px-upload__acts">
+          {u.state === "failed" && (
+            <Button size="sm" onClick={onRetry} {...dis}>
+              {RETRY}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={onRemove} {...dis}>
+            {REMOVE}
+          </Button>
+        </span>
+      )}
+      {u.state === "failed" && (
+        <p class="px-upload__err" role="alert">
+          <Segs segs={u.error ?? []} />
+        </p>
+      )}
+    </>
+  );
+}
+
+const nameOf = (u: Upload) => u.file.name || "pasted-image";
+
+/** A file that is not an image shows as name + size. */
+export function UploadRow(props: Acts & { u: Upload }) {
+  const { u } = props;
+  return (
+    <div class="px-upload">
+      <span class="px-upload__name">{nameOf(u)}</span>
+      <span>{u.state === "uploading" ? uploadingText(u.file.size) : bytes(u.file.size)}</span>
+      <UploadActs {...props} />
+    </div>
+  );
+}
+
+/** The image media of a file, else undefined. Display only: the daemon still decides what it accepts (R6.6). */
+const picMedia = (f: File) => {
+  const m = f.type.slice(6) as MediaType;
+  return f.type.startsWith("image/") && isImage(m) ? m : undefined;
+};
+
+/** One object URL per image file of the field, revoked when the image is removed or the field closes. */
+function useObjectUrls(files: File[]) {
+  const urls = useRef(new Map<File, string>()).current;
+  for (const f of files) if (!urls.has(f)) urls.set(f, URL.createObjectURL(f));
+  useEffect(() => {
+    for (const [f, u] of urls)
+      if (!files.includes(f)) {
+        URL.revokeObjectURL(u);
+        urls.delete(f);
+      }
+  });
+  useEffect(
+    () => () => {
+      for (const u of urls.values()) URL.revokeObjectURL(u);
+      urls.clear();
+    },
+    [],
+  );
+  return urls;
+}
+
+function UploadThumb(
+  props: Acts & { u: Upload; src?: string; onOpen: (thumb: HTMLElement) => void },
+) {
+  const { u, src, onOpen } = props;
+  const name = nameOf(u);
+  return (
+    <div class="px-upload px-upload--thumb" title={name}>
+      <button
+        type="button"
+        class="px-upload__open"
+        data-pic={u.id}
+        onClick={(e) => onOpen(e.currentTarget)}
+      >
+        <img class="px-upload__pic" src={src} alt="" />
+        <span class="px-sr-only">{name}</span>
+      </button>
+      {u.state === "uploading" && <span class="px-sr-only">{uploadingText(u.file.size)}</span>}
+      <UploadActs {...props} />
+    </div>
+  );
+}
+
+export function Uploads<U extends Upload>({
+  list,
   onRetry,
   onRemove,
   ro,
   off,
 }: {
-  u: Upload;
-  onRetry: () => void;
-  onRemove: () => void;
+  list: U[];
+  onRetry: (u: U) => void;
+  onRemove: (u: U) => void;
   ro?: boolean;
   off?: string;
 }) {
-  const size = u.file.size;
-  const dis = { disabled: !!off, "aria-describedby": off };
+  const pics = list.flatMap((u) => {
+    const media = picMedia(u.file);
+    return media ? [{ u, pic: { id: u.id, name: nameOf(u), media, src: u.file } }] : [];
+  });
+  const urls = useObjectUrls(pics.map((p) => p.u.file));
+  const all = pics.map((p) => p.pic);
   return (
-    <div class="px-upload">
-      <span class="px-upload__name">{u.file.name || "pasted-image"}</span>
-      {u.state === "uploading" ? (
-        <>
-          <span>{uploadingText(size)}</span>
-          <span class="px-upload__bar" role="progressbar" aria-label={uploadingText(size)} />
-        </>
-      ) : (
-        <>
-          <span>{bytes(size)}</span>
-          {!ro && u.state === "failed" && (
-            <Button size="sm" onClick={onRetry} {...dis}>
-              {RETRY}
-            </Button>
-          )}
-          {!ro && (
-            <Button size="sm" variant="ghost" onClick={onRemove} {...dis}>
-              {REMOVE}
-            </Button>
-          )}
-          {u.state === "failed" && (
-            <p class="px-upload__err" role="alert">
-              <Segs segs={u.error ?? []} />
-            </p>
-          )}
-        </>
+    <>
+      {pics.length > 0 && (
+        <div class="px-uploads">
+          {pics.map(({ u, pic }) => (
+            <UploadThumb
+              key={u.id}
+              u={u}
+              src={urls.get(u.file)}
+              ro={ro}
+              off={off}
+              onOpen={(t) => openImage(t, pic, all)}
+              onRetry={() => onRetry(u)}
+              onRemove={() => onRemove(u)}
+            />
+          ))}
+        </div>
       )}
-    </div>
+      {list
+        .filter((u) => !picMedia(u.file))
+        .map((u) => (
+          <UploadRow
+            key={u.id}
+            u={u}
+            ro={ro}
+            off={off}
+            onRetry={() => onRetry(u)}
+            onRemove={() => onRemove(u)}
+          />
+        ))}
+    </>
   );
 }
 
@@ -233,15 +335,12 @@ export function ImageRows({ item, onBusy }: { item: string; onBusy?: (b: boolean
   useEffect(() => () => drop((r) => r.item !== item || !r.api), [item]);
   return (
     <>
-      {list.map((u) => (
-        <UploadRow
-          key={u.id}
-          u={u}
-          off={off}
-          onRetry={() => addImage(u)}
-          onRemove={() => drop((r) => r.id !== u.id)}
-        />
-      ))}
+      <Uploads
+        list={list}
+        off={off}
+        onRetry={addImage}
+        onRemove={(u) => drop((r) => r.id !== u.id)}
+      />
       {list.length > 0 && <p class="px-field__helper">{IMAGES_ADDED}</p>}
       {off && (
         <p id={off} class="px-field__helper">

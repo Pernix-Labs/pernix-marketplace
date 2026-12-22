@@ -26,15 +26,17 @@ export function timeText(ms: number, now: number): string {
 }
 
 function Image({ item, a, all }: { item: string; a: AttachmentView; all: AttachmentView[] }) {
+  const pic = (x: AttachmentView) => ({ ...x, src: attachmentUrl(item, x.id) });
   return (
     <span class="px-post__image">
       <button
         type="button"
         class="px-post__thumb"
+        data-pic={a.id}
         onClick={(e) => {
           const thumb = e.currentTarget;
           import("../attach/upload").then(
-            (m) => m.openImage(thumb, item, a, all),
+            (m) => m.openImage(thumb, pic(a), all.map(pic)),
             () => toast("error", OPEN_FAILED),
           );
         }}

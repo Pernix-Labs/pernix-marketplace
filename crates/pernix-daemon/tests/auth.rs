@@ -116,7 +116,10 @@ async fn cli_token_host_origin_and_headers() {
     for c in [d.ui(), d.ui().header("cookie", "pernix_session=nope")] {
         let r = c.get("/api/board").await;
         assert_eq!(err(&r, 401)["detail"]["auth"], "session-ended");
-        assert_eq!(r.headers["content-security-policy"], "default-src 'self'");
+        assert_eq!(
+            r.headers["content-security-policy"],
+            "default-src 'self'; img-src 'self' blob:"
+        );
         assert_eq!(r.headers["x-content-type-options"], "nosniff");
         assert_eq!(r.headers["x-frame-options"], "DENY");
         assert_eq!(r.headers["referrer-policy"], "no-referrer");

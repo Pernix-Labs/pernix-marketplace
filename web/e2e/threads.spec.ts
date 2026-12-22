@@ -45,6 +45,7 @@ const AGENT = { agent: { handle: "w-1", agent: "claude", model: "opus", foreman:
 const YOURS = "th_000000000a";
 const AGENTS = "th_000000000b";
 const DONE = "th_000000000c";
+// Pasted images are real PNGs: Playwright's trace recorder fetches a blob: image that does not decode, and the CSP refuses that fetch.
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
   "base64",
@@ -418,7 +419,7 @@ test.describe("05 states", () => {
     fake.onUpload(() => refusal({ "too-large": 1024 }));
     await signIn(page, fake, `${BASE}?thread=${YOURS}`);
     await compose(page, "Big one");
-    await paste(page, "big.png", Buffer.alloc(2048, 1));
+    await paste(page, "big.png", Buffer.concat([PNG, Buffer.alloc(2048 - PNG.length)]));
     const row = page.locator(".px-upload");
     await expect(row.getByRole("alert")).toHaveText("2 KB · limit is 1 KB");
     await expect(row.getByRole("button", { name: "Retry" })).toBeVisible();
@@ -490,23 +491,26 @@ test("thread-resolved refusal gives the text back; it waits for Reopen (F1, P156
   await expect(page).toHaveURL(`/items/${ID}`);
 });
 
-test("a file dragged onto the reply box drops into the upload flow, stub and editor (F6)", async ({
+test("a file dragged onto the reply box drops into the upload flow, stub and editor (F6); its image view outlives a remount of the composer", async ({
   fake,
   page,
 }) => {
   world(fake);
   await signIn(page, fake, `${BASE}?thread=${YOURS}`);
   const drop = (name: string) =>
-    reply(page).evaluate((el, n) => {
-      const dt = new DataTransfer();
-      dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], n, { type: "image/png" }));
-      const init = { dataTransfer: dt, bubbles: true, cancelable: true };
-      el.dispatchEvent(new DragEvent("dragenter", init));
-      const over = new DragEvent("dragover", init);
-      el.dispatchEvent(over);
-      const fired = el.dispatchEvent(new DragEvent("drop", init));
-      return { over: over.defaultPrevented, drop: !fired };
-    }, name);
+    reply(page).evaluate(
+      (el, f) => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array(f.bytes)], f.name, { type: "image/png" }));
+        const init = { dataTransfer: dt, bubbles: true, cancelable: true };
+        el.dispatchEvent(new DragEvent("dragenter", init));
+        const over = new DragEvent("dragover", init);
+        el.dispatchEvent(over);
+        const fired = el.dispatchEvent(new DragEvent("drop", init));
+        return { over: over.defaultPrevented, drop: !fired };
+      },
+      { name, bytes: [...PNG] },
+    );
   expect(await drop("one.png"), "the stub cancels dragover and takes the drop").toEqual({
     over: true,
     drop: true,
@@ -519,6 +523,19 @@ test("a file dragged onto the reply box drops into the upload flow, stub and edi
   });
   await expect(page.locator(".px-upload")).toHaveCount(2);
   await expect(reply(page)).toHaveValue("");
+  await page.getByRole("button", { name: "one.png" }).click();
+  await expect(page.getByRole("dialog", { name: "one.png" })).toContainText("1 of 2");
+  // Crossing 640 px remounts the thread and its composer, which frees its thumbnails' URLs.
+  const wide = (page.viewportSize()?.width ?? 0) >= 640;
+  await page.setViewportSize({ width: wide ? 393 : 1280, height: 900 });
+  await expect(page.locator(wide ? ".px-mhead" : ".px-topbar")).toBeVisible();
+  await page.getByRole("button", { name: "Next image" }).click();
+  const two = page.getByRole("dialog", { name: "two.png" });
+  await expect
+    .poll(() => two.getByRole("img").evaluate((i) => (i as HTMLImageElement).naturalWidth))
+    .toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(two).toHaveCount(0);
 });
 
 test("a lost-response Post then Retry opens one thread; the card is locked meanwhile (F2, F3)", async ({

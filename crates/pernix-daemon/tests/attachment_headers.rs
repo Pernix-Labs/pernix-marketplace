@@ -89,7 +89,7 @@ async fn every_media_type_serves_pinned_headers() {
         assert_eq!(r.headers["content-disposition"], disp, "{name}");
         assert_eq!(r.headers["x-content-type-options"], "nosniff", "{name}");
         assert_eq!(
-            r.headers["content-security-policy"], "default-src 'self'",
+            r.headers["content-security-policy"], "default-src 'self'; img-src 'self' blob:",
             "{name}"
         );
         assert_eq!(r.body, body, "{name}");

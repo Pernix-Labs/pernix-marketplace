@@ -190,22 +190,17 @@ export function MessageDialog({ kind }: { kind: MessageKind }) {
           onInput={(body) => edit(kind, { body, error: undefined })}
           onFiles={ro ? undefined : (fs) => void addFiles(kind, fs)}
         />
-        {up &&
-          d.uploads.map((u) => {
-            const m = up as UploadMod;
-            return (
-              <m.UploadRow
-                key={u.id}
-                u={u}
-                ro={ro}
-                off={off}
-                onRetry={() => void m.start(null, u.file, (x) => putUpload(kind, x), u.id)}
-                onRemove={() =>
-                  edit(kind, { uploads: draftOf(kind).uploads.filter((x) => x.id !== u.id) })
-                }
-              />
-            );
-          })}
+        {up && (
+          <up.Uploads
+            list={d.uploads}
+            ro={ro}
+            off={off}
+            onRetry={(u) => void up?.start(null, u.file, (x) => putUpload(kind, x), u.id)}
+            onRemove={(u) =>
+              edit(kind, { uploads: draftOf(kind).uploads.filter((x) => x.id !== u.id) })
+            }
+          />
+        )}
         {d.error && (
           <p ref={alert} class="px-message__err" role="alert">
             <Segs segs={d.error} />

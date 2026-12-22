@@ -48,14 +48,25 @@ const edit = async (page: Page, fake: Fake) => {
   await ready(page, fake, `/items/${ID}/edit`, `Edit ${ID}`);
 };
 
+// A real 1 x 1 PNG: Playwright's trace recorder fetches a blob: image that does not decode, and the CSP refuses that fetch.
+const PNG = [
+  ...Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+    "base64",
+  ),
+];
+
 const paste = (el: Locator, name: string) =>
-  el.evaluate((t, n) => {
-    const dt = new DataTransfer();
-    dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], n, { type: "image/png" }));
-    t.dispatchEvent(
-      new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
-    );
-  }, name);
+  el.evaluate(
+    (t, f) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(f.bytes)], f.name, { type: "image/png" }));
+      t.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
+      );
+    },
+    { name, bytes: PNG },
+  );
 
 test("07 Description · image pasted, uploading; success inserts the markdown", async ({
   page,
@@ -67,7 +78,7 @@ test("07 Description · image pasted, uploading; success inserts the markdown", 
   await box(page).press("End");
   const release = fake.hold(UPLOADS);
   await paste(box(page), "shot.png");
-  await expect(desc(page).getByRole("progressbar", { name: "Uploading · 4 B" })).toBeVisible();
+  await expect(desc(page).getByRole("progressbar", { name: "Uploading · 68 B" })).toBeVisible();
   await expect(
     desc(page).getByText("Images are added to the item when they upload."),
   ).toBeVisible();
@@ -98,6 +109,58 @@ test("an in-flight image blocks Save with a hint and arms the leave guard (F2)",
   release();
   await expect(box(page)).toHaveValue(new RegExp(`!\\[shot\\.png\\]\\(${AT}\\)`));
   await expect(save).toBeEnabled();
+});
+
+test("New item: images show as thumbnails from the files in the browser; one opens the image view with stepping; URLs are freed", async ({
+  page,
+  fake,
+}) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { revoked: string[] };
+    w.revoked = [];
+    const revoke = URL.revokeObjectURL;
+    URL.revokeObjectURL = (u) => {
+      w.revoked.push(u);
+      revoke(u);
+    };
+  });
+  const revoked = () => page.evaluate(() => (window as unknown as { revoked: string[] }).revoked);
+  await ready(page, fake, "/board", "Board");
+  await page.getByRole("banner").getByRole("button", { name: "New item" }).click();
+  const dialog = page.getByRole("dialog", { name: "New item" });
+  const text = dialog.getByRole("textbox", { name: "Message" });
+  await text.focus();
+  await paste(text, "one.png");
+  await paste(text, "two.png");
+  const thumbs = dialog.locator(".px-upload--thumb");
+  await expect(thumbs).toHaveCount(2);
+  await expect(thumbs.first()).toHaveAttribute("title", "one.png");
+  await expect(dialog.getByText(/\d+ B$/)).toHaveCount(0);
+  const src = (n: number) => thumbs.nth(n).locator("img").getAttribute("src");
+  const [one, two] = [await src(0), await src(1)];
+  expect(one).toMatch(/^blob:/);
+  await dialog.getByRole("button", { name: "one.png" }).click();
+  const view = page.getByRole("dialog", { name: "one.png" });
+  await expect(view).toContainText("1 of 2");
+  await expect
+    .poll(() => view.getByRole("img").evaluate((i) => (i as HTMLImageElement).naturalWidth))
+    .toBe(1);
+  await page.getByRole("button", { name: "Next image" }).click();
+  await expect(page.getByRole("dialog", { name: "two.png" })).toContainText("2 of 2");
+  expect(fake.requests.filter((r) => /^GET .*(images|attachments|uploads)/.test(r))).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "two.png" })).toHaveCount(0);
+  await expect.poll(async () => (await revoked()).length).toBe(2);
+  expect(await revoked()).not.toContain(one);
+  await page.evaluate(() => {
+    (window as unknown as { revoked: string[] }).revoked.length = 0;
+  });
+  await thumbs.first().getByRole("button", { name: "Remove" }).click();
+  await expect(thumbs).toHaveCount(1);
+  await expect.poll(revoked).toEqual([one]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(revoked).toEqual([one, two]);
 });
 
 test.describe("refused image", () => {

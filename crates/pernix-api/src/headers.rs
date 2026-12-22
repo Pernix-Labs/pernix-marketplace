@@ -8,9 +8,10 @@ use axum::http::header::{
 
 /// CSP, nosniff, Referrer-Policy, X-Frame-Options, Cache-Control.
 pub fn apply(headers: &mut HeaderMap) {
+    // blob: images only: a text field shows and opens its attached images from the file in the browser.
     headers.insert(
         CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'self'"),
+        HeaderValue::from_static("default-src 'self'; img-src 'self' blob:"),
     );
     headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
@@ -29,7 +30,10 @@ mod tests {
     fn sets_all_and_keeps_route_cache_policy() {
         let mut h = HeaderMap::new();
         apply(&mut h);
-        assert_eq!(h[CONTENT_SECURITY_POLICY], "default-src 'self'");
+        assert_eq!(
+            h[CONTENT_SECURITY_POLICY],
+            "default-src 'self'; img-src 'self' blob:"
+        );
         assert_eq!(h[X_CONTENT_TYPE_OPTIONS], "nosniff");
         assert_eq!(h[REFERRER_POLICY], "no-referrer");
         assert_eq!(h[X_FRAME_OPTIONS], "DENY");

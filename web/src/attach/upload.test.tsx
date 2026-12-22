@@ -42,8 +42,18 @@ vi.mock("../client/attachments", async (orig) => ({
   },
 }));
 
-const { addFile, addFiles, addImage, addImages, FileRows, ImageRows, start, toNew, UploadRow } =
-  await import("./upload");
+const {
+  addFile,
+  addFiles,
+  addImage,
+  addImages,
+  FileRows,
+  ImageRows,
+  start,
+  toNew,
+  UploadRow,
+  Uploads,
+} = await import("./upload");
 type Upload = import("./upload").Upload;
 
 const staged: Staged = { hash: "h1", size: 2048, lines: null, media: "png" };
@@ -197,7 +207,8 @@ describe("rows of an unmounted owner (R8)", () => {
       state: "uploading",
     });
     expect(renderToString(<ImageRows item="I-7" />)).toContain("shot.png");
-    const unmount = f.effects.pop()?.();
+    // ImageRows' own cleanup (store, busy, cleanup); the thumbnails' effects come after it.
+    const unmount = f.effects[2]?.();
     unmount?.();
     finish();
     await p;
@@ -241,7 +252,7 @@ describe("in-flight description images (F2)", () => {
     await vi.waitFor(() => expect(f.commands).toHaveLength(1));
     // Staged but not yet added: still in flight.
     renderToString(<ImageRows item="I-8" onBusy={busy} />);
-    const unmount = f.effects.pop()?.();
+    const unmount = f.effects[2]?.();
     unmount?.();
     land();
     await p;
@@ -337,6 +348,26 @@ describe("UploadRow", () => {
   });
 });
 
+describe("Uploads: image thumbnails", () => {
+  const list = (l: Upload[]) =>
+    renderToString(<Uploads list={l} onRetry={() => {}} onRemove={() => {}} />);
+
+  test("an image is a thumbnail from its file in the browser, named on hover and for screen readers; other files keep name + size", () => {
+    const md = new File(["a\n"], "plan.md", { type: "text/markdown" });
+    const html = list([
+      { id: "a", file: file(), state: "failed", error: ["boom"] },
+      { id: "b", file: md, state: "done", staged },
+    ]);
+    expect(html).toMatch(
+      /<div class="px-upload px-upload--thumb" title="shot.png"><button type="button" class="px-upload__open" data-pic="a"><img class="px-upload__pic" src="blob:/,
+    );
+    expect(html).toContain('<span class="px-sr-only">shot.png</span>');
+    expect(html).not.toContain("2 KB");
+    expect(html).toMatch(/Retry.*Remove.*role="alert"[^>]*>boom/);
+    expect(html).toMatch(/plan\.md<\/span><span>2 B/);
+  });
+});
+
 describe("offline and read-only rows (R9.3, DS12)", () => {
   const failed = {
     item: "I-8",
@@ -386,6 +417,7 @@ test("no client type or size checks, no unsafe sinks (R6.6, D13)", () => {
   for (const name of ["upload.tsx", "ImageView.tsx"]) {
     const src = readFileSync(new URL(name, import.meta.url), "utf8");
     expect(src).not.toMatch(/\.size\s*>|\.type\s*===/);
-    expect(src).not.toMatch(/innerHTML|iframe|<object|<embed|data:|blob:|createObjectURL/);
+    expect(src).not.toMatch(/innerHTML|iframe|<object|<embed|data:|blob:/);
+    expect(src.match(/createObjectURL/g) ?? []).toHaveLength(1);
   }
 });

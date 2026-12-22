@@ -19,6 +19,6 @@ export function isImage(m: MediaType): boolean {
   }
 }
 
-export function display(a: AttachmentView): "image" | "download" {
+export function display(a: Pick<AttachmentView, "media">): "image" | "download" {
   return isImage(a.media) ? "image" : "download";
 }

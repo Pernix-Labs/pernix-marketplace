@@ -576,7 +576,7 @@ test.describe("threads tab", () => {
     release();
     await expect(page.getByRole("progressbar")).toHaveCount(0);
     fake.onUpload(() => refusal({ "too-large": 1024 }));
-    await paste("big.png", Array(2048).fill(1));
+    await paste("big.png", [...PNG, ...Array(2048 - PNG.length).fill(0)]);
     await expect(page.locator(".px-upload").getByRole("alert")).toHaveText("2 KB · limit is 1 KB");
     expect(errors.filter((e) => !e.includes("status of 413"))).toEqual([]);
   });

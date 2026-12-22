@@ -12,7 +12,7 @@ test("shell carries CSP, no-cache and an ETag", async ({ request }) => {
   const r = await request.get("/board");
   expect(r.status()).toBe(200);
   const h = r.headers();
-  expect(h["content-security-policy"]).toBe("default-src 'self'");
+  expect(h["content-security-policy"]).toBe("default-src 'self'; img-src 'self' blob:");
   expect(h["cache-control"]).toBe("no-cache");
   expect(h.etag).toMatch(/^"[0-9a-f]{32}(-br|-gz)?"$/);
 });

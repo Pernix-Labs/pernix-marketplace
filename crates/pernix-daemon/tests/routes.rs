@@ -90,7 +90,10 @@ async fn healthz_on_both_listeners_without_auth() {
     let text = String::from_utf8_lossy(&ui.body);
     assert!(!text.contains(d.data.to_str().expect("utf-8")), "{text}");
     // Security headers on every UI response (R5.10).
-    assert_eq!(ui.headers["content-security-policy"], "default-src 'self'");
+    assert_eq!(
+        ui.headers["content-security-policy"],
+        "default-src 'self'; img-src 'self' blob:"
+    );
     assert_eq!(ui.headers["x-content-type-options"], "nosniff");
     assert_eq!(ui.headers["x-frame-options"], "DENY");
     assert_eq!(ui.headers["referrer-policy"], "no-referrer");

@@ -1,7 +1,6 @@
 import { render } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AttachmentView } from "../api";
-import { attachmentUrl } from "../client/attachments";
 import { useRoute } from "../router";
 import { Button } from "../ui/Button";
 import { open as modals } from "../ui/Dialog";
@@ -19,6 +18,9 @@ const keep =
     if (el) r.current = el;
   };
 
+/** `src`: the attachment route, or a file still in the browser, for which the view makes and frees its own object URL. */
+type Pic = Pick<AttachmentView, "id" | "name" | "media"> & { src: string | Blob };
+
 type Pt = { x: number; y: number };
 type View = { scale: number; x: number; y: number; w: number };
 
@@ -33,7 +35,7 @@ const centre = (el: HTMLElement): Pt => {
 };
 
 /** Opens the image in its own root on `body`, so a layout change does not close it (D1). */
-export function openImage(thumb: HTMLElement, item: string, a: AttachmentView, all = [a]) {
+export function openImage(thumb: HTMLElement, a: Pic, all = [a]) {
   if (!thumb.isConnected || thumb.closest("[inert]")) return;
   const host = document.body.appendChild(document.createElement("div"));
   const close = () => {
@@ -41,12 +43,10 @@ export function openImage(thumb: HTMLElement, item: string, a: AttachmentView, a
     host.remove();
     const back = thumb.isConnected
       ? thumb
-      : document.querySelector<HTMLElement>(
-          `button:has(> img[src="${attachmentUrl(item, a.id)}"])`,
-        );
+      : document.querySelector<HTMLElement>(`[data-pic="${a.id}"]`);
     back?.focus();
   };
-  render(<ImageView item={item} a={a} all={all} onClose={close} />, host);
+  render(<ImageView a={a} all={all} onClose={close} />, host);
   // Another modal inerts this host: close, then focus that modal.
   new MutationObserver(() => {
     close();
@@ -58,17 +58,7 @@ export function openImage(thumb: HTMLElement, item: string, a: AttachmentView, a
   }).observe(host, { attributeFilter: ["inert"] });
 }
 
-function ImageView({
-  item,
-  a,
-  all,
-  onClose,
-}: {
-  item: string;
-  a: AttachmentView;
-  all: AttachmentView[];
-  onClose: () => void;
-}) {
+function ImageView({ a, all, onClose }: { a: Pic; all: Pic[]; onClose: () => void }) {
   const mobile = useMobile();
   const url = useRoute().url;
   const first = useRef(url);
@@ -81,6 +71,17 @@ function ImageView({
     ),
   );
   const pic = list[at] ?? a;
+  const src = useMemo(
+    () => (typeof pic.src === "string" ? pic.src : URL.createObjectURL(pic.src)),
+    [pic],
+  );
+  // Layout effect: it runs in the commit, so a close right after a step still frees the new URL.
+  useLayoutEffect(
+    () => () => {
+      if (src !== pic.src) URL.revokeObjectURL(src);
+    },
+    [src],
+  );
   const area = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
   const view = useRef<View>({ scale: 0, x: 0, y: 0, w: 0 });
@@ -370,7 +371,7 @@ function ImageView({
           <img
             key={pic.id}
             ref={keep(img)}
-            src={attachmentUrl(item, pic.id)}
+            src={src}
             alt={pic.name}
             draggable={false}
             onLoad={onLoad}
