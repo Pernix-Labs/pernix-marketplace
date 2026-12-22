@@ -129,12 +129,12 @@ test("item: a role is set and cleared; the Coordinator's is the item's own agent
   await frame.evaluate(async (f) => void (await f.seen));
   releasePanel();
   await expect(page.locator(".px-roles__row")).toHaveCount(5);
-  await expect(row(page, "QA")).toContainText("codex · gpt-5");
+  await expect(row(page, "QA")).toContainText("Codex, gpt-5");
   await expect(row(page, "QA")).toContainText("From the project default");
   await change(page, "Architect").click();
   await pick(page, "model", "Sonnet");
   await save(page);
-  await expect(row(page, "Architect")).toContainText("claude · sonnet");
+  await expect(row(page, "Architect")).toContainText("Claude, sonnet");
   await expect(row(page, "Architect")).toContainText("Set on this item");
   await clear(page, "Architect").click();
   await expect(row(page, "Architect")).toContainText("From the built-in default");
@@ -144,7 +144,10 @@ test("item: a role is set and cleared; the Coordinator's is the item's own agent
   await pick(page, "model", "Opus 5.5");
   await pick(page, "effort", "high");
   await save(page);
-  await expect(row(page, "Coordinator")).toContainText("claude · opus-5.5 · effort high");
+  await expect(row(page, "Coordinator")).toContainText("Claude, opus-5.5, effort high");
+  await expect(
+    row(page, "Coordinator").locator('img[alt="Claude"] ~ [title="high"] svg'),
+  ).toBeVisible();
   await clear(page, "Coordinator").click();
   await expect(row(page, "Coordinator")).toContainText("From the built-in default");
 
@@ -228,7 +231,7 @@ for (const landed of [false, true])
     await save(page);
     await expect(dialog(page)).toHaveCount(0);
     await page.reload();
-    await expect(row(page, "Coordinator")).toContainText("claude · sonnet · effort medium");
+    await expect(row(page, "Coordinator")).toContainText("Claude, sonnet, effort medium");
     await expect(row(page, "Coordinator")).toContainText("Set on this item");
   });
 
