@@ -1,6 +1,6 @@
 import { type AnchorHTMLAttributes, h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { lastQuery } from "./board/query";
+import { dialogHref, lastQuery } from "./board/query";
 import { type Nav, notFound, PARAM, type Params, type Route, routes } from "./routes";
 import { store, useStore } from "./store";
 
@@ -59,26 +59,36 @@ let back: Saved | null = null;
 let restore: [number, number] | null = null;
 let seq = 0;
 
-let guard: ((to: string) => boolean) | null = null;
+export type NavOpts = { replace?: boolean; inPlace?: boolean };
+let guard: ((to: string, opts?: NavOpts) => boolean) | null = null;
 // The target of a Back the guard refused, so its Discard can finish it in history.
 let undone: string | null = null;
 /** DS8: while set, `navigate` and back/forward ask it first; false keeps the page. */
-export function setLeaveGuard(g: ((to: string) => boolean) | null): void {
+export function setLeaveGuard(g: ((to: string, opts?: NavOpts) => boolean) | null): void {
   guard = g;
 }
 
-export function navigate(to: string, opts: { replace?: boolean; force?: boolean } = {}): void {
-  if (!opts.force && guard && !guard(to)) return;
+export function navigate(to: string, opts: NavOpts & { force?: boolean } = {}): void {
+  // The guard gets opts only when set, so its Discard can finish the same way (design Q1).
+  if (!opts.force && guard && !(opts.replace || opts.inPlace ? guard(to, opts) : guard(to))) return;
   undone = null;
   const u = new URL(to, location.href);
   let next = canon(u.pathname) + u.search;
+  let { replace, inPlace } = opts;
+  // On the board, item paths open or switch the item dialog in place (D1, D2); others leave (D4).
+  const d = location.pathname === "/board" ? dialogHref(to, location.search) : null;
+  if (d) {
+    next = d.href;
+    replace = d.replace;
+    inPlace = true;
+  }
   // Bare /board resolves to the stored query (D6), so Board while on that board adds no entry.
   if (next === "/board" && lastQuery()) next += `?${lastQuery()}`;
-  if (opts.replace || next === location.pathname + location.search) {
+  if (replace || next === location.pathname + location.search) {
     // A replace keeps the entry's px: a deep-loaded entry stays deep-loaded, so Back falls back (R5.6).
     const st = { ...history.state };
     // Another page on this entry: its saved scroll and view are not this page's (R4.2).
-    if (canon(u.pathname) !== location.pathname) {
+    if (next.split("?")[0] !== location.pathname) {
       delete st.scroll;
       delete st.view;
     }
@@ -96,8 +106,9 @@ export function navigate(to: string, opts: { replace?: boolean; force?: boolean 
   seq++;
   back = null;
   restore = null;
-  focusNext = true;
+  if (!inPlace) focusNext = true;
   url.set(next);
+  if (inPlace) return;
   // Same page with a hash: the page is already rendered, so its element is there now.
   const el = u.hash && canon(u.pathname) === last ? document.getElementById(u.hash.slice(1)) : null;
   if (el) el.scrollIntoView();
@@ -142,9 +153,9 @@ export function goBack(fallback: string): void {
 }
 
 /** Discard on a guarded page: a refused Back goes back in history (keeping that entry's scroll and view), else `to` is pushed. */
-export function leave(to: string): void {
+export function leave(to: string, opts?: NavOpts): void {
   if (to === undone) history.back();
-  else navigate(to, { force: true });
+  else navigate(to, { ...opts, force: true });
 }
 
 export function replaceQuery(search: string): void {
@@ -193,6 +204,8 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
     }
     if (!focusNext) return;
     focusNext = false;
+    // Dialog Back/Forward on the board: the dialog code moves focus.
+    if (was === p && p === "/board") return;
     // A doc switch keeps focus on the control that was used, while that control is still in the page.
     if (was === p && /\/docs$/.test(p) && document.activeElement !== document.body) return;
     document.querySelector<HTMLElement>('main h1[tabindex="-1"]')?.focus();

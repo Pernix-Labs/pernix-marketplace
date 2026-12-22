@@ -1,6 +1,10 @@
 import "./lazy.css";
+import { createContext } from "preact";
 import { lazyPage, useSkeletonFocus } from "../pages/lazy";
 import { Skeleton } from "../ui/Skeleton";
+
+/** True when the item renders inside the board dialog, not its own page. */
+export const InDialog = createContext(false);
 
 export { ItemLoadError, takeSkeletonFocus } from "../pages/lazy";
 

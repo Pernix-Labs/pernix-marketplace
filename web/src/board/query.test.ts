@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { EMPTY, type Filters } from "./filters";
 import { forgetLegacy, migrate } from "./legacy";
 import * as query from "./query";
-import { decode, encode, lastQuery, remember } from "./query";
+import { decode, dialogHref, encode, lastQuery, remember, splitDialog } from "./query";
 
 const full: Filters = {
   projects: ["orca-1", "a/b c"],
@@ -102,4 +102,41 @@ test("migrate of a corrupt legacy value yields null", () => {
     vi.stubGlobal("localStorage", m);
     expect(migrate(rows)).toBeNull();
   }
+});
+
+const ID = "it_0123456789";
+
+test("splitDialog strips dialog keys, keeps board key order, nulls an invalid item or tab", () => {
+  expect(splitDialog(`project=a&item=${ID}&mine=1&tab=threads&thread=t1&type=spec`)).toEqual({
+    board: "project=a&mine=1&type=spec",
+    item: ID,
+    tab: "threads",
+    dialog: `item=${ID}&tab=threads&thread=t1`,
+  });
+  expect(splitDialog("item=it_nope&tab=edit&q=x")).toEqual({
+    board: "q=x",
+    item: null,
+    tab: null,
+    dialog: "item=it_nope&tab=edit",
+  });
+});
+
+test("dialogHref: card push, same-item tab replace, everything else unmapped", () => {
+  expect(dialogHref(`/items/${ID}`, "?mine=1")).toEqual({
+    href: `/board?mine=1&item=${ID}`,
+    replace: false,
+  });
+  const open = `?mine=1&item=${ID}&tab=docs&doc=design`;
+  expect(dialogHref(`/items/${ID}/threads?thread=t1`, open)).toEqual({
+    href: `/board?mine=1&item=${ID}&tab=threads&thread=t1`,
+    replace: true,
+  });
+  expect(dialogHref(`/items/${ID}/docs?doc=tasks`, open)).toEqual({
+    href: `/board?mine=1&item=${ID}&tab=docs&doc=tasks`,
+    replace: true,
+  });
+  expect(dialogHref("/items/it_abcdefabcd", open)).toBeNull();
+  expect(dialogHref(`/items/${ID}/edit`, open)).toBeNull();
+  expect(dialogHref(`/items/${ID}/attachments/at_0123456789`, open)).toBeNull();
+  expect(dialogHref(`/items/${ID}/threads`, "?mine=1")).toBeNull();
 });

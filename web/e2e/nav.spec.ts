@@ -133,7 +133,8 @@ async function openCard(page: Page) {
     .locator('a[href^="/items/it_"]')
     .first()
     .evaluate((a: HTMLElement) => a.click());
-  await expect(page).toHaveURL(/\/items\/it_/);
+  await expect(page).toHaveURL(/[?&]item=it_/);
+  await expect(page.getByRole("dialog")).toBeVisible();
 }
 async function boardAt(page: Page, fake: Fake, mobile: boolean) {
   fake.setBoard(boardOf(72));
@@ -172,7 +173,7 @@ test("F2: Back after Forward restores the newer position, not the first visit's 
   await expect.poll(b.pos).toBe(40);
   await b.to(160);
   await page.goForward();
-  await expect(page).toHaveURL(/\/items\/it_/);
+  await expect(page).toHaveURL(/[?&]item=it_/);
   await page.goBack();
   await expect(page).toHaveURL(/\/board/);
   await expect.poll(b.pos).toBe(160);
@@ -188,7 +189,7 @@ test("F2: reload on an item, then Back restores the board's window scroll once i
   await b.to(120);
   await openCard(page);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("heading", { level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/board/);
   await expect.poll(b.pos).toBe(120);
@@ -252,7 +253,7 @@ test("F2 mobile: the status column is in the URL; Back restores it, Show more an
   const before = { cards: await cards(page).count(), y: await scrollY(page) };
   expect(before.y).toBeGreaterThan(0);
   await last.click();
-  await expect(page).toHaveURL(/\/items\/it_/);
+  await expect(page).toHaveURL(/[?&]item=it_/);
   await page.goBack();
   await expect(page).toHaveURL(/\/board\?status=[a-z-]+$/);
   await expect(name).toHaveText(picked ?? "");
@@ -377,7 +378,9 @@ test("item -> item by a dependency link: the Back chevron opens the project boar
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/board?project=orca-1");
   await page.locator(".px-card").first().click();
-  await expect(h1(page)).toHaveText("Sandbox item");
+  await expect(page.getByRole("dialog").getByRole("heading", { level: 1 })).toHaveText(
+    "Sandbox item",
+  );
   await page.locator(".px-dep").getByRole("link", { name: dep.target }).click();
   await expect(h1(page)).toHaveText(`Fixture ${dep.target}`);
   await page.getByRole("button", { name: "Back" }).click();

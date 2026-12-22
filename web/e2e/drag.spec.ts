@@ -502,10 +502,11 @@ async function expectNoDrag(page: Page, fake: Fake, e: BoardEntry) {
   await expect(page.locator(".px-card--ghost")).toHaveCount(0);
   await expect(page.locator("html")).not.toHaveClass(/px-drag/);
   expect(reads(fake, `GET /api/items/${e.id}`)).toBe(n);
-  // Release back on the card: a plain press on a link that cannot drag opens the item.
+  // Release back on the card: a plain press on a link that cannot drag opens the item dialog.
   await page.mouse.move(b.x + 20, b.y + 20, { steps: 5 });
   await page.mouse.up();
-  await expect(page).toHaveURL(new RegExp(`/items/${e.id}$`));
+  await expect(page).toHaveURL(new RegExp(`/board\\?.*item=${e.id}$`));
+  await expect(page.getByRole("dialog")).toBeVisible();
 }
 
 test("not draggable when offline", async ({ fake, page }) => {

@@ -1,5 +1,5 @@
 import { createPortal } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import type {
   DocKind,
   EventView,
@@ -52,6 +52,7 @@ import { Segs } from "../ui/TermLink";
 import { TypeChip } from "../ui/TypeChip";
 import { toast } from "../ui/toasts";
 import type { Answer, Kind } from "./confirm";
+import { InDialog } from "./lazy";
 import { noticed } from "./Notice";
 import { part } from "./panels";
 import { prView } from "./pr";
@@ -221,6 +222,7 @@ export function Header({
   fresh(read?: boolean): Promise<ItemView | null>;
 }) {
   const { writable, board } = useLive();
+  const dialog = useContext(InDialog);
   const move = canMove && !terminal(v);
   const planned =
     move && v.status === "draft" ? targetsOf(v).find((t) => t.to === "planned") : undefined;
@@ -240,7 +242,10 @@ export function Header({
     setAskState(a);
   };
   const pending = useRef<(() => void) | null>(null);
-  useEffect(() => setSlot(document.getElementById(HEADER_SLOT)), []);
+  // In the dialog the shell header sits inert behind the sheet, so More stays inline.
+  useEffect(() => {
+    if (!dialog) setSlot(document.getElementById(HEADER_SLOT));
+  }, []);
 
   const seeded = () => beginMove(v.id, v.status, { item: v, onApplied: set, fresh });
   const openRef = useRef(open);
@@ -537,12 +542,22 @@ export function Header({
   const pkey = projectKey(v.project, system);
   const phref = pkey === null ? undefined : projectHref(pkey);
   const pname = v.project;
+  const more = mobile && move && (
+    <IconButton
+      icon="more"
+      label="More"
+      size="touch"
+      onClick={() => withUi(() => setOpen({ g: seeded() }))}
+      onPointerEnter={prefetch}
+      onFocus={prefetch}
+    />
+  );
   return (
     <div class="px-ihead">
       <div class="px-ihead__row">
         <div class="px-ihead__title">
           <div class="px-ihead__meta">
-            {!mobile && (
+            {!mobile && !dialog && (
               <IconButton
                 icon="chevron-left"
                 label="Back"
@@ -552,9 +567,11 @@ export function Header({
                 }
               />
             )}
-            <Copyable text={v.id}>
-              <span class="px-ihead__id">{v.id}</span>
-            </Copyable>
+            {!dialog && (
+              <Copyable text={v.id}>
+                <span class="px-ihead__id">{v.id}</span>
+              </Copyable>
+            )}
             <TypeChip type={v.type} label={typeLabel(v.type)} />
             <StatusChip status={v.status} label={statusText(v.status, v.outcome)} />
             {flags.map((f) => (
@@ -565,6 +582,7 @@ export function Header({
                 age={age(f.raisedAt, now)}
               />
             ))}
+            {dialog && more}
           </div>
           <h1 class="px-ihead__h1" tabindex={-1}>
             {v.title}
@@ -579,20 +597,7 @@ export function Header({
         </div>
         {actions.length > 0 && <div class="px-ihead__actions">{actions}</div>}
       </div>
-      {mobile &&
-        move &&
-        slot &&
-        createPortal(
-          <IconButton
-            icon="more"
-            label="More"
-            size="touch"
-            onClick={() => withUi(() => setOpen({ g: seeded() }))}
-            onPointerEnter={prefetch}
-            onFocus={prefetch}
-          />,
-          slot,
-        )}
+      {more && slot && createPortal(more, slot)}
       {lazy === "loading" && (
         <Banner
           tone="info"

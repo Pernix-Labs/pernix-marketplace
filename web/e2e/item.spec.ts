@@ -539,11 +539,12 @@ test("card -> item: focus lands on the loaded item h1, not body", async ({ fake,
   const id = await card.getAttribute("data-id");
   const release = fake.hold("/api/items/");
   await card.click();
+  const head = page.getByRole("dialog").locator("h1");
   await expect(skeleton(page)).toBeVisible();
-  await expect(h1(page)).toBeFocused();
+  await expect(head).toBeFocused();
   release();
-  await expect(h1(page)).toHaveText(`Fixture ${id}`); // the fake's default item
-  await expect(h1(page)).toBeFocused();
+  await expect(head).toHaveText(`Fixture ${id}`); // the fake's default item
+  await expect(head).toBeFocused();
 });
 
 test("Move to Planned that needs input opens its dialog directly", async ({ fake, page }) => {

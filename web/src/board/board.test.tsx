@@ -488,6 +488,16 @@ describe("BoardPage", () => {
     expect(h).not.toContain("No items match");
   });
 
+  test("item in the address opens the item dialog with a new-tab id link (R3.1, R3.2)", () => {
+    go("item=it_0000000001");
+    const h = page([entry("it_0000000001", { title: "Fix it" })]);
+    expect(h).toContain('role="dialog"');
+    expect(h).toContain('aria-label="it_0000000001 Fix it"');
+    expect(h).toContain(
+      '<a class="px-ihead__id" href="/items/it_0000000001" target="_blank" rel="noopener" aria-label="it_0000000001, open item page in a new tab">',
+    );
+  });
+
   test("offline with data dims the board", () => {
     expect(page([entry("it_0000000001")], "offline")).toContain("px-board--dim");
   });

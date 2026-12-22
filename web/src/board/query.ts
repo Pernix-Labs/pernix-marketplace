@@ -47,3 +47,51 @@ export function remember(search: string): void {
     localStorage.setItem(LAST, search);
   } catch {}
 }
+
+/** Board item dialog params (design "board/query.ts"); never part of the stored board query. */
+export const DIALOG_KEYS = ["item", "tab", "doc", "thread", "report"];
+// Inlined, not imported from routes.ts: routes.ts imports BoardPage, which imports this module.
+const ID = /^it_[0-9a-f]{10}$/;
+const TAB = /^(docs|threads|reports|history|assignments)$/;
+const ITEM_PATH = /^\/items\/(it_[0-9a-f]{10})(?:\/(docs|threads|reports|history|assignments))?$/;
+
+export function splitDialog(search: string): {
+  board: string;
+  item: string | null;
+  tab: string | null;
+  dialog: string;
+} {
+  const board = new URLSearchParams();
+  const dialog = new URLSearchParams();
+  for (const [k, v] of new URLSearchParams(search))
+    (DIALOG_KEYS.includes(k) ? dialog : board).append(k, v);
+  const item = dialog.get("item");
+  const tab = dialog.get("tab");
+  return {
+    board: board.toString(),
+    item: item !== null && ID.test(item) ? item : null,
+    tab: tab !== null && TAB.test(tab) ? tab : null,
+    dialog: dialog.toString(),
+  };
+}
+
+/** Maps an item path to the board dialog address while on `/board`: open (push) or same-item tab (replace); else null (D1, D2, D4). */
+export function dialogHref(to: string, search: string): { href: string; replace: boolean } | null {
+  const u = new URL(to, "http://h");
+  const m = ITEM_PATH.exec(u.pathname);
+  if (!m) return null;
+  const [, id, tab] = m;
+  const s = splitDialog(search);
+  const open = s.item !== null;
+  if (open ? s.item !== id : tab !== undefined) return null;
+  const q = new URLSearchParams(s.board);
+  q.set("item", id);
+  if (open) {
+    if (tab) q.set("tab", tab);
+    for (const k of ["doc", "thread", "report"]) {
+      const v = u.searchParams.get(k);
+      if (v !== null) q.set(k, v);
+    }
+  }
+  return { href: `/board?${q}`, replace: open };
+}

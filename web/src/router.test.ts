@@ -271,6 +271,34 @@ describe("navigate", () => {
     navigate("/board");
     expect(h.pushState).toHaveBeenCalledTimes(2);
   });
+
+  test("on /board an item path opens the dialog in place, a tab of the open item replaces, the guard sees the item path", () => {
+    const { h, scroll } = stub();
+    const g = vi.fn(() => true);
+    setLeaveGuard(g);
+    navigate(`/items/${ID}`);
+    expect(g).toHaveBeenCalledWith(`/items/${ID}`);
+    expect(h.pushState).toHaveBeenCalledWith(
+      { px: true, from: "/board?x=1", nav: "board", key: expect.any(String) },
+      "",
+      `/board?x=1&item=${ID}`,
+    );
+    vi.stubGlobal("location", {
+      href: `http://127.0.0.1:7878/board?x=1&item=${ID}`,
+      pathname: "/board",
+      search: `?x=1&item=${ID}`,
+    });
+    navigate(`/items/${ID}/threads?thread=x`);
+    expect(g).toHaveBeenLastCalledWith(`/items/${ID}/threads?thread=x`);
+    expect(h.replaceState).toHaveBeenLastCalledWith(
+      {},
+      "",
+      `/board?x=1&item=${ID}&tab=threads&thread=x`,
+    );
+    expect(h.pushState).toHaveBeenCalledTimes(1);
+    expect(scroll).not.toHaveBeenCalled();
+    setLeaveGuard(null);
+  });
 });
 
 test("popstate with a blocking guard pushes the current url back (DS8)", async () => {
@@ -581,6 +609,21 @@ describe("Discard after a guarded Back", () => {
     w.r.leave("/needs-you");
     expect(back).toHaveBeenCalledTimes(1);
     expect(w.h.pushState).toHaveBeenLastCalledWith(expect.anything(), "", "/needs-you");
+  });
+
+  test("Discard of a refused in-place replace finishes it as a replace, without scrolling", async () => {
+    const w = await windowed("/board", null);
+    const asked: unknown[] = [];
+    w.r.setLeaveGuard((to, opts) => !asked.push([to, opts]));
+    const opts = { replace: true, inPlace: true };
+    w.r.navigate("/board?mine=1", opts);
+    expect(asked).toEqual([["/board?mine=1", opts]]);
+    expect(w.h.replaceState).not.toHaveBeenCalled();
+    w.r.setLeaveGuard(null);
+    w.r.leave("/board?mine=1", opts);
+    expect(w.h.replaceState).toHaveBeenCalledWith({}, "", "/board?mine=1");
+    expect(w.h.pushState).not.toHaveBeenCalled();
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });
 
