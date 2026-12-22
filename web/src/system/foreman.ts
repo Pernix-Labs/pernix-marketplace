@@ -16,6 +16,8 @@ const COMMANDS = new Map<string, { cmd: string; note?: string }>([
   ["claude", { cmd: "claude --agent pernix:pernix-foreman" }],
   ["opencode", { cmd: "opencode", note: "Then type /agents and pick pernix-foreman." }],
   ["agy", { cmd: "agy --agent pernix-foreman" }],
+  // Orca reports the agent as `antigravity`; the executable is `agy`.
+  ["antigravity", { cmd: "agy --agent pernix-foreman" }],
 ]);
 
 export const commandOf = (agent: string | null) => (agent ? COMMANDS.get(agent) : undefined);
