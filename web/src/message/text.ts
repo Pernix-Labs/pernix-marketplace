@@ -14,7 +14,6 @@ export const SUBMIT = "Submit";
 export const RETRY = "Retry";
 export const SENDING = "Sending…";
 export const SENT = "Sent to the foreman.";
-export const MESSAGES = "Messages";
 export const OPEN = "Open";
 export const SEND_FAILED = "Couldn't send your message to the foreman.";
 export const IMAGES_EXPIRED = "The images expired. Retry each image, then submit again.";

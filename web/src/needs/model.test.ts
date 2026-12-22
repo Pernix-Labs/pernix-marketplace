@@ -56,6 +56,14 @@ describe("needsGroups", () => {
     expect(g.map((x) => x.group)).toEqual(["merge", "proposal", "blocked"]);
     expect(g[0].rows.map((r) => r.entry.id)).toEqual(["item-3", "item-1"]);
   });
+  test("thread turns come first, also when newer than every other group", () => {
+    const g = needsGroups([
+      entry(1, [wh("merge-permission", 10)]),
+      entry(2, [wh({ "thread-turn": "th_1" }, 90)]),
+      entry(3, [wh("proposal", 20)]),
+    ]);
+    expect(g.map((x) => x.group)).toEqual(["thread", "merge", "proposal"]);
+  });
   test("hrefs per group", () => {
     const g = needsGroups([
       entry(1, [wh("merge-permission", 1)]),
@@ -65,10 +73,10 @@ describe("needsGroups", () => {
       entry(5, [wh("agent-blocked", 5)]),
     ]);
     expect(g.map((x) => x.rows[0].href)).toEqual([
+      "/items/item-4/threads?thread=th_7",
       "/items/item-1",
       "/items/item-2/docs?doc=tasks",
       "/items/item-3",
-      "/items/item-4/threads?thread=th_7",
       "/items/item-5/assignments",
     ]);
   });

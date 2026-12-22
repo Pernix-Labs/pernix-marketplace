@@ -281,6 +281,47 @@ fn leftover_submit_is_dropped() {
     assert_eq!(env.folders(), [m.id.to_string()]);
 }
 
+/// it_621ae77177: finish deletes the message with its images, also after an answered
+/// question; a done record left by an older pernixd or a crash goes at the next start.
+#[test]
+fn finish_deletes_the_message() {
+    let env = Env::new();
+    let mut c = env.core();
+    let up = c.message_stage(b"png bytes", &MediaType::Png).unwrap();
+    let mut req = request("Add a page");
+    req.images = vec![NewAttachment {
+        name: "shot.png".into(),
+        media: up.media,
+        size: up.size,
+        hash: up.hash,
+        lines: up.lines,
+    }];
+    let id = submit(&mut c, "k1", &req).unwrap().id;
+    let kept = submit(&mut c, "k2", &request("Other")).unwrap().id;
+    ask(&mut c, id, "q1", "Which page?").unwrap();
+    answer(&mut c, id, "a1", 1, "Settings").unwrap();
+    let f = finish(&mut c, id, "f1", "Created.", vec![]).unwrap();
+    assert_eq!(f.images[0].path, None, "the file is gone");
+    assert_eq!(f.result.unwrap().text, "Created.");
+    assert_eq!(env.folders(), [kept.to_string()]);
+    let open = c.messages(Channel::CliTerminal, &mut render()).messages;
+    assert_eq!(open.iter().map(|m| m.id).collect::<Vec<_>>(), [kept]);
+    assert!(matches!(
+        c.message(id, Channel::Ui, &mut render()),
+        Err(CoreError::NoEntry("message"))
+    ));
+    drop(c);
+
+    let dir = env.data().join("messages").join(kept.to_string());
+    let mut m: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("message.json")).unwrap()).unwrap();
+    m["result"] = serde_json::json!({ "key": "f2", "at": 1, "text": "Done.", "items": [] });
+    std::fs::write(dir.join("message.json"), m.to_string()).unwrap();
+    let c = env.core();
+    assert!(env.folders().is_empty(), "{:?}", env.folders());
+    assert!(c.messages(Channel::Ui, &mut render()).messages.is_empty());
+}
+
 /// UT3 (R6.3-R6.5): what each state allows, and key replay of every step.
 #[test]
 fn steps_by_state() {
@@ -324,15 +365,27 @@ fn steps_by_state() {
         rule(finish(&mut c, id, "f1", "Done.", vec![none])),
         RuleError::UnknownItem(none)
     );
+    assert_eq!(
+        rule(finish(&mut c, id, "q2", "Done.", vec![])),
+        RuleError::IdempotencyConflict
+    );
     let f = finish(&mut c, id, "f1", "Done.", vec![]).unwrap();
     assert_eq!(f.state, MessageState::Done);
-    // Done: every retry still answers, every new step is refused.
+    // After the delete, every retry replays the finished message, a new step is refused.
     assert_eq!(finish(&mut c, id, "f1", "Done.", vec![]).unwrap(), f);
     assert_eq!(ask(&mut c, id, "q2", "Phone too?").unwrap(), f);
+    assert_eq!(
+        rule(finish(&mut c, id, "f1", "Other.", vec![])),
+        RuleError::IdempotencyConflict
+    );
+    assert_eq!(
+        submit(&mut c, "k1", &request("Text")).unwrap().state,
+        MessageState::Done
+    );
     for r in [
         ask(&mut c, id, "q3", "x"),
         answer(&mut c, id, "a2", 2, "x"),
-        finish(&mut c, id, "f2", "x", vec![]),
+        finish(&mut c, id, "f2", "Done.", vec![]),
     ] {
         assert_eq!(refusal(r), MessageRefusal::Done);
     }

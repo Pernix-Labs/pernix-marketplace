@@ -69,7 +69,7 @@ test("F7: on the Needs list the id is a link to its item and the copy button sit
   const link = page.locator(".px-needs__li a.px-needs__idlink").first();
   const id = (await link.textContent()) ?? "";
   expect(id).toMatch(/^it_/);
-  await expect(link).toHaveAttribute("href", `/items/${id}`);
+  await expect(link).toHaveAttribute("href", new RegExp(`^/items/${id}(/|$)`));
   await expect(
     page
       .locator(".px-needs__li")

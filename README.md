@@ -56,7 +56,7 @@ Each item page shows its docs and their gates, threads, review and QA reports, h
 
 <img align="right" width="260" src="docs/images/phone-needs-you.png" alt="Needs you on a phone: a merge waiting for permission with an Approve 1 merge button, a thread waiting for your reply and a design doc waiting for approval.">
 
-**Needs you** lists everything that waits on you, oldest first, grouped by reason: docs to approve, merges to permit, threads where it is your turn. On a phone the same pages fit one column, with the navigation at the bottom.
+**Needs you** lists everything that waits on you, grouped by reason: docs to approve, merges to permit, threads where it is your turn. Messages to the foreman and your turns in threads come first, then the rest, oldest first. On a phone the same pages fit one column, with the navigation at the bottom.
 
 To reach the web app from a phone, add an address the daemon also listens on, then open the one-use pairing link on the phone:
 

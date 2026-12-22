@@ -3455,7 +3455,9 @@ impl Core {
             .messages
             .submit(&cfg.data, &*cfg.entropy, now, req, key)?;
         self.message_changed(id, new, true)?;
-        self.message(id, channel, render)
+        // A retry after the foreman finished it answers with the finished message.
+        let m = self.messages.get_or_finished(id)?;
+        Ok(messages::view(&self.cfg.data, m, channel, render))
     }
 
     /// The human's answer to the open question of `id`.
@@ -3472,7 +3474,8 @@ impl Core {
         let now = self.cfg.clock.now();
         let new = self.messages.answer(&self.cfg.data, now, id, req, key)?;
         self.message_changed(id, new, true)?;
-        self.message(id, channel, render)
+        let m = self.messages.get_or_finished(id)?;
+        Ok(messages::view(&self.cfg.data, m, channel, render))
     }
 
     /// The foreman's question about `id`.
@@ -3489,10 +3492,11 @@ impl Core {
         let now = self.cfg.clock.now();
         let new = self.messages.ask(&self.cfg.data, now, id, &req.text, key)?;
         self.message_changed(id, new, false)?;
-        self.message(id, channel, render)
+        let m = self.messages.get_or_finished(id)?;
+        Ok(messages::view(&self.cfg.data, m, channel, render))
     }
 
-    /// The foreman's result of `id`; every item it names must exist.
+    /// The foreman's result of `id`, which deletes it; every item it names must exist.
     pub fn message_finish(
         &mut self,
         id: MessageId,
@@ -3505,14 +3509,12 @@ impl Core {
         messages::only_foreman(actor)?;
         let (now, index) = (self.cfg.clock.now(), &self.index);
         let exists = |it| index.index(it).is_some();
-        let new = self
+        let m = self
             .messages
             .finish(&self.cfg.data, now, id, req, key, exists)?;
-        if new {
-            self.watch.message_done(id);
-        }
-        self.message_changed(id, new, false)?;
-        self.message(id, channel, render)
+        self.watch.message_done(id);
+        self.log.message();
+        Ok(messages::view(&self.cfg.data, &m, channel, render))
     }
 
     /// After a stored change (`new`, else a replay): its newest event to the foreman when
@@ -3533,21 +3535,20 @@ impl Core {
         Ok(())
     }
 
-    /// Unfinished messages, and the newest done ones unless `open`.
-    pub fn messages(&self, open: bool, channel: Channel, render: Render<'_>) -> wire::Messages {
-        let paths = channel != Channel::Ui;
+    /// Unfinished messages.
+    pub fn messages(&self, channel: Channel, render: Render<'_>) -> wire::Messages {
         wire::Messages {
             foreman: self.watch.foreman_state(),
             messages: self
                 .messages
-                .listed(open)
+                .listed()
                 .into_iter()
-                .map(|m| messages::view(&self.cfg.data, m, paths, render))
+                .map(|m| messages::view(&self.cfg.data, m, channel, render))
                 .collect(),
         }
     }
 
-    /// One message; image paths on every channel but the web app's.
+    /// One unfinished message.
     pub fn message(
         &self,
         id: MessageId,
@@ -3555,8 +3556,7 @@ impl Core {
         render: Render<'_>,
     ) -> Result<wire::MessageView, CoreError> {
         let m = self.messages.get(id)?;
-        let paths = channel != Channel::Ui;
-        Ok(messages::view(&self.cfg.data, m, paths, render))
+        Ok(messages::view(&self.cfg.data, m, channel, render))
     }
 
     /// Bytes and media type of image `n` (from 1) of message `id`.

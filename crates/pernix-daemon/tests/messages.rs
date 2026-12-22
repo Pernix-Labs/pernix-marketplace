@@ -147,15 +147,9 @@ async fn messages_senders_and_image_paths() {
     );
     assert_eq!(e["kind"], "rule", "{e}");
     assert_eq!(
-        ok(&fm.get("/api/messages?open=1").await)["messages"]
-            .as_array()
-            .map(Vec::len),
-        Some(0)
-    );
-    assert_eq!(
         ok(&fm.get("/api/messages").await)["messages"]
             .as_array()
             .map(Vec::len),
-        Some(1)
+        Some(0)
     );
 }

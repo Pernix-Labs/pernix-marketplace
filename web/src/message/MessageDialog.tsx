@@ -61,7 +61,7 @@ function useForeman(): ForemanState {
     let last = 0;
     const read = async () => {
       const mine = ++last;
-      const r = await call<Messages>("GET", "/api/messages", { query: { open: "1" } });
+      const r = await call<Messages>("GET", "/api/messages");
       if (r.ok && mine === last) setState(r.value.foreman);
     };
     void read();

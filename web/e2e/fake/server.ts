@@ -1316,8 +1316,7 @@ export async function startFake(opts: {
     if (r === "PUT /api/logins") return send(res, 200, fx.ownLogins);
     const seg = p.split("/").slice(1).map(decodeURIComponent); // api, items, id, ...
     if (r === "GET /api/messages") {
-      const open = url.searchParams.get("open") === "1";
-      const list = messages.messages.filter((m) => !open || m.state !== "done");
+      const list = messages.messages.filter((m) => m.state !== "done");
       return send(res, 200, { ...messages, messages: list });
     }
     if (r === "POST /api/messages/uploads") {

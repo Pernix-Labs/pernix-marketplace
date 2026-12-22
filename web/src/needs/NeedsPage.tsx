@@ -28,7 +28,7 @@ import { useMobile } from "../ui/media";
 import { StatusChip } from "../ui/StatusChip";
 import { Toast, ToastHost } from "../ui/Toast";
 import { type Sent, sendAll, UNDO_MS, type Undo, undoable } from "./bulk";
-import { MessagesSection, useMessages } from "./Messages";
+import { MessagesSection, News, useMessageQuestions } from "./Messages";
 import { needsGroups, type Row } from "./model";
 import { TITLES } from "./waits";
 
@@ -78,7 +78,8 @@ function Check(p: {
 
 export function NeedsPage() {
   const { board, writable, system } = useLive();
-  const messages = useMessages();
+  const questions = useMessageQuestions();
+  const read = questions.data;
   const mobile = useMobile();
   const now = useNow();
   const h1 = useRef<HTMLHeadingElement>(null);
@@ -239,9 +240,25 @@ export function NeedsPage() {
           </h1>
           {total > 0 && <CountBadge tone="alert" count={total} />}
         </div>
-        <p class="px-needs__sub">Everything waiting on you, oldest first.</p>
+        <p class="px-needs__sub">Everything waiting on you.</p>
       </header>
-      {board && total === 0 && !messages?.messages.length && (
+      <News />
+      {questions.failed && (
+        <Banner
+          tone="error"
+          role="alert"
+          title="Couldn't load messages to the foreman."
+          size={mobile ? "mobile" : "desktop"}
+          action={
+            <Button variant="secondary" size={size} onClick={questions.reread}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+      {read && read.messages.length > 0 && <MessagesSection data={read} now={now} />}
+      {/* Only once the messages are read: before that a question may still be waiting. */}
+      {board && (read || questions.failed) && total === 0 && !read?.messages.length && (
         <EmptyState
           icon="inbox"
           size={mobile ? "mobile" : "page"}
@@ -375,7 +392,6 @@ export function NeedsPage() {
           </section>
         );
       })}
-      {messages && messages.messages.length > 0 && <MessagesSection data={messages} now={now} />}
       {mod && confirming && (
         <mod.Confirm
           title={`Approve ${merges(chosen.length)}?`}

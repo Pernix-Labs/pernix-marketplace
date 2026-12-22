@@ -14,7 +14,7 @@ function href(id: string, r: FlagReason, g: Group): string {
   return g === "blocked" ? `${base}/assignments` : base;
 }
 
-/** D7: every entry with a `waiting-human` flag, once, under its oldest one; groups and rows oldest first. */
+/** D7: every entry with a `waiting-human` flag, once, under its oldest one; rows oldest first, groups "Your turn in a thread" first, then oldest first. */
 export function needsGroups(entries: readonly BoardEntry[]): NeedsGroup[] {
   const by = new Map<Group, Row[]>();
   for (const entry of entries) {
@@ -30,5 +30,8 @@ export function needsGroups(entries: readonly BoardEntry[]): NeedsGroup[] {
     group: g,
     rows: rows.sort((a, b) => a.flag.raisedAt - b.flag.raisedAt),
   }));
-  return out.sort((a, b) => a.rows[0].flag.raisedAt - b.rows[0].flag.raisedAt);
+  const thread = (g: NeedsGroup) => (g.group === "thread" ? 0 : 1);
+  return out.sort(
+    (a, b) => thread(a) - thread(b) || a.rows[0].flag.raisedAt - b.rows[0].flag.raisedAt,
+  );
 }

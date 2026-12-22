@@ -3,6 +3,6 @@ import type { ForemanState } from "./ForemanState";
 import type { MessageView } from "./MessageView";
 
 /**
- * `GET /api/messages`: the foreman's state, then the messages, question, waiting, done.
+ * `GET /api/messages`: the foreman's state, then the messages, question, waiting.
  */
 export type Messages = { foreman: ForemanState, messages: Array<MessageView>, };

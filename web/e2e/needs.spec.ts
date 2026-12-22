@@ -1,7 +1,17 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Board, Flag, Outcome } from "../src/api";
 import { advance } from "./clock";
-import { entry, event, NEEDS, NEEDS_NOW, needsBoard, ruleError, system } from "./fake/fixtures";
+import {
+  entry,
+  event,
+  message,
+  NEEDS,
+  NEEDS_NOW,
+  needsBoard,
+  question,
+  ruleError,
+  system,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -53,20 +63,22 @@ async function confirm(page: Page, n: number) {
     .click();
 }
 
-test("10 Normal: groups oldest first, merges all selected, ages, links, no command", async ({
+test("10 Normal: messages with a question, thread turns, then groups oldest first, merges all selected, ages, links, no command", async ({
   fake,
   page,
 }) => {
+  fake.setMessages({ messages: [message(question())] });
   await open(page, fake);
   const titles = page.locator(".px-needs__gtitle");
   await expect(titles).toHaveText([
+    "Messages to the foreman 1",
+    "Your turn in a thread 1",
     "Merge permission 3",
     "Doc approval 2",
     "Waiting for your go 1",
     "Agent blocked on you 1",
-    "Your turn in a thread 1",
   ]);
-  await expect(page.locator(".px-needs__head .px-badge")).toHaveText("8");
+  await expect(page.locator(".px-needs__head .px-badge")).toHaveText("9");
   await expect(group(page, "Agent blocked on you")).toContainText(
     "The agent waits for your input in its terminal.",
   );
@@ -265,6 +277,28 @@ test("10 Empty: Nothing needs you with a link to the board", async ({ fake, page
   await expect(page.locator(".px-needs__head .px-badge")).toHaveCount(0);
   await page.getByRole("link", { name: "Open the board" }).click();
   await expect(page).toHaveURL(/\/board$/);
+});
+
+test.describe("messages read fails", () => {
+  test.use({ allowed: [/^Failed to load resource: net::ERR_FAILED$/] });
+
+  test("shows the empty state and an error with Retry; Retry reads again", async ({
+    fake,
+    page,
+  }) => {
+    fake.setBoard({ ...needsBoard, entries: [entry(9)] });
+    let fail = true;
+    await page.route("**/api/messages", (r) => (fail ? r.abort() : r.fallback()));
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto("/needs-you");
+    const alert = page.getByRole("alert").filter({ hasText: "Couldn't load messages" });
+    await expect(alert).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Nothing needs you" })).toBeVisible();
+    fail = false;
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Nothing needs you" })).toBeVisible();
+  });
 });
 
 test("live rows on SSE: new merge arrives unselected, a cleared one leaves", async ({

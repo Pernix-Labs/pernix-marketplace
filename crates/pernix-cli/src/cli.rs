@@ -1240,9 +1240,9 @@ pub enum Thread {
 /// `pernix message` (foreman-messages C6). `ask` and `finish` need the foreman.
 #[derive(Debug, Subcommand)]
 pub enum Message {
-    /// Unfinished messages, one line each. GET /api/messages?open=1
+    /// Unfinished messages, one line each. GET /api/messages
     List,
-    /// One message: text, images with their local paths, history, result. GET /api/messages/{id}
+    /// One message: text, images with their local paths, history. GET /api/messages/{id}
     Show(MessageRef),
     /// Ask the human a question about a message. POST /api/messages/{id}/ask
     Ask(MessageText),

@@ -7,7 +7,7 @@ import { store } from "../store";
 import type { Seg } from "../text/labels";
 import { ruleSegs } from "../text/rules";
 import { toast } from "../ui/toasts";
-import { IMAGES_EXPIRED, MESSAGES, OPEN, SEND_FAILED, SENT } from "./text";
+import { IMAGES_EXPIRED, OPEN, SEND_FAILED, SENT } from "./text";
 
 export type Draft = {
   body: string;
@@ -56,7 +56,7 @@ export async function send(
   if (r.ok) {
     edit(kind, { ...EMPTY, sent: undefined, error: undefined });
     if (isOpen(kind)) messageDialog.set(null);
-    return toast("success", SENT, undefined, { label: MESSAGES, href: "/needs-you#messages" });
+    return toast("success", SENT);
   }
   const no = refusal(r.fail);
   if (no) {
