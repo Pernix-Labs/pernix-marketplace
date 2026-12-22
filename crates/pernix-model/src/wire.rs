@@ -1774,7 +1774,7 @@ pub enum NoteState {
 
 // ---- messages (foreman-messages C1, C5) ----
 
-/// `GET /api/messages`: the foreman's state, then the messages, question, waiting, done.
+/// `GET /api/messages`: the foreman's state, then the messages, question, waiting.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

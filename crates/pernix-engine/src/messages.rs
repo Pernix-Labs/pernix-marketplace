@@ -38,7 +38,9 @@ const TRIES: usize = 4;
 pub struct Messages {
     list: Vec<Message>,
     keys: HashMap<IdemKey, MessageId>,
-    /// Finished this run, so a submit or finish retry replays; a restart drops them.
+    /// Finished this run, so a retry replays; a restart drops them.
+    // shortcut: a submit retry after a finish and a pernixd restart stores the message again,
+    // keep finished keys on disk for a bounded time if lost responses show up in practice.
     done: HashMap<MessageId, Message>,
 }
 
@@ -253,7 +255,7 @@ impl Messages {
     }
 
     /// An unfinished message, else one finished this run.
-    pub(crate) fn find(&self, id: MessageId) -> Result<&Message, CoreError> {
+    pub(crate) fn get_or_finished(&self, id: MessageId) -> Result<&Message, CoreError> {
         self.get(id).or_else(|e| self.done.get(&id).ok_or(e))
     }
 
@@ -287,7 +289,7 @@ impl Messages {
         key: IdemKey,
     ) -> Result<(MessageId, bool), CoreError> {
         if let Some(&id) = self.keys.get(&key) {
-            let m = self.find(id)?;
+            let m = self.get_or_finished(id)?;
             let images = m.images.len() == req.images.len()
                 && m.images.iter().zip(&req.images).all(|(a, b)| {
                     a.name == b.name && a.media == b.media && a.size == b.size && a.hash == b.hash
@@ -349,7 +351,7 @@ impl Messages {
         text: &str,
         key: IdemKey,
     ) -> Result<bool, CoreError> {
-        let m = self.get(id)?;
+        let m = self.get_or_finished(id)?;
         let same = m.asks.iter().any(|a| a.key == key && *a.text == *text);
         if replay(m, &key, same)? {
             return Ok(false);
@@ -379,7 +381,7 @@ impl Messages {
         req: &AnswerMessage,
         key: IdemKey,
     ) -> Result<bool, CoreError> {
-        let m = self.get(id)?;
+        let m = self.get_or_finished(id)?;
         let ix = usize::try_from(req.ask).ok().and_then(|n| n.checked_sub(1));
         let old = ix.and_then(|i| m.asks.get(i)?.answer.as_ref());
         let same = old.is_some_and(|a| a.key == key && *a.text == *req.text);
@@ -415,14 +417,15 @@ impl Messages {
         key: IdemKey,
         exists: impl Fn(ItemId) -> bool,
     ) -> Result<Message, CoreError> {
-        if let Some(m) = self.done.get(&id)
-            && let Some(r) = m.result.as_ref().filter(|r| r.key == key)
-        {
-            replay(m, &key, *r.text == *req.text && r.items == req.items)?;
+        let m = self.get_or_finished(id)?;
+        let r = m.result.as_ref();
+        let same = r.is_some_and(|r| r.key == key && *r.text == *req.text && r.items == req.items);
+        if replay(m, &key, same)? {
             return Ok(m.clone());
         }
-        let m = self.get(id)?;
-        replay(m, &key, false)?;
+        if r.is_some() {
+            return Err(refused(MessageRefusal::Done));
+        }
         check_message_note(&req.text).map_err(text_error)?;
         if let Some(&it) = req.items.iter().find(|i| !exists(**i)) {
             return Err(rule(RuleError::UnknownItem(it)));
@@ -535,8 +538,15 @@ fn summary(kind: MessageKind, text: &str) -> String {
         .collect()
 }
 
-/// `paths`: image files are named, for the CLI listener only (C5).
-pub(crate) fn view(data: &DataDir, m: &Message, paths: bool, render: Render<'_>) -> MessageView {
+/// Image paths on every channel but the web app's (C5), while the files exist: a finished
+/// message is deleted.
+pub(crate) fn view(
+    data: &DataDir,
+    m: &Message,
+    channel: Channel,
+    render: Render<'_>,
+) -> MessageView {
+    let paths = channel != Channel::Ui && m.result.is_none();
     let mut html = |s: &str| render(s, NO_ITEM).to_string();
     MessageView {
         id: m.id,

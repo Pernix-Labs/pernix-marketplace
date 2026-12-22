@@ -89,9 +89,13 @@ async function submit(button: HTMLButtonElement, id: string, ask: number) {
 const flat = (segs: ReturnType<typeof ruleSegs>) =>
   segs.map((s) => (typeof s === "string" ? s : (s.shown ?? s.id))).join("");
 
-/** The messages whose question waits for the human: the only ones Needs you shows. */
-export function useMessages(): Messages | null {
-  const [data, setData] = useState<Messages | null>(null);
+/** The messages whose question waits for the human: the only ones Needs you shows. `failed`: the last read failed. */
+export function useMessageQuestions() {
+  const [s, set] = useState<{ data: Messages | null; failed: boolean }>({
+    data: null,
+    failed: false,
+  });
+  const reread = useRef(() => {});
   useEffect(() => {
     let last = 0;
     let known: Set<string> | undefined;
@@ -99,13 +103,18 @@ export function useMessages(): Messages | null {
     const read = async () => {
       const mine = ++last;
       const r = await call<Messages>("GET", "/api/messages");
-      if (!r.ok || mine !== last) return;
-      const asks = r.value.messages.filter((m) => m.state === "question");
-      setData({ ...r.value, messages: asks });
-      const open = asks.map((m) => `${m.id}/${m.asks.length}`);
+      if (mine !== last) return;
+      if (!r.ok) {
+        set((x) => ({ ...x, failed: true }));
+        return;
+      }
+      const questions = r.value.messages.filter((m) => m.state === "question");
+      set({ data: { ...r.value, messages: questions }, failed: false });
+      const open = questions.map((m) => `${m.id}/${m.asks.length}`);
       if (known && open.some((k) => !known?.has(k))) say(NEW_QUESTION);
       known = new Set(open);
     };
+    reread.current = () => void read();
     void read();
     addEventListener("px-message", read);
     const off = onResync(() => void read());
@@ -115,7 +124,7 @@ export function useMessages(): Messages | null {
       off();
     };
   }, []);
-  return data;
+  return { ...s, reread: () => reread.current() };
 }
 
 function AnswerForm({ id, ask }: { id: string; ask: number }) {

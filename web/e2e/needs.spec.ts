@@ -279,6 +279,28 @@ test("10 Empty: Nothing needs you with a link to the board", async ({ fake, page
   await expect(page).toHaveURL(/\/board$/);
 });
 
+test.describe("messages read fails", () => {
+  test.use({ allowed: [/^Failed to load resource: net::ERR_FAILED$/] });
+
+  test("shows the empty state and an error with Retry; Retry reads again", async ({
+    fake,
+    page,
+  }) => {
+    fake.setBoard({ ...needsBoard, entries: [entry(9)] });
+    let fail = true;
+    await page.route("**/api/messages", (r) => (fail ? r.abort() : r.fallback()));
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto("/needs-you");
+    const alert = page.getByRole("alert").filter({ hasText: "Couldn't load messages" });
+    await expect(alert).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Nothing needs you" })).toBeVisible();
+    fail = false;
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Nothing needs you" })).toBeVisible();
+  });
+});
+
 test("live rows on SSE: new merge arrives unselected, a cleared one leaves", async ({
   fake,
   page,

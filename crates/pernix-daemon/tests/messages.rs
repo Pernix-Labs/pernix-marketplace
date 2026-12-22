@@ -141,10 +141,11 @@ async fn messages_senders_and_image_paths() {
     let f = ok(&idem(&fm, "f-1").post_json(&finish, &result).await);
     assert_eq!(f["state"], "done", "{f}");
     assert_eq!(f["result"]["text"], "Done.", "{f}");
-    err(
+    let e = err(
         &idem(&fm, "q-3").post_json(&question, &ask("Late?")).await,
-        404,
+        409,
     );
+    assert_eq!(e["kind"], "rule", "{e}");
     assert_eq!(
         ok(&fm.get("/api/messages").await)["messages"]
             .as_array()

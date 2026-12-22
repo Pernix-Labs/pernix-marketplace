@@ -301,6 +301,7 @@ fn finish_deletes_the_message() {
     ask(&mut c, id, "q1", "Which page?").unwrap();
     answer(&mut c, id, "a1", 1, "Settings").unwrap();
     let f = finish(&mut c, id, "f1", "Created.", vec![]).unwrap();
+    assert_eq!(f.images[0].path, None, "the file is gone");
     assert_eq!(f.result.unwrap().text, "Created.");
     assert_eq!(env.folders(), [kept.to_string()]);
     let open = c.messages(Channel::CliTerminal, &mut render()).messages;
@@ -370,8 +371,9 @@ fn steps_by_state() {
     );
     let f = finish(&mut c, id, "f1", "Done.", vec![]).unwrap();
     assert_eq!(f.state, MessageState::Done);
-    // After the delete, a finish or submit retry replays the finished message (review F1, F3).
+    // After the delete, every retry replays the finished message, a new step is refused.
     assert_eq!(finish(&mut c, id, "f1", "Done.", vec![]).unwrap(), f);
+    assert_eq!(ask(&mut c, id, "q2", "Phone too?").unwrap(), f);
     assert_eq!(
         rule(finish(&mut c, id, "f1", "Other.", vec![])),
         RuleError::IdempotencyConflict
@@ -385,7 +387,7 @@ fn steps_by_state() {
         answer(&mut c, id, "a2", 2, "x"),
         finish(&mut c, id, "f2", "Done.", vec![]),
     ] {
-        assert!(matches!(r, Err(CoreError::NoEntry("message"))), "{r:?}");
+        assert_eq!(refusal(r), MessageRefusal::Done);
     }
     // Only the human in the web app sends, only the foreman asks and finishes.
     let key = parse_idem_key("z").unwrap();
