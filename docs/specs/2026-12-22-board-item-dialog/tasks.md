@@ -126,7 +126,7 @@ PR text carries: what changed for human (card click opens dialog, id link opens 
   - Gate: web gates 1-5.
   - Acceptance: gates green, existing `router.test.ts`, `guard.test.ts`, `query.test.ts` tests unchanged and green. Off `/board` every `navigate` behaves as before. `worker_done`: entry line of `check-size.mjs`.
 
-- [ ] 2 Item header inside dialog
+- [x] 2 Item header inside dialog
   - Files: web/src/item/lazy.tsx, web/src/item/Header.tsx
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
