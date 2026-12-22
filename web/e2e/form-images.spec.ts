@@ -150,6 +150,11 @@ test("New item: images show as thumbnails from the files in the browser; one ope
   expect(fake.requests.filter((r) => /^GET .*(images|attachments|uploads)/.test(r))).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "two.png" })).toHaveCount(0);
+  await expect.poll(async () => (await revoked()).length).toBe(2);
+  expect(await revoked()).not.toContain(one);
+  await page.evaluate(() => {
+    (window as unknown as { revoked: string[] }).revoked.length = 0;
+  });
   await thumbs.first().getByRole("button", { name: "Remove" }).click();
   await expect(thumbs).toHaveCount(1);
   await expect.poll(revoked).toEqual([one]);

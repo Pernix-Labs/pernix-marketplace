@@ -44,7 +44,7 @@ fn route_404(r: &Reply) -> bool {
             .is_ok_and(|v| v["detail"]["not-found"]["id"] == "route")
 }
 
-/// `headers.rs` set, unchanged from main (R5.1).
+/// `headers.rs` set of R5.1, with `img-src 'self' blob:` added to the CSP for thumbnails of files in the browser.
 fn secure(r: &Reply, what: &str) {
     assert_eq!(
         header(r, "content-security-policy"),

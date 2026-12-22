@@ -491,7 +491,7 @@ test("thread-resolved refusal gives the text back; it waits for Reopen (F1, P156
   await expect(page).toHaveURL(`/items/${ID}`);
 });
 
-test("a file dragged onto the reply box drops into the upload flow, stub and editor (F6)", async ({
+test("a file dragged onto the reply box drops into the upload flow, stub and editor (F6); its image view outlives a remount of the composer", async ({
   fake,
   page,
 }) => {
@@ -523,6 +523,19 @@ test("a file dragged onto the reply box drops into the upload flow, stub and edi
   });
   await expect(page.locator(".px-upload")).toHaveCount(2);
   await expect(reply(page)).toHaveValue("");
+  await page.getByRole("button", { name: "one.png" }).click();
+  await expect(page.getByRole("dialog", { name: "one.png" })).toContainText("1 of 2");
+  // Crossing 640 px remounts the thread and its composer, which frees its thumbnails' URLs.
+  const wide = (page.viewportSize()?.width ?? 0) >= 640;
+  await page.setViewportSize({ width: wide ? 393 : 1280, height: 900 });
+  await expect(page.locator(wide ? ".px-mhead" : ".px-topbar")).toBeVisible();
+  await page.getByRole("button", { name: "Next image" }).click();
+  const two = page.getByRole("dialog", { name: "two.png" });
+  await expect
+    .poll(() => two.getByRole("img").evaluate((i) => (i as HTMLImageElement).naturalWidth))
+    .toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(two).toHaveCount(0);
 });
 
 test("a lost-response Post then Retry opens one thread; the card is locked meanwhile (F2, F3)", async ({

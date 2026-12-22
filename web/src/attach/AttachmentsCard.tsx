@@ -38,11 +38,12 @@ function Thumb({ item, a }: { item: string; a: AttachmentView }) {
     <button
       type="button"
       class="px-att__thumb"
+      data-pic={a.id}
       aria-label={a.name}
       onClick={(e) => {
         const thumb = e.currentTarget;
         import("./upload").then(
-          (m) => m.openImage(thumb, item, a),
+          (m) => m.openImage(thumb, { ...a, src: attachmentUrl(item, a.id) }),
           () => toast("error", OPEN_FAILED),
         );
       }}
