@@ -1,7 +1,7 @@
 import { renderToString } from "preact-render-to-string";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { AgentEntryView, AgentMatrixView } from "../api";
-import { CODEX_WHY, chosen, commandOf, options, PLUGIN_URL, typeOn } from "./foreman";
+import { CODEX_WHY, chosen, commandOf, NONE_CAN, options, PLUGIN_URL, typeOn } from "./foreman";
 
 const H = vi.hoisted(() => ({ m: null as unknown, failed: false }));
 vi.mock("../ui/media", () => ({ useMobile: () => false }));
@@ -133,6 +133,14 @@ describe("card states", () => {
   test("the default agent's command is shown in the code block", () => {
     H.m = matrix(ALL);
     expect(render()).toContain("claude --agent pernix:pernix-foreman");
+  });
+
+  test("Orca's antigravity id offers Antigravity with the agy command", () => {
+    H.m = matrix([agent("antigravity", "antigravity", true)]);
+    const html = render();
+    expect(html).not.toContain(NONE_CAN);
+    expect(html).toContain(">Antigravity<");
+    expect(html).toContain("agy --agent pernix-foreman");
   });
 });
 

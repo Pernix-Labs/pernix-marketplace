@@ -1,4 +1,5 @@
 import type { AgentEntryView } from "../api";
+import { agentLabel } from "../text/labels";
 
 export const FOREMAN_HASH = "#start-a-foreman";
 export const PLUGIN_URL = "https://github.com/Pernix-Labs/pernix-marketplace#install";
@@ -16,6 +17,8 @@ const COMMANDS = new Map<string, { cmd: string; note?: string }>([
   ["claude", { cmd: "claude --agent pernix:pernix-foreman" }],
   ["opencode", { cmd: "opencode", note: "Then type /agents and pick pernix-foreman." }],
   ["agy", { cmd: "agy --agent pernix-foreman" }],
+  // Orca reports the agent as `antigravity`; the executable is `agy`.
+  ["antigravity", { cmd: "agy --agent pernix-foreman" }],
 ]);
 
 export const commandOf = (agent: string | null) => (agent ? COMMANDS.get(agent) : undefined);
@@ -25,7 +28,7 @@ export type Option = { value: string; label: string; disabled?: boolean; helper?
 export function options(agents: AgentEntryView[]): Option[] {
   const ok = agents
     .filter((a) => COMMANDS.has(a.name))
-    .map((a) => ({ value: a.name, label: a.label }));
+    .map((a) => ({ value: a.name, label: agentLabel(a.name) }));
   const codex = agents
     .filter((a) => a.name === "codex")
     .map((a) => ({ value: a.name, label: a.label, disabled: true, helper: CODEX_WHY }));
