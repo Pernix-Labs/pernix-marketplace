@@ -114,6 +114,7 @@ fn gone_client_stops_replay_slices() {
 async fn stalled_watch_reader_is_disconnected_after_the_bound() {
     let mut d = Daemon::new("watch-stall");
     d.procs = Some(support::outside_peer());
+    d.stall = Some(Duration::from_secs(1));
     one_repo(&d, "alice", &[A]);
     let session = seed_session(&d);
     d.start();
@@ -139,6 +140,23 @@ async fn stalled_watch_reader_is_disconnected_after_the_bound() {
         "{}",
         String::from_utf8_lossy(&head)
     );
+    // Only the hello frame, before any load: its stream id is the engine's handle on this arm.
+    let key = b"\"watch\":\"";
+    let mut hello = Vec::new();
+    while !hello
+        .windows(key.len() + 17)
+        .any(|w| w.starts_with(key) && w.ends_with(b"\""))
+    {
+        s.read_exact(&mut b).await.expect("hello");
+        hello.push(b[0]);
+    }
+    let at = hello
+        .windows(key.len())
+        .position(|w| w == key)
+        .expect("watch")
+        + key.len();
+    let sid = u64::from_str_radix(std::str::from_utf8(&hello[at..at + 16]).expect("hex"), 16)
+        .expect("sid");
     // Far more frames than the socket, hyper and the stream channel buffer; nobody reads them.
     let h = human(&d, &session);
     for i in 0..300 {
@@ -150,8 +168,22 @@ async fn stalled_watch_reader_is_disconnected_after_the_bound() {
         )
         .await;
     }
-    // Not reading: the blocked send passes its deadline meanwhile.
-    tokio::time::sleep(sse::STALL + Duration::from_secs(3)).await;
+    // Not reading: the blocked send passes the 1 s bound; the engine then drops the arm.
+    let core = d.running.as_ref().expect("up").core().expect("core");
+    let live = || {
+        core.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .watch()
+            .is_live(sid)
+    };
+    let end = Instant::now() + Duration::from_secs(10);
+    while live() {
+        assert!(
+            Instant::now() < end,
+            "stream {sid:016x} still live 10 s after the creates"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     let t = Instant::now();
     let mut rest = Vec::new();
     let eof = tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut rest)).await;
