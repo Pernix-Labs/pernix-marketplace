@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-23T06:40:00Z
-updatedAt: 2026-12-23T06:40:00Z
-approvedAt: 2026-12-23T06:26:26Z
+updatedAt: 2026-12-23T08:06:42Z
+approvedAt: 2026-12-23T08:06:42Z
 ---
 
 <!--
@@ -36,13 +36,13 @@ Covers: R1.1-R1.4, R2.1
 
 1. Head and base: `pnpm run e2e -- --list --project=mobile > mobile.txt`, same for `--project=desktop`.
 2. Diff the two `desktop` lists.
-3. Head `mobile.txt`: check spec set equals C1 match list (51) and contains `board`, `item`, `nav`, `form-create`. Check no `fake.spec.ts`, no `perf.spec.ts`.
+3. Head `mobile.txt`: check spec set equals C1 match list (56): keep-rule `/\bisMobile\b|viewportSize\(\)|\bproject\.name\b/` plus smoke set `board`, `item`, `nav`, `form-create` and layout set `project-history`. Check no `fake.spec.ts`, no `perf.spec.ts`.
 4. Base: `grep -ln "skip(!isMobile" web/e2e/*.spec.ts`. Each test in those specs with a `!isMobile` skip (44) is in head `mobile.txt`.
 5. Head `desktop.txt` contains `fake.spec.ts`, 42 tests.
 6. Diff `--stat` over `web/`: config change only in `web/playwright.config.ts`. No spec edited for scope marks.
 7. `pnpm run e2e -- --project=mobile`.
 
-Expected: desktop lists identical. Mobile spec set as C1. All 44 mobile-only tests listed. fake.spec on desktop only. Mobile run green, no new failures vs base.
+Expected: desktop lists identical. Mobile spec set equals C1 list, 56 specs. All 44 mobile-only tests listed. fake.spec on desktop only. Mobile run green, no new failures vs base.
 
 ### TC2 axe scope
 
@@ -117,9 +117,9 @@ Expected: step 3 green, faster than base. Step 4 green both ways, no leaked temp
 Covers: R8.1, R8.2
 
 1. Read `crates/pernix-engine/src/core.rs`: `seam_ring_cap` under `#[cfg(feature = "seams")]`. No new `Config` field.
-2. Diff `crates/pernix-daemon/tests/events.rs`: `const CAP: usize = 64`, `core.lock().seam_ring_cap(CAP)` after `d.start()` before any stream, loop bound `CAP`. Overflow and stalled-subscriber asserts unchanged.
+2. Diff `crates/pernix-daemon/tests/events.rs`: `const CAP: usize = 128`, `core.lock().seam_ring_cap(CAP)` after `d.start()` before any stream, loop bound `CAP`. Overflow and stalled-subscriber asserts unchanged.
 3. `cargo nextest run -p pernix-daemon --all-features --test events ring_overflow_and_stalled_subscriber`.
-4. Mutation, scratch only: loop bound `CAP - 10`. Rerun. Revert.
+4. Mutation, scratch only: loop bound `CAP - 10` (CAP 128: 40 creates fill positions 1-81, 64 would break head replay from 1, R8.2 overrun kept). Rerun. Revert.
 
 Expected: step 3 green. Step 4 fails the overflow assert.
 
@@ -204,3 +204,4 @@ Expected: table with baseline and PR run side by side, both run ids, macOS marke
 ## Changelog
 
 - 2026-12-23: first draft.
+- 2026-12-23: TC1 mobile set = revised C1 (56 specs, `project.name`, layout set `project-history`). TC8 CAP 64 -> 128 (ruling msg_be8e50c1c915).
