@@ -2388,6 +2388,7 @@ fn sched_next_skips_parked_ops() {
 
 #[test]
 fn bind_login_rescans_when_the_machine_write_fails() {
+    pernix_store::seam_short_busy_ladder();
     let env = Env::new();
     let main = env.s.repo("r");
     let mut first = env.core(&main, "data1", "alice");
@@ -3350,6 +3351,7 @@ fn first_item_pushes_only_to_an_origin_the_login_owns() {
 /// A failed automatic bind reports once, not on every later try.
 #[test]
 fn failed_auto_bind_reports_once() {
+    pernix_store::seam_short_busy_ladder();
     let env = Env::new();
     let data = env.s.root.join("data");
     let mut core = Core::open(env.config(&data), &[], 7);
