@@ -206,7 +206,7 @@ All tasks merged back: full `cargo test --workspace --all-features --no-fail-fas
     3. `ci_due_allocates_nothing`: one `world(&s, false, SMALL)`, assert not due and count, then `to_pr(&mut core, id)`, assert due and count. Both `(0, 0)` asserts and messages stay.
   - Acceptance: Rust gates green for `pernix-daemon` (`cargo test -p pernix-daemon --all-features --test alloc` at least, then the crate). Every zero-bound test still asserts `(0, 0)`.
 
-- [ ] 8 bell.rs condition waits (A12, Rust)
+- [x] 8 bell.rs condition waits (A12, Rust)
   - Files: crates/pernix-daemon/tests/bell.rs
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
