@@ -36,6 +36,12 @@ thread_local! {
     static THREAD_SPAWNS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(feature = "seams")]
+thread_local! {
+    /// The busy ladder `exec` sleeps through on the calling thread; tests shorten it.
+    static LADDER: std::cell::Cell<&'static [u64]> = const { std::cell::Cell::new(&BUSY_LADDER_MS) };
+}
+
 pub(crate) const MIN_VERSION: (u32, u32, u32) = (2, 31, 0);
 const NEED: &str = "2.31.0";
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -169,7 +175,7 @@ impl Git {
         index_file: Option<&Path>,
         limit: Duration,
     ) -> Result<Vec<u8>, StoreError> {
-        let mut ladder = BUSY_LADDER_MS.iter();
+        let mut ladder = ladder().iter();
         let mut cleared = false;
         loop {
             let cmd = self.command(dir, args, index_file);
@@ -277,6 +283,20 @@ pub(crate) fn spawns() -> u64 {
 #[cfg(test)]
 pub(crate) fn thread_spawns() -> u64 {
     THREAD_SPAWNS.with(std::cell::Cell::get)
+}
+
+fn ladder() -> &'static [u64] {
+    #[cfg(feature = "seams")]
+    return LADDER.with(std::cell::Cell::get);
+    #[cfg(not(feature = "seams"))]
+    &BUSY_LADDER_MS
+}
+
+/// Test seam: busy retries on the calling thread sleep 1 ms each, same count as the real ladder.
+#[cfg(feature = "seams")]
+#[doc(hidden)]
+pub fn seam_short_busy_ladder() {
+    LADDER.with(|l| l.set(&[1; 6]));
 }
 
 fn timeout(op: GitOp) -> Duration {

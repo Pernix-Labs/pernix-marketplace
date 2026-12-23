@@ -29,6 +29,8 @@ pub use crash::CrashPoint;
 pub use error::{Corruption, GitOp, StoreError};
 pub use frontmatter::FmError;
 pub use git::GitEnv;
+#[cfg(feature = "seams")]
+pub use git::seam_short_busy_ladder;
 pub use index::{Entry, Index, SealState, Who};
 pub use layout::validate_login;
 pub use remote::{
