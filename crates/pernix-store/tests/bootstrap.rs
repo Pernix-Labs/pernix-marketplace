@@ -165,16 +165,18 @@ fn occupied_path_is_refused_and_kept() {
 /// Pernix made the data folder again beside that registration, and the text keeps both indexes.
 #[test]
 fn staged_file_of_a_lost_user_worktree_never_reaches_the_board() {
+    let template = Scratch::new();
+    let first = template.repo("r");
+    drop(open(&template, &first, Some("alice")).unwrap());
+    template.ok(&first, &["worktree", "remove", "--force", ".pernix"]);
     for case in ["branch", "detached", "locked", "other case", "live"] {
-        let s = Scratch::new();
-        let main = s.repo("r");
         let dir = match case {
-            "other case" | "live" if !main.join(".GIT").exists() => continue, // two folders on this disk
+            "other case" | "live" if !first.join(".GIT").exists() => continue, // two folders on this disk
             "other case" | "live" => ".PERNIX",
             _ => ".pernix",
         };
-        drop(open(&s, &main, Some("alice")).unwrap());
-        s.ok(&main, &["worktree", "remove", "--force", ".pernix"]);
+        let s = Scratch::copy_of(&template);
+        let main = s.root.join("r");
         let kind: &[&str] = match case {
             "detached" => &["--detach"],
             _ => &["-b", "feat"],
