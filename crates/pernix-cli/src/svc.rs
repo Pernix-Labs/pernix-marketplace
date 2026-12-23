@@ -65,6 +65,15 @@ fn local(e: impl std::fmt::Display) -> (Local, String) {
     (Local::Local, e.to_string())
 }
 
+/// `Bounds::FAST` only in fake builds that ask for it; product builds always wait `DEFAULT`.
+fn bounds(env: &Env) -> Bounds {
+    if cfg!(feature = "fake") && env.pernix_test_svc_fast.is_some() {
+        Bounds::FAST
+    } else {
+        Bounds::DEFAULT
+    }
+}
+
 /// What every verb reads: data dir, path table, fake manager dir.
 struct Ctx<'e> {
     env: &'e Env,
@@ -269,7 +278,7 @@ fn restart_for_mismatch(
         data,
         def: &def,
         command,
-        bounds: Bounds::DEFAULT,
+        bounds: bounds(env),
     };
     pernix_svc::stop::restart(&t, &mut *mgr, daemon).map_err(op_err)?;
     Ok(())
@@ -394,7 +403,7 @@ fn install(ctx: &Ctx<'_>, from: Option<&Path>, respect_uninstall: bool) -> Res {
             version: VERSION,
             protocol: PROTOCOL,
             command: "pernix daemon install",
-            bounds: Bounds::DEFAULT,
+            bounds: bounds(ctx.env),
             probe: pernix_svc::version::probe,
             respect_uninstall,
         };
@@ -519,7 +528,7 @@ fn uninstall(ctx: &Ctx<'_>, purge: bool) -> Res {
         os: ctx.os(),
         purge,
         command: "pernix daemon uninstall",
-        bounds: Bounds::DEFAULT,
+        bounds: bounds(ctx.env),
         systemroot,
     };
     let rep = purge::uninstall(&u, &mut *mgr, &ctx.daemon()).map_err(op_err)?;
@@ -610,7 +619,7 @@ fn op(ctx: &Ctx<'_>, verb: Verb) -> Res {
         data: &ctx.data,
         def: &def,
         command,
-        bounds: Bounds::DEFAULT,
+        bounds: bounds(ctx.env),
     };
     let (stopped, id) = match verb {
         Verb::Stop => (

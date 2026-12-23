@@ -53,6 +53,8 @@ pub struct Env {
     pub pernix_test_orca: Option<OsString>,
     /// `worker-start` kill bound in ms for tests; honoured only by fake-feature builds.
     pub pernix_test_kill_ms: Option<OsString>,
+    /// Short svc hang bounds (`Bounds::FAST`) for tests; honoured only by fake-feature builds.
+    pub pernix_test_svc_fast: Option<OsString>,
     /// `pernix migrate` stops as if request n failed; honoured only by fake-feature builds.
     pub pernix_test_migrate_fail_at: Option<OsString>,
 }
@@ -78,6 +80,10 @@ impl Env {
             pernix_svc_fake: var("PERNIX_SVC_FAKE"),
             pernix_test_orca: var("PERNIX_TEST_ORCA"),
             pernix_test_kill_ms: var("PERNIX_TEST_KILL_MS"),
+            #[cfg(feature = "fake")]
+            pernix_test_svc_fast: var("PERNIX_TEST_SVC_FAST"),
+            #[cfg(not(feature = "fake"))]
+            pernix_test_svc_fast: None,
             pernix_test_migrate_fail_at: var("PERNIX_TEST_MIGRATE_FAIL_AT"),
         }
     }
