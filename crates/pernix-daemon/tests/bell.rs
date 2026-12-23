@@ -18,6 +18,7 @@ use http_body_util::{BodyExt as _, Empty};
 use hyper_util::rt::TokioIo;
 #[cfg(unix)]
 use pernix_api::peer::ExecEnv;
+use pernix_engine::journal::Out;
 use pernix_engine::watch::{KNOWN_LIVE, SETTLED};
 use pernix_orca::bell::{self, Mailbox, Ring};
 use serde_json::{Value, json};
@@ -102,6 +103,37 @@ async fn until_sends(d: &Daemon, n: usize) -> Vec<String> {
         assert!(
             Instant::now() < end,
             "timed out waiting for {n} sends: {s:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Polls up to 10 s until `n`'s key folded a failed ring (`fold_bell` records `Out::Unknown`).
+async fn until_failed_ring(d: &Daemon, n: &str) {
+    let h = handle(n);
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        let bell = {
+            let core = d.running.as_ref().expect("up").core().expect("core");
+            let c = core
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            c.watch()
+                .state()
+                .keys
+                .values()
+                .find(|k| k.handles.iter().any(|x| x.as_str() == h))
+                .map(|k| k.bell.clone())
+        };
+        if bell
+            .as_ref()
+            .is_some_and(|b| !b.inflight && b.out == Some(Out::Unknown))
+        {
+            return;
+        }
+        assert!(
+            Instant::now() < end,
+            "timed out waiting for {n}'s failed ring: {bell:?}"
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -411,7 +443,6 @@ async fn mailbox_world(tag: &str) -> (Daemon, Vec<String>, Vec<String>, Vec<Stri
     create(&human(&d, &s), "b1", "task", "Rings the live ones").await;
     let want = 1 + live.len();
     settle(&d, want).await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
     let live_to: Vec<String> = live.iter().map(|n| handle(n)).collect();
     let settled_to: Vec<String> = settled.iter().map(|s| handle(&s.0)).collect();
     let sent = sends(&d);
@@ -632,7 +663,7 @@ async fn views_independent_of_doorbell() {
         let id = create(&h, "v1", "task", "Viewed").await;
         if mode == "absent" {
             d.clock.advance(SETTLE);
-            tokio::time::sleep(Duration::from_secs(3)).await;
+            until_failed_ring(&d, W).await;
             assert!(sends(&d).is_empty());
         } else {
             settle(&d, 1).await;
