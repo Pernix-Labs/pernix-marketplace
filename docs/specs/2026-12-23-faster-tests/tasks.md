@@ -139,7 +139,7 @@ All tasks merged back: full `cargo test --workspace --all-features --no-fail-fas
     4. A case changes result because copied index is stat-dirty -> `copy_of` runs `git update-index -q --refresh` in each copied worktree (design C7 "Stat risk"). Say in `worker_done` whether it was needed.
   - Acceptance: Rust gates green for `pernix-store`. Every converted test passes with unchanged assertions, each case owns its copy (R7.3). `worker_done` lists each converted test with before/after wall time.
 
-- [ ] 3 Prepared world copy in engine core.rs (A4, engine part)
+- [x] 3 Prepared world copy in engine core.rs (A4, engine part)
   - Deps: 1, 2
   - Files: crates/pernix-engine/tests/core.rs
   - Agent: claude:claude-opus-5-5:medium
