@@ -242,7 +242,7 @@ All tasks merged back: full `cargo test --workspace --all-features --no-fail-fas
     3. Compare the computed list with design C1 "Today's match (51 specs)". Different -> list differences in `worker_done`. A spec with a `!isMobile` skip missing from the list -> ask.
   - Acceptance: web gates green. `pnpm exec playwright test --list --project=mobile` holds no `fake.spec.ts` and every test that today runs on mobile only (44 tests, R1.3). Desktop list identical to before (`--list --project=desktop`, diff before/after).
 
-- [ ] 11 axe scope (A10)
+- [x] 11 axe scope (A10)
   - Files: web/e2e/axe.spec.ts
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
