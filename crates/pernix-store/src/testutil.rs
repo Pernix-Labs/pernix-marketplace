@@ -70,18 +70,33 @@ impl Scratch {
     /// rewritten to the new root in every file outside `objects/` dirs.
     pub fn copy_of(template: &Scratch) -> Self {
         let s = Self::new();
-        let native = template.root.to_string_lossy().into_owned();
-        let to = s.root.to_string_lossy().into_owned();
+        // The store writes canonical paths: on Windows CI `temp_dir()` is `C:\Users\RUNNER~1\...`
+        // but git and the store record `C:\Users\runneradmin\...`, so rewrite both roots.
+        let canon = |p: &Path| {
+            let c = p.canonicalize().expect("canonical scratch root");
+            let c = c.to_string_lossy().into_owned();
+            c.strip_prefix(r"\\?\")
+                .map_or_else(|| c.clone(), str::to_owned)
+        };
+        let roots = [
+            (canon(&template.root), canon(&s.root)),
+            (
+                template.root.to_string_lossy().into_owned(),
+                s.root.to_string_lossy().into_owned(),
+            ),
+        ];
         // Native, `/`-separated and backslash-escaped (git config, JSON) forms of each root.
         let mut forms: Vec<(String, String)> = Vec::new();
-        for f in [
-            |p: &str| p.to_owned(),
-            |p: &str| p.replace('\\', "/"),
-            |p: &str| p.replace('\\', "\\\\"),
-        ] {
-            let form = (f(&native), f(&to));
-            if !forms.contains(&form) {
-                forms.push(form);
+        for (native, to) in &roots {
+            for f in [
+                |p: &str| p.to_owned(),
+                |p: &str| p.replace('\\', "/"),
+                |p: &str| p.replace('\\', "\\\\"),
+            ] {
+                let form = (f(native), f(to));
+                if !forms.contains(&form) {
+                    forms.push(form);
+                }
             }
         }
         copy_tree(&template.root, &s.root, &forms, false);
