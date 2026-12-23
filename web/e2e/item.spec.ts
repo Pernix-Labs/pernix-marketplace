@@ -490,9 +490,7 @@ test("prefetch: card pointerenter starts the chunk fetch, once", async ({ fake, 
   await expect.poll(() => chunks.length).toBe(1);
   await page.locator(".px-card").nth(1).hover();
   await page.locator(".px-card").nth(0).hover();
-  const later = page.waitForRequest("**/healthz");
-  await page.evaluate(() => fetch("/healthz").then(() => {}));
-  await later; // a chunk fetch started by the hovers would be seen before it
+  await settled(page, fake); // a chunk fetch started by the hovers would be seen before it
   expect(chunks).toHaveLength(1);
 });
 

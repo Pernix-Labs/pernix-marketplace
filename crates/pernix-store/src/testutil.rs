@@ -72,9 +72,13 @@ impl Scratch {
         let s = Self::new();
         // The store writes canonical paths: on Windows CI `temp_dir()` is `C:\Users\RUNNER~1\...`
         // but git and the store record `C:\Users\runneradmin\...`, so rewrite both roots.
+        // Mirrors `canonical` in `worktree.rs` (this file is also built without the crate).
         let canon = |p: &Path| {
             let c = p.canonicalize().expect("canonical scratch root");
             let c = c.to_string_lossy().into_owned();
+            if let Some(rest) = c.strip_prefix(r"\\?\UNC\") {
+                return format!(r"\\{rest}");
+            }
             c.strip_prefix(r"\\?\")
                 .map_or_else(|| c.clone(), str::to_owned)
         };
@@ -99,6 +103,8 @@ impl Scratch {
                 }
             }
         }
+        // Longest first, so a form that starts with another wins where both match.
+        forms.sort_by_key(|(old, _)| std::cmp::Reverse(old.len()));
         copy_tree(&template.root, &s.root, &forms, false);
         s
     }
@@ -191,9 +197,7 @@ fn copy_tree(from: &Path, to: &Path, forms: &[(String, String)], objects: bool) 
         }
         let mut bytes = fs::read(&src).expect("read template file");
         if !objects {
-            for (old, new) in forms {
-                bytes = replace(&bytes, old.as_bytes(), new.as_bytes());
-            }
+            bytes = replace(&bytes, forms);
         }
         fs::write(&dst, &bytes).expect("write copy");
         let f = fs::OpenOptions::new()
@@ -207,12 +211,17 @@ fn copy_tree(from: &Path, to: &Path, forms: &[(String, String)], objects: bool) 
     }
 }
 
-fn replace(hay: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
+/// Replaces every form in one left-to-right pass (first match in `forms` order wins), never
+/// rescanning output: a new root can hold an old one (`...-2` in `...-21`).
+fn replace(hay: &[u8], forms: &[(String, String)]) -> Vec<u8> {
     let mut out = Vec::with_capacity(hay.len());
     let mut i = 0;
     while i < hay.len() {
-        if hay[i..].starts_with(old) {
-            out.extend_from_slice(new);
+        if let Some((old, new)) = forms
+            .iter()
+            .find(|(o, _)| hay[i..].starts_with(o.as_bytes()))
+        {
+            out.extend_from_slice(new.as_bytes());
             i += old.len();
         } else {
             out.push(hay[i]);
