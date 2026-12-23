@@ -112,7 +112,7 @@ All tasks merged back: full `cargo test --workspace --all-features --no-fail-fas
 
 ## Tasks
 
-- [ ] 1 Busy ladder seam (A11)
+- [x] 1 Busy ladder seam (A11)
   - Files: crates/pernix-store/src/git.rs, crates/pernix-store/src/lib.rs, crates/pernix-store/Cargo.toml, crates/pernix-engine/Cargo.toml, crates/pernix-engine/tests/core.rs
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
