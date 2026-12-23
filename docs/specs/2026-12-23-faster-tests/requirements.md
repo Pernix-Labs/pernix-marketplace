@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-23T06:06:51Z
-updatedAt: 2026-12-23T06:08:50Z
-approvedAt: 2026-12-23T06:09:39Z
+updatedAt: 2026-12-23T06:20:34Z
+approvedAt: 2026-12-23T06:21:55Z
 ---
 
 <!--
@@ -52,7 +52,7 @@ Coverage given up, accepted by human (thread th_a6a0c29b3d, item moved to planne
 ## Non-goals
 
 - **NG1.** A7 (resolve git once per process). Product change; task it_64d6ca2146.
-- **NG2.** Changes outside the report's file list for each A-change.
+- **NG2.** Changes outside the report's file list for each A-change, except the plumbing files named in Constraints (foreman ruling msg_340dc3f32ba2).
 - **NG3.** Full one-by-one duplicate audit of Rust tests. Report did not do one.
 - **NG4.** New tests, except where a seam needs one to keep the default tested (ruling "do not add more tests than necessary").
 - **NG5.** Sleeps at `crates/pernix-daemon/tests/bell.rs:333,577,639,717` and `crates/pernix-daemon/tests/watch_stream.rs:90`. Not in A12's file list; each change keeps the report's file list (ruling on Q1).
@@ -102,7 +102,7 @@ Coverage given up, accepted by human (thread th_a6a0c29b3d, item moved to planne
 
 ### Requirement 8: Event ring seam (A5)
 
-1. `Core` SHALL take the event ring size as a config value with default `2048` (`RING_CAP`).
+1. A test SHALL set the event ring size through `Core::seam_ring_cap`, a method gated by feature `seams`, not a `Config` field. Default stays `RING_CAP` (`2048`).
 2. WHEN `ring_overflow_and_stalled_subscriber` runs THEN it SHALL set a small ring (report: 64) and overrun it.
 3. WHEN no ring size is given THEN `Core` SHALL use `2048`.
 
@@ -140,6 +140,8 @@ Coverage given up, accepted by human (thread th_a6a0c29b3d, item moved to planne
 ## Constraints
 
 - Change only files in the report's list for each A-change (NG2). Product files only: `crates/pernix-engine/src/events.rs`, `crates/pernix-api/src/{sse,watch}.rs`, `crates/pernix-cli/src/svc.rs`, `crates/pernix-svc/src/stop.rs`, `crates/pernix-store/src/git.rs`, and `crates/pernix-store/src/testutil.rs` (test util), plus `.github/workflows/build.yml` for A3/A6 switches.
+- Plumbing files allowed beyond the report lists (foreman ruling msg_340dc3f32ba2): `crates/pernix-engine/src/core.rs`, `crates/pernix-engine/Cargo.toml`, `crates/pernix-api/src/{lib,routes}.rs`, `crates/pernix-daemon/src/main.rs`, `crates/pernix-daemon/tests/support/mod.rs`, `crates/pernix-daemon/tests/svc_ops.rs`, `crates/pernix-cli/src/lib.rs`, `crates/pernix-store/src/lib.rs`, `crates/pernix-store/Cargo.toml` (new `seams` feature), `web/e2e/clock.ts`. Plumbing only: no behaviour or default change. Seams exist only in test builds.
+- Task it_64d6ca2146 changes `crates/pernix-store/src/git.rs` at the same time. This spec's `git.rs` change stays limited to the busy-ladder seam (R11).
 - No new dependency, action or tool. pnpm only.
 - No test that depends on wall-clock time, sleeps or fixed timeouts (item rule).
 - Verify: `cargo test --workspace --all-features --no-fail-fast`, `cargo fmt --check`, every CI clippy line (`.github/workflows/build.yml:50-53`), web tests and typecheck.
@@ -149,3 +151,4 @@ Coverage given up, accepted by human (thread th_a6a0c29b3d, item moved to planne
 
 - 2026-12-23: first draft.
 - 2026-12-23: coordinator rulings folded: Q1 O1 (NG5), Q2 O1 (R13.1-2), Q3 O1 (R13.4); Open questions removed.
+- 2026-12-23: foreman ruling msg_340dc3f32ba2 folded: plumbing files (NG2, Constraints), R8.1 `Core::seam_ring_cap`, `git.rs` overlap with it_64d6ca2146 (Constraints).
