@@ -195,7 +195,13 @@ fn copy_tree(from: &Path, to: &Path, forms: &[(String, String)], objects: bool) 
             copy_tree(&src, &dst, forms, objects || e.file_name() == "objects");
             continue;
         }
-        let mut bytes = fs::read(&src).expect("read template file");
+        // The store lock is always empty, and Windows LockFileEx bars reading it while a template
+        // `Repo` (index_behind `World::b`) holds it: recreate it empty.
+        let mut bytes = if src.ends_with("pernix/lock") {
+            Vec::new()
+        } else {
+            fs::read(&src).expect("read template file")
+        };
         if !objects {
             bytes = replace(&bytes, forms);
         }
