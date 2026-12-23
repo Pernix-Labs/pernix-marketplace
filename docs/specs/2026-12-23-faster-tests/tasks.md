@@ -194,7 +194,7 @@ All tasks merged back: full `cargo test --workspace --all-features --no-fail-fas
   - Limit: `svc_cli.rs`, `svc_install.rs` unchanged (install-lock bound is not `Bounds`).
   - Acceptance: Rust gates green for `pernix-svc`, `pernix-cli`, `pernix-daemon`. `cargo test -p pernix-cli` without features passes. Tripwire `crates/pernix-svc/tests/tripwire.rs` green. Three tests each under 10 s.
 
-- [ ] 7 Small alloc worlds (A2)
+- [x] 7 Small alloc worlds (A2)
   - Files: crates/pernix-daemon/tests/alloc.rs
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
