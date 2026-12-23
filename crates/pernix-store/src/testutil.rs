@@ -66,6 +66,28 @@ impl Scratch {
         (true, vars)
     }
 
+    /// A fresh scratch holding a copy of `template`: file mtimes kept, and the template root
+    /// rewritten to the new root in every file outside `objects/` dirs.
+    pub fn copy_of(template: &Scratch) -> Self {
+        let s = Self::new();
+        let native = template.root.to_string_lossy().into_owned();
+        let to = s.root.to_string_lossy().into_owned();
+        // Native, `/`-separated and backslash-escaped (git config, JSON) forms of each root.
+        let mut forms: Vec<(String, String)> = Vec::new();
+        for f in [
+            |p: &str| p.to_owned(),
+            |p: &str| p.replace('\\', "/"),
+            |p: &str| p.replace('\\', "\\\\"),
+        ] {
+            let form = (f(&native), f(&to));
+            if !forms.contains(&form) {
+                forms.push(form);
+            }
+        }
+        copy_tree(&template.root, &s.root, &forms, false);
+        s
+    }
+
     /// Runs `git <args>` in `dir` with `env()` only.
     pub fn git(&self, dir: &Path, args: &[&str]) -> Output {
         let (_, vars) = self.env();
@@ -138,6 +160,51 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// `Scratch::copy_of` walk: `objects` is true under an `objects/` dir (bytes copied as they are).
+fn copy_tree(from: &Path, to: &Path, forms: &[(String, String)], objects: bool) {
+    use std::fs;
+    fs::create_dir_all(to).expect("copy dir");
+    for e in fs::read_dir(from).expect("read template dir") {
+        let e = e.expect("template entry");
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        let meta = e.metadata().expect("template entry meta");
+        if meta.is_dir() {
+            copy_tree(&src, &dst, forms, objects || e.file_name() == "objects");
+            continue;
+        }
+        let mut bytes = fs::read(&src).expect("read template file");
+        if !objects {
+            for (old, new) in forms {
+                bytes = replace(&bytes, old.as_bytes(), new.as_bytes());
+            }
+        }
+        fs::write(&dst, &bytes).expect("write copy");
+        let f = fs::OpenOptions::new()
+            .write(true)
+            .open(&dst)
+            .expect("open copy");
+        f.set_modified(meta.modified().expect("template mtime"))
+            .expect("keep mtime");
+        drop(f);
+        fs::set_permissions(&dst, meta.permissions()).expect("copy permissions");
+    }
+}
+
+fn replace(hay: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(hay.len());
+    let mut i = 0;
+    while i < hay.len() {
+        if hay[i..].starts_with(old) {
+            out.extend_from_slice(new);
+            i += old.len();
+        } else {
+            out.push(hay[i]);
+            i += 1;
+        }
+    }
+    out
 }
 
 /// Injected clock: a `Millis` counter.

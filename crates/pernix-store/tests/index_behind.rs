@@ -189,6 +189,36 @@ impl World {
         Self::running().0
     }
 
+    /// The world to copy per case: built once per test.
+    fn template() -> Self {
+        Self::new()
+    }
+
+    /// A copy of `template` in its own scratch, with B open again.
+    fn from(template: &World) -> Self {
+        let s = Scratch::copy_of(&template.s);
+        // Git gives some paths through symlinks resolved (macOS `/private/var`).
+        let real = template.s.root.canonicalize().unwrap();
+        let at = |p: &Path| {
+            let rel = p
+                .strip_prefix(&template.s.root)
+                .or_else(|_| p.strip_prefix(&real));
+            s.root.join(rel.unwrap())
+        };
+        let (bare, main, data) = (at(&template.bare), at(&template.main), at(&template.data));
+        let (index, old_index) = (at(&template.index), at(&template.old_index));
+        let b = open(&s, &s.root.join("b"), 3).unwrap().0;
+        Self {
+            s,
+            bare,
+            main,
+            data,
+            index,
+            old_index,
+            b,
+        }
+    }
+
     fn git(&self, dir: &Path, args: &[&str]) -> String {
         self.s.ok(dir, args).trim_end().to_owned()
     }
@@ -279,8 +309,9 @@ fn index_behind_is_joined() {
             w.git(&w.data, &["rm", "-rq", &rel(1)]);
         }),
     ];
+    let template = World::template();
     for (name, act) in ways {
-        let mut w = World::new();
+        let mut w = World::from(&template);
         act(&w);
         let reports = w.assert_kept(name, &[1, 2, 3, 4]);
         assert!(joined(&reports), "{name}: {reports:?}");
@@ -309,8 +340,9 @@ fn index_in_step_is_left_alone() {
             fs::write(f, format!("{old} {new}\n")).unwrap();
         }),
     ];
+    let template = World::template();
     for (name, act) in ways {
-        let mut w = World::new();
+        let mut w = World::from(&template);
         act(&w);
         let reports = w.assert_kept(name, &[1, 2, 3, 4]);
         assert!(reports.is_empty(), "{name}: {reports:?}");
@@ -657,13 +689,14 @@ fn failed_join_changes_nothing() {
 #[cfg(unix)]
 #[test]
 fn folder_gone_and_repair_cut_keeps_the_pending_item() {
+    let template = World::template();
     for glob in [
         "*' diff-index '*",
         "*' checkout-index '*",
         "*' worktree repair '*",
         "*' diff-index --cached --name-only '*",
     ] {
-        let mut w = World::new();
+        let mut w = World::from(&template);
         fs::remove_dir_all(&w.data).unwrap();
         open_failing(&w.s, &w.main, glob, 50);
         if glob.contains("checkout") {
@@ -974,8 +1007,9 @@ fn quarantine_lines_survive_a_lost_index() {
 #[test]
 fn quarantine_lines_survive_a_failed_write() {
     use std::os::unix::fs::PermissionsExt;
+    let template = World::template();
     for reset in [false, true] {
-        let w = World::new();
+        let w = World::from(&template);
         fs::write(w.data.join("alice/by-hand.txt"), "by hand\n").unwrap();
         open(&w.s, &w.main, 50).unwrap();
         let man = w.data.join("alice/quarantine.jsonl");
@@ -1092,8 +1126,9 @@ fn git_dir_of_a_cut_repair_put_back_keeps_newer_files() {
 /// DATA-7: a `pending.index` beside a newer write changes nothing, with and without the folder.
 #[test]
 fn old_pending_index_does_not_replace_a_newer_write() {
+    let template = World::template();
     for gone in [false, true] {
-        let mut w = World::new();
+        let mut w = World::from(&template);
         fs::copy(&w.index, w.main.join(".git/pernix/pending.index")).unwrap();
         let saved = w.s.root.join("saved");
         fs::rename(w.main.join(".git/pernix/pending.index"), &saved).unwrap();
@@ -1131,8 +1166,9 @@ fn folder_put_back_after_a_cut_repair_keeps_its_hand_edit() {
 #[cfg(unix)]
 #[test]
 fn gc_after_a_cut_repair_keeps_the_pending_item() {
+    let template = World::template();
     for glob in ["*' checkout-index '*", "*' worktree repair '*"] {
-        let mut w = World::new();
+        let mut w = World::from(&template);
         fs::remove_dir_all(&w.data).unwrap();
         open_failing(&w.s, &w.main, glob, 50);
         w.git(&w.main, &["gc", "-q", "--prune=now"]);
@@ -1155,9 +1191,10 @@ fn object(w: &World, path: &str) -> PathBuf {
 /// Git cannot give back the object of an uncommitted write: the repo stays closed and the index is
 /// the same byte for byte. Once the object is back, every item is on the board.
 fn closed_until_the_object_is_back(fault: &str, spoil: fn(&Path)) {
+    let template = World::template();
     for gone in [false, true] {
         let name = format!("{fault}, folder gone: {gone}");
-        let mut w = World::new();
+        let mut w = World::from(&template);
         let at = object(&w, &format!("{}/item.md", rel(4)));
         if gone {
             fs::remove_dir_all(&w.data).unwrap();
