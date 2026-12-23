@@ -85,6 +85,10 @@ test('each SKILL.md at most 16384 bytes', () => {
   for (const rel of SKILLS) assert.ok(statSync(join(REPO, rel)).size <= 16384, rel)
 })
 
+test('writing is rich markdown with links as [text](url)', () => {
+  has(SKILL.split('\n## ')[0], 'in markdown', '`[text](url)`, never bare URLs', 'commands in backticks')
+})
+
 test('sections in order', () => {
   assert.deepEqual([...SKILL.matchAll(/^## (.+)$/gm)].map((m) => m[1]), SECTIONS)
 })
