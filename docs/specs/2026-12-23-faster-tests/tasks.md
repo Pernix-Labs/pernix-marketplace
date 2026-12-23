@@ -253,7 +253,7 @@ All tasks merged back: full `cargo test --workspace --all-features --no-fail-fas
     2. `MOBILE_PAGES = new Set(["/board", `/items/${ID}`])`. A test runs on `mobile` only if it reads `isMobile` or is a `PAGES` entry in `MOBILE_PAGES`. Every other test starts with `test.skip(isMobile, "same screen as desktop (A10)")`.
   - Acceptance: web gates green. Light desktop scans run the same rule set as before (R3.2). `--list --project=mobile` for `axe.spec.ts` shows only the design C2 mobile screens as runnable.
 
-- [ ] 12 No fixed waits in web e2e (A12, web)
+- [x] 12 No fixed waits in web e2e (A12, web)
   - Files: web/e2e/clock.ts, web/e2e/annotate-delete.spec.ts, web/e2e/drag.spec.ts, web/e2e/filters.spec.ts, web/e2e/form-edit.spec.ts, web/e2e/item.spec.ts, web/e2e/live.spec.ts, web/e2e/move-keyboard.spec.ts, web/e2e/w4-lazy.spec.ts, web/e2e/w5-lazy.spec.ts
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
