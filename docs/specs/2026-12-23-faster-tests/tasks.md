@@ -153,7 +153,7 @@ All tasks merged back: full `cargo test --workspace --all-features --no-fail-fas
   - Limit: change only this test and its local helpers. Task 1's two `seam_short_busy_ladder()` lines stay.
   - Acceptance: Rust gates green for `pernix-engine`. Test passes with every case and assertion unchanged. `worker_done`: before/after wall time.
 
-- [ ] 4 Event ring seam (A5)
+- [x] 4 Event ring seam (A5)
   - Files: crates/pernix-engine/src/events.rs, crates/pernix-engine/src/core.rs, crates/pernix-daemon/tests/events.rs
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
