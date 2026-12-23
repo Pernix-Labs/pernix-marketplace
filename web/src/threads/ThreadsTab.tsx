@@ -9,7 +9,7 @@ import { Banner } from "../ui/Banner";
 import { EmptyState } from "../ui/EmptyState";
 import { useLeaveGuard } from "../ui/guard";
 import { useMobile } from "../ui/media";
-import { composer, dirty, drafts, sentRows } from "./ComposerStub";
+import { composer, dirty, discard, drafts, sentRows } from "./ComposerStub";
 import { NewThread } from "./NewThread";
 import { type Io, landed, queue } from "./send";
 import { Thread } from "./Thread";
@@ -47,7 +47,12 @@ export function ThreadsTab({ view, set, fresh }: TabProps) {
     for (const x of view.threads) for (const p of landed(view.id, x)) sentRows.delete(p.key);
   }, [view.threads, all]);
   // R3.8: drafts survive a thread switch, so moves inside the tab pass.
-  const { dialog } = useLeaveGuard(dirty(view.id), false, (to) => to.split(/[?#]/)[0] === base);
+  const { dialog } = useLeaveGuard(
+    dirty(view.id),
+    false,
+    (to) => to.split(/[?#]/)[0] === base,
+    () => discard(view.id),
+  );
   const size = mobile ? "touch" : "sm";
   const startHref = `${base}?thread=new`;
   const roText = readOnlyText(view, system);
