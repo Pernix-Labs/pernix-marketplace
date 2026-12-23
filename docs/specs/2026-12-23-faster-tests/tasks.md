@@ -1,7 +1,7 @@
 ---
 status: pending-review
 createdAt: 2026-12-23T06:24:00Z
-updatedAt: 2026-12-23T06:26:26Z
+updatedAt: 2026-12-23T06:27:00Z
 approvedAt: null
 ---
 
@@ -27,7 +27,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 
 - 11 roots run in parallel. Only 3 waits (on 1 and 2: both write `crates/pernix-engine/tests/core.rs` or need `Scratch::copy_of`).
 - Every task `Isolation: worktree`: own child worktree from the spec branch, merged back on done. Own scratch `CARGO_TARGET_DIR` per worker.
-- Live workers: coordinator's call. Each Rust worker needs one full scratch target dir: check free disk (8 GiB rule) before each start.
+- Live workers <= 4. Each Rust worker needs one full scratch target dir, verifiers count too: check free disk (8 GiB rule) before each start.
 - One PR for the whole spec. No release, bump or tag.
 - R13 CI time table: coordinator closeout at PR time (design C13). No task.
 
@@ -270,3 +270,4 @@ All tasks merged back: full `cargo test --workspace --all-features --no-fail-fas
 ## Changelog
 
 - 2026-12-23: first draft.
+- 2026-12-23: coordinator ruling: Live workers <= 4 (85 GiB free, verifiers count, 8 GiB check stays).
