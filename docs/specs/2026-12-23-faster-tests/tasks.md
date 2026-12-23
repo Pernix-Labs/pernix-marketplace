@@ -180,7 +180,7 @@ All tasks merged back: full `cargo test --workspace --all-features --no-fail-fas
   - Limit: `watch_stream.rs:90` sleep stays (NG5).
   - Acceptance: Rust gates green for `pernix-api`, `pernix-daemon`. Test passes under 5 s (today over 33 s). `sse.rs` unit test still uses `STALL`.
 
-- [ ] 6 svc hang bounds seam (A9)
+- [x] 6 svc hang bounds seam (A9)
   - Files: crates/pernix-svc/src/stop.rs, crates/pernix-cli/src/svc.rs, crates/pernix-cli/src/lib.rs, crates/pernix-daemon/tests/svc_ops.rs
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
