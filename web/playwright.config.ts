@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 
 const desktop = { viewport: { width: 1440, height: 900 } };
@@ -5,6 +8,15 @@ const desktop = { viewport: { width: 1440, height: 900 } };
 // alone and on one worker. `PERNIX_PERF=1 pnpm run e2e` runs them locally.
 const perf = "perf.spec.ts";
 const perfOnly = process.env.PERNIX_PERF === "1";
+// A1: the phone runs only specs that branch on the viewport, plus a smoke set.
+const e2e = fileURLToPath(new URL("e2e", import.meta.url));
+const smoke = ["board", "item", "nav", "form-create"].map((s) => `${s}.spec.ts`);
+const mobileSpecs = readdirSync(e2e).filter(
+  (f) =>
+    f.endsWith(".spec.ts") &&
+    f !== perf &&
+    (smoke.includes(f) || /\bisMobile\b|viewportSize\(\)/.test(readFileSync(join(e2e, f), "utf8"))),
+);
 
 export default defineConfig({
   testDir: "e2e",
@@ -28,7 +40,7 @@ export default defineConfig({
         { name: "desktop", use: { ...desktop, trace: "retain-on-failure" }, testIgnore: perf },
         {
           name: "mobile",
-          testIgnore: perf,
+          testMatch: mobileSpecs,
           use: {
             viewport: { width: 393, height: 852 },
             isMobile: true,
