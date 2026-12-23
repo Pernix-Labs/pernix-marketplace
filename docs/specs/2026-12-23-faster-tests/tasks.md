@@ -165,7 +165,7 @@ All tasks merged back: full `cargo test --workspace --all-features --no-fail-fas
     3. `crates/pernix-daemon/tests/events.rs` `ring_overflow_and_stalled_subscriber`: `const CAP: usize = 64`. After `d.start()`, before any stream opens, `core.lock().seam_ring_cap(CAP)`. Loop bound `RING_CAP` -> `CAP`. Drop the `RING_CAP` import.
   - Acceptance: Rust gates green for `pernix-engine`, `pernix-daemon`. Unit test at `events.rs` `EventLog::new` still fills `RING_CAP` (R8.3). `RING_CAP` still `2048`.
 
-- [ ] 5 SSE stall seam (A8)
+- [x] 5 SSE stall seam (A8)
   - Files: crates/pernix-api/src/watch.rs, crates/pernix-api/src/lib.rs, crates/pernix-api/src/routes.rs, crates/pernix-daemon/src/main.rs, crates/pernix-daemon/tests/support/mod.rs, crates/pernix-daemon/tests/watch_stream.rs
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
