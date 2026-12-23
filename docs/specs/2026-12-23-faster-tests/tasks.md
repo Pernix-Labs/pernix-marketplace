@@ -218,7 +218,7 @@ All tasks merged back: full `cargo test --workspace --all-features --no-fail-fas
   - Limit: other sleeps in `bell.rs` stay (NG5).
   - Acceptance: Rust gates green for `pernix-daemon` (`--test bell` at least). No `sleep` at the two sites. Both tests keep their assertions. Run each changed test 20 times (`for` loop, own commands): all pass.
 
-- [ ] 9 CI switches: alloc binaries on Linux only, one d1 seed on PRs (A3, A6)
+- [x] 9 CI switches: alloc binaries on Linux only, one d1 seed on PRs (A3, A6)
   - Files: .github/workflows/build.yml, crates/pernix-store/tests/d1.rs
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
