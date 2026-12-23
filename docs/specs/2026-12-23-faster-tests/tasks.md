@@ -126,7 +126,7 @@ All tasks merged back: full `cargo test --workspace --all-features --no-fail-fas
   - Limit: `git.rs` diff = `LADDER`, `ladder()`, the `exec` loop line, `seam_short_busy_ladder`. Nothing in `Git::resolve` or other code (it_64d6ca2146 changes it). `BUSY_LADDER_MS` value unchanged.
   - Acceptance: Rust gates green. Both tests pass, each under 5 s (today 27-30 s for the first). `cargo test -p pernix-store` without features builds and passes. `git diff main -- crates/pernix-store/src/git.rs` holds only the 4 parts above.
 
-- [ ] 2 Prepared world copy in store tests (A4, store part)
+- [x] 2 Prepared world copy in store tests (A4, store part)
   - Files: crates/pernix-store/src/testutil.rs, crates/pernix-store/tests/index_behind.rs, crates/pernix-store/tests/bootstrap.rs
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
