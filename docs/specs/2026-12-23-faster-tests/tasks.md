@@ -230,7 +230,7 @@ All tasks merged back: full `cargo test --workspace --all-features --no-fail-fas
     3. If `cargo-nextest` is installed locally: `cargo nextest list --workspace --all-features -E 'not (<the C6 filter>)'` lists none of the 5 binaries and still lists `pernix-engine::watch_alloc`, `pernix-orca::alloc`, `pernix-rules::alloc`. Not installed: say so, do not install.
   - Acceptance: YAML parses (`python3 -c 'import yaml'` if available, else `ruby -ryaml`, else say unchecked). Rust gates green for `pernix-store`. `PERNIX_TEST_ONE_SEED=1 cargo test -p pernix-store --all-features --test d1 s01` runs one seed, unset runs three (show timings). CI itself is not run (coordinator).
 
-- [ ] 10 Mobile project scope, fake.spec desktop only (A1, A13)
+- [x] 10 Mobile project scope, fake.spec desktop only (A1, A13)
   - Files: web/playwright.config.ts
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
