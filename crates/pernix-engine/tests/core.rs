@@ -124,6 +124,22 @@ impl Env {
     fn tick(&self) {
         self.clock.0.fetch_add(1_000, Ordering::Relaxed);
     }
+
+    /// A copy of `t`'s files, clock and entropy counter, so new ids never collide with its items.
+    fn copy_of(t: &Env) -> Env {
+        let (now, mono) = (
+            t.clock.0.load(Ordering::Relaxed),
+            t.clock.1.load(Ordering::Relaxed),
+        );
+        Env {
+            s: Scratch::copy_of(&t.s),
+            clock: Arc::new(TestClock(AtomicI64::new(now), AtomicU64::new(mono))),
+            ent: Arc::new(TestEntropy {
+                script: Mutex::default(),
+                n: AtomicU64::new(t.ent.n.load(Ordering::Relaxed)),
+            }),
+        }
+    }
 }
 
 /// Runs every pending first fetch inline, as `pernix-net` would, and folds it.
@@ -1957,15 +1973,15 @@ fn closed_repo_step_then_sync_reopens_it() {
             ));
         }
     }
-    let check = |&(cause, opened, break_it, step, follow): &(&str, bool, Act, &str, Act)| {
+    // Each case starts from a copy of one of these two worlds (R7).
+    let template = |opened: bool| {
         let env = Env::new();
         let bare = env.s.bare("remote.git");
         let seed = env.s.repo("seed");
         let url = bare.to_str().unwrap();
         env.s.ok(&seed, &["remote", "add", "origin", url]);
         env.s.ok(&seed, &["push", "-q", "origin", "main"]);
-        let root = pending_root(&env, &bare, REPO);
-        let main = root.path.clone();
+        let main = pending_root(&env, &bare, REPO).path;
         let now = env.clock.now();
         let task = |title| new_item(ItemType::Task, title);
         if opened {
@@ -1981,6 +1997,21 @@ fn closed_repo_step_then_sync_reopens_it() {
             a.commit_due(now, true);
             create(&mut a, "k4", task("not committed"));
         }
+        env
+    };
+    let templates = [template(false), template(true)];
+    let check = |&(cause, opened, break_it, step, follow): &(&str, bool, Act, &str, Act)| {
+        let env = Env::copy_of(&templates[usize::from(opened)]);
+        let bare = env.s.root.join("remote.git");
+        let root = Root {
+            orca_id: REPO.into(),
+            name: "".into(),
+            path: env.s.root.join(REPO),
+            folder: false,
+            remote: None,
+        };
+        let main = root.path.clone();
+        let now = env.clock.now();
         let branch = || env.s.git(&main, &["rev-parse", "pernix"]).stdout;
         let open = || {
             let cfg = env.config(&env.s.root.join("data"));
