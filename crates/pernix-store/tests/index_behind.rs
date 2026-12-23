@@ -148,6 +148,9 @@ struct World {
     /// The index as it was when only item 1 existed.
     old_index: PathBuf,
     b: Repo,
+    /// `bare`, `main`, `data`, `index` and `old_index` relative to the scratch root: a copy joins
+    /// them onto its own root (on Windows git gives `/`, 8.3 or `\\?\` forms of the root).
+    rel: [PathBuf; 5],
 }
 
 impl World {
@@ -161,10 +164,19 @@ impl World {
         let mut a = open(&s, &main, 0).unwrap().0;
         a.create(&item(1), Millis(1)).unwrap();
         a.sync(Millis(2)).unwrap();
-        let data = a.data_dir().to_path_buf();
+        let data_name = Path::new("a").join(a.data_dir().file_name().unwrap());
         let args = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
-        let index = PathBuf::from(s.ok(&data, &args).trim_end());
-        let old_index = s.root.join("old-index");
+        let git_index = PathBuf::from(s.ok(&s.root.join(&data_name), &args).trim_end());
+        let admin = git_index.parent().unwrap().file_name().unwrap();
+        let rel = [
+            PathBuf::from("remote.git"),
+            PathBuf::from("a"),
+            data_name,
+            Path::new("a/.git/worktrees").join(admin).join("index"),
+            PathBuf::from("old-index"),
+        ];
+        let [_, _, data, index, old_index] = rel.clone().map(|r| s.root.join(r));
+        assert!(index.is_file(), "{} is not git's index", index.display());
         fs::copy(&index, &old_index).unwrap();
         let b_main = s.clone(&bare, "b");
         let mut b = open(&s, &b_main, 3).unwrap().0;
@@ -181,6 +193,7 @@ impl World {
             index,
             old_index,
             b,
+            rel,
         };
         (w, a)
     }
@@ -197,16 +210,8 @@ impl World {
     /// A copy of `template` in its own scratch, with B open again.
     fn copy_of(template: &World) -> Self {
         let s = Scratch::copy_of(&template.s);
-        // Git gives some paths through symlinks resolved (macOS `/private/var`).
-        let real = template.s.root.canonicalize().unwrap();
-        let at = |p: &Path| {
-            let rel = p
-                .strip_prefix(&template.s.root)
-                .or_else(|_| p.strip_prefix(&real));
-            s.root.join(rel.unwrap())
-        };
-        let (bare, main, data) = (at(&template.bare), at(&template.main), at(&template.data));
-        let (index, old_index) = (at(&template.index), at(&template.old_index));
+        let rel = template.rel.clone();
+        let [bare, main, data, index, old_index] = rel.clone().map(|r| s.root.join(r));
         let b = open(&s, &s.root.join("b"), 3).unwrap().0;
         Self {
             s,
@@ -216,6 +221,7 @@ impl World {
             index,
             old_index,
             b,
+            rel,
         }
     }
 
