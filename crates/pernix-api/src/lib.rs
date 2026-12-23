@@ -78,6 +78,9 @@ pub struct Opts {
     /// Test seam: meter sample gap in ms; `None` is `meter::MIN_GAP_MS`.
     #[doc(hidden)]
     pub meter_gap_ms: Option<u64>,
+    /// Test seam: watch stall bound; `None` = `sse::STALL`.
+    #[doc(hidden)]
+    pub stall: Option<Duration>,
     /// `alloc_count::CountAlloc` is the global allocator: serve `idleTickAllocs` (R1.9).
     /// `false` leaves the field absent, never a false 0.
     pub counts_allocs: bool,
@@ -140,6 +143,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         ack_hook,
         meter_source,
         meter_gap_ms,
+        stall,
         counts_allocs,
         starts_at_login,
         web,
@@ -213,6 +217,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         sync: wake_tx,
         minter: minter.clone(),
         ack_hook,
+        stall: stall.unwrap_or(sse::STALL),
         starts_at_login,
         web,
         host,
@@ -349,6 +354,7 @@ struct Parts {
     sync: mpsc::UnboundedSender<Box<str>>,
     minter: routes::Minter,
     ack_hook: Option<watch::AckHook>,
+    stall: Duration,
     starts_at_login: Option<StartsAtLogin>,
     web: &'static web::Site,
     host: Option<Box<str>>,
@@ -689,6 +695,7 @@ async fn serve(
         wake: Arc::clone(&wake),
         sync: p.sync,
         ack_hook: p.ack_hook,
+        stall: p.stall,
         starts_at_login: p.starts_at_login,
         web: p.web,
         host: p.host,
