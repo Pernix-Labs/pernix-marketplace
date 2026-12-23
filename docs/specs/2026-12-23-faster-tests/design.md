@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-23T06:17:28Z
-updatedAt: 2026-12-23T06:21:31Z
-approvedAt: 2026-12-23T06:22:55Z
+updatedAt: 2026-12-23T06:52:00Z
+approvedAt: 2026-12-23T06:52:16Z
 ---
 
 <!--
@@ -59,12 +59,16 @@ flowchart LR
 ### C1. Mobile project scope (R1, R2)
 
 - **File:** `web/playwright.config.ts`.
-- **Mechanism:** computed `testMatch` list on project `mobile`. At config load, read `web/e2e/*.spec.ts` (`node:fs`). Keep a spec if its source matches `/\bisMobile\b|viewportSize\(\)/`. Union with smoke set `["board", "item", "nav", "form-create"]`. Drop `perf.spec.ts`. Project `desktop` unchanged.
-- **Today's match (51 specs):** a11y, approvals, assign, axe, board, board-height, budget, card-tips, copy, description-notes, docs-page, drag, drag-start, filters, focus-same-path, form-create, form-guard, icon-sheet, image-dialog, item, item-move-lazy, live, messages, move-keyboard, move-mobile, nav, needs, nested, note-plus, path-links, popup, popup-focus, project, project-charter, remote, reports, role-agents, routes, settings, states, swipe, system, tabs-fit, tasks-progress, term-links, threads, threads-guard, threads-lazy, w4-lazy, w5-lazy, confirm. Six of them (board-height, budget, card-tips, drag, move-keyboard, popup-focus) skip every case on mobile today. They match the rule and cost only skip records.
-- **Why computed, not a static list:** a new spec that branches on `isMobile` joins the phone run without a config edit. No tags in specs.
+- **Mechanism:** computed `testMatch` list on project `mobile`. At config load, read `web/e2e/*.spec.ts` (`node:fs`). Keep a spec if its source matches `/\bisMobile\b|viewportSize\(\)|\bproject\.name\b/`. Union with smoke set `["board", "item", "nav", "form-create"]` and layout set `["project-history"]`. Drop `perf.spec.ts`. Project `desktop` unchanged.
+- **Why three patterns:** specs branch on a phone by fixture (`isMobile`), by size (`viewportSize()`) or by project (`info.project.name === "mobile"`, `!==`).
+- **Layout set:** specs that detect the phone layout from the page at run time. No source pattern finds them, so they are named. Today only `project-history` (`:47` `tabs(page).isVisible()`, used at `:49,138`). A new spec of this kind must be added to the set by hand.
+- **Today's match (56 specs):** a11y, annotate, approvals, assign, axe, board, board-height, budget, card-tips, copy, description-notes, docs-page, drag, drag-start, filters, focus-same-path, foreman, form-create, form-guard, icon-sheet, image-dialog, item, item-move-lazy, live, messages, move-keyboard, move-mobile, nav, needs, nested, note-plus, path-links, popup, popup-focus, project, project-charter, project-history, remote, reports, role-agents, routes, session, settings, states, swipe, system, tabs-fit, tasks-progress, term-links, theme, threads, threads-guard, threads-lazy, w4-lazy, w5-lazy, confirm. Six of them (board-height, budget, card-tips, drag, move-keyboard, popup-focus) skip every case on mobile today. They match the rule and cost only skip records.
+- **Added by this rule:** annotate, foreman, session, theme (`project.name`), project-history (layout set). a11y also reads `project.name` (`:64`) and was in already. theme has no phone-only assertion (one test skips on mobile, one runs the same). It joins by the pattern, and an exception would cost more than its one test.
+- **Checked against all 81 non-perf specs.** The 25 left out have no phone branch, so they run on `desktop` only: annotate-delete, attachments, badge, choose-agent, connection, copy-popup, dag-override, diagram, docs, docs-lazy, fake, form-edit, form-images, form-lazy, limit, listen, markdown, open, pickers, repo-login, review-safety, revoke, stages, threads-compose, upload-safety. markdown sets its own widths with `setViewportSize`, the same on both projects.
+- **Why computed, not a static list:** a new spec that branches on `isMobile`, `viewportSize()` or `project.name` joins the phone run without a config edit. No tags in specs.
 - **R1.3:** every spec with a `!isMobile` skip (24 specs, 44 tests) reads `isMobile`, so it stays in.
 - **R2:** `fake.spec.ts` has no match, so it runs on `desktop` only. No separate rule.
-- **Expected cut:** about 40 % of mobile runs by static `test(` count (500 of 856 lines stay). That is less than the report's 4.4 min because file granularity keeps every case of a spec that branches once.
+- **Expected cut:** about 24 % of mobile runs by static `test(` count (636 of 841 lines stay, `perf` not counted). That is less than the report's 4.4 min because file granularity keeps every case of a spec that branches once.
 
 ### C2. axe scope (R3)
 
@@ -218,3 +222,4 @@ None. No stored data, wire format or protocol change. `Opts::stall`, `Env::perni
 - 2026-12-23: first draft.
 - 2026-12-23: C7 converts only per-case worlds (loops and case tables) with git-process savings; Q3 ruled O1.
 - 2026-12-23: Q1 and Q2 ruled O1 (foreman msg_340dc3f32ba2), Open questions replaced by Rulings; C11 limits git.rs to the ladder seam (it_64d6ca2146 edits it too).
+- 2026-12-23: C1 keep-rule also matches `project.name` and names `project-history`; match list 51 -> 56 specs, expected cut recounted to 24 % (the old 500 of 856 was a miscount: the old rule kept 588 of 841, 30 %).
