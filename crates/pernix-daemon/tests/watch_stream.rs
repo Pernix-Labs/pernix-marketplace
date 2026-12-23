@@ -168,19 +168,14 @@ async fn stalled_watch_reader_is_disconnected_after_the_bound() {
         )
         .await;
     }
-    // Not reading: the blocked send passes the 1 s bound; the engine then drops the arm.
-    let core = d.running.as_ref().expect("up").core().expect("core");
-    let live = || {
-        core.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .watch()
-            .is_live(sid)
-    };
+    // Not reading: the blocked send passes the 1 s bound and the server closes the socket. The
+    // engine drops the arm earlier, once its channel is full, so `is_live` cannot time this. A
+    // one-byte write fails (EPIPE) only once the server side is closed; hyper buffers it unread.
     let end = Instant::now() + Duration::from_secs(10);
-    while live() {
+    while !matches!(s.try_write(b"\n"), Err(e) if e.kind() != std::io::ErrorKind::WouldBlock) {
         assert!(
             Instant::now() < end,
-            "stream {sid:016x} still live 10 s after the creates"
+            "stream {sid:016x}: server kept the socket open 10 s after the creates"
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
