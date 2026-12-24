@@ -39,7 +39,7 @@ pub use remote::{
 };
 #[cfg(feature = "seams")]
 pub use repo::seam_on_lock_wait;
-pub use repo::{Begin, Due, Opening, Outcome, Repo, RepoOpts, Staged};
+pub use repo::{Begin, Due, Opening, Outcome, Repo, RepoOpts, Staged, StoreLock};
 pub use text::{legacy_one_off, parse_utc_seconds};
 
 /// Thin convenience for P5: the open repos and one index over them (design "Public API").

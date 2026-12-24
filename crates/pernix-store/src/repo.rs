@@ -6,6 +6,7 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use pernix_model::text::parse_machine_name;
@@ -65,7 +66,7 @@ pub struct Repo {
     too_new: Option<StoreError>,
     crash: Option<CrashPoint>,
     /// Held for the lifetime; the OS drops it when the process dies (R8.4).
-    _lock: File,
+    lock: StoreLock,
     /// Tip of `refs/heads/pernix`.
     head: String,
     /// Index ≠ HEAD (D3).
@@ -141,7 +142,7 @@ pub enum Begin {
 pub struct Opening {
     git: Git,
     paths: Paths,
-    lock: File,
+    lock: StoreLock,
     prep: worktree::Prep,
     crash: Option<CrashPoint>,
     machine: Option<MachineName>,
@@ -150,6 +151,11 @@ pub struct Opening {
 }
 
 impl Opening {
+    /// Its store lock, still held, for a reopen of the same repo (`Repo::begin_held`).
+    pub fn into_lock(self) -> StoreLock {
+        self.lock
+    }
+
     /// The first fetch, owned; runs on any thread.
     pub fn job(&self) -> FetchJob {
         FetchJob {
@@ -270,9 +276,23 @@ impl Repo {
     /// `open` up to the first fetch, local git only: an open repo, or an `Opening` whose
     /// `job` the caller runs off its lock (fetch-off-core-lock C2).
     pub fn begin(o: &RepoOpts<'_>, now: Millis) -> Result<Begin, StoreError> {
+        Self::begin_held(o, None, now)
+    }
+
+    /// `begin` that keeps `held`, the store lock of this repo from an earlier open in this
+    /// process, so the reopen never releases it (it_031bc6caa3).
+    pub fn begin_held(
+        o: &RepoOpts<'_>,
+        held: Option<StoreLock>,
+        now: Millis,
+    ) -> Result<Begin, StoreError> {
         let probe = Git::resolve(&o.git, None)?;
         let mut paths = worktree::locate(&probe, o.path)?;
-        let lock = take_lock(&paths.common, now)?;
+        let path = lock_path(&paths.common);
+        let lock = match held.filter(|l| l.path == path) {
+            Some(l) => l,
+            None => take_lock(&paths.common, now)?,
+        };
         let git = Git::resolve(&o.git, Some(&paths.common))?;
         let own = own_logins_valid(o.own_logins)?;
         let mut prep = worktree::prepare(&git, &paths, o.login)?;
@@ -306,7 +326,7 @@ impl Repo {
     fn assemble(
         mut git: Git,
         paths: Paths,
-        lock: File,
+        lock: StoreLock,
         boot: worktree::Boot,
         mut own: Vec<Box<str>>,
         policy: &dyn PushPolicy,
@@ -365,7 +385,7 @@ impl Repo {
             own,
             too_new: boot.too_new,
             crash,
-            _lock: lock,
+            lock,
             head,
             pending: false,
             dirty: Vec::new(),
@@ -1087,11 +1107,16 @@ impl Repo {
         Ok(())
     }
 
+    /// Its store lock, still held, for a reopen of the same repo (`Repo::begin_held`).
+    pub fn into_lock(self) -> StoreLock {
+        self.lock
+    }
+
     /// Test seam: a second handle on the store lock's open file, to hand to a child process.
     #[cfg(feature = "seams")]
     #[doc(hidden)]
     pub fn seam_lock_clone(&self) -> io::Result<File> {
-        self._lock.try_clone()
+        self.lock.file.try_clone()
     }
 
     /// Events of every own-login `project/events.jsonl` in this repo, file by file in file
@@ -1586,13 +1611,42 @@ pub fn seam_on_lock_wait(f: impl FnOnce() + 'static) {
     LOCK_WAIT.with(|w| *w.borrow_mut() = Some(Box::new(f)));
 }
 
+/// The store lock of one repo (D11), held until dropped.
+#[derive(Debug)]
+pub struct StoreLock {
+    file: File,
+    path: PathBuf,
+}
+
+impl Drop for StoreLock {
+    fn drop(&mut self) {
+        held().retain(|p| *p != self.path);
+    }
+}
+
+/// Lock paths a live `StoreLock` of this process holds.
+static HELD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn held() -> MutexGuard<'static, Vec<PathBuf>> {
+    HELD.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Waits of `take_lock` for a copy of its own lock in a child, 1 ms each.
+const OWN_COPY_TRIES: u32 = 5_000;
+
+fn lock_path(common: &Path) -> PathBuf {
+    common.join("pernix").join("lock")
+}
+
 /// Takes `<common>/pernix/lock` (D11); `Locked { holder }` when another live handle has it.
 /// Deviation from D11: the `pid= at=` text lives in the sidecar `lock.holder`, because
 /// Windows `LockFileEx` blocks reading the locked file through a second handle.
-fn take_lock(common: &Path, now: Millis) -> Result<File, StoreError> {
+/// A holder with this process's pid and no `StoreLock` of it here is a copy of a released
+/// lock in a child of another thread before its exec (it_031bc6caa3): that is waited for.
+fn take_lock(common: &Path, now: Millis) -> Result<StoreLock, StoreError> {
     let dir = common.join("pernix");
     fs::create_dir_all(&dir).map_err(io_err(&dir))?;
-    let path = dir.join("lock");
+    let path = lock_path(common);
     let holder_path = dir.join("lock.holder");
     let f = OpenOptions::new()
         .read(true)
@@ -1601,19 +1655,34 @@ fn take_lock(common: &Path, now: Millis) -> Result<File, StoreError> {
         .truncate(false)
         .open(&path)
         .map_err(io_err(&path))?;
-    match f.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => {
-            let holder = fs::read_to_string(&holder_path).unwrap_or_default();
-            return Err(StoreError::Locked {
-                holder: holder.trim().into(),
-            });
+    let own = format!("pid={} ", std::process::id());
+    let mut tries = 0;
+    loop {
+        match f.try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::WouldBlock) => {
+                let holder = fs::read_to_string(&holder_path).unwrap_or_default();
+                let own_copy = holder.starts_with(&own) && !held().contains(&path);
+                if !own_copy || tries == OWN_COPY_TRIES {
+                    return Err(StoreError::Locked {
+                        holder: holder.trim().into(),
+                    });
+                }
+                #[cfg(feature = "seams")]
+                if let Some(hook) = LOCK_WAIT.with(|w| w.borrow_mut().take()) {
+                    hook();
+                }
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            Err(TryLockError::Error(e)) => return Err(io_err(&path)(e)),
         }
-        Err(TryLockError::Error(e)) => return Err(io_err(&path)(e)),
     }
+    held().push(path.clone());
+    let lock = StoreLock { file: f, path };
     let text = format!("pid={} at={}", std::process::id(), TimeText(now));
     fs::write(&holder_path, text).map_err(io_err(&holder_path))?;
-    Ok(f)
+    Ok(lock)
 }
 
 /// `<login>/items/<id>/...` → the item id.

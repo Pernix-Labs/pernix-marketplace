@@ -28,7 +28,7 @@ use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
 use pernix_store::{
     Begin, DefaultPolicy, Due, Entry, FetchJob, FetchResult, GitEnv, Index, Opening, PushJob,
-    PushResult, Repo, RepoOpts, SealState, StoreError, Who,
+    PushResult, Repo, RepoOpts, SealState, StoreError, StoreLock, Who,
 };
 
 use crate::board::{self, IndexBoard};
@@ -264,6 +264,12 @@ impl Slot {
         if self.reports.last() != Some(&e) {
             self.reports.push(e);
         }
+    }
+
+    /// Its store lock, still held, ending its open or pending repo.
+    fn take_lock(&mut self) -> Option<StoreLock> {
+        let repo = self.repo.take().map(Repo::into_lock);
+        repo.or_else(|| self.opening.take().map(Opening::into_lock))
     }
 
     /// Closed by an open error, with no try running.
@@ -609,8 +615,15 @@ macro_rules! json {
     }};
 }
 
-/// Opens one root. Failures become the slot state (R12, R15.2).
-fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -> Slot {
+/// Opens one root, keeping `lock` when it is this root's. Failures become the slot state
+/// (R12, R15.2).
+fn open_slot(
+    cfg: &Config,
+    root: &Root,
+    own: &[Box<str>],
+    login: Option<&str>,
+    lock: Option<StoreLock>,
+) -> Slot {
     let own: Vec<&str> = own.iter().map(|l| &**l).collect();
     let o = RepoOpts {
         path: &root.path,
@@ -638,7 +651,7 @@ fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -
         slot.state = RepoState::SkippedNotGit;
         return slot;
     }
-    match Repo::begin(&o, cfg.clock.now()) {
+    match Repo::begin_held(&o, lock, cfg.clock.now()) {
         Ok(Begin::Open(mut repo, mut reports)) => {
             name_machine(&*cfg.entropy, &mut repo, &mut reports);
             reports.into_iter().for_each(|r| slot.reports.push(r));
@@ -788,25 +801,40 @@ impl Core {
 
     /// Replaces the repo set after an Orca repos-section change: open/close slots, rescan, warm new items.
     pub fn set_roots(&mut self, roots: &[Root]) {
+        self.set_roots_held(roots, Vec::new());
+    }
+
+    /// `set_roots`; a new slot on the path of a lock in `held` or of a removed slot keeps that
+    /// lock, so a child's copy of it can never refuse the reopen (it_031bc6caa3).
+    fn set_roots_held(&mut self, roots: &[Root], mut held: Vec<(PathBuf, StoreLock)>) {
         let mut old = std::mem::take(&mut self.repos);
-        for r in roots {
-            match old
-                .iter()
-                .position(|s| s.orca_id == r.orca_id && s.path == r.path && s.folder == r.folder)
-            {
-                Some(i) => {
-                    let mut s = old.swap_remove(i);
-                    s.remote.clone_from(&r.remote);
-                    s.name.clone_from(&r.name);
-                    self.repos.push(s);
-                }
-                None => {
-                    let s = open_slot(&self.cfg, r, self.logins.own(), None);
-                    self.repos.push(s);
-                }
-            }
+        let kept: Vec<Option<Slot>> = roots
+            .iter()
+            .map(|r| {
+                let i = old.iter().position(|s| {
+                    s.orca_id == r.orca_id && s.path == r.path && s.folder == r.folder
+                })?;
+                let mut s = old.swap_remove(i);
+                s.remote.clone_from(&r.remote);
+                s.name.clone_from(&r.name);
+                Some(s)
+            })
+            .collect();
+        held.extend(
+            old.iter_mut()
+                .filter_map(|s| Some((s.path.clone(), s.take_lock()?))),
+        );
+        for (r, s) in roots.iter().zip(kept) {
+            let s = s.unwrap_or_else(|| {
+                let lock = held
+                    .iter()
+                    .position(|(p, _)| *p == r.path)
+                    .map(|i| held.swap_remove(i).1);
+                open_slot(&self.cfg, r, self.logins.own(), None, lock)
+            });
+            self.repos.push(s);
         }
-        drop(old); // releases the store locks of removed repos
+        drop((old, held)); // releases the store locks of removed repos
         // Own logins of the new set first: a removed repo's login does not bind.
         self.union_logins();
         self.auto_bind();
@@ -854,7 +882,7 @@ impl Core {
                 }
                 continue;
             }
-            self.repos[ix] = open_slot(&self.cfg, &root, self.logins.own(), Some(&login));
+            self.repos[ix] = open_slot(&self.cfg, &root, self.logins.own(), Some(&login), None);
         }
     }
 
@@ -2986,13 +3014,15 @@ impl Core {
         if self.repos[ix].repo.is_some() {
             // Auto-bound and open: a failed mark changed nothing, so the bind stops here.
             marked.clone().map_err(CoreError::Store)?;
-            self.repos[ix].repo = None; // releases the store lock before the reopen
         }
+        // The reopen keeps the store lock (it_031bc6caa3).
+        let lock = self.repos[ix].take_lock();
         let slot = open_slot(
             &self.cfg,
             &self.repos[ix].root(),
             self.logins.own(),
             Some(&login),
+            lock,
         );
         let err =
             (slot.repo.is_none() && slot.opening.is_none()).then(|| slot.reports.last().cloned());
@@ -3044,9 +3074,9 @@ impl Core {
             .set(&self.cfg.data, logins, &repos)
             .map_err(|_| CoreError::Unavailable("logins"))?;
         let roots: Vec<Root> = self.repos.iter().map(Slot::root).collect();
-        // Releases every other store lock before reopening; a pending or unreadable slot stays,
+        // Reopens every other slot on its own store lock; a pending or unreadable slot stays,
         // so `set_roots` keeps it by key with its `Opening` and in-flight job (R1.4, R1.5).
-        let mut kept = Vec::new();
+        let (mut kept, mut held) = (Vec::new(), Vec::new());
         let now = self.cfg.clock.now();
         for mut s in std::mem::take(&mut self.repos) {
             let closed = matches!(s.state, RepoState::Unreadable { .. });
@@ -3057,13 +3087,16 @@ impl Core {
                 kept.push(None);
                 self.repos.push(s);
             } else {
-                kept.push(Some((
-                    s.flight,
-                    s.repo.is_some().then_some((s.state, s.last)),
-                )));
+                let open = s.repo.is_some().then_some((s.state.clone(), s.last));
+                held.extend(s.take_lock().map(|l| (s.path.clone(), l)));
+                kept.push(Some((s.flight, open)));
             }
         }
-        self.set_roots(&roots);
+        let reopened: Vec<bool> = kept
+            .iter()
+            .map(|k| matches!(k, Some((_, Some(_)))))
+            .collect();
+        self.set_roots_held(&roots, held);
         // A net job still running keeps its slot single-flight after the reopen; an open repo
         // keeps its sync state and last times.
         for (s, k) in self.repos.iter_mut().zip(kept) {
@@ -3077,7 +3110,22 @@ impl Core {
                 s.last = last;
             }
         }
-        Ok(())
+        // A repo this reopen left closed is an error, not Ok (it_031bc6caa3).
+        match self
+            .repos
+            .iter()
+            .zip(&reopened)
+            .find(|(s, r)| **r && s.repo.is_none() && s.opening.is_none())
+        {
+            Some((s, _)) => {
+                let e = s.reports.last().cloned();
+                let e = e.unwrap_or(StoreError::NotARepo {
+                    path: s.path.clone(),
+                });
+                Err(CoreError::StillClosed(e, closed_text(&s.orca_id, &s.state)))
+            }
+            None => Ok(()),
+        }
     }
 
     /// `Repo::set_push` (R6.3); returns the effective push state.
