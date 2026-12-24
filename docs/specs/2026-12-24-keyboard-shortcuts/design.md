@@ -92,7 +92,7 @@ flowchart TD
 - `web/src/ui/media.ts`: `isMac()` export (D7).
 - `web/src/shell/shell.css`: hint rule:
   - `:root[data-keys] [data-key]:not(:disabled) { position: relative }` (no offsets: no layout move).
-  - `::after { content: attr(data-key); content: attr(data-key) / ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 50; … }`. Second `content` hides text from assistive tech (R4.5); a browser without alt-text syntax keeps the first, and `aria-keyshortcuts` still carries the shortcut. Centered over the control, so `overflow` of the top bar never clips it.
+  - `::after { content: attr(data-key); content: attr(data-key) / ""; position: absolute; top: calc(100% - 6px); left: 50%; transform: translateX(-50%); font: var(--type-micro-11); pointer-events: none; z-index: 50; … }`. Second `content` hides text from assistive tech (R4.5); a browser without alt-text syntax keeps the first, and `aria-keyshortcuts` still carries the shortcut. Anchored on the control's lower edge, overlapping it by 6 px, so the control's name stays readable and nothing clips it; phone tab bar entries use their top edge (`bottom: calc(100% - 6px)`), as their lower edge is the screen edge.
 
 ### `web/src/system/Shortcuts.tsx` (new, System chunk)
 

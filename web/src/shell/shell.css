@@ -221,7 +221,7 @@
   z-index: 50;
 }
 
-/* Held Mod: a centered label over each shortcut control, outside the flow and the a11y tree (R4.5). */
+/* Held Mod: a label on the lower edge of each shortcut control, clear of its name, outside the flow and the a11y tree (R4.5). */
 :root[data-keys] [data-key]:not(:disabled) {
   position: relative;
 }
@@ -230,15 +230,20 @@
   /* biome-ignore lint/suspicious/noDuplicateProperties: the line above is the fallback where alt text is not supported */
   content: attr(data-key) / "";
   position: absolute;
-  top: 50%;
+  top: calc(100% - 6px);
   left: 50%;
   z-index: 50;
-  padding: var(--space-1) var(--space-2);
+  padding: 0 var(--space-1);
   border-radius: var(--r-sm);
   background: var(--ink);
   color: var(--surface);
-  font: var(--type-label-13);
+  font: var(--type-micro-11);
   white-space: nowrap;
   pointer-events: none;
-  transform: translate(-50%, -50%);
+  transform: translateX(-50%);
+}
+/* The tab bar's lower edge is the screen edge and its labels fill the bottom: use its top edge. */
+:root[data-keys] .px-tab[data-key]::after {
+  top: auto;
+  bottom: calc(100% - 6px);
 }
