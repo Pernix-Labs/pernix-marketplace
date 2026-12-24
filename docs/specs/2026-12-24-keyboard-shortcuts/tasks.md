@@ -120,7 +120,7 @@ No Rust changes. Locally only `cargo fmt --all --check` (task 3). Clippy and `ca
   - Gate: web gates.
   - Acceptance: gates green (size errors only as allowed above). No import of `Dialog.tsx`. `worker_done`: hint-rule check result (step 5), `entry` size line, measured base after merge.
 
-- [ ] 2 Settings section "Keyboard shortcuts"
+- [x] 2 Settings section "Keyboard shortcuts"
   - Deps: 1
   - Files: web/src/system/Shortcuts.tsx, web/src/system/Shortcuts.test.tsx, web/src/system/SettingsPage.tsx
   - Agent: claude:claude-haiku-5-5:high
