@@ -30,6 +30,7 @@ export function useOnScreen(
     // A dialog's body clips an absolute popup, so there it is fixed, held at its CSS place beside its box.
     const body = el.closest(".px-dialog__body");
     const box = body && el.offsetParent;
+    const panel = body?.closest(".px-dialog");
     const from = el.getBoundingClientRect();
     const was = box?.getBoundingClientRect();
     if (box) el.style.position = "fixed";
@@ -42,7 +43,17 @@ export function useOnScreen(
           el.style[k] = `${b[k] + from[k] - was[k]}px`;
       const r = el.getBoundingClientRect();
       const o = opener.current?.getBoundingClientRect() ?? { top: r.top, bottom: r.top };
-      const p = inside(r, o, document.documentElement.clientWidth, innerHeight);
+      // In a dialog it stays within the panel's sides, not only the window's.
+      const d = panel?.getBoundingClientRect() ?? {
+        left: 0,
+        width: document.documentElement.clientWidth,
+      };
+      const p = inside(
+        { ...r.toJSON(), left: r.left - d.left, right: r.right - d.left },
+        o,
+        d.width,
+        innerHeight,
+      );
       // Margins, not a transform: a transformed popup still widens the page's scroll area.
       el.style.margin = `${p.y}px ${-p.x}px 0 ${p.x}px`;
       if (p.max !== null) el.style.maxHeight = `${p.max}px`;

@@ -115,6 +115,42 @@ test.describe("board item dialog, desktop", () => {
     expect(fake.commands()).toEqual([]);
   });
 
+  for (const [field, popup, done] of [
+    ["Priority", "menu", "High"],
+    ["Skips", "dialog", "Cancel"],
+  ] as const)
+    for (const width of [1280, 640])
+      test(`${field} at ${width} px: the dialog body does not scroll, the popup stays inside the panel`, async ({
+        fake,
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await open(page, fake, `/board?item=${ID}`);
+        const body = page.locator(".px-dialog__body", { has: page.locator(".px-item-dlg") });
+        const trigger = page
+          .locator(".px-item-dlg")
+          .getByRole("button", { name: new RegExp(`^${field}: `) });
+        // Start inside the body's view, so no click needs a scroll.
+        await trigger.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        const top = await body.evaluate((el) => el.scrollTop);
+        await trigger.click();
+        const pop = page.getByRole(popup, { name: field });
+        await expect(pop).toBeVisible();
+        await expect
+          .poll(() =>
+            pop.evaluate((el) => {
+              const r = el.getBoundingClientRect();
+              const p = el.closest(".px-dialog")?.getBoundingClientRect();
+              return !!p && r.left >= p.left && r.right <= p.right;
+            }),
+          )
+          .toBe(true);
+        expect(await body.evaluate((el) => el.scrollTop)).toBe(top);
+        await pop.getByRole(popup === "menu" ? "menuitemradio" : "button", { name: done }).click();
+        await expect(pop).toHaveCount(0);
+        expect(await body.evaluate((el) => el.scrollTop)).toBe(top);
+      });
+
   test("Agent and model popover in the board dialog at 640 px: Select menu fully visible, no sideways scroll", async ({
     fake,
     page,
