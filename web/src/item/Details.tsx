@@ -109,7 +109,7 @@ function Qa({
   onPick,
 }: {
   view: ItemView;
-  state: FieldState;
+  state: RowState;
   busy: boolean;
   msg: Msg;
   onPick(needs: boolean): void;
@@ -325,18 +325,18 @@ function Approvals({
   );
 }
 
-export type FieldState = "plain" | "editable" | { locked: string };
+export type RowState = "plain" | "editable" | { locked: string };
 
 /** The fields a row's save sends: a type change sends its size along (D3). */
 const fieldsOf = (r: Row): FieldKey[] => (r === "type" ? ["type", "size"] : ROWS[r].keys);
 const served = (v: ItemView) => `${v.status} ${[...locksOf(v)].join()}`;
 
 /** Design "Row states": plain, then locked (served, else `learned` from a refusal), else editable. Spike skips are always served locked, so the type checks come first. */
-export function fieldState(
+export function rowState(
   v: ItemView,
   key: Row,
   learned: ReadonlyMap<Row, string> = new Map(),
-): FieldState {
+): RowState {
   if (!v.writable || terminal(v)) return "plain";
   if ((key === "size" && v.type === "task") || (key === "skips" && v.type === "spike"))
     return "plain";
@@ -348,7 +348,7 @@ export function fieldState(
 }
 
 /** A value that is no control; a locked one holds its reason for screen readers, the visible reason is the lock line. */
-function Shown({ text, state }: { text: string; state: FieldState }) {
+function Shown({ text, state }: { text: string; state: RowState }) {
   if (typeof state !== "object") return <>{text}</>;
   return (
     <>
@@ -387,7 +387,7 @@ function Value({
 }: {
   field: Key;
   text: string;
-  state: FieldState;
+  state: RowState;
   mobile: boolean;
   open: boolean;
   busy: boolean;
@@ -481,7 +481,7 @@ function Rows({
   const keys = useRef<Keys | null>(null);
   const uid = useId();
 
-  const state = (k: Row) => fieldState(v, k, learned.at === served(v) ? learned.map : undefined);
+  const state = (k: Row) => rowState(v, k, learned.at === served(v) ? learned.map : undefined);
   // The remote-change note once it showed for this open editor: from then on the row's base follows the latest view until the editor closes.
   const seen = useRef<{ open: typeof open; note: Msg }>({ open: null, note: null });
   if (seen.current.open !== open) seen.current = { open, note: null };

@@ -10,7 +10,7 @@ vi.mock("../live", async (orig) => ({
   useLive: () => ({ writable: H.writable, system: null }),
 }));
 
-const { Details, fieldState } = await import("./Details");
+const { Details, rowState } = await import("./Details");
 
 const ID = "it_0123456789";
 const v = (o: Partial<ItemView> = {}): ItemView => ({
@@ -38,7 +38,7 @@ describe("Details rows at rest", () => {
       const view = v({ type });
       const plain = (k: string) =>
         (k === "size" && type === "task") || (k === "skips" && type === "spike");
-      for (const k of ROWS) expect(fieldState(view, k)).toBe(plain(k) ? "plain" : "editable");
+      for (const k of ROWS) expect(rowState(view, k)).toBe(plain(k) ? "plain" : "editable");
       for (const mobile of [false, true]) {
         const s = html(<Details view={view} system={null} mobile={mobile} />);
         expect(dd(s, "Type")).toContain('aria-label="Type: ');
@@ -52,9 +52,9 @@ describe("Details rows at rest", () => {
   });
   test("lock: locked values are text with the reason for screen readers, no control", () => {
     const view = v({ status: "in-progress", locks: ["type", "effort"] });
-    expect(fieldState(view, "type")).toEqual({ locked: "Locked in In Progress." });
-    expect(fieldState(view, "agent")).toEqual({ locked: "Locked in In Progress." });
-    expect(fieldState(view, "priority")).toBe("editable");
+    expect(rowState(view, "type")).toEqual({ locked: "Locked in In Progress." });
+    expect(rowState(view, "agent")).toEqual({ locked: "Locked in In Progress." });
+    expect(rowState(view, "priority")).toBe("editable");
     const s = html(<Details view={view} system={null} />);
     expect(dd(s, "Type")).toBe('Spec<span class="px-sr-only"> Locked in In Progress.</span>');
     expect(dd(s, "Agent and model")).toBe(
@@ -69,7 +69,7 @@ describe("Details rows at rest", () => {
   ] as const)
     test(`${name}: every value plain, no reason, no lock line`, () => {
       const view = v({ ...o, type: "task", needsQa: true, locks: ["type", "needs-qa"] });
-      for (const k of [...ROWS, "needsQa"] as const) expect(fieldState(view, k)).toBe("plain");
+      for (const k of [...ROWS, "needsQa"] as const) expect(rowState(view, k)).toBe("plain");
       const s = html(<Details view={view} system={null} />);
       expect(s.slice(0, s.indexOf("Approvals</h2>"))).not.toContain("<button");
       expect(s).not.toContain('px-sr-only"> Locked');
@@ -95,14 +95,12 @@ describe("Details rows at rest", () => {
       "Type, Agent and model, Skips, QA: Locked in QA.",
     ]);
     const learned = new Map([["priority", "Locked in Code Review."] as const]);
-    expect(fieldState(view, "priority", learned)).toEqual({ locked: "Locked in Code Review." });
-    expect(fieldState(view, "category", learned)).toBe("editable");
+    expect(rowState(view, "priority", learned)).toEqual({ locked: "Locked in Code Review." });
+    expect(rowState(view, "category", learned)).toBe("editable");
     // The served lock wins: a lock learned in an earlier status does not keep its old reason.
-    expect(fieldState(view, "type", new Map([["type", "Locked in Specifying."] as const]))).toEqual(
-      {
-        locked: "Locked in QA.",
-      },
-    );
+    expect(rowState(view, "type", new Map([["type", "Locked in Specifying."] as const]))).toEqual({
+      locked: "Locked in QA.",
+    });
   });
   test("a Spike's skips are plain without a reason, though served locked", () => {
     const view = v({
@@ -110,7 +108,7 @@ describe("Details rows at rest", () => {
       status: "in-progress",
       locks: [{ skip: "code-review" }, { skip: "qa" }, { skip: "pr" }],
     });
-    expect(fieldState(view, "skips")).toBe("plain");
+    expect(rowState(view, "skips")).toBe("plain");
     const s = html(<Details view={view} system={null} />);
     expect(dd(s, "Skips")).not.toContain("px-sr-only");
     expect(lockLines(s)).toEqual([]);
