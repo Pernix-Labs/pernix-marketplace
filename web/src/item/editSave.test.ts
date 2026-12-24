@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
-import type { Applied, CommandKind, ItemView } from "../api";
+import type { Applied, CommandKind, EventView, ItemView } from "../api";
 import type { Fail, Result } from "../client/http";
 import { fromView } from "../form/state";
 import { changedTo, lockedIn, SAVE_FAILED } from "../form/text";
@@ -36,7 +36,12 @@ vi.mock("../client/routes", () => ({
     return {
       ok: true,
       status: 200,
-      value: { item: id, replayed: false, events: [], itemView: f.view },
+      value: {
+        item: id,
+        replayed: false,
+        events: [{ id: { item: id, key, group: 0 } } as EventView],
+        itemView: f.view,
+      },
     };
   },
   item: async (): Promise<Result<ItemView>> => ({ ok: true, status: 200, value: f.view }),
@@ -77,9 +82,24 @@ describe("Save rules of an edited field", () => {
       keys: new Keys(),
       fresh: reads,
     });
-    expect(r).toEqual({ view: null, msg: null, locked: null });
+    expect(r).toEqual({ view: null, events: [], msg: null, locked: null });
     expect(reads).not.toHaveBeenCalled();
     expect(f.log).toEqual([]);
+  });
+
+  test("a save gives back the events of its 200s, for useItem.set to order concurrent answers", async () => {
+    const base = fromView(start());
+    const r = await submit({
+      fields: ["priority" as const],
+      draft: { ...base, priority: "high" },
+      base,
+      noted: false,
+      view: f.view,
+      keys: new Keys(),
+      fresh: async () => f.view,
+    });
+    expect(r.events.map((e) => e.id.key)).toEqual(f.log.map((s) => s.key));
+    expect(r.events).toHaveLength(1);
   });
 
   test("a remote change to the field stops once, then the noted save sends", async () => {
@@ -130,7 +150,12 @@ describe("Save rules of an edited field", () => {
 
     test("a pick of the value shown now sends nothing and reads nothing", async () => {
       const reads = vi.fn(async () => f.view);
-      expect(await run("low", reads)).toEqual({ view: null, msg: null, locked: null });
+      expect(await run("low", reads)).toEqual({
+        view: null,
+        events: [],
+        msg: null,
+        locked: null,
+      });
       expect(reads).not.toHaveBeenCalled();
       expect(f.log).toEqual([]);
     });
@@ -177,6 +202,7 @@ describe("Save rules of an edited field", () => {
     });
     expect(r).toEqual({
       view: latest,
+      events: [],
       msg: null,
       locked: lockedIn(latest.status, latest.outcome),
     });

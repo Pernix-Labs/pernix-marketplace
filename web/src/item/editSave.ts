@@ -1,4 +1,4 @@
-import type { ItemView } from "../api";
+import type { EventView, ItemView } from "../api";
 import type { Keys } from "../client/assign";
 import { savedText } from "../form/errors";
 import { locksOf } from "../form/locks";
@@ -41,45 +41,45 @@ export async function submit(a: {
   view: ItemView;
   keys: Keys;
   fresh(read?: boolean): Promise<ItemView | null>;
-}): Promise<{ view: ItemView | null; msg: Msg; locked: string | null }> {
+}): Promise<{ view: ItemView | null; events: EventView[]; msg: Msg; locked: string | null }> {
   const g = a.fields;
   // "Changed" means different from what the row shows now, never from the value at open.
   const base = a.noted ? rowBase(g, a.base, a.view) : a.base;
-  if (!differs(a.draft, base, g)) return { view: null, msg: null, locked: null };
+  if (!differs(a.draft, base, g)) return { view: null, events: [], msg: null, locked: null };
 
   const latest = await a.fresh(true);
-  if (!latest) return { view: null, msg: err(SAVE_FAILED), locked: null };
+  if (!latest) return { view: null, events: [], msg: err(SAVE_FAILED), locked: null };
 
   const locks = locksOf(latest);
   if (g.some((k) => locks.has(k)))
-    return { view: latest, msg: null, locked: lockedIn(latest.status, latest.outcome) };
+    return { view: latest, events: [], msg: null, locked: lockedIn(latest.status, latest.outcome) };
 
   const now = fromView(latest);
   if (differs(now, base, g) && differs(now, a.draft, g))
-    return { view: latest, msg: noteOf(g, now, base), locked: null };
+    return { view: latest, events: [], msg: noteOf(g, now, base), locked: null };
 
   const r = await save(a.view.id, a.draft, latest, a.keys, base);
   const o = r.outcome;
   const partial = o.saved.length > 0 && o.unsaved.length > 0;
   const tail = (t: string) => (partial ? `${t} ${savedText(o.saved, o.unsaved)}` : t);
+  const done = (msg: Msg, locked: string | null = null) => ({
+    view: r.view,
+    events: r.events,
+    msg,
+    locked,
+  });
 
-  if (o.failure === "network") return { view: r.view, msg: err(tail(SAVE_FAILED)), locked: null };
+  if (o.failure === "network") return done(err(tail(SAVE_FAILED)));
   const e = o.errors;
-  if (!e)
-    return { view: r.view, msg: o.unsaved.length ? err(tail(SAVE_FAILED)) : null, locked: null };
+  if (!e) return done(o.unsaved.length ? err(tail(SAVE_FAILED)) : null);
 
   if (e.locked && g.includes(e.locked))
-    return {
-      view: r.view,
-      msg: partial ? err(savedText(o.saved, o.unsaved)) : null,
-      locked: e.fields[e.locked] ?? null,
-    };
+    return done(partial ? err(savedText(o.saved, o.unsaved)) : null, e.fields[e.locked] ?? null);
   // 401: the shell's session-ended flow speaks, as on the Edit page.
-  if (!e.banner && !Object.keys(e.fields).length && !Object.keys(e.deps).length)
-    return { view: r.view, msg: null, locked: null };
+  if (!e.banner && !Object.keys(e.fields).length && !Object.keys(e.deps).length) return done(null);
   // A refusal may name a field the group sends along, such as Skips' reason.
   const field =
     g.map((k) => e.fields[k]).find((t) => t !== undefined) ?? Object.values(e.fields)[0];
   const banner = e.banner ? segsText(e.banner) : null;
-  return { view: r.view, msg: err(tail(field ?? banner ?? SAVE_FAILED)), locked: null };
+  return done(err(tail(field ?? banner ?? SAVE_FAILED)));
 }

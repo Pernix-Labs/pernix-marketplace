@@ -535,7 +535,7 @@ function Rows({
       n.delete(field);
       return n;
     });
-    if (r.view) set?.(r.view, []);
+    if (r.view) set?.(r.view, r.events);
     const locked = r.locked;
     if (locked) {
       const at = served(r.view ?? v);
