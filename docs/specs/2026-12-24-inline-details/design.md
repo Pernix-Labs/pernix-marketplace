@@ -1,8 +1,8 @@
 ---
 status: approved
-createdAt: 2026-12-24T16:50:00Z
-updatedAt: 2026-12-24T16:34:26Z
-approvedAt: 2026-12-24T16:34:26Z
+createdAt: 2026-12-24T16:33:08Z
+updatedAt: 2026-12-24T18:54:05Z
+approvedAt: 2026-12-24T18:55:11Z
 ---
 
 <!--
@@ -40,12 +40,14 @@ Not used: `Select` for choice rows (needs a second click), `item/approvals.tsx` 
 
 ### Row states (`item/Details.tsx`)
 
+`ROWS` (`item/rows.ts`) maps each row to its name and field keys, e.g. `agent` → "Agent and model", `agent`, `model`, `effort`. Row states, lock line and Submit read it, no second list.
+
 `fieldState(v, key)`, checked in this order:
 
 | State | When | Shown |
 | --- | --- | --- |
 | plain | `!v.writable`, `terminal(v)`, Size of Task, Skips of Spike | Text, no reason (R3.3, R3.4) |
-| locked | key in `locksOf(v)`, or learned from a refusal. Agent row: any of agent, model, effort | Text, reason in lock line |
+| locked | any of row's `ROWS` keys in `locksOf(v)`, or learned from a refusal | Text, reason in lock line |
 | editable | else | Value button. Offline: `disabled`, `title={RECONNECT}` as Approvals |
 
 Spike check comes before locks: daemon always lists a Spike's skips as locked (`crates/pernix-rules/src/fields.rs` `skip_locked`).
@@ -66,13 +68,19 @@ Each locked value also holds the reason as `px-sr-only` text, visible line is `a
 ### Lazy part (`item/edit.tsx`, `item/edit.css`)
 
 ```ts
+// item/rows.ts
 type Key = "type" | "category" | "priority" | "size" | "agent" | "skips";
+type Row = Key | "needsQa";
+const ROWS: Record<Row, { name: string; keys: FieldKey[] }>;
+// item/editSave.ts
 type Msg = { tone: "error" | "note"; text: string } | null;
+submit({ fields, draft, base, noted, view, keys, fresh }): Promise<{ view: ItemView | null; msg: Msg; locked: string | null }>
+// item/edit.tsx
 Editor({ field, view, base, note, mobile, opener, onClose(draft: FormValues | null) })
-submit({ field, draft, base, noted, view, keys, fresh }): Promise<{ view: ItemView | null; msg: Msg; locked: string | null }>
 ```
 
-- `base` = `fromView(view)` when editor opened. `Details` holds one `open: { field, base } | null` (R1.8), `busy`, `msgs` per field, and one `Keys` per item.
+- `fields: FieldKey[]` = row's `ROWS` keys. Type row adds `size`, saved with it.
+- `base` = `fromView(view)` when editor opened, row's part moves to latest view once note shows (see Submit). `Details` holds one `open: { field, base } | null` (R1.8), `busy`, `msgs` per field, and one `Keys` per item.
 - Choice editor: `Menu`, current value checked. Phone: `Menu` in `BottomSheet`, as `Select` does.
 - Type: pick runs `retype`. No size and new type is not Task → same menu shows group "Choose a size." with sizes of new type. Pick saves both in one `edit-type`. Leaving sends nothing. `Menu` calls `onClose` after every pick: `Editor` ignores that one call.
 - Save editor: `Popover`, 320 px wide or window minus edges. Width does not follow the 200 px column, `useOnScreen` shifts it left. Buttons Cancel and Save. Phone: `BottomSheet` with same footer.
@@ -84,23 +92,27 @@ submit({ field, draft, base, noted, view, keys, fresh }): Promise<{ view: ItemVi
 
 ```mermaid
 flowchart TD
-  P[Pick or Save] --> E{equals base?}
+  P[Pick or Save] --> E{"row equals its base?<br/>(value at open, latest view once note shows)"}
   E -- yes --> C[Close, send nothing]
   E -- no --> F["fresh(true): read latest"]
   F --> L{locked now?}
   L -- yes --> LC[Close, join lock line]
   L -- no --> R{field changed since base,<br/>differs from pick, no note yet?}
-  R -- yes --> N[Send nothing, show note]
+  R -- yes --> N["Send nothing, show note,<br/>row's base = latest view"]
   R -- no --> S["save(id, draft, latest, keys, base)"]
   S -- ok --> D["set(view), clear error and note"]
   S -- refused --> X[Old value, error at field]
 ```
 
-- `save` merges only fields that differ from `base`, so changes to other fields survive (R5.7).
-- Choice editor closes on pick, note then stands in its row. Next open takes latest view as `base`, so next pick sends. Save editor stays open with picks; note shown once, next Save sends.
+- "Changed" = differs from value the row shows now, never from value at open.
+- Once note shows, row's base = latest view, for menus and for Skips and Agent popovers alike. It follows later views until editor closes, also after a refusal. So picking the value from open is a change and is sent, picking the value shown now closes and sends nothing.
+- Other fields keep their base. `save` merges only fields that differ from `base`, so remote changes there survive (R5.5 to R5.7).
+- Menu: after note, pick applies to latest view. Type runs `retype` on it, so size follows latest view too.
+- Popover: picks stay, only base moves. Skips shows Reason when set differs from that base.
+- Choice editor closes on pick, note then stands in its row. Next open takes latest view as `base`, so next pick that differs from it sends. Save editor stays open with picks; note stops only one Save, next Save sends picks that differ from row's base.
 - Save editor stays open while busy and after a refusal, with picks kept.
-- View change while open (SSE): field differs from `base` → note from `noteFor`, editor stays. Field locked → editor closes unsent, focus goes to that row's `<dd tabindex="-1">` if it was in the editor.
-- Agent row counts as changed when agent, model or effort changed.
+- View change while open (SSE): field differs from `base` → note from `noteFor`, row's base = latest view, editor stays. Note stays until R5.8 clears it. Field locked → editor closes unsent, focus goes to that row's `<dd tabindex="-1">` if it was in the editor.
+- Row counts as changed when any of its `fields` changed, e.g. effort in Agent row.
 
 ### QA row
 
@@ -149,3 +161,4 @@ None. No daemon, API or stored data change.
 ## Changelog
 
 - 2026-12-24: first draft.
+- 2026-12-24: frontmatter dates fixed; `submit` takes `fields`, `ROWS` in `item/rows.ts` named; Submit: once note shows, row's base is latest view (code review, foreman ruling on BUG-3).
