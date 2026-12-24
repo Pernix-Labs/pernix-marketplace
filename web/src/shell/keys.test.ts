@@ -9,6 +9,10 @@ vi.mock("preact/hooks", () => ({
     const c = fn();
     if (c) H.cleanups.push(c);
   },
+  useLayoutEffect: (fn: () => (() => void) | undefined) => {
+    const c = fn();
+    if (c) H.cleanups.push(c);
+  },
 }));
 vi.mock("../form/lazy", () => ({ openMessage: vi.fn() }));
 vi.mock("../router", () => ({ navigate: vi.fn() }));
@@ -144,8 +148,13 @@ describe("listener", () => {
 
   test("runs a nav shortcut wherever focus is, with preventDefault (R1.1, R1.4, R2.1)", () => {
     useShortcuts(true, true);
-    // The listener never reads the focus target, so a key in an input runs the same way.
-    expect(press(nav).defaultPrevented).toBe(true);
+    // A key typed in a focused input bubbles to document with the input as target.
+    const input = { tagName: "INPUT", isContentEditable: false };
+    const e = ev(nav);
+    Object.defineProperty(e, "target", { value: input });
+    doc.dispatchEvent(e);
+    expect(e.target).toBe(input);
+    expect(e.defaultPrevented).toBe(true);
     expect(navigate).toHaveBeenCalledWith("/needs-you");
   });
 
