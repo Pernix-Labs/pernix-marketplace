@@ -171,6 +171,9 @@ test("Reset is refused when another action holds the default, and both shortcuts
   press(1, ev("Enter", "Enter", { meta: true, shift: true }));
   call(buttons("Reset")[0].props.onClick);
   expect(alerts()).toEqual(["Taken by Board."]);
+  // Focus leaving Reset for another row's button keeps the line, so that row does not move (TC5).
+  for (const b of found(Button)) if (b.props.onBlur) call(b.props.onBlur);
+  expect(alerts()).toEqual(["Taken by Board."]);
   expect(rows()[0].props.say).toBe("");
   expect(recording.get()).toBe(false);
   expect(shortcuts.get()).toMatchObject({ "new-item": "Shift+KeyB", board: "Shift+Enter" });

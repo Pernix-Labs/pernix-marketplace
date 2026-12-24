@@ -72,7 +72,7 @@ export const SIZES = {
 
   "src/project/History.tsx": 902,
 
-  "src/system/SystemPage.tsx": 21516,
+  "src/system/SystemPage.tsx": 22559,
 
   "src/assign/AssignTab.tsx": 12586,
 
