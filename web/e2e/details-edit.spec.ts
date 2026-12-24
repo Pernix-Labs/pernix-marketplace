@@ -130,6 +130,14 @@ test.describe("board item dialog, desktop", () => {
         const trigger = page
           .locator(".px-item-dlg")
           .getByRole("button", { name: new RegExp(`^${field}: `) });
+        // A click on a target still scaling in retries, and the retry scrolls it to an edge itself.
+        await expect
+          .poll(() =>
+            page
+              .locator(".px-dialog", { has: page.locator(".px-item-dlg") })
+              .evaluate((el) => el.getAnimations().length),
+          )
+          .toBe(0);
         // Start inside the body's view, so no click needs a scroll.
         await trigger.evaluate((el) => el.scrollIntoView({ block: "center" }));
         const top = await body.evaluate((el) => el.scrollTop);
