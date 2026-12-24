@@ -157,6 +157,7 @@ export function Editor({
         field={(_k, helper) => ({ readOnly: false, helper })}
         mobile={mobile}
         baseSkips={base.skips}
+        legend={name}
       />
     ) : (
       <MatrixPickers

@@ -9,14 +9,15 @@ import { fieldKeyLabel, STAGES_HELPER } from "./text";
 
 const STAGES: Stage[] = ["code-review", "qa", "pr"];
 
-/** Skip checkboxes, and Reason once the set differs from `baseSkips` (F7). */
+/** Skip checkboxes, and Reason once the set differs from `baseSkips` (F7). `legend` names the group for screen readers, the Edit page's field name by default. */
 export function Skips({
   values: v,
   set,
   field,
   mobile,
   baseSkips,
-}: PanelProps & { baseSkips: Stage[] }) {
+  legend = fieldKeyLabel("skips"),
+}: PanelProps & { baseSkips: Stage[]; legend?: string }) {
   const uid = useId();
   const skips = field("skips", STAGES_HELPER);
   const reason = field("reason");
@@ -31,7 +32,7 @@ export function Skips({
         aria-describedby={`${uid}-skips`}
         aria-invalid={!!skips.error || undefined}
       >
-        <legend class="px-sr-only">{fieldKeyLabel("skips")}</legend>
+        <legend class="px-sr-only">{legend}</legend>
         <div class="px-form__checkrow">
           {stages.map((s) => (
             // ui/Checkbox has no read-only state and is an entry file, so the row is inline.
