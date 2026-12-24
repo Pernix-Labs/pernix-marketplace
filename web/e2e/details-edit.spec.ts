@@ -323,7 +323,7 @@ for (const at of ["top", "card", "low"] as const)
         }),
       )
       .toBe(true);
-    expect(await options()).toEqual(before);
+    await expect.poll(options).toEqual(before);
   });
 
 test.describe(() => {
