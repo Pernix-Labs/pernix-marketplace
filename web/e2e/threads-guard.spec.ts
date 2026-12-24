@@ -133,3 +133,24 @@ test("nothing reaches browser storage after a failed post and a typed draft", as
     }));
   expect(await stored()).toEqual({ local: 0, session: 0, idb: 0 });
 });
+
+// Discard drops the item's unsent text, so a later visit with nothing typed leaves freely.
+for (const s of [STATES[0], STATES[2]]) {
+  test(`${s.name}: after Discard, a later visit leaves without asking`, async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    await open(page, fake);
+    await s.make(page, fake);
+    await page.getByRole("link", { name: "Overview" }).click();
+    await discard(page).getByRole("button", { name: "Discard" }).click();
+    await expect(page).toHaveURL(`/items/${ID}`);
+    await page.getByRole("link", { name: "Threads" }).first().click();
+    if (isMobile) await expect(page).toHaveURL(BASE);
+    else await page.getByRole("link", { name: /^Second/ }).click();
+    await page.getByRole("link", { name: "Overview" }).click();
+    await expect(page).toHaveURL(`/items/${ID}`);
+    await expect(discard(page)).toHaveCount(0);
+  });
+}
