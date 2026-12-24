@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { CommandKind, ItemView } from "../src/api";
+import { advance, settled } from "./clock";
 import { event, itemFor, ruleError } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { agentPicker } from "./picker";
@@ -157,6 +158,7 @@ test("Save success paints the saved view, then reads once in the background", as
   page,
 }) => {
   engine(fake, base());
+  await page.clock.install();
   await ready(page, fake);
   await field(page, "Title").fill("Saved title");
   const before = gets(fake);
@@ -175,7 +177,8 @@ test("Save success paints the saved view, then reads once in the background", as
   await expect(page.getByText("Saved title").first()).toBeVisible();
   await expect.poll(() => asked).toBe(1);
   held();
-  await page.waitForTimeout(500); // longer than the item reader debounce
+  await advance(page, fake, 301); // longer than the item reader's 300 ms debounce
+  await settled(page, fake);
   expect(gets(fake)).toBe(before + 1);
   expect(commands(fake).map((c) => c.kind)).toEqual(["edit-title"]);
 });

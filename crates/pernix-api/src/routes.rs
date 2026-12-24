@@ -94,6 +94,8 @@ pub struct App {
     pub sync: mpsc::UnboundedSender<Box<str>>,
     /// Test seam (`Opts::ack_hook`); `None` in production.
     pub ack_hook: Option<watch::AckHook>,
+    /// Watch stall bound (`Opts::stall` test seam, else `sse::STALL`).
+    pub stall: Duration,
     pub starts_at_login: Option<StartsAtLogin>,
     /// `Opts::web`: the embedded app or a test fixture.
     pub web: &'static web::Site,

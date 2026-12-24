@@ -160,9 +160,10 @@ pub async fn arm(
     let armed = armed.map_err(ApiError::Core)?;
     let (out, body) = sse::channel();
     let core = Arc::clone(&app.core);
+    let stall = app.stall;
     tokio::spawn(async move {
         // A stalled reader: close its connection; the engine drops the `Live` (R11.5).
-        if stream(core, armed, out, rx, sse::STALL).await.is_err()
+        if stream(core, armed, out, rx, stall).await.is_err()
             && let Some(a) = abort
         {
             a.0.notify_one();

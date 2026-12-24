@@ -8,6 +8,7 @@ mod support;
 
 use std::time::{Duration, Instant, SystemTime};
 
+use pernix_svc::Bounds;
 use pernix_svc::Manager as _;
 use support::{Svc, wait_line};
 
@@ -33,6 +34,14 @@ fn mtime_ms(p: &std::path::Path) -> u64 {
         .unwrap()
         .as_millis();
     u64::try_from(ms).unwrap()
+}
+
+/// `s.env` with the short svc hang bounds (`Bounds::FAST`, fake builds).
+fn fast(s: &Svc) -> pernix_cli::Env {
+    pernix_cli::Env {
+        pernix_test_svc_fast: Some("1".into()),
+        ..s.env.clone()
+    }
 }
 
 fn fake(s: &Svc) -> pernix_svc::Fake {
@@ -128,11 +137,11 @@ fn fallback_manager_stop_when_graceful_hangs() {
     s.faults("ignore-stop-route\n");
     s.clear_calls();
     let t = Instant::now();
-    let o = s.cli(&["daemon", "stop"]);
+    let o = s.cli_env(&fast(&s), &["daemon", "stop"]);
     assert_eq!(o.code, 0, "{o:?}");
     assert_eq!(o.out, "stopped (disabled) by the service manager\n");
     assert!(
-        t.elapsed() >= Duration::from_secs(10),
+        t.elapsed() >= Bounds::FAST.graceful,
         "graceful bound waited"
     );
     // launchd: stop waits (query) until the `bootout` removed the label.
@@ -150,7 +159,7 @@ fn kill_through_kill_proven_when_both_hang() {
     s.install();
     let pid = s.instance().expect("daemon").pid;
     s.faults("ignore-stop-route\nfail stop\n");
-    let o = s.cli(&["daemon", "stop"]);
+    let o = s.cli_env(&fast(&s), &["daemon", "stop"]);
     assert_eq!(o.code, 0, "{o:?}");
     assert_eq!(o.out, format!("stopped (disabled): killed pid {pid}\n"));
     s.wait_down();
@@ -166,7 +175,7 @@ fn kill_refused_after_pid_record_start_rewritten() {
     v["start"] = serde_json::json!(rec.start + 1);
     std::fs::write(&path, v.to_string()).unwrap();
     s.faults("ignore-stop-route\nfail stop\n");
-    let o = s.cli(&["daemon", "stop"]);
+    let o = s.cli_env(&fast(&s), &["daemon", "stop"]);
     assert_eq!(o.code, 5, "{o:?}");
     assert_eq!(
         o.err,

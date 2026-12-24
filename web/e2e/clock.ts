@@ -42,3 +42,20 @@ export async function land(page: Page, fake: Fake, s: SystemStatus) {
     )
     .toBe(true);
 }
+
+let barriers = 0;
+
+/** Waits until the fake has received a barrier request: every request the page issued before it is already on the wire. */
+export async function settled(page: Page, fake: Fake) {
+  const url = `/healthz?settled=${++barriers}`;
+  // A down fake drops the socket after logging the request, so a failed fetch still counts.
+  await page.evaluate(
+    (u) =>
+      fetch(u).then(
+        () => {},
+        () => {},
+      ),
+    url,
+  );
+  await expect.poll(() => fake.requests.includes(`GET ${url}`), { intervals: [10] }).toBe(true);
+}
