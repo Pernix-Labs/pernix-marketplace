@@ -91,7 +91,11 @@ export function usePopup(
     // Not the active element first: Safari focuses `main`, not the clicked button in it.
     const back = opener?.current ?? (document.activeElement as HTMLElement | null);
     let pressed = false;
-    (start(root) ?? root).focus();
+    // No page scroll: the popup is on screen, and during a dialog's open animation a focus scroll moved the dialog body.
+    const first = start(root) ?? root;
+    first.focus({ preventScroll: true });
+    const below = first.getBoundingClientRect().bottom - root.getBoundingClientRect().bottom;
+    if (below > 0) root.scrollTop += below;
     const outside = (e: PointerEvent) => {
       const t = e.target as Node;
       if (root.contains(t) || opener?.current?.contains(t)) return;
