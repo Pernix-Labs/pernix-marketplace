@@ -3119,7 +3119,7 @@ impl Core {
         {
             Some((s, _)) => {
                 let e = s.reports.last().cloned();
-                let e = e.unwrap_or(StoreError::NotARepo {
+                let e = e.unwrap_or_else(|| StoreError::NotARepo {
                     path: s.path.clone(),
                 });
                 Err(CoreError::StillClosed(e, closed_text(&s.orca_id, &s.state)))

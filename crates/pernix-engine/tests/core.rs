@@ -3489,7 +3489,7 @@ fn set_roots_moves_the_lock_to_a_renamed_root() {
     let renamed = Root {
         orca_id: "renamed".into(),
         name: "".into(),
-        path: main.clone(),
+        path: main,
         folder: false,
         remote: None,
     };
@@ -3510,7 +3510,7 @@ fn readded_root_waits_for_its_own_childs_copy() {
     let root = Root {
         orca_id: REPO.into(),
         name: "".into(),
-        path: main.clone(),
+        path: main,
         folder: false,
         remote: None,
     };
