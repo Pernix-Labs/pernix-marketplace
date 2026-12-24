@@ -257,6 +257,17 @@ test("remote change while the Priority menu is open: note shows, menu stays, oth
   await expect.poll(rows).toEqual(before);
 });
 
+test("Type menu of a Spec without a size: only the types, the size group comes after a pick that needs one", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, `/items/${ID}`, itemFor("planned", { id: ID, type: "spec" }));
+  await value(page, "Type", "Spec").click();
+  const menu = page.getByRole("menu", { name: "Type" });
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["Task", "Spec", "Spike"]);
+  await expect(menu.getByRole("group", { name: "Choose a size." })).toHaveCount(0);
+});
+
 // Item it_d1a1000005 at 700 px: the dialog's Details column is 200 px, and its body clips what lies outside. "low" is a short window: the value sits near the body's foot, so the menu opens upward.
 for (const at of ["top", "card", "low"] as const)
   test(`remote change while the Priority menu is open, board dialog at 700 px, scrolled to ${at}: the note lies inside the dialog body, the options keep their boxes`, async ({

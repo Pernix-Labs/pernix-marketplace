@@ -102,7 +102,7 @@ export function Editor({
                 },
               ),
             },
-            ...(from.size === "" && from.type !== "task"
+            ...(typed
               ? [
                   {
                     label: CHOOSE_SIZE,
