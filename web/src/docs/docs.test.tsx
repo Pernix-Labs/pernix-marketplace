@@ -17,7 +17,7 @@ vi.mock("../router", async (orig) => ({
   useRoute: () => ({ url: f.url }),
   navigate: vi.fn(),
 }));
-vi.mock("../ui/media", () => ({ useMobile: () => f.mobile }));
+vi.mock("../ui/media", () => ({ useMobile: () => f.mobile, isMac: () => false }));
 vi.mock("../time", async (orig) => ({
   ...(await orig<typeof import("../time")>()),
   useNow: () => NOW,
