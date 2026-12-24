@@ -347,3 +347,6 @@
   outline: 2px solid var(--accent-ring);
   outline-offset: 4px;
 }
+.px-kv .px-radios[aria-invalid] .px-field__helper {
+  color: var(--negative-600);
+}
