@@ -12,6 +12,7 @@ workspace = true
 
 [features]
 fake = [] # fake-credential-helper, fake-gh and fake-upload-pack bins, for tests (P5, ci-recorder, fetch-off-core-lock)
+seams = [] # test seam: `seam_short_busy_ladder` shortens the git busy ladder (faster-tests A11)
 
 [dependencies]
 pernix-model = { path = "../pernix-model" }

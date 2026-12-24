@@ -71,6 +71,7 @@
   color: var(--ink);
   font: var(--type-label-13);
   white-space: nowrap;
+  max-width: 100%; /* a long value truncates inside the bar, never widening the page */
 }
 span.px-fb-chip {
   padding: 0;
@@ -91,7 +92,12 @@ span.px-fb-chip {
   font: inherit;
 }
 .px-fb-chip__main {
+  min-width: 0;
   padding: 0 8px 0 10px;
+}
+.px-fb-chip__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .px-fb-chip__clear {
   margin-left: -6px;

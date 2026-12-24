@@ -215,8 +215,8 @@ describe("rows of an unmounted owner (R8)", () => {
       state: "uploading",
     });
     expect(renderToString(<ImageRows item="I-7" />)).toContain("shot.png");
-    // ImageRows' own cleanup (store, busy, cleanup); the thumbnails' effects come after it.
-    const unmount = f.effects[2]?.();
+    // ImageRows' own cleanup (busy, cleanup); the thumbnails' effects come after it.
+    const unmount = f.effects[1]?.();
     unmount?.();
     finish();
     await p;
@@ -260,7 +260,7 @@ describe("in-flight description images (F2)", () => {
     await vi.waitFor(() => expect(f.commands).toHaveLength(1));
     // Staged but not yet added: still in flight.
     renderToString(<ImageRows item="I-8" onBusy={busy} />);
-    const unmount = f.effects[2]?.();
+    const unmount = f.effects[1]?.();
     unmount?.();
     land();
     await p;

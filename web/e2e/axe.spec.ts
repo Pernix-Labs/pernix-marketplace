@@ -41,14 +41,18 @@ const PAGES: [string, string][] = [
   ["/system", "pernixd"],
   ["/settings", "Settings"],
 ];
+const MOBILE_PAGES = new Set(["/board", `/items/${ID}`]);
 
-async function scan(page: Page, path: string) {
+// A10: dark checks only contrast, the other rules do not depend on the colour scheme.
+async function scan(page: Page, path: string, scheme: "light" | "dark") {
   // Lazy tabs and panels mark loading with aria-busy, so scan only the settled page.
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   await expect(page.getByText("Loading items")).toHaveCount(0);
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
+  const axe = new AxeBuilder({ page });
+  const { violations } = await (scheme === "light"
+    ? axe.withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    : axe.withRules(["color-contrast"])
+  ).analyze();
   const found = violations.map((v) => ({
     id: v.id,
     nodes: v.nodes.map((n) => `${n.target.join(" ")} ${n.html} :: ${n.failureSummary ?? ""}`),
@@ -63,31 +67,38 @@ const signIn = async (page: Page, fake: Fake, path: string) => {
 
 for (const scheme of ["light", "dark"] as const) {
   for (const [path, heading] of PAGES) {
-    test(`axe: ${path} ${scheme} has no WCAG 2.1 A/AA violations`, async ({ fake, page }) => {
+    test(`axe: ${path} ${scheme} has no WCAG 2.1 A/AA violations`, async ({
+      fake,
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile && !MOBILE_PAGES.has(path), "same screen as desktop (A10)");
       await page.emulateMedia({ colorScheme: scheme });
       if (path.startsWith("/projects")) fake.setSystem(withProjects());
       await signIn(page, fake, path);
       await expect(page.locator("main h1")).toHaveText(heading);
-      await scan(page, path);
+      await scan(page, path, scheme);
     });
   }
 
-  test(`axe: message dialog ${scheme}`, async ({ fake, page }) => {
+  test(`axe: message dialog ${scheme}`, async ({ fake, page, isMobile }) => {
+    test.skip(isMobile, "same screen as desktop (A10)");
     fake.setMessages({ foreman: "none" });
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, fake, "/board");
     await page.getByRole("banner").getByRole("button", { name: "New item" }).click();
     const dialog = page.getByRole("dialog", { name: "New item" });
     await expect(dialog.getByRole("link", { name: "Start a foreman" })).toBeVisible();
-    await scan(page, "message dialog");
+    await scan(page, "message dialog", scheme);
   });
 
-  test(`axe: role agent dialog ${scheme}`, async ({ fake, page }) => {
+  test(`axe: role agent dialog ${scheme}`, async ({ fake, page, isMobile }) => {
+    test.skip(isMobile, "same screen as desktop (A10)");
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, fake, "/settings");
     await page.getByRole("button", { name: "Change Architect agent" }).click();
     await expect(page.locator('[data-field="agent"] button.px-select')).toBeVisible();
-    await scan(page, "role agent dialog");
+    await scan(page, "role agent dialog", scheme);
   });
 
   test(`axe: Spec item Auto Merge menu open ${scheme}`, async ({ fake, page, isMobile }) => {
@@ -99,30 +110,33 @@ for (const scheme of ["light", "dark"] as const) {
         ? page.getByRole("dialog", { name: "Auto Merge" })
         : page.getByRole("menu", { name: "Auto Merge" }),
     ).toBeVisible();
-    await scan(page, `/items/${SPEC}`);
+    await scan(page, `/items/${SPEC}`, scheme);
   });
-  test(`axe: Spec item Auto Merge read-only ${scheme}`, async ({ fake, page }) => {
+  test(`axe: Spec item Auto Merge read-only ${scheme}`, async ({ fake, page, isMobile }) => {
+    test.skip(isMobile, "same screen as desktop (A10)");
     fake.setItem({ ...spec, writable: false });
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, fake, `/items/${SPEC}`);
     await expect(page.getByText("Use default (currently Off)")).toBeVisible();
-    await scan(page, `/items/${SPEC}`);
+    await scan(page, `/items/${SPEC}`, scheme);
   });
-  test(`axe: create form Auto Merge group ${scheme}`, async ({ fake, page }) => {
+  test(`axe: create form Auto Merge group ${scheme}`, async ({ fake, page, isMobile }) => {
+    test.skip(isMobile, "same screen as desktop (A10)");
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, fake, "/items/new");
     await page.getByRole("radio", { name: "Spec" }).check();
     await expect(page.getByRole("radio", { name: "Use default (currently Off)" })).toBeChecked();
-    await scan(page, "/items/new");
+    await scan(page, "/items/new", scheme);
   });
   for (const fp of ["normal", "slowed", "restored"] as const)
-    test(`axe: System footprint footer ${fp} ${scheme}`, async ({ fake, page }) => {
+    test(`axe: System footprint footer ${fp} ${scheme}`, async ({ fake, page, isMobile }) => {
+      test.skip(isMobile, "same screen as desktop (A10)");
       fake.setSystem(systemFootprint(fp));
       await page.clock.setFixedTime(SYS_NOW);
       await page.emulateMedia({ colorScheme: scheme });
       await signIn(page, fake, "/system");
       await expect(page.getByRole("region", { name: "Footprint", exact: true })).toBeVisible();
-      await scan(page, "/system");
+      await scan(page, "/system", scheme);
     });
   const approveRow = (page: Page) =>
     page.locator(".px-kv").filter({ has: page.locator("dt", { hasText: /^Auto Approve$/ }) });
@@ -136,26 +150,28 @@ for (const scheme of ["light", "dark"] as const) {
         ? page.getByRole("dialog", { name: "Auto Approve" })
         : page.getByRole("menu", { name: "Auto Approve" }),
     ).toBeVisible();
-    await scan(page, `/items/${SPEC}`);
+    await scan(page, `/items/${SPEC}`, scheme);
   });
-  test(`axe: Spec item Auto Approve read-only ${scheme}`, async ({ fake, page }) => {
+  test(`axe: Spec item Auto Approve read-only ${scheme}`, async ({ fake, page, isMobile }) => {
+    test.skip(isMobile, "same screen as desktop (A10)");
     fake.setItem({ ...spec, writable: false, autoApproveSetting: { own: null, default: true } });
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, fake, `/items/${SPEC}`);
     await expect(approveRow(page)).toContainText("Use default (currently On)");
     await expect(approveRow(page).getByRole("button")).toHaveCount(0);
-    await scan(page, `/items/${SPEC}`);
+    await scan(page, `/items/${SPEC}`, scheme);
   });
-  test(`axe: create form Auto Approve group ${scheme}`, async ({ fake, page }) => {
+  test(`axe: create form Auto Approve group ${scheme}`, async ({ fake, page, isMobile }) => {
+    test.skip(isMobile, "same screen as desktop (A10)");
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, fake, "/items/new");
     await page.getByRole("radio", { name: "Spec" }).check();
     const group = page.getByRole("radiogroup", { name: "Auto Approve" });
     await expect(group.getByRole("radio", { name: "Use default (currently On)" })).toBeChecked();
-    await scan(page, "/items/new");
+    await scan(page, "/items/new", scheme);
     await group.getByRole("radio", { name: "Choose documents" }).check();
     await expect(page.locator('[data-field="autoApprove"] .px-token')).toHaveCount(4);
-    await scan(page, "/items/new");
+    await scan(page, "/items/new", scheme);
   });
 }
 
@@ -181,7 +197,7 @@ for (const scheme of ["light", "dark"] as const) {
     await net.getByRole("button", { name: "Add an address", exact: true }).click();
     await choose("en0 — 192.168.1.20");
     await expect(net.getByText("Allow unencrypted connections on this address")).toBeVisible();
-    await scan(page, "/settings");
+    await scan(page, "/settings", scheme);
   });
 }
 
@@ -384,7 +400,7 @@ for (const scheme of ["light", "dark"] as const)
       test.skip(!!s.mobileOnly && !isMobile, "mobile tabs are the mobile layout");
       await page.emulateMedia({ colorScheme: scheme });
       await s.setup(page, fake, isMobile);
-      await scan(page, s.name);
+      await scan(page, s.name, scheme);
     });
 
 // IT5 (R8.2-R8.4): approved marks and the offline look keep 4.5:1 in both modes.
@@ -406,13 +422,14 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(page.locator(".px-card .px-pip--approved").first()).toBeVisible();
     fake.down(true);
     await expect(page.locator(".px-board--dim")).toBeVisible();
-    await scan(page, "/board offline");
+    await scan(page, "/board offline", scheme);
   });
 }
 
 // it_b7576f0eba: the doc marks in the Docs tab keep 4.5:1 letters in both modes. axe reports
 // one-letter marks as incomplete, not as violations, so the contrast is measured here.
-test("axe: Spec docs tab doc marks in light and dark", async ({ fake, page }) => {
+test("axe: Spec docs tab doc marks in light and dark", async ({ fake, page, isMobile }) => {
+  test.skip(isMobile, "same screen as desktop (A10)");
   const contrasts = (els: Element[]) => {
     const ctx = document
       .createElement("canvas")
@@ -446,6 +463,6 @@ test("axe: Spec docs tab doc marks in light and dark", async ({ fake, page }) =>
     const ratios = await page.locator(".px-pip--approved, .px-pip--missing").evaluateAll(contrasts);
     expect(ratios.length, scheme).toBeGreaterThan(0);
     for (const ratio of ratios) expect(ratio, scheme).toBeGreaterThanOrEqual(4.5);
-    await scan(page, `/items/${SPEC}/docs ${scheme}`);
+    await scan(page, `/items/${SPEC}/docs ${scheme}`, scheme);
   }
 });

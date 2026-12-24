@@ -445,6 +445,8 @@ pub struct Daemon {
     /// `Opts::meter_source` and `Opts::meter_gap_ms` (footprint seams).
     pub meter_source: Option<pernix_api::MeterSource>,
     pub meter_gap_ms: Option<u64>,
+    /// `Opts::stall`: `None` is `sse::STALL`.
+    pub stall: Option<std::time::Duration>,
     /// `Opts::counts_allocs`: only a test binary with `CountAlloc` as global allocator sets it.
     pub counts_allocs: bool,
     /// `Opts::web`: `web::FIXTURE` unless a test opts in, so no test depends on `web/dist` (R6.7).
@@ -495,6 +497,7 @@ impl Daemon {
             ack_hook: None,
             meter_source: None,
             meter_gap_ms: None,
+            stall: None,
             counts_allocs: false,
             web: &web::FIXTURE,
             github,
@@ -582,6 +585,7 @@ impl Daemon {
             ack_hook: self.ack_hook.clone(),
             meter_source: self.meter_source.clone(),
             meter_gap_ms: self.meter_gap_ms,
+            stall: self.stall,
             counts_allocs: self.counts_allocs,
             starts_at_login: None,
             web: self.web,

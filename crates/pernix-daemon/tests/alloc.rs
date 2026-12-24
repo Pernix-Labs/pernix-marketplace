@@ -93,6 +93,8 @@ fn counted<R>(f: impl FnOnce() -> R) -> ((usize, usize), R) {
 const REPO: &str = "r1";
 const ITEMS: usize = 300;
 const EDITS: usize = 200;
+/// World for zero-bound tests: the count does not grow with the world (R5).
+const SMALL: (usize, usize) = (10, 10);
 /// Events per measured batch.
 const K: usize = 64;
 
@@ -102,10 +104,14 @@ fn render() -> impl FnMut(&str, ItemId) -> Arc<str> {
     move |_, _| Arc::clone(&html)
 }
 
-/// Core over a scratch clone bound to `alice` with a GitHub Orca remote: `ITEMS` items, the
-/// first with `EDITS` more events and then, if `pr`, taken to PR #7 (locks + `prUrl` on read,
+/// Core over a scratch clone bound to `alice` with a GitHub Orca remote: `items` items, the
+/// first with `edits` more events and then, if `pr`, taken to PR #7 (locks + `prUrl` on read,
 /// CI-eligible); returns it and the second item.
-fn world(s: &Scratch, pr: bool) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemId) {
+fn world(
+    s: &Scratch,
+    pr: bool,
+    (items, edits): (usize, usize),
+) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemId) {
     let bare = s.bare("remote.git");
     let main = s.clone(&bare, "main");
     s.ok(&main, &["config", "--local", "pernix.user", "alice"]);
@@ -144,8 +150,8 @@ fn world(s: &Scratch, pr: bool) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemI
         core.fold_first(&key, job.run(), now);
     }
     let mut out = Vec::new();
-    let mut ids = Vec::with_capacity(ITEMS);
-    for i in 0..ITEMS {
+    let mut ids = Vec::with_capacity(items);
+    for i in 0..items {
         let c = CreateItem {
             priority: None,
             size: None,
@@ -176,7 +182,7 @@ fn world(s: &Scratch, pr: bool) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemI
         clock.advance(1);
     }
     let id = ids[0];
-    for k in 0..EDITS {
+    for k in 0..edits {
         edit(&mut core, id, k, &mut out);
         clock.advance(1);
     }
@@ -262,7 +268,7 @@ fn repo(s: &Scratch, main: &Path) -> Repo {
 fn engine_rows_meet_their_bounds() {
     assert_eq!(counted(|| drop(Box::new(1u8))).0.0, 1, "counter is live");
     let s = Scratch::new("alloc");
-    let (mut core, main, clock, long, other) = world(&s, true);
+    let (mut core, main, clock, long, other) = world(&s, true, (ITEMS, EDITS));
 
     // Board read, 300 items: body reserved at the last length, entries presized; bound 2 allocs
     // (entries `Vec` + `codes` `Vec`) and 1 realloc (body growth). Holds with no errored entries:
@@ -436,7 +442,7 @@ fn reads_rows_meet_their_bounds() {
 fn mark_read_allocs(tag: &str, marks: usize) -> ((usize, usize), usize) {
     let s = Scratch::new(tag);
     seed_marks(&s.root.join("data"), marks - 1);
-    let (mut core, main, _clock, long, _) = world(&s, true);
+    let (mut core, main, _clock, long, _) = world(&s, true, (ITEMS, EDITS));
     let agent = Actor::Agent(serde_json::from_value(actor("a1")).expect("agent actor"));
     let mut open = post("q");
     open["kind"] = "open-thread".into();
@@ -545,9 +551,12 @@ where
 /// R4.1: the daemon loop's CI due check allocates nothing, with and without an eligible item.
 #[test]
 fn ci_due_allocates_nothing() {
+    let s = Scratch::new("alloc-ci");
+    let (mut core, _main, _clock, id, _) = world(&s, false, SMALL);
     for pr in [false, true] {
-        let s = Scratch::new("alloc-ci");
-        let (core, ..) = world(&s, pr);
+        if pr {
+            to_pr(&mut core, id);
+        }
         assert_eq!(
             core.ci_due().is_some(),
             pr,
@@ -627,7 +636,7 @@ fn unchanged_orca_steps_and_healthz_allocate_nothing() {
         scans: std::sync::OnceLock::new(),
     };
     // R6.8: an open agent assignment for the liveness join.
-    let (mut core, _main, _clock, _, id) = world(&s, false);
+    let (mut core, _main, _clock, _, id) = world(&s, false, SMALL);
     let start = serde_json::json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
         "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/a2",
         "actor": actor("a2")}}});
@@ -708,7 +717,7 @@ fn meter_and_footprint_allocate_nothing() {
     );
 
     let s = Scratch::new("alloc-system");
-    let (core, ..) = world(&s, false);
+    let (core, ..) = world(&s, false, SMALL);
     let reader = Reader::new(pernix_orca::Config {
         user_data_dir: Some(s.root.join("no-orca")),
         orca_cli: None,

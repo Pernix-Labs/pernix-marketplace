@@ -72,6 +72,8 @@ pub struct EventLog {
     ring: VecDeque<Ev>,
     /// `next` at the last `resync`: a cursor below it missed that frame (G3).
     resynced: u64,
+    /// Ring and broadcast capacity: `RING_CAP` outside tests.
+    cap: usize,
     tx: broadcast::Sender<Ev>,
     parts: Parts,
 }
@@ -277,6 +279,7 @@ impl EventLog {
             next: 1,
             ring: VecDeque::with_capacity(RING_CAP),
             resynced: 0,
+            cap: RING_CAP,
             tx: broadcast::channel(RING_CAP).0,
             parts: Parts::default(),
         }
@@ -380,10 +383,21 @@ impl EventLog {
         })
     }
 
+    /// Test seam (faster-tests C8): a smaller ring and broadcast; only before any subscriber.
+    #[cfg(feature = "seams")]
+    pub(crate) fn set_cap(&mut self, cap: usize) {
+        assert_eq!(self.tx.receiver_count(), 0, "set_cap after a subscriber");
+        self.cap = cap;
+        self.tx = broadcast::channel(cap).0;
+        while self.ring.len() > cap {
+            self.ring.pop_front();
+        }
+    }
+
     fn push(&mut self, ev: Ev) -> u64 {
         let pos = ev.pos;
         self.next += 1;
-        if self.ring.len() == RING_CAP {
+        if self.ring.len() >= self.cap {
             self.ring.pop_front();
         }
         // No subscriber is not an error.

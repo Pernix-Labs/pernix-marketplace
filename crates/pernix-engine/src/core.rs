@@ -3729,6 +3729,12 @@ impl Core {
         self.bell_panic = true;
     }
 
+    /// Test seam (faster-tests C8): ring and broadcast capacity `cap`, before any stream opens.
+    #[cfg(feature = "seams")]
+    pub fn seam_ring_cap(&mut self, cap: usize) {
+        self.log.set_cap(cap);
+    }
+
     /// Test seam (R1-F4): the next `fold_bell` panics.
     #[cfg(feature = "seams")]
     pub fn seam_panic_next_fold_bell(&mut self) {

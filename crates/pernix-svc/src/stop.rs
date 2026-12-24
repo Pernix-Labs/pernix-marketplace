@@ -34,6 +34,15 @@ impl Bounds {
         identity: Duration::from_secs(15),
         poll: Duration::from_millis(100),
     };
+
+    /// Test bound, honoured only by fake builds: hang waits shrink, identity and poll stay.
+    pub const FAST: Bounds = Bounds {
+        graceful: Duration::from_secs(1),
+        manager: Duration::from_secs(1),
+        kill: Duration::from_secs(2),
+        identity: Duration::from_secs(15),
+        poll: Duration::from_millis(100),
+    };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

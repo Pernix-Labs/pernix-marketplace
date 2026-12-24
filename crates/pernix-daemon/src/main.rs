@@ -162,6 +162,7 @@ fn serve(f: Flags, data: DataDir, logger: Option<&Logger>) -> Result<(), String>
         ack_hook: None,
         meter_source: None,
         meter_gap_ms: None,
+        stall: None,
         counts_allocs: true,
         starts_at_login: starts_at_login(record, f.service),
         web: &pernix_api::web::EMBEDDED,

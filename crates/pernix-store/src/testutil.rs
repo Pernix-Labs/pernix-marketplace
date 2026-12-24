@@ -66,6 +66,49 @@ impl Scratch {
         (true, vars)
     }
 
+    /// A fresh scratch holding a copy of `template`: file mtimes kept, and the template root
+    /// rewritten to the new root in every file outside `objects/` dirs.
+    pub fn copy_of(template: &Scratch) -> Self {
+        let s = Self::new();
+        // The store writes canonical paths: on Windows CI `temp_dir()` is `C:\Users\RUNNER~1\...`
+        // but git and the store record `C:\Users\runneradmin\...`, so rewrite both roots.
+        // Mirrors `canonical` in `worktree.rs` (this file is also built without the crate).
+        let canon = |p: &Path| {
+            let c = p.canonicalize().expect("canonical scratch root");
+            let c = c.to_string_lossy().into_owned();
+            if let Some(rest) = c.strip_prefix(r"\\?\UNC\") {
+                return format!(r"\\{rest}");
+            }
+            c.strip_prefix(r"\\?\")
+                .map_or_else(|| c.clone(), str::to_owned)
+        };
+        let roots = [
+            (canon(&template.root), canon(&s.root)),
+            (
+                template.root.to_string_lossy().into_owned(),
+                s.root.to_string_lossy().into_owned(),
+            ),
+        ];
+        // Native, `/`-separated and backslash-escaped (git config, JSON) forms of each root.
+        let mut forms: Vec<(String, String)> = Vec::new();
+        for (native, to) in &roots {
+            for f in [
+                |p: &str| p.to_owned(),
+                |p: &str| p.replace('\\', "/"),
+                |p: &str| p.replace('\\', "\\\\"),
+            ] {
+                let form = (f(native), f(to));
+                if !forms.contains(&form) {
+                    forms.push(form);
+                }
+            }
+        }
+        // Longest first, so a form that starts with another wins where both match.
+        forms.sort_by_key(|(old, _)| std::cmp::Reverse(old.len()));
+        copy_tree(&template.root, &s.root, &forms, false);
+        s
+    }
+
     /// Runs `git <args>` in `dir` with `env()` only.
     pub fn git(&self, dir: &Path, args: &[&str]) -> Output {
         let (_, vars) = self.env();
@@ -138,6 +181,60 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// `Scratch::copy_of` walk: `objects` is true under an `objects/` dir (bytes copied as they are).
+fn copy_tree(from: &Path, to: &Path, forms: &[(String, String)], objects: bool) {
+    use std::fs;
+    fs::create_dir_all(to).expect("copy dir");
+    for e in fs::read_dir(from).expect("read template dir") {
+        let e = e.expect("template entry");
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        let meta = e.metadata().expect("template entry meta");
+        if meta.is_dir() {
+            copy_tree(&src, &dst, forms, objects || e.file_name() == "objects");
+            continue;
+        }
+        // The store lock is always empty, and Windows LockFileEx bars reading it while a template
+        // `Repo` (index_behind `World::b`) holds it: recreate it empty.
+        let mut bytes = if src.ends_with("pernix/lock") {
+            Vec::new()
+        } else {
+            fs::read(&src).expect("read template file")
+        };
+        if !objects {
+            bytes = replace(&bytes, forms);
+        }
+        fs::write(&dst, &bytes).expect("write copy");
+        let f = fs::OpenOptions::new()
+            .write(true)
+            .open(&dst)
+            .expect("open copy");
+        f.set_modified(meta.modified().expect("template mtime"))
+            .expect("keep mtime");
+        drop(f);
+        fs::set_permissions(&dst, meta.permissions()).expect("copy permissions");
+    }
+}
+
+/// Replaces every form in one left-to-right pass (first match in `forms` order wins), never
+/// rescanning output: a new root can hold an old one (`...-2` in `...-21`).
+fn replace(hay: &[u8], forms: &[(String, String)]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(hay.len());
+    let mut i = 0;
+    while i < hay.len() {
+        if let Some((old, new)) = forms
+            .iter()
+            .find(|(o, _)| hay[i..].starts_with(o.as_bytes()))
+        {
+            out.extend_from_slice(new.as_bytes());
+            i += old.len();
+        } else {
+            out.push(hay[i]);
+            i += 1;
+        }
+    }
+    out
 }
 
 /// Injected clock: a `Millis` counter.
