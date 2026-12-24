@@ -116,7 +116,7 @@ No Rust change, no local Rust suite: CI runs it.
 
 ## Tasks
 
-- [ ] 1 Lazy split, form code moves, size report
+- [x] 1 Lazy split, form code moves, size report
   - Files: web/src/form/note.ts, web/src/form/options.ts, web/src/form/Skips.tsx, web/src/form/skips.css, web/src/form/form.css, web/src/form/FormPage.tsx, web/src/form/MainPanel.tsx, web/src/form/SidePanels.tsx, web/src/item/edit.tsx, web/src/item/edit.css, web/src/item/editSave.ts, web/src/item/Details.tsx, web/src/item/item.test.tsx, web/e2e/fake/server.ts, web/scripts/size-limits.mjs
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
