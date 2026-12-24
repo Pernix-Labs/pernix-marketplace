@@ -77,7 +77,7 @@ export function Menu({
       role="menu"
       aria-label={label}
       tabIndex={-1}
-      onKeyDown={onKeyDown}
+      onKeyDown={head === undefined ? onKeyDown : undefined}
     >
       {shown.map((g, gi) => (
         // biome-ignore lint/a11y/useSemanticElements: the ARIA menu pattern groups items with role="group", not fieldset
@@ -119,7 +119,8 @@ export function Menu({
   return head === undefined ? (
     list
   ) : (
-    <div ref={ref} class="px-menu" tabIndex={-1}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: the panel takes the focus a press on its note or padding gives, so it moves through its menu's items
+    <div ref={ref} class="px-menu" tabIndex={-1} onKeyDown={onKeyDown}>
       {list}
       {head && <div class="px-menu__head">{head}</div>}
     </div>
