@@ -41,10 +41,6 @@ export function chosen(agents: AgentEntryView[], kept: string | null): string | 
   return (ok.find((a) => a.isDefault) ?? ok[0])?.name ?? null;
 }
 
-export const isLocal = () =>
-  typeof location !== "undefined" &&
-  ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-
 const USER_INPUT = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
 export function follow(card: HTMLElement, root: HTMLElement, onStop?: () => void): () => void {

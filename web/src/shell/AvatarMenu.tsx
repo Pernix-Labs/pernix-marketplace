@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "preact/hooks";
-import { copyPernixOpen } from "../pages/Open";
+import { copyPernixOpen, isRemote } from "../pages/Open";
 import { setTheme, type Theme, useTheme } from "../theme";
 import { Avatar } from "../ui/Avatar";
 import { Menu } from "../ui/Menu";
@@ -42,7 +42,11 @@ export function AvatarMenu({ login }: { login: string | null }) {
                 onSelect: () => setTheme(t),
               })),
             },
-            { items: [{ label: "Copy pernix open", onSelect: () => void copyPernixOpen() }] },
+            ...(isRemote()
+              ? []
+              : [
+                  { items: [{ label: "Copy pernix open", onSelect: () => void copyPernixOpen() }] },
+                ]),
           ]}
         />
       )}

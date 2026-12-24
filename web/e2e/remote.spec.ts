@@ -164,3 +164,46 @@ test("a copy inside a dialog works on a page that is not secure (it_111c145e6c)"
   await other.keyboard.press("ControlOrMeta+v");
   await expect(other.locator("textarea")).toHaveValue(`> one\n\n${body}`);
 });
+
+const PAIR = [
+  "On the computer that runs Pernix, open Settings, then Network access.",
+  `Choose "Pair a device" next to ${ADDR}`,
+  "Scan the QR code with this device.",
+];
+
+test("session ended on a paired device says how to pair again, not pernix open (it_302a2d6427)", async ({
+  fake,
+  page,
+}) => {
+  await page.goto(`/open#t=${fake.issueToken()}`);
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  fake.endSessions();
+  const dialog = page.getByRole("dialog", { name: "Pair this device again" });
+  await expect(dialog).toContainText("Your items are safe, and Pernix is still running.");
+  for (const step of PAIR) await expect(dialog).toContainText(step);
+  await expect(dialog).not.toContainText("pernix open");
+  await expect(dialog.getByRole("button", { name: "Copy pernix open" })).toHaveCount(0);
+});
+
+test("a used pairing link says how to pair again, not pernix open (it_302a2d6427)", async ({
+  page,
+}) => {
+  await page.goto("/open");
+  const main = page.locator(".px-empty");
+  await expect(main).toContainText("This link no longer works");
+  for (const step of PAIR) await expect(main).toContainText(step);
+  await expect(main).not.toContainText("pernix open");
+  await expect(page.getByRole("button")).toHaveCount(0);
+});
+
+test("the account menu on a paired device has no Copy pernix open (it_302a2d6427)", async ({
+  fake,
+  page,
+}) => {
+  await page.goto(`/open#t=${fake.issueToken()}`);
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await page.getByRole("button", { name: "Account menu" }).click();
+  const menu = page.getByRole("menu", { name: "Account menu" });
+  await expect(menu.getByRole("menuitemradio", { name: "System" })).toBeVisible();
+  await expect(menu.getByRole("menuitem")).toHaveCount(0);
+});

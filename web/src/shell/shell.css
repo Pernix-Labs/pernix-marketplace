@@ -200,6 +200,13 @@
   margin: 0;
   text-align: center;
 }
+.px-pair {
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--ink-2);
+  font: var(--type-body-14);
+  text-align: left;
+}
 .px-ended .px-code {
   align-self: stretch;
 }

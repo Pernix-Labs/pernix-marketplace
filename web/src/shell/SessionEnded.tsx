@@ -1,5 +1,5 @@
 import { live } from "../live";
-import { copyPernixOpen } from "../pages/Open";
+import { copyPernixOpen, isRemote, PAIR_TITLE, PairSteps } from "../pages/Open";
 import { Button } from "../ui/Button";
 import { CodeBlock } from "../ui/CodeBlock";
 import { useMobile } from "../ui/media";
@@ -25,7 +25,16 @@ const Copy = () => (
   </Button>
 );
 
+const PAIR_SUMMARY =
+  "This browser is no longer signed in to Pernix. Your items are safe, and Pernix is still running.";
+
 export function SessionEndedOverlay() {
+  if (isRemote())
+    return (
+      <Overlay title={PAIR_TITLE} summary={PAIR_SUMMARY} onClose={live.dismissSessionDialog}>
+        <PairSteps />
+      </Overlay>
+    );
   return (
     <Overlay title={TITLE} summary={summary} footer={<Copy />} onClose={live.dismissSessionDialog}>
       {command}
@@ -34,15 +43,16 @@ export function SessionEndedOverlay() {
 }
 
 export function SessionEndedCard() {
+  const remote = isRemote();
   return (
     <div class="px-page px-page--card">
       <section class="px-ended" aria-labelledby="px-ended-title">
         <h1 id="px-ended-title" class="px-ended__title" tabindex={-1}>
-          {TITLE}
+          {remote ? PAIR_TITLE : TITLE}
         </h1>
-        <p class="px-ended__summary">{summary}</p>
-        {command}
-        <Copy />
+        <p class="px-ended__summary">{remote ? PAIR_SUMMARY : summary}</p>
+        {remote ? <PairSteps /> : command}
+        {!remote && <Copy />}
       </section>
     </div>
   );
