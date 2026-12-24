@@ -37,7 +37,9 @@ pub use remote::{
     DefaultPolicy, FetchJob, FetchResult, HelperCmd, PROMPTING, Prompting, PushJob, PushPolicy,
     PushResult, RemoteInfo,
 };
-pub use repo::{Begin, Due, Opening, Outcome, Repo, RepoOpts, Staged};
+#[cfg(feature = "seams")]
+pub use repo::seam_on_lock_wait;
+pub use repo::{Begin, Due, Opening, Outcome, Repo, RepoOpts, Staged, StoreLock};
 pub use text::{legacy_one_off, parse_utc_seconds};
 
 /// Thin convenience for P5: the open repos and one index over them (design "Public API").
