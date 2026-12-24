@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-24T16:33:08Z
-updatedAt: 2026-12-24T20:54:14Z
-approvedAt: 2026-12-24T20:55:15Z
+updatedAt: 2026-12-24T21:30:18Z
+approvedAt: 2026-12-24T21:31:02Z
 ---
 
 <!--
@@ -74,7 +74,7 @@ type Row = Key | "needsQa";
 const ROWS: Record<Row, { name: string; keys: FieldKey[] }>;
 // item/editSave.ts
 type Msg = { tone: "error" | "note"; text: string } | null;
-submit({ fields, draft, base, noted, view, keys, fresh }): Promise<{ view: ItemView | null; msg: Msg; locked: string | null }>
+submit({ fields, draft, base, noted, view, keys, fresh }): Promise<{ view: ItemView | null; events: EventView[]; msg: Msg; locked: string | null }>
 // item/edit.tsx
 Editor({ field, name, view, base, note, noteId, busy, mobile, opener, onClose(draft: FormValues | null) })
 ```
@@ -172,3 +172,4 @@ None. No daemon, API or stored data change.
 - 2026-12-24: first draft.
 - 2026-12-24: frontmatter dates fixed; `submit` takes `fields`, `ROWS` in `item/rows.ts` named; Submit: once note shows, row's base is latest view (code review, foreman ruling on BUG-3).
 - 2026-12-24: code review round 4: `Editor` props complete, test file is `item/editSave.test.ts`, note sits inside open popup, new "Popup changes" (`Menu` `head`, kept side of `useOnScreen`, `useModal` focus guard).
+- 2026-12-24: code review round 5: `submit` return has `events` (CONV-1 of round 4).
