@@ -644,7 +644,7 @@ test('branch push and code review move', () => {
 })
 
 test('review and qa agents', () => {
-  has(section(C, 'Closeout'), 'names the `pernix-review` skill, then `pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`', 'Never you, never a worker that implemented the item.',
+  has(section(C, 'Closeout'), 'names the `pernix` and `pernix-review` skills, then `pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`', 'Never you, never a worker that implemented the item.',
     '`pernix qa run`', '`pernix qa waive`', 'then back through Code Review')
   assert.doesNotMatch(C, /pernix qa (cases|case-review)/)
 })
@@ -952,7 +952,7 @@ test('coordinator records no CI', () => {
 test('reviewer and QA runner move the item', () => {
   const close = section(C, 'Closeout')
   // R4-9: the reviewer records and moves back on changes; after a pass C moves on (table.rs T9).
-  inOrder(close, 'names the `pernix-review` skill', '`pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`',
+  inOrder(close, 'names the `pernix` and `pernix-review` skills', '`pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`',
     '`changes-requested` -> its own move `pernix item move <id> --to in-progress`', '`pass` -> no move', 'A `pass` round on the head -> you move it on: `pernix item move <id> --to qa`',
     '`pernix item move <id> --to pr --pr <n>` when QA is skipped')
   // R4-3: the reviewer starts in the same turn as the move to Code Review.
