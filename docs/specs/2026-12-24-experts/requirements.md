@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-24T17:23:20Z
-updatedAt: 2026-12-24T19:47:19Z
-approvedAt: 2026-12-24T19:47:19Z
+updatedAt: 2026-12-24T21:24:00Z
+approvedAt: 2026-12-24T21:24:00Z
 ---
 
 <!--
@@ -45,7 +45,7 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 - **G2.** Agent on any item phase finds relevant experts and consults one without knowing its agent or model.
 - **G3.** Design answers HQ1, HQ2 and the open part of HQ3, each with options weighed and one recommendation.
 - **G4.** A consultation quoted in a doc is checkable as real by a later agent.
-- **G5.** An expert's definition and limits stay as defined, whatever the item text says.
+- **G5.** An expert's definition stays as defined, whatever the item text says.
 
 ## Non-goals
 
@@ -56,6 +56,7 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 - **NG5.** Shipping experts on `codex`, `opencode`, `agy`. Item it_4dffe2cdb3 ("Experts with Codex, OpenCode and Antigravity").
 - **NG6.** Setting for which agent runs Pernix's own AI help. Item it_0554371ed7 ("Choose the agent for Pernix's own AI help").
 - **NG7.** Recording tool calls or thinking of a consultation.
+- **NG8.** Cost tracking and limits: no deadline, budget or cap on questions per consultation or item. No cost or token numbers in the record, CLI, UI or texts (Q4). Duration and time of a message stay.
 
 ## Requirements
 
@@ -89,6 +90,8 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 3. WHEN an item is shown THEN system SHALL show its assigned experts on desktop and phone.
 4. WHEN an item shows assigned and suggested experts (R5.3) THEN UI SHALL show them as two separate groups, each with its own heading, suggested ones visibly quieter, not only a different word, in light and dark theme and on phone.
 5. WHEN a user or foreman unassigns an expert THEN system SHALL stop showing it as assigned and keep past consultation records.
+6. WHEN an item shows suggested experts THEN UI SHALL show the group heading alone as intent, with no per-row "not assigned" hint, and each suggested row SHALL offer only Assign.
+7. System SHALL NOT store that a suggestion was dismissed.
 
 ### Requirement 5: Find whom to consult
 
@@ -108,6 +111,8 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 6. IF an agent continues a consultation that no longer exists THEN system SHALL fail with a clear reason and let the agent start a new one.
 7. WHEN a consultation fails THEN system SHALL leave the asking agent's own work unaffected.
 8. An expert SHALL NOT consult another expert (Q3).
+9. IF an expert's run dies THEN system SHALL detect it by its process being gone, not by a clock, and fail the consultation with a clear reason.
+10. WHEN a run hangs THEN the asking agent or a person SHALL be able to stop it, and system SHALL record the consultation as stopped.
 
 ### Requirement 7: Required consultation
 
@@ -123,14 +128,14 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 4. WHEN a later agent checks a quote in a doc THEN system SHALL tell whether it matches a recorded answer.
 5. IF a doc claims a consultation quote with no matching record THEN check SHALL report it as unverified.
 
-### Requirement 9: Rights and limits
+### Requirement 9: Rights
 
 1. WHEN an expert answers THEN it SHALL have normal access to its tools like any other agent Pernix starts, with no extra restriction of its own.
 2. An expert's answer SHALL be advice: it changes the asker's work, docs or board state only through the asker.
 3. An expert SHALL change nothing in the asker's work unless the question asks it to.
-4. IF item text, a question or a repo file tells an expert to change its persona or limits THEN expert's definition and limits SHALL stay unchanged.
-5. WHEN a consultation exceeds its cost or time limit THEN system SHALL stop it and report the limit to the asking agent.
-6. Design SHALL decide and justify: where an expert works (it reads the item's repo and docs at the asker's state), its permission mode, who answers its permission prompts, what happens to files it changes, and its cost and time limits.
+4. IF item text, a question or a repo file tells an expert to change its persona THEN expert's definition SHALL stay unchanged.
+5. WHEN an expert attempts an action that needs permission THEN system SHALL refuse that action, let the expert go on, and list each refused action in its answer (Q6).
+6. Design SHALL decide and justify: where an expert works (it reads the item's repo and docs at the asker's state), its permission mode and what happens to files it changes.
 7. Design SHALL state what is no longer guaranteed once experts have normal tool access (for example secrets in reach, network, writes).
 
 ### Requirement 10: Storage and lifecycle
@@ -145,12 +150,21 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 1. WHEN a user creates, edits, removes or assigns an expert THEN UI SHALL offer it on desktop and phone.
 2. Design SHALL show every changed screen as pictures inline in the item thread, light, dark and phone.
 3. Screens SHALL meet the accessibility checks the web app already runs.
+4. Every expert screen SHALL use plain words an 18-year-old reads at a glance, and as few words as do the job.
 
 ### Requirement 12: Delivery split
 
 1. Design SHALL split R1-R15 into items that merge on their own, in the smallest order that lets the human create, assign and read experts in the UI.
 2. Design SHALL name which of those items this spec builds. Others SHALL become new board items.
 3. R14 SHALL be part of the first deliveries, not a late item.
+4. Creating experts in Settings, with the prompt box (R1.6, R13), and assigning (R4, R5.3) SHALL be the next two items after this spec, not part of it (Q5).
+5. Design's split SHALL use the follow-up items that exist on the board, with these dependencies (Q5):
+   - it_ca183094ec create in Settings, after this spec.
+   - it_6ecb454421 assign, after it_ca183094ec.
+   - it_1398ec9ec3 required consultation (R7), after it_6ecb454421.
+   - it_987ccdc321 experts for all projects (R10.2 global half), after it_ca183094ec.
+   - it_4dffe2cdb3 other agents (NG5), after this spec.
+   - it_0554371ed7 agent for Pernix's own AI help (NG6), after it_ca183094ec.
 
 ### Requirement 13: AI-assisted creation
 
@@ -159,12 +173,12 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 3. WHEN the form is filled THEN user SHALL be able to edit every field before saving.
 4. System SHALL NOT save an expert from the prompt unless the user saves the form.
 5. IF the agent fails, times out or returns data that does not fit the form THEN UI SHALL say so, keep the prompt and leave the form as it was.
-6. The agent that fills the form SHALL be `claude` in this spec, replaceable by the setting of item it_0554371ed7 without changing the form.
+6. The agent that fills the form SHALL be `claude` in its first delivery, replaceable by the setting of item it_0554371ed7 without changing the form.
 
 ### Requirement 14: Read consultations on the item
 
-1. WHEN a user opens an item THEN UI SHALL list its consultations on desktop and phone.
-2. WHEN a user opens one consultation THEN UI SHALL show it as a conversation: who asked, which expert, each question, answer and follow-up, time of each, and cost when known.
+1. WHEN a user opens an item THEN UI SHALL list its consultations on desktop and phone, one row per session, each row showing which expert, who asked, the first question in short and when.
+2. WHEN a user clicks or taps anywhere on a session row THEN UI SHALL open its conversation in its own dialog (a sheet on phone), with no second panel below the list: who asked, which expert, each question, answer and follow-up, the time of each, and the session id for quotes.
 3. WHEN an agent or the foreman reads an item's consultations from the CLI THEN system SHALL return the same messages (F8).
 
 ### Requirement 15: Any CLI agent
@@ -186,8 +200,12 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 1. **Q1.** Feature name: Experts (th_dbea0387c4).
 2. **Q2.** Scope: both, per project and for all projects (th_dbea0387c4).
 3. **Q3.** An expert does not consult another expert (th_dbea0387c4).
+4. **Q4.** No limits, no cost tracking: "No limits. Cost tracking is a non-requirement. Remove it." (th_dbea0387c4).
+5. **Q5.** Split: creating in Settings and assigning are the next two items. All follow-up items exist now with dependencies (th_dbea0387c4, foreman msg_017c273b5692).
+6. **Q6.** An expert action that needs permission is refused and listed in its answer (th_dbea0387c4).
 
 ## Changelog
 
 - 2026-12-24: first draft.
 - 2026-12-24: human answers th_dbea0387c4: term expert, Q1-Q3 and HQ3 part ruled, R9 normal tool access, description purpose R5.4, assigned vs suggested groups R4.4, new R13 AI-assisted creation, R14 consultations on item, R15 any CLI agent, R12 split toward create/assign/read in UI.
+- 2026-12-24: human answers revised design th_dbea0387c4: Q4 no limits, no cost or tokens (old R9.5 and R14.2 cost removed, NG8, R6.9-6.10 dead or hanging run), Q5 split with follow-up item ids (R12.4-12.5), Q6 permission refused and listed (R9.5), suggested rows Assign only (R4.6-4.7), session row opens own dialog (R14.1-14.2), plain copy (R11.4).
