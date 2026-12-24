@@ -364,7 +364,8 @@ function ItemDialog({
   return (
     <InDialog.Provider value={true}>
       <Overlay
-        size="lg"
+        size="xl"
+        animate
         closeOnOutside
         title={`${item} ${title}`.trim()}
         heading={
