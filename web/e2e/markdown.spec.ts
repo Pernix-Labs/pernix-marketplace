@@ -3,6 +3,7 @@ import type { SystemStatus } from "../src/api";
 import {
   boardOf,
   MD_ALL,
+  MD_ALL_HTML,
   mdAll,
   mdAllCharter,
   PROJECT_KEY,
@@ -129,4 +130,24 @@ test("markdown fixture: R3.2 styles, same in Docs, post and charter, no page ove
   await expect.poll(() => wrap.evaluate((w) => w.scrollLeft)).toBeGreaterThan(0);
   const f = await fits(page);
   expect(f.scroll).toBeLessThanOrEqual(f.client);
+});
+
+test("an agent's [text](url) is a clickable link in a thread post and the item description", async ({
+  fake,
+  page,
+}) => {
+  await signIn(page, fake);
+  fake.setItem({
+    ...mdAll,
+    description: mdAll.threads[0].posts[0].body,
+    descriptionHtml: MD_ALL_HTML,
+  });
+  for (const [path, scope] of [
+    [`/items/${MD_ALL}/threads?thread=${POST}`, ".px-post .px-md"],
+    [`/items/${MD_ALL}`, ".px-dnotes__text"],
+  ] as const) {
+    await page.goto(path);
+    const link = page.locator(scope).getByRole("link", { name: "fixture guide" });
+    await expect(link, path).toHaveAttribute("href", "https://example.test/doc");
+  }
 });

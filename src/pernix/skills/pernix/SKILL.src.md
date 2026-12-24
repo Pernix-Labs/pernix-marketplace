@@ -7,6 +7,8 @@ description: Use the Pernix board through the pernix CLI. Use when an Orca messa
 
 Pernix is the board. You read and change it only through the `pernix` CLI. Add `--json` to parse any output.
 
+Write threads, descriptions, docs, notes and reports in markdown: links as `[text](url)`, never bare URLs. Paths and commands in backticks, lists and headings where they help.
+
 ## Reach
 
 - Call `pernix`. When `pernix` is not on PATH, call `"$PERNIX_BIN"` with the same arguments.
@@ -48,7 +50,7 @@ An item id is `it_` plus 10 hex characters.
 A Spike is research that ends in a report: it goes Planned -> In Progress -> Done with no branch, PR, Code Review or QA.
 
 - Assignee: write the report as a local file, then `pernix spike report <id> <file>`. A new report replaces the current one and voids its acceptance.
-- Foreman or human: `pernix spike accept <id>` once a follow-up item links back (`pernix item create --type <spec|task|spike> --title <title> --project <key> --repo <key> --description-file <file> --relates-to <spike id>`, as the foreman with `--size` and `--category`), or `pernix spike accept <id> --no-follow-up "<reason>"` when there is nothing to follow up.
+- Foreman or human: `pernix spike accept <id>` once a follow-up item links back (created as in Items, with `--relates-to <spike id>`), or `pernix spike accept <id> --no-follow-up "<reason>"` when there is nothing to follow up.
 - Done needs the report, its acceptance, the follow-up or its reason, the cleanup and the ended assignment.
 
 ## Docs
@@ -57,7 +59,7 @@ A Spike is research that ends in a report: it goes Planned -> In Progress -> Don
 - `test-cases.md`: each case a `### TC<n> <title>` heading with a `Covers: R<n>.<n>` line. An upload that breaks this exits 10 `CasesInvalid` naming the line.
 - Upload a doc: `pernix doc upload <id> <doc> <path>`.
 - Submit it for approval: `pernix doc submit <id> <doc>`.
-- Change requests arrive as notes. Read them with `pernix item notes <id> <attachment>`. The watch line carries this command.
+- Change requests arrive as notes: read them with `pernix item notes <id> <attachment>`, the command the watch line carries.
 - Never edit a doc by changing files under `.pernix/`. Edit the local file and upload it again.
 
 ## Threads
@@ -96,7 +98,7 @@ A Spike is research that ends in a report: it goes Planned -> In Progress -> Don
 - A doc outside the item's Auto Approve set waits for the human.
 - Do not approve such a doc yourself. Only when the human approved it verbally, record it: `pernix doc approve <id> <doc> --via verbal --quote "<verbatim>"`.
 - `--via auto-approve` is only for a doc in the Auto Approve set, and only the foreman uses it.
-- Never approve, review or QA work you implemented. An independent agent does it.
+- Never approve, review or QA work you implemented.
 - Code Review: run the `pernix-review` skill, then record the result: `pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`, `<sha>` the head you reviewed. A push after you read it refuses the record (`StaleHead`): review the new head. Before you review, read the item's rulings (each `ruling` in `history` of `pernix item show <id> --json`) and the active project rulings. A finding that contradicts a ruling is invalid: leave it out of the report and of `--findings`.
 - QA records, where `<file>` is a local report and `--case` repeats:
   - `pernix qa run <id> <file> --head <sha> --case <TC<n>=pass|blocked|fail:code|fail:case|fail:env>`
@@ -120,7 +122,7 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 - Claude wakes on the Orca message. OpenCode and agy take the wake at turn end.
 - Subscriptions come from auto-watch. To add an item, run `pernix watch --item <id> --drain`.
 - Codex is not supported for doorbells: its sandbox blocks `orca`. There is no workaround.
-- See `pernix watch --help` for the line format.
+- Line format: `pernix watch --help`.
 
 ## Messages
 
