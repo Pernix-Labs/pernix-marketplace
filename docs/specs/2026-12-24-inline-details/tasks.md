@@ -132,7 +132,7 @@ No Rust change, no local Rust suite: CI runs it.
   - Gate: e2e specs `form-edit form-create form-lazy approvals item`.
   - Acceptance: existing form tests green without edits. `worker_done` holds size report: base commit, entry bytes before and after, slack left, each new `ENTRY_PRELOADS` name (js and css), new entry modules (expected none), `FormPage.tsx`, `ItemPage.tsx`, `edit.tsx` before and after. Size check failing only on new preload names is expected here.
 
-- [ ] 2 Save rules of an edited field
+- [x] 2 Save rules of an edited field
   - Deps: 1
   - Files: web/src/item/editSave.ts, web/src/item/editSave.test.ts
   - Agent: claude:claude-haiku-5-5:high
