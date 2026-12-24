@@ -40,7 +40,7 @@
 .px-sheet__body > .px-edit__msg {
   margin: 0;
 }
-/* A choice editor's message overlays the row above, so neither the value nor the menu moves. */
+/* A choice editor's message overlays the row above, so neither the value nor the menu moves. 264 px is the menu's width (ui.css). */
 .px-edit__float {
   position: absolute;
   bottom: 100%;
@@ -58,10 +58,11 @@
 .px-edit__float > .px-edit__msg {
   margin: 0;
 }
+/* With its margin the 16 px box of the chevron it replaces, so the value does not move; the border is the icons' 1.5 stroke. */
 .px-edit__spin {
   flex: none;
-  width: 10px;
-  height: 10px;
+  width: var(--space-3);
+  height: var(--space-3);
   margin: var(--space-0-5);
   border: 1.5px solid currentColor;
   border-top-color: transparent;

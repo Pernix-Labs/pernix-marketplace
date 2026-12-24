@@ -42,8 +42,8 @@ export function MatrixPickers({
   size: "md" | "touch";
   onChange: (patch: Partial<Saved>) => void;
   children?: ComponentChildren;
-  /** Focus the Agent field once its list is read, and keep it in view above the Save bar. */
-  aim?: boolean;
+  /** Focus the Agent field once its list is read, and keep it in view above the Save bar; "focus" does not scroll. */
+  aim?: boolean | "focus";
   asGiven?: boolean;
 }) {
   const { m, failed, retry } = useMatrix();
@@ -57,7 +57,7 @@ export function MatrixPickers({
     const typing = active?.matches("input, textarea, select") || !!active?.closest('[role="menu"]');
     if (typing && !agentField.current?.contains(active)) return;
     agentField.current?.querySelector<HTMLElement>(".px-select")?.focus({ preventScroll: true });
-    agentField.current?.scrollIntoView({ block: "center" });
+    if (aim === true) agentField.current?.scrollIntoView({ block: "center" });
   }, [aim, m, failed]);
   const l = m && lists(m, v.agent, v.model, saved, asGiven);
   const banner = size === "touch" ? "mobile" : "desktop";

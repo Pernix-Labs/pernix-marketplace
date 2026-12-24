@@ -392,6 +392,7 @@ function Value({
   msg,
   msgId,
   onOpen,
+  onLock,
   editor: ed,
 }: {
   field: Key;
@@ -403,6 +404,8 @@ function Value({
   msg: Msg;
   msgId: string;
   onOpen(): void;
+  /** The field is no longer editable: its open editor closes unsent. */
+  onLock(): void;
   editor(opener: RefObject<HTMLButtonElement | null>): ComponentChildren;
 }) {
   const { writable } = useLive();
@@ -419,6 +422,7 @@ function Value({
       dd.current = wrap.current?.closest("dd") ?? null;
       return;
     }
+    onLock();
     const at = document.activeElement;
     if (!had.current || !dd.current || (at && at !== document.body)) return;
     dd.current.tabIndex = -1;
@@ -484,7 +488,6 @@ function Rows({
   const uid = useId();
 
   const state = (k: Row) => fieldState(v, k, learned);
-  if (open && state(open.field) !== "editable") setOpen(null);
   const msgOf = (k: Row): Msg =>
     msgs[k] ?? (mod && open?.field === k ? mod.remote(k, v, open.base) : null);
 
@@ -562,6 +565,7 @@ function Rows({
       msg={msgOf(field)}
       msgId={`${uid}-${field}`}
       onOpen={() => toggle(field)}
+      onLock={() => setOpen((o) => (o?.field === field ? null : o))}
       editor={(opener) =>
         mod &&
         open && (

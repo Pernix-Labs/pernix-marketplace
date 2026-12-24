@@ -7,7 +7,7 @@ import { BottomSheet } from "./BottomSheet";
 import { Connection } from "./Connection";
 import { Copyable } from "./Copyable";
 import { LIVE_ATTR } from "./copy";
-import { Dialog, inertOutside, restoreTarget } from "./Dialog";
+import { Dialog, inertOutside, restoreTarget, startTarget } from "./Dialog";
 import { IconButton } from "./IconButton";
 import { ICONS } from "./icons";
 import { NavItem } from "./NavItem";
@@ -178,6 +178,24 @@ test("focus restore: opener, else the main h1, else main (R4.3)", () => {
     expect(main.querySelector).toHaveBeenCalledWith('h1[tabindex="-1"]');
     main.querySelector.mockReturnValue(null);
     expect(restoreTarget(null)).toBe(main);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("modal open focus: a child that focused itself keeps it, else the first focusable", () => {
+  const close = { matches: () => false };
+  const item = {};
+  const root = {
+    contains: (n: unknown) => n === item || n === close,
+    querySelector: () => null,
+    querySelectorAll: () => [close],
+  };
+  vi.stubGlobal("document", { activeElement: item });
+  try {
+    expect(startTarget(root as unknown as HTMLElement)).toBe(null);
+    vi.stubGlobal("document", { activeElement: { id: "opener" } });
+    expect(startTarget(root as unknown as HTMLElement)).toBe(close);
   } finally {
     vi.unstubAllGlobals();
   }
