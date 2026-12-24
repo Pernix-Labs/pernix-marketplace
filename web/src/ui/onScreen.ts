@@ -6,16 +6,23 @@ const EDGE = 8;
 
 type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom" | "height">;
 
-export function inside(r: Box, o: Pick<DOMRect, "top" | "bottom">, w: number, h: number) {
+export function inside(
+  r: Box,
+  o: Pick<DOMRect, "top" | "bottom">,
+  w: number,
+  h: number,
+  keep?: boolean,
+) {
   const gap = r.top - o.bottom;
   const below = h - EDGE - r.top;
   const above = o.top - gap - EDGE;
-  const up = r.height > below && above > below;
+  const up = keep ?? (r.height > below && above > below);
   const room = up ? above : below;
   return {
     x: Math.max(EDGE - r.left, Math.min(0, w - EDGE - r.right)),
     y: up ? o.top - gap - Math.min(r.height, room) - r.top : 0,
     max: r.height > room ? room : null,
+    up,
   };
 }
 
@@ -34,6 +41,15 @@ export function useOnScreen(
     const from = el.getBoundingClientRect();
     const was = box?.getBoundingClientRect();
     if (box) el.style.position = "fixed";
+    // A popup that grows keeps its side and its content's place by its opener: options never move under the pointer.
+    let up: boolean | undefined;
+    const rel = () =>
+      (el.firstElementChild?.getBoundingClientRect().top ?? 0) -
+      (opener.current?.getBoundingClientRect().top ?? 0);
+    let last: number | null = null;
+    const keep = () => {
+      last = rel();
+    };
     const place = () => {
       const at = el.scrollTop;
       el.style.margin = el.style.maxHeight = "";
@@ -53,11 +69,16 @@ export function useOnScreen(
         o,
         d.width,
         innerHeight,
+        up,
       );
+      up = p.up;
+      el.toggleAttribute("data-up", up);
       // Margins, not a transform: a transformed popup still widens the page's scroll area.
       el.style.margin = `${p.y}px ${-p.x}px 0 ${p.x}px`;
       if (p.max !== null) el.style.maxHeight = `${p.max}px`;
       el.scrollTop = at;
+      if (last !== null) el.scrollTop += rel() - last;
+      keep();
     };
     place();
     const size = new ResizeObserver(place);
@@ -65,8 +86,10 @@ export function useOnScreen(
     if (opener.current) size.observe(opener.current);
     if (body) size.observe(body);
     body?.addEventListener("scroll", place);
+    el.addEventListener("scroll", keep);
     addEventListener("resize", place);
     return () => {
+      el.removeEventListener("scroll", keep);
       size.disconnect();
       body?.removeEventListener("scroll", place);
       removeEventListener("resize", place);

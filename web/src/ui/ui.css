@@ -217,6 +217,23 @@
   border-radius: var(--r-lg);
   box-shadow: var(--elevation-2);
 }
+.px-menu__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* The line away from the opener: last below it, first above it (data-up from useOnScreen). It stays in view while the options scroll. */
+.px-menu__head {
+  position: sticky;
+  top: 0;
+  bottom: 0;
+  order: 1;
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface);
+}
+.px-menu[data-up] > .px-menu__head {
+  order: -1;
+}
 .px-menu__group {
   display: flex;
   flex-direction: column;

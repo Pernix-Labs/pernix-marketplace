@@ -1,4 +1,4 @@
-import type { RefObject } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useRef } from "preact/hooks";
 import { Icon } from "./Icon";
 import { useOnScreen, usePopup } from "./onScreen";
@@ -21,12 +21,15 @@ export function Menu({
   label,
   groups,
   empty = "Nothing to choose from",
+  head,
   onClose,
   opener: button,
 }: {
   label: string;
   groups: MenuGroup[];
   empty?: string;
+  /** A line outside the menu role, on the panel's side away from the opener (`.px-menu__head`). Pass `null` from the first render on, so the items never remount when it appears. */
+  head?: ComponentChildren;
   onClose: () => void;
   /** The toggle button: its own click closes the menu, so pointerdown there is not "outside". */
   opener: RefObject<HTMLElement | null>;
@@ -67,10 +70,10 @@ export function Menu({
     ? groups
     : [{ items: [{ label: empty, disabled: true, onSelect: () => {} }] }];
 
-  return (
+  const list = (
     <div
-      ref={ref}
-      class="px-menu"
+      ref={head === undefined ? ref : undefined}
+      class={head === undefined ? "px-menu" : "px-menu__list"}
       role="menu"
       aria-label={label}
       tabIndex={-1}
@@ -111,6 +114,14 @@ export function Menu({
           ))}
         </div>
       ))}
+    </div>
+  );
+  return head === undefined ? (
+    list
+  ) : (
+    <div ref={ref} class="px-menu" tabIndex={-1}>
+      {list}
+      {head && <div class="px-menu__head">{head}</div>}
     </div>
   );
 }
