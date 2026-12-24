@@ -154,7 +154,7 @@ Non-security scope choices. Security choices are RL8-RL14.
 2. WHEN the human requests a pairing link for an address from the CLI or a loopback session THEN pernixd SHALL return `http://<addr>:<port>/open#t=<token>` with today's one-use 60 s token (RL12).
 3. IF the address is not configured and `serving` THEN pairing SHALL refuse (`not-serving`). A `not-tailscale` address is not serving.
 4. IF a pairing token is requested by a session created on an added listener, or on an added listener, THEN pernixd SHALL refuse (`loopback-only`) (RL12, RL13).
-5. Session cookie on added listeners SHALL keep `HttpOnly; SameSite=Strict; Path=/` and no `Secure` flag, since the scheme is `http` (RL14).
+5. Session cookie on added listeners SHALL keep `HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000` (Max-Age added by it_9b3f0e3d5a, as on loopback, engine-api R5.7) and no `Secure` flag, since the scheme is `http` (RL14).
 6. Each session SHALL record whether it was created on loopback or an added listener.
 7. A session created on an added listener SHALL have full parity with loopback except changing listen addresses, minting pairing tokens and revoke-all, which SHALL refuse (`loopback-only`) (RL13).
 8. `DELETE /api/session` (revoke all) SHALL revoke remote sessions too.

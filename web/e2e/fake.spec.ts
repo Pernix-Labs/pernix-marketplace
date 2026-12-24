@@ -105,7 +105,7 @@ test("token exchange sets cookie once; reused token is link-invalid", async ({ f
   expect(ok.status()).toBe(204);
   expect(ok.headers()["set-cookie"]).toMatch(
     new RegExp(
-      `^pernix_session_${new URL(fake.url).port}=[0-9a-f]+; HttpOnly; SameSite=Strict; Path=/$`,
+      `^pernix_session_${new URL(fake.url).port}=[0-9a-f]+; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000$`,
     ),
   );
   expect((await request.get("/api/board")).status()).toBe(200);
