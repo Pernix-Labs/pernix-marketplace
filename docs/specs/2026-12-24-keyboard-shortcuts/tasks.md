@@ -102,7 +102,7 @@ No Rust changes. Locally only `cargo fmt --all --check` (task 3). Clippy and `ca
 
 ## Tasks
 
-- [ ] 1 Entry: keys module, listener, labels, hints
+- [x] 1 Entry: keys module, listener, labels, hints
   - Files: web/src/shell/keys.ts, web/src/shell/keys.test.ts, web/src/ui/media.ts, web/src/ui/NavItem.tsx, web/src/shell/Shell.tsx, web/src/shell/TopBar.tsx, web/src/shell/TabBar.tsx, web/src/shell/MobileHeader.tsx, web/src/board/BoardPage.tsx, web/src/shell/shell.css, web/src/shell/shell.test.tsx
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
