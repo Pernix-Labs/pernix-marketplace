@@ -1,4 +1,4 @@
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { openMessage } from "../form/lazy";
 import { navigate } from "../router";
 import { type Nav, PREFETCH } from "../routes";
@@ -87,6 +87,9 @@ export function useKeys(): (a: ShortcutAction) => {
 const blocked = () => recording.get() || !!document.querySelector(".px-header")?.closest("[inert]");
 
 export function useShortcuts(on: boolean, ready: boolean): void {
+  // A ref, so a ready flip keeps the listener and a held Mod's hint (R4.1).
+  const live = useRef(ready);
+  live.current = ready;
   useEffect(() => {
     if (!on) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -115,7 +118,7 @@ export function useShortcuts(on: boolean, ready: boolean): void {
       e.preventDefault();
       if (e.repeat) return;
       if (a === "new-item") {
-        if (ready) openMessage("new-item");
+        if (live.current) openMessage("new-item");
         return;
       }
       PREFETCH[a]();
@@ -138,5 +141,5 @@ export function useShortcuts(on: boolean, ready: boolean): void {
       document.removeEventListener("visibilitychange", vis);
       removeEventListener("blur", hide);
     };
-  }, [on, ready]);
+  }, [on]);
 }

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 const H = vi.hoisted(() => ({ cleanups: [] as (() => void)[] }));
 vi.mock("preact/hooks", () => ({
   useState: (i: unknown) => [typeof i === "function" ? (i as () => unknown)() : i, () => {}],
+  useRef: (current: unknown) => ({ current }),
   useEffect: (fn: () => (() => void) | undefined) => {
     const c = fn();
     if (c) H.cleanups.push(c);
