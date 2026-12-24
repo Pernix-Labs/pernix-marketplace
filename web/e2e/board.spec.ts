@@ -1,6 +1,15 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import type { BoardEntry, Flag, Status } from "../src/api";
-import { boardOf, event, itemFor, LIVENESS, thread, withLiveness } from "./fake/fixtures";
+import {
+  boardOf,
+  event,
+  itemFor,
+  LIVENESS,
+  SPEC,
+  spec,
+  thread,
+  withLiveness,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -573,15 +582,77 @@ test("long title, long names, all flags and all icons fit the card", async ({
   expect(at200.parts).toBeGreaterThan(10);
 });
 
-test("item dialog at 1440x900: the open thread is at least 400 px wide", async ({ fake, page }) => {
+test("item dialog: 90% of the window up to 1440 px, Details right of every tab, open thread and doc readable", async ({
+  fake,
+  page,
+}) => {
   test.skip(isMobile(page), "desktop dialog layout");
   const id = "it_d1a1000001";
+  const empty = "it_d1a1000002";
   fake.setItem(itemFor("in-progress", { id, threads: [thread()] }));
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await ready(page, fake, `/board?item=${id}&tab=threads&thread=th_0000000001`);
-  const open = page.locator(".px-item-dlg .px-threads__open");
-  await expect(open.locator(".px-thread")).toBeVisible();
-  await expect
-    .poll(() => open.evaluate((el) => el.getBoundingClientRect().width))
-    .toBeGreaterThanOrEqual(400);
+  fake.setItem(itemFor("in-progress", { id: empty, threads: [] }));
+  fake.setItem(spec);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  // Address, the part that shows the tab is ready, whether it is an open thread or doc.
+  const tabs: [string, string, boolean][] = [
+    [`item=${id}`, ".px-item__main", false],
+    [`item=${id}&tab=threads&thread=th_0000000001`, ".px-threads__open .px-thread", true],
+    [`item=${empty}&tab=threads`, ".px-threads", false],
+    [`item=${empty}&tab=reports`, ".px-reports", false],
+    [`item=${SPEC}&tab=docs`, ".px-docs__body", true],
+  ];
+  for (const width of [640, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    // A wide main column shows list and thread side by side: the thread gets 400 px; 240 px at 640.
+    const need = width < 900 ? 240 : 400;
+    for (const [q, part, open] of tabs) {
+      await page.goto(`/board?${q}`);
+      await expect(page.locator(`.px-item-dlg ${part}`).first()).toBeVisible();
+      const layout = () =>
+        page.evaluate(
+          ([part, min]) => {
+            const r = (s: string) =>
+              (document.querySelector(s) as HTMLElement).getBoundingClientRect();
+            const main = r(".px-item-dlg .px-item__main");
+            const side = r(".px-item-dlg .px-item__side");
+            return {
+              dialog: Math.round(r('[role="dialog"]').width),
+              right: side.left >= main.right,
+              top: side.top === main.top,
+              readable: r(`.px-item-dlg ${part}`).width >= min,
+            };
+          },
+          [part, open ? need : 0] as const,
+        );
+      await expect.poll(layout, { message: `${width} ${q}` }).toEqual({
+        dialog: Math.min(1440, Math.round(width * 0.9)),
+        right: true,
+        top: true,
+        readable: true,
+      });
+    }
+  }
+});
+
+test("item dialog animates open and closed, and not at all with reduced motion", async ({
+  fake,
+  page,
+}) => {
+  test.skip(isMobile(page), "desktop dialog");
+  const id = "it_d1a1000001";
+  fake.setItem(itemFor("in-progress", { id }));
+  const dialog = page.getByRole("dialog");
+  const anim = () => dialog.evaluate((el) => getComputedStyle(el).animationName);
+  await ready(page, fake, `/board?item=${id}`);
+  expect(await anim()).toBe("px-dlg-in");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&]item=/);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`/board?item=${id}`);
+  await expect(dialog).toBeVisible();
+  expect(await anim()).toBe("none");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
 });

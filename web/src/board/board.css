@@ -607,7 +607,78 @@ html.px-drag--wait * {
   padding: 0;
 }
 
-/* The 960 px dialog cannot fit list, open content and Details side by side: Details goes below on list tabs. */
-.px-item-dlg .px-item__main:has(.px-threads, .px-docs, .px-reports) {
-  flex-basis: 100%;
+.px-dialog--lg:has(.px-item-dlg) {
+  width: min(1440px, 90vw);
+}
+
+/* Details stays on the right in every tab; a short main column stacks its own list above the open content. */
+.px-item-dlg .px-item__cols {
+  flex-wrap: nowrap;
+}
+.px-item-dlg .px-item__main {
+  container-type: inline-size;
+}
+/* Below about 900 px Details narrows to 200 px so an open thread or doc keeps about 240 px at 640 px. */
+@media (min-width: 640px) and (max-width: 899.98px) {
+  .px-item-dlg .px-item__cols {
+    gap: var(--space-4);
+  }
+  .px-item-dlg .px-item__side {
+    flex: 0 0 200px;
+  }
+  .px-item-dlg .px-item__side .px-panel {
+    padding: var(--space-3);
+  }
+  .px-item-dlg .px-item__side .px-kv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* List 440 + gap 16 + an open thread of at least 400 px. */
+@container (max-width: 855.98px) {
+  .px-item-dlg .px-threads__split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* List 480 + gap 16 + an open report of at least 400 px. */
+@container (max-width: 895.98px) {
+  .px-item-dlg .px-reports__split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .px-scrim--center:has(.px-item-dlg) {
+    animation: px-dlg-fade 150ms ease-out;
+  }
+  .px-scrim--center .px-dialog:has(.px-item-dlg) {
+    animation: px-dlg-in 150ms ease-out;
+  }
+  .px-scrim--out:has(.px-item-dlg) {
+    animation: px-dlg-fade-out 120ms ease-in forwards;
+  }
+  .px-scrim--out .px-dialog:has(.px-item-dlg) {
+    animation: px-dlg-out 120ms ease-in forwards;
+  }
+}
+@keyframes px-dlg-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes px-dlg-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes px-dlg-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes px-dlg-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
 }
