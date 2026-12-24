@@ -1199,7 +1199,7 @@ export async function startFake(opts: {
       sessions.add(id);
       if (isAdded(req)) remote.add(id);
       return send(res, 204, undefined, {
-        "Set-Cookie": `${cookieName(req)}=${id}; HttpOnly; SameSite=Strict; Path=/`,
+        "Set-Cookie": `${cookieName(req)}=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`,
       });
     }
     const session = cookie(req);
