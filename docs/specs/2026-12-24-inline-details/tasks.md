@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-24T16:37:06Z
-updatedAt: 2026-12-24T18:08:29Z
-approvedAt: 2026-12-24T16:39:29Z
+updatedAt: 2026-12-24T20:55:56Z
+approvedAt: 2026-12-24T20:56:45Z
 completedAt: 2026-12-24T18:08:29Z
 ---
 
@@ -51,6 +51,13 @@ Reviewer: not findings.
 - **D1.** `submit` lives in `web/src/item/editSave.ts`, its test in `web/src/item/editSave.test.ts`, not in `edit.tsx`. Reason: 2 and 3 can run while `edit.tsx` stays with 4. Only `edit.tsx` imports it, so it stays in same lazy part.
 - **D2.** Message place while an editor is open, see task 4. Reason: foreman, card must not jump.
 
+Made after the plan, in `web/src/ui/`. D3, D4: see design "Popup changes". D5, D6: recorded only here.
+
+- **D3.** `Dialog.tsx`: `useModal` moves focus on open only when nothing inside the dialog has it. Reason: phone menus lost focus to the sheet's Close button, no pick by keyboard. Allowed by: coordinator, after task 4.
+- **D4.** `Menu.tsx`, `ui.css`: optional `head` line in the panel. `onScreen.ts`: `useOnScreen` keeps the popup's side while the popup itself grows. Note stands on the panel side away from the value, no option moves. Replaces the overlay box for choice editors in task 4 step 6. Reason: QA run 1 finding F1. Allowed by: foreman ruling.
+- **D5.** `onScreen.ts`: `usePopup` focuses with `preventScroll`. Reason: focus scroll moved the dialog body while the dialog opened. Allowed by: foreman, look point N1.
+- **D6.** `onScreen.ts`: `useOnScreen` keeps a popup inside the panel's sides in a dialog, inside the window elsewhere. Reason: a Details menu ran past the item dialog's right edge at 1280 and 640 px. Allowed by: foreman, look point N2. Commit 1b612289.
+
 ## All tasks
 
 ### Rules
@@ -58,7 +65,7 @@ Reviewer: not findings.
 - Read first: requirements, design, this section, STANDARDS block of your dispatch. Then code your task names.
 - Build only what task says. Unclear, or code contradicts design -> `orca orchestration ask`, never guess.
 - Write only files in Files. Compiler or a failing test names another file -> ask first.
-- Must not touch: `crates/`, `web/src/api/`, `web/src/shell/`, `web/src/system/`, `web/src/item/Header.tsx`, `web/src/board/`, `web/src/ui/`, `web/package.json`.
+- Must not touch: `crates/`, `web/src/api/`, `web/src/shell/`, `web/src/system/`, `web/src/item/Header.tsx`, `web/src/board/`, `web/src/ui/`, `web/package.json`. Superseded after the plan for `web/src/ui/Dialog.tsx`, `Menu.tsx`, `onScreen.ts`, `ui.css` and their tests `ui.test.tsx`, `onScreen.test.ts`, only for D3 to D6.
 - No second copy of a rule, option list or message: import from `web/src/form/`, `web/src/assign/`, `web/src/text/`.
 - Never import from `form/FormPage.tsx`, `form/MainPanel.tsx` or `form/SidePanels.tsx` in `web/src/item/`. Never import `editSave.ts` or `edit.tsx` statically from `Details.tsx`, only `import type` and `import()`.
 - Colours and spacing from tokens only. No UI text that exposes internal switch state.
@@ -103,7 +110,7 @@ No Rust change, no local Rust suite: CI runs it.
 1. Foreman's yes on size (above).
 2. Merge `origin/main` in, web gates once with whole e2e suite (`pnpm run e2e --workers=2`).
 3. Attach screenshots of 5 to item before verdict.
-4. PR body: what changed for human, size table before and after, D1, D2, unverified: no real screen reader, no real phone.
+4. PR body: what changed for human, size table before and after, D1 to D6, unverified: no real screen reader, no real phone.
 
 ### Requirements to tasks
 
@@ -216,3 +223,4 @@ No Rust change, no local Rust suite: CI runs it.
 ## Changelog
 
 - 2026-12-24: first draft.
+- 2026-12-24: code review round 4: deviations D3 to D6 recorded, `web/src/ui/` rule superseded for their files, PR body lists D1 to D6. Tasks unchanged.
