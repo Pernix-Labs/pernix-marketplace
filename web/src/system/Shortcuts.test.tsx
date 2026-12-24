@@ -143,6 +143,7 @@ test("Escape keeps the old shortcut and ends the recording", () => {
   render();
   change(0);
   expect(rows()[0].props.say).toBe("Press the new shortcut");
+  expect(found(Line).map((l) => l.props.children)).toContain("Press the new shortcut");
   press(0, ev("Escape", "Escape"));
   expect(recording.get()).toBe(false);
   expect(rows()[0].props.say).toBe("");

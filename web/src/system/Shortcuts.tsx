@@ -98,11 +98,14 @@ export function Shortcuts() {
               </>
             }
           >
-            {rec?.a === a && rec.msg && (
-              <Line tone="error" alert>
-                {rec.msg}
-              </Line>
-            )}
+            {rec?.a === a &&
+              (rec.msg ? (
+                <Line tone="error" alert>
+                  {rec.msg}
+                </Line>
+              ) : (
+                <Line>Press the new shortcut</Line>
+              ))}
           </Row>
         ))}
       </ul>
