@@ -579,6 +579,32 @@ test.describe("in a dialog, a popup flips when its kept side loses its room", ()
     });
   }
 
+  test("a dialog that gets shorter moves the opener towards the menu's side: the menu flips, whole and usable", async ({
+    fake,
+    page,
+  }) => {
+    const t = targets["a plain Menu (Auto Merge)"];
+    await t.go(page, fake, 560);
+    await t.opener(page).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const panel = await t.show(page, fake);
+    await expect.poll(() => up(panel)).toBe(false);
+    // Leaves the menu about 10 px of room below it, so a small move of the opener takes that room.
+    await panel.evaluate((el) => {
+      const body = document.querySelector(".px-dialog__body") as HTMLElement;
+      body.scrollTop -= innerHeight - 8 - el.getBoundingClientRect().bottom - 10;
+    });
+    await expect.poll(() => up(panel)).toBe(false);
+    // The panel is centred, so each 10 px it loses moves the opener 5 px down; the body's size changes, not its scroll.
+    const dlg = page.locator(".px-dialog");
+    for (let i = 0; i < 40 && !(await up(panel)); i++)
+      await dlg.evaluate((el) => {
+        el.style.height = `${el.getBoundingClientRect().height - 10}px`;
+      });
+    await expect.poll(() => up(panel)).toBe(true);
+    await expect.poll(() => whole(panel)).toBe(true);
+    await pickLast(panel);
+  });
+
   test("700x300: the options scroll inside the panel, the note stays whole and in place", async ({
     fake,
     page,

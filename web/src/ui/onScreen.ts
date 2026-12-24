@@ -85,7 +85,7 @@ export function useOnScreen(
       keep();
     };
     place();
-    // Only a size change keeps the side: a scroll or a window resize places it afresh, free to flip.
+    // Only the popup's own size change keeps the side: anything else places it afresh, free to flip.
     const again = () => {
       up = undefined;
       last = null;
@@ -93,14 +93,16 @@ export function useOnScreen(
     };
     const size = new ResizeObserver(place);
     size.observe(el);
-    if (opener.current) size.observe(opener.current);
-    if (body) size.observe(body);
+    const around = new ResizeObserver(again);
+    if (opener.current) around.observe(opener.current);
+    if (body) around.observe(body);
     body?.addEventListener("scroll", again);
     sc.addEventListener("scroll", keep);
     addEventListener("resize", again);
     return () => {
       sc.removeEventListener("scroll", keep);
       size.disconnect();
+      around.disconnect();
       body?.removeEventListener("scroll", again);
       removeEventListener("resize", again);
     };
