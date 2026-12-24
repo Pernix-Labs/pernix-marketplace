@@ -1087,6 +1087,13 @@ impl Repo {
         Ok(())
     }
 
+    /// Test seam: a second handle on the store lock's open file, to hand to a child process.
+    #[cfg(feature = "seams")]
+    #[doc(hidden)]
+    pub fn seam_lock_clone(&self) -> io::Result<File> {
+        self._lock.try_clone()
+    }
+
     /// Events of every own-login `project/events.jsonl` in this repo, file by file in file
     /// order (project-store D2). One bad line fails the repo as `Corrupt` (D16).
     pub fn project_events(&self) -> Result<Vec<ProjectEvent>, StoreError> {
@@ -1563,6 +1570,20 @@ struct Foreign {
     rel: String,
     bytes: Option<Vec<u8>>,
     untracked: bool,
+}
+
+#[cfg(feature = "seams")]
+thread_local! {
+    /// Runs once when `take_lock` on this thread first finds the lock held by its own process.
+    static LOCK_WAIT: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Test seam: `f` runs on this thread when a store lock is next found held by a copy of this
+/// process's own lock handle, so a test releases its child at that moment.
+#[cfg(feature = "seams")]
+#[doc(hidden)]
+pub fn seam_on_lock_wait(f: impl FnOnce() + 'static) {
+    LOCK_WAIT.with(|w| *w.borrow_mut() = Some(Box::new(f)));
 }
 
 /// Takes `<common>/pernix/lock` (D11); `Locked { holder }` when another live handle has it.

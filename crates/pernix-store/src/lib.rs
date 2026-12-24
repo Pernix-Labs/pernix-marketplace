@@ -37,6 +37,8 @@ pub use remote::{
     DefaultPolicy, FetchJob, FetchResult, HelperCmd, PROMPTING, Prompting, PushJob, PushPolicy,
     PushResult, RemoteInfo,
 };
+#[cfg(feature = "seams")]
+pub use repo::seam_on_lock_wait;
 pub use repo::{Begin, Due, Opening, Outcome, Repo, RepoOpts, Staged};
 pub use text::{legacy_one_off, parse_utc_seconds};
 
