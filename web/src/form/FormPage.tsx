@@ -11,20 +11,7 @@ import { useBoard, useLive } from "../live";
 import { beginMove, choose } from "../move/flow";
 import { goBack, Link, navigate, useRoute } from "../router";
 import { PARAM, type Params } from "../routes";
-import {
-  categoryLabel,
-  effortLabel,
-  joinSegs,
-  NOT_SET,
-  priorityLabel,
-  projectHref,
-  projectKey,
-  type Seg,
-  segsText,
-  sizeLabel,
-  statusText,
-  typeLabel,
-} from "../text/labels";
+import { joinSegs, projectHref, projectKey, type Seg, segsText, statusText } from "../text/labels";
 import { Banner } from "../ui/Banner";
 import { Breadcrumb } from "../ui/Breadcrumb";
 import { Button } from "../ui/Button";
@@ -38,6 +25,7 @@ import { Segs } from "../ui/TermLink";
 import { countText, errorCount, savedText } from "./errors";
 import { locksOf } from "./locks";
 import { type FieldState, MainPanel } from "./MainPanel";
+import { noteFor } from "./note";
 import { SidePanels } from "./SidePanels";
 import { defaults, equal, type FieldKey, type FormValues, fromView, merge } from "./state";
 import { create, type SubmitOutcome, save } from "./submit";
@@ -45,17 +33,14 @@ import {
   ASSIGNED_BODY,
   assignedTo,
   CANCEL,
-  CHANGED,
   CHOOSE_SIZE,
   CREATE,
   CREATE_FAILED,
-  changedTo,
   editHead,
   fieldKeyLabel,
   lockedIn,
   MOVE_TO_PLANNED,
   NEW_ITEM,
-  NO_EFFORT,
   NOTHING_CREATED,
   OTHER_LOGIN,
   openItem,
@@ -118,28 +103,6 @@ const json = (x: unknown) => JSON.stringify(x);
 function boardFilters(system: SystemStatus | null) {
   const { f } = decode(lastQuery() ?? "");
   return { ...f, projects: projectNames(f.projects, system) };
-}
-
-/** DS10 note under a field the user changed that also changed remotely. */
-function noteFor(k: FieldKey, v: FormValues): string {
-  switch (k) {
-    case "title":
-    case "agent":
-    case "model":
-      return v[k] ? changedTo(v[k]) : CHANGED;
-    case "type":
-      return changedTo(typeLabel(v.type));
-    case "effort":
-      return changedTo(v.effort ? effortLabel(v.effort) : NO_EFFORT);
-    case "priority":
-      return changedTo(v.priority ? priorityLabel(v.priority) : NOT_SET);
-    case "size":
-      return changedTo(v.size ? sizeLabel(v.size) : NOT_SET);
-    case "category":
-      return changedTo(v.category ? categoryLabel(v.category) : NOT_SET);
-    default:
-      return CHANGED;
-  }
 }
 
 /** The page h1. Mobile keeps the plain title: the id's copy button sits in the form row below it. */

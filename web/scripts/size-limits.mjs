@@ -15,9 +15,9 @@ export const SLACK = 1024;
 export const SIZES = {
   entry: 53974,
 
-  "src/form/FormPage.tsx": 30757,
+  "src/form/FormPage.tsx": 32204,
 
-  "src/item/ItemPage.tsx": 26117,
+  "src/item/ItemPage.tsx": 29741,
 
   "src/move/MoveTo.tsx": 7750,
 
@@ -43,6 +43,9 @@ export const SIZES = {
   "src/item/stages.tsx": 6163,
 
   "src/item/approvals.tsx": 3390,
+
+  // Includes the ItemPage chunk, loaded before edit.tsx (it imports Message and ROWS from it); the edit part itself is 1781 B gzip.
+  "src/item/edit.tsx": 41372,
 
   "src/item/confirm.tsx": 5099,
 
@@ -223,7 +226,10 @@ export const ENTRY_PRELOADS = [
   "roles.js",
   "search.js",
   "settings.js",
+  "submit.css",
+  "submit.js",
   "swipe.js",
+  "text.js",
   "tips.js",
   "title.js",
   "useItem.js",
@@ -266,6 +272,8 @@ export const LAZY_IMPORTS = [
   "src/form/lazy.tsx > src/form/FormPage.tsx",
 
   "src/item/Details.tsx > src/item/approvals.tsx",
+
+  "src/item/Details.tsx > src/item/edit.tsx",
 
   "src/item/Header.tsx > src/item/confirm.tsx",
 
