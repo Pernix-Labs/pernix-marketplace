@@ -2084,6 +2084,8 @@ fn hold_lock(main: &Path) -> std::fs::File {
     std::fs::create_dir_all(&dir).unwrap();
     let f = std::fs::File::create(dir.join("lock")).unwrap();
     f.lock().unwrap();
+    // Another pernixd writes its own pid: an own pid here would be waited for as a child's copy.
+    std::fs::write(dir.join("lock.holder"), "pid=0 at=2026-01-01T00:00:00Z").unwrap();
     f
 }
 
