@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-24T16:37:07Z
-updatedAt: 2026-12-24T16:38:31Z
-approvedAt: 2026-12-24T16:38:31Z
+updatedAt: 2026-12-24T20:09:34Z
+approvedAt: 2026-12-24T20:10:25Z
 ---
 
 <!--
@@ -45,7 +45,7 @@ Words and helpers:
 | hold, drop, refuse | `page.route` on POST: wait for own gate, `abort()`, or `fulfill` status 409 with `{"kind":"rule","detail":{"rule":"human-word-required"},"message":"rule"}` |
 | Edit page's text | open `/items/<id>/edit`, make same input or same `refuse`, read text there. Never judge from memory |
 
-Items: `new <type> planned <title>` = Priority, Size, Category not set, Agent `claude`, Model `opus-5.5`. `raw <type> <title> <size>` = no own agent, Category Bug. Look at every screenshot, do not only compare values.
+Items: `new <type> planned <title>` = Priority Medium, Size and Category not set, Agent `claude`, Model `opus-5.5`. `raw <type> <title> <size>` = no own agent, Category Bug. Look at every screenshot, do not only compare values.
 
 Cleanup: `git status` shows no QA file, then `rm -rf <printed path>`, literal path, own command. Keep pictures of TC10 and TC11 until coordinator attached them to item.
 
@@ -58,10 +58,10 @@ Covers: R1.1-R1.3, R1.6-R1.9, R2.2, R3.1, R3.6, R6.1
 Stage: Real. Item `new spec planned a`. Run once on item page, once in dialog with new item.
 
 1. Read options of Priority, Size, Category on Edit page. Back to card. Hover Priority, then Project, Repo, Created.
-2. Click Priority ("Not set"), read options and focus, pick High. Same for Category Bug, Size Large. Never reload.
+2. Click Priority ("Medium"), read options and focus, pick High. Same for Category ("Not set") Bug, Size ("Not set") Large. Never reload.
 3. Open Priority, pick High again.
 4. Open Priority, press Escape. Open again, click empty page area outside.
-5. Open Priority, then click Size value once.
+5. Open Priority, then click Type value once (Priority menu covers rows below it, not Type).
 6. Click Project link.
 
 Expected:
@@ -69,7 +69,7 @@ Expected:
 - Step 1: only Priority looks clickable.
 - Step 2: options, order, labels as on Edit page, current value marked, focus in editor. One POST per pick. Row shows new value, `fm item show` agrees, history on page too.
 - Steps 3, 4: value stays, nothing sent, no question. In dialog: dialog stays open.
-- Step 5: only Size editor open, after that one click. Nothing sent.
+- Step 5: only Type editor open, after that one click. Nothing sent.
 - Step 6: project page opens.
 
 ### TC2 Change type
@@ -149,7 +149,7 @@ Stage: Real, dialog, no mouse except step 5. Item `new spec planned k`.
 
 Expected:
 
-- Step 1: Type, Category, Priority, Size, Agent and model, Skips in row order. Name = field and value, e.g. "Priority: Not set". Focus mark visible. Plain values are no stops.
+- Step 1: Type, Category, Priority, Size, Agent and model, Skips in row order. Name = field and value, e.g. "Priority: Medium". Focus mark visible. Plain values are no stops.
 - Steps 2-4: focus back on same row's value each time, with new name. Escape closes editor only, dialog stays.
 - Step 5: focus on clicked control.
 - Step 6: error in `role="alert"`, note in `role="status"`, both tied to value by `aria-describedby`.
@@ -244,12 +244,14 @@ Stage: Real. Item `new spec planned p`. Long model for view pictures and 700 px:
 
 2. Dialog at 640 and 899 px: open each of six editors, and Model list inside Agent and model. Read box of editor, buttons, texts against window, and `scrollWidth` against `clientWidth` of `html`, dialog and card.
 3. In every open state of step 1 run axe as `scan` in `web/e2e/axe.spec.ts` (`@axe-core/playwright` from `web/package.json`), light and dark.
+4. Dialog at 700 px: scroll dialog body or lower window height until Priority sits low and its menu opens above it. Read box of every option. Human change to another Priority, wait for note, read boxes of options, note, menu and value. Picture.
 
 Expected:
 
 - Step 1: card at rest reads as list of values, not as form (foreman design note 2: report it early if not). Clickable and plain values tell apart without hover. Nothing cut, long model wraps.
 - Step 2: column 200 px. Every editor, list, button, error, note, reason inside window and usable, no sideways scroll.
 - Step 3: no violations.
+- Step 4: menu still above value. Note on menu side away from value, fully visible. Every option box same as before.
 
 ### TC11 Phone
 
@@ -261,15 +263,16 @@ Stage: Real, `WIDTHS=390`, tap only. Item page and dialog. Items as TC10.
 2. Tap Priority, pick. Tap Type, close sheet by tap outside.
 3. Tap Skips, tick, reason, Save. Tap Agent and model, change all three, Save.
 4. `refuse`, pick Priority. Picture. Human change while Priority is open. Picture.
-5. Measure height of every value button, option, Save, Cancel. Run axe in each open state, light and dark.
+5. Measure height of every value button, menu option, Save, Cancel, Close, Skip checkbox, and Agent, Model, Effort field. Measure Skip checkboxes and those three fields on Edit page at 390 px too. Run axe in each open state, light and dark.
 
 Expected:
 
 - Step 1: Agent and model row there; Repo, Branch, Created not. Values recognisable as clickable. Editors are bottom sheets like Edit page's.
 - Steps 2, 3: saved values shown, outside tap sends nothing.
 - Step 4: error and note fully readable.
-- Step 5: all at least 44 px high, no sideways scroll, no violations.
+- Step 5: Skip checkboxes and Agent, Model, Effort fields as high as on Edit page, all others at least 44 px. No sideways scroll, no violations.
 
 ## Changelog
 
 - 2026-12-24: first draft.
+- 2026-12-24: QA run 1, foreman ruling on F2, F3: TC1 step 5 clicks Type, new items have Priority Medium (also TC5 name), TC11 compares shared Skip checkboxes and Agent, Model, Effort fields with Edit page. TC10 step 4 added: note in menu that opens upward (foreman ruling on note place).
