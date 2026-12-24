@@ -102,6 +102,9 @@ beforeEach(() => {
 
 test("a valid press saves at once and stores only the non-default choice", () => {
   render();
+  press(0, ev("B", "KeyB", { meta: true, shift: true }));
+  expect(shortcuts.get()["new-item"]).toBe("Shift+Enter");
+  expect(mem.has(KEY)).toBe(false);
   change(0);
   press(0, ev("B", "KeyB", { meta: true, shift: true }));
   expect(shortcuts.get()["new-item"]).toBe("Shift+KeyB");

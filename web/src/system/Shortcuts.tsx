@@ -55,6 +55,7 @@ export function Shortcuts() {
     setRec({ a });
   };
   const press = (a: ShortcutAction) => (e: KeyboardEvent) => {
+    if (rec?.a !== a) return;
     if (e.key === "Tab") return stop();
     e.preventDefault();
     if (e.key === "Escape") return stop();
