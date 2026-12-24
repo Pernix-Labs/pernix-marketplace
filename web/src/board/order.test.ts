@@ -84,3 +84,24 @@ test("a statusSince change and a category change keep slots in Planned", () => {
   ];
   expect(columns(next, prev, before).get("planned")).toEqual(["a", "b"]);
 });
+
+test("newest first reverses time order in every column but Draft and Planned (it_6e089dff77)", () => {
+  const list = [
+    e("q1", "qa", 1),
+    e("q2", "qa", 2),
+    e("d1", "done", 1),
+    e("d2", "done", 2),
+    valued("p1", "planned", 1, { priority: "high" }),
+    valued("p2", "planned", 2, { priority: "high" }),
+    valued("p3", "planned", 3, { priority: "urgent" }),
+    e("r1", "draft", 1),
+    e("r2", "draft", 2),
+  ];
+  const oldest = columns(list);
+  const newest = columns(list, undefined, list, true);
+  expect(oldest.get("qa")).toEqual(["q1", "q2"]);
+  expect(newest.get("qa")).toEqual(["q2", "q1"]);
+  expect(newest.get("done")).toEqual(["d2", "d1"]);
+  for (const s of ["draft", "planned"] as const) expect(newest.get(s)).toEqual(oldest.get(s));
+  expect(newest.get("planned")).toEqual(["p3", "p1", "p2"]);
+});
