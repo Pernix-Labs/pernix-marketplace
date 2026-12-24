@@ -1,11 +1,12 @@
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import type { CommandKind, EventView, ItemView, SystemStatus } from "../api";
 import { agentLine, dayTimeText, LEVEL, livenessLine, openAssignment } from "../assign/model";
 import { KINDS } from "../board/Card";
 import type { Keys } from "../client/assign";
 import { locksOf } from "../form/locks";
-import type { FormValues } from "../form/state";
+import type { FieldKey, FormValues } from "../form/state";
+import { lockedIn, RECONNECT as RECONNECT_SAVE } from "../form/text";
 import { useLive } from "../live";
 import { Link } from "../router";
 import { actorText, refText } from "../text/history";
@@ -27,11 +28,13 @@ import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
+import { Icon } from "../ui/Icon";
 import { Radio } from "../ui/Radio";
 import { TermLink } from "../ui/TermLink";
 import { TextField } from "../ui/TextField";
 import { toast } from "../ui/toasts";
 import { Who } from "../ui/Who";
+import type { Key } from "./editSave";
 import { terminal } from "./Header";
 import { Panel } from "./HistoryList";
 import { Kv } from "./kv";
@@ -97,12 +100,12 @@ type Post = (c: CommandKind) => Promise<unknown>;
 const UNDECLARED = "Not declared yet (required before start)";
 
 /** Task QA declaration (R4.6): a declaration changes but is never withdrawn, so Undeclared is a state, not a choice. */
-function Qa({ view: v, edit, post }: { view: ItemView; edit: boolean; post: Post }) {
+function Qa({ view: v, state, post }: { view: ItemView; state: FieldState; post: Post }) {
   const { writable } = useLive();
   const [busy, setBusy] = useState(false);
   const declared = v.needsQa !== undefined;
-  if (!edit || locksOf(v).has("needsQa"))
-    return <>{!declared ? UNDECLARED : v.needsQa ? "Needs QA" : "No QA"}</>;
+  if (state !== "editable")
+    return <Shown text={!declared ? UNDECLARED : v.needsQa ? "Needs QA" : "No QA"} state={state} />;
   return (
     <Radio
       label="QA"
@@ -300,87 +303,255 @@ function Approvals({
   );
 }
 
-function Priority({
-  view: v,
+type Row = Key | "needsQa";
+export type FieldState = "plain" | "editable" | { locked: string };
+
+const NAME: Record<Row, string> = {
+  type: "Type",
+  category: "Category",
+  priority: "Priority",
+  size: "Size",
+  agent: "Agent and model",
+  skips: "Skips",
+  needsQa: "QA",
+};
+const LOCK_KEYS: Record<Row, FieldKey[]> = {
+  type: ["type"],
+  category: ["category"],
+  priority: ["priority"],
+  size: ["size"],
+  agent: ["agent", "model", "effort"],
+  skips: ["skips"],
+  needsQa: ["needsQa"],
+};
+
+/** Design "Row states": plain, then locked (served or `learned` from a refusal), else editable. Spike skips are always served locked, so the type checks come first. */
+export function fieldState(
+  v: ItemView,
+  key: Row,
+  learned: ReadonlyMap<Row, string> = new Map(),
+): FieldState {
+  if (!v.writable || terminal(v)) return "plain";
+  if ((key === "size" && v.type === "task") || (key === "skips" && v.type === "spike"))
+    return "plain";
+  const locks = locksOf(v);
+  const reason =
+    learned.get(key) ??
+    (LOCK_KEYS[key].some((k) => locks.has(k)) ? lockedIn(v.status, v.outcome) : undefined);
+  return reason ? { locked: reason } : "editable";
+}
+
+/** A value that is no control; a locked one holds its reason for screen readers, the visible reason is the lock line. */
+function Shown({ text, state }: { text: string; state: FieldState }) {
+  if (typeof state !== "object") return <>{text}</>;
+  return (
+    <>
+      {text}
+      <span class="px-sr-only"> {state.locked}</span>
+    </>
+  );
+}
+
+function Value({
+  field,
+  text,
+  state,
   mobile,
-  set,
-  fresh,
+  open,
+  busy,
+  onOpen,
+  editor: ed,
 }: {
-  view: ItemView;
+  field: Key;
+  text: string;
+  state: FieldState;
   mobile: boolean;
-  set?(v: ItemView, events: EventView[]): void;
-  fresh?(read?: boolean): Promise<ItemView | null>;
+  open: boolean;
+  busy: boolean;
+  onOpen(): void;
+  editor(opener: RefObject<HTMLButtonElement | null>): ComponentChildren;
 }) {
   const { writable } = useLive();
-  const [mod, setMod] = useState<EditMod | null>(null);
-  const [base, setBase] = useState<FormValues | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [lost, setLost] = useState<(() => void) | null>(null);
-  const keys = useRef<Keys | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const text = v.priority ? priorityLabel(v.priority) : NOT_SET;
-  if (!v.writable || terminal(v) || locksOf(v).has("priority")) return <>{text}</>;
-  const go = () =>
-    editor.load().then(
-      (m) => {
-        setLost(null);
-        setMod(m);
-        keys.current ??= new m.Keys();
-        setBase(m.fromView(v));
-      },
-      () => setLost(() => go),
-    );
-  const close = async (draft: FormValues | null) => {
-    const b = base;
-    setBase(null);
-    if (!draft || !b || !mod || !keys.current || !fresh) return;
-    setBusy(true);
-    const r = await mod.submit({
-      field: "priority",
-      draft,
-      base: b,
-      noted: false,
-      view: v,
-      keys: keys.current,
-      fresh,
-    });
-    setBusy(false);
-    if (r.view) set?.(r.view, []);
-  };
+  if (state !== "editable") return <Shown text={text} state={state} />;
+  const popup = mobile || field === "agent" || field === "skips" ? "dialog" : "menu";
   return (
     <span class="px-edit">
       <button
         ref={opener}
         type="button"
         class="px-kv__edit"
-        aria-label={`Priority: ${text}`}
-        aria-haspopup={mobile ? "dialog" : "menu"}
-        aria-expanded={base !== null}
+        aria-label={`${NAME[field]}: ${text}`}
+        aria-haspopup={popup}
+        aria-expanded={open}
         aria-busy={busy}
         aria-disabled={busy || undefined}
         disabled={!writable}
-        title={writable ? undefined : RECONNECT}
+        title={writable ? undefined : RECONNECT_SAVE}
         onPointerEnter={editor.prefetch}
         onFocus={editor.prefetch}
         onClick={() => {
-          if (busy) return;
-          if (base) setBase(null);
-          else go();
+          if (!busy) onOpen();
         }}
       >
-        {text}
+        <span class="px-kv__text">{text}</span>
+        <Icon name="chevron-down" />
       </button>
-      {base && mod && (
-        <mod.Editor
-          field="priority"
-          view={v}
-          base={base}
-          note={null}
-          mobile={mobile}
-          opener={opener}
-          onClose={(d) => void close(d)}
-        />
-      )}
+      {open && ed(opener)}
+    </span>
+  );
+}
+
+/** The Details `<dl>`: one editor open at a time for the card (R1.8), lock reasons once per card (R3.2). */
+function Rows({
+  view: v,
+  system,
+  mobile,
+  now,
+  set,
+  fresh,
+  post,
+}: {
+  view: ItemView;
+  system: SystemStatus | null;
+  mobile: boolean;
+  now: number;
+  set?(v: ItemView, events: EventView[]): void;
+  fresh?(read?: boolean): Promise<ItemView | null>;
+  post: Post;
+}) {
+  const [mod, setMod] = useState<EditMod | null>(null);
+  const [open, setOpen] = useState<{ field: Key; base: FormValues } | null>(null);
+  const [busy, setBusy] = useState<Key | null>(null);
+  const [lost, setLost] = useState<(() => void) | null>(null);
+  // Task 4 fills this from `field-locked` refusals.
+  const [learned] = useState<ReadonlyMap<Row, string>>(() => new Map());
+  const keys = useRef<Keys | null>(null);
+
+  const toggle = (field: Key) => {
+    if (open?.field === field) return setOpen(null);
+    const go = () =>
+      editor.load().then(
+        (m) => {
+          setLost(null);
+          setMod(m);
+          keys.current ??= new m.Keys();
+          setOpen({ field, base: m.fromView(v) });
+        },
+        () => setLost(() => go),
+      );
+    void go();
+  };
+  const close = async (draft: FormValues | null) => {
+    const o = open;
+    setOpen(null);
+    if (!draft || !o || !mod || !keys.current || !fresh) return;
+    setBusy(o.field);
+    const r = await mod.submit({
+      field: o.field,
+      draft,
+      base: o.base,
+      noted: false,
+      view: v,
+      keys: keys.current,
+      fresh,
+    });
+    setBusy(null);
+    if (r.view) set?.(r.view, []);
+  };
+
+  const state = (k: Row) => fieldState(v, k, learned);
+  const value = (field: Key, text: string) => (
+    <Value
+      field={field}
+      text={text}
+      state={state(field)}
+      mobile={mobile}
+      open={open?.field === field && !!mod}
+      busy={busy === field}
+      onOpen={() => toggle(field)}
+      editor={(opener) =>
+        mod &&
+        open && (
+          <mod.Editor
+            field={field}
+            view={v}
+            base={open.base}
+            note={null}
+            mobile={mobile}
+            opener={opener}
+            onClose={(d) => void close(d)}
+          />
+        )
+      }
+    />
+  );
+
+  // A Task's No QA shows once, in its QA row.
+  const shown =
+    v.type === "task" && v.needsQa === false ? v.skips.filter((s) => s !== "qa") : v.skips;
+  const project = projectLabel(v.project, system);
+  const pkey = projectKey(v.project, system);
+  const assignment = openAssignment(v);
+  const report = v.spike?.report;
+  const accepted = v.spike?.accepted;
+
+  const rows: Row[] = ["type", "category", "priority", "size", "agent", "skips"];
+  if (v.type === "task") rows.push("needsQa");
+  const reasons = new Map<string, string[]>();
+  for (const r of rows) {
+    const s = state(r);
+    if (typeof s === "object") reasons.set(s.locked, [...(reasons.get(s.locked) ?? []), NAME[r]]);
+  }
+  return (
+    <>
+      <dl class="px-kvs">
+        <Kv k="Type">{value("type", typeLabel(v.type))}</Kv>
+        <Kv k="Category">{value("category", v.category ? categoryLabel(v.category) : NOT_SET)}</Kv>
+        <Kv k="Priority">{value("priority", v.priority ? priorityLabel(v.priority) : NOT_SET)}</Kv>
+        <Kv k="Size">{value("size", v.size ? sizeLabel(v.size) : NOT_SET)}</Kv>
+        <Kv k="Assignee">
+          <Assignee
+            assignee={v.assignee}
+            full
+            live={assignment?.liveness?.state}
+            term={(h) => <TermLink handle={h} />}
+          />
+          {assignment && <span class="px-kv__detail">{livenessLine(assignment, now)}</span>}
+        </Kv>
+        <Kv k="Agent and model">{value("agent", agentText(v))}</Kv>
+        <Kv k="Project">
+          {pkey === null ? project : <Link href={projectHref(pkey)}>{project}</Link>}
+        </Kv>
+        {!mobile && <Kv k="Repo">{repoLabel(v.repo, system)}</Kv>}
+        {!mobile && (
+          <Kv k="Branch" mono={v.branch !== null}>
+            {v.branch ?? "Created on start"}
+          </Kv>
+        )}
+        <Kv k="Skips">{value("skips", shown.map(stageLabel).join(", ") || "None")}</Kv>
+        {v.type === "task" && (
+          <Kv k="QA">
+            <Qa view={v} state={state("needsQa")} post={post} />
+          </Kv>
+        )}
+        {v.type === "spike" && (
+          <Kv k="Report">{report ? <Report v={v} id={report} /> : "None yet"}</Kv>
+        )}
+        {v.type === "spike" && (
+          <Kv k="Accepted">
+            {accepted
+              ? `by ${refText(accepted.by, v)} · ${dayTimeText(accepted.at)}${accepted.noFollowUp ? ` · No follow-up: ${accepted.noFollowUp}` : ""}`
+              : "Not yet"}
+          </Kv>
+        )}
+        {!mobile && <Kv k="Created">{createdText(v)}</Kv>}
+      </dl>
+      {[...reasons].map(([reason, names]) => (
+        <p key={reason} class="px-kvs__lock" aria-hidden="true">
+          {`${names.join(", ")}: ${reason}`}
+        </p>
+      ))}
       {lost && (
         <Banner
           tone="error"
@@ -394,7 +565,7 @@ function Priority({
           }
         />
       )}
-    </span>
+    </>
   );
 }
 
@@ -415,13 +586,6 @@ export function Details({
   /** `useItem().fresh`: a 200 with no `itemView` re-reads the item. */
   fresh?(read?: boolean): Promise<ItemView | null>;
 }) {
-  // A Task's No QA shows once, in its QA row.
-  const shown =
-    v.type === "task" && v.needsQa === false ? v.skips.filter((s) => s !== "qa") : v.skips;
-  const skips = shown.map(stageLabel).join(", ") || "None";
-  const project = projectLabel(v.project, system);
-  const pkey = projectKey(v.project, system);
-  const open = openAssignment(v);
   const edit = v.writable && !terminal(v);
   const post: Post = (c) =>
     approvals.load().then(
@@ -437,50 +601,15 @@ export function Details({
   return (
     <>
       <Panel title="Details">
-        <dl class="px-kvs">
-          <Kv k="Type">{typeLabel(v.type)}</Kv>
-          <Kv k="Category">{v.category ? categoryLabel(v.category) : NOT_SET}</Kv>
-          <Kv k="Priority">
-            <Priority view={v} mobile={!!mobile} set={set} fresh={fresh} />
-          </Kv>
-          <Kv k="Size">{v.size ? sizeLabel(v.size) : NOT_SET}</Kv>
-          <Kv k="Assignee">
-            <Assignee
-              assignee={v.assignee}
-              full
-              live={open?.liveness?.state}
-              term={(h) => <TermLink handle={h} />}
-            />
-            {open && <span class="px-kv__detail">{livenessLine(open, now)}</span>}
-          </Kv>
-          {!mobile && <Kv k="Agent and model">{agentText(v)}</Kv>}
-          <Kv k="Project">
-            {pkey === null ? project : <Link href={projectHref(pkey)}>{project}</Link>}
-          </Kv>
-          {!mobile && <Kv k="Repo">{repoLabel(v.repo, system)}</Kv>}
-          {!mobile && (
-            <Kv k="Branch" mono={v.branch !== null}>
-              {v.branch ?? "Created on start"}
-            </Kv>
-          )}
-          <Kv k="Skips">{skips}</Kv>
-          {v.type === "task" && (
-            <Kv k="QA">
-              <Qa view={v} edit={edit} post={post} />
-            </Kv>
-          )}
-          {v.type === "spike" && (
-            <Kv k="Report">{report ? <Report v={v} id={report} /> : "None yet"}</Kv>
-          )}
-          {v.type === "spike" && (
-            <Kv k="Accepted">
-              {accepted
-                ? `by ${refText(accepted.by, v)} · ${dayTimeText(accepted.at)}${accepted.noFollowUp ? ` · No follow-up: ${accepted.noFollowUp}` : ""}`
-                : "Not yet"}
-            </Kv>
-          )}
-          {!mobile && <Kv k="Created">{createdText(v)}</Kv>}
-        </dl>
+        <Rows
+          view={v}
+          system={system}
+          mobile={!!mobile}
+          now={now}
+          set={set}
+          fresh={fresh}
+          post={post}
+        />
         {edit && report && !accepted && v.status === "in-progress" && (
           <Accept post={post} mobile={!!mobile} />
         )}

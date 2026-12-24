@@ -113,6 +113,46 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* An editable Details value: its text keeps the left edge of plain values, the padding sits in negative margin. */
+.px-kv__edit {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  max-width: calc(100% + var(--space-1));
+  margin: calc(-1 * var(--space-0-5)) calc(-1 * var(--space-1));
+  padding: var(--space-0-5) var(--space-1);
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.px-kv__edit:hover:not(:disabled),
+.px-kv__edit[aria-expanded="true"] {
+  background: var(--fill-hover);
+}
+.px-kv__edit:disabled {
+  cursor: not-allowed;
+}
+.px-kv__edit[aria-busy="true"] {
+  cursor: progress;
+}
+.px-kv__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.px-kv__edit .px-icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--ink-2);
+}
+.px-kvs__lock {
+  margin: var(--space-3) 0 0;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
 
 .px-hist,
 .px-deps,
@@ -226,6 +266,11 @@
 @media (max-width: 639.98px) {
   .px-kv__key {
     font: var(--type-label-13);
+  }
+  .px-kv__edit {
+    align-items: center;
+    min-height: 44px;
+    margin-block: 0;
   }
   .px-hist__op,
   .px-dep__title {
