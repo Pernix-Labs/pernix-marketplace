@@ -257,6 +257,64 @@ test("remote change while the Priority menu is open: note shows, menu stays, oth
   await expect.poll(rows).toEqual(before);
 });
 
+// Item it_d1a1000005 at 700 px: the dialog's Details column is 200 px, and its body clips what lies outside. "low" is a short window: the value sits near the body's foot, so the menu opens upward.
+for (const at of ["top", "card", "low"] as const)
+  test(`remote change while the Priority menu is open, board dialog at 700 px, scrolled to ${at}: the note lies inside the dialog body, the options keep their boxes`, async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "desktop dialog");
+    await page.setViewportSize({ width: 700, height: at === "low" ? 560 : 900 });
+    await open(page, fake, `/board?item=${ID}`);
+    const body = page.locator(".px-dialog__body", { has: page.locator(".px-item-dlg") });
+    await expect
+      .poll(() =>
+        page
+          .locator(".px-dialog", { has: page.locator(".px-item-dlg") })
+          .evaluate((el) => el.getAnimations().length),
+      )
+      .toBe(0);
+    const trigger = value(page.locator(".px-item-dlg"), "Priority", "Not set");
+    await body.evaluate((el, at) => {
+      if (at !== "card") el.scrollTop = 0;
+      else if (at === "card") {
+        const card = el.querySelector(".px-item__side")?.firstElementChild ?? el;
+        el.scrollTop += card.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      }
+    }, at);
+    await trigger.click();
+    const menu = page.getByRole("menu", { name: "Priority" });
+    await expect(menu).toBeVisible();
+    const panel = page.locator(".px-menu", { has: menu });
+    expect(await panel.evaluate((el) => el.hasAttribute("data-up"))).toBe(at === "low");
+    const options = () =>
+      menu
+        .getByRole("menuitemradio")
+        .evaluateAll((els) =>
+          els.map((e) => [e.getBoundingClientRect().x, e.getBoundingClientRect().y]),
+        );
+    await expect.poll(async () => (await options()).length).toBe(4);
+    const before = await options();
+    fake.setItem({ ...itemFor("in-progress", { id: ID }), priority: "low" });
+    fake.emit({ ...event(ID), id: { item: ID, key: "k-priority-remote", group: 0 } });
+    const note = page.getByText("Changed to Low since you opened it.");
+    await expect(note).toBeVisible();
+    await expect(menu).toBeVisible();
+    await expect
+      .poll(() =>
+        note.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const b = el.closest(".px-dialog__body")?.getBoundingClientRect();
+          return (
+            !!b && r.left >= b.left && r.right <= b.right && r.top >= b.top && r.bottom <= b.bottom
+          );
+        }),
+      )
+      .toBe(true);
+    expect(await options()).toEqual(before);
+  });
+
 test.describe(() => {
   test.beforeEach(({ isMobile }) => test.skip(!isMobile, "phone sheet"));
   test("phone: Skips sheet saves with Reason", async ({ fake, page }) => {

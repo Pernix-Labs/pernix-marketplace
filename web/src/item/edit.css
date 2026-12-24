@@ -1,5 +1,6 @@
 /* Block, not inline-block: the button's negative side margins would make a shrink-to-fit box too narrow and wrap its text. */
 .px-edit {
+  display: block;
   position: relative;
 }
 .px-edit .px-menu,
@@ -37,25 +38,8 @@
   color: var(--negative-600);
 }
 .px-edit__body > .px-edit__msg,
+.px-menu__head > .px-edit__msg,
 .px-sheet__body > .px-edit__msg {
-  margin: 0;
-}
-/* A choice editor's message overlays the row above, so neither the value nor the menu moves. 264 px is the menu's width (ui.css). */
-.px-edit__float {
-  position: absolute;
-  bottom: 100%;
-  left: 0;
-  z-index: 20;
-  width: max-content;
-  max-width: min(264px, calc(100vw - 2 * var(--space-4)));
-  margin-bottom: var(--space-1);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-  box-shadow: var(--elevation-2);
-}
-.px-edit__float > .px-edit__msg {
   margin: 0;
 }
 /* With its margin the 16 px box of the chevron it replaces, so the value does not move; the border is the icons' 1.5 stroke. */

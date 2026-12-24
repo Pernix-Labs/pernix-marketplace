@@ -1,5 +1,5 @@
 import "./edit.css";
-import type { RefObject } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import type { ItemType, ItemView } from "../api";
 import { MatrixPickers } from "../assign/Pickers";
@@ -136,20 +136,23 @@ export function Editor({
       }
       onClose(picked.current);
     };
-    const menu = (
-      <Menu label={fieldKeyLabel(field)} groups={groups} onClose={close} opener={opener} />
+    const menu = (head?: ComponentChildren) => (
+      <Menu
+        label={fieldKeyLabel(field)}
+        groups={groups}
+        head={head}
+        onClose={close}
+        opener={opener}
+      />
     );
-    // The sheet grows upward, so a message above its menu leaves the items in place; on desktop it overlays the row above.
+    // The sheet grows upward, so a message above its menu leaves the items in place; on desktop it is the panel's line away from the value.
     return mobile ? (
       <BottomSheet title={fieldKeyLabel(field)} onClose={() => onClose(null)}>
         {msg}
-        {menu}
+        {menu()}
       </BottomSheet>
     ) : (
-      <>
-        {msg && <div class="px-edit__float">{msg}</div>}
-        {menu}
-      </>
+      menu(msg)
     );
   }
 
