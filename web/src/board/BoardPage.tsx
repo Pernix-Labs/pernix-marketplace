@@ -361,23 +361,11 @@ function ItemDialog({
   useLayoutEffect(() => {
     body.current?.querySelector<HTMLElement>('h1[tabindex="-1"]')?.focus();
   }, [item]);
-  const closing = useRef(false);
-  // Plays the close animation first; reduced motion has none, so the dialog closes at once.
-  const close = () => {
-    const scrim = body.current?.closest<HTMLElement>(".px-scrim");
-    if (closing.current || !scrim) return;
-    scrim.classList.add("px-scrim--out");
-    const out = scrim
-      .getAnimations?.({ subtree: true })
-      .filter((a) => /^px-dlg-(fade-)?out$/.test((a as CSSAnimation).animationName ?? ""));
-    if (!out?.length) return onClose();
-    closing.current = true;
-    Promise.all(out.map((a) => a.finished)).then(onClose, onClose);
-  };
   return (
     <InDialog.Provider value={true}>
       <Overlay
-        size="lg"
+        size="xl"
+        animate
         closeOnOutside
         title={`${item} ${title}`.trim()}
         heading={
@@ -393,7 +381,7 @@ function ItemDialog({
             </a>
           </Copyable>
         }
-        onClose={close}
+        onClose={onClose}
       >
         <div class="px-item-dlg" ref={body}>
           <ItemRoute key={item} params={tab ? { id: item, tab } : { id: item }} />

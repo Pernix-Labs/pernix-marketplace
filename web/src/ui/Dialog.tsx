@@ -1,5 +1,6 @@
 import type { ComponentChildren, RefObject } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { guarded } from "../router";
 import { LIVE_ATTR } from "./copy";
 import { IconButton } from "./IconButton";
 
@@ -90,6 +91,8 @@ export function useModal(
   }, [ref]);
 }
 
+export type DialogSize = "sm" | "md" | "lg" | "xl" | "fit";
+
 export type ModalProps = {
   title: string;
   heading?: ComponentChildren;
@@ -109,14 +112,24 @@ export function Dialog({
   footer,
   onClose,
   closeOnOutside,
-}: ModalProps & { size?: "sm" | "md" | "lg" | "fit" }) {
+  animate,
+}: ModalProps & { size?: DialogSize; animate?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  useModal(ref, onClose);
+  const [closing, setClosing] = useState(false);
+  // An armed leave guard may refuse the close, so only an unguarded close plays the animation.
+  const close = () => {
+    if (closing) return;
+    if (!animate || guarded() || matchMedia("(prefers-reduced-motion: reduce)").matches)
+      return onClose();
+    setClosing(true);
+  };
+  useModal(ref, close);
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: pointer dismiss of the scrim; Escape already closes through useModal.
     <div
-      class="px-scrim px-scrim--center"
-      onClick={(e) => closeOnOutside && e.target === e.currentTarget && onClose()}
+      class={`px-scrim px-scrim--center${animate ? " px-scrim--anim" : ""}${closing ? " px-scrim--closing" : ""}`}
+      onClick={(e) => closeOnOutside && e.target === e.currentTarget && close()}
+      onAnimationEnd={(e) => closing && e.target === e.currentTarget && onClose()}
     >
       <div
         ref={ref}
@@ -130,7 +143,7 @@ export function Dialog({
             <h2 class="px-dialog__title">{heading ?? title}</h2>
             {summary && <p class="px-dialog__summary">{summary}</p>}
           </div>
-          <IconButton icon="close" label="Close" size="sm" onClick={onClose} />
+          <IconButton icon="close" label="Close" size="sm" onClick={close} />
         </div>
         {children && <div class="px-dialog__body">{children}</div>}
         {footer && <div class="px-dialog__foot">{footer}</div>}

@@ -644,7 +644,7 @@ test("item dialog animates open and closed, and not at all with reduced motion",
   const dialog = page.getByRole("dialog");
   const anim = () => dialog.evaluate((el) => getComputedStyle(el).animationName);
   await ready(page, fake, `/board?item=${id}`);
-  expect(await anim()).toBe("px-dlg-in");
+  expect(await anim()).toBe("px-dialog-in");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(page).not.toHaveURL(/[?&]item=/);
@@ -655,4 +655,32 @@ test("item dialog animates open and closed, and not at all with reduced motion",
   expect(await anim()).toBe("none");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+});
+
+test("item dialog with unsent text: Keep editing leaves it shown and Escape asks again", async ({
+  fake,
+  page,
+}) => {
+  test.skip(isMobile(page), "desktop dialog");
+  const id = "it_d1a1000001";
+  fake.setItem(itemFor("in-progress", { id, threads: [thread()] }));
+  await ready(page, fake, `/board?item=${id}&tab=threads&thread=th_0000000001`);
+  const reply = page.getByLabel("Reply", { exact: true });
+  await reply.click();
+  await reply.pressSequentially("Unsent");
+  const discard = page.getByRole("dialog", { name: "Discard changes?" });
+  await page.keyboard.press("Escape");
+  await discard.getByRole("button", { name: "Keep editing" }).click();
+  await expect(discard).toHaveCount(0);
+  // toBeVisible ignores opacity: read the item dialog's own and its scrim's.
+  const shown = () =>
+    page
+      .locator(".px-scrim:has(.px-item-dlg)")
+      .evaluate((s) =>
+        [s, s.querySelector(".px-dialog") as Element].map((el) => getComputedStyle(el).opacity),
+      );
+  await expect.poll(shown).toEqual(["1", "1"]);
+  await page.keyboard.press("Escape");
+  await expect(discard).toBeVisible();
+  await expect(page).toHaveURL(/[?&]item=/);
 });

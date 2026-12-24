@@ -68,6 +68,9 @@ export function setLeaveGuard(g: ((to: string, opts?: NavOpts) => boolean) | nul
   guard = g;
 }
 
+/** True while a leave guard is armed: a close then may be refused, so it must not animate first. */
+export const guarded = (): boolean => guard !== null;
+
 export function navigate(to: string, opts: NavOpts & { force?: boolean } = {}): void {
   // The guard gets opts only when set, so its Discard can finish the same way (design Q1).
   if (!opts.force && guard && !(opts.replace || opts.inPlace ? guard(to, opts) : guard(to))) return;
