@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
-import { event, itemFor, ruleError } from "./fake/fixtures";
+import type { CommandKind } from "../src/api";
+import { applied, event, itemFor, ruleError } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { agentPicker } from "./picker";
 import { collectErrors, expect, test as shared } from "./test";
@@ -378,4 +379,244 @@ test("remote change, then a pick of the value at open: one edit-priority with it
   await menu.getByRole("menuitemradio", { name: "Medium", exact: true }).click();
   await expect(value(page, "Priority", "Medium")).toBeVisible();
   expect(sent(fake, "edit-priority")).toEqual([expect.objectContaining({ priority: "medium" })]);
+});
+
+test("two saves at once, the older 200 lands last: the newer value stays", async ({
+  fake,
+  page,
+}) => {
+  let cur = itemFor("in-progress", { id: ID });
+  let n = 0;
+  fake.onCommand((_id, body) => {
+    const b = body as CommandKind;
+    if (b.kind === "edit-priority") cur = { ...cur, priority: b.priority };
+    if (b.kind === "edit-category") cur = { ...cur, category: b.category };
+    fake.setItem(cur);
+    const ev = { ...event(ID), id: { item: ID, key: `k-save-${++n}`, group: 0 } };
+    return { status: 200, body: { ...applied(cur), events: [ev] } };
+  });
+  // The Priority answer waits until the Category save has landed.
+  let release = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  let first = true;
+  await page.route(`**/api/items/${ID}/commands`, async (route) => {
+    const res = await route.fetch();
+    if (first) {
+      first = false;
+      await held;
+    }
+    await route.fulfill({ response: res });
+  });
+  await open(page, fake, `/items/${ID}`);
+  await value(page, "Priority", "Not set").click();
+  await page
+    .getByRole("menu", { name: "Priority" })
+    .getByRole("menuitemradio", { name: "High" })
+    .click();
+  await expect.poll(() => sent(fake, "edit-priority").length).toBe(1);
+  await value(page, "Category", "Not set").click();
+  await page
+    .getByRole("menu", { name: "Category" })
+    .getByRole("menuitemradio", { name: "Bug" })
+    .click();
+  await expect(value(page, "Category", "Bug")).toBeVisible();
+  release();
+  await expect(value(page, "Priority", "High")).toHaveAttribute("aria-busy", "false");
+  await expect(value(page, "Category", "Bug")).toBeVisible();
+});
+
+test("a press on the remote-change note keeps the menu's keys: arrows move through the options, Tab closes it", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the phone sheet puts the note above its menu, outside the panel");
+  await open(page, fake, `/items/${ID}`);
+  await value(page, "Priority", "Not set").click();
+  const menu = page.getByRole("menu", { name: "Priority" });
+  await expect(menu).toBeVisible();
+  fake.setItem({ ...itemFor("in-progress", { id: ID }), priority: "high" });
+  fake.emit({ ...event(ID), id: { item: ID, key: "k-priority-remote", group: 0 } });
+  const note = page.getByText("Changed to High since you opened it.");
+  await note.click();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitemradio").first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitemradio").nth(1)).toBeFocused();
+  await note.click();
+  await page.keyboard.press("Tab");
+  await expect(menu).toHaveCount(0);
+});
+
+test.describe("in a dialog, a popup flips when its kept side loses its room", () => {
+  test.beforeEach(({ isMobile }) => test.skip(isMobile, "desktop dialog"));
+
+  async function settle(page: Page) {
+    await expect
+      .poll(() => page.locator(".px-dialog").evaluate((el) => el.getAnimations().length))
+      .toBe(0);
+  }
+  async function dialog(page: Page, fake: Fake, height: number) {
+    await page.setViewportSize({ width: 700, height });
+    await open(page, fake, `/board?item=${ID}`);
+    await settle(page);
+  }
+  const up = (panel: Locator) => panel.evaluate((el) => el.hasAttribute("data-up"));
+  /** Inside the window, with every option reachable without a cut: no height cap took the options' room. */
+  const whole = (panel: Locator) =>
+    panel.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const list = el.querySelector<HTMLElement>(":scope > [role=menu]") ?? el;
+      return r.top >= 0 && r.bottom <= innerHeight && list.scrollHeight <= list.clientHeight + 1;
+    });
+  const opened = async (page: Page, name: string) => {
+    await expect(page.getByRole("menu", { name })).toBeVisible();
+    // The panel: the menu itself, or the box that holds the menu and its head line.
+    const m = `[role="menu"][aria-label="${name}"]`;
+    return page.locator(`.px-menu${m}, .px-menu:has(> ${m})`);
+  };
+  type Target = {
+    /** On a page, not in a dialog: no dialog body to scroll. */
+    page?: true;
+    go(page: Page, fake: Fake, height: number): Promise<void>;
+    opener(page: Page): Locator;
+    show(page: Page, fake: Fake): Promise<Locator>;
+  };
+  const targets: Record<string, Target> = {
+    "the Priority menu with its remote-change note": {
+      go: dialog,
+      opener: (page) => value(page.locator(".px-item-dlg"), "Priority", "Not set"),
+      async show(page, fake) {
+        await this.opener(page).click();
+        const panel = await opened(page, "Priority");
+        fake.setItem({ ...itemFor("in-progress", { id: ID }), priority: "low" });
+        fake.emit({ ...event(ID), id: { item: ID, key: "k-priority-remote", group: 0 } });
+        await expect(panel.getByText("Changed to Low since you opened it.")).toBeVisible();
+        return panel;
+      },
+    },
+    "a plain Menu (Auto Merge)": {
+      go: dialog,
+      opener: (page) =>
+        page
+          .locator(".px-item-dlg .px-kv")
+          .filter({ has: page.locator("dt", { hasText: /^Auto Merge$/ }) })
+          .getByRole("button"),
+      async show(page) {
+        await this.opener(page).click();
+        return opened(page, "Auto Merge");
+      },
+    },
+    // Select renders this same Menu; no Select sits straight in a dialog body (Agent's is inside a popover that moves itself), so it is checked on the Edit page.
+    "a Select (Priority, Edit page)": {
+      page: true,
+      async go(page, fake, height) {
+        await page.setViewportSize({ width: 700, height });
+        await open(page, fake, `/items/${ID}/edit`);
+      },
+      opener: (page) => page.locator('[data-field="priority"] button.px-select'),
+      async show(page) {
+        await this.opener(page).click();
+        return opened(page, "Priority");
+      },
+    },
+  };
+  /** Scrolls the dialog body so `opener` sits at its top edge, 8 px inside. */
+  const toTop = (opener: Locator) =>
+    opener.evaluate((o) => {
+      const el = o.closest(".px-dialog__body") as HTMLElement;
+      el.scrollTop += o.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
+    });
+  const pickLast = async (panel: Locator) => {
+    await panel.locator('[role^="menuitem"]:not([aria-disabled="true"])').last().click();
+    await expect(panel).toHaveCount(0);
+  };
+
+  for (const [name, t] of Object.entries(targets)) {
+    if (!t.page)
+      test(`${name}: a dialog body scroll that moves its opener towards its side flips it, whole and usable`, async ({
+        fake,
+        page,
+      }) => {
+        await t.go(page, fake, 560);
+        await toTop(t.opener(page));
+        const panel = await t.show(page, fake);
+        const was = await up(panel);
+        // Step by step, as a person's scroll, until the opener's move leaves the kept side too little room.
+        const body = page.locator(".px-dialog__body");
+        for (let i = 0; i < 40 && (await up(panel)) === was; i++) {
+          const moved = await body.evaluate(
+            (el, d) => {
+              const at = el.scrollTop;
+              el.scrollTop += d;
+              return el.scrollTop !== at;
+            },
+            was ? 20 : -20,
+          );
+          if (!moved) break;
+        }
+        await expect.poll(() => up(panel)).toBe(!was);
+        await expect.poll(() => whole(panel)).toBe(true);
+        await pickLast(panel);
+      });
+
+    test(`${name}: a window that gets shorter flips it above, whole and usable`, async ({
+      fake,
+      page,
+    }) => {
+      await t.go(page, fake, 900);
+      await t.opener(page).evaluate((el) => el.scrollIntoView({ block: "center" }));
+      const panel = await t.show(page, fake);
+      await expect.poll(() => up(panel)).toBe(false);
+      // The shortest window where it still fits below depends on the layout, so the window shrinks until it flips.
+      for (let h = 880; h >= 400 && !(await up(panel)); h -= 20)
+        await page.setViewportSize({ width: 700, height: h });
+      await expect.poll(() => up(panel)).toBe(true);
+      await expect.poll(() => whole(panel)).toBe(true);
+      await pickLast(panel);
+    });
+  }
+
+  test("700x300: the options scroll inside the panel, the note stays whole and in place", async ({
+    fake,
+    page,
+  }) => {
+    await dialog(page, fake, 300);
+    const trigger = value(page.locator(".px-item-dlg"), "Priority", "Not set");
+    await trigger.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await trigger.click();
+    const menu = page.getByRole("menu", { name: "Priority" });
+    await expect(menu).toBeVisible();
+    const options = () =>
+      menu
+        .getByRole("menuitemradio")
+        .evaluateAll((els) =>
+          els.map((e) => [e.getBoundingClientRect().x, e.getBoundingClientRect().y]),
+        );
+    await expect.poll(async () => (await options()).length).toBe(4);
+    const before = await options();
+    fake.setItem({ ...itemFor("in-progress", { id: ID }), priority: "low" });
+    fake.emit({ ...event(ID), id: { item: ID, key: "k-priority-remote", group: 0 } });
+    const note = page.getByText("Changed to Low since you opened it.");
+    await expect(note).toBeVisible();
+    await expect.poll(options).toEqual(before);
+    const box = () =>
+      note.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const p = el.closest(".px-menu")?.getBoundingClientRect();
+        const whole =
+          !!p && r.top >= p.top && r.bottom <= p.bottom && r.top >= 0 && r.bottom <= innerHeight;
+        return whole ? [r.x, r.y] : null;
+      });
+    await expect.poll(box).not.toBeNull();
+    const at = await box();
+    await expect.poll(() => menu.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await menu.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect.poll(() => menu.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await expect.poll(box).toEqual(at);
+  });
 });
