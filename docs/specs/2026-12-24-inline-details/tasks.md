@@ -190,7 +190,7 @@ No Rust change, no local Rust suite: CI runs it.
   - Gate: e2e specs `item approvals nav board popup form-edit`.
   - Acceptance: checked by hand, headless, against `web/e2e/fake` on item page, in dialog at 640 px and on phone (393 px): each of six fields saved once, one refusal, one held save (`fake.hold`), one remote change. Say per case what you saw.
 
-- [ ] 5 Browser tests, screenshots, docs
+- [x] 5 Browser tests, screenshots, docs
   - Deps: 4
   - Files: web/e2e/details-edit.spec.ts, docs/architecture/assignee-ui.md, web/scripts/size-limits.mjs
   - Agent: claude:claude-haiku-5-5:high
