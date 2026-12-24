@@ -169,7 +169,8 @@ export function MenuChip({
         aria-expanded={!!open}
         onClick={onOpen}
       >
-        <span class="px-fb-chip__label">{label}</span> {value}
+        <span class="px-fb-chip__label">{label}</span>{" "}
+        <span class="px-fb-chip__value">{value}</span>
         {!on && <Icon name="chevron-down" />}
       </button>
       {on && (
