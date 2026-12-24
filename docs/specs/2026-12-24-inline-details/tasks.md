@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-24T16:37:06Z
-updatedAt: 2026-12-24T20:55:56Z
-approvedAt: 2026-12-24T20:56:45Z
+updatedAt: 2026-12-24T21:30:49Z
+approvedAt: 2026-12-24T21:31:59Z
 completedAt: 2026-12-24T18:08:29Z
 ---
 
@@ -55,7 +55,7 @@ Made after the plan, in `web/src/ui/`. D3, D4: see design "Popup changes". D5, D
 
 - **D3.** `Dialog.tsx`: `useModal` moves focus on open only when nothing inside the dialog has it. Reason: phone menus lost focus to the sheet's Close button, no pick by keyboard. Allowed by: coordinator, after task 4.
 - **D4.** `Menu.tsx`, `ui.css`: optional `head` line in the panel. `onScreen.ts`: `useOnScreen` keeps the popup's side while the popup itself grows. Note stands on the panel side away from the value, no option moves. Replaces the overlay box for choice editors in task 4 step 6. Reason: QA run 1 finding F1. Allowed by: foreman ruling.
-- **D5.** `onScreen.ts`: `usePopup` focuses with `preventScroll`. Reason: focus scroll moved the dialog body while the dialog opened. Allowed by: foreman, look point N1.
+- **D5.** `onScreen.ts`: `usePopup` focuses with `preventScroll`, then itself scrolls the menu list (or the popup, when it has no such list) down until the focused item is in view. Reason: focus scroll moved the dialog body while the dialog opened. Allowed by: foreman, look point N1.
 - **D6.** `onScreen.ts`: `useOnScreen` keeps a popup inside the panel's sides in a dialog, inside the window elsewhere. Reason: a Details menu ran past the item dialog's right edge at 1280 and 640 px. Allowed by: foreman, look point N2. Commit 1b612289.
 
 ## All tasks
@@ -224,3 +224,4 @@ No Rust change, no local Rust suite: CI runs it.
 
 - 2026-12-24: first draft.
 - 2026-12-24: code review round 4: deviations D3 to D6 recorded, `web/src/ui/` rule superseded for their files, PR body lists D1 to D6. Tasks unchanged.
+- 2026-12-24: code review round 5: D5 names the scroll into view `usePopup` does itself. Tasks unchanged.
