@@ -90,6 +90,10 @@
 .px-set__control {
   flex: none;
 }
+/* Shortcut labels in Settings: --ink-3 is 3.62:1 on the page, --ink-2 is 6.93:1. */
+.px-set__control .px-fb-kbd {
+  color: var(--ink-2);
+}
 .px-set .px-skel {
   background: var(--control);
 }
