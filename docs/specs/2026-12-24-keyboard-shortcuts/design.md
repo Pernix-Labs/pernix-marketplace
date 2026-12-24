@@ -92,7 +92,7 @@ flowchart TD
 - `web/src/ui/media.ts`: `isMac()` export (D7).
 - `web/src/shell/shell.css`: hint rule:
   - `:root[data-keys] [data-key]:not(:disabled) { position: relative }` (no offsets: no layout move).
-  - `::after { content: attr(data-key); content: attr(data-key) / ""; position: absolute; top: calc(100% - 6px); left: 50%; transform: translateX(-50%); font: var(--type-micro-11); pointer-events: none; z-index: 50; … }`. Second `content` hides text from assistive tech (R4.5); a browser without alt-text syntax keeps the first, and `aria-keyshortcuts` still carries the shortcut. Anchored on the control's lower edge, overlapping it by 6 px, so the control's name stays readable and nothing clips it; phone tab bar entries use their top edge (`bottom: calc(100% - 6px)`), as their lower edge is the screen edge.
+  - `::after { content: attr(data-key); content: attr(data-key) / ""; position: absolute; top: calc(100% - 6px); left: 50%; transform: translateX(-50%); font: var(--type-micro-11); pointer-events: none; z-index: 50; … }`. Second `content` hides text from assistive tech (R4.5); a browser without alt-text syntax keeps the first, and `aria-keyshortcuts` still carries the shortcut. Anchored on the control's lower edge, overlapping it by 6 px, so the control's name stays readable and nothing clips it. `Ctrl+Shift+<n>` is wider than an icon-only entry, so below 960 px every second top bar entry puts its hint on its top edge; on the phone tab bar (lower edge = screen edge) even tabs use the top edge and odd tabs sit over their icon. No two hints overlap.
 
 ### `web/src/system/Shortcuts.tsx` (new, System chunk)
 

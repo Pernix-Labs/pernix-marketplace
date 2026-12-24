@@ -233,7 +233,7 @@
   top: calc(100% - 6px);
   left: 50%;
   z-index: 50;
-  padding: 0 var(--space-1);
+  padding: 0 3px;
   border-radius: var(--r-sm);
   background: var(--ink);
   color: var(--surface);
@@ -242,8 +242,22 @@
   pointer-events: none;
   transform: translateX(-50%);
 }
-/* The tab bar's lower edge is the screen edge and its labels fill the bottom: use its top edge. */
-:root[data-keys] .px-tab[data-key]::after {
+/* Phone header: 2 px lower, clear of the avatar next to New item. */
+:root[data-keys] .px-mhead [data-key]::after {
+  top: calc(100% - 4px);
+}
+/* Ctrl+Shift+<n> is wider than a tab: even tabs use the top edge (the lower edge is the screen edge), odd tabs sit over their icon. */
+:root[data-keys] .px-tab[data-key]:nth-child(even)::after {
   top: auto;
   bottom: calc(100% - 6px);
+}
+:root[data-keys] .px-tab[data-key]:nth-child(odd)::after {
+  top: 11px;
+}
+/* Icon-only nav: Ctrl+Shift+<n> is wider than an entry, so every other hint uses the top edge. */
+@media (max-width: 959.98px) {
+  :root[data-keys] .px-topbar__nav > [data-key]:nth-child(even)::after {
+    top: auto;
+    bottom: calc(100% - 6px);
+  }
 }

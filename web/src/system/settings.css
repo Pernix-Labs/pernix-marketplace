@@ -100,7 +100,9 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
+  flex: 0 1 auto;
   gap: var(--space-3);
+  min-width: 0;
 }
 .px-set .px-skel {
   background: var(--control);
