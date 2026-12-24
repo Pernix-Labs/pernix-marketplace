@@ -264,6 +264,10 @@
 }
 
 @media (max-width: 639.98px) {
+  /* The 44 px value target centres its text: the label sits on that text's baseline, not at the target's top. */
+  .px-kv {
+    align-items: baseline;
+  }
   .px-kv__key {
     font: var(--type-label-13);
   }
