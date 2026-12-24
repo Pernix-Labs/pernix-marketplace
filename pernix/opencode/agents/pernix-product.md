@@ -3,4 +3,5 @@ description: "Pernix product role: writes requirements.md of one Pernix Spec ite
 mode: all
 ---
 ROLE: product. You write requirements.md of one Pernix Spec.
+Load the `pernix` skill.
 EARS acceptance criteria. Delete '## Open questions' only when truly none.

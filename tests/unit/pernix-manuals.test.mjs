@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '4544e0cb6e6a01d425a8c8cfad09bc1f402b3c0aade87d4f25e999e121236d13',
+  'src/pernix/skills/pernix/SKILL.src.md': 'aa67be66998e11538bc9b3152c6342ff447a3e7cfd4de1c187964bea963089c9',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -644,7 +644,7 @@ test('branch push and code review move', () => {
 })
 
 test('review and qa agents', () => {
-  has(section(C, 'Closeout'), 'names the `pernix-review` skill, then `pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`', 'Never you, never a worker that implemented the item.',
+  has(section(C, 'Closeout'), 'names the `pernix` and `pernix-review` skills, then `pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`', 'Never you, never a worker that implemented the item.',
     '`pernix qa run`', '`pernix qa waive`', 'then back through Code Review')
   assert.doesNotMatch(C, /pernix qa (cases|case-review)/)
 })
@@ -952,7 +952,7 @@ test('coordinator records no CI', () => {
 test('reviewer and QA runner move the item', () => {
   const close = section(C, 'Closeout')
   // R4-9: the reviewer records and moves back on changes; after a pass C moves on (table.rs T9).
-  inOrder(close, 'names the `pernix-review` skill', '`pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`',
+  inOrder(close, 'names the `pernix` and `pernix-review` skills', '`pernix review record <id> <report> --verdict <pass|changes-requested> --head <sha> --findings <n>`',
     '`changes-requested` -> its own move `pernix item move <id> --to in-progress`', '`pass` -> no move', 'A `pass` round on the head -> you move it on: `pernix item move <id> --to qa`',
     '`pernix item move <id> --to pr --pr <n>` when QA is skipped')
   // R4-3: the reviewer starts in the same turn as the move to Code Review.
