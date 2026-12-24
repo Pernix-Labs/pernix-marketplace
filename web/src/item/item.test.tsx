@@ -585,8 +585,11 @@ describe("details", () => {
         ["spike", "Spike"],
       ] as const) {
         const s = html(<Details view={v({ type })} system={null} mobile={mobile} />);
+        const value = (k: string, t: string) =>
+          `<span class="px-edit"><button type="button" class="px-kv__edit" aria-label="${k}: ${t}" aria-haspopup="${mobile ? "dialog" : "menu"}" aria-expanded="false" aria-busy="false"><span class="px-kv__text">${t}</span><svg class="px-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 6 L8 10 L12 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></span>`;
+        const size = type === "task" ? "Not set" : value("Size", "Not set");
         expect(s).toContain(
-          `<dl class="px-kvs"><div class="px-kv"><dt class="px-kv__key">Type</dt><dd class="px-kv__val">${label}</dd></div><div class="px-kv"><dt class="px-kv__key">Category</dt><dd class="px-kv__val">Not set</dd></div><div class="px-kv"><dt class="px-kv__key">Priority</dt><dd class="px-kv__val"><span class="px-edit"><button type="button" class="px-kv__edit" aria-label="Priority: Not set" aria-haspopup="${mobile ? "dialog" : "menu"}" aria-expanded="false" aria-busy="false">Not set</button></span></dd></div><div class="px-kv"><dt class="px-kv__key">Size</dt><dd class="px-kv__val">Not set</dd></div><div class="px-kv"><dt class="px-kv__key">Assignee</dt>`,
+          `<dl class="px-kvs"><div class="px-kv"><dt class="px-kv__key">Type</dt><dd class="px-kv__val">${value("Type", label)}</dd></div><div class="px-kv"><dt class="px-kv__key">Category</dt><dd class="px-kv__val">${value("Category", "Not set")}</dd></div><div class="px-kv"><dt class="px-kv__key">Priority</dt><dd class="px-kv__val">${value("Priority", "Not set")}</dd></div><div class="px-kv"><dt class="px-kv__key">Size</dt><dd class="px-kv__val">${size}</dd></div><div class="px-kv"><dt class="px-kv__key">Assignee</dt>`,
         );
       }
   });

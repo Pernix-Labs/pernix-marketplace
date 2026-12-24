@@ -60,6 +60,8 @@ const v = (o: Partial<ItemView> = {}): ItemView => ({
   ...o,
 });
 const html = (n: VNode) => renderToString(n);
+/** The Approvals panel only: Details values are buttons too. */
+const approvalsOf = (s: string) => s.slice(s.indexOf("Approvals</h2>"));
 const ok = (view: ItemView | null): unknown => ({
   ok: true,
   status: 200,
@@ -101,8 +103,8 @@ beforeEach(() => {
 
 describe("rows per type and state", () => {
   test("Spec, writable: Auto Approve and Auto Merge menu buttons", () => {
-    const s = html(<Details view={v()} system={null} />);
-    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(3);
+    const s = approvalsOf(html(<Details view={v()} system={null} />));
+    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(2);
     expect(s).toContain(">Requirements, Design</span></button>");
     expect(s).toContain(">Off</span></button>");
   });
@@ -131,7 +133,9 @@ describe("rows per type and state", () => {
     expect(yes).not.toContain("Not declared yet");
     // Read-only viewers (a lock, a sealed or another login's item) see plain text.
     const locked = v({ type: "task", needsQa: false, locks: ["needs-qa"] });
-    expect(qa(html(<Details view={locked} system={null} />))).toBe("No QA");
+    expect(qa(html(<Details view={locked} system={null} />))).toBe(
+      'No QA<span class="px-sr-only"> Locked in Specifying.</span>',
+    );
     const other = v({ type: "task", writable: false });
     expect(qa(html(<Details view={other} system={null} />))).toBe(
       "Not declared yet (required before start)",
@@ -143,11 +147,11 @@ describe("rows per type and state", () => {
       html(<Details view={v(o)} system={null} />).match(
         /<dt class="px-kv__key">Skips<\/dt><dd[^>]*>(.*?)<\/dd>/,
       )?.[1];
-    expect(skips({ type: "task", needsQa: false, skips: ["qa"] })).toBe("None");
-    expect(skips({ type: "task", needsQa: false, skips: ["code-review", "qa"] })).toBe(
-      "Code Review",
+    expect(skips({ type: "task", needsQa: false, skips: ["qa"] })).toContain('label="Skips: None"');
+    expect(skips({ type: "task", needsQa: false, skips: ["code-review", "qa"] })).toContain(
+      'label="Skips: Code Review"',
     );
-    expect(skips({ type: "spec", skips: ["qa"] })).toBe("QA");
+    expect(skips({ type: "spec", skips: ["qa"] })).toContain('label="Skips: QA"');
   });
   const spike = (o: Partial<ItemView> = {}) =>
     v({ type: "spike", status: "in-progress", autoMerge: false, ...o });
@@ -198,7 +202,7 @@ describe("rows per type and state", () => {
     const s = html(<Details view={v({ type: "task" })} system={null} />);
     expect(s).toContain("Approvals");
     expect(s).toContain("Auto Approve");
-    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(3);
+    expect(approvalsOf(s).match(/aria-haspopup="menu"/g)?.length).toBe(2);
     expect(s).toContain(">Off</span></button>");
   });
   for (const [name, o] of [
@@ -231,7 +235,7 @@ describe("rows per type and state", () => {
   test("shell offline: disabled with Reconnect hint", () => {
     H.writable = false;
     const s = html(<Details view={v()} system={null} />);
-    expect(s.match(/disabled/g)?.length).toBe(3);
+    expect(approvalsOf(s).match(/disabled/g)?.length).toBe(2);
     expect(s).toContain('title="Reconnect to send."');
   });
 });
@@ -594,7 +598,10 @@ function byName(n: unknown, name: string): VNode<Record<string, unknown>> | null
 }
 /** Renders the element `name` found in the Details panel one level down. */
 function expand(view: ItemView, name: string) {
-  const el = byName(Details({ view, system: null }), name);
+  const top = Details({ view, system: null });
+  const rows = byName(top, "Rows");
+  const el =
+    byName(top, name) ?? (rows && byName((rows.type as (p: unknown) => VNode)(rows.props), name));
   if (!el) throw new Error(`${name} not rendered`);
   return (el.type as (p: unknown) => VNode)(el.props);
 }
