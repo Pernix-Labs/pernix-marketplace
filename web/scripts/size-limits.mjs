@@ -15,9 +15,9 @@ export const SLACK = 1024;
 export const SIZES = {
   entry: 52770,
 
-  "src/form/FormPage.tsx": 30757,
+  "src/form/FormPage.tsx": 32204,
 
-  "src/item/ItemPage.tsx": 26117,
+  "src/item/ItemPage.tsx": 29741,
 
   "src/move/MoveTo.tsx": 7750,
 
@@ -44,7 +44,7 @@ export const SIZES = {
 
   "src/item/approvals.tsx": 3390,
 
-  "src/item/edit.tsx": 15034,
+  "src/item/edit.tsx": 16235,
 
   "src/item/confirm.tsx": 5099,
 
@@ -224,7 +224,10 @@ export const ENTRY_PRELOADS = [
   "roles.js",
   "search.js",
   "settings.js",
+  "submit.css",
+  "submit.js",
   "swipe.js",
+  "text.js",
   "tips.js",
   "title.js",
   "useItem.js",
