@@ -285,3 +285,20 @@ for (const scheme of ["light", "dark"] as const) {
     await scan(page, scheme);
   });
 }
+
+test("remote change, then a pick of the value at open: one edit-priority with it, the row shows it", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, `/items/${ID}`, itemFor("in-progress", { id: ID, priority: "medium" }));
+  await value(page, "Priority", "Medium").click();
+  const menu = page.getByRole("menu", { name: "Priority" });
+  await expect(menu).toBeVisible();
+  fake.setItem(itemFor("in-progress", { id: ID, priority: "low" }));
+  fake.emit({ ...event(ID), id: { item: ID, key: "k-priority-remote", group: 0 } });
+  await expect(page.getByText("Changed to Low since you opened it.")).toBeVisible();
+  await expect(menu.getByRole("menuitemradio", { name: "Low", exact: true })).toBeChecked();
+  await menu.getByRole("menuitemradio", { name: "Medium", exact: true }).click();
+  await expect(value(page, "Priority", "Medium")).toBeVisible();
+  expect(sent(fake, "edit-priority")).toEqual([expect.objectContaining({ priority: "medium" })]);
+});

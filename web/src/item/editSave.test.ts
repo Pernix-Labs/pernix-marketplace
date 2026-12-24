@@ -104,6 +104,45 @@ describe("Save rules of an edited field", () => {
     expect(f.view.priority).toBe("high");
   });
 
+  describe("once the note showed, the row's base is the latest view", () => {
+    const base = { ...fromView(start()), priority: "medium" as const };
+    const run = (priority: "medium" | "low", fresh = async () => f.view) =>
+      submit({
+        fields: ["priority" as const],
+        draft: { ...base, priority },
+        base,
+        noted: true,
+        view: { ...start(), priority: "low" },
+        keys: new Keys(),
+        fresh,
+      });
+    beforeEach(() => {
+      f.view = { ...start(), priority: "low" };
+    });
+
+    test("a pick of the value at open sends it", async () => {
+      const r = await run("medium");
+      expect(r.msg).toBeNull();
+      expect(f.log.map((s) => s.body)).toEqual([
+        expect.objectContaining({ kind: "edit-priority", priority: "medium" }),
+      ]);
+    });
+
+    test("a pick of the value shown now sends nothing and reads nothing", async () => {
+      const reads = vi.fn(async () => f.view);
+      expect(await run("low", reads)).toEqual({ view: null, msg: null, locked: null });
+      expect(reads).not.toHaveBeenCalled();
+      expect(f.log).toEqual([]);
+    });
+
+    test("a remote change between the pick and the send stops it with its note", async () => {
+      f.view = { ...start(), priority: "high" };
+      const r = await run("medium");
+      expect(r.msg).toEqual({ tone: "note", text: changedTo(priorityLabel("high")) });
+      expect(f.log).toEqual([]);
+    });
+  });
+
   test("a remote change to another field is kept and not sent", async () => {
     const base = fromView(start());
     const draft = { ...base, priority: "high" as const };

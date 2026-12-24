@@ -28,18 +28,24 @@ export function remote(g: FieldKey[], view: ItemView, base: FormValues): Msg {
   return differs(now, base, g) ? noteOf(g, now, base) : null;
 }
 
+/** A row's base once its remote-change note showed: the row's fields as the latest view, the others as at open (R5.5 to R5.7). */
+export const rowBase = (g: FieldKey[], base: FormValues, view: ItemView): FormValues =>
+  take(base, fromView(view), g);
+
 export async function submit(a: {
   fields: FieldKey[];
   draft: FormValues;
   base: FormValues;
-  /** The remote-change note for this field was already shown. */
+  /** The remote-change note for this row was already shown: its base is then the row as `view` shows it. */
   noted: boolean;
   view: ItemView;
   keys: Keys;
   fresh(read?: boolean): Promise<ItemView | null>;
 }): Promise<{ view: ItemView | null; msg: Msg; locked: string | null }> {
   const g = a.fields;
-  if (!differs(a.draft, a.base, g)) return { view: null, msg: null, locked: null };
+  // "Changed" means different from what the row shows now, never from the value at open.
+  const base = a.noted ? rowBase(g, a.base, a.view) : a.base;
+  if (!differs(a.draft, base, g)) return { view: null, msg: null, locked: null };
 
   const latest = await a.fresh(true);
   if (!latest) return { view: null, msg: err(SAVE_FAILED), locked: null };
@@ -49,10 +55,10 @@ export async function submit(a: {
     return { view: latest, msg: null, locked: lockedIn(latest.status, latest.outcome) };
 
   const now = fromView(latest);
-  if (!a.noted && differs(now, a.base, g) && differs(now, a.draft, g))
-    return { view: latest, msg: noteOf(g, now, a.base), locked: null };
+  if (differs(now, base, g) && differs(now, a.draft, g))
+    return { view: latest, msg: noteOf(g, now, base), locked: null };
 
-  const r = await save(a.view.id, a.draft, latest, a.keys, a.base);
+  const r = await save(a.view.id, a.draft, latest, a.keys, base);
   const o = r.outcome;
   const partial = o.saved.length > 0 && o.unsaved.length > 0;
   const tail = (t: string) => (partial ? `${t} ${savedText(o.saved, o.unsaved)}` : t);

@@ -482,8 +482,15 @@ function Rows({
   const uid = useId();
 
   const state = (k: Row) => fieldState(v, k, learned.at === served(v) ? learned.map : undefined);
-  const msgOf = (k: Row): Msg =>
-    msgs[k] ?? (mod && open?.field === k ? mod.remote(fieldsOf(k), v, open.base) : null);
+  // The remote-change note once it showed for this open editor: from then on the row's base follows the latest view until the editor closes.
+  const seen = useRef<{ open: typeof open; note: Msg }>({ open: null, note: null });
+  if (seen.current.open !== open) seen.current = { open, note: null };
+  const remote = mod && open ? mod.remote(fieldsOf(open.field), v, open.base) : null;
+  seen.current.note = remote ?? seen.current.note;
+  const note = seen.current.note;
+  const msgOf = (k: Row): Msg => msgs[k] ?? (open?.field === k ? note : null);
+  const baseOf = (o: { field: Key; base: FormValues }, m: EditMod) =>
+    note ? m.rowBase(fieldsOf(o.field), o.base, v) : o.base;
 
   const withMod = (run: (m: EditMod) => void) => {
     const go = () =>
@@ -518,7 +525,7 @@ function Rows({
       fields: fieldsOf(field),
       draft,
       base,
-      noted: msgOf(field)?.tone === "note",
+      noted: msgOf(field)?.tone === "note" || (open?.field === field && !!note),
       view: v,
       keys: keys.current,
       fresh,
@@ -571,7 +578,7 @@ function Rows({
               field={field}
               name={ROWS[field].name}
               view={v}
-              base={open.base}
+              base={baseOf(open, mod)}
               note={msgOf(field)}
               noteId={`${uid}-${field}`}
               busy={busy.has(field)}

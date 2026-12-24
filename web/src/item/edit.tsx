@@ -27,7 +27,7 @@ import type { Key } from "./rows";
 export { Keys } from "../client/assign";
 export { noteFor } from "../form/note";
 export { fromView } from "../form/state";
-export { remote, submit } from "./editSave";
+export { remote, rowBase, submit } from "./editSave";
 
 /** One Details field's editor: a Menu for a choice row, a Popover with Cancel and Save for Skips and Agent and model; a sheet on phone. */
 export function Editor({
@@ -56,6 +56,7 @@ export function Editor({
   const { writable } = useLive();
   const [draft, setDraft] = useState(base);
   const set = (p: Partial<FormValues>) => setDraft((d) => ({ ...d, ...p }));
+  const [typed, setTyped] = useState<FormValues | null>(null);
   const picked = useRef<FormValues | null>(null);
   // A type pick that still needs a size keeps the menu: Menu closes after every pick, and that one close is ignored.
   const hold = useRef(false);
@@ -72,10 +73,11 @@ export function Editor({
   );
 
   if (field !== "agent" && field !== "skips") {
-    // The check marks the value the row shows now, also after a change elsewhere; a type pick waiting for its size marks that pick.
+    // A pick applies to the row's base, the value the row shows now (design "Submit"); a type pick waiting for its size is `typed`.
+    const from = typed ?? base;
     const now = fromView(view);
     const pick = (p: Partial<FormValues>) => {
-      picked.current = { ...draft, ...p };
+      picked.current = { ...from, ...p };
     };
     const one = (os: { value: string; label: string }[], cur: string, p: (v: string) => void) =>
       os.map((o) => ({
@@ -90,21 +92,21 @@ export function Editor({
             {
               items: one(
                 TYPES.map((t) => ({ value: t, label: typeLabel(t) })),
-                draft.type === base.type ? now.type : draft.type,
+                typed ? typed.type : now.type,
                 (t) => {
-                  const next = { ...draft, ...retype(draft, t as ItemType, true, base) };
+                  const next = { ...from, ...retype(from, t as ItemType, true, base) };
                   if (next.size === "" && next.type !== "task") {
                     hold.current = true;
-                    setDraft(next);
+                    setTyped(next);
                   } else picked.current = next;
                 },
               ),
             },
-            ...(draft.size === "" && draft.type !== "task"
+            ...(from.size === "" && from.type !== "task"
               ? [
                   {
                     label: CHOOSE_SIZE,
-                    items: one(sizeOptions(draft.type), "", (s) =>
+                    items: one(sizeOptions(from.type), "", (s) =>
                       pick({ size: s as FormValues["size"] }),
                     ),
                   },
@@ -122,7 +124,7 @@ export function Editor({
                     ? one(CATEGORY_OPTIONS, now.category, (c) =>
                         pick({ category: c as FormValues["category"] }),
                       )
-                    : one(sizeOptions(draft.type), now.size, (s) =>
+                    : one(sizeOptions(from.type), now.size, (s) =>
                         pick({ size: s as FormValues["size"] }),
                       ),
             },
