@@ -34,11 +34,12 @@ import { TermLink } from "../ui/TermLink";
 import { TextField } from "../ui/TextField";
 import { toast } from "../ui/toasts";
 import { Who } from "../ui/Who";
-import type { Key, Msg } from "./editSave";
+import type { Msg } from "./editSave";
 import { terminal } from "./Header";
 import { Panel } from "./HistoryList";
 import { Kv } from "./kv";
 import { part } from "./panels";
+import { type Key, ROWS, type Row } from "./rows";
 
 export { Kv };
 
@@ -118,7 +119,8 @@ function Qa({
   if (state !== "editable")
     return <Shown text={!declared ? UNDECLARED : v.needsQa ? "Needs QA" : "No QA"} state={state} />;
   return (
-    <>
+    // Radio takes no title: its wrapper says "Reconnect to save." offline, as every other value does.
+    <div title={writable ? undefined : RECONNECT_SAVE}>
       <Radio
         label="QA"
         hideLabel
@@ -137,7 +139,7 @@ function Qa({
           {msg.text}
         </span>
       )}
-    </>
+    </div>
   );
 }
 
@@ -173,6 +175,22 @@ function Accept({ post, mobile }: { post: Post; mobile: boolean }) {
         Accept report
       </Button>
     </div>
+  );
+}
+
+function LoadFailed({ retry, mobile }: { retry(): void; mobile: boolean }) {
+  return (
+    <Banner
+      tone="error"
+      role="alert"
+      title="Can't load this dialog"
+      size={mobile ? "mobile" : "desktop"}
+      action={
+        <Button variant="secondary" size={mobile ? "touch" : "sm"} onClick={retry}>
+          Retry
+        </Button>
+      }
+    />
   );
 }
 
@@ -302,46 +320,18 @@ function Approvals({
           <Kv k="Auto Merge">{mergeText(v)}</Kv>
         )}
       </dl>
-      {lost && (
-        <Banner
-          tone="error"
-          role="alert"
-          title="Can't load this dialog"
-          size={mobile ? "mobile" : "desktop"}
-          action={
-            <Button variant="secondary" size={size} onClick={lost}>
-              Retry
-            </Button>
-          }
-        />
-      )}
+      {lost && <LoadFailed retry={lost} mobile={mobile} />}
     </Panel>
   );
 }
 
-type Row = Key | "needsQa";
 export type FieldState = "plain" | "editable" | { locked: string };
 
-const NAME: Record<Row, string> = {
-  type: "Type",
-  category: "Category",
-  priority: "Priority",
-  size: "Size",
-  agent: "Agent and model",
-  skips: "Skips",
-  needsQa: "QA",
-};
-const LOCK_KEYS: Record<Row, FieldKey[]> = {
-  type: ["type"],
-  category: ["category"],
-  priority: ["priority"],
-  size: ["size"],
-  agent: ["agent", "model", "effort"],
-  skips: ["skips"],
-  needsQa: ["needsQa"],
-};
+/** The fields a row's save sends: a type change sends its size along (D3). */
+const fieldsOf = (r: Row): FieldKey[] => (r === "type" ? ["type", "size"] : ROWS[r].keys);
+const served = (v: ItemView) => `${v.status} ${[...locksOf(v)].join()}`;
 
-/** Design "Row states": plain, then locked (served or `learned` from a refusal), else editable. Spike skips are always served locked, so the type checks come first. */
+/** Design "Row states": plain, then locked (served, else `learned` from a refusal), else editable. Spike skips are always served locked, so the type checks come first. */
 export function fieldState(
   v: ItemView,
   key: Row,
@@ -352,8 +342,8 @@ export function fieldState(
     return "plain";
   const locks = locksOf(v);
   const reason =
-    learned.get(key) ??
-    (LOCK_KEYS[key].some((k) => locks.has(k)) ? lockedIn(v.status, v.outcome) : undefined);
+    (ROWS[key].keys.some((k) => locks.has(k)) ? lockedIn(v.status, v.outcome) : undefined) ??
+    learned.get(key);
   return reason ? { locked: reason } : "editable";
 }
 
@@ -437,7 +427,7 @@ function Value({
           ref={opener}
           type="button"
           class="px-kv__edit"
-          aria-label={`${NAME[field]}: ${text}`}
+          aria-label={`${ROWS[field].name}: ${text}`}
           aria-haspopup={popup}
           aria-expanded={open}
           aria-busy={busy}
@@ -483,13 +473,17 @@ function Rows({
   const [busy, setBusy] = useState<ReadonlySet<Row>>(() => new Set());
   const [msgs, setMsgs] = useState<Partial<Record<Row, Msg>>>({});
   const [lost, setLost] = useState<(() => void) | null>(null);
-  const [learned, setLearned] = useState<ReadonlyMap<Row, string>>(() => new Map());
+  // A learned lock holds only while the served status and locks are those it was learned with.
+  const [learned, setLearned] = useState<{ at: string; map: ReadonlyMap<Row, string> }>(() => ({
+    at: "",
+    map: new Map(),
+  }));
   const keys = useRef<Keys | null>(null);
   const uid = useId();
 
-  const state = (k: Row) => fieldState(v, k, learned);
+  const state = (k: Row) => fieldState(v, k, learned.at === served(v) ? learned.map : undefined);
   const msgOf = (k: Row): Msg =>
-    msgs[k] ?? (mod && open?.field === k ? mod.remote(k, v, open.base) : null);
+    msgs[k] ?? (mod && open?.field === k ? mod.remote(fieldsOf(k), v, open.base) : null);
 
   const withMod = (run: (m: EditMod) => void) => {
     const go = () =>
@@ -521,7 +515,7 @@ function Rows({
     if (!keys.current || !fresh || busy.has(field)) return;
     setBusy((b) => new Set(b).add(field));
     const r = await m.submit({
-      field,
+      fields: fieldsOf(field),
       draft,
       base,
       noted: msgOf(field)?.tone === "note",
@@ -536,7 +530,10 @@ function Rows({
     });
     if (r.view) set?.(r.view, []);
     const locked = r.locked;
-    if (locked) setLearned((l) => new Map(l).set(field, locked));
+    if (locked) {
+      const at = served(r.view ?? v);
+      setLearned((l) => ({ at, map: new Map(l.at === at ? l.map : []).set(field, locked) }));
+    }
     setMsgs((ms) => ({ ...ms, [field]: r.msg }));
     if (keep && (locked || !r.msg)) setOpen((o) => (o?.field === field ? null : o));
   };
@@ -555,34 +552,37 @@ function Rows({
     });
 
   const value = (field: Key, text: string) => (
-    <Value
-      field={field}
-      text={text}
-      state={state(field)}
-      mobile={mobile}
-      open={open?.field === field && !!mod}
-      busy={busy.has(field)}
-      msg={msgOf(field)}
-      msgId={`${uid}-${field}`}
-      onOpen={() => toggle(field)}
-      onLock={() => setOpen((o) => (o?.field === field ? null : o))}
-      editor={(opener) =>
-        mod &&
-        open && (
-          <mod.Editor
-            field={field}
-            view={v}
-            base={open.base}
-            note={msgOf(field)}
-            noteId={`${uid}-${field}`}
-            busy={busy.has(field)}
-            mobile={mobile}
-            opener={opener}
-            onClose={close}
-          />
-        )
-      }
-    />
+    <Kv k={ROWS[field].name}>
+      <Value
+        field={field}
+        text={text}
+        state={state(field)}
+        mobile={mobile}
+        open={open?.field === field && !!mod}
+        busy={busy.has(field)}
+        msg={msgOf(field)}
+        msgId={`${uid}-${field}`}
+        onOpen={() => toggle(field)}
+        onLock={() => setOpen((o) => (o?.field === field ? null : o))}
+        editor={(opener) =>
+          mod &&
+          open && (
+            <mod.Editor
+              field={field}
+              name={ROWS[field].name}
+              view={v}
+              base={open.base}
+              note={msgOf(field)}
+              noteId={`${uid}-${field}`}
+              busy={busy.has(field)}
+              mobile={mobile}
+              opener={opener}
+              onClose={close}
+            />
+          )
+        }
+      />
+    </Kv>
   );
 
   // A Task's No QA shows once, in its QA row.
@@ -599,15 +599,16 @@ function Rows({
   const reasons = new Map<string, string[]>();
   for (const r of rows) {
     const s = state(r);
-    if (typeof s === "object") reasons.set(s.locked, [...(reasons.get(s.locked) ?? []), NAME[r]]);
+    if (typeof s === "object")
+      reasons.set(s.locked, [...(reasons.get(s.locked) ?? []), ROWS[r].name]);
   }
   return (
     <>
       <dl class="px-kvs">
-        <Kv k="Type">{value("type", typeLabel(v.type))}</Kv>
-        <Kv k="Category">{value("category", v.category ? categoryLabel(v.category) : NOT_SET)}</Kv>
-        <Kv k="Priority">{value("priority", v.priority ? priorityLabel(v.priority) : NOT_SET)}</Kv>
-        <Kv k="Size">{value("size", v.size ? sizeLabel(v.size) : NOT_SET)}</Kv>
+        {value("type", typeLabel(v.type))}
+        {value("category", v.category ? categoryLabel(v.category) : NOT_SET)}
+        {value("priority", v.priority ? priorityLabel(v.priority) : NOT_SET)}
+        {value("size", v.size ? sizeLabel(v.size) : NOT_SET)}
         <Kv k="Assignee">
           <Assignee
             assignee={v.assignee}
@@ -617,7 +618,7 @@ function Rows({
           />
           {assignment && <span class="px-kv__detail">{livenessLine(assignment, now)}</span>}
         </Kv>
-        <Kv k="Agent and model">{value("agent", agentText(v))}</Kv>
+        {value("agent", agentText(v))}
         <Kv k="Project">
           {pkey === null ? project : <Link href={projectHref(pkey)}>{project}</Link>}
         </Kv>
@@ -627,9 +628,9 @@ function Rows({
             {v.branch ?? "Created on start"}
           </Kv>
         )}
-        <Kv k="Skips">{value("skips", shown.map(stageLabel).join(", ") || "None")}</Kv>
+        {value("skips", shown.map(stageLabel).join(", ") || "None")}
         {v.type === "task" && (
-          <Kv k="QA">
+          <Kv k={ROWS.needsQa.name}>
             <Qa
               view={v}
               state={state("needsQa")}
@@ -656,19 +657,7 @@ function Rows({
           {`${names.join(", ")}: ${reason}`}
         </p>
       ))}
-      {lost && (
-        <Banner
-          tone="error"
-          role="alert"
-          title="Can't load this dialog"
-          size={mobile ? "mobile" : "desktop"}
-          action={
-            <Button variant="secondary" size={mobile ? "touch" : "sm"} onClick={lost}>
-              Retry
-            </Button>
-          }
-        />
-      )}
+      {lost && <LoadFailed retry={lost} mobile={mobile} />}
     </>
   );
 }

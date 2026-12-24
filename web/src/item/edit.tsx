@@ -21,18 +21,18 @@ import { BottomSheet } from "../ui/BottomSheet";
 import { Button } from "../ui/Button";
 import { Menu, type MenuGroup } from "../ui/Menu";
 import { Popover } from "../ui/Popover";
-import type { Key, Msg } from "./editSave";
+import type { Msg } from "./editSave";
+import type { Key } from "./rows";
 
 export { Keys } from "../client/assign";
 export { noteFor } from "../form/note";
 export { fromView } from "../form/state";
 export { remote, submit } from "./editSave";
 
-const POPUP: Record<"agent" | "skips", string> = { agent: "Agent and model", skips: "Skips" };
-
 /** One Details field's editor: a Menu for a choice row, a Popover with Cancel and Save for Skips and Agent and model; a sheet on phone. */
 export function Editor({
   field,
+  name,
   view,
   base,
   note,
@@ -43,6 +43,7 @@ export function Editor({
   onClose,
 }: {
   field: Key;
+  name: string;
   view: ItemView;
   base: FormValues;
   note: Msg;
@@ -196,7 +197,7 @@ export function Editor({
   ];
   if (mobile)
     return (
-      <BottomSheet title={POPUP[field]} onClose={() => onClose(null)} footer={footer}>
+      <BottomSheet title={name} onClose={() => onClose(null)} footer={footer}>
         <div class="px-edit__body">
           {body}
           {msg}
@@ -204,7 +205,7 @@ export function Editor({
       </BottomSheet>
     );
   return (
-    <Popover label={POPUP[field]} onClose={() => onClose(null)} opener={opener}>
+    <Popover label={name} onClose={() => onClose(null)} opener={opener}>
       <div class="px-edit__body">
         {body}
         {msg}

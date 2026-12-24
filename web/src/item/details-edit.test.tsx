@@ -81,6 +81,8 @@ describe("Details rows at rest", () => {
     const s = html(<Details view={v()} system={null} />);
     for (const k of ["Type", "Category", "Priority", "Size", "Agent and model", "Skips"])
       expect(dd(s, k)).toMatch(/<button[^>]* disabled title="Reconnect to save\."/);
+    const qa = html(<Details view={v({ type: "task" })} system={null} />);
+    expect(dd(qa, "QA")).toMatch(/^<div title="Reconnect to save\.">/);
   });
   test("lock line: one line per reason, names in row order; learned locks join by text", () => {
     const view = v({
@@ -95,6 +97,12 @@ describe("Details rows at rest", () => {
     const learned = new Map([["priority", "Locked in Code Review."] as const]);
     expect(fieldState(view, "priority", learned)).toEqual({ locked: "Locked in Code Review." });
     expect(fieldState(view, "category", learned)).toBe("editable");
+    // The served lock wins: a lock learned in an earlier status does not keep its old reason.
+    expect(fieldState(view, "type", new Map([["type", "Locked in Specifying."] as const]))).toEqual(
+      {
+        locked: "Locked in QA.",
+      },
+    );
   });
   test("a Spike's skips are plain without a reason, though served locked", () => {
     const view = v({

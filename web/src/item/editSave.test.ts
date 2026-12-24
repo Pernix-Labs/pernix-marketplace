@@ -69,7 +69,7 @@ describe("Save rules of an edited field", () => {
     const base = fromView(start());
     const reads = vi.fn(async () => f.view);
     const r = await submit({
-      field: "priority",
+      fields: ["priority" as const],
       draft: { ...base },
       base,
       noted: false,
@@ -87,7 +87,7 @@ describe("Save rules of an edited field", () => {
     const draft = { ...base, priority: "high" as const };
     f.view = { ...start(), priority: "low" };
     const args = {
-      field: "priority" as const,
+      fields: ["priority" as const],
       draft,
       base,
       view: f.view,
@@ -109,7 +109,7 @@ describe("Save rules of an edited field", () => {
     const draft = { ...base, priority: "high" as const };
     f.view = { ...start(), title: "Remote" };
     const r = await submit({
-      field: "priority",
+      fields: ["priority" as const],
       draft,
       base,
       noted: false,
@@ -128,7 +128,7 @@ describe("Save rules of an edited field", () => {
     const latest: ItemView = { ...start(), status: "in-progress", locks: ["priority"] };
     f.view = latest;
     const r = await submit({
-      field: "priority",
+      fields: ["priority" as const],
       draft,
       base,
       noted: false,
@@ -150,7 +150,7 @@ describe("Save rules of an edited field", () => {
     const draft = { ...base, agent: "codex", model: "", effort: "low" as const };
     f.fails = [undefined, effortRefused];
     const r = await submit({
-      field: "agent",
+      fields: ["agent" as const, "model" as const, "effort" as const],
       draft,
       base,
       noted: false,
@@ -170,7 +170,7 @@ describe("Save rules of an edited field", () => {
     const draft = { ...base, priority: "high" as const };
     const keys = new Keys();
     const args = {
-      field: "priority" as const,
+      fields: ["priority" as const],
       draft,
       base,
       noted: false,
