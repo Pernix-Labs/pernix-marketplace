@@ -2084,6 +2084,8 @@ fn hold_lock(main: &Path) -> std::fs::File {
     std::fs::create_dir_all(&dir).unwrap();
     let f = std::fs::File::create(dir.join("lock")).unwrap();
     f.lock().unwrap();
+    // Another pernixd writes its own pid: an own pid here would be waited for as a child's copy.
+    std::fs::write(dir.join("lock.holder"), "pid=0 at=2026-01-01T00:00:00Z").unwrap();
     f
 }
 
@@ -3412,4 +3414,142 @@ fn failed_auto_bind_reports_once() {
     std::fs::remove_file(&lock).unwrap();
     assert_eq!(opens(&mut core, later), 1);
     assert_eq!(core.slots()[0].login(), Some("alice"));
+}
+
+// ---- a child's copy of the store lock never closes a repo (it_031bc6caa3) ----
+
+/// A child process holding a copy of slot `ix`'s store lock, as a git child of another
+/// thread does between its fork and its exec, until `free`.
+#[cfg(unix)]
+struct Held(std::process::Child);
+
+#[cfg(unix)]
+impl Held {
+    fn new(core: &Core, ix: usize) -> Held {
+        use std::process::{Command, Stdio};
+        let repo = core.slots()[ix].repo.as_ref().expect("open repo");
+        let lock = repo.seam_lock_clone().unwrap();
+        let child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(lock)
+            .spawn()
+            .unwrap();
+        Held(child)
+    }
+
+    fn free(mut self) {
+        drop(self.0.stdin.take());
+        self.0.wait().unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn set_logins_keeps_the_lock_while_a_child_holds_a_copy() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let held = Held::new(&core, 0);
+    core.set_logins(&["bob".into()]).unwrap();
+    assert!(
+        core.slots()[0].repo.is_some(),
+        "{:?}",
+        core.slots()[0].state
+    );
+    assert_eq!(core.own_logins(), [Box::from("alice"), Box::from("bob")]);
+    held.free();
+}
+
+#[cfg(unix)]
+#[test]
+fn bind_login_keeps_the_lock_while_a_child_holds_a_copy() {
+    let env = Env::new();
+    let data = env.s.root.join("data");
+    let roots = owned_roots(&env, &data, &["auto"]);
+    let mut core = Core::open(env.config(&data), &roots, 7);
+    assert_eq!(git_cfg(&env, &roots[0].path, "pernix.bind"), "auto");
+    let held = Held::new(&core, 0);
+    core.bind_login("auto", "alice", None).unwrap();
+    assert!(
+        core.slots()[0].repo.is_some(),
+        "{:?}",
+        core.slots()[0].state
+    );
+    assert_eq!(git_cfg(&env, &roots[0].path, "pernix.bind"), "manual");
+    held.free();
+}
+
+/// A new Orca id on the same path: the old slot's lock moves to the new one.
+#[cfg(unix)]
+#[test]
+fn set_roots_moves_the_lock_to_a_renamed_root() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let held = Held::new(&core, 0);
+    let renamed = Root {
+        orca_id: "renamed".into(),
+        name: "".into(),
+        path: main,
+        folder: false,
+        remote: None,
+    };
+    core.set_roots(std::slice::from_ref(&renamed));
+    let s = &core.slots()[0];
+    assert_eq!(&*s.orca_id, "renamed");
+    assert!(s.repo.is_some(), "{:?}", s.state);
+    held.free();
+}
+
+/// A removed and added repo takes its lock again: it waits for its own child's copy.
+#[cfg(unix)]
+#[test]
+fn readded_root_waits_for_its_own_childs_copy() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let root = Root {
+        orca_id: REPO.into(),
+        name: "".into(),
+        path: main,
+        folder: false,
+        remote: None,
+    };
+    let held = Held::new(&core, 0);
+    core.set_roots(&[]);
+    pernix_store::seam_on_lock_wait(move || held.free());
+    core.set_roots(std::slice::from_ref(&root));
+    assert!(
+        core.slots()[0].repo.is_some(),
+        "{:?}",
+        core.slots()[0].state
+    );
+}
+
+/// A core opened again in the same process (as `spacing_60s_across_restart` does) waits for
+/// its own child's copy.
+#[cfg(unix)]
+#[test]
+fn reopened_core_waits_for_its_own_childs_copy() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let core = env.core(&main, "data", "alice");
+    let held = Held::new(&core, 0);
+    drop(core);
+    pernix_store::seam_on_lock_wait(move || held.free());
+    // `core` asserts the repo is open.
+    drop(env.core(&main, "data", "alice"));
+}
+
+/// `set_logins` answers an error when its reopen leaves a repo closed.
+#[test]
+fn set_logins_reports_a_repo_it_closed() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    env.s.ok(&main, &["config", "--unset-all", "pernix.user"]);
+    let r = core.set_logins(&["bob".into()]);
+    assert!(matches!(r, Err(CoreError::StillClosed(..))), "{r:?}");
+    assert_eq!(core.slots()[0].state, RepoState::NeedsLogin);
 }
