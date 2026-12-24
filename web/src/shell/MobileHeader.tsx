@@ -6,6 +6,7 @@ import { Copyable } from "../ui/Copyable";
 import { IconButton } from "../ui/IconButton";
 import { AvatarMenu } from "./AvatarMenu";
 import { HeaderSlot } from "./HeaderSlot";
+import { useKeys } from "./keys";
 import { Brand } from "./TopBar";
 
 export type MobileHeaderProps =
@@ -26,6 +27,7 @@ const Back = ({ to, inHistory = false }: { to: string; inHistory?: boolean }) =>
 
 export function MobileHeader(props: MobileHeaderProps) {
   const { login } = useLive();
+  const k = useKeys();
   switch (props.variant) {
     case "none":
       return (
@@ -44,6 +46,7 @@ export function MobileHeader(props: MobileHeaderProps) {
               label="New item"
               size="touch"
               disabled={!props.ready}
+              {...k("new-item")}
               onClick={() => openMessage("new-item")}
               onPointerEnter={prefetchForm}
               onFocus={prefetchForm}
