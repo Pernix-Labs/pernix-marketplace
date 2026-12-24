@@ -151,7 +151,7 @@ No Rust change, no local Rust suite: CI runs it.
   - Gate: no build, no e2e. Steps 1 to 4 of Web gates.
   - Acceptance: six tests green, signature of task 1 unchanged.
 
-- [ ] 3 Details rows at rest: value buttons, locks, look
+- [x] 3 Details rows at rest: value buttons, locks, look
   - Deps: 1
   - Files: web/src/item/Details.tsx, web/src/item/item.css, web/src/item/item.test.tsx, web/src/item/approvals.test.tsx, web/src/item/details-edit.test.tsx
   - Agent: claude:claude-opus-5-5:medium
