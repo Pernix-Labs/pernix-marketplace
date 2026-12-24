@@ -7,7 +7,8 @@ const EDGE = 8;
 type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom" | "height">;
 
 /** The part that scrolls: a menu inside the popup (a Menu with a head line), else the popup. */
-const scroller = (el: HTMLElement) => el.querySelector<HTMLElement>(":scope > .px-menu__list") ?? el;
+const scroller = (el: HTMLElement) =>
+  el.querySelector<HTMLElement>(":scope > .px-menu__list") ?? el;
 
 export function inside(
   r: Box,
