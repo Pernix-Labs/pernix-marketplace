@@ -33,6 +33,18 @@ export function restoreTarget(opener: HTMLElement | null): HTMLElement | null {
   return main?.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? main;
 }
 
+/** What a modal focuses on open; nothing when a child (a Menu) already focused itself inside it. */
+export function startTarget(root: HTMLElement): HTMLElement | null {
+  if (root.contains(document.activeElement)) return null;
+  // Footer primary only: a primary inside the body (Docs Approve) must not take focus on open.
+  // Nor may the copy button of an id in the heading: Enter would overwrite the clipboard.
+  return (
+    root.querySelector<HTMLElement>("[class*=__foot] .px-btn--primary:not(:disabled)") ??
+    [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].find((el) => !el.matches(".px-copy")) ??
+    null
+  );
+}
+
 // Open modals and popups, innermost last: only it answers Escape and Tab when a confirm sits over a dialog (R4.8).
 export const open: HTMLElement[] = [];
 
@@ -53,12 +65,7 @@ export function useModal(
     const inerted = inertOutside(root);
     open.push(root);
     const list = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
-    // Footer primary only: a primary inside the body (Docs Approve) must not take focus on open.
-    // Nor may the copy button of an id in the heading: Enter would overwrite the clipboard.
-    (
-      root.querySelector<HTMLElement>("[class*=__foot] .px-btn--primary:not(:disabled)") ??
-      list().find((el) => !el.matches(".px-copy"))
-    )?.focus();
+    startTarget(root)?.focus();
 
     const onKey = (e: KeyboardEvent) => {
       // A popup that answered this Escape may already be gone from `open`.
