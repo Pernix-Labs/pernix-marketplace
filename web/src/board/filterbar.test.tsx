@@ -71,9 +71,11 @@ test("chip summaries: All, one value, first +n, labels via labels.ts", () => {
   expect(chipValue(f, "repo", system)).toBe("Org/one +1");
   expect(chipValue(f, "flag", system)).toBe("Waiting on you");
   expect(chipValue(f, "project", system)).toBe("All");
-  expect(desk({ projects: ["k2"] })).toContain('<span class="px-fb-chip__label">Project</span> p2');
+  expect(desk({ projects: ["k2"] })).toContain(
+    '<span class="px-fb-chip__label">Project</span> <span class="px-fb-chip__value">p2</span>',
+  );
   expect(desk({ projects: ["nope"] })).toContain(
-    '<span class="px-fb-chip__label">Project</span> nope',
+    '<span class="px-fb-chip__label">Project</span> <span class="px-fb-chip__value">nope</span>',
   );
 });
 
