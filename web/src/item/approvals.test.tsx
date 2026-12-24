@@ -102,7 +102,7 @@ beforeEach(() => {
 describe("rows per type and state", () => {
   test("Spec, writable: Auto Approve and Auto Merge menu buttons", () => {
     const s = html(<Details view={v()} system={null} />);
-    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(2);
+    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(3);
     expect(s).toContain(">Requirements, Design</span></button>");
     expect(s).toContain(">Off</span></button>");
   });
@@ -198,7 +198,7 @@ describe("rows per type and state", () => {
     const s = html(<Details view={v({ type: "task" })} system={null} />);
     expect(s).toContain("Approvals");
     expect(s).toContain("Auto Approve");
-    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(2);
+    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(3);
     expect(s).toContain(">Off</span></button>");
   });
   for (const [name, o] of [
@@ -231,7 +231,7 @@ describe("rows per type and state", () => {
   test("shell offline: disabled with Reconnect hint", () => {
     H.writable = false;
     const s = html(<Details view={v()} system={null} />);
-    expect(s.match(/disabled/g)?.length).toBe(2);
+    expect(s.match(/disabled/g)?.length).toBe(3);
     expect(s).toContain('title="Reconnect to send."');
   });
 });

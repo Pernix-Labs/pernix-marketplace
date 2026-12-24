@@ -3,7 +3,9 @@ import { useRef, useState } from "preact/hooks";
 import type { CommandKind, EventView, ItemView, SystemStatus } from "../api";
 import { agentLine, dayTimeText, LEVEL, livenessLine, openAssignment } from "../assign/model";
 import { KINDS } from "../board/Card";
+import type { Keys } from "../client/assign";
 import { locksOf } from "../form/locks";
+import type { FormValues } from "../form/state";
 import { useLive } from "../live";
 import { Link } from "../router";
 import { actorText, refText } from "../text/history";
@@ -38,6 +40,8 @@ import { part } from "./panels";
 export { Kv };
 
 const approvals = part<typeof import("./approvals")>("Approvals", () => import("./approvals"));
+const editor = part<typeof import("./edit")>("Editor", () => import("./edit"));
+type EditMod = typeof import("./edit");
 
 /** The item's own agent; without one, the Coordinator's chosen agent and where it comes from. */
 export function agentText(v: ItemView): string {
@@ -296,6 +300,104 @@ function Approvals({
   );
 }
 
+function Priority({
+  view: v,
+  mobile,
+  set,
+  fresh,
+}: {
+  view: ItemView;
+  mobile: boolean;
+  set?(v: ItemView, events: EventView[]): void;
+  fresh?(read?: boolean): Promise<ItemView | null>;
+}) {
+  const { writable } = useLive();
+  const [mod, setMod] = useState<EditMod | null>(null);
+  const [base, setBase] = useState<FormValues | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [lost, setLost] = useState<(() => void) | null>(null);
+  const keys = useRef<Keys | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const text = v.priority ? priorityLabel(v.priority) : NOT_SET;
+  if (!v.writable || terminal(v) || locksOf(v).has("priority")) return <>{text}</>;
+  const go = () =>
+    editor.load().then(
+      (m) => {
+        setLost(null);
+        setMod(m);
+        keys.current ??= new m.Keys();
+        setBase(m.fromView(v));
+      },
+      () => setLost(() => go),
+    );
+  const close = async (draft: FormValues | null) => {
+    const b = base;
+    setBase(null);
+    if (!draft || !b || !mod || !keys.current || !fresh) return;
+    setBusy(true);
+    const r = await mod.submit({
+      field: "priority",
+      draft,
+      base: b,
+      noted: false,
+      view: v,
+      keys: keys.current,
+      fresh,
+    });
+    setBusy(false);
+    if (r.view) set?.(r.view, []);
+  };
+  return (
+    <span class="px-edit">
+      <button
+        ref={opener}
+        type="button"
+        class="px-kv__edit"
+        aria-label={`Priority: ${text}`}
+        aria-haspopup={mobile ? "dialog" : "menu"}
+        aria-expanded={base !== null}
+        aria-busy={busy}
+        aria-disabled={busy || undefined}
+        disabled={!writable}
+        title={writable ? undefined : RECONNECT}
+        onPointerEnter={editor.prefetch}
+        onFocus={editor.prefetch}
+        onClick={() => {
+          if (busy) return;
+          if (base) setBase(null);
+          else go();
+        }}
+      >
+        {text}
+      </button>
+      {base && mod && (
+        <mod.Editor
+          field="priority"
+          view={v}
+          base={base}
+          note={null}
+          mobile={mobile}
+          opener={opener}
+          onClose={(d) => void close(d)}
+        />
+      )}
+      {lost && (
+        <Banner
+          tone="error"
+          role="alert"
+          title="Can't load this dialog"
+          size={mobile ? "mobile" : "desktop"}
+          action={
+            <Button variant="secondary" size={mobile ? "touch" : "sm"} onClick={lost}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+    </span>
+  );
+}
+
 export function Details({
   view: v,
   system,
@@ -311,7 +413,7 @@ export function Details({
   /** `useItem().set`: a 200's `Applied.itemView` replaces the view. */
   set?(v: ItemView, events: EventView[]): void;
   /** `useItem().fresh`: a 200 with no `itemView` re-reads the item. */
-  fresh?(): Promise<ItemView | null>;
+  fresh?(read?: boolean): Promise<ItemView | null>;
 }) {
   // A Task's No QA shows once, in its QA row.
   const shown =
@@ -338,7 +440,9 @@ export function Details({
         <dl class="px-kvs">
           <Kv k="Type">{typeLabel(v.type)}</Kv>
           <Kv k="Category">{v.category ? categoryLabel(v.category) : NOT_SET}</Kv>
-          <Kv k="Priority">{v.priority ? priorityLabel(v.priority) : NOT_SET}</Kv>
+          <Kv k="Priority">
+            <Priority view={v} mobile={!!mobile} set={set} fresh={fresh} />
+          </Kv>
           <Kv k="Size">{v.size ? sizeLabel(v.size) : NOT_SET}</Kv>
           <Kv k="Assignee">
             <Assignee

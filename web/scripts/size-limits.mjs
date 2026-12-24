@@ -44,6 +44,8 @@ export const SIZES = {
 
   "src/item/approvals.tsx": 3390,
 
+  "src/item/edit.tsx": 15034,
+
   "src/item/confirm.tsx": 5099,
 
   "src/item/ConfirmDialog.tsx": 1738,
@@ -265,6 +267,8 @@ export const LAZY_IMPORTS = [
   "src/form/lazy.tsx > src/form/FormPage.tsx",
 
   "src/item/Details.tsx > src/item/approvals.tsx",
+
+  "src/item/Details.tsx > src/item/edit.tsx",
 
   "src/item/Header.tsx > src/item/confirm.tsx",
 
