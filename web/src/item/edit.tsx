@@ -5,7 +5,7 @@ import type { ItemType, ItemView } from "../api";
 import { MatrixPickers } from "../assign/Pickers";
 import { CATEGORY_OPTIONS, PRIORITY_OPTIONS, sizeOptions, TYPES } from "../form/options";
 import { Skips } from "../form/Skips";
-import { type FormValues, retype } from "../form/state";
+import { type FormValues, fromView, retype } from "../form/state";
 import {
   AGENT_HELPER,
   CANCEL,
@@ -72,6 +72,8 @@ export function Editor({
   );
 
   if (field !== "agent" && field !== "skips") {
+    // The check marks the value the row shows now, also after a change elsewhere; a type pick waiting for its size marks that pick.
+    const now = fromView(view);
     const pick = (p: Partial<FormValues>) => {
       picked.current = { ...draft, ...p };
     };
@@ -88,7 +90,7 @@ export function Editor({
             {
               items: one(
                 TYPES.map((t) => ({ value: t, label: typeLabel(t) })),
-                draft.type,
+                draft.type === base.type ? now.type : draft.type,
                 (t) => {
                   const next = { ...draft, ...retype(draft, t as ItemType, true, base) };
                   if (next.size === "" && next.type !== "task") {
@@ -113,14 +115,14 @@ export function Editor({
             {
               items:
                 field === "priority"
-                  ? one(PRIORITY_OPTIONS, draft.priority, (p) =>
+                  ? one(PRIORITY_OPTIONS, now.priority, (p) =>
                       pick({ priority: p as FormValues["priority"] }),
                     )
                   : field === "category"
-                    ? one(CATEGORY_OPTIONS, draft.category, (c) =>
+                    ? one(CATEGORY_OPTIONS, now.category, (c) =>
                         pick({ category: c as FormValues["category"] }),
                       )
-                    : one(sizeOptions(draft.type), draft.size, (s) =>
+                    : one(sizeOptions(draft.type), now.size, (s) =>
                         pick({ size: s as FormValues["size"] }),
                       ),
             },
