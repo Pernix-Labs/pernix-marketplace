@@ -17,6 +17,7 @@ import {
 import { dialogFor, type MoveInput } from "../move/needs";
 import * as optimistic from "../move/optimistic";
 import { Link, navigate, replaceQuery, useRemembered, useRoute } from "../router";
+import { useKeys } from "../shell/keys";
 import { useStore } from "../store";
 import { projectLabel, statusLabel } from "../text/labels";
 import { useNow } from "../time";
@@ -411,6 +412,7 @@ function Loaded({
 }) {
   const now = useNow();
   const { writable } = useLive();
+  const key = useKeys();
   // Every render: cards also leave or appear without new board data (search hits, "more").
   useEffect(() => {
     tips.current?.refresh();
@@ -509,6 +511,7 @@ function Loaded({
                   variant="primary"
                   size={mobile ? "touch" : "md"}
                   disabled={!writable}
+                  {...key("new-item")}
                   onClick={() => openMessage("new-item")}
                   onPointerEnter={prefetchForm}
                   onFocus={prefetchForm}

@@ -66,7 +66,7 @@ vi.mock("../router", async (orig) => ({
   ...(await orig<typeof import("../router")>()),
   useRoute: () => ({ url: "/items/it_0123456789/threads?thread=th_1" }),
 }));
-vi.mock("../ui/media", () => ({ useMobile: () => false }));
+vi.mock("../ui/media", () => ({ useMobile: () => false, isMac: () => false }));
 
 const S = await import("./ComposerStub");
 const { Composer, files, submit } = await import("./Composer");

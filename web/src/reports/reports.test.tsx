@@ -17,7 +17,7 @@ vi.mock("../router", async (orig) => ({
   useRoute: () => ({ url: f.url }),
   navigate: (to: string, o: unknown) => f.nav.push([to, o]),
 }));
-vi.mock("../ui/media", () => ({ useMobile: () => f.mobile }));
+vi.mock("../ui/media", () => ({ useMobile: () => f.mobile, isMac: () => false }));
 vi.mock("../docs/rendered", () => ({
   useRendered: (_: string, at: string | null) => {
     f.asked.push(at);

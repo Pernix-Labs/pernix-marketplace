@@ -220,3 +220,25 @@
 .px-toasts {
   z-index: 50;
 }
+
+/* Held Mod: a centered label over each shortcut control, outside the flow and the a11y tree (R4.5). */
+:root[data-keys] [data-key]:not(:disabled) {
+  position: relative;
+}
+:root[data-keys] [data-key]:not(:disabled)::after {
+  content: attr(data-key);
+  /* biome-ignore lint/suspicious/noDuplicateProperties: the line above is the fallback where alt text is not supported */
+  content: attr(data-key) / "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 50;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--r-sm);
+  background: var(--ink);
+  color: var(--surface);
+  font: var(--type-label-13);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}

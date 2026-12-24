@@ -9,7 +9,7 @@ vi.mock("../live", async (orig) => ({
   ...(await orig<typeof import("../live")>()),
   useLive: () => ({ writable: f.online }),
 }));
-vi.mock("../ui/media", () => ({ useMobile: () => false }));
+vi.mock("../ui/media", () => ({ useMobile: () => false, isMac: () => false }));
 
 const { AttachmentsCard } = await import("./AttachmentsCard");
 

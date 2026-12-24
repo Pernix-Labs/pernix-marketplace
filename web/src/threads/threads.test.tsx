@@ -24,7 +24,7 @@ vi.mock("../router", async (orig) => ({
   useRoute: () => ({ url: f.url }),
   navigate: vi.fn(),
 }));
-vi.mock("../ui/media", () => ({ useMobile: () => f.mobile }));
+vi.mock("../ui/media", () => ({ useMobile: () => f.mobile, isMac: () => false }));
 vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
   command: async (_id: string, body: unknown, key?: string) => {
