@@ -22,7 +22,7 @@ import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
 import { CountBadge } from "../ui/CountBadge";
 import { EmptyState } from "../ui/EmptyState";
-import { FlagChip } from "../ui/FlagChip";
+import { FlagChip, waitHref } from "../ui/FlagChip";
 import { Icon } from "../ui/Icon";
 import { useMobile } from "../ui/media";
 import { StatusChip } from "../ui/StatusChip";
@@ -216,6 +216,7 @@ export function NeedsPage() {
       kind="waiting-human"
       label={flagLabel("waiting-human")}
       age={age(r.flag.raisedAt, now)}
+      href={waitHref(r.entry.id, r.entry.flags)}
     />,
   ];
   const item = (r: Row) => (

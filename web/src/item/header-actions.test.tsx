@@ -703,6 +703,22 @@ describe("waiting on you: what it waits for, and the action", () => {
     expect(s).toMatch(new RegExp(`<a [^>]*href="/items/${ID}/assignments"[^>]*>Open assignments<`));
     expect(humanActions(blocked).dag).toBe(false);
   });
+  test("the Waiting on you chip links to the thread; on a doc wait it stays plain", () => {
+    const chip = (view: ItemView) => {
+      const s = shown(view);
+      return s.slice(s.indexOf("px-flag--waiting-human") - 30, s.indexOf("px-flag__age"));
+    };
+    const t = chip(v({ status: "in-progress", flags: [waiting({ "thread-turn": THREAD })] }));
+    expect(t).toMatch(new RegExp(`^.*<a [^>]*href="/items/${ID}/threads\\?thread=${THREAD}"`));
+    expect(t).toContain(
+      'aria-label="Waiting on you now, open the thread that waits for your reply"',
+    );
+    const d = chip(
+      v({ type: "spec", status: "specifying", flags: [waiting({ "doc-approval": "design" })] }),
+    );
+    expect(d).toMatch(/<span class="px-flag px-flag--waiting-human">/);
+    expect(d).not.toContain("href=");
+  });
   test("thread-turn: Open thread links to that thread", () => {
     const s = shown(v({ status: "in-progress", flags: [waiting({ "thread-turn": THREAD })] }));
     expect(s).toMatch(

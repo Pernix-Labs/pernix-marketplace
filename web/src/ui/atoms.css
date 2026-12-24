@@ -10,6 +10,12 @@
   font: var(--type-micro-11);
   white-space: nowrap;
 }
+.px-flag--link {
+  text-decoration: none;
+}
+.px-flag--link:hover {
+  text-decoration: underline;
+}
 .px-flag__dot {
   flex: none;
   width: 6px;
