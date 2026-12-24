@@ -169,6 +169,8 @@ export function Editor({
         }}
         size={size}
         onChange={(p) => set(p as Partial<FormValues>)}
+        // The read-only Agent field the popup focused first is replaced when the list arrives.
+        aim="focus"
       />
     );
   const btn = mobile ? "touch" : "sm";
