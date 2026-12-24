@@ -152,6 +152,10 @@
 .px-card .px-copy {
   z-index: 1;
 }
+.px-card .px-flag--link {
+  position: relative;
+  z-index: 1;
+}
 .px-card:hover .px-copy {
   opacity: 1;
 }

@@ -75,7 +75,7 @@ export function splitDialog(search: string): {
   };
 }
 
-/** Maps an item path to the board dialog address while on `/board`: open (push) or same-item tab (replace); else null (D1, D2, D4). */
+/** Maps an item path to the board dialog address while on `/board`: open, also at a tab such as the "Waiting on you" chip's thread (push), or same-item tab (replace); else null (D1, D2, D4). */
 export function dialogHref(to: string, search: string): { href: string; replace: boolean } | null {
   const u = new URL(to, "http://h");
   const m = ITEM_PATH.exec(u.pathname);
@@ -83,15 +83,13 @@ export function dialogHref(to: string, search: string): { href: string; replace:
   const [, id, tab] = m;
   const s = splitDialog(search);
   const open = s.item !== null;
-  if (open ? s.item !== id : tab !== undefined) return null;
+  if (open && s.item !== id) return null;
   const q = new URLSearchParams(s.board);
   q.set("item", id);
-  if (open) {
-    if (tab) q.set("tab", tab);
-    for (const k of ["doc", "thread", "report"]) {
-      const v = u.searchParams.get(k);
-      if (v !== null) q.set(k, v);
-    }
+  if (tab) q.set("tab", tab);
+  for (const k of ["doc", "thread", "report"]) {
+    const v = u.searchParams.get(k);
+    if (v !== null) q.set(k, v);
   }
   return { href: `/board?${q}`, replace: open };
 }

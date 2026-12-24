@@ -55,6 +55,51 @@ const card = (e: BoardEntry) =>
 const agentOf = (agent: string, model: string) =>
   ({ agent: { handle: "h", agent, model } }) as const;
 
+describe("Waiting on you chip", () => {
+  const ID = "it_0000000009";
+  const wait = (reason: Flag["reason"], minsAgo: number): Flag => ({
+    kind: "waiting-human",
+    reason,
+    raisedAt: NOW - minsAgo * 60_000,
+  });
+  const thread = (t: string) => `href="/items/${ID}/threads?thread=${t}"`;
+
+  test("on a thread wait it is its own link to that thread, outside the card link", () => {
+    const h = card(entry(ID, { flags: [wait({ "thread-turn": "th_0000000001" }, 5)] }));
+    const at = h.indexOf(thread("th_0000000001"));
+    expect(at).toBeGreaterThan(0);
+    expect(h.lastIndexOf("<a ", at)).toBeGreaterThan(h.indexOf("</a>"));
+    expect(h).toContain(
+      'aria-label="Waiting on you 5m, open the thread that waits for your reply"',
+    );
+    expect(h).toContain('href="/items/it_0000000009"');
+  });
+
+  test("the oldest wait decides: thread opens the longest-waiting thread, doc keeps the plain chip", () => {
+    const threads = card(
+      entry(ID, {
+        flags: [
+          wait({ "thread-turn": "th_0000000002" }, 5),
+          wait({ "thread-turn": "th_0000000001" }, 50),
+        ],
+      }),
+    );
+    expect(threads).toContain(thread("th_0000000001"));
+    expect(threads).not.toContain(thread("th_0000000002"));
+    const doc = card(
+      entry(ID, {
+        type: "spec",
+        flags: [
+          wait({ "doc-approval": "design" }, 50),
+          wait({ "thread-turn": "th_0000000001" }, 5),
+        ],
+      }),
+    );
+    expect(doc).not.toContain("/threads?thread=");
+    expect(doc).not.toContain("px-flag--link");
+  });
+});
+
 describe("Card", () => {
   test("link, id, type icon, title, no drag", () => {
     const h = card(entry("it_0000000001", { title: "Fix it" }));
