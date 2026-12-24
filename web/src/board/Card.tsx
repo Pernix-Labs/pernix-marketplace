@@ -1,4 +1,4 @@
-import { Component, Fragment } from "preact";
+import { Component } from "preact";
 import type { BoardEntry, DocGate, DocKind, FlagKind, LivenessState, StartAgent } from "../api";
 import { Link } from "../router";
 import {
@@ -17,7 +17,7 @@ import {
 import { age } from "../time";
 import { Avatar } from "../ui/Avatar";
 import { Copyable } from "../ui/Copyable";
-import { FlagChip } from "../ui/FlagChip";
+import { FlagChip, waitHref } from "../ui/FlagChip";
 import { StatusChip } from "../ui/StatusChip";
 import { cardKeyDown, prefetch } from "./drag";
 import { EffortIcon, LEVELS, LineIcon, SizeIcon } from "./glyphs";
@@ -165,6 +165,7 @@ function view(e: BoardEntry, now: number) {
       kind: f.kind,
       label: flagLabel(f.kind),
       age: age(f.raisedAt, now),
+      href: f.kind === "waiting-human" ? waitHref(e.id, e.flags) : null,
     })),
     priority,
     size,
@@ -288,62 +289,71 @@ function CardView({ entry: e, now }: CardProps) {
         onPointerEnter={prefetch}
         onFocus={prefetch}
       >
-        <span class="px-card__title">{e.title}</span>{" "}
-        {(v.flags.length > 0 || v.replaced) && (
-          <span class="px-card__flags">
-            {v.flags.map((f) => (
-              <Fragment key={f.kind}>
-                <FlagChip kind={f.kind} label={`${f.label} `} age={`${f.age} `} />{" "}
-              </Fragment>
-            ))}
-            {v.replaced && <StatusChip status={e.status} label="Replaced" />}
-          </span>
-        )}{" "}
-        {(who || v.marks.length > 0) && (
-          <span class="px-card__foot">
-            {who && (
-              <span class="px-card__agent">
-                <span class={`px-who px-who--${who.cls}`} data-tip={who.tip}>
-                  <span class="px-who__av" aria-hidden="true">
-                    {who.avatar && (
-                      <Avatar name={who.avatar.name} size="sm" agent={who.avatar.agent} />
-                    )}
-                    {who.dot && <span class={`px-who__dot px-who__dot--${who.dot}`} />}
-                  </span>
-                  <span class="px-who__name">{who.visible}</span>
-                </span>{" "}
-                {v.effort &&
-                  (LEVELS.includes(v.effort) ? (
-                    <span
-                      class="px-glyph px-glyph--effort"
-                      data-tip={v.effortTip?.tip}
-                      aria-hidden="true"
-                    >
-                      <EffortIcon level={v.effort} />
-                    </span>
-                  ) : (
-                    <span class="px-who__eff" data-tip={v.effortTip?.tip}>
-                      {v.effort}
-                    </span>
-                  ))}
-              </span>
-            )}
-            {v.marks.length > 0 && (
-              <span class="px-pips">
-                {v.marks.map((m) => (
-                  <span
-                    key={m.letter}
-                    class={`px-pip px-pip--${m.gate}`}
-                    data-i={m.letter}
-                    data-tip={m.tip}
-                    aria-hidden="true"
-                  />
-                ))}
-              </span>
-            )}
-          </span>
-        )}
+        <span class="px-card__title">{e.title}</span>
       </Link>
+      {/* Outside the card link so the chip can be a link of its own; the card link's name already says all of this. */}
+      {(v.flags.length > 0 || v.replaced) && (
+        <span class="px-card__flags">
+          {v.flags.map((f) =>
+            f.href ? (
+              <FlagChip key={f.kind} kind={f.kind} label={f.label} age={f.age} href={f.href} />
+            ) : (
+              <span key={f.kind} aria-hidden="true">
+                <FlagChip kind={f.kind} label={f.label} age={f.age} />
+              </span>
+            ),
+          )}
+          {v.replaced && (
+            <span aria-hidden="true">
+              <StatusChip status={e.status} label="Replaced" />
+            </span>
+          )}
+        </span>
+      )}
+      {(who || v.marks.length > 0) && (
+        <span class="px-card__foot" aria-hidden="true">
+          {who && (
+            <span class="px-card__agent">
+              <span class={`px-who px-who--${who.cls}`} data-tip={who.tip}>
+                <span class="px-who__av" aria-hidden="true">
+                  {who.avatar && (
+                    <Avatar name={who.avatar.name} size="sm" agent={who.avatar.agent} />
+                  )}
+                  {who.dot && <span class={`px-who__dot px-who__dot--${who.dot}`} />}
+                </span>
+                <span class="px-who__name">{who.visible}</span>
+              </span>{" "}
+              {v.effort &&
+                (LEVELS.includes(v.effort) ? (
+                  <span
+                    class="px-glyph px-glyph--effort"
+                    data-tip={v.effortTip?.tip}
+                    aria-hidden="true"
+                  >
+                    <EffortIcon level={v.effort} />
+                  </span>
+                ) : (
+                  <span class="px-who__eff" data-tip={v.effortTip?.tip}>
+                    {v.effort}
+                  </span>
+                ))}
+            </span>
+          )}
+          {v.marks.length > 0 && (
+            <span class="px-pips">
+              {v.marks.map((m) => (
+                <span
+                  key={m.letter}
+                  class={`px-pip px-pip--${m.gate}`}
+                  data-i={m.letter}
+                  data-tip={m.tip}
+                  aria-hidden="true"
+                />
+              ))}
+            </span>
+          )}
+        </span>
+      )}
     </article>
   );
 }

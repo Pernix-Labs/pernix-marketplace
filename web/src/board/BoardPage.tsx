@@ -161,7 +161,7 @@ export function BoardPage() {
   const from = useRef<string | null>(null);
   // In render: the dialog's useModal moves focus in a child layout effect, before ours.
   if (item && item !== last.current && typeof document !== "undefined")
-    from.current = document.activeElement?.closest(".px-card__link") ? item : null;
+    from.current = document.activeElement?.closest(".px-card") ? item : null;
   useLayoutEffect(() => {
     const was = last.current;
     last.current = item;
