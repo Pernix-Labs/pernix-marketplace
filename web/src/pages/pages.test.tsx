@@ -87,7 +87,7 @@ test("not-found texts and board action", () => {
 });
 
 describe("OpenView", () => {
-  beforeEach(() => vi.stubGlobal("location", { host: "127.0.0.1:7878" }));
+  beforeEach(() => vi.stubGlobal("location", { host: "127.0.0.1:7878", hostname: "127.0.0.1" }));
   afterEach(() => vi.unstubAllGlobals());
   const view = (phase: Phase) =>
     renderToString(<OpenView phase={phase} onRetry={noop} onCopy={noop} />);

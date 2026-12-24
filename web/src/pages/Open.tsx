@@ -20,6 +20,23 @@ export type OpenControl = { retryNow(): void; stop(): void };
 
 const RETRY_MS = 5000;
 
+export const isLocal = () =>
+  typeof location !== "undefined" &&
+  ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+/** A paired device cannot use pernix open: it only makes a link for the computer running Pernix. */
+export const isRemote = () => typeof location !== "undefined" && !isLocal();
+
+export const PAIR_TITLE = "Pair this device again";
+export const PairSteps = () => (
+  <ol class="px-pair">
+    <li>On the computer that runs Pernix, open Settings, then Network access.</li>
+    <li>
+      Choose "Pair a device" next to <code>{location.host}</code>.
+    </li>
+    <li>Scan the QR code with this device.</li>
+  </ol>
+);
+
 /** Scrubs the fragment, then exchanges the token; the token lives only in this closure (R3.1, R3.6). */
 export function openSession(hash: string, on: (p: Phase) => void, done: () => void): OpenControl {
   history.replaceState(null, "", "/open");
@@ -67,6 +84,19 @@ export function OpenView({
 }) {
   const mobile = useMobile();
   if (phase.kind === "dead") {
+    if (isRemote())
+      return (
+        <div class="px-page px-page--card">
+          <EmptyState
+            icon="link"
+            title="This link no longer works"
+            size={mobile ? "mobile" : "page"}
+            action={<PairSteps />}
+          >
+            Each pairing link works once. To pair this device again:
+          </EmptyState>
+        </div>
+      );
     return (
       <div class="px-page px-page--card">
         <EmptyState

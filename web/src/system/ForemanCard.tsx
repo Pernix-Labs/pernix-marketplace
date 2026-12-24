@@ -2,6 +2,7 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import type { AgentMatrixView } from "../api";
 import { agents } from "../client/assign";
+import { isLocal } from "../pages/Open";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
 import { useMobile } from "../ui/media";
@@ -12,7 +13,6 @@ import {
   commandOf,
   FOREMAN_HASH,
   INSTALL_HINT,
-  isLocal,
   NONE_CAN,
   ORCA_DOWN,
   ORCA_DOWN_HINT,
