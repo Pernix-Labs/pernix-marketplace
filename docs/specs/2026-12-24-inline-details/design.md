@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-24T16:33:08Z
-updatedAt: 2026-12-24T18:54:05Z
-approvedAt: 2026-12-24T18:55:11Z
+updatedAt: 2026-12-24T20:54:14Z
+approvedAt: 2026-12-24T20:55:15Z
 ---
 
 <!--
@@ -76,9 +76,10 @@ const ROWS: Record<Row, { name: string; keys: FieldKey[] }>;
 type Msg = { tone: "error" | "note"; text: string } | null;
 submit({ fields, draft, base, noted, view, keys, fresh }): Promise<{ view: ItemView | null; msg: Msg; locked: string | null }>
 // item/edit.tsx
-Editor({ field, view, base, note, mobile, opener, onClose(draft: FormValues | null) })
+Editor({ field, name, view, base, note, noteId, busy, mobile, opener, onClose(draft: FormValues | null) })
 ```
 
+- `name` = row name, title of save editor. `noteId` = id of shown error or note, target of value button's `aria-describedby`. `busy` = this row's save runs, shown on Save.
 - `fields: FieldKey[]` = row's `ROWS` keys. Type row adds `size`, saved with it.
 - `base` = `fromView(view)` when editor opened, row's part moves to latest view once note shows (see Submit). `Details` holds one `open: { field, base } | null` (R1.8), `busy`, `msgs` per field, and one `Keys` per item.
 - Choice editor: `Menu`, current value checked. Phone: `Menu` in `BottomSheet`, as `Select` does.
@@ -86,7 +87,15 @@ Editor({ field, view, base, note, mobile, opener, onClose(draft: FormValues | nu
 - Save editor: `Popover`, 320 px wide or window minus edges. Width does not follow the 200 px column, `useOnScreen` shifts it left. Buttons Cancel and Save. Phone: `BottomSheet` with same footer.
 - Popover and not an inline panel: outside press closes on `pointerdown`. An inline panel would collapse then, next row would move and the click would miss it.
 - `.px-popover` has `overflow-y: auto` (`ui/atoms.css:345`), which clips a `Select` menu inside it on item page. In `edit.css` this popover is `overflow: visible`, and `auto` only when `useOnScreen` caps its height (then menu is reached by scroll).
-- Error and note sit in the row between button and menu, and in a save editor above its buttons. Error `role="alert"`, note `role="status"`.
+- Error and note sit inside the open popup: in a save editor above its buttons, in a choice editor in `Menu`'s `head` (see Popup changes), on phone in the sheet above the menu. After the editor closes they stand under the value in its row. Error `role="alert"`, note `role="status"`.
+
+### Popup changes (`ui/`)
+
+- `Menu` gets optional `head?: ComponentChildren`: one line in the panel, outside `role="menu"`. `Editor` passes `null` while there is no message, so items do not remount when one appears. Without the prop `Menu` renders as before.
+- `head` stands on the panel side away from the value: last line when the panel opens downward, first line when it opens upward. Panel grows into free space, no option moves.
+- No room to grow: options list gets the smaller height and scrolls. `head` stays outside the scrolling part, fully visible. Options keep their position.
+- `useOnScreen` keeps the side only when the popup itself grows. On scroll and resize it flips as in the base code.
+- `useModal` moves focus on open only when nothing inside the dialog already has it. So a `Menu` in a `BottomSheet` keeps focus on its current value.
 
 ### Submit
 
@@ -145,7 +154,7 @@ None. No daemon, API or stored data change.
 ## Unit tests
 
 - `item/details-edit.test.tsx`: row state per type, lock, terminal, other login, offline. Lock line groups fields by reason. Spike skips have no reason.
-- `item/edit.test.ts`: `submit`: equal sends nothing, remote change stops once then sends, other field's change kept, lock stops, partial save text, retry reuses key.
+- `item/editSave.test.ts`: `submit`: equal sends nothing, remote change stops once then sends, other field's change kept, lock stops, partial save text, retry reuses key.
 - Existing form tests stay green after moves, no copies.
 - `item/item.test.tsx` "values" and `item/approvals.test.tsx` QA cases follow new markup.
 
@@ -162,3 +171,4 @@ None. No daemon, API or stored data change.
 
 - 2026-12-24: first draft.
 - 2026-12-24: frontmatter dates fixed; `submit` takes `fields`, `ROWS` in `item/rows.ts` named; Submit: once note shows, row's base is latest view (code review, foreman ruling on BUG-3).
+- 2026-12-24: code review round 4: `Editor` props complete, test file is `item/editSave.test.ts`, note sits inside open popup, new "Popup changes" (`Menu` `head`, kept side of `useOnScreen`, `useModal` focus guard).
