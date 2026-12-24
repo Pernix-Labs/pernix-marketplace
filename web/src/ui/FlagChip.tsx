@@ -1,11 +1,44 @@
-import type { FlagKind } from "../api";
+import type { Flag, FlagKind } from "../api";
+import { Link } from "../router";
 
-export function FlagChip({ kind, label, age }: { kind: FlagKind; label: string; age: string }) {
+/** Where the "Waiting on you" chip goes: the thread of the oldest `waiting-human` flag, if that flag is a thread turn; else null (chip keeps today's behaviour). */
+export function waitHref(id: string, flags: readonly Flag[]): string | null {
+  let first: Flag | null = null;
+  for (const f of flags)
+    if (f.kind === "waiting-human" && (!first || f.raisedAt < first.raisedAt)) first = f;
+  const r = first?.reason;
+  return typeof r === "object" && "thread-turn" in r
+    ? `/items/${id}/threads?thread=${r["thread-turn"]}`
+    : null;
+}
+
+export function FlagChip({
+  kind,
+  label,
+  age,
+  href,
+}: {
+  kind: FlagKind;
+  label: string;
+  age: string;
+  href?: string | null;
+}) {
+  const body = [
+    <span key="d" class="px-flag__dot" aria-hidden="true" />,
+    label,
+    <span key="a" class="px-flag__age">
+      {age}
+    </span>,
+  ];
+  if (!href) return <span class={`px-flag px-flag--${kind}`}>{body}</span>;
   return (
-    <span class={`px-flag px-flag--${kind}`}>
-      <span class="px-flag__dot" aria-hidden="true" />
-      {label}
-      <span class="px-flag__age">{age}</span>
-    </span>
+    <Link
+      class={`px-flag px-flag--${kind} px-flag--link`}
+      href={href}
+      draggable={false}
+      aria-label={`${label.trim()} ${age.trim()}, open the thread that waits for your reply`}
+    >
+      {body}
+    </Link>
   );
 }

@@ -138,5 +138,15 @@ test("dialogHref: card push, same-item tab replace, everything else unmapped", (
   expect(dialogHref("/items/it_abcdefabcd", open)).toBeNull();
   expect(dialogHref(`/items/${ID}/edit`, open)).toBeNull();
   expect(dialogHref(`/items/${ID}/attachments/at_0123456789`, open)).toBeNull();
-  expect(dialogHref(`/items/${ID}/threads`, "?mine=1")).toBeNull();
+});
+
+test("dialogHref: an item tab path with no dialog open opens the dialog at that tab (Waiting on you chip)", () => {
+  expect(dialogHref(`/items/${ID}/threads?thread=th_0123456789`, "?mine=1")).toEqual({
+    href: `/board?mine=1&item=${ID}&tab=threads&thread=th_0123456789`,
+    replace: false,
+  });
+  expect(dialogHref(`/items/${ID}/threads`, "?mine=1")).toEqual({
+    href: `/board?mine=1&item=${ID}&tab=threads`,
+    replace: false,
+  });
 });
