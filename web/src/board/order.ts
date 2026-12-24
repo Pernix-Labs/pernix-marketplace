@@ -2,6 +2,7 @@ import type { BoardEntry } from "../api/BoardEntry";
 import type { Priority } from "../api/Priority";
 import type { Size } from "../api/Size";
 import type { Status } from "../api/Status";
+import { store } from "../store";
 
 const LIFECYCLE = {
   draft: 0,
@@ -24,9 +25,31 @@ const rank = (e: BoardEntry) =>
     ? PRIORITY[e.priority ?? "medium"] * 5 + (e.size ? SIZE[e.size] : 4)
     : 0;
 
-// R6.1, R6.2: rank, then statusSince ascending, then id.
-const byKey = (a: BoardEntry, b: BoardEntry) =>
-  rank(a) - rank(b) || a.statusSince - b.statusSince || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+// R6.1, R6.2: rank, then statusSince (dir 1 ascending, -1 descending), then id.
+const byKey = (dir: number) => (a: BoardEntry, b: BoardEntry) =>
+  rank(a) - rank(b) ||
+  dir * (a.statusSince - b.statusSince) ||
+  (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Columns the newest-first choice reverses: all but Draft and Planned (it_6e089dff77). */
+export const TIMED: readonly Status[] = STATUSES.filter((s) => s !== "draft" && s !== "planned");
+
+const NEWEST = "pernix.board.newest";
+const savedNewest = () => {
+  try {
+    return localStorage.getItem(NEWEST) === "1";
+  } catch {
+    return false;
+  }
+};
+export const newest = store(savedNewest());
+export function setNewest(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(NEWEST, "1");
+    else localStorage.removeItem(NEWEST);
+  } catch {}
+  newest.set(on);
+}
 
 // DS4: no prev (mount, filter change) = full sort. Else keep slots unless an id enters or leaves
 // the column or a card's rank changed since `before` (the last render, R6.4). Category is not ranked.
@@ -34,6 +57,7 @@ export function columns(
   entries: BoardEntry[],
   prev?: Map<Status, string[]>,
   before = entries,
+  newestFirst = false,
 ): Map<Status, string[]> {
   const ranks = new Map(before.map((e) => [e.id, rank(e)]));
   const out = new Map<Status, string[]>();
@@ -45,7 +69,12 @@ export function columns(
       was?.length === ids.size &&
       was.every((id) => ids.has(id)) &&
       col.every((e) => ranks.get(e.id) === rank(e));
-    out.set(s, same && was ? was : col.sort(byKey).map((e) => e.id));
+    out.set(
+      s,
+      same && was
+        ? was
+        : col.sort(byKey(newestFirst && TIMED.includes(s) ? -1 : 1)).map((e) => e.id),
+    );
   }
   return out;
 }

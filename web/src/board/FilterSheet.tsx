@@ -1,5 +1,6 @@
 import { useRef, useState } from "preact/hooks";
 import type { ItemType } from "../api";
+import { useStore } from "../store";
 import { typeLabel } from "../text/labels";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Button } from "../ui/Button";
@@ -24,6 +25,7 @@ import {
   withDim,
 } from "./FilterMenu";
 import { active, EMPTY, TYPES } from "./filters";
+import { newest, setNewest } from "./order";
 
 export type SheetView = null | "filters" | "project" | "repo" | "flag";
 type Pick = Exclude<SheetView, null | "filters">;
@@ -57,6 +59,9 @@ export function FilterSheet(p: FilterBarProps) {
         </button>
         <IconsButton mobile />
       </div>
+      <div>
+        <OrderButton />
+      </div>
       {(chips.length > 0 || f.mine) && (
         <div class="px-fb-applied">
           {chips.map((d) => (
@@ -75,6 +80,22 @@ export function FilterSheet(p: FilterBarProps) {
       {/* called, not mounted: one BottomSheet instance swaps content, so sheets never stack */}
       {view && sheet(view, setView, p)}
     </div>
+  );
+}
+
+/** Time order of every column but Draft and Planned, which keep priority and size order. */
+export function OrderButton() {
+  const on = useStore(newest);
+  return (
+    <button
+      type="button"
+      class="px-fb-chip"
+      title={on ? "Show oldest first" : "Show newest first"}
+      onClick={() => setNewest(!on)}
+    >
+      <span class="px-fb-chip__label">All but Draft and Planned:</span>
+      {on ? "Newest first" : "Oldest first"}
+    </button>
   );
 }
 
