@@ -29,6 +29,17 @@ const differs = (a: FormValues, b: FormValues, ks: FieldKey[]) => !equal(take(b,
 
 const err = (text: string): Msg => ({ tone: "error", text });
 
+const noteOf = (group: FieldKey[], now: FormValues, base: FormValues): Msg => {
+  const k = group.find((k) => differs(now, base, [k])) ?? group[0];
+  return { tone: "note", text: noteFor(k, now) };
+};
+
+export function remote(field: Key | "needsQa", view: ItemView, base: FormValues): Msg {
+  const group = GROUP[field];
+  const now = fromView(view);
+  return differs(now, base, group) ? noteOf(group, now, base) : null;
+}
+
 export async function submit(a: {
   field: Key | "needsQa";
   draft: FormValues;
@@ -50,10 +61,8 @@ export async function submit(a: {
     return { view: latest, msg: null, locked: lockedIn(latest.status, latest.outcome) };
 
   const now = fromView(latest);
-  if (!a.noted && differs(now, a.base, group) && differs(now, a.draft, group)) {
-    const k = group.find((k) => differs(now, a.base, [k])) ?? group[0];
-    return { view: latest, msg: { tone: "note", text: noteFor(k, now) }, locked: null };
-  }
+  if (!a.noted && differs(now, a.base, group) && differs(now, a.draft, group))
+    return { view: latest, msg: noteOf(group, now, a.base), locked: null };
 
   const r = await save(a.view.id, a.draft, latest, a.keys, a.base);
   const o = r.outcome;
@@ -71,7 +80,12 @@ export async function submit(a: {
       msg: partial ? err(savedText(o.saved, o.unsaved)) : null,
       locked: e.fields[e.locked] ?? null,
     };
-  const field = group.map((k) => e.fields[k]).find((t) => t !== undefined);
+  // 401: the shell's session-ended flow speaks, as on the Edit page.
+  if (!e.banner && !Object.keys(e.fields).length && !Object.keys(e.deps).length)
+    return { view: r.view, msg: null, locked: null };
+  // A refusal may name a field the group sends along, such as Skips' reason.
+  const field =
+    group.map((k) => e.fields[k]).find((t) => t !== undefined) ?? Object.values(e.fields)[0];
   const banner = e.banner ? segsText(e.banner) : null;
   return { view: r.view, msg: err(tail(field ?? banner ?? SAVE_FAILED)), locked: null };
 }

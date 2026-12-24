@@ -1,7 +1,6 @@
+/* Block, not inline-block: the button's negative side margins would make a shrink-to-fit box too narrow and wrap its text. */
 .px-edit {
   position: relative;
-  display: inline-block;
-  max-width: 100%;
 }
 .px-edit .px-menu,
 .px-edit .px-popover {
@@ -23,4 +22,60 @@
   justify-content: flex-end;
   gap: var(--space-2);
   margin-top: var(--space-3);
+}
+/* Only a height cap from useOnScreen scrolls it; then a Select menu inside is reached by scroll. */
+.px-edit .px-popover[style*="max-height"] {
+  overflow-y: auto;
+}
+.px-edit__msg {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+  overflow-wrap: anywhere;
+}
+.px-edit__msg--error {
+  color: var(--negative-600);
+}
+.px-edit__body > .px-edit__msg,
+.px-sheet__body > .px-edit__msg {
+  margin: 0;
+}
+/* A choice editor's message overlays the row above, so neither the value nor the menu moves. */
+.px-edit__float {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 20;
+  width: max-content;
+  max-width: min(264px, calc(100vw - 2 * var(--space-4)));
+  margin-bottom: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  box-shadow: var(--elevation-2);
+}
+.px-edit__float > .px-edit__msg {
+  margin: 0;
+}
+.px-edit__spin {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin: var(--space-0-5);
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: px-edit-spin 0.8s linear infinite;
+}
+.px-kv__edit .px-edit__spin {
+  color: var(--ink-2);
+}
+.px-btn .px-edit__spin {
+  margin: 0 var(--space-1) 0 0;
+}
+@keyframes px-edit-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }

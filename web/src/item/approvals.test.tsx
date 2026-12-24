@@ -5,6 +5,7 @@ import { attachment, item } from "../../e2e/fake/fixtures";
 import type { Applied, ItemView } from "../api";
 import { Button } from "../ui/Button";
 import { Menu } from "../ui/Menu";
+import { Radio } from "../ui/Radio";
 import { toastStore } from "../ui/toasts";
 
 type Busy = { approve: boolean; merge: boolean };
@@ -607,14 +608,47 @@ function expand(view: ItemView, name: string) {
 }
 
 describe("Task QA and Spike acceptance (P119 R4.6, DQ2)", () => {
-  test("Task QA radio: No QA sends declare-qa needs false", async () => {
-    H.reply = ok(null);
-    const radio = expand(v({ type: "task", status: "planned" }), "Qa") as VNode<{
+  const qaRadio = (view: ItemView) => {
+    const top = Details({ view, system: null, set: () => {}, fresh: async () => view });
+    const rows = byName(top, "Rows");
+    const qa = rows && byName((rows.type as (p: unknown) => VNode)(rows.props), "Qa");
+    if (!qa) throw new Error("Qa not rendered");
+    return find((qa.type as (p: unknown) => VNode)(qa.props), Radio) as unknown as VNode<{
       onChange(k: string): void;
     }>;
-    radio.props.onChange("no");
+  };
+  test("Task QA radio: No QA sends declare-qa needs false through the Details save", async () => {
+    const view = v({ type: "task", status: "planned", needsQa: true });
+    H.reply = ok({ ...view, needsQa: false });
+    qaRadio(view).props.onChange("no");
     await vi.waitFor(() => expect(H.sent).toHaveLength(1));
     expect(H.sent[0].body).toEqual({ kind: "declare-qa", needs: false });
+  });
+  test("Task QA refusal: no toast; its text shows in the Radio helper, marked invalid (R5.1)", async () => {
+    const view = v({ type: "task", status: "planned", needsQa: true });
+    H.reply = {
+      ok: false,
+      fail: {
+        type: "api",
+        status: 409,
+        error: { kind: "rule", detail: { rule: "item-terminal" }, message: "x" },
+      },
+    };
+    qaRadio(view).props.onChange("no");
+    await vi.waitFor(() => expect(H.sent).toHaveLength(1));
+    expect(toastStore.get()).toBeNull();
+    // Rows' state in call order: mod, open, busy, msgs.
+    H.next = [
+      null,
+      null,
+      new Set(),
+      { needsQa: { tone: "error", text: "This item is read-only." } },
+    ];
+    const h = html(<Details view={view} system={null} />);
+    expect(h).toMatch(/role="radiogroup" aria-invalid="true"/);
+    expect(h).toContain('id="id-help"');
+    expect(h).toContain("This item is read-only.");
+    expect(h).toContain('role="alert"');
   });
   test("Spike Accept button sends accept-spike with the no-follow-up reason", async () => {
     H.reply = ok(null);

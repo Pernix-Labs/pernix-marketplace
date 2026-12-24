@@ -1,5 +1,5 @@
 import type { ComponentChildren, RefObject } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CommandKind, EventView, ItemView, SystemStatus } from "../api";
 import { agentLine, dayTimeText, LEVEL, livenessLine, openAssignment } from "../assign/model";
 import { KINDS } from "../board/Card";
@@ -34,7 +34,7 @@ import { TermLink } from "../ui/TermLink";
 import { TextField } from "../ui/TextField";
 import { toast } from "../ui/toasts";
 import { Who } from "../ui/Who";
-import type { Key } from "./editSave";
+import type { Key, Msg } from "./editSave";
 import { terminal } from "./Header";
 import { Panel } from "./HistoryList";
 import { Kv } from "./kv";
@@ -100,28 +100,44 @@ type Post = (c: CommandKind) => Promise<unknown>;
 const UNDECLARED = "Not declared yet (required before start)";
 
 /** Task QA declaration (R4.6): a declaration changes but is never withdrawn, so Undeclared is a state, not a choice. */
-function Qa({ view: v, state, post }: { view: ItemView; state: FieldState; post: Post }) {
+function Qa({
+  view: v,
+  state,
+  busy,
+  msg,
+  onPick,
+}: {
+  view: ItemView;
+  state: FieldState;
+  busy: boolean;
+  msg: Msg;
+  onPick(needs: boolean): void;
+}) {
   const { writable } = useLive();
-  const [busy, setBusy] = useState(false);
   const declared = v.needsQa !== undefined;
   if (state !== "editable")
     return <Shown text={!declared ? UNDECLARED : v.needsQa ? "Needs QA" : "No QA"} state={state} />;
   return (
-    <Radio
-      label="QA"
-      hideLabel
-      helper={declared ? undefined : UNDECLARED}
-      options={[
-        { value: "yes", label: "Needs QA" },
-        { value: "no", label: "No QA" },
-      ]}
-      value={!declared ? null : v.needsQa ? "yes" : "no"}
-      disabled={!writable || busy}
-      onChange={(k) => {
-        setBusy(true);
-        void post({ kind: "declare-qa", needs: k === "yes" }).finally(() => setBusy(false));
-      }}
-    />
+    <>
+      <Radio
+        label="QA"
+        hideLabel
+        helper={msg?.text ?? (declared ? undefined : UNDECLARED)}
+        invalid={msg?.tone === "error"}
+        options={[
+          { value: "yes", label: "Needs QA" },
+          { value: "no", label: "No QA" },
+        ]}
+        value={!declared ? null : v.needsQa ? "yes" : "no"}
+        disabled={!writable || busy}
+        onChange={(k) => onPick(k === "yes")}
+      />
+      {msg && (
+        <span class="px-sr-only" role={msg.tone === "error" ? "alert" : "status"}>
+          {msg.text}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -352,6 +368,20 @@ function Shown({ text, state }: { text: string; state: FieldState }) {
   );
 }
 
+function Message({ id, msg }: { id: string; msg: Msg }) {
+  if (!msg) return null;
+  const error = msg.tone === "error";
+  return (
+    <p
+      id={id}
+      class={error ? "px-edit__msg px-edit__msg--error" : "px-edit__msg"}
+      role={error ? "alert" : "status"}
+    >
+      {msg.text}
+    </p>
+  );
+}
+
 function Value({
   field,
   text,
@@ -359,6 +389,8 @@ function Value({
   mobile,
   open,
   busy,
+  msg,
+  msgId,
   onOpen,
   editor: ed,
 }: {
@@ -368,37 +400,60 @@ function Value({
   mobile: boolean;
   open: boolean;
   busy: boolean;
+  msg: Msg;
+  msgId: string;
   onOpen(): void;
   editor(opener: RefObject<HTMLButtonElement | null>): ComponentChildren;
 }) {
   const { writable } = useLive();
   const opener = useRef<HTMLButtonElement>(null);
-  if (state !== "editable") return <Shown text={text} state={state} />;
+  const wrap = useRef<HTMLSpanElement>(null);
+  const dd = useRef<HTMLElement | null>(null);
+  const had = useRef(false);
+  const editable = state === "editable";
+  if (typeof document !== "undefined")
+    had.current = !!wrap.current?.contains(document.activeElement);
+  // R5.6: a field that locks while its editor has focus closes unsent; the focus goes to its row, not to the page.
+  useLayoutEffect(() => {
+    if (editable) {
+      dd.current = wrap.current?.closest("dd") ?? null;
+      return;
+    }
+    const at = document.activeElement;
+    if (!had.current || !dd.current || (at && at !== document.body)) return;
+    dd.current.tabIndex = -1;
+    dd.current.focus();
+  }, [editable]);
+  if (!editable) return <Shown text={text} state={state} />;
   const popup = mobile || field === "agent" || field === "skips" ? "dialog" : "menu";
   return (
-    <span class="px-edit">
-      <button
-        ref={opener}
-        type="button"
-        class="px-kv__edit"
-        aria-label={`${NAME[field]}: ${text}`}
-        aria-haspopup={popup}
-        aria-expanded={open}
-        aria-busy={busy}
-        aria-disabled={busy || undefined}
-        disabled={!writable}
-        title={writable ? undefined : RECONNECT_SAVE}
-        onPointerEnter={editor.prefetch}
-        onFocus={editor.prefetch}
-        onClick={() => {
-          if (!busy) onOpen();
-        }}
-      >
-        <span class="px-kv__text">{text}</span>
-        <Icon name="chevron-down" />
-      </button>
-      {open && ed(opener)}
-    </span>
+    <>
+      <span ref={wrap} class="px-edit">
+        <button
+          ref={opener}
+          type="button"
+          class="px-kv__edit"
+          aria-label={`${NAME[field]}: ${text}`}
+          aria-haspopup={popup}
+          aria-expanded={open}
+          aria-busy={busy}
+          aria-disabled={busy || undefined}
+          aria-describedby={msg ? msgId : undefined}
+          disabled={!writable}
+          title={writable ? undefined : RECONNECT_SAVE}
+          onPointerEnter={editor.prefetch}
+          onFocus={editor.prefetch}
+          onClick={() => {
+            if (!busy) onOpen();
+          }}
+        >
+          <span class="px-kv__text">{text}</span>
+          {busy ? <span class="px-edit__spin" aria-hidden="true" /> : <Icon name="chevron-down" />}
+        </button>
+        {open && ed(opener)}
+      </span>
+      {!open && <Message id={msgId} msg={msg} />}
+    </>
   );
 }
 
@@ -410,7 +465,6 @@ function Rows({
   now,
   set,
   fresh,
-  post,
 }: {
   view: ItemView;
   system: SystemStatus | null;
@@ -418,49 +472,85 @@ function Rows({
   now: number;
   set?(v: ItemView, events: EventView[]): void;
   fresh?(read?: boolean): Promise<ItemView | null>;
-  post: Post;
 }) {
+  const { writable } = useLive();
   const [mod, setMod] = useState<EditMod | null>(null);
   const [open, setOpen] = useState<{ field: Key; base: FormValues } | null>(null);
-  const [busy, setBusy] = useState<Key | null>(null);
+  const [busy, setBusy] = useState<ReadonlySet<Row>>(() => new Set());
+  const [msgs, setMsgs] = useState<Partial<Record<Row, Msg>>>({});
   const [lost, setLost] = useState<(() => void) | null>(null);
-  // Task 4 fills this from `field-locked` refusals.
-  const [learned] = useState<ReadonlyMap<Row, string>>(() => new Map());
+  const [learned, setLearned] = useState<ReadonlyMap<Row, string>>(() => new Map());
   const keys = useRef<Keys | null>(null);
+  const uid = useId();
 
-  const toggle = (field: Key) => {
-    if (open?.field === field) return setOpen(null);
+  const state = (k: Row) => fieldState(v, k, learned);
+  if (open && state(open.field) !== "editable") setOpen(null);
+  const msgOf = (k: Row): Msg =>
+    msgs[k] ?? (mod && open?.field === k ? mod.remote(k, v, open.base) : null);
+
+  const withMod = (run: (m: EditMod) => void) => {
     const go = () =>
       editor.load().then(
         (m) => {
           setLost(null);
           setMod(m);
           keys.current ??= new m.Keys();
-          setOpen({ field, base: m.fromView(v) });
+          run(m);
         },
         () => setLost(() => go),
       );
     void go();
   };
-  const close = async (draft: FormValues | null) => {
-    const o = open;
-    setOpen(null);
-    if (!draft || !o || !mod || !keys.current || !fresh) return;
-    setBusy(o.field);
-    const r = await mod.submit({
-      field: o.field,
+  const toggle = (field: Key) => {
+    if (open?.field === field) return setOpen(null);
+    withMod((m) => {
+      setMsgs((ms) => ({ ...ms, [field]: null }));
+      setOpen({ field, base: m.fromView(v) });
+    });
+  };
+  const send = async (
+    m: EditMod,
+    field: Row,
+    draft: FormValues,
+    base: FormValues,
+    keep: boolean,
+  ) => {
+    if (!keys.current || !fresh || busy.has(field)) return;
+    setBusy((b) => new Set(b).add(field));
+    const r = await m.submit({
+      field,
       draft,
-      base: o.base,
-      noted: false,
+      base,
+      noted: msgOf(field)?.tone === "note",
       view: v,
       keys: keys.current,
       fresh,
     });
-    setBusy(null);
+    setBusy((b) => {
+      const n = new Set(b);
+      n.delete(field);
+      return n;
+    });
     if (r.view) set?.(r.view, []);
+    const locked = r.locked;
+    if (locked) setLearned((l) => new Map(l).set(field, locked));
+    setMsgs((ms) => ({ ...ms, [field]: r.msg }));
+    if (keep && (locked || !r.msg)) setOpen((o) => (o?.field === field ? null : o));
   };
+  const close = (draft: FormValues | null) => {
+    const o = open;
+    if (!o || !mod) return;
+    const keep = o.field === "agent" || o.field === "skips";
+    if (draft && (!writable || busy.has(o.field))) return;
+    if (!draft || !keep) setOpen(null);
+    if (draft) void send(mod, o.field, draft, o.base, keep);
+  };
+  const qa = (needs: boolean) =>
+    withMod((m) => {
+      const base = m.fromView(v);
+      void send(m, "needsQa", { ...base, needsQa: needs }, base, false);
+    });
 
-  const state = (k: Row) => fieldState(v, k, learned);
   const value = (field: Key, text: string) => (
     <Value
       field={field}
@@ -468,7 +558,9 @@ function Rows({
       state={state(field)}
       mobile={mobile}
       open={open?.field === field && !!mod}
-      busy={busy === field}
+      busy={busy.has(field)}
+      msg={msgOf(field)}
+      msgId={`${uid}-${field}`}
       onOpen={() => toggle(field)}
       editor={(opener) =>
         mod &&
@@ -477,10 +569,12 @@ function Rows({
             field={field}
             view={v}
             base={open.base}
-            note={null}
+            note={msgOf(field)}
+            noteId={`${uid}-${field}`}
+            busy={busy.has(field)}
             mobile={mobile}
             opener={opener}
-            onClose={(d) => void close(d)}
+            onClose={close}
           />
         )
       }
@@ -532,7 +626,13 @@ function Rows({
         <Kv k="Skips">{value("skips", shown.map(stageLabel).join(", ") || "None")}</Kv>
         {v.type === "task" && (
           <Kv k="QA">
-            <Qa view={v} state={state("needsQa")} post={post} />
+            <Qa
+              view={v}
+              state={state("needsQa")}
+              busy={busy.has("needsQa")}
+              msg={msgs.needsQa ?? null}
+              onPick={qa}
+            />
           </Kv>
         )}
         {v.type === "spike" && (
@@ -602,13 +702,13 @@ export function Details({
     <>
       <Panel title="Details">
         <Rows
+          key={v.id}
           view={v}
           system={system}
           mobile={!!mobile}
           now={now}
           set={set}
           fresh={fresh}
-          post={post}
         />
         {edit && report && !accepted && v.status === "in-progress" && (
           <Accept post={post} mobile={!!mobile} />

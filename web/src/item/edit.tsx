@@ -26,7 +26,7 @@ import type { Key, Msg } from "./editSave";
 export { Keys } from "../client/assign";
 export { noteFor } from "../form/note";
 export { fromView } from "../form/state";
-export { submit } from "./editSave";
+export { remote, submit } from "./editSave";
 
 const POPUP: Record<"agent" | "skips", string> = { agent: "Agent and model", skips: "Skips" };
 
@@ -36,6 +36,8 @@ export function Editor({
   view,
   base,
   note,
+  noteId,
+  busy,
   mobile,
   opener,
   onClose,
@@ -44,6 +46,8 @@ export function Editor({
   view: ItemView;
   base: FormValues;
   note: Msg;
+  noteId: string;
+  busy: boolean;
   mobile: boolean;
   opener: RefObject<HTMLElement | null>;
   onClose(draft: FormValues | null): void;
@@ -55,12 +59,28 @@ export function Editor({
   // A type pick that still needs a size keeps the menu: Menu closes after every pick, and that one close is ignored.
   const hold = useRef(false);
 
+  const shown: Msg = note ?? (writable ? null : { tone: "note", text: RECONNECT });
+  const msg = shown && (
+    <p
+      id={noteId}
+      class={shown.tone === "error" ? "px-edit__msg px-edit__msg--error" : "px-edit__msg"}
+      role={shown.tone === "error" ? "alert" : "status"}
+    >
+      {shown.text}
+    </p>
+  );
+
   if (field !== "agent" && field !== "skips") {
     const pick = (p: Partial<FormValues>) => {
       picked.current = { ...draft, ...p };
     };
     const one = (os: { value: string; label: string }[], cur: string, p: (v: string) => void) =>
-      os.map((o) => ({ label: o.label, checked: o.value === cur, onSelect: () => p(o.value) }));
+      os.map((o) => ({
+        label: o.label,
+        checked: o.value === cur,
+        disabled: !writable,
+        onSelect: () => p(o.value),
+      }));
     const groups: MenuGroup[] =
       field === "type"
         ? [
@@ -114,12 +134,17 @@ export function Editor({
     const menu = (
       <Menu label={fieldKeyLabel(field)} groups={groups} onClose={close} opener={opener} />
     );
+    // The sheet grows upward, so a message above its menu leaves the items in place; on desktop it overlays the row above.
     return mobile ? (
       <BottomSheet title={fieldKeyLabel(field)} onClose={() => onClose(null)}>
+        {msg}
         {menu}
       </BottomSheet>
     ) : (
-      menu
+      <>
+        {msg && <div class="px-edit__float">{msg}</div>}
+        {menu}
+      </>
     );
   }
 
@@ -146,14 +171,6 @@ export function Editor({
         onChange={(p) => set(p as Partial<FormValues>)}
       />
     );
-  const msg = note && (
-    <p
-      class={note.tone === "error" ? "px-form__error" : "px-field__helper"}
-      role={note.tone === "error" ? "alert" : "status"}
-    >
-      {note.text}
-    </p>
-  );
   const btn = mobile ? "touch" : "sm";
   const footer = [
     <Button key="c" variant="secondary" size={btn} onClick={() => onClose(null)}>
@@ -165,8 +182,13 @@ export function Editor({
       size={btn}
       disabled={!writable}
       title={writable ? undefined : RECONNECT}
-      onClick={() => onClose(draft)}
+      aria-busy={busy}
+      aria-disabled={busy || undefined}
+      onClick={() => {
+        if (!busy) onClose(draft);
+      }}
     >
+      {busy && <span class="px-edit__spin" aria-hidden="true" />}
       Save
     </Button>,
   ];
