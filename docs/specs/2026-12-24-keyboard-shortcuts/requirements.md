@@ -127,6 +127,7 @@ Defaults:
 7. Reset SHALL restore the default, and SHALL be disabled while the shortcut equals the default.
 8. Section SHALL work while offline or read-only: it writes no daemon state.
 9. Messages SHALL be announced to screen readers (`role="alert"` or live region) and SHALL not expose internal switch state (ruling pe_8457194c34).
+10. IF the default belongs to another action THEN Reset SHALL refuse, keep both shortcuts, keep focus on Reset, and say "Taken by <action>."
 
 ### Requirement 6: Storage
 

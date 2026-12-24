@@ -26,26 +26,34 @@ export const refused = (): string[] => [
 export const valid = (c: string): boolean =>
   c.includes("+") && /^(Alt\+)?(Shift\+)?(Key[A-Z]|Digit\d|Enter)$/.test(c);
 
+/** Why a may not take c in s, else null (R5.3-R5.5): Change, Reset, read() and the storage event all go through it. */
+export function why(
+  s: Record<ShortcutAction, string>,
+  a: ShortcutAction,
+  c: string,
+): "bad" | "browser" | ShortcutAction | null {
+  if (!valid(c)) return "bad";
+  if (refused().includes(c)) return "browser";
+  return ACTIONS.find((b) => b !== a && s[b] === c) ?? null;
+}
+
 export function read(): Record<ShortcutAction, string> {
   const d = defaults();
-  const out = { ...d };
+  let out = { ...d };
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
     if (raw && typeof raw === "object")
       for (const a of ACTIONS) {
         const c = (raw as Record<string, unknown>)[a];
-        if (typeof c === "string" && valid(c) && !refused().includes(c)) out[a] = c;
+        if (typeof c === "string") out[a] = c;
       }
   } catch {}
-  for (let again = true; again; ) {
-    again = false;
-    for (const a of ACTIONS)
-      if (out[a] !== d[a] && ACTIONS.some((b) => b !== a && out[b] === out[a])) {
-        out[a] = d[a];
-        again = true;
-      }
+  // Every refused or duplicate choice falls back at once, so both sides of a duplicate do (R6.2).
+  for (let drop: ShortcutAction[] = []; ; drop = []) {
+    for (const a of ACTIONS) if (out[a] !== d[a] && why(out, a, out[a])) drop.push(a);
+    if (!drop.length) return out;
+    out = { ...out, ...Object.fromEntries(drop.map((a) => [a, d[a]])) };
   }
-  return out;
 }
 
 export const shortcuts = store(read());

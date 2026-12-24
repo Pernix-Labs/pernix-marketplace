@@ -6,10 +6,9 @@ import {
   KEY,
   label,
   recording,
-  refused,
   type ShortcutAction,
   shortcuts,
-  valid,
+  why,
 } from "../shell/keys";
 import { DESTS } from "../shell/TabBar";
 import { useStore } from "../store";
@@ -27,7 +26,13 @@ const bad = (): string =>
     ? "Use Cmd and Shift or Option with a letter, number or Return."
     : "Use Ctrl and Shift or Alt with a letter, number or Enter.";
 
-function setShortcut(a: ShortcutAction, c: string): void {
+/** The one write path: refuses through why(), else saves; returns the refusal text or null. */
+function setShortcut(a: ShortcutAction, c: string | null): string | null {
+  if (c === null) return bad();
+  const r = why(shortcuts.get(), a, c);
+  if (r === "bad") return bad();
+  if (r === "browser") return "The browser keeps this shortcut.";
+  if (r) return `Taken by ${name(r)}.`;
   const next = { ...shortcuts.get(), [a]: c };
   shortcuts.set(next);
   const d = defaults();
@@ -35,13 +40,14 @@ function setShortcut(a: ShortcutAction, c: string): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(own));
   } catch {}
+  return null;
 }
 
 export function Shortcuts() {
   const s = useStore(shortcuts);
   const mobile = useMobile();
-  // One row records at a time; msg is the refusal shown on that row.
-  const [rec, setRec] = useState<{ a: ShortcutAction; msg?: string } | null>(null);
+  // One row records or shows a refused Reset at a time; msg is the refusal shown on that row.
+  const [rec, setRec] = useState<{ a: ShortcutAction; msg?: string; reset?: boolean } | null>(null);
   const d = defaults();
   useEffect(() => () => recording.set(false), []);
 
@@ -55,17 +61,13 @@ export function Shortcuts() {
     setRec({ a });
   };
   const press = (a: ShortcutAction) => (e: KeyboardEvent) => {
-    if (rec?.a !== a) return;
+    if (rec?.a !== a || rec.reset) return;
     if (e.key === "Tab") return stop();
     e.preventDefault();
     if (e.key === "Escape") return stop();
     if (MODIFIERS.includes(e.key)) return;
-    const c = combo(e);
-    if (c === null || !valid(c)) return setRec({ a, msg: bad() });
-    if (refused().includes(c)) return setRec({ a, msg: "The browser keeps this shortcut." });
-    const other = ACTIONS.find((b) => b !== a && shortcuts.get()[b] === c);
-    if (other) return setRec({ a, msg: `Taken by ${name(other)}.` });
-    setShortcut(a, c);
+    const msg = setShortcut(a, combo(e));
+    if (msg) return setRec({ a, msg });
     stop();
   };
 
@@ -76,7 +78,7 @@ export function Shortcuts() {
           <Row
             key={a}
             name={name(a)}
-            say={rec?.a === a ? "Press the new shortcut" : ""}
+            say={rec?.a === a && !rec.reset ? "Press the new shortcut" : ""}
             control={
               <>
                 <kbd class="px-fb-kbd">{label(s[a])}</kbd>
@@ -91,7 +93,11 @@ export function Shortcuts() {
                 <Button
                   size={mobile ? "touch" : "sm"}
                   disabled={s[a] === d[a]}
-                  onClick={() => setShortcut(a, d[a])}
+                  onClick={() => {
+                    const msg = setShortcut(a, d[a]);
+                    setRec(msg ? { a, msg, reset: true } : null);
+                  }}
+                  onBlur={() => rec?.reset && setRec(null)}
                 >
                   Reset
                 </Button>

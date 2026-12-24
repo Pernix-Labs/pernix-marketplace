@@ -162,3 +162,20 @@ test("Reset is disabled at the default and restores it after a change", () => {
   expect(buttons("Reset")[0].props.disabled).toBe(true);
   expect(mem.get(KEY)).toBe("{}");
 });
+
+test("Reset is refused when another action holds the default, and both shortcuts stay", () => {
+  render();
+  change(0);
+  press(0, ev("B", "KeyB", { meta: true, shift: true }));
+  change(1);
+  press(1, ev("Enter", "Enter", { meta: true, shift: true }));
+  call(buttons("Reset")[0].props.onClick);
+  expect(alerts()).toEqual(["Taken by Board."]);
+  expect(rows()[0].props.say).toBe("");
+  expect(recording.get()).toBe(false);
+  expect(shortcuts.get()).toMatchObject({ "new-item": "Shift+KeyB", board: "Shift+Enter" });
+  expect(JSON.parse(mem.get(KEY) ?? "{}")).toEqual({
+    "new-item": "Shift+KeyB",
+    board: "Shift+Enter",
+  });
+});

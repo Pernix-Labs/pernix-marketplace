@@ -84,16 +84,16 @@ Expected: steps 1-4 as noted. Step 5 `data-keys` never set. Step 6 hints shown. 
 
 ### TC5 Settings: change, refuse, reset
 
-Covers: R2.4, R3.5, R5.1-R5.9, R6.1
+Covers: R2.4, R3.5, R5.1-R5.10, R6.1
 
 1. Open `/settings`. Assert group "Keyboard shortcuts" (`#px-set-keys`) directly after Board group, rows New item, Board, Needs you, Projects, System, Settings, each with label, Change, Reset (disabled). Repeat on project `mobile`.
 2. Board row: click Change. Assert say text "Press the new shortcut". Press nav key 2 (Needs you default). Press `Mod+KeyB` (no extra). Press `Mod+Shift+KeyN`. mac only: press `Meta+Shift+Digit3` and `Meta+Alt+Digit8`. Hold `Mod` 500 ms with `page.clock`.
 3. Press Escape.
 4. Change again, press `Mod+Shift+KeyB`.
-5. Press `Mod+Shift+KeyB` outside recorder. Return to `/settings`. Click Board row Reset.
+5. Press `Mod+Shift+KeyB` outside recorder. Return to `/settings`. Click Board row Reset. Change New item to `Mod+Shift+KeyA`, change Board to `Mod+Shift+Enter`, click New item Reset. Click Board Reset, then New item Reset.
 6. Set fake offline. Change Board row, press `Mod+Shift+KeyB`.
 
-Expected: step 2 route stays `/settings`; messages in `role="alert"`: "Taken by Needs you.", platform text of R5.3, "The browser keeps this shortcut." (each refused key); no `data-keys` while listening. Step 3 old label kept, focus on Change. Step 4 label `⇧⌘B` (mac) / `Ctrl+Shift+B` (win), focus on Change, Reset enabled, `localStorage["pernix.shortcuts"]` = `{"board":"Shift+KeyB"}` only. Top bar Board `aria-keyshortcuts` = `Meta+Shift+B` / `Control+Shift+B` with no reload. Step 5 key opens `/board`; Reset restores default label, Reset disabled, `pernix.shortcuts` holds no `board`. Step 6 saves as in step 4. No message names an internal switch state.
+Expected: step 2 route stays `/settings`; messages in `role="alert"`: "Taken by Needs you.", platform text of R5.3, "The browser keeps this shortcut." (each refused key); no `data-keys` while listening. Step 3 old label kept, focus on Change. Step 4 label `⇧⌘B` (mac) / `Ctrl+Shift+B` (win), focus on Change, Reset enabled, `localStorage["pernix.shortcuts"]` = `{"board":"Shift+KeyB"}` only. Top bar Board `aria-keyshortcuts` = `Meta+Shift+B` / `Control+Shift+B` with no reload. Step 5 key opens `/board`; Reset restores default label, Reset disabled, `pernix.shortcuts` holds no `board`. New item Reset says "Taken by Board." in `role="alert"`, both labels kept, focus on Reset; the last two Resets restore both defaults. Step 6 saves as in step 4. No message names an internal switch state.
 
 ### TC6 Stored choices: bad data, no storage, other tab
 
