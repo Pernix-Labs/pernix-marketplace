@@ -38,6 +38,7 @@ import type { Msg } from "./editSave";
 import { terminal } from "./Header";
 import { Panel } from "./HistoryList";
 import { Kv } from "./kv";
+import { Message } from "./Message";
 import { part } from "./panels";
 import { type Key, ROWS, type Row } from "./rows";
 
@@ -358,20 +359,6 @@ function Shown({ text, state }: { text: string; state: RowState }) {
   );
 }
 
-function Message({ id, msg }: { id: string; msg: Msg }) {
-  if (!msg) return null;
-  const error = msg.tone === "error";
-  return (
-    <p
-      id={id}
-      class={error ? "px-edit__msg px-edit__msg--error" : "px-edit__msg"}
-      role={error ? "alert" : "status"}
-    >
-      {msg.text}
-    </p>
-  );
-}
-
 function Value({
   field,
   text,
@@ -419,7 +406,7 @@ function Value({
     dd.current.focus();
   }, [editable]);
   if (!editable) return <Shown text={text} state={state} />;
-  const popup = mobile || field === "agent" || field === "skips" ? "dialog" : "menu";
+  const popup = mobile || ROWS[field].save ? "dialog" : "menu";
   return (
     <>
       <span ref={wrap} class="px-edit">
@@ -547,7 +534,7 @@ function Rows({
   const close = (draft: FormValues | null) => {
     const o = open;
     if (!o || !mod) return;
-    const keep = o.field === "agent" || o.field === "skips";
+    const keep = !!ROWS[o.field].save;
     if (draft && (!writable || busy.has(o.field))) return;
     if (!draft || !keep) setOpen(null);
     if (draft) void send(mod, o.field, draft, o.base, keep);

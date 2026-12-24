@@ -22,10 +22,10 @@ import { Button } from "../ui/Button";
 import { Menu, type MenuGroup } from "../ui/Menu";
 import { Popover } from "../ui/Popover";
 import type { Msg } from "./editSave";
-import type { Key } from "./rows";
+import { Message } from "./Message";
+import { type Key, ROWS } from "./rows";
 
 export { Keys } from "../client/assign";
-export { noteFor } from "../form/note";
 export { fromView } from "../form/state";
 export { remote, rowBase, submit } from "./editSave";
 
@@ -62,17 +62,9 @@ export function Editor({
   const hold = useRef(false);
 
   const shown: Msg = note ?? (writable ? null : { tone: "note", text: RECONNECT });
-  const msg = shown && (
-    <p
-      id={noteId}
-      class={shown.tone === "error" ? "px-edit__msg px-edit__msg--error" : "px-edit__msg"}
-      role={shown.tone === "error" ? "alert" : "status"}
-    >
-      {shown.text}
-    </p>
-  );
+  const msg = shown && <Message id={noteId} msg={shown} />;
 
-  if (field !== "agent" && field !== "skips") {
+  if (!ROWS[field].save) {
     // A pick applies to the row's base, the value the row shows now (design "Submit"); a type pick waiting for its size is `typed`.
     const from = typed ?? base;
     const now = fromView(view);
