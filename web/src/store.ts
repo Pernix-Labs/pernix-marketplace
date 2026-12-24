@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 
 export type Store<T> = { get(): T; set(next: T): void; sub(fn: () => void): () => void };
 
@@ -21,7 +21,8 @@ export function store<T>(init: T): Store<T> {
 
 export function useStore<T>(s: Store<T>): T {
   const [value, setValue] = useState(() => s.get());
-  useEffect(() => {
+  // In the commit, not a passive effect: those wait up to 35 ms, and a change made meanwhile was not seen.
+  useLayoutEffect(() => {
     setValue(() => s.get());
     return s.sub(() => setValue(() => s.get()));
   }, [s]);

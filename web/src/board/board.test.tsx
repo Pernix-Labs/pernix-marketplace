@@ -421,7 +421,9 @@ describe("BoardPage", () => {
   test("Normal: nine columns, Columns chip, counts and total", () => {
     const h = page([entry("it_0000000001"), entry("it_0000000002", { status: "pr" })]);
     expect(h.match(/<ol class="px-col__cards"/g)).toHaveLength(9);
-    expect(h).toContain('<span class="px-fb-chip__label">Columns</span> All');
+    expect(h).toContain(
+      '<span class="px-fb-chip__label">Columns</span> <span class="px-fb-chip__value">All</span>',
+    );
     expect(h).toContain('aria-label="PR, 1 items"');
     expect(h).toContain("2 items");
     expect(h).not.toContain("px-board--dim");
@@ -434,7 +436,9 @@ describe("BoardPage", () => {
       "draft",
       "pr",
     ]);
-    expect(h).toContain('<span class="px-fb-chip__label">Columns</span> PR +1');
+    expect(h).toContain(
+      '<span class="px-fb-chip__label">Columns</span> <span class="px-fb-chip__value">PR +1</span>',
+    );
     expect(h).toContain("1 of 2 items · 1 in hidden columns");
   });
 
