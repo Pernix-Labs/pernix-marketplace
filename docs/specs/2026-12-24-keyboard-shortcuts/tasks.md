@@ -136,7 +136,7 @@ No Rust changes. Locally only `cargo fmt --all --check` (task 3). Clippy and `ca
   - Gate: web gates.
   - Acceptance: gates green. `src/system/Shortcuts.tsx` not in the entry graph (check-size output names no new entry module beyond `src/shell/keys.ts`). `worker_done`: `entry` and `src/system/SystemPage.tsx` size lines.
 
-- [ ] 3 Size lines, full gates, PR evidence
+- [x] 3 Size lines, full gates, PR evidence
   - Deps: 2
   - Files: web/scripts/size-limits.mjs
   - Agent: claude:claude-haiku-5-5:high
