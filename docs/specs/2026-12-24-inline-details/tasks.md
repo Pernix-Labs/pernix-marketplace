@@ -169,7 +169,7 @@ No Rust change, no local Rust suite: CI runs it.
   - Gate: e2e specs `item approvals nav board popup`.
   - Acceptance: plain and locked values are no controls. Assignee, Project link, Repo, Branch, Created, Report, Accepted unchanged. No sideways scroll in 200 px column.
 
-- [ ] 4 Editors complete, errors, notes, focus
+- [x] 4 Editors complete, errors, notes, focus
   - Deps: 2, 3
   - Files: web/src/item/edit.tsx, web/src/item/edit.css, web/src/item/editSave.ts, web/src/item/Details.tsx, web/src/item/approvals.test.tsx
   - Agent: claude:claude-opus-5-5:medium
