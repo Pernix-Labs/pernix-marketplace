@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { BoardEntry, ItemView } from "../src/api";
+import { advance, settled } from "./clock";
 import { boardOf, itemOf, movesFor } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
@@ -157,6 +158,7 @@ test("item header move is announced and its own event causes no second read", as
   page,
 }) => {
   const e = setup(fake);
+  await page.clock.install();
   await itemPage(page, fake, e);
   const get = `GET /api/items/${e.id}`;
   const n = fake.requests.filter((r) => r === get).length;
@@ -169,7 +171,8 @@ test("item header move is announced and its own event causes no second read", as
     `Moved ${e.id} to QA.`,
   );
   await expect(page.locator(".px-ihead__meta")).toContainText("QA");
-  await page.waitForTimeout(800); // past the 300 ms re-read debounce after the fake's event
+  await advance(page, fake, 301); // past the 300 ms re-read debounce after the fake's event
+  await settled(page, fake);
   await expect(page.locator(".px-ihead__meta")).toContainText("QA");
   expect(fake.requests.filter((r) => r === get).length).toBe(n);
 });

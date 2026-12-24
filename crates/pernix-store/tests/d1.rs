@@ -298,7 +298,12 @@ fn assert_ff_only(s: &Scratch, bare: &Path) {
 #[test]
 fn s01_disjoint_items_never_lww() {
     let mut total_lww = 0;
-    for seed in SEEDS {
+    let seeds = if std::env::var("PERNIX_TEST_ONE_SEED").as_deref() == Ok("1") {
+        &SEEDS[..1]
+    } else {
+        &SEEDS[..]
+    };
+    for &seed in seeds {
         let s = Scratch::new();
         let bare = bare(&s);
         let a_main = with_origin(&s, "a", &bare);

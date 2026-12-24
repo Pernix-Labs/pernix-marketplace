@@ -148,6 +148,9 @@ struct World {
     /// The index as it was when only item 1 existed.
     old_index: PathBuf,
     b: Repo,
+    /// `bare`, `main`, `data`, `index` and `old_index` relative to the scratch root: a copy joins
+    /// them onto its own root (on Windows git gives `/`, 8.3 or `\\?\` forms of the root).
+    rel: [PathBuf; 5],
 }
 
 impl World {
@@ -161,10 +164,19 @@ impl World {
         let mut a = open(&s, &main, 0).unwrap().0;
         a.create(&item(1), Millis(1)).unwrap();
         a.sync(Millis(2)).unwrap();
-        let data = a.data_dir().to_path_buf();
+        let data_name = Path::new("a").join(a.data_dir().file_name().unwrap());
         let args = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
-        let index = PathBuf::from(s.ok(&data, &args).trim_end());
-        let old_index = s.root.join("old-index");
+        let git_index = PathBuf::from(s.ok(&s.root.join(&data_name), &args).trim_end());
+        let admin = git_index.parent().unwrap().file_name().unwrap();
+        let rel = [
+            PathBuf::from("remote.git"),
+            PathBuf::from("a"),
+            data_name,
+            Path::new("a/.git/worktrees").join(admin).join("index"),
+            PathBuf::from("old-index"),
+        ];
+        let [_, _, data, index, old_index] = rel.clone().map(|r| s.root.join(r));
+        assert!(index.is_file(), "{} is not git's index", index.display());
         fs::copy(&index, &old_index).unwrap();
         let b_main = s.clone(&bare, "b");
         let mut b = open(&s, &b_main, 3).unwrap().0;
@@ -181,12 +193,36 @@ impl World {
             index,
             old_index,
             b,
+            rel,
         };
         (w, a)
     }
 
     fn new() -> Self {
         Self::running().0
+    }
+
+    /// The world to copy per case: built once per test.
+    fn template() -> Self {
+        Self::new()
+    }
+
+    /// A copy of `template` in its own scratch, with B open again.
+    fn copy_of(template: &World) -> Self {
+        let s = Scratch::copy_of(&template.s);
+        let rel = template.rel.clone();
+        let [bare, main, data, index, old_index] = rel.clone().map(|r| s.root.join(r));
+        let b = open(&s, &s.root.join("b"), 3).unwrap().0;
+        Self {
+            s,
+            bare,
+            main,
+            data,
+            index,
+            old_index,
+            b,
+            rel,
+        }
     }
 
     fn git(&self, dir: &Path, args: &[&str]) -> String {
@@ -279,8 +315,9 @@ fn index_behind_is_joined() {
             w.git(&w.data, &["rm", "-rq", &rel(1)]);
         }),
     ];
+    let template = World::template();
     for (name, act) in ways {
-        let mut w = World::new();
+        let mut w = World::copy_of(&template);
         act(&w);
         let reports = w.assert_kept(name, &[1, 2, 3, 4]);
         assert!(joined(&reports), "{name}: {reports:?}");
@@ -309,8 +346,9 @@ fn index_in_step_is_left_alone() {
             fs::write(f, format!("{old} {new}\n")).unwrap();
         }),
     ];
+    let template = World::template();
     for (name, act) in ways {
-        let mut w = World::new();
+        let mut w = World::copy_of(&template);
         act(&w);
         let reports = w.assert_kept(name, &[1, 2, 3, 4]);
         assert!(reports.is_empty(), "{name}: {reports:?}");
@@ -657,13 +695,14 @@ fn failed_join_changes_nothing() {
 #[cfg(unix)]
 #[test]
 fn folder_gone_and_repair_cut_keeps_the_pending_item() {
+    let template = World::template();
     for glob in [
         "*' diff-index '*",
         "*' checkout-index '*",
         "*' worktree repair '*",
         "*' diff-index --cached --name-only '*",
     ] {
-        let mut w = World::new();
+        let mut w = World::copy_of(&template);
         fs::remove_dir_all(&w.data).unwrap();
         open_failing(&w.s, &w.main, glob, 50);
         if glob.contains("checkout") {
@@ -974,8 +1013,9 @@ fn quarantine_lines_survive_a_lost_index() {
 #[test]
 fn quarantine_lines_survive_a_failed_write() {
     use std::os::unix::fs::PermissionsExt;
+    let template = World::template();
     for reset in [false, true] {
-        let w = World::new();
+        let w = World::copy_of(&template);
         fs::write(w.data.join("alice/by-hand.txt"), "by hand\n").unwrap();
         open(&w.s, &w.main, 50).unwrap();
         let man = w.data.join("alice/quarantine.jsonl");
@@ -1092,8 +1132,9 @@ fn git_dir_of_a_cut_repair_put_back_keeps_newer_files() {
 /// DATA-7: a `pending.index` beside a newer write changes nothing, with and without the folder.
 #[test]
 fn old_pending_index_does_not_replace_a_newer_write() {
+    let template = World::template();
     for gone in [false, true] {
-        let mut w = World::new();
+        let mut w = World::copy_of(&template);
         fs::copy(&w.index, w.main.join(".git/pernix/pending.index")).unwrap();
         let saved = w.s.root.join("saved");
         fs::rename(w.main.join(".git/pernix/pending.index"), &saved).unwrap();
@@ -1131,8 +1172,9 @@ fn folder_put_back_after_a_cut_repair_keeps_its_hand_edit() {
 #[cfg(unix)]
 #[test]
 fn gc_after_a_cut_repair_keeps_the_pending_item() {
+    let template = World::template();
     for glob in ["*' checkout-index '*", "*' worktree repair '*"] {
-        let mut w = World::new();
+        let mut w = World::copy_of(&template);
         fs::remove_dir_all(&w.data).unwrap();
         open_failing(&w.s, &w.main, glob, 50);
         w.git(&w.main, &["gc", "-q", "--prune=now"]);
@@ -1155,9 +1197,10 @@ fn object(w: &World, path: &str) -> PathBuf {
 /// Git cannot give back the object of an uncommitted write: the repo stays closed and the index is
 /// the same byte for byte. Once the object is back, every item is on the board.
 fn closed_until_the_object_is_back(fault: &str, spoil: fn(&Path)) {
+    let template = World::template();
     for gone in [false, true] {
         let name = format!("{fault}, folder gone: {gone}");
-        let mut w = World::new();
+        let mut w = World::copy_of(&template);
         let at = object(&w, &format!("{}/item.md", rel(4)));
         if gone {
             fs::remove_dir_all(&w.data).unwrap();

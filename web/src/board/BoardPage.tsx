@@ -41,7 +41,7 @@ import {
   searchText,
   TYPES,
 } from "./filters";
-import { columns, STATUSES } from "./order";
+import { columns, newest, STATUSES } from "./order";
 import { decode, encode, lastQuery, remember, splitDialog } from "./query";
 import { StatusSwitcher } from "./StatusSwitcher";
 
@@ -365,7 +365,8 @@ function ItemDialog({
   return (
     <InDialog.Provider value={true}>
       <Overlay
-        size="lg"
+        size="xl"
+        animate
         closeOnOutside
         title={`${item} ${title}`.trim()}
         heading={
@@ -424,12 +425,13 @@ function Loaded({
   const names = projectNames(filters.projects, system);
   const shown = optimistic.apply(applyFilters(entries, filters, h, names));
 
-  const fkey = JSON.stringify(filters);
+  const newestFirst = useStore(newest);
+  const fkey = JSON.stringify(filters) + newestFirst; // an order switch re-sorts like a filter change
   const slots = useRef<{ fkey: string; cols?: Map<Status, string[]>; shown?: BoardEntry[] }>({
     fkey,
   });
   if (slots.current.fkey !== fkey) slots.current = { fkey };
-  const cols = columns(shown, slots.current.cols, slots.current.shown);
+  const cols = columns(shown, slots.current.cols, slots.current.shown, newestFirst);
   slots.current.cols = cols;
   slots.current.shown = shown;
 

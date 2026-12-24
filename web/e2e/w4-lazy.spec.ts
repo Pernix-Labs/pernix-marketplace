@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { settled } from "./clock";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -113,7 +114,7 @@ for (const p of PAGES) {
       await expect.poll(() => seen.length).toBe(1);
       await link.blur();
       await act(link);
-      await page.waitForTimeout(200);
+      await settled(page, fake);
       expect(seen).toHaveLength(1);
     });
 }

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-use pernix_engine::events::{RESYNC_FRAME as RESYNC, RING_CAP};
+use pernix_engine::events::RESYNC_FRAME as RESYNC;
 use serde_json::json;
 use support::Daemon;
 use support::world::*;
@@ -111,6 +111,16 @@ async fn ring_overflow_and_stalled_subscriber() {
     one_repo(&d, "alice", &[A]);
     let session = seed_session(&d);
     d.start();
+    // 128, not 64: the 40 creates below fill positions 1-81 and the head replays from 1.
+    const CAP: usize = 128;
+    d.running
+        .as_ref()
+        .expect("up")
+        .core()
+        .expect("core")
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .seam_ring_cap(CAP);
     let h = human(&d, &session);
     let mut ids = Vec::new();
     for i in 0..40 {
@@ -127,8 +137,8 @@ async fn ring_overflow_and_stalled_subscriber() {
 
     let mut events = ids.len();
     // Structural, not timed: per-command latency here is the host's disk, not the reader. The
-    // bound is per command (the loop runs ~2,200 and takes over a minute on a slow disk): a
-    // command that waits for the stalled reader fails here instead of hanging the test.
+    // bound is per command (the loop runs ~200): a command that waits for the stalled reader
+    // fails here instead of hanging the test.
     let apply = async |id: &str, k: String, body: serde_json::Value| {
         let r = tokio::time::timeout(Duration::from_secs(60), cmd(&h, id, &k, &body))
             .await
@@ -143,7 +153,7 @@ async fn ring_overflow_and_stalled_subscriber() {
     }
     // Then enough small events to overrun the per-stream buffer (64) and the ring.
     let mut n = 0usize;
-    while events < ids.len() * 2 + RING_CAP + 64 + 64 {
+    while events < ids.len() * 2 + CAP + 64 + 64 {
         n += 1;
         // Short histories: each item toggles its type back and forth.
         let id = &ids[((n - 1) / 2) % ids.len()];

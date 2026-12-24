@@ -20,7 +20,7 @@ import {
   summary,
   withDim,
 } from "./FilterMenu";
-import { FilterSheet, IconsButton } from "./FilterSheet";
+import { FilterSheet, IconsButton, OrderButton } from "./FilterSheet";
 import { active, EMPTY, type Filters } from "./filters";
 import { STATUSES } from "./order";
 
@@ -135,6 +135,7 @@ function DesktopBar({
         "",
       )}
       <MineChip on={f.mine} onChange={(mine) => onChange({ ...f, mine })} />
+      <OrderButton />
       <IconsButton />
       <span class="px-fb-count">{count ?? countText(shown, total, hidden)}</span>
       {active(f) > 0 && (
