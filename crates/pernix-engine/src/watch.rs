@@ -32,8 +32,9 @@ use crate::liveness;
 use crate::pause::LineBell;
 use crate::verify::TermIndex;
 
-/// Item of a foreman-message event, never issued: the event's key is the message id and its group
-/// is 0 for the message, `n` for its n-th answer (foreman-messages C3).
+/// Item of a foreman-message or pause-line event, never issued: a message event's key is the
+/// message id and its group 0 for the message, `n` for its n-th answer (foreman-messages C3); a
+/// pause line's key is `pz<i>`, group 0 (pause-agents C5).
 pub const NO_ITEM: ItemId = ItemId::from_raw([0; 5]);
 
 /// Stream channel capacity: 64 frames before the stream counts as stalled and is dropped
@@ -1564,8 +1565,8 @@ impl Watch {
             .collect();
         all.retain(|g| fresh(&g.1));
         all.sort_by_key(|g| g.0);
-        // An owed message event that is not sent (message finished, or no foreman any more) can
-        // never be acked: each drain's ack would open the next cycle.
+        // An owed `NO_ITEM` event that is not sent (message finished, pause line replaced, or key
+        // no longer in its audience) can never be acked: each drain's ack would open the next cycle.
         if let Some(k) = self.state.keys.get_mut(&w) {
             k.bell
                 .owed

@@ -14,7 +14,7 @@ Spec: [2026-11-28-project-store](../specs/2026-11-28-project-store/requirements.
 | Engine | `crates/pernix-engine/src/project.rs` | `SlotProject` per repo slot in memory. `project_of` maps an Orca repo to its stored key. `project_command` (fan-out, partial failure count), `project_migrate`, `project_view`, `project_history`, repair. |
 | Events | `crates/pernix-engine/src/events.rs` | `EventLog::project`: `event: project` frame `{"project":"<key>"}` to UI streams. No `Meta`, so `pernix watch` never sees it. |
 | API | `crates/pernix-api/src/project.rs` | `GET /api/project`, `GET /api/project/history`, `POST /api/project/commands` (both listeners), `POST /api/project/migrate` (CLI listener, human only). |
-| CLI | `crates/pernix-cli/src/project.rs`, `forms.rs` | `pernix project show`, `charter [edit]`, `rulings [--all]`, `ruling add|retire`, `context [add|note|rm|show]` (`context --full` adds note texts; the list is one line per entry), `history`. Each takes `--project <key>` (default: the project of the repo at the current directory) and `--json`. |
+| CLI | `crates/pernix-cli/src/project.rs`, `forms.rs` | `pernix project show`, `charter [edit]`, `rulings [--all]`, `ruling add|retire`, `context [add|note|rm|show]` (`context --full` adds note texts; the list is one line per entry), `history`, `pause`, `resume` ([watch doorbell](watch-doorbell.md#pause-events); these two need `--project`, repeatable). The others take `--project <key>` (default: the project of the repo at the current directory) and `--json`. |
 
 ## Project key
 
@@ -55,7 +55,7 @@ sequenceDiagram
 
 ## Compatibility
 
-Store `SCHEMA` stays 1. `PROTOCOL` is 10 ([watch-doorbell](watch-doorbell.md#protocol)). An older daemon (store code of `ef2bf47`) treats project files read-side only: no rewrite, quarantine, commit or push because of them, and a diverged merge keeps them byte for byte. Test: `older_store_keeps_project_files_read_only` (`crates/pernix-store/tests/sync.rs`). A CLI and daemon of different versions refuse at `/healthz` before any project route: the CLI prints `protocol mismatch: pernix <cli>, pernixd <daemon>` and exits 4.
+Store `SCHEMA` stays 1. `PROTOCOL` is 11 ([watch-doorbell](watch-doorbell.md#protocol)). An older daemon (store code of `ef2bf47`) treats project files read-side only: no rewrite, quarantine, commit or push because of them, and a diverged merge keeps them byte for byte. Test: `older_store_keeps_project_files_read_only` (`crates/pernix-store/tests/sync.rs`). A CLI and daemon of different versions refuse at `/healthz` before any project route: the CLI prints `protocol mismatch: pernix <cli>, pernixd <daemon>` and exits 4.
 
 Notes (it_3402bde059) add the `context` keys `text`, `machine` and `replaces` with `SCHEMA` still 1, shipped in two releases instead of a bump: a bump changes nothing for repos already at `schema = 1` unless the marker is rewritten, and a rewritten marker makes a pernixd from before notes refuse every write in that repo. v0.0.19 is the release that carries the reader. From the release after it, `POST /api/project/commands` accepts `add-note`; a pernixd older than v0.0.19 fails its project file on the first note line, as below. Start the writes only after v0.0.19 or later is installed on every machine. Mixed CLI and daemon: an older `pernix` prints a note as a `link` with no target, and a newer `pernix` reading an older daemon infers a missing `kind` (`path` when `path` is set, else `link`); `PROTOCOL` stays, so `/healthz` does not catch the first. Ship both in one install.
 

@@ -535,7 +535,7 @@ impl State {
 
     /// Retention (design "Journal lines"): keys unused for `KEY_TTL` (never-armed from `created`,
     /// orphaned ones alike), delivered records and hits of items `keep` rejects. Records of
-    /// foreman messages (`NO_ITEM`) always stay.
+    /// foreman messages and pause lines (`NO_ITEM`) always stay.
     pub fn compact(&mut self, now: Millis, keep: impl Fn(ItemId) -> bool) {
         let keep = |id| id == crate::watch::NO_ITEM || keep(id);
         let key_cut = now.saturating_sub(KEY_TTL);
