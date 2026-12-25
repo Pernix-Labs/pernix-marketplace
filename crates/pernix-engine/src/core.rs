@@ -433,7 +433,7 @@ pub struct Core {
     pub(crate) matrix: Arc<Matrix>,
     /// Stored settings (`settings.json`): in-progress limit and Auto Merge default. Every
     /// derive and view reads it when it builds, never a captured copy (D10).
-    settings: Settings,
+    pub(crate) settings: Settings,
     agents_json: bytes::Bytes,
     matrix_in: Option<(Arc<pernix_orca::Catalog>, bool)>,
     /// Last `Index::scan` duration, monotonic ms (R1.6).
@@ -1287,6 +1287,7 @@ impl Core {
     /// First start check (C8): `actor` may spawn on `id`, before any terminal check.
     pub fn start_may_spawn(&mut self, id: ItemId, actor: &Actor) -> Result<(), CoreError> {
         let (_, item) = self.load(id)?;
+        self.refuse_paused(&item)?;
         may_spawn(&item, actor)
     }
 
@@ -1299,6 +1300,7 @@ impl Core {
         actor: &Actor,
     ) -> Result<pernix_model::RoleAgent, CoreError> {
         let (_, item) = self.load(id)?;
+        self.refuse_paused(&item)?;
         let board = self.role_board();
         let once = req.once.as_ref();
         pernix_rules::role_agent::check_role_start(&item, req.role, once, actor, &self.matrix)
@@ -1909,7 +1911,7 @@ impl Core {
                 message_questions: human
                     .then(|| u32::try_from(self.messages.questions()).unwrap_or(u32::MAX))
                     .filter(|n| *n > 0),
-                pauses: None,
+                pauses: Some(self.pause_views()).filter(|p| !p.is_empty()),
                 restart: None,
             },
             out,
@@ -2490,7 +2492,7 @@ impl Core {
     }
 
     /// Writes `next` to `settings.json`, then swaps it in; a failed write changes nothing.
-    fn save_settings(&mut self, next: Settings) -> Result<(), CoreError> {
+    pub(crate) fn save_settings(&mut self, next: Settings) -> Result<(), CoreError> {
         settings::save(&self.cfg.data, &next).map_err(|e| {
             CoreError::Store(StoreError::Io {
                 path: self.cfg.data.0.join("settings.json"),

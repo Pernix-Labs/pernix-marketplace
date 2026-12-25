@@ -20,6 +20,7 @@ pub mod messages;
 pub mod meter;
 pub mod migrate;
 pub mod orca;
+pub mod pause;
 pub mod project;
 pub mod prompt;
 pub mod reads;
