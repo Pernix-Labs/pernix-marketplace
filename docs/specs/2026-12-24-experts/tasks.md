@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-25T07:05:00Z
-updatedAt: 2026-12-25T13:54:13Z
+updatedAt: 2026-12-25T14:30:11Z
 approvedAt: 2026-12-25T09:49:09Z
 ---
 
@@ -149,7 +149,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside SLACK needs 
   - Tests: `pernix-orca/tests/reader.rs`: agent row with `address`, `stateStartedAt`, `lastAssistantMessage`, `programStatus` parsed from the new fixture; `set_experts` gives the 10 s band unwatched. `allowlist.rs` updated for `terminal.close`. `pernix-engine/tests/consult.rs`: lines persist across a core reopen and `sessions` shows each state; one `consultation` event per append on the web stream and nothing to a subscribed watcher; pernixd writes `ended` from a `worktree.ps` fixture when no CLI posts it; second `ended` no-op; `failed: closed` only after a good `terminal.list` without the handle, not after a failed or unreachable read; last row `done` then handle gone -> answered; asker gone closes the idle expert terminal through the fake; waiting row raises `WaitingHuman` `ExpertWaiting`, `done` clears it. Route tests in `crates/pernix-api/src/consult.rs`: stop by asker and by human closes the recorded handle and writes `failed: stopped`, stop by another agent refused, stop for an unrecorded handle refused with no Orca call.
   - Gate: Rust gates incl. the two CI `-p pernix-orca` clippy lines, crates `pernix-orca`, `pernix-engine`, `pernix-api`, `pernix-daemon`.
 
-- [ ] 4 CLI: expert add, edit, rm, list, show, log, verify and the expert-run guard
+- [x] 4 CLI: expert add, edit, rm, list, show, log, verify and the expert-run guard
   - Deps: 3
   - Files: crates/pernix-cli/src/expert.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/run.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/http.rs, crates/pernix-cli/src/exit.rs, crates/pernix-cli/src/lib.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-cli/tests/parity.rs
   - Agent: claude:claude-haiku-5-5:high
