@@ -669,6 +669,8 @@ fn item_board_events() {
             in_progress: Some(InProgressView { count: 2, limit: 3 }),
             cards_per_column: Some(7),
             message_questions: None,
+            pauses: None,
+            restart: None,
         }
     );
     roundtrip!(
@@ -679,6 +681,8 @@ fn item_board_events() {
             in_progress: None,
             cards_per_column: None,
             message_questions: None,
+            pauses: None,
+            restart: None,
         }
     );
     roundtrip!(InProgressView, InProgressView { count: 4, limit: 3 });
@@ -2296,6 +2300,7 @@ fn project_wire_round_trip() {
             repos: 2,
             unreadable: vec!["r"],
             role_agents: None,
+            pause: None,
         }
     );
     let empty = ProjectView {
@@ -2307,8 +2312,9 @@ fn project_wire_round_trip() {
         repos: 0,
         unreadable: vec![],
         role_agents: None,
+        pause: None,
     };
-    absent(&empty, &["charter"]);
+    absent(&empty, &["charter", "pause"]);
     roundtrip!(ProjectView, empty);
     roundtrip!(
         ProjectEventView,
@@ -2751,4 +2757,82 @@ fn listen_addresses_wire() {
     let json = serde_json::to_string(&d).unwrap();
     assert!(json.ends_with(r#""state":"addr-in-use"}]}"#), "{json}");
     roundtrip!(DaemonInfo, d);
+}
+
+#[test]
+fn pause_agents_wire() {
+    let view = PauseView {
+        project: "pernix".into(),
+        name: "Pernix".into(),
+        reason: Some(TRICKY.into()),
+        by: PauseBy::Foreman,
+        at: Millis(7),
+    };
+    let no_reason = PauseView {
+        reason: None,
+        by: PauseBy::Human,
+        ..view.clone()
+    };
+    absent(&no_reason, &["reason"]);
+    roundtrip!(PauseView, no_reason);
+    let line = WatchLine::Pause {
+        pause: PauseEvent {
+            project: "pernix".into(),
+            name: "Pernix".into(),
+            paused: true,
+            reason: Some(TRICKY.into()),
+            by: PauseBy::Foreman,
+            at: Millis(7),
+        },
+    };
+    let json = serde_json::to_string(&line).unwrap();
+    assert!(
+        json.starts_with(r#"{"type":"pause","pause":{"project":"pernix""#),
+        "{json}"
+    );
+    roundtrip!(WatchLine, line);
+    let seen = AgentSeen {
+        project: Some("pernix".into()),
+        who: AgentWho::Worker,
+        title: Some(TRICKY.into()),
+        state: AgentState::Waiting,
+    };
+    let other = AgentSeen {
+        project: None,
+        who: AgentWho::Other,
+        title: None,
+        state: AgentState::Unseen,
+    };
+    absent(&other, &["project", "title"]);
+    let board = |pauses, restart| Board {
+        entries: vec![],
+        at: Millis(2),
+        in_progress: None,
+        cards_per_column: None,
+        message_questions: None,
+        pauses,
+        restart,
+    };
+    roundtrip!(
+        Board,
+        board(
+            Some(vec![view.clone()]),
+            Some(vec![seen.clone(), other.clone()])
+        )
+    );
+    let json = serde_json::to_string(&board(None, None)).unwrap();
+    assert!(
+        !json.contains("pauses") && !json.contains("restart"),
+        "{json}"
+    );
+    roundtrip!(Board, board(None, None));
+    roundtrip!(AgentSeen, seen);
+    roundtrip!(AgentSeen, other);
+    roundtrip!(
+        Pauses,
+        Pauses {
+            pauses: vec![view.clone()]
+        }
+    );
+    roundtrip!(PauseView, view);
 }
