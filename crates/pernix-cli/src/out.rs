@@ -1464,10 +1464,12 @@ pub fn done_step(err: &mut dyn Write, body: &[u8], item: &Value) {
     let number = pr["number"].as_u64().filter(|_| open);
     let actor = serde_json::from_slice::<Value>(body)
         .is_ok_and(|v| v["detail"]["rule"].get("actor-not-allowed").is_some());
+    // A merged PR counts as linked: the normal Done text applies until the PR closes unmerged.
+    let linked = !pr.is_null() && pr["closedAt"].is_null();
     let step = match (actor, number) {
         (true, _) if item["type"] == "spike" => return,
-        (true, Some(_)) => "Only the foreman or the human can move an item to Done.".to_owned(),
-        (true, None) => "Only the human, or the foreman on the human's word, can close an item without a pull request.".to_owned(),
+        (true, _) if linked => "Only the foreman or the human can move an item to Done.".to_owned(),
+        (true, _) => "Only the human, or the foreman on the human's word, can close an item without a pull request.".to_owned(),
         (false, Some(n)) => format!("Pull request #{n} is still open. The item closes after its merge."),
         (false, None) => return,
     };
@@ -1870,6 +1872,13 @@ mod tests {
         );
         assert_eq!(
             step(actor, open.clone()),
+            "  next step: Only the foreman or the human can move an item to Done.\n"
+        );
+        assert_eq!(
+            step(
+                actor,
+                serde_json::json!({"type": "task", "pr": {"number": 7, "merged": "abc"}})
+            ),
             "  next step: Only the foreman or the human can move an item to Done.\n"
         );
         assert_eq!(

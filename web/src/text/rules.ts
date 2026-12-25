@@ -421,7 +421,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
       ctx.item &&
       ctx.item.type !== "spike"
     )
-      return openPr(ctx.item) !== null
+      // A merged PR counts as linked: only a PR closed unmerged gets the no-PR text.
+      return ctx.item.pr && ctx.item.pr.closedAt === undefined
         ? "Only the foreman or the human can move an item to Done."
         : "Only the human, or the foreman on the human's word, can close an item without a pull request.";
     return `${cap(roleText(v.role))} may not ${actionText(v.action)}.`;
