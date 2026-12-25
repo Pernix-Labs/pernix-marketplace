@@ -318,6 +318,20 @@ fn wait_key() -> String {
     )
 }
 
+/// Every idle wait: its `--timeout-ms` is bounded by `--wait` (review R2-6).
+fn wait_prefix() -> String {
+    format!(
+        "terminal wait --terminal {} --for tui-idle --timeout-ms",
+        exp()
+    )
+}
+
+/// `seq-prefix` rule for the idle waits.
+fn waits(fixtures: &[PathBuf]) -> String {
+    let list: Vec<String> = fixtures.iter().map(|f| f.display().to_string()).collect();
+    format!("seq-prefix {}\t{}\t0\n", wait_prefix(), list.join(","))
+}
+
 fn send_key() -> String {
     format!("terminal send --terminal {} --text", exp())
 }
@@ -360,7 +374,7 @@ fn turn(w: &W, rows: &[Value], lists: &[Value]) -> String {
     format!(
         "seq-prefix {CREATE}\t{}\t0\n{}seq-prefix {}\t{}\t0\nseq worktree ps --json\t{}\t0\nseq terminal list --limit 500 --json\t{}\t0\n{}",
         created.display(),
-        common::rule(&wait_key(), &idle, 0),
+        waits(&[idle]),
         send_key(),
         sent.display(),
         joined(&rows),
@@ -732,10 +746,11 @@ fn waiting_rows_and_trust_prompts() {
         &json!({"ok": true, "result": {"wait": {"satisfied": true, "status": "idle"}}}),
     );
     let mut cfg = turn(&w, &[ps_waiting()], &[list(true)]);
-    cfg.push_str(&common::seq(&wait_key(), &[blocked, idle]));
+    cfg.push_str(&waits(&[blocked, idle]));
     w.script(&cfg);
-    // `--wait 1`: the trust prompt clears within it (review DATA-1 stops at `--wait`).
-    let o = w.ask(&["--wait", "1"], "Touch x?");
+    // `--wait 2`: the trust prompt clears within it, one poll after it showed (review DATA-1
+    // stops at `--wait`, R2-5 sleeps a poll).
+    let o = w.ask(&["--wait", "2"], "Touch x?");
     assert_eq!(code(&o), Some(51), "{}", dump(&o));
     let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
     let next = format!("pernix expert wait {cs} --turn 1");
@@ -753,14 +768,17 @@ fn waiting_rows_and_trust_prompts() {
         )
     );
     let calls = w.calls();
-    let waits = calls.iter().filter(|c| **c == wait_key()).count();
+    let waits = calls
+        .iter()
+        .filter(|c| c.starts_with(&wait_prefix()))
+        .count();
     let sends = calls
         .iter()
         .filter(|c| c.starts_with("terminal send"))
         .count();
     assert_eq!((waits, sends), (2, 1), "{calls:#?}");
     let send_at = calls.iter().position(|c| c.starts_with("terminal send"));
-    let last_wait = calls.iter().rposition(|c| *c == wait_key());
+    let last_wait = calls.iter().rposition(|c| c.starts_with(&wait_prefix()));
     assert!(last_wait < send_at, "{calls:#?}");
 }
 
@@ -804,10 +822,10 @@ fn stop_by_asker_foreman_and_another_agent() {
     let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
     w.daemon_lists("02", true);
     let mut other = claim_env("02");
+    other[2].1 = format!("{REPO}::{WORKTREE}");
     other.push(("PERNIX_TEST_ORCA", path(&w.orca)));
     let o = w.run(&other, &["expert", "stop", &cs]);
-    assert_ne!(code(&o), Some(0), "{}", dump(&o));
-    assert_ne!(code(&o), Some(53), "{}", dump(&o));
+    assert_eq!(code(&o), Some(10), "{}", dump(&o));
     // A late `done` the stop route reads ends the turn answered.
     let mut ps_fx = fixture("worktree.ps.json");
     let row = json!({"paneKey": "tab-e1:leaf-e1", "state": "done", "agentType": "claude",
@@ -1109,7 +1127,7 @@ fn an_expert_terminal_gets_no_start() {
     e[2].1 = format!("{REPO}::{WORKTREE}");
     e.push(("PERNIX_TEST_ORCA", path(&w.orca)));
     let o = w.run(&e, &["expert", "ask", NAME, "--item", &w.item, "q"]);
-    assert_ne!(code(&o), Some(0), "{}", dump(&o));
+    assert_eq!(code(&o), Some(10), "{}", dump(&o));
     assert!(!text(&o.stdout).contains("You are a DBA."), "{}", dump(&o));
     assert!(!text(&o.stderr).contains("You are a DBA."), "{}", dump(&o));
     assert!(w.calls().is_empty(), "{:#?}", w.calls());
@@ -1232,6 +1250,68 @@ fn files_changed_while_the_expert_worked() {
     assert_eq!(std::fs::read_to_string(&file).expect("kept"), "three");
 }
 
+/// Review API-3: a question just under 1 MB whose bytes all need a JSON escape passes the
+/// route; the `started` line records it whole.
+#[cfg(unix)]
+#[test]
+fn a_question_near_1_mb_of_escapes_is_recorded() {
+    let w = world("ask-big-question");
+    w.script(&turn(&w, &[ps("done", SENT + 100, "Yes.")], &[list(true)]));
+    let big = vec![1u8; 1024 * 1024 - 64];
+    // The send may fail on the argv size; the `started` line comes before it.
+    let _ = w.run_at(
+        &w.main,
+        &w.asker(),
+        &["expert", "ask", NAME, "--item", &w.item, "-"],
+        &big,
+    );
+    let s = w.sessions();
+    let q = s[0]["turns"][0]["q"].as_str().expect("recorded question");
+    assert_eq!(q.len(), big.len());
+}
+
+/// Review DATA-5: an end snapshot that fails (`git status` fails at the end) reports no changed
+/// files.
+#[cfg(unix)]
+#[test]
+fn failed_end_snapshot_reports_no_changes() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = world("ask-no-end-snapshot");
+    w.script(&turn(
+        &w,
+        &[ps("done", SENT + 100, "Index.")],
+        &[list(true)],
+    ));
+    // The CLI's `git`: its `status` fails while `mark` exists.
+    let git = w.fakes.join("git");
+    let real = std::fs::read_link(&git).expect("git link");
+    let mark = w.dir().join("git-fails");
+    std::fs::remove_file(&git).expect("unlink git");
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in *--porcelain=v2*) [ -e '{}' ] && exit 1;; esac\nexec '{}' \"$@\"\n",
+        mark.display(),
+        real.display()
+    );
+    std::fs::write(&git, script).expect("git");
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    std::fs::write(w.dir().join("fake-orca.hold"), "").expect("hold");
+    let o = std::thread::scope(|s| {
+        let h = s.spawn(|| w.ask(&[], "Which index?"));
+        at_send(&w, || {
+            std::fs::write(w.main.join("notes.txt"), "x").expect("change");
+            std::fs::write(&mark, "").expect("mark");
+        });
+        h.join().expect("ask")
+    });
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    assert_eq!(
+        advice(&o)["changed_while_working"],
+        json!([]),
+        "{}",
+        dump(&o)
+    );
+}
+
 /// (l) Before a new chat's terminal, the asker's idle expert terminal closes (D16 5).
 #[cfg(unix)]
 #[test]
@@ -1275,10 +1355,17 @@ fn stuck_trust_prompt_ends_at_wait_and_the_next_ask_closes_it() {
     let blocked = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/orca/terminal-wait-blocked.json");
     let mut cfg = turn(&w, &[ps("done", SENT + 100, "Yes.")], &[list(true)]);
-    cfg.push_str(&common::seq(&wait_key(), &[blocked]));
+    cfg.push_str(&waits(&[blocked]));
     w.script(&cfg);
-    let o = w.ask(&["--wait", "0"], "Which index?");
+    let o = w.ask(&["--wait", "2"], "Which index?");
     assert_eq!(code(&o), Some(51), "{}", dump(&o));
+    // Review R2-5: Orca answers each blocked wait at once; a poll passes between two.
+    let n = w
+        .calls()
+        .iter()
+        .filter(|c| c.starts_with(&wait_prefix()))
+        .count();
+    assert!((2..=4).contains(&n), "{n} waits: {:#?}", w.calls());
     let v = advice(&o);
     assert_eq!(v["status"], "waiting", "{v}");
     let same = format!(
@@ -1365,5 +1452,71 @@ fn failed_send_ends_the_turn() {
         .iter()
         .find(|x| x["id"] == cs.as_str())
         .expect("chat");
-    assert_eq!(chat["turns"][1]["failed"], "stopped", "{chat}");
+    assert_eq!(chat["turns"][1]["failed"], "not-sent", "{chat}");
+}
+
+/// Review R2-2: a follow-up whose new terminal is stuck on a trust prompt is closed by the
+/// next run of the printed `next`, which reopens the chat.
+#[cfg(unix)]
+#[test]
+fn stuck_follow_up_terminal_closes_at_the_next_run() {
+    let mut w = world("ask-follow-stuck");
+    w.script(&turn(
+        &w,
+        &[ps("done", SENT + 100, "First.")],
+        &[list(true)],
+    ));
+    let o = w.ask(&[], "Which index?");
+    let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
+    w.daemon_lists_expert(false);
+    let blocked = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/orca/terminal-wait-blocked.json");
+    let mut cfg = turn(&w, &[], &[list(true)]);
+    cfg.push_str(&waits(&[blocked]));
+    w.script(&cfg);
+    let o = w.ask(&["--session", &cs, "--wait", "0"], "And the order?");
+    assert_eq!(code(&o), Some(51), "{}", dump(&o));
+    w.script(&turn(
+        &w,
+        &[ps("done", SENT + 100, "Second.")],
+        &[list(true)],
+    ));
+    let o = w.ask(&["--session", &cs], "And the order?");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let calls = w.calls();
+    assert_eq!(calls[1], close_key(), "{calls:#?}");
+}
+
+/// Review R2-3: a noted terminal whose ask still runs is not a leftover; once that ask is gone
+/// it is.
+#[cfg(unix)]
+#[test]
+fn a_running_ask_keeps_its_unrecorded_terminal() {
+    let w = world("ask-pid");
+    let blocked = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/orca/terminal-wait-blocked.json");
+    let mut cfg = turn(&w, &[], &[list(true)]);
+    cfg.push_str(&waits(&[blocked]));
+    w.script(&cfg);
+    let o = w.ask(&["--wait", "0"], "Which index?");
+    assert_eq!(code(&o), Some(51), "{}", dump(&o));
+    // The noted line as an ask that still runs (this test process) would have left it.
+    let chats = w.d.data.join("expert-chats");
+    let text = std::fs::read_to_string(&chats).expect("chats");
+    let (head, _) = text.trim_end().rsplit_once(' ').expect("pid");
+    std::fs::write(&chats, format!("{head} {}\n", std::process::id())).expect("chats");
+    let ok = |w: &W| {
+        w.script(&turn(
+            w,
+            &[ps("done", SENT + 100, "Yes.")],
+            &[list(true), list(true)],
+        ));
+        let o = w.ask(&[], "Another?");
+        assert_eq!(code(&o), Some(0), "{}", dump(&o));
+        // The leftover check reads the list and closes before the new terminal.
+        w.calls()[..2] == ["terminal list --limit 500 --json".to_owned(), close_key()]
+    };
+    assert!(!ok(&w), "{:#?}", w.calls());
+    std::fs::write(&chats, format!("{head} 999999999\n")).expect("chats");
+    assert!(ok(&w), "{:#?}", w.calls());
 }

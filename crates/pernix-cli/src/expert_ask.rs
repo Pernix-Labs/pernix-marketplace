@@ -37,7 +37,10 @@ const WAIT_DEFAULT: u64 = 100;
 const POLL: Duration = Duration::from_secs(1);
 /// Orca's own wait for the expert's idle prompt, and our kill after it.
 const IDLE_MS: u128 = 60_000;
-const IDLE_KILL: Duration = Duration::from_secs(70);
+/// The shortest bounded idle wait near `--wait` (review R2-6).
+const IDLE_MIN_MS: u128 = 5_000;
+/// The kill of a `terminal wait` call: its own timeout plus this.
+const IDLE_KILL_MARGIN: Duration = Duration::from_secs(10);
 /// Bytes a `sent` line's git snapshot may take: above it `git` is null, so the line always fits
 /// the route's body cap (a path plus its hash and the JSON around them per file).
 const SNAPSHOT_MAX: usize = 1 << 20;
@@ -202,9 +205,10 @@ pub(crate) fn ask(
         None => (new_cs(err)?, 1),
     };
     let chats = chats_file(global, env);
-    if let (Some(f), None) = (&chats, prior) {
-        // Review DATA-1: a terminal an earlier ask of this asker opened but no line records.
-        close_unrecorded(&exe, f, a.item, me, &sessions);
+    if let Some(f) = &chats {
+        // Review DATA-1, R2-2: a terminal an earlier ask of this asker opened but no line
+        // records; a follow-up reads only its own chat.
+        close_unrecorded(&exe, f, a.item, me, &sessions, a.session);
     }
     remember(
         chats.as_deref(),
@@ -248,6 +252,7 @@ pub(crate) fn ask(
             let l = Opening {
                 chats: chats.as_deref(),
                 cs,
+                turn,
                 item: a.item,
                 asker: me,
                 report: &again,
@@ -304,22 +309,12 @@ pub(crate) fn ask(
         sent_here: true,
         allow_changes: a.allow_changes,
     };
-    follow(
-        d,
-        &exe,
-        &t,
-        &top,
-        a.wait.unwrap_or(WAIT_DEFAULT),
-        &caller,
-        env,
-        out,
-        err,
-    )
+    follow(d, &exe, &t, &top, deadline, &caller, env, out, err)
 }
 
 /// Ends a turn whose send failed. A terminal this ask opened is closed, so pernixd records
-/// the turn `closed`; a follow-up into a live terminal records the failed end here and keeps
-/// the terminal for the next question.
+/// the turn `closed`; a follow-up into a live terminal records `not-sent` here, which keeps the
+/// terminal for the next question (review R2-4).
 fn fail_turn(
     d: &Daemon,
     exe: &Path,
@@ -338,7 +333,7 @@ fn fail_turn(
         turn,
         at: now(),
         outcome: TurnOutcome::Failed {
-            reason: FailReason::Stopped,
+            reason: FailReason::NotSent,
         },
         ms: 0,
         changed_while_working: None,
@@ -356,6 +351,7 @@ fn open(t: &ConsultTurnView<'_>) -> bool {
 struct Opening<'a> {
     chats: Option<&'a Path>,
     cs: ConsultId,
+    turn: u32,
     item: ItemId,
     asker: &'a str,
     report: &'a Report,
@@ -401,13 +397,27 @@ fn open_terminal(
     let h = orca_write::terminal_create(exe, wt, &cmd, Some(&title), false, ORCA_CALL_KILL)
         .map_err(|e| orca_failed(err, "terminal create", &e))?;
     let h = h.as_str().to_owned();
-    remember(o.chats, &[&cs_text, &item_text, &h, o.asker], err);
+    // Review R2-3: the pid tells a later ask that this one still runs.
+    let turn = o.turn.to_string();
+    let pid = std::process::id().to_string();
+    remember(
+        o.chats,
+        &[&cs_text, &item_text, &h, o.asker, &turn, &pid],
+        err,
+    );
     let mut told = None;
     loop {
         if caller.is_gone() {
             return Err(Code::Running.code());
         }
-        match orca_write::terminal_wait(exe, &h, IDLE_MS, IDLE_KILL) {
+        // Review R2-6: each wait ends by `--wait`, so the report comes in time.
+        let left = o
+            .deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis();
+        let ms = left.clamp(IDLE_MIN_MS, IDLE_MS);
+        let kill = Duration::from_millis(u64::try_from(ms).unwrap_or(u64::MAX)) + IDLE_KILL_MARGIN;
+        match orca_write::terminal_wait(exe, &h, ms, kill) {
             Ok(None) => return Ok(h),
             Ok(Some(why)) => {
                 if Instant::now() >= o.deadline {
@@ -420,7 +430,14 @@ fn open_terminal(
                     );
                     told = Some(why);
                 }
+                // Review R2-5: Orca may answer a blocked wait at once.
+                if caller.sleep() {
+                    return Err(Code::Running.code());
+                }
             }
+            // A wait that ran to `--wait` timed out: the expert still starts, noted for the
+            // next ask.
+            Err(_) if Instant::now() >= o.deadline => return Err(report(out, err, o.report, None)),
             Err(e) => {
                 close_expert_terminal(exe, &h);
                 return Err(orca_failed(err, "terminal wait", &e));
@@ -433,28 +450,39 @@ fn close_expert_terminal(exe: &Path, h: &str) {
     let _ = crate::orca_worker::terminal_close(exe, h, ORCA_CALL_KILL);
 }
 
-/// Review DATA-1: closes each terminal the chats map notes for `item` and asker `me` whose chat
-/// has no line on the item (`sessions`: all of them): a start that never got its `started`
-/// line. One `terminal list` read; none when it fails.
+/// Review DATA-1, R2-2, R2-3: closes each terminal the chats map notes for `item` and asker
+/// `me` whose turn no `started` line records (`sessions`: all of the item's, or only chat
+/// `only`), unless the ask that opened it still runs. One `terminal list` read; none when it
+/// fails.
 fn close_unrecorded(
     exe: &Path,
     chats: &Path,
     item: ItemId,
     me: &str,
     sessions: &[ConsultSessionView<'_>],
+    only: Option<ConsultId>,
 ) {
     let Ok(text) = std::fs::read_to_string(chats) else {
         return;
     };
     let item = item.to_string();
+    let recorded = |cs: &str, turn: u32| {
+        sessions
+            .iter()
+            .any(|s| s.id.to_string() == cs && s.turns.iter().any(|t| t.turn == turn))
+    };
     let noted: Vec<&str> = text
         .lines()
         .filter_map(|l| match l.split(' ').collect::<Vec<_>>()[..] {
-            [cs, i, h, a] if i == item && a == me => Some((cs, h)),
+            [cs, i, h, a, turn, pid] if i == item && a == me => {
+                Some((cs, h, turn.parse().ok()?, pid.parse().ok()?))
+            }
             _ => None,
         })
-        .filter(|(cs, _)| !sessions.iter().any(|s| s.id.to_string() == *cs))
-        .map(|(_, h)| h)
+        .filter(|&(cs, _, turn, pid)| {
+            only.is_none_or(|o| o.to_string() == cs) && !recorded(cs, turn) && !running(pid)
+        })
+        .map(|(_, h, ..)| h)
         .collect();
     if noted.is_empty() {
         return;
@@ -704,17 +732,8 @@ pub(crate) fn wait(
         .and_then(|c| toplevel(&c, env))
         .unwrap_or_default();
     let exe = exe.unwrap_or_default();
-    follow(
-        d,
-        &exe,
-        &turn,
-        &top,
-        w.wait.unwrap_or(WAIT_DEFAULT),
-        &caller,
-        env,
-        out,
-        err,
-    )
+    let until = Instant::now() + Duration::from_secs(w.wait.unwrap_or(WAIT_DEFAULT));
+    follow(d, &exe, &turn, &top, until, &caller, env, out, err)
 }
 
 /// D6a 7: the stop route, then `orca terminal close` when the terminal is still listed.
@@ -751,21 +770,20 @@ pub(crate) fn stop(
 
 // ---- the wait loop ----
 
-/// Waits for the turn's end: the answer, a closed terminal, the end pernixd recorded, `--wait`
-/// seconds or the caller gone (D6a 6). The turn goes on in the last two cases.
+/// Waits for the turn's end: the answer, a closed terminal, the end pernixd recorded, `until`
+/// (the `--wait` deadline) or the caller gone (D6a 6). The turn goes on in the last two cases.
 #[allow(clippy::too_many_arguments, reason = "one loop for ask and wait")]
 fn follow(
     d: &Daemon,
     exe: &Path,
     t: &Turn<'_>,
     top: &Path,
-    wait_s: u64,
+    until: Instant,
     caller: &Caller,
     env: &Env,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
-    let until = Instant::now() + Duration::from_secs(wait_s);
     let mut waiting: Option<(String, String)> = None;
     loop {
         // An end pernixd or a stop already recorded.
@@ -997,6 +1015,12 @@ fn print_end(
                 err,
                 "The expert's terminal closed before it answered. Ask again."
             );
+            Err(Code::Unavailable.code())
+        }
+        TurnOutcome::Failed {
+            reason: FailReason::NotSent,
+        } => {
+            let _ = writeln!(err, "The question did not reach the expert. Ask again.");
             Err(Code::Unavailable.code())
         }
         TurnOutcome::Failed {
@@ -1303,6 +1327,27 @@ impl Caller {
     }
 }
 
+/// Whether process `pid` runs (review R2-3).
+#[cfg(unix)]
+#[allow(
+    unsafe_code,
+    reason = "kill(2) with signal 0: no std API asks for another pid"
+)]
+fn running(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: signal 0 sends nothing, it only checks the pid.
+    let alive = unsafe { libc::kill(pid, 0) } == 0;
+    alive || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// Experts do not start on Windows yet: no ask there notes a terminal.
+#[cfg(not(unix))]
+fn running(_pid: u32) -> bool {
+    false
+}
+
 #[cfg(unix)]
 #[allow(
     unsafe_code,
@@ -1351,7 +1396,7 @@ fn new_cs(err: &mut dyn Write) -> Result<ConsultId, u8> {
 
 /// `<data>/expert-chats`: which item a chat is on, for `wait` and `stop` (their forms name the
 /// chat only), and each expert terminal `ask` opened. Written by `ask`: a `cs_… it_…` line per
-/// chat, a `cs_… it_… <terminal> <asker>` line per opened terminal.
+/// chat, a `cs_… it_… <terminal> <asker> <turn> <ask pid>` line per opened terminal.
 fn chats_file(global: &Global, env: &Env) -> Option<PathBuf> {
     conn::data_dir(global.data_dir.as_deref(), env).map(|d| d.join("expert-chats"))
 }
