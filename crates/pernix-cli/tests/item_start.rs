@@ -922,15 +922,19 @@ fn unlisted_model_prints_fix() {
 /// it_2bee73ab1e point 7: a refused item entry without a model prints the models Orca lists and
 /// the fix line, as `item start` does, for `item role-agent` and `item edit`. The `item
 /// role-agent` fix repeats every flag of the refused call, the listed value in place of the
-/// changed one, so the printed line runs as it is. The `item edit` fix names only the flag to add
-/// or change, so no other flag of the call is lost.
+/// changed one, so the printed line runs as it is. The `item edit` fix names only the model to add
+/// or change, so no other flag of the call is lost. For an effort it prints the efforts and no fix.
 #[test]
 fn item_entry_model_refusal_prints_fix() {
     let (mut d, fakes, orca, _) = start_world("item-entry-model-fix");
     let id = planned(&d, &fakes, "Entry");
     let edit = planned(&d, &fakes, "Entry edit");
     let lmh: &[&str] = &["low", "medium", "high"];
-    restart_with(&mut d, &fakes, &[("sonnet-5.5", lmh), ("haiku-5-5", &[])]);
+    restart_with(
+        &mut d,
+        &fakes,
+        &[("sonnet-5.5", lmh), ("haiku-5-5", &["low"])],
+    );
     let env = fm_env(&d, Some(&orca));
     let (code, out, err) = run(
         &d,
@@ -1005,6 +1009,38 @@ fn item_entry_model_refusal_prints_fix() {
             "{err}"
         );
     }
+    // A stored effort the new model does not list: the rule checks the stored effort, not the
+    // call's --effort, so no edit line works and none is printed.
+    let argv = [
+        "item",
+        "edit",
+        &edit,
+        "--agent",
+        "claude",
+        "--model",
+        "sonnet-5.5",
+        "--effort",
+        "high",
+    ];
+    let (code, out, err) = run(&d, &fakes, &[], &argv);
+    assert_eq!(code, 0, "{out}{err}");
+    let argv = [
+        "item",
+        "edit",
+        &edit,
+        "--agent",
+        "claude",
+        "--model",
+        "haiku-5-5",
+        "--effort",
+        "low",
+    ];
+    let (code, out, err) = run(&d, &fakes, &[], &argv);
+    assert_eq!(code, 10, "{out}{err}");
+    assert!(
+        err.ends_with("\nefforts Orca lists for haiku-5-5: low\n"),
+        "{err}"
+    );
     assert!(orca_log(&orca).is_empty(), "nothing ran");
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
 }

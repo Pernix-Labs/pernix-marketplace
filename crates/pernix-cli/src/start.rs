@@ -1262,7 +1262,7 @@ pub(crate) struct EntryFix {
     pub effort: Value,
     /// `Null` where the command takes no quote.
     pub quote: Value,
-    /// `item edit`: print only the flag to add or change (`Some(true)`: the call had no
+    /// `item edit`: print only the model to add or change (`Some(true)`: the call had no
     /// `--model`), so no later flag of the call is lost.
     pub delta: Option<bool>,
 }
@@ -1279,11 +1279,11 @@ pub(crate) fn entry_fix(f: &EntryFix, err: &mut dyn Write) {
         return;
     }
     if let Some(no_model) = f.delta {
-        let verb = if no_model || l.flag == "effort" {
-            "add"
-        } else {
-            "change to"
-        };
+        // The rule checks the item's stored effort, not the call's `--effort`: no edit line works.
+        if l.flag == "effort" {
+            return;
+        }
+        let verb = if no_model { "add" } else { "change to" };
         let _ = writeln!(err, "fix: {verb} --{} {}", l.flag, l.first);
         return;
     }
