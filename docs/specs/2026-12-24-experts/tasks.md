@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-25T07:05:00Z
-updatedAt: 2026-12-25T10:59:24Z
+updatedAt: 2026-12-25T11:07:32Z
 approvedAt: 2026-12-25T09:49:09Z
 ---
 
@@ -197,7 +197,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside SLACK needs 
   - Tests: none new.
   - Gate: `node scripts/build.mjs --check`; `node --test --test-concurrency=1 tests/unit/*.test.mjs`; `cargo test -p pernix-rules --all-features --locked -- --test-threads=4`.
 
-- [ ] 7 Web: project History lines for expert events
+- [x] 7 Web: project History lines for expert events
   - Deps: 1
   - Files: web/src/project/History.tsx, web/src/project/History.test.tsx, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/project-history.spec.ts
   - Agent: claude:claude-haiku-5-5:high
