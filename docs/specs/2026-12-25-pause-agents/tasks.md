@@ -289,7 +289,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests (`pause.test.tsx`): Resume dialog with one stopping and one stopped project: stopping row disabled and not chosen, confirm reads "Resume 1 project".
   - Gate: Web gates, vitest `src/pause/pause.test.tsx src/shell/shell.test.tsx`.
 
-- [ ] 13 Web: board banner and item page banner
+- [x] 13 Web: board banner and item page banner
   - Deps: 12
   - Files: web/src/board/PausedBanner.tsx, web/src/board/BoardPage.tsx, web/src/board/board.css, web/src/item/Notice.tsx, web/src/item/item.test.tsx
   - Agent: claude:claude-opus-5-5:medium
