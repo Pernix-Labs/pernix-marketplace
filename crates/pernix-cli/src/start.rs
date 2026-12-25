@@ -1279,7 +1279,11 @@ pub(crate) fn entry_fix(f: &EntryFix, err: &mut dyn Write) {
         return;
     }
     if let Some(no_model) = f.delta {
-        let verb = if no_model || l.flag == "effort" { "add" } else { "change to" };
+        let verb = if no_model || l.flag == "effort" {
+            "add"
+        } else {
+            "change to"
+        };
         let _ = writeln!(err, "fix: {verb} --{} {}", l.flag, l.first);
         return;
     }
