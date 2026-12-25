@@ -153,7 +153,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests (`tests/project.rs`, scratch pernixd): foreman pause with quote of two projects, `project show --json` has both pauses, resume one, a second pause of a paused project exits 10, foreman without `--quote` exits 10 `HumanWordRequired`.
   - Gate: Rust gates, crates `pernix-api`, `pernix-cli` (`--test project --test parity`).
 
-- [ ] 4 Pause and resume watch lines on the doorbell
+- [x] 4 Pause and resume watch lines on the doorbell
   - Deps: 2
   - Files: crates/pernix-engine/src/watch.rs, crates/pernix-engine/src/core.rs, crates/pernix-api/src/watch.rs, crates/pernix-cli/src/line.rs, crates/pernix-engine/tests/watch.rs
   - Agent: claude:claude-opus-5-5:medium
