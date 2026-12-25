@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': 'aa67be66998e11538bc9b3152c6342ff447a3e7cfd4de1c187964bea963089c9',
+  'src/pernix/skills/pernix/SKILL.src.md': '85a3f2e672cefa9af3fcc1baf8a4f9f34e9dc52edfc7968ef796330072c1434c',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -155,10 +155,10 @@ test('coordinator is model-invocable', () => {
 })
 
 // Foreman only: 28 400 B, the largest emit (agy, 28 399 B) plus 1 B, for the note and role-agent lines of it_0c94d99892 (coordinator O1); before, 28 195 B: the largest emit (agy, 27 895 B) plus 300 B, for the notes and abandoned-dispose rules (it_3402bde059, foreman ruling msg_bc6a5e00f791); before, 27 000 B (foreman ruling 2026-12-15, D4 reboot procedure of it_d9424794d6); before, 26 000 B, the measured largest emit rounded up (foreman size ruling O4, manuals-project-store task 3; review fixes, foreman msg_e1c5aa8369ef; review nits, msg_58cd3011ca57; P119 Task and Spike, foreman msg_b24316cde4f2).
-// pernix-coordinator SKILL.md: 24 400 B for the R9-1 review-round rules (coordinator ruling msg_9ca9a99f6786); 25 000 B for the one-author-per-doc rules (it_d11dd5437d, coordinator ruling msg_19d90b646a39).
-// Foreman cap 31482 B: largest emit (agy, 31 481 B) plus 1 B, for the Messages section of it_41b769506c, after cutting repeated words (foreman ruling 2026-12-20). Before: 29480 B, largest emit (agy, 29 479 B) rounded up, for it_f18cf41106 (priority, size and category text, after four cut lines; foreman msg_d300e247aa3a). Before: 29400 B, the largest emit (agy, 29 399 B) rounded up, for it_ed724e9415 and it_0c94d99892 after the merge of main (foreman ruling 2026-12-18).
+// pernix-coordinator SKILL.md: 24 400 B for the R9-1 review-round rules (coordinator ruling msg_9ca9a99f6786); 25 000 B for the one-author-per-doc rules (it_d11dd5437d, coordinator ruling msg_19d90b646a39). 25 500 B: largest emit (claude, 25 469 B) under a cap just above the real size, for the expert rules (foreman ruling msg_bbde525433a2, 2026-12-25: shorten first, then a cap just above the real size). Before: 25 100 B.
+// Foreman cap 32500 B: largest emit (agy, 32 481 B) under a cap just above the real size, for the expert steps (foreman ruling msg_bbde525433a2, 2026-12-25). Before: 31482 B: largest emit (agy, 31 481 B) plus 1 B, for the Messages section of it_41b769506c, after cutting repeated words (foreman ruling 2026-12-20). Before: 29480 B, largest emit (agy, 29 479 B) rounded up, for it_f18cf41106 (priority, size and category text, after four cut lines; foreman msg_d300e247aa3a). Before: 29400 B, the largest emit (agy, 29 399 B) rounded up, for it_ed724e9415 and it_0c94d99892 after the merge of main (foreman ruling 2026-12-18).
 test('each manual file at most 24000 bytes', () => {
-  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 31482 : rel.endsWith('pernix-coordinator/SKILL.md') ? 25100 : 24000), `${rel} ${raw(rel).length} B`)
+  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= (AGENTS.includes(rel) ? 32500 : rel.endsWith('pernix-coordinator/SKILL.md') ? 25500 : 24000), `${rel} ${raw(rel).length} B`)
 })
 
 test('reference files named from the skill body', () => {
@@ -1175,6 +1175,8 @@ function transitions() {
 // Non-transition commands: the rule text that grants roles (`who`, Role names or RoleSet consts), optional `grants` when
 // that text names no Role (an independence check), and the stage guard (`stage`, its Status names).
 const GUARDS = {
+  // until tasks 4 and 5: expert add, deleted with the expert block of tests/helpers/cli-forms.mjs
+  'expert add': { path: 'src/pernix/agents/pernix-foreman.src.md', who: /pernix expert add/, grants: ['FM'] },
   'doc upload': { file: 'docs.rs', who: /let author = [^\n]*/ },
   'doc submit': { file: 'docs.rs', who: /let author = [^\n]*/ },
   'doc approve <x> <x> --via verbal': { file: 'docs.rs', who: /\(false, true, Via::Verbal\) => Approver::Human/, grants: ['FM'] },
@@ -1226,7 +1228,8 @@ const GUARDS = {
 // Forms that change no item: local Orca and git work, reads, the daemon and the watch.
 const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'repo sync', 'worker dispose', 'worker sweep', 'worker rm-worktree',
   'message list', 'message show', 'message ask', 'message finish', 'limit', 'limit set',
-  'project show', 'project charter', 'project rulings', 'project context', 'project context show', 'project history']
+  'project show', 'project charter', 'project rulings', 'project context', 'project context show', 'project history',
+  'expert show'] // until tasks 4 and 5: read only, deleted with the expert block of tests/helpers/cli-forms.mjs
 
 const ROLE_TABLE = [
   // Foreman
@@ -1274,6 +1277,8 @@ const ROLE_TABLE = [
   ['F', 'FM', 'project ruling add --project <x> --quote ""', '-'],
   ['F', 'FM', 'project context add', '-'],
   ['F', 'FM', 'project context rm', '-'],
+  // until tasks 4 and 5: expert add, deleted with the expert block of tests/helpers/cli-forms.mjs
+  ['F', 'FM', 'expert add <x> --about "" --persona-file <x> --reason ""', '-'],
   ['F', '!FM', 'project charter edit', '-'],
   ['F', '!FM', 'project ruling retire', '-'],
   ['F', '!FM', 'migrate', '-'],
