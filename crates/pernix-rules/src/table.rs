@@ -413,7 +413,9 @@ pub fn move_row<B: Board>(
         word && actor_allowed(r, item, roles, Action::Move(to), input.quote.is_some()).is_ok()
             && evaluate(r, item, to, roles, input, board, cap).is_ok()
     };
-    Some(if !accepts(row) && accepts(t19) {
+    // A PR closed unmerged leaves only T19: its refusal names what is left (it_a420aa4cb8).
+    let closed = item.pr.as_ref().is_some_and(|p| p.closed_at.is_some());
+    Some(if !accepts(row) && (closed || accepts(t19)) {
         t19
     } else {
         row

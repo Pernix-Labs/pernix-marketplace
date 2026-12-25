@@ -3,7 +3,7 @@
 
 mod support;
 
-use pernix_model::{Assignee, ItemType, Op, Outcome, PreFailure, RuleError, Status};
+use pernix_model::{Assignee, ItemType, Op, Outcome, PreFailure, RowId, RuleError, Status};
 use pernix_rules::{EdgeState, apply, edge_state};
 use support::*;
 
@@ -67,6 +67,20 @@ fn done_without_pr_needs_word_and_no_open_pr() {
     assert!(matches!(
         got,
         Err(RuleError::Preconditions(r)) if r.primary == PreFailure::AssignmentNotEnded
+    ));
+
+    // In PR, the PR closed unmerged, the assignment open: the refusal is T19's, never T14's.
+    let mut closed = fixture(ItemType::Spec, Status::Pr);
+    let mut pr = fixture(ItemType::Spec, Status::Done).pr.unwrap();
+    pr.merged = None;
+    pr.closed_at = Some(NOW);
+    closed.pr = Some(pr);
+    closed.assignments = fixture(ItemType::Spec, Status::InProgress).assignments;
+    let got = apply(&mut closed, cmd("k6", mv(Status::Done)), &H, &ctx(&board));
+    assert!(matches!(
+        got,
+        Err(RuleError::Preconditions(r))
+            if r.row == RowId::T19 && r.primary == PreFailure::AssignmentNotEnded
     ));
 }
 

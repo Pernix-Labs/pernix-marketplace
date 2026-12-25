@@ -414,6 +414,16 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
     if (v.action === "start")
       return v.role === "H" ? "Only the foreman starts workers" : "Only you can request a start";
     if (v.action === "override" && ctx.limit) return "Only you or the foreman can change the limit";
+    // Spec and Task only: a Spike's Done (T15) also allows its assignee.
+    if (
+      typeof v.action === "object" &&
+      v.action.move === "done" &&
+      ctx.item &&
+      ctx.item.type !== "spike"
+    )
+      return openPr(ctx.item) !== null
+        ? "Only the foreman or the human can move an item to Done."
+        : "Only the human, or the foreman on the human's word, can close an item without a pull request.";
     return `${cap(roleText(v.role))} may not ${actionText(v.action)}.`;
   }
   if ("human-only" in e) return `Only you may ${actionText(e["human-only"].action)}.`;
@@ -536,6 +546,12 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   return assertNever(e, fallback);
 }
 
+/** The number of the item's linked pull request while it is open, else null. */
+function openPr(item: ItemView): number | null {
+  const pr = item.pr;
+  return pr && pr.merged === null && pr.closedAt === undefined ? pr.number : null;
+}
+
 export function preFailureSegs(f: PreFailure, ctx: RuleCtx = {}): Seg[] {
   if (typeof f === "object" && "dependency-unresolved" in f)
     return ["Waits until ", idSeg(f["dependency-unresolved"].target), " is Done."];
@@ -603,7 +619,12 @@ export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
     case "reason-required":
       return "Needs a reason.";
     case "not-merged":
-      return "Not merged yet.";
+    case "pr-linked": {
+      const n = ctx.item ? openPr(ctx.item) : null;
+      return n === null
+        ? "Not merged yet."
+        : `Pull request #${n} is still open. The item closes after its merge.`;
+    }
     // Done without a pull request (T19) says what to do; T14 and T15 keep the short texts.
     case "cleanup-pending":
       return ctx.row === "T19"
@@ -641,8 +662,6 @@ export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
       return "Needs a follow-up item, or a reason for none.";
     case "review-not-on-head":
       return "The passed review round is not on the current head.";
-    case "pr-linked":
-      return "A pull request is linked: it closes through the PR column.";
     default:
       return assertNever(f, "Not allowed");
   }

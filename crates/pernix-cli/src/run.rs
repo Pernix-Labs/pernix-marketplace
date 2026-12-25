@@ -311,7 +311,11 @@ impl Runner<'_> {
             // RG2: the refusal names the open coords from the item; an unlinked one its next step.
             if head.status >= 300
                 && let Some(id) = match (plan.shape, step) {
-                    (Shape::Move(id), _) if out::dag_incomplete(&body) => Some(id),
+                    (Shape::Move(id), _)
+                        if out::dag_incomplete(&body) || out::done_refused(&body) =>
+                    {
+                        Some(id)
+                    }
                     (shape, Step::Mutate { route, .. }) if out::unlinked(&body, shape) => {
                         match route.id {
                             Some(crate::build::Ref::Id(id)) => Some(id),
@@ -991,6 +995,12 @@ fn answer(
                     && out::unlinked(body, r.plan.shape)
                 {
                     out::link_step(err, item);
+                }
+                if let Some(item) = &r.item
+                    && matches!(r.plan.shape, Shape::Move(_))
+                    && out::done_refused(body)
+                {
+                    out::done_step(err, body, item);
                 }
                 if let Some(f) = &r.fix
                     && !global.json

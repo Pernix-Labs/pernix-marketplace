@@ -1432,6 +1432,48 @@ fn limit_full(e: &Error<'_>) -> Option<(u16, u16)> {
     }
 }
 
+/// Whether `body` refuses a move to Done for the actor, or because the PR is not merged or still
+/// linked: [`done_step`] names who may or the open PR from the item.
+pub fn done_refused(body: &[u8]) -> bool {
+    let Ok(v) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    let Ok(e) = Error::deserialize(&v) else {
+        return false;
+    };
+    let ErrorDetail::Rule(r) = &e.detail else {
+        return false;
+    };
+    match &**r {
+        RuleError::ActorNotAllowed {
+            action: pernix_model::Action::Move(Status::Done),
+            ..
+        } => true,
+        RuleError::Preconditions(p) => {
+            matches!(p.primary, PreFailure::NotMerged | PreFailure::PrLinked)
+        }
+        _ => false,
+    }
+}
+
+/// The next step after a [`done_refused`] refusal on `item`. A Spike prints none: its Done (T15)
+/// also allows its assignee.
+pub fn done_step(err: &mut dyn Write, body: &[u8], item: &Value) {
+    let pr = &item["pr"];
+    let open = pr["merged"].is_null() && pr["closedAt"].is_null();
+    let number = pr["number"].as_u64().filter(|_| open);
+    let actor = serde_json::from_slice::<Value>(body)
+        .is_ok_and(|v| v["detail"]["rule"].get("actor-not-allowed").is_some());
+    let step = match (actor, number) {
+        (true, _) if item["type"] == "spike" => return,
+        (true, Some(_)) => "Only the foreman or the human can move an item to Done.".to_owned(),
+        (true, None) => "Only the human, or the foreman on the human's word, can close an item without a pull request.".to_owned(),
+        (false, Some(n)) => format!("Pull request #{n} is still open. The item closes after its merge."),
+        (false, None) => return,
+    };
+    let _ = writeln!(err, "  next step: {step}");
+}
+
 /// What to do about a refused Done without a pull request (T19); T14 and T15 print none.
 fn t19_step(p: &PreconditionReport) -> Option<&'static str> {
     if p.row != RowId::T19 {
@@ -1811,6 +1853,34 @@ mod tests {
             t19("cleanup-done", "cleanup-pending"),
             "rule: m\n  failed: cleanup-done\n  next step: the work folder of an agent is not cleaned up yet. The foreman removes it, or records it as kept, first.\n"
         );
+        // A refused Done says who may (TC2), or names the open PR from the item (TC5).
+        let step = |body: &str, item: Value| {
+            assert!(done_refused(body.as_bytes()));
+            let mut e = Vec::new();
+            done_step(&mut e, body.as_bytes(), &item);
+            String::from_utf8(e).unwrap()
+        };
+        let actor = r#"{"kind":"rule","detail":{"rule":{"actor-not-allowed":{"role":"AS","action":{"move":"done"}}}},"message":"m"}"#;
+        let merge = r#"{"kind":"rule","detail":{"rule":{"preconditions":{"row":"T14","checked":["merged-recorded"],"failed":["merged-recorded"],"primary":"not-merged"}}},"message":"m"}"#;
+        let open = serde_json::json!({"type": "task", "pr": {"number": 7, "merged": null}});
+        let none = serde_json::json!({"type": "task", "pr": null});
+        assert_eq!(
+            step(actor, none.clone()),
+            "  next step: Only the human, or the foreman on the human's word, can close an item without a pull request.\n"
+        );
+        assert_eq!(
+            step(actor, open.clone()),
+            "  next step: Only the foreman or the human can move an item to Done.\n"
+        );
+        assert_eq!(
+            step(actor, serde_json::json!({"type": "spike", "pr": null})),
+            ""
+        );
+        assert_eq!(
+            step(merge, open),
+            "  next step: Pull request #7 is still open. The item closes after its merge.\n"
+        );
+        assert_eq!(step(merge, none), "");
     }
 
     #[test]
