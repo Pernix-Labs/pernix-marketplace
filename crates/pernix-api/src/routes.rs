@@ -105,6 +105,8 @@ pub struct App {
     pub focus: Arc<Mutex<pernix_engine::pernix_orca::Focus>>,
     /// Added listeners (listen-addresses C5).
     pub listen: Arc<Listen>,
+    /// `Core::paused_lines`: the `Pernix-Paused` header of a CLI caller (pause-agents C6).
+    pub paused_lines: pernix_engine::core::PausedLines,
 }
 
 /// Open-token issuer shared by the mint route and `Running::issue_open_token`.
@@ -348,7 +350,39 @@ pub fn router() -> Router<Conn> {
         // (R5.11); `uploads` reads a raw `Body`, which this does not limit.
         .layer(DefaultBodyLimit::max(cap(JSON_MAX)))
         .layer(axum::middleware::from_fn(resend_cookie))
+        .layer(axum::middleware::from_fn(paused_header))
         .layer(axum::middleware::map_response(secure))
+}
+
+/// Filled by `Who` for a verified CLI agent of a paused project (pause-agents C6).
+#[derive(Clone, Default)]
+struct Paused(Arc<Mutex<Option<HeaderValue>>>);
+
+async fn paused_header(mut req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let slot = Paused::default();
+    req.extensions_mut().insert(slot.clone());
+    let mut r = next.run(req).await;
+    if let Some(v) = lock(&slot.0).take() {
+        r.headers_mut().insert("pernix-paused", v);
+    }
+    r
+}
+
+/// Puts the caller's pause line into the `Paused` slot; empty map: no lookup.
+fn note_paused(parts: &Parts, app: &App, handle: Handle) {
+    let lines = Arc::clone(&lock(&app.paused_lines));
+    if lines.is_empty() {
+        return;
+    }
+    let first = app.published().terms.first(handle);
+    if let (Some(slot), Some(Ok(v))) = (
+        parts.extensions.get::<Paused>(),
+        lines
+            .get(&first)
+            .map(|l| HeaderValue::from_bytes(l.as_bytes())),
+    ) {
+        *lock(&slot.0) = Some(v);
+    }
 }
 
 /// Filled by `Who` on a signed-in UI request, so every use restarts the browser's
@@ -501,6 +535,7 @@ impl FromRequestParts<Conn> for Who {
                         // can both wait on a held core. The record stays in memory until next save.
                         let persist = parts.uri.path() != STOP;
                         let mut a = verified(app, &c, me.as_ref(), persist).await?;
+                        note_paused(parts, app, a.handle);
                         // Stop logs the handle only, and the lookup would wait for a repo open.
                         if parts.uri.path() == STOP {
                             return Ok(Who {

@@ -356,6 +356,19 @@ fn open_repo_mut(s: &mut Slot) -> Result<&mut Repo, CoreError> {
 /// A slot's repo (`orca_id`, path): net folds find their slot by it, not by position.
 pub type SlotKey = (Box<str>, PathBuf);
 
+/// First handle -> stderr line of a paused project's agent (pause-agents C6).
+pub type PausedLines = Arc<std::sync::Mutex<Arc<HashMap<Handle, Box<str>>>>>;
+
+/// R3.7 text: `Agents are paused in <project>: <reason>. Wait for resume.`
+fn paused_line(project: &str, reason: Option<&str>) -> Box<str> {
+    // One header line: a reason's line breaks become spaces.
+    let reason = reason.map(|r| r.replace(char::is_control, " "));
+    match reason {
+        Some(r) => format!("Agents are paused in {project}: {r}. Wait for resume.").into(),
+        None => format!("Agents are paused in {project}. Wait for resume.").into(),
+    }
+}
+
 /// Errors of the command and read paths; `pernix-api` maps them to `wire::Error`.
 #[derive(Debug)]
 pub enum CoreError {
@@ -440,6 +453,8 @@ pub struct Core {
     scan_ms: Option<u64>,
     /// Bumped per `Index::scan`; the meter holds after each change (R3.2).
     scans: Arc<AtomicU32>,
+    /// First handle of each open assignee in a paused project -> its stderr line (pause-agents C6).
+    paused_lines: PausedLines,
     /// Test seam (auto-merge-default R3.5): runs in `command` after `repo.save`, before `after_write`.
     #[cfg(feature = "seams")]
     after_save_hook: Option<Box<dyn FnMut() + Send>>,
@@ -775,6 +790,7 @@ impl Core {
             settings,
             scan_ms: None,
             scans: Arc::new(AtomicU32::new(0)),
+            paused_lines: PausedLines::default(),
             #[cfg(feature = "seams")]
             after_save_hook: None,
             #[cfg(feature = "seams")]
@@ -817,15 +833,26 @@ impl Core {
             .filter_map(|(p, _)| parse_project_key(p).ok())
             .map(|k| (k, Vec::new()))
             .collect();
+        let mut lines = HashMap::new();
         if !a.is_empty() {
             for o in &self.open {
-                if let Some(ix) = self.index.index(o.item)
-                    && let Some(hs) = a.get_mut(self.index.project(self.index.get(ix)))
-                {
+                let Some(ix) = self.index.index(o.item) else {
+                    continue;
+                };
+                let k = self.index.project(self.index.get(ix));
+                if let Some(hs) = a.get_mut(k) {
                     hs.push(o.handle);
+                    let reason = self
+                        .project_pause(k.as_str())
+                        .and_then(|c| c.reason.as_deref());
+                    lines.insert(o.handle, paused_line(k.as_str(), reason));
                 }
             }
         }
+        *self
+            .paused_lines
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(lines);
         self.watch.set_pause_audience(a);
     }
 
@@ -1077,6 +1104,11 @@ impl Core {
     /// Cold scan counter, shared with the Orca thread's meter (R3.2 hold).
     pub fn scans(&self) -> Arc<AtomicU32> {
         Arc::clone(&self.scans)
+    }
+
+    /// The map `note_pause_audience` rebuilds, shared with the CLI listener (pause-agents C6).
+    pub fn paused_lines(&self) -> PausedLines {
+        Arc::clone(&self.paused_lines)
     }
 
     /// Last cold scan duration in ms (R1.6).

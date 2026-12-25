@@ -702,6 +702,7 @@ async fn serve(
         stop: Notify::new(),
         focus: Arc::new(Mutex::new(pernix_engine::pernix_orca::Focus::new(&p.orca))),
         listen: p.listen,
+        paused_lines: lock(&p.core).paused_lines(),
     });
     let router = routes::router();
     // Loopback first, then the stored addresses, before `ready` (R2.1).
