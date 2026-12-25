@@ -257,7 +257,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests (`controls.test.tsx`): busy `IconButton` is focusable, has `aria-disabled` and `aria-busy`, keeps its name, click does nothing.
   - Gate: Web gates, vitest `src/ui/controls.test.tsx`.
 
-- [ ] 11 Web texts for pause banners and the restart sentence
+- [x] 11 Web texts for pause banners and the restart sentence
   - Deps: 1
   - Files: web/src/text/pause.ts, web/src/text/pause.test.ts
   - Agent: claude:claude-haiku-5-5:high
