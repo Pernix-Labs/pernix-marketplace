@@ -46,19 +46,19 @@ async function settingsPage(page: Page, fake: Fake) {
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
 }
 
-/** Wheels to the top and returns once the page has handled the event: `mouse.wheel` does not wait for that, and until then the card may still be followed. One wheel can stop short (Linux mobile moved 50 px), so wheel again until the top. */
+/** Wheels to the top. Returns the scroll positions before the wheel and when the page handled its event: `mouse.wheel` does not wait for that. */
 async function wheelToTop(page: Page) {
-  await expect(async () => {
-    await page.evaluate(() => {
-      const w = window as unknown as { pxWheel: Promise<unknown> };
-      w.pxWheel = new Promise((ok) => addEventListener("wheel", ok, { once: true }));
-    });
-    await page.mouse.wheel(0, -2000);
-    await page.evaluate(() =>
-      (window as unknown as { pxWheel: Promise<unknown> }).pxWheel.then(() => {}),
-    );
-    expect(await page.evaluate(() => scrollY)).toBe(0);
-  }).toPass();
+  const before = await page.evaluate(() => {
+    const w = window as unknown as { pxWheel: Promise<number> };
+    w.pxWheel = new Promise((ok) => addEventListener("wheel", () => ok(scrollY), { once: true }));
+    return scrollY;
+  });
+  await page.mouse.wheel(0, -2000);
+  const atEvent = await page.evaluate(
+    () => (window as unknown as { pxWheel: Promise<number> }).pxWheel,
+  );
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  return { before, atEvent };
 }
 
 test("Board button opens Settings, focuses the card and scrolls to it", async ({ fake, page }) => {
@@ -164,7 +164,9 @@ test("user scrolls while Settings loads, then the status arrives: scroll stays",
   await emptyBoard(page, fake);
   await page.getByRole("link", { name: "Start a foreman" }).click();
   await expect(card(page)).toBeFocused();
-  await wheelToTop(page);
+  const { before, atEvent } = await wheelToTop(page);
+  // The page sees the wheel before it scrolls: a resize between the scroll and its event pulled the scroll back to the card.
+  expect(atEvent).toBeGreaterThanOrEqual(before);
   release();
   await expect(page.getByRole("region", { name: "Items", exact: true })).not.toHaveAttribute(
     "aria-busy",

@@ -48,6 +48,19 @@ async function scan(page: Page, path: string, scheme: "light" | "dark") {
   // Lazy tabs and panels mark loading with aria-busy, so scan only the settled page.
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   await expect(page.getByText("Loading items")).toHaveCount(0);
+  // A fade mixes old and new colours, so wait until no finite transition or animation runs; spinners loop forever.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter(
+              (a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity,
+            ).length,
+      ),
+    )
+    .toBe(0);
   const axe = new AxeBuilder({ page });
   const { violations } = await (scheme === "light"
     ? axe.withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
