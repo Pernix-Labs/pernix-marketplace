@@ -549,7 +549,7 @@ impl Closer {
                 }
             });
         if let Err(e) = spawned {
-            eprintln!("pernixd: no thread for expert terminal closes: {e}");
+            eprintln!("pernixd: no thread to close expert terminals: {e}");
         }
         Closer {
             tx,

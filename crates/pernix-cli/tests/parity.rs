@@ -623,7 +623,7 @@ fn project_forms_map_routes() {
             "add-note" => format!(r#"{{"kind":"{kind}","title":"t","text":"x"}}"#),
             "set-role-agent" => format!(r#"{{"kind":"{kind}","role":"qa","entry":null}}"#),
             "add-expert" => {
-                format!(r#"{{"kind":"{kind}","name":"n","description":"d","persona":"p"}}"#)
+                format!(r#"{{"kind":"{kind}","name":"n","description":"d","instructions":"p"}}"#)
             }
             "edit-expert" | "rm-expert" => {
                 format!(r#"{{"kind":"{kind}","expert":"pe_0000000000"}}"#)
