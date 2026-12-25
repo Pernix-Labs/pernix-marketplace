@@ -40,6 +40,7 @@ impl Published {
                     TermIndex::build(&snap.terminals.rows, &snap.runs.rows, &snap.workers.rows);
                 if let Some(p) = prev {
                     t.set_ids(Arc::clone(p.terms.ids()));
+                    t.set_assignees(Arc::clone(p.terms.assignees()));
                 }
                 Arc::new(t)
             }

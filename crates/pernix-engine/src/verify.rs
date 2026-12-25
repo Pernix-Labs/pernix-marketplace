@@ -1,7 +1,7 @@
 //! Agent claim verification (R4.3-R4.6): rules a/b over the terminals section, foreman roots.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use pernix_model::text::parse_agent_name;
 use pernix_model::wire::VerifyReason;
@@ -52,13 +52,18 @@ pub struct TermIndex {
     busy: Box<[u64]>,
     /// Identity records of changed agents; empty until set.
     ids: Arc<Identities>,
+    /// Open agent assignments on the board; empty until set.
+    assignees: Assignees,
 }
+
+/// Sorted `fnv64` of the record handles of open agent assignments, written by `Core` (R4.6).
+pub type Assignees = Arc<Mutex<Arc<[u64]>>>;
 
 /// Orca's tab id for a pane whose tab is not open (`pty:<ptyId>`).
 const PLACEHOLDER_TAB: &str = "pty:";
 const UNKNOWN: &str = "unknown";
 
-fn fnv64(s: &str) -> u64 {
+pub(crate) fn fnv64(s: &str) -> u64 {
     Fnv::new().bytes(s.as_bytes()).finish()
 }
 
@@ -148,14 +153,27 @@ impl TermIndex {
         &self.ids
     }
 
-    /// R4.6: claim bits ignored. A coordinator on any handle of the agent, and on no unsettled dispatch.
+    pub fn set_assignees(&mut self, a: Assignees) {
+        self.assignees = a;
+    }
+
+    pub fn assignees(&self) -> &Assignees {
+        &self.assignees
+    }
+
+    /// R4.6: claim bits ignored. A coordinator on any handle of the agent, on no unsettled
+    /// dispatch, and holding no open assignment on the board.
     pub fn is_foreman(&self, handle: &str) -> bool {
         let hs = self.ids.handles(handle, self);
         let any = |set: &[u64]| {
             hs.iter()
                 .any(|h| set.binary_search(&fnv64(h.as_str())).is_ok())
         };
-        any(&self.coords) && !any(&self.busy)
+        let open = self
+            .assignees
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        any(&self.coords) && !any(&self.busy) && !any(&open[..])
     }
 }
 
