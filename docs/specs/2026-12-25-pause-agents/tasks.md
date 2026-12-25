@@ -243,7 +243,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Over a cap after cutting: stop and ask the coordinator with the byte numbers. Never raise a cap in `tests/unit/pernix-manuals.test.mjs` without that answer.
   - Gate: Manual gates.
 
-- [ ] 10 Web parts: pause and play icons, busy icon button, banner icon action
+- [x] 10 Web parts: pause and play icons, busy icon button, banner icon action
   - Files: web/src/ui/icons.ts, web/src/ui/IconButton.tsx, web/src/ui/ui.css, web/src/ui/controls.css, web/src/ui/Banner.tsx, web/src/item/edit.css, web/src/ui/controls.test.tsx
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
