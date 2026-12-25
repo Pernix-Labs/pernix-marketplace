@@ -366,7 +366,7 @@ impl Runner<'_> {
             _ => return None,
         };
         let filled = |at: &str| sent.holes.iter().any(|f| &*f.at == at);
-        let (prefix, agent, model, effort, quote) = match v["kind"].as_str()? {
+        let (prefix, agent, model, effort, quote, delta) = match v["kind"].as_str()? {
             "set-role-agent" => {
                 let e = &v["entry"];
                 (
@@ -375,21 +375,24 @@ impl Runner<'_> {
                     e["model"].clone(),
                     e["effort"].clone(),
                     v["quote"].clone(),
+                    None,
                 )
             }
             "edit-agent-model" if filled("/agent") => return None,
             "edit-agent-model" => {
+                let no_model = filled("/model") || v["model"].is_null();
                 let model = if filled("/model") {
                     self.item.as_ref()?["model"].clone()
                 } else {
                     v["model"].clone()
                 };
                 (
-                    format!("pernix item edit {id}"),
+                    String::new(),
                     v["agent"].clone(),
                     model,
                     Value::Null,
                     Value::Null,
+                    Some(no_model),
                 )
             }
             _ => return None,
@@ -412,6 +415,7 @@ impl Runner<'_> {
             model,
             effort,
             quote,
+            delta,
         })
     }
 

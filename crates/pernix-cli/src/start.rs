@@ -1262,16 +1262,25 @@ pub(crate) struct EntryFix {
     pub effort: Value,
     /// `Null` where the command takes no quote.
     pub quote: Value,
+    /// `item edit`: print only the flag to add or change (`Some(true)`: the call had no
+    /// `--model`), so no later flag of the call is lost.
+    pub delta: Option<bool>,
 }
 
 /// A `ModelMissing` refusal of an item's entry: the models or efforts Orca lists, and a fix line
-/// with every flag of the refused call, the first listed value in place of the one it changes.
+/// with every flag of the refused call, the first listed value in place of the one it changes,
+/// or for `item edit` only that flag.
 pub(crate) fn entry_fix(f: &EntryFix, err: &mut dyn Write) {
     use std::fmt::Write as _;
     let Some(l) = list_fix(&f.agents, &f.agent, &f.model, err) else {
         return;
     };
     if l.empty {
+        return;
+    }
+    if let Some(no_model) = f.delta {
+        let verb = if no_model || l.flag == "effort" { "add" } else { "change to" };
+        let _ = writeln!(err, "fix: {verb} --{} {}", l.flag, l.first);
         return;
     }
     let mut line = f.prefix.clone();

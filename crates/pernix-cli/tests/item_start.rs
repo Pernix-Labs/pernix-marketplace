@@ -920,9 +920,10 @@ fn unlisted_model_prints_fix() {
 }
 
 /// it_2bee73ab1e point 7: a refused item entry without a model prints the models Orca lists and
-/// the fix line, as `item start` does, for `item role-agent` and `item edit`. The fix repeats
-/// every flag of the refused call, the listed value in place of the changed one, so the printed
-/// line runs as it is.
+/// the fix line, as `item start` does, for `item role-agent` and `item edit`. The `item
+/// role-agent` fix repeats every flag of the refused call, the listed value in place of the
+/// changed one, so the printed line runs as it is. The `item edit` fix names only the flag to add
+/// or change, so no other flag of the call is lost.
 #[test]
 fn item_entry_model_refusal_prints_fix() {
     let (mut d, fakes, orca, _) = start_world("item-entry-model-fix");
@@ -988,17 +989,18 @@ fn item_entry_model_refusal_prints_fix() {
     let argv: Vec<&str> = fix.split(' ').skip(1).collect();
     let (code, out, err) = run(&d, &fakes, &env, &argv);
     assert_eq!(code, 0, "{out}{err}");
-    // An item edit with --agent and no model, then with an unlisted model: the fix keeps --agent.
-    for args in [
-        &["--agent", "claude"][..],
-        &["--agent", "claude", "--model", "nope"],
+    // An item edit with --agent and no model, then with an unlisted model: the fix names only
+    // the model, so the refused call's --effort is kept when it is run again.
+    for (args, fix) in [
+        (&["--agent", "claude", "--effort", "low"][..], "add"),
+        (&["--agent", "claude", "--model", "nope"], "change to"),
     ] {
         let argv = [&["item", "edit", &edit][..], args].concat();
         let (code, out, err) = run(&d, &fakes, &[], &argv);
         assert_eq!(code, 10, "{out}{err}");
         assert!(
             err.ends_with(&format!(
-                "\nmodels Orca lists for claude: sonnet-5.5 haiku-5-5\nfix: pernix item edit {edit} --agent claude --model sonnet-5.5\n"
+                "\nmodels Orca lists for claude: sonnet-5.5 haiku-5-5\nfix: {fix} --model sonnet-5.5\n"
             )),
             "{err}"
         );
