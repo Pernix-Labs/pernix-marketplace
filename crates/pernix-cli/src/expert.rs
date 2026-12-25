@@ -1,0 +1,589 @@
+//! `pernix expert` (experts D7, D14, Appendix B): add, edit, rm, show, list, log and verify.
+//! Writes go to `POST /api/project/commands`; reads to `GET /api/project`, `GET /api/agents` and
+//! `GET /api/items/{id}/consultations`. The expert-run guard is in `http::request`.
+
+use std::fmt::Write as _;
+use std::io::{self, Read, Write};
+
+use pernix_model::wire::{
+    AgentMatrixView, ConsultSessionView, ErrorKind, ExpertView, ProjectCommand, ProjectView,
+};
+use pernix_model::{
+    AgentName, ConsultId, EXPERT_AGENTS, ItemId, ModelName, PERSONA_MAX, RoleAgent,
+};
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::cli::{
+    Expert, ExpertArgs, ExpertList, ExpertLog, ExpertName, ExpertRm, ExpertVerify, ExpertWrite,
+    Global,
+};
+use crate::exit::{self, Local};
+use crate::http::Method;
+use crate::out::{self, actor, utc};
+use crate::project::{self, Daemon};
+use crate::{Env, build};
+
+pub fn run(
+    a: &ExpertArgs,
+    global: &Global,
+    env: &Env,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    match flow(a, global, env, out, err) {
+        Ok(()) => 0,
+        Err(code) => code,
+    }
+}
+
+fn flow(
+    a: &ExpertArgs,
+    global: &Global,
+    env: &Env,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let d = Daemon::open(global, env, err).ok_or(Local::Unreachable.code())?;
+    // The project key: `--project`, else the project of the repo at the current directory.
+    let key = |err: &mut dyn Write| match &a.project {
+        Some(k) => Ok(k.as_str().to_owned()),
+        None => project::default_key(&d, err),
+    };
+    match &a.verb {
+        Expert::Log(l) => log(&d, global, l, out, err),
+        Expert::Verify(v) => verify(&d, v, out, err),
+        Expert::Show(n) => show(&d, &key(err)?, n, global, out, err),
+        Expert::List(l) => list(&d, &key(err)?, l, global, out, err),
+        Expert::Add(w) => add(&d, &key(err)?, w, global, out, err),
+        Expert::Edit(w) => edit(&d, &key(err)?, w, global, out, err),
+        Expert::Rm(r) => rm(&d, &key(err)?, r, global, out, err),
+    }
+}
+
+// ---- reads ----
+
+/// `GET /api/project` of `key`, parsed.
+fn project_value(d: &Daemon, key: &str, err: &mut dyn Write) -> Result<Value, u8> {
+    let path = format!("/api/project?project={}", build::pct(key));
+    let body = d.answer(Method::Get, &path, &[], None, err)?;
+    serde_json::from_slice(&body).map_err(|_| project::internal(err))
+}
+
+/// `GET /api/agents`, parsed (the reads `pernix agents` shows).
+fn agents_value(d: &Daemon, err: &mut dyn Write) -> Result<Value, u8> {
+    let body = d.answer(Method::Get, "/api/agents", &[], None, err)?;
+    serde_json::from_slice(&body).map_err(|_| project::internal(err))
+}
+
+/// Live experts of a project view, add order.
+fn experts(v: &Value) -> Option<Vec<ExpertView<'_>>> {
+    let p = ProjectView::deserialize(v).ok()?;
+    Some(p.experts.unwrap_or_default())
+}
+
+/// The expert named `name`, case-insensitive (experts R10.2).
+fn find<'a, 'b>(list: &'a [ExpertView<'b>], name: &str) -> Option<&'a ExpertView<'b>> {
+    list.iter().find(|e| e.name.eq_ignore_ascii_case(name))
+}
+
+/// The expert of `name`, or a usage line naming the list command.
+fn named<'a, 'b>(
+    list: &'a [ExpertView<'b>],
+    name: &str,
+    err: &mut dyn Write,
+) -> Result<&'a ExpertView<'b>, u8> {
+    find(list, name).ok_or_else(|| {
+        project::usage(
+            err,
+            &format!("No expert named {name} in this project. Run pernix expert list."),
+        )
+    })
+}
+
+fn experts_or_internal<'a>(v: &'a Value, err: &mut dyn Write) -> Result<Vec<ExpertView<'a>>, u8> {
+    experts(v).ok_or_else(|| project::internal(err))
+}
+
+fn show(
+    d: &Daemon,
+    key: &str,
+    n: &ExpertName,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let v = project_value(d, key, err)?;
+    let list = experts_or_internal(&v, err)?;
+    let e = named(&list, &n.name, err)?;
+    if global.json {
+        return line(out, &to_json(e));
+    }
+    let mut s = String::new();
+    let _ = writeln!(s, "{}", e.name);
+    let _ = writeln!(s, "Ask it about: {}", e.description);
+    let _ = writeln!(s, "Agent: {}", agent_line(e));
+    let _ = writeln!(s, "Changed by {} at {}", actor(&e.by), utc(e.at));
+    if let Some(r) = &e.reason {
+        let _ = writeln!(s, "Reason: {r}");
+    }
+    match &e.instructions {
+        Some(t) => {
+            s.push_str("Instructions:\n");
+            for l in t.lines() {
+                let _ = writeln!(s, "  {l}");
+            }
+        }
+        None if e.instructions_hidden => {
+            s.push_str("Instructions: shown only to the human and the foreman.\n");
+        }
+        None => {}
+    }
+    write_out(out, &s)
+}
+
+fn agent_line(e: &ExpertView<'_>) -> String {
+    let mut parts = vec![e.agent.to_owned()];
+    parts.extend(e.model.map(str::to_owned));
+    parts.extend(e.effort.map(|x| x.as_str().to_owned()));
+    parts.join(" ")
+}
+
+fn list(
+    d: &Daemon,
+    key: &str,
+    l: &ExpertList,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let v = project_value(d, key, err)?;
+    let list = experts_or_internal(&v, err)?;
+    if global.json {
+        return line(out, &to_json(&list));
+    }
+    let av = agents_value(d, err)?;
+    let agents = AgentMatrixView::deserialize(&av).map_err(|_| project::internal(err))?;
+    let mut s = String::new();
+    match l.item {
+        Some(i) => {
+            let _ = writeln!(
+                s,
+                "Experts for {i}. Ask with: pernix expert ask \"<name>\" --item {i} \"<question>\""
+            );
+        }
+        None => s.push_str(
+            "Experts. Ask with: pernix expert ask \"<name>\" --item <id> \"<question>\"\n",
+        ),
+    }
+    if list.is_empty() {
+        s.push_str("No experts in this project. Only the human or the foreman can add one.\n");
+    } else {
+        s.push_str("Others:\n");
+        for e in &list {
+            let cant = if installed(&agents, e.agent) {
+                String::new()
+            } else {
+                format!(" (can't run: {} is not installed)", e.agent)
+            };
+            let _ = writeln!(s, "  {}{cant}: {}", e.name, e.description);
+        }
+    }
+    write_out(out, &s)
+}
+
+fn installed(m: &AgentMatrixView<'_>, agent: &str) -> bool {
+    m.agents.iter().any(|a| a.name == agent)
+}
+
+fn log(
+    d: &Daemon,
+    global: &Global,
+    l: &ExpertLog,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let raw = consultations_body(d, l.item, err)?;
+    let v: Value = serde_json::from_slice(&raw).map_err(|_| project::internal(err))?;
+    let all = Vec::<ConsultSessionView<'_>>::deserialize(&v).map_err(|_| project::internal(err))?;
+    let picked = pick(&all, l.session, l.item, err)?;
+    if global.json {
+        return match l.session {
+            None => line(out, &String::from_utf8_lossy(&raw)),
+            Some(_) => line(out, &to_json(&picked)),
+        };
+    }
+    let mut s = String::new();
+    if picked.is_empty() {
+        let _ = writeln!(s, "No expert chats on {}.", l.item);
+    }
+    for c in &picked {
+        let _ = writeln!(s, "{}  {}  asked by {}", c.id, c.expert, actor(&c.asker));
+        for t in &c.turns {
+            let _ = writeln!(s, "  #{} {}", t.turn, t.q);
+            match (&t.answer, t.failed) {
+                (Some(a), _) => {
+                    for ln in a.lines() {
+                        let _ = writeln!(s, "     {ln}");
+                    }
+                }
+                (None, Some(f)) => {
+                    let _ = writeln!(s, "     failed: {}", out::name(&f));
+                }
+                (None, None) => s.push_str("     still answering\n"),
+            }
+        }
+    }
+    write_out(out, &s)
+}
+
+/// `GET /api/items/{id}/consultations` as bytes (the `--json` body).
+fn consultations_body(d: &Daemon, item: ItemId, err: &mut dyn Write) -> Result<Vec<u8>, u8> {
+    let path = format!("/api/items/{item}/consultations");
+    d.answer(Method::Get, &path, &[], None, err)
+}
+
+/// The sessions to print: all, or the one `--session` names.
+fn pick<'a, 'b>(
+    all: &'a [ConsultSessionView<'b>],
+    session: Option<ConsultId>,
+    item: ItemId,
+    err: &mut dyn Write,
+) -> Result<Vec<&'a ConsultSessionView<'b>>, u8> {
+    let Some(cs) = session else {
+        return Ok(all.iter().collect());
+    };
+    let hit: Vec<_> = all.iter().filter(|c| c.id == cs).collect();
+    if hit.is_empty() {
+        return Err(project::usage(
+            err,
+            &format!("No chat {cs} on {item}. Leave out --session to start a new one."),
+        ));
+    }
+    Ok(hit)
+}
+
+// ---- writes ----
+
+fn add(
+    d: &Daemon,
+    key: &str,
+    w: &ExpertWrite,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let about = w
+        .about
+        .as_deref()
+        .ok_or_else(|| project::usage(err, "--about is required"))?;
+    let persona = persona(w, err)?
+        .ok_or_else(|| project::usage(err, "--persona or --persona-file is required"))?;
+    let agent = w.agent.unwrap_or_else(|| RoleAgent::builtin().agent);
+    let av = agents_value(d, err)?;
+    check_agent(
+        &av,
+        agent.as_str(),
+        w.model.map(|m| m.as_str().to_owned()),
+        err,
+    )?;
+    let cmd = ProjectCommand::AddExpert {
+        name: w.name.as_str().into(),
+        description: about.into(),
+        persona: persona.into(),
+        agent: (w.agent.is_some() || w.model.is_some() || w.effort.is_some()).then_some(
+            RoleAgent {
+                agent,
+                model: w.model,
+                effort: w.effort,
+            },
+        ),
+        reason: w.reason.as_deref().map(Into::into),
+    };
+    send(d, key, global, &cmd, out, err)
+}
+
+fn edit(
+    d: &Daemon,
+    key: &str,
+    w: &ExpertWrite,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let persona = persona(w, err)?;
+    let v = project_value(d, key, err)?;
+    let list = experts_or_internal(&v, err)?;
+    let cur = named(&list, &w.name, err)?;
+    let agent = edited_agent(w, cur, err)?;
+    if let Some(a) = agent {
+        let av = agents_value(d, err)?;
+        check_agent(
+            &av,
+            a.agent.as_str(),
+            a.model.map(|m| m.as_str().to_owned()),
+            err,
+        )?;
+    }
+    let cmd = ProjectCommand::EditExpert {
+        expert: cur.id,
+        name: None,
+        description: w.about.as_deref().map(Into::into),
+        persona: persona.map(Into::into),
+        agent,
+        reason: w.reason.as_deref().map(Into::into),
+    };
+    send(d, key, global, &cmd, out, err)
+}
+
+/// The agent of an edited expert: `None` when no agent flag is given. A changed agent keeps
+/// the old model and effort only when `--agent` is absent.
+fn edited_agent(
+    w: &ExpertWrite,
+    cur: &ExpertView<'_>,
+    err: &mut dyn Write,
+) -> Result<Option<RoleAgent>, u8> {
+    if w.agent.is_none() && w.model.is_none() && w.effort.is_none() {
+        return Ok(None);
+    }
+    let agent = match w.agent {
+        Some(a) => a,
+        None => AgentName::new(cur.agent).ok_or_else(|| project::internal(err))?,
+    };
+    let (old_model, old_effort) = if w.agent.is_none() {
+        (cur.model.and_then(ModelName::new), cur.effort)
+    } else {
+        (None, None)
+    };
+    Ok(Some(RoleAgent {
+        agent,
+        model: w.model.or(old_model),
+        effort: w.effort.or(old_effort),
+    }))
+}
+
+fn rm(
+    d: &Daemon,
+    key: &str,
+    r: &ExpertRm,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let v = project_value(d, key, err)?;
+    let list = experts_or_internal(&v, err)?;
+    let cur = named(&list, &r.name, err)?;
+    let cmd = ProjectCommand::RmExpert {
+        expert: cur.id,
+        reason: r.reason.as_deref().map(Into::into),
+    };
+    send(d, key, global, &cmd, out, err)
+}
+
+/// `--persona` or `--persona-file` text (`-` reads stdin); `None` when neither is given.
+fn persona(w: &ExpertWrite, err: &mut dyn Write) -> Result<Option<String>, u8> {
+    let text: String = match (&w.persona, &w.persona_file) {
+        (Some(t), _) => t.clone(),
+        (None, Some(p)) if p.as_os_str() == "-" => {
+            let mut s = String::new();
+            io::stdin()
+                .read_to_string(&mut s)
+                .map_err(|_| Local::Local.code())?;
+            s
+        }
+        (None, Some(p)) => project::read_text(p, err)?.into(),
+        (None, None) => return Ok(None),
+    };
+    if text.len() > PERSONA_MAX {
+        return Err(project::usage(
+            err,
+            "The instructions are over 100 KB. Shorten them.",
+        ));
+    }
+    Ok(Some(text))
+}
+
+/// The agent a new or changed expert runs on: claude only, installed here, its model in the
+/// catalog (the reads `pernix agents` uses).
+fn check_agent(
+    av: &Value,
+    agent: &str,
+    model: Option<String>,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    if !EXPERT_AGENTS.contains(&agent) {
+        return Err(project::usage(
+            err,
+            &format!("Experts can't run on {agent} yet. Use claude."),
+        ));
+    }
+    let m = AgentMatrixView::deserialize(av).map_err(|_| project::internal(err))?;
+    let Some(entry) = m.agents.iter().find(|a| a.name == agent) else {
+        return Err(project::usage(
+            err,
+            &format!(
+                "{agent} is not installed on this computer. Ask another expert or tell the human."
+            ),
+        ));
+    };
+    if let Some(model) = model
+        && !entry.models.iter().any(|x| x.id == model)
+    {
+        return Err(project::usage(
+            err,
+            &format!("{agent} has no model {model} on this computer. Tell the human."),
+        ));
+    }
+    Ok(())
+}
+
+/// Sends one project command; prints the daemon's summary, or its body with `--json`.
+fn send(
+    d: &Daemon,
+    key: &str,
+    global: &Global,
+    cmd: &ProjectCommand,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let k = project::idem_key(global).ok_or_else(|| {
+        let _ = writeln!(err, "no entropy for an idempotency key; pass --key");
+        Local::Local.code()
+    })?;
+    // shortcut: wire commands have no fallible serialize path.
+    let json = serde_json::to_vec(cmd).unwrap_or_default();
+    let path = format!("/api/project/commands?project={}", build::pct(key));
+    let body = d.answer(Method::Post, &path, &json, Some(&k), err)?;
+    if global.json {
+        return line(out, &String::from_utf8_lossy(&body));
+    }
+    let v: Value = serde_json::from_slice(&body).map_err(|_| project::internal(err))?;
+    line(out, v["summary"].as_str().unwrap_or("Saved."))
+}
+
+// ---- verify ----
+
+/// One `**Consulted** <name>, `cs_…#<turn>`` blockquote of a doc.
+struct Quote<'a> {
+    name: &'a str,
+    cs: &'a str,
+    turn: u32,
+    /// The quoted text, whitespace collapsed.
+    text: String,
+}
+
+/// Every blockquote whose first line is a Consulted header (design "Quote and verify").
+fn quotes(md: &str) -> Vec<Quote<'_>> {
+    let mut found = Vec::new();
+    let mut block: Vec<&str> = Vec::new();
+    for raw in md.lines().chain(std::iter::once("")) {
+        if let Some(rest) = raw.strip_prefix('>') {
+            block.push(rest.strip_prefix(' ').unwrap_or(rest));
+        } else if let Some((&first, body)) = block.split_first() {
+            if let Some((name, cs, turn)) = header(first) {
+                found.push(Quote {
+                    name,
+                    cs,
+                    turn,
+                    text: collapse(&body.join(" ")),
+                });
+            }
+            block.clear();
+        }
+    }
+    found
+}
+
+/// `**Consulted** <name>, `cs_<10 hex>#<turn>``.
+fn header(line: &str) -> Option<(&str, &str, u32)> {
+    let rest = line.strip_prefix("**Consulted** ")?;
+    let (name, cite) = rest.split_once(", `")?;
+    let cite = cite.strip_suffix('`')?;
+    let (cs, turn) = cite.split_once('#')?;
+    let hex = cs.strip_prefix("cs_")?;
+    if hex.len() != 10 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some((name, cs, turn.parse().ok()?))
+}
+
+fn collapse(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Each quote in order: pieces split on `…` must occur in the recorded answer, in order.
+fn judge(q: &Quote<'_>, sessions: &[ConsultSessionView<'_>]) -> (bool, String) {
+    let at = format!("{}#{}", q.cs, q.turn);
+    let hit = sessions
+        .iter()
+        .filter(|s| s.id.to_string() == q.cs)
+        .find_map(|s| s.turns.iter().find(|t| t.turn == q.turn).map(|t| (s, t)));
+    let Some((s, answer)) = hit.and_then(|(s, t)| Some((s, t.answer.as_ref()?))) else {
+        return (false, format!("unknown: no answer {at} on this item"));
+    };
+    if &*s.expert != q.name {
+        return (
+            false,
+            format!("wrong name: {at} was answered by {}", s.expert),
+        );
+    }
+    let answer = collapse(answer);
+    let mut from = 0;
+    for piece in q.text.split('…').map(collapse).filter(|p| !p.is_empty()) {
+        match answer[from..].find(piece.as_str()) {
+            Some(i) => from += i + piece.len(),
+            None => {
+                return (
+                    false,
+                    format!("changed: the quote does not match the answer in {at}"),
+                );
+            }
+        }
+    }
+    (true, format!("ok: matches {at}"))
+}
+
+fn verify(
+    d: &Daemon,
+    v: &ExpertVerify,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let text = project::read_text(&v.file, err)?;
+    let found = quotes(&text);
+    let raw = consultations_body(d, v.item, err)?;
+    let body: Value = serde_json::from_slice(&raw).map_err(|_| project::internal(err))?;
+    let sessions =
+        Vec::<ConsultSessionView<'_>>::deserialize(&body).map_err(|_| project::internal(err))?;
+    if found.is_empty() {
+        return line(out, &format!("no Consulted quotes in {}", v.file.display()));
+    }
+    let mut s = String::new();
+    let mut all = true;
+    for q in &found {
+        let (ok, msg) = judge(q, &sessions);
+        all &= ok;
+        let _ = writeln!(s, "{msg}");
+    }
+    write_out(out, &s)?;
+    if all {
+        Ok(())
+    } else {
+        Err(exit::code(ErrorKind::NotVerified))
+    }
+}
+
+// ---- output ----
+
+fn to_json<T: serde::Serialize>(v: &T) -> String {
+    // shortcut: wire views have no fallible serialize path.
+    serde_json::to_string(v).unwrap_or_default()
+}
+
+fn line(out: &mut dyn Write, s: &str) -> Result<(), u8> {
+    writeln!(out, "{s}").map_err(|_| Local::Local.code())
+}
+
+fn write_out(out: &mut dyn Write, s: &str) -> Result<(), u8> {
+    out.write_all(s.as_bytes()).map_err(|_| Local::Local.code())
+}

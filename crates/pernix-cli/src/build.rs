@@ -413,6 +413,8 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         Cmd::Migrate(_) => return Err(Usage("migrate: not a request form".into())),
         // `lib::run` hands `project` to `project::run` before planning.
         Cmd::Project(_) => return Err(Usage("project: not a request form".into())),
+        // `lib::run` hands `expert` to `expert::run` before planning.
+        Cmd::Expert(_) => return Err(Usage("expert: not a request form".into())),
     }
     Ok(p)
 }

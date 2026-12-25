@@ -264,6 +264,107 @@ pub enum Cmd {
     Migrate(MigrateArgs),
     /// Project charter, standing rulings, context and history.
     Project(ProjectArgs),
+    /// Ask expert agents for advice
+    #[command(after_help = crate::exit::EXPERT_HELP)]
+    Expert(ExpertArgs),
+}
+
+/// `pernix expert`: every verb takes `--project` and the global `--json`, as `pernix project`.
+#[derive(Debug, Args)]
+pub struct ExpertArgs {
+    /// Stored project key (default: the project of the repo at the current directory).
+    #[arg(long, global = true, value_name = "key", value_parser = de::<ProjectKey>)]
+    pub project: Option<ProjectKey>,
+    #[command(subcommand)]
+    pub verb: Expert,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Expert {
+    /// Add an expert
+    Add(ExpertWrite),
+    /// Change an expert
+    Edit(ExpertWrite),
+    /// Remove an expert. Past chats stay
+    Rm(ExpertRm),
+    /// Show one expert in full
+    Show(ExpertName),
+    /// List experts and how to ask them
+    List(ExpertList),
+    /// Show the messages of expert chats
+    Log(ExpertLog),
+    /// Check that Consulted quotes match the saved answers
+    Verify(ExpertVerify),
+}
+
+/// The fields of `add` (`--about`, one of the persona flags required) and `edit` (any of them).
+#[derive(Debug, Args)]
+pub struct ExpertWrite {
+    /// Name: 1-60 characters, letters, digits, space, `.`, `-`, `_`. For `edit`, the expert's name.
+    pub name: String,
+    /// One line: what to ask it about
+    #[arg(long)]
+    pub about: Option<String>,
+    /// The expert's instructions (flag names stay)
+    #[arg(long, conflicts_with = "persona_file")]
+    pub persona: Option<String>,
+    /// The expert's instructions (flag names stay); `-` reads stdin
+    #[arg(long, value_name = "path", conflicts_with = "persona")]
+    pub persona_file: Option<PathBuf>,
+    /// Agent of the expert (only claude in this version)
+    #[arg(long, value_parser = de::<AgentName>)]
+    pub agent: Option<AgentName>,
+    /// Model of the agent
+    #[arg(long, value_parser = de::<ModelName>)]
+    pub model: Option<ModelName>,
+    /// Effort of the agent
+    #[arg(long, value_parser = de::<Effort>)]
+    pub effort: Option<Effort>,
+    /// Why you add or change it
+    #[arg(long)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ExpertRm {
+    /// The expert's name.
+    pub name: String,
+    /// Why you remove it
+    #[arg(long)]
+    pub reason: Option<String>,
+}
+
+/// `pernix expert show <name>`.
+#[derive(Debug, Args)]
+pub struct ExpertName {
+    /// The expert's name.
+    pub name: String,
+}
+
+#[derive(Debug, Args)]
+pub struct ExpertList {
+    /// Item whose header names it (`it_...`).
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: Option<ItemId>,
+}
+
+#[derive(Debug, Args)]
+pub struct ExpertLog {
+    /// Item of the chats.
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: ItemId,
+    /// One chat only (`cs_...`).
+    #[arg(long, value_parser = de::<pernix_model::ConsultId>)]
+    pub session: Option<pernix_model::ConsultId>,
+}
+
+#[derive(Debug, Args)]
+pub struct ExpertVerify {
+    /// Item whose answers the quotes cite.
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: ItemId,
+    /// Markdown file with the Consulted quotes.
+    pub file: PathBuf,
 }
 
 /// `pernix migrate` (migrate R1.1, R1.6): no flag beyond these and the global `--json`.

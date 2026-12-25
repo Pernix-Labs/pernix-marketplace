@@ -121,6 +121,28 @@ fn head_into(
 /// Writes one request, parses the response head from a 4 KiB stack buffer. A daemon may answer
 /// and close before reading the body (a refused upload): on a write error its answer, when one
 /// parses, wins over `Unreachable`.
+/// Refusal of a write from an expert terminal (experts D9), printed before any request is sent.
+const EXPERT_RUN_REFUSED: &str = "An expert can't change the board. Read commands still work.";
+
+/// POST routes an expert may call: they change no board state. Render is pure, read-now asks
+/// pernixd to read Orca, watch acks journal the caller's own watch cursor.
+const EXPERT_RUN_READS: [(&str, &str); 3] = [
+    ("POST", "/api/render"),
+    ("POST", "/api/orca/read-now"),
+    ("POST", "/api/watch/acks"),
+];
+
+/// Every write method is refused while `PERNIX_EXPERT_RUN` is set, except the listed reads.
+fn expert_run_refuses(method: Method, path: &str) -> bool {
+    if method == Method::Get || std::env::var_os("PERNIX_EXPERT_RUN").is_none() {
+        return false;
+    }
+    let bare = path.split('?').next().unwrap_or(path);
+    !EXPERT_RUN_READS
+        .iter()
+        .any(|&(m, p)| m == method.as_str() && p == bare)
+}
+
 pub fn request(
     conn: &mut Conn,
     method: Method,
@@ -128,6 +150,10 @@ pub fn request(
     headers: &Headers<'_>,
     body: Body<'_>,
 ) -> Result<Head, Local> {
+    if expert_run_refuses(method, path) {
+        eprintln!("{EXPERT_RUN_REFUSED}");
+        return Err(Local::ExpertRun);
+    }
     // 4 KiB: a `pernix watch` arm path carries up to 64 `item`/`thread` parameters.
     let mut buf = [0u8; 4096];
     let head = write_head(&mut buf, method, path, headers, &body)?;

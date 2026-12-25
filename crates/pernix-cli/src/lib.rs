@@ -5,6 +5,7 @@ pub mod build;
 pub mod cli;
 pub mod conn;
 pub mod exit;
+pub mod expert;
 pub mod forms;
 pub mod http;
 pub mod line;
@@ -145,6 +146,9 @@ where
     }
     if let cli::Cmd::Project(p) = &cli.cmd {
         return project::run(p, &cli.global, env, out, err);
+    }
+    if let cli::Cmd::Expert(e) = &cli.cmd {
+        return expert::run(e, &cli.global, env, out, err);
     }
     if let cli::Cmd::Daemon(d) = &cli.cmd {
         return run::daemon(d, &cli.global, env, out, err);

@@ -66,6 +66,7 @@ pub const PROJECT: (&str, &str) = ("GET", "/api/project");
 pub const PROJECT_HISTORY: (&str, &str) = ("GET", "/api/project/history");
 pub const PROJECT_COMMANDS: (&str, &str) = ("POST", "/api/project/commands");
 pub const PROJECT_MIGRATE: (&str, &str) = ("POST", "/api/project/migrate");
+pub const CONSULTATIONS: (&str, &str) = ("GET", "/api/items/{id}/consultations");
 pub const MESSAGES: (&str, &str) = ("GET", "/api/messages");
 pub const MESSAGE: (&str, &str) = ("GET", "/api/messages/{id}");
 pub const MESSAGE_ASK: (&str, &str) = ("POST", "/api/messages/{id}/ask");
@@ -257,6 +258,16 @@ pub const FORMS: &[Form] = &[
     p(&["project", "context", "rm"], "remove-context"),
     p(&["project", "context", "note"], "add-note"),
     p(&["project", "role-agent"], "set-role-agent"),
+    // experts D7: writes on the project commands route; `show` and `list` read the project.
+    // Add, edit and rm also read the agent matrix and the project before they write: the
+    // routes the table already has, not rows of their own.
+    p(&["expert", "add"], "add-expert"),
+    p(&["expert", "edit"], "edit-expert"),
+    p(&["expert", "rm"], "rm-expert"),
+    f(&["expert", "show"], PROJECT),
+    f(&["expert", "list"], PROJECT),
+    f(&["expert", "log"], CONSULTATIONS),
+    f(&["expert", "verify"], CONSULTATIONS),
     f(&["orca", "read-now"], READ_NOW),
     f(&["repo", "login"], LOGIN),
     f(&["logins", "set"], LOGINS),

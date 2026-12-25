@@ -48,10 +48,9 @@ const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [
     (&["spec", "render"], Some("phase")),
 ];
 
-/// UNTIL TASK 4 (experts it_5d43fb0b0c): routes task 3 added whose CLI forms task 4 adds.
-/// Task 4 deletes this list and its use in `every_cli_route_has_a_form`.
-const UNTIL_TASK_4: [(&str, &str); 3] = [
-    ("GET", "/api/items/{id}/consultations"),
+/// UNTIL TASK 5 (experts it_5d43fb0b0c): consultation routes whose CLI forms task 5 adds
+/// (`ask`, `wait`, `stop`). Task 5 deletes this list and its use in `every_cli_route_has_a_form`.
+const UNTIL_TASK_5: [(&str, &str); 2] = [
     ("POST", "/api/items/{id}/consultations"),
     ("POST", "/api/items/{id}/consultations/{cs}/stop"),
 ];
@@ -65,7 +64,7 @@ fn every_cli_route_has_a_form() {
         .iter()
         .filter(|r| r.on != On::Ui)
         .filter(|r| !FORMS.iter().any(|f| f.route == Some((r.method, r.path))))
-        .filter(|r| !UNTIL_TASK_4.contains(&(r.method, r.path)))
+        .filter(|r| !UNTIL_TASK_5.contains(&(r.method, r.path)))
         .map(|r| format!("{} {}", r.method, r.path))
         .collect();
     assert!(
@@ -592,7 +591,10 @@ fn project_forms_map_routes() {
                 "project charter",
                 "project rulings",
                 "project context",
-                "project context show"
+                "project context show",
+                // experts D14: the project's experts, read from the same view.
+                "expert show",
+                "expert list"
             ],
             None
         )
@@ -606,6 +608,9 @@ fn project_forms_map_routes() {
         ("project context rm", "remove-context"),
         ("project context note", "add-note"),
         ("project role-agent", "set-role-agent"),
+        ("expert add", "add-expert"),
+        ("expert edit", "edit-expert"),
+        ("expert rm", "rm-expert"),
     ]
     .map(|(w, g)| (w.to_owned(), Some(g)))
     .to_vec();
@@ -621,6 +626,12 @@ fn project_forms_map_routes() {
             "add-context" => format!(r#"{{"kind":"{kind}","path":"a","why":"x"}}"#),
             "add-note" => format!(r#"{{"kind":"{kind}","title":"t","text":"x"}}"#),
             "set-role-agent" => format!(r#"{{"kind":"{kind}","role":"qa","entry":null}}"#),
+            "add-expert" => {
+                format!(r#"{{"kind":"{kind}","name":"n","description":"d","persona":"p"}}"#)
+            }
+            "edit-expert" | "rm-expert" => {
+                format!(r#"{{"kind":"{kind}","expert":"pe_0000000000"}}"#)
+            }
             _ => format!(r#"{{"kind":"{kind}","id":"pe_0000000000"}}"#),
         };
         assert!(

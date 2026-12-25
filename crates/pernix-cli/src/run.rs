@@ -178,6 +178,8 @@ enum End {
     Lost,
     /// `/healthz` answered another protocol (R11.2).
     Mismatch,
+    /// Refused before a request was sent; the refusal text is already printed (experts D9).
+    Refused(u8),
 }
 
 struct Runner<'a> {
@@ -689,6 +691,7 @@ fn transport(e: Local) -> End {
         Local::Unreachable => End::Lost,
         Local::Local => local(5, "local: file changed while uploading"),
         Local::Protocol => local(4, "protocol mismatch"),
+        Local::ExpertRun => End::Refused(Local::ExpertRun.code()),
         Local::Usage | Local::Internal | Local::Replaced | Local::Locked => bad_response(),
     }
 }
@@ -869,6 +872,7 @@ fn finish(
         }
         // Handled in `execute_once` before `finish`.
         End::Mismatch => return Local::Protocol.code(),
+        End::Refused(code) => return code,
     };
     let code = answer(r, head, &body, path, global, out, err);
     if code != 0
