@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-25T07:05:00Z
-updatedAt: 2026-12-25T10:25:36Z
+updatedAt: 2026-12-25T10:59:24Z
 approvedAt: 2026-12-25T09:49:09Z
 ---
 
@@ -101,7 +101,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside SLACK needs 
 
 ## Tasks
 
-- [ ] 1 Expert definitions: model, rules, store, engine, project API
+- [x] 1 Expert definitions: model, rules, store, engine, project API
   - Files: crates/pernix-model/src/expert.rs, crates/pernix-model/src/project.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-rules/src/project.rs, crates/pernix-rules/tests/project.rs, crates/pernix-store/src/layout.rs, crates/pernix-store/src/project.rs, crates/pernix-store/tests/project.rs, crates/pernix-engine/src/project.rs, crates/pernix-engine/tests/project.rs, crates/pernix-api/src/project.rs, crates/pernix-api/src/routes.rs, web/src/api/ExpertView.ts, web/src/api/ProjectEventKind.ts, web/src/api/ProjectEventView.ts, web/src/api/ProjectView.ts, web/src/project/text.ts
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
