@@ -208,6 +208,7 @@ mod tests {
                     agent: RoleAgent::builtin(),
                     reason: None,
                 }),
+                reason: None,
             },
             origin: None,
         };

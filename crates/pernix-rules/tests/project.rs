@@ -5,7 +5,7 @@ mod support;
 use pernix_model::text::parse_project_key;
 use pernix_model::wire::ProjectCommand;
 use pernix_model::*;
-use pernix_rules::project::{ExpertMiss, Fold, NAME_TAKEN, Refusal, check, fold};
+use pernix_rules::project::{EXPERTS_WHO, ExpertMiss, Fold, NAME_TAKEN, Refusal, check, fold};
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use support::*;
@@ -701,6 +701,7 @@ fn expert(n: u8, at: i64, of: Option<u8>, d: Option<&str>) -> ProjectEvent {
         ProjectOp::Expert {
             expert: of.map(pe),
             def: d.map(def),
+            reason: None,
         },
     )
 }
@@ -782,7 +783,10 @@ fn experts_same_name_ambiguous_and_unique() {
     let gone = [expert(1, 10, None, Some("A")), expert(2, 11, Some(1), None)];
     let f = folded(&gone);
     assert!(run(&f, &add_expert("a"), &H).is_ok());
-    let rm = ProjectCommand::RmExpert { expert: pe(1) };
+    let rm = ProjectCommand::RmExpert {
+        expert: pe(1),
+        reason: None,
+    };
     assert_eq!(run(&f, &rm, &H), Err(Refusal::NoEntry("expert")));
 }
 
@@ -791,7 +795,11 @@ fn experts_same_name_ambiguous_and_unique() {
 fn experts_who_may_write() {
     let evs = [expert(1, 10, None, Some("A"))];
     let f = folded(&evs);
-    let rm = ProjectCommand::RmExpert { expert: pe(1) };
+    // A removal keeps its reason (design CLI `pernix expert rm <name> --reason`).
+    let rm = ProjectCommand::RmExpert {
+        expert: pe(1),
+        reason: Some("not needed any more".into()),
+    };
     for (role, who) in role_pool() {
         let add = run(&f, &add_expert("B"), &who);
         let del = run(&f, &rm, &who);
@@ -799,23 +807,26 @@ fn experts_who_may_write() {
             let want = ProjectOp::Expert {
                 expert: None,
                 def: Some(def("B")),
+                reason: None,
             };
             assert_eq!(add, Ok(want), "{role:?}");
             let gone = ProjectOp::Expert {
                 expert: Some(pe(1)),
                 def: None,
+                reason: Some("not needed any more".into()),
             };
             assert_eq!(del, Ok(gone), "{role:?}");
         } else {
-            let want = Err(not_allowed(role_at_project(role), Action::EditContext));
+            let want = Err(Refusal::Rule(RuleError::ExpertsWho));
             assert_eq!(add, want, "{role:?}");
             assert_eq!(del, want, "{role:?}");
         }
     }
     assert_eq!(
         run(&f, &add_expert("bad/name"), &ag()),
-        Err(not_allowed(Role::AG, Action::EditContext))
+        Err(Refusal::Rule(RuleError::ExpertsWho))
     );
+    assert_eq!(RuleError::ExpertsWho.to_string(), EXPERTS_WHO);
     let codex = ProjectCommand::AddExpert {
         name: "C".into(),
         description: "d".into(),

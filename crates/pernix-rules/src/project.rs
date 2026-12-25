@@ -218,6 +218,7 @@ pub fn fold<'a>(events: impl Iterator<Item = &'a ProjectEvent>, key: &ProjectKey
             ProjectOp::Expert {
                 expert: Some(x),
                 ref def,
+                ..
             } => {
                 if let Some(st) = f.experts.iter_mut().find(|st| st.added.id == x) {
                     st.last = e;
@@ -306,7 +307,7 @@ pub enum Refusal {
     },
 }
 
-/// Experts Appendix B texts of refused expert writes.
+/// Experts Appendix B texts of refused expert writes; `RuleError::ExpertsWho` prints `EXPERTS_WHO`.
 pub const EXPERTS_WHO: &str = "Only the human or the foreman can change experts. Ask the foreman.";
 pub const NAME_TAKEN: &str = "Another expert already has this name.";
 pub const DESCRIPTION_LONG: &str = "Keep it under 200 characters.";
@@ -326,6 +327,9 @@ pub fn authorize(cmd: &ProjectCommand, actor: &Actor) -> Result<(), Refusal> {
         C::SetRoleAgent { .. } => (false, Action::SetRoleAgent),
         // Experts are project context: human or foreman, `EXPERTS_WHO` (experts D7).
         C::AddExpert { .. } | C::EditExpert { .. } | C::RmExpert { .. } => {
+            if !roles.contains(Role::FM) {
+                return Err(Refusal::Rule(RuleError::ExpertsWho));
+            }
             (false, Action::EditContext)
         }
     };
@@ -509,6 +513,7 @@ pub fn check(
             Ok(ProjectOp::Expert {
                 expert: None,
                 def: Some(def),
+                reason: None,
             })
         }
         C::EditExpert {
@@ -531,13 +536,18 @@ pub fn check(
             Ok(ProjectOp::Expert {
                 expert: Some(*expert),
                 def: Some(def),
+                reason: None,
             })
         }
-        C::RmExpert { expert } => {
+        C::RmExpert { expert, reason } => {
             live_expert(fold, *expert)?;
+            if reason.as_deref().is_some_and(|r| check_reason(r).is_err()) {
+                return Err(Refusal::BadRequest("reason"));
+            }
             Ok(ProjectOp::Expert {
                 expert: Some(*expert),
                 def: None,
+                reason: reason.clone(),
             })
         }
     }

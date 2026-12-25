@@ -178,6 +178,8 @@ pub enum RuleError {
     Message {
         code: MessageRefusal,
     },
+    /// An expert write by anyone but the human or the foreman (experts D7, Appendix B).
+    ExpertsWho,
 }
 
 impl From<TextError> for RuleError {
@@ -286,6 +288,9 @@ impl fmt::Display for RuleError {
             Self::HumanWordRequired => f.write_str(
                 "the human set this value, or only the human sets it: act only on the human's word, passed verbatim with --quote",
             ),
+            Self::ExpertsWho => {
+                f.write_str("Only the human or the foreman can change experts. Ask the foreman.")
+            }
             Self::QuoteOnAgentStart => {
                 f.write_str("a quote goes only with the human's start: pass --human")
             }

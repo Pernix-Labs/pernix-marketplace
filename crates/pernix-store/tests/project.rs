@@ -421,6 +421,7 @@ fn expert(n: u8, of: Option<u8>, name: Option<&str>) -> ProjectEvent {
                     .is_multiple_of(2)
                     .then(|| "design runs on PostgreSQL".into()),
             }),
+            reason: name.is_none().then(|| "the project left PostgreSQL".into()),
         },
     )
 }
@@ -447,7 +448,7 @@ fn experts_file_round_trip() {
         "\n",
         r#"{"id":"pe_000000a003","k":"k-3","at":"2025-11-28T18:00:03.000Z","by":"human","project":"pernix-marketplace","op":"expert","agent":"claude","model":"opus","effort":"medium","expert":"pe_000000a002","name":"Postgres DBA","description":"Schema design \"and\" indexes","persona":"You are a DBA.\nAnswer short."}"#,
         "\n",
-        r#"{"id":"pe_000000a004","k":"k-4","at":"2025-11-28T18:00:04.000Z","by":"human","project":"pernix-marketplace","op":"expert","expert":"pe_000000a002"}"#,
+        r#"{"id":"pe_000000a004","k":"k-4","at":"2025-11-28T18:00:04.000Z","by":"human","project":"pernix-marketplace","op":"expert","expert":"pe_000000a002","reason":"the project left PostgreSQL"}"#,
         "\n",
     );
     assert_eq!(experts, want);

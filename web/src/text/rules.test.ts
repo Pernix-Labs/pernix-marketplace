@@ -94,6 +94,7 @@ const errors = variants<RuleError>()(
   "human-word-required",
   "quote-on-agent-start",
   "category-required",
+  "experts-who",
   { "size-not-allowed": { ty: "spec" } },
   "line-count-required",
   "head-required",

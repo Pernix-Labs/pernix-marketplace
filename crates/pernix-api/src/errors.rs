@@ -66,6 +66,7 @@ fn rule_status(e: &RuleError) -> StatusCode {
     match e {
         RuleError::ActorNotAllowed { .. }
         | RuleError::HumanOnly { .. }
+        | RuleError::ExpertsWho
         | RuleError::NotIndependent { .. } => StatusCode::FORBIDDEN,
         RuleError::Text(_)
         | RuleError::Id(_)

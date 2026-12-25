@@ -1558,7 +1558,11 @@ fn experts_add_edit_remove_survive_reopen() {
     };
     h(&mut core, "x3", edit);
     env.tick();
-    h(&mut core, "x4", ProjectCommand::RmExpert { expert: gcp.id });
+    let rm = ProjectCommand::RmExpert {
+        expert: gcp.id,
+        reason: Some("moved off GCP".into()),
+    };
+    h(&mut core, "x4", rm);
     assert_eq!(lines(&core, 0).len(), 0, "events.jsonl untouched");
     assert_eq!(
         core.project_expert(&pk("proj"), "postgresql dba").ok(),
@@ -1596,6 +1600,7 @@ fn experts_add_edit_remove_survive_reopen() {
         ]
     );
     assert_eq!(hist[0]["expert"]["name"], "GCP");
+    assert_eq!(hist[0]["expert"]["reason"], "moved off GCP");
     assert_eq!(hist[0]["by"], "human");
     assert_eq!(hist[1]["expert"]["description"], "Indexes");
     assert_eq!(hist[2]["by"]["agent"]["foreman"], true);

@@ -182,8 +182,13 @@ pub(crate) fn write_event(ev: &ProjectEvent, out: &mut Vec<u8>) -> R<()> {
             x.quote.clone_from(quote);
             "role-agent"
         }
-        ProjectOp::Expert { expert, def } => {
+        ProjectOp::Expert {
+            expert,
+            def,
+            reason,
+        } => {
             x.expert = expert.map(|e| s(&e));
+            x.reason.clone_from(reason);
             if let Some(d) = def {
                 x.name = Some(d.name.as_str().into());
                 x.description = Some(d.description.clone());
@@ -345,7 +350,17 @@ pub(crate) fn read_event(l: &[u8]) -> R<ProjectEvent> {
             if expert.is_none() && def.is_none() {
                 return Err(Corruption::Name);
             }
-            ProjectOp::Expert { expert, def }
+            // An add or edit took its reason into `def`; a removal keeps its own.
+            let reason = x
+                .reason
+                .take()
+                .map(|r| checked(r, check_reason))
+                .transpose()?;
+            ProjectOp::Expert {
+                expert,
+                def,
+                reason,
+            }
         }
         _ => return Err(Corruption::Name),
     };

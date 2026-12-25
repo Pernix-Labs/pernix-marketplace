@@ -2428,8 +2428,11 @@ fn project_wire_round_trip() {
             },
         ),
         (
-            r#"{"kind":"rm-expert","expert":"pe_0102030405"}"#,
-            ProjectCommand::RmExpert { expert: rev },
+            r#"{"kind":"rm-expert","expert":"pe_0102030405","reason":"r"}"#,
+            ProjectCommand::RmExpert {
+                expert: rev,
+                reason: Some("r".into()),
+            },
         ),
     ] {
         assert_eq!(serde_json::from_str::<ProjectCommand>(body).unwrap(), cmd);

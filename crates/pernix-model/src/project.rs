@@ -57,6 +57,8 @@ pub enum ProjectOp {
     Expert {
         expert: Option<ProjectEventId>,
         def: Option<crate::expert::ExpertDef>,
+        /// A removal's reason; an add or edit carries its own in `def`.
+        reason: Option<Box<str>>,
     },
 }
 

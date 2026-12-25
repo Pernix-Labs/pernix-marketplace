@@ -276,6 +276,7 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
             O::Expert {
                 expert: None,
                 def: Some(d),
+                ..
             },
         ) => {
             **name == *d.name.as_str()
@@ -296,6 +297,7 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
             O::Expert {
                 expert: Some(x),
                 def: Some(d),
+                ..
             },
         ) => {
             expert == x
@@ -306,12 +308,13 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
                 && *reason == d.reason
         }
         (
-            C::RmExpert { expert },
+            C::RmExpert { expert, reason },
             O::Expert {
                 expert: Some(x),
                 def: None,
+                reason: r,
             },
-        ) => expert == x,
+        ) => expert == x && reason == r,
         _ => false,
     }
 }
@@ -657,6 +660,7 @@ impl Core {
                 ProjectOp::Expert {
                     def: Some(d),
                     expert,
+                    ..
                 },
             ) if expert.is_none()
                 || matches!(cmd, ProjectCommand::EditExpert { agent: Some(_), .. }) =>
@@ -921,14 +925,21 @@ impl Core {
                     v.role_agent = role_agent_set(e);
                     ProjectEventKind::RoleAgentSet
                 }
-                ProjectOp::Expert { expert, def } => {
+                ProjectOp::Expert {
+                    expert,
+                    def,
+                    reason,
+                } => {
                     let id = expert.unwrap_or(e.id);
-                    // A removal shows the last definition before it.
+                    // A removal shows the last definition before it, with its own reason.
                     let shown = match def {
                         Some(_) => Some(*e),
                         None => fold.experts.iter().find(|x| x.id() == id).map(|x| x.def_ev),
                     };
                     v.expert = shown.and_then(|d| expert_view(id, d, reveal));
+                    if let (None, Some(x)) = (def, v.expert.as_mut()) {
+                        x.reason = reason.as_deref().map(Cow::Borrowed);
+                    }
                     match (expert, def) {
                         (None, _) => ProjectEventKind::ExpertAdded,
                         (Some(_), Some(_)) => ProjectEventKind::ExpertEdited,
