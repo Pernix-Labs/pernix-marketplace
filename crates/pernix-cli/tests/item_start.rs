@@ -919,14 +919,15 @@ fn unlisted_model_prints_fix() {
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
 }
 
-/// A one-start choice that fails ModelMissing: the fix names the flag to change in the refused
-/// call, so its other flags stay, and the call with that change starts.
 /// it_2bee73ab1e point 7: a refused item entry without a model prints the models Orca lists and
-/// the fix line, as `item start` does, for `item role-agent` and `item edit`.
+/// the fix line, as `item start` does, for `item role-agent` and `item edit`. The fix repeats
+/// every flag of the refused call, the listed value in place of the changed one, so the printed
+/// line runs as it is.
 #[test]
 fn item_entry_model_refusal_prints_fix() {
     let (mut d, fakes, orca, _) = start_world("item-entry-model-fix");
     let id = planned(&d, &fakes, "Entry");
+    let edit = planned(&d, &fakes, "Entry edit");
     let lmh: &[&str] = &["low", "medium", "high"];
     restart_with(&mut d, &fakes, &[("sonnet-5.5", lmh), ("haiku-5-5", &[])]);
     let env = fm_env(&d, Some(&orca));
@@ -942,7 +943,7 @@ fn item_entry_model_refusal_prints_fix() {
             "--agent",
             "claude",
             "--quote",
-            "use claude",
+            "use-claude",
         ],
     );
     assert_eq!(code, 10, "{out}{err}");
@@ -952,13 +953,62 @@ fn item_entry_model_refusal_prints_fix() {
     );
     assert!(
         err.ends_with(&format!(
-            "fix: pernix item role-agent {id} coordinator --agent claude --model sonnet-5.5\n"
+            "fix: pernix item role-agent {id} coordinator --agent claude --model sonnet-5.5 --quote use-claude\n"
         )),
         "{err}"
     );
+    // An unlisted effort: the printed line keeps the model and the quote, and runs.
+    let (code, out, err) = run(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "item",
+            "role-agent",
+            &id,
+            "coordinator",
+            "--agent",
+            "claude",
+            "--model",
+            "sonnet-5.5",
+            "--effort",
+            "max",
+            "--quote",
+            "use-claude",
+        ],
+    );
+    assert_eq!(code, 10, "{out}{err}");
+    let fix = err.lines().last().unwrap().strip_prefix("fix: ").unwrap();
+    assert_eq!(
+        fix,
+        format!(
+            "pernix item role-agent {id} coordinator --agent claude --model sonnet-5.5 --effort low --quote use-claude"
+        )
+    );
+    let argv: Vec<&str> = fix.split(' ').skip(1).collect();
+    let (code, out, err) = run(&d, &fakes, &env, &argv);
+    assert_eq!(code, 0, "{out}{err}");
+    // An item edit with --agent and no model, then with an unlisted model: the fix keeps --agent.
+    for args in [
+        &["--agent", "claude"][..],
+        &["--agent", "claude", "--model", "nope"],
+    ] {
+        let argv = [&["item", "edit", &edit][..], args].concat();
+        let (code, out, err) = run(&d, &fakes, &[], &argv);
+        assert_eq!(code, 10, "{out}{err}");
+        assert!(
+            err.ends_with(&format!(
+                "\nmodels Orca lists for claude: sonnet-5.5 haiku-5-5\nfix: pernix item edit {edit} --agent claude --model sonnet-5.5\n"
+            )),
+            "{err}"
+        );
+    }
+    assert!(orca_log(&orca).is_empty(), "nothing ran");
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
 }
 
+/// A one-start choice that fails ModelMissing: the fix names the flag to change in the refused
+/// call, so its other flags stay, and the call with that change starts.
 #[test]
 fn unlisted_one_start_model_prints_fix() {
     let (mut d, fakes, orca, main) = start_world("start-unlisted-one-start");
@@ -1401,7 +1451,6 @@ fn record_phase_capacity_full_exits_21_with_force_hint() {
     assert_eq!(model, "sonnet-5.5", "{v}");
 }
 
-/// R7.3: the start prompt ends with the repo's standards, folded per R6.5.
 /// it_2bee73ab1e point 1: a lost `--force` start at the limit prints a retry line that keeps
 /// `--force --reason`, and that line runs as printed.
 #[test]
@@ -1489,6 +1538,7 @@ fn printed_restart_cause_is_shell_quoted() {
     );
 }
 
+/// R7.3: the start prompt ends with the repo's standards, folded per R6.5.
 #[test]
 fn start_prompt_folds_standards() {
     let (d, fakes, orca, main) = start_world("start-standards");

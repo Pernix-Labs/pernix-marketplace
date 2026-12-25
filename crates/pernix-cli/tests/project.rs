@@ -690,8 +690,6 @@ fn project_bad_key_exits_2_sends_nothing() {
     assert_eq!(h, "[]\n");
 }
 
-/// it_3402bde059: the foreman adds, changes, reads and removes a note; the list shows titles
-/// only, `show` and `--full` the text. Prints each command for the PR evidence (`--nocapture`).
 /// it_2bee73ab1e point 4: a note refused for its size names the field and its limit.
 #[test]
 fn note_size_refusal_names_field_and_limit() {
@@ -741,6 +739,8 @@ fn note_size_refusal_names_field_and_limit() {
     }
 }
 
+/// it_3402bde059: the foreman adds, changes, reads and removes a note; the list shows titles
+/// only, `show` and `--full` the text. Prints each command for the PR evidence (`--nocapture`).
 #[test]
 fn notes_add_change_show_remove() {
     let (d, fakes, _) = world("cli-proj-notes");

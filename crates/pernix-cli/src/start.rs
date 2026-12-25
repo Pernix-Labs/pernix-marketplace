@@ -1251,20 +1251,49 @@ fn model_fix(d: &Daemon<'_>, id: ItemId, once: Option<&OnceAgent>, err: &mut dyn
     let _ = writeln!(err, "fix: {fix}");
 }
 
-/// A `ModelMissing` refusal of an item's entry (role-agent, edit): the models Orca lists for its
-/// agent and the fix line with the first listed value.
-pub(crate) fn entry_fix(
-    agents: &Value,
-    agent: &Value,
-    model: &Value,
-    prefix: &str,
-    err: &mut dyn Write,
-) {
-    if let Some(l) = list_fix(agents, agent, model, err)
-        && !l.empty
-    {
-        let _ = writeln!(err, "fix: {prefix} --{} {}", l.flag, l.first);
+/// A refused item entry (`item role-agent`, `item edit`) for a `ModelMissing` fix: the command
+/// up to its entry flags, the entry as the refused call sent it, and the agents Orca lists.
+pub(crate) struct EntryFix {
+    pub prefix: String,
+    pub agents: Value,
+    pub agent: Value,
+    pub model: Value,
+    /// `Null` where the command takes no effort.
+    pub effort: Value,
+    /// `Null` where the command takes no quote.
+    pub quote: Value,
+}
+
+/// A `ModelMissing` refusal of an item's entry: the models or efforts Orca lists, and a fix line
+/// with every flag of the refused call, the first listed value in place of the one it changes.
+pub(crate) fn entry_fix(f: &EntryFix, err: &mut dyn Write) {
+    use std::fmt::Write as _;
+    let Some(l) = list_fix(&f.agents, &f.agent, &f.model, err) else {
+        return;
+    };
+    if l.empty {
+        return;
     }
+    let mut line = f.prefix.clone();
+    let flags = [
+        ("agent", &f.agent),
+        ("model", &f.model),
+        ("effort", &f.effort),
+        ("quote", &f.quote),
+    ];
+    for (flag, v) in flags {
+        let value = if flag == l.flag {
+            Some(l.first.as_str())
+        } else {
+            v.as_str()
+        };
+        if let Some(value) = value {
+            let mut b = Vec::new();
+            crate::line::quote(&mut b, value);
+            let _ = write!(line, " --{flag} {}", String::from_utf8_lossy(&b));
+        }
+    }
+    let _ = writeln!(err, "fix: {line}");
 }
 
 /// The refusal is a `ModelMissing` one.

@@ -189,15 +189,6 @@ enum End {
     Mismatch,
 }
 
-/// A refused item entry (`role-agent`, `edit`) for a `ModelMissing` fix: its command prefix, the
-/// agents Orca lists and the entry's agent and model.
-struct EntryFix {
-    prefix: String,
-    agents: Value,
-    agent: Value,
-    model: Value,
-}
-
 struct Runner<'a> {
     plan: &'a Plan,
     env: &'a Env,
@@ -215,7 +206,7 @@ struct Runner<'a> {
     at: Option<String>,
     item: Option<Value>,
     /// The refused entry of a `ModelMissing` answer, for its fix lines.
-    fix: Option<EntryFix>,
+    fix: Option<start::EntryFix>,
     system: Option<Value>,
     /// `item list --text`: the search response that filters the final board body (R2.7).
     hits: Option<Value>,
@@ -366,31 +357,41 @@ impl Runner<'_> {
     }
 
     /// The refused item entry of a `ModelMissing` mutation, with the agents Orca lists (`GET
-    /// /api/agents`). An agent the daemon fills from the item (a hole) is not named here.
-    fn entry_fix(&mut self, route: &Route, sent: &BodyT) -> Option<EntryFix> {
-        if !sent.holes.is_empty() {
-            return None;
-        }
+    /// /api/agents`). An agent the daemon fills from the item (a hole) is not named here; a model
+    /// hole takes the item's model.
+    fn entry_fix(&mut self, route: &Route, sent: &BodyT) -> Option<start::EntryFix> {
         let v: Value = serde_json::from_slice(&sent.json).ok()?;
         let id = match &route.id {
             Some(crate::build::Ref::Id(id)) => id.to_string(),
             _ => return None,
         };
-        let (prefix, agent, model) = match v["kind"].as_str()? {
-            "set-role-agent" => (
-                format!(
-                    "pernix item role-agent {id} {} --agent {}",
-                    v["role"].as_str()?,
-                    v["entry"]["agent"].as_str()?
-                ),
-                v["entry"]["agent"].clone(),
-                v["entry"]["model"].clone(),
-            ),
-            "edit-agent-model" => (
-                format!("pernix item edit {id}"),
-                v["agent"].clone(),
-                v["model"].clone(),
-            ),
+        let filled = |at: &str| sent.holes.iter().any(|f| &*f.at == at);
+        let (prefix, agent, model, effort, quote) = match v["kind"].as_str()? {
+            "set-role-agent" => {
+                let e = &v["entry"];
+                (
+                    format!("pernix item role-agent {id} {}", v["role"].as_str()?),
+                    e["agent"].clone(),
+                    e["model"].clone(),
+                    e["effort"].clone(),
+                    v["quote"].clone(),
+                )
+            }
+            "edit-agent-model" if filled("/agent") => return None,
+            "edit-agent-model" => {
+                let model = if filled("/model") {
+                    self.item.as_ref()?["model"].clone()
+                } else {
+                    v["model"].clone()
+                };
+                (
+                    format!("pernix item edit {id}"),
+                    v["agent"].clone(),
+                    model,
+                    Value::Null,
+                    Value::Null,
+                )
+            }
             _ => return None,
         };
         let agents = Route {
@@ -404,11 +405,13 @@ impl Runner<'_> {
         if h.status != 200 {
             return None;
         }
-        Some(EntryFix {
+        Some(start::EntryFix {
             prefix,
             agents: serde_json::from_slice(&b).ok()?,
             agent,
             model,
+            effort,
+            quote,
         })
     }
 
@@ -988,7 +991,7 @@ fn answer(
                 if let Some(f) = &r.fix
                     && !global.json
                 {
-                    start::entry_fix(&f.agents, &f.agent, &f.model, &f.prefix, err);
+                    start::entry_fix(f, err);
                 }
                 c
             }

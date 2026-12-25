@@ -7,7 +7,7 @@ description: Use the Pernix board through the pernix CLI. Use when an Orca messa
 
 Pernix is the board. You read and change it only through the `pernix` CLI. Add `--json` to parse any output.
 
-Write threads, descriptions, docs, notes and reports in markdown: links as `[text](url)`, never bare URLs. Paths and commands in backticks.
+Write threads, descriptions, docs, notes and reports in markdown: links as `[text](url)`, never bare URLs. Paths and commands in backticks, lists and headings where they help.
 
 ## Reach
 
@@ -19,11 +19,11 @@ Write threads, descriptions, docs, notes and reports in markdown: links as `[tex
 
 ## Claim
 
-- Inside an Orca terminal the CLI claims for you, from `ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY` and `ORCA_WORKTREE_ID`.
-- Never set, change or unset those variables.
-- When your start prompt gives `PERNIX_AGENT` and `PERNIX_MODEL`, prefix every `pernix` call with them, for example `PERNIX_AGENT=<agent> PERNIX_MODEL=<model> pernix item show <id>`.
-- An Orca restart can give your terminal a new handle while your environment keeps the old one. Pernix still knows you: change nothing.
-- Exit 13 (not verified) means stop and report, except `agent state unknown` and `Orca unavailable`: retry once, then stop and report. Never retry as another identity. Worker or coordinator: tell whoever started you (`orca orchestration send`). Foreman: tell the human. A new session needs a new terminal, the old one keeps the old handle.
+- In an Orca terminal the CLI claims for you from `ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY` and `ORCA_WORKTREE_ID`.
+- Never set, change or unset them.
+- When your start prompt gives `PERNIX_AGENT` and `PERNIX_MODEL`, prefix every `pernix` call with them: `PERNIX_AGENT=<agent> PERNIX_MODEL=<model> pernix item show <id>`.
+- An Orca restart can give your terminal a new handle while your environment keeps the old one. Pernix still knows you: go on and change nothing.
+- Exit 13 (not verified) means stop and report, except `agent-state-unknown` and `orca-unavailable`: retry once, then stop and report. Never retry as another identity. Worker or coordinator: tell whoever started you (`orca orchestration send`). Foreman: tell the human. A new session needs a new terminal, the old one keeps the old handle.
 
 ## Items
 
