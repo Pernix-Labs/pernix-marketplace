@@ -1435,7 +1435,7 @@ test('merged line runs the final sequence, nothing moves to done by itself', () 
 
 test('PR closed without merge: nothing recorded, the human is asked', () => {
   has(section(F, 'PR verdict'), 'A PR closed without merge: the watch prints the `pr` line `pr closed unmerged` and the item stays in Pr.',
-    'Reply on the item\'s open topic thread asking the human what to do', 'On his word, close it: `pernix item move <id> --to done --reason "<reason>" --quote "<verbatim>"`.')
+    'Reply on the item\'s open topic thread asking the human what to do', 'On the human\'s word, close it: `pernix item move <id> --to done --reason "<reason>" --quote "<verbatim>"`.')
 })
 
 test('until merge gates the merge, not the start', () => {

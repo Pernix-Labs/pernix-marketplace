@@ -573,6 +573,14 @@ test("start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)", () => {
   );
   expect(preFailureText("agent-missing")).toBe("Choose an agent.");
   expect(preFailureText("model-missing")).toBe("Choose a model.");
+  const t19 = (primary: PreFailure) =>
+    ruleText({ preconditions: { row: "T19", checked: [], failed: [], primary } });
+  expect(t19("assignment-not-ended")).toBe(
+    "An agent still works on this item. Move it back to Planned to end that work, or wait.",
+  );
+  expect(t19("cleanup-pending")).toBe(
+    "The work folder of an agent is not cleaned up yet. The foreman removes it, or records it as kept, first.",
+  );
   expect(targetHint("in-progress", { ...none, assignee: true })).toBe(
     "Asks the foreman to start it",
   );

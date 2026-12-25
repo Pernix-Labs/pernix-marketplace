@@ -6,6 +6,7 @@ import type {
   Needs,
   PreFailure,
   Role,
+  RowId,
   RuleError,
   Stage,
   Status,
@@ -25,9 +26,10 @@ import {
 } from "./labels";
 import { assertNever } from "./never";
 
-/** `item: null`: the item is unknown (entry-moves path); `skips` then come from the board entry. `limit`: a limit write. `cancel`: a cancel-start-request. */
+/** `item: null`: the item is unknown (entry-moves path); `skips` then come from the board entry. `limit`: a limit write. `cancel`: a cancel-start-request. `row`: the refused row of a precondition report. */
 export type RuleCtx = {
   item?: ItemView | null;
+  row?: RowId;
   skips?: readonly Stage[];
   limit?: true;
   cancel?: true;
@@ -332,7 +334,8 @@ export function ruleSegs(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
     }
     if ("duplicate-dispatch" in e)
       return ["Dispatch ", idSeg(e["duplicate-dispatch"].dispatch), " is already recorded."];
-    if ("preconditions" in e) return preFailureSegs(e.preconditions.primary, ctx);
+    if ("preconditions" in e)
+      return preFailureSegs(e.preconditions.primary, { ...ctx, row: e.preconditions.row });
   }
   return [ruleText(e, ctx, fallback)];
 }
@@ -418,7 +421,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
     const { field, status } = e["field-locked"];
     return `${fieldLabel(field)} is locked in ${statusLabel(status)}.`;
   }
-  if ("preconditions" in e) return preFailureText(e.preconditions.primary, ctx);
+  if ("preconditions" in e)
+    return preFailureText(e.preconditions.primary, { ...ctx, row: e.preconditions.row });
   if ("not-independent" in e) {
     const r = e["not-independent"].role;
     switch (r) {
@@ -600,10 +604,15 @@ export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
       return "Needs a reason.";
     case "not-merged":
       return "Not merged yet.";
+    // Done without a pull request (T19) says what to do; T14 and T15 keep the short texts.
     case "cleanup-pending":
-      return "Cleanup is still running.";
+      return ctx.row === "T19"
+        ? "The work folder of an agent is not cleaned up yet. The foreman removes it, or records it as kept, first."
+        : "Cleanup is still running.";
     case "assignment-not-ended":
-      return "The assignment is still open.";
+      return ctx.row === "T19"
+        ? "An agent still works on this item. Move it back to Planned to end that work, or wait."
+        : "The assignment is still open.";
     case "assignment-not-done":
       return "The assignment did not end as done.";
     case "superseded-by-invalid":

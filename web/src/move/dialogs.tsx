@@ -235,7 +235,7 @@ export function FailedDialog({
       onClose={onClose}
     >
       <p class="px-mv-needs">
-        <Segs segs={preFailureSegs(report.primary, { item })} />
+        <Segs segs={preFailureSegs(report.primary, { item, row: report.row })} />
       </p>
       <p class="px-mv-needs">
         Moving <Copyable text={id}>{id}</Copyable> to {st} needs:

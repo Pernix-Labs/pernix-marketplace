@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 use std::io::{self, Write};
 
-use pernix_model::error::PreFailure;
+use pernix_model::error::{PreFailure, PreconditionReport, RowId};
 use pernix_model::wire::{
     ActorView, AgentMatrixView, Applied, AssigneeView, AutoApproveDefault, AutoMergeDefault, Board,
     CardsPerColumn, CiWait, Error, ErrorDetail, EventDetail, Health, InProgressView, ItemPath,
@@ -1432,6 +1432,22 @@ fn limit_full(e: &Error<'_>) -> Option<(u16, u16)> {
     }
 }
 
+/// What to do about a refused Done without a pull request (T19); T14 and T15 print none.
+fn t19_step(p: &PreconditionReport) -> Option<&'static str> {
+    if p.row != RowId::T19 {
+        return None;
+    }
+    match p.primary {
+        PreFailure::AssignmentNotEnded => Some(
+            "an agent still works on this item. Move it back to Planned to end that work, or wait.",
+        ),
+        PreFailure::CleanupPending => Some(
+            "the work folder of an agent is not cleaned up yet. The foreman removes it, or records it as kept, first.",
+        ),
+        _ => None,
+    }
+}
+
 /// `wire::Error` body -> `<kind>: <message>` plus detail lines; returns the exit code.
 pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
     let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
@@ -1442,6 +1458,9 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
             if let RuleError::Preconditions(p) = &**r {
                 for f in p.failed.iter() {
                     w(writeln!(err, "  failed: {}", name(&f)))?;
+                }
+                if let Some(step) = t19_step(p) {
+                    w(writeln!(err, "  next step: {step}"))?;
                 }
             }
         }
@@ -1774,6 +1793,23 @@ mod tests {
         assert_eq!(
             String::from_utf8(e).unwrap(),
             "not-verified: m\n  reason: no-row\n  data age 0s\n  human: use a plain Orca terminal once Orca answers, a terminal outside Orca, or the web UI\n"
+        );
+        // A refused Done without a pull request (T19) says what to do.
+        let t19 = |pre: &str, primary: &str| {
+            let body = format!(
+                r#"{{"kind":"rule","detail":{{"rule":{{"preconditions":{{"row":"T19","checked":["{pre}"],"failed":["{pre}"],"primary":"{primary}"}}}}}},"message":"m"}}"#
+            );
+            let mut e = Vec::new();
+            assert_eq!(error(&mut e, body.as_bytes()), Ok(10));
+            String::from_utf8(e).unwrap()
+        };
+        assert_eq!(
+            t19("assignment-ended", "assignment-not-ended"),
+            "rule: m\n  failed: assignment-ended\n  next step: an agent still works on this item. Move it back to Planned to end that work, or wait.\n"
+        );
+        assert_eq!(
+            t19("cleanup-done", "cleanup-pending"),
+            "rule: m\n  failed: cleanup-done\n  next step: the work folder of an agent is not cleaned up yet. The foreman removes it, or records it as kept, first.\n"
         );
     }
 
