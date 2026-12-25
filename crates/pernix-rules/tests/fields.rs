@@ -624,6 +624,29 @@ fn edit_type_events_carry_reset_fields() {
     assert_eq!(i.docs, Some(Box::default()));
 }
 
+/// An EditType that keeps the type writes only the size line, no `type X to X` line.
+#[test]
+fn edit_type_same_type_writes_only_size() {
+    let mut i = fixture(ItemType::Spike, Status::Planned);
+    try_apply(
+        &mut i,
+        CommandKind::EditType {
+            ty: ItemType::Spike,
+            size: Some(Size::Large),
+        },
+        &H,
+    )
+    .unwrap();
+    let ops: Vec<_> = i.history.as_slice().iter().map(|e| e.op.clone()).collect();
+    assert_eq!(
+        ops,
+        [Op::Size {
+            from: None,
+            to: Size::Large,
+        }]
+    );
+}
+
 /// An edit that changes only `field`, or `None` when no field command targets it.
 fn edit_of(item: &Item, field: Field) -> Option<CommandKind> {
     let claude = Some(text::parse_agent_name("claude").unwrap());

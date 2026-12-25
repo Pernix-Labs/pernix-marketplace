@@ -736,7 +736,8 @@ pub struct RoleAgentArgs {
     pub role: AgentRole,
     #[arg(long, value_parser = de::<AgentName>, required_unless_present = "unset", conflicts_with = "unset")]
     pub agent: Option<AgentName>,
-    /// Absent: the agent's own default model.
+    /// Required for an item's Coordinator where Orca lists models for the agent. Otherwise
+    /// absent: the agent's own default model.
     #[arg(long, value_parser = de::<ModelName>, requires = "agent")]
     pub model: Option<ModelName>,
     /// Absent: the agent's own default effort.

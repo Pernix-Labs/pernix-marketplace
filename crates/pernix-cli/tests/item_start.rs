@@ -872,6 +872,11 @@ fn fallback_start_agent_only() {
         err.contains("effort high not passed: claude offers no model/effort choice"),
         "{err}"
     );
+    // it_2bee73ab1e point 3: the model is not passed, and the start says so.
+    assert!(
+        err.contains("model opus-5.5 not passed: claude offers no model choice\n"),
+        "{err}"
+    );
     let starts = orca_starts(&orca);
     assert_eq!(starts.len(), 1, "{starts:?}");
     let spec = starts[0]
@@ -908,6 +913,132 @@ fn unlisted_model_prints_fix() {
     );
     assert!(
         err.ends_with(&format!("fix: pernix item edit {id} --model sonnet-5.5\n")),
+        "{err}"
+    );
+    assert!(orca_log(&orca).is_empty(), "nothing ran");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+}
+
+/// it_2bee73ab1e point 7: a refused item entry without a model prints the models Orca lists and
+/// the fix line, as `item start` does, for `item role-agent` and `item edit`. The `item
+/// role-agent` fix repeats every flag of the refused call, the listed value in place of the
+/// changed one, so the printed line runs as it is. The `item edit` fix names only the model to add
+/// or change, so no other flag of the call is lost. For an effort it prints the efforts and no fix.
+#[test]
+fn item_entry_model_refusal_prints_fix() {
+    let (mut d, fakes, orca, _) = start_world("item-entry-model-fix");
+    let id = planned(&d, &fakes, "Entry");
+    let edit = planned(&d, &fakes, "Entry edit");
+    let lmh: &[&str] = &["low", "medium", "high"];
+    restart_with(
+        &mut d,
+        &fakes,
+        &[("sonnet-5.5", lmh), ("haiku-5-5", &["low"])],
+    );
+    let env = fm_env(&d, Some(&orca));
+    let (code, out, err) = run(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "item",
+            "role-agent",
+            &id,
+            "coordinator",
+            "--agent",
+            "claude",
+            "--quote",
+            "use-claude",
+        ],
+    );
+    assert_eq!(code, 10, "{out}{err}");
+    assert!(
+        err.contains("\nmodels Orca lists for claude: sonnet-5.5 haiku-5-5\n"),
+        "{err}"
+    );
+    assert!(
+        err.ends_with(&format!(
+            "fix: pernix item role-agent {id} coordinator --agent claude --model sonnet-5.5 --quote use-claude\n"
+        )),
+        "{err}"
+    );
+    // An unlisted effort: the printed line keeps the model and the quote, and runs.
+    let (code, out, err) = run(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "item",
+            "role-agent",
+            &id,
+            "coordinator",
+            "--agent",
+            "claude",
+            "--model",
+            "sonnet-5.5",
+            "--effort",
+            "max",
+            "--quote",
+            "use-claude",
+        ],
+    );
+    assert_eq!(code, 10, "{out}{err}");
+    let fix = err.lines().last().unwrap().strip_prefix("fix: ").unwrap();
+    assert_eq!(
+        fix,
+        format!(
+            "pernix item role-agent {id} coordinator --agent claude --model sonnet-5.5 --effort low --quote use-claude"
+        )
+    );
+    let argv: Vec<&str> = fix.split(' ').skip(1).collect();
+    let (code, out, err) = run(&d, &fakes, &env, &argv);
+    assert_eq!(code, 0, "{out}{err}");
+    // An item edit with --agent and no model, then with an unlisted model: the fix names only
+    // the model, so the refused call's --effort is kept when it is run again.
+    for (args, fix) in [
+        (&["--agent", "claude", "--effort", "low"][..], "add"),
+        (&["--agent", "claude", "--model", "nope"], "change to"),
+    ] {
+        let argv = [&["item", "edit", &edit][..], args].concat();
+        let (code, out, err) = run(&d, &fakes, &[], &argv);
+        assert_eq!(code, 10, "{out}{err}");
+        assert!(
+            err.ends_with(&format!(
+                "\nmodels Orca lists for claude: sonnet-5.5 haiku-5-5\nfix: {fix} --model sonnet-5.5\n"
+            )),
+            "{err}"
+        );
+    }
+    // A stored effort the new model does not list: the rule checks the stored effort, not the
+    // call's --effort, so no edit line works and none is printed.
+    let argv = [
+        "item",
+        "edit",
+        &edit,
+        "--agent",
+        "claude",
+        "--model",
+        "sonnet-5.5",
+        "--effort",
+        "high",
+    ];
+    let (code, out, err) = run(&d, &fakes, &[], &argv);
+    assert_eq!(code, 0, "{out}{err}");
+    let argv = [
+        "item",
+        "edit",
+        &edit,
+        "--agent",
+        "claude",
+        "--model",
+        "haiku-5-5",
+        "--effort",
+        "low",
+    ];
+    let (code, out, err) = run(&d, &fakes, &[], &argv);
+    assert_eq!(code, 10, "{out}{err}");
+    assert!(
+        err.ends_with("\nefforts Orca lists for haiku-5-5: low\n"),
         "{err}"
     );
     assert!(orca_log(&orca).is_empty(), "nothing ran");
@@ -1356,6 +1487,93 @@ fn record_phase_capacity_full_exits_21_with_force_hint() {
     let v = show(&d, &fakes, &id);
     let model = &v["assignments"][0]["actor"]["agent"]["model"];
     assert_eq!(model, "sonnet-5.5", "{v}");
+}
+
+/// it_2bee73ab1e point 1: a lost `--force` start at the limit prints a retry line that keeps
+/// `--force --reason`, and that line runs as printed.
+#[test]
+fn printed_retry_keeps_force_and_reason() {
+    let (d, fakes, orca, main) = full_world("start-retry-force");
+    let id = planned(&d, &fakes, "Forced");
+    let ghost = handle("97");
+    let fixture = d.scratch.root.join("ghost-force.json");
+    let receipt = format!(
+        r#"{{"ok":true,"result":{{"dispatchId":"ctx_000000000097","taskId":"task_000000000097","state":"ready","terminal":"{ghost}"}}}}"#
+    );
+    std::fs::write(&fixture, receipt).unwrap();
+    orca_rule(
+        &orca,
+        &worker_argv_with(&id, "Forced", &main, 1, Some("opus-5.5"), Some("high")),
+        &fixture,
+        0,
+        "",
+    );
+    let env = fm_env(&d, Some(&orca));
+    let args = ["item", "start", &id, "--force", "--reason", "urgent"];
+    let (code, _, err) = run(&d, &fakes, &env, &args);
+    assert_eq!(code, 21, "{err}");
+    let retry = err
+        .lines()
+        .find_map(|l| l.strip_prefix("record it with: "))
+        .unwrap_or_else(|| panic!("no retry line: {err}"));
+    assert!(retry.ends_with(" --force --reason=urgent"), "{retry}");
+    // Orca now shows the worker's terminal: the printed line records it.
+    let list = d.fixtures.join("terminal.list.json");
+    let mut t: Value = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+    let mut row = t["terminals"][0].clone();
+    row["handle"] = ghost.into();
+    row["worktreeId"] = "r1::/wt/ghost".into();
+    row["tabId"] = "tab-97".into();
+    row["leafId"] = "leaf-97".into();
+    row["ptyId"] = "wt-97@@0".into();
+    t["terminals"].as_array_mut().unwrap().push(row);
+    std::fs::write(&list, t.to_string()).unwrap();
+    d.clock.advance(3_000);
+    let words = shell_words(retry);
+    let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+    let (code, _, err) = run(&d, &fakes, &env, &args);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
+}
+
+/// it_2bee73ab1e point 2: a restart cause with `$` and backticks is shell-quoted in the printed
+/// retry line, as one word.
+#[test]
+fn printed_restart_cause_is_shell_quoted() {
+    let (d, fakes, orca, main) = start_world("start-restart-cause");
+    let id = planned(&d, &fakes, "Restarted");
+    let first = worker_argv_with(&id, "Restarted", &main, 1, Some("opus-5.5"), Some("high"));
+    orca_rule(&orca, &first, &receipt_fixture("ready.json"), 0, "");
+    let env = fm_env(&d, Some(&orca));
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 0, "{err}");
+    let ghost = handle("96");
+    let fixture = d.scratch.root.join("ghost-restart.json");
+    let receipt = format!(
+        r#"{{"ok":true,"result":{{"dispatchId":"ctx_000000000096","taskId":"task_000000000096","state":"ready","terminal":"{ghost}"}}}}"#
+    );
+    std::fs::write(&fixture, receipt).unwrap();
+    // The second assignment's worker: its record fails, Orca does not list its terminal.
+    orca_rule(
+        &orca,
+        &worker_argv_with(&id, "Restarted", &main, 2, Some("opus-5.5"), Some("high")),
+        &fixture,
+        0,
+        "",
+    );
+    let cause = "$HOME `id`";
+    let args = ["item", "start", &id, "--restart", "--cause", cause];
+    let (code, _, err) = run(&d, &fakes, &env, &args);
+    assert_eq!(code, 21, "{err}");
+    let retry = err
+        .lines()
+        .find_map(|l| l.strip_prefix("record it with: "))
+        .unwrap_or_else(|| panic!("no retry line: {err}"));
+    let words = shell_words(retry);
+    assert!(
+        words.contains(&format!("--cause={cause}")),
+        "cause not one shell word: {retry}"
+    );
 }
 
 /// R7.3: the start prompt ends with the repo's standards, folded per R6.5.

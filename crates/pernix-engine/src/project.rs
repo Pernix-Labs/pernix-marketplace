@@ -264,6 +264,7 @@ fn refused(r: Refusal) -> CoreError {
             field: "replaces",
             reason: NOTES_FULL,
         },
+        Refusal::BadValue { field, reason } => CoreError::BadValue { field, reason },
     }
 }
 

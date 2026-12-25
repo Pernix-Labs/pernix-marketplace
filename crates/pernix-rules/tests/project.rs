@@ -663,7 +663,10 @@ fn notes_add_change_remove_and_cap() {
         (add_note("t", " ", None), "text"),
         (add_note("t", &"x".repeat(2049), None), "text"),
     ] {
-        assert_eq!(run(&f, &c, &H), Err(Refusal::BadRequest(field)), "{c:?}");
+        assert!(
+            matches!(run(&f, &c, &H), Err(Refusal::BadValue { field: got, .. }) if got == field),
+            "{c:?}"
+        );
     }
     assert!(run(&f, &add_note(&"t".repeat(120), &"x".repeat(2048), None), &H).is_ok());
     // Role: human or foreman, as context.

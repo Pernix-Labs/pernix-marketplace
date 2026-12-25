@@ -23,6 +23,7 @@ use crate::login;
 use crate::media::{self, Refused};
 use crate::out::{self, Shape};
 use crate::spawn;
+use crate::start;
 use crate::svc;
 
 /// The daemon's pause line for this agent, once, before exit (pause-agents C6, R3.7).
@@ -156,6 +157,7 @@ fn execute_once(
         staged: Vec::new(),
         at: None,
         item: None,
+        fix: None,
         system: None,
         hits: None,
         wd,
@@ -203,6 +205,8 @@ struct Runner<'a> {
     staged: Vec<Value>,
     at: Option<String>,
     item: Option<Value>,
+    /// The refused entry of a `ModelMissing` answer, for its fix lines.
+    fix: Option<start::EntryFix>,
     system: Option<Value>,
     /// `item list --text`: the search response that filters the final board body (R2.7).
     hits: Option<Value>,
@@ -330,6 +334,12 @@ impl Runner<'_> {
                     .filter(|(h, _, _)| h.status == 200)
                     .and_then(|(_, b, _)| serde_json::from_slice(&b).ok());
             }
+            if head.status >= 300
+                && let Step::Mutate { route, body: sent } = step
+                && start::model_missing(&body)
+            {
+                self.fix = self.entry_fix(route, sent);
+            }
             if i == last || head.status >= 300 {
                 if let Some(h) = self.hits.as_ref().filter(|_| head.status < 300) {
                     return match out::keep(&body, h) {
@@ -344,6 +354,69 @@ impl Runner<'_> {
             }
         }
         local(Local::Internal.code(), "internal: empty plan")
+    }
+
+    /// The refused item entry of a `ModelMissing` mutation, with the agents Orca lists (`GET
+    /// /api/agents`). An agent the daemon fills from the item (a hole) is not named here; a model
+    /// hole takes the item's model.
+    fn entry_fix(&mut self, route: &Route, sent: &BodyT) -> Option<start::EntryFix> {
+        let v: Value = serde_json::from_slice(&sent.json).ok()?;
+        let id = match &route.id {
+            Some(crate::build::Ref::Id(id)) => id.to_string(),
+            _ => return None,
+        };
+        let filled = |at: &str| sent.holes.iter().any(|f| &*f.at == at);
+        let (prefix, agent, model, effort, quote, delta) = match v["kind"].as_str()? {
+            "set-role-agent" => {
+                let e = &v["entry"];
+                (
+                    format!("pernix item role-agent {id} {}", v["role"].as_str()?),
+                    e["agent"].clone(),
+                    e["model"].clone(),
+                    e["effort"].clone(),
+                    v["quote"].clone(),
+                    None,
+                )
+            }
+            "edit-agent-model" if filled("/agent") => return None,
+            "edit-agent-model" => {
+                let no_model = filled("/model") || v["model"].is_null();
+                let model = if filled("/model") {
+                    self.item.as_ref()?["model"].clone()
+                } else {
+                    v["model"].clone()
+                };
+                (
+                    String::new(),
+                    v["agent"].clone(),
+                    model,
+                    Value::Null,
+                    Value::Null,
+                    Some(no_model),
+                )
+            }
+            _ => return None,
+        };
+        let agents = Route {
+            method: forms::AGENTS.0,
+            path: forms::AGENTS.1,
+            id: None,
+            query: None,
+            thread: None,
+        };
+        let (h, b, _) = self.read(&agents).ok()?;
+        if h.status != 200 {
+            return None;
+        }
+        Some(start::EntryFix {
+            prefix,
+            agents: serde_json::from_slice(&b).ok()?,
+            agent,
+            model,
+            effort,
+            quote,
+            delta,
+        })
     }
 
     /// Records what later steps need from a non-final response.
@@ -918,6 +991,11 @@ fn answer(
                     && out::unlinked(body, r.plan.shape)
                 {
                     out::link_step(err, item);
+                }
+                if let Some(f) = &r.fix
+                    && !global.json
+                {
+                    start::entry_fix(f, err);
                 }
                 c
             }
