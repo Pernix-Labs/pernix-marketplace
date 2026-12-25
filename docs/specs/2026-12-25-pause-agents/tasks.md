@@ -273,7 +273,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests (`pause.test.ts`): one table over banner texts (R6.2, R6.7, R6.8) and one over `restartSentence` priority (R9.3-R9.6, n = 1 forms).
   - Gate: Web gates, vitest `src/text/pause.test.ts`.
 
-- [ ] 12 Web: Pause control in the top bar, Pause and Resume dialogs
+- [x] 12 Web: Pause control in the top bar, Pause and Resume dialogs
   - Deps: 1, 10, 11
   - Files: web/src/pause/PauseDialog.tsx, web/src/pause/ResumeDialog.tsx, web/src/pause/lazy.ts, web/src/pause/pause.css, web/src/pause/pause.test.tsx, web/src/client/pause.ts, web/src/shell/TopBar.tsx, web/src/shell/MobileHeader.tsx
   - Agent: claude:claude-opus-5-5:medium
