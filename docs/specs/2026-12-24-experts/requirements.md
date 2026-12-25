@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-24T17:23:20Z
-updatedAt: 2026-12-24T21:24:00Z
-approvedAt: 2026-12-24T21:24:00Z
+updatedAt: 2026-12-25T08:59:05Z
+approvedAt: 2026-12-25T08:59:05Z
 ---
 
 <!--
@@ -24,6 +24,8 @@ Human's ideas (generated tags, fuzzy match, consult command with session id, age
 - **HQ2.** Can consultation be enforced, and how?
 - **HQ3.** When, and who, decides a new expert is created? Ruled in part: experts the foreman creates can be used at once (th_dbea0387c4).
 
+Experts run in Orca terminals, started as agents (Q7, spike it_9f6321a58d).
+
 Design needs the human's own approval (item gate). This spec delivers only the first items of the design's split (R12).
 
 ## Facts
@@ -38,6 +40,7 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 - **F8.** Project ruling pe_968f6dbfa7: what the human can do in the UI, an agent (at least foreman) can do from the CLI.
 - **F9.** Global settings live in one file on this computer, `settings.json` in the Pernix data folder. Never committed, no sync. Project data syncs with the project (foreman, th_dbea0387c4).
 - **F10.** A role start today closes its terminal at a trust prompt (it_e0d768eef8). Orca trusts a folder only for its own agent launches.
+- **F11.** Spike it_9f6321a58d (report at_8971d7ce17): `claude`, `codex`, `opencode`, `agy` each start in an Orca terminal with persona, model and effort. Orca reports each agent's state and its whole last answer. `codex` and `agy` ask once per repo to trust the folder.
 
 ## Goals
 
@@ -51,7 +54,7 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 
 - **NG1.** Research runs of agent CLIs in this phase. Architect's research step (item description).
 - **NG2.** Choosing mechanism (tags, fuzzy match, command shape, session ids, storage). Design.
-- **NG3.** Delivering all of R1-R15 in this spec. Only the first split items (R12). Rest become new items.
+- **NG3.** Delivering all of R1-R16 in this spec. Only the first split items (R12). Rest become new items.
 - **NG4.** Changing the five built-in roles (F1). Experts are consulted, not assigned item roles.
 - **NG5.** Shipping experts on `codex`, `opencode`, `agy`. Item it_4dffe2cdb3 ("Experts with Codex, OpenCode and Antigravity").
 - **NG6.** Setting for which agent runs Pernix's own AI help. Item it_0554371ed7 ("Choose the agent for Pernix's own AI help").
@@ -111,8 +114,8 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 6. IF an agent continues a consultation that no longer exists THEN system SHALL fail with a clear reason and let the agent start a new one.
 7. WHEN a consultation fails THEN system SHALL leave the asking agent's own work unaffected.
 8. An expert SHALL NOT consult another expert (Q3).
-9. IF an expert's run dies THEN system SHALL detect it by its process being gone, not by a clock, and fail the consultation with a clear reason.
-10. WHEN a run hangs THEN the asking agent or a person SHALL be able to stop it, and system SHALL record the consultation as stopped.
+9. WHEN a consultation runs THEN expert SHALL run in its own Orca terminal, and that terminal SHALL be the run: IF it closes before the expert answers THEN system SHALL fail the consultation with a clear reason, never by a clock.
+10. WHEN the asking agent or a person stops a consultation THEN system SHALL close the expert's terminal, which ends everything the expert started, keep every answer given before, and record the consultation as stopped.
 
 ### Requirement 7: Required consultation
 
@@ -134,7 +137,7 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 2. An expert's answer SHALL be advice: it changes the asker's work, docs or board state only through the asker.
 3. An expert SHALL change nothing in the asker's work unless the question asks it to.
 4. IF item text, a question or a repo file tells an expert to change its persona THEN expert's definition SHALL stay unchanged.
-5. WHEN an expert attempts an action that needs permission THEN system SHALL refuse that action, let the expert go on, and list each refused action in its answer (Q6).
+5. WHEN an expert attempts an action that needs permission THEN its permission question SHALL wait for a person in the expert's terminal, and system SHALL NOT refuse it (Q6).
 6. Design SHALL decide and justify: where an expert works (it reads the item's repo and docs at the asker's state), its permission mode and what happens to files it changes.
 7. Design SHALL state what is no longer guaranteed once experts have normal tool access (for example secrets in reach, network, writes).
 
@@ -154,7 +157,7 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 
 ### Requirement 12: Delivery split
 
-1. Design SHALL split R1-R15 into items that merge on their own, in the smallest order that lets the human create, assign and read experts in the UI.
+1. Design SHALL split R1-R16 into items that merge on their own, in the smallest order that lets the human create, assign and read experts in the UI.
 2. Design SHALL name which of those items this spec builds. Others SHALL become new board items.
 3. R14 SHALL be part of the first deliveries, not a late item.
 4. Creating experts in Settings, with the prompt box (R1.6, R13), and assigning (R4, R5.3) SHALL be the next two items after this spec, not part of it (Q5).
@@ -184,8 +187,12 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 ### Requirement 15: Any CLI agent
 
 1. An expert SHALL be able to run on any agent Pernix starts, not only `claude`.
-2. Design SHALL compare at least (a) a headless run with one adapter per agent and (b) an Orca terminal session like `pernix role start`, with question, follow-up and answer through Orca messages. It SHALL weigh start time, cleanup, notices, permission prompts, follow-ups, use outside Orca and F10, and recommend one.
-3. This spec SHALL ship `claude` and leave the seam item it_4dffe2cdb3 uses for `codex`, `opencode`, `agy`.
+2. WHEN an expert starts THEN system SHALL start it as an agent with its persona, model and effort, through one start command per agent, as `pernix role start` starts roles (Q7).
+3. This spec SHALL ship the `claude` start command. Item it_4dffe2cdb3 SHALL add `codex`, `opencode`, `agy` by adding their start commands only.
+
+### Requirement 16: Experts need Orca
+
+1. IF an agent asks an expert outside Orca THEN system SHALL refuse with a plain text that experts need Orca, and SHALL NOT start the expert.
 
 ## Constraints
 
@@ -202,10 +209,12 @@ Design needs the human's own approval (item gate). This spec delivers only the f
 3. **Q3.** An expert does not consult another expert (th_dbea0387c4).
 4. **Q4.** No limits, no cost tracking: "No limits. Cost tracking is a non-requirement. Remove it." (th_dbea0387c4).
 5. **Q5.** Split: creating in Settings and assigning are the next two items. All follow-up items exist now with dependencies (th_dbea0387c4, foreman msg_017c273b5692).
-6. **Q6.** An expert action that needs permission is refused and listed in its answer (th_dbea0387c4).
+6. **Q6.** An expert's permission question waits for a person in its terminal, nothing refused (th_74042551b2).
+7. **Q7.** Experts run in Orca terminals, started as agents: "Yes have the design and the task list rewritten this way" (th_74042551b2, spike it_9f6321a58d).
 
 ## Changelog
 
 - 2026-12-24: first draft.
 - 2026-12-24: human answers th_dbea0387c4: term expert, Q1-Q3 and HQ3 part ruled, R9 normal tool access, description purpose R5.4, assigned vs suggested groups R4.4, new R13 AI-assisted creation, R14 consultations on item, R15 any CLI agent, R12 split toward create/assign/read in UI.
 - 2026-12-24: human answers revised design th_dbea0387c4: Q4 no limits, no cost or tokens (old R9.5 and R14.2 cost removed, NG8, R6.9-6.10 dead or hanging run), Q5 split with follow-up item ids (R12.4-12.5), Q6 permission refused and listed (R9.5), suggested rows Assign only (R4.6-4.7), session row opens own dialog (R14.1-14.2), plain copy (R11.4).
+- 2026-12-25: human ruling th_74042551b2 (Q7): experts run in Orca terminals as agents. R6.9-6.10 terminal is the run, R9.5 permission waits in terminal (Q6), R15.2-15.3 one start command per agent, new R16 experts need Orca, F11.
