@@ -972,27 +972,6 @@ fn start_checks_refuse_before_any_terminal() {
         ],
     );
     assert_eq!(code(&o), Some(0), "{}", dump(&o));
-    // Sealed item.
-    let o = w.run(
-        &[],
-        &[
-            "item",
-            "move",
-            &w.item,
-            "--to",
-            "abandoned",
-            "--reason",
-            "not needed",
-        ],
-    );
-    assert_eq!(code(&o), Some(0), "{}", dump(&o));
-    let o = w.ask(&[], "q");
-    refused(
-        &w,
-        o,
-        10,
-        &format!("{} is sealed. Nothing can be added.", w.item),
-    );
     // An unverified claim.
     let o = w.run(
         &claim_env("9f"),
@@ -1048,21 +1027,52 @@ fn start_checks_refuse_before_any_terminal() {
         2,
         "No expert named \"Cloud architect\" in this project. Run pernix expert list --item <id>.",
     );
-    // The start route itself: refused for that expert and for an unverified claim.
+    // The start route itself, on the open item: the other project's expert is not found (the
+    // sealed check passed), and an unverified claim is refused.
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("runtime");
     let route = format!("/api/items/{}/expert-start", w.item);
-    for (c, name) in [
-        (w.d.cli(), "Cloud architect"),
-        (common::support::world::agent(&w.d, "9f"), NAME),
-    ] {
-        let r = rt.block_on(c.post_json(&route, &json!({ "name": name })));
-        let body = String::from_utf8_lossy(&r.body).into_owned();
-        assert_ne!(r.status, 200, "{name}: {body}");
-        assert!(!body.contains("You are"), "{body}");
-    }
+    let r = rt.block_on(
+        w.d.cli()
+            .post_json(&route, &json!({ "name": "Cloud architect" })),
+    );
+    let body = String::from_utf8_lossy(&r.body).into_owned();
+    assert_eq!(r.status, 404, "{body}");
+    assert!(!body.contains("You are"), "{body}");
+    let r = rt.block_on(
+        common::support::world::agent(&w.d, "9f").post_json(&route, &json!({ "name": NAME })),
+    );
+    let body = String::from_utf8_lossy(&r.body).into_owned();
+    assert_ne!(r.status, 200, "{body}");
+    assert!(!body.contains("You are"), "{body}");
+    // Sealed item: the start route is refused for the item's state, before the expert lookup.
+    let o = w.run(
+        &[],
+        &[
+            "item",
+            "move",
+            &w.item,
+            "--to",
+            "abandoned",
+            "--reason",
+            "not needed",
+        ],
+    );
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let o = w.ask(&[], "q");
+    refused(
+        &w,
+        o,
+        10,
+        &format!("{} is sealed. Nothing can be added.", w.item),
+    );
+    let r = rt.block_on(w.d.cli().post_json(&route, &json!({ "name": NAME })));
+    let body = String::from_utf8_lossy(&r.body).into_owned();
+    assert_ne!(r.status, 200, "{body}");
+    assert!(body.contains("Done or Abandoned"), "{body}");
+    assert!(!body.contains("You are"), "{body}");
     // Removed expert.
     let o = w.run(&fm, &["expert", "rm", NAME, "--project", KEY]);
     assert_eq!(code(&o), Some(0), "{}", dump(&o));
