@@ -6,6 +6,7 @@ import { extname, join, normalize, sep } from "node:path";
 import type {
   AgentMatrixView,
   AgentRole,
+  AgentSeen,
   AnswerMessage,
   Error as ApiError,
   AttachmentView,
@@ -30,6 +31,8 @@ import type {
   MessageView,
   NoteView,
   PairLink,
+  PauseRequest,
+  PauseView,
   Pre,
   ProjectCommand,
   ProjectEventView,
@@ -37,6 +40,7 @@ import type {
   ProjectWriteResult,
   ReadMark,
   Rendered,
+  ResumeRequest,
   RoleAgentSet,
   RoleAgents,
   RoleAgentView,
@@ -80,6 +84,9 @@ export type Fake = {
   setBoard(b: Board): void;
   setSystem(s: SystemStatus): void;
   setItem(v: ItemView): void;
+  /** `Board.pauses` (empty: no project paused, `restart` dropped too); pushes the daemon's resync. */
+  setPauses(pauses: PauseView[]): void;
+  setRestart(state: AgentSeen[]): void;
   onCommand(fn: (id: string, body: unknown) => CommandReply): void;
   /** Default `grant-merge` / `revoke-merge` reply for `id`; null restores the 200. */
   refuseMerge(id: string, reply: CommandReply | null): void;
@@ -865,6 +872,39 @@ export async function startFake(opts: {
   };
   let onLimit = defaultLimit;
   let cards = 7;
+  const resyncOpen = () => {
+    for (const res of open) res.write("event: resync\ndata: {}\n\n");
+  };
+  const setPauses = (pauses: PauseView[]) => {
+    const { pauses: _p, restart, ...rest } = board;
+    board = pauses.length ? { ...rest, pauses, restart: restart ?? [] } : rest;
+    resyncOpen();
+  };
+  // Engine pause.rs `change` for the human: reason, projects, known projects, state, all or nothing.
+  const changePauses = (paused: boolean, b: PauseRequest & ResumeRequest): CommandReply => {
+    const reason = paused ? (b.reason ?? "") : "";
+    if (Buffer.byteLength(reason) > 65536) return badRequest("reason");
+    const keys = [...new Set(b.projects ?? [])].sort();
+    if (!keys.length) return badRequest("projects");
+    if (keys.some((k) => !system.projects?.some((p) => p.name === k)))
+      return { status: 404, body: notFound("project") };
+    const now = board.pauses ?? [];
+    const wrong = keys.find((k) => now.some((p) => p.project === k) === paused);
+    if (wrong) {
+      const rule: RuleError = paused
+        ? { "project-already-paused": { project: wrong } }
+        : { "project-not-paused": { project: wrong } };
+      const message = `project ${wrong} is ${paused ? "already" : "not"} paused`;
+      return { status: 409, body: { kind: "rule", detail: { rule }, message } };
+    }
+    const r = reason.trim();
+    const at = Date.now();
+    const added = keys.map(
+      (k): PauseView => ({ project: k, name: k, ...(r ? { reason: r } : {}), by: "human", at }),
+    );
+    setPauses(paused ? [...now, ...added] : now.filter((p) => !keys.includes(p.project)));
+    return { status: 200, body: { pauses: board.pauses ?? [] } };
+  };
   const setCards = (body: unknown): CommandReply => {
     const n = (body as { cardsPerColumn?: unknown } | null)?.cardsPerColumn;
     if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 99)
@@ -1254,6 +1294,8 @@ export async function startFake(opts: {
     if (r === "GET /api/board/search") return reply(onSearch(url.searchParams.get("text") ?? ""));
     replied.set(r, (replied.get(r) ?? 0) + 1);
     if (r === "GET /api/system") return send(res, 200, system);
+    if (r === "POST /api/pauses" || r === "POST /api/pauses/resume")
+      return reply(changePauses(r === "POST /api/pauses", parsed as PauseRequest & ResumeRequest));
     if (r === "GET /api/limit" || r === "PUT /api/limit") return reply(onLimit(method, parsed));
     if (r === "GET /api/settings/auto-merge" || r === "PUT /api/settings/auto-merge")
       return reply(onAutoMergeDefault(method, parsed));
@@ -1471,6 +1513,13 @@ export async function startFake(opts: {
     },
     setItem(v) {
       items.set(v.id, v);
+    },
+    setPauses(pauses) {
+      setPauses(pauses);
+    },
+    setRestart(state) {
+      board = { ...board, restart: state };
+      resyncOpen();
     },
     onCommand(fn) {
       onCommand = fn;
