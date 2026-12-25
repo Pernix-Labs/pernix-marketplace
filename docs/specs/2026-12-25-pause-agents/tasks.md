@@ -182,7 +182,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests: none here; task 8 proves it end to end.
   - Gate: Rust gates, crates `pernix-api`, `pernix-engine`, `pernix-cli` (`--lib --test transport`).
 
-- [ ] 6 Restart view: who is still stopping
+- [x] 6 Restart view: who is still stopping
   - Deps: 5
   - Files: crates/pernix-engine/src/pause.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/watch.rs
   - Agent: claude:claude-opus-5-5:medium
