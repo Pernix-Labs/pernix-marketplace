@@ -583,7 +583,8 @@ function main() {
       console.error(`build.mjs --check: generated output has drifted from src/ (${problems.length} problem(s)):`)
       for (const problem of problems) console.error(`  ${problem}`)
       console.error('Run: node scripts/build.mjs')
-      process.exit(1)
+      process.exitCode = 1
+      return
     }
     console.log(`build.mjs --check: clean (${pluginNames.length} owned plugin(s), ${manifest.size} generated file(s))`)
     return
