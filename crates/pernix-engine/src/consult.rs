@@ -494,6 +494,7 @@ impl Consults {
         // time order, so a late `stop` of an ended turn changes nothing.
         for (s, &(_, terminal, ours)) in out.iter_mut().zip(&last) {
             s.turns.sort_by_key(|t| t.turn);
+            s.terminal = (ours && listed(&self.snap, terminal)).then_some(terminal);
             let Some(t) = s.turns.last().filter(|t| t.ended_at.is_none()) else {
                 continue;
             };
@@ -502,7 +503,6 @@ impl Consults {
             } else {
                 self.live_of(terminal, ours)
             });
-            s.terminal = (ours && listed(&self.snap, terminal)).then_some(terminal);
         }
         out
     }
