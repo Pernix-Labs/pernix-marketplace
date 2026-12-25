@@ -29,9 +29,12 @@ test("edit form at 720 px with an image: the title field is usable, no sideways 
     const w = (s: string) => document.querySelector(s)?.getBoundingClientRect().width ?? -1;
     return {
       main: w(".px-form__panel"),
+      side: w(".px-form__side"),
       sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
     };
   });
   expect(m.sideways).toBe(false);
   expect(m.main).toBeGreaterThanOrEqual(300);
+  // Stacked, both panels take the same full row.
+  expect(m.side).toBeCloseTo(m.main, 0);
 });

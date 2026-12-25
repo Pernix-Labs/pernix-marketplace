@@ -11,6 +11,7 @@ import { LogoMark } from "../ui/LogoMark";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import type { ToastTone } from "../ui/Toast";
+import { expire } from "../ui/toasts";
 
 export type Phase =
   | { kind: "opening" }
@@ -150,13 +151,13 @@ export function OpenView({
 }
 /** One copy toast for Open, AvatarMenu and SessionEnded; the shell's single ToastHost renders it (R1.9, DV4). */
 export const copyStore = store<{ tone: ToastTone; text: string } | null>(null);
-let copyTimer: ReturnType<typeof setTimeout> | undefined;
+let copyCancel: (() => void) | undefined;
 
 export function copyPernixOpen(): Promise<void> {
   const show = (tone: ToastTone, text: string, ms: number) => {
-    clearTimeout(copyTimer);
+    copyCancel?.();
     copyStore.set({ tone, text });
-    copyTimer = setTimeout(() => copyStore.set(null), ms);
+    copyCancel = expire(ms, () => copyStore.set(null));
   };
   return copyText("pernix open").then((ok) =>
     ok
