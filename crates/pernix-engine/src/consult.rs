@@ -40,8 +40,8 @@ pub enum Act {
     End(ItemId, Box<ConsultLine>),
     /// `terminal.close` this expert terminal (recorded by a `started` line of this machine).
     Close(ItemId, Handle),
-    /// The item's `ExpertWaiting` observation changed.
-    Reflag(ItemId),
+    /// The item's `ExpertWaiting` observation changed with this session's row.
+    Reflag(ItemId, ConsultId),
 }
 
 /// Memory only: rebuilt from the lines on every derive of an item.
@@ -242,7 +242,8 @@ impl Consults {
     pub fn observe(&mut self, snap: &Arc<Snapshot>, now: Millis) -> Vec<Act> {
         self.snap = Arc::clone(snap);
         let list = &snap.terminals;
-        let good = list.read_at.is_some() && list.read_at != self.list_at && list.partial.is_none();
+        let ok = list.read_at.is_some() && list.partial.is_none();
+        let good = ok && list.read_at != self.list_at;
         if good {
             self.list_at = list.read_at;
         }
@@ -269,7 +270,7 @@ impl Consults {
                         Live::Answering => None,
                     };
                     if was.is_some() != t.waiting_since.is_some() {
-                        acts.push(Act::Reflag(t.item));
+                        acts.push(Act::Reflag(t.item, t.id));
                     }
                 }
                 continue;
@@ -280,7 +281,8 @@ impl Consults {
                     reason: FailReason::Stopped
                 })
             );
-            let asker_gone = good && t.asker.is_some_and(|h| !listed(snap, h.as_str()));
+            // Any good read will do: a failed close is retried while the asker stays gone.
+            let asker_gone = ok && t.asker.is_some_and(|h| !listed(snap, h.as_str()));
             if (stopped || asker_gone)
                 && listed(snap, t.terminal.as_str())
                 && !self.closed.contains(&t.terminal)
@@ -292,9 +294,9 @@ impl Consults {
     }
 
     /// Whether `handle` may be closed: a `started` line of `lines` started on `machine`
-    /// records it (D16 "pernixd's second Orca write"). Records it as closed when it may.
+    /// records it (D16 "pernixd's second Orca write").
     pub fn may_close(
-        &mut self,
+        &self,
         handle: &Handle,
         machine: Option<MachineName>,
         lines: &[ConsultLine],
@@ -303,18 +305,23 @@ impl Consults {
             matches!(l, ConsultLine::Started { machine: m, terminal, .. }
                 if Some(*m) == machine && terminal == handle)
         });
-        if recorded {
-            self.closed.insert(*handle);
-        }
         recorded
     }
 
-    /// The `ended` line the last row read gives this turn, if it already ended it (stop).
+    /// `terminal.close` of `handle` succeeded: no watch asks for it again. A failed close
+    /// stays unrecorded, so the next publish retries it.
+    pub fn closed(&mut self, handle: Handle) {
+        self.closed.insert(handle);
+    }
+
+    /// The `ended` line the row of `fresh` (else the last row seen) gives this turn, if it
+    /// already ended it (stop).
     pub fn ended_by_row(
         &self,
         lines: &[ConsultLine],
         id: ConsultId,
         turn: u32,
+        fresh: Option<&Snapshot>,
     ) -> Option<ConsultLine> {
         let terminal = lines.iter().find_map(|l| match l {
             ConsultLine::Started {
@@ -334,7 +341,12 @@ impl Consults {
             } if (*i, *t) == (id, turn) => Some(*sent_at),
             _ => None,
         })?;
-        answered(id, turn, &row(&self.snap, terminal.as_str())?, sent_at)
+        answered(
+            id,
+            turn,
+            &row(fresh.unwrap_or(&self.snap), terminal.as_str())?,
+            sent_at,
+        )
     }
 
     /// The item's sessions, oldest first (`GET /api/items/{id}/consultations`). `live` and
