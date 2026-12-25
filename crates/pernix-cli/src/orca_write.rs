@@ -399,6 +399,7 @@ pub fn terminal_wait(
     ];
     let blocked = |v: &Value| {
         [
+            "/result/wait/blockedReason",
             "/result/blockedReason",
             "/error/blockedReason",
             "/blockedReason",
@@ -409,8 +410,10 @@ pub fn terminal_wait(
     };
     match orca_json(exe, &a.map(OsStr::new), timeout) {
         Ok(v) => Ok(blocked(&v)),
-        Err(CallError::Failed(raw)) => match serde_json::from_str::<Value>(&raw)
-            .ok()
+        // orca_json gives a non-zero exit as `exit <code>: <stdout>`: the answer is that stdout.
+        Err(CallError::Failed(raw)) => match raw
+            .split_once(": ")
+            .and_then(|(_, body)| serde_json::from_str::<Value>(body).ok())
             .as_ref()
             .and_then(blocked)
         {
@@ -821,6 +824,37 @@ mod tests {
             task_list(Path::new("/nonexistent/orca"), Duration::from_secs(1)),
             Err(CallError::NotFound)
         ));
+    }
+
+    /// The recorded blocked answer of `terminal wait` (exit 1 as Orca gives it, and at exit 0),
+    /// and a timeout without a reason.
+    #[test]
+    fn terminal_wait_reads_blocked_reason() {
+        let h = "term_00000000-0000-4000-8000-000000000001";
+        let blocked = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/orca/terminal-wait-blocked.json");
+        let wait = format!("terminal wait --terminal {h} --for tui-idle --timeout-ms 1000 --json");
+        for code in [1, 0] {
+            let f = verbs(&format!("{wait}\t{}\t{code}\n", blocked.display()));
+            let got = terminal_wait(&f.exe, h, 1000, Duration::from_secs(20));
+            assert_eq!(got.unwrap().as_deref(), Some("agent-trust-workspace"));
+        }
+        let f = verbs("");
+        fs::write(
+            f.dir.join("timeout.json"),
+            r#"{"ok":false,"error":{"code":"timeout","message":"timed out"}}"#,
+        )
+        .unwrap();
+        fs::write(
+            f.dir.join("fake-orca.cfg"),
+            format!("{wait}\ttimeout.json\t1\n"),
+        )
+        .unwrap();
+        let got = terminal_wait(&f.exe, h, 1000, Duration::from_secs(20));
+        assert!(
+            matches!(&got, Err(CallError::Failed(m)) if &**m == "timed out"),
+            "{got:?}"
+        );
     }
 
     #[test]
