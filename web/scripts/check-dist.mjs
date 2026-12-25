@@ -35,5 +35,5 @@ function scan(dir) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const bad = scan(fileURLToPath(new URL("../dist", import.meta.url)));
   for (const line of bad) console.error(`external reference: ${line}`);
-  process.exit(bad.length ? 1 : 0);
+  process.exitCode = bad.length ? 1 : 0;
 }
