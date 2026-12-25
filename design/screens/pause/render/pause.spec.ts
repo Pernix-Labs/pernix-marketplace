@@ -152,12 +152,39 @@ test("top bar widths", async ({ fake, page }, info) => {
 const stop = (n: Record<string, number>) => (ps: State) => ps.map((p) => ({ ...p, stopping: n[p.name] ?? 0 }));
 const STOPPING = "2 agents are still finishing their step.";
 
+// Contrast of each busy ring against the nearest opaque background behind it; canvas turns any CSS colour into sRGB.
+async function ringContrast(page: Page, label: string) {
+  const ratios = await page.locator(".px-iconbtn--busy .px-edit__spin").evaluateAll((els) => {
+    const ctx = document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D;
+    const rgba = (c: string) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, 1, 1);
+      return [...ctx.getImageData(0, 0, 1, 1).data];
+    };
+    const lum = ([r, g, b]: number[]) => {
+      const f = (v: number) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    return els.map((el) => {
+      let bg = el.parentElement;
+      while (bg && rgba(getComputedStyle(bg).backgroundColor)[3] < 255) bg = bg.parentElement;
+      const a = lum(rgba(getComputedStyle(el).borderLeftColor));
+      const b = lum(rgba(getComputedStyle(bg ?? document.body).backgroundColor));
+      return Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 100) / 100;
+    });
+  });
+  console.log(`ring contrast ${label}: ${ratios.join(", ")}`);
+  for (const r of ratios) expect(r).toBeGreaterThanOrEqual(3);
+}
+
 for (const dark of [false, true]) {
   const D = dark ? " · Dark" : "";
   test(`restart: board stopping${D}`, async ({ fake, page }, info) => {
     const m = info.project.name === "mobile";
     const s = await open(page, fake, "/board", ["alpha", "beta"], dark, stop({ alpha: 1, beta: 1 }));
     await call(page, "banner", { ...s, status: STOPPING }, BOARD_ANCHOR);
+    await ringContrast(page, `09${D} ${info.project.name}`);
     await shot(page, `09 Board stopping${D}`, m);
   });
 }
@@ -178,6 +205,7 @@ test("restart: top bar stopping", async ({ fake, page }, info) => {
   const name = "Resume agents, 3 agents are still stopping";
   await expect(page.getByRole("button", { name }).first()).toHaveAttribute("aria-busy", "true");
   if (!m) await call(page, "tip", `.px-topbar__end [aria-label="${name}"]`, name);
+  await ringContrast(page, `11 ${info.project.name}`);
   await shot(page, "11 Top bar stopping", m);
 });
 

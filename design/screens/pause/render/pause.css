@@ -22,6 +22,10 @@
 .px-iconbtn--busy:hover {
   background: var(--sunken);
 }
+/* The ring takes the button's text colour and the size of a circle icon on the 16 grid (info: r 6, 1.5 stroke). */
 .px-iconbtn--busy .px-edit__spin {
-  color: var(--ink-2);
+  width: 13.5px;
+  height: 13.5px;
+  margin: 1.25px;
+  color: inherit;
 }
