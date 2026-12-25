@@ -225,7 +225,7 @@ pub(crate) fn ask(
             let again = IdleEnd {
                 cs,
                 turn,
-                next: ask_again(&e.name, a.item, cs),
+                next: ask_again(e.name, a.item, cs),
             };
             idle_row(&exe, h, deadline, &again, &gone, out, err)?;
             (h.to_owned(), rev, agent)
