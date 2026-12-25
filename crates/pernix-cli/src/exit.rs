@@ -71,8 +71,9 @@ pub const EXPERT_HELP: &str = "Exit codes:
   13  verify: a quote is not verified
   50  running: the answer is not in yet; run the command in next
   51  waiting: a person must answer in the expert's terminal
-  52  changed files: the expert changed files without --allow-changes
-  53  unavailable: the expert's agent or terminal is gone, or the chat stopped";
+  52  expert-changed-files: the expert changed files without --allow-changes
+  53  expert-unavailable: the expert's agent or terminal is gone, the send failed, or the chat
+      stopped";
 
 /// `pernix item start` outcomes after the check phase (D8), and the limit refusal (D17).
 #[allow(clippy::enum_variant_names, reason = "design names (D8)")]
