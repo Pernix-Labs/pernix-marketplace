@@ -3992,10 +3992,11 @@ impl Core {
     }
 
     /// `POST /api/items/{id}/expert-start`: expert `name` of `id`'s project with its
-    /// instructions, for `pernix expert ask` to build the start command. Refused, nothing
-    /// written, on a sealed item and in a paused project (as an agent start).
-    /// Only a verified agent or the human asks; an expert terminal of the item never does
-    /// (experts Q3, D9).
+    /// instructions, for `pernix expert ask` to build the start command. The start route hands
+    /// the instructions to the CLI of any verified agent so that it can start the expert, a rule
+    /// for the normal path, not a secret store. Refused, nothing written, for an expert terminal
+    /// of the item (experts Q3, D9), on a sealed item, in a paused project (as an agent start)
+    /// and for an expert not in the item's project. An unverified claim never reaches it (`Who`).
     pub fn expert_launch(
         &mut self,
         id: ItemId,

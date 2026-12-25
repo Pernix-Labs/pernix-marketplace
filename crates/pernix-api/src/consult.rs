@@ -86,8 +86,10 @@ fn line(body: &[u8]) -> Result<(ConsultLine, bool), ApiError> {
 }
 
 /// `POST /api/items/{id}/expert-start` (CLI): the expert `name` of the item's project with its
-/// instructions, for the start command `pernix expert ask` builds (experts D2). The one place
-/// the instructions leave pernixd; a POST, so the CLI's expert-run guard refuses it (D9).
+/// instructions, for the start command `pernix expert ask` builds (experts D2). The start route
+/// hands the instructions to the CLI of any verified agent so that it can start the expert, a
+/// rule for the normal path, not a secret store. The one place the instructions leave pernixd,
+/// never logged; a POST, so the CLI's expert-run guard refuses it (D9).
 pub async fn expert_start(
     _g: Gate,
     State(c): State<Conn>,

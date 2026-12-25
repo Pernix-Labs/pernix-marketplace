@@ -2933,6 +2933,11 @@ pub struct ConsultTurnView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub rev: Option<ProjectEventId>,
+    /// Agent unit of the turn's `started` line: a follow-up into the live terminal keeps it.
+    /// CLI only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub agent: Option<crate::role_agent::RoleAgent>,
 }
 
 /// A file named in a question: name and size only.

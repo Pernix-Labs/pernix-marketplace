@@ -374,7 +374,6 @@ fn turn(w: &W, rows: &[Value], lists: &[Value]) -> String {
     )
 }
 
-/// The `--agents` value of a logged create.
 /// The `--agents` value of a logged create, shell quoting undone (`role::word`).
 fn agents_json(call: &str) -> Value {
     let word = call
@@ -461,6 +460,14 @@ fn ask_happy_path() {
     assert_eq!(t["rev"], w.pe.as_str());
     assert_eq!(t["answer"], "Use a partial index.");
     assert!(t["endedAt"].is_i64(), "{t}");
+    // The instructions leave pernixd only into the create argv: never printed or recorded.
+    assert!(
+        ![dump(&o), w.sessions().to_string()]
+            .concat()
+            .contains("You are a DBA."),
+        "{}",
+        dump(&o)
+    );
 }
 
 /// (b) A follow-up into the live terminal: the old `done` row first, then a cut answer.
@@ -475,6 +482,39 @@ fn follow_up_into_the_live_terminal() {
     let o = w.ask(&[], "Which index?");
     assert_eq!(code(&o), Some(0), "{}", dump(&o));
     let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
+    // The expert's model changes: the live terminal keeps the unit it started with.
+    let o = w.run(
+        &w.foreman(),
+        &[
+            "expert",
+            "edit",
+            NAME,
+            "--model",
+            "sonnet-5.5",
+            "--project",
+            KEY,
+        ],
+    );
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    // A row still working: `--wait 0` ends before the send, `next` is the same ask.
+    w.script(&turn(&w, &[ps("working", SENT - 400, "")], &[list(true)]));
+    let o = w.ask(&["--session", &cs, "--wait", "0"], "And the order?");
+    assert_eq!(code(&o), Some(50), "{}", dump(&o));
+    let next = format!(
+        "pernix expert ask \\\"{NAME}\\\" --item {} --session {cs} \\\"<question>\\\"",
+        w.item
+    );
+    assert_eq!(
+        text(&o.stdout),
+        format!(
+            "{{\"status\":\"running\",\"consultation\":\"{cs}\",\"turn\":2,\"next\":\"{next}\"}}\n"
+        )
+    );
+    assert_eq!(
+        text(&o.stderr),
+        "Still answering an earlier message. Run the same pernix expert ask again.\n"
+    );
+    assert_eq!(w.calls(), ["worktree ps --json"]);
     let long = "x".repeat(8000);
     // Idle check and first read see the old answer of turn 1; the next one ends turn 2.
     w.script(&turn(
@@ -508,6 +548,9 @@ fn follow_up_into_the_live_terminal() {
         "idle check first: {calls:#?}"
     );
     assert!(calls[1].starts_with(&send_key()), "{calls:#?}");
+    let turns = &w.sessions()[0]["turns"];
+    assert_eq!(turns[1]["agent"], turns[0]["agent"], "{turns}");
+    assert_eq!(turns[1]["agent"]["model"], "opus-5.5", "{turns}");
 }
 
 /// (c) A follow-up after the terminal is gone: a new terminal with the edited model and new rev,
@@ -705,7 +748,7 @@ fn waiting_rows_and_trust_prompts() {
     assert_eq!(
         text(&o.stderr),
         format!(
-            "The expert waits for a person in its terminal: agent-trust-workspace. Run: {next}\n\
+            "The expert waits for a person in its terminal: agent-trust-workspace. Answer it there, then run the same pernix expert ask again.\n\
              The expert waits for a person in its terminal: approve Bash: touch x. Run: {next}\n"
         )
     );
@@ -843,10 +886,15 @@ fn start_checks_refuse_before_any_terminal() {
         2,
         &format!("Run ask from a worktree of {REPO}, the repo of {}.", w.item),
     );
-    // An expert asking.
+    // An expert asking: refused before any request (an unknown item, a cwd outside).
     let mut nested = w.asker();
     nested.push(("PERNIX_EXPERT_RUN", "cs_0123456789".into()));
-    let o = w.run(&nested, &["expert", "ask", NAME, "--item", &w.item, "q"]);
+    let o = w.run_at(
+        &out,
+        &nested,
+        &["expert", "ask", NAME, "--item", "it_ffffffffff", "q"],
+        b"",
+    );
     refused(&w, o, 10, "An expert can't ask another expert.");
     // Signed out.
     claude(&w.fakes, false);
@@ -945,6 +993,76 @@ fn start_checks_refuse_before_any_terminal() {
         10,
         &format!("{} is sealed. Nothing can be added.", w.item),
     );
+    // An unverified claim.
+    let o = w.run(
+        &claim_env("9f"),
+        &["expert", "ask", NAME, "--item", &w.item, "q"],
+    );
+    assert_ne!(code(&o), Some(0), "{}", dump(&o));
+    assert!(w.calls().is_empty(), "{:#?}", w.calls());
+    assert_eq!(w.sessions(), json!([]));
+    // An expert of another project: repo r2 serves project-2.
+    let bare = w.d.scratch.bare("remote2.git");
+    let r2 = w.d.scratch.clone(&bare, "main2");
+    w.d.scratch
+        .ok(&r2, &["config", "--local", "pernix.user", "alice"]);
+    w.d.scratch.seed(&r2);
+    let edit = |name: &str, f: &dyn Fn(&mut Value)| {
+        let p = w.d.fixtures.join(name);
+        let mut v: Value = serde_json::from_slice(&std::fs::read(&p).expect("read")).expect("json");
+        f(&mut v);
+        std::fs::write(&p, v.to_string()).expect("write");
+    };
+    edit("repo.list.json", &|v| {
+        let mut r = v["repos"][0].clone();
+        r["id"] = json!("r2");
+        r["path"] = json!(path(&r2));
+        v["repos"].as_array_mut().expect("repos").push(r);
+    });
+    edit("project.list.json", &|v| {
+        v["projects"][1]["sourceRepoIds"] = json!(["r2"]);
+    });
+    restart(&mut w.d, &w.fakes);
+    let o = w.run(
+        &fm,
+        &[
+            "expert",
+            "add",
+            "Cloud architect",
+            "--about",
+            "Cloud Run",
+            "--persona",
+            "You are an architect.",
+            "--project",
+            "project-2",
+        ],
+    );
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let o = w.run(
+        &w.asker(),
+        &["expert", "ask", "Cloud architect", "--item", &w.item, "q"],
+    );
+    refused(
+        &w,
+        o,
+        2,
+        "No expert named \"Cloud architect\" in this project. Run pernix expert list --item <id>.",
+    );
+    // The start route itself: refused for that expert and for an unverified claim.
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let route = format!("/api/items/{}/expert-start", w.item);
+    for (c, name) in [
+        (w.d.cli(), "Cloud architect"),
+        (common::support::world::agent(&w.d, "9f"), NAME),
+    ] {
+        let r = rt.block_on(c.post_json(&route, &json!({ "name": name })));
+        let body = String::from_utf8_lossy(&r.body).into_owned();
+        assert_ne!(r.status, 200, "{name}: {body}");
+        assert!(!body.contains("You are"), "{body}");
+    }
     // Removed expert.
     let o = w.run(&fm, &["expert", "rm", NAME, "--project", KEY]);
     assert_eq!(code(&o), Some(0), "{}", dump(&o));

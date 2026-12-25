@@ -82,6 +82,11 @@ pub(crate) fn ask(
     if cfg!(windows) {
         return Err(project::usage(err, "Experts can't start on Windows yet."));
     }
+    // D18 4: an expert never asks an expert (Q3, D9), before any request.
+    if std::env::var_os("PERNIX_EXPERT_RUN").is_some() {
+        let _ = writeln!(err, "An expert can't ask another expert.");
+        return Err(Local::ExpertRun.code());
+    }
     // D18 3: cwd in a worktree of the item's repo.
     let item = get(d, &format!("/api/items/{}", a.item), err)?;
     let item = item.get("item").unwrap_or(&item);
@@ -106,11 +111,6 @@ pub(crate) fn ask(
                 &format!("Run ask from a worktree of {repo}, the repo of {}.", a.item),
             )
         })?;
-    // D18 4: an expert never asks an expert (Q3, D9).
-    if std::env::var_os("PERNIX_EXPERT_RUN").is_some() {
-        let _ = writeln!(err, "An expert can't ask another expert.");
-        return Err(Local::ExpertRun.code());
-    }
     // D18 5: the expert, live and not ambiguous.
     let pv = get(
         d,
@@ -218,9 +218,17 @@ pub(crate) fn ask(
     let (handle, rev, agent) = match (live, prior) {
         // A follow-up into the live terminal keeps the rev and unit it started with.
         (Some(h), Some(s)) => {
-            let rev = s.turns.last().and_then(|t| t.rev).unwrap_or(start.rev);
-            idle_row(&exe, h, &gone)?;
-            (h.to_owned(), rev, start.agent)
+            let last = s.turns.last();
+            let rev = last.and_then(|t| t.rev).unwrap_or(start.rev);
+            let agent = last.and_then(|t| t.agent).unwrap_or(start.agent);
+            let deadline = Instant::now() + Duration::from_secs(a.wait.unwrap_or(WAIT_DEFAULT));
+            let again = IdleEnd {
+                cs,
+                turn,
+                next: ask_again(&e.name, a.item, cs),
+            };
+            idle_row(&exe, h, deadline, &again, &gone, out, err)?;
+            (h.to_owned(), rev, agent)
         }
         _ => {
             if prior.is_none() {
@@ -341,9 +349,10 @@ fn open_terminal(
             Ok(None) => return Ok(h),
             Ok(Some(why)) => {
                 if told.as_deref() != Some(&*why) {
+                    // No `started` line yet, so no wait command can find this turn.
                     let _ = writeln!(
                         err,
-                        "The expert waits for a person in its terminal: {why}. Run: pernix expert wait {cs} --turn 1"
+                        "The expert waits for a person in its terminal: {why}. Answer it there, then run the same pernix expert ask again."
                     );
                     told = Some(why);
                 }
@@ -372,17 +381,79 @@ fn orca_failed(err: &mut dyn Write, step: &str, e: &CallError) -> u8 {
     Code::Unavailable.code()
 }
 
-/// D6a 2: a question goes only to an idle agent: waits while its row is `working` or `waiting`.
-fn idle_row(exe: &Path, h: &str, gone: &Gone) -> Result<(), u8> {
+/// What `idle_row` prints at `--wait`: no `started` line names the new turn yet, so `next`
+/// is the same ask.
+struct IdleEnd {
+    cs: ConsultId,
+    turn: u32,
+    next: String,
+}
+
+/// D6a 2: a question goes only to an idle agent: waits while its row is `working` or `waiting`,
+/// until `deadline` (D6a 6), then `running` or `waiting` JSON.
+fn idle_row(
+    exe: &Path,
+    h: &str,
+    deadline: Instant,
+    e: &IdleEnd,
+    gone: &Gone,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
     loop {
-        match ps_row(exe, h) {
-            Some(r) if r.state != "done" => {}
+        let waiting = match ps_row(exe, h) {
+            Some(r) if r.state != "done" => match live(&r.rule()) {
+                Live::Waiting(kind, msg) => Some((
+                    kind.unwrap_or("permission").to_owned(),
+                    msg.unwrap_or_default().to_owned(),
+                )),
+                Live::Answering => None,
+            },
             _ => return Ok(()),
+        };
+        if Instant::now() >= deadline {
+            let o = match &waiting {
+                None => to_json(&Running {
+                    status: "running",
+                    consultation: e.cs,
+                    turn: e.turn,
+                    next: &e.next,
+                }),
+                Some((why, detail)) => to_json(&Waiting {
+                    status: "waiting",
+                    why,
+                    detail,
+                    consultation: e.cs,
+                    turn: e.turn,
+                    next: &e.next,
+                }),
+            };
+            line(out, &o);
+            let _ = match &waiting {
+                None => writeln!(
+                    err,
+                    "Still answering an earlier message. Run the same pernix expert ask again."
+                ),
+                Some((_, detail)) => writeln!(
+                    err,
+                    "The expert waits for a person in its terminal: {detail}. Answer it there, then run the same pernix expert ask again."
+                ),
+            };
+            return Err(if waiting.is_some() {
+                Code::Waiting.code()
+            } else {
+                Code::Running.code()
+            });
         }
         if gone.sleep() {
             return Err(Code::Running.code());
         }
     }
+}
+
+/// The same ask: `pernix expert ask "<name>" --item <id> --session <cs> "<question>"`.
+fn ask_again(name: &str, item: ItemId, cs: ConsultId) -> String {
+    format!("pernix expert ask \"{name}\" --item {item} --session {cs} \"<question>\"")
 }
 
 /// D16 5: before a new consultation's terminal, the asker's other expert terminals with no open

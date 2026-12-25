@@ -396,6 +396,7 @@ impl Consults {
                         sent_at: None,
                         sent_git: None,
                         rev: *rev,
+                        agent: Some(*agent),
                     };
                     let ours = Some(*m) == machine;
                     let open = ours && listed(&self.snap, terminal.as_str());
