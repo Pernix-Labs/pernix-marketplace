@@ -495,11 +495,11 @@ mod tests {
         };
         let first = w
             .core
-            .consult_post(w.id, key.clone(), end("Yes."), &agent(A))
+            .consult_post(w.id, key, end("Yes."), &agent(A))
             .unwrap();
         let again = w
             .core
-            .consult_post(w.id, key.clone(), end("Yes."), &agent(A))
+            .consult_post(w.id, key, end("Yes."), &agent(A))
             .unwrap();
         assert_eq!(first, again);
         let other = w.core.consult_post(w.id, key, end("No."), &agent(A));

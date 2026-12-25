@@ -2909,8 +2909,8 @@ fn consult_post_wire() {
         q: TRICKY.into(),
         files: vec![],
     };
-    roundtrip!(ConsultPost, started.clone());
     let json = serde_json::to_string(&started).unwrap();
+    roundtrip!(ConsultPost, started);
     assert!(
         json.starts_with(r#"{"line":"started","id":"cs_3f9a12bc04""#),
         "{json}"

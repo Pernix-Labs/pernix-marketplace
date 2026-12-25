@@ -330,6 +330,22 @@ impl Watchdog {
     }
 }
 
+/// Prints a transport failure of any command; returns its code. Every `Local` a request can
+/// end with is handled here once.
+pub(crate) fn lost(err: &mut dyn io::Write, l: Local, data: &Path, listener: &Path) -> u8 {
+    match l {
+        Local::Unreachable => unreachable(err, data, listener, &io::Error::other("lost")),
+        Local::Protocol => {} // `healthz` printed the mismatch line
+        Local::ExpertRun => {
+            let _ = writeln!(err, "{}", crate::http::EXPERT_RUN_REFUSED);
+        }
+        _ => {
+            let _ = writeln!(err, "internal: unexpected response from pernixd");
+        }
+    }
+    l.code()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,20 +430,4 @@ mod tests {
             line.ends_with(": socket path too long (201 bytes); next: pernix daemon install\n")
         );
     }
-}
-
-/// Prints a transport failure of any command; returns its code. Every `Local` a request can
-/// end with is handled here once.
-pub(crate) fn lost(err: &mut dyn io::Write, l: Local, data: &Path, listener: &Path) -> u8 {
-    match l {
-        Local::Unreachable => unreachable(err, data, listener, &io::Error::other("lost")),
-        Local::Protocol => {} // `healthz` printed the mismatch line
-        Local::ExpertRun => {
-            let _ = writeln!(err, "{}", crate::http::EXPERT_RUN_REFUSED);
-        }
-        _ => {
-            let _ = writeln!(err, "internal: unexpected response from pernixd");
-        }
-    }
-    l.code()
 }

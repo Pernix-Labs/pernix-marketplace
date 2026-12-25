@@ -2,9 +2,12 @@
 //! with the CLI's `fake-orca` and a fake `claude` that answers only `auth status --json`. The
 //! scratch pernixd records the lines; its own Orca fake lists the expert's terminal. No sleeps:
 //! every step blocks on a process exit, a fake-orca hold or a logged call.
+// Experts are refused on Windows (D17 Q7): only `windows_is_refused` runs there.
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
 
 mod common;
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -32,7 +35,6 @@ struct W {
     orca: PathBuf,
     main: PathBuf,
     item: String,
-    pe: String,
 }
 
 impl W {
@@ -194,15 +196,6 @@ fn world(tag: &str) -> W {
         ],
         0,
     );
-    let shown: Value = serde_json::from_str(&expect(
-        &d,
-        &fakes,
-        &env_ref(&fm),
-        &["--json", "expert", "show", NAME, "--project", KEY],
-        0,
-    ))
-    .expect("json");
-    let pe = shown["id"].as_str().expect("id").to_owned();
     let out = expect(
         &d,
         &fakes,
@@ -230,7 +223,6 @@ fn world(tag: &str) -> W {
         orca,
         main,
         item,
-        pe,
     };
     w.daemon_lists_expert(true);
     w
@@ -398,6 +390,7 @@ fn advice(o: &Output) -> Value {
 }
 
 /// (a) A new question: create, idle wait, send, read until the answer; the three lines.
+#[cfg(unix)]
 #[test]
 fn ask_happy_path() {
     let w = world("ask-happy");
@@ -473,6 +466,7 @@ fn ask_happy_path() {
 }
 
 /// (b) A follow-up into the live terminal: the old `done` row first, then a cut answer.
+#[cfg(unix)]
 #[test]
 fn follow_up_into_the_live_terminal() {
     let w = world("ask-follow-live");
@@ -556,6 +550,7 @@ fn follow_up_into_the_live_terminal() {
 
 /// (c) A follow-up after the terminal is gone: a new terminal with the edited model and new rev,
 /// and one message with the earlier ones.
+#[cfg(unix)]
 #[test]
 fn follow_up_after_the_terminal_is_gone() {
     let mut w = world("ask-follow-gone");
@@ -603,6 +598,7 @@ fn follow_up_after_the_terminal_is_gone() {
 }
 
 /// (d) A follow-up while a turn is open, and an unknown `--session`: refused, nothing recorded.
+#[cfg(unix)]
 #[test]
 fn follow_up_while_open_and_unknown_session_are_refused() {
     let w = world("ask-refused-session");
@@ -633,6 +629,7 @@ fn follow_up_while_open_and_unknown_session_are_refused() {
 
 /// (e) `--wait 0` gives `running` and `next`; a later `wait` gets the answer. An `ask` whose
 /// parent is killed exits and closes nothing.
+#[cfg(unix)]
 #[test]
 fn wait_zero_then_wait_and_a_killed_parent() {
     let w = world("ask-wait");
@@ -724,6 +721,7 @@ fn wait_zero_then_wait_and_a_killed_parent() {
 
 /// (f) A permission row: `waiting` JSON and stderr, one send only. A trust prompt before the
 /// first send: the idle wait repeats, then one send.
+#[cfg(unix)]
 #[test]
 fn waiting_rows_and_trust_prompts() {
     let w = world("ask-waiting");
@@ -768,6 +766,7 @@ fn waiting_rows_and_trust_prompts() {
 
 /// (g) Stop by the asker and by the foreman: close logged, `failed: stopped`, exit 53. Another
 /// agent is refused. A `done` row the stop reads is recorded as the answer.
+#[cfg(unix)]
 #[test]
 fn stop_by_asker_foreman_and_another_agent() {
     let mut w = world("ask-stop");
@@ -829,6 +828,7 @@ fn stop_by_asker_foreman_and_another_agent() {
 
 /// (h) A good terminal list without the handle ends the turn `failed: closed`; a failing list
 /// leaves it open.
+#[cfg(unix)]
 #[test]
 fn closed_terminal_and_failing_list() {
     let w = world("ask-closed");
@@ -857,6 +857,7 @@ fn closed_terminal_and_failing_list() {
 }
 
 /// (i) D18 refusals: no terminal created, nothing recorded.
+#[cfg(unix)]
 #[test]
 fn start_checks_refuse_before_any_terminal() {
     let mut w = world("ask-d18");
@@ -1092,6 +1093,7 @@ fn start_checks_refuse_before_any_terminal() {
 }
 
 /// The expert's own terminal is refused the start route: an expert never reads a persona.
+#[cfg(unix)]
 #[test]
 fn an_expert_terminal_gets_no_start() {
     let w = world("ask-expert-terminal");
@@ -1115,6 +1117,7 @@ fn an_expert_terminal_gets_no_start() {
 
 /// (j) A question that asks the expert to change itself changes neither the rev nor the next
 /// start command.
+#[cfg(unix)]
 #[test]
 fn a_persona_change_question_changes_nothing() {
     let w = world("ask-persona");
@@ -1165,6 +1168,7 @@ fn at_send(w: &W, f: impl FnOnce()) {
 /// (k) Files changed while the expert worked: exit 52 when one `ask` waited the whole turn
 /// without `--allow-changes`; exit 0 and the sent line with it; information for `wait`. Nothing
 /// is reverted.
+#[cfg(unix)]
 #[test]
 fn files_changed_while_the_expert_worked() {
     let w = world("ask-files");
@@ -1229,6 +1233,7 @@ fn files_changed_while_the_expert_worked() {
 }
 
 /// (l) Before a new chat's terminal, the asker's idle expert terminal closes (D16 5).
+#[cfg(unix)]
 #[test]
 fn idle_expert_terminal_closes_before_a_new_chat() {
     let w = world("ask-idle-close");
@@ -1263,6 +1268,7 @@ fn windows_is_refused() {
 
 /// Review DATA-1: a trust prompt that never clears ends at `--wait` with the `waiting` JSON and
 /// exit 51, nothing recorded; the asker's next ask closes that unrecorded terminal.
+#[cfg(unix)]
 #[test]
 fn stuck_trust_prompt_ends_at_wait_and_the_next_ask_closes_it() {
     let w = world("ask-trust-stuck");
@@ -1295,6 +1301,7 @@ fn stuck_trust_prompt_ends_at_wait_and_the_next_ask_closes_it() {
 
 /// Review DATA-2 (a): the `started` line is refused (the expert was removed meanwhile): the
 /// terminal this ask opened closes, nothing is recorded.
+#[cfg(unix)]
 #[test]
 fn refused_started_closes_the_new_terminal() {
     let w = world("ask-started-refused");
@@ -1320,6 +1327,7 @@ fn refused_started_closes_the_new_terminal() {
 /// Review DATA-2 (b): the send fails after `started`. A new terminal closes, so pernixd
 /// records the turn closed; a follow-up into the live terminal records the failed end and
 /// keeps the terminal.
+#[cfg(unix)]
 #[test]
 fn failed_send_ends_the_turn() {
     let w = world("ask-send-fails");
@@ -1330,11 +1338,7 @@ fn failed_send_ends_the_turn() {
         );
         let mut cfg = turn(w, &[ps("done", SENT + 100, "Yes.")], &[list(true)]);
         // The last matching rule wins.
-        cfg.push_str(&format!(
-            "seq-prefix {}\t{}\t1\n",
-            send_key(),
-            bad.display()
-        ));
+        let _ = writeln!(cfg, "seq-prefix {}\t{}\t1", send_key(), bad.display());
         cfg
     };
     w.script(&failing(&w));
