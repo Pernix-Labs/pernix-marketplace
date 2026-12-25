@@ -7,10 +7,12 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use pernix_model::wire::{ActorView, ConsultLive, ConsultSessionView, ConsultTurnView};
+use pernix_model::wire::{
+    ActorView, ConsultFileView, ConsultLive, ConsultSessionView, ConsultTurnView,
+};
 use pernix_model::{
-    Actor, ConsultId, ConsultLine, FailReason, Handle, IdemKey, ItemId, MachineName, Millis,
-    TurnOutcome,
+    Actor, AgentRole, ConsultId, ConsultLine, FailReason, Handle, IdemKey, ItemId, MachineName,
+    Millis, TurnOutcome,
 };
 use pernix_orca::Snapshot;
 use pernix_rules::consult::{AgentRow, Live, RowState, live, turn_end};
@@ -336,11 +338,13 @@ impl Consults {
     }
 
     /// The item's sessions, oldest first (`GET /api/items/{id}/consultations`). `live` and
-    /// `terminal` come from the last Orca read, never from the lines.
+    /// `terminal` come from the last Orca read, never from the lines. `coordinator`: the
+    /// assignee's handle, the only asker whose role the board knows.
     pub fn sessions<'a>(
         &'a self,
         lines: &'a [ConsultLine],
         machine: Option<MachineName>,
+        coordinator: Option<&Handle>,
     ) -> Vec<ConsultSessionView<'a>> {
         let mut out: Vec<ConsultSessionView<'a>> = Vec::new();
         for l in lines {
@@ -354,6 +358,8 @@ impl Consults {
                     machine: m,
                     terminal,
                     q,
+                    agent,
+                    files,
                     ..
                 } => {
                     let t = ConsultTurnView {
@@ -365,6 +371,16 @@ impl Consults {
                         cut: false,
                         failed: None,
                         changed_while_working: None,
+                        files: (!files.is_empty()).then(|| {
+                            files
+                                .iter()
+                                .map(|f| ConsultFileView {
+                                    name: Cow::Borrowed(&f.name),
+                                    bytes: f.bytes,
+                                })
+                                .collect()
+                        }),
+                        stopped_by: None,
                     };
                     let ours = Some(*m) == machine;
                     let open = ours && listed(&self.snap, terminal.as_str());
@@ -380,15 +396,22 @@ impl Consults {
                             expert: Cow::Borrowed(name),
                             machine: m.as_str(),
                             asker: actor_view(by),
+                            expert_model: agent.model.as_ref().map(|m| Cow::Borrowed(m.as_str())),
+                            asker_role:
+                                matches!(by, Actor::Agent(a) if Some(&a.handle) == coordinator)
+                                    .then_some(AgentRole::Coordinator),
                             turns: vec![t],
                             live: Some(live),
                             terminal: open.then_some(terminal.as_str()),
                         }),
                     }
                 }
-                ConsultLine::Stop { id, .. } => {
+                ConsultLine::Stop { id, turn, by, .. } => {
                     if let Some(s) = out.iter_mut().find(|s| s.id == *id) {
                         s.live = Some(ConsultLive::Stopping);
+                        if let Some(t) = s.turns.iter_mut().find(|t| t.turn == *turn) {
+                            t.stopped_by.get_or_insert_with(|| actor_view(by));
+                        }
                     }
                 }
                 ConsultLine::Ended {

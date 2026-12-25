@@ -3979,8 +3979,14 @@ impl Core {
 
     /// `GET /api/items/{id}/consultations`: the item's sessions, oldest first.
     pub fn consultations(&mut self, id: ItemId, out: &mut Vec<u8>) -> Result<(), CoreError> {
-        let (slot, _, lines) = self.consult_lines(id)?;
-        let v = self.consults.sessions(&lines, self.repos[slot].machine());
+        let (slot, item, lines) = self.consult_lines(id)?;
+        let coordinator = match item.assignee {
+            pernix_model::Assignee::Agent(i) => item.actors.get(usize::from(i)).map(|a| &a.handle),
+            _ => None,
+        };
+        let v = self
+            .consults
+            .sessions(&lines, self.repos[slot].machine(), coordinator);
         json!(v, out);
         Ok(())
     }
