@@ -399,6 +399,16 @@ describe("view state (C1)", () => {
     vi.resetModules();
   });
 
+  test("a page's own title wins whichever effect runs last, and only on its own path (it_53020305c3)", async () => {
+    const w = await windowed("/projects/orca-1", null);
+    w.r.usePageTitle("sandbox · Pernix");
+    w.effects("/projects/orca-1");
+    expect(document.title).toBe("sandbox · Pernix");
+    w.r.navigate("/projects/orca-2");
+    w.effects("/projects/orca-2");
+    expect(document.title).toBe("Project · Pernix");
+  });
+
   test("push saves remembered views into the leaving entry; Back restores them and the scroll once, after the page effect, without scrolling to top", async () => {
     const w = await windowed("/board", { px: true });
     expect(w.r.useRemembered("board", () => ({ left: 428, expanded: ["qa"] }))).toBeUndefined();
