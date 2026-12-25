@@ -1909,6 +1909,8 @@ impl Core {
                 message_questions: human
                     .then(|| u32::try_from(self.messages.questions()).unwrap_or(u32::MAX))
                     .filter(|n| *n > 0),
+                pauses: None,
+                restart: None,
             },
             out,
         );

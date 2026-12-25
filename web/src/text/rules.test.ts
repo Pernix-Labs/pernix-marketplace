@@ -112,6 +112,9 @@ const errors = variants<RuleError>()(
   { message: { code: "done" } },
   { message: { code: "question-open" } },
   { message: { code: "no-question" } },
+  { "project-paused": { project: "pernix", reason: null } },
+  { "project-already-paused": { project: "pernix" } },
+  { "project-not-paused": { project: "pernix" } },
 );
 true satisfies Covers<RuleError, typeof errors>;
 
@@ -417,6 +420,7 @@ const actions = variants<Action>()(
   "edit-size",
   "edit-category",
   "handle-message",
+  "pause-agents",
 );
 true satisfies Covers<Action, typeof actions>;
 const textFields = variants<TextField>()(
